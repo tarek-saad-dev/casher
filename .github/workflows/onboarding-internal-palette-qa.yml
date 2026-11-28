@@ -84,6 +84,7 @@ jobs:
           const assert = require('node:assert/strict');
           (async()=>{
             const browser=await chromium.launch({headless:true});
+            const failures=[];
             try {
               for(const theme of ['light','dark']) for(const width of [390,1440]){
                 for(const mode of ['catalog','team','training','branch','identity','operating','launch']){
@@ -144,8 +145,10 @@ jobs:
                         }
                         return {problems,fields};
                       });
-                      assert.deepEqual(audit.problems,[],'Contrast '+theme+' / '+mode+' / '+name+': '+JSON.stringify(audit.problems));
-                      assert.deepEqual(audit.fields,[],'Unexpected field colors '+JSON.stringify(audit.fields));
+                      if(audit.problems.length||audit.fields.length){
+                        failures.push({theme,width,mode,name,...audit});
+                        console.error('VISUAL FAILURE '+JSON.stringify({theme,width,mode,name,...audit}));
+                      }
                       const overflow=await page.evaluate(()=>Math.max(document.documentElement.scrollWidth,document.body.scrollWidth)-document.documentElement.clientWidth);
                       assert.ok(overflow<=2,'Page overflow '+width+' / '+mode+' / '+name+': '+overflow);
                       await page.screenshot({path:'component-evidence/'+theme+'-'+width+'-'+mode+'-'+name+'.png',fullPage:true});
@@ -199,11 +202,16 @@ jobs:
                     if(mode==='identity'){await page.getByText('معاينة الهوية',{exact:true}).waitFor();await capture('identity');}
                     if(mode==='operating'){await page.getByText('حفظ إعدادات المواعيد',{exact:true}).waitFor();await capture('operating');}
                     if(mode==='launch'){await page.getByRole('button',{name:'فتح وردية',exact:true}).waitFor();await capture('launch');}
-                    console.log('PASS '+theme+' '+width+'px '+mode+' component palette fixture');
+                    console.log('CHECKED '+theme+' '+width+'px '+mode+' component palette fixture');
+                  }catch(error){
+                    failures.push({theme,width,mode,error:String(error)});
+                    console.error('FIXTURE FAILURE '+theme+' '+width+' '+mode+': '+String(error));
                   }finally{await context.close()}
                 }
               }
             }finally{await browser.close()}
+            assert.deepEqual(failures,[],'All component scenarios must pass; see diagnostic logs and screenshots');
+            console.log('PASS all 28 theme / viewport / component combinations');
           })().catch(error=>{console.error(error);process.exitCode=1});
           JS
       - uses: actions/upload-artifact@v4
