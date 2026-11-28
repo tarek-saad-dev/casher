@@ -13,7 +13,7 @@ const card='rounded-2xl border border-border bg-card p-4 sm:p-5';
 const action='inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-bold text-primary-foreground disabled:opacity-50';
 const secondary='inline-flex min-h-10 items-center gap-2 rounded-xl border border-input px-3 py-2 text-xs font-bold text-foreground';
 const input='mt-2 min-h-12 w-full min-w-0 rounded-xl border border-input bg-surface px-3 py-3 text-base text-foreground outline-none focus:border-primary focus:bg-card focus:ring-2 focus:ring-primary/20 sm:text-sm';
-function State({ok,children}:{ok:boolean;children:React.ReactNode}){return <span className={'inline-flex items-center gap-1 text-xs font-bold '+(ok?'text-success':'text-warning')}>{ok?<CheckCircle2 className="h-4 w-4"/>:<CircleAlert className="h-4 w-4"/>}{children}</span>;}
+function State({ok,children}:{ok:boolean;children:React.ReactNode}){return <span className={'inline-flex max-w-full items-center gap-1 rounded-md px-2 py-1 text-xs font-bold '+(ok?'bg-success-soft text-success':'bg-warning-soft text-warning')}>{ok?<CheckCircle2 className="h-4 w-4 shrink-0"/>:<CircleAlert className="h-4 w-4 shrink-0"/>}{children}</span>;}
 export default function OperatingSetup(){
   const session=useSession();
   const [data,setData]=useState<Operating|null>(null),[payments,setPayments]=useState<Payment[]|null>(null),[draft,setDraft]=useState<OperatingBookingPreferences|null>(null);
