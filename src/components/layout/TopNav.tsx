@@ -21,10 +21,9 @@ import { useNavMode } from '@/hooks/useNavMode';
 // ─────────────────────────────────────────────────────────────────────────────
 
 function DropdownItem({
-  item, rgb, isRouteActive, onClose,
+  item, isRouteActive, onClose,
 }: {
   item: NavItem;
-  rgb: string;
   isRouteActive: (href: string) => boolean;
   onClose: () => void;
 }) {
@@ -43,17 +42,17 @@ function DropdownItem({
         <div style={{
           width: 28, height: 28, borderRadius: 8, flexShrink: 0,
           display: 'flex', alignItems: 'center', justifyContent: 'center',
-          backgroundColor: `rgba(${rgb},0.08)`,
-          border: `1px solid rgba(${rgb},0.12)`,
+          backgroundColor: 'var(--brand-soft)',
+          border: '1px solid var(--border)',
         }}>
-          <Icon style={{ width: 13, height: 13, color: `rgba(${rgb},0.5)` }} />
+          <Icon style={{ width: 13, height: 13, color: 'var(--brand)' }} />
         </div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>{item.label}</div>
         </div>
         <span style={{
           fontSize: 9, padding: '1px 5px', borderRadius: 9999,
-          backgroundColor: 'rgba(255,255,255,0.06)',
+          backgroundColor: 'var(--surface-muted)',
           color: 'var(--muted-foreground)', border: '1px solid color-mix(in srgb, var(--foreground) 8%, transparent)',
         }}>قريباً</span>
       </div>
@@ -69,26 +68,26 @@ function DropdownItem({
         display: 'flex', alignItems: 'center', gap: 10,
         padding: '8px 10px', borderRadius: 10,
         textDecoration: 'none',
-        backgroundColor: active ? `rgba(${rgb},0.16)` : 'transparent',
-        border: active ? `1px solid rgba(${rgb},0.35)` : '1px solid transparent',
-        boxShadow: active ? `0 0 14px rgba(${rgb},0.18)` : 'none',
+        backgroundColor: active ? 'var(--brand-soft)' : 'transparent',
+        border: active ? '1px solid var(--brand)' : '1px solid transparent',
+
         transition: 'background-color 0.15s, box-shadow 0.15s, border-color 0.15s',
       }}
       onMouseEnter={e => {
         if (active) return;
         const el = e.currentTarget as HTMLElement;
-        el.style.backgroundColor = `rgba(${rgb},0.10)`;
-        el.style.borderColor = `rgba(${rgb},0.25)`;
-        el.style.boxShadow = `0 0 18px rgba(${rgb},0.14)`;
+        el.style.backgroundColor = 'var(--brand-soft)';
+        el.style.borderColor = 'var(--border)';
+
         const ic = el.querySelector('[data-di]') as HTMLElement | null;
         if (ic) {
-          ic.style.backgroundColor = `rgba(${rgb},0.20)`;
-          ic.style.borderColor = `rgba(${rgb},0.35)`;
+          ic.style.backgroundColor = 'var(--brand-soft)';
+          ic.style.borderColor = 'var(--border)';
         }
         const sv = el.querySelector('[data-ds]') as HTMLElement | null;
         if (sv) {
-          sv.style.color = `rgb(${rgb})`;
-          sv.style.textShadow = `0 0 10px rgba(${rgb},0.35)`;
+          sv.style.color = 'var(--brand)';
+
         }
       }}
       onMouseLeave={e => {
@@ -96,16 +95,16 @@ function DropdownItem({
         const el = e.currentTarget as HTMLElement;
         el.style.backgroundColor = 'transparent';
         el.style.borderColor = 'transparent';
-        el.style.boxShadow = 'none';
+
         const ic = el.querySelector('[data-di]') as HTMLElement | null;
         if (ic) {
-          ic.style.backgroundColor = `rgba(${rgb},0.08)`;
-          ic.style.borderColor = `rgba(${rgb},0.14)`;
+          ic.style.backgroundColor = 'var(--brand-soft)';
+          ic.style.borderColor = 'var(--border)';
         }
         const sv = el.querySelector('[data-ds]') as HTMLElement | null;
         if (sv) {
           sv.style.color = 'var(--muted-foreground)';
-          sv.style.textShadow = 'none';
+
         }
       }}
     >
@@ -114,16 +113,16 @@ function DropdownItem({
         style={{
           width: 28, height: 28, borderRadius: 8, flexShrink: 0,
           display: 'flex', alignItems: 'center', justifyContent: 'center',
-          backgroundColor: active ? `rgba(${rgb},0.22)` : `rgba(${rgb},0.08)`,
-          border: `1px solid ${active ? `rgba(${rgb},0.45)` : `rgba(${rgb},0.14)`}`,
-          boxShadow: active ? `0 0 10px rgba(${rgb},0.25)` : 'none',
+          backgroundColor: active ? 'var(--brand-soft)' : 'var(--brand-soft)',
+          border: active ? '1px solid var(--brand)' : '1px solid var(--border)',
+
           transition: 'all 0.15s',
         }}
       >
         <Icon style={{
           width: 13, height: 13,
-          color: active ? `rgb(${rgb})` : `rgba(${rgb},0.7)`,
-          filter: active ? `drop-shadow(0 0 3px rgba(${rgb},0.5))` : 'none',
+          color: active ? 'var(--brand)' : 'var(--brand)',
+
         }} />
       </div>
 
@@ -131,8 +130,8 @@ function DropdownItem({
         data-ds
         style={{
           fontSize: 12, fontWeight: active ? 600 : 400,
-          color: active ? `rgb(${rgb})` : 'var(--muted-foreground)',
-          textShadow: active ? `0 0 10px rgba(${rgb},0.35)` : 'none',
+          color: active ? 'var(--brand)' : 'var(--muted-foreground)',
+
           transition: 'color 0.15s, text-shadow 0.15s',
           flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
         }}
@@ -143,8 +142,8 @@ function DropdownItem({
       {active && (
         <span style={{
           width: 5, height: 5, borderRadius: 9999, flexShrink: 0,
-          backgroundColor: `rgb(${rgb})`,
-          boxShadow: `0 0 8px rgba(${rgb},0.9), 0 0 16px rgba(${rgb},0.45)`,
+          backgroundColor: 'var(--brand)',
+
         }} />
       )}
     </Link>
@@ -164,7 +163,7 @@ interface DropdownProps {
 }
 
 function Dropdown({ section, isVisible, anchorRect, onClose, isRouteActive }: DropdownProps) {
-  const { rgb } = getTheme(section.title);
+
 
   if (!anchorRect) return null;
 
@@ -174,13 +173,13 @@ function Dropdown({ section, isVisible, anchorRect, onClose, isRouteActive }: Dr
     right: Math.max(8, window.innerWidth - anchorRect.right),
     minWidth: 220,
     maxWidth: 300,
-    backgroundColor: 'color-mix(in srgb, var(--surface-elevated) 97%, transparent)',
+    backgroundColor: 'var(--popover)',
     backdropFilter: 'blur(20px)',
     WebkitBackdropFilter: 'blur(20px)',
-    border: `1px solid rgba(${rgb},0.22)`,
+    border: '1px solid var(--border)',
     borderRadius: 16,
     padding: '8px',
-    boxShadow: `0 20px 60px color-mix(in srgb, var(--background) 60%, transparent), 0 0 40px rgba(${rgb},0.12)`,
+
     zIndex: 10000,
     opacity: isVisible ? 1 : 0,
     transform: isVisible ? 'translateY(0)' : 'translateY(-6px)',
@@ -193,13 +192,13 @@ function Dropdown({ section, isVisible, anchorRect, onClose, isRouteActive }: Dr
       <div style={{
         padding: '6px 10px 8px',
         marginBottom: 4,
-        borderBottom: `1px solid rgba(${rgb},0.15)`,
+        borderBottom: '1px solid var(--border)',
         display: 'flex', alignItems: 'center', gap: 8,
       }}>
         <span style={{ fontSize: 14 }}>{getTheme(section.title).emoji}</span>
         <span style={{
           fontSize: 11, fontWeight: 600, letterSpacing: '0.05em',
-          color: `rgba(${rgb},0.9)`,
+          color: 'var(--brand)',
           textTransform: 'uppercase',
         }}>
           {section.title}
@@ -211,7 +210,7 @@ function Dropdown({ section, isVisible, anchorRect, onClose, isRouteActive }: Dr
           <DropdownItem
             key={item.href}
             item={item}
-            rgb={rgb}
+
             isRouteActive={isRouteActive}
             onClose={onClose}
           />
@@ -234,7 +233,7 @@ interface MainDropdownProps {
 }
 
 function MainDropdown({ group, isVisible, anchorRect, onClose, isRouteActive }: MainDropdownProps) {
-  const { rgb } = group.meta;
+
 
   if (!anchorRect) return null;
 
@@ -246,13 +245,13 @@ function MainDropdown({ group, isVisible, anchorRect, onClose, isRouteActive }: 
     maxWidth: 320,
     maxHeight: 'calc(100vh - 140px)',
     overflowY: 'auto',
-    backgroundColor: 'color-mix(in srgb, var(--surface-elevated) 97%, transparent)',
+    backgroundColor: 'var(--popover)',
     backdropFilter: 'blur(20px)',
     WebkitBackdropFilter: 'blur(20px)',
-    border: `1px solid rgba(${rgb},0.22)`,
+    border: '1px solid var(--border)',
     borderRadius: 16,
     padding: '8px',
-    boxShadow: `0 20px 60px color-mix(in srgb, var(--background) 60%, transparent), 0 0 40px rgba(${rgb},0.12)`,
+
     zIndex: 10000,
     opacity: isVisible ? 1 : 0,
     transform: isVisible ? 'translateY(0)' : 'translateY(-6px)',
@@ -265,13 +264,13 @@ function MainDropdown({ group, isVisible, anchorRect, onClose, isRouteActive }: 
       <div style={{
         padding: '6px 10px 8px',
         marginBottom: 4,
-        borderBottom: `1px solid rgba(${rgb},0.15)`,
+        borderBottom: '1px solid var(--border)',
         display: 'flex', alignItems: 'center', gap: 8,
       }}>
         <span style={{ fontSize: 14 }}>{group.meta.emoji}</span>
         <span style={{
           fontSize: 11, fontWeight: 700, letterSpacing: '0.05em',
-          color: `rgba(${rgb},0.9)`,
+          color: 'var(--brand)',
         }}>
           {group.title}
         </span>
@@ -279,7 +278,6 @@ function MainDropdown({ group, isVisible, anchorRect, onClose, isRouteActive }: 
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         {group.subs.map(sub => {
-          const subTheme = getTheme(sub.title);
           const SubIcon = sub.icon;
           return (
             <div key={sub.title}>
@@ -288,16 +286,16 @@ function MainDropdown({ group, isVisible, anchorRect, onClose, isRouteActive }: 
                 display: 'flex', alignItems: 'center', gap: 7,
                 padding: '4px 8px 4px', marginBottom: 2,
               }}>
-                <SubIcon style={{ width: 12, height: 12, color: `rgb(${subTheme.rgb})`, flexShrink: 0 }} />
+                <SubIcon style={{ width: 12, height: 12, color: 'var(--brand)', flexShrink: 0 }} />
                 <span style={{
                   fontSize: 10, fontWeight: 700, letterSpacing: '0.03em',
-                  color: `rgba(${subTheme.rgb},0.85)`,
+                  color: 'var(--brand)',
                 }}>
                   {sub.title}
                 </span>
                 <span style={{
                   flex: 1, height: 1, marginRight: 4,
-                  background: `linear-gradient(to left, rgba(${subTheme.rgb},0.25), transparent)`,
+                  background: 'var(--border)',
                 }} />
               </div>
               {/* SUB items */}
@@ -306,7 +304,7 @@ function MainDropdown({ group, isVisible, anchorRect, onClose, isRouteActive }: 
                   <DropdownItem
                     key={item.href}
                     item={item}
-                    rgb={subTheme.rgb}
+
                     isRouteActive={isRouteActive}
                     onClose={onClose}
                   />
@@ -331,12 +329,12 @@ interface PillProps {
   isRouteActive: (href: string) => boolean;
 }
 
-function CategoryPill({ section, isActive, isDimmed, isRouteActive }: PillProps) {
+function CategoryPill({ section, isActive, isRouteActive }: PillProps) {
   const [open, setOpen] = useState(false);
   const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null);
   const pillRef = useRef<HTMLDivElement>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const { rgb } = getTheme(section.title);
+
   const Icon = section.icon;
 
   const updateAnchor = useCallback(() => {
@@ -376,17 +374,17 @@ function CategoryPill({ section, isActive, isDimmed, isRouteActive }: PillProps)
     cursor: 'pointer',
     flexShrink: 0,
     border: isActive
-      ? `1px solid rgba(${rgb},0.45)`
+      ? '1px solid var(--brand)'
       : open
-        ? `1px solid rgba(${rgb},0.22)`
+        ? '1px solid var(--border)'
         : '1px solid transparent',
     backgroundColor: isActive
-      ? `rgba(${rgb},0.15)`
+      ? 'var(--brand-soft)'
       : open
-        ? `rgba(${rgb},0.07)`
+        ? 'var(--brand-soft)'
         : 'transparent',
-    boxShadow: isActive ? `0 0 18px rgba(${rgb},0.20)` : 'none',
-    opacity: isDimmed && !open ? 0.42 : 1,
+
+    opacity: 1,
     transition: 'all 0.18s ease',
     userSelect: 'none',
   };
@@ -401,15 +399,15 @@ function CategoryPill({ section, isActive, isDimmed, isRouteActive }: PillProps)
     >
       <Icon style={{
         width: 12, height: 12, flexShrink: 0,
-        color: isActive ? `rgb(${rgb})` : open ? `rgba(${rgb},0.85)` : 'var(--muted-foreground)',
-        filter: isActive ? `drop-shadow(0 0 3px rgba(${rgb},0.45))` : 'none',
+        color: isActive ? 'var(--brand)' : open ? 'var(--brand)' : 'var(--muted-foreground)',
+
         transition: 'color 0.18s, filter 0.18s',
       }} />
 
       <span style={{
         fontSize: 11, fontWeight: isActive ? 600 : 400,
-        color: isActive ? `rgb(${rgb})` : open ? `rgba(${rgb},0.85)` : 'var(--muted-foreground)',
-        textShadow: isActive ? `0 0 8px rgba(${rgb},0.3)` : 'none',
+        color: isActive ? 'var(--brand)' : open ? 'var(--brand)' : 'var(--muted-foreground)',
+
         whiteSpace: 'nowrap',
         transition: 'all 0.18s',
       }}>
@@ -418,7 +416,7 @@ function CategoryPill({ section, isActive, isDimmed, isRouteActive }: PillProps)
 
       <ChevronDown style={{
         width: 10, height: 10, flexShrink: 0,
-        color: isActive ? `rgba(${rgb},0.7)` : open ? `rgba(${rgb},0.5)` : 'var(--muted-foreground)',
+        color: isActive ? 'var(--brand)' : open ? 'var(--brand)' : 'var(--muted-foreground)',
         transform: open ? 'rotate(180deg)' : 'rotate(0)',
         transition: 'transform 0.2s ease',
       }} />
@@ -450,12 +448,12 @@ interface MainPillProps {
   isRouteActive: (href: string) => boolean;
 }
 
-function MainPill({ group, isActive, isDimmed, isRouteActive }: MainPillProps) {
+function MainPill({ group, isActive, isRouteActive }: MainPillProps) {
   const [open, setOpen] = useState(false);
   const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null);
   const pillRef = useRef<HTMLDivElement>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const { rgb } = group.meta;
+
   const Icon = group.meta.icon;
 
   const updateAnchor = useCallback(() => {
@@ -495,17 +493,17 @@ function MainPill({ group, isActive, isDimmed, isRouteActive }: MainPillProps) {
     cursor: 'pointer',
     flexShrink: 0,
     border: isActive
-      ? `1px solid rgba(${rgb},0.45)`
+      ? '1px solid var(--brand)'
       : open
-        ? `1px solid rgba(${rgb},0.22)`
+        ? '1px solid var(--border)'
         : '1px solid transparent',
     backgroundColor: isActive
-      ? `rgba(${rgb},0.15)`
+      ? 'var(--brand-soft)'
       : open
-        ? `rgba(${rgb},0.07)`
+        ? 'var(--brand-soft)'
         : 'transparent',
-    boxShadow: isActive ? `0 0 18px rgba(${rgb},0.20)` : 'none',
-    opacity: isDimmed && !open ? 0.42 : 1,
+
+    opacity: 1,
     transition: 'all 0.18s ease',
     userSelect: 'none',
   };
@@ -520,15 +518,15 @@ function MainPill({ group, isActive, isDimmed, isRouteActive }: MainPillProps) {
     >
       <Icon style={{
         width: 12, height: 12, flexShrink: 0,
-        color: isActive ? `rgb(${rgb})` : open ? `rgba(${rgb},0.85)` : 'var(--muted-foreground)',
-        filter: isActive ? `drop-shadow(0 0 3px rgba(${rgb},0.45))` : 'none',
+        color: isActive ? 'var(--brand)' : open ? 'var(--brand)' : 'var(--muted-foreground)',
+
         transition: 'color 0.18s, filter 0.18s',
       }} />
 
       <span style={{
         fontSize: 11, fontWeight: isActive ? 700 : 500,
-        color: isActive ? `rgb(${rgb})` : open ? `rgba(${rgb},0.85)` : 'var(--muted-foreground)',
-        textShadow: isActive ? `0 0 8px rgba(${rgb},0.3)` : 'none',
+        color: isActive ? 'var(--brand)' : open ? 'var(--brand)' : 'var(--muted-foreground)',
+
         whiteSpace: 'nowrap',
         transition: 'all 0.18s',
       }}>
@@ -537,7 +535,7 @@ function MainPill({ group, isActive, isDimmed, isRouteActive }: MainPillProps) {
 
       <ChevronDown style={{
         width: 10, height: 10, flexShrink: 0,
-        color: isActive ? `rgba(${rgb},0.7)` : open ? `rgba(${rgb},0.5)` : 'var(--muted-foreground)',
+        color: isActive ? 'var(--brand)' : open ? 'var(--brand)' : 'var(--muted-foreground)',
         transform: open ? 'rotate(180deg)' : 'rotate(0)',
         transition: 'transform 0.2s ease',
       }} />
@@ -692,7 +690,7 @@ export default function TopNav() {
     justifyContent: 'center',
     border: '1px solid color-mix(in srgb, var(--topbar-border) 70%, transparent)',
     backgroundColor: enabled
-      ? 'color-mix(in srgb, var(--primary) 18%, transparent)'
+      ? 'var(--primary-soft)'
       : 'color-mix(in srgb, var(--muted) 40%, transparent)',
     color: enabled ? 'var(--primary)' : 'var(--muted-foreground)',
     opacity: enabled ? 1 : 0.35,
@@ -704,7 +702,7 @@ export default function TopNav() {
   const modeButtonStyle = (active: boolean): CSSProperties => ({
     border: '1px solid color-mix(in srgb, var(--topbar-border) 70%, transparent)',
     backgroundColor: active
-      ? 'color-mix(in srgb, var(--primary) 20%, transparent)'
+      ? 'var(--primary-soft)'
       : 'transparent',
     color: active ? 'var(--primary)' : 'var(--muted-foreground)',
     borderRadius: 9999,
@@ -728,7 +726,7 @@ export default function TopNav() {
         maxWidth: '100%',
         minWidth: 0,
         padding: '3px 4px 5px',
-        backgroundColor: 'color-mix(in srgb, var(--topbar-background) 80%, transparent)',
+        backgroundColor: 'var(--topbar-background)',
         border: '1px solid color-mix(in srgb, var(--topbar-border) 50%, transparent)',
         borderRadius: 9999,
         overflow: 'visible',
@@ -742,7 +740,7 @@ export default function TopNav() {
           gap: 3,
           padding: 2,
           borderRadius: 9999,
-          backgroundColor: 'color-mix(in srgb, var(--topbar-background) 92%, transparent)',
+          backgroundColor: 'var(--topbar-background)',
           border: '1px solid color-mix(in srgb, var(--topbar-border) 50%, transparent)',
           flexShrink: 0,
         }}
