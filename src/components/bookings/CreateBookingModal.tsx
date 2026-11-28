@@ -331,17 +331,17 @@ export default function CreateBookingModal({ open, onClose, onSuccess }: Props) 
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
 
       {/* Modal */}
-      <div className="relative w-full max-w-lg bg-gray-900 border border-gray-700 rounded-2xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden">
+      <div className="relative w-full max-w-lg bg-popover border border-border rounded-2xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden">
 
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-700 shrink-0">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-border shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-blue-600/20 flex items-center justify-center">
-              <CalendarDays className="w-4 h-4 text-blue-400" />
+            <div className="w-8 h-8 rounded-lg bg-primary-soft flex items-center justify-center">
+              <CalendarDays className="w-4 h-4 text-primary" />
             </div>
             <div>
-              <h2 className="text-white font-semibold text-sm">حجز جديد</h2>
-              <p className="text-gray-400 text-xs">{stepTitle(step, mode)}</p>
+              <h2 className="text-foreground font-semibold text-sm">حجز جديد</h2>
+              <p className="text-muted-foreground text-xs">{stepTitle(step, mode)}</p>
             </div>
           </div>
           <div className="flex items-center gap-3">
@@ -351,12 +351,12 @@ export default function CreateBookingModal({ open, onClose, onSuccess }: Props) 
                 <div
                   key={i}
                   className={`w-1.5 h-1.5 rounded-full transition-colors ${
-                    i < currentStepNum ? 'bg-blue-500' : i === currentStepNum - 1 ? 'bg-blue-400' : 'bg-gray-600'
+                    i < currentStepNum ? 'bg-primary' : i === currentStepNum - 1 ? 'bg-primary' : 'bg-border'
                   }`}
                 />
               ))}
             </div>
-            <button onClick={onClose} className="text-gray-400 hover:text-white p-1 rounded">
+            <button onClick={onClose} className="text-muted-foreground hover:text-foreground p-1 rounded">
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -367,7 +367,7 @@ export default function CreateBookingModal({ open, onClose, onSuccess }: Props) 
 
           {/* Error banner */}
           {error && (
-            <div className="mb-4 flex items-start gap-2 bg-red-900/40 border border-red-700/50 rounded-lg p-3 text-red-300 text-sm">
+            <div className="mb-4 flex items-start gap-2 bg-destructive-soft border border-destructive/30 rounded-lg p-3 text-destructive text-sm">
               <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
               <span>{error}</span>
             </div>
@@ -376,7 +376,7 @@ export default function CreateBookingModal({ open, onClose, onSuccess }: Props) 
           {/* ── Step 1: Mode ── */}
           {step === 1 && (
             <div className="space-y-3">
-              <p className="text-gray-300 text-sm mb-4">اختر طريقة الحجز:</p>
+              <p className="text-foreground text-sm mb-4">اختر طريقة الحجز:</p>
               {([
                 { value: 'nearest', icon: Users,     title: 'أقرب حلاق متاح',    desc: 'يتم اختيار الحلاق المتاح تلقائيًا' },
                 { value: 'specific', icon: UserCheck, title: 'اختيار حلاق محدد', desc: 'اختار الحلاق الذي تريده' },
@@ -386,16 +386,16 @@ export default function CreateBookingModal({ open, onClose, onSuccess }: Props) 
                   onClick={() => setMode(value)}
                   className={`w-full flex items-center gap-4 p-4 rounded-xl border transition-all text-right ${
                     mode === value
-                      ? 'border-blue-500 bg-blue-600/10 text-white'
-                      : 'border-gray-700 bg-gray-800/50 text-gray-300 hover:border-gray-600'
+                      ? 'border-primary bg-primary-soft text-foreground'
+                      : 'border-border bg-surface-muted text-foreground hover:border-input'
                   }`}
                 >
-                  <div className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${mode === value ? 'bg-blue-600/20' : 'bg-gray-700'}`}>
-                    <Icon className={`w-5 h-5 ${mode === value ? 'text-blue-400' : 'text-gray-400'}`} />
+                  <div className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${mode === value ? 'bg-primary-soft' : 'bg-muted'}`}>
+                    <Icon className={`w-5 h-5 ${mode === value ? 'text-primary' : 'text-muted-foreground'}`} />
                   </div>
                   <div>
                     <p className="font-medium text-sm">{title}</p>
-                    <p className="text-xs text-gray-400 mt-0.5">{desc}</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">{desc}</p>
                   </div>
                 </button>
               ))}
@@ -415,14 +415,14 @@ export default function CreateBookingModal({ open, onClose, onSuccess }: Props) 
                     <button
                       key={b.id}
                       onClick={() => handleBarberSelect(b)}
-                      className="w-full flex items-center gap-3 p-3 rounded-xl border border-gray-700 bg-gray-800/50 hover:border-blue-500/60 hover:bg-blue-600/5 transition-all text-right"
+                      className="w-full flex items-center gap-3 p-3 rounded-xl border border-border bg-surface-muted hover:border-primary/60 hover:bg-primary-soft transition-all text-right"
                     >
-                      <div className="w-9 h-9 rounded-full bg-gray-700 flex items-center justify-center shrink-0">
-                        <User className="w-4 h-4 text-gray-400" />
+                      <div className="w-9 h-9 rounded-full bg-muted flex items-center justify-center shrink-0">
+                        <User className="w-4 h-4 text-muted-foreground" />
                       </div>
                       <div>
-                        <p className="text-white text-sm font-medium">{b.name}</p>
-                        <p className="text-gray-400 text-xs">{b.job}</p>
+                        <p className="text-foreground text-sm font-medium">{b.name}</p>
+                        <p className="text-muted-foreground text-xs">{b.job}</p>
                       </div>
                     </button>
                   ))}
@@ -444,22 +444,22 @@ export default function CreateBookingModal({ open, onClose, onSuccess }: Props) 
                     <button
                       key={s.id}
                       onClick={() => handleServiceSelect(s)}
-                      className="w-full flex items-center justify-between p-3 rounded-xl border border-gray-700 bg-gray-800/50 hover:border-blue-500/60 hover:bg-blue-600/5 transition-all text-right"
+                      className="w-full flex items-center justify-between p-3 rounded-xl border border-border bg-surface-muted hover:border-primary/60 hover:bg-primary-soft transition-all text-right"
                     >
                       <div className="flex items-center gap-3">
-                        <div className="w-9 h-9 rounded-lg bg-gray-700 flex items-center justify-center shrink-0">
-                          <Scissors className="w-4 h-4 text-gray-400" />
+                        <div className="w-9 h-9 rounded-lg bg-muted flex items-center justify-center shrink-0">
+                          <Scissors className="w-4 h-4 text-muted-foreground" />
                         </div>
                         <div>
-                          <p className="text-white text-sm font-medium">{s.name}</p>
+                          <p className="text-foreground text-sm font-medium">{s.name}</p>
                           {s.categoryName && (
-                            <p className="text-gray-500 text-xs">{s.categoryName}</p>
+                            <p className="text-muted-foreground text-xs">{s.categoryName}</p>
                           )}
                         </div>
                       </div>
                       <div className="text-right shrink-0 ml-2">
-                        <p className="text-blue-400 text-sm font-semibold">{s.price} ج</p>
-                        <p className="text-gray-500 text-xs">{s.durationMinutes} د</p>
+                        <p className="text-primary text-sm font-semibold">{s.price} ج</p>
+                        <p className="text-muted-foreground text-xs">{s.durationMinutes} د</p>
                       </div>
                     </button>
                   ))}
@@ -481,10 +481,10 @@ export default function CreateBookingModal({ open, onClose, onSuccess }: Props) 
                     <button
                       key={d.date}
                       onClick={() => handleDaySelect(d)}
-                      className="flex flex-col items-center p-3 rounded-xl border border-gray-700 bg-gray-800/50 hover:border-blue-500/60 hover:bg-blue-600/5 transition-all"
+                      className="flex flex-col items-center p-3 rounded-xl border border-border bg-surface-muted hover:border-primary/60 hover:bg-primary-soft transition-all"
                     >
-                      <p className="text-white text-sm font-medium">{d.label}</p>
-                      <p className="text-gray-400 text-xs mt-1">{d.date}</p>
+                      <p className="text-foreground text-sm font-medium">{d.label}</p>
+                      <p className="text-muted-foreground text-xs mt-1">{d.date}</p>
                     </button>
                   ))}
                 </div>
@@ -505,12 +505,12 @@ export default function CreateBookingModal({ open, onClose, onSuccess }: Props) 
                     <button
                       key={i}
                       onClick={() => handleSlotSelect(s)}
-                      className="flex flex-col items-center p-3 rounded-xl border border-gray-700 bg-gray-800/50 hover:border-blue-500/60 hover:bg-blue-600/5 transition-all"
+                      className="flex flex-col items-center p-3 rounded-xl border border-border bg-surface-muted hover:border-primary/60 hover:bg-primary-soft transition-all"
                     >
-                      <Clock className="w-3.5 h-3.5 text-gray-400 mb-1" />
-                      <p className="text-white text-sm font-semibold">{fmt12(s.time)}</p>
+                      <Clock className="w-3.5 h-3.5 text-muted-foreground mb-1" />
+                      <p className="text-foreground text-sm font-semibold">{fmt12(s.time)}</p>
                       {s.barberName && mode === 'nearest' && (
-                        <p className="text-gray-500 text-xs mt-0.5 truncate w-full text-center">{s.barberName}</p>
+                        <p className="text-muted-foreground text-xs mt-0.5 truncate w-full text-center">{s.barberName}</p>
                       )}
                     </button>
                   ))}
@@ -523,34 +523,34 @@ export default function CreateBookingModal({ open, onClose, onSuccess }: Props) 
           {step === 6 && (
             <div className="space-y-4">
               <div>
-                <label className="block text-gray-300 text-xs mb-1.5">اسم العميل *</label>
+                <label className="block text-foreground text-xs mb-1.5">اسم العميل *</label>
                 <input
                   type="text"
                   value={customerName}
                   onChange={e => setCustomerName(e.target.value)}
                   placeholder="الاسم الكامل"
-                  className="w-full bg-gray-800 border border-gray-600 rounded-lg px-3 py-2.5 text-white text-sm placeholder-gray-500 focus:outline-none focus:border-blue-500 transition-colors"
+                  className="w-full bg-card border border-input rounded-lg px-3 py-2.5 text-foreground text-sm placeholder:text-muted-foreground focus:outline-none focus:border-primary transition-colors"
                 />
               </div>
               <div>
-                <label className="block text-gray-300 text-xs mb-1.5">رقم الهاتف *</label>
+                <label className="block text-foreground text-xs mb-1.5">رقم الهاتف *</label>
                 <input
                   type="tel"
                   value={customerPhone}
                   onChange={e => setCustomerPhone(e.target.value)}
                   placeholder="01xxxxxxxxx"
-                  className="w-full bg-gray-800 border border-gray-600 rounded-lg px-3 py-2.5 text-white text-sm placeholder-gray-500 focus:outline-none focus:border-blue-500 transition-colors"
+                  className="w-full bg-card border border-input rounded-lg px-3 py-2.5 text-foreground text-sm placeholder:text-muted-foreground focus:outline-none focus:border-primary transition-colors"
                   dir="ltr"
                 />
               </div>
               <div>
-                <label className="block text-gray-300 text-xs mb-1.5">ملاحظات (اختياري)</label>
+                <label className="block text-foreground text-xs mb-1.5">ملاحظات (اختياري)</label>
                 <textarea
                   value={notes}
                   onChange={e => setNotes(e.target.value)}
                   placeholder="أي تعليمات إضافية..."
                   rows={3}
-                  className="w-full bg-gray-800 border border-gray-600 rounded-lg px-3 py-2.5 text-white text-sm placeholder-gray-500 focus:outline-none focus:border-blue-500 transition-colors resize-none"
+                  className="w-full bg-card border border-input rounded-lg px-3 py-2.5 text-foreground text-sm placeholder:text-muted-foreground focus:outline-none focus:border-primary transition-colors resize-none"
                 />
               </div>
             </div>
@@ -559,31 +559,31 @@ export default function CreateBookingModal({ open, onClose, onSuccess }: Props) 
           {/* ── Step 7: Confirmation Summary ── */}
           {step === 7 && selectedService && selectedDay && selectedSlot && (
             <div className="space-y-3">
-              <p className="text-gray-300 text-sm mb-3">مراجعة تفاصيل الحجز:</p>
+              <p className="text-foreground text-sm mb-3">مراجعة تفاصيل الحجز:</p>
               <SummaryRow icon={User}        label="العميل"   value={`${customerName} • ${customerPhone}`} />
               <SummaryRow icon={Scissors}    label="الخدمة"   value={`${selectedService.name}`} />
               <SummaryRow icon={UserCheck}   label="الحلاق"   value={resolvedBarberName} />
               <SummaryRow icon={CalendarDays} label="التاريخ" value={formatDateAr(selectedDay.date)} />
               <SummaryRow icon={Clock}        label="الوقت"   value={fmt12(selectedSlot.time)} />
-              <div className="border-t border-gray-700 pt-3 mt-3 flex justify-between text-sm">
-                <span className="text-gray-400">السعر</span>
-                <span className="text-white font-semibold">{selectedService.price} ج.م</span>
+              <div className="border-t border-border pt-3 mt-3 flex justify-between text-sm">
+                <span className="text-muted-foreground">السعر</span>
+                <span className="text-foreground font-semibold">{selectedService.price} ج.م</span>
               </div>
               <div className="flex justify-between text-sm">
-                <span className="text-gray-400">المدة</span>
-                <span className="text-white">{selectedSlot.durationMinutes ?? selectedService.durationMinutes} دقيقة</span>
+                <span className="text-muted-foreground">المدة</span>
+                <span className="text-foreground">{selectedSlot.durationMinutes ?? selectedService.durationMinutes} دقيقة</span>
               </div>
             </div>
           )}
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-4 border-t border-gray-700 shrink-0 flex gap-2">
+        <div className="px-5 py-4 border-t border-border shrink-0 flex gap-2">
           {step > 1 && (
             <button
               onClick={handleBack}
               disabled={submitting}
-              className="flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-gray-600 text-gray-300 hover:text-white hover:border-gray-500 text-sm transition-colors disabled:opacity-50"
+              className="flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-input text-foreground hover:text-foreground hover:border-primary/50 text-sm transition-colors disabled:opacity-50"
             >
               <ChevronRight className="w-4 h-4" />
               رجوع
@@ -596,7 +596,7 @@ export default function CreateBookingModal({ open, onClose, onSuccess }: Props) 
           {step === 1 && (
             <button
               onClick={handleModeConfirm}
-              className="flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium transition-colors"
+              className="flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-sm font-medium transition-colors"
             >
               التالي
               <ChevronLeft className="w-4 h-4" />
@@ -606,7 +606,7 @@ export default function CreateBookingModal({ open, onClose, onSuccess }: Props) 
           {step === 6 && (
             <button
               onClick={handleCustomerNext}
-              className="flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium transition-colors"
+              className="flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-sm font-medium transition-colors"
             >
               مراجعة الحجز
               <ChevronLeft className="w-4 h-4" />
@@ -617,7 +617,7 @@ export default function CreateBookingModal({ open, onClose, onSuccess }: Props) 
             <button
               onClick={handleSubmit}
               disabled={submitting}
-              className="flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-green-600 hover:bg-green-500 text-white text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              className="flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {submitting ? (
                 <><Loader2 className="w-4 h-4 animate-spin" /> جاري الحجز...</>
@@ -637,8 +637,8 @@ export default function CreateBookingModal({ open, onClose, onSuccess }: Props) 
 function CenteredSpinner({ label }: { label: string }) {
   return (
     <div className="flex flex-col items-center justify-center py-12 gap-3">
-      <Loader2 className="w-7 h-7 text-blue-400 animate-spin" />
-      <p className="text-gray-400 text-sm">{label}</p>
+      <Loader2 className="w-7 h-7 text-primary animate-spin" />
+      <p className="text-muted-foreground text-sm">{label}</p>
     </div>
   );
 }
@@ -646,8 +646,8 @@ function CenteredSpinner({ label }: { label: string }) {
 function EmptyState({ label }: { label: string }) {
   return (
     <div className="flex flex-col items-center justify-center py-12 gap-2">
-      <CalendarDays className="w-8 h-8 text-gray-600" />
-      <p className="text-gray-400 text-sm">{label}</p>
+      <CalendarDays className="w-8 h-8 text-muted-foreground" />
+      <p className="text-muted-foreground text-sm">{label}</p>
     </div>
   );
 }
@@ -656,10 +656,10 @@ function SummaryRow({
   icon: Icon, label, value,
 }: { icon: React.ComponentType<{ className?: string }>; label: string; value: string }) {
   return (
-    <div className="flex items-center gap-3 p-3 bg-gray-800/50 rounded-lg">
-      <Icon className="w-4 h-4 text-gray-400 shrink-0" />
-      <span className="text-gray-400 text-xs w-16 shrink-0">{label}</span>
-      <span className="text-white text-sm">{value}</span>
+    <div className="flex items-center gap-3 p-3 bg-surface-muted rounded-lg">
+      <Icon className="w-4 h-4 text-muted-foreground shrink-0" />
+      <span className="text-muted-foreground text-xs w-16 shrink-0">{label}</span>
+      <span className="text-foreground text-sm">{value}</span>
     </div>
   );
 }
