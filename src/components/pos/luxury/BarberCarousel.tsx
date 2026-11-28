@@ -104,7 +104,7 @@ export default function BarberCarousel({
   };
 
   return (
-    <div className="w-full">
+    <div data-drvo-tour="pos-employee" className="w-full">
       {/* Section Header */}
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
