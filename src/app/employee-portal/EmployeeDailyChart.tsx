@@ -24,29 +24,29 @@ export default function EmployeeDailyChart({entries,month,attendance=[]}:{entrie
  });
  const pending=days.filter(d=>d.date<today&&d.attended&&!d.posted);
  const max=Math.max(1,...days.map(d=>Math.max(d.earnings,d.advances)));
- return <section className="rounded-2xl border border-zinc-800 bg-zinc-900 p-3 md:p-5" aria-label="يومياتك والسلف">
+ return <section className="rounded-2xl border border-border bg-card p-3 md:p-5" aria-label="يومياتك والسلف">
   <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-   <h2 className="text-lg font-bold text-white">يومياتك والسلف</h2>
-   <div className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${pending.length?'border-amber-500/40 bg-amber-500/10 text-amber-300':'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'}`}>
+   <h2 className="text-lg font-bold text-foreground">يومياتك والسلف</h2>
+   <div className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${pending.length?'border-warning/40 bg-warning-soft text-warning':'border-success/30 bg-success-soft text-success'}`}>
     {pending.length?`${pending.length} يوم حضور بدون مستحقات مسجلة`:'لا توجد أيام حضور ناقصة القيد'}
    </div>
   </div>
-  <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-zinc-400">
-   <span className="inline-flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-sm bg-emerald-400"/>المستحقات</span>
-   <span className="inline-flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-sm bg-amber-400"/>السلف</span>
-   <span className="inline-flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-sm border border-dashed border-zinc-500"/>لم تُسجل مستحقات</span>
+  <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+   <span className="inline-flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-sm bg-success"/>المستحقات</span>
+   <span className="inline-flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-sm bg-warning"/>السلف</span>
+   <span className="inline-flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-sm border border-dashed border-border"/>لم تُسجل مستحقات</span>
   </div>
   <div className="overflow-x-auto pb-1.5" aria-label="مقارنة المستحقات والسلف حسب اليوم">
-   <div className="flex h-32 min-w-[560px] items-end gap-1.5 border-b border-zinc-700">
+   <div className="flex h-32 min-w-[560px] items-end gap-1.5 border-b border-border">
     {days.map(d=><div key={d.date} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1" title={`${d.date} | مستحقات: ${money(d.earnings)} | سلف: ${money(d.advances)} | ${d.posted?'مستحقات مسجلة':d.attended?'حضور بدون قيد مستحقات':'لا يوجد قيد مستحقات'}`}>
      <div className="flex h-24 w-full items-end gap-px">
-      <div className={`w-1/2 rounded-t-sm ${d.posted?'bg-emerald-400':d.attended&&!d.future?'border border-dashed border-amber-500/60 bg-amber-500/10':'bg-zinc-800'}`} style={{height:d.posted?`${Math.max(4,100*d.earnings/max)}%`:'3%'}}/>
-      <div className="w-1/2 rounded-t-sm bg-amber-400" style={{height:d.advances?`${Math.max(4,100*d.advances/max)}%`:'0%'}}/>
+      <div className={`w-1/2 rounded-t-sm ${d.posted?'bg-success':d.attended&&!d.future?'border border-dashed border-warning/60 bg-warning-soft':'bg-surface-muted'}`} style={{height:d.posted?`${Math.max(4,100*d.earnings/max)}%`:'3%'}}/>
+      <div className="w-1/2 rounded-t-sm bg-warning" style={{height:d.advances?`${Math.max(4,100*d.advances/max)}%`:'0%'}}/>
      </div>
-     <span className={`text-[10px] ${d.future?'text-zinc-600':'text-zinc-400'}`}>{d.num}</span>
+     <span className={`text-[10px] ${d.future?'text-muted-foreground':'text-muted-foreground'}`}>{d.num}</span>
     </div>)}
    </div>
   </div>
-  {pending.length>0&&<p className="mt-2 text-xs text-zinc-400">الأيام دي فيها حضور مسجل، لكن مفيش قيد مستحقات يومي لسه. ده مش بالضرورة معناه نقص في الراتب؛ المستحق الشهري ممكن يتسجل دفعة واحدة.</p>}
+  {pending.length>0&&<p className="mt-2 text-xs text-muted-foreground">الأيام دي فيها حضور مسجل، لكن مفيش قيد مستحقات يومي لسه. ده مش بالضرورة معناه نقص في الراتب؛ المستحق الشهري ممكن يتسجل دفعة واحدة.</p>}
  </section>;
 }

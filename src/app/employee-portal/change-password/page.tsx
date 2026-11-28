@@ -11,7 +11,7 @@ export default async function PasswordChangePage() {
 
   if (identity.mustChangePassword) {
     return (
-      <main dir="rtl" className="flex h-full min-h-0 flex-col overflow-y-auto bg-zinc-950 text-white">
+      <main dir="rtl" className="flex h-full min-h-0 flex-col overflow-y-auto bg-background text-foreground">
         <PasswordChangeForm forced />
       </main>
     );

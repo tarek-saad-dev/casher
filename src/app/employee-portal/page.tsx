@@ -49,18 +49,18 @@ export default async function EmployeePortalPage({
   const payouts = sum(['payout'], 'debit');
   return (
     <EmployeePortalShell>
-        <header className="relative overflow-hidden rounded-[24px] border border-amber-500/20 bg-gradient-to-bl from-[#282018] via-[#171719] to-[#0d0d11] p-4 shadow-[0_18px_45px_rgba(0,0,0,0.25)] md:p-7">
-          <div aria-hidden="true" className="pointer-events-none absolute -left-14 -top-20 h-48 w-48 rounded-full bg-amber-500/10 blur-3xl"/>
+        <header className="relative overflow-hidden rounded-[24px] border border-warning/20 bg-card p-4 shadow-sm md:p-7">
+          <div aria-hidden="true" className="pointer-events-none absolute -left-14 -top-20 h-48 w-48 rounded-full bg-warning-soft blur-3xl"/>
           <div className="relative flex flex-wrap items-end justify-between gap-3">
             <div className="min-w-0">
-              <p className="text-[11px] font-bold text-amber-300/90">حسابك الشخصي</p>
-              <h1 className="mt-1 text-2xl font-extrabold leading-tight text-white md:text-3xl">أهلاً، {profile.EmpName} <span aria-hidden="true" className="text-amber-400">✦</span></h1>
-              <p className="mt-1 text-xs text-zinc-400">{profile.Job || 'موظف'} · تابع مستحقاتك بكل وضوح</p>
+              <p className="text-[11px] font-bold text-warning">حسابك الشخصي</p>
+              <h1 className="mt-1 text-2xl font-extrabold leading-tight text-foreground md:text-3xl">أهلاً، {profile.EmpName} <span aria-hidden="true" className="text-warning">✦</span></h1>
+              <p className="mt-1 text-xs text-muted-foreground">{profile.Job || 'موظف'} · تابع مستحقاتك بكل وضوح</p>
             </div>
             <form className="flex w-full items-center gap-2 sm:w-auto" action="/employee-portal">
               <label htmlFor="month" className="sr-only">الشهر</label>
-              <input id="month" name="month" type="month" defaultValue={month} className="min-w-0 flex-1 rounded-xl border border-white/15 bg-zinc-950/70 px-3 py-2.5 text-sm text-white focus-visible:outline-2 focus-visible:outline-amber-400 sm:flex-none"/>
-              <button className="rounded-xl bg-amber-400 px-4 py-2.5 text-sm font-extrabold text-zinc-950 transition-colors hover:bg-amber-300 focus-visible:outline-2 focus-visible:outline-white">عرض</button>
+              <input id="month" name="month" type="month" defaultValue={month} className="min-w-0 flex-1 rounded-xl border border-border bg-surface-muted px-3 py-2.5 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-ring sm:flex-none"/>
+              <button className="rounded-xl bg-primary px-4 py-2.5 text-sm font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-ring">عرض</button>
             </form>
           </div>
         </header>
@@ -72,9 +72,9 @@ export default async function EmployeePortalPage({
               ['العمولات والمكافآت', bonuses],
               ['الإيراد والـTips', revenueTips],
             ].map(([label, value]) => (
-              <div key={String(label)} className="flex min-w-0 flex-col justify-between rounded-2xl border border-zinc-800 bg-zinc-900 px-2.5 py-3.5 md:p-5">
-                <p className="min-h-9 text-[11px] leading-4 text-zinc-400 md:min-h-0 md:text-sm">{label}</p>
-                <p className="mt-2 break-words text-base font-bold leading-snug tabular-nums text-white md:text-xl" dir="rtl">{money(Number(value))}</p>
+              <div key={String(label)} className="flex min-w-0 flex-col justify-between rounded-2xl border border-border bg-card px-2.5 py-3.5 md:p-5">
+                <p className="min-h-9 text-[11px] leading-4 text-muted-foreground md:min-h-0 md:text-sm">{label}</p>
+                <p className="mt-2 break-words text-base font-bold leading-snug tabular-nums text-foreground md:text-xl" dir="rtl">{money(Number(value))}</p>
               </div>
             ))}
           </div>
@@ -83,31 +83,31 @@ export default async function EmployeePortalPage({
               ['السلف', advances],
               ['الخصومات والتسويات', deductions],
             ].map(([label, value]) => (
-              <div key={String(label)} className="min-w-0 rounded-2xl border border-zinc-800 bg-zinc-900 p-4 md:p-5">
-                <p className="text-xs text-zinc-400">{label}</p>
+              <div key={String(label)} className="min-w-0 rounded-2xl border border-border bg-card p-4 md:p-5">
+                <p className="text-xs text-muted-foreground">{label}</p>
                 <p className="mt-2 text-xl font-bold tabular-nums">{money(Number(value))}</p>
               </div>
             ))}
           </div>
-          <div className="rounded-3xl border border-amber-500/40 bg-gradient-to-bl from-amber-500/15 via-zinc-900 to-zinc-900 p-6 md:p-9">
-            <p className="text-sm font-semibold text-amber-300">الرصيد الحالي للشهر</p>
-            <p className="mt-3 text-4xl font-extrabold tracking-tight text-white md:text-5xl" dir="auto">{money(ledger.balance)}</p>
-            <p className="mt-3 text-sm text-zinc-400">المتبقي من مستحقاتك بعد السلف والخصومات والمبالغ المصروفة خلال الشهر</p>
+          <div className="rounded-3xl border border-warning/40 bg-brand-soft p-6 md:p-9">
+            <p className="text-sm font-semibold text-warning">الرصيد الحالي للشهر</p>
+            <p className="mt-3 text-4xl font-extrabold tracking-tight text-foreground md:text-5xl" dir="auto">{money(ledger.balance)}</p>
+            <p className="mt-3 text-sm text-muted-foreground">المتبقي من مستحقاتك بعد السلف والخصومات والمبالغ المصروفة خلال الشهر</p>
           </div>
           {month < current && (
-          <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-zinc-800 bg-zinc-900 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-card p-5">
             <div>
-              <p className="text-sm text-zinc-400">المبالغ المصروفة</p>
+              <p className="text-sm text-muted-foreground">المبالغ المصروفة</p>
               <p className="mt-2 text-2xl font-bold">{money(payouts)}</p>
             </div>
             {payouts > 0 && Math.abs(ledger.balance) < 0.005 ? (
-              <div className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-4 py-2 text-sm font-bold text-emerald-300">
+              <div className="rounded-full border border-success/40 bg-success-soft px-4 py-2 text-sm font-bold text-success">
                 خالص ✓
               </div>
             ) : payouts > 0 ? (
-              <div className="text-sm text-zinc-400">صرف جزئي — لم تتم التسوية بالكامل</div>
+              <div className="text-sm text-muted-foreground">صرف جزئي — لم تتم التسوية بالكامل</div>
             ) : (
-              <div className="text-sm text-zinc-500">لم يتم تسجيل صرف لهذا الشهر</div>
+              <div className="text-sm text-muted-foreground">لم يتم تسجيل صرف لهذا الشهر</div>
             )}
           </div>
           )}
