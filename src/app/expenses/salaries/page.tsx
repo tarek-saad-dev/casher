@@ -28,15 +28,15 @@ export default function SalariesPage() {
       />
 
       {/* ── Tabs ── */}
-      <div className="flex gap-1 p-1 bg-zinc-900/60 border border-zinc-800/60 rounded-xl w-fit">
+      <div className="flex gap-1 p-1 bg-surface-muted border border-border rounded-xl w-fit">
         {TABS.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
             onClick={() => setActiveTab(id)}
             className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${
               activeTab === id
-                ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
-                : 'text-zinc-400 hover:text-white hover:bg-zinc-800/60'
+                ? 'bg-warning-soft text-warning border border-warning/30'
+                : 'text-muted-foreground hover:text-foreground hover:bg-surface-muted'
             }`}
           >
             <Icon className="w-4 h-4" />

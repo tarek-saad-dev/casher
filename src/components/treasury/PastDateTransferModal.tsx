@@ -202,8 +202,8 @@ export default function PastDateTransferModal({
       <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-border bg-surface shadow-2xl">
         <div className="flex items-center justify-between border-b border-border px-5 py-4">
           <div className="flex min-w-0 items-center gap-3">
-            <div className="rounded-xl bg-amber-500/15 p-2.5">
-              <ArrowRightLeft className="h-5 w-5 text-amber-400" />
+            <div className="rounded-xl bg-warning-soft p-2.5">
+              <ArrowRightLeft className="h-5 w-5 text-warning" />
             </div>
             <div className="min-w-0">
               <h2 className="truncate text-lg font-bold text-foreground">{title}</h2>
@@ -247,16 +247,16 @@ export default function PastDateTransferModal({
           {/* From / To */}
           <div className="relative grid gap-3 sm:grid-cols-[1fr_auto_1fr] sm:items-stretch">
             {/* FROM — money out */}
-            <div className="rounded-xl border-2 border-rose-500/40 bg-rose-500/10 p-3.5">
+            <div className="rounded-xl border-2 border-destructive/40 bg-destructive-soft p-3.5">
               <div className="mb-2.5 flex items-center gap-2">
-                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-rose-500/20 text-rose-400">
+                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-destructive-soft text-destructive">
                   <ArrowUpRight className="h-4 w-4" />
                 </span>
                 <div>
-                  <p className="text-xs font-bold uppercase tracking-wide text-rose-400">
+                  <p className="text-xs font-bold uppercase tracking-wide text-destructive">
                     خصم من
                   </p>
-                  <p className="text-[11px] text-rose-300/70">الفلوس هتطلع من هنا</p>
+                  <p className="text-[11px] text-destructive">الفلوس هتطلع من هنا</p>
                 </div>
               </div>
               <Select
@@ -264,7 +264,7 @@ export default function PastDateTransferModal({
                 onValueChange={(v) => setFromPaymentMethod(v ?? '')}
                 required
               >
-                <SelectTrigger className="border-rose-500/30 bg-rose-950/40 text-foreground hover:bg-rose-950/55">
+                <SelectTrigger className="border-destructive/30 bg-destructive-soft text-foreground hover:bg-destructive-soft">
                   <SelectValue placeholder="اختَر المصدر" />
                 </SelectTrigger>
                 <SelectContent className="bg-surface border-border">
@@ -282,7 +282,7 @@ export default function PastDateTransferModal({
                 </SelectContent>
               </Select>
               {fromName && (
-                <p className="mt-2 truncate text-sm font-semibold text-rose-300">
+                <p className="mt-2 truncate text-sm font-semibold text-destructive">
                   − {hasValidAmount ? formatAmount(amount) : '…'} ج.م
                 </p>
               )}
@@ -299,7 +299,7 @@ export default function PastDateTransferModal({
                 className={cn(
                   'flex h-10 w-10 items-center justify-center rounded-full border border-border',
                   'bg-surface-muted text-muted-foreground transition-colors',
-                  'hover:border-amber-500/40 hover:bg-amber-500/10 hover:text-amber-400',
+                  'hover:border-warning/40 hover:bg-warning-soft hover:text-warning',
                   'disabled:opacity-40',
                 )}
               >
@@ -308,16 +308,16 @@ export default function PastDateTransferModal({
             </div>
 
             {/* TO — money in */}
-            <div className="rounded-xl border-2 border-emerald-500/40 bg-emerald-500/10 p-3.5">
+            <div className="rounded-xl border-2 border-success/40 bg-success-soft p-3.5">
               <div className="mb-2.5 flex items-center gap-2">
-                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-400">
+                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-success-soft text-success">
                   <ArrowDownLeft className="h-4 w-4" />
                 </span>
                 <div>
-                  <p className="text-xs font-bold uppercase tracking-wide text-emerald-400">
+                  <p className="text-xs font-bold uppercase tracking-wide text-success">
                     إضافة إلى
                   </p>
-                  <p className="text-[11px] text-emerald-300/70">الفلوس هتتضاف هنا</p>
+                  <p className="text-[11px] text-success">الفلوس هتتضاف هنا</p>
                 </div>
               </div>
               <Select
@@ -325,7 +325,7 @@ export default function PastDateTransferModal({
                 onValueChange={(v) => setToPaymentMethod(v ?? '')}
                 required
               >
-                <SelectTrigger className="border-emerald-500/30 bg-emerald-950/40 text-foreground hover:bg-emerald-950/55">
+                <SelectTrigger className="border-success/30 bg-success-soft text-foreground hover:bg-success-soft">
                   <SelectValue placeholder="اختَر الوجهة" />
                 </SelectTrigger>
                 <SelectContent className="bg-surface border-border">
@@ -343,7 +343,7 @@ export default function PastDateTransferModal({
                 </SelectContent>
               </Select>
               {toName && (
-                <p className="mt-2 truncate text-sm font-semibold text-emerald-300">
+                <p className="mt-2 truncate text-sm font-semibold text-success">
                   + {hasValidAmount ? formatAmount(amount) : '…'} ج.م
                 </p>
               )}
@@ -355,23 +355,23 @@ export default function PastDateTransferModal({
             className={cn(
               'rounded-xl border px-4 py-3 text-sm transition-colors',
               canPreview
-                ? 'border-amber-500/30 bg-amber-500/10 text-foreground'
+                ? 'border-warning/30 bg-warning-soft text-foreground'
                 : 'border-border/60 bg-surface-muted/50 text-muted-foreground',
             )}
           >
             {canPreview ? (
               <p className="leading-relaxed">
-                <span className="font-medium text-rose-300">هيطلع </span>
-                <span className="font-bold text-rose-200">
+                <span className="font-medium text-destructive">هيطلع </span>
+                <span className="font-bold text-destructive">
                   {hasValidAmount ? `${formatAmount(amount)} ج.م` : 'المبلغ'}
                 </span>
-                <span className="font-medium text-rose-300"> من </span>
-                <span className="rounded-md bg-rose-500/20 px-1.5 py-0.5 font-bold text-rose-200">
+                <span className="font-medium text-destructive"> من </span>
+                <span className="rounded-md bg-destructive-soft px-1.5 py-0.5 font-bold text-destructive">
                   {fromName}
                 </span>
                 <span className="mx-1.5 text-muted-foreground">←</span>
-                <span className="font-medium text-emerald-300">ويتضاف لـ </span>
-                <span className="rounded-md bg-emerald-500/20 px-1.5 py-0.5 font-bold text-emerald-200">
+                <span className="font-medium text-success">ويتضاف لـ </span>
+                <span className="rounded-md bg-success-soft px-1.5 py-0.5 font-bold text-success">
                   {toName}
                 </span>
               </p>
