@@ -15,6 +15,7 @@ import TenantShellProvider, { useTenantShell } from '@/components/tenant/TenantS
 import { TenantShellGate, TenantSubscriptionBanner } from '@/components/tenant/TenantShellGate';
 import { cn } from '@/lib/utils';
 import WhatsAppAttentionProvider from '@/components/layout/WhatsAppAttentionProvider';
+import ProductTourBar from '@/components/onboarding/ProductTourBar';
 import type { UserAccess } from '@/lib/hooks/useMyAccess';
 
 function SetupReturnLink({ access }: { access: UserAccess }) {
@@ -95,6 +96,7 @@ export default function AuthenticatedAppShell({
             <TenantSubscriptionBanner />
             <SetupReturnLink access={access} />
             <ViewBranchSwitchIndicator />
+            <ProductTourBar />
           <main
             className={cn(
               'flex-1 w-full min-h-0 min-w-0 bg-background',
