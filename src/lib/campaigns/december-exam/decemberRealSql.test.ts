@@ -2,7 +2,7 @@ import {beforeAll,afterAll,beforeEach,describe,it,expect,vi} from 'vitest';
 import mssql from 'mssql';
 import {NextRequest} from 'next/server';
 const authFixture=vi.hoisted(()=>({tenantId:'413d433e-f36b-1410-8820-009ec495c7e1',userId:1,activeBranchId:1,userLevel:'admin',roles:['admin'],isSuperAdmin:true}));
-vi.mock('@/lib/api-auth',()=>({requireAdmin:async()=>authFixture,requirePageAccess:async()=>authFixture,isAuthResult:(v:unknown)=>v===authFixture}));
+vi.mock('@/lib/api-auth',()=>({authenticate:async()=>authFixture,requireAdmin:async()=>authFixture,requirePageAccess:async()=>authFixture,isAuthResult:(v:unknown)=>v===authFixture}));
 import {POST as publicRegister} from '@/app/api/public/offers/december/register/route';
 import {GET as publicSession} from '@/app/api/public/offers/december/session/route';
 import {GET as staffFind,POST as staffApprove} from '@/app/api/admin/offers/december/participants/route';
