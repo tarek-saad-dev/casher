@@ -24,6 +24,20 @@ export const EMPLOYEE_TARGET_LINE_TOTAL_SQL = `
   END
 `;
 
+
+// Campaign redemptions are durable invoice-level evidence, not a user-editable note.
+// Old installations without the additive campaign migration have no December redemptions.
+async function decemberTargetExclusion(db: Awaited<ReturnType<typeof getPool>>): Promise<string> {
+  const probe = await db.request().query("SELECT CASE WHEN OBJECT_ID(N'dbo.CutOfferRedemption',N'U') IS NOT NULL AND OBJECT_ID(N'dbo.CutOfferCampaign',N'U') IS NOT NULL THEN 1 ELSE 0 END AS present");
+  if (probe.recordset[0]?.present !== 1) return '';
+  return `AND NOT EXISTS (
+    SELECT 1 FROM dbo.CutOfferRedemption r
+    JOIN dbo.CutOfferCampaign c ON c.TenantId=r.TenantId AND c.CampaignId=r.CampaignId
+    JOIN dbo.Location loc ON loc.TenantId=r.TenantId AND loc.LegacyBranchId=h.BranchID
+    WHERE r.InvoiceId=h.invID AND r.ClientId=h.ClientID AND c.Code='DECEMBER_EXAM_2026'
+  )`;
+}
+
 export interface EmployeeNetServiceSalesRow {
   empId: number;
   empName: string;
@@ -66,6 +80,7 @@ export async function getEmployeesNetServiceSalesByDateRange(
       : null;
 
   const db = await getPool();
+  const excludeDecember = await decemberTargetExclusion(db);
 
   const headersResult = await db.request()
     .input('fromDate', sql.Date, fromDate)
@@ -85,6 +100,7 @@ export async function getEmployeesNetServiceSalesByDateRange(
         AND CAST(h.invDate AS date) <= @toDate
         AND h.invType = N'مبيعات'
         AND h.BranchID = @branchId
+        ${excludeDecember}
     `);
 
   const headers: TargetInvoiceHeader[] = headersResult.recordset.map((row: Record<string, unknown>) => ({
@@ -128,6 +144,7 @@ export async function getEmployeesNetServiceSalesByDateRange(
         AND CAST(h.invDate AS date) <= @toDate
         AND h.invType = N'مبيعات'
         AND h.BranchID = @branchId
+        ${excludeDecember}
         AND d.EmpID IS NOT NULL
         AND d.ProID IS NOT NULL
     `);
@@ -207,6 +224,7 @@ export async function getEmployeeDailyNetServiceSalesMap(
   }
 
   const db = await getPool();
+  const excludeDecember = await decemberTargetExclusion(db);
 
   const headersResult = await db.request()
     .input('fromDate', sql.Date, fromDate)
@@ -227,6 +245,7 @@ export async function getEmployeeDailyNetServiceSalesMap(
         AND CAST(h.invDate AS date) <= @toDate
         AND h.invType = N'مبيعات'
         AND h.BranchID = @branchId
+        ${excludeDecember}
     `);
 
   const invDateByKey = new Map<string, string>();
@@ -275,6 +294,7 @@ export async function getEmployeeDailyNetServiceSalesMap(
         AND CAST(h.invDate AS date) <= @toDate
         AND h.invType = N'مبيعات'
         AND h.BranchID = @branchId
+        ${excludeDecember}
         AND d.EmpID IS NOT NULL
         AND d.ProID IS NOT NULL
     `);

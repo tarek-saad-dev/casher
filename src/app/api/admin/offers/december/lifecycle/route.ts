@@ -40,6 +40,10 @@ export async function POST(req:NextRequest){
      const catalog=await q().query<{n:number}>(`SELECT COUNT(*) n FROM dbo.TblPro p JOIN dbo.TblCat c ON c.CatID=p.CatID AND c.TenantId=p.TenantId WHERE p.TenantId=@tenant AND ISNULL(p.isDeleted,0)=0 AND ISNULL(c.CatType,'')<>'pro' AND p.SPrice1>0 AND p.ProID IN (${unique.join(',')})`);
      ready=catalog.recordset[0]?.n===unique.length;
     }
+    if(ready){
+     const payroll=await q().query<{ok:number}>(`SELECT CASE WHEN OBJECT_DEFINITION(OBJECT_ID(N'dbo.sp_GetMonthlyPayroll')) LIKE N'%DECEMBER_COMMISSION_BASIS%' THEN 1 ELSE 0 END ok`);
+     ready=payroll.recordset[0]?.ok===1;
+    }
     if(ready&&row.MaxPct>=100){try{await requireStagingZeroPayment(tx);}catch{ready=false;}}
    }
    const next=nextCampaignStatus(row.Status,b.action as CampaignAction,row.InWindow===1,ready);
