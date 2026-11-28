@@ -111,7 +111,7 @@ export default function AddonTransferInbox({ enabled }: { enabled: boolean }) {
       <button
         type="button"
         onClick={() => setOpen(value => !value)}
-        className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm font-semibold text-amber-900 dark:text-amber-100"
+        className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-warning/30 bg-warning-soft px-3 py-2 text-sm font-semibold text-warning"
       >
         <CalendarClock size={17} aria-hidden="true" />
         تحويل خدمات إضافية ({items.length})
@@ -128,7 +128,7 @@ export default function AddonTransferInbox({ enabled }: { enabled: boolean }) {
             الأولوية للمواعيد المؤكدة. اختيار بديل لا يُعتمد إلا بعد إعادة فحص التوافر.
           </p>
           {toast ? (
-            <p role="status" className="mb-2 flex gap-1 text-xs text-emerald-600">
+            <p role="status" className="mb-2 flex gap-1 text-xs text-success">
               <CheckCircle2 size={15} />{toast}
             </p>
           ) : null}
@@ -143,7 +143,7 @@ export default function AddonTransferInbox({ enabled }: { enabled: boolean }) {
                   type="button"
                   disabled={loadingId != null || approving}
                   onClick={() => void openRequest(item)}
-                  className="mt-2 min-h-9 rounded-lg border border-amber-500/40 px-3 text-xs font-bold text-amber-700 disabled:opacity-50 dark:text-amber-200"
+                  className="mt-2 min-h-9 rounded-lg border border-warning/40 px-3 text-xs font-bold text-warning disabled:opacity-50"
                 >
                   {loadingId === item.requestId ? <><Loader2 className="inline h-3 w-3 animate-spin" /> جاري الفحص…</> : 'اختيار موظف بديل'}
                 </button>
@@ -157,7 +157,7 @@ export default function AddonTransferInbox({ enabled }: { enabled: boolean }) {
                             type="button"
                             disabled={approving}
                             onClick={() => void assign(employee)}
-                            className="min-h-9 shrink-0 rounded-lg bg-amber-400 px-2 text-xs font-bold text-zinc-950 disabled:opacity-50"
+                            className="min-h-9 shrink-0 rounded-lg bg-primary px-2 text-xs font-bold text-primary-foreground disabled:opacity-50"
                           >
                             {approving ? 'جاري الحجز…' : 'تأكيد الحجز'}
                           </button>
