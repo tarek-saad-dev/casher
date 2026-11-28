@@ -382,7 +382,7 @@ export default function EmployeeMonthlyReportPanel() {
           className="pointer-events-none absolute inset-0 opacity-[0.07]"
           style={{
             backgroundImage:
-              'radial-gradient(circle at 20% 20%, #D6A84F 0, transparent 40%), radial-gradient(circle at 80% 80%, #3b82f6 0, transparent 35%)',
+              'radial-gradient(circle at 20% 20%, var(--brand-soft) 0, transparent 40%), radial-gradient(circle at 80% 80%, var(--primary-soft) 0, transparent 35%)',
           }}
         />
         <div className="relative p-5 space-y-4">
@@ -769,8 +769,8 @@ export default function EmployeeMonthlyReportPanel() {
                     const rowClass = [
                       'border-b border-border transition-colors',
                       day.isDayOff && !day.checkIn ? 'bg-card opacity-75' : '',
-                      day.isPartialDay ? 'bg-amber-500/[0.06]' : '',
-                      day.statusCode === 'absent' ? 'bg-red-500/[0.04]' : '',
+                      day.isPartialDay ? 'bg-warning-soft' : '',
+                      day.statusCode === 'absent' ? 'bg-destructive-soft' : '',
                       day.isFutureDate ? 'opacity-50' : '',
                     ]
                       .filter(Boolean)

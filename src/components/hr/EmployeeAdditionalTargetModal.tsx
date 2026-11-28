@@ -186,8 +186,8 @@ export default function EmployeeAdditionalTargetModal({
         </DialogHeader>
 
         {!dualWriteEnabled ? (
-          <div className="p-3 rounded-lg border border-amber-500/30 bg-amber-500/5 text-amber-300 text-sm">
-            الميزة تتطلب تفعيل <code className="text-amber-200">EMP_LEDGER_DUAL_WRITE_ENABLED=true</code>
+          <div className="p-3 rounded-lg border border-warning/30 bg-warning-soft text-warning text-sm">
+            الميزة تتطلب تفعيل <code className="text-warning">EMP_LEDGER_DUAL_WRITE_ENABLED=true</code>
           </div>
         ) : null}
 
@@ -258,21 +258,21 @@ export default function EmployeeAdditionalTargetModal({
                 <>
                   <div className="flex justify-between gap-2">
                     <span className="text-muted-foreground">تارجت اليوم (مكتوب)</span>
-                    <span className="font-mono text-emerald-400 font-semibold">
+                    <span className="font-mono text-success font-semibold">
                       {fmt(preview.dayTargetTotal)} ج.م
                     </span>
                   </div>
                   <div className="flex justify-between gap-2 text-xs">
                     <span className="text-muted-foreground">منه تارجت محسوب</span>
-                    <span className="font-mono text-zinc-300">{fmt(preview.dayTargetEarned)}</span>
+                    <span className="font-mono text-foreground">{fmt(preview.dayTargetEarned)}</span>
                   </div>
                   <div className="flex justify-between gap-2 text-xs">
                     <span className="text-muted-foreground">منه تارجت إضافي سابق</span>
-                    <span className="font-mono text-zinc-300">{fmt(preview.dayAdditionalTarget)}</span>
+                    <span className="font-mono text-foreground">{fmt(preview.dayAdditionalTarget)}</span>
                   </div>
                   <div className="flex justify-between gap-2 pt-1 border-t border-border/60">
                     <span className="text-muted-foreground">تارجت الشهر حتى اليوم</span>
-                    <span className="font-mono text-sky-300 font-semibold">
+                    <span className="font-mono text-info font-semibold">
                       {fmt(preview.monthTargetTotal)} ج.م
                     </span>
                   </div>
@@ -298,14 +298,14 @@ export default function EmployeeAdditionalTargetModal({
           </div>
 
           {projectedDay != null && projectedMonth != null && (
-            <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/5 p-3 space-y-1 text-sm">
+            <div className="rounded-lg border border-success/25 bg-success-soft p-3 space-y-1 text-sm">
               <div className="flex justify-between gap-2">
-                <span className="text-emerald-200/80">تارجت اليوم بعد الإضافة</span>
-                <span className="font-mono text-emerald-300 font-bold">{fmt(projectedDay)} ج.م</span>
+                <span className="text-success">تارجت اليوم بعد الإضافة</span>
+                <span className="font-mono text-success font-bold">{fmt(projectedDay)} ج.م</span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-emerald-200/80">تارجت الشهر بعد الإضافة</span>
-                <span className="font-mono text-emerald-300 font-bold">{fmt(projectedMonth)} ج.م</span>
+                <span className="text-success">تارجت الشهر بعد الإضافة</span>
+                <span className="font-mono text-success font-bold">{fmt(projectedMonth)} ج.م</span>
               </div>
             </div>
           )}
@@ -322,7 +322,7 @@ export default function EmployeeAdditionalTargetModal({
           </div>
 
           {error ? (
-            <div className="p-3 rounded-lg border border-rose-500/30 bg-rose-500/5 text-rose-300 text-sm">
+            <div className="p-3 rounded-lg border border-destructive/30 bg-destructive-soft text-destructive text-sm">
               {error}
             </div>
           ) : null}
