@@ -30,6 +30,7 @@ export default function MobileInvoiceBar({
     >
       <button
         type="button"
+        data-drvo-tour="pos-invoice"
         onClick={onOpen}
         aria-label={`${itemCount} ${serviceLabel} — ${grandTotal.toFixed(0)} ج.م — ${ctaLabel}`}
         className="flex min-h-[56px] w-full items-center gap-3 px-4 py-2.5 text-right transition-colors hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
