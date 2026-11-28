@@ -16,7 +16,7 @@ const ROLE_COLORS: Record<string, string> = {
   manager:     'bg-info-soft text-info border-info/30',
   cashier:     'bg-success-soft text-success border-success/30',
   accountant:  'bg-info-soft text-info border-info/30',
-  receptionist:'bg-pink-500/20 text-pink-300 border-pink-500/30',
+  receptionist:'bg-brand-soft text-brand border-brand/30',
   partner:     'bg-warning-soft text-warning border-warning/30',
   viewer:      'bg-muted text-foreground border-border',
 };

@@ -103,11 +103,11 @@ export default function ModularDraftClient() {
       </p>
     </div>
     {loading&&<p role="status" className="inline-flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin"/> جاري تحميل الاختيارات…</p>}
-    {error&&<div role="alert" className="flex items-center gap-2 rounded-xl border border-rose-500/30 p-3 text-sm text-rose-600">
+    {error&&<div role="alert" className="flex items-center gap-2 rounded-xl border border-destructive/30 p-3 text-sm text-destructive">
       <AlertCircle className="h-4 w-4 shrink-0"/><span>{error}</span>
       <button type="button" className="mr-auto underline" onClick={()=>{setError(null);void load().catch((e:Error)=>setError(e.message));}}>إعادة المحاولة</button>
     </div>}
-    {note&&<p role="status" className="inline-flex items-center gap-2 text-sm text-emerald-600"><Check className="h-4 w-4"/>{note}</p>}
+    {note&&<p role="status" className="inline-flex items-center gap-2 text-sm text-success"><Check className="h-4 w-4"/>{note}</p>}
     {data&&<>
       {data.protectedTenant&&<p className="text-sm text-muted-foreground">الحساب الرئيسي محمي من تعديل مسودات الاشتراكات.</p>}
       <div className="grid gap-2 sm:grid-cols-2">

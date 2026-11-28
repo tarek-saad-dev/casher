@@ -169,10 +169,10 @@ function statusOfSection(
 }
 
 const statusStyle: Record<string, string> = {
-  مكتمل: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
-  ناقص: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
-  'يحتاج قرار': 'bg-rose-500/15 text-rose-300 border-rose-500/30',
-  'يحتاج اختبار': 'bg-amber-500/15 text-amber-200 border-amber-500/40',
+  مكتمل: 'bg-success-soft text-success border-success/30',
+  ناقص: 'bg-warning-soft text-warning border-warning/30',
+  'يحتاج قرار': 'bg-destructive-soft text-destructive border-destructive/30',
+  'يحتاج اختبار': 'bg-warning-soft text-warning border-warning/40',
 };
 
 export default function BranchSetupWizardPage() {
@@ -267,7 +267,7 @@ export default function BranchSetupWizardPage() {
           جاري تحميل الجاهزية من الخادم…
         </div>
       ) : error ? (
-        <div className="mt-6 rounded-xl border border-rose-500/40 bg-rose-950/40 p-4 text-rose-200">
+        <div className="mt-6 rounded-xl border border-destructive/40 bg-destructive-soft p-4 text-destructive">
           {error}
           <Button className="mt-3" variant="outline" onClick={() => void load()}>
             إعادة المحاولة
@@ -287,27 +287,27 @@ export default function BranchSetupWizardPage() {
               <p className="text-xs text-muted-foreground">الجاهزية للتشغيل الداخلي</p>
               <p className="mt-1 text-lg font-bold">{readiness?.score ?? 0}%</p>
             </div>
-            <div className="rounded-xl border border-rose-500/30 bg-rose-950/20 p-4">
-              <p className="text-xs text-rose-300/80">عدد الموانع</p>
-              <p className="mt-1 text-lg font-bold text-rose-300">{internalBlockers.length}</p>
+            <div className="rounded-xl border border-destructive/30 bg-destructive-soft p-4">
+              <p className="text-xs text-destructive">عدد الموانع</p>
+              <p className="mt-1 text-lg font-bold text-destructive">{internalBlockers.length}</p>
             </div>
-            <div className="rounded-xl border border-amber-500/30 bg-amber-950/20 p-4">
-              <p className="text-xs text-amber-300/80">عدد التنبيهات</p>
-              <p className="mt-1 text-lg font-bold text-amber-300">
+            <div className="rounded-xl border border-warning/30 bg-warning-soft p-4">
+              <p className="text-xs text-warning">عدد التنبيهات</p>
+              <p className="mt-1 text-lg font-bold text-warning">
                 {readiness?.warnings?.length ?? 0}
               </p>
             </div>
           </div>
 
           {isInternalLive && (
-            <div className="mt-4 rounded-xl border border-emerald-500/35 bg-emerald-950/25 p-4 text-sm text-emerald-200">
+            <div className="mt-4 rounded-xl border border-success/35 bg-success-soft p-4 text-sm text-success">
               الفرع يعمل داخليًا · الحجز العام غير مفعّل
             </div>
           )}
 
-          <div className="mt-6 h-2 overflow-hidden rounded-full bg-zinc-800">
+          <div className="mt-6 h-2 overflow-hidden rounded-full bg-surface-muted">
             <div
-              className="h-full rounded-full bg-amber-500 transition-all"
+              className="h-full rounded-full bg-primary transition-all"
               style={{ width: `${Math.min(100, readiness?.score ?? 0)}%` }}
             />
           </div>
@@ -339,7 +339,7 @@ export default function BranchSetupWizardPage() {
                     </span>
                   </div>
                   {blockers.length > 0 && (
-                    <ul className="mt-3 space-y-1 text-xs text-rose-300/90">
+                    <ul className="mt-3 space-y-1 text-xs text-destructive">
                       {blockers.slice(0, 3).map((b) => (
                         <li key={b.key} className="flex gap-1">
                           <XCircle className="mt-0.5 size-3 shrink-0" />
@@ -352,7 +352,7 @@ export default function BranchSetupWizardPage() {
                     {href ? (
                       <Link
                         href={href}
-                        className="inline-flex items-center gap-1 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-500"
+                        className="inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary-hover"
                       >
                         متابعة
                         <ExternalLink className="size-3" />
@@ -378,8 +378,8 @@ export default function BranchSetupWizardPage() {
               className={cn(
                 'rounded-xl px-4 py-2 text-sm font-semibold',
                 readiness?.isReadyForInternalLive
-                  ? 'bg-amber-600 text-white hover:bg-amber-500'
-                  : 'bg-zinc-800 text-zinc-400',
+                  ? 'bg-primary text-primary-foreground hover:bg-primary-hover'
+                  : 'bg-surface-muted text-muted-foreground',
               )}
             >
               {isInternalLive ? 'إدارة التشغيل الداخلي' : 'المراجعة والتشغيل الداخلي'}
@@ -390,14 +390,14 @@ export default function BranchSetupWizardPage() {
           </div>
 
           {!readiness?.isReadyForInternalLive && (
-            <p className="mt-4 flex items-start gap-2 text-sm text-amber-200/90">
+            <p className="mt-4 flex items-start gap-2 text-sm text-warning">
               <AlertTriangle className="mt-0.5 size-4 shrink-0" />
               التشغيل الداخلي معطّل حتى تُصفَّر الموانع من الخادم عبر{' '}
               <code className="text-xs">evaluateBranchReadiness</code>. الحجز العام يبقى مغلقًا.
             </p>
           )}
           {readiness?.isReadyForInternalLive && (
-            <p className="mt-4 flex items-center gap-2 text-sm text-emerald-300">
+            <p className="mt-4 flex items-center gap-2 text-sm text-success">
               <CheckCircle2 className="size-4" />
               جاهز للتشغيل الداخلي — افتح صفحة التفعيل للمراجعة النهائية.
             </p>
