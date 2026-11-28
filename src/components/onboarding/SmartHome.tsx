@@ -28,7 +28,7 @@ export default function SmartHome() {
   const request = useRef<AbortController | null>(null);
   // Never display a previously loaded tenant or branch snapshot after switching.
   const key = session.user && session.activeBranch
-    ? [session.user.UserID, session.activeBranch.branchId].join(':') : '';
+    ? [session.user.TenantId ?? '', session.user.UserID, session.activeBranch.branchId].join(':') : '';
   const refresh = useCallback(() => {
     request.current?.abort(); setResult(null); setFailure(null); setReload(n => n + 1);
     void session.refresh();
