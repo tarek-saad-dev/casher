@@ -30,7 +30,9 @@ BEGIN TRY
     AND NOT (i.GrandTotal=0 AND i.PaymentMethodID='+CONVERT(NVARCHAR(12),@method)+N' AND EXISTS(
       SELECT 1 FROM dbo.TblPaymentMethods pm WHERE pm.PaymentID=i.PaymentMethodID
       AND pm.TenantId=CONVERT(uniqueidentifier,N'''+CONVERT(NVARCHAR(36),@tenant)+N''')
-      AND pm.PaymentMethod=N''بدون تحصيل - عرض ديسمبر''))'+NCHAR(10);
+      AND pm.PaymentMethod=N''بدون تحصيل - عرض ديسمبر'')
+      AND EXISTS(SELECT 1 FROM dbo.Location loc WHERE loc.LegacyBranchId=i.BranchID
+        AND loc.TenantId=CONVERT(uniqueidentifier,N'''+CONVERT(NVARCHAR(36),@tenant)+N''') AND loc.Status=N''active''))'+NCHAR(10);
  SET @def=REPLACE(@def,@needle,@patch);
  IF CHARINDEX(N'CREATE OR ALTER TRIGGER',@def)>0
   SET @def=STUFF(@def,CHARINDEX(N'CREATE OR ALTER TRIGGER',@def),LEN(N'CREATE OR ALTER TRIGGER'),N'ALTER TRIGGER');
