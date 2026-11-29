@@ -49,7 +49,7 @@ export default function EmployeePortalNav({ placement }: { placement: 'header' |
   }
 
   return (
-    <header className="z-10 shrink-0 border-b border-white/10 bg-[#141416]">
+    <header className="z-10 shrink-0 border-b border-white/10 bg-[#141416] pt-[var(--app-safe-area-top)]">
       <div className="mx-auto flex min-h-[64px] max-w-6xl items-center justify-between gap-3 px-4 md:px-10">
         <Link
           href="/employee-portal"

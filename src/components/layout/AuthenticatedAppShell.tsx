@@ -53,7 +53,7 @@ export default function AuthenticatedAppShell({
     return (
       <TenantShellProvider>
         <div className="flex flex-1 min-h-0 flex-col overflow-hidden">
-          <header dir="rtl" className="flex h-14 items-center justify-between gap-3 border-b border-border bg-card px-4">
+          <header dir="rtl" className="app-safe-topbar flex items-center justify-between gap-3 border-b border-border bg-card px-4">
             <span className="font-bold text-foreground">واجهة المدير</span>
             <div className="flex items-center gap-2 text-sm">
               <Link href="/admin/hr" className="rounded-lg px-3 py-2 font-medium text-foreground hover:bg-muted">الإدارة</Link>
