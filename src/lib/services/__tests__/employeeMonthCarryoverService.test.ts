@@ -10,7 +10,7 @@ vi.mock('@/lib/db',()=>({getPool:async()=>({}),sql:{
 vi.mock('@/lib/services/employeeLedgerService',()=>({getEmployeeMonthlyBranchBalance:f.balance}));
 vi.mock('@/lib/employeeLedgerConfig',()=>({isEmployeeLedgerDualWriteEnabled:()=>true}));
 vi.mock('@/lib/businessDate',()=>({getCairoCalendarDate:()=> '2026-11-30'}));
-import { executeEmployeeMonthCarryover } from '../employeeMonthCarryoverService';
+import { executeEmployeeMonthCarryover, reverseEmployeeMonthCarryover } from '../employeeMonthCarryoverService';
 const p={tenantId:'00000000-0000-0000-0000-000000000001',userId:1,empId:2,branchId:3,
   sourceMonth:'2026-11',destinationMonth:'2026-12',amount:2098.83,
   expectedSourceBalance:2098.83,expectedDestinationBalance:0,requestKey:'12345678-1234-1234-1234-123456789abc'};
@@ -71,5 +71,43 @@ describe('employee month carryover transaction',()=>{
     await expect(executeEmployeeMonthCarryover(p)).rejects.toThrow('غير متاح');
     expect(f.query).toHaveBeenCalledTimes(1);
     expect(f.rollback).toHaveBeenCalledOnce();
+  });
+});
+
+describe('employee month carryover reversal',()=>{
+  beforeEach(()=>vi.resetAllMocks());
+  const ref='MonthCarryover:'+p.requestKey;
+  const command={tenantId:p.tenantId,userId:p.userId,empId:p.empId,branchId:p.branchId,reference:ref,reason:'تصحيح ترحيل'};
+  const rows=[
+    {ID:10,RefType:ref,PayrollMonth:p.sourceMonth,EntryDate:'2026-11-30',EntryDirection:'debit',EntryReason:'settlement',Amount:p.amount,IsVoided:false,CashMoveID:null,AttendanceID:null},
+    {ID:11,RefType:ref,PayrollMonth:p.destinationMonth,EntryDate:'2026-12-01',EntryDirection:'credit',EntryReason:'settlement',Amount:p.amount,IsVoided:false,CashMoveID:null,AttendanceID:null},
+  ];
+  function prepareReverse(){
+    f.query.mockResolvedValueOnce(result([{EmpID:2}])).mockResolvedValueOnce(result(rows))
+      .mockResolvedValueOnce(result([{Locked:false}])).mockResolvedValueOnce(result([{Locked:false}]));
+  }
+  it('restores both month balances with compensating entries and preserves originals',async()=>{
+    prepareReverse();f.query.mockResolvedValueOnce(result([{ID:12},{ID:13}]));
+    f.balance.mockResolvedValueOnce(0).mockResolvedValueOnce(p.amount).mockResolvedValueOnce(p.amount).mockResolvedValueOnce(0);
+    expect(await reverseEmployeeMonthCarryover(command)).toMatchObject({success:true,idempotentReplay:false,reference:ref+':reverse'});
+    expect(f.query.mock.calls[4][0]).toContain("N'credit',N'settlement'");
+    expect(f.query.mock.calls[4][0]).toContain("N'debit',N'settlement'");
+    expect(f.commit).toHaveBeenCalledOnce();
+  });
+  it('rejects a reversal when the destination balance has already been spent',async()=>{
+    prepareReverse();f.balance.mockResolvedValueOnce(0).mockResolvedValueOnce(500);
+    await expect(reverseEmployeeMonthCarryover(command)).rejects.toThrow('لم يعد متاحاً');
+    expect(f.query).toHaveBeenCalledTimes(4);
+    expect(f.commit).not.toHaveBeenCalled();expect(f.rollback).toHaveBeenCalledOnce();
+  });
+  it('replays an existing reversal without inserting again',async()=>{
+    const reversed=rows.map((r,i)=>({...r,ID:12+i,RefType:ref+':reverse',EntryDirection:i===0?'credit':'debit'}));
+    f.query.mockResolvedValueOnce(result([{EmpID:2}])).mockResolvedValueOnce(result([...rows,...reversed]));
+    expect(await reverseEmployeeMonthCarryover(command)).toMatchObject({idempotentReplay:true});
+    expect(f.query).toHaveBeenCalledTimes(2);expect(f.balance).not.toHaveBeenCalled();
+  });
+  it('rejects a reversal of a reversal',async()=>{
+    await expect(reverseEmployeeMonthCarryover({...command,reference:ref+':reverse'})).rejects.toThrow('راجع مرجع');
+    expect(f.query).not.toHaveBeenCalled();
   });
 });
