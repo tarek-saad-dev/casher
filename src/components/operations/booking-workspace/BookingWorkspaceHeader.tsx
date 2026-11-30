@@ -115,7 +115,7 @@ export function BookingWorkspaceHeader({
             value={bookingDate}
             min={getCairoToday()}
             onChange={(e) => e.target.value && onDateChange(e.target.value)}
-            className="flex-1 min-h-[44px] rounded-lg border px-2 text-xs bg-transparent min-w-[140px]"
+            className="flex-1 min-h-[44px] rounded-lg border px-2 text-base sm:text-xs bg-transparent min-w-[140px]"
             style={{ borderColor: BORDER, colorScheme: 'dark' }}
             aria-label="اختيار التاريخ"
           />
