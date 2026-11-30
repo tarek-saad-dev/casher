@@ -3,7 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { ArrowLeft, ChevronDown, Search, X, LayoutGrid, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, Search, X, LayoutGrid, type LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import SidebarThemeSwitch from '@/components/theme/SidebarThemeSwitch';
 import type { NavItem, NavMainGroup } from './nav-config';
@@ -50,6 +50,8 @@ export default function TopNav({ pathname, groups, shortcuts, brand, brandTitle,
   const searchInput = useRef<HTMLInputElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const track = useRef<HTMLDivElement>(null);
+  const [overflow, setOverflow] = useState({start:false,end:false});
   const focusPanel = useRef(false);
   const panelId = useId();
   const destinations = useMemo<Destination[]>(() => [
@@ -113,6 +115,43 @@ export default function TopNav({ pathname, groups, shortcuts, brand, brandTitle,
     return ()=>media.removeEventListener('change',onChange);
   },[]);
 
+  useEffect(() => {
+    const el = track.current;
+    if (!el) return;
+    function measure() {
+      if (!el) return;
+      const bounds=el.getBoundingClientRect();
+      const first=el.firstElementChild?.getBoundingClientRect();
+      const last=el.lastElementChild?.getBoundingClientRect();
+      const start=Boolean(first && first.right>bounds.right+2);
+      const end=Boolean(last && last.left<bounds.left-2);
+      setOverflow(old=>old.start===start && old.end===end?old:{start,end});
+    }
+    measure();
+    const observer=typeof ResizeObserver==='undefined'?null:new ResizeObserver(measure);
+    observer?.observe(el);
+    Array.from(el.children).forEach(child=>observer?.observe(child));
+    el.addEventListener('scroll',measure,{passive:true});
+    return ()=>{observer?.disconnect();el.removeEventListener('scroll',measure);};
+  },[groups,shortcuts.length]);
+  useEffect(()=>{
+    const el=track.current;
+    const selected=el?.querySelector<HTMLElement>('[data-active="true"]');
+    if (selected && el && el.scrollWidth>el.clientWidth+2) {
+      selected.scrollIntoView({block:'nearest',inline:'nearest',behavior:'auto'});
+    }
+  },[active?.group]);
+  function reveal(direction:'start'|'end') {
+    const el=track.current;
+    if (!el) return;
+    const bounds=el.getBoundingClientRect();
+    const children=Array.from(el.children) as HTMLElement[];
+    const candidate=direction==='start'
+      ? children.reverse().find(child=>child.getBoundingClientRect().right>bounds.right+2)
+      : children.find(child=>child.getBoundingClientRect().left<bounds.left-2);
+    candidate?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'auto'});
+  }
+  const arrowClass='flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring';
   const triggerClass = (selected:boolean, expanded:boolean) => cn(
     'flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-xs font-semibold transition-colors xl:px-3 xl:text-sm',
     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
@@ -144,11 +183,12 @@ export default function TopNav({ pathname, groups, shortcuts, brand, brandTitle,
           {brand}
           <span className="max-w-28 truncate text-sm font-bold xl:max-w-40">{brandTitle}</span>
         </div>
-        <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto py-1 scrollbar-luxury xl:gap-1">
+        {overflow.start && <button type="button" className={arrowClass} onClick={()=>reveal('start')} aria-label="عرض الأقسام على اليمين"><ChevronRight className="size-4" aria-hidden /></button>}
+        <div ref={track} className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto py-1 scrollbar-luxury xl:gap-1">
           {groups.map(g => {
             const Icon=g.meta.icon;
             const selected=active?.group===g.title;
-            return <button key={g.title} type="button" aria-expanded={open===g.title}
+            return <button key={g.title} type="button" data-active={selected} aria-expanded={open===g.title}
               aria-controls={open===g.title?panelId:undefined} onClick={e=>toggle(g.title,e.currentTarget,e.detail===0)}
               onKeyDown={e=>{if(e.key==='ArrowDown'){e.preventDefault();if(open===g.title) panel.current?.querySelector<HTMLElement>('a')?.focus();else toggle(g.title,e.currentTarget,true);}}}
               className={triggerClass(selected,open===g.title)}>
@@ -157,7 +197,7 @@ export default function TopNav({ pathname, groups, shortcuts, brand, brandTitle,
               <ChevronDown className={cn('size-3 shrink-0 transition-transform',open===g.title&&'rotate-180')} aria-hidden />
             </button>;
           })}
-          {shortcuts.length>0 && <button type="button" aria-expanded={open===SHORTCUTS}
+          {shortcuts.length>0 && <button type="button" data-active={active?.group===SHORTCUTS} aria-expanded={open===SHORTCUTS}
             aria-controls={open===SHORTCUTS?panelId:undefined} onClick={e=>toggle(SHORTCUTS,e.currentTarget,e.detail===0)}
             onKeyDown={e=>{if(e.key==='ArrowDown'){e.preventDefault();if(open===SHORTCUTS) panel.current?.querySelector<HTMLElement>('a')?.focus();else toggle(SHORTCUTS,e.currentTarget,true);}}}
             className={triggerClass(active?.group===SHORTCUTS,open===SHORTCUTS)}>
@@ -165,6 +205,7 @@ export default function TopNav({ pathname, groups, shortcuts, brand, brandTitle,
             <ChevronDown className={cn('size-3 transition-transform',open===SHORTCUTS&&'rotate-180')} aria-hidden />
           </button>}
         </div>
+        {overflow.end && <button type="button" className={arrowClass} onClick={()=>reveal('end')} aria-label="عرض الأقسام على اليسار"><ChevronLeft className="size-4" aria-hidden /></button>}
         <div className="flex shrink-0 items-center gap-2">
           <button type="button" onClick={e=>toggle(SEARCH,e.currentTarget)} aria-expanded={open===SEARCH}
             aria-controls={open===SEARCH?panelId:undefined} title="بحث في الصفحات (Ctrl+K)"
