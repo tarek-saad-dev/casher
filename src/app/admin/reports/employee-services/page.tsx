@@ -445,7 +445,7 @@ export default function EmployeeServicesReportPage() {
   }, [breakdownRows]);
 
   return (
-    <div className="p-6 space-y-6 max-w-[1600px] mx-auto" dir="rtl">
+    <div className="w-full min-w-0 md:p-3 space-y-4 md:space-y-6 max-w-[1600px] mx-auto" dir="rtl">
       <PageHeader
         title="تقرير خدمات الموظفين"
         description="تحليل الخدمات المنفذة لكل موظف خلال الفترة المحددة"
@@ -647,7 +647,7 @@ export default function EmployeeServicesReportPage() {
                 <h2 className="text-sm font-bold text-foreground">تفصيل شغل الصنايعية حسب نوع الخدمة</h2>
                 <span className="text-xs text-muted-foreground">{breakdownRows.length} صنايعي</span>
               </div>
-              <div className="overflow-x-auto">
+              <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
                 <table className="w-full border-collapse text-sm">
                   <thead>
                     <tr className="border-b border-border">
@@ -723,7 +723,7 @@ export default function EmployeeServicesReportPage() {
                 <span className="text-xs text-muted-foreground">{data.employees.length} موظف</span>
               </div>
 
-              <div className="overflow-x-auto">
+              <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
                 <table className="w-full border-collapse text-sm">
                   <thead>
                     <tr className="border-b border-border">

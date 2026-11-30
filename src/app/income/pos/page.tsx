@@ -1211,7 +1211,7 @@ export default function PosPage() {
           )}
         </div>
 
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-3 pb-[calc(4.5rem+env(safe-area-inset-bottom))] pt-3 scrollbar-luxury-v">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-3 pb-4 pt-3 scrollbar-luxury-v">
           <QuickActionsBar onAction={handleQuickAction} />
           <BarberCarousel
             barbers={barbers}

@@ -17,13 +17,13 @@ export default function MobileInvoiceBar({
   className,
 }: MobileInvoiceBarProps) {
   const serviceLabel = itemCount === 1 ? 'خدمة' : 'خدمات';
-  const ctaLabel = itemCount > 0 ? 'عرض الفاتورة' : 'إكمال الدفع';
+  const ctaLabel = itemCount > 0 ? 'عرض الفاتورة' : 'الفاتورة';
 
   return (
     <div
       className={cn(
-        'fixed inset-x-0 bottom-0 z-50 border-t border-border bg-surface/95 backdrop-blur-md md:hidden',
-        'pb-[env(safe-area-inset-bottom)]',
+        'relative z-30 shrink-0 border-t border-border bg-surface md:hidden',
+        'pb-[env(safe-area-inset-bottom,0px)]',
         className,
       )}
       dir="rtl"
@@ -48,7 +48,7 @@ export default function MobileInvoiceBar({
           <p className="truncate text-sm font-semibold text-foreground">
             {itemCount} {serviceLabel} — {grandTotal.toFixed(0)} ج.م
           </p>
-          <p className="text-xs text-muted-foreground">{ctaLabel}</p>
+          <p className="text-xs text-muted-foreground">{itemCount > 0 ? 'راجع الخدمات وطرق الدفع' : 'لم تتم إضافة خدمات بعد'}</p>
         </div>
 
         <span className="shrink-0 rounded-xl bg-primary px-3 py-2 text-xs font-bold text-primary-foreground">
