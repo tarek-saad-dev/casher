@@ -1,0 +1,103 @@
+import 'server-only';
+import { getPool, sql } from '@/lib/db';
+import { isEmployeeLedgerDualWriteEnabled } from '@/lib/employeeLedgerConfig';
+import { getEmployeeMonthlyBranchBalance } from '@/lib/services/employeeLedgerService';
+import { getCairoCalendarDate } from '@/lib/businessDate';
+import { planEmployeeMonthCarryover } from '@/lib/hr/employeeMonthCarryover';
+
+export class MonthCarryoverError extends Error {}
+export type MonthCarryoverCommand = {
+  tenantId:string; userId:number; empId:number; branchId:number;
+  sourceMonth:string; destinationMonth:string; amount:number;
+  expectedSourceBalance:number; expectedDestinationBalance:number; requestKey:string;
+};
+export const MONTH_CARRYOVER_REF_PREFIX='MonthCarryover:';
+
+/** A paired noncash settlement, not a salary accrual or actual treasury receipt. */
+export async function executeEmployeeMonthCarryover(p:MonthCarryoverCommand) {
+  if(!isEmployeeLedgerDualWriteEnabled()) throw new MonthCarryoverError('دفتر الموظفين غير مفعّل');
+  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(p.requestKey)) {
+    throw new MonthCarryoverError('معرف العملية غير صالح');
+  }
+  if(!Number.isSafeInteger(p.empId)||p.empId<=0||!Number.isSafeInteger(p.branchId)||p.branchId<=0||
+    p.sourceMonth>getCairoCalendarDate().slice(0,7)) throw new MonthCarryoverError('راجع الموظف والفرع وشهر المصدر');
+  const expected=planEmployeeMonthCarryover({
+    sourceMonth:p.sourceMonth,destinationMonth:p.destinationMonth,
+    sourceBalance:p.expectedSourceBalance,destinationBalance:p.expectedDestinationBalance,amount:p.amount,
+  });
+  const ref=MONTH_CARRYOVER_REF_PREFIX+p.requestKey.toLowerCase();
+  const db=await getPool();
+  const tx=new sql.Transaction(db);
+  await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+  const req=()=>new sql.Request(tx).input('emp',sql.Int,p.empId).input('branch',sql.Int,p.branchId);
+  try {
+    const employee=await req().input('tenant',sql.UniqueIdentifier,p.tenantId).query(`
+      SELECT e.EmpID FROM dbo.TblEmp e WITH (UPDLOCK,HOLDLOCK)
+      WHERE e.EmpID=@emp AND e.TenantId=@tenant AND EXISTS(
+        SELECT 1 FROM dbo.Location l JOIN dbo.TblBranch b ON b.BranchID=l.LegacyBranchId
+        WHERE l.LegacyBranchId=@branch AND l.TenantId=@tenant AND b.IsActive=1)
+    `);
+    if(!employee.recordset.length) throw new MonthCarryoverError('الموظف أو الفرع غير متاح');
+    const existing=await req().input('ref',sql.NVarChar(80),ref).query(`
+      SELECT ID,PayrollMonth,EntryDirection,EntryReason,Amount,IsVoided,CashMoveID
+      FROM dbo.TblEmpLedgerEntry WITH (UPDLOCK,HOLDLOCK)
+      WHERE EmpID=@emp AND BranchID=@branch AND RefType=@ref
+    `);
+    if(existing.recordset.length){
+      const rows=existing.recordset;
+      const debit=rows.find(r=>r.EntryDirection==='debit'&&r.PayrollMonth===p.sourceMonth);
+      const credit=rows.find(r=>r.EntryDirection==='credit'&&r.PayrollMonth===p.destinationMonth);
+      if(rows.length!==2||!debit||!credit||rows.some(r=>r.IsVoided||r.CashMoveID!=null||r.EntryReason!=='settlement'||Number(r.Amount)!==p.amount)) {
+        throw new MonthCarryoverError('معرف العملية مرتبط بترحيل مختلف أو غير مكتمل');
+      }
+      await tx.commit();
+      return {success:true,reference:ref,sourceEntryId:Number(debit.ID),destinationEntryId:Number(credit.ID),amount:p.amount,idempotentReplay:true};
+    }
+    // Match the existing monthly payroll lock contract when the legacy table exists.
+    for(const month of [p.sourceMonth,p.destinationMonth]){
+      const result=await req().input('y',sql.Int,Number(month.slice(0,4))).input('m',sql.Int,Number(month.slice(5))).query(`
+        DECLARE @locked bit=0;
+        IF OBJECT_ID(N'dbo.TblPayrollMonth',N'U') IS NOT NULL
+          EXEC sp_executesql N'SELECT @locked=CASE WHEN EXISTS(SELECT 1 FROM dbo.TblPayrollMonth WITH (UPDLOCK,HOLDLOCK)
+            WHERE [Year]=@yy AND [Month]=@mm AND ISNULL([Status],N'''')<>N''open'') THEN 1 ELSE 0 END',
+            N'@yy int,@mm int,@locked bit OUTPUT',@y,@m,@locked OUTPUT;
+        SELECT @locked AS Locked;
+      `);
+      if(result.recordset[0]?.Locked) throw new MonthCarryoverError('أحد شهور المرتبات مقفول');
+    }
+    const sourceBalance=await getEmployeeMonthlyBranchBalance(p.empId,p.branchId,p.sourceMonth,tx);
+    const destinationBalance=await getEmployeeMonthlyBranchBalance(p.empId,p.branchId,p.destinationMonth,tx);
+    if(sourceBalance!==expected.sourceBefore||destinationBalance!==expected.destinationBefore) {
+      throw new MonthCarryoverError('تغير الرصيد بعد المعاينة؛ أعد المعاينة قبل التأكيد');
+    }
+    const projection=planEmployeeMonthCarryover({...p,sourceBalance,destinationBalance});
+    const inserted=await req().input('ref',sql.NVarChar(80),ref)
+      .input('amount',sql.Decimal(12,2),projection.amount).input('user',sql.Int,p.userId)
+      .input('source',sql.NVarChar(7),p.sourceMonth).input('destination',sql.NVarChar(7),p.destinationMonth)
+      .input('sourceDate',sql.Date,projection.sourceDate).input('destinationDate',sql.Date,projection.destinationDate)
+      .input('outNote',sql.NVarChar(500),'ترحيل رصيد إلى '+p.destinationMonth+' (مصروف دفتري)')
+      .input('inNote',sql.NVarChar(500),'رصيد مرحّل من '+p.sourceMonth+' (إيراد دفتري)')
+      .query(`
+        DECLARE @entries TABLE (ID int, Direction nvarchar(10));
+        INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,
+          RefType,RefID,CashMoveID,AttendanceID,Notes,IsVoided,CreatedByUserID,CreatedAt)
+        OUTPUT INSERTED.ID, INSERTED.EntryDirection INTO @entries
+        VALUES(@branch,@emp,@sourceDate,N'debit',N'settlement',@amount,@source,@ref,NULL,NULL,NULL,@outNote,0,@user,SYSDATETIME()),
+              (@branch,@emp,@destinationDate,N'credit',N'settlement',@amount,@destination,@ref,NULL,NULL,NULL,@inNote,0,@user,SYSDATETIME());
+        SELECT ID,Direction FROM @entries;
+      `);
+    const debit=inserted.recordset.find(r=>r.Direction==='debit');
+    const credit=inserted.recordset.find(r=>r.Direction==='credit');
+    if(!debit||!credit||inserted.recordset.length!==2) throw new MonthCarryoverError('تعذر تسجيل القيدين');
+    const sourceAfter=await getEmployeeMonthlyBranchBalance(p.empId,p.branchId,p.sourceMonth,tx);
+    const destinationAfter=await getEmployeeMonthlyBranchBalance(p.empId,p.branchId,p.destinationMonth,tx);
+    if(sourceAfter!==projection.sourceAfter||destinationAfter!==projection.destinationAfter) {
+      throw new MonthCarryoverError('تعذر مطابقة أرصدة الترحيل');
+    }
+    await tx.commit();
+    return {success:true,reference:ref,sourceEntryId:Number(debit.ID),destinationEntryId:Number(credit.ID),amount:p.amount,idempotentReplay:false,projection};
+  } catch(e) {
+    try{await tx.rollback();}catch{/* original error */}
+    throw e;
+  }
+}
