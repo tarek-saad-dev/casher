@@ -10,6 +10,7 @@ const date = (value: unknown) => value instanceof Date ? value.toISOString().sli
 export async function applyCurrentMonthSalaryCorrection(args: {
   tx: sql.Transaction; empId: number; userId: number; today: string; effectiveFrom: string;
   scope: 'global' | 'branch_monthly'; branches: SalaryBranch[]; allowedBranchIds: ReadonlySet<number>;
+  expectedBranches: {branchId:number; monthlySalary:number}[];
 }) {
   if (!isEmployeeLedgerDualWriteEnabled()) throw new Error('ترحيل الرواتب الشهرية غير مفعّل');
   const req = () => new sql.Request(args.tx).input('emp', sql.Int, args.empId);
@@ -29,6 +30,16 @@ export async function applyCurrentMonthSalaryCorrection(args: {
   const impacted = plans.filter(p => p.effectiveFrom <= change.last && (!p.effectiveTo || p.effectiveTo >= args.effectiveFrom));
   if ([...impacted.map(p=>p.branchId),...change.replacement.map(p=>p.branchId)].some(id=>!args.allowedBranchIds.has(id))) {
     throw new Error('أحد فروع المرتب خارج نطاق النشاط');
+  }
+  if (args.scope === 'global' && (impacted.length !== 1 || change.replacement.length !== 1 ||
+      impacted[0].branchId !== change.replacement[0].branchId)) {
+    throw new Error('المرتب العام يحتاج اتفاقية واحدة في نفس الفرع الرئيسي');
+  }
+  const canonical = (rows: {branchId:number; monthlySalary:number|null}[]) =>
+    JSON.stringify(rows.map(p=>[p.branchId,p.monthlySalary]).sort((a,b)=>Number(a[0])-Number(b[0])));
+  // A second administrator may have edited the month since the form was opened.
+  if (!change.unchanged && canonical(impacted) !== canonical(args.expectedBranches)) {
+    throw new Error('تغير راتب الشهر بعد فتح النموذج؛ أعد فتحه وراجع الأرقام');
   }
   // Respect the existing payroll month lock when this legacy payroll table is installed.
   const lock = await req().input('year',sql.Int,Number(month.slice(0,4))).input('monthNo',sql.Int,Number(month.slice(5,7)))
