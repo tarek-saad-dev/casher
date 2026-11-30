@@ -14,7 +14,7 @@ export type MonthCarryoverCommand = {
 export const MONTH_CARRYOVER_REF_PREFIX='MonthCarryover:';
 
 /** A paired noncash settlement, not a salary accrual or actual treasury receipt. */
-export async function executeEmployeeMonthCarryover(p:MonthCarryoverCommand) {
+export async function applyEmployeeMonthCarryover(tx:sql.Transaction,p:MonthCarryoverCommand) {
   if(!isEmployeeLedgerDualWriteEnabled()) throw new MonthCarryoverError('دفتر الموظفين غير مفعّل');
   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(p.requestKey)) {
     throw new MonthCarryoverError('معرف العملية غير صالح');
@@ -26,11 +26,7 @@ export async function executeEmployeeMonthCarryover(p:MonthCarryoverCommand) {
     sourceBalance:p.expectedSourceBalance,destinationBalance:p.expectedDestinationBalance,amount:p.amount,
   });
   const ref=MONTH_CARRYOVER_REF_PREFIX+p.requestKey.toLowerCase();
-  const db=await getPool();
-  const tx=new sql.Transaction(db);
-  await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
   const req=()=>new sql.Request(tx).input('emp',sql.Int,p.empId).input('branch',sql.Int,p.branchId);
-  try {
     const employee=await req().input('tenant',sql.UniqueIdentifier,p.tenantId).query(`
       SELECT e.EmpID FROM dbo.TblEmp e WITH (UPDLOCK,HOLDLOCK)
       WHERE e.EmpID=@emp AND e.TenantId=@tenant AND EXISTS(
@@ -50,7 +46,6 @@ export async function executeEmployeeMonthCarryover(p:MonthCarryoverCommand) {
       if(rows.length!==2||!debit||!credit||rows.some(r=>r.IsVoided||r.CashMoveID!=null||r.EntryReason!=='settlement'||Number(r.Amount)!==p.amount)) {
         throw new MonthCarryoverError('معرف العملية مرتبط بترحيل مختلف أو غير مكتمل');
       }
-      await tx.commit();
       return {success:true,reference:ref,sourceEntryId:Number(debit.ID),destinationEntryId:Number(credit.ID),amount:p.amount,idempotentReplay:true};
     }
     // Match the existing monthly payroll lock contract when the legacy table exists.
@@ -94,9 +89,19 @@ export async function executeEmployeeMonthCarryover(p:MonthCarryoverCommand) {
     if(sourceAfter!==projection.sourceAfter||destinationAfter!==projection.destinationAfter) {
       throw new MonthCarryoverError('تعذر مطابقة أرصدة الترحيل');
     }
-    await tx.commit();
     return {success:true,reference:ref,sourceEntryId:Number(debit.ID),destinationEntryId:Number(credit.ID),amount:p.amount,idempotentReplay:false,projection};
-  } catch(e) {
+}
+
+/** Owns the production transaction; the core is also exercised under rollback-only staging. */
+export async function executeEmployeeMonthCarryover(p:MonthCarryoverCommand) {
+  const db=await getPool();
+  const tx=new sql.Transaction(db);
+  await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+  try{
+    const result=await applyEmployeeMonthCarryover(tx,p);
+    await tx.commit();
+    return result;
+  }catch(e){
     try{await tx.rollback();}catch{/* original error */}
     throw e;
   }
