@@ -1037,7 +1037,7 @@ export default function EmployeeLedgerPanel() {
         onSuccess={handleSettlementSuccess}
       />
 
-      {carryoverOpen && <EmployeeMonthCarryoverModal open={carryoverOpen} onClose={() => setCarryoverOpen(false)}
+      {carryoverOpen && <EmployeeMonthCarryoverModal open={carryoverOpen} onClose={() => setCarryoverOpen(false)} onSuccess={handleMonthlySalarySuccess}
         defaultMonth={month} defaultEmpId={additionalTargetDefaultEmpId} defaultBranchId={additionalTargetDefaultBranchId ?? operatingBranch?.branchId ?? null}
         employees={employees} branches={accessibleBranches} />}
 
