@@ -7,6 +7,8 @@ import {
 import KpiCard from '@/components/shared/KpiCard';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import { isEmployeeMonthCarryover } from '@/lib/hr/employeeMonthCarryover';
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select';
@@ -186,6 +188,10 @@ export default function EmployeeLedgerPanel() {
   const [settlementOpen, setSettlementOpen] = useState(false);
   const [monthlySalaryOpen, setMonthlySalaryOpen] = useState(false);
   const [carryoverOpen, setCarryoverOpen] = useState(false);
+  const [reverseTarget,setReverseTarget]=useState<{empId:number;empName:string;branchId:number;reference:string;amount:number}|null>(null);
+  const [reverseReason,setReverseReason]=useState('');
+  const [reverseBusy,setReverseBusy]=useState(false);
+  const [reverseError,setReverseError]=useState('');
   const [targetDetailsId, setTargetDetailsId] = useState<number | null>(null);
 
   const loadEmployees = useCallback(async () => {
@@ -436,6 +442,20 @@ export default function EmployeeLedgerPanel() {
     const hasPos = parts.some((p) => p.balance > 0);
     const hasNeg = parts.some((p) => p.balance < 0);
     return hasPos && hasNeg;
+  }
+
+  async function confirmCarryoverReversal(){
+    if(!reverseTarget||reverseBusy||reverseReason.trim().length<3)return;
+    setReverseBusy(true);setReverseError('');
+    try{
+      const res=await fetch('/api/admin/hr/employee-ledger/month-carryover',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({...reverseTarget,reason:reverseReason})});
+      const data=await res.json();
+      if(!res.ok)throw Error(data.error||'تعذر عكس الترحيل');
+      setReverseTarget(null);
+      setSuccessMsg(data.idempotentReplay?'تم عكس هذه العملية مسبقاً':'تم عكس الترحيل بقيدين مقابلين');
+      void refresh();
+    }catch(e){setReverseError(e instanceof Error?e.message:'تعذر عكس الترحيل');}
+    finally{setReverseBusy(false);}
   }
 
   const handleMonthlySalarySuccess = (message: string) => {
@@ -931,9 +951,12 @@ export default function EmployeeLedgerPanel() {
                   entry.entryReason === 'target' &&
                   entry.refType === 'TblEmpDailyTarget' &&
                   entry.refId != null;
+                const carryover=isEmployeeMonthCarryover(entry);
+                const isReversal=carryover && Boolean(entry.refType?.endsWith(':reverse'));
+                const alreadyReversed=carryover && entriesWithBalance.some(e=>e.empId===entry.empId&&e.branchId===entry.branchId&&e.refType===entry.refType+':reverse'&&!e.isVoided);
                 const reasonLabel =
-                  entry.refType?.startsWith('MonthCarryover:') && entry.entryReason === 'settlement'
-                    ? (entry.entryDirection === 'debit' ? 'ترحيل صادر' : 'ترحيل وارد')
+                  carryover
+                    ? (isReversal?'عكس ترحيل':entry.entryDirection === 'debit' ? 'ترحيل صادر' : 'ترحيل وارد')
                     : entry.entryReason === 'target'
                     ? 'تارجت يومي'
                     : entry.entryReason === 'commission'
@@ -963,7 +986,16 @@ export default function EmployeeLedgerPanel() {
                       </td>
                     )}
                     <td className="px-4 py-3">{directionBadge(entry.entryDirection)}</td>
-                    <td className="px-4 py-3 text-foreground">{reasonLabel}</td>
+                    <td className="px-4 py-3 text-foreground">
+                      {reasonLabel}
+                      {alreadyReversed&&<span className="block text-xs text-muted-foreground">تم العكس</span>}
+                      {carryover&&!isReversal&&!alreadyReversed&&!entry.isVoided&&dualWriteEnabled&&entry.branchId&&entry.refType&&
+                        <Button type="button" variant="outline" size="sm" className="mt-1 h-7 text-xs" onClick={e=>{
+                          e.stopPropagation();
+                          setReverseReason('');setReverseError('');
+                          setReverseTarget({empId:entry.empId,empName:entry.empName,branchId:entry.branchId!,reference:entry.refType!,amount:entry.amount});
+                        }}>عكس الترحيل</Button>}
+                    </td>
                     <td className={`px-4 py-3 font-mono font-medium ${
                       entry.entryDirection === 'credit' ? 'text-success' : 'text-destructive'
                     }`}>
@@ -1044,6 +1076,19 @@ export default function EmployeeLedgerPanel() {
       {carryoverOpen && <EmployeeMonthCarryoverModal open={carryoverOpen} onClose={() => setCarryoverOpen(false)} onSuccess={handleMonthlySalarySuccess}
         defaultMonth={month} defaultEmpId={additionalTargetDefaultEmpId} defaultBranchId={additionalTargetDefaultBranchId ?? operatingBranch?.branchId ?? null}
         employees={employees} branches={accessibleBranches} />}
+
+      <Dialog open={Boolean(reverseTarget)} onOpenChange={open=>{if(!open&&!reverseBusy)setReverseTarget(null);}}>
+        <DialogContent dir="rtl">
+          <DialogHeader><DialogTitle>عكس ترحيل المستحقات</DialogTitle>
+            <DialogDescription>{reverseTarget?.empName} — {fmt(reverseTarget?.amount??0)} ج.م. سيتم تسجيل قيدين مقابلين دون حذف القيود الأصلية أو حركة خزنة.</DialogDescription>
+          </DialogHeader>
+          <label className="space-y-2 text-sm"><span>سبب العكس</span>
+            <Input value={reverseReason} maxLength={200} disabled={reverseBusy} onChange={e=>setReverseReason(e.target.value)} placeholder="اكتب سبب العكس" />
+          </label>
+          {reverseError&&<p role="alert" className="text-sm text-destructive">{reverseError}</p>}
+          <Button disabled={reverseBusy||reverseReason.trim().length<3} onClick={()=>void confirmCarryoverReversal()}>{reverseBusy?'جاري العكس...':'تأكيد عكس الترحيل'}</Button>
+        </DialogContent>
+      </Dialog>
 
       <MonthlySalaryPostModal
         open={monthlySalaryOpen}
