@@ -111,7 +111,7 @@ export type MonthCarryoverReversal = {
   tenantId:string;userId:number;empId:number;branchId:number;reference:string;reason:string;
 };
 /** Reverse both sides with compensating entries. Never delete or void the original audit trail. */
-export async function reverseEmployeeMonthCarryover(p:MonthCarryoverReversal) {
+export async function applyEmployeeMonthCarryoverReversal(tx:sql.Transaction,p:MonthCarryoverReversal) {
   if(!isEmployeeLedgerDualWriteEnabled()) throw new MonthCarryoverError('دفتر الموظفين غير مفعّل');
   const ref=p.reference.toLowerCase().replace(/^monthcarryover:/,MONTH_CARRYOVER_REF_PREFIX);
   const key=ref.slice(MONTH_CARRYOVER_REF_PREFIX.length);
@@ -119,10 +119,7 @@ export async function reverseEmployeeMonthCarryover(p:MonthCarryoverReversal) {
   if(!ref.startsWith(MONTH_CARRYOVER_REF_PREFIX)||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(key)||
      reason.length<3||reason.length>200)throw new MonthCarryoverError('راجع مرجع الترحيل وسبب العكس');
   const reversalRef=ref+':reverse';
-  const db=await getPool(),tx=new sql.Transaction(db);
-  await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
   const req=()=>new sql.Request(tx).input('emp',sql.Int,p.empId).input('branch',sql.Int,p.branchId);
-  try{
     const employee=await req().input('tenant',sql.UniqueIdentifier,p.tenantId).query(`
       SELECT e.EmpID FROM dbo.TblEmp e WITH (UPDLOCK,HOLDLOCK)
       WHERE e.EmpID=@emp AND e.TenantId=@tenant AND EXISTS(
@@ -150,7 +147,6 @@ export async function reverseEmployeeMonthCarryover(p:MonthCarryoverReversal) {
          !existing.some(r=>r.EntryDirection==='debit'&&r.PayrollMonth===destination)||
          existing.some(r=>r.IsVoided||r.CashMoveID!=null||r.AttendanceID!=null||r.EntryReason!=='settlement'||Number(r.Amount)!==amount))
         throw new MonthCarryoverError('قيود العكس غير مكتملة');
-      await tx.commit();
       return {success:true,reference:reversalRef,amount,idempotentReplay:true};
     }
     for(const month of [source,destination]){
@@ -185,7 +181,15 @@ export async function reverseEmployeeMonthCarryover(p:MonthCarryoverReversal) {
     if(Math.round(sourceAfter*100)!==Math.round(sourceBefore*100)+Math.round(amount*100)||
        Math.round(destAfter*100)!==Math.round(destBefore*100)-Math.round(amount*100))
       throw new MonthCarryoverError('تعذر مطابقة أرصدة العكس');
-    await tx.commit();
     return {success:true,reference:reversalRef,amount,idempotentReplay:false};
+}
+
+export async function reverseEmployeeMonthCarryover(p:MonthCarryoverReversal) {
+  const db=await getPool(),tx=new sql.Transaction(db);
+  await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+  try{
+    const result=await applyEmployeeMonthCarryoverReversal(tx,p);
+    await tx.commit();
+    return result;
   }catch(e){try{await tx.rollback();}catch{/* original error */}throw e;}
 }
