@@ -3,7 +3,7 @@ import { getPool, sql } from '@/lib/db';
 import { isEmployeeLedgerDualWriteEnabled } from '@/lib/employeeLedgerConfig';
 import { getEmployeeMonthlyBranchBalance } from '@/lib/services/employeeLedgerService';
 import { getCairoCalendarDate } from '@/lib/businessDate';
-import { planEmployeeMonthCarryover } from '@/lib/hr/employeeMonthCarryover';
+import { planEmployeeMonthCarryover, MONTH_CARRYOVER_REF_PREFIX } from '@/lib/hr/employeeMonthCarryover';
 
 export class MonthCarryoverError extends Error {}
 export type MonthCarryoverCommand = {
@@ -11,7 +11,7 @@ export type MonthCarryoverCommand = {
   sourceMonth:string; destinationMonth:string; amount:number;
   expectedSourceBalance:number; expectedDestinationBalance:number; requestKey:string;
 };
-export const MONTH_CARRYOVER_REF_PREFIX='MonthCarryover:';
+
 
 /** A paired noncash settlement, not a salary accrual or actual treasury receipt. */
 export async function applyEmployeeMonthCarryover(tx:sql.Transaction,p:MonthCarryoverCommand) {
