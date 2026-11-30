@@ -57,6 +57,8 @@ export default function EmployeeBranchPayrollFields({
   const isRetro = !currentMonth && isVip && details?.employee.scope === 'global' &&
     effectiveFrom.slice(0, 7) === today.slice(0, 7) && effectiveFrom <= today;
   const displayDate = formatPayrollEffectiveDate(effectiveFrom);
+  const previousTotal = (details?.currentMonthBranches ?? []).filter(b=>b.enabled)
+    .reduce((sum,b)=>sum+Number(b.monthlySalary ?? 0),0);
   const total = branches.reduce(
     (sum, branch) => sum + (branch.enabled && branch.isAssigned ? Number(branch.monthlySalary) || 0 : 0),
     0,
@@ -204,7 +206,7 @@ export default function EmployeeBranchPayrollFields({
           )}
           {currentMonth ? (
             <p className="text-xs leading-relaxed text-muted-foreground">
-              هيتم تصحيح راتب الشهر بالكامل فقط. إجمالي الاستحقاق الجديد: {(isVip ? total : Number(globalSalary)||0).toLocaleString('en-US')} ج.م.
+              هيتم تصحيح راتب الشهر بالكامل فقط. الاستحقاق السابق: {previousTotal.toLocaleString('en-US')} ج.م. إجمالي الاستحقاق الجديد: {(isVip ? total : Number(globalSalary)||0).toLocaleString('en-US')} ج.م.
               مش هيحصل صرف من الخزنة أو تعديل للشهور الأخرى.
             </p>
           ) : isRetro ? (
