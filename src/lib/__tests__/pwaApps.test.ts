@@ -55,3 +55,18 @@ describe('dual CUT PWAs', () => {
     }
   });
 });
+
+// POS attendance and operational banners precede MobilePosHeader. The shell
+// must own the inset on mobile, where MainNav's topbar is suppressed.
+describe('POS standalone safe-area ownership', () => {
+  it('reserves the inset before all POS content, not inside its nested header', () => {
+    const shell = readFileSync(join(root, 'src/components/layout/AuthenticatedAppShell.tsx'), 'utf8');
+    const header = readFileSync(join(root, 'src/components/pos/mobile/MobilePosHeader.tsx'), 'utf8');
+    const css = readFileSync(join(root, 'src/app/globals.css'), 'utf8');
+    expect(shell).toContain("isPosPage && 'max-md:pt-[var(--app-safe-area-top)] max-md:bg-surface'");
+    expect(header).not.toContain('app-safe-topbar');
+    expect(header).not.toContain('safe-area-inset-top');
+    expect(css).toContain('@media (display-mode: standalone)');
+    expect(css).toContain('--app-safe-area-top: env(safe-area-inset-top, 0px)');
+  });
+});

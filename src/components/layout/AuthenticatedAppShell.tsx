@@ -87,7 +87,7 @@ export default function AuthenticatedAppShell({
         <MobileNavProvider>
         <div className="flex flex-1 flex-col overflow-hidden lg:flex-row">
           <MainNav suppressMobileChrome={isPosPage} />
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <div className={cn('flex min-h-0 min-w-0 flex-1 flex-col', isPosPage && 'max-md:pt-[var(--app-safe-area-top)] max-md:bg-surface')}>
             <div className={cn((isPosPage || isOperationsPage) && 'max-md:hidden')}>
               <ActiveSessionBar />
             </div>

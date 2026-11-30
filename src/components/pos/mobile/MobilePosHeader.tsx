@@ -63,7 +63,7 @@ export default function MobilePosHeader({
   return (
     <>
       <header
-        className="app-safe-topbar sticky top-0 z-40 flex shrink-0 items-center gap-2 border-b border-border bg-surface/95 px-3 backdrop-blur-md md:hidden"
+        className="sticky top-0 z-40 flex h-14 shrink-0 items-center gap-2 border-b border-border bg-surface/95 px-3 backdrop-blur-md md:hidden"
         dir="rtl"
       >
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary">
