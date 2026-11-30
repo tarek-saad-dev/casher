@@ -584,7 +584,7 @@ export default function EmployeeLedgerPanel() {
           <span className="text-destructive">سلفة</span> = سلف الخزنة المسجّلة على الموظف ·{' '}
           <span className="text-info">صرف</span> = صرف مستحقات فعلي من زر «صرف مستحقات» فقط.
         </p>
-        <p>الرصيد = استحقاقات + تمويل من موظف − سلف − صرف مستحقات − خصومات</p>
+        <p>الرصيد = استحقاقات + تمويل من موظف − سلف − صرف مستحقات − خصومات + صافي التسويات والترحيل</p>
         <p>كل حركة تُنسب لفرع القيد الأصلي (BranchID) — ليس فرع التعيين الحالي للموظف.</p>
         <p>تمويل الموظف يزيد الخزنة ويُسجَّل التزاماً في الدفتر — ليس إيراد مبيعات.</p>
         <p>أي إيراد يُسجَّل على تصنيف مربوط بالموظف من «الربط المالي» يُضاف تلقائياً كتمويل في الدفتر.</p>
@@ -698,6 +698,7 @@ export default function EmployeeLedgerPanel() {
                 <th className="px-4 py-3 text-right font-medium" title="أول ما يُسحب يُخصم من إيراد/تمويل الموظف للمحل">سحب الإيراد</th>
                 <th className="px-4 py-3 text-right font-medium" title="سلف الخزنة المسجّلة على الموظف (بعد خصم التمويل)">سلفة</th>
                 <th className="px-4 py-3 text-right font-medium">خصومات</th>
+                <th className="px-4 py-3 text-right font-medium" title="صافي التسويات والترحيل بين الشهور أو الفروع">تسويات / ترحيل</th>
                 <th className="px-4 py-3 text-right font-medium">رصيد الفرع</th>
                 <th className="px-4 py-3 text-right font-medium">الرصيد الإجمالي</th>
                 <th className="px-4 py-3 text-right font-medium">إجراء</th>
@@ -706,7 +707,7 @@ export default function EmployeeLedgerPanel() {
             <tbody>
               {summaryRows.length === 0 && !loadingSummary && (
                 <tr>
-                  <td colSpan={12} className="px-4 py-8 text-center text-muted-foreground text-sm">
+                  <td colSpan={13} className="px-4 py-8 text-center text-muted-foreground text-sm">
                     لا توجد قيود في هذا الشهر — الدفتر جاهز لاستقبال البيانات في المراحل القادمة
                   </td>
                 </tr>
@@ -769,6 +770,7 @@ export default function EmployeeLedgerPanel() {
                       <td className="px-4 py-2.5 font-mono text-warning">{fmt(br.revenueWithdrawal)}</td>
                       <td className="px-4 py-2.5 font-mono text-destructive font-semibold">{fmt(br.advance)}</td>
                       <td className="px-4 py-2.5 font-mono text-destructive">{fmt(br.deductions)}</td>
+                      <td className={cn("px-4 py-2.5 font-mono",balanceTone(br.settlementNet))}>{fmt(br.settlementNet)}</td>
                       <td className={cn('px-4 py-2.5 font-mono font-bold', balanceTone(br.balance))}>
                         {fmt(br.balance)}
                       </td>
@@ -930,7 +932,9 @@ export default function EmployeeLedgerPanel() {
                   entry.refType === 'TblEmpDailyTarget' &&
                   entry.refId != null;
                 const reasonLabel =
-                  entry.entryReason === 'target'
+                  entry.refType?.startsWith('MonthCarryover:') && entry.entryReason === 'settlement'
+                    ? (entry.entryDirection === 'debit' ? 'ترحيل صادر' : 'ترحيل وارد')
+                    : entry.entryReason === 'target'
                     ? 'تارجت يومي'
                     : entry.entryReason === 'commission'
                       ? 'عمولة أخرى'
