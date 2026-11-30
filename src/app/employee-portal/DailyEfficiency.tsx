@@ -1,5 +1,5 @@
 'use client';
-import {useMemo,useState} from 'react';
+import React, {useMemo,useState} from 'react';
 import { EMP_LEDGER_TARGET_CREDIT_REASONS, type EmpLedgerEntryRow } from '@/lib/types/employee-ledger';
 import type {PortalAttendance} from '@/lib/employee-portal/attendance';
 
@@ -15,7 +15,7 @@ export default function DailyEfficiency({month,today,entries,attendance}:Props){
  const daily=entries.filter(e=>e.entryDate===selectedDay);
  const attendanceToday=attendance.filter(a=>a.day===selectedDay);
  const dateLabel=new Intl.DateTimeFormat('ar-EG',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'}).format(new Date(selectedDay+'T12:00:00Z'));
- const total=(reasons:string[],dir:'credit'|'debit')=>daily.filter(e=>e.entryDirection===dir&&reasons.includes(e.entryReason)).reduce((s,e)=>s+e.amount,0);
+ const total=(reasons:readonly string[],dir:'credit'|'debit')=>daily.filter(e=>e.entryDirection===dir&&reasons.includes(e.entryReason)).reduce((s,e)=>s+e.amount,0);
  const salary=total(['hourly_wage','monthly_salary'],'credit');
  const target=total(EMP_LEDGER_TARGET_CREDIT_REASONS,'credit');
  const tips=total(['tip','employee_funding'],'credit');
