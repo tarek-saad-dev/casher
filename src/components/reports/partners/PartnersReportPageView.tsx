@@ -18,6 +18,9 @@ import {
   clampPartnersReportMonth,
   getPartnersReportCurrentMonth,
   isAtPartnersReportMinimum,
+  getPartnersReportMaximum,
+  isAfterPartnersReportMaximum,
+  restrictPartnersReportPeriod,
 } from '@/lib/reports/partnersReportPeriod';
 import type { PartnersMonthlyReportResponse } from '@/lib/types/partners-report';
 import {
@@ -39,12 +42,13 @@ function parseMonthFromParams(value: string | null, fallback: number): number {
 function resolvePartnersReportPeriod(
   yearParam: string | null,
   monthParam: string | null,
-  now: Date
+  now: Date,
+  maximum?: { year: number; month: number }
 ): { year: number; month: number } {
   const fallback = getPartnersReportCurrentMonth(now);
   const rawYear = parseYearFromParams(yearParam, fallback.year);
   const rawMonth = parseMonthFromParams(monthParam, fallback.month);
-  return clampPartnersReportMonth(rawYear, rawMonth);
+  return clampPartnersReportMonth(rawYear, rawMonth, maximum);
 }
 
 export type PartnersReportPageViewProps = {
@@ -66,11 +70,16 @@ function PartnersReportPageContent({
   const router = useRouter();
   const pathname = usePathname();
   const { access } = usePermissions();
+  const restricted = access ? restrictPartnersReportPeriod(access) : false;
+  const latest = getPartnersReportMaximum(now);
+  const maximumYear = restricted ? latest.year : undefined;
+  const maximumMonth = restricted ? latest.month : undefined;
+  const maximum = useMemo(() => maximumYear !== undefined && maximumMonth !== undefined ? { year: maximumYear, month: maximumMonth } : undefined, [maximumYear, maximumMonth]);
 
   const initialPeriod = resolvePartnersReportPeriod(
     searchParams.get('year'),
     searchParams.get('month'),
-    now
+    now, maximum
   );
 
   const [year, setYear] = useState(initialPeriod.year);
@@ -95,7 +104,7 @@ function PartnersReportPageContent({
   }, [pathname, router]);
 
   const fetchReport = useCallback(async (targetYear: number, targetMonth: number) => {
-    const period = clampPartnersReportMonth(targetYear, targetMonth);
+    const period = clampPartnersReportMonth(targetYear, targetMonth, restricted ? getPartnersReportMaximum() : undefined);
     const fetchId = ++fetchIdRef.current;
     setLoading(true);
     setError(null);
@@ -111,7 +120,8 @@ function PartnersReportPageContent({
         throw new Error('غير مصرح — يرجى تسجيل الدخول');
       }
       if (response.status === 403) {
-        throw new Error('غير مصرح — لا تملك صلاحية عرض هذا التقرير');
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.code === 'PARTNER_REPORT_UNPUBLISHED' ? body.error : 'غير مصرح — لا تملك صلاحية عرض هذا التقرير');
       }
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
@@ -133,16 +143,16 @@ function PartnersReportPageContent({
         setLoading(false);
       }
     }
-  }, [apiPath]);
+  }, [apiPath, restricted]);
 
   const applyPeriod = useCallback((newYear: number, newMonth: number) => {
-    const period = clampPartnersReportMonth(newYear, newMonth);
+    const period = clampPartnersReportMonth(newYear, newMonth, restricted ? getPartnersReportMaximum() : undefined);
     setReport(null);
     setYear(period.year);
     setMonth(period.month);
     syncUrl(period.year, period.month);
     fetchReport(period.year, period.month);
-  }, [fetchReport, syncUrl]);
+  }, [fetchReport, syncUrl, restricted]);
 
   useEffect(() => {
     document.title = `${documentTitle ?? title} | نظام نقاط البيع`;
@@ -152,7 +162,7 @@ function PartnersReportPageContent({
     const resolved = resolvePartnersReportPeriod(
       searchParams.get('year'),
       searchParams.get('month'),
-      now
+      new Date(), maximum
     );
 
     const urlYear = parseYearFromParams(searchParams.get('year'), resolved.year);
@@ -160,6 +170,11 @@ function PartnersReportPageContent({
     const urlNeedsCorrection = urlYear !== resolved.year || urlMonth !== resolved.month;
 
     if (urlNeedsCorrection) {
+      ++fetchIdRef.current;
+      setReport(null);
+      setYear(resolved.year);
+      setMonth(resolved.month);
+      setLoading(true);
       syncUrl(resolved.year, resolved.month);
       return;
     }
@@ -183,7 +198,7 @@ function PartnersReportPageContent({
     setReport(null);
     fetchReport(resolved.year, resolved.month);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams]);
+  }, [searchParams, maximum, restricted]);
 
   const currentPeriod = getPartnersReportCurrentMonth(now);
   const isCurrentMonth = year === currentPeriod.year && month === currentPeriod.month;
@@ -202,6 +217,7 @@ function PartnersReportPageContent({
   };
 
   const goToNextMonth = () => {
+    if (maximum && !isAfterPartnersReportMaximum(maximum.year, maximum.month, { year, month })) return;
     if (month === 12) applyPeriod(year + 1, 1);
     else applyPeriod(year, month + 1);
   };
@@ -311,6 +327,7 @@ function PartnersReportPageContent({
           loading={loading}
           lastRefresh={lastRefresh}
           isCurrentMonth={isCurrentMonth}
+          maximum={maximum}
           onYearChange={(y) => applyPeriod(y, month)}
           onMonthChange={(m) => applyPeriod(year, m)}
           onPreviousMonth={goToPreviousMonth}
@@ -341,7 +358,7 @@ function PartnersReportPageContent({
           </div>
         )}
 
-        {(report || loading) && (
+        {(!maximum || !isAfterPartnersReportMaximum(year, month, maximum)) && (report || loading) && (
           <>
             <FinancialClassificationPanel
               payload={report ?? undefined}
