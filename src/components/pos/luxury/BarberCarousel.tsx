@@ -53,7 +53,7 @@ function BarberAvatar({
   return (
     <div
       className={cn(
-        'relative mb-2 flex h-16 w-16 items-center justify-center overflow-hidden rounded-full border-2 bg-surface-muted transition-all duration-300 md:h-[4.5rem] md:w-[4.5rem]',
+        'relative mb-1.5 flex h-12 w-12 md:mb-2 items-center justify-center overflow-hidden rounded-full border-2 bg-surface-muted transition-all duration-300 md:h-[4.5rem] md:w-[4.5rem]',
         isSelected ? colorClass : 'border-border group-hover:border-muted',
       )}
     >
@@ -119,7 +119,7 @@ export default function BarberCarousel({
             type="button"
             onClick={() => setOtherModalOpen(true)}
             className={cn(
-              'inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors',
+              'inline-flex min-h-11 md:min-h-9 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors',
               selectedIsOther
                 ? 'border-primary/40 bg-primary/10 text-primary'
                 : 'border-border bg-surface text-muted-foreground hover:bg-surface-muted hover:text-foreground',
@@ -170,8 +170,9 @@ export default function BarberCarousel({
               key={barber.EmpID}
               type="button"
               onClick={() => onSelect(barber)}
+              aria-pressed={isSelected}
               className={cn(
-                'group relative flex min-w-[96px] shrink-0 flex-col items-center rounded-xl border p-2.5 transition-colors md:min-w-[104px]',
+                'group relative flex min-w-[80px] shrink-0 flex-col items-center rounded-xl border p-2 md:p-2.5 transition-colors md:min-w-[104px]',
                 isSelected
                   ? `bg-brand-soft ${colorClass} border-2 shadow-sm`
                   : 'bg-card border-border hover:border-brand/30 hover:bg-muted'
