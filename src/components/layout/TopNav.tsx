@@ -49,6 +49,8 @@ export default function TopNav({ pathname, groups, shortcuts, brand, brandTitle,
   const root = useRef<HTMLElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const opener = useRef<HTMLElement | null>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const focusPanel = useRef(false);
   const panelId = useId();
   const destinations = useMemo<Destination[]>(() => [
     ...shortcuts.map(s => ({href:s.href,label:s.label,icon:s.Icon,context:'اختصارات',group:SHORTCUTS})),
@@ -70,7 +72,8 @@ export default function TopNav({ pathname, groups, shortcuts, brand, brandTitle,
   const group = groups.find(g => g.title === open);
   const panelOpen = open === SEARCH || (open === SHORTCUTS && shortcuts.length > 0) || Boolean(group);
 
-  function toggle(id:string, target:HTMLElement) {
+  function toggle(id:string, target:HTMLElement, keyboard=false) {
+    focusPanel.current=keyboard;
     opener.current=target;
     setTerm('');
     setOpen(previous => previous === id ? null : id);
@@ -79,6 +82,8 @@ export default function TopNav({ pathname, groups, shortcuts, brand, brandTitle,
   useEffect(() => { setOpen(null); setTerm(''); }, [pathname, query]);
   useEffect(() => {
     if (open === SEARCH) searchInput.current?.focus();
+    else if (open && focusPanel.current) panel.current?.querySelector<HTMLElement>('a')?.focus();
+    focusPanel.current=false;
   }, [open]);
   useEffect(() => {
     function onPointer(e:PointerEvent) {
@@ -144,7 +149,8 @@ export default function TopNav({ pathname, groups, shortcuts, brand, brandTitle,
             const Icon=g.meta.icon;
             const selected=active?.group===g.title;
             return <button key={g.title} type="button" aria-expanded={open===g.title}
-              aria-controls={open===g.title?panelId:undefined} onClick={e=>toggle(g.title,e.currentTarget)}
+              aria-controls={open===g.title?panelId:undefined} onClick={e=>toggle(g.title,e.currentTarget,e.detail===0)}
+              onKeyDown={e=>{if(e.key==='ArrowDown'){e.preventDefault();if(open===g.title) panel.current?.querySelector<HTMLElement>('a')?.focus();else toggle(g.title,e.currentTarget,true);}}}
               className={triggerClass(selected,open===g.title)}>
               <Icon className="hidden size-4 shrink-0 xl:block" aria-hidden />
               {g.title}
@@ -152,7 +158,8 @@ export default function TopNav({ pathname, groups, shortcuts, brand, brandTitle,
             </button>;
           })}
           {shortcuts.length>0 && <button type="button" aria-expanded={open===SHORTCUTS}
-            aria-controls={open===SHORTCUTS?panelId:undefined} onClick={e=>toggle(SHORTCUTS,e.currentTarget)}
+            aria-controls={open===SHORTCUTS?panelId:undefined} onClick={e=>toggle(SHORTCUTS,e.currentTarget,e.detail===0)}
+            onKeyDown={e=>{if(e.key==='ArrowDown'){e.preventDefault();if(open===SHORTCUTS) panel.current?.querySelector<HTMLElement>('a')?.focus();else toggle(SHORTCUTS,e.currentTarget,true);}}}
             className={triggerClass(active?.group===SHORTCUTS,open===SHORTCUTS)}>
             <LayoutGrid className="size-4 shrink-0" aria-hidden /> اختصارات
             <ChevronDown className={cn('size-3 transition-transform',open===SHORTCUTS&&'rotate-180')} aria-hidden />
@@ -169,7 +176,7 @@ export default function TopNav({ pathname, groups, shortcuts, brand, brandTitle,
         </div>
       </div>
       {panelOpen && (
-        <div id={panelId} className="absolute inset-x-3 top-full mt-2 max-h-[min(70dvh,calc(100dvh-5rem))] overflow-y-auto rounded-2xl border border-border bg-card text-card-foreground shadow-xl xl:inset-x-5"
+        <div ref={panel} id={panelId} className="absolute inset-x-3 top-full mt-2 max-h-[min(70dvh,calc(100dvh-5rem))] overflow-y-auto rounded-2xl border border-border bg-card text-card-foreground shadow-xl xl:inset-x-5"
           onBlur={e=>{if(e.relatedTarget instanceof Node && !root.current?.contains(e.relatedTarget)) setOpen(null);}}>
           <div className="flex items-center justify-between gap-4 border-b border-border px-5 py-3">
             <div className="min-w-0 flex-1">
@@ -177,7 +184,7 @@ export default function TopNav({ pathname, groups, shortcuts, brand, brandTitle,
                 <Search className="size-5 shrink-0 text-muted-foreground" aria-hidden />
                 <input ref={searchInput} value={term} onChange={e=>setTerm(e.target.value)} placeholder="ابحث عن صفحة أو قسم..."
                   aria-label="ابحث عن صفحة أو قسم" className="h-10 w-full rounded-lg bg-muted px-3 text-sm outline-none focus:ring-2 focus:ring-ring"
-                  onKeyDown={e=>{if(e.key==='ArrowDown'){e.preventDefault();root.current?.querySelector<HTMLElement>('#'+CSS.escape(panelId)+' a')?.focus();}}}/>
+                  onKeyDown={e=>{if(e.key==='ArrowDown'){e.preventDefault();panel.current?.querySelector<HTMLElement>('a')?.focus();}}}/>
               </div> : <>
                 <h2 className="text-base font-bold">{group?.title ?? 'اختصارات النظام'}</h2>
                 <p className="text-xs text-muted-foreground">{group?.description ?? 'وصول سريع إلى صفحاتك الرئيسية'}</p>
