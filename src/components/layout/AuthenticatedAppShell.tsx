@@ -85,7 +85,7 @@ export default function AuthenticatedAppShell({
       <WhatsAppAttentionProvider>
       <ShiftOperationalGateProvider>
         <MobileNavProvider>
-        <div className="flex flex-1 flex-col overflow-hidden lg:flex-row">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <MainNav suppressMobileChrome={isPosPage} />
           <div className={cn('flex min-h-0 min-w-0 flex-1 flex-col', isPosPage ? 'md:pb-[var(--app-safe-area-bottom)]' : 'app-safe-bottom')}>
             <div className={cn((isPosPage || isOperationsPage) && 'max-md:hidden')}>
