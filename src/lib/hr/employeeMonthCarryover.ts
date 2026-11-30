@@ -34,3 +34,9 @@ export function planEmployeeMonthCarryover(input:CarryoverInput) {
     totalBefore:(source+destination)/100,totalAfter:(source+destination)/100,
   };
 }
+
+/** Shared display classification, independent of salary/bonus and actual cash. */
+export const MONTH_CARRYOVER_REF_PREFIX='MonthCarryover:';
+export function isEmployeeMonthCarryover(entry:{entryReason:string;refType:string|null}):boolean {
+  return entry.entryReason==='settlement' && Boolean(entry.refType?.startsWith(MONTH_CARRYOVER_REF_PREFIX));
+}
