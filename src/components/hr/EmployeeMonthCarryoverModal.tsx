@@ -9,15 +9,15 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { nextCarryoverMonth, type CarryoverPreview } from '@/lib/hr/employeeMonthCarryover';
 import { getCairoCalendarDate } from '@/lib/businessDate';
 
-type Preview={empName:string;sourceBalance:number;destinationBalance:number;projection:CarryoverPreview|null;executionEnabled:false};
+type Preview={empName:string;sourceBalance:number;destinationBalance:number;projection:CarryoverPreview|null;executionEnabled:boolean};
 type Props={
-  open:boolean;onClose:()=>void;defaultMonth:string;defaultEmpId:number|null;defaultBranchId:number|null;
+  open:boolean;onClose:()=>void;onSuccess:(message:string)=>void;defaultMonth:string;defaultEmpId:number|null;defaultBranchId:number|null;
   employees:{EmpID:number;EmpName:string}[];
   branches:{branchId:number;branchName:string}[];
 };
 const fmt=(n:number)=>new Intl.NumberFormat('ar-EG',{minimumFractionDigits:2,maximumFractionDigits:2}).format(n)+' ج.م';
 
-export default function EmployeeMonthCarryoverModal({open,onClose,defaultMonth,defaultEmpId,defaultBranchId,employees,branches}:Props) {
+export default function EmployeeMonthCarryoverModal({open,onClose,onSuccess,defaultMonth,defaultEmpId,defaultBranchId,employees,branches}:Props) {
   const [source,setSource]=useState(defaultMonth);
   const [destination,setDestination]=useState(nextCarryoverMonth(defaultMonth));
   const [employee,setEmployee]=useState('');
@@ -26,9 +26,13 @@ export default function EmployeeMonthCarryoverModal({open,onClose,defaultMonth,d
   const [amount,setAmount]=useState('');
   const [preview,setPreview]=useState<Preview|null>(null);
   const [loading,setLoading]=useState(false);
+  const [submitting,setSubmitting]=useState(false);
+  const [confirmed,setConfirmed]=useState(false);
+  const requestKey=useRef<string|null>(null);
+  const executing=useRef(false);
   const [error,setError]=useState('');
   const active=useRef<AbortController|null>(null);
-  function invalidate(){active.current?.abort();active.current=null;setLoading(false);setPreview(null);setError('');}
+  function invalidate(){requestKey.current=null;setConfirmed(false);active.current?.abort();active.current=null;setLoading(false);setPreview(null);setError('');}
   useEffect(()=>{
     if(!open) return;
     setSource(defaultMonth);setDestination(nextCarryoverMonth(defaultMonth));
@@ -50,30 +54,43 @@ export default function EmployeeMonthCarryoverModal({open,onClose,defaultMonth,d
       const res=await fetch('/api/admin/hr/employee-ledger/month-carryover?'+q,{signal:controller.signal,cache:'no-store'});
       const data=await res.json();
       if(!res.ok)throw new Error(data.error||'تعذر تحميل المعاينة');
-      if(active.current===controller)setPreview(data);
+      if(active.current===controller){requestKey.current=crypto.randomUUID();setPreview(data);}
     }catch(e){if(!controller.signal.aborted&&active.current===controller)setError(e instanceof Error?e.message:'تعذر تحميل المعاينة');}
     finally{if(active.current===controller){active.current=null;setLoading(false);}}
   }
-  return <Dialog open={open} onOpenChange={value=>{if(!value)onClose();}}>
+  async function execute(){
+    if(executing.current||!confirmed||!preview?.projection||!preview.executionEnabled||!requestKey.current)return;
+    executing.current=true;setSubmitting(true);setError('');
+    try{
+      const res=await fetch('/api/admin/hr/employee-ledger/month-carryover',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({empId:Number(employee),branchId:Number(branch),sourceMonth:source,destinationMonth:destination,amount:preview.projection.amount,expectedSourceBalance:preview.sourceBalance,expectedDestinationBalance:preview.destinationBalance,requestKey:requestKey.current})});
+      const data=await res.json();
+      if(!res.ok)throw new Error(data.error||'تعذر الترحيل');
+      onSuccess('تم ترحيل '+fmt(data.amount)+' من '+source+' إلى '+destination+' — قيدان مرتبطان دون حركة خزنة');
+      onClose();
+    }catch(e){setError(e instanceof Error?e.message:'تعذر التحقق من نتيجة العملية؛ أعد التأكيد بنفس المعاينة');}
+    finally{executing.current=false;setSubmitting(false);}
+  }
+  return <Dialog open={open} onOpenChange={value=>{if(!value&&!executing.current)onClose();}}>
     <DialogContent dir="rtl" className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
       <DialogHeader>
         <DialogTitle className="flex items-center gap-2"><ArrowLeftRight className="size-5 text-primary"/> ترحيل رصيد موظف بين الشهور</DialogTitle>
         <DialogDescription>حدد الفترة والموظف، وراجع أثر الترحيل على الشهرين قبل التنفيذ.</DialogDescription>
       </DialogHeader>
       <div className="space-y-4">
+        <fieldset disabled={submitting} className="space-y-4">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="space-y-1 text-sm"><span className="font-semibold">1. من شهر</span>
             <Input type="month" aria-label="شهر المصدر" max={getCairoCalendarDate().slice(0,7)} value={source}
               onChange={e=>{invalidate();setSource(e.target.value);if(/^\d{4}-\d{2}$/.test(e.target.value))try{setDestination(nextCarryoverMonth(e.target.value));}catch{setDestination('');}}}/>
           </label>
           <div className="space-y-1 text-sm"><label className="font-semibold">2. الموظف</label>
-            <Select value={employee} onValueChange={v=>{invalidate();setEmployee(v);}}>
+            <Select disabled={submitting} value={employee} onValueChange={v=>{invalidate();setEmployee(v);}}>
               <SelectTrigger aria-label="اختيار الموظف"><SelectValue placeholder="اختر الموظف"/></SelectTrigger>
               <SelectContent>{employees.map(e=><SelectItem key={e.EmpID} value={String(e.EmpID)}>{e.EmpName}</SelectItem>)}</SelectContent>
             </Select>
           </div>
           <div className="space-y-1 text-sm"><label className="font-semibold">3. فرع الرصيد</label>
-            <Select value={branch} onValueChange={v=>{invalidate();setBranch(v);}}>
+            <Select disabled={submitting} value={branch} onValueChange={v=>{invalidate();setBranch(v);}}>
               <SelectTrigger aria-label="اختيار الفرع"><SelectValue placeholder="اختر الفرع"/></SelectTrigger>
               <SelectContent>{branches.map(b=><SelectItem key={b.branchId} value={String(b.branchId)}>{b.branchName}</SelectItem>)}</SelectContent>
             </Select>
@@ -91,8 +108,9 @@ export default function EmployeeMonthCarryoverModal({open,onClose,defaultMonth,d
           </div>
           {mode==='partial'&&<Input aria-label="مبلغ الترحيل" type="number" min="0.01" step="0.01" value={amount} placeholder="المبلغ بالجنيه" onChange={e=>{invalidate();setAmount(e.target.value);}}/>}
         </div>
+        </fieldset>
         {error&&<p role="alert" className="rounded-lg bg-destructive-soft p-3 text-sm text-destructive">{error}</p>}
-        <Button type="button" disabled={!valid||loading} className="w-full gap-2" onClick={()=>void loadPreview()}>
+        <Button type="button" disabled={!valid||loading||submitting} className="w-full gap-2" onClick={()=>void loadPreview()}>
           {loading?<Loader2 className="size-4 animate-spin"/>:<CalendarDays className="size-4"/>} معاينة الترحيل
         </Button>
         {preview&&<div className="space-y-3 rounded-xl border border-border p-3">
@@ -113,7 +131,11 @@ export default function EmployeeMonthCarryoverModal({open,onClose,defaultMonth,d
               </div>
             </div>
             <p className="rounded-lg bg-muted p-2 text-sm">إجمالي الرصيد لا يتغير: {fmt(preview.projection.totalAfter)}</p>
-            <p className="text-xs text-muted-foreground">معاينة فقط — تسجيل المصروف والإيراد الفعلي غير مفعل حتى مراجعة ضوابط التقفيل والخزنة.</p>
+            <p className="text-xs text-muted-foreground">تسجيل مصروف دفتري في المصدر وإيراد دفتري في الوجهة فقط، دون خروج أو دخول نقدية فعلية أو تغيير إيراد المبيعات.</p>
+          {preview.executionEnabled?<>
+              <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} disabled={submitting} onChange={e=>setConfirmed(e.target.checked)} className="mt-1"/> أؤكد نقل الرصيد بين الشهرين بالقيمة الموضحة دون حركة خزنة.</label>
+              <Button type="button" className="w-full gap-2" disabled={!confirmed||submitting} onClick={()=>void execute()}>{submitting&&<Loader2 className="size-4 animate-spin"/>} تأكيد ترحيل المستحقات</Button>
+            </>:<p className="text-sm text-warning">دفتر الموظفين غير مفعّل للتسجيل.</p>}
           </>}
         </div>}
       </div>
