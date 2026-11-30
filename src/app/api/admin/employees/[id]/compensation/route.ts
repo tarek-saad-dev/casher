@@ -90,7 +90,7 @@ export async function GET(_request: NextRequest, { params }: Context) {
     const e = employee.recordset[0];
     const monthStart = getCairoBusinessDate().slice(0,7) + '-01';
     const branches = await loadBranches(effectiveFrom);
-    const currentMonthBranches = e.PayrollMethod === 'monthly' && savedDate <= monthStart
+    const currentMonthBranches = e.PayrollMethod === 'monthly' && Boolean(e.IsPayrollEnabled) && e.EmploymentType !== 'freelance' && savedDate <= monthStart
       ? await loadBranches(monthStart) : null;
     const mapBranches = (rows: Record<string, unknown>[]) => rows.map(b => ({
       branchId: Number(b.branchId), branchCode: String(b.branchCode), branchName: String(b.branchName),
@@ -180,6 +180,7 @@ export async function PUT(request: NextRequest, { params }: Context) {
       branches?: BranchInput[];
       globalMonthlySalary?: number;
       currentMonthOnly?: boolean;
+      expectedBranches?: {branchId:number; monthlySalary:number}[];
     };
     if (body.mode !== 'global' && body.mode !== 'branch_monthly') return error('اختر نظام المرتب');
     const today = getCairoBusinessDate();
@@ -189,6 +190,10 @@ export async function PUT(request: NextRequest, { params }: Context) {
       return error('اختر أول يوم من الشهر الجاري للتصحيح أو أول يوم من شهر قادم لاتفاقية جديدة');
     }
     if (currentMonth) {
+      if (!Array.isArray(body.expectedBranches) || body.expectedBranches.some(b=>!b || !Number.isSafeInteger(b.branchId) ||
+        !Number.isFinite(b.monthlySalary)) || new Set(body.expectedBranches.map(b=>b.branchId)).size !== body.expectedBranches.length) {
+        return error('أعد فتح نموذج المرتب لمراجعة القيم الحالية');
+      }
       const admin = await requireAdmin();
       if (!isAuthResult(admin)) return admin;
       if (admin.tenantId !== tenantId || admin.userId !== userId) return error('غير مصرح',403);
@@ -294,7 +299,7 @@ export async function PUT(request: NextRequest, { params }: Context) {
         if (enabled.some(b=>!assigned.has(b.branchId))) throw new Error('يلزم تعيين الموظف على الفرع طوال الشهر');
         const result = await applyCurrentMonthSalaryCorrection({
           tx, empId, userId, today, effectiveFrom: body.effectiveFrom, scope: body.mode,
-          branches: enabled, allowedBranchIds: validIds,
+          branches: enabled, allowedBranchIds: validIds, expectedBranches: body.expectedBranches!,
         });
         await tx.commit();
         return NextResponse.json({ success:true, mode:body.mode, effectiveFrom:body.effectiveFrom,
