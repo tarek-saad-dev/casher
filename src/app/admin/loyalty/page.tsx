@@ -126,18 +126,18 @@ interface ClientDetail {
 }
 
 const tierColors: Record<string, { bg: string; text: string; border: string }> = {
-  'BRONZE': { bg: 'bg-amber-700/20', text: 'text-amber-600', border: 'border-amber-700/30' },
-  'SILVER': { bg: 'bg-slate-400/20', text: 'text-slate-400', border: 'border-slate-400/30' },
-  'GOLD': { bg: 'bg-yellow-500/20', text: 'text-yellow-500', border: 'border-yellow-500/30' },
-  'VIP': { bg: 'bg-purple-500/20', text: 'text-purple-400', border: 'border-purple-500/30' },
+  'BRONZE': { bg: 'bg-brand-soft', text: 'text-brand', border: 'border-brand/30' },
+  'SILVER': { bg: 'bg-surface-muted', text: 'text-muted-foreground', border: 'border-border' },
+  'GOLD': { bg: 'bg-warning-soft', text: 'text-warning', border: 'border-warning/30' },
+  'VIP': { bg: 'bg-primary-soft', text: 'text-primary', border: 'border-primary/30' },
 };
 
 const movementTypeLabels: Record<string, { label: string; color: string }> = {
-  'EARN_SALE': { label: 'نقاط من فاتورة', color: 'text-yellow-500' },
-  'ADJUST_ADD': { label: 'إضافة يدوية', color: 'text-emerald-500' },
-  'ADJUST_SUBTRACT': { label: 'خصم يدوي', color: 'text-red-500' },
-  'REVERSAL': { label: 'عكس نقاط', color: 'text-orange-500' },
-  'REDEEM': { label: 'استبدال', color: 'text-blue-500' },
+  'EARN_SALE': { label: 'نقاط من فاتورة', color: 'text-warning' },
+  'ADJUST_ADD': { label: 'إضافة يدوية', color: 'text-success' },
+  'ADJUST_SUBTRACT': { label: 'خصم يدوي', color: 'text-destructive' },
+  'REVERSAL': { label: 'عكس نقاط', color: 'text-warning' },
+  'REDEEM': { label: 'استبدال', color: 'text-info' },
 };
 
 export default function LoyaltyPage() {
@@ -444,7 +444,7 @@ export default function LoyaltyPage() {
   const getTierBadge = (tierCode: string | null) => {
     if (!tierCode) {
       return (
-        <Badge variant="outline" className="text-gray-500 border-gray-600">
+        <Badge variant="outline" className="text-muted-foreground border-border">
           غير مفعل
         </Badge>
       );
@@ -461,31 +461,31 @@ export default function LoyaltyPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a] text-white" dir="rtl">
+    <div className="min-h-screen bg-background text-foreground" dir="rtl">
       {/* Header */}
-      <div className="border-b border-zinc-800 bg-[#0a0a0a]/80 backdrop-blur sticky top-0 z-10">
+      <div className="border-b border-border bg-card sticky top-0 z-10">
         <div className="px-4 sm:px-6 py-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-yellow-500/20 to-amber-600/20 
-                              border border-yellow-500/30 flex items-center justify-center">
-                  <Crown className="w-5 h-5 text-yellow-500" />
+                <div className="w-10 h-10 rounded-xl bg-brand-soft 
+                              border border-warning/30 flex items-center justify-center">
+                  <Crown className="w-5 h-5 text-warning" />
                 </div>
                 <div>
-                  <h1 className="text-xl font-bold text-white">CUT CLUB</h1>
-                  <p className="text-sm text-gray-400">إدارة نقاط العملاء والمستويات وحركات الولاء</p>
+                  <h1 className="text-xl font-bold text-foreground">CUT CLUB</h1>
+                  <p className="text-sm text-muted-foreground">إدارة نقاط العملاء والمستويات وحركات الولاء</p>
                 </div>
               </div>
             </div>
             <div className="flex items-center gap-2">
               <a href="/admin/cut-club/member-review"
-                className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 text-xs font-bold text-amber-200 hover:bg-amber-500/20">
+                className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-warning/40 bg-warning-soft px-3 text-xs font-bold text-warning hover:bg-warning-soft">
                 <Users className="h-4 w-4" aria-hidden="true" />
                 مراجعة ربط العضويات
               </a>
               <a href="/admin/cut-club/member-support"
-                className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-zinc-600 bg-zinc-800/60 px-3 text-xs font-bold text-zinc-200 hover:bg-zinc-700">
+                className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-border bg-surface-muted px-3 text-xs font-bold text-foreground hover:bg-surface-muted">
                 <Users className="h-4 w-4" aria-hidden="true" />
                 دعم العضويات
               </a>
@@ -493,7 +493,7 @@ export default function LoyaltyPage() {
                 variant="outline"
                 size="sm"
                 onClick={() => { fetchStats(); fetchClients(); }}
-                className="border-zinc-700 hover:bg-zinc-800"
+                className="border-border hover:bg-surface-muted"
               >
                 <RefreshCw className="w-4 h-4 ml-2" />
                 تحديث
@@ -502,7 +502,7 @@ export default function LoyaltyPage() {
                 variant="outline"
                 size="sm"
                 onClick={() => setReverseModalOpen(true)}
-                className="border-orange-500/30 text-orange-400 hover:bg-orange-500/10"
+                className="border-warning/30 text-warning hover:bg-warning-soft"
               >
                 <RotateCcw className="w-4 h-4 ml-2" />
                 عكس نقاط فاتورة
@@ -518,77 +518,77 @@ export default function LoyaltyPage() {
           <KpiCard
             title="العملاء المشتركين"
             value={stats?.totalLoyaltyClients || 0}
-            icon={<Users className="w-5 h-5 text-blue-400" />}
-            className="bg-zinc-900/50 border-zinc-800"
+            icon={<Users className="w-5 h-5 text-info" />}
+            className="bg-surface-muted border-border"
           />
           <KpiCard
             title="إجمالي النقاط"
             value={formatPoints(stats?.totalPointsBalance || 0)}
-            icon={<Coins className="w-5 h-5 text-yellow-400" />}
-            className="bg-zinc-900/50 border-zinc-800"
+            icon={<Coins className="w-5 h-5 text-warning" />}
+            className="bg-surface-muted border-border"
           />
           <KpiCard
             title="النقاط المكتسبة"
             value={formatPoints(stats?.totalLifetimeEarned || 0)}
-            icon={<TrendingUp className="w-5 h-5 text-emerald-400" />}
-            className="bg-zinc-900/50 border-zinc-800"
+            icon={<TrendingUp className="w-5 h-5 text-success" />}
+            className="bg-surface-muted border-border"
           />
           <KpiCard
             title="التعديلات اليدوية"
             value={formatPoints(stats?.totalLifetimeAdjusted || 0)}
-            icon={<TrendingDown className="w-5 h-5 text-orange-400" />}
-            className="bg-zinc-900/50 border-zinc-800"
+            icon={<TrendingDown className="w-5 h-5 text-warning" />}
+            className="bg-surface-muted border-border"
           />
           <KpiCard
             title="إجمالي الزيارات"
             value={stats?.totalVisits || 0}
-            icon={<History className="w-5 h-5 text-purple-400" />}
-            className="bg-zinc-900/50 border-zinc-800"
+            icon={<History className="w-5 h-5 text-brand" />}
+            className="bg-surface-muted border-border"
           />
           <KpiCard
             title="إجمالي الإنفاق"
             value={formatCurrency(stats?.totalSpend || 0)}
-            icon={<Wallet className="w-5 h-5 text-cyan-400" />}
-            className="bg-zinc-900/50 border-zinc-800"
+            icon={<Wallet className="w-5 h-5 text-info" />}
+            className="bg-surface-muted border-border"
           />
           <KpiCard
             title="نقاط اليوم"
             value={formatPoints(stats?.todayEarnedPoints || 0)}
-            icon={<Award className="w-5 h-5 text-yellow-400" />}
-            className="bg-zinc-900/50 border-zinc-800"
+            icon={<Award className="w-5 h-5 text-warning" />}
+            className="bg-surface-muted border-border"
           />
           <KpiCard
             title="تعديلات اليوم"
             value={formatPoints(stats?.todayManualAdjustments || 0)}
-            icon={<RefreshCw className="w-5 h-5 text-pink-400" />}
-            className="bg-zinc-900/50 border-zinc-800"
+            icon={<RefreshCw className="w-5 h-5 text-primary" />}
+            className="bg-surface-muted border-border"
           />
         </div>
 
         {/* Tier Distribution */}
         <div className="mt-4 grid grid-cols-2 md:grid-cols-4 gap-4">
-          <div className="bg-amber-700/10 border border-amber-700/30 rounded-lg p-4">
+          <div className="bg-brand-soft border border-brand/30 rounded-lg p-4">
             <div className="flex items-center justify-between">
-              <span className="text-amber-600 font-semibold">BRONZE</span>
-              <span className="text-2xl font-bold text-amber-500">{stats?.bronzeCount || 0}</span>
+              <span className="text-brand font-semibold">BRONZE</span>
+              <span className="text-2xl font-bold text-warning">{stats?.bronzeCount || 0}</span>
             </div>
           </div>
-          <div className="bg-slate-400/10 border border-slate-400/30 rounded-lg p-4">
+          <div className="bg-surface-muted border border-border rounded-lg p-4">
             <div className="flex items-center justify-between">
-              <span className="text-slate-400 font-semibold">SILVER</span>
-              <span className="text-2xl font-bold text-slate-300">{stats?.silverCount || 0}</span>
+              <span className="text-muted-foreground font-semibold">SILVER</span>
+              <span className="text-2xl font-bold text-foreground">{stats?.silverCount || 0}</span>
             </div>
           </div>
-          <div className="bg-yellow-500/10 border border-yellow-500/30 rounded-lg p-4">
+          <div className="bg-warning-soft border border-warning/30 rounded-lg p-4">
             <div className="flex items-center justify-between">
-              <span className="text-yellow-500 font-semibold">GOLD</span>
-              <span className="text-2xl font-bold text-yellow-400">{stats?.goldCount || 0}</span>
+              <span className="text-warning font-semibold">GOLD</span>
+              <span className="text-2xl font-bold text-warning">{stats?.goldCount || 0}</span>
             </div>
           </div>
-          <div className="bg-purple-500/10 border border-purple-500/30 rounded-lg p-4">
+          <div className="bg-brand-soft border border-primary/30 rounded-lg p-4">
             <div className="flex items-center justify-between">
-              <span className="text-purple-400 font-semibold">VIP</span>
-              <span className="text-2xl font-bold text-purple-400">{stats?.vipCount || 0}</span>
+              <span className="text-brand font-semibold">VIP</span>
+              <span className="text-2xl font-bold text-brand">{stats?.vipCount || 0}</span>
             </div>
           </div>
         </div>
@@ -597,12 +597,12 @@ export default function LoyaltyPage() {
       {/* Main Content */}
       <div className="px-4 sm:px-6 pb-6">
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-          <TabsList className="bg-zinc-900 border border-zinc-800 mb-4">
-            <TabsTrigger value="clients" className="data-[state=active]:bg-zinc-800">
+          <TabsList className="bg-card border border-border mb-4">
+            <TabsTrigger value="clients" className="data-[state=active]:bg-surface-muted">
               <Users className="w-4 h-4 ml-2" />
               العملاء
             </TabsTrigger>
-            <TabsTrigger value="ledger" className="data-[state=active]:bg-zinc-800">
+            <TabsTrigger value="ledger" className="data-[state=active]:bg-surface-muted">
               <History className="w-4 h-4 ml-2" />
               سجل الحركات
             </TabsTrigger>
@@ -610,23 +610,23 @@ export default function LoyaltyPage() {
 
           <TabsContent value="clients" className="mt-0">
             {/* Search & Filters */}
-            <div className="bg-zinc-900/50 border border-zinc-800 rounded-lg p-4 mb-4">
+            <div className="bg-surface-muted border border-border rounded-lg p-4 mb-4">
               <div className="flex flex-col md:flex-row gap-4">
                 <div className="flex-1 relative">
-                  <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                  <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                   <Input
                     placeholder="بحث بالاسم، رقم الهاتف، أو معرف العميل..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
-                    className="pr-10 bg-zinc-800 border-zinc-700"
+                    className="pr-10 bg-surface-muted border-border"
                   />
                 </div>
                 <Select value={selectedTier || 'ALL'} onValueChange={(v) => setSelectedTier(v === 'ALL' ? '' : v)}>
-                  <SelectTrigger className="w-full md:w-40 bg-zinc-800 border-zinc-700">
+                  <SelectTrigger className="w-full md:w-40 bg-surface-muted border-border">
                     <SelectValue placeholder="المستوى" />
                   </SelectTrigger>
-                  <SelectContent className="bg-zinc-800 border-zinc-700">
+                  <SelectContent className="bg-surface-muted border-border">
                     <SelectItem value="ALL">الكل</SelectItem>
                     <SelectItem value="BRONZE">BRONZE</SelectItem>
                     <SelectItem value="SILVER">SILVER</SelectItem>
@@ -640,16 +640,16 @@ export default function LoyaltyPage() {
                     checked={hasPointsOnly}
                     onCheckedChange={(checked: boolean) => setHasPointsOnly(checked)}
                   />
-                  <label htmlFor="hasPoints" className="text-sm text-gray-400 cursor-pointer">
+                  <label htmlFor="hasPoints" className="text-sm text-muted-foreground cursor-pointer">
                     أصحاب النقاط فقط
                   </label>
                 </div>
                 <div className="flex gap-2">
-                  <Button onClick={handleSearch} className="bg-yellow-500 hover:bg-yellow-600 text-black">
+                  <Button onClick={handleSearch} className="bg-primary hover:bg-primary-hover text-primary-foreground">
                     <Filter className="w-4 h-4 ml-2" />
                     بحث
                   </Button>
-                  <Button variant="outline" onClick={handleReset} className="border-zinc-700 hover:bg-zinc-800">
+                  <Button variant="outline" onClick={handleReset} className="border-border hover:bg-surface-muted">
                     <RefreshCw className="w-4 h-4 ml-2" />
                     إعادة
                   </Button>
@@ -658,63 +658,63 @@ export default function LoyaltyPage() {
             </div>
 
             {/* Clients Table */}
-            <div className="bg-zinc-900/50 border border-zinc-800 rounded-lg overflow-hidden">
+            <div className="bg-surface-muted border border-border rounded-lg overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full">
-                  <thead className="bg-zinc-800/50">
+                  <thead className="bg-surface-muted">
                     <tr>
-                      <th className="px-4 py-3 text-right text-sm font-medium text-gray-400">العميل</th>
-                      <th className="px-4 py-3 text-right text-sm font-medium text-gray-400">رقم الهاتف</th>
-                      <th className="px-4 py-3 text-right text-sm font-medium text-gray-400">المستوى</th>
-                      <th className="px-4 py-3 text-right text-sm font-medium text-gray-400">رصيد النقاط</th>
-                      <th className="px-4 py-3 text-right text-sm font-medium text-gray-400">النقاط المكتسبة</th>
-                      <th className="px-4 py-3 text-right text-sm font-medium text-gray-400">التعديلات</th>
-                      <th className="px-4 py-3 text-right text-sm font-medium text-gray-400">الزيارات</th>
-                      <th className="px-4 py-3 text-right text-sm font-medium text-gray-400">الإنفاق</th>
-                      <th className="px-4 py-3 text-right text-sm font-medium text-gray-400">آخر زيارة</th>
-                      <th className="px-4 py-3 text-center text-sm font-medium text-gray-400">إجراءات</th>
+                      <th className="px-4 py-3 text-right text-sm font-medium text-muted-foreground">العميل</th>
+                      <th className="px-4 py-3 text-right text-sm font-medium text-muted-foreground">رقم الهاتف</th>
+                      <th className="px-4 py-3 text-right text-sm font-medium text-muted-foreground">المستوى</th>
+                      <th className="px-4 py-3 text-right text-sm font-medium text-muted-foreground">رصيد النقاط</th>
+                      <th className="px-4 py-3 text-right text-sm font-medium text-muted-foreground">النقاط المكتسبة</th>
+                      <th className="px-4 py-3 text-right text-sm font-medium text-muted-foreground">التعديلات</th>
+                      <th className="px-4 py-3 text-right text-sm font-medium text-muted-foreground">الزيارات</th>
+                      <th className="px-4 py-3 text-right text-sm font-medium text-muted-foreground">الإنفاق</th>
+                      <th className="px-4 py-3 text-right text-sm font-medium text-muted-foreground">آخر زيارة</th>
+                      <th className="px-4 py-3 text-center text-sm font-medium text-muted-foreground">إجراءات</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-zinc-800">
                     {loading ? (
                       <tr>
                         <td colSpan={10} className="px-4 py-8 text-center">
-                          <Loader2 className="w-6 h-6 animate-spin mx-auto text-yellow-500" />
+                          <Loader2 className="w-6 h-6 animate-spin mx-auto text-warning" />
                         </td>
                       </tr>
                     ) : clients.length === 0 ? (
                       <tr>
-                        <td colSpan={10} className="px-4 py-8 text-center text-gray-500">
+                        <td colSpan={10} className="px-4 py-8 text-center text-muted-foreground">
                           لا يوجد عملاء مطابقين للبحث
                         </td>
                       </tr>
                     ) : (
                       clients.map((client) => (
-                        <tr key={client.ClientID} className="hover:bg-zinc-800/30">
+                        <tr key={client.ClientID} className="hover:bg-surface-muted">
                           <td className="px-4 py-3">
                             <div>
-                              <div className="font-medium text-white">{client.ClientName}</div>
-                              <div className="text-xs text-gray-500">#{client.ClientID}</div>
+                              <div className="font-medium text-foreground">{client.ClientName}</div>
+                              <div className="text-xs text-muted-foreground">#{client.ClientID}</div>
                             </div>
                           </td>
-                          <td className="px-4 py-3 text-sm text-gray-300">{client.Phone || '-'}</td>
+                          <td className="px-4 py-3 text-sm text-foreground">{client.Phone || '-'}</td>
                           <td className="px-4 py-3">{getTierBadge(client.TierCode)}</td>
                           <td className="px-4 py-3">
-                            <span className="font-bold text-yellow-400">
+                            <span className="font-bold text-warning">
                               {formatPoints(client.PointsBalance)}
                             </span>
                           </td>
-                          <td className="px-4 py-3 text-sm text-emerald-400">
+                          <td className="px-4 py-3 text-sm text-success">
                             {formatPoints(client.LifetimeEarnedPoints)}
                           </td>
-                          <td className="px-4 py-3 text-sm text-orange-400">
+                          <td className="px-4 py-3 text-sm text-warning">
                             {formatPoints(client.LifetimeAdjustedPoints)}
                           </td>
-                          <td className="px-4 py-3 text-sm text-gray-300">{client.TotalVisits}</td>
-                          <td className="px-4 py-3 text-sm text-gray-300">
+                          <td className="px-4 py-3 text-sm text-foreground">{client.TotalVisits}</td>
+                          <td className="px-4 py-3 text-sm text-foreground">
                             {formatCurrency(client.TotalSpend)}
                           </td>
-                          <td className="px-4 py-3 text-sm text-gray-400">
+                          <td className="px-4 py-3 text-sm text-muted-foreground">
                             {formatDate(client.LastVisitDate)}
                           </td>
                           <td className="px-4 py-3">
@@ -723,7 +723,7 @@ export default function LoyaltyPage() {
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => openDetailDrawer(client)}
-                                className="text-blue-400 hover:text-blue-300 hover:bg-blue-400/10"
+                                className="text-info hover:text-info hover:bg-info-soft"
                               >
                                 <Eye className="w-4 h-4" />
                               </Button>
@@ -731,7 +731,7 @@ export default function LoyaltyPage() {
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => openAdjustModal(client, 'add')}
-                                className="text-emerald-400 hover:text-emerald-300 hover:bg-emerald-400/10"
+                                className="text-success hover:text-success hover:bg-success-soft"
                               >
                                 <Plus className="w-4 h-4" />
                               </Button>
@@ -740,7 +740,7 @@ export default function LoyaltyPage() {
                                 size="sm"
                                 onClick={() => openAdjustModal(client, 'subtract')}
                                 disabled={client.PointsBalance <= 0}
-                                className="text-red-400 hover:text-red-300 hover:bg-red-400/10"
+                                className="text-destructive hover:text-destructive hover:bg-destructive-soft"
                               >
                                 <Minus className="w-4 h-4" />
                               </Button>
@@ -755,8 +755,8 @@ export default function LoyaltyPage() {
 
               {/* Pagination */}
               {totalPages > 1 && (
-                <div className="flex items-center justify-between px-4 py-3 border-t border-zinc-800">
-                  <div className="text-sm text-gray-500">
+                <div className="flex items-center justify-between px-4 py-3 border-t border-border">
+                  <div className="text-sm text-muted-foreground">
                     صفحة {currentPage} من {totalPages}
                   </div>
                   <div className="flex gap-2">
@@ -765,7 +765,7 @@ export default function LoyaltyPage() {
                       size="sm"
                       onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
                       disabled={currentPage === 1}
-                      className="border-zinc-700 hover:bg-zinc-800"
+                      className="border-border hover:bg-surface-muted"
                     >
                       <ChevronRight className="w-4 h-4" />
                     </Button>
@@ -774,7 +774,7 @@ export default function LoyaltyPage() {
                       size="sm"
                       onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
                       disabled={currentPage === totalPages}
-                      className="border-zinc-700 hover:bg-zinc-800"
+                      className="border-border hover:bg-surface-muted"
                     >
                       <ChevronLeft className="w-4 h-4" />
                     </Button>
@@ -786,47 +786,47 @@ export default function LoyaltyPage() {
 
           <TabsContent value="ledger" className="mt-0">
             {/* Global Ledger */}
-            <div className="bg-zinc-900/50 border border-zinc-800 rounded-lg overflow-hidden">
+            <div className="bg-surface-muted border border-border rounded-lg overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full">
-                  <thead className="bg-zinc-800/50">
+                  <thead className="bg-surface-muted">
                     <tr>
-                      <th className="px-4 py-3 text-right text-sm font-medium text-gray-400">#</th>
-                      <th className="px-4 py-3 text-right text-sm font-medium text-gray-400">العميل</th>
-                      <th className="px-4 py-3 text-right text-sm font-medium text-gray-400">النوع</th>
-                      <th className="px-4 py-3 text-right text-sm font-medium text-gray-400">التغيير</th>
-                      <th className="px-4 py-3 text-right text-sm font-medium text-gray-400">قبل</th>
-                      <th className="px-4 py-3 text-right text-sm font-medium text-gray-400">بعد</th>
-                      <th className="px-4 py-3 text-right text-sm font-medium text-gray-400">الفاتورة</th>
-                      <th className="px-4 py-3 text-right text-sm font-medium text-gray-400">الملاحظات</th>
-                      <th className="px-4 py-3 text-right text-sm font-medium text-gray-400">التاريخ</th>
+                      <th className="px-4 py-3 text-right text-sm font-medium text-muted-foreground">#</th>
+                      <th className="px-4 py-3 text-right text-sm font-medium text-muted-foreground">العميل</th>
+                      <th className="px-4 py-3 text-right text-sm font-medium text-muted-foreground">النوع</th>
+                      <th className="px-4 py-3 text-right text-sm font-medium text-muted-foreground">التغيير</th>
+                      <th className="px-4 py-3 text-right text-sm font-medium text-muted-foreground">قبل</th>
+                      <th className="px-4 py-3 text-right text-sm font-medium text-muted-foreground">بعد</th>
+                      <th className="px-4 py-3 text-right text-sm font-medium text-muted-foreground">الفاتورة</th>
+                      <th className="px-4 py-3 text-right text-sm font-medium text-muted-foreground">الملاحظات</th>
+                      <th className="px-4 py-3 text-right text-sm font-medium text-muted-foreground">التاريخ</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-zinc-800">
                     {ledgerLoading ? (
                       <tr>
                         <td colSpan={9} className="px-4 py-8 text-center">
-                          <Loader2 className="w-6 h-6 animate-spin mx-auto text-yellow-500" />
+                          <Loader2 className="w-6 h-6 animate-spin mx-auto text-warning" />
                         </td>
                       </tr>
                     ) : globalLedger.length === 0 ? (
                       <tr>
-                        <td colSpan={9} className="px-4 py-8 text-center text-gray-500">
+                        <td colSpan={9} className="px-4 py-8 text-center text-muted-foreground">
                           لا يوجد حركات مسجلة
                         </td>
                       </tr>
                     ) : (
                       globalLedger.map((entry) => {
                         const typeInfo = movementTypeLabels[entry.MovementType] || 
-                          { label: entry.MovementType, color: 'text-gray-400' };
+                          { label: entry.MovementType, color: 'text-muted-foreground' };
                         
                         return (
-                          <tr key={entry.LedgerID} className="hover:bg-zinc-800/30">
-                            <td className="px-4 py-3 text-sm text-gray-500">{entry.LedgerID}</td>
+                          <tr key={entry.LedgerID} className="hover:bg-surface-muted">
+                            <td className="px-4 py-3 text-sm text-muted-foreground">{entry.LedgerID}</td>
                             <td className="px-4 py-3">
                               <div>
-                                <div className="font-medium text-white">{entry.ClientName}</div>
-                                <div className="text-xs text-gray-500">{entry.Phone}</div>
+                                <div className="font-medium text-foreground">{entry.ClientName}</div>
+                                <div className="text-xs text-muted-foreground">{entry.Phone}</div>
                               </div>
                             </td>
                             <td className="px-4 py-3">
@@ -835,25 +835,25 @@ export default function LoyaltyPage() {
                               </span>
                             </td>
                             <td className={`px-4 py-3 font-medium ${
-                              entry.PointsDelta > 0 ? 'text-emerald-400' : 'text-red-400'
+                              entry.PointsDelta > 0 ? 'text-success' : 'text-destructive'
                             }`}>
                               {entry.PointsDelta > 0 ? '+' : ''}{formatPoints(entry.PointsDelta)}
                             </td>
-                            <td className="px-4 py-3 text-sm text-gray-400">
+                            <td className="px-4 py-3 text-sm text-muted-foreground">
                               {formatPoints(entry.PointsBefore)}
                             </td>
-                            <td className="px-4 py-3 text-sm text-gray-300">
+                            <td className="px-4 py-3 text-sm text-foreground">
                               {formatPoints(entry.PointsAfter)}
                             </td>
-                            <td className="px-4 py-3 text-sm text-gray-400">
+                            <td className="px-4 py-3 text-sm text-muted-foreground">
                               {entry.SourceInvID ? (
                                 <span>{entry.SourceInvID} {entry.SourceInvType}</span>
                               ) : '-'}
                             </td>
-                            <td className="px-4 py-3 text-sm text-gray-400 max-w-xs truncate">
+                            <td className="px-4 py-3 text-sm text-muted-foreground max-w-xs truncate">
                               {entry.Notes || '-'}
                             </td>
-                            <td className="px-4 py-3 text-sm text-gray-400">
+                            <td className="px-4 py-3 text-sm text-muted-foreground">
                               {formatDateTime(entry.CreatedAt)}
                             </td>
                           </tr>
@@ -866,8 +866,8 @@ export default function LoyaltyPage() {
 
               {/* Pagination */}
               {ledgerTotalPages > 1 && (
-                <div className="flex items-center justify-between px-4 py-3 border-t border-zinc-800">
-                  <div className="text-sm text-gray-500">
+                <div className="flex items-center justify-between px-4 py-3 border-t border-border">
+                  <div className="text-sm text-muted-foreground">
                     صفحة {ledgerPage} من {ledgerTotalPages}
                   </div>
                   <div className="flex gap-2">
@@ -876,7 +876,7 @@ export default function LoyaltyPage() {
                       size="sm"
                       onClick={() => setLedgerPage(p => Math.max(1, p - 1))}
                       disabled={ledgerPage === 1}
-                      className="border-zinc-700 hover:bg-zinc-800"
+                      className="border-border hover:bg-surface-muted"
                     >
                       <ChevronRight className="w-4 h-4" />
                     </Button>
@@ -885,7 +885,7 @@ export default function LoyaltyPage() {
                       size="sm"
                       onClick={() => setLedgerPage(p => Math.min(ledgerTotalPages, p + 1))}
                       disabled={ledgerPage === ledgerTotalPages}
-                      className="border-zinc-700 hover:bg-zinc-800"
+                      className="border-border hover:bg-surface-muted"
                     >
                       <ChevronLeft className="w-4 h-4" />
                     </Button>
@@ -899,17 +899,17 @@ export default function LoyaltyPage() {
 
       {/* Adjust Points Modal */}
       <Dialog open={adjustModalOpen} onOpenChange={setAdjustModalOpen}>
-        <DialogContent className="bg-zinc-900 border-zinc-800 text-white" dir="rtl">
+        <DialogContent className="bg-card border-border text-foreground" dir="rtl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               {adjustType === 'add' ? (
                 <>
-                  <Plus className="w-5 h-5 text-emerald-400" />
+                  <Plus className="w-5 h-5 text-success" />
                   إضافة نقاط
                 </>
               ) : (
                 <>
-                  <Minus className="w-5 h-5 text-red-400" />
+                  <Minus className="w-5 h-5 text-destructive" />
                   خصم نقاط
                 </>
               )}
@@ -917,27 +917,27 @@ export default function LoyaltyPage() {
           </DialogHeader>
           {selectedClient && (
             <div className="space-y-4">
-              <div className="bg-zinc-800/50 rounded-lg p-4">
-                <div className="text-sm text-gray-400">العميل</div>
+              <div className="bg-surface-muted rounded-lg p-4">
+                <div className="text-sm text-muted-foreground">العميل</div>
                 <div className="font-medium">{selectedClient.ClientName}</div>
-                <div className="text-xs text-gray-500">#{selectedClient.ClientID}</div>
+                <div className="text-xs text-muted-foreground">#{selectedClient.ClientID}</div>
               </div>
               
-              <div className="bg-zinc-800/50 rounded-lg p-4">
-                <div className="text-sm text-gray-400">الرصيد الحالي</div>
-                <div className="text-2xl font-bold text-yellow-400">
+              <div className="bg-surface-muted rounded-lg p-4">
+                <div className="text-sm text-muted-foreground">الرصيد الحالي</div>
+                <div className="text-2xl font-bold text-warning">
                   {formatPoints(selectedClient.PointsBalance)} نقطة
                 </div>
               </div>
 
               <div className="space-y-2">
-                <label className="text-sm text-gray-400">نوع العملية</label>
+                <label className="text-sm text-muted-foreground">نوع العملية</label>
                 <div className="flex gap-2">
                   <Button
                     type="button"
                     variant={adjustType === 'add' ? 'default' : 'outline'}
                     onClick={() => setAdjustType('add')}
-                    className={adjustType === 'add' ? 'bg-emerald-600 hover:bg-emerald-700' : 'border-zinc-700'}
+                    className={adjustType === 'add' ? 'bg-success hover:bg-success/90 text-success-foreground' : 'border-border'}
                   >
                     <Plus className="w-4 h-4 ml-2" />
                     إضافة
@@ -946,7 +946,7 @@ export default function LoyaltyPage() {
                     type="button"
                     variant={adjustType === 'subtract' ? 'default' : 'outline'}
                     onClick={() => setAdjustType('subtract')}
-                    className={adjustType === 'subtract' ? 'bg-red-600 hover:bg-red-700' : 'border-zinc-700'}
+                    className={adjustType === 'subtract' ? 'bg-destructive hover:bg-destructive/90 text-destructive-foreground' : 'border-border'}
                   >
                     <Minus className="w-4 h-4 ml-2" />
                     خصم
@@ -955,31 +955,31 @@ export default function LoyaltyPage() {
               </div>
 
               <div className="space-y-2">
-                <label className="text-sm text-gray-400">عدد النقاط</label>
+                <label className="text-sm text-muted-foreground">عدد النقاط</label>
                 <Input
                   type="number"
                   min="1"
                   value={adjustPoints}
                   onChange={(e) => setAdjustPoints(e.target.value)}
                   placeholder="أدخل عدد النقاط..."
-                  className="bg-zinc-800 border-zinc-700"
+                  className="bg-surface-muted border-border"
                 />
               </div>
 
               <div className="space-y-2">
-                <label className="text-sm text-gray-400">الملاحظات / السبب</label>
+                <label className="text-sm text-muted-foreground">الملاحظات / السبب</label>
                 <Input
                   value={adjustNotes}
                   onChange={(e) => setAdjustNotes(e.target.value)}
                   placeholder="أدخل سبب التعديل..."
-                  className="bg-zinc-800 border-zinc-700"
+                  className="bg-surface-muted border-border"
                 />
               </div>
 
               {adjustType === 'subtract' && (
-                <div className="bg-red-500/10 border border-red-500/30 rounded-lg p-3 flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 text-red-400 mt-0.5" />
-                  <p className="text-sm text-red-400">
+                <div className="bg-destructive-soft border border-destructive/30 rounded-lg p-3 flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 text-destructive mt-0.5" />
+                  <p className="text-sm text-destructive">
                     سيتم خصم {adjustPoints || 0} نقطة من رصيد العميل. 
                     تأكد من صحة العملية قبل التنفيذ.
                   </p>
@@ -991,8 +991,8 @@ export default function LoyaltyPage() {
                   onClick={handleAdjustPoints}
                   disabled={submitting || !adjustPoints || !adjustNotes}
                   className={adjustType === 'add' 
-                    ? 'bg-emerald-600 hover:bg-emerald-700 flex-1' 
-                    : 'bg-red-600 hover:bg-red-700 flex-1'
+                    ? 'bg-success hover:bg-success/90 text-success-foreground flex-1' 
+                    : 'bg-destructive hover:bg-destructive/90 text-destructive-foreground flex-1'
                   }
                 >
                   {submitting ? (
@@ -1007,7 +1007,7 @@ export default function LoyaltyPage() {
                 <Button
                   variant="outline"
                   onClick={() => setAdjustModalOpen(false)}
-                  className="border-zinc-700 hover:bg-zinc-800"
+                  className="border-border hover:bg-surface-muted"
                 >
                   إلغاء
                 </Button>
@@ -1019,35 +1019,35 @@ export default function LoyaltyPage() {
 
       {/* Reverse Sale Modal */}
       <Dialog open={reverseModalOpen} onOpenChange={setReverseModalOpen}>
-        <DialogContent className="bg-zinc-900 border-zinc-800 text-white" dir="rtl">
+        <DialogContent className="bg-card border-border text-foreground" dir="rtl">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-orange-400">
+            <DialogTitle className="flex items-center gap-2 text-warning">
               <RotateCcw className="w-5 h-5" />
               عكس نقاط فاتورة
             </DialogTitle>
-            <DialogDescription className="text-gray-400">
+            <DialogDescription className="text-muted-foreground">
               هذا الإجراء سيخصم النقاط التي تمت إضافتها من هذه الفاتورة إن وجدت
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
             <div className="space-y-2">
-              <label className="text-sm text-gray-400">رقم الفاتورة</label>
+              <label className="text-sm text-muted-foreground">رقم الفاتورة</label>
               <Input
                 type="number"
                 value={reverseInvId}
                 onChange={(e) => setReverseInvId(e.target.value)}
                 placeholder="أدخل رقم الفاتورة..."
-                className="bg-zinc-800 border-zinc-700"
+                className="bg-surface-muted border-border"
               />
             </div>
 
             <div className="space-y-2">
-              <label className="text-sm text-gray-400">نوع الفاتورة</label>
+              <label className="text-sm text-muted-foreground">نوع الفاتورة</label>
               <Select value={reverseInvType} onValueChange={setReverseInvType}>
-                <SelectTrigger className="bg-zinc-800 border-zinc-700">
+                <SelectTrigger className="bg-surface-muted border-border">
                   <SelectValue />
                 </SelectTrigger>
-                <SelectContent className="bg-zinc-800 border-zinc-700">
+                <SelectContent className="bg-surface-muted border-border">
                   <SelectItem value="مبيعات">مبيعات</SelectItem>
                   <SelectItem value="مرتجع">مرتجع</SelectItem>
                 </SelectContent>
@@ -1055,18 +1055,18 @@ export default function LoyaltyPage() {
             </div>
 
             <div className="space-y-2">
-              <label className="text-sm text-gray-400">الملاحظات</label>
+              <label className="text-sm text-muted-foreground">الملاحظات</label>
               <Input
                 value={reverseNotes}
                 onChange={(e) => setReverseNotes(e.target.value)}
                 placeholder="أدخل سبب عكس النقاط..."
-                className="bg-zinc-800 border-zinc-700"
+                className="bg-surface-muted border-border"
               />
             </div>
 
-            <div className="bg-orange-500/10 border border-orange-500/30 rounded-lg p-3 flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 text-orange-400 mt-0.5" />
-              <p className="text-sm text-orange-400">
+            <div className="bg-warning-soft border border-warning/30 rounded-lg p-3 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-warning mt-0.5" />
+              <p className="text-sm text-warning">
                 تنبيه: هذا الإجراء لا يمكن التراجع عنه. سيتم تسجيل العملية في سجل الحركات.
                 لن يكرر الخصم إذا تم تنفيذه سابقاً.
               </p>
@@ -1076,7 +1076,7 @@ export default function LoyaltyPage() {
               <Button
                 onClick={handleReverseSale}
                 disabled={submitting || !reverseInvId || !reverseNotes}
-                className="bg-orange-600 hover:bg-orange-700 flex-1"
+                className="bg-warning hover:bg-warning/90 text-warning-foreground flex-1"
               >
                 {submitting ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -1090,7 +1090,7 @@ export default function LoyaltyPage() {
               <Button
                 variant="outline"
                 onClick={() => setReverseModalOpen(false)}
-                className="border-zinc-700 hover:bg-zinc-800"
+                className="border-border hover:bg-surface-muted"
               >
                 إلغاء
               </Button>
@@ -1101,10 +1101,10 @@ export default function LoyaltyPage() {
 
       {/* Client Detail Drawer */}
       <Dialog open={detailDrawerOpen} onOpenChange={setDetailDrawerOpen}>
-        <DialogContent className="bg-zinc-900 border-zinc-800 text-white max-w-2xl" dir="rtl">
+        <DialogContent className="bg-card border-border text-foreground max-w-2xl" dir="rtl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <UserDetailsIcon className="w-5 h-5 text-blue-400" />
+              <UserDetailsIcon className="w-5 h-5 text-info" />
               تفاصيل العميل
             </DialogTitle>
           </DialogHeader>
@@ -1112,59 +1112,59 @@ export default function LoyaltyPage() {
             <div className="space-y-6">
               {/* Client Info */}
               <div className="grid grid-cols-2 gap-4">
-                <div className="bg-zinc-800/50 rounded-lg p-4">
-                  <div className="text-sm text-gray-400">الاسم</div>
+                <div className="bg-surface-muted rounded-lg p-4">
+                  <div className="text-sm text-muted-foreground">الاسم</div>
                   <div className="font-medium text-lg">{clientDetail.client.ClientName}</div>
                 </div>
-                <div className="bg-zinc-800/50 rounded-lg p-4">
-                  <div className="text-sm text-gray-400">رقم الهاتف</div>
+                <div className="bg-surface-muted rounded-lg p-4">
+                  <div className="text-sm text-muted-foreground">رقم الهاتف</div>
                   <div className="font-medium">{clientDetail.client.Phone || '-'}</div>
                 </div>
               </div>
 
               {/* Loyalty Info */}
               {clientDetail.loyalty ? (
-                <div className="bg-gradient-to-br from-yellow-500/10 to-amber-600/10 border border-yellow-500/20 rounded-lg p-4">
+                <div className="bg-brand-soft border border-warning/20 rounded-lg p-4">
                   <div className="flex items-center justify-between mb-4">
                     <div className="flex items-center gap-2">
-                      <Crown className="w-5 h-5 text-yellow-500" />
-                      <span className="font-semibold text-yellow-500">CUT CLUB</span>
+                      <Crown className="w-5 h-5 text-warning" />
+                      <span className="font-semibold text-warning">CUT CLUB</span>
                     </div>
                     {getTierBadge(clientDetail.loyalty.TierCode)}
                   </div>
                   
                   <div className="grid grid-cols-3 gap-4">
                     <div>
-                      <div className="text-sm text-gray-400">رصيد النقاط</div>
-                      <div className="text-2xl font-bold text-yellow-400">
+                      <div className="text-sm text-muted-foreground">رصيد النقاط</div>
+                      <div className="text-2xl font-bold text-warning">
                         {formatPoints(clientDetail.loyalty.PointsBalance)}
                       </div>
                     </div>
                     <div>
-                      <div className="text-sm text-gray-400">النقاط المكتسبة</div>
-                      <div className="text-xl font-bold text-emerald-400">
+                      <div className="text-sm text-muted-foreground">النقاط المكتسبة</div>
+                      <div className="text-xl font-bold text-success">
                         {formatPoints(clientDetail.loyalty.LifetimeEarnedPoints)}
                       </div>
                     </div>
                     <div>
-                      <div className="text-sm text-gray-400">التعديلات</div>
-                      <div className="text-xl font-bold text-orange-400">
+                      <div className="text-sm text-muted-foreground">التعديلات</div>
+                      <div className="text-xl font-bold text-warning">
                         {formatPoints(clientDetail.loyalty.LifetimeAdjustedPoints)}
                       </div>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-4 mt-4 pt-4 border-t border-zinc-700/50">
+                  <div className="grid grid-cols-3 gap-4 mt-4 pt-4 border-t border-border">
                     <div>
-                      <div className="text-sm text-gray-400">عدد الزيارات</div>
+                      <div className="text-sm text-muted-foreground">عدد الزيارات</div>
                       <div className="font-medium">{clientDetail.loyalty.TotalVisits}</div>
                     </div>
                     <div>
-                      <div className="text-sm text-gray-400">إجمالي الإنفاق</div>
+                      <div className="text-sm text-muted-foreground">إجمالي الإنفاق</div>
                       <div className="font-medium">{formatCurrency(clientDetail.loyalty.TotalSpend)}</div>
                     </div>
                     <div>
-                      <div className="text-sm text-gray-400">آخر زيارة</div>
+                      <div className="text-sm text-muted-foreground">آخر زيارة</div>
                       <div className="font-medium">
                         {formatDate(clientDetail.loyalty.LastVisitDate)}
                       </div>
@@ -1172,9 +1172,9 @@ export default function LoyaltyPage() {
                   </div>
                 </div>
               ) : (
-                <div className="bg-zinc-800/50 rounded-lg p-8 text-center">
-                  <div className="text-gray-400 mb-2">العميل ليس مشتركاً في CUT CLUB</div>
-                  <p className="text-sm text-gray-500">
+                <div className="bg-surface-muted rounded-lg p-8 text-center">
+                  <div className="text-muted-foreground mb-2">العميل ليس مشتركاً في CUT CLUB</div>
+                  <p className="text-sm text-muted-foreground">
                     سيتم إنشاء حساب ولاء تلقائياً عند أول فاتورة أو أول تعديل يدوي
                   </p>
                 </div>
@@ -1183,21 +1183,21 @@ export default function LoyaltyPage() {
               {/* Recent Ledger */}
               {clientDetail.recentLedger.length > 0 && (
                 <div>
-                  <h4 className="text-sm font-medium text-gray-400 mb-3">آخر الحركات</h4>
-                  <div className="bg-zinc-800/30 rounded-lg overflow-hidden">
+                  <h4 className="text-sm font-medium text-muted-foreground mb-3">آخر الحركات</h4>
+                  <div className="bg-surface-muted rounded-lg overflow-hidden">
                     <table className="w-full text-sm">
-                      <thead className="bg-zinc-800/50">
+                      <thead className="bg-surface-muted">
                         <tr>
-                          <th className="px-3 py-2 text-right text-xs text-gray-500">النوع</th>
-                          <th className="px-3 py-2 text-right text-xs text-gray-500">التغيير</th>
-                          <th className="px-3 py-2 text-right text-xs text-gray-500">الرصيد</th>
-                          <th className="px-3 py-2 text-right text-xs text-gray-500">التاريخ</th>
+                          <th className="px-3 py-2 text-right text-xs text-muted-foreground">النوع</th>
+                          <th className="px-3 py-2 text-right text-xs text-muted-foreground">التغيير</th>
+                          <th className="px-3 py-2 text-right text-xs text-muted-foreground">الرصيد</th>
+                          <th className="px-3 py-2 text-right text-xs text-muted-foreground">التاريخ</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-zinc-800">
                         {clientDetail.recentLedger.slice(0, 5).map((entry) => {
                           const typeInfo = movementTypeLabels[entry.MovementType] || 
-                            { label: entry.MovementType, color: 'text-gray-400' };
+                            { label: entry.MovementType, color: 'text-muted-foreground' };
                           
                           return (
                             <tr key={entry.LedgerID}>
@@ -1205,14 +1205,14 @@ export default function LoyaltyPage() {
                                 {typeInfo.label}
                               </td>
                               <td className={`px-3 py-2 font-medium ${
-                                entry.PointsDelta > 0 ? 'text-emerald-400' : 'text-red-400'
+                                entry.PointsDelta > 0 ? 'text-success' : 'text-destructive'
                               }`}>
                                 {entry.PointsDelta > 0 ? '+' : ''}{formatPoints(entry.PointsDelta)}
                               </td>
-                              <td className="px-3 py-2 text-gray-400">
+                              <td className="px-3 py-2 text-muted-foreground">
                                 {formatPoints(entry.PointsAfter)}
                               </td>
-                              <td className="px-3 py-2 text-gray-500 text-xs">
+                              <td className="px-3 py-2 text-muted-foreground text-xs">
                                 {formatDate(entry.CreatedAt)}
                               </td>
                             </tr>
@@ -1231,7 +1231,7 @@ export default function LoyaltyPage() {
                     setDetailDrawerOpen(false);
                     openAdjustModal(selectedClient, 'add');
                   }}
-                  className="bg-emerald-600 hover:bg-emerald-700 flex-1"
+                  className="bg-success hover:bg-success/90 text-success-foreground flex-1"
                 >
                   <Plus className="w-4 h-4 ml-2" />
                   إضافة نقاط
@@ -1242,7 +1242,7 @@ export default function LoyaltyPage() {
                     openAdjustModal(selectedClient, 'subtract');
                   }}
                   disabled={!clientDetail.loyalty || clientDetail.loyalty.PointsBalance <= 0}
-                  className="bg-red-600 hover:bg-red-700 flex-1"
+                  className="bg-destructive hover:bg-destructive/90 text-destructive-foreground flex-1"
                 >
                   <Minus className="w-4 h-4 ml-2" />
                   خصم نقاط
@@ -1251,7 +1251,7 @@ export default function LoyaltyPage() {
             </div>
           ) : (
             <div className="flex items-center justify-center py-12">
-              <Loader2 className="w-6 h-6 animate-spin text-yellow-500" />
+              <Loader2 className="w-6 h-6 animate-spin text-warning" />
             </div>
           )}
         </DialogContent>
