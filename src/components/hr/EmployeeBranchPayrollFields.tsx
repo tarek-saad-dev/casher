@@ -21,6 +21,7 @@ export type CompensationDetails = {
     payrollEnabled: boolean;
   };
   effectiveFrom: string;
+  currentMonthBranches?: CompensationBranch[] | null;
   retroactive?: { schemaReady: boolean; enabledForEmployee: boolean };
   latestRevision?: null | {
     id: number; effectiveFrom: string; createdAt: string; reversedDailyCount: number;
@@ -50,8 +51,10 @@ export default function EmployeeBranchPayrollFields({
 }: Props) {
   const isVip = scope === 'branch_monthly';
   const returningToGlobal = !isVip && details?.employee.scope === 'branch_monthly';
-  const showEffectiveDate = isVip || returningToGlobal;
-  const isRetro = isVip && details?.employee.scope === 'global' &&
+  const canCorrectMonth = Boolean(details?.currentMonthBranches && details.employee.scope === scope);
+  const currentMonth = canCorrectMonth && effectiveFrom === today.slice(0,7) + '-01';
+  const showEffectiveDate = isVip || returningToGlobal || canCorrectMonth;
+  const isRetro = !currentMonth && isVip && details?.employee.scope === 'global' &&
     effectiveFrom.slice(0, 7) === today.slice(0, 7) && effectiveFrom <= today;
   const displayDate = formatPayrollEffectiveDate(effectiveFrom);
   const total = branches.reduce(
@@ -94,6 +97,26 @@ export default function EmployeeBranchPayrollFields({
         )}
       </div>
 
+      {canCorrectMonth && details && (
+        <div className="space-y-2 rounded-lg border border-border p-3">
+          <Label>الفترة المراد تعديلها</Label>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" aria-pressed={currentMonth}
+              className={currentMonth ? 'rounded-lg border border-primary bg-primary/10 p-2 text-sm' : 'rounded-lg border border-border p-2 text-sm'}
+              onClick={() => onEffectiveFromChange(today.slice(0,7) + '-01')}>الشهر الجاري فقط</button>
+            <button type="button" aria-pressed={!currentMonth}
+              className={!currentMonth ? 'rounded-lg border border-primary bg-primary/10 p-2 text-sm' : 'rounded-lg border border-border p-2 text-sm'}
+              onClick={() => onEffectiveFromChange(details.effectiveFrom)}>اتفاقية مستقبلية</button>
+          </div>
+        </div>
+      )}
+      {currentMonth && !isVip && (
+        <div className="space-y-2 rounded-lg border border-border p-3">
+          <Label>الراتب العام لهذا الشهر فقط (ج.م)</Label>
+          <Input aria-label="راتب الشهر الجاري" type="number" min={0} step="0.01"
+            dir="ltr" value={globalSalary} onChange={event=>onGlobalSalaryChange(event.target.value)} />
+        </div>
+      )}
       {isVip && !createMode && (
         <div className="space-y-3 rounded-xl border border-border bg-surface-muted/10 p-3">
           {!vipEligible && <p className="text-xs text-muted-foreground">
@@ -168,7 +191,7 @@ export default function EmployeeBranchPayrollFields({
             type="date"
             lang="en-GB"
             dir="ltr"
-            min={isVip && details.employee.scope === 'global'
+            min={canCorrectMonth || (isVip && details.employee.scope === 'global')
               ? today.slice(0, 7) + '-01'
               : details.effectiveFrom}
             value={effectiveFrom}
@@ -179,7 +202,12 @@ export default function EmployeeBranchPayrollFields({
               التاريخ المحدد: {displayDate}
             </p>
           )}
-          {isRetro ? (
+          {currentMonth ? (
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              هيتم تصحيح راتب الشهر بالكامل فقط. إجمالي الاستحقاق الجديد: {(isVip ? total : Number(globalSalary)||0).toLocaleString('en-US')} ج.م.
+              مش هيحصل صرف من الخزنة أو تعديل للشهور الأخرى.
+            </p>
+          ) : isRetro ? (
             <p className="text-xs leading-relaxed text-amber-500">
               تعديل بأثر رجعي داخل الشهر الجاري: هتظهر معاينة الأثر المالي قبل اعتماد الاتفاقية.
             </p>
