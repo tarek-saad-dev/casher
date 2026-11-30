@@ -44,3 +44,25 @@ describe('employee portal daily efficiency additional target',()=>{
   expect(within(targetDetails()).getAllByText(/تارجت إضافي بتاريخ/)).toHaveLength(1);
  });
 });
+
+describe('employee portal month carryover',()=>{
+ it('displays outgoing separately from deductions and preserves the daily net',()=>{
+  render(<DailyEfficiency month="2026-11" today={day} attendance={[]} entries={[
+   entry(1,'hourly_wage',300),
+   entry(2,'deduction',20,'debit'),
+   {...entry(3,'settlement',100,'debit'),refType:'MonthCarryover:test',notes:'ترحيل صادر'},
+  ]}/>);
+  expect(screen.getByText('رصيد مرحّل صادر')).toBeTruthy();
+  expect(within(screen.getByText('الخصومات').closest('details')!).getByText('−'+money(20))).toBeTruthy();
+  expect(screen.getByText('صافي اليوم').parentElement?.textContent).toContain(money(180));
+ });
+ it('shows incoming carryover without classifying it as salary or target',()=>{
+  render(<DailyEfficiency month="2026-11" today={day} attendance={[]} entries={[
+   entry(1,'hourly_wage',50),
+   {...entry(2,'settlement',100),refType:'MonthCarryover:test',notes:'ترحيل وارد'},
+  ]}/>);
+  expect(screen.getByText('رصيد مرحّل وارد')).toBeTruthy();
+  expect(within(screen.getByText('الأساسي').closest('details')!).getByText('+'+money(50))).toBeTruthy();
+  expect(screen.getByText('صافي اليوم').parentElement?.textContent).toContain(money(150));
+ });
+});
