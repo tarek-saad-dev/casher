@@ -106,3 +106,86 @@ export async function executeEmployeeMonthCarryover(p:MonthCarryoverCommand) {
     throw e;
   }
 }
+
+export type MonthCarryoverReversal = {
+  tenantId:string;userId:number;empId:number;branchId:number;reference:string;reason:string;
+};
+/** Reverse both sides with compensating entries. Never delete or void the original audit trail. */
+export async function reverseEmployeeMonthCarryover(p:MonthCarryoverReversal) {
+  if(!isEmployeeLedgerDualWriteEnabled()) throw new MonthCarryoverError('دفتر الموظفين غير مفعّل');
+  const ref=p.reference.toLowerCase().replace(/^monthcarryover:/,MONTH_CARRYOVER_REF_PREFIX);
+  const key=ref.slice(MONTH_CARRYOVER_REF_PREFIX.length);
+  const reason=p.reason.trim();
+  if(!ref.startsWith(MONTH_CARRYOVER_REF_PREFIX)||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(key)||
+     reason.length<3||reason.length>200)throw new MonthCarryoverError('راجع مرجع الترحيل وسبب العكس');
+  const reversalRef=ref+':reverse';
+  const db=await getPool(),tx=new sql.Transaction(db);
+  await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+  const req=()=>new sql.Request(tx).input('emp',sql.Int,p.empId).input('branch',sql.Int,p.branchId);
+  try{
+    const employee=await req().input('tenant',sql.UniqueIdentifier,p.tenantId).query(`
+      SELECT e.EmpID FROM dbo.TblEmp e WITH (UPDLOCK,HOLDLOCK)
+      WHERE e.EmpID=@emp AND e.TenantId=@tenant AND EXISTS(
+        SELECT 1 FROM dbo.Location l JOIN dbo.TblBranch b ON b.BranchID=l.LegacyBranchId
+        WHERE l.LegacyBranchId=@branch AND l.TenantId=@tenant AND b.IsActive=1)
+    `);
+    if(!employee.recordset.length)throw new MonthCarryoverError('الموظف أو الفرع غير متاح');
+    const result=await req().input('ref',sql.NVarChar(80),ref).input('reverse',sql.NVarChar(80),reversalRef).query(`
+      SELECT ID,RefType,PayrollMonth,CONVERT(varchar(10),EntryDate,23) AS EntryDate,
+             EntryDirection,EntryReason,Amount,IsVoided,CashMoveID,AttendanceID
+      FROM dbo.TblEmpLedgerEntry WITH (UPDLOCK,HOLDLOCK)
+      WHERE EmpID=@emp AND BranchID=@branch AND RefType IN(@ref,@reverse)
+    `);
+    const original=result.recordset.filter(r=>r.RefType===ref);
+    const existing=result.recordset.filter(r=>r.RefType===reversalRef);
+    const debit=original.find(r=>r.EntryDirection==='debit'),credit=original.find(r=>r.EntryDirection==='credit');
+    if(original.length!==2||!debit||!credit||Number(debit.Amount)!==Number(credit.Amount)||
+       original.some(r=>r.IsVoided||r.CashMoveID!=null||r.AttendanceID!=null||r.EntryReason!=='settlement'))
+      throw new MonthCarryoverError('عملية الترحيل الأصلية غير مكتملة أو غير صالحة');
+    const source=String(debit.PayrollMonth),destination=String(credit.PayrollMonth),amount=Number(debit.Amount);
+    const plan=planEmployeeMonthCarryover({sourceMonth:source,destinationMonth:destination,sourceBalance:amount,destinationBalance:0,amount});
+    if(debit.EntryDate!==plan.sourceDate||credit.EntryDate!==plan.destinationDate)throw new MonthCarryoverError('تواريخ الترحيل الأصلية غير مطابقة');
+    if(existing.length){
+      if(existing.length!==2||!existing.some(r=>r.EntryDirection==='credit'&&r.PayrollMonth===source)||
+         !existing.some(r=>r.EntryDirection==='debit'&&r.PayrollMonth===destination)||
+         existing.some(r=>r.IsVoided||r.CashMoveID!=null||r.AttendanceID!=null||r.EntryReason!=='settlement'||Number(r.Amount)!==amount))
+        throw new MonthCarryoverError('قيود العكس غير مكتملة');
+      await tx.commit();
+      return {success:true,reference:reversalRef,amount,idempotentReplay:true};
+    }
+    for(const month of [source,destination]){
+      const lock=await req().input('y',sql.Int,Number(month.slice(0,4))).input('m',sql.Int,Number(month.slice(5))).query(`
+        DECLARE @locked bit=0;
+        IF OBJECT_ID(N'dbo.TblPayrollMonth',N'U') IS NOT NULL
+          EXEC sp_executesql N'SELECT @locked=CASE WHEN EXISTS(SELECT 1 FROM dbo.TblPayrollMonth WITH (UPDLOCK,HOLDLOCK)
+            WHERE [Year]=@yy AND [Month]=@mm AND ISNULL([Status],N'''')<>N''open'') THEN 1 ELSE 0 END',
+            N'@yy int,@mm int,@locked bit OUTPUT',@y,@m,@locked OUTPUT;
+        SELECT @locked AS Locked;
+      `);
+      if(lock.recordset[0]?.Locked)throw new MonthCarryoverError('أحد شهور المرتبات مقفول');
+    }
+    const sourceBefore=await getEmployeeMonthlyBranchBalance(p.empId,p.branchId,source,tx);
+    const destBefore=await getEmployeeMonthlyBranchBalance(p.empId,p.branchId,destination,tx);
+    if(Math.round(destBefore*100)<Math.round(amount*100))throw new MonthCarryoverError('الرصيد المرحّل لم يعد متاحاً بالكامل في شهر الوجهة');
+    const ins=await req().input('ref',sql.NVarChar(80),reversalRef).input('amount',sql.Decimal(12,2),amount)
+      .input('user',sql.Int,p.userId).input('source',sql.NVarChar(7),source).input('dest',sql.NVarChar(7),destination)
+      .input('sourceDate',sql.Date,plan.sourceDate).input('destDate',sql.Date,plan.destinationDate)
+      .input('note',sql.NVarChar(500),'عكس ترحيل رصيد — '+reason).query(`
+        DECLARE @entries TABLE(ID int);
+        INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,
+          RefType,RefID,CashMoveID,AttendanceID,Notes,IsVoided,CreatedByUserID,CreatedAt)
+        OUTPUT INSERTED.ID INTO @entries
+        VALUES(@branch,@emp,@sourceDate,N'credit',N'settlement',@amount,@source,@ref,NULL,NULL,NULL,@note,0,@user,SYSDATETIME()),
+              (@branch,@emp,@destDate,N'debit',N'settlement',@amount,@dest,@ref,NULL,NULL,NULL,@note,0,@user,SYSDATETIME());
+        SELECT ID FROM @entries;
+      `);
+    if(ins.recordset.length!==2)throw new MonthCarryoverError('تعذر تسجيل قيدي العكس');
+    const sourceAfter=await getEmployeeMonthlyBranchBalance(p.empId,p.branchId,source,tx);
+    const destAfter=await getEmployeeMonthlyBranchBalance(p.empId,p.branchId,destination,tx);
+    if(Math.round(sourceAfter*100)!==Math.round(sourceBefore*100)+Math.round(amount*100)||
+       Math.round(destAfter*100)!==Math.round(destBefore*100)-Math.round(amount*100))
+      throw new MonthCarryoverError('تعذر مطابقة أرصدة العكس');
+    await tx.commit();
+    return {success:true,reference:reversalRef,amount,idempotentReplay:false};
+  }catch(e){try{await tx.rollback();}catch{/* original error */}throw e;}
+}
