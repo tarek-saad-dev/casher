@@ -19,6 +19,7 @@ interface PartnersReportFiltersProps {
   loading: boolean;
   lastRefresh: Date | null;
   isCurrentMonth: boolean;
+  maximum?: { year: number; month: number };
   onYearChange: (year: number) => void;
   onMonthChange: (month: number) => void;
   onPreviousMonth: () => void;
@@ -40,6 +41,7 @@ export default function PartnersReportFilters({
   loading,
   lastRefresh,
   isCurrentMonth,
+  maximum,
   onYearChange,
   onMonthChange,
   onPreviousMonth,
@@ -50,8 +52,9 @@ export default function PartnersReportFilters({
   printLoading = false,
   showPrint = false,
 }: PartnersReportFiltersProps) {
-  const allowedYears = getPartnersReportAllowedYears();
-  const allowedMonths = getPartnersReportAllowedMonths(year);
+  const allowedYears = getPartnersReportAllowedYears(new Date(), maximum);
+  const allowedMonths = getPartnersReportAllowedMonths(year, maximum);
+  const isNextMonthDisabled = Boolean(maximum && (year > maximum.year || (year === maximum.year && month >= maximum.month)));
   const isPreviousMonthDisabled = isAtPartnersReportMinimum(year, month);
 
   return (
@@ -128,14 +131,18 @@ export default function PartnersReportFilters({
           type="button"
           variant="outline"
           onClick={onNextMonth}
+          disabled={isNextMonthDisabled}
+          title={isNextMonthDisabled ? 'يتاح تقرير الشهر الجديد في أول الشهر التالي' : undefined}
           aria-label="الشهر التالي"
-          className={`${touchButtonClass} px-2 text-xs sm:text-sm`}
+          className={`${touchButtonClass} px-2 text-xs sm:text-sm disabled:opacity-40 disabled:cursor-not-allowed`}
         >
           <span className="truncate sm:hidden">التالي</span>
           <span className="truncate hidden sm:inline">الشهر التالي</span>
           <ChevronLeft className="h-4 w-4 shrink-0" aria-hidden />
         </Button>
       </div>
+
+      {maximum && <p className="text-xs text-muted-foreground">تقارير الشهور المكتملة فقط — يتاح تقرير كل شهر في اليوم الأول من الشهر التالي.</p>}
 
       {/* Row 3: refresh + print (print is manager/admin staff only) */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
