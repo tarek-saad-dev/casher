@@ -37,7 +37,7 @@ export default function TeamAttendanceWidget({
             <div className="flex items-center gap-2">
               <CalendarCheck className="h-4 w-4 shrink-0 text-primary" />
               <span className="text-xs font-semibold text-foreground md:text-sm">
-                حالة حضور الفريق اليوم
+                <span className="md:hidden">حضور الفريق</span><span className="hidden md:inline">حالة حضور الفريق اليوم</span>
               </span>
               <span className="hidden text-[10px] text-muted-foreground sm:inline">{date}</span>
               {!loading && team.length > 0 && (
@@ -48,7 +48,8 @@ export default function TeamAttendanceWidget({
               )}
             </div>
 
-            <div className="flex items-center gap-2 overflow-x-auto pb-0.5 scrollbar-none">
+            {(loading || error || team.length === 0) && <span className="text-[10px] text-muted-foreground md:hidden">{loading ? 'جاري التحميل...' : error ? 'تعذر تحميل الحضور' : 'لا يوجد موظفون'}</span>}
+            <div className="hidden items-center gap-2 overflow-x-auto pb-0.5 scrollbar-none md:flex">
               {loading && team.length === 0 ? (
                 <span className="text-[11px] text-muted-foreground">جاري التحميل...</span>
               ) : error && team.length === 0 ? (
@@ -83,14 +84,15 @@ export default function TeamAttendanceWidget({
               disabled={loading}
               aria-label="تحديث الحضور"
               title="تحديث"
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-surface-muted text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
+              className="flex h-11 w-11 md:h-8 md:w-8 items-center justify-center rounded-lg border border-border bg-surface-muted text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
             >
               <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} />
             </button>
             <button
               type="button"
               onClick={() => setAttendanceModalOpen(true)}
-              className="flex h-8 items-center gap-1 rounded-lg border border-border bg-surface-muted px-2.5 text-[11px] font-medium text-primary transition-colors hover:bg-surface-muted/80"
+              aria-label="متابعة الحضور"
+              className="flex h-11 min-w-11 justify-center md:h-8 items-center gap-1 rounded-lg border border-border bg-surface-muted px-2.5 text-[11px] font-medium text-primary transition-colors hover:bg-surface-muted/80"
             >
               <Users className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">متابعة الحضور</span>

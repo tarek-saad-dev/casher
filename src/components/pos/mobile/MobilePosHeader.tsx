@@ -10,7 +10,9 @@ import {
   Receipt,
   History,
   Menu,
+  MessageCircle,
 } from 'lucide-react';
+import { useWhatsAppAttention } from '@/components/layout/WhatsAppAttentionProvider';
 import { useMobileNavOptional } from '@/components/layout/MobileNavContext';
 import BranchSwitcher from '@/components/session/BranchSwitcher';
 import OperationalHandoffControl from '@/components/session/OperationalHandoffControl';
@@ -41,6 +43,7 @@ export default function MobilePosHeader({
   onOpenRecentSales,
 }: MobilePosHeaderProps) {
   const mobileNav = useMobileNavOptional();
+  const { count: whatsappCount } = useWhatsAppAttention();
   const { operationalBranch, viewMatchesOperational, hasOpenShift, user } = useSession();
   const [time, setTime] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -63,7 +66,7 @@ export default function MobilePosHeader({
   return (
     <>
       <header
-        className="app-safe-topbar sticky top-0 z-40 flex shrink-0 items-center gap-2 border-b border-border bg-surface/95 px-3 backdrop-blur-md md:hidden"
+        className="sticky top-0 z-40 flex min-h-14 shrink-0 items-center gap-2 border-b border-border bg-surface px-3 py-1.5 md:hidden"
         dir="rtl"
       >
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary">
@@ -105,7 +108,7 @@ export default function MobilePosHeader({
           className="flex h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-xl border border-border bg-surface-muted px-2.5 text-xs font-medium text-primary transition-colors hover:bg-surface-muted/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
           <RotateCcw className="h-4 w-4 shrink-0" />
-          <span className="hidden min-[360px]:inline">فاتورة جديدة</span>
+          <span className="hidden min-[430px]:inline">فاتورة جديدة</span>
         </button>
 
         <DropdownMenu>
@@ -123,6 +126,14 @@ export default function MobilePosHeader({
               <History className="ml-2 h-4 w-4" />
               آخر المبيعات
             </DropdownMenuItem>
+            {whatsappCount > 0 && (
+              <DropdownMenuItem asChild className="min-h-11 text-foreground">
+                <Link href="/admin/whatsapp/inbox">
+                  <MessageCircle className="ml-2 h-4 w-4" />
+                  واتساب — {whatsappCount} تحتاج رد
+                </Link>
+              </DropdownMenuItem>
+            )}
             <DropdownMenuSeparator className="bg-border" />
             <DropdownMenuItem asChild className="min-h-11 text-foreground">
               <Link href="/expenses">
