@@ -31,6 +31,7 @@ import EmployeeInterBranchSettlementModal, {
   type InterBranchSettlementTarget,
 } from '@/components/hr/EmployeeInterBranchSettlementModal';
 import MonthlySalaryPostModal from '@/components/hr/MonthlySalaryPostModal';
+import EmployeeMonthCarryoverModal from '@/components/hr/EmployeeMonthCarryoverModal';
 import EmployeeDailyTargetLedgerDetailsDialog from '@/components/hr/EmployeeDailyTargetLedgerDetailsDialog';
 import Link from 'next/link';
 import { EMPLOYEE_LEDGER_REFRESH_EVENT } from '@/lib/cashMoveDeleteClient';
@@ -184,6 +185,7 @@ export default function EmployeeLedgerPanel() {
   const [settlementTarget, setSettlementTarget] = useState<InterBranchSettlementTarget | null>(null);
   const [settlementOpen, setSettlementOpen] = useState(false);
   const [monthlySalaryOpen, setMonthlySalaryOpen] = useState(false);
+  const [carryoverOpen, setCarryoverOpen] = useState(false);
   const [targetDetailsId, setTargetDetailsId] = useState<number | null>(null);
 
   const loadEmployees = useCallback(async () => {
@@ -530,7 +532,10 @@ export default function EmployeeLedgerPanel() {
             title={!dualWriteEnabled ? 'يتطلب تفعيل EMP_LEDGER_DUAL_WRITE_ENABLED' : undefined}
           >
             <CalendarDays className="w-4 h-4" />
-            ترحيل الرواتب الشهرية للدفتر
+            إثبات الرواتب الشهرية
+          </Button>
+          <Button type="button" onClick={() => setCarryoverOpen(true)} variant="outline" className="h-9 gap-2 border-border">
+            <ArrowLeftRight className="w-4 h-4" /> ترحيل رصيد بين الشهور
           </Button>
           <Button
             onClick={() => setFundingOpen(true)}
@@ -1031,6 +1036,10 @@ export default function EmployeeLedgerPanel() {
         dualWriteEnabled={dualWriteEnabled}
         onSuccess={handleSettlementSuccess}
       />
+
+      {carryoverOpen && <EmployeeMonthCarryoverModal open={carryoverOpen} onClose={() => setCarryoverOpen(false)}
+        defaultMonth={month} defaultEmpId={additionalTargetDefaultEmpId} defaultBranchId={additionalTargetDefaultBranchId ?? operatingBranch?.branchId ?? null}
+        employees={employees} branches={accessibleBranches} />}
 
       <MonthlySalaryPostModal
         open={monthlySalaryOpen}
