@@ -414,7 +414,7 @@ export default function ExpensesPage() {
       <div className="order-2 min-w-0 overflow-hidden rounded-xl border border-border bg-card xl:order-1">
         {/* Summary Cards */}
         <div className="border-b border-border bg-card p-3 sm:p-4">
-          <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-3">
+          <div className="grid grid-cols-1 gap-2 min-[360px]:grid-cols-3">
             <div className="rounded-lg border border-border p-2 sm:p-2.5 bg-background">
               <div className="flex items-center gap-1 sm:gap-1.5 text-muted-foreground mb-1">
                 <TrendingDown className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
@@ -687,7 +687,7 @@ export default function ExpensesPage() {
                         </button>
                         <button
                           onClick={() => handleDelete(exp.ID, exp.invID)}
-                          className="p-1.5 hover:bg-destructive-soft rounded-lg transition-colors"
+                          className="inline-flex min-h-11 min-w-11 items-center justify-center md:min-h-0 md:min-w-0 p-1.5 hover:bg-destructive-soft rounded-lg transition-colors"
                           title="حذف"
                         >
                           <Trash2 className="w-3.5 h-3.5 text-destructive hover:text-destructive" />
