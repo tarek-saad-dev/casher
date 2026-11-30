@@ -390,6 +390,8 @@ export default function EmployeeHrFormModal({
           method:'PUT', headers:{'Content-Type':'application/json'},
           body:JSON.stringify({
             mode:compScope, effectiveFrom:compDate, currentMonthOnly:true,
+            expectedBranches:(compDetails?.currentMonthBranches ?? []).filter(b=>b.enabled)
+              .map(b=>({branchId:b.branchId,monthlySalary:Number(b.monthlySalary)})),
             globalMonthlySalary:Number(compGlobalSalary),
             branches:compBranches.map(b=>({branchId:b.branchId,enabled:b.enabled,monthlySalary:Number(b.monthlySalary)||0})),
           }),
