@@ -42,9 +42,9 @@ async function main(){
       const created=await req().input('tenant',sql.UniqueIdentifier,TenantId).query(`
         INSERT dbo.TblEmp(TenantId,EmpName,isActive,EmploymentType,PayrollMethod,DayOffPolicy,
           IsPayrollEnabled,IsAttendanceExempt,SalaryType,PayrollScope,PayrollScopeEffectiveFrom)
-        OUTPUT INSERTED.EmpID
         VALUES(@tenant,N'DRVO-423 synthetic rollback test',1,N'full_time',N'monthly',N'none',1,1,
-          N'monthly',N'branch_monthly','2099-10-01')
+          N'monthly',N'branch_monthly','2099-10-01');
+        SELECT EmpID FROM dbo.TblEmp WHERE EmpID=SCOPE_IDENTITY() AND TenantId=@tenant;
       `);
       empId=Number(created.recordset[0].EmpID);
       assert(Number.isSafeInteger(empId)&&empId>0,'synthetic employee created in transaction');
