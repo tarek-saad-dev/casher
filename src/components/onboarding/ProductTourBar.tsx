@@ -8,7 +8,7 @@ import { usePermissions } from '@/components/providers/PermissionsProvider';
 import { resolveProductTour, nextTourIndex, type ProductTour } from '@/platform/onboarding/productTour';
 
 const highlightClasses=['outline','outline-2','outline-primary','outline-offset-2'];
-function Guide({tour}:{tour:ProductTour}) {
+export function ProductTourGuide({tour}:{tour:ProductTour}) {
   const [open,setOpen]=useState(false);
   const [step,setStep]=useState(0);
   const [message,setMessage]=useState('');
@@ -56,5 +56,5 @@ export default function ProductTourBar(){
   if(loading||permissionLoading||!snapshot||!access)return null;
   const tour=resolveProductTour({pathname,tenantCode:snapshot.tenant.code,industry:snapshot.tenant.industryPackCode,subscribed:snapshot.subscription.allowed,admin:access.userLevel==='admin'||access.roles.includes('admin')||access.isSuperAdmin,partnerOnly:access.isPartnerOnly,installed:snapshot.installedApps,allowed:canSeePage(pathname)});
   if(!tour)return null;
-  return <Guide key={snapshot.tenant.tenantId+':'+access.userID+':'+pathname} tour={tour}/>;
+  return <ProductTourGuide key={snapshot.tenant.tenantId+':'+access.userID+':'+pathname} tour={tour}/>;
 }
