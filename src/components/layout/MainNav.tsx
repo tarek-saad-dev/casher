@@ -511,8 +511,8 @@ export default function MainNav({ suppressMobileChrome = false }: MainNavProps) 
       {/* ── Mobile / tablet header ───────────────────────────────────────── */}
       <div
         className={cn(
-          'flex items-center justify-between border-b border-border bg-card lg:hidden',
-          isOperationsRoute ? 'h-10 px-2' : 'h-14 px-3',
+          'app-safe-topbar flex items-center justify-between border-b border-border bg-card lg:hidden',
+          isOperationsRoute ? '[--safe-topbar-base-height:2.5rem] px-2' : 'px-3',
           suppressMobileChrome && 'max-md:hidden',
         )}
       >
@@ -535,7 +535,7 @@ export default function MainNav({ suppressMobileChrome = false }: MainNavProps) 
           aria-expanded={mobileMenuOpen}
           className={cn(
             'flex shrink-0 items-center justify-center rounded-lg border border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground',
-            isOperationsRoute ? 'size-8' : 'size-10',
+            isOperationsRoute ? 'size-8' : 'size-11',
           )}
         >
           {mobileMenuOpen ? <X className="size-5" aria-hidden /> : <Menu className="size-5" aria-hidden />}
@@ -552,10 +552,10 @@ export default function MainNav({ suppressMobileChrome = false }: MainNavProps) 
           aria-label="قائمة التنقل"
         >
           <div
-            className="absolute inset-y-0 start-0 flex w-[min(92vw,360px)] flex-col border-e border-border bg-background shadow-lg"
+            className="app-safe-drawer absolute inset-y-0 start-0 flex w-[min(92vw,360px)] flex-col border-e border-border bg-background shadow-lg"
             onClick={e => e.stopPropagation()}
           >
-            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-border bg-card p-4">
+            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-border bg-card p-4 pt-[calc(1rem+var(--app-safe-area-top))]">
               <div className="min-w-0">
                 <div className="flex items-center gap-3">
                   {tenantShell && <BrandMark className="size-9 text-base" />}
@@ -585,7 +585,7 @@ export default function MainNav({ suppressMobileChrome = false }: MainNavProps) 
 
             <MobileNavContent />
 
-            <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border bg-card p-3">
+            <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border bg-card p-3 pb-[calc(0.75rem+var(--app-safe-area-bottom))]">
               <NavModeToggle />
               <SidebarThemeSwitch />
             </div>

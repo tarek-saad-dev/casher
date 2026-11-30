@@ -134,6 +134,7 @@ export default function WhatsAppAttentionProvider({
 
   const onInboxPage = pathname.startsWith('/admin/whatsapp/inbox');
   const showLauncher = polling && !onInboxPage;
+  const onPosPage = pathname === '/income/pos';
 
   return (
     <WhatsAppAttentionContext.Provider value={value}>
@@ -144,7 +145,7 @@ export default function WhatsAppAttentionProvider({
           href="/admin/whatsapp/inbox"
           aria-label={`عندك ${count} محادثات واتساب محتاجة رد`}
           title={`${count} محادثات واتساب محتاجة رد`}
-          className="fixed bottom-5 left-5 z-[90] flex h-14 w-14 items-center justify-center rounded-full bg-[#25D366] text-white shadow-[0_14px_40px_rgba(0,0,0,0.34)] ring-1 ring-white/20 transition hover:scale-105 active:scale-95"
+          className={`${onPosPage ? 'max-md:hidden ' : ''}fixed bottom-[calc(1.25rem+var(--app-safe-area-bottom))] left-[calc(1.25rem+var(--app-safe-area-left))] z-[90] flex h-14 w-14 items-center justify-center rounded-full bg-[#25D366] text-white shadow-[0_14px_40px_rgba(0,0,0,0.34)] ring-1 ring-white/20 transition hover:scale-105 active:scale-95`}
         >
           <MessageCircle className="h-7 w-7 fill-white/10" strokeWidth={2.4} />
           <span className="absolute -right-1 -top-1 inline-flex min-h-6 min-w-6 items-center justify-center rounded-full border-2 border-white bg-red-600 px-1.5 text-[11px] font-black leading-none text-white shadow-lg">
@@ -158,7 +159,7 @@ export default function WhatsAppAttentionProvider({
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 left-24 z-[91] w-[min(360px,calc(100vw-7rem))] rounded-2xl border border-emerald-400/20 bg-[#111b21] p-3 text-white shadow-2xl"
+          className={`${onPosPage ? 'max-md:hidden ' : ''}fixed bottom-[calc(1.25rem+var(--app-safe-area-bottom))] left-[calc(6rem+var(--app-safe-area-left))] z-[91] w-[min(360px,calc(100vw-7rem))] rounded-2xl border border-emerald-400/20 bg-[#111b21] p-3 text-white shadow-2xl`}
         >
           <div className="flex items-start gap-3">
             <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#25D366]">

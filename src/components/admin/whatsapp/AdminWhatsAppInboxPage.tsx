@@ -352,7 +352,8 @@ export default function AdminWhatsAppInboxPage() {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setLoadingDetail(false);
-      composerRef.current?.focus();
+      // Opening a conversation should not automatically summon the mobile keyboard.
+      if (window.matchMedia("(pointer: fine)").matches) composerRef.current?.focus();
     }
   };
 
@@ -453,7 +454,7 @@ export default function AdminWhatsAppInboxPage() {
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[#0b141a] text-zinc-100" dir="rtl">
-      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/5 bg-[#202c33] px-3 py-2 sm:px-4">
+      <div className={`shrink-0 items-center justify-between gap-3 border-b border-white/5 bg-[#202c33] px-3 py-2 sm:px-4 ${chatOpen ? 'hidden lg:flex' : 'flex'}`}>
         <div className="min-w-0">
           <h1 className="truncate text-sm font-semibold sm:text-base">صندوق وارد واتساب</h1>
           <p className="hidden truncate text-[11px] text-zinc-400 sm:block">
@@ -463,7 +464,8 @@ export default function AdminWhatsAppInboxPage() {
         <div className="flex shrink-0 items-center gap-1.5">
           <Link
             href="/admin/whatsapp"
-            className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs text-zinc-400 hover:bg-white/5 hover:text-zinc-100"
+            aria-label="إعدادات واتساب"
+            className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 py-1.5 text-xs text-zinc-400 hover:bg-white/5 hover:text-zinc-100"
           >
             <ArrowRight className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">إعدادات</span>
@@ -472,7 +474,7 @@ export default function AdminWhatsAppInboxPage() {
             type="button"
             variant="ghost"
             size="sm"
-            className="h-8 w-8 p-0 text-zinc-300 hover:bg-white/5"
+            className="h-11 w-11 lg:h-8 lg:w-8 p-0 text-zinc-300 hover:bg-white/5"
             onClick={() => void loadList()}
             aria-label="تحديث"
           >
@@ -508,8 +510,9 @@ export default function AdminWhatsAppInboxPage() {
               <input
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
+                aria-label="بحث بالاسم أو الهاتف"
                 placeholder="بحث بالاسم أو الهاتف"
-                className="w-full rounded-lg border-0 bg-[#202c33] py-2 pe-3 ps-9 text-sm text-zinc-100 placeholder:text-zinc-500 outline-none ring-0 focus:ring-1 focus:ring-emerald-700/60"
+                className="min-h-11 w-full rounded-lg border-0 bg-[#202c33] py-2 pe-3 ps-9 text-base lg:text-sm text-zinc-100 placeholder:text-zinc-500 outline-none ring-0 focus:ring-1 focus:ring-emerald-700/60"
               />
             </div>
             <div className="flex gap-1 overflow-x-auto pb-0.5 scrollbar-none">
@@ -518,7 +521,8 @@ export default function AdminWhatsAppInboxPage() {
                   key={f.id}
                   type="button"
                   onClick={() => setFilter(f.id)}
-                  className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] transition-colors ${
+                  aria-pressed={filter === f.id}
+                  className={`min-h-10 shrink-0 rounded-full px-3 py-1 text-xs transition-colors ${
                     filter === f.id
                       ? 'bg-emerald-700/40 text-emerald-100'
                       : 'bg-[#202c33] text-zinc-400 hover:text-zinc-200'
@@ -626,7 +630,7 @@ export default function AdminWhatsAppInboxPage() {
               <header className="flex shrink-0 items-center gap-2 border-b border-white/5 bg-[#202c33] px-2 py-2 sm:gap-3 sm:px-4">
                 <button
                   type="button"
-                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-zinc-300 hover:bg-white/5 lg:hidden"
+                  className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-zinc-300 hover:bg-white/5 lg:hidden"
                   onClick={closeConversation}
                   aria-label="رجوع للقائمة"
                 >
@@ -652,12 +656,12 @@ export default function AdminWhatsAppInboxPage() {
                     {loadingDetail && !detail ? <span>جاري التحميل…</span> : null}
                   </div>
                 </div>
-                <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                <div className="flex max-w-[42%] shrink-0 flex-wrap items-center justify-end gap-1.5 lg:max-w-none">
                   {detail && needsTakeover ? (
                     <Button
                       type="button"
                       size="sm"
-                      className="h-8 bg-emerald-700 text-xs hover:bg-emerald-600"
+                      className="min-h-10 lg:h-8 bg-emerald-700 text-xs hover:bg-emerald-600"
                       onClick={() => void takeover()}
                     >
                       استلام
@@ -669,7 +673,7 @@ export default function AdminWhatsAppInboxPage() {
                       size="sm"
                       variant="outline"
                       onClick={() => void returnToBot()}
-                      className={`h-8 border-white/10 bg-transparent text-xs hover:bg-white/5 ${
+                      className={`min-h-10 lg:h-8 border-white/10 bg-transparent text-xs hover:bg-white/5 ${
                         confirmReturn ? 'border-amber-500 text-amber-300' : 'text-zinc-300'
                       }`}
                     >
@@ -816,7 +820,7 @@ export default function AdminWhatsAppInboxPage() {
                     disabled={!composerEnabled || sending || !detail}
                     onChange={(e) => setDraft(e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !e.shiftKey) {
+                      if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && window.matchMedia('(pointer: fine)').matches) {
                         e.preventDefault();
                         void send();
                       }
@@ -825,7 +829,7 @@ export default function AdminWhatsAppInboxPage() {
                       composerEnabled ? 'اكتب رسالة…' : 'الاستلام مطلوب قبل الإرسال'
                     }
                     rows={1}
-                    className="max-h-32 min-h-11 flex-1 resize-none rounded-xl border-0 bg-[#2a3942] px-3 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 outline-none focus:ring-1 focus:ring-emerald-700/50 disabled:opacity-50"
+                    className="max-h-32 min-h-11 min-w-0 flex-1 resize-none rounded-xl border-0 bg-[#2a3942] px-3 py-2.5 text-base lg:text-sm text-zinc-100 placeholder:text-zinc-500 outline-none focus:ring-1 focus:ring-emerald-700/50 disabled:opacity-50"
                   />
                   <Button
                     type="button"
