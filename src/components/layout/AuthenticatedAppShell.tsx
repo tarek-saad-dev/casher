@@ -52,7 +52,7 @@ export default function AuthenticatedAppShell({
   if (pathname === '/manager') {
     return (
       <TenantShellProvider>
-        <div className="flex flex-1 min-h-0 flex-col overflow-hidden">
+        <div className="app-safe-bottom flex flex-1 min-h-0 flex-col overflow-hidden">
           <header dir="rtl" className="app-safe-topbar flex items-center justify-between gap-3 border-b border-border bg-card px-4">
             <span className="font-bold text-foreground">واجهة المدير</span>
             <div className="flex items-center gap-2 text-sm">
@@ -87,7 +87,7 @@ export default function AuthenticatedAppShell({
         <MobileNavProvider>
         <div className="flex flex-1 flex-col overflow-hidden lg:flex-row">
           <MainNav suppressMobileChrome={isPosPage} />
-          <div className={cn('flex min-h-0 min-w-0 flex-1 flex-col', isPosPage && 'max-md:pt-[var(--app-safe-area-top)] max-md:bg-surface')}>
+          <div className={cn('flex min-h-0 min-w-0 flex-1 flex-col', isPosPage ? 'md:pb-[var(--app-safe-area-bottom)]' : 'app-safe-bottom')}>
             <div className={cn((isPosPage || isOperationsPage) && 'max-md:hidden')}>
               <ActiveSessionBar />
             </div>
