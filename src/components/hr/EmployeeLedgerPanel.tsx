@@ -471,6 +471,7 @@ export default function EmployeeLedgerPanel() {
       : null;
 
   const loading = loadingSummary || loadingEntries;
+  const reversedCarryovers = useMemo(()=>new Set(entriesWithBalance.filter(e=>!e.isVoided&&isEmployeeMonthCarryover(e)&&e.refType?.endsWith(':reverse')).map(e=>e.empId+':'+e.branchId+':'+e.refType)),[entriesWithBalance]);
   const entryColSpan = (showRunningBalance ? 9 : 8) + (showBranchColumn ? 1 : 0);
 
   return (
@@ -953,7 +954,7 @@ export default function EmployeeLedgerPanel() {
                   entry.refId != null;
                 const carryover=isEmployeeMonthCarryover(entry);
                 const isReversal=carryover && Boolean(entry.refType?.endsWith(':reverse'));
-                const alreadyReversed=carryover && entriesWithBalance.some(e=>e.empId===entry.empId&&e.branchId===entry.branchId&&e.refType===entry.refType+':reverse'&&!e.isVoided);
+                const alreadyReversed=carryover && reversedCarryovers.has(entry.empId+':'+entry.branchId+':'+entry.refType+':reverse');
                 const reasonLabel =
                   carryover
                     ? (isReversal?'عكس ترحيل':entry.entryDirection === 'debit' ? 'ترحيل صادر' : 'ترحيل وارد')
