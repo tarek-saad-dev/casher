@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
 import { parseMonthYearParams, validateMonthYear } from '@/lib/reportMonthUtils';
-import { validatePartnersReportMinimumPeriod } from '@/lib/reports/partnersReportPeriod';
+import { validatePartnersReportMinimumPeriod, getPartnersReportMaximum, isAfterPartnersReportMaximum, restrictPartnersReportPeriod, PARTNERS_REPORT_UNPUBLISHED_ERROR } from '@/lib/reports/partnersReportPeriod';
 import { buildPartnersMonthlyReport } from '@/lib/services/partnersReportService';
 import {
   isReportBranchScope,
@@ -56,9 +56,12 @@ export async function GET(req: NextRequest) {
     if (!isAuthResult(auth)) return auth;
 
     const url = new URL(req.url);
+    const now = new Date();
+    const maximum = restrictPartnersReportPeriod(auth) ? getPartnersReportMaximum(now) : undefined;
     const { year, month } = parseMonthYearParams(
-      url.searchParams.get('year'),
-      url.searchParams.get('month')
+      url.searchParams.get('year') ?? (maximum ? String(maximum.year) : null),
+      url.searchParams.get('month') ?? (maximum ? String(maximum.month) : null),
+      now
     );
 
     const validationError = validateMonthYear(year, month);
@@ -69,6 +72,10 @@ export async function GET(req: NextRequest) {
     const minimumPeriodError = validatePartnersReportMinimumPeriod(year, month);
     if (minimumPeriodError) {
       return NextResponse.json({ error: minimumPeriodError }, { status: 400 });
+    }
+
+    if (maximum && isAfterPartnersReportMaximum(year, month, maximum)) {
+      return NextResponse.json({ error: PARTNERS_REPORT_UNPUBLISHED_ERROR, code: 'PARTNER_REPORT_UNPUBLISHED' }, { status: 403, headers: { 'Cache-Control': 'private, no-store' } });
     }
 
     const { requestedBranchId, requestedAllBranches } = parseReportScopeQuery(url.searchParams);

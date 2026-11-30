@@ -6,9 +6,8 @@
  * typically review last month's closing when they open the report.
  */
 
-import {
-  getCairoCalendarDate,
-} from '@/lib/businessDate';
+import { getCairoCalendarDate } from '@/lib/businessDate';
+import { isPartnerOnlyUser } from '@/lib/partnerAccess';
 
 export const PARTNERS_REPORT_MIN_YEAR = 2026;
 export const PARTNERS_REPORT_MIN_MONTH = 6;
@@ -37,7 +36,8 @@ export function isAtPartnersReportMinimum(year: number, month: number): boolean 
 
 export function clampPartnersReportMonth(
   year: number,
-  month: number
+  month: number,
+  maximum?: { year: number; month: number }
 ): { year: number; month: number } {
   if (isBeforePartnersReportMinimum(year, month)) {
     return {
@@ -45,12 +45,13 @@ export function clampPartnersReportMonth(
       month: PARTNERS_REPORT_MIN_MONTH,
     };
   }
+  if (maximum && isAfterPartnersReportMaximum(year, month, maximum)) return maximum;
   return { year, month };
 }
 
-export function getPartnersReportAllowedYears(now: Date = new Date()): number[] {
+export function getPartnersReportAllowedYears(now: Date = new Date(), maximum?: { year: number; month: number }): number[] {
   const cairoYear = Number(getCairoCalendarDate(now).slice(0, 4));
-  const maxYear = (Number.isFinite(cairoYear) ? cairoYear : now.getFullYear()) + 1;
+  const maxYear = maximum?.year ?? ((Number.isFinite(cairoYear) ? cairoYear : now.getFullYear()) + 1);
   const years: number[] = [];
   for (let y = PARTNERS_REPORT_MIN_YEAR; y <= maxYear; y += 1) {
     years.push(y);
@@ -58,10 +59,11 @@ export function getPartnersReportAllowedYears(now: Date = new Date()): number[] 
   return years;
 }
 
-export function getPartnersReportAllowedMonths(year: number): number[] {
+export function getPartnersReportAllowedMonths(year: number, maximum?: { year: number; month: number }): number[] {
   const startMonth = year === PARTNERS_REPORT_MIN_YEAR ? PARTNERS_REPORT_MIN_MONTH : 1;
   const months: number[] = [];
-  for (let m = startMonth; m <= 12; m += 1) {
+  const endMonth = maximum ? (year > maximum.year ? 0 : year === maximum.year ? maximum.month : 12) : 12;
+  for (let m = startMonth; m <= endMonth; m += 1) {
     months.push(m);
   }
   return months;
@@ -99,4 +101,20 @@ export function validatePartnersReportMinimumPeriod(
     return PARTNERS_REPORT_MIN_PERIOD_ERROR;
   }
   return null;
+}
+
+/** Partner visibility uses the calendar midnight in Cairo, never operational-day grace. */
+export function getPartnersReportMaximum(now: Date = new Date()): { year: number; month: number } {
+  const [year, month] = getCairoCalendarDate(now).split('-').map(Number);
+  return shiftPartnersReportMonthBack(year, month);
+}
+
+export function isAfterPartnersReportMaximum(year: number, month: number, maximum: { year: number; month: number }): boolean {
+  return year > maximum.year || (year === maximum.year && month > maximum.month);
+}
+
+export const PARTNERS_REPORT_UNPUBLISHED_ERROR = 'تقرير هذا الشهر غير متاح للشركاء حتى بداية الشهر التالي';
+
+export function restrictPartnersReportPeriod(access: { roles: string[]; isSuperAdmin?: boolean; userLevel?: string }): boolean {
+  return !access.isSuperAdmin && access.userLevel !== 'admin' && isPartnerOnlyUser(access.roles);
 }
