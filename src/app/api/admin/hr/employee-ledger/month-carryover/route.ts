@@ -7,7 +7,7 @@ import { getEmployeeMonthlyBranchBalance, validateLedgerMonth } from '@/lib/serv
 import { planEmployeeMonthCarryover } from '@/lib/hr/employeeMonthCarryover';
 import { getCairoCalendarDate } from '@/lib/businessDate';
 import { isEmployeeLedgerDualWriteEnabled } from '@/lib/employeeLedgerConfig';
-import { executeEmployeeMonthCarryover, MonthCarryoverError } from '@/lib/services/employeeMonthCarryoverService';
+import { executeEmployeeMonthCarryover, reverseEmployeeMonthCarryover, MonthCarryoverError } from '@/lib/services/employeeMonthCarryoverService';
 
 async function authorize() {
   const auth=await requireAdmin();
@@ -102,5 +102,26 @@ export async function POST(request: NextRequest) {
     if(e instanceof MonthCarryoverError)return NextResponse.json({error:e.message},{status:409});
     console.error('[employee-month-carryover execute]',e instanceof Error?e.message:'unknown');
     return NextResponse.json({error:'تعذر تنفيذ الترحيل. أعد المحاولة بنفس المعاينة للتحقق من العملية.'},{status:500});
+  }
+}
+
+/** Reverse via compensating ledger entries; no cash or physical deletion. */
+export async function PATCH(request: NextRequest) {
+  const context=await authorize();
+  if(context instanceof NextResponse)return context;
+  try{
+    const b=await request.json();
+    if(!b||!Number.isSafeInteger(b.empId)||b.empId<=0||!Number.isSafeInteger(b.branchId)||b.branchId<=0||
+       typeof b.reference!=='string'||typeof b.reason!=='string')
+      return NextResponse.json({error:'بيانات العكس غير صالحة'},{status:400});
+    const denied=await checkBranch(context,b.branchId);
+    if(denied)return denied;
+    const result=await reverseEmployeeMonthCarryover({tenantId:context.auth.tenantId,userId:context.auth.userId,
+      empId:b.empId,branchId:b.branchId,reference:b.reference,reason:b.reason});
+    return NextResponse.json(result,{headers:{'Cache-Control':'private, no-store'}});
+  }catch(e){
+    if(e instanceof MonthCarryoverError)return NextResponse.json({error:e.message},{status:409});
+    console.error('[employee-month-carryover reverse]',e instanceof Error?e.message:'unknown');
+    return NextResponse.json({error:'تعذر عكس الترحيل؛ أعد المحاولة بنفس المرجع'},{status:500});
   }
 }
