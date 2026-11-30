@@ -88,3 +88,13 @@ Required rules:
 Migration-aware lifecycle:
 
 `PLANNED -> BUILDING -> REVIEW -> MIGRATION_PLAN -> READY_FOR_MIGRATION_APPROVAL -> MIGRATION_APPLIED -> READY_FOR_TAREK -> MERGED`
+
+
+## Shared VPS resource and recovery policy
+
+- Keep staging `last132_agent` and its service/login dependencies protected. Temporary restore and payroll rehearsal databases require a named owner, purpose, expiration/review date, isolated credentials and explicit retirement authorization; never infer disposability from a name or idle connections.
+- Use isolated CI or scratch databases for tests when possible. Never create an unbounded series of production copies or retain failed build artifacts. Keep production data, credentials, uploads, sessions and SQL data/log files out of cleanup targets.
+- For destructive database retirement, prove dependencies are clear and the owner has authorized the exact database names. Backup, backup verification, isolated restore/integrity verification, and DROP must run as separate fail-closed commands. Check server edition and backup feature compatibility; Express does not support native backup compression. Never assume sqlcmd -b aborts later statements within a SQL batch. Do not rely on index usage counters alone to prove backup freshness. Preserve a recoverable final state and keep originals until verification succeeds.
+- No automatic DROP, recurring SHRINK, recovery-model changes or deletion of the only usable recovery copy. Validate offsite recovery before removing local recovery backups.
+- Verify builds, service health, database connectivity and applicable smoke tests. Measure disk usage before/after deployments, clean only known obsolete build outputs under deployment coordination, retain a tested rollback path and report unresolved risks. Prefer the shared DRVO Storage Guard over additional monitoring daemons.
+- These storage rules do not grant production access, merge permission or deploy-workflow modification permission; the existing human approval and migration control plane remain authoritative.
