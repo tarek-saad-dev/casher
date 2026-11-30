@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { getPool } from '@/lib/db';
 import { getEmployeePortalIdentity } from '@/lib/employee-portal/auth';
 import { getEmployeeLedgerEntries } from '@/lib/services/employeeLedgerService';
+import { EMP_LEDGER_TARGET_CREDIT_REASONS } from '@/lib/types/employee-ledger';
 import EmployeePortalLogin from './portal-login';
 import EmployeeDailyChart from './EmployeeDailyChart';
 import DailyEfficiency from './DailyEfficiency';
@@ -38,11 +39,11 @@ export default async function EmployeePortalPage({
       return [];
     }),
   ]);
-  const sum = (reasons: string[], direction: string) => ledger.entries
+  const sum = (reasons: readonly string[], direction: string) => ledger.entries
     .filter(e => reasons.includes(e.entryReason) && e.entryDirection === direction)
     .reduce((total, e) => total + e.amount, 0);
   const salary = sum(['hourly_wage', 'monthly_salary'], 'credit');
-  const bonuses = sum(['target', 'commission', 'bonus'], 'credit');
+  const bonuses = sum(EMP_LEDGER_TARGET_CREDIT_REASONS, 'credit');
   const revenueTips = sum(['tip', 'employee_funding'], 'credit');
   const advances = sum(['advance'], 'debit');
   const deductions = sum(['deduction', 'settlement', 'adjustment'], 'debit');
