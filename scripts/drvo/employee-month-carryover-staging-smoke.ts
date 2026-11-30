@@ -17,7 +17,7 @@ async function main(){
     !process.env.DRVO_STAGING_DB_PASSWORD)throw Error('REFUSED: dedicated staging configuration required');
  process.env.EMP_LEDGER_DUAL_WRITE_ENABLED='true';
  const {getPool,closePool,sql}=await import('@/lib/db');
- const {applyEmployeeMonthCarryover}=await import('@/lib/services/employeeMonthCarryoverService');
+ const {applyEmployeeMonthCarryover,applyEmployeeMonthCarryoverReversal}=await import('@/lib/services/employeeMonthCarryoverService');
  const {getEmployeeMonthlyBranchBalance}=await import('@/lib/services/employeeLedgerService');
  const {nextCarryoverMonth}=await import('@/lib/hr/employeeMonthCarryover');
  const {getCairoCalendarDate}=await import('@/lib/businessDate');
@@ -73,6 +73,19 @@ async function main(){
     FROM dbo.TblEmpLedgerEntry WHERE EmpID=@emp AND IsVoided=0
    `);
    assert(Number(verify.recordset[0].n)===4&&Number(verify.recordset[0].total)===2098.83&&Number(verify.recordset[0].cashLinks)===0,'no duplicate entries or cash movements, total conserved');
+   const reversal={tenantId,userId:p.userId,empId,branchId,reference:result.reference,reason:'DRVO-434 staging reversal'};
+   const reversed=await applyEmployeeMonthCarryoverReversal(tx,reversal);
+   assert(reversed.success&&!reversed.idempotentReplay,'paired reversal posted');
+   assert(await getEmployeeMonthlyBranchBalance(empId,branchId,sourceMonth,tx)===2098.83,'source balance restored');
+   assert(await getEmployeeMonthlyBranchBalance(empId,branchId,destinationMonth,tx)===0,'destination balance restored');
+   const replayReverse=await applyEmployeeMonthCarryoverReversal(tx,reversal);
+   assert(replayReverse.idempotentReplay,'reversal is idempotent');
+   const after=await req().input('emp',sql.Int,empId).query(`
+     SELECT COUNT(*) AS n,SUM(CASE WHEN EntryDirection=N'credit' THEN Amount ELSE -Amount END) AS total,
+       SUM(CASE WHEN CashMoveID IS NOT NULL THEN 1 ELSE 0 END) AS cashLinks
+     FROM dbo.TblEmpLedgerEntry WHERE EmpID=@emp AND IsVoided=0
+   `);
+   assert(Number(after.recordset[0].n)===6&&Number(after.recordset[0].total)===2098.83&&Number(after.recordset[0].cashLinks)===0,'original audit preserved with two compensating noncash rows');
   }finally{await tx.rollback();}
   if(empId!==undefined){
    const proof=await db.request().input('emp',sql.Int,empId).query(`
