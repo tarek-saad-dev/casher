@@ -174,12 +174,13 @@ export default function PosPage() {
   const [decemberProposal,setDecemberProposal]=useState<(DecemberOffer&{key:string})|null>(null);
   const [decemberSaleVersion,setDecemberSaleVersion]=useState(0);
   const [decemberBusy,setDecemberBusy] = useState(false);
+  const [decemberError,setDecemberError]=useState<{key:string;message:string}|null>(null);
   const decemberKey = JSON.stringify([state.customer?.ClientID,viewBranch,revision,editingSaleId,state.items.map(i=>[i.ProID,i.EmpID,i.SPrice,i.Qty,i.Dis,i.DisVal,!!i.packageMeta])]);
   const decemberKeyRef=useRef(decemberKey);
   decemberKeyRef.current=decemberKey;
   const decemberHeaderRef=useRef([state.discountPercent,state.discountValue]);
   decemberHeaderRef.current=[state.discountPercent,state.discountValue];
-  const clearDecember=()=>{setDecemberProposal(null);if(decemberQuote){setDecemberQuote(null);setDiscountPercent(0);}setSaveError('');};
+  const clearDecember=()=>{setDecemberError(null);setDecemberProposal(null);if(decemberQuote){setDecemberQuote(null);setDiscountPercent(0);}setSaveError('');};
   const confirmDecember=()=>{
     if(!decemberProposal||decemberProposal.key!==decemberKey||decemberBusy||saving||editingSaleId!==null||state.discountPercent!==0||state.discountValue!==0)return;
     setDecemberQuote(decemberProposal);setDecemberProposal(null);setDiscountPercent(decemberProposal.percent);setSaveError('');
@@ -187,7 +188,7 @@ export default function PosPage() {
   const applyDecember=async()=>{
     if(decemberBusy||editingSaleId!==null||!state.customer||!state.items.length||state.items.some(i=>i.packageMeta)||
        state.discountPercent!==0||state.discountValue!==0)return;
-    setDecemberBusy(true);setDecemberProposal(null);setSaveError('');
+    setDecemberBusy(true);setDecemberProposal(null);setDecemberError(null);setSaveError('');
     const key=decemberKey;
     try{
       const response=await fetch('/api/pos/offers/december/quote',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -195,10 +196,10 @@ export default function PosPage() {
       const q=await response.json();
       if(decemberKeyRef.current!==key||decemberHeaderRef.current.some(v=>v!==0))return;
       if(!response.ok||q.ok!==true||q.checkoutAvailable!==true||!Number.isSafeInteger(q.discountMinor)||q.discountMinor<=0||!Number.isInteger(q.percent)||q.percent<=0||q.percent>100||!Number.isSafeInteger(q.payableMinor)||q.payableMinor<0||!Array.isArray(q.rules)){
-        setSaveError(q.ok===true&&!q.checkoutAvailable?'خصم 100% يحتاج تفعيل مسار الفاتورة المجانية أولًا.':decemberErrorMessage(q.code));return;
+        setDecemberError({key,message:q.ok===true&&!q.checkoutAvailable?'مسار الفاتورة المجانية غير جاهز. راجع الإدارة.':decemberErrorMessage(q.code)});return;
       }
       setDecemberProposal({key,percent:q.percent,discountMinor:q.discountMinor,payableMinor:q.payableMinor,rules:q.rules});
-    }catch{setSaveError('تعذر الاتصال بخدمة عرض ديسمبر.');}finally{setDecemberBusy(false);}
+    }catch{if(decemberKeyRef.current===key)setDecemberError({key,message:'تعذر الاتصال بخدمة عرض ديسمبر. حاول مرة أخرى.'});}finally{setDecemberBusy(false);}
   };
   const [vouchersOpen, setVouchersOpen] = useState(false);
   const [invoiceSheetOpen, setInvoiceSheetOpen] = useState(false);
@@ -736,6 +737,7 @@ export default function PosPage() {
       reset();
       setDecemberQuote(null);
       setDecemberProposal(null);
+      setDecemberError(null);
       setDecemberSaleVersion(v=>v+1);
       setActiveHandoffId(null);
       setHandoffBanner(null);
@@ -1081,6 +1083,8 @@ export default function PosPage() {
     decemberSaleVersion,
     decemberCheckout: (process.env.NEXT_PUBLIC_DECEMBER_EXAM_STAGING_CHECKOUT_ENABLED==='true'||process.env.NEXT_PUBLIC_DECEMBER_EXAM_PRODUCTION_CHECKOUT_ENABLED==='true') && (editingSaleId===null||decemberQuote) ? {
       active: !!decemberQuote, busy: decemberBusy, canApply: !!state.customer && state.items.length>0 && !state.items.some(i=>i.packageMeta) && state.discountPercent===0 && state.discountValue===0 && !saving,
+      stale:!!decemberQuote&&(decemberQuote.key!==decemberKey||state.discountPercent!==decemberQuote.percent||Math.round(totals.headerDiscountValue*100)!==decemberQuote.discountMinor),
+      error:decemberError?.key===decemberKey?decemberError.message:undefined,
       offer: decemberQuote??(decemberProposal?.key===decemberKey?decemberProposal:undefined),
       onApply: ()=>void applyDecember(), onClear: clearDecember, onConfirm:confirmDecember,
     } : undefined,
