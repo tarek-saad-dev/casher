@@ -39,6 +39,8 @@ import { useDayRollover } from '@/hooks/useDayRollover';
 import { printReceiptWithFallback, type PrintReceiptData } from '@/lib/printService';
 import { isCustomerIncomplete } from '@/lib/customerSource';
 import type { Barber, Service, PaymentMethod, Customer, CartItem } from '@/lib/types';
+import {decemberErrorMessage} from '@/lib/campaigns/december-exam/posUx';
+import type {DecemberOffer} from '@/components/pos/DecemberReception';
 import { isGroomHomeVisitCategory } from '@/lib/catalog/groomOptionalAddons';
 
 // ─── Toast Types ─────────────────────────────────────────────────────────
@@ -168,29 +170,34 @@ export default function PosPage() {
   const [printOpen, setPrintOpen] = useState(false);
   const [splitPaymentActive, setSplitPaymentActive] = useState(false);
   const [editingSaleId, setEditingSaleId] = useState<number | null>(null);
-  const [decemberQuote, setDecemberQuote] = useState<{key:string;percent:number;discountMinor:number}|null>(null);
+  const [decemberQuote, setDecemberQuote] = useState<(DecemberOffer&{key:string})|null>(null);
+  const [decemberProposal,setDecemberProposal]=useState<(DecemberOffer&{key:string})|null>(null);
+  const [decemberSaleVersion,setDecemberSaleVersion]=useState(0);
   const [decemberBusy,setDecemberBusy] = useState(false);
   const decemberKey = JSON.stringify([state.customer?.ClientID,viewBranch,revision,editingSaleId,state.items.map(i=>[i.ProID,i.EmpID,i.SPrice,i.Qty,i.Dis,i.DisVal,!!i.packageMeta])]);
   const decemberKeyRef=useRef(decemberKey);
   decemberKeyRef.current=decemberKey;
   const decemberHeaderRef=useRef([state.discountPercent,state.discountValue]);
   decemberHeaderRef.current=[state.discountPercent,state.discountValue];
-  const clearDecember=()=>{setDecemberQuote(null);setDiscountPercent(0);setSaveError('');};
+  const clearDecember=()=>{setDecemberProposal(null);if(decemberQuote){setDecemberQuote(null);setDiscountPercent(0);}setSaveError('');};
+  const confirmDecember=()=>{
+    if(!decemberProposal||decemberProposal.key!==decemberKey||decemberBusy||saving||editingSaleId!==null||state.discountPercent!==0||state.discountValue!==0)return;
+    setDecemberQuote(decemberProposal);setDecemberProposal(null);setDiscountPercent(decemberProposal.percent);setSaveError('');
+  };
   const applyDecember=async()=>{
     if(decemberBusy||editingSaleId!==null||!state.customer||!state.items.length||state.items.some(i=>i.packageMeta)||
        state.discountPercent!==0||state.discountValue!==0)return;
-    setDecemberBusy(true);setSaveError('');
+    setDecemberBusy(true);setDecemberProposal(null);setSaveError('');
     const key=decemberKey;
     try{
       const response=await fetch('/api/pos/offers/december/quote',{method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({clientId:state.customer.ClientID,items:state.items.map(i=>({proId:i.ProID,empId:i.EmpID,sPrice:i.SPrice,qty:i.Qty,dis:i.Dis,disVal:i.DisVal}))})});
       const q=await response.json();
       if(decemberKeyRef.current!==key||decemberHeaderRef.current.some(v=>v!==0))return;
-      if(!response.ok||q.ok!==true||q.checkoutAvailable!==true||!Number.isSafeInteger(q.discountMinor)||q.discountMinor<=0||!Number.isInteger(q.percent)||q.percent<=0||q.percent>100){
-        setSaveError(q.ok===true&&!q.checkoutAvailable?'خصم 100% يحتاج تفعيل مسار الفاتورة المجانية أولًا.':'تعذر اعتماد خصم ديسمبر: '+(q.code||'راجع الشروط'));return;
+      if(!response.ok||q.ok!==true||q.checkoutAvailable!==true||!Number.isSafeInteger(q.discountMinor)||q.discountMinor<=0||!Number.isInteger(q.percent)||q.percent<=0||q.percent>100||!Number.isSafeInteger(q.payableMinor)||q.payableMinor<0||!Array.isArray(q.rules)){
+        setSaveError(q.ok===true&&!q.checkoutAvailable?'خصم 100% يحتاج تفعيل مسار الفاتورة المجانية أولًا.':decemberErrorMessage(q.code));return;
       }
-      setDecemberQuote({key,percent:q.percent,discountMinor:q.discountMinor});
-      setDiscountPercent(q.percent);
+      setDecemberProposal({key,percent:q.percent,discountMinor:q.discountMinor,payableMinor:q.payableMinor,rules:q.rules});
     }catch{setSaveError('تعذر الاتصال بخدمة عرض ديسمبر.');}finally{setDecemberBusy(false);}
   };
   const [vouchersOpen, setVouchersOpen] = useState(false);
@@ -624,6 +631,7 @@ export default function PosPage() {
     const decemberZero = !!decemberQuote && totals.grandTotal === 0 && decemberQuote.percent===100;
     if (state.paymentMethodId === null && !decemberZero) { setSaveError('اختر طريقة الدفع'); saveLockRef.current = false; setSaving(false); return; }
 
+    if(decemberProposal?.key===decemberKey){setSaveError('راجع خصم ديسمبر وطبّقه أو ألغِ المعاينة قبل الحفظ.');saveLockRef.current=false;setSaving(false);return;}
     if(decemberBusy || (decemberQuote && (editingSaleId!==null || decemberQuote.key!==decemberKey ||
       state.discountPercent!==decemberQuote.percent || Math.round(totals.headerDiscountValue*100)!==decemberQuote.discountMinor))){
       setSaveError('اتغيرت الفاتورة أو الخصم. ألغِ خصم ديسمبر وأعد احتسابه قبل الحفظ.');
@@ -712,7 +720,7 @@ export default function PosPage() {
 
       if (!res.ok) {
         const data = await res.json();
-        setSaveError(data.error || 'خطأ في حفظ الفاتورة');
+        setSaveError(typeof data.error==='string'&&data.error.startsWith('DECEMBER_')?decemberErrorMessage(data.error):data.error || 'خطأ في حفظ الفاتورة');
         return;
       }
 
@@ -727,6 +735,8 @@ export default function PosPage() {
       // Reset everything (customer, barber, items, discount, payment, edit mode)
       reset();
       setDecemberQuote(null);
+      setDecemberProposal(null);
+      setDecemberSaleVersion(v=>v+1);
       setActiveHandoffId(null);
       setHandoffBanner(null);
       setEditingSaleId(null);
@@ -841,7 +851,7 @@ export default function PosPage() {
       setSaving(false);
       console.log('[POS SAVE] END', { requestId });
     }
-  }, [state, totals, reset, addToast, paymentMethods, editingSaleId, saveLockRef, ensureShiftWrite, loadRetailProducts, decemberQuote, decemberKey, decemberBusy]);
+  }, [state, totals, reset, addToast, paymentMethods, editingSaleId, saveLockRef, ensureShiftWrite, loadRetailProducts, decemberQuote, decemberProposal, decemberKey, decemberBusy]);
 
   // ───────────────── Keyboard shortcuts ─────────────────
   useEffect(() => {
@@ -1068,9 +1078,11 @@ export default function PosPage() {
     onPaymentMethodSelect: handlePaymentMethodSelect,
     onPaymentAllocationsChange: setPaymentAllocations,
     onSave: handleSave,
+    decemberSaleVersion,
     decemberCheckout: (process.env.NEXT_PUBLIC_DECEMBER_EXAM_STAGING_CHECKOUT_ENABLED==='true'||process.env.NEXT_PUBLIC_DECEMBER_EXAM_PRODUCTION_CHECKOUT_ENABLED==='true') && (editingSaleId===null||decemberQuote) ? {
       active: !!decemberQuote, busy: decemberBusy, canApply: !!state.customer && state.items.length>0 && !state.items.some(i=>i.packageMeta) && state.discountPercent===0 && state.discountValue===0 && !saving,
-      onApply: ()=>void applyDecember(), onClear: clearDecember,
+      offer: decemberQuote??(decemberProposal?.key===decemberKey?decemberProposal:undefined),
+      onApply: ()=>void applyDecember(), onClear: clearDecember, onConfirm:confirmDecember,
     } : undefined,
   };
 
