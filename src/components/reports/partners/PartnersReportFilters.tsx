@@ -132,7 +132,7 @@ export default function PartnersReportFilters({
           variant="outline"
           onClick={onNextMonth}
           disabled={isNextMonthDisabled}
-          title={isNextMonthDisabled ? 'يتاح تقرير الشهر الجديد في أول الشهر التالي' : undefined}
+          title={isNextMonthDisabled ? 'لا توجد تقارير للشهور المستقبلية' : undefined}
           aria-label="الشهر التالي"
           className={`${touchButtonClass} px-2 text-xs sm:text-sm disabled:opacity-40 disabled:cursor-not-allowed`}
         >
@@ -142,7 +142,7 @@ export default function PartnersReportFilters({
         </Button>
       </div>
 
-      {maximum && <p className="text-xs text-muted-foreground">تقارير الشهور المكتملة فقط — يتاح تقرير كل شهر في اليوم الأول من الشهر التالي.</p>}
+      {maximum && <p className="text-xs text-muted-foreground">الشهر الجاري متاح للمتابعة — أرقامه غير نهائية حتى إغلاقه.</p>}
 
       {/* Row 3: refresh + print (print is manager/admin staff only) */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">

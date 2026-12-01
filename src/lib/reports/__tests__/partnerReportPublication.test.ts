@@ -13,17 +13,17 @@ vi.mock('@/lib/branch',()=>({
 vi.mock('@/lib/services/partnersReportService',()=>({buildPartnersMonthlyReport:mocks.build}));
 
 describe('partner report calendar publication',()=>{
-  it('publishes at midnight Cairo on December 1, not operational grace',()=>{
-    expect(getPartnersReportMaximum(new Date('2026-11-30T21:59:59Z'))).toEqual({year:2026,month:10});
-    expect(getPartnersReportMaximum(new Date('2026-11-30T22:00:00Z'))).toEqual({year:2026,month:11});
+  it('opens the ongoing month at midnight Cairo, not operational grace',()=>{
+    expect(getPartnersReportMaximum(new Date('2026-11-30T21:59:59Z'))).toEqual({year:2026,month:11});
+    expect(getPartnersReportMaximum(new Date('2026-11-30T22:00:00Z'))).toEqual({year:2026,month:12});
   });
   it('handles January rollover, minimum and capped selectors',()=>{
     const maximum=getPartnersReportMaximum(new Date('2026-12-31T22:00:00Z'));
-    expect(maximum).toEqual({year:2026,month:12});
-    expect(getPartnersReportAllowedYears(new Date('2027-01-01T00:00:00Z'),maximum)).toEqual([2026]);
+    expect(maximum).toEqual({year:2027,month:1});
+    expect(getPartnersReportAllowedYears(new Date('2027-01-01T00:00:00Z'),maximum)).toEqual([2026,2027]);
     expect(getPartnersReportAllowedMonths(2026,{year:2026,month:10})).toEqual([6,7,8,9,10]);
-    expect(getPartnersReportAllowedMonths(2027,maximum)).toEqual([]);
-    expect(clampPartnersReportMonth(2027,1,maximum)).toEqual(maximum);
+    expect(getPartnersReportAllowedMonths(2027,maximum)).toEqual([1]);
+    expect(clampPartnersReportMonth(2027,2,maximum)).toEqual(maximum);
     expect(clampPartnersReportMonth(2026,1,maximum)).toEqual({year:2026,month:6});
     expect(isAfterPartnersReportMaximum(2026,12,maximum)).toBe(false);
   });
@@ -55,8 +55,8 @@ describe('partner report server publication guard',()=>{
     return route.GET(new Request('http://localhost/api?'+query) as import('next/server').NextRequest);
   }
   for(const variant of ['partners','partners-real'] as const){
-    it(variant+' rejects current/future months before report reads',async()=>{
-      for(const query of ['year=2026&month=11','year=2026&month=12&scope=all','year=2027&month=1']){
+    it(variant+' rejects future months before report reads',async()=>{
+      for(const query of ['year=2026&month=12','year=2026&month=12&scope=all','year=2027&month=1']){
         const response=await request(variant,query);
         expect(response.status).toBe(403);
         expect((await response.json()).code).toBe('PARTNER_REPORT_UNPUBLISHED');
@@ -64,12 +64,16 @@ describe('partner report server publication guard',()=>{
       expect(mocks.scope).not.toHaveBeenCalled();
       expect(mocks.build).not.toHaveBeenCalled();
     });
-    it(variant+' defaults to last completed month and releases next at Cairo midnight',async()=>{
+    it(variant+' defaults to last completed month and permits the ongoing month',async()=>{
       expect((await request(variant,'')).status).toBe(200);
       expect(mocks.build.mock.calls[0].slice(0,3)).toEqual([2026,10,1]);
-      vi.setSystemTime(new Date('2026-11-30T22:00:00Z'));
       expect((await request(variant,'year=2026&month=11')).status).toBe(200);
       expect(mocks.build.mock.calls[1].slice(0,3)).toEqual([2026,11,1]);
+      vi.setSystemTime(new Date('2026-11-30T22:00:00Z'));
+      expect((await request(variant,'year=2026&month=12')).status).toBe(200);
+      expect(mocks.build.mock.calls[2].slice(0,3)).toEqual([2026,12,1]);
+      expect((await request(variant,'')).status).toBe(200);
+      expect(mocks.build.mock.calls[3].slice(0,3)).toEqual([2026,11,1]);
     });
     it(variant+' leaves staff current-month access and minimum guard unchanged',async()=>{
       mocks.auth.mockResolvedValue({ok:true,roles:['admin','partner'],userLevel:'admin',isSuperAdmin:false});
