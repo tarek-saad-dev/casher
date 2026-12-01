@@ -103,17 +103,17 @@ export function validatePartnersReportMinimumPeriod(
   return null;
 }
 
-/** Partner visibility uses the calendar midnight in Cairo, never operational-day grace. */
+/** Partners can see the ongoing Cairo calendar month, never future months. */
 export function getPartnersReportMaximum(now: Date = new Date()): { year: number; month: number } {
   const [year, month] = getCairoCalendarDate(now).split('-').map(Number);
-  return shiftPartnersReportMonthBack(year, month);
+  return { year, month };
 }
 
 export function isAfterPartnersReportMaximum(year: number, month: number, maximum: { year: number; month: number }): boolean {
   return year > maximum.year || (year === maximum.year && month > maximum.month);
 }
 
-export const PARTNERS_REPORT_UNPUBLISHED_ERROR = 'تقرير هذا الشهر غير متاح للشركاء حتى بداية الشهر التالي';
+export const PARTNERS_REPORT_UNPUBLISHED_ERROR = 'تقارير الشهور المستقبلية غير متاحة للشركاء';
 
 export function restrictPartnersReportPeriod(access: { roles: string[]; isSuperAdmin?: boolean; userLevel?: string }): boolean {
   return !access.isSuperAdmin && access.userLevel !== 'admin' && isPartnerOnlyUser(access.roles);
