@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
 import { parseMonthYearParams, validateMonthYear } from '@/lib/reportMonthUtils';
-import { validatePartnersReportMinimumPeriod, getPartnersReportMaximum, isAfterPartnersReportMaximum, restrictPartnersReportPeriod, PARTNERS_REPORT_UNPUBLISHED_ERROR } from '@/lib/reports/partnersReportPeriod';
+import { validatePartnersReportMinimumPeriod, getPartnersReportCurrentMonth, getPartnersReportMaximum, isAfterPartnersReportMaximum, restrictPartnersReportPeriod, PARTNERS_REPORT_UNPUBLISHED_ERROR } from '@/lib/reports/partnersReportPeriod';
 import { buildPartnersMonthlyReport } from '@/lib/services/partnersReportService';
 import {
   isReportBranchScope,
@@ -60,9 +60,10 @@ export async function GET(req: NextRequest) {
     const url = new URL(req.url);
     const now = new Date();
     const maximum = restrictPartnersReportPeriod(auth) ? getPartnersReportMaximum(now) : undefined;
+    const reviewPeriod = maximum ? getPartnersReportCurrentMonth(now) : undefined;
     const { year, month } = parseMonthYearParams(
-      url.searchParams.get('year') ?? (maximum ? String(maximum.year) : null),
-      url.searchParams.get('month') ?? (maximum ? String(maximum.month) : null),
+      url.searchParams.get('year') ?? (reviewPeriod ? String(reviewPeriod.year) : null),
+      url.searchParams.get('month') ?? (reviewPeriod ? String(reviewPeriod.month) : null),
       now
     );
 
