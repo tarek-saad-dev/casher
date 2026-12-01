@@ -43,3 +43,15 @@ export function decemberBlockReason(preview:DecemberPreview|null,items:readonly 
  if(!canApply)return 'ألغِ الخصم الآخر أو انتظر انتهاء الحفظ.';
  return null;
 }
+
+export type DecemberGroupContext={code:string;version:number};
+export type DecemberGroupTarget={registrationCode:string;customer:import('@/lib/types').Customer|null;prefill?:{name:string;phone:string}};
+export function decemberGroupSwitchBlock(input:{items:number;discountPercent:number;discountValue:number;editing:boolean;handoff:boolean;busy:boolean;claim:boolean;notes?:string}){
+ if(input.busy)return 'انتظر انتهاء العملية الحالية.';
+ if(input.editing||input.handoff)return 'أنهِ الفاتورة الحالية أو طلب الحلاق قبل الانتقال.';
+ if(input.claim||input.items>0||input.discountPercent!==0||input.discountValue!==0||input.notes?.trim())return 'احفظ الفاتورة الحالية أو أفرغها بنفسك قبل الانتقال. لن تُنقل الخدمات لعميل آخر.';
+ return null;
+}
+export function decemberFriendTier(count:number,rates:readonly [number,number,number]){
+ return count>0?rates[Math.min(3,count)-1]:0;
+}
