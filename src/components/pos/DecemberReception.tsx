@@ -30,7 +30,7 @@ function CustomerFlow({customer,items,checkout,onGroup,saving}:{customer:Custome
   finally{if(!controller.signal.aborted)setLoading(false);}})();
   return()=>controller.abort();
  },[clientId,version]);
- const mismatch=!!item&&item.ClientId!==null&&item.ClientId!==clientId;
+ const mismatch=!!item&&((item.ClientId!==null&&item.ClientId!==clientId)||(!!preview?.registered&&item.ClientId!==clientId));
  const block=busy?'انتظر انتهاء اعتماد التسجيل.':loading?'جاري فحص الاستحقاق…':mismatch?'الكود مرتبط بعميل آخر.':decemberBlockReason(preview,items,checkout?.canApply??false);
  async function find(value:string){
   if(busy||saving||checkout?.busy||checkout?.active||!value.trim())return;
@@ -77,7 +77,7 @@ function CustomerFlow({customer,items,checkout,onGroup,saving}:{customer:Custome
    {item&&<div className="space-y-2 rounded-lg border p-3">
     <p className="font-bold">{item.DisplayName} · {item.PhoneMasked}</p>
     {item.IsStudent&&<p className="text-xs">{item.Institution} {item.FacultyOrSpecialization}</p>}
-    {mismatch?<p role="alert" className="text-destructive">الكود مرتبط بعميل آخر. غيّر العميل المختار.</p>:needsApproval?<div className="space-y-2">
+    {mismatch?<p role="alert" className="text-destructive">الكود لا يطابق العميل المختار. غيّر العميل أو ابحث عن تسجيله الصحيح.</p>:needsApproval?<div className="space-y-2">
      <label className="flex gap-2 items-center min-h-10"><input type="checkbox" checked={identity} disabled={locked||busy} onChange={e=>setIdentity(e.target.checked)}/> تحققت من الهوية والرقم حضوريًا</label>
      {item.IsStudent&&!item.StudentVerifiedAtUtc&&<label className="flex gap-2 items-center min-h-10"><input type="checkbox" checked={card} disabled={locked||busy} onChange={e=>setCard(e.target.checked)}/> تحققت من كارنيه الطالب</label>}
      <button type="button" disabled={!identity||busy||locked} onClick={()=>void approve()} className={primary}>اعتماد التسجيل{item.IsStudent&&!item.StudentVerifiedAtUtc&&!card?' بدون خصم الطالب':''}</button>
@@ -117,7 +117,7 @@ export default function DecemberReception({customer,items,checkout,saving,saleVe
    <span>عرض الصحاب — ديسمبر</span><span className="text-xs text-muted-foreground">{opened?'طيّ التفاصيل':'فتح العرض'}</span>
   </button>
   {(opened||checkout?.active||checkout?.offer)&&<>
-   {customer?<CustomerFlow key={customer.ClientID+'-'+saleVersion} customer={customer} items={items} checkout={checkout} saving={saving} onGroup={code=>setGroup(old=>({code,version:(old?.version??0)+1}))}/>:<p>اختار العميل أولًا من شاشة البيع.</p>}
+   {customer?<CustomerFlow key={customer.ClientID+'-'+(customer.Mobile??'')+'-'+saleVersion} customer={customer} items={items} checkout={checkout} saving={saving} onGroup={code=>setGroup(old=>({code,version:(old?.version??0)+1}))}/>:<p>اختار العميل أولًا من شاشة البيع.</p>}
    <DecemberGroupLookup selection={group} saleVersion={saleVersion}/>
   </>}
  </section>;
