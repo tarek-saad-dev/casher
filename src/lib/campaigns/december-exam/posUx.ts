@@ -24,6 +24,7 @@ export function decemberErrorMessage(code:unknown){
  STUDENT_DATA_REQUIRED:'بيانات الدراسة ناقصة. راجع التسجيل قبل اعتماد الكارنيه.',
  REVIEW_CONFLICT:'التسجيل غير متاح للاعتماد أو مرتبط بعميل آخر.',
  RECEPTION_ACCESS_REQUIRED:'لا توجد صلاحية لاعتماد التسجيل. راجع الإدارة.',
+ INVALID_CODE:'راجع كود صاحب الدعوة.',
  INVALID_REQUEST:'راجع رقم الموبايل أو كود ديسمبر.',
  NOT_FOUND:'لا يوجد تسجيل مطابق.',
  CAMPAIGN_UNAVAILABLE:'خدمة عرض ديسمبر غير متاحة الآن. حاول التحديث.',
@@ -45,7 +46,7 @@ export function decemberBlockReason(preview:DecemberPreview|null,items:readonly 
 }
 
 export type DecemberGroupContext={code:string;version:number};
-export type DecemberGroupTarget={registrationCode:string;customer:import('@/lib/types').Customer|null;prefill?:{name:string;phone:string}};
+export type DecemberGroupTarget={groupCode:string;registrationCode:string;customer:import('@/lib/types').Customer|null;prefill?:{name:string;phone:string}};
 export function decemberGroupSwitchBlock(input:{items:number;discountPercent:number;discountValue:number;editing:boolean;handoff:boolean;busy:boolean;claim:boolean;notes?:string}){
  if(input.busy)return 'انتظر انتهاء العملية الحالية.';
  if(input.editing||input.handoff)return 'أنهِ الفاتورة الحالية أو طلب الحلاق قبل الانتقال.';
