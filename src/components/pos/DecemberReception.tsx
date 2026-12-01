@@ -126,17 +126,18 @@ function CustomerFlow({customer,items,checkout,onGroup,saving,registrationCode}:
   </div>}
  </div>;
 }
-export type DecemberGroupControls={selection:DecemberGroupContext|null;onSelection:(v:DecemberGroupContext|null)=>void;switchBlock:string|null;onTarget:(target:DecemberGroupTarget)=>void;registrationCode?:string};
+export type DecemberGroupControls={selection:DecemberGroupContext|null;onSelection:(v:DecemberGroupContext|null)=>void;switchBlock:string|null;onTarget:(target:DecemberGroupTarget)=>void;onSkipMember:()=>void;registrationCode?:string};
 export default function DecemberReception({customer,items,checkout,saving,saleVersion=0,groupControls}:{customer:Customer|null;items:CartItem[];checkout?:DecemberCheckoutControls;saving:boolean;saleVersion?:number;groupControls?:DecemberGroupControls}){
  const [opened,setOpened]=useState(false);
  const group=groupControls?.selection??null;
- const expanded=opened||!!group||!!checkout?.active||!!checkout?.offer;
+ const expanded=opened||!!group||!!groupControls?.registrationCode||!!checkout?.active||!!checkout?.offer;
  return <section dir="rtl" className="rounded-xl border border-[#CF252B]/50 p-3 text-sm space-y-3">
-  <button type="button" onClick={()=>setOpened(v=>!v)} disabled={!!group||!!checkout?.active||!!checkout?.offer} className="flex min-h-10 w-full items-center justify-between font-bold" aria-expanded={expanded}>
+  <button type="button" onClick={()=>setOpened(v=>!v)} disabled={!!group||!!groupControls?.registrationCode||!!checkout?.active||!!checkout?.offer} className="flex min-h-10 w-full items-center justify-between font-bold" aria-expanded={expanded}>
    <span>عرض الصحاب — ديسمبر</span><span className="text-xs text-muted-foreground">{checkout?.active||checkout?.offer?'خصم قيد المراجعة / التطبيق':group?'متابعة الشلة':opened?'طيّ التفاصيل':'فتح العرض'}</span>
   </button>
   {expanded&&<>
    {customer?<CustomerFlow key={customer.ClientID+'-'+(customer.Mobile??'')+'-'+saleVersion} customer={customer} items={items} checkout={checkout} saving={saving} registrationCode={groupControls?.registrationCode} onGroup={code=>groupControls?.onSelection({code,version:(group?.version??0)+1})}/>:<><p>اختار العميل أولًا من شاشة البيع.</p>{checkout?.active&&<button type="button" className={secondary} disabled={saving} onClick={checkout.onClear}>إلغاء خصم الفاتورة السابقة</button>}</>}
+   {groupControls?.registrationCode&&!checkout?.active&&<div className="rounded-lg border p-2 text-xs space-y-2"><p>لو العميل مش هيستخدم عرض ديسمبر، اختار المتابعة بدون العرض صراحةً. الدعوة لا تتأكد بدون هوية معتمدة وأول فاتورة مؤهلة ومدفوعة.</p><button type="button" className="underline" disabled={saving||checkout?.busy} onClick={groupControls.onSkipMember}>متابعة بدون العرض</button></div>}
    {groupControls&&<DecemberGroupLookup selection={group} onSelection={groupControls.onSelection} saleVersion={saleVersion} selectedClientId={customer?.ClientID} switchBlock={groupControls.switchBlock} onTarget={groupControls.onTarget}/>}
   </>}
  </section>;
