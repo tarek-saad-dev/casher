@@ -5,7 +5,7 @@ import {decemberBlockReason,decemberErrorMessage,decemberRuleLabels,type Decembe
 import DecemberGroupLookup from './DecemberGroupLookup';
 type Participant={ParticipantId:string;DisplayName:string;PhoneMasked:string;ReferralCode:string;ClientId:number|null;IsStudent:boolean;Institution:string|null;FacultyOrSpecialization:string|null;IdentityVerifiedAtUtc:string|null;StudentVerifiedAtUtc:string|null};
 export type DecemberOffer={percent:number;discountMinor:number;payableMinor:number;rules:DecemberRule[]};
-export type DecemberCheckoutControls={active:boolean;busy:boolean;canApply:boolean;offer?:DecemberOffer;onApply:()=>void;onClear:()=>void;onConfirm?:()=>void};
+export type DecemberCheckoutControls={active:boolean;busy:boolean;canApply:boolean;stale?:boolean;error?:string;offer?:DecemberOffer;onApply:()=>void;onClear:()=>void;onConfirm?:()=>void};
 const endpoint='/api/admin/offers/december/participants';
 const primary='w-full min-h-11 rounded-lg bg-[#CF252B] px-3 py-2 font-bold text-white disabled:opacity-50';
 const secondary='min-h-10 rounded-lg border px-3 py-2 font-medium disabled:opacity-50';
@@ -94,7 +94,9 @@ function CustomerFlow({customer,items,checkout,onGroup,saving}:{customer:Custome
    <p className="font-bold">الخصم المبدئي {preview.partialPercent}% قبل فحص الخدمات</p>
   </div>}
   {checkout&&<div className="space-y-2">
-   {checkout.offer&&<div className="rounded-lg border p-3 space-y-1">
+   {checkout.error&&<p role="alert" className="rounded border border-destructive p-2 text-destructive text-xs">{checkout.error}</p>}
+   {checkout.stale&&<p role="alert" className="rounded border border-destructive p-2 text-destructive text-xs">اتغيرت الفاتورة. ألغِ الخصم وأعد حسابه قبل الحفظ.</p>}
+   {checkout.offer&&!checkout.stale&&<div className="rounded-lg border p-3 space-y-1">
     <p className="font-bold">{checkout.active?'✓ الخصم مطبق على الفاتورة':'٣. راجع الخصم قبل التطبيق'}</p>
     {checkout.offer.rules.map(rule=><div className="flex justify-between text-xs" key={rule.code}><span>{decemberRuleLabels[rule.code]??rule.code}</span><span>{rule.percent}%</span></div>)}
     <div className="flex justify-between font-bold"><span>الخصم {checkout.offer.percent}%</span><span>{money(checkout.offer.discountMinor)}</span></div>
@@ -113,11 +115,11 @@ function CustomerFlow({customer,items,checkout,onGroup,saving}:{customer:Custome
 export default function DecemberReception({customer,items,checkout,saving,saleVersion=0}:{customer:Customer|null;items:CartItem[];checkout?:DecemberCheckoutControls;saving:boolean;saleVersion?:number}){
  const [opened,setOpened]=useState(false),[group,setGroup]=useState<{code:string;version:number}|null>(null);
  return <section dir="rtl" className="rounded-xl border border-[#CF252B]/50 p-3 text-sm space-y-3">
-  <button type="button" onClick={()=>setOpened(v=>!v)} className="flex min-h-10 w-full items-center justify-between font-bold" aria-expanded={opened}>
-   <span>عرض الصحاب — ديسمبر</span><span className="text-xs text-muted-foreground">{opened?'طيّ التفاصيل':'فتح العرض'}</span>
+  <button type="button" onClick={()=>setOpened(v=>!v)} disabled={!!checkout?.active||!!checkout?.offer} className="flex min-h-10 w-full items-center justify-between font-bold" aria-expanded={opened||!!checkout?.active||!!checkout?.offer}>
+   <span>عرض الصحاب — ديسمبر</span><span className="text-xs text-muted-foreground">{checkout?.active||checkout?.offer?'خصم قيد المراجعة / التطبيق':opened?'طيّ التفاصيل':'فتح العرض'}</span>
   </button>
   {(opened||checkout?.active||checkout?.offer)&&<>
-   {customer?<CustomerFlow key={customer.ClientID+'-'+(customer.Mobile??'')+'-'+saleVersion} customer={customer} items={items} checkout={checkout} saving={saving} onGroup={code=>setGroup(old=>({code,version:(old?.version??0)+1}))}/>:<p>اختار العميل أولًا من شاشة البيع.</p>}
+   {customer?<CustomerFlow key={customer.ClientID+'-'+(customer.Mobile??'')+'-'+saleVersion} customer={customer} items={items} checkout={checkout} saving={saving} onGroup={code=>setGroup(old=>({code,version:(old?.version??0)+1}))}/>:<><p>اختار العميل أولًا من شاشة البيع.</p>{checkout?.active&&<button type="button" className={secondary} disabled={saving} onClick={checkout.onClear}>إلغاء خصم الفاتورة السابقة</button>}</>}
    <DecemberGroupLookup selection={group} saleVersion={saleVersion}/>
   </>}
  </section>;
