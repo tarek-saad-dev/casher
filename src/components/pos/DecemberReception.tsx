@@ -1,7 +1,7 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
 import type {Customer,CartItem} from '@/lib/types';
-import {decemberBlockReason,decemberErrorMessage,decemberRuleLabels,type DecemberPreview,type DecemberRule} from '@/lib/campaigns/december-exam/posUx';
+import {decemberBlockReason,decemberErrorMessage,decemberRuleLabels,type DecemberPreview,type DecemberRule,type DecemberGroupContext,type DecemberGroupTarget} from '@/lib/campaigns/december-exam/posUx';
 import DecemberGroupLookup from './DecemberGroupLookup';
 type Participant={ParticipantId:string;DisplayName:string;PhoneMasked:string;ReferralCode:string;ClientId:number|null;IsStudent:boolean;Institution:string|null;FacultyOrSpecialization:string|null;IdentityVerifiedAtUtc:string|null;StudentVerifiedAtUtc:string|null};
 export type DecemberOffer={percent:number;discountMinor:number;payableMinor:number;rules:DecemberRule[]};
@@ -11,9 +11,9 @@ const primary='w-full min-h-11 rounded-lg bg-[#CF252B] px-3 py-2 font-bold text-
 const secondary='min-h-10 rounded-lg border px-3 py-2 font-medium disabled:opacity-50';
 const money=(n:number)=>(n/100).toFixed(2)+' ج.م';
 
-function CustomerFlow({customer,items,checkout,onGroup,saving}:{customer:Customer;items:CartItem[];checkout?:DecemberCheckoutControls;onGroup:(code:string)=>void;saving:boolean}){
+function CustomerFlow({customer,items,checkout,onGroup,saving,registrationCode}:{customer:Customer;items:CartItem[];checkout?:DecemberCheckoutControls;onGroup:(code:string)=>void;saving:boolean;registrationCode?:string}){
  const clientId=customer.ClientID;
- const [search,setSearch]=useState(customer.Mobile??''),[item,setItem]=useState<Participant|null>(null);
+ const [search,setSearch]=useState(registrationCode??customer.Mobile??''),[item,setItem]=useState<Participant|null>(null);
  const [identity,setIdentity]=useState(false),[card,setCard]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
  const [preview,setPreview]=useState<DecemberPreview|null>(null),[loading,setLoading]=useState(true),[version,setVersion]=useState(0);
  const lookupVersion=useRef(0);
@@ -30,6 +30,20 @@ function CustomerFlow({customer,items,checkout,onGroup,saving}:{customer:Custome
   finally{if(!controller.signal.aborted)setLoading(false);}})();
   return()=>controller.abort();
  },[clientId,version]);
+ useEffect(()=>{
+  if(!registrationCode){setBusy(false);return;}
+  const controller=new AbortController();const attempt=++lookupVersion.current;
+  setSearch(registrationCode);setItem(null);setIdentity(false);setCard(false);setMessage('');setBusy(true);
+  void (async()=>{try{
+   const r=await fetch(endpoint+'?code='+encodeURIComponent(registrationCode),{cache:'no-store',signal:controller.signal});
+   const d=await r.json();if(controller.signal.aborted||attempt!==lookupVersion.current)return;
+   if(!r.ok||d.ok!==true)throw Error(d.code);
+   if(d.items.length!==1){setMessage('لا يوجد تسجيل مطابق.');return;}
+   setItem(d.items[0]);
+  }catch(e){if(!controller.signal.aborted&&attempt===lookupVersion.current)setMessage(decemberErrorMessage(e instanceof Error?e.message:null));}
+  finally{if(!controller.signal.aborted&&attempt===lookupVersion.current)setBusy(false);}})();
+  return()=>controller.abort();
+ },[registrationCode]);
  const mismatch=!!item&&((item.ClientId!==null&&item.ClientId!==clientId)||(!!preview?.registered&&item.ClientId!==clientId));
  const block=busy?'انتظر انتهاء اعتماد التسجيل.':loading?'جاري فحص الاستحقاق…':mismatch?'الكود مرتبط بعميل آخر.':decemberBlockReason(preview,items,checkout?.canApply??false);
  async function find(value:string){
@@ -112,15 +126,19 @@ function CustomerFlow({customer,items,checkout,onGroup,saving}:{customer:Custome
   </div>}
  </div>;
 }
-export default function DecemberReception({customer,items,checkout,saving,saleVersion=0}:{customer:Customer|null;items:CartItem[];checkout?:DecemberCheckoutControls;saving:boolean;saleVersion?:number}){
- const [opened,setOpened]=useState(false),[group,setGroup]=useState<{code:string;version:number}|null>(null);
+export type DecemberGroupControls={selection:DecemberGroupContext|null;onSelection:(v:DecemberGroupContext|null)=>void;switchBlock:string|null;onTarget:(target:DecemberGroupTarget)=>void;onSkipMember:()=>void;registrationCode?:string};
+export default function DecemberReception({customer,items,checkout,saving,saleVersion=0,groupControls}:{customer:Customer|null;items:CartItem[];checkout?:DecemberCheckoutControls;saving:boolean;saleVersion?:number;groupControls?:DecemberGroupControls}){
+ const [opened,setOpened]=useState(false);
+ const group=groupControls?.selection??null;
+ const expanded=opened||!!group||!!groupControls?.registrationCode||!!checkout?.active||!!checkout?.offer;
  return <section dir="rtl" className="rounded-xl border border-[#CF252B]/50 p-3 text-sm space-y-3">
-  <button type="button" onClick={()=>setOpened(v=>!v)} disabled={!!checkout?.active||!!checkout?.offer} className="flex min-h-10 w-full items-center justify-between font-bold" aria-expanded={opened||!!checkout?.active||!!checkout?.offer}>
-   <span>عرض الصحاب — ديسمبر</span><span className="text-xs text-muted-foreground">{checkout?.active||checkout?.offer?'خصم قيد المراجعة / التطبيق':opened?'طيّ التفاصيل':'فتح العرض'}</span>
+  <button type="button" onClick={()=>setOpened(v=>!v)} disabled={!!group||!!groupControls?.registrationCode||!!checkout?.active||!!checkout?.offer} className="flex min-h-10 w-full items-center justify-between font-bold" aria-expanded={expanded}>
+   <span>عرض الصحاب — ديسمبر</span><span className="text-xs text-muted-foreground">{checkout?.active||checkout?.offer?'خصم قيد المراجعة / التطبيق':group?'متابعة الشلة':opened?'طيّ التفاصيل':'فتح العرض'}</span>
   </button>
-  {(opened||checkout?.active||checkout?.offer)&&<>
-   {customer?<CustomerFlow key={customer.ClientID+'-'+(customer.Mobile??'')+'-'+saleVersion} customer={customer} items={items} checkout={checkout} saving={saving} onGroup={code=>setGroup(old=>({code,version:(old?.version??0)+1}))}/>:<><p>اختار العميل أولًا من شاشة البيع.</p>{checkout?.active&&<button type="button" className={secondary} disabled={saving} onClick={checkout.onClear}>إلغاء خصم الفاتورة السابقة</button>}</>}
-   <DecemberGroupLookup selection={group} saleVersion={saleVersion}/>
+  {expanded&&<>
+   {customer?<CustomerFlow key={customer.ClientID+'-'+(customer.Mobile??'')+'-'+saleVersion} customer={customer} items={items} checkout={checkout} saving={saving} registrationCode={groupControls?.registrationCode} onGroup={code=>groupControls?.onSelection({code,version:(group?.version??0)+1})}/>:<><p>اختار العميل أولًا من شاشة البيع.</p>{checkout?.active&&<button type="button" className={secondary} disabled={saving} onClick={checkout.onClear}>إلغاء خصم الفاتورة السابقة</button>}</>}
+   {groupControls?.registrationCode&&!checkout?.active&&<div className="rounded-lg border p-2 text-xs space-y-2"><p>لو العميل مش هيستخدم عرض ديسمبر، اختار المتابعة بدون العرض صراحةً. الدعوة لا تتأكد بدون هوية معتمدة وأول فاتورة مؤهلة ومدفوعة.</p><button type="button" className="underline" disabled={saving||checkout?.busy} onClick={groupControls.onSkipMember}>متابعة بدون العرض</button></div>}
+   {groupControls&&<DecemberGroupLookup selection={group} onSelection={groupControls.onSelection} saleVersion={saleVersion} selectedClientId={customer?.ClientID} switchBlock={groupControls.switchBlock} onTarget={groupControls.onTarget}/>}
   </>}
  </section>;
 }

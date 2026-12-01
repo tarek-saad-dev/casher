@@ -3,7 +3,7 @@
 import { Save, Loader2, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
-import DecemberReception, {type DecemberCheckoutControls} from '@/components/pos/DecemberReception';
+import DecemberReception, {type DecemberCheckoutControls,type DecemberGroupControls} from '@/components/pos/DecemberReception';
 import CartPanel from '@/components/pos/CartPanel';
 import InvoiceSummary from '@/components/pos/InvoiceSummary';
 import PaymentMethodSelect from '@/components/pos/PaymentMethodSelect';
@@ -29,6 +29,7 @@ interface PosInvoicePanelProps {
   onSave: (forcePrint?: boolean, source?: string) => void;
   decemberCheckout?: DecemberCheckoutControls;
   decemberSaleVersion?: number;
+  decemberGroup?: DecemberGroupControls;
   showKeyboardHints?: boolean;
 }
 
@@ -51,6 +52,7 @@ export default function PosInvoicePanel({
   onSave: _onSave,
   decemberCheckout,
   decemberSaleVersion,
+  decemberGroup,
   showKeyboardHints = true,
 }: PosInvoicePanelProps) {
   const hasSplitAllocations = state.paymentAllocations.some(
@@ -59,7 +61,7 @@ export default function PosInvoicePanel({
 
   return (
     <div className="flex flex-col gap-3 lg:gap-4">
-      {(process.env.NEXT_PUBLIC_DECEMBER_EXAM_POS_PREVIEW_ENABLED === 'true'||decemberCheckout) && <DecemberReception customer={state.customer} items={state.items} checkout={decemberCheckout} saving={_saving} saleVersion={decemberSaleVersion}/>}
+      {(process.env.NEXT_PUBLIC_DECEMBER_EXAM_POS_PREVIEW_ENABLED === 'true'||decemberCheckout) && <DecemberReception customer={state.customer} items={state.items} checkout={decemberCheckout} saving={_saving} saleVersion={decemberSaleVersion} groupControls={decemberGroup}/>}
       <CartPanel
         items={state.items}
         barbers={barbers}

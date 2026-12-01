@@ -1,6 +1,6 @@
 'use client';
 
-import type {DecemberCheckoutControls} from '@/components/pos/DecemberReception';
+import type {DecemberCheckoutControls,DecemberGroupControls} from '@/components/pos/DecemberReception';
 import MobileBottomSheet from '@/components/pos/mobile/MobileBottomSheet';
 import PosInvoicePanel, { PosInvoiceSaveActions } from '@/components/pos/PosInvoicePanel';
 import type { Barber, CartItem, PaymentMethod, SaleState, SaleTotals } from '@/lib/types';
@@ -26,6 +26,7 @@ interface MobileInvoiceSheetProps {
   onSave: (forcePrint?: boolean, source?: string) => void;
   decemberCheckout?: DecemberCheckoutControls;
   decemberSaleVersion?: number;
+  decemberGroup?: DecemberGroupControls;
 }
 
 export default function MobileInvoiceSheet({

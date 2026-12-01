@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {decemberBlockReason,decemberErrorMessage,type DecemberPreview} from './posUx';
+import {decemberBlockReason,decemberErrorMessage,decemberGroupSwitchBlock,decemberFriendTier,type DecemberPreview} from './posUx';
 const ready:DecemberPreview={active:true,registered:true,identityReview:false,alreadyRedeemed:false,firstVisit:true,studentVerified:false,clubLinked:false,confirmed:0,pending:0,partialPercent:10,eligibleServiceIds:[9,10,20]};
 const line={ProID:9,EmpID:5,Dis:0,DisVal:0};
 describe('December cashier guidance',()=>{
@@ -30,5 +30,19 @@ describe('December cashier guidance',()=>{
   expect(decemberErrorMessage('IDENTITY_MISMATCH')).toContain('لا يطابق');
   expect(decemberErrorMessage('unknown')).not.toContain('unknown');
   expect(decemberErrorMessage('constructor')).toBeTypeOf('string');
+ });
+});
+
+describe('group switching',()=>{
+ const empty={items:0,discountPercent:0,discountValue:0,editing:false,handoff:false,busy:false,claim:false,notes:''};
+ it('only allows safe empty-cart navigation',()=>{
+  expect(decemberGroupSwitchBlock(empty)).toBeNull();
+  for(const change of [{items:1},{discountPercent:10},{discountValue:5},{editing:true},{handoff:true},{busy:true},{claim:true},{notes:'current sale'}]){
+   expect(decemberGroupSwitchBlock({...empty,...change})).not.toBeNull();
+  }
+ });
+ it('uses configured highest tier, not additive referrals',()=>{
+  const rates=[20,45,75] as const;
+  expect([0,1,2,3,4].map(n=>decemberFriendTier(n,rates))).toEqual([0,20,45,75,75]);
  });
 });
