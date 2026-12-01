@@ -187,6 +187,7 @@ export default function PosPage() {
   const confirmDecember=()=>{
     if(!decemberProposal||decemberProposal.key!==decemberKey||decemberBusy||saving||editingSaleId!==null||state.discountPercent!==0||state.discountValue!==0)return;
     setDecemberQuote(decemberProposal);setDecemberProposal(null);setDiscountPercent(decemberProposal.percent);setSaveError('');
+    if(decemberProposal.payableMinor===0){setSplitPaymentActive(false);setPaymentAllocations(paymentMethods.map(m=>({paymentMethodId:m.ID,amount:0})));}
   };
   const applyDecember=async()=>{
     if(decemberBusy||editingSaleId!==null||!state.customer||!state.items.length||state.items.some(i=>i.packageMeta)||
@@ -1073,6 +1074,7 @@ export default function PosPage() {
 
   const groupSwitchBlock=decemberGroupSwitchBlock({items:state.items.length,discountPercent:state.discountPercent,discountValue:state.discountValue,editing:editingSaleId!==null,handoff:activeHandoffId!==null||claimingHandoffId!==null,busy:saving||decemberBusy||quickAddOpen||!!completeCustomer,claim:!!decemberQuote||!!(decemberProposal?.key===decemberKey),notes:state.notes});
   const openDecemberMember=(target:DecemberGroupTarget)=>{
+    if(target.groupCode!==decemberGroup?.code){addToast('error','اتغيرت الشلة. افتح العميل من القائمة الحالية.');return;}
     if(groupSwitchBlock||saveLockRef.current){addToast('error',groupSwitchBlock??'انتظر انتهاء الحفظ.');return;}
     if(target.customer){
       setDecemberMember({clientId:target.customer.ClientID,code:target.registrationCode});
@@ -1368,6 +1370,7 @@ export default function PosPage() {
         onCreated={(c) => { if(decemberNewCustomer)setDecemberMember({clientId:c.ClientID,code:decemberNewCustomer.code});setCustomer(c);setQuickAddOpen(false);setDecemberNewCustomer(null); }}
         initialQuery={quickAddPrefill}
         initialName={decemberNewCustomer?.name}
+        decemberRegistrationCode={decemberNewCustomer?.code}
       />
       {completeCustomer && (
         <CompleteCustomerModal
