@@ -23,9 +23,10 @@ interface QuickCustomerModalProps {
   onClose: () => void;
   onCreated: (customer: Customer) => void;
   initialQuery?: string;
+  initialName?: string;
 }
 
-export default function QuickCustomerModal({ open, onClose, onCreated, initialQuery }: QuickCustomerModalProps) {
+export default function QuickCustomerModal({ open, onClose, onCreated, initialQuery, initialName }: QuickCustomerModalProps) {
   const [name,      setName]      = useState('');
   const [mobile,    setMobile]    = useState('');
   const [birthDate, setBirthDate] = useState('');
@@ -44,7 +45,7 @@ export default function QuickCustomerModal({ open, onClose, onCreated, initialQu
     if (!open) return;
     const q = initialQuery?.trim() ?? '';
     const looksLikePhone = q.length >= 6 && /^[0-9+\s-]+$/.test(q);
-    setName(looksLikePhone ? '' : q);
+    setName(initialName??(looksLikePhone ? '' : q));
     setMobile(looksLikePhone ? q : '');
     setBirthDate('');
     setAddress('');
@@ -55,7 +56,7 @@ export default function QuickCustomerModal({ open, onClose, onCreated, initialQu
     setSourceErrors({});
     setConfirmedWhatsAppOffers(false);
     setError('');
-  }, [open, initialQuery]);
+  }, [open, initialQuery, initialName]);
 
   async function handleSave() {
     if (!name.trim()) { setError('الاسم مطلوب'); return; }
