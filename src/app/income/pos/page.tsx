@@ -39,7 +39,7 @@ import { useDayRollover } from '@/hooks/useDayRollover';
 import { printReceiptWithFallback, type PrintReceiptData } from '@/lib/printService';
 import { isCustomerIncomplete } from '@/lib/customerSource';
 import type { Barber, Service, PaymentMethod, Customer, CartItem } from '@/lib/types';
-import {decemberErrorMessage} from '@/lib/campaigns/december-exam/posUx';
+import {decemberErrorMessage,decemberGroupSwitchBlock,type DecemberGroupContext,type DecemberGroupTarget} from '@/lib/campaigns/december-exam/posUx';
 import type {DecemberOffer} from '@/components/pos/DecemberReception';
 import { isGroomHomeVisitCategory } from '@/lib/catalog/groomOptionalAddons';
 
@@ -173,6 +173,9 @@ export default function PosPage() {
   const [decemberQuote, setDecemberQuote] = useState<(DecemberOffer&{key:string})|null>(null);
   const [decemberProposal,setDecemberProposal]=useState<(DecemberOffer&{key:string})|null>(null);
   const [decemberSaleVersion,setDecemberSaleVersion]=useState(0);
+  const [decemberGroup,setDecemberGroup]=useState<DecemberGroupContext|null>(null);
+  const [decemberMember,setDecemberMember]=useState<{clientId:number;code:string}|null>(null);
+  const [decemberNewCustomer,setDecemberNewCustomer]=useState<{code:string;name:string;phone:string}|null>(null);
   const [decemberBusy,setDecemberBusy] = useState(false);
   const [decemberError,setDecemberError]=useState<{key:string;message:string}|null>(null);
   const decemberKey = JSON.stringify([state.customer?.ClientID,viewBranch,revision,editingSaleId,state.items.map(i=>[i.ProID,i.EmpID,i.SPrice,i.Qty,i.Dis,i.DisVal,!!i.packageMeta])]);
@@ -738,6 +741,7 @@ export default function PosPage() {
       setDecemberQuote(null);
       setDecemberProposal(null);
       setDecemberError(null);
+      setDecemberMember(null);
       setDecemberSaleVersion(v=>v+1);
       setActiveHandoffId(null);
       setHandoffBanner(null);
@@ -1063,6 +1067,18 @@ export default function PosPage() {
     }
   }, [ensureShiftWrite]);
 
+  const groupSwitchBlock=decemberGroupSwitchBlock({items:state.items.length,discountPercent:state.discountPercent,discountValue:state.discountValue,editing:editingSaleId!==null,handoff:activeHandoffId!==null||claimingHandoffId!==null,busy:saving||decemberBusy||quickAddOpen||!!completeCustomer,claim:!!decemberQuote||!!(decemberProposal?.key===decemberKey),notes:state.notes});
+  const openDecemberMember=(target:DecemberGroupTarget)=>{
+    if(groupSwitchBlock||saveLockRef.current){addToast('error',groupSwitchBlock??'انتظر انتهاء الحفظ.');return;}
+    if(target.customer){
+      setDecemberMember({clientId:target.customer.ClientID,code:target.registrationCode});
+      setCustomer(target.customer);
+      setDecemberError(null);setDecemberProposal(null);setSaveError('');
+    }else if(target.prefill){
+      setDecemberNewCustomer({code:target.registrationCode,...target.prefill});
+      setQuickAddPrefill(target.prefill.phone);setQuickAddOpen(true);
+    }else addToast('error','تعذر تحديد العميل. راجع الإدارة.');
+  };
   const invoicePanelProps = {
     state,
     totals,
@@ -1081,6 +1097,7 @@ export default function PosPage() {
     onPaymentAllocationsChange: setPaymentAllocations,
     onSave: handleSave,
     decemberSaleVersion,
+    decemberGroup:{selection:decemberGroup,onSelection:setDecemberGroup,switchBlock:groupSwitchBlock,onTarget:openDecemberMember,registrationCode:decemberMember?.clientId===state.customer?.ClientID?decemberMember?.code:undefined},
     decemberCheckout: (process.env.NEXT_PUBLIC_DECEMBER_EXAM_STAGING_CHECKOUT_ENABLED==='true'||process.env.NEXT_PUBLIC_DECEMBER_EXAM_PRODUCTION_CHECKOUT_ENABLED==='true') && (editingSaleId===null||decemberQuote) ? {
       active: !!decemberQuote, busy: decemberBusy, canApply: !!state.customer && state.items.length>0 && !state.items.some(i=>i.packageMeta) && state.discountPercent===0 && state.discountValue===0 && !saving,
       stale:!!decemberQuote&&(decemberQuote.key!==decemberKey||state.discountPercent!==decemberQuote.percent||Math.round(totals.headerDiscountValue*100)!==decemberQuote.discountMinor),
@@ -1343,9 +1360,10 @@ export default function PosPage() {
       {/* ═══════ Modals ═══════ */}
       <QuickCustomerModal
         open={quickAddOpen}
-        onClose={() => setQuickAddOpen(false)}
-        onCreated={(c) => { setCustomer(c); setQuickAddOpen(false); }}
+        onClose={() => {setQuickAddOpen(false);setDecemberNewCustomer(null);}}
+        onCreated={(c) => { if(decemberNewCustomer)setDecemberMember({clientId:c.ClientID,code:decemberNewCustomer.code});setCustomer(c);setQuickAddOpen(false);setDecemberNewCustomer(null); }}
         initialQuery={quickAddPrefill}
+        initialName={decemberNewCustomer?.name}
       />
       {completeCustomer && (
         <CompleteCustomerModal
