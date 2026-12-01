@@ -17,7 +17,7 @@ export async function GET(req:NextRequest){
  CASE WHEN EXISTS(SELECT 1 FROM dbo.CutOfferRedemption d WHERE d.TenantId=p.TenantId AND d.CampaignId=p.CampaignId AND d.ClientId=p.ClientId) THEN 1 ELSE 0 END Used
  FROM dbo.CutOfferParticipant p JOIN dbo.CutOfferCampaign c ON c.TenantId=p.TenantId AND c.CampaignId=p.CampaignId
  WHERE p.TenantId=@tenant AND c.Code=@campaign AND p.ReferralCode=@code;
- SELECT TOP(100) i.ParticipantId,i.DisplayName,i.ClientId,i.IdentityVerifiedAtUtc,r.Status,
+ SELECT TOP(100) i.ParticipantId,i.DisplayName,i.ClientId,i.IdentityVerifiedAtUtc,CASE WHEN r.Status='CONFIRMED' AND NOT EXISTS(SELECT 1 FROM dbo.TblinvServHead h WHERE h.invID=r.InvoiceId AND h.invType=N'مبيعات' AND h.ClientID=i.ClientId AND ISNULL(h.isActive,N'no')=N'no' AND h.GrandTotal>0 AND h.PayDue=0 AND i.IdentityVerifiedAtUtc IS NOT NULL) THEN 'REVIEW' ELSE r.Status END Status,
  CASE WHEN EXISTS(SELECT 1 FROM dbo.TblinvServHead h WHERE h.ClientID=i.ClientId AND h.invType=N'مبيعات' AND ISNULL(h.isActive,N'no')=N'no') THEN 1 ELSE 0 END HasSale
  FROM dbo.CutOfferReferral r JOIN dbo.CutOfferParticipant p ON p.TenantId=r.TenantId AND p.CampaignId=r.CampaignId AND p.ParticipantId=r.InviterId
  JOIN dbo.CutOfferParticipant i ON i.TenantId=r.TenantId AND i.CampaignId=r.CampaignId AND i.ParticipantId=r.InviteeId
