@@ -31,7 +31,7 @@ function CustomerFlow({customer,items,checkout,onGroup,saving,registrationCode}:
   return()=>controller.abort();
  },[clientId,version]);
  useEffect(()=>{
-  if(!registrationCode)return;
+  if(!registrationCode){setBusy(false);return;}
   const controller=new AbortController();const attempt=++lookupVersion.current;
   setSearch(registrationCode);setItem(null);setIdentity(false);setCard(false);setMessage('');setBusy(true);
   void (async()=>{try{
