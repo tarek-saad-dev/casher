@@ -41,7 +41,7 @@ export async function GET(req:NextRequest){
   const customer=matches.recordset[0];
   if(t.ClientId!==null&&customer?.ClientID!==t.ClientId)return reply({ok:false,code:'IDENTITY_MISMATCH'},409);
   // Exact membership and role checked; no bulk disclosure of unlinked phones.
-  return reply({ok:true,registrationCode:t.ReferralCode,customer:customer??null,...(!customer?{prefill:{name:t.DisplayName,phone:t.PhoneNormalized}}:{})});
+  return reply({ok:true,groupCode:code,registrationCode:t.ReferralCode,customer:customer??null,...(!customer?{prefill:{name:t.DisplayName,phone:t.PhoneNormalized}}:{})});
  }
  const r=await (await getPool()).request().input('tenant',sql.UniqueIdentifier,auth.tenantId).input('campaign',sql.VarChar(48),DECEMBER_CAMPAIGN_CODE).input('code',sql.VarChar(32),code).query(`
  SELECT p.ParticipantId,p.DisplayName,p.ClientId,p.IdentityVerifiedAtUtc,c.Friend1Pct,c.Friend2Pct,c.Friend3Pct,
