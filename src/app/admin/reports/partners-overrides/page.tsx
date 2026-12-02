@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, Suspense } from 'react';
+import { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import { useSearchParams, useRouter, usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { AlertCircle, Loader2, Plus, RotateCcw, Save, ExternalLink } from 'lucide-react';
@@ -32,6 +32,7 @@ interface ControlOverride {
   actualRevenue?: number | PartnersFieldAdjust;
   salaryAndTarget?: number | PartnersFieldAdjust;
   advanceExcess?: number | PartnersFieldAdjust;
+  paidSalaryOrAdvance?: number;
   note?: string;
 }
 
@@ -66,6 +67,7 @@ interface OverridesResponse {
   branchCode: string;
   branchName: string;
   employees: ControlEmployee[];
+  revision: string;
   presetEmployees: Array<{ employeeId: number; label: string }>;
   catalog: Array<{ employeeId: number; employeeName: string }>;
 }
@@ -111,12 +113,14 @@ function formToAdjust(state: FieldFormState): PartnersFieldAdjust | undefined {
 }
 
 function employeeToForm(emp: ControlEmployee): FormRow {
+  const legacy = emp.override?.paidSalaryOrAdvance;
+  const hasLegacy = legacy !== undefined && !normalizeFieldAdjust(emp.override?.salaryAndTarget) && !normalizeFieldAdjust(emp.override?.advanceExcess);
   return {
     employeeId: emp.employeeId,
     employeeName: emp.employeeName,
     shopRevenue: adjustToForm(emp.override?.actualRevenue),
-    salaryAndTarget: adjustToForm(emp.override?.salaryAndTarget),
-    advanceExcess: adjustToForm(emp.override?.advanceExcess),
+    salaryAndTarget: adjustToForm(hasLegacy ? legacy : emp.override?.salaryAndTarget),
+    advanceExcess: adjustToForm(hasLegacy ? 0 : emp.override?.advanceExcess),
     note: emp.override?.note ?? '',
     live: emp.live,
   };
@@ -158,6 +162,8 @@ function PartnersOverridesPageContent() {
   const [catalog, setCatalog] = useState<OverridesResponse['catalog']>([]);
   const [presets, setPresets] = useState<OverridesResponse['presetEmployees']>([]);
   const [branchName, setBranchName] = useState('');
+  const [snapshot, setSnapshot] = useState<{ branchId: number; revision: string; year: number; month: number } | null>(null);
+  const requestId = useRef(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -169,24 +175,29 @@ function PartnersOverridesPageContent() {
   }, [pathname, router]);
 
   const fetchData = useCallback(async (targetYear: number, targetMonth: number) => {
+    const id = ++requestId.current;
     setLoading(true);
+    setSnapshot(null);
     setError('');
     setSuccess('');
     try {
       const res = await fetch(
-        `/api/admin/reports/partners-overrides?year=${targetYear}&month=${targetMonth}`
+        `/api/admin/reports/partners-overrides?year=${targetYear}&month=${targetMonth}`,
+        { cache: 'no-store' }
       );
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'فشل تحميل الإعدادات');
+      if (id !== requestId.current) return;
       const data = json as OverridesResponse;
+      setSnapshot({ branchId: data.branchId, revision: data.revision, year: targetYear, month: targetMonth });
       setRows(data.employees.map(employeeToForm));
       setCatalog(data.catalog);
       setPresets(data.presetEmployees);
       setBranchName(data.branchName);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'حدث خطأ غير متوقع');
+      if (id === requestId.current) setError(err instanceof Error ? err.message : 'حدث خطأ غير متوقع');
     } finally {
-      setLoading(false);
+      if (id === requestId.current) setLoading(false);
     }
   }, []);
 
@@ -194,23 +205,29 @@ function PartnersOverridesPageContent() {
     document.title = 'تعديل | نظام نقاط البيع';
   }, []);
 
+  const yearParam = searchParams.get('year');
+  const monthParam = searchParams.get('month');
   useEffect(() => {
-    const urlYear = parseYearFromParams(searchParams.get('year'), year);
-    const urlMonth = parseMonthFromParams(searchParams.get('month'), month);
+    const urlYear = parseYearFromParams(yearParam, year);
+    const urlMonth = parseMonthFromParams(monthParam, month);
     if (urlYear !== year) setYear(urlYear);
     if (urlMonth !== month) setMonth(urlMonth);
     fetchData(urlYear, urlMonth);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams]);
+  }, [yearParam, monthParam]);
 
   const applyPeriod = (newYear: number, newMonth: number) => {
+    if (saving || (newYear === year && newMonth === month)) return;
+    ++requestId.current;
+    setSnapshot(null);
+    setLoading(true);
     setYear(newYear);
     setMonth(newMonth);
     syncUrl(newYear, newMonth);
-    fetchData(newYear, newMonth);
   };
 
   const updateRow = (employeeId: number, patch: Partial<FormRow>) => {
+    if (saving || loading) return;
     setRows((current) =>
       current.map((row) => (row.employeeId === employeeId ? { ...row, ...patch } : row))
     );
@@ -221,6 +238,7 @@ function PartnersOverridesPageContent() {
     key: 'shopRevenue' | 'salaryAndTarget' | 'advanceExcess',
     patch: Partial<FieldFormState>
   ) => {
+    if (saving || loading) return;
     setRows((current) =>
       current.map((row) => {
         if (row.employeeId !== employeeId) return row;
@@ -232,6 +250,7 @@ function PartnersOverridesPageContent() {
   };
 
   const resetRow = (employeeId: number) => {
+    if (saving || loading) return;
     setRows((current) =>
       current.map((row) =>
         row.employeeId === employeeId
@@ -248,6 +267,7 @@ function PartnersOverridesPageContent() {
   };
 
   const addEmployee = (employeeId: number) => {
+    if (saving || loading) return;
     if (rows.some((row) => row.employeeId === employeeId)) return;
     const employee = catalog.find((e) => e.employeeId === employeeId);
     setRows((current) => [
@@ -278,6 +298,8 @@ function PartnersOverridesPageContent() {
   };
 
   const handleSave = async () => {
+    if (saving || loading || !snapshot || snapshot.year !== year || snapshot.month !== month) return;
+    const id = ++requestId.current;
     setSaving(true);
     setError('');
     setSuccess('');
@@ -285,6 +307,8 @@ function PartnersOverridesPageContent() {
       const payload = {
         year,
         month,
+        branchId: snapshot.branchId,
+        revision: snapshot.revision,
         entries: rows.map((row) => ({
           employeeId: row.employeeId,
           actualRevenue: formToAdjust(row.shopRevenue),
@@ -302,7 +326,9 @@ function PartnersOverridesPageContent() {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'فشل الحفظ');
 
+      if (id !== requestId.current) return;
       const employees = (json.employees as ControlEmployee[] | undefined) ?? [];
+      setSnapshot({ branchId: json.branchId, revision: json.revision, year, month });
       setRows(employees.map(employeeToForm));
       setSuccess('تم حفظ التعديلات — تقرير الشركاء هيتحسب بالقيم الجديدة');
     } catch (err) {
@@ -350,7 +376,7 @@ function PartnersOverridesPageContent() {
       <div className="bg-zinc-900/50 border border-zinc-800/50 rounded-xl p-4 flex flex-wrap items-end gap-3">
         <div className="flex flex-col gap-1.5">
           <label className="text-xs text-zinc-400">الشهر</label>
-          <Select value={String(month)} onValueChange={(v) => applyPeriod(year, parseInt(v, 10))}>
+          <Select disabled={saving} value={String(month)} onValueChange={(v) => applyPeriod(year, parseInt(v, 10))}>
             <SelectTrigger className="w-40 bg-zinc-800 border-zinc-700 text-white">
               <SelectValue />
             </SelectTrigger>
@@ -366,7 +392,7 @@ function PartnersOverridesPageContent() {
 
         <div className="flex flex-col gap-1.5">
           <label className="text-xs text-zinc-400">السنة</label>
-          <Select value={String(year)} onValueChange={(v) => applyPeriod(parseInt(v, 10), month)}>
+          <Select disabled={saving} value={String(year)} onValueChange={(v) => applyPeriod(parseInt(v, 10), month)}>
             <SelectTrigger className="w-28 bg-zinc-800 border-zinc-700 text-white">
               <SelectValue />
             </SelectTrigger>
@@ -382,7 +408,7 @@ function PartnersOverridesPageContent() {
 
         <Button
           onClick={handleSave}
-          disabled={saving || loading}
+          disabled={saving || loading || !snapshot || snapshot.year !== year || snapshot.month !== month}
           className="bg-[#D6A84F] hover:bg-[#c49640] text-black font-bold gap-2"
         >
           {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}

@@ -91,7 +91,7 @@ export async function GET(req: NextRequest) {
 
     if (scope.mode === 'single') {
       const report = await buildPartnersMonthlyReport(year, month, scope.branchId);
-      return NextResponse.json({ ...report, scope: reportScopeMetadata(scope) });
+      return NextResponse.json({ ...report, scope: reportScopeMetadata(scope) }, { headers: { 'Cache-Control': 'private, no-store' } });
     }
 
     const perBranch = await Promise.all(
@@ -111,7 +111,7 @@ export async function GET(req: NextRequest) {
         report: b.report,
       })),
       consolidated: consolidatePartnerEntitlements(perBranch),
-    });
+    }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Unknown error';
     console.error('[api/admin/reports/partners] GET error:', message);
