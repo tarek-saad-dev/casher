@@ -34,10 +34,16 @@ export async function assertSqlPartnersCutover(ex: Executor) {
 
 async function readBranch(ex: Executor, tenantId: string, branchId: number): Promise<PartnersOverridesMap> {
   const r = await ex.request().input('tenant', sql.UniqueIdentifier, tenantId).input('branch', sql.Int, branchId).query(`
-    SELECT MonthKey, Payload, Revision FROM dbo.PartnerOverrideMonth
-    WHERE TenantId=@tenant AND BranchId=@branch ORDER BY MonthKey`);
+    SELECT m.MonthKey,m.Payload,m.Revision,a.AfterRevision AS AuditRevision,a.AfterPayload AS AuditPayload
+    FROM dbo.PartnerOverrideMonth m
+    OUTER APPLY (SELECT TOP(1) AfterRevision,AfterPayload FROM dbo.PartnerOverrideAudit a
+      WHERE a.TenantId=m.TenantId AND a.BranchId=m.BranchId AND a.MonthKey=m.MonthKey ORDER BY a.AuditId DESC) a
+    WHERE m.TenantId=@tenant AND m.BranchId=@branch ORDER BY m.MonthKey`);
   const result: PartnersOverridesMap = {};
-  for (const row of r.recordset as MonthRow[]) {
+  for (const row of r.recordset as (MonthRow & {AuditRevision:string|null;AuditPayload:string|null})[]) {
+    if (row.AuditRevision !== row.Revision || row.AuditPayload !== row.Payload) {
+      throw new Error('Partner SQL financial state differs from latest audit');
+    }
     const decoded = decodeMonth(row.Payload, row.Revision);
     if (Object.keys(decoded).length) result[row.MonthKey] = decoded;
   }
@@ -85,6 +91,11 @@ export async function saveSqlPartnersOverridesInTransaction(
     const before = old?.Payload ?? '{}';
     const beforeRevision = old?.Revision ?? emptyRevision;
     decodeMonth(before, beforeRevision);
+    if (old) {
+      const latest = (await scoped().query(`SELECT TOP(1) AfterRevision,AfterPayload FROM dbo.PartnerOverrideAudit
+        WHERE TenantId=@tenant AND BranchId=@branch AND MonthKey=@month ORDER BY AuditId DESC`)).recordset[0];
+      if (latest?.AfterRevision !== beforeRevision || latest?.AfterPayload !== before) throw new Error('Partner SQL financial state differs from latest audit');
+    }
     if (beforeRevision !== expected) return null;
     if (beforeRevision !== revision) {
       await scoped().input('payload', sql.NVarChar(sql.MAX), payload).input('revision', sql.Char(64), revision)
