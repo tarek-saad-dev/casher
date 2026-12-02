@@ -49,6 +49,26 @@ describe('durable partner financial adjustments', () => {
     await expect(savePartnersEmployeeOverridesForMonth(month, {}, 1, 'GLEEM', revision)).rejects.toBeInstanceOf(PartnersOverridesConflictError);
   });
 
+  it('keeps other months and rules untouched across repeated saves', async () => {
+    await savePartnersEmployeeOverridesForMonth('2026-10', { 22: { salaryAndTarget: 5000 } }, 1, 'GLEEM', partnersOverridesRevision({}, '2026-10'));
+    await savePartnersEmployeeOverridesForMonth(month, { 22: { salaryAndTarget: { mode: 'subtract_amt', value: 1000 } } }, 1, 'GLEEM', partnersOverridesRevision({}, month));
+    const all = await loadPartnersEmployeeOverridesForBranch(1, 'GLEEM');
+    expect(applyFieldAdjust(9000, all['2026-10'][22].salaryAndTarget).value).toBe(5000);
+    expect(applyFieldAdjust(9000, all[month][22].salaryAndTarget).value).toBe(8000);
+    await savePartnersEmployeeOverridesForMonth(month, {}, 1, 'GLEEM', partnersOverridesRevision(all, month));
+    const after = await loadPartnersEmployeeOverridesForBranch(1, 'GLEEM');
+    expect(after[month]).toBeUndefined();
+    expect(after['2026-10'][22].salaryAndTarget).toEqual({ mode: 'static', value: 5000 });
+  });
+
+  it('fails closed on valid JSON with a damaged nested financial value', async () => {
+    const damaged = JSON.stringify({ version: 2, branches: { 1: { [month]: { 22: { salaryAndTarget: { mode: 'static', value: null } } } } } });
+    await writeFile(file, damaged);
+    await expect(loadPartnersEmployeeOverridesForBranch(1, 'GLEEM')).rejects.toThrow();
+    await expect(savePartnersEmployeeOverridesForMonth(month, {}, 1, 'GLEEM', partnersOverridesRevision({}, month))).rejects.toThrow();
+    expect(await readFile(file, 'utf8')).toBe(damaged);
+  });
+
   it('does not reset missing or corrupt production-like state to default amounts', async () => {
     await rm(file);
     await expect(loadPartnersEmployeeOverridesForBranch(1, 'GLEEM')).rejects.toThrow();

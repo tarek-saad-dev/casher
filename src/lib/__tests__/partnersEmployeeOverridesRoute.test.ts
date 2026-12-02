@@ -11,6 +11,7 @@ vi.mock('@/lib/db', () => ({ getPool: vi.fn() }));
 vi.mock('@/lib/services/partnersReportService', () => ({ buildPartnersEmployeeControlSheet: mocks.sheet }));
 vi.mock('@/lib/reports/partnersEmployeeOverridesStore', () => ({
   savePartnersEmployeeOverridesForMonth: mocks.save,
+  partnersOverridesRevision: () => 'next',
   PartnersOverridesConflictError: class extends Error {},
 }));
 import { PUT } from '@/app/api/admin/reports/partners-overrides/route';
@@ -37,9 +38,15 @@ describe('manual financial override API', () => {
       22: { salaryAndTarget: { mode: 'static', value: 6000 }, advanceExcess: { mode: 'static', value: 0 } },
     }, 1, 'GLEEM', 'old');
   });
+  it('does not report success if the report reload no longer matches the committed revision', async () => {
+    mocks.sheet.mockResolvedValueOnce({ overridesRevision: 'changed' });
+    const res = await PUT(request({ entries: [{ employeeId: 22, salaryAndTarget: { mode: 'static', value: 6000 } }] }));
+    expect(res.status).toBe(409);
+  });
   it('rejects stale branch and invalid amounts without writing', async () => {
     expect((await PUT(request({ branchId: 2, entries: [] }))).status).toBe(409);
     expect((await PUT(request({ entries: [{ employeeId: 22, salaryAndTarget: { mode: 'static', value: 'invalid' } }] }))).status).toBe(400);
+    expect((await PUT(request({ entries: [{ employeeId: 22, salaryAndTarget: { mode: 'static', value: null } }] }))).status).toBe(400);
     expect(mocks.save).not.toHaveBeenCalled();
   });
 });

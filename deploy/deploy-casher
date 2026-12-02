@@ -157,6 +157,19 @@ if [[ ! -e "$PARTNERS_STATE" && ! -L "$PARTNERS_STATE" ]]; then
     echo "ERROR: Persistent partner report financial state is missing; restore verified state before deployment." >&2
     exit 1
   fi
+  # Require an operator-verified recovery copy before any destructive checkout.
+  # The approval marker contains only the SHA-256 of the frozen live source.
+  PARTNERS_APPROVAL="/home/casher/.local/state/casher/.partners-first-import-approved"
+  if [[ ! -f "$PARTNERS_APPROVAL" || -L "$PARTNERS_APPROVAL" ]]; then
+    echo "ERROR: First partner state import not approved; follow docs/partners-overrides-persistence-hotfix.md" >&2
+    exit 1
+  fi
+  approved_hash="$(cat "$PARTNERS_APPROVAL")"
+  live_hash="$(sha256sum "$PARTNERS_LEGACY" | cut -d ' ' -f 1)"
+  if [[ ! "$approved_hash" =~ ^[a-f0-9]{64}$ || "$approved_hash" != "$live_hash" ]]; then
+    echo "ERROR: Partner state changed after recovery verification; refusing deployment." >&2
+    exit 1
+  fi
   echo "Preserving partner report financial overrides outside the checkout..."
   runuser -u casher -- bash -s -- "$PARTNERS_LEGACY" "$PARTNERS_STATE" <<'PARTNERS_STATE_INIT'
 set -euo pipefail
@@ -173,6 +186,10 @@ cmp -s "$source_file" "$tmp"
 chmod 600 "$tmp"
 ln -- "$tmp" "$target_file"
 PARTNERS_STATE_INIT
+  if [[ "$(sha256sum "$PARTNERS_STATE" | cut -d ' ' -f 1)" != "$approved_hash" ]]; then
+    echo "ERROR: Imported financial state differs from approved source." >&2
+    exit 1
+  fi
   PARTNERS_FIRST_ROLLOUT=1
 fi
 test -f "$PARTNERS_STATE" && test ! -L "$PARTNERS_STATE"
@@ -390,6 +407,10 @@ runuser -u casher -- git log -1 --oneline
 echo
 echo "Service: ACTIVE"
 echo "Local health: OK"
+# Only remove the one-use marker once the new application is healthy.
+if [[ "$PARTNERS_FIRST_ROLLOUT" == 1 ]]; then
+  rm -f -- "$PARTNERS_APPROVAL"
+fi
 echo "Production:"
 echo "https://ops.cutsaloon.com"
 

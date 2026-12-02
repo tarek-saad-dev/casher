@@ -10,7 +10,7 @@ import {
   PARTNERS_OVERRIDE_PRESET_EMPLOYEES,
   type EmployeeMonthlyOverride,
 } from '@/lib/reports/partnersEmployeeOverrides';
-import { PartnersOverridesConflictError, savePartnersEmployeeOverridesForMonth } from '@/lib/reports/partnersEmployeeOverridesStore';
+import { PartnersOverridesConflictError, partnersOverridesRevision, savePartnersEmployeeOverridesForMonth } from '@/lib/reports/partnersEmployeeOverridesStore';
 import { isActiveBranchContext, requireActiveBranchContext } from '@/lib/branch';
 import { buildPartnersEmployeeControlSheet } from '@/lib/services/partnersReportService';
 
@@ -148,14 +148,14 @@ export async function PUT(req: NextRequest) {
       }
       seenEmployees.add(employeeId);
       const fields = [entry.actualRevenue ?? entry.shopRevenue, entry.salaryAndTarget, entry.advanceExcess];
-      if (fields.some(raw => raw != null && !normalizeFieldAdjust(raw) && raw?.mode !== 'live')) {
+      if (fields.some(raw => raw != null && !(raw?.mode === 'live' || (typeof raw === 'number' && Number.isFinite(raw)) || (typeof raw?.value === 'number' && normalizeFieldAdjust(raw))))) {
         return NextResponse.json({ error: 'قيمة التعديل غير صحيحة — لم يتم حفظ أي تعديل' }, { status: 400 });
       }
       const saved = overrideForSave(entry);
       if (saved) monthOverrides[employeeId] = saved;
     }
 
-    await savePartnersEmployeeOverridesForMonth(
+    const committed = await savePartnersEmployeeOverridesForMonth(
       monthKey,
       monthOverrides,
       access.branch.branchId,
@@ -164,6 +164,9 @@ export async function PUT(req: NextRequest) {
     );
 
     const refreshed = await buildPartnersEmployeeControlSheet(year, month, access.branch.branchId);
+    if (refreshed.overridesRevision !== partnersOverridesRevision(committed, monthKey)) {
+      throw new PartnersOverridesConflictError();
+    }
 
     return NextResponse.json({
       success: true,
