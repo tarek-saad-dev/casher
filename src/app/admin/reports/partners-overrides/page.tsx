@@ -5,7 +5,8 @@ import { useSearchParams, useRouter, usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { AlertCircle, Loader2, Plus, RotateCcw, Save, ExternalLink } from 'lucide-react';
 import PageHeader from '@/components/shared/PageHeader';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
+import { usePermissions } from '@/components/providers/PermissionsProvider';
 import { Input } from '@/components/ui/input';
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -151,6 +152,7 @@ function PartnersOverridesPageContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
+  const { canSeePage } = usePermissions();
 
   const [year, setYear] = useState(() =>
     parseYearFromParams(searchParams.get('year'), now.getFullYear())
@@ -368,6 +370,15 @@ function PartnersOverridesPageContent() {
             عرض تقرير الشركاء
           </Button>
         </Link>
+        {canSeePage('/admin/reports/partners-real') && (
+          <Link
+            href={`/admin/reports/partners-real?year=${year}&month=${month}`}
+            className={buttonVariants({ variant: 'outline', className: 'border-zinc-700 text-zinc-300 hover:bg-zinc-800 gap-2' })}
+          >
+            <ExternalLink className="w-4 h-4" aria-hidden="true" />
+            عرض تقرير الشهر الحقيقي
+          </Link>
+        )}
       </PageHeader>
 
       <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-4 text-sm text-zinc-300 space-y-1">
