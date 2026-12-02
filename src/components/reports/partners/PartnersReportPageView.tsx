@@ -57,6 +57,8 @@ export type PartnersReportPageViewProps = {
   /** Absolute API path without query, e.g. `/api/admin/reports/partners` */
   apiPath: string;
   documentTitle?: string;
+  /** Show unadjusted ledger salary/target details only on the real report. */
+  showSalaryBreakdown?: boolean;
 };
 
 function PartnersReportPageContent({
@@ -64,6 +66,7 @@ function PartnersReportPageContent({
   subtitle = 'ملخص الأداء المالي الشهري',
   apiPath,
   documentTitle,
+  showSalaryBreakdown = false,
 }: PartnersReportPageViewProps) {
   const now = new Date();
   const searchParams = useSearchParams();
@@ -369,6 +372,7 @@ function PartnersReportPageContent({
             />
 
             <PartnersEmployeesSection
+              showSalaryBreakdown={showSalaryBreakdown}
               rows={report?.employeeSummary ?? []}
               totals={
                 report?.employeeSummaryTotals ?? {
