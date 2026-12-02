@@ -6,6 +6,11 @@ export type MonthlyFinancialEquationsMode = 'monthly' | 'partners';
 /** Management fee taken from partners-report total before partner distribution. */
 export const PARTNERS_MANAGEMENT_FEE_PERCENT = 5;
 
+/** Use the report period, never the current date, to preserve historical settlements. */
+export function getPartnersManagementFeePercent(year: number, month: number): number {
+  return year * 12 + month >= 2026 * 12 + 12 ? 10 : PARTNERS_MANAGEMENT_FEE_PERCENT;
+}
+
 export interface MonthlyFinancialEquationsInput {
   year: number;
   month: number;
@@ -75,7 +80,7 @@ export function calculateMonthlyFinancialEquations(
 
   const fee =
     input.mode === 'partners'
-      ? calculatePartnersManagementFee(baseAmount)
+      ? calculatePartnersManagementFee(baseAmount, getPartnersManagementFeePercent(input.year, input.month))
       : { feePercent: 0, feeAmount: 0, afterFee: baseAmount };
 
   const finalDistributableAmount = fee.afterFee;
