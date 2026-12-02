@@ -159,6 +159,7 @@ jobs:
           src/lib/__tests__/partnersEmployeeOverrides.test.ts
           src/lib/__tests__/partnersEmployeeOverridesStore.test.ts
           src/lib/__tests__/partnersEmployeeOverridesRoute.test.ts
+          src/lib/__tests__/partnersEmployeeOverridesSql.test.ts
           src/lib/__tests__/partnersReport.test.ts
           --reporter=default
 

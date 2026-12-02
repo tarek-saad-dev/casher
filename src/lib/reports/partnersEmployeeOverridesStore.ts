@@ -3,6 +3,8 @@ import 'server-only';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, open, readFile, rename, rm, rmdir } from 'node:fs/promises';
 import path from 'node:path';
+import { loadSqlPartnersOverrides, saveSqlPartnersOverrides } from '@/lib/reports/partnersEmployeeOverridesSql';
+import { getBranchByCode } from '@/lib/branch/repository';
 import {
   DEFAULT_PARTNERS_EMPLOYEE_OVERRIDES,
   parsePartnersOverridesFile,
@@ -59,7 +61,7 @@ function validateStoredMap(raw: unknown): void {
   }
 }
 
-async function readOverridesFile(file: string, required: boolean): Promise<PartnersOverridesFile> {
+export async function readOverridesFile(file: string, required: boolean): Promise<PartnersOverridesFile> {
   let raw: string;
   try {
     raw = await readFile(file, 'utf-8');
@@ -124,7 +126,18 @@ export function partnersOverridesRevision(overrides: PartnersOverridesMap, month
   return createHash('sha256').update(JSON.stringify(overrides[monthKey] ?? {})).digest('hex');
 }
 
+function usesSqlStorage(): boolean {
+  // The deployed application has exactly one authority after cutover. A missing
+  // SQL marker or unavailable database is an error, not a fallback to files.
+  return process.cwd() === PRODUCTION_CHECKOUT || process.env.CASHER_PARTNERS_SQL === '1';
+}
+
 export async function loadPartnersEmployeeOverrides(): Promise<PartnersOverridesMap> {
+  if (usesSqlStorage()) {
+    const branch = await getBranchByCode('GLEEM');
+    if (!branch) throw new Error('Legacy partner branch not found');
+    return loadSqlPartnersOverrides(branch.branchId);
+  }
   const { file, required } = storageLocation();
   return (await readOverridesFile(file, required)).legacy;
 }
@@ -133,6 +146,7 @@ export async function loadPartnersEmployeeOverridesForBranch(
   branchId: number,
   branchCode: string
 ): Promise<PartnersOverridesMap> {
+  if (usesSqlStorage()) return loadSqlPartnersOverrides(branchId);
   const { file, required } = storageLocation();
   return resolveOverridesForBranch(await readOverridesFile(file, required), branchId, branchCode);
 }
@@ -142,8 +156,14 @@ export async function savePartnersEmployeeOverridesForMonth(
   monthOverrides: Record<number, EmployeeMonthlyOverride>,
   branchId: number,
   branchCode: string,
-  expectedRevision: string
+  expectedRevision: string,
+  actorUserId?: number
 ): Promise<PartnersOverridesMap> {
+  if (usesSqlStorage()) {
+    const result = await saveSqlPartnersOverrides(branchId, monthKey, monthOverrides, expectedRevision, actorUserId);
+    if (!result) throw new PartnersOverridesConflictError();
+    return result;
+  }
   const { file, required } = storageLocation();
   if (!required) await mkdir(path.dirname(file), { recursive: true });
   // A filesystem lock protects read-modify-write across Node workers. Never
