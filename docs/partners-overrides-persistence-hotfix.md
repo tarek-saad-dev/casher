@@ -1,6 +1,6 @@
 # P0 partners financial adjustments — rollout and rollback
 
-The production application checkout is /home/casher/app. Financial overrides are stored at /home/casher/.local/state/casher/partners-employee-overrides.json, not the tracked JSON. A missing/corrupt production file is an error, never a reset to defaults. The existing JSON format, branch/month scopes and dynamic-rule semantics are retained. This is a narrow incident hotfix, not the planned SQL/audit migration.
+The production application checkout is /home/casher/app. Financial overrides are stored at /home/casher/.local/state/casher/partners-employee-overrides.json, not the tracked JSON. A missing/corrupt production file is an error, never a reset to defaults. The existing JSON format, branch/month scopes and dynamic-rule semantics are retained. Subsequent deployments refuse to re-import repository defaults if durable state is missing. This is a narrow incident hotfix, not the planned SQL/audit migration.
 
 ## First rollout (human operator)
 - Freeze edits in /admin/reports/partners-overrides across all sessions before merging. Do not resume until the production deployment and report verification succeed.

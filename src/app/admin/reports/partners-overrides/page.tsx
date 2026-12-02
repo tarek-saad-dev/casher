@@ -299,6 +299,13 @@ function PartnersOverridesPageContent() {
 
   const handleSave = async () => {
     if (saving || loading || !snapshot || snapshot.year !== year || snapshot.month !== month) return;
+    const invalid = rows.some(row => [row.shopRevenue, row.salaryAndTarget, row.advanceExcess]
+      .some(field => field.mode !== 'live' && !formToAdjust(field)));
+    if (invalid) {
+      setSuccess('');
+      setError('أدخل قيمة صحيحة لكل تعديل أو اختر من النظام لإلغائه');
+      return;
+    }
     const id = ++requestId.current;
     setSaving(true);
     setError('');

@@ -41,7 +41,16 @@ async function readOverridesFile(file: string, required: boolean): Promise<Partn
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error('Invalid partners overrides storage');
   }
-  if ('version' in parsed && parsed.version !== 2) throw new Error('Unsupported partners overrides storage version');
+  if ('version' in parsed) {
+    if (parsed.version !== 2) throw new Error('Unsupported partners overrides storage version');
+    const versioned = parsed as { branches?: unknown; legacy?: unknown };
+    if (!versioned.branches || typeof versioned.branches !== 'object' || Array.isArray(versioned.branches)) {
+      throw new Error('Invalid partners overrides branch storage');
+    }
+    if (versioned.legacy !== undefined && (!versioned.legacy || typeof versioned.legacy !== 'object' || Array.isArray(versioned.legacy))) {
+      throw new Error('Invalid partners overrides legacy storage');
+    }
+  }
   return parsePartnersOverridesFile(parsed);
 }
 

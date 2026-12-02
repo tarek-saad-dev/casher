@@ -6,6 +6,7 @@ import { getPool } from '@/lib/db';
 import {
   getPartnersMonthKey,
   normalizeEmployeeOverride,
+  normalizeFieldAdjust,
   PARTNERS_OVERRIDE_PRESET_EMPLOYEES,
   type EmployeeMonthlyOverride,
 } from '@/lib/reports/partnersEmployeeOverrides';
@@ -139,9 +140,17 @@ export async function PUT(req: NextRequest) {
 
     const monthOverrides: Record<number, EmployeeMonthlyOverride> = {};
 
+    const seenEmployees = new Set<number>();
     for (const entry of body.entries) {
-      const employeeId = Number(entry.employeeId);
-      if (!Number.isFinite(employeeId) || employeeId <= 0) continue;
+      const employeeId = Number(entry?.employeeId);
+      if (!entry || !Number.isSafeInteger(employeeId) || employeeId <= 0 || seenEmployees.has(employeeId)) {
+        return NextResponse.json({ error: 'بيانات الموظف غير صحيحة — لم يتم حفظ أي تعديل' }, { status: 400 });
+      }
+      seenEmployees.add(employeeId);
+      const fields = [entry.actualRevenue ?? entry.shopRevenue, entry.salaryAndTarget, entry.advanceExcess];
+      if (fields.some(raw => raw != null && !normalizeFieldAdjust(raw) && raw?.mode !== 'live')) {
+        return NextResponse.json({ error: 'قيمة التعديل غير صحيحة — لم يتم حفظ أي تعديل' }, { status: 400 });
+      }
       const saved = overrideForSave(entry);
       if (saved) monthOverrides[employeeId] = saved;
     }

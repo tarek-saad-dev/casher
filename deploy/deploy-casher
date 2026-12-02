@@ -149,7 +149,14 @@ fi
 PARTNERS_LEGACY="$APP_DIR/data/partners-employee-overrides.json"
 PARTNERS_STATE="/home/casher/.local/state/casher/partners-employee-overrides.json"
 PARTNERS_FIRST_ROLLOUT=0
-if [[ ! -e "$PARTNERS_STATE" ]]; then
+if [[ ! -e "$PARTNERS_STATE" && ! -L "$PARTNERS_STATE" ]]; then
+  # If a previous deployed revision already used durable storage, a missing
+  # state file is an incident. Never re-import the stale repository copy.
+  previous_store="$(runuser -u casher -- git -C "$APP_DIR" show HEAD:src/lib/reports/partnersEmployeeOverridesStore.ts)"
+  if [[ "$previous_store" == *"/home/casher/.local/state/casher/partners-employee-overrides.json"* ]]; then
+    echo "ERROR: Persistent partner report financial state is missing; restore verified state before deployment." >&2
+    exit 1
+  fi
   echo "Preserving partner report financial overrides outside the checkout..."
   runuser -u casher -- bash -s -- "$PARTNERS_LEGACY" "$PARTNERS_STATE" <<'PARTNERS_STATE_INIT'
 set -euo pipefail
@@ -168,8 +175,10 @@ ln -- "$tmp" "$target_file"
 PARTNERS_STATE_INIT
   PARTNERS_FIRST_ROLLOUT=1
 fi
+test -f "$PARTNERS_STATE" && test ! -L "$PARTNERS_STATE"
 runuser -u casher -- test -r "$PARTNERS_STATE"
 runuser -u casher -- test -w "$PARTNERS_STATE"
+runuser -u casher -- node -e 'const x=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); if(!x||typeof x!=="object"||Array.isArray(x)||("version" in x&&(x.version!==2||!x.branches||typeof x.branches!=="object"||Array.isArray(x.branches))))process.exit(1)' "$PARTNERS_STATE"
 
 echo
 if should_skip_git_sync; then
