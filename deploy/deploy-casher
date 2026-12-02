@@ -145,10 +145,10 @@ fi
 
 # SQL cutover is operator-approved before this deploy; never re-import or
 # replace the preserved file. Determine whether this is the first SQL build.
-previous_partner_store="$(runuser -u casher -- git -C "$APP_DIR" show HEAD:src/lib/reports/partnersEmployeeOverridesStore.ts)"
-PARTNER_SQL_PREFLIGHT="--ready"
-if [[ "$previous_partner_store" != *"function usesSqlStorage()"* ]]; then
-  PARTNER_SQL_PREFLIGHT="--verify-cutover"
+PARTNER_SQL_DEPLOYED="/home/casher/.local/state/casher/.partners-sql-deployed"
+PARTNER_SQL_PREFLIGHT="--verify-cutover"
+if [[ -f "$PARTNER_SQL_DEPLOYED" && ! -L "$PARTNER_SQL_DEPLOYED" ]]; then
+  PARTNER_SQL_PREFLIGHT="--ready"
 fi
 
 echo
@@ -362,7 +362,10 @@ runuser -u casher -- git log -1 --oneline
 echo
 echo "Service: ACTIVE"
 echo "Local health: OK"
-# SQL financial state has no deployment cleanup or reset path.
+# A failed first build/restart must not skip the parity check on retry.
+if [[ "$PARTNER_SQL_PREFLIGHT" == "--verify-cutover" ]]; then
+  runuser -u casher -- bash -c 'umask 077; printf "verified\n" > "$1"' _ "$PARTNER_SQL_DEPLOYED"
+fi
 echo "Production:"
 echo "https://ops.cutsaloon.com"
 

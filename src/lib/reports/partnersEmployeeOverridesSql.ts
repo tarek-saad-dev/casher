@@ -54,13 +54,28 @@ export async function loadSqlPartnersOverrides(branchId: number): Promise<Partne
 export async function saveSqlPartnersOverrides(
   branchId: number, month: string, rows: Record<number, EmployeeMonthlyOverride>, expected: string, actorUserId?: number,
 ): Promise<PartnersOverridesMap | null> {
-  if (!/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(month) || !Number.isInteger(actorUserId) || Number(actorUserId) <= 0) throw new Error('Invalid financial audit scope or actor');
-  const payload = canonicalMonth(rows);
-  const revision = monthHash(payload);
   const pool = await getPool();
   const tx = new sql.Transaction(pool);
   await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
   try {
+    const result = await saveSqlPartnersOverridesInTransaction(tx, branchId, month, rows, expected, actorUserId);
+    if (result === null) { await tx.rollback(); return null; }
+    await tx.commit();
+    return result;
+  } catch (error) {
+    await tx.rollback().catch(() => {});
+    throw error;
+  }
+}
+
+/** Caller owns the SERIALIZABLE transaction; also used by rollback-only staging smoke. */
+export async function saveSqlPartnersOverridesInTransaction(
+  tx: InstanceType<typeof sql.Transaction>, branchId: number, month: string,
+  rows: Record<number, EmployeeMonthlyOverride>, expected: string, actorUserId?: number,
+): Promise<PartnersOverridesMap | null> {
+    if (!/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(month) || !Number.isInteger(actorUserId) || Number(actorUserId) <= 0) throw new Error('Invalid financial audit scope or actor');
+    const payload = canonicalMonth(rows);
+    const revision = monthHash(payload);
     await assertSqlPartnersCutover(tx);
     const tenantId = await resolveLegacyBranchTenantId(branchId, tx);
     const scoped = () => tx.request().input('tenant', sql.UniqueIdentifier, tenantId).input('branch', sql.Int, branchId).input('month', sql.Char(7), month);
@@ -70,7 +85,7 @@ export async function saveSqlPartnersOverrides(
     const before = old?.Payload ?? '{}';
     const beforeRevision = old?.Revision ?? emptyRevision;
     decodeMonth(before, beforeRevision);
-    if (beforeRevision !== expected) { await tx.rollback(); return null; }
+    if (beforeRevision !== expected) return null;
     if (beforeRevision !== revision) {
       await scoped().input('payload', sql.NVarChar(sql.MAX), payload).input('revision', sql.Char(64), revision)
         .input('before', sql.NVarChar(sql.MAX), before).input('beforeRevision', sql.Char(64), beforeRevision)
@@ -85,10 +100,5 @@ export async function saveSqlPartnersOverrides(
     }
     const result = await readBranch(tx, tenantId, branchId);
     if (monthHash(canonicalMonth(result[month] ?? {})) !== revision) throw new Error('Partner SQL financial read-back mismatch');
-    await tx.commit();
     return result;
-  } catch (error) {
-    await tx.rollback().catch(() => {});
-    throw error;
-  }
 }

@@ -23,7 +23,8 @@ jobs:
           github.event.pull_request.head.ref == 'drvo-012-commercial-plans-tenant-apps' ||
           github.event.pull_request.head.ref == 'feat/automatic-employee-late-deductions' ||
           github.event.pull_request.head.ref == 'fix/423-current-month-monthly-salary' ||
-          github.event.pull_request.head.ref == 'feat/434-employee-month-carryover'
+          github.event.pull_request.head.ref == 'feat/434-employee-month-carryover' ||
+          github.event.pull_request.head.ref == 'fix/444-partners-sql-audit'
         )
       )
     runs-on: ubuntu-latest
@@ -151,6 +152,11 @@ jobs:
         if: github.event.pull_request.head.ref == 'feat/434-employee-month-carryover'
         timeout-minutes: 5
         run: npx tsx scripts/drvo/employee-month-carryover-staging-smoke.ts
+
+      - name: Partner financial SQL transaction acceptance (staging only, rollback)
+        if: github.event.pull_request.head.ref == 'fix/444-partners-sql-audit'
+        timeout-minutes: 5
+        run: npx tsx scripts/drvo/partners-overrides-staging-smoke.ts
 
       - name: Verify migration 9 ledger
         run: |
