@@ -81,16 +81,16 @@ const itemTypeLabels: Record<string, string> = {
 };
 
 const itemTypeColors: Record<string, string> = {
-  DISCOUNT_AMOUNT: 'bg-purple-500/10 text-purple-400 border-purple-500/30',
-  DISCOUNT_PERCENT: 'bg-purple-500/10 text-purple-400 border-purple-500/30',
-  FREE_SERVICE: 'bg-blue-500/10 text-blue-400 border-blue-500/30',
-  FREE_PRODUCT: 'bg-green-500/10 text-green-400 border-green-500/30',
-  DOUBLE_POINTS: 'bg-yellow-500/10 text-yellow-400 border-yellow-500/30',
-  BONUS_POINTS: 'bg-yellow-500/10 text-yellow-400 border-yellow-500/30',
-  VIP_UPGRADE: 'bg-pink-500/10 text-pink-400 border-pink-500/30',
-  PRIORITY_BOOKING: 'bg-cyan-500/10 text-cyan-400 border-cyan-500/30',
-  MYSTERY_BOX: 'bg-orange-500/10 text-orange-400 border-orange-500/30',
-  CUSTOM: 'bg-zinc-500/10 text-zinc-400 border-zinc-500/30',
+  DISCOUNT_AMOUNT: 'bg-brand-soft text-brand border-brand/30',
+  DISCOUNT_PERCENT: 'bg-brand-soft text-brand border-brand/30',
+  FREE_SERVICE: 'bg-info-soft text-info border-info/30',
+  FREE_PRODUCT: 'bg-success-soft text-success border-success/30',
+  DOUBLE_POINTS: 'bg-warning-soft text-warning border-warning/30',
+  BONUS_POINTS: 'bg-warning-soft text-warning border-warning/30',
+  VIP_UPGRADE: 'bg-primary-soft text-primary border-primary/30',
+  PRIORITY_BOOKING: 'bg-info-soft text-info border-info/30',
+  MYSTERY_BOX: 'bg-warning-soft text-warning border-warning/30',
+  CUSTOM: 'bg-surface-muted text-muted-foreground border-border',
 };
 
 function getStockStatus(item: ApiStoreItem): 'IN_STOCK' | 'LOW_STOCK' | 'OUT_OF_STOCK' {
@@ -382,25 +382,25 @@ export default function StorePage() {
   const formatNumber = (num: number) => new Intl.NumberFormat('ar-EG').format(num);
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a] text-white">
+    <div className="min-h-screen bg-background text-foreground">
       <PageHeader
         icon={Store}
         title="متجر CUT CLUB"
         description="إدارة جميع المكافآت والمنتجات المتاحة"
-        gradient="from-blue-500/20 to-cyan-600/20"
+        gradient="bg-brand-soft"
         actions={
           <div className="flex items-center gap-2">
             <Button
               variant="outline"
               onClick={openCatModal}
-              className="border-zinc-700 hover:bg-zinc-800 text-zinc-300"
+              className="border-border hover:bg-surface-muted text-foreground"
             >
               <FolderTree className="w-4 h-4 ml-2" />
               التصنيفات
             </Button>
             <Button
               onClick={openNewItemModal}
-              className="bg-yellow-500 hover:bg-yellow-600 text-black font-semibold"
+              className="bg-primary hover:bg-primary-hover text-primary-foreground font-semibold"
             >
               <Plus className="w-4 h-4 ml-2" />
               منتج جديد
@@ -413,19 +413,19 @@ export default function StorePage() {
         <PremiumCard>
           <div className="flex flex-col md:flex-row gap-4">
             <div className="flex-1 relative">
-              <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" />
+              <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
               <Input
                 placeholder="بحث بالاسم..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="pr-10 bg-zinc-800 border-zinc-700"
+                className="pr-10 bg-surface-muted border-border"
               />
             </div>
             <Select value={selectedItemType || '_all'} onValueChange={(v) => setSelectedItemType(v === '_all' ? '' : v)}>
-              <SelectTrigger className="w-full md:w-48 bg-zinc-800 border-zinc-700">
+              <SelectTrigger className="w-full md:w-48 bg-surface-muted border-border">
                 <SelectValue placeholder="نوع المنتج" />
               </SelectTrigger>
-              <SelectContent className="bg-zinc-800 border-zinc-700">
+              <SelectContent className="bg-surface-muted border-border">
                 <SelectItem value="_all">الكل</SelectItem>
                 {Object.entries(itemTypeLabels).map(([key, label]) => (
                   <SelectItem key={key} value={key}>{label}</SelectItem>
@@ -433,10 +433,10 @@ export default function StorePage() {
               </SelectContent>
             </Select>
             <Select value={selectedTier || '_all'} onValueChange={(v) => setSelectedTier(v === '_all' ? '' : v)}>
-              <SelectTrigger className="w-full md:w-40 bg-zinc-800 border-zinc-700">
+              <SelectTrigger className="w-full md:w-40 bg-surface-muted border-border">
                 <SelectValue placeholder="المستوى" />
               </SelectTrigger>
-              <SelectContent className="bg-zinc-800 border-zinc-700">
+              <SelectContent className="bg-surface-muted border-border">
                 <SelectItem value="_all">الكل</SelectItem>
                 <SelectItem value="BRONZE">BRONZE</SelectItem>
                 <SelectItem value="SILVER">SILVER</SelectItem>
@@ -445,10 +445,10 @@ export default function StorePage() {
               </SelectContent>
             </Select>
             <Select value={selectedStatus || '_all'} onValueChange={(v) => setSelectedStatus(v === '_all' ? '' : v)}>
-              <SelectTrigger className="w-full md:w-40 bg-zinc-800 border-zinc-700">
+              <SelectTrigger className="w-full md:w-40 bg-surface-muted border-border">
                 <SelectValue placeholder="الحالة" />
               </SelectTrigger>
-              <SelectContent className="bg-zinc-800 border-zinc-700">
+              <SelectContent className="bg-surface-muted border-border">
                 <SelectItem value="_all">الكل</SelectItem>
                 <SelectItem value="ACTIVE">نشط</SelectItem>
                 <SelectItem value="INACTIVE">غير نشط</SelectItem>
@@ -460,7 +460,7 @@ export default function StorePage() {
                 checked={showFeaturedOnly}
                 onCheckedChange={setShowFeaturedOnly}
               />
-              <label htmlFor="featured" className="text-sm text-zinc-400 cursor-pointer whitespace-nowrap">
+              <label htmlFor="featured" className="text-sm text-muted-foreground cursor-pointer whitespace-nowrap">
                 مميز فقط
               </label>
             </div>
@@ -487,7 +487,7 @@ export default function StorePage() {
               <PremiumCard key={item.itemId} hover noPadding>
                 <div className="relative">
                   {item.imageUrl ? (
-                    <div className="h-48 bg-zinc-800 rounded-t-xl overflow-hidden">
+                    <div className="h-48 bg-surface-muted rounded-t-xl overflow-hidden">
                       <img
                         src={item.imageUrl}
                         alt={item.nameAr}
@@ -495,14 +495,14 @@ export default function StorePage() {
                       />
                     </div>
                   ) : (
-                    <div className="h-48 bg-gradient-to-br from-zinc-800 to-zinc-900 rounded-t-xl flex items-center justify-center">
-                      <ImageIcon className="h-16 w-16 text-zinc-600" />
+                    <div className="h-48 bg-surface-muted rounded-t-xl flex items-center justify-center">
+                      <ImageIcon className="h-16 w-16 text-muted-foreground" />
                     </div>
                   )}
 
                   {item.isFeatured && item.badgeText && (
                     <div className="absolute top-3 right-3">
-                      <Badge className="bg-yellow-500 text-black font-semibold border-0">
+                      <Badge className="bg-warning text-warning-foreground font-semibold border-0">
                         <Star className="h-3 w-3 ml-1" />
                         {item.badgeText}
                       </Badge>
@@ -511,7 +511,7 @@ export default function StorePage() {
 
                   {!item.isActive && (
                     <div className="absolute inset-0 bg-black/60 rounded-t-xl flex items-center justify-center">
-                      <Badge className="bg-red-500/90 text-white font-semibold">
+                      <Badge className="bg-destructive text-destructive-foreground font-semibold">
                         غير نشط
                       </Badge>
                     </div>
@@ -520,12 +520,12 @@ export default function StorePage() {
 
                 <div className="p-5 space-y-4">
                   <div>
-                    <h3 className="text-lg font-bold text-white mb-1">{item.nameAr}</h3>
-                    <p className="text-sm text-zinc-400">{item.nameEn}</p>
-                    <p className="text-xs text-zinc-500 mt-1">{item.code}</p>
+                    <h3 className="text-lg font-bold text-foreground mb-1">{item.nameAr}</h3>
+                    <p className="text-sm text-muted-foreground">{item.nameEn}</p>
+                    <p className="text-xs text-muted-foreground mt-1">{item.code}</p>
                   </div>
 
-                  <p className="text-sm text-zinc-300 line-clamp-2">
+                  <p className="text-sm text-foreground line-clamp-2">
                     {item.descriptionAr}
                   </p>
 
@@ -535,28 +535,28 @@ export default function StorePage() {
                     </Badge>
                     <TierBadge tier={getTierCode(item.minTierCode)} size="sm" />
                     {item.expiresAfterDays && (
-                      <Badge variant="outline" className="text-zinc-400 border-zinc-700">
+                      <Badge variant="outline" className="text-muted-foreground border-border">
                         <Clock className="h-3 w-3 ml-1" />
                         {item.expiresAfterDays} يوم
                       </Badge>
                     )}
-                    <Badge variant="outline" className={`border ${getStockStatus(item) === 'OUT_OF_STOCK' ? 'text-red-400 border-red-700' : getStockStatus(item) === 'LOW_STOCK' ? 'text-yellow-400 border-yellow-700' : 'text-green-400 border-green-700'}`}>
+                    <Badge variant="outline" className={`border ${getStockStatus(item) === 'OUT_OF_STOCK' ? 'text-destructive border-destructive/30' : getStockStatus(item) === 'LOW_STOCK' ? 'text-warning border-warning/30' : 'text-success border-success/30'}`}>
                       {getStockStatus(item) === 'OUT_OF_STOCK' ? 'نفذ المخزون' : getStockStatus(item) === 'LOW_STOCK' ? 'مخزون منخفض' : 'متوفر'}
                     </Badge>
                   </div>
 
-                  <div className="flex items-center justify-between pt-3 border-t border-zinc-800">
+                  <div className="flex items-center justify-between pt-3 border-t border-border">
                     <div>
-                      <p className="text-2xl font-bold text-yellow-400">
+                      <p className="text-2xl font-bold text-warning">
                         {formatNumber(item.priceCoins)}
                       </p>
-                      <p className="text-xs text-zinc-500">نقطة</p>
+                      <p className="text-xs text-muted-foreground">نقطة</p>
                     </div>
                     <div className="text-left">
-                      <p className="text-sm font-semibold text-white">
+                      <p className="text-sm font-semibold text-foreground">
                         {item.unlimitedStock ? '∞' : formatNumber(item.stockQuantity || 0)}
                       </p>
-                      <p className="text-xs text-zinc-500">المخزون</p>
+                      <p className="text-xs text-muted-foreground">المخزون</p>
                     </div>
                   </div>
 
@@ -565,7 +565,7 @@ export default function StorePage() {
                       variant="ghost"
                       size="sm"
                       onClick={() => openEditModal(item)}
-                      className="flex-1 text-yellow-400 hover:text-yellow-300 hover:bg-yellow-400/10"
+                      className="flex-1 text-warning hover:text-warning hover:bg-warning-soft"
                     >
                       <Edit className="w-4 h-4 ml-1" />
                       تعديل
@@ -576,8 +576,8 @@ export default function StorePage() {
                       onClick={() => toggleActive(item)}
                       className={`${
                         item.isActive
-                          ? 'text-red-400 hover:text-red-300 hover:bg-red-400/10'
-                          : 'text-green-400 hover:text-green-300 hover:bg-green-400/10'
+                          ? 'text-destructive hover:text-destructive hover:bg-destructive-soft'
+                          : 'text-success hover:text-success hover:bg-success-soft'
                       }`}
                     >
                       <Power className="w-4 h-4" />
@@ -586,7 +586,7 @@ export default function StorePage() {
                       variant="ghost"
                       size="sm"
                       onClick={() => handleDelete(item)}
-                      className="text-red-400 hover:text-red-300 hover:bg-red-400/10"
+                      className="text-destructive hover:text-destructive hover:bg-destructive-soft"
                     >
                       <Trash2 className="w-4 h-4" />
                     </Button>
@@ -599,18 +599,18 @@ export default function StorePage() {
       </div>
 
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>
-        <DialogContent className="bg-zinc-900 border-zinc-800 text-white max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="bg-card border-border text-foreground max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-xl font-bold">
               {editingItem ? 'تعديل منتج' : 'منتج جديد'}
             </DialogTitle>
-            <DialogDescription className="text-zinc-400">
+            <DialogDescription className="text-muted-foreground">
               {editingItem ? 'تعديل تفاصيل المنتج' : 'إضافة منتج جديد إلى المتجر'}
             </DialogDescription>
           </DialogHeader>
 
           {error && (
-            <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 text-sm">
+            <div className="p-3 rounded-lg bg-destructive-soft border border-destructive/30 text-destructive text-sm">
               {error}
             </div>
           )}
@@ -623,7 +623,7 @@ export default function StorePage() {
                   value={formData.code}
                   onChange={(e) => setFormData({ ...formData, code: e.target.value })}
                   placeholder="DISC-50"
-                  className="bg-zinc-800 border-zinc-700"
+                  className="bg-surface-muted border-border"
                 />
               </div>
               <div className="space-y-2">
@@ -633,7 +633,7 @@ export default function StorePage() {
                   value={formData.priceCoins}
                   onChange={(e) => setFormData({ ...formData, priceCoins: parseFloat(e.target.value) || 0 })}
                   placeholder="500"
-                  className="bg-zinc-800 border-zinc-700"
+                  className="bg-surface-muted border-border"
                 />
               </div>
             </div>
@@ -645,7 +645,7 @@ export default function StorePage() {
                   value={formData.nameAr}
                   onChange={(e) => setFormData({ ...formData, nameAr: e.target.value })}
                   placeholder="تسريحة مجانية"
-                  className="bg-zinc-800 border-zinc-700"
+                  className="bg-surface-muted border-border"
                 />
               </div>
               <div className="space-y-2">
@@ -654,7 +654,7 @@ export default function StorePage() {
                   value={formData.nameEn}
                   onChange={(e) => setFormData({ ...formData, nameEn: e.target.value })}
                   placeholder="Free Styling"
-                  className="bg-zinc-800 border-zinc-700"
+                  className="bg-surface-muted border-border"
                 />
               </div>
             </div>
@@ -666,7 +666,7 @@ export default function StorePage() {
                   value={formData.descriptionAr}
                   onChange={(e) => setFormData({ ...formData, descriptionAr: e.target.value })}
                   placeholder="وصف المنتج..."
-                  className="bg-zinc-800 border-zinc-700"
+                  className="bg-surface-muted border-border"
                   rows={3}
                 />
               </div>
@@ -676,7 +676,7 @@ export default function StorePage() {
                   value={formData.descriptionEn}
                   onChange={(e) => setFormData({ ...formData, descriptionEn: e.target.value })}
                   placeholder="Product description..."
-                  className="bg-zinc-800 border-zinc-700"
+                  className="bg-surface-muted border-border"
                   rows={3}
                 />
               </div>
@@ -686,10 +686,10 @@ export default function StorePage() {
               <div className="space-y-2">
                 <Label>التصنيف</Label>
                 <Select value={String(formData.categoryId)} onValueChange={(v) => setFormData({ ...formData, categoryId: parseInt(v) })}>
-                  <SelectTrigger className="bg-zinc-800 border-zinc-700">
+                  <SelectTrigger className="bg-surface-muted border-border">
                     <SelectValue />
                   </SelectTrigger>
-                  <SelectContent className="bg-zinc-800 border-zinc-700">
+                  <SelectContent className="bg-surface-muted border-border">
                     {categories.map((cat) => (
                       <SelectItem key={cat.categoryId} value={String(cat.categoryId)}>{cat.nameAr}</SelectItem>
                     ))}
@@ -699,10 +699,10 @@ export default function StorePage() {
               <div className="space-y-2">
                 <Label>نوع المنتج</Label>
                 <Select value={formData.itemType} onValueChange={(v) => setFormData({ ...formData, itemType: v })}>
-                  <SelectTrigger className="bg-zinc-800 border-zinc-700">
+                  <SelectTrigger className="bg-surface-muted border-border">
                     <SelectValue />
                   </SelectTrigger>
-                  <SelectContent className="bg-zinc-800 border-zinc-700">
+                  <SelectContent className="bg-surface-muted border-border">
                     {Object.entries(itemTypeLabels).map(([key, label]) => (
                       <SelectItem key={key} value={key}>{label}</SelectItem>
                     ))}
@@ -715,10 +715,10 @@ export default function StorePage() {
               <div className="space-y-2">
                 <Label>الحد الأدنى للمستوى</Label>
                 <Select value={formData.minTierCode || 'BRONZE'} onValueChange={(v) => setFormData({ ...formData, minTierCode: v })}>
-                  <SelectTrigger className="bg-zinc-800 border-zinc-700">
+                  <SelectTrigger className="bg-surface-muted border-border">
                     <SelectValue />
                   </SelectTrigger>
-                  <SelectContent className="bg-zinc-800 border-zinc-700">
+                  <SelectContent className="bg-surface-muted border-border">
                     <SelectItem value="BRONZE">BRONZE</SelectItem>
                     <SelectItem value="SILVER">SILVER</SelectItem>
                     <SelectItem value="GOLD">GOLD</SelectItem>
@@ -733,7 +733,7 @@ export default function StorePage() {
                   value={formData.expiresAfterDays ?? ''}
                   onChange={(e) => setFormData({ ...formData, expiresAfterDays: e.target.value ? parseInt(e.target.value) : null })}
                   placeholder="30"
-                  className="bg-zinc-800 border-zinc-700"
+                  className="bg-surface-muted border-border"
                 />
               </div>
               <div className="space-y-2">
@@ -743,7 +743,7 @@ export default function StorePage() {
                   value={formData.value ?? ''}
                   onChange={(e) => setFormData({ ...formData, value: e.target.value ? parseFloat(e.target.value) : null })}
                   placeholder="20"
-                  className="bg-zinc-800 border-zinc-700"
+                  className="bg-surface-muted border-border"
                 />
               </div>
             </div>
@@ -756,7 +756,7 @@ export default function StorePage() {
                   value={formData.stockQuantity ?? ''}
                   onChange={(e) => setFormData({ ...formData, stockQuantity: e.target.value ? parseInt(e.target.value) : null })}
                   placeholder="50"
-                  className="bg-zinc-800 border-zinc-700"
+                  className="bg-surface-muted border-border"
                 />
               </div>
               <div className="space-y-2">
@@ -765,7 +765,7 @@ export default function StorePage() {
                   value={formData.imageUrl}
                   onChange={(e) => setFormData({ ...formData, imageUrl: e.target.value })}
                   placeholder="https://..."
-                  className="bg-zinc-800 border-zinc-700"
+                  className="bg-surface-muted border-border"
                 />
               </div>
             </div>
@@ -776,14 +776,14 @@ export default function StorePage() {
                 value={formData.badgeText}
                 onChange={(e) => setFormData({ ...formData, badgeText: e.target.value })}
                 placeholder="الأكثر شعبية"
-                className="bg-zinc-800 border-zinc-700"
+                className="bg-surface-muted border-border"
               />
             </div>
 
-            <div className="flex items-center justify-between p-4 rounded-lg bg-zinc-800/50 border border-zinc-700">
+            <div className="flex items-center justify-between p-4 rounded-lg bg-surface-muted border border-border">
               <div>
                 <Label>مخزون غير محدود</Label>
-                <p className="text-xs text-zinc-400">لا يوجد حد للمخزون</p>
+                <p className="text-xs text-muted-foreground">لا يوجد حد للمخزون</p>
               </div>
               <Switch
                 checked={formData.unlimitedStock}
@@ -791,10 +791,10 @@ export default function StorePage() {
               />
             </div>
 
-            <div className="flex items-center justify-between p-4 rounded-lg bg-zinc-800/50 border border-zinc-700">
+            <div className="flex items-center justify-between p-4 rounded-lg bg-surface-muted border border-border">
               <div>
                 <Label>مميز</Label>
-                <p className="text-xs text-zinc-400">عرض في القائمة المميزة</p>
+                <p className="text-xs text-muted-foreground">عرض في القائمة المميزة</p>
               </div>
               <Switch
                 checked={formData.isFeatured}
@@ -802,10 +802,10 @@ export default function StorePage() {
               />
             </div>
 
-            <div className="flex items-center justify-between p-4 rounded-lg bg-zinc-800/50 border border-zinc-700">
+            <div className="flex items-center justify-between p-4 rounded-lg bg-surface-muted border border-border">
               <div>
                 <Label>نشط</Label>
-                <p className="text-xs text-zinc-400">متاح للشراء</p>
+                <p className="text-xs text-muted-foreground">متاح للشراء</p>
               </div>
               <Switch
                 checked={formData.isActive}
@@ -817,14 +817,14 @@ export default function StorePage() {
               <Button
                 onClick={handleSave}
                 disabled={saving}
-                className="flex-1 bg-yellow-500 hover:bg-yellow-600 text-black font-semibold"
+                className="flex-1 bg-primary hover:bg-primary-hover text-primary-foreground font-semibold"
               >
                 {saving ? <Loader2 className="w-4 h-4 animate-spin ml-2" /> : null}
                 {editingItem ? 'حفظ التغييرات' : 'إضافة المنتج'}
               </Button>
               <Button
                 variant="outline"
-                className="flex-1 border-zinc-700 hover:bg-zinc-800"
+                className="flex-1 border-border hover:bg-surface-muted"
                 onClick={() => setModalOpen(false)}
               >
                 إلغاء
@@ -835,18 +835,18 @@ export default function StorePage() {
       </Dialog>
 
       <Dialog open={catModalOpen} onOpenChange={setCatModalOpen}>
-        <DialogContent className="bg-zinc-900 border-zinc-800 text-white max-w-lg max-h-[90vh] overflow-y-auto">
+        <DialogContent className="bg-card border-border text-foreground max-w-lg max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-xl font-bold">
               {editingCategory ? 'تعديل التصنيف' : 'تصنيف جديد'}
             </DialogTitle>
-            <DialogDescription className="text-zinc-400">
+            <DialogDescription className="text-muted-foreground">
               إدارة تصنيفات متجر CUT CLUB
             </DialogDescription>
           </DialogHeader>
 
           {catError && (
-            <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 text-sm">
+            <div className="p-3 rounded-lg bg-destructive-soft border border-destructive/30 text-destructive text-sm">
               {catError}
             </div>
           )}
@@ -855,71 +855,71 @@ export default function StorePage() {
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>الكود</Label>
-                <Input value={catForm.code} onChange={(e) => setCatForm({ ...catForm, code: e.target.value })} placeholder="CAT-001" className="bg-zinc-800 border-zinc-700" />
+                <Input value={catForm.code} onChange={(e) => setCatForm({ ...catForm, code: e.target.value })} placeholder="CAT-001" className="bg-surface-muted border-border" />
               </div>
               <div className="space-y-2">
                 <Label>الترتيب</Label>
-                <Input type="number" value={catForm.sortOrder} onChange={(e) => setCatForm({ ...catForm, sortOrder: parseInt(e.target.value) || 0 })} className="bg-zinc-800 border-zinc-700" />
+                <Input type="number" value={catForm.sortOrder} onChange={(e) => setCatForm({ ...catForm, sortOrder: parseInt(e.target.value) || 0 })} className="bg-surface-muted border-border" />
               </div>
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>الاسم بالعربية</Label>
-                <Input value={catForm.nameAr} onChange={(e) => setCatForm({ ...catForm, nameAr: e.target.value })} placeholder="الاسم العربي" className="bg-zinc-800 border-zinc-700" />
+                <Input value={catForm.nameAr} onChange={(e) => setCatForm({ ...catForm, nameAr: e.target.value })} placeholder="الاسم العربي" className="bg-surface-muted border-border" />
               </div>
               <div className="space-y-2">
                 <Label>الاسم بالإنجليزية</Label>
-                <Input value={catForm.nameEn} onChange={(e) => setCatForm({ ...catForm, nameEn: e.target.value })} placeholder="English name" className="bg-zinc-800 border-zinc-700" />
+                <Input value={catForm.nameEn} onChange={(e) => setCatForm({ ...catForm, nameEn: e.target.value })} placeholder="English name" className="bg-surface-muted border-border" />
               </div>
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>الوصف بالعربية</Label>
-                <Input value={catForm.descriptionAr} onChange={(e) => setCatForm({ ...catForm, descriptionAr: e.target.value })} placeholder="..." className="bg-zinc-800 border-zinc-700" />
+                <Input value={catForm.descriptionAr} onChange={(e) => setCatForm({ ...catForm, descriptionAr: e.target.value })} placeholder="..." className="bg-surface-muted border-border" />
               </div>
               <div className="space-y-2">
                 <Label>الوصف بالإنجليزية</Label>
-                <Input value={catForm.descriptionEn} onChange={(e) => setCatForm({ ...catForm, descriptionEn: e.target.value })} placeholder="..." className="bg-zinc-800 border-zinc-700" />
+                <Input value={catForm.descriptionEn} onChange={(e) => setCatForm({ ...catForm, descriptionEn: e.target.value })} placeholder="..." className="bg-surface-muted border-border" />
               </div>
             </div>
             <div className="space-y-2">
               <Label>الأيقونة (اسم الأيقونة)</Label>
-              <Input value={catForm.icon} onChange={(e) => setCatForm({ ...catForm, icon: e.target.value })} placeholder="Gift" className="bg-zinc-800 border-zinc-700" />
+              <Input value={catForm.icon} onChange={(e) => setCatForm({ ...catForm, icon: e.target.value })} placeholder="Gift" className="bg-surface-muted border-border" />
             </div>
-            <div className="flex items-center justify-between p-4 rounded-lg bg-zinc-800/50 border border-zinc-700">
+            <div className="flex items-center justify-between p-4 rounded-lg bg-surface-muted border border-border">
               <div>
                 <Label>نشط</Label>
-                <p className="text-xs text-zinc-400">متاح في المتجر</p>
+                <p className="text-xs text-muted-foreground">متاح في المتجر</p>
               </div>
               <Switch checked={catForm.isActive} onCheckedChange={(v) => setCatForm({ ...catForm, isActive: v })} />
             </div>
 
             <div className="flex gap-3 pt-2">
-              <Button onClick={handleSaveCategory} disabled={catSaving} className="flex-1 bg-yellow-500 hover:bg-yellow-600 text-black font-semibold">
+              <Button onClick={handleSaveCategory} disabled={catSaving} className="flex-1 bg-primary hover:bg-primary-hover text-primary-foreground font-semibold">
                 {catSaving ? <Loader2 className="w-4 h-4 animate-spin ml-2" /> : null}
                 {editingCategory ? 'حفظ التغييرات' : 'إنشاء التصنيف'}
               </Button>
-              <Button variant="outline" className="flex-1 border-zinc-700 hover:bg-zinc-800" onClick={() => setCatModalOpen(false)}>
+              <Button variant="outline" className="flex-1 border-border hover:bg-surface-muted" onClick={() => setCatModalOpen(false)}>
                 إلغاء
               </Button>
             </div>
           </div>
 
           {categories.length > 0 && (
-            <div className="border-t border-zinc-800 pt-4 mt-2">
-              <h3 className="text-sm font-bold text-zinc-400 mb-3">التصنيفات الحالية</h3>
+            <div className="border-t border-border pt-4 mt-2">
+              <h3 className="text-sm font-bold text-muted-foreground mb-3">التصنيفات الحالية</h3>
               <div className="space-y-2 max-h-48 overflow-y-auto">
                 {categories.map((cat) => (
-                  <div key={cat.categoryId} className="flex items-center justify-between p-3 rounded-lg bg-zinc-800/50 border border-zinc-700">
+                  <div key={cat.categoryId} className="flex items-center justify-between p-3 rounded-lg bg-surface-muted border border-border">
                     <div>
-                      <p className="text-sm font-medium text-white">{cat.nameAr}</p>
-                      <p className="text-xs text-zinc-500">{cat.code} · {cat.isActive ? 'نشط' : 'غير نشط'}</p>
+                      <p className="text-sm font-medium text-foreground">{cat.nameAr}</p>
+                      <p className="text-xs text-muted-foreground">{cat.code} · {cat.isActive ? 'نشط' : 'غير نشط'}</p>
                     </div>
                     <div className="flex items-center gap-1">
-                      <Button variant="ghost" size="sm" onClick={() => openEditCategory(cat)} className="text-yellow-400 hover:bg-yellow-400/10 h-8 w-8 p-0">
+                      <Button variant="ghost" size="sm" onClick={() => openEditCategory(cat)} className="text-warning hover:bg-warning-soft h-8 w-8 p-0">
                         <Edit className="w-4 h-4" />
                       </Button>
-                      <Button variant="ghost" size="sm" onClick={() => handleDeleteCategory(cat)} className="text-red-400 hover:bg-red-400/10 h-8 w-8 p-0">
+                      <Button variant="ghost" size="sm" onClick={() => handleDeleteCategory(cat)} className="text-destructive hover:bg-destructive-soft h-8 w-8 p-0">
                         <Trash2 className="w-4 h-4" />
                       </Button>
                     </div>
