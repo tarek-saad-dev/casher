@@ -53,7 +53,7 @@ export default function TenantBillingClient() {
       <h1 className="text-2xl font-bold">الاشتراك والتكلفة</h1>
       <p className="text-sm text-muted-foreground">DRVO ERP بيدعم اختيار التطبيقات حسب احتياج نشاطك. أسعار الاشتراك الجديد لسه قيد الاعتماد.</p>
     </header>
-    {error && <div role="alert" className="flex items-center gap-2 rounded-xl border border-rose-500/30 p-4 text-sm text-rose-600">
+    {error && <div role="alert" className="flex items-center gap-2 rounded-xl border border-destructive/30 p-4 text-sm text-destructive">
       <AlertCircle className="h-4 w-4" /> {error}
       <button type="button" className="mr-auto underline" onClick={() => { setError(null); void load().catch((e: Error) => setError(e.message)); }}>إعادة المحاولة</button>
     </div>}
