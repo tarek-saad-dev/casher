@@ -4,6 +4,8 @@ import { requireBranchReportAccess, isActiveBranchContext } from '@/lib/branch/c
 import { getPool, sql } from '@/lib/db';
 import { appointmentWindow, parseGrowthWindow, summarizeBookingGrowth, type GrowthRow } from '@/lib/growth/bookingGrowth';
 
+import { BOOKING_GROWTH_SQL } from '@/lib/growth/bookingGrowthSql';
+
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 const headers = { 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex, nofollow' };
@@ -31,21 +33,7 @@ export async function GET(req: NextRequest) {
       .input('branch', sql.Int, branch.branchId)
       .input('from', sql.Date, period.from)
       .input('end', sql.Date, period.endExclusive)
-      .query(`
-        WITH Scoped AS (
-          SELECT
-            CASE WHEN LOWER(LTRIM(RTRIM(b.Source))) IN (N'online',N'website',N'whatsapp',N'phone',N'walk_in',N'admin',N'operations')
-              THEN LOWER(LTRIM(RTRIM(b.Source))) ELSE N'other' END AS source,
-            CASE WHEN LOWER(LTRIM(RTRIM(b.Status))) IN (N'confirmed',N'pending',N'arrived',N'queued',N'in_service',N'in_progress',N'rescheduled',N'cancelled',N'canceled',N'completed',N'done',N'no_show',N'noshow',N'expired')
-              THEN LOWER(LTRIM(RTRIM(b.Status))) ELSE N'unknown' END AS status,
-            CASE WHEN b.ConvertedInvID > 0 AND NULLIF(LTRIM(RTRIM(b.ConvertedInvType)),N'') IS NOT NULL THEN 1 ELSE 0 END AS linked
-          FROM dbo.Bookings b
-          WHERE b.BranchID = @branch AND b.BookingDate >= @from AND b.BookingDate < @end
-            AND EXISTS (SELECT 1 FROM dbo.Location l WHERE l.TenantId = @tenant AND l.LegacyBranchId = b.BranchID)
-        )
-        SELECT source, status, COUNT_BIG(*) AS count, SUM(CONVERT(bigint,linked)) AS linked
-        FROM Scoped GROUP BY source, status;
-      `);
+      .query(BOOKING_GROWTH_SQL);
     const summary = summarizeBookingGrowth(result.recordset as GrowthRow[]);
     return reply({ ok: true, branch: { code: branch.branchCode, name: branch.branchName }, period, ...summary,
       generatedAt: new Date().toISOString(),
