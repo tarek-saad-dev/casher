@@ -1,0 +1,156 @@
+name: Billing Workspace — Browser QA
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  components:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/drvo-billing-workspace'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Refuse DB credentials and create runner-only fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in .env .env.local .env.production .env.production.local; do
+            test ! -e "$f" || exit 1
+          done
+          for k in DB_SERVER DB_DATABASE DB_PASSWORD CLOUD_DB_SERVER CLOUD_DB_NAME CLOUD_DB_PASSWORD; do
+            test -z "${!k:-}" || exit 1
+          done
+          # Replace only the runner's public /start page; never change auth gates,
+          # real setup routes, or checked-in application source.
+          cat > src/app/start/page.tsx <<'TSX'
+          import TenantBillingClient from '@/components/tenant/TenantBillingClient';
+          export default function Fixture(){return <TenantBillingClient/>;}
+          TSX
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - name: Install isolated Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/onboarding-browser" --no-audit --no-fund playwright@1.58.2
+          "$RUNNER_TEMP/onboarding-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Start loopback-only fixture
+        run: |
+          npm run start -- --hostname 127.0.0.1 --port 5500 > "$RUNNER_TEMP/onboarding-next.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/onboarding-next.pid"
+          for i in {1..60}; do
+            if curl --fail --silent --max-time 3 http://127.0.0.1:5500/start >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/onboarding-next.log"
+          exit 1
+      - name: Test billing status and draft failure recovery without real writes
+        shell: bash
+        run: |
+          mkdir -p component-evidence
+          export NODE_PATH="$RUNNER_TEMP/onboarding-browser/node_modules"
+          node <<'JS'
+          const {chromium}=require('playwright');
+          const assert=require('node:assert/strict');
+          (async()=>{
+            const browser=await chromium.launch({headless:true});
+            try{
+              for(const theme of ['light','dark'])for(const width of [390,1440])for(const mode of ['trial','expired','grace','protected']){
+                const context=await browser.newContext({viewport:{width,height:900},locale:'ar-EG',colorScheme:theme,serviceWorkers:'block'});
+                try{
+                  await context.addCookies([{name:'theme-mode',value:theme,url:'http://127.0.0.1:5500'},{name:'theme-palette',value:'drvo',url:'http://127.0.0.1:5500'}]);
+                  await context.addInitScript(theme=>localStorage.setItem('drvo-theme-v2',JSON.stringify({mode:theme,palette:'drvo'})),theme);
+                  const page=await context.newPage();
+                  const protectedTenant=mode==='protected';
+                  const now='2026-12-03T12:00:00Z',end='2026-12-15T12:00:00Z';
+                  const access={trial:{allowed:true,status:'trial',reason:'TRIAL_VALID',accessEndsAt:end},expired:{allowed:false,status:'trial',reason:'TRIAL_EXPIRED',accessEndsAt:now},grace:{allowed:true,status:'past_due',reason:'PAST_DUE_IN_GRACE',warning:'PAST_DUE_GRACE',accessEndsAt:end},protected:{allowed:true,status:'active',reason:'ACTIVE',accessEndsAt:null}}[mode];
+                  const payload={access,evaluatedAt:now,installedApps:['booking'],subscription:{planCode:'starter',status:access.status,revision:1,trialStartedAt:'2026-12-01T12:00:00Z',trialEndsAt:mode==='expired'?now:end,currentPeriodEndsAt:null},requests:[],commercialModel:'modular_transition',newPaidRequestsEnabled:false,paymentMode:'no_checkout',protectedTenant};
+                  let draft={draftId:'qa-draft',apps:['booking'],branches:1,billingCycle:'monthly',revision:1,updatedAt:now},requests=[],putCount=0,postCount=0,unexpected=0,failSave=mode==='trial',conflict=false;
+                  const response=()=>({mode:'draft_only',canCharge:false,canActivate:false,changesInstalledApps:false,changesSubscription:false,industry:'salon',catalog:{code:'qa',status:'draft',version:1},options:[{code:'booking',group:'required',selectable:true},{code:'pos',group:'optional',selectable:true}],draft,protectedTenant,paid:false,subscriptionChanged:false,installedAppsChanged:false});
+                  await page.route('**/*',async route=>{
+                    const req=route.request(),url=new URL(req.url()),method=req.method();
+                    if(url.origin!=='http://127.0.0.1:5500')return route.abort();
+                    const json=(body,status=200)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(body)});
+                    if(url.pathname==='/api/tenant/billing'&&method==='GET')return json(payload);
+                    if(url.pathname==='/api/tenant/modular-draft'){
+                      if(method==='GET')return json(response());
+                      if(method==='PUT'&&!protectedTenant){
+                        putCount++;const body=req.postDataJSON();
+                        assert.deepEqual(Object.keys(body).sort(),['apps','billingCycle','branches','expectedRevision']);
+                        assert.equal(body.expectedRevision,draft.revision);
+                        if(conflict)return json({error:'تعارض',code:'REVISION_CONFLICT'},409);
+                        if(failSave){failSave=false;return json({error:'تعذر الحفظ',code:'TEMPORARY'},503);}
+                        draft={...draft,apps:body.apps,branches:body.branches,billingCycle:body.billingCycle,revision:draft.revision+1};
+                        return json(response());
+                      }
+                    }
+                    if(url.pathname==='/api/tenant/modular-quote-inquiries'){
+                      if(method==='GET')return json({mode:'inquiry_only',canCheckout:false,requests});
+                      if(method==='POST'&&!protectedTenant){postCount++;assert.deepEqual(req.postDataJSON(),{expectedDraftRevision:draft.revision});const r={requestId:'qa-request',draftId:draft.draftId,draftRevision:draft.revision,status:'awaiting_pricing',createdAt:now,paid:false,canCheckout:false,orderCreated:false};requests=[r];return json(r);}
+                    }
+                    if(!['GET','HEAD','OPTIONS'].includes(method)){unexpected++;return route.abort();}
+                    if(url.pathname.startsWith('/api/'))return json({},401);
+                    return route.continue();
+                  });
+                  await page.goto('http://127.0.0.1:5500/start',{waitUntil:'load'});
+                  const titles={trial:'التجربة المجانية سارية',expired:'انتهت الفترة التجريبية',grace:'متأخر السداد — الخدمة ما زالت متاحة',protected:'الاشتراك نشط'};
+                  await page.getByText(titles[mode],{exact:true}).waitFor();
+                  const manager=page.getByRole('link',{name:'إدارة تطبيقاتي'});
+                  assert.equal(await manager.count(),mode==='expired'||protectedTenant?0:1);
+                  const pos=page.getByRole('checkbox',{name:/نقطة البيع/});
+                  await pos.waitFor();
+                  const save=page.getByRole('button',{name:'حفظ المسودة'});
+                  if(protectedTenant){assert.ok(await pos.isDisabled());assert.equal(await save.count(),0);}
+                  if(mode==='trial'){
+                    assert.ok(await save.isDisabled());
+                    await pos.check();await save.click();
+                    await page.getByText('تعذر الحفظ [TEMPORARY]',{exact:true}).waitFor();
+                    assert.ok(await pos.isChecked());assert.equal(putCount,1);
+                    await save.click();await page.getByText('المسودة محفوظة · إصدار 2',{exact:true}).waitFor();
+                    await page.getByRole('button',{name:'طلب مراجعة السعر',exact:true}).click();
+                    await page.getByRole('button',{name:'تم تسجيل طلب لهذه المسودة'}).waitFor();
+                    assert.equal(postCount,1);
+                    await pos.uncheck();conflict=true;await save.click();
+                    await page.getByText('تعارض [REVISION_CONFLICT]',{exact:true}).waitFor();
+                    assert.ok(!(await pos.isChecked()));
+                    await page.getByRole('button',{name:'تحميل المسودة المحفوظة وإلغاء تعديلاتي'}).click();
+                    await page.waitForFunction(()=>[...document.querySelectorAll('input[type=checkbox]')].every(e=>e.checked));
+                  }
+                  assert.equal(unexpected,0);
+                  if(mode!=='trial'){assert.equal(putCount,0);assert.equal(postCount,0);}
+                  await page.waitForFunction(theme=>document.documentElement.dataset.themeMode===theme,theme);
+                  await page.evaluate(()=>document.fonts.ready);
+                  const overflow=await page.evaluate(()=>Math.max(document.documentElement.scrollWidth,document.body.scrollWidth)-document.documentElement.clientWidth);
+                  assert.ok(overflow<=2,'Horizontal overflow '+mode);
+                  await page.screenshot({path:'component-evidence/'+theme+'-'+width+'-'+mode+'.png',fullPage:true});
+                  console.log('PASS '+theme+' '+width+' '+mode+' billing workspace');
+                }finally{await context.close();}
+              }
+            }finally{await browser.close();}
+          })().catch(e=>{console.error(e);process.exitCode=1});
+          JS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: billing-workspace-browser-evidence
+          path: component-evidence/
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Stop fixture
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/onboarding-next.pid"; then
+            kill "$(cat "$RUNNER_TEMP/onboarding-next.pid")" || true
+          fi
