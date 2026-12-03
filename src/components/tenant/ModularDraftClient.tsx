@@ -22,7 +22,7 @@ export default function ModularDraftClient() {
   const [apps,setApps]=useState<string[]>([]);
   const [branches,setBranches]=useState(1);
   const [cycle,setCycle]=useState<Cycle>('monthly');
-  const [inquiries,setInquiries]=useState<Array<{requestId:string;draftRevision:number;status:string;createdAt:string}>>([]);
+  const [inquiries,setInquiries]=useState<Array<{requestId:string;draftId:string;draftRevision:number;status:string;createdAt:string}>>([]);
   const [requesting,setRequesting]=useState(false);
   const [loading,setLoading]=useState(true);
   const [saving,setSaving]=useState(false);
@@ -70,7 +70,7 @@ export default function ModularDraftClient() {
     mutation.current=true;
     setRequesting(true);setError(null);setNote(null);
     try{
-      const result=await platformFetch<{requestId:string;draftRevision:number;status:string;createdAt:string;paid:false;canCheckout:false;orderCreated:false}>(
+      const result=await platformFetch<{requestId:string;draftId:string;draftRevision:number;status:string;createdAt:string;paid:false;canCheckout:false;orderCreated:false}>(
         '/api/tenant/modular-quote-inquiries',{
           method:'POST',body:JSON.stringify({expectedDraftRevision:data.draft.revision}),
         });
@@ -86,7 +86,7 @@ export default function ModularDraftClient() {
     JSON.stringify([...apps].sort())!==JSON.stringify([...data.draft.apps].sort()) ||
     branches!==data.draft.branches || cycle!==data.draft.billingCycle
   );
-  const existingInquiry=!!data?.draft && inquiries.some(r=>r.draftRevision===data.draft?.revision);
+  const existingInquiry=!!data?.draft && inquiries.some(r=>r.draftId===data.draft?.draftId&&r.draftRevision===data.draft?.revision);
   const save=async()=>{
     if (!data||data.protectedTenant||mutation.current||conflict||(data.draft&&!hasUnsavedEdits)) return;
     mutation.current=true;
