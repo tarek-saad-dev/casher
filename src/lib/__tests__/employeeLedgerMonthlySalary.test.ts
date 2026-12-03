@@ -142,6 +142,8 @@ describe('postMonthlySalaryEntitlements', () => {
       { recordset: [] },
     ];
     txQueryResults = [
+      { recordset: [{ EmpID: 1032 }] },
+      { recordset: [{empId:1032,empName:'مريم',baseSalary:2000,payrollMethod:'monthly',employmentType:'full_time'}] },
       { recordset: [] },
       { recordset: [], rowsAffected: [1] },
     ];
@@ -158,7 +160,7 @@ describe('postMonthlySalaryEntitlements', () => {
     expect(txQueryResults.length).toBeGreaterThan(0);
   });
 
-  it('apply updates when amount differs', async () => {
+  it('rejects a posted amount mismatch instead of overwriting it', async () => {
     poolQueryResults = [
       {
         recordset: [{
@@ -191,10 +193,35 @@ describe('postMonthlySalaryEntitlements', () => {
     ];
 
     const { postMonthlySalaryEntitlements } = await loadService();
-    const result = await postMonthlySalaryEntitlements({ branchId: 1, month: '2026-07', dryRun: false });
+    await expect(postMonthlySalaryEntitlements({ branchId: 1, month: '2026-07', dryRun: false })).rejects.toThrow('يوجد استحقاق راتب مرحّل');
+    expect(fakeCommit).not.toHaveBeenCalled();
+    expect(txQueryIdx).toBe(0);
+  });
 
-    expect(result.counts.updated).toBe(1);
-    expect(result.rows[0]?.status).toBe('willUpdate');
+  it('rejects posting from a stale plan after a concurrent salary correction', async () => {
+    const row={empId:1032,empName:'مريم',baseSalary:2000,payrollMethod:'monthly',employmentType:'full_time'};
+    poolQueryResults=[{recordset:[row]},{recordset:[]}];
+    txQueryResults=[{recordset:[{EmpID:1032}]},{recordset:[{...row,baseSalary:7000}]}];
+    const {postMonthlySalaryEntitlements}=await loadService();
+    const result=await postMonthlySalaryEntitlements({branchId:1,month:'2026-07',dryRun:false});
+    expect(result.counts.errors).toBe(1);
+    expect(result.counts.inserted).toBe(0);
+    expect(result.counts.updated).toBe(0);
+    expect(result.rows[0]?.error).toContain('تغير استحقاق المرتب');
+    expect(txQueryIdx).toBe(2);
+  });
+
+  it('rejects a ledger credit that appeared with a different amount during posting', async () => {
+    const row={empId:1032,empName:'مريم',baseSalary:2000,payrollMethod:'monthly',employmentType:'full_time'};
+    poolQueryResults=[{recordset:[row]},{recordset:[]}];
+    txQueryResults=[{recordset:[{EmpID:1032}]},{recordset:[row]},
+      {recordset:[{ID:99,Amount:7000,EntryDate:'2026-07-31',Notes:'استحقاق راتب شهري عن شهر 2026-07'}]}];
+    const {postMonthlySalaryEntitlements}=await loadService();
+    const result=await postMonthlySalaryEntitlements({branchId:1,month:'2026-07',dryRun:false});
+    expect(result.counts.errors).toBe(1);
+    expect(result.counts.updated).toBe(0);
+    expect(result.rows[0]?.error).toContain('تغير قيد المرتب');
+    expect(txQueryIdx).toBe(3);
   });
 
   it('apply counts alreadyPosted when unchanged', async () => {
@@ -218,6 +245,8 @@ describe('postMonthlySalaryEntitlements', () => {
       },
     ];
     txQueryResults = [
+      { recordset: [{ EmpID: 1032 }] },
+      { recordset: [{empId:1032,empName:'مريم',baseSalary:2000,payrollMethod:'monthly',employmentType:'full_time'}] },
       {
         recordset: [{
           ID: 99,
