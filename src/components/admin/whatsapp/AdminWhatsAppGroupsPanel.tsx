@@ -202,20 +202,20 @@ export default function AdminWhatsAppGroupsPanel({ onToast }: Props) {
         </div>
       </div>
 
-      <p className="text-sm text-zinc-400">
+      <p className="text-sm text-muted-foreground">
         أضف رابط دعوة الجروب وحدد الأحداث التي تُرسل إليها تنبيهات تلقائية (مثل حجز جديد).
         تأكد أن حساب واتساب البوت عضو في الجروب.
       </p>
 
       {loading ? (
-        <div className="flex items-center gap-2 text-sm text-zinc-400 py-8 justify-center">
+        <div className="flex items-center gap-2 text-sm text-muted-foreground py-8 justify-center">
           <Loader2 className="h-4 w-4 animate-spin" />
           جاري التحميل...
         </div>
       ) : groups.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-border p-10 text-center">
-          <MessageSquare className="mx-auto h-8 w-8 text-zinc-500 mb-3" />
-          <p className="text-sm text-zinc-400">لا توجد جروبات بعد. أضف أول جروب للتنبيهات.</p>
+          <MessageSquare className="mx-auto h-8 w-8 text-muted-foreground mb-3" />
+          <p className="text-sm text-muted-foreground">لا توجد جروبات بعد. أضف أول جروب للتنبيهات.</p>
         </div>
       ) : (
         <div className="grid gap-3">
@@ -231,7 +231,7 @@ export default function AdminWhatsAppGroupsPanel({ onToast }: Props) {
                     {group.isActive ? 'نشط' : 'معطّل'}
                   </Badge>
                 </div>
-                <p className="text-xs text-zinc-500 break-all" dir="ltr">
+                <p className="text-xs text-muted-foreground break-all" dir="ltr">
                   {group.inviteLink}
                 </p>
                 <div className="flex flex-wrap gap-1.5">
@@ -266,7 +266,7 @@ export default function AdminWhatsAppGroupsPanel({ onToast }: Props) {
                   size="sm"
                   variant="outline"
                   onClick={() => void deleteGroup(group.id)}
-                  className="text-rose-400 hover:text-rose-300"
+                  className="text-destructive hover:text-destructive"
                 >
                   <Trash2 className="h-4 w-4" />
                 </Button>
@@ -324,7 +324,7 @@ export default function AdminWhatsAppGroupsPanel({ onToast }: Props) {
                   />
                   <span>
                     <span className="block text-sm font-medium">{event.labelAr}</span>
-                    <span className="block text-xs text-zinc-500">{event.descriptionAr}</span>
+                    <span className="block text-xs text-muted-foreground">{event.descriptionAr}</span>
                   </span>
                 </label>
               ))}
