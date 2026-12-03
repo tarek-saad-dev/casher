@@ -224,23 +224,8 @@ async function upsertMonthlySalaryLedgerEntry(
 
   if (status === 'alreadyPosted') return 'alreadyPosted';
 
-  if (status === 'willUpdate' && existing) {
-    await ledgerRequest(pool, transaction)
-      .input('ID', sql.Int, existing.id)
-      .input('EntryDate', sql.Date, params.postingDate)
-      .input('Amount', sql.Decimal(12, 2), params.amount)
-      .input('PayrollMonth', sql.NVarChar(7), params.month)
-      .input('Notes', sql.NVarChar(500), params.notes)
-      .query(`
-        UPDATE dbo.TblEmpLedgerEntry
-        SET EntryDate = @EntryDate,
-            Amount = @Amount,
-            PayrollMonth = @PayrollMonth,
-            Notes = @Notes,
-            UpdatedAt = SYSDATETIME()
-        WHERE ID = @ID AND IsVoided = 0
-      `);
-    return 'updated';
+  if (status === 'willUpdate') {
+    throw new EmployeeLedgerMonthlySalaryError('تغير قيد المرتب بعد المعاينة؛ أعد المعاينة قبل الترحيل');
   }
 
   await ledgerRequest(pool, transaction)
@@ -355,9 +340,22 @@ export async function postMonthlySalaryEntitlements(params: {
   await transaction.begin();
 
   try {
-    for (const emp of employees) {
+    for (const emp of [...employees].sort((a,b)=>a.empId-b.empId)) {
       const notes = buildMonthlySalaryNote(params.month);
       try {
+        // Serialize with the correction route (employee -> plans -> ledger).
+        const locked = await new sql.Request(transaction).input('emp',sql.Int,emp.empId)
+          .input('branch',sql.Int,branchId).query(`
+            SELECT e.EmpID FROM dbo.TblEmp e WITH (UPDLOCK,HOLDLOCK)
+            WHERE e.EmpID=@emp AND EXISTS (
+              SELECT 1 FROM dbo.Location l WHERE l.LegacyBranchId=@branch AND l.TenantId=e.TenantId
+            )
+          `);
+        if (!locked.recordset.length) throw new EmployeeLedgerMonthlySalaryError('الموظف خارج نطاق الفرع');
+        const fresh = await fetchEligibleMonthlyEmployees(pool,branchId,params.month,emp.empId,transaction);
+        if (fresh.length !== 1 || roundMoney(fresh[0].baseSalary) !== roundMoney(emp.baseSalary)) {
+          throw new EmployeeLedgerMonthlySalaryError('تغير استحقاق المرتب بعد المعاينة؛ أعد المعاينة قبل الترحيل');
+        }
         const outcome = await upsertMonthlySalaryLedgerEntry(
           pool,
           {

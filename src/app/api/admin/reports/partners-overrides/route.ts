@@ -5,14 +5,12 @@ import { parseMonthYearParams, validateMonthYear } from '@/lib/reportMonthUtils'
 import { getPool } from '@/lib/db';
 import {
   getPartnersMonthKey,
-  moneyEquals,
   normalizeEmployeeOverride,
   normalizeFieldAdjust,
   PARTNERS_OVERRIDE_PRESET_EMPLOYEES,
   type EmployeeMonthlyOverride,
-  type PartnersFieldAdjust,
 } from '@/lib/reports/partnersEmployeeOverrides';
-import { savePartnersEmployeeOverridesForMonth } from '@/lib/reports/partnersEmployeeOverridesStore';
+import { PartnersOverridesConflictError, partnersOverridesRevision, savePartnersEmployeeOverridesForMonth } from '@/lib/reports/partnersEmployeeOverridesStore';
 import { isActiveBranchContext, requireActiveBranchContext } from '@/lib/branch';
 import { buildPartnersEmployeeControlSheet } from '@/lib/services/partnersReportService';
 
@@ -61,41 +59,12 @@ async function loadEmployeeCatalog(): Promise<Array<{ employeeId: number; employ
   }));
 }
 
-function adjustForSave(
-  raw: unknown,
-  live: number | null | undefined
-): PartnersFieldAdjust | undefined {
-  const rule = normalizeFieldAdjust(raw);
-  if (!rule) return undefined;
-  // Drop no-op static equals live so "من النظام" stays clean after round-trip.
-  if (rule.mode === 'static' && moneyEquals(rule.value, live ?? null)) return undefined;
-  return rule;
-}
-
-function overrideForSave(
-  entry: Record<string, unknown>,
-  live: { shopRevenue: number | null; salaryAndTarget: number; advanceExcess: number } | undefined
-): EmployeeMonthlyOverride | null {
-  const note =
-    entry.note !== undefined && entry.note !== null && String(entry.note).trim() !== ''
-      ? String(entry.note).trim()
-      : undefined;
-
-  const saved: EmployeeMonthlyOverride = {};
-  if (note) saved.note = note;
-
-  const shop = adjustForSave(entry.actualRevenue ?? entry.shopRevenue, live?.shopRevenue ?? null);
-  if (shop) saved.actualRevenue = shop;
-
-  const salary = adjustForSave(entry.salaryAndTarget, live?.salaryAndTarget);
-  if (salary) saved.salaryAndTarget = salary;
-
-  const advance = adjustForSave(entry.advanceExcess, live?.advanceExcess);
-  if (advance) saved.advanceExcess = advance;
-
-  // Accept full normalize path for legacy paidSalaryOrAdvance if somehow sent.
-  const normalized = normalizeEmployeeOverride({ ...saved, paidSalaryOrAdvance: entry.paidSalaryOrAdvance });
-  return normalized;
+function overrideForSave(entry: Record<string, unknown>): EmployeeMonthlyOverride | null {
+  // A static rule remains intentional even when it equals today's live amount.
+  return normalizeEmployeeOverride({
+    ...entry,
+    actualRevenue: entry.actualRevenue ?? entry.shopRevenue,
+  });
 }
 
 /**
@@ -131,9 +100,10 @@ export async function GET(req: NextRequest) {
       branchCode: sheet.branchCode,
       branchName: sheet.branchName,
       employees: sheet.employees,
+      revision: sheet.overridesRevision,
       presetEmployees: PARTNERS_OVERRIDE_PRESET_EMPLOYEES,
       catalog,
-    });
+    }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Unknown error';
     console.error('[api/admin/reports/partners-overrides] GET error:', message);
@@ -163,27 +133,40 @@ export async function PUT(req: NextRequest) {
       return NextResponse.json({ error: 'صيغة البيانات غير صحيحة' }, { status: 400 });
     }
 
+    if (body.branchId !== access.branch.branchId || typeof body.revision !== 'string') {
+      return NextResponse.json({ error: 'الفرع أو نسخة التعديلات اتغيرت — حدّث الصفحة قبل الحفظ' }, { status: 409 });
+    }
     const monthKey = getPartnersMonthKey(year, month);
-    const sheet = await buildPartnersEmployeeControlSheet(year, month, access.branch.branchId);
-    const liveById = new Map(sheet.employees.map((row) => [row.employeeId, row.live]));
 
     const monthOverrides: Record<number, EmployeeMonthlyOverride> = {};
 
+    const seenEmployees = new Set<number>();
     for (const entry of body.entries) {
-      const employeeId = Number(entry.employeeId);
-      if (!Number.isFinite(employeeId) || employeeId <= 0) continue;
-      const saved = overrideForSave(entry, liveById.get(employeeId));
+      const employeeId = Number(entry?.employeeId);
+      if (!entry || !Number.isSafeInteger(employeeId) || employeeId <= 0 || seenEmployees.has(employeeId)) {
+        return NextResponse.json({ error: 'بيانات الموظف غير صحيحة — لم يتم حفظ أي تعديل' }, { status: 400 });
+      }
+      seenEmployees.add(employeeId);
+      const fields = [entry.actualRevenue ?? entry.shopRevenue, entry.salaryAndTarget, entry.advanceExcess];
+      if (fields.some(raw => raw != null && !(raw?.mode === 'live' || (typeof raw === 'number' && Number.isFinite(raw)) || (typeof raw?.value === 'number' && normalizeFieldAdjust(raw))))) {
+        return NextResponse.json({ error: 'قيمة التعديل غير صحيحة — لم يتم حفظ أي تعديل' }, { status: 400 });
+      }
+      const saved = overrideForSave(entry);
       if (saved) monthOverrides[employeeId] = saved;
     }
 
-    await savePartnersEmployeeOverridesForMonth(
+    const committed = await savePartnersEmployeeOverridesForMonth(
       monthKey,
       monthOverrides,
       access.branch.branchId,
-      access.branch.branchCode
+      access.branch.branchCode,
+      body.revision
     );
 
     const refreshed = await buildPartnersEmployeeControlSheet(year, month, access.branch.branchId);
+    if (refreshed.overridesRevision !== partnersOverridesRevision(committed, monthKey)) {
+      throw new PartnersOverridesConflictError();
+    }
 
     return NextResponse.json({
       success: true,
@@ -194,8 +177,12 @@ export async function PUT(req: NextRequest) {
       branchCode: refreshed.branchCode,
       branchName: refreshed.branchName,
       employees: refreshed.employees,
-    });
+      revision: refreshed.overridesRevision,
+    }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (err: unknown) {
+    if (err instanceof PartnersOverridesConflictError) {
+      return NextResponse.json({ error: err.message }, { status: 409 });
+    }
     const message = err instanceof Error ? err.message : 'Unknown error';
     console.error('[api/admin/reports/partners-overrides] PUT error:', message);
     return NextResponse.json({ error: message }, { status: 500 });

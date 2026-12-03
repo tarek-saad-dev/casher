@@ -8,6 +8,7 @@ export default function PartnersRealReportPage() {
       title="تقرير الشهر الحقيقي"
       subtitle="ملخص الأداء المالي الشهري — أرقام النظام بدون تعديل"
       apiPath="/api/admin/reports/partners-real"
+      showSalaryBreakdown
     />
   );
 }
