@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getPool, sql } from '@/lib/db';
-import { requirePageAccess, isAuthResult } from '@/lib/api-auth';
+import { requirePageAccess, requireAdmin, isAuthResult } from '@/lib/api-auth';
 import { requireMasterDataTenantId } from '@/platform/masterData/tenantScope';
 import { getCairoBusinessDate } from '@/lib/businessDate';
 import { retroPayrollEnabledForEmployee } from '@/lib/payroll/retroPayrollRolloutGate';
+import { applyCurrentMonthSalaryCorrection } from '@/lib/payroll/applyCurrentMonthSalaryCorrection';
 
 type Context = { params: Promise<{ id: string }> };
 type PayrollScope = 'global' | 'branch_monthly';
@@ -57,10 +58,10 @@ export async function GET(_request: NextRequest, { params }: Context) {
     const plannedDate = employee.recordset[0].PayrollScopeEffectiveFrom;
     const savedDate = plannedDate instanceof Date ? plannedDate.toISOString().slice(0, 10) : String(plannedDate ?? '').slice(0, 10);
     const effectiveFrom = savedDate > nextMonthStart() ? savedDate : nextMonthStart();
-    const branches = await db.request()
+    const loadBranches = (asOf: string) => db.request()
       .input('empId', sql.Int, empId)
       .input('tenantId', sql.UniqueIdentifier, tenantId)
-      .input('effectiveFrom', sql.Date, effectiveFrom)
+      .input('effectiveFrom', sql.Date, asOf)
       .query(`
         SELECT b.BranchID AS branchId, b.BranchCode AS branchCode, b.BranchName AS branchName,
           CASE WHEN EXISTS (
@@ -87,6 +88,16 @@ export async function GET(_request: NextRequest, { params }: Context) {
         ORDER BY b.BranchName
       `);
     const e = employee.recordset[0];
+    const monthStart = getCairoBusinessDate().slice(0,7) + '-01';
+    const branches = await loadBranches(effectiveFrom);
+    const currentMonthBranches = e.PayrollMethod === 'monthly' && Boolean(e.IsPayrollEnabled) && e.EmploymentType !== 'freelance' && savedDate <= monthStart
+      ? await loadBranches(monthStart) : null;
+    const mapBranches = (rows: Record<string, unknown>[]) => rows.map(b => ({
+      branchId: Number(b.branchId), branchCode: String(b.branchCode), branchName: String(b.branchName),
+      isAssigned: Boolean(b.isAssigned), enabled: b.payType === 'monthly' && Number(b.monthlySalary) > 0,
+      monthlySalary: b.payType === 'monthly' && b.monthlySalary != null ? Number(b.monthlySalary) : null,
+      planEffectiveFrom: b.planEffectiveFrom,
+    }));
     const schema = await db.request().query(`
       SELECT
         COL_LENGTH(N'dbo.TblEmpDailyPayroll', N'SupersededByPayrollRevisionID') AS DailyRevisionColumn,
@@ -145,16 +156,8 @@ export async function GET(_request: NextRequest, { params }: Context) {
       effectiveFrom,
       retroactive: { schemaReady: retroSchemaReady, enabledForEmployee: retroEnabledForEmployee },
       latestRevision,
-      branches: branches.recordset.map((b: Record<string, unknown>) => ({
-        branchId: Number(b.branchId),
-        branchCode: String(b.branchCode),
-        branchName: String(b.branchName),
-        isAssigned: Boolean(b.isAssigned),
-        enabled: b.payType === 'monthly' && Number(b.monthlySalary) > 0,
-        monthlySalary: b.payType === 'monthly' && b.monthlySalary != null
-          ? Number(b.monthlySalary) : null,
-        planEffectiveFrom: b.planEffectiveFrom,
-      })),
+      branches: mapBranches(branches.recordset),
+      currentMonthBranches: currentMonthBranches ? mapBranches(currentMonthBranches.recordset) : null,
     });
   } catch (err) {
     console.error('[branch-compensation GET]', err);
@@ -163,7 +166,7 @@ export async function GET(_request: NextRequest, { params }: Context) {
 }
 
 /**
- * All changes are effective on a future month boundary, never retroactively.
+ * Future agreements use existing versioning; existing monthly employees may correct the current month only.
  * We version branch plans; historical payroll and ledger rows remain untouched.
  */
 export async function PUT(request: NextRequest, { params }: Context) {
@@ -176,10 +179,24 @@ export async function PUT(request: NextRequest, { params }: Context) {
       effectiveFrom?: string;
       branches?: BranchInput[];
       globalMonthlySalary?: number;
+      currentMonthOnly?: boolean;
+      expectedBranches?: {branchId:number; monthlySalary:number}[];
     };
     if (body.mode !== 'global' && body.mode !== 'branch_monthly') return error('اختر نظام المرتب');
-    if (!isMonthStart(body.effectiveFrom) || body.effectiveFrom < nextMonthStart()) {
-      return error('تاريخ بدء المرتب لازم يكون أول يوم في شهر قادم');
+    const today = getCairoBusinessDate();
+    const currentMonth = body.effectiveFrom === today.slice(0,7) + '-01';
+    if (!isMonthStart(body.effectiveFrom) || (!currentMonth && body.effectiveFrom < nextMonthStart()) ||
+        (currentMonth !== (body.currentMonthOnly === true))) {
+      return error('اختر أول يوم من الشهر الجاري للتصحيح أو أول يوم من شهر قادم لاتفاقية جديدة');
+    }
+    if (currentMonth) {
+      if (!Array.isArray(body.expectedBranches) || body.expectedBranches.some(b=>!b || !Number.isSafeInteger(b.branchId) ||
+        !Number.isFinite(b.monthlySalary)) || new Set(body.expectedBranches.map(b=>b.branchId)).size !== body.expectedBranches.length) {
+        return error('أعد فتح نموذج المرتب لمراجعة القيم الحالية');
+      }
+      const admin = await requireAdmin();
+      if (!isAuthResult(admin)) return admin;
+      if (admin.tenantId !== tenantId || admin.userId !== userId) return error('غير مصرح',403);
     }
     const requested = Array.isArray(body.branches) ? body.branches : [];
     if (requested.some((b) => !Number.isSafeInteger(b.branchId) || b.branchId <= 0 ||
@@ -205,7 +222,13 @@ export async function PUT(request: NextRequest, { params }: Context) {
         `);
       if (!empResult.recordset.length) throw new Error('الموظف غير موجود');
       const employee = empResult.recordset[0];
-      if (body.mode === 'global' && employee.PayrollScope !== 'branch_monthly') {
+      if (currentMonth && (employee.PayrollMethod !== 'monthly' ||
+          employee.EmploymentType === 'freelance' || !Boolean(employee.IsPayrollEnabled) ||
+          body.mode !== (employee.PayrollScope || 'global') ||
+          (employee.PayrollScopeEffectiveFrom && new Date(employee.PayrollScopeEffectiveFrom).toISOString().slice(0,10) > body.effectiveFrom))) {
+        throw new Error('تصحيح الشهر الجاري متاح فقط لنفس نظام القبض الشهري الساري من بداية الشهر');
+      }
+      if (!currentMonth && body.mode === 'global' && employee.PayrollScope !== 'branch_monthly') {
         throw new Error('الموظف بالفعل على نظام المرتب العام؛ لا توجد اتفاقية VIP لإيقافها');
       }
 
@@ -263,6 +286,24 @@ export async function PUT(request: NextRequest, { params }: Context) {
         const homeBranchId = Number(home.recordset[0]?.BranchID);
         if (!validIds.has(homeBranchId)) throw new Error('لازم تعيين فرع رئيسي للموظف قبل الرجوع للراتب العام');
         enabled = [{ branchId: homeBranchId, monthlySalary: amount, enabled: true }];
+      }
+
+      if (currentMonth) {
+        const assignments = await new sql.Request(tx).input('empId',sql.Int,empId)
+          .input('from',sql.Date,body.effectiveFrom).query(`
+            SELECT DISTINCT BranchID FROM dbo.TblEmpBranchAssignment WITH (UPDLOCK,HOLDLOCK)
+            WHERE EmpID=@empId AND IsActive=1 AND EffectiveFrom<=@from
+              AND (EffectiveTo IS NULL OR EffectiveTo>=EOMONTH(@from))
+          `);
+        const assigned = new Set(assignments.recordset.map((b: {BranchID:number})=>Number(b.BranchID)));
+        if (enabled.some(b=>!assigned.has(b.branchId))) throw new Error('يلزم تعيين الموظف على الفرع طوال الشهر');
+        const result = await applyCurrentMonthSalaryCorrection({
+          tx, empId, userId, today, effectiveFrom: body.effectiveFrom, scope: body.mode,
+          branches: enabled, allowedBranchIds: validIds, expectedBranches: body.expectedBranches!,
+        });
+        await tx.commit();
+        return NextResponse.json({ success:true, mode:body.mode, effectiveFrom:body.effectiveFrom,
+          currentMonthOnly:true, ...result });
       }
 
       const posted = await new sql.Request(tx).input('empId', sql.Int, empId)

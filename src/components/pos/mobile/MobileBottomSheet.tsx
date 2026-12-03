@@ -30,10 +30,11 @@ export default function MobileBottomSheet({
 
   useEffect(() => {
     if (!open) return;
+    const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     window.addEventListener('keydown', handleEscape);
     return () => {
-      document.body.style.overflow = '';
+      document.body.style.overflow = previousOverflow;
       window.removeEventListener('keydown', handleEscape);
     };
   }, [open, handleEscape]);
@@ -54,7 +55,8 @@ export default function MobileBottomSheet({
         aria-label={title}
         className={cn(
           'absolute inset-x-0 bottom-0 flex flex-col rounded-t-2xl border border-border bg-surface shadow-2xl',
-          'max-h-[92svh] pb-[env(safe-area-inset-bottom)]',
+          'max-h-[min(92dvh,calc(100dvh-var(--app-safe-area-top)-0.5rem))]',
+          !footer && 'pb-[env(safe-area-inset-bottom,0px)]',
           className,
         )}
       >
@@ -78,7 +80,7 @@ export default function MobileBottomSheet({
         </div>
 
         {footer ? (
-          <div className="shrink-0 border-t border-border bg-surface px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <div className="shrink-0 border-t border-border bg-surface px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))]">
             {footer}
           </div>
         ) : null}

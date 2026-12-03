@@ -151,6 +151,17 @@ jobs:
         if: ${{ contains(fromJSON(needs.detect.outputs.groups), 'payroll') }}
         run: npx tsx --tsconfig tsconfig.json -e "import('@/lib/businessDate').then(m => { if (typeof m.getCairoBusinessDate !== 'function') process.exit(1) })"
 
+      # Financial state regressions are mandatory on every PR, even if the
+      # change classifier sees only unrelated application or deploy files.
+      - name: Partner financial override durability regression
+        run: >
+          npx vitest run
+          src/lib/__tests__/partnersEmployeeOverrides.test.ts
+          src/lib/__tests__/partnersEmployeeOverridesStore.test.ts
+          src/lib/__tests__/partnersEmployeeOverridesRoute.test.ts
+          src/lib/__tests__/partnersReport.test.ts
+          --reporter=default
+
       - name: Deploy script shell syntax
         run: bash -n deploy/deploy-casher
 

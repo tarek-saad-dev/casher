@@ -56,7 +56,7 @@ export default function AuthLayout({ children }: AuthLayoutProps) {
 
   if (isLoginPage || isEmployeePortal || isPublicBookingPage || isPublicDrvoPage || isSelfServiceSetup) {
     return (
-      <div className="flex-1 flex flex-col min-h-0">
+      <div className={isEmployeePortal ? 'flex-1 flex flex-col min-h-0' : 'app-safe-bottom flex-1 flex flex-col min-h-0'}>
         {children}
       </div>
     );

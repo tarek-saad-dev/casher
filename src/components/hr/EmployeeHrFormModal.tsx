@@ -253,7 +253,9 @@ export default function EmployeeHrFormModal({
     form.isPayrollEnabled &&
     form.employmentType !== 'freelance',
   );
-  const compensationChanged = Boolean(
+  const currentMonthOnly = mode === 'edit' && Boolean(compDetails?.currentMonthBranches) &&
+    compScope === compDetails?.employee.scope && compDate === cairoToday.slice(0,7) + '-01';
+  const compensationChanged = currentMonthOnly || Boolean(
     mode === 'edit' && compDetails && (
       compScope !== compDetails.employee.scope ||
       (isVipScope && (
@@ -263,7 +265,7 @@ export default function EmployeeHrFormModal({
       ))
     ),
   );
-  const isRetroVip = mode === 'edit' && isVipScope &&
+  const isRetroVip = !currentMonthOnly && mode === 'edit' && isVipScope &&
     compDetails?.employee.scope === 'global' &&
     compDate.slice(0, 7) === cairoToday.slice(0, 7) && compDate <= cairoToday;
   const compensationError = (() => {
@@ -282,7 +284,7 @@ export default function EmployeeHrFormModal({
     }
     if (compensationChanged && !isRetroVip) {
       if (!/^\d{4}-(0[1-9]|1[0-2])-01$/.test(compDate) ||
-        compDate < compDetails.effectiveFrom) {
+        (!currentMonthOnly && compDate < compDetails.effectiveFrom)) {
         return 'تاريخ سريان المرتب لازم يكون أول يوم من شهر قادم';
       }
       if (!isVipScope && (!(Number(compGlobalSalary) > 0) ||
@@ -299,12 +301,29 @@ export default function EmployeeHrFormModal({
   );
   const hasOtherUnsavedChanges = mode === 'edit' && initialForm !== null &&
     JSON.stringify(form) !== JSON.stringify(initialForm);
-  const canSubmit = validation.ok && !compensationError && !isRetroVip && !saving && !loadingProfile &&
+  const canSubmit = (currentMonthOnly ? !hasOtherUnsavedChanges : validation.ok) &&
+    !compensationError && !isRetroVip && !saving && !loadingProfile &&
     (mode === 'create' || compDetails !== null);
   const canSubmitRetro = isRetroVip && !saving && !loadingProfile && !hasOtherUnsavedChanges &&
     Boolean(retroAction?.canApprove || retroAction?.canReview) && !retroAction?.busy;
 
+  const onCompDateChange = (value: string) => {
+    const start = cairoToday.slice(0,7) + '-01';
+    if (compDetails && (value === start) !== (compDate === start)) {
+      const source = value === start ? compDetails.currentMonthBranches : compDetails.branches;
+      if (source) {
+        setCompBranches(source);
+        setCompGlobalSalary(String(source.find(b=>b.isAssigned && b.enabled)?.monthlySalary ?? ''));
+      }
+    }
+    setCompDate(value);
+  };
   const onCompScopeChange = (scope: CompensationMode) => {
+    if (scope !== compScope && currentMonthOnly && compDetails) {
+      setCompBranches(compDetails.branches);
+      setCompGlobalSalary(String(compDetails.branches.find(b=>b.isAssigned && b.enabled)?.monthlySalary ?? ''));
+      setCompDate(compDetails.effectiveFrom);
+    }
     if (scope === 'branch_monthly' && compDetails?.employee.scope === 'global') {
       // Never default a new financial agreement to a date in the past.
       setCompDate(firstDayOfNextMonth(cairoToday));
@@ -356,7 +375,7 @@ export default function EmployeeHrFormModal({
       return;
     }
     const v = validation;
-    if (!v.ok) {
+    if (!currentMonthOnly && !v.ok) {
       setError(v.error ?? 'تحقق من البيانات');
       return;
     }
@@ -365,6 +384,24 @@ export default function EmployeeHrFormModal({
     setError('');
     let employeeDetailsSaved = false;
     try {
+      if (currentMonthOnly) {
+        if (!employee || hasOtherUnsavedChanges) throw new Error('احفظ تعديلات بيانات الموظف الأخرى بشكل منفصل');
+        const res = await fetch(`/api/admin/employees/${employee.EmpID}/compensation`, {
+          method:'PUT', headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({
+            mode:compScope, effectiveFrom:compDate, currentMonthOnly:true,
+            expectedBranches:(compDetails?.currentMonthBranches ?? []).filter(b=>b.enabled)
+              .map(b=>({branchId:b.branchId,monthlySalary:Number(b.monthlySalary)})),
+            globalMonthlySalary:Number(compGlobalSalary),
+            branches:compBranches.map(b=>({branchId:b.branchId,enabled:b.enabled,monthlySalary:Number(b.monthlySalary)||0})),
+          }),
+        });
+        const data=await res.json();
+        if (!res.ok) throw new Error(data.error || 'تعذر تصحيح راتب الشهر');
+        onSaved(`تم تصحيح راتب الشهر إلى ${Number(data.total).toLocaleString('en-US')} ج.م`);
+        onOpenChange(false);
+        return;
+      }
       const includeSchedule =
         mode === 'create'
           ? form.employmentType !== 'freelance'
@@ -740,7 +777,7 @@ export default function EmployeeHrFormModal({
                 branches={compBranches}
                 onBranchChange={patchCompBranch}
                 effectiveFrom={compDate}
-                onEffectiveFromChange={setCompDate}
+                onEffectiveFromChange={onCompDateChange}
                 globalSalary={compGlobalSalary}
                 onGlobalSalaryChange={setCompGlobalSalary}
                 vipEligible={vipEligible}
@@ -760,13 +797,13 @@ export default function EmployeeHrFormModal({
                   }}
                 />
               )}
-              {isRetroVip && hasOtherUnsavedChanges && (
+              {(isRetroVip || currentMonthOnly) && hasOtherUnsavedChanges && (
                 <p role="alert" className="rounded-lg border border-warning/30 bg-warning-soft p-3 text-xs text-warning">
                   فيه تعديلات أخرى على بيانات الموظف غير محفوظة. احفظها أو ارجعها قبل اعتماد تسوية مالية،
                   عشان ما يحصلش فقدان صامت لأي تعديل.
                 </p>
               )}
-              {compScope === 'global' && !isPersistedVip && (
+              {compScope === 'global' && !isPersistedVip && !currentMonthOnly && (
                 <div className="space-y-4">
             <div className="space-y-2">
               <Label>طريقة المحاسبة *</Label>
@@ -1122,7 +1159,7 @@ export default function EmployeeHrFormModal({
               ) : (
                 <>
                   <CheckCircle2 className="w-4 h-4" />
-                  حفظ التعديلات
+                  {currentMonthOnly ? 'تصحيح راتب الشهر فقط' : 'حفظ التعديلات'}
                 </>
               )}
             </Button>

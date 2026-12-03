@@ -2,7 +2,7 @@
 
 import { useMemo } from 'react';
 import MonthlyFinancialEquations from '@/components/reports/MonthlyFinancialEquations';
-import { calculateMonthlyFinancialEquations } from '@/lib/reports/monthlyFinancialEquations';
+import { calculateMonthlyFinancialEquations, getPartnersManagementFeePercent } from '@/lib/reports/monthlyFinancialEquations';
 import type { PartnersMonthlyReportResponse } from '@/lib/types/partners-report';
 import { calcRemainingAfterEmployees } from './PartnersEmployeeFlowSection';
 import { calcOperatingNet } from './PartnersOperatingNetFlowSection';
@@ -61,14 +61,16 @@ export default function PartnersFinalSettlementSection({
     return null;
   }
 
+  const feePercent = getPartnersManagementFeePercent(year, month);
+
   return (
     <MonthlyFinancialEquations
       result={result}
       title="التسوية والتوزيع النهائي للشركاء"
       subtitle={
         classifiedOperatingNet != null
-          ? 'خصم نسبة إدارة 5% من صافي الربح النظيف ثم التوزيع على الشركاء'
-          : 'خصم نسبة إدارة 5% من صافي التشغيل ثم التوزيع على الشركاء'
+          ? `خصم نسبة إدارة ${feePercent}% من صافي الربح النظيف ثم التوزيع على الشركاء`
+          : `خصم نسبة إدارة ${feePercent}% من صافي التشغيل ثم التوزيع على الشركاء`
       }
       baseAmountLabel={
         classifiedOperatingNet != null ? 'صافي الربح النظيف' : 'صافي التشغيل المستخدم كبداية'
