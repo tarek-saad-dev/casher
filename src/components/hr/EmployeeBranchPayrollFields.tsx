@@ -210,7 +210,7 @@ export default function EmployeeBranchPayrollFields({
               مش هيحصل صرف من الخزنة أو تعديل للشهور الأخرى.
             </p>
           ) : isRetro ? (
-            <p className="text-xs leading-relaxed text-amber-500">
+            <p className="text-xs leading-relaxed text-warning">
               تعديل بأثر رجعي داخل الشهر الجاري: هتظهر معاينة الأثر المالي قبل اعتماد الاتفاقية.
             </p>
           ) : isVip ? (
