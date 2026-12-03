@@ -23,9 +23,11 @@ interface QuickCustomerModalProps {
   onClose: () => void;
   onCreated: (customer: Customer) => void;
   initialQuery?: string;
+  initialName?: string;
+  decemberRegistrationCode?: string;
 }
 
-export default function QuickCustomerModal({ open, onClose, onCreated, initialQuery }: QuickCustomerModalProps) {
+export default function QuickCustomerModal({ open, onClose, onCreated, initialQuery, initialName, decemberRegistrationCode }: QuickCustomerModalProps) {
   const [name,      setName]      = useState('');
   const [mobile,    setMobile]    = useState('');
   const [birthDate, setBirthDate] = useState('');
@@ -44,7 +46,7 @@ export default function QuickCustomerModal({ open, onClose, onCreated, initialQu
     if (!open) return;
     const q = initialQuery?.trim() ?? '';
     const looksLikePhone = q.length >= 6 && /^[0-9+\s-]+$/.test(q);
-    setName(looksLikePhone ? '' : q);
+    setName(initialName??(looksLikePhone ? '' : q));
     setMobile(looksLikePhone ? q : '');
     setBirthDate('');
     setAddress('');
@@ -55,7 +57,7 @@ export default function QuickCustomerModal({ open, onClose, onCreated, initialQu
     setSourceErrors({});
     setConfirmedWhatsAppOffers(false);
     setError('');
-  }, [open, initialQuery]);
+  }, [open, initialQuery, initialName]);
 
   async function handleSave() {
     if (!name.trim()) { setError('الاسم مطلوب'); return; }
@@ -78,6 +80,7 @@ export default function QuickCustomerModal({ open, onClose, onCreated, initialQu
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          ...(decemberRegistrationCode?{decemberRegistrationCode}:{}),
           name: name.trim(),
           mobile: mobile.trim() || null,
           birthDate: birthDate || null,
@@ -138,6 +141,7 @@ export default function QuickCustomerModal({ open, onClose, onCreated, initialQu
               <Input
                 placeholder="01xxxxxxxxx"
                 value={mobile}
+                readOnly={!!decemberRegistrationCode}
                 onChange={(e) => { setMobile(e.target.value); setConfirmedWhatsAppOffers(false); }}
                 dir="ltr"
                 className="text-left"

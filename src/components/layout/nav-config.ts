@@ -153,7 +153,6 @@ export const NAV_SECTIONS: NavSection[] = [
     icon: UsersRound,
     items: [
       { href: '/admin/reports/partners',      label: 'تقرير الشركاء',        icon: UsersRound },
-      { href: '/admin/reports/partners-real', label: 'تقرير الشهر الحقيقي', icon: FileBarChart },
       { href: '/admin/partners',              label: 'إدارة الشركاء',         icon: Building2  },
     ],
   },
