@@ -44,7 +44,7 @@ export default function TenantBillingClient() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);
-  const reload = useCallback(() => {setData(null);setError(null);setLoading(true);setAttempt(n=>n+1);},[]);
+  const reload = useCallback(() => {setError(null);setLoading(true);setAttempt(n=>n+1);},[]);
   useEffect(() => {
     const controller = new AbortController();
     platformFetch<BillingPayload>('/api/tenant/billing', {signal:controller.signal})
@@ -65,7 +65,7 @@ export default function TenantBillingClient() {
       <div><Link href="/admin/tenant" className="text-xs font-bold text-muted-foreground hover:underline">إعدادات المنشأة</Link>
         <h1 className="mt-2 text-2xl font-black sm:text-3xl">الاشتراك والتكلفة</h1>
         <p className="mt-2 text-sm leading-7 text-muted-foreground">تابع حالة اشتراكك، تطبيقاتك الشغالة، واختياراتك للمرحلة الجاية.</p></div>
-      <button type="button" disabled={loading} onClick={reload} className={button+' disabled:opacity-50'}><RefreshCw className="h-4 w-4"/> تحديث البيانات</button>
+      <button type="button" disabled={loading} onClick={reload} className={button+' disabled:opacity-50'}><RefreshCw className="h-4 w-4"/> تحديث حالة الاشتراك</button>
     </header>
     {error && <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-destructive/30 bg-destructive-soft p-4 text-sm text-destructive">
       <AlertCircle className="h-5 w-5 shrink-0"/> <span className="min-w-0 flex-1">{error}</span>
@@ -78,6 +78,7 @@ export default function TenantBillingClient() {
           <h2 className="text-sm font-bold text-brand">حالة الاشتراك الفعلية</h2>
           <span className={'inline-flex items-center gap-1 rounded-lg px-3 py-1 text-xs font-bold '+(view.tone==='allowed'?'bg-success-soft text-success':view.tone==='warning'?'bg-warning-soft text-warning':'bg-destructive-soft text-destructive')}><ShieldCheck className="h-4 w-4"/>{data.access.allowed?'الوصول متاح':'الوصول غير متاح'}</span>
         </div>
+        {(loading||error)&&<p role="status" className="mt-3 rounded-lg bg-warning-soft p-2 text-xs text-warning">بيانات آخر تقييم؛ الحالة الحالية لم يتم التحقق منها بعد.</p>}
         <p className="mt-3 text-2xl font-black">{view.title}</p>
         {view.remainingDays!==null&&<p className="mt-2 text-sm font-bold">{view.remainingDays===0?'مفيش أيام متبقية':view.remainingDays+' يوم متبقي'}</p>}
         {view.trialProgress!==null&&<div role="progressbar" aria-label="المدة المنقضية من التجربة" aria-valuemin={0} aria-valuemax={100} aria-valuenow={view.trialProgress} className="mt-4 h-2 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary" style={{width:view.trialProgress+'%'}}/></div>}
@@ -95,7 +96,7 @@ export default function TenantBillingClient() {
           <span className="rounded-lg bg-muted px-3 py-1 text-sm font-bold">{data.installedApps.length} تطبيق</span></div>
         <p className="mt-2 text-sm leading-7 text-muted-foreground">دي التطبيقات المثبتة فعليًا في حسابك، وليست اختيارات مسودة أو رسومًا مستحقة.</p>
         {data.installedApps.length?<div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{data.installedApps.map(code=><div key={code} className="flex items-center gap-2 rounded-xl border border-border p-3 text-sm font-bold"><CheckCircle2 className="h-4 w-4 shrink-0 text-brand"/>{appManagerLabel(code)}</div>)}</div>:<p className="mt-3 text-sm text-muted-foreground">لا توجد تطبيقات مثبتة.</p>}
-        {view.mayManageApps&&!data.protectedTenant?<Link href="/admin/apps" className={button+' mt-4'}>إدارة تطبيقاتي <ArrowLeft className="h-4 w-4"/></Link>:<p className="mt-4 text-sm text-muted-foreground">{data.protectedTenant?'إدارة تطبيقات الحساب الأساسي تتم بواسطة المنصة.':'إدارة التطبيقات التشغيلية تتطلب وصولًا ساريًا.'}</p>}
+        {view.mayManageApps&&!data.protectedTenant&&!loading&&!error?<Link href="/admin/apps" className={button+' mt-4'}>إدارة تطبيقاتي <ArrowLeft className="h-4 w-4"/></Link>:<p className="mt-4 text-sm text-muted-foreground">{data.protectedTenant?'إدارة تطبيقات الحساب الأساسي تتم بواسطة المنصة.':'إدارة التطبيقات التشغيلية تتطلب وصولًا ساريًا.'}</p>}
       </section>
       <section className={panel}><h2 className="text-lg font-black">التكلفة والتجديد</h2><p className="mt-2 text-sm leading-7 text-muted-foreground">التسعير حسب التطبيقات والفروع ما زال قيد الاعتماد. لا يوجد مبلغ جديد معتمد أو دفع إلكتروني أو تجديد تلقائي من هذه الصفحة. تقدر تجهز اختياراتك وتطلب مراجعة السعر.</p></section>
       <ModularDraftClient />
