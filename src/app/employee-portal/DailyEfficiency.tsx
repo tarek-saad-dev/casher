@@ -1,11 +1,12 @@
 'use client';
-import {useMemo,useState} from 'react';
-import type {EmpLedgerEntryRow} from '@/lib/types/employee-ledger';
+import React, {useMemo,useState} from 'react';
+import { EMP_LEDGER_TARGET_CREDIT_REASONS, type EmpLedgerEntryRow } from '@/lib/types/employee-ledger';
+import { isEmployeeMonthCarryover } from '@/lib/hr/employeeMonthCarryover';
 import type {PortalAttendance} from '@/lib/employee-portal/attendance';
 
 const money=(n:number)=>new Intl.NumberFormat('ar-EG',{maximumFractionDigits:2}).format(n)+' ج.م';
 type Props={month:string;today:string;entries:EmpLedgerEntryRow[];attendance:PortalAttendance[]};
-type Group={label:string;amount:number;reasons:string[]};
+type Group={label:string;amount:number;reasons:readonly string[];carryover?:boolean};
 
 export default function DailyEfficiency({month,today,entries,attendance}:Props){
  const days=useMemo(()=>{const [y,m]=month.split('-').map(Number);return Array.from({length:new Date(Date.UTC(y,m,0)).getUTCDate()},(_,i)=>month+'-'+String(i+1).padStart(2,'0'));},[month]);
@@ -15,18 +16,22 @@ export default function DailyEfficiency({month,today,entries,attendance}:Props){
  const daily=entries.filter(e=>e.entryDate===selectedDay);
  const attendanceToday=attendance.filter(a=>a.day===selectedDay);
  const dateLabel=new Intl.DateTimeFormat('ar-EG',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'}).format(new Date(selectedDay+'T12:00:00Z'));
- const total=(reasons:string[],dir:'credit'|'debit')=>daily.filter(e=>e.entryDirection===dir&&reasons.includes(e.entryReason)).reduce((s,e)=>s+e.amount,0);
+ const total=(reasons:readonly string[],dir:'credit'|'debit')=>daily.filter(e=>e.entryDirection===dir&&reasons.includes(e.entryReason)).reduce((s,e)=>s+e.amount,0);
  const salary=total(['hourly_wage','monthly_salary'],'credit');
- const target=total(['target','commission'],'credit');
+ const target=total(EMP_LEDGER_TARGET_CREDIT_REASONS,'credit');
  const tips=total(['tip','employee_funding'],'credit');
  const advances=total(['advance'],'debit');
- const deductions=total(['deduction','settlement','adjustment'],'debit');
- const income=salary+target+tips,outgo=advances+deductions,net=income-outgo;
- const incomeGroups:Group[]=[{label:'الأساسي',amount:salary,reasons:['hourly_wage','monthly_salary']},{label:'التارجت',amount:target,reasons:['target','commission']},{label:'إيراد / Tips',amount:tips,reasons:['tip','employee_funding']}];
+ const carryIn=daily.filter(e=>isEmployeeMonthCarryover(e)&&e.entryDirection==='credit').reduce((s,e)=>s+e.amount,0);
+ const carryOut=daily.filter(e=>isEmployeeMonthCarryover(e)&&e.entryDirection==='debit').reduce((s,e)=>s+e.amount,0);
+ const deductions=total(['deduction','settlement','adjustment'],'debit')-carryOut;
+ const income=salary+target+tips+carryIn,outgo=advances+deductions+carryOut,net=income-outgo;
+ const incomeGroups:Group[]=[{label:'الأساسي',amount:salary,reasons:['hourly_wage','monthly_salary']},{label:'التارجت',amount:target,reasons:EMP_LEDGER_TARGET_CREDIT_REASONS},{label:'إيراد / Tips',amount:tips,reasons:['tip','employee_funding']}];
  const expenseGroups:Group[]=[{label:'السلف',amount:advances,reasons:['advance']},{label:'الخصومات',amount:deductions,reasons:['deduction','settlement','adjustment']}];
+ if(carryIn>0) incomeGroups.push({label:'رصيد مرحّل وارد',amount:carryIn,reasons:['settlement'],carryover:true});
+ if(carryOut>0) expenseGroups.push({label:'رصيد مرحّل صادر',amount:carryOut,reasons:['settlement'],carryover:true});
  const worked=attendanceToday.length>0&&attendanceToday.every(a=>a.workedMinutes!==null)
   ?attendanceToday.reduce((sum,a)=>sum+(a.workedMinutes||0),0):null;
- const entriesFor=(g:Group,dir:'credit'|'debit')=>daily.filter(e=>e.entryDirection===dir&&g.reasons.includes(e.entryReason));
+ const entriesFor=(g:Group,dir:'credit'|'debit')=>daily.filter(e=>e.entryDirection===dir&&g.reasons.includes(e.entryReason)&&isEmployeeMonthCarryover(e)===Boolean(g.carryover));
  const groupUI=(g:Group,dir:'credit'|'debit')=>{
   const rows=entriesFor(g,dir);
   return <details key={g.label} className="group border-t border-border first:border-t-0">

@@ -3,6 +3,8 @@ import { redirect } from 'next/navigation';
 import { getPool } from '@/lib/db';
 import { getEmployeePortalIdentity } from '@/lib/employee-portal/auth';
 import { getEmployeeLedgerEntries } from '@/lib/services/employeeLedgerService';
+import { isEmployeeMonthCarryover } from '@/lib/hr/employeeMonthCarryover';
+import { EMP_LEDGER_TARGET_CREDIT_REASONS } from '@/lib/types/employee-ledger';
 import EmployeePortalLogin from './portal-login';
 import EmployeeDailyChart from './EmployeeDailyChart';
 import DailyEfficiency from './DailyEfficiency';
@@ -38,14 +40,16 @@ export default async function EmployeePortalPage({
       return [];
     }),
   ]);
-  const sum = (reasons: string[], direction: string) => ledger.entries
+  const sum = (reasons: readonly string[], direction: string) => ledger.entries
     .filter(e => reasons.includes(e.entryReason) && e.entryDirection === direction)
     .reduce((total, e) => total + e.amount, 0);
   const salary = sum(['hourly_wage', 'monthly_salary'], 'credit');
-  const bonuses = sum(['target', 'commission', 'bonus'], 'credit');
+  const bonuses = sum(EMP_LEDGER_TARGET_CREDIT_REASONS, 'credit');
   const revenueTips = sum(['tip', 'employee_funding'], 'credit');
   const advances = sum(['advance'], 'debit');
-  const deductions = sum(['deduction', 'settlement', 'adjustment'], 'debit');
+  const carried = (direction: 'credit' | 'debit') => ledger.entries.filter(e=>isEmployeeMonthCarryover(e)&&e.entryDirection===direction).reduce((n,e)=>n+e.amount,0);
+  const carryIn=carried('credit'), carryOut=carried('debit');
+  const deductions = sum(['deduction', 'settlement', 'adjustment'], 'debit') - carryOut;
   const payouts = sum(['payout'], 'debit');
   return (
     <EmployeePortalShell>
@@ -89,10 +93,15 @@ export default async function EmployeePortalPage({
               </div>
             ))}
           </div>
+          {(carryIn>0||carryOut>0)&&<div className="grid grid-cols-2 gap-2 md:gap-3">
+            {[['رصيد مرحّل وارد',carryIn],['رصيد مرحّل صادر',carryOut]].map(([label,value])=><div key={String(label)} className="rounded-2xl border border-border bg-card p-4">
+              <p className="text-xs text-muted-foreground">{label}</p><p className="mt-2 text-xl font-bold tabular-nums">{money(Number(value))}</p>
+            </div>)}
+          </div>}
           <div className="rounded-3xl border border-warning/40 bg-brand-soft p-6 md:p-9">
             <p className="text-sm font-semibold text-warning">الرصيد الحالي للشهر</p>
             <p className="mt-3 text-4xl font-extrabold tracking-tight text-foreground md:text-5xl" dir="auto">{money(ledger.balance)}</p>
-            <p className="mt-3 text-sm text-muted-foreground">المتبقي من مستحقاتك بعد السلف والخصومات والمبالغ المصروفة خلال الشهر</p>
+            <p className="mt-3 text-sm text-muted-foreground">المتبقي من مستحقاتك بعد السلف والخصومات والمبالغ المصروفة والترحيلات خلال الشهر</p>
           </div>
           {month < current && (
           <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-card p-5">

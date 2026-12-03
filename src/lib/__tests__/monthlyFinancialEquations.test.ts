@@ -4,6 +4,7 @@ import {
   calculatePartnerProfitShares,
   calculatePartnersManagementFee,
   PARTNERS_MANAGEMENT_FEE_PERCENT,
+  getPartnersManagementFeePercent,
 } from '@/lib/reports/monthlyFinancialEquations';
 import { PARTNERS } from '@/lib/types/monthly-report';
 
@@ -108,5 +109,50 @@ describe('calculateMonthlyFinancialEquations', () => {
     expect(result.finalDistributableAmount).toBe(-15000);
     expect(result.partnerShares.every((partner) => partner.profitShare < 0)).toBe(true);
     expect(PARTNERS.reduce((sum, partner) => sum + partner.percentage, 0)).toBeCloseTo(100, 4);
+  });
+});
+
+describe('effective-dated partners management fee', () => {
+  it.each([
+    [2025, 12, 5],
+    [2026, 11, 5],
+    [2026, 12, 10],
+    [2027, 1, 10],
+    [2027, 12, 10],
+  ])('applies the report period %i-%i at %i%% before distribution', (year, month, percent) => {
+    expect(getPartnersManagementFeePercent(year, month)).toBe(percent);
+    const result = calculateMonthlyFinancialEquations({
+      year, month, baseAmount: 100000, mode: 'partners', partners: PARTNERS,
+    });
+    expect(result.managementFeePercent).toBe(percent);
+    expect(result.managementFeeAmount).toBe(1000 * percent);
+    expect(result.finalDistributableAmount).toBe(100000 - 1000 * percent);
+    expect(result.totalPartnerShares).toBeCloseTo(result.finalDistributableAmount, 2);
+  });
+
+  it.each([0, -15000])('does not deduct a fee from December 2026 base %i', (baseAmount) => {
+    const result = calculateMonthlyFinancialEquations({
+      year: 2026, month: 12, baseAmount, mode: 'partners', partners: PARTNERS,
+    });
+    expect(result.managementFeePercent).toBe(0);
+    expect(result.managementFeeAmount).toBe(0);
+    expect(result.finalDistributableAmount).toBe(baseAmount);
+  });
+
+  it('does not change monthly-mode distribution after the cutoff', () => {
+    const result = calculateMonthlyFinancialEquations({
+      year: 2026, month: 12, baseAmount: 100000, mode: 'monthly', partners: PARTNERS,
+    });
+    expect(result.managementFeePercent).toBe(0);
+    expect(result.managementFeeAmount).toBe(0);
+    expect(result.finalDistributableAmount).toBe(100000);
+  });
+
+  it('rounds the new fee to currency precision', () => {
+    const result = calculateMonthlyFinancialEquations({
+      year: 2026, month: 12, baseAmount: 1234.56, mode: 'partners', partners: PARTNERS,
+    });
+    expect(result.managementFeeAmount).toBe(123.46);
+    expect(result.finalDistributableAmount).toBe(1111.10);
   });
 });

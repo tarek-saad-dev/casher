@@ -17,7 +17,7 @@ export default function TopNavPortal() {
     <div
       style={{
         position: 'fixed',
-        top: 84,
+        top: 'calc(84px + var(--app-safe-area-top))',
         left: 0,
         right: 215,      // sidebar width
         zIndex: 9999,
