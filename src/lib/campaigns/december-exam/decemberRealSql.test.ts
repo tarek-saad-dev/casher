@@ -7,6 +7,8 @@ import {POST as publicRegister} from '@/app/api/public/offers/december/register/
 import {GET as publicSession} from '@/app/api/public/offers/december/session/route';
 import {GET as staffFind,POST as staffApprove} from '@/app/api/admin/offers/december/participants/route';
 import {POST as staffRecover} from '@/app/api/admin/offers/december/recover/route';
+import {GET as groupLookup} from '@/app/api/pos/offers/december/group/route';
+import {POST as createCustomer} from '@/app/api/customers/route';
 import {POST as posQuote} from '@/app/api/pos/offers/december/quote/route';
 let pool:mssql.ConnectionPool|null=null;
 vi.mock('@/lib/db',async()=>({sql:(await import('mssql')).default,getPool:async()=>{if(!pool)throw Error('POOL_REQUIRED');return pool;}}));
@@ -34,6 +36,7 @@ describe.skipIf(!enabled)('December actual SQL domain integration on disposable 
  DELETE dbo.CutClubMemberAccount WHERE LegacyClientID IN(101,102,103,104,105);DELETE dbo.TblClientLoyalty WHERE ClientID IN(101,102,103,104,105);
  DELETE dbo.CutOfferOperationAudit;DELETE dbo.CutOfferRedemption;DELETE dbo.CutOfferReferral;DELETE dbo.CutOfferParticipant;DELETE dbo.CutOfferCampaign;
  DELETE dbo.TblinvServDetail;DELETE dbo.TblinvServHead;DELETE dbo.TblCashMove;DELETE dbo.TblinvServPayment;
+ DELETE dbo.TblClient WHERE ClientID=106;
  INSERT dbo.CutOfferCampaign(TenantId,Code,Status,StartsAtUtc,EndsAtUtc,FirstVisitPct,StudentPct,ClubPct,MultiServicePct,Friend1Pct,Friend2Pct,Friend3Pct)
  VALUES('413d433e-f36b-1410-8820-009ec495c7e1','DECEMBER_EXAM_2026','ACTIVE',DATEADD(day,-1,SYSUTCDATETIME()),DATEADD(day,1,SYSUTCDATETIME()),10,10,5,5,20,45,75);
  `);});
@@ -161,6 +164,36 @@ describe.skipIf(!enabled)('December actual SQL domain integration on disposable 
   await atomic(async tx=>{const q=await quoteDecemberInTransaction(tx,input(101));await invoice(tx,5041,101,1,q.discountPiasters/100);await persistDecemberRedemption(tx,q,5041);});
   const finished=await session(replacement);expect(await finished.json()).toMatchObject({redeemed:true,counts:{confirmed:1,pending:0,rejected:0}});
   expect((await posQuote(post('/api/pos/offers/december/quote',{clientId:101,items:[line]}))).status).toBe(409);
+ },30000);
+
+ it('resolves only exact members, blocks duplicate creation and refreshes confirmed group counts',async()=>{
+  Object.assign(process.env,{DECEMBER_EXAM_STAFF_ENABLED:'true',DECEMBER_EXAM_POS_PREVIEW_ENABLED:'true'});
+  const owner=await register(101),friend=await register(102,owner.referralCode),unrelated=await register(103),newFriend=await register(106,owner.referralCode);
+  const lookup=(code:string,member?:string)=>groupLookup(new NextRequest('http://localhost:3000/api/pos/offers/december/group?'+new URLSearchParams({code,...(member?{member}:{})})));
+  const group=await lookup(owner.referralCode);expect(group.status).toBe(200);const initial=await group.json();
+  expect(initial.counts).toEqual({Confirmed:0,Pending:2,Total:2});
+  const friendId=initial.friends.find((x:{DisplayName:string})=>x.DisplayName==='Synthetic 102').ParticipantId;
+  const newId=initial.friends.find((x:{DisplayName:string})=>x.DisplayName==='Synthetic 106').ParticipantId;
+  const selected=await lookup(owner.referralCode,friendId);expect(selected.status).toBe(200);
+  expect(await selected.json()).toMatchObject({groupCode:owner.referralCode,registrationCode:friend.referralCode,customer:{ClientID:102}});
+  expect((await lookup(unrelated.referralCode,friendId)).status).toBe(404);
+  await pool!.request().query("UPDATE dbo.TblClient SET Mobile=N'٠١٠٠٠٠٠٠١٠٢' WHERE ClientID=105");
+  try{expect((await lookup(owner.referralCode,friendId)).status).toBe(409);}
+  finally{await pool!.request().query("UPDATE dbo.TblClient SET Mobile='01000000105' WHERE ClientID=105");}
+  const pending=await lookup(owner.referralCode,newId);expect(await pending.json()).toMatchObject({registrationCode:newFriend.referralCode,customer:null,prefill:{name:'Synthetic 106',phone:'+201000000106'}});
+  const create=(phone:string)=>createCustomer(new NextRequest('http://localhost:3000/api/customers',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:'Fixture new',mobile:phone,decemberRegistrationCode:newFriend.referralCode})}));
+  expect((await create('01000000105')).status).toBe(409);
+  const created=await create('01000000106');expect(created.status).toBe(201);expect(await created.json()).toMatchObject({ClientID:106});
+  expect((await create('01000000106')).status).toBe(409);
+  expect(await (await lookup(owner.referralCode,newId)).json()).toMatchObject({customer:{ClientID:106}});
+  await approve(101);await approve(102);
+  await atomic(async tx=>{await invoice(tx,5060,102,2,0);await confirmStagingDecemberReferral(tx,{invoiceId:5060,clientId:102,branchId:2});});
+  expect(await (await lookup(owner.referralCode)).json()).toMatchObject({counts:{Confirmed:1,Pending:1,Total:2}});
+  expect((await lookup(owner.referralCode,friendId)).status).toBe(404);
+  expect((await quoteDecember(input(101))).percent).toBe(30);
+  await pool!.request().query("UPDATE dbo.TblinvServHead SET PayDue=1 WHERE invID=5060");
+  expect(await (await lookup(owner.referralCode)).json()).toMatchObject({counts:{Confirmed:0,Pending:1,Total:2}});
+  expect((await quoteDecember(input(101))).percent).toBe(10);
  },30000);
 
 });

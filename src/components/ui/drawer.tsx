@@ -54,7 +54,7 @@ function DrawerContent({
       <DialogPrimitive.Popup
         data-slot="drawer-content"
         className={cn(
-          "fixed z-50 flex h-dvh min-h-0 w-full flex-col bg-card text-sm text-foreground shadow-xl outline-none duration-200 data-open:animate-in data-closed:animate-out",
+          "fixed z-50 flex h-dvh min-h-0 w-full flex-col pt-[var(--app-safe-area-top)] pb-[var(--app-safe-area-bottom)] pl-[var(--app-safe-area-left)] pr-[var(--app-safe-area-right)] bg-card text-sm text-foreground shadow-xl outline-none duration-200 data-open:animate-in data-closed:animate-out",
           width,
           SIDE_CLASS[side],
           className,
@@ -65,7 +65,7 @@ function DrawerContent({
         {showCloseButton && (
           <DialogPrimitive.Close
             data-slot="drawer-close"
-            render={<Button variant="ghost" size="icon-sm" className="absolute top-3 end-3" />}
+            render={<Button variant="ghost" size="icon-sm" className="absolute top-[calc(0.75rem+var(--app-safe-area-top))] end-[calc(0.75rem+max(var(--app-safe-area-left),var(--app-safe-area-right)))]" />}
           >
             <XIcon />
             <span className="sr-only">إغلاق</span>
@@ -87,7 +87,7 @@ function DrawerHeader({ className, ...props }: React.ComponentProps<"div">) {
 }
 
 function DrawerBody({ className, ...props }: React.ComponentProps<"div">) {
-  return <div data-slot="drawer-body" className={cn("min-h-0 flex-1 overflow-y-auto px-5 py-4", className)} {...props} />
+  return <div data-slot="drawer-body" className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 md:px-5 py-4", className)} {...props} />
 }
 
 function DrawerFooter({ className, ...props }: React.ComponentProps<"div">) {

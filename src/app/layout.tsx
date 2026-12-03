@@ -77,7 +77,7 @@ export default async function RootLayout({
             <PermissionsProvider>
               <GlobalAccessGuard>
               {/* Mobile-first layout with conditional navigation */}
-              <div className="flex flex-col h-[100dvh] overflow-hidden">
+              <div className="app-viewport flex flex-col h-[100dvh] overflow-hidden">
                 <AuthLayout>
                   {children}
                 </AuthLayout>

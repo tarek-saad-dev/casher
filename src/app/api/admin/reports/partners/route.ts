@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
 import { parseMonthYearParams, validateMonthYear } from '@/lib/reportMonthUtils';
-import { validatePartnersReportMinimumPeriod } from '@/lib/reports/partnersReportPeriod';
+import { validatePartnersReportMinimumPeriod, getPartnersReportCurrentMonth, getPartnersReportMaximum, isAfterPartnersReportMaximum, restrictPartnersReportPeriod, PARTNERS_REPORT_UNPUBLISHED_ERROR } from '@/lib/reports/partnersReportPeriod';
 import { buildPartnersMonthlyReport } from '@/lib/services/partnersReportService';
 import {
   isReportBranchScope,
@@ -58,9 +58,13 @@ export async function GET(req: NextRequest) {
     if (!isAuthResult(auth)) return auth;
 
     const url = new URL(req.url);
+    const now = new Date();
+    const maximum = restrictPartnersReportPeriod(auth) ? getPartnersReportMaximum(now) : undefined;
+    const reviewPeriod = maximum ? getPartnersReportCurrentMonth(now) : undefined;
     const { year, month } = parseMonthYearParams(
-      url.searchParams.get('year'),
-      url.searchParams.get('month')
+      url.searchParams.get('year') ?? (reviewPeriod ? String(reviewPeriod.year) : null),
+      url.searchParams.get('month') ?? (reviewPeriod ? String(reviewPeriod.month) : null),
+      now
     );
 
     const validationError = validateMonthYear(year, month);
@@ -73,6 +77,10 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: minimumPeriodError }, { status: 400 });
     }
 
+    if (maximum && isAfterPartnersReportMaximum(year, month, maximum)) {
+      return NextResponse.json({ error: PARTNERS_REPORT_UNPUBLISHED_ERROR, code: 'PARTNER_REPORT_UNPUBLISHED' }, { status: 403, headers: { 'Cache-Control': 'private, no-store' } });
+    }
+
     const { requestedBranchId, requestedAllBranches } = parseReportScopeQuery(url.searchParams);
     const scope = await resolvePartnersReportBranchScope(auth.roles, {
       requestedBranchId,
@@ -83,7 +91,7 @@ export async function GET(req: NextRequest) {
 
     if (scope.mode === 'single') {
       const report = await buildPartnersMonthlyReport(year, month, scope.branchId);
-      return NextResponse.json({ ...report, scope: reportScopeMetadata(scope) });
+      return NextResponse.json({ ...report, scope: reportScopeMetadata(scope) }, { headers: { 'Cache-Control': 'private, no-store' } });
     }
 
     const perBranch = await Promise.all(
@@ -103,7 +111,7 @@ export async function GET(req: NextRequest) {
         report: b.report,
       })),
       consolidated: consolidatePartnerEntitlements(perBranch),
-    });
+    }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Unknown error';
     console.error('[api/admin/reports/partners] GET error:', message);

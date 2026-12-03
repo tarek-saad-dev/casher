@@ -233,10 +233,10 @@ export default function BookingOperationsDashboard() {
   }
 
   return (
-    <div className="space-y-6 max-w-6xl mx-auto" dir="rtl">
+    <div className="w-full min-w-0 space-y-4 md:space-y-6 max-w-6xl mx-auto" dir="rtl">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
+          <h1 className="text-xl md:text-2xl font-bold text-foreground flex items-center gap-2">
             <Activity className="w-6 h-6 text-warning" />
             تشغيل الحجز العام
           </h1>
@@ -260,7 +260,7 @@ export default function BookingOperationsDashboard() {
       </div>
 
       {/* Contract mode */}
-      <section className="rounded-2xl border border-border bg-surface-muted p-5">
+      <section className="rounded-2xl border border-border bg-surface-muted p-3 md:p-5">
         <div className="flex flex-wrap items-center gap-3">
           <span className="text-muted-foreground text-sm">وضع العقد</span>
           <Badge
@@ -299,7 +299,7 @@ export default function BookingOperationsDashboard() {
       )}
 
       {/* Branches */}
-      <section className="rounded-2xl border border-border bg-surface-muted p-5 space-y-4">
+      <section className="rounded-2xl border border-border bg-surface-muted p-3 md:p-5 space-y-4">
         <h2 className="text-lg font-semibold text-foreground">حالة الفروع</h2>
         <div className="space-y-3">
           {branches.map((b) => (
@@ -374,7 +374,7 @@ export default function BookingOperationsDashboard() {
 
       {/* 24h health */}
       {health && (
-        <section className="rounded-2xl border border-border bg-surface-muted p-5 space-y-4">
+        <section className="rounded-2xl border border-border bg-surface-muted p-3 md:p-5 space-y-4">
           <div className="flex flex-wrap justify-between gap-2">
             <h2 className="text-lg font-semibold text-foreground">آخر ٢٤ ساعة</h2>
             <span className="text-xs text-muted-foreground">
@@ -383,7 +383,7 @@ export default function BookingOperationsDashboard() {
                 : ''}
             </span>
           </div>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-2 md:gap-3">
             <Kpi label="إنشاء ناجح" value={health.create.success} tone="good" />
             <Kpi label="إنشاء فاشل" value={health.create.failure} tone="bad" />
             <Kpi label="إلغاء ناجح" value={health.cancel.success} tone="good" />
@@ -435,7 +435,7 @@ export default function BookingOperationsDashboard() {
 
           <div>
             <h3 className="text-sm text-muted-foreground mb-2">التوقيتات (p50 / p95)</h3>
-            <div className="overflow-x-auto">
+            <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
               <table className="w-full text-sm text-foreground">
                 <thead>
                   <tr className="text-muted-foreground text-right border-b border-border">
@@ -469,12 +469,12 @@ export default function BookingOperationsDashboard() {
       )}
 
       {/* Recent samples */}
-      <section className="rounded-2xl border border-border bg-surface-muted p-5 space-y-3">
+      <section className="rounded-2xl border border-border bg-surface-muted p-3 md:p-5 space-y-3">
         <h2 className="text-lg font-semibold text-foreground">
           عينات صحة حديثة (مجهولة)
         </h2>
         {samples.length ? (
-          <div className="overflow-x-auto">
+          <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
             <table className="w-full text-xs text-foreground">
               <thead>
                 <tr className="text-muted-foreground border-b border-border text-right">
@@ -512,7 +512,7 @@ export default function BookingOperationsDashboard() {
       </section>
 
       {/* Links */}
-      <section className="rounded-2xl border border-border bg-surface-muted p-5">
+      <section className="rounded-2xl border border-border bg-surface-muted p-3 md:p-5">
         <h2 className="text-lg font-semibold text-foreground mb-3">روابط سريعة</h2>
         <div className="flex flex-wrap gap-2">
           <QuickLink href="/admin/services" icon={Scissors} label="الخدمات" />

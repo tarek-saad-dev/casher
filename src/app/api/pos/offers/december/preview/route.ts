@@ -30,9 +30,9 @@ export async function GET(req:NextRequest){
  CASE WHEN p.StudentVerifiedAtUtc IS NOT NULL THEN 1 ELSE 0 END StudentVerified,
  CASE WHEN EXISTS(SELECT 1 FROM dbo.CutClubMemberAccount a JOIN dbo.TblClientLoyalty l ON l.ClientID=a.LegacyClientID AND l.IsActive=1
  WHERE a.TenantId=@tenant AND a.LegacyClientID=@client AND a.LinkStatus='ACTIVE' AND a.PhoneNormalized=SUBSTRING(p.PhoneNormalized,2,12) AND a.LinkApprovedAtUtc IS NOT NULL AND a.LinkApprovedBy IS NOT NULL) THEN 1 ELSE 0 END ClubLinked,
- (SELECT COUNT(*) FROM dbo.CutOfferReferral r JOIN dbo.CutOfferParticipant i ON i.TenantId=r.TenantId AND i.CampaignId=r.CampaignId AND i.ParticipantId=r.InviteeId
+ (SELECT COUNT(DISTINCT i.ClientId) FROM dbo.CutOfferReferral r JOIN dbo.CutOfferParticipant i ON i.TenantId=r.TenantId AND i.CampaignId=r.CampaignId AND i.ParticipantId=r.InviteeId
  JOIN dbo.TblinvServHead h ON h.invID=r.InvoiceId AND h.invType=N'مبيعات' AND h.ClientID=i.ClientId AND ISNULL(h.isActive,N'no')=N'no'
- WHERE r.TenantId=c.TenantId AND r.CampaignId=c.CampaignId AND r.InviterId=p.ParticipantId AND r.Status='CONFIRMED') Confirmed,
+ WHERE r.TenantId=c.TenantId AND r.CampaignId=c.CampaignId AND r.InviterId=p.ParticipantId AND r.Status='CONFIRMED' AND i.IdentityVerifiedAtUtc IS NOT NULL AND h.GrandTotal>0 AND h.PayDue=0) Confirmed,
  (SELECT COUNT(*) FROM dbo.CutOfferReferral r WHERE r.TenantId=c.TenantId AND r.CampaignId=c.CampaignId AND r.InviterId=p.ParticipantId AND r.Status='PENDING') Pending
  FROM dbo.CutOfferCampaign c JOIN dbo.TblClient cl ON cl.TenantId=c.TenantId AND cl.ClientID=@client
  LEFT JOIN dbo.CutOfferParticipant p ON p.TenantId=c.TenantId AND p.CampaignId=c.CampaignId AND p.ClientId=cl.ClientID
@@ -49,6 +49,7 @@ export async function GET(req:NextRequest){
  {firstVisit:f.FirstVisitPct,student:f.StudentPct,club:f.ClubPct,multiService:f.MultiServicePct,friends:[f.Friend1Pct,f.Friend2Pct,f.Friend3Pct]},0);
  return reply({ok:true,previewOnly:true,active:f.Active===1,registered,identityReview:f.Registered===1&&!registered,alreadyRedeemed:f.Used===1,
  firstVisit:registered&&f.PriorSales===0,studentVerified:registered&&f.StudentVerified===1,clubLinked:registered&&f.ClubLinked===1,
+ eligibleServiceIds:(process.env.DECEMBER_EXAM_ELIGIBLE_SERVICE_IDS||'').split(',').map(Number).filter(n=>Number.isSafeInteger(n)&&n>0),
  confirmed:f.Confirmed,pending:f.Pending,partialPercent:evaluation.percent,rules:evaluation.rules,reason:evaluation.reason});
  }catch{return reply({ok:false,code:'CAMPAIGN_UNAVAILABLE'},503);}
 }

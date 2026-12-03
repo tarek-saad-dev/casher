@@ -7,6 +7,7 @@ import type { SaleTotals } from '@/lib/types';
 
 interface InvoiceSummaryProps {
   totals: SaleTotals;
+  discountLocked?: boolean;
   discountPercent: number;
   discountValue: number;
   onDiscountPercentChange: (v: number) => void;
@@ -16,6 +17,7 @@ interface InvoiceSummaryProps {
 export default function InvoiceSummary({
   totals,
   discountPercent,
+  discountLocked = false,
   discountValue,
   onDiscountPercentChange,
   onDiscountValueChange,
@@ -44,10 +46,12 @@ export default function InvoiceSummary({
         )}
 
         {/* Header / invoice discount controls */}
+        {discountLocked&&<p className="text-xs font-medium">خصم ديسمبر معتمد من السيرفر — ألغِه من العرض لتعديله.</p>}
         <div className="flex items-center gap-2">
           <span className="text-muted-foreground text-xs shrink-0">خصم فاتورة %</span>
           <Input
             type="number"
+            disabled={discountLocked}
             min={0}
             max={100}
             step="1"
@@ -62,6 +66,7 @@ export default function InvoiceSummary({
           <span className="text-muted-foreground text-xs shrink-0">أو قيمة</span>
           <Input
             type="number"
+            disabled={discountLocked}
             min={0}
             step="1"
             value={discountValue || ''}
@@ -88,7 +93,8 @@ export default function InvoiceSummary({
           <span className="num text-xl text-foreground">{totals.grandTotal.toFixed(2)} <span className="text-sm font-semibold text-muted-foreground">ج.م</span></span>
         </div>
 
-        {totals.totalBonus > 0 && (
+        {discountLocked&&<p className="text-xs text-muted-foreground">عمولة خدمات عرض ديسمبر: صفر</p>}
+        {!discountLocked && totals.totalBonus > 0 && (
           <div className="flex justify-between text-xs text-muted-foreground">
             <span>إجمالي البونص</span>
             <span>{totals.totalBonus.toFixed(2)}</span>
