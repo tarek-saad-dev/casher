@@ -42,7 +42,7 @@ export function OperationsPrimaryActions({
             <ChevronDown aria-hidden />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="min-w-48" dir="rtl">
+        <DropdownMenuContent align="start" className="min-w-48">
           <DropdownMenuItem className={menuItemClass} onSelect={onCreateQueue}>
             <Plus className="size-4" aria-hidden />
             إنشاء دور
