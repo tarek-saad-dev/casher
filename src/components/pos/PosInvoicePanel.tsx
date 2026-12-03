@@ -3,9 +3,7 @@
 import { Save, Loader2, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
-import DecemberReception from '@/components/pos/DecemberReception';
-import DecemberGroupLookup from '@/components/pos/DecemberGroupLookup';
-import DecemberEligibilityPreview from '@/components/pos/DecemberEligibilityPreview';
+import DecemberReception, {type DecemberCheckoutControls,type DecemberGroupControls} from '@/components/pos/DecemberReception';
 import CartPanel from '@/components/pos/CartPanel';
 import InvoiceSummary from '@/components/pos/InvoiceSummary';
 import PaymentMethodSelect from '@/components/pos/PaymentMethodSelect';
@@ -29,7 +27,9 @@ interface PosInvoicePanelProps {
   onPaymentMethodSelect: (id: number) => void;
   onPaymentAllocationsChange: (allocations: SaleState['paymentAllocations']) => void;
   onSave: (forcePrint?: boolean, source?: string) => void;
-  decemberCheckout?: {active:boolean;busy:boolean;canApply:boolean;onApply:()=>void;onClear:()=>void};
+  decemberCheckout?: DecemberCheckoutControls;
+  decemberSaleVersion?: number;
+  decemberGroup?: DecemberGroupControls;
   showKeyboardHints?: boolean;
 }
 
@@ -51,6 +51,8 @@ export default function PosInvoicePanel({
   onPaymentAllocationsChange,
   onSave: _onSave,
   decemberCheckout,
+  decemberSaleVersion,
+  decemberGroup,
   showKeyboardHints = true,
 }: PosInvoicePanelProps) {
   const hasSplitAllocations = state.paymentAllocations.some(
@@ -59,14 +61,7 @@ export default function PosInvoicePanel({
 
   return (
     <div className="flex flex-col gap-3 lg:gap-4">
-      {process.env.NEXT_PUBLIC_DECEMBER_EXAM_POS_PREVIEW_ENABLED === 'true' && state.customer && <DecemberReception key={state.customer.ClientID} clientId={state.customer.ClientID}/>}
-      {process.env.NEXT_PUBLIC_DECEMBER_EXAM_POS_PREVIEW_ENABLED === "true" && state.customer && <DecemberEligibilityPreview key={state.customer.ClientID} clientId={state.customer.ClientID} />}
-      {decemberCheckout && <div className="rounded-lg border p-3 text-sm space-y-2" dir="rtl">
-        <strong>خصم امتحان ديسمبر</strong>
-        {decemberCheckout.active ? <button type="button" disabled={_saving} onClick={decemberCheckout.onClear} className="block underline">إلغاء خصم الحملة</button> : <button type="button" disabled={!decemberCheckout.canApply||decemberCheckout.busy} onClick={decemberCheckout.onApply} className="block rounded bg-[#CF252B] px-3 py-2 text-white disabled:opacity-50">{decemberCheckout.busy?'جاري حساب الاستحقاق…':'احسب وطبّق الخصم'}</button>}
-        <p className="text-muted-foreground text-xs">يتحقق السيرفر مرة أخرى قبل الحفظ. الفاتورة المجانية تتطلب جاهزية مسار عدم التحصيل في بيئة التشغيل.</p>
-      </div>}
-      {process.env.NEXT_PUBLIC_DECEMBER_EXAM_POS_PREVIEW_ENABLED === 'true' && <DecemberGroupLookup/>}
+      {(process.env.NEXT_PUBLIC_DECEMBER_EXAM_POS_PREVIEW_ENABLED === 'true'||decemberCheckout) && <DecemberReception customer={state.customer} items={state.items} checkout={decemberCheckout} saving={_saving} saleVersion={decemberSaleVersion} groupControls={decemberGroup}/>}
       <CartPanel
         items={state.items}
         barbers={barbers}
@@ -81,9 +76,11 @@ export default function PosInvoicePanel({
         discountValue={state.discountValue}
         onDiscountPercentChange={onDiscountPercentChange}
         onDiscountValueChange={onDiscountValueChange}
+        discountLocked={!!decemberCheckout?.active}
       />
       <Separator />
-      {paymentMethods.length > 0 && (
+      {decemberCheckout?.active&&totals.grandTotal===0&&<p className="rounded-lg border p-3 text-sm font-bold">عرض ديسمبر — لا يوجد مبلغ للتحصيل</p>}
+      {paymentMethods.length > 0 && !(decemberCheckout?.active&&totals.grandTotal===0) && (
         <>
           {!hasSplitAllocations ? (
             <PaymentMethodSelect

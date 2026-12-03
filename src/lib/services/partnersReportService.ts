@@ -28,7 +28,7 @@ import {
   type EmployeeMonthlyOverride,
   type PartnersOverridesMap,
 } from '@/lib/reports/partnersEmployeeOverrides';
-import { loadPartnersEmployeeOverridesForBranch } from '@/lib/reports/partnersEmployeeOverridesStore';
+import { loadPartnersEmployeeOverridesForBranch, partnersOverridesRevision } from '@/lib/reports/partnersEmployeeOverridesStore';
 import { filterOperatingExpenseCategories } from '@/lib/reports/partnersExpenseCategories';
 import { isFinancialReportClassificationEnabled } from '@/lib/accounting/financialReportFlags';
 import { maybeBuildClassificationPayload } from '@/lib/accounting/financialReportClassificationService';
@@ -260,6 +260,7 @@ export async function buildPartnersEmployeeControlSheet(
   branchCode: string;
   branchName: string;
   employees: PartnersEmployeeControlRow[];
+  overridesRevision: string;
 }> {
   const ledgerMonth = `${year}-${String(month).padStart(2, '0')}`;
   const branch = await getBranchById(branchId);
@@ -301,6 +302,7 @@ export async function buildPartnersEmployeeControlSheet(
     branchCode: branch.branchCode,
     branchName: branch.branchName,
     employees: controlRows,
+    overridesRevision: partnersOverridesRevision(partnerOverrides, ledgerMonth),
   };
 }
 
