@@ -43,11 +43,11 @@ type EmployeeInfo = {
 
 /** Badge colours by the branch's index in the tenant branch list. */
 const BRANCH_BADGES = [
-  'bg-amber-500/15 text-amber-200 border-amber-500/40',
-  'bg-sky-500/15 text-sky-200 border-sky-500/40',
-  'bg-emerald-500/15 text-emerald-200 border-emerald-500/40',
-  'bg-violet-500/15 text-violet-200 border-violet-500/40',
-  'bg-rose-500/15 text-rose-200 border-rose-500/40',
+  'bg-warning-soft text-warning border-warning/40',
+  'bg-info-soft text-info border-info/40',
+  'bg-success-soft text-success border-success/40',
+  'bg-brand-soft text-brand border-brand/40',
+  'bg-destructive-soft text-destructive border-destructive/40',
 ];
 
 function branchBadgeClass(code: string, branches: readonly BranchOpt[]) {
@@ -349,7 +349,7 @@ export default function EmployeeBranchSchedulePage() {
       </PageHeader>
 
       {!hasActiveAssignment && (
-        <div className="mb-4 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-100">
+        <div className="mb-4 rounded-lg border border-warning/40 bg-warning-soft px-3 py-2 text-sm text-warning">
           الموظف ده لسه متعيّنش على أي فرع. تقدر تختار الفرع من القائمة تحت وتحفظ الجدول —
           هيتعمل له تعيين تلقائي مع خطة الراتب من بيانات الموظف إن وجدت.
         </div>
@@ -392,12 +392,12 @@ export default function EmployeeBranchSchedulePage() {
       </div>
 
       {dirty && (
-        <div className="mb-4 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-100">
+        <div className="mb-4 rounded-lg border border-warning/40 bg-warning-soft px-3 py-2 text-sm text-warning">
           توجد تغييرات غير محفوظة
         </div>
       )}
       {actionHint && (
-        <div className="mb-4 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-100">
+        <div className="mb-4 rounded-lg border border-success/40 bg-success-soft px-3 py-2 text-sm text-success">
           {actionHint}
         </div>
       )}
@@ -614,7 +614,7 @@ export default function EmployeeBranchSchedulePage() {
             </p>
           ))}
           {preview.warnings.map((w) => (
-            <p key={w} className="text-sm text-amber-200">
+            <p key={w} className="text-sm text-warning">
               {w}
             </p>
           ))}

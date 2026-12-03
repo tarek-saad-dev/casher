@@ -180,13 +180,13 @@ export default function MoveEmployeeDayBranchModal({
         if (!v) onClose();
       }}
     >
-      <DialogContent className="bg-zinc-900 border-zinc-700 text-white max-w-md" dir="rtl">
+      <DialogContent className="bg-popover border-border text-popover-foreground max-w-md" dir="rtl">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-white">
-            <ArrowLeftRight className="w-5 h-5 text-violet-400" />
+          <DialogTitle className="flex items-center gap-2 text-foreground">
+            <ArrowLeftRight className="w-5 h-5 text-brand" />
             نقل هذا اليوم لفرع آخر
           </DialogTitle>
-          <DialogDescription className="text-zinc-400 text-sm">
+          <DialogDescription className="text-muted-foreground text-sm">
             يصحّح تسجيل الحضور/اليومية/التارجت لو اتحطوا على فرع غلط في نفس اليوم — بدون إنشاء نقل
             جدول مؤقت.
           </DialogDescription>
@@ -194,17 +194,17 @@ export default function MoveEmployeeDayBranchModal({
 
         {target && (
           <div className="space-y-4 py-1">
-            <div className="rounded-lg border border-zinc-700/80 bg-zinc-800/40 px-3 py-2 text-sm space-y-1">
+            <div className="rounded-lg border border-border bg-surface-muted px-3 py-2 text-sm space-y-1">
               <p>
-                <span className="text-zinc-500">الموظف: </span>
-                <span className="font-medium text-white">{target.empName}</span>
+                <span className="text-muted-foreground">الموظف: </span>
+                <span className="font-medium text-foreground">{target.empName}</span>
               </p>
               <p>
-                <span className="text-zinc-500">اليوم: </span>
+                <span className="text-muted-foreground">اليوم: </span>
                 <span className="tabular-nums">{target.workDate}</span>
               </p>
               <p>
-                <span className="text-zinc-500">من فرع: </span>
+                <span className="text-muted-foreground">من فرع: </span>
                 <span>
                   {target.fromBranchName ?? preview?.fromBranch?.branchName ?? `#${target.fromBranchId}`}
                 </span>
@@ -212,15 +212,15 @@ export default function MoveEmployeeDayBranchModal({
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs text-zinc-400">إلى فرع</label>
+              <label className="text-xs text-muted-foreground">إلى فرع</label>
               {loadingMeta ? (
-                <div className="flex items-center gap-2 text-sm text-zinc-400 py-2">
+                <div className="flex items-center gap-2 text-sm text-muted-foreground py-2">
                   <Loader2 className="w-4 h-4 animate-spin" />
                   تحميل الفروع…
                 </div>
               ) : (
                 <select
-                  className="w-full h-10 rounded-md border border-zinc-700 bg-zinc-950 px-3 text-sm"
+                  className="w-full h-10 rounded-md border border-border bg-card px-3 text-sm"
                   value={toBranchId === '' ? '' : String(toBranchId)}
                   onChange={(e) =>
                     setToBranchId(e.target.value ? Number(e.target.value) : '')
@@ -237,30 +237,30 @@ export default function MoveEmployeeDayBranchModal({
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs text-zinc-400">سبب التصحيح</label>
+              <label className="text-xs text-muted-foreground">سبب التصحيح</label>
               <Input
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
-                className="bg-zinc-950 border-zinc-700"
+                className="bg-card border-border"
                 placeholder="مثال: حضور بالغلط على جليم"
               />
             </div>
 
             {previewing && (
-              <p className="text-xs text-zinc-500 flex items-center gap-2">
+              <p className="text-xs text-muted-foreground flex items-center gap-2">
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 جاري المعاينة…
               </p>
             )}
 
             {preview && (
-              <div className="rounded-lg border border-zinc-700/60 bg-zinc-950/50 px-3 py-2 space-y-2 text-sm">
+              <div className="rounded-lg border border-border bg-surface-muted px-3 py-2 space-y-2 text-sm">
                 {preview.ok ? (
-                  <div className="flex items-start gap-2 text-emerald-300">
+                  <div className="flex items-start gap-2 text-success">
                     <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0" />
                     <div>
                       <p className="font-medium">جاهز للنقل</p>
-                      <p className="text-xs text-zinc-400 mt-0.5">
+                      <p className="text-xs text-muted-foreground mt-0.5">
                         {[
                           preview.willMove.attendance ? 'حضور' : null,
                           preview.willMove.payrollIds.length
@@ -277,19 +277,19 @@ export default function MoveEmployeeDayBranchModal({
                   </div>
                 ) : (
                   <div className="space-y-1.5">
-                    <div className="flex items-center gap-2 text-rose-300 font-medium">
+                    <div className="flex items-center gap-2 text-destructive font-medium">
                       <AlertTriangle className="w-4 h-4" />
                       لا يمكن النقل
                     </div>
                     {preview.blockers.map((b) => (
-                      <p key={b.code} className="text-xs text-rose-200/90">
+                      <p key={b.code} className="text-xs text-destructive">
                         {b.message}
                       </p>
                     ))}
                   </div>
                 )}
                 {preview.warnings.map((w) => (
-                  <p key={w} className="text-xs text-amber-300/90">
+                  <p key={w} className="text-xs text-warning">
                     {w}
                   </p>
                 ))}
@@ -297,7 +297,7 @@ export default function MoveEmployeeDayBranchModal({
             )}
 
             {error && (
-              <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">
+              <div className="rounded-lg border border-destructive/30 bg-destructive-soft px-3 py-2 text-sm text-destructive">
                 {error}
               </div>
             )}
@@ -319,7 +319,7 @@ export default function MoveEmployeeDayBranchModal({
               previewing ||
               loadingMeta
             }
-            className="bg-violet-700 hover:bg-violet-600"
+            className="bg-primary hover:bg-primary-hover text-primary-foreground"
           >
             {saving ? <Loader2 className="w-4 h-4 animate-spin ml-1" /> : null}
             تأكيد النقل

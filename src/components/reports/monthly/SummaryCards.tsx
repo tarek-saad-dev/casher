@@ -35,12 +35,12 @@ export default function SummaryCards({ data, loading }: SummaryCardsProps) {
       {/* Total Revenue = Treasury Incoming (الوارد) */}
       <div className="p-6 bg-card border border-border rounded-lg hover:shadow-md transition-shadow">
         <div className="flex items-center gap-3 mb-3">
-          <div className="p-2 bg-emerald-500/10 rounded-lg">
-            <TrendingUp className="h-5 w-5 text-emerald-500" />
+          <div className="p-2 bg-success-soft rounded-lg">
+            <TrendingUp className="h-5 w-5 text-success" />
           </div>
           <span className="text-sm text-muted-foreground">إجمالي الوارد</span>
         </div>
-        <div className="text-2xl font-bold text-emerald-600">
+        <div className="text-2xl font-bold text-success">
           {formatCurrency(data.totalRevenue)}
         </div>
         <div className="text-xs text-muted-foreground mt-2">
@@ -51,12 +51,12 @@ export default function SummaryCards({ data, loading }: SummaryCardsProps) {
       {/* Total Expenses = Treasury Outgoing (الصادر) */}
       <div className="p-6 bg-card border border-border rounded-lg hover:shadow-md transition-shadow">
         <div className="flex items-center gap-3 mb-3">
-          <div className="p-2 bg-rose-500/10 rounded-lg">
-            <TrendingDown className="h-5 w-5 text-rose-500" />
+          <div className="p-2 bg-destructive-soft rounded-lg">
+            <TrendingDown className="h-5 w-5 text-destructive" />
           </div>
           <span className="text-sm text-muted-foreground">إجمالي الصادر</span>
         </div>
-        <div className="text-2xl font-bold text-rose-600">
+        <div className="text-2xl font-bold text-destructive">
           {formatCurrency(data.totalExpenses)}
         </div>
         <div className="text-xs text-muted-foreground mt-2">
@@ -67,12 +67,12 @@ export default function SummaryCards({ data, loading }: SummaryCardsProps) {
       {/* Net Profit = Treasury Net (الصافي) */}
       <div className="p-6 bg-card border border-border rounded-lg hover:shadow-md transition-shadow">
         <div className="flex items-center gap-3 mb-3">
-          <div className={`p-2 rounded-lg ${data.netProfit >= 0 ? 'bg-blue-500/10' : 'bg-amber-500/10'}`}>
-            <Wallet className={`h-5 w-5 ${data.netProfit >= 0 ? 'text-blue-500' : 'text-amber-500'}`} />
+          <div className={`p-2 rounded-lg ${data.netProfit >= 0 ? 'bg-info-soft' : 'bg-warning-soft'}`}>
+            <Wallet className={`h-5 w-5 ${data.netProfit >= 0 ? 'text-info' : 'text-warning'}`} />
           </div>
           <span className="text-sm text-muted-foreground">الصافي</span>
         </div>
-        <div className={`text-2xl font-bold ${data.netProfit >= 0 ? 'text-blue-600' : 'text-amber-600'}`}>
+        <div className={`text-2xl font-bold ${data.netProfit >= 0 ? 'text-info' : 'text-warning'}`}>
           {formatCurrency(data.netProfit)}
         </div>
         <div className="text-xs text-muted-foreground mt-2">
@@ -83,12 +83,12 @@ export default function SummaryCards({ data, loading }: SummaryCardsProps) {
       {/* Total Invoices */}
       <div className="p-6 bg-card border border-border rounded-lg hover:shadow-md transition-shadow">
         <div className="flex items-center gap-3 mb-3">
-          <div className="p-2 bg-purple-500/10 rounded-lg">
-            <Receipt className="h-5 w-5 text-purple-500" />
+          <div className="p-2 bg-brand-soft rounded-lg">
+            <Receipt className="h-5 w-5 text-brand" />
           </div>
           <span className="text-sm text-muted-foreground">عدد الفواتير</span>
         </div>
-        <div className="text-2xl font-bold text-purple-600">
+        <div className="text-2xl font-bold text-brand">
           {data.totalInvoices.toLocaleString('ar-EG')}
         </div>
         <div className="text-xs text-muted-foreground mt-2">

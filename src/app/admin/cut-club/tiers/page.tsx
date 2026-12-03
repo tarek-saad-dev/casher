@@ -54,8 +54,8 @@ export default function TiersPage() {
           nameEn: 'Bronze',
           requiredLifetimeCoins: 0,
           multiplier: 1.0,
-          color: 'text-amber-600',
-          gradient: 'from-amber-700/20 to-amber-600/10',
+          color: 'text-brand',
+          gradient: 'bg-brand-soft',
           benefits: [
             { id: '1', nameAr: 'كسب النقاط الأساسية', nameEn: 'Basic Points Earning', icon: 'coins' },
             { id: '2', nameAr: 'الوصول إلى المتجر', nameEn: 'Store Access', icon: 'store' },
@@ -68,8 +68,8 @@ export default function TiersPage() {
           nameEn: 'Silver',
           requiredLifetimeCoins: 1000,
           multiplier: 1.25,
-          color: 'text-slate-400',
-          gradient: 'from-slate-400/20 to-slate-500/10',
+          color: 'text-muted-foreground',
+          gradient: 'bg-surface-muted',
           benefits: [
             { id: '1', nameAr: 'مضاعف نقاط 1.25x', nameEn: '1.25x Points Multiplier', icon: 'trending' },
             { id: '2', nameAr: 'خصومات حصرية', nameEn: 'Exclusive Discounts', icon: 'tag' },
@@ -83,8 +83,8 @@ export default function TiersPage() {
           nameEn: 'Gold',
           requiredLifetimeCoins: 3000,
           multiplier: 1.5,
-          color: 'text-yellow-500',
-          gradient: 'from-yellow-500/20 to-yellow-600/10',
+          color: 'text-warning',
+          gradient: 'bg-warning-soft',
           benefits: [
             { id: '1', nameAr: 'مضاعف نقاط 1.5x', nameEn: '1.5x Points Multiplier', icon: 'trending' },
             { id: '2', nameAr: 'أولوية الحجز', nameEn: 'Priority Booking', icon: 'calendar' },
@@ -99,8 +99,8 @@ export default function TiersPage() {
           nameEn: 'VIP',
           requiredLifetimeCoins: 10000,
           multiplier: 2.0,
-          color: 'text-purple-400',
-          gradient: 'from-purple-500/20 to-pink-600/10',
+          color: 'text-primary',
+          gradient: 'bg-primary-soft',
           benefits: [
             { id: '1', nameAr: 'مضاعف نقاط 2x', nameEn: '2x Points Multiplier', icon: 'trending' },
             { id: '2', nameAr: 'أولوية قصوى', nameEn: 'VIP Priority', icon: 'crown' },
@@ -129,12 +129,12 @@ export default function TiersPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a] text-white">
+    <div className="min-h-screen bg-background text-foreground">
       <PageHeader
         icon={Crown}
         title="مستويات الولاء"
         description="إدارة مستويات العضوية والمزايا"
-        gradient="from-yellow-500/20 to-purple-600/20"
+        gradient="bg-brand-soft"
       />
 
       <div className="px-4 sm:px-6 py-6 space-y-6">
@@ -152,12 +152,12 @@ export default function TiersPage() {
 
               return (
                 <PremiumCard key={tier.code} className="relative overflow-hidden">
-                  <div className={`absolute inset-0 bg-gradient-to-br ${tier.gradient} opacity-30`} />
+                  <div className={`absolute inset-0 ${tier.gradient} opacity-30`} />
                   
                   <div className="relative">
                     <div className="flex items-start justify-between mb-6">
                       <div className="flex items-center gap-4">
-                        <div className={`flex h-16 w-16 items-center justify-center rounded-xl bg-gradient-to-br ${tier.gradient} border-2 border-zinc-700`}>
+                        <div className={`flex h-16 w-16 items-center justify-center rounded-xl ${tier.gradient} border-2 border-border`}>
                           <TierIcon className={`h-8 w-8 ${tier.color}`} />
                         </div>
                         <div>
@@ -165,11 +165,11 @@ export default function TiersPage() {
                             <h2 className={`text-2xl font-bold ${tier.color}`}>
                               {tier.nameAr}
                             </h2>
-                            <Badge className="bg-zinc-800 text-zinc-300 border-zinc-700">
+                            <Badge className="bg-surface-muted text-foreground border-border">
                               {tier.nameEn}
                             </Badge>
                           </div>
-                          <div className="flex items-center gap-4 text-sm text-zinc-400">
+                          <div className="flex items-center gap-4 text-sm text-muted-foreground">
                             <div className="flex items-center gap-1">
                               <Users className="h-4 w-4" />
                               <span>{formatNumber(tier.memberCount)} عضو</span>
@@ -185,7 +185,7 @@ export default function TiersPage() {
                         variant="ghost"
                         size="sm"
                         onClick={() => setEditingTier(isEditing ? null : tier.code)}
-                        className={`${tier.color} hover:bg-zinc-800`}
+                        className={`${tier.color} hover:bg-surface-muted`}
                       >
                         {isEditing ? (
                           <>
@@ -204,23 +204,23 @@ export default function TiersPage() {
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                       <div className="space-y-4">
                         <div>
-                          <Label className="text-zinc-400 text-sm mb-2 block">
+                          <Label className="text-muted-foreground text-sm mb-2 block">
                             النقاط المطلوبة (مدى الحياة)
                           </Label>
                           {isEditing ? (
                             <Input
                               type="number"
                               defaultValue={tier.requiredLifetimeCoins}
-                              className="bg-zinc-800 border-zinc-700"
+                              className="bg-surface-muted border-border"
                             />
                           ) : (
-                            <p className="text-2xl font-bold text-white">
+                            <p className="text-2xl font-bold text-foreground">
                               {formatNumber(tier.requiredLifetimeCoins)}
                             </p>
                           )}
                         </div>
                         <div>
-                          <Label className="text-zinc-400 text-sm mb-2 block">
+                          <Label className="text-muted-foreground text-sm mb-2 block">
                             مضاعف النقاط
                           </Label>
                           {isEditing ? (
@@ -228,10 +228,10 @@ export default function TiersPage() {
                               type="number"
                               step="0.25"
                               defaultValue={tier.multiplier}
-                              className="bg-zinc-800 border-zinc-700"
+                              className="bg-surface-muted border-border"
                             />
                           ) : (
-                            <p className="text-2xl font-bold text-yellow-400">
+                            <p className="text-2xl font-bold text-warning">
                               {tier.multiplier}x
                             </p>
                           )}
@@ -240,12 +240,12 @@ export default function TiersPage() {
 
                       <div>
                         <div className="flex items-center justify-between mb-3">
-                          <Label className="text-zinc-400 text-sm">المزايا</Label>
+                          <Label className="text-muted-foreground text-sm">المزايا</Label>
                           {isEditing && (
                             <Button
                               variant="ghost"
                               size="sm"
-                              className="text-green-400 hover:text-green-300 hover:bg-green-400/10"
+                              className="text-success hover:text-success hover:bg-success-soft"
                             >
                               <Gift className="w-4 h-4 ml-1" />
                               إضافة ميزة
@@ -256,16 +256,16 @@ export default function TiersPage() {
                           {tier.benefits.map((benefit) => (
                             <div
                               key={benefit.id}
-                              className="flex items-center gap-3 p-3 rounded-lg bg-zinc-800/50 border border-zinc-700/50"
+                              className="flex items-center gap-3 p-3 rounded-lg bg-surface-muted border border-border"
                             >
                               <div className={`flex h-8 w-8 items-center justify-center rounded-lg ${tier.gradient}`}>
                                 <Star className={`h-4 w-4 ${tier.color}`} />
                               </div>
                               <div className="flex-1">
-                                <p className="text-sm font-medium text-white">
+                                <p className="text-sm font-medium text-foreground">
                                   {benefit.nameAr}
                                 </p>
-                                <p className="text-xs text-zinc-400">
+                                <p className="text-xs text-muted-foreground">
                                   {benefit.nameEn}
                                 </p>
                               </div>
@@ -273,7 +273,7 @@ export default function TiersPage() {
                                 <Button
                                   variant="ghost"
                                   size="sm"
-                                  className="text-red-400 hover:text-red-300 hover:bg-red-400/10"
+                                  className="text-destructive hover:text-destructive hover:bg-destructive-soft"
                                 >
                                   <X className="w-4 h-4" />
                                 </Button>
@@ -285,14 +285,14 @@ export default function TiersPage() {
                     </div>
 
                     {isEditing && (
-                      <div className="flex gap-3 mt-6 pt-6 border-t border-zinc-800">
-                        <Button className="flex-1 bg-yellow-500 hover:bg-yellow-600 text-black font-semibold">
+                      <div className="flex gap-3 mt-6 pt-6 border-t border-border">
+                        <Button className="flex-1 bg-primary hover:bg-primary-hover text-primary-foreground font-semibold">
                           <Save className="w-4 h-4 ml-2" />
                           حفظ التغييرات
                         </Button>
                         <Button
                           variant="outline"
-                          className="flex-1 border-zinc-700 hover:bg-zinc-800"
+                          className="flex-1 border-border hover:bg-surface-muted"
                           onClick={() => setEditingTier(null)}
                         >
                           إلغاء
@@ -302,8 +302,8 @@ export default function TiersPage() {
 
                     {index < tiers.length - 1 && (
                       <div className="absolute -bottom-3 left-1/2 -translate-x-1/2 z-10">
-                        <div className="flex items-center justify-center w-12 h-12 rounded-full bg-zinc-900 border-2 border-zinc-800">
-                          <TrendingUp className="w-5 h-5 text-yellow-500" />
+                        <div className="flex items-center justify-center w-12 h-12 rounded-full bg-card border-2 border-border">
+                          <TrendingUp className="w-5 h-5 text-warning" />
                         </div>
                       </div>
                     )}

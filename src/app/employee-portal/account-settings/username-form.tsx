@@ -13,12 +13,12 @@ export default function UsernameForm({currentUsername}:{currentUsername:string})
    router.replace('/employee-portal');router.refresh();
   }catch(err){setError(err instanceof Error?err.message:'حدث خطأ');}finally{setBusy(false);}
  }
- return <form onSubmit={submit} className="space-y-4 rounded-2xl border border-zinc-800 bg-zinc-900 p-5">
+ return <form onSubmit={submit} className="space-y-4 rounded-2xl border border-border bg-card p-5">
   <h2 className="font-bold text-lg">تغيير اسم الدخول</h2>
-  <p className="text-sm text-zinc-400">حروف إنجليزية فقط، بدون أرقام. ينفع تفصل بين الأسماء بنقطة أو شرطة. بعد التغيير هتسجل دخول من جديد.</p>
-  <label className="block text-sm">اسم الدخول الجديد<input dir="ltr" required minLength={3} maxLength={60} pattern="[a-z]+([._-][a-z]+)*" value={username} onChange={e=>setUsername(e.target.value.toLowerCase())} className="block w-full mt-2 bg-zinc-950 border border-zinc-700 rounded-lg p-3"/></label>
-  <label className="block text-sm">كلمة المرور الحالية للتأكيد<input type="password" autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)} className="block w-full mt-2 bg-zinc-950 border border-zinc-700 rounded-lg p-3"/></label>
-  {error&&<p className="text-rose-400 text-sm" role="alert">{error}</p>}
-  <button disabled={busy} className="rounded-lg bg-amber-500 text-zinc-950 px-5 py-3 font-bold disabled:opacity-50">{busy?'جاري الحفظ...':'حفظ اسم الدخول'}</button>
+  <p className="text-sm text-muted-foreground">حروف إنجليزية فقط، بدون أرقام. ينفع تفصل بين الأسماء بنقطة أو شرطة. بعد التغيير هتسجل دخول من جديد.</p>
+  <label className="block text-sm">اسم الدخول الجديد<input dir="ltr" required minLength={3} maxLength={60} pattern="[a-z]+([._-][a-z]+)*" value={username} onChange={e=>setUsername(e.target.value.toLowerCase())} className="block w-full mt-2 bg-background border border-border rounded-lg p-3"/></label>
+  <label className="block text-sm">كلمة المرور الحالية للتأكيد<input type="password" autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)} className="block w-full mt-2 bg-background border border-border rounded-lg p-3"/></label>
+  {error&&<p className="text-destructive text-sm" role="alert">{error}</p>}
+  <button disabled={busy} className="rounded-lg bg-primary text-primary-foreground px-5 py-3 font-bold disabled:opacity-50">{busy?'جاري الحفظ...':'حفظ اسم الدخول'}</button>
  </form>;
 }

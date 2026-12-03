@@ -16,9 +16,9 @@ export default function TreasuryMovementsPage() {
         <div className="flex items-center gap-2">
           <Input
             type="date"
-            className="w-40 bg-zinc-950 border-zinc-800"
+            className="w-40 bg-card border-border"
           />
-          <Button variant="outline" className="gap-2 border-zinc-700">
+          <Button variant="outline" className="gap-2 border-border">
             <Filter className="w-4 h-4" />
             فلترة
           </Button>
@@ -28,7 +28,7 @@ export default function TreasuryMovementsPage() {
       <EmptyState
         title="اختر الفترة"
         description="استخدم الفلاتر لعرض حركات الخزنة"
-        icon={<ArrowLeftRight className="w-8 h-8 text-amber-500" />}
+        icon={<ArrowLeftRight className="w-8 h-8 text-warning" />}
       />
     </div>
   );

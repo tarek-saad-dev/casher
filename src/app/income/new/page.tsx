@@ -55,9 +55,9 @@ function ToastList({ toasts, dismiss }: { toasts: Toast[]; dismiss: (id: number)
         <div
           key={t.id}
           className={`flex items-center gap-3 px-4 py-3 rounded-xl border shadow-xl text-sm font-medium transition-all
-            ${t.type === 'success' ? 'bg-emerald-950/90 border-emerald-500/40 text-emerald-300' : ''}
-            ${t.type === 'error'   ? 'bg-rose-950/90 border-rose-500/40 text-rose-300' : ''}
-            ${t.type === 'info'    ? 'bg-zinc-900/90 border-zinc-700/40 text-zinc-300' : ''}
+            ${t.type === 'success' ? 'bg-success-soft border-success/40 text-success' : ''}
+            ${t.type === 'error'   ? 'bg-destructive-soft border-destructive/40 text-destructive' : ''}
+            ${t.type === 'info'    ? 'bg-surface-muted border-border text-foreground' : ''}
           `}
         >
           {t.type === 'success' && <CheckCircle className="w-4 h-4 shrink-0" />}
@@ -78,23 +78,23 @@ function DeleteModal({ item, onConfirm, onCancel, deleting }: {
 }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm" dir="rtl">
-      <div className="bg-zinc-900 border border-zinc-700 rounded-2xl p-6 w-full max-w-sm shadow-2xl">
+      <div className="bg-card border border-border rounded-2xl p-6 w-full max-w-sm shadow-2xl">
         <div className="flex items-center gap-3 mb-4">
-          <div className="p-2.5 rounded-xl bg-rose-500/15">
-            <Trash2 className="w-5 h-5 text-rose-400" />
+          <div className="p-2.5 rounded-xl bg-destructive-soft">
+            <Trash2 className="w-5 h-5 text-destructive" />
           </div>
           <h3 className="text-base font-bold">تأكيد الحذف</h3>
         </div>
-        <p className="text-sm text-zinc-400 mb-1">سيتم حذف الإيراد التالي نهائياً ولا يمكن التراجع:</p>
-        <div className="my-3 p-3 rounded-lg bg-zinc-800/50 text-sm space-y-1">
-          <p><span className="text-zinc-500">المبلغ:</span> <span className="font-bold text-white">{fmt(item.Amount)} ج.م</span></p>
-          <p><span className="text-zinc-500">التصنيف:</span> {item.CategoryName}</p>
-          <p><span className="text-zinc-500">التاريخ:</span> {item.invDate}</p>
-          {item.Notes && <p><span className="text-zinc-500">البيان:</span> {item.Notes}</p>}
+        <p className="text-sm text-muted-foreground mb-1">سيتم حذف الإيراد التالي نهائياً ولا يمكن التراجع:</p>
+        <div className="my-3 p-3 rounded-lg bg-surface-muted text-sm space-y-1">
+          <p><span className="text-muted-foreground">المبلغ:</span> <span className="font-bold text-foreground">{fmt(item.Amount)} ج.م</span></p>
+          <p><span className="text-muted-foreground">التصنيف:</span> {item.CategoryName}</p>
+          <p><span className="text-muted-foreground">التاريخ:</span> {item.invDate}</p>
+          {item.Notes && <p><span className="text-muted-foreground">البيان:</span> {item.Notes}</p>}
         </div>
         <div className="flex gap-2 justify-end mt-5" dir="ltr">
-          <Button variant="outline" onClick={onCancel} disabled={deleting} className="border-zinc-700">إلغاء</Button>
-          <Button onClick={onConfirm} disabled={deleting} className="bg-rose-600 hover:bg-rose-700 gap-2">
+          <Button variant="outline" onClick={onCancel} disabled={deleting} className="border-border">إلغاء</Button>
+          <Button onClick={onConfirm} disabled={deleting} className="bg-destructive hover:bg-destructive/90 text-destructive-foreground gap-2">
             {deleting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
             {deleting ? 'جاري الحذف...' : 'حذف'}
           </Button>
@@ -330,13 +330,13 @@ export default function NewRevenuePage() {
 
       {/* Open Shift Warning */}
       {metaLoaded && !openShift && (
-        <div className="mb-4 flex items-center gap-3 px-4 py-3 rounded-xl border border-amber-500/30 bg-amber-500/5 text-amber-400 text-sm">
+        <div className="mb-4 flex items-center gap-3 px-4 py-3 rounded-xl border border-warning/30 bg-warning-soft text-warning text-sm">
           <AlertTriangle className="w-4 h-4 shrink-0" />
           لا توجد وردية مفتوحة — لن تتمكن من تسجيل إيراد جديد حتى يتم فتح وردية.
         </div>
       )}
       {openShift && (
-        <div className="mb-4 flex items-center gap-3 px-4 py-3 rounded-xl border border-emerald-500/20 bg-emerald-500/5 text-emerald-400 text-xs">
+        <div className="mb-4 flex items-center gap-3 px-4 py-3 rounded-xl border border-success/20 bg-success-soft text-success text-xs">
           <CheckCircle className="w-4 h-4 shrink-0" />
           <span>الوردية المفتوحة: <strong>{openShift.ShiftName}</strong> — {openShift.UserName} — يوم {openShift.NewDay}</span>
         </div>
@@ -369,22 +369,22 @@ export default function NewRevenuePage() {
       </div>
 
       {/* ── Form ── */}
-      <div className="bg-zinc-900/60 border border-zinc-800/60 rounded-2xl p-5 mb-6">
-        <h2 className="text-sm font-bold text-zinc-300 mb-4 flex items-center gap-2">
-          {editingId ? <Pencil className="w-4 h-4 text-amber-400" /> : <Plus className="w-4 h-4 text-emerald-400" />}
+      <div className="bg-surface-muted border border-border rounded-2xl p-5 mb-6">
+        <h2 className="text-sm font-bold text-foreground mb-4 flex items-center gap-2">
+          {editingId ? <Pencil className="w-4 h-4 text-warning" /> : <Plus className="w-4 h-4 text-success" />}
           {editingId ? `تعديل إيراد #${editingId}` : 'إضافة إيراد جديد'}
         </h2>
         {!editingId && (
           <div className="mb-4 space-y-3">
-            <Label className="text-xs text-zinc-400">نوع التسجيل</Label>
+            <Label className="text-xs text-muted-foreground">نوع التسجيل</Label>
             <div className="grid grid-cols-2 gap-2 max-w-md">
               <button
                 type="button"
                 onClick={() => setEntryMode('regular')}
                 className={`rounded-xl border px-3 py-2 text-sm font-medium transition-colors ${
                   entryMode === 'regular'
-                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-                    : 'border-zinc-700 bg-zinc-950 text-zinc-400'
+                    ? 'border-success/40 bg-success-soft text-success'
+                    : 'border-border bg-card text-muted-foreground'
                 }`}
               >
                 إيراد عادي
@@ -394,16 +394,16 @@ export default function NewRevenuePage() {
                 onClick={() => { setEntryMode('store'); setFormCat(''); }}
                 className={`rounded-xl border px-3 py-2 text-sm font-medium transition-colors ${
                   entryMode === 'store'
-                    ? 'border-sky-500/40 bg-sky-500/10 text-sky-300'
-                    : 'border-zinc-700 bg-zinc-950 text-zinc-400'
+                    ? 'border-info/40 bg-info-soft text-info'
+                    : 'border-border bg-card text-muted-foreground'
                 }`}
               >
                 إيراد للمحل
               </button>
             </div>
             {entryMode === 'store' && (
-              <div className="rounded-xl border border-sky-500/20 bg-sky-500/5 p-3 space-y-2 max-w-xl">
-                <p className="text-xs text-zinc-400">بدون ربط بموظف — يزيد خزينة الفرع مباشرة</p>
+              <div className="rounded-xl border border-info/20 bg-info-soft p-3 space-y-2 max-w-xl">
+                <p className="text-xs text-muted-foreground">بدون ربط بموظف — يزيد خزينة الفرع مباشرة</p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {(['other_business_income', 'non_revenue_cash_in'] as StoreIncomeKind[]).map((kind) => (
                     <button
@@ -412,8 +412,8 @@ export default function NewRevenuePage() {
                       onClick={() => setStoreIncomeKind(kind)}
                       className={`rounded-lg border px-3 py-2 text-right text-sm ${
                         storeIncomeKind === kind
-                          ? 'border-sky-400/50 bg-sky-500/15 text-white'
-                          : 'border-zinc-700 bg-zinc-950 text-zinc-400'
+                          ? 'border-info/50 bg-info-soft text-foreground'
+                          : 'border-border bg-card text-muted-foreground'
                       }`}
                     >
                       <span className="block font-medium">{STORE_INCOME_KIND_LABELS[kind]}</span>
@@ -433,81 +433,81 @@ export default function NewRevenuePage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {/* Date */}
           <div className="space-y-1.5">
-            <Label htmlFor="form-date" className="text-xs text-zinc-400">التاريخ *</Label>
+            <Label htmlFor="form-date" className="text-xs text-muted-foreground">التاريخ *</Label>
             <Input id="form-date" type="date" value={formDate}
               onChange={e => setFormDate(e.target.value)}
-              className="bg-zinc-950 border-zinc-700 text-white" dir="ltr" />
+              className="bg-card border-border text-foreground" dir="ltr" />
           </div>
 
           {/* Amount */}
           <div className="space-y-1.5">
-            <Label htmlFor="form-amount" className="text-xs text-zinc-400">القيمة (ج.م) *</Label>
+            <Label htmlFor="form-amount" className="text-xs text-muted-foreground">القيمة (ج.م) *</Label>
             <Input id="form-amount" type="number" min="0.01" step="0.01"
               placeholder="0.00" value={formAmount}
               onChange={e => setFormAmount(e.target.value)}
-              className="bg-zinc-950 border-zinc-700 text-white" dir="ltr" />
+              className="bg-card border-border text-foreground" dir="ltr" />
           </div>
 
           {/* Category — hidden for new store income (server resolves category) */}
           {(editingId || entryMode === 'regular') && (
           <div className="space-y-1.5">
-            <Label htmlFor="form-cat" className="text-xs text-zinc-400">التصنيف *</Label>
+            <Label htmlFor="form-cat" className="text-xs text-muted-foreground">التصنيف *</Label>
             <div className="relative">
               <select id="form-cat" value={formCat}
                 onChange={e => setFormCat(e.target.value)}
-                className="w-full h-10 rounded-md border border-zinc-700 bg-zinc-950 text-white px-3 text-sm appearance-none focus:outline-none focus:ring-1 focus:ring-amber-500/50"
+                className="w-full h-10 rounded-md border border-border bg-card text-foreground px-3 text-sm appearance-none focus:outline-none focus:ring-1 focus:ring-ring"
               >
                 <option value="">— اختر التصنيف —</option>
                 {categories.map(c => (
                   <option key={c.ExpINID} value={c.ExpINID}>{c.CatName}</option>
                 ))}
               </select>
-              <ChevronDown className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-zinc-500 pointer-events-none" />
+              <ChevronDown className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
             </div>
           </div>
           )}
 
           {/* Payment Method */}
           <div className="space-y-1.5">
-            <Label htmlFor="form-pm" className="text-xs text-zinc-400">طريقة الدفع *</Label>
+            <Label htmlFor="form-pm" className="text-xs text-muted-foreground">طريقة الدفع *</Label>
             <div className="relative">
               <select id="form-pm" value={formPm}
                 onChange={e => setFormPm(e.target.value)}
-                className="w-full h-10 rounded-md border border-zinc-700 bg-zinc-950 text-white px-3 text-sm appearance-none focus:outline-none focus:ring-1 focus:ring-amber-500/50"
+                className="w-full h-10 rounded-md border border-border bg-card text-foreground px-3 text-sm appearance-none focus:outline-none focus:ring-1 focus:ring-ring"
               >
                 <option value="">— اختر طريقة الدفع —</option>
                 {payMethods.map(p => (
                   <option key={p.PaymentID} value={p.PaymentID}>{p.PaymentMethod}</option>
                 ))}
               </select>
-              <ChevronDown className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-zinc-500 pointer-events-none" />
+              <ChevronDown className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
             </div>
           </div>
 
           {/* Notes */}
           <div className="space-y-1.5 sm:col-span-2">
-            <Label htmlFor="form-notes" className="text-xs text-zinc-400">البيان / الملاحظات</Label>
+            <Label htmlFor="form-notes" className="text-xs text-muted-foreground">البيان / الملاحظات</Label>
             <Input id="form-notes" type="text" placeholder="وصف الإيراد..."
               value={formNotes} onChange={e => setFormNotes(e.target.value)}
-              className="bg-zinc-950 border-zinc-700 text-white" />
+              className="bg-card border-border text-foreground" />
           </div>
         </div>
 
         {formError && (
-          <div className="mt-3 flex items-center gap-2 text-sm text-rose-400 bg-rose-500/10 border border-rose-500/20 rounded-lg px-3 py-2">
+          <div className="mt-3 flex items-center gap-2 text-sm text-destructive bg-destructive-soft border border-destructive/20 rounded-lg px-3 py-2">
             <AlertTriangle className="w-4 h-4 shrink-0" />
             {formError}
           </div>
         )}
 
-        <div className="flex items-center gap-3 mt-5 pt-4 border-t border-zinc-800/60" dir="ltr">
+        <div className="flex items-center gap-3 mt-5 pt-4 border-t border-border" dir="ltr">
           {editingId && (
-            <Button variant="outline" onClick={resetForm} className="border-zinc-700 text-zinc-400">
+            <Button variant="outline" onClick={resetForm} className="border-border text-muted-foreground">
               <X className="w-4 h-4 ml-1" /> إلغاء التعديل
             </Button>
           )}
           <Button onClick={handleSave} disabled={saving || (!openShift && !editingId)}
-            className={`gap-2 ${editingId ? 'bg-amber-600 hover:bg-amber-700' : 'bg-emerald-600 hover:bg-emerald-700'}`}>
+            className={`gap-2 ${editingId ? 'bg-primary hover:bg-primary-hover text-primary-foreground' : 'bg-primary hover:bg-primary-hover text-primary-foreground'}`}>
             {saving
               ? <><Loader2 className="w-4 h-4 animate-spin" /> جاري الحفظ...</>
               : editingId
@@ -519,26 +519,26 @@ export default function NewRevenuePage() {
       </div>
 
       {/* ── Filters + Table ── */}
-      <div className="bg-zinc-900/60 border border-zinc-800/60 rounded-2xl overflow-hidden">
+      <div className="bg-surface-muted border border-border rounded-2xl overflow-hidden">
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-zinc-800/60">
-          <h2 className="text-sm font-bold text-zinc-300">سجل الإيرادات</h2>
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-border">
+          <h2 className="text-sm font-bold text-foreground">سجل الإيرادات</h2>
           <div className="flex items-center gap-2">
             {hasActiveFilters && (
               <button onClick={clearFilters}
-                className="flex items-center gap-1 text-xs text-rose-400 hover:text-rose-300 px-2 py-1 rounded border border-rose-500/20 hover:border-rose-500/40 transition-colors">
+                className="flex items-center gap-1 text-xs text-destructive hover:text-destructive px-2 py-1 rounded border border-destructive/20 hover:border-destructive/40 transition-colors">
                 <X className="w-3 h-3" /> مسح الفلاتر
               </button>
             )}
             <button onClick={() => setShowFilters(v => !v)}
               className={`flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border transition-colors
-                ${showFilters ? 'border-amber-500/40 bg-amber-500/10 text-amber-400' : 'border-zinc-700 text-zinc-400 hover:border-zinc-600'}`}>
+                ${showFilters ? 'border-warning/40 bg-warning-soft text-warning' : 'border-border text-muted-foreground hover:border-border'}`}>
               <Filter className="w-3.5 h-3.5" />
               فلترة
-              {hasActiveFilters && <span className="bg-amber-500 text-black rounded-full px-1.5 py-0 text-[10px] font-bold">!</span>}
+              {hasActiveFilters && <span className="bg-warning text-warning-foreground rounded-full px-1.5 py-0 text-[10px] font-bold">!</span>}
             </button>
             <button onClick={loadData} disabled={loading}
-              className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-zinc-700 text-zinc-400 hover:border-zinc-600 transition-colors disabled:opacity-50">
+              className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-border text-muted-foreground hover:border-border transition-colors disabled:opacity-50">
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
               تحديث
             </button>
@@ -547,40 +547,40 @@ export default function NewRevenuePage() {
 
         {/* Filter Panel */}
         {showFilters && (
-          <div className="px-5 py-4 border-b border-zinc-800/40 bg-zinc-950/30">
+          <div className="px-5 py-4 border-b border-border bg-surface-muted">
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
               <div className="space-y-1">
-                <label className="text-[11px] text-zinc-500">من تاريخ</label>
+                <label className="text-[11px] text-muted-foreground">من تاريخ</label>
                 <Input type="date" value={fromDate} onChange={e => setFromDate(e.target.value)}
-                  className="h-8 text-xs bg-zinc-950 border-zinc-700" dir="ltr" />
+                  className="h-8 text-xs bg-card border-border" dir="ltr" />
               </div>
               <div className="space-y-1">
-                <label className="text-[11px] text-zinc-500">إلى تاريخ</label>
+                <label className="text-[11px] text-muted-foreground">إلى تاريخ</label>
                 <Input type="date" value={toDate} onChange={e => setToDate(e.target.value)}
-                  className="h-8 text-xs bg-zinc-950 border-zinc-700" dir="ltr" />
+                  className="h-8 text-xs bg-card border-border" dir="ltr" />
               </div>
               <div className="space-y-1">
-                <label className="text-[11px] text-zinc-500">التصنيف</label>
+                <label className="text-[11px] text-muted-foreground">التصنيف</label>
                 <select value={filterCat} onChange={e => setFilterCat(e.target.value)}
-                  className="w-full h-8 rounded-md border border-zinc-700 bg-zinc-950 text-white px-2 text-xs appearance-none focus:outline-none">
+                  className="w-full h-8 rounded-md border border-border bg-card text-foreground px-2 text-xs appearance-none focus:outline-none">
                   <option value="">الكل</option>
                   {categories.map(c => <option key={c.ExpINID} value={c.ExpINID}>{c.CatName}</option>)}
                 </select>
               </div>
               <div className="space-y-1">
-                <label className="text-[11px] text-zinc-500">طريقة الدفع</label>
+                <label className="text-[11px] text-muted-foreground">طريقة الدفع</label>
                 <select value={filterPm} onChange={e => setFilterPm(e.target.value)}
-                  className="w-full h-8 rounded-md border border-zinc-700 bg-zinc-950 text-white px-2 text-xs appearance-none focus:outline-none">
+                  className="w-full h-8 rounded-md border border-border bg-card text-foreground px-2 text-xs appearance-none focus:outline-none">
                   <option value="">الكل</option>
                   {payMethods.map(p => <option key={p.PaymentID} value={p.PaymentID}>{p.PaymentMethod}</option>)}
                 </select>
               </div>
               <div className="space-y-1">
-                <label className="text-[11px] text-zinc-500">بحث في البيان</label>
+                <label className="text-[11px] text-muted-foreground">بحث في البيان</label>
                 <div className="relative">
-                  <Search className="absolute right-2 top-1/2 -translate-y-1/2 w-3 h-3 text-zinc-500" />
+                  <Search className="absolute right-2 top-1/2 -translate-y-1/2 w-3 h-3 text-muted-foreground" />
                   <Input value={filterSearch} onChange={e => setFilterSearch(e.target.value)}
-                    placeholder="بحث..." className="h-8 text-xs bg-zinc-950 border-zinc-700 pr-7" />
+                    placeholder="بحث..." className="h-8 text-xs bg-card border-border pr-7" />
                 </div>
               </div>
             </div>
@@ -590,19 +590,19 @@ export default function NewRevenuePage() {
         {/* Table */}
         <div className="overflow-x-auto">
           {loading ? (
-            <div className="flex items-center justify-center py-16 text-zinc-500 gap-3">
+            <div className="flex items-center justify-center py-16 text-muted-foreground gap-3">
               <Loader2 className="w-5 h-5 animate-spin" />
               <span className="text-sm">جاري التحميل...</span>
             </div>
           ) : items.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-16 text-zinc-600">
+            <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
               <Coins className="w-10 h-10 mb-3 opacity-40" />
               <p className="text-sm">لا توجد إيرادات في الفترة المحددة</p>
             </div>
           ) : (
             <table className="w-full text-sm" dir="rtl">
               <thead>
-                <tr className="border-b border-zinc-800/60 text-xs text-zinc-500">
+                <tr className="border-b border-border text-xs text-muted-foreground">
                   <th className="px-4 py-3 text-right font-medium">#</th>
                   <th className="px-4 py-3 text-right font-medium">التاريخ</th>
                   <th className="px-4 py-3 text-right font-medium">التصنيف</th>
@@ -616,27 +616,27 @@ export default function NewRevenuePage() {
               <tbody>
                 {items.map((item, idx) => (
                   <tr key={item.ID}
-                    className={`border-b border-zinc-800/30 hover:bg-zinc-800/20 transition-colors
-                      ${editingId === item.ID ? 'bg-amber-500/5 border-r-2 border-r-amber-500/50' : ''}`}>
-                    <td className="px-4 py-3 text-zinc-500 text-xs">{idx + 1}</td>
-                    <td className="px-4 py-3 text-zinc-300 whitespace-nowrap text-xs">{item.invDate?.split('T')[0]}</td>
+                    className={`border-b border-border hover:bg-surface-muted transition-colors
+                      ${editingId === item.ID ? 'bg-warning-soft border-r-2 border-r-amber-500/50' : ''}`}>
+                    <td className="px-4 py-3 text-muted-foreground text-xs">{idx + 1}</td>
+                    <td className="px-4 py-3 text-foreground whitespace-nowrap text-xs">{item.invDate?.split('T')[0]}</td>
                     <td className="px-4 py-3">
-                      <span className="inline-block px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                      <span className="inline-block px-2 py-0.5 rounded-full text-[11px] font-medium bg-warning-soft text-warning border border-warning/20">
                         {item.CategoryName}
                       </span>
                     </td>
-                    <td className="px-4 py-3 font-bold text-emerald-400 whitespace-nowrap">{fmt(item.Amount)} <span className="text-[11px] font-normal text-zinc-500">ج.م</span></td>
-                    <td className="px-4 py-3 text-zinc-400 text-xs whitespace-nowrap">{item.PaymentMethod}</td>
-                    <td className="px-4 py-3 text-zinc-400 text-xs max-w-[160px] truncate">{item.Notes ?? '—'}</td>
-                    <td className="px-4 py-3 text-zinc-500 text-xs whitespace-nowrap">{item.UserName ?? '—'}</td>
+                    <td className="px-4 py-3 font-bold text-success whitespace-nowrap">{fmt(item.Amount)} <span className="text-[11px] font-normal text-muted-foreground">ج.م</span></td>
+                    <td className="px-4 py-3 text-muted-foreground text-xs whitespace-nowrap">{item.PaymentMethod}</td>
+                    <td className="px-4 py-3 text-muted-foreground text-xs max-w-[160px] truncate">{item.Notes ?? '—'}</td>
+                    <td className="px-4 py-3 text-muted-foreground text-xs whitespace-nowrap">{item.UserName ?? '—'}</td>
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-center gap-1.5">
                         <button onClick={() => startEdit(item)}
-                          className="p-1.5 rounded-lg border border-zinc-700 text-zinc-400 hover:border-amber-500/40 hover:text-amber-400 transition-colors">
+                          className="p-1.5 rounded-lg border border-border text-muted-foreground hover:border-warning/40 hover:text-warning transition-colors">
                           <Pencil className="w-3.5 h-3.5" />
                         </button>
                         <button onClick={() => setDeleteTarget(item)}
-                          className="p-1.5 rounded-lg border border-zinc-700 text-zinc-400 hover:border-rose-500/40 hover:text-rose-400 transition-colors">
+                          className="p-1.5 rounded-lg border border-border text-muted-foreground hover:border-destructive/40 hover:text-destructive transition-colors">
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
@@ -647,12 +647,12 @@ export default function NewRevenuePage() {
               {/* Totals row */}
               {summary && (
                 <tfoot>
-                  <tr className="border-t-2 border-zinc-700 bg-zinc-800/30">
-                    <td colSpan={3} className="px-4 py-3 text-xs font-bold text-zinc-400">
+                  <tr className="border-t-2 border-border bg-surface-muted">
+                    <td colSpan={3} className="px-4 py-3 text-xs font-bold text-muted-foreground">
                       الإجمالي ({summary.IncomeCount} عملية)
                     </td>
-                    <td className="px-4 py-3 font-bold text-emerald-400 text-base whitespace-nowrap">
-                      {fmt(summary.TotalIncome)} <span className="text-xs font-normal text-zinc-500">ج.م</span>
+                    <td className="px-4 py-3 font-bold text-success text-base whitespace-nowrap">
+                      {fmt(summary.TotalIncome)} <span className="text-xs font-normal text-muted-foreground">ج.م</span>
                     </td>
                     <td colSpan={4} />
                   </tr>

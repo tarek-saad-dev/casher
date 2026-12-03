@@ -34,12 +34,12 @@ export default async function EmployeePortalBookingsPage() {
 
   return (
     <EmployeePortalShell>
-        <header className="relative overflow-hidden rounded-[24px] border border-amber-500/20 bg-gradient-to-bl from-[#282018] via-[#171719] to-[#0d0d11] p-4 shadow-[0_18px_45px_rgba(0,0,0,0.25)] md:p-7">
-          <div aria-hidden="true" className="pointer-events-none absolute -left-14 -top-20 h-48 w-48 rounded-full bg-amber-500/10 blur-3xl" />
+        <header className="relative overflow-hidden rounded-[24px] border border-warning/20 bg-card p-4 shadow-sm md:p-7">
+          <div aria-hidden="true" className="pointer-events-none absolute -left-14 -top-20 h-48 w-48 rounded-full bg-warning-soft blur-3xl" />
           <div className="relative">
-            <p className="text-[11px] font-bold text-amber-300/90">جدولك اليوم</p>
-            <h1 className="mt-1 text-2xl font-extrabold leading-tight text-white md:text-3xl">حجوزاتك · {today}</h1>
-            <p className="mt-1 text-xs text-zinc-400">الاسم الظاهر للعميل هو الاسم الأول فقط — بدون رقم أو بيانات كاملة</p>
+            <p className="text-[11px] font-bold text-warning">جدولك اليوم</p>
+            <h1 className="mt-1 text-2xl font-extrabold leading-tight text-foreground md:text-3xl">حجوزاتك · {today}</h1>
+            <p className="mt-1 text-xs text-muted-foreground">الاسم الظاهر للعميل هو الاسم الأول فقط — بدون رقم أو بيانات كاملة</p>
           </div>
         </header>
 

@@ -61,11 +61,11 @@ function itemTypeBadge(type: string, value: number | null): string {
 function itemTypeColor(type: string): string {
   switch (type) {
     case 'DISCOUNT_AMOUNT':
-    case 'DISCOUNT_PERCENT': return 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20';
-    case 'FREE_SERVICE':     return 'text-yellow-400 bg-yellow-500/10 border-yellow-500/20';
-    case 'FREE_PRODUCT':     return 'text-blue-400 bg-blue-500/10 border-blue-500/20';
+    case 'DISCOUNT_PERCENT': return 'text-success bg-success-soft border-success/20';
+    case 'FREE_SERVICE':     return 'text-brand bg-brand-soft border-brand/20';
+    case 'FREE_PRODUCT':     return 'text-info bg-info-soft border-info/20';
     case 'BONUS_POINTS':
-    case 'DOUBLE_POINTS':    return 'text-purple-400 bg-purple-500/10 border-purple-500/20';
+    case 'DOUBLE_POINTS':    return 'text-brand bg-brand-soft border-brand/20';
     default:                  return 'text-muted-foreground bg-muted-foreground/10 border-muted-foreground/20';
   }
 }

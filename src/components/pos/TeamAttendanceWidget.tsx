@@ -53,7 +53,7 @@ export default function TeamAttendanceWidget({
               {loading && team.length === 0 ? (
                 <span className="text-[11px] text-muted-foreground">جاري التحميل...</span>
               ) : error && team.length === 0 ? (
-                <span className="text-[11px] text-rose-400">{error}</span>
+                <span className="text-[11px] text-destructive">{error}</span>
               ) : team.length === 0 ? (
                 <span className="text-[11px] text-muted-foreground">لا يوجد موظفون</span>
               ) : (

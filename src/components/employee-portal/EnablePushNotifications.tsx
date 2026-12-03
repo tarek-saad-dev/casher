@@ -65,15 +65,15 @@ export default function EnablePushNotifications() {
   if (!visible) return null;
 
   return (
-    <div className="rounded-2xl border border-amber-400/25 bg-amber-400/10 px-4 py-3 text-sm text-amber-50">
+    <div className="rounded-2xl border border-warning/25 bg-warning-soft px-4 py-3 text-sm text-warning">
       <p className="font-bold">تفعيل إشعارات الحجوزات</p>
-      <p className="mt-1 text-xs text-amber-100/80">وصلك تنبيه فور إضافة حجز جديد لك على تطبيق CUT STAFF</p>
-      {message ? <p className="mt-2 text-xs text-rose-300">{message}</p> : null}
+      <p className="mt-1 text-xs text-warning">وصلك تنبيه فور إضافة حجز جديد لك على تطبيق CUT STAFF</p>
+      {message ? <p className="mt-2 text-xs text-destructive">{message}</p> : null}
       <div className="mt-3 flex flex-wrap gap-2">
         <button
           type="button"
           disabled={busy}
-          className="rounded-xl bg-amber-400 px-3 py-2 text-xs font-extrabold text-zinc-950 disabled:opacity-50"
+          className="rounded-xl bg-primary px-3 py-2 text-xs font-extrabold text-primary-foreground disabled:opacity-50"
           onClick={() => {
             setBusy(true);
             setMessage('');
@@ -99,7 +99,7 @@ export default function EnablePushNotifications() {
         </button>
         <button
           type="button"
-          className="rounded-xl border border-white/15 px-3 py-2 text-xs font-semibold text-zinc-200"
+          className="rounded-xl border border-border px-3 py-2 text-xs font-semibold text-foreground"
           onClick={() => {
             localStorage.setItem(STORAGE_KEY, 'dismissed');
             setVisible(false);
