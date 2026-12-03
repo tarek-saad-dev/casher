@@ -35,13 +35,13 @@ const STATUS_OPTIONS = [
 
 function statusBadge(s: string | null) {
   const map: Record<string, string> = {
-    present: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20',
-    absent:  'bg-rose-500/10    text-rose-400    border-rose-500/20',
-    late:    'bg-yellow-500/10  text-yellow-400  border-yellow-500/20',
-    off:     'bg-zinc-700/50    text-zinc-400    border-zinc-700',
+    present: 'bg-success-soft text-success border-success/20',
+    absent:  'bg-destructive-soft    text-destructive    border-destructive/20',
+    late:    'bg-warning-soft  text-warning  border-warning/20',
+    off:     'bg-surface-muted    text-muted-foreground    border-border',
   };
   const labels: Record<string, string> = { present:'حاضر', absent:'غائب', late:'متأخر', off:'إجازة' };
-  const cls = s ? (map[s] ?? 'bg-zinc-700/50 text-zinc-400 border-zinc-700') : 'bg-zinc-800/40 text-zinc-600 border-zinc-800';
+  const cls = s ? (map[s] ?? 'bg-surface-muted text-muted-foreground border-border') : 'bg-surface-muted text-muted-foreground border-border';
   return (
     <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium border ${cls}`}>
       {s ? (labels[s] ?? s) : '—'}
@@ -153,23 +153,23 @@ export default function AttendanceTab() {
   return (
     <div className="space-y-4">
       {/* ── Filters ── */}
-      <div className="flex flex-wrap items-end gap-3 p-4 bg-zinc-900/40 border border-zinc-800/60 rounded-xl">
+      <div className="flex flex-wrap items-end gap-3 p-4 bg-surface-muted border border-border rounded-xl">
         <div className="space-y-1">
-          <label className="text-xs text-zinc-500">من</label>
+          <label className="text-xs text-muted-foreground">من</label>
           <Input type="date" value={from} onChange={e => setFrom(e.target.value)}
-            className="w-36 bg-zinc-800/50 border-zinc-700 text-sm" />
+            className="w-36 bg-surface-muted border-border text-sm" />
         </div>
         <div className="space-y-1">
-          <label className="text-xs text-zinc-500">إلى</label>
+          <label className="text-xs text-muted-foreground">إلى</label>
           <Input type="date" value={to} onChange={e => setTo(e.target.value)}
-            className="w-36 bg-zinc-800/50 border-zinc-700 text-sm" />
+            className="w-36 bg-surface-muted border-border text-sm" />
         </div>
         <div className="space-y-1">
-          <label className="text-xs text-zinc-500">الموظف</label>
+          <label className="text-xs text-muted-foreground">الموظف</label>
           <select
             value={empFilter}
             onChange={e => setEmpFilter(e.target.value)}
-            className="h-10 rounded-md border border-zinc-700 bg-zinc-800/50 px-3 text-sm text-white"
+            className="h-10 rounded-md border border-border bg-surface-muted px-3 text-sm text-foreground"
           >
             <option value="">كل الموظفين</option>
             {employees.map(e => <option key={e.EmpID} value={e.EmpID}>{e.EmpName}</option>)}
@@ -177,27 +177,27 @@ export default function AttendanceTab() {
         </div>
         <Button
           onClick={() => { setModalOpen(true); setFormErr(''); setForm({ empId:'', workDate:today(), checkInTime:'', checkOutTime:'', status:'present', notes:'' }); }}
-          className="bg-amber-600 hover:bg-amber-700 gap-2 mr-auto"
+          className="bg-primary hover:bg-primary-hover text-primary-foreground gap-2 mr-auto"
         >
           <Plus className="w-4 h-4" /> تسجيل حضور
         </Button>
       </div>
 
       {error && (
-        <div className="flex items-center gap-2 p-3 rounded-lg border border-rose-500/30 bg-rose-500/5 text-rose-400 text-sm">
+        <div className="flex items-center gap-2 p-3 rounded-lg border border-destructive/30 bg-destructive-soft text-destructive text-sm">
           <AlertCircle className="w-4 h-4" /> {error}
         </div>
       )}
 
       {/* ── Table ── */}
-      <div className="rounded-xl border border-zinc-800 overflow-hidden">
-        <div className="px-4 py-3 border-b border-zinc-800 bg-zinc-900/40 flex items-center gap-2">
-          <h3 className="text-sm font-semibold text-zinc-300">سجلات الحضور</h3>
-          {loading && <Loader2 className="w-4 h-4 animate-spin text-zinc-500" />}
+      <div className="rounded-xl border border-border overflow-hidden">
+        <div className="px-4 py-3 border-b border-border bg-surface-muted flex items-center gap-2">
+          <h3 className="text-sm font-semibold text-foreground">سجلات الحضور</h3>
+          {loading && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
         </div>
 
         {!loading && records.length === 0 ? (
-          <div className="p-12 text-center text-zinc-600">
+          <div className="p-12 text-center text-muted-foreground">
             <CalendarCheck className="w-10 h-10 mx-auto mb-3 opacity-20" />
             <p className="text-sm">لا توجد سجلات في هذه الفترة</p>
           </div>
@@ -205,7 +205,7 @@ export default function AttendanceTab() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-zinc-800 text-zinc-500 text-xs uppercase tracking-wider">
+                <tr className="border-b border-border text-muted-foreground text-xs uppercase tracking-wider">
                   <th className="px-4 py-3 text-right font-medium">الموظف</th>
                   <th className="px-4 py-3 text-right font-medium">التاريخ</th>
                   <th className="px-4 py-3 text-right font-medium">الحضور</th>
@@ -217,37 +217,37 @@ export default function AttendanceTab() {
               </thead>
               <tbody className="divide-y divide-zinc-800/60">
                 {records.map(rec => (
-                  <tr key={rec.ID} className="hover:bg-zinc-800/30 transition-colors">
-                    <td className="px-4 py-3 font-medium text-white">{rec.EmpName}</td>
-                    <td className="px-4 py-3 text-zinc-400 font-mono text-xs">{rec.WorkDate?.slice(0,10)}</td>
+                  <tr key={rec.ID} className="hover:bg-surface-muted transition-colors">
+                    <td className="px-4 py-3 font-medium text-foreground">{rec.EmpName}</td>
+                    <td className="px-4 py-3 text-muted-foreground font-mono text-xs">{rec.WorkDate?.slice(0,10)}</td>
 
                     {editId === rec.ID ? (
                       <>
                         <td className="px-3 py-2">
                           <Input type="time" value={editForm.CheckInTime ?? ''} onChange={e => setEditForm(f=>({...f, CheckInTime:e.target.value}))}
-                            className="w-28 bg-zinc-800/50 border-zinc-700 text-xs h-8" />
+                            className="w-28 bg-surface-muted border-border text-xs h-8" />
                         </td>
                         <td className="px-3 py-2">
                           <Input type="time" value={editForm.CheckOutTime ?? ''} onChange={e => setEditForm(f=>({...f, CheckOutTime:e.target.value}))}
-                            className="w-28 bg-zinc-800/50 border-zinc-700 text-xs h-8" />
+                            className="w-28 bg-surface-muted border-border text-xs h-8" />
                         </td>
                         <td className="px-3 py-2">
                           <select value={editForm.Status ?? ''} onChange={e => setEditForm(f=>({...f, Status:e.target.value}))}
-                            className="h-8 rounded-md border border-zinc-700 bg-zinc-800/50 px-2 text-xs text-white">
+                            className="h-8 rounded-md border border-border bg-surface-muted px-2 text-xs text-foreground">
                             {STATUS_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
                           </select>
                         </td>
                         <td className="px-3 py-2">
                           <Input value={editForm.Notes ?? ''} onChange={e => setEditForm(f=>({...f, Notes:e.target.value}))}
-                            className="w-32 bg-zinc-800/50 border-zinc-700 text-xs h-8" />
+                            className="w-32 bg-surface-muted border-border text-xs h-8" />
                         </td>
                         <td className="px-3 py-2">
                           <div className="flex items-center justify-center gap-1">
-                            <Button size="icon" variant="ghost" className="h-7 w-7 text-emerald-400 hover:text-emerald-300"
+                            <Button size="icon" variant="ghost" className="h-7 w-7 text-success hover:text-success"
                               onClick={() => saveInlineEdit(rec.ID)} disabled={editSaving}>
                               {editSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
                             </Button>
-                            <Button size="icon" variant="ghost" className="h-7 w-7 text-zinc-400"
+                            <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground"
                               onClick={() => setEditId(null)}>
                               <X className="w-3.5 h-3.5" />
                             </Button>
@@ -256,12 +256,12 @@ export default function AttendanceTab() {
                       </>
                     ) : (
                       <>
-                        <td className="px-4 py-3 font-mono text-xs text-zinc-300">{rec.CheckInTime  ?? '—'}</td>
-                        <td className="px-4 py-3 font-mono text-xs text-zinc-300">{rec.CheckOutTime ?? '—'}</td>
+                        <td className="px-4 py-3 font-mono text-xs text-foreground">{rec.CheckInTime  ?? '—'}</td>
+                        <td className="px-4 py-3 font-mono text-xs text-foreground">{rec.CheckOutTime ?? '—'}</td>
                         <td className="px-4 py-3">{statusBadge(rec.Status)}</td>
-                        <td className="px-4 py-3 text-xs text-zinc-500 max-w-[120px] truncate">{rec.Notes ?? '—'}</td>
+                        <td className="px-4 py-3 text-xs text-muted-foreground max-w-[120px] truncate">{rec.Notes ?? '—'}</td>
                         <td className="px-4 py-3 text-center">
-                          <Button size="icon" variant="ghost" className="h-7 w-7 text-zinc-400 hover:text-white"
+                          <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-foreground"
                             onClick={() => { setEditId(rec.ID); setEditForm({ CheckInTime: rec.CheckInTime ?? '', CheckOutTime: rec.CheckOutTime ?? '', Status: rec.Status ?? 'present', Notes: rec.Notes ?? '' }); }}>
                             <Pencil className="w-3.5 h-3.5" />
                           </Button>
@@ -281,45 +281,45 @@ export default function AttendanceTab() {
         <DialogContent className="sm:max-w-md" dir="rtl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <CalendarCheck className="w-5 h-5 text-amber-400" />
+              <CalendarCheck className="w-5 h-5 text-warning" />
               تسجيل حضور
             </DialogTitle>
           </DialogHeader>
           <div className="space-y-3 pt-1">
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label className="text-xs text-zinc-400">الموظف *</label>
+                <label className="text-xs text-muted-foreground">الموظف *</label>
                 <select value={form.empId} onChange={e => setForm(f=>({...f, empId: e.target.value}))}
-                  className="w-full h-10 rounded-md border border-zinc-700 bg-zinc-800/50 px-3 text-sm text-white">
+                  className="w-full h-10 rounded-md border border-border bg-surface-muted px-3 text-sm text-foreground">
                   <option value="">اختر موظف</option>
                   {employees.map(e => <option key={e.EmpID} value={e.EmpID}>{e.EmpName}</option>)}
                 </select>
               </div>
               <div className="space-y-1">
-                <label className="text-xs text-zinc-400">التاريخ *</label>
+                <label className="text-xs text-muted-foreground">التاريخ *</label>
                 <Input type="date" value={form.workDate} onChange={e => setForm(f=>({...f, workDate: e.target.value}))}
-                  className="bg-zinc-800/50 border-zinc-700 text-sm" />
+                  className="bg-surface-muted border-border text-sm" />
               </div>
               <div className="space-y-1">
-                <label className="text-xs text-zinc-400">وقت الحضور</label>
+                <label className="text-xs text-muted-foreground">وقت الحضور</label>
                 <Input type="time" value={form.checkInTime} onChange={e => setForm(f=>({...f, checkInTime: e.target.value}))}
-                  className="bg-zinc-800/50 border-zinc-700 text-sm" />
+                  className="bg-surface-muted border-border text-sm" />
               </div>
               <div className="space-y-1">
-                <label className="text-xs text-zinc-400">وقت الانصراف</label>
+                <label className="text-xs text-muted-foreground">وقت الانصراف</label>
                 <Input type="time" value={form.checkOutTime} onChange={e => setForm(f=>({...f, checkOutTime: e.target.value}))}
-                  className="bg-zinc-800/50 border-zinc-700 text-sm" />
+                  className="bg-surface-muted border-border text-sm" />
               </div>
             </div>
             <div className="space-y-1">
-              <label className="text-xs text-zinc-400">الحالة</label>
+              <label className="text-xs text-muted-foreground">الحالة</label>
               <div className="flex gap-2 flex-wrap">
                 {STATUS_OPTIONS.map(o => (
                   <button key={o.value} onClick={() => setForm(f=>({...f, status: o.value}))}
                     className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${
                       form.status === o.value
-                        ? 'bg-amber-500/20 border-amber-500/30 text-amber-400'
-                        : 'border-zinc-700 text-zinc-400 hover:bg-zinc-800/60'
+                        ? 'bg-warning-soft border-warning/30 text-warning'
+                        : 'border-border text-muted-foreground hover:bg-surface-muted'
                     }`}>
                     {o.label}
                   </button>
@@ -327,14 +327,14 @@ export default function AttendanceTab() {
               </div>
             </div>
             <div className="space-y-1">
-              <label className="text-xs text-zinc-400">ملاحظات</label>
+              <label className="text-xs text-muted-foreground">ملاحظات</label>
               <Input placeholder="اختياري..." value={form.notes} onChange={e => setForm(f=>({...f, notes: e.target.value}))}
-                className="bg-zinc-800/50 border-zinc-700 text-sm" />
+                className="bg-surface-muted border-border text-sm" />
             </div>
-            {formErr && <p className="text-xs text-rose-400">{formErr}</p>}
+            {formErr && <p className="text-xs text-destructive">{formErr}</p>}
             <div className="flex gap-2 justify-end" dir="ltr">
               <Button variant="outline" onClick={() => setModalOpen(false)} disabled={formSaving}>إلغاء</Button>
-              <Button onClick={handleSubmit} disabled={formSaving} className="bg-amber-600 hover:bg-amber-700 gap-1">
+              <Button onClick={handleSubmit} disabled={formSaving} className="bg-primary hover:bg-primary-hover text-primary-foreground gap-1">
                 {formSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
                 حفظ
               </Button>

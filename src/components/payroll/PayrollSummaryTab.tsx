@@ -78,29 +78,29 @@ export default function PayrollSummaryTab() {
   return (
     <div className="space-y-5">
       {/* ── Date range ── */}
-      <div className="flex flex-wrap items-end gap-3 p-4 bg-zinc-900/40 border border-zinc-800/60 rounded-xl">
+      <div className="flex flex-wrap items-end gap-3 p-4 bg-surface-muted border border-border rounded-xl">
         <div className="space-y-1">
-          <label className="text-xs text-zinc-500 font-medium">من تاريخ</label>
+          <label className="text-xs text-muted-foreground font-medium">من تاريخ</label>
           <Input
             type="date"
             value={from}
             onChange={e => setFrom(e.target.value)}
-            className="w-40 bg-zinc-800/50 border-zinc-700 text-sm"
+            className="w-40 bg-surface-muted border-border text-sm"
           />
         </div>
         <div className="space-y-1">
-          <label className="text-xs text-zinc-500 font-medium">إلى تاريخ</label>
+          <label className="text-xs text-muted-foreground font-medium">إلى تاريخ</label>
           <Input
             type="date"
             value={to}
             onChange={e => setTo(e.target.value)}
-            className="w-40 bg-zinc-800/50 border-zinc-700 text-sm"
+            className="w-40 bg-surface-muted border-border text-sm"
           />
         </div>
         <Button
           onClick={load}
           disabled={loading}
-          className="bg-amber-600 hover:bg-amber-700 gap-2"
+          className="bg-primary hover:bg-primary-hover text-primary-foreground gap-2"
         >
           {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
           عرض التقرير
@@ -109,7 +109,7 @@ export default function PayrollSummaryTab() {
 
       {/* ── Error ── */}
       {error && (
-        <div className="flex items-center gap-2 p-3 rounded-lg border border-rose-500/30 bg-rose-500/5 text-rose-400 text-sm">
+        <div className="flex items-center gap-2 p-3 rounded-lg border border-destructive/30 bg-destructive-soft text-destructive text-sm">
           <AlertCircle className="w-4 h-4 shrink-0" />
           {error}
         </div>
@@ -153,18 +153,18 @@ export default function PayrollSummaryTab() {
 
       {/* ── Table ── */}
       {data && (
-        <div className="rounded-xl border border-zinc-800 overflow-hidden">
-          <div className="px-4 py-3 border-b border-zinc-800 bg-zinc-900/40 flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-zinc-300">
+        <div className="rounded-xl border border-border overflow-hidden">
+          <div className="px-4 py-3 border-b border-border bg-surface-muted flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-foreground">
               تفاصيل المرتبات — {s?.employeesCount} موظف
             </h3>
-            <span className="text-xs text-zinc-500">
+            <span className="text-xs text-muted-foreground">
               {from} → {to}
             </span>
           </div>
 
           {data.data.length === 0 ? (
-            <div className="p-12 text-center text-zinc-500">
+            <div className="p-12 text-center text-muted-foreground">
               <Banknote className="w-10 h-10 mx-auto mb-3 opacity-30" />
               <p className="text-sm">لا توجد بيانات في هذه الفترة</p>
             </div>
@@ -172,7 +172,7 @@ export default function PayrollSummaryTab() {
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="border-b border-zinc-800 text-zinc-500 text-xs uppercase tracking-wider">
+                  <tr className="border-b border-border text-muted-foreground text-xs uppercase tracking-wider">
                     <th className="px-4 py-3 text-right font-medium">الموظف</th>
                     <th className="px-4 py-3 text-right font-medium">الراتب الأساسي</th>
                     <th className="px-4 py-3 text-right font-medium">عدد الخدمات</th>
@@ -185,47 +185,47 @@ export default function PayrollSummaryTab() {
                 </thead>
                 <tbody className="divide-y divide-zinc-800/60">
                   {data.data.map(row => (
-                    <tr key={row.EmpID} className="hover:bg-zinc-800/30 transition-colors">
+                    <tr key={row.EmpID} className="hover:bg-surface-muted transition-colors">
                       <td className="px-4 py-3">
-                        <span className="font-medium text-white">{row.EmpName}</span>
+                        <span className="font-medium text-foreground">{row.EmpName}</span>
                       </td>
-                      <td className="px-4 py-3 text-zinc-300 font-mono text-xs">
+                      <td className="px-4 py-3 text-foreground font-mono text-xs">
                         {fmt(row.BaseSalary)}
                       </td>
                       <td className="px-4 py-3 text-center">
-                        <span className="px-2 py-0.5 bg-zinc-800/60 rounded text-xs text-zinc-400">
+                        <span className="px-2 py-0.5 bg-surface-muted rounded text-xs text-muted-foreground">
                           {row.TotalServ}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-zinc-300 font-mono text-xs">
+                      <td className="px-4 py-3 text-foreground font-mono text-xs">
                         {fmt(row.MonthlyWorkTotal)}
                       </td>
                       <td className="px-4 py-3 text-center">
                         {row.TargetCommissionPercent > 0 ? (
-                          <span className="px-2 py-0.5 bg-amber-500/10 text-amber-400 rounded text-xs font-medium">
+                          <span className="px-2 py-0.5 bg-warning-soft text-warning rounded text-xs font-medium">
                             {row.TargetCommissionPercent}%
                           </span>
                         ) : (
-                          <span className="text-zinc-600 text-xs">—</span>
+                          <span className="text-muted-foreground text-xs">—</span>
                         )}
                       </td>
                       <td className="px-4 py-3 font-mono text-xs">
                         {row.TargetCommissionAmount > 0 ? (
-                          <span className="text-amber-400">{fmt(row.TargetCommissionAmount)}</span>
+                          <span className="text-warning">{fmt(row.TargetCommissionAmount)}</span>
                         ) : (
-                          <span className="text-zinc-600">—</span>
+                          <span className="text-muted-foreground">—</span>
                         )}
                       </td>
                       <td className="px-4 py-3 font-mono text-xs">
                         {row.TotalEmployeeDeductions > 0 ? (
-                          <span className="text-rose-400">{fmt(row.TotalEmployeeDeductions)}</span>
+                          <span className="text-destructive">{fmt(row.TotalEmployeeDeductions)}</span>
                         ) : (
-                          <span className="text-zinc-600">—</span>
+                          <span className="text-muted-foreground">—</span>
                         )}
                       </td>
                       <td className="px-4 py-3">
                         <span className={`font-bold font-mono text-sm ${
-                          row.NetSalary >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                          row.NetSalary >= 0 ? 'text-success' : 'text-destructive'
                         }`}>
                           {fmt(row.NetSalary)}
                         </span>
@@ -234,17 +234,17 @@ export default function PayrollSummaryTab() {
                   ))}
                 </tbody>
                 <tfoot>
-                  <tr className="border-t border-zinc-700 bg-zinc-900/60">
-                    <td className="px-4 py-3 text-xs font-semibold text-zinc-400">الإجمالي</td>
-                    <td className="px-4 py-3 font-mono text-xs text-zinc-300">{fmt(s!.totalBaseSalary)}</td>
-                    <td className="px-4 py-3 text-center text-xs text-zinc-500">
+                  <tr className="border-t border-border bg-surface-muted">
+                    <td className="px-4 py-3 text-xs font-semibold text-muted-foreground">الإجمالي</td>
+                    <td className="px-4 py-3 font-mono text-xs text-foreground">{fmt(s!.totalBaseSalary)}</td>
+                    <td className="px-4 py-3 text-center text-xs text-muted-foreground">
                       {data.data.reduce((a, r) => a + r.TotalServ, 0)}
                     </td>
-                    <td className="px-4 py-3 font-mono text-xs text-zinc-300">{fmt(s!.totalMonthlyWork)}</td>
+                    <td className="px-4 py-3 font-mono text-xs text-foreground">{fmt(s!.totalMonthlyWork)}</td>
                     <td />
-                    <td className="px-4 py-3 font-mono text-xs text-amber-400">{fmt(s!.totalCommission)}</td>
-                    <td className="px-4 py-3 font-mono text-xs text-rose-400">{fmt(s!.totalDeductions)}</td>
-                    <td className="px-4 py-3 font-bold font-mono text-sm text-emerald-400">{fmt(s!.totalNetSalary)}</td>
+                    <td className="px-4 py-3 font-mono text-xs text-warning">{fmt(s!.totalCommission)}</td>
+                    <td className="px-4 py-3 font-mono text-xs text-destructive">{fmt(s!.totalDeductions)}</td>
+                    <td className="px-4 py-3 font-bold font-mono text-sm text-success">{fmt(s!.totalNetSalary)}</td>
                   </tr>
                 </tfoot>
               </table>
@@ -255,7 +255,7 @@ export default function PayrollSummaryTab() {
 
       {/* ── Empty initial state ── */}
       {!data && !loading && !error && (
-        <div className="p-12 text-center text-zinc-600 border border-dashed border-zinc-800 rounded-xl">
+        <div className="p-12 text-center text-muted-foreground border border-dashed border-border rounded-xl">
           <Banknote className="w-10 h-10 mx-auto mb-3 opacity-20" />
           <p className="text-sm">اختر الفترة الزمنية واضغط "عرض التقرير"</p>
         </div>
