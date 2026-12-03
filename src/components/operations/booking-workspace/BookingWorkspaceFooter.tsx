@@ -26,7 +26,7 @@ export function BookingWorkspaceFooter({
 }: Props) {
   return (
     <footer
-      className="shrink-0 border-t px-4 py-3 sm:px-5 sm:py-4 flex items-center justify-between gap-3"
+      className="shrink-0 border-t px-3 py-3 sm:px-5 sm:py-4 flex items-center justify-between gap-2 sm:gap-3"
       style={{ borderColor: BORDER }}
     >
       <button
@@ -50,7 +50,7 @@ export function BookingWorkspaceFooter({
         type="button"
         onClick={onPrimary}
         disabled={!canProceed || submitting}
-        className="flex xl:hidden items-center gap-2 px-6 min-h-[48px] min-w-[140px] rounded-xl text-sm font-bold disabled:opacity-40 transition-opacity justify-center"
+        className="flex xl:hidden items-center gap-2 px-3 sm:px-6 min-h-[48px] min-w-[112px] sm:min-w-[140px] rounded-xl text-sm font-bold disabled:opacity-40 transition-opacity justify-center"
         style={{
           background: isFinalStep
             ? 'linear-gradient(135deg, var(--success), var(--success-active))'

@@ -1,5 +1,11 @@
 name: December Exam VPS POS Rollback Smoke
 on:
+  workflow_dispatch:
+  # Run on the reviewed main revision when this rehearsal workflow changes.
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/december-exam-vps-pos-smoke.yml'
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
@@ -16,14 +22,14 @@ concurrency:
   cancel-in-progress: true
 jobs:
   rollback-smoke:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/december-exam-foundation'
+    if: ((github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/december-exam-foundation')
     runs-on: ubuntu-latest
     environment: drvo-staging
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -35,7 +41,7 @@ jobs:
           DRVO_STAGING_SSH_HOST: ${{ secrets.DRVO_STAGING_SSH_HOST || secrets.STAGING_HOST || secrets.VPS_HOST }}
           DRVO_STAGING_SSH_KEY: ${{ secrets.DRVO_STAGING_SSH_KEY }}
           DECEMBER_STAGING_POS_SMOKE: 'true'
-          DEPLOY_COMMIT_SHA: ${{ github.event.pull_request.head.sha }}
+          DEPLOY_COMMIT_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
           DRVO_STAGING_DB_PASSWORD: ${{ secrets.DRVO_STAGING_DB_PASSWORD }}
         run: |
           set -euo pipefail

@@ -7,6 +7,7 @@ interface PartnersEmployeesSectionProps {
   rows: PartnersMonthlyReportResponse['employeeSummary'];
   totals: PartnersMonthlyReportResponse['employeeSummaryTotals'];
   loading: boolean;
+  showSalaryBreakdown?: boolean;
 }
 
 function TableSkeleton() {
@@ -42,6 +43,7 @@ export default function PartnersEmployeesSection({
   rows,
   totals,
   loading,
+  showSalaryBreakdown = false,
 }: PartnersEmployeesSectionProps) {
   return (
     <section className="w-full min-w-0 bg-card border border-border rounded-xl p-3 sm:p-4 md:p-6 print:break-inside-avoid">
@@ -73,10 +75,12 @@ export default function PartnersEmployeesSection({
                   value={
                     <span className="flex flex-col items-end gap-0.5">
                       <span>{formatPartnersCurrency(row.salaryAndTarget)}</span>
-                      <span className="text-[11px] font-normal text-muted-foreground">
-                        راتب {formatPartnersCurrency(row.ledgerSalary)} + تارجت{' '}
-                        {formatPartnersCurrency(row.ledgerTarget)}
-                      </span>
+                      {showSalaryBreakdown && (
+                        <span className="text-[11px] font-normal text-muted-foreground">
+                          راتب {formatPartnersCurrency(row.ledgerSalary)} + تارجت{' '}
+                          {formatPartnersCurrency(row.ledgerTarget)}
+                        </span>
+                      )}
                     </span>
                   }
                   valueClassName="text-warning"
@@ -138,10 +142,12 @@ export default function PartnersEmployeesSection({
                       <span className="block text-warning font-medium">
                         {formatPartnersCurrency(row.salaryAndTarget)}
                       </span>
-                      <span className="block text-[10px] text-muted-foreground font-normal print:text-zinc-600">
-                        راتب {formatPartnersCurrency(row.ledgerSalary)} + تارجت{' '}
-                        {formatPartnersCurrency(row.ledgerTarget)}
-                      </span>
+                      {showSalaryBreakdown && (
+                        <span className="block text-[10px] text-muted-foreground font-normal print:text-zinc-600">
+                          راتب {formatPartnersCurrency(row.ledgerSalary)} + تارجت{' '}
+                          {formatPartnersCurrency(row.ledgerTarget)}
+                        </span>
+                      )}
                     </td>
                     <td className="py-3 px-2 tabular-nums">
                       {row.advanceExcess > 0 ? (
