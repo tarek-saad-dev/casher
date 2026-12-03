@@ -68,7 +68,7 @@ export function BookingWorkspaceModal(props: BookingWorkspaceModalProps) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="booking-workspace-title"
-        className="flex flex-col w-full h-[100dvh] sm:h-[min(90vh,900px)] sm:max-h-[min(90vh,900px)] sm:w-[min(90vw,1280px)] sm:max-w-[1280px] sm:rounded-2xl border shadow-2xl overflow-hidden min-h-0"
+        className="flex flex-col w-full h-[100dvh] pt-[var(--app-safe-area-top)] pb-[var(--app-safe-area-bottom)] pl-[var(--app-safe-area-left)] pr-[var(--app-safe-area-right)] sm:h-[min(90dvh,900px)] sm:max-h-[calc(100dvh-var(--app-safe-area-top)-var(--app-safe-area-bottom))] sm:w-[min(90vw,1280px)] sm:max-w-[1280px] sm:rounded-2xl border shadow-2xl overflow-hidden min-h-0"
         style={{
           background: 'var(--surface-elevated)',
           borderColor: BORDER,
@@ -94,7 +94,7 @@ export function BookingWorkspaceModal(props: BookingWorkspaceModalProps) {
         />
 
         {choosingKind ? (
-          <main className="flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6 sm:py-6">
+          <main className="flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain px-3 py-3 sm:px-6 sm:py-6">
             <BookingKindChooser onChoose={ws.chooseBookingKind} />
           </main>
         ) : (
@@ -107,7 +107,7 @@ export function BookingWorkspaceModal(props: BookingWorkspaceModalProps) {
             steps={steps}
           />
 
-          <main className="flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6 sm:py-6">
+          <main className="flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain px-3 py-3 sm:px-6 sm:py-6">
             {ws.step === 1 && ws.isPackageBooking && (
               <BookingStepPackages
                 packages={ws.packages}

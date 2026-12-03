@@ -16,6 +16,8 @@ describe('navigation shell semantic palette', () => {
       const source = readFileSync(join(process.cwd(), path), 'utf8');
       expect(source, path).not.toMatch(/(?:bg|text|border|ring|fill)-(?:slate|gray|zinc|neutral|stone|blue|cyan|teal|pink|rose|red|orange|amber|violet|purple|indigo|emerald|green|white|sky|yellow)(?:-\d+|\/\d+|\b)|#[0-9a-f]{6}\b|rgba?\(/i);
       for (const [, token] of source.matchAll(/var\((--[a-z-]+)\)/g)) {
+        // Layout safe-area variables are geometry, not palette tokens.
+        if (['--app-safe-area-bottom', '--app-safe-area-left'].includes(token)) continue;
         expect(THEME_TOKENS.light, path).toHaveProperty(token);
         expect(THEME_TOKENS.dark, path).toHaveProperty(token);
       }

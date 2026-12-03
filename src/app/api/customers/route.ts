@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getPool, sql } from '@/lib/db';
 import { validateCustomerSource } from '@/lib/customerSource';
+import {requireDecemberReception} from '@/lib/campaigns/december-exam/receptionAuth';
+import {normalizeEgyptianMobile} from '@/lib/campaigns/december-exam/registration';
+import {decemberPhoneSql,decemberCanonicalPhoneSql} from '@/lib/campaigns/december-exam/phoneSql';
+import {DECEMBER_CAMPAIGN_CODE} from '@/lib/campaigns/december-exam/registrationRepository';
 import { authenticate, isAuthResult } from '@/lib/api-auth';
 
 // GET /api/customers?q=search_term
@@ -38,10 +42,20 @@ export async function POST(req: NextRequest) {
   const auth = await authenticate();
   if (!isAuthResult(auth)) return auth;
 
+  let decemberTx:import('mssql').Transaction|null=null;
   try {
     const body = await req.json();
     const { name, mobile, birthDate, address, notes, cameFrom, cameFromDetails, referralCode,
-      whatsappOffersConsentConfirmed } = body;
+      whatsappOffersConsentConfirmed,decemberRegistrationCode } = body;
+    let decemberCode:string|null=null,decemberPhone:string|null=null;
+    if(decemberRegistrationCode!==undefined){
+      const staff=await requireDecemberReception();
+      if(!isAuthResult(staff))return staff;
+      if(staff.tenantId.toLowerCase()!==auth.tenantId.toLowerCase()||typeof decemberRegistrationCode!=='string'||!/^CUT-[A-F0-9]{16}$/.test(decemberRegistrationCode))
+        return NextResponse.json({error:'كود تسجيل ديسمبر غير صالح.'},{status:400});
+      try{decemberPhone=normalizeEgyptianMobile(mobile);}catch{return NextResponse.json({error:'رقم تسجيل ديسمبر غير صالح.'},{status:400});}
+      decemberCode=decemberRegistrationCode;
+    }
     // A stored phone number alone is not evidence of marketing consent.
     if (whatsappOffersConsentConfirmed != null &&
         typeof whatsappOffersConsentConfirmed !== 'boolean') {
@@ -76,7 +90,31 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'توثيق موافقة عروض واتساب غير جاهز على قاعدة البيانات' }, { status: 503 });
       }
     }
-    const result = await db.request()
+    if(decemberCode){
+      decemberTx=new sql.Transaction(db);
+      await decemberTx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+      const registration=await new sql.Request(decemberTx).input('tenant',sql.UniqueIdentifier,auth.tenantId).input('campaign',sql.VarChar(48),DECEMBER_CAMPAIGN_CODE).input('code',sql.VarChar(32),decemberCode).input('phone',sql.VarChar(16),decemberPhone).query(`
+        SELECT p.ParticipantId FROM dbo.CutOfferParticipant p WITH(UPDLOCK,HOLDLOCK)
+        JOIN dbo.CutOfferCampaign c WITH(HOLDLOCK) ON c.TenantId=p.TenantId AND c.CampaignId=p.CampaignId
+        WHERE p.TenantId=@tenant AND c.Code=@campaign AND c.Status='ACTIVE'
+        AND c.StartsAtUtc<=SYSUTCDATETIME() AND c.EndsAtUtc>SYSUTCDATETIME()
+        AND p.ReferralCode=@code AND p.PhoneNormalized=@phone AND p.ClientId IS NULL
+      `);
+      if(registration.recordset.length!==1){
+        await decemberTx.rollback();decemberTx=null;
+        return NextResponse.json({error:'التسجيل أو الرقم اتغير. ارجع للشلة وحدّث الحالة.'},{status:409});
+      }
+      const matches=await new sql.Request(decemberTx).input('tenant',sql.UniqueIdentifier,auth.tenantId).input('phone',sql.VarChar(16),decemberPhone).query(`
+        SELECT TOP(1) ClientID FROM dbo.TblClient WITH(UPDLOCK,HOLDLOCK)
+        CROSS APPLY(SELECT ${decemberPhoneSql('Mobile')} AS clean) m
+        WHERE TenantId=@tenant AND ${decemberCanonicalPhoneSql}=@phone
+      `);
+      if(matches.recordset.length){
+        await decemberTx.rollback();decemberTx=null;
+        return NextResponse.json({error:'يوجد عميل بهذا الرقم بالفعل. اقفل النافذة وافتح العميل من الشلة مرة أخرى.'},{status:409});
+      }
+    }
+    const result = await (decemberTx?new sql.Request(decemberTx):db.request())
       .input('consentPhone', sql.NVarChar(30), marketingConsent ? consentPhone : null)
       .input('tenantId', sql.UniqueIdentifier, auth.tenantId)
       .input('name', sql.NVarChar(100), name.trim())
@@ -112,8 +150,10 @@ export async function POST(req: NextRequest) {
           GETDATE(), @cameFrom, @cameFromDetails, @referralCode)
       `);
 
+    if(decemberTx){await decemberTx.commit();decemberTx=null;}
     return NextResponse.json(result.recordset[0], { status: 201 });
   } catch (err: unknown) {
+    if(decemberTx)await decemberTx.rollback().catch(()=>null);
     const message = err instanceof Error ? err.message : 'Unknown error';
     console.error('[api/customers] POST error:', message);
     return NextResponse.json({ error: message }, { status: 500 });
