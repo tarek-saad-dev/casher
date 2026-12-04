@@ -95,6 +95,8 @@ export async function purchaseRewardWithVerifiedSession(input: Readonly<{
   nowSeconds: number;
   itemId: number;
   idempotencyKey: string;
+  /** Client consent only; the actual debit is always priced by locked SQL catalog. */
+  expectedCoins: number;
   /** Confirms the SAME SQL connection is staging-only BEFORE owner verification. */
   stageReady: () => Promise<boolean>;
   verifyOwnedCustomerAndBranch: (owner: RewardOwner) => Promise<boolean>;
@@ -102,7 +104,8 @@ export async function purchaseRewardWithVerifiedSession(input: Readonly<{
 }>): Promise<PurchaseOutcome> {
   if (input.enabled !== true || !uuid(input.trustedTenantId) ||
       !positive(input.trustedBranchId) || !positive(input.itemId) ||
-      !positive(input.nowSeconds) || !idem(input.idempotencyKey)) return failed();
+      !positive(input.nowSeconds) || !idem(input.idempotencyKey) ||
+      !coin(input.expectedCoins) || input.expectedCoins <= 0) return failed();
   // The staging flag alone is NOT sufficient: require an authoritative
   // database/login identity before accepting a transaction.
   try {
@@ -125,7 +128,7 @@ export async function purchaseRewardWithVerifiedSession(input: Readonly<{
       if (!await tx.authorizeSession(owner, input.cookieToken)) throw Error("CUT_SESSION_CHANGED");
       const previous = await tx.findCommand(owner, input.idempotencyKey);
       if (previous) {
-        if (previous.itemId !== input.itemId) throw Error("CUT_IDEMPOTENCY_CONFLICT");
+        if (previous.itemId !== input.itemId || previous.receipt.coinsCharged !== input.expectedCoins) throw Error("CUT_IDEMPOTENCY_CONFLICT");
         if (!await tx.authorizeSession(owner, input.cookieToken)) throw Error("CUT_SESSION_CHANGED");
         return { ok: true, replayed: true, receipt: previous.receipt } as const;
       }
@@ -134,7 +137,7 @@ export async function purchaseRewardWithVerifiedSession(input: Readonly<{
       if (!item || !member || !item.isActive || item.itemId !== input.itemId ||
           !positive(member.clientLoyaltyId) || !positive(member.tierRank) ||
           !positive(item.requiresTierRank) ||
-          !coin(item.priceCoins) || item.priceCoins <= 0 ||
+          !coin(item.priceCoins) || item.priceCoins <= 0 || item.priceCoins !== input.expectedCoins ||
           !coin(member.balanceCoins) || member.balanceCoins < item.priceCoins ||
           member.tierRank < item.requiresTierRank) throw Error("CUT_NOT_ELIGIBLE");
 

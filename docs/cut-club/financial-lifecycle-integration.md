@@ -9,3 +9,6 @@ Preserve December checkout and mutation guards. Staging voucher claims and expli
 
 ### Catalog price integrity
 The claim transaction now requires the persisted original line price to match the active same-tenant `TblPro.SPrice1` exactly, with a catalog lock. Altered price (including one-piaster mismatch) rolls back the entire invoice and leaves the voucher active. This remains staging-only; no approval for production or zero-total checkout is implied.
+
+### Purchase price consent (staging contract)
+`POST /rewards/purchase` now requires `{itemId, idempotencyKey, expectedCoins}`. The expected amount expresses consent, never overrides server price. A changed catalog price aborts before any stock or wallet write. An existing idempotency key is replayable only with the original item and charged amount, even if the catalog price changes later. No website checkout is enabled; the production gate remains closed.

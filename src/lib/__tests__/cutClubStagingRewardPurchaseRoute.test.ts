@@ -24,7 +24,7 @@ const submit=(body:unknown,authorized=true)=>POST(new NextRequest(
       ...(authorized?{Authorization:'Bearer trusted-test-key'}:{})},
     body:JSON.stringify(body),
   }));
-const valid={itemId:15,idempotencyKey:'PURCHASE_ONCE_SAFE_KEY_12345'};
+const valid={itemId:15,expectedCoins:200,idempotencyKey:'PURCHASE_ONCE_SAFE_KEY_12345'};
 describe('CUT CLUB staging checkout endpoint release gates',()=>{
   beforeEach(()=>{
     delete process.env.CUT_CLUB_STAGING_REWARD_PURCHASE_ENABLED;
@@ -47,6 +47,9 @@ describe('CUT CLUB staging checkout endpoint release gates',()=>{
     process.env.CUT_CLUB_STAGING_REWARD_PURCHASE_ENABLED='true';
     expect((await submit({...valid,clientId:9})).status).toBe(400);
     expect((await submit({...valid,priceCoins:1})).status).toBe(400);
+    for(const expectedCoins of [undefined,0,-1,1.001,'200',null]){
+      expect((await submit({...valid,expectedCoins})).status).toBe(400);
+    }
     expect((await submit({...valid,branchId:3})).status).toBe(400);
     expect((await submit({...valid,idempotencyKey:'short'})).status).toBe(400);
     expect(fake.pool).not.toHaveBeenCalled();

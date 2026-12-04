@@ -26,10 +26,12 @@ export async function POST(req:NextRequest){
   let data:unknown;
   try{data=await req.json();}catch{return reply({ok:false,code:'INVALID_REQUEST'},400);}
   if(!data||typeof data!=='object'||Array.isArray(data)||
-     Object.keys(data).sort().join(',')!=='idempotencyKey,itemId')
+     Object.keys(data).sort().join(',')!=='expectedCoins,idempotencyKey,itemId')
     return reply({ok:false,code:'INVALID_REQUEST'},400);
-  const {itemId,idempotencyKey}=data as {itemId:unknown;idempotencyKey:unknown};
-  if(!Number.isSafeInteger(itemId)||![15,16,17,18].includes(itemId as number)||!validKey(idempotencyKey))
+  const {itemId,idempotencyKey,expectedCoins}=data as {itemId:unknown;idempotencyKey:unknown;expectedCoins:unknown};
+  if(!Number.isSafeInteger(itemId)||![15,16,17,18].includes(itemId as number)||!validKey(idempotencyKey)||
+     typeof expectedCoins!=='number'||!Number.isFinite(expectedCoins)||expectedCoins<=0||
+     expectedCoins>Number.MAX_SAFE_INTEGER/100||Number(expectedCoins.toFixed(2))!==expectedCoins)
     return reply({ok:false,code:'INVALID_REQUEST'},400);
 
   try{
@@ -53,7 +55,7 @@ export async function POST(req:NextRequest){
       enabled:true,trustedTenantId:tenant,trustedBranchId:branchId,
       cookieToken:req.headers.get('x-cut-club-session'),
       nowSeconds:Math.floor(Date.now()/1000),
-      itemId:itemId as number,idempotencyKey,
+      itemId:itemId as number,idempotencyKey,expectedCoins,
       stageReady:()=>stageRewardPoolReady(pool),
       verifyOwnedCustomerAndBranch:async(owner:RewardOwner)=>{
         const found=await pool.request()

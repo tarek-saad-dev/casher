@@ -17,7 +17,7 @@ const request=(idempotencyKey=key,opts:Record<string,unknown>={})=>({
   enabled:true,trustedTenantId:tenant,trustedBranchId:1,
   cookieToken:'A'.repeat(43),
   nowSeconds:Math.floor(Date.now()/1000),
-  itemId:15,idempotencyKey,
+  itemId:15,idempotencyKey,expectedCoins:200,
   stageReady:()=>stageRewardPoolReady(pool),
   verifyOwnedCustomerAndBranch:async()=>{
     const r=await pool.request().query<{C:number}>(`
@@ -67,7 +67,7 @@ describe.skipIf(!enabled)('CUT CLUB staged reward financial settlement in dispos
       UPDATE dbo.TblClient SET Mobile='01000000000' WHERE ClientID=7;
       UPDATE dbo.TblClientLoyalty SET PointsBalance=500 WHERE ClientID=7;
       UPDATE dbo.TblLoyaltyStoreItem
-        SET StockQuantity=1,ServiceID=39 WHERE ItemID=15;
+        SET StockQuantity=1,ServiceID=39,PriceCoins=200 WHERE ItemID=15;
     `);
   });
   it('stage pool identity and durable idempotency table verified',async()=>{
@@ -85,6 +85,18 @@ describe.skipIf(!enabled)('CUT CLUB staged reward financial settlement in dispos
     const replay=await purchaseRewardWithVerifiedSession(request());
     expect(replay).toEqual({...first,replayed:true});
     expect(await financial()).toEqual({Coins:300,Stock:0,Vouchers:1,Movements:1,Commands:1});
+  });
+  it('catalog price changed after consent: no debit, then original receipt replay survives a later price change',async()=>{
+    await pool.request().query('UPDATE dbo.TblLoyaltyStoreItem SET PriceCoins=201 WHERE ItemID=15');
+    expect((await purchaseRewardWithVerifiedSession(request())).ok).toBe(false);
+    expect(await financial()).toEqual({Coins:500,Stock:1,Vouchers:0,Movements:0,Commands:0});
+    const first=await purchaseRewardWithVerifiedSession(request(key,{expectedCoins:201}));
+    if(!first.ok)throw Error('PURCHASE_FAILED');
+    expect(first.receipt.coinsCharged).toBe(201);
+    await pool.request().query('UPDATE dbo.TblLoyaltyStoreItem SET PriceCoins=220 WHERE ItemID=15');
+    expect(await purchaseRewardWithVerifiedSession(request(key,{expectedCoins:201}))).toEqual({...first,replayed:true});
+    expect((await purchaseRewardWithVerifiedSession(request(key,{expectedCoins:220}))).ok).toBe(false);
+    expect(await financial()).toEqual({Coins:299,Stock:0,Vouchers:1,Movements:1,Commands:1});
   });
   it('two parallel SQL connections and the SAME key settle exactly once',async()=>{
     const [a,b]=await Promise.all([

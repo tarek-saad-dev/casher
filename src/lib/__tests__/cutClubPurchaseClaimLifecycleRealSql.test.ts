@@ -13,7 +13,7 @@ const key='CUT_CLUB_LIFECYCLE_20261127_A';
 let pool:sql.ConnectionPool;
 const buy=()=>purchaseRewardWithVerifiedSession({
   enabled:true,trustedTenantId:tenant,trustedBranchId:1,cookieToken:'A'.repeat(43),
-  nowSeconds:Math.floor(Date.now()/1000),itemId:15,idempotencyKey:key,
+  nowSeconds:Math.floor(Date.now()/1000),itemId:15,idempotencyKey:key,expectedCoins:200,
   stageReady:()=>stageRewardPoolReady(pool),
   verifyOwnedCustomerAndBranch:async owner=>{
     const r=await pool.request().input('tenant',sql.UniqueIdentifier,owner.tenantId)

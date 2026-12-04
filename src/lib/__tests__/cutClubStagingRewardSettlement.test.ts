@@ -94,7 +94,7 @@ class FakeAtomicStore implements RewardPurchasePort {
 const request=(fake:FakeAtomicStore,opts:Record<string,unknown>={})=>({
   enabled:true,trustedTenantId:tenantId,trustedBranchId:7,
   cookieToken:'valid-session',nowSeconds:now,
-  itemId:11,idempotencyKey,
+  itemId:11,idempotencyKey,expectedCoins:200,
   stageReady:vi.fn(async()=>true),
   verifyOwnedCustomerAndBranch:vi.fn(async(owner:RewardOwner)=>
     owner.tenantId===tenantId&&owner.customerId===42&&owner.branchId===7),
@@ -157,6 +157,17 @@ describe('CUT CLUB staged atomic idempotent purchase with current OTP sessions',
     expect(fake.state.vouchers).toHaveLength(1);
   });
 
+  it("rejects stale price consent without debit and pins replay to the original accepted price",async()=>{
+    const fake=new FakeAtomicStore();
+    expect((await purchaseRewardWithVerifiedSession(request(fake,{expectedCoins:199.99}))).ok).toBe(false);
+    expect(fake.state).toEqual(initial());
+    const first=await purchaseRewardWithVerifiedSession(request(fake));
+    expect(first.ok).toBe(true);
+    expect((await purchaseRewardWithVerifiedSession(request(fake,{expectedCoins:201}))).ok).toBe(false);
+    expect(await purchaseRewardWithVerifiedSession(request(fake))).toEqual({...first,replayed:true});
+    expect(fake.state.coins).toBe(800);
+    expect(fake.state.ledger).toEqual([-200]);
+  });
   it("concurrent same-key submits settle only once and return identical receipt", async () => {
     const fake = new FakeAtomicStore();
     const [a, b] = await Promise.all([
