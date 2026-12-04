@@ -3,10 +3,14 @@ import { getPool, sql } from '@/lib/db';
 
 const pageSize = 25;
 
-export async function readCampaignReferralLedger(tenantId: string, campaignCode: string | null, page: number) {
+export type CampaignReferralStatus = 'PENDING' | 'CONFIRMED' | 'REJECTED' | 'VOIDED';
+
+export async function readCampaignReferralLedger(tenantId: string, campaignCode: string | null, page: number, status: CampaignReferralStatus | null = null, invoiceId: number | null = null) {
   const result = await (await getPool()).request()
     .input('tenant', sql.UniqueIdentifier, tenantId)
     .input('campaignCode', sql.VarChar(48), campaignCode)
+    .input('status', sql.VarChar(12), status)
+    .input('invoiceId', sql.Int, invoiceId)
     .input('offset', sql.Int, (page - 1) * pageSize)
     .input('take', sql.Int, pageSize + 1)
     .query<{
@@ -24,6 +28,8 @@ export async function readCampaignReferralLedger(tenantId: string, campaignCode:
       JOIN dbo.CutOfferParticipant p ON p.TenantId=r.TenantId AND p.CampaignId=r.CampaignId AND p.ParticipantId=r.InviterId
       JOIN dbo.CutOfferParticipant i ON i.TenantId=r.TenantId AND i.CampaignId=r.CampaignId AND i.ParticipantId=r.InviteeId
       WHERE r.TenantId=@tenant AND (@campaignCode IS NULL OR c.Code=@campaignCode)
+        AND (@status IS NULL OR r.Status=@status)
+        AND (@invoiceId IS NULL OR r.InvoiceId=@invoiceId)
       ORDER BY r.CreatedAtUtc DESC, r.CampaignId, r.InviteeId
       OFFSET @offset ROWS FETCH NEXT @take ROWS ONLY
     `);

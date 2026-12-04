@@ -25,13 +25,17 @@ type Ledger = {
 
 export default function ReferralsPage() {
   const [input, setInput] = useState('');
-  const [query, setQuery] = useState({ campaign: '', page: 1 });
+  const [status, setStatus] = useState('');
+  const [invoice, setInvoice] = useState('');
+  const [query, setQuery] = useState({ campaign: '', status: '', invoice: '', page: 1 });
   const [result, setResult] = useState<Ledger | 'error' | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
     const params = new URLSearchParams({ page: String(query.page) });
     if (query.campaign) params.set('campaign', query.campaign);
+    if (query.status) params.set('status', query.status);
+    if (query.invoice) params.set('invoiceId', query.invoice);
     async function load() {
       try {
         const response = await fetch('/api/admin/cut-club/referrals?' + params, { signal: controller.signal });
@@ -46,9 +50,9 @@ export default function ReferralsPage() {
     return () => controller.abort();
   }, [query]);
 
-  function showPage(page: number, campaign = query.campaign) {
+  function showPage(page: number, filters = query) {
     setResult(null);
-    setQuery({ campaign, page });
+    setQuery({ ...filters, page });
   }
 
   return (
@@ -56,14 +60,30 @@ export default function ReferralsPage() {
       <h1 className="text-2xl font-bold">إحالات عروض Cut Club</h1>
       <form className="flex flex-wrap items-end gap-2" onSubmit={event => {
         event.preventDefault();
-        showPage(1, input.trim().toUpperCase());
+        showPage(1, { campaign: input.trim().toUpperCase(), status, invoice: invoice.trim(), page: 1 });
       }}>
         <label className="space-y-1">
           <span>كود العرض</span>
           <Input dir="ltr" value={input} onChange={event => setInput(event.target.value)}
             maxLength={48} pattern="[A-Za-z0-9_\\-]*" placeholder="كل العروض" />
         </label>
+        <label className="space-y-1">
+          <span>حالة الإحالة</span>
+          <select className="block h-9 rounded-md border bg-background px-3 text-sm" value={status} onChange={event => setStatus(event.target.value)}>
+            <option value="">كل الحالات</option>
+            {Object.entries(labels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>
+        <label className="space-y-1">
+          <span>رقم الفاتورة</span>
+          <Input dir="ltr" type="number" min={1} max={2147483647} step={1} value={invoice}
+            onChange={event => setInvoice(event.target.value)} placeholder="كل الفواتير" />
+        </label>
         <Button type="submit">عرض الإحالات</Button>
+        <Button type="button" variant="outline" onClick={() => {
+          setInput(''); setStatus(''); setInvoice('');
+          showPage(1, { campaign: '', status: '', invoice: '', page: 1 });
+        }}>مسح الفلاتر</Button>
       </form>
       {result === null && <p role="status">جاري تحميل الإحالات…</p>}
       {result === 'error' && <div role="alert" className="flex items-center gap-3">
