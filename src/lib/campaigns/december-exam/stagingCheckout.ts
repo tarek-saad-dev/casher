@@ -1,3 +1,4 @@
+import { listConfirmedCampaignReferralClients } from '@/lib/referrals/campaignReferrals';
 import {decemberProductionConfigured,decemberProductionLogin} from './releaseMode';
 import {decemberPhoneSql,decemberCanonicalPhoneSql} from './phoneSql';
 import 'server-only';
@@ -76,16 +77,10 @@ export async function quoteDecemberInTransaction(tx:Transaction,input:DecemberCh
   subtotal+=price!*item.qty;
  }
  if(!Number.isSafeInteger(subtotal)||subtotal>9999999999)deny('DECEMBER_INVALID_AMOUNT');
- const refs=await q().input('campaign',sql.UniqueIdentifier,f.CampaignId).input('participant',sql.UniqueIdentifier,f.ParticipantId).query<{ClientId:number}>(`
- SELECT DISTINCT i.ClientId FROM dbo.CutOfferReferral r WITH(UPDLOCK,HOLDLOCK)
- JOIN dbo.CutOfferParticipant i ON i.TenantId=r.TenantId AND i.CampaignId=r.CampaignId AND i.ParticipantId=r.InviteeId
- JOIN dbo.TblinvServHead h WITH(HOLDLOCK) ON h.invID=r.InvoiceId AND h.invType=N'مبيعات' AND h.ClientID=i.ClientId
- WHERE r.TenantId=@tenant AND r.CampaignId=@campaign AND r.InviterId=@participant AND r.Status='CONFIRMED'
- AND i.IdentityVerifiedAtUtc IS NOT NULL AND ISNULL(h.isActive,N'no')=N'no' AND h.GrandTotal>0 AND h.PayDue=0
- `);
+ const referredClients=await listConfirmedCampaignReferralClients(tx,{tenantId:tenant,campaignId:f.CampaignId},f.ParticipantId);
  const evaluation=evaluateDecember({active:true,registered:true,alreadyRedeemed:false,firstVisit:f.PriorSales===0,
  studentVerified:f.StudentVerified===1,clubActive:f.ClubLinked===1,eligiblePaidServiceIds:distinct.map(String),clientId:String(input.clientId),
- referrals:refs.recordset.map(r=>({clientId:String(r.ClientId),firstVisitCompleted:true,voided:false}))},
+ referrals:referredClients.map(clientId=>({clientId:String(clientId),firstVisitCompleted:true,voided:false}))},
  {firstVisit:f.FirstVisitPct,student:f.StudentPct,club:f.ClubPct,multiService:f.MultiServicePct,friends:[f.Friend1Pct,f.Friend2Pct,f.Friend3Pct]},subtotal);
  if(!evaluation.discountPiasters)deny('DECEMBER_NO_DISCOUNT');
  return {...evaluation,subtotalMinor:subtotal,campaignId:f.CampaignId,participantId:f.ParticipantId,clientId:input.clientId!,tenantId:tenant};

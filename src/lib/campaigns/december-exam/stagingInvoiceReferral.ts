@@ -1,3 +1,4 @@
+import { confirmCampaignReferral, findPendingCampaignReferral } from '@/lib/referrals/campaignReferrals';
 import {decemberProductionConfigured,decemberProductionLogin} from './releaseMode';
 import {decemberPhoneSql,decemberCanonicalPhoneSql} from './phoneSql';
 import 'server-only';
@@ -14,7 +15,7 @@ export async function confirmStagingDecemberReferral(tx:Transaction, input:{invo
  const ids=(process.env.DECEMBER_EXAM_ELIGIBLE_SERVICE_IDS||'').split(',').map(Number);
  if(!tenant||!ids.length||ids.length>100||ids.some(n=>!Number.isSafeInteger(n)||n<=0||n>2147483647))throw Error('DECEMBER_STAGE_CONFIG_REQUIRED');
  const q=()=>new sql.Request(tx).input('tenant',sql.UniqueIdentifier,tenant)
-  .input('productionLogin',sql.NVarChar(128),decemberProductionLogin()).input('code',sql.VarChar(48),DECEMBER_CAMPAIGN_CODE).input('client',sql.Int,input.clientId)
+  .input('productionLogin',sql.NVarChar(128),decemberProductionLogin()).input('client',sql.Int,input.clientId)
   .input('invoice',sql.Int,input.invoiceId).input('branch',sql.Int,input.branchId);
  const guard=await q().query<{ok:number}>(`
   SELECT CASE WHEN ((DB_NAME()=N'last132_agent' AND SUSER_SNAME()=N'drvo_agent') OR (DB_NAME()=N'last132' AND @productionLogin IS NOT NULL AND SUSER_SNAME()=@productionLogin))
@@ -23,15 +24,8 @@ export async function confirmStagingDecemberReferral(tx:Transaction, input:{invo
    THEN 1 ELSE 0 END AS ok
  `);
  if(guard.recordset[0]?.ok!==1){if(decemberProductionConfigured())return;throw Error('DECEMBER_STAGING_ONLY');}
- const result=await q().query<{CampaignId:string;InviteeId:string;PhoneNormalized:string}>(`
- SELECT r.CampaignId,r.InviteeId,p.PhoneNormalized
- FROM dbo.CutOfferReferral r WITH(UPDLOCK,HOLDLOCK)
- JOIN dbo.CutOfferCampaign c ON c.TenantId=r.TenantId AND c.CampaignId=r.CampaignId
- JOIN dbo.CutOfferParticipant p WITH(HOLDLOCK) ON p.TenantId=r.TenantId AND p.CampaignId=r.CampaignId AND p.ParticipantId=r.InviteeId
- WHERE r.TenantId=@tenant AND c.Code=@code AND c.Status='ACTIVE' AND c.StartsAtUtc<=SYSUTCDATETIME()
-   AND c.EndsAtUtc>SYSUTCDATETIME() AND p.ClientId=@client AND p.IdentityVerifiedAtUtc IS NOT NULL AND r.Status='PENDING'
- `);
- const row=result.recordset[0];if(!row)return;
+ const row=await findPendingCampaignReferral(tx,tenant,DECEMBER_CAMPAIGN_CODE,input.clientId);
+ if(!row)return;
  // Match canonical phone using the legacy format. Ambiguous ownership is
  // intentionally denied; there is no automated customer merge.
  const phoneCheck=await q().input('phone',sql.VarChar(16),row.PhoneNormalized).query<{Matches:number;Selected:number}>(`
@@ -55,11 +49,8 @@ export async function confirmStagingDecemberReferral(tx:Transaction, input:{invo
  THEN 1 ELSE 0 END AS ok
  `);
  if(paid.recordset[0]?.ok!==1)return;
- const updated=await q().input('campaignId',sql.UniqueIdentifier,row.CampaignId).input('invitee',sql.UniqueIdentifier,row.InviteeId).query(`
- UPDATE dbo.CutOfferReferral SET Status='CONFIRMED',InvoiceId=@invoice,ConfirmedAtUtc=SYSUTCDATETIME()
- WHERE TenantId=@tenant AND CampaignId=@campaignId AND InviteeId=@invitee AND Status='PENDING'
- `);
- if(updated.rowsAffected[0]!==1)throw Error('DECEMBER_REFERRAL_CONFLICT');
+ if(!await confirmCampaignReferral(tx,{tenantId:tenant,campaignId:row.CampaignId},row.InviteeId,input.invoiceId))
+  throw Error('DECEMBER_REFERRAL_CONFLICT');
 }
 
 /** Audit-transaction guard: void unconsumed referrals on delete, block edits
