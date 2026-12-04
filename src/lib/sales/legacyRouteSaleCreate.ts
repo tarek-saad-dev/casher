@@ -1,4 +1,6 @@
 import 'server-only';
+import { reserveSaleRequest, completeSaleRequest, type SaleIdempotencyIntent } from '@/lib/sales/saleRequestIdempotency.service';
+import { preparePosReferral, finalizePosReferral, type PosReferralSaleFields } from '@/lib/referrals/posReferralTransaction';
 import { requireStagingZeroPayment, assertNoZeroInvoiceCash } from '@/lib/campaigns/december-exam/stagingZeroPayment';
 import { quoteDecemberInTransaction, persistDecemberRedemption, DecemberCheckoutError, type DecemberClaim } from '@/lib/campaigns/december-exam/stagingCheckout';
 import { confirmStagingDecemberReferral } from '@/lib/campaigns/december-exam/stagingInvoiceReferral';
@@ -36,7 +38,7 @@ type LegacySaleCreateItemInput = {
   notes: string;
 };
 
-type LegacySaleCreateTransactionInput = {
+type LegacySaleCreateTransactionInput = PosReferralSaleFields & {
   items: LegacySaleCreateItemInput[];
   clientId: number | null;
   notes: string;
@@ -100,6 +102,7 @@ async function executeInRouteSaleCreateTransaction(
     requireShift: true,
   });
 
+  const referral = await preparePosReferral(transaction, input);
   const decemberQuote = input.decemberClaim ? await quoteDecemberInTransaction(transaction, {
     tenantId: input.decemberClaim.tenantId, branchId, clientId, items,
   }) : null;
@@ -361,11 +364,13 @@ async function executeInRouteSaleCreateTransaction(
   if (decemberZero) await assertNoZeroInvoiceCash(transaction, newInvID);
   if (decemberQuote) await persistDecemberRedemption(transaction, decemberQuote, newInvID);
   await confirmStagingDecemberReferral(transaction, { invoiceId: newInvID, clientId, branchId });
+  await finalizePosReferral(transaction, referral, { invID: newInvID, invType, expectedGrandTotal: grandTotal });
   return { invID: newInvID, invType, targetRecalcScopes };
 }
 
 export type LegacyRouteSaleCreateInput = LegacySaleCreateTransactionInput & {
   branchName: string;
+  idempotency?: SaleIdempotencyIntent | null;
 };
 
 /**
@@ -374,7 +379,7 @@ export type LegacyRouteSaleCreateInput = LegacySaleCreateTransactionInput & {
  */
 export async function createSaleLegacyFromRoute(
   input: LegacyRouteSaleCreateInput,
-): Promise<{ invID: number; invType: string }> {
+): Promise<{ invID: number; invType: string; replayed?: true }> {
   const db = await getPool();
   const transaction = new sql.Transaction(db);
   await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
@@ -383,10 +388,16 @@ export async function createSaleLegacyFromRoute(
   const { branchName, ...txInput } = input;
 
   try {
+    const reservation = await reserveSaleRequest(transaction, input.idempotency ?? null);
+    if (reservation?.kind === 'replay') {
+      await transaction.commit();
+      return reservation.result;
+    }
     const { invID, invType, targetRecalcScopes } = await executeInRouteSaleCreateTransaction(
       transaction,
       txInput,
     );
+    await completeSaleRequest(transaction, reservation, { invID, invType });
     await transaction.commit();
     console.log(`[pos-api]   ✅ COMMITTED — invID=${invID}, invType=${invType} [legacy route]`);
 

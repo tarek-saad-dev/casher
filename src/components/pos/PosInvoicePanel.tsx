@@ -4,6 +4,7 @@ import { Save, Loader2, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import DecemberReception, {type DecemberCheckoutControls,type DecemberGroupControls} from '@/components/pos/DecemberReception';
+import PermanentReferralControls, {type PermanentReferralControlProps} from '@/components/pos/PermanentReferralControls';
 import CartPanel from '@/components/pos/CartPanel';
 import InvoiceSummary from '@/components/pos/InvoiceSummary';
 import PaymentMethodSelect from '@/components/pos/PaymentMethodSelect';
@@ -27,6 +28,7 @@ interface PosInvoicePanelProps {
   onPaymentMethodSelect: (id: number) => void;
   onPaymentAllocationsChange: (allocations: SaleState['paymentAllocations']) => void;
   onSave: (forcePrint?: boolean, source?: string) => void;
+  permanentReferral?: PermanentReferralControlProps;
   decemberCheckout?: DecemberCheckoutControls;
   decemberSaleVersion?: number;
   decemberGroup?: DecemberGroupControls;
@@ -50,6 +52,7 @@ export default function PosInvoicePanel({
   onPaymentMethodSelect,
   onPaymentAllocationsChange,
   onSave: _onSave,
+  permanentReferral,
   decemberCheckout,
   decemberSaleVersion,
   decemberGroup,
@@ -62,6 +65,7 @@ export default function PosInvoicePanel({
   return (
     <div className="flex flex-col gap-3 lg:gap-4">
       {(process.env.NEXT_PUBLIC_DECEMBER_EXAM_POS_PREVIEW_ENABLED === 'true'||decemberCheckout) && <DecemberReception customer={state.customer} items={state.items} checkout={decemberCheckout} saving={_saving} saleVersion={decemberSaleVersion} groupControls={decemberGroup}/>}
+      {permanentReferral && <PermanentReferralControls {...permanentReferral} clientId={state.customer?.ClientID??null} saving={_saving}/>}
       <CartPanel
         items={state.items}
         barbers={barbers}
@@ -76,7 +80,7 @@ export default function PosInvoicePanel({
         discountValue={state.discountValue}
         onDiscountPercentChange={onDiscountPercentChange}
         onDiscountValueChange={onDiscountValueChange}
-        discountLocked={!!decemberCheckout?.active}
+        discountLocked={!!decemberCheckout?.active||!!permanentReferral?.active}
       />
       <Separator />
       {decemberCheckout?.active&&totals.grandTotal===0&&<p className="rounded-lg border p-3 text-sm font-bold">عرض ديسمبر — لا يوجد مبلغ للتحصيل</p>}

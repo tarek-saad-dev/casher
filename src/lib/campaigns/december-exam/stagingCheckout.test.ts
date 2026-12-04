@@ -31,7 +31,8 @@ describe('December staged checkout integration source contract (not SQL acceptan
  it('requires a fresh UI quote and keeps manual header discounts separate',()=>{
   const s=read('src/app/income/pos/page.tsx');
   expect(s).toContain('decemberQuote.key!==decemberKey');
-  expect(s).toContain('dis: decemberQuote ? 0 : state.discountPercent');
+  expect(s).toContain('dis: decemberQuote || permanentReferral ? 0 : state.discountPercent');
+  expect(s).toContain('disVal: decemberQuote || permanentReferral ? 0 : state.discountValue');
   expect(s).toContain('decemberExam:{expectedDiscountMinor:decemberQuote.discountMinor}');
   expect(s).toContain('NEXT_PUBLIC_DECEMBER_EXAM_STAGING_CHECKOUT_ENABLED');
  });

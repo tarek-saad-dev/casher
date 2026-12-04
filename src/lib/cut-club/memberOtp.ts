@@ -1,4 +1,5 @@
 import 'server-only';
+import type {Transaction} from 'mssql';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { getPool, sql } from '@/lib/db';
 import { sendDrvowaCutClubOtp, verifyDrvowaCutClubOtp, type CutClubOtpPurpose } from '@/lib/integrations/drvowaClient';
@@ -227,11 +228,11 @@ export async function verifyCutClubOtp(pendingToken: unknown, code: unknown) {
   return { sessionToken, status: identity.linkStatus, expiresInSec: CLUB_SESSION_SECONDS };
 }
 
-export async function getCutClubSession(token: unknown): Promise<VerifiedMemberIdentity | null> {
+export async function getCutClubSession(token: unknown, transaction?:Transaction): Promise<VerifiedMemberIdentity | null> {
   if (!goodToken(token)) return null;
   const tenantId = cutClubTenant();
-  const db=await getPool();
-  const result=await db.request().input('digest',sql.Char(64),digestToken(token))
+  const db=transaction ? null : await getPool();
+  const result=await (transaction ? new sql.Request(transaction) : db!.request()).input('digest',sql.Char(64),digestToken(token))
     .input('tenant',sql.UniqueIdentifier,tenantId)
     .input('tenantCode',sql.NVarChar(64),process.env.CUT_CLUB_AUTH_TENANT_CODE)
     .query<{AccountID:string;TenantId:string;LegacyClientID:number|null;LinkStatus:VerifiedMemberIdentity['linkStatus'];ClientPhoneMatches:number|null}>(`
