@@ -26,7 +26,7 @@ async function snapshot(){
   return r.recordset[0];
 }
 async function attempt(opts:{
-  invId:number;clientId?:number;benefit?:number;serviceId?:number;throwAfter?:boolean;
+  invId:number;clientId?:number;benefit?:number;serviceId?:number;originalPrice?:number;throwAfter?:boolean;
 }){
   const clientId=opts.clientId??7;
   const tx=new sql.Transaction(pool);
@@ -37,11 +37,12 @@ async function attempt(opts:{
       .input('clientId',sql.Int,clientId)
       .input('serviceId',sql.Int,opts.serviceId??39)
       .input('afterPrice',sql.Decimal(18,2),opts.benefit??0)
+      .input('originalPrice',sql.Decimal(18,2),opts.originalPrice??200)
       .query(`
         INSERT dbo.TblinvServHead(invID,invType,ClientID,BranchID)
           VALUES(@invId,N'مبيعات',@clientId,1);
         INSERT dbo.TblinvServDetail(invID,invType,ProID,SPrice,SPriceAfterDis,Qty)
-          VALUES(@invId,N'مبيعات',@serviceId,200,@afterPrice,1);
+          VALUES(@invId,N'مبيعات',@serviceId,@originalPrice,@afterPrice,1);
       `);
     const applied=await stageVoucherOnNewSale(tx,{
       trustedTenantId:tenant,trustedBranchId:1,
@@ -102,6 +103,14 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
     expect(await snapshot()).toEqual({
       Voucher:'ACTIVE',UsedInvID:null,Claims:0,Applied:0,Logs:0,Invoices:0,
     });
+  });
+  it('rejects a changed original service price before consuming a voucher',async()=>{
+    await expect(attempt({invId:520,originalPrice:199.99})).rejects.toThrow('CUT_CLUB_CLAIM_CATALOG_PRICE_MISMATCH');
+    await expect(attempt({invId:521,originalPrice:201})).rejects.toThrow('CUT_CLUB_CLAIM_CATALOG_PRICE_MISMATCH');
+    expect(await snapshot()).toEqual({
+      Voucher:'ACTIVE',UsedInvID:null,Claims:0,Applied:0,Logs:0,Invoices:0,
+    });
+    expect(await attempt({invId:522,originalPrice:200})).toBe(true);
   });
   it('a later sale failure rolls back even a successful staged voucher claim',async()=>{
     await expect(attempt({invId:506,throwAfter:true})).rejects.toThrow();

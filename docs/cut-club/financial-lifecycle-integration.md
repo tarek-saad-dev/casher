@@ -6,3 +6,6 @@ The purchase transaction now locks and revalidates the persisted session, tenant
 
 ## Current-main reconciliation (2026-12-04)
 Preserve December checkout and mutation guards. Staging voucher claims and explicit December checkout cannot share an invoice; a staging voucher invoice does not earn an automatic December referral. Both guards run in the existing audited transaction. No production gate or SQL identity restriction was relaxed. Desktop staging input is retained; full mobile and authenticated POS payment acceptance remain required. No production migration or write authorization.
+
+### Catalog price integrity
+The claim transaction now requires the persisted original line price to match the active same-tenant `TblPro.SPrice1` exactly, with a catalog lock. Altered price (including one-piaster mismatch) rolls back the entire invoice and leaves the voucher active. This remains staging-only; no approval for production or zero-total checkout is implied.

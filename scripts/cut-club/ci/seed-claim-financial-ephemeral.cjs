@@ -31,7 +31,7 @@ async function main(){
       CREATE USER drvo_agent FOR LOGIN drvo_agent;
       ALTER ROLE db_owner ADD MEMBER drvo_agent;
       CREATE TABLE dbo.TblClient(ClientID INT NOT NULL PRIMARY KEY,TenantId UNIQUEIDENTIFIER NOT NULL);
-      CREATE TABLE dbo.TblPro(ProID INT NOT NULL PRIMARY KEY,TenantId UNIQUEIDENTIFIER NOT NULL,isDeleted BIT NOT NULL);
+      CREATE TABLE dbo.TblPro(ProID INT NOT NULL PRIMARY KEY,TenantId UNIQUEIDENTIFIER NOT NULL,isDeleted BIT NOT NULL,SPrice1 DECIMAL(18,2) NOT NULL);
       CREATE TABLE dbo.TblLoyaltyStoreItem(
         ItemID INT NOT NULL PRIMARY KEY,ItemType NVARCHAR(40) NOT NULL,
         ServiceID INT NULL,SalonID INT NULL,IsActive BIT NOT NULL);
@@ -54,7 +54,7 @@ async function main(){
       INSERT dbo.TblClient VALUES
         (7,'413d433e-f36b-1410-8820-009ec495c7e1'),
         (8,'413d433e-f36b-1410-8820-009ec495c7e1');
-      INSERT dbo.TblPro VALUES(39,'413d433e-f36b-1410-8820-009ec495c7e1',0);
+      INSERT dbo.TblPro VALUES(39,'413d433e-f36b-1410-8820-009ec495c7e1',0,200);
       INSERT dbo.TblLoyaltyStoreItem VALUES(15,'FREE_SERVICE',39,NULL,1);
       INSERT dbo.TblClientInventory(InventoryID,ClientID,ItemID,Quantity,Status,VoucherCode)
         VALUES(31,7,15,1,N'ACTIVE',N'CUT-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA');
