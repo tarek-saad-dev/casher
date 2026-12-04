@@ -1,0 +1,16 @@
+import {beforeEach,afterEach,describe,it,expect,vi} from 'vitest';
+vi.mock('server-only',()=>({}));
+const m=vi.hoisted(()=>({session:vi.fn(),query:vi.fn(),activate:vi.fn(),begin:vi.fn(),commit:vi.fn(),rollback:vi.fn(),inputs:[] as unknown[][]}));
+vi.mock('@/lib/db',()=>({getPool:async()=>({}),sql:{UniqueIdentifier:'UUID',Int:'INT',ISOLATION_LEVEL:{SERIALIZABLE:'SERIALIZABLE'},Transaction:class{begin=m.begin;commit=m.commit;rollback=m.rollback;},Request:class{input(...args:unknown[]){m.inputs.push(args);return this;}query=m.query;}}}));
+vi.mock('@/lib/cut-club/memberOtp',()=>({getCutClubSession:m.session,ClubAuthError:class extends Error{constructor(public code:string,public status:number){super(code);}}}));
+vi.mock('@/lib/referrals/referralCodeActivation.service',()=>({activateCustomerReferralCodeInSale:m.activate}));
+import {activateHistoricalMemberReferral} from '@/lib/referrals/memberReferralActivation';
+describe('historical activation uses current verified owner and existing paid invoice',()=>{
+ beforeEach(()=>{vi.resetAllMocks();m.inputs.length=0;vi.stubEnv('CUT_CLUB_HISTORICAL_REFERRAL_ACTIVATION_ENABLED','true');m.session.mockResolvedValue({tenantId:'tenant',legacyClientId:7,linkStatus:'ACTIVE'});m.query.mockResolvedValue({recordset:[{invID:42}]});m.activate.mockResolvedValue('CUT-0123456789ABCDEF01234567');m.rollback.mockResolvedValue(undefined);});
+ afterEach(()=>vi.unstubAllEnvs());
+ it('fails closed when disabled',async()=>{vi.stubEnv('CUT_CLUB_HISTORICAL_REFERRAL_ACTIVATION_ENABLED','false');await expect(activateHistoricalMemberReferral('token')).rejects.toMatchObject({status:503});expect(m.begin).not.toHaveBeenCalled();});
+ it.each([null,{tenantId:'tenant',legacyClientId:7,linkStatus:'SUSPENDED'},{tenantId:'tenant',legacyClientId:7,linkStatus:'REVIEW_REQUIRED'}])('rejects unauthorized session %j',async(session)=>{m.session.mockResolvedValue(session);await expect(activateHistoricalMemberReferral('token')).rejects.toBeDefined();expect(m.query).not.toHaveBeenCalled();expect(m.rollback).toHaveBeenCalled();});
+ it('refuses no qualifying paid visit',async()=>{m.query.mockResolvedValue({recordset:[]});await expect(activateHistoricalMemberReferral('token')).rejects.toMatchObject({code:'PAID_VISIT_REQUIRED'});expect(m.activate).not.toHaveBeenCalled();expect(m.commit).not.toHaveBeenCalled();});
+ it('passes only session-owned tenant/client and persisted invoice inside transaction',async()=>{await activateHistoricalMemberReferral('token');const tx=m.session.mock.calls[0][1];expect(m.session).toHaveBeenCalledWith('token',tx);expect(m.begin).toHaveBeenCalledWith('SERIALIZABLE');expect(m.inputs).toEqual([['tenant','UUID','tenant'],['client','INT',7]]);expect(m.query.mock.calls[0][0]).toContain('WITH(UPDLOCK,HOLDLOCK)');expect(m.query.mock.calls[0][0]).toContain('h.GrandTotal>0');expect(m.activate).toHaveBeenCalledWith(tx,{tenantId:'tenant',referrerClientId:7,invId:42,invType:'مبيعات'});expect(m.commit).toHaveBeenCalledOnce();});
+ it('rolls back on issuance failure',async()=>{m.activate.mockRejectedValue(Error('collision'));await expect(activateHistoricalMemberReferral('token')).rejects.toThrow('collision');expect(m.rollback).toHaveBeenCalledOnce();expect(m.commit).not.toHaveBeenCalled();});
+});

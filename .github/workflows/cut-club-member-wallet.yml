@@ -40,6 +40,7 @@ jobs:
           src/lib/__tests__/cutClubLegacyPublicQuarantine.test.ts
           src/lib/__tests__/cutClubMemberFlowIsolated.test.ts
           src/lib/__tests__/cutClubMemberReferrals.test.ts
+          src/lib/__tests__/cutClubHistoricalReferralActivation.test.ts
       - name: Verify staging migration cannot be applied silently to production
         run: |
           node - <<'NODE'
