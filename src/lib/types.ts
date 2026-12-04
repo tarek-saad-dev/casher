@@ -359,6 +359,7 @@ export interface EmpPayrollTxn {
 // ───────────────────────── API Payloads ─────────────────────────
 
 export interface CreateSalePayload {
+  requestId?: string;
   clientId: number | null;
   items: {
     proId: number;

@@ -1,4 +1,5 @@
 import 'server-only';
+import { reserveSaleRequest, completeSaleRequest, type SaleIdempotencyIntent } from '@/lib/sales/saleRequestIdempotency.service';
 
 import { getPool, sql } from '@/lib/db';
 import {
@@ -14,11 +15,13 @@ import { runSalePostCommitEffects } from '../internal/salePostCommitEffects';
 
 export type CreateSaleInput = LegacySaleCreateTransactionInput & {
   branchName: string;
+  idempotency?: SaleIdempotencyIntent | null;
 };
 
 export type CreateSaleResult = {
   invID: number;
   invType: string;
+  replayed?: true;
 };
 
 export async function createSale(input: CreateSaleInput): Promise<CreateSaleResult> {
@@ -28,18 +31,23 @@ export async function createSale(input: CreateSaleInput): Promise<CreateSaleResu
   console.log(`[pos-api]   Transaction started (SERIALIZABLE)`);
 
   const { branchName, ...txInput } = input;
-  let postSaleCashMove = null;
-  if (isPosSaleTreasuryPostingEnabled()) {
-    const ports = await buildPosPortsForStaffUser(input.userID);
-    postSaleCashMove = buildSaleCashMovePoster(ports.tenantId, ports.actor);
-  }
-
   try {
+    const reservation = await reserveSaleRequest(transaction, input.idempotency ?? null);
+    if (reservation?.kind === 'replay') {
+      await transaction.commit();
+      return reservation.result;
+    }
+    let postSaleCashMove = null;
+    if (isPosSaleTreasuryPostingEnabled()) {
+      const ports = await buildPosPortsForStaffUser(input.userID);
+      postSaleCashMove = buildSaleCashMovePoster(ports.tenantId, ports.actor);
+    }
     const { invID, invType, targetRecalcScopes } = await executeLegacySaleCreateTransaction(
       transaction,
       { ...txInput, postSaleCashMove },
     );
 
+    await completeSaleRequest(transaction, reservation, { invID, invType });
     await transaction.commit();
     console.log(
       `[pos-api]   ✅ COMMITTED — invID=${invID}, invType=${invType}`,

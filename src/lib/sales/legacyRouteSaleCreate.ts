@@ -1,4 +1,5 @@
 import 'server-only';
+import { reserveSaleRequest, completeSaleRequest, type SaleIdempotencyIntent } from '@/lib/sales/saleRequestIdempotency.service';
 import { preparePosReferral, finalizePosReferral, type PosReferralSaleFields } from '@/lib/referrals/posReferralTransaction';
 import { requireStagingZeroPayment, assertNoZeroInvoiceCash } from '@/lib/campaigns/december-exam/stagingZeroPayment';
 import { quoteDecemberInTransaction, persistDecemberRedemption, DecemberCheckoutError, type DecemberClaim } from '@/lib/campaigns/december-exam/stagingCheckout';
@@ -369,6 +370,7 @@ async function executeInRouteSaleCreateTransaction(
 
 export type LegacyRouteSaleCreateInput = LegacySaleCreateTransactionInput & {
   branchName: string;
+  idempotency?: SaleIdempotencyIntent | null;
 };
 
 /**
@@ -377,7 +379,7 @@ export type LegacyRouteSaleCreateInput = LegacySaleCreateTransactionInput & {
  */
 export async function createSaleLegacyFromRoute(
   input: LegacyRouteSaleCreateInput,
-): Promise<{ invID: number; invType: string }> {
+): Promise<{ invID: number; invType: string; replayed?: true }> {
   const db = await getPool();
   const transaction = new sql.Transaction(db);
   await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
@@ -386,10 +388,16 @@ export async function createSaleLegacyFromRoute(
   const { branchName, ...txInput } = input;
 
   try {
+    const reservation = await reserveSaleRequest(transaction, input.idempotency ?? null);
+    if (reservation?.kind === 'replay') {
+      await transaction.commit();
+      return reservation.result;
+    }
     const { invID, invType, targetRecalcScopes } = await executeInRouteSaleCreateTransaction(
       transaction,
       txInput,
     );
+    await completeSaleRequest(transaction, reservation, { invID, invType });
     await transaction.commit();
     console.log(`[pos-api]   ✅ COMMITTED — invID=${invID}, invType=${invType} [legacy route]`);
 

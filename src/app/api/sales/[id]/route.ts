@@ -1,3 +1,5 @@
+import { assertReferralInvoiceNotMutated } from '@/lib/referrals/referralInvoiceMutationGuard';
+import { getReferralRefundAuditSnapshot, reverseReferralInvoiceOnFullRefund } from '@/lib/referrals/referralInvoiceRefund.service';
 import { guardDecemberInvoiceMutation } from '@/lib/campaigns/december-exam/stagingInvoiceReferral';
 import { NextRequest, NextResponse } from "next/server";
 import { getPool, sql } from "@/lib/db";
@@ -214,6 +216,7 @@ export async function PUT(
       },
       execute: async (transaction) => {
         await guardDecemberInvoiceMutation(transaction, invID);
+        await assertReferralInvoiceNotMutated(transaction, String(sessionUser.TenantId), invID);
         const updateInput = {
         clientId: body.clientId,
         subTotal: body.subTotal,
@@ -304,7 +307,7 @@ export async function PUT(
     });
   } catch (err: unknown) {
     if (isAuditedActionError(err)) {
-      return NextResponse.json({ error: err.message, auditId: err.failedAuditId }, { status: 500 });
+      return NextResponse.json({ error: err.message, auditId: err.failedAuditId }, { status: err.statusCode || 500 });
     }
     const message = err instanceof Error ? err.message : 'Unknown error';
     console.error('[api/sales/id] PUT error:', message);
@@ -356,10 +359,13 @@ export async function DELETE(
         const snapshot = isPosPortEnabled()
           ? await getSaleSnapshot(transaction, invID)
           : await getInvoiceSnapshot(transaction, invID);
-        return snapshot as unknown as Record<string, unknown> | null;
+        if (!snapshot) return null;
+        const referral = await getReferralRefundAuditSnapshot(transaction, String(session.TenantId), invID);
+        return { ...(snapshot as unknown as Record<string, unknown>), ...(referral ? { referral } : {}) };
       },
       execute: async (transaction) => {
         await guardDecemberInvoiceMutation(transaction, invID, 'delete');
+        await reverseReferralInvoiceOnFullRefund(transaction, { tenantId: String(session.TenantId), invoiceId: invID });
         return isPosPortEnabled()
           ? deleteSale(transaction, invID, loaded.ownership.branchId, session.UserID)
           : deleteInvoice(transaction, invID, loaded.ownership.branchId);
@@ -401,7 +407,7 @@ export async function DELETE(
       const isValidation = err.message.includes('تتطلب سبباً') || err.message.includes('مطلوب');
       return NextResponse.json(
         { success: false, error: err.message, auditId: err.failedAuditId },
-        { status: isValidation ? 400 : 500 },
+        { status: isValidation ? 400 : err.statusCode || 500 },
       );
     }
     const msg = err instanceof Error ? err.message : 'Unknown error';

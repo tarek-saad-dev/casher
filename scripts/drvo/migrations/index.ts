@@ -22,6 +22,7 @@ import { employeeLateDeductionMigration } from './020-employee-late-deduction';
 import { bookingCashierHandoffMigration } from './021-booking-cashier-handoff';
 import { retailProductCatalogMigration } from './022-retail-product-catalog';
 import { referralDiscountMigration } from './023-referral-discounts';
+import { posSaleIdempotencyMigration } from './024-pos-sale-idempotency';
 import { cutClubMemberWalletMigration } from './026-cut-club-member-wallet';
 import { customerEducationOccupationProfileMigration } from './025-customer-education-occupation-profile';
 import { cutOfferOperationsMigration } from './029-cut-offer-operations';
@@ -54,6 +55,7 @@ export const DRVO_MIGRATIONS: DrvoMigrationDefinition[] = [
   bookingCashierHandoffMigration,
   retailProductCatalogMigration,
   referralDiscountMigration,
+  posSaleIdempotencyMigration,
   customerEducationOccupationProfileMigration,
   cutClubMemberWalletMigration,
   cutOfferCampaignMigration,
@@ -94,16 +96,12 @@ export function assertDrvoMigrationManifestValid(): void {
       }
     }
   }
-  // Identity 23 restores the original referral migration; 24 remains reserved for POS idempotency.
-  // Identity 25 was applied to production before the code branch was merged.
-  // Retain all three identities and their immutable source checksums.
-  const reservedMigrationIds = new Set([24]);
+  // Restore both allocated identities without changing their immutable SQL checksums.
   let expected = 1;
   for (let i = 0; i < DRVO_MIGRATIONS.length; i++) {
     const actual = DRVO_MIGRATIONS[i]!.migrationId;
-    while (expected < actual && reservedMigrationIds.has(expected)) expected++;
     if (actual !== expected) {
-      throw new Error(`DRVO migration ids must be contiguous except reserved ID 24 (gap at index ${i})`);
+      throw new Error(`DRVO migration ids must be contiguous (gap at index ${i})`);
     }
     expected++;
   }

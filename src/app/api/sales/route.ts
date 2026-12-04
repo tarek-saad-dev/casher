@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPool } from "@/lib/db";
+import { createSaleIdempotencyIntent, lookupCommittedSaleReplay, SaleIdempotencyError } from '@/lib/sales/saleRequestIdempotency.service';
 import { getStagingZeroPaymentMethod } from "@/lib/campaigns/december-exam/stagingZeroPayment";
 import { quoteDecember, DecemberCheckoutError, type DecemberClaim } from "@/lib/campaigns/december-exam/stagingCheckout";
 import { requirePageAccess, isAuthResult } from "@/lib/api-auth";
@@ -41,6 +42,18 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
     }
 
+    const idempotency = createSaleIdempotencyIntent({
+      tenantId: String(sessionUser.TenantId), userId: sessionUser.UserID, branchId: sessionUser.ActiveBranchID,
+      rawRequestId: body.requestId, payload: body as unknown as Record<string, unknown>,
+    });
+    if (idempotency) {
+      const auth = await requirePageAccess('/income/pos');
+      if (!isAuthResult(auth)) return auth;
+      if (auth.tenantId.toLowerCase() !== idempotency.tenantId.toLowerCase() || auth.activeBranchId !== idempotency.branchId)
+        throw new SaleIdempotencyError('IDEMPOTENCY_CONFLICT', 'جلسة الفرع غير صالحة', 403);
+      const prior = await lookupCommittedSaleReplay(await getPool(), idempotency);
+      if (prior) return NextResponse.json(prior, { status: 200 });
+    }
     // Do not silently discard a requested referral or charge the undiscounted amount.
     // Release gate: durable request replay + audited refund integration must land first.
     if (['referralCode', 'referralVoucherId'].some(key => Object.prototype.hasOwnProperty.call(body, key) && (body as unknown as Record<string, unknown>)[key] != null)) {
@@ -105,6 +118,8 @@ export async function POST(req: NextRequest) {
     // Server-owned: OPEN ShiftSession → BranchID + BusinessDayID + ShiftMoveID.
     // Never trust browser branchId — ownership comes only from validated session context.
     const branchId = owned.ownership.branchId;
+    if (idempotency && idempotency.branchId !== branchId)
+      throw new SaleIdempotencyError('IDEMPOTENCY_CONFLICT', 'فرع الفاتورة تغير', 409);
     const businessDayId = owned.ownership.businessDayId!;
     const activeDay = { ID: businessDayId, NewDay: owned.ownership.businessDate! };
     const invDate = owned.ownership.businessDate!;
@@ -299,6 +314,7 @@ export async function POST(req: NextRequest) {
 
     const saleInput = {
       tenantId: String(sessionUser.TenantId),
+      idempotency,
       items: body.items.map((item) => ({
         proId: item.proId,
         empId: item.empId,
@@ -333,6 +349,7 @@ export async function POST(req: NextRequest) {
       ? await createSale(saleInput)
       : await createSaleLegacyFromRoute(saleInput);
 
+    if (result.replayed) return NextResponse.json(result, { status: 200 });
     const handoffId = Number(body.handoffId);
     let handoffSync: 'not_applicable' | 'linked' | 'needs_reconciliation' = 'not_applicable';
     if (Number.isInteger(handoffId) && handoffId > 0) {
@@ -358,6 +375,8 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ invID: result.invID, invType: result.invType, handoffSync }, { status: 201 });
   } catch (err: unknown) {
+    if (err instanceof SaleIdempotencyError)
+      return NextResponse.json({error:err.message,code:err.code},{status:err.status});
     if (err instanceof DecemberCheckoutError)
       return NextResponse.json({error:'تعذر اعتماد خصم ديسمبر. راجع الاستحقاق وأعد حساب الفاتورة.',code:err.code},{status:err.status});
     const { InventoryDomainError } = await import(
