@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect,useState } from 'react';
+import React, { useEffect,useState } from 'react';
 import { ArrowLeftRight, Loader2 } from 'lucide-react';
 import type { CarryoverReport,CarryoverReportDirection } from '@/lib/hr/employeeMonthCarryoverReport';
 
@@ -34,7 +34,7 @@ export default function PayrollCarryoverReport({from,to,direction}:{from:string;
         <h2 className="flex items-center gap-2 font-bold"><ArrowLeftRight className="size-4 text-primary"/>{label}</h2>
         <p className="text-xs text-muted-foreground mt-1">قيود ترحيل غير نقدية — لا تدخل في إجمالي حركة الخزنة أو الربح التشغيلي.</p>
       </div>
-      {matching&&<div className="text-start"><p className="text-xs text-muted-foreground">إجمالي الفترة</p>
+      {matching&&<div className="text-start"><p className="text-xs text-muted-foreground">إجمالي القيود في هذا الاتجاه</p>
         <p className="font-mono text-xl font-bold tabular-nums" dir="ltr">{fmt(matching.total)}</p></div>}
     </div>
     {status==='error'&&<p role="alert" className="text-sm text-destructive">تعذر تحميل الترحيلات الدفترية. أعد تحميل الصفحة.</p>}
