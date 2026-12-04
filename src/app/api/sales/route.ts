@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPool } from "@/lib/db";
+import { STAGING_VOUCHER_INVOICE_FLAG } from "@/lib/cut-club/stagingInvoiceClaim";
 import { getStagingZeroPaymentMethod } from "@/lib/campaigns/december-exam/stagingZeroPayment";
 import { quoteDecember, DecemberCheckoutError, type DecemberClaim } from "@/lib/campaigns/december-exam/stagingCheckout";
 import { requirePageAccess, isAuthResult } from "@/lib/api-auth";
@@ -142,6 +143,22 @@ export async function POST(req: NextRequest) {
     let decemberZeroMethod: number | undefined;
     let decemberQuote: Awaited<ReturnType<typeof quoteDecember>> | undefined;
     const requested = (body as CreateSalePayload & {decemberExam?: unknown}).decemberExam;
+    const voucherRequest=(body as CreateSalePayload & {cutClubVoucherCode?:unknown}).cutClubVoucherCode;
+    if(voucherRequest!==undefined&&voucherRequest!==null&&voucherRequest!==''&&
+       (typeof voucherRequest!=='string'||! /^[A-Z0-9-]{6,100}$/.test(voucherRequest.trim().toUpperCase())))
+      return NextResponse.json({error:'كود قسيمة CUT CLUB غير صحيح'},{status:400});
+    const voucherCode=typeof voucherRequest==='string'?voucherRequest.trim().toUpperCase():undefined;
+    if(voucherCode){
+      if(requested!==undefined)return NextResponse.json({error:'لا يمكن الجمع بين عرض ديسمبر وقسيمة CUT CLUB'},{status:409});
+      if(process.env[STAGING_VOUCHER_INVOICE_FLAG]!=='true')
+        return NextResponse.json({error:'استخدام قسيمة CUT CLUB داخل الفاتورة غير متاح'},{status:409});
+      const auth=await requirePageAccess('/income/pos');
+      if(!isAuthResult(auth))return auth;
+      if(auth.tenantId.toLowerCase()!==String(sessionUser.TenantId).toLowerCase()||auth.activeBranchId!==branchId)
+        return NextResponse.json({error:'غير مصرح باستخدام القسيمة'},{status:403});
+      if(Number(body.dis??0)!==0||Number(body.disVal??0)!==0||String(body.notes2??'').includes('[groomPackage]'))
+        return NextResponse.json({error:'لا يمكن الجمع بين القسيمة وخصم آخر على الفاتورة'},{status:409});
+    }
     if (requested !== undefined) {
       const auth = await requirePageAccess('/income/pos');
       if (!isAuthResult(auth)) return auth;
@@ -292,6 +309,8 @@ export async function POST(req: NextRequest) {
         : '';
 
     const saleInput = {
+      tenantId:String(sessionUser.TenantId),
+      cutClubVoucherCode:voucherCode,
       items: body.items.map((item) => ({
         proId: item.proId,
         empId: item.empId,

@@ -206,6 +206,19 @@ export default function PosPage() {
     }catch{if(decemberKeyRef.current===key)setDecemberError({key,message:'تعذر الاتصال بخدمة عرض ديسمبر. حاول مرة أخرى.'});}finally{setDecemberBusy(false);}
   };
   const [vouchersOpen, setVouchersOpen] = useState(false);
+  const [cutClubStagingEnabled,setCutClubStagingEnabled]=useState(false);
+  const [cutClubVoucherCode,setCutClubVoucherCode]=useState('');
+  useEffect(()=>{
+    let alive=true;
+    setCutClubStagingEnabled(false);
+    setCutClubVoucherCode('');
+    void fetch('/api/pos/cut-club/staging-mode',{credentials:'same-origin',cache:'no-store'})
+      .then(r=>r.ok?r.json():null).then(d=>{if(alive)setCutClubStagingEnabled(d?.enabled===true);})
+      .catch(()=>{if(alive)setCutClubStagingEnabled(false);});
+    return ()=>{alive=false;};
+  },[viewBranch?.branchId]);
+  useEffect(()=>{setCutClubVoucherCode('');},[state.customer?.ClientID,editingSaleId]);
+
   const [invoiceSheetOpen, setInvoiceSheetOpen] = useState(false);
   const [isPaymentTransferOpen, setIsPaymentTransferOpen] = useState(false);
   const [isQuickExpenseOpen, setIsQuickExpenseOpen] = useState(false);
@@ -226,6 +239,7 @@ export default function PosPage() {
   // ───────────────── Wrap setCustomer ─────────────────
   const setCustomer = useCallback((c: Customer | null) => {
     setCustomerBase(c);
+    setCutClubVoucherCode('');
     if (!c) setVouchersOpen(false);
   }, [setCustomerBase]);
 
@@ -568,6 +582,7 @@ export default function PosPage() {
   useEffect(() => {
     if (sessionLoading || viewBranch?.branchId == null) return;
     reset();
+    setCutClubVoucherCode('');
     setEditingSaleId(null);
     setSplitPaymentActive(false);
     setSaveError('');
@@ -635,6 +650,10 @@ export default function PosPage() {
     if (state.items.length === 0) { setSaveError('يجب إضافة خدمة واحدة على الأقل'); saveLockRef.current = false; setSaving(false); return; }
     if(decemberMember?.clientId===state.customer?.ClientID&&decemberMember&&!decemberQuote){
       setSaveError('طبّق خصم ديسمبر أولًا، أو اختار متابعة بدون العرض من قسم ديسمبر.');
+      saveLockRef.current=false;setSaving(false);return;
+    }
+    if(cutClubVoucherCode&&(!cutClubStagingEnabled||editingSaleId!==null||!state.customer||decemberQuote||decemberProposal||decemberMember||decemberBusy)){
+      setSaveError('ألغِ القسيمة أو عرض ديسمبر قبل حفظ الفاتورة.');
       saveLockRef.current=false;setSaving(false);return;
     }
     const decemberZero = !!decemberQuote && totals.grandTotal === 0 && decemberQuote.percent===100;
@@ -714,6 +733,7 @@ export default function PosPage() {
         // Full [groomPackage] metadata (Notes is NVARCHAR(100) — too short)
         notes2: packageNotes,
         handoffId: activeHandoffId,
+        cutClubVoucherCode:cutClubStagingEnabled&&editingSaleId===null?cutClubVoucherCode.trim().toUpperCase()||undefined:undefined,
       };
 
       // Use PUT for editing, POST for new sale
@@ -743,6 +763,7 @@ export default function PosPage() {
 
       // Reset everything (customer, barber, items, discount, payment, edit mode)
       reset();
+    setCutClubVoucherCode('');
       setDecemberQuote(null);
       setDecemberProposal(null);
       setDecemberError(null);
@@ -862,7 +883,7 @@ export default function PosPage() {
       setSaving(false);
       console.log('[POS SAVE] END', { requestId });
     }
-  }, [state, totals, reset, addToast, paymentMethods, editingSaleId, saveLockRef, ensureShiftWrite, loadRetailProducts, decemberQuote, decemberProposal, decemberKey, decemberBusy, decemberMember]);
+  }, [state, totals, reset, addToast, paymentMethods, editingSaleId, saveLockRef, ensureShiftWrite, loadRetailProducts, decemberQuote, decemberProposal, decemberKey, decemberBusy, decemberMember, cutClubStagingEnabled, cutClubVoucherCode]);
 
   // ───────────────── Keyboard shortcuts ─────────────────
   useEffect(() => {
@@ -892,6 +913,7 @@ export default function PosPage() {
   const handleNewSale = useCallback(() => {
     // Reset everything including barber selection and edit mode
     reset();
+    setCutClubVoucherCode('');
     setActiveHandoffId(null);
     setHandoffBanner(null);
     setEditingSaleId(null);
@@ -1353,6 +1375,17 @@ export default function PosPage() {
         {/* ═══════ LEFT PANEL: Cart + Summary + Payment + Save ═══════ */}
         <aside aria-label="الفاتورة" className="order-3 flex w-full shrink-0 flex-col gap-3 border-t border-border bg-card p-3 scrollbar-luxury-v xl:w-80 xl:overflow-y-auto xl:border-s xl:border-t-0 2xl:w-[22rem]">
           <PosInvoicePanel {...invoicePanelProps} />
+          {cutClubStagingEnabled&&state.customer&&editingSaleId===null&&(
+            <div className="rounded-xl border border-dashed border-amber-500/50 bg-amber-500/5 p-3 space-y-2">
+              <label htmlFor="cutclub-staging-voucher" className="block text-sm font-semibold">CUT CLUB — Staging فقط</label>
+              <input id="cutclub-staging-voucher" aria-label="كود قسيمة CUT CLUB للتجربة"
+                autoComplete="off" type="text" maxLength={100} value={cutClubVoucherCode}
+                onChange={e=>setCutClubVoucherCode(e.target.value.toUpperCase().trim())}
+                placeholder="امسح أو اكتب كود القسيمة"
+                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"/>
+              <p className="text-xs text-muted-foreground">لا تجمع القسيمة مع عرض ديسمبر. الخدمة المستحقة يجب أن يكون سعرها النهائي صفرًا.</p>
+            </div>
+          )}
           <div className="sticky bottom-0 z-10 mt-auto shrink-0 border-t border-border bg-card py-3">
             <PosInvoiceSaveActions
               saving={saving}
