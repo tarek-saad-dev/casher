@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import PermanentReferralDashboard from '@/components/cut-club/PermanentReferralDashboard';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
@@ -23,7 +24,7 @@ type Ledger = {
   hasMore: boolean;
 };
 
-export default function ReferralsPage() {
+function CampaignReferrals() {
   const [input, setInput] = useState('');
   const [status, setStatus] = useState('');
   const [invoice, setInvoice] = useState('');
@@ -123,4 +124,16 @@ export default function ReferralsPage() {
       )}
     </div>
   );
+}
+
+export default function ReferralsPage(){
+ const [view,setView]=useState<'campaign'|'permanent'>('campaign');
+ return <div dir="rtl" className="space-y-5">
+   <header className="space-y-2"><h1 className="text-2xl font-bold">مركز إدارة الإحالات</h1><p className="text-sm text-muted-foreground">تابع الإحالات الدائمة ومكافآت العملاء وإحالات الحملات من مكان واحد.</p></header>
+   <div role="group" aria-label="نوع الإحالات" className="flex flex-wrap gap-2">
+     <Button type="button" variant={view==='campaign'?'default':'outline'} aria-pressed={view==='campaign'} onClick={()=>setView('campaign')}>إحالات الحملات والعروض</Button>
+     <Button type="button" variant={view==='permanent'?'default':'outline'} aria-pressed={view==='permanent'} onClick={()=>setView('permanent')}>الإحالات الدائمة والمكافآت</Button>
+   </div>
+   {view==='campaign'?<CampaignReferrals/>:<PermanentReferralDashboard/>}
+ </div>;
 }
