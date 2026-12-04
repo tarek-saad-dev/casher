@@ -143,62 +143,13 @@ if [[ -f "$REPO_DEPLOY_SCRIPT" ]]; then
   install -m 755 "$REPO_DEPLOY_SCRIPT" "/usr/local/sbin/deploy-casher"
 fi
 
-# Financial overrides are production data, never source code. Capture the
-# existing file BEFORE any git checkout/reset. The first rollout requires an
-# operator to pause partner-override edits until health verification completes.
-PARTNERS_LEGACY="$APP_DIR/data/partners-employee-overrides.json"
-PARTNERS_STATE="/home/casher/.local/state/casher/partners-employee-overrides.json"
-PARTNERS_FIRST_ROLLOUT=0
-if [[ ! -e "$PARTNERS_STATE" && ! -L "$PARTNERS_STATE" ]]; then
-  # If a previous deployed revision already used durable storage, a missing
-  # state file is an incident. Never re-import the stale repository copy.
-  previous_store="$(runuser -u casher -- git -C "$APP_DIR" show HEAD:src/lib/reports/partnersEmployeeOverridesStore.ts)"
-  if [[ "$previous_store" == *"/home/casher/.local/state/casher/partners-employee-overrides.json"* ]]; then
-    echo "ERROR: Persistent partner report financial state is missing; restore verified state before deployment." >&2
-    exit 1
-  fi
-  # Require an operator-verified recovery copy before any destructive checkout.
-  # The approval marker contains only the SHA-256 of the frozen live source.
-  PARTNERS_APPROVAL="/home/casher/.local/state/casher/.partners-first-import-approved"
-  if [[ ! -f "$PARTNERS_APPROVAL" || -L "$PARTNERS_APPROVAL" ]]; then
-    echo "ERROR: First partner state import not approved; follow docs/partners-overrides-persistence-hotfix.md" >&2
-    exit 1
-  fi
-  approved_hash="$(cat "$PARTNERS_APPROVAL")"
-  live_hash="$(sha256sum "$PARTNERS_LEGACY" | cut -d ' ' -f 1)"
-  if [[ ! "$approved_hash" =~ ^[a-f0-9]{64}$ || "$approved_hash" != "$live_hash" ]]; then
-    echo "ERROR: Partner state changed after recovery verification; refusing deployment." >&2
-    exit 1
-  fi
-  echo "Preserving partner report financial overrides outside the checkout..."
-  runuser -u casher -- bash -s -- "$PARTNERS_LEGACY" "$PARTNERS_STATE" <<'PARTNERS_STATE_INIT'
-set -euo pipefail
-source_file="$1"
-target_file="$2"
-umask 077
-test -f "$source_file"
-mkdir -p "$(dirname "$target_file")"
-tmp="$(mktemp "$(dirname "$target_file")/.partners-import.XXXXXX")"
-trap 'rm -f "$tmp"' EXIT
-cp -- "$source_file" "$tmp"
-node -e 'const x=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); if(!x||typeof x!=="object"||Array.isArray(x)||("version" in x&&x.version!==2))process.exit(1)' "$tmp"
-cmp -s "$source_file" "$tmp"
-chmod 600 "$tmp"
-ln -- "$tmp" "$target_file"
-PARTNERS_STATE_INIT
-  if [[ "$(sha256sum "$PARTNERS_STATE" | cut -d ' ' -f 1)" != "$approved_hash" ]]; then
-    echo "ERROR: Imported financial state differs from approved source." >&2
-    exit 1
-  fi
-  PARTNERS_FIRST_ROLLOUT=1
+# SQL cutover is operator-approved before this deploy; never re-import or
+# replace the preserved file. Determine whether this is the first SQL build.
+PARTNER_SQL_DEPLOYED="/home/casher/.local/state/casher/.partners-sql-deployed"
+PARTNER_SQL_PREFLIGHT="--verify-cutover"
+if [[ -f "$PARTNER_SQL_DEPLOYED" && ! -L "$PARTNER_SQL_DEPLOYED" ]]; then
+  PARTNER_SQL_PREFLIGHT="--ready"
 fi
-if [[ ! -f "$PARTNERS_STATE" || -L "$PARTNERS_STATE" ]]; then
-  echo "ERROR: Partner financial state must be a regular file, not a symlink." >&2
-  exit 1
-fi
-runuser -u casher -- test -r "$PARTNERS_STATE"
-runuser -u casher -- test -w "$PARTNERS_STATE"
-runuser -u casher -- node -e 'const x=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); if(!x||typeof x!=="object"||Array.isArray(x)||("version" in x&&(x.version!==2||!x.branches||typeof x.branches!=="object"||Array.isArray(x.branches))))process.exit(1)' "$PARTNERS_STATE"
 
 echo
 if should_skip_git_sync; then
@@ -241,17 +192,18 @@ else
   fi
 fi
 
-# During the first build the old application still reads its legacy path.
-# Link it back to the preserved state so it cannot read the repository seed.
-if [[ "$PARTNERS_FIRST_ROLLOUT" == 1 ]]; then
-  runuser -u casher -- ln -sfn -- "$PARTNERS_STATE" "$PARTNERS_LEGACY"
-fi
-
 echo
 echo "[4/8] Installing dependencies..."
 runuser -u casher -- bash -lc "
 cd '$APP_DIR'
 npm ci
+"
+
+echo
+echo "[4a/8] Verifying partner SQL financial cutover..."
+runuser -u casher -- bash -lc "
+cd '$APP_DIR'
+npx tsx scripts/drvo/partners-overrides-cutover.ts --allow-production $PARTNER_SQL_PREFLIGHT
 "
 
 echo
@@ -410,9 +362,9 @@ runuser -u casher -- git log -1 --oneline
 echo
 echo "Service: ACTIVE"
 echo "Local health: OK"
-# Only remove the one-use marker once the new application is healthy.
-if [[ "$PARTNERS_FIRST_ROLLOUT" == 1 ]]; then
-  rm -f -- "$PARTNERS_APPROVAL"
+# A failed first build/restart must not skip the parity check on retry.
+if [[ "$PARTNER_SQL_PREFLIGHT" == "--verify-cutover" ]]; then
+  runuser -u casher -- bash -c 'umask 077; printf "verified\n" > "$1"' _ "$PARTNER_SQL_DEPLOYED"
 fi
 echo "Production:"
 echo "https://ops.cutsaloon.com"

@@ -160,7 +160,8 @@ export async function PUT(req: NextRequest) {
       monthOverrides,
       access.branch.branchId,
       access.branch.branchCode,
-      body.revision
+      body.revision,
+      access.session.UserID
     );
 
     const refreshed = await buildPartnersEmployeeControlSheet(year, month, access.branch.branchId);
