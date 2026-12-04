@@ -360,6 +360,8 @@ export interface EmpPayrollTxn {
 
 export interface CreateSalePayload {
   requestId?: string;
+  referralCode?: string|null;
+  referralVoucherId?: number|null;
   clientId: number | null;
   items: {
     proId: number;

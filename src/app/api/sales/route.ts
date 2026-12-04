@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPool } from "@/lib/db";
+import { ReferralCheckoutError, parseReferralCheckoutRequest, parseReferralRewardVoucherId, priceFirstVisitReferral, priceReferralRewardVoucher } from '@/lib/referrals/referralCheckoutPolicy';
+import { referralRefundEnabled } from '@/lib/referrals/referralInvoiceRefund.service';
 import { createSaleIdempotencyIntent, lookupCommittedSaleReplay, SaleIdempotencyError } from '@/lib/sales/saleRequestIdempotency.service';
 import { getStagingZeroPaymentMethod } from "@/lib/campaigns/december-exam/stagingZeroPayment";
 import { quoteDecember, DecemberCheckoutError, type DecemberClaim } from "@/lib/campaigns/december-exam/stagingCheckout";
@@ -26,6 +28,7 @@ export const runtime = "nodejs";
 
 // POST /api/sales — Create a new sale (head + details + payment + cash move)
 export async function POST(req: NextRequest) {
+  let referralRequest = false;
   try {
     const body: CreateSalePayload = await req.json();
 
@@ -52,13 +55,18 @@ export async function POST(req: NextRequest) {
       if (auth.tenantId.toLowerCase() !== idempotency.tenantId.toLowerCase() || auth.activeBranchId !== idempotency.branchId)
         throw new SaleIdempotencyError('IDEMPOTENCY_CONFLICT', 'جلسة الفرع غير صالحة', 403);
       const prior = await lookupCommittedSaleReplay(await getPool(), idempotency);
-      if (prior) return NextResponse.json(prior, { status: 200 });
+      if (prior) return NextResponse.json({...prior,handoffSync:body.handoffId?'needs_reconciliation':'not_applicable'}, { status: 200 });
     }
-    // Do not silently discard a requested referral or charge the undiscounted amount.
-    // Release gate: durable request replay + audited refund integration must land first.
-    if (['referralCode', 'referralVoucherId'].some(key => Object.prototype.hasOwnProperty.call(body, key) && (body as unknown as Record<string, unknown>)[key] != null)) {
-      return NextResponse.json({ error: 'خصم الإحالة غير متاح حاليًا', code: 'REFERRALS_NOT_RELEASED' }, { status: 409 });
-    }
+    referralRequest = body.referralCode != null || body.referralVoucherId != null;
+    // Release only with durable replay and audited refund protection.
+    if (referralRequest && (!idempotency || !referralRefundEnabled()))
+      throw new ReferralCheckoutError('REFERRALS_DISABLED','خصم الإحالة غير متاح حاليًا',503);
+    const referralCode = parseReferralCheckoutRequest(body.referralCode,body.clientId);
+    const referralVoucherId = parseReferralRewardVoucherId(body.referralVoucherId,referralCode);
+    if (referralVoucherId != null && (!Number.isSafeInteger(body.clientId)||Number(body.clientId)<=0||Number(body.clientId)>2147483647))
+      throw new ReferralCheckoutError('REFERRAL_CLIENT_REQUIRED','اختار العميل قبل استخدام المكافأة',400);
+    if (referralRequest && ((body as CreateSalePayload & {decemberExam?:unknown}).decemberExam !== undefined || String(body.notes2??'').includes('[groomPackage]')))
+      throw new ReferralCheckoutError('REFERRAL_DISCOUNT_CONFLICT','خصم الإحالة لا يجتمع مع عرض آخر',409);
 
     // Lines may only name services/products of the caller's tenant.
     {
@@ -181,15 +189,16 @@ export async function POST(req: NextRequest) {
       decemberClaim = {tenantId:auth.tenantId,expectedDiscountMinor:requested.expectedDiscountMinor};
     }
     // ──── Server-side totals from line items + optional header discount ────
-    const computed = computeInvoiceItemsTotals(
-      body.items.map((item) => ({
+    const lines = body.items.map((item) => ({
         sPrice: item.sPrice,
         qty: item.qty,
         discountPercent: item.dis,
         discountValue: item.disVal,
         bonus: item.bonus,
-      })),
-      {
+      }));
+    const computed = referralCode ? priceFirstVisitReferral(lines,{discountPercent:body.dis,discountValue:body.disVal})
+      : referralVoucherId != null ? priceReferralRewardVoucher(lines,{discountPercent:body.dis,discountValue:body.disVal})
+      : computeInvoiceItemsTotals(lines, {
         discountPercent: decemberQuote?.percent ?? body.dis,
         discountValue: decemberQuote ? decemberQuote.discountPiasters / 100 : body.disVal,
       },
@@ -271,7 +280,7 @@ export async function POST(req: NextRequest) {
     ) / 100;
     const grandTotalRounded = Math.round(grandTotal * 100) / 100;
 
-    if (decemberClaim ? Math.round(totalAllocated*100)!==Math.round(grandTotalRounded*100) : Math.abs(totalAllocated - grandTotalRounded) > 0.01) {
+    if (decemberClaim || referralRequest ? Math.round(totalAllocated*100)!==Math.round(grandTotalRounded*100) : Math.abs(totalAllocated - grandTotalRounded) > 0.01) {
       console.error(
         `[pos-api]   ❌ REJECTED: payment total mismatch. Allocated=${totalAllocated}, GrandTotal=${grandTotalRounded}`,
       );
@@ -315,6 +324,8 @@ export async function POST(req: NextRequest) {
     const saleInput = {
       tenantId: String(sessionUser.TenantId),
       idempotency,
+      referralCode,
+      referralVoucherId,
       items: body.items.map((item) => ({
         proId: item.proId,
         empId: item.empId,
@@ -349,7 +360,7 @@ export async function POST(req: NextRequest) {
       ? await createSale(saleInput)
       : await createSaleLegacyFromRoute(saleInput);
 
-    if (result.replayed) return NextResponse.json(result, { status: 200 });
+    if (result.replayed) return NextResponse.json({...result,handoffSync:body.handoffId?'needs_reconciliation':'not_applicable'}, { status: 200 });
     const handoffId = Number(body.handoffId);
     let handoffSync: 'not_applicable' | 'linked' | 'needs_reconciliation' = 'not_applicable';
     if (Number.isInteger(handoffId) && handoffId > 0) {
@@ -375,6 +386,8 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ invID: result.invID, invType: result.invType, handoffSync }, { status: 201 });
   } catch (err: unknown) {
+    if (err instanceof ReferralCheckoutError)
+      return NextResponse.json({error:err.message,code:err.code},{status:err.status});
     if (err instanceof SaleIdempotencyError)
       return NextResponse.json({error:err.message,code:err.code},{status:err.status});
     if (err instanceof DecemberCheckoutError)
@@ -391,6 +404,10 @@ export async function POST(req: NextRequest) {
     const { branchErrorResponse } = await import('@/lib/branch/operationalGates');
     const mapped = branchErrorResponse(err);
     if (mapped) return mapped;
+    if (referralRequest) {
+      console.error('[pos-api] Referral checkout failed',err instanceof Error?err.name:'unknown');
+      return NextResponse.json({error:'تعذر حفظ فاتورة الإحالة. أعد المحاولة بنفس الطلب بعد مراجعة الفاتورة.',code:'REFERRAL_CHECKOUT_FAILED'},{status:500});
+    }
     const message = err instanceof Error ? err.message : "Unknown error";
     const stack = err instanceof Error ? err.stack : "";
     console.error(`[pos-api] ❌ POST /api/sales FAILED: ${message}`);

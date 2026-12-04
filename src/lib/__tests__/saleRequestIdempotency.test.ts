@@ -7,7 +7,7 @@ const mock = vi.hoisted(() => ({
 }));
 vi.mock('@/lib/db', () => ({
   sql: {
-    Int: 'INT', UniqueIdentifier: 'UUID', VarChar: () => 'VARCHAR',
+    Int: 'INT', BigInt:'BIGINT', UniqueIdentifier: 'UUID', VarChar: () => 'VARCHAR',
     Request: class {
       params: Record<string, unknown> = {};
       input(name: string, _type: unknown, value: unknown) {
@@ -114,6 +114,18 @@ describe('durable POS sale request idempotency (#246)', () => {
     expect(mock.calls.every(c => !/INSERT INTO|UPDATE dbo|DELETE FROM/.test(c.text))).toBe(true);
   });
 
+  it('replays a zero December sale only with its original full redemption and no collection',async()=>{
+    const i=createSaleIdempotencyIntent({...session,rawRequestId:requestId,payload:{...raw,grandTotal:0,decemberExam:{expectedDiscountMinor:10000}}})!;
+    expect(i.zeroDecemberDiscountMinor).toBe(10000);
+    mock.results=[ready,{recordset:[committed(i)]},{recordset:[{invID:7001}]}];
+    expect((await lookupCommittedSaleReplay(db,i))?.invID).toBe(7001);
+    expect(mock.calls[2].params.discountMinor).toBe(10000);
+    expect(mock.calls[2].text).toContain('dbo.CutOfferRedemption');
+    expect(mock.calls[2].text).toContain('NOT EXISTS(SELECT 1 FROM dbo.TblCashMove');
+    expect(mock.calls[2].text).toContain('NOT EXISTS(SELECT 1 FROM dbo.TblinvServPayment');
+    mock.results=[ready,{recordset:[committed(i)]},{recordset:[]}];
+    await expect(lookupCommittedSaleReplay(db,i)).rejects.toMatchObject({code:'IDEMPOTENCY_INCONSISTENT'});
+  });
   it('same key changed payload, actor or branch returns audited 409 (NO invoice)', async () => {
     const i = intent();
     for (const changed of [

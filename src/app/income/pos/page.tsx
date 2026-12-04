@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useState, useCallback, useRef } from 'react';
+import {acquirePendingSaleRequestId,clearPendingSaleRequestId,hasUnresolvedSaleRequest} from '@/lib/sales/clientSaleRequestId';
+const POS_SALE_IDEMPOTENCY_UI_ENABLED=process.env.NEXT_PUBLIC_POS_SALE_IDEMPOTENCY_ENABLED==='true';
 import { AlertTriangle, CheckCircle, X } from 'lucide-react';
 import { Separator } from '@/components/ui/separator';
 import RecentInvoicesDrawer from '@/components/pos/RecentInvoicesDrawer';
@@ -164,6 +166,7 @@ export default function PosPage() {
   const dismissedAutoClientIdRef = useRef<number | null>(null);
   const previousCustomerIdRef = useRef<number | null>(null);
   const [saving, setSaving] = useState(false);
+  const saleRequestIdRef=useRef<string|null>(null);
   const saveLockRef = useRef(false); // synchronous guard — prevents concurrent saves
   const [saveError, setSaveError] = useState('');
   const [printInvID, setPrintInvID] = useState<number | null>(null);
@@ -623,7 +626,8 @@ export default function PosPage() {
     setSaving(true);
     setSaveError('');
 
-    if (!(await ensureShiftWrite())) {
+    // An uncertain POST may already be committed even after the original shift closes.
+    if (!(POS_SALE_IDEMPOTENCY_UI_ENABLED && editingSaleId===null && (saleRequestIdRef.current||hasUnresolvedSaleRequest())) && !(await ensureShiftWrite())) {
       saveLockRef.current = false;
       setSaving(false);
       return;
@@ -714,6 +718,7 @@ export default function PosPage() {
         // Full [groomPackage] metadata (Notes is NVARCHAR(100) — too short)
         notes2: packageNotes,
         handoffId: activeHandoffId,
+        ...(POS_SALE_IDEMPOTENCY_UI_ENABLED&&editingSaleId===null?{requestId:saleRequestIdRef.current??(saleRequestIdRef.current=acquirePendingSaleRequestId(null))}:{}),
       };
 
       // Use PUT for editing, POST for new sale
@@ -735,6 +740,8 @@ export default function PosPage() {
 
       const result = await res.json();
       const savedInvID: number = result.invID;
+      if(!Number.isSafeInteger(savedInvID)||savedInvID<=0)throw Error('Unconfirmed sale');
+      if(POS_SALE_IDEMPOTENCY_UI_ENABLED&&!isEditing){saleRequestIdRef.current=null;clearPendingSaleRequestId();}
       setPrintInvID(savedInvID);
       if (result.handoffSync === 'needs_reconciliation' && activeHandoffId) {
         setHandoffRepair({ handoffId: activeHandoffId, invId: savedInvID });
@@ -855,7 +862,7 @@ export default function PosPage() {
       }
       console.log('[POS SAVE] SUCCESS', { requestId });
     } catch {
-      setSaveError('خطأ في الاتصال بالخادم');
+      setSaveError(POS_SALE_IDEMPOTENCY_UI_ENABLED&&editingSaleId===null?'نتيجة الحفظ غير مؤكدة. أعد المحاولة بنفس الفاتورة ولا تبدأ فاتورة جديدة قبل مراجعة السجل.':'خطأ في الاتصال بالخادم');
       console.error('[POS SAVE] ERROR', { requestId });
     } finally {
       saveLockRef.current = false;
@@ -890,8 +897,14 @@ export default function PosPage() {
 
   // ───────────────── New sale handler ─────────────────
   const handleNewSale = useCallback(() => {
+    if(saveLockRef.current)return;
+    if(POS_SALE_IDEMPOTENCY_UI_ENABLED&&(saleRequestIdRef.current||hasUnresolvedSaleRequest())){
+      if(!window.confirm('فيه طلب حفظ لم يتأكد. راجع سجل الفواتير والتحصيل أولًا. هل تأكدت من النتيجة وتريد بدء فاتورة جديدة؟'))return;
+      saleRequestIdRef.current=null;clearPendingSaleRequestId();
+    }
     // Reset everything including barber selection and edit mode
     reset();
+    setDecemberQuote(null);setDecemberProposal(null);setDecemberError(null);setDecemberMember(null);
     setActiveHandoffId(null);
     setHandoffBanner(null);
     setEditingSaleId(null);

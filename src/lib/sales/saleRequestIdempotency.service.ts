@@ -9,6 +9,7 @@ export type SaleIdempotencyIntent = {
   userId: number;
   branchId: number;
   fingerprint: string;
+  zeroDecemberDiscountMinor?: number;
 };
 
 export class SaleIdempotencyError extends Error {
@@ -64,7 +65,11 @@ export function createSaleIdempotencyIntent(input: {
     branchId: input.branchId,
     payload: originalPayload,
   })).digest('hex');
+  const december = originalPayload.decemberExam as {expectedDiscountMinor?:unknown}|null|undefined;
+  const discount = december?.expectedDiscountMinor;
+  const zeroDecember = originalPayload.grandTotal === 0 && typeof discount === 'number' && Number.isSafeInteger(discount) && discount > 0;
   return {
+    ...(zeroDecember ? {zeroDecemberDiscountMinor: discount} : {}),
     tenantId: input.tenantId, userId: input.userId,
     branchId: input.branchId, requestId: input.rawRequestId.toLowerCase(),
     fingerprint,
@@ -114,18 +119,30 @@ async function confirmedInvoice(
   intent: SaleIdempotencyIntent,
   invID: number,
 ): Promise<SaleReplay> {
-  const r = await new sql.Request(executor)
+  const q = new sql.Request(executor)
     .input('tenantId', sql.UniqueIdentifier, intent.tenantId)
     .input('branchId', sql.Int, intent.branchId)
-    .input('invId', sql.Int, invID)
-    .query(`
+    .input('invId', sql.Int, invID);
+  const zero = intent.zeroDecemberDiscountMinor;
+  if (zero !== undefined) q.input('discountMinor', sql.BigInt, zero);
+  const paidCondition = zero === undefined ? `h.GrandTotal > 0 AND h.Payment >= h.GrandTotal` : `
+    h.GrandTotal=0 AND h.Payment=0 AND h.Dis=100 AND h.DisVal=@discountMinor/100.0
+    AND EXISTS(SELECT 1 FROM dbo.CutOfferRedemption d JOIN dbo.CutOfferCampaign c
+      ON c.TenantId=d.TenantId AND c.CampaignId=d.CampaignId
+      WHERE d.TenantId=@tenantId AND d.InvoiceId=h.invID AND d.ClientId=h.ClientID
+      AND c.Code=N'DECEMBER_EXAM_2026' AND d.PercentApplied=100
+      AND d.DiscountMinor=@discountMinor AND d.EligibleSubtotalMinor=d.DiscountMinor
+      AND h.SubTotal=d.EligibleSubtotalMinor/100.0)
+    AND NOT EXISTS(SELECT 1 FROM dbo.TblinvServPayment p WHERE p.invID=h.invID AND p.invType=h.invType)
+    AND NOT EXISTS(SELECT 1 FROM dbo.TblCashMove m WHERE m.invID=h.invID AND m.invType=h.invType)`;
+  const r = await q.query(`
       SELECT TOP (1) h.invID
       FROM dbo.TblinvServHead h
       INNER JOIN dbo.Location l ON l.LegacyBranchId = h.BranchID
         AND l.TenantId = @tenantId
       WHERE h.invID = @invId AND h.invType = N'مبيعات'
         AND h.BranchID = @branchId AND ISNULL(h.isActive, N'no') = N'no'
-        AND h.GrandTotal > 0 AND h.Payment >= h.GrandTotal
+        AND ${paidCondition}
         AND ISNULL(h.PayDue, 0) <= 0;
     `);
   if (r.recordset.length !== 1) {
