@@ -4,6 +4,8 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - 'src/lib/referrals/**'
+      - 'src/lib/__tests__/cutClubMemberReferrals.test.ts'
       - 'src/lib/cut-club/memberOtp.ts'
       - 'src/lib/cut-club/memberWalletRead.ts'
       - 'src/lib/cut-club/legacyPublicQuarantine.ts'
@@ -37,6 +39,7 @@ jobs:
           src/lib/__tests__/cutClubMemberOtp.test.ts
           src/lib/__tests__/cutClubLegacyPublicQuarantine.test.ts
           src/lib/__tests__/cutClubMemberFlowIsolated.test.ts
+          src/lib/__tests__/cutClubMemberReferrals.test.ts
       - name: Verify staging migration cannot be applied silently to production
         run: |
           node - <<'NODE'
