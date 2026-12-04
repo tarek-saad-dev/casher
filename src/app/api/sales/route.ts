@@ -41,6 +41,12 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
     }
 
+    // Do not silently discard a requested referral or charge the undiscounted amount.
+    // Release gate: durable request replay + audited refund integration must land first.
+    if (['referralCode', 'referralVoucherId'].some(key => Object.prototype.hasOwnProperty.call(body, key) && (body as unknown as Record<string, unknown>)[key] != null)) {
+      return NextResponse.json({ error: 'خصم الإحالة غير متاح حاليًا', code: 'REFERRALS_NOT_RELEASED' }, { status: 409 });
+    }
+
     // Lines may only name services/products of the caller's tenant.
     {
       const lineProIds = body.items.map((i) => Number(i.proId));
@@ -292,6 +298,7 @@ export async function POST(req: NextRequest) {
         : '';
 
     const saleInput = {
+      tenantId: String(sessionUser.TenantId),
       items: body.items.map((item) => ({
         proId: item.proId,
         empId: item.empId,
