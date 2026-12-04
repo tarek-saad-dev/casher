@@ -18,6 +18,9 @@ import {
   clampPartnersReportMonth,
   getPartnersReportCurrentMonth,
   isAtPartnersReportMinimum,
+  getPartnersReportMaximum,
+  isAfterPartnersReportMaximum,
+  restrictPartnersReportPeriod,
 } from '@/lib/reports/partnersReportPeriod';
 import type { PartnersMonthlyReportResponse } from '@/lib/types/partners-report';
 import {
@@ -39,12 +42,13 @@ function parseMonthFromParams(value: string | null, fallback: number): number {
 function resolvePartnersReportPeriod(
   yearParam: string | null,
   monthParam: string | null,
-  now: Date
+  now: Date,
+  maximum?: { year: number; month: number }
 ): { year: number; month: number } {
   const fallback = getPartnersReportCurrentMonth(now);
   const rawYear = parseYearFromParams(yearParam, fallback.year);
   const rawMonth = parseMonthFromParams(monthParam, fallback.month);
-  return clampPartnersReportMonth(rawYear, rawMonth);
+  return clampPartnersReportMonth(rawYear, rawMonth, maximum);
 }
 
 export type PartnersReportPageViewProps = {
@@ -53,6 +57,8 @@ export type PartnersReportPageViewProps = {
   /** Absolute API path without query, e.g. `/api/admin/reports/partners` */
   apiPath: string;
   documentTitle?: string;
+  /** Show unadjusted ledger salary/target details only on the real report. */
+  showSalaryBreakdown?: boolean;
 };
 
 function PartnersReportPageContent({
@@ -60,17 +66,23 @@ function PartnersReportPageContent({
   subtitle = 'ملخص الأداء المالي الشهري',
   apiPath,
   documentTitle,
+  showSalaryBreakdown = false,
 }: PartnersReportPageViewProps) {
   const now = new Date();
   const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
   const { access } = usePermissions();
+  const restricted = access ? restrictPartnersReportPeriod(access) : false;
+  const latest = getPartnersReportMaximum(now);
+  const maximumYear = restricted ? latest.year : undefined;
+  const maximumMonth = restricted ? latest.month : undefined;
+  const maximum = useMemo(() => maximumYear !== undefined && maximumMonth !== undefined ? { year: maximumYear, month: maximumMonth } : undefined, [maximumYear, maximumMonth]);
 
   const initialPeriod = resolvePartnersReportPeriod(
     searchParams.get('year'),
     searchParams.get('month'),
-    now
+    now, maximum
   );
 
   const [year, setYear] = useState(initialPeriod.year);
@@ -95,7 +107,7 @@ function PartnersReportPageContent({
   }, [pathname, router]);
 
   const fetchReport = useCallback(async (targetYear: number, targetMonth: number) => {
-    const period = clampPartnersReportMonth(targetYear, targetMonth);
+    const period = clampPartnersReportMonth(targetYear, targetMonth, restricted ? getPartnersReportMaximum() : undefined);
     const fetchId = ++fetchIdRef.current;
     setLoading(true);
     setError(null);
@@ -111,7 +123,8 @@ function PartnersReportPageContent({
         throw new Error('غير مصرح — يرجى تسجيل الدخول');
       }
       if (response.status === 403) {
-        throw new Error('غير مصرح — لا تملك صلاحية عرض هذا التقرير');
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.code === 'PARTNER_REPORT_UNPUBLISHED' ? body.error : 'غير مصرح — لا تملك صلاحية عرض هذا التقرير');
       }
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
@@ -133,16 +146,16 @@ function PartnersReportPageContent({
         setLoading(false);
       }
     }
-  }, [apiPath]);
+  }, [apiPath, restricted]);
 
   const applyPeriod = useCallback((newYear: number, newMonth: number) => {
-    const period = clampPartnersReportMonth(newYear, newMonth);
+    const period = clampPartnersReportMonth(newYear, newMonth, restricted ? getPartnersReportMaximum() : undefined);
     setReport(null);
     setYear(period.year);
     setMonth(period.month);
     syncUrl(period.year, period.month);
     fetchReport(period.year, period.month);
-  }, [fetchReport, syncUrl]);
+  }, [fetchReport, syncUrl, restricted]);
 
   useEffect(() => {
     document.title = `${documentTitle ?? title} | نظام نقاط البيع`;
@@ -152,7 +165,7 @@ function PartnersReportPageContent({
     const resolved = resolvePartnersReportPeriod(
       searchParams.get('year'),
       searchParams.get('month'),
-      now
+      new Date(), maximum
     );
 
     const urlYear = parseYearFromParams(searchParams.get('year'), resolved.year);
@@ -160,6 +173,11 @@ function PartnersReportPageContent({
     const urlNeedsCorrection = urlYear !== resolved.year || urlMonth !== resolved.month;
 
     if (urlNeedsCorrection) {
+      ++fetchIdRef.current;
+      setReport(null);
+      setYear(resolved.year);
+      setMonth(resolved.month);
+      setLoading(true);
       syncUrl(resolved.year, resolved.month);
       return;
     }
@@ -183,7 +201,7 @@ function PartnersReportPageContent({
     setReport(null);
     fetchReport(resolved.year, resolved.month);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams]);
+  }, [searchParams, maximum, restricted]);
 
   const currentPeriod = getPartnersReportCurrentMonth(now);
   const isCurrentMonth = year === currentPeriod.year && month === currentPeriod.month;
@@ -202,6 +220,7 @@ function PartnersReportPageContent({
   };
 
   const goToNextMonth = () => {
+    if (maximum && !isAfterPartnersReportMaximum(maximum.year, maximum.month, { year, month })) return;
     if (month === 12) applyPeriod(year + 1, 1);
     else applyPeriod(year, month + 1);
   };
@@ -241,6 +260,25 @@ function PartnersReportPageContent({
             background: white !important;
             color: black !important;
           }
+          .partners-report-surface {
+            --background: #ffffff;
+            --card: #ffffff;
+            --foreground: #111827;
+            --muted: #f3f4f6;
+            --muted-foreground: #4b5563;
+            --surface-muted: #f3f4f6;
+            --border: #d1d5db;
+            --brand: #0f766e;
+            --brand-soft: #f0fdfa;
+            --success: #166534;
+            --success-soft: #f0fdf4;
+            --destructive: #b91c1c;
+            --destructive-soft: #fef2f2;
+            --warning: #92400e;
+            --warning-soft: #fffbeb;
+            --info: #1d4ed8;
+            --info-soft: #eff6ff;
+          }
           nav, header, aside, footer {
             display: none !important;
           }
@@ -267,7 +305,7 @@ function PartnersReportPageContent({
       `}</style>
 
       <div
-        className="px-3 py-3 sm:px-5 sm:py-4 lg:px-6 lg:py-6 space-y-3 sm:space-y-4 max-w-[1600px] mx-auto w-full min-w-0 overflow-x-hidden print:p-4 print:max-w-none"
+        className="partners-report-surface px-3 py-3 sm:px-5 sm:py-4 lg:px-6 lg:py-6 space-y-3 sm:space-y-4 max-w-[1600px] mx-auto w-full min-w-0 overflow-x-hidden print:p-4 print:max-w-none"
         dir="rtl"
       >
         <div className="hidden print:block mb-4">
@@ -278,10 +316,10 @@ function PartnersReportPageContent({
         </div>
 
         <header className="print:hidden text-right w-full min-w-0">
-          <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
+          <h1 className="text-xl sm:text-2xl font-bold text-foreground tracking-tight">
             {title}
           </h1>
-          <p className="mt-1 text-xs sm:text-sm text-zinc-400">
+          <p className="mt-1 text-xs sm:text-sm text-muted-foreground">
             {subtitle}
           </p>
         </header>
@@ -292,6 +330,7 @@ function PartnersReportPageContent({
           loading={loading}
           lastRefresh={lastRefresh}
           isCurrentMonth={isCurrentMonth}
+          maximum={maximum}
           onYearChange={(y) => applyPeriod(y, month)}
           onMonthChange={(m) => applyPeriod(year, m)}
           onPreviousMonth={goToPreviousMonth}
@@ -306,8 +345,8 @@ function PartnersReportPageContent({
         />
 
         {error && !report && (
-          <div className="print:hidden flex flex-col items-center gap-4 rounded-xl border border-rose-500/20 bg-rose-950/20 p-4 sm:p-6 w-full min-w-0">
-            <div className="flex items-start gap-2 text-rose-400 text-sm text-center max-w-full">
+          <div className="print:hidden flex flex-col items-center gap-4 rounded-xl border border-destructive/20 bg-destructive-soft p-4 sm:p-6 w-full min-w-0">
+            <div className="flex items-start gap-2 text-destructive text-sm text-center max-w-full">
               <AlertCircle className="h-5 w-5 shrink-0 mt-0.5" aria-hidden />
               <span className="break-words">{error}</span>
             </div>
@@ -315,14 +354,14 @@ function PartnersReportPageContent({
               type="button"
               variant="outline"
               onClick={() => fetchReport(year, month)}
-              className="min-h-11 w-full sm:w-auto border-zinc-700"
+              className="min-h-11 w-full sm:w-auto border-border"
             >
               إعادة المحاولة
             </Button>
           </div>
         )}
 
-        {(report || loading) && (
+        {(!maximum || !isAfterPartnersReportMaximum(year, month, maximum)) && (report || loading) && (
           <>
             <FinancialClassificationPanel
               payload={report ?? undefined}
@@ -333,6 +372,7 @@ function PartnersReportPageContent({
             />
 
             <PartnersEmployeesSection
+              showSalaryBreakdown={showSalaryBreakdown}
               rows={report?.employeeSummary ?? []}
               totals={
                 report?.employeeSummaryTotals ?? {
@@ -406,7 +446,7 @@ function PartnersReportPageContent({
 export default function PartnersReportPageView(props: PartnersReportPageViewProps) {
   return (
     <Suspense fallback={
-      <div className="px-3 py-6 text-sm sm:text-base text-zinc-400 text-center w-full min-w-0" dir="rtl">
+      <div className="px-3 py-6 text-sm sm:text-base text-muted-foreground text-center w-full min-w-0" dir="rtl">
         جاري تحميل التقرير...
       </div>
     }>

@@ -1,3 +1,4 @@
+import { guardDecemberInvoiceMutation } from '@/lib/campaigns/december-exam/stagingInvoiceReferral';
 import { NextRequest, NextResponse } from "next/server";
 import { getPool, sql } from "@/lib/db";
 import { executeAuditedAction, isAuditedActionError } from '@/lib/sensitiveActionAudit';
@@ -25,7 +26,7 @@ import {
   requireActiveBranchContext,
 } from '@/lib/branch';
 import { requireTenantSession } from '@/lib/api-auth';
-import {denyEditOfStagingClaimedSale,reverseStagingClaimBeforeSaleDeletion} from '@/lib/cut-club/stagingInvoiceClaim';
+import { denyEditOfStagingClaimedSale, reverseStagingClaimBeforeSaleDeletion } from '@/lib/cut-club/stagingInvoiceClaim';
 
 // GET /api/sales/[id] — Get sale by invID for printing
 export async function GET(
@@ -213,6 +214,7 @@ export async function PUT(
         return snapshot as unknown as Record<string, unknown> | null;
       },
       execute: async (transaction) => {
+        await guardDecemberInvoiceMutation(transaction, invID);
         await denyEditOfStagingClaimedSale(transaction, invID);
         const updateInput = {
         clientId: body.clientId,
@@ -359,8 +361,8 @@ export async function DELETE(
         return snapshot as unknown as Record<string, unknown> | null;
       },
       execute: async (transaction) => {
-        // Voucher and invoice delete/restore MUST commit or rollback as one.
-        await reverseStagingClaimBeforeSaleDeletion(transaction,{
+        await guardDecemberInvoiceMutation(transaction, invID, 'delete');
+        await reverseStagingClaimBeforeSaleDeletion(transaction, {
           trustedTenantId:session.TenantId,
           trustedBranchId:loaded.ownership.branchId,
           invoiceId:invID,

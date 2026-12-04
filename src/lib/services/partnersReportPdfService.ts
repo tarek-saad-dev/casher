@@ -8,6 +8,7 @@ import html2canvas from 'html2canvas-pro';
 import type { PartnersMonthlyReportResponse } from '@/lib/types/partners-report';
 import {
   calculateMonthlyFinancialEquations,
+  getPartnersManagementFeePercent,
   formatPartnerPercentage,
 } from '@/lib/reports/monthlyFinancialEquations';
 import { getPrintBrandHtml } from '@/lib/tenant/tenantBrandClient';
@@ -548,7 +549,7 @@ export async function generatePartnersReportPDF(input: PartnersReportPdfInput): 
   const settlementInner = `
       ${headerHtml(brandName, title, periodLabel)}
       <h2 class="section-title">التسوية والتوزيع النهائي للشركاء</h2>
-      <p class="section-note">خصم نسبة إدارة 5% ثم التوزيع حسب نسب الفرع</p>
+      <p class="section-note">خصم نسبة إدارة ${getPartnersManagementFeePercent(year, month)}% ثم التوزيع حسب نسب الفرع</p>
       <div class="equation">
         <div class="equation-row">
           <span class="label">${

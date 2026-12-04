@@ -39,6 +39,8 @@ import { useDayRollover } from '@/hooks/useDayRollover';
 import { printReceiptWithFallback, type PrintReceiptData } from '@/lib/printService';
 import { isCustomerIncomplete } from '@/lib/customerSource';
 import type { Barber, Service, PaymentMethod, Customer, CartItem } from '@/lib/types';
+import {decemberErrorMessage,decemberGroupSwitchBlock,type DecemberGroupContext,type DecemberGroupTarget} from '@/lib/campaigns/december-exam/posUx';
+import type {DecemberOffer} from '@/components/pos/DecemberReception';
 import { isGroomHomeVisitCategory } from '@/lib/catalog/groomOptionalAddons';
 
 // ─── Toast Types ─────────────────────────────────────────────────────────
@@ -47,14 +49,14 @@ interface Toast { id: number; type: 'success' | 'error' | 'info'; message: strin
 // ─── Toast Component ─────────────────────────────────────────────────────────
 function ToastList({ toasts, dismiss }: { toasts: Toast[]; dismiss: (id: number) => void }) {
   return (
-    <div className="fixed bottom-4 left-4 z-50 flex w-80 max-md:bottom-[calc(4.5rem+env(safe-area-inset-bottom))] flex-col gap-2" dir="rtl">
+    <div className="fixed bottom-4 end-4 z-50 flex w-80 max-md:bottom-[calc(4.5rem+env(safe-area-inset-bottom))] flex-col gap-2" dir="rtl" role="status" aria-live="polite">
       {toasts.map(t => (
         <div
           key={t.id}
-          className={`flex items-center gap-3 px-4 py-3 rounded-xl border shadow-xl text-sm font-medium transition-all
-            ${t.type === 'success' ? 'bg-success/10 border-success/40 text-success' : ''}
-            ${t.type === 'error' ? 'bg-destructive/10 border-destructive/40 text-destructive' : ''}
-            ${t.type === 'info' ? 'bg-muted/90 border-border/40 text-muted-foreground' : ''}
+          className={`flex items-center gap-3 rounded-xl border border-border border-s-4 bg-card px-4 py-3 text-sm font-medium shadow-lg transition-all
+            ${t.type === 'success' ? 'border-s-success text-success' : ''}
+            ${t.type === 'error' ? 'border-s-destructive text-destructive' : ''}
+            ${t.type === 'info' ? 'border-s-info text-foreground' : ''}
           `}
         >
           {t.type === 'success' && <CheckCircle className="w-4 h-4 shrink-0" />}
@@ -168,18 +170,54 @@ export default function PosPage() {
   const [printOpen, setPrintOpen] = useState(false);
   const [splitPaymentActive, setSplitPaymentActive] = useState(false);
   const [editingSaleId, setEditingSaleId] = useState<number | null>(null);
+  const [decemberQuote, setDecemberQuote] = useState<(DecemberOffer&{key:string})|null>(null);
+  const [decemberProposal,setDecemberProposal]=useState<(DecemberOffer&{key:string})|null>(null);
+  const [decemberSaleVersion,setDecemberSaleVersion]=useState(0);
+  const [decemberGroup,setDecemberGroup]=useState<DecemberGroupContext|null>(null);
+  const [decemberMember,setDecemberMember]=useState<{clientId:number;code:string}|null>(null);
+  const [decemberNewCustomer,setDecemberNewCustomer]=useState<{code:string;name:string;phone:string}|null>(null);
+  const [decemberBusy,setDecemberBusy] = useState(false);
+  const [decemberError,setDecemberError]=useState<{key:string;message:string}|null>(null);
+  const decemberKey = JSON.stringify([state.customer?.ClientID,viewBranch,revision,editingSaleId,state.items.map(i=>[i.ProID,i.EmpID,i.SPrice,i.Qty,i.Dis,i.DisVal,!!i.packageMeta])]);
+  const decemberKeyRef=useRef(decemberKey);
+  decemberKeyRef.current=decemberKey;
+  const decemberHeaderRef=useRef([state.discountPercent,state.discountValue]);
+  decemberHeaderRef.current=[state.discountPercent,state.discountValue];
+  const clearDecember=()=>{setDecemberError(null);setDecemberProposal(null);if(decemberQuote){setDecemberQuote(null);setDiscountPercent(0);}setSaveError('');};
+  const confirmDecember=()=>{
+    if(!decemberProposal||decemberProposal.key!==decemberKey||decemberBusy||saving||editingSaleId!==null||state.discountPercent!==0||state.discountValue!==0)return;
+    setDecemberQuote(decemberProposal);setDecemberProposal(null);setDiscountPercent(decemberProposal.percent);setSaveError('');
+    if(decemberProposal.payableMinor===0){setSplitPaymentActive(false);setPaymentAllocations(paymentMethods.map(m=>({paymentMethodId:m.ID,amount:0})));}
+  };
+  const applyDecember=async()=>{
+    if(decemberBusy||editingSaleId!==null||!state.customer||!state.items.length||state.items.some(i=>i.packageMeta)||
+       state.discountPercent!==0||state.discountValue!==0)return;
+    setDecemberBusy(true);setDecemberProposal(null);setDecemberError(null);setSaveError('');
+    const key=decemberKey;
+    try{
+      const response=await fetch('/api/pos/offers/december/quote',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({clientId:state.customer.ClientID,items:state.items.map(i=>({proId:i.ProID,empId:i.EmpID,sPrice:i.SPrice,qty:i.Qty,dis:i.Dis,disVal:i.DisVal}))})});
+      const q=await response.json();
+      if(decemberKeyRef.current!==key||decemberHeaderRef.current.some(v=>v!==0))return;
+      if(!response.ok||q.ok!==true||q.checkoutAvailable!==true||!Number.isSafeInteger(q.discountMinor)||q.discountMinor<=0||!Number.isInteger(q.percent)||q.percent<=0||q.percent>100||!Number.isSafeInteger(q.payableMinor)||q.payableMinor<0||!Array.isArray(q.rules)){
+        setDecemberError({key,message:q.ok===true&&!q.checkoutAvailable?'مسار الفاتورة المجانية غير جاهز. راجع الإدارة.':decemberErrorMessage(q.code)});return;
+      }
+      setDecemberProposal({key,percent:q.percent,discountMinor:q.discountMinor,payableMinor:q.payableMinor,rules:q.rules});
+    }catch{if(decemberKeyRef.current===key)setDecemberError({key,message:'تعذر الاتصال بخدمة عرض ديسمبر. حاول مرة أخرى.'});}finally{setDecemberBusy(false);}
+  };
   const [vouchersOpen, setVouchersOpen] = useState(false);
   const [cutClubStagingEnabled,setCutClubStagingEnabled]=useState(false);
   const [cutClubVoucherCode,setCutClubVoucherCode]=useState('');
   useEffect(()=>{
     let alive=true;
-    void fetch('/api/pos/cut-club/staging-mode',{
-      credentials:'same-origin',cache:'no-store'
-    }).then(r=>r.ok?r.json():null).then(d=>{
-      if(alive)setCutClubStagingEnabled(d?.enabled===true);
-    }).catch(()=>{if(alive)setCutClubStagingEnabled(false);});
+    setCutClubStagingEnabled(false);
+    setCutClubVoucherCode('');
+    void fetch('/api/pos/cut-club/staging-mode',{credentials:'same-origin',cache:'no-store'})
+      .then(r=>r.ok?r.json():null).then(d=>{if(alive)setCutClubStagingEnabled(d?.enabled===true);})
+      .catch(()=>{if(alive)setCutClubStagingEnabled(false);});
     return ()=>{alive=false;};
-  },[]);
+  },[viewBranch?.branchId]);
+  useEffect(()=>{setCutClubVoucherCode('');},[state.customer?.ClientID,editingSaleId]);
 
   const [invoiceSheetOpen, setInvoiceSheetOpen] = useState(false);
   const [isPaymentTransferOpen, setIsPaymentTransferOpen] = useState(false);
@@ -201,7 +239,7 @@ export default function PosPage() {
   // ───────────────── Wrap setCustomer ─────────────────
   const setCustomer = useCallback((c: Customer | null) => {
     setCustomerBase(c);
-    setCutClubVoucherCode(''); // Never reuse a voucher across customers.
+    setCutClubVoucherCode('');
     if (!c) setVouchersOpen(false);
   }, [setCustomerBase]);
 
@@ -544,6 +582,7 @@ export default function PosPage() {
   useEffect(() => {
     if (sessionLoading || viewBranch?.branchId == null) return;
     reset();
+    setCutClubVoucherCode('');
     setEditingSaleId(null);
     setSplitPaymentActive(false);
     setSaveError('');
@@ -609,8 +648,23 @@ export default function PosPage() {
     console.log('[POS SAVE] START', { requestId, source });
 
     if (state.items.length === 0) { setSaveError('يجب إضافة خدمة واحدة على الأقل'); saveLockRef.current = false; setSaving(false); return; }
-    if (state.paymentMethodId === null) { setSaveError('اختر طريقة الدفع'); saveLockRef.current = false; setSaving(false); return; }
+    if(decemberMember?.clientId===state.customer?.ClientID&&decemberMember&&!decemberQuote){
+      setSaveError('طبّق خصم ديسمبر أولًا، أو اختار متابعة بدون العرض من قسم ديسمبر.');
+      saveLockRef.current=false;setSaving(false);return;
+    }
+    if(cutClubVoucherCode&&(!cutClubStagingEnabled||editingSaleId!==null||!state.customer||decemberQuote||decemberProposal||decemberMember||decemberBusy)){
+      setSaveError('ألغِ القسيمة أو عرض ديسمبر قبل حفظ الفاتورة.');
+      saveLockRef.current=false;setSaving(false);return;
+    }
+    const decemberZero = !!decemberQuote && totals.grandTotal === 0 && decemberQuote.percent===100;
+    if (state.paymentMethodId === null && !decemberZero) { setSaveError('اختر طريقة الدفع'); saveLockRef.current = false; setSaving(false); return; }
 
+    if(decemberProposal?.key===decemberKey){setSaveError('راجع خصم ديسمبر وطبّقه أو ألغِ المعاينة قبل الحفظ.');saveLockRef.current=false;setSaving(false);return;}
+    if(decemberBusy || (decemberQuote && (editingSaleId!==null || decemberQuote.key!==decemberKey ||
+      state.discountPercent!==decemberQuote.percent || Math.round(totals.headerDiscountValue*100)!==decemberQuote.discountMinor))){
+      setSaveError('اتغيرت الفاتورة أو الخصم. ألغِ خصم ديسمبر وأعد احتسابه قبل الحفظ.');
+      saveLockRef.current=false;setSaving(false);return;
+    }
     // Validate split payment totals
     const totalAllocated = state.paymentAllocations.reduce((sum, pa) => sum + pa.amount, 0);
     const remaining = totals.grandTotal - totalAllocated;
@@ -622,8 +676,8 @@ export default function PosPage() {
 
     // Determine main payment method (largest amount)
     const sortedAllocations = [...state.paymentAllocations].sort((a, b) => b.amount - a.amount);
-    const mainPayment = sortedAllocations[0];
-    if (!mainPayment || mainPayment.amount <= 0) {
+    const mainPayment = sortedAllocations[0] ?? (decemberZero?{paymentMethodId:0,amount:0}:undefined);
+    if (!mainPayment || (!decemberZero && mainPayment.amount <= 0)) {
       setSaveError('يجب إدخال مبلغ لطريقة دفع واحدة على الأقل');
       saveLockRef.current = false; setSaving(false);
       return;
@@ -665,12 +719,13 @@ export default function PosPage() {
           notes: i.ProName,
         })),
         subTotal: totals.subTotal,
-        dis: state.discountPercent,
-        disVal: state.discountValue,
+        dis: decemberQuote ? 0 : state.discountPercent,
+        disVal: decemberQuote ? 0 : state.discountValue,
+        ...(decemberQuote ? {decemberExam:{expectedDiscountMinor:decemberQuote.discountMinor}} : {}),
         grandTotal: totals.grandTotal,
         totalBonus: totals.totalBonus,
         totalQty: totals.totalQty,
-        paymentMethodId: mainPayment.paymentMethodId,
+        paymentMethodId: decemberZero ? null : mainPayment.paymentMethodId,
         paymentAllocations: activeAllocations,
         payCash,
         payVisa,
@@ -678,10 +733,7 @@ export default function PosPage() {
         // Full [groomPackage] metadata (Notes is NVARCHAR(100) — too short)
         notes2: packageNotes,
         handoffId: activeHandoffId,
-        // Authenticated staff only; stage backend validates ownership and
-        // applies voucher to the same SQL transaction as the invoice.
-        cutClubVoucherCode:cutClubStagingEnabled&&editingSaleId===null
-          ?cutClubVoucherCode.trim().toUpperCase()||undefined:undefined,
+        cutClubVoucherCode:cutClubStagingEnabled&&editingSaleId===null?cutClubVoucherCode.trim().toUpperCase()||undefined:undefined,
       };
 
       // Use PUT for editing, POST for new sale
@@ -697,7 +749,7 @@ export default function PosPage() {
 
       if (!res.ok) {
         const data = await res.json();
-        setSaveError(data.error || 'خطأ في حفظ الفاتورة');
+        setSaveError(typeof data.error==='string'&&data.error.startsWith('DECEMBER_')?decemberErrorMessage(data.error):data.error || 'خطأ في حفظ الفاتورة');
         return;
       }
 
@@ -711,7 +763,12 @@ export default function PosPage() {
 
       // Reset everything (customer, barber, items, discount, payment, edit mode)
       reset();
-      setCutClubVoucherCode('');
+    setCutClubVoucherCode('');
+      setDecemberQuote(null);
+      setDecemberProposal(null);
+      setDecemberError(null);
+      setDecemberMember(null);
+      setDecemberSaleVersion(v=>v+1);
       setActiveHandoffId(null);
       setHandoffBanner(null);
       setEditingSaleId(null);
@@ -723,7 +780,7 @@ export default function PosPage() {
       invalidateRecentInvoicesCache();
       void loadRetailProducts(); // stock changed after sale
 
-      if (forcePrint || isEditing) {
+      if (forcePrint || isEditing || decemberZero) {
         // Double-click (forcePrint) or edit always opens the browser modal directly
         setPrintOpen(true);
       } else {
@@ -826,7 +883,7 @@ export default function PosPage() {
       setSaving(false);
       console.log('[POS SAVE] END', { requestId });
     }
-  }, [state, totals, reset, addToast, paymentMethods, editingSaleId, saveLockRef, ensureShiftWrite, loadRetailProducts, cutClubStagingEnabled, cutClubVoucherCode]);
+  }, [state, totals, reset, addToast, paymentMethods, editingSaleId, saveLockRef, ensureShiftWrite, loadRetailProducts, decemberQuote, decemberProposal, decemberKey, decemberBusy, decemberMember, cutClubStagingEnabled, cutClubVoucherCode]);
 
   // ───────────────── Keyboard shortcuts ─────────────────
   useEffect(() => {
@@ -856,6 +913,7 @@ export default function PosPage() {
   const handleNewSale = useCallback(() => {
     // Reset everything including barber selection and edit mode
     reset();
+    setCutClubVoucherCode('');
     setActiveHandoffId(null);
     setHandoffBanner(null);
     setEditingSaleId(null);
@@ -1036,6 +1094,19 @@ export default function PosPage() {
     }
   }, [ensureShiftWrite]);
 
+  const groupSwitchBlock=decemberGroupSwitchBlock({items:state.items.length,discountPercent:state.discountPercent,discountValue:state.discountValue,editing:editingSaleId!==null,handoff:activeHandoffId!==null||claimingHandoffId!==null,busy:saving||decemberBusy||quickAddOpen||!!completeCustomer,claim:!!decemberQuote||!!(decemberProposal?.key===decemberKey),notes:state.notes});
+  const openDecemberMember=(target:DecemberGroupTarget)=>{
+    if(target.groupCode!==decemberGroup?.code){addToast('error','اتغيرت الشلة. افتح العميل من القائمة الحالية.');return;}
+    if(groupSwitchBlock||saveLockRef.current){addToast('error',groupSwitchBlock??'انتظر انتهاء الحفظ.');return;}
+    if(target.customer){
+      setDecemberMember({clientId:target.customer.ClientID,code:target.registrationCode});
+      setCustomer(target.customer);
+      setDecemberError(null);setDecemberProposal(null);setSaveError('');
+    }else if(target.prefill){
+      setDecemberNewCustomer({code:target.registrationCode,...target.prefill});
+      setQuickAddPrefill(target.prefill.phone);setQuickAddOpen(true);
+    }else addToast('error','تعذر تحديد العميل. راجع الإدارة.');
+  };
   const invoicePanelProps = {
     state,
     totals,
@@ -1053,6 +1124,15 @@ export default function PosPage() {
     onPaymentMethodSelect: handlePaymentMethodSelect,
     onPaymentAllocationsChange: setPaymentAllocations,
     onSave: handleSave,
+    decemberSaleVersion,
+    decemberGroup:{selection:decemberGroup,onSelection:setDecemberGroup,switchBlock:groupSwitchBlock,onTarget:openDecemberMember,onSkipMember:()=>{if(!saving&&!decemberBusy&&!decemberQuote&&!saveLockRef.current){setDecemberMember(null);setDecemberProposal(null);setDecemberError(null);setSaveError('');}},registrationCode:decemberMember?.clientId===state.customer?.ClientID?decemberMember?.code:undefined},
+    decemberCheckout: (process.env.NEXT_PUBLIC_DECEMBER_EXAM_STAGING_CHECKOUT_ENABLED==='true'||process.env.NEXT_PUBLIC_DECEMBER_EXAM_PRODUCTION_CHECKOUT_ENABLED==='true') && (editingSaleId===null||decemberQuote) ? {
+      active: !!decemberQuote, busy: decemberBusy, canApply: !!state.customer && state.items.length>0 && !state.items.some(i=>i.packageMeta) && state.discountPercent===0 && state.discountValue===0 && !saving,
+      stale:!!decemberQuote&&(decemberQuote.key!==decemberKey||state.discountPercent!==decemberQuote.percent||Math.round(totals.headerDiscountValue*100)!==decemberQuote.discountMinor),
+      error:decemberError?.key===decemberKey?decemberError.message:undefined,
+      offer: decemberQuote??(decemberProposal?.key===decemberKey?decemberProposal:undefined),
+      onApply: ()=>void applyDecember(), onClear: clearDecember, onConfirm:confirmDecember,
+    } : undefined,
   };
 
   const invoiceLabel = editingSaleId
@@ -1063,7 +1143,7 @@ export default function PosPage() {
 
   const catalogArea = (
     <>
-      <div className="flex items-center gap-1 rounded-xl border border-border bg-muted/30 p-1" dir="rtl">
+      <div className="flex items-center gap-1 rounded-lg border border-border bg-muted p-1" dir="rtl" role="tablist" aria-label="الكتالوج">
         {([
           { key: 'services', label: 'الخدمات', sub: 'Services' },
           { key: 'packages', label: 'الباقات', sub: 'Packages' },
@@ -1072,17 +1152,19 @@ export default function PosPage() {
           <button
             key={tab.key}
             type="button"
+            role="tab"
+            aria-selected={catalogTab === tab.key}
             data-testid={`pos-catalog-tab-${tab.key}`}
             onClick={() => setCatalogTab(tab.key)}
             className={cn(
-              'flex-1 min-h-10 rounded-lg px-3 py-2 text-sm font-bold transition-colors',
+              'flex-1 h-9 rounded-md px-3 text-sm font-bold transition-colors',
               catalogTab === tab.key
-                ? 'bg-primary text-primary-foreground shadow-sm'
-                : 'text-muted-foreground hover:text-foreground hover:bg-muted/60',
+                ? 'bg-card text-brand-deep shadow-xs'
+                : 'text-muted-foreground hover:text-foreground',
             )}
           >
             {tab.label}
-            <span className="ms-1.5 text-[11px] font-medium opacity-75">{tab.sub}</span>
+            <span className="ms-1.5 text-[0.6875rem] font-medium opacity-60 max-lg:hidden">{tab.sub}</span>
           </button>
         ))}
       </div>
@@ -1127,7 +1209,7 @@ export default function PosPage() {
       />
 
       {handoffRepair ? (
-        <div role="alert" className="mx-3 my-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/50 bg-amber-500/10 p-3 text-sm" dir="rtl">
+        <div role="alert" className="mx-3 my-2 flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/25 bg-warning-soft p-3 text-sm text-warning" dir="rtl">
           <span>
             الفاتورة #{handoffRepair.invId} محفوظة ومدفوعة، لكن ربطها بالحجز لسه غير مؤكد.
             <strong className="ms-1">ممنوع تعمل فاتورة تانية لنفس الطلب.</strong>
@@ -1136,7 +1218,7 @@ export default function PosPage() {
             type="button"
             disabled={handoffRepairing}
             onClick={() => void repairPaidHandoff()}
-            className="min-h-10 rounded-lg bg-amber-400 px-3 font-bold text-zinc-950 disabled:opacity-50"
+            className="min-h-11 rounded-lg bg-warning px-3 font-bold text-warning-foreground disabled:opacity-50"
           >
             {handoffRepairing ? 'جاري التحقق…' : 'إصلاح الربط بالفاتورة الموجودة'}
           </button>
@@ -1144,7 +1226,7 @@ export default function PosPage() {
       ) : null}
 
       {/* ═══════ MOBILE LAYOUT (< md) ═══════ */}
-      <div className="pos-mobile-workspace flex h-full min-h-0 flex-col md:hidden">
+      <div className="pos-mobile-workspace flex min-h-0 flex-1 flex-col md:hidden">
         <MobilePosHeader
           invoiceLabel={invoiceLabel}
           shiftId={shift?.ID ?? null}
@@ -1153,7 +1235,7 @@ export default function PosPage() {
           onOpenRecentSales={() => setIsRecentInvoicesOpen(true)}
         />
 
-        <div className="sticky top-0 z-30 shrink-0 border-b border-border bg-background/95 px-3 py-2 backdrop-blur-sm">
+        <div className="sticky top-0 z-30 shrink-0 border-b border-border bg-card px-3 py-2">
           <div className="mb-2 flex flex-wrap justify-end gap-2">
             <AddonTransferInbox enabled={Boolean(shift?.ID)} />
             <BarberHandoffInbox
@@ -1171,7 +1253,7 @@ export default function PosPage() {
             updatedCustomer={lastUpdatedCustomer}
           />
           {handoffBanner ? (
-            <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-950 dark:text-amber-100">
+            <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-warning/25 bg-warning-soft px-3 py-2 text-xs font-semibold text-warning">
               <span>{handoffBanner}</span>
               <button type="button" className="underline" onClick={clearHandoffLoad}>
                 إلغاء التحميل
@@ -1190,7 +1272,7 @@ export default function PosPage() {
           )}
         </div>
 
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-3 pb-[calc(4.5rem+env(safe-area-inset-bottom))] pt-3 scrollbar-luxury-v">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-3 pb-4 pt-3 scrollbar-luxury-v">
           <QuickActionsBar onAction={handleQuickAction} />
           <BarberCarousel
             barbers={barbers}
@@ -1218,9 +1300,9 @@ export default function PosPage() {
       </div>
 
       {/* ═══════ DESKTOP / TABLET LAYOUT (≥ md) ═══════ */}
-      <div className="relative hidden h-full flex-1 flex-col overflow-hidden md:flex lg:flex-row">
+      <div className="relative hidden min-h-0 flex-1 flex-col overflow-y-auto md:flex xl:flex-row xl:overflow-hidden">
         {/* ═══════ RIGHT PANEL: Customer + History ═══════ */}
-        <aside className="order-1 flex w-full shrink-0 flex-col gap-3 overflow-y-auto border-l border-border p-3 scrollbar-luxury-v lg:order-1 lg:w-80 lg:gap-4 lg:p-4">
+        <aside aria-label="العميل" className="order-1 flex w-full shrink-0 flex-col gap-3 border-b border-border bg-card p-3 scrollbar-luxury-v xl:w-64 xl:overflow-y-auto xl:border-b-0 xl:border-e 2xl:w-80">
           <div className="flex flex-wrap justify-end gap-2">
             <AddonTransferInbox enabled={Boolean(shift?.ID)} />
             <BarberHandoffInbox
@@ -1238,7 +1320,7 @@ export default function PosPage() {
             updatedCustomer={lastUpdatedCustomer}
           />
           {handoffBanner ? (
-            <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-950 dark:text-amber-100">
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-warning/25 bg-warning-soft px-3 py-2 text-xs font-semibold text-warning">
               <span>{handoffBanner}</span>
               <button type="button" className="underline" onClick={clearHandoffLoad}>
                 إلغاء التحميل
@@ -1270,13 +1352,13 @@ export default function PosPage() {
 
           <Separator />
           <div className="text-xs text-muted-foreground space-y-1">
-            <p><kbd className="px-1.5 py-0.5 rounded bg-muted text-[10px] font-mono">F9</kbd> حفظ الفاتورة</p>
-            <p><kbd className="px-1.5 py-0.5 rounded bg-muted text-[10px] font-mono">+</kbd> حفظ (ضغطة) / حفظ وطباعة (ضغطتين)</p>
+            <p><kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[0.6875rem]">F9</kbd> حفظ الفاتورة</p>
+            <p><kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[0.6875rem]">+</kbd> حفظ (ضغطة) / حفظ وطباعة (ضغطتين)</p>
           </div>
         </aside>
 
         {/* ═══════ CENTER PANEL: Barbers + Services ═══════ */}
-        <main className="order-3 min-h-[40vh] min-w-0 flex-1 space-y-4 overflow-y-auto p-3 scrollbar-luxury-v lg:order-2 lg:space-y-5 lg:p-4">
+        <section aria-label="الحلاق والخدمات" className="order-2 min-h-[40vh] min-w-0 shrink-0 space-y-3 bg-background p-3 scrollbar-luxury-v xl:min-h-0 xl:flex-1 xl:overflow-y-auto xl:space-y-4 xl:p-4">
           <QuickActionsBar onAction={handleQuickAction} />
           <BarberCarousel
             barbers={barbers}
@@ -1288,43 +1370,40 @@ export default function PosPage() {
           />
           <Separator className="bg-border" />
           {catalogArea}
-        </main>
+        </section>
 
         {/* ═══════ LEFT PANEL: Cart + Summary + Payment + Save ═══════ */}
-        <aside className="order-2 flex w-full shrink-0 flex-col gap-3 overflow-y-auto border-r border-border p-3 scrollbar-luxury-v lg:order-3 lg:w-80 lg:gap-4 lg:p-4">
+        <aside aria-label="الفاتورة" className="order-3 flex w-full shrink-0 flex-col gap-3 border-t border-border bg-card p-3 scrollbar-luxury-v xl:w-80 xl:overflow-y-auto xl:border-s xl:border-t-0 2xl:w-[22rem]">
           <PosInvoicePanel {...invoicePanelProps} />
           {cutClubStagingEnabled&&state.customer&&editingSaleId===null&&(
             <div className="rounded-xl border border-dashed border-amber-500/50 bg-amber-500/5 p-3 space-y-2">
-              <label htmlFor="cutclub-staging-voucher" className="block text-sm font-semibold">
-                CUT CLUB — Staging فقط
-              </label>
-              <input id="cutclub-staging-voucher"
-                aria-label="كود قسيمة CUT CLUB للتجربة"
-                autoComplete="off" type="text" maxLength={100}
-                value={cutClubVoucherCode}
+              <label htmlFor="cutclub-staging-voucher" className="block text-sm font-semibold">CUT CLUB — Staging فقط</label>
+              <input id="cutclub-staging-voucher" aria-label="كود قسيمة CUT CLUB للتجربة"
+                autoComplete="off" type="text" maxLength={100} value={cutClubVoucherCode}
                 onChange={e=>setCutClubVoucherCode(e.target.value.toUpperCase().trim())}
                 placeholder="امسح أو اكتب كود القسيمة"
                 className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"/>
-              <p className="text-xs text-muted-foreground">
-                أضف الخدمة الأصلية بسعرها الأساسي، وبعدها خلّي سعرها النهائي صفر بخصم 100%.
-                القسيمة والفاتورة هيتحفظوا معًا أو يتراجعوا معًا.
-              </p>
+              <p className="text-xs text-muted-foreground">لا تجمع القسيمة مع عرض ديسمبر. الخدمة المستحقة يجب أن يكون سعرها النهائي صفرًا.</p>
             </div>
           )}
-          <PosInvoiceSaveActions
-            saving={saving}
-            disabled={state.items.length === 0}
-            onSave={handleSave}
-          />
+          <div className="sticky bottom-0 z-10 mt-auto shrink-0 border-t border-border bg-card py-3">
+            <PosInvoiceSaveActions
+              saving={saving}
+              disabled={state.items.length === 0}
+              onSave={handleSave}
+            />
+          </div>
         </aside>
       </div>
 
       {/* ═══════ Modals ═══════ */}
       <QuickCustomerModal
         open={quickAddOpen}
-        onClose={() => setQuickAddOpen(false)}
-        onCreated={(c) => { setCustomer(c); setQuickAddOpen(false); }}
+        onClose={() => {setQuickAddOpen(false);setDecemberNewCustomer(null);}}
+        onCreated={(c) => { if(decemberNewCustomer)setDecemberMember({clientId:c.ClientID,code:decemberNewCustomer.code});setCustomer(c);setQuickAddOpen(false);setDecemberNewCustomer(null); }}
         initialQuery={quickAddPrefill}
+        initialName={decemberNewCustomer?.name}
+        decemberRegistrationCode={decemberNewCustomer?.code}
       />
       {completeCustomer && (
         <CompleteCustomerModal

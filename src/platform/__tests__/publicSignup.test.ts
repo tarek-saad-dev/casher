@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { localSignupPhone, SIGNUP_STEPS, signupStepError, type SignupDraft } from '@/platform/publicSignup/presentation';
 
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/db', () => ({
@@ -207,5 +208,50 @@ describe('public signup safety guards', () => {
     const src = read('src/components/layout/AuthLayout.tsx');
     expect(src).toContain("pathname === '/drvo'");
     expect(src).toContain("pathname === '/start'");
+  });
+});
+
+
+const presentationDraft: SignupDraft = { industry: 'salon', selectedApps: ['pos'], contactName: 'محمد أحمد', businessName: 'صالون', phone: '01012345678', email: '', password: 'secure-password', confirmation: 'secure-password', startMode: 'real' };
+
+describe('signup V2 presentation', () => {
+  it('normalizes mobile entry without pretending to verify ownership', () => {
+    for (const value of ['01012345678', '+20 1012345678', '00201012345678', '٠١٠١٢٣٤٥٦٧٨', '۰۱۰۱۲۳۴۵۶۷۸']) expect(localSignupPhone(value)).toBe('01012345678');
+    for (const value of ['abc01012345678', '1234', '', '010123456789']) expect(localSignupPhone(value)).toBeNull();
+  });
+  it('requires all five steps to be valid before submission', () => {
+    expect(SIGNUP_STEPS).toHaveLength(5);
+    for (let step = 0; step < 5; step++) expect(signupStepError(step, presentationDraft, null)).toBeNull();
+    expect(signupStepError(4, { ...presentationDraft, industry: null }, null)).not.toBeNull();
+    expect(signupStepError(4, presentationDraft, 'invalid apps')).toBe('invalid apps');
+    expect(signupStepError(4, { ...presentationDraft, email: 'bad' }, null)).not.toBeNull();
+    expect(signupStepError(4, { ...presentationDraft, confirmation: 'wrong' }, null)).not.toBeNull();
+  });
+  it('rejects whitespace-bound passwords that would fail subsequent login and invalid lengths', () => {
+    for (const password of ['short', ' leading-space', 'trailing-space ', 'x'.repeat(129)]) {
+      expect(signupStepError(3, { ...presentationDraft, password, confirmation: password }, null)).not.toBeNull();
+    }
+  });
+});
+
+
+describe('V3 registration and setup contract', () => {
+  const read = (rel: string) => fs.readFileSync(path.join(process.cwd(), rel), 'utf8');
+  it('uses server-side OTP configuration and consumes the proof during signup', () => {
+    expect(read('src/app/start/page.tsx')).toContain('otpRequired={signupOtpRequired()}');
+    const client = read('src/components/public/PublicSignupFlow.tsx');
+    expect(client).toContain('/api/public/signup/otp/send');
+    expect(client).toContain('otp:{ticket:ticket.ticket,code}');
+    expect(client).not.toMatch(/localStorage|sessionStorage/);
+    const route = read('src/app/api/public/signup/complete/route.ts');
+    expect(route.indexOf('await verifySignupOtp(')).toBeGreaterThan(0);
+    expect(route.indexOf('await verifySignupOtp(')).toBeLessThan(route.indexOf('await provisionPublicSignup('));
+  });
+  it('uses the authorized existing service write route and reports partial failures', () => {
+    const picker = read('src/components/onboarding/ServiceTemplatePicker.tsx');
+    expect(picker).toContain('/api/tenant/onboarding/setup-data');
+    expect(picker).toContain("action:'service'");
+    expect(picker).toContain('failures++');
+    expect(picker).not.toMatch(/tenantId|branchId|INSERT INTO/);
   });
 });

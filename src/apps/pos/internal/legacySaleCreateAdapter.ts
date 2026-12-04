@@ -1,5 +1,8 @@
 import 'server-only';
-import {stageVoucherOnNewSale} from '@/lib/cut-club/stagingInvoiceClaim';
+import { stageVoucherOnNewSale } from '@/lib/cut-club/stagingInvoiceClaim';
+import { requireStagingZeroPayment, assertNoZeroInvoiceCash } from '@/lib/campaigns/december-exam/stagingZeroPayment';
+import { quoteDecemberInTransaction, persistDecemberRedemption, DecemberCheckoutError, type DecemberClaim } from '@/lib/campaigns/december-exam/stagingCheckout';
+import { confirmStagingDecemberReferral } from '@/lib/campaigns/december-exam/stagingInvoiceReferral';
 
 import type { Transaction } from 'mssql';
 import { sql, allocateInvID } from '@/lib/db';
@@ -35,6 +38,7 @@ export type LegacySaleCreateTransactionInput = {
   payVisa: number;
   paymentAllocations: InvoicePaymentAllocationInput[];
   computed: InvoiceItemsTotals;
+  decemberClaim?: DecemberClaim;
   branchId: number;
   businessDayId: number;
   shiftMoveID: number;
@@ -91,6 +95,24 @@ export async function executeLegacySaleCreateTransaction(
     requireShift: true,
   });
 
+  if(input.cutClubVoucherCode && input.decemberClaim)throw Error('CUT_CLUB_DECEMBER_STACKING_NOT_SUPPORTED');
+  const decemberQuote = input.decemberClaim ? await quoteDecemberInTransaction(transaction, {
+    tenantId: input.decemberClaim.tenantId, branchId, clientId, items,
+  }) : null;
+  if (decemberQuote && (decemberQuote.discountPiasters !== input.decemberClaim!.expectedDiscountMinor ||
+    decemberQuote.discountPiasters !== Math.round(disVal * 100) ||
+    decemberQuote.payablePiasters !== Math.round(grandTotal * 100) ||
+    decemberQuote.subtotalMinor !== Math.round(subTotal * 100) ||
+    decemberQuote.percent !== disPercent)) {
+    throw new DecemberCheckoutError('DECEMBER_QUOTE_CHANGED');
+  }
+
+  const decemberZero = !!decemberQuote && decemberQuote.payablePiasters === 0;
+  if (decemberZero && ((await requireStagingZeroPayment(transaction)) !== headerPaymentMethodId ||
+      activeAllocations.length !== 0 || isSplitPayment || payCash !== 0 || payVisa !== 0)) {
+    throw new DecemberCheckoutError('DECEMBER_ZERO_PAYMENT_NOT_READY');
+  }
+
   const newInvID = await allocateInvID(transaction, 'TblinvServHead', 'مبيعات', 5000);
   console.log(`[pos-api]   Generated invID=${newInvID} for invType=مبيعات`);
 
@@ -100,7 +122,7 @@ export async function executeLegacySaleCreateTransaction(
   const notesText = notes || 'مبيعات';
   const payTimeStr = getCairoPayTimeStr(now);
 
-  if (input.postSaleCashMove) {
+  if (input.postSaleCashMove && !decemberZero) {
     await input.postSaleCashMove(transaction, {
       saleInvId: newInvID,
       invType,
@@ -135,7 +157,7 @@ export async function executeLegacySaleCreateTransaction(
     .input('TaxVal', sql.Decimal(10, 2), 0)
     .input('GrandTotal', sql.Decimal(10, 2), grandTotal)
     .input('invNotes', sql.NVarChar(50), notesText.substring(0, 50))
-    .input('TotalBonus', sql.Decimal(10, 2), totalBonus)
+    .input('TotalBonus', sql.Decimal(10, 2), decemberQuote ? 0 : totalBonus)
     .input('ShiftMoveID', sql.Int, shiftMoveID)
     .input('Notes', sql.NVarChar(100), notesText.substring(0, 100))
     .input('isActive', sql.NVarChar(5), 'no')
@@ -199,7 +221,7 @@ export async function executeLegacySaleCreateTransaction(
       .input('PValue', sql.Decimal(10, 2), unitCost * qty)
       .input('Qty', sql.Decimal(8, 2), qty)
       .input('Notes', sql.NVarChar(50), (item.notes || '').substring(0, 50))
-      .input('Bonus', sql.Decimal(8, 2), retailEmp ? 0 : item.bonus)
+      .input('Bonus', sql.Decimal(8, 2), decemberQuote || retailEmp ? 0 : item.bonus)
       .input('ReservDate', sql.Date, null)
       .input('unitCost', sql.Decimal(10, 2), unitCost)
       .query(`
@@ -358,14 +380,16 @@ export async function executeLegacySaleCreateTransaction(
     throw enqueueErr;
   }
 
-  // Stage-only: voucher claim must share this exact invoice transaction.
-  // No voucher code = NO SQL probe and unchanged legacy POS sale.
-  await stageVoucherOnNewSale(transaction, {
+  if (decemberZero) await assertNoZeroInvoiceCash(transaction, newInvID);
+  if (decemberQuote) await persistDecemberRedemption(transaction, decemberQuote, newInvID);
+  const voucherClaimed = await stageVoucherOnNewSale(transaction, {
     trustedTenantId: input.tenantId,
     trustedBranchId: branchId,
     trustedClientId: clientId,
     invoiceId: newInvID,
     voucherCode: input.cutClubVoucherCode,
   });
+  // Stage-only policy: a voucher invoice does not earn a December referral.
+  if(!voucherClaimed)await confirmStagingDecemberReferral(transaction, { invoiceId: newInvID, clientId, branchId });
   return { invID: newInvID, invType, targetRecalcScopes };
 }
