@@ -12,7 +12,7 @@ export default function FixedExpensesPage() {
         title="المصروفات الثابتة"
         description="إدارة المصروفات الدورية مثل الإيجار والكهرباء والإنترنت"
       >
-        <Button className="gap-2 bg-amber-600 hover:bg-amber-700">
+        <Button className="gap-2 bg-primary hover:bg-primary-hover text-primary-foreground">
           <Plus className="w-4 h-4" />
           إضافة مصروف
         </Button>
@@ -21,7 +21,7 @@ export default function FixedExpensesPage() {
       <EmptyState
         title="قريباً"
         description="هذه الصفحة مخصصة لإدارة المصروفات الثابتة والدورية. سيتم تفعيلها قريباً."
-        icon={<FileMinus className="w-8 h-8 text-amber-500" />}
+        icon={<FileMinus className="w-8 h-8 text-warning" />}
       />
     </div>
   );

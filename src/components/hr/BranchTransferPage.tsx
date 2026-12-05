@@ -374,12 +374,12 @@ export function BranchTransferPage() {
           {/* Form */}
           <section className="rounded-xl border border-border/60 bg-card/40 p-5 space-y-4">
             <div className="flex items-center gap-2 text-sm font-medium">
-              <ArrowLeftRight className="w-4 h-4 text-amber-400" />
+              <ArrowLeftRight className="w-4 h-4 text-warning" />
               تنفيذ نقل ليوم محدد
             </div>
 
             {isPastDate && (
-              <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-100">
+              <div className="rounded-lg border border-warning/30 bg-warning-soft px-3 py-2 text-sm text-warning">
                 تاريخ قديم: لو فيه حضور/يومية غير مرحلة، فعّل «نقل الحضور مع النقل»
                 بعد المعاينة. اليومية المرحلة للخزنة لازم تتلغي ترحيلها أولاً.
               </div>
@@ -583,13 +583,13 @@ export function BranchTransferPage() {
             </div>
 
             {error && (
-              <div className="flex items-start gap-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-100">
+              <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive-soft px-3 py-2 text-sm text-destructive">
                 <XCircle className="w-4 h-4 mt-0.5 shrink-0" />
                 {error}
               </div>
             )}
             {success && (
-              <div className="flex items-start gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-100">
+              <div className="flex items-start gap-2 rounded-lg border border-success/30 bg-success-soft px-3 py-2 text-sm text-success">
                 <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0" />
                 {success}
               </div>
@@ -599,7 +599,7 @@ export function BranchTransferPage() {
           {/* Preview panel */}
           <section className="rounded-xl border border-border/60 bg-card/40 p-5 space-y-3">
             <div className="flex items-center gap-2 text-sm font-medium">
-              <AlertTriangle className="w-4 h-4 text-sky-400" />
+              <AlertTriangle className="w-4 h-4 text-info" />
               نتيجة المعاينة
             </div>
             {!preview ? (
@@ -628,7 +628,7 @@ export function BranchTransferPage() {
                 </div>
 
                 {preview.canTransfer ? (
-                  <div className="text-emerald-300">جاهز للتطبيق بدون موانع.</div>
+                  <div className="text-success">جاهز للتطبيق بدون موانع.</div>
                 ) : null}
 
                 {(preview.blockers?.length ?? 0) > 0 && (
@@ -636,7 +636,7 @@ export function BranchTransferPage() {
                     {preview.blockers!.map((b) => (
                       <li
                         key={b.code}
-                        className="rounded-md border border-red-500/20 bg-red-500/5 px-2 py-1.5 text-red-100"
+                        className="rounded-md border border-destructive/20 bg-destructive-soft px-2 py-1.5 text-destructive"
                       >
                         <span className="font-mono text-[10px] opacity-70">{b.code}</span>
                         <div>{b.message}</div>
@@ -650,7 +650,7 @@ export function BranchTransferPage() {
                     {preview.warnings!.map((w) => (
                       <li
                         key={w}
-                        className="rounded-md border border-amber-500/20 bg-amber-500/5 px-2 py-1.5 text-amber-100"
+                        className="rounded-md border border-warning/20 bg-warning-soft px-2 py-1.5 text-warning"
                       >
                         {w}
                       </li>
@@ -665,7 +665,7 @@ export function BranchTransferPage() {
                 )}
 
                 {preview.activeTransfer && (
-                  <div className="text-xs text-sky-200">
+                  <div className="text-xs text-info">
                     يوجد نقل نشط #{preview.activeTransfer.transferId} — سيتم استبداله.
                   </div>
                 )}
@@ -760,7 +760,7 @@ export function BranchTransferPage() {
                         className={cn(
                           'text-xs px-2 py-0.5 rounded-full border',
                           row.isActive
-                            ? 'border-emerald-500/40 text-emerald-300'
+                            ? 'border-success/40 text-success'
                             : 'border-border text-muted-foreground',
                         )}
                       >
@@ -776,7 +776,7 @@ export function BranchTransferPage() {
                           type="button"
                           variant="ghost"
                           size="sm"
-                          className="text-red-300 hover:text-red-200"
+                          className="text-destructive hover:text-destructive"
                           disabled={saving}
                           onClick={() => void cancelTransfer(row)}
                         >

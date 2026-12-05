@@ -420,8 +420,8 @@ export default function PastDateIncomeModal({
         <header className="sticky top-0 z-10 shrink-0 border-b border-border bg-surface px-4 py-4 md:px-6">
           <div className="flex items-start justify-between gap-3">
             <div className="flex min-w-0 items-start gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15">
-                <TrendingUp className="h-5 w-5 text-emerald-400" />
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-success-soft">
+                <TrendingUp className="h-5 w-5 text-success" />
               </div>
               <div className="min-w-0">
                 <h2 id="quick-income-title" className="text-lg font-semibold text-foreground">
@@ -502,7 +502,7 @@ export default function PastDateIncomeModal({
                   className={cn(
                     'rounded-xl border px-3 py-2.5 text-sm font-medium transition-colors',
                     form.entryMode === 'regular'
-                      ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-300'
+                      ? 'border-success/50 bg-success-soft text-success'
                       : 'border-border bg-surface-muted/30 text-muted-foreground hover:bg-surface-muted',
                   )}
                 >
@@ -521,7 +521,7 @@ export default function PastDateIncomeModal({
                   className={cn(
                     'rounded-xl border px-3 py-2.5 text-sm font-medium transition-colors',
                     form.entryMode === 'store'
-                      ? 'border-sky-500/50 bg-sky-500/10 text-sky-300'
+                      ? 'border-info/50 bg-info-soft text-info'
                       : 'border-border bg-surface-muted/30 text-muted-foreground hover:bg-surface-muted',
                   )}
                 >
@@ -529,7 +529,7 @@ export default function PastDateIncomeModal({
                 </button>
               </div>
               {isStoreMode ? (
-                <div className="space-y-2 rounded-xl border border-sky-500/20 bg-sky-500/5 p-3">
+                <div className="space-y-2 rounded-xl border border-info/20 bg-info-soft p-3">
                   <p className="text-xs text-muted-foreground">
                     يُسجَّل على الفرع مباشرة بدون ربط بموظف (EmpID فارغ)
                   </p>
@@ -550,7 +550,7 @@ export default function PastDateIncomeModal({
                         className={cn(
                           'rounded-lg border px-3 py-2 text-right text-sm transition-colors',
                           form.storeIncomeKind === kind
-                            ? 'border-sky-400/60 bg-sky-500/15 text-foreground'
+                            ? 'border-info/60 bg-info-soft text-foreground'
                             : 'border-border bg-surface text-muted-foreground hover:bg-surface-muted',
                         )}
                       >
@@ -699,7 +699,7 @@ export default function PastDateIncomeModal({
               type="submit"
               form="quick-income-form"
               disabled={!canSubmit}
-              className="h-11 flex-1 bg-emerald-600 font-medium text-white hover:bg-emerald-500"
+              className="h-11 flex-1 bg-primary font-medium text-primary-foreground hover:bg-primary-hover"
             >
               {submitting ? (
                 <>

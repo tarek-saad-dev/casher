@@ -103,7 +103,7 @@ export default function AdminPartnersPage() {
   if (loading) {
     return (
       <div className="flex min-h-[40vh] items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-amber-400" />
+        <Loader2 className="h-8 w-8 animate-spin text-warning" />
       </div>
     );
   }
@@ -116,20 +116,20 @@ export default function AdminPartnersPage() {
       />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-zinc-400">
+        <p className="text-sm text-muted-foreground">
           الشريك يرى تقرير الفرع الافتراضي فقط. غيّر الفرع من هنا ثم احفظ.
         </p>
         <div className="flex items-center gap-2">
           <Link
             href="/admin/reports/partners"
-            className="rounded-lg border border-zinc-700/60 bg-zinc-900/50 px-3 py-2 text-xs text-zinc-300 hover:bg-zinc-800"
+            className="rounded-lg border border-border bg-surface-muted px-3 py-2 text-xs text-foreground hover:bg-surface-muted"
           >
             تقرير الشركاء
           </Link>
           <button
             type="button"
             onClick={() => void load()}
-            className="rounded-lg border border-zinc-700/60 bg-zinc-900/50 p-2 text-zinc-400 hover:text-zinc-200"
+            className="rounded-lg border border-border bg-surface-muted p-2 text-muted-foreground hover:text-foreground"
           >
             <RefreshCw className="h-4 w-4" />
           </button>
@@ -140,8 +140,8 @@ export default function AdminPartnersPage() {
         <div
           className={`rounded-xl border px-4 py-3 text-sm ${
             msg.type === 'ok'
-              ? 'border-emerald-500/20 bg-emerald-500/10 text-emerald-300'
-              : 'border-rose-500/20 bg-rose-500/10 text-rose-300'
+              ? 'border-success/20 bg-success-soft text-success'
+              : 'border-destructive/20 bg-destructive-soft text-destructive'
           }`}
         >
           {msg.text}
@@ -149,9 +149,9 @@ export default function AdminPartnersPage() {
       )}
 
       {partners.length === 0 ? (
-        <div className="rounded-2xl border border-zinc-800 bg-zinc-900/40 px-5 py-10 text-center text-sm text-zinc-500">
+        <div className="rounded-2xl border border-border bg-surface-muted px-5 py-10 text-center text-sm text-muted-foreground">
           لا يوجد مستخدمون بدور شريك. عيّن الدور من{' '}
-          <Link href="/admin/permissions/users" className="text-amber-400 underline">
+          <Link href="/admin/permissions/users" className="text-warning underline">
             صلاحيات المستخدمين
           </Link>
           .
@@ -166,35 +166,35 @@ export default function AdminPartnersPage() {
             return (
               <div
                 key={p.userId}
-                className={`rounded-2xl border bg-zinc-900/50 px-5 py-4 ${
+                className={`rounded-2xl border bg-surface-muted px-5 py-4 ${
                   p.isDeleted
-                    ? 'border-zinc-800/40 opacity-50'
+                    ? 'border-border opacity-50'
                     : missingDefault
-                      ? 'border-amber-500/30'
-                      : 'border-zinc-800/60'
+                      ? 'border-warning/30'
+                      : 'border-border'
                 }`}
               >
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-semibold text-zinc-100">{p.userName}</span>
-                      <span className="text-xs text-zinc-500">({p.loginName})</span>
+                      <span className="text-sm font-semibold text-foreground">{p.userName}</span>
+                      <span className="text-xs text-muted-foreground">({p.loginName})</span>
                       {missingDefault && (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] text-amber-300">
+                        <span className="inline-flex items-center gap-1 rounded-full border border-warning/30 bg-warning-soft px-2 py-0.5 text-[10px] text-warning">
                           <AlertTriangle className="h-3 w-3" />
                           بدون فرع افتراضي
                         </span>
                       )}
                     </div>
                     {p.defaultBranchName ? (
-                      <p className="flex items-center gap-1.5 text-xs text-zinc-400">
+                      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
                         <Building2 className="h-3.5 w-3.5" />
                         الحالي: {p.defaultBranchName}
                         {p.defaultBranchCode ? ` (${p.defaultBranchCode})` : ''}
                         {!p.canViewReports ? ' — بدون صلاحية تقارير' : ''}
                       </p>
                     ) : (
-                      <p className="text-xs text-amber-400/90">لم يُربط بفرع بعد</p>
+                      <p className="text-xs text-warning">لم يُربط بفرع بعد</p>
                     )}
                   </div>
 
@@ -209,7 +209,7 @@ export default function AdminPartnersPage() {
                           [p.userId]: v === '' ? '' : Number(v),
                         }));
                       }}
-                      className="min-w-[220px] rounded-xl border border-zinc-700/70 bg-zinc-950 px-3 py-2 text-sm text-zinc-200 outline-none focus:border-amber-500/40"
+                      className="min-w-[220px] rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground outline-none focus:border-warning/40"
                     >
                       <option value="">اختر الفرع…</option>
                       {branches.map((b) => (
@@ -223,7 +223,7 @@ export default function AdminPartnersPage() {
                       type="button"
                       disabled={p.isDeleted || savingId === p.userId || !dirty}
                       onClick={() => void save(p.userId)}
-                      className="inline-flex items-center justify-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/15 px-4 py-2 text-sm font-medium text-amber-200 transition-colors hover:bg-amber-500/25 disabled:opacity-40"
+                      className="inline-flex items-center justify-center gap-2 rounded-xl border border-warning/30 bg-warning-soft px-4 py-2 text-sm font-medium text-warning transition-colors hover:bg-warning-soft disabled:opacity-40"
                     >
                       {savingId === p.userId ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />

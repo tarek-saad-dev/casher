@@ -140,9 +140,9 @@ function initials(name: string | null, phone: string): string {
 }
 
 function modeDotClass(mode: InboxListItem['mode']): string {
-  if (mode === 'HUMAN_REQUESTED') return 'bg-amber-400';
-  if (mode === 'HUMAN') return 'bg-emerald-400';
-  return 'bg-zinc-500';
+  if (mode === 'HUMAN_REQUESTED') return 'bg-warning';
+  if (mode === 'HUMAN') return 'bg-success';
+  return 'bg-muted-foreground';
 }
 
 function isNearBottom(pane: HTMLElement): boolean {
@@ -453,11 +453,11 @@ export default function AdminWhatsAppInboxPage() {
   const chatOpen = selectedId != null;
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[#0b141a] text-zinc-100" dir="rtl">
-      <div className={`shrink-0 items-center justify-between gap-3 border-b border-white/5 bg-[#202c33] px-3 py-2 sm:px-4 ${chatOpen ? 'hidden lg:flex' : 'flex'}`}>
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-background text-foreground" dir="rtl">
+      <div className={`shrink-0 items-center justify-between gap-3 border-b border-border bg-card px-3 py-2 sm:px-4 ${chatOpen ? 'hidden lg:flex' : 'flex'}`}>
         <div className="min-w-0">
           <h1 className="truncate text-sm font-semibold sm:text-base">صندوق وارد واتساب</h1>
-          <p className="hidden truncate text-[11px] text-zinc-400 sm:block">
+          <p className="hidden truncate text-[11px] text-muted-foreground sm:block">
             استلام والرد كاستقبال — زي واتساب
           </p>
         </div>
@@ -465,7 +465,7 @@ export default function AdminWhatsAppInboxPage() {
           <Link
             href="/admin/whatsapp"
             aria-label="إعدادات واتساب"
-            className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 py-1.5 text-xs text-zinc-400 hover:bg-white/5 hover:text-zinc-100"
+            className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 py-1.5 text-xs text-muted-foreground hover:bg-surface-muted hover:text-foreground"
           >
             <ArrowRight className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">إعدادات</span>
@@ -474,7 +474,7 @@ export default function AdminWhatsAppInboxPage() {
             type="button"
             variant="ghost"
             size="sm"
-            className="h-11 w-11 lg:h-8 lg:w-8 p-0 text-zinc-300 hover:bg-white/5"
+            className="h-11 w-11 lg:h-8 lg:w-8 p-0 text-foreground hover:bg-surface-muted"
             onClick={() => void loadList()}
             aria-label="تحديث"
           >
@@ -484,7 +484,7 @@ export default function AdminWhatsAppInboxPage() {
       </div>
 
       {error ? (
-        <div className="shrink-0 border-b border-rose-500/30 bg-rose-950/50 px-3 py-2 text-sm text-rose-200">
+        <div className="shrink-0 border-b border-destructive/30 bg-destructive-soft px-3 py-2 text-sm text-destructive">
           {error}
           <button
             type="button"
@@ -500,19 +500,19 @@ export default function AdminWhatsAppInboxPage() {
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {/* RIGHT — conversation sidebar */}
         <aside
-          className={`flex h-full min-h-0 w-full shrink-0 flex-col overflow-hidden border-white/5 bg-[#111b21] lg:w-[380px] lg:border-e ${
+          className={`flex h-full min-h-0 w-full shrink-0 flex-col overflow-hidden border-border bg-card lg:w-[380px] lg:border-e ${
             chatOpen ? 'hidden lg:flex' : 'flex'
           }`}
         >
-          <div className="shrink-0 space-y-2 border-b border-white/5 px-3 py-2.5">
+          <div className="shrink-0 space-y-2 border-b border-border px-3 py-2.5">
             <div className="relative">
-              <Search className="pointer-events-none absolute start-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+              <Search className="pointer-events-none absolute start-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
               <input
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
                 aria-label="بحث بالاسم أو الهاتف"
                 placeholder="بحث بالاسم أو الهاتف"
-                className="min-h-11 w-full rounded-lg border-0 bg-[#202c33] py-2 pe-3 ps-9 text-base lg:text-sm text-zinc-100 placeholder:text-zinc-500 outline-none ring-0 focus:ring-1 focus:ring-emerald-700/60"
+                className="min-h-11 w-full rounded-lg border-0 bg-card py-2 pe-3 ps-9 text-base lg:text-sm text-foreground placeholder:text-muted-foreground outline-none ring-0 focus:ring-1 focus:ring-ring"
               />
             </div>
             <div className="flex gap-1 overflow-x-auto pb-0.5 scrollbar-none">
@@ -524,8 +524,8 @@ export default function AdminWhatsAppInboxPage() {
                   aria-pressed={filter === f.id}
                   className={`min-h-10 shrink-0 rounded-full px-3 py-1 text-xs transition-colors ${
                     filter === f.id
-                      ? 'bg-emerald-700/40 text-emerald-100'
-                      : 'bg-[#202c33] text-zinc-400 hover:text-zinc-200'
+                      ? 'bg-primary-soft text-primary'
+                      : 'bg-card text-muted-foreground hover:text-foreground'
                   }`}
                 >
                   {f.label}
@@ -543,54 +543,54 @@ export default function AdminWhatsAppInboxPage() {
                   key={item.conversationId}
                   type="button"
                   onClick={() => void openConversation(item.conversationId)}
-                  className={`flex w-full items-center gap-3 border-b border-white/4 px-3 py-3 text-right transition-colors ${
+                  className={`flex w-full items-center gap-3 border-b border-border px-3 py-3 text-right transition-colors ${
                     active
-                      ? 'bg-[#2a3942]'
+                      ? 'bg-primary-soft'
                       : urgent
-                        ? 'bg-amber-950/25 hover:bg-amber-950/40'
-                        : 'hover:bg-white/3'
+                        ? 'bg-warning-soft hover:bg-warning-soft'
+                        : 'hover:bg-surface-muted'
                   }`}
                 >
                   <div className="relative shrink-0">
-                    <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#6b7c85] text-sm font-semibold text-white">
+                    <div className="flex h-11 w-11 items-center justify-center rounded-full bg-brand-soft text-sm font-semibold text-brand">
                       {initials(item.displayName, item.phone)}
                     </div>
                     <span
-                      className={`absolute bottom-0 end-0 h-2.5 w-2.5 rounded-full border-2 border-[#111b21] ${modeDotClass(item.mode)}`}
+                      className={`absolute bottom-0 end-0 h-2.5 w-2.5 rounded-full border-2 border-card ${modeDotClass(item.mode)}`}
                       title={ownershipLabel(item)}
                     />
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-baseline justify-between gap-2">
                       <div className="min-w-0">
-                        <p className="truncate text-[15px] font-medium text-zinc-100">
+                        <p className="truncate text-[15px] font-medium text-foreground">
                           {item.displayName || item.phone}
                         </p>
                         {item.displayName ? (
-                          <p dir="ltr" className="truncate text-[10px] text-zinc-500">
+                          <p dir="ltr" className="truncate text-[10px] text-muted-foreground">
                             {item.phone}
                           </p>
                         ) : null}
                       </div>
                       <span
                         className={`shrink-0 text-[11px] ${
-                          item.unreadCount > 0 ? 'text-emerald-400' : 'text-zinc-500'
+                          item.unreadCount > 0 ? 'text-success' : 'text-muted-foreground'
                         }`}
                       >
                         {formatListTime(item.lastMessageAt)}
                       </span>
                     </div>
                     <div className="mt-0.5 flex items-center justify-between gap-2">
-                      <p className="truncate text-[13px] text-zinc-400">
+                      <p className="truncate text-[13px] text-muted-foreground">
                         {item.lastMessagePreview || '—'}
                       </p>
                       {item.unreadCount > 0 ? (
-                        <span className="inline-flex min-w-5 shrink-0 items-center justify-center rounded-full bg-emerald-600 px-1.5 text-[11px] font-semibold text-white">
+                        <span className="inline-flex min-w-5 shrink-0 items-center justify-center rounded-full bg-primary px-1.5 text-[11px] font-semibold text-primary-foreground">
                           {item.unreadCount > 99 ? '99+' : item.unreadCount}
                         </span>
                       ) : null}
                     </div>
-                    <p className="mt-0.5 truncate text-[11px] text-zinc-500">
+                    <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
                       {ownershipLabel(item)}
                     </p>
                   </div>
@@ -598,45 +598,45 @@ export default function AdminWhatsAppInboxPage() {
               );
             })}
             {items.length === 0 && !loadingList ? (
-              <div className="flex flex-col items-center gap-2 px-6 py-16 text-center text-zinc-500">
+              <div className="flex flex-col items-center gap-2 px-6 py-16 text-center text-muted-foreground">
                 <MessageCircle className="h-10 w-10 opacity-40" />
                 <p className="text-sm">لا توجد محادثات</p>
               </div>
             ) : null}
             {loadingList && items.length === 0 ? (
-              <p className="p-6 text-center text-sm text-zinc-500">جاري التحميل…</p>
+              <p className="p-6 text-center text-sm text-muted-foreground">جاري التحميل…</p>
             ) : null}
           </div>
         </aside>
 
         {/* LEFT / main — selected chat (independent scroll) */}
         <section
-          className={`flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[#0b141a] ${
+          className={`flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background ${
             chatOpen ? 'flex' : 'hidden lg:flex'
           }`}
         >
           {!chatOpen ? (
-            <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 border-s border-white/5 bg-[#222e35] px-6 text-center">
-              <div className="flex h-16 w-16 items-center justify-center rounded-full bg-[#202c33]">
-                <MessageCircle className="h-8 w-8 text-zinc-500" />
+            <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 border-s border-border bg-surface-muted px-6 text-center">
+              <div className="flex h-16 w-16 items-center justify-center rounded-full bg-card">
+                <MessageCircle className="h-8 w-8 text-muted-foreground" />
               </div>
-              <p className="text-lg font-medium text-zinc-300">صندوق واتساب</p>
-              <p className="max-w-sm text-sm text-zinc-500">
+              <p className="text-lg font-medium text-foreground">صندوق واتساب</p>
+              <p className="max-w-sm text-sm text-muted-foreground">
                 اختر محادثة من القائمة عشان تفتح الشات. السكرول والقائمة مستقلين زي واتساب.
               </p>
             </div>
           ) : (
             <>
-              <header className="flex shrink-0 items-center gap-2 border-b border-white/5 bg-[#202c33] px-2 py-2 sm:gap-3 sm:px-4">
+              <header className="flex shrink-0 items-center gap-2 border-b border-border bg-card px-2 py-2 sm:gap-3 sm:px-4">
                 <button
                   type="button"
-                  className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-zinc-300 hover:bg-white/5 lg:hidden"
+                  className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-foreground hover:bg-surface-muted lg:hidden"
                   onClick={closeConversation}
                   aria-label="رجوع للقائمة"
                 >
                   <ChevronRight className="h-5 w-5" />
                 </button>
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#6b7c85] text-sm font-semibold text-white">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-soft text-sm font-semibold text-brand">
                   {initials(
                     detail?.displayName ?? selectedListItem?.displayName ?? null,
                     chatPhone,
@@ -646,10 +646,10 @@ export default function AdminWhatsAppInboxPage() {
                   <h2 className="truncate text-[15px] font-semibold leading-tight">
                     {chatTitle || '…'}
                   </h2>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-zinc-400">
+                  <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
                     <span dir="ltr">{chatPhone}</span>
                     {detail ? (
-                      <span className="rounded-full bg-white/5 px-2 py-0.5">
+                      <span className="rounded-full bg-surface-muted px-2 py-0.5">
                         {headerLabel || 'الـ AI'}
                       </span>
                     ) : null}
@@ -661,7 +661,7 @@ export default function AdminWhatsAppInboxPage() {
                     <Button
                       type="button"
                       size="sm"
-                      className="min-h-10 lg:h-8 bg-emerald-700 text-xs hover:bg-emerald-600"
+                      className="min-h-10 lg:h-8 bg-primary text-primary-foreground text-xs hover:bg-primary-hover"
                       onClick={() => void takeover()}
                     >
                       استلام
@@ -673,8 +673,8 @@ export default function AdminWhatsAppInboxPage() {
                       size="sm"
                       variant="outline"
                       onClick={() => void returnToBot()}
-                      className={`min-h-10 lg:h-8 border-white/10 bg-transparent text-xs hover:bg-white/5 ${
-                        confirmReturn ? 'border-amber-500 text-amber-300' : 'text-zinc-300'
+                      className={`min-h-10 lg:h-8 border-border bg-transparent text-xs hover:bg-surface-muted ${
+                        confirmReturn ? 'border-warning/30 text-warning' : 'text-foreground'
                       }`}
                     >
                       {confirmReturn ? 'تأكيد الإرجاع' : 'إرجاع للبوت'}
@@ -684,7 +684,7 @@ export default function AdminWhatsAppInboxPage() {
               </header>
 
               {detail?.mode === 'HUMAN_REQUESTED' ? (
-                <div className="shrink-0 border-b border-amber-500/20 bg-amber-950/40 px-4 py-2 text-center text-xs text-amber-200">
+                <div className="shrink-0 border-b border-warning/20 bg-warning-soft px-4 py-2 text-center text-xs text-warning">
                   محتاج استلام — العميل طلب الاستقبال
                 </div>
               ) : null}
@@ -698,12 +698,10 @@ export default function AdminWhatsAppInboxPage() {
                     minHeight: 0,
                     overflowY: 'auto',
                     overscrollBehavior: 'contain',
-                    backgroundImage:
-                      'radial-gradient(circle at 20% 20%, rgba(255,255,255,0.02) 0, transparent 40%), radial-gradient(circle at 80% 60%, rgba(255,255,255,0.015) 0, transparent 35%)',
                   }}
                 >
                   {loadingDetail && !detail ? (
-                    <div className="flex h-full items-center justify-center text-sm text-zinc-500">
+                    <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
                       جاري فتح المحادثة…
                     </div>
                   ) : null}
@@ -716,13 +714,13 @@ export default function AdminWhatsAppInboxPage() {
                             type="button"
                             disabled={loadingOlder}
                             onClick={() => void loadOlderMessages()}
-                            className="rounded-full bg-[#202c33] px-3 py-1.5 text-[11px] font-medium text-zinc-300 ring-1 ring-white/10 hover:bg-[#2a3942] disabled:opacity-50"
+                            className="rounded-full bg-card px-3 py-1.5 text-[11px] font-medium text-foreground ring-1 ring-border hover:bg-surface-muted disabled:opacity-50"
                           >
                             {loadingOlder ? 'جاري تحميل الرسائل الأقدم…' : 'تحميل رسائل أقدم'}
                           </button>
                         </div>
                       ) : detail.messages.length > 0 ? (
-                        <div className="mb-2 text-center text-[10px] text-zinc-600">
+                        <div className="mb-2 text-center text-[10px] text-muted-foreground">
                           بداية المحادثة
                         </div>
                       ) : null}
@@ -742,7 +740,7 @@ export default function AdminWhatsAppInboxPage() {
                           <div key={m.messageId}>
                             {showDay ? (
                               <div className="my-3 flex justify-center" dir="rtl">
-                                <span className="rounded-lg bg-[#182229]/95 px-3 py-1 text-[10px] font-medium text-zinc-400 shadow-sm ring-1 ring-white/5">
+                                <span className="rounded-lg bg-card px-3 py-1 text-[10px] font-medium text-muted-foreground shadow-sm ring-1 ring-border">
                                   {dayLabel(m.occurredAt)}
                                 </span>
                               </div>
@@ -754,9 +752,9 @@ export default function AdminWhatsAppInboxPage() {
                               className={`relative max-w-[min(85%,28rem)] rounded-lg px-2.5 pb-1.5 pt-1.5 text-[14.2px] leading-snug shadow-sm ${
                                 mine
                                   ? botish
-                                    ? 'rounded-tr-none bg-[#202c33] text-zinc-100'
-                                    : 'rounded-tr-none bg-[#005c4b] text-zinc-50'
-                                  : 'rounded-tl-none bg-[#202c33] text-zinc-100'
+                                    ? 'rounded-tr-none bg-card text-foreground'
+                                    : 'rounded-tr-none bg-primary-soft text-foreground'
+                                  : 'rounded-tl-none bg-card text-foreground'
                               }`}
                               dir="auto"
                             >
@@ -764,24 +762,24 @@ export default function AdminWhatsAppInboxPage() {
                                 <div className="mb-1 flex" dir="rtl">
                                   <span className={`rounded-full px-2 py-0.5 text-[9px] font-black ${
                                     m.origin === 'AI' || m.origin === 'BOT'
-                                      ? 'bg-cyan-500/15 text-cyan-300'
+                                      ? 'bg-info-soft text-info'
                                       : m.origin === 'HUMAN' || m.origin === 'HUMAN_ERP' || m.origin === 'HUMAN_WHATSAPP'
-                                        ? 'bg-emerald-500/15 text-emerald-300'
-                                        : 'bg-zinc-500/15 text-zinc-300'
+                                        ? 'bg-success-soft text-success'
+                                        : 'bg-surface-muted text-foreground'
                                   }`}>
                                     {meta}
                                   </span>
                                 </div>
                               ) : null}
                               <p className="whitespace-pre-wrap wrap-break-word">{m.text || '—'}</p>
-                              <div className="mt-0.5 flex items-center justify-end gap-1 text-[10px] text-zinc-400/90">
+                              <div className="mt-0.5 flex items-center justify-end gap-1 text-[10px] text-muted-foreground">
                                 <span>{formatBubbleTime(m.occurredAt)}</span>
                                 {mine ? (
                                   <CheckCheck
                                     className={`h-3.5 w-3.5 ${
                                       m.deliveryStatus === 'read' || m.deliveryStatus === 'READ'
-                                        ? 'text-sky-400'
-                                        : 'text-zinc-400/80'
+                                        ? 'text-info'
+                                        : 'text-muted-foreground'
                                     }`}
                                   />
                                 ) : null}
@@ -799,7 +797,7 @@ export default function AdminWhatsAppInboxPage() {
                   <button
                     type="button"
                     onClick={() => scrollMessagesToBottom('smooth')}
-                    className="absolute bottom-3 left-1/2 z-10 inline-flex -translate-x-1/2 items-center gap-1 rounded-full bg-[#202c33] px-3 py-1.5 text-xs font-medium text-emerald-200 shadow-lg ring-1 ring-white/10 hover:bg-[#2a3942]"
+                    className="absolute bottom-3 left-1/2 z-10 inline-flex -translate-x-1/2 items-center gap-1 rounded-full bg-card px-3 py-1.5 text-xs font-medium text-success shadow-lg ring-1 ring-border hover:bg-surface-muted"
                   >
                     رسائل جديدة
                     <ChevronDown className="h-3.5 w-3.5" />
@@ -807,9 +805,9 @@ export default function AdminWhatsAppInboxPage() {
                 ) : null}
               </div>
 
-              <footer className="shrink-0 border-t border-white/5 bg-[#202c33] px-2 py-2 sm:px-3">
+              <footer className="shrink-0 border-t border-border bg-card px-2 py-2 sm:px-3">
                 {!composerEnabled && detail ? (
-                  <p className="mb-1.5 px-1 text-center text-[11px] text-zinc-500">
+                  <p className="mb-1.5 px-1 text-center text-[11px] text-muted-foreground">
                     استلم المحادثة أولاً عشان تقدر تبعت كاستقبال.
                   </p>
                 ) : null}
@@ -829,13 +827,13 @@ export default function AdminWhatsAppInboxPage() {
                       composerEnabled ? 'اكتب رسالة…' : 'الاستلام مطلوب قبل الإرسال'
                     }
                     rows={1}
-                    className="max-h-32 min-h-11 min-w-0 flex-1 resize-none rounded-xl border-0 bg-[#2a3942] px-3 py-2.5 text-base lg:text-sm text-zinc-100 placeholder:text-zinc-500 outline-none focus:ring-1 focus:ring-emerald-700/50 disabled:opacity-50"
+                    className="max-h-32 min-h-11 min-w-0 flex-1 resize-none rounded-xl border-0 bg-surface-muted px-3 py-2.5 text-base lg:text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-ring disabled:opacity-50"
                   />
                   <Button
                     type="button"
                     disabled={!composerEnabled || sending || !draft.trim()}
                     onClick={() => void send()}
-                    className="h-11 w-11 shrink-0 rounded-full bg-emerald-700 p-0 hover:bg-emerald-600 disabled:opacity-40"
+                    className="h-11 w-11 shrink-0 rounded-full bg-primary text-primary-foreground p-0 hover:bg-primary-hover disabled:opacity-40"
                     aria-label="إرسال"
                   >
                     <Send className="h-4 w-4" />

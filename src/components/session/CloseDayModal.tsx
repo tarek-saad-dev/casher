@@ -173,7 +173,7 @@ export default function CloseDayModal({ open, onClose, onClosed }: Props) {
                       <div key={s.ID} className="flex items-center justify-between text-sm bg-muted/30 rounded px-3 py-1.5">
                         <div className="flex items-center gap-2">
                           {s.Status ? (
-                            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                            <span className="w-2 h-2 rounded-full bg-success animate-pulse" />
                           ) : (
                             <span className="w-2 h-2 rounded-full bg-muted-foreground/30" />
                           )}
