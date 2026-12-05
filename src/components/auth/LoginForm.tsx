@@ -54,6 +54,13 @@ export default function LoginForm({ onSuccess }: LoginFormProps) {
       }
 
       if (!res.ok) {
+        if (res.status === 429) {
+          const retry = Number(res.headers.get('retry-after'));
+          setError(Number.isFinite(retry) && retry > 0 && retry <= 60
+            ? 'محاولات دخول كثيرة. حاول مرة تانية بعد ' + Math.ceil(retry) + ' ثانية.'
+            : 'محاولات دخول كثيرة. حاول مرة تانية بعد قليل.');
+          return;
+        }
         if (res.status === 404) {
           setError('خدمة تسجيل الدخول غير متاحة. أعد تشغيل الخادم أو تواصل مع الدعم.');
           return;
