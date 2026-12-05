@@ -1,0 +1,152 @@
+name: Product Tour — Browser QA
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  components:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/drvo-interactive-product-tour'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Refuse DB credentials and create runner-only fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in .env .env.local .env.production .env.production.local; do
+            test ! -e "$f" || exit 1
+          done
+          for k in DB_SERVER DB_DATABASE DB_PASSWORD CLOUD_DB_SERVER CLOUD_DB_NAME CLOUD_DB_PASSWORD; do
+            test -z "${!k:-}" || exit 1
+          done
+          # Replace only the runner's public /start page; never change auth gates,
+          # real setup routes, or checked-in application source.
+          cat > src/app/start/page.tsx <<'TSX'
+          'use client';
+          import { useEffect,useState } from 'react';
+          import { ProductTourGuide } from '@/components/onboarding/ProductTourBar';
+          import { PRODUCT_TOURS } from '@/platform/onboarding/productTour';
+          import MobileInvoiceBar from '@/components/pos/mobile/MobileInvoiceBar';
+          export default function Fixture(){
+            const [id,setId]=useState<number|null>(null);
+            const [clicks,setClicks]=useState(0);
+            const [missing,setMissing]=useState(false);
+            useEffect(()=>{const p=new URLSearchParams(location.search);setId(Number(p.get('tour')||0));setMissing(p.get('missing')==='1');},[]);
+            if(id===null)return null;
+            const tour=PRODUCT_TOURS[id];
+            return <main dir="rtl" className="min-h-0 flex-1 overflow-y-auto bg-background text-foreground"><ProductTourGuide key={id} tour={tour}/><div className="space-y-4 p-4">
+              <p data-testid="writes">{clicks}</p>
+              {tour.steps.map((step,i)=>missing&&i===0?null:step.target==='pos-invoice'?<div key={step.target}><aside data-drvo-tour="pos-invoice" className="hidden rounded-lg border border-border p-4 md:block">فاتورة سطح المكتب</aside><MobileInvoiceBar itemCount={1} grandTotal={100} onOpen={()=>setClicks(n=>n+1)}/></div>:<div key={step.target}><button data-drvo-tour={step.target} className="hidden">نسخة مخفية</button><button data-drvo-tour={step.target} className="rounded-lg border border-border bg-card px-4 py-3 text-foreground" onClick={()=>setClicks(n=>n+1)}>{step.title}</button></div>)}
+              </div></main>;
+          }
+          TSX
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - name: Install isolated Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/onboarding-browser" --no-audit --no-fund playwright@1.58.2
+          "$RUNNER_TEMP/onboarding-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Start loopback-only fixture
+        run: |
+          npm run start -- --hostname 127.0.0.1 --port 5500 > "$RUNNER_TEMP/onboarding-next.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/onboarding-next.pid"
+          for i in {1..60}; do
+            if curl --fail --silent --max-time 3 http://127.0.0.1:5500/start >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/onboarding-next.log"
+          exit 1
+      - name: Exercise actual guide and mobile invoice target without business writes
+        shell: bash
+        run: |
+          mkdir -p component-evidence
+          export NODE_PATH="$RUNNER_TEMP/onboarding-browser/node_modules"
+          node <<'JS'
+          const {chromium}=require('playwright');
+          const assert=require('node:assert/strict');
+          (async()=>{
+            const browser=await chromium.launch({headless:true});
+            const counts=[3,1,1,1,2];
+            try{
+              for(const theme of ['light','dark'])for(const width of [390,1440])for(let tour=0;tour<counts.length;tour++){
+                const context=await browser.newContext({viewport:{width,height:900},locale:'ar-EG',colorScheme:theme,serviceWorkers:'block'});
+                try{
+                  await context.addCookies([{name:'theme-mode',value:theme,url:'http://127.0.0.1:5500'},{name:'theme-palette',value:'drvo',url:'http://127.0.0.1:5500'}]);
+                  await context.addInitScript(theme=>localStorage.setItem('drvo-theme-v2',JSON.stringify({mode:theme,palette:'drvo'})),theme);
+                  const page=await context.newPage();
+                  let mutations=0;
+                  await page.route('**/*',route=>{
+                    const request=route.request(),url=new URL(request.url());
+                    if(url.origin!=='http://127.0.0.1:5500')return route.abort();
+                    if(!['GET','HEAD','OPTIONS'].includes(request.method())){mutations++;return route.abort();}
+                    if(url.pathname.startsWith('/api/'))return route.fulfill({status:401,contentType:'application/json',body:'{}'});
+                    return route.continue();
+                  });
+                  await page.goto('http://127.0.0.1:5500/start?tour='+tour,{waitUntil:'load'});
+                  await page.getByRole('button',{name:/شرح تفاعلي:/}).click();
+                  const guide=page.getByRole('region',{name:'الشرح التفاعلي'});
+                  for(let step=0;step<counts[tour];step++){
+                    await guide.getByText('خطوة '+(step+1)+' من '+counts[tour],{exact:true}).waitFor();
+                    await guide.getByRole('button',{name:'ورّيني مكانه'}).click();
+                    const highlighted=page.locator('[data-drvo-tour].outline-primary');
+                    await highlighted.waitFor();
+                    assert.equal(await highlighted.count(),1);
+                    assert.ok(await highlighted.isVisible());
+                    if(tour===0&&step===2)assert.equal(await highlighted.evaluate(el=>el.tagName),width===390?'BUTTON':'ASIDE');
+                    assert.equal(await page.getByTestId('writes').textContent(),'0');
+                    assert.equal(mutations,0);
+                    await page.screenshot({path:'component-evidence/'+theme+'-'+width+'-'+tour+'-'+step+'.png'});
+                    if(step+1<counts[tour]){
+                      await guide.getByRole('button',{name:'التالي',exact:true}).click();
+                      assert.equal(await highlighted.count(),0);
+                    }else{
+                      await guide.getByRole('button',{name:'إنهاء الشرح'}).click();
+                      assert.equal(await highlighted.count(),0);
+                      assert.equal(await guide.count(),0);
+                    }
+                  }
+                  await page.getByRole('button',{name:/شرح تفاعلي:/}).click();
+                  await guide.getByRole('button',{name:'إغلاق الشرح'}).click();
+                  assert.equal(await guide.count(),0);
+                  const overflow=await page.evaluate(()=>Math.max(document.documentElement.scrollWidth,document.body.scrollWidth)-document.documentElement.clientWidth);
+                  assert.ok(overflow<=2);
+                  await page.goto('http://127.0.0.1:5500/start?tour='+tour+'&missing=1',{waitUntil:'load'});
+                  await page.getByRole('button',{name:/شرح تفاعلي:/}).click();
+                  await page.getByRole('button',{name:'ورّيني مكانه'}).click();
+                  await page.getByText('الإجراء مش ظاهر حاليًا.',{exact:false}).waitFor();
+                  assert.equal(await page.locator('[data-drvo-tour].outline-primary').count(),0);
+                  assert.equal(mutations,0);
+                  console.log('PASS '+theme+' '+width+' tour '+tour+' highlight/cleanup/missing/no writes');
+                }finally{await context.close();}
+              }
+            }finally{await browser.close();}
+          })().catch(e=>{console.error(e);process.exitCode=1});
+          JS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: product-tour-browser-evidence
+          path: component-evidence/
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Stop fixture
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/onboarding-next.pid"; then
+            kill "$(cat "$RUNNER_TEMP/onboarding-next.pid")" || true
+          fi
