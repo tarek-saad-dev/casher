@@ -52,7 +52,7 @@ async function main(){
       const sessionCookie=cookie.split(';')[0];
       const billing=await fetch(base+'/api/tenant/billing',{headers:{cookie:sessionCookie},redirect:'manual'});
       assert.equal(billing.status,200,'Actual authenticated billing read');
-      assert.equal((await billing.json()).access.reason,'TRIAL_VALID');
+      assert.equal((await billing.json()).subscription.status,'trial');
       const journey=await fetch(base+'/api/tenant/onboarding',{headers:{cookie:sessionCookie},redirect:'manual'});
       assert.equal(journey.status,200);
       assert.equal((await journey.json()).journey.tenantName,a.businessName,'Session bound to correct synthetic tenant');
