@@ -12,6 +12,7 @@ import { BranchDomainError, BRANCH_SESSION_VERSION } from '@/lib/branch/types';
 import type { DbUser } from '@/lib/session-types';
 import { resolveLoginDefaultBranch } from '@/lib/branch/access';
 import { hashPassword, verifyPassword } from '@/lib/auth/passwordHash';
+import { readLoginInput } from '@/lib/auth/loginInput';
 import { createLogger } from '@/lib/observability/logger';
 import { captureException } from '@/lib/observability/errorTracking';
 import {
@@ -35,37 +36,9 @@ function isBranchDomainError(err: unknown): err is BranchDomainError {
   );
 }
 
-type LoginBody = {
-  loginName?: string;
-  password?: string;
-};
-
 function logStep(requestId: string, step: string, detail?: Record<string, unknown>) {
   const tenantId = typeof detail?.tenantId === 'string' ? detail.tenantId : null;
   createLogger({ scope: 'auth/login', requestId, tenantId }).info(step, detail);
-}
-
-async function parseLoginBody(req: NextRequest, requestId: string): Promise<LoginBody | NextResponse> {
-  const contentType = req.headers.get('content-type') ?? '';
-  if (!contentType.includes('application/json')) {
-    logStep(requestId, 'reject:invalid-content-type', { contentType });
-    return NextResponse.json(
-      { error: 'نوع الطلب غير صالح — يجب إرسال JSON', code: 'INVALID_CONTENT_TYPE' },
-      { status: 415 },
-    );
-  }
-
-  try {
-    const body = (await req.json()) as LoginBody;
-    return body;
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Invalid JSON';
-    logStep(requestId, 'reject:invalid-json', { message });
-    return NextResponse.json(
-      { error: 'صيغة الطلب غير صالحة', code: 'INVALID_JSON' },
-      { status: 400 },
-    );
-  }
 }
 
 type LoginCandidate = Pick<DbUser, 'UserID' | 'UserName' | 'UserLevel' | 'loginName' | 'ShiftID'> & {
@@ -151,24 +124,22 @@ export async function POST(req: NextRequest) {
       throw err;
     }
 
-    const body = await parseLoginBody(req, requestId);
-    if (body instanceof NextResponse) return body;
-
-    const loginName = body.loginName?.trim() ?? '';
-    const password = body.password?.trim() ?? '';
-
-    if (!loginName || !password) {
-      logStep(requestId, 'reject:missing-credentials');
-      return NextResponse.json(
-        { error: 'يجب إدخال اسم المستخدم وكلمة المرور', code: 'MISSING_CREDENTIALS' },
-        { status: 400 },
-      );
+    const parsed = await readLoginInput(req);
+    if (!parsed.ok) {
+      logStep(requestId, 'reject:login-input', { code: parsed.code });
+      const error = parsed.code === 'MISSING_CREDENTIALS'
+        ? 'يجب إدخال اسم المستخدم وكلمة المرور'
+        : parsed.code === 'LOGIN_BODY_TOO_LARGE'
+          ? 'بيانات تسجيل الدخول أكبر من الحد المسموح'
+          : 'بيانات تسجيل الدخول غير صالحة';
+      return NextResponse.json({ error, code: parsed.code }, { status: parsed.status, headers: { 'Cache-Control': 'no-store' } });
     }
+    const { loginName, password } = parsed.input;
 
     logStep(requestId, 'db:connect');
     const db = await getPool();
 
-    logStep(requestId, 'db:lookup-user', { loginName });
+    logStep(requestId, 'db:lookup-user');
     // Untyped inputs: msnodesqlv8 (isolated Windows auth) rejects tedious sql.NVarChar types.
     const result = await db
       .request()
@@ -183,7 +154,7 @@ export async function POST(req: NextRequest) {
 
     const user = await findUserWithPassword(result.recordset as LoginCandidate[], password);
     if (!user) {
-      logStep(requestId, 'reject:invalid-credentials', { loginName });
+      logStep(requestId, 'reject:invalid-credentials');
       return NextResponse.json(
         { error: 'اسم المستخدم أو كلمة المرور غير صحيحة', code: 'INVALID_CREDENTIALS' },
         { status: 401 },
@@ -211,7 +182,6 @@ export async function POST(req: NextRequest) {
 
     logStep(requestId, 'session:create', {
       userId: user.UserID,
-      userName: user.UserName,
       branchId: defaultAccess.branchId,
       branchCode: defaultAccess.branchCode,
     });
@@ -265,7 +235,6 @@ export async function POST(req: NextRequest) {
     logStep(requestId, 'success', {
       tenantId: tenant.tenantId,
       userId: user.UserID,
-      userName: user.UserName,
       level: user.UserLevel,
       redirectTo,
       durationMs: Date.now() - startedAt,
