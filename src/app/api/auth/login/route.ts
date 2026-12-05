@@ -13,6 +13,8 @@ import type { DbUser } from '@/lib/session-types';
 import { resolveLoginDefaultBranch } from '@/lib/branch/access';
 import { hashPassword, verifyPassword } from '@/lib/auth/passwordHash';
 import { readLoginInput } from '@/lib/auth/loginInput';
+import { loginAdmission } from '@/lib/auth/loginAdmission';
+import { resolvePublicBookingClientIp } from '@/lib/booking/publicBookingClientIp';
 import { createLogger } from '@/lib/observability/logger';
 import { captureException } from '@/lib/observability/errorTracking';
 import {
@@ -104,7 +106,7 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   const requestId = randomUUID().slice(0, 8);
   const startedAt = Date.now();
-  logStep(requestId, 'start');
+  let releaseAdmission: (() => void) | undefined;
 
   try {
     try {
@@ -135,6 +137,15 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error, code: parsed.code }, { status: parsed.status, headers: { 'Cache-Control': 'no-store' } });
     }
     const { loginName, password } = parsed.input;
+    // Same trusted-proxy IP contract as the existing public booking guard.
+    const admission = loginAdmission.acquire(resolvePublicBookingClientIp(req), loginName);
+    if (!admission.allowed) {
+      return NextResponse.json({ error: 'محاولات دخول كثيرة. حاول مرة تانية بعد قليل.', code: 'LOGIN_RATE_LIMITED' }, {
+        status: 429, headers: { 'Retry-After': String(admission.retryAfter), 'Cache-Control': 'no-store' },
+      });
+    }
+    releaseAdmission = admission.release;
+    logStep(requestId, 'start');
 
     logStep(requestId, 'db:connect');
     const db = await getPool();
@@ -271,5 +282,7 @@ export async function POST(req: NextRequest) {
       { error: userMessage, code: 'LOGIN_FAILED', requestId },
       { status: 500 },
     );
+  } finally {
+    releaseAdmission?.();
   }
 }
