@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   authenticated-staging:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'fix/drvo-auth-input-session-hardening'
+    if: github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'fix/drvo-auth-input-session-hardening' || github.event.pull_request.head.ref == 'release/drvo-workspace-integrated-v1')
     environment: drvo-staging
     runs-on: ubuntu-24.04
     timeout-minutes: 45
