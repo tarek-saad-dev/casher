@@ -57,6 +57,19 @@ async function main(){
     `);
    const p={tenantId,userId:Number(user.recordset[0].UserID),empId,branchId,sourceMonth,destinationMonth,
      amount:2098.83,expectedSourceBalance:2098.83,expectedDestinationBalance:0,requestKey:randomUUID()};
+   const {getEmployeeMonthCarryoverReport}=await import('@/lib/services/employeeMonthCarryoverReportService');
+   const {getMonthDateRange}=await import('@/lib/reportMonthUtils');
+   const period=(month:string)=>{
+     const [year,m]=month.split('-').map(Number);
+     const range=getMonthDateRange(year,m);
+     return {from:range.startDate,to:range.endDate};
+   };
+   const report=(month:string,direction:'credit'|'debit',tenant=tenantId)=>
+     getEmployeeMonthCarryoverReport({tenantId:tenant,branchId,...period(month),direction},tx);
+   const beforeSource=await report(sourceMonth,'debit');
+   const beforeDest=await report(destinationMonth,'credit');
+   const beforeSourceCredit=await report(sourceMonth,'credit');
+   const beforeDestDebit=await report(destinationMonth,'debit');
    const result=await applyEmployeeMonthCarryover(tx,p);
    assert(result.success&&!result.idempotentReplay,'paired carryover posted');
    assert(await getEmployeeMonthlyBranchBalance(empId,branchId,sourceMonth,tx)===0,'source balance zero');
@@ -73,6 +86,15 @@ async function main(){
     FROM dbo.TblEmpLedgerEntry WHERE EmpID=@emp AND IsVoided=0
    `);
    assert(Number(verify.recordset[0].n)===4&&Number(verify.recordset[0].total)===2098.83&&Number(verify.recordset[0].cashLinks)===0,'no duplicate entries or cash movements, total conserved');
+   const sourceReport=await report(sourceMonth,'debit');
+   const destReport=await report(destinationMonth,'credit');
+   const linkedSource=sourceReport.rows.filter(r=>r.reference===result.reference);
+   const linkedDest=destReport.rows.filter(r=>r.reference===result.reference);
+   assert(linkedSource.length===1&&linkedSource[0].id===result.sourceEntryId&&linkedSource[0].amount===p.amount&&linkedSource[0].direction==='debit'&&!linkedSource[0].reversedEntry,'source expense report shows one original debit');
+   assert(linkedDest.length===1&&linkedDest[0].id===result.destinationEntryId&&linkedDest[0].amount===p.amount&&linkedDest[0].direction==='credit'&&!linkedDest[0].reversedEntry,'destination income report shows one original credit');
+   assert(Math.round((sourceReport.total-beforeSource.total)*100)===Math.round(p.amount*100)&&Math.round((destReport.total-beforeDest.total)*100)===Math.round(p.amount*100),'report totals increase exactly once by transfer amount');
+   assert(!(await report(sourceMonth,'credit')).rows.some(r=>r.reference===result.reference)&&!(await report(destinationMonth,'debit')).rows.some(r=>r.reference===result.reference),'original transfer excluded from opposite period directions');
+   assert((await report(sourceMonth,'debit',randomUUID())).rows.length===0,'report excludes other tenant');
    const reversal={tenantId,userId:p.userId,empId,branchId,reference:result.reference,reason:'DRVO-434 staging reversal'};
    const reversed=await applyEmployeeMonthCarryoverReversal(tx,reversal);
    assert(reversed.success&&!reversed.idempotentReplay,'paired reversal posted');
@@ -80,6 +102,11 @@ async function main(){
    assert(await getEmployeeMonthlyBranchBalance(empId,branchId,destinationMonth,tx)===0,'destination balance restored');
    const replayReverse=await applyEmployeeMonthCarryoverReversal(tx,reversal);
    assert(replayReverse.idempotentReplay,'reversal is idempotent');
+   const reversalIncome=await report(sourceMonth,'credit');
+   const reversalExpense=await report(destinationMonth,'debit');
+   assert(reversalIncome.rows.filter(r=>r.reference===reversed.reference&&r.reversedEntry&&r.amount===p.amount).length===1&&reversalExpense.rows.filter(r=>r.reference===reversed.reference&&r.reversedEntry&&r.amount===p.amount).length===1,'report shows compensating reversal once in each opposite direction');
+   assert(Math.round((reversalIncome.total-beforeSourceCredit.total)*100)===Math.round(p.amount*100)&&Math.round((reversalExpense.total-beforeDestDebit.total)*100)===Math.round(p.amount*100),'reversal gross totals reconcile exactly');
+   assert((await report(sourceMonth,'debit')).rows.filter(r=>r.reference===result.reference).length===1&&(await report(destinationMonth,'credit')).rows.filter(r=>r.reference===result.reference).length===1,'reversal preserves original report rows');
    const after=await req().input('emp',sql.Int,empId).query(`
      SELECT COUNT(*) AS n,SUM(CASE WHEN EntryDirection=N'credit' THEN Amount ELSE -Amount END) AS total,
        SUM(CASE WHEN CashMoveID IS NOT NULL THEN 1 ELSE 0 END) AS cashLinks

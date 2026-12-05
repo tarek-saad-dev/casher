@@ -23,7 +23,8 @@ jobs:
           github.event.pull_request.head.ref == 'drvo-012-commercial-plans-tenant-apps' ||
           github.event.pull_request.head.ref == 'feat/automatic-employee-late-deductions' ||
           github.event.pull_request.head.ref == 'fix/423-current-month-monthly-salary' ||
-          github.event.pull_request.head.ref == 'feat/434-employee-month-carryover'
+          github.event.pull_request.head.ref == 'feat/434-employee-month-carryover' ||
+          github.event.pull_request.head.ref == 'feat/455-carryover-financial-reports'
         )
       )
     runs-on: ubuntu-latest
@@ -148,7 +149,7 @@ jobs:
         run: npx tsx scripts/drvo/current-month-salary-staging-smoke.ts
 
       - name: Employee month carryover SQL acceptance (staging only)
-        if: github.event.pull_request.head.ref == 'feat/434-employee-month-carryover'
+        if: github.event.pull_request.head.ref == 'feat/434-employee-month-carryover' || github.event.pull_request.head.ref == 'feat/455-carryover-financial-reports'
         timeout-minutes: 5
         run: npx tsx scripts/drvo/employee-month-carryover-staging-smoke.ts
 

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import PageHeader from '@/components/shared/PageHeader';
+import PayrollCarryoverReport from '@/components/reports/PayrollCarryoverReport';
 import KpiCard from '@/components/shared/KpiCard';
 import EmptyState from '@/components/shared/EmptyState';
 import FinancialClassificationPanel, {
@@ -534,6 +535,8 @@ export default function AllRevenuePage() {
           />
         </div>
       )}
+
+      {!loading && !error && summary && <PayrollCarryoverReport from={fromDate} to={toDate} direction="credit" />}
 
       <FinancialClassificationPanel
         payload={classificationPayload ?? undefined}

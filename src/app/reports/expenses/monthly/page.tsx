@@ -9,6 +9,8 @@ import ExpenseDailyTrend from '@/components/reports/expenses/ExpenseDailyTrend';
 import ExpenseByCategoryView from '@/components/reports/expenses/ExpenseByCategoryView';
 import ExpenseTransactionsTable from '@/components/reports/expenses/ExpenseTransactionsTable';
 import FinancialClassificationPanel from '@/components/reports/FinancialClassificationPanel';
+import PayrollCarryoverReport from '@/components/reports/PayrollCarryoverReport';
+import { getMonthDateRange } from '@/lib/reportMonthUtils';
 import type { MonthlyExpensesReport } from '@/lib/types';
 import { formatArabicNumber } from '@/lib/formatArabicNumbers';
 
@@ -27,6 +29,7 @@ export default function MonthlyExpensesReportPage() {
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<TabType>('summary');
   const [report, setReport] = useState<MonthlyExpensesReport | null>(null);
+  const [loadedPeriod,setLoadedPeriod]=useState<{startDate:string;endDate:string}|null>(null);
 
   // Set page title
   useEffect(() => {
@@ -49,6 +52,7 @@ export default function MonthlyExpensesReportPage() {
 
       const data: MonthlyExpensesReport = await response.json();
       setReport(data);
+      setLoadedPeriod(getMonthDateRange(year,month));
     } catch (err) {
       const message = err instanceof Error ? err.message : 'حدث خطأ غير متوقع';
       setError(message);
@@ -111,6 +115,8 @@ export default function MonthlyExpensesReportPage() {
             showCleanNetProfit={false}
           />
         )}
+
+        {report && loadedPeriod && !loading && <PayrollCarryoverReport from={loadedPeriod.startDate} to={loadedPeriod.endDate} direction="debit" />}
 
         {/* Tab Navigation */}
         {report && (
