@@ -122,14 +122,14 @@ export default function SelfServiceSetup({ currentStep }: Props) {
       </div>
       <div className="relative mx-auto max-w-7xl px-4 pb-12 pt-5 sm:px-7 lg:px-10">
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-5">
-          <Link href="/operations" className="flex items-center gap-3 text-xl font-black" aria-label="DRVOERP - لوحة التشغيل">
+          <Link href="/setup/home" className="flex items-center gap-3 text-xl font-black" aria-label="DRVOERP - مساحة العمل">
             <span className="grid h-11 w-11 place-items-center rounded-2xl bg-primary text-primary-foreground">
               <Scissors className="h-5 w-5" />
             </span>
             <span dir="ltr">DRVO<span className="text-primary">ERP</span></span>
             <span className="hidden border-r border-border pr-3 text-xs font-normal text-muted-foreground sm:inline">تجهيز المنشأة</span>
           </Link>
-          <Link href="/operations" className="rounded-full border border-input px-4 py-2 text-xs font-bold text-foreground transition hover:bg-muted hover:text-foreground">
+          <Link href="/setup/home" className="rounded-full border border-input px-4 py-2 text-xs font-bold text-foreground transition hover:bg-muted hover:text-foreground">
             كمّل لاحقًا <ArrowLeft className="mr-1 inline h-3.5 w-3.5" />
           </Link>
         </header>
@@ -266,8 +266,8 @@ export default function SelfServiceSetup({ currentStep }: Props) {
                         <div className="mt-4 space-y-2">{journey.steps.slice(1,5).map(item=><Link key={item.id} href={item.href} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3 text-sm"><span className={item.complete?'text-success':'text-muted-foreground'}>{item.complete?<CheckCircle2 className="h-5 w-5"/>:<Clock3 className="h-5 w-5"/>}</span><span className="flex-1 font-bold">{item.label}</span><span className="text-xs text-muted-foreground">{item.complete?'مكتمل':'كمّل الإعداد'}</span></Link>)}</div>
                         {journey.firstSaleStatus&&journey.firstSaleStatus!=='not_applicable'&&<div className="mt-4 rounded-xl border border-border bg-card p-4"><div className="flex items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary-soft text-foreground"><CreditCard className="h-5 w-5"/></span><div className="min-w-0 flex-1"><h3 className="font-black">أول فاتورة حقيقية</h3><p className="mt-1 text-xs leading-6 text-muted-foreground">{journey.firstSaleStatus==='done'?'تم تسجيل فاتورة مبيعات في المنشأة.':'لسه مفيش فاتورة مبيعات مسجلة في المنشأة. دي خطوة بعد التجهيز وليست شرطًا لإكماله.'}</p>{journey.firstSaleStatus==='done'&&journey.firstSaleCount!=null&&<p className="mt-2 text-sm font-bold text-primary">{journey.firstSaleCount} فاتورة مسجلة على مستوى المنشأة</p>}</div></div>{journey.ready&&journey.firstSaleStatus==='pending'&&<Link href="/income/pos" className="mt-3 inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-primary-foreground">افتح نقطة البيع <ArrowLeft className="h-4 w-4"/></Link>}<p className="mt-3 text-xs text-muted-foreground">فواتير التدريب لا تدخل في المؤشر. حدّث التقدم بعد أول عملية بيع.</p></div>}
                         <Link href="/setup/training" className="mt-4 inline-flex items-center gap-2 rounded-xl border border-primary/30 bg-card px-4 py-2.5 text-xs font-bold text-primary">جرّب التدريب التفاعلي <ArrowLeft className="h-4 w-4"/></Link>
-                        <Link href="/operations" className="mt-5 inline-flex items-center gap-2 rounded-full bg-primary px-5 py-3 text-sm font-black text-primary-foreground hover:bg-primary-hover">
-                          افتح لوحة التشغيل <ArrowLeft className="h-4 w-4" />
+                        <Link href="/setup/home" className="mt-5 inline-flex items-center gap-2 rounded-full bg-primary px-5 py-3 text-sm font-black text-primary-foreground hover:bg-primary-hover">
+                          افتح مساحة العمل <ArrowLeft className="h-4 w-4" />
                         </Link>
                       </div>
                     )}
@@ -312,7 +312,7 @@ export default function SelfServiceSetup({ currentStep }: Props) {
                       <Link href={next.href} className="inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 text-sm font-black text-primary-foreground transition hover:bg-primary-hover">
                         {currentStep === 'welcome' ? 'كمّل التجهيز' : step.complete ? 'التالي' : 'تخطي مؤقتًا'} <ArrowLeft className="h-4 w-4" />
                       </Link>
-                    ) : <Link href="/operations" className="inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 text-sm font-black text-primary-foreground">ابدأ الاستخدام <ArrowLeft className="h-4 w-4" /></Link>}
+                    ) : <Link href="/setup/home" className="inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 text-sm font-black text-primary-foreground">ابدأ الاستخدام <ArrowLeft className="h-4 w-4" /></Link>}
                   </div>
                 </div>
                 {error && <p role="alert" className="mt-3 rounded-2xl border border-destructive/30 bg-destructive-soft p-4 text-sm text-destructive">{error}</p>}
