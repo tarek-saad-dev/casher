@@ -38,9 +38,9 @@ export function createLoginAdmission(policy: Readonly<Policy> = LOGIN_ADMISSION_
       if (current[i] && current[i]!.count >= limits[i]) return denied(current[i]!.expiresAt-now, 'rate');
     }
     if (buckets.size + current.filter(x=>!x).length > policy.maxBuckets) {
-      // Reclaim expired entries on pressure; never evict a live limit to admit a new key.
-      for (const [key, value] of buckets) if (value.expiresAt <= now) buckets.delete(key);
-      if (buckets.size + current.filter(x=>!x).length > policy.maxBuckets) return denied(policy.windowMs, 'rate');
+      // Do not scan the entire map on every rejected request at capacity.
+      // Periodic lazy sweeps reclaim expired entries; never evict a live limit.
+      return denied(policy.windowMs, 'rate');
     }
     keys.forEach((key,i) => {
       const bucket = current[i] ?? { count: 0, expiresAt: now + policy.windowMs };
