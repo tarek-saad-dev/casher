@@ -1,6 +1,7 @@
 import { beforeEach,describe,expect,it,vi } from 'vitest';
 import { NextRequest,NextResponse } from 'next/server';
 const f=vi.hoisted(()=>({auth:vi.fn(),scope:vi.fn(),pool:vi.fn(),input:vi.fn(),query:vi.fn()}));
+vi.mock('server-only',()=>({}));
 vi.mock('@/lib/api-auth',()=>({requirePageAccess:f.auth,isAuthResult:(x:unknown)=>Boolean(x&&typeof x==='object'&&'tenantId' in x)}));
 vi.mock('@/lib/branch',()=>({resolveReportBranchScope:f.scope,isReportBranchScope:(x:unknown)=>Boolean(x&&typeof x==='object'&&'mode' in x)}));
 vi.mock('@/lib/db',()=>({getPool:f.pool,sql:{UniqueIdentifier:'uuid',Int:'int',Date:'date',NVarChar:()=> 'nvarchar'}}));
