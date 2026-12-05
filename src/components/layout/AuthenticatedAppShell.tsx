@@ -23,7 +23,7 @@ function SetupReturnLink({ access }: { access: UserAccess }) {
   if (!admin || !snapshot?.subscription.allowed || snapshot.tenant.industryPackCode !== 'salon' || !/^DRVO_[A-F0-9]{10}$/.test(snapshot.tenant.code)) return null;
   return <div dir="rtl" className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-muted/40 px-3 py-1.5 text-xs">
     <span className="text-muted-foreground">تجهيز منشأتك</span>
-    <Link href="/setup" className="font-bold text-primary hover:underline">افتح خطوات التجهيز ←</Link>
+    <div className="flex flex-wrap items-center gap-3"><Link href="/setup/home" className="font-bold text-primary hover:underline">مساحة العمل ←</Link><Link href="/setup" className="font-medium text-foreground hover:underline">خطوات التجهيز</Link></div>
   </div>;
 }
 
