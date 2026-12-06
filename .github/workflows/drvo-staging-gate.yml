@@ -167,6 +167,13 @@ jobs:
           DRVO_REFERRAL_ROLLBACK_TEST: '1'
         run: npx tsx scripts/drvo/drvo248-referral-financial-audit-staging.ts
 
+      - name: Authenticated referral sale/replay/refund HTTP acceptance (synthetic staging tenant only)
+        if: github.event.pull_request.head.ref == 'feat/cut-club-campaign-referrals' || (github.event_name == 'workflow_dispatch' && github.ref_name == 'feat/cut-club-campaign-referrals')
+        timeout-minutes: 18
+        env:
+          DRVO_REFERRAL_HTTP_TEST: '1'
+        run: npx tsx scripts/drvo/drvo248-referral-http-staging.ts
+
       - name: Verify migration 9 ledger
         run: |
           set -euo pipefail
