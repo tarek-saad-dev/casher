@@ -24,12 +24,12 @@ async function main(){
  (205,@t,'01000000205',N'Synthetic old'),(206,@t,'01000000206',N'Synthetic race'),
  (207,@t,'01000000207',N'Synthetic invalid payment'),(208,@t,'01000000208',N'Synthetic foreign method');
  `);
- for(const name of ['023-referral-discounts','024-pos-sale-idempotency']){
+ for(const name of ['023-referral-discounts','024-pos-sale-idempotency','030-pos-sale-invoice-history']){
   for(const batch of fs.readFileSync('db/drvo-migrations/'+name+'/schema.sql','utf8').split(/^GO\s*$/mi)){
    if(batch.trim())await pool.request().batch(batch);
   }
  }
- console.log('Permanent referrals disposable SQL fixture: original DRVO-023/024 schema applied');
+ console.log('Permanent referrals disposable SQL fixture: DRVO-023/024/030 schema applied');
  }finally{await pool.close();}
 }
 main().catch(e=>{console.error('Referral fixture failed:',e.message);process.exitCode=1;});

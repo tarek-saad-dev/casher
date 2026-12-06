@@ -102,5 +102,18 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
   expect(await row("SELECT COUNT(*) n FROM dbo.TblReferralDiscountVoucher")).toEqual({n:1});
   const dashboard=await getTenantReferralAdminDashboard({tenantId:tenant,view:'claims',status:'all',page:1,search:''});
   expect(dashboard.summary).toMatchObject({successfulReferrals:0,refundedReferrals:1,rewardsIssued:1,rewardsAvailable:1,rewardsUsed:0});
+  // Keep a deliberately highest committed request, then remove invoice/payment
+  // rows like a legacy delete. The actual allocator must never return that ID.
+  const highest={id:990001,client:205,requestId:randomUUID()};
+  const highestIntent=intent(highest);
+  await sale(highest,highestIntent);
+  await atomic(async tx=>{
+    await new mssql.Request(tx).query("DELETE dbo.TblinvServPayment WHERE invID=990001; DELETE dbo.TblinvServHead WHERE invID=990001;");
+  });
+  await expect(lookupCommittedSaleReplay(pool!,highestIntent)).rejects.toMatchObject({code:'IDEMPOTENCY_INCONSISTENT'});
+  const {allocateInvID}=await vi.importActual<typeof import('@/lib/db')>('@/lib/db');
+  vi.stubEnv('POS_SALE_IDEMPOTENCY_ENABLED','false');
+  expect(await atomic(tx=>allocateInvID(tx,'TblinvServHead','مبيعات'))).toBe(990002);
+  vi.stubEnv('POS_SALE_IDEMPOTENCY_ENABLED','true');
  },90000);
 });

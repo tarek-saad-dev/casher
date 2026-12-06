@@ -453,5 +453,25 @@ export async function allocateInvID(
     WHERE invType = @invType;
   `);
 
-  return idResult.recordset[0].newInvID as number;
+  const next = Number(idResult.recordset[0].newInvID);
+  if (tableName !== 'TblinvServHead' || invType !== 'مبيعات') return next;
+
+  // DRVO-024 keeps committed request records even after invoice removal.
+  // Check them independently of feature flags: emergency rollback or legacy
+  // hard-delete must not make an old invoice ID available to a different sale.
+  // Dynamic SQL is necessary on a database predating the additive migration.
+  // The filtered index from DRVO-030 avoids scanning pending request ranges.
+  const history = await new sql.Request(transaction).query(`
+    IF OBJECT_ID(N'dbo.TblPosSaleRequest',N'U') IS NULL
+      SELECT 0 AS historicalMax;
+    ELSE
+      EXEC sys.sp_executesql N'SELECT ISNULL(MAX(InvID),0) AS historicalMax
+        FROM dbo.TblPosSaleRequest WITH (READCOMMITTEDLOCK)
+        WHERE InvID IS NOT NULL;';
+  `);
+  const max = Number(history.recordset[0]?.historicalMax);
+  const allocated = Math.max(next,max+1);
+  if (!Number.isSafeInteger(next)||next<1||!Number.isSafeInteger(max)||max<0||
+      !Number.isSafeInteger(allocated)||allocated>2147483647) throw Error('SALE_INVOICE_ID_RANGE_EXHAUSTED');
+  return allocated;
 }

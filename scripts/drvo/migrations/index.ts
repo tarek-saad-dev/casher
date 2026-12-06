@@ -28,6 +28,7 @@ import { customerEducationOccupationProfileMigration } from './025-customer-educ
 import { cutOfferOperationsMigration } from './029-cut-offer-operations';
 import { cutEducationCatalogMigration } from './028-cut-education-catalog';
 import { cutOfferCampaignMigration } from './027-cut-offer-campaign';
+import { posSaleInvoiceHistoryMigration } from './030-pos-sale-invoice-history';
 import { drvoModuleRequiredMigrationsFromManifest } from '../../../src/platform/drvo/moduleManifest';
 
 /** Ordered DRVO migration manifest — single source of truth for migration order. */
@@ -61,6 +62,7 @@ export const DRVO_MIGRATIONS: DrvoMigrationDefinition[] = [
   cutOfferCampaignMigration,
   cutEducationCatalogMigration,
   cutOfferOperationsMigration,
+  posSaleInvoiceHistoryMigration,
 ];
 
 export function assertDrvoMigrationManifestValid(): void {

@@ -9,6 +9,8 @@ on:
       - 'src/lib/__tests__/referralRealSql.test.ts'
       - 'db/drvo-migrations/023-referral-discounts/**'
       - 'db/drvo-migrations/024-pos-sale-idempotency/**'
+      - 'db/drvo-migrations/030-pos-sale-invoice-history/**'
+      - 'src/lib/db.ts'
       - 'scripts/drvo/ci/seed-referral-ephemeral-sql.cjs'
       - 'db/drvo-migrations/027-cut-offer-campaign/**'
       - 'db/drvo-migrations/028-cut-education-catalog/**'
@@ -54,7 +56,7 @@ jobs:
       - run: node scripts/cut-club/ci/seed-member-ephemeral-sql.cjs
       - run: node scripts/drvo/ci/seed-december-ephemeral-sql.cjs
       - run: npx vitest run src/lib/campaigns/december-exam/decemberRealSql.test.ts
-      - name: Extend disposable fixture for permanent referrals (023 and 024)
+      - name: Extend disposable fixture for permanent referrals (023, 024 and 030)
         run: node scripts/drvo/ci/seed-referral-ephemeral-sql.cjs
       - name: Verify permanent referral lifecycle, concurrent claims, redemption and replay on real SQL
         env:
