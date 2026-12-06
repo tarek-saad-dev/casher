@@ -48,5 +48,5 @@ export async function readMemberReferral(token:unknown):Promise<MemberReferralRe
   if(row.Code!==null&&!code)throw Error('REFERRAL_LEDGER_INCONSISTENT');
   const summary={successfulReferrals:count(row.SuccessfulReferrals),availableRewards:count(row.AvailableRewards),usedRewards:count(row.UsedRewards)};
   const paid=Number(row.HasPaid)===1;
-  return code&&paid?{status:'ACTIVE',code,canActivate:false,summary}:{status:'NOT_ACTIVATED',code:null,canActivate:paid,summary};
+  return code&&paid?{status:'ACTIVE',code,canActivate:false,summary}:{status:'NOT_ACTIVATED',code:null,canActivate:paid&&process.env.CUT_CLUB_HISTORICAL_REFERRAL_ACTIVATION_ENABLED==='true',summary};
 }

@@ -1,6 +1,6 @@
 import {NextRequest} from 'next/server';
 import {afterEach,beforeEach,describe,it,expect,vi} from 'vitest';
-const stub=vi.hoisted(()=>({session:vi.fn(),key:vi.fn(),query:vi.fn(),inputs:[] as unknown[][]}));
+const stub=vi.hoisted(()=>({session:vi.fn(),key:vi.fn(),query:vi.fn(),activate:vi.fn(),inputs:[] as unknown[][]}));
 vi.mock('server-only',()=>({}));
 vi.mock('@/lib/cut-club/memberOtp',()=>({
   getCutClubSession:stub.session,secureBffKey:stub.key,
@@ -9,8 +9,9 @@ vi.mock('@/lib/cut-club/memberOtp',()=>({
 vi.mock('@/lib/db',()=>({sql:{UniqueIdentifier:'uuid',Int:'int'},getPool:async()=>({request:()=>{
   const req={input(...args:unknown[]){stub.inputs.push(args);return req;},query:stub.query};return req;
 }})}));
-vi.mock('@/lib/referrals/memberReferralActivation',()=>({activateHistoricalMemberReferral:vi.fn()}));
-import {GET} from '@/app/api/public/cut-club/referrals/route';
+vi.mock('@/lib/referrals/memberReferralActivation',()=>({activateHistoricalMemberReferral:stub.activate}));
+import {ClubAuthError} from '@/lib/cut-club/memberOtp';
+import {GET,POST} from '@/app/api/public/cut-club/referrals/route';
 const code='CUT-0123456789ABCDEF01234567';
 const summary={successfulReferrals:2,availableRewards:1,usedRewards:1};
 const row={Code:code,HasPaid:1,SuccessfulReferrals:2,AvailableRewards:1,UsedRewards:1};
@@ -19,6 +20,7 @@ describe('verified member referral endpoint',()=>{
   beforeEach(()=>{
     vi.resetAllMocks();stub.inputs.length=0;
     vi.stubEnv('CUT_CLUB_PERMANENT_REFERRALS_ENABLED','true');
+    vi.stubEnv('CUT_CLUB_HISTORICAL_REFERRAL_ACTIVATION_ENABLED','true');
     stub.key.mockReturnValue(true);stub.session.mockResolvedValue({tenantId:'session-tenant',legacyClientId:7,linkStatus:'ACTIVE'});
     stub.query.mockResolvedValue({recordset:[row]});
   });
@@ -59,6 +61,36 @@ describe('verified member referral endpoint',()=>{
   it.each([{rows:[{...row,Code:'fake'}]},{rows:[row,row]}])('fails closed for inconsistent data',async({rows})=>{
     stub.query.mockResolvedValue({recordset:rows});
     expect((await GET(req())).status).toBe(503);
+  });
+  it('does not advertise historical activation when the separate switch is off',async()=>{
+    vi.stubEnv('CUT_CLUB_HISTORICAL_REFERRAL_ACTIVATION_ENABLED','false');
+    stub.query.mockResolvedValue({recordset:[{...row,Code:null,HasPaid:1}]});
+    expect(await (await GET(req())).json()).toMatchObject({referral:{status:'NOT_ACTIVATED',canActivate:false}});
+    expect(stub.activate).not.toHaveBeenCalled();
+  });
+  function postReq(){return new NextRequest('http://localhost/api/public/cut-club/referrals?clientId=999&tenantId=other',{method:'POST',headers:{authorization:'Bearer trusted','x-cut-club-session':'verified','content-type':'application/json'},body:JSON.stringify({clientId:999,tenantId:'other'})});}
+  it('POST requires both trusted BFF and released program before activation',async()=>{
+    stub.key.mockReturnValue(false);
+    expect((await POST(postReq())).status).toBe(401);
+    stub.key.mockReturnValue(true);
+    vi.stubEnv('CUT_CLUB_PERMANENT_REFERRALS_ENABLED','false');
+    expect((await POST(postReq())).status).toBe(503);
+    expect(stub.activate).not.toHaveBeenCalled();
+  });
+  it('POST uses only the session token, then reads the session-owned code',async()=>{
+    const res=await POST(postReq());
+    expect(stub.activate).toHaveBeenCalledOnce();expect(stub.activate).toHaveBeenCalledWith('verified');
+    expect(stub.session).toHaveBeenCalledWith('verified');
+    expect(stub.inputs).toEqual([['tenant','uuid','session-tenant'],['client','int',7]]);
+    expect(await res.json()).toEqual({ok:true,referral:{status:'ACTIVE',code,canActivate:false,summary}});
+    expect(res.headers.get('cache-control')).toContain('no-store');
+  });
+  it('POST returns a typed activation denial and does not read referral data',async()=>{
+    stub.activate.mockRejectedValue(new ClubAuthError('PAID_VISIT_REQUIRED',409));
+    const res=await POST(postReq());
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ok:false,code:'PAID_VISIT_REQUIRED'});
+    expect(stub.query).not.toHaveBeenCalled();
   });
   it('returns a generic unavailable status on SQL failure',async()=>{
     stub.query.mockRejectedValue(new Error('internal SQL detail'));
