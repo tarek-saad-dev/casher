@@ -346,7 +346,41 @@ export default function EmployeeMonthlyWorkRevenuePage() {
           </div>
 
           {/* Daily table */}
-          <div className="rounded-xl border border-border overflow-hidden">
+          <div className="space-y-3 md:hidden" aria-label="تفاصيل أيام العمل">
+            {report.days.map(day => (
+              <article key={day.date} className="rounded-xl border border-border bg-card p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="font-bold text-foreground">{day.dayNameAr}</h3>
+                    <p className="font-mono text-xs text-muted-foreground" dir="ltr">{day.date}</p>
+                  </div>
+                  <StatusBadge label={day.statusLabelAr} variant={day.badgeVariant} />
+                </div>
+                <div className="mt-3 flex items-center justify-between rounded-lg bg-surface-muted p-3">
+                  <span className="text-sm text-muted-foreground">إيراد اليوم</span>
+                  <strong className="text-brand">{formatCurrencyAr(day.revenue)}</strong>
+                </div>
+                <dl className="mt-3 grid grid-cols-2 gap-3 text-sm">
+                  {[
+                    ['موعد العمل المخطط', day.scheduledStart && day.scheduledEnd ? formatScheduleRangeAr(day.scheduledStart, day.scheduledEnd) : '—'],
+                    ['ساعات العمل', formatDurationAr(day.workedMinutes)],
+                    ['الحضور', formatTime12hAr(day.checkIn) ?? '—'],
+                    ['الانصراف', day.checkOutLabelAr ?? formatTime12hAr(day.checkOut) ?? '—'],
+                    ['التأخير', day.lateMinutes > 0 ? formatDurationAr(day.lateMinutes) : '0'],
+                    ['الانصراف المبكر', day.earlyLeaveMinutes > 0 ? formatDurationAr(day.earlyLeaveMinutes) : '0'],
+                    ['الخدمات', day.serviceCount],
+                    ['الفواتير', day.invoiceCount],
+                  ].map(([label, value]) => (
+                    <div key={label} className="min-w-0">
+                      <dt className="text-xs text-muted-foreground">{label}</dt>
+                      <dd className="mt-1 break-words font-medium text-foreground">{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </article>
+            ))}
+          </div>
+          <div className="hidden rounded-xl border border-border overflow-hidden md:block">
             <div className="overflow-x-auto">
               <table className="w-full min-w-[1100px] text-sm">
                 <thead className="sticky top-0 z-10 bg-card border-b border-border">

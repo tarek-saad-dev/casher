@@ -1,7 +1,7 @@
-import type { EmpLedgerEntryRow } from '@/lib/types/employee-ledger';
+import { EMP_LEDGER_TARGET_CREDIT_REASONS, type EmpLedgerEntryRow } from '@/lib/types/employee-ledger';
 import type { PortalAttendance } from '@/lib/employee-portal/attendance';
 
-const earningReasons = new Set(['hourly_wage','monthly_salary','target','commission','bonus','tip','employee_funding']);
+const earningReasons = new Set(['hourly_wage','monthly_salary',...EMP_LEDGER_TARGET_CREDIT_REASONS,'tip','employee_funding']);
 const money=(n:number)=>new Intl.NumberFormat('ar-EG',{maximumFractionDigits:0}).format(n)+' ج.م';
 export default function EmployeeDailyChart({entries,month,attendance=[]}:{entries:EmpLedgerEntryRow[];month:string;attendance?:PortalAttendance[]}) {
  const [year,m]=month.split('-').map(Number);
