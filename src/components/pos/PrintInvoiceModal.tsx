@@ -400,7 +400,7 @@ export default function PrintInvoiceModal({ open, invID, onClose }: PrintInvoice
     if (printLockRef.current || !data) return;
     printLockRef.current = true;
     setPrinting(true);
-    setFeedback({ session, error: null, code: null, success: false, policyBlocked: false });
+    setFeedback({ session, error: null, code: null, success: false, policyBlocked });
     try {
       // Resolve the authorized tenant/branch published design on every print.
       // Legacy remains the safe fallback if the optional schema or design is absent.
@@ -474,12 +474,12 @@ export default function PrintInvoiceModal({ open, invID, onClose }: PrintInvoice
         });
       }
     } catch {
-      setFeedback({ session, error: 'تعذر إرسال الفاتورة للطابعة المحلية.', code: null, success: false, policyBlocked: false });
+      setFeedback({ session, error: 'تعذر إرسال الفاتورة للطابعة المحلية.', code: null, success: false, policyBlocked });
     } finally {
       printLockRef.current = false;
       setPrinting(false);
     }
-  }, [data, buildReceiptHTML, session]);
+  }, [data, buildReceiptHTML, session, policyBlocked]);
 
   const handleBrowserFallback = useCallback(() => {
     if (printLockRef.current || !data || !printError || policyBlocked || isLocalAgentConnectionError(printErrorCode)) return;
