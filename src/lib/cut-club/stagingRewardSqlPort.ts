@@ -72,9 +72,10 @@ export type RecentStageRewardPurchase=Readonly<{
  * Not proof that a missing receipt means an interrupted request failed.
  */
 export async function readRecentStageRewardPurchases(
-  pool:sql.ConnectionPool,owner:Pick<RewardOwner,'tenantId'|'customerId'>,token:unknown,
+  pool:sql.ConnectionPool,owner:Pick<RewardOwner,'tenantId'|'customerId'>,token:unknown,requestKey?:string,
 ):Promise<RecentStageRewardPurchase[]|null>{
   if(process.env.CUT_CLUB_STAGING_REWARD_PURCHASE_ENABLED!=='true')return null;
+  if(requestKey!==undefined&&!/^[A-Za-z0-9_-]{20,64}$/.test(requestKey))return null;
   const transaction=new sql.Transaction(pool);
   await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
   try{
@@ -91,15 +92,21 @@ export async function readRecentStageRewardPurchases(
     const found=await new sql.Request(transaction)
       .input('tenant',sql.UniqueIdentifier,owner.tenantId)
       .input('clientId',sql.Int,owner.customerId)
+      .input('requestKey',sql.VarChar(64),requestKey??null)
+      .input('limit',sql.Int,requestKey===undefined?20:2)
       .query<{ItemId:number;InventoryId:number;CoinsCharged:number;BalanceAfter:number;CreatedAtUtc:Date}>(`
-        SELECT TOP(20) r.ItemId,r.InventoryId,r.CoinsCharged,r.BalanceAfter,r.CreatedAtUtc
+        SELECT TOP(@limit) r.ItemId,r.InventoryId,r.CoinsCharged,r.BalanceAfter,r.CreatedAtUtc
         FROM dbo.CutClubRewardCommand r WITH (HOLDLOCK)
         WHERE r.TenantId=@tenant AND r.CustomerId=@clientId
+          AND (@requestKey IS NULL OR r.IdempotencyKey=@requestKey)
         ORDER BY r.CreatedAtUtc DESC,r.IdempotencyKey DESC
       `);
     if(!await authorizeStageRewardSession(transaction,owner,token)){
       await transaction.rollback();return null;
     }
+    // A key must identify exactly one committed receipt across this owner's branches.
+    // Ambiguity is not a successful recovery and must not authorize a new debit.
+    if(requestKey!==undefined&&found.recordset.length>1)throw Error('CUT_REWARD_AMBIGUOUS_KEY');
     const receipts=found.recordset.map(r=>({
       itemId:r.ItemId,inventoryId:r.InventoryId,coinsCharged:Number(r.CoinsCharged),
       balanceAfter:Number(r.BalanceAfter),createdAtUtc:r.CreatedAtUtc.toISOString(),

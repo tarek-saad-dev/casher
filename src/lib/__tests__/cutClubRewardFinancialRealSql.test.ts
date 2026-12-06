@@ -102,6 +102,7 @@ describe.skipIf(!enabled)('CUT CLUB staged reward financial settlement in dispos
     const scope={tenantId:tenant,customerId:7,branchId:1};
     const token='A'.repeat(43);
     expect(await readRecentStageRewardPurchases(pool,scope,token)).toEqual([]);
+    expect(await readRecentStageRewardPurchases(pool,scope,token,key)).toEqual([]);
     const first=await purchaseRewardWithVerifiedSession(request());
     if(!first.ok)throw Error('PURCHASE_FAILED');
     const history=await readRecentStageRewardPurchases(pool,scope,token);
@@ -109,10 +110,15 @@ describe.skipIf(!enabled)('CUT CLUB staged reward financial settlement in dispos
       itemId:15,inventoryId:first.receipt.inventoryId,coinsCharged:200,balanceAfter:300,
       createdAtUtc:expect.any(String),
     }]);
+    expect(await readRecentStageRewardPurchases(pool,scope,token,key)).toEqual(history);
+    expect(await readRecentStageRewardPurchases(pool,scope,token,'OTHER_VALID_REQUEST_KEY_123')).toEqual([]);
+    expect(await readRecentStageRewardPurchases(pool,scope,token,'bad')).toBeNull();
+    expect(await readRecentStageRewardPurchases(pool,{...scope,customerId:8},token,key)).toBeNull();
     expect(await readRecentStageRewardPurchases(pool,{...scope,customerId:8},token)).toBeNull();
     expect(await readRecentStageRewardPurchases(pool,scope,'B'.repeat(43))).toBeNull();
     await pool.request().query("UPDATE dbo.CutClubMemberAccount SET AccessStatus='SUSPENDED'");
     expect(await readRecentStageRewardPurchases(pool,scope,token)).toBeNull();
+    expect(await readRecentStageRewardPurchases(pool,scope,token,key)).toBeNull();
     expect(await financial()).toEqual({Coins:300,Stock:0,Vouchers:1,Movements:1,Commands:1});
   });
   it('two parallel SQL connections and the SAME key settle exactly once',async()=>{

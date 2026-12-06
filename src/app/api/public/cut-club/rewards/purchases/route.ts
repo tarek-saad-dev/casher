@@ -17,6 +17,9 @@ export async function GET(req:NextRequest){
   if(process.env.CUT_CLUB_STAGING_REWARD_PURCHASE_ENABLED!=='true')
     return reply({ok:false,code:'REWARD_PURCHASE_NOT_RELEASED'},403);
   if(req.nextUrl.search)return reply({ok:false,code:'INVALID_REQUEST'},400);
+  const requestKey=req.headers.get('x-cut-club-request-key');
+  if(requestKey!==null&&!/^[A-Za-z0-9_-]{20,64}$/.test(requestKey))
+    return reply({ok:false,code:'INVALID_REQUEST'},400);
   const token=req.headers.get('x-cut-club-session');
   if(!token||!/^[A-Za-z0-9_-]{43}$/.test(token))return reply({ok:false,code:'SESSION_REQUIRED'},401);
   try{
@@ -28,8 +31,17 @@ export async function GET(req:NextRequest){
     const member=await getCutClubSession(token);
     if(!member||member.linkStatus!=='ACTIVE'||!member.legacyClientId||member.tenantId.toLowerCase()!==tenant.toLowerCase())
       return reply({ok:false,code:'SESSION_REQUIRED'},401);
-    const receipts=await readRecentStageRewardPurchases(pool,{tenantId:tenant,customerId:member.legacyClientId},token);
+    const owner={tenantId:tenant,customerId:member.legacyClientId};
+    const receipts=requestKey===null
+      ? await readRecentStageRewardPurchases(pool,owner,token)
+      : await readRecentStageRewardPurchases(pool,owner,token,requestKey);
     if(!receipts)return reply({ok:false,code:'SESSION_REQUIRED'},401);
+    // Absence is deliberately UNCONFIRMED: a concurrent request may still commit.
+    // Never initiate a purchase or return a voucher secret during recovery.
+    if(requestKey!==null){
+      if(receipts.length>1)return reply({ok:false,code:'REWARD_HISTORY_UNAVAILABLE'},503);
+      return reply(receipts.length===1?{ok:true,status:'COMMITTED',receipt:receipts[0]}:{ok:true,status:'UNCONFIRMED'});
+    }
     return reply({ok:true,receipts});
   }catch{return reply({ok:false,code:'REWARD_HISTORY_UNAVAILABLE'},503);}
 }

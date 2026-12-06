@@ -12,8 +12,8 @@ vi.mock('@/lib/cut-club/stagingRewardSqlPort',()=>({
 }));
 import {GET} from '@/app/api/public/cut-club/rewards/purchases/route';
 const tenant='413d433e-f36b-1410-8820-009ec495c7e1',token='A'.repeat(43),pool={};
-const req=(query='',key='Bearer test-key',session=token)=>new NextRequest('https://example.test/api/public/cut-club/rewards/purchases'+query,
-  {headers:{authorization:key,'x-cut-club-session':session}});
+const req=(query='',key='Bearer test-key',session=token,requestKey?:string)=>new NextRequest('https://example.test/api/public/cut-club/rewards/purchases'+query,
+  {headers:{authorization:key,'x-cut-club-session':session,...(requestKey===undefined?{}:{'x-cut-club-request-key':requestKey})}});
 describe('staging committed receipt history boundary',()=>{
   beforeEach(()=>{
     vi.stubEnv('CUT_CLUB_STAGING_REWARD_PURCHASE_ENABLED','true');
@@ -43,6 +43,20 @@ describe('staging committed receipt history boundary',()=>{
     expect(r.headers.get('cache-control')).toContain('no-store');
     expect(fake.history).toHaveBeenCalledWith(pool,{tenantId:tenant,customerId:7},token);
     expect(await r.json()).toEqual({ok:true,receipts:[{itemId:15,inventoryId:4,coinsCharged:30,balanceAfter:100,createdAtUtc:'2026-12-06T12:00:00.000Z'}]});
+  });
+  it('recovers only one committed owner receipt by exact key; absence stays unconfirmed',async()=>{
+    const key='SAFE_REQUEST_KEY_123456789';
+    const entry={itemId:15,inventoryId:4,coinsCharged:30,balanceAfter:100,createdAtUtc:'2026-12-06T12:00:00.000Z'};
+    expect((await GET(req('','Bearer test-key',token,'short'))).status).toBe(400);
+    expect(fake.pool).not.toHaveBeenCalled();
+    fake.history.mockResolvedValueOnce([entry]);
+    expect(await (await GET(req('','Bearer test-key',token,key))).json()).toEqual({ok:true,status:'COMMITTED',receipt:entry});
+    expect(fake.history).toHaveBeenCalledWith(pool,{tenantId:tenant,customerId:7},token,key);
+    expect(await (await GET(req('','Bearer test-key',token,key))).json()).toEqual({ok:true,status:'UNCONFIRMED'});
+    fake.history.mockResolvedValueOnce([entry,entry]);
+    expect((await GET(req('','Bearer test-key',token,key))).status).toBe(503);
+    fake.history.mockResolvedValueOnce(null);
+    expect((await GET(req('','Bearer test-key',token,key))).status).toBe(401);
   });
   it('denies lost authorization and never leaks errors',async()=>{
     fake.session.mockResolvedValueOnce({tenantId:tenant,legacyClientId:7,linkStatus:'SUSPENDED'});
