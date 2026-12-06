@@ -15,3 +15,6 @@ The claim transaction now requires the persisted original line price to match th
 
 ### Recovery after closing the storefront (staging foundation)
 Read the most recent 20 committed commands for the current tenant/customer after locked session, moderation and phone validation, using the existing command table. No extra schema, persisted browser command, voucher secret or new financial write. An empty result does not prove an in-flight request failed. The HTTP/BFF and durable pending-intent recovery protocol remain separate release blockers; never start a replacement purchase automatically after a missing receipt.
+
+### Committed history HTTP endpoint
+`GET /api/public/cut-club/rewards/purchases` accepts no query parameters; trusted BFF key, stage flag and exact SQL login/database are required. Identity comes exclusively from the active session and is rechecked in the receipt transaction. No command retry or voucher reveal through this endpoint. Empty history is not proof of failure. Frontend must retain a separate pending-intent protocol before release.

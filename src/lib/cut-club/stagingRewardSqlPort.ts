@@ -29,7 +29,7 @@ export async function stageRewardPoolReady(pool:sql.ConnectionPool):Promise<bool
     && r.recordset[0].HasCommand===1;
 }
 /** Reuse the exact locked session/tenant/phone authorization for recovery reads. */
-async function authorizeStageRewardSession(transaction:sql.Transaction,owner:RewardOwner,token:unknown):Promise<boolean>{
+async function authorizeStageRewardSession(transaction:sql.Transaction,owner:Pick<RewardOwner,'tenantId'|'customerId'>,token:unknown):Promise<boolean>{
   if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(token)) return false;
   // Same digest contract as memberOtp.digestToken. Never persist raw tokens.
   const digest=createHash('sha256').update('cutclub-member-session-v1:').update(token).digest('hex');
@@ -72,7 +72,7 @@ export type RecentStageRewardPurchase=Readonly<{
  * Not proof that a missing receipt means an interrupted request failed.
  */
 export async function readRecentStageRewardPurchases(
-  pool:sql.ConnectionPool,owner:RewardOwner,token:unknown,
+  pool:sql.ConnectionPool,owner:Pick<RewardOwner,'tenantId'|'customerId'>,token:unknown,
 ):Promise<RecentStageRewardPurchase[]|null>{
   if(process.env.CUT_CLUB_STAGING_REWARD_PURCHASE_ENABLED!=='true')return null;
   const transaction=new sql.Transaction(pool);
