@@ -7,7 +7,7 @@
  * Tenant->legacy client/salon authority MUST be established by caller.
  */
 import 'server-only';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import sql from "mssql";
 import type {
   MemberBalanceForPurchase, RewardItemForPurchase,
@@ -29,7 +29,7 @@ export async function stageRewardPoolReady(pool:sql.ConnectionPool):Promise<bool
     && r.recordset[0].HasCommand===1;
 }
 /** Reuse the exact locked session/tenant/phone authorization for recovery reads. */
-async function authorizeStageRewardSession(transaction:sql.Transaction,owner:Pick<RewardOwner,'tenantId'|'customerId'>,token:unknown):Promise<boolean>{
+async function authorizeStageRewardSession(transaction:sql.Transaction,owner:Pick<RewardOwner,'tenantId'|'customerId'>,token:unknown,expectedAccountId?:string):Promise<boolean>{
   if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(token)) return false;
   // Same digest contract as memberOtp.digestToken. Never persist raw tokens.
   const digest=createHash('sha256').update('cutclub-member-session-v1:').update(token).digest('hex');
@@ -59,7 +59,8 @@ async function authorizeStageRewardSession(transaction:sql.Transaction,owner:Pic
             THEN SUBSTRING(cleaned.MobileClean,3,12)
           ELSE cleaned.MobileClean END
     `);
-  return r.recordset.length===1;
+  return r.recordset.length===1 && (expectedAccountId===undefined ||
+    String(r.recordset[0].AccountID).toLowerCase()===expectedAccountId.toLowerCase());
 
 }
 
@@ -116,6 +117,103 @@ export async function readRecentStageRewardPurchases(
   }catch(e){await transaction.rollback().catch(()=>{});throw e;}
 }
 
+
+/** Server-only intent preparation/read. No balance, stock, voucher or ledger writes.
+ * Owner and branch must come from verified server identity/config, never browser IDs.
+ * A missing or expired receipt is not proof of failure. Pending intent cannot be
+ * overwritten; explicit settlement/acknowledgement integration is a separate gate.
+ */
+export type StageRewardIntentOwner=RewardOwner & Readonly<{accountId:string}>;
+export type StageRewardIntent=Readonly<{
+  requestKey:string; itemId:number; expectedCoins:number;
+  consentExpiresAtUtc:string; status:'PENDING'|'EXPIRED_UNCONFIRMED'|'COMMITTED';
+}>;
+const intentUuid=(v:string)=>/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(v);
+export async function readOrPrepareStageRewardIntent(
+  pool:sql.ConnectionPool,owner:StageRewardIntentOwner,token:unknown,
+  consent?:Readonly<{itemId:number;expectedCoins:number}>,
+):Promise<StageRewardIntent|null>{
+  if(process.env.CUT_CLUB_STAGING_REWARD_PURCHASE_ENABLED!=='true'||
+     process.env.CUT_CLUB_STAGING_REWARD_INTENT_ENABLED!=='true'||
+     !intentUuid(owner.accountId)||!intentUuid(owner.tenantId)||
+     !Number.isSafeInteger(owner.customerId)||owner.customerId<1||
+     !Number.isSafeInteger(owner.branchId)||owner.branchId<1)return null;
+  if(consent&&(![15,16,17,18].includes(consent.itemId)||!Number.isFinite(consent.expectedCoins)||
+      consent.expectedCoins<=0||consent.expectedCoins>Number.MAX_SAFE_INTEGER/100||
+      Number(consent.expectedCoins.toFixed(2))!==consent.expectedCoins))return null;
+  const tx=new sql.Transaction(pool);
+  await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+  try{
+    const context=await new sql.Request(tx).query<{DbName:string;LoginName:string;HasSchema:number}>(`
+      SELECT DB_NAME() DbName,SUSER_SNAME() LoginName,
+        CASE WHEN OBJECT_ID(N'dbo.CutClubRewardCommand',N'U') IS NOT NULL
+          AND OBJECT_ID(N'dbo.CutClubRewardIntent',N'U') IS NOT NULL THEN 1 ELSE 0 END HasSchema
+    `);
+    const stamp=context.recordset[0];
+    if(context.recordset.length!==1||stamp.DbName!==STAGE_REWARD_DB||stamp.LoginName!==STAGE_REWARD_LOGIN||stamp.HasSchema!==1){
+      await tx.rollback();return null;
+    }
+    // Same owner application lock as financial settlement; all writers serialize.
+    const lock=await new sql.Request(tx)
+      .input('resource',sql.NVarChar(180),`CUTCLUB:SPEND:${owner.tenantId.toLowerCase()}:${owner.customerId}`)
+      .query<{LockResult:number}>(`
+        DECLARE @result INT;
+        EXEC @result=sp_getapplock @Resource=@resource,@LockMode='Exclusive',
+          @LockOwner='Transaction',@LockTimeout=3000;
+        SELECT @result LockResult;
+      `);
+    if(lock.recordset.length!==1||Number(lock.recordset[0].LockResult)<0||
+       !await authorizeStageRewardSession(tx,owner,token,owner.accountId)){
+      await tx.rollback();return null;
+    }
+    const scoped=()=>new sql.Request(tx).input('tenant',sql.UniqueIdentifier,owner.tenantId)
+      .input('account',sql.UniqueIdentifier,owner.accountId).input('customer',sql.Int,owner.customerId);
+    const read=()=>scoped().query<{
+      AccountId:string;CustomerId:number;BranchId:number;RequestKey:string;ItemId:number;
+      ExpectedCoins:number;ConsentExpiresAtUtc:Date;Expired:number;Committed:number;Conflict:number;
+    }>(`
+      SELECT TOP(2) i.AccountId,i.CustomerId,i.BranchId,i.RequestKey,i.ItemId,i.ExpectedCoins,i.ConsentExpiresAtUtc,
+        CASE WHEN i.ConsentExpiresAtUtc<=SYSUTCDATETIME() THEN 1 ELSE 0 END Expired,
+        CASE WHEN c.IdempotencyKey IS NOT NULL AND c.ItemId=i.ItemId AND c.BranchId=i.BranchId
+             AND c.CoinsCharged=i.ExpectedCoins THEN 1 ELSE 0 END Committed,
+        CASE WHEN c.IdempotencyKey IS NOT NULL AND (c.ItemId<>i.ItemId OR c.BranchId<>i.BranchId
+             OR c.CoinsCharged<>i.ExpectedCoins) THEN 1 ELSE 0 END Conflict
+      FROM dbo.CutClubRewardIntent i WITH(UPDLOCK,HOLDLOCK)
+      LEFT JOIN dbo.CutClubRewardCommand c WITH(HOLDLOCK)
+        ON c.TenantId=i.TenantId AND c.CustomerId=i.CustomerId AND c.IdempotencyKey=i.RequestKey
+      WHERE i.TenantId=@tenant AND (i.AccountId=@account OR i.CustomerId=@customer)
+    `);
+    let rows=(await read()).recordset;
+    if(rows.length===0&&consent){
+      // Server-issued key, short explicit-consent window, never automatically executed.
+      const now=await scoped().input('branch',sql.Int,owner.branchId)
+        .input('key',sql.VarChar(64),randomUUID()).input('item',sql.Int,consent.itemId)
+        .input('coins',sql.Decimal(18,2),consent.expectedCoins).query(`
+          DECLARE @now DATETIME2=SYSUTCDATETIME();
+          INSERT dbo.CutClubRewardIntent(TenantId,AccountId,CustomerId,BranchId,RequestKey,ItemId,
+            ExpectedCoins,CreatedAtUtc,ConsentExpiresAtUtc)
+          VALUES(@tenant,@account,@customer,@branch,@key,@item,@coins,@now,DATEADD(MINUTE,15,@now));
+        `);
+      if(now.rowsAffected[0]!==1)throw Error('CUT_REWARD_INTENT_INSERT_FAILED');
+      rows=(await read()).recordset;
+    }
+    if(rows.length!==1){await tx.rollback();return null;}
+    const row=rows[0];
+    if(String(row.AccountId).toLowerCase()!==owner.accountId.toLowerCase()||row.CustomerId!==owner.customerId||
+       row.BranchId!==owner.branchId||row.Conflict!==0||
+       (consent&&(row.ItemId!==consent.itemId||Number(row.ExpectedCoins)!==consent.expectedCoins))||
+       !await authorizeStageRewardSession(tx,owner,token,owner.accountId)){
+      await tx.rollback();return null;
+    }
+    const result:StageRewardIntent={
+      requestKey:row.RequestKey,itemId:row.ItemId,expectedCoins:Number(row.ExpectedCoins),
+      consentExpiresAtUtc:row.ConsentExpiresAtUtc.toISOString(),
+      status:row.Committed===1?'COMMITTED':row.Expired===1?'EXPIRED_UNCONFIRMED':'PENDING',
+    };
+    await tx.commit();return result;
+  }catch(error){await tx.rollback().catch(()=>{});throw error;}
+}
+
 export function createStageSqlRewardPurchasePort(pool: sql.ConnectionPool): RewardPurchasePort {
   return {
     async serializable<T>(work: (tx: RewardPurchaseTransaction) => Promise<T>): Promise<T> {
@@ -135,7 +233,7 @@ export function createStageSqlRewardPurchasePort(pool: sql.ConnectionPool): Rewa
         const tx: RewardPurchaseTransaction = {
           async lockMember(owner) {
             const r = await new sql.Request(transaction)
-              .input("lockName", sql.NVarChar(180), `CUTCLUB:SPEND:${owner.tenantId}:${owner.customerId}`)
+              .input("lockName", sql.NVarChar(180), `CUTCLUB:SPEND:${owner.tenantId.toLowerCase()}:${owner.customerId}`)
               .query(`
                 DECLARE @result INT;
                 EXEC @result = sp_getapplock

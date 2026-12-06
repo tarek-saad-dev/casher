@@ -12,6 +12,7 @@ on:
       - 'src/lib/__tests__/cutClubStagingRewardPurchaseRoute.test.ts'
       - 'scripts/cut-club/ci/seed-reward-financial-ephemeral.cjs'
       - 'docs/cut-club/sql/reward-command-staging-v2.sql'
+      - 'docs/cut-club/sql/reward-intent-staging-v1.sql'
       - '.github/workflows/cut-club-reward-financial-real-sql.yml'
 permissions:
   contents: read

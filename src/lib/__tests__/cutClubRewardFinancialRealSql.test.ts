@@ -7,7 +7,7 @@ const mocked=vi.hoisted(()=>({session:vi.fn()}));
 vi.mock('server-only',()=>({}));
 vi.mock('@/lib/cut-club/memberOtp',()=>({getCutClubSession:mocked.session}));
 import {purchaseRewardWithVerifiedSession} from '../cut-club/stagingRewardSettlement';
-import {stageRewardPoolReady,createStageSqlRewardPurchasePort,readRecentStageRewardPurchases} from '../cut-club/stagingRewardSqlPort';
+import {stageRewardPoolReady,createStageSqlRewardPurchasePort,readRecentStageRewardPurchases,readOrPrepareStageRewardIntent} from '../cut-club/stagingRewardSqlPort';
 
 const tenant='413d433e-f36b-1410-8820-009ec495c7e1';
 const key='BATCH_PURCHASE_2026_IDEMPOTENT_AA';
@@ -52,6 +52,7 @@ describe.skipIf(!enabled)('CUT CLUB staged reward financial settlement in dispos
       pool:{max:12,min:0,idleTimeoutMillis:5000},
     }).connect();
     process.env.CUT_CLUB_STAGING_REWARD_PURCHASE_ENABLED='true';
+    process.env.CUT_CLUB_STAGING_REWARD_INTENT_ENABLED='true';
   });
   afterAll(async()=>{await pool?.close();});
   beforeEach(async()=>{
@@ -59,6 +60,7 @@ describe.skipIf(!enabled)('CUT CLUB staged reward financial settlement in dispos
     await pool.request().query(`
       IF OBJECT_ID(N'dbo.Trg_CutClubFailLedger',N'TR') IS NOT NULL
         DROP TRIGGER dbo.Trg_CutClubFailLedger;
+      DELETE FROM dbo.CutClubRewardIntent;
       DELETE FROM dbo.CutClubRewardCommand;
       DELETE FROM dbo.TblClientInventory;
       DELETE FROM dbo.TblLoyaltyPointLedger;
@@ -120,6 +122,42 @@ describe.skipIf(!enabled)('CUT CLUB staged reward financial settlement in dispos
     expect(await readRecentStageRewardPurchases(pool,scope,token)).toBeNull();
     expect(await readRecentStageRewardPurchases(pool,scope,token,key)).toBeNull();
     expect(await financial()).toEqual({Coins:300,Stock:0,Vouchers:1,Movements:1,Commands:1});
+  });
+  it('durable server intent survives reload, concurrent prepare and expiry; no second debit or account leak',async()=>{
+    const scope={tenantId:tenant,customerId:7,branchId:1,accountId:'11111111-1111-4111-8111-111111111111'};
+    const token='A'.repeat(43),consent={itemId:15,expectedCoins:200};
+    expect(await readOrPrepareStageRewardIntent(pool,scope,token)).toBeNull();
+    const [a,b]=await Promise.all([
+      readOrPrepareStageRewardIntent(pool,scope,token,consent),
+      readOrPrepareStageRewardIntent(pool,scope,token,consent),
+    ]);
+    if(!a||!b)throw Error('INTENT_PREPARE_FAILED');
+    expect(a).toEqual(b);
+    expect(a.status).toBe('PENDING');
+    expect(await readOrPrepareStageRewardIntent(pool,scope,token)).toEqual(a);
+    expect(await readOrPrepareStageRewardIntent(pool,scope,token,{...consent,expectedCoins:201})).toBeNull();
+    expect(await readOrPrepareStageRewardIntent(pool,{...scope,branchId:2},token,consent)).toBeNull();
+    expect(await readOrPrepareStageRewardIntent(pool,{...scope,accountId:'22222222-2222-4222-8222-222222222222'},token)).toBeNull();
+    expect(await readOrPrepareStageRewardIntent(pool,scope,'B'.repeat(43))).toBeNull();
+    expect(await financial()).toEqual({Coins:500,Stock:1,Vouchers:0,Movements:0,Commands:0});
+    const purchased=await purchaseRewardWithVerifiedSession(request(a.requestKey));
+    if(!purchased.ok)throw Error('INTENT_TEST_PURCHASE_FAILED');
+    expect(await readOrPrepareStageRewardIntent(pool,scope,token)).toEqual({...a,status:'COMMITTED'});
+    expect(await financial()).toEqual({Coins:300,Stock:0,Vouchers:1,Movements:1,Commands:1});
+    await pool.request().query("UPDATE dbo.CutClubMemberAccount SET AccessStatus='SUSPENDED'");
+    expect(await readOrPrepareStageRewardIntent(pool,scope,token)).toBeNull();
+  });
+  it('expired uncertain intent remains recoverable and cannot be silently replaced',async()=>{
+    const scope={tenantId:tenant,customerId:7,branchId:1,accountId:'11111111-1111-4111-8111-111111111111'};
+    const token='A'.repeat(43),consent={itemId:15,expectedCoins:200};
+    const first=await readOrPrepareStageRewardIntent(pool,scope,token,consent);
+    if(!first)throw Error('INTENT_PREPARE_FAILED');
+    await pool.request().query("UPDATE dbo.CutClubRewardIntent SET CreatedAtUtc=DATEADD(MINUTE,-20,SYSUTCDATETIME()),ConsentExpiresAtUtc=DATEADD(MINUTE,-5,SYSUTCDATETIME())");
+    const expired=await readOrPrepareStageRewardIntent(pool,scope,token);
+    expect(expired).toMatchObject({requestKey:first.requestKey,status:'EXPIRED_UNCONFIRMED'});
+    expect(await readOrPrepareStageRewardIntent(pool,scope,token,consent)).toEqual(expired);
+    expect(await readOrPrepareStageRewardIntent(pool,scope,token,{...consent,expectedCoins:201})).toBeNull();
+    expect(await financial()).toEqual({Coins:500,Stock:1,Vouchers:0,Movements:0,Commands:0});
   });
   it('two parallel SQL connections and the SAME key settle exactly once',async()=>{
     const [a,b]=await Promise.all([

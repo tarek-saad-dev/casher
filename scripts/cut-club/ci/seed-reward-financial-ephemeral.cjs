@@ -83,6 +83,7 @@ async function run(){
   const agent=await connect(config('drvo_agent',agentPass,'last132_agent'));
   try{
     await agent.request().query(fs.readFileSync('docs/cut-club/sql/reward-command-staging-v2.sql','utf8'));
+    await agent.request().query(fs.readFileSync('docs/cut-club/sql/reward-intent-staging-v1.sql','utf8'));
     const exists=await agent.request().query(`
       SELECT DB_NAME() AS Db,SUSER_SNAME() AS LoginName,
         OBJECT_ID(N'dbo.CutClubRewardCommand',N'U') AS ObjectID
