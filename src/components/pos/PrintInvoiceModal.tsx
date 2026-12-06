@@ -156,32 +156,49 @@ const THERMAL_CSS = CUT_CLASSIC_ORIGINAL_CSS;
 
 export default function PrintInvoiceModal({ open, invID, onClose }: PrintInvoiceModalProps) {
   const printBrand = usePrintBrand();
-  const [data, setData] = useState<PrintData | null>(null);
-  const [loading, setLoading] = useState(false);
+  // Each opening or invoice change owns its own load and print feedback.
+  const session = useMemo(() => ({ open, invID }), [open, invID]);
+  const [loaded, setLoaded] = useState<{ session: typeof session; data: PrintData | null } | null>(null);
+  const currentLoad = loaded?.session === session ? loaded : null;
+  const data = open && invID ? currentLoad?.data ?? null : null;
+  const loading = Boolean(open && invID && !currentLoad);
   const [printing, setPrinting] = useState(false);
-  const [printError, setPrintError] = useState<string | null>(null);
-  const [printErrorCode, setPrintErrorCode] = useState<PrintErrorCode | null>(null);
-  const [printSuccess, setPrintSuccess] = useState(false);
-  const [policyBlocked, setPolicyBlocked] = useState(false);
+  const [feedback, setFeedback] = useState<{
+    session: typeof session;
+    error: string | null;
+    code: PrintErrorCode | null;
+    success: boolean;
+    policyBlocked: boolean;
+  } | null>(null);
+  const currentFeedback = feedback?.session === session ? feedback : null;
+  const printError = currentFeedback?.error ?? null;
+  const printErrorCode = currentFeedback?.code ?? null;
+  const printSuccess = currentFeedback?.success ?? false;
+  const policyBlocked = currentFeedback?.policyBlocked ?? false;
   const printLockRef = useRef(false);
   const printWindowRef = useRef<Window | null>(null);
   const receiptModel = useMemo(() => (data ? buildReceiptModel(data) : null), [data]);
 
-  // Fetch invoice data when modal opens
+  // Do not let a late response make a different invoice printable.
   useEffect(() => {
-    if (!open || !invID) { setData(null); return; }
-    setLoading(true);
-    setPrinting(false);
-    setPrintError(null);
-    setPrintErrorCode(null);
-    setPolicyBlocked(false);
-    setPrintSuccess(false);
-    fetch(`/api/sales/${invID}`)
-      .then(r => r.json())
-      .then(d => setData(d))
-      .catch(() => setData(null))
-      .finally(() => setLoading(false));
-  }, [open, invID]);
+    if (!session.open || !session.invID) return;
+    const controller = new AbortController();
+    const load = async () => {
+      try {
+        const res = await fetch(`/api/sales/${session.invID}`, { signal: controller.signal, cache: 'no-store' });
+        if (!res.ok) throw new Error('Invoice request failed');
+        const invoice: PrintData = await res.json();
+        if (!invoice || invoice.invID !== session.invID || !Array.isArray(invoice.items)) {
+          throw new Error('Invoice response does not match selection');
+        }
+        if (!controller.signal.aborted) setLoaded({ session, data: invoice });
+      } catch {
+        if (!controller.signal.aborted) setLoaded({ session, data: null });
+      }
+    };
+    void load();
+    return () => controller.abort();
+  }, [session]);
 
   // Build receipt HTML with the tenant brand
   const buildReceiptHTML = useCallback(() => {
@@ -383,9 +400,7 @@ export default function PrintInvoiceModal({ open, invID, onClose }: PrintInvoice
     if (printLockRef.current || !data) return;
     printLockRef.current = true;
     setPrinting(true);
-    setPrintError(null);
-    setPrintErrorCode(null);
-    setPrintSuccess(false);
+    setFeedback({ session, error: null, code: null, success: false, policyBlocked: false });
     try {
       // Resolve the authorized tenant/branch published design on every print.
       // Legacy remains the safe fallback if the optional schema or design is absent.
@@ -451,28 +466,31 @@ export default function PrintInvoiceModal({ open, invID, onClose }: PrintInvoice
         requestId: createPrintRequestId(`invoice-${data.invID}`),
       });
       if (result.ok) {
-        setPrintSuccess(true);
-        setPrintErrorCode(null);
+        setFeedback({ session, error: null, code: null, success: true, policyBlocked: false });
       } else {
-        setPrintError(result.userMessage);
-        setPrintErrorCode(result.code);
-        setPolicyBlocked(result.code === 'PRINT_DISABLED' || result.code === 'PRINT_TYPE_DISABLED');
+        setFeedback({
+          session, error: result.userMessage, code: result.code, success: false,
+          policyBlocked: result.code === 'PRINT_DISABLED' || result.code === 'PRINT_TYPE_DISABLED',
+        });
       }
     } catch {
-      setPrintError('تعذر إرسال الفاتورة للطابعة المحلية.');
+      setFeedback({ session, error: 'تعذر إرسال الفاتورة للطابعة المحلية.', code: null, success: false, policyBlocked: false });
     } finally {
       printLockRef.current = false;
       setPrinting(false);
     }
-  }, [data, buildReceiptHTML]);
+  }, [data, buildReceiptHTML, session]);
 
   const handleBrowserFallback = useCallback(() => {
+    if (printLockRef.current || !data || !printError || policyBlocked || isLocalAgentConnectionError(printErrorCode)) return;
     const result = openBrowserPrintFallback(buildReceiptHTML(), createPrintRequestId('invoice-browser'));
     if (result.ok === false) {
-      setPrintError(result.userMessage);
-      setPrintErrorCode(result.code);
+      setFeedback({
+        session, error: result.userMessage, code: result.code, success: false,
+        policyBlocked: result.code === 'PRINT_DISABLED' || result.code === 'PRINT_TYPE_DISABLED',
+      });
     }
-  }, [buildReceiptHTML]);
+  }, [data, buildReceiptHTML, session, printError, policyBlocked, printErrorCode]);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -488,7 +506,7 @@ export default function PrintInvoiceModal({ open, invID, onClose }: PrintInvoice
   };
 
   return (
-    <Dialog open={open} onOpenChange={(v) => { if (!v) { setPrinting(false); onClose(); } }}>
+    <Dialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
       <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
