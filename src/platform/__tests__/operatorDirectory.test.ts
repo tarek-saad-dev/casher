@@ -49,6 +49,8 @@ describe('operator directory',()=>{
     expect(route).toContain('await requirePlatformOperator()');
     expect(page).toContain("'/api/admin/platform/tenants'");
     expect(page).toContain('controller.abort()');
+    expect(page).toContain('htmlFor="operator-tenant-industry"');
+    expect(page).toContain('id="operator-tenant-industry"');
     expect(page).not.toMatch(/method:\s*['"](?:POST|PUT|PATCH|DELETE)['"]/);
   });
   it('uses canonical subscription transitions, protects bootstrap and does not display legacy prices',()=>{
@@ -58,6 +60,11 @@ describe('operator directory',()=>{
     expect(detail).toContain('window.confirm');
     expect(detail).toContain('expectedRevision: detail?.subscription?.revision');
     expect(detail).not.toContain('getPlanPricing(');
-    expect(detail).toContain('if (mutation.current) return');
+    expect(detail).toContain('if (mutation.current || stale) return');
+    expect(detail).toContain('key={tenantId}');
+    expect(detail).toContain('d.tenant.tenantId.toLowerCase() !== tenantId.toLowerCase()');
+    expect(detail).toContain('r.tenantId.toLowerCase() !== tenantId.toLowerCase()');
+    expect(detail).toContain('disabled={busy || stale || isBoot');
+    expect(detail).toContain('setStale(true)');
   });
 });

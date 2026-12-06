@@ -90,13 +90,14 @@ jobs:
                   await page.getByText('صفحة 2 من 3',{exact:true}).waitFor();
                   assert.equal(await page.locator('article').count(),25);
                   await page.getByRole('button',{name:'التالي'}).click();
+                  await page.getByText('صفحة 3 من 3',{exact:true}).waitFor();
                   assert.equal(await page.locator('article').count(),12);
                   await page.getByPlaceholder('ابحث عن منشأة').fill('casher_boot');
                   await page.getByText('حساب التشغيل المحمي',{exact:true}).waitFor();
                   assert.equal(await page.locator('article').count(),1);
                   await page.getByRole('button',{name:'مسح الفلاتر'}).click();
-                  await page.getByLabel('حالة الاشتراك المسجلة').selectOption('past_due');
-                  await page.getByLabel('النشاط',{exact:true}).selectOption('supermarket');
+                  await page.getByRole('combobox',{name:'حالة الاشتراك المسجلة',exact:true}).selectOption('past_due');
+                  await page.getByRole('combobox',{name:'النشاط',exact:true}).selectOption('supermarket');
                   await page.getByText('النتائج: 31 من 62',{exact:true}).waitFor();
                   await page.getByPlaceholder('ابحث عن منشأة').fill('nonexistent');
                   await page.getByText('لا توجد منشآت مطابقة.',{exact:true}).waitFor();
