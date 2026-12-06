@@ -8,13 +8,12 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: premium-onboarding-v3-staging
-  cancel-in-progress: false
-
 jobs:
   authenticated-staging:
-    if: github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'fix/drvo-auth-input-session-hardening' || github.event.pull_request.head.ref == 'release/drvo-workspace-integrated-v1')
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'fix/drvo-auth-input-session-hardening'
+    concurrency:
+      group: premium-onboarding-v3-staging
+      cancel-in-progress: false
     environment: drvo-staging
     runs-on: ubuntu-24.04
     timeout-minutes: 45
