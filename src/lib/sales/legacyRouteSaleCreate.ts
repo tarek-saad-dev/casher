@@ -65,7 +65,8 @@ type LegacySaleCreateTransactionResult = {
   targetRecalcScopes: TargetRecalcScope[];
 };
 
-async function executeInRouteSaleCreateTransaction(
+/** Internal transaction executor also used by guarded rollback-only staging acceptance. */
+export async function executeInRouteSaleCreateTransaction(
   transaction: Transaction,
   input: LegacySaleCreateTransactionInput,
 ): Promise<LegacySaleCreateTransactionResult> {
