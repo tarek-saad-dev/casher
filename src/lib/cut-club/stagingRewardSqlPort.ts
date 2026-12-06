@@ -28,6 +28,87 @@ export async function stageRewardPoolReady(pool:sql.ConnectionPool):Promise<bool
     && r.recordset[0].LoginName===STAGE_REWARD_LOGIN
     && r.recordset[0].HasCommand===1;
 }
+/** Reuse the exact locked session/tenant/phone authorization for recovery reads. */
+async function authorizeStageRewardSession(transaction:sql.Transaction,owner:RewardOwner,token:unknown):Promise<boolean>{
+  if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(token)) return false;
+  // Same digest contract as memberOtp.digestToken. Never persist raw tokens.
+  const digest=createHash('sha256').update('cutclub-member-session-v1:').update(token).digest('hex');
+  const r=await new sql.Request(transaction)
+    .input('digest',sql.Char(64),digest)
+    .input('tenant',sql.UniqueIdentifier,owner.tenantId)
+    .input('clientId',sql.Int,owner.customerId)
+    .query<{AccountID:string}>(`
+      SELECT TOP(2) a.AccountID
+      FROM dbo.CutClubCustomerSession s WITH (HOLDLOCK)
+      JOIN dbo.CutClubMemberAccount a WITH (HOLDLOCK)
+        ON a.AccountID=s.AccountID AND a.TenantId=s.TenantId
+      JOIN dbo.Tenant t WITH (HOLDLOCK) ON t.TenantId=a.TenantId
+      JOIN dbo.TblClient c WITH (HOLDLOCK)
+        ON c.ClientID=a.LegacyClientID AND c.TenantId=a.TenantId
+      CROSS APPLY (SELECT REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(
+        LTRIM(RTRIM(c.Mobile)), ' ', ''), '-', ''), '+', ''), '(', ''), ')', '') AS MobileClean) cleaned
+      WHERE s.TokenDigest=@digest AND s.TenantId=@tenant
+        AND s.RevokedAtUtc IS NULL AND s.ExpiresAtUtc>SYSUTCDATETIME()
+        AND a.LinkStatus='ACTIVE' AND a.AccessStatus='ENABLED'
+        AND a.LegacyClientID=@clientId
+        AND t.Code='CASHER_BOOT' AND t.Status=N'active'
+        AND a.PhoneNormalized=CASE
+          WHEN LEN(cleaned.MobileClean)=11 AND cleaned.MobileClean LIKE '01[0125]%'
+            THEN '2'+cleaned.MobileClean
+          WHEN LEN(cleaned.MobileClean)=14 AND cleaned.MobileClean LIKE '00201[0125]%'
+            THEN SUBSTRING(cleaned.MobileClean,3,12)
+          ELSE cleaned.MobileClean END
+    `);
+  return r.recordset.length===1;
+
+}
+
+export type RecentStageRewardPurchase=Readonly<{
+  itemId:number;inventoryId:number;coinsCharged:number;balanceAfter:number;createdAtUtc:string;
+}>;
+
+/** Read existing committed receipts only. No voucher code, session digest, key
+ * or customer identifier is returned. No new schema or financial writes.
+ * Not proof that a missing receipt means an interrupted request failed.
+ */
+export async function readRecentStageRewardPurchases(
+  pool:sql.ConnectionPool,owner:RewardOwner,token:unknown,
+):Promise<RecentStageRewardPurchase[]|null>{
+  if(process.env.CUT_CLUB_STAGING_REWARD_PURCHASE_ENABLED!=='true')return null;
+  const transaction=new sql.Transaction(pool);
+  await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+  try{
+    const context=await new sql.Request(transaction).query<{DbName:string;LoginName:string;HasCommand:number}>(`
+      SELECT DB_NAME() AS DbName,SUSER_SNAME() AS LoginName,
+        CASE WHEN OBJECT_ID(N'dbo.CutClubRewardCommand',N'U') IS NOT NULL THEN 1 ELSE 0 END AS HasCommand
+    `);
+    const stamp=context.recordset[0];
+    if(context.recordset.length!==1||stamp.DbName!==STAGE_REWARD_DB||
+       stamp.LoginName!==STAGE_REWARD_LOGIN||stamp.HasCommand!==1||
+       !await authorizeStageRewardSession(transaction,owner,token)){
+      await transaction.rollback();return null;
+    }
+    const found=await new sql.Request(transaction)
+      .input('tenant',sql.UniqueIdentifier,owner.tenantId)
+      .input('clientId',sql.Int,owner.customerId)
+      .query<{ItemId:number;InventoryId:number;CoinsCharged:number;BalanceAfter:number;CreatedAtUtc:Date}>(`
+        SELECT TOP(20) r.ItemId,r.InventoryId,r.CoinsCharged,r.BalanceAfter,r.CreatedAtUtc
+        FROM dbo.CutClubRewardCommand r WITH (HOLDLOCK)
+        WHERE r.TenantId=@tenant AND r.CustomerId=@clientId
+        ORDER BY r.CreatedAtUtc DESC,r.IdempotencyKey DESC
+      `);
+    if(!await authorizeStageRewardSession(transaction,owner,token)){
+      await transaction.rollback();return null;
+    }
+    const receipts=found.recordset.map(r=>({
+      itemId:r.ItemId,inventoryId:r.InventoryId,coinsCharged:Number(r.CoinsCharged),
+      balanceAfter:Number(r.BalanceAfter),createdAtUtc:r.CreatedAtUtc.toISOString(),
+    }));
+    await transaction.commit();
+    return receipts;
+  }catch(e){await transaction.rollback().catch(()=>{});throw e;}
+}
+
 export function createStageSqlRewardPurchasePort(pool: sql.ConnectionPool): RewardPurchasePort {
   return {
     async serializable<T>(work: (tx: RewardPurchaseTransaction) => Promise<T>): Promise<T> {
@@ -58,38 +139,7 @@ export function createStageSqlRewardPurchasePort(pool: sql.ConnectionPool): Rewa
             return (r.recordset?.length ?? 0) === 1 && Number(r.recordset[0].LockResult) >= 0;
           },
 
-          async authorizeSession(owner, token) {
-            if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(token)) return false;
-            // Same digest contract as memberOtp.digestToken. Never persist raw tokens.
-            const digest=createHash('sha256').update('cutclub-member-session-v1:').update(token).digest('hex');
-            const r=await new sql.Request(transaction)
-              .input('digest',sql.Char(64),digest)
-              .input('tenant',sql.UniqueIdentifier,owner.tenantId)
-              .input('clientId',sql.Int,owner.customerId)
-              .query<{AccountID:string}>(`
-                SELECT TOP(2) a.AccountID
-                FROM dbo.CutClubCustomerSession s WITH (HOLDLOCK)
-                JOIN dbo.CutClubMemberAccount a WITH (HOLDLOCK)
-                  ON a.AccountID=s.AccountID AND a.TenantId=s.TenantId
-                JOIN dbo.Tenant t WITH (HOLDLOCK) ON t.TenantId=a.TenantId
-                JOIN dbo.TblClient c WITH (HOLDLOCK)
-                  ON c.ClientID=a.LegacyClientID AND c.TenantId=a.TenantId
-                CROSS APPLY (SELECT REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(
-                  LTRIM(RTRIM(c.Mobile)), ' ', ''), '-', ''), '+', ''), '(', ''), ')', '') AS MobileClean) cleaned
-                WHERE s.TokenDigest=@digest AND s.TenantId=@tenant
-                  AND s.RevokedAtUtc IS NULL AND s.ExpiresAtUtc>SYSUTCDATETIME()
-                  AND a.LinkStatus='ACTIVE' AND a.AccessStatus='ENABLED'
-                  AND a.LegacyClientID=@clientId
-                  AND t.Code='CASHER_BOOT' AND t.Status=N'active'
-                  AND a.PhoneNormalized=CASE
-                    WHEN LEN(cleaned.MobileClean)=11 AND cleaned.MobileClean LIKE '01[0125]%'
-                      THEN '2'+cleaned.MobileClean
-                    WHEN LEN(cleaned.MobileClean)=14 AND cleaned.MobileClean LIKE '00201[0125]%'
-                      THEN SUBSTRING(cleaned.MobileClean,3,12)
-                    ELSE cleaned.MobileClean END
-              `);
-            return r.recordset.length===1;
-          },
+          authorizeSession: (owner, token) => authorizeStageRewardSession(transaction, owner, token),
 
           async findCommand(owner, idempotencyKey): Promise<StoredPurchaseCommand | null> {
             const r = await new sql.Request(transaction)

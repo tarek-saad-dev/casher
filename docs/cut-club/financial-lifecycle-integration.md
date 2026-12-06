@@ -12,3 +12,6 @@ The claim transaction now requires the persisted original line price to match th
 
 ### Purchase price consent (staging contract)
 `POST /rewards/purchase` now requires `{itemId, idempotencyKey, expectedCoins}`. The expected amount expresses consent, never overrides server price. A changed catalog price aborts before any stock or wallet write. An existing idempotency key is replayable only with the original item and charged amount, even if the catalog price changes later. No website checkout is enabled; the production gate remains closed.
+
+### Recovery after closing the storefront (staging foundation)
+Read the most recent 20 committed commands for the current tenant/customer after locked session, moderation and phone validation, using the existing command table. No extra schema, persisted browser command, voucher secret or new financial write. An empty result does not prove an in-flight request failed. The HTTP/BFF and durable pending-intent recovery protocol remain separate release blockers; never start a replacement purchase automatically after a missing receipt.

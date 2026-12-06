@@ -7,7 +7,7 @@ const mocked=vi.hoisted(()=>({session:vi.fn()}));
 vi.mock('server-only',()=>({}));
 vi.mock('@/lib/cut-club/memberOtp',()=>({getCutClubSession:mocked.session}));
 import {purchaseRewardWithVerifiedSession} from '../cut-club/stagingRewardSettlement';
-import {stageRewardPoolReady,createStageSqlRewardPurchasePort} from '../cut-club/stagingRewardSqlPort';
+import {stageRewardPoolReady,createStageSqlRewardPurchasePort,readRecentStageRewardPurchases} from '../cut-club/stagingRewardSqlPort';
 
 const tenant='413d433e-f36b-1410-8820-009ec495c7e1';
 const key='BATCH_PURCHASE_2026_IDEMPOTENT_AA';
@@ -97,6 +97,23 @@ describe.skipIf(!enabled)('CUT CLUB staged reward financial settlement in dispos
     expect(await purchaseRewardWithVerifiedSession(request(key,{expectedCoins:201}))).toEqual({...first,replayed:true});
     expect((await purchaseRewardWithVerifiedSession(request(key,{expectedCoins:220}))).ok).toBe(false);
     expect(await financial()).toEqual({Coins:299,Stock:0,Vouchers:1,Movements:1,Commands:1});
+  });
+  it('recovers a committed receipt without its secret code or any additional writes, only for its current owner',async()=>{
+    const scope={tenantId:tenant,customerId:7,branchId:1};
+    const token='A'.repeat(43);
+    expect(await readRecentStageRewardPurchases(pool,scope,token)).toEqual([]);
+    const first=await purchaseRewardWithVerifiedSession(request());
+    if(!first.ok)throw Error('PURCHASE_FAILED');
+    const history=await readRecentStageRewardPurchases(pool,scope,token);
+    expect(history).toEqual([{
+      itemId:15,inventoryId:first.receipt.inventoryId,coinsCharged:200,balanceAfter:300,
+      createdAtUtc:expect.any(String),
+    }]);
+    expect(await readRecentStageRewardPurchases(pool,{...scope,customerId:8},token)).toBeNull();
+    expect(await readRecentStageRewardPurchases(pool,scope,'B'.repeat(43))).toBeNull();
+    await pool.request().query("UPDATE dbo.CutClubMemberAccount SET AccessStatus='SUSPENDED'");
+    expect(await readRecentStageRewardPurchases(pool,scope,token)).toBeNull();
+    expect(await financial()).toEqual({Coins:300,Stock:0,Vouchers:1,Movements:1,Commands:1});
   });
   it('two parallel SQL connections and the SAME key settle exactly once',async()=>{
     const [a,b]=await Promise.all([
