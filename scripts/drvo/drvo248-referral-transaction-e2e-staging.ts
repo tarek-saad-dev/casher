@@ -268,9 +268,36 @@ async function main(): Promise<void> {
       codeRes.recordset[0].ActivatedAtUtc != null, 'first paid sale activates genuine CUT referral code');
     const code = String(codeRes.recordset[0].Code);
 
+    // Synthetic referred customer has no other invoices or cash activity.
+    // Include negative Treasury reversal rows even when ClientID is null;
+    // their ReversalOfCashMoveId points to the original synthetic movement.
+    async function referredCashNet() {
+      const q=await new sql.Request(localTx).input('branch',sql.Int,branchId).input('client',sql.Int,referred).query(`
+        SELECT m.PaymentMethodID AS MethodID,
+          SUM(CASE WHEN m.inOut=N'in' THEN ISNULL(m.GrandTolal,0) WHEN m.inOut=N'out' THEN -ISNULL(m.GrandTolal,0) ELSE 0 END) AS Net,
+          SUM(CASE WHEN m.inOut NOT IN(N'in',N'out') OR m.inOut IS NULL OR m.PaymentMethodID IS NULL THEN 1 ELSE 0 END) AS Invalid
+        FROM dbo.TblCashMove m
+        LEFT JOIN dbo.TblCashMove original ON original.ID=m.ReversalOfCashMoveId
+        WHERE m.BranchID=@branch AND (m.ClientID=@client OR (original.ClientID=@client AND original.BranchID=@branch))
+        GROUP BY m.PaymentMethodID;
+      `);
+      check(q.recordset.every(row=>Number(row.Invalid)===0),'synthetic cash rows have valid payment directions');
+      return new Map<number,number>(q.recordset.map(row=>[Number(row.MethodID),Number(row.Net)]));
+    }
+    const referredInitialNet=await referredCashNet();
+    check([...referredInitialNet.values()].every(n=>n===0),'synthetic referred customer starts with zero treasury balances');
     const referralInv = await paidSale({
       clientId: referred, writer: 'legacy', discount: 'first', code, split: splitReady,
     });
+    const firstAmount=pricing('first').grandTotal;
+    const firstCash=await referredCashNet();
+    const firstHalf=Math.round(firstAmount/2*100)/100;
+    check((firstCash.get(paymentA)??0)===(splitReady?firstHalf:firstAmount),'first real payment method received exact allocation');
+    if(splitReady){
+      check((firstCash.get(splitCfg.clearingMethodId)??0)===0,'split clearing account nets to zero after sale');
+      check((firstCash.get(paymentB)??0)===Math.round((firstAmount-firstHalf)*100)/100,'second real payment method received exact allocation');
+    }
+    check(Math.round([...firstCash.values()].reduce((sum,n)=>sum+n,0)*100)===Math.round(firstAmount*100),'total signed treasury balance equals collected referral amount');
     const award = await new sql.Request(localTx)
       .input('tenantId', sql.UniqueIdentifier, tenantId)
       .input('referredId', sql.Int, referred)
@@ -311,6 +338,8 @@ async function main(): Promise<void> {
       check(result, 'refund transitions and stock/cash reversal share SQL transaction');
     }
     await fullRefund(referralInv);
+    const refundedCash=await referredCashNet();
+    check([...refundedCash.values()].every(n=>n===0),'refunded referral leaves zero net balance on every payment method, including clearing');
     const preserved = await new sql.Request(localTx)
       .input('tenantId', sql.UniqueIdentifier, tenantId)
       .input('id', sql.BigInt, voucherId)
@@ -348,7 +377,8 @@ async function main(): Promise<void> {
           (SELECT COUNT(*) FROM dbo.TblReferralVisitClaim
            WHERE TenantId = @tenantId AND ReferredClientID = @referred) AS Claims,
           (SELECT COUNT(*) FROM dbo.TblReferralDiscountVoucher
-           WHERE TenantId = @tenantId AND ReferrerClientID = @owner) AS Vouchers;
+           WHERE TenantId = @tenantId AND ReferrerClientID = @owner) AS Vouchers,
+          (SELECT COUNT(*) FROM dbo.TblCashMove WHERE ClientID IN (@owner,@referred)) AS AllClientCashRows;
       `);
     const residual = after.recordset[0];
     check(Object.values(residual).every(x => Number(x) === 0),

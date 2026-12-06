@@ -160,6 +160,13 @@ jobs:
           DRVO_REFERRAL_ROLLBACK_TEST: '1'
         run: npx tsx scripts/drvo/drvo248-referral-transaction-e2e-staging.ts
 
+      - name: Referral persisted-ledger integrity audit (staging read-only)
+        if: github.event.pull_request.head.ref == 'feat/cut-club-campaign-referrals' || (github.event_name == 'workflow_dispatch' && github.ref_name == 'feat/cut-club-campaign-referrals')
+        timeout-minutes: 3
+        env:
+          DRVO_REFERRAL_ROLLBACK_TEST: '1'
+        run: npx tsx scripts/drvo/drvo248-referral-financial-audit-staging.ts
+
       - name: Verify migration 9 ledger
         run: |
           set -euo pipefail
