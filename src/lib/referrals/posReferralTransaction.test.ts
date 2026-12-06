@@ -23,6 +23,15 @@ describe('shared POS referral transaction',()=>{
     mock.query.mockResolvedValue({recordset:[]});
     await expect(preparePosReferral(tx,input)).rejects.toMatchObject({code:'REFERRAL_NOT_ELIGIBLE'});
   });
+  it('refuses foreign clearing even if both actual payment methods belong to tenant',async()=>{
+    const split={...input,isSplitPayment:true,headerPaymentMethodId:3,activeAllocations:[{paymentMethodId:1,amount:50},{paymentMethodId:2,amount:50}]};
+    mock.query.mockResolvedValue({recordset:[{PaymentID:1},{PaymentID:2}]});
+    await expect(preparePosReferral(tx,split)).rejects.toMatchObject({code:'REFERRAL_SPLIT_CONFIG_UNAVAILABLE',status:409});
+    mock.query.mockResolvedValue({recordset:[{PaymentID:1},{PaymentID:2},{PaymentID:3}]});
+    await expect(preparePosReferral(tx,split)).resolves.toBeTruthy();
+    mock.query.mockResolvedValue({recordset:[{PaymentID:1},{PaymentID:3}]});
+    await expect(preparePosReferral(tx,split)).rejects.toMatchObject({code:'REFERRAL_NOT_ELIGIBLE',status:404});
+  });
   it('keeps the same transaction for preparation and finalization',async()=>{
     const prep=await preparePosReferral(tx,input);
     const invoice={invID:1,invType:'مبيعات',expectedGrandTotal:100};

@@ -81,7 +81,9 @@ async function main(): Promise<void> {
       String(identity.recordset[0]?.LoginName).toLowerCase() === 'drvo_agent',
       'staging SQL identity matches exact database and user');
 
-    const fixture = await db.request().query(`
+    const splitCfg = await resolveSplitPaymentConfig(db);
+    // Prefer a genuinely owned clearing account; do not change shared settings to pass a test.
+    const fixture = await db.request().input('clearing',sql.Int,splitCfg.clearingMethodId).query(`
       SELECT TOP (1)
         sm.ID AS ShiftMoveID, sm.BranchID, sm.BusinessDayID,
         sm.UserID, t.TenantId,
@@ -98,7 +100,7 @@ async function main(): Promise<void> {
           WHERE p.TenantId = t.TenantId AND ISNULL(p.isDeleted, 0) = 0
             AND ISNULL(p.SPrice1, 0) > 0
         )
-      ORDER BY sm.ID DESC;
+      ORDER BY CASE WHEN EXISTS(SELECT 1 FROM dbo.TblPaymentMethods pm WHERE pm.PaymentID=@clearing AND pm.TenantId=t.TenantId) THEN 0 ELSE 1 END, sm.ID DESC;
     `);
     const owned = fixture.recordset[0];
     check(owned && Number(owned.ShiftMoveID) > 0, 'staging has an open tenant-owned shift');
@@ -132,7 +134,9 @@ async function main(): Promise<void> {
     const empId = Number(service.EmpID);
     check(Number.isFinite(price) && price > 0, 'positive catalog list price');
 
-    const splitCfg = await resolveSplitPaymentConfig(db);
+    const clearingOwned=await db.request().input('tenantId',sql.UniqueIdentifier,tenantId).input('clearing',sql.Int,splitCfg.clearingMethodId).query(`SELECT PaymentID FROM dbo.TblPaymentMethods WHERE TenantId=@tenantId AND PaymentID=@clearing;`);
+    const splitReady=clearingOwned.recordset.length===1;
+    if(!splitReady)console.warn('BLOCKER: configured clearing method is not tenant-owned; actual single-payment lifecycle will run, mixed payment remains release-blocked');
     // Two *tenant-owned* methods: a global TOP 2 can otherwise silently
     // exercise foreign accounts and give false financial readiness evidence.
     const methods = await db.request()
@@ -265,7 +269,7 @@ async function main(): Promise<void> {
     const code = String(codeRes.recordset[0].Code);
 
     const referralInv = await paidSale({
-      clientId: referred, writer: 'legacy', discount: 'first', code, split: true,
+      clientId: referred, writer: 'legacy', discount: 'first', code, split: splitReady,
     });
     const award = await new sql.Request(localTx)
       .input('tenantId', sql.UniqueIdentifier, tenantId)
@@ -367,7 +371,9 @@ async function main(): Promise<void> {
           WHERE TenantId=@tenantId AND RequestID=@requestId;`);
       check(Number(r.recordset[0].Cnt) === 0, 'synthetic request ledger key rolled back');
     }
-    console.log('CUT-248 REAL SQL TRANSACTION 50/20, 2 WRITERS, PAYMENTS, REFUNDS PASS');
+    console.log('CUT-248 REAL SQL TRANSACTION 50/20, 2 WRITERS, PAYMENTS, REFUNDS PASS (single payment; split only if owned)');
+    if(!splitReady)throw Error('REFERRAL_SPLIT_CONFIG_UNAVAILABLE: full staging split-payment acceptance remains BLOCKED; single-payment lifecycle and cleanup verified separately');
+    console.log('CUT-248 TENANT-OWNED SPLIT PAYMENT PASS');
     console.log('No production writes, no persistent staging invoice/client/voucher/cash data.');
   } finally {
     if (tx && !wasRolledBack) {

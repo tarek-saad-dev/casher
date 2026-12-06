@@ -43,7 +43,12 @@ export async function preparePosReferral(tx:Transaction,input:Input):Promise<Ref
     const bind=ids.map((id,i)=>{q.input('method'+i,sql.Int,id);return '@method'+i;});
     const owned=await q.query(`SELECT PaymentID FROM dbo.TblPaymentMethods WITH (HOLDLOCK)
       WHERE TenantId=@tenant AND PaymentID IN (${bind.join(',')})`);
-    if(owned.recordset.length!==ids.length)throw new ReferralCheckoutError('REFERRAL_NOT_ELIGIBLE','طريقة الدفع لا تتبع المنشأة',404);
+    const ownedIds=new Set(owned.recordset.map((row:{PaymentID:number})=>Number(row.PaymentID)));
+    if(input.activeAllocations.some(p=>!ownedIds.has(p.paymentMethodId)))throw new ReferralCheckoutError('REFERRAL_NOT_ELIGIBLE','طريقة الدفع لا تتبع المنشأة',404);
+    if(!ownedIds.has(input.headerPaymentMethodId)){
+      if(input.isSplitPayment)throw new ReferralCheckoutError('REFERRAL_SPLIT_CONFIG_UNAVAILABLE','حساب تسوية الدفع المختلط غير مهيأ للمنشأة. اختر طريقة دفع واحدة أو راجع الإدارة.',409);
+      throw new ReferralCheckoutError('REFERRAL_NOT_ELIGIBLE','طريقة الدفع لا تتبع المنشأة',404);
+    }
   }
   return prep;
 }
