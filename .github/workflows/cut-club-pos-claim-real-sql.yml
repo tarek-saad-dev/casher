@@ -5,6 +5,9 @@ on:
     branches: [main]
     paths:
       - 'src/lib/cut-club/stagingInvoiceClaim.ts'
+      - 'src/lib/sales/saleRequestIdempotency.service.ts'
+      - 'src/app/api/pos/cut-club/staging-mode/route.ts'
+      - 'db/drvo-migrations/024-pos-sale-idempotency/schema.sql'
       - 'src/lib/cut-club/cashierProductionBranchPolicy.ts'
       - 'src/lib/cut-club/reviewedServiceEntitlements.ts'
       - 'src/lib/__tests__/cutClubClaimFinancialRealSql.test.ts'

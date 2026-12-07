@@ -30,6 +30,8 @@ async function main(){
     await db.request().query(`
       CREATE USER drvo_agent FOR LOGIN drvo_agent;
       ALTER ROLE db_owner ADD MEMBER drvo_agent;
+      CREATE TABLE dbo.Tenant(TenantId UNIQUEIDENTIFIER PRIMARY KEY);
+      INSERT dbo.Tenant VALUES('413d433e-f36b-1410-8820-009ec495c7e1');
       CREATE TABLE dbo.TblClient(ClientID INT NOT NULL PRIMARY KEY,TenantId UNIQUEIDENTIFIER NOT NULL);
       CREATE TABLE dbo.TblPro(ProID INT NOT NULL PRIMARY KEY,TenantId UNIQUEIDENTIFIER NOT NULL,isDeleted BIT NOT NULL,SPrice1 DECIMAL(18,2) NOT NULL);
       CREATE TABLE dbo.TblLoyaltyStoreItem(
@@ -45,7 +47,7 @@ async function main(){
         ClientID INT NOT NULL,BranchID INT NOT NULL,
         GrandTotal DECIMAL(18,2) NOT NULL DEFAULT 0,Payment DECIMAL(18,2) NOT NULL DEFAULT 0,
         PayDue DECIMAL(18,2) NOT NULL DEFAULT 0,PayCash DECIMAL(18,2) NOT NULL DEFAULT 0,
-        PayVisa DECIMAL(18,2) NOT NULL DEFAULT 0,PaymentMethodID INT NULL);
+        PayVisa DECIMAL(18,2) NOT NULL DEFAULT 0,PaymentMethodID INT NULL,isActive NVARCHAR(5) NOT NULL DEFAULT N'no');
       CREATE TABLE dbo.TblPaymentMethods(PaymentID INT PRIMARY KEY,TenantId UNIQUEIDENTIFIER NOT NULL,PaymentMethod NVARCHAR(50) NOT NULL);
       CREATE TABLE dbo.Location(LegacyBranchId INT,TenantId UNIQUEIDENTIFIER,Status NVARCHAR(20));
       INSERT dbo.Location VALUES(1,'413d433e-f36b-1410-8820-009ec495c7e1',N'active'),
@@ -94,6 +96,9 @@ async function main(){
   const local=await pool(cfg('drvo_agent',agent,'last132_agent'));
   try{
     await local.request().query(fs.readFileSync('docs/cut-club/sql/cashier-invoice-claim-staging-only.sql','utf8'));
+    for(const batch of fs.readFileSync('db/drvo-migrations/024-pos-sale-idempotency/schema.sql','utf8').split(/^GO\s*$/mi)){
+      if(batch.trim())await local.request().query(batch);
+    }
     const h=await local.request().query("SELECT CONVERT(varchar(64),HASHBYTES('SHA2_256',OBJECT_DEFINITION(OBJECT_ID(N'dbo.InsCashMoveSales'))),2) AS Hash");
     const hash=h.recordset[0]?.Hash;
     if(!/^[A-F0-9]{64}$/.test(hash||''))throw Error('FIXTURE_TRIGGER_HASH_MISSING');

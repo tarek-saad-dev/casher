@@ -1,5 +1,13 @@
 import {beforeAll,afterAll,beforeEach,describe,expect,it,vi} from 'vitest';
 import sql from 'mssql';
+import {NextRequest,NextResponse} from 'next/server';
+const staff=vi.hoisted(()=>({userId:7,activeBranchId:1,tenantId:'413d433e-f36b-1410-8820-009ec495c7e1'}));
+const auth=vi.hoisted(()=>({allow:true}));
+vi.mock('@/lib/db',async()=>({getPool:async()=>pool,sql:(await import('mssql')).default}));
+vi.mock('@/lib/api-auth',()=>({authenticate:async()=>auth.allow?staff:NextResponse.json({error:'denied'},{status:403}),requirePageAccess:async()=>auth.allow?staff:NextResponse.json({error:'denied'},{status:403}),isAuthResult:(v:unknown)=>v===staff}));
+vi.mock('@/lib/branch',()=>({validateUserBranchAccess:async()=>({canOperate:true})}));
+import {GET as statusGet,POST as previewPost} from '@/app/api/pos/cut-club/staging-mode/route';
+import {createSaleIdempotencyIntent,lookupCommittedSaleReplay,reserveSaleRequest,completeSaleRequest} from '../sales/saleRequestIdempotency.service';
 vi.mock('server-only',()=>({}));
 import {
   stageVoucherOnNewSale,reverseStagingClaimBeforeSaleDeletion,
@@ -75,6 +83,7 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
       options:{encrypt:false,trustServerCertificate:true},
       pool:{max:12,min:0,idleTimeoutMillis:5000},
     }).connect();
+    process.env.POS_SALE_IDEMPOTENCY_ENABLED='true';
     process.env.CUT_CLUB_STAGING_CLAIM_WRITE_ENABLED='true';
     process.env.CUT_CLUB_STAGING_APPROVED_BRANCHES_JSON=JSON.stringify([tenant+':1']);
     process.env.CUT_CLUB_STAGING_ZERO_PAYMENT_ENABLED='true';
@@ -86,6 +95,7 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
   afterAll(async()=>{await pool?.close();});
   beforeEach(async()=>{
     await pool.request().query(`
+      DELETE FROM dbo.TblPosSaleRequest;
       DELETE FROM dbo.TblCashMove;
       DELETE FROM dbo.TblinvServPayment;
       DELETE FROM dbo.TblInventoryUsageLog;
@@ -148,6 +158,56 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
       await assertVoucherInvoiceHasNoCollection(tx,710);
       await expect(assertVoucherInvoiceHasNoCollection(tx,713)).rejects.toThrow();
     }finally{await tx.rollback();}
+  });
+  it('real POS preview HTTP handler checks permission and ownership; no inventory consumed',async()=>{
+    const req=(clientId:number)=>new NextRequest('http://localhost/api/pos/cut-club/staging-mode',{
+      method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({clientId,code:voucher})
+    });
+    expect(await (await statusGet()).json()).toEqual({enabled:true});
+    const ok=await previewPost(req(7));
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get('cache-control')).toContain('no-store');
+    expect(await ok.json()).toEqual({serviceId:39,originalPrice:200});
+    expect((await previewPost(req(8))).status).toBe(409);
+    auth.allow=false;
+    try{expect((await previewPost(req(7))).status).toBe(403);}
+    finally{auth.allow=true;}
+    expect(await snapshot()).toMatchObject({Voucher:'ACTIVE',Claims:0,Logs:0,Invoices:0});
+  });
+  it('committed zero invoice replays same request, never consumes twice, rejects tampering and cancellation',async()=>{
+    const body={clientId:7,items:[{proId:39,sPrice:200,qty:1,dis:100,disVal:200}],
+      cutClubVoucherCode:voucher,grandTotal:0,paymentAllocations:[]};
+    const requestId='2ca6be48-092e-4d1e-9e31-98464bd4f991';
+    const make=(payload:Record<string,unknown>)=>createSaleIdempotencyIntent({tenantId:tenant,userId:7,branchId:1,rawRequestId:requestId,payload})!;
+    const intent=make(body);
+    const tx=new sql.Transaction(pool);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+    try{
+      const reservation=await reserveSaleRequest(tx,intent);
+      expect(reservation?.kind).toBe('new');
+      const method=await requireCutClubZeroPayment(tx,tenant,1);
+      await new sql.Request(tx).input('method',sql.Int,method).query(`
+        INSERT dbo.TblinvServHead(invID,invType,ClientID,BranchID,PaymentMethodID)
+          VALUES(720,N'مبيعات',7,1,@method);
+        INSERT dbo.TblinvServDetail(invID,invType,ProID,SPrice,SPriceAfterDis,Qty)
+          VALUES(720,N'مبيعات',39,200,0,1);
+      `);
+      await assertVoucherInvoiceHasNoCollection(tx,720);
+      expect(await stageVoucherOnNewSale(tx,{trustedTenantId:tenant,trustedBranchId:1,trustedClientId:7,invoiceId:720,voucherCode:voucher})).toBe(true);
+      await completeSaleRequest(tx,reservation,{invID:720,invType:'مبيعات'});
+      await tx.commit();
+    }catch(e){await tx.rollback().catch(()=>null);throw e;}
+    const prior=await snapshot();
+    expect(await lookupCommittedSaleReplay(pool,intent)).toEqual({invID:720,invType:'مبيعات',replayed:true});
+    await expect(lookupCommittedSaleReplay(pool,make({...body,clientId:8}))).rejects.toMatchObject({code:'IDEMPOTENCY_CONFLICT'});
+    expect(await snapshot()).toEqual(prior);
+    const cancel=new sql.Transaction(pool);await cancel.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+    try{
+      expect(await reverseStagingClaimBeforeSaleDeletion(cancel,{trustedTenantId:tenant,trustedBranchId:1,invoiceId:720})).toBe(true);
+      await new sql.Request(cancel).query('DELETE FROM dbo.TblinvServDetail WHERE invID=720; DELETE FROM dbo.TblinvServHead WHERE invID=720;');
+      await cancel.commit();
+    }catch(e){await cancel.rollback().catch(()=>null);throw e;}
+    await expect(lookupCommittedSaleReplay(pool,intent)).rejects.toMatchObject({code:'IDEMPOTENCY_INCONSISTENT'});
+    expect(await snapshot()).toMatchObject({Voucher:'ACTIVE',Claims:1,Applied:0,Invoices:0});
   });
   it('read-only preview returns exact service and current price without consuming voucher',async()=>{
     const input={trustedTenantId:tenant,trustedBranchId:1,trustedClientId:7,voucherCode:voucher};

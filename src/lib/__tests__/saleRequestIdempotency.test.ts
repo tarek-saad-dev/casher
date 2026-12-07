@@ -7,7 +7,7 @@ const mock = vi.hoisted(() => ({
 }));
 vi.mock('@/lib/db', () => ({
   sql: {
-    Int: 'INT', BigInt:'BIGINT', UniqueIdentifier: 'UUID', VarChar: () => 'VARCHAR',
+    Int: 'INT', BigInt:'BIGINT', UniqueIdentifier: 'UUID', VarChar: () => 'VARCHAR', NVarChar:()=> 'NVARCHAR', Decimal:()=> 'DECIMAL',
     Request: class {
       params: Record<string, unknown> = {};
       input(name: string, _type: unknown, value: unknown) {
@@ -124,6 +124,21 @@ describe('durable POS sale request idempotency (#246)', () => {
     expect(mock.calls[2].text).toContain('NOT EXISTS(SELECT 1 FROM dbo.TblCashMove');
     expect(mock.calls[2].text).toContain('NOT EXISTS(SELECT 1 FROM dbo.TblinvServPayment');
     mock.results=[ready,{recordset:[committed(i)]},{recordset:[]}];
+    await expect(lookupCommittedSaleReplay(db,i)).rejects.toMatchObject({code:'IDEMPOTENCY_INCONSISTENT'});
+  });
+  it('CUT CLUB replay requires a real active claim, exact voucher, original service and no collection',async()=>{
+    const i=createSaleIdempotencyIntent({...session,rawRequestId:requestId,payload:{
+      clientId:45,items:[{proId:9,sPrice:100,qty:1}],cutClubVoucherCode:'cut-abcdef',grandTotal:0
+    }})!;
+    expect(i.cutClubVoucher).toEqual({code:'CUT-ABCDEF',clientId:45,serviceId:9,originalPrice:100});
+    mock.results=[ready,{recordset:[committed(i)]},ready,{recordset:[{invID:7001}]}];
+    expect((await lookupCommittedSaleReplay(db,i))?.invID).toBe(7001);
+    const check=mock.calls[3];
+    expect(check.params).toMatchObject({voucherCode:'CUT-ABCDEF',clientId:45,serviceId:9,originalPrice:100});
+    expect(check.text).toContain("a.Status=N'APPLIED'");
+    expect(check.text).toContain("v.Status=N'USED'");
+    expect(check.text).toContain('NOT EXISTS(SELECT 1 FROM dbo.TblCashMove');
+    mock.results=[ready,{recordset:[committed(i)]},ready,{recordset:[]}];
     await expect(lookupCommittedSaleReplay(db,i)).rejects.toMatchObject({code:'IDEMPOTENCY_INCONSISTENT'});
   });
   it('same key changed payload, actor or branch returns audited 409 (NO invoice)', async () => {
