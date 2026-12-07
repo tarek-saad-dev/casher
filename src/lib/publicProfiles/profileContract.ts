@@ -137,6 +137,15 @@ export function validateBarberPublicProfile(input: unknown, allowedServiceIds: R
   });
 }
 
+/** A blank draft is permitted; a published record must contain useful copy.
+ * Optional fields stay optional, and no factual content is manufactured. */
+export function hasPublishablePublicProfileContent(profile: BranchPublicProfile | BarberPublicProfile): boolean {
+  if ('specialtyServiceIds' in profile) {
+    return Boolean(profile.shortBioAr || profile.shortBioEn || profile.bioAr || profile.bioEn || profile.specialtyServiceIds.length);
+  }
+  return Boolean(profile.addressEn || profile.landmarkAr || profile.landmarkEn || profile.whatsapp || profile.coordinates || profile.weeklyHours);
+}
+
 // Never accept arbitrary user-supplied navigation URLs. Derive the directions link
 // exclusively from verified published coordinates; no API key or third-party request.
 export function publicDirectionsUrl(point: PublicCoordinates): string {
