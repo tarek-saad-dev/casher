@@ -103,6 +103,8 @@ function calculate(d:Draft,s:Scenario) {
   return {outcome,period,discount:program.friendDiscountBps,prior};
 }
 
+type ScopeOption={id:number;name:string};
+type DraftScope={branches:ScopeOption[];services:ScopeOption[];truncated:boolean};
 type SavedDraft={programId:string;version:number;name:string;rules:DraftRules};
 const endpoint='/api/admin/cut-club/referrals/programs';
 function readSaved(raw:unknown):SavedDraft{
@@ -130,6 +132,7 @@ export default function ReferralProgramBuilder(){
   const [name,setName]=useState('');
   const [selected,setSelected]=useState<SavedDraft|null>(null);
   const [rows,setRows]=useState<SavedDraft[]|null>(null);
+  const [scope,setScope]=useState<DraftScope|null>(null);
   const [hasMore,setHasMore]=useState(false);
   const [busy,setBusy]=useState(false);
   const [notice,setNotice]=useState('');
@@ -160,6 +163,22 @@ export default function ReferralProgramBuilder(){
     }catch{setNotice('تعذر قراءة المسودات. لم تتغير القواعد الحالية.');}
     finally{end();}
   }
+  async function loadScope(){
+    if(!begin())return;
+    try{
+      const res=await fetch(endpoint+'/scope',{cache:'no-store',credentials:'same-origin'});
+      const body=await res.json();
+      const valid=(items:unknown,max:number):items is ScopeOption[]=>Array.isArray(items)&&items.length<=max&&items.every(x=>x&&Number.isInteger(x.id)&&x.id>0&&typeof x.name==='string')&&new Set(items.map(x=>x.id)).size===items.length;
+      if(!res.ok||body.ok!==true||!valid(body.branches,200)||!valid(body.services,500)||typeof body.truncated!=='boolean')throw Error('INVALID_SCOPE');
+      setScope({branches:body.branches,services:body.services,truncated:body.truncated});setNotice('تم تحميل نطاق المنشأة.');
+    }catch{setNotice('تعذر تحميل الفروع والخدمات. لم تتغير القواعد الحالية.');}
+    finally{end();}
+  }
+  function toggleScope(key:'branches'|'services',id:number,checked:boolean){
+    const values=keys(draft[key]);
+    const next=checked?[...new Set([...values,String(id)])]:values.filter(v=>v!==String(id));
+    change(key,next.join(','));
+  }
   async function save(){
     if(blocked||!dirty||!begin())return;
     let payload;
@@ -173,8 +192,8 @@ export default function ReferralProgramBuilder(){
       if(!res.ok||body.ok!==true){
         if(body.code==='VERSION_CONFLICT'||body.code==='DRAFT_NOT_FOUND'){
           setBlocked(true);setNotice('الإصدار تغيّر. حمّل المسودات واختر أحدث إصدار بعد مراجعة تعديلاتك.');
-        }else if(['DRAFTS_DISABLED','INVALID_DRAFT','INVALID_ACTOR','INVALID_ORIGIN_OR_CONTENT','DRAFT_TOO_LARGE'].includes(body.code)){
-          setNotice(body.code==='DRAFTS_DISABLED'?'حفظ المسودات غير مفعّل حاليًا.':'لم يتم قبول المسودة.');
+        }else if(['DRAFTS_DISABLED','INVALID_DRAFT','INVALID_ACTOR','INVALID_ORIGIN_OR_CONTENT','DRAFT_TOO_LARGE','INVALID_SCOPE'].includes(body.code)){
+          setNotice(body.code==='DRAFTS_DISABLED'?'حفظ المسودات غير مفعّل حاليًا.':body.code==='INVALID_SCOPE'?'أحد الفروع أو الخدمات غير متاح للمنشأة. راجع النطاق.':'لم يتم قبول المسودة.');
         }else{setBlocked(true);setNotice('نتيجة الحفظ غير مؤكدة. حمّل المسودات وتحقق منها قبل أي محاولة أخرى.');}
         return;
       }
@@ -251,6 +270,19 @@ export default function ReferralProgramBuilder(){
           {text('معرّفات الخدمات (بفواصل)','services')}
           {text('الحد الأدنى للفاتورة (جنيه)','minimum','number')}
           {text('خصم المدعو (%)','discount','number')}
+        </div>
+        <div className="space-y-2 rounded-lg border p-3">
+          <Button type="button" variant="outline" onClick={loadScope}>تحميل فروع وخدمات المنشأة</Button>
+          {scope&&<>
+            <p className="text-xs text-muted-foreground">اختر الفروع وعناصر الكتالوج المسعّرة. حفظ المسودة يتحقق من الملكية والنشاط؛ الأهلية المالية تحتاج تحققًا منفصلًا.</p>
+            {(['branches','services'] as const).map(key=><div key={key}>
+              <h4 className="text-sm font-medium">{key==='branches'?'الفروع':'الكتالوج'}</h4>
+              <div className="max-h-40 overflow-y-auto space-y-1">
+                {scope[key].map(item=><Toggle key={item.id} label={item.name+' (#'+item.id+')'} value={keys(draft[key]).includes(String(item.id))} onChange={v=>toggleScope(key,item.id,v)}/>)}
+              </div>
+            </div>)}
+            {scope.truncated&&<p className="text-xs text-muted-foreground">القائمة محدودة؛ لا تعتبرها حصرًا كاملًا.</p>}
+          </>}
         </div>
         <p className="text-xs text-muted-foreground">اترك قوائم الشرائح والفروع والخدمات فارغة لعدم التقييد. التوقيت المدخل UTC، والشهر يحسب حسب المنطقة الزمنية.</p>
         <h3 className="font-semibold">2. المكافأة والمستويات</h3>

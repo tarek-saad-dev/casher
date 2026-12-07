@@ -45,6 +45,16 @@ confirmation. Uncertain or conflicting saves block retry until the operator
 reviews/reloads the saved draft. Scope selection remains synthetic/free text.
 No publication or payment integration. Time inputs preserve sub-minute UTC values.
 
+## Phase 5: owned catalog scope and disposable SQL acceptance
+Draft save now checks selected branch and catalog item IDs against current tenant
+ownership, active branch status and positive-price non-deleted items in the
+same serializable write transaction. Explicit admin lookup uses bounded lists
+of named options; this is draft scope only, not financial service eligibility.
+The existing disposable SQL fixture applies 033 and exercises actual repository
+create/list, stale-version races, immutable history, actor audit and foreign
+scope/program denial. No new service or workflow. Publication remains disabled
+until authoritative segment and transaction/reward integration are available.
+
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;
    preserve released 023/024/031 bytes. Use additive tenant-scoped versioned

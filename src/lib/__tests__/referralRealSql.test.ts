@@ -12,6 +12,8 @@ import {reverseReferralInvoiceOnFullRefund,getReferralRefundAuditSnapshot} from 
 import {assertReferralInvoiceNotMutated} from '@/lib/referrals/referralInvoiceMutationGuard';
 import {listTenantReferralRewardWallet} from '@/lib/referrals/referralRewardWallet.service';
 import {getTenantReferralAdminDashboard} from '@/lib/referrals/referralAdminDashboard.service';
+import {listReferralDrafts,saveReferralDraft,listReferralDraftScope} from '@/lib/referrals/programDraftRepository';
+import {permanentReferralPreset} from '@/lib/referrals/programRules';
 const enabled=process.env.CI==='true'&&process.env.REFERRAL_EPHEMERAL_SQL==='1'&&process.env.DECEMBER_EPHEMERAL_SQL==='1'&&process.env.CUT_CLUB_EPHEMERAL_SQL==='1'&&process.env.CUT_CLUB_EPHEMERAL_HOST==='127.0.0.1'&&!process.env.DB_SERVER&&!process.env.CLOUD_DB_SERVER;
 const tenant='413d433e-f36b-1410-8820-009ec495c7e1',foreign='513d433e-f36b-1410-8820-009ec495c7e2';
 async function atomic<T>(fn:(tx:mssql.Transaction)=>Promise<T>){const tx=new mssql.Transaction(pool!);await tx.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);try{const v=await fn(tx);await tx.commit();return v;}catch(e){await tx.rollback().catch(()=>null);throw e;}}
@@ -55,6 +57,35 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
   for(const k of ['POS_REFERRAL_CHECKOUT_ENABLED','POS_REFERRAL_REDEEM_ENABLED','POS_REFERRAL_REVERSAL_ENABLED','POS_SALE_IDEMPOTENCY_ENABLED','POS_REFERRAL_ADMIN_ENABLED'])vi.stubEnv(k,'true');
  });
  afterAll(async()=>{vi.unstubAllEnvs();await pool?.close();pool=null;});
+ it('persists immutable draft versions, tenant-owned scopes, conflict protection and audit on disposable SQL',async()=>{
+   const {tenantId,programId,version,enabled,...rules}=permanentReferralPreset(tenant);
+   const input={programId:null,expectedVersion:0,name:'Monthly draft',rules:{...rules,branchIds:[1],serviceIds:[9]}};
+   const scope=await listReferralDraftScope(tenant);
+   expect(scope.branches.map(r=>r.id)).toEqual([1,2]);
+   expect(scope.services.map(r=>r.id)).toContain(9);
+   expect(scope.services.map(r=>r.id)).not.toContain(199);
+   await expect(saveReferralDraft(tenant,1,{...input,rules:{...input.rules,branchIds:[99]}})).rejects.toMatchObject({code:'INVALID_SCOPE'});
+   await expect(saveReferralDraft(tenant,1,{...input,rules:{...input.rules,serviceIds:[199]}})).rejects.toMatchObject({code:'INVALID_SCOPE'});
+   const saved=await saveReferralDraft(tenant,1,input);
+   expect(saved.version).toBe(1);
+   const update={...input,programId:saved.programId,expectedVersion:1,rules:{...input.rules,friendDiscountBps:3000}};
+   await expect(saveReferralDraft(foreign,1,update)).rejects.toMatchObject({code:'DRAFT_NOT_FOUND'});
+   const results=await Promise.allSettled([saveReferralDraft(tenant,2,update),saveReferralDraft(tenant,3,update)]);
+   expect(results.filter(r=>r.status==='fulfilled')).toHaveLength(1);
+   const rejected=results.find(r=>r.status==='rejected') as PromiseRejectedResult;
+   expect(rejected.reason).toMatchObject({code:'VERSION_CONFLICT'});
+   const latest=await listReferralDrafts(tenant);
+   expect(latest.rows).toHaveLength(1);
+   expect(latest.rows[0]).toMatchObject({programId:saved.programId,version:2,rules:{friendDiscountBps:3000}});
+   expect((await listReferralDrafts(foreign)).rows).toEqual([]);
+   const rows=(await pool!.request().input('program',mssql.UniqueIdentifier,saved.programId).query(
+     'SELECT Version,RulesJson,CreatedByUserId FROM dbo.ReferralProgramDraftVersion WHERE ProgramId=@program ORDER BY Version'
+   )).recordset;
+   expect(rows.map(r=>r.Version)).toEqual([1,2]);
+   expect(JSON.parse(rows[0].RulesJson).friendDiscountBps).toBe(5000);
+   expect(rows[0].CreatedByUserId).toBe(1);
+   expect([2,3]).toContain(rows[1].CreatedByUserId);
+ },30000);
  it('proves paid activation, rollback, cross-branch first-visit race, same-request replay, reward race and refunds',async()=>{
   const owner={id:6201,client:201};await sale(owner);
   const code=String((await row("SELECT Code FROM dbo.TblReferralCustomerCode WHERE ReferrerClientID=201")).Code);

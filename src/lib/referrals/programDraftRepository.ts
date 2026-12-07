@@ -1,5 +1,6 @@
 import 'server-only';
 import {randomUUID} from 'node:crypto';
+import type {Transaction} from 'mssql';
 import {getPool,sql} from '@/lib/db';
 import {DraftError,parseDraftSave,type DraftSave} from './programDraftContract';
 
@@ -23,6 +24,39 @@ export async function listReferralDrafts(tenantId:string){
   }))};
 }
 
+/** Draft scope validation is not proof of invoice eligibility. Recheck at publication and sale. */
+async function assertOwnedDraftScope(tx:Transaction,tenantId:string,draft:DraftSave){
+  for(const scope of [
+    {ids:draft.rules.branchIds,table:'dbo.Location',column:'LegacyBranchId',predicate:"Status=N'active'"},
+    {ids:draft.rules.serviceIds,table:'dbo.TblPro',column:'ProID',predicate:'ISNULL(isDeleted,0)=0 AND SPrice1>0'},
+  ]){
+    if(!scope.ids.length)continue;
+    const request=new sql.Request(tx).input('tenant',sql.UniqueIdentifier,tenantId);
+    const params=scope.ids.map((id,i)=>{request.input('scope'+i,sql.Int,id);return '@scope'+i;});
+    const result=await request.query(`SELECT ${scope.column} AS id FROM ${scope.table} WITH(HOLDLOCK)
+      WHERE TenantId=@tenant AND ${scope.predicate} AND ${scope.column} IN (${params.join(',')});`);
+    const found=new Set(result.recordset.map(r=>Number(r.id)));
+    if(scope.ids.some(id=>!found.has(id)))throw new DraftError('INVALID_SCOPE',400);
+  }
+}
+
+/** Only current tenant-owned active branches and priced catalog items. No schema writes. */
+export async function listReferralDraftScope(tenantId:string){
+  const pool=await getPool();
+  const [branches,services]=await Promise.all([
+    pool.request().input('tenant',sql.UniqueIdentifier,tenantId).query(`
+      SELECT TOP(201) LegacyBranchId AS id,BranchCode AS name
+      FROM dbo.Location WHERE TenantId=@tenant AND Status=N'active'
+      ORDER BY BranchCode,LegacyBranchId;`),
+    pool.request().input('tenant',sql.UniqueIdentifier,tenantId).query(`
+      SELECT TOP(501) ProID AS id,ProName AS name FROM dbo.TblPro
+      WHERE TenantId=@tenant AND ISNULL(isDeleted,0)=0 AND SPrice1>0 ORDER BY ProName,ProID;`),
+  ]);
+  const map=(r:{id:unknown;name:unknown})=>({id:Number(r.id),name:String(r.name??'').trim()||String(r.id)});
+  return {branches:branches.recordset.slice(0,200).map(map),services:services.recordset.slice(0,500).map(map),
+    truncated:branches.recordset.length>200||services.recordset.length>500};
+}
+
 /** Append-only drafts; serializable range lock + PK prevent lost updates. */
 export async function saveReferralDraft(tenantId:string,actorId:number,input:DraftSave){
   if(!Number.isSafeInteger(actorId)||actorId<=0||actorId>2147483647)throw new DraftError('INVALID_ACTOR',403);
@@ -38,6 +72,7 @@ export async function saveReferralDraft(tenantId:string,actorId:number,input:Dra
     const version=Number(current.recordset[0]?.Version??0);
     if(draft.programId&&version===0)throw new DraftError('DRAFT_NOT_FOUND',404);
     if(version!==draft.expectedVersion)throw new DraftError('VERSION_CONFLICT',409);
+    await assertOwnedDraftScope(tx,tenantId,draft);
     await new sql.Request(tx)
       .input('tenant',sql.UniqueIdentifier,tenantId).input('program',sql.UniqueIdentifier,programId)
       .input('version',sql.Int,version+1).input('name',sql.NVarChar(120),draft.name)

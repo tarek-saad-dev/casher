@@ -13,23 +13,27 @@ async function main(){
  CREATE UNIQUE INDEX UX_TblClient_Tenant_ClientID ON dbo.TblClient(TenantId,ClientID);
  ALTER TABLE dbo.TblinvServHead ADD Payment DECIMAL(10,2) NOT NULL DEFAULT(0),Dis DECIMAL(10,2) NOT NULL DEFAULT(0);
  ALTER TABLE dbo.TblinvServPayment ADD PayValue DECIMAL(10,2) NOT NULL DEFAULT(0);
- ALTER TABLE dbo.TblPro ADD Bonus DECIMAL(10,2) NOT NULL DEFAULT(0);
+ ALTER TABLE dbo.TblPro ADD Bonus DECIMAL(10,2) NOT NULL DEFAULT(0), ProName NVARCHAR(120) NULL;
+ ALTER TABLE dbo.Location ADD BranchCode NVARCHAR(64) NULL;
  CREATE TABLE dbo.TblPaymentMethods(PaymentID INT PRIMARY KEY,TenantId UNIQUEIDENTIFIER NOT NULL);
  DECLARE @t UNIQUEIDENTIFIER='413d433e-f36b-1410-8820-009ec495c7e1',@f UNIQUEIDENTIFIER='513d433e-f36b-1410-8820-009ec495c7e2';
  INSERT dbo.TblPaymentMethods VALUES(1,@t),(2,@t),(3,@t),(99,@f);
- INSERT dbo.Location VALUES(@f,99,'active');
+ INSERT dbo.Location(TenantId,LegacyBranchId,Status) VALUES(@f,99,'active');
+ UPDATE dbo.Location SET BranchCode=CONCAT(N'Branch ',LegacyBranchId);
+ UPDATE dbo.TblPro SET ProName=CONCAT(N'Catalog ',ProID);
+ INSERT dbo.TblPro(ProID,TenantId,CatID,SPrice1,ProName) VALUES(199,@f,1,100,N'Foreign item');
  INSERT dbo.TblClient(ClientID,TenantId,Mobile,Name) VALUES
  (201,@t,'01000000201',N'Synthetic referral owner'),(202,@t,'01000000202',N'Synthetic referred'),
  (203,@t,'01000000203',N'Synthetic rollback'),(204,@t,'01000000204',N'Synthetic retry'),
  (205,@t,'01000000205',N'Synthetic old'),(206,@t,'01000000206',N'Synthetic race'),
  (207,@t,'01000000207',N'Synthetic invalid payment'),(208,@t,'01000000208',N'Synthetic foreign method');
  `);
- for(const name of ['023-referral-discounts','024-pos-sale-idempotency','031-pos-sale-invoice-history']){
+ for(const name of ['023-referral-discounts','024-pos-sale-idempotency','031-pos-sale-invoice-history','033-referral-program-drafts']){
   for(const batch of fs.readFileSync('db/drvo-migrations/'+name+'/schema.sql','utf8').split(/^GO\s*$/mi)){
    if(batch.trim())await pool.request().batch(batch);
   }
  }
- console.log('Permanent referrals disposable SQL fixture: DRVO-023/024/031 schema applied');
+ console.log('Permanent referrals disposable SQL fixture: DRVO-023/024/031/033 schema applied');
  }finally{await pool.close();}
 }
 main().catch(e=>{console.error('Referral fixture failed:',e.message);process.exitCode=1;});
