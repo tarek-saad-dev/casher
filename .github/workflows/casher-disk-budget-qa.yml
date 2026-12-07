@@ -52,3 +52,42 @@ jobs:
           if MOCK_KIB=unknown run_guard; then echo 'Unknown space passed unexpectedly'; exit 1; fi
           if FAIL_TARGET=/tmp run_guard; then echo 'Low temp space passed unexpectedly'; exit 1; fi
           echo 'PASS disk thresholds, invalid metrics, temp filesystem and pre-sync ordering; no production access'
+
+      - name: Validate production readiness gate without network access
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib, textwrap
+          workflow = pathlib.Path(".github/workflows/deploy-vps.yml").read_text()
+          verify = workflow.split("      - name: Verify Production\n", 1)[1]
+          script = textwrap.dedent(verify.split("        run: |\n", 1)[1])
+          pathlib.Path("/tmp/casher-verify-production.sh").write_text(script)
+          PY
+          bash -n /tmp/casher-verify-production.sh
+          mkdir -p "$RUNNER_TEMP/mock-curl"
+          cat > "$RUNNER_TEMP/mock-curl/curl" <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          case "${*: -1}" in
+            https://ops.cutsaloon.com/login) exit 0 ;;
+            https://ops.cutsaloon.com/api/health/ready)
+              for arg in "$@"; do
+                if [[ "$arg" == "--location" || "$arg" == "-L" ]]; then exit 9; fi
+              done
+              if [[ "${MOCK_HTTP:-200}" == "network" ]]; then exit 7; fi
+              printf '%s' "${MOCK_HTTP:-200}"
+              ;;
+            *) exit 9 ;;
+          esac
+          SH
+          chmod +x "$RUNNER_TEMP/mock-curl/curl"
+          export PATH="$RUNNER_TEMP/mock-curl:$PATH"
+          bash -e /tmp/casher-verify-production.sh
+          for status in 302 403 503 network; do
+            if MOCK_HTTP="$status" bash -e /tmp/casher-verify-production.sh; then
+              echo "Readiness incorrectly passed: $status" >&2
+              exit 1
+            fi
+          done
+          echo "PASS readiness accepts HTTP 200 only; rejects redirect, denial, unavailable DB and network failure"
