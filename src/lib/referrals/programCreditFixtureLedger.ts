@@ -26,8 +26,10 @@ async function totals(tx:Transaction,tenantId:string,clientId:number){
   SELECT
    (SELECT COALESCE(SUM(AwardUnits),0) FROM dbo.ReferralProgramAllocation WITH(HOLDLOCK)
     WHERE TenantId=@tenant AND ReferrerClientID=@client AND RewardUnit=N'CREDIT_MINOR') AS Earned,
-   (SELECT COALESCE(SUM(AmountMinor),0) FROM dbo.ReferralProgramCreditSpend WITH(HOLDLOCK)
-    WHERE TenantId=@tenant AND ClientID=@client) AS Spent;`);
+   (SELECT COALESCE(SUM(s.AmountMinor),0) FROM dbo.ReferralProgramCreditSpend s WITH(HOLDLOCK)
+    WHERE s.TenantId=@tenant AND s.ClientID=@client AND NOT EXISTS(
+      SELECT 1 FROM dbo.ReferralProgramCreditRestoration r WITH(HOLDLOCK)
+      WHERE r.TenantId=s.TenantId AND r.InvoiceID=s.InvoiceID)) AS Spent;`);
  const earnedMinor=units(r.recordset[0]?.Earned),spentMinor=units(r.recordset[0]?.Spent);
  if(spentMinor>earnedMinor)fail('CREDIT_LEDGER_INVALID');
  return {earnedMinor,spentMinor,availableMinor:earnedMinor-spentMinor};
@@ -42,7 +44,7 @@ export async function readDisposableReferralCredit(tx:Transaction,input:{tenantI
 }
 /** Called within the synthetic paid-sale transaction. Lock customer across all
  * programs; allocation is the sole earning source. No cash, no stacking,
- * no independent commit. Refund restoration needs a separate reviewed event. */
+ * no independent commit. Restored invoices remain tombstoned. */
 export async function spendDisposableReferralCredit(tx:Transaction,input:{tenantId:string;clientId:number;invoiceId:number;amountMinor:number;lines:Line[]}){
  await assertDisposableReferralTransaction(tx);
  const tenantId=parseProgramId(input.tenantId),{clientId,invoiceId,amountMinor}=input;
@@ -50,10 +52,14 @@ export async function spendDisposableReferralCredit(tx:Transaction,input:{tenant
  await lockOwner(tx,tenantId,clientId);
  const q=()=>new sql.Request(tx).input('tenant',sql.UniqueIdentifier,tenantId).input('client',sql.Int,clientId).input('invoice',sql.Int,invoiceId);
  const old=await q().query(`
-  SELECT ClientID,AmountMinor FROM dbo.ReferralProgramCreditSpend WITH(UPDLOCK,HOLDLOCK)
-  WHERE TenantId=@tenant AND InvoiceID=@invoice;`);
+  SELECT s.ClientID,s.AmountMinor,CASE WHEN EXISTS(
+   SELECT 1 FROM dbo.ReferralProgramCreditRestoration r WITH(HOLDLOCK) WHERE r.TenantId=s.TenantId AND r.InvoiceID=s.InvoiceID
+  ) THEN 1 ELSE 0 END AS Restored
+  FROM dbo.ReferralProgramCreditSpend s WITH(UPDLOCK,HOLDLOCK)
+  WHERE s.TenantId=@tenant AND s.InvoiceID=@invoice;`);
  if(old.recordset.length){
   if(old.recordset.length!==1||Number(old.recordset[0].ClientID)!==clientId||units(old.recordset[0].AmountMinor)!==amountMinor)fail('CREDIT_REPLAY_CONFLICT');
+  if(Number(old.recordset[0].Restored)!==0)fail('CREDIT_INVOICE_REFUNDED');
   return {invoiceId,amountMinor,replayed:true};
  }
  const balance=await totals(tx,tenantId,clientId);
@@ -77,4 +83,50 @@ export async function spendDisposableReferralCredit(tx:Transaction,input:{tenant
   VALUES(@tenant,@invoice,@client,@amount);`);
  if(saved.rowsAffected[0]!==1)fail('CREDIT_WRITE_FAILED');
  return {invoiceId,amountMinor,replayed:false};
+}
+
+/** Disposable fixture only: call immediately before the enclosing FULL refund
+ * deletes the original paid invoice and payment. Never commit independently.
+ * Production must bind a staff session, refund authorization, audit and
+ * invoice/treasury/stock reversal before this operation is released.
+ * No partial refund, expiry changes or source-award revocation.
+ */
+export async function restoreDisposableReferralCredit(tx:Transaction,input:{tenantId:string;clientId:number;invoiceId:number;actorUserId:number}){
+ await assertDisposableReferralTransaction(tx);
+ const tenantId=parseProgramId(input.tenantId),{clientId,invoiceId,actorUserId}=input;
+ if(!id(clientId)||!id(invoiceId)||!id(actorUserId))fail('CREDIT_INVALID_INPUT');
+ // Same owner -> spend -> invoice lock sequence as the spend operation.
+ await lockOwner(tx,tenantId,clientId);
+ const q=()=>new sql.Request(tx).input('tenant',sql.UniqueIdentifier,tenantId).input('client',sql.Int,clientId).input('invoice',sql.Int,invoiceId);
+ const original=await q().query(`
+  SELECT s.AmountMinor,CASE WHEN EXISTS(
+   SELECT 1 FROM dbo.ReferralProgramCreditRestoration r WITH(UPDLOCK,HOLDLOCK)
+    WHERE r.TenantId=s.TenantId AND r.InvoiceID=s.InvoiceID
+  ) THEN 1 ELSE 0 END AS Restored
+  FROM dbo.ReferralProgramCreditSpend s WITH(UPDLOCK,HOLDLOCK)
+  WHERE s.TenantId=@tenant AND s.ClientID=@client AND s.InvoiceID=@invoice;`);
+ if(original.recordset.length!==1)fail('CREDIT_SPEND_NOT_FOUND');
+ const amountMinor=units(original.recordset[0].AmountMinor);
+ if(amountMinor<1||amountMinor>1000000000)fail('CREDIT_LEDGER_INVALID');
+ if(Number(original.recordset[0].Restored)!==0)fail('CREDIT_ALREADY_RESTORED');
+ // Do not allow restoration of another customer's invoice, an unpaid invoice,
+ // or a mismatched discount. This is not proof of actual treasury reversal.
+ const invoice=await q().input('amount',sql.BigInt,amountMinor).query(`
+  SELECT h.invID FROM dbo.TblinvServHead h WITH(UPDLOCK,HOLDLOCK)
+  JOIN dbo.Location l ON l.TenantId=@tenant AND l.LegacyBranchId=h.BranchID
+  WHERE h.invID=@invoice AND h.invType=N'مبيعات' AND h.ClientID=@client
+   AND h.GrandTotal>0 AND h.Payment>=h.GrandTotal AND ISNULL(h.PayDue,0)<=0 AND ISNULL(h.isActive,N'no')=N'no'
+   AND CONVERT(BIGINT,h.DisVal*100)=@amount
+   AND (SELECT COALESCE(SUM(p.PayValue),0) FROM dbo.TblinvServPayment p WHERE p.invID=h.invID AND p.invType=h.invType)=h.GrandTotal;`);
+ if(invoice.recordset.length!==1)fail('CREDIT_REFUND_INVOICE_REQUIRED');
+ const before=await totals(tx,tenantId,clientId);
+ if(before.spentMinor<amountMinor)fail('CREDIT_LEDGER_INVALID');
+ const inserted=await q().input('actor',sql.Int,actorUserId).query(`
+  INSERT dbo.ReferralProgramCreditRestoration(TenantId,InvoiceID,ActorUserID)
+   VALUES(@tenant,@invoice,@actor);`);
+ if(inserted.rowsAffected[0]!==1)fail('CREDIT_RESTORE_FAILED');
+ const after=await totals(tx,tenantId,clientId);
+ if(after.earnedMinor!==before.earnedMinor||after.spentMinor!==before.spentMinor-amountMinor||
+    after.availableMinor!==before.availableMinor+amountMinor)fail('CREDIT_LEDGER_INVALID');
+ return {invoiceId,restoredMinor:amountMinor,availableMinor:after.availableMinor};
 }

@@ -17,7 +17,7 @@ import {permanentReferralPreset} from '@/lib/referrals/programRules';
 import {readProgramLifecycle,changeProgramLifecycle} from '@/lib/referrals/programLifecycleRepository';
 import {recordDisposableReferralAllocation} from '@/lib/referrals/programAllocationRepository';
 import {redeemDisposableProgramVoucher} from '@/lib/referrals/programVoucherFixtureRedemption';
-import {readDisposableReferralCredit,spendDisposableReferralCredit} from '@/lib/referrals/programCreditFixtureLedger';
+import {readDisposableReferralCredit,spendDisposableReferralCredit,restoreDisposableReferralCredit} from '@/lib/referrals/programCreditFixtureLedger';
 import {priceReferralCredit} from '@/lib/referrals/programCreditPricing';
 const enabled=process.env.CI==='true'&&process.env.REFERRAL_EPHEMERAL_SQL==='1'&&process.env.DECEMBER_EPHEMERAL_SQL==='1'&&process.env.CUT_CLUB_EPHEMERAL_SQL==='1'&&process.env.CUT_CLUB_EPHEMERAL_HOST==='127.0.0.1'&&!process.env.DB_SERVER&&!process.env.CLOUD_DB_SERVER;
 const tenant='413d433e-f36b-1410-8820-009ec495c7e1',foreign='513d433e-f36b-1410-8820-009ec495c7e2';
@@ -251,6 +251,30 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    expect(await balance()).toEqual({earnedMinor:7500,spentMinor:6000,availableMinor:1500});
    expect(await row('SELECT COUNT(*) n FROM dbo.ReferralProgramCreditSpend WHERE ClientID=210')).toEqual({n:2});
    expect(await row('SELECT COUNT(*) n FROM dbo.TblinvServHead WHERE invID IN(7404,7405)')).toEqual({n:1});
+   const restore=async(tx:mssql.Transaction,id:number,forceRollback=false)=>{
+    const result=await restoreDisposableReferralCredit(tx,{...creditOwner,invoiceId:id,actorUserId:7});
+    await new mssql.Request(tx).input('id',mssql.Int,id).query("DELETE dbo.TblinvServPayment WHERE invID=@id AND invType=N'مبيعات'; DELETE dbo.TblinvServHead WHERE invID=@id AND invType=N'مبيعات';");
+    if(forceRollback)throw Error('CREDIT_REFUND_ROLLBACK');
+    return result;
+   };
+   await expect(atomic(tx=>restoreDisposableReferralCredit(tx,{tenantId:foreign,clientId:210,invoiceId:7403,actorUserId:7}))).rejects.toMatchObject({code:'CREDIT_OWNER_NOT_FOUND'});
+   await expect(atomic(tx=>restoreDisposableReferralCredit(tx,{tenantId:tenant,clientId:211,invoiceId:7403,actorUserId:7}))).rejects.toMatchObject({code:'CREDIT_SPEND_NOT_FOUND'});
+   await expect(atomic(tx=>restore(tx,7403,true))).rejects.toThrow('CREDIT_REFUND_ROLLBACK');
+   expect(await balance()).toEqual({earnedMinor:7500,spentMinor:6000,availableMinor:1500});
+   expect(await row('SELECT COUNT(*) n FROM dbo.TblinvServHead WHERE invID=7403')).toEqual({n:1});
+   expect(await row('SELECT COUNT(*) n FROM dbo.ReferralProgramCreditRestoration WHERE InvoiceID=7403')).toEqual({n:0});
+   const raceRefund=await Promise.allSettled([atomic(tx=>restore(tx,7403)),atomic(tx=>restore(tx,7403))]);
+   expect(raceRefund.filter(x=>x.status==='fulfilled')).toHaveLength(1);
+   expect((raceRefund.find(x=>x.status==='fulfilled') as PromiseFulfilledResult<{restoredMinor:number;availableMinor:number}>).value).toEqual({invoiceId:7403,restoredMinor:3000,availableMinor:4500});
+   expect((raceRefund.find(x=>x.status==='rejected') as PromiseRejectedResult).reason).toMatchObject({code:'CREDIT_ALREADY_RESTORED'});
+   expect(await balance()).toEqual({earnedMinor:7500,spentMinor:3000,availableMinor:4500});
+   expect(await row('SELECT COUNT(*) n FROM dbo.ReferralProgramCreditSpend WHERE ClientID=210')).toEqual({n:2});
+   expect(await row('SELECT ActorUserID actor FROM dbo.ReferralProgramCreditRestoration WHERE InvoiceID=7403')).toEqual({actor:7});
+   expect(await row('SELECT COUNT(*) n FROM dbo.TblinvServHead WHERE invID=7403')).toEqual({n:0});
+   await expect(atomic(tx=>spendDisposableReferralCredit(tx,{...creditOwner,invoiceId:7403,amountMinor:3000,lines:[line]}))).rejects.toMatchObject({code:'CREDIT_INVOICE_REFUNDED'});
+   expect(await atomic(tx=>spend(tx,7406,4500))).toEqual({invoiceId:7406,amountMinor:4500,replayed:false});
+   expect(await balance()).toEqual({earnedMinor:7500,spentMinor:7500,availableMinor:0});
+
 
  },30000);
  it('issues a 25% program voucher in the original ledger, redeems once and restores on audited refund path',async()=>{

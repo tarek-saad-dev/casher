@@ -156,6 +156,19 @@ allocations remain gross across source refunds per existing honored-reward
 policy; credit spend refund restoration is NOT implemented. No live POS/member
 consumer or backfill. Production migration requires fresh reviewed plan and backup.
 
+## Phase 15: full credit spend restoration fixture
+Migration 038 adds one immutable restoration per original tenant/invoice spend,
+with actor and timestamp. Amount is inherited from the original spend; no second
+balance or duplicate award. Net spent excludes restored spends, gross earning
+is unchanged. Owner lock and original-spend key prevent concurrent double refund;
+restored invoice remains tombstoned and cannot replay as a successful spend.
+Fixture validates paid invoice ownership and discount; rollback and repeat-refund
+tests append to existing SQL scenario. Only the enclosing disposable FULL refund
+transaction deletes synthetic invoice/payment rows. No actual POS audited delete,
+stock/treasury, partial refund, expiry or source-award policy activation yet.
+Prior 15a6bca exact-head CI/disposable SQL result was not available at inspection;
+new exact-head acceptance must cover both phases before further integration.
+
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;
    preserve released 023/024/031 bytes. Use additive tenant-scoped versioned
