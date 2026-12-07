@@ -97,6 +97,7 @@ export default function PosInvoicePanel({
         onRemove={onRemove}
         onRemoveMany={onRemoveMany}
         onUpdateItem={onUpdateItem}
+        editLocked={!!stagingRewardVoucher?.applied}
       />
       <Separator />
       <InvoiceSummary
@@ -106,6 +107,7 @@ export default function PosInvoicePanel({
         onDiscountPercentChange={onDiscountPercentChange}
         onDiscountValueChange={onDiscountValueChange}
         discountLocked={!!decemberCheckout?.active||!!permanentReferral?.active||!!stagingRewardVoucher?.value}
+        discountLockKind={stagingRewardVoucher?.value?'cutClub':permanentReferral?.active?'referral':'december'}
       />
       <Separator />
       {decemberCheckout?.active&&totals.grandTotal===0&&<p className="rounded-lg border p-3 text-sm font-bold">عرض ديسمبر — لا يوجد مبلغ للتحصيل</p>}

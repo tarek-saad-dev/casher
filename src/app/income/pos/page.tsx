@@ -204,7 +204,10 @@ export default function PosPage() {
   const previewCutClub=async()=>{
     if(!cutClubCanPreview||cutClubBusy||saveLockRef.current)return;
     setSaveError('');
-    if(await requestCutClubPreview())setSplitPaymentActive(false);
+    // Keep the original payment selection/allocations untouched. The applied
+    // voucher projects an empty payment list and hides collection controls;
+    // cancelling it restores the original paid or split checkout.
+    await requestCutClubPreview();
   };
   useEffect(()=>{
     let alive=true;

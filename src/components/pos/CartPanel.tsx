@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Trash2, ShoppingCart, Pencil, Check, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -11,6 +11,7 @@ import { groupCartForDisplay } from '@/lib/pos/groomPackageCart';
 
 interface CartPanelProps {
   items: CartItem[];
+  editLocked?: boolean;
   barbers: Barber[];
   onRemove: (id: string) => void;
   onRemoveMany?: (ids: string[]) => void;
@@ -19,6 +20,7 @@ interface CartPanelProps {
 
 export default function CartPanel({
   items,
+  editLocked=false,
   barbers,
   onRemove,
   onRemoveMany,
@@ -29,9 +31,13 @@ export default function CartPanel({
   const [discountMode, setDiscountMode] = useState<'value' | 'percent'>('value');
   const [discountDraft, setDiscountDraft] = useState('');
 
+  useEffect(()=>{
+    if(editLocked){setEditingId(null);setPickedBarber(null);setDiscountDraft('');}
+  },[editLocked]);
   const displayRows = groupCartForDisplay(items);
 
   function openEdit(item: CartItem) {
+    if(editLocked)return;
     setEditingId(item.id);
     setPickedBarber(barbers.find((b) => b.EmpID === item.EmpID) ?? null);
     setDiscountMode(item.Dis > 0 && item.DisVal === 0 ? 'percent' : 'value');
@@ -56,6 +62,7 @@ export default function CartPanel({
   }
 
   function confirmEdit(item: CartItem) {
+    if(editLocked)return;
     applyLineDiscount(item);
     if (pickedBarber) {
       const patch = { EmpID: pickedBarber.EmpID, EmpName: pickedBarber.EmpName };
@@ -109,7 +116,7 @@ export default function CartPanel({
             if (row.kind === 'package') {
               visualIndex += 1;
               const idx = visualIndex;
-              const isEditing = editingId === row.anchor.id;
+              const isEditing = !editLocked && editingId === row.anchor.id;
               const draftRaw = isEditing ? parseFloat(discountDraft) || 0 : null;
               const line = computeServiceLineTotals({
                 sPrice: row.anchor.SPrice,
@@ -166,7 +173,8 @@ export default function CartPanel({
                           onClick={() =>
                             editingId === row.anchor.id ? cancelEdit() : openEdit(row.anchor)
                           }
-                          title="تعديل الحلاق / الخصم"
+                          disabled={editLocked}
+                          title={editLocked?"ألغِ قسيمة CUT CLUB لتعديل الخدمة":"تعديل الحلاق / الخصم"}
                         >
                           <Pencil className="w-3.5 h-3.5" />
                         </Button>
@@ -306,7 +314,7 @@ export default function CartPanel({
             const item = row.item;
             visualIndex += 1;
             const idx = visualIndex;
-            const isEditing = editingId === item.id;
+            const isEditing = !editLocked && editingId === item.id;
             const draftRaw = isEditing ? parseFloat(discountDraft) || 0 : null;
             const line = computeServiceLineTotals({
               sPrice: item.SPrice,
@@ -348,7 +356,8 @@ export default function CartPanel({
                       size="icon"
                       className="h-7 w-7 opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-foreground transition-opacity"
                       onClick={() => (editingId === item.id ? cancelEdit() : openEdit(item))}
-                      title="تعديل الحلاق / الخصم"
+                      disabled={editLocked}
+                          title={editLocked?"ألغِ قسيمة CUT CLUB لتعديل الخدمة":"تعديل الحلاق / الخصم"}
                     >
                       <Pencil className="w-3.5 h-3.5" />
                     </Button>
@@ -364,7 +373,7 @@ export default function CartPanel({
                   </div>
                 </div>
 
-                {editingId === item.id && (
+                {isEditing && (
                   <div className="border-t border-border bg-muted/30 p-2.5 space-y-2">
                     <p className="text-xs text-muted-foreground font-medium">اختر الحلاق:</p>
                     <div className="flex flex-wrap gap-1.5">
