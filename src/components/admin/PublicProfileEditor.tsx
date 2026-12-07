@@ -94,7 +94,7 @@ export default function PublicProfileEditor({ branchId, empId }: { branchId: num
     try {
       const response = await fetch(endpoint,{ method:'PATCH',credentials:'same-origin',
         headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({action,expectedRevision:revision,...(action==='draft'?{profile}:{})}) });
+        body:JSON.stringify({action,expectedRevision:revision,...(action==='draft'?{profile}:action==='publish'?{reviewed:confirmed}:{})}) });
       const data=await response.json();
       if (!response.ok || !data.ok) throw new Error(data.error || 'تعذر الحفظ');
       setRevision(data.revision);setPublished(data.published===true);
