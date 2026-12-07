@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useParams, usePathname, useRouter } from 'next/navigation';
 import { ArrowRight, Loader2, Save } from 'lucide-react';
 import PageHeader from '@/components/shared/PageHeader';
+import PublicProfileEditor from '@/components/admin/PublicProfileEditor';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -45,6 +46,7 @@ export default function AdminBranchDetailPage() {
   const [switching, setSwitching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [profileOpen, setProfileOpen] = useState(false);
 
   const [form, setForm] = useState({
     address: '',
@@ -326,6 +328,11 @@ export default function AdminBranchDetailPage() {
           حفظ التعديلات
         </Button>
       </form>
+
+      <div className="mt-6 space-y-3">
+        {!profileOpen && <Button type="button" variant="outline" onClick={() => setProfileOpen(true)}>إدارة بيانات الفرع على الموقع (SEO)</Button>}
+        {profileOpen && <PublicProfileEditor key={branch.branchId} branchId={branch.branchId} />}
+      </div>
 
       <div className="mt-6 grid gap-2 sm:grid-cols-2">
         <Link
