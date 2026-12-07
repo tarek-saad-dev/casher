@@ -323,6 +323,19 @@ caller yet, no frontend publication, financial activation or schema change.
 Legacy store purchase and POS inventory use need independent atomic settlement
 and ownership review before any coin spending release.
 
+## Phase 26B: disposable SQL monthly challenge read model
+Read the latest administrative lifecycle and exact immutable draft for an
+owned client/program, aggregate current business-month allocation evidence
+using the existing program/owner/month index, and feed the shared projection.
+Count original gross allocations, not available promotional balance. Validate
+claim linkage and reject mixed-version/unit months rather than restarting
+tiers. Phase and reversed-claim count are separate from progress; no checkout
+promise. Existing disposable SQL scenario asserts 0/20/45/75 EGP progress,
+same-request replay, cross-owner/tenant denial, Cairo month rollover and
+unchanged gross progress after spending all credit. Explicit fixture clock
+only selects the period, not a historical lifecycle snapshot. No public API,
+new migration, new dependency or live data read. Exact-head acceptance pending.
+
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;
    preserve released 023/024/031 bytes. Use additive tenant-scoped versioned

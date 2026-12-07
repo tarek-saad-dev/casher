@@ -23,6 +23,7 @@ import {readDisposableCustomerSegments} from '@/lib/referrals/programSegmentFixt
 import {previewDisposableReferralProgram} from '@/lib/referrals/programSelectionFixtureRepository';
 import {executeDisposableDynamicReferralSale,disposableReferralQuote} from '@/lib/referrals/programSaleFixtureTransaction';
 import {selectReferralProgram} from '@/lib/referrals/programRules';
+import {readDisposableMonthlyChallenge} from '@/lib/referrals/programChallengeReadFixture';
 const enabled=process.env.CI==='true'&&process.env.REFERRAL_EPHEMERAL_SQL==='1'&&process.env.DECEMBER_EPHEMERAL_SQL==='1'&&process.env.CUT_CLUB_EPHEMERAL_SQL==='1'&&process.env.CUT_CLUB_EPHEMERAL_HOST==='127.0.0.1'&&!process.env.DB_SERVER&&!process.env.CLOUD_DB_SERVER;
 const tenant='413d433e-f36b-1410-8820-009ec495c7e1',foreign='513d433e-f36b-1410-8820-009ec495c7e2';
 async function atomic<T>(fn:(tx:mssql.Transaction)=>Promise<T>){const tx=new mssql.Transaction(pool!);await tx.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);try{const v=await fn(tx);await tx.commit();return v;}catch(e){await tx.rollback().catch(()=>null);throw e;}}
@@ -208,16 +209,24 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
     return Number(r.recordset[0].ClaimID);
    };
    const allocate=(tx:mssql.Transaction,claimId:number)=>recordDisposableReferralAllocation(tx,{tenantId:tenant,programId:saved.programId,claimId,lines:[line]});
+   const challengeInput={tenantId:tenant,clientId:210,programId:saved.programId,asOfUtc:'2026-12-15T12:00:00Z'};
+   const challenge=(override:Partial<typeof challengeInput>={})=>atomic(tx=>readDisposableMonthlyChallenge(tx,{...challengeInput,...override}));
+   expect(await challenge()).toMatchObject({phase:'IN_WINDOW',qualifyingCount:0,grossAwarded:0,financiallyEnabled:false,next:{remainingReferrals:1,additional:2000}});
+   await expect(challenge({tenantId:foreign})).rejects.toMatchObject({code:'CHALLENGE_NOT_FOUND'});
+   await expect(challenge({clientId:999999})).rejects.toMatchObject({code:'CHALLENGE_NOT_FOUND'});
    const claim1=await atomic(tx=>make(tx,211,1));
    expect(await row('SELECT GrandTotal total,Dis pct FROM dbo.TblinvServHead WHERE invID=7311')).toEqual({total:140,pct:30});
    await expect(atomic(tx=>recordDisposableReferralAllocation(tx,{tenantId:tenant,programId:saved.programId,claimId:claim1,lines:[{...line,qty:2}]}))).rejects.toMatchObject({code:'ALLOCATION_PRICE_MISMATCH'});
    await expect(atomic(tx=>recordDisposableReferralAllocation(tx,{tenantId:tenant,programId:saved.programId,claimId:claim1,lines:[{...line,sPrice:1}]}))).rejects.toMatchObject({code:'REFERRAL_DISCOUNT_CONFLICT'});
    expect(await atomic(tx=>allocate(tx,claim1))).toMatchObject({awardUnits:2000,replayed:false,monthKey:'2026-12'});
    expect(await atomic(tx=>allocate(tx,claim1))).toMatchObject({awardUnits:2000,replayed:true});
+   expect(await challenge()).toMatchObject({qualifyingCount:1,grossAwarded:2000,next:{remainingReferrals:1,additional:2500}});
+   expect(await challenge({clientId:211})).toMatchObject({qualifyingCount:0,grossAwarded:0});
    await expect(atomic(async tx=>{const id=await make(tx,215,1);await allocate(tx,id);throw Error('FORCED_ALLOCATION_ROLLBACK');})).rejects.toThrow('FORCED_ALLOCATION_ROLLBACK');
    expect(await row('SELECT COUNT(*) n FROM dbo.TblReferralVisitClaim WHERE ReferredClientID=215')).toEqual({n:0});
    const claim2=await atomic(tx=>make(tx,212,1));
    expect(await atomic(tx=>allocate(tx,claim2))).toMatchObject({awardUnits:2500,replayed:false});
+   expect(await challenge()).toMatchObject({qualifyingCount:2,grossAwarded:4500,next:{remainingReferrals:1,additional:3000}});
    const claim3=await atomic(tx=>make(tx,213,1)),claim4=await atomic(tx=>make(tx,214,2));
    const race=await Promise.allSettled([atomic(tx=>allocate(tx,claim3)),atomic(tx=>allocate(tx,claim4))]);
    expect(race.filter(x=>x.status==='fulfilled')).toHaveLength(1);
@@ -225,6 +234,8 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    expect((race.find(x=>x.status==='rejected') as PromiseRejectedResult).reason).toMatchObject({code:'PROGRAM_CLAIM_LIMIT'});
    const stored=(await pool!.request().input('program',mssql.UniqueIdentifier,saved.programId).query('SELECT COUNT(*) n,SUM(AwardUnits) units FROM dbo.ReferralProgramAllocation WHERE ProgramId=@program')).recordset[0];
    expect(Number(stored.n)).toBe(3);expect(Number(stored.units)).toBe(7500);
+   expect(await challenge()).toMatchObject({qualifyingCount:3,grossAwarded:7500,complete:true,next:null});
+   expect(await challenge({asOfUtc:'2026-12-31T22:00:00Z'})).toMatchObject({monthKey:'2027-01',qualifyingCount:0,grossAwarded:0});
    expect(await row('SELECT COUNT(*) n FROM dbo.TblReferralDiscountVoucher WHERE ReferrerClientID=210')).toEqual({n:0});
    // The earned 75 EGP above is the sole credit source, not a cached balance.
    const creditOwner={tenantId:tenant,clientId:210};
@@ -283,6 +294,8 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    await expect(atomic(tx=>spendDisposableReferralCredit(tx,{...creditOwner,invoiceId:7403,amountMinor:3000,lines:[line]}))).rejects.toMatchObject({code:'CREDIT_INVOICE_REFUNDED'});
    expect(await atomic(tx=>spend(tx,7406,4500))).toEqual({invoiceId:7406,amountMinor:4500,replayed:false});
    expect(await balance()).toEqual({earnedMinor:7500,spentMinor:7500,availableMinor:0});
+   // Spending promotional credit must not reset or reduce earned challenge progress.
+   expect(await challenge()).toMatchObject({qualifyingCount:3,grossAwarded:7500,complete:true,next:null});
 
 
  },30000);
