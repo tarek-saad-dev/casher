@@ -28,6 +28,7 @@ import { customerEducationOccupationProfileMigration } from './025-customer-educ
 import { cutOfferOperationsMigration } from './029-cut-offer-operations';
 import { cutEducationCatalogMigration } from './028-cut-education-catalog';
 import { cutOfferCampaignMigration } from './027-cut-offer-campaign';
+import { cutClubMemberModerationMigration } from './030-cut-club-member-moderation';
 import { posSaleInvoiceHistoryMigration } from './031-pos-sale-invoice-history';
 import { drvoModuleRequiredMigrationsFromManifest } from '../../../src/platform/drvo/moduleManifest';
 
@@ -62,6 +63,7 @@ export const DRVO_MIGRATIONS: DrvoMigrationDefinition[] = [
   cutOfferCampaignMigration,
   cutEducationCatalogMigration,
   cutOfferOperationsMigration,
+  cutClubMemberModerationMigration,
   posSaleInvoiceHistoryMigration,
 ];
 
@@ -98,15 +100,12 @@ export function assertDrvoMigrationManifestValid(): void {
       }
     }
   }
-  // ID 30 belongs to the separately released CUT CLUB member moderation track.
-  // Reserve it until that track is integrated; never reuse its ledger identity.
-  const reservedMigrationIds = new Set([30]);
+  // Both reserved identities are now present; existing checksums remain unchanged.
   let expected = 1;
   for (let i = 0; i < DRVO_MIGRATIONS.length; i++) {
     const actual = DRVO_MIGRATIONS[i]!.migrationId;
-    while (expected < actual && reservedMigrationIds.has(expected)) expected++;
     if (actual !== expected) {
-      throw new Error(`DRVO migration ids must be contiguous except reserved ID 30 (gap at index ${i})`);
+      throw new Error(`DRVO migration ids must be contiguous (gap at index ${i})`);
     }
     expected++;
   }

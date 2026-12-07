@@ -18,7 +18,7 @@ describe('DRVO migration manifest', () => {
   it('has valid ordering, unique ids/keys, and resolvable dependencies', () => {
     expect(() => assertDrvoMigrationManifestValid()).not.toThrow();
     expect(DRVO_MIGRATIONS.map((m) => m.migrationId)).toEqual([
-      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 31,
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
     ]);
     expect(DRVO_MIGRATIONS.map((m) => m.migrationKey)).toContain('tenant-brand-profile');
     expect(DRVO_MIGRATIONS.map((m) => m.migrationKey)).toContain('employee-late-deduction');
@@ -77,7 +77,9 @@ describe('DRVO migration manifest', () => {
     expect(invoiceHistory.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/031-pos-sale-invoice-history/schema.sql')));
     expect(invoiceHistory.dependencies).toContain('pos-sale-idempotency');
     expect(invoiceHistory.migrationId).toBe(31);
-    expect(DRVO_MIGRATIONS.some(m=>m.migrationId===30)).toBe(false);
+    const moderation=DRVO_MIGRATIONS.find(m=>m.migrationKey==='cut-club-member-moderation')!;
+    expect(moderation.migrationId).toBe(30);
+    expect(moderation.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/030-cut-club-member-moderation/schema.sql')));
     const memberWallet=DRVO_MIGRATIONS.find((m)=>m.migrationKey==='cut-club-member-wallet-auth')!;
     expect(memberWallet.checksum).toBe(
       checksumFile(path.join(process.cwd(),'db/drvo-migrations/026-cut-club-member-wallet/schema.sql')),
