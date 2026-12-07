@@ -189,9 +189,9 @@ async function main(): Promise<void> {
 
     type SaleSpec = { clientId: number; writer: 'legacy' | 'extracted';
       discount: 'none' | 'first' | 'reward'; code?: string; voucherId?: number;
-      split?: boolean;dynamicQuote?:ReturnType<typeof disposableReferralQuote> };
+      split?: boolean;dynamicQuote?:ReturnType<typeof disposableReferralQuote>;voucherBps?:number };
     async function paidSale(spec: SaleSpec) {
-      const computed = spec.dynamicQuote?priceReferralAtBasisPoints([{sPrice:price,qty:1,bonus:0}],{},spec.dynamicQuote.friendDiscountBps):pricing(spec.discount);
+      const computed = spec.voucherBps!==undefined?priceReferralAtBasisPoints([{sPrice:price,qty:1,bonus:0}],{},spec.voucherBps):spec.dynamicQuote?priceReferralAtBasisPoints([{sPrice:price,qty:1,bonus:0}],{},spec.dynamicQuote.friendDiscountBps):pricing(spec.discount);
       const amount = computed.grandTotal;
       const half = Math.round((amount / 2) * 100) / 100;
       const paymentAllocations = spec.split
@@ -204,7 +204,7 @@ async function main(): Promise<void> {
           dis: 0, disVal: 0, notes: marker }],
         paymentAllocations, referralCode: spec.code ?? null,
         referralVoucherId: spec.voucherId ?? null,
-        ...(spec.dynamicQuote?{dynamicReferralQuote:spec.dynamicQuote}:{}),
+        ...(spec.dynamicQuote?{dynamicReferralQuote:spec.dynamicQuote}:spec.voucherBps!==undefined?{dynamicReferralQuote:{kind:'VOUCHER_REDEMPTION',discountBps:spec.voucherBps}}:{}),
       };
       const rawRequestId = randomUUID();
       const intent = createSaleIdempotencyIntent({
@@ -385,7 +385,7 @@ async function main(): Promise<void> {
       const dynamicQuote=disposableReferralQuote(selection);
       const inv=await paidSale({clientId:invitee,writer,discount:'first',code,dynamicQuote,split:writer==='extracted'&&splitReady});
       const evidence=await new sql.Request(localTx).input('tenant',sql.UniqueIdentifier,tenantId).input('program',sql.UniqueIdentifier,dynamicProgram).input('inv',sql.Int,inv).query(`
-       SELECT a.AwardUnits,a.ProgramVersion,a.LifecycleRevision,v.DiscountPercent,h.Dis,h.GrandTotal
+       SELECT a.AwardUnits,a.ProgramVersion,a.LifecycleRevision,v.VoucherID,v.DiscountPercent,h.Dis,h.GrandTotal
        FROM dbo.ReferralProgramAllocation a JOIN dbo.TblReferralDiscountVoucher v ON v.TenantId=a.TenantId AND v.AllocationClaimID=a.ClaimID
        JOIN dbo.TblinvServHead h ON h.invID=a.InvoiceID AND h.invType=N'مبيعات'
        WHERE a.TenantId=@tenant AND a.ProgramId=@program AND a.InvoiceID=@inv AND v.Status=N'ACTIVE';`);
@@ -393,7 +393,21 @@ async function main(): Promise<void> {
       check(evidence.recordset.length===1&&Number(ev.AwardUnits)===2500&&Number(ev.DiscountPercent)===25&&Number(ev.Dis)===35&&
        Math.round(Number(ev.GrandTotal)*100)===dynamicQuote.grandTotalMinor&&Number(ev.ProgramVersion)===1&&Number(ev.LifecycleRevision)===1,
        writer+' actual writer creates exact 35% sale and one 25% reward');
+      const dynamicVoucherId=Number(ev.VoucherID);
       await fullRefund(inv);
+      // The earned voucher survives its source refund and retains its original 25%.
+      const redemption=await paidSale({clientId:referrer,writer,discount:'reward',voucherId:dynamicVoucherId,voucherBps:2500,split:writer==='legacy'&&splitReady});
+      const state=async()=> (await new sql.Request(localTx).input('tenant',sql.UniqueIdentifier,tenantId).input('voucher',sql.BigInt,dynamicVoucherId).query(`
+        SELECT v.Status,v.UsedInvID,v.DiscountPercent,c.Status AS ClaimStatus
+        FROM dbo.TblReferralDiscountVoucher v JOIN dbo.TblReferralVisitClaim c ON c.TenantId=v.TenantId AND c.ClaimID=v.ClaimID
+        WHERE v.TenantId=@tenant AND v.VoucherID=@voucher;`)).recordset[0];
+      const used=await state();
+      check(used?.Status==='USED'&&Number(used.UsedInvID)===redemption&&Number(used.DiscountPercent)===25&&used.ClaimStatus==='REVERSED',
+        writer+' uses original 25% voucher after source refund');
+      await fullRefund(redemption);
+      const returned=await state();
+      check(returned?.Status==='ACTIVE'&&returned.UsedInvID==null&&Number(returned.DiscountPercent)===25,
+        writer+' restores same 25% voucher after redemption refund');
     }
     await fullRefund(source);
 

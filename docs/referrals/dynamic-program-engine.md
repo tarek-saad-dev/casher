@@ -253,6 +253,20 @@ dynamic quotes; no live activation, no claim that staging is passed. Coin/credit
 writes remain fixture only; actual stock and cash accounting and concurrency
 need exact-head staging verification. No new migration/dependency.
 
+## Phase 22: actual writer rollback-only variable voucher redemption
+Exact fd8c6c0 CI and disposable SQL passed; full staging still pending. Reuse
+existing allocation-linked voucher lookup and paid invoice reconciliation.
+Both actual writer cores can reserve an active owned voucher at its original
+basis-point value before invoice writes, compare quote and canonical price,
+validate tenant payments, and consume exactly the original voucher after paid
+invoice reconciliation. The same enrolled rollback-only transaction gate and
+redemption feature flag apply. Existing refund workflow preserves issued voucher
+on source refund and restores the same row on redemption refund. Staging runner
+adds 25% redemption/restoration on both writer paths after source refund. Unit
+regression covers shared preparation/finalization and forged totals. HTTP sales
+still reject dynamic quotes; member wallet and live spend remain unintegrated.
+No new migration/dependency. New exact-head CI/staging results required.
+
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;
    preserve released 023/024/031 bytes. Use additive tenant-scoped versioned

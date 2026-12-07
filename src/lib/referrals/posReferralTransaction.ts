@@ -5,6 +5,7 @@ import type { InvoiceItemsTotals } from '@/lib/sales/service-line-totals';
 import {hasUnsupportedDynamicQuote} from './dynamicPosPreviewContract';
 import {prepareRollbackWriterReferral,finalizeRollbackWriterReferral,type RollbackWriterReservation} from './programWriterRollbackTransaction';
 import {assertRollbackReferralWriterTransaction} from './programWriterRollbackGuard';
+import {prepareRollbackProgramVoucher,finalizeRollbackProgramVoucher,type RollbackVoucherReservation} from './programVoucherFixtureRedemption';
 import { ReferralCheckoutError, priceFirstVisitReferral, priceReferralRewardVoucher } from './referralCheckoutPolicy';
 import { prepareReferralSaleTransaction, finalizeReferralSaleTransaction, type ReferralSalePreparation } from './referralSaleTransaction.service';
 
@@ -27,7 +28,7 @@ type Input = PosReferralSaleFields & {
 };
 const conflict=()=>new ReferralCheckoutError('REFERRAL_DISCOUNT_CONFLICT','خصم الإحالة لا يجتمع مع أي عرض أو خصم آخر');
 
-type PosPreparation=ReferralSalePreparation&{dynamicReservation?:RollbackWriterReservation};
+type PosPreparation=ReferralSalePreparation&{dynamicReservation?:RollbackWriterReservation;dynamicVoucherReservation?:RollbackVoucherReservation};
 /** Shared by both authoritative sale writers; no independent transaction. */
 export async function preparePosReferral(tx:Transaction,input:Input):Promise<PosPreparation|null>{
   const dynamic=hasUnsupportedDynamicQuote(input);
@@ -39,12 +40,19 @@ export async function preparePosReferral(tx:Transaction,input:Input):Promise<Pos
     const lines=input.items.map(i=>({sPrice:i.sPrice,qty:i.qty,bonus:i.bonus,discountPercent:i.dis,discountValue:i.disVal}));
     let expected:InvoiceItemsTotals;
     if(dynamic){
-      if(!input.tenantId||!input.clientId||!input.branchId||!input.referralCode||input.referralVoucherId!=null)throw conflict();
+      if(!input.tenantId||!input.clientId||!input.branchId||(!input.referralCode&&input.referralVoucherId==null))throw conflict();
       const base=await prepareReferralSaleTransaction(tx,{tenantId:input.tenantId,clientId:input.clientId,items:input.items});
       if(!base||base.reservation||base.voucherReservation)throw conflict();
-      const result=await prepareRollbackWriterReferral(tx,{tenantId:input.tenantId,clientId:input.clientId,branchId:input.branchId,
-        code:input.referralCode,lines:input.items.map((i,index)=>({...lines[index],proId:i.proId}))},input.dynamicReferralQuote);
-      dynamicPrep={...base,dynamicReservation:result.reservation};expected=result.pricing;
+      const cart={tenantId:input.tenantId,clientId:input.clientId,branchId:input.branchId,
+        lines:input.items.map((i,index)=>({...lines[index],proId:i.proId}))};
+      if(input.referralVoucherId!=null){
+        const result=await prepareRollbackProgramVoucher(tx,{...cart,voucherId:input.referralVoucherId},input.dynamicReferralQuote);
+        dynamicPrep={...base,dynamicVoucherReservation:result.reservation};expected=result.pricing;
+      }else{
+        if(!input.referralCode)throw conflict();
+        const result=await prepareRollbackWriterReferral(tx,{...cart,code:input.referralCode},input.dynamicReferralQuote);
+        dynamicPrep={...base,dynamicReservation:result.reservation};expected=result.pricing;
+      }
     }else expected=input.referralCode!=null?priceFirstVisitReferral(lines,{}):priceReferralRewardVoucher(lines,{});
     const actual=input.computed;
     if(actual.headerDiscountPercent!==expected.headerDiscountPercent||actual.headerDiscountValue!==expected.headerDiscountValue||
@@ -72,6 +80,11 @@ export async function preparePosReferral(tx:Transaction,input:Input):Promise<Pos
   return prep;
 }
 export async function finalizePosReferral(tx:Transaction,prep:PosPreparation|null,invoice:{invID:number;invType:string;expectedGrandTotal:number}){
+  if(prep?.dynamicVoucherReservation){
+    await finalizeRollbackProgramVoucher(tx,prep.dynamicVoucherReservation,invoice);
+    await finalizeReferralSaleTransaction(tx,{tenantId:prep.tenantId,clientId:prep.clientId,reservation:null},invoice);
+    return;
+  }
   if(prep?.dynamicReservation){
     await finalizeRollbackWriterReferral(tx,prep.dynamicReservation,invoice);
     await finalizeReferralSaleTransaction(tx,{tenantId:prep.tenantId,clientId:prep.clientId,reservation:null},invoice);
