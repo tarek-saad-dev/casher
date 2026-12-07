@@ -312,6 +312,17 @@ Coin spend/store entitlement, tier recalculation, concurrent loyalty writers,
 commercial source refund/clawback policy and live financial/HTTP acceptance
 remain release blockers. No production activation. Exact candidate tests pending.
 
+## Phase 26A: read-only monthly challenge presentation contract
+A shared projection now maps an immutable monthly rule and deduplicated gross
+allocation progress into reached milestones, next required referrals, incremental
+reward, and completion. It preserves reward unit (coins versus minor EGP),
+validates tenant, owner, version, business month and ledger consistency, and
+never advertises checkout availability. Tests cover tier increments, nonconsecutive
+tiers, completion, cross-owner and stale-month denial. No database or HTTP
+caller yet, no frontend publication, financial activation or schema change.
+Legacy store purchase and POS inventory use need independent atomic settlement
+and ownership review before any coin spending release.
+
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;
    preserve released 023/024/031 bytes. Use additive tenant-scoped versioned
