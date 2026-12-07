@@ -329,10 +329,12 @@ export default function AdminBranchDetailPage() {
         </Button>
       </form>
 
+      {process.env.NEXT_PUBLIC_PUBLIC_PROFILES_ADMIN_ENABLED === 'true' && (
       <div className="mt-6 space-y-3">
         {!profileOpen && <Button type="button" variant="outline" onClick={() => setProfileOpen(true)}>إدارة بيانات الفرع على الموقع (SEO)</Button>}
         {profileOpen && <PublicProfileEditor key={branch.branchId} branchId={branch.branchId} />}
       </div>
+      )}
 
       <div className="mt-6 grid gap-2 sm:grid-cols-2">
         <Link
