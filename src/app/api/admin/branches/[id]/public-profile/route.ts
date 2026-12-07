@@ -117,10 +117,9 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
     if (!result.ok) {
       if (result.code === 'not_found') return notFound();
       if (result.code === 'conflict') return error('CONFLICT', 409, 'تم تعديل البيانات. أعد تحميلها قبل الحفظ.');
-      return reply({ ok: false, code: 'INVALID_PROFILE', field: result.field, error: 'راجع البيانات المدخلة' }, 400);
+      return reply({ ok: false, code: 'INVALID_PROFILE', field: result.field, error: result.field === 'emptyProfile' ? 'أضف بيانات مفيدة قبل اعتماد الملف للنشر' : 'راجع البيانات المدخلة' }, 400);
     }
-    // Public readers are not wired in this slice. Cache invalidation belongs to
-    // that integration before any public profile can be served.
+    // Public SEO enrichment reads live outside the legacy booking caches.
     return reply(result);
   } catch (err) { return handleFailure(err); }
 }
