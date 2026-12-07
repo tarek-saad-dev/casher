@@ -5,7 +5,7 @@ import AttendancePanel from '@/components/hr/AttendancePanel';
 
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams('date=2026-12-06') }));
 vi.mock('@/components/manager/ManagerClosingHistory', () => ({ default: () => null }));
-vi.mock('@/components/operations/TemporaryBranchTransferModal', () => ({ default: () => null }));
+vi.mock('@/components/operations/TemporaryBranchTransferModal', () => ({ TemporaryBranchTransferModal: () => null }));
 vi.mock('@/components/hr/AttendanceBreaksDialog', () => ({ default: () => null }));
 
 const row = {
