@@ -40,7 +40,7 @@ export default function TreasuryFiltersBar({ value, onFilterChange, currentDay, 
   const currentShifts = shiftResult?.scope === shiftScope ? shiftResult : null;
   const shifts = currentShifts?.items ?? [];
   const loadingShifts = !!value.newDay && !currentShifts;
-  const optionsError = (!optionsPending && (optionStatus.daysError || optionStatus.usersError)) || currentShifts?.error;
+  const optionsError = (!optionsPending && (optionStatus?.daysError || optionStatus?.usersError)) || currentShifts?.error;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -106,7 +106,7 @@ export default function TreasuryFiltersBar({ value, onFilterChange, currentDay, 
       <div className="mb-4 flex flex-wrap gap-2">
         <button type="button" onClick={() => selectCurrent(false)} disabled={!currentDay} className={actionClass}><Calendar className="size-4" aria-hidden="true" /> اليوم الحالي</button>
         <button type="button" onClick={() => selectCurrent(true)} disabled={!currentDay || !currentShift} className={actionClass}><Clock className="size-4" aria-hidden="true" /> الوردية الحالية</button>
-        <button type="button" onClick={() => selectCurrent(false)} disabled={!currentDay} className={actionClass}><RefreshCw className="size-4" aria-hidden="true" /> إعادة تعيين</button>
+        <button type="button" onClick={() => onFilterChange({ newDay: null, dateFrom: null, dateTo: null, shiftMoveId: null, userId: null })} className={actionClass}><RefreshCw className="size-4" aria-hidden="true" /> مسح الفلاتر</button>
       </div>
       <p className="mb-3 text-xs text-muted-foreground">اختر يوم عمل أو نطاقًا زمنيًا. اختيار نطاق بالتاريخ يلغي اختيار اليوم والوردية.</p>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
