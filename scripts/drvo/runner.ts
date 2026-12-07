@@ -16,6 +16,7 @@ import type {
 } from './types';
 import { PRODUCTION_DB, STAGING_DB } from './types';
 import { isAcceptedChecksum } from './checksum';
+import { getDrvoMigrationIdentityConflicts } from './migration-control';
 
 export type RunDrvoMigrationsOptions = {
   allowProduction: boolean;
@@ -89,20 +90,9 @@ export async function runDrvoMigrationsCore(args: {
 
   const appliedRows = await registry.list();
   const appliedByKey = new Map(appliedRows.map((r) => [r.MigrationKey, r]));
-  const appliedById = new Map(appliedRows.map((r) => [r.MigrationId, r]));
-
-  // Fail before any migration apply/baseline if a parallel release has
-  // reserved an identity in the live ledger. Never rewrite history.
-  for (const migration of migrations) {
-    const byId = appliedById.get(migration.migrationId);
-    const byKey = appliedByKey.get(migration.migrationKey);
-    if (byId && byId.MigrationKey !== migration.migrationKey) {
-      throw new Error(`DRVO migration ID collision: ${migration.migrationId} belongs to ${byId.MigrationKey}, not ${migration.migrationKey}.`);
-    }
-    if (byKey && byKey.MigrationId !== migration.migrationId) {
-      throw new Error(`DRVO migration ID mismatch for ${migration.migrationKey}: applied=${byKey.MigrationId} current=${migration.migrationId}.`);
-    }
-  }
+  // The same identity checks run in read-only PLAN and before candidate DDL.
+  const identityConflicts = getDrvoMigrationIdentityConflicts(migrations, appliedRows);
+  if (identityConflicts.length) throw new Error(identityConflicts.join('; '));
 
   const report: DrvoMigrationRunReport = {
     database,
