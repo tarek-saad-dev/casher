@@ -44,6 +44,7 @@ async function main(): Promise<void> {
     DECEMBER_EXAM_PRODUCTION_CHECKOUT_ENABLED:'false',
     DECEMBER_EXAM_STAGING_REFERRAL_ENABLED:'false',
     DECEMBER_EXAM_PRODUCTION_REFERRAL_ENABLED:'false',
+    DRVO_DYNAMIC_REFERRAL_ROLLBACK_TEST:'1',
     POS_REFERRAL_CHECKOUT_ENABLED: 'true',
     POS_REFERRAL_REDEEM_ENABLED: 'true',
     POS_REFERRAL_REVERSAL_ENABLED: 'true',
@@ -66,6 +67,11 @@ async function main(): Promise<void> {
   const { reverseReferralInvoiceOnFullRefund } =
     await import('../../src/lib/referrals/referralInvoiceRefund.service');
   const { reserveSaleRequest, completeSaleRequest, createSaleIdempotencyIntent } = await import('../../src/lib/sales/saleRequestIdempotency.service');
+  const {enrollRollbackReferralWriterTransaction}=await import('../../src/lib/referrals/programWriterRollbackGuard');
+  const {readReferralProgramSelection}=await import('../../src/lib/referrals/programSelectionFixtureRepository');
+  const {disposableReferralQuote}=await import('../../src/lib/referrals/programSaleFixtureTransaction');
+  const {permanentReferralPreset}=await import('../../src/lib/referrals/programRules');
+  const {priceReferralAtBasisPoints}=await import('../../src/lib/referrals/referralCheckoutPolicy');
   const { deleteSale } = await import('../../src/apps/pos/public');
 
   const db = await getPool();
@@ -152,6 +158,7 @@ async function main(): Promise<void> {
     tx = new sql.Transaction(db);
     await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
     const localTx = tx;
+    await enrollRollbackReferralWriterTransaction(localTx);
     const marker = 'CUT248-' + randomUUID().slice(0, 8);
     async function newTestClient(suffix: string): Promise<number> {
       const created = await new sql.Request(localTx)
@@ -182,9 +189,9 @@ async function main(): Promise<void> {
 
     type SaleSpec = { clientId: number; writer: 'legacy' | 'extracted';
       discount: 'none' | 'first' | 'reward'; code?: string; voucherId?: number;
-      split?: boolean };
+      split?: boolean;dynamicQuote?:ReturnType<typeof disposableReferralQuote> };
     async function paidSale(spec: SaleSpec) {
-      const computed = pricing(spec.discount);
+      const computed = spec.dynamicQuote?priceReferralAtBasisPoints([{sPrice:price,qty:1,bonus:0}],{},spec.dynamicQuote.friendDiscountBps):pricing(spec.discount);
       const amount = computed.grandTotal;
       const half = Math.round((amount / 2) * 100) / 100;
       const paymentAllocations = spec.split
@@ -197,6 +204,7 @@ async function main(): Promise<void> {
           dis: 0, disVal: 0, notes: marker }],
         paymentAllocations, referralCode: spec.code ?? null,
         referralVoucherId: spec.voucherId ?? null,
+        ...(spec.dynamicQuote?{dynamicReferralQuote:spec.dynamicQuote}:{}),
       };
       const rawRequestId = randomUUID();
       const intent = createSaleIdempotencyIntent({
@@ -359,6 +367,34 @@ async function main(): Promise<void> {
     check(restored.recordset[0]?.Status === 'ACTIVE' &&
       restored.recordset[0]?.UsedInvID == null,
       'refund redeemed sale restores same voucher exactly once');
+    const dynamicProgram=randomUUID();
+    const {tenantId:ignoredTenant,programId:ignoredProgram,version:ignoredVersion,enabled:ignoredEnabled,...rules}=permanentReferralPreset(tenantId);
+    const dynamicRules={...rules,priority:100000,branchIds:[branchId],serviceIds:[proId],referrerSegments:['PAID_CUSTOMER'],
+      inviteeSegments:['NO_PAID_VISITS'],friendDiscountBps:3500,reward:{kind:'PER_REFERRAL',unit:'VOUCHER_BPS',amount:2500}};
+    await new sql.Request(localTx).input('tenant',sql.UniqueIdentifier,tenantId).input('program',sql.UniqueIdentifier,dynamicProgram)
+      .input('actor',sql.Int,userId).input('rules',sql.NVarChar(sql.MAX),JSON.stringify(dynamicRules)).query(`
+      INSERT dbo.ReferralProgramDraftVersion(TenantId,ProgramId,Version,Name,RulesJson,CreatedByUserId)
+       VALUES(@tenant,@program,1,N'CUT248 rollback dynamic',@rules,@actor);
+      INSERT dbo.ReferralProgramLifecycleEvent(TenantId,ProgramId,Revision,ProgramVersion,Action,State,ActorUserId)
+       VALUES(@tenant,@program,1,1,N'APPROVE',N'APPROVED',@actor);`);
+    for(const writer of ['legacy','extracted'] as const){
+      const invitee=await newTestClient('dynamic-'+writer);
+      const selection=await readReferralProgramSelection(localTx,{tenantId,clientId:invitee,branchId,code,
+       lines:[{proId,sPrice:price,qty:1,bonus:0}]});
+      check(selection.kind==='MATCH'&&selection.programId===dynamicProgram,'dynamic rollback program selected from actual paid facts');
+      const dynamicQuote=disposableReferralQuote(selection);
+      const inv=await paidSale({clientId:invitee,writer,discount:'first',code,dynamicQuote,split:writer==='extracted'&&splitReady});
+      const evidence=await new sql.Request(localTx).input('tenant',sql.UniqueIdentifier,tenantId).input('program',sql.UniqueIdentifier,dynamicProgram).input('inv',sql.Int,inv).query(`
+       SELECT a.AwardUnits,a.ProgramVersion,a.LifecycleRevision,v.DiscountPercent,h.Dis,h.GrandTotal
+       FROM dbo.ReferralProgramAllocation a JOIN dbo.TblReferralDiscountVoucher v ON v.TenantId=a.TenantId AND v.AllocationClaimID=a.ClaimID
+       JOIN dbo.TblinvServHead h ON h.invID=a.InvoiceID AND h.invType=N'مبيعات'
+       WHERE a.TenantId=@tenant AND a.ProgramId=@program AND a.InvoiceID=@inv AND v.Status=N'ACTIVE';`);
+      const ev=evidence.recordset[0];
+      check(evidence.recordset.length===1&&Number(ev.AwardUnits)===2500&&Number(ev.DiscountPercent)===25&&Number(ev.Dis)===35&&
+       Math.round(Number(ev.GrandTotal)*100)===dynamicQuote.grandTotalMinor&&Number(ev.ProgramVersion)===1&&Number(ev.LifecycleRevision)===1,
+       writer+' actual writer creates exact 35% sale and one 25% reward');
+      await fullRefund(inv);
+    }
     await fullRefund(source);
 
     await localTx.rollback();
@@ -383,6 +419,15 @@ async function main(): Promise<void> {
     const residual = after.recordset[0];
     check(Object.values(residual).every(x => Number(x) === 0),
       'all synthetic client/code/claim/voucher rows rolled back');
+    for(const id of insertedClientIds){
+      const r=await db.request().input('id',sql.Int,id).query('SELECT COUNT(*) n FROM dbo.TblClient WHERE ClientID=@id');
+      check(Number(r.recordset[0].n)===0,'synthetic client rolled back');
+    }
+    const dynamicResidual=await db.request().input('tenant',sql.UniqueIdentifier,tenantId).input('program',sql.UniqueIdentifier,dynamicProgram).query(`SELECT
+      (SELECT COUNT(*) FROM dbo.ReferralProgramDraftVersion WHERE TenantId=@tenant AND ProgramId=@program) drafts,
+      (SELECT COUNT(*) FROM dbo.ReferralProgramLifecycleEvent WHERE TenantId=@tenant AND ProgramId=@program) lifecycle,
+      (SELECT COUNT(*) FROM dbo.ReferralProgramAllocation WHERE TenantId=@tenant AND ProgramId=@program) allocations;`);
+    check(Object.values(dynamicResidual.recordset[0]).every(x=>Number(x)===0),'dynamic program and allocation fully rolled back');
     for (const invId of writtenInvIds) {
       const result = await db.request()
         .input('invId', sql.Int, invId)

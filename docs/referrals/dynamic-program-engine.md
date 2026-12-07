@@ -239,6 +239,20 @@ no UI auto-apply, no changes to ordinary sale or old referral pricing, no new
 migration/dependency. Real POS integration and production query/index performance
 remain release gates. The new route requires staging HTTP verification before use.
 
+## Phase 21: actual writer rollback-only voucher bridge
+Exact 49198ae CI and disposable SQL passed. Both real POS transaction cores
+now share an explicit dynamic preparation/finalization path restricted to the
+existing staging rollback runner, explicit transaction enrollment and exact
+flags/database/login checks. Only VOUCHER_BPS is supported. The path locks the
+ordinary customer, recomputes selection, compares quote, reserves claim,
+validates canonical totals and owned payments, then finalizes paid invoice
+allocation and activates invitee code. Existing staging acceptance adds a
+rollback-scoped program and uses both writer cores with 35%/25%, single and
+owned split if configured, refunds and residue checks. HTTP sales still reject
+dynamic quotes; no live activation, no claim that staging is passed. Coin/credit
+writes remain fixture only; actual stock and cash accounting and concurrency
+need exact-head staging verification. No new migration/dependency.
+
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;
    preserve released 023/024/031 bytes. Use additive tenant-scoped versioned
