@@ -6,14 +6,17 @@ const mocked=vi.hoisted(()=>({session:vi.fn()}));
 vi.mock('server-only',()=>({}));
 vi.mock('@/lib/cut-club/memberOtp',()=>({getCutClubSession:mocked.session}));
 import {purchaseRewardWithVerifiedSession} from '../cut-club/stagingRewardSettlement';
-import {stageRewardPoolReady,createStageSqlRewardPurchasePort} from '../cut-club/stagingRewardSqlPort';
+import {stageRewardPoolReady,createStageSqlRewardPurchasePort,readStageRewardEligibility,manageStageRewardIntent,revealStageRewardVoucher} from '../cut-club/stagingRewardSqlPort';
 import {stageVoucherOnNewSale,denyEditOfStagingClaimedSale,reverseStagingClaimBeforeSaleDeletion} from '../cut-club/stagingInvoiceClaim';
 const tenant='413d433e-f36b-1410-8820-009ec495c7e1';
 const key='CUT_CLUB_LIFECYCLE_20261127_A';
 let pool:sql.ConnectionPool;
-const buy=()=>purchaseRewardWithVerifiedSession({
+const accountId='11111111-1111-4111-8111-111111111111';
+const scope={tenantId:tenant,customerId:7,branchId:1,accountId};
+const token='A'.repeat(43);
+const buy=(requestKey=key,requirePreparedIntent=false)=>purchaseRewardWithVerifiedSession({
   enabled:true,trustedTenantId:tenant,trustedBranchId:1,cookieToken:'A'.repeat(43),
-  nowSeconds:Math.floor(Date.now()/1000),itemId:15,idempotencyKey:key,expectedCoins:200,
+  nowSeconds:Math.floor(Date.now()/1000),itemId:15,idempotencyKey:requestKey,expectedCoins:200,requirePreparedIntent,
   stageReady:()=>stageRewardPoolReady(pool),
   verifyOwnedCustomerAndBranch:async owner=>{
     const r=await pool.request().input('tenant',sql.UniqueIdentifier,owner.tenantId)
@@ -73,21 +76,50 @@ describe.skipIf(!enabled)('CUT CLUB purchase -> invoice -> cancellation -> reuse
       pool:{max:12,min:0,idleTimeoutMillis:5000}}).connect();
     if(!await stageRewardPoolReady(pool))throw Error('WRONG_DB');
     process.env.CUT_CLUB_STAGING_REWARD_PURCHASE_ENABLED='true';
+    process.env.CUT_CLUB_STAGING_REWARD_INTENT_ENABLED='true';
+    process.env.POS_SALE_IDEMPOTENCY_ENABLED='true';
     process.env.CUT_CLUB_STAGING_CLAIM_WRITE_ENABLED='true';
     process.env.CUT_CLUB_STAGING_APPROVED_BRANCHES_JSON=JSON.stringify([tenant+':1']);
   });
   afterAll(async()=>{await pool?.close();});
   beforeEach(async()=>{
-    mocked.session.mockReset().mockResolvedValue({tenantId:tenant,legacyClientId:7,linkStatus:'ACTIVE'});
+    mocked.session.mockReset().mockResolvedValue({tenantId:tenant,legacyClientId:7,linkStatus:'ACTIVE',accountId});
     await pool.request().query(`
       DELETE dbo.TblInventoryUsageLog; DELETE dbo.CutClubVoucherInvoiceClaim;
       DELETE dbo.TblinvServDetail; DELETE dbo.TblinvServHead;
-      DELETE dbo.CutClubRewardCommand; DELETE dbo.TblClientInventory; DELETE dbo.TblLoyaltyPointLedger;
+      DELETE dbo.CutClubRewardIntent; DELETE dbo.CutClubRewardCommand; DELETE dbo.TblClientInventory; DELETE dbo.TblLoyaltyPointLedger;
       UPDATE dbo.CutClubMemberAccount SET AccessStatus='ENABLED',LinkStatus='ACTIVE',LegacyClientID=7;
       UPDATE dbo.CutClubCustomerSession SET RevokedAtUtc=NULL,ExpiresAtUtc=DATEADD(MINUTE,10,SYSUTCDATETIME());
       UPDATE dbo.TblClient SET Mobile='01000000000' WHERE ClientID=7;
       UPDATE dbo.TblClientLoyalty SET PointsBalance=500 WHERE ClientID=7;
       UPDATE dbo.TblLoyaltyStoreItem SET StockQuantity=1,ServiceID=39 WHERE ItemID=15;`);
+  });
+  it('real SQL eligibility, consent, settlement, acknowledgment, claim and reversal share one original account',async()=>{
+    const initial=await snapshot();
+    expect(await readStageRewardEligibility(pool,scope,token)).toEqual({balance:500,eligibleItems:[{id:15,priceCoins:200}]});
+    expect(await readStageRewardEligibility(pool,scope,'B'.repeat(43))).toBeNull();
+    expect(await readStageRewardEligibility(pool,{...scope,accountId:'22222222-2222-4222-8222-222222222222'},token)).toBeNull();
+    vi.stubEnv('CUT_CLUB_STAGING_CLAIM_WRITE_ENABLED','false');
+    try{expect(await readStageRewardEligibility(pool,scope,token)).toBeNull();}
+    finally{vi.unstubAllEnvs();}
+    expect(await snapshot()).toEqual(initial);
+    const intent=await manageStageRewardIntent(pool,scope,token,{kind:'prepare',consent:{itemId:15,expectedCoins:200}});
+    if(!intent||intent.status!=='PENDING')throw Error('PREPARE_FAILED');
+    expect(await snapshot()).toEqual(initial);
+    const purchase=await buy(intent.requestKey,true);
+    if(!purchase.ok)throw Error('PURCHASE_FAILED');
+    const {inventoryId,voucherCode}=purchase.receipt;
+    expect(await readStageRewardEligibility(pool,scope,token)).toEqual({balance:300,eligibleItems:[]});
+    expect(await buy(intent.requestKey,true)).toEqual({...purchase,replayed:true});
+    expect(await manageStageRewardIntent(pool,scope,token,{kind:'acknowledge',requestKey:intent.requestKey})).toEqual({status:'ACKNOWLEDGED'});
+    expect(await revealStageRewardVoucher(pool,scope,token,inventoryId)).toEqual({inventoryId,voucherCode});
+    expect((await buy(intent.requestKey,true)).ok).toBe(false);
+    await sell(voucherCode,520);
+    expect(await revealStageRewardVoucher(pool,scope,token,inventoryId)).toBeNull();
+    expect(await snapshot()).toMatchObject({...paid,VoucherStatus:'USED',Applied:1,Invoices:1});
+    await cancel(520);
+    expect(await revealStageRewardVoucher(pool,scope,token,inventoryId)).toEqual({inventoryId,voucherCode});
+    expect(await snapshot()).toMatchObject({...paid,VoucherStatus:'ACTIVE',Applied:0,Reversed:1,Invoices:0});
   });
   it('purchased code is redeemed once, cancellation restores it, re-use does not debit again',async()=>{
     const first=await buy();if(!first.ok)throw Error('PURCHASE_FAILED');
