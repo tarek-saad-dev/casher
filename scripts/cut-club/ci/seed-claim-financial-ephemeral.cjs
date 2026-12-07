@@ -47,6 +47,9 @@ async function main(){
         PayDue DECIMAL(18,2) NOT NULL DEFAULT 0,PayCash DECIMAL(18,2) NOT NULL DEFAULT 0,
         PayVisa DECIMAL(18,2) NOT NULL DEFAULT 0,PaymentMethodID INT NULL);
       CREATE TABLE dbo.TblPaymentMethods(PaymentID INT PRIMARY KEY,TenantId UNIQUEIDENTIFIER NOT NULL,PaymentMethod NVARCHAR(50) NOT NULL);
+      CREATE TABLE dbo.Location(LegacyBranchId INT,TenantId UNIQUEIDENTIFIER,Status NVARCHAR(20));
+      INSERT dbo.Location VALUES(1,'413d433e-f36b-1410-8820-009ec495c7e1',N'active'),
+        (2,'413d433e-f36b-1410-8820-009ec495c7e1',N'active');
       CREATE TABLE dbo.TblCashMove(invID INT NOT NULL,invType NVARCHAR(30) NOT NULL);
       CREATE TABLE dbo.TblinvServPayment(invID INT NOT NULL,invType NVARCHAR(30) NOT NULL);
       INSERT dbo.TblPaymentMethods VALUES
@@ -73,23 +76,37 @@ async function main(){
       INSERT dbo.TblClientInventory(InventoryID,ClientID,ItemID,Quantity,Status,VoucherCode)
         VALUES(31,7,15,1,N'ACTIVE',N'CUT-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA');
     `);
-    // Test-only trigger, NOT the live salon implementation.
+    // Representative legacy predicate, not a copy of the live salon trigger.
     await db.request().query(`
       CREATE TRIGGER dbo.InsCashMoveSales ON dbo.TblinvServHead AFTER INSERT AS
       BEGIN
         SET NOCOUNT ON;
-        -- CUT_CLUB_ZERO_PAYMENT_STAGING_GUARD
-        IF EXISTS(SELECT 1 FROM inserted WHERE PaymentMethodID=701 AND
-          (GrandTotal<>0 OR Payment<>0 OR PayDue<>0 OR PayCash<>0 OR PayVisa<>0))
-          THROW 51993,'INVALID_ZERO_COLLECTION',1;
+        -- TreasuryMovementRegistry fixture; existing December guard retained.
         INSERT dbo.TblCashMove(invID,invType)
-          SELECT invID,invType FROM inserted WHERE PaymentMethodID IS NOT NULL AND PaymentMethodID<>701;
+          SELECT i.invID,i.invType FROM inserted i
+          WHERE i.invType = N'مبيعات'
+          AND i.BranchID IS NOT NULL AND i.PaymentMethodID IS NOT NULL
+          -- DECEMBER_ZERO_PAYMENT_STAGING_GUARD
+          AND NOT(i.PaymentMethodID=702 AND i.GrandTotal=0);
       END;
     `);
   }finally{await db.close();}
   const local=await pool(cfg('drvo_agent',agent,'last132_agent'));
   try{
     await local.request().query(fs.readFileSync('docs/cut-club/sql/cashier-invoice-claim-staging-only.sql','utf8'));
+    const h=await local.request().query("SELECT CONVERT(varchar(64),HASHBYTES('SHA2_256',OBJECT_DEFINITION(OBJECT_ID(N'dbo.InsCashMoveSales'))),2) AS Hash");
+    const hash=h.recordset[0]?.Hash;
+    if(!/^[A-F0-9]{64}$/.test(hash||''))throw Error('FIXTURE_TRIGGER_HASH_MISSING');
+    const source=fs.readFileSync('docs/cut-club/sql/zero-payment-trigger-staging-reviewed.sql','utf8');
+    const configure=(approvedHash)=>source
+      .replace('@approvedTriggerHash VARCHAR(64)=NULL',"@approvedTriggerHash VARCHAR(64)='"+approvedHash+"'")
+      .replace('@method INT=NULL','@method INT=701')
+      .replace('@branchA INT=NULL','@branchA INT=1')
+      .replace('@approval NVARCHAR(200)=NULL',"@approval NVARCHAR(200)=N'DISPOSABLE CI ONLY'");
+    let rejected=false;
+    try{await local.request().query(configure('0'.repeat(64)));}catch(e){if(!String(e.message).includes('CUT_CLUB_TRIGGER_HASH_MISMATCH'))throw e;rejected=true;}
+    if(!rejected)throw Error('UNREVIEWED_TRIGGER_PATCH_ACCEPTED');
+    await local.request().query(configure(hash));
     const r=await local.request().query(`
       SELECT DB_NAME() AS Db,SUSER_SNAME() AS LoginName,
         OBJECT_ID(N'dbo.CutClubVoucherInvoiceClaim',N'U') AS Claim

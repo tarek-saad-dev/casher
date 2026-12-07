@@ -80,6 +80,8 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
     process.env.CUT_CLUB_STAGING_ZERO_PAYMENT_ENABLED='true';
     process.env.CUT_CLUB_STAGING_ZERO_PAYMENT_METHOD_ID='701';
     process.env.DECEMBER_EXAM_ZERO_PAYMENT_METHOD_ID='702';
+    const h=await pool.request().query("SELECT CONVERT(varchar(64),HASHBYTES('SHA2_256',OBJECT_DEFINITION(OBJECT_ID(N'dbo.InsCashMoveSales'))),2) AS Hash");
+    process.env.CUT_CLUB_STAGING_ZERO_TRIGGER_SHA256=h.recordset[0].Hash;
   });
   afterAll(async()=>{await pool?.close();});
   beforeEach(async()=>{
@@ -96,6 +98,13 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
   });
   it('requires the configured CUT CLUB payment method, staging branch, trigger and tenant',async()=>{
     expect(await requireCutClubZeroPayment(pool,tenant,1)).toBe(701);
+    const originalHash=process.env.CUT_CLUB_STAGING_ZERO_TRIGGER_SHA256;
+    try{
+      delete process.env.CUT_CLUB_STAGING_ZERO_TRIGGER_SHA256;
+      await expect(requireCutClubZeroPayment(pool,tenant,1)).rejects.toThrow();
+      process.env.CUT_CLUB_STAGING_ZERO_TRIGGER_SHA256='0'.repeat(64);
+      await expect(requireCutClubZeroPayment(pool,tenant,1)).rejects.toThrow();
+    }finally{process.env.CUT_CLUB_STAGING_ZERO_TRIGGER_SHA256=originalHash;}
     await expect(requireCutClubZeroPayment(pool,tenant,2)).rejects.toThrow();
     await expect(requireCutClubZeroPayment(pool,'00000000-0000-4000-8000-000000000001',1)).rejects.toThrow();
     for(const id of ['702','703','999','0','701.0']){
@@ -113,6 +122,21 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
     try{
       await new sql.Request(tx).query('DISABLE TRIGGER dbo.InsCashMoveSales ON dbo.TblinvServHead');
       await expect(requireCutClubZeroPayment(tx,tenant,1)).rejects.toThrow('CUT_CLUB_ZERO_PAYMENT_NOT_READY');
+    }finally{await tx.rollback();}
+  });
+  it('reviewed trigger patch preserves paid and December flows and excludes only scoped CUT CLUB zero sales',async()=>{
+    const tx=new sql.Transaction(pool);await tx.begin();
+    try{
+      await new sql.Request(tx).query(`
+        INSERT dbo.TblinvServHead(invID,invType,ClientID,BranchID,PaymentMethodID,GrandTotal,Payment)
+        VALUES (710,N'مبيعات',7,1,701,0,0),(711,N'مبيعات',7,1,702,0,0),
+          (712,N'مبيعات',7,1,702,200,200),(713,N'مبيعات',7,2,701,0,0),
+          (714,N'مبيعات',7,1,701,200,200),(715,N'مبيعات',7,1,703,0,0);
+      `);
+      const r=await new sql.Request(tx).query('SELECT invID FROM dbo.TblCashMove ORDER BY invID');
+      expect(r.recordset.map(x=>x.invID)).toEqual([712,713,714,715]);
+      await assertVoucherInvoiceHasNoCollection(tx,710);
+      await expect(assertVoucherInvoiceHasNoCollection(tx,713)).rejects.toThrow();
     }finally{await tx.rollback();}
   });
   it('read-only preview returns exact service and current price without consuming voucher',async()=>{

@@ -86,10 +86,14 @@ export async function requireCutClubZeroPayment(
     throw Error("CUT_CLUB_ZERO_PAYMENT_NOT_READY");
   await requireStagingWrites(tx);
   const id=cutClubReservedPaymentMethod();
+  const approvedHash=process.env.CUT_CLUB_STAGING_ZERO_TRIGGER_SHA256;
+  if (!approvedHash || !/^[a-f0-9]{64}$/i.test(approvedHash))
+    throw Error("CUT_CLUB_ZERO_PAYMENT_NOT_READY");
   if (id===undefined || id===Number(process.env.DECEMBER_EXAM_ZERO_PAYMENT_METHOD_ID))
     throw Error("CUT_CLUB_ZERO_PAYMENT_NOT_READY");
   const r=await new sql.Request(tx).input("tenant",sql.UniqueIdentifier,tenantId)
     .input("id",sql.Int,id).input("label",sql.NVarChar(50),CUT_CLUB_ZERO_PAYMENT_LABEL)
+    .input("hash",sql.VarChar(64),approvedHash.toUpperCase())
     .query<{ok:number}>(`
       SELECT CASE WHEN EXISTS (
         SELECT 1 FROM dbo.TblPaymentMethods WITH (HOLDLOCK)
@@ -98,6 +102,7 @@ export async function requireCutClubZeroPayment(
         SELECT 1 FROM sys.triggers WHERE object_id=OBJECT_ID(N'dbo.InsCashMoveSales')
           AND parent_id=OBJECT_ID(N'dbo.TblinvServHead') AND is_disabled=0
           AND OBJECT_DEFINITION(object_id) LIKE N'%CUT_CLUB_ZERO_PAYMENT_STAGING_GUARD%'
+          AND CONVERT(varchar(64),HASHBYTES('SHA2_256',OBJECT_DEFINITION(object_id)),2)=@hash
       ) THEN 1 ELSE 0 END AS ok
     `);
   if (r.recordset.length!==1 || r.recordset[0]?.ok!==1)
