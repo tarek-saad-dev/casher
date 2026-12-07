@@ -17,6 +17,16 @@ Percent vouchers are per-referral only, not cumulative percent balances.
 The 50/20 preset is represented as 5000/2000 basis points. This is not yet
 wired to preview, checkout, or payment; it cannot issue or spend anything.
 
+## Phase 2: admin visual sandbox
+The existing referral center now includes a clearly marked simulation tab.
+Operators can edit program windows, audience, scopes, rewards and tiers, and
+supply synthetic sale facts. The same pure evaluator computes eligibility and
+incremental rewards. All inputs are ephemeral, no requests or persistence are
+made, and no button publishes a program. Scope identifiers are illustrative
+until tenant-owned lookup APIs exist. UTC inputs and business-month timezone
+are explicit. UI regression tests cover tier changes, eligibility, presets,
+invalid rules and no HTTP calls.
+
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;
    preserve released 023/024/031 bytes. Use additive tenant-scoped versioned
