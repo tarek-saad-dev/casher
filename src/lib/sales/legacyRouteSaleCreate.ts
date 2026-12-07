@@ -1,4 +1,5 @@
 import 'server-only';
+import {retrySqlDeadlock} from '@/lib/sales/sqlDeadlockRetry';
 import { stageVoucherOnNewSale } from '@/lib/cut-club/stagingInvoiceClaim';
 import { reserveSaleRequest, completeSaleRequest, type SaleIdempotencyIntent } from '@/lib/sales/saleRequestIdempotency.service';
 import { preparePosReferral, finalizePosReferral, type PosReferralSaleFields } from '@/lib/referrals/posReferralTransaction';
@@ -398,6 +399,10 @@ export type LegacyRouteSaleCreateInput = LegacySaleCreateTransactionInput & {
 export async function createSaleLegacyFromRoute(
   input: LegacyRouteSaleCreateInput,
 ): Promise<{ invID: number; invType: string; replayed?: true }> {
+  return retrySqlDeadlock(markCommitStarted=>createSaleAttempt(input,markCommitStarted),{enabled:!!input.idempotency});
+}
+
+async function createSaleAttempt(input: LegacyRouteSaleCreateInput,markCommitStarted:()=>void) {
   const db = await getPool();
   const transaction = new sql.Transaction(db);
   await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
@@ -408,7 +413,8 @@ export async function createSaleLegacyFromRoute(
   try {
     const reservation = await reserveSaleRequest(transaction, input.idempotency ?? null);
     if (reservation?.kind === 'replay') {
-      await transaction.commit();
+      markCommitStarted();
+    await transaction.commit();
       return reservation.result;
     }
     const { invID, invType, targetRecalcScopes } = await executeInRouteSaleCreateTransaction(
@@ -416,6 +422,7 @@ export async function createSaleLegacyFromRoute(
       txInput,
     );
     await completeSaleRequest(transaction, reservation, { invID, invType });
+    markCommitStarted();
     await transaction.commit();
     console.log(`[pos-api]   ✅ COMMITTED — invID=${invID}, invType=${invType} [legacy route]`);
 

@@ -1,4 +1,5 @@
 import 'server-only';
+import {retrySqlDeadlock} from '@/lib/sales/sqlDeadlockRetry';
 import { reserveSaleRequest, completeSaleRequest, type SaleIdempotencyIntent } from '@/lib/sales/saleRequestIdempotency.service';
 
 import { getPool, sql } from '@/lib/db';
@@ -25,6 +26,10 @@ export type CreateSaleResult = {
 };
 
 export async function createSale(input: CreateSaleInput): Promise<CreateSaleResult> {
+  return retrySqlDeadlock(markCommitStarted=>createSaleAttempt(input,markCommitStarted),{enabled:!!input.idempotency});
+}
+
+async function createSaleAttempt(input: CreateSaleInput,markCommitStarted:()=>void) {
   const db = await getPool();
   const transaction = new sql.Transaction(db);
   await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
@@ -34,7 +39,8 @@ export async function createSale(input: CreateSaleInput): Promise<CreateSaleResu
   try {
     const reservation = await reserveSaleRequest(transaction, input.idempotency ?? null);
     if (reservation?.kind === 'replay') {
-      await transaction.commit();
+      markCommitStarted();
+    await transaction.commit();
       return reservation.result;
     }
     let postSaleCashMove = null;
@@ -48,6 +54,7 @@ export async function createSale(input: CreateSaleInput): Promise<CreateSaleResu
     );
 
     await completeSaleRequest(transaction, reservation, { invID, invType });
+    markCommitStarted();
     await transaction.commit();
     console.log(
       `[pos-api]   ✅ COMMITTED — invID=${invID}, invType=${invType}`,

@@ -351,6 +351,7 @@ export async function DELETE(
 
     const auditResult = await executeAuditedAction({
       actionType: 'delete_invoice',
+      retryConfirmedDeadlocks: true,
       user: session,
       entityId: invID,
       request: req,
