@@ -27,6 +27,7 @@ async function snapshot(){
 }
 async function attempt(opts:{
   invId:number;clientId?:number;benefit?:number;serviceId?:number;originalPrice?:number;throwAfter?:boolean;
+  extraLine?:{serviceId:number;price:number;invType?:string};
 }){
   const clientId=opts.clientId??7;
   const tx=new sql.Transaction(pool);
@@ -44,6 +45,14 @@ async function attempt(opts:{
         INSERT dbo.TblinvServDetail(invID,invType,ProID,SPrice,SPriceAfterDis,Qty)
           VALUES(@invId,N'مبيعات',@serviceId,@originalPrice,@afterPrice,1);
       `);
+    if(opts.extraLine){
+      await new sql.Request(tx).input('invId',sql.Int,opts.invId)
+        .input('serviceId',sql.Int,opts.extraLine.serviceId)
+        .input('price',sql.Decimal(18,2),opts.extraLine.price)
+        .input('invType',sql.NVarChar(30),opts.extraLine.invType??'مبيعات')
+        .query(`INSERT dbo.TblinvServDetail(invID,invType,ProID,SPrice,SPriceAfterDis,Qty)
+          VALUES(@invId,@invType,@serviceId,200,@price,1);`);
+    }
     const applied=await stageVoucherOnNewSale(tx,{
       trustedTenantId:tenant,trustedBranchId:1,
       trustedClientId:clientId,invoiceId:opts.invId,voucherCode:voucher,
@@ -103,6 +112,28 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
     expect(await snapshot()).toEqual({
       Voucher:'ACTIVE',UsedInvID:null,Claims:0,Applied:0,Logs:0,Invoices:0,
     });
+  });
+  it('rejects every extra sale line even when it is paid, free, foreign, deleted or missing from the catalog',async()=>{
+    const cases=[
+      {serviceId:22,price:100},
+      {serviceId:22,price:0},
+      {serviceId:39,price:0},
+      {serviceId:9901,price:100},
+      {serviceId:9902,price:0},
+      {serviceId:9903,price:0},
+    ];
+    for(const [index,extraLine] of cases.entries()){
+      await expect(attempt({invId:600+index,extraLine}))
+        .rejects.toThrow('CUT_CLUB_CLAIM_INVOICE_BENEFIT_MISMATCH');
+      expect(await snapshot()).toEqual({
+        Voucher:'ACTIVE',UsedInvID:null,Claims:0,Applied:0,Logs:0,Invoices:0,
+      });
+      const remaining=await pool.request().query('SELECT COUNT(*) AS C FROM dbo.TblinvServDetail');
+      expect(remaining.recordset[0]?.C).toBe(0);
+    }
+    // A reused numeric ID from a distinct invoice namespace is not a sale line.
+    expect(await attempt({invId:610,extraLine:{serviceId:22,price:100,invType:'مصروفات'}})).toBe(true);
+    expect(await snapshot()).toMatchObject({Voucher:'USED',Claims:1,Applied:1,Logs:1,Invoices:1});
   });
   it('rejects a changed original service price before consuming a voucher',async()=>{
     await expect(attempt({invId:520,originalPrice:199.99})).rejects.toThrow('CUT_CLUB_CLAIM_CATALOG_PRICE_MISMATCH');

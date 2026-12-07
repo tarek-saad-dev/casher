@@ -54,7 +54,11 @@ async function main(){
       INSERT dbo.TblClient VALUES
         (7,'413d433e-f36b-1410-8820-009ec495c7e1'),
         (8,'413d433e-f36b-1410-8820-009ec495c7e1');
-      INSERT dbo.TblPro VALUES(39,'413d433e-f36b-1410-8820-009ec495c7e1',0,200);
+      INSERT dbo.TblPro VALUES
+        (39,'413d433e-f36b-1410-8820-009ec495c7e1',0,200),
+        (22,'413d433e-f36b-1410-8820-009ec495c7e1',0,200),
+        (9901,'00000000-0000-4000-8000-000000000001',0,200),
+        (9902,'413d433e-f36b-1410-8820-009ec495c7e1',1,200);
       INSERT dbo.TblLoyaltyStoreItem VALUES(15,'FREE_SERVICE',39,NULL,1);
       INSERT dbo.TblClientInventory(InventoryID,ClientID,ItemID,Quantity,Status,VoucherCode)
         VALUES(31,7,15,1,N'ACTIVE',N'CUT-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA');

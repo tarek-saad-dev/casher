@@ -173,18 +173,19 @@ export async function stageVoucherOnNewSale(tx: sql.Transaction, input: Readonly
 
   const lines = await new sql.Request(tx)
     .input("invoiceId", sql.Int, input.invoiceId)
-    .input("serviceId", sql.Int, serviceId)
     .input("tenantId", sql.UniqueIdentifier, input.trustedTenantId)
     .query<StageInvoiceLine & { CatalogPrice: number | null }>(`
-      SELECT TOP (3) d.ProID, d.SPrice, d.SPriceAfterDis, d.Qty, p.SPrice1 AS CatalogPrice
+      SELECT TOP (2) d.ProID, d.SPrice, d.SPriceAfterDis, d.Qty, p.SPrice1 AS CatalogPrice
       FROM dbo.TblinvServDetail d WITH (UPDLOCK, HOLDLOCK)
-      INNER JOIN dbo.TblPro p WITH (HOLDLOCK)
+      LEFT JOIN dbo.TblPro p WITH (HOLDLOCK)
         ON p.ProID=d.ProID AND p.TenantId=@tenantId AND p.isDeleted=0
-      WHERE d.invID=@invoiceId AND d.invType=N'مبيعات' AND d.ProID=@serviceId
+      WHERE d.invID=@invoiceId AND d.invType=N'مبيعات'
     `);
-  // One explicit catalog-priced service is made free on THIS invoice,
-  // not an unrelated manager comp or a silently doubled service line.
-  if (!eligibleStagingInvoiceBenefit(lines.recordset))
+  // Count every persisted sale line, including unknown/foreign/deleted
+  // products. Filtering by the reward service or inner-joining the catalog
+  // first hides extra lines and incorrectly admits a mixed basket.
+  if (!eligibleStagingInvoiceBenefit(lines.recordset) ||
+      Number(lines.recordset[0]?.ProID)!==serviceId)
     throw Error("CUT_CLUB_CLAIM_INVOICE_BENEFIT_MISMATCH");
   const matched = lines.recordset[0];
   // Both prices come from persisted SQL rows. No client-supplied quote or
