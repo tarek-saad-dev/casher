@@ -1,0 +1,45 @@
+name: Staff Epoch — Disposable SQL QA
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/lib/auth/staff*Epoch*'
+      - 'scripts/auth/staffEpochDisposableSql.ts'
+      - 'docs/drvo/owner-recovery/staff-credential-epoch.proposal.sql'
+      - '.github/workflows/staff-epoch-disposable-sql.yml'
+permissions:
+  contents: read
+concurrency:
+  group: staff-epoch-disposable-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  sql:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        ports:
+          - 127.0.0.1:1433:1433
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: "StaffEpoch-Disposable-Only-2026!"
+          MSSQL_MEMORY_LIMIT_MB: "2048"
+    env:
+      CI: "true"
+      STAFF_EPOCH_DISPOSABLE_SQL: "1"
+      STAFF_EPOCH_FIXTURE_SA_PASSWORD: "StaffEpoch-Disposable-Only-2026!"
+      STAFF_EPOCH_FIXTURE_AGENT_PASSWORD: "StaffEpoch-Agent-Fixture-2026!"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Prove actual SQL transaction and session-policy invariants
+        run: npx tsx scripts/auth/staffEpochDisposableSql.ts
