@@ -1763,7 +1763,7 @@ export default function DailyPayrollPanel() {
                       size="sm"
                       variant={selected ? 'default' : 'outline'}
                       className="min-h-11 text-xs"
-                      disabled={workspaceBusy || selected}
+                      disabled={workspaceBusy}
                       onClick={() => void handleWorkspaceBranchChange(card.branchId)}
                     >
                       {selected ? 'الفرع الحالي' : 'إدارة'}
