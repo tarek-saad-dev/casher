@@ -479,7 +479,7 @@ export default function StorePage() {
               />
             </div>
             <Select value={selectedItemType || '_all'} onValueChange={(v) => setSelectedItemType(v === '_all' ? '' : v)}>
-              <SelectTrigger className="w-full md:w-48 bg-surface-muted border-border">
+              <SelectTrigger aria-label="نوع المنتج" className="w-full md:w-48 bg-surface-muted border-border">
                 <SelectValue placeholder="نوع المنتج" />
               </SelectTrigger>
               <SelectContent className="bg-surface-muted border-border">
@@ -590,8 +590,8 @@ export default function StorePage() {
                   </p>
 
                   <div className="flex flex-wrap gap-2">
-                    <Badge className={`${itemTypeColors[item.itemType] || itemTypeColors.CUSTOM} border font-medium`}>
-                      {itemTypeLabels[item.itemType] || item.itemType}
+                    <Badge className={`${Object.prototype.hasOwnProperty.call(itemTypeColors, item.itemType) ? itemTypeColors[item.itemType] : itemTypeColors.CUSTOM} border font-medium`}>
+                      {Object.prototype.hasOwnProperty.call(itemTypeLabels, item.itemType) ? itemTypeLabels[item.itemType] : item.itemType}
                     </Badge>
                     <TierBadge tier={getTierCode(item.minTierCode)} size="sm" />
                     {item.expiresAfterDays && (
@@ -626,7 +626,7 @@ export default function StorePage() {
                       size="sm"
                       disabled={blocked}
                       onClick={() => openEditModal(item)}
-                      className="flex-1 text-warning hover:text-warning hover:bg-warning-soft"
+                      className="min-h-11 flex-1 text-warning hover:text-warning hover:bg-warning-soft"
                     >
                       <Edit className="w-4 h-4 ml-1" />
                       تعديل
@@ -637,7 +637,7 @@ export default function StorePage() {
                       disabled={blocked}
                       aria-label={(item.isActive ? "إلغاء تنشيط " : "تنشيط ") + item.nameAr}
                       onClick={() => toggleActive(item)}
-                      className={`${
+                      className={`min-h-11 min-w-11 ${
                         item.isActive
                           ? 'text-destructive hover:text-destructive hover:bg-destructive-soft'
                           : 'text-success hover:text-success hover:bg-success-soft'
@@ -651,7 +651,7 @@ export default function StorePage() {
                       disabled={blocked || !item.isActive}
                       aria-label={"إلغاء تنشيط المنتج " + item.nameAr}
                       onClick={() => handleDelete(item)}
-                      className="text-destructive hover:text-destructive hover:bg-destructive-soft"
+                      className="min-h-11 min-w-11 text-destructive hover:text-destructive hover:bg-destructive-soft"
                     >
                       <Trash2 className="w-4 h-4" />
                     </Button>
@@ -675,7 +675,7 @@ export default function StorePage() {
           </DialogHeader>
 
           {error && (
-            <div className="p-3 rounded-lg bg-destructive-soft border border-destructive/30 text-destructive text-sm">
+            <div role="alert" className="p-3 rounded-lg bg-destructive-soft border border-destructive/30 text-destructive text-sm">
               {error}
             </div>
           )}
@@ -751,7 +751,7 @@ export default function StorePage() {
               <div className="space-y-2">
                 <Label>التصنيف</Label>
                 <Select disabled={blocked} value={String(formData.categoryId)} onValueChange={(v) => setFormData({ ...formData, categoryId: parseInt(v) })}>
-                  <SelectTrigger className="bg-surface-muted border-border">
+                  <SelectTrigger aria-label="التصنيف" className="bg-surface-muted border-border">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent className="bg-surface-muted border-border">
@@ -764,7 +764,7 @@ export default function StorePage() {
               <div className="space-y-2">
                 <Label>نوع المنتج</Label>
                 <Select disabled={blocked} value={formData.itemType} onValueChange={(v) => setFormData({ ...formData, itemType: v })}>
-                  <SelectTrigger className="bg-surface-muted border-border">
+                  <SelectTrigger aria-label="نوع المنتج" className="bg-surface-muted border-border">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent className="bg-surface-muted border-border">
@@ -780,7 +780,7 @@ export default function StorePage() {
               <div className="space-y-2">
                 <Label>الحد الأدنى للمستوى</Label>
                 <Select disabled={blocked} value={formData.minTierCode || 'BRONZE'} onValueChange={(v) => setFormData({ ...formData, minTierCode: v })}>
-                  <SelectTrigger className="bg-surface-muted border-border">
+                  <SelectTrigger aria-label="الحد الأدنى للمستوى" className="bg-surface-muted border-border">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent className="bg-surface-muted border-border">
@@ -916,7 +916,7 @@ export default function StorePage() {
           </DialogHeader>
 
           {catError && (
-            <div className="p-3 rounded-lg bg-destructive-soft border border-destructive/30 text-destructive text-sm">
+            <div role="alert" className="p-3 rounded-lg bg-destructive-soft border border-destructive/30 text-destructive text-sm">
               {catError}
             </div>
           )}
