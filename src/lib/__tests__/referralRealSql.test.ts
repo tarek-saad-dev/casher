@@ -109,50 +109,6 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    const events=(await pool!.request().input('program',mssql.UniqueIdentifier,saved.programId).query('SELECT Revision,ProgramVersion,ActorUserId FROM dbo.ReferralProgramLifecycleEvent WHERE ProgramId=@program ORDER BY Revision')).recordset;
    expect(events.map(e=>[e.Revision,e.ProgramVersion,e.ActorUserId])).toEqual([[1,1,1],[2,1,2],[3,1,3],[4,1,3]]);
  },30000);
- it('serializes cumulative allocations, replay, rollback and budget race on disposable SQL only',async()=>{
-   const {tenantId,programId,version,enabled,...rules}=permanentReferralPreset(tenant);
-   const saved=await saveReferralDraft(tenant,1,{programId:null,expectedVersion:0,name:'Allocation fixture',rules:{...rules,
-     reward:{kind:'MONTHLY_TIERS',unit:'CREDIT_MINOR',tiers:[{count:1,total:2000},{count:2,total:4500},{count:3,total:7500}]},
-     limits:{maxProgramClaims:3,maxReferrerMonthClaims:3,maxProgramRewardUnits:7500,maxReferrerMonthRewardUnits:7500}}});
-   await changeProgramLifecycle(tenant,1,{programId:saved.programId,expectedRevision:0,programVersion:1,action:'APPROVE'});
-   const fixture=await pool!.request().input('tenant',mssql.UniqueIdentifier,tenant).query(`
-     INSERT dbo.TblClient(ClientID,TenantId,Mobile,Name) VALUES
-      (210,@tenant,'01000000210',N'Allocation owner'),(211,@tenant,'01000000211',N'Allocation 1'),
-      (212,@tenant,'01000000212',N'Allocation 2'),(213,@tenant,'01000000213',N'Allocation 3'),
-      (214,@tenant,'01000000214',N'Allocation 4'),(215,@tenant,'01000000215',N'Allocation rollback');
-     INSERT dbo.TblReferralCustomerCode(TenantId,ReferrerClientID,Code,ActivatedAtUtc)
-      OUTPUT INSERTED.ReferralCodeID VALUES(@tenant,210,N'CUT-0123456789ABCDEF01234567','2026-12-01T10:00:00');
-   `);
-   const code=Number(fixture.recordset[0].ReferralCodeID);
-   const make=async(tx:mssql.Transaction,id:number,branch:number)=>{
-    const invoice=7100+id;
-    const r=await new mssql.Request(tx).input('tenant',mssql.UniqueIdentifier,tenant).input('code',mssql.BigInt,code)
-     .input('client',mssql.Int,id).input('invoice',mssql.Int,invoice).input('branch',mssql.Int,branch).query(`
-      INSERT dbo.TblinvServHead(invID,invType,ClientID,BranchID,SubTotal,DisVal,GrandTotal,PayDue,isActive,Payment,Dis)
-        VALUES(@invoice,N'مبيعات',@client,@branch,200,100,100,0,N'no',100,50);
-      INSERT dbo.TblinvServPayment(invID,invType,PayValue) VALUES(@invoice,N'مبيعات',100);
-      INSERT dbo.TblReferralVisitClaim(TenantId,ReferralCodeID,ReferrerClientID,ReferredClientID,Status,FirstPaidInvID,FirstPaidInvType,AppliedAtUtc)
-        OUTPUT INSERTED.ClaimID VALUES(@tenant,@code,210,@client,N'APPLIED',@invoice,N'مبيعات','2026-12-15T10:00:00');
-     `);
-    return Number(r.recordset[0].ClaimID);
-   };
-   const allocate=(tx:mssql.Transaction,claimId:number)=>recordDisposableReferralAllocation(tx,{tenantId:tenant,programId:saved.programId,claimId,serviceIds:[9]});
-   const claim1=await atomic(tx=>make(tx,211,1));
-   expect(await atomic(tx=>allocate(tx,claim1))).toMatchObject({awardUnits:2000,replayed:false,monthKey:'2026-12'});
-   expect(await atomic(tx=>allocate(tx,claim1))).toMatchObject({awardUnits:2000,replayed:true});
-   await expect(atomic(async tx=>{const id=await make(tx,215,1);await allocate(tx,id);throw Error('FORCED_ALLOCATION_ROLLBACK');})).rejects.toThrow('FORCED_ALLOCATION_ROLLBACK');
-   expect(await row('SELECT COUNT(*) n FROM dbo.TblReferralVisitClaim WHERE ReferredClientID=215')).toEqual({n:0});
-   const claim2=await atomic(tx=>make(tx,212,1));
-   expect(await atomic(tx=>allocate(tx,claim2))).toMatchObject({awardUnits:2500,replayed:false});
-   const claim3=await atomic(tx=>make(tx,213,1)),claim4=await atomic(tx=>make(tx,214,2));
-   const race=await Promise.allSettled([atomic(tx=>allocate(tx,claim3)),atomic(tx=>allocate(tx,claim4))]);
-   expect(race.filter(x=>x.status==='fulfilled')).toHaveLength(1);
-   expect((race.find(x=>x.status==='fulfilled') as PromiseFulfilledResult<{awardUnits:number}>).value.awardUnits).toBe(3000);
-   expect((race.find(x=>x.status==='rejected') as PromiseRejectedResult).reason).toMatchObject({code:'PROGRAM_CLAIM_LIMIT'});
-   const stored=(await pool!.request().input('program',mssql.UniqueIdentifier,saved.programId).query('SELECT COUNT(*) n,SUM(AwardUnits) units FROM dbo.ReferralProgramAllocation WHERE ProgramId=@program')).recordset[0];
-   expect(Number(stored.n)).toBe(3);expect(Number(stored.units)).toBe(7500);
-   expect(await row('SELECT COUNT(*) n FROM dbo.TblReferralDiscountVoucher WHERE ReferrerClientID=210')).toEqual({n:0});
- },30000);
  it('proves paid activation, rollback, cross-branch first-visit race, same-request replay, reward race and refunds',async()=>{
   const owner={id:6201,client:201};await sale(owner);
   const code=String((await row("SELECT Code FROM dbo.TblReferralCustomerCode WHERE ReferrerClientID=201")).Code);
@@ -214,4 +170,48 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
   expect(await atomic(tx=>allocateInvID(tx,'TblinvServHead','مبيعات'))).toBe(990002);
   vi.stubEnv('POS_SALE_IDEMPOTENCY_ENABLED','true');
  },90000);
+ it('serializes cumulative allocations, replay, rollback and budget race on disposable SQL only',async()=>{
+   const {tenantId,programId,version,enabled,...rules}=permanentReferralPreset(tenant);
+   const saved=await saveReferralDraft(tenant,1,{programId:null,expectedVersion:0,name:'Allocation fixture',rules:{...rules,
+     reward:{kind:'MONTHLY_TIERS',unit:'CREDIT_MINOR',tiers:[{count:1,total:2000},{count:2,total:4500},{count:3,total:7500}]},
+     limits:{maxProgramClaims:3,maxReferrerMonthClaims:3,maxProgramRewardUnits:7500,maxReferrerMonthRewardUnits:7500}}});
+   await changeProgramLifecycle(tenant,1,{programId:saved.programId,expectedRevision:0,programVersion:1,action:'APPROVE'});
+   const fixture=await pool!.request().input('tenant',mssql.UniqueIdentifier,tenant).query(`
+     INSERT dbo.TblClient(ClientID,TenantId,Mobile,Name) VALUES
+      (210,@tenant,'01000000210',N'Allocation owner'),(211,@tenant,'01000000211',N'Allocation 1'),
+      (212,@tenant,'01000000212',N'Allocation 2'),(213,@tenant,'01000000213',N'Allocation 3'),
+      (214,@tenant,'01000000214',N'Allocation 4'),(215,@tenant,'01000000215',N'Allocation rollback');
+     INSERT dbo.TblReferralCustomerCode(TenantId,ReferrerClientID,Code,ActivatedAtUtc)
+      OUTPUT INSERTED.ReferralCodeID VALUES(@tenant,210,N'CUT-0123456789ABCDEF01234567','2026-12-01T10:00:00');
+   `);
+   const code=Number(fixture.recordset[0].ReferralCodeID);
+   const make=async(tx:mssql.Transaction,id:number,branch:number)=>{
+    const invoice=7100+id;
+    const r=await new mssql.Request(tx).input('tenant',mssql.UniqueIdentifier,tenant).input('code',mssql.BigInt,code)
+     .input('client',mssql.Int,id).input('invoice',mssql.Int,invoice).input('branch',mssql.Int,branch).query(`
+      INSERT dbo.TblinvServHead(invID,invType,ClientID,BranchID,SubTotal,DisVal,GrandTotal,PayDue,isActive,Payment,Dis)
+        VALUES(@invoice,N'مبيعات',@client,@branch,200,100,100,0,N'no',100,50);
+      INSERT dbo.TblinvServPayment(invID,invType,PayValue) VALUES(@invoice,N'مبيعات',100);
+      INSERT dbo.TblReferralVisitClaim(TenantId,ReferralCodeID,ReferrerClientID,ReferredClientID,Status,FirstPaidInvID,FirstPaidInvType,AppliedAtUtc)
+        OUTPUT INSERTED.ClaimID VALUES(@tenant,@code,210,@client,N'APPLIED',@invoice,N'مبيعات','2026-12-15T10:00:00');
+     `);
+    return Number(r.recordset[0].ClaimID);
+   };
+   const allocate=(tx:mssql.Transaction,claimId:number)=>recordDisposableReferralAllocation(tx,{tenantId:tenant,programId:saved.programId,claimId,serviceIds:[9]});
+   const claim1=await atomic(tx=>make(tx,211,1));
+   expect(await atomic(tx=>allocate(tx,claim1))).toMatchObject({awardUnits:2000,replayed:false,monthKey:'2026-12'});
+   expect(await atomic(tx=>allocate(tx,claim1))).toMatchObject({awardUnits:2000,replayed:true});
+   await expect(atomic(async tx=>{const id=await make(tx,215,1);await allocate(tx,id);throw Error('FORCED_ALLOCATION_ROLLBACK');})).rejects.toThrow('FORCED_ALLOCATION_ROLLBACK');
+   expect(await row('SELECT COUNT(*) n FROM dbo.TblReferralVisitClaim WHERE ReferredClientID=215')).toEqual({n:0});
+   const claim2=await atomic(tx=>make(tx,212,1));
+   expect(await atomic(tx=>allocate(tx,claim2))).toMatchObject({awardUnits:2500,replayed:false});
+   const claim3=await atomic(tx=>make(tx,213,1)),claim4=await atomic(tx=>make(tx,214,2));
+   const race=await Promise.allSettled([atomic(tx=>allocate(tx,claim3)),atomic(tx=>allocate(tx,claim4))]);
+   expect(race.filter(x=>x.status==='fulfilled')).toHaveLength(1);
+   expect((race.find(x=>x.status==='fulfilled') as PromiseFulfilledResult<{awardUnits:number}>).value.awardUnits).toBe(3000);
+   expect((race.find(x=>x.status==='rejected') as PromiseRejectedResult).reason).toMatchObject({code:'PROGRAM_CLAIM_LIMIT'});
+   const stored=(await pool!.request().input('program',mssql.UniqueIdentifier,saved.programId).query('SELECT COUNT(*) n,SUM(AwardUnits) units FROM dbo.ReferralProgramAllocation WHERE ProgramId=@program')).recordset[0];
+   expect(Number(stored.n)).toBe(3);expect(Number(stored.units)).toBe(7500);
+   expect(await row('SELECT COUNT(*) n FROM dbo.TblReferralDiscountVoucher WHERE ReferrerClientID=210')).toEqual({n:0});
+ },30000);
 });
