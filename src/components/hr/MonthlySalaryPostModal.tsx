@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { Loader2, CalendarDays, AlertTriangle } from 'lucide-react';
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
@@ -35,6 +35,8 @@ interface PreviewRow {
 
 interface PostResponse {
   success: boolean;
+  branchId: number;
+  branchName?: string;
   dryRun: boolean;
   month: string;
   postingDate: string;
@@ -94,115 +96,170 @@ export default function MonthlySalaryPostModal({
   const [empScope, setEmpScope] = useState<'all' | 'one'>('all');
   const [empId, setEmpId] = useState('');
   const [employees, setEmployees] = useState<MonthlyEmployeeOption[]>([]);
-  const [preview, setPreview] = useState<PostResponse | null>(null);
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState('');
+  const [employeesError, setEmployeesError] = useState('');
+  const [employeesLoading, setEmployeesLoading] = useState(false);
+  const [employeeAttempt, setEmployeeAttempt] = useState(0);
+  const lock = useRef(false);
+  const previewAbort = useRef<AbortController | null>(null);
+  const scope = useMemo(() => ({ open, defaultMonth, month, postingDate, empScope, empId }), [open, defaultMonth, month, postingDate, empScope, empId]);
+  const [review, setReview] = useState<{ scope: typeof scope; data: PostResponse } | null>(null);
+  const [outcome, setOutcome] = useState<{ scope: typeof scope; data: PostResponse } | null>(null);
+  const preview = review?.scope === scope ? review.data : null;
+  const result = outcome?.scope === scope ? outcome.data : null;
+  const busy = loadingPreview || applying;
+  const monthlyEmployees = employees.filter(e => isMonthlyEmployee(e) && (e.BaseSalary ?? 0) > 0);
+  const validSelection = /^\d{4}-(0[1-9]|1[0-2])$/.test(month) &&
+    /^\d{4}-\d{2}-\d{2}$/.test(postingDate) && postingDate.startsWith(month + '-') &&
+    (empScope === 'all' || monthlyEmployees.some(e => String(e.EmpID) === empId));
 
-  const monthlyEmployees = employees.filter(
-    (e) => isMonthlyEmployee(e) && (e.BaseSalary ?? 0) > 0,
-  );
-
-  const reset = useCallback(() => {
+  useEffect(() => {
+    if (!open) return;
     setMonth(defaultMonth);
     setPostingDate(lastDayOfMonth(defaultMonth));
     setEmpScope('all');
     setEmpId('');
-    setPreview(null);
+    setReview(null);
+    setOutcome(null);
     setError('');
-  }, [defaultMonth]);
+  }, [open, defaultMonth]);
 
   useEffect(() => {
     if (!open) return;
-    reset();
+    const controller = new AbortController();
+    setEmployees([]);
+    setEmployeesError('');
+    setEmployeesLoading(true);
     void (async () => {
       try {
-        const res = await fetch('/api/employees');
+        const res = await fetch('/api/employees', { signal: controller.signal, cache: 'no-store' });
         const data = await res.json();
-        if (res.ok && Array.isArray(data)) setEmployees(data);
-      } catch {
-        /* optional */
+        if (!res.ok || !Array.isArray(data)) throw new Error('تعذر تحميل قائمة الموظفين');
+        if (!controller.signal.aborted) setEmployees(data);
+      } catch (e) {
+        if (!controller.signal.aborted) setEmployeesError(e instanceof Error ? e.message : 'تعذر تحميل قائمة الموظفين');
+      } finally {
+        if (!controller.signal.aborted) setEmployeesLoading(false);
       }
     })();
-  }, [open, reset]);
+    return () => controller.abort();
+  }, [open, employeeAttempt]);
 
-  useEffect(() => {
-    setPostingDate(lastDayOfMonth(month));
-    setPreview(null);
-  }, [month]);
+  useEffect(() => () => {
+    previewAbort.current?.abort();
+  }, [scope]);
 
-  const callPost = async (dryRun: boolean) => {
-    const body: Record<string, unknown> = {
-      month,
-      postingDate,
-      dryRun,
-    };
+  const changeSelection = (change: () => void) => {
+    if (lock.current) return;
+    setReview(null);
+    setOutcome(null);
+    setError('');
+    change();
+  };
+
+  const callPost = async (dryRun: boolean, reviewedBranch?: number, signal?: AbortSignal) => {
+    const body: Record<string, unknown> = { month, postingDate, dryRun };
     if (empScope === 'one' && empId) body.empId = parseInt(empId, 10);
+    if (!dryRun) body.confirmedLedgerBranchId = reviewedBranch;
 
     const res = await fetch('/api/admin/hr/employee-ledger/monthly-salary/post', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+      signal,
     });
     const data: PostResponse = await res.json();
     if (!res.ok) throw new Error(data.error ?? 'فشل الترحيل');
+    if (data.success !== true || data.dryRun !== dryRun || data.month !== month || data.postingDate !== postingDate ||
+        !Number.isInteger(data.branchId) || data.branchId <= 0 ||
+        (!dryRun && data.branchId !== reviewedBranch) || !Number.isFinite(data.totalAmount) ||
+        !data.counts || !['eligible', 'inserted', 'updated', 'alreadyPosted', 'skipped', 'errors'].every(key => {
+          const count = data.counts[key as keyof PostResponse['counts']];
+          return Number.isInteger(count) && count >= 0;
+        }) || !Array.isArray(data.rows) || !data.rows.every(row => row && Number.isInteger(row.empId) &&
+          typeof row.empName === 'string' && Number.isFinite(row.amount) &&
+          ['new', 'alreadyPosted', 'willUpdate', 'skipped', 'error'].includes(row.status) &&
+          (empScope !== 'one' || row.empId === Number(empId)))) {
+      throw new Error('تعذر التحقق من نتيجة الترحيل للاختيار الحالي');
+    }
     return data;
   };
 
   const handlePreview = async () => {
+    if (lock.current || !open || !dualWriteEnabled || !validSelection) return;
+    lock.current = true;
+    const controller = new AbortController();
+    previewAbort.current = controller;
     setLoadingPreview(true);
     setError('');
+    setReview(null);
+    setOutcome(null);
     try {
-      const data = await callPost(true);
-      setPreview(data);
+      const data = await callPost(true, undefined, controller.signal);
+      if (!controller.signal.aborted) setReview({ scope, data });
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'فشل المعاينة');
-      setPreview(null);
+      if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'فشل المعاينة');
     } finally {
-      setLoadingPreview(false);
+      if (previewAbort.current === controller) {
+        previewAbort.current = null;
+        lock.current = false;
+        setLoadingPreview(false);
+      }
     }
   };
 
   const handleApply = async () => {
+    if (lock.current || !open || !dualWriteEnabled || !validSelection || !preview ||
+        preview.counts.errors > 0 || preview.rows.some(row => row.status === 'error') ||
+        preview.counts.inserted + preview.counts.updated === 0) return;
+    lock.current = true;
     setApplying(true);
     setError('');
+    setReview(null);
     try {
-      const data = await callPost(false);
-      setPreview(data);
+      const data = await callPost(false, preview.branchId);
+      setOutcome({ scope, data });
       const parts: string[] = [];
       if (data.counts.inserted > 0) parts.push(`إضافة ${data.counts.inserted}`);
       if (data.counts.updated > 0) parts.push(`تحديث ${data.counts.updated}`);
       if (data.counts.alreadyPosted > 0) parts.push(`${data.counts.alreadyPosted} موجود مسبقاً`);
-      onSuccess(
-        parts.length > 0
-          ? `تم ترحيل الرواتب الشهرية — ${parts.join(' · ')}`
-          : 'لا توجد قيود جديدة للترحيل',
-      );
+      if (data.counts.errors > 0 || data.rows.some(row => row.status === 'error')) {
+        setError('انتهى الترحيل مع أخطاء لبعض الموظفين. راجع التفاصيل وأعد المعاينة قبل أي محاولة جديدة.');
+        // Refresh parent after confirmed writes, even when the result is partial.
+        if (data.counts.inserted + data.counts.updated > 0) onSuccess(`ترحيل جزئي — ${parts.join(' · ')} — توجد أخطاء تحتاج مراجعة`);
+        return;
+      }
+      onSuccess(parts.length > 0 ? `تم ترحيل الرواتب الشهرية — ${parts.join(' · ')}` : 'لا توجد قيود جديدة للترحيل');
       onClose();
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'فشل التنفيذ');
+      setError((e instanceof Error ? e.message : 'فشل التنفيذ') + ' — راجع الدفتر وأعد المعاينة قبل المحاولة مرة أخرى.');
     } finally {
+      lock.current = false;
       setApplying(false);
     }
   };
 
+  const display = result ?? preview;
+
   return (
-    <Dialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
-      <DialogContent className="bg-zinc-900 border-zinc-700 text-white max-w-2xl max-h-[90vh] overflow-y-auto" dir="rtl">
+    <Dialog open={open} onOpenChange={(v) => { if (!v && !lock.current) onClose(); }}>
+      <DialogContent className="bg-popover border-border text-popover-foreground sm:max-w-2xl" showCloseButton={!busy} dir="rtl">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-white">
-            <CalendarDays className="w-5 h-5 text-sky-400" />
+          <DialogTitle className="flex items-center gap-2 text-foreground">
+            <CalendarDays className="w-5 h-5 text-info" />
             ترحيل الرواتب الشهرية للدفتر
           </DialogTitle>
         </DialogHeader>
 
         {!dualWriteEnabled && (
-          <div className="p-3 rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-300 text-sm">
-            يتطلب تفعيل <code className="text-amber-200">EMP_LEDGER_DUAL_WRITE_ENABLED=true</code>
+          <div className="p-3 rounded-lg border border-warning/30 bg-warning-soft text-warning text-sm">
+            يتطلب تفعيل <code className="text-warning">EMP_LEDGER_DUAL_WRITE_ENABLED=true</code>
           </div>
         )}
 
-        <div className="flex items-start gap-2 p-3 rounded-lg border border-sky-500/30 bg-sky-500/10 text-sky-200 text-xs">
+        <div className="flex items-start gap-2 p-3 rounded-lg border border-info/30 bg-info-soft text-info text-xs">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
           <span>
             هذا الترحيل لا ينشئ حركة خزنة. يتم تسجيل استحقاق الراتب فقط في دفتر الموظف. بالنسبة لموظفي VIP، اعرض المعاينة ثم رحّل استحقاق كل فرع من سياق الفرع نفسه؛ القيمة تعتمد على اتفاقية الفرع والشهر المختار.
@@ -211,32 +268,36 @@ export default function MonthlySalaryPostModal({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label className="text-xs text-zinc-500 mb-1 block">الشهر</label>
+            <label htmlFor="salary-month" className="text-xs text-muted-foreground mb-1 block">الشهر</label>
             <Input
+              id="salary-month"
               type="month"
               value={month}
-              onChange={(e) => setMonth(e.target.value)}
-              className="bg-zinc-800 border-zinc-700"
+              disabled={busy}
+              onChange={(e) => { const next = e.target.value; changeSelection(() => { setMonth(next); setPostingDate(/^\d{4}-(0[1-9]|1[0-2])$/.test(next) ? lastDayOfMonth(next) : ""); }); }}
+              className="min-h-11 bg-surface-muted border-border"
             />
           </div>
           <div>
-            <label className="text-xs text-zinc-500 mb-1 block">تاريخ القيد</label>
+            <label htmlFor="salary-posting-date" className="text-xs text-muted-foreground mb-1 block">تاريخ القيد</label>
             <Input
+              id="salary-posting-date"
               type="date"
               value={postingDate}
-              onChange={(e) => setPostingDate(e.target.value)}
-              className="bg-zinc-800 border-zinc-700"
+              disabled={busy}
+              onChange={(e) => changeSelection(() => setPostingDate(e.target.value))}
+              className="min-h-11 bg-surface-muted border-border"
             />
           </div>
         </div>
 
         <div>
-          <label className="text-xs text-zinc-500 mb-1 block">الموظفون</label>
-          <Select value={empScope} onValueChange={(v) => { setEmpScope(v as 'all' | 'one'); setPreview(null); }}>
-            <SelectTrigger className="bg-zinc-800 border-zinc-700">
+          <label className="text-xs text-muted-foreground mb-1 block">الموظفون</label>
+          <Select disabled={busy} value={empScope} onValueChange={(v) => changeSelection(() => { setEmpScope(v as 'all' | 'one'); setEmpId(''); })}>
+            <SelectTrigger className="min-h-11 bg-surface-muted border-border">
               <SelectValue />
             </SelectTrigger>
-            <SelectContent className="bg-zinc-800 border-zinc-700">
+            <SelectContent className="min-h-11 bg-surface-muted border-border">
               <SelectItem value="all">كل الموظفين الشهريين</SelectItem>
               <SelectItem value="one">موظف محدد</SelectItem>
             </SelectContent>
@@ -244,11 +305,11 @@ export default function MonthlySalaryPostModal({
         </div>
 
         {empScope === 'one' && (
-          <Select value={empId} onValueChange={(v) => { setEmpId(v); setPreview(null); }}>
-            <SelectTrigger className="bg-zinc-800 border-zinc-700">
+          <Select disabled={busy || employeesLoading || !!employeesError} value={empId} onValueChange={(v) => changeSelection(() => setEmpId(v))}>
+            <SelectTrigger className="min-h-11 bg-surface-muted border-border">
               <SelectValue placeholder="اختر موظفاً" />
             </SelectTrigger>
-            <SelectContent className="bg-zinc-800 border-zinc-700 max-h-56">
+            <SelectContent className="bg-surface-muted border-border max-h-56">
               {monthlyEmployees.map((e) => (
                 <SelectItem key={e.EmpID} value={String(e.EmpID)}>
                   {e.EmpName}
@@ -258,23 +319,29 @@ export default function MonthlySalaryPostModal({
           </Select>
         )}
 
+        {empScope === "one" && employeesLoading && <p role="status" className="text-xs text-muted-foreground">جاري تحميل الموظفين...</p>}
+        {empScope === "one" && employeesError && <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive"><span>{employeesError}</span><Button type="button" variant="outline" disabled={busy} onClick={() => setEmployeeAttempt(v => v + 1)}>إعادة تحميل الموظفين</Button></div>}
         {error && (
-          <div className="p-3 rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 text-sm">
+          <div role="alert" className="p-3 rounded-lg border border-destructive/30 bg-destructive-soft text-destructive text-sm">
             {error}
           </div>
         )}
 
-        {preview && (
+        {display && (
           <div className="space-y-2">
-            <div className="flex flex-wrap gap-2 text-xs text-zinc-400">
-              <span>إجمالي: {fmt(preview.totalAmount)} ج.م</span>
-              <span>· جديد: {preview.counts.inserted}</span>
-              <span>· تحديث: {preview.counts.updated}</span>
-              <span>· موجود: {preview.counts.alreadyPosted}</span>
+            <p className="font-semibold text-sm">{result ? "نتيجة الترحيل" : "معاينة قبل التنفيذ"} · {display.branchName || `فرع ${display.branchId}`}</p>
+            <p className="text-xs text-muted-foreground">{display.month} · تاريخ القيد: {display.postingDate}</p>
+            <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+              <span>إجمالي: {fmt(display.totalAmount)} ج.م</span>
+              <span>· جديد: {display.counts.inserted}</span>
+              <span>· تحديث: {display.counts.updated}</span>
+              <span>· موجود: {display.counts.alreadyPosted}</span>
+              <span>· أخطاء: {display.counts.errors}</span>
+              <span>· مستثنى: {display.counts.skipped}</span>
             </div>
-            <div className="rounded-lg border border-zinc-700 overflow-hidden max-h-48 overflow-y-auto">
+            <div className="rounded-lg border border-border overflow-hidden max-h-48 overflow-y-auto">
               <table className="w-full text-xs">
-                <thead className="bg-zinc-800/80 text-zinc-500">
+                <thead className="bg-surface-muted text-muted-foreground">
                   <tr>
                     <th className="px-3 py-2 text-right">الموظف</th>
                     <th className="px-3 py-2 text-left">الراتب</th>
@@ -282,11 +349,11 @@ export default function MonthlySalaryPostModal({
                   </tr>
                 </thead>
                 <tbody>
-                  {preview.rows.map((row) => (
-                    <tr key={row.empId} className="border-t border-zinc-800">
-                      <td className="px-3 py-2 text-zinc-200">{row.empName}</td>
-                      <td className="px-3 py-2 text-left text-emerald-400">{fmt(row.amount)}</td>
-                      <td className="px-3 py-2 text-center text-zinc-400">{statusLabel(row.status)}</td>
+                  {display.rows.map((row) => (
+                    <tr key={row.empId} className="border-t border-border">
+                      <td className="px-3 py-2 text-foreground">{row.empName}</td>
+                      <td className="px-3 py-2 text-left text-success">{fmt(row.amount)}</td>
+                      <td className="px-3 py-2 text-center text-muted-foreground">{statusLabel(row.status)}{row.error && <p className="mt-1 text-xs text-destructive">{row.error}</p>}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -296,21 +363,21 @@ export default function MonthlySalaryPostModal({
         )}
 
         <DialogFooter className="gap-2 flex-row-reverse sm:flex-row-reverse" dir="rtl">
-          <Button variant="outline" onClick={onClose} className="border-zinc-700">
+          <Button variant="outline" onClick={onClose} disabled={busy} className="min-h-11 border-border">
             إلغاء
           </Button>
           <Button
             variant="outline"
             onClick={handlePreview}
-            disabled={!dualWriteEnabled || loadingPreview || applying || (empScope === 'one' && !empId)}
-            className="border-sky-600/40 text-sky-400"
+            disabled={!dualWriteEnabled || busy || !validSelection}
+            className="min-h-11 border-info/40 text-info"
           >
             {loadingPreview ? <Loader2 className="w-4 h-4 animate-spin" /> : 'معاينة'}
           </Button>
           <Button
             onClick={handleApply}
-            disabled={!dualWriteEnabled || !preview || applying || loadingPreview}
-            className="bg-sky-700 hover:bg-sky-600"
+            disabled={!dualWriteEnabled || !preview || busy || !validSelection || preview.counts.errors > 0 || preview.rows.some(row => row.status === "error") || preview.counts.inserted + preview.counts.updated === 0}
+            className="min-h-11 bg-primary hover:bg-primary-hover text-primary-foreground"
           >
             {applying ? <Loader2 className="w-4 h-4 animate-spin" /> : 'تنفيذ الترحيل'}
           </Button>
