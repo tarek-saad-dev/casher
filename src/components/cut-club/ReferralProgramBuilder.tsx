@@ -5,9 +5,10 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
   assertReferralProgram, monthlyTierEntitlement, permanentReferralPreset, referralMonthKey,
-  simulateReferralReward, type ReferralProgramVersion, type ReferralEvaluationFacts, type RewardUnit,
+  simulateBudgetedReferral, type ReferralProgramVersion, type ReferralEvaluationFacts, type RewardUnit,
 } from '@/lib/referrals/programRules';
 import ReferralLifecyclePanel from './ReferralLifecyclePanel';
+import {budgetUnit,type LimitReason,type ReferralLimits} from '@/lib/referrals/programBudget';
 import {parseDraftSave,type DraftRules} from '@/lib/referrals/programDraftContract';
 
 type TierDraft = { count: string; total: string };
@@ -17,21 +18,25 @@ type Draft = {
   referrerSegments: string; inviteeSegments: string; branches: string; services: string;
   minimum: string; discount: string; unit: RewardUnit; kind: 'PER_REFERRAL' | 'MONTHLY_TIERS';
   amount: string; tiers: TierDraft[];
+  programClaimsCap:string; memberClaimsCap:string; programRewardCap:string; memberRewardCap:string;
 };
 type Scenario = {
   date: string; branch: string; services: string; referrerSegments: string; inviteeSegments: string;
   invoice: string; count: string; visited: boolean; inactiveDays: string;
   paid: boolean; active: boolean; claimed: boolean; self: boolean;
+  programClaimsUsed:string; memberClaimsUsed:string; programRewardUsed:string; memberRewardUsed:string;
 };
 const initialDraft = (): Draft => ({
   priority:'100', start:'', end:'', zone:'Africa/Cairo', enabled:true, audience:'NEW',
   inactiveDays:'90', referrerSegments:'', inviteeSegments:'', branches:'', services:'',
   minimum:'0', discount:'50', unit:'CREDIT_MINOR', kind:'MONTHLY_TIERS', amount:'20',
   tiers:[{count:'1',total:'20'},{count:'2',total:'45'},{count:'3',total:'75'}],
+  programClaimsCap:'',memberClaimsCap:'',programRewardCap:'',memberRewardCap:'',
 });
 const initialScenario = (): Scenario => ({
   date:'2026-12-15T10:00', branch:'1', services:'7', referrerSegments:'', inviteeSegments:'',
   invoice:'400', count:'0', visited:false, inactiveDays:'90', paid:true, active:true, claimed:false, self:false,
+  programClaimsUsed:'',memberClaimsUsed:'',programRewardUsed:'',memberRewardUsed:'',
 });
 const selectClass = 'h-11 w-full rounded-lg border border-input bg-background px-2 text-sm';
 function Field({label,children}:{label:string;children:ReactNode}) {
@@ -68,17 +73,32 @@ function quantity(unit:RewardUnit,text:string) {
 function format(unit:RewardUnit,value:number) {
   return unit==='COINS'?value+' نقطة':(value/100).toLocaleString('en-US',{maximumFractionDigits:2})+(unit==='VOUCHER_BPS'?'% قسيمة':' جنيه رصيد');
 }
+const rewardLimitLabel=(unit:RewardUnit)=>unit==='CREDIT_MINOR'?'جنيه رصيد':unit==='COINS'?'نقطة':'قسيمة';
+const limitQuantity=(unit:RewardUnit,text:string)=>unit==='CREDIT_MINOR'?minor(text):integer(text);
+const limitValue=(text:string,parse:(s:string)=>number)=>text.trim()===''?null:parse(text);
+function draftLimits(d:Draft):ReferralLimits|undefined{
+ const limits={maxProgramClaims:limitValue(d.programClaimsCap,integer),maxReferrerMonthClaims:limitValue(d.memberClaimsCap,integer),
+   maxProgramRewardUnits:limitValue(d.programRewardCap,s=>limitQuantity(d.unit,s)),maxReferrerMonthRewardUnits:limitValue(d.memberRewardCap,s=>limitQuantity(d.unit,s))};
+ return Object.values(limits).every(v=>v===null)?undefined:limits;
+}
+const limitReasons:Record<LimitReason,string>={
+ PROGRAM_CLAIM_LIMIT:'تم بلوغ الحد الإجمالي للإحالات في البرنامج.',
+ REFERRER_MONTH_CLAIM_LIMIT:'تم بلوغ الحد الشهري لإحالات صاحب الكود.',
+ PROGRAM_REWARD_BUDGET:'ميزانية المكافآت المتبقية لا تكفي.',
+ REFERRER_MONTH_REWARD_LIMIT:'تم بلوغ سقف مكافآت العميل الشهري.',
+};
 function build(d:Draft):ReferralProgramVersion {
   const reward = d.kind==='MONTHLY_TIERS'
     ? {kind:'MONTHLY_TIERS' as const,unit:d.unit==='COINS'?'COINS' as const:'CREDIT_MINOR' as const,tiers:d.tiers.map(t=>({count:integer(t.count),total:quantity(d.unit,t.total)}))}
     : {kind:'PER_REFERRAL' as const,unit:d.unit,amount:quantity(d.unit,d.amount)};
   if(d.kind==='MONTHLY_TIERS'&&d.unit==='VOUCHER_BPS') throw Error('القسيمة النسبية متاحة لكل إحالة فقط.');
+  const limits=draftLimits(d);
   const program:ReferralProgramVersion={
     ...permanentReferralPreset('simulation'),programId:'draft',enabled:d.enabled,
     priority:integer(d.priority),startsAtUtc:utc(d.start),endsAtUtc:utc(d.end),timeZone:d.zone,
     inviteeAudience:d.audience,inactiveDays:integer(d.inactiveDays),referrerSegments:keys(d.referrerSegments),
     inviteeSegments:keys(d.inviteeSegments),branchIds:ids(d.branches),serviceIds:ids(d.services),
-    minimumInvoiceMinor:minor(d.minimum),friendDiscountBps:minor(d.discount),reward,
+    minimumInvoiceMinor:minor(d.minimum),friendDiscountBps:minor(d.discount),reward,...(limits?{limits}:{}),
   };
   assertReferralProgram(program);
   return program;
@@ -97,11 +117,16 @@ function calculate(d:Draft,s:Scenario) {
   const period=referralMonthKey(facts.occurredAtUtc,program.timeZone);
   const count=integer(s.count);
   const prior=program.reward.kind==='MONTHLY_TIERS'?monthlyTierEntitlement(program.reward,count):0;
-  const outcome=simulateReferralReward(program,facts,{
+  const usage=program.limits?{
+    tenantId:facts.tenantId,referrerId:1,programId:program.programId,monthKey:period,unit:budgetUnit(program.reward.unit),
+    programClaims:integer(s.programClaimsUsed),referrerMonthClaims:integer(s.memberClaimsUsed),
+    programRewardUnits:limitQuantity(d.unit,s.programRewardUsed),referrerMonthRewardUnits:limitQuantity(d.unit,s.memberRewardUsed),
+  }:undefined;
+  const decision=simulateBudgetedReferral(program,facts,{
     tenantId:facts.tenantId,referrerId:1,programId:program.programId,version:program.version,
     monthKey:period,qualifyingCount:count,alreadyAwarded:prior,
-  });
-  return {outcome,period,discount:program.friendDiscountBps,prior};
+  },usage);
+  return {outcome:decision.reward,reason:decision.reason,period,discount:program.friendDiscountBps,prior};
 }
 
 type ScopeOption={id:number;name:string};
@@ -117,11 +142,15 @@ function readSaved(raw:unknown):SavedDraft{
 }
 function fromRules(r:DraftRules):Draft{
   const display=(n:number)=>String(r.reward.unit==='COINS'?n:n/100);
+  const cap=(n:number|null|undefined)=>n==null?'':String(n);
+  const rewardCap=(n:number|null|undefined)=>n==null?'':String(r.reward.unit==='CREDIT_MINOR'?n/100:n);
   return {...initialDraft(),priority:String(r.priority),start:r.startsAtUtc?.slice(0,-1)??'',end:r.endsAtUtc?.slice(0,-1)??'',
     zone:r.timeZone,audience:r.inviteeAudience,inactiveDays:String(r.inactiveDays),referrerSegments:r.referrerSegments.join(','),
     inviteeSegments:r.inviteeSegments.join(','),branches:r.branchIds.join(','),services:r.serviceIds.join(','),
     minimum:String(r.minimumInvoiceMinor/100),discount:String(r.friendDiscountBps/100),
     kind:r.reward.kind,unit:r.reward.unit,
+    programClaimsCap:cap(r.limits?.maxProgramClaims),memberClaimsCap:cap(r.limits?.maxReferrerMonthClaims),
+    programRewardCap:rewardCap(r.limits?.maxProgramRewardUnits),memberRewardCap:rewardCap(r.limits?.maxReferrerMonthRewardUnits),
     ...(r.reward.kind==='MONTHLY_TIERS'?{tiers:r.reward.tiers.map(t=>({count:String(t.count),total:display(t.total)}))}:{amount:display(r.reward.amount)})};
 }
 /** Simulation is local; only explicit user actions call the draft-only API. */
@@ -208,7 +237,7 @@ export default function ReferralProgramBuilder(){
     }catch{setBlocked(true);setNotice('نتيجة الحفظ غير مؤكدة. حمّل المسودات وتحقق منها قبل أي محاولة أخرى.');}
     finally{end();}
   }
-  function change<K extends keyof Draft>(key:K,value:Draft[K]){setDraft(d=>({...d,[key]:value}));if(key!=='enabled')setDirty(true);setResult(null);setError('');}
+  function change<K extends keyof Draft>(key:K,value:Draft[K]){setDraft(d=>({...d,[key]:value,...(key==='unit'&&d.unit!==value?{programRewardCap:'',memberRewardCap:''}:{})}));if(key!=='enabled')setDirty(true);setResult(null);setError('');}
   function fact<K extends keyof Scenario>(key:K,value:Scenario[K]){setScenario(s=>({...s,[key]:value}));setResult(null);setError('');}
   function preset(monthly:boolean){
     setDraft(monthly?initialDraft():{...initialDraft(),kind:'PER_REFERRAL',unit:'VOUCHER_BPS',priority:'0'});
@@ -220,6 +249,7 @@ export default function ReferralProgramBuilder(){
   }
   const text=(label:string,key:Extract<keyof Draft,string>,type='text')=>
     <Field label={label}><Input type={type} step={type==='datetime-local'?0.001:undefined} value={String(draft[key])} onChange={e=>change(key,e.target.value as never)}/></Field>;
+  const hasLimits=[draft.programClaimsCap,draft.memberClaimsCap,draft.programRewardCap,draft.memberRewardCap].some(v=>v.trim()!=='');
   const simText=(label:string,key:Extract<keyof Scenario,string>,type='text')=>
     <Field label={label}><Input type={type} value={String(scenario[key])} onChange={e=>fact(key,e.target.value as never)}/></Field>;
   return <section dir="rtl" className="space-y-5" aria-label="مصمم برامج الإحالات">
@@ -292,7 +322,7 @@ export default function ReferralProgramBuilder(){
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="طريقة المكافأة"><select className={selectClass} value={draft.kind} onChange={e=>{
             const kind=e.target.value as Draft['kind'];
-            setDraft(d=>({...d,kind,unit:kind==='MONTHLY_TIERS'&&d.unit==='VOUCHER_BPS'?'CREDIT_MINOR':d.unit}));setDirty(true);setResult(null);setError('');
+            setDraft(d=>({...d,kind,...(kind==='MONTHLY_TIERS'&&d.unit==='VOUCHER_BPS'?{unit:'CREDIT_MINOR' as const,programRewardCap:'',memberRewardCap:''}:{})}));setDirty(true);setResult(null);setError('');
           }}><option value="PER_REFERRAL">لكل إحالة</option><option value="MONTHLY_TIERS">تراكمي خلال الشهر</option></select></Field>
           <Field label="نوع المكافأة"><select className={selectClass} value={draft.unit} onChange={e=>change('unit',e.target.value as RewardUnit)}>
             <option value="CREDIT_MINOR">رصيد بالجنيه</option><option value="COINS">نقاط</option>{draft.kind==='PER_REFERRAL'&&<option value="VOUCHER_BPS">قسيمة خصم %</option>}
@@ -307,6 +337,17 @@ export default function ReferralProgramBuilder(){
           <Button type="button" variant="outline" disabled={draft.tiers.length>=100} onClick={()=>change('tiers',[...draft.tiers,{count:'',total:''}])}>إضافة مستوى</Button>
           <p className="text-xs text-muted-foreground">الإجمالي تراكمي؛ 20 ثم 45 يعني صرف فرق 25 فقط، وليس 45 مرة أخرى.</p>
         </>}
+        <div className="space-y-3 rounded-lg border p-3">
+          <h3 className="font-semibold">حدود الإحالات وميزانية المكافآت</h3>
+          <p className="text-xs text-muted-foreground">فارغ = بلا حد، وصفر يمنع أي استخدام إضافي موجب. الحدود على إجمالي البرنامج عبر إصداراته؛ الشهر بتوقيت البرنامج.</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {text('إجمالي الإحالات المسموح بها','programClaimsCap','number')}
+            {text('إحالات العميل في الشهر','memberClaimsCap','number')}
+            {text('ميزانية المكافآت الإجمالية ('+rewardLimitLabel(draft.unit)+')','programRewardCap','number')}
+            {text('سقف مكافآت العميل الشهري ('+rewardLimitLabel(draft.unit)+')','memberRewardCap','number')}
+          </div>
+          <p className="text-xs text-muted-foreground">السقف بالقيمة الممنوحة أو عدد القسائم، وليس التكلفة الفعلية لخصومات الفواتير. عند تغيير نوع المكافأة أعد تحديد سقفها. لا يتم تجزئة مكافأة المستوى عند تجاوز السقف.</p>
+        </div>
       </div>
       <div className="space-y-4 rounded-xl border p-4">
         <h3 className="font-semibold">3. حالة تجريبية</h3>
@@ -320,6 +361,16 @@ export default function ReferralProgramBuilder(){
           {draft.kind==='MONTHLY_TIERS'&&simText('الإحالات السابقة في نفس الشهر','count','number')}
           {scenario.visited&&simText('أيام منذ آخر زيارة مدفوعة','inactiveDays','number')}
         </div>
+        {hasLimits&&<div className="space-y-2 rounded-lg border p-3">
+          <h4 className="font-medium">الاستخدام السابق للميزانية (بيانات محاكاة)</h4>
+          <p className="text-xs text-muted-foreground">أدخل الإجمالي عبر كل الإصدارات، وإجمالي العميل في الشهر نفسه. اكتب صفرًا إذا لم يوجد استخدام سابق.</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {simText('إحالات البرنامج السابقة','programClaimsUsed','number')}
+            {simText('إحالات العميل السابقة عبر الإصدارات','memberClaimsUsed','number')}
+            {simText('مكافآت البرنامج السابقة ('+rewardLimitLabel(draft.unit)+')','programRewardUsed','number')}
+            {simText('مكافآت العميل السابقة ('+rewardLimitLabel(draft.unit)+')','memberRewardUsed','number')}
+          </div>
+        </div>}
         <Toggle label="صاحب الكود لديه زيارة مدفوعة" value={scenario.paid} onChange={v=>fact('paid',v)}/>
         <Toggle label="المدعو لديه زيارة سابقة" value={scenario.visited} onChange={v=>fact('visited',v)}/>
         <Toggle label="الكود نشط" value={scenario.active} onChange={v=>fact('active',v)}/>
@@ -333,7 +384,7 @@ export default function ReferralProgramBuilder(){
             <p>خصم المدعو: {result.discount/100}%</p>
             <p>المكافأة الإضافية: <strong>{format(result.outcome.unit,result.outcome.additionalAward)}</strong></p>
             {result.outcome.cumulativeEntitlement!==null&&<p>الإجمالي التراكمي: <strong>{format(result.outcome.unit,result.outcome.cumulativeEntitlement)}</strong></p>}
-          </>:<p>غير مؤهل وفق القواعد المدخلة.</p>}
+          </>:<p>{result.reason&&result.reason!=='INELIGIBLE'?limitReasons[result.reason]:'غير مؤهل وفق القواعد المدخلة.'}</p>}
           <p className="text-xs text-muted-foreground">ليست مكافأة مستحقة أو رصيدًا حقيقيًا.</p>
         </div>}
       </div>

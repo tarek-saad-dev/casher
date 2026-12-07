@@ -88,3 +88,20 @@ describe('draft persistence UI',()=>{
     expect(screen.getByRole('button',{name:'حفظ إصدار جديد'})).toBeDisabled();
   });
 });
+
+describe('reward budget controls',()=>{
+ it('blocks a whole milestone when its incremental award exceeds the configured cap',()=>{
+  render(<ReferralProgramBuilder/>);
+  edit('ميزانية المكافآت الإجمالية (جنيه رصيد)','70');
+  edit('الإحالات السابقة في نفس الشهر','2');
+  edit('إحالات البرنامج السابقة','2');
+  edit('إحالات العميل السابقة عبر الإصدارات','2');
+  edit('مكافآت البرنامج السابقة (جنيه رصيد)','45');
+  edit('مكافآت العميل السابقة (جنيه رصيد)','45');
+  run();
+  expect(screen.getByTestId('referral-simulation-result')).toHaveTextContent('ميزانية المكافآت المتبقية لا تكفي');
+  edit('ميزانية المكافآت الإجمالية (جنيه رصيد)','75');run();
+  expect(screen.getByTestId('referral-simulation-result')).toHaveTextContent('30 جنيه رصيد');
+  expect(screen.getByTestId('referral-simulation-result')).toHaveTextContent('75 جنيه رصيد');
+ });
+});

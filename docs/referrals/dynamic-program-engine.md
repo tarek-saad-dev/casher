@@ -83,7 +83,10 @@ reward unit; no implicit refund subtraction. Null means unlimited; zero blocks
 positive usage. Reject entire claim on exceeded cap, do not clip a tier or
 fall through to a different program. Missing/inconsistent usage fails closed.
 Existing draft JSON remains compatible; no migration. This is only evaluation
-until authoritative locked usage and wallet integration exist.
+until authoritative locked usage and wallet integration exist. Builder edits and
+saves the optional caps with each revision, clears reward caps on unit change,
+and requires explicit synthetic aggregate usage before capped simulations.
+No polling, financial writes or dependency changes.
 
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;
