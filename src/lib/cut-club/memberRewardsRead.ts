@@ -1,6 +1,9 @@
 import 'server-only';
 import {getPool,sql} from '@/lib/db';
 import {getCutClubSession} from './memberOtp';
+import {approvedStageRewardScope,verifyStageRewardOwnerBranch} from './stagingRewardScope';
+import {readStageRewardEligibility} from './stagingRewardSqlPort';
+import {isCutClubCashierBranchApproved} from './cashierProductionBranchPolicy';
 
 /**
  * Read-only member storefront projection. No clientId/phone query parameters,
@@ -19,10 +22,10 @@ export type CutClubReward={
   priceCoins:number;serviceId:number|null;
   stockState:'available'|'out_of_stock';
   expiresAfterDays:number|null;canAfford:boolean|null;
-  serviceMappingReady:boolean;purchaseAvailable:false;
+  serviceMappingReady:boolean;purchaseAvailable:boolean;
 };
 export type CutClubCatalog={
-  balance:number|null;purchaseEnabled:false;items:CutClubReward[];
+  balance:number|null;purchaseEnabled:boolean;items:CutClubReward[];
 };
 
 function safeCoins(v:unknown):number|null{
@@ -86,5 +89,30 @@ export async function loadMemberRewardCatalog(token:unknown):Promise<CutClubCata
       purchaseAvailable:false as const,
     }];
   });
+  // Production and unapproved branches retain the original read-only catalog.
+  // Backend readiness is independent of the website's own default-off flags.
+  if(process.env.CUT_CLUB_STAGING_REWARD_PURCHASE_ENABLED==='true'&&
+     process.env.CUT_CLUB_STAGING_REWARD_INTENT_ENABLED==='true'&&
+     process.env.CUT_CLUB_STAGING_CLAIM_WRITE_ENABLED==='true'&&
+     process.env.POS_SALE_IDEMPOTENCY_ENABLED==='true'&&
+     member.linkStatus==='ACTIVE'&&member.legacyClientId&&member.accountId){
+    try{
+      const scope=approvedStageRewardScope();
+      if(scope&&member.tenantId.toLowerCase()===scope.tenant&&isCutClubCashierBranchApproved({
+        trustedTenantId:scope.tenant,trustedBranchId:scope.branchId,
+        allowlistJson:process.env.CUT_CLUB_STAGING_APPROVED_BRANCHES_JSON||'',
+      })){
+        const owner={tenantId:scope.tenant,customerId:member.legacyClientId,branchId:scope.branchId,accountId:member.accountId};
+        if(await verifyStageRewardOwnerBranch(db,owner)){
+          const eligible=await readStageRewardEligibility(db,owner,token);
+          if(eligible)return {balance:eligible.balance,purchaseEnabled:true,items:items.map(item=>({...item,
+            canAfford:eligible.balance>=item.priceCoins,
+            purchaseAvailable:eligible.eligibleIds.includes(item.id)&&item.serviceMappingReady&&item.stockState==='available'&&
+              item.priceCoins>0&&eligible.balance>=item.priceCoins,
+          }))};
+        }
+      }
+    }catch{/* Failure never unlocks checkout. */}
+  }
   return {balance,purchaseEnabled:false,items};
 }

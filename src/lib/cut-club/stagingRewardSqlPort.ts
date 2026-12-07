@@ -193,6 +193,49 @@ async function findLockedMemberBalance(transaction:sql.Transaction,owner:RewardO
               balanceCoins:Number(x.PointsBalance),tierRank:Number(x.TierRank)};
           }
 
+/** Read-only pilot eligibility, never reserves inventory or writes Coins.
+ * Full schema and actual staging identity are mandatory even if flags are on.
+ * A committed intent must remain recoverable when balance/stock are exhausted.
+ */
+export async function readStageRewardEligibility(pool:sql.ConnectionPool,owner:StageRewardIntentOwner,token:unknown):Promise<{balance:number;eligibleIds:number[]}|null>{
+  if(process.env.CUT_CLUB_STAGING_REWARD_PURCHASE_ENABLED!=='true'||
+     process.env.CUT_CLUB_STAGING_REWARD_INTENT_ENABLED!=='true'||
+     process.env.CUT_CLUB_STAGING_CLAIM_WRITE_ENABLED!=='true'||
+     process.env.POS_SALE_IDEMPOTENCY_ENABLED!=='true'||
+     !intentUuid(owner.accountId)||!intentUuid(owner.tenantId))return null;
+  const tx=new sql.Transaction(pool);
+  await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+  try{
+    const stamp=await new sql.Request(tx).query<{DbName:string;LoginName:string;Ready:number}>(`
+      SELECT DB_NAME() DbName,SUSER_SNAME() LoginName,
+        CASE WHEN OBJECT_ID(N'dbo.CutClubRewardCommand',N'U') IS NOT NULL
+          AND COL_LENGTH(N'dbo.CutClubRewardCommand',N'PurchaseAccountId') IS NOT NULL
+          AND OBJECT_ID(N'dbo.CutClubRewardIntent',N'U') IS NOT NULL
+          AND OBJECT_ID(N'dbo.CutClubVoucherInvoiceClaim',N'U') IS NOT NULL
+          AND COL_LENGTH(N'dbo.CutClubMemberAccount',N'AccessStatus') IS NOT NULL
+        THEN 1 ELSE 0 END Ready
+    `);
+    const s=stamp.recordset[0];
+    if(stamp.recordset.length!==1||s.DbName!==STAGE_REWARD_DB||s.LoginName!==STAGE_REWARD_LOGIN||s.Ready!==1||
+       !await authorizeStageRewardSession(tx,owner,token,owner.accountId)){
+      await tx.rollback();return null;
+    }
+    const member=await findLockedMemberBalance(tx,owner);
+    if(!member||!Number.isFinite(member.balanceCoins)||member.balanceCoins<0||
+       !Number.isSafeInteger(member.tierRank)||member.tierRank<1){await tx.rollback();return null;}
+    const eligibleIds:number[]=[];
+    for(const id of [15,16,17,18]){
+      const item=await findLockedPublishedItem(tx,owner,id);
+      if(item&&item.isActive&&Number.isFinite(item.priceCoins)&&item.priceCoins>0&&
+         Number(item.priceCoins.toFixed(2))===item.priceCoins&&member.balanceCoins>=item.priceCoins&&
+         Number.isSafeInteger(item.requiresTierRank)&&item.requiresTierRank>=1&&member.tierRank>=item.requiresTierRank&&
+         (item.unlimitedStock||item.stockQuantity>0))eligibleIds.push(id);
+    }
+    if(!await authorizeStageRewardSession(tx,owner,token,owner.accountId)){await tx.rollback();return null;}
+    await tx.commit();return {balance:member.balanceCoins,eligibleIds};
+  }catch(error){await tx.rollback().catch(()=>{});throw error;}
+}
+
 export async function manageStageRewardIntent(
   pool:sql.ConnectionPool,owner:StageRewardIntentOwner,token:unknown,operation:StageRewardIntentOperation,
 ):Promise<StageRewardIntentResult|null>{
