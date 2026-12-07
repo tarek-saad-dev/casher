@@ -45,5 +45,7 @@ jobs:
           node-version: "22"
           cache: npm
       - run: npm ci --no-audit --no-fund
+      - name: Run explicit public profile contract and route regressions
+        run: npx vitest run src/lib/publicProfiles
       - name: Run additive schema and shared storage against disposable SQL
         run: npx tsx scripts/drvo/public-profiles-ephemeral-sql.ts
