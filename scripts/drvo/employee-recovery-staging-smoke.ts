@@ -46,6 +46,14 @@ async function main(){
     async function call(path:string,method='GET',cookie?:string,data?:unknown){
       return fetch(base+path,{method,headers:{'content-type':'application/json',...(cookie?{cookie}:{})},...(data===undefined?{}:{body:JSON.stringify(data)}),redirect:'manual',signal:AbortSignal.timeout(120000)});
     }
+    // The actual settings route checks identity and forced password change before
+    // validating the request. An empty body can never change any username.
+    // This avoids interpreting Next.js streamed page redirects as HTTP status codes.
+    async function checkSession(cookie:string,status:401|403|400,code:string){
+      const response=await call(employee+'/change-username','POST',cookie,{});
+      assert.equal(response.status,status,'Employee session authorization gate');
+      assert.equal((await response.json()).error,code,'Employee session authorization reason');
+    }
     function session(response:Response,name:string){
       assert.equal(response.status,200,'Expected successful login');
       const raw=response.headers.getSetCookie().find(x=>x.startsWith(name+'='));
@@ -80,8 +88,7 @@ async function main(){
       assert.equal(initial.recordset.length,1);
       assert.equal(initial.recordset[0].LoginName,username);
       const employeeCookie=session(await call(employee+'/login','POST',undefined,{username,password}),'cut_employee_portal');
-      const authorized=await call('/employee-portal/change-password','GET',employeeCookie);
-      assert.equal(authorized.status,200,'Actual employee session before reset');
+      await checkSession(employeeCookie,403,'PASSWORD_CHANGE_REQUIRED');
       registered.push({tenantId,cookie,empId,username,employeeCookie,initialHash:String(initial.recordset[0].PasswordHash)});
     }
     const [A,B]=registered;
@@ -109,28 +116,31 @@ async function main(){
     assert.equal(changed.LoginName,A.username);
     assert.equal(Boolean(changed.MustChangePassword),true);
     assert.ok(changed.PasswordHash!==A.initialHash&&changed.PasswordHash!==issued.temporaryPassword,'Only changed hash persisted');
-    const replay=await call('/employee-portal/change-password','GET',A.employeeCookie);
-    assert.ok([302,303,307,308].includes(replay.status),'Old employee cookie rejected');
-    assert.equal(new URL(replay.headers.get('location')!,base).pathname,'/employee-portal');
+    await checkSession(A.employeeCookie,401,'UNAUTHORIZED');
+    const staleChange=await call(employee+'/change-password','POST',A.employeeCookie,{current:issued.temporaryPassword,next:crypto.randomBytes(24).toString('hex')});
+    assert.equal(staleChange.status,400,'Stale cookie cannot change password even with valid current credential');
+    assert.equal((await staleChange.json()).error,'PASSWORD_CHANGE_FAILED');
+    assert.ok((await account(A)).PasswordHash===changed.PasswordHash,'Stale session must not mutate credential');
     assert.equal((await call(employee+'/login','POST',undefined,{username:A.username,password})).status,401,'Old password rejected');
     const temporaryCookie=session(await call(employee+'/login','POST',undefined,{username:A.username,password:issued.temporaryPassword}),'cut_employee_portal');
-    const forced=await call('/employee-portal','GET',temporaryCookie);
-    assert.ok([302,303,307,308].includes(forced.status),'Temporary credential must force change');
-    assert.equal(new URL(forced.headers.get('location')!,base).pathname,'/employee-portal/change-password');
+    await checkSession(temporaryCookie,403,'PASSWORD_CHANGE_REQUIRED');
     const replacement=crypto.randomBytes(24).toString('hex');
     const change=await call(employee+'/change-password','POST',temporaryCookie,{current:issued.temporaryPassword,next:replacement});
     assert.equal(change.status,200);
     assert.equal(Boolean((await account(A)).MustChangePassword),false);
-    const replayTemporary=await call('/employee-portal/change-password','GET',temporaryCookie);
-    assert.ok([302,303,307,308].includes(replayTemporary.status),'Temporary cookie replay rejected');
-    assert.equal(new URL(replayTemporary.headers.get('location')!,base).pathname,'/employee-portal');
+    await checkSession(temporaryCookie,401,'UNAUTHORIZED');
+    const afterReplacement=await account(A);
+    const staleTemporaryChange=await call(employee+'/change-password','POST',temporaryCookie,{current:replacement,next:crypto.randomBytes(24).toString('hex')});
+    assert.equal(staleTemporaryChange.status,400,'Temporary session cannot mutate replacement credential');
+    assert.equal((await staleTemporaryChange.json()).error,'PASSWORD_CHANGE_FAILED');
+    assert.ok((await account(A)).PasswordHash===afterReplacement.PasswordHash,'Replayed temporary cookie must not mutate credential');
     assert.equal((await call(employee+'/login','POST',undefined,{username:A.username,password:issued.temporaryPassword})).status,401);
     const newCookie=session(await call(employee+'/login','POST',undefined,{username:A.username,password:replacement}),'cut_employee_portal');
-    assert.equal((await call('/employee-portal/change-password','GET',newCookie)).status,200);
+    await checkSession(newCookie,400,'INVALID_INPUT');
     assert.ok((await account(B)).PasswordHash===B.initialHash,'Independent tenant credential unchanged');
-    assert.equal((await call('/employee-portal/change-password','GET',B.employeeCookie)).status,200,'Independent tenant session unchanged');
+    await checkSession(B.employeeCookie,403,'PASSWORD_CHANGE_REQUIRED');
     console.log('PASS actual tenant-scoped reset, retired bulk reset, unchanged other tenant credential and session');
-    console.log('PASS actual employee temporary login, forced change, old password and both stale cookie replays denied, replacement login');
+    console.log('PASS actual employee temporary login, forced-change API gate, old password and both stale cookie replays denied even with correct current password, replacement login');
   }finally{
     {
       // Stop this runner's isolated app before cleanup, including an interrupted signup.
