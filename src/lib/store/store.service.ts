@@ -956,7 +956,7 @@ export async function deleteStoreCategory(categoryId: number): Promise<boolean> 
 // ============================================
 // ADMIN: Get Store Stats
 // ============================================
-export async function getStoreStats(): Promise<{
+export async function getStoreStats(tenantId: string): Promise<{
   totalItems: number;
   activeItems: number;
   inactiveItems: number;
@@ -969,20 +969,28 @@ export async function getStoreStats(): Promise<{
 }> {
   const db = await getPool();
 
-  const result = await db.request().query(`
+  const result = await db.request().input('tenantId', sql.UniqueIdentifier, tenantId).query(`
     SELECT
-      (SELECT COUNT(*) FROM [dbo].[TblLoyaltyStoreItem]) as totalItems,
-      (SELECT COUNT(*) FROM [dbo].[TblLoyaltyStoreItem] WHERE IsActive = 1) as activeItems,
-      (SELECT COUNT(*) FROM [dbo].[TblLoyaltyStoreItem] WHERE IsActive = 0) as inactiveItems,
+      (SELECT COUNT(*) FROM [dbo].[TblLoyaltyStoreItem] WHERE SalonID IS NULL) as totalItems,
+      (SELECT COUNT(*) FROM [dbo].[TblLoyaltyStoreItem] WHERE SalonID IS NULL AND IsActive = 1) as activeItems,
+      (SELECT COUNT(*) FROM [dbo].[TblLoyaltyStoreItem] WHERE SalonID IS NULL AND IsActive = 0) as inactiveItems,
       (SELECT COUNT(*) FROM [dbo].[TblLoyaltyStoreItem] WHERE IsFeatured = 1 AND IsActive = 1) as featuredItems,
-      (SELECT COUNT(*) FROM [dbo].[TblLoyaltyStoreItem] WHERE IsActive = 1 AND UnlimitedStock = 0 AND ISNULL(StockQuantity, 0) = 0) as outOfStockItems,
-      (SELECT COUNT(*) FROM [dbo].[TblLoyaltyStoreCategory]) as totalCategories,
-      (SELECT COUNT(*) FROM [dbo].[TblLoyaltyStoreCategory] WHERE IsActive = 1) as activeCategories,
-      (SELECT COUNT(*) FROM [dbo].[TblClientInventory]) as totalPurchases,
-      (SELECT COUNT(*) FROM [dbo].[TblClientInventory] WHERE Status = 'ACTIVE') as totalInventoryItems
+      (SELECT COUNT(*) FROM [dbo].[TblLoyaltyStoreItem] WHERE SalonID IS NULL AND IsActive = 1 AND UnlimitedStock = 0 AND ISNULL(StockQuantity, 0) = 0) as outOfStockItems,
+      (SELECT COUNT(*) FROM [dbo].[TblLoyaltyStoreCategory] WHERE SalonID IS NULL) as totalCategories,
+      (SELECT COUNT(*) FROM [dbo].[TblLoyaltyStoreCategory] WHERE SalonID IS NULL AND IsActive = 1) as activeCategories,
+      (SELECT COUNT(*) FROM [dbo].[TblClientInventory] i
+       INNER JOIN [dbo].[TblClient] c ON c.ClientID = i.ClientID
+       WHERE c.TenantId = @tenantId) as totalPurchases,
+      (SELECT COUNT(*) FROM [dbo].[TblClientInventory] i
+       INNER JOIN [dbo].[TblClient] c ON c.ClientID = i.ClientID
+       WHERE c.TenantId = @tenantId AND i.Status = 'ACTIVE') as totalInventoryItems
+    -- A non-global catalog cannot be attributed without a verified SalonID-to-tenant mapping.
+    WHERE NOT EXISTS (SELECT 1 FROM [dbo].[TblLoyaltyStoreItem] WHERE SalonID IS NOT NULL)
+      AND NOT EXISTS (SELECT 1 FROM [dbo].[TblLoyaltyStoreCategory] WHERE SalonID IS NOT NULL)
   `);
 
   const row = result.recordset[0];
+  if (!row) throw new Error('Store catalog ownership is not verified');
   return {
     totalItems: row.totalItems,
     activeItems: row.activeItems,

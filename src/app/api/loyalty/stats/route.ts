@@ -12,40 +12,42 @@ export async function GET(req: NextRequest) {
   try {
     const db = await getPool();
 
-    // Get today's date (start of day)
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
     const result = await db.request()
-      .input('today', sql.DateTime, today)
+      .input('tenantId', sql.UniqueIdentifier, tenantSession.TenantId)
       .query(`
         WITH LoyaltyStats AS (
           SELECT 
             COUNT(*) as totalLoyaltyClients,
-            ISNULL(SUM(PointsBalance), 0) as totalPointsBalance,
-            ISNULL(SUM(LifetimeEarnedPoints), 0) as totalLifetimeEarned,
-            ISNULL(SUM(LifetimeAdjustedPoints), 0) as totalLifetimeAdjusted,
-            ISNULL(SUM(TotalVisits), 0) as totalVisits,
-            ISNULL(SUM(TotalSpend), 0) as totalSpend
-          FROM [dbo].[TblClientLoyalty]
-          WHERE IsActive = 1
+            ISNULL(SUM(cl.PointsBalance), 0) as totalPointsBalance,
+            ISNULL(SUM(cl.LifetimeEarnedPoints), 0) as totalLifetimeEarned,
+            ISNULL(SUM(cl.LifetimeAdjustedPoints), 0) as totalLifetimeAdjusted,
+            ISNULL(SUM(cl.TotalVisits), 0) as totalVisits,
+            ISNULL(SUM(cl.TotalSpend), 0) as totalSpend
+          FROM [dbo].[TblClientLoyalty] cl
+          INNER JOIN [dbo].[TblClient] c ON c.ClientID = cl.ClientID
+          WHERE cl.IsActive = 1 AND c.TenantId = @tenantId
         ),
         TierCounts AS (
           SELECT 
-            TierCode,
+            lt.TierCode,
             COUNT(*) as count
           FROM [dbo].[TblClientLoyalty] cl
           INNER JOIN [dbo].[TblLoyaltyTier] lt ON lt.TierID = cl.TierID
-          WHERE cl.IsActive = 1
-          GROUP BY TierCode
+          INNER JOIN [dbo].[TblClient] c ON c.ClientID = cl.ClientID
+          WHERE cl.IsActive = 1 AND c.TenantId = @tenantId
+          GROUP BY lt.TierCode
         ),
         TodayStats AS (
           SELECT 
-            ISNULL(SUM(CASE WHEN MovementType = 'EARN_SALE' THEN PointsDelta ELSE 0 END), 0) as todayEarnedPoints,
-            ISNULL(SUM(CASE WHEN MovementType IN ('ADJUST_ADD', 'ADJUST_SUBTRACT') THEN PointsDelta ELSE 0 END), 0) as todayManualAdjustments,
-            ISNULL(SUM(CASE WHEN MovementType = 'REVERSAL' THEN PointsDelta ELSE 0 END), 0) as todayReversedPoints
-          FROM [dbo].[TblLoyaltyPointLedger]
-          WHERE CAST(CreatedAt AS DATE) = CAST(GETDATE() AS DATE)
+            ISNULL(SUM(CASE WHEN l.MovementType = 'EARN_SALE' THEN l.PointsDelta ELSE 0 END), 0) as todayEarnedPoints,
+            ISNULL(SUM(CASE WHEN l.MovementType IN ('ADJUST_ADD', 'ADJUST_SUBTRACT') THEN l.PointsDelta ELSE 0 END), 0) as todayManualAdjustments,
+            ISNULL(SUM(CASE WHEN l.MovementType = 'REVERSAL' THEN l.PointsDelta ELSE 0 END), 0) as todayReversedPoints
+          FROM [dbo].[TblLoyaltyPointLedger] l
+          INNER JOIN [dbo].[TblClientLoyalty] cl ON cl.ClientLoyaltyID = l.ClientLoyaltyID AND cl.ClientID = l.ClientID
+          INNER JOIN [dbo].[TblClient] c ON c.ClientID = cl.ClientID
+          WHERE c.TenantId = @tenantId
+            AND l.CreatedAt >= CONVERT(date, GETDATE())
+            AND l.CreatedAt < DATEADD(day, 1, CONVERT(date, GETDATE()))
         )
         SELECT 
           ls.totalLoyaltyClients,
@@ -87,7 +89,7 @@ export async function GET(req: NextRequest) {
     const message = err instanceof Error ? err.message : 'Unknown error';
     console.error('[api/loyalty/stats] GET error:', message);
     return NextResponse.json(
-      { error: 'فشل في جلب إحصائيات الولاء', details: message },
+      { error: 'فشل في جلب إحصائيات الولاء' },
       { status: 500 }
     );
   }
