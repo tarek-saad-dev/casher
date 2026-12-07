@@ -5,8 +5,11 @@ import {parseDraftSave,DraftError} from './programDraftContract';
 import {parseProgramId} from './programLifecycle';
 import {referralMonthKey,simulateBudgetedReferral,type ReferralProgramVersion,type ReferralEvaluationFacts} from './programRules';
 import {budgetUnit,type ReferralBudgetUsage} from './programBudget';
+import {priceReferralAtBasisPoints} from './referralCheckoutPolicy';
+import {assertReferralCheckoutCatalogPrices} from './referralCatalogPriceGuard';
 
-type AllocationInput={tenantId:string;programId:string;claimId:number;serviceIds:readonly number[]};
+type AllocationLine={proId:number;sPrice:number;qty:number;bonus:number;discountPercent?:number|null;discountValue?:number|null};
+type AllocationInput={tenantId:string;programId:string;claimId:number;lines:AllocationLine[]};
 const integer=(n:unknown):number=>{
  const v=Number(n);
  if(!Number.isSafeInteger(v)||v<0)throw Error('INVALID_ALLOCATION_NUMBER');
@@ -59,7 +62,8 @@ export async function recordDisposableReferralAllocation(tx:Transaction,input:Al
  if(program.inviteeAudience!=='NEW'||program.referrerSegments.length||program.inviteeSegments.length)fail('ALLOCATION_UNSUPPORTED_SCOPE');
  const claim=await new sql.Request(tx).input('tenant',sql.UniqueIdentifier,tenantId).input('claim',sql.BigInt,input.claimId).query(`
   SELECT c.ReferrerClientID,c.ReferredClientID,c.FirstPaidInvID,c.AppliedAtUtc,h.BranchID,
-    CONVERT(BIGINT,h.SubTotal*100) AS InvoiceMinor,CONVERT(BIGINT,h.Dis*100) AS DiscountBps
+    CONVERT(BIGINT,h.SubTotal*100) AS InvoiceMinor,CONVERT(BIGINT,h.Dis*100) AS DiscountBps,
+    CONVERT(BIGINT,h.DisVal*100) AS DiscountMinor,CONVERT(BIGINT,h.GrandTotal*100) AS PaidMinor
   FROM dbo.TblReferralVisitClaim c WITH(UPDLOCK,HOLDLOCK)
   JOIN dbo.TblReferralCustomerCode code ON code.TenantId=c.TenantId AND code.ReferralCodeID=c.ReferralCodeID AND code.ReferrerClientID=c.ReferrerClientID
   JOIN dbo.TblinvServHead h ON h.invID=c.FirstPaidInvID AND h.invType=c.FirstPaidInvType AND h.ClientID=c.ReferredClientID
@@ -71,10 +75,14 @@ export async function recordDisposableReferralAllocation(tx:Transaction,input:Al
    AND NOT EXISTS(SELECT 1 FROM dbo.TblReferralDiscountVoucher legacy WITH(HOLDLOCK) WHERE legacy.TenantId=c.TenantId AND legacy.ClaimID=c.ClaimID);`);
  const c=claim.recordset[0];
  if(!c||integer(c.DiscountBps)!==program.friendDiscountBps)fail('ALLOCATION_PAID_CLAIM_REQUIRED');
+ await assertReferralCheckoutCatalogPrices(tx,tenantId,input.lines);
+ const price=priceReferralAtBasisPoints(input.lines,{},program.friendDiscountBps);
+ if(Math.round(price.subTotal*100)!==integer(c.InvoiceMinor)||Math.round(price.headerDiscountValue*100)!==integer(c.DiscountMinor)||
+    Math.round(price.grandTotal*100)!==integer(c.PaidMinor))fail('ALLOCATION_PRICE_MISMATCH');
  const occurredAtUtc=new Date(c.AppliedAtUtc).toISOString(),referrerId=integer(c.ReferrerClientID);
  const facts:ReferralEvaluationFacts={tenantId,occurredAtUtc,referrerId,inviteeId:integer(c.ReferredClientID),
   referrerHasPaidVisit:true,inviteeHasPaidVisit:false,inviteeDaysSinceLastPaidVisit:null,codeActive:true,alreadyClaimed:false,
-  branchId:integer(c.BranchID),serviceIds:input.serviceIds,referrerSegments:[],inviteeSegments:[],invoiceMinor:integer(c.InvoiceMinor)};
+  branchId:integer(c.BranchID),serviceIds:[...new Set(input.lines.map(l=>l.proId))],referrerSegments:[],inviteeSegments:[],invoiceMinor:integer(c.InvoiceMinor)};
  const monthKey=referralMonthKey(occurredAtUtc,program.timeZone);
  const totals=await request().input('referrer',sql.Int,referrerId).input('month',sql.Char(7),monthKey)
   .input('version',sql.Int,version).input('unit',sql.NVarChar(16),program.reward.unit).query(`

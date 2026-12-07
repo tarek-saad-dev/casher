@@ -102,6 +102,16 @@ until authoritative pricing, segment/visit facts, refund handling and wallet
 integration are available. Usage is gross allocations rather than issued
 reward balances. Existing 20% vouchers and 023 constraints remain unchanged.
 
+## Phase 10: canonical configurable pricing
+Introduce a basis-point pricing helper using the existing canonical POS totals
+calculator and exclusive discount rules. Preserve the fixed legacy 50/20
+wrappers. In the disposable allocation fixture, validate catalog prices and
+recompute the invoice subtotal, header discount and paid total before recording
+allocation evidence. The SQL scenario now uses a 30% friend discount and tests
+wrong quantity and price rejection. Fixture lines are still supplied by the test,
+not authoritative persisted line items; no live sale writer consumes the dynamic
+helper and allocation cannot issue a spendable reward. No new schema.
+
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;
    preserve released 023/024/031 bytes. Use additive tenant-scoped versioned

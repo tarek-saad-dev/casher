@@ -3,6 +3,7 @@ import {
   ReferralCheckoutError,
   parseReferralCheckoutRequest,
   priceFirstVisitReferral,
+  priceReferralAtBasisPoints,
   generatePermanentReferralCheckoutCode,
 } from '@/lib/referrals/referralCheckoutPolicy';
 
@@ -79,4 +80,23 @@ describe('referral checkout server money and safety policy (#227)', () => {
     expect(generatePermanentReferralCheckoutCode(fake)).toBe('CUT-11223344556677889900AABB');
     expect(fake).toHaveBeenCalledWith(12);
   });
+});
+
+describe('dynamic referral canonical pricing',()=>{
+ it.each([[0,0,100.01],[1250,12.5,87.51],[3000,30,70.01],[5000,50.01,50]])('prices %i bps with server money math',(bps,discount,total)=>{
+  const priced=priceReferralAtBasisPoints(basic,{},bps);
+  expect(priced.headerDiscountPercent).toBe(bps/100);
+  expect(priced.headerDiscountValue).toBe(discount);
+  expect(priced.grandTotal).toBe(total);
+ });
+ it('keeps the legacy 50% path byte-for-byte equivalent in computed totals',()=>{
+  expect(priceReferralAtBasisPoints(basic,{},5000)).toEqual(priceFirstVisitReferral(basic,{}));
+ });
+ it('rejects fractional, negative, nonfinite and fully free rates, and discount stacking',()=>{
+  for(const bps of [-1,10000,1.2,NaN,Infinity])expect(()=>priceReferralAtBasisPoints(basic,{},bps)).toThrow(ReferralCheckoutError);
+  expect(()=>priceReferralAtBasisPoints(basic,{discountValue:1},3000)).toThrow(ReferralCheckoutError);
+  expect(()=>priceReferralAtBasisPoints([{...basic[0],discountPercent:1}],{},3000)).toThrow(ReferralCheckoutError);
+  expect(()=>priceReferralAtBasisPoints([{sPrice:0.01,qty:1}],{},9999)).toThrow(ReferralCheckoutError);
+  expect(()=>priceReferralAtBasisPoints([{sPrice:1e308,qty:100}],{},3000)).toThrow(ReferralCheckoutError);
+ });
 });

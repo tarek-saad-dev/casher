@@ -91,10 +91,14 @@ export function parseReferralCheckoutRequest(
  * cannot be stacked. The calculation is made by the same invoice-total helper
  * used to persist both sale writer variants (not from the browser total).
  */
-export function priceFirstVisitReferral(
+export function priceReferralAtBasisPoints(
   items: InvoiceItemForTotals[],
   currentHeader: { discountPercent?: number | null; discountValue?: number | null },
+  discountBps: number,
 ): InvoiceItemsTotals {
+  if (!Number.isSafeInteger(discountBps) || discountBps < 0 || discountBps > 9999) {
+    throw new ReferralCheckoutError('REFERRAL_INVALID_ITEMS', 'نسبة خصم الإحالة غير صالحة', 400);
+  }
   if (!Array.isArray(items) || items.length === 0 ||
       items.some(item => !Number.isFinite(item.sPrice) || item.sPrice < 0 ||
         !Number.isFinite(item.qty) || item.qty <= 0 ||
@@ -113,12 +117,21 @@ export function priceFirstVisitReferral(
     );
   }
   const computed = computeInvoiceItemsTotals(items, {
-    discountPercent: REFERRAL_CHECKOUT_PERCENT,
+    discountPercent: discountBps / 100,
   });
-  if (computed.linesNetTotal <= 0 || computed.grandTotal <= 0) {
+  if (!Number.isFinite(computed.linesNetTotal) || !Number.isFinite(computed.grandTotal) ||
+      computed.linesNetTotal <= 0 || computed.grandTotal <= 0) {
     throw new ReferralCheckoutError('REFERRAL_INVALID_ITEMS', 'لا يمكن تطبيق خصم الإحالة على فاتورة بقيمة صفر', 400);
   }
   return computed;
+}
+
+/** Legacy policy remains fixed until the dynamic checkout is explicitly integrated. */
+export function priceFirstVisitReferral(
+  items: InvoiceItemForTotals[],
+  currentHeader: { discountPercent?: number | null; discountValue?: number | null },
+): InvoiceItemsTotals {
+  return priceReferralAtBasisPoints(items, currentHeader, REFERRAL_CHECKOUT_PERCENT * 100);
 }
 
 /**

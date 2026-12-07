@@ -5,7 +5,7 @@ vi.mock('server-only',()=>({}));
 let pool:mssql.ConnectionPool|null=null;
 vi.mock('@/lib/db',async()=>({sql:(await import('mssql')).default,getPool:async()=>{if(!pool)throw Error('POOL_REQUIRED');return pool;}}));
 import {preparePosReferral,finalizePosReferral} from '@/lib/referrals/posReferralTransaction';
-import {priceFirstVisitReferral,priceReferralRewardVoucher} from '@/lib/referrals/referralCheckoutPolicy';
+import {priceFirstVisitReferral,priceReferralRewardVoucher,priceReferralAtBasisPoints} from '@/lib/referrals/referralCheckoutPolicy';
 import {computeInvoiceItemsTotals} from '@/lib/sales/service-line-totals';
 import {reserveSaleRequest,completeSaleRequest,createSaleIdempotencyIntent,lookupCommittedSaleReplay} from '@/lib/sales/saleRequestIdempotency.service';
 import {reverseReferralInvoiceOnFullRefund,getReferralRefundAuditSnapshot} from '@/lib/referrals/referralInvoiceRefund.service';
@@ -172,7 +172,7 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
  },90000);
  it('serializes cumulative allocations, replay, rollback and budget race on disposable SQL only',async()=>{
    const {tenantId,programId,version,enabled,...rules}=permanentReferralPreset(tenant);
-   const saved=await saveReferralDraft(tenant,1,{programId:null,expectedVersion:0,name:'Allocation fixture',rules:{...rules,
+   const saved=await saveReferralDraft(tenant,1,{programId:null,expectedVersion:0,name:'Allocation fixture',rules:{...rules,friendDiscountBps:3000,
      reward:{kind:'MONTHLY_TIERS',unit:'CREDIT_MINOR',tiers:[{count:1,total:2000},{count:2,total:4500},{count:3,total:7500}]},
      limits:{maxProgramClaims:3,maxReferrerMonthClaims:3,maxProgramRewardUnits:7500,maxReferrerMonthRewardUnits:7500}}});
    await changeProgramLifecycle(tenant,1,{programId:saved.programId,expectedRevision:0,programVersion:1,action:'APPROVE'});
@@ -187,18 +187,24 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    const code=Number(fixture.recordset[0].ReferralCodeID);
    const make=async(tx:mssql.Transaction,id:number,branch:number)=>{
     const invoice=7100+id;
+    const priced=priceReferralAtBasisPoints([line],{},3000);
     const r=await new mssql.Request(tx).input('tenant',mssql.UniqueIdentifier,tenant).input('code',mssql.BigInt,code)
-     .input('client',mssql.Int,id).input('invoice',mssql.Int,invoice).input('branch',mssql.Int,branch).query(`
+     .input('client',mssql.Int,id).input('invoice',mssql.Int,invoice).input('branch',mssql.Int,branch)
+     .input('gross',mssql.Decimal(10,2),priced.subTotal).input('discount',mssql.Decimal(10,2),priced.headerDiscountValue)
+     .input('paid',mssql.Decimal(10,2),priced.grandTotal).input('pct',mssql.Decimal(5,2),priced.headerDiscountPercent).query(`
       INSERT dbo.TblinvServHead(invID,invType,ClientID,BranchID,SubTotal,DisVal,GrandTotal,PayDue,isActive,Payment,Dis)
-        VALUES(@invoice,N'مبيعات',@client,@branch,200,100,100,0,N'no',100,50);
-      INSERT dbo.TblinvServPayment(invID,invType,PayValue) VALUES(@invoice,N'مبيعات',100);
+        VALUES(@invoice,N'مبيعات',@client,@branch,@gross,@discount,@paid,0,N'no',@paid,@pct);
+      INSERT dbo.TblinvServPayment(invID,invType,PayValue) VALUES(@invoice,N'مبيعات',@paid);
       INSERT dbo.TblReferralVisitClaim(TenantId,ReferralCodeID,ReferrerClientID,ReferredClientID,Status,FirstPaidInvID,FirstPaidInvType,AppliedAtUtc)
         OUTPUT INSERTED.ClaimID VALUES(@tenant,@code,210,@client,N'APPLIED',@invoice,N'مبيعات','2026-12-15T10:00:00');
      `);
     return Number(r.recordset[0].ClaimID);
    };
-   const allocate=(tx:mssql.Transaction,claimId:number)=>recordDisposableReferralAllocation(tx,{tenantId:tenant,programId:saved.programId,claimId,serviceIds:[9]});
+   const allocate=(tx:mssql.Transaction,claimId:number)=>recordDisposableReferralAllocation(tx,{tenantId:tenant,programId:saved.programId,claimId,lines:[line]});
    const claim1=await atomic(tx=>make(tx,211,1));
+   expect(await row('SELECT GrandTotal total,Dis pct FROM dbo.TblinvServHead WHERE invID=7311')).toEqual({total:140,pct:30});
+   await expect(atomic(tx=>recordDisposableReferralAllocation(tx,{tenantId:tenant,programId:saved.programId,claimId:claim1,lines:[{...line,qty:2}]}))).rejects.toMatchObject({code:'ALLOCATION_PRICE_MISMATCH'});
+   await expect(atomic(tx=>recordDisposableReferralAllocation(tx,{tenantId:tenant,programId:saved.programId,claimId:claim1,lines:[{...line,sPrice:1}]}))).rejects.toMatchObject({code:'REFERRAL_DISCOUNT_CONFLICT'});
    expect(await atomic(tx=>allocate(tx,claim1))).toMatchObject({awardUnits:2000,replayed:false,monthKey:'2026-12'});
    expect(await atomic(tx=>allocate(tx,claim1))).toMatchObject({awardUnits:2000,replayed:true});
    await expect(atomic(async tx=>{const id=await make(tx,215,1);await allocate(tx,id);throw Error('FORCED_ALLOCATION_ROLLBACK');})).rejects.toThrow('FORCED_ALLOCATION_ROLLBACK');
