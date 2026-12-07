@@ -49,11 +49,13 @@ export async function loginEmployee(loginName: string, password: string): Promis
   const verified = await verifyPassword(password, record?.PasswordHash ?? fakeHash);
   if (!record || (record.LockedUntil && new Date(record.LockedUntil).getTime() > Date.now())) return false;
   if (!verified.ok || verified.needsUpgrade) {
-    await pool.request().input('accountId', record.ID).query(`
+    await pool.request().input('accountId', record.ID).input('tenantId', record.TenantId).input('hash', record.PasswordHash).query(`
       UPDATE dbo.TblEmployeePortalAccount
-      SET FailedAttempts = CASE WHEN LockedUntil < SYSUTCDATETIME() THEN 1 ELSE FailedAttempts + 1 END,
-          LockedUntil = CASE WHEN FailedAttempts >= 4 THEN DATEADD(MINUTE, 15, SYSUTCDATETIME()) ELSE LockedUntil END
-      WHERE ID=@accountId
+      SET FailedAttempts = CASE WHEN LockedUntil <= SYSUTCDATETIME() THEN 1 ELSE FailedAttempts + 1 END,
+          LockedUntil = CASE WHEN LockedUntil <= SYSUTCDATETIME() THEN NULL
+                             WHEN FailedAttempts >= 4 THEN DATEADD(MINUTE, 15, SYSUTCDATETIME()) ELSE NULL END
+      WHERE ID=@accountId AND TenantId=@tenantId AND PasswordHash=@hash AND IsEnabled=1
+        AND (LockedUntil IS NULL OR LockedUntil <= SYSUTCDATETIME())
     `);
     return false;
   }
