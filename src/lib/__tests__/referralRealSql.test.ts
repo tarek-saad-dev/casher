@@ -267,4 +267,50 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    const v=(await pool!.request().input('voucher',mssql.BigInt,voucherId).query('SELECT DiscountPercent,Status,UsedInvID FROM dbo.TblReferralDiscountVoucher WHERE VoucherID=@voucher')).recordset[0];
    expect(v).toEqual({DiscountPercent:25,Status:'ACTIVE',UsedInvID:null});
  },30000);
+ it('posts cumulative coin deltas to the existing wallet exactly once, with transactional rollback',async()=>{
+   const {tenantId,programId,version,enabled,...rules}=permanentReferralPreset(tenant);
+   const saved=await saveReferralDraft(tenant,1,{programId:null,expectedVersion:0,name:'Coin reward fixture',rules:{...rules,
+     friendDiscountBps:3000,reward:{kind:'MONTHLY_TIERS',unit:'COINS',tiers:[{count:1,total:20},{count:2,total:45},{count:3,total:75}]}}});
+   await changeProgramLifecycle(tenant,1,{programId:saved.programId,expectedRevision:0,programVersion:1,action:'APPROVE'});
+   const f=await pool!.request().input('tenant',mssql.UniqueIdentifier,tenant).query(`
+    INSERT dbo.TblClient(ClientID,TenantId,Mobile,Name) VALUES
+    (230,@tenant,'01000000230',N'Coins owner'),(231,@tenant,'01000000231',N'Coins 1'),
+    (232,@tenant,'01000000232',N'Coins 2'),(233,@tenant,'01000000233',N'Coins 3'),
+    (234,@tenant,'01000000234',N'Coins 4'),(235,@tenant,'01000000235',N'Coins rollback'),
+    (236,@tenant,'01000000236',N'Coins missing wallet'),(237,@tenant,'01000000237',N'Coins missing owner');
+    INSERT dbo.TblClientLoyalty(ClientLoyaltyID,ClientID,PointsBalance,TierID,TotalVisits,LifetimeEarnedPoints)
+     VALUES(1230,230,10.25,1,1,50);
+    INSERT dbo.TblReferralCustomerCode(TenantId,ReferrerClientID,Code,ActivatedAtUtc)
+     OUTPUT INSERTED.ReferralCodeID,INSERTED.ReferrerClientID VALUES(@tenant,230,N'CUT-2123456789ABCDEF01234567','2026-12-01T10:00:00'),
+       (@tenant,237,N'CUT-3123456789ABCDEF01234567','2026-12-01T10:00:00');`);
+   const codes=new Map<number,number>(f.recordset.map(r=>[Number(r.ReferrerClientID),Number(r.ReferralCodeID)]));
+   const allocate=async(tx:mssql.Transaction,client:number,owner=230)=>{
+    const id=7600+client;
+    const r=await new mssql.Request(tx).input('tenant',mssql.UniqueIdentifier,tenant).input('code',mssql.BigInt,codes.get(owner))
+      .input('client',mssql.Int,client).input('owner',mssql.Int,owner).input('id',mssql.Int,id).query(`
+      INSERT dbo.TblinvServHead(invID,invType,ClientID,BranchID,SubTotal,DisVal,GrandTotal,PayDue,isActive,Payment,Dis)
+       VALUES(@id,N'مبيعات',@client,1,200,60,140,0,N'no',140,30);
+      INSERT dbo.TblinvServPayment(invID,invType,PayValue) VALUES(@id,N'مبيعات',140);
+      INSERT dbo.TblReferralVisitClaim(TenantId,ReferralCodeID,ReferrerClientID,ReferredClientID,Status,FirstPaidInvID,FirstPaidInvType,AppliedAtUtc)
+       OUTPUT INSERTED.ClaimID VALUES(@tenant,@code,@owner,@client,N'APPLIED',@id,N'مبيعات','2026-12-15T10:00:00');`);
+    const claimId=Number(r.recordset[0].ClaimID);
+    return {...await recordDisposableReferralAllocation(tx,{tenantId:tenant,programId:saved.programId,claimId,lines:[line]}),claimId};
+   };
+   const first=await atomic(tx=>allocate(tx,231));
+   expect(first).toMatchObject({awardUnits:20,unit:'COINS',replayed:false});
+   expect(first.coinLedgerId).toBeGreaterThan(0);
+   expect(await atomic(tx=>recordDisposableReferralAllocation(tx,{tenantId:tenant,programId:saved.programId,claimId:first.claimId,lines:[line]}))).toMatchObject({coinLedgerId:first.coinLedgerId,replayed:true});
+   await expect(atomic(async tx=>{await allocate(tx,235);throw Error('COIN_ROLLBACK');})).rejects.toThrow('COIN_ROLLBACK');
+   expect(await row('SELECT PointsBalance balance FROM dbo.TblClientLoyalty WHERE ClientID=230')).toEqual({balance:30.25});
+   expect(await row('SELECT COUNT(*) n FROM dbo.TblReferralVisitClaim WHERE ReferredClientID=235')).toEqual({n:0});
+   expect((await atomic(tx=>allocate(tx,232))).awardUnits).toBe(25);
+   expect((await atomic(tx=>allocate(tx,233))).awardUnits).toBe(30);
+   expect(await atomic(tx=>allocate(tx,234))).toMatchObject({awardUnits:0,coinLedgerId:null});
+   await expect(atomic(tx=>allocate(tx,236,237))).rejects.toMatchObject({code:'COIN_WALLET_UNAVAILABLE'});
+   expect(await row('SELECT COUNT(*) n FROM dbo.TblReferralVisitClaim WHERE ReferredClientID=236')).toEqual({n:0});
+   expect(await row('SELECT PointsBalance balance,LifetimeEarnedPoints earned FROM dbo.TblClientLoyalty WHERE ClientID=230')).toEqual({balance:85.25,earned:125});
+   const movements=(await pool!.request().query("SELECT PointsDelta,PointsBefore,PointsAfter FROM dbo.TblLoyaltyPointLedger WHERE ClientID=230 AND MovementType='REFERRAL_BONUS' ORDER BY LedgerID")).recordset;
+   expect(movements).toEqual([{PointsDelta:20,PointsBefore:10.25,PointsAfter:30.25},{PointsDelta:25,PointsBefore:30.25,PointsAfter:55.25},{PointsDelta:30,PointsBefore:55.25,PointsAfter:85.25}]);
+   expect(await row('SELECT COUNT(*) n FROM dbo.TblReferralDiscountVoucher WHERE ReferrerClientID=230')).toEqual({n:0});
+ },30000);
 });
