@@ -7,6 +7,8 @@
  * Usage: npx tsx scripts/drvo/staging-gate-preflight.ts identity|migration9|cleanup|cut-club-ledger
  */
 import sql from 'mssql';
+import path from 'node:path';
+import {checksumFile} from './checksum';
 
 const DB_NAME = 'last132_agent';
 const DB_LOGIN = 'drvo_agent';
@@ -64,9 +66,25 @@ async function main(): Promise<void> {
           AND OBJECT_ID(N'dbo.CutClubRewardIntent',N'U') IS NOT NULL THEN 1 ELSE 0 END AS RewardPurchaseSchema,
         CASE WHEN OBJECT_ID(N'dbo.CutClubVoucherInvoiceClaim',N'U') IS NOT NULL THEN 1 ELSE 0 END AS VoucherClaimSchema`);
       console.log('STAGING_SCHEMA_READINESS',JSON.stringify(schema.recordset[0]));
-      // Deliberate stop until exact live identities/checksums are reconciled.
-      // Never auto-renumber an applied migration or guess from the branch name.
-      throw Error('CUT_CLUB_MIGRATION_RECONCILIATION_REQUIRED: read-only ledger evidence collected; no migration applied');
+      // Reconcile the actual recorded identities before any DDL. These two
+      // immutable checksums are from the reviewed staging ledger, not invented.
+      const expected=[{id:30,key:'partners-financial-overrides',folder:'030-partners-overrides',sum:'446f96db120b3afb66cc764435ec99686b05ca97e6328fb11213b3a143d13ce7'},
+        {id:31,key:'pos-sale-invoice-history',folder:'031-pos-sale-invoice-history',sum:'497c1488df7f0f0532f2e2deedd935bfe116033a5ecefca8b83a08e2618dc90f'}];
+      for(const m of expected){
+        const rows=ledger.recordset.filter(row=>Number(row.MigrationId)===m.id||row.MigrationKey===m.key);
+        if(rows.length!==1||Number(rows[0].MigrationId)!==m.id||rows[0].MigrationKey!==m.key||
+           String(rows[0].Checksum)!==m.sum||checksumFile(path.join(process.cwd(),'db/drvo-migrations',m.folder,'schema.sql'))!==m.sum)
+          throw Error('CUT_CLUB_EXISTING_MIGRATION_IDENTITY_MISMATCH:'+m.id);
+      }
+      const next=ledger.recordset.filter(row=>Number(row.MigrationId)>=32||row.MigrationKey==='cut-club-member-moderation');
+      const nextSum=checksumFile(path.join(process.cwd(),'db/drvo-migrations/032-cut-club-member-moderation/schema.sql'));
+      if(schema.recordset[0]?.PartnerTables!==1||next.length>1||
+         (next.length===0&&schema.recordset[0]?.ModerationSchema!==0)||
+         (next.length===1&&(Number(next[0].MigrationId)!==32||next[0].MigrationKey!=='cut-club-member-moderation'||
+          String(next[0].Checksum)!==nextSum||schema.recordset[0]?.ModerationSchema!==1)))
+        throw Error('CUT_CLUB_MIGRATION_RECONCILIATION_REQUIRED: unexpected schema or ledger identity');
+      console.log('CUT CLUB migration identity preflight PASS: 030/031 preserved; 032 '+(next.length?'already applied':'pending'));
+      return;
     }
 
     if (action === 'migration9') {

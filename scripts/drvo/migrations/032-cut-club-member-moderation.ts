@@ -2,9 +2,9 @@ import path from 'node:path';
 import { checksumFile } from '../checksum';
 import { executeSqlFile } from '../sqlBatch';
 import type { DrvoMigrationDefinition } from '../types';
-const SCHEMA=path.join(__dirname,'..','..','..','db','drvo-migrations','030-cut-club-member-moderation','schema.sql');
+const SCHEMA=path.join(__dirname,'..','..','..','db','drvo-migrations','032-cut-club-member-moderation','schema.sql');
 export const cutClubMemberModerationMigration:DrvoMigrationDefinition={
-  migrationId:30,
+  migrationId:32,
   migrationKey:'cut-club-member-moderation',
   name:'CUT CLUB member suspension, moderation audit and unique-phone auto-link metadata',
   dependencies:['cut-club-member-wallet-auth'],

@@ -1,5 +1,5 @@
 /*
- * DRVO-030 CUT CLUB access moderation and safe auto-link approval metadata.
+ * DRVO-032 CUT CLUB access moderation and safe auto-link approval metadata.
  * No customer balances, vouchers, invoices, or ledger entries are changed.
  * Production: immutable-migration control plane only, after an approved PLAN and backup.
  */

@@ -28,7 +28,8 @@ import { customerEducationOccupationProfileMigration } from './025-customer-educ
 import { cutOfferOperationsMigration } from './029-cut-offer-operations';
 import { cutEducationCatalogMigration } from './028-cut-education-catalog';
 import { cutOfferCampaignMigration } from './027-cut-offer-campaign';
-import { cutClubMemberModerationMigration } from './030-cut-club-member-moderation';
+import { partnersOverridesMigration } from './030-partners-overrides';
+import { cutClubMemberModerationMigration } from './032-cut-club-member-moderation';
 import { posSaleInvoiceHistoryMigration } from './031-pos-sale-invoice-history';
 import { drvoModuleRequiredMigrationsFromManifest } from '../../../src/platform/drvo/moduleManifest';
 
@@ -63,8 +64,9 @@ export const DRVO_MIGRATIONS: DrvoMigrationDefinition[] = [
   cutOfferCampaignMigration,
   cutEducationCatalogMigration,
   cutOfferOperationsMigration,
-  cutClubMemberModerationMigration,
+  partnersOverridesMigration,
   posSaleInvoiceHistoryMigration,
+  cutClubMemberModerationMigration,
 ];
 
 export function assertDrvoMigrationManifestValid(): void {

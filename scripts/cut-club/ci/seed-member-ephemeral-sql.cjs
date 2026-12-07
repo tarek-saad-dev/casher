@@ -101,7 +101,7 @@ async function main(){
     `);
     if(verified.recordset[0]?.ok!==1)
       throw Error('CUT_CLUB_MEMBER_MIGRATION_DID_NOT_CREATE_TABLES');
-    const moderation=fs.readFileSync('db/drvo-migrations/030-cut-club-member-moderation/schema.sql','utf8');
+    const moderation=fs.readFileSync('db/drvo-migrations/032-cut-club-member-moderation/schema.sql','utf8');
     await agent.request().query(moderation);
     const gate=await agent.request().query(`
       SELECT CASE WHEN COL_LENGTH('dbo.CutClubMemberAccount','AccessStatus') IS NOT NULL
