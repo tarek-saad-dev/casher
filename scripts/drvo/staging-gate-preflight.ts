@@ -9,6 +9,7 @@
 import sql from 'mssql';
 import path from 'node:path';
 import {checksumFile} from './checksum';
+import {DRVO_MIGRATIONS,assertDrvoMigrationManifestValid} from './migrations/index';
 
 const DB_NAME = 'last132_agent';
 const DB_LOGIN = 'drvo_agent';
@@ -64,7 +65,8 @@ async function main(): Promise<void> {
         CASE WHEN OBJECT_ID(N'dbo.CutClubRewardCommand',N'U') IS NOT NULL
           AND COL_LENGTH(N'dbo.CutClubRewardCommand',N'PurchaseAccountId') IS NOT NULL
           AND OBJECT_ID(N'dbo.CutClubRewardIntent',N'U') IS NOT NULL THEN 1 ELSE 0 END AS RewardPurchaseSchema,
-        CASE WHEN OBJECT_ID(N'dbo.CutClubVoucherInvoiceClaim',N'U') IS NOT NULL THEN 1 ELSE 0 END AS VoucherClaimSchema`);
+        CASE WHEN OBJECT_ID(N'dbo.CutClubVoucherInvoiceClaim',N'U') IS NOT NULL THEN 1 ELSE 0 END AS VoucherClaimSchema,
+        CASE WHEN OBJECT_ID(N'dbo.ReferralProgramDraftVersion',N'U') IS NOT NULL THEN 1 ELSE 0 END AS ReferralDraftSchema`);
       console.log('STAGING_SCHEMA_READINESS',JSON.stringify(schema.recordset[0]));
       // Reconcile the actual recorded identities before any DDL. These two
       // immutable checksums are from the reviewed staging ledger, not invented.
@@ -76,14 +78,36 @@ async function main(): Promise<void> {
            String(rows[0].Checksum)!==m.sum||checksumFile(path.join(process.cwd(),'db/drvo-migrations',m.folder,'schema.sql'))!==m.sum)
           throw Error('CUT_CLUB_EXISTING_MIGRATION_IDENTITY_MISMATCH:'+m.id);
       }
-      const next=ledger.recordset.filter(row=>Number(row.MigrationId)>=32||row.MigrationKey==='cut-club-member-moderation');
-      const nextSum=checksumFile(path.join(process.cwd(),'db/drvo-migrations/032-cut-club-member-moderation/schema.sql'));
-      if(schema.recordset[0]?.PartnerTables!==1||next.length>1||
-         (next.length===0&&schema.recordset[0]?.ModerationSchema!==0)||
-         (next.length===1&&(Number(next[0].MigrationId)!==32||next[0].MigrationKey!=='cut-club-member-moderation'||
-          String(next[0].Checksum)!==nextSum||schema.recordset[0]?.ModerationSchema!==1)))
-        throw Error('CUT_CLUB_MIGRATION_RECONCILIATION_REQUIRED: unexpected schema or ledger identity');
-      console.log('CUT CLUB migration identity preflight PASS: 030/031 preserved; 032 '+(next.length?'already applied':'pending'));
+      // Compare every later applied row with the actual candidate manifest.
+      // Future unknown identities remain a hard stop, not a broad allowlist.
+      assertDrvoMigrationManifestValid();
+      const applied=ledger.recordset.filter(row=>Number(row.MigrationId)>=32);
+      const seen=new Set<number>();
+      for(const row of applied){
+        const id=Number(row.MigrationId);
+        const definition=DRVO_MIGRATIONS.find(m=>m.migrationId===id);
+        if(!definition||seen.has(id)||definition.migrationKey!==row.MigrationKey||
+           definition.checksum!==String(row.Checksum))
+          throw Error('CUT_CLUB_MIGRATION_RECONCILIATION_REQUIRED: unexpected later ledger identity '+id);
+        seen.add(id);
+      }
+      const checks=[
+        {id:32,key:'cut-club-member-moderation',field:'ModerationSchema',sum:'55eb07664cdb212d6b5f5d68eafb02b8b0c4dbe33a3812205cc94a8838caa5e4'},
+        {id:33,key:'referral-program-drafts',field:'ReferralDraftSchema',sum:'1f7b9b82c437314b504c46460a7527219e204e52d46926f7a20e565e843c33da'},
+      ] as const;
+      if(schema.recordset[0]?.PartnerTables!==1)throw Error('CUT_CLUB_PARTNER_SCHEMA_MISSING');
+      for(const item of checks){
+        const def=DRVO_MIGRATIONS.find(m=>m.migrationId===item.id);
+        if(!def||def.migrationKey!==item.key||def.checksum!==item.sum||
+          ledger.recordset.some(row=>row.MigrationKey===item.key&&Number(row.MigrationId)!==item.id)||
+          Number(schema.recordset[0]?.[item.field])!==(seen.has(item.id)?1:0))
+          throw Error('CUT_CLUB_MIGRATION_RECONCILIATION_REQUIRED: schema/identity mismatch '+item.id);
+        if(seen.has(item.id)){
+          const verified=await def.verify({pool} as Parameters<typeof def.verify>[0]);
+          if(!verified.ok)throw Error('CUT_CLUB_MIGRATION_SCHEMA_VERIFY_FAILED:'+item.id);
+        }
+      }
+      console.log('CUT CLUB migration identity preflight PASS: 030/031 preserved; 032 '+(seen.has(32)?'already applied':'pending')+'; 033 '+(seen.has(33)?'already applied':'pending'));
       return;
     }
 
