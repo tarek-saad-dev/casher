@@ -112,6 +112,7 @@ async function main(): Promise<void> {
   let app: ChildProcess | null = null;
   let smokeIds: number[] = [];
   let smokeRequestIds: string[] = [];
+  const smokeCashIds = new Set<string>();
   let testTenantId = '';
   let branchId = 0;
   try {
@@ -164,6 +165,8 @@ async function main(): Promise<void> {
       .query('SELECT LegacyBranchId AS BranchID FROM dbo.Location WHERE TenantId=@tenant AND BranchCode=@code');
     check(branchR.recordset.length === 1, 'tenant owns its synthetic branch');
     branchId = Number(branchR.recordset[0].BranchID);
+    check(Number.isSafeInteger(branchId)&&branchId>0,'synthetic branch identity verified');
+    console.log('CUT248_SYNTHETIC_SCOPE',JSON.stringify({marker:MARKER,tenantCode,testTenantId,branchId}));
 
     const ownerR = await pool.request()
       .input('tenant', mssql.UniqueIdentifier, testTenantId)
@@ -347,7 +350,26 @@ async function main(): Promise<void> {
     }
     // Exact synthetic invoice-side effects, including cashier money and stock.
     // Compare snapshots around a replay: counts and amounts MUST be identical.
+    async function rememberCash(invoiceId?:number) {
+      // Capture durable row identities while ownership still exists, before
+      // refund/purge can remove the sale UUID tombstone or reuse an invoice ID.
+      const req=pool.request().input('branch',mssql.Int,branchId)
+        .input('tenant',mssql.UniqueIdentifier,testTenantId);
+      if(invoiceId!==undefined)req.input('invoice',mssql.Int,invoiceId);
+      const found=await req.query(`SELECT CONVERT(varchar(24),m.ID) AS CashID
+        FROM dbo.TblCashMove m
+        WHERE m.BranchID=@branch
+          AND EXISTS(SELECT 1 FROM dbo.Location l WHERE l.LegacyBranchId=m.BranchID AND l.TenantId=@tenant)
+          AND NOT EXISTS(SELECT 1 FROM dbo.Location l WHERE l.LegacyBranchId=m.BranchID AND l.TenantId<>@tenant)
+          ${invoiceId===undefined?'':'AND m.invID=@invoice'};`);
+      for(const row of found.recordset){
+        const id=String(row.CashID);
+        check(/^[1-9][0-9]{0,18}$/.test(id),'valid synthetic cash identity');
+        smokeCashIds.add(id);
+      }
+    }
     async function invoiceEffects(invoiceId: number) {
+      await rememberCash(invoiceId);
       const q=await pool.request().input('id',mssql.Int,invoiceId).query(`
         SELECT
           (SELECT COUNT(*) FROM dbo.TblinvServHead
@@ -598,6 +620,7 @@ async function main(): Promise<void> {
     check(foreign.status===404,'unowned customer ID is never exposed');
 
     async function refund(invoiceId:number,label:string) {
+      await rememberCash(invoiceId);
       const r=await requireStatus(
         await http('/api/sales/'+invoiceId,
           asJson('DELETE',{reason:'Synthetic CUT248 staging HTTP E2E refund'},cookie)),
@@ -608,6 +631,7 @@ async function main(): Promise<void> {
         .query(`SELECT COUNT(*) AS cnt FROM dbo.TblinvServHead
           WHERE invID=@id AND invType=N'مبيعات';`);
       check(Number(gone.recordset[0].cnt)===0,label+' paid invoice removed');
+      await rememberCash(invoiceId); // retained reversal rows have their own IDs
       return r;
     }
     await refund(firstInvoice,'referred source');
@@ -657,6 +681,22 @@ async function main(): Promise<void> {
         check(owned.recordset.length===1 && owned.recordset[0].Name===MARKER &&
           (!testTenantId || String(owned.recordset[0].TenantId).toLowerCase()===testTenantId.toLowerCase()),
           'cleanup scoped to this run exact newly provisioned synthetic tenant');
+        if(branchId>0){
+          // Capture every remaining branch cash row, including non-sale
+          // reversal/transfer rows, before deleting the ownership mapping.
+          const captured=await pool.request().input('branch',mssql.Int,branchId)
+            .input('tenant',mssql.UniqueIdentifier,testTenantId)
+            .query(`SELECT CONVERT(varchar(24),m.ID) AS CashID
+              FROM dbo.TblCashMove m WHERE m.BranchID=@branch
+              AND EXISTS(SELECT 1 FROM dbo.Location l WHERE l.LegacyBranchId=m.BranchID AND l.TenantId=@tenant)
+              AND NOT EXISTS(SELECT 1 FROM dbo.Location l WHERE l.LegacyBranchId=m.BranchID AND l.TenantId<>@tenant);`);
+          for(const row of captured.recordset){
+            const id=String(row.CashID);
+            check(/^[1-9][0-9]{0,18}$/.test(id),'valid final synthetic cash identity');
+            smokeCashIds.add(id);
+          }
+        }
+        console.log('CUT248_CLEANUP_SCOPE',JSON.stringify({marker:MARKER,branchId,invoiceIds:smokeIds,cashRowCount:smokeCashIds.size,uuidCount:smokeRequestIds.length}));
         const {purgeSmokeTenant}=await import('./smokeTenantPurge');
         await purgeSmokeTenant(pool,tenantCode);
       }
@@ -664,16 +704,57 @@ async function main(): Promise<void> {
         .input('code',mssql.NVarChar(64),tenantCode)
         .query('SELECT COUNT(*) AS cnt FROM dbo.Tenant WHERE Code=@code');
       check(Number(left.recordset[0]?.cnt)===0,'disposable tenant purged');
+      // A global invID-only lookup is not a stable cleanup identity: the
+      // synthetic tenant's request tombstones were just purged and another
+      // staging workflow can allocate that number. First prove *our* exact
+      // financial rows are gone; then classify any remaining numeric match.
+      // Never delete, ignore, or classify an ambiguously owned row as foreign.
+      if(branchId>0){
+        const req=pool.request().input('branch',mssql.Int,branchId)
+          .input('marker',mssql.NVarChar(100),MARKER);
+        const cashIds=[...smokeCashIds];
+        check(cashIds.length<=1000,'bounded synthetic cash cleanup proof');
+        cashIds.forEach((id,i)=>req.input('cash'+i,mssql.BigInt,id));
+        const scoped=await req.query(`
+          SELECT
+            (SELECT COUNT(*) FROM dbo.TblinvServHead
+              WHERE BranchID=@branch OR Notes=@marker OR Notes2=@marker) AS Heads,
+            (SELECT COUNT(*) FROM dbo.TblCashMove
+              WHERE BranchID=@branch OR Notes=@marker
+              ${cashIds.length?'OR ID IN ('+cashIds.map((_,i)=>'@cash'+i).join(',')+')':''}) AS Cash;`);
+        const counts=scoped.recordset[0];
+        console.log('CUT248_EXACT_FINANCIAL_RESIDUE',JSON.stringify(counts));
+        check(Number(counts.Heads)===0&&Number(counts.Cash)===0,
+          'exact synthetic branch, marker and cash identity cleanup proved');
+      }
       for(const id of smokeIds){
         const remaining=await pool.request().input('id',mssql.Int,id)
-          .query(`SELECT
-            (SELECT COUNT(*) FROM dbo.TblinvServHead
-             WHERE invID=@id AND invType=N'مبيعات') AS Heads,
-            (SELECT COUNT(*) FROM dbo.TblCashMove
-             WHERE invID=@id AND invType=N'مبيعات') AS Cash;`);
-        check(Number(remaining.recordset[0].Heads)===0 &&
-          Number(remaining.recordset[0].Cash)===0,
-          'synthetic financial row cleanup proved');
+          .input('branch',mssql.Int,branchId)
+          .input('tenant',mssql.UniqueIdentifier,testTenantId)
+          .input('marker',mssql.NVarChar(100),MARKER)
+          .query(`WITH matches AS (
+            SELECT N'head' AS Kind,h.BranchID,
+              CASE WHEN h.Notes=@marker OR h.Notes2=@marker THEN 1 ELSE 0 END AS MarkerMatch
+            FROM dbo.TblinvServHead h WHERE h.invID=@id AND h.invType=N'مبيعات'
+            UNION ALL
+            SELECT N'cash',m.BranchID,CASE WHEN m.Notes=@marker THEN 1 ELSE 0 END
+            FROM dbo.TblCashMove m WHERE m.invID=@id AND m.invType=N'مبيعات'
+          ), classified AS (
+            SELECT CASE WHEN m.MarkerMatch=0 AND m.BranchID IS NOT NULL AND m.BranchID<>@branch
+              AND (SELECT COUNT(DISTINCT l.TenantId) FROM dbo.Location l
+                INNER JOIN dbo.Tenant t ON t.TenantId=l.TenantId
+                WHERE l.LegacyBranchId=m.BranchID)=1
+              AND NOT EXISTS(SELECT 1 FROM dbo.Location l
+                WHERE l.LegacyBranchId=m.BranchID AND l.TenantId=@tenant)
+              THEN 1 ELSE 0 END AS ProvenForeign FROM matches m
+          )
+          SELECT COUNT(*) AS Matches,
+            ISNULL(SUM(ProvenForeign),0) AS ForeignRows,
+            ISNULL(SUM(1-ProvenForeign),0) AS UnresolvedRows FROM classified;`);
+        const row=remaining.recordset[0];
+        console.log('CUT248_INVOICE_CLEANUP_CLASSIFICATION',JSON.stringify({id,...row}));
+        check(Number(row.UnresolvedRows)===0,
+          'no synthetic or ambiguously owned financial row remains for invoice '+id);
       }
       for(const requestId of smokeRequestIds){
         const x=await pool.request()
