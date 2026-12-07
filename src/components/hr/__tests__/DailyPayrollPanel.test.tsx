@@ -370,6 +370,7 @@ describe('DailyPayrollPanel HR labels', () => {
     const dateInputs = screen.getAllByDisplayValue(/^\d{4}-\d{2}-\d{2}$/) as HTMLInputElement[];
     expect(dateInputs.length).toBeGreaterThan(0);
     expect(dateInputs[0].value).not.toBe('2026-07-12');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'فتح اليوم' })).not.toBeDisabled());
     fireEvent.click(screen.getByRole('button', { name: 'فتح اليوم' }));
     await waitFor(() => {
       expect(screen.getAllByDisplayValue('2026-07-12').length).toBeGreaterThan(0);
@@ -426,14 +427,14 @@ describe('DailyPayrollPanel HR labels', () => {
   it('distinguishes monitor failure from a successful empty result after retry', async () => {
     const original = makeFetchMock();
     let attempts = 0;
-    global.fetch = vi.fn((url: string, init?: RequestInit) => {
+    global.fetch = vi.fn((url: string) => {
       if (url.includes('/api/admin/hr/daily-payroll/open-days')) {
         attempts++;
         return Promise.resolve(attempts === 1
           ? { ok: false, json: async () => ({ error: 'Monitor offline' }) }
           : { ok: true, json: async () => ({ items: [] }) });
       }
-      return original(url, init);
+      return original(url);
     }) as unknown as typeof fetch;
     render(<DailyPayrollPanel />);
     await screen.findByText(/Monitor offline/);
@@ -450,13 +451,13 @@ describe('DailyPayrollPanel HR labels', () => {
     let resolve!: (value: unknown) => void;
     const pending = new Promise(done => { resolve = done; });
     let changedDate = '';
-    global.fetch = vi.fn((url: string, init?: RequestInit) => {
+    global.fetch = vi.fn((url: string) => {
       if (changedDate && url.includes('/daily-payroll/readiness-by-date') && url.includes(changedDate)) return pending;
-      return original(url, init);
+      return original(url);
     }) as unknown as typeof fetch;
     render(<DailyPayrollPanel />);
     const input = screen.getByLabelText('يوم عمل الفروع') as HTMLInputElement;
-    const bulk = () => screen.getByRole('button', { name: /توليد اليوميات \\+ الترحيل للدفتر/ });
+    const bulk = () => screen.getByRole('button', { name: /توليد اليوميات \+ الترحيل للدفتر/ });
     await waitFor(() => expect(bulk()).not.toBeDisabled());
     changedDate = input.value === '2026-07-20' ? '2026-07-21' : '2026-07-20';
     fireEvent.change(input, { target: { value: changedDate } });
