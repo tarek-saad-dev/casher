@@ -1,5 +1,6 @@
 'use client';
 
+import { useId } from 'react';
 import { Save, Loader2, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
@@ -10,6 +11,8 @@ import InvoiceSummary from '@/components/pos/InvoiceSummary';
 import PaymentMethodSelect from '@/components/pos/PaymentMethodSelect';
 import SplitPaymentInput from '@/components/pos/SplitPaymentInput';
 import type { Barber, CartItem, PaymentMethod, SaleState, SaleTotals } from '@/lib/types';
+
+export type StagingRewardVoucherControl = {value:string;disabled:boolean;onChange:(value:string)=>void};
 
 interface PosInvoicePanelProps {
   state: SaleState;
@@ -29,6 +32,7 @@ interface PosInvoicePanelProps {
   onPaymentAllocationsChange: (allocations: SaleState['paymentAllocations']) => void;
   onSave: (forcePrint?: boolean, source?: string) => void;
   permanentReferral?: PermanentReferralControlProps;
+  stagingRewardVoucher?: StagingRewardVoucherControl;
   decemberCheckout?: DecemberCheckoutControls;
   decemberSaleVersion?: number;
   decemberGroup?: DecemberGroupControls;
@@ -53,11 +57,13 @@ export default function PosInvoicePanel({
   onPaymentAllocationsChange,
   onSave: _onSave,
   permanentReferral,
+  stagingRewardVoucher,
   decemberCheckout,
   decemberSaleVersion,
   decemberGroup,
   showKeyboardHints = true,
 }: PosInvoicePanelProps) {
+  const voucherInputId=useId();
   const hasSplitAllocations = state.paymentAllocations.some(
     (pa) => pa.amount > 0 && pa.amount !== totals.grandTotal,
   );
@@ -66,6 +72,16 @@ export default function PosInvoicePanel({
     <div className="flex flex-col gap-3 lg:gap-4">
       {(process.env.NEXT_PUBLIC_DECEMBER_EXAM_POS_PREVIEW_ENABLED === 'true'||decemberCheckout) && <DecemberReception customer={state.customer} items={state.items} checkout={decemberCheckout} saving={_saving} saleVersion={decemberSaleVersion} groupControls={decemberGroup}/>}
       {permanentReferral && <PermanentReferralControls {...permanentReferral} clientId={state.customer?.ClientID??null} saving={_saving}/>}
+      {stagingRewardVoucher&&state.customer&&(
+        <div className="rounded-xl border border-dashed border-amber-500/50 bg-amber-500/5 p-3 space-y-2">
+          <label htmlFor={voucherInputId} className="block text-sm font-semibold">كود قسيمة CUT CLUB للتجربة</label>
+          <input id={voucherInputId} dir="ltr" autoComplete="off" spellCheck={false} type="text" maxLength={100}
+            value={stagingRewardVoucher.value} disabled={_saving||stagingRewardVoucher.disabled||!!permanentReferral?.active||!!decemberCheckout?.active}
+            onChange={e=>stagingRewardVoucher.onChange(e.target.value)}
+            placeholder="CUT-…" className="min-h-11 w-full rounded-lg border border-border bg-background px-3 py-2 text-base"/>
+          <p className="text-xs text-muted-foreground">Staging فقط — لا تجمع القسيمة مع الإحالة أو عرض ديسمبر. الخدمة المستحقة يجب أن يكون سعرها النهائي صفرًا.</p>
+        </div>
+      )}
       <CartPanel
         items={state.items}
         barbers={barbers}
@@ -80,7 +96,7 @@ export default function PosInvoicePanel({
         discountValue={state.discountValue}
         onDiscountPercentChange={onDiscountPercentChange}
         onDiscountValueChange={onDiscountValueChange}
-        discountLocked={!!decemberCheckout?.active||!!permanentReferral?.active}
+        discountLocked={!!decemberCheckout?.active||!!permanentReferral?.active||!!stagingRewardVoucher?.value}
       />
       <Separator />
       {decemberCheckout?.active&&totals.grandTotal===0&&<p className="rounded-lg border p-3 text-sm font-bold">عرض ديسمبر — لا يوجد مبلغ للتحصيل</p>}

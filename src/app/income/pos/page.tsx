@@ -1145,6 +1145,14 @@ export default function PosPage() {
     onPaymentMethodSelect: handlePaymentMethodSelect,
     onPaymentAllocationsChange: setPaymentAllocations,
     onSave: handleSave,
+    stagingRewardVoucher:cutClubStagingEnabled&&state.customer&&editingSaleId===null ? {
+      value:cutClubVoucherCode,
+      disabled:saving||!!permanentReferral||!!decemberQuote||!!decemberProposal||!!decemberMember||decemberBusy,
+      onChange:(value:string)=>{
+        if(saveLockRef.current||permanentReferral||decemberQuote||decemberProposal||decemberMember||decemberBusy)return;
+        setCutClubVoucherCode(value.toUpperCase().trim());
+      },
+    }:undefined,
     permanentReferral: POS_REFERRALS_UI_ENABLED ? {
       active:!!permanentReferral,stale:referralStale,canApply:referralCanApply,
       code:permanentReferral&&'code' in permanentReferral?permanentReferral.code:null,
@@ -1405,18 +1413,6 @@ export default function PosPage() {
         {/* ═══════ LEFT PANEL: Cart + Summary + Payment + Save ═══════ */}
         <aside aria-label="الفاتورة" className="order-3 flex w-full shrink-0 flex-col gap-3 border-t border-border bg-card p-3 scrollbar-luxury-v xl:w-80 xl:overflow-y-auto xl:border-s xl:border-t-0 2xl:w-[22rem]">
           <PosInvoicePanel {...invoicePanelProps} />
-          {cutClubStagingEnabled&&state.customer&&editingSaleId===null&&(
-            <div className="rounded-xl border border-dashed border-amber-500/50 bg-amber-500/5 p-3 space-y-2">
-              <label htmlFor="cutclub-staging-voucher" className="block text-sm font-semibold">CUT CLUB — Staging فقط</label>
-              <input id="cutclub-staging-voucher" aria-label="كود قسيمة CUT CLUB للتجربة"
-                autoComplete="off" type="text" maxLength={100} value={cutClubVoucherCode}
-                disabled={saving||!!permanentReferral||!!decemberQuote||!!decemberProposal||!!decemberMember||decemberBusy}
-                onChange={e=>setCutClubVoucherCode(e.target.value.toUpperCase().trim())}
-                placeholder="امسح أو اكتب كود القسيمة"
-                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"/>
-              <p className="text-xs text-muted-foreground">لا تجمع القسيمة مع الإحالة أو عرض ديسمبر. الخدمة المستحقة يجب أن يكون سعرها النهائي صفرًا.</p>
-            </div>
-          )}
           <div className="sticky bottom-0 z-10 mt-auto shrink-0 border-t border-border bg-card py-3">
             <PosInvoiceSaveActions
               saving={saving}
