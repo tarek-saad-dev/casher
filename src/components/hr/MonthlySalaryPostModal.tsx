@@ -294,7 +294,7 @@ export default function MonthlySalaryPostModal({
         <div>
           <label className="text-xs text-muted-foreground mb-1 block">الموظفون</label>
           <Select disabled={busy} value={empScope} onValueChange={(v) => changeSelection(() => { setEmpScope(v as 'all' | 'one'); setEmpId(''); })}>
-            <SelectTrigger className="min-h-11 bg-surface-muted border-border">
+            <SelectTrigger aria-label="نطاق الموظفين" className="min-h-11 bg-surface-muted border-border">
               <SelectValue />
             </SelectTrigger>
             <SelectContent className="min-h-11 bg-surface-muted border-border">
@@ -306,7 +306,7 @@ export default function MonthlySalaryPostModal({
 
         {empScope === 'one' && (
           <Select disabled={busy || employeesLoading || !!employeesError} value={empId} onValueChange={(v) => changeSelection(() => setEmpId(v))}>
-            <SelectTrigger className="min-h-11 bg-surface-muted border-border">
+            <SelectTrigger aria-label="الموظف المحدد" className="min-h-11 bg-surface-muted border-border">
               <SelectValue placeholder="اختر موظفاً" />
             </SelectTrigger>
             <SelectContent className="bg-surface-muted border-border max-h-56">
@@ -332,13 +332,15 @@ export default function MonthlySalaryPostModal({
             <p className="font-semibold text-sm">{result ? "نتيجة الترحيل" : "معاينة قبل التنفيذ"} · {display.branchName || `فرع ${display.branchId}`}</p>
             <p className="text-xs text-muted-foreground">{display.month} · تاريخ القيد: {display.postingDate}</p>
             <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-              <span>إجمالي: {fmt(display.totalAmount)} ج.م</span>
+              <span>إجمالي الاستحقاقات المشمولة: {fmt(display.totalAmount)} ج.م</span>
               <span>· جديد: {display.counts.inserted}</span>
               <span>· تحديث: {display.counts.updated}</span>
               <span>· موجود: {display.counts.alreadyPosted}</span>
               <span>· أخطاء: {display.counts.errors}</span>
               <span>· مستثنى: {display.counts.skipped}</span>
             </div>
+            {result && result.counts.errors > 0 && <p className="text-xs text-muted-foreground">الإجمالي يشمل الاستحقاقات محل المراجعة، وليس بالضرورة المبلغ المثبت بنجاح.</p>}
+            {preview && preview.counts.errors === 0 && preview.counts.inserted + preview.counts.updated === 0 && <p role="status" className="text-sm text-muted-foreground">لا توجد قيود جديدة أو تحديثات مطلوبة لهذه المعاينة.</p>}
             <div className="rounded-lg border border-border overflow-hidden max-h-48 overflow-y-auto">
               <table className="w-full text-xs">
                 <thead className="bg-surface-muted text-muted-foreground">
