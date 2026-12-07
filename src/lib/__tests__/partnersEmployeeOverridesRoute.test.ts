@@ -36,7 +36,7 @@ describe('manual financial override API', () => {
     expect(res.status).toBe(200);
     expect(mocks.save).toHaveBeenCalledWith('2026-11', {
       22: { salaryAndTarget: { mode: 'static', value: 6000 }, advanceExcess: { mode: 'static', value: 0 } },
-    }, 1, 'GLEEM', 'old');
+    }, 1, 'GLEEM', 'old', 1);
   });
   it('does not report success if the report reload no longer matches the committed revision', async () => {
     mocks.sheet.mockResolvedValueOnce({ overridesRevision: 'changed' });
