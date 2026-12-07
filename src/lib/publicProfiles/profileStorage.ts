@@ -1,5 +1,5 @@
 import type { ConnectionPool } from 'mssql';
-import { validateBranchPublicProfile, validateBarberPublicProfile } from './profileContract';
+import { validateBranchPublicProfile, validateBarberPublicProfile, hasPublishablePublicProfileContent } from './profileContract';
 
 type Driver = typeof import('mssql');
 type Scope = { tenantId: string; branchId: number; empId?: number };
@@ -73,6 +73,9 @@ export async function writePublicProfile(
       catch { await tx.rollback(); return { ok: false, code: 'invalid', field: 'profile' }; }
       const parsed = barber ? validateBarberPublicProfile(copy, allowedServiceIds) : validateBranchPublicProfile(copy);
       if (!parsed.ok) { await tx.rollback(); return { ok: false, code: 'invalid', field: parsed.field }; }
+      if (!hasPublishablePublicProfileContent(parsed.value)) {
+        await tx.rollback(); return { ok: false, code: 'invalid', field: 'emptyProfile' };
+      }
     }
     const revision = actor.expectedRevision + 1;
     const published = command.action === 'publish';
