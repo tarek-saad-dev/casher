@@ -1,271 +1,126 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import {
-  Package, Search, Calendar, CheckCircle2, XCircle, Clock,
-  Eye, Ban
-} from 'lucide-react';
-import PageHeader from '@/components/cut-club/PageHeader';
-import PremiumCard from '@/components/cut-club/PremiumCard';
-import EmptyState from '@/components/cut-club/EmptyState';
-import { TableSkeleton } from '@/components/cut-club/LoadingSkeleton';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Badge } from '@/components/ui/badge';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import TierBadge from '@/components/cut-club/TierBadge';
+import { useEffect, useMemo, useState } from 'react';
+import { Package, RefreshCw, Search } from 'lucide-react';
+import { useSession } from '@/hooks/useSession';
 
-interface InventoryItem {
-  inventoryId: number;
-  clientId: number;
-  clientName: string;
-  clientPhone: string;
-  itemNameAr: string;
-  itemNameEn: string;
-  voucherCode: string;
-  purchaseDate: string;
-  expiryDate: string | null;
-  status: 'ACTIVE' | 'USED' | 'EXPIRED' | 'CANCELLED';
-  usedAt: string | null;
-  priceCoins: number;
-  notes: string;
+type Item = { inventoryId: number; clientId: number; clientName: string; clientPhone: string; itemNameAr: string | null;
+  itemNameEn: string | null; voucherCode: string | null; purchaseDate: string; expiryDate: string | null;
+  status: string; usedAt: string | null; priceCoins: number | null; notes: string | null };
+type Ledger = { items: Item[]; pagination: { page: number; pageSize: number; hasMore: boolean } };
+const statuses = { ACTIVE: 'نشط', USED: 'مستخدم', EXPIRED: 'منتهي', CANCELLED: 'ملغي' };
+const statusLabel = (status: string) => Object.prototype.hasOwnProperty.call(statuses, status) ? statuses[status as keyof typeof statuses] : 'حالة غير معروفة';
+const positiveId = (n: unknown) => typeof n === 'number' && Number.isSafeInteger(n) && n > 0;
+const textOrNull = (v: unknown) => v === null || typeof v === 'string';
+const dateOrNull = (v: unknown) => v === null || (typeof v === 'string' && Number.isFinite(Date.parse(v)));
+function parseLedger(body: unknown, page: number): Ledger {
+  if (!body || typeof body !== 'object') throw Error('INVALID_INVENTORY');
+  const d = body as { ok?: boolean; items?: Item[]; pagination?: Ledger['pagination'] };
+  if (d.ok !== true || !Array.isArray(d.items) || d.items.length > 50 || d.pagination?.page !== page ||
+      d.pagination.pageSize !== 50 || typeof d.pagination.hasMore !== 'boolean' ||
+      (d.pagination.hasMore && d.items.length !== 50)) throw Error('INVALID_INVENTORY');
+  if (!d.items.every(x => x && positiveId(x.inventoryId) && positiveId(x.clientId) &&
+      typeof x.clientName === 'string' && typeof x.clientPhone === 'string' &&
+      textOrNull(x.itemNameAr) && textOrNull(x.itemNameEn) && textOrNull(x.voucherCode) &&
+      typeof x.purchaseDate === 'string' && dateOrNull(x.purchaseDate) && dateOrNull(x.expiryDate) &&
+      dateOrNull(x.usedAt) && typeof x.status === 'string' &&
+      (x.priceCoins === null || (typeof x.priceCoins === 'number' && Number.isFinite(x.priceCoins) && x.priceCoins >= 0)) &&
+      textOrNull(x.notes)) || new Set(d.items.map(x => x.inventoryId)).size !== d.items.length) throw Error('INVALID_INVENTORY');
+  return { items: d.items, pagination: d.pagination };
 }
-
-const statusConfig = {
-  ACTIVE: {
-    label: 'نشط',
-    color: 'bg-green-500/10 text-green-400 border-green-500/30',
-    icon: CheckCircle2,
-  },
-  USED: {
-    label: 'مستخدم',
-    color: 'bg-blue-500/10 text-blue-400 border-blue-500/30',
-    icon: CheckCircle2,
-  },
-  EXPIRED: {
-    label: 'منتهي',
-    color: 'bg-red-500/10 text-red-400 border-red-500/30',
-    icon: XCircle,
-  },
-  CANCELLED: {
-    label: 'ملغي',
-    color: 'bg-zinc-500/10 text-zinc-400 border-zinc-500/30',
-    icon: Ban,
-  },
-};
+const buttonClass = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-border bg-card px-4 text-sm font-semibold focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
+const dateLabel = (v: string | null) => v ? new Date(v).toLocaleDateString('ar-EG') : '—';
+const count = new Intl.NumberFormat('ar-EG', { maximumFractionDigits: 2 });
 
 export default function InventoryPage() {
-  const [items, setItems] = useState<InventoryItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedStatus, setSelectedStatus] = useState('');
-
-  const fetchInventory = async () => {
-    setLoading(true);
-    try {
-      const res = await fetch('/api/admin/store/inventory');
-      const data = await res.json();
-      if (data.ok) setItems(data.items || []);
-    } catch (error) {
-      console.error('Failed to fetch inventory:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
+  const { user, loading: sessionLoading, isAuthenticated } = useSession();
+  const userId = isAuthenticated ? user?.UserID : undefined;
+  const tenantId = user?.TenantId;
+  const membershipId = user?.MembershipId;
+  const branchId = user?.ActiveBranchID;
+  const [draft, setDraft] = useState('');
+  const [statusDraft, setStatusDraft] = useState('');
+  const [query, setQuery] = useState({ search: '', status: '', page: 1, revision: 0 });
+  const scope = useMemo(() => ({ userId, tenantId, membershipId, branchId, query }), [userId, tenantId, membershipId, branchId, query]);
+  const [result, setResult] = useState<{ scope: typeof scope; ledger: Ledger | null; error: string | null } | null>(null);
+  const current = result?.scope === scope ? result : null;
+  const loading = !current && (sessionLoading || !!userId);
   useEffect(() => {
-    fetchInventory();
-  }, []);
-
-  const filteredItems = items.filter((item) => {
-    if (searchQuery) {
-      const q = searchQuery.toLowerCase();
-      if (!item.clientName.toLowerCase().includes(q) && !item.voucherCode.toLowerCase().includes(q) && !item.clientPhone.includes(q)) {
-        return false;
+    if (!scope.userId) return;
+    const controller = new AbortController();
+    const params = new URLSearchParams({ page: String(scope.query.page) });
+    if (scope.query.search) params.set('search', scope.query.search);
+    if (scope.query.status) params.set('status', scope.query.status);
+    void (async () => {
+      try {
+        const res = await fetch('/api/admin/store/inventory?' + params, { cache: 'no-store', signal: controller.signal });
+        if (!res.ok) throw Error('UNAVAILABLE');
+        const ledger = parseLedger(await res.json(), scope.query.page);
+        if (!controller.signal.aborted) setResult({ scope, ledger, error: null });
+      } catch {
+        if (!controller.signal.aborted) setResult({ scope, ledger: null, error: 'تعذر تحميل مخزون العملاء. أعد المحاولة وتأكد من الصلاحيات.' });
       }
-    }
-    if (selectedStatus && item.status !== selectedStatus) return false;
-    return true;
-  });
+    })();
+    return () => controller.abort();
+  }, [scope]);
 
-  const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleDateString('ar-EG', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-    });
-  };
-
-  const formatNumber = (num: number) => {
-    return new Intl.NumberFormat('ar-EG').format(num);
-  };
-
+  const navigate = (page: number, search = query.search, status = query.status) =>
+    setQuery(prev => ({ page, search, status, revision: prev.revision + 1 }));
   return (
-    <div className="min-h-screen bg-[#0a0a0a] text-white">
-      <PageHeader
-        icon={Package}
-        title="مخزون العملاء"
-        description="عرض جميع المكافآت المشتراة وحالتها"
-        gradient="from-purple-500/20 to-pink-600/20"
-      />
-
-      <div className="px-4 sm:px-6 py-6 space-y-6">
-        <PremiumCard>
-          <div className="flex flex-col md:flex-row gap-4">
-            <div className="flex-1 relative">
-              <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" />
-              <Input
-                placeholder="بحث بالعميل أو رمز القسيمة..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="pr-10 bg-zinc-800 border-zinc-700"
-              />
-            </div>
-            <Select value={selectedStatus || '_all'} onValueChange={(v) => setSelectedStatus(v === '_all' ? '' : v)}>
-              <SelectTrigger className="w-full md:w-40 bg-zinc-800 border-zinc-700">
-                <SelectValue placeholder="الحالة" />
-              </SelectTrigger>
-              <SelectContent className="bg-zinc-800 border-zinc-700">
-                <SelectItem value="_all">الكل</SelectItem>
-                <SelectItem value="ACTIVE">نشط</SelectItem>
-                <SelectItem value="USED">مستخدم</SelectItem>
-                <SelectItem value="EXPIRED">منتهي</SelectItem>
-                <SelectItem value="CANCELLED">ملغي</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        </PremiumCard>
-
-        <PremiumCard noPadding>
-          {loading ? (
-            <div className="p-6">
-              <TableSkeleton rows={8} />
-            </div>
-          ) : filteredItems.length === 0 ? (
-            <EmptyState
-              icon={Package}
-              title="لا توجد عناصر"
-              description="لم يتم العثور على عناصر مطابقة للبحث"
-            />
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead className="bg-zinc-800/50 border-b border-zinc-800">
-                  <tr>
-                    <th className="px-6 py-4 text-right text-sm font-semibold text-zinc-400">
-                      العميل
-                    </th>
-                    <th className="px-6 py-4 text-right text-sm font-semibold text-zinc-400">
-                      المنتج
-                    </th>
-                    <th className="px-6 py-4 text-right text-sm font-semibold text-zinc-400">
-                      رمز القسيمة
-                    </th>
-                    <th className="px-6 py-4 text-right text-sm font-semibold text-zinc-400">
-                      تاريخ الشراء
-                    </th>
-                    <th className="px-6 py-4 text-right text-sm font-semibold text-zinc-400">
-                      تاريخ الانتهاء
-                    </th>
-                    <th className="px-6 py-4 text-right text-sm font-semibold text-zinc-400">
-                      الحالة
-                    </th>
-                    <th className="px-6 py-4 text-center text-sm font-semibold text-zinc-400">
-                      إجراءات
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-zinc-800">
-                  {filteredItems.map((item) => {
-                    const StatusIcon = statusConfig[item.status].icon;
-                    return (
-                      <tr
-                        key={item.inventoryId}
-                        className="hover:bg-zinc-800/30 transition-colors"
-                      >
-                        <td className="px-6 py-4">
-                          <div>
-                            <p className="font-medium text-white">{item.clientName}</p>
-                            <p className="text-xs text-zinc-500">{item.clientPhone}</p>
-                          </div>
-                        </td>
-                        <td className="px-6 py-4">
-                          <div>
-                            <p className="text-sm font-medium text-white">
-                              {item.itemNameAr}
-                            </p>
-                            <p className="text-xs text-zinc-400">{item.itemNameEn}</p>
-                          </div>
-                        </td>
-                        <td className="px-6 py-4">
-                          <code className="text-sm font-mono text-yellow-400 bg-yellow-500/10 px-2 py-1 rounded">
-                            {item.voucherCode}
-                          </code>
-                        </td>
-                        <td className="px-6 py-4">
-                          <div className="flex items-center gap-2 text-sm text-zinc-300">
-                            <Calendar className="h-4 w-4 text-zinc-500" />
-                            {formatDate(item.purchaseDate)}
-                          </div>
-                        </td>
-                        <td className="px-6 py-4">
-                          <div className="flex items-center gap-2 text-sm text-zinc-300">
-                            <Clock className="h-4 w-4 text-zinc-500" />
-                            {item.expiryDate ? formatDate(item.expiryDate) : '—'}
-                          </div>
-                        </td>
-                        <td className="px-6 py-4">
-                          <Badge
-                            className={`${statusConfig[item.status].color} border font-medium`}
-                          >
-                            <StatusIcon className="h-3 w-3 ml-1" />
-                            {statusConfig[item.status].label}
-                          </Badge>
-                        </td>
-                        <td className="px-6 py-4">
-                          <div className="flex items-center justify-center gap-2">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="text-blue-400 hover:text-blue-300 hover:bg-blue-400/10"
-                            >
-                              <Eye className="w-4 h-4" />
-                            </Button>
-                            {item.status === 'ACTIVE' && (
-                              <>
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  className="text-green-400 hover:text-green-300 hover:bg-green-400/10"
-                                >
-                                  <CheckCircle2 className="w-4 h-4" />
-                                </Button>
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  className="text-red-400 hover:text-red-300 hover:bg-red-400/10"
-                                >
-                                  <Ban className="w-4 h-4" />
-                                </Button>
-                              </>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </PremiumCard>
-      </div>
-    </div>
+    <main dir="rtl" className="mx-auto w-full max-w-6xl space-y-5 py-4 text-foreground">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div><h1 className="flex items-center gap-2 text-2xl font-bold"><Package aria-hidden="true" className="size-6 text-primary" />مخزون العملاء</h1>
+          <p className="mt-1 text-sm text-muted-foreground">سجل المكافآت والقسائم — للعرض فقط، دون استخدام أو إلغاء القسائم من هذه الشاشة.</p></div>
+        <button type="button" className={buttonClass} disabled={loading || !userId} onClick={() => navigate(query.page)}><RefreshCw aria-hidden="true" className="size-4" />تحديث السجل</button>
+      </header>
+      <form className="flex flex-wrap items-end gap-3 rounded-2xl border border-border bg-card p-4" onSubmit={e => { e.preventDefault(); navigate(1, draft.trim(), statusDraft); }}>
+        <label className="min-w-0 flex-1 basis-48 text-sm font-semibold">بحث في المخزون
+          <input value={draft} maxLength={100} onChange={e => setDraft(e.target.value)} placeholder="اسم العميل، الهاتف أو القسيمة" className="mt-1 block min-h-11 w-full rounded-lg border border-border bg-background px-3" />
+        </label>
+        <label className="text-sm font-semibold">الحالة المسجلة
+          <select value={statusDraft} onChange={e => setStatusDraft(e.target.value)} className="mt-1 block min-h-11 rounded-lg border border-border bg-background px-3">
+            <option value="">كل الحالات</option>{Object.entries(statuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        </label>
+        <button type="submit" disabled={!userId} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50"><Search aria-hidden="true" className="size-4" />بحث</button>
+        <button type="button" className={buttonClass} disabled={!userId} onClick={() => { setDraft(''); setStatusDraft(''); navigate(1, '', ''); }}>مسح الفلاتر</button>
+      </form>
+      {(query.search || query.status) && <p className="text-sm text-muted-foreground">الفلاتر المطبقة: {query.search || 'كل العملاء'} · {statuses[query.status as keyof typeof statuses] || 'كل الحالات'}</p>}
+      {loading ? <p role="status" className="rounded-xl border border-border bg-card p-4 text-sm">جاري تحميل المخزون…</p>
+        : !current?.ledger ? <div role="alert" className="space-y-2 rounded-xl border border-warning/30 bg-warning-soft p-4 text-sm">
+          <p>{current?.error || 'جلسة الإدارة غير متاحة.'}</p><p>تعذر التحقق من السجل؛ لا يعني ذلك أن المخزون فارغ.</p>
+          {userId && <button className={buttonClass} onClick={() => navigate(query.page)}>إعادة المحاولة</button>}
+        </div> : <>
+          <p className="text-sm text-muted-foreground">الصفحة {query.page} · {current.ledger.items.length} عنصر معروض (حتى 50 لكل صفحة)</p>
+          {current.ledger.items.length === 0 ? <p className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">{query.search || query.status ? 'لا توجد نتائج مطابقة للفلاتر في هذه الصفحة.' : 'لا توجد عناصر في هذه الصفحة.'}</p>
+            : <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              {current.ledger.items.map(item => <article key={item.inventoryId} className="min-w-0 space-y-3 rounded-2xl border border-border bg-card p-4">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0"><h2 className="break-words font-semibold">{item.itemNameAr || item.itemNameEn || 'عنصر بدون اسم'}</h2><p className="mt-1 break-words text-sm text-muted-foreground">{item.clientName} · #{item.clientId}</p></div>
+                  <span className="rounded-lg border border-border bg-surface-muted px-2 py-1 text-xs font-semibold">{statusLabel(item.status)}</span>
+                </div>
+                <dl className="grid grid-cols-2 gap-2 text-sm">
+                  <dt className="text-muted-foreground">رمز القسيمة</dt><dd className="break-all font-mono" dir="ltr">{item.voucherCode || '—'}</dd>
+                  <dt className="text-muted-foreground">تاريخ الشراء</dt><dd>{dateLabel(item.purchaseDate)}</dd>
+                  <dt className="text-muted-foreground">تاريخ الانتهاء</dt><dd>{dateLabel(item.expiryDate)}</dd>
+                </dl>
+                <details className="border-t border-border pt-2">
+                  <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold text-primary">عرض التفاصيل</summary>
+                  <dl className="grid grid-cols-2 gap-2 text-sm">
+                    <dt className="text-muted-foreground">الهاتف</dt><dd dir="ltr" className="break-all">{item.clientPhone || '—'}</dd>
+                    <dt className="text-muted-foreground">تكلفة الشراء</dt><dd>{item.priceCoins === null ? '—' : count.format(item.priceCoins) + ' نقطة'}</dd>
+                    <dt className="text-muted-foreground">تاريخ الاستخدام</dt><dd>{dateLabel(item.usedAt)}</dd>
+                    <dt className="text-muted-foreground">رقم سجل المخزون</dt><dd>{item.inventoryId}</dd>
+                  </dl>
+                </details>
+              </article>)}
+            </div>}
+          {(query.page > 1 || current.ledger.pagination.hasMore) && <nav aria-label="صفحات المخزون" className="flex flex-wrap items-center justify-between gap-2">
+            <button type="button" className={buttonClass} disabled={query.page === 1} onClick={() => navigate(query.page - 1)}>السابق</button>
+            <span className="text-sm tabular-nums">{query.page}</span>
+            <button type="button" className={buttonClass} disabled={!current.ledger.pagination.hasMore || query.page >= 10000} onClick={() => navigate(query.page + 1)}>التالي</button>
+          </nav>}
+        </>}
+    </main>
   );
 }
