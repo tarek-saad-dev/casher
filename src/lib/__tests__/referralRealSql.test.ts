@@ -19,6 +19,8 @@ import {recordDisposableReferralAllocation} from '@/lib/referrals/programAllocat
 import {redeemDisposableProgramVoucher} from '@/lib/referrals/programVoucherFixtureRedemption';
 import {readDisposableReferralCredit,spendDisposableReferralCredit,restoreDisposableReferralCredit} from '@/lib/referrals/programCreditFixtureLedger';
 import {priceReferralCredit} from '@/lib/referrals/programCreditPricing';
+import {readDisposableCustomerSegments} from '@/lib/referrals/programSegmentFixtureRepository';
+import {selectReferralProgram} from '@/lib/referrals/programRules';
 const enabled=process.env.CI==='true'&&process.env.REFERRAL_EPHEMERAL_SQL==='1'&&process.env.DECEMBER_EPHEMERAL_SQL==='1'&&process.env.CUT_CLUB_EPHEMERAL_SQL==='1'&&process.env.CUT_CLUB_EPHEMERAL_HOST==='127.0.0.1'&&!process.env.DB_SERVER&&!process.env.CLOUD_DB_SERVER;
 const tenant='413d433e-f36b-1410-8820-009ec495c7e1',foreign='513d433e-f36b-1410-8820-009ec495c7e2';
 async function atomic<T>(fn:(tx:mssql.Transaction)=>Promise<T>){const tx=new mssql.Transaction(pool!);await tx.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);try{const v=await fn(tx);await tx.commit();return v;}catch(e){await tx.rollback().catch(()=>null);throw e;}}
@@ -373,5 +375,37 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    const movements=(await pool!.request().query("SELECT PointsDelta,PointsBefore,PointsAfter FROM dbo.TblLoyaltyPointLedger WHERE ClientID=230 AND MovementType='REFERRAL_BONUS' ORDER BY LedgerID")).recordset;
    expect(movements).toEqual([{PointsDelta:20,PointsBefore:10.25,PointsAfter:30.25},{PointsDelta:25,PointsBefore:30.25,PointsAfter:55.25},{PointsDelta:30,PointsBefore:55.25,PointsAfter:85.25}]);
    expect(await row('SELECT COUNT(*) n FROM dbo.TblReferralDiscountVoucher WHERE ReferrerClientID=230')).toEqual({n:0});
+ },30000);
+ it('derives current segments from tenant-owned settled invoices, loyalty and verified links',async()=>{
+   await pool!.request().input('tenant',mssql.UniqueIdentifier,tenant).query(`
+    INSERT dbo.TblClient(ClientID,TenantId,Mobile,Name) VALUES(240,@tenant,'01000000240',N'Segment owner'),(241,@tenant,'01000000241',N'Segment new');
+    INSERT dbo.TblClientLoyalty(ClientLoyaltyID,ClientID,PointsBalance,TierID,TotalVisits) VALUES(1240,240,10,1,99);
+    INSERT dbo.CutClubMemberAccount(TenantId,PhoneNormalized,LegacyClientID,LinkStatus,LinkApprovedBy,LinkApprovedAtUtc,LinkProofType)
+     VALUES(@tenant,'201000000240',240,'ACTIVE',1,SYSUTCDATETIME(),'MANUAL');
+    INSERT dbo.TblinvServHead(invID,invType,ClientID,BranchID,SubTotal,DisVal,GrandTotal,PayDue,isActive,Payment,Dis)
+     VALUES(8001,N'مبيعات',240,1,200,0,200,0,N'no',200,0),
+     (8002,N'مبيعات',240,2,150,0,150,0,N'no',150,0),
+     (8003,N'مبيعات',240,1,100,0,100,0,N'no',100,0),
+     (8004,N'مبيعات',240,99,500,0,500,0,N'no',500,0),
+     (8005,N'مبيعات',240,1,100,0,100,0,N'yes',100,0);
+    INSERT dbo.TblinvServPayment(invID,invType,PayValue) VALUES(8001,N'مبيعات',200),(8002,N'مبيعات',150),
+     (8003,N'مبيعات',50),(8004,N'مبيعات',500),(8005,N'مبيعات',100);`);
+   const keys=['PAID_CUSTOMER','NO_PAID_VISITS','LOYALTY_ACTIVE','CUT_CLUB_LINKED','VISITS_AT_LEAST_2','VISITS_AT_LEAST_3','SPEND_MINOR_AT_LEAST_35000','SPEND_MINOR_AT_LEAST_35001'];
+   const owner=await atomic(tx=>readDisposableCustomerSegments(tx,{tenantId:tenant,clientId:240,keys}));
+   expect(owner).toEqual({facts:{paidInvoiceCount:2,paidSpendMinor:35000,loyaltyActive:true,cutClubLinked:true},
+    segments:['PAID_CUSTOMER','LOYALTY_ACTIVE','CUT_CLUB_LINKED','VISITS_AT_LEAST_2','SPEND_MINOR_AT_LEAST_35000']});
+   const newcomer=await atomic(tx=>readDisposableCustomerSegments(tx,{tenantId:tenant,clientId:241,keys}));
+   expect(newcomer.segments).toEqual(['NO_PAID_VISITS']);
+   expect((await atomic(tx=>readDisposableCustomerSegments(tx,{tenantId:tenant,clientId:240,keys,excludeInvoiceId:8002}))).facts.paidSpendMinor).toBe(20000);
+   await expect(atomic(tx=>readDisposableCustomerSegments(tx,{tenantId:foreign,clientId:240,keys}))).rejects.toMatchObject({code:'SEGMENT_OWNER_NOT_FOUND'});
+   const p={...permanentReferralPreset(tenant),referrerSegments:['VISITS_AT_LEAST_2'],inviteeSegments:['NO_PAID_VISITS']};
+   expect(selectReferralProgram([p],{tenantId:tenant,occurredAtUtc:'2026-12-15T10:00:00Z',referrerId:240,inviteeId:241,referrerHasPaidVisit:true,inviteeHasPaidVisit:false,inviteeDaysSinceLastPaidVisit:null,codeActive:true,alreadyClaimed:false,branchId:1,serviceIds:[9],invoiceMinor:20000,referrerSegments:owner.segments,inviteeSegments:newcomer.segments})?.programId).toBe(p.programId);
+   const {tenantId,programId,version,enabled,...rules}=p;
+   const saved=await saveReferralDraft(tenant,1,{programId:null,expectedVersion:0,name:'Unsupported segment draft',rules:{...rules,referrerSegments:['VIP_UNDEFINED']}});
+   await expect(changeProgramLifecycle(tenant,1,{programId:saved.programId,expectedRevision:0,programVersion:1,action:'APPROVE'})).rejects.toMatchObject({code:'UNSUPPORTED_REFERRAL_SEGMENT'});
+   const approved=await saveReferralDraft(tenant,1,{programId:saved.programId,expectedVersion:1,name:'Supported segments',rules});
+   expect(await changeProgramLifecycle(tenant,1,{programId:approved.programId,expectedRevision:0,programVersion:2,action:'APPROVE'})).toMatchObject({event:{programVersion:2,state:'APPROVED'},financiallyEnabled:false});
+   await pool!.request().query("UPDATE dbo.TblClient SET Mobile='01000000940' WHERE ClientID=240");
+   expect((await atomic(tx=>readDisposableCustomerSegments(tx,{tenantId:tenant,clientId:240,keys}))).segments).not.toContain('CUT_CLUB_LINKED');
  },30000);
 });

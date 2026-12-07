@@ -8,6 +8,7 @@ import {
   simulateBudgetedReferral, type ReferralProgramVersion, type ReferralEvaluationFacts, type RewardUnit,
 } from '@/lib/referrals/programRules';
 import ReferralLifecyclePanel from './ReferralLifecyclePanel';
+import {referralFixedSegments} from '@/lib/referrals/programSegments';
 import {budgetUnit,type LimitReason,type ReferralLimits} from '@/lib/referrals/programBudget';
 import {parseDraftSave,type DraftRules} from '@/lib/referrals/programDraftContract';
 
@@ -299,6 +300,17 @@ export default function ReferralProgramBuilder(){
           {draft.audience==='INACTIVE'&&text('أيام عدم النشاط','inactiveDays','number')}
           {text('شرائح صاحب الكود (بفواصل)','referrerSegments')}
           {text('شرائح المدعو (بفواصل)','inviteeSegments')}
+          <div className="space-y-2 rounded-lg border p-3">
+            <p className="text-sm font-medium">الشرائح المتاحة للاعتماد الإداري</p>
+            {(['referrerSegments','inviteeSegments'] as const).map(key=><div key={key} className="space-y-1">
+              <p className="text-xs">{key==='referrerSegments'?'صاحب الكود':'المدعو'}</p>
+              <div className="flex flex-wrap gap-2">{referralFixedSegments.map(segment=>
+                <Toggle key={segment.key} label={segment.label} value={draft[key].split(',').map(v=>v.trim()).includes(segment.key)}
+                  onChange={checked=>{const values=draft[key].split(',').map(v=>v.trim()).filter(Boolean).filter(v=>v!==segment.key);
+                    change(key,[...values,...(checked?[segment.key]:[])].join(','));}}/>)}</div>
+            </div>)}
+            <p className="text-xs text-muted-foreground">حدود مخصصة: VISITS_AT_LEAST_5 تعني 5 فواتير مدفوعة، وSPEND_MINOR_AT_LEAST_100000 تعني إنفاق 1000 جنيه. أضفها في حقل الشرائح. يكفي تطابق شريحة واحدة داخل كل قائمة، مع تطبيق باقي شروط البرنامج. بيانات العملاء الحقيقية تحت الاختبار؛ لا تشغيل مالي.</p>
+          </div>
           {text('معرّفات الفروع (بفواصل)','branches')}
           {text('معرّفات الخدمات (بفواصل)','services')}
           {text('الحد الأدنى للفاتورة (جنيه)','minimum','number')}

@@ -3,6 +3,7 @@ import {getPool,sql} from '@/lib/db';
 import type {Transaction} from 'mssql';
 import {DraftError,parseDraftSave} from './programDraftContract';
 import {assertOwnedDraftScope,draftManagementEnabled} from './programDraftRepository';
+import {parseReferralSegment} from './programSegments';
 import {administrativePhase,nextLifecycleEvent,parseLifecycleCommand,parseProgramId,type LifecycleCommand,type LifecycleEvent} from './programLifecycle';
 
 export function lifecycleManagementEnabled(){return draftManagementEnabled()&&process.env.REFERRAL_PROGRAM_LIFECYCLE_ENABLED==='true';}
@@ -57,6 +58,8 @@ export async function changeProgramLifecycle(tenantId:string,actorId:number,raw:
   const event=nextLifecycleEvent(current,latestDraftVersion,command);
   const draft=await draftFor(tx,tenantId,programId,event.programVersion);
   if(command.action==='APPROVE'||command.action==='RESUME'){
+   try{for(const key of [...draft.rules.referrerSegments,...draft.rules.inviteeSegments])parseReferralSegment(key);}
+   catch{throw new DraftError('UNSUPPORTED_REFERRAL_SEGMENT',400);}
    await assertOwnedDraftScope(tx,tenantId,draft);
    if(draft.rules.endsAtUtc!==null&&Date.parse(draft.rules.endsAtUtc)<=Date.now())throw new DraftError('PROGRAM_EXPIRED',409);
   }

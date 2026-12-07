@@ -181,6 +181,19 @@ The original race assertions remain strict (one success and CREDIT_INSUFFICIENT)
 with no deadlock suppression/retry. Restoration still uses the owner-first order.
 This is isolated CI only, not proof of live POS writer lock compatibility.
 
+## Phase 17: current customer segment definitions
+Exact a07d28e disposable SQL and CI passed including credit spend/restoration.
+Four stable segment keys plus configurable minimum settled invoice count and
+lifetime paid spend (minor units). Builder exposes fixed choices and threshold
+syntax; unknown draft keys are preserved but cannot be approved/resumed.
+Isolated SQL adapter derives a CURRENT snapshot for an owned customer, excluding
+unsettled/cancelled/foreign-branch invoices and optionally the current invoice;
+checks single active loyalty wallet and active member link with current phone
+match. Paid invoice count is not necessarily physical visit count. No historical
+as-of, recency, spend window or reactivation support. SQL fixture proves boundary
+and tenant checks and passes actual derived keys to the pure selector. No live
+allocation/checkout consumer, no new migration or persisted segment cache.
+
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;
    preserve released 023/024/031 bytes. Use additive tenant-scoped versioned
