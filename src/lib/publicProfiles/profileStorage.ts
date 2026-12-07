@@ -95,3 +95,34 @@ export async function writePublicProfile(
     throw err;
   }
 }
+
+/** Raw admin/storage row only; never serialize this object to an anonymous caller.
+ * Call after existing ACL/public-booking admission and use profileContract projection.
+ * No cache is introduced; callers must invalidate their existing public caches.
+ */
+export async function readPublicProfile(
+  pool: ConnectionPool, driver: Driver, scope: Scope,
+): Promise<{ tenantId: string; branchId: number; empId?: number; published: boolean; revision: number; profile: unknown } | null> {
+  if (!validScope(scope)) return null;
+  const barber = scope.empId !== undefined;
+  const result = await pool.request()
+    .input('tenantId', driver.UniqueIdentifier, scope.tenantId)
+    .input('branchId', driver.Int, scope.branchId)
+    .input('empId', driver.Int, scope.empId ?? null)
+    .query(`
+      SELECT p.Revision, p.Published, p.ProfileJson
+      FROM ${barber ? 'dbo.BarberPublicProfile' : 'dbo.BranchPublicProfile'} p
+      INNER JOIN dbo.Location l ON l.TenantId = p.TenantId AND l.LegacyBranchId = p.BranchId AND l.Status = N'active'
+      INNER JOIN dbo.Tenant t ON t.TenantId = p.TenantId AND t.Status = N'active'
+      WHERE p.TenantId = @tenantId AND p.BranchId = @branchId
+      ${barber ? `AND p.EmpId = @empId AND EXISTS (
+        SELECT 1 FROM dbo.TblEmp e INNER JOIN dbo.TblEmpBranchAssignment a ON a.EmpID = e.EmpID
+        WHERE e.TenantId = p.TenantId AND e.EmpID = p.EmpId AND a.BranchID = p.BranchId AND a.IsActive = 1
+      )` : ''}
+    `);
+  const row = result.recordset[0];
+  if (!row) return null;
+  let profile: unknown;
+  try { profile = JSON.parse(row.ProfileJson); } catch { return null; }
+  return { ...scope, published: row.Published === true, revision: Number(row.Revision), profile };
+}
