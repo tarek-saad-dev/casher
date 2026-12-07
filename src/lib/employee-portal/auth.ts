@@ -73,7 +73,11 @@ export async function loginEmployee(loginName: string, password: string): Promis
   });
   return true;
 }
-export async function getEmployeePortalIdentity(): Promise<(Claims & { mustChangePassword: boolean; loginName: string }) | null> {
+type EmployeeIdentity = Omit<Claims, 'binding'> & { mustChangePassword: boolean; loginName: string };
+
+// Internal snapshot: the same credential used to admit the session must be used
+// for password verification and the final compare-and-swap write.
+async function getEmployeeCredentialSnapshot(): Promise<{ identity: EmployeeIdentity; passwordHash: string } | null> {
   const claims = parse((await cookies()).get(COOKIE)?.value);
   if (!claims) return null;
   const pool = await getPool();
@@ -85,19 +89,22 @@ export async function getEmployeePortalIdentity(): Promise<(Claims & { mustChang
         AND e.TenantId=@tenantId AND a.IsEnabled=1 AND e.isActive=1`);
   const row = result.recordset[0];
   if (!row || !employeeCredentialCurrent({ ...claims, passwordHash: row.PasswordHash, updatedAt: row.UpdatedAt ?? null, createdAt: row.CreatedAt ?? null }, secret())) return null;
-  // Do not expose the credential binding or stored password hash to consumers.
-  return { empId: claims.empId, accountId: claims.accountId, tenantId: claims.tenantId, expires: claims.expires, mustChangePassword: Boolean(row.MustChangePassword), loginName: String(row.LoginName ?? '') };
+  return {
+    identity: { empId: claims.empId, accountId: claims.accountId, tenantId: claims.tenantId, expires: claims.expires, mustChangePassword: Boolean(row.MustChangePassword), loginName: String(row.LoginName ?? '') },
+    passwordHash: row.PasswordHash as string,
+  };
+}
+export async function getEmployeePortalIdentity(): Promise<EmployeeIdentity | null> {
+  // Never expose the credential binding or stored hash to callers.
+  return (await getEmployeeCredentialSnapshot())?.identity ?? null;
 }
 export async function changeEmployeePassword(currentPassword: string, nextPassword: string): Promise<boolean> {
-  const identity = await getEmployeePortalIdentity();
-  if (!identity || nextPassword.length < 12 || nextPassword.length > 128 || currentPassword === nextPassword) return false;
+  if (nextPassword.length < 12 || nextPassword.length > 128 || currentPassword === nextPassword) return false;
+  const snapshot = await getEmployeeCredentialSnapshot();
+  if (!snapshot) return false;
+  const { identity, passwordHash: currentHash } = snapshot;
+  if (!(await verifyPassword(currentPassword, currentHash)).ok) return false;
   const db = await getPool();
-  const record = await db.request().input('accountId', identity.accountId)
-    .input('empId', identity.empId).input('tenantId', identity.tenantId)
-    .query(`SELECT PasswordHash FROM dbo.TblEmployeePortalAccount
-      WHERE ID=@accountId AND EmpID=@empId AND TenantId=@tenantId AND IsEnabled=1`);
-  const currentHash = record.recordset[0]?.PasswordHash as string | undefined;
-  if (!(await verifyPassword(currentPassword, currentHash)).ok || !currentHash) return false;
   const hashed = await hashPassword(nextPassword);
   const changed = await db.request().input('accountId', identity.accountId)
     .input('empId', identity.empId).input('tenantId', identity.tenantId)
