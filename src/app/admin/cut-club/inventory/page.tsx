@@ -9,6 +9,7 @@ type Item = { inventoryId: number; clientId: number; clientName: string; clientP
   status: string; usedAt: string | null; priceCoins: number | null; notes: string | null };
 type Ledger = { items: Item[]; pagination: { page: number; pageSize: number; hasMore: boolean } };
 const statuses = { ACTIVE: 'نشط', USED: 'مستخدم', EXPIRED: 'منتهي', CANCELLED: 'ملغي' };
+const statusLabel = (status: string) => Object.prototype.hasOwnProperty.call(statuses, status) ? statuses[status as keyof typeof statuses] : 'حالة غير معروفة';
 const positiveId = (n: unknown) => typeof n === 'number' && Number.isSafeInteger(n) && n > 0;
 const textOrNull = (v: unknown) => v === null || typeof v === 'string';
 const dateOrNull = (v: unknown) => v === null || (typeof v === 'string' && Number.isFinite(Date.parse(v)));
@@ -96,7 +97,7 @@ export default function InventoryPage() {
               {current.ledger.items.map(item => <article key={item.inventoryId} className="min-w-0 space-y-3 rounded-2xl border border-border bg-card p-4">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0"><h2 className="break-words font-semibold">{item.itemNameAr || item.itemNameEn || 'عنصر بدون اسم'}</h2><p className="mt-1 break-words text-sm text-muted-foreground">{item.clientName} · #{item.clientId}</p></div>
-                  <span className="rounded-lg border border-border bg-surface-muted px-2 py-1 text-xs font-semibold">{statuses[item.status as keyof typeof statuses] || 'حالة غير معروفة'}</span>
+                  <span className="rounded-lg border border-border bg-surface-muted px-2 py-1 text-xs font-semibold">{statusLabel(item.status)}</span>
                 </div>
                 <dl className="grid grid-cols-2 gap-2 text-sm">
                   <dt className="text-muted-foreground">رمز القسيمة</dt><dd className="break-all font-mono" dir="ltr">{item.voucherCode || '—'}</dd>
