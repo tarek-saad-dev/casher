@@ -285,12 +285,18 @@ export default function DailyPayrollPanel() {
 
   /* Open-days monitor — completely independent of workspace */
   const [openDaysItems, setOpenDaysItems] = useState<DailyPayrollOpenDayItem[]>([]);
-  const [openDaysLoading, setOpenDaysLoading] = useState(false);
+  const [openDaysLoading, setOpenDaysLoading] = useState(true);
   const [openDaysError, setOpenDaysError] = useState('');
+  const openDaysRequest = useRef<AbortController | null>(null);
 
   /* Date-hub: readiness cards for all branches on workspaceDate */
-  const [dateBranchCards, setDateBranchCards] = useState<DailyPayrollDateBranchSummary[]>([]);
-  const [dateBranchesLoading, setDateBranchesLoading] = useState(false);
+  const [dateBranchResult, setDateBranchResult] = useState<{ workDate: string; cards: DailyPayrollDateBranchSummary[]; error: string } | null>(null);
+  const dateBranchesRequest = useRef<AbortController | null>(null);
+  const currentDateBranchResult = dateBranchResult?.workDate === workspaceDate ? dateBranchResult : null;
+  const dateBranchCards = useMemo(() => currentDateBranchResult?.cards ?? [], [currentDateBranchResult]);
+  const dateBranchesLoading = !currentDateBranchResult;
+  const dateBranchesError = currentDateBranchResult?.error ?? '';
+  const dateHubAvailable = !!currentDateBranchResult && !dateBranchesError;
   const [bulkRunning, setBulkRunning] = useState(false);
 
   const [readiness, setReadiness] = useState<DailyPayrollReadinessResult | null>(null);
@@ -439,22 +445,32 @@ export default function DailyPayrollPanel() {
   }, []);
 
   const loadOpenDays = useCallback(async () => {
+    openDaysRequest.current?.abort();
+    const controller = new AbortController();
+    openDaysRequest.current = controller;
     setOpenDaysLoading(true);
     setOpenDaysError('');
+    setOpenDaysItems([]);
     try {
-      const res = await fetch('/api/admin/hr/daily-payroll/open-days?scope=current-month');
+      const res = await fetch('/api/admin/hr/daily-payroll/open-days?scope=current-month', { signal: controller.signal, cache: 'no-store' });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'فشل تحميل الأيام المفتوحة');
-      const items = (Array.isArray(data.items) ? data.items : []) as DailyPayrollOpenDayItem[];
+      if (!Array.isArray(data.items) || !data.items.every((item: DailyPayrollOpenDayItem) =>
+        item && Number.isInteger(item.branchId) && item.branchId > 0 &&
+        typeof item.workDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.workDate) &&
+        typeof item.branchCode === 'string' && typeof item.branchName === 'string' &&
+        typeof item.readyToClose === 'boolean' && Number.isFinite(item.blockerCount))) {
+        throw new Error('تعذر التحقق من سجل الأيام المفتوحة');
+      }
+      const items = data.items as DailyPayrollOpenDayItem[];
+      if (controller.signal.aborted) return [];
       setOpenDaysItems(items);
       return items;
     } catch (e: unknown) {
-      const message = e instanceof Error ? e.message : 'فشل تحميل الأيام المفتوحة';
-      setOpenDaysError(message);
-      console.warn('[DailyPayrollPanel] open-days:', e);
+      if (!controller.signal.aborted) setOpenDaysError(e instanceof Error ? e.message : 'فشل تحميل الأيام المفتوحة');
       return [] as DailyPayrollOpenDayItem[];
     } finally {
-      setOpenDaysLoading(false);
+      if (openDaysRequest.current === controller && !controller.signal.aborted) setOpenDaysLoading(false);
     }
   }, []);
 
@@ -480,26 +496,42 @@ export default function DailyPayrollPanel() {
   }, []);
 
   const loadDateBranchCards = useCallback(async (workDate: string) => {
-    setDateBranchesLoading(true);
+    dateBranchesRequest.current?.abort();
+    const controller = new AbortController();
+    dateBranchesRequest.current = controller;
+    setDateBranchResult(null);
     try {
       const res = await fetch(
         `/api/admin/hr/daily-payroll/readiness-by-date?workDate=${encodeURIComponent(workDate)}`,
+        { signal: controller.signal, cache: 'no-store' },
       );
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'فشل تحميل جاهزية الفروع');
-      const branches = (
-        Array.isArray(data.branches) ? data.branches : []
-      ) as DailyPayrollDateBranchSummary[];
-      setDateBranchCards(branches);
+      if (data.workDate !== workDate || !Array.isArray(data.branches) ||
+        !data.branches.every((card: DailyPayrollDateBranchSummary) => card &&
+          card.workDate === workDate && Number.isInteger(card.branchId) && card.branchId > 0 &&
+          typeof card.branchName === 'string' && typeof card.branchCode === 'string' &&
+          typeof card.readyToClose === 'boolean' &&
+          [card.employeeCount, card.blockerCount, card.totalWage, card.totalHours, card.payrollRowCount].every(Number.isFinite))) {
+        throw new Error('تعذر التحقق من جاهزية الفروع لليوم المحدد');
+      }
+      if (controller.signal.aborted) return [];
+      const branches = data.branches as DailyPayrollDateBranchSummary[];
+      setDateBranchResult({ workDate, cards: branches, error: '' });
       return branches;
     } catch (e: unknown) {
-      console.warn('[DailyPayrollPanel] readiness-by-date:', e);
-      setDateBranchCards([]);
+      if (!controller.signal.aborted) setDateBranchResult({ workDate, cards: [], error: e instanceof Error ? e.message : 'فشل تحميل جاهزية الفروع' });
       return [] as DailyPayrollDateBranchSummary[];
-    } finally {
-      setDateBranchesLoading(false);
     }
   }, []);
+
+  useEffect(() => {
+    void loadOpenDays();
+    return () => {
+      openDaysRequest.current?.abort();
+      dateBranchesRequest.current?.abort();
+    };
+  }, [loadOpenDays]);
 
   const ensureSessionBranch = useCallback(async (branchId: number) => {
     if (sessionBranchId === branchId) return true;
@@ -700,8 +732,7 @@ export default function DailyPayrollPanel() {
           }
         }
 
-        // Independent monitor load — never drives workspace selection
-        if (!cancelled) void loadOpenDays();
+        // The independent monitor starts on mount, not after workspace reads.
       } finally {
         if (!cancelled) setBootstrapped(true);
       }
@@ -1458,7 +1489,7 @@ export default function DailyPayrollPanel() {
 
   /** Bulk: validate attendance for every open branch on this date (session hop). */
   const handleBulkValidateAllBranches = async () => {
-    if (bulkRunning) return;
+    if (bulkRunning || !dateHubAvailable || dateBranchesLoading) return;
     const targets = dateBranchCards.filter((b) => b.persistedState !== 'CLOSED');
     if (targets.length === 0) {
       flash('لا توجد فروع مفتوحة للفحص في هذا اليوم');
@@ -1504,7 +1535,7 @@ export default function DailyPayrollPanel() {
 
   /** Bulk: generate payroll+targets (+ ledger dual-write) for every non-closed branch. */
   const handleBulkGenerateAllBranches = async () => {
-    if (bulkRunning) return;
+    if (bulkRunning || !dateHubAvailable || dateBranchesLoading) return;
     const targets = dateBranchCards.filter((b) => b.persistedState !== 'CLOSED');
     if (targets.length === 0) {
       flash('لا توجد فروع مفتوحة للتوليد في هذا اليوم');
@@ -1558,7 +1589,7 @@ export default function DailyPayrollPanel() {
 
   /** Bulk: close every branch that is readyToClose on this date. */
   const handleBulkCloseReadyBranches = async () => {
-    if (bulkRunning) return;
+    if (bulkRunning || !dateHubAvailable || dateBranchesLoading) return;
     const targets = dateBranchCards.filter(
       (b) => b.readyToClose && b.persistedState !== 'CLOSED',
     );
@@ -1637,10 +1668,12 @@ export default function DailyPayrollPanel() {
             <p className="text-xs text-muted-foreground">مركز تقفيل اليوميات · كل الفروع</p>
             <h2 className="text-lg font-bold text-foreground">{formatWorkDateAr(workspaceDate)}</h2>
             <p className="text-[11px] text-muted-foreground">
-              {dateHubSummary.total} فروع
-              {dateHubSummary.readyCount > 0 ? ` · ${dateHubSummary.readyCount} جاهز` : ''}
-              {dateHubSummary.reviewCount > 0 ? ` · ${dateHubSummary.reviewCount} يحتاج مراجعة` : ''}
-              {dateHubSummary.closedCount > 0 ? ` · ${dateHubSummary.closedCount} مقفل` : ''}
+              {dateBranchesLoading ? 'جاري التحقق من الفروع…' : dateBranchesError ? 'حالة الفروع غير متاحة' : <>
+                {dateHubSummary.total} فروع
+                {dateHubSummary.readyCount > 0 ? ` · ${dateHubSummary.readyCount} جاهز` : ''}
+                {dateHubSummary.reviewCount > 0 ? ` · ${dateHubSummary.reviewCount} يحتاج مراجعة` : ''}
+                {dateHubSummary.closedCount > 0 ? ` · ${dateHubSummary.closedCount} مقفل` : ''}
+              </>}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -1648,24 +1681,26 @@ export default function DailyPayrollPanel() {
               type="button"
               variant="outline"
               onClick={() => handleDateChange(shiftCalendarDate(workspaceDate, -1))}
-              disabled={workspaceBusy}
-              className="h-9 w-9 p-0 border-border bg-background"
+              disabled={workspaceBusy || generating || validating || posting || regeneratingTarget}
+              className="h-11 w-11 p-0 border-border bg-background"
               aria-label="اليوم السابق"
             >
               <ChevronRight className="w-4 h-4" />
             </Button>
             <Input
               type="date"
+              aria-label="يوم عمل الفروع"
+              disabled={workspaceBusy || generating || validating || posting || regeneratingTarget}
               value={workspaceDate}
-              onChange={(e) => handleDateChange(e.target.value)}
-              className="bg-background border-border text-foreground w-40 h-9 text-sm"
+              onChange={(e) => { if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) handleDateChange(e.target.value); }}
+              className="bg-background border-border text-foreground w-40 min-h-11 text-sm"
             />
             <Button
               type="button"
               variant="outline"
               onClick={() => handleDateChange(shiftCalendarDate(workspaceDate, 1))}
-              disabled={workspaceBusy}
-              className="h-9 w-9 p-0 border-border bg-background"
+              disabled={workspaceBusy || generating || validating || posting || regeneratingTarget}
+              className="h-11 w-11 p-0 border-border bg-background"
               aria-label="اليوم التالي"
             >
               <ChevronLeft className="w-4 h-4" />
@@ -1674,7 +1709,7 @@ export default function DailyPayrollPanel() {
               type="button"
               variant="outline"
               size="sm"
-              className="h-9 border-border text-foreground"
+              className="min-h-11 border-border text-foreground"
               disabled={dateBranchesLoading || workspaceBusy}
               onClick={() => void loadDateBranchCards(workspaceDate)}
             >
@@ -1688,7 +1723,9 @@ export default function DailyPayrollPanel() {
           </div>
         </div>
 
-        {dateBranchesLoading && dateBranchCards.length === 0 ? (
+        {dateBranchesError ? (
+          <p role="alert" className="rounded-lg border border-destructive/25 bg-destructive-soft p-3 text-sm text-destructive">{dateBranchesError} — استخدم تحديث لإعادة المحاولة.</p>
+        ) : dateBranchesLoading ? (
           <div className="flex items-center gap-2 text-sm text-muted-foreground py-2">
             <Loader2 className="w-4 h-4 animate-spin" />
             جاري تحميل جاهزية الفروع…
@@ -1725,8 +1762,8 @@ export default function DailyPayrollPanel() {
                       type="button"
                       size="sm"
                       variant={selected ? 'default' : 'outline'}
-                      className="h-8 text-[11px]"
-                      disabled={workspaceBusy}
+                      className="min-h-11 text-xs"
+                      disabled={workspaceBusy || selected}
                       onClick={() => void handleWorkspaceBranchChange(card.branchId)}
                     >
                       {selected ? 'الفرع الحالي' : 'إدارة'}
@@ -1752,7 +1789,7 @@ export default function DailyPayrollPanel() {
             type="button"
             variant="outline"
             onClick={() => void handleBulkValidateAllBranches()}
-            disabled={busy || bulkRunning || validating}
+            disabled={busy || bulkRunning || validating || !dateHubAvailable || !dateBranchCards.some(card => card.persistedState !== "CLOSED")}
             className="border-info/40 text-info hover:bg-info-soft gap-2 h-10"
           >
             {bulkRunning || validating ? (
@@ -1765,7 +1802,7 @@ export default function DailyPayrollPanel() {
           <Button
             type="button"
             onClick={() => void handleBulkGenerateAllBranches()}
-            disabled={busy || bulkRunning || generating}
+            disabled={busy || bulkRunning || generating || !dateHubAvailable || !dateBranchCards.some(card => card.persistedState !== "CLOSED")}
             className="bg-warning hover:bg-warning/85 text-warning-foreground gap-2 h-10"
           >
             {bulkRunning || generating ? (
@@ -1778,7 +1815,7 @@ export default function DailyPayrollPanel() {
           <Button
             type="button"
             onClick={() => void handleBulkCloseReadyBranches()}
-            disabled={busy || bulkRunning || dateHubSummary.readyCount === 0}
+            disabled={busy || bulkRunning || !dateHubAvailable || dateHubSummary.readyCount === 0}
             className="bg-success hover:bg-success/85 text-success-foreground gap-2 h-10"
           >
             {bulkRunning ? (
@@ -1797,29 +1834,27 @@ export default function DailyPayrollPanel() {
         <div className="rounded-xl border border-border bg-card px-4 py-3">
           <p className="text-[11px] text-muted-foreground mb-1">الأيام المفتوحة</p>
           <p className="text-2xl font-bold text-foreground tabular-nums">
-            {openDaysLoading && openDaysItems.length === 0 ? '…' : openDaysSummary.openCount}
+            {openDaysLoading ? '…' : openDaysError ? '—' : openDaysSummary.openCount}
           </p>
         </div>
         <div className="rounded-xl border border-success/30 bg-success-soft px-4 py-3">
           <p className="text-[11px] text-success mb-1">جاهزة للإقفال</p>
           <p className="text-2xl font-bold text-success tabular-nums">
-            {openDaysLoading && openDaysItems.length === 0 ? '…' : openDaysSummary.readyCount}
+            {openDaysLoading ? '…' : openDaysError ? '—' : openDaysSummary.readyCount}
           </p>
         </div>
         <div className="rounded-xl border border-warning/30 bg-warning-soft px-4 py-3">
           <p className="text-[11px] text-warning mb-1">تحتاج مراجعة</p>
           <p className="text-2xl font-bold text-warning tabular-nums">
-            {openDaysLoading && openDaysItems.length === 0 ? '…' : openDaysSummary.reviewCount}
+            {openDaysLoading ? '…' : openDaysError ? '—' : openDaysSummary.reviewCount}
           </p>
         </div>
         <div className="rounded-xl border border-border bg-card px-4 py-3">
           <p className="text-[11px] text-muted-foreground mb-1">أقدم يوم مفتوح</p>
           <p className="text-sm font-semibold text-foreground leading-snug">
-            {openDaysSummary.oldest
+            {openDaysLoading ? '…' : openDaysError ? 'غير متاح' : openDaysSummary.oldest
               ? `${formatWorkDateAr(openDaysSummary.oldest.workDate)} · ${shortBranchName(openDaysSummary.oldest)}`
-              : openDaysLoading
-                ? '…'
-                : '—'}
+              : '—'}
           </p>
         </div>
       </div>
@@ -1828,13 +1863,13 @@ export default function DailyPayrollPanel() {
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-baseline gap-2">
             <h3 className="text-sm font-bold text-foreground">أيام تحتاج إقفال</h3>
-            <span className="text-[11px] text-muted-foreground">دخول سريع · الشهر الحالي</span>
+            <span className="text-[11px] text-muted-foreground">دخول سريع · الشهر الحالي · كل فرع ويوم يُحسب منفصلاً</span>
           </div>
           <Button
             type="button"
             variant="outline"
             size="sm"
-            className="h-8 border-border text-foreground"
+            className="min-h-11 border-border text-foreground"
             disabled={openDaysLoading}
             onClick={() => void loadOpenDays()}
           >
@@ -1842,10 +1877,9 @@ export default function DailyPayrollPanel() {
             تحديث المراقبة
           </Button>
         </div>
-        {openDaysError && (
-          <p className="text-sm text-destructive">{openDaysError}</p>
-        )}
-        {openDaysLoading && openDaysItems.length === 0 ? (
+        {openDaysError ? (
+          <p role="alert" className="rounded-lg border border-destructive/25 bg-destructive-soft p-3 text-sm text-destructive">{openDaysError} — حالة الأيام غير متاحة. أعد تحديث المراقبة.</p>
+        ) : openDaysLoading ? (
           <div className="flex items-center gap-2 text-sm text-muted-foreground py-2">
             <Loader2 className="w-4 h-4 animate-spin" />
             جاري تحميل الأيام المفتوحة…
@@ -1872,7 +1906,7 @@ export default function DailyPayrollPanel() {
                     type="button"
                     size="sm"
                     variant="outline"
-                    className="h-7 w-full text-[11px] border-border bg-background"
+                    className="min-h-11 w-full text-xs border-border bg-background"
                     disabled={workspaceBusy}
                     onClick={() => void openDayIntoWorkspace(item.branchId, item.workDate)}
                   >
