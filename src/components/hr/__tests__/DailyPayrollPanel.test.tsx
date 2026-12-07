@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, cleanup, fireEvent, act } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 
 vi.mock('@/hooks/useSession', () => ({
@@ -84,16 +84,17 @@ function closingCenterMocks(url: string) {
     };
   }
   if (url.includes('/api/admin/hr/daily-payroll/readiness-by-date')) {
+    const workDate = new URL(url, 'https://example.test').searchParams.get('workDate');
     return {
       ok: true,
       json: async () => ({
-        workDate: '2026-07-12',
+        workDate,
         branches: [
           {
             branchId: 1,
             branchCode: 'GLEEM',
             branchName: 'جليم',
-            workDate: '2026-07-12',
+            workDate,
             persistedState: 'OPEN',
             recommendedState: 'NEEDS_REVIEW',
             readyToClose: false,
@@ -109,7 +110,7 @@ function closingCenterMocks(url: string) {
             branchId: 3,
             branchCode: 'CAMP_CAESAR',
             branchName: 'كامب شيزار',
-            workDate: '2026-07-12',
+            workDate,
             persistedState: 'OPEN',
             recommendedState: 'READY_TO_CLOSE',
             readyToClose: true,
@@ -417,9 +418,54 @@ describe('DailyPayrollPanel HR labels', () => {
 
     render(<DailyPayrollPanel />);
     await waitFor(() => expect(screen.getByText(/open-days down|فشل تحميل الأيام المفتوحة/)).toBeInTheDocument());
-    const validateBtn = screen.getByRole('button', { name: /^فحص الحضور$/ });
-    expect(validateBtn).not.toBeDisabled();
+    expect(screen.queryByText('لا توجد أيام غير محلولة في الشهر الحالي')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: /^فحص الحضور$/ })).not.toBeDisabled());
     expect(screen.getByRole('button', { name: /^توليد اليوميات والتارجت$/ })).not.toBeDisabled();
+  });
+
+  it('distinguishes monitor failure from a successful empty result after retry', async () => {
+    const original = makeFetchMock();
+    let attempts = 0;
+    global.fetch = vi.fn((url: string, init?: RequestInit) => {
+      if (url.includes('/api/admin/hr/daily-payroll/open-days')) {
+        attempts++;
+        return Promise.resolve(attempts === 1
+          ? { ok: false, json: async () => ({ error: 'Monitor offline' }) }
+          : { ok: true, json: async () => ({ items: [] }) });
+      }
+      return original(url, init);
+    }) as unknown as typeof fetch;
+    render(<DailyPayrollPanel />);
+    await screen.findByText(/Monitor offline/);
+    expect(screen.queryByText('لا توجد أيام غير محلولة في الشهر الحالي')).toBeNull();
+    expect(screen.getByText('الأيام المفتوحة').nextElementSibling?.textContent).toBe('—');
+    fireEvent.click(screen.getByRole('button', { name: 'تحديث المراقبة' }));
+    await screen.findByText('لا توجد أيام غير محلولة في الشهر الحالي');
+    expect(screen.getByText('الأيام المفتوحة').nextElementSibling?.textContent).toBe('0');
+    expect(attempts).toBe(2);
+  });
+
+  it('hides old branch cards during date changes and blocks bulk actions for mismatched response', async () => {
+    const original = makeFetchMock();
+    let resolve!: (value: unknown) => void;
+    const pending = new Promise(done => { resolve = done; });
+    let changedDate = '';
+    global.fetch = vi.fn((url: string, init?: RequestInit) => {
+      if (changedDate && url.includes('/daily-payroll/readiness-by-date') && url.includes(changedDate)) return pending;
+      return original(url, init);
+    }) as unknown as typeof fetch;
+    render(<DailyPayrollPanel />);
+    const input = screen.getByLabelText('يوم عمل الفروع') as HTMLInputElement;
+    const bulk = () => screen.getByRole('button', { name: /توليد اليوميات \\+ الترحيل للدفتر/ });
+    await waitFor(() => expect(bulk()).not.toBeDisabled());
+    changedDate = input.value === '2026-07-20' ? '2026-07-21' : '2026-07-20';
+    fireEvent.change(input, { target: { value: changedDate } });
+    expect(bulk()).toBeDisabled();
+    expect(screen.getByText('جاري التحقق من الفروع…')).toBeInTheDocument();
+    await act(async () => { resolve({ ok: true, json: async () => ({ workDate: '2026-07-01', branches: [] }) }); });
+    await screen.findByText(/تعذر التحقق من جاهزية الفروع لليوم المحدد/);
+    expect(bulk()).toBeDisabled();
+    expect(screen.queryByText('لا توجد فروع متاحة لهذا اليوم')).toBeNull();
   });
 
   it('loads table with employeeScope=all by default without switch-branch', async () => {
