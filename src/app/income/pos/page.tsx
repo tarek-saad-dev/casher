@@ -1121,7 +1121,7 @@ export default function PosPage() {
 
   const catalogArea = (
     <>
-      <div className="flex items-center gap-1 rounded-lg border border-border bg-muted p-1" dir="rtl" role="tablist" aria-label="الكتالوج">
+      <div className="flex items-center gap-1 rounded-lg border border-border bg-muted p-1" dir="rtl" role="tablist" aria-label="الكتالوج" data-drvo-tour="pos-catalog">
         {([
           { key: 'services', label: 'الخدمات', sub: 'Services' },
           { key: 'packages', label: 'الباقات', sub: 'Packages' },
@@ -1351,7 +1351,7 @@ export default function PosPage() {
         </section>
 
         {/* ═══════ LEFT PANEL: Cart + Summary + Payment + Save ═══════ */}
-        <aside aria-label="الفاتورة" className="order-3 flex w-full shrink-0 flex-col gap-3 border-t border-border bg-card p-3 scrollbar-luxury-v xl:w-80 xl:overflow-y-auto xl:border-s xl:border-t-0 2xl:w-[22rem]">
+        <aside data-drvo-tour="pos-invoice" aria-label="الفاتورة" className="order-3 flex w-full shrink-0 flex-col gap-3 border-t border-border bg-card p-3 scrollbar-luxury-v xl:w-80 xl:overflow-y-auto xl:border-s xl:border-t-0 2xl:w-[22rem]">
           <PosInvoicePanel {...invoicePanelProps} />
           <div className="sticky bottom-0 z-10 mt-auto shrink-0 border-t border-border bg-card py-3">
             <PosInvoiceSaveActions

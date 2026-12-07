@@ -1,0 +1,93 @@
+name: Casher deployment disk budget QA
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - deploy/deploy-casher
+      - .github/workflows/deploy-vps.yml
+      - .github/workflows/casher-disk-budget-qa.yml
+permissions:
+  contents: read
+jobs:
+  disk-guard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate guards without SSH or production filesystem
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n deploy/deploy-casher
+          python3 - <<'PY'
+          import pathlib,re
+          source=pathlib.Path("deploy/deploy-casher").read_text()
+          workflow=pathlib.Path(".github/workflows/deploy-vps.yml").read_text()
+          fn=re.search(r"(?ms)^check_deploy_disk_budget\(\) \{.*?^\}",source).group()
+          pathlib.Path("/tmp/disk-budget-guard.sh").write_text(fn+"\n")
+          assert workflow.index("Check VPS disk budget before syncing") < workflow.index("Sync application to VPS")
+          assert source.index("check_deploy_disk_budget\nensure_casher_git_write_access") < source.index("Installing dependencies")
+          assert source.count("check_deploy_disk_budget\n") >= 3
+          assert 'marker.ignored.$(date' not in source
+          PY
+          mkdir -p "$RUNNER_TEMP/mock-df"
+          cat > "$RUNNER_TEMP/mock-df/df" <<'SH'
+          #!/usr/bin/env bash
+          case "$1" in
+            -Pk) n="${MOCK_KIB:-8388608}";;
+            -Pi) n="${MOCK_INODES:-100000}";;
+            *) exit 9;;
+          esac
+          if [[ "${FAIL_TARGET:-}" == "$3" ]]; then n=0; fi
+          printf 'Filesystem Blocks Used Available Capacity Mounted\nmock 999 1 %s 1%% /\n' "$n"
+          SH
+          chmod +x "$RUNNER_TEMP/mock-df/df"
+          export PATH="$RUNNER_TEMP/mock-df:$PATH"
+          run_guard() { bash -c 'set -euo pipefail; APP_DIR=/home/casher/app; source /tmp/disk-budget-guard.sh; check_deploy_disk_budget'; }
+          run_guard
+          if MOCK_KIB=8388607 run_guard; then echo 'Low space passed unexpectedly'; exit 1; fi
+          if MOCK_INODES=99999 run_guard; then echo 'Low inode count passed unexpectedly'; exit 1; fi
+          if MOCK_KIB=unknown run_guard; then echo 'Unknown space passed unexpectedly'; exit 1; fi
+          if FAIL_TARGET=/tmp run_guard; then echo 'Low temp space passed unexpectedly'; exit 1; fi
+          echo 'PASS disk thresholds, invalid metrics, temp filesystem and pre-sync ordering; no production access'
+
+      - name: Validate production readiness gate without network access
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib, textwrap
+          workflow = pathlib.Path(".github/workflows/deploy-vps.yml").read_text()
+          verify = workflow.split("      - name: Verify Production\n", 1)[1]
+          script = textwrap.dedent(verify.split("        run: |\n", 1)[1])
+          pathlib.Path("/tmp/casher-verify-production.sh").write_text(script)
+          PY
+          bash -n /tmp/casher-verify-production.sh
+          mkdir -p "$RUNNER_TEMP/mock-curl"
+          cat > "$RUNNER_TEMP/mock-curl/curl" <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          case "${*: -1}" in
+            https://ops.cutsaloon.com/login) exit 0 ;;
+            https://ops.cutsaloon.com/api/health/ready)
+              for arg in "$@"; do
+                if [[ "$arg" == "--location" || "$arg" == "-L" ]]; then exit 9; fi
+              done
+              if [[ "${MOCK_HTTP:-200}" == "network" ]]; then exit 7; fi
+              printf '%s' "${MOCK_HTTP:-200}"
+              ;;
+            *) exit 9 ;;
+          esac
+          SH
+          chmod +x "$RUNNER_TEMP/mock-curl/curl"
+          export PATH="$RUNNER_TEMP/mock-curl:$PATH"
+          bash -e /tmp/casher-verify-production.sh
+          for status in 302 403 503 network; do
+            if MOCK_HTTP="$status" bash -e /tmp/casher-verify-production.sh; then
+              echo "Readiness incorrectly passed: $status" >&2
+              exit 1
+            fi
+          done
+          echo "PASS readiness accepts HTTP 200 only; rejects redirect, denial, unavailable DB and network failure"
