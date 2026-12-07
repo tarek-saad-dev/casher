@@ -168,6 +168,7 @@ describe('employee ledger dues settlement branch gate', () => {
   it('blocks all-branch and mismatched-branch settlement until the session branch is selected', async () => {
     render(<EmployeeLedgerPanel />);
 
+    await waitFor(() => expect(payoutButtons()).toHaveLength(2));
     await waitFor(() => expect(screen.getByTestId('dues-settlement-branch-rule')).toHaveTextContent('متوقف'));
     expect(screen.getByTestId('dues-settlement-branch-rule')).toHaveTextContent('جليم');
     expect(screen.getByTestId('dues-settlement-branch-rule')).toHaveTextContent('الكل');
@@ -178,6 +179,7 @@ describe('employee ledger dues settlement branch gate', () => {
     }
 
     fireEvent.click(screen.getByRole('button', { name: 'كامب شيزار' }));
+    await waitFor(() => expect(payoutButtons()).toHaveLength(2));
     await waitFor(() => {
       expect(screen.getByTestId('dues-settlement-branch-rule')).toHaveTextContent('متوقف');
     });
