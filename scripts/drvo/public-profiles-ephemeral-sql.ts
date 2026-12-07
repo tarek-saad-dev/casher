@@ -90,6 +90,18 @@ async function main() {
     await db.request().batch("INSERT dbo.PublicProfileRevisionAudit(TenantId,BranchId,Revision,ActorUserId,Action) VALUES ('"+a+"',1,4,10,N'draft')");
     await assert.rejects(()=>write(3,{action:'draft',profile:{addressEn:'must roll back'}}));
     assert.equal((await readPublicProfile(db,sql,scope))?.revision,3);
+    // Empty draft is allowed but cannot be approved. Test on a separate branch
+    // owned by the second disposable tenant, after original audit assertions.
+    const blank = {tenantId:b,branchId:2};
+    assert.deepEqual(await writePublicProfile(db,sql,blank,{userId:20,expectedRevision:0},{action:'draft',profile:{}}),{ok:true,revision:1,published:false});
+    assert.deepEqual(await writePublicProfile(db,sql,blank,{userId:20,expectedRevision:1},{action:'publish'}),{ok:false,code:'invalid',field:'emptyProfile'});
+    assert.equal((await readPublicProfile(db,sql,blank))?.revision,1);
+    assert.equal((await loadPublishedBranchRows(db,sql,b,[2])).length,0);
+    const blankBarber={...blank,empId:22};
+    assert.deepEqual(await writePublicProfile(db,sql,blankBarber,{userId:20,expectedRevision:0},{action:'draft',profile:{}}),{ok:true,revision:1,published:false});
+    assert.deepEqual(await writePublicProfile(db,sql,blankBarber,{userId:20,expectedRevision:1},{action:'publish'}),{ok:false,code:'invalid',field:'emptyProfile'});
+    assert.equal((await loadPublishedBarberRows(db,sql,b,[22],'2026-12-07')).length,0);
+    console.log('PASS: empty drafts cannot be published');
     console.log('PASS: additive repeatable schema, ownership, draft/publish, optimistic concurrency, stale specialty rejection, audit rollback and live public visibility');
   } finally {
     await db?.close().catch(()=>{});
