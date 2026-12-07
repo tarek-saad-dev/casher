@@ -3,6 +3,8 @@ import type { Transaction } from 'mssql';
 import { sql } from '@/lib/db';
 import type { InvoiceItemsTotals } from '@/lib/sales/service-line-totals';
 import {hasUnsupportedDynamicQuote} from './dynamicPosPreviewContract';
+import {prepareRollbackWriterReferral,finalizeRollbackWriterReferral,type RollbackWriterReservation} from './programWriterRollbackTransaction';
+import {assertRollbackReferralWriterTransaction} from './programWriterRollbackGuard';
 import { ReferralCheckoutError, priceFirstVisitReferral, priceReferralRewardVoucher } from './referralCheckoutPolicy';
 import { prepareReferralSaleTransaction, finalizeReferralSaleTransaction, type ReferralSalePreparation } from './referralSaleTransaction.service';
 
@@ -14,6 +16,7 @@ export type PosReferralSaleFields = {
 };
 type Input = PosReferralSaleFields & {
   clientId:number|null;
+  branchId?:number;
   decemberClaim?:unknown;
   items:Array<{proId:number;sPrice:number;qty:number;bonus:number;dis:number;disVal:number}>;
   computed:InvoiceItemsTotals;
@@ -24,22 +27,35 @@ type Input = PosReferralSaleFields & {
 };
 const conflict=()=>new ReferralCheckoutError('REFERRAL_DISCOUNT_CONFLICT','خصم الإحالة لا يجتمع مع أي عرض أو خصم آخر');
 
+type PosPreparation=ReferralSalePreparation&{dynamicReservation?:RollbackWriterReservation};
 /** Shared by both authoritative sale writers; no independent transaction. */
-export async function preparePosReferral(tx:Transaction,input:Input):Promise<ReferralSalePreparation|null>{
-  if(hasUnsupportedDynamicQuote(input))throw new ReferralCheckoutError('REFERRALS_DISABLED','العرض الديناميكي للمعاينة فقط',503);
-  const discounted=input.referralCode!=null||input.referralVoucherId!=null;
+export async function preparePosReferral(tx:Transaction,input:Input):Promise<PosPreparation|null>{
+  const dynamic=hasUnsupportedDynamicQuote(input);
+  if(dynamic)await assertRollbackReferralWriterTransaction(tx);
+  let dynamicPrep:PosPreparation|null=null;
+  const discounted=dynamic||input.referralCode!=null||input.referralVoucherId!=null;
   if(discounted){
     if(input.decemberClaim||input.notes2?.includes('[groomPackage]')||(input.referralCode!=null&&input.referralVoucherId!=null))throw conflict();
     const lines=input.items.map(i=>({sPrice:i.sPrice,qty:i.qty,bonus:i.bonus,discountPercent:i.dis,discountValue:i.disVal}));
-    const expected=input.referralCode!=null?priceFirstVisitReferral(lines,{}):priceReferralRewardVoucher(lines,{});
+    let expected:InvoiceItemsTotals;
+    if(dynamic){
+      if(!input.tenantId||!input.clientId||!input.branchId||!input.referralCode||input.referralVoucherId!=null)throw conflict();
+      const base=await prepareReferralSaleTransaction(tx,{tenantId:input.tenantId,clientId:input.clientId,items:input.items});
+      if(!base||base.reservation||base.voucherReservation)throw conflict();
+      const result=await prepareRollbackWriterReferral(tx,{tenantId:input.tenantId,clientId:input.clientId,branchId:input.branchId,
+        code:input.referralCode,lines:input.items.map((i,index)=>({...lines[index],proId:i.proId}))},input.dynamicReferralQuote);
+      dynamicPrep={...base,dynamicReservation:result.reservation};expected=result.pricing;
+    }else expected=input.referralCode!=null?priceFirstVisitReferral(lines,{}):priceReferralRewardVoucher(lines,{});
     const actual=input.computed;
     if(actual.headerDiscountPercent!==expected.headerDiscountPercent||actual.headerDiscountValue!==expected.headerDiscountValue||
        actual.subTotal!==expected.subTotal||actual.grandTotal!==expected.grandTotal||
        actual.lines.length!==expected.lines.length||actual.lines.some((line,i)=>line.discountValue!==expected.lines[i].discountValue||
          line.discountPercent!==expected.lines[i].discountPercent||line.grossAmount!==expected.lines[i].grossAmount||line.netAmount!==expected.lines[i].netAmount))throw conflict();
   }
-  const prep=await prepareReferralSaleTransaction(tx,input);
+  const prep=dynamic?dynamicPrep:await prepareReferralSaleTransaction(tx,input);
   if(discounted&&prep){
+    if(dynamic&&(!input.activeAllocations.length||input.activeAllocations.some(p=>!Number.isFinite(p.amount)||p.amount<=0||Math.round(p.amount*100)/100!==p.amount)||
+      input.activeAllocations.reduce((sum,p)=>sum+Math.round(p.amount*100),0)!==Math.round(input.computed.grandTotal*100)))throw conflict();
     const ids=[...new Set([...input.activeAllocations.map(p=>p.paymentMethodId),input.headerPaymentMethodId])];
     if(!ids.length||ids.some(id=>!Number.isSafeInteger(id)||id<=0||id>2147483647))throw conflict();
     const q=new sql.Request(tx).input('tenant',sql.UniqueIdentifier,prep.tenantId);
@@ -55,7 +71,12 @@ export async function preparePosReferral(tx:Transaction,input:Input):Promise<Ref
   }
   return prep;
 }
-export async function finalizePosReferral(tx:Transaction,prep:ReferralSalePreparation|null,invoice:{invID:number;invType:string;expectedGrandTotal:number}){
+export async function finalizePosReferral(tx:Transaction,prep:PosPreparation|null,invoice:{invID:number;invType:string;expectedGrandTotal:number}){
+  if(prep?.dynamicReservation){
+    await finalizeRollbackWriterReferral(tx,prep.dynamicReservation,invoice);
+    await finalizeReferralSaleTransaction(tx,{tenantId:prep.tenantId,clientId:prep.clientId,reservation:null},invoice);
+    return;
+  }
   // Free December invoices cannot qualify as a paid visit or generate a reward.
   if(prep&&!prep.reservation&&!prep.voucherReservation&&invoice.expectedGrandTotal===0)return;
   await finalizeReferralSaleTransaction(tx,prep,invoice);

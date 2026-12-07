@@ -4,12 +4,13 @@ import {sql} from '@/lib/db';
 import {parseDraftSave,DraftError} from './programDraftContract';
 import {parseProgramId} from './programLifecycle';
 import type {ReferralProgramVersion,ReferralEvaluationFacts} from './programRules';
-import {evaluateDisposableProgramUsage} from './programUsageFixtureRepository';
+import {readReferralProgramUsageDecision} from './programUsageFixtureRepository';
+import {assertRollbackReferralWriterTransaction} from './programWriterRollbackGuard';
 import {priceReferralAtBasisPoints} from './referralCheckoutPolicy';
 import {assertReferralCheckoutCatalogPrices} from './referralCatalogPriceGuard';
 import {assertDisposableReferralTransaction} from './programAllocationFixtureGuard';
 import {postDisposableReferralCoins} from './programCoinFixtureLedger';
-import {readDisposableCustomerSegments} from './programSegmentFixtureRepository';
+import {readCustomerSegmentSnapshot} from './programSegmentFixtureRepository';
 
 type AllocationLine={proId:number;sPrice:number;qty:number;bonus:number;discountPercent?:number|null;discountValue?:number|null};
 type AllocationBinding={version:number;lifecycleRevision:number;branchId:number;invoiceId:number;inviteeId:number;unit:string;awardUnits:number;monthKey:string};
@@ -29,6 +30,14 @@ const fail=(code:string)=>{throw new DraftError(code,409);};
  */
 export async function recordDisposableReferralAllocation(tx:Transaction,input:AllocationInput){
  await assertDisposableReferralTransaction(tx);
+ return recordAllocation(tx,input,false);
+}
+export async function recordRollbackWriterReferralAllocation(tx:Transaction,input:AllocationInput&{binding:AllocationBinding}){
+ await assertRollbackReferralWriterTransaction(tx);
+ if(input.binding.unit!=='VOUCHER_BPS')fail('ALLOCATION_UNSUPPORTED_SCOPE');
+ return recordAllocation(tx,input,true);
+}
+async function recordAllocation(tx:Transaction,input:AllocationInput,rollbackWriter:boolean){
  const tenantId=parseProgramId(input.tenantId),programId=parseProgramId(input.programId);
  if(!Number.isSafeInteger(input.claimId)||input.claimId<1)throw Error('INVALID_ALLOCATION_CLAIM');
  const request=()=>new sql.Request(tx).input('tenant',sql.UniqueIdentifier,tenantId).input('program',sql.UniqueIdentifier,programId);
@@ -48,6 +57,7 @@ export async function recordDisposableReferralAllocation(tx:Transaction,input:Al
   if(String(old.ProgramId).toLowerCase()!==programId)fail('ALLOCATION_CONFLICT');
   const voucherId=old.VoucherID==null?null:integer(old.VoucherID);
   if(old.RewardUnit==='VOUCHER_BPS'?(voucherId===null||voucherId<1||Math.round(Number(old.DiscountPercent)*100)!==integer(old.AwardUnits)):voucherId!==null)fail('ALLOCATION_VOUCHER_MISMATCH');
+  if(rollbackWriter&&old.RewardUnit!=='VOUCHER_BPS')fail('ALLOCATION_UNSUPPORTED_SCOPE');
   const coinLedgerId=old.RewardUnit==='COINS'?await postDisposableReferralCoins(tx,{tenantId,claimId:input.claimId,replay:true}):null;
   return {replayed:true,programVersion:integer(old.ProgramVersion),invoiceId:integer(old.InvoiceID),
    unit:String(old.RewardUnit),awardUnits:integer(old.AwardUnits),monthKey:String(old.MonthKey),voucherId,coinLedgerId};
@@ -64,6 +74,7 @@ export async function recordDisposableReferralAllocation(tx:Transaction,input:Al
  const program:ReferralProgramVersion={...draft.rules,tenantId,programId,version,enabled:true};
  // Fixture supports only first-visit claims and no segment targeting. Never
  // fabricate segment facts or use this path for reactivation.
+ if(rollbackWriter&&program.reward.unit!=='VOUCHER_BPS')fail('ALLOCATION_UNSUPPORTED_SCOPE');
  if(program.inviteeAudience!=='NEW'||(!input.binding&&(program.referrerSegments.length||program.inviteeSegments.length)))fail('ALLOCATION_UNSUPPORTED_SCOPE');
  if(input.binding&&(input.binding.version!==version||input.binding.lifecycleRevision!==integer(v.Revision)))fail('ALLOCATION_SELECTION_CHANGED');
  const claim=await new sql.Request(tx).input('tenant',sql.UniqueIdentifier,tenantId).input('claim',sql.BigInt,input.claimId).query(`
@@ -90,15 +101,15 @@ export async function recordDisposableReferralAllocation(tx:Transaction,input:Al
  let referrerSegments:string[]=[],inviteeSegments:string[]=[];
  if(input.binding){
   if(input.binding.branchId!==branchId||input.binding.invoiceId!==invoiceId||input.binding.inviteeId!==inviteeId)fail('ALLOCATION_SELECTION_CHANGED');
-  const owner=await readDisposableCustomerSegments(tx,{tenantId,clientId:referrerId,keys:program.referrerSegments});
-  const invitee=await readDisposableCustomerSegments(tx,{tenantId,clientId:inviteeId,keys:program.inviteeSegments,excludeInvoiceId:invoiceId});
+  const owner=await readCustomerSegmentSnapshot(tx,{tenantId,clientId:referrerId,keys:program.referrerSegments});
+  const invitee=await readCustomerSegmentSnapshot(tx,{tenantId,clientId:inviteeId,keys:program.inviteeSegments,excludeInvoiceId:invoiceId});
   if(owner.facts.paidInvoiceCount===0||invitee.facts.paidInvoiceCount!==0)fail('ALLOCATION_SELECTION_CHANGED');
   referrerSegments=owner.segments;inviteeSegments=invitee.segments;
  }
  const facts:ReferralEvaluationFacts={tenantId,occurredAtUtc,referrerId,inviteeId,
   referrerHasPaidVisit:true,inviteeHasPaidVisit:false,inviteeDaysSinceLastPaidVisit:null,codeActive:true,alreadyClaimed:false,
   branchId,serviceIds:[...new Set(input.lines.map(l=>l.proId))],referrerSegments,inviteeSegments,invoiceMinor:integer(c.InvoiceMinor)};
- const result=await evaluateDisposableProgramUsage(tx,program,facts);
+ const result=await readReferralProgramUsageDecision(tx,program,facts);
  if(!result.eligible||!result.reward)throw new DraftError(result.reason??'ALLOCATION_NOT_ELIGIBLE',409);
  const reward=result.reward,monthKey=reward.monthKey;
  if(input.binding&&(input.binding.unit!==reward.unit||input.binding.awardUnits!==reward.additionalAward||input.binding.monthKey!==monthKey))fail('ALLOCATION_SELECTION_CHANGED');

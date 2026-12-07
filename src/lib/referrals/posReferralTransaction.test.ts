@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import {describe,it,expect,vi,beforeEach} from 'vitest';
 const mock=vi.hoisted(()=>({prepare:vi.fn(),finalize:vi.fn(),query:vi.fn()}));
 vi.mock('server-only',()=>({}));
+vi.mock('./programWriterRollbackGuard',()=>({assertRollbackReferralWriterTransaction:vi.fn(async()=>{throw Object.assign(Error('disabled'),{code:'REFERRALS_DISABLED',status:503});})}));
+vi.mock('./programWriterRollbackTransaction',()=>({prepareRollbackWriterReferral:vi.fn(),finalizeRollbackWriterReferral:vi.fn()}));
 vi.mock('./referralSaleTransaction.service',()=>({prepareReferralSaleTransaction:mock.prepare,finalizeReferralSaleTransaction:mock.finalize}));
 vi.mock('@/lib/db',()=>({sql:{UniqueIdentifier:'uuid',Int:'int',Request:class{
   input(){return this;} query(q:string){return mock.query(q);}
