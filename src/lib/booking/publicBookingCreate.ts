@@ -5,6 +5,7 @@ import 'server-only';
 import { getPool, sql } from '@/lib/db';
 import { prepareBookingMarketingJson } from '@/lib/booking/prepareBookingMarketingJson';
 import { insertBookingHead } from '@/lib/booking/insertBookingHead';
+import { isBookingMarketingSchemaReady } from '@/lib/booking/bookingMarketingSchema';
 import {
   PublicBookingSelectionError,
   evaluatePublicBookingSelection,
@@ -870,19 +871,7 @@ export async function createPublicBooking(
     enabled: process.env.BOOKING_MARKETING_ATTRIBUTION_ENABLED === 'true',
     purpose: input.purpose, bookingSource: input.bookingSource,
     value: input.marketingAttribution,
-    schemaReady: async () => {
-      const result = await db.request().query(`
-        SELECT CASE WHEN EXISTS (
-          SELECT 1 FROM sys.columns c
-          INNER JOIN sys.types t ON t.user_type_id = c.user_type_id
-          WHERE c.object_id = OBJECT_ID(N'dbo.Bookings', N'U')
-            AND c.name = N'MarketingAttributionJson'
-            AND t.name = N'nvarchar' AND c.max_length = 2048
-            AND c.is_nullable = 1 AND c.is_computed = 0
-        ) THEN 1 ELSE 0 END AS ok
-      `);
-      return Number(result.recordset[0]?.ok) === 1;
-    },
+    schemaReady: () => isBookingMarketingSchemaReady(db),
   });
   const transaction = new sql.Transaction(db);
   await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);

@@ -7,6 +7,7 @@ on:
       - 'scripts/drvo/migrations/039-booking-marketing-attribution.ts'
       - 'src/lib/booking/marketingAttribution.ts'
       - 'src/lib/booking/prepareBookingMarketingJson.ts'
+      - 'src/lib/booking/bookingMarketingSchema.ts'
       - 'src/lib/booking/insertBookingHead.ts'
       - 'src/lib/booking/publicBookingCreate.ts'
       - 'src/app/api/public/booking/create/route.ts'

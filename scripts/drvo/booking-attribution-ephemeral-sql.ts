@@ -1,7 +1,8 @@
 /** Dedicated disposable SQL Server fixture. Never run against staging or production. */
 import sql from 'mssql';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { bookingMarketingAttributionMigration as migration } from './migrations/039-booking-marketing-attribution';
+import { isBookingMarketingSchemaReady } from '../../src/lib/booking/bookingMarketingSchema';
 import { insertBookingHead } from '../../src/lib/booking/insertBookingHead';
 import { prepareBookingMarketingJson } from '../../src/lib/booking/prepareBookingMarketingJson';
 
@@ -66,19 +67,27 @@ async function main() {
     try { await write(first,'LEGACY',null); await first.commit(); }
     catch(err) { await first.rollback().catch(()=>{}); throw err; }
     console.log('PASS: legacy INSERT succeeds before additive migration');
-    const migration = await readFile('db/drvo-migrations/039-booking-marketing-attribution/schema.sql','utf8');
-    await db.request().batch(migration);
-    await db.request().batch(migration);
+    const ctx = {pool:db,database:dbName,appCommitSha:null};
+    const now = Date.UTC(2026,11,7,10);
+    const touch = {source:'google',medium:'organic',campaign:'gbp_gleem',content:'booking_button',landingPath:'/branches/gleem',capturedAt:now};
+    const value = {version:1,firstTouch:touch,lastTouch:touch};
+    const pool = db;
+    const schemaReady = () => isBookingMarketingSchemaReady(pool);
+    assert.equal(await schemaReady(),false);
+    assert.equal((await migration.verify(ctx)).ok,false);
+    assert.equal(await prepareBookingMarketingJson({enabled:true,value,now,schemaReady}),null);
+    console.log('PASS: shared runtime and migration verifier refuse pre-migration schema');
+    await migration.apply(ctx);
+    await migration.apply(ctx);
+    assert.equal(await schemaReady(),true);
+    assert.equal((await migration.verify(ctx)).ok,true);
     const column = await db.request().query("SELECT max_length,is_nullable FROM sys.columns WHERE object_id=OBJECT_ID(N'dbo.Bookings') AND name=N'MarketingAttributionJson'");
     assert.equal(column.recordset.length,1);
     assert.equal(column.recordset[0].max_length,2048);
     assert.equal(column.recordset[0].is_nullable,true);
     assert.equal((await db.request().query("SELECT MarketingAttributionJson FROM dbo.Bookings WHERE BookingCode=N'LEGACY'")).recordset[0].MarketingAttributionJson,null);
     console.log('PASS: additive migration is repeatable, old row unchanged');
-    const now = Date.UTC(2026,11,7,10);
-    const touch = {source:'google',medium:'organic',campaign:'gbp_gleem',content:'booking_button',landingPath:'/branches/gleem',capturedAt:now};
-    const value = {version:1,firstTouch:touch,lastTouch:touch};
-    const json = await prepareBookingMarketingJson({enabled:true,value,now,schemaReady:async()=>true});
+    const json = await prepareBookingMarketingJson({enabled:true,value,now,schemaReady});
     assert.ok(json);
     const saved = new sql.Transaction(db);
     await saved.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);

@@ -30,3 +30,12 @@ describe('booking head attribution persistence contract', () => {
     expect(src.indexOf("claim.kind === 'replay'")).toBeLessThan(insert);
   });
 });
+
+describe('attribution privacy projection regression', () => {
+  it.each(['src/lib/booking/publicBookingReader.ts','src/app/api/bookings/route.ts','src/app/api/bookings/[id]/route.ts'])('keeps %s free of raw attribution projections and direct booking wildcards', file => {
+    const text = fs.readFileSync(file,'utf8');
+    expect(text).not.toMatch(/MarketingAttributionJson|marketingAttribution/i);
+    expect(text).not.toMatch(/SELECT\s+(?:TOP\s+\d+\s+)?(?:\*|b\.\*)\s*(?:,|FROM)\s*(?:\[dbo\]\.\[Bookings\]|dbo\.Bookings)/i);
+    expect(text).not.toMatch(/\bb\.\*/i);
+  });
+});

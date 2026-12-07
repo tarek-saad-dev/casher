@@ -2,6 +2,7 @@ import path from 'path';
 import { checksumFile } from '../checksum';
 import { executeSqlFile } from '../sqlBatch';
 import type { DrvoMigrationDefinition } from '../types';
+import { isBookingMarketingSchemaReady } from '../../../src/lib/booking/bookingMarketingSchema';
 
 const SCHEMA = path.join(__dirname, '..', '..', '..', 'db', 'drvo-migrations', '039-booking-marketing-attribution', 'schema.sql');
 
@@ -18,17 +19,7 @@ export const bookingMarketingAttributionMigration: DrvoMigrationDefinition = {
   },
   async apply(ctx) { await executeSqlFile(ctx.pool, SCHEMA); },
   async verify(ctx) {
-    const r = await ctx.pool.request().query(`
-      SELECT CASE WHEN EXISTS (
-          SELECT 1 FROM sys.columns c
-          INNER JOIN sys.types t ON t.user_type_id = c.user_type_id
-          WHERE c.object_id = OBJECT_ID(N'dbo.Bookings', N'U')
-            AND c.name = N'MarketingAttributionJson'
-            AND t.name = N'nvarchar' AND c.max_length = 2048
-            AND c.is_nullable = 1 AND c.is_computed = 0
-        ) THEN 1 ELSE 0 END AS ok
-    `);
-    const ok = Number(r.recordset[0]?.ok) === 1;
+    const ok = await isBookingMarketingSchemaReady(ctx.pool);
     return { ok, failures: ok ? [] : ['Missing or incompatible nullable Bookings.MarketingAttributionJson'] };
   },
 };
