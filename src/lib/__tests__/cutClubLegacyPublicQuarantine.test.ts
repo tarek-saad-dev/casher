@@ -7,6 +7,7 @@ import { GET as store } from '@/app/api/public/client/store/route';
 import { GET as referral } from '@/app/api/public/client/referral/route';
 import { POST as profile } from '@/app/api/public/client/profile/route';
 import { POST as buy } from '@/app/api/public/client/store/buy/route';
+import { POST as redeem } from '@/app/api/public/client/loyalty/rewards/[rewardId]/redeem/route';
 import { POST as mystery } from '@/app/api/public/client/store/open-box/route';
 
 describe('CUT CLUB old public clientId routes fail closed once member wallets are enabled',()=>{
@@ -21,7 +22,7 @@ describe('CUT CLUB old public clientId routes fail closed once member wallets ar
   it.each([
     ['balance',balance],['activity',activity],['rewards',rewards],
     ['inventory',inventory],['store',store],['referral',referral],
-    ['phone-profile',profile],['coins-buy',buy],['open-box',mystery],
+    ['phone-profile',profile],['coins-buy',buy],['open-box',mystery],['legacy-redeem',redeem],
   ])('%s cannot read/mutate by guessing a customer id or phone',async(_name,handler)=>{
     // There must be no database connection, auth bypass or runtime side effect.
     // The retired route ignores all untrusted input and returns 403 immediately.

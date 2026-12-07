@@ -134,6 +134,17 @@ conditional balance update, no movement for zero delta. No new wallet or live
 migration. Real production procedure, tier policy, all spend writers, refunds,
 and authenticated checkout still require verification. EGP credit remains evidence.
 
+## Phase 13: retire unsafe legacy point redemption
+The historical static reward redemption route trusted caller clientId, read
+balance outside its transaction, and deducted points without persisting a
+fulfillable entitlement. It now uses the existing unconditional legacy route
+quarantine for POST and OPTIONS, independent of wallet flags. The verified BFF
+catalog remains read-only; no new debit path is exposed until atomic inventory,
+wallet and POS fulfillment are proven. Other legacy read endpoints still have
+conditional quarantine; review their exposure separately. The disposable coin
+posting adapter is not evidence of production spend writer safety. No EGP promo
+credit issuance or production activation.
+
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;
    preserve released 023/024/031 bytes. Use additive tenant-scoped versioned
