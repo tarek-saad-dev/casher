@@ -8,7 +8,8 @@ export const MAX_STAFF_EPOCH = 2_147_483_647;
 
 export type StaffEpochRead =
   | { kind: 'current'; userId: number; epoch: number }
-  | { kind: 'unavailable' | 'account_inactive' };
+  | { kind: 'unavailable' }
+  | { kind: 'account_inactive' };
 
 type Claims = { userId: number; issuedAt: number; epoch?: unknown };
 type Rollout = { nowSec: number; legacyUntilSec: number };
