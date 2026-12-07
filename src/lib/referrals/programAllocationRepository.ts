@@ -1,0 +1,105 @@
+import 'server-only';
+import type {Transaction} from 'mssql';
+import {sql} from '@/lib/db';
+import {parseDraftSave,DraftError} from './programDraftContract';
+import {parseProgramId} from './programLifecycle';
+import {referralMonthKey,simulateBudgetedReferral,type ReferralProgramVersion,type ReferralEvaluationFacts} from './programRules';
+import {budgetUnit,type ReferralBudgetUsage} from './programBudget';
+
+type AllocationInput={tenantId:string;programId:string;claimId:number;serviceIds:readonly number[]};
+const integer=(n:unknown):number=>{
+ const v=Number(n);
+ if(!Number.isSafeInteger(v)||v<0)throw Error('INVALID_ALLOCATION_NUMBER');
+ return v;
+};
+const fail=(code:string)=>{throw new DraftError(code,409);};
+
+/** Only the existing disposable localhost CI fixture may exercise this adapter.
+ * No production caller, reward issuance, wallet balance, or public HTTP endpoint.
+ * Future POS integration must replace this fixture guard and derive authoritative
+ * visit, service, segment, pricing and payment facts in its own transaction.
+ */
+export async function recordDisposableReferralAllocation(tx:Transaction,input:AllocationInput){
+ if(process.env.CI!=='true'||process.env.REFERRAL_EPHEMERAL_SQL!=='1'||process.env.DECEMBER_EPHEMERAL_SQL!=='1'||
+    process.env.CUT_CLUB_EPHEMERAL_SQL!=='1'||process.env.CUT_CLUB_EPHEMERAL_HOST!=='127.0.0.1'||
+    process.env.DB_SERVER||process.env.CLOUD_DB_SERVER)throw Error('ALLOCATION_FIXTURE_ONLY');
+ const guard=await new sql.Request(tx).query("SELECT DB_NAME() db,SUSER_SNAME() login,XACT_STATE() xs,@@TRANCOUNT tc;");
+ const g=guard.recordset[0];
+ if(g?.db!=='last132_agent'||g?.login!=='drvo_agent'||g?.xs!==1||g?.tc!==1)throw Error('ALLOCATION_UNSAFE_TRANSACTION');
+ const tenantId=parseProgramId(input.tenantId),programId=parseProgramId(input.programId);
+ if(!Number.isSafeInteger(input.claimId)||input.claimId<1)throw Error('INVALID_ALLOCATION_CLAIM');
+ const request=()=>new sql.Request(tx).input('tenant',sql.UniqueIdentifier,tenantId).input('program',sql.UniqueIdentifier,programId);
+ // Serialize every allocation against the exact program across its revisions;
+ // same lock ordering as draft and lifecycle management. No separate commit.
+ const latest=await request().query(`
+  SELECT TOP(1) Version FROM dbo.ReferralProgramDraftVersion WITH(UPDLOCK,HOLDLOCK)
+  WHERE TenantId=@tenant AND ProgramId=@program ORDER BY Version DESC;`);
+ if(latest.recordset.length!==1)fail('DRAFT_NOT_FOUND');
+ const previous=await request().input('claim',sql.BigInt,input.claimId).query(`
+  SELECT ProgramId,ProgramVersion,InvoiceID,RewardUnit,AwardUnits,MonthKey
+  FROM dbo.ReferralProgramAllocation WITH(UPDLOCK,HOLDLOCK) WHERE TenantId=@tenant AND ClaimID=@claim;`);
+ const old=previous.recordset[0];
+ if(old){
+  if(String(old.ProgramId).toLowerCase()!==programId)fail('ALLOCATION_CONFLICT');
+  return {replayed:true,programVersion:integer(old.ProgramVersion),invoiceId:integer(old.InvoiceID),
+   unit:String(old.RewardUnit),awardUnits:integer(old.AwardUnits),monthKey:String(old.MonthKey)};
+ }
+ const lifecycle=await request().query(`
+  SELECT TOP(1) e.Revision,e.ProgramVersion,e.State,d.Name,d.RulesJson
+  FROM dbo.ReferralProgramLifecycleEvent e WITH(UPDLOCK,HOLDLOCK)
+  JOIN dbo.ReferralProgramDraftVersion d ON d.TenantId=e.TenantId AND d.ProgramId=e.ProgramId AND d.Version=e.ProgramVersion
+  WHERE e.TenantId=@tenant AND e.ProgramId=@program ORDER BY e.Revision DESC;`);
+ const v=lifecycle.recordset[0];
+ if(!v||v.State!=='APPROVED')fail('PROGRAM_NOT_APPROVED');
+ const version=integer(v.ProgramVersion);
+ const draft=parseDraftSave({programId,expectedVersion:Math.min(version,9999),name:v.Name,rules:JSON.parse(v.RulesJson)});
+ const program:ReferralProgramVersion={...draft.rules,tenantId,programId,version,enabled:true};
+ // Fixture supports only first-visit claims and no segment targeting. Never
+ // fabricate segment facts or use this path for reactivation.
+ if(program.inviteeAudience!=='NEW'||program.referrerSegments.length||program.inviteeSegments.length)fail('ALLOCATION_UNSUPPORTED_SCOPE');
+ const claim=await new sql.Request(tx).input('tenant',sql.UniqueIdentifier,tenantId).input('claim',sql.BigInt,input.claimId).query(`
+  SELECT c.ReferrerClientID,c.ReferredClientID,c.FirstPaidInvID,c.AppliedAtUtc,h.BranchID,
+    CONVERT(BIGINT,h.SubTotal*100) AS InvoiceMinor,CONVERT(BIGINT,h.Dis*100) AS DiscountBps
+  FROM dbo.TblReferralVisitClaim c WITH(UPDLOCK,HOLDLOCK)
+  JOIN dbo.TblReferralCustomerCode code ON code.TenantId=c.TenantId AND code.ReferralCodeID=c.ReferralCodeID AND code.ReferrerClientID=c.ReferrerClientID
+  JOIN dbo.TblinvServHead h ON h.invID=c.FirstPaidInvID AND h.invType=c.FirstPaidInvType AND h.ClientID=c.ReferredClientID
+  JOIN dbo.Location l ON l.TenantId=c.TenantId AND l.LegacyBranchId=h.BranchID AND l.Status=N'active'
+  WHERE c.TenantId=@tenant AND c.ClaimID=@claim AND c.Status=N'APPLIED' AND c.AppliedAtUtc IS NOT NULL
+   AND code.ActivatedAtUtc IS NOT NULL AND h.invType=N'مبيعات' AND h.GrandTotal>0 AND h.Payment>=h.GrandTotal
+   AND ISNULL(h.PayDue,0)<=0 AND ISNULL(h.isActive,N'no')=N'no'
+   AND (SELECT COALESCE(SUM(p.PayValue),0) FROM dbo.TblinvServPayment p WHERE p.invID=h.invID AND p.invType=h.invType)=h.GrandTotal
+   AND NOT EXISTS(SELECT 1 FROM dbo.TblReferralDiscountVoucher legacy WITH(HOLDLOCK) WHERE legacy.TenantId=c.TenantId AND legacy.ClaimID=c.ClaimID);`);
+ const c=claim.recordset[0];
+ if(!c||integer(c.DiscountBps)!==program.friendDiscountBps)fail('ALLOCATION_PAID_CLAIM_REQUIRED');
+ const occurredAtUtc=new Date(c.AppliedAtUtc).toISOString(),referrerId=integer(c.ReferrerClientID);
+ const facts:ReferralEvaluationFacts={tenantId,occurredAtUtc,referrerId,inviteeId:integer(c.ReferredClientID),
+  referrerHasPaidVisit:true,inviteeHasPaidVisit:false,inviteeDaysSinceLastPaidVisit:null,codeActive:true,alreadyClaimed:false,
+  branchId:integer(c.BranchID),serviceIds:input.serviceIds,referrerSegments:[],inviteeSegments:[],invoiceMinor:integer(c.InvoiceMinor)};
+ const monthKey=referralMonthKey(occurredAtUtc,program.timeZone);
+ const totals=await request().input('referrer',sql.Int,referrerId).input('month',sql.Char(7),monthKey)
+  .input('version',sql.Int,version).input('unit',sql.NVarChar(16),program.reward.unit).query(`
+  SELECT COUNT_BIG(*) AS ProgramClaims,
+   SUM(CONVERT(BIGINT,CASE WHEN ReferrerClientID=@referrer AND MonthKey=@month THEN 1 ELSE 0 END)) AS MemberClaims,
+   SUM(CASE WHEN RewardUnit=@unit THEN CASE WHEN @unit=N'VOUCHER_BPS' THEN CONVERT(BIGINT,1) ELSE AwardUnits END ELSE CONVERT(BIGINT,0) END) AS ProgramUnits,
+   SUM(CASE WHEN RewardUnit=@unit AND ReferrerClientID=@referrer AND MonthKey=@month THEN CASE WHEN @unit=N'VOUCHER_BPS' THEN CONVERT(BIGINT,1) ELSE AwardUnits END ELSE CONVERT(BIGINT,0) END) AS MemberUnits,
+   SUM(CONVERT(BIGINT,CASE WHEN ReferrerClientID=@referrer AND MonthKey=@month AND ProgramVersion=@version THEN 1 ELSE 0 END)) AS VersionClaims,
+   SUM(CASE WHEN ReferrerClientID=@referrer AND MonthKey=@month AND ProgramVersion=@version THEN AwardUnits ELSE CONVERT(BIGINT,0) END) AS VersionUnits
+  FROM dbo.ReferralProgramAllocation WITH(HOLDLOCK) WHERE TenantId=@tenant AND ProgramId=@program;`);
+ const t=totals.recordset[0];
+ const n=(x:unknown)=>integer(x??0);
+ const usage:ReferralBudgetUsage={tenantId,programId,referrerId,monthKey,unit:budgetUnit(program.reward.unit),
+  programClaims:n(t.ProgramClaims),referrerMonthClaims:n(t.MemberClaims),programRewardUnits:n(t.ProgramUnits),referrerMonthRewardUnits:n(t.MemberUnits)};
+ // Until migration policy is decided, fail closed on a mid-month version
+ // change for tiers rather than paying the first tier twice.
+ if(program.reward.kind==='MONTHLY_TIERS'&&usage.referrerMonthClaims!==n(t.VersionClaims))fail('ALLOCATION_MIXED_VERSION_MONTH');
+ const result=simulateBudgetedReferral(program,facts,{
+  tenantId,programId,version,referrerId,monthKey,qualifyingCount:n(t.VersionClaims),alreadyAwarded:n(t.VersionUnits)},usage);
+ if(!result.eligible||!result.reward)throw new DraftError(result.reason??'ALLOCATION_NOT_ELIGIBLE',409);
+ const reward=result.reward,invoiceId=integer(c.FirstPaidInvID);
+ await request().input('claim',sql.BigInt,input.claimId).input('referrer',sql.Int,referrerId).input('version',sql.Int,version)
+  .input('revision',sql.Int,integer(v.Revision)).input('invoice',sql.Int,invoiceId).input('occurred',sql.DateTime2,new Date(occurredAtUtc))
+  .input('month',sql.Char(7),monthKey).input('unit',sql.NVarChar(16),reward.unit).input('award',sql.BigInt,reward.additionalAward).query(`
+  INSERT dbo.ReferralProgramAllocation(TenantId,ClaimID,ReferrerClientID,ProgramId,ProgramVersion,LifecycleRevision,InvoiceID,OccurredAtUtc,MonthKey,RewardUnit,AwardUnits)
+  VALUES(@tenant,@claim,@referrer,@program,@version,@revision,@invoice,@occurred,@month,@unit,@award);`);
+ return {replayed:false,programVersion:version,invoiceId,unit:reward.unit,awardUnits:reward.additionalAward,monthKey};
+}

@@ -92,7 +92,12 @@ No polling, financial writes or dependency changes.
 Migration 035 adds a single append-only allocation evidence table, linked to
 paid claims, exact rule version and lifecycle revision, with unique claim and
 invoice keys. It has no wallet/payment consumer and does not backfill existing
-claims. The allocation service is deliberately restricted to disposable SQL CI
+claims. The allocation service serializes on the same program draft lock as
+administrative changes, reads aggregate usage and appends inside the caller's
+transaction, rejects legacy voucher claims and duplicate cross-program use.
+A replay of the same claim returns stored evidence; a mixed-version monthly
+tier is rejected until the mid-month policy is implemented. The service is
+ deliberately restricted to disposable SQL CI
 until authoritative pricing, segment/visit facts, refund handling and wallet
 integration are available. Usage is gross allocations rather than issued
 reward balances. Existing 20% vouchers and 023 constraints remain unchanged.
