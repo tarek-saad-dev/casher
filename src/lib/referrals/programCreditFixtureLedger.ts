@@ -42,10 +42,13 @@ export async function readDisposableReferralCredit(tx:Transaction,input:{tenantI
  await lockOwner(tx,tenantId,input.clientId);
  return totals(tx,tenantId,input.clientId);
 }
-/** Called within the synthetic paid-sale transaction. Lock customer across all
- * programs; allocation is the sole earning source. No cash, no stacking,
- * no independent commit. Restored invoices remain tombstoned. */
-export async function spendDisposableReferralCredit(tx:Transaction,input:{tenantId:string;clientId:number;invoiceId:number;amountMinor:number;lines:Line[]}){
+/** CI-only purchase orchestration. Lock the owner and check balance BEFORE
+ * the invoice writer acquires any invoice/payment locks. The writer must use
+ * this transaction and the supplied canonical price; no independent commit.
+ * Omitting the writer is allowed only for an already committed replay.
+ * Restored invoices remain tombstoned. */
+export async function spendDisposableReferralCredit(tx:Transaction,input:{tenantId:string;clientId:number;invoiceId:number;amountMinor:number;lines:Line[]},
+ persistPaidInvoice?:(totals:ReturnType<typeof priceReferralCredit>)=>Promise<void>){
  await assertDisposableReferralTransaction(tx);
  const tenantId=parseProgramId(input.tenantId),{clientId,invoiceId,amountMinor}=input;
  if(!id(clientId)||!id(invoiceId)||!Number.isSafeInteger(amountMinor)||amountMinor<1||amountMinor>1000000000)fail('CREDIT_INVALID_INPUT');
@@ -62,10 +65,12 @@ export async function spendDisposableReferralCredit(tx:Transaction,input:{tenant
   if(Number(old.recordset[0].Restored)!==0)fail('CREDIT_INVOICE_REFUNDED');
   return {invoiceId,amountMinor,replayed:true};
  }
+ if(!persistPaidInvoice)fail('CREDIT_INVOICE_WRITER_REQUIRED');
  const balance=await totals(tx,tenantId,clientId);
  if(balance.availableMinor<amountMinor)fail('CREDIT_INSUFFICIENT');
  await assertReferralCheckoutCatalogPrices(tx,tenantId,input.lines);
  const expected=priceReferralCredit(input.lines,{},amountMinor);
+ await persistPaidInvoice(expected);
  const paid=await q().query(`
   SELECT h.SubTotal,h.Dis,h.DisVal,h.GrandTotal FROM dbo.TblinvServHead h WITH(UPDLOCK,HOLDLOCK)
   JOIN dbo.Location l ON l.TenantId=@tenant AND l.LegacyBranchId=h.BranchID AND l.Status=N'active'

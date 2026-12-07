@@ -169,6 +169,18 @@ stock/treasury, partial refund, expiry or source-award policy activation yet.
 Prior 15a6bca exact-head CI/disposable SQL result was not available at inspection;
 new exact-head acceptance must cover both phases before further integration.
 
+## Phase 16: credit purchase lock-order correction
+Exact ddb71cc disposable SQL run 47904953476 failed on the concurrent credit
+spend scenario: SQL chose a deadlock victim instead of the expected insufficient
+credit rejection. The prior fixture inserted invoice/payment rows before taking
+the owner lock. The purchase adapter now takes owner/spend/aggregate locks,
+checks balance and computes canonical pricing before invoking the supplied
+same-transaction invoice writer; then verifies persisted payment and records
+spend. A new purchase without the writer is rejected; replays never invoke it.
+The original race assertions remain strict (one success and CREDIT_INSUFFICIENT),
+with no deadlock suppression/retry. Restoration still uses the owner-first order.
+This is isolated CI only, not proof of live POS writer lock compatibility.
+
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;
    preserve released 023/024/031 bytes. Use additive tenant-scoped versioned

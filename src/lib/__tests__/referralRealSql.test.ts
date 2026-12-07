@@ -228,21 +228,26 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    expect(await balance()).toEqual({earnedMinor:7500,spentMinor:0,availableMinor:7500});
    await expect(atomic(tx=>readDisposableReferralCredit(tx,{tenantId:foreign,clientId:210}))).rejects.toMatchObject({code:'CREDIT_OWNER_NOT_FOUND'});
    const spend=async(tx:mssql.Transaction,id:number,amountMinor:number,branch=1,storedMinor=amountMinor)=>{
-    const p=priceReferralCredit([line],{},storedMinor);
-    await new mssql.Request(tx).input('id',mssql.Int,id).input('branch',mssql.Int,branch)
-      .input('discount',mssql.Decimal(10,2),p.headerDiscountValue).input('total',mssql.Decimal(10,2),p.grandTotal)
-      .input('pct',mssql.Decimal(10,2),p.headerDiscountPercent).query(`
-      INSERT dbo.TblinvServHead(invID,invType,ClientID,BranchID,SubTotal,DisVal,GrandTotal,PayDue,isActive,Payment,Dis)
-       VALUES(@id,N'مبيعات',210,@branch,200,@discount,@total,0,N'no',@total,@pct);
-      INSERT dbo.TblinvServPayment(invID,invType,PayValue) VALUES(@id,N'مبيعات',@total);`);
-    return spendDisposableReferralCredit(tx,{...creditOwner,invoiceId:id,amountMinor,lines:[line]});
+    return spendDisposableReferralCredit(tx,{...creditOwner,invoiceId:id,amountMinor,lines:[line]},async canonical=>{
+     // Only the tampering test deliberately ignores the canonical price.
+     const p=storedMinor===amountMinor?canonical:priceReferralCredit([line],{},storedMinor);
+     await new mssql.Request(tx).input('id',mssql.Int,id).input('branch',mssql.Int,branch)
+       .input('discount',mssql.Decimal(10,2),p.headerDiscountValue).input('total',mssql.Decimal(10,2),p.grandTotal)
+       .input('pct',mssql.Decimal(10,2),p.headerDiscountPercent).query(`
+       INSERT dbo.TblinvServHead(invID,invType,ClientID,BranchID,SubTotal,DisVal,GrandTotal,PayDue,isActive,Payment,Dis)
+        VALUES(@id,N'مبيعات',210,@branch,200,@discount,@total,0,N'no',@total,@pct);
+       INSERT dbo.TblinvServPayment(invID,invType,PayValue) VALUES(@id,N'مبيعات',@total);`);
+    });
    };
+   await expect(atomic(tx=>spendDisposableReferralCredit(tx,{...creditOwner,invoiceId:7400,amountMinor:3000,lines:[line]}))).rejects.toMatchObject({code:'CREDIT_INVOICE_WRITER_REQUIRED'});
    await expect(atomic(tx=>spend(tx,7401,3000,1,2000))).rejects.toMatchObject({code:'CREDIT_PRICE_MISMATCH'});
    await expect(atomic(async tx=>{await spend(tx,7402,3000);throw Error('CREDIT_ROLLBACK');})).rejects.toThrow('CREDIT_ROLLBACK');
    expect(await row('SELECT COUNT(*) n FROM dbo.TblinvServHead WHERE invID IN(7401,7402)')).toEqual({n:0});
    expect(await balance()).toEqual({earnedMinor:7500,spentMinor:0,availableMinor:7500});
    expect(await atomic(tx=>spend(tx,7403,3000))).toEqual({invoiceId:7403,amountMinor:3000,replayed:false});
-   expect(await atomic(tx=>spendDisposableReferralCredit(tx,{...creditOwner,invoiceId:7403,amountMinor:3000,lines:[line]}))).toEqual({invoiceId:7403,amountMinor:3000,replayed:true});
+   const unexpectedWriter=vi.fn(async()=>{throw Error('REPLAY_MUST_NOT_WRITE');});
+   expect(await atomic(tx=>spendDisposableReferralCredit(tx,{...creditOwner,invoiceId:7403,amountMinor:3000,lines:[line]},unexpectedWriter))).toEqual({invoiceId:7403,amountMinor:3000,replayed:true});
+   expect(unexpectedWriter).not.toHaveBeenCalled();
    await expect(atomic(tx=>spendDisposableReferralCredit(tx,{...creditOwner,invoiceId:7403,amountMinor:1000,lines:[line]}))).rejects.toMatchObject({code:'CREDIT_REPLAY_CONFLICT'});
    expect(await row('SELECT GrandTotal total,DisVal discount FROM dbo.TblinvServHead WHERE invID=7403')).toEqual({total:170,discount:30});
    const spendRace=await Promise.allSettled([atomic(tx=>spend(tx,7404,3000,1)),atomic(tx=>spend(tx,7405,3000,2))]);
