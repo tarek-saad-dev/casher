@@ -12,7 +12,7 @@ BEGIN TRY
     CREATE TABLE dbo.BranchPublicProfile (
       TenantId UNIQUEIDENTIFIER NOT NULL,
       BranchId INT NOT NULL,
-      ProfileJson NVARCHAR(4096) NOT NULL,
+      ProfileJson NVARCHAR(4000) NOT NULL,
       Published BIT NOT NULL CONSTRAINT DF_BranchPublicProfile_Published DEFAULT 0,
       Revision INT NOT NULL CONSTRAINT DF_BranchPublicProfile_Revision DEFAULT 1,
       UpdatedAtUtc DATETIME2(3) NOT NULL CONSTRAINT DF_BranchPublicProfile_Updated DEFAULT SYSUTCDATETIME(),
@@ -31,7 +31,7 @@ BEGIN TRY
       TenantId UNIQUEIDENTIFIER NOT NULL,
       BranchId INT NOT NULL,
       EmpId INT NOT NULL,
-      ProfileJson NVARCHAR(4096) NOT NULL,
+      ProfileJson NVARCHAR(4000) NOT NULL,
       Published BIT NOT NULL CONSTRAINT DF_BarberPublicProfile_Published DEFAULT 0,
       Revision INT NOT NULL CONSTRAINT DF_BarberPublicProfile_Revision DEFAULT 1,
       UpdatedAtUtc DATETIME2(3) NOT NULL CONSTRAINT DF_BarberPublicProfile_Updated DEFAULT SYSUTCDATETIME(),
