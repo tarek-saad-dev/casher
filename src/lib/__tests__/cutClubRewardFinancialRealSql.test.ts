@@ -7,7 +7,7 @@ const mocked=vi.hoisted(()=>({session:vi.fn()}));
 vi.mock('server-only',()=>({}));
 vi.mock('@/lib/cut-club/memberOtp',()=>({getCutClubSession:mocked.session}));
 import {purchaseRewardWithVerifiedSession} from '../cut-club/stagingRewardSettlement';
-import {stageRewardPoolReady,createStageSqlRewardPurchasePort,readRecentStageRewardPurchases,readOrPrepareStageRewardIntent} from '../cut-club/stagingRewardSqlPort';
+import {stageRewardPoolReady,createStageSqlRewardPurchasePort,readRecentStageRewardPurchases,readOrPrepareStageRewardIntent,manageStageRewardIntent} from '../cut-club/stagingRewardSqlPort';
 
 const tenant='413d433e-f36b-1410-8820-009ec495c7e1';
 const key='BATCH_PURCHASE_2026_IDEMPOTENT_AA';
@@ -173,6 +173,37 @@ describe.skipIf(!enabled)('CUT CLUB staged reward financial settlement in dispos
     expect((await purchaseRewardWithVerifiedSession(request(first.requestKey,{requirePreparedIntent:true}))).ok).toBe(false);
     expect(await readOrPrepareStageRewardIntent(pool,scope,token,{...consent,expectedCoins:201})).toBeNull();
     expect(await financial()).toEqual({Coins:500,Stock:1,Vouchers:0,Movements:0,Commands:0});
+  });
+  it('cancellation and acknowledgement serialize with settlement and reject stale keys',async()=>{
+    const scope={tenantId:tenant,customerId:7,branchId:1,accountId:'11111111-1111-4111-8111-111111111111'};
+    const token='A'.repeat(43),consent={itemId:15,expectedCoins:200},required={requirePreparedIntent:true};
+    expect(await manageStageRewardIntent(pool,scope,token,{kind:'read'})).toEqual({status:'NONE'});
+    expect(await manageStageRewardIntent(pool,scope,'B'.repeat(43),{kind:'read'})).toBeNull();
+    const a=await readOrPrepareStageRewardIntent(pool,scope,token,consent);
+    if(!a)throw Error('INTENT_PREPARE_FAILED');
+    expect(await manageStageRewardIntent(pool,scope,token,{kind:'acknowledge',requestKey:a.requestKey})).toBeNull();
+    expect(await manageStageRewardIntent(pool,scope,token,{kind:'cancel',requestKey:key})).toBeNull();
+    expect(await manageStageRewardIntent(pool,scope,token,{kind:'cancel',requestKey:a.requestKey})).toEqual({status:'CANCELLED'});
+    expect((await purchaseRewardWithVerifiedSession(request(a.requestKey,required))).ok).toBe(false);
+    const b=await readOrPrepareStageRewardIntent(pool,scope,token,consent);
+    if(!b)throw Error('INTENT_PREPARE_FAILED');
+    expect(b.requestKey).not.toBe(a.requestKey);
+    const [buy,cancel]=await Promise.all([
+      purchaseRewardWithVerifiedSession(request(b.requestKey,required)),
+      manageStageRewardIntent(pool,scope,token,{kind:'cancel',requestKey:b.requestKey}),
+    ]);
+    if(buy.ok){
+      expect(cancel).toBeNull();
+      expect(await manageStageRewardIntent(pool,scope,token,{kind:'cancel',requestKey:b.requestKey})).toBeNull();
+      expect(await manageStageRewardIntent(pool,scope,token,{kind:'acknowledge',requestKey:b.requestKey})).toEqual({status:'ACKNOWLEDGED'});
+      expect(await financial()).toEqual({Coins:300,Stock:0,Vouchers:1,Movements:1,Commands:1});
+      expect(await readRecentStageRewardPurchases(pool,scope,token,b.requestKey)).toHaveLength(1);
+    }else{
+      expect(cancel).toEqual({status:'CANCELLED'});
+      expect(await financial()).toEqual({Coins:500,Stock:1,Vouchers:0,Movements:0,Commands:0});
+    }
+    expect(await manageStageRewardIntent(pool,scope,token,{kind:'read'})).toEqual({status:'NONE'});
+    expect((await purchaseRewardWithVerifiedSession(request(b.requestKey,required))).ok).toBe(false);
   });
   it('two parallel SQL connections and the SAME key settle exactly once',async()=>{
     const [a,b]=await Promise.all([

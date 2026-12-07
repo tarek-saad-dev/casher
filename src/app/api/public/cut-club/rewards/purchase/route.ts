@@ -1,8 +1,10 @@
 import {NextRequest,NextResponse} from 'next/server';
-import {getPool,sql} from '@/lib/db';
-import {secureBffKey,cutClubTenant,ClubAuthError} from '@/lib/cut-club/memberOtp';
-import {purchaseRewardWithVerifiedSession,type RewardOwner} from '@/lib/cut-club/stagingRewardSettlement';
+import {getPool} from '@/lib/db';
+import {secureBffKey,ClubAuthError} from '@/lib/cut-club/memberOtp';
+import {purchaseRewardWithVerifiedSession} from '@/lib/cut-club/stagingRewardSettlement';
 import {stageRewardPoolReady,createStageSqlRewardPurchasePort} from '@/lib/cut-club/stagingRewardSqlPort';
+
+import {approvedStageRewardScope,verifyStageRewardOwnerBranch} from '@/lib/cut-club/stagingRewardScope';
 
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
@@ -35,21 +37,9 @@ export async function POST(req:NextRequest){
     return reply({ok:false,code:'INVALID_REQUEST'},400);
 
   try{
-    const tenant=cutClubTenant();
-    // This is a CUT Salon only pilot. No guessed demo tenant/account mapping.
-    if(tenant!=='413d433e-f36b-1410-8820-009ec495c7e1'||
-       process.env.CUT_CLUB_AUTH_TENANT_CODE!=='CASHER_BOOT')
-      return reply({ok:false,code:'PURCHASE_SCOPE_NOT_APPROVED'},403);
-    const branchId=Number(process.env.CUT_CLUB_STAGING_REWARD_BRANCH_ID);
-    if(!Number.isSafeInteger(branchId)||branchId<1)
-      return reply({ok:false,code:'PURCHASE_SCOPE_NOT_APPROVED'},403);
-    const allowlist=process.env.CUT_CLUB_STAGING_REWARD_APPROVED_BRANCHES_JSON;
-    let approved:unknown;
-    try{approved=JSON.parse(allowlist||'');}catch{return reply({ok:false,code:'PURCHASE_SCOPE_NOT_APPROVED'},403);}
-    if(!Array.isArray(approved)||approved.length===0||approved.length>10||
-       !approved.every(x=>typeof x==='string')||
-       !approved.some(x=>x.toLowerCase()===tenant+':'+branchId))
-      return reply({ok:false,code:'PURCHASE_SCOPE_NOT_APPROVED'},403);
+    const scope=approvedStageRewardScope();
+    if(!scope)return reply({ok:false,code:'PURCHASE_SCOPE_NOT_APPROVED'},403);
+    const {tenant,branchId}=scope;
     const pool=await getPool();
     const result=await purchaseRewardWithVerifiedSession({
       enabled:true,requirePreparedIntent:true,trustedTenantId:tenant,trustedBranchId:branchId,
@@ -57,22 +47,7 @@ export async function POST(req:NextRequest){
       nowSeconds:Math.floor(Date.now()/1000),
       itemId:itemId as number,idempotencyKey,expectedCoins,
       stageReady:()=>stageRewardPoolReady(pool),
-      verifyOwnedCustomerAndBranch:async(owner:RewardOwner)=>{
-        const found=await pool.request()
-          .input('tenant',sql.UniqueIdentifier,owner.tenantId)
-          .input('clientId',sql.Int,owner.customerId)
-          .input('branchId',sql.Int,owner.branchId)
-          .query<{ClientID:number;BranchID:number}>(`
-            SELECT TOP (2) c.ClientID,b.BranchID
-            FROM dbo.TblClient c
-            CROSS JOIN dbo.TblBranch b
-            INNER JOIN dbo.Tenant t ON t.TenantId=c.TenantId
-            WHERE c.ClientID=@clientId AND c.TenantId=@tenant
-              AND t.Code='CASHER_BOOT' AND t.Status='active'
-              AND b.BranchID=@branchId AND b.BranchName IN (N'جليم – سابا باشا',N'كامب شيزار')
-          `);
-        return found.recordset.length===1;
-      },
+      verifyOwnedCustomerAndBranch:owner=>verifyStageRewardOwnerBranch(pool,owner),
       port:createStageSqlRewardPurchasePort(pool),
     });
     if(!result.ok)return reply({ok:false,code:'REWARD_PURCHASE_UNAVAILABLE'},409);

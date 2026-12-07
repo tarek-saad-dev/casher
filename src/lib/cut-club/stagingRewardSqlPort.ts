@@ -129,10 +129,23 @@ export type StageRewardIntent=Readonly<{
   consentExpiresAtUtc:string; status:'PENDING'|'EXPIRED_UNCONFIRMED'|'COMMITTED';
 }>;
 const intentUuid=(v:string)=>/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(v);
+export type StageRewardIntentOperation =
+  | {kind:'read'}
+  | {kind:'prepare';consent:Readonly<{itemId:number;expectedCoins:number}>}
+  | {kind:'cancel'|'acknowledge';requestKey:string};
+export type StageRewardIntentResult=StageRewardIntent|Readonly<{status:'NONE'|'CANCELLED'|'ACKNOWLEDGED'}>;
 export async function readOrPrepareStageRewardIntent(
   pool:sql.ConnectionPool,owner:StageRewardIntentOwner,token:unknown,
   consent?:Readonly<{itemId:number;expectedCoins:number}>,
 ):Promise<StageRewardIntent|null>{
+  const result=await manageStageRewardIntent(pool,owner,token,consent?{kind:'prepare',consent}:{kind:'read'});
+  return result&&'requestKey' in result?result:null;
+}
+export async function manageStageRewardIntent(
+  pool:sql.ConnectionPool,owner:StageRewardIntentOwner,token:unknown,operation:StageRewardIntentOperation,
+):Promise<StageRewardIntentResult|null>{
+  const consent=operation.kind==='prepare'?operation.consent:undefined;
+  if((operation.kind==='cancel'||operation.kind==='acknowledge')&&!/^[A-Za-z0-9_-]{20,64}$/.test(operation.requestKey))return null;
   if(process.env.CUT_CLUB_STAGING_REWARD_PURCHASE_ENABLED!=='true'||
      process.env.CUT_CLUB_STAGING_REWARD_INTENT_ENABLED!=='true'||
      !intentUuid(owner.accountId)||!intentUuid(owner.tenantId)||
@@ -197,6 +210,10 @@ export async function readOrPrepareStageRewardIntent(
       if(now.rowsAffected[0]!==1)throw Error('CUT_REWARD_INTENT_INSERT_FAILED');
       rows=(await read()).recordset;
     }
+    if(rows.length===0&&operation.kind==='read'){
+      if(!await authorizeStageRewardSession(tx,owner,token,owner.accountId)){await tx.rollback();return null;}
+      await tx.commit();return {status:'NONE'};
+    }
     if(rows.length!==1){await tx.rollback();return null;}
     const row=rows[0];
     if(String(row.AccountId).toLowerCase()!==owner.accountId.toLowerCase()||row.CustomerId!==owner.customerId||
@@ -204,6 +221,25 @@ export async function readOrPrepareStageRewardIntent(
        (consent&&(row.ItemId!==consent.itemId||Number(row.ExpectedCoins)!==consent.expectedCoins))||
        !await authorizeStageRewardSession(tx,owner,token,owner.accountId)){
       await tx.rollback();return null;
+    }
+    // Delete ONLY the one bounded transient intent, never a financial command or
+    // receipt. The spend lock and mandatory intent check reject stale submits.
+    if(operation.kind==='cancel'||operation.kind==='acknowledge'){
+      if(row.RequestKey!==operation.requestKey||
+         (operation.kind==='cancel'?row.Committed!==0:row.Committed!==1)){
+        await tx.rollback();return null;
+      }
+      const released=await scoped().input('key',sql.VarChar(64),operation.requestKey)
+        .input('branch',sql.Int,owner.branchId)
+        .query(`
+          DELETE FROM dbo.CutClubRewardIntent
+          WHERE TenantId=@tenant AND AccountId=@account AND CustomerId=@customer
+            AND BranchId=@branch AND RequestKey=@key;
+        `);
+      if(released.rowsAffected[0]!==1||!await authorizeStageRewardSession(tx,owner,token,owner.accountId)){
+        await tx.rollback();return null;
+      }
+      await tx.commit();return {status:operation.kind==='cancel'?'CANCELLED':'ACKNOWLEDGED'};
     }
     const result:StageRewardIntent={
       requestKey:row.RequestKey,itemId:row.ItemId,expectedCoins:Number(row.ExpectedCoins),
