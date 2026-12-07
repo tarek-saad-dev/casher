@@ -146,7 +146,7 @@ describe('EmployeeLedgerPanel target separation', () => {
             totalCredits: 450,
             totalDebits: 0,
             balance: 450,
-            filters: { empId: null, dateFrom: null, dateTo: null, month: '2026-07' },
+            filters: { empId: null, dateFrom: null, dateTo: null, month: new URL(u, 'https://example.test').searchParams.get('month'), branchId: null },
           }),
         };
       }
