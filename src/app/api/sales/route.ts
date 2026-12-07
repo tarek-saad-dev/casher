@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPool } from "@/lib/db";
+import {InvoiceAllocatorBusyError} from '@/lib/sales/sqlDeadlockRetry';
 import { STAGING_VOUCHER_INVOICE_FLAG } from "@/lib/cut-club/stagingInvoiceClaim";
 import { ReferralCheckoutError, parseReferralCheckoutRequest, parseReferralRewardVoucherId, priceFirstVisitReferral, priceReferralRewardVoucher } from '@/lib/referrals/referralCheckoutPolicy';
 import { referralRefundEnabled } from '@/lib/referrals/referralInvoiceRefund.service';
@@ -405,6 +406,10 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ invID: result.invID, invType: result.invType, handoffSync }, { status: 201 });
   } catch (err: unknown) {
+    if(err instanceof InvoiceAllocatorBusyError){
+      return NextResponse.json({error:'الخزينة مشغولة مؤقتًا. أعد المحاولة بنفس طلب الفاتورة.',code:err.code},
+        {status:503,headers:{'Retry-After':'1'}});
+    }
     if (err instanceof ReferralCheckoutError)
       return NextResponse.json({error:err.message,code:err.code},{status:err.status});
     if (err instanceof SaleIdempotencyError)

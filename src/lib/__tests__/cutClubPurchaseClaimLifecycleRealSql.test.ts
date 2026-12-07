@@ -19,6 +19,7 @@ import {GET as intentGet,POST as intentPost} from '@/app/api/public/cut-club/rew
 import {POST as purchasePost} from '@/app/api/public/cut-club/rewards/purchase/route';
 import {GET as historyGet} from '@/app/api/public/cut-club/rewards/purchases/route';
 import {GET as voucherGet} from '@/app/api/public/cut-club/rewards/voucher/route';
+import {InvoiceAllocatorBusyError,retrySqlDeadlock} from '../sales/sqlDeadlockRetry';
 import {purchaseRewardWithVerifiedSession} from '../cut-club/stagingRewardSettlement';
 import {stageRewardPoolReady,createStageSqlRewardPurchasePort,readStageRewardEligibility,manageStageRewardIntent,revealStageRewardVoucher} from '../cut-club/stagingRewardSqlPort';
 import {stageVoucherOnNewSale,denyEditOfStagingClaimedSale,reverseStagingClaimBeforeSaleDeletion} from '../cut-club/stagingInvoiceClaim';
@@ -110,6 +111,51 @@ describe.skipIf(!enabled)('CUT CLUB purchase -> invoice -> cancellation -> reuse
       UPDATE dbo.TblClient SET Mobile='01000000000' WHERE ClientID=7;
       UPDATE dbo.TblClientLoyalty SET PointsBalance=500 WHERE ClientID=7;
       UPDATE dbo.TblLoyaltyStoreItem SET StockQuantity=1,ServiceID=39 WHERE ItemID=15;`);
+  });
+  it('real SQL allocator contention rolls back before retry and commits one financial change',async()=>{
+    // Use the actual allocator, not the mocked db pool. Only this disposable
+    // CI SQL Server is reachable through the already verified pool.
+    const {allocateInvID}=await vi.importActual<typeof import('../db')>('../db');
+    const holder=new sql.Transaction(pool);
+    await holder.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+    let released=false,attempts=0;
+    try{
+      const held=await new sql.Request(holder)
+        .input('resource',sql.NVarChar(255),'SqlAllocator:TblinvServHead:invID:مبيعات')
+        .query<{LockResult:number}>(`DECLARE @r INT;
+          EXEC @r=sp_getapplock @Resource=@resource,@LockMode='Exclusive',
+            @LockOwner='Transaction',@LockTimeout=1000;
+          SELECT @r LockResult;`);
+      expect(held.recordset[0].LockResult).toBeGreaterThanOrEqual(0);
+      const result=await retrySqlDeadlock(async mark=>{
+        attempts++;
+        const tx=new sql.Transaction(pool);
+        await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+        try{
+          await new sql.Request(tx).query('UPDATE dbo.TblClientLoyalty SET PointsBalance=PointsBalance-1 WHERE ClientID=7');
+          const invoice=await allocateInvID(tx,'TblinvServHead','مبيعات',100);
+          await new sql.Request(tx).input('id',sql.Int,invoice).query(
+            "INSERT dbo.TblinvServHead(invID,invType,ClientID,BranchID) VALUES(@id,N'مبيعات',7,1)");
+          mark();await tx.commit();return invoice;
+        }catch(error){
+          await tx.rollback();
+          if(error instanceof InvoiceAllocatorBusyError){
+            expect(error.lockResult).toBe(-1);
+            error.confirmRollback();
+          }
+          throw error;
+        }
+      },{enabled:true,retryAllocatorBusy:true,delay:async()=>{
+        // The first debit was rolled back before a second attempt is allowed.
+        expect(await snapshot()).toMatchObject({Coins:500,Invoices:0});
+        await holder.rollback();released=true;
+      }});
+      expect(attempts).toBe(2);
+      expect(result).toBe(1);
+      expect(await snapshot()).toMatchObject({Coins:499,Invoices:1});
+    }finally{
+      if(!released)await holder.rollback().catch(()=>{});
+    }
   });
   it('real SQL eligibility, consent, settlement, acknowledgment, claim and reversal share one original account',async()=>{
     const initial=await snapshot();

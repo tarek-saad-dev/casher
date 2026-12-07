@@ -2,6 +2,7 @@ import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import tediousSql from "mssql";
+import {InvoiceAllocatorBusyError} from "./sales/sqlDeadlockRetry";
 
 /** Live-bound driver. Swapped to msnodesqlv8 when using Windows auth so .input() types match the pool. */
 export let sql: typeof tediousSql = tediousSql;
@@ -421,10 +422,9 @@ export async function allocateInvID(
 
   const result = lockResult.recordset[0].lockResult as number;
   if (result < 0) {
-    const err = new Error('الخزينة مشغولة بعملية أخرى حاليًا. حاول مرة أخرى بعد لحظات.');
-    (err as any).code = 'TREASURY_BUSY';
-    (err as any).statusCode = 503;
-    throw err;
+    // Preserve the exact SQL lock return code; the caller may retry only
+    // -1/-3 after its entire transaction has been successfully rolled back.
+    throw new InvoiceAllocatorBusyError(result);
   }
 
   const idReq = new sql.Request(transaction)

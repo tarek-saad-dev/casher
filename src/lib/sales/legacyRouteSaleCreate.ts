@@ -1,5 +1,5 @@
 import 'server-only';
-import {retrySqlDeadlock} from '@/lib/sales/sqlDeadlockRetry';
+import {InvoiceAllocatorBusyError,retrySqlDeadlock} from '@/lib/sales/sqlDeadlockRetry';
 import { stageVoucherOnNewSale } from '@/lib/cut-club/stagingInvoiceClaim';
 import { reserveSaleRequest, completeSaleRequest, type SaleIdempotencyIntent } from '@/lib/sales/saleRequestIdempotency.service';
 import { preparePosReferral, finalizePosReferral, type PosReferralSaleFields } from '@/lib/referrals/posReferralTransaction';
@@ -399,7 +399,7 @@ export type LegacyRouteSaleCreateInput = LegacySaleCreateTransactionInput & {
 export async function createSaleLegacyFromRoute(
   input: LegacyRouteSaleCreateInput,
 ): Promise<{ invID: number; invType: string; replayed?: true }> {
-  return retrySqlDeadlock(markCommitStarted=>createSaleAttempt(input,markCommitStarted),{enabled:!!input.idempotency});
+  return retrySqlDeadlock(markCommitStarted=>createSaleAttempt(input,markCommitStarted),{enabled:!!input.idempotency,retryAllocatorBusy:true});
 }
 
 async function createSaleAttempt(input: LegacyRouteSaleCreateInput,markCommitStarted:()=>void) {
@@ -446,6 +446,10 @@ async function createSaleAttempt(input: LegacyRouteSaleCreateInput,markCommitSta
     console.error(`[pos-api]   ❌ ROLLING BACK [legacy route] — reason: ${rollbackReason}`);
     try {
       await transaction.rollback();
+      if(err instanceof InvoiceAllocatorBusyError){
+        err.confirmRollback();
+        console.warn('[pos-api] allocator contention rolled back', {lockResult:err.lockResult});
+      }
     } catch (rbErr) {
       console.error(
         `[pos-api]   Rollback also failed: ${rbErr instanceof Error ? rbErr.message : rbErr}`,

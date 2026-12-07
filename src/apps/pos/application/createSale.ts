@@ -1,5 +1,5 @@
 import 'server-only';
-import {retrySqlDeadlock} from '@/lib/sales/sqlDeadlockRetry';
+import {InvoiceAllocatorBusyError,retrySqlDeadlock} from '@/lib/sales/sqlDeadlockRetry';
 import { reserveSaleRequest, completeSaleRequest, type SaleIdempotencyIntent } from '@/lib/sales/saleRequestIdempotency.service';
 
 import { getPool, sql } from '@/lib/db';
@@ -26,7 +26,7 @@ export type CreateSaleResult = {
 };
 
 export async function createSale(input: CreateSaleInput): Promise<CreateSaleResult> {
-  return retrySqlDeadlock(markCommitStarted=>createSaleAttempt(input,markCommitStarted),{enabled:!!input.idempotency});
+  return retrySqlDeadlock(markCommitStarted=>createSaleAttempt(input,markCommitStarted),{enabled:!!input.idempotency,retryAllocatorBusy:true});
 }
 
 async function createSaleAttempt(input: CreateSaleInput,markCommitStarted:()=>void) {
@@ -81,6 +81,10 @@ async function createSaleAttempt(input: CreateSaleInput,markCommitStarted:()=>vo
     console.error(`[pos-api]   ❌ ROLLING BACK — reason: ${rollbackReason}`);
     try {
       await transaction.rollback();
+      if(err instanceof InvoiceAllocatorBusyError){
+        err.confirmRollback();
+        console.warn('[pos-api] allocator contention rolled back', {lockResult:err.lockResult});
+      }
       console.log(`[pos-api]   Rollback successful`);
     } catch (rbErr) {
       console.error(
