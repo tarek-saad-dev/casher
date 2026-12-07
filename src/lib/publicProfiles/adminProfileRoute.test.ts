@@ -60,6 +60,19 @@ describe('public profile admin route',()=>{
   expect(mocks.write).toHaveBeenCalledWith(expect.anything(),expect.anything(),{tenantId:auth.tenantId,branchId:1,empId:11},{userId:10,expectedRevision:2},command,new Set([9]));
   expect(mocks.publicCtx).toHaveBeenCalledWith({branchCode:'GLEEM',expectedTenantId:auth.tenantId,purpose:'public_discovery'});
  });
+ it('requires explicit review of the saved revision before publish, and handles empty profile feedback',async()=>{
+  for(const reviewed of [undefined,false,'true',1]){
+   expect((await PATCH(request('',{action:'publish',expectedRevision:1,reviewed}),ctx())).status).toBe(400);
+  }
+  expect(mocks.write).not.toHaveBeenCalled();
+  const command={action:'publish',expectedRevision:1,reviewed:true};
+  mocks.write.mockResolvedValueOnce({ok:false,code:'invalid',field:'emptyProfile'});
+  const invalid=await PATCH(request('',command),ctx());
+  expect(invalid.status).toBe(400);expect(await invalid.json()).toMatchObject({code:'INVALID_PROFILE',field:'emptyProfile'});
+  mocks.write.mockResolvedValueOnce({ok:true,revision:2,published:true});
+  expect((await PATCH(request('',command),ctx())).status).toBe(200);
+  expect(mocks.write).toHaveBeenLastCalledWith(expect.anything(),expect.anything(),{tenantId:auth.tenantId,branchId:1},{userId:10,expectedRevision:1},command,new Set());
+ });
  it('rejects unassigned barber and cross-site write',async()=>{
   mocks.query.mockResolvedValueOnce({recordset:[{ok:1}]}).mockResolvedValueOnce({recordset:[]});
   expect((await GET(request('?empId=11'),ctx())).status).toBe(404);
@@ -70,6 +83,8 @@ describe('public profile admin route',()=>{
 describe('command input',()=>{
  it('rejects unknown fields, coercion and publish without a revision',()=>{
   for(const body of [null,[],{action:'draft',expectedRevision:'0',profile:{}},{action:'publish',expectedRevision:0},{action:'publish',expectedRevision:1,profile:{}},{action:'draft',expectedRevision:0,profile:[]}])expect(parseAdminProfileCommand(body)).toBeNull();
+  expect(parseAdminProfileCommand({action:'publish',expectedRevision:1,reviewed:true})).toEqual({action:'publish',expectedRevision:1,reviewed:true});
+  expect(parseAdminProfileCommand({action:'unpublish',expectedRevision:2})).toEqual({action:'unpublish',expectedRevision:2});
   expect(parseProfileId('2147483648')).toBeNull();expect(parseProfileId('01')).toBeNull();expect(parseProfileId('19')).toBe(19);
  });
 });
