@@ -104,9 +104,22 @@ jobs:
                   });
                   await page.goto('http://127.0.0.1:5500/start?view='+mode,{waitUntil:'load'});
                   if(mode==='error'){
-                    await page.getByRole('alert').waitFor();
-                    assert.equal(await page.getByRole('link',{name:'متابعة',exact:true}).count(),0);
-                    fail=false;await page.getByRole('button',{name:'إعادة المحاولة'}).click();
+                    // Next's route announcer can also have role=alert. Wait for
+                    // the component's specific error and retry action before
+                    // changing the intercepted response from failure to success.
+                    const home=page.locator('main');
+                    const alert=home.getByRole('alert').filter({hasText:'تعذر تحميل مساحة العمل'});
+                    const retry=alert.getByRole('button',{name:'إعادة المحاولة',exact:true});
+                    await alert.waitFor({state:'visible'});
+                    await retry.waitFor({state:'visible'});
+                    assert.ok(requests>=1,'The failing onboarding request must have occurred');
+                    assert.equal(await home.getByRole('link',{name:'متابعة',exact:true}).count(),0);
+                    const beforeRetry=requests;
+                    fail=false;
+                    await retry.click();
+                    await home.getByRole('link',{name:'متابعة',exact:true}).waitFor({state:'visible'});
+                    assert.ok(requests>beforeRetry,'Retry must send a new onboarding request');
+                    assert.equal(await alert.count(),0,'Error must disappear after successful retry');
                   }
                   const expected=mode==='incomplete'?'/setup/services':mode==='closed'||mode==='stale'?'/setup/launch':mode==='restricted'?'/bookings':'/income/pos';
                   const action=page.getByRole('link',{name:'متابعة',exact:true});
