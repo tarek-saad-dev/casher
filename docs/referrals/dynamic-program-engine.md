@@ -55,6 +55,12 @@ create/list, stale-version races, immutable history, actor audit and foreign
 scope/program denial. No new service or workflow. Publication remains disabled
 until authoritative segment and transaction/reward integration are available.
 
+## Phase 6: administrative lifecycle contract
+Normalize SQL UUIDs to lowercase on both save and list to fix actual disposable
+SQL acceptance mismatch. Add pure approval/pause/resume/end transitions and
+UTC scheduling, optimistic revisions and immutable program version selection.
+No financial authorization. Persistence and administration integration follow.
+
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;
    preserve released 023/024/031 bytes. Use additive tenant-scoped versioned

@@ -18,14 +18,14 @@ export async function listReferralDrafts(tenantId:string){
     ORDER BY d.CreatedAtUtc DESC,d.ProgramId;
   `);
   return {hasMore:result.recordset.length>100,rows:result.recordset.slice(0,100).map(r=>({
-    programId:String(r.ProgramId),version:Number(r.Version),name:String(r.Name),
-    rules:parseDraftSave({programId:String(r.ProgramId),expectedVersion:1,name:r.Name,rules:JSON.parse(r.RulesJson)}).rules,
+    programId:String(r.ProgramId).toLowerCase(),version:Number(r.Version),name:String(r.Name),
+    rules:parseDraftSave({programId:String(r.ProgramId).toLowerCase(),expectedVersion:1,name:r.Name,rules:JSON.parse(r.RulesJson)}).rules,
     createdAtUtc:r.CreatedAtUtc,
   }))};
 }
 
 /** Draft scope validation is not proof of invoice eligibility. Recheck at publication and sale. */
-async function assertOwnedDraftScope(tx:Transaction,tenantId:string,draft:DraftSave){
+export async function assertOwnedDraftScope(tx:Transaction,tenantId:string,draft:DraftSave){
   for(const scope of [
     {ids:draft.rules.branchIds,table:'dbo.Location',column:'LegacyBranchId',predicate:"Status=N'active'"},
     {ids:draft.rules.serviceIds,table:'dbo.TblPro',column:'ProID',predicate:'ISNULL(isDeleted,0)=0 AND SPrice1>0'},
@@ -61,7 +61,7 @@ export async function listReferralDraftScope(tenantId:string){
 export async function saveReferralDraft(tenantId:string,actorId:number,input:DraftSave){
   if(!Number.isSafeInteger(actorId)||actorId<=0||actorId>2147483647)throw new DraftError('INVALID_ACTOR',403);
   const draft=parseDraftSave(input);
-  const programId=draft.programId??randomUUID();
+  const programId=draft.programId?.toLowerCase()??randomUUID();
   const tx=new sql.Transaction(await getPool());
   await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
   try{
