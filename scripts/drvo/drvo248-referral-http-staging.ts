@@ -111,7 +111,7 @@ async function main(): Promise<void> {
   let tenantCode: string | null = null;
   let app: ChildProcess | null = null;
   let smokeIds: number[] = [];
-  let smokeRequestIds: string[] = [];
+  const smokeRequestIds = new Set<string>();
   const smokeCashIds = new Set<string>();
   let testTenantId = '';
   let branchId = 0;
@@ -325,6 +325,13 @@ async function main(): Promise<void> {
     check(login.ok && cookie.startsWith('pos_session='),
       'synthetic owner successfully logged in with signed staff session');
 
+    // Record every generated key before dispatch, including a lost HTTP
+    // response or a failed assertion. Cleanup must not depend on HTTP success.
+    function rememberRequestId(){
+      const key=crypto.randomUUID();
+      smokeRequestIds.add(key);
+      return key;
+    }
     function salePayload(customerId: number, type: 'plain'|'first'|'reward',
       code?: string, voucherId?: number) {
       const rate = type==='first'?50:type==='reward'?20:0;
@@ -332,7 +339,7 @@ async function main(): Promise<void> {
         {sPrice:price,qty:1,bonus,discountPercent:0,discountValue:0},
       ],{discountPercent:rate});
       return {
-        requestId:crypto.randomUUID(),
+        requestId:rememberRequestId(),
         clientId: customerId,
         ...(code?{referralCode:code}:{}),
         ...(voucherId?{referralVoucherId:voucherId}:{}),
@@ -413,7 +420,6 @@ async function main(): Promise<void> {
       const id=Number(first.invID);
       check(Number.isSafeInteger(id) && id>0,'invoice ID persisted: '+label);
       smokeIds.push(id);
-      smokeRequestIds.push(payload.requestId);
       const beforeReplay=await invoiceEffects(id);
       check(Number(beforeReplay.InvoiceHeads)===1 &&
         Number(beforeReplay.RequestRows)===1 &&
@@ -450,6 +456,58 @@ async function main(): Promise<void> {
         Number(row.RequestRows)===1,'paid invoice/payment/key match from actual SQL: '+label);
       return id;
     }
+    type RaceOutcome={status:number;data:Record<string,unknown>};
+    async function concurrentSales(label:string,payloads:ReturnType<typeof salePayload>[]):Promise<RaceOutcome[]>{
+      // Never end the fixture while a peer HTTP request is still running.
+      // No retry here: acceptance continues to require the original 200/201
+      // or 201/409 pair, not eventual success after a repeated submission.
+      const started=Date.now();
+      const outcomes=await Promise.allSettled(payloads.map(async payload=>{
+        const r=await http('/api/sales',asJson('POST',payload,cookie));
+        const data=await r.json() as Record<string,unknown>;
+        return {status:r.status,data};
+      }));
+      const knownCodes=new Set([
+        'TREASURY_BUSY','IDEMPOTENCY_CONFLICT','IDEMPOTENCY_INCONSISTENT',
+        'IDEMPOTENCY_SCHEMA_UNAVAILABLE','REFERRAL_NOT_ELIGIBLE','REFERRAL_CHECKOUT_FAILED',
+        'REFERRAL_DISCOUNT_CONFLICT','NO_OPEN_SHIFT','NO_OPEN_BUSINESS_DAY',
+        'BRANCH_NOT_FOUND','BUSINESS_DAY_CLOSED','SHIFT_CLOSED','OPERATIONAL_WRITE_BUSY',
+      ]);
+      function safeCategory(data:Record<string,unknown>){
+        if(typeof data.code==='string'&&knownCodes.has(data.code))return data.code;
+        const msg=typeof data.error==='string'?data.error:'';
+        if(/deadlock|deadlocked|1205/i.test(msg))return 'SQL_DEADLOCK';
+        if(/timeout|timed out|ETIMEOUT|1222/i.test(msg))return 'SQL_OR_REQUEST_TIMEOUT';
+        if(msg.includes('الخزينة مشغولة'))return 'ALLOCATOR_BUSY_MESSAGE';
+        return msg?'OTHER_ERROR':'NONE';
+      }
+      console.log('CUT248_CONCURRENT_HTTP_OUTCOME',JSON.stringify({
+        label,durationMs:Date.now()-started,
+        outcomes:outcomes.map((result,index)=>result.status==='fulfilled'?{
+          index,status:result.value.status,category:safeCategory(result.value.data),
+          replayed:result.value.data.replayed===true,
+          validInvoiceId:Number.isSafeInteger(Number(result.value.data.invID))&&Number(result.value.data.invID)>0,
+        }:{index,status:'transport-or-response-error',
+          category:result.reason instanceof Error&&['TimeoutError','AbortError','SyntaxError'].includes(result.reason.name)?result.reason.name:'OTHER'}),
+      }));
+      // Independent SQL evidence is scoped to only these synthetic request
+      // keys. No response body, SQL text, cookie, fingerprint or customer data.
+      const q=pool.request().input('tenant',mssql.UniqueIdentifier,testTenantId)
+        .input('branch',mssql.Int,branchId);
+      const keys=[...new Set(payloads.map(x=>x.requestId))];
+      keys.forEach((key,index)=>q.input('k'+index,mssql.UniqueIdentifier,key));
+      const persisted=await q.query(`SELECT
+        COUNT(*) AS RequestRows,
+        ISNULL(SUM(CASE WHEN r.Status=N'COMMITTED' THEN 1 ELSE 0 END),0) AS Committed,
+        ISNULL(SUM(CASE WHEN r.Status=N'PENDING' THEN 1 ELSE 0 END),0) AS Pending,
+        COUNT(h.invID) AS OwnedInvoiceRows
+        FROM dbo.TblPosSaleRequest r
+        LEFT JOIN dbo.TblinvServHead h ON h.invID=r.InvID AND h.invType=r.InvType AND h.BranchID=@branch
+        WHERE r.TenantId=@tenant AND r.RequestID IN (${keys.map((_,i)=>'@k'+i).join(',')});`);
+      console.log('CUT248_CONCURRENT_SQL_OUTCOME',JSON.stringify({label,...persisted.recordset[0]}));
+      check(outcomes.every(x=>x.status==='fulfilled'),label+' both HTTP requests completed');
+      return outcomes.map(x=>(x as PromiseFulfilledResult<RaceOutcome>).value);
+    }
     const ownerSale=salePayload(referrer,'plain');
     const ownerInvoice=await postSale(ownerSale,'referrer first visit');
 
@@ -458,14 +516,7 @@ async function main(): Promise<void> {
     // cashier identities: both requests deliberately use the same staff actor.
     const race=salePayload(referrer,'plain');
     const beforeRace=await tenantClientSaleCount(referrer);
-    const racing=await Promise.all([
-      http('/api/sales',asJson('POST',race,cookie)),
-      http('/api/sales',asJson('POST',race,cookie)),
-    ]);
-    const raceOutcomes=await Promise.all(racing.map(async response=>({
-      status:response.status,
-      data:await response.json() as Record<string,unknown>,
-    })));
+    const raceOutcomes=await concurrentSales('same UUID',[race,race]);
     const statuses=raceOutcomes.map(o=>o.status).sort((a,b)=>a-b);
     check(statuses.length===2 && statuses[0]===200 && statuses[1]===201,
       'same UUID concurrent HTTP posts have one sale and one replay');
@@ -475,7 +526,6 @@ async function main(): Promise<void> {
       raceOutcomes.some(o=>o.status===200 && o.data.replayed===true),
       'parallel HTTP retries return exactly the original paid invoice identity');
     smokeIds.push(racedInvoice);
-    smokeRequestIds.push(race.requestId);
     const afterRace=await tenantClientSaleCount(referrer);
     check(afterRace===beforeRace+1,
       'two concurrent HTTP saves produce only one tenant-owned sale header');
@@ -501,7 +551,6 @@ async function main(): Promise<void> {
     // voucher code. No staging reward schema or reward write flag is enabled.
     const beforeStacking=await tenantClientSaleCount(referred);
     const stacked={...salePayload(referred,'first',code),cutClubVoucherCode:'CUT-'+'0'.repeat(40)};
-    smokeRequestIds.push(stacked.requestId);
     await requireStatus(await http('/api/sales',asJson('POST',stacked,cookie)),409,'reward voucher and referral cannot be combined');
     check(await tenantClientSaleCount(referred)===beforeStacking,'rejected stacked request creates no invoice');
     const rejectedRequest=await pool.request().input('tenant',mssql.UniqueIdentifier,testTenantId)
@@ -534,13 +583,7 @@ async function main(): Promise<void> {
     const competingA=salePayload(referredConcurrent,'first',code);
     const competingB=salePayload(referredConcurrent,'first',code);
     const beforeFirstRace=await tenantClientSaleCount(referredConcurrent);
-    const firstRace=await Promise.all([
-      http('/api/sales',asJson('POST',competingA,cookie)),
-      http('/api/sales',asJson('POST',competingB,cookie)),
-    ]);
-    const firstOutcomes=await Promise.all(firstRace.map(async response=>({
-      status:response.status,data:await response.json() as Record<string,unknown>,
-    })));
+    const firstOutcomes=await concurrentSales('distinct UUID first visit',[competingA,competingB]);
     const winnerIndices=firstOutcomes
       .map((o,index)=>o.status===201?index:-1).filter(index=>index>=0);
     const loserIndices=firstOutcomes
@@ -554,7 +597,6 @@ async function main(): Promise<void> {
     check(Number.isSafeInteger(raceReferralInvoice) && raceReferralInvoice>0,
       'winning first-visit race persisted one valid paid invoice');
     smokeIds.push(raceReferralInvoice);
-    smokeRequestIds.push(wonRequest.requestId);
     const afterFirstRace=await tenantClientSaleCount(referredConcurrent);
     check(afterFirstRace===beforeFirstRace+1,
       'losing distinct-UUID referral race did not create a second invoice');
@@ -682,6 +724,29 @@ async function main(): Promise<void> {
           (!testTenantId || String(owned.recordset[0].TenantId).toLowerCase()===testTenantId.toLowerCase()),
           'cleanup scoped to this run exact newly provisioned synthetic tenant');
         if(branchId>0){
+          // Capture exact persisted identities even if a concurrent request
+          // committed but the HTTP response or assertion did not succeed.
+          const ownedInvoices=await pool.request().input('tenant',mssql.UniqueIdentifier,testTenantId)
+            .input('branch',mssql.Int,branchId).query(`
+              SELECT h.invID FROM dbo.TblinvServHead h
+              WHERE h.BranchID=@branch AND h.invType=N'مبيعات'
+                AND EXISTS(SELECT 1 FROM dbo.Location l WHERE l.LegacyBranchId=h.BranchID AND l.TenantId=@tenant)
+                AND NOT EXISTS(SELECT 1 FROM dbo.Location l WHERE l.LegacyBranchId=h.BranchID AND l.TenantId<>@tenant)
+              UNION
+              SELECT r.InvID FROM dbo.TblPosSaleRequest r
+              WHERE r.TenantId=@tenant AND r.BranchID=@branch AND r.InvID IS NOT NULL;`);
+          for(const row of ownedInvoices.recordset){
+            const id=Number(row.invID);
+            check(Number.isSafeInteger(id)&&id>0,'valid synthetic persisted invoice identity');
+            if(!smokeIds.includes(id))smokeIds.push(id);
+          }
+          const ownedKeys=await pool.request().input('tenant',mssql.UniqueIdentifier,testTenantId)
+            .query('SELECT CONVERT(varchar(36),RequestID) AS RequestID FROM dbo.TblPosSaleRequest WHERE TenantId=@tenant;');
+          for(const row of ownedKeys.recordset){
+            const key=String(row.RequestID).toLowerCase();
+            check(/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(key),'valid synthetic persisted request identity');
+            smokeRequestIds.add(key);
+          }
           // Capture every remaining branch cash row, including non-sale
           // reversal/transfer rows, before deleting the ownership mapping.
           const captured=await pool.request().input('branch',mssql.Int,branchId)
@@ -696,7 +761,7 @@ async function main(): Promise<void> {
             smokeCashIds.add(id);
           }
         }
-        console.log('CUT248_CLEANUP_SCOPE',JSON.stringify({marker:MARKER,branchId,invoiceIds:smokeIds,cashRowCount:smokeCashIds.size,uuidCount:smokeRequestIds.length}));
+        console.log('CUT248_CLEANUP_SCOPE',JSON.stringify({marker:MARKER,branchId,invoiceIds:smokeIds,cashRowCount:smokeCashIds.size,uuidCount:smokeRequestIds.size}));
         const {purgeSmokeTenant}=await import('./smokeTenantPurge');
         await purgeSmokeTenant(pool,tenantCode);
       }
