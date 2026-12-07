@@ -5,7 +5,8 @@
  */
 import sql from 'mssql';
 import { DRVO_MIGRATIONS, assertDrvoMigrationManifestValid } from './migrations';
-import { checksumFile, isAcceptedChecksum } from './checksum';
+import { isAcceptedChecksum } from './checksum';
+import { PUBLIC_PROFILES_CANDIDATE, verifyPublicProfilesCandidate } from './pending-migrations/public-profiles';
 
 const prerequisites: Record<string, string[]> = {
   Tenant: ['TenantId','Status'],
@@ -15,11 +16,6 @@ const prerequisites: Record<string, string[]> = {
   QueueBookingSettings: ['BranchID','BookingEnabled'],
   TblEmp: ['TenantId','EmpID','EmpName','Job','isActive'],
   TblEmpBranchAssignment: ['EmpID','BranchID','IsActive','CanReceiveBookings','EffectiveFrom','EffectiveTo'],
-};
-const candidate: Record<string,string[]> = {
-  BranchPublicProfile: ['TenantId','BranchId','ProfileJson','Published','Revision','UpdatedAtUtc','UpdatedByUserId'],
-  BarberPublicProfile: ['TenantId','BranchId','EmpId','ProfileJson','Published','Revision','UpdatedAtUtc','UpdatedByUserId'],
-  PublicProfileRevisionAudit: ['AuditId','TenantId','BranchId','EmpId','Revision','ActorUserId','Action','OccurredAtUtc'],
 };
 type Column = { tableName:string; columnName:string };
 type IndexColumn = { tableName:string; indexName:string; columnName:string; ordinal:number };
@@ -58,8 +54,7 @@ async function main() {
       FROM sys.tables t JOIN sys.schemas s ON s.schema_id=t.schema_id
       JOIN sys.columns c ON c.object_id=t.object_id
       WHERE s.name=N'dbo' AND t.name IN
-        (N'Tenant',N'Location',N'TenantMembership',N'TblBranch',N'QueueBookingSettings',N'TblEmp',N'TblEmpBranchAssignment',
-         N'BranchPublicProfile',N'BarberPublicProfile',N'PublicProfileRevisionAudit')
+        (N'Tenant',N'Location',N'TenantMembership',N'TblBranch',N'QueueBookingSettings',N'TblEmp',N'TblEmpBranchAssignment')
     `)).recordset as Column[];
     const existing=new Set(columns.map(c=>c.tableName+'.'+c.columnName));
     for(const [table,names] of Object.entries(prerequisites))for(const name of names)if(!existing.has(table+'.'+name))blockers.push('prerequisite:'+table+'.'+name);
@@ -74,7 +69,8 @@ async function main() {
     `)).recordset as IndexColumn[];
     if(!hasKey(indexes,'Location',['TenantId','LegacyBranchId']))blockers.push('missing-location-composite-key');
     if(!hasKey(indexes,'TblEmp',['TenantId','EmpID']))blockers.push('missing-employee-composite-key');
-    for(const [table,names] of Object.entries(candidate))for(const name of names)if(!existing.has(table+'.'+name))blockers.push('candidate-column:'+table+'.'+name);
+    const schema = await verifyPublicProfilesCandidate(pool);
+    blockers.push(...schema.failures.map(f=>'candidate-'+f));
     const ledger=(await pool.request().query('SELECT MigrationId,MigrationKey,Checksum FROM dbo.DrvoSchemaMigration ORDER BY MigrationId')).recordset.map(r=>({id:Number(r.MigrationId),key:String(r.MigrationKey),checksum:String(r.Checksum).toLowerCase()}));
     if(!ledger.every(r=>Number.isSafeInteger(r.id)&&r.id>0&&/^[a-z0-9-]{1,64}$/.test(r.key)&&/^[a-f0-9]{64}$/.test(r.checksum)))throw new Error('Invalid ledger metadata');
     const defs=new Map(DRVO_MIGRATIONS.map(m=>[m.migrationId,m]));
@@ -86,8 +82,8 @@ async function main() {
       else if(!isAcceptedChecksum(def,row.checksum))blockers.push('checksum-mismatch:'+row.id);
     }
     for(const def of DRVO_MIGRATIONS)if(!applied.has(def.migrationId))blockers.push('not-applied:'+def.migrationId);
-    const digest=checksumFile('db/pending-drvo-migrations/public-profiles/schema.sql');
-    const registered=DRVO_MIGRATIONS.find(m=>m.migrationKey==='public-profiles'&&m.checksum===digest);
+    const digest=PUBLIC_PROFILES_CANDIDATE.checksum;
+    const registered=DRVO_MIGRATIONS.find(m=>m.migrationKey===PUBLIC_PROFILES_CANDIDATE.migrationKey&&m.checksum===digest);
     if(!registered)blockers.push('candidate-not-canonically-registered');
     else if(applied.get(registered.migrationId)?.checksum!==digest)blockers.push('candidate-not-exactly-applied');
     const lastId=Math.max(0,...ledger.map(r=>r.id),...DRVO_MIGRATIONS.map(m=>m.migrationId));
@@ -95,7 +91,7 @@ async function main() {
     console.log('PUBLIC_PROFILES_PREFLIGHT '+JSON.stringify({
       mode:'read-only',candidateChecksum:digest,registeredId:registered?.migrationId??null,
       prerequisiteCompatible:!blockers.some(b=>b.startsWith('prerequisite:')||b.startsWith('missing-')),
-      maxAppliedId:Math.max(0,...ledger.map(r=>r.id)),ready:false,
+      maxAppliedId:Math.max(0,...ledger.map(r=>r.id)),candidateSchemaCompatible:schema.ok,ready:false,
       blockers, note:'Diagnostic only: requires registered migration, schema verification and staging E2E before activation',
     }));
     console.log('PASS: metadata diagnostic completed; zero schema/business writes');
