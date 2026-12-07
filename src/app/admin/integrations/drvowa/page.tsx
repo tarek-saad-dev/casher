@@ -16,11 +16,11 @@ export default async function DrvowaIntegrationPage() {
   return (
     <main className="mx-auto w-full max-w-4xl space-y-6 p-4 sm:p-6">
       <div>
-        <p className="text-xs font-black text-sky-700">Integrations</p>
-        <h1 className="mt-1 text-3xl font-black tracking-tight text-slate-950">
+        <p className="text-xs font-black text-info">Integrations</p>
+        <h1 className="mt-1 text-3xl font-black tracking-tight text-foreground">
           DRVOWA
         </h1>
-        <p className="mt-2 text-sm leading-7 text-slate-500">
+        <p className="mt-2 text-sm leading-7 text-muted-foreground">
           اتصال ثنائي بين الـ ERP وموظف واتساب الذكي.
         </p>
       </div>
