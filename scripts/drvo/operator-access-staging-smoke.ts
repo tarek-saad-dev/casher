@@ -85,7 +85,20 @@ async function main(){
       }
       const after=await call('/api/tenant/billing','GET',target.cookie);
       assert.equal(after.status,200);
-      assert.deepEqual(await after.json(),target.initial,'Tenant billing unchanged after denied requests');
+      // The integrated billing API includes a per-request evaluation timestamp.
+      // Compare every other field, including access, revision, installed apps
+      // and requests; never ignore a commercial state change.
+      const { evaluatedAt: beforeAt, ...beforeState } = target.initial as Record<string, unknown>;
+      const { evaluatedAt: afterAt, ...afterState } = await after.json() as Record<string, unknown>;
+      if (beforeAt !== undefined || afterAt !== undefined) {
+        assert.equal(typeof beforeAt, 'string', 'Initial billing evaluation timestamp');
+        assert.equal(typeof afterAt, 'string', 'Final billing evaluation timestamp');
+        const beforeTime = Date.parse(beforeAt as string);
+        const afterTime = Date.parse(afterAt as string);
+        assert.ok(Number.isFinite(beforeTime) && Number.isFinite(afterTime) && afterTime >= beforeTime,
+          'Billing evaluation timestamps must be valid and chronological');
+      }
+      assert.deepEqual(afterState,beforeState,'Tenant billing unchanged after denied requests (excluding evaluation timestamp)');
     }
     console.log('PASS actual operator directory/detail/readiness/subscription anonymous and tenant-owner denial');
     console.log('PASS actual own/other synthetic tenant operator mutation denial and unchanged billing');
