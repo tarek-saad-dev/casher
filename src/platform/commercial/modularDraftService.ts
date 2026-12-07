@@ -99,7 +99,7 @@ export async function saveTenantModularDraft(args: {
     const selection = validateModularDraftSelection(pack, args);
     const catalogId = await findDraftCatalog(tx, catalogCodeForPack(pack), pack.packCode);
     const found = await new sql.Request(tx).input('tenantId',sql.UniqueIdentifier,args.tenantId)
-      .query(`SELECT DraftId, BillingCycle, BranchCount, Revision, UpdatedAt
+      .query(`SELECT DraftId, CatalogId, BillingCycle, BranchCount, Revision, UpdatedAt
         FROM dbo.TenantModularDraft WITH (UPDLOCK,HOLDLOCK)
         WHERE TenantId=@tenantId AND Status=N'draft';`);
     const current = found.recordset[0] as DraftRow | undefined;

@@ -156,7 +156,7 @@ export default function MonthlyBusinessReportPage() {
               <span className="text-sm text-muted-foreground">الشهر:</span>
               <div className="relative">
                 <select
-                  value={month}
+                  data-drvo-tour="report-period" value={month}
                   onChange={(e) => setMonth(parseInt(e.target.value))}
                   className="appearance-none bg-background border border-border rounded-lg px-4 py-2 pr-10 text-sm focus:outline-none focus:ring-2 focus:ring-primary min-w-[140px]"
                 >
@@ -191,7 +191,7 @@ export default function MonthlyBusinessReportPage() {
 
             {/* Update Button */}
             <button
-              onClick={handleUpdate}
+              data-drvo-tour="report-refresh" onClick={handleUpdate}
               disabled={loading}
               className="inline-flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >

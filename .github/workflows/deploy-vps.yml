@@ -38,6 +38,26 @@ jobs:
           ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
 
+      - name: Check VPS disk budget before syncing
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" 'bash -s' <<'BASH'
+          set -euo pipefail
+          for target in /home/casher/app /tmp /home/casher; do
+            available="$(df -Pk -- "$target" | awk 'NR==2 {print $4}')"
+            inodes="$(df -Pi -- "$target" | awk 'NR==2 {print $4}')"
+            [[ "$available" =~ ^[0-9]+$ && "$inodes" =~ ^[0-9]+$ ]] || exit 1
+            if (( available < 8388608 || inodes < 100000 )); then
+              echo "ERROR: Insufficient deploy headroom at $target (KiB=$available, inodes=$inodes). No sync performed." >&2
+              exit 1
+            fi
+            echo "Disk budget OK: $target ($available KiB, $inodes free inodes)"
+          done
+          BASH
+
       - name: Sync application to VPS
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -129,4 +149,15 @@ jobs:
             --max-time 30 \
             https://ops.cutsaloon.com/login > /dev/null
 
-          echo "Production health check: OK"
+          # Login can render even if SQL Server is unavailable.
+          # Do not follow redirects or accept a cached login page as readiness.
+          ready_status="$(curl --silent --show-error --max-time 15 \
+            --retry 3 --retry-delay 2 --retry-max-time 50 \
+            --output /dev/null --write-out '%{http_code}' \
+            https://ops.cutsaloon.com/api/health/ready)"
+          if [ "$ready_status" != "200" ]; then
+            echo "ERROR: Production readiness failed (HTTP $ready_status)." >&2
+            exit 1
+          fi
+
+          echo "Production health check: OK (login and database readiness)"

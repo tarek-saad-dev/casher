@@ -1,0 +1,161 @@
+name: Employee Recovery — Browser QA
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  components:
+    if: github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'fix/employee-portal-password-recovery-v1' || github.event.pull_request.head.ref == 'release/drvo-workspace-integrated-v1')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Refuse DB credentials and create runner-only fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in .env .env.local .env.production .env.production.local; do
+            test ! -e "$f" || exit 1
+          done
+          for k in DB_SERVER DB_DATABASE DB_PASSWORD CLOUD_DB_SERVER CLOUD_DB_NAME CLOUD_DB_PASSWORD; do
+            test -z "${!k:-}" || exit 1
+          done
+          # Replace only the runner's public /start page; never change auth gates,
+          # real setup routes, or checked-in application source.
+          cat > src/app/start/page.tsx <<'TSX'
+          import EmployeePortalAccountsPanel from '@/components/hr/EmployeePortalAccountsPanel';
+          export default function Fixture(){return <main dir="rtl" className="mx-auto max-w-6xl p-4"><EmployeePortalAccountsPanel/></main>;}
+          TSX
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - name: Install isolated Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/onboarding-browser" --no-audit --no-fund playwright@1.58.2
+          "$RUNNER_TEMP/onboarding-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Start loopback-only fixture
+        run: |
+          npm run start -- --hostname 127.0.0.1 --port 5500 > "$RUNNER_TEMP/onboarding-next.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/onboarding-next.pid"
+          for i in {1..60}; do
+            if curl --fail --silent --max-time 3 http://127.0.0.1:5500/start >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/onboarding-next.log"
+          exit 1
+      - name: Test employee reset confirmation, transient credential and error handling
+        shell: bash
+        run: |
+          mkdir -p component-evidence
+          export NODE_PATH="$RUNNER_TEMP/onboarding-browser/node_modules"
+          node <<'JS'
+          const {chromium}=require('playwright');
+          const assert=require('node:assert/strict');
+          (async()=>{
+            const browser=await chromium.launch({headless:true});
+            try{
+              for(const width of [390,1440])for(const theme of ['light','dark']){
+                const origin='http://127.0.0.1:5500';
+                const context=await browser.newContext({viewport:{width,height:900},locale:'ar-EG',colorScheme:theme,serviceWorkers:'block'});
+                try{
+                  await context.addCookies([{name:'theme-mode',value:theme,url:origin},{name:'theme-palette',value:'drvo',url:origin}]);
+                  await context.addInitScript(theme=>localStorage.setItem('drvo-theme-v2',JSON.stringify({mode:theme,palette:'drvo'})),theme);
+                  const page=await context.newPage();
+                  const rows=[
+                    {EmpID:41,EmpName:'موظف تجريبي أول',Job:'حلاق',LoginName:'fixture-first',IsEnabled:true},
+                    {EmpID:42,EmpName:'موظف تجريبي ثان',Job:'حلاق',LoginName:'fixture-second',IsEnabled:true},
+                    {EmpID:43,EmpName:'موظف غير مفعل',Job:'حلاق',LoginName:'fixture-disabled',IsEnabled:false},
+                    {EmpID:44,EmpName:'موظف جديد',Job:'حلاق',LoginName:null,IsEnabled:null},
+                  ];
+                  const fakePassword='fixture-only-not-a-secret';
+                  let requests=0,unexpected=0,fail=false,release;
+                  const pending=new Promise(resolve=>{release=resolve});
+                  await page.route('**/*',async route=>{
+                    const req=route.request(),url=new URL(req.url());
+                    if(url.origin!==origin)return route.abort();
+                    const json=(status,body)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(body)});
+                    if(url.pathname==='/api/admin/hr/employee-portal-accounts'&&req.method()==='GET')return json(200,{employees:rows});
+                    if(url.pathname==='/api/admin/hr/employee-portal-accounts/reset-password'&&req.method()==='POST'){
+                      requests++;
+                      const data=req.postDataJSON();
+                      assert.deepEqual(data,{empId:41,confirm:'RESET_EMPLOYEE_PASSWORD'});
+                      if(fail)return json(404,{error:'ACCOUNT_NOT_FOUND_OR_DISABLED'});
+                      await pending;
+                      return json(200,{ok:true,empId:41,temporaryPassword:fakePassword});
+                    }
+                    if(!['GET','HEAD','OPTIONS'].includes(req.method())){unexpected++;return route.abort();}
+                    if(url.pathname.startsWith('/api/'))return json(401,{});
+                    return route.continue();
+                  });
+                  await page.goto(origin+'/start',{waitUntil:'load'});
+                  const button=(name)=>page.getByRole('row').filter({hasText:name}).getByRole('button');
+                  const first=button('موظف تجريبي أول'),second=button('موظف تجريبي ثان');
+                  await first.waitFor();
+                  assert.equal(await button('موظف غير مفعل').isDisabled(),true);
+                  assert.equal(await button('موظف جديد').isDisabled(),true);
+                  assert.equal(await page.getByRole('button',{name:/توحيد الدخول/}).count(),0);
+                  page.once('dialog',dialog=>dialog.dismiss());
+                  await first.click();
+                  assert.equal(requests,0);
+                  page.once('dialog',dialog=>dialog.accept());
+                  await first.click();
+                  await page.getByRole('button',{name:'جاري التعيين...'}).waitFor();
+                  assert.equal(await second.isDisabled(),true);
+                  release();
+                  const issued=page.getByRole('region',{name:'كلمة المرور المؤقتة'});
+                  await issued.getByText(fakePassword,{exact:true}).waitFor();
+                  assert.equal(await issued.getByText('fixture-first',{exact:true}).count(),1);
+                  assert.equal(await second.isDisabled(),true);
+                  assert.equal(requests,1);
+                  const persisted=await page.evaluate(()=>JSON.stringify({...localStorage,...sessionStorage}));
+                  assert.ok(!persisted.includes(fakePassword));
+                  await issued.getByRole('button',{name:'تم التسليم وإغلاق العرض'}).click();
+                  await issued.waitFor({state:'detached'});
+                  assert.equal(await page.getByText(fakePassword,{exact:true}).count(),0);
+                  assert.equal(await second.isDisabled(),false);
+                  fail=true;
+                  page.once('dialog',dialog=>dialog.accept());
+                  await first.click();
+                  await page.getByText('الحساب غير موجود أو غير مفعّل',{exact:true}).waitFor();
+                  assert.equal(await issued.count(),0);
+                  assert.equal(requests,2);
+                  assert.equal(unexpected,0);
+                  await page.reload({waitUntil:'load'});
+                  await first.waitFor();
+                  assert.equal(await page.getByText(fakePassword,{exact:true}).count(),0);
+                  await page.waitForFunction(theme=>document.documentElement.dataset.themeMode===theme,theme);
+                  await page.evaluate(()=>document.fonts.ready);
+                  // Screenshots contain only fictional accounts, and never even the fake password.
+                  await page.screenshot({path:'component-evidence/'+theme+'-'+width+'.png'});
+                  console.log('PASS '+theme+' '+width+' employee reset confirm/cancel, disabled concurrent actions, transient credential, retry error and reload');
+                }finally{await context.close();}
+              }
+            }finally{await browser.close();}
+          })().catch(e=>{console.error(e);process.exitCode=1});
+          JS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: employee-recovery-browser-evidence
+          path: component-evidence/
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Stop fixture
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/onboarding-next.pid"; then
+            kill "$(cat "$RUNNER_TEMP/onboarding-next.pid")" || true
+          fi
