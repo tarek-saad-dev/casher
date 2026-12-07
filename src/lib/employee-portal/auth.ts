@@ -3,11 +3,12 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { cookies } from 'next/headers';
 import { getPool } from '@/lib/db';
 import { verifyPassword, hashPassword } from '@/lib/auth/passwordHash';
+import { EMPLOYEE_SESSION_TTL_SECONDS, employeeCredentialBinding, employeeCredentialCurrent } from './credentialBinding';
 
 const COOKIE = 'cut_employee_portal';
-const TTL_SECONDS = 8 * 60 * 60;
+const TTL_SECONDS = EMPLOYEE_SESSION_TTL_SECONDS;
 
-type Claims = { empId: number; tenantId: string; accountId: number; expires: number };
+type Claims = { empId: number; tenantId: string; accountId: number; expires: number; binding?: string };
 function secret(): string {
   const value = process.env.EMPLOYEE_PORTAL_SECRET || process.env.SESSION_SECRET;
   if (!value || (process.env.NODE_ENV === 'production' && value.length < 24)) {
@@ -19,7 +20,7 @@ function signature(data: string): string {
   return createHmac('sha256', secret()).update('employee-portal-v1:' + data).digest('base64url');
 }
 function parse(token?: string): Claims | null {
-  if (!token) return null;
+  if (!token || token.length > 4096) return null;
   const parts = token.split('.');
   if (parts.length !== 2) return null;
   const expected = Buffer.from(signature(parts[0]));
@@ -27,7 +28,7 @@ function parse(token?: string): Claims | null {
   if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) return null;
   try {
     const value = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8')) as Claims;
-    if (!Number.isSafeInteger(value.empId) || value.empId <= 0 ||
+    if (!value || typeof value !== 'object' || (value.binding !== undefined && (typeof value.binding !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(value.binding))) || !Number.isSafeInteger(value.empId) || value.empId <= 0 ||
       !Number.isSafeInteger(value.accountId) || value.accountId <= 0 ||
       typeof value.tenantId !== 'string' || !value.tenantId ||
       !Number.isSafeInteger(value.expires) || value.expires <= Math.floor(Date.now() / 1000)) return null;
@@ -56,10 +57,13 @@ export async function loginEmployee(loginName: string, password: string): Promis
     `);
     return false;
   }
-  await pool.request().input('accountId', record.ID).query(`
-    UPDATE dbo.TblEmployeePortalAccount SET FailedAttempts=0,LockedUntil=NULL WHERE ID=@accountId
+  const admitted = await pool.request().input('accountId', record.ID).input('tenantId', record.TenantId).input('hash', record.PasswordHash).query(`
+    UPDATE dbo.TblEmployeePortalAccount SET FailedAttempts=0,LockedUntil=NULL
+    WHERE ID=@accountId AND TenantId=@tenantId AND PasswordHash=@hash AND IsEnabled=1
+      AND (LockedUntil IS NULL OR LockedUntil <= SYSUTCDATETIME())
   `);
-  const claims: Claims = { empId: record.EmpID, accountId: record.ID, tenantId: record.TenantId, expires: Math.floor(Date.now() / 1000) + TTL_SECONDS };
+  if (admitted.rowsAffected[0] !== 1) return false;
+  const claims: Claims = { empId: record.EmpID, accountId: record.ID, tenantId: record.TenantId, expires: Math.floor(Date.now() / 1000) + TTL_SECONDS, binding: employeeCredentialBinding(secret(), record.ID, record.PasswordHash) };
   const data = Buffer.from(JSON.stringify(claims)).toString('base64url');
   (await cookies()).set(COOKIE, data + '.' + signature(data), {
     httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/',
@@ -73,11 +77,14 @@ export async function getEmployeePortalIdentity(): Promise<(Claims & { mustChang
   const pool = await getPool();
   const result = await pool.request()
     .input('accountId', claims.accountId).input('empId', claims.empId).input('tenantId', claims.tenantId)
-    .query(`SELECT a.ID, a.MustChangePassword, a.LoginName FROM dbo.TblEmployeePortalAccount a
+    .query(`SELECT a.ID, a.MustChangePassword, a.LoginName, a.PasswordHash, a.UpdatedAt FROM dbo.TblEmployeePortalAccount a
       INNER JOIN dbo.TblEmp e ON e.EmpID=a.EmpID
       WHERE a.ID=@accountId AND a.EmpID=@empId AND a.TenantId=@tenantId
         AND e.TenantId=@tenantId AND a.IsEnabled=1 AND e.isActive=1`);
-  return result.recordset.length ? { ...claims, mustChangePassword: Boolean(result.recordset[0].MustChangePassword), loginName: String(result.recordset[0].LoginName ?? '') } : null;
+  const row = result.recordset[0];
+  if (!row || !employeeCredentialCurrent({ ...claims, passwordHash: row.PasswordHash, updatedAt: row.UpdatedAt ?? null }, secret())) return null;
+  // Do not expose the credential binding or stored password hash to consumers.
+  return { empId: claims.empId, accountId: claims.accountId, tenantId: claims.tenantId, expires: claims.expires, mustChangePassword: Boolean(row.MustChangePassword), loginName: String(row.LoginName ?? '') };
 }
 export async function changeEmployeePassword(currentPassword: string, nextPassword: string): Promise<boolean> {
   const identity = await getEmployeePortalIdentity();
