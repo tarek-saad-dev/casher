@@ -134,7 +134,7 @@ export default function ReferralsPage(){
    <div role="group" aria-label="نوع الإحالات" className="flex flex-wrap gap-2">
      <Button type="button" variant={view==='campaign'?'default':'outline'} aria-pressed={view==='campaign'} onClick={()=>setView('campaign')}>إحالات الحملات والعروض</Button>
      <Button type="button" variant={view==='permanent'?'default':'outline'} aria-pressed={view==='permanent'} onClick={()=>setView('permanent')}>الإحالات الدائمة والمكافآت</Button>
-     <Button type="button" variant={view==='builder'?'default':'outline'} aria-pressed={view==='builder'} onClick={()=>setView('builder')}>تصميم البرامج (محاكاة)</Button>
+     <Button type="button" variant={view==='builder'?'default':'outline'} aria-pressed={view==='builder'} onClick={()=>setView('builder')}>تصميم البرامج والمسودات</Button>
    </div>
    {view==='campaign'?<CampaignReferrals/>:view==='permanent'?<PermanentReferralDashboard/>:<ReferralProgramBuilder/>}
  </div>;

@@ -1,12 +1,13 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
   assertReferralProgram, monthlyTierEntitlement, permanentReferralPreset, referralMonthKey,
   simulateReferralReward, type ReferralProgramVersion, type ReferralEvaluationFacts, type RewardUnit,
 } from '@/lib/referrals/programRules';
+import {parseDraftSave,type DraftRules} from '@/lib/referrals/programDraftContract';
 
 type TierDraft = { count: string; total: string };
 type Draft = {
@@ -55,8 +56,10 @@ const keys=(text:string)=>text.trim()?text.split(',').map(s=>s.trim()):[];
 const ids=(text:string)=>keys(text).map(integer);
 function utc(text:string):string|null {
   if(!text) return null;
-  if(!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(text)) throw Error('أدخل تاريخًا ووقتًا صالحين.');
-  return text+':00Z';
+  if(!/^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d{1,3})?)?$/.test(text)) throw Error('أدخل تاريخًا ووقتًا صالحين.');
+  const full=text.length===16?text+':00':text;
+  const dot=full.indexOf('.');
+  return (dot<0?full:full.slice(0,dot+1)+full.slice(dot+1).padEnd(3,'0'))+'Z';
 }
 function quantity(unit:RewardUnit,text:string) {
   return unit==='COINS'?integer(text):minor(text);
@@ -100,34 +103,136 @@ function calculate(d:Draft,s:Scenario) {
   return {outcome,period,discount:program.friendDiscountBps,prior};
 }
 
-/** All state is ephemeral, synthetic, and local. No fetch, persistence, or publication. */
+type SavedDraft={programId:string;version:number;name:string;rules:DraftRules};
+const endpoint='/api/admin/cut-club/referrals/programs';
+function readSaved(raw:unknown):SavedDraft{
+  if(!raw||typeof raw!=='object')throw Error('INVALID_RESPONSE');
+  const row=raw as Record<string,unknown>;
+  if(typeof row.programId!=='string'||typeof row.version!=='number'||!Number.isInteger(row.version)||row.version<1||row.version>10000)throw Error('INVALID_RESPONSE');
+  const validated=parseDraftSave({programId:row.programId,expectedVersion:Math.min(row.version,9999),name:row.name,rules:row.rules});
+  return {programId:row.programId,version:row.version,name:validated.name,rules:validated.rules};
+}
+function fromRules(r:DraftRules):Draft{
+  const display=(n:number)=>String(r.reward.unit==='COINS'?n:n/100);
+  return {...initialDraft(),priority:String(r.priority),start:r.startsAtUtc?.slice(0,-1)??'',end:r.endsAtUtc?.slice(0,-1)??'',
+    zone:r.timeZone,audience:r.inviteeAudience,inactiveDays:String(r.inactiveDays),referrerSegments:r.referrerSegments.join(','),
+    inviteeSegments:r.inviteeSegments.join(','),branches:r.branchIds.join(','),services:r.serviceIds.join(','),
+    minimum:String(r.minimumInvoiceMinor/100),discount:String(r.friendDiscountBps/100),
+    kind:r.reward.kind,unit:r.reward.unit,
+    ...(r.reward.kind==='MONTHLY_TIERS'?{tiers:r.reward.tiers.map(t=>({count:String(t.count),total:display(t.total)}))}:{amount:display(r.reward.amount)})};
+}
+/** Simulation is local; only explicit user actions call the draft-only API. */
 export default function ReferralProgramBuilder(){
   const [draft,setDraft]=useState<Draft>(initialDraft);
   const [scenario,setScenario]=useState<Scenario>(initialScenario);
   const [result,setResult]=useState<ReturnType<typeof calculate>|null>(null);
   const [error,setError]=useState('');
-  function change<K extends keyof Draft>(key:K,value:Draft[K]){setDraft(d=>({...d,[key]:value}));setResult(null);setError('');}
+  const [name,setName]=useState('');
+  const [selected,setSelected]=useState<SavedDraft|null>(null);
+  const [rows,setRows]=useState<SavedDraft[]|null>(null);
+  const [hasMore,setHasMore]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [notice,setNotice]=useState('');
+  const [blocked,setBlocked]=useState(false);
+  const [dirty,setDirty]=useState(false);
+  const [pendingSelection,setPendingSelection]=useState<SavedDraft|null|undefined>(undefined);
+  const lock=useRef(false);
+  function begin(){if(lock.current)return false;lock.current=true;setBusy(true);setNotice('');return true;}
+  function end(){lock.current=false;setBusy(false);}
+  function open(row:SavedDraft|null){
+    setSelected(row);setName(row?.name??'');setDraft(row?fromRules(row.rules):initialDraft());
+    setDirty(false);setBlocked(false);setPendingSelection(undefined);setResult(null);setError('');setNotice('');
+  }
+  function choose(row:SavedDraft|null){if(dirty||blocked)setPendingSelection(row);else open(row);}
+  async function load(){
+    if(!begin())return;
+    try{
+      const res=await fetch(endpoint,{cache:'no-store',credentials:'same-origin'});
+      const body=await res.json();
+      if(!res.ok||body.ok!==true){
+        setNotice(body.code==='DRAFTS_DISABLED'?'حفظ المسودات غير مفعّل حاليًا. المحاكاة متاحة.':'تعذر قراءة المسودات.');return;
+      }
+      if(!Array.isArray(body.rows)||body.rows.length>100||typeof body.hasMore!=='boolean')throw Error('INVALID_RESPONSE');
+      const list:SavedDraft[]=body.rows.map(readSaved);
+      if(new Set(list.map(r=>r.programId.toLowerCase())).size!==list.length)throw Error('INVALID_RESPONSE');
+      setRows(list);setHasMore(body.hasMore);
+      setNotice(blocked?'راجع القائمة واختر المسودة الصحيحة قبل متابعة الحفظ.':'تم تحميل المسودات.');
+    }catch{setNotice('تعذر قراءة المسودات. لم تتغير القواعد الحالية.');}
+    finally{end();}
+  }
+  async function save(){
+    if(blocked||!dirty||!begin())return;
+    let payload;
+    try{
+      const {tenantId: _tenant,programId: _id,version: _version,enabled: _enabled,...rules}=build(draft);
+      payload=parseDraftSave({programId:selected?.programId??null,expectedVersion:selected?.version??0,name,rules});
+    }catch{setNotice('راجع اسم البرنامج والقواعد والمكافآت قبل الحفظ.');end();return;}
+    try{
+      const res=await fetch(endpoint,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+      const body=await res.json();
+      if(!res.ok||body.ok!==true){
+        if(body.code==='VERSION_CONFLICT'||body.code==='DRAFT_NOT_FOUND'){
+          setBlocked(true);setNotice('الإصدار تغيّر. حمّل المسودات واختر أحدث إصدار بعد مراجعة تعديلاتك.');
+        }else if(['DRAFTS_DISABLED','INVALID_DRAFT','INVALID_ACTOR','INVALID_ORIGIN_OR_CONTENT','DRAFT_TOO_LARGE'].includes(body.code)){
+          setNotice(body.code==='DRAFTS_DISABLED'?'حفظ المسودات غير مفعّل حاليًا.':'لم يتم قبول المسودة.');
+        }else{setBlocked(true);setNotice('نتيجة الحفظ غير مؤكدة. حمّل المسودات وتحقق منها قبل أي محاولة أخرى.');}
+        return;
+      }
+      const saved=readSaved(body.draft);
+      if(saved.version!==payload.expectedVersion+1||
+        (payload.programId&&saved.programId.toLowerCase()!==payload.programId.toLowerCase())||
+        saved.name!==payload.name||JSON.stringify(saved.rules)!==JSON.stringify(payload.rules))throw Error('INVALID_RESPONSE');
+      setSelected(saved);setName(saved.name);setDirty(false);
+      setRows(old=>[saved,...(old??[]).filter(r=>r.programId.toLowerCase()!==saved.programId.toLowerCase())].slice(0,100));
+      setNotice('تم حفظ المسودة — الإصدار '+saved.version+'. لم يتم نشر البرنامج.');
+    }catch{setBlocked(true);setNotice('نتيجة الحفظ غير مؤكدة. حمّل المسودات وتحقق منها قبل أي محاولة أخرى.');}
+    finally{end();}
+  }
+  function change<K extends keyof Draft>(key:K,value:Draft[K]){setDraft(d=>({...d,[key]:value}));if(key!=='enabled')setDirty(true);setResult(null);setError('');}
   function fact<K extends keyof Scenario>(key:K,value:Scenario[K]){setScenario(s=>({...s,[key]:value}));setResult(null);setError('');}
   function preset(monthly:boolean){
     setDraft(monthly?initialDraft():{...initialDraft(),kind:'PER_REFERRAL',unit:'VOUCHER_BPS',priority:'0'});
-    setResult(null);setError('');
+    setDirty(true);setResult(null);setError('');
   }
   function run(){
     try{setResult(calculate(draft,scenario));setError('');}
     catch(e){setResult(null);setError(e instanceof Error&&/^[\u0600-\u06FF]/.test(e.message)?e.message:'راجع الفترة والنسب والشرائح والمستويات والقيم المدخلة. يجب أن تزيد المستويات والمكافآت بالترتيب.');}
   }
   const text=(label:string,key:Extract<keyof Draft,string>,type='text')=>
-    <Field label={label}><Input type={type} value={String(draft[key])} onChange={e=>change(key,e.target.value as never)}/></Field>;
+    <Field label={label}><Input type={type} step={type==='datetime-local'?0.001:undefined} value={String(draft[key])} onChange={e=>change(key,e.target.value as never)}/></Field>;
   const simText=(label:string,key:Extract<keyof Scenario,string>,type='text')=>
     <Field label={label}><Input type={type} value={String(scenario[key])} onChange={e=>fact(key,e.target.value as never)}/></Field>;
   return <section dir="rtl" className="space-y-5" aria-label="مصمم برامج الإحالات">
     <div className="rounded-xl border border-amber-500/40 bg-amber-500/5 p-4">
       <h2 className="text-lg font-bold">مصمم برامج الإحالات</h2>
-      <p className="mt-1 text-sm">محاكاة فقط — لا تحفظ القواعد ولا تنشرها ولا تصرف مكافآت. الأرقام ومعرّفات الفروع والخدمات هنا افتراضية.</p>
+      <p className="mt-1 text-sm">تصميم ومحاكاة وحفظ مسودات فقط — لا نشر أو صرف مكافآت. بيانات المحاكاة افتراضية، ومعرّفات النطاق لم تُعتمد بعد.</p>
       <div className="mt-3 flex flex-wrap gap-2">
-        <Button type="button" variant="outline" onClick={()=>preset(false)}>قالب 50% / 20%</Button>
-        <Button type="button" variant="outline" onClick={()=>preset(true)}>تحدي شهري 20 / 45 / 75</Button>
+        <Button type="button" disabled={busy||pendingSelection!==undefined} variant="outline" onClick={()=>preset(false)}>قالب 50% / 20%</Button>
+        <Button type="button" disabled={busy||pendingSelection!==undefined} variant="outline" onClick={()=>preset(true)}>تحدي شهري 20 / 45 / 75</Button>
       </div>
+    </div>
+    <fieldset disabled={busy||pendingSelection!==undefined} className="space-y-5 min-w-0">
+    <div className="space-y-3 rounded-xl border p-4">
+      <h3 className="font-semibold">البرامج المحفوظة</h3>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" variant="outline" onClick={load}>تحميل المسودات</Button>
+        <Button type="button" variant="outline" onClick={()=>choose(null)}>مسودة جديدة</Button>
+      </div>
+      {rows!==null&&<div className="space-y-2 max-h-60 overflow-auto">
+        {!rows.length&&<p className="text-sm text-muted-foreground">لا توجد مسودات محفوظة.</p>}
+        {rows.map(row=><div key={row.programId} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2">
+          <div className="min-w-0 break-words"><strong>{row.name}</strong> <span className="text-sm text-muted-foreground">الإصدار {row.version}</span></div>
+          <Button type="button" variant="outline" aria-label={'فتح '+row.name} onClick={()=>choose(row)}>فتح</Button>
+        </div>)}
+        {hasMore&&<p className="text-xs text-muted-foreground">تُعرض أحدث 100 مسودة فقط.</p>}
+      </div>}
+      <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+        <Field label="اسم البرنامج"><Input maxLength={120} value={name} onChange={e=>{setName(e.target.value);setDirty(true);}}/></Field>
+        <Button type="button" disabled={!dirty||blocked||(selected?.version??0)>=10000} onClick={save}>{selected?'حفظ إصدار جديد':'حفظ المسودة'}</Button>
+      </div>
+      <p className="text-xs text-muted-foreground">{selected?'الإصدار المفتوح: '+selected.version:'مسودة غير محفوظة'}{dirty?' — تعديلات غير محفوظة':''}</p>
+      {notice&&<p role="status" data-testid="draft-save-notice" className="text-sm">{notice}</p>}
+      {blocked&&<p className="text-sm text-muted-foreground">الحفظ متوقف لحين مراجعة المسودات. فتح مسودة أخرى يستبدل التعديلات الحالية.</p>}
     </div>
     <div className="grid gap-4 xl:grid-cols-2">
       <div className="space-y-4 rounded-xl border p-4">
@@ -152,7 +257,7 @@ export default function ReferralProgramBuilder(){
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="طريقة المكافأة"><select className={selectClass} value={draft.kind} onChange={e=>{
             const kind=e.target.value as Draft['kind'];
-            setDraft(d=>({...d,kind,unit:kind==='MONTHLY_TIERS'&&d.unit==='VOUCHER_BPS'?'CREDIT_MINOR':d.unit}));setResult(null);setError('');
+            setDraft(d=>({...d,kind,unit:kind==='MONTHLY_TIERS'&&d.unit==='VOUCHER_BPS'?'CREDIT_MINOR':d.unit}));setDirty(true);setResult(null);setError('');
           }}><option value="PER_REFERRAL">لكل إحالة</option><option value="MONTHLY_TIERS">تراكمي خلال الشهر</option></select></Field>
           <Field label="نوع المكافأة"><select className={selectClass} value={draft.unit} onChange={e=>change('unit',e.target.value as RewardUnit)}>
             <option value="CREDIT_MINOR">رصيد بالجنيه</option><option value="COINS">نقاط</option>{draft.kind==='PER_REFERRAL'&&<option value="VOUCHER_BPS">قسيمة خصم %</option>}
@@ -198,5 +303,7 @@ export default function ReferralProgramBuilder(){
         </div>}
       </div>
     </div>
+    </fieldset>
+    {pendingSelection!==undefined&&<div role="alert" className="space-y-2 rounded-lg border p-3"><p>فتح المسودة المطلوبة يستبدل تعديلاتك غير المحفوظة. هل تريد المتابعة؟</p><div className="flex gap-2"><Button type="button" variant="outline" onClick={()=>open(pendingSelection)}>استبدال التعديلات</Button><Button type="button" onClick={()=>setPendingSelection(undefined)}>إلغاء</Button></div></div>}
   </section>;
 }

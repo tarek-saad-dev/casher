@@ -37,6 +37,14 @@ selected by live checkout. Scope IDs are draft input only, not authoritative
 eligibility. No publish endpoint or live UI binding yet; isolated SQL and API
 acceptance must pass before any release. Existing migrations are immutable.
 
+## Phase 4: explicit draft management UI
+The builder now supports named draft creation, bounded list, opening saved rules,
+and saving a new revision with the exact expected version. It does not fetch
+until requested and never posts during simulation. Unsaved replacement requires
+confirmation. Uncertain or conflicting saves block retry until the operator
+reviews/reloads the saved draft. Scope selection remains synthetic/free text.
+No publication or payment integration. Time inputs preserve sub-minute UTC values.
+
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;
    preserve released 023/024/031 bytes. Use additive tenant-scoped versioned
