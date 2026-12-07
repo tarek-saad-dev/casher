@@ -6,6 +6,7 @@ const f=vi.hoisted(()=>({
   cookie:undefined as string|undefined,
   row:null as null|{ID:number;EmpID:number;TenantId:string;PasswordHash:string;LockedUntil:Date|null;MustChangePassword:boolean;LoginName:string;UpdatedAt:Date|null;CreatedAt:Date;IsEnabled:boolean},
   race:false,
+  resetAfterIdentityRead:undefined as string|undefined,
 }));
 vi.mock('server-only',()=>({}));
 vi.mock('next/headers',()=>({cookies:async()=>({
@@ -20,7 +21,16 @@ vi.mock('@/lib/db',()=>({getPool:async()=>({request:()=>{
       const row=f.row;
       const scope=!!row&&row.ID===p.accountId&&row.TenantId===p.tenantId&&row.IsEnabled;
       if(sql.includes('SELECT a.ID, a.EmpID'))return {recordset:row?.IsEnabled&&row.LoginName===p.login?[{...row}]:[]};
-      if(sql.includes('SELECT a.ID, a.MustChangePassword'))return {recordset:scope&&row!.EmpID===p.empId?[{...row}]:[]};
+      if(sql.includes('SELECT a.ID, a.MustChangePassword')){
+        const recordset=scope&&row!.EmpID===p.empId?[{...row}]:[];
+        if(recordset.length&&f.resetAfterIdentityRead){
+          row!.PasswordHash=f.resetAfterIdentityRead;
+          row!.MustChangePassword=true;
+          row!.UpdatedAt=new Date();
+          f.resetAfterIdentityRead=undefined;
+        }
+        return {recordset};
+      }
       if(sql.includes('SELECT PasswordHash FROM'))return {recordset:scope&&row!.EmpID===p.empId?[{PasswordHash:row!.PasswordHash}]:[]};
       if(sql.includes('SET FailedAttempts=0,LockedUntil=NULL')){
         if(f.race){f.race=false;row!.PasswordHash='changed-during-login';}
@@ -44,7 +54,7 @@ const initial='fixture-initial-password';
 const next='fixture-replacement-password';
 beforeEach(async()=>{
   vi.stubEnv('EMPLOYEE_PORTAL_SECRET',secret);
-  f.cookie=undefined;f.race=false;
+  f.cookie=undefined;f.race=false;f.resetAfterIdentityRead=undefined;
   f.row={ID:2,EmpID:42,TenantId:tenant,PasswordHash:await hashPassword(initial),LockedUntil:null,MustChangePassword:true,LoginName:'fixture-employee',UpdatedAt:null,CreatedAt:new Date(Date.now()-60000),IsEnabled:true};
 });
 afterEach(()=>vi.unstubAllEnvs());
@@ -76,6 +86,15 @@ describe('actual employee session functions over isolated cookie and SQL fixture
     f.race=true;
     expect(await loginEmployee('fixture-employee',initial)).toBe(false);
     expect(f.cookie).toBeUndefined();
+  });
+  it.each([initial,next])('rejects password change if admin reset races after session admission (credential %s)',async(currentPassword)=>{
+    expect(await loginEmployee('fixture-employee',initial)).toBe(true);
+    const resetHash=await hashPassword(next);
+    f.resetAfterIdentityRead=resetHash;
+    expect(await changeEmployeePassword(currentPassword,'fixture-third-password')).toBe(false);
+    expect(f.row!.PasswordHash).toBe(resetHash);
+    expect(f.row!.MustChangePassword).toBe(true);
+    expect(await getEmployeePortalIdentity()).toBeNull();
   });
   it('retains an untouched legacy signed cookie with null UpdatedAt but rejects it following reset',async()=>{
     const payload={accountId:2,empId:42,tenantId:tenant,expires:Math.floor(Date.now()/1000)+EMPLOYEE_SESSION_TTL_SECONDS};
