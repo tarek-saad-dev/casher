@@ -323,7 +323,7 @@ export async function switchActiveBranch(args: {
   // Reissue session cookie with new active branch; preserve identity + version.
   // Never touch TblUserBranchAccess.IsDefault.
   try {
-    await createSession({
+    const nextUser: SessionUser = {
       UserID: sessionUser.UserID,
       UserName: sessionUser.UserName,
       UserLevel: sessionUser.UserLevel,
@@ -332,7 +332,16 @@ export async function switchActiveBranch(args: {
       BranchSessionVersion: BRANCH_SESSION_VERSION,
       TenantId: tenantId,
       MembershipId: membershipId,
-    });
+    };
+    // Preserve the original proof, never promote a bound session to a new epoch
+    // or turn it into an unbound legacy cookie on branch switch.
+    if (verified.payload?.CredentialEpoch !== undefined) {
+      if (verified.payload.UserID !== sessionUser.UserID || verified.payload.TenantId !== tenantId ||
+          verified.payload.MembershipId !== membershipId) throw new Error('SESSION_IDENTITY_CHANGED');
+      await createSession(nextUser, { epoch: verified.payload.CredentialEpoch, issuedAt: verified.payload.iat });
+    } else {
+      await createSession(nextUser);
+    }
   } catch {
     await auditSwitch({
       user: sessionUser,

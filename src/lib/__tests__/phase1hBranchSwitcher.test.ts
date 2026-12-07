@@ -243,7 +243,7 @@ describe('Phase 1H — resolvePostSwitchNavigationPath', () => {
 // switchActiveBranch — mocked session + repository + access + audit
 // ────────────────────────────────────────────────────────────────
 function mockSwitchDeps(opts: {
-  verified?: { ok: true } | { ok: false; reason: string };
+  verified?: { ok: true; payload?: Record<string, unknown> } | { ok: false; reason: string };
   session?: Record<string, unknown> | null;
   userStatus?: { exists: boolean; isDeleted: boolean; userName: string | null; userLevel: string | null };
   branchesById?: Record<number, ReturnType<typeof branchRecord> | null>;
@@ -322,6 +322,26 @@ describe('Phase 1H — switchActiveBranch (mocked session/DB, no live cookie API
     expect(auditWrite).toHaveBeenCalledWith(
       expect.objectContaining({ actionType: 'BRANCH_SESSION_SWITCH', executionStatus: 'success' }),
     );
+  });
+
+  it('preserves the authenticated epoch and issue time for a bound cookie', async () => {
+    const { createSession } = mockSwitchDeps({
+      verified: { ok: true, payload: { ...sessionUser(), CredentialEpoch: 3, iat: 12345 } },
+      branchesById: { 2: branchRecord({ branchId: 2, branchCode: 'BR2' }) },
+    });
+    const { switchActiveBranch } = await import('@/lib/branch/switchBranch');
+    expect(await switchActiveBranch({ branchId: 2 })).toMatchObject({ ok: true, changed: true });
+    expect(createSession).toHaveBeenCalledWith(expect.objectContaining({ ActiveBranchID: 2 }), { epoch: 3, issuedAt: 12345 });
+  });
+
+  it('does not renew a bound cookie if its authenticated identity differs', async () => {
+    const { createSession } = mockSwitchDeps({
+      verified: { ok: true, payload: { ...sessionUser({ UserID: 11 }), CredentialEpoch: 3, iat: 12345 } },
+      branchesById: { 2: branchRecord({ branchId: 2, branchCode: 'BR2' }) },
+    });
+    const { switchActiveBranch } = await import('@/lib/branch/switchBranch');
+    expect(await switchActiveBranch({ branchId: 2 })).toMatchObject({ ok: false, code: 'SESSION_INVALID' });
+    expect(createSession).not.toHaveBeenCalled();
   });
 
   it('denies the switch when CanOperate=false, never reissues the cookie, and audits the denial', async () => {

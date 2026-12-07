@@ -7,6 +7,8 @@
 
 import { cookies } from 'next/headers';
 import crypto from 'crypto';
+import { decideStaffEpoch, MAX_STAFF_EPOCH, type StaffEpochRead } from './auth/staffSessionEpoch';
+import { readStaffEpoch } from './auth/staffEpochRepository';
 import {
   BRANCH_SESSION_VERSION,
   type SessionPayload,
@@ -22,6 +24,27 @@ export class SessionConfigError extends Error {
     super(message);
     this.name = 'SessionConfigError';
   }
+}
+
+/** Transient authoritative-store failure must not be interpreted as a revoked cookie. */
+export class SessionEpochUnavailableError extends Error {
+  constructor() { super('SESSION_EPOCH_UNAVAILABLE'); this.name = 'SessionEpochUnavailableError'; }
+}
+
+function validCredentialEpoch(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= MAX_STAFF_EPOCH;
+}
+
+async function loadCredentialEpoch(userId: number): Promise<StaffEpochRead> {
+  try {
+    // Pre-rollout cookies never load the DB module for this additional check.
+    const { getPool } = await import('./db');
+    return await readStaffEpoch(await getPool(), userId);
+  } catch { return { kind: 'unavailable' }; }
+}
+
+function assertEpochAvailable(read: StaffEpochRead) {
+  if (read.kind === 'unavailable') throw new SessionEpochUnavailableError();
 }
 
 function resolveSessionSecret(env: NodeJS.ProcessEnv = process.env): string {
@@ -75,7 +98,7 @@ export function encodeSessionPayload(
 
 export type DecodeSessionResult =
   | { ok: true; payload: SessionPayload }
-  | { ok: false; reason: 'invalid' | 'tampered' | 'expired' | 'legacy' | 'unsupported_version' };
+  | { ok: false; reason: 'invalid' | 'tampered' | 'expired' | 'legacy' | 'unsupported_version' | 'revoked' };
 
 export function decodeSessionToken(
   token: string,
@@ -108,6 +131,10 @@ export function decodeSessionToken(
   if (issuedAt > nowSec + 120 || issuedAt < 0) return { ok: false, reason: 'invalid' };
   if (nowSec - issuedAt > maxAgeSec) return { ok: false, reason: 'expired' };
 
+  if (raw.CredentialEpoch !== undefined && !validCredentialEpoch(raw.CredentialEpoch)) {
+    return { ok: false, reason: 'invalid' };
+  }
+
   const hasBranchClaim =
     typeof raw.ActiveBranchID === 'number' &&
     typeof raw.ActiveBranchCode === 'string' &&
@@ -138,6 +165,7 @@ export function decodeSessionToken(
       ActiveBranchCode: String(raw.ActiveBranchCode),
       BranchSessionVersion: BRANCH_SESSION_VERSION,
       iat: raw.iat as number,
+      ...(validCredentialEpoch(raw.CredentialEpoch) ? { CredentialEpoch: raw.CredentialEpoch } : {}),
       TenantId: raw.TenantId,
       MembershipId: raw.MembershipId,
     },
@@ -157,14 +185,22 @@ export async function readSessionCookie(): Promise<string | null> {
 export async function verifySessionCookie(): Promise<DecodeSessionResult | { ok: false; reason: 'missing' }> {
   const token = await readSessionCookie();
   if (!token) return { ok: false, reason: 'missing' };
-  return decodeSessionToken(token);
+  const decoded = decodeSessionToken(token);
+  if (!decoded.ok || decoded.payload.CredentialEpoch === undefined) return decoded;
+  const payload = decoded.payload;
+  const current = await loadCredentialEpoch(payload.UserID);
+  assertEpochAvailable(current);
+  const decision = decideStaffEpoch({ userId: payload.UserID, issuedAt: payload.iat, epoch: payload.CredentialEpoch }, current, {
+    nowSec: Math.floor(Date.now() / 1000), legacyUntilSec: 0,
+  });
+  return decision.ok ? decoded : { ok: false, reason: 'revoked' };
 }
 
 /**
  * Create / overwrite the session cookie.
  * Call only from Route Handlers or Server Actions.
  */
-export async function createSession(user: SessionUser): Promise<void> {
+export async function createSession(user: SessionUser, credential?: { epoch: number; issuedAt: number }): Promise<void> {
   if (
     user.ActiveBranchID == null ||
     !user.ActiveBranchCode ||
@@ -175,6 +211,21 @@ export async function createSession(user: SessionUser): Promise<void> {
   if (!user.TenantId || !user.MembershipId) {
     throw new Error('createSession requires an authoritative tenant binding (DRVO-013)');
   }
+  const now = Math.floor(Date.now() / 1000);
+  // Only an already-authorized server caller may supply a credential proof.
+  // No active login/signup caller supplies one yet. Never mint a newer epoch
+  // by silently reading the current DB value during branch renewal.
+  if (credential !== undefined) {
+    if (!validCredentialEpoch(credential.epoch) || !Number.isSafeInteger(credential.issuedAt) ||
+        credential.issuedAt < 0 || credential.issuedAt > now + 120 || now - credential.issuedAt >= MAX_AGE) {
+      throw new Error('SESSION_CREDENTIAL_PROOF_INVALID');
+    }
+    const current = await loadCredentialEpoch(user.UserID);
+    assertEpochAvailable(current);
+    if (!decideStaffEpoch({ userId: user.UserID, issuedAt: credential.issuedAt, epoch: credential.epoch }, current, {
+      nowSec: now, legacyUntilSec: 0,
+    }).ok) throw new Error('SESSION_CREDENTIAL_REVOKED');
+  }
   const payload: SessionPayload = {
     UserID: user.UserID,
     UserName: user.UserName,
@@ -182,26 +233,33 @@ export async function createSession(user: SessionUser): Promise<void> {
     ActiveBranchID: user.ActiveBranchID,
     ActiveBranchCode: user.ActiveBranchCode,
     BranchSessionVersion: BRANCH_SESSION_VERSION,
-    iat: Math.floor(Date.now() / 1000),
+    iat: credential?.issuedAt ?? now,
+    ...(credential ? { CredentialEpoch: credential.epoch } : {}),
     TenantId: user.TenantId,
     MembershipId: user.MembershipId,
   };
   const token = encodeSessionPayload(payload);
-  await setSessionCookie(token);
+  if (credential) {
+    const remaining = MAX_AGE - Math.max(0, Math.floor(Date.now() / 1000) - credential.issuedAt);
+    if (remaining <= 0) throw new Error('SESSION_CREDENTIAL_PROOF_EXPIRED');
+    await setSessionCookie(token, remaining);
+  } else {
+    await setSessionCookie(token);
+  }
 }
 
 /**
  * Set the session cookie value.
  * Call only from Route Handlers or Server Actions.
  */
-export async function setSessionCookie(token: string): Promise<void> {
+export async function setSessionCookie(token: string, maxAge = MAX_AGE): Promise<void> {
   const jar = await cookies();
   jar.set(COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: 'lax',
     secure: resolveSessionCookieSecure(),
     path: '/',
-    maxAge: MAX_AGE,
+    maxAge,
   });
 }
 
