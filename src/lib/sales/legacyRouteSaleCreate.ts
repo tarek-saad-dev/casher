@@ -1,4 +1,8 @@
 import 'server-only';
+import {InvoiceAllocatorBusyError,retrySqlDeadlock} from '@/lib/sales/sqlDeadlockRetry';
+import { stageVoucherOnNewSale } from '@/lib/cut-club/stagingInvoiceClaim';
+import { reserveSaleRequest, completeSaleRequest, type SaleIdempotencyIntent } from '@/lib/sales/saleRequestIdempotency.service';
+import { preparePosReferral, finalizePosReferral, type PosReferralSaleFields } from '@/lib/referrals/posReferralTransaction';
 import { requireStagingZeroPayment, assertNoZeroInvoiceCash } from '@/lib/campaigns/december-exam/stagingZeroPayment';
 import { quoteDecemberInTransaction, persistDecemberRedemption, DecemberCheckoutError, type DecemberClaim } from '@/lib/campaigns/december-exam/stagingCheckout';
 import { confirmStagingDecemberReferral } from '@/lib/campaigns/december-exam/stagingInvoiceReferral';
@@ -36,7 +40,8 @@ type LegacySaleCreateItemInput = {
   notes: string;
 };
 
-type LegacySaleCreateTransactionInput = {
+type LegacySaleCreateTransactionInput = PosReferralSaleFields & {
+  cutClubVoucherCode?: unknown;
   items: LegacySaleCreateItemInput[];
   clientId: number | null;
   notes: string;
@@ -63,7 +68,8 @@ type LegacySaleCreateTransactionResult = {
   targetRecalcScopes: TargetRecalcScope[];
 };
 
-async function executeInRouteSaleCreateTransaction(
+/** Internal transaction executor also used by guarded rollback-only staging acceptance. */
+export async function executeInRouteSaleCreateTransaction(
   transaction: Transaction,
   input: LegacySaleCreateTransactionInput,
 ): Promise<LegacySaleCreateTransactionResult> {
@@ -100,6 +106,12 @@ async function executeInRouteSaleCreateTransaction(
     requireShift: true,
   });
 
+  const hasCutClubVoucher=input.cutClubVoucherCode!==undefined&&input.cutClubVoucherCode!==null&&input.cutClubVoucherCode!=='';
+  // Reject stacking at both authoritative writers, even if called without HTTP.
+  if(hasCutClubVoucher&&(input.decemberClaim||input.referralCode!=null||input.referralVoucherId!=null||
+    input.notes2?.includes('[groomPackage]')||computed.headerDiscountPercent!==0||computed.headerDiscountValue!==0))
+    throw Error('CUT_CLUB_VOUCHER_DISCOUNT_CONFLICT');
+  const referral = hasCutClubVoucher ? null : await preparePosReferral(transaction, input);
   const decemberQuote = input.decemberClaim ? await quoteDecemberInTransaction(transaction, {
     tenantId: input.decemberClaim.tenantId, branchId, clientId, items,
   }) : null;
@@ -360,12 +372,24 @@ async function executeInRouteSaleCreateTransaction(
 
   if (decemberZero) await assertNoZeroInvoiceCash(transaction, newInvID);
   if (decemberQuote) await persistDecemberRedemption(transaction, decemberQuote, newInvID);
-  await confirmStagingDecemberReferral(transaction, { invoiceId: newInvID, clientId, branchId });
+  const voucherClaimed = await stageVoucherOnNewSale(transaction, {
+    trustedTenantId: input.tenantId??'',
+    trustedBranchId: branchId,
+    trustedClientId: clientId,
+    invoiceId: newInvID,
+    voucherCode: input.cutClubVoucherCode,
+  });
+  // Voucher invoices do not generate an automatic referral in either program.
+  if(!voucherClaimed){
+    await confirmStagingDecemberReferral(transaction, { invoiceId: newInvID, clientId, branchId });
+    await finalizePosReferral(transaction, referral, { invID: newInvID, invType, expectedGrandTotal: grandTotal });
+  }
   return { invID: newInvID, invType, targetRecalcScopes };
 }
 
 export type LegacyRouteSaleCreateInput = LegacySaleCreateTransactionInput & {
   branchName: string;
+  idempotency?: SaleIdempotencyIntent | null;
 };
 
 /**
@@ -374,7 +398,11 @@ export type LegacyRouteSaleCreateInput = LegacySaleCreateTransactionInput & {
  */
 export async function createSaleLegacyFromRoute(
   input: LegacyRouteSaleCreateInput,
-): Promise<{ invID: number; invType: string }> {
+): Promise<{ invID: number; invType: string; replayed?: true }> {
+  return retrySqlDeadlock(markCommitStarted=>createSaleAttempt(input,markCommitStarted),{enabled:!!input.idempotency,retryAllocatorBusy:true});
+}
+
+async function createSaleAttempt(input: LegacyRouteSaleCreateInput,markCommitStarted:()=>void) {
   const db = await getPool();
   const transaction = new sql.Transaction(db);
   await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
@@ -383,10 +411,18 @@ export async function createSaleLegacyFromRoute(
   const { branchName, ...txInput } = input;
 
   try {
+    const reservation = await reserveSaleRequest(transaction, input.idempotency ?? null);
+    if (reservation?.kind === 'replay') {
+      markCommitStarted();
+    await transaction.commit();
+      return reservation.result;
+    }
     const { invID, invType, targetRecalcScopes } = await executeInRouteSaleCreateTransaction(
       transaction,
       txInput,
     );
+    await completeSaleRequest(transaction, reservation, { invID, invType });
+    markCommitStarted();
     await transaction.commit();
     console.log(`[pos-api]   ✅ COMMITTED — invID=${invID}, invType=${invType} [legacy route]`);
 
@@ -410,6 +446,10 @@ export async function createSaleLegacyFromRoute(
     console.error(`[pos-api]   ❌ ROLLING BACK [legacy route] — reason: ${rollbackReason}`);
     try {
       await transaction.rollback();
+      if(err instanceof InvoiceAllocatorBusyError){
+        err.confirmRollback();
+        console.warn('[pos-api] allocator contention rolled back', {lockResult:err.lockResult});
+      }
     } catch (rbErr) {
       console.error(
         `[pos-api]   Rollback also failed: ${rbErr instanceof Error ? rbErr.message : rbErr}`,

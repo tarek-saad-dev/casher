@@ -1,4 +1,6 @@
 import 'server-only';
+import { stageVoucherOnNewSale } from '@/lib/cut-club/stagingInvoiceClaim';
+import { preparePosReferral, finalizePosReferral, type PosReferralSaleFields } from '@/lib/referrals/posReferralTransaction';
 import { requireStagingZeroPayment, assertNoZeroInvoiceCash } from '@/lib/campaigns/december-exam/stagingZeroPayment';
 import { quoteDecemberInTransaction, persistDecemberRedemption, DecemberCheckoutError, type DecemberClaim } from '@/lib/campaigns/december-exam/stagingCheckout';
 import { confirmStagingDecemberReferral } from '@/lib/campaigns/december-exam/stagingInvoiceReferral';
@@ -26,7 +28,8 @@ export type LegacySaleCreateItemInput = {
   notes: string;
 };
 
-export type LegacySaleCreateTransactionInput = {
+export type LegacySaleCreateTransactionInput = PosReferralSaleFields & {
+  cutClubVoucherCode?: unknown;
   items: LegacySaleCreateItemInput[];
   clientId: number | null;
   notes: string;
@@ -92,6 +95,12 @@ export async function executeLegacySaleCreateTransaction(
     requireShift: true,
   });
 
+  const hasCutClubVoucher=input.cutClubVoucherCode!==undefined&&input.cutClubVoucherCode!==null&&input.cutClubVoucherCode!=='';
+  // Reject stacking at both authoritative writers, even if called without HTTP.
+  if(hasCutClubVoucher&&(input.decemberClaim||input.referralCode!=null||input.referralVoucherId!=null||
+    input.notes2?.includes('[groomPackage]')||computed.headerDiscountPercent!==0||computed.headerDiscountValue!==0))
+    throw Error('CUT_CLUB_VOUCHER_DISCOUNT_CONFLICT');
+  const referral = hasCutClubVoucher ? null : await preparePosReferral(transaction, input);
   const decemberQuote = input.decemberClaim ? await quoteDecemberInTransaction(transaction, {
     tenantId: input.decemberClaim.tenantId, branchId, clientId, items,
   }) : null;
@@ -378,6 +387,17 @@ export async function executeLegacySaleCreateTransaction(
 
   if (decemberZero) await assertNoZeroInvoiceCash(transaction, newInvID);
   if (decemberQuote) await persistDecemberRedemption(transaction, decemberQuote, newInvID);
-  await confirmStagingDecemberReferral(transaction, { invoiceId: newInvID, clientId, branchId });
+  const voucherClaimed = await stageVoucherOnNewSale(transaction, {
+    trustedTenantId: input.tenantId??'',
+    trustedBranchId: branchId,
+    trustedClientId: clientId,
+    invoiceId: newInvID,
+    voucherCode: input.cutClubVoucherCode,
+  });
+  // Voucher invoices do not generate an automatic referral in either program.
+  if(!voucherClaimed){
+    await confirmStagingDecemberReferral(transaction, { invoiceId: newInvID, clientId, branchId });
+    await finalizePosReferral(transaction, referral, { invID: newInvID, invType, expectedGrandTotal: grandTotal });
+  }
   return { invID: newInvID, invType, targetRecalcScopes };
 }

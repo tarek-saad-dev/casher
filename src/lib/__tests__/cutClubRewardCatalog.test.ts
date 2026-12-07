@@ -1,6 +1,6 @@
-import {beforeEach,describe,expect,it,vi} from 'vitest';
+import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 const stub=vi.hoisted(()=>({
-  session:vi.fn(),queries:[] as Array<{sql:string;params:Record<string,unknown>}>,
+  session:vi.fn(),scope:vi.fn(),branch:vi.fn(),eligible:vi.fn(),queries:[] as Array<{sql:string;params:Record<string,unknown>}>,
   balance:[{PointsBalance:250}] as Array<{PointsBalance:number|null}>,
   rewards:[
     {ItemID:15,NameAr:'ماسك وجه',NameEn:'Face Mask',DescriptionAr:'ماسك',
@@ -11,6 +11,8 @@ const stub=vi.hoisted(()=>({
 }));
 vi.mock('server-only',()=>({}));
 vi.mock('@/lib/cut-club/memberOtp',()=>({getCutClubSession:stub.session}));
+vi.mock('@/lib/cut-club/stagingRewardScope',()=>({approvedStageRewardScope:stub.scope,verifyStageRewardOwnerBranch:stub.branch}));
+vi.mock('@/lib/cut-club/stagingRewardSqlPort',()=>({readStageRewardEligibility:stub.eligible}));
 vi.mock('@/lib/db',()=>({
   sql:{UniqueIdentifier:'uuid',Int:'int'},
   getPool:async()=>({request:()=>{
@@ -28,8 +30,31 @@ import {loadMemberRewardCatalog} from '@/lib/cut-club/memberRewardsRead';
 const tenant='413d433e-f36b-1410-8820-009ec495c7e1';
 describe('CUT CLUB verified-session Rewards read model',()=>{
   beforeEach(()=>{
+    stub.scope.mockReset();stub.branch.mockReset();stub.eligible.mockReset();
+    for(const flag of ['CUT_CLUB_STAGING_REWARD_PURCHASE_ENABLED','CUT_CLUB_STAGING_REWARD_INTENT_ENABLED','CUT_CLUB_STAGING_CLAIM_WRITE_ENABLED','POS_SALE_IDEMPOTENCY_ENABLED'])vi.stubEnv(flag,'false');
     stub.session.mockReset();stub.queries.length=0;stub.balance=[{PointsBalance:250}];
     stub.session.mockResolvedValue({tenantId:tenant,legacyClientId:7,linkStatus:'ACTIVE'});
+  });
+  afterEach(()=>vi.unstubAllEnvs());
+  it('only advertises purchase for fully approved staging readiness; fail closed otherwise',async()=>{
+    const old=stub.rewards;
+    try{
+      stub.rewards=[{...old[0],ServiceID:39,ActiveTenantServiceCount:1},old[1]];
+      stub.session.mockResolvedValue({tenantId:tenant,legacyClientId:7,linkStatus:'ACTIVE',accountId:'11111111-1111-4111-8111-111111111111'});
+      stub.scope.mockReturnValue({tenant,branchId:1});stub.branch.mockResolvedValue(true);
+      stub.eligible.mockResolvedValue({balance:250,eligibleItems:[{id:15,priceCoins:90}]});
+      expect((await loadMemberRewardCatalog('valid'))?.purchaseEnabled).toBe(false);
+      expect(stub.eligible).not.toHaveBeenCalled();
+      for(const flag of ['CUT_CLUB_STAGING_REWARD_PURCHASE_ENABLED','CUT_CLUB_STAGING_REWARD_INTENT_ENABLED','CUT_CLUB_STAGING_CLAIM_WRITE_ENABLED','POS_SALE_IDEMPOTENCY_ENABLED'])vi.stubEnv(flag,'true');
+      vi.stubEnv('CUT_CLUB_STAGING_APPROVED_BRANCHES_JSON','[]');
+      expect((await loadMemberRewardCatalog('valid'))?.purchaseEnabled).toBe(false);
+      vi.stubEnv('CUT_CLUB_STAGING_APPROVED_BRANCHES_JSON',JSON.stringify([tenant+':1']));
+      expect(await loadMemberRewardCatalog('valid')).toMatchObject({purchaseEnabled:true,items:[{purchaseAvailable:true},{purchaseAvailable:false}]});
+      stub.eligible.mockResolvedValueOnce(null);
+      expect((await loadMemberRewardCatalog('valid'))?.purchaseEnabled).toBe(false);
+      stub.eligible.mockRejectedValueOnce(Error('unavailable'));
+      expect((await loadMemberRewardCatalog('valid'))?.purchaseEnabled).toBe(false);
+    }finally{stub.rewards=old;}
   });
   it('never calls DB for absent or forbidden status-only session',async()=>{
     stub.session.mockResolvedValueOnce(null);

@@ -1,0 +1,35 @@
+// Runs exclusively on the existing localhost-only disposable December CI fixture.
+const fs=require('node:fs');
+const sql=require('mssql');
+if(process.env.CI!=='true'||process.env.DECEMBER_EPHEMERAL_SQL!=='1'||process.env.CUT_CLUB_EPHEMERAL_SQL!=='1'||process.env.CUT_CLUB_EPHEMERAL_HOST!=='127.0.0.1'||!process.env.CUT_CLUB_EPHEMERAL_AGENT_PASSWORD||process.env.DB_SERVER||process.env.CLOUD_DB_SERVER)throw Error('REFERRAL_UNSAFE_FIXTURE');
+async function main(){
+ const pool=await new sql.ConnectionPool({server:'127.0.0.1',port:1433,database:'last132_agent',user:'drvo_agent',password:process.env.CUT_CLUB_EPHEMERAL_AGENT_PASSWORD,options:{encrypt:false,trustServerCertificate:true}}).connect();
+ try{
+ const r=await pool.request().query("SELECT DB_NAME() db,SUSER_SNAME() login");
+ if(r.recordset[0]?.db!=='last132_agent'||r.recordset[0]?.login!=='drvo_agent')throw Error('REFERRAL_UNSAFE_DB');
+ await pool.request().query(`
+ IF OBJECT_ID(N'dbo.TblReferralCustomerCode',N'U') IS NOT NULL OR COL_LENGTH(N'dbo.TblinvServHead',N'Payment') IS NOT NULL THROW 51902,'REFERRAL_FIXTURE_ALREADY_EXISTS',1;
+ IF NOT EXISTS(SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID(N'dbo.TblClient') AND name=N'UX_TblClient_Tenant_ClientID')
+ CREATE UNIQUE INDEX UX_TblClient_Tenant_ClientID ON dbo.TblClient(TenantId,ClientID);
+ ALTER TABLE dbo.TblinvServHead ADD Payment DECIMAL(10,2) NOT NULL DEFAULT(0),Dis DECIMAL(10,2) NOT NULL DEFAULT(0);
+ ALTER TABLE dbo.TblinvServPayment ADD PayValue DECIMAL(10,2) NOT NULL DEFAULT(0);
+ ALTER TABLE dbo.TblPro ADD Bonus DECIMAL(10,2) NOT NULL DEFAULT(0);
+ CREATE TABLE dbo.TblPaymentMethods(PaymentID INT PRIMARY KEY,TenantId UNIQUEIDENTIFIER NOT NULL);
+ DECLARE @t UNIQUEIDENTIFIER='413d433e-f36b-1410-8820-009ec495c7e1',@f UNIQUEIDENTIFIER='513d433e-f36b-1410-8820-009ec495c7e2';
+ INSERT dbo.TblPaymentMethods VALUES(1,@t),(2,@t),(3,@t),(99,@f);
+ INSERT dbo.Location VALUES(@f,99,'active');
+ INSERT dbo.TblClient(ClientID,TenantId,Mobile,Name) VALUES
+ (201,@t,'01000000201',N'Synthetic referral owner'),(202,@t,'01000000202',N'Synthetic referred'),
+ (203,@t,'01000000203',N'Synthetic rollback'),(204,@t,'01000000204',N'Synthetic retry'),
+ (205,@t,'01000000205',N'Synthetic old'),(206,@t,'01000000206',N'Synthetic race'),
+ (207,@t,'01000000207',N'Synthetic invalid payment'),(208,@t,'01000000208',N'Synthetic foreign method');
+ `);
+ for(const name of ['023-referral-discounts','024-pos-sale-idempotency','031-pos-sale-invoice-history']){
+  for(const batch of fs.readFileSync('db/drvo-migrations/'+name+'/schema.sql','utf8').split(/^GO\s*$/mi)){
+   if(batch.trim())await pool.request().batch(batch);
+  }
+ }
+ console.log('Permanent referrals disposable SQL fixture: DRVO-023/024/031 schema applied');
+ }finally{await pool.close();}
+}
+main().catch(e=>{console.error('Referral fixture failed:',e.message);process.exitCode=1;});

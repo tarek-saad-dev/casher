@@ -1,4 +1,6 @@
 import 'server-only';
+import {InvoiceAllocatorBusyError,retrySqlDeadlock} from '@/lib/sales/sqlDeadlockRetry';
+import { reserveSaleRequest, completeSaleRequest, type SaleIdempotencyIntent } from '@/lib/sales/saleRequestIdempotency.service';
 
 import { getPool, sql } from '@/lib/db';
 import {
@@ -14,32 +16,45 @@ import { runSalePostCommitEffects } from '../internal/salePostCommitEffects';
 
 export type CreateSaleInput = LegacySaleCreateTransactionInput & {
   branchName: string;
+  idempotency?: SaleIdempotencyIntent | null;
 };
 
 export type CreateSaleResult = {
   invID: number;
   invType: string;
+  replayed?: true;
 };
 
 export async function createSale(input: CreateSaleInput): Promise<CreateSaleResult> {
+  return retrySqlDeadlock(markCommitStarted=>createSaleAttempt(input,markCommitStarted),{enabled:!!input.idempotency,retryAllocatorBusy:true});
+}
+
+async function createSaleAttempt(input: CreateSaleInput,markCommitStarted:()=>void) {
   const db = await getPool();
   const transaction = new sql.Transaction(db);
   await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
   console.log(`[pos-api]   Transaction started (SERIALIZABLE)`);
 
   const { branchName, ...txInput } = input;
-  let postSaleCashMove = null;
-  if (isPosSaleTreasuryPostingEnabled()) {
-    const ports = await buildPosPortsForStaffUser(input.userID);
-    postSaleCashMove = buildSaleCashMovePoster(ports.tenantId, ports.actor);
-  }
-
   try {
+    const reservation = await reserveSaleRequest(transaction, input.idempotency ?? null);
+    if (reservation?.kind === 'replay') {
+      markCommitStarted();
+    await transaction.commit();
+      return reservation.result;
+    }
+    let postSaleCashMove = null;
+    if (isPosSaleTreasuryPostingEnabled()) {
+      const ports = await buildPosPortsForStaffUser(input.userID);
+      postSaleCashMove = buildSaleCashMovePoster(ports.tenantId, ports.actor);
+    }
     const { invID, invType, targetRecalcScopes } = await executeLegacySaleCreateTransaction(
       transaction,
       { ...txInput, postSaleCashMove },
     );
 
+    await completeSaleRequest(transaction, reservation, { invID, invType });
+    markCommitStarted();
     await transaction.commit();
     console.log(
       `[pos-api]   ✅ COMMITTED — invID=${invID}, invType=${invType}`,
@@ -66,6 +81,10 @@ export async function createSale(input: CreateSaleInput): Promise<CreateSaleResu
     console.error(`[pos-api]   ❌ ROLLING BACK — reason: ${rollbackReason}`);
     try {
       await transaction.rollback();
+      if(err instanceof InvoiceAllocatorBusyError){
+        err.confirmRollback();
+        console.warn('[pos-api] allocator contention rolled back', {lockResult:err.lockResult});
+      }
       console.log(`[pos-api]   Rollback successful`);
     } catch (rbErr) {
       console.error(
