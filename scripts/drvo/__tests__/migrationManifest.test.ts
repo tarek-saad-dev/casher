@@ -18,7 +18,7 @@ describe('DRVO migration manifest', () => {
   it('has valid ordering, unique ids/keys, and resolvable dependencies', () => {
     expect(() => assertDrvoMigrationManifestValid()).not.toThrow();
     expect(DRVO_MIGRATIONS.map((m) => m.migrationId)).toEqual([
-      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 31, 33,
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 31, 33, 34,
     ]);
     expect(DRVO_MIGRATIONS.map((m) => m.migrationKey)).toContain('tenant-brand-profile');
     expect(DRVO_MIGRATIONS.map((m) => m.migrationKey)).toContain('employee-late-deduction');
@@ -82,6 +82,10 @@ describe('DRVO migration manifest', () => {
     expect(drafts.migrationId).toBe(33);
     expect(drafts.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/033-referral-program-drafts/schema.sql')));
     expect(drafts.control.requiresBackup).toBe(true);
+    const lifecycle=DRVO_MIGRATIONS.find(m=>m.migrationKey==='referral-program-lifecycle')!;
+    expect(lifecycle.migrationId).toBe(34);
+    expect(lifecycle.dependencies).toContain('referral-program-drafts');
+    expect(lifecycle.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/034-referral-program-lifecycle/schema.sql')));
     const memberWallet=DRVO_MIGRATIONS.find((m)=>m.migrationKey==='cut-club-member-wallet-auth')!;
     expect(memberWallet.checksum).toBe(
       checksumFile(path.join(process.cwd(),'db/drvo-migrations/026-cut-club-member-wallet/schema.sql')),

@@ -59,7 +59,13 @@ until authoritative segment and transaction/reward integration are available.
 Normalize SQL UUIDs to lowercase on both save and list to fix actual disposable
 SQL acceptance mismatch. Add pure approval/pause/resume/end transitions and
 UTC scheduling, optimistic revisions and immutable program version selection.
-No financial authorization. Persistence and administration integration follow.
+No financial authorization. Migration 034 records approval/pause/resume/end
+as immutable events linked to the exact draft version; actor and optimistic
+revision are recorded. Only newest drafts can be approved; ending is terminal.
+The admin-only API requires both default-off flags and same-origin writes.
+Scheduling is derived from the approved version's UTC window without a worker.
+Branch/catalog scope is rechecked on approval/resume. No checkout consumer;
+financiallyEnabled is always false. Real SQL tests added; UI is still pending.
 
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;

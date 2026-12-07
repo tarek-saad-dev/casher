@@ -14,6 +14,7 @@ import {listTenantReferralRewardWallet} from '@/lib/referrals/referralRewardWall
 import {getTenantReferralAdminDashboard} from '@/lib/referrals/referralAdminDashboard.service';
 import {listReferralDrafts,saveReferralDraft,listReferralDraftScope} from '@/lib/referrals/programDraftRepository';
 import {permanentReferralPreset} from '@/lib/referrals/programRules';
+import {readProgramLifecycle,changeProgramLifecycle} from '@/lib/referrals/programLifecycleRepository';
 const enabled=process.env.CI==='true'&&process.env.REFERRAL_EPHEMERAL_SQL==='1'&&process.env.DECEMBER_EPHEMERAL_SQL==='1'&&process.env.CUT_CLUB_EPHEMERAL_SQL==='1'&&process.env.CUT_CLUB_EPHEMERAL_HOST==='127.0.0.1'&&!process.env.DB_SERVER&&!process.env.CLOUD_DB_SERVER;
 const tenant='413d433e-f36b-1410-8820-009ec495c7e1',foreign='513d433e-f36b-1410-8820-009ec495c7e2';
 async function atomic<T>(fn:(tx:mssql.Transaction)=>Promise<T>){const tx=new mssql.Transaction(pool!);await tx.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);try{const v=await fn(tx);await tx.commit();return v;}catch(e){await tx.rollback().catch(()=>null);throw e;}}
@@ -85,6 +86,27 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    expect(JSON.parse(rows[0].RulesJson).friendDiscountBps).toBe(5000);
    expect(rows[0].CreatedByUserId).toBe(1);
    expect([2,3]).toContain(rows[1].CreatedByUserId);
+ },30000);
+ it('approves immutable versions and records lifecycle changes without activating finance on disposable SQL',async()=>{
+   const {tenantId,programId,version,enabled,...rules}=permanentReferralPreset(tenant);
+   const saved=await saveReferralDraft(tenant,1,{programId:null,expectedVersion:0,name:'Lifecycle test',rules:{...rules,startsAtUtc:'2099-01-01T00:00:00Z',endsAtUtc:'2099-02-01T00:00:00Z'}});
+   const cmd={programId:saved.programId,expectedRevision:0,programVersion:1,action:'APPROVE' as const};
+   expect(await readProgramLifecycle(tenant,saved.programId)).toMatchObject({phase:'DRAFT',financiallyEnabled:false});
+   await expect(changeProgramLifecycle(foreign,1,cmd)).rejects.toMatchObject({code:'DRAFT_NOT_FOUND'});
+   const a=await changeProgramLifecycle(tenant,1,cmd);
+   expect(a).toMatchObject({phase:'SCHEDULED',financiallyEnabled:false,event:{revision:1,programVersion:1,state:'APPROVED'}});
+   await saveReferralDraft(tenant,2,{programId:saved.programId,expectedVersion:1,name:'Lifecycle test',rules:{...rules,friendDiscountBps:2500}});
+   expect(await readProgramLifecycle(tenant,saved.programId)).toMatchObject({latestDraftVersion:2,event:{programVersion:1},phase:'SCHEDULED'});
+   await expect(changeProgramLifecycle(tenant,2,cmd)).rejects.toMatchObject({code:'LIFECYCLE_CONFLICT'});
+   const p=await changeProgramLifecycle(tenant,2,{...cmd,expectedRevision:1,action:'PAUSE'});
+   expect(p.phase).toBe('PAUSED');
+   const resumed=await changeProgramLifecycle(tenant,3,{...cmd,expectedRevision:2,action:'RESUME'});
+   expect(resumed.phase).toBe('SCHEDULED');
+   const end=await changeProgramLifecycle(tenant,3,{...cmd,expectedRevision:3,action:'END'});
+   expect(end.phase).toBe('ENDED');
+   await expect(changeProgramLifecycle(tenant,3,{...cmd,expectedRevision:4,programVersion:2})).rejects.toMatchObject({code:'PROGRAM_ENDED'});
+   const events=(await pool!.request().input('program',mssql.UniqueIdentifier,saved.programId).query('SELECT Revision,ProgramVersion,ActorUserId FROM dbo.ReferralProgramLifecycleEvent WHERE ProgramId=@program ORDER BY Revision')).recordset;
+   expect(events.map(e=>[e.Revision,e.ProgramVersion,e.ActorUserId])).toEqual([[1,1,1],[2,1,2],[3,1,3],[4,1,3]]);
  },30000);
  it('proves paid activation, rollback, cross-branch first-visit race, same-request replay, reward race and refunds',async()=>{
   const owner={id:6201,client:201};await sale(owner);
