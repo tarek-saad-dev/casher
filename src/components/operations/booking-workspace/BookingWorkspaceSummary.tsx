@@ -4,8 +4,6 @@ import { AlertTriangle, Loader2 } from 'lucide-react';
 import {
   BORDER,
   GOLD,
-  GOLD_BG,
-  GOLD_BDR,
   SURFACE,
   type AvailableSlot,
   type BookingMode,
@@ -62,13 +60,14 @@ export function BookingWorkspaceSummary({
       style={{ borderColor: BORDER, background: 'color-mix(in srgb, var(--surface) 60%, transparent)' }}
       aria-label="ملخص الحجز"
     >
-      <div>
+      <div className="shrink-0">
         <p className="text-xs font-bold text-muted-foreground mb-2">الحالة الحالية</p>
         <p className="text-sm font-semibold text-foreground">
           الخطوة {step} من 3
         </p>
       </div>
 
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain space-y-4 pe-1">
       <div className="space-y-3 text-sm">
         <SummaryRow label="التاريخ" value={formatDateLabel(bookingDate)} />
         <SummaryRow
@@ -83,7 +82,7 @@ export function BookingWorkspaceSummary({
           ) : (
             <ul className="space-y-1">
               {selectedServices.map((s, i) => (
-                <li key={s.ProID} className="text-xs text-foreground">
+                <li key={s.ProID} className="text-xs text-foreground break-words">
                   {i + 1}. {s.ProName} — {s.DurationMinutes ?? 30} د
                 </li>
               ))}
@@ -119,25 +118,22 @@ export function BookingWorkspaceSummary({
         </div>
       )}
 
-      <div className="mt-auto pt-2">
+      </div>
+
+      <div className="shrink-0 border-t border-border pt-3">
         <button
           type="button"
           onClick={onPrimary}
           disabled={!canProceed || submitting}
-          className="w-full min-h-[48px] rounded-xl text-sm font-bold disabled:opacity-40 flex items-center justify-center gap-2 transition-opacity"
-          style={{
-            background: isFinalStep
-              ? 'linear-gradient(135deg, var(--success), var(--success-active))'
-              : `linear-gradient(135deg, ${GOLD}, var(--primary-active))`,
-            color: isFinalStep ? 'var(--foreground)' : 'var(--primary-foreground)',
-          }}
+          aria-busy={submitting}
+          className="w-full min-h-[48px] rounded-xl bg-primary text-primary-foreground text-sm font-bold hover:bg-primary-hover disabled:opacity-40 flex items-center justify-center gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {submitting ? (
-            <><Loader2 size={16} className="animate-spin" /> جاري الحجز...</>
+            <><Loader2 size={16} className="animate-spin" aria-hidden="true" /> جاري الحجز...</>
           ) : isFinalStep ? (
             'تأكيد الحجز'
           ) : (
-            'التالي'
+            step === 1 ? 'التالي: الموعد' : 'التالي: التأكيد'
           )}
         </button>
       </div>
@@ -149,7 +145,7 @@ function SummaryRow({ label, value, highlight }: { label: string; value: string;
   return (
     <div className="flex justify-between gap-2 items-start">
       <span className="text-xs text-muted-foreground shrink-0">{label}</span>
-      <span className="text-xs font-semibold text-right" style={{ color: highlight ? GOLD : 'var(--foreground)' }}>{value}</span>
+      <span className="min-w-0 break-words text-xs font-semibold text-start" style={{ color: highlight ? GOLD : 'var(--foreground)' }}>{value}</span>
     </div>
   );
 }
@@ -164,9 +160,9 @@ export function BookingWorkspaceSummaryMobile({
   if (selectedServicesCount === 0 && !stepHint) return null;
   return (
     <div className="xl:hidden shrink-0 border-t px-4 py-2" style={{ borderColor: BORDER, background: SURFACE }}>
-      <div className="flex items-center justify-between gap-2 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs">
         <span className="font-bold" style={{ color: GOLD }}>{totalDuration} د · {totalPrice} ج.م</span>
-        {stepHint && <span className="text-warning truncate">{stepHint}</span>}
+        {stepHint && <span className="min-w-0 break-words text-warning">{stepHint}</span>}
       </div>
     </div>
   );

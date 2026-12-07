@@ -34,6 +34,12 @@ export async function POST(request: NextRequest) {
     const branch = await requireBranchOperationAccess();
     if (branch instanceof NextResponse) return branch;
 
+    // A confirmation is an assertion about the current session, never a branch override.
+    if (!dryRun && body.confirmedLedgerBranchId !== undefined &&
+        (!Number.isInteger(body.confirmedLedgerBranchId) || body.confirmedLedgerBranchId !== branch.branchId)) {
+      return NextResponse.json({ error: 'تغير فرع الجلسة بعد المعاينة. أعد المعاينة قبل الترحيل.' }, { status: 409 });
+    }
+
     const result = await postMonthlySalaryEntitlements({
       month,
       branchId: branch.branchId,
@@ -43,7 +49,7 @@ export async function POST(request: NextRequest) {
       createdByUserId: auth.userId,
     });
 
-    return NextResponse.json({ ...result, branchId: branch.branchId });
+    return NextResponse.json({ ...result, branchId: branch.branchId, branchName: branch.branchName });
   } catch (error: unknown) {
     if (error instanceof EmployeeLedgerMonthlySalaryError) {
       const status = error.message.includes('EMP_LEDGER_DUAL_WRITE_ENABLED') ? 503 : 400;

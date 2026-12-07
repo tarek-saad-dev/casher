@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { Loader2, Wallet, Users, PiggyBank } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Loader2, Wallet, Users, PiggyBank, RefreshCw } from 'lucide-react';
 
 interface HoldBreakdown {
   treasuryTotal: number;
@@ -28,9 +28,7 @@ export default function TreasuryHoldBreakdown({
   filters: TreasuryHoldBreakdownFilters;
   reloadSignal?: number;
 }) {
-  const [data, setData] = useState<HoldBreakdown | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
 
   const params = new URLSearchParams();
   if (filters.newDay !== null) params.append('newDay', filters.newDay);
@@ -40,28 +38,31 @@ export default function TreasuryHoldBreakdown({
   if (filters.userId !== null) params.append('userId', String(filters.userId));
   const queryStr = params.toString();
 
+  const scope = useMemo(() => ({ queryStr, reloadSignal, attempt }), [queryStr, reloadSignal, attempt]);
+  const [result, setResult] = useState<{ scope: typeof scope; data: HoldBreakdown | null; error: string } | null>(null);
+  const currentResult = result?.scope === scope ? result : null;
+  const data = currentResult?.data ?? null;
+  const error = currentResult?.error ?? '';
+  const loading = !currentResult;
+
   useEffect(() => {
-    let active = true;
-    setLoading(true);
-    (async () => {
+    const controller = new AbortController();
+    const load = async () => {
       try {
-        const res = await fetch(`/api/treasury/hold-breakdown?${queryStr}`);
+        const res = await fetch(`/api/treasury/hold-breakdown?${scope.queryStr}`, { signal: controller.signal, cache: 'no-store' });
         const json = await res.json();
         if (!res.ok) throw new Error(json.error || 'فشل تحميل توزيع رصيد الخزنة');
-        if (active) {
-          setData(json);
-          setError('');
+        if (!json || !['treasuryTotal', 'employeeEntitlements', 'employeeAdvancesReceivable', 'netProfit'].every(key => typeof json[key] === 'number' && Number.isFinite(json[key]))) {
+          throw new Error('بيانات توزيع الخزنة غير مكتملة');
         }
+        if (!controller.signal.aborted) setResult({ scope, data: json, error: '' });
       } catch (e) {
-        if (active) setError(e instanceof Error ? e.message : 'حدث خطأ غير متوقع');
-      } finally {
-        if (active) setLoading(false);
+        if (!controller.signal.aborted) setResult({ scope, data: null, error: e instanceof Error ? e.message : 'حدث خطأ غير متوقع' });
       }
-    })();
-    return () => {
-      active = false;
     };
-  }, [queryStr, reloadSignal]);
+    void load();
+    return () => controller.abort();
+  }, [scope]);
 
   return (
     <div className="rounded-xl sm:rounded-2xl border border-border bg-card p-3 sm:p-5">
@@ -69,14 +70,25 @@ export default function TreasuryHoldBreakdown({
         <div>
           <h2 className="text-sm sm:text-base font-bold text-foreground">توزيع رصيد الخزنة</h2>
           <p className="text-[10px] sm:text-xs text-muted-foreground mt-0.5">
-            صافي الخزنة للفترة المحددة وكم منه محتجز لاستحقاقات الموظفين وكم صافي ربح فعلي
+            صافي حركة الخزنة، واستحقاقات الموظفين، والمبلغ المتبقي بعد خصمها
           </p>
         </div>
         {loading && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground shrink-0" />}
       </div>
 
-      {error ? (
-        <p className="text-destructive text-sm">{error}</p>
+      {(filters.shiftMoveId !== null || filters.userId !== null) && (
+        <p className="mb-3 rounded-lg border border-warning/25 bg-warning-soft p-3 text-xs text-foreground">
+          صافي حركة الخزنة حسب الوردية أو المستخدم المحدد، بينما استحقاقات الموظفين تخص الفرع والفترة بالكامل؛ المتبقي ليس ربح الوردية أو المستخدم.
+        </p>
+      )}
+
+      {loading ? (
+        <p role="status" aria-busy="true" className="rounded-lg bg-muted p-4 text-sm text-muted-foreground">جاري تحميل توزيع الرصيد...</p>
+      ) : error ? (
+        <div role="alert" className="space-y-3 rounded-lg border border-destructive/20 bg-destructive-soft p-3">
+          <p className="text-destructive text-sm">{error}</p>
+          <button type="button" onClick={() => setAttempt(value => value + 1)} className="flex min-h-11 items-center gap-2 rounded-lg border border-border bg-card px-4 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-ring"><RefreshCw className="size-4" aria-hidden="true" /> إعادة المحاولة</button>
+        </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="rounded-xl border border-border bg-muted p-3 sm:p-4">
@@ -129,7 +141,7 @@ export default function TreasuryHoldBreakdown({
                   }`}
                 />
               </span>
-              <span className="text-xs sm:text-sm text-muted-foreground">صافي الربح الفعلي</span>
+              <span className="text-xs sm:text-sm text-muted-foreground">المتبقي بعد الاستحقاقات</span>
             </div>
             <p
               className={`text-lg sm:text-2xl font-bold tabular-nums ${
@@ -140,7 +152,7 @@ export default function TreasuryHoldBreakdown({
               <span className="text-xs font-normal mr-1">ج.م</span>
             </p>
             <p className="text-[10px] sm:text-xs text-muted-foreground mt-1">
-              = إجمالي الخزنة − استحقاقات الموظفين
+              = صافي حركة الخزنة − استحقاقات الموظفين. ليس صافي الربح المحاسبي.
             </p>
           </div>
         </div>

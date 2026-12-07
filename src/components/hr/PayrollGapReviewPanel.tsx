@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle, AlertTriangle, Banknote, CalendarRange, CheckCircle2, ClipboardList,
@@ -9,9 +9,6 @@ import {
 import KpiCard from '@/components/shared/KpiCard';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from '@/components/ui/select';
 import { getCairoMonthCloseAwareMonth } from '@/lib/businessDate';
 import type {
   PayrollGapApplyResponse,
@@ -60,6 +57,23 @@ function parseMonth(monthStr: string): { year: number; month: number } {
   return { year: y, month: m };
 }
 
+function matchesReview(data: unknown, empId: string, branchId: string, year: number, month: number): data is PayrollGapReviewResponse {
+  if (!data || typeof data !== 'object') return false;
+  const review = data as Partial<PayrollGapReviewResponse>;
+  return review.empId === Number(empId) && review.branchId === Number(branchId) &&
+    review.year === year && review.month === month && typeof review.empName === 'string' &&
+    typeof review.branchName === 'string' && typeof review.reviewThroughDate === 'string' &&
+    !!review.summary && [review.summary.payrollDays, review.summary.attendanceDays,
+      review.summary.missingPayroll, review.summary.actionableDays].every(
+      count => typeof count === 'number' && Number.isFinite(count),
+    ) && Array.isArray(review.days) && review.days.every(row => row &&
+      typeof row.workDate === 'string' && row.workDate.startsWith(`${year}-${String(month).padStart(2, '0')}-`) &&
+      typeof row.actionable === 'boolean' && typeof row.category === 'string' &&
+      Object.prototype.hasOwnProperty.call(CATEGORY_TONE, row.category));
+}
+
+const fieldClass = 'min-h-11 w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
+
 export default function PayrollGapReviewPanel() {
   const defaultMonth = getCairoMonthCloseAwareMonth();
   const { year: initYear, month: initMonth } = parseMonth(defaultMonth);
@@ -70,7 +84,8 @@ export default function PayrollGapReviewPanel() {
   const [branchId, setBranchId] = useState('');
   const [employees, setEmployees] = useState<EmployeeOption[]>([]);
   const [branches, setBranches] = useState<BranchOption[]>([]);
-  const [review, setReview] = useState<PayrollGapReviewResponse | null>(null);
+  const [loadedReview, setReview] = useState<PayrollGapReviewResponse | null>(null);
+  const review = matchesReview(loadedReview, empId, branchId, year, month) ? loadedReview : null;
   const [applyResult, setApplyResult] = useState<PayrollGapApplyResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [applying, setApplying] = useState(false);
@@ -78,6 +93,23 @@ export default function PayrollGapReviewPanel() {
   const [assigningDay, setAssigningDay] = useState<string | null>(null);
   const [rowFlash, setRowFlash] = useState<Record<string, { ok: boolean; message: string }>>({});
   const [error, setError] = useState('');
+  const [optionsLoading, setOptionsLoading] = useState(true);
+  const [optionsError, setOptionsError] = useState('');
+  const [optionsAttempt, setOptionsAttempt] = useState(0);
+  const [actionableOnly, setActionableOnly] = useState(false);
+  const requestLock = useRef(false);
+  const readController = useRef<AbortController | null>(null);
+  const busy = loading || applying || generatingDay !== null || assigningDay !== null;
+
+  const changeSelection = (update: () => void) => {
+    if (requestLock.current) return;
+    setReview(null);
+    setApplyResult(null);
+    setRowFlash({});
+    setError('');
+    setActionableOnly(false);
+    update();
+  };
 
   const [markScheduledOffAsDayOff, setMarkScheduledOffAsDayOff] = useState(true);
   const [removeScheduledOffPayroll, setRemoveScheduledOffPayroll] = useState(true);
@@ -86,17 +118,22 @@ export default function PayrollGapReviewPanel() {
   const [defaultCheckout, setDefaultCheckout] = useState('02:00');
 
   useEffect(() => {
+    const controller = new AbortController();
+    setOptionsLoading(true);
+    setOptionsError('');
     (async () => {
       try {
         const [empRes, activeRes, branchesRes] = await Promise.all([
-          fetch('/api/employees'),
-          fetch('/api/branches/active'),
-          fetch('/api/branches/available'),
+          fetch('/api/employees', { signal: controller.signal, cache: 'no-store' }),
+          fetch('/api/branches/active', { signal: controller.signal, cache: 'no-store' }),
+          fetch('/api/branches/available', { signal: controller.signal, cache: 'no-store' }),
         ]);
+        if (controller.signal.aborted) return;
+        if (!empRes.ok || !branchesRes.ok) throw new Error('تعذر تحميل الموظفين أو الفروع');
         if (empRes.ok) {
           const data = await empRes.json();
           const list = (Array.isArray(data) ? data : data.employees ?? []) as EmployeeOption[];
-          setEmployees(list.filter((e) => e.EmpID && e.EmpName));
+          if (!controller.signal.aborted) setEmployees(list.filter((e) => e.EmpID && e.EmpName));
         }
         const activeData = await activeRes.json().catch(() => ({}));
         const branchesData = await branchesRes.json().catch(() => ({}));
@@ -117,21 +154,31 @@ export default function PayrollGapReviewPanel() {
               branchName: String(b.BranchName ?? ''),
             }))
           : [];
+        if (controller.signal.aborted) return;
         setBranches(list);
-        if (activeId) setBranchId(String(activeId));
-        else if (list[0]) setBranchId(String(list[0].branchId));
+        setBranchId(previous => previous || (activeId ? String(activeId) : list[0] ? String(list[0].branchId) : ''));
       } catch {
-        /* ignore bootstrap errors */
+        if (!controller.signal.aborted) setOptionsError('تعذر تحميل اختيارات الموظف والفرع. أعد المحاولة.');
+      } finally {
+        if (!controller.signal.aborted) setOptionsLoading(false);
       }
     })();
-  }, []);
+    return () => controller.abort();
+  }, [optionsAttempt]);
+
+  useEffect(() => () => readController.current?.abort(), []);
 
   const loadReview = useCallback(async () => {
+    if (requestLock.current) return;
     if (!empId || !branchId) {
       setError('اختر الموظف والفرع أولاً');
       return;
     }
+    requestLock.current = true;
+    const controller = new AbortController();
+    readController.current = controller;
     setLoading(true);
+    setReview(null);
     setError('');
     setApplyResult(null);
     setRowFlash({});
@@ -142,20 +189,29 @@ export default function PayrollGapReviewPanel() {
         year: String(year),
         month: String(month),
       });
-      const res = await fetch(`/api/admin/hr/payroll-gap-review?${qs}`);
+      const res = await fetch(`/api/admin/hr/payroll-gap-review?${qs}`, { signal: controller.signal, cache: 'no-store' });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'فشل تحميل المراجعة');
-      setReview(data as PayrollGapReviewResponse);
+      if (!matchesReview(data, empId, branchId, year, month)) throw new Error('نتيجة التحليل لا تطابق الموظف والفرع والفترة المحددة.');
+      if (!controller.signal.aborted) setReview(data);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'خطأ غير معروف');
-      setReview(null);
+      if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'خطأ غير معروف');
     } finally {
-      setLoading(false);
+      if (readController.current === controller) {
+        readController.current = null;
+        requestLock.current = false;
+        if (!controller.signal.aborted) setLoading(false);
+      }
     }
   }, [empId, branchId, year, month]);
 
   const runApply = useCallback(async () => {
-    if (!empId || !branchId) return;
+    if (requestLock.current || !review || !review.days.some(row => row.actionable)) return;
+    if (!(markScheduledOffAsDayOff || removeScheduledOffPayroll || completeAttendance || generatePayroll)) return;
+    if (!window.confirm(`تنفيذ التصحيحات للموظف ${review.empName} في ${review.branchName} خلال ${AR_MONTHS[month - 1]} ${year}؟\nقد تشمل الخيارات المحددة حذف يوميات غير مرحّلة، وإعادة فتح أيام مغلقة ثم إغلاقها. راجع الاختيارات قبل التأكيد.`)) return;
+    requestLock.current = true;
+    setApplyResult(null);
+    setRowFlash({});
     setApplying(true);
     setError('');
     try {
@@ -181,21 +237,33 @@ export default function PayrollGapReviewPanel() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'فشل التنفيذ');
-      setApplyResult(data as PayrollGapApplyResponse);
-      setReview(data.review);
+      const result = data as PayrollGapApplyResponse;
+      if (!matchesReview(result.review, empId, branchId, year, month) ||
+        result.empId !== Number(empId) || result.branchId !== Number(branchId) ||
+        result.year !== year || result.month !== month || !Array.isArray(result.summary?.failures)) {
+        throw new Error('تعذر التحقق من نتيجة التصحيح.');
+      }
+      setApplyResult(result);
+      setReview(result.review);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'خطأ غير معروف');
+      setReview(null);
+      setError((e instanceof Error ? e.message : 'خطأ غير معروف') + ' — أعد تحليل الشهر قبل أي تصحيح آخر.');
     } finally {
+      requestLock.current = false;
       setApplying(false);
     }
   }, [
-    empId, branchId, year, month,
+    empId, branchId, year, month, review,
     markScheduledOffAsDayOff, removeScheduledOffPayroll, completeAttendance, generatePayroll, defaultCheckout,
   ]);
 
   const generateDayPayroll = useCallback(
     async (workDate: string) => {
-      if (!empId || !branchId || !review) return;
+      if (requestLock.current || !review) return;
+      const row = review.days.find(day => day.workDate === workDate);
+      if (!row || !canGenerateDayPayroll(row, review.reviewThroughDate)) return;
+      requestLock.current = true;
+      setApplyResult(null);
       setGeneratingDay(workDate);
       setError('');
       try {
@@ -217,6 +285,7 @@ export default function PayrollGapReviewPanel() {
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'فشل توليد اليومية');
         const result = data as PayrollGapGenerateDayResponse;
+        if (result.workDate !== workDate || typeof result.success !== 'boolean' || !matchesReview(result.review, empId, branchId, year, month)) throw new Error('تعذر التحقق من نتيجة تصحيح اليوم.');
         setReview(result.review);
         setRowFlash((prev) => ({
           ...prev,
@@ -227,9 +296,10 @@ export default function PayrollGapReviewPanel() {
         }
       } catch (e) {
         const msg = e instanceof Error ? e.message : 'خطأ غير معروف';
-        setError(msg);
-        setRowFlash((prev) => ({ ...prev, [workDate]: { ok: false, message: msg } }));
+        setReview(null);
+        setError(msg + ' — أعد تحليل الشهر قبل أي تصحيح آخر.');
       } finally {
+        requestLock.current = false;
         setGeneratingDay(null);
       }
     },
@@ -238,7 +308,11 @@ export default function PayrollGapReviewPanel() {
 
   const assignDayAttendance = useCallback(
     async (workDate: string) => {
-      if (!empId || !branchId || !review) return;
+      if (requestLock.current || !review) return;
+      const row = review.days.find(day => day.workDate === workDate);
+      if (!row || !canAssignDayAttendance(row, review.reviewThroughDate)) return;
+      requestLock.current = true;
+      setApplyResult(null);
       setAssigningDay(workDate);
       setError('');
       try {
@@ -260,6 +334,7 @@ export default function PayrollGapReviewPanel() {
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'فشل تعيين الحضور');
         const result = data as PayrollGapAssignAttendanceResponse;
+        if (result.workDate !== workDate || typeof result.success !== 'boolean' || !matchesReview(result.review, empId, branchId, year, month)) throw new Error('تعذر التحقق من نتيجة تصحيح اليوم.');
         setReview(result.review);
         setRowFlash((prev) => ({
           ...prev,
@@ -267,9 +342,10 @@ export default function PayrollGapReviewPanel() {
         }));
       } catch (e) {
         const msg = e instanceof Error ? e.message : 'خطأ غير معروف';
-        setError(msg);
-        setRowFlash((prev) => ({ ...prev, [workDate]: { ok: false, message: msg } }));
+        setReview(null);
+        setError(msg + ' — أعد تحليل الشهر قبل أي تصحيح آخر.');
       } finally {
+        requestLock.current = false;
         setAssigningDay(null);
       }
     },
@@ -280,6 +356,9 @@ export default function PayrollGapReviewPanel() {
     () => review?.days.filter((d) => d.actionable) ?? [],
     [review],
   );
+
+  const visibleRows = actionableOnly ? actionableRows : review?.days ?? [];
+  const canApply = markScheduledOffAsDayOff || removeScheduledOffPayroll || completeAttendance || generatePayroll;
 
   const years = useMemo(() => {
     const y = new Date().getFullYear();
@@ -300,57 +379,40 @@ export default function PayrollGapReviewPanel() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div>
-            <label className="text-xs text-muted-foreground mb-1 block">الموظف</label>
-            <Select value={empId} onValueChange={setEmpId}>
-              <SelectTrigger><SelectValue placeholder="اختر موظفاً" /></SelectTrigger>
-              <SelectContent>
-                {employees.map((e) => (
-                  <SelectItem key={e.EmpID} value={String(e.EmpID)}>{e.EmpName}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <label htmlFor="gap-employee" className="mb-1 block text-xs text-muted-foreground">الموظف</label>
+            <select id="gap-employee" value={empId} disabled={busy || optionsLoading || !!optionsError} className={fieldClass} onChange={e => changeSelection(() => setEmpId(e.target.value))}>
+              <option value="">اختر موظفاً</option>
+              {employees.map(e => <option key={e.EmpID} value={String(e.EmpID)}>{e.EmpName}</option>)}
+            </select>
           </div>
           <div>
-            <label className="text-xs text-muted-foreground mb-1 block">الفرع</label>
-            <Select value={branchId} onValueChange={setBranchId}>
-              <SelectTrigger><SelectValue placeholder="اختر فرعاً" /></SelectTrigger>
-              <SelectContent>
-                {branches.map((b) => (
-                  <SelectItem key={b.branchId} value={String(b.branchId)}>
-                    {b.branchName || b.branchCode}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <label htmlFor="gap-branch" className="mb-1 block text-xs text-muted-foreground">الفرع</label>
+            <select id="gap-branch" value={branchId} disabled={busy || optionsLoading || !!optionsError} className={fieldClass} onChange={e => changeSelection(() => setBranchId(e.target.value))}>
+              <option value="">اختر فرعاً</option>
+              {branchId && !branches.some(b => String(b.branchId) === branchId) && <option value={branchId}>الفرع {branchId}</option>}
+              {branches.map(b => <option key={b.branchId} value={String(b.branchId)}>{b.branchName || b.branchCode}</option>)}
+            </select>
           </div>
           <div>
-            <label className="text-xs text-muted-foreground mb-1 block">السنة</label>
-            <Select value={String(year)} onValueChange={(v) => setYear(Number(v))}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {years.map((y) => (
-                  <SelectItem key={y} value={String(y)}>{y}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <label htmlFor="gap-year" className="mb-1 block text-xs text-muted-foreground">السنة</label>
+            <select id="gap-year" value={String(year)} disabled={busy} className={fieldClass} onChange={e => changeSelection(() => setYear(Number(e.target.value)))}>
+              {years.map(y => <option key={y} value={String(y)}>{y}</option>)}
+            </select>
           </div>
           <div>
-            <label className="text-xs text-muted-foreground mb-1 block">الشهر</label>
-            <Select value={String(month)} onValueChange={(v) => setMonth(Number(v))}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {AR_MONTHS.map((label, idx) => (
-                  <SelectItem key={idx + 1} value={String(idx + 1)}>{label}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <label htmlFor="gap-month" className="mb-1 block text-xs text-muted-foreground">الشهر</label>
+            <select id="gap-month" value={String(month)} disabled={busy} className={fieldClass} onChange={e => changeSelection(() => setMonth(Number(e.target.value)))}>
+              {AR_MONTHS.map((label, idx) => <option key={idx + 1} value={String(idx + 1)}>{label}</option>)}
+            </select>
           </div>
         </div>
+        {optionsLoading && <p role="status" className="text-sm text-muted-foreground">جاري تحميل الموظفين والفروع...</p>}
+        {optionsError && <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive"><span>{optionsError}</span><Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => setOptionsAttempt(v => v + 1)}>إعادة تحميل الاختيارات</Button></div>}
 
         <div className="flex flex-wrap gap-2">
-          <Button onClick={loadReview} disabled={loading || !empId || !branchId}>
+          <Button type="button" className="min-h-11" onClick={loadReview} disabled={busy || optionsLoading || !!optionsError || !empId || !branchId}>
             {loading ? <Loader2 className="w-4 h-4 animate-spin ml-2" /> : <RefreshCw className="w-4 h-4 ml-2" />}
             تحليل الشهر
           </Button>
@@ -358,14 +420,17 @@ export default function PayrollGapReviewPanel() {
       </div>
 
       {error && (
-        <div className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive-soft px-4 py-3 text-destructive text-sm">
+        <div role="alert" className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive-soft px-4 py-3 text-destructive text-sm">
           <AlertCircle className="w-4 h-4 shrink-0" />
           {error}
         </div>
       )}
 
+      {busy && <p role="status" aria-busy="true" className="rounded-lg border border-border bg-card p-3 text-sm text-muted-foreground">{loading ? 'جاري تحليل الشهر...' : 'جاري تنفيذ التصحيح؛ لا تغيّر الاختيار حتى يكتمل.'}</p>}
+      {!review && !busy && !error && <p className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">اختر الموظف والفرع والفترة، ثم اضغط تحليل الشهر قبل تنفيذ أي تصحيح.</p>}
       {review && (
         <>
+          <p className="break-words text-sm font-semibold text-foreground">التحليل الحالي: {review.empName} · {review.branchName} · {AR_MONTHS[review.month - 1]} {review.year}</p>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <KpiCard title="يوميات متولّدة" value={String(review.summary.payrollDays)} icon={<Banknote className="w-5 h-5" />} />
             <KpiCard title="حضور مسجّل" value={String(review.summary.attendanceDays)} icon={<CalendarRange className="w-5 h-5" />} />
@@ -397,28 +462,30 @@ export default function PayrollGapReviewPanel() {
                 إجراءات تلقائية ({actionableRows.length} يوم)
               </h3>
               <div className="grid sm:grid-cols-2 gap-2 text-sm text-foreground">
-                <label className="flex items-center gap-2 cursor-pointer">
+                <label className="flex min-h-11 items-center gap-2 cursor-pointer">
                   <input
                     type="checkbox"
+                    disabled={busy}
                     checked={markScheduledOffAsDayOff}
                     onChange={(e) => setMarkScheduledOffAsDayOff(e.target.checked)}
                   />
                   يوم إجازته ({review.employeeOffDaysLabel || 'من الجدول'}) → إجازة
                 </label>
-                <label className="flex items-center gap-2 cursor-pointer">
+                <label className="flex min-h-11 items-center gap-2 cursor-pointer">
                   <input
                     type="checkbox"
+                    disabled={busy}
                     checked={removeScheduledOffPayroll}
                     onChange={(e) => setRemoveScheduledOffPayroll(e.target.checked)}
                   />
                   حذف يوميات أيام الإجازة (غير المرحّلة)
                 </label>
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input type="checkbox" checked={completeAttendance} onChange={(e) => setCompleteAttendance(e.target.checked)} />
+                <label className="flex min-h-11 items-center gap-2 cursor-pointer">
+                  <input type="checkbox" disabled={busy} checked={completeAttendance} onChange={(e) => setCompleteAttendance(e.target.checked)} />
                   إكمال حضور ناقص (خروج افتراضي)
                 </label>
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input type="checkbox" checked={generatePayroll} onChange={(e) => setGeneratePayroll(e.target.checked)} />
+                <label className="flex min-h-11 items-center gap-2 cursor-pointer">
+                  <input type="checkbox" disabled={busy} checked={generatePayroll} onChange={(e) => setGeneratePayroll(e.target.checked)} />
                   توليد اليوميات الناقصة
                 </label>
               </div>
@@ -426,13 +493,15 @@ export default function PayrollGapReviewPanel() {
                 <div>
                   <label className="text-xs text-muted-foreground mb-1 block">وقت خروج افتراضي (ليلي)</label>
                   <Input
+                    aria-label="وقت خروج افتراضي"
+                    disabled={busy}
                     value={defaultCheckout}
                     onChange={(e) => setDefaultCheckout(e.target.value)}
                     className="w-28 font-mono"
                     placeholder="02:00"
                   />
                 </div>
-                <Button onClick={runApply} disabled={applying} variant="default">
+                <Button type="button" className="min-h-11" onClick={runApply} disabled={busy || !canApply} variant="default">
                   {applying ? <Loader2 className="w-4 h-4 animate-spin ml-2" /> : <Play className="w-4 h-4 ml-2" />}
                   تنفيذ التصحيحات
                 </Button>
@@ -441,10 +510,10 @@ export default function PayrollGapReviewPanel() {
           )}
 
           {applyResult && (
-            <div className="rounded-xl border border-success/25 bg-success-soft p-4 text-sm text-success space-y-1">
+            <div role="status" className={cn("rounded-xl border p-4 text-sm space-y-1", applyResult.summary.failures.length > 0 ? "border-warning/25 bg-warning-soft text-foreground" : "border-success/25 bg-success-soft text-success")}>
               <p className="font-semibold flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4" />
-                تم التنفيذ
+                {applyResult.summary.failures.length > 0 ? <AlertTriangle className="w-4 h-4 text-warning" /> : <CheckCircle2 className="w-4 h-4" />}
+                {applyResult.summary.failures.length > 0 ? "اكتمل التنفيذ مع أخطاء تحتاج مراجعة" : "تم التنفيذ"}
               </p>
               <p>
                 إجازة مجدولة: {applyResult.summary.scheduledOffMarked}
@@ -459,10 +528,9 @@ export default function PayrollGapReviewPanel() {
           )}
 
           <div className="rounded-xl border border-border overflow-hidden">
-            <div className="px-4 py-3 border-b border-border bg-card flex items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-foreground">
-                {review.empName} — {review.branchName} — {AR_MONTHS[review.month - 1]} {review.year}
-              </h3>
+            <div className="px-4 py-3 border-b border-border bg-card flex flex-wrap items-center justify-between gap-2">
+              <h3 className="min-w-0 break-words text-sm font-semibold text-foreground">تفاصيل الأيام · {visibleRows.length}</h3>
+              <Button type="button" variant="outline" className="min-h-11" aria-pressed={actionableOnly} onClick={() => setActionableOnly(v => !v)}>{actionableOnly ? "عرض كل الأيام" : "عرض ما يحتاج إجراء"}</Button>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm min-w-[900px]">
@@ -482,7 +550,8 @@ export default function PayrollGapReviewPanel() {
                   </tr>
                 </thead>
                 <tbody>
-                  {review.days.map((row) => (
+                  {visibleRows.length === 0 && <tr><td colSpan={11} className="p-4 text-center text-muted-foreground">لا توجد أيام مطابقة للعرض الحالي.</td></tr>}
+                  {visibleRows.map((row) => (
                     <tr
                       key={row.workDate}
                       className={cn(
@@ -527,7 +596,7 @@ export default function PayrollGapReviewPanel() {
                           const rowBusy =
                             assigningDay === row.workDate || generatingDay === row.workDate;
 
-                          if (!canAssign && !canGenerate) {
+                          if (!canAssign && !canGenerate && !rowFlash[row.workDate]) {
                             return <span className="text-xs text-muted-foreground">—</span>;
                           }
 
@@ -538,8 +607,8 @@ export default function PayrollGapReviewPanel() {
                                   type="button"
                                   size="sm"
                                   variant="outline"
-                                  className="h-7 text-xs whitespace-nowrap"
-                                  disabled={rowBusy || applying}
+                                  className="min-h-11 text-xs whitespace-nowrap"
+                                  disabled={busy || rowBusy}
                                   onClick={() => assignDayAttendance(row.workDate)}
                                 >
                                   {assigningDay === row.workDate ? (
@@ -555,8 +624,8 @@ export default function PayrollGapReviewPanel() {
                                   type="button"
                                   size="sm"
                                   variant="outline"
-                                  className="h-7 text-xs whitespace-nowrap"
-                                  disabled={rowBusy || applying}
+                                  className="min-h-11 text-xs whitespace-nowrap"
+                                  disabled={busy || rowBusy}
                                   onClick={() => generateDayPayroll(row.workDate)}
                                 >
                                   {generatingDay === row.workDate ? (

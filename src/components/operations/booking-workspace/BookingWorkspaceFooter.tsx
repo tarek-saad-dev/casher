@@ -1,7 +1,7 @@
 'use client';
 
-import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { BORDER, GOLD, type BookingStep } from './types';
+import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
+import { BORDER, type BookingStep } from './types';
 
 interface Props {
   step: BookingStep;
@@ -33,7 +33,7 @@ export function BookingWorkspaceFooter({
         type="button"
         onClick={onBack}
         disabled={!canGoBack || submitting}
-        className="flex items-center gap-1 px-4 min-h-[48px] rounded-xl border text-sm font-semibold disabled:opacity-30 transition-opacity"
+        className="flex items-center gap-1 px-4 min-h-[48px] rounded-xl border text-sm font-semibold hover:bg-muted disabled:opacity-30 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         style={{ borderColor: BORDER }}
       >
         <ChevronRight size={16} />
@@ -50,15 +50,11 @@ export function BookingWorkspaceFooter({
         type="button"
         onClick={onPrimary}
         disabled={!canProceed || submitting}
-        className="flex xl:hidden items-center gap-2 px-3 sm:px-6 min-h-[48px] min-w-[112px] sm:min-w-[140px] rounded-xl text-sm font-bold disabled:opacity-40 transition-opacity justify-center"
-        style={{
-          background: isFinalStep
-            ? 'linear-gradient(135deg, var(--success), var(--success-active))'
-            : `linear-gradient(135deg, ${GOLD}, var(--primary-active))`,
-          color: isFinalStep ? 'var(--foreground)' : 'var(--primary-foreground)',
-        }}
+        aria-busy={submitting}
+        className="flex xl:hidden items-center gap-2 px-3 sm:px-6 min-h-[48px] min-w-[112px] sm:min-w-[140px] rounded-xl bg-primary text-primary-foreground text-sm font-bold hover:bg-primary-hover disabled:opacity-40 transition-colors justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        {submitting ? 'جاري...' : isFinalStep ? 'تأكيد الحجز' : 'التالي'}
+        {submitting && <Loader2 size={16} className="animate-spin" aria-hidden="true" />}
+        {submitting ? 'جاري الحجز...' : isFinalStep ? 'تأكيد الحجز' : step === 1 ? 'التالي: الموعد' : 'التالي: التأكيد'}
         {!isFinalStep && !submitting && <ChevronLeft size={16} />}
       </button>
     </footer>

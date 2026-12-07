@@ -328,32 +328,32 @@ export function BookingDetailsModal({ item, onClose, onDelete, onEdit, onCancel,
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/75 backdrop-blur-sm" onClick={onClose}>
       <div
-        className="relative rounded-2xl border shadow-2xl w-full max-w-md mx-4 overflow-hidden"
+        className="relative flex max-h-[calc(100dvh-2rem)] min-h-0 w-[calc(100%_-_2rem)] max-w-lg flex-col overflow-hidden rounded-2xl border border-border shadow-2xl"
         style={{ background: 'var(--surface-elevated)', borderColor: 'var(--surface-muted)' }}
         onClick={e => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b" style={{ borderColor: 'var(--surface-muted)', background: 'var(--surface)' }}>
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b px-4 py-3 sm:px-5 sm:py-4" style={{ borderColor: 'var(--surface-muted)', background: 'var(--surface)' }}>
           <div className="flex items-center gap-3">
             <div
               className="px-3 py-1 rounded-full text-xs font-bold"
-              style={{ background: statusColor + '22', color: statusColor, border: `1px solid ${statusColor}44` }}
+              style={{ background: `color-mix(in srgb, ${statusColor} 13%, transparent)`, color: statusColor, border: `1px solid color-mix(in srgb, ${statusColor} 27%, transparent)` }}
             >
               {item.type === 'booking' ? 'حجز' : 'دور'}
             </div>
-            <span className="text-lg font-bold text-foreground">BK-{item.sourceId}</span>
+            <span className="min-w-0 break-words text-lg font-bold text-foreground">{item.type === 'booking' ? `BK-${item.sourceId}` : item.ticketCode || item.label}</span>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg text-muted-foreground/70 hover:text-foreground hover:bg-surface-muted transition-all">
+          <button onClick={onClose} type="button" aria-label="إغلاق التفاصيل" className="grid size-11 shrink-0 place-items-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-surface-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <X size={18} />
           </button>
         </div>
 
         {/* Body */}
-        <div className="px-5 py-4 space-y-4 max-h-[60vh] overflow-y-auto">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">
           {/* Customer Info */}
           <div className="space-y-2">
             <h3 className="text-xs font-medium text-muted-foreground/70 uppercase tracking-wider">معلومات العميل</h3>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-2 min-[380px]:grid-cols-2">
               <div className="flex items-center gap-2 p-3 rounded-lg" style={{ background: 'var(--surface)' }}>
                 <User size={16} style={{ color: 'var(--primary)' }} />
                 <div>
@@ -373,8 +373,8 @@ export function BookingDetailsModal({ item, onClose, onDelete, onEdit, onCancel,
 
           {/* Booking Info */}
           <div className="space-y-2">
-            <h3 className="text-xs font-medium text-muted-foreground/70 uppercase tracking-wider">معلومات الحجز</h3>
-            <div className="grid grid-cols-2 gap-3">
+            <h3 className="text-xs font-medium text-muted-foreground/70 uppercase tracking-wider">{item.type === 'booking' ? 'معلومات الحجز' : 'معلومات الدور'}</h3>
+            <div className="grid grid-cols-1 gap-2 min-[380px]:grid-cols-2">
               <div className="flex items-center gap-2 p-3 rounded-lg" style={{ background: 'var(--surface)' }}>
                 <Calendar size={16} style={{ color: 'var(--primary)' }} />
                 <div>
@@ -429,7 +429,7 @@ export function BookingDetailsModal({ item, onClose, onDelete, onEdit, onCancel,
           </div>
 
           {/* Status */}
-          <div className="flex items-center gap-2 p-3 rounded-lg" style={{ background: statusColor + '15', border: `1px solid ${statusColor}30` }}>
+          <div className="flex items-center gap-2 p-3 rounded-lg" style={{ background: `color-mix(in srgb, ${statusColor} 8%, transparent)`, border: `1px solid color-mix(in srgb, ${statusColor} 19%, transparent)` }}>
             <div className="w-2 h-2 rounded-full" style={{ background: statusColor }} />
             <span className="text-sm font-medium" style={{ color: statusColor }}>{statusLabel}</span>
           </div>
@@ -449,7 +449,7 @@ export function BookingDetailsModal({ item, onClose, onDelete, onEdit, onCancel,
                   </div>
                 ))}
                 {getTotalPrice() && (
-                  <div className="flex items-center justify-between p-2 rounded-lg mt-2" style={{ background: 'var(--primary)20', border: '1px solid var(--primary)40' }}>
+                  <div className="flex items-center justify-between p-2 rounded-lg mt-2" style={{ background: 'var(--primary-soft)', border: '1px solid var(--border)' }}>
                     <span className="text-sm font-medium text-foreground">الإجمالي</span>
                     <span className="text-sm font-bold" style={{ color: 'var(--primary)' }}>{getTotalPrice()?.toFixed(2)} ج.م</span>
                   </div>
@@ -470,15 +470,19 @@ export function BookingDetailsModal({ item, onClose, onDelete, onEdit, onCancel,
           )}
         </div>
 
+        {error && !showDeleteConfirm && !showTransfer && (
+          <p role="alert" className="shrink-0 mx-4 mb-2 rounded-lg border border-destructive/30 bg-destructive-soft p-3 text-sm text-destructive">{error}</p>
+        )}
+
         {/* Footer Actions */}
-        <div className="px-5 py-4 border-t flex gap-3" style={{ borderColor: 'var(--surface-muted)', background: 'var(--surface)' }}>
+        <div className="shrink-0 grid grid-cols-2 gap-2 border-t px-4 py-3 sm:px-5" style={{ borderColor: 'var(--surface-muted)', background: 'var(--surface)' }}>
           {item.type === 'booking' ? (
             <>
               {/* Print Booking Ticket Button */}
               <button
                 onClick={handlePrint}
                 disabled={printing}
-                className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl border text-sm font-semibold transition-all hover:opacity-80 disabled:opacity-50"
+                className="flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-xl border px-2 py-2.5 text-sm font-semibold transition-colors hover:opacity-80 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 style={{ borderColor: 'color-mix(in srgb, var(--primary) 25%, transparent)', color: 'var(--primary)', background: 'color-mix(in srgb, var(--primary) 7%, transparent)' }}
               >
                 {printing ? <Loader2 size={16} className="animate-spin" /> : <Printer size={16} />}
@@ -487,7 +491,7 @@ export function BookingDetailsModal({ item, onClose, onDelete, onEdit, onCancel,
               <button
                 disabled
                 className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl border text-sm font-semibold transition-all opacity-50 cursor-not-allowed"
-                style={{ borderColor: 'var(--border)', color: 'var(--muted-foreground)', background: 'var(--muted-foreground)/5' }}
+                style={{ borderColor: 'var(--border)', color: 'var(--muted-foreground)', background: 'var(--surface-muted)' }}
                 title="تعديل الحجز سيتم تفعيله في المرحلة القادمة"
               >
                 <Pencil size={16} />
@@ -496,7 +500,7 @@ export function BookingDetailsModal({ item, onClose, onDelete, onEdit, onCancel,
               <button
                 onClick={() => setShowDeleteConfirm(true)}
                 disabled={deleting}
-                className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl border text-sm font-semibold transition-all hover:opacity-80 disabled:opacity-50"
+                className="flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-xl border px-2 py-2.5 text-sm font-semibold transition-colors hover:opacity-80 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 style={{ borderColor: 'color-mix(in srgb, var(--destructive) 25%, transparent)', color: 'var(--destructive)', background: 'color-mix(in srgb, var(--destructive) 7%, transparent)' }}
               >
                 <XCircle size={16} />
@@ -509,7 +513,7 @@ export function BookingDetailsModal({ item, onClose, onDelete, onEdit, onCancel,
                 <button
                   onClick={() => setShowTransfer(true)}
                   disabled={transferring}
-                  className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl border text-sm font-semibold transition-all hover:opacity-80 disabled:opacity-50"
+                  className="flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-xl border px-2 py-2.5 text-sm font-semibold transition-colors hover:opacity-80 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   style={{ borderColor: 'color-mix(in srgb, var(--accent) 25%, transparent)', color: 'var(--accent)', background: 'color-mix(in srgb, var(--accent) 7%, transparent)' }}
                 >
                   <ArrowLeftRight size={16} />
@@ -519,7 +523,7 @@ export function BookingDetailsModal({ item, onClose, onDelete, onEdit, onCancel,
               <button
                 onClick={() => setShowDeleteConfirm(true)}
                 disabled={cancelling}
-                className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl border text-sm font-semibold transition-all hover:opacity-80 disabled:opacity-50"
+                className="flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-xl border px-2 py-2.5 text-sm font-semibold transition-colors hover:opacity-80 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 style={{ borderColor: 'color-mix(in srgb, var(--destructive) 25%, transparent)', color: 'var(--destructive)', background: 'color-mix(in srgb, var(--destructive) 7%, transparent)' }}
               >
                 <XCircle size={16} />
@@ -529,7 +533,7 @@ export function BookingDetailsModal({ item, onClose, onDelete, onEdit, onCancel,
           ) : null}
           <button
             onClick={onClose}
-            className="px-6 py-2.5 rounded-xl text-sm font-medium transition-all hover:bg-surface-muted"
+            className="min-h-11 rounded-xl px-4 py-2.5 text-sm font-medium transition-colors hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             style={{ color: 'var(--muted-foreground)', background: 'var(--surface-muted)' }}
           >
             إغلاق
@@ -538,8 +542,8 @@ export function BookingDetailsModal({ item, onClose, onDelete, onEdit, onCancel,
 
         {/* Cancel Confirmation Dialog */}
         {showDeleteConfirm && (
-          <div className="absolute inset-0 flex items-center justify-center bg-background/80 backdrop-blur-sm z-10">
-            <div className="mx-4 p-5 rounded-xl max-w-sm w-full" style={{ background: 'var(--surface)', border: '1px solid color-mix(in srgb, var(--destructive) 30%, transparent)' }}>
+          <div className="absolute inset-0 z-10 flex items-center justify-center overflow-y-auto bg-background/90 p-3">
+            <div className="my-auto max-h-full w-full max-w-sm overflow-y-auto rounded-xl p-4 sm:p-5" style={{ background: 'var(--surface)', border: '1px solid color-mix(in srgb, var(--destructive) 30%, transparent)' }}>
               <div className="flex items-center gap-3 mb-4">
                 <div className="w-10 h-10 rounded-full flex items-center justify-center" style={{ background: 'color-mix(in srgb, var(--destructive) 12%, transparent)' }}>
                   <XCircle size={20} style={{ color: 'var(--destructive)' }} />
@@ -556,6 +560,7 @@ export function BookingDetailsModal({ item, onClose, onDelete, onEdit, onCancel,
               <p className="text-sm text-muted-foreground mb-4">
                 سيتم إخفاؤه من جدول التشغيل ولن يتم احتسابه كـ {item.type === 'queue' ? 'دور' : 'حجز'} نشط.
               </p>
+              {error && <p role="alert" className="mb-3 rounded-lg border border-destructive/30 bg-destructive-soft p-3 text-sm text-destructive">{error}</p>}
               <div className="flex gap-2">
                 <button
                   onClick={() => setShowDeleteConfirm(false)}
@@ -567,10 +572,10 @@ export function BookingDetailsModal({ item, onClose, onDelete, onEdit, onCancel,
                 <button
                   onClick={item.type === 'queue' ? handleCancel : handleDelete}
                   disabled={deleting || cancelling}
-                  className="flex-1 py-2.5 rounded-xl text-sm font-semibold transition-all hover:opacity-80 disabled:opacity-50"
-                  style={{ background: 'var(--destructive)', color: 'var(--foreground)' }}
+                  className="min-h-11 flex-1 rounded-xl px-2 py-2.5 text-sm font-semibold transition-colors hover:opacity-80 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  style={{ background: 'var(--destructive)', color: 'var(--destructive-foreground)' }}
                 >
-                  {deleting || cancelling ? <Loader2 size={16} className="animate-spin mx-auto" /> : 'تأكيد الإلغاء'}
+                  {deleting || cancelling ? <span className="flex items-center justify-center gap-2"><Loader2 size={16} className="animate-spin" aria-hidden="true" /> جاري الإلغاء...</span> : 'تأكيد الإلغاء'}
                 </button>
               </div>
             </div>
@@ -579,8 +584,8 @@ export function BookingDetailsModal({ item, onClose, onDelete, onEdit, onCancel,
 
         {/* Transfer Dialog */}
         {showTransfer && barbers && (
-          <div className="absolute inset-0 flex items-center justify-center bg-background/80 backdrop-blur-sm z-10">
-            <div className="mx-4 p-5 rounded-xl max-w-sm w-full" style={{ background: 'var(--surface)', border: '1px solid color-mix(in srgb, var(--accent) 30%, transparent)' }}>
+          <div className="absolute inset-0 z-10 flex items-center justify-center overflow-y-auto bg-background/90 p-3">
+            <div className="my-auto max-h-full w-full max-w-sm overflow-y-auto rounded-xl p-4 sm:p-5" style={{ background: 'var(--surface)', border: '1px solid color-mix(in srgb, var(--accent) 30%, transparent)' }}>
               <div className="flex items-center gap-3 mb-4">
                 <div className="w-10 h-10 rounded-full flex items-center justify-center" style={{ background: 'color-mix(in srgb, var(--accent) 12%, transparent)' }}>
                   <ArrowLeftRight size={20} style={{ color: 'var(--accent)' }} />
@@ -597,14 +602,16 @@ export function BookingDetailsModal({ item, onClose, onDelete, onEdit, onCancel,
                     <button
                       key={b.empId}
                       onClick={() => setSelectedBarber(b.empId)}
-                      className="w-full flex items-center justify-between px-4 py-3 rounded-xl border text-sm transition-all"
+                      type="button"
+                      aria-pressed={selectedBarber === b.empId}
+                      className="w-full flex flex-wrap items-center justify-between gap-2 px-4 py-3 min-h-11 rounded-xl border text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       style={{
                         borderColor: selectedBarber === b.empId ? 'var(--accent)' : 'var(--surface-muted)',
                         background: selectedBarber === b.empId ? 'color-mix(in srgb, var(--accent) 12%, transparent)' : 'transparent',
                         color: b.status === 'working' ? 'var(--foreground)' : 'var(--muted-foreground)',
                       }}
                     >
-                      <span className="font-medium">{b.empName}</span>
+                      <span className="min-w-0 break-words font-medium">{b.empName}{selectedBarber === b.empId && <span className="ms-2 text-xs text-primary">✓ تم الاختيار</span>}</span>
                       <span className="text-xs px-2 py-0.5 rounded-full"
                         style={{
                           background: b.status === 'working' ? 'color-mix(in srgb, var(--success) 15%, transparent)' : 'color-mix(in srgb, var(--muted-foreground) 15%, transparent)',
@@ -618,6 +625,7 @@ export function BookingDetailsModal({ item, onClose, onDelete, onEdit, onCancel,
                   <p className="text-muted-foreground/70 text-sm text-center py-4">لا يوجد حلاقون آخرون متاحون</p>
                 )}
               </div>
+              {error && <p role="alert" className="mb-3 rounded-lg border border-destructive/30 bg-destructive-soft p-3 text-sm text-destructive">{error}</p>}
               <div className="flex gap-2">
                 <button
                   onClick={() => setShowTransfer(false)}
@@ -629,10 +637,10 @@ export function BookingDetailsModal({ item, onClose, onDelete, onEdit, onCancel,
                 <button
                   onClick={handleTransfer}
                   disabled={!selectedBarber || transferring}
-                  className="flex-1 py-2.5 rounded-xl text-sm font-semibold transition-all hover:opacity-80 disabled:opacity-50"
-                  style={{ background: 'var(--accent)', color: 'var(--foreground)' }}
+                  className="min-h-11 flex-1 rounded-xl px-2 py-2.5 text-sm font-semibold transition-colors hover:opacity-80 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  style={{ background: 'var(--primary)', color: 'var(--primary-foreground)' }}
                 >
-                  {transferring ? <Loader2 size={16} className="animate-spin mx-auto" /> : 'نقل'}
+                  {transferring ? <span className="flex items-center justify-center gap-2"><Loader2 size={16} className="animate-spin" aria-hidden="true" /> جاري النقل...</span> : 'تأكيد النقل'}
                 </button>
               </div>
             </div>
