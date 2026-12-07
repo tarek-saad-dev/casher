@@ -19,10 +19,15 @@ export type GrowthRow = { source: unknown; status: unknown; count: unknown; link
 type Counts = { bookings: number; completed: number; noShow: number; cancelled: number; invoiceLinked: number };
 const empty = (): Counts => ({ bookings: 0, completed: 0, noShow: 0, cancelled: 0, invoiceLinked: 0 });
 const safe = (value: unknown) => {
+  if (typeof value !== 'number' && typeof value !== 'bigint' &&
+      !(typeof value === 'string' && /^[0-9]+$/.test(value))) {
+    throw new Error('Invalid aggregate count');
+  }
   const n = Number(value);
   if (!Number.isSafeInteger(n) || n < 0) throw new Error('Invalid aggregate count');
   return n;
 };
+const add = (left: number, right: number) => safe(left + right);
 export function summarizeBookingGrowth(rows: GrowthRow[]) {
   const totals = empty();
   const bySource = Object.fromEntries(sources.map(source => [source, empty()])) as Record<Source, Counts>;
@@ -33,13 +38,13 @@ export function summarizeBookingGrowth(rows: GrowthRow[]) {
     const status = mapPublicBookingStatus(row.status).status;
     const count = safe(row.count), linked = safe(row.linked);
     if (linked > count) throw new Error('Invoice link count exceeds booking count');
-    byStatus[status] = (byStatus[status] ?? 0) + count;
+    byStatus[status] = add(byStatus[status] ?? 0, count);
     for (const target of [totals, bySource[source]]) {
-      target.bookings += count;
-      target.invoiceLinked += linked;
-      if (status === 'completed') target.completed += count;
-      if (status === 'no_show') target.noShow += count;
-      if (status === 'cancelled') target.cancelled += count;
+      target.bookings = add(target.bookings, count);
+      target.invoiceLinked = add(target.invoiceLinked, linked);
+      if (status === 'completed') target.completed = add(target.completed, count);
+      if (status === 'no_show') target.noShow = add(target.noShow, count);
+      if (status === 'cancelled') target.cancelled = add(target.cancelled, count);
     }
   }
   return { totals, bySource: sources.map(source => ({ source, ...bySource[source] })), byStatus };

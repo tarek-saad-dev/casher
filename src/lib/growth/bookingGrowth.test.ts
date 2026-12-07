@@ -18,3 +18,18 @@ describe('growth aggregates',()=>{
     expect(summarizeBookingGrowth([]).totals.bookings).toBe(0);
   });
 });
+
+describe('growth aggregate count integrity', () => {
+  it('accepts SQL bigint decimal strings and exact safe integers', () => {
+    expect(summarizeBookingGrowth([{source:'online',status:'done',count:'2',linked:1n}]).totals).toMatchObject({bookings:2,invoiceLinked:1});
+  });
+  it.each([null, undefined, true, '', ' ', '1e2', '2.5', -1, NaN, Infinity, {}, []])('refuses malformed aggregate count %s', count => {
+    expect(() => summarizeBookingGrowth([{source:'online',status:'done',count,linked:0}])).toThrow('Invalid aggregate count');
+  });
+  it('rejects unsafe cumulative counts instead of silently rounding', () => {
+    expect(() => summarizeBookingGrowth([
+      {source:'online',status:'done',count:Number.MAX_SAFE_INTEGER,linked:0},
+      {source:'phone',status:'done',count:1,linked:0},
+    ])).toThrow('Invalid aggregate count');
+  });
+});
