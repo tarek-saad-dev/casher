@@ -1,8 +1,9 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { TrendingUp, TrendingDown, Wallet, Calendar, ChevronDown, Loader2, FileDown, BarChart3 } from 'lucide-react';
 import type { MonthlyBusinessReport } from '@/lib/types/monthly-report';
+import { useSession } from '@/hooks/useSession';
 import { calculateMonthlyFinancialEquations } from '@/lib/reports/monthlyFinancialEquations';
 import MonthlyFinancialEquations from '@/components/reports/MonthlyFinancialEquations';
 import FinancialClassificationPanel from '@/components/reports/FinancialClassificationPanel';
@@ -24,73 +25,94 @@ const formatCurrency = (amount: number): string => {
   }).format(amount) + ' ج.م';
 };
 
+type ScopedMonthlyReport = MonthlyBusinessReport & {
+  scope: {
+    mode: 'single';
+    branch: { BranchID: number; BranchCode: string; BranchName: string; ShortName: string | null };
+  };
+};
+
+function isCurrentBranchReport(data: unknown, branchId: number): data is ScopedMonthlyReport {
+  if (!data || typeof data !== 'object') return false;
+  const report = data as Partial<ScopedMonthlyReport>;
+  return report.scope?.mode === 'single' && report.scope.branch?.BranchID === branchId &&
+    typeof report.scope.branch.BranchName === 'string' &&
+    typeof report.scope.branch.BranchCode === 'string' &&
+    [report.totalRevenue, report.totalExpenses, report.netProfit, report.totalInvoices].every(
+      value => typeof value === 'number' && Number.isFinite(value),
+    ) && (report.partners === undefined || (Array.isArray(report.partners) && report.partners.every(
+      partner => partner && typeof partner.name === 'string' && typeof partner.percentage === 'number' && Number.isFinite(partner.percentage),
+    )));
+}
+
 export default function MonthlyBusinessReportPage() {
   const now = new Date();
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);
-  const [loading, setLoading] = useState(false);
+  const session = useSession();
+  const branch = session.viewBranch ?? session.activeBranch;
+  const [attempt, setAttempt] = useState(0);
+  const scope = useMemo(() => ({
+    year, month, attempt, branchId: branch?.branchId ?? null,
+    userId: session.user?.UserID ?? null, tenantId: session.user?.TenantId ?? null,
+  }), [year, month, attempt, branch?.branchId, session.user?.UserID, session.user?.TenantId]);
+  const hasScope = scope.branchId !== null && scope.userId !== null && !session.loading;
+  const [result, setResult] = useState<{ scope: typeof scope; report: ScopedMonthlyReport | null; error: string | null; refreshedAt: Date | null } | null>(null);
+  const current = hasScope && result?.scope === scope ? result : null;
+  const report = current?.report ?? null;
+  const error = current?.error ?? null;
+  const loading = session.loading || (hasScope && !current);
   const [pdfLoading, setPdfLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [report, setReport] = useState<MonthlyBusinessReport | null>(null);
+  const pdfLock = useRef(false);
 
-  // Set page title
   useEffect(() => {
     document.title = 'تقرير الأرباح الشهرية | نظام Hawai POS';
   }, []);
 
-  const fetchReport = async () => {
-    setLoading(true);
-    setError(null);
-
-    try {
-      const response = await fetch(
-        `/api/reports/monthly?year=${year}&month=${month}`
-      );
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || 'فشل تحميل التقرير');
-      }
-
-      const data: MonthlyBusinessReport = await response.json();
-      setReport(data);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'حدث خطأ غير متوقع';
-      setError(message);
-      console.error('[MonthlyBusinessReport] Error:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // Load report on mount
   useEffect(() => {
-    fetchReport();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (!hasScope || scope.branchId === null) return;
+    const controller = new AbortController();
+    const branchId = scope.branchId;
+    const load = async () => {
+      try {
+        const response = await fetch(`/api/reports/monthly?year=${scope.year}&month=${scope.month}`, {
+          signal: controller.signal, cache: 'no-store',
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data?.error || 'فشل تحميل التقرير');
+        if (!isCurrentBranchReport(data, branchId)) throw new Error('تعذر التحقق من بيانات تقرير الفرع المحدد. أعد تحديث التقرير.');
+        if (!controller.signal.aborted) setResult({ scope, report: data, error: null, refreshedAt: new Date() });
+      } catch (err) {
+        if (!controller.signal.aborted) setResult({ scope, report: null, error: err instanceof Error ? err.message : 'حدث خطأ غير متوقع', refreshedAt: null });
+      }
+    };
+    void load();
+    return () => controller.abort();
+  }, [scope, hasScope]);
 
-  const handleUpdate = () => {
-    fetchReport();
-  };
+  const handleUpdate = () => setAttempt(value => value + 1);
 
   const handleExportPDF = async () => {
-    if (!report) return;
-    
+    if (!report || !current || pdfLock.current) return;
+    // Capture the verified report and its period together for this export.
+    const snapshot = current;
+    pdfLock.current = true;
     setPdfLoading(true);
     try {
       const blob = await generateMonthlyReportPDF({
-        month,
-        year,
+        month: snapshot.scope.month,
+        year: snapshot.scope.year,
         report,
         generatedBy: 'Hawai POS System',
       });
-      
-      const fileName = `Monthly-Report-${year}-${String(month).padStart(2, '0')}.pdf`;
+
+      const fileName = `Monthly-Report-Branch-${report.scope.branch.BranchID}-${snapshot.scope.year}-${String(snapshot.scope.month).padStart(2, '0')}.pdf`;
       downloadPDF(blob, fileName);
     } catch (err) {
       console.error('[MonthlyBusinessReport] PDF Export Error:', err);
       alert('حدث خطأ أثناء تصدير PDF. يرجى المحاولة مرة أخرى.');
     } finally {
+      pdfLock.current = false;
       setPdfLoading(false);
     }
   };
@@ -123,14 +145,18 @@ export default function MonthlyBusinessReportPage() {
                 {ARABIC_MONTHS[month - 1]} {year}
                 {isCurrentMonth && ' (الشهر الحالي)'}
               </p>
+              {report && <p className="mt-1 break-words text-sm font-medium text-foreground">الفرع: {report.scope.branch.BranchName}</p>}
+              {!report && branch && <p className="mt-1 break-words text-xs text-muted-foreground">الفرع المحدد: {branch.branchName}</p>}
             </div>
           </div>
 
           {/* Export PDF Button - Enabled */}
           <button
+            type="button"
             onClick={handleExportPDF}
+            aria-busy={pdfLoading || undefined}
             disabled={!report || pdfLoading}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-success text-foreground rounded-lg hover:bg-success transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-border bg-card px-4 py-2 text-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:cursor-not-allowed"
             title="تصدير التقرير PDF للطباعة أو المشاركة"
           >
             {pdfLoading ? (
@@ -141,7 +167,7 @@ export default function MonthlyBusinessReportPage() {
             ) : (
               <>
                 <FileDown className="h-4 w-4" />
-                <span>Export PDF</span>
+                <span>تصدير PDF</span>
               </>
             )}
           </button>
@@ -149,16 +175,17 @@ export default function MonthlyBusinessReportPage() {
 
         {/* Filters */}
         <div className="bg-card border border-border rounded-lg p-4">
-          <div className="flex flex-col md:flex-row gap-4 items-start md:items-center">
+          <div className="flex flex-wrap items-end gap-3">
             {/* Month Picker */}
-            <div className="flex items-center gap-2">
-              <Calendar className="h-4 w-4 text-muted-foreground" />
-              <span className="text-sm text-muted-foreground">الشهر:</span>
+            <div className="min-w-0 flex-1 sm:flex-none">
+              <div className="mb-1 flex items-center gap-2"><Calendar className="h-4 w-4 text-muted-foreground" />
+              <label htmlFor="monthly-report-month" className="text-sm text-muted-foreground">الشهر</label></div>
               <div className="relative">
                 <select
+                  id="monthly-report-month"
                   value={month}
                   onChange={(e) => setMonth(parseInt(e.target.value))}
-                  className="appearance-none bg-background border border-border rounded-lg px-4 py-2 pr-10 text-sm focus:outline-none focus:ring-2 focus:ring-primary min-w-[140px]"
+                  className="min-h-11 w-full appearance-none rounded-lg border border-border bg-surface px-3 pe-9 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-w-[140px]"
                 >
                   {ARABIC_MONTHS.map((name, index) => (
                     <option key={index + 1} value={index + 1}>
@@ -166,18 +193,19 @@ export default function MonthlyBusinessReportPage() {
                     </option>
                   ))}
                 </select>
-                <ChevronDown className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
+                <ChevronDown className="absolute end-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
               </div>
             </div>
 
             {/* Year Picker */}
-            <div className="flex items-center gap-2">
-              <span className="text-sm text-muted-foreground">السنة:</span>
+            <div className="min-w-0 flex-1 sm:flex-none">
+              <label htmlFor="monthly-report-year" className="mb-1 block text-sm text-muted-foreground">السنة</label>
               <div className="relative">
                 <select
+                  id="monthly-report-year"
                   value={year}
                   onChange={(e) => setYear(parseInt(e.target.value))}
-                  className="appearance-none bg-background border border-border rounded-lg px-4 py-2 pr-10 text-sm focus:outline-none focus:ring-2 focus:ring-primary min-w-[100px]"
+                  className="min-h-11 w-full appearance-none rounded-lg border border-border bg-surface px-3 pe-9 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-w-[100px]"
                 >
                   {YEARS.map((y) => (
                     <option key={y} value={y}>
@@ -185,15 +213,17 @@ export default function MonthlyBusinessReportPage() {
                     </option>
                   ))}
                 </select>
-                <ChevronDown className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
+                <ChevronDown className="absolute end-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
               </div>
             </div>
 
             {/* Update Button */}
             <button
+              type="button"
               onClick={handleUpdate}
-              disabled={loading}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              disabled={loading || !hasScope}
+              aria-busy={loading || undefined}
+              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-primary-foreground hover:bg-primary-hover focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:cursor-not-allowed sm:w-auto"
             >
               {loading ? (
                 <>
@@ -208,12 +238,16 @@ export default function MonthlyBusinessReportPage() {
               )}
             </button>
           </div>
+          <p className="mt-3 text-xs text-muted-foreground">التقرير يخص الفرع المحدد فقط، ويتم تحميله عند تغيير الشهر أو السنة. {current?.refreshedAt && <>آخر تحديث: {current.refreshedAt.toLocaleTimeString('ar-EG', { timeZone: 'Africa/Cairo' })}</>}</p>
         </div>
+
+        {loading && <p role="status" aria-busy="true" className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">جاري تحميل تقرير الفترة والفرع المحددين...</p>}
 
         {/* Error State */}
         {error && (
-          <div className="bg-destructive/10 border border-destructive/30 rounded-lg p-4">
+          <div role="alert" className="space-y-3 rounded-lg border border-destructive/30 bg-destructive-soft p-4">
             <p className="text-destructive font-medium">خطأ: {error}</p>
+            <button type="button" onClick={handleUpdate} className="min-h-11 rounded-lg border border-border bg-card px-4 text-sm font-medium text-foreground focus-visible:ring-2 focus-visible:ring-ring">إعادة المحاولة</button>
           </div>
         )}
 
@@ -297,7 +331,7 @@ export default function MonthlyBusinessReportPage() {
           <div className="bg-card border border-border rounded-lg p-12 text-center">
             <Wallet className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
             <p className="text-lg text-muted-foreground">
-              اختر الشهر والسنة ثم اضغط &quot;تحديث التقرير&quot; لعرض البيانات
+              {hasScope ? 'لم يتم تحميل تقرير لهذه الفترة بعد.' : 'تعذر تحديد فرع التقرير. تحقق من جلسة الدخول والفرع المحدد.'}
             </p>
           </div>
         )}
