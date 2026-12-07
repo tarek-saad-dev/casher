@@ -3,6 +3,7 @@ import { getPool, sql } from '@/lib/db';
 import { getCairoBusinessDate } from '@/lib/businessDate';
 import { isBarberJob, isEmployeeActive } from '@/lib/booking/publicBookingBarberPolicy';
 import { isEmployeeHiddenFromPublicBooking } from '@/lib/hr/testEmployeePolicy';
+import { loadPublishedBranchRows, loadPublishedBarberRows } from './publicProfileReadRepository';
 import { projectBranchPublicProfile, projectBarberPublicProfile, type BarberPublicProfile } from './profileContract';
 
 type BranchWire = { branchId: number };
@@ -25,14 +26,6 @@ export function publicProfilesReadEnabled(): boolean {
 // Keep existing cached booking DTOs untouched. All marketing reads occur AFTER
 // public route admission; live SQL visibility and publication are checked again.
 // A missing table / invalid row / optional enrichment failure must never break booking.
-const visibleBranch = `
-  INNER JOIN dbo.Location l ON l.TenantId = p.TenantId AND l.LegacyBranchId = p.BranchId AND l.Status = N'active'
-  INNER JOIN dbo.Tenant t ON t.TenantId = p.TenantId AND t.Status = N'active'
-  INNER JOIN dbo.TblBranch b ON b.BranchID = p.BranchId
-  WHERE p.TenantId = @tenantId AND p.Published = 1
-    AND b.IsActive = 1 AND b.LifecycleStatus = N'PUBLIC_LIVE' AND b.PublicBookingEnabled = 1
-    AND EXISTS (SELECT 1 FROM dbo.QueueBookingSettings q WHERE q.BranchID = b.BranchID AND q.BookingEnabled = 1)
-`;
 
 function decode(row: Record<string, unknown>): unknown {
   if (typeof row.ProfileJson !== 'string' || row.ProfileJson.length > 4000) return null;
@@ -51,17 +44,10 @@ export async function enrichPublicBranches<T extends BranchWire>(tenantId: strin
   if (!ids.length || ids.length > MAX_BATCH_IDS) return branches;
   try {
     const pool = await getPool();
-    const request = pool.request().input('tenantId', sql.UniqueIdentifier, tenantId);
-    ids.forEach((id,i) => request.input('id'+i, sql.Int, id));
-    const result = await request.query(`
-      SELECT p.TenantId, p.BranchId, p.ProfileJson, p.Published, p.Revision
-      FROM dbo.BranchPublicProfile p
-      ${visibleBranch}
-      AND p.BranchId IN (${ids.map((_,i)=>'@id'+i).join(',')})
-    `);
+    const rows = await loadPublishedBranchRows(pool, sql, tenantId, ids);
     const allowed = new Set(ids);
     const profiles = new Map<number, BranchSEO>();
-    for (const row of result.recordset as Record<string, unknown>[]) {
+    for (const row of rows) {
       const item = stored(row);
       if (!allowed.has(item.branchId)) continue;
       const profile = projectBranchPublicProfile({ tenantId, branchId: item.branchId }, item);
@@ -85,28 +71,10 @@ export async function enrichPublicBarbers<T extends BarberWire>(
   if (!ids.length || ids.length > MAX_BATCH_IDS) return barbers;
   try {
     const pool = await getPool();
-    const request = pool.request().input('tenantId', sql.UniqueIdentifier, tenantId)
-      .input('day', sql.Date, new Date(getCairoBusinessDate()+'T00:00:00Z'));
-    ids.forEach((id,i)=>request.input('id'+i,sql.Int,id));
-    // All rows are current, public, active assignments of the already-admitted tenant.
-    // Filter against the exact branches on the existing wire too (including date filter).
-    const result = await request.query(`
-      SELECT TOP (1001) p.TenantId, p.BranchId, p.EmpId, b.BranchCode,
-        p.ProfileJson, p.Published, p.Revision, e.EmpName, e.Job, e.isActive
-      FROM dbo.BarberPublicProfile p
-      INNER JOIN dbo.TblEmp e ON e.TenantId = p.TenantId AND e.EmpID = p.EmpId
-      ${visibleBranch}
-      AND p.EmpId IN (${ids.map((_,i)=>'@id'+i).join(',')})
-      AND ISNULL(e.isActive,1) = 1 AND EXISTS (
-        SELECT 1 FROM dbo.TblEmpBranchAssignment a
-        WHERE a.EmpID = e.EmpID AND a.BranchID = p.BranchId AND a.IsActive = 1
-          AND a.CanReceiveBookings = 1 AND a.EffectiveFrom <= @day
-          AND (a.EffectiveTo IS NULL OR a.EffectiveTo >= @day)
-      )
-    `);
-    if (result.recordset.length > MAX_PROFILE_ROWS) return barbers;
+    const rows = await loadPublishedBarberRows(pool, sql, tenantId, ids, getCairoBusinessDate());
+    if (rows.length > MAX_PROFILE_ROWS) return barbers;
     const byEmp = new Map<number, Record<string, unknown>[]>();
-    for (const row of result.recordset as Record<string, unknown>[]) {
+    for (const row of rows) {
       const empId = Number(row.EmpId);
       if (!positiveId(empId) || !isBarberJob(typeof row.Job==='string'?row.Job:null) ||
           !isEmployeeActive(row.isActive as boolean|number|null) ||
