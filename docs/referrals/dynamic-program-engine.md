@@ -223,6 +223,22 @@ changed request conflict and competing branches for the final program claim.
 No actual cashier route, inventory/treasury/mixed payment, invitee code activation,
 non-voucher refund integration or production sale writer proof. No new schema.
 
+## Phase 20: authenticated cashier diagnostic boundary
+Exact 91140a9 CI and disposable SQL passed. Both existing writers share
+preparePosReferral/finalizePosReferral around their actual invoice/payment/
+stock/treasury operations. Extract read-only selection/segment/usage entrypoints
+from guarded fixtures while retaining the fixture wrappers and guards. New
+POST /api/pos/referrals/dynamic-preview is staff-session/branch scoped, JSON-only,
+same-origin, bounded input, private no-store, default off (requires draft and
+lifecycle flags too; explicit production origin REFERRAL_POS_PREVIEW_ORIGIN).
+It returns diagnostics only, no reward balance/owner facts, with checkoutAvailable
+and financiallyEnabled always false. Explicit dynamicReferralQuote is rejected
+by the real sale route and shared writer guard so it cannot silently fall back
+to the legacy 50% path. Actual dynamic financial writes are still fixture-only;
+no UI auto-apply, no changes to ordinary sale or old referral pricing, no new
+migration/dependency. Real POS integration and production query/index performance
+remain release gates. The new route requires staging HTTP verification before use.
+
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;
    preserve released 023/024/031 bytes. Use additive tenant-scoped versioned

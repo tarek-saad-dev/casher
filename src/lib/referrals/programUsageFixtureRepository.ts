@@ -4,11 +4,12 @@ import {sql} from '@/lib/db';
 import {DraftError} from './programDraftContract';
 import {referralMonthKey,simulateBudgetedReferral,type ReferralProgramVersion,type ReferralEvaluationFacts} from './programRules';
 import {budgetUnit,type ReferralBudgetUsage} from './programBudget';
+import {assertDisposableReferralTransaction} from './programAllocationFixtureGuard';
 const integer=(n:unknown)=>{const v=Number(n);if(!Number.isSafeInteger(v)||v<0)throw Error('INVALID_ALLOCATION_NUMBER');return v;};
 const fail=(code:string):never=>{throw new DraftError(code,409);};
-/** Shared aggregate evaluation. Call only in the guarded fixture transaction
- * after loading its immutable rule version. This does not reserve a reward. */
-export async function evaluateDisposableProgramUsage(tx:Transaction,program:ReferralProgramVersion,facts:ReferralEvaluationFacts){
+/** Read-only aggregate evaluation after loading the immutable rule version.
+ * This does not reserve a reward. */
+export async function readReferralProgramUsageDecision(tx:Transaction,program:ReferralProgramVersion,facts:ReferralEvaluationFacts){
  const {tenantId,programId,version}=program,referrerId=facts.referrerId;
  const request=()=>new sql.Request(tx).input('tenant',sql.UniqueIdentifier,tenantId).input('program',sql.UniqueIdentifier,programId);
  const monthKey=referralMonthKey(facts.occurredAtUtc,program.timeZone);
@@ -31,4 +32,9 @@ export async function evaluateDisposableProgramUsage(tx:Transaction,program:Refe
  return simulateBudgetedReferral(program,facts,{
   tenantId,programId,version,referrerId,monthKey,qualifyingCount:n(t.VersionClaims),alreadyAwarded:n(t.VersionUnits)},usage);
 
+}
+
+export async function evaluateDisposableProgramUsage(tx:Transaction,program:ReferralProgramVersion,facts:ReferralEvaluationFacts){
+ await assertDisposableReferralTransaction(tx);
+ return readReferralProgramUsageDecision(tx,program,facts);
 }

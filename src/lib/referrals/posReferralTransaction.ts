@@ -2,6 +2,7 @@ import 'server-only';
 import type { Transaction } from 'mssql';
 import { sql } from '@/lib/db';
 import type { InvoiceItemsTotals } from '@/lib/sales/service-line-totals';
+import {hasUnsupportedDynamicQuote} from './dynamicPosPreviewContract';
 import { ReferralCheckoutError, priceFirstVisitReferral, priceReferralRewardVoucher } from './referralCheckoutPolicy';
 import { prepareReferralSaleTransaction, finalizeReferralSaleTransaction, type ReferralSalePreparation } from './referralSaleTransaction.service';
 
@@ -9,6 +10,7 @@ export type PosReferralSaleFields = {
   tenantId?: string;
   referralCode?: string|null;
   referralVoucherId?: number|null;
+  dynamicReferralQuote?:unknown;
 };
 type Input = PosReferralSaleFields & {
   clientId:number|null;
@@ -24,6 +26,7 @@ const conflict=()=>new ReferralCheckoutError('REFERRAL_DISCOUNT_CONFLICT','خص�
 
 /** Shared by both authoritative sale writers; no independent transaction. */
 export async function preparePosReferral(tx:Transaction,input:Input):Promise<ReferralSalePreparation|null>{
+  if(hasUnsupportedDynamicQuote(input))throw new ReferralCheckoutError('REFERRALS_DISABLED','العرض الديناميكي للمعاينة فقط',503);
   const discounted=input.referralCode!=null||input.referralVoucherId!=null;
   if(discounted){
     if(input.decemberClaim||input.notes2?.includes('[groomPackage]')||(input.referralCode!=null&&input.referralVoucherId!=null))throw conflict();

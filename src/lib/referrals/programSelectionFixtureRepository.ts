@@ -6,22 +6,22 @@ import {parseProgramId} from './programLifecycle';
 import {DraftError,parseDraftSave} from './programDraftContract';
 import {parseReferralCheckoutRequest,priceReferralAtBasisPoints} from './referralCheckoutPolicy';
 import {assertReferralCheckoutCatalogPrices} from './referralCatalogPriceGuard';
-import {readDisposableCustomerSegments} from './programSegmentFixtureRepository';
+import {readCustomerSegmentSnapshot} from './programSegmentFixtureRepository';
 import {matchCustomerSegments} from './programSegments';
 import {selectReferralProgram,type ReferralProgramVersion,type ReferralEvaluationFacts} from './programRules';
-import {evaluateDisposableProgramUsage} from './programUsageFixtureRepository';
+import {readReferralProgramUsageDecision} from './programUsageFixtureRepository';
 
 type Line={proId:number;sPrice:number;qty:number;bonus:number;discountPercent?:number|null;discountValue?:number|null};
 const fail=(code:string,status=409):never=>{throw new DraftError(code,status);};
 const id=(v:number)=>Number.isSafeInteger(v)&&v>0&&v<=2147483647;
-/** Read-only, current-time, first-visit selection on disposable SQL only.
+/** Read-only, current-time, first-visit diagnostic selection.
  * No caller-supplied program ID, customer segment, reward progress, or clock.
  * This is NOT a quote reservation: a live writer must re-evaluate and bind
  * the selected immutable version under its own sale transaction before paying.
  * No automatic fallback after a winning program fails its budget.
  */
-export async function previewDisposableReferralProgram(tx:Transaction,input:{tenantId:string;clientId:number;branchId:number;code:string;lines:Line[]}){
- await assertDisposableReferralTransaction(tx);
+export type ReferralSelectionInput={tenantId:string;clientId:number;branchId:number;code:string;lines:Line[]};
+export async function readReferralProgramSelection(tx:Transaction,input:ReferralSelectionInput){
  const tenantId=parseProgramId(input.tenantId),{clientId,branchId}=input;
  if(!id(clientId)||!id(branchId))fail('INVALID_SELECTION_INPUT',400);
  const code=parseReferralCheckoutRequest(input.code,clientId,true);
@@ -66,8 +66,8 @@ export async function previewDisposableReferralProgram(tx:Transaction,input:{ten
   revisions.set(programId,revision);
   programs.push({...draft.rules,tenantId,programId,version,enabled:true});
  }
- const owner=await readDisposableCustomerSegments(tx,{tenantId,clientId:referrerId,keys:[]});
- const invitee=await readDisposableCustomerSegments(tx,{tenantId,clientId,keys:[]});
+ const owner=await readCustomerSegmentSnapshot(tx,{tenantId,clientId:referrerId,keys:[]});
+ const invitee=await readCustomerSegmentSnapshot(tx,{tenantId,clientId,keys:[]});
  if(owner.facts.paidInvoiceCount===0||invitee.facts.paidInvoiceCount!==0)fail('SELECTION_NOT_ELIGIBLE');
  // Compute each requested key from the same two snapshots. Deduplicate and
  // enforce the existing facts contract instead of silently dropping keys.
@@ -83,9 +83,14 @@ export async function previewDisposableReferralProgram(tx:Transaction,input:{ten
   inviteeSegments:matched(programs.flatMap(p=>p.inviteeSegments),invitee.facts)};
  const winner=selectReferralProgram(programs,facts);
  if(!winner)return {kind:'NO_MATCH' as const,financiallyEnabled:false as const};
- const decision=await evaluateDisposableProgramUsage(tx,winner,facts);
+ const decision=await readReferralProgramUsageDecision(tx,winner,facts);
  const identity={programId:winner.programId,version:winner.version,lifecycleRevision:revisions.get(winner.programId)!,financiallyEnabled:false as const};
  if(!decision.eligible||!decision.reward)return {...identity,kind:'BLOCKED' as const,reason:decision.reason};
  return {...identity,kind:'MATCH' as const,friendDiscountBps:winner.friendDiscountBps,
   pricing:priceReferralAtBasisPoints(input.lines,{},winner.friendDiscountBps),reward:decision.reward};
+}
+
+export async function previewDisposableReferralProgram(tx:Transaction,input:ReferralSelectionInput){
+ await assertDisposableReferralTransaction(tx);
+ return readReferralProgramSelection(tx,input);
 }

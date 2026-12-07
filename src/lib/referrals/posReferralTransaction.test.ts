@@ -14,6 +14,10 @@ const input={clientId:7,tenantId:'tenant',referralCode:'CUT-0123456789ABCDEF0123
   computed:priceFirstVisitReferral([line],{}),activeAllocations:[{paymentMethodId:1,amount:100}],headerPaymentMethodId:1,isSplitPayment:false};
 describe('shared POS referral transaction',()=>{
   beforeEach(()=>{vi.resetAllMocks();mock.prepare.mockResolvedValue({tenantId:'tenant',clientId:7,reservation:{claimId:1}});mock.query.mockResolvedValue({recordset:[{PaymentID:1}]});});
+  it.each([null,{}, {programId:'forged'}])('rejects a dynamic quote before legacy financial preparation',async(dynamicReferralQuote)=>{
+    await expect(preparePosReferral(tx,{...input,dynamicReferralQuote})).rejects.toMatchObject({code:'REFERRALS_DISABLED',status:503});
+    expect(mock.prepare).not.toHaveBeenCalled();expect(mock.query).not.toHaveBeenCalled();
+  });
   it('rejects December stacking before touching the ledger',async()=>{
     await expect(preparePosReferral(tx,{...input,decemberClaim:{}})).rejects.toMatchObject({code:'REFERRAL_DISCOUNT_CONFLICT'});
     expect(mock.prepare).not.toHaveBeenCalled();

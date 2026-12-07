@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPool } from "@/lib/db";
 import { ReferralCheckoutError, parseReferralCheckoutRequest, parseReferralRewardVoucherId, priceFirstVisitReferral, priceReferralRewardVoucher } from '@/lib/referrals/referralCheckoutPolicy';
+import {hasUnsupportedDynamicQuote} from '@/lib/referrals/dynamicPosPreviewContract';
 import { referralRefundEnabled } from '@/lib/referrals/referralInvoiceRefund.service';
 import { createSaleIdempotencyIntent, lookupCommittedSaleReplay, SaleIdempotencyError } from '@/lib/sales/saleRequestIdempotency.service';
 import { getStagingZeroPaymentMethod } from "@/lib/campaigns/december-exam/stagingZeroPayment";
@@ -45,6 +46,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
     }
 
+    // A diagnostic quote is not a checkout authorization. Refuse before replay,
+    // pricing, or either sale writer can interpret it as the legacy 50% offer.
+    if(hasUnsupportedDynamicQuote(body))return NextResponse.json({error:'العرض الديناميكي للمعاينة فقط',code:'DYNAMIC_CHECKOUT_NOT_READY'},{status:503});
     const idempotency = createSaleIdempotencyIntent({
       tenantId: String(sessionUser.TenantId), userId: sessionUser.UserID, branchId: sessionUser.ActiveBranchID,
       rawRequestId: body.requestId, payload: body as unknown as Record<string, unknown>,

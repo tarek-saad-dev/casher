@@ -6,12 +6,12 @@ import {parseProgramId} from './programLifecycle';
 import {DraftError} from './programDraftContract';
 import {matchCustomerSegments,type CustomerSegmentFacts} from './programSegments';
 const validId=(x:number)=>Number.isSafeInteger(x)&&x>0&&x<=2147483647;
-/** Current snapshot, not an as-of historical calculation. Fixture only until
- * real POS transactions, invoice history and refund semantics are verified.
+/** Current read-only snapshot, not an as-of historical calculation.
+ * No financial authorization; real POS/refund semantics still need proof.
  * Counts paid invoices (not necessarily distinct physical visits).
  */
-export async function readDisposableCustomerSegments(tx:Transaction,input:{tenantId:string;clientId:number;keys:readonly string[];excludeInvoiceId?:number}){
- await assertDisposableReferralTransaction(tx);
+type SegmentInput={tenantId:string;clientId:number;keys:readonly string[];excludeInvoiceId?:number};
+export async function readCustomerSegmentSnapshot(tx:Transaction,input:SegmentInput){
  const tenantId=parseProgramId(input.tenantId);
  if(!validId(input.clientId)||(input.excludeInvoiceId!==undefined&&!validId(input.excludeInvoiceId)))throw new DraftError('INVALID_SEGMENT_OWNER',400);
  // Parse before querying. Unknown keys never silently qualify.
@@ -52,4 +52,10 @@ export async function readDisposableCustomerSegments(tx:Transaction,input:{tenan
  if(!Number.isSafeInteger(active)||active<0||active>1||![0,1].includes(Number(r.ClubLinked)))throw new DraftError('AMBIGUOUS_SEGMENT_FACTS',409);
  const facts:CustomerSegmentFacts={paidInvoiceCount:Number(r.PaidCount),paidSpendMinor:Number(r.PaidMinor),loyaltyActive:active===1,cutClubLinked:Number(r.ClubLinked)===1};
  return {facts,segments:matchCustomerSegments(input.keys,facts)};
+}
+
+/** Retain the original isolated test entrypoint. */
+export async function readDisposableCustomerSegments(tx:Transaction,input:SegmentInput){
+ await assertDisposableReferralTransaction(tx);
+ return readCustomerSegmentSnapshot(tx,input);
 }
