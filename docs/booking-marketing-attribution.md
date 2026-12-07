@@ -1,6 +1,6 @@
 # Booking marketing attribution v1 — draft contract (#529)
 
-Optional request field: `marketingAttribution` (not yet wired into the public create route). The canonical shape is:
+Optional request field: `marketingAttribution` (draft, gated off by default). The canonical shape is:
 
 ```json
 {"marketingAttribution":{"version":1,"firstTouch":{"source":"google","medium":"organic","campaign":"gbp_gleem","content":"booking_button","landingPath":"/branches/gleem","capturedAt":1796615999000},"lastTouch":{"source":"google","medium":"organic","campaign":"gbp_gleem","content":"booking_button","landingPath":"/branches/gleem","capturedAt":1796615999000}}}
@@ -8,7 +8,7 @@ Optional request field: `marketingAttribution` (not yet wired into the public cr
 
 Timestamps are integer UTC epoch milliseconds, checked against server time: 30-day window and at most 5 minutes ahead. First touch must not be later than last touch. Preserve first touch and last non-direct touch within the window. Allowed public pathnames only, no raw URLs/query strings, private routes, search terms, customer identifiers, arbitrary free text or tokens. Campaign/content are short controlled campaign slugs; the producer must not put personal data into them, as syntax checks cannot guarantee anonymity. Unknown fields stripped. Malformed/expired metadata normalizes to null. Direct is source=direct/medium=none; it must not overwrite tagged attribution. Unattributed is distinct from direct. Source/medium vocabularies are allowlisted; extend deliberately before launching new channels. The example time is illustrative.
 
-This is a proposed contract, not a live API capability. No persistence, API wiring, analytics scripts, schema migration or production change in this initial commit.
+This is a draft API capability, disabled by default. Migration 030 and gated write-path wiring are included; no staging or production apply, reporting, analytics scripts or public enablement has been verified.
 
 ## Integration requirements
 
@@ -18,3 +18,9 @@ This is a proposed contract, not a live API capability. No persistence, API wiri
 - Test malformed input, replay, rollback, concurrency, legacy and scheduling-port paths, tenant isolation and absence of personal data in payload/logs.
 - Coordinate #457 reporting with real confirmed booking counts; no fake zeros/SEO inference. No GA4 until consent and measurement configuration are approved.
 - Require exact-head independent review, CI and guarded staging evidence. No production database access, migration or merge.
+
+## Proposed storage and activation
+
+One nullable NVARCHAR(1024) JSON column on the authoritative Bookings row. No additional table, service, duplicate ID, or write transaction; BookingID uniqueness and existing branch/customer tenant checks remain the authority. No historical backfill. The feature flag defaults off, and missing/incompatible schema or a failed metadata readiness query omits attribution before the transaction. Only valid public online input is eligible. The original INSERT remains unchanged when attribution is absent. Valid attribution is parameter-bound to the same INSERT, so an idempotent replay cannot overwrite the first committed booking. It is not added to the request fingerprint, response, event or logs. No automatic retry of a failed booking INSERT for analytics reasons; normal transactional rollback remains authoritative. A database failure on the actual INSERT can still fail the booking and must be tested; do not enable until this risk is accepted and staging is green.
+
+Migration 030 requires exact-head guarded staging, verified schema and explicit migration approval before production apply. Flag activation is a separate decision. Reporting must filter authorized tenant/branch/date before reading JSON, never expose row-level attribution or infer revenue. Review existing SELECT * / exports for accidental disclosure before activation, reserve migration ID against other open branches, define server-side retention, and measure readiness-query latency before enabling. The 30-day input window is not a storage retention policy. No automated data deletion is authorized.

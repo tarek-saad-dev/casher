@@ -3,6 +3,7 @@
  */
 import 'server-only';
 import { getPool, sql } from '@/lib/db';
+import { prepareBookingMarketingJson, MARKETING_ATTRIBUTION_MAX_LENGTH } from '@/lib/booking/prepareBookingMarketingJson';
 import {
   PublicBookingSelectionError,
   evaluatePublicBookingSelection,
@@ -166,6 +167,8 @@ export type PublicBookingCreateInput = {
   purpose?: 'public_booking' | 'internal_preview';
   /** Persisted Bookings.Source — public stays online; ops/admin set by authenticated route. */
   bookingSource?: 'online' | 'operations' | 'admin';
+  /** Optional untrusted public marketing metadata; never used as a booking driver. */
+  marketingAttribution?: unknown;
   /**
    * Internal staff lead channel (admin bookings/new).
    * Only honored when purpose=internal_preview and bookingSource is admin|operations.
@@ -862,6 +865,24 @@ export async function createPublicBooking(
   }
 
   const db = await getPool();
+  const marketingJson = await prepareBookingMarketingJson({
+    enabled: process.env.BOOKING_MARKETING_ATTRIBUTION_ENABLED === 'true',
+    purpose: input.purpose, bookingSource: input.bookingSource,
+    value: input.marketingAttribution,
+    schemaReady: async () => {
+      const result = await db.request().query(`
+        SELECT CASE WHEN EXISTS (
+          SELECT 1 FROM sys.columns c
+          INNER JOIN sys.types t ON t.user_type_id = c.user_type_id
+          WHERE c.object_id = OBJECT_ID(N'dbo.Bookings', N'U')
+            AND c.name = N'MarketingAttributionJson'
+            AND t.name = N'nvarchar' AND c.max_length = 2048
+            AND c.is_nullable = 1 AND c.is_computed = 0
+        ) THEN 1 ELSE 0 END AS ok
+      `);
+      return Number(result.recordset[0]?.ok) === 1;
+    },
+  });
   const transaction = new sql.Transaction(db);
   await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
 
@@ -1090,7 +1111,7 @@ export async function createPublicBooking(
       (input.planToken ? String(input.planToken).slice(0, 128) : null);
     for (let attempt = 0; attempt < CODE_ATTEMPTS; attempt++) {
       try {
-        const ins = await new sql.Request(transaction)
+        const bookingHeadRequest = new sql.Request(transaction)
           .input('clientId', sql.Int, clientId)
           .input('empId', sql.Int, selectedEmpId)
           .input('bDate', sql.Date, calendarDate)
@@ -1106,19 +1127,23 @@ export async function createPublicBooking(
           .input('absEnd', sql.DateTime2, new Date(endMs))
           .input('planFp', sql.NVarChar(128), planFp)
           .input('idemReqId', sql.BigInt, idempotencyRequestId)
-          .input('createdBy', sql.Int, input.auth?.userId ?? 0)
-          .query(`
+          .input('createdBy', sql.Int, input.auth?.userId ?? 0);
+        if (marketingJson !== null) {
+          bookingHeadRequest.input('marketingJson', sql.NVarChar(MARKETING_ATTRIBUTION_MAX_LENGTH), marketingJson);
+        }
+        // Only these server-controlled static SQL fragments vary; all values are bound.
+        const ins = await bookingHeadRequest.query(`
             INSERT INTO [dbo].[Bookings]
               (ClientID, AssignedEmpID, BookingDate, StartTime, EndTime,
                Status, Source, Notes, BookingCode, CreatedByUserID, BranchID,
                PublicWorkDate, PublicDayOffset, AbsoluteStartUtc, AbsoluteEndUtc,
-               PlanFingerprint, IdempotencyRequestID)
+               PlanFingerprint, IdempotencyRequestID${marketingJson !== null ? ', MarketingAttributionJson' : ''})
             OUTPUT INSERTED.BookingID
             VALUES
               (@clientId, @empId, @bDate, @sTime, @eTime,
                'confirmed', @source, @notes, @code, @createdBy, @branchId,
                @workDate, @dayOffset, @absStart, @absEnd,
-               @planFp, @idemReqId)
+               @planFp, @idemReqId${marketingJson !== null ? ', @marketingJson' : ''})
           `);
         bookingId = Number(ins.recordset[0].BookingID);
         await runPostBookingHeadInsertHook({
