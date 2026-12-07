@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
-  PUBLIC_PROFILE_DAYS, validateBranchPublicProfile, validateBarberPublicProfile,
+  PUBLIC_PROFILE_DAYS, validateBranchPublicProfile, validateBarberPublicProfile, publicDirectionsUrl,
   type BranchPublicProfile, type BarberPublicProfile, type PublicProfileDay, type PublicWeeklyHours,
 } from '@/lib/publicProfiles/profileContract';
 
@@ -108,6 +108,9 @@ export default function PublicProfileEditor({ branchId, empId }: { branchId: num
     <label className={fieldClass} htmlFor={uid+key}>{label}<Input id={uid+key} maxLength={limit} dir={ltr?'ltr':'rtl'} value={branch[key]??''} onChange={e=>changeBranch(key,e.target.value)}/></label>;
   const bioText = (key:'shortBioAr'|'shortBioEn'|'bioAr'|'bioEn',label:string,limit:number,ltr=false) =>
     <label className={fieldClass} htmlFor={uid+key}>{label}<textarea id={uid+key} className={textAreaClass} maxLength={limit} dir={ltr?'ltr':'rtl'} value={barber[key]??''} onChange={e=>changeBarber(key,e.target.value)}/></label>;
+  const pin = validateBranchPublicProfile({ coordinates: latitude.trim() && longitude.trim()
+    ? { latitude: Number(latitude), longitude: Number(longitude) } : null });
+  const verifiedMapPreview = pin.ok && pin.value.coordinates ? publicDirectionsUrl(pin.value.coordinates) : null;
   const selected = new Set(barber.specialtyServiceIds);
   const visibleServices=services.filter(s=>selected.has(s.id)||s.name.toLowerCase().includes(search.trim().toLowerCase()));
   const unavailableIds=barber.specialtyServiceIds.filter(id=>!services.some(s=>s.id===id));
@@ -148,6 +151,7 @@ export default function PublicProfileEditor({ branchId, empId }: { branchId: num
           <label className={fieldClass}>خط العرض<Input dir="ltr" inputMode="decimal" value={latitude} onChange={e=>{changed();setLatitude(e.target.value);}}/></label>
           <label className={fieldClass}>خط الطول<Input dir="ltr" inputMode="decimal" value={longitude} onChange={e=>{changed();setLongitude(e.target.value);}}/></label>
         </div>
+        {verifiedMapPreview && <a href={verifiedMapPreview} target="_blank" rel="noopener noreferrer" className="inline-flex text-sm underline text-primary">راجع الموقع على Google Maps قبل الاعتماد</a>}
         <div className="space-y-2 rounded-lg border p-3">
           <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={branch.weeklyHours!==null} onChange={e=>changeBranch('weeklyHours',e.target.checked?emptyWeek():null)}/>تحديد مواعيد العرض الأسبوعية</label>
           <p className="text-xs text-muted-foreground">هذه المواعيد للعرض فقط. فعّل الأيام التي يعمل فيها الفرع وحدد الإغلاق في اليوم التالي عند الحاجة.</p>
