@@ -336,6 +336,21 @@ unchanged gross progress after spending all credit. Explicit fixture clock
 only selects the period, not a historical lifecycle snapshot. No public API,
 new migration, new dependency or live data read. Exact-head acceptance pending.
 
+## Phase 27A: dynamic campaign analytics read model (disposable SQL)
+Bound one tenant-owned program and stored business month, aggregate immutable
+allocations by program version and reward unit, and report gross/current
+applied/reversed claim counts, distinct referrers per group, positive awards
+and reversal rate. Separate promotional EGP minor units, coins and voucher
+allocation counts. Never add percentages or infer realized voucher cost,
+wallet balance or campaign-specific credit spend. Zero-reward claims remain
+qualifying counts without counting another award. Validate source claim
+identity/status and reject partial/corrupt data, invalid months and oversized
+group sets. Extend the same existing disposable real SQL scenario for credit,
+coins, refunded voucher, empty month and cross-tenant rejection. No new
+migration, cache, dependency, route or live data read. Current claim status
+is not a historical as-of snapshot. Actual dashboard, query plan review,
+fraud signals, member authorization and secure settlement remain pending.
+
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;
    preserve released 023/024/031 bytes. Use additive tenant-scoped versioned

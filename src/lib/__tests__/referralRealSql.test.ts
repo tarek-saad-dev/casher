@@ -24,6 +24,7 @@ import {previewDisposableReferralProgram} from '@/lib/referrals/programSelection
 import {executeDisposableDynamicReferralSale,disposableReferralQuote} from '@/lib/referrals/programSaleFixtureTransaction';
 import {selectReferralProgram} from '@/lib/referrals/programRules';
 import {readDisposableMonthlyChallenge} from '@/lib/referrals/programChallengeReadFixture';
+import {readDisposableReferralProgramAnalytics} from '@/lib/referrals/programAnalyticsFixture';
 const enabled=process.env.CI==='true'&&process.env.REFERRAL_EPHEMERAL_SQL==='1'&&process.env.DECEMBER_EPHEMERAL_SQL==='1'&&process.env.CUT_CLUB_EPHEMERAL_SQL==='1'&&process.env.CUT_CLUB_EPHEMERAL_HOST==='127.0.0.1'&&!process.env.DB_SERVER&&!process.env.CLOUD_DB_SERVER;
 const tenant='413d433e-f36b-1410-8820-009ec495c7e1',foreign='513d433e-f36b-1410-8820-009ec495c7e2';
 async function atomic<T>(fn:(tx:mssql.Transaction)=>Promise<T>){const tx=new mssql.Transaction(pool!);await tx.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);try{const v=await fn(tx);await tx.commit();return v;}catch(e){await tx.rollback().catch(()=>null);throw e;}}
@@ -235,6 +236,13 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    const stored=(await pool!.request().input('program',mssql.UniqueIdentifier,saved.programId).query('SELECT COUNT(*) n,SUM(AwardUnits) units FROM dbo.ReferralProgramAllocation WHERE ProgramId=@program')).recordset[0];
    expect(Number(stored.n)).toBe(3);expect(Number(stored.units)).toBe(7500);
    expect(await challenge()).toMatchObject({qualifyingCount:3,grossAwarded:7500,complete:true,next:null});
+   const reportInput={tenantId:tenant,programId:saved.programId,monthKey:'2026-12'};
+   const report=(override:Partial<typeof reportInput>={})=>atomic(tx=>readDisposableReferralProgramAnalytics(tx,{...reportInput,...override}));
+   expect(await report()).toMatchObject({grossClaims:3,appliedClaims:3,reversedClaims:0,reversalRateBps:0,groups:[
+     {version:1,unit:'CREDIT_MINOR',grossClaims:3,distinctReferrers:1,positiveAwards:3,grossRewardMinor:7500,grossCoins:null,voucherAllocations:null}]});
+   expect(await report({monthKey:'2027-01'})).toMatchObject({grossClaims:0,groups:[],reversalRateBps:null});
+   await expect(report({tenantId:foreign})).rejects.toMatchObject({code:'ANALYTICS_PROGRAM_NOT_FOUND'});
+   await expect(report({monthKey:'2026-13'})).rejects.toMatchObject({code:'ANALYTICS_INVALID_MONTH'});
    expect(await challenge({asOfUtc:'2026-12-31T22:00:00Z'})).toMatchObject({monthKey:'2027-01',qualifyingCount:0,grossAwarded:0});
    expect(await row('SELECT COUNT(*) n FROM dbo.TblReferralDiscountVoucher WHERE ReferrerClientID=210')).toEqual({n:0});
    // The earned 75 EGP above is the sole credit source, not a cached balance.
@@ -344,6 +352,9 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    expect(await refund(7501)).toMatchObject({claimId:issued.claimId,rewardPreserved:true});
    const v=(await pool!.request().input('voucher',mssql.BigInt,voucherId).query('SELECT DiscountPercent,Status,UsedInvID FROM dbo.TblReferralDiscountVoucher WHERE VoucherID=@voucher')).recordset[0];
    expect(v).toEqual({DiscountPercent:25,Status:'ACTIVE',UsedInvID:null});
+   expect(await atomic(tx=>readDisposableReferralProgramAnalytics(tx,{tenantId:tenant,programId:saved.programId,monthKey:'2026-12'}))).toMatchObject({
+     grossClaims:1,appliedClaims:0,reversedClaims:1,reversalRateBps:10000,groups:[
+       {unit:'VOUCHER_BPS',voucherAllocations:1,grossRewardMinor:null,grossCoins:null,positiveAwards:1,distinctReferrers:1}]});
  },30000);
  it('posts cumulative coin deltas to the existing wallet exactly once, with transactional rollback',async()=>{
    const {tenantId,programId,version,enabled,...rules}=permanentReferralPreset(tenant);
@@ -387,6 +398,9 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    await expect(atomic(tx=>allocate(tx,236,237))).rejects.toMatchObject({code:'COIN_WALLET_UNAVAILABLE'});
    expect(await row('SELECT COUNT(*) n FROM dbo.TblReferralVisitClaim WHERE ReferredClientID=236')).toEqual({n:0});
    expect(await row('SELECT PointsBalance balance,LifetimeEarnedPoints earned FROM dbo.TblClientLoyalty WHERE ClientID=230')).toEqual({balance:85.25,earned:125});
+   expect(await atomic(tx=>readDisposableReferralProgramAnalytics(tx,{tenantId:tenant,programId:saved.programId,monthKey:'2026-12'}))).toMatchObject({
+     grossClaims:4,appliedClaims:4,reversedClaims:0,groups:[
+       {unit:'COINS',grossClaims:4,positiveAwards:3,distinctReferrers:1,grossCoins:75,grossRewardMinor:null,voucherAllocations:null}]});
    const movements=(await pool!.request().query("SELECT PointsDelta,PointsBefore,PointsAfter FROM dbo.TblLoyaltyPointLedger WHERE ClientID=230 AND MovementType='REFERRAL_BONUS' ORDER BY LedgerID")).recordset;
    expect(movements).toEqual([{PointsDelta:20,PointsBefore:10.25,PointsAfter:30.25},{PointsDelta:25,PointsBefore:30.25,PointsAfter:55.25},{PointsDelta:30,PointsBefore:55.25,PointsAfter:85.25}]);
    expect(await row('SELECT COUNT(*) n FROM dbo.TblReferralDiscountVoucher WHERE ReferrerClientID=230')).toEqual({n:0});
