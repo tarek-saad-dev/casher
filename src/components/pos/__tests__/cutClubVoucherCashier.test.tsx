@@ -6,6 +6,9 @@ import PosInvoicePanel,{PosInvoiceSaveActions} from '@/components/pos/PosInvoice
 import MobileInvoiceSheet from '@/components/pos/mobile/MobileInvoiceSheet';
 import {useCutClubVoucherPreview} from '@/hooks/useCutClubVoucherPreview';
 import type {SaleState,SaleTotals} from '@/lib/types';
+// Happy DOM has no viewport.getAnimations; scroll layout is not under test.
+// Keep CartPanel, invoice, payment controls, and the preview hook real.
+vi.mock('@/components/ui/scroll-area',()=>({ScrollArea:({children}:{children:React.ReactNode})=><div>{children}</div>}));
 const initial:SaleState={
   customer:{ClientID:7,Name:'Fixture client',Mobile:null,BirthDate:null,Address:null,RegisterDate:null,Notes:null,CameFrom:null,CameFromDetails:null,ReferralCode:null},
   barber:null,items:[{id:'line-1',ProID:39,ProName:'Haircut',EmpID:7,EmpName:'Fixture barber',SPrice:200,Bonus:20,Qty:1,Dis:0,DisVal:0,SPriceAfterDis:200}],

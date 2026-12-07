@@ -1,6 +1,13 @@
 # CUT CLUB zero-payment staging readiness
 
 Not a production migration. Do not auto-run. Flags remain off by default.
+Before preparing any change, execute `docs/cut-club/sql/staging-readiness-report.sql`
+using the existing private staging connection. It is read-only and refuses the
+production database/login. It reports schema, trigger and earn procedure hashes,
+branch and payment readiness, service mappings and aggregate voucher counts;
+no customer identities, codes, credentials or row mutations. BLOCKED means stop.
+A metadata PASS is not approval to enable flags or proof of live checkout.
+The query intentionally distinguishes the pre-patch and post-patch states.
 Review the actual staging trigger (not the representative CI fixture) using a
 read-only query as drvo_agent on last132_agent:
 
