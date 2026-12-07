@@ -11,7 +11,7 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Loader2, Lock, Calculator, ArrowRightLeft, TrendingUp, TrendingDown } from 'lucide-react';
 import PageHeader from '@/components/shared/PageHeader';
-import TreasuryFiltersBar from '@/components/treasury/TreasuryFiltersBar';
+import TreasuryFiltersBar, { type TreasuryFilterSelection } from '@/components/treasury/TreasuryFiltersBar';
 import TreasuryKpiCards from '@/components/treasury/TreasuryKpiCards';
 import TreasuryHoldBreakdown from '@/components/treasury/TreasuryHoldBreakdown';
 import PaymentMethodBreakdownTable from '@/components/treasury/PaymentMethodBreakdownTable';
@@ -46,6 +46,10 @@ export interface TreasuryDailyViewProps {
   pageTitle?: string;
   pageSubtitle?: string;
   onShiftClosed?: () => void;
+}
+
+function equalFilters(a: TreasuryFilterSelection, b: TreasuryFilterSelection) {
+  return a.newDay === b.newDay && a.dateFrom === b.dateFrom && a.dateTo === b.dateTo && a.shiftMoveId === b.shiftMoveId && a.userId === b.userId;
 }
 
 // ── Component ─────────────────────────────────────────────────────────────────
@@ -89,13 +93,7 @@ function TreasuryDailyViewContent({
     paymentMethodName: string;
   } | null>(null);
 
-  const [filters, setFilters] = useState<{
-    newDay: string | null;
-    dateFrom: string | null;
-    dateTo: string | null;
-    shiftMoveId: number | null;
-    userId: number | null;
-  }>({ newDay: managerClosingDate, dateFrom: null, dateTo: null, shiftMoveId: null, userId: null });
+  const [filters, setFilters] = useState<TreasuryFilterSelection>({ newDay: managerClosingDate, dateFrom: null, dateTo: null, shiftMoveId: null, userId: null });
   const filterTouched = useRef(false);
   const [currentAttempt, setCurrentAttempt] = useState(0);
   const [currentError, setCurrentError] = useState<string | null>(null);
@@ -131,10 +129,11 @@ function TreasuryDailyViewContent({
         if (filterTouched.current) return;
         const selectedDay = managerClosingDate ?? data.currentDay?.newDay ?? null;
         const preferredShiftId = defaultShiftMoveId ?? shift?.ID ?? data.currentShift?.shiftMoveId ?? null;
-        setFilters({
+        const next: TreasuryFilterSelection = {
           newDay: selectedDay, dateFrom: null, dateTo: null, userId: null,
           shiftMoveId: canCloseShift && selectedDay !== null && selectedDay === data.currentDay?.newDay ? preferredShiftId : null,
-        });
+        };
+        setFilters(prev => equalFilters(prev, next) ? prev : next);
       } catch (err) {
         if (!controller.signal.aborted) setCurrentError(err instanceof Error ? err.message : 'تعذر تحميل يوم العمل الحالي');
       }
@@ -195,6 +194,7 @@ function TreasuryDailyViewContent({
 
   const handleFilterChange = (newFilters: typeof filters) => {
     filterTouched.current = true;
+    if (equalFilters(filters, newFilters)) return;
     setFilters(newFilters);
     setMovementsPage(1);
     setDetailsModal(null);
