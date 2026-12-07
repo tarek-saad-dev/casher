@@ -3,7 +3,8 @@
  */
 import 'server-only';
 import { getPool, sql } from '@/lib/db';
-import { prepareBookingMarketingJson, MARKETING_ATTRIBUTION_MAX_LENGTH } from '@/lib/booking/prepareBookingMarketingJson';
+import { prepareBookingMarketingJson } from '@/lib/booking/prepareBookingMarketingJson';
+import { insertBookingHead } from '@/lib/booking/insertBookingHead';
 import {
   PublicBookingSelectionError,
   evaluatePublicBookingSelection,
@@ -1128,23 +1129,7 @@ export async function createPublicBooking(
           .input('planFp', sql.NVarChar(128), planFp)
           .input('idemReqId', sql.BigInt, idempotencyRequestId)
           .input('createdBy', sql.Int, input.auth?.userId ?? 0);
-        if (marketingJson !== null) {
-          bookingHeadRequest.input('marketingJson', sql.NVarChar(MARKETING_ATTRIBUTION_MAX_LENGTH), marketingJson);
-        }
-        // Only these server-controlled static SQL fragments vary; all values are bound.
-        const ins = await bookingHeadRequest.query(`
-            INSERT INTO [dbo].[Bookings]
-              (ClientID, AssignedEmpID, BookingDate, StartTime, EndTime,
-               Status, Source, Notes, BookingCode, CreatedByUserID, BranchID,
-               PublicWorkDate, PublicDayOffset, AbsoluteStartUtc, AbsoluteEndUtc,
-               PlanFingerprint, IdempotencyRequestID${marketingJson !== null ? ', MarketingAttributionJson' : ''})
-            OUTPUT INSERTED.BookingID
-            VALUES
-              (@clientId, @empId, @bDate, @sTime, @eTime,
-               'confirmed', @source, @notes, @code, @createdBy, @branchId,
-               @workDate, @dayOffset, @absStart, @absEnd,
-               @planFp, @idemReqId${marketingJson !== null ? ', @marketingJson' : ''})
-          `);
+        const ins = await insertBookingHead(bookingHeadRequest, marketingJson);
         bookingId = Number(ins.recordset[0].BookingID);
         await runPostBookingHeadInsertHook({
           bookingId,

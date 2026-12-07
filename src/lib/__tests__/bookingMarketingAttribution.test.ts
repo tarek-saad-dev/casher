@@ -30,6 +30,13 @@ describe("optional public booking marketing attribution", () => {
       expect(normalize(value, now)).toBeNull();
     }
   });
+  it("drops arbitrary slug-shaped personal names and tracking IDs", () => {
+    const dirty = {...touch, campaign:"customer_full_name", content:"tracking_abcd1234"};
+    const result = normalize({...dto, firstTouch:dirty, lastTouch:dirty}, now);
+    expect(result?.firstTouch).not.toHaveProperty("campaign");
+    expect(result?.firstTouch).not.toHaveProperty("content");
+    expect(result?.lastTouch).not.toHaveProperty("campaign");
+  });
   it("does not mutate the input or retain unexpected properties", () => {
     const frozen = Object.freeze({...touch, campaign: "GBP_CAMP_CAESAR", junk: true});
     const result = normalize(Object.freeze({version: 1, firstTouch: frozen, lastTouch: frozen}), now);

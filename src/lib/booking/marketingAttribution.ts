@@ -38,13 +38,15 @@ function normalized(value: unknown, allowed: Set<string>): string | null {
   const key = value.trim().toLowerCase();
   return allowed.has(key) ? key : null;
 }
-// Codes only. This is not a guarantee against personal information in arbitrary
-// labels: campaign owners must use campaign identifiers, never personal data.
-function campaignCode(value: unknown): string | undefined {
+// Closed, reviewed campaign vocabulary. A syntactically valid personal name
+// or tracking identifier is still not an approved campaign code.
+// Extend deliberately in both API and website contracts for future campaigns.
+const CAMPAIGNS = new Set(["gbp_gleem", "gbp_camp_caesar"]);
+const CONTENT_CODES = new Set(["booking_button"]);
+function campaignCode(value: unknown, allowed: Set<string>): string | undefined {
   if (typeof value !== "string" || value.length > 64) return undefined;
   const code = value.trim().toLowerCase();
-  if (!/^[a-z][a-z0-9_-]{0,63}$/.test(code) || /\d{7,}/.test(code)) return undefined;
-  return code;
+  return allowed.has(code) ? code : undefined;
 }
 function parseTouch(value: unknown, now: number): MarketingTouch | null {
   const v = record(value);
@@ -62,7 +64,7 @@ function parseTouch(value: unknown, now: number): MarketingTouch | null {
     return { source, medium, landingPath, capturedAt };
   }
   if (medium === "none") return null;
-  const campaign = campaignCode(v.campaign), content = campaignCode(v.content);
+  const campaign = campaignCode(v.campaign, CAMPAIGNS), content = campaignCode(v.content, CONTENT_CODES);
   return { source, medium, landingPath, capturedAt,
     ...(campaign ? { campaign } : {}), ...(content ? { content } : {}) };
 }
