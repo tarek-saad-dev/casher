@@ -460,7 +460,7 @@ export async function allocateInvID(
   // Check them independently of feature flags: emergency rollback or legacy
   // hard-delete must not make an old invoice ID available to a different sale.
   // Dynamic SQL is necessary on a database predating the additive migration.
-  // The filtered index from DRVO-030 avoids scanning pending request ranges.
+  // The filtered index from DRVO-031 avoids scanning pending request ranges.
   const history = await new sql.Request(transaction).query(`
     IF OBJECT_ID(N'dbo.TblPosSaleRequest',N'U') IS NULL
       SELECT 0 AS historicalMax;

@@ -2,9 +2,9 @@ import path from 'path';
 import {checksumFile} from '../checksum';
 import {executeSqlFile} from '../sqlBatch';
 import type {DrvoMigrationDefinition} from '../types';
-const SCHEMA=path.join(__dirname,'..','..','..','db','drvo-migrations','030-pos-sale-invoice-history','schema.sql');
+const SCHEMA=path.join(__dirname,'..','..','..','db','drvo-migrations','031-pos-sale-invoice-history','schema.sql');
 export const posSaleInvoiceHistoryMigration:DrvoMigrationDefinition={
- migrationId:30,migrationKey:'pos-sale-invoice-history',name:'Retain unique historical POS invoice numbering',
+ migrationId:31,migrationKey:'pos-sale-invoice-history',name:'Retain unique historical POS invoice numbering',
  dependencies:['pos-sale-idempotency'],checksum:checksumFile(SCHEMA),
  control:{kind:'schema',risk:'MEDIUM',requiresBackup:true,lockProfile:'short',rollbackStrategy:'Retain additive filtered unique index and request history; do not delete or renumber historic financial records. Investigate any duplicate preflight failure before applying.'},
  async apply(ctx){await executeSqlFile(ctx.pool,SCHEMA);},
