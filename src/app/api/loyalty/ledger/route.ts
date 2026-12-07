@@ -18,38 +18,49 @@ export async function GET(req: NextRequest) {
   if (tenantSession instanceof NextResponse) return tenantSession;
   try {
     const { searchParams } = new URL(req.url);
-    const search = searchParams.get('search') || '';
+    const search = (searchParams.get('search') || '').trim();
     const movementType = searchParams.get('movementType') || '';
     const dateFrom = searchParams.get('dateFrom') || '';
     const dateTo = searchParams.get('dateTo') || '';
-    const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10));
-    const limit = Math.min(100, Math.max(1, parseInt(searchParams.get('limit') || '20', 10)));
+    const pageRaw = searchParams.get('page') ?? '1';
+    const limitRaw = searchParams.get('limit') ?? '20';
+    const page = Number(pageRaw);
+    const limit = Math.min(100, Number(limitRaw));
     const offset = (page - 1) * limit;
+    const validDate = (value: string) => {
+      if (!value) return true;
+      if (!/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2}))?$/.test(value)) return false;
+      const day = new Date(value.slice(0, 10) + 'T00:00:00Z');
+      const parsed = new Date(value);
+      return Number.isFinite(day.getTime()) && day.toISOString().slice(0, 10) === value.slice(0, 10) &&
+        Number.isFinite(parsed.getTime()) && parsed.getUTCFullYear() >= 1753 && parsed.getUTCFullYear() <= 9999;
+    };
+    if (search.length > 198 || !/^\d+$/.test(pageRaw) || !/^\d+$/.test(limitRaw) ||
+        !Number.isSafeInteger(page) || page < 1 || !Number.isSafeInteger(Number(limitRaw)) || limit < 1 ||
+        offset > 2147483647 || !validDate(dateFrom) || !validDate(dateTo) ||
+        (dateFrom && dateTo && new Date(dateFrom) > new Date(dateTo)) ||
+        (movementType && !['EARN_SALE', 'ADJUST_ADD', 'ADJUST_SUBTRACT', 'REVERSAL', 'REDEEM'].includes(movementType))) {
+      return NextResponse.json({ error: 'فلاتر سجل الولاء غير صالحة' }, { status: 400 });
+    }
 
     const db = await getPool();
 
-    // Build WHERE clause
-    const whereConditions: string[] = [];
-    
-    if (search.trim()) {
-      whereConditions.push(`(c.[Name] LIKE N'%${search}%' OR c.Mobile LIKE N'%${search}%')`);
-    }
-    
-    if (movementType) {
-      whereConditions.push(`l.MovementType = N'${movementType}'`);
-    }
-    
-    if (dateFrom) {
-      whereConditions.push(`l.CreatedAt >= @dateFrom`);
-    }
-    
-    if (dateTo) {
-      whereConditions.push(`l.CreatedAt <= @dateTo`);
-    }
+    // Ownership follows the loyalty account's parent customer; never trust a query-string tenant.
+    const whereConditions: string[] = ['c.TenantId = @tenantId'];
+    if (search) whereConditions.push("(c.[Name] LIKE @searchLike ESCAPE N'~' OR c.Mobile LIKE @searchLike ESCAPE N'~')");
+    if (movementType) whereConditions.push('l.MovementType = @movementType');
+    if (dateFrom) whereConditions.push('l.CreatedAt >= @dateFrom');
+    if (dateTo) whereConditions.push('l.CreatedAt <= @dateTo');
 
-    const whereClause = whereConditions.length > 0 
-      ? `WHERE ${whereConditions.join(' AND ')}` 
-      : '';
+    const whereClause = `WHERE ${whereConditions.join(' AND ')}`;
+    const bind = (request: ReturnType<typeof db.request>) => {
+      request.input('tenantId', sql.UniqueIdentifier, tenantSession.TenantId);
+      if (search) request.input('searchLike', sql.NVarChar(400), '%' + search.replace(/[~%_\[]/g, '~$&') + '%');
+      if (movementType) request.input('movementType', sql.NVarChar(50), movementType);
+      if (dateFrom) request.input('dateFrom', sql.DateTime, new Date(dateFrom));
+      if (dateTo) request.input('dateTo', sql.DateTime, new Date(dateTo));
+      return request;
+    };
 
     // Get total count
     const countQuery = `
@@ -60,9 +71,7 @@ export async function GET(req: NextRequest) {
       ${whereClause}
     `;
     
-    const countRequest = db.request();
-    if (dateFrom) countRequest.input('dateFrom', sql.DateTime, new Date(dateFrom));
-    if (dateTo) countRequest.input('dateTo', sql.DateTime, new Date(dateTo));
+    const countRequest = bind(db.request());
     
     const countResult = await countRequest.query(countQuery);
     const totalCount = countResult.recordset[0]?.total || 0;
@@ -93,13 +102,11 @@ export async function GET(req: NextRequest) {
       INNER JOIN [dbo].[TblClient] c ON c.ClientID = cl.ClientID
       ${whereClause}
       ORDER BY l.CreatedAt DESC, l.LedgerID DESC
-      OFFSET ${offset} ROWS
-      FETCH NEXT ${limit} ROWS ONLY
+      OFFSET @offset ROWS
+      FETCH NEXT @limit ROWS ONLY
     `;
 
-    const request = db.request();
-    if (dateFrom) request.input('dateFrom', sql.DateTime, new Date(dateFrom));
-    if (dateTo) request.input('dateTo', sql.DateTime, new Date(dateTo));
+    const request = bind(db.request()).input('offset', sql.Int, offset).input('limit', sql.Int, limit);
 
     const result = await request.query(query);
     
@@ -122,7 +129,7 @@ export async function GET(req: NextRequest) {
     const message = err instanceof Error ? err.message : 'Unknown error';
     console.error('[api/loyalty/ledger] GET error:', message);
     return NextResponse.json(
-      { error: 'فشل في جلب سجل الحركات العام', details: message },
+      { error: 'فشل في جلب سجل الحركات العام' },
       { status: 500 }
     );
   }
