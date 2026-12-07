@@ -1,5 +1,6 @@
 import {beforeAll,afterAll,beforeEach,describe,expect,it,vi} from 'vitest';
 import sql from 'mssql';
+import {readFileSync} from 'node:fs';
 import {NextRequest,NextResponse} from 'next/server';
 const staff=vi.hoisted(()=>({userId:7,activeBranchId:1,tenantId:'413d433e-f36b-1410-8820-009ec495c7e1'}));
 const auth=vi.hoisted(()=>({allow:true,extracted:true,stockFails:false,shiftOpen:true,deleteFails:false,mutationAllowed:true}));
@@ -163,6 +164,31 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
       UPDATE dbo.TblClientInventory
       SET Status=N'ACTIVE',UsedInvID=NULL,UsedAt=NULL WHERE InventoryID=31;
     `);
+  });
+  it('read-only readiness report runs against the actual disposable schema and never exposes voucher codes',async()=>{
+    const report=readFileSync('docs/cut-club/sql/staging-readiness-report.sql','utf8');
+    const before=await snapshot();
+    const result=await pool.request().query(report);
+    const sets=result.recordsets as Array<Array<Record<string,unknown>>>;
+    expect(sets[0][0]).toMatchObject({DatabaseName:'last132_agent',LoginName:'drvo_agent'});
+    expect(sets[1]).toHaveLength(18);
+    expect(sets[1].every(row=>row.Status==='PASS')).toBe(true);
+    expect(sets[2][0]).toMatchObject({ObjectName:'InsCashMoveSales',Disabled:false,CutClubMarker:1,DecemberMarker:1});
+    expect(sets.flat().find(row=>row.ItemID===15&&'MappingStatus' in row)).toMatchObject({ApprovedServiceID:39,CurrentPrice:200,MappingStatus:'PASS'});
+    expect(sets.flat().find(row=>row.ItemID===16&&'MappingStatus' in row)).toMatchObject({MappingStatus:'BLOCKED'});
+    expect(sets.flat().find(row=>'PaymentReadiness' in row)).toEqual({PaymentReadiness:'PASS'});
+    expect(sets.flat().find(row=>'Result' in row)).toEqual({Result:'READ_ONLY_REPORT_COMPLETE'});
+    expect(JSON.stringify(sets)).not.toContain(voucher);
+    expect(await snapshot()).toEqual(before);
+    // Wrong database on the same disposable host, with the same login.
+    // No connection to the live database or credential is used.
+    const master=await new sql.ConnectionPool({
+      server:'127.0.0.1',port:1433,database:'master',user:'drvo_agent',
+      password:process.env.CUT_CLUB_CLAIM_EPHEMERAL_AGENT_PASSWORD!,
+      options:{encrypt:false,trustServerCertificate:true},pool:{max:1,min:0},
+    }).connect();
+    try{await expect(master.request().query(report)).rejects.toThrow('CUT_CLUB_STAGING_ONLY');}
+    finally{await master.close();}
   });
   it('requires the configured CUT CLUB payment method, staging branch, trigger and tenant',async()=>{
     expect(await requireCutClubZeroPayment(pool,tenant,1)).toBe(701);

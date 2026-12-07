@@ -27,6 +27,7 @@ on:
       - 'scripts/cut-club/ci/seed-claim-financial-ephemeral.cjs'
       - 'docs/cut-club/sql/cashier-invoice-claim-staging-only.sql'
       - 'docs/cut-club/sql/zero-payment-trigger-staging-reviewed.sql'
+      - 'docs/cut-club/sql/staging-readiness-report.sql'
       - '.github/workflows/cut-club-pos-claim-real-sql.yml'
 permissions:
   contents: read

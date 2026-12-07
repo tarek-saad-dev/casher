@@ -6,7 +6,10 @@ using the existing private staging connection. It is read-only and refuses the
 production database/login. It reports schema, trigger and earn procedure hashes,
 branch and payment readiness, service mappings and aggregate voucher counts;
 no customer identities, codes, credentials or row mutations. BLOCKED means stop.
-A metadata PASS is not approval to enable flags or proof of live checkout.
+The report uses only a local table variable and SELECT queries; `BLOCKED_SCHEMA`
+or `BLOCKED_COMPATIBILITY` stops further inspection. `PaymentReadiness` also checks
+the unique reserved method and separation from split-clearing. A completed report
+may still contain BLOCKED rows. A metadata PASS is not approval to enable flags or proof of live checkout.
 The query intentionally distinguishes the pre-patch and post-patch states.
 Review the actual staging trigger (not the representative CI fixture) using a
 read-only query as drvo_agent on last132_agent:
