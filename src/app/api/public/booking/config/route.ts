@@ -10,6 +10,7 @@ import {
   toPublicBranchSafeWire,
 } from '@/lib/booking/publicBookingBranchContext';
 import { extractPublicBranchCode } from '@/lib/branch/bookingQueueOwnership';
+import { enrichPublicBranches } from '@/lib/publicProfiles/publicProfileEnrichment';
 import {
   gatePublicBookingRoute,
   finalizePublicBookingError,
@@ -57,13 +58,15 @@ export async function GET(req: NextRequest) {
 
     const settings = await getPublicSettings(ctx.branchId);
     const bookingEnabled = !!settings.bookingEnabled && ctx.bookingEnabled;
+    const baseBranch = toPublicBranchSafeWire(ctx);
+    const [branch] = bookingEnabled ? await enrichPublicBranches(tenancy.tenantId, [baseBranch]) : [baseBranch];
 
     return finalizePublicBookingJson(
       req,
       gate,
       {
         ok: true,
-        branch: toPublicBranchSafeWire(ctx),
+        branch: branch ?? baseBranch,
         salon: {
           name: settings.salonName,
           logoUrl: null,
