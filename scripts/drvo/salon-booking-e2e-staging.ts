@@ -121,23 +121,20 @@ async function main() {
         /^[a-z0-9-]{1,64}$/.test(row.key) && /^[a-f0-9]{64}$/.test(row.checksum)),
         'Migration inventory metadata has expected shape');
       console.log('STAGING_MIGRATION_INVENTORY ' + JSON.stringify(safe));
-      const rows = { recordset: inventory.recordset.filter(row =>
-        Number(row.MigrationId) === migration.migrationId || row.MigrationKey === 'booking-marketing-attribution') };
+      const { DRVO_MIGRATIONS, assertDrvoMigrationManifestValid } = await import('./migrations');
+      const { inspectBookingAttributionRegistry } = await import('./booking-attribution-registry');
+      assertDrvoMigrationManifestValid();
+      const admission = inspectBookingAttributionRegistry(DRVO_MIGRATIONS, safe, migration);
       console.log('ATTRIBUTION_MIGRATION_EXPECTED ' + JSON.stringify({
         id: migration.migrationId, key: migration.migrationKey, checksum: migration.checksum,
       }));
-      // This diagnostic run must remain read-only even if the registry changes.
+      console.log('ATTRIBUTION_STAGING_ADMISSION ' + JSON.stringify(admission));
+      // Successful diagnostic execution is never proof of E2E readiness.
       if (process.env.BOOKING_ATTRIBUTION_STAGING_PLAN_ONLY === '1') {
         console.log('ATTRIBUTION_STAGING_PLAN_ONLY_PASS; no schema or business writes');
         return;
       }
-      if (rows.recordset.length === 0) {
-        throw new Error('Candidate migration 039 pending on staging. No schema or business writes attempted; use the guarded migration procedure.');
-      }
-      check(rows.recordset.length === 1 && Number(rows.recordset[0].MigrationId) === migration.migrationId &&
-        rows.recordset[0].MigrationKey === migration.migrationKey &&
-        String(rows.recordset[0].Checksum).toLowerCase() === migration.checksum.toLowerCase(),
-        'Exact candidate migration 039 registry identity and checksum verified');
+      check(admission.ready, 'Canonical migration registry and exact candidate verified; blockers=' + admission.blockers.join(','));
       const verified = await migration.verify({pool,database:EXPECTED_DB,appCommitSha:process.env.DEPLOY_COMMIT_SHA ?? null});
       check(verified.ok, 'Compatible attribution column verified on staging');
       process.env.BOOKING_MARKETING_ATTRIBUTION_ENABLED = 'true';
