@@ -3,6 +3,7 @@ import type {Transaction} from 'mssql';
 import {sql} from '@/lib/db';
 import {DraftError} from './programDraftContract';
 import {assertDisposableReferralTransaction} from './programAllocationFixtureGuard';
+import {assertRollbackReferralWriterTransaction} from './programWriterRollbackGuard';
 import {parseProgramId} from './programLifecycle';
 const reject=(code:string):never=>{throw new DraftError(code,409);};
 const validId=(x:number)=>Number.isSafeInteger(x)&&x>0;
@@ -12,10 +13,19 @@ const minor=(x:unknown):number=>{
  if(!Number.isFinite(n)||n<0||!Number.isSafeInteger(v)||v/100!==n||v>9999999999)reject('COIN_BALANCE_INVALID');
  return v;
 };
-/** Isolated CI only. Production loyalty procedures and concurrent spend writers
+type CoinPosting={tenantId:string;claimId:number;replay:boolean};
+/** Isolated CI and explicitly enrolled staging transactions only.
+ * Production loyalty procedures, tier policy and concurrent spend writers
  * require verification before activation. The caller owns the transaction. */
-export async function postDisposableReferralCoins(tx:Transaction,input:{tenantId:string;claimId:number;replay:boolean}){
+export async function postDisposableReferralCoins(tx:Transaction,input:CoinPosting){
  await assertDisposableReferralTransaction(tx);
+ return postReferralCoins(tx,input);
+}
+export async function postRollbackReferralCoins(tx:Transaction,input:CoinPosting){
+ await assertRollbackReferralWriterTransaction(tx);
+ return postReferralCoins(tx,input);
+}
+async function postReferralCoins(tx:Transaction,input:CoinPosting){
  const tenant=parseProgramId(input.tenantId);
  if(!validId(input.claimId))reject('COIN_CLAIM_INVALID');
  const q=()=>new sql.Request(tx).input('tenant',sql.UniqueIdentifier,tenant).input('claim',sql.BigInt,input.claimId);
@@ -29,13 +39,16 @@ export async function postDisposableReferralCoins(tx:Transaction,input:{tenantId
     (!input.replay&&r.Status!=='APPLIED')||(input.replay&&!['APPLIED','REVERSED'].includes(r.Status)))reject('COIN_ALLOCATION_INVALID');
  const key='REFERRAL-ALLOC-'+tenant+'-'+input.claimId;
  const lookup=await q().input('key',sql.NVarChar(100),key).query(`
-  SELECT l.LedgerID,l.ClientID,l.ClientLoyaltyID,l.MovementType,l.PointsDelta,l.SourceInvID,l.SourceInvType
+  SELECT l.LedgerID,l.ClientID,l.ClientLoyaltyID,l.MovementType,l.PointsDelta,l.SourceInvID,l.SourceInvType,
+   CASE WHEN EXISTS(SELECT 1 FROM dbo.TblClientLoyalty w WITH(HOLDLOCK)
+    JOIN dbo.TblClient c WITH(HOLDLOCK) ON c.ClientID=w.ClientID
+    WHERE w.ClientLoyaltyID=l.ClientLoyaltyID AND w.ClientID=l.ClientID AND c.TenantId=@tenant) THEN 1 ELSE 0 END AS OwnedWallet
   FROM dbo.TblLoyaltyPointLedger l WITH(UPDLOCK,HOLDLOCK) WHERE l.IdempotencyKey=@key;`);
  const old=lookup.recordset[0];
  if(award===0){if(old)reject('COIN_LEDGER_MISMATCH');return null;}
  if(old){
   if(!input.replay||lookup.recordset.length!==1||Number(old.ClientID)!==owner||old.MovementType!=='REFERRAL_BONUS'||
-   Number(old.PointsDelta)!==award||Number(old.SourceInvID)!==invoice||old.SourceInvType!=='مبيعات'||!validId(Number(old.LedgerID)))reject('COIN_LEDGER_MISMATCH');
+   Number(old.PointsDelta)!==award||Number(old.SourceInvID)!==invoice||old.SourceInvType!=='مبيعات'||Number(old.OwnedWallet)!==1||!validId(Number(old.LedgerID)))reject('COIN_LEDGER_MISMATCH');
   return Number(old.LedgerID);
  }
  if(input.replay)reject('COIN_LEDGER_MISSING');

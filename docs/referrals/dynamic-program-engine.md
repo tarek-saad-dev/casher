@@ -297,6 +297,21 @@ partial schema, owner binding, disabled guard, ambiguity, repeat and missing
 actor. Actual live audited HTTP, lock ordering/concurrency and coin refund
 policy remain release gates; no migration/dependency added.
 
+## Phase 25: rollback-only CUT Coins earning on both actual writers
+Exact 4c1d815 five normal workflows passed; financial staging still pending at
+inspection. Extend the existing allocation and coin posting services to explicitly
+enrolled rollback-only staging transactions, not production or ordinary HTTP.
+Reuse TblClientLoyalty and TblLoyaltyPointLedger; no new wallet, migration or
+dependency. A stable allocation key and wallet ownership check prevent replay
+from issuing another movement; zero additional reward does not create a ledger
+row. The existing staging runner tests both writer cores with monthly 20/45/75/75
+coins, exact balance and lifetime deltas, payment reconciliation, source audit,
+explicit refusal of unapproved coin refunds and zero wallet/ledger residue.
+Synthetic wallet provisioning may reveal missing staging schema/defaults.
+Coin spend/store entitlement, tier recalculation, concurrent loyalty writers,
+commercial source refund/clawback policy and live financial/HTTP acceptance
+remain release blockers. No production activation. Exact candidate tests pending.
+
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;
    preserve released 023/024/031 bytes. Use additive tenant-scoped versioned

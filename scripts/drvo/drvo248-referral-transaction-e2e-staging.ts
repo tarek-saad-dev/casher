@@ -445,6 +445,70 @@ async function main(): Promise<void> {
       const returned=await balance();
       check(returned.earnedMinor===7500&&returned.spentMinor===0&&returned.availableMinor===7500,writer+' exact credit restoration');
     }
+    // Exercise the same existing wallet ledger through both actual sale writers.
+    // The synthetic owner is the only wallet we may provision in this transaction.
+    const coinProgram=randomUUID();
+    const coinRules={...dynamicRules,reward:{kind:'MONTHLY_TIERS',unit:'COINS',tiers:[{count:1,total:20},{count:2,total:45},{count:3,total:75}]}};
+    await new sql.Request(localTx).input('tenant',sql.UniqueIdentifier,tenantId).input('prior',sql.UniqueIdentifier,creditProgram)
+      .input('program',sql.UniqueIdentifier,coinProgram).input('actor',sql.Int,userId).input('rules',sql.NVarChar(sql.MAX),JSON.stringify(coinRules)).query(`
+      INSERT dbo.ReferralProgramLifecycleEvent(TenantId,ProgramId,Revision,ProgramVersion,Action,State,ActorUserId)
+       VALUES(@tenant,@prior,2,1,N'PAUSE',N'PAUSED',@actor);
+      INSERT dbo.ReferralProgramDraftVersion(TenantId,ProgramId,Version,Name,RulesJson,CreatedByUserId)
+       VALUES(@tenant,@program,1,N'CUT248 rollback monthly coins',@rules,@actor);
+      INSERT dbo.ReferralProgramLifecycleEvent(TenantId,ProgramId,Revision,ProgramVersion,Action,State,ActorUserId)
+       VALUES(@tenant,@program,1,1,N'APPROVE',N'APPROVED',@actor);`);
+    check(insertedClientIds.includes(referrer),'coin wallet fixture owner is synthetic');
+    await new sql.Request(localTx).input('tenant',sql.UniqueIdentifier,tenantId).input('owner',sql.Int,referrer).query(`
+      IF NOT EXISTS(SELECT 1 FROM dbo.TblClient c WHERE c.ClientID=@owner AND c.TenantId=@tenant AND c.Notes=N'CUT-248-ROLLBACK-ONLY')
+        THROW 51000,'Unexpected coin fixture owner',1;
+      IF NOT EXISTS(SELECT 1 FROM dbo.TblClientLoyalty WHERE ClientID=@owner)
+      BEGIN
+        DECLARE @tier INT=(SELECT TOP(1) TierID FROM dbo.TblLoyaltyTier WHERE IsActive=1 ORDER BY MinLifetimePoints,TierID);
+        IF @tier IS NULL THROW 51000,'No active loyalty tier for staging fixture',1;
+        INSERT dbo.TblClientLoyalty(ClientID,TierID,PointsBalance,LifetimeEarnedPoints,IsActive)
+          VALUES(@owner,@tier,10.25,50,1);
+      END;`);
+    const coinBalance=async()=>{
+      const q=await new sql.Request(localTx).input('tenant',sql.UniqueIdentifier,tenantId).input('owner',sql.Int,referrer).query(`
+        SELECT w.ClientLoyaltyID,w.PointsBalance,w.LifetimeEarnedPoints
+        FROM dbo.TblClientLoyalty w JOIN dbo.TblClient c ON c.ClientID=w.ClientID
+        WHERE c.TenantId=@tenant AND c.ClientID=@owner AND w.IsActive=1;`);
+      check(q.recordset.length===1,'one active synthetic coin wallet');
+      const v=q.recordset[0];return {id:Number(v.ClientLoyaltyID),balance:Math.round(Number(v.PointsBalance)*100),earned:Math.round(Number(v.LifetimeEarnedPoints)*100)};
+    };
+    const coinBefore=await coinBalance();
+    check(Number.isSafeInteger(coinBefore.id)&&coinBefore.id>0&&Number.isSafeInteger(coinBefore.balance)&&Number.isSafeInteger(coinBefore.earned),'valid coin wallet baseline');
+    for(const [index,expectedTotal] of [20,45,75,75].entries()){
+      const writer=index%2?'extracted':'legacy';
+      const invitee=await newTestClient('coins-'+index);
+      const selected=await readReferralProgramSelection(localTx,{tenantId,clientId:invitee,branchId,code,lines:[{proId,sPrice:price,qty:1,bonus:0}]});
+      check(selected.kind==='MATCH'&&selected.programId===coinProgram,'monthly coin program selected');
+      const inv=await paidSale({clientId:invitee,writer,discount:'first',code,dynamicQuote:disposableReferralQuote(selected),split:writer==='extracted'&&splitReady});
+      const delta=[20,25,30,0][index];
+      const evidence=await new sql.Request(localTx).input('tenant',sql.UniqueIdentifier,tenantId).input('program',sql.UniqueIdentifier,coinProgram)
+        .input('inv',sql.Int,inv).input('owner',sql.Int,referrer).query(`
+        SELECT a.ClaimID,a.AwardUnits,l.LedgerID,l.ClientLoyaltyID,l.PointsDelta,l.PointsBefore,l.PointsAfter,l.SourceInvID,l.SourceInvType
+        FROM dbo.ReferralProgramAllocation a LEFT JOIN dbo.TblLoyaltyPointLedger l
+        ON l.IdempotencyKey=CONCAT(N'REFERRAL-ALLOC-',LOWER(CONVERT(nvarchar(36),a.TenantId)),N'-',a.ClaimID)
+        WHERE a.TenantId=@tenant AND a.ProgramId=@program AND a.InvoiceID=@inv AND a.ReferrerClientID=@owner AND a.RewardUnit=N'COINS';`);
+      const row=evidence.recordset[0];
+      check(evidence.recordset.length===1&&Number(row.AwardUnits)===delta&&
+        (delta===0?row.LedgerID==null:Number(row.LedgerID)>0&&Number(row.ClientLoyaltyID)===coinBefore.id&&Number(row.PointsDelta)===delta&&
+        Number(row.SourceInvID)===inv&&row.SourceInvType==='مبيعات'&&Math.round(Number(row.PointsBefore)*100)===coinBefore.balance+(expectedTotal-delta)*100&&
+        Math.round(Number(row.PointsAfter)*100)===coinBefore.balance+expectedTotal*100),writer+' exact coin allocation and ledger delta; replay does not repost');
+      const after=await coinBalance();
+      check(after.id===coinBefore.id&&after.balance===coinBefore.balance+expectedTotal*100&&after.earned===coinBefore.earned+expectedTotal*100,
+        writer+' exact cumulative coin wallet '+expectedTotal);
+      const snapshot=await getReferralRefundAuditSnapshot(localTx,tenantId,inv);
+      check(snapshot?.allocation?.unit==='COINS'&&snapshot.allocation.awardUnits===delta,'coin source refund audit evidence');
+      // No commercial coin clawback/preservation policy is approved. Refuse refund
+      // before any reversal and leave the enclosing rollback to remove all fixtures.
+      let blocked=false;
+      try{await reverseReferralInvoiceOnFullRefund(localTx,{tenantId,invoiceId:inv,actorUserId:userId});}
+      catch(e){blocked=(e as {code?:string}).code==='REFERRAL_NOT_ELIGIBLE'&&e instanceof Error&&e.message.includes('النقاط');if(!blocked)throw e;}
+      check(blocked,'unapproved coin source refund fails closed');
+      check((await coinBalance()).balance===after.balance,'denied coin refund leaves balance unchanged');
+    }
     await fullRefund(source);
 
     await localTx.rollback();
@@ -484,6 +548,13 @@ async function main(): Promise<void> {
       (SELECT COUNT(*) FROM dbo.ReferralProgramAllocation WHERE TenantId=@tenant AND ProgramId=@program) allocations,
       (SELECT COUNT(*) FROM dbo.ReferralProgramCreditSpend WHERE TenantId=@tenant AND ClientID=@owner) spends;`);
     check(Object.values(creditResidual.recordset[0]).every(x=>Number(x)===0),'monthly credit program and spends fully rolled back');
+    const coinResidual=await db.request().input('tenant',sql.UniqueIdentifier,tenantId).input('program',sql.UniqueIdentifier,coinProgram).input('owner',sql.Int,referrer).query(`SELECT
+      (SELECT COUNT(*) FROM dbo.ReferralProgramDraftVersion WHERE TenantId=@tenant AND ProgramId=@program) drafts,
+      (SELECT COUNT(*) FROM dbo.ReferralProgramLifecycleEvent WHERE TenantId=@tenant AND ProgramId=@program) lifecycle,
+      (SELECT COUNT(*) FROM dbo.ReferralProgramAllocation WHERE TenantId=@tenant AND ProgramId=@program) allocations,
+      (SELECT COUNT(*) FROM dbo.TblClientLoyalty WHERE ClientID=@owner) wallets,
+      (SELECT COUNT(*) FROM dbo.TblLoyaltyPointLedger WHERE ClientID=@owner) ledger;`);
+    check(Object.values(coinResidual.recordset[0]).every(x=>Number(x)===0),'monthly coin program, synthetic wallet and ledger fully rolled back');
     for (const invId of writtenInvIds) {
       const result = await db.request()
         .input('invId', sql.Int, invId)

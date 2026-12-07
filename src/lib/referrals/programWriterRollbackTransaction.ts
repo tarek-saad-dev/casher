@@ -17,7 +17,7 @@ export async function prepareRollbackWriterReferral(tx:Transaction,input:Referra
  const quote=disposableReferralQuote(selected);
  if(!expected||typeof expected!=='object'||Object.keys(expected).length!==Object.keys(quote).length||
  Object.keys(quote).some(k=>quote[k as keyof typeof quote]!==(expected as Record<string,unknown>)[k]))fail('DYNAMIC_QUOTE_CHANGED');
- if(!['VOUCHER_BPS','CREDIT_MINOR'].includes(quote.unit))fail('ALLOCATION_UNSUPPORTED_SCOPE');
+ if(!['VOUCHER_BPS','CREDIT_MINOR','COINS'].includes(quote.unit))fail('ALLOCATION_UNSUPPORTED_SCOPE');
  const r=await new sql.Request(tx).input('tenant',sql.UniqueIdentifier,tenantId).input('client',sql.Int,input.clientId)
   .input('code',sql.NVarChar(32),input.code.trim().toUpperCase()).query(`
   INSERT dbo.TblReferralVisitClaim(TenantId,ReferralCodeID,ReferrerClientID,ReferredClientID,Status)
