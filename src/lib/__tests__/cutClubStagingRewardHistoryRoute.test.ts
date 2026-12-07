@@ -11,7 +11,7 @@ vi.mock('@/lib/cut-club/stagingRewardSqlPort',()=>({
   stageRewardPoolReady:fake.ready,readRecentStageRewardPurchases:fake.history,
 }));
 import {GET} from '@/app/api/public/cut-club/rewards/purchases/route';
-const tenant='413d433e-f36b-1410-8820-009ec495c7e1',token='A'.repeat(43),pool={};
+const tenant='413d433e-f36b-1410-8820-009ec495c7e1',accountId='11111111-1111-4111-8111-111111111111',token='A'.repeat(43),pool={};
 const req=(query='',key='Bearer test-key',session=token,requestKey?:string)=>new NextRequest('https://example.test/api/public/cut-club/rewards/purchases'+query,
   {headers:{authorization:key,'x-cut-club-session':session,...(requestKey===undefined?{}:{'x-cut-club-request-key':requestKey})}});
 describe('staging committed receipt history boundary',()=>{
@@ -19,7 +19,7 @@ describe('staging committed receipt history boundary',()=>{
     vi.stubEnv('CUT_CLUB_STAGING_REWARD_PURCHASE_ENABLED','true');
     vi.stubEnv('CUT_CLUB_AUTH_TENANT_CODE','CASHER_BOOT');
     fake.pool.mockReset().mockResolvedValue(pool);fake.ready.mockReset().mockResolvedValue(true);
-    fake.session.mockReset().mockResolvedValue({tenantId:tenant,legacyClientId:7,linkStatus:'ACTIVE'});
+    fake.session.mockReset().mockResolvedValue({tenantId:tenant,legacyClientId:7,linkStatus:'ACTIVE',accountId});
     fake.history.mockReset().mockResolvedValue([]);
   });
   afterEach(()=>vi.unstubAllEnvs());
@@ -41,7 +41,7 @@ describe('staging committed receipt history boundary',()=>{
     const r=await GET(req());
     expect(r.status).toBe(200);
     expect(r.headers.get('cache-control')).toContain('no-store');
-    expect(fake.history).toHaveBeenCalledWith(pool,{tenantId:tenant,customerId:7},token);
+    expect(fake.history).toHaveBeenCalledWith(pool,{tenantId:tenant,customerId:7},token,undefined,accountId);
     expect(await r.json()).toEqual({ok:true,receipts:[{itemId:15,inventoryId:4,coinsCharged:30,balanceAfter:100,createdAtUtc:'2026-12-06T12:00:00.000Z'}]});
   });
   it('recovers only one committed owner receipt by exact key; absence stays unconfirmed',async()=>{
@@ -51,7 +51,7 @@ describe('staging committed receipt history boundary',()=>{
     expect(fake.pool).not.toHaveBeenCalled();
     fake.history.mockResolvedValueOnce([entry]);
     expect(await (await GET(req('','Bearer test-key',token,key))).json()).toEqual({ok:true,status:'COMMITTED',receipt:entry});
-    expect(fake.history).toHaveBeenCalledWith(pool,{tenantId:tenant,customerId:7},token,key);
+    expect(fake.history).toHaveBeenCalledWith(pool,{tenantId:tenant,customerId:7},token,key,accountId);
     expect(await (await GET(req('','Bearer test-key',token,key))).json()).toEqual({ok:true,status:'UNCONFIRMED'});
     fake.history.mockResolvedValueOnce([entry,entry]);
     expect((await GET(req('','Bearer test-key',token,key))).status).toBe(503);

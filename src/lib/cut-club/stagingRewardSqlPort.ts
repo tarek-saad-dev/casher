@@ -73,10 +73,11 @@ export type RecentStageRewardPurchase=Readonly<{
  * Not proof that a missing receipt means an interrupted request failed.
  */
 export async function readRecentStageRewardPurchases(
-  pool:sql.ConnectionPool,owner:Pick<RewardOwner,'tenantId'|'customerId'>,token:unknown,requestKey?:string,
+  pool:sql.ConnectionPool,owner:Pick<RewardOwner,'tenantId'|'customerId'>,token:unknown,requestKey?:string,accountId?:string,
 ):Promise<RecentStageRewardPurchase[]|null>{
   if(process.env.CUT_CLUB_STAGING_REWARD_PURCHASE_ENABLED!=='true')return null;
   if(requestKey!==undefined&&!/^[A-Za-z0-9_-]{20,64}$/.test(requestKey))return null;
+  if(accountId!==undefined&&!intentUuid(accountId))return null;
   const transaction=new sql.Transaction(pool);
   await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
   try{
@@ -87,22 +88,24 @@ export async function readRecentStageRewardPurchases(
     const stamp=context.recordset[0];
     if(context.recordset.length!==1||stamp.DbName!==STAGE_REWARD_DB||
        stamp.LoginName!==STAGE_REWARD_LOGIN||stamp.HasCommand!==1||
-       !await authorizeStageRewardSession(transaction,owner,token)){
+       !await authorizeStageRewardSession(transaction,owner,token,accountId)){
       await transaction.rollback();return null;
     }
     const found=await new sql.Request(transaction)
       .input('tenant',sql.UniqueIdentifier,owner.tenantId)
       .input('clientId',sql.Int,owner.customerId)
       .input('requestKey',sql.VarChar(64),requestKey??null)
+      .input('account',sql.UniqueIdentifier,accountId??null)
       .input('limit',sql.Int,requestKey===undefined?20:2)
       .query<{ItemId:number;InventoryId:number;CoinsCharged:number;BalanceAfter:number;CreatedAtUtc:Date}>(`
         SELECT TOP(@limit) r.ItemId,r.InventoryId,r.CoinsCharged,r.BalanceAfter,r.CreatedAtUtc
         FROM dbo.CutClubRewardCommand r WITH (HOLDLOCK)
         WHERE r.TenantId=@tenant AND r.CustomerId=@clientId
           AND (@requestKey IS NULL OR r.IdempotencyKey=@requestKey)
+          AND (@account IS NULL OR r.PurchaseAccountId=@account)
         ORDER BY r.CreatedAtUtc DESC,r.IdempotencyKey DESC
       `);
-    if(!await authorizeStageRewardSession(transaction,owner,token)){
+    if(!await authorizeStageRewardSession(transaction,owner,token,accountId)){
       await transaction.rollback();return null;
     }
     // A key must identify exactly one committed receipt across this owner's branches.
@@ -188,9 +191,9 @@ export async function manageStageRewardIntent(
       SELECT TOP(2) i.AccountId,i.CustomerId,i.BranchId,i.RequestKey,i.ItemId,i.ExpectedCoins,i.ConsentExpiresAtUtc,
         CASE WHEN i.ConsentExpiresAtUtc<=SYSUTCDATETIME() THEN 1 ELSE 0 END Expired,
         CASE WHEN c.IdempotencyKey IS NOT NULL AND c.ItemId=i.ItemId AND c.BranchId=i.BranchId
-             AND c.CoinsCharged=i.ExpectedCoins THEN 1 ELSE 0 END Committed,
+             AND c.CoinsCharged=i.ExpectedCoins AND c.PurchaseAccountId=i.AccountId THEN 1 ELSE 0 END Committed,
         CASE WHEN c.IdempotencyKey IS NOT NULL AND (c.ItemId<>i.ItemId OR c.BranchId<>i.BranchId
-             OR c.CoinsCharged<>i.ExpectedCoins) THEN 1 ELSE 0 END Conflict
+             OR c.CoinsCharged<>i.ExpectedCoins OR c.PurchaseAccountId IS NULL OR c.PurchaseAccountId<>i.AccountId) THEN 1 ELSE 0 END Conflict
       FROM dbo.CutClubRewardIntent i WITH(UPDLOCK,HOLDLOCK)
       LEFT JOIN dbo.CutClubRewardCommand c WITH(HOLDLOCK)
         ON c.TenantId=i.TenantId AND c.CustomerId=i.CustomerId AND c.IdempotencyKey=i.RequestKey
@@ -345,10 +348,15 @@ export function createStageSqlRewardPurchasePort(pool: sql.ConnectionPool): Rewa
                 SELECT TOP(2) 1 Allowed FROM dbo.CutClubRewardIntent i WITH(UPDLOCK,HOLDLOCK)
                 WHERE i.TenantId=@tenant AND i.CustomerId=@customer AND i.AccountId=@account
                   AND i.BranchId=@branch AND i.RequestKey=@key AND i.ItemId=@item AND i.ExpectedCoins=@coins
+                  AND NOT EXISTS(SELECT 1 FROM dbo.CutClubRewardCommand c WITH(HOLDLOCK)
+                    WHERE c.TenantId=i.TenantId AND c.CustomerId=i.CustomerId AND c.IdempotencyKey=i.RequestKey
+                      AND (c.PurchaseAccountId IS NULL OR c.PurchaseAccountId<>i.AccountId OR c.BranchId<>i.BranchId
+                        OR c.ItemId<>i.ItemId OR c.CoinsCharged<>i.ExpectedCoins))
                   AND (i.ConsentExpiresAtUtc>SYSUTCDATETIME() OR (@replay=1 AND EXISTS(
                     SELECT 1 FROM dbo.CutClubRewardCommand c WITH(HOLDLOCK)
                     WHERE c.TenantId=i.TenantId AND c.CustomerId=i.CustomerId AND c.IdempotencyKey=i.RequestKey
                       AND c.BranchId=i.BranchId AND c.ItemId=i.ItemId AND c.CoinsCharged=i.ExpectedCoins
+                      AND c.PurchaseAccountId=i.AccountId
                   )))
               `);
             return result.recordset.length===1&&result.recordset[0].Allowed===1;

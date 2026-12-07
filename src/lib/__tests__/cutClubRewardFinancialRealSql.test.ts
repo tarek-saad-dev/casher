@@ -1,5 +1,6 @@
 import {beforeAll,afterAll,beforeEach,describe,expect,it,vi} from 'vitest';
 import mssql from 'mssql';
+import {createHash} from 'node:crypto';
 const enabled=process.env.CI==='true' &&
   process.env.CUT_CLUB_REWARD_EPHEMERAL_SQL==='1' &&
   process.env.CUT_CLUB_REWARD_EPHEMERAL_HOST==='127.0.0.1';
@@ -226,6 +227,46 @@ describe.skipIf(!enabled)('CUT CLUB staged reward financial settlement in dispos
     await pool.request().query("UPDATE dbo.CutClubRewardCommand SET PurchaseAccountId=NULL");
     expect(await revealStageRewardVoucher(pool,scope,token,id)).toBeNull();
     expect(await financial()).toEqual({Coins:300,Stock:0,Vouchers:1,Movements:1,Commands:1});
+  });
+  it('real account relink cannot transfer original history, voucher or replay capability',async()=>{
+    const original={tenantId:tenant,customerId:7,branchId:1,accountId:'11111111-1111-4111-8111-111111111111'};
+    const replacement={...original,accountId:'22222222-2222-4222-8222-222222222222'};
+    const token='A'.repeat(43),other='B'.repeat(43);
+    const digest=createHash('sha256').update('cutclub-member-session-v1:').update(other).digest('hex');
+    const intent=await readOrPrepareStageRewardIntent(pool,original,token,{itemId:15,expectedCoins:200});
+    if(!intent)throw Error('INTENT_PREPARE_FAILED');
+    const buy=await purchaseRewardWithVerifiedSession(request(intent.requestKey,{requirePreparedIntent:true}));
+    if(!buy.ok)throw Error('PURCHASE_FAILED');
+    const id=buy.receipt.inventoryId;
+    expect(await readRecentStageRewardPurchases(pool,original,token,undefined,original.accountId)).toHaveLength(1);
+    expect(await manageStageRewardIntent(pool,original,token,{kind:'acknowledge',requestKey:intent.requestKey})).toEqual({status:'ACKNOWLEDGED'});
+    try{
+      await pool.request().input('newAccount',mssql.UniqueIdentifier,replacement.accountId)
+        .input('digest',mssql.Char(64),digest).query(`
+          UPDATE dbo.CutClubMemberAccount SET LegacyClientID=NULL,LinkStatus='REVIEW_REQUIRED'
+          WHERE AccountID='11111111-1111-4111-8111-111111111111';
+          INSERT dbo.CutClubMemberAccount(AccountID,TenantId,LegacyClientID,PhoneNormalized,LinkStatus,AccessStatus)
+          VALUES(@newAccount,'413d433e-f36b-1410-8820-009ec495c7e1',7,'201000000000','ACTIVE','ENABLED');
+          INSERT dbo.CutClubCustomerSession(TokenDigest,TenantId,AccountID,RevokedAtUtc,ExpiresAtUtc)
+          VALUES(@digest,'413d433e-f36b-1410-8820-009ec495c7e1',@newAccount,NULL,DATEADD(MINUTE,10,SYSUTCDATETIME()));
+        `);
+      expect(await readRecentStageRewardPurchases(pool,replacement,other,undefined,replacement.accountId)).toEqual([]);
+      expect(await readRecentStageRewardPurchases(pool,replacement,other,intent.requestKey,replacement.accountId)).toEqual([]);
+      expect(await readRecentStageRewardPurchases(pool,original,token,undefined,original.accountId)).toBeNull();
+      expect(await revealStageRewardVoucher(pool,replacement,other,id)).toBeNull();
+      expect(await revealStageRewardVoucher(pool,original,token,id)).toBeNull();
+      mocked.session.mockResolvedValueOnce({...owner(),accountId:replacement.accountId});
+      expect((await purchaseRewardWithVerifiedSession(request(intent.requestKey,{cookieToken:other,requirePreparedIntent:true}))).ok).toBe(false);
+      expect(await financial()).toEqual({Coins:300,Stock:0,Vouchers:1,Movements:1,Commands:1});
+    }finally{
+      await pool.request().input('newAccount',mssql.UniqueIdentifier,replacement.accountId).query(`
+        DELETE dbo.CutClubCustomerSession WHERE AccountID=@newAccount;
+        DELETE dbo.CutClubMemberAccount WHERE AccountID=@newAccount;
+        UPDATE dbo.CutClubMemberAccount SET LegacyClientID=7,LinkStatus='ACTIVE'
+          WHERE AccountID='11111111-1111-4111-8111-111111111111';
+      `);
+    }
+    expect(await revealStageRewardVoucher(pool,original,token,id)).toEqual({inventoryId:id,voucherCode:buy.receipt.voucherCode});
   });
   it('two parallel SQL connections and the SAME key settle exactly once',async()=>{
     const [a,b]=await Promise.all([

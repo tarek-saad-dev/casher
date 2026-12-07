@@ -25,7 +25,7 @@ export async function GET(req:NextRequest){
     const pool=await getPool();
     if(!await stageRewardPoolReady(pool))return reply({ok:false,code:'VOUCHER_UNAVAILABLE'},503);
     const member=await getCutClubSession(token);
-    if(!member||member.linkStatus!=='ACTIVE'||!member.legacyClientId||member.tenantId.toLowerCase()!==tenant)
+    if(!member||member.linkStatus!=='ACTIVE'||!member.legacyClientId||!member.accountId||member.tenantId.toLowerCase()!==tenant)
       return reply({ok:false,code:'SESSION_REQUIRED'},401);
     const voucher=await revealStageRewardVoucher(pool,{tenantId:tenant,customerId:member.legacyClientId,accountId:member.accountId},token,inventoryId);
     if(!voucher)return reply({ok:false,code:'VOUCHER_UNAVAILABLE'},404);

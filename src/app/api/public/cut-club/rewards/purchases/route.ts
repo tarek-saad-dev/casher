@@ -29,12 +29,12 @@ export async function GET(req:NextRequest){
     const pool=await getPool();
     if(!await stageRewardPoolReady(pool))return reply({ok:false,code:'REWARD_HISTORY_UNAVAILABLE'},503);
     const member=await getCutClubSession(token);
-    if(!member||member.linkStatus!=='ACTIVE'||!member.legacyClientId||member.tenantId.toLowerCase()!==tenant.toLowerCase())
+    if(!member||member.linkStatus!=='ACTIVE'||!member.legacyClientId||!member.accountId||member.tenantId.toLowerCase()!==tenant.toLowerCase())
       return reply({ok:false,code:'SESSION_REQUIRED'},401);
     const owner={tenantId:tenant,customerId:member.legacyClientId};
-    const receipts=requestKey===null
-      ? await readRecentStageRewardPurchases(pool,owner,token)
-      : await readRecentStageRewardPurchases(pool,owner,token,requestKey);
+    // Public history must never expose legacy/unattributed receipts or another
+    // member's history after a customer is relinked.
+    const receipts=await readRecentStageRewardPurchases(pool,owner,token,requestKey??undefined,member.accountId);
     if(!receipts)return reply({ok:false,code:'SESSION_REQUIRED'},401);
     // Absence is deliberately UNCONFIRMED: a concurrent request may still commit.
     // Never initiate a purchase or return a voucher secret during recovery.
