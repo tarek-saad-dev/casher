@@ -180,7 +180,7 @@ describe.skipIf(!enabled)('CUT CLUB purchase -> invoice -> cancellation -> reuse
     await data(await voucherGet(request('/voucher',undefined,revealHeader)),404);
     expect(await snapshot()).toMatchObject({...paid,VoucherStatus:'USED',Applied:1,Invoices:1});
     await cancel(530);
-    expect(await data(await voucherGet(request('/voucher',undefined,revealHeader))).toEqual(shown);
+    expect(await data(await voucherGet(request('/voucher',undefined,revealHeader)))).toEqual(shown);
     expect(await snapshot()).toMatchObject({...paid,VoucherStatus:'ACTIVE',Reversed:1,Invoices:0});
   });
   it('purchased code is redeemed once, cancellation restores it, re-use does not debit again',async()=>{
