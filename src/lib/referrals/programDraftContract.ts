@@ -24,7 +24,8 @@ export function parseDraftSave(raw:unknown):DraftSave{
     o.expectedVersion<0||o.expectedVersion>=10000||(o.programId===null)!==(o.expectedVersion===0))invalid();
   if(typeof o.name!=='string'||!o.name.trim()||o.name.trim().length>120)invalid();
   const rules=object(o.rules);
-  exact(rules,['priority','startsAtUtc','endsAtUtc','timeZone','inviteeAudience','inactiveDays','referrerSegments','inviteeSegments','branchIds','serviceIds','minimumInvoiceMinor','friendDiscountBps','reward']);
+  const ruleKeys=['priority','startsAtUtc','endsAtUtc','timeZone','inviteeAudience','inactiveDays','referrerSegments','inviteeSegments','branchIds','serviceIds','minimumInvoiceMinor','friendDiscountBps','reward'];
+  exact(rules,Object.prototype.hasOwnProperty.call(rules,'limits')?[...ruleKeys,'limits']:ruleKeys);
   const reward=object(rules.reward);
   if(reward.kind==='PER_REFERRAL')exact(reward,['kind','unit','amount']);
   else if(reward.kind==='MONTHLY_TIERS'){

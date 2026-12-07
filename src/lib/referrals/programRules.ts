@@ -3,6 +3,8 @@
  * lookup or side effects. Callers must use authoritative tenant-scoped facts.
  * This is a simulation foundation, NOT an authorization to award a reward.
  */
+import {assertReferralLimits,evaluateReferralLimits,type ReferralLimits,type ReferralBudgetUsage} from './programBudget';
+
 export type RewardUnit = 'CREDIT_MINOR' | 'COINS' | 'VOUCHER_BPS';
 export type ReferralRewardRule =
   | { kind: 'PER_REFERRAL'; unit: RewardUnit; amount: number }
@@ -26,6 +28,7 @@ export type ReferralProgramVersion = {
   minimumInvoiceMinor: number;
   friendDiscountBps: number;
   reward: ReferralRewardRule;
+  limits?: ReferralLimits;
 };
 
 export type ReferralEvaluationFacts = {
@@ -108,6 +111,7 @@ export function assertReferralProgram(program: ReferralProgramVersion): void {
       total = tier.total;
     }
   } else throw new Error('INVALID_REFERRAL_REWARD');
+  if(program.limits!==undefined)assertReferralLimits(program.limits);
 }
 
 function assertFacts(facts: ReferralEvaluationFacts): void {
@@ -205,4 +209,13 @@ export function permanentReferralPreset(tenantId: string): ReferralProgramVersio
     branchIds: [], serviceIds: [], minimumInvoiceMinor: 1, friendDiscountBps: 5000,
     reward: { kind: 'PER_REFERRAL', unit: 'VOUCHER_BPS', amount: 2000 },
   };
+}
+
+/** Simulation-only budget gate. Production must derive usage under the same paid-claim transaction. */
+export function simulateBudgetedReferral(program:ReferralProgramVersion,facts:ReferralEvaluationFacts,progress?:ReferralMonthProgress,usage?:ReferralBudgetUsage){
+  const reward=simulateReferralReward(program,facts,progress);
+  if(!reward)return {eligible:false as const,reason:'INELIGIBLE' as const,reward:null};
+  const result=evaluateReferralLimits(program,facts,reward.monthKey,reward.additionalAward,usage,
+    program.reward.kind==='MONTHLY_TIERS'?progress:undefined);
+  return result.allowed?{eligible:true as const,reason:null,reward}:{eligible:false as const,reason:result.reason,reward:null};
 }

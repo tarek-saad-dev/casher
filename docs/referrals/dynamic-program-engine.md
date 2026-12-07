@@ -74,6 +74,17 @@ financial operation is off. Unsaved or uncertain drafts cannot be approved;
 stale/uncertain lifecycle responses require refresh, no automatic retry.
 UI and API tests added. No checkout consumer or reward accounting.
 
+## Phase 8: configurable reward limits (simulation)
+Optional immutable draft limits: program lifetime claims, referrer calendar-month
+claims, program lifetime issued reward units, referrer monthly issued units.
+Reward units are piasters, coins or voucher COUNT, not percentages or realized
+voucher/discount expense. Usage is program-wide across versions, separated by
+reward unit; no implicit refund subtraction. Null means unlimited; zero blocks
+positive usage. Reject entire claim on exceeded cap, do not clip a tier or
+fall through to a different program. Missing/inconsistent usage fails closed.
+Existing draft JSON remains compatible; no migration. This is only evaluation
+until authoritative locked usage and wallet integration exist.
+
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;
    preserve released 023/024/031 bytes. Use additive tenant-scoped versioned

@@ -21,3 +21,11 @@ describe('draft-only program contract',()=>{
     expect(()=>parseDraftSave({...draft,programId})).toThrow();
   });
 });
+
+it('persists optional versioned limits while preserving old draft shapes',()=>{
+ const limits={maxProgramClaims:100,maxReferrerMonthClaims:3,maxProgramRewardUnits:10000,maxReferrerMonthRewardUnits:null};
+ expect(parseDraftSave({...draft,rules:{...rules,limits}}).rules.limits).toEqual(limits);
+ expect(parseDraftSave(draft).rules).not.toHaveProperty('limits');
+ expect(()=>parseDraftSave({...draft,rules:{...rules,limits:{...limits,enabled:true}}})).toThrow('INVALID_DRAFT');
+ expect(()=>parseDraftSave({...draft,rules:{...rules,limits:{...limits,maxProgramClaims:-1}}})).toThrow('INVALID_DRAFT');
+});
