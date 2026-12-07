@@ -231,7 +231,7 @@ function OpenBookingSheet({ booking, onClose, onSent }: Props) {
         },
       );
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'تعذر حجز وقت الخدمة');
+      if (!res.ok || data.ok !== true) throw new Error(data.error || 'تعذر حجز وقت الخدمة');
       // The service is not selected until the server has saved a real slot.
       setAddonCandidate(null);
       setAddonPreview(null);
@@ -263,7 +263,7 @@ function OpenBookingSheet({ booking, onClose, onSent }: Props) {
         },
       );
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'تعذر طلب مساعدة الكاشير');
+      if (!res.ok || data.ok !== true) throw new Error(data.error || 'تعذر طلب مساعدة الكاشير');
       setAddonCandidate(null);
       setAddonPreview(null);
       setCatalogOpen(false);
@@ -321,7 +321,7 @@ function OpenBookingSheet({ booking, onClose, onSent }: Props) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4" dir="rtl">
-      <button type="button" aria-label="إغلاق" className="absolute inset-0" onClick={requestClose} disabled={busy} />
+      <button type="button" aria-label="إغلاق" className="absolute inset-0" onClick={requestClose} disabled={busy && !loading} />
       <div role="dialog" aria-modal="true" aria-label="تفاصيل الحجز" className="relative z-10 flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-border bg-background shadow-2xl sm:rounded-3xl">
         <header className="shrink-0 border-b border-border px-4 py-3">
           <div className="flex items-start justify-between gap-3">
@@ -339,7 +339,7 @@ function OpenBookingSheet({ booking, onClose, onSent }: Props) {
             </div>
             <button
               type="button"
-              onClick={requestClose} disabled={busy}
+              onClick={requestClose} disabled={busy && !loading}
               className="min-h-11 rounded-xl border border-border px-3 py-1.5 text-sm text-foreground disabled:opacity-50"
             >
               رجوع
