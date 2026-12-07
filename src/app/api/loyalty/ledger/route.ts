@@ -67,7 +67,7 @@ export async function GET(req: NextRequest) {
       SELECT COUNT(*) as total
       FROM [dbo].[TblLoyaltyPointLedger] l
       INNER JOIN [dbo].[TblClientLoyalty] cl ON cl.ClientLoyaltyID = l.ClientLoyaltyID
-      INNER JOIN [dbo].[TblClient] c ON c.ClientID = cl.ClientID
+      INNER JOIN [dbo].[TblClient] c ON c.ClientID = cl.ClientID AND c.ClientID = l.ClientID
       ${whereClause}
     `;
     
@@ -99,7 +99,7 @@ export async function GET(req: NextRequest) {
         l.CreatedAt
       FROM [dbo].[TblLoyaltyPointLedger] l
       INNER JOIN [dbo].[TblClientLoyalty] cl ON cl.ClientLoyaltyID = l.ClientLoyaltyID
-      INNER JOIN [dbo].[TblClient] c ON c.ClientID = cl.ClientID
+      INNER JOIN [dbo].[TblClient] c ON c.ClientID = cl.ClientID AND c.ClientID = l.ClientID
       ${whereClause}
       ORDER BY l.CreatedAt DESC, l.LedgerID DESC
       OFFSET @offset ROWS
