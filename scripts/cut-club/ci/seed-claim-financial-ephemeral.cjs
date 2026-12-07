@@ -48,6 +48,17 @@ async function main(){
         GrandTotal DECIMAL(18,2) NOT NULL DEFAULT 0,Payment DECIMAL(18,2) NOT NULL DEFAULT 0,
         PayDue DECIMAL(18,2) NOT NULL DEFAULT 0,PayCash DECIMAL(18,2) NOT NULL DEFAULT 0,
         PayVisa DECIMAL(18,2) NOT NULL DEFAULT 0,PaymentMethodID INT NULL,isActive NVARCHAR(5) NOT NULL DEFAULT N'no');
+      -- Additional real writer columns; nullable fixture fields keep older
+      -- narrow claim tests compatible. No simulated invoice writer.
+      ALTER TABLE dbo.TblinvServHead ADD invDate DATE NULL,invTime NVARCHAR(50) NULL,
+        UserID INT NULL,TotalQty DECIMAL(10,2) NULL,SubTotal DECIMAL(10,2) NULL,
+        Dis DECIMAL(6,2) NULL,DisVal DECIMAL(10,2) NULL,Tax DECIMAL(6,2) NULL,
+        TaxVal DECIMAL(10,2) NULL,invNotes NVARCHAR(50) NULL,TotalBonus DECIMAL(10,2) NULL,
+        ShiftMoveID INT NULL,ReservDate DATE NULL,ReservTime NVARCHAR(50) NULL,
+        Notes NVARCHAR(100) NULL,Notes2 NVARCHAR(MAX) NULL,BusinessDayID INT NULL;
+      CREATE TABLE dbo.TblSettingValues(Name NVARCHAR(50) PRIMARY KEY,Value DECIMAL(10,2));
+      INSERT dbo.TblSettingValues VALUES(N'SplitClearingMethodID',799),
+        (N'SplitExpenseCatID',801),(N'SplitIncomeCatID',802);
       CREATE TABLE dbo.TblPaymentMethods(PaymentID INT PRIMARY KEY,TenantId UNIQUEIDENTIFIER NOT NULL,PaymentMethod NVARCHAR(50) NOT NULL);
       CREATE TABLE dbo.Location(LegacyBranchId INT,TenantId UNIQUEIDENTIFIER,Status NVARCHAR(20));
       INSERT dbo.Location VALUES(1,'413d433e-f36b-1410-8820-009ec495c7e1',N'active'),
@@ -74,6 +85,11 @@ async function main(){
         (22,'413d433e-f36b-1410-8820-009ec495c7e1',0,200),
         (9901,'00000000-0000-4000-8000-000000000001',0,200),
         (9902,'413d433e-f36b-1410-8820-009ec495c7e1',1,200);
+      ALTER TABLE dbo.TblPro ADD PPrice DECIMAL(10,2) NULL;
+      ALTER TABLE dbo.TblinvServDetail ADD EmpID INT NULL,Dis DECIMAL(8,2) NULL,
+        DisVal DECIMAL(8,2) NULL,SValue DECIMAL(10,2) NULL,PPrice DECIMAL(10,2) NULL,
+        PValue DECIMAL(10,2) NULL,ProType NVARCHAR(50) NULL,Notes NVARCHAR(50) NULL,
+        Bonus DECIMAL(8,2) NULL,ReservDate DATE NULL,UnitCostSnapshot DECIMAL(10,2) NULL;
       INSERT dbo.TblLoyaltyStoreItem VALUES(15,'FREE_SERVICE',39,NULL,1);
       INSERT dbo.TblClientInventory(InventoryID,ClientID,ItemID,Quantity,Status,VoucherCode)
         VALUES(31,7,15,1,N'ACTIVE',N'CUT-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA');

@@ -2,8 +2,40 @@ import {beforeAll,afterAll,beforeEach,describe,expect,it,vi} from 'vitest';
 import sql from 'mssql';
 import {NextRequest,NextResponse} from 'next/server';
 const staff=vi.hoisted(()=>({userId:7,activeBranchId:1,tenantId:'413d433e-f36b-1410-8820-009ec495c7e1'}));
-const auth=vi.hoisted(()=>({allow:true}));
-vi.mock('@/lib/db',async()=>({getPool:async()=>pool,sql:(await import('mssql')).default}));
+const auth=vi.hoisted(()=>({allow:true,extracted:true,stockFails:false,shiftOpen:true}));
+const treasuryPoster=vi.hoisted(()=>vi.fn(async()=>{throw Error('UNEXPECTED_TREASURY_POST_FOR_VOUCHER');}));
+const postCommit=vi.hoisted(()=>vi.fn());
+
+vi.mock('@/lib/db',async()=>{
+  const actual=await vi.importActual<typeof import('@/lib/db')>('@/lib/db');
+  return {...actual,getPool:async()=>pool};
+});
+vi.mock('@/lib/session',()=>({getSession:async()=>({TenantId:staff.tenantId,UserID:staff.userId,ActiveBranchID:staff.activeBranchId})}));
+vi.mock('@/lib/branch/operationalGates',()=>({
+  resolveBranchDayAndShiftForWrite:async()=>auth.shiftOpen?{
+    ok:true,branch:{branchId:1,branchCode:'FIXTURE',branchName:'Fixture'},
+    day:{id:12,branchId:1,newDay:'2026-12-07'},
+    shift:{id:13,branchId:1,businessDayId:12,userId:7},
+  }:{ok:false,response:NextResponse.json({error:'shift closed'},{status:409})},
+  lockOperationalWrite:async()=>{if(!auth.shiftOpen)throw Error('FIXTURE_SHIFT_CLOSED');},
+  branchErrorResponse:()=>null,
+}));
+vi.mock('@/lib/branch/bookingQueueOwnership',()=>({isEmployeeEligibleForBranchBookings:async()=>true}));
+vi.mock('@/lib/catalog/publicPackagesCatalog',()=>({listHomeVisitProIds:async()=>[]}));
+vi.mock('@/lib/inventory/inventoryMutation.service',()=>({
+  InventoryDomainError:class extends Error{},
+  applySaleStockDecrements:async()=>{if(auth.stockFails)throw Error('FIXTURE_LATE_STOCK_FAILURE');},
+}));
+vi.mock('@/lib/payroll/employee-target/employee-target-invoice-sync',()=>({enqueueTargetRecalcFromInvoiceSnapshots:async()=>[]}));
+vi.mock('@/lib/posComposition',()=>({buildPosPortsForStaffUser:async()=>({tenantId:staff.tenantId,actor:{}})}));
+vi.mock('@/lib/posSaleTreasuryComposition',()=>({buildSaleCashMovePoster:()=>treasuryPoster}));
+vi.mock('@/apps/pos/internal/posSaleTreasuryFlag',()=>({isPosSaleTreasuryPostingEnabled:()=>true}));
+vi.mock('@/apps/pos/internal/salePostCommitEffects',()=>({runSalePostCommitEffects:postCommit}));
+vi.mock('@/apps/pos/public',async()=>({
+  createSale:(await import('@/apps/pos/application/createSale')).createSale,
+  isPosPortEnabled:()=>auth.extracted,
+}));
+import {POST as salePost} from '@/app/api/sales/route';
 vi.mock('@/lib/api-auth',()=>({authenticate:async()=>auth.allow?staff:NextResponse.json({error:'denied'},{status:403}),requirePageAccess:async()=>auth.allow?staff:NextResponse.json({error:'denied'},{status:403}),isAuthResult:(v:unknown)=>v===staff}));
 vi.mock('@/lib/branch',()=>({validateUserBranchAccess:async()=>({canOperate:true})}));
 import {GET as statusGet,POST as previewPost} from '@/app/api/pos/cut-club/staging-mode/route';
@@ -94,6 +126,8 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
   });
   afterAll(async()=>{await pool?.close();});
   beforeEach(async()=>{
+    auth.allow=true;auth.extracted=true;auth.stockFails=false;auth.shiftOpen=true;
+    treasuryPoster.mockClear();postCommit.mockClear();
     await pool.request().query(`
       DELETE FROM dbo.TblPosSaleRequest;
       DELETE FROM dbo.TblCashMove;
@@ -173,6 +207,55 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
     try{expect((await previewPost(req(7))).status).toBe(403);}
     finally{auth.allow=true;}
     expect(await snapshot()).toMatchObject({Voucher:'ACTIVE',Claims:0,Logs:0,Invoices:0});
+  });
+  // HTTP handler + both real transaction owners + real allocator and SQL
+  // ledger/claim/trigger. Staff session, operational gates, inventory, payroll
+  // and post-commit external effects are isolated at their boundaries.
+  it.each([true,false])('actual sales POST saves and replays a voucher (extracted=%s)',async(extracted)=>{
+    auth.extracted=extracted;
+    const requestId='2917af31-cdd3-497b-b5aa-b8d07b1a2b23';
+    const body={requestId,clientId:7,items:[{proId:39,empId:7,sPrice:200,qty:1,dis:100,disVal:200,bonus:0,notes:'fixture'}],
+      cutClubVoucherCode:voucher,grandTotal:0,dis:0,disVal:0,payCash:0,payVisa:0,paymentAllocations:[],notes:'fixture'};
+    const send=(p:Record<string,unknown>)=>salePost(new NextRequest('http://localhost/api/sales',{
+      method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(p)
+    }));
+    expect((await send({...body,payCash:1})).status).toBe(400);
+    auth.allow=false;
+    try{expect((await send(body)).status).toBe(403);}finally{auth.allow=true;}
+    auth.stockFails=true;
+    try{expect((await send(body)).status).toBe(500);}finally{auth.stockFails=false;}
+    expect(await snapshot()).toMatchObject({Voucher:'ACTIVE',Claims:0,Invoices:0});
+    const pending=await pool.request().query('SELECT COUNT(*) AS C FROM dbo.TblPosSaleRequest');
+    expect(pending.recordset[0].C).toBe(0);
+    const responses=await Promise.all([send(body),send(body)]);
+    expect(responses.map(r=>r.status).sort()).toEqual([200,201]);
+    const results=await Promise.all(responses.map(r=>r.json()));
+    expect(results[0].invID).toBe(results[1].invID);
+    const id=results[0].invID;
+    expect(id).toBeGreaterThan(0);
+    expect(await snapshot()).toMatchObject({Voucher:'USED',UsedInvID:id,Claims:1,Applied:1,Logs:1,Invoices:1});
+    auth.shiftOpen=false;
+    const replay=await send(body);
+    expect(replay.status).toBe(200);
+    expect(await replay.json()).toMatchObject({invID:id,replayed:true});
+    expect((await send({...body,clientId:8})).status).toBe(409);
+    auth.shiftOpen=true;
+    expect((await send({...body,requestId:'a1f89b65-60e2-4c67-8c51-ae5a912921dd'})).status).not.toBe(201);
+    const counts=await pool.request().query(`SELECT
+      (SELECT COUNT(*) FROM dbo.TblCashMove) Cash,
+      (SELECT COUNT(*) FROM dbo.TblinvServPayment) Payments,
+      (SELECT COUNT(*) FROM dbo.TblPosSaleRequest WHERE Status=N'COMMITTED') Requests`);
+    expect(counts.recordset[0]).toEqual({Cash:0,Payments:0,Requests:1});
+    expect(treasuryPoster).not.toHaveBeenCalled();
+    expect(postCommit).toHaveBeenCalledTimes(1);
+    const tx=new sql.Transaction(pool);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+    try{
+      await reverseStagingClaimBeforeSaleDeletion(tx,{trustedTenantId:tenant,trustedBranchId:1,invoiceId:id});
+      await new sql.Request(tx).input('id',sql.Int,id).query('DELETE FROM dbo.TblinvServDetail WHERE invID=@id; DELETE FROM dbo.TblinvServHead WHERE invID=@id;');
+      await tx.commit();
+    }catch(e){await tx.rollback().catch(()=>null);throw e;}
+    expect((await send(body)).status).toBe(409);
+    expect(await snapshot()).toMatchObject({Voucher:'ACTIVE',Claims:1,Applied:0,Invoices:0});
   });
   it('committed zero invoice replays same request, never consumes twice, rejects tampering and cancellation',async()=>{
     const body={clientId:7,items:[{proId:39,sPrice:200,qty:1,dis:100,disVal:200}],
