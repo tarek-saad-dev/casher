@@ -1,10 +1,24 @@
 import {beforeAll,afterAll,beforeEach,describe,expect,it,vi} from 'vitest';
 import sql from 'mssql';
+import {NextRequest} from 'next/server';
 const enabled=process.env.CI==='true'&&process.env.CUT_CLUB_REWARD_EPHEMERAL_SQL==='1'&&
   process.env.CUT_CLUB_REWARD_EPHEMERAL_HOST==='127.0.0.1'&&!process.env.DB_SERVER&&!process.env.CLOUD_DB_SERVER;
 const mocked=vi.hoisted(()=>({session:vi.fn()}));
 vi.mock('server-only',()=>({}));
-vi.mock('@/lib/cut-club/memberOtp',()=>({getCutClubSession:mocked.session}));
+// The request boundary uses a synthetic BFF credential/session resolver;
+// financial owner/session verification still reads the real locked SQL rows.
+vi.mock('@/lib/cut-club/memberOtp',()=>({
+  getCutClubSession:mocked.session,
+  cutClubTenant:()=> '413d433e-f36b-1410-8820-009ec495c7e1',
+  secureBffKey:(value:unknown)=>value==='Bearer disposable-bff-only',
+  ClubAuthError:class ClubAuthError extends Error{constructor(public code:string,public status:number){super(code);}},
+}));
+vi.mock('@/lib/db',async()=>({getPool:async()=>pool,sql:(await import('mssql')).default}));
+import {GET as catalogGet} from '@/app/api/public/cut-club/rewards/route';
+import {GET as intentGet,POST as intentPost} from '@/app/api/public/cut-club/rewards/intent/route';
+import {POST as purchasePost} from '@/app/api/public/cut-club/rewards/purchase/route';
+import {GET as historyGet} from '@/app/api/public/cut-club/rewards/purchases/route';
+import {GET as voucherGet} from '@/app/api/public/cut-club/rewards/voucher/route';
 import {purchaseRewardWithVerifiedSession} from '../cut-club/stagingRewardSettlement';
 import {stageRewardPoolReady,createStageSqlRewardPurchasePort,readStageRewardEligibility,manageStageRewardIntent,revealStageRewardVoucher} from '../cut-club/stagingRewardSqlPort';
 import {stageVoucherOnNewSale,denyEditOfStagingClaimedSale,reverseStagingClaimBeforeSaleDeletion} from '../cut-club/stagingInvoiceClaim';
@@ -80,6 +94,9 @@ describe.skipIf(!enabled)('CUT CLUB purchase -> invoice -> cancellation -> reuse
     process.env.POS_SALE_IDEMPOTENCY_ENABLED='true';
     process.env.CUT_CLUB_STAGING_CLAIM_WRITE_ENABLED='true';
     process.env.CUT_CLUB_STAGING_APPROVED_BRANCHES_JSON=JSON.stringify([tenant+':1']);
+    process.env.CUT_CLUB_STAGING_REWARD_APPROVED_BRANCHES_JSON=JSON.stringify([tenant+':1']);
+    process.env.CUT_CLUB_STAGING_REWARD_BRANCH_ID='1';
+    process.env.CUT_CLUB_AUTH_TENANT_CODE='CASHER_BOOT';
   });
   afterAll(async()=>{await pool?.close();});
   beforeEach(async()=>{
@@ -120,6 +137,51 @@ describe.skipIf(!enabled)('CUT CLUB purchase -> invoice -> cancellation -> reuse
     await cancel(520);
     expect(await revealStageRewardVoucher(pool,scope,token,inventoryId)).toEqual({inventoryId,voucherCode});
     expect(await snapshot()).toMatchObject({...paid,VoucherStatus:'ACTIVE',Applied:0,Reversed:1,Invoices:0});
+  });
+  it('actual reward route handlers drive a SQL-backed purchase, exact receipt recovery and claim lifecycle',async()=>{
+    function request(path:string,body?:unknown,extra:Record<string,string>={}){
+      return new NextRequest('https://disposable.example/api/public/cut-club/rewards'+path,{
+        method:body===undefined?'GET':'POST',
+        headers:{authorization:'Bearer disposable-bff-only','x-cut-club-session':token,'content-type':'application/json',...extra},
+        ...(body===undefined?{}:{body:JSON.stringify(body)}),
+      });
+    }
+    async function data(response:Response,status=200){
+      expect(response.status).toBe(status);
+      expect(response.headers.get('cache-control')).toContain('no-store');
+      return response.json();
+    }
+    const baseline=await snapshot();
+    await data(await catalogGet(request('',undefined,{authorization:'Bearer invalid'})),401);
+    const catalog=await data(await catalogGet(request('')));
+    expect(catalog).toMatchObject({ok:true,balance:500,purchaseEnabled:true,items:[{id:15,priceCoins:200,purchaseAvailable:true}]});
+    expect(await data(await intentGet(request('/intent')))).toEqual({ok:true,intent:{status:'NONE'}});
+    const prepared=await data(await intentPost(request('/intent',{action:'prepare',itemId:15,expectedCoins:200})));
+    expect(prepared.intent.status).toBe('PENDING');
+    expect(await snapshot()).toEqual(baseline);
+    const body={itemId:15,expectedCoins:200,idempotencyKey:prepared.intent.requestKey};
+    await data(await purchasePost(request('/purchase',body,{'x-cut-club-session':'B'.repeat(43)})),409);
+    expect(await snapshot()).toEqual(baseline);
+    const purchase=await data(await purchasePost(request('/purchase',body)));
+    expect(purchase).toMatchObject({ok:true,replayed:false,receipt:{itemId:15,coinsCharged:200,balanceAfter:300}});
+    const exactHeader={'x-cut-club-request-key':body.idempotencyKey};
+    const recovered=await data(await historyGet(request('/purchases',undefined,exactHeader)));
+    expect(recovered).toMatchObject({ok:true,status:'COMMITTED',receipt:{itemId:15,coinsCharged:200,inventoryId:purchase.receipt.inventoryId}});
+    expect(recovered.receipt).not.toHaveProperty('voucherCode');
+    expect(await data(await intentGet(request('/intent')))).toMatchObject({ok:true,intent:{status:'COMMITTED'}});
+    const revealHeader={'x-cut-club-inventory-id':String(purchase.receipt.inventoryId)};
+    const shown=await data(await voucherGet(request('/voucher',undefined,revealHeader)));
+    expect(shown).toEqual({ok:true,voucher:{inventoryId:purchase.receipt.inventoryId,voucherCode:purchase.receipt.voucherCode}});
+    await data(await voucherGet(request('/voucher',undefined,{...revealHeader,'x-cut-club-session':'B'.repeat(43)})),404);
+    await data(await intentPost(request('/intent',{action:'acknowledge',requestKey:body.idempotencyKey})));
+    await data(await purchasePost(request('/purchase',body)),409);
+    expect(await snapshot()).toMatchObject({...paid,VoucherStatus:'ACTIVE',Invoices:0});
+    await sell(shown.voucher.voucherCode,530);
+    await data(await voucherGet(request('/voucher',undefined,revealHeader)),404);
+    expect(await snapshot()).toMatchObject({...paid,VoucherStatus:'USED',Applied:1,Invoices:1});
+    await cancel(530);
+    expect(await data(await voucherGet(request('/voucher',undefined,revealHeader))).toEqual(shown);
+    expect(await snapshot()).toMatchObject({...paid,VoucherStatus:'ACTIVE',Reversed:1,Invoices:0});
   });
   it('purchased code is redeemed once, cancellation restores it, re-use does not debit again',async()=>{
     const first=await buy();if(!first.ok)throw Error('PURCHASE_FAILED');

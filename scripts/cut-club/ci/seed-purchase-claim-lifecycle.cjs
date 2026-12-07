@@ -53,6 +53,7 @@ async function run(){
         TierID INT NOT NULL,IsActive BIT NOT NULL,UpdatedAt DATETIME NOT NULL DEFAULT GETDATE());
       CREATE TABLE dbo.TblLoyaltyStoreItem(
         ItemID INT NOT NULL PRIMARY KEY,SalonID INT NULL,ServiceID INT NULL,ItemType NVARCHAR(50) NOT NULL,
+        NameAr NVARCHAR(100) NULL,NameEn NVARCHAR(100) NULL,DescriptionAr NVARCHAR(350) NULL,SortOrder INT NOT NULL DEFAULT(1),
         PriceCoins DECIMAL(18,2) NOT NULL,MinTierID INT NULL,IsActive BIT NOT NULL,
         UnlimitedStock BIT NOT NULL,StockQuantity INT NULL,ExpiresAfterDays INT NULL,
         UpdatedAt DATETIME NOT NULL DEFAULT GETDATE());

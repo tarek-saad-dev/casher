@@ -6,7 +6,10 @@ on:
     paths:
       - 'src/lib/cut-club/stagingRewardSettlement.ts'
       - 'src/lib/cut-club/stagingRewardSqlPort.ts'
-      - 'src/app/api/public/cut-club/rewards/purchase/route.ts'
+      - 'src/app/api/public/cut-club/rewards/**/route.ts'
+      - 'src/app/api/public/cut-club/rewards/route.ts'
+      - 'src/lib/cut-club/memberRewardsRead.ts'
+      - 'src/lib/cut-club/stagingRewardScope.ts'
       - 'src/lib/__tests__/cutClubRewardFinancialRealSql.test.ts'
       - 'src/lib/__tests__/cutClubStagingRewardSettlement.test.ts'
       - 'src/lib/__tests__/cutClubStagingRewardPurchaseRoute.test.ts'
