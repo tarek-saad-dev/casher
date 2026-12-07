@@ -88,6 +88,15 @@ saves the optional caps with each revision, clears reward caps on unit change,
 and requires explicit synthetic aggregate usage before capped simulations.
 No polling, financial writes or dependency changes.
 
+## Phase 9: transaction allocation foundation
+Migration 035 adds a single append-only allocation evidence table, linked to
+paid claims, exact rule version and lifecycle revision, with unique claim and
+invoice keys. It has no wallet/payment consumer and does not backfill existing
+claims. The allocation service is deliberately restricted to disposable SQL CI
+until authoritative pricing, segment/visit facts, refund handling and wallet
+integration are available. Usage is gross allocations rather than issued
+reward balances. Existing 20% vouchers and 023 constraints remain unchanged.
+
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;
    preserve released 023/024/031 bytes. Use additive tenant-scoped versioned
