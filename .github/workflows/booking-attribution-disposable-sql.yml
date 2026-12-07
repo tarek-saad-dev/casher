@@ -1,0 +1,54 @@
+name: Booking Attribution Disposable SQL
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/lib/booking/marketingAttribution.ts'
+      - 'src/lib/booking/prepareBookingMarketingJson.ts'
+      - 'src/lib/booking/insertBookingHead.ts'
+      - 'src/lib/booking/publicBookingCreate.ts'
+      - 'src/app/api/public/booking/create/route.ts'
+      - 'db/drvo-migrations/030-booking-marketing-attribution/schema.sql'
+      - 'scripts/drvo/booking-attribution-ephemeral-sql.ts'
+      - '.github/workflows/booking-attribution-disposable-sql.yml'
+permissions:
+  contents: read
+concurrency:
+  group: booking-attribution-sql-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  sql:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        ports:
+          - 1433:1433
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: "Disposable-Attribution-CI-Only!2026"
+    env:
+      CI: "true"
+      BOOKING_ATTRIBUTION_EPHEMERAL_SQL: "1"
+      BOOKING_ATTRIBUTION_TEST_PASSWORD: "Disposable-Attribution-CI-Only!2026"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Refuse configured business DB or environment files
+        run: |
+          set -euo pipefail
+          for f in .env .env.local .env.production .env.production.local; do
+            test ! -e "$f"
+          done
+          test -z "${DB_SERVER:-}${CLOUD_DB_SERVER:-}${DB_DATABASE:-}${CLOUD_DB_NAME:-}"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Test actual migration and shared insert in disposable local SQL
+        run: npx tsx scripts/drvo/booking-attribution-ephemeral-sql.ts
