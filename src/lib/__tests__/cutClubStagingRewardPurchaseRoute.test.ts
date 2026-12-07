@@ -28,6 +28,7 @@ const valid={itemId:15,expectedCoins:200,idempotencyKey:'PURCHASE_ONCE_SAFE_KEY_
 describe('CUT CLUB staging checkout endpoint release gates',()=>{
   beforeEach(()=>{
     delete process.env.CUT_CLUB_STAGING_REWARD_PURCHASE_ENABLED;
+    delete process.env.CUT_CLUB_STAGING_REWARD_INTENT_ENABLED;
     fake.purchase.mockReset();fake.pool.mockReset();fake.allowed.mockReset();
   });
   it('requires trusted server-to-server BFF token',async()=>{
@@ -43,8 +44,14 @@ describe('CUT CLUB staging checkout endpoint release gates',()=>{
     expect((await GET()).status).toBe(403);
     expect((await OPTIONS()).status).toBe(403);
   });
+  it('refuses checkout when only the original purchase flag is enabled',async()=>{
+    process.env.CUT_CLUB_STAGING_REWARD_PURCHASE_ENABLED='true';
+    expect((await submit(valid)).status).toBe(403);
+    expect(fake.pool).not.toHaveBeenCalled();
+  });
   it('does not permit browser-supplied customer, balance, branch or prices',async()=>{
     process.env.CUT_CLUB_STAGING_REWARD_PURCHASE_ENABLED='true';
+    process.env.CUT_CLUB_STAGING_REWARD_INTENT_ENABLED='true';
     expect((await submit({...valid,clientId:9})).status).toBe(400);
     expect((await submit({...valid,priceCoins:1})).status).toBe(400);
     for(const expectedCoins of [undefined,0,-1,1.001,'200',null]){
@@ -56,6 +63,7 @@ describe('CUT CLUB staging checkout endpoint release gates',()=>{
   });
   it('rejects non-CUT or absent operator-approved staging branch policy',async()=>{
     process.env.CUT_CLUB_STAGING_REWARD_PURCHASE_ENABLED='true';
+    process.env.CUT_CLUB_STAGING_REWARD_INTENT_ENABLED='true';
     process.env.CUT_CLUB_AUTH_TENANT_CODE='CASHER_BOOT';
     delete process.env.CUT_CLUB_STAGING_REWARD_APPROVED_BRANCHES_JSON;
     delete process.env.CUT_CLUB_STAGING_REWARD_BRANCH_ID;

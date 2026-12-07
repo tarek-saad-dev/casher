@@ -246,6 +246,31 @@ export function createStageSqlRewardPurchasePort(pool: sql.ConnectionPool): Rewa
 
           authorizeSession: (owner, token) => authorizeStageRewardSession(transaction, owner, token),
 
+          async authorizeIntent(owner,token,binding,allowCommittedReplay) {
+            if(process.env.CUT_CLUB_STAGING_REWARD_INTENT_ENABLED!=='true'||
+               !await authorizeStageRewardSession(transaction,owner,token,binding.accountId))return false;
+            const result=await new sql.Request(transaction)
+              .input('tenant',sql.UniqueIdentifier,owner.tenantId)
+              .input('customer',sql.Int,owner.customerId)
+              .input('account',sql.UniqueIdentifier,binding.accountId)
+              .input('branch',sql.Int,owner.branchId)
+              .input('key',sql.VarChar(64),binding.requestKey)
+              .input('item',sql.Int,binding.itemId)
+              .input('coins',sql.Decimal(18,2),binding.expectedCoins)
+              .input('replay',sql.Bit,allowCommittedReplay)
+              .query<{Allowed:number}>(`
+                SELECT TOP(2) 1 Allowed FROM dbo.CutClubRewardIntent i WITH(UPDLOCK,HOLDLOCK)
+                WHERE i.TenantId=@tenant AND i.CustomerId=@customer AND i.AccountId=@account
+                  AND i.BranchId=@branch AND i.RequestKey=@key AND i.ItemId=@item AND i.ExpectedCoins=@coins
+                  AND (i.ConsentExpiresAtUtc>SYSUTCDATETIME() OR (@replay=1 AND EXISTS(
+                    SELECT 1 FROM dbo.CutClubRewardCommand c WITH(HOLDLOCK)
+                    WHERE c.TenantId=i.TenantId AND c.CustomerId=i.CustomerId AND c.IdempotencyKey=i.RequestKey
+                      AND c.BranchId=i.BranchId AND c.ItemId=i.ItemId AND c.CoinsCharged=i.ExpectedCoins
+                  )))
+              `);
+            return result.recordset.length===1&&result.recordset[0].Allowed===1;
+          },
+
           async findCommand(owner, idempotencyKey): Promise<StoredPurchaseCommand | null> {
             const r = await new sql.Request(transaction)
               .input("tenantId", sql.UniqueIdentifier, owner.tenantId)

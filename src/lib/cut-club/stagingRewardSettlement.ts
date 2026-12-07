@@ -38,7 +38,11 @@ export type StoredPurchaseCommand = Readonly<{
   receipt: PurchaseReceipt;
 }>;
 
+export type RewardIntentBinding = Readonly<{accountId:string;requestKey:string;itemId:number;expectedCoins:number}>;
+
 export interface RewardPurchaseTransaction {
+  /** Optional only for isolated legacy contract tests; the public route MUST require it. */
+  authorizeIntent?(owner:RewardOwner,token:unknown,binding:RewardIntentBinding,allowCommittedReplay:boolean):Promise<boolean>;
   /** Exclusive transaction-scoped lock keyed on owner, serializes spend. */
   lockMember(owner: RewardOwner): Promise<boolean>;
   /** Revalidate the exact opaque session and linked owner on the transaction connection. */
@@ -101,6 +105,7 @@ export async function purchaseRewardWithVerifiedSession(input: Readonly<{
   stageReady: () => Promise<boolean>;
   verifyOwnedCustomerAndBranch: (owner: RewardOwner) => Promise<boolean>;
   port: RewardPurchasePort;
+  requirePreparedIntent?: boolean;
 }>): Promise<PurchaseOutcome> {
   if (input.enabled !== true || !uuid(input.trustedTenantId) ||
       !positive(input.trustedBranchId) || !positive(input.itemId) ||
@@ -121,17 +126,26 @@ export async function purchaseRewardWithVerifiedSession(input: Readonly<{
     customerId: session.legacyClientId,
     branchId: input.trustedBranchId,
   });
+  const binding:RewardIntentBinding|null=input.requirePreparedIntent===true
+    ? {accountId:session.accountId,requestKey:input.idempotencyKey,itemId:input.itemId,expectedCoins:input.expectedCoins}
+    : null;
+  if(binding&&!uuid(binding.accountId))return failed();
   try {
     if (await input.verifyOwnedCustomerAndBranch(owner) !== true) return failed();
     return await input.port.serializable(async tx => {
       if (!await tx.lockMember(owner)) throw Error("CUT_LOCK_UNAVAILABLE");
       if (!await tx.authorizeSession(owner, input.cookieToken)) throw Error("CUT_SESSION_CHANGED");
+      // Authorize owner/price/key/branch under the SAME lock before even reading a receipt.
+      if(binding&&(!tx.authorizeIntent||!await tx.authorizeIntent(owner,input.cookieToken,binding,true)))
+        throw Error('CUT_INTENT_REQUIRED');
       const previous = await tx.findCommand(owner, input.idempotencyKey);
       if (previous) {
         if (previous.itemId !== input.itemId || previous.receipt.coinsCharged !== input.expectedCoins) throw Error("CUT_IDEMPOTENCY_CONFLICT");
         if (!await tx.authorizeSession(owner, input.cookieToken)) throw Error("CUT_SESSION_CHANGED");
         return { ok: true, replayed: true, receipt: previous.receipt } as const;
       }
+      if(binding&&(!tx.authorizeIntent||!await tx.authorizeIntent(owner,input.cookieToken,binding,false)))
+        throw Error('CUT_INTENT_EXPIRED');
       const item = await tx.findPublishedItem(owner, input.itemId);
       const member = await tx.lockMemberBalance(owner);
       if (!item || !member || !item.isActive || item.itemId !== input.itemId ||
@@ -167,6 +181,9 @@ export async function purchaseRewardWithVerifiedSession(input: Readonly<{
       });
       if (!await tx.recordCommand(owner, input.idempotencyKey, receipt))
         throw Error("CUT_SETTLEMENT_NOT_RECORDED");
+      // Fresh spend must still have valid explicit consent at commit, even if the command was inserted.
+      if(binding&&(!tx.authorizeIntent||!await tx.authorizeIntent(owner,input.cookieToken,binding,false)))
+        throw Error('CUT_INTENT_EXPIRED');
       // Locks protect session/owner state; recheck expiry again just before commit.
       if (!await tx.authorizeSession(owner, input.cookieToken)) throw Error("CUT_SESSION_CHANGED");
       return { ok: true, replayed: false, receipt } as const;

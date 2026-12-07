@@ -12,7 +12,7 @@ import {stageRewardPoolReady,createStageSqlRewardPurchasePort,readRecentStageRew
 const tenant='413d433e-f36b-1410-8820-009ec495c7e1';
 const key='BATCH_PURCHASE_2026_IDEMPOTENT_AA';
 let pool:mssql.ConnectionPool;
-const owner=()=>({tenantId:tenant,legacyClientId:7,linkStatus:'ACTIVE'});
+const owner=()=>({tenantId:tenant,legacyClientId:7,linkStatus:'ACTIVE',accountId:'11111111-1111-4111-8111-111111111111'});
 const request=(idempotencyKey=key,opts:Record<string,unknown>={})=>({
   enabled:true,trustedTenantId:tenant,trustedBranchId:1,
   cookieToken:'A'.repeat(43),
@@ -140,9 +140,23 @@ describe.skipIf(!enabled)('CUT CLUB staged reward financial settlement in dispos
     expect(await readOrPrepareStageRewardIntent(pool,{...scope,accountId:'22222222-2222-4222-8222-222222222222'},token)).toBeNull();
     expect(await readOrPrepareStageRewardIntent(pool,scope,'B'.repeat(43))).toBeNull();
     expect(await financial()).toEqual({Coins:500,Stock:1,Vouchers:0,Movements:0,Commands:0});
-    const purchased=await purchaseRewardWithVerifiedSession(request(a.requestKey));
+    const required={requirePreparedIntent:true};
+    expect((await purchaseRewardWithVerifiedSession(request(key,required))).ok).toBe(false);
+    expect((await purchaseRewardWithVerifiedSession(request(a.requestKey,{...required,expectedCoins:201}))).ok).toBe(false);
+    expect((await purchaseRewardWithVerifiedSession(request(a.requestKey,{...required,trustedBranchId:2}))).ok).toBe(false);
+    mocked.session.mockResolvedValueOnce({...owner(),accountId:'22222222-2222-4222-8222-222222222222'});
+    expect((await purchaseRewardWithVerifiedSession(request(a.requestKey,required))).ok).toBe(false);
+    expect(await financial()).toEqual({Coins:500,Stock:1,Vouchers:0,Movements:0,Commands:0});
+    const [purchased,replay]=await Promise.all([
+      purchaseRewardWithVerifiedSession(request(a.requestKey,required)),
+      purchaseRewardWithVerifiedSession(request(a.requestKey,required)),
+    ]);
+    expect(purchased.ok&&replay.ok).toBe(true);
+    if(purchased.ok&&replay.ok){expect(purchased.receipt).toEqual(replay.receipt);expect([purchased.replayed,replay.replayed].sort()).toEqual([false,true]);}
     if(!purchased.ok)throw Error('INTENT_TEST_PURCHASE_FAILED');
     expect(await readOrPrepareStageRewardIntent(pool,scope,token)).toEqual({...a,status:'COMMITTED'});
+    await pool.request().query("UPDATE dbo.CutClubRewardIntent SET CreatedAtUtc=DATEADD(MINUTE,-20,SYSUTCDATETIME()),ConsentExpiresAtUtc=DATEADD(MINUTE,-5,SYSUTCDATETIME())");
+    expect(await purchaseRewardWithVerifiedSession(request(a.requestKey,required))).toEqual({...purchased,replayed:true});
     expect(await financial()).toEqual({Coins:300,Stock:0,Vouchers:1,Movements:1,Commands:1});
     await pool.request().query("UPDATE dbo.CutClubMemberAccount SET AccessStatus='SUSPENDED'");
     expect(await readOrPrepareStageRewardIntent(pool,scope,token)).toBeNull();
@@ -156,6 +170,7 @@ describe.skipIf(!enabled)('CUT CLUB staged reward financial settlement in dispos
     const expired=await readOrPrepareStageRewardIntent(pool,scope,token);
     expect(expired).toMatchObject({requestKey:first.requestKey,status:'EXPIRED_UNCONFIRMED'});
     expect(await readOrPrepareStageRewardIntent(pool,scope,token,consent)).toEqual(expired);
+    expect((await purchaseRewardWithVerifiedSession(request(first.requestKey,{requirePreparedIntent:true}))).ok).toBe(false);
     expect(await readOrPrepareStageRewardIntent(pool,scope,token,{...consent,expectedCoins:201})).toBeNull();
     expect(await financial()).toEqual({Coins:500,Stock:1,Vouchers:0,Movements:0,Commands:0});
   });

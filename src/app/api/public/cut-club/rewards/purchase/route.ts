@@ -11,14 +11,14 @@ const reply=(body:unknown,status=200)=>NextResponse.json(body,{status,headers});
 const validKey=(s:unknown):s is string=>typeof s==='string'&&/^[A-Za-z0-9_-]{20,64}$/.test(s);
 
 /**
- * Integration pilot only. There is deliberately NO matching website purchase
- * BFF yet. Production last132 categorically fails the DB/login guard both
+ * Integration pilot only. A prepared account-bound intent is mandatory. Production last132 categorically fails the DB/login guard both
  * BEFORE and INSIDE the SERIALIZABLE transaction, even if a flag is set.
  */
 export async function POST(req:NextRequest){
   if(!secureBffKey(req.headers.get('authorization')))
     return reply({ok:false,code:'UNAUTHORIZED'},401);
-  if(process.env.CUT_CLUB_STAGING_REWARD_PURCHASE_ENABLED!=='true')
+  if(process.env.CUT_CLUB_STAGING_REWARD_PURCHASE_ENABLED!=='true'||
+     process.env.CUT_CLUB_STAGING_REWARD_INTENT_ENABLED!=='true')
     return reply({ok:false,code:'REWARD_PURCHASE_NOT_RELEASED'},403);
   const length=Number(req.headers.get('content-length')||'0');
   if(!Number.isFinite(length)||length>1024)
@@ -52,7 +52,7 @@ export async function POST(req:NextRequest){
       return reply({ok:false,code:'PURCHASE_SCOPE_NOT_APPROVED'},403);
     const pool=await getPool();
     const result=await purchaseRewardWithVerifiedSession({
-      enabled:true,trustedTenantId:tenant,trustedBranchId:branchId,
+      enabled:true,requirePreparedIntent:true,trustedTenantId:tenant,trustedBranchId:branchId,
       cookieToken:req.headers.get('x-cut-club-session'),
       nowSeconds:Math.floor(Date.now()/1000),
       itemId:itemId as number,idempotencyKey,expectedCoins,
