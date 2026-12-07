@@ -43,7 +43,7 @@ export async function GET(req: NextRequest) {
             ISNULL(SUM(CASE WHEN l.MovementType IN ('ADJUST_ADD', 'ADJUST_SUBTRACT') THEN l.PointsDelta ELSE 0 END), 0) as todayManualAdjustments,
             ISNULL(SUM(CASE WHEN l.MovementType = 'REVERSAL' THEN l.PointsDelta ELSE 0 END), 0) as todayReversedPoints
           FROM [dbo].[TblLoyaltyPointLedger] l
-          INNER JOIN [dbo].[TblClientLoyalty] cl ON cl.ClientLoyaltyID = l.ClientLoyaltyID
+          INNER JOIN [dbo].[TblClientLoyalty] cl ON cl.ClientLoyaltyID = l.ClientLoyaltyID AND cl.ClientID = l.ClientID
           INNER JOIN [dbo].[TblClient] c ON c.ClientID = cl.ClientID
           WHERE c.TenantId = @tenantId
             AND l.CreatedAt >= CONVERT(date, GETDATE())
