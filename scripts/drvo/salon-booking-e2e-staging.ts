@@ -106,7 +106,7 @@ async function main() {
     await assertStaging(pool);
     if (attributionMode) {
       // Read-only preflight; never apply all pending migrations from a booking smoke.
-      const { bookingMarketingAttributionMigration: migration } = await import('./pending-migrations/039-booking-marketing-attribution');
+      const { bookingMarketingAttributionMigration: migration } = await import('./migrations/039-booking-marketing-attribution');
       const inventory = await pool.request().query(`
         SELECT MigrationId, MigrationKey, Checksum
         FROM dbo.DrvoSchemaMigration ORDER BY MigrationId

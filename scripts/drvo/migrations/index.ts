@@ -37,6 +37,7 @@ import { referralProgramAllocationMigration } from './035-referral-program-alloc
 import { referralProgramVoucherMigration } from './036-referral-program-vouchers';
 import { referralProgramCreditMigration } from './037-referral-program-credit';
 import { referralCreditRestorationMigration } from './038-referral-credit-restoration';
+import { bookingMarketingAttributionMigration } from './039-booking-marketing-attribution';
 import { drvoModuleRequiredMigrationsFromManifest } from '../../../src/platform/drvo/moduleManifest';
 
 /** Ordered DRVO migration manifest — single source of truth for migration order. */
@@ -79,6 +80,7 @@ export const DRVO_MIGRATIONS: DrvoMigrationDefinition[] = [
   referralProgramVoucherMigration,
   referralProgramCreditMigration,
   referralCreditRestorationMigration,
+  bookingMarketingAttributionMigration,
 ];
 
 export function assertDrvoMigrationManifestValid(): void {
