@@ -1,0 +1,169 @@
+name: Smart Home — Browser QA
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  components:
+    if: github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'feat/drvo-smart-home-v1' || github.event.pull_request.head.ref == 'release/drvo-workspace-integrated-v1')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Refuse DB credentials and create runner-only fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in .env .env.local .env.production .env.production.local; do
+            test ! -e "$f" || exit 1
+          done
+          for k in DB_SERVER DB_DATABASE DB_PASSWORD CLOUD_DB_SERVER CLOUD_DB_NAME CLOUD_DB_PASSWORD; do
+            test -z "${!k:-}" || exit 1
+          done
+          # Replace only the runner's public /start page; never change auth gates,
+          # real setup routes, or checked-in application source.
+          cat > src/app/start/page.tsx <<'TSX'
+          'use client';
+          import { useEffect,useState } from 'react';
+          import SmartHome from '@/components/onboarding/SmartHome';
+          import { SessionContext } from '@/components/session/SessionProvider';
+          import { PermissionsProvider } from '@/components/providers/PermissionsProvider';
+          export default function Fixture(){
+            const [mode,setMode]=useState<string|null>(null);
+            useEffect(()=>setMode(new URLSearchParams(location.search).get('view')||'ready'),[]);
+            if(!mode)return null;
+            const branch={branchId:11,branchCode:'QA_MAIN',branchName:'QA Branch',shortName:null};
+            const fixture={user:{UserID:1,TenantId:'qa-tenant',UserName:'QA',UserLevel:'admin',ActiveBranchID:11,ActiveBranchCode:'QA_MAIN',BranchSessionVersion:1},activeBranch:branch,loading:false,error:null,isAuthenticated:true,stale:mode==='stale',needsRollover:false,hasActiveDay:true,hasActiveShift:mode!=='closed',access:{userID:1,userName:'QA',userLevel:'admin',roles:['admin'],isSuperAdmin:false,isPartnerOnly:false,defaultLandingPath:'/income/pos',allowedPagePaths:mode==='restricted'?['/bookings']:['/income/pos','/bookings','/queue/live','/admin/inventory'],allowedPageKeys:[]},refresh:async()=>null} as React.ContextType<typeof SessionContext>;
+            return <SessionContext.Provider value={fixture}><PermissionsProvider><SmartHome/></PermissionsProvider></SessionContext.Provider>;
+          }
+          TSX
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - name: Install isolated Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/onboarding-browser" --no-audit --no-fund playwright@1.58.2
+          "$RUNNER_TEMP/onboarding-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Start loopback-only fixture
+        run: |
+          npm run start -- --hostname 127.0.0.1 --port 5500 > "$RUNNER_TEMP/onboarding-next.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/onboarding-next.pid"
+          for i in {1..60}; do
+            if curl --fail --silent --max-time 3 http://127.0.0.1:5500/start >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/onboarding-next.log"
+          exit 1
+      - name: Test actual Smart Home component in light and dark
+        shell: bash
+        run: |
+          mkdir -p component-evidence
+          export NODE_PATH="$RUNNER_TEMP/onboarding-browser/node_modules"
+          node <<'JS'
+          const {chromium}=require('playwright');
+          const assert=require('node:assert/strict');
+          (async()=>{
+            const browser=await chromium.launch({headless:true});
+            try{
+              for(const theme of ['light','dark'])for(const width of [390,1440])for(const mode of ['ready','incomplete','stale','closed','restricted','error']){
+                const context=await browser.newContext({viewport:{width,height:900},locale:'ar-EG',colorScheme:theme,serviceWorkers:'block'});
+                try{
+                  await context.addCookies([{name:'theme-mode',value:theme,url:'http://127.0.0.1:5500'},{name:'theme-palette',value:'drvo',url:'http://127.0.0.1:5500'}]);
+                  await context.addInitScript(theme=>localStorage.setItem('drvo-theme-v2',JSON.stringify({mode:theme,palette:'drvo'})),theme);
+                  const page=await context.newPage();
+                  let fail=mode==='error',requests=0,writes=0;
+                  await page.route('**/*',async route=>{
+                    const req=route.request(),url=new URL(req.url());
+                    if(url.origin!=='http://127.0.0.1:5500')return route.abort();
+                    if(url.pathname.startsWith('/api/')){
+                      if(req.method()!=='GET'){writes++;return route.abort();}
+                      const json=(body,status=200)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(body)});
+                      if(url.pathname==='/api/tenant/onboarding'){
+                        requests++;
+                        if(fail)return json({ok:false},500);
+                        const steps=['branch','services','team','launch'].map(id=>({id,href:'/setup/'+id,label:id,title:id==='services'?'جهز خدماتك':id,description:'QA setup',complete:mode!=='incomplete'||id!=='services',count:1}));
+                        return json({ok:true,journey:{steps,ready:mode!=='incomplete',completeCount:mode==='incomplete'?3:4,totalCount:4,progressPercent:mode==='incomplete'?75:100,branchName:'QA Branch',tenantName:'QA Salon',firstSaleStatus:'pending',firstSaleCount:0}});
+                      }
+                      if(url.pathname==='/api/tenant/onboarding/operating')return json({ok:true,apps:['pos','booking','inventory'] .filter(x=>x!=='inventory')});
+                      return json({},401);
+                    }
+                    return route.continue();
+                  });
+                  await page.goto('http://127.0.0.1:5500/start?view='+mode,{waitUntil:'load'});
+                  if(mode==='error'){
+                    // Next's route announcer can also have role=alert. Wait for
+                    // the component's specific error and retry action before
+                    // changing the intercepted response from failure to success.
+                    const home=page.locator('main');
+                    const alert=home.getByRole('alert').filter({hasText:'تعذر تحميل مساحة العمل'});
+                    const retry=alert.getByRole('button',{name:'إعادة المحاولة',exact:true});
+                    await alert.waitFor({state:'visible'});
+                    await retry.waitFor({state:'visible'});
+                    assert.ok(requests>=1,'The failing onboarding request must have occurred');
+                    assert.equal(await home.getByRole('link',{name:'متابعة',exact:true}).count(),0);
+                    const beforeRetry=requests;
+                    fail=false;
+                    await retry.click();
+                    await home.getByRole('link',{name:'متابعة',exact:true}).waitFor({state:'visible'});
+                    assert.ok(requests>beforeRetry,'Retry must send a new onboarding request');
+                    assert.equal(await alert.count(),0,'Error must disappear after successful retry');
+                  }
+                  const expected=mode==='incomplete'?'/setup/services':mode==='closed'||mode==='stale'?'/setup/launch':mode==='restricted'?'/bookings':'/income/pos';
+                  const action=page.getByRole('link',{name:'متابعة',exact:true});
+                  await action.waitFor();assert.equal(await action.getAttribute('href'),expected);
+                  assert.equal(await page.getByRole('link',{name:/المخزون/}).count(),0);
+                  if(mode==='restricted')assert.equal(await page.getByRole('link',{name:/الكاشير/}).count(),0);
+                  await page.waitForFunction(theme=>document.documentElement.dataset.themeMode===theme,theme);
+                  await page.evaluate(()=>document.fonts.ready);
+                  const state=await page.evaluate(()=>{
+                    const main=document.querySelector('main');
+                    const css=getComputedStyle(document.documentElement);
+                    const canvas=document.createElement('canvas');canvas.width=canvas.height=1;
+                    const ctx=canvas.getContext('2d',{willReadFrequently:true});
+                    const rgb=v=>{ctx.clearRect(0,0,1,1);ctx.fillStyle=v;ctx.fillRect(0,0,1,1);return [...ctx.getImageData(0,0,1,1).data];};
+                    const blend=(a,b)=>a.slice(0,3).map((v,i)=>v*a[3]/255+b[i]*(1-a[3]/255)).concat(255);
+                    const bg=el=>{const colors=[];for(let p=el;p;p=p.parentElement)colors.push(rgb(getComputedStyle(p).backgroundColor));return colors.reverse().reduce((b,a)=>blend(a,b),[255,255,255,255]);};
+                    const lum=rgb=>rgb.slice(0,3).map(x=>x/255).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4).reduce((s,x,i)=>s+x*[.2126,.7152,.0722][i],0);
+                    const bad=[];for(const el of main.querySelectorAll('h1,h2,h3,p,span,div,a,button')){
+                      if(!el.getClientRects().length||!el.checkVisibility({visibilityProperty:true})||![...el.childNodes].some(n=>n.nodeType===3&&n.textContent.trim()))continue;
+                      const s=getComputedStyle(el),b=bg(el),a=blend(rgb(s.color),b),l=[lum(a),lum(b)].sort((x,y)=>y-x);
+                      const ratio=(l[0]+.05)/(l[1]+.05),min=parseFloat(s.fontSize)>=24||(parseFloat(s.fontSize)>=18.66&&Number(s.fontWeight)>=700)?3:4.5;
+                      if(ratio<min)bad.push({text:el.textContent,ratio});
+                    }
+                    return {actual:rgb(getComputedStyle(main).backgroundColor),expected:rgb(css.getPropertyValue('--background').trim()),bad,overflow:Math.max(document.documentElement.scrollWidth,document.body.scrollWidth)-document.documentElement.clientWidth};
+                  });
+                  await page.screenshot({path:'component-evidence/'+theme+'-'+width+'-'+mode+'.png',fullPage:true});
+                  assert.deepEqual(state.actual,state.expected);assert.deepEqual(state.bad,[]);assert.ok(state.overflow<=2);
+                  assert.ok(requests>=1);assert.equal(writes,0);
+                  console.log('PASS '+theme+' '+width+' '+mode);
+                }finally{await context.close();}
+              }
+            }finally{await browser.close();}
+          })().catch(e=>{console.error(e);process.exitCode=1});
+          JS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smart-home-browser-evidence
+          path: component-evidence/
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Stop fixture
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/onboarding-next.pid"; then
+            kill "$(cat "$RUNNER_TEMP/onboarding-next.pid")" || true
+          fi

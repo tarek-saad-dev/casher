@@ -83,11 +83,14 @@ export function decodeSessionToken(
   nowSec: number = Math.floor(Date.now() / 1000),
   maxAgeSec: number = MAX_AGE,
 ): DecodeSessionResult {
+  if (typeof token !== 'string' || token.length > 8192) return { ok: false, reason: 'invalid' };
   const parts = token.split('.');
   if (parts.length !== 2) return { ok: false, reason: 'invalid' };
   const [json, sig] = parts;
   const secret = resolveSessionSecret(env);
-  if (sign(json, secret) !== sig) return { ok: false, reason: 'tampered' };
+  const expected = Buffer.from(sign(json, secret), 'ascii');
+  if (!/^[A-Za-z0-9_-]{43}$/.test(sig)) return { ok: false, reason: 'tampered' };
+  if (!crypto.timingSafeEqual(expected, Buffer.from(sig, 'ascii'))) return { ok: false, reason: 'tampered' };
 
   let raw: Record<string, unknown>;
   try {
@@ -96,10 +99,14 @@ export function decodeSessionToken(
     return { ok: false, reason: 'invalid' };
   }
 
-  if (typeof raw.iat !== 'number' || typeof raw.UserID !== 'number') {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) ||
+      !Number.isSafeInteger(raw.iat) || !Number.isSafeInteger(raw.UserID)) {
     return { ok: false, reason: 'invalid' };
   }
-  if (nowSec - raw.iat > maxAgeSec) return { ok: false, reason: 'expired' };
+  const issuedAt = raw.iat as number;
+  // Allow small clock skew, but reject a session dated far in the future.
+  if (issuedAt > nowSec + 120 || issuedAt < 0) return { ok: false, reason: 'invalid' };
+  if (nowSec - issuedAt > maxAgeSec) return { ok: false, reason: 'expired' };
 
   const hasBranchClaim =
     typeof raw.ActiveBranchID === 'number' &&

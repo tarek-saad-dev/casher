@@ -594,7 +594,7 @@ function EmployeesPanel() {
               {autoMapping ? <><Loader2 className="w-4 h-4 animate-spin" /> جاري الربط...</> : <><Zap className="w-4 h-4" /> ربط تلقائي</>}
             </Button>
           )}
-          <Button className="gap-2 bg-primary hover:bg-primary/90" onClick={openCreateModal}>
+          <Button data-drvo-tour="hr-new" className="gap-2 bg-primary hover:bg-primary/90" onClick={openCreateModal}>
             <Plus className="w-4 h-4" />
             موظف جديد
           </Button>
