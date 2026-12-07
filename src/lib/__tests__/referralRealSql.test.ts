@@ -21,6 +21,7 @@ import {readDisposableReferralCredit,spendDisposableReferralCredit,restoreDispos
 import {priceReferralCredit} from '@/lib/referrals/programCreditPricing';
 import {readDisposableCustomerSegments} from '@/lib/referrals/programSegmentFixtureRepository';
 import {previewDisposableReferralProgram} from '@/lib/referrals/programSelectionFixtureRepository';
+import {executeDisposableDynamicReferralSale,disposableReferralQuote} from '@/lib/referrals/programSaleFixtureTransaction';
 import {selectReferralProgram} from '@/lib/referrals/programRules';
 const enabled=process.env.CI==='true'&&process.env.REFERRAL_EPHEMERAL_SQL==='1'&&process.env.DECEMBER_EPHEMERAL_SQL==='1'&&process.env.CUT_CLUB_EPHEMERAL_SQL==='1'&&process.env.CUT_CLUB_EPHEMERAL_HOST==='127.0.0.1'&&!process.env.DB_SERVER&&!process.env.CLOUD_DB_SERVER;
 const tenant='413d433e-f36b-1410-8820-009ec495c7e1',foreign='513d433e-f36b-1410-8820-009ec495c7e2';
@@ -444,5 +445,63 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    await expect(atomic(tx=>previewDisposableReferralProgram(tx,{tenantId:tenant,clientId:250,branchId:1,code:'CUT-4123456789ABCDEF01234567',lines:[line]}))).rejects.toMatchObject({code:'SELECTION_NOT_ELIGIBLE'});
    expect(await row('SELECT COUNT(*) n FROM dbo.TblReferralVisitClaim WHERE ReferredClientID=251')).toEqual({n:0});
    expect(await row('SELECT COUNT(*) n FROM dbo.ReferralProgramAllocation WHERE ReferrerClientID=250')).toEqual({n:0});
+ },30000);
+ it('atomically selects, reserves, prices and issues one reward with POS replay and concurrent budget rejection',async()=>{
+   await pool!.request().input('tenant',mssql.UniqueIdentifier,tenant).query(`
+    INSERT dbo.TblClient(ClientID,TenantId,Mobile,Name) VALUES(260,@tenant,'01000000260',N'Dynamic owner'),(261,@tenant,'01000000261',N'Dynamic first'),
+     (262,@tenant,'01000000262',N'Dynamic second'),(263,@tenant,'01000000263',N'Dynamic rollback');
+    INSERT dbo.TblReferralCustomerCode(TenantId,ReferrerClientID,Code,ActivatedAtUtc)
+     VALUES(@tenant,260,N'CUT-5123456789ABCDEF01234567',SYSUTCDATETIME());
+    INSERT dbo.TblinvServHead(invID,invType,ClientID,BranchID,SubTotal,DisVal,GrandTotal,PayDue,isActive,Payment,Dis)
+     VALUES(8200,N'مبيعات',260,1,200,0,200,0,N'no',200,0);
+    INSERT dbo.TblinvServPayment(invID,invType,PayValue) VALUES(8200,N'مبيعات',200);`);
+   const {tenantId,programId,version,enabled,...rules}=permanentReferralPreset(tenant);
+   const saved=await saveReferralDraft(tenant,1,{programId:null,expectedVersion:0,name:'Atomic dynamic selection',rules:{...rules,
+    priority:100000,friendDiscountBps:3500,referrerSegments:['SPEND_MINOR_AT_LEAST_20000'],inviteeSegments:['NO_PAID_VISITS'],
+    reward:{kind:'PER_REFERRAL',unit:'VOUCHER_BPS',amount:2500},limits:{maxProgramClaims:1,maxReferrerMonthClaims:null,maxProgramRewardUnits:null,maxReferrerMonthRewardUnits:null}}});
+   await changeProgramLifecycle(tenant,1,{programId:saved.programId,expectedRevision:0,programVersion:1,action:'APPROVE'});
+   const base=(clientId:number,branchId=1)=>({tenantId:tenant,clientId,branchId,code:'CUT-5123456789ABCDEF01234567',lines:[line]});
+   const quote=async(clientId:number,branchId=1)=>{
+    const selected=await atomic(tx=>previewDisposableReferralProgram(tx,base(clientId,branchId)));
+    if(selected.kind!=='MATCH')throw Error('EXPECTED_QUOTE');
+    expect(selected.programId).toBe(saved.programId);
+    return disposableReferralQuote(selected);
+   };
+   const stale=await quote(263);
+   await changeProgramLifecycle(tenant,1,{programId:saved.programId,expectedRevision:1,programVersion:1,action:'PAUSE'});
+   await changeProgramLifecycle(tenant,1,{programId:saved.programId,expectedRevision:2,programVersion:1,action:'RESUME'});
+   const request=async(clientId:number,invoiceId:number,branchId=1)=>({...base(clientId,branchId),invoiceId,requestId:randomUUID(),actorUserId:1,expected:await quote(clientId,branchId)});
+   const execute=async(input:Awaited<ReturnType<typeof request>>,underpay=false,forceRollback=false)=>{
+    return atomic(async tx=>{
+     const result=await executeDisposableDynamicReferralSale(tx,input,async p=>{
+      await new mssql.Request(tx).input('id',mssql.Int,input.invoiceId).input('client',mssql.Int,input.clientId).input('branch',mssql.Int,input.branchId)
+       .input('gross',mssql.Decimal(10,2),p.subTotal).input('discount',mssql.Decimal(10,2),p.headerDiscountValue)
+       .input('pct',mssql.Decimal(10,2),p.headerDiscountPercent).input('paid',mssql.Decimal(10,2),p.grandTotal)
+       .input('actual',mssql.Decimal(10,2),underpay?p.grandTotal-1:p.grandTotal).query(`
+       INSERT dbo.TblinvServHead(invID,invType,ClientID,BranchID,SubTotal,DisVal,GrandTotal,PayDue,isActive,Payment,Dis)
+        VALUES(@id,N'مبيعات',@client,@branch,@gross,@discount,@paid,0,N'no',@paid,@pct);
+       INSERT dbo.TblinvServPayment(invID,invType,PayValue) VALUES(@id,N'مبيعات',@actual);`);
+     });
+     if(forceRollback)throw Error('DYNAMIC_SALE_ROLLBACK');
+     return result;
+    });
+   };
+   const failed=await request(263,8203);
+   await expect(execute({...failed,expected:stale})).rejects.toMatchObject({code:'DYNAMIC_QUOTE_CHANGED'});
+   await expect(execute(failed,true)).rejects.toMatchObject({code:'ALLOCATION_PAID_CLAIM_REQUIRED'});
+   await expect(execute(failed,false,true)).rejects.toThrow('DYNAMIC_SALE_ROLLBACK');
+   expect(await row('SELECT COUNT(*) n FROM dbo.TblReferralVisitClaim WHERE ReferredClientID=263')).toEqual({n:0});
+   expect(await row('SELECT COUNT(*) n FROM dbo.TblinvServHead WHERE invID=8203')).toEqual({n:0});
+   const first=await request(261,8201,1),second=await request(262,8202,2);
+   const race=await Promise.allSettled([execute(first),execute(second)]);
+   expect(race.filter(r=>r.status==='fulfilled')).toHaveLength(1);
+   expect((race.find(r=>r.status==='rejected') as PromiseRejectedResult).reason).toMatchObject({code:'PROGRAM_CLAIM_LIMIT'});
+   const winner=race[0].status==='fulfilled'?first:second;
+   expect(await execute(winner)).toEqual({invoiceId:winner.invoiceId,replayed:true});
+   await expect(execute({...winner,expected:{...winner.expected,friendDiscountBps:100}})).rejects.toMatchObject({code:'IDEMPOTENCY_CONFLICT'});
+   expect(await row('SELECT COUNT(*) n FROM dbo.TblReferralVisitClaim WHERE ReferrerClientID=260')).toEqual({n:1});
+   expect(await row('SELECT COUNT(*) n FROM dbo.ReferralProgramAllocation WHERE ReferrerClientID=260 AND ProgramVersion=1 AND LifecycleRevision=3 AND AwardUnits=2500')).toEqual({n:1});
+   expect(await row("SELECT COUNT(*) n FROM dbo.TblReferralDiscountVoucher WHERE ReferrerClientID=260 AND DiscountPercent=25 AND Status=N'ACTIVE'")).toEqual({n:1});
+   expect(await row('SELECT COUNT(*) n FROM dbo.TblinvServHead WHERE invID IN(8201,8202) AND GrandTotal=130 AND DisVal=70')).toEqual({n:1});
  },30000);
 });

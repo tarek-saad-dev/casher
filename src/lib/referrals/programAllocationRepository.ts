@@ -9,9 +9,11 @@ import {priceReferralAtBasisPoints} from './referralCheckoutPolicy';
 import {assertReferralCheckoutCatalogPrices} from './referralCatalogPriceGuard';
 import {assertDisposableReferralTransaction} from './programAllocationFixtureGuard';
 import {postDisposableReferralCoins} from './programCoinFixtureLedger';
+import {readDisposableCustomerSegments} from './programSegmentFixtureRepository';
 
 type AllocationLine={proId:number;sPrice:number;qty:number;bonus:number;discountPercent?:number|null;discountValue?:number|null};
-type AllocationInput={tenantId:string;programId:string;claimId:number;lines:AllocationLine[]};
+type AllocationBinding={version:number;lifecycleRevision:number;branchId:number;invoiceId:number;inviteeId:number;unit:string;awardUnits:number;monthKey:string};
+type AllocationInput={tenantId:string;programId:string;claimId:number;lines:AllocationLine[];binding?:AllocationBinding};
 const integer=(n:unknown):number=>{
  const v=Number(n);
  if(!Number.isSafeInteger(v)||v<0)throw Error('INVALID_ALLOCATION_NUMBER');
@@ -62,7 +64,8 @@ export async function recordDisposableReferralAllocation(tx:Transaction,input:Al
  const program:ReferralProgramVersion={...draft.rules,tenantId,programId,version,enabled:true};
  // Fixture supports only first-visit claims and no segment targeting. Never
  // fabricate segment facts or use this path for reactivation.
- if(program.inviteeAudience!=='NEW'||program.referrerSegments.length||program.inviteeSegments.length)fail('ALLOCATION_UNSUPPORTED_SCOPE');
+ if(program.inviteeAudience!=='NEW'||(!input.binding&&(program.referrerSegments.length||program.inviteeSegments.length)))fail('ALLOCATION_UNSUPPORTED_SCOPE');
+ if(input.binding&&(input.binding.version!==version||input.binding.lifecycleRevision!==integer(v.Revision)))fail('ALLOCATION_SELECTION_CHANGED');
  const claim=await new sql.Request(tx).input('tenant',sql.UniqueIdentifier,tenantId).input('claim',sql.BigInt,input.claimId).query(`
   SELECT c.ReferrerClientID,c.ReferredClientID,c.FirstPaidInvID,c.AppliedAtUtc,h.BranchID,
     CONVERT(BIGINT,h.SubTotal*100) AS InvoiceMinor,CONVERT(BIGINT,h.Dis*100) AS DiscountBps,
@@ -83,12 +86,22 @@ export async function recordDisposableReferralAllocation(tx:Transaction,input:Al
  if(Math.round(price.subTotal*100)!==integer(c.InvoiceMinor)||Math.round(price.headerDiscountValue*100)!==integer(c.DiscountMinor)||
     Math.round(price.grandTotal*100)!==integer(c.PaidMinor))fail('ALLOCATION_PRICE_MISMATCH');
  const occurredAtUtc=new Date(c.AppliedAtUtc).toISOString(),referrerId=integer(c.ReferrerClientID);
- const facts:ReferralEvaluationFacts={tenantId,occurredAtUtc,referrerId,inviteeId:integer(c.ReferredClientID),
+ const inviteeId=integer(c.ReferredClientID),invoiceId=integer(c.FirstPaidInvID),branchId=integer(c.BranchID);
+ let referrerSegments:string[]=[],inviteeSegments:string[]=[];
+ if(input.binding){
+  if(input.binding.branchId!==branchId||input.binding.invoiceId!==invoiceId||input.binding.inviteeId!==inviteeId)fail('ALLOCATION_SELECTION_CHANGED');
+  const owner=await readDisposableCustomerSegments(tx,{tenantId,clientId:referrerId,keys:program.referrerSegments});
+  const invitee=await readDisposableCustomerSegments(tx,{tenantId,clientId:inviteeId,keys:program.inviteeSegments,excludeInvoiceId:invoiceId});
+  if(owner.facts.paidInvoiceCount===0||invitee.facts.paidInvoiceCount!==0)fail('ALLOCATION_SELECTION_CHANGED');
+  referrerSegments=owner.segments;inviteeSegments=invitee.segments;
+ }
+ const facts:ReferralEvaluationFacts={tenantId,occurredAtUtc,referrerId,inviteeId,
   referrerHasPaidVisit:true,inviteeHasPaidVisit:false,inviteeDaysSinceLastPaidVisit:null,codeActive:true,alreadyClaimed:false,
-  branchId:integer(c.BranchID),serviceIds:[...new Set(input.lines.map(l=>l.proId))],referrerSegments:[],inviteeSegments:[],invoiceMinor:integer(c.InvoiceMinor)};
+  branchId,serviceIds:[...new Set(input.lines.map(l=>l.proId))],referrerSegments,inviteeSegments,invoiceMinor:integer(c.InvoiceMinor)};
  const result=await evaluateDisposableProgramUsage(tx,program,facts);
  if(!result.eligible||!result.reward)throw new DraftError(result.reason??'ALLOCATION_NOT_ELIGIBLE',409);
- const reward=result.reward,monthKey=reward.monthKey,invoiceId=integer(c.FirstPaidInvID);
+ const reward=result.reward,monthKey=reward.monthKey;
+ if(input.binding&&(input.binding.unit!==reward.unit||input.binding.awardUnits!==reward.additionalAward||input.binding.monthKey!==monthKey))fail('ALLOCATION_SELECTION_CHANGED');
  await request().input('claim',sql.BigInt,input.claimId).input('referrer',sql.Int,referrerId).input('version',sql.Int,version)
   .input('revision',sql.Int,integer(v.Revision)).input('invoice',sql.Int,invoiceId).input('occurred',sql.DateTime2,new Date(occurredAtUtc))
   .input('month',sql.Char(7),monthKey).input('unit',sql.NVarChar(16),reward.unit).input('award',sql.BigInt,reward.additionalAward).query(`

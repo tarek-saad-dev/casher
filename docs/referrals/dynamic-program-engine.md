@@ -209,6 +209,20 @@ sale writer must re-evaluate and reserve within its transaction. Real SQL
 regression exercises approved vs newer draft, scope, future schedule, pause,
 budget exhaustion and tenant/self denial. No new migration or dependency.
 
+## Phase 19: dynamic sale orchestration on disposable SQL
+Recompute a current approved-program quote within the sale transaction, compare
+its version/revision, price, reward and month to the expected quote, reserve the
+existing POS request key and first-visit claim, invoke the same-transaction
+invoice callback, then reconcile paid invoice and allocate the exact reward.
+Bound allocation rechecks both customer segments (excluding the referred sale),
+branch, invoice, version, revision, reward and month. Legacy synthetic allocation
+tests remain supported; no production callers. Tenant-level fixture serialization
+is deliberately conservative and is NOT the proposed live locking strategy.
+SQL regression covers stale revision, underpayment, rollback, exact replay,
+changed request conflict and competing branches for the final program claim.
+No actual cashier route, inventory/treasury/mixed payment, invitee code activation,
+non-voucher refund integration or production sale writer proof. No new schema.
+
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;
    preserve released 023/024/031 bytes. Use additive tenant-scoped versioned
