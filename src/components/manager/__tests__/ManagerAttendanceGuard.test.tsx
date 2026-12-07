@@ -29,7 +29,8 @@ function setup() {
     }),
   }));
   vi.stubGlobal('fetch', fetcher);
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  const confirm = vi.fn(() => false);
+  vi.stubGlobal('confirm', confirm);
   render(<AttendancePanel managerWorkspace />);
   return { fetcher, confirm };
 }
