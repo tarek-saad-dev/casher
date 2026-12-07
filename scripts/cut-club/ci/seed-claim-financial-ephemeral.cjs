@@ -95,6 +95,13 @@ async function main(){
       CREATE TABLE dbo.TblEmp(EmpID INT PRIMARY KEY,EmpName NVARCHAR(100));
       INSERT dbo.TblEmp VALUES(7,N'Fixture employee');
       CREATE TABLE dbo.TblLoyaltyPointLedger(SourceInvID INT NULL);
+      CREATE TABLE dbo.TreasuryMovementRegistry(
+        Id INT IDENTITY(1,1) PRIMARY KEY,TenantId UNIQUEIDENTIFIER NOT NULL,
+        IdempotencyKey NVARCHAR(256) NOT NULL,Fingerprint NVARCHAR(128) NOT NULL DEFAULT N'fixture',
+        Kind NVARCHAR(32) NOT NULL DEFAULT N'sale',CashMoveId INT NOT NULL DEFAULT 0,
+        TransferGroupKey NVARCHAR(256) NULL,OriginalIdempotencyKey NVARCHAR(256) NULL,SourceRef NVARCHAR(256) NULL,
+        UNIQUE(TenantId,IdempotencyKey));
+
       ALTER TABLE dbo.TblCashMove ADD ID INT IDENTITY(1,1),PaymentMethodID INT NULL,
         GrandTolal DECIMAL(10,2) NULL,inOut NVARCHAR(10) NULL,Notes NVARCHAR(100) NULL,
         IsReversed BIT NULL,ReversalOfCashMoveId INT NULL;

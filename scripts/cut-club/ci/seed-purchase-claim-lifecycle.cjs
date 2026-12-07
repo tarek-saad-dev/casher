@@ -69,7 +69,14 @@ async function run(){
       CREATE TABLE dbo.TblCashMove(invID INT NOT NULL,invType NVARCHAR(30) NOT NULL);
       CREATE TABLE dbo.TblinvServDetail(invID INT NOT NULL,invType NVARCHAR(30) NOT NULL,ProID INT NOT NULL,SPrice DECIMAL(18,2) NOT NULL,SPriceAfterDis DECIMAL(18,2) NOT NULL,Qty INT NOT NULL);
       CREATE TABLE dbo.TblInventoryUsageLog(UsageID INT IDENTITY(1,1) PRIMARY KEY,InventoryID INT NOT NULL,ClientID INT NOT NULL,InvID INT NULL,BookingID INT NULL,ActionType NVARCHAR(50) NOT NULL,UsedAt DATETIME NOT NULL,Notes NVARCHAR(500) NULL);
+      CREATE TABLE dbo.TreasuryMovementRegistry(
+        Id INT IDENTITY(1,1) PRIMARY KEY,TenantId UNIQUEIDENTIFIER NOT NULL,
+        IdempotencyKey NVARCHAR(256) NOT NULL,Fingerprint NVARCHAR(128) NOT NULL DEFAULT N'fixture',
+        Kind NVARCHAR(32) NOT NULL DEFAULT N'sale',CashMoveId INT NOT NULL DEFAULT 0,
+        TransferGroupKey NVARCHAR(256) NULL,OriginalIdempotencyKey NVARCHAR(256) NULL,SourceRef NVARCHAR(256) NULL,
+        UNIQUE(TenantId,IdempotencyKey));
       CREATE TABLE dbo.TblLoyaltyPointLedger(
+        SourceInvID INT NULL,
         LedgerID INT IDENTITY(1,1) PRIMARY KEY,ClientID INT NOT NULL,ClientLoyaltyID INT NOT NULL,
         MovementType NVARCHAR(40) NOT NULL,PointsDelta DECIMAL(18,2) NOT NULL,
         PointsBefore DECIMAL(18,2) NOT NULL,PointsAfter DECIMAL(18,2) NOT NULL,

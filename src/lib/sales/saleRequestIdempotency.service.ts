@@ -172,7 +172,12 @@ async function confirmedInvoice(
     AND EXISTS(SELECT 1 FROM dbo.TblinvServDetail d WHERE d.invID=h.invID AND d.invType=h.invType
       AND d.ProID=@serviceId AND d.Qty=1 AND d.SPrice=@originalPrice AND d.SPriceAfterDis=0)
     AND NOT EXISTS(SELECT 1 FROM dbo.TblinvServPayment p WHERE p.invID=h.invID AND p.invType=h.invType)
-    AND NOT EXISTS(SELECT 1 FROM dbo.TblCashMove m WHERE m.invID=h.invID AND m.invType=h.invType)`
+    AND NOT EXISTS(SELECT 1 FROM dbo.TblCashMove m WHERE m.invID=h.invID AND m.invType=h.invType)
+    AND NOT EXISTS(SELECT 1 FROM dbo.TreasuryMovementRegistry t
+      WHERE t.IdempotencyKey=CONCAT(N'pos-sale:مبيعات:',h.invID)
+        OR t.OriginalIdempotencyKey=CONCAT(N'pos-sale:مبيعات:',h.invID)
+        OR t.SourceRef=CONCAT(N'pos-sale:',h.invID))
+    AND NOT EXISTS(SELECT 1 FROM dbo.TblLoyaltyPointLedger l WHERE l.SourceInvID=h.invID)`
     : zero === undefined ? `h.GrandTotal > 0 AND h.Payment >= h.GrandTotal` : `
     h.GrandTotal=0 AND h.Payment=0 AND h.Dis=100 AND h.DisVal=@discountMinor/100.0
     AND EXISTS(SELECT 1 FROM dbo.CutOfferRedemption d JOIN dbo.CutOfferCampaign c

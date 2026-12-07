@@ -5,7 +5,10 @@ const staff=vi.hoisted(()=>({userId:7,activeBranchId:1,tenantId:'413d433e-f36b-1
 const auth=vi.hoisted(()=>({allow:true,extracted:true,stockFails:false,shiftOpen:true,deleteFails:false,mutationAllowed:true}));
 const treasuryPoster=vi.hoisted(()=>vi.fn(async()=>{throw Error('UNEXPECTED_TREASURY_POST_FOR_VOUCHER');}));
 const postCommit=vi.hoisted(()=>vi.fn());
-const treasuryRemover=vi.hoisted(()=>vi.fn(async()=>({treasuryOwned:false})));
+const treasuryRemover=vi.hoisted(()=>vi.fn(async(tx:sql.Transaction,input:{saleInvId:number;invType:'مبيعات'})=>{
+  const {removeSaleCashMove}=await import('@/apps/treasury/internal/removeSaleCashMove');
+  return removeSaleCashMove(tx,{} as import('@/platform/public').ActorContext,{tenantId:staff.tenantId,...input});
+}));
 
 vi.mock('@/lib/db',async()=>{
   const actual=await vi.importActual<typeof import('@/lib/db')>('@/lib/db');
@@ -148,6 +151,7 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
     treasuryPoster.mockClear();postCommit.mockClear();treasuryRemover.mockClear();
     await pool.request().query(`
       DELETE FROM dbo.TblSensitiveActionAuditLog;
+      DELETE FROM dbo.TreasuryMovementRegistry;
       DELETE FROM dbo.TblLoyaltyPointLedger;
       DELETE FROM dbo.TblPosSaleRequest;
       DELETE FROM dbo.TblCashMove;
@@ -268,6 +272,7 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
     expect(counts.recordset[0]).toEqual({Cash:0,Payments:0,Requests:1});
     expect(treasuryPoster).not.toHaveBeenCalled();
     expect(postCommit).toHaveBeenCalledTimes(1);
+    expect(postCommit).toHaveBeenCalledWith(expect.objectContaining({cutClubVoucherRedeemed:true,grandTotal:0}));
     const mutation=(method:string,payload:Record<string,unknown>,invoiceId=id)=>new NextRequest('http://localhost/api/sales/'+invoiceId,{
       method,headers:{'content-type':'application/json'},body:JSON.stringify(payload)
     });
@@ -282,6 +287,18 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
     auth.deleteFails=true;
     try{expect((await cancel()).status).toBe(500);}finally{auth.deleteFails=false;}
     expect(await snapshot()).toMatchObject({Voucher:'USED',UsedInvID:id,Claims:1,Applied:1,Invoices:1});
+    // Orphaned registry or earned points must stop cancellation, not be erased.
+    for(const corrupt of [
+      {insert:"INSERT dbo.TreasuryMovementRegistry(TenantId,IdempotencyKey,SourceRef) VALUES('"+tenant+"',N'pos-sale:مبيعات:"+id+"',N'pos-sale:"+id+"')",cleanup:"DELETE dbo.TreasuryMovementRegistry"},
+      {insert:"INSERT dbo.TblLoyaltyPointLedger(SourceInvID) VALUES("+id+")",cleanup:"DELETE dbo.TblLoyaltyPointLedger"},
+    ]){
+      await pool.request().query(corrupt.insert);
+      try{
+        expect((await send(body)).status).toBe(409);
+        expect((await cancel()).status).not.toBe(200);
+        expect(await snapshot()).toMatchObject({Voucher:'USED',Claims:1,Applied:1,Invoices:1});
+      }finally{await pool.request().query(corrupt.cleanup);}
+    }
     const cancelled=await cancel();
     expect(cancelled.status).toBe(200);
     const result=await cancelled.json();
@@ -308,6 +325,9 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
       (SELECT COUNT(*) FROM dbo.TblPosSaleRequest WHERE Status=N'COMMITTED') Requests,
       (SELECT COUNT(*) FROM dbo.TblSensitiveActionAuditLog WHERE ActionType=N'delete_invoice' AND ExecutionStatus=N'success') Cancels`);
     expect(final.recordset[0]).toEqual({Cash:0,Payments:0,Requests:2,Cancels:2});
+    const ledgers=await pool.request().query("SELECT (SELECT COUNT(*) FROM dbo.TreasuryMovementRegistry) AS Treasury,(SELECT COUNT(*) FROM dbo.TblLoyaltyPointLedger) AS Loyalty");
+    expect(ledgers.recordset[0]).toEqual({Treasury:0,Loyalty:0});
+    expect(treasuryRemover).toHaveBeenCalledTimes(extracted?2:0);
   });
   it('committed zero invoice replays same request, never consumes twice, rejects tampering and cancellation',async()=>{
     const body={clientId:7,items:[{proId:39,sPrice:200,qty:1,dis:100,disVal:200}],

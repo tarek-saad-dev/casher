@@ -212,6 +212,23 @@ export async function assertVoucherInvoiceHasNoCollection(
     `);
   if (result.recordset.length !== 1 || result.recordset[0]?.ok !== 1)
     throw Error("CUT_CLUB_VOUCHER_UNEXPECTED_COLLECTION");
+  // These tables are part of the reviewed financial schema. Missing schema
+  // fails closed; never delete a surprising registry or loyalty row.
+  const effects=await new sql.Request(tx)
+    .input("invoiceId",sql.Int,invoiceId)
+    .input("saleKey",sql.NVarChar(256),`pos-sale:مبيعات:${invoiceId}`)
+    .input("sourceRef",sql.NVarChar(256),`pos-sale:${invoiceId}`)
+    .query<{ok:number}>(`
+      SELECT CASE WHEN NOT EXISTS(
+        SELECT 1 FROM dbo.TreasuryMovementRegistry WITH(UPDLOCK,HOLDLOCK)
+        WHERE IdempotencyKey=@saleKey OR OriginalIdempotencyKey=@saleKey OR SourceRef=@sourceRef
+      ) AND NOT EXISTS(
+        SELECT 1 FROM dbo.TblLoyaltyPointLedger WITH(UPDLOCK,HOLDLOCK)
+        WHERE SourceInvID=@invoiceId
+      ) THEN 1 ELSE 0 END AS ok
+    `);
+  if(effects.recordset.length!==1||effects.recordset[0]?.ok!==1)
+    throw Error("CUT_CLUB_VOUCHER_UNEXPECTED_LEDGER");
 }
 
 type VoucherLookupInput = Readonly<{

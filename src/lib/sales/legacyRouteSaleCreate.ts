@@ -443,6 +443,7 @@ async function createSaleAttempt(input: LegacyRouteSaleCreateInput,markCommitSta
       clientId: input.clientId,
       userID: input.userID,
       grandTotal: input.computed.grandTotal,
+      cutClubVoucherRedeemed:typeof input.cutClubVoucherCode==='string'&&input.cutClubVoucherCode.length>0,
       isSplitPayment: input.isSplitPayment,
       headerPaymentMethodId: input.headerPaymentMethodId,
       activeAllocations: input.activeAllocations,
