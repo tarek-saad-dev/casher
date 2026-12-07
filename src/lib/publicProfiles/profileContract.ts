@@ -148,7 +148,7 @@ export function publicDirectionsUrl(point: PublicCoordinates): string {
 
 type BranchScope = { tenantId: string; branchId: number };
 type BarberScope = BranchScope & { empId: number };
-type Stored<T, S> = S & { published: boolean; profile: T; revision: number };
+type Stored<S> = S & { published: boolean; profile: unknown; revision: number };
 function sameBranch(a: BranchScope, b: BranchScope): boolean {
   return Boolean(a.tenantId && b.tenantId && a.tenantId.toLowerCase() === b.tenantId.toLowerCase() &&
     Number.isSafeInteger(a.branchId) && a.branchId > 0 && a.branchId === b.branchId);
@@ -156,7 +156,7 @@ function sameBranch(a: BranchScope, b: BranchScope): boolean {
 function validRevision(value: number): boolean { return Number.isSafeInteger(value) && value > 0; }
 
 /** The caller supplies only an already-authorized branch context and row. */
-export function projectBranchPublicProfile(scope: BranchScope, row: Stored<BranchPublicProfile, BranchScope> | null) {
+export function projectBranchPublicProfile(scope: BranchScope, row: Stored<BranchScope> | null) {
   if (!row || row.published !== true || !validRevision(row.revision) || !sameBranch(scope, row)) return null;
   const parsed = validateBranchPublicProfile(row.profile);
   if (!parsed.ok) return null;
@@ -164,12 +164,13 @@ export function projectBranchPublicProfile(scope: BranchScope, row: Stored<Branc
 }
 
 /** No specialties survive if the current approved/eligible service set no longer includes them. */
-export function projectBarberPublicProfile(scope: BarberScope, row: Stored<BarberPublicProfile, BarberScope> | null,
+export function projectBarberPublicProfile(scope: BarberScope, row: Stored<BarberScope> | null,
   allowedServiceIds: ReadonlySet<number>): BarberPublicProfile | null {
   if (!row || row.published !== true || !validRevision(row.revision) || !sameBranch(scope, row) ||
     !Number.isSafeInteger(scope.empId) || scope.empId <= 0 || row.empId !== scope.empId) return null;
   // Re-validate stored copy and filter formerly approved IDs that are no longer available.
-  const rawIds = row.profile?.specialtyServiceIds;
+  if (!row.profile || typeof row.profile !== 'object' || Array.isArray(row.profile)) return null;
+  const rawIds = (row.profile as Record<string, unknown>).specialtyServiceIds;
   if (!Array.isArray(rawIds) || rawIds.length > 20) return null;
   const stored = validateBarberPublicProfile(row.profile, new Set(rawIds));
   if (!stored.ok) return null;
