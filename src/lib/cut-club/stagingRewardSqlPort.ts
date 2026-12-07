@@ -283,7 +283,7 @@ export async function revealStageRewardVoucher(
         FROM dbo.CutClubRewardCommand c WITH(HOLDLOCK)
         JOIN dbo.TblClientInventory i WITH(HOLDLOCK)
           ON i.InventoryID=c.InventoryId AND i.ClientID=c.CustomerId AND i.ItemID=c.ItemId
-          AND i.VoucherCode=c.VoucherCode
+          AND i.VoucherCode COLLATE Latin1_General_100_BIN2=c.VoucherCode
         WHERE c.TenantId=@tenant AND c.CustomerId=@customer AND c.PurchaseAccountId=@account
           AND c.InventoryId=@inventory AND i.Status=N'ACTIVE' AND i.Quantity=1
           AND (i.ExpiresAt IS NULL OR i.ExpiresAt>GETDATE())
