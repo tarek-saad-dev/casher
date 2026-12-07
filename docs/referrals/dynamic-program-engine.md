@@ -112,6 +112,21 @@ wrong quantity and price rejection. Fixture lines are still supplied by the test
 not authoritative persisted line items; no live sale writer consumes the dynamic
 helper and allocation cannot issue a spendable reward. No new schema.
 
+## Phase 11: existing voucher ledger compatibility
+Migration 036 extends the existing voucher table with a nullable claim link
+and a composite allocation FK. Unlinked legacy vouchers must remain 20%;
+linked vouchers can have a valid variable rate. No historical row rewrite.
+The legacy wallet reads 20% only until a variable-rate public/POS contract
+is ready. No separate voucher wallet, no EGP balance or points issuance.
+Variable-rate issuance appends to the original voucher ledger in the same
+allocation transaction, replay returns the original voucher ID. Fixture-only
+redemption locks the paid invoice and voucher, checks stored rate and catalog
+money math, and consumes that exact voucher. SQL acceptance covers 25% issuance,
+wrong-rate rollback, single use and restoration via the existing refund helper.
+No actual POS writer or public wallet exposes the dynamic path yet.
+Migration changes an existing constraint and needs reviewed production plan
+and recoverable backup; rollback must retain earned vouchers.
+
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;
    preserve released 023/024/031 bytes. Use additive tenant-scoped versioned

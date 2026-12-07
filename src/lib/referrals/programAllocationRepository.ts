@@ -7,6 +7,7 @@ import {referralMonthKey,simulateBudgetedReferral,type ReferralProgramVersion,ty
 import {budgetUnit,type ReferralBudgetUsage} from './programBudget';
 import {priceReferralAtBasisPoints} from './referralCheckoutPolicy';
 import {assertReferralCheckoutCatalogPrices} from './referralCatalogPriceGuard';
+import {assertDisposableReferralTransaction} from './programAllocationFixtureGuard';
 
 type AllocationLine={proId:number;sPrice:number;qty:number;bonus:number;discountPercent?:number|null;discountValue?:number|null};
 type AllocationInput={tenantId:string;programId:string;claimId:number;lines:AllocationLine[]};
@@ -18,17 +19,13 @@ const integer=(n:unknown):number=>{
 const fail=(code:string)=>{throw new DraftError(code,409);};
 
 /** Only the existing disposable localhost CI fixture may exercise this adapter.
- * No production caller, reward issuance, wallet balance, or public HTTP endpoint.
+ * No production caller, wallet balance, or public HTTP endpoint. Only percent
+ * voucher issuance is supported in this fixture; other units remain evidence.
  * Future POS integration must replace this fixture guard and derive authoritative
  * visit, service, segment, pricing and payment facts in its own transaction.
  */
 export async function recordDisposableReferralAllocation(tx:Transaction,input:AllocationInput){
- if(process.env.CI!=='true'||process.env.REFERRAL_EPHEMERAL_SQL!=='1'||process.env.DECEMBER_EPHEMERAL_SQL!=='1'||
-    process.env.CUT_CLUB_EPHEMERAL_SQL!=='1'||process.env.CUT_CLUB_EPHEMERAL_HOST!=='127.0.0.1'||
-    process.env.DB_SERVER||process.env.CLOUD_DB_SERVER)throw Error('ALLOCATION_FIXTURE_ONLY');
- const guard=await new sql.Request(tx).query("SELECT DB_NAME() db,SUSER_SNAME() login,XACT_STATE() xs,@@TRANCOUNT tc;");
- const g=guard.recordset[0];
- if(g?.db!=='last132_agent'||g?.login!=='drvo_agent'||g?.xs!==1||g?.tc!==1)throw Error('ALLOCATION_UNSAFE_TRANSACTION');
+ await assertDisposableReferralTransaction(tx);
  const tenantId=parseProgramId(input.tenantId),programId=parseProgramId(input.programId);
  if(!Number.isSafeInteger(input.claimId)||input.claimId<1)throw Error('INVALID_ALLOCATION_CLAIM');
  const request=()=>new sql.Request(tx).input('tenant',sql.UniqueIdentifier,tenantId).input('program',sql.UniqueIdentifier,programId);
@@ -39,13 +36,17 @@ export async function recordDisposableReferralAllocation(tx:Transaction,input:Al
   WHERE TenantId=@tenant AND ProgramId=@program ORDER BY Version DESC;`);
  if(latest.recordset.length!==1)fail('DRAFT_NOT_FOUND');
  const previous=await request().input('claim',sql.BigInt,input.claimId).query(`
-  SELECT ProgramId,ProgramVersion,InvoiceID,RewardUnit,AwardUnits,MonthKey
-  FROM dbo.ReferralProgramAllocation WITH(UPDLOCK,HOLDLOCK) WHERE TenantId=@tenant AND ClaimID=@claim;`);
+  SELECT a.ProgramId,a.ProgramVersion,a.InvoiceID,a.RewardUnit,a.AwardUnits,a.MonthKey,v.VoucherID,v.DiscountPercent
+  FROM dbo.ReferralProgramAllocation a WITH(UPDLOCK,HOLDLOCK)
+  LEFT JOIN dbo.TblReferralDiscountVoucher v WITH(HOLDLOCK) ON v.TenantId=a.TenantId AND v.AllocationClaimID=a.ClaimID
+  WHERE a.TenantId=@tenant AND a.ClaimID=@claim;`);
  const old=previous.recordset[0];
  if(old){
   if(String(old.ProgramId).toLowerCase()!==programId)fail('ALLOCATION_CONFLICT');
+  const voucherId=old.VoucherID==null?null:integer(old.VoucherID);
+  if(old.RewardUnit==='VOUCHER_BPS'?(voucherId===null||voucherId<1||Math.round(Number(old.DiscountPercent)*100)!==integer(old.AwardUnits)):voucherId!==null)fail('ALLOCATION_VOUCHER_MISMATCH');
   return {replayed:true,programVersion:integer(old.ProgramVersion),invoiceId:integer(old.InvoiceID),
-   unit:String(old.RewardUnit),awardUnits:integer(old.AwardUnits),monthKey:String(old.MonthKey)};
+   unit:String(old.RewardUnit),awardUnits:integer(old.AwardUnits),monthKey:String(old.MonthKey),voucherId};
  }
  const lifecycle=await request().query(`
   SELECT TOP(1) e.Revision,e.ProgramVersion,e.State,d.Name,d.RulesJson
@@ -109,5 +110,14 @@ export async function recordDisposableReferralAllocation(tx:Transaction,input:Al
   .input('month',sql.Char(7),monthKey).input('unit',sql.NVarChar(16),reward.unit).input('award',sql.BigInt,reward.additionalAward).query(`
   INSERT dbo.ReferralProgramAllocation(TenantId,ClaimID,ReferrerClientID,ProgramId,ProgramVersion,LifecycleRevision,InvoiceID,OccurredAtUtc,MonthKey,RewardUnit,AwardUnits)
   VALUES(@tenant,@claim,@referrer,@program,@version,@revision,@invoice,@occurred,@month,@unit,@award);`);
- return {replayed:false,programVersion:version,invoiceId,unit:reward.unit,awardUnits:reward.additionalAward,monthKey};
+ let voucherId:number|null=null;
+ if(reward.unit==='VOUCHER_BPS'){
+  const issued=await request().input('claim',sql.BigInt,input.claimId).input('owner',sql.Int,referrerId)
+   .input('percent',sql.Decimal(5,2),reward.additionalAward/100).query(`
+    INSERT dbo.TblReferralDiscountVoucher(TenantId,ClaimID,ReferrerClientID,AllocationClaimID,DiscountPercent,Status)
+    OUTPUT INSERTED.VoucherID VALUES(@tenant,@claim,@owner,@claim,@percent,N'ACTIVE');`);
+  voucherId=integer(issued.recordset[0]?.VoucherID);
+  if(voucherId<1)fail('ALLOCATION_VOUCHER_MISMATCH');
+ }
+ return {replayed:false,programVersion:version,invoiceId,unit:reward.unit,awardUnits:reward.additionalAward,monthKey,voucherId};
 }

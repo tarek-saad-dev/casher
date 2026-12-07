@@ -16,6 +16,7 @@ import {listReferralDrafts,saveReferralDraft,listReferralDraftScope} from '@/lib
 import {permanentReferralPreset} from '@/lib/referrals/programRules';
 import {readProgramLifecycle,changeProgramLifecycle} from '@/lib/referrals/programLifecycleRepository';
 import {recordDisposableReferralAllocation} from '@/lib/referrals/programAllocationRepository';
+import {redeemDisposableProgramVoucher} from '@/lib/referrals/programVoucherFixtureRedemption';
 const enabled=process.env.CI==='true'&&process.env.REFERRAL_EPHEMERAL_SQL==='1'&&process.env.DECEMBER_EPHEMERAL_SQL==='1'&&process.env.CUT_CLUB_EPHEMERAL_SQL==='1'&&process.env.CUT_CLUB_EPHEMERAL_HOST==='127.0.0.1'&&!process.env.DB_SERVER&&!process.env.CLOUD_DB_SERVER;
 const tenant='413d433e-f36b-1410-8820-009ec495c7e1',foreign='513d433e-f36b-1410-8820-009ec495c7e2';
 async function atomic<T>(fn:(tx:mssql.Transaction)=>Promise<T>){const tx=new mssql.Transaction(pool!);await tx.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);try{const v=await fn(tx);await tx.commit();return v;}catch(e){await tx.rollback().catch(()=>null);throw e;}}
@@ -219,5 +220,51 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    const stored=(await pool!.request().input('program',mssql.UniqueIdentifier,saved.programId).query('SELECT COUNT(*) n,SUM(AwardUnits) units FROM dbo.ReferralProgramAllocation WHERE ProgramId=@program')).recordset[0];
    expect(Number(stored.n)).toBe(3);expect(Number(stored.units)).toBe(7500);
    expect(await row('SELECT COUNT(*) n FROM dbo.TblReferralDiscountVoucher WHERE ReferrerClientID=210')).toEqual({n:0});
+ },30000);
+ it('issues a 25% program voucher in the original ledger, redeems once and restores on audited refund path',async()=>{
+   const {tenantId,programId,version,enabled,...rules}=permanentReferralPreset(tenant);
+   const saved=await saveReferralDraft(tenant,1,{programId:null,expectedVersion:0,name:'Percent reward fixture',rules:{...rules,
+    friendDiscountBps:3000,reward:{kind:'PER_REFERRAL',unit:'VOUCHER_BPS',amount:2500}}});
+   await changeProgramLifecycle(tenant,1,{programId:saved.programId,expectedRevision:0,programVersion:1,action:'APPROVE'});
+   const f=await pool!.request().input('tenant',mssql.UniqueIdentifier,tenant).query(`
+    INSERT dbo.TblClient(ClientID,TenantId,Mobile,Name) VALUES(220,@tenant,'01000000220',N'Voucher owner'),(221,@tenant,'01000000221',N'Voucher referred');
+    INSERT dbo.TblReferralCustomerCode(TenantId,ReferrerClientID,Code,ActivatedAtUtc)
+      OUTPUT INSERTED.ReferralCodeID VALUES(@tenant,220,N'CUT-1123456789ABCDEF01234567','2026-12-01T10:00:00');
+   `);
+   const code=Number(f.recordset[0].ReferralCodeID);
+   const paid=async(tx:mssql.Transaction,id:number,client:number,bps:number)=>{
+    const p=priceReferralAtBasisPoints([line],{},bps);
+    await new mssql.Request(tx).input('id',mssql.Int,id).input('client',mssql.Int,client)
+     .input('gross',mssql.Decimal(10,2),p.subTotal).input('discount',mssql.Decimal(10,2),p.headerDiscountValue)
+     .input('pct',mssql.Decimal(5,2),p.headerDiscountPercent).input('total',mssql.Decimal(10,2),p.grandTotal).query(`
+     INSERT dbo.TblinvServHead(invID,invType,ClientID,BranchID,SubTotal,DisVal,GrandTotal,PayDue,isActive,Payment,Dis)
+      VALUES(@id,N'مبيعات',@client,1,@gross,@discount,@total,0,N'no',@total,@pct);
+     INSERT dbo.TblinvServPayment(invID,invType,PayValue) VALUES(@id,N'مبيعات',@total);`);
+   };
+   const issued=await atomic(async tx=>{
+    await paid(tx,7501,221,3000);
+    const r=await new mssql.Request(tx).input('tenant',mssql.UniqueIdentifier,tenant).input('code',mssql.BigInt,code).query(`
+     INSERT dbo.TblReferralVisitClaim(TenantId,ReferralCodeID,ReferrerClientID,ReferredClientID,Status,FirstPaidInvID,FirstPaidInvType,AppliedAtUtc)
+      OUTPUT INSERTED.ClaimID VALUES(@tenant,@code,220,221,N'APPLIED',7501,N'مبيعات','2026-12-15T10:00:00');`);
+    const claimId=Number(r.recordset[0].ClaimID);
+    const allocation=await recordDisposableReferralAllocation(tx,{tenantId:tenant,programId:saved.programId,claimId,lines:[line]});
+    return {...allocation,claimId};
+   });
+   expect(issued).toMatchObject({unit:'VOUCHER_BPS',awardUnits:2500,replayed:false});
+   const voucherId=issued.voucherId!;
+   expect(voucherId).toBeGreaterThan(0);
+   expect(await atomic(tx=>recordDisposableReferralAllocation(tx,{tenantId:tenant,programId:saved.programId,claimId:issued.claimId,lines:[line]}))).toMatchObject({voucherId,replayed:true});
+   expect(await listTenantReferralRewardWallet({tenantId:tenant,clientId:220})).toEqual([]);
+   const redeem=(tx:mssql.Transaction,invoiceId:number)=>redeemDisposableProgramVoucher(tx,{tenantId:tenant,clientId:220,voucherId,invoiceId,lines:[line]});
+   await expect(atomic(async tx=>{await paid(tx,7502,220,2000);await redeem(tx,7502);})).rejects.toMatchObject({code:'PROGRAM_VOUCHER_PRICE_MISMATCH'});
+   await expect(atomic(async tx=>{await paid(tx,7503,220,2500);await redeem(tx,7503);throw Error('VOUCHER_ROLLBACK');})).rejects.toThrow('VOUCHER_ROLLBACK');
+   expect(await row('SELECT COUNT(*) n FROM dbo.TblinvServHead WHERE invID IN(7502,7503)')).toEqual({n:0});
+   expect(await atomic(async tx=>{await paid(tx,7504,220,2500);return redeem(tx,7504);})).toEqual({voucherId,invoiceId:7504,discountBps:2500});
+   expect(await row('SELECT GrandTotal total,Dis pct FROM dbo.TblinvServHead WHERE invID=7504')).toEqual({total:150,pct:25});
+   await expect(atomic(async tx=>{await paid(tx,7505,220,2500);await redeem(tx,7505);})).rejects.toMatchObject({code:'PROGRAM_VOUCHER_UNAVAILABLE'});
+   expect(await refund(7504)).toMatchObject({voucherId,voucherRestored:true});
+   expect(await refund(7501)).toMatchObject({claimId:issued.claimId,rewardPreserved:true});
+   const v=(await pool!.request().input('voucher',mssql.BigInt,voucherId).query('SELECT DiscountPercent,Status,UsedInvID FROM dbo.TblReferralDiscountVoucher WHERE VoucherID=@voucher')).recordset[0];
+   expect(v).toEqual({DiscountPercent:25,Status:'ACTIVE',UsedInvID:null});
  },30000);
 });

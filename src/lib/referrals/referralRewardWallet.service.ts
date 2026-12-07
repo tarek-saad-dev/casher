@@ -48,6 +48,7 @@ export async function listTenantReferralRewardWallet(input: {
         ON c.TenantId = v.TenantId AND c.ClaimID = v.ClaimID
           AND c.ReferrerClientID = v.ReferrerClientID
       WHERE v.TenantId = @tenantId AND v.ReferrerClientID = @clientId
+        AND v.DiscountPercent = 20 -- legacy POS only; variable rates require a new client contract
         AND v.Status = N'ACTIVE' AND v.UsedInvID IS NULL
         AND (v.ExpiresAtUtc IS NULL OR v.ExpiresAtUtc > SYSUTCDATETIME())
         AND c.Status IN (N'APPLIED', N'REVERSED')
