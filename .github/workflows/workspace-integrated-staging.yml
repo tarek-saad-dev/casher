@@ -16,7 +16,7 @@ jobs:
       cancel-in-progress: false
     environment: drvo-staging
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       NEXT_TELEMETRY_DISABLED: '1'
       PUBLIC_SIGNUP_OTP_REQUIRED: 'false'
@@ -66,7 +66,7 @@ jobs:
             sleep 1
           done
           exit 12
-      - name: Run authentication, Smart Home and billing sequentially
+      - name: Run all five isolated staging smoke suites sequentially
         env:
           DRVO_STAGING_DB_PASSWORD: ${{ secrets.DRVO_STAGING_DB_PASSWORD }}
           DRVO_STAGING_DB_SERVER: 127.0.0.1
@@ -98,8 +98,11 @@ jobs:
           npx tsx scripts/drvo/staging-gate-preflight.ts identity
           # One build and one pinned tunnel; each smoke gets a fresh app process
           # and performs its existing guarded synthetic cleanup before the next.
-          for suite in auth-admission-staging-smoke smart-home-authenticated-smoke billing-authenticated-smoke; do
+          for suite in auth-admission-staging-smoke smart-home-authenticated-smoke billing-authenticated-smoke operator-access-staging-smoke employee-recovery-staging-smoke; do
             echo "::group::Integrated staging: $suite"
+            if [[ "$suite" == "employee-recovery-staging-smoke" ]]; then
+              npx tsx scripts/drvo/prepare-employee-recovery-staging.ts
+            fi
             if nc -z 127.0.0.1 5500; then echo "Unexpected listener on runner port 5500" >&2; exit 13; fi
             export SESSION_SECRET="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))')"
             echo "::add-mask::$SESSION_SECRET"
