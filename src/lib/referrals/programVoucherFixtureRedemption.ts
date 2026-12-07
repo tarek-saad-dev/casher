@@ -27,6 +27,7 @@ export async function redeemDisposableProgramVoucher(tx:Transaction,input:{tenan
   WHERE h.invID=@invoice AND h.invType=N'مبيعات' AND h.ClientID=@client
    AND h.GrandTotal>0 AND h.Payment>=h.GrandTotal AND ISNULL(h.PayDue,0)<=0 AND ISNULL(h.isActive,N'no')=N'no'
    AND (SELECT COALESCE(SUM(p.PayValue),0) FROM dbo.TblinvServPayment p WHERE p.invID=h.invID AND p.invType=h.invType)=h.GrandTotal
+   AND NOT EXISTS(SELECT 1 FROM dbo.ReferralProgramCreditSpend s WITH(HOLDLOCK) WHERE s.TenantId=@tenant AND s.InvoiceID=@invoice)
    AND NOT EXISTS(SELECT 1 FROM dbo.TblReferralVisitClaim c WITH(HOLDLOCK) WHERE c.TenantId=@tenant AND c.FirstPaidInvID=@invoice AND c.FirstPaidInvType=N'مبيعات')
    AND NOT EXISTS(SELECT 1 FROM dbo.TblReferralDiscountVoucher v WITH(HOLDLOCK) WHERE v.TenantId=@tenant AND v.UsedInvID=@invoice AND v.UsedInvType=N'مبيعات');`);
  if(paid.recordset.length!==1)fail('VOUCHER_PAID_INVOICE_REQUIRED');

@@ -1,0 +1,80 @@
+import 'server-only';
+import type {Transaction} from 'mssql';
+import {sql} from '@/lib/db';
+import {assertDisposableReferralTransaction} from './programAllocationFixtureGuard';
+import {parseProgramId} from './programLifecycle';
+import {DraftError} from './programDraftContract';
+import {assertReferralCheckoutCatalogPrices} from './referralCatalogPriceGuard';
+import {priceReferralCredit} from './programCreditPricing';
+
+type Line={proId:number;sPrice:number;qty:number;bonus:number;discountPercent?:number|null;discountValue?:number|null};
+const fail=(code:string):never=>{throw new DraftError(code,409);};
+const id=(v:number)=>Number.isSafeInteger(v)&&v>0&&v<=2147483647;
+function units(raw:unknown){
+ const n=Number(raw??0);
+ if(!Number.isSafeInteger(n)||n<0)fail('CREDIT_LEDGER_INVALID');
+ return n;
+}
+async function lockOwner(tx:Transaction,tenantId:string,clientId:number){
+ const r=await new sql.Request(tx).input('tenant',sql.UniqueIdentifier,tenantId).input('client',sql.Int,clientId).query(`
+  SELECT ClientID FROM dbo.TblClient WITH(UPDLOCK,HOLDLOCK)
+  WHERE TenantId=@tenant AND ClientID=@client;`);
+ if(r.recordset.length!==1)fail('CREDIT_OWNER_NOT_FOUND');
+}
+async function totals(tx:Transaction,tenantId:string,clientId:number){
+ const r=await new sql.Request(tx).input('tenant',sql.UniqueIdentifier,tenantId).input('client',sql.Int,clientId).query(`
+  SELECT
+   (SELECT COALESCE(SUM(AwardUnits),0) FROM dbo.ReferralProgramAllocation WITH(HOLDLOCK)
+    WHERE TenantId=@tenant AND ReferrerClientID=@client AND RewardUnit=N'CREDIT_MINOR') AS Earned,
+   (SELECT COALESCE(SUM(AmountMinor),0) FROM dbo.ReferralProgramCreditSpend WITH(HOLDLOCK)
+    WHERE TenantId=@tenant AND ClientID=@client) AS Spent;`);
+ const earnedMinor=units(r.recordset[0]?.Earned),spentMinor=units(r.recordset[0]?.Spent);
+ if(spentMinor>earnedMinor)fail('CREDIT_LEDGER_INVALID');
+ return {earnedMinor,spentMinor,availableMinor:earnedMinor-spentMinor};
+}
+/** CI fixture only; no customer-facing balance or production checkout consumer. */
+export async function readDisposableReferralCredit(tx:Transaction,input:{tenantId:string;clientId:number}){
+ await assertDisposableReferralTransaction(tx);
+ const tenantId=parseProgramId(input.tenantId);
+ if(!id(input.clientId))fail('CREDIT_OWNER_NOT_FOUND');
+ await lockOwner(tx,tenantId,input.clientId);
+ return totals(tx,tenantId,input.clientId);
+}
+/** Called within the synthetic paid-sale transaction. Lock customer across all
+ * programs; allocation is the sole earning source. No cash, no stacking,
+ * no independent commit. Refund restoration needs a separate reviewed event. */
+export async function spendDisposableReferralCredit(tx:Transaction,input:{tenantId:string;clientId:number;invoiceId:number;amountMinor:number;lines:Line[]}){
+ await assertDisposableReferralTransaction(tx);
+ const tenantId=parseProgramId(input.tenantId),{clientId,invoiceId,amountMinor}=input;
+ if(!id(clientId)||!id(invoiceId)||!Number.isSafeInteger(amountMinor)||amountMinor<1||amountMinor>1000000000)fail('CREDIT_INVALID_INPUT');
+ await lockOwner(tx,tenantId,clientId);
+ const q=()=>new sql.Request(tx).input('tenant',sql.UniqueIdentifier,tenantId).input('client',sql.Int,clientId).input('invoice',sql.Int,invoiceId);
+ const old=await q().query(`
+  SELECT ClientID,AmountMinor FROM dbo.ReferralProgramCreditSpend WITH(UPDLOCK,HOLDLOCK)
+  WHERE TenantId=@tenant AND InvoiceID=@invoice;`);
+ if(old.recordset.length){
+  if(old.recordset.length!==1||Number(old.recordset[0].ClientID)!==clientId||units(old.recordset[0].AmountMinor)!==amountMinor)fail('CREDIT_REPLAY_CONFLICT');
+  return {invoiceId,amountMinor,replayed:true};
+ }
+ const balance=await totals(tx,tenantId,clientId);
+ if(balance.availableMinor<amountMinor)fail('CREDIT_INSUFFICIENT');
+ await assertReferralCheckoutCatalogPrices(tx,tenantId,input.lines);
+ const expected=priceReferralCredit(input.lines,{},amountMinor);
+ const paid=await q().query(`
+  SELECT h.SubTotal,h.Dis,h.DisVal,h.GrandTotal FROM dbo.TblinvServHead h WITH(UPDLOCK,HOLDLOCK)
+  JOIN dbo.Location l ON l.TenantId=@tenant AND l.LegacyBranchId=h.BranchID AND l.Status=N'active'
+  WHERE h.invID=@invoice AND h.invType=N'مبيعات' AND h.ClientID=@client
+   AND h.GrandTotal>0 AND h.Payment>=h.GrandTotal AND ISNULL(h.PayDue,0)<=0 AND ISNULL(h.isActive,N'no')=N'no'
+   AND (SELECT COALESCE(SUM(p.PayValue),0) FROM dbo.TblinvServPayment p WHERE p.invID=h.invID AND p.invType=h.invType)=h.GrandTotal
+   AND NOT EXISTS(SELECT 1 FROM dbo.TblReferralVisitClaim c WITH(HOLDLOCK) WHERE c.TenantId=@tenant AND c.FirstPaidInvID=@invoice AND c.FirstPaidInvType=N'مبيعات')
+   AND NOT EXISTS(SELECT 1 FROM dbo.TblReferralDiscountVoucher v WITH(HOLDLOCK) WHERE v.TenantId=@tenant AND v.UsedInvID=@invoice AND v.UsedInvType=N'مبيعات');`);
+ const p=paid.recordset[0],minor=(x:unknown)=>Math.round(Number(x)*100);
+ if(paid.recordset.length!==1)fail('CREDIT_PAID_INVOICE_REQUIRED');
+ if(minor(p.SubTotal)!==minor(expected.subTotal)||minor(p.DisVal)!==amountMinor||
+   minor(p.GrandTotal)!==minor(expected.grandTotal)||minor(p.Dis)!==minor(expected.headerDiscountPercent))fail('CREDIT_PRICE_MISMATCH');
+ const saved=await q().input('amount',sql.BigInt,amountMinor).query(`
+  INSERT dbo.ReferralProgramCreditSpend(TenantId,InvoiceID,ClientID,AmountMinor)
+  VALUES(@tenant,@invoice,@client,@amount);`);
+ if(saved.rowsAffected[0]!==1)fail('CREDIT_WRITE_FAILED');
+ return {invoiceId,amountMinor,replayed:false};
+}

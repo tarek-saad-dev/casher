@@ -145,6 +145,17 @@ conditional quarantine; review their exposure separately. The disposable coin
 posting adapter is not evidence of production spend writer safety. No EGP promo
 credit issuance or production activation.
 
+## Phase 14: promotional EGP credit fixture
+Use immutable CREDIT_MINOR allocations as the earning source; migration 037
+adds only spend evidence (one per tenant/invoice) and owner indexes. No second
+balance, cash payouts or payment-method accounting. The isolated adapter locks
+the tenant customer, derives earned/spent/available in minor units, rejects
+overspend, compares the fixed-discount canonical paid invoice, and handles
+identical replay. No stacking with referral/voucher fixture paths. Earned
+allocations remain gross across source refunds per existing honored-reward
+policy; credit spend refund restoration is NOT implemented. No live POS/member
+consumer or backfill. Production migration requires fresh reviewed plan and backup.
+
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;
    preserve released 023/024/031 bytes. Use additive tenant-scoped versioned

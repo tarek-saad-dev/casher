@@ -28,6 +28,7 @@ import { customerEducationOccupationProfileMigration } from './025-customer-educ
 import { cutOfferOperationsMigration } from './029-cut-offer-operations';
 import { cutEducationCatalogMigration } from './028-cut-education-catalog';
 import { cutOfferCampaignMigration } from './027-cut-offer-campaign';
+import { referralProgramCreditMigration } from './037-referral-program-credit';
 import { referralProgramVoucherMigration } from './036-referral-program-vouchers';
 import { referralProgramAllocationMigration } from './035-referral-program-allocation';
 import { referralProgramLifecycleMigration } from './034-referral-program-lifecycle';
@@ -71,6 +72,7 @@ export const DRVO_MIGRATIONS: DrvoMigrationDefinition[] = [
   referralProgramLifecycleMigration,
   referralProgramAllocationMigration,
   referralProgramVoucherMigration,
+  referralProgramCreditMigration,
 ];
 
 export function assertDrvoMigrationManifestValid(): void {
