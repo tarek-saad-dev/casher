@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import sql from 'mssql';
 import { readStaffEpoch, advanceStaffEpochInTransaction } from '../../src/lib/auth/staffEpochRepository';
 import { decideStaffEpoch, staffEpochForRenewal } from '../../src/lib/auth/staffSessionEpoch';
+import { readStagingLoginSnapshot, staffEpochProof } from '../../src/lib/auth/staffEpochStaging';
 
 const env = process.env;
 const saPassword = env.STAFF_EPOCH_FIXTURE_SA_PASSWORD;
@@ -49,9 +50,15 @@ async function run() {
       CREATE USER [drvo_agent] FOR LOGIN [drvo_agent];
       ALTER ROLE db_owner ADD MEMBER [drvo_agent];
       CREATE TABLE dbo.TblUser (
-        UserID int NOT NULL PRIMARY KEY, Password nvarchar(50) NOT NULL, isDeleted bit NOT NULL
+        UserID int NOT NULL PRIMARY KEY, Password nvarchar(50) NOT NULL, isDeleted bit NOT NULL,
+        UserName nvarchar(50) NOT NULL, UserLevel nvarchar(20) NOT NULL,
+        loginName nvarchar(50) NOT NULL UNIQUE, ShiftID int NOT NULL
       );
-      INSERT dbo.TblUser VALUES (41,N'fixture-old',0),(42,N'fixture-other',0),(43,N'fixture-inactive',1),(44,N'fixture-max',0);
+      INSERT dbo.TblUser VALUES
+        (41,N'fixture-old',0,N'Owner A',N'admin',N'fixture-owner',1),
+        (42,N'fixture-other',0,N'Owner B',N'admin',N'fixture-other',1),
+        (43,N'fixture-inactive',1,N'Inactive',N'user',N'fixture-inactive',1),
+        (44,N'fixture-max',0,N'Max',N'admin',N'fixture-max',1);
     `);
     // Apply the exact unregistered draft schema only to this fresh container.
     await seed.request().query(readFileSync('docs/drvo/owner-recovery/staff-credential-epoch.proposal.sql','utf8'));
@@ -65,6 +72,11 @@ async function run() {
     const current=(id:number)=>readStaffEpoch(pool,id);
     const epoch=async(id:number,value:number)=>assert.deepEqual(await current(id),{kind:'current',userId:id,epoch:value});
     await epoch(41,0); await epoch(42,0);
+    const beforeLogin = (await readStagingLoginSnapshot(pool,'fixture-owner')).recordset[0];
+    assert.equal(beforeLogin.StoredPassword,'fixture-old');
+    const staleProof = staffEpochProof(beforeLogin.CredentialEpoch,900);
+    assert.equal(staleProof.epoch,0);
+    assert.equal((await readStagingLoginSnapshot(pool,'fixture-inactive')).recordset.length,0);
     assert.deepEqual(await current(43),{kind:'account_inactive'});
     assert.deepEqual(await current(999),{kind:'account_inactive'});
     const password=async(id:number)=>(await pool.request().input('id',id).query('SELECT Password FROM dbo.TblUser WHERE UserID=@id')).recordset[0]?.Password;
@@ -102,6 +114,11 @@ async function run() {
     await epoch(41,1); await epoch(42,0);
     assert.match(await password(41),/^fixture-reset-[ab]$/);
     assert.equal(await password(42),'fixture-other');
+    const afterLogin=(await readStagingLoginSnapshot(pool,'fixture-owner')).recordset[0];
+    assert.equal(afterLogin.StoredPassword,await password(41));
+    assert.equal(afterLogin.CredentialEpoch,1);
+    assert.equal(decideStaffEpoch({userId:41,...staleProof},await current(41),{nowSec:1000,legacyUntilSec:0}).ok,false);
+    console.log('PASS SQL login credential snapshot: stale proof cannot acquire new epoch');
     console.log('PASS concurrent SQL revocation: one winner, unrelated account unchanged');
     await transaction(async tx=>{
       assert.deepEqual(await advanceStaffEpochInTransaction(tx,43,0),{kind:'inactive'});

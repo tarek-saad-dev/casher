@@ -102,26 +102,26 @@ export async function PUT(
     const sets: string[] = [];
     const bindUpdate = (r: ReturnType<typeof db.request>) => {
       r.input('id', sql.Int, userId);
-    if (UserName) {
-      r.input('UserName', sql.NVarChar(50), UserName);
-      sets.push('UserName = @UserName');
-    }
-    if (loginName) {
-      r.input('loginName', sql.NVarChar(50), loginName);
-      sets.push('loginName = @loginName');
-    }
-    if (Password) {
-      r.input('Password', sql.NVarChar(50), passwordHash);
-      sets.push('Password = @Password');
-    }
-    if (UserLevel) {
-      r.input('UserLevel', sql.NVarChar(20), UserLevel);
-      sets.push('UserLevel = @UserLevel');
-    }
-    if (ShiftID) {
-      r.input('ShiftID', sql.Int, ShiftID);
-      sets.push('ShiftID = @ShiftID');
-    }
+      if (UserName) {
+        r.input('UserName', sql.NVarChar(50), UserName);
+        sets.push('UserName = @UserName');
+      }
+      if (loginName) {
+        r.input('loginName', sql.NVarChar(50), loginName);
+        sets.push('loginName = @loginName');
+      }
+      if (Password) {
+        r.input('Password', sql.NVarChar(50), passwordHash);
+        sets.push('Password = @Password');
+      }
+      if (UserLevel) {
+        r.input('UserLevel', sql.NVarChar(20), UserLevel);
+        sets.push('UserLevel = @UserLevel');
+      }
+      if (ShiftID) {
+        r.input('ShiftID', sql.Int, ShiftID);
+        sets.push('ShiftID = @ShiftID');
+      }
 
       return r;
     };

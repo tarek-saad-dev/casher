@@ -9,7 +9,7 @@ import {
 } from '@/lib/session';
 import { getUserAccess } from '@/lib/permissions-server';
 import { BranchDomainError, BRANCH_SESSION_VERSION } from '@/lib/branch/types';
-import type { DbUser } from '@/lib/session-types';
+import type { DbUser, SessionUser } from '@/lib/session-types';
 import { resolveLoginDefaultBranch } from '@/lib/branch/access';
 import { hashPassword, verifyPassword } from '@/lib/auth/passwordHash';
 import { readStagingLoginSnapshot, staffEpochProof, staffEpochStagingRequested } from '@/lib/auth/staffEpochStaging';
@@ -220,7 +220,7 @@ export async function POST(req: NextRequest) {
       throw err;
     }
 
-    const sessionUser = {
+    const sessionUser: SessionUser = {
       UserID: user.UserID,
       UserName: user.UserName,
       UserLevel: user.UserLevel,

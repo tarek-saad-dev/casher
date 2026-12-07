@@ -21,6 +21,7 @@ describe('signed credential epoch session boundary (pre-rollout)',()=>{
     vi.useFakeTimers();
     vi.setSystemTime(new Date(now*1000));
     vi.stubEnv('SESSION_SECRET','fixture-only-staff-epoch-secret');
+    vi.stubEnv('STAFF_EPOCH_STAGING_ONLY','');
     state.getPool.mockResolvedValue({});
     state.readEpoch.mockResolvedValue(current(3));
     setToken(original);
@@ -32,6 +33,21 @@ describe('signed credential epoch session boundary (pre-rollout)',()=>{
     expect(await verifySessionCookie()).toEqual({ok:true,payload:legacy});
     expect(state.getPool).not.toHaveBeenCalled();
     expect(state.set).not.toHaveBeenCalled();
+  });
+  it('strict staging rejects unbound verification and issuance without touching SQL',async()=>{
+    vi.stubEnv('STAFF_EPOCH_STAGING_ONLY','1');
+    const {CredentialEpoch:_,...legacy}=original;
+    setToken(legacy);
+    expect(await verifySessionCookie()).toEqual({ok:false,reason:'legacy'});
+    await expect(createSession(original)).rejects.toThrow('SESSION_CREDENTIAL_PROOF_REQUIRED');
+    expect(state.getPool).not.toHaveBeenCalled();
+    expect(state.set).not.toHaveBeenCalled();
+  });
+  it('strict staging refuses a bound cookie against wrong database identity',async()=>{
+    vi.stubEnv('STAFF_EPOCH_STAGING_ONLY','1');
+    state.getPool.mockResolvedValue({request:()=>({query:async()=>({recordset:[{db:'last132',login:'drvo_agent'}]})})});
+    await expect(verifySessionCookie()).rejects.toThrow('SESSION_EPOCH_UNAVAILABLE');
+    expect(state.readEpoch).not.toHaveBeenCalled();
   });
   it('preserves valid signed epoch including zero and rejects malformed explicit epochs',()=>{
     expect(decodeSessionToken(encodeSessionPayload({...original,CredentialEpoch:0}))).toMatchObject({ok:true,payload:{CredentialEpoch:0}});
