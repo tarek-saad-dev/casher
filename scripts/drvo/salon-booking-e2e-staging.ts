@@ -7,6 +7,7 @@
  */
 import Module from 'module';
 import crypto from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import sql from 'mssql';
 
 const loader = Module as unknown as { _load: (name: string, parent: unknown, isMain: boolean) => unknown };
@@ -265,7 +266,7 @@ async function main() {
         .input('bookingId',sql.Int,bookingId).input('branchId',sql.Int,branchId)
         .query('SELECT Source,MarketingAttributionJson FROM dbo.Bookings WHERE BookingID=@bookingId AND BranchID=@branchId')).recordset[0];
       const original = await read();
-      check(original?.Source === 'online' && JSON.stringify(JSON.parse(original.MarketingAttributionJson)) === JSON.stringify(attribution),
+      check(original?.Source === 'online' && isDeepStrictEqual(JSON.parse(original.MarketingAttributionJson), attribution),
         'Actual central create stored normalized attribution on the expected branch');
       const changed = {...touch, campaign:'gbp_camp_caesar'};
       const replay = await createPublicBooking({...request,marketingAttribution:{version:1,firstTouch:changed,lastTouch:changed}});
