@@ -47,16 +47,21 @@ async function main(){
         Mobile NVARCHAR(30) NOT NULL, Name NVARCHAR(100) NULL
       );
       CREATE TABLE dbo.TblLoyaltyTier(
-        TierID INT NOT NULL PRIMARY KEY, TierNameAr NVARCHAR(100) NULL
+        TierID INT NOT NULL PRIMARY KEY, TierNameAr NVARCHAR(100) NULL, TierCode NVARCHAR(20) NOT NULL DEFAULT 'GOLD'
       );
       CREATE TABLE dbo.TblClientLoyalty(
         ClientLoyaltyID INT NOT NULL PRIMARY KEY, ClientID INT NOT NULL,
         PointsBalance DECIMAL(18,2) NULL, TierID INT NULL,
-        TotalVisits INT NULL, IsActive BIT NOT NULL DEFAULT(1)
+        TotalVisits INT NULL, IsActive BIT NOT NULL DEFAULT(1),
+        LifetimeEarnedPoints DECIMAL(18,2) NOT NULL DEFAULT 0,
+        LifetimeAdjustedPoints DECIMAL(18,2) NOT NULL DEFAULT 0, TotalSpend DECIMAL(18,2) NOT NULL DEFAULT 0
       );
       CREATE TABLE dbo.TblLoyaltyStoreItem(
-        ItemID INT NOT NULL PRIMARY KEY, NameAr NVARCHAR(100) NULL
+        ItemID INT NOT NULL PRIMARY KEY, NameAr NVARCHAR(100) NULL, SalonID INT NULL,
+        IsActive BIT NOT NULL DEFAULT 1, IsFeatured BIT NOT NULL DEFAULT 0,
+        UnlimitedStock BIT NOT NULL DEFAULT 1, StockQuantity INT NULL
       );
+      CREATE TABLE dbo.TblLoyaltyStoreCategory(CategoryID INT NOT NULL PRIMARY KEY, SalonID INT NULL, IsActive BIT NOT NULL DEFAULT 1);
       CREATE TABLE dbo.TblClientInventory(
         InventoryID INT NOT NULL PRIMARY KEY, ClientID INT NOT NULL, ItemID INT NOT NULL,
         Status VARCHAR(24) NOT NULL, ExpiresAt DATETIME2 NULL,
@@ -65,7 +70,11 @@ async function main(){
       CREATE TABLE dbo.TblLoyaltyPointLedger(
         LedgerID INT NOT NULL PRIMARY KEY, ClientID INT NOT NULL,
         ClientLoyaltyID INT NOT NULL, MovementType VARCHAR(50) NOT NULL,
-        PointsDelta DECIMAL(18,2) NOT NULL, CreatedAt DATETIME2 NOT NULL
+        PointsDelta DECIMAL(18,2) NOT NULL, CreatedAt DATETIME2 NOT NULL,
+        PointsBefore DECIMAL(18,2) NOT NULL DEFAULT 0, PointsAfter DECIMAL(18,2) NOT NULL DEFAULT 0,
+        SourceInvID INT NULL, SourceInvType NVARCHAR(20) NULL, InvoiceAmount DECIMAL(18,2) NULL,
+        MultiplierApplied DECIMAL(18,2) NULL, ShiftMoveID INT NULL, UserID INT NULL,
+        Notes NVARCHAR(200) NULL, IdempotencyKey NVARCHAR(100) NULL
       );
       INSERT dbo.Tenant(TenantId,Code,Status) VALUES
         ('413d433e-f36b-1410-8820-009ec495c7e1','CUT_SALON_TEST','active'),
@@ -74,19 +83,21 @@ async function main(){
         (7,'413d433e-f36b-1410-8820-009ec495c7e1','01557994946',N'عميل تجريبي'),
         (8,'413d433e-f36b-1410-8820-009ec495c7e1','01557994946',N'سجل ثانٍ'),
         (70,'513d433e-f36b-1410-8820-009ec495c7e2','01557994946',N'عميل مستأجر آخر');
-      INSERT dbo.TblLoyaltyTier VALUES(1,N'ذهبي');
+      INSERT dbo.TblLoyaltyTier(TierID,TierNameAr) VALUES(1,N'ذهبي');
       INSERT dbo.TblClientLoyalty(ClientLoyaltyID,ClientID,PointsBalance,TierID,TotalVisits)
         VALUES(1007,7,225.75,1,8),(1008,8,810.00,1,3),(1070,70,9000.00,1,2);
-      INSERT dbo.TblLoyaltyStoreItem VALUES(15,N'ماسك وجه');
+      INSERT dbo.TblLoyaltyStoreItem(ItemID,NameAr) VALUES(15,N'ماسك وجه');
+      INSERT dbo.TblLoyaltyStoreCategory(CategoryID) VALUES(1);
       INSERT dbo.TblClientInventory(InventoryID,ClientID,ItemID,Status,PurchasedAt)
         VALUES(31,7,15,'ACTIVE',SYSUTCDATETIME()),
               (32,8,15,'ACTIVE',SYSUTCDATETIME()),
               (33,70,15,'ACTIVE',SYSUTCDATETIME());
       INSERT dbo.TblLoyaltyPointLedger
         (LedgerID,ClientID,ClientLoyaltyID,MovementType,PointsDelta,CreatedAt)
-        VALUES(51,7,1007,'EARN_SALE',25.25,SYSUTCDATETIME()),
-              (52,8,1008,'EARN_SALE',2.00,SYSUTCDATETIME()),
-              (53,70,1070,'EARN_SALE',999.00,SYSUTCDATETIME());
+        VALUES(51,7,1007,'EARN_SALE',25.25,GETDATE()),
+              (52,8,1008,'EARN_SALE',2.00,GETDATE()),
+              (53,70,1070,'EARN_SALE',999.00,GETDATE()),
+              (54,70,1007,'EARN_SALE',777.00,GETDATE()); -- deliberately inconsistent ownership, must never surface
     `);
   }finally{await sa.close();}
   const agent=await connect(config('drvo_agent',agentPassword,'last132_agent'));
