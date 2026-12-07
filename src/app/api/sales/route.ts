@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPool } from "@/lib/db";
 import {InvoiceAllocatorBusyError} from '@/lib/sales/sqlDeadlockRetry';
-import { STAGING_VOUCHER_INVOICE_FLAG } from "@/lib/cut-club/stagingInvoiceClaim";
+import { STAGING_VOUCHER_INVOICE_FLAG, requireCutClubZeroPayment, cutClubReservedPaymentMethod } from "@/lib/cut-club/stagingInvoiceClaim";
 import { ReferralCheckoutError, parseReferralCheckoutRequest, parseReferralRewardVoucherId, priceFirstVisitReferral, priceReferralRewardVoucher } from '@/lib/referrals/referralCheckoutPolicy';
 import { referralRefundEnabled } from '@/lib/referrals/referralInvoiceRefund.service';
 import { createSaleIdempotencyIntent, lookupCommittedSaleReplay, SaleIdempotencyError } from '@/lib/sales/saleRequestIdempotency.service';
@@ -250,6 +250,20 @@ export async function POST(req: NextRequest) {
 
     // ──── Payment allocation validation ────
     const rawAllocations = body.paymentAllocations || [];
+    if (!Array.isArray(rawAllocations)) return NextResponse.json({error:'بيانات الدفع غير صحيحة'},{status:400});
+    const cutClubReserved = cutClubReservedPaymentMethod();
+    if (cutClubReserved !== undefined && rawAllocations.some(pa=>Number(pa.paymentMethodId)===cutClubReserved))
+      return NextResponse.json({error:'طريقة عدم التحصيل مخصصة لقسائم CUT CLUB فقط',code:'CUT_CLUB_RESERVED_PAYMENT_METHOD'},{status:400});
+    let cutClubZeroMethod: number | undefined;
+    if (voucherCode) {
+      if (grandTotal !== 0 || rawAllocations.some(pa=>pa.amount!==0) ||
+          Number(body.payCash??0)!==0 || Number(body.payVisa??0)!==0)
+        return NextResponse.json({error:'قسيمة CUT CLUB تتطلب فاتورة خدمة مجانية دون تحصيل',code:'CUT_CLUB_VOUCHER_ZERO_COLLECTION_REQUIRED'},{status:400});
+      try { cutClubZeroMethod=await requireCutClubZeroPayment(db,String(sessionUser.TenantId),branchId); }
+      catch { return NextResponse.json({error:'استبدال قسائم CUT CLUB غير متاح حاليًا',code:'CUT_CLUB_ZERO_PAYMENT_NOT_READY'},{status:409}); }
+      if (cutClubZeroMethod===splitCfg.clearingMethodId)
+        return NextResponse.json({error:'إعداد عدم التحصيل غير صالح',code:'CUT_CLUB_ZERO_PAYMENT_NOT_READY'},{status:409});
+    }
 
     // The dedicated no-collection method must never be accepted as a regular
     // payment allocation, even if it appears in the legacy selector.
@@ -277,7 +291,7 @@ export async function POST(req: NextRequest) {
 
     if (decemberZeroMethod !== undefined && (rawAllocations.some(pa=>Number(pa.amount)!==0) || Number(body.payCash??0)!==0 || Number(body.payVisa??0)!==0 || decemberZeroMethod===splitCfg.clearingMethodId))
       throw new DecemberCheckoutError('DECEMBER_ZERO_PAYMENT_INVALID',400);
-    if (activeAllocations.length === 0 && decemberZeroMethod === undefined) {
+    if (activeAllocations.length === 0 && decemberZeroMethod === undefined && cutClubZeroMethod === undefined) {
       return NextResponse.json(
         { error: "يجب إدخال مبلغ لطريقة دفع واحدة على الأقل" },
         { status: 400 },
@@ -316,7 +330,7 @@ export async function POST(req: NextRequest) {
 
     // For single payment: use the actual payment method
     // For split payment: use the internal clearing account in the header
-    const headerPaymentMethodId = decemberZeroMethod ?? (isSplitPayment
+    const headerPaymentMethodId = cutClubZeroMethod ?? decemberZeroMethod ?? (isSplitPayment
       ? splitCfg.clearingMethodId
       : activeAllocations[0].paymentMethodId);
 
@@ -361,7 +375,7 @@ export async function POST(req: NextRequest) {
       notes2: String(body.notes2 ?? '').slice(0, 3800) + handoffNoteMarker,
       payCash,
       payVisa,
-      paymentAllocations: body.paymentAllocations,
+      paymentAllocations: rawAllocations,
       computed,
       decemberClaim,
       branchId,

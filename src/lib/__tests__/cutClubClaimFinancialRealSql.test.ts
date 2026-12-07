@@ -3,7 +3,7 @@ import sql from 'mssql';
 vi.mock('server-only',()=>({}));
 import {
   stageVoucherOnNewSale,reverseStagingClaimBeforeSaleDeletion,
-  denyEditOfStagingClaimedSale,
+  denyEditOfStagingClaimedSale, requireCutClubZeroPayment, denyCutClubReservedPayment, assertVoucherInvoiceHasNoCollection,
 } from '../cut-club/stagingInvoiceClaim';
 const enabled=process.env.CI==='true'&&
   process.env.CUT_CLUB_CLAIM_EPHEMERAL_SQL==='1'&&
@@ -77,10 +77,15 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
     }).connect();
     process.env.CUT_CLUB_STAGING_CLAIM_WRITE_ENABLED='true';
     process.env.CUT_CLUB_STAGING_APPROVED_BRANCHES_JSON=JSON.stringify([tenant+':1']);
+    process.env.CUT_CLUB_STAGING_ZERO_PAYMENT_ENABLED='true';
+    process.env.CUT_CLUB_STAGING_ZERO_PAYMENT_METHOD_ID='701';
+    process.env.DECEMBER_EXAM_ZERO_PAYMENT_METHOD_ID='702';
   });
   afterAll(async()=>{await pool?.close();});
   beforeEach(async()=>{
     await pool.request().query(`
+      DELETE FROM dbo.TblCashMove;
+      DELETE FROM dbo.TblinvServPayment;
       DELETE FROM dbo.TblInventoryUsageLog;
       DELETE FROM dbo.CutClubVoucherInvoiceClaim;
       DELETE FROM dbo.TblinvServDetail;
@@ -88,6 +93,45 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
       UPDATE dbo.TblClientInventory
       SET Status=N'ACTIVE',UsedInvID=NULL,UsedAt=NULL WHERE InventoryID=31;
     `);
+  });
+  it('requires the configured CUT CLUB payment method, staging branch, trigger and tenant',async()=>{
+    expect(await requireCutClubZeroPayment(pool,tenant,1)).toBe(701);
+    await expect(requireCutClubZeroPayment(pool,tenant,2)).rejects.toThrow();
+    await expect(requireCutClubZeroPayment(pool,'00000000-0000-4000-8000-000000000001',1)).rejects.toThrow();
+    for(const id of ['702','703','999','0','701.0']){
+      process.env.CUT_CLUB_STAGING_ZERO_PAYMENT_METHOD_ID=id;
+      try{await expect(requireCutClubZeroPayment(pool,tenant,1)).rejects.toThrow();}
+      finally{process.env.CUT_CLUB_STAGING_ZERO_PAYMENT_METHOD_ID='701';}
+    }
+    process.env.CUT_CLUB_STAGING_ZERO_PAYMENT_ENABLED='false';
+    try{await expect(requireCutClubZeroPayment(pool,tenant,1)).rejects.toThrow();}
+    finally{process.env.CUT_CLUB_STAGING_ZERO_PAYMENT_ENABLED='true';}
+    expect(()=>denyCutClubReservedPayment(701,[])).toThrow('CUT_CLUB_RESERVED_PAYMENT_METHOD');
+    expect(()=>denyCutClubReservedPayment(1,[{paymentMethodId:701}])).toThrow('CUT_CLUB_RESERVED_PAYMENT_METHOD');
+    expect(()=>denyCutClubReservedPayment(702,[])).not.toThrow();
+    const tx=new sql.Transaction(pool);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+    try{
+      await new sql.Request(tx).query('DISABLE TRIGGER dbo.InsCashMoveSales ON dbo.TblinvServHead');
+      await expect(requireCutClubZeroPayment(tx,tenant,1)).rejects.toThrow('CUT_CLUB_ZERO_PAYMENT_NOT_READY');
+    }finally{await tx.rollback();}
+  });
+  it('zero collection on the test trigger leaves no cash or payment rows; unexpected rows fail closed',async()=>{
+    const tx=new sql.Transaction(pool);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+    try{
+      const method=await requireCutClubZeroPayment(tx,tenant,1);
+      await new sql.Request(tx).input('method',sql.Int,method).query(`
+        INSERT dbo.TblinvServHead(invID,invType,ClientID,BranchID,PaymentMethodID)
+          VALUES(700,N'مبيعات',7,1,@method);
+        INSERT dbo.TblinvServDetail(invID,invType,ProID,SPrice,SPriceAfterDis,Qty)
+          VALUES(700,N'مبيعات',39,200,0,1);
+      `);
+      await assertVoucherInvoiceHasNoCollection(tx,700);
+      await new sql.Request(tx).query("INSERT dbo.TblCashMove VALUES(700,N'مبيعات')");
+      await expect(assertVoucherInvoiceHasNoCollection(tx,700)).rejects.toThrow('CUT_CLUB_VOUCHER_UNEXPECTED_COLLECTION');
+    }finally{await tx.rollback();}
+    expect(await snapshot()).toMatchObject({Voucher:'ACTIVE',Claims:0,Invoices:0});
+    const counts=await pool.request().query('SELECT (SELECT COUNT(*) FROM dbo.TblCashMove) AS Cash,(SELECT COUNT(*) FROM dbo.TblinvServPayment) AS Payments');
+    expect(counts.recordset[0]).toEqual({Cash:0,Payments:0});
   });
   it('claim, invoice, voucher USED, and immutable usage log commit together',async()=>{
     expect(await attempt({invId:500})).toBe(true);

@@ -42,7 +42,17 @@ async function main(){
         UsedAt DATETIME NULL,PurchasedAt DATETIME NOT NULL DEFAULT GETDATE());
       CREATE TABLE dbo.TblinvServHead(
         invID INT NOT NULL PRIMARY KEY,invType NVARCHAR(30) NOT NULL,
-        ClientID INT NOT NULL,BranchID INT NOT NULL);
+        ClientID INT NOT NULL,BranchID INT NOT NULL,
+        GrandTotal DECIMAL(18,2) NOT NULL DEFAULT 0,Payment DECIMAL(18,2) NOT NULL DEFAULT 0,
+        PayDue DECIMAL(18,2) NOT NULL DEFAULT 0,PayCash DECIMAL(18,2) NOT NULL DEFAULT 0,
+        PayVisa DECIMAL(18,2) NOT NULL DEFAULT 0,PaymentMethodID INT NULL);
+      CREATE TABLE dbo.TblPaymentMethods(PaymentID INT PRIMARY KEY,TenantId UNIQUEIDENTIFIER NOT NULL,PaymentMethod NVARCHAR(50) NOT NULL);
+      CREATE TABLE dbo.TblCashMove(invID INT NOT NULL,invType NVARCHAR(30) NOT NULL);
+      CREATE TABLE dbo.TblinvServPayment(invID INT NOT NULL,invType NVARCHAR(30) NOT NULL);
+      INSERT dbo.TblPaymentMethods VALUES
+        (701,'413d433e-f36b-1410-8820-009ec495c7e1',N'بدون تحصيل - CUT CLUB'),
+        (702,'413d433e-f36b-1410-8820-009ec495c7e1',N'بدون تحصيل - عرض ديسمبر'),
+        (703,'00000000-0000-4000-8000-000000000001',N'بدون تحصيل - CUT CLUB');
       CREATE TABLE dbo.TblinvServDetail(
         invID INT NOT NULL,invType NVARCHAR(30) NOT NULL,ProID INT NOT NULL,
         SPrice DECIMAL(18,2) NOT NULL,SPriceAfterDis DECIMAL(18,2) NOT NULL,
@@ -62,6 +72,19 @@ async function main(){
       INSERT dbo.TblLoyaltyStoreItem VALUES(15,'FREE_SERVICE',39,NULL,1);
       INSERT dbo.TblClientInventory(InventoryID,ClientID,ItemID,Quantity,Status,VoucherCode)
         VALUES(31,7,15,1,N'ACTIVE',N'CUT-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA');
+    `);
+    // Test-only trigger, NOT the live salon implementation.
+    await db.request().query(`
+      CREATE TRIGGER dbo.InsCashMoveSales ON dbo.TblinvServHead AFTER INSERT AS
+      BEGIN
+        SET NOCOUNT ON;
+        -- CUT_CLUB_ZERO_PAYMENT_STAGING_GUARD
+        IF EXISTS(SELECT 1 FROM inserted WHERE PaymentMethodID=701 AND
+          (GrandTotal<>0 OR Payment<>0 OR PayDue<>0 OR PayCash<>0 OR PayVisa<>0))
+          THROW 51993,'INVALID_ZERO_COLLECTION',1;
+        INSERT dbo.TblCashMove(invID,invType)
+          SELECT invID,invType FROM inserted WHERE PaymentMethodID IS NOT NULL AND PaymentMethodID<>701;
+      END;
     `);
   }finally{await db.close();}
   const local=await pool(cfg('drvo_agent',agent,'last132_agent'));

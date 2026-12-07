@@ -39,7 +39,7 @@ const uuid = (v: unknown): v is string =>
   /^[a-f\d]{8}-[a-f\d]{4}-[1-8][a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i.test(v);
 
 /** Always interrogate the connection actually owning the transaction. */
-async function connectionContext(tx: sql.Transaction): Promise<{
+async function connectionContext(tx: sql.Transaction | sql.ConnectionPool): Promise<{
   isStaging: boolean; hasClaimTable: boolean;
 }> {
   const r = await new sql.Request(tx).query<{
@@ -56,12 +56,63 @@ async function connectionContext(tx: sql.Transaction): Promise<{
     hasClaimTable: c.HasClaimTable === 1,
   };
 }
-async function requireStagingWrites(tx: sql.Transaction): Promise<void> {
+async function requireStagingWrites(tx: sql.Transaction | sql.ConnectionPool): Promise<void> {
   if (process.env[STAGING_VOUCHER_INVOICE_FLAG] !== "true")
     throw Error("CUT_CLUB_STAGING_WRITE_DISABLED");
   const ctx = await connectionContext(tx);
   if (!ctx.isStaging || !ctx.hasClaimTable)
     throw Error("CUT_CLUB_STAGING_CONNECTION_OR_CLAIM_SCHEMA_UNVERIFIED");
+}
+
+export const CUT_CLUB_ZERO_PAYMENT_LABEL = "بدون تحصيل - CUT CLUB";
+export function cutClubReservedPaymentMethod(env: NodeJS.ProcessEnv = process.env): number | undefined {
+  const raw=env.CUT_CLUB_STAGING_ZERO_PAYMENT_METHOD_ID;
+  if (!raw || !/^[1-9][0-9]{0,9}$/.test(raw)) return undefined;
+  const id=Number(raw);
+  return id<=2147483647 ? id : undefined;
+}
+
+/** Independent, staging-only payment capability. A configured ID alone is
+ * insufficient; verify the actual SQL connection, branch, row and enabled
+ * trigger. Writers repeat this on their own transaction before any invoice.
+ */
+export async function requireCutClubZeroPayment(
+  tx: sql.Transaction | sql.ConnectionPool, tenantId: string, branchId: number,
+): Promise<number> {
+  if (process.env.CUT_CLUB_STAGING_ZERO_PAYMENT_ENABLED !== "true" ||
+      tenantId.toLowerCase() !== CUT_CLUB_CASHER_BOOT_TENANT ||
+      !isCutClubCashierBranchApproved({trustedTenantId:tenantId,trustedBranchId:branchId,
+        allowlistJson:process.env.CUT_CLUB_STAGING_APPROVED_BRANCHES_JSON ?? ""}))
+    throw Error("CUT_CLUB_ZERO_PAYMENT_NOT_READY");
+  await requireStagingWrites(tx);
+  const id=cutClubReservedPaymentMethod();
+  if (id===undefined || id===Number(process.env.DECEMBER_EXAM_ZERO_PAYMENT_METHOD_ID))
+    throw Error("CUT_CLUB_ZERO_PAYMENT_NOT_READY");
+  const r=await new sql.Request(tx).input("tenant",sql.UniqueIdentifier,tenantId)
+    .input("id",sql.Int,id).input("label",sql.NVarChar(50),CUT_CLUB_ZERO_PAYMENT_LABEL)
+    .query<{ok:number}>(`
+      SELECT CASE WHEN EXISTS (
+        SELECT 1 FROM dbo.TblPaymentMethods WITH (HOLDLOCK)
+        WHERE TenantId=@tenant AND PaymentID=@id AND PaymentMethod=@label
+      ) AND EXISTS (
+        SELECT 1 FROM sys.triggers WHERE object_id=OBJECT_ID(N'dbo.InsCashMoveSales')
+          AND parent_id=OBJECT_ID(N'dbo.TblinvServHead') AND is_disabled=0
+          AND OBJECT_DEFINITION(object_id) LIKE N'%CUT_CLUB_ZERO_PAYMENT_STAGING_GUARD%'
+      ) THEN 1 ELSE 0 END AS ok
+    `);
+  if (r.recordset.length!==1 || r.recordset[0]?.ok!==1)
+    throw Error("CUT_CLUB_ZERO_PAYMENT_NOT_READY");
+  return id;
+}
+
+/** Never allow the configured internal method in ordinary sale allocations. */
+export function denyCutClubReservedPayment(
+  headerId: number | undefined, allocations: readonly {paymentMethodId:number}[],
+): void {
+  const reserved=cutClubReservedPaymentMethod();
+  if (reserved!==undefined && (Number(headerId)===reserved ||
+      allocations.some(a=>Number(a.paymentMethodId)===reserved)))
+    throw Error("CUT_CLUB_RESERVED_PAYMENT_METHOD");
 }
 
 export type ClaimedVoucher = Readonly<{
