@@ -13,6 +13,8 @@ import PageHeader from '@/components/shared/PageHeader';
 import { parseTimeToMinutes } from '@/lib/timeUtils';
 import KpiCard from '@/components/shared/KpiCard';
 import EmployeeHrFormModal from '@/components/hr/EmployeeHrFormModal';
+import BarberPublicProfileDialog from '@/components/hr/BarberPublicProfileDialog';
+import { isBarberJob } from '@/lib/booking/publicBookingBarberPolicy';
 import EmployeeTargetSettingsModal from '@/components/hr/EmployeeTargetSettingsModal';
 import {
   labelDayOffPolicy,
@@ -233,6 +235,7 @@ function EmployeesPanel() {
   const [hrFormOpen, setHrFormOpen] = useState(false);
   const [hrFormMode, setHrFormMode] = useState<'create' | 'edit'>('create');
   const [hrFormEmployee, setHrFormEmployee] = useState<Employee | null>(null);
+  const [publicProfileEmployee, setPublicProfileEmployee] = useState<Employee | null>(null);
   const [successMessage, setSuccessMessage] = useState('');
   const [lastAdded, setLastAdded] = useState<Employee | null>(null);
 
@@ -851,6 +854,12 @@ function EmployeesPanel() {
                             <Pencil className="w-3.5 h-3.5 ml-2" />
                             تعديل الموظف
                           </DropdownMenuItem>
+                          {emp.isActive && isBarberJob(emp.Job) && (
+                            <DropdownMenuItem onClick={() => setPublicProfileEmployee(emp)}>
+                              <Scissors className="w-3.5 h-3.5 ml-2" />
+                              الملف العام على الموقع
+                            </DropdownMenuItem>
+                          )}
                           <DropdownMenuItem asChild>
                             <Link href={`/admin/hr/employees/${emp.EmpID}/branch-schedule`}>
                               <CalendarRange className="w-3.5 h-3.5 ml-2" />
@@ -894,6 +903,8 @@ function EmployeesPanel() {
           </table>
         )}
       </div>
+
+      {publicProfileEmployee && <BarberPublicProfileDialog key={publicProfileEmployee.EmpID} employee={publicProfileEmployee} onClose={() => setPublicProfileEmployee(null)} />}
 
       <EmployeeHrFormModal
         open={hrFormOpen}
