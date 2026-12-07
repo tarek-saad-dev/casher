@@ -92,6 +92,7 @@ jobs:
         run: |
           set -euo pipefail
           npx tsx scripts/drvo/staging-gate-preflight.ts identity
+          npx tsx scripts/drvo/prepare-employee-recovery-staging.ts
           export SESSION_SECRET="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))')"
           echo "::add-mask::$SESSION_SECRET"
           setsid npm run start -- --hostname 127.0.0.1 --port 5500 > "$RUNNER_TEMP/onboarding-auth-next.log" 2>&1 &
