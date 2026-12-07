@@ -2,6 +2,7 @@
 import sql from 'mssql';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { verifyPublicProfilesCandidate } from './pending-migrations/public-profiles';
 import { loadPublishedBranchRows, loadPublishedBarberRows } from '../../src/lib/publicProfiles/publicProfileReadRepository';
 import { writePublicProfile, readPublicProfile } from '../../src/lib/publicProfiles/profileStorage';
 
@@ -49,8 +50,16 @@ async function main() {
       INSERT dbo.TblEmpBranchAssignment VALUES (11,1,1,1,'20260101',NULL),(22,2,1,1,'20260101',NULL);
     `);
     const schema = await readFile('db/pending-drvo-migrations/public-profiles/schema.sql', 'utf8');
+    assert.equal((await verifyPublicProfilesCandidate(db)).ok,false);
     await db.request().batch(schema);
     await db.request().batch(schema);
+    assert.deepEqual(await verifyPublicProfilesCandidate(db),{ok:true,failures:[]});
+    // Deliberately disable a constraint only in the disposable fixture.
+    await db.request().batch('ALTER TABLE dbo.BranchPublicProfile NOCHECK CONSTRAINT CK_BranchPublicProfile_Json');
+    assert.ok((await verifyPublicProfilesCandidate(db)).failures.includes('check:CK_BranchPublicProfile_Json'));
+    await db.request().batch('ALTER TABLE dbo.BranchPublicProfile WITH CHECK CHECK CONSTRAINT CK_BranchPublicProfile_Json');
+    assert.deepEqual(await verifyPublicProfilesCandidate(db),{ok:true,failures:[]});
+    console.log('PASS: candidate schema verifier rejects missing and untrusted schema');
     const scope = { tenantId: a, branchId: 1 };
     const write = (revision: number, command: Parameters<typeof writePublicProfile>[4]) =>
       writePublicProfile(db!, sql, scope, { userId: 10, expectedRevision: revision }, command);
