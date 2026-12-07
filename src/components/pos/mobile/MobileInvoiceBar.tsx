@@ -16,6 +16,7 @@ export default function MobileInvoiceBar({
   onOpen,
   className,
 }: MobileInvoiceBarProps) {
+  const totalLabel = grandTotal.toFixed(2);
   const serviceLabel = itemCount === 1 ? 'خدمة' : 'خدمات';
   const ctaLabel = itemCount > 0 ? 'عرض الفاتورة' : 'الفاتورة';
 
@@ -32,7 +33,7 @@ export default function MobileInvoiceBar({
         type="button"
         data-drvo-tour="pos-invoice"
         onClick={onOpen}
-        aria-label={`${itemCount} ${serviceLabel} — ${grandTotal.toFixed(0)} ج.م — ${ctaLabel}`}
+        aria-label={`${itemCount} ${serviceLabel} — ${totalLabel} ج.م — ${ctaLabel}`}
         className="flex min-h-[56px] w-full items-center gap-3 px-4 py-2.5 text-right transition-colors hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
       >
         <div className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
@@ -45,8 +46,8 @@ export default function MobileInvoiceBar({
         </div>
 
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold text-foreground">
-            {itemCount} {serviceLabel} — {grandTotal.toFixed(0)} ج.م
+          <p className="break-words text-sm font-semibold tabular-nums text-foreground">
+            {itemCount} {serviceLabel} — {totalLabel} ج.م
           </p>
           <p className="text-xs text-muted-foreground">{itemCount > 0 ? 'راجع الخدمات وطرق الدفع' : 'لم تتم إضافة خدمات بعد'}</p>
         </div>
