@@ -42,7 +42,7 @@ describe('CUT CLUB verified-session Rewards read model',()=>{
       stub.rewards=[{...old[0],ServiceID:39,ActiveTenantServiceCount:1},old[1]];
       stub.session.mockResolvedValue({tenantId:tenant,legacyClientId:7,linkStatus:'ACTIVE',accountId:'11111111-1111-4111-8111-111111111111'});
       stub.scope.mockReturnValue({tenant,branchId:1});stub.branch.mockResolvedValue(true);
-      stub.eligible.mockResolvedValue({balance:250,eligibleIds:[15]});
+      stub.eligible.mockResolvedValue({balance:250,eligibleItems:[{id:15,priceCoins:90}]});
       expect((await loadMemberRewardCatalog('valid'))?.purchaseEnabled).toBe(false);
       expect(stub.eligible).not.toHaveBeenCalled();
       for(const flag of ['CUT_CLUB_STAGING_REWARD_PURCHASE_ENABLED','CUT_CLUB_STAGING_REWARD_INTENT_ENABLED','CUT_CLUB_STAGING_CLAIM_WRITE_ENABLED','POS_SALE_IDEMPOTENCY_ENABLED'])vi.stubEnv(flag,'true');

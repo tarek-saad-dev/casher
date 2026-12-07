@@ -197,7 +197,7 @@ async function findLockedMemberBalance(transaction:sql.Transaction,owner:RewardO
  * Full schema and actual staging identity are mandatory even if flags are on.
  * A committed intent must remain recoverable when balance/stock are exhausted.
  */
-export async function readStageRewardEligibility(pool:sql.ConnectionPool,owner:StageRewardIntentOwner,token:unknown):Promise<{balance:number;eligibleIds:number[]}|null>{
+export async function readStageRewardEligibility(pool:sql.ConnectionPool,owner:StageRewardIntentOwner,token:unknown):Promise<{balance:number;eligibleItems:{id:number;priceCoins:number}[]}|null>{
   if(process.env.CUT_CLUB_STAGING_REWARD_PURCHASE_ENABLED!=='true'||
      process.env.CUT_CLUB_STAGING_REWARD_INTENT_ENABLED!=='true'||
      process.env.CUT_CLUB_STAGING_CLAIM_WRITE_ENABLED!=='true'||
@@ -216,23 +216,31 @@ export async function readStageRewardEligibility(pool:sql.ConnectionPool,owner:S
         THEN 1 ELSE 0 END Ready
     `);
     const s=stamp.recordset[0];
-    if(stamp.recordset.length!==1||s.DbName!==STAGE_REWARD_DB||s.LoginName!==STAGE_REWARD_LOGIN||s.Ready!==1||
-       !await authorizeStageRewardSession(tx,owner,token,owner.accountId)){
+    if(stamp.recordset.length!==1||s.DbName!==STAGE_REWARD_DB||s.LoginName!==STAGE_REWARD_LOGIN||s.Ready!==1){
       await tx.rollback();return null;
     }
+    // Same transaction-owned member lock as prepare and spend. Avoid competing
+    // read/write lock order for the same member; no durable lock or mutation.
+    const lock=await new sql.Request(tx).input('resource',sql.NVarChar(180),
+      `CUTCLUB:SPEND:${owner.tenantId.toLowerCase()}:${owner.customerId}`).query<{LockResult:number}>(`
+      DECLARE @result INT;
+      EXEC @result=sp_getapplock @Resource=@resource,@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=3000;
+      SELECT @result LockResult;
+    `);
+    if(lock.recordset.length!==1||Number(lock.recordset[0].LockResult)<0||!await authorizeStageRewardSession(tx,owner,token,owner.accountId)){await tx.rollback();return null;}
     const member=await findLockedMemberBalance(tx,owner);
     if(!member||!Number.isFinite(member.balanceCoins)||member.balanceCoins<0||
        !Number.isSafeInteger(member.tierRank)||member.tierRank<1){await tx.rollback();return null;}
-    const eligibleIds:number[]=[];
+    const eligibleItems:{id:number;priceCoins:number}[]=[];
     for(const id of [15,16,17,18]){
       const item=await findLockedPublishedItem(tx,owner,id);
       if(item&&item.isActive&&Number.isFinite(item.priceCoins)&&item.priceCoins>0&&
          Number(item.priceCoins.toFixed(2))===item.priceCoins&&member.balanceCoins>=item.priceCoins&&
          Number.isSafeInteger(item.requiresTierRank)&&item.requiresTierRank>=1&&member.tierRank>=item.requiresTierRank&&
-         (item.unlimitedStock||item.stockQuantity>0))eligibleIds.push(id);
+         (item.unlimitedStock||item.stockQuantity>0))eligibleItems.push({id,priceCoins:item.priceCoins});
     }
     if(!await authorizeStageRewardSession(tx,owner,token,owner.accountId)){await tx.rollback();return null;}
-    await tx.commit();return {balance:member.balanceCoins,eligibleIds};
+    await tx.commit();return {balance:member.balanceCoins,eligibleItems};
   }catch(error){await tx.rollback().catch(()=>{});throw error;}
 }
 

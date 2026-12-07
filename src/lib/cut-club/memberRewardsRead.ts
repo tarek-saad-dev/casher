@@ -107,7 +107,7 @@ export async function loadMemberRewardCatalog(token:unknown):Promise<CutClubCata
           const eligible=await readStageRewardEligibility(db,owner,token);
           if(eligible)return {balance:eligible.balance,purchaseEnabled:true,items:items.map(item=>({...item,
             canAfford:eligible.balance>=item.priceCoins,
-            purchaseAvailable:eligible.eligibleIds.includes(item.id)&&item.serviceMappingReady&&item.stockState==='available'&&
+            purchaseAvailable:eligible.eligibleItems.some(ready=>ready.id===item.id&&ready.priceCoins===item.priceCoins)&&item.serviceMappingReady&&item.stockState==='available'&&
               item.priceCoins>0&&eligible.balance>=item.priceCoins,
           }))};
         }
