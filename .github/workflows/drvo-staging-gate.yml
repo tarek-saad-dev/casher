@@ -138,6 +138,10 @@ jobs:
           set -euo pipefail
           npx tsx scripts/drvo/staging-gate-preflight.ts identity
 
+      - name: CUT CLUB read-only migration identity reconciliation
+        if: github.event.pull_request.head.ref == 'integration/cut-club-v1-20261207' || (github.event_name == 'workflow_dispatch' && github.ref_name == 'integration/cut-club-v1-20261207')
+        run: npx tsx scripts/drvo/staging-gate-preflight.ts cut-club-ledger
+
       - name: Apply DRVO migrations to staging only
         run: npm run drvo:migrate -- --expected-database=last132_agent
 

@@ -144,6 +144,55 @@ export async function readOrPrepareStageRewardIntent(
   const result=await manageStageRewardIntent(pool,owner,token,consent?{kind:'prepare',consent}:{kind:'read'});
   return result&&'requestKey' in result?result:null;
 }
+async function findLockedPublishedItem(transaction:sql.Transaction,owner:RewardOwner,itemId:number): Promise<(RewardItemForPurchase & {stockQuantity:number}) | null> {
+            // Only service entitlements owner-approved for CUT Salon. No
+            // production ServiceID seeding, hidden branch mapping or guessing.
+            const r=await new sql.Request(transaction)
+              .input('itemId',sql.Int,itemId)
+              .input('tenantId',sql.UniqueIdentifier,owner.tenantId)
+              .query(`
+                SELECT TOP (2) si.ItemID,si.PriceCoins,si.IsActive,
+                  si.UnlimitedStock,si.StockQuantity,si.ExpiresAfterDays,
+                  CASE WHEN si.MinTierID IS NULL THEN 1 ELSE requiredTier.SortOrder END AS RequiredTierRank
+                FROM dbo.TblLoyaltyStoreItem si WITH (UPDLOCK,HOLDLOCK)
+                INNER JOIN dbo.TblPro p ON p.ProID=si.ServiceID
+                  AND p.TenantId=@tenantId AND p.isDeleted=0
+                LEFT JOIN dbo.TblLoyaltyTier requiredTier
+                  ON requiredTier.TierID=si.MinTierID AND requiredTier.IsActive=1
+                WHERE si.ItemID=@itemId AND si.ItemID IN (15,16,17,18)
+                  AND si.SalonID IS NULL AND si.IsActive=1
+                  AND si.ItemType='FREE_SERVICE'
+                  AND si.ServiceID=(CASE si.ItemID
+                    WHEN 15 THEN 39 WHEN 16 THEN 22
+                    WHEN 17 THEN 11 WHEN 18 THEN 9 END)
+              `);
+            if(r.recordset.length!==1)return null;
+            const x=r.recordset[0];
+            if(x.RequiredTierRank===null||x.RequiredTierRank===undefined)return null;
+            return {itemId:x.ItemID,priceCoins:Number(x.PriceCoins),
+              isActive:x.IsActive===true,requiresTierRank:Number(x.RequiredTierRank),
+              unlimitedStock:x.UnlimitedStock===true,expiresAfterDays:x.ExpiresAfterDays,stockQuantity:Number(x.StockQuantity??0)};
+          }
+
+async function findLockedMemberBalance(transaction:sql.Transaction,owner:RewardOwner): Promise<MemberBalanceForPurchase | null> {
+            const r=await new sql.Request(transaction)
+              .input('tenantId',sql.UniqueIdentifier,owner.tenantId)
+              .input('clientId',sql.Int,owner.customerId)
+              .query(`
+                SELECT TOP (2) l.ClientLoyaltyID,l.PointsBalance,
+                  tier.SortOrder AS TierRank
+                FROM dbo.TblClient c WITH (UPDLOCK,HOLDLOCK)
+                JOIN dbo.TblClientLoyalty l WITH (UPDLOCK,HOLDLOCK)
+                  ON l.ClientID=c.ClientID AND l.IsActive=1
+                JOIN dbo.TblLoyaltyTier tier ON tier.TierID=l.TierID AND tier.IsActive=1
+                WHERE c.ClientID=@clientId AND c.TenantId=@tenantId
+              `);
+            if(r.recordset.length!==1)return null;
+            const x=r.recordset[0];
+            return {clientLoyaltyId:x.ClientLoyaltyID,
+              balanceCoins:Number(x.PointsBalance),tierRank:Number(x.TierRank)};
+          }
+
 export async function manageStageRewardIntent(
   pool:sql.ConnectionPool,owner:StageRewardIntentOwner,token:unknown,operation:StageRewardIntentOperation,
 ):Promise<StageRewardIntentResult|null>{
@@ -201,6 +250,18 @@ export async function manageStageRewardIntent(
     `);
     let rows=(await read()).recordset;
     if(rows.length===0&&consent){
+      // Validate against the SAME locked catalog/balance source as settlement.
+      // This is consent only; no stock or Coins reservation takes place.
+      const item=await findLockedPublishedItem(tx,owner,consent.itemId);
+      const balance=await findLockedMemberBalance(tx,owner);
+      if(!item||!balance||!item.isActive||item.priceCoins!==consent.expectedCoins||
+         !Number.isSafeInteger(item.requiresTierRank)||item.requiresTierRank<1||
+         !Number.isSafeInteger(balance.tierRank)||balance.tierRank<item.requiresTierRank||
+         !Number.isSafeInteger(balance.clientLoyaltyId)||balance.clientLoyaltyId<1||
+         !Number.isFinite(balance.balanceCoins)||balance.balanceCoins<item.priceCoins||
+         (!item.unlimitedStock&&(!Number.isSafeInteger(item.stockQuantity)||item.stockQuantity<1))){
+        await tx.rollback();return null;
+      }
       // Server-issued key, short explicit-consent window, never automatically executed.
       const now=await scoped().input('branch',sql.Int,owner.branchId)
         .input('key',sql.VarChar(64),randomUUID()).input('item',sql.Int,consent.itemId)
@@ -389,53 +450,9 @@ export function createStageSqlRewardPurchasePort(pool: sql.ConnectionPool): Rewa
             };
           },
 
-          async findPublishedItem(owner, itemId): Promise<RewardItemForPurchase | null> {
-            // Only service entitlements owner-approved for CUT Salon. No
-            // production ServiceID seeding, hidden branch mapping or guessing.
-            const r=await new sql.Request(transaction)
-              .input('itemId',sql.Int,itemId)
-              .input('tenantId',sql.UniqueIdentifier,owner.tenantId)
-              .query(`
-                SELECT TOP (2) si.ItemID,si.PriceCoins,si.IsActive,
-                  si.UnlimitedStock,si.ExpiresAfterDays,
-                  COALESCE(requiredTier.SortOrder,1) AS RequiredTierRank
-                FROM dbo.TblLoyaltyStoreItem si WITH (UPDLOCK,HOLDLOCK)
-                INNER JOIN dbo.TblPro p ON p.ProID=si.ServiceID
-                  AND p.TenantId=@tenantId AND p.isDeleted=0
-                LEFT JOIN dbo.TblLoyaltyTier requiredTier
-                  ON requiredTier.TierID=si.MinTierID AND requiredTier.IsActive=1
-                WHERE si.ItemID=@itemId AND si.ItemID IN (15,16,17,18)
-                  AND si.SalonID IS NULL AND si.IsActive=1
-                  AND si.ItemType='FREE_SERVICE'
-                  AND si.ServiceID=(CASE si.ItemID
-                    WHEN 15 THEN 39 WHEN 16 THEN 22
-                    WHEN 17 THEN 11 WHEN 18 THEN 9 END)
-              `);
-            if(r.recordset.length!==1)return null;
-            const x=r.recordset[0];
-            return {itemId:x.ItemID,priceCoins:Number(x.PriceCoins),
-              isActive:x.IsActive===true,requiresTierRank:Number(x.RequiredTierRank),
-              unlimitedStock:x.UnlimitedStock===true,expiresAfterDays:x.ExpiresAfterDays};
-          },
+          findPublishedItem:(owner,itemId)=>findLockedPublishedItem(transaction,owner,itemId),
 
-          async lockMemberBalance(owner): Promise<MemberBalanceForPurchase | null> {
-            const r=await new sql.Request(transaction)
-              .input('tenantId',sql.UniqueIdentifier,owner.tenantId)
-              .input('clientId',sql.Int,owner.customerId)
-              .query(`
-                SELECT TOP (2) l.ClientLoyaltyID,l.PointsBalance,
-                  tier.SortOrder AS TierRank
-                FROM dbo.TblClient c WITH (UPDLOCK,HOLDLOCK)
-                JOIN dbo.TblClientLoyalty l WITH (UPDLOCK,HOLDLOCK)
-                  ON l.ClientID=c.ClientID AND l.IsActive=1
-                JOIN dbo.TblLoyaltyTier tier ON tier.TierID=l.TierID AND tier.IsActive=1
-                WHERE c.ClientID=@clientId AND c.TenantId=@tenantId
-              `);
-            if(r.recordset.length!==1)return null;
-            const x=r.recordset[0];
-            return {clientLoyaltyId:x.ClientLoyaltyID,
-              balanceCoins:Number(x.PointsBalance),tierRank:Number(x.TierRank)};
-          },
+          lockMemberBalance:owner=>findLockedMemberBalance(transaction,owner),
 
           async reserveOneStock(owner, itemId) {
             const r = await new sql.Request(transaction)

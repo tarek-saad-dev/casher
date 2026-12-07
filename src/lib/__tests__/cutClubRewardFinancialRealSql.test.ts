@@ -124,6 +124,21 @@ describe.skipIf(!enabled)('CUT CLUB staged reward financial settlement in dispos
     expect(await readRecentStageRewardPurchases(pool,scope,token,key)).toBeNull();
     expect(await financial()).toEqual({Coins:300,Stock:0,Vouchers:1,Movements:1,Commands:1});
   });
+  it('rejects invalid initial consent price, unavailable stock and insufficient balance before creating intent',async()=>{
+    const scope={tenantId:tenant,customerId:7,branchId:1,accountId:'11111111-1111-4111-8111-111111111111'};
+    const token='A'.repeat(43),consent={itemId:15,expectedCoins:200};
+    expect(await readOrPrepareStageRewardIntent(pool,scope,token,{...consent,expectedCoins:201})).toBeNull();
+    expect(await manageStageRewardIntent(pool,scope,token,{kind:'read'})).toEqual({status:'NONE'});
+    await pool.request().query("UPDATE dbo.TblLoyaltyStoreItem SET StockQuantity=0 WHERE ItemID=15");
+    expect(await readOrPrepareStageRewardIntent(pool,scope,token,consent)).toBeNull();
+    await pool.request().query("UPDATE dbo.TblLoyaltyStoreItem SET StockQuantity=1,PriceCoins=501 WHERE ItemID=15");
+    expect(await readOrPrepareStageRewardIntent(pool,scope,token,{...consent,expectedCoins:501})).toBeNull();
+    await pool.request().query("UPDATE dbo.TblLoyaltyStoreItem SET PriceCoins=200 WHERE ItemID=15");
+    expect(await manageStageRewardIntent(pool,scope,token,{kind:'read'})).toEqual({status:'NONE'});
+    expect(await financial()).toEqual({Coins:500,Stock:1,Vouchers:0,Movements:0,Commands:0});
+    expect(await readOrPrepareStageRewardIntent(pool,scope,token,consent)).toMatchObject({status:'PENDING',expectedCoins:200});
+    expect(await financial()).toEqual({Coins:500,Stock:1,Vouchers:0,Movements:0,Commands:0});
+  });
   it('durable server intent survives reload, concurrent prepare and expiry; no second debit or account leak',async()=>{
     const scope={tenantId:tenant,customerId:7,branchId:1,accountId:'11111111-1111-4111-8111-111111111111'};
     const token='A'.repeat(43),consent={itemId:15,expectedCoins:200};

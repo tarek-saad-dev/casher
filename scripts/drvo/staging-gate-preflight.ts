@@ -4,7 +4,7 @@
  * The workflow owns the SSH tunnel. This code never reads production env files.
  * Never use prod credentials; refuses any DB/login other than last132_agent/drvo_agent.
  *
- * Usage: npx tsx scripts/drvo/staging-gate-preflight.ts identity|migration9|cleanup
+ * Usage: npx tsx scripts/drvo/staging-gate-preflight.ts identity|migration9|cleanup|cut-club-ledger
  */
 import sql from 'mssql';
 
@@ -12,8 +12,8 @@ const DB_NAME = 'last132_agent';
 const DB_LOGIN = 'drvo_agent';
 const MIGRATION_9_SHA = 'a711f08b6e4ff2954611145120ed6d26634e55d0c67a9ecbc35bc3b792f96427';
 
-type Action = 'identity' | 'migration9' | 'cleanup';
-const accepted = ['identity', 'migration9', 'cleanup'] as const;
+type Action = 'identity' | 'migration9' | 'cleanup' | 'cut-club-ledger';
+const accepted = ['identity', 'migration9', 'cleanup', 'cut-club-ledger'] as const;
 
 async function main(): Promise<void> {
   const action = process.argv[2] as Action;
@@ -41,6 +41,33 @@ async function main(): Promise<void> {
     }
     console.log('DB identity:', row.db, '/', row.login);
     if (action === 'identity') return;
+
+    if (action === 'cut-club-ledger') {
+      // Read only. No schema, customer, balance, credentials or transaction data.
+      const ledger=await pool.request().query(`SELECT MigrationId,MigrationKey,Checksum,AppCommitSha
+        FROM dbo.DrvoSchemaMigration WHERE MigrationId>=23 ORDER BY MigrationId`);
+      for(const row of ledger.recordset){
+        if(!Number.isSafeInteger(Number(row.MigrationId))||!/^[a-z0-9-]{1,150}$/.test(String(row.MigrationKey))||
+           !/^[a-f0-9]{64}$/i.test(String(row.Checksum))||
+           (row.AppCommitSha!==null&&!/^[a-f0-9]{7,64}$/i.test(String(row.AppCommitSha))))
+          throw Error('Unexpected migration ledger format; operator review required');
+        console.log('MIGRATION_LEDGER',JSON.stringify(row));
+      }
+      const schema=await pool.request().query(`SELECT
+        CASE WHEN OBJECT_ID(N'dbo.PartnerOverrideMonth',N'U') IS NOT NULL
+          AND OBJECT_ID(N'dbo.PartnerOverrideAudit',N'U') IS NOT NULL
+          AND OBJECT_ID(N'dbo.PartnerOverrideCutover',N'U') IS NOT NULL THEN 1 ELSE 0 END AS PartnerTables,
+        CASE WHEN COL_LENGTH(N'dbo.CutClubMemberAccount',N'AccessStatus') IS NOT NULL
+          AND OBJECT_ID(N'dbo.CutClubMemberAccessAudit',N'U') IS NOT NULL THEN 1 ELSE 0 END AS ModerationSchema,
+        CASE WHEN OBJECT_ID(N'dbo.CutClubRewardCommand',N'U') IS NOT NULL
+          AND COL_LENGTH(N'dbo.CutClubRewardCommand',N'PurchaseAccountId') IS NOT NULL
+          AND OBJECT_ID(N'dbo.CutClubRewardIntent',N'U') IS NOT NULL THEN 1 ELSE 0 END AS RewardPurchaseSchema,
+        CASE WHEN OBJECT_ID(N'dbo.CutClubVoucherInvoiceClaim',N'U') IS NOT NULL THEN 1 ELSE 0 END AS VoucherClaimSchema`);
+      console.log('STAGING_SCHEMA_READINESS',JSON.stringify(schema.recordset[0]));
+      // Deliberate stop until exact live identities/checksums are reconciled.
+      // Never auto-renumber an applied migration or guess from the branch name.
+      throw Error('CUT_CLUB_MIGRATION_RECONCILIATION_REQUIRED: read-only ledger evidence collected; no migration applied');
+    }
 
     if (action === 'migration9') {
       const r = await pool.request().query(
