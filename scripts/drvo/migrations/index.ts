@@ -28,6 +28,7 @@ import { customerEducationOccupationProfileMigration } from './025-customer-educ
 import { cutOfferOperationsMigration } from './029-cut-offer-operations';
 import { cutEducationCatalogMigration } from './028-cut-education-catalog';
 import { cutOfferCampaignMigration } from './027-cut-offer-campaign';
+import { referralProgramDraftsMigration } from './033-referral-program-drafts';
 import { posSaleInvoiceHistoryMigration } from './031-pos-sale-invoice-history';
 import { drvoModuleRequiredMigrationsFromManifest } from '../../../src/platform/drvo/moduleManifest';
 
@@ -63,6 +64,7 @@ export const DRVO_MIGRATIONS: DrvoMigrationDefinition[] = [
   cutEducationCatalogMigration,
   cutOfferOperationsMigration,
   posSaleInvoiceHistoryMigration,
+  referralProgramDraftsMigration,
 ];
 
 export function assertDrvoMigrationManifestValid(): void {
@@ -98,15 +100,15 @@ export function assertDrvoMigrationManifestValid(): void {
       }
     }
   }
-  // ID 30 belongs to the separately released CUT CLUB member moderation track.
-  // Reserve it until that track is integrated; never reuse its ledger identity.
-  const reservedMigrationIds = new Set([30]);
+  // Integrated candidate #515 reserves 030 (partner overrides) and 032 (moderation).
+  // Do not reuse these identities on the narrower referral branch.
+  const reservedMigrationIds = new Set([30, 32]);
   let expected = 1;
   for (let i = 0; i < DRVO_MIGRATIONS.length; i++) {
     const actual = DRVO_MIGRATIONS[i]!.migrationId;
     while (expected < actual && reservedMigrationIds.has(expected)) expected++;
     if (actual !== expected) {
-      throw new Error(`DRVO migration ids must be contiguous except reserved ID 30 (gap at index ${i})`);
+      throw new Error(`DRVO migration ids must be contiguous except reserved IDs 30 and 32 (gap at index ${i})`);
     }
     expected++;
   }

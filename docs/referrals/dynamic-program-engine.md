@@ -27,6 +27,16 @@ until tenant-owned lookup APIs exist. UTC inputs and business-month timezone
 are explicit. UI regression tests cover tier changes, eligibility, presets,
 invalid rules and no HTTP calls.
 
+## Phase 3: draft persistence (backend only)
+Migration 033 adds one tenant-scoped append-only revision table; 030 and 032
+remain reserved for integrated candidate #515. Admin-only GET/POST under
+REFERRAL_PROGRAM_DRAFTS_ENABLED (default off) provide bounded listing and
+optimistic versioned save. The server rejects caller-supplied tenant, actor,
+published state, malformed rules and stale writes. Draft rules cannot be
+selected by live checkout. Scope IDs are draft input only, not authoritative
+eligibility. No publish endpoint or live UI binding yet; isolated SQL and API
+acceptance must pass before any release. Existing migrations are immutable.
+
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;
    preserve released 023/024/031 bytes. Use additive tenant-scoped versioned
