@@ -72,6 +72,8 @@ async function main(): Promise<void> {
   const {disposableReferralQuote}=await import('../../src/lib/referrals/programSaleFixtureTransaction');
   const {permanentReferralPreset}=await import('../../src/lib/referrals/programRules');
   const {priceReferralAtBasisPoints}=await import('../../src/lib/referrals/referralCheckoutPolicy');
+  const {priceReferralCredit}=await import('../../src/lib/referrals/programCreditPricing');
+  const {readRollbackReferralCredit,restoreRollbackReferralCredit}=await import('../../src/lib/referrals/programCreditFixtureLedger');
   const { deleteSale } = await import('../../src/apps/pos/public');
 
   const db = await getPool();
@@ -189,9 +191,9 @@ async function main(): Promise<void> {
 
     type SaleSpec = { clientId: number; writer: 'legacy' | 'extracted';
       discount: 'none' | 'first' | 'reward'; code?: string; voucherId?: number;
-      split?: boolean;dynamicQuote?:ReturnType<typeof disposableReferralQuote>;voucherBps?:number };
+      split?: boolean;dynamicQuote?:ReturnType<typeof disposableReferralQuote>;voucherBps?:number;creditMinor?:number };
     async function paidSale(spec: SaleSpec) {
-      const computed = spec.voucherBps!==undefined?priceReferralAtBasisPoints([{sPrice:price,qty:1,bonus:0}],{},spec.voucherBps):spec.dynamicQuote?priceReferralAtBasisPoints([{sPrice:price,qty:1,bonus:0}],{},spec.dynamicQuote.friendDiscountBps):pricing(spec.discount);
+      const computed = spec.creditMinor!==undefined?priceReferralCredit([{sPrice:price,qty:1,bonus:0}],{},spec.creditMinor):spec.voucherBps!==undefined?priceReferralAtBasisPoints([{sPrice:price,qty:1,bonus:0}],{},spec.voucherBps):spec.dynamicQuote?priceReferralAtBasisPoints([{sPrice:price,qty:1,bonus:0}],{},spec.dynamicQuote.friendDiscountBps):pricing(spec.discount);
       const amount = computed.grandTotal;
       const half = Math.round((amount / 2) * 100) / 100;
       const paymentAllocations = spec.split
@@ -204,7 +206,7 @@ async function main(): Promise<void> {
           dis: 0, disVal: 0, notes: marker }],
         paymentAllocations, referralCode: spec.code ?? null,
         referralVoucherId: spec.voucherId ?? null,
-        ...(spec.dynamicQuote?{dynamicReferralQuote:spec.dynamicQuote}:spec.voucherBps!==undefined?{dynamicReferralQuote:{kind:'VOUCHER_REDEMPTION',discountBps:spec.voucherBps}}:{}),
+        ...(spec.creditMinor!==undefined?{dynamicReferralQuote:{kind:'CREDIT_REDEMPTION',amountMinor:spec.creditMinor}}:spec.dynamicQuote?{dynamicReferralQuote:spec.dynamicQuote}:spec.voucherBps!==undefined?{dynamicReferralQuote:{kind:'VOUCHER_REDEMPTION',discountBps:spec.voucherBps}}:{}),
       };
       const rawRequestId = randomUUID();
       const intent = createSaleIdempotencyIntent({
@@ -409,6 +411,40 @@ async function main(): Promise<void> {
       check(returned?.Status==='ACTIVE'&&returned.UsedInvID==null&&Number(returned.DiscountPercent)===25,
         writer+' restores same 25% voucher after redemption refund');
     }
+    // Keep the previous voucher rules immutable; pause before a distinct monthly credit program.
+    const creditProgram=randomUUID();
+    const creditRules={...dynamicRules,reward:{kind:'MONTHLY_TIERS',unit:'CREDIT_MINOR',tiers:[{count:1,total:2000},{count:2,total:4500},{count:3,total:7500}]}};
+    await new sql.Request(localTx).input('tenant',sql.UniqueIdentifier,tenantId).input('prior',sql.UniqueIdentifier,dynamicProgram)
+      .input('program',sql.UniqueIdentifier,creditProgram).input('actor',sql.Int,userId).input('rules',sql.NVarChar(sql.MAX),JSON.stringify(creditRules)).query(`
+      INSERT dbo.ReferralProgramLifecycleEvent(TenantId,ProgramId,Revision,ProgramVersion,Action,State,ActorUserId)
+       VALUES(@tenant,@prior,2,1,N'PAUSE',N'PAUSED',@actor);
+      INSERT dbo.ReferralProgramDraftVersion(TenantId,ProgramId,Version,Name,RulesJson,CreatedByUserId)
+       VALUES(@tenant,@program,1,N'CUT248 rollback monthly credit',@rules,@actor);
+      INSERT dbo.ReferralProgramLifecycleEvent(TenantId,ProgramId,Revision,ProgramVersion,Action,State,ActorUserId)
+       VALUES(@tenant,@program,1,1,N'APPROVE',N'APPROVED',@actor);`);
+    const balance=()=>readRollbackReferralCredit(localTx,{tenantId,clientId:referrer});
+    for(const [index,expectedTotal] of [2000,4500,7500].entries()){
+      const invitee=await newTestClient('credit-'+index);
+      const selected=await readReferralProgramSelection(localTx,{tenantId,clientId:invitee,branchId,code,lines:[{proId,sPrice:price,qty:1,bonus:0}]});
+      check(selected.kind==='MATCH'&&selected.programId===creditProgram,'monthly credit program selected');
+      const inv=await paidSale({clientId:invitee,writer:index%2?'extracted':'legacy',discount:'first',code,dynamicQuote:disposableReferralQuote(selected)});
+      const earned=await balance();
+      check(earned.earnedMinor===expectedTotal&&earned.availableMinor===expectedTotal&&earned.spentMinor===0,'exact cumulative credit '+expectedTotal);
+      await fullRefund(inv);
+      check((await balance()).earnedMinor===expectedTotal,'source refund preserves gross credit in rollback policy test');
+    }
+    const spendMinor=Math.min(3000,Math.round(price*100)-1);
+    check(spendMinor>0,'catalog price supports positive credit discount and payment');
+    for(const writer of ['legacy','extracted'] as const){
+      const inv=await paidSale({clientId:referrer,writer,discount:'none',creditMinor:spendMinor,split:writer==='extracted'&&splitReady});
+      const used=await balance();
+      check(used.earnedMinor===7500&&used.spentMinor===spendMinor&&used.availableMinor===7500-spendMinor,writer+' exact credit debit');
+      // Staging-only restore before the existing full refund/delete core; not an HTTP audited refund.
+      await restoreRollbackReferralCredit(localTx,{tenantId,clientId:referrer,invoiceId:inv,actorUserId:userId});
+      await fullRefund(inv);
+      const returned=await balance();
+      check(returned.earnedMinor===7500&&returned.spentMinor===0&&returned.availableMinor===7500,writer+' exact credit restoration');
+    }
     await fullRefund(source);
 
     await localTx.rollback();
@@ -442,6 +478,12 @@ async function main(): Promise<void> {
       (SELECT COUNT(*) FROM dbo.ReferralProgramLifecycleEvent WHERE TenantId=@tenant AND ProgramId=@program) lifecycle,
       (SELECT COUNT(*) FROM dbo.ReferralProgramAllocation WHERE TenantId=@tenant AND ProgramId=@program) allocations;`);
     check(Object.values(dynamicResidual.recordset[0]).every(x=>Number(x)===0),'dynamic program and allocation fully rolled back');
+    const creditResidual=await db.request().input('tenant',sql.UniqueIdentifier,tenantId).input('program',sql.UniqueIdentifier,creditProgram).input('owner',sql.Int,referrer).query(`SELECT
+      (SELECT COUNT(*) FROM dbo.ReferralProgramDraftVersion WHERE TenantId=@tenant AND ProgramId=@program) drafts,
+      (SELECT COUNT(*) FROM dbo.ReferralProgramLifecycleEvent WHERE TenantId=@tenant AND ProgramId=@program) lifecycle,
+      (SELECT COUNT(*) FROM dbo.ReferralProgramAllocation WHERE TenantId=@tenant AND ProgramId=@program) allocations,
+      (SELECT COUNT(*) FROM dbo.ReferralProgramCreditSpend WHERE TenantId=@tenant AND ClientID=@owner) spends;`);
+    check(Object.values(creditResidual.recordset[0]).every(x=>Number(x)===0),'monthly credit program and spends fully rolled back');
     for (const invId of writtenInvIds) {
       const result = await db.request()
         .input('invId', sql.Int, invId)

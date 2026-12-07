@@ -267,6 +267,20 @@ regression covers shared preparation/finalization and forged totals. HTTP sales
 still reject dynamic quotes; member wallet and live spend remain unintegrated.
 No new migration/dependency. New exact-head CI/staging results required.
 
+## Phase 23: rollback-only EGP credit on both actual writers
+Exact 1aa7eb6 CI and isolated SQL passed; full staging was running. Extend
+only the enrolled staging bridge to CREDIT_MINOR earnings and fixed-discount
+spend. Reuse existing credit aggregate, price, paid-invoice reconciliation and
+restoration logic. No new payment method or cash payout. Both writers check
+owner, available credit, exact payment and paid invoice/branch before spend.
+The existing rollback runner exercises monthly 20/45/75 earnings across three
+paid referrals, source refund preservation (provisional credit policy), spending
+and restoration before the existing actual refund/delete core, plus residual
+checks. A small catalog price may cap the test spend below 30 EGP to preserve
+positive payment. Audited HTTP refund snapshot and credit invoice mutation
+protection, coins and production concurrency/release remain unresolved; no
+live dynamic checkout, new schema, dependency, merge or activation.
+
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;
    preserve released 023/024/031 bytes. Use additive tenant-scoped versioned

@@ -34,7 +34,7 @@ export async function recordDisposableReferralAllocation(tx:Transaction,input:Al
 }
 export async function recordRollbackWriterReferralAllocation(tx:Transaction,input:AllocationInput&{binding:AllocationBinding}){
  await assertRollbackReferralWriterTransaction(tx);
- if(input.binding.unit!=='VOUCHER_BPS')fail('ALLOCATION_UNSUPPORTED_SCOPE');
+ if(!['VOUCHER_BPS','CREDIT_MINOR'].includes(input.binding.unit))fail('ALLOCATION_UNSUPPORTED_SCOPE');
  return recordAllocation(tx,input,true);
 }
 async function recordAllocation(tx:Transaction,input:AllocationInput,rollbackWriter:boolean){
@@ -57,7 +57,7 @@ async function recordAllocation(tx:Transaction,input:AllocationInput,rollbackWri
   if(String(old.ProgramId).toLowerCase()!==programId)fail('ALLOCATION_CONFLICT');
   const voucherId=old.VoucherID==null?null:integer(old.VoucherID);
   if(old.RewardUnit==='VOUCHER_BPS'?(voucherId===null||voucherId<1||Math.round(Number(old.DiscountPercent)*100)!==integer(old.AwardUnits)):voucherId!==null)fail('ALLOCATION_VOUCHER_MISMATCH');
-  if(rollbackWriter&&old.RewardUnit!=='VOUCHER_BPS')fail('ALLOCATION_UNSUPPORTED_SCOPE');
+  if(rollbackWriter&&!['VOUCHER_BPS','CREDIT_MINOR'].includes(String(old.RewardUnit)))fail('ALLOCATION_UNSUPPORTED_SCOPE');
   const coinLedgerId=old.RewardUnit==='COINS'?await postDisposableReferralCoins(tx,{tenantId,claimId:input.claimId,replay:true}):null;
   return {replayed:true,programVersion:integer(old.ProgramVersion),invoiceId:integer(old.InvoiceID),
    unit:String(old.RewardUnit),awardUnits:integer(old.AwardUnits),monthKey:String(old.MonthKey),voucherId,coinLedgerId};
@@ -74,7 +74,7 @@ async function recordAllocation(tx:Transaction,input:AllocationInput,rollbackWri
  const program:ReferralProgramVersion={...draft.rules,tenantId,programId,version,enabled:true};
  // Fixture supports only first-visit claims and no segment targeting. Never
  // fabricate segment facts or use this path for reactivation.
- if(rollbackWriter&&program.reward.unit!=='VOUCHER_BPS')fail('ALLOCATION_UNSUPPORTED_SCOPE');
+ if(rollbackWriter&&!['VOUCHER_BPS','CREDIT_MINOR'].includes(program.reward.unit))fail('ALLOCATION_UNSUPPORTED_SCOPE');
  if(program.inviteeAudience!=='NEW'||(!input.binding&&(program.referrerSegments.length||program.inviteeSegments.length)))fail('ALLOCATION_UNSUPPORTED_SCOPE');
  if(input.binding&&(input.binding.version!==version||input.binding.lifecycleRevision!==integer(v.Revision)))fail('ALLOCATION_SELECTION_CHANGED');
  const claim=await new sql.Request(tx).input('tenant',sql.UniqueIdentifier,tenantId).input('claim',sql.BigInt,input.claimId).query(`

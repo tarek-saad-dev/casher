@@ -1,15 +1,17 @@
 import fs from 'node:fs';
 import {describe,it,expect,vi,beforeEach} from 'vitest';
-const mock=vi.hoisted(()=>({prepare:vi.fn(),finalize:vi.fn(),query:vi.fn(),guard:vi.fn(),voucherPrepare:vi.fn(),voucherFinalize:vi.fn()}));
+const mock=vi.hoisted(()=>({prepare:vi.fn(),finalize:vi.fn(),query:vi.fn(),guard:vi.fn(),voucherPrepare:vi.fn(),voucherFinalize:vi.fn(),creditPrepare:vi.fn(),creditFinalize:vi.fn()}));
 vi.mock('server-only',()=>({}));
 vi.mock('./programWriterRollbackGuard',()=>({assertRollbackReferralWriterTransaction:mock.guard}));
 vi.mock('./programWriterRollbackTransaction',()=>({prepareRollbackWriterReferral:vi.fn(),finalizeRollbackWriterReferral:vi.fn()}));
+vi.mock('./programCreditFixtureLedger',()=>({prepareRollbackReferralCredit:mock.creditPrepare,finalizeRollbackReferralCredit:mock.creditFinalize}));
 vi.mock('./programVoucherFixtureRedemption',()=>({prepareRollbackProgramVoucher:mock.voucherPrepare,finalizeRollbackProgramVoucher:mock.voucherFinalize}));
 vi.mock('./referralSaleTransaction.service',()=>({prepareReferralSaleTransaction:mock.prepare,finalizeReferralSaleTransaction:mock.finalize}));
 vi.mock('@/lib/db',()=>({sql:{UniqueIdentifier:'uuid',Int:'int',Request:class{
   input(){return this;} query(q:string){return mock.query(q);}
 }}}));
 import {preparePosReferral,finalizePosReferral} from './posReferralTransaction';
+import {priceReferralCredit} from './programCreditPricing';
 import {priceFirstVisitReferral,priceReferralAtBasisPoints} from './referralCheckoutPolicy';
 const tx={} as import('mssql').Transaction;
 const line={proId:9,sPrice:200,qty:1,bonus:0,dis:0,disVal:0};
@@ -37,6 +39,23 @@ describe('shared POS referral transaction',()=>{
     expect(mock.voucherFinalize).toHaveBeenCalledWith(tx,reservation,invoice);
     expect(mock.finalize).toHaveBeenCalledWith(tx,{tenantId:'tenant',clientId:7,reservation:null},invoice);
     await expect(preparePosReferral(tx,{...v,computed:input.computed})).rejects.toMatchObject({code:'REFERRAL_DISCOUNT_CONFLICT'});
+  });
+  it('treats credit as discount and finalizes only against exact collected cash',async()=>{
+    mock.guard.mockResolvedValue(undefined);
+    mock.prepare.mockResolvedValue({tenantId:'tenant',clientId:7,reservation:null});
+    const pricing=priceReferralCredit([line],{},3000);
+    const reservation={tenantId:'tenant',clientId:7,branchId:1,amountMinor:3000,grandTotalMinor:17000,lines:[line]};
+    mock.creditPrepare.mockResolvedValue({reservation,pricing});
+    const quote={kind:'CREDIT_REDEMPTION',amountMinor:3000};
+    const v={...input,referralCode:null,branchId:1,dynamicReferralQuote:quote,computed:pricing,activeAllocations:[{paymentMethodId:1,amount:170}]};
+    const prep=await preparePosReferral(tx,v);
+    expect(mock.creditPrepare).toHaveBeenCalledWith(tx,expect.objectContaining({tenantId:'tenant',clientId:7,branchId:1}),quote);
+    const invoice={invID:98,invType:'مبيعات',expectedGrandTotal:170};
+    await finalizePosReferral(tx,prep,invoice);
+    expect(mock.creditFinalize).toHaveBeenCalledWith(tx,reservation,invoice);
+    expect(mock.finalize).toHaveBeenCalledWith(tx,{tenantId:'tenant',clientId:7,reservation:null},invoice);
+    await expect(preparePosReferral(tx,{...v,activeAllocations:[{paymentMethodId:1,amount:200}]})).rejects.toMatchObject({code:'REFERRAL_DISCOUNT_CONFLICT'});
+    await expect(preparePosReferral(tx,{...v,decemberClaim:{}})).rejects.toMatchObject({code:'REFERRAL_DISCOUNT_CONFLICT'});
   });
   it('rejects December stacking before touching the ledger',async()=>{
     await expect(preparePosReferral(tx,{...input,decemberClaim:{}})).rejects.toMatchObject({code:'REFERRAL_DISCOUNT_CONFLICT'});

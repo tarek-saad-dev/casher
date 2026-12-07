@@ -2,12 +2,16 @@ import 'server-only';
 import type {Transaction} from 'mssql';
 import {sql} from '@/lib/db';
 import {assertDisposableReferralTransaction} from './programAllocationFixtureGuard';
+import {assertRollbackReferralWriterTransaction} from './programWriterRollbackGuard';
 import {parseProgramId} from './programLifecycle';
 import {DraftError} from './programDraftContract';
 import {assertReferralCheckoutCatalogPrices} from './referralCatalogPriceGuard';
 import {priceReferralCredit} from './programCreditPricing';
 
 type Line={proId:number;sPrice:number;qty:number;bonus:number;discountPercent?:number|null;discountValue?:number|null};
+type CreditInput={tenantId:string;clientId:number;amountMinor:number;lines:Line[]};
+export type RollbackCreditReservation=CreditInput&{branchId:number;grandTotalMinor:number};
+const amountValid=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=1&&v<=1000000000;
 const fail=(code:string):never=>{throw new DraftError(code,409);};
 const id=(v:number)=>Number.isSafeInteger(v)&&v>0&&v<=2147483647;
 function units(raw:unknown){
@@ -71,8 +75,13 @@ export async function spendDisposableReferralCredit(tx:Transaction,input:{tenant
  await assertReferralCheckoutCatalogPrices(tx,tenantId,input.lines);
  const expected=priceReferralCredit(input.lines,{},amountMinor);
  await persistPaidInvoice(expected);
+ return recordPaidCreditSpend(tx,{tenantId,clientId,invoiceId,amountMinor,lines:input.lines},expected);
+}
+async function recordPaidCreditSpend(tx:Transaction,input:CreditInput&{invoiceId:number},expected:ReturnType<typeof priceReferralCredit>,branchId?:number){
+ const {tenantId,clientId,invoiceId,amountMinor}=input;
+ const q=()=>new sql.Request(tx).input('tenant',sql.UniqueIdentifier,tenantId).input('client',sql.Int,clientId).input('invoice',sql.Int,invoiceId);
  const paid=await q().query(`
-  SELECT h.SubTotal,h.Dis,h.DisVal,h.GrandTotal FROM dbo.TblinvServHead h WITH(UPDLOCK,HOLDLOCK)
+  SELECT h.BranchID,h.SubTotal,h.Dis,h.DisVal,h.GrandTotal FROM dbo.TblinvServHead h WITH(UPDLOCK,HOLDLOCK)
   JOIN dbo.Location l ON l.TenantId=@tenant AND l.LegacyBranchId=h.BranchID AND l.Status=N'active'
   WHERE h.invID=@invoice AND h.invType=N'مبيعات' AND h.ClientID=@client
    AND h.GrandTotal>0 AND h.Payment>=h.GrandTotal AND ISNULL(h.PayDue,0)<=0 AND ISNULL(h.isActive,N'no')=N'no'
@@ -81,6 +90,7 @@ export async function spendDisposableReferralCredit(tx:Transaction,input:{tenant
    AND NOT EXISTS(SELECT 1 FROM dbo.TblReferralDiscountVoucher v WITH(HOLDLOCK) WHERE v.TenantId=@tenant AND v.UsedInvID=@invoice AND v.UsedInvType=N'مبيعات');`);
  const p=paid.recordset[0],minor=(x:unknown)=>Math.round(Number(x)*100);
  if(paid.recordset.length!==1)fail('CREDIT_PAID_INVOICE_REQUIRED');
+ if(branchId!==undefined&&Number(p.BranchID)!==branchId)fail('CREDIT_PRICE_MISMATCH');
  if(minor(p.SubTotal)!==minor(expected.subTotal)||minor(p.DisVal)!==amountMinor||
    minor(p.GrandTotal)!==minor(expected.grandTotal)||minor(p.Dis)!==minor(expected.headerDiscountPercent))fail('CREDIT_PRICE_MISMATCH');
  const saved=await q().input('amount',sql.BigInt,amountMinor).query(`
@@ -98,6 +108,9 @@ export async function spendDisposableReferralCredit(tx:Transaction,input:{tenant
  */
 export async function restoreDisposableReferralCredit(tx:Transaction,input:{tenantId:string;clientId:number;invoiceId:number;actorUserId:number}){
  await assertDisposableReferralTransaction(tx);
+ return restoreCredit(tx,input);
+}
+async function restoreCredit(tx:Transaction,input:{tenantId:string;clientId:number;invoiceId:number;actorUserId:number}){
  const tenantId=parseProgramId(input.tenantId),{clientId,invoiceId,actorUserId}=input;
  if(!id(clientId)||!id(invoiceId)||!id(actorUserId))fail('CREDIT_INVALID_INPUT');
  // Same owner -> spend -> invoice lock sequence as the spend operation.
@@ -134,4 +147,43 @@ export async function restoreDisposableReferralCredit(tx:Transaction,input:{tena
  if(after.earnedMinor!==before.earnedMinor||after.spentMinor!==before.spentMinor-amountMinor||
     after.availableMinor!==before.availableMinor+amountMinor)fail('CREDIT_LEDGER_INVALID');
  return {invoiceId,restoredMinor:amountMinor,availableMinor:after.availableMinor};
+}
+
+/** Enrolled rollback runner only; no live checkout or audited API consumer. */
+export async function readRollbackReferralCredit(tx:Transaction,input:{tenantId:string;clientId:number}){
+ await assertRollbackReferralWriterTransaction(tx);
+ const tenantId=parseProgramId(input.tenantId);
+ if(!id(input.clientId))fail('CREDIT_OWNER_NOT_FOUND');
+ await lockOwner(tx,tenantId,input.clientId);
+ return totals(tx,tenantId,input.clientId);
+}
+export async function prepareRollbackReferralCredit(tx:Transaction,input:Omit<CreditInput,'amountMinor'>&{branchId:number},quote:unknown){
+ await assertRollbackReferralWriterTransaction(tx);
+ const tenantId=parseProgramId(input.tenantId);
+ if(!id(input.clientId)||!id(input.branchId)||!quote||typeof quote!=='object'||Array.isArray(quote)||
+ Object.keys(quote).length!==2||!Object.prototype.hasOwnProperty.call(quote,'kind')||!Object.prototype.hasOwnProperty.call(quote,'amountMinor'))fail('CREDIT_INVALID_INPUT');
+ const q=quote as Record<string,unknown>,amountMinor=q.amountMinor;
+ if(q.kind!=='CREDIT_REDEMPTION'||!amountValid(amountMinor))return fail('CREDIT_INVALID_INPUT');
+ await lockOwner(tx,tenantId,input.clientId);
+ const balance=await totals(tx,tenantId,input.clientId);
+ if(balance.availableMinor<amountMinor)fail('CREDIT_INSUFFICIENT');
+ await assertReferralCheckoutCatalogPrices(tx,tenantId,input.lines);
+ const pricing=priceReferralCredit(input.lines,{},amountMinor);
+ const reservation:RollbackCreditReservation={...input,tenantId,amountMinor,grandTotalMinor:Math.round(pricing.grandTotal*100)};
+ return {reservation,pricing};
+}
+export async function finalizeRollbackReferralCredit(tx:Transaction,r:RollbackCreditReservation,invoice:{invID:number;invType:string;expectedGrandTotal:number}){
+ await assertRollbackReferralWriterTransaction(tx);
+ if(!id(invoice.invID)||invoice.invType!=='مبيعات'||!amountValid(r.amountMinor)||Math.round(invoice.expectedGrandTotal*100)!==r.grandTotalMinor)fail('CREDIT_PRICE_MISMATCH');
+ await lockOwner(tx,r.tenantId,r.clientId);
+ const balance=await totals(tx,r.tenantId,r.clientId);
+ if(balance.availableMinor<r.amountMinor)fail('CREDIT_INSUFFICIENT');
+ const expected=priceReferralCredit(r.lines,{},r.amountMinor);
+ if(Math.round(expected.grandTotal*100)!==r.grandTotalMinor)fail('CREDIT_PRICE_MISMATCH');
+ await recordPaidCreditSpend(tx,{...r,invoiceId:invoice.invID},expected,r.branchId);
+}
+/** Only called before actual invoice deletion in the enrolled test transaction. */
+export async function restoreRollbackReferralCredit(tx:Transaction,input:{tenantId:string;clientId:number;invoiceId:number;actorUserId:number}){
+ await assertRollbackReferralWriterTransaction(tx);
+ return restoreCredit(tx,input);
 }
