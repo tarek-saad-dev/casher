@@ -1,0 +1,49 @@
+name: Public Profiles Disposable SQL
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'db/pending-drvo-migrations/public-profiles/**'
+      - 'src/lib/publicProfiles/**'
+      - 'scripts/drvo/public-profiles-ephemeral-sql.ts'
+      - '.github/workflows/public-profiles-disposable-sql.yml'
+permissions:
+  contents: read
+concurrency:
+  group: public-profiles-sql-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  sql:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        ports:
+          - 1433:1433
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: "Disposable-Public-Profiles-CI-Only!2026"
+    env:
+      CI: "true"
+      PUBLIC_PROFILES_EPHEMERAL_SQL: "1"
+      PUBLIC_PROFILES_TEST_PASSWORD: "Disposable-Public-Profiles-CI-Only!2026"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Refuse configured business DB or environment files
+        run: |
+          set -euo pipefail
+          for f in .env .env.local .env.production .env.production.local; do
+            test ! -e "$f"
+          done
+          test -z "${DB_SERVER:-}${CLOUD_DB_SERVER:-}${DB_DATABASE:-}${CLOUD_DB_NAME:-}"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Run additive schema and shared storage against disposable SQL
+        run: npx tsx scripts/drvo/public-profiles-ephemeral-sql.ts
