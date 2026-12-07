@@ -7,7 +7,7 @@ const mocked=vi.hoisted(()=>({session:vi.fn()}));
 vi.mock('server-only',()=>({}));
 vi.mock('@/lib/cut-club/memberOtp',()=>({getCutClubSession:mocked.session}));
 import {purchaseRewardWithVerifiedSession} from '../cut-club/stagingRewardSettlement';
-import {stageRewardPoolReady,createStageSqlRewardPurchasePort,readRecentStageRewardPurchases,readOrPrepareStageRewardIntent,manageStageRewardIntent} from '../cut-club/stagingRewardSqlPort';
+import {stageRewardPoolReady,createStageSqlRewardPurchasePort,readRecentStageRewardPurchases,readOrPrepareStageRewardIntent,manageStageRewardIntent,revealStageRewardVoucher} from '../cut-club/stagingRewardSqlPort';
 
 const tenant='413d433e-f36b-1410-8820-009ec495c7e1';
 const key='BATCH_PURCHASE_2026_IDEMPOTENT_AA';
@@ -204,6 +204,28 @@ describe.skipIf(!enabled)('CUT CLUB staged reward financial settlement in dispos
     }
     expect(await manageStageRewardIntent(pool,scope,token,{kind:'read'})).toEqual({status:'NONE'});
     expect((await purchaseRewardWithVerifiedSession(request(b.requestKey,required))).ok).toBe(false);
+  });
+  it('reveals only active voucher for original verified purchasing account after acknowledgement',async()=>{
+    const scope={tenantId:tenant,customerId:7,branchId:1,accountId:'11111111-1111-4111-8111-111111111111'};
+    const token='A'.repeat(43);
+    const intent=await readOrPrepareStageRewardIntent(pool,scope,token,{itemId:15,expectedCoins:200});
+    if(!intent)throw Error('INTENT_PREPARE_FAILED');
+    const buy=await purchaseRewardWithVerifiedSession(request(intent.requestKey,{requirePreparedIntent:true}));
+    if(!buy.ok)throw Error('PURCHASE_FAILED');
+    const id=buy.receipt.inventoryId;
+    expect(await manageStageRewardIntent(pool,scope,token,{kind:'acknowledge',requestKey:intent.requestKey})).toEqual({status:'ACKNOWLEDGED'});
+    expect(await revealStageRewardVoucher(pool,scope,token,id)).toEqual({inventoryId:id,voucherCode:buy.receipt.voucherCode});
+    expect(await revealStageRewardVoucher(pool,scope,token,id+1)).toBeNull();
+    expect(await revealStageRewardVoucher(pool,scope,'B'.repeat(43),id)).toBeNull();
+    expect(await revealStageRewardVoucher(pool,{...scope,customerId:8},token,id)).toBeNull();
+    await pool.request().query("UPDATE dbo.TblClientInventory SET Status='USED'");
+    expect(await revealStageRewardVoucher(pool,scope,token,id)).toBeNull();
+    await pool.request().query("UPDATE dbo.TblClientInventory SET Status='ACTIVE',ExpiresAt=DATEADD(DAY,-1,GETDATE())");
+    expect(await revealStageRewardVoucher(pool,scope,token,id)).toBeNull();
+    await pool.request().query("UPDATE dbo.TblClientInventory SET ExpiresAt=NULL");
+    await pool.request().query("UPDATE dbo.CutClubRewardCommand SET PurchaseAccountId=NULL");
+    expect(await revealStageRewardVoucher(pool,scope,token,id)).toBeNull();
+    expect(await financial()).toEqual({Coins:300,Stock:0,Vouchers:1,Movements:1,Commands:1});
   });
   it('two parallel SQL connections and the SAME key settle exactly once',async()=>{
     const [a,b]=await Promise.all([

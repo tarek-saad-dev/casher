@@ -250,6 +250,53 @@ export async function manageStageRewardIntent(
   }catch(error){await tx.rollback().catch(()=>{});throw error;}
 }
 
+
+/** Explicit reveal only: immutable original purchasing account + current active
+ * linked owner, active unexpired inventory, exact matching committed command.
+ * Legacy rows lacking original account are never inferred/backfilled.
+ */
+export async function revealStageRewardVoucher(
+  pool:sql.ConnectionPool,owner:Pick<RewardOwner,'tenantId'|'customerId'>&{accountId:string},
+  token:unknown,inventoryId:number,
+):Promise<{inventoryId:number;voucherCode:string}|null>{
+  if(process.env.CUT_CLUB_STAGING_REWARD_PURCHASE_ENABLED!=='true'||
+     process.env.CUT_CLUB_STAGING_REWARD_INTENT_ENABLED!=='true'||
+     !intentUuid(owner.accountId)||!intentUuid(owner.tenantId)||
+     !Number.isSafeInteger(owner.customerId)||owner.customerId<1||
+     !Number.isSafeInteger(inventoryId)||inventoryId<1||inventoryId>2147483647)return null;
+  const tx=new sql.Transaction(pool);
+  await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+  try{
+    const ctx=await new sql.Request(tx).query<{DbName:string;LoginName:string;Ready:number}>(`
+      SELECT DB_NAME() DbName,SUSER_SNAME() LoginName,
+        CASE WHEN COL_LENGTH(N'dbo.CutClubRewardCommand',N'PurchaseAccountId') IS NOT NULL THEN 1 ELSE 0 END Ready
+    `);
+    const stamp=ctx.recordset[0];
+    if(ctx.recordset.length!==1||stamp.DbName!==STAGE_REWARD_DB||stamp.LoginName!==STAGE_REWARD_LOGIN||
+       stamp.Ready!==1||!await authorizeStageRewardSession(tx,owner,token,owner.accountId)){
+      await tx.rollback();return null;
+    }
+    const found=await new sql.Request(tx).input('tenant',sql.UniqueIdentifier,owner.tenantId)
+      .input('customer',sql.Int,owner.customerId).input('account',sql.UniqueIdentifier,owner.accountId)
+      .input('inventory',sql.Int,inventoryId).query<{InventoryId:number;VoucherCode:string}>(`
+        SELECT TOP(2) c.InventoryId,c.VoucherCode
+        FROM dbo.CutClubRewardCommand c WITH(HOLDLOCK)
+        JOIN dbo.TblClientInventory i WITH(HOLDLOCK)
+          ON i.InventoryID=c.InventoryId AND i.ClientID=c.CustomerId AND i.ItemID=c.ItemId
+          AND i.VoucherCode=c.VoucherCode
+        WHERE c.TenantId=@tenant AND c.CustomerId=@customer AND c.PurchaseAccountId=@account
+          AND c.InventoryId=@inventory AND i.Status=N'ACTIVE' AND i.Quantity=1
+          AND (i.ExpiresAt IS NULL OR i.ExpiresAt>GETDATE())
+      `);
+    if(found.recordset.length!==1||!/^CUT-[A-F0-9]{40}$/.test(found.recordset[0].VoucherCode)||
+       !await authorizeStageRewardSession(tx,owner,token,owner.accountId)){
+      await tx.rollback();return null;
+    }
+    const row=found.recordset[0];
+    await tx.commit();return {inventoryId:row.InventoryId,voucherCode:row.VoucherCode};
+  }catch(error){await tx.rollback().catch(()=>{});throw error;}
+}
+
 export function createStageSqlRewardPurchasePort(pool: sql.ConnectionPool): RewardPurchasePort {
   return {
     async serializable<T>(work: (tx: RewardPurchaseTransaction) => Promise<T>): Promise<T> {
@@ -454,7 +501,7 @@ export function createStageSqlRewardPurchasePort(pool: sql.ConnectionPool): Rewa
             return r.recordset.length === 1 ? r.recordset[0].InventoryID : null;
           },
 
-          async recordCommand(owner, idempotencyKey, receipt: PurchaseReceipt) {
+          async recordCommand(owner, idempotencyKey, receipt: PurchaseReceipt, accountId) {
             const r = await new sql.Request(transaction)
               .input("tenantId", sql.UniqueIdentifier, owner.tenantId)
               .input("clientId", sql.Int, owner.customerId)
@@ -465,13 +512,14 @@ export function createStageSqlRewardPurchasePort(pool: sql.ConnectionPool): Rewa
               .input("priceCoins", sql.Decimal(18, 2), receipt.coinsCharged)
               .input("balanceAfter", sql.Decimal(18, 2), receipt.balanceAfter)
               .input("code", sql.VarChar(100), receipt.voucherCode)
+              .input("account",sql.UniqueIdentifier,accountId??null)
               .query(`
                 INSERT INTO dbo.CutClubRewardCommand (
                   TenantId, CustomerId, BranchId, IdempotencyKey,
-                  ItemId, InventoryId, CoinsCharged, BalanceAfter, VoucherCode
+                  ItemId, InventoryId, CoinsCharged, BalanceAfter, VoucherCode, PurchaseAccountId
                 )
                 VALUES (@tenantId, @clientId, @branchId, @key,
-                        @itemId, @inventoryId, @priceCoins, @balanceAfter, @code);
+                        @itemId, @inventoryId, @priceCoins, @balanceAfter, @code,@account);
               `);
             return r.rowsAffected?.[0] === 1;
           },

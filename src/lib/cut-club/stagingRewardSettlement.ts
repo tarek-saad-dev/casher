@@ -59,7 +59,7 @@ export interface RewardPurchaseTransaction {
   createOwnedVoucher(owner: RewardOwner, input: Readonly<{
     itemId: number; priceCoins: number; voucherCode: string; expiresAt: Date | null;
   }>): Promise<number | null>;
-  recordCommand(owner: RewardOwner, idempotencyKey: string, receipt: PurchaseReceipt): Promise<boolean>;
+  recordCommand(owner: RewardOwner, idempotencyKey: string, receipt: PurchaseReceipt, accountId?:string): Promise<boolean>;
 }
 export interface RewardPurchasePort {
   /** MUST rollback on throws, commit on successful callback return, and use SERIALIZABLE. */
@@ -179,7 +179,7 @@ export async function purchaseRewardWithVerifiedSession(input: Readonly<{
         itemId: item.itemId, inventoryId,
         coinsCharged: item.priceCoins, balanceAfter: debit.after, voucherCode,
       });
-      if (!await tx.recordCommand(owner, input.idempotencyKey, receipt))
+      if (!await tx.recordCommand(owner, input.idempotencyKey, receipt,binding?.accountId))
         throw Error("CUT_SETTLEMENT_NOT_RECORDED");
       // Fresh spend must still have valid explicit consent at commit, even if the command was inserted.
       if(binding&&(!tx.authorizeIntent||!await tx.authorizeIntent(owner,input.cookieToken,binding,false)))
