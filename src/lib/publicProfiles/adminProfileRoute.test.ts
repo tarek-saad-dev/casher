@@ -35,13 +35,15 @@ describe('public profile admin route',()=>{
   vi.stubEnv('PUBLIC_PROFILES_ADMIN_ENABLED','true');mocks.scope.mockResolvedValueOnce(NextResponse.json({}, {status:404}));expect((await GET(request(),ctx())).status).toBe(404);
   expect(mocks.pool).not.toHaveBeenCalled();expect(mocks.read).not.toHaveBeenCalled();
  });
- it('fails closed when storage is not registered/applied',async()=>{
+ it('fails closed when required storage tables are absent',async()=>{
   mocks.query.mockResolvedValueOnce({recordset:[{ok:0}]});
   expect((await GET(request(),ctx())).status).toBe(503);expect(mocks.read).not.toHaveBeenCalled();
  });
  it('denies HR permission and invalid identifiers before SQL',async()=>{
   mocks.access.mockResolvedValueOnce(false);expect((await GET(request('?empId=11'),ctx())).status).toBe(403);
   expect((await GET(request('?empId=0'),ctx())).status).toBe(400);
+  expect((await GET(request('?empId=11&empId=12'),ctx())).status).toBe(400);
+  expect((await GET(request('?tenantId=foreign'),ctx())).status).toBe(400);
   expect((await GET(request(),ctx('1.5'))).status).toBe(400);expect(mocks.pool).not.toHaveBeenCalled();
  });
  it('returns only editor data and rejects foreign scope injected into a command',async()=>{
