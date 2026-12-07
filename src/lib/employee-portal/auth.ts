@@ -79,12 +79,12 @@ export async function getEmployeePortalIdentity(): Promise<(Claims & { mustChang
   const pool = await getPool();
   const result = await pool.request()
     .input('accountId', claims.accountId).input('empId', claims.empId).input('tenantId', claims.tenantId)
-    .query(`SELECT a.ID, a.MustChangePassword, a.LoginName, a.PasswordHash, a.UpdatedAt FROM dbo.TblEmployeePortalAccount a
+    .query(`SELECT a.ID, a.MustChangePassword, a.LoginName, a.PasswordHash, a.UpdatedAt, a.CreatedAt FROM dbo.TblEmployeePortalAccount a
       INNER JOIN dbo.TblEmp e ON e.EmpID=a.EmpID
       WHERE a.ID=@accountId AND a.EmpID=@empId AND a.TenantId=@tenantId
         AND e.TenantId=@tenantId AND a.IsEnabled=1 AND e.isActive=1`);
   const row = result.recordset[0];
-  if (!row || !employeeCredentialCurrent({ ...claims, passwordHash: row.PasswordHash, updatedAt: row.UpdatedAt ?? null }, secret())) return null;
+  if (!row || !employeeCredentialCurrent({ ...claims, passwordHash: row.PasswordHash, updatedAt: row.UpdatedAt ?? null, createdAt: row.CreatedAt ?? null }, secret())) return null;
   // Do not expose the credential binding or stored password hash to consumers.
   return { empId: claims.empId, accountId: claims.accountId, tenantId: claims.tenantId, expires: claims.expires, mustChangePassword: Boolean(row.MustChangePassword), loginName: String(row.LoginName ?? '') };
 }

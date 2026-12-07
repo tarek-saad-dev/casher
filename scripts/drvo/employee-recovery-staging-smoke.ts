@@ -37,8 +37,10 @@ async function main(){
       `);
       assert.equal(Number(result.recordset[0].n),0,'Synthetic identity collision; refuse before any signup');
     }
-    const schema=await pool.request().query("SELECT OBJECT_ID(N'dbo.TblEmployeePortalAccount', N'U') AS id, COL_LENGTH(N'dbo.TblEmployeePortalAccount',N'UpdatedAt') AS updatedAt");
-    assert.ok(schema.recordset[0].id&&schema.recordset[0].updatedAt,'Employee portal schema missing in staging; no migration attempted');
+    const schema=await pool.request().query("SELECT OBJECT_ID(N'dbo.TblEmployeePortalAccount', N'U') AS id, COL_LENGTH(N'dbo.TblEmployeePortalAccount',N'UpdatedAt') AS updatedAt, COL_LENGTH(N'dbo.TblEmployeePortalAccount',N'CreatedAt') AS createdAt");
+    const columns=schema.recordset[0];
+    assert.ok(columns.id,'Staging table dbo.TblEmployeePortalAccount missing; existing migration db/migrations/create-employee-portal-accounts.sql requires operator approval; no migration attempted');
+    assert.ok(columns.updatedAt&&columns.createdAt,'Staging employee portal credential timestamp columns missing; no migration attempted');
     const admin='/api/admin/hr/employee-portal-accounts';
     const employee='/api/employee-portal';
     async function call(path:string,method='GET',cookie?:string,data?:unknown){

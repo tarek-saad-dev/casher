@@ -4,7 +4,7 @@ import { hashPassword } from '@/lib/auth/passwordHash';
 
 const f=vi.hoisted(()=>({
   cookie:undefined as string|undefined,
-  row:null as null|{ID:number;EmpID:number;TenantId:string;PasswordHash:string;LockedUntil:Date|null;MustChangePassword:boolean;LoginName:string;UpdatedAt:Date;IsEnabled:boolean},
+  row:null as null|{ID:number;EmpID:number;TenantId:string;PasswordHash:string;LockedUntil:Date|null;MustChangePassword:boolean;LoginName:string;UpdatedAt:Date|null;CreatedAt:Date;IsEnabled:boolean},
   race:false,
 }));
 vi.mock('server-only',()=>({}));
@@ -45,7 +45,7 @@ const next='fixture-replacement-password';
 beforeEach(async()=>{
   vi.stubEnv('EMPLOYEE_PORTAL_SECRET',secret);
   f.cookie=undefined;f.race=false;
-  f.row={ID:2,EmpID:42,TenantId:tenant,PasswordHash:await hashPassword(initial),LockedUntil:null,MustChangePassword:true,LoginName:'fixture-employee',UpdatedAt:new Date(Date.now()-60000),IsEnabled:true};
+  f.row={ID:2,EmpID:42,TenantId:tenant,PasswordHash:await hashPassword(initial),LockedUntil:null,MustChangePassword:true,LoginName:'fixture-employee',UpdatedAt:null,CreatedAt:new Date(Date.now()-60000),IsEnabled:true};
 });
 afterEach(()=>vi.unstubAllEnvs());
 describe('actual employee session functions over isolated cookie and SQL fixtures',()=>{
@@ -77,7 +77,7 @@ describe('actual employee session functions over isolated cookie and SQL fixture
     expect(await loginEmployee('fixture-employee',initial)).toBe(false);
     expect(f.cookie).toBeUndefined();
   });
-  it('retains an unchanged legacy signed cookie but rejects it following reset',async()=>{
+  it('retains an untouched legacy signed cookie with null UpdatedAt but rejects it following reset',async()=>{
     const payload={accountId:2,empId:42,tenantId:tenant,expires:Math.floor(Date.now()/1000)+EMPLOYEE_SESSION_TTL_SECONDS};
     const data=Buffer.from(JSON.stringify(payload)).toString('base64url');
     f.cookie=data+'.'+createHmac('sha256',secret).update('employee-portal-v1:'+data).digest('base64url');

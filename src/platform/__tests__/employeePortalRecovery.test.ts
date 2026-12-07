@@ -47,6 +47,10 @@ describe('employee recovery credentials',()=>{
     expect(employeeCredentialCurrent({...v,updatedAt:new Date(1800000000000)},secret)).toBe(false);
     expect(employeeCredentialCurrent({...v,updatedAt:new Date(1800000001000)},secret)).toBe(false);
     expect(employeeCredentialCurrent({...v,updatedAt:null},secret)).toBe(false);
+    expect(employeeCredentialCurrent({...v,updatedAt:null,createdAt:new Date(1799999999999)},secret)).toBe(true);
+    expect(employeeCredentialCurrent({...v,updatedAt:null,createdAt:new Date(1800000000000)},secret)).toBe(false);
+    expect(employeeCredentialCurrent({...v,updatedAt:'invalid',createdAt:new Date(1799999999999)},secret)).toBe(false);
+    expect(employeeCredentialCurrent({...v,updatedAt:new Date(1800000001000),createdAt:new Date(1799999999999)},secret)).toBe(false);
   });
   it('stores only a real password hash and returns the issued credential once with no-store',async()=>{
     const response=await resetOne(request(valid));

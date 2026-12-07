@@ -16,6 +16,7 @@ export function employeeCredentialCurrent(input:{
   expires:number;
   passwordHash:string;
   updatedAt:Date|string|null;
+  createdAt?:Date|string|null;
 },secret:string):boolean {
   if(!input.passwordHash)return false;
   if(input.binding!==undefined){
@@ -25,7 +26,10 @@ export function employeeCredentialCurrent(input:{
   }
   // Compatibility during the existing eight-hour cookie lifetime. Any account
   // update at/after the old cookie's issue second conservatively invalidates it.
-  if(input.updatedAt===null)return false;
-  const updatedAt=new Date(input.updatedAt).getTime();
-  return Number.isFinite(updatedAt)&&updatedAt<(input.expires-EMPLOYEE_SESSION_TTL_SECONDS)*1000;
+  // Original schema leaves UpdatedAt null for accounts that have never been changed.
+  // Use CreatedAt only for those untouched accounts; never replace an invalid update date.
+  const lastCredentialWrite=input.updatedAt??input.createdAt;
+  if(lastCredentialWrite==null)return false;
+  const writtenAt=new Date(lastCredentialWrite).getTime();
+  return Number.isFinite(writtenAt)&&writtenAt<(input.expires-EMPLOYEE_SESSION_TTL_SECONDS)*1000;
 }
