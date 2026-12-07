@@ -55,6 +55,9 @@ export default function LoginPage() {
     }
 
     const bootstrap = await refresh();
+    // A successful credential check does not establish operational readiness.
+    // Never offer opening a day/shift when the authoritative state is unavailable.
+    if (!bootstrap) throw new Error('LOGIN_BOOTSTRAP_UNAVAILABLE');
 
     if (AUTH_DEBUG) {
       console.info('[login] bootstrap', { userId: loginUser.UserID, revision: bootstrap?.revision });
