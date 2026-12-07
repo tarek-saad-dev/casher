@@ -1,6 +1,6 @@
 # Public branch and barber profiles — contract (issue #557)
 
-This slice is validation and public projection only, not a live CMS, API, database migration or publication. No new service/dependency.
+This draft includes validation, public projection, and unregistered candidate storage, not a live CMS, active API, registered migration or publication. No new service/dependency.
 
 ## Existing source of truth
 - Branch admin uses /api/admin/branches and BranchRecord/serializeBranch. Reuse existing address (Arabic), phone, identity and time zone. Default opening/closing times and actual employee schedules are operational and must never be modified by marketing display hours.
@@ -23,3 +23,11 @@ Owner brief 2026-12-07: Gleem Sat–Thu 11:30–02:00, Fri 11:30–01:00 next da
 4. Human review, exact-head staging, controlled migration PLAN/APPLY with explicit approval and verified rollback, human merge. No production deployment or migration from this slice.
 
 Website #128/#129 may continue independently with verified existing data. Do not consume these draft types as an active endpoint.
+
+## Storage candidate — unregistered
+- `db/pending-drvo-migrations/public-profiles/schema.sql` is additive, repeatable on a disposable database, creates no seeded rows. Tenant/branch composite FK targets existing Location(TenantId, LegacyBranchId); employee composite FK targets existing TblEmp(TenantId, EmpID). Two bounded JSON tables and compact metadata-only revision audit (no duplicated profile body, no backup artifacts).
+- `profileStorage.ts` is an explicit pool/driver-injected storage adapter (no ambient DB connection, no route). Serializable transaction checks tenant ownership/membership and active assignment, locks the scope and current revision, rejects stale updates, validates the draft or current published copy, and commits profile + audit together. Saving changes unpublishes the previous copy; publishing is a separate explicit action. Unpublish/edit on removed assignments requires a future admin policy; existing booking/assignment gates must suppress public visibility immediately.
+- The adapter is not the full ACL: route/service must use existing edit permission, trusted tenant identity, active assignment effective dates and public eligibility, current server-derived allowed service IDs, verified copy/coordinates, and invalidate existing public caches. Raw storage reads are not public DTOs. No new public read exposure in this PR.
+- Audit records actor, revision, action, timestamp and scope only. Retention and administrative access to audit need owner policy before release; no cleanup or automatic deletion added.
+- Disposable SQL workflow exercises schema twice, foreign scope/actor/employee denial, revision conflicts including concurrent saves, explicit publish, stale specialty rejection, assignment removal and atomic audit rollback. Fixture is not a substitute for real staging ACL, schema compatibility or browser acceptance.
+- Current attribution reconciliation evidence: #540 comment 7496710002 records 9/9 staging SQL digests 030–038 matched, from exact #515 and #464 heads. Canonical main still ends at 029; no allocated ID for public profiles. No production access, registry change or apply.
