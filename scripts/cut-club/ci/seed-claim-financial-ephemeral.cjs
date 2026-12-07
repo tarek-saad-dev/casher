@@ -90,6 +90,22 @@ async function main(){
         DisVal DECIMAL(8,2) NULL,SValue DECIMAL(10,2) NULL,PPrice DECIMAL(10,2) NULL,
         PValue DECIMAL(10,2) NULL,ProType NVARCHAR(50) NULL,Notes NVARCHAR(50) NULL,
         Bonus DECIMAL(8,2) NULL,ReservDate DATE NULL,UnitCostSnapshot DECIMAL(10,2) NULL;
+      ALTER TABLE dbo.TblClient ADD Name NVARCHAR(100) NULL,Mobile NVARCHAR(30) NULL;
+      ALTER TABLE dbo.TblPro ADD ProName NVARCHAR(100) NULL;
+      CREATE TABLE dbo.TblEmp(EmpID INT PRIMARY KEY,EmpName NVARCHAR(100));
+      INSERT dbo.TblEmp VALUES(7,N'Fixture employee');
+      CREATE TABLE dbo.TblLoyaltyPointLedger(SourceInvID INT NULL);
+      ALTER TABLE dbo.TblCashMove ADD ID INT IDENTITY(1,1),PaymentMethodID INT NULL,
+        GrandTolal DECIMAL(10,2) NULL,inOut NVARCHAR(10) NULL,Notes NVARCHAR(100) NULL,
+        IsReversed BIT NULL,ReversalOfCashMoveId INT NULL;
+      ALTER TABLE dbo.TblinvServPayment ADD PaymentMethodID INT NULL,PayValue DECIMAL(10,2) NULL;
+      CREATE TABLE dbo.TblSensitiveActionAuditLog(
+        AuditID INT IDENTITY(1,1) PRIMARY KEY,ActionType NVARCHAR(100),ActionLabel NVARCHAR(200),
+        EntityType NVARCHAR(100),EntityID NVARCHAR(200),PerformedByUserID INT,PerformedByUserName NVARCHAR(100),
+        UserRolesSnapshot NVARCHAR(MAX),ActionMethod NVARCHAR(20),EndpointPath NVARCHAR(300),
+        OldData NVARCHAR(MAX),NewData NVARCHAR(MAX),ChangedFields NVARCHAR(MAX),Reason NVARCHAR(500),
+        RiskLevel NVARCHAR(30),RequestID NVARCHAR(100),IPAddress NVARCHAR(100),UserAgent NVARCHAR(500),
+        ExecutionStatus NVARCHAR(30),ErrorMessage NVARCHAR(MAX));
       INSERT dbo.TblLoyaltyStoreItem VALUES(15,'FREE_SERVICE',39,NULL,1);
       INSERT dbo.TblClientInventory(InventoryID,ClientID,ItemID,Quantity,Status,VoucherCode)
         VALUES(31,7,15,1,N'ACTIVE',N'CUT-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA');

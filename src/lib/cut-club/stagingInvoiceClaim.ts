@@ -393,6 +393,28 @@ export async function stageVoucherOnNewSale(tx: sql.Transaction, input: Readonly
   return true;
 }
 
+/** Audited cancellation records the linked claim IDs, never the redeemable
+ * voucher code. Read in the same transaction as the existing sale snapshot. */
+export async function getStagingClaimAuditSnapshot(tx:sql.Transaction, input:Readonly<{
+  trustedTenantId:string;trustedBranchId:number;invoiceId:number;
+}>):Promise<{claimId:string;inventoryId:number;clientId:number;serviceId:number;status:string}|null>{
+  const ctx=await connectionContext(tx);
+  if(!ctx.hasClaimTable)return null;
+  if(!ctx.isStaging)throw Error("CUT_CLUB_UNREVIEWED_CLAIM_SCHEMA");
+  const r=await new sql.Request(tx)
+    .input("tenant",sql.UniqueIdentifier,input.trustedTenantId)
+    .input("branch",sql.Int,input.trustedBranchId)
+    .input("invoice",sql.Int,input.invoiceId)
+    .query<{ClaimID:string;InventoryID:number;ClientID:number;ServiceID:number;Status:string}>(`
+      SELECT TOP(2) CONVERT(varchar(20),ClaimID) AS ClaimID,InventoryID,ClientID,ServiceID,Status
+      FROM dbo.CutClubVoucherInvoiceClaim WITH(UPDLOCK,HOLDLOCK)
+      WHERE TenantId=@tenant AND BranchID=@branch AND InvID=@invoice AND Status=N'APPLIED'
+    `);
+  if(r.recordset.length>1)throw Error("CUT_CLUB_REVERSE_AMBIGUOUS");
+  const row=r.recordset[0];
+  return row?{claimId:row.ClaimID,inventoryId:row.InventoryID,clientId:row.ClientID,serviceId:row.ServiceID,status:row.Status}:null;
+}
+
 /** Called from audited PUT transaction; no silent edit of a claimed invoice. */
 export async function denyEditOfStagingClaimedSale(
   tx: sql.Transaction, trustedInvoiceId: number,
