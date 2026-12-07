@@ -1,3 +1,4 @@
+import { denyEditOfStagingClaimedSale, reverseStagingClaimBeforeSaleDeletion } from '@/lib/cut-club/stagingInvoiceClaim';
 import { assertReferralInvoiceNotMutated } from '@/lib/referrals/referralInvoiceMutationGuard';
 import { getReferralRefundAuditSnapshot, reverseReferralInvoiceOnFullRefund } from '@/lib/referrals/referralInvoiceRefund.service';
 import { guardDecemberInvoiceMutation } from '@/lib/campaigns/december-exam/stagingInvoiceReferral';
@@ -217,6 +218,7 @@ export async function PUT(
       execute: async (transaction) => {
         await guardDecemberInvoiceMutation(transaction, invID);
         await assertReferralInvoiceNotMutated(transaction, String(sessionUser.TenantId), invID);
+        await denyEditOfStagingClaimedSale(transaction, invID);
         const updateInput = {
         clientId: body.clientId,
         subTotal: body.subTotal,
@@ -366,6 +368,11 @@ export async function DELETE(
       execute: async (transaction) => {
         await guardDecemberInvoiceMutation(transaction, invID, 'delete');
         await reverseReferralInvoiceOnFullRefund(transaction, { tenantId: String(session.TenantId), invoiceId: invID });
+        await reverseStagingClaimBeforeSaleDeletion(transaction, {
+          trustedTenantId:session.TenantId,
+          trustedBranchId:loaded.ownership.branchId,
+          invoiceId:invID,
+        });
         return isPosPortEnabled()
           ? deleteSale(transaction, invID, loaded.ownership.branchId, session.UserID)
           : deleteInvoice(transaction, invID, loaded.ownership.branchId);

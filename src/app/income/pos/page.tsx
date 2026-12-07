@@ -184,7 +184,19 @@ export default function PosPage() {
   const [decemberError,setDecemberError]=useState<{key:string;message:string}|null>(null);
   const decemberKey = JSON.stringify([state.customer?.ClientID,viewBranch,revision,editingSaleId,state.items.map(i=>[i.ProID,i.EmpID,i.SPrice,i.Qty,i.Dis,i.DisVal,!!i.packageMeta])]);
   const [permanentReferral,setPermanentReferral]=useState<({key:string;percent:50;code:string}|{key:string;percent:20;voucherId:number})|null>(null);
-  const referralCanApply=POS_REFERRALS_UI_ENABLED&&!permanentReferral&&!decemberQuote&&!decemberProposal&&!decemberBusy&&!decemberMember&&!saving&&editingSaleId===null&&!!state.customer&&state.items.length>0&&state.discountPercent===0&&state.discountValue===0&&state.items.every(i=>!i.packageMeta&&i.SPrice>0&&i.Qty>0&&i.Dis===0&&i.DisVal===0);
+  const [cutClubStagingEnabled,setCutClubStagingEnabled]=useState(false);
+  const [cutClubVoucherCode,setCutClubVoucherCode]=useState('');
+  useEffect(()=>{
+    let alive=true;
+    setCutClubStagingEnabled(false);setCutClubVoucherCode('');
+    if(!POS_SALE_IDEMPOTENCY_UI_ENABLED)return;
+    void fetch('/api/pos/cut-club/staging-mode',{credentials:'same-origin',cache:'no-store'})
+      .then(r=>r.ok?r.json():null).then(d=>{if(alive)setCutClubStagingEnabled(d?.enabled===true);})
+      .catch(()=>{if(alive)setCutClubStagingEnabled(false);});
+    return ()=>{alive=false;};
+  },[viewBranch?.branchId]);
+  useEffect(()=>{setCutClubVoucherCode('');},[state.customer?.ClientID,editingSaleId]);
+  const referralCanApply=POS_REFERRALS_UI_ENABLED&&!cutClubVoucherCode&&!permanentReferral&&!decemberQuote&&!decemberProposal&&!decemberBusy&&!decemberMember&&!saving&&editingSaleId===null&&!!state.customer&&state.items.length>0&&state.discountPercent===0&&state.discountValue===0&&state.items.every(i=>!i.packageMeta&&i.SPrice>0&&i.Qty>0&&i.Dis===0&&i.DisVal===0);
   const referralStale=!!permanentReferral&&(permanentReferral.key!==decemberKey||state.discountPercent!==permanentReferral.percent||Math.round(totals.headerDiscountValue*100)!==Math.round(totals.subTotal*permanentReferral.percent)||!!decemberQuote||!!decemberProposal);
   const clearPermanentReferral=()=>{if(saveLockRef.current)return;setPermanentReferral(null);setDiscountPercent(0);setSaveError('');};
   const decemberKeyRef=useRef(decemberKey);
@@ -193,12 +205,12 @@ export default function PosPage() {
   decemberHeaderRef.current=[state.discountPercent,state.discountValue];
   const clearDecember=()=>{setDecemberError(null);setDecemberProposal(null);if(decemberQuote){setDecemberQuote(null);setDiscountPercent(0);}setSaveError('');};
   const confirmDecember=()=>{
-    if(permanentReferral||!decemberProposal||decemberProposal.key!==decemberKey||decemberBusy||saving||editingSaleId!==null||state.discountPercent!==0||state.discountValue!==0)return;
+    if(cutClubVoucherCode||permanentReferral||!decemberProposal||decemberProposal.key!==decemberKey||decemberBusy||saving||editingSaleId!==null||state.discountPercent!==0||state.discountValue!==0)return;
     setDecemberQuote(decemberProposal);setDecemberProposal(null);setDiscountPercent(decemberProposal.percent);setSaveError('');
     if(decemberProposal.payableMinor===0){setSplitPaymentActive(false);setPaymentAllocations(paymentMethods.map(m=>({paymentMethodId:m.ID,amount:0})));}
   };
   const applyDecember=async()=>{
-    if(permanentReferral||decemberBusy||editingSaleId!==null||!state.customer||!state.items.length||state.items.some(i=>i.packageMeta)||
+    if(cutClubVoucherCode||permanentReferral||decemberBusy||editingSaleId!==null||!state.customer||!state.items.length||state.items.some(i=>i.packageMeta)||
        state.discountPercent!==0||state.discountValue!==0)return;
     setDecemberBusy(true);setDecemberProposal(null);setDecemberError(null);setSaveError('');
     const key=decemberKey;
@@ -234,6 +246,7 @@ export default function PosPage() {
   // ───────────────── Wrap setCustomer ─────────────────
   const setCustomer = useCallback((c: Customer | null) => {
     setCustomerBase(c);
+    setCutClubVoucherCode('');
     if (!c) setVouchersOpen(false);
   }, [setCustomerBase]);
 
@@ -576,6 +589,7 @@ export default function PosPage() {
   useEffect(() => {
     if (sessionLoading || viewBranch?.branchId == null) return;
     reset();
+    setCutClubVoucherCode('');
     setEditingSaleId(null);
     setSplitPaymentActive(false);
     setSaveError('');
@@ -648,6 +662,9 @@ export default function PosPage() {
     if(decemberMember?.clientId===state.customer?.ClientID&&decemberMember&&!decemberQuote){
       setSaveError('طبّق خصم ديسمبر أولًا، أو اختار متابعة بدون العرض من قسم ديسمبر.');
       saveLockRef.current=false;setSaving(false);return;
+    }
+    if(cutClubVoucherCode&&(!cutClubStagingEnabled||editingSaleId!==null||!state.customer||permanentReferral||decemberQuote||decemberProposal||decemberMember||decemberBusy||state.items.some(i=>i.packageMeta)||state.discountPercent!==0||state.discountValue!==0)){
+      setSaveError('ألغِ القسيمة أو الإحالة أو العرض الآخر قبل حفظ الفاتورة.');saveLockRef.current=false;setSaving(false);return;
     }
     const decemberZero = !!decemberQuote && totals.grandTotal === 0 && decemberQuote.percent===100;
     if (state.paymentMethodId === null && !decemberZero) { setSaveError('اختر طريقة الدفع'); saveLockRef.current = false; setSaving(false); return; }
@@ -727,6 +744,7 @@ export default function PosPage() {
         // Full [groomPackage] metadata (Notes is NVARCHAR(100) — too short)
         notes2: packageNotes,
         handoffId: activeHandoffId,
+        cutClubVoucherCode:cutClubStagingEnabled&&editingSaleId===null?cutClubVoucherCode.trim().toUpperCase()||undefined:undefined,
         ...(POS_SALE_IDEMPOTENCY_UI_ENABLED&&editingSaleId===null?{requestId:saleRequestIdRef.current??(saleRequestIdRef.current=acquirePendingSaleRequestId(null))}:{}),
       };
 
@@ -759,6 +777,7 @@ export default function PosPage() {
 
       // Reset everything (customer, barber, items, discount, payment, edit mode)
       reset();
+      setCutClubVoucherCode('');
       setPermanentReferral(null);
       setDecemberQuote(null);
       setDecemberProposal(null);
@@ -879,7 +898,7 @@ export default function PosPage() {
       setSaving(false);
       console.log('[POS SAVE] END', { requestId });
     }
-  }, [state, totals, reset, addToast, paymentMethods, editingSaleId, saveLockRef, ensureShiftWrite, loadRetailProducts, decemberQuote, decemberProposal, decemberKey, decemberBusy, decemberMember, permanentReferral, referralStale, activeHandoffId]);
+  }, [state, totals, reset, addToast, paymentMethods, editingSaleId, saveLockRef, ensureShiftWrite, loadRetailProducts, decemberQuote, decemberProposal, decemberKey, decemberBusy, decemberMember, permanentReferral, referralStale, activeHandoffId, cutClubStagingEnabled, cutClubVoucherCode]);
 
   // ───────────────── Keyboard shortcuts ─────────────────
   useEffect(() => {
@@ -914,6 +933,7 @@ export default function PosPage() {
     }
     // Reset everything including barber selection and edit mode
     reset();
+    setCutClubVoucherCode('');
     setPermanentReferral(null);setDecemberQuote(null);setDecemberProposal(null);setDecemberError(null);setDecemberMember(null);
     setActiveHandoffId(null);
     setHandoffBanner(null);
@@ -1095,7 +1115,7 @@ export default function PosPage() {
     }
   }, [ensureShiftWrite]);
 
-  const groupSwitchBlock=decemberGroupSwitchBlock({items:state.items.length,discountPercent:state.discountPercent,discountValue:state.discountValue,editing:editingSaleId!==null,handoff:activeHandoffId!==null||claimingHandoffId!==null,busy:saving||decemberBusy||quickAddOpen||!!completeCustomer,claim:!!permanentReferral||!!decemberQuote||!!(decemberProposal?.key===decemberKey),notes:state.notes});
+  const groupSwitchBlock=decemberGroupSwitchBlock({items:state.items.length,discountPercent:state.discountPercent,discountValue:state.discountValue,editing:editingSaleId!==null,handoff:activeHandoffId!==null||claimingHandoffId!==null,busy:saving||decemberBusy||quickAddOpen||!!completeCustomer,claim:!!cutClubVoucherCode||!!permanentReferral||!!decemberQuote||!!(decemberProposal?.key===decemberKey),notes:state.notes});
   const openDecemberMember=(target:DecemberGroupTarget)=>{
     if(target.groupCode!==decemberGroup?.code){addToast('error','اتغيرت الشلة. افتح العميل من القائمة الحالية.');return;}
     if(groupSwitchBlock||saveLockRef.current){addToast('error',groupSwitchBlock??'انتظر انتهاء الحفظ.');return;}
@@ -1137,7 +1157,7 @@ export default function PosPage() {
     decemberSaleVersion,
     decemberGroup:{selection:decemberGroup,onSelection:setDecemberGroup,switchBlock:groupSwitchBlock,onTarget:openDecemberMember,onSkipMember:()=>{if(!saving&&!decemberBusy&&!decemberQuote&&!saveLockRef.current){setDecemberMember(null);setDecemberProposal(null);setDecemberError(null);setSaveError('');}},registrationCode:decemberMember?.clientId===state.customer?.ClientID?decemberMember?.code:undefined},
     decemberCheckout: (process.env.NEXT_PUBLIC_DECEMBER_EXAM_STAGING_CHECKOUT_ENABLED==='true'||process.env.NEXT_PUBLIC_DECEMBER_EXAM_PRODUCTION_CHECKOUT_ENABLED==='true') && (editingSaleId===null||decemberQuote) ? {
-      active: !!decemberQuote, busy: decemberBusy, canApply: !permanentReferral && !!state.customer && state.items.length>0 && !state.items.some(i=>i.packageMeta) && state.discountPercent===0 && state.discountValue===0 && !saving,
+      active: !!decemberQuote, busy: decemberBusy, canApply: !cutClubVoucherCode && !permanentReferral && !!state.customer && state.items.length>0 && !state.items.some(i=>i.packageMeta) && state.discountPercent===0 && state.discountValue===0 && !saving,
       stale:!!decemberQuote&&(decemberQuote.key!==decemberKey||state.discountPercent!==decemberQuote.percent||Math.round(totals.headerDiscountValue*100)!==decemberQuote.discountMinor),
       error:decemberError?.key===decemberKey?decemberError.message:undefined,
       offer: decemberQuote??(decemberProposal?.key===decemberKey?decemberProposal:undefined),
@@ -1385,6 +1405,18 @@ export default function PosPage() {
         {/* ═══════ LEFT PANEL: Cart + Summary + Payment + Save ═══════ */}
         <aside aria-label="الفاتورة" className="order-3 flex w-full shrink-0 flex-col gap-3 border-t border-border bg-card p-3 scrollbar-luxury-v xl:w-80 xl:overflow-y-auto xl:border-s xl:border-t-0 2xl:w-[22rem]">
           <PosInvoicePanel {...invoicePanelProps} />
+          {cutClubStagingEnabled&&state.customer&&editingSaleId===null&&(
+            <div className="rounded-xl border border-dashed border-amber-500/50 bg-amber-500/5 p-3 space-y-2">
+              <label htmlFor="cutclub-staging-voucher" className="block text-sm font-semibold">CUT CLUB — Staging فقط</label>
+              <input id="cutclub-staging-voucher" aria-label="كود قسيمة CUT CLUB للتجربة"
+                autoComplete="off" type="text" maxLength={100} value={cutClubVoucherCode}
+                disabled={saving||!!permanentReferral||!!decemberQuote||!!decemberProposal||!!decemberMember||decemberBusy}
+                onChange={e=>setCutClubVoucherCode(e.target.value.toUpperCase().trim())}
+                placeholder="امسح أو اكتب كود القسيمة"
+                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"/>
+              <p className="text-xs text-muted-foreground">لا تجمع القسيمة مع الإحالة أو عرض ديسمبر. الخدمة المستحقة يجب أن يكون سعرها النهائي صفرًا.</p>
+            </div>
+          )}
           <div className="sticky bottom-0 z-10 mt-auto shrink-0 border-t border-border bg-card py-3">
             <PosInvoiceSaveActions
               saving={saving}
