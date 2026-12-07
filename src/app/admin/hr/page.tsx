@@ -854,7 +854,7 @@ function EmployeesPanel() {
                             <Pencil className="w-3.5 h-3.5 ml-2" />
                             تعديل الموظف
                           </DropdownMenuItem>
-                          {emp.isActive && isBarberJob(emp.Job) && (
+                          {process.env.NEXT_PUBLIC_PUBLIC_PROFILES_ADMIN_ENABLED === 'true' && emp.isActive && isBarberJob(emp.Job) && (
                             <DropdownMenuItem onClick={() => setPublicProfileEmployee(emp)}>
                               <Scissors className="w-3.5 h-3.5 ml-2" />
                               الملف العام على الموقع
