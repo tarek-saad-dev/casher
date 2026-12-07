@@ -40,6 +40,10 @@ describe("CUT CLUB staging-only POS real invoice entrypoint", () => {
     expect(api).toContain("await previewStagingVoucher");
     expect(api).toContain("requirePageAccess('/income/pos')");
     expect(pos).toContain("cutClubQuote.key===cutClubKey");
+    expect(pos).toContain('useCutClubVoucherPreview');
+    expect(pos).toContain('cancelCutClubPreview();setCutClubVoucherCode');
+    expect(pos).toContain('disabled={state.items.length === 0||!!cutClubVoucherCode');
+    expect(source('src/components/pos/mobile/MobileInvoiceSheet.tsx')).toContain('!panelProps.stagingRewardVoucher.applied');
     expect(pos).toContain("cutClubQuote.originalPrice===baseLine?.SPrice");
     expect(pos).toContain("const zeroCollection=decemberZero||cutClubApplied");
     expect(pos).toContain("cutClubVoucherCode&&(!cutClubApplied||cutClubBusy)");

@@ -84,8 +84,9 @@ export default function PosInvoicePanel({
             <button type="button" className="min-h-10 rounded-lg bg-primary px-3 text-sm font-semibold text-primary-foreground disabled:opacity-50"
               disabled={_saving||stagingRewardVoucher.disabled||stagingRewardVoucher.busy||!stagingRewardVoucher.canPreview||stagingRewardVoucher.applied}
               onClick={stagingRewardVoucher.onPreview}>{stagingRewardVoucher.busy?'جاري التحقق…':stagingRewardVoucher.applied?'تم التحقق':'تحقق من القسيمة'}</button>
-            {!!stagingRewardVoucher.value&&<button type="button" className="min-h-10 rounded-lg border px-3 text-sm" disabled={_saving||stagingRewardVoucher.busy} onClick={()=>stagingRewardVoucher.onChange('')}>إلغاء</button>}
+            {!!stagingRewardVoucher.value&&<button type="button" className="min-h-10 rounded-lg border px-3 text-sm" disabled={_saving} onClick={()=>stagingRewardVoucher.onChange('')}>إلغاء</button>}
           </div>
+          {!!stagingRewardVoucher.value&&!stagingRewardVoucher.busy&&!stagingRewardVoucher.applied&&!stagingRewardVoucher.canPreview&&<p role="status" className="text-xs text-muted-foreground">اختار العميل وخدمة واحدة بدون خصم آخر، أو ألغِ القسيمة للمتابعة.</p>}
           {stagingRewardVoucher.error&&<p role="alert" className="text-sm text-destructive">{stagingRewardVoucher.error}</p>}
           {stagingRewardVoucher.applied&&<p role="status" className="text-sm font-semibold">الخدمة مستحقة — المطلوب صفر جنيه. يتم استهلاك القسيمة عند حفظ الفاتورة فقط.</p>}
         </div>

@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
+import { useCutClubVoucherPreview } from '@/hooks/useCutClubVoucherPreview';
 import {acquirePendingSaleRequestId,clearPendingSaleRequestId,hasUnresolvedSaleRequest} from '@/lib/sales/clientSaleRequestId';
 const POS_SALE_IDEMPOTENCY_UI_ENABLED=process.env.NEXT_PUBLIC_POS_SALE_IDEMPOTENCY_ENABLED==='true';
 const POS_REFERRALS_UI_ENABLED=POS_SALE_IDEMPOTENCY_UI_ENABLED&&process.env.NEXT_PUBLIC_POS_REFERRAL_CHECKOUT_ENABLED==='true';
@@ -186,33 +187,24 @@ export default function PosPage() {
   const [permanentReferral,setPermanentReferral]=useState<({key:string;percent:50;code:string}|{key:string;percent:20;voucherId:number})|null>(null);
   const [cutClubStagingEnabled,setCutClubStagingEnabled]=useState(false);
   const [cutClubVoucherCode,setCutClubVoucherCode]=useState('');
-  const [cutClubQuote,setCutClubQuote]=useState<{key:string;serviceId:number;originalPrice:number}|null>(null);
-  const [cutClubBusy,setCutClubBusy]=useState(false);
-  const [cutClubError,setCutClubError]=useState<{key:string;message:string}|null>(null);
-  const cutClubKey=JSON.stringify([decemberKey,cutClubVoucherCode,baseState.discountPercent,baseState.discountValue,baseState.items.map(i=>i.id)]);
+  const cutClubKey=JSON.stringify([decemberKey,cutClubVoucherCode,baseState.discountPercent,baseState.discountValue,baseState.items.map(i=>i.id),baseState.shiftMoveId]);
   const baseLine=baseState.items[0];
   const cutClubCanPreview=cutClubStagingEnabled&&editingSaleId===null&&!!baseState.customer&&
     /^[A-Z0-9-]{6,100}$/.test(cutClubVoucherCode)&&baseState.items.length===1&&
     !!baseLine&&!baseLine.packageMeta&&baseLine.Qty===1&&baseLine.SPrice>0&&baseLine.Dis===0&&baseLine.DisVal===0&&
     baseState.discountPercent===0&&baseState.discountValue===0&&!permanentReferral&&!decemberQuote&&!decemberProposal&&!decemberMember&&!decemberBusy;
+  const {quote:cutClubQuote,busy:cutClubBusy,error:cutClubError,preview:requestCutClubPreview,cancel:cancelCutClubPreview}=useCutClubVoucherPreview({
+    key:cutClubKey,eligible:cutClubCanPreview,clientId:baseState.customer?.ClientID,
+    code:cutClubVoucherCode,serviceId:baseLine?.ProID,originalPrice:baseLine?.SPrice,
+  });
   const cutClubApplied=!!(cutClubCanPreview&&cutClubQuote&&cutClubQuote.key===cutClubKey&&
     cutClubQuote.serviceId===baseLine?.ProID&&cutClubQuote.originalPrice===baseLine?.SPrice);
-  const state=cutClubApplied?{...baseState,items:baseState.items.map(i=>({...i,Dis:100,DisVal:i.SPrice,SPriceAfterDis:0})),paymentAllocations:[]}:baseState;
-  const totals=cutClubApplied?{...baseTotals,lineDiscountValue:baseTotals.subTotal,discountValue:baseTotals.subTotal,grandTotal:0}:baseTotals;
+  const state=useMemo(()=>cutClubApplied?{...baseState,items:baseState.items.map(i=>({...i,Dis:100,DisVal:i.SPrice,SPriceAfterDis:0})),paymentAllocations:[]}:baseState,[baseState,cutClubApplied]);
+  const totals=useMemo(()=>cutClubApplied?{...baseTotals,lineDiscountValue:baseTotals.subTotal,discountValue:baseTotals.subTotal,grandTotal:0}:baseTotals,[baseTotals,cutClubApplied]);
   const previewCutClub=async()=>{
     if(!cutClubCanPreview||cutClubBusy||saveLockRef.current)return;
-    const key=cutClubKey;
-    setCutClubBusy(true);setCutClubQuote(null);setCutClubError(null);setSaveError('');
-    try{
-      const response=await fetch('/api/pos/cut-club/staging-mode',{method:'POST',headers:{'Content-Type':'application/json'},
-        credentials:'same-origin',cache:'no-store',body:JSON.stringify({clientId:baseState.customer?.ClientID,code:cutClubVoucherCode})});
-      const data=await response.json();
-      if(!response.ok||data.serviceId!==baseLine.ProID||data.originalPrice!==baseLine.SPrice)
-        throw Error(response.ok?'اختار الخدمة المستحقة بالسعر الحالي فقط':data.error||'تعذر التحقق من القسيمة');
-      setCutClubQuote({key,serviceId:data.serviceId,originalPrice:data.originalPrice});
-      setSplitPaymentActive(false);
-    }catch(e){setCutClubError({key,message:e instanceof Error?e.message:'تعذر التحقق من القسيمة'});}
-    finally{setCutClubBusy(false);}
+    setSaveError('');
+    if(await requestCutClubPreview())setSplitPaymentActive(false);
   };
   useEffect(()=>{
     let alive=true;
@@ -222,8 +214,8 @@ export default function PosPage() {
       .then(r=>r.ok?r.json():null).then(d=>{if(alive)setCutClubStagingEnabled(d?.enabled===true);})
       .catch(()=>{if(alive)setCutClubStagingEnabled(false);});
     return ()=>{alive=false;};
-  },[viewBranch?.branchId]);
-  useEffect(()=>{setCutClubVoucherCode('');},[state.customer?.ClientID,editingSaleId]);
+  },[viewBranch?.branchId,revision]);
+  useEffect(()=>{setCutClubVoucherCode('');cancelCutClubPreview();},[state.customer?.ClientID,editingSaleId,cancelCutClubPreview]);
   const referralCanApply=POS_REFERRALS_UI_ENABLED&&!cutClubVoucherCode&&!permanentReferral&&!decemberQuote&&!decemberProposal&&!decemberBusy&&!decemberMember&&!saving&&editingSaleId===null&&!!state.customer&&state.items.length>0&&state.discountPercent===0&&state.discountValue===0&&state.items.every(i=>!i.packageMeta&&i.SPrice>0&&i.Qty>0&&i.Dis===0&&i.DisVal===0);
   const referralStale=!!permanentReferral&&(permanentReferral.key!==decemberKey||state.discountPercent!==permanentReferral.percent||Math.round(totals.headerDiscountValue*100)!==Math.round(totals.subTotal*permanentReferral.percent)||!!decemberQuote||!!decemberProposal);
   const clearPermanentReferral=()=>{if(saveLockRef.current)return;setPermanentReferral(null);setDiscountPercent(0);setSaveError('');};
@@ -273,10 +265,11 @@ export default function PosPage() {
 
   // ───────────────── Wrap setCustomer ─────────────────
   const setCustomer = useCallback((c: Customer | null) => {
+    cancelCutClubPreview();
     setCustomerBase(c);
     setCutClubVoucherCode('');
     if (!c) setVouchersOpen(false);
-  }, [setCustomerBase]);
+  }, [setCustomerBase,cancelCutClubPreview]);
 
   const clearHandoffLoad = useCallback(() => {
     setActiveHandoffId(null);
@@ -1185,7 +1178,7 @@ export default function PosPage() {
       disabled:saving||!!permanentReferral||!!decemberQuote||!!decemberProposal||!!decemberMember||decemberBusy,
       onChange:(value:string)=>{
         if(saveLockRef.current||permanentReferral||decemberQuote||decemberProposal||decemberMember||decemberBusy)return;
-        setCutClubQuote(null);setCutClubError(null);setCutClubVoucherCode(value.toUpperCase().trim());
+        cancelCutClubPreview();setCutClubVoucherCode(value.toUpperCase().trim());setSaveError('');
       },
     }:undefined,
     permanentReferral: POS_REFERRALS_UI_ENABLED ? {
@@ -1451,7 +1444,7 @@ export default function PosPage() {
           <div className="sticky bottom-0 z-10 mt-auto shrink-0 border-t border-border bg-card py-3">
             <PosInvoiceSaveActions
               saving={saving}
-              disabled={state.items.length === 0}
+              disabled={state.items.length === 0||!!cutClubVoucherCode&&(!cutClubApplied||cutClubBusy)}
               onSave={handleSave}
             />
           </div>

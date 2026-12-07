@@ -45,7 +45,7 @@ export default function MobileInvoiceSheet({
       footer={
         <PosInvoiceSaveActions
           saving={panelProps.saving}
-          disabled={panelProps.state.items.length === 0}
+          disabled={panelProps.state.items.length === 0||!!panelProps.stagingRewardVoucher?.value&&(!panelProps.stagingRewardVoucher.applied||panelProps.stagingRewardVoucher.busy)}
           onSave={panelProps.onSave}
         />
       }
