@@ -26,6 +26,13 @@ export type DrvoProductionMigrationPlan = {
   ok: boolean;
 };
 
+/** The production control plane is intentionally local; cloud connection has side effects. */
+export function assertProductionMigrationLocalTarget(target: string): void {
+  if (target !== 'local') {
+    throw new Error('Production migration control requires the configured local database target; no connection opened.');
+  }
+}
+
 const RISK_ORDER: Record<DrvoMigrationRisk, number> = {
   LOW: 1,
   MEDIUM: 2,

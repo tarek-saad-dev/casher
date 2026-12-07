@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   assertApprovedDrvoProductionPlan,
+  assertProductionMigrationLocalTarget,
   buildDrvoProductionMigrationPlan,
   computeDrvoMigrationManifestDigest,
 } from '../migration-control';
@@ -50,6 +51,13 @@ function applied(
 }
 
 describe('production migration control', () => {
+  it('refuses cloud or unknown production control targets before connecting', () => {
+    expect(() => assertProductionMigrationLocalTarget('local')).not.toThrow();
+    for (const target of ['cloud', '', 'unknown']) {
+      expect(() => assertProductionMigrationLocalTarget(target)).toThrow(/requires the configured local database target/);
+    }
+  });
+
   it('binds migration control metadata into the manifest digest', () => {
     const a = [migration(1, 'one', 'a'.repeat(64))];
     const b = [

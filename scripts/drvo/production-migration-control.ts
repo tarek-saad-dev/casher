@@ -48,17 +48,19 @@ async function main() {
     throw new Error(`Approved SHA mismatch: approved=${approvedSha} source=${sourceSha}`);
   }
 
-  const { getPool, closePool } = await import('../../src/lib/db');
+  const { getCurrentDbTarget, getLocalPool, closePool } = await import('../../src/lib/db');
   const { DRVO_MIGRATIONS, assertDrvoMigrationManifestValid } = await import('./migrations/index');
   const { listAppliedDrvoMigrations } = await import('./registry');
-  const { buildDrvoProductionMigrationPlan, assertApprovedDrvoProductionPlan } =
+  const { buildDrvoProductionMigrationPlan, assertApprovedDrvoProductionPlan, assertProductionMigrationLocalTarget } =
     await import('./migration-control');
   const { runDrvoMigrations, PRODUCTION_DB } = await import('./runner');
 
   assertDrvoMigrationManifestValid();
 
   try {
-    const pool = await getPool();
+    // Never trigger the generic cloud pool's automatic pages/roles registry sync.
+    assertProductionMigrationLocalTarget(getCurrentDbTarget());
+    const pool = await getLocalPool();
     const dbResult = await pool.request().query('SELECT DB_NAME() AS db;');
     const database = String(dbResult.recordset[0]?.db ?? '');
     if (database !== PRODUCTION_DB) {
