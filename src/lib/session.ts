@@ -9,6 +9,7 @@ import { cookies } from 'next/headers';
 import crypto from 'crypto';
 import { decideStaffEpoch, MAX_STAFF_EPOCH, type StaffEpochRead } from './auth/staffSessionEpoch';
 import { readStaffEpoch } from './auth/staffEpochRepository';
+import { assertStaffEpochStagingDatabase, staffEpochStagingRequested } from './auth/staffEpochStaging';
 import {
   BRANCH_SESSION_VERSION,
   type SessionPayload,
@@ -39,7 +40,9 @@ async function loadCredentialEpoch(userId: number): Promise<StaffEpochRead> {
   try {
     // Pre-rollout cookies never load the DB module for this additional check.
     const { getPool } = await import('./db');
-    return await readStaffEpoch(await getPool(), userId);
+    const pool = await getPool();
+    if (staffEpochStagingRequested()) await assertStaffEpochStagingDatabase(pool);
+    return await readStaffEpoch(pool, userId);
   } catch { return { kind: 'unavailable' }; }
 }
 
@@ -186,7 +189,11 @@ export async function verifySessionCookie(): Promise<DecodeSessionResult | { ok:
   const token = await readSessionCookie();
   if (!token) return { ok: false, reason: 'missing' };
   const decoded = decodeSessionToken(token);
-  if (!decoded.ok || decoded.payload.CredentialEpoch === undefined) return decoded;
+  if (!decoded.ok) return decoded;
+  if (decoded.payload.CredentialEpoch === undefined) {
+    // Strict staging only; production legacy-cookie transition not activated.
+    return staffEpochStagingRequested() ? { ok: false, reason: 'legacy' } : decoded;
+  }
   const payload = decoded.payload;
   const current = await loadCredentialEpoch(payload.UserID);
   assertEpochAvailable(current);
@@ -213,8 +220,9 @@ export async function createSession(user: SessionUser, credential?: { epoch: num
   }
   const now = Math.floor(Date.now() / 1000);
   // Only an already-authorized server caller may supply a credential proof.
-  // No active login/signup caller supplies one yet. Never mint a newer epoch
+  // Staging-only login/signup supply one. Never mint a newer epoch
   // by silently reading the current DB value during branch renewal.
+  if (staffEpochStagingRequested() && credential === undefined) throw new Error('SESSION_CREDENTIAL_PROOF_REQUIRED');
   if (credential !== undefined) {
     if (!validCredentialEpoch(credential.epoch) || !Number.isSafeInteger(credential.issuedAt) ||
         credential.issuedAt < 0 || credential.issuedAt > now + 120 || now - credential.issuedAt >= MAX_AGE) {
