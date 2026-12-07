@@ -26,7 +26,11 @@ async function context(req: NextRequest, ctx: Ctx) {
   if (!isAuthResult(auth)) return auth;
   if (process.env.PUBLIC_PROFILES_ADMIN_ENABLED !== 'true') return error('DISABLED', 404, 'إدارة بيانات الموقع غير مفعلة');
   const branchId = parseProfileId((await ctx.params).id);
-  const rawEmpId = req.nextUrl.searchParams.get('empId');
+  const query = req.nextUrl.searchParams;
+  if ([...query.keys()].some(key => key !== 'empId') || query.getAll('empId').length > 1) {
+    return error('INVALID_ID', 400, 'معرف غير صالح');
+  }
+  const rawEmpId = query.get('empId');
   const empId = rawEmpId === null ? undefined : parseProfileId(rawEmpId);
   if (!branchId || empId === null) return error('INVALID_ID', 400, 'معرف غير صالح');
   if (empId !== undefined && !auth.isSuperAdmin &&
