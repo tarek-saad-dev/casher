@@ -473,6 +473,20 @@ async function main(): Promise<void> {
           AND ActivatedAtUtc IS NOT NULL;`);
     check(sourceCodeR.recordset.length===1,'paid referrer owns permanent active code');
     const code=String(sourceCodeR.recordset[0].Code);
+
+    // Authenticated real HTTP boundary: two benefit types cannot be combined.
+    // This request uses only the synthetic tenant and an intentionally invalid
+    // voucher code. No staging reward schema or reward write flag is enabled.
+    const beforeStacking=await tenantClientSaleCount(referred);
+    const stacked={...salePayload(referred,'first',code),cutClubVoucherCode:'CUT-'+'0'.repeat(40)};
+    smokeRequestIds.push(stacked.requestId);
+    await requireStatus(await http('/api/sales',asJson('POST',stacked,cookie)),409,'reward voucher and referral cannot be combined');
+    check(await tenantClientSaleCount(referred)===beforeStacking,'rejected stacked request creates no invoice');
+    const rejectedRequest=await pool.request().input('tenant',mssql.UniqueIdentifier,testTenantId)
+      .input('request',mssql.UniqueIdentifier,stacked.requestId).query(`
+        SELECT COUNT(*) AS Cnt FROM dbo.TblPosSaleRequest WHERE TenantId=@tenant AND RequestID=@request
+      `);
+    check(Number(rejectedRequest.recordset[0].Cnt)===0,'rejected stacked request reserves no durable sale key');
     const preview=await requireStatus(
       await http('/api/pos/referrals/preview?code='+encodeURIComponent(code)+
         '&referredClientId='+referred,{headers:{cookie}}),
