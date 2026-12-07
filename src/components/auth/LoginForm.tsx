@@ -1,10 +1,11 @@
 'use client';
 
-import { useState } from 'react';
-import { Loader2, LogIn } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { Eye, EyeOff, Loader2, LogIn } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { loginFeedback, readLoginResponse } from '@/lib/auth/loginFeedback';
 
 interface LoginFormProps {
   onSuccess: (user: {
@@ -14,7 +15,7 @@ interface LoginFormProps {
     ShiftID?: number | null;
     redirectTo?: string;
     skipShiftPrompt?: boolean;
-  }) => void;
+  }) => void | Promise<void>;
 }
 
 export default function LoginForm({ onSuccess }: LoginFormProps) {
@@ -22,15 +23,20 @@ export default function LoginForm({ onSuccess }: LoginFormProps) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [showHelp, setShowHelp] = useState(false);
+  const submitting = useRef(false);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (submitting.current) return;
     setError('');
     if (!loginName.trim() || !password.trim()) {
       setError('يجب إدخال اسم المستخدم وكلمة المرور');
       return;
     }
 
+    submitting.current = true;
     setLoading(true);
     try {
       const res = await fetch('/api/auth/login', {
@@ -39,58 +45,24 @@ export default function LoginForm({ onSuccess }: LoginFormProps) {
         body: JSON.stringify({ loginName: loginName.trim(), password: password.trim() }),
       });
 
-      const contentType = res.headers.get('content-type') ?? '';
-      let data: { error?: string; code?: string; requestId?: string } = {};
-
-      if (contentType.includes('application/json')) {
-        data = await res.json();
-      } else {
-        const text = await res.text();
-        console.error('[LoginForm] non-JSON login response', {
-          status: res.status,
-          contentType,
-          preview: text.slice(0, 200),
-        });
-      }
-
+      const data = await readLoginResponse(res);
       if (!res.ok) {
-        if (res.status === 429) {
-          const retry = Number(res.headers.get('retry-after'));
-          setError(Number.isFinite(retry) && retry > 0 && retry <= 60
-            ? 'محاولات دخول كثيرة. حاول مرة تانية بعد ' + Math.ceil(retry) + ' ثانية.'
-            : 'محاولات دخول كثيرة. حاول مرة تانية بعد قليل.');
-          return;
-        }
-        if (res.status === 404) {
-          setError('خدمة تسجيل الدخول غير متاحة. أعد تشغيل الخادم أو تواصل مع الدعم.');
-          return;
-        }
-        if (res.status === 415 || data.code === 'INVALID_CONTENT_TYPE') {
-          setError('تعذر إرسال بيانات الدخول بصيغة صحيحة.');
-          return;
-        }
-        if (res.status >= 500) {
-          console.error('[LoginForm] server login error', {
-            status: res.status,
-            code: data.code,
-            requestId: data.requestId,
-            error: data.error,
-          });
-          if (data.code === 'SESSION_CONFIG_ERROR') {
-            setError(data.error || 'إعداد الجلسة غير مكتمل على الخادم');
-            return;
-          }
-        }
-        setError(data.error || `تعذر تسجيل الدخول (${res.status})`);
+        setError(loginFeedback(res.status, res.headers.get('retry-after')));
         return;
       }
-
-      onSuccess(data as Parameters<LoginFormProps['onSuccess']>[0]);
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Unknown error';
-      console.error('[LoginForm] network error', { message });
-      setError('تعذر الاتصال بالخادم، يرجى التحقق من الإنترنت والمحاولة مرة أخرى');
+      if (!data || typeof data.UserID !== 'number' || typeof data.UserName !== 'string' || typeof data.UserLevel !== 'string') {
+        setError('تعذر تأكيد تسجيل الدخول. حاول مرة تانية أو تواصل مع الدعم.');
+        return;
+      }
+      try {
+        await onSuccess(data as Parameters<LoginFormProps['onSuccess']>[0]);
+      } catch {
+        setError('تم إرسال بيانات الدخول، لكن تعذر فتح مساحة العمل. أعد المحاولة أو تواصل مع الدعم.');
+      }
+    } catch {
+      setError('تعذر الاتصال بالخادم. تأكد من الإنترنت وحاول مرة تانية.');
     } finally {
+      submitting.current = false;
       setLoading(false);
     }
   }
@@ -128,6 +100,7 @@ export default function LoginForm({ onSuccess }: LoginFormProps) {
                 type="text"
                 autoComplete="username"
                 autoFocus
+                disabled={loading}
                 value={loginName}
                 onChange={(e) => setLoginName(e.target.value)}
                 placeholder="أدخل اسم المستخدم"
@@ -140,16 +113,29 @@ export default function LoginForm({ onSuccess }: LoginFormProps) {
               <Label htmlFor="password" className="text-sm font-semibold text-foreground">
                 كلمة المرور
               </Label>
-              <Input
-                id="password"
-                type="password"
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="أدخل كلمة المرور"
-                className="h-11 w-full rounded-lg bg-card text-base"
-                dir="ltr"
-              />
+              <div className="relative" dir="ltr">
+                <Input
+                  id="password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  disabled={loading}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="أدخل كلمة المرور"
+                  className="h-11 w-full rounded-lg bg-card pr-12 text-base"
+                  dir="ltr"
+                />
+                <button
+                  type="button"
+                  aria-label="إظهار كلمة المرور"
+                  aria-pressed={showPassword}
+                  onClick={() => setShowPassword(value => !value)}
+                  disabled={loading}
+                  className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-lg text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                >
+                  {showPassword ? <EyeOff className="size-5" aria-hidden /> : <Eye className="size-5" aria-hidden />}
+                </button>
+              </div>
             </div>
           </div>
 
@@ -181,6 +167,21 @@ export default function LoginForm({ onSuccess }: LoginFormProps) {
               </>
             )}
           </Button>
+
+          <div className="text-center">
+            <button
+              type="button"
+              aria-expanded={showHelp}
+              aria-controls="login-help"
+              className="min-h-11 text-sm font-medium text-primary underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={() => setShowHelp(value => !value)}
+            >
+              نسيت بيانات الدخول؟
+            </button>
+            <div id="login-help" hidden={!showHelp} className="rounded-lg border border-border bg-background p-3 text-start text-sm leading-relaxed text-muted-foreground">
+              لو أنت موظف، تواصل مع مدير نشاطك لاستعادة حسابك. لو أنت صاحب النشاط، استخدم قناة الدعم الرسمية اللي بتتعامل معاها. الاسترجاع الذاتي لحساب صاحب النشاط غير متاح حاليًا. متشاركش كلمة المرور أو رمز التحقق مع أي شخص.
+            </div>
+          </div>
         </form>
       </div>
 
