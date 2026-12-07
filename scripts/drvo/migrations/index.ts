@@ -32,6 +32,7 @@ import { partnersOverridesMigration } from './030-partners-overrides';
 import { cutClubMemberModerationMigration } from './032-cut-club-member-moderation';
 import { posSaleInvoiceHistoryMigration } from './031-pos-sale-invoice-history';
 import { referralProgramDraftsMigration } from './033-referral-program-drafts';
+import { referralProgramLifecycleMigration } from './034-referral-program-lifecycle';
 import { drvoModuleRequiredMigrationsFromManifest } from '../../../src/platform/drvo/moduleManifest';
 
 /** Ordered DRVO migration manifest — single source of truth for migration order. */
@@ -69,6 +70,7 @@ export const DRVO_MIGRATIONS: DrvoMigrationDefinition[] = [
   posSaleInvoiceHistoryMigration,
   cutClubMemberModerationMigration,
   referralProgramDraftsMigration,
+  referralProgramLifecycleMigration,
 ];
 
 export function assertDrvoMigrationManifestValid(): void {

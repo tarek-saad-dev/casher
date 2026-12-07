@@ -66,7 +66,8 @@ async function main(): Promise<void> {
           AND COL_LENGTH(N'dbo.CutClubRewardCommand',N'PurchaseAccountId') IS NOT NULL
           AND OBJECT_ID(N'dbo.CutClubRewardIntent',N'U') IS NOT NULL THEN 1 ELSE 0 END AS RewardPurchaseSchema,
         CASE WHEN OBJECT_ID(N'dbo.CutClubVoucherInvoiceClaim',N'U') IS NOT NULL THEN 1 ELSE 0 END AS VoucherClaimSchema,
-        CASE WHEN OBJECT_ID(N'dbo.ReferralProgramDraftVersion',N'U') IS NOT NULL THEN 1 ELSE 0 END AS ReferralDraftSchema`);
+        CASE WHEN OBJECT_ID(N'dbo.ReferralProgramDraftVersion',N'U') IS NOT NULL THEN 1 ELSE 0 END AS ReferralDraftSchema,
+        CASE WHEN OBJECT_ID(N'dbo.ReferralProgramLifecycleEvent',N'U') IS NOT NULL THEN 1 ELSE 0 END AS ReferralLifecycleSchema`);
       console.log('STAGING_SCHEMA_READINESS',JSON.stringify(schema.recordset[0]));
       // Reconcile the actual recorded identities before any DDL. These two
       // immutable checksums are from the reviewed staging ledger, not invented.
@@ -94,6 +95,7 @@ async function main(): Promise<void> {
       const checks=[
         {id:32,key:'cut-club-member-moderation',field:'ModerationSchema',sum:'55eb07664cdb212d6b5f5d68eafb02b8b0c4dbe33a3812205cc94a8838caa5e4'},
         {id:33,key:'referral-program-drafts',field:'ReferralDraftSchema',sum:'1f7b9b82c437314b504c46460a7527219e204e52d46926f7a20e565e843c33da'},
+        {id:34,key:'referral-program-lifecycle',field:'ReferralLifecycleSchema',sum:'43551bda207a14805a1a4a6f9882fc5ec27eb3dd256030629060b884b9392486'},
       ] as const;
       if(schema.recordset[0]?.PartnerTables!==1)throw Error('CUT_CLUB_PARTNER_SCHEMA_MISSING');
       for(const item of checks){
@@ -107,7 +109,7 @@ async function main(): Promise<void> {
           if(!verified.ok)throw Error('CUT_CLUB_MIGRATION_SCHEMA_VERIFY_FAILED:'+item.id);
         }
       }
-      console.log('CUT CLUB migration identity preflight PASS: 030/031 preserved; 032 '+(seen.has(32)?'already applied':'pending')+'; 033 '+(seen.has(33)?'already applied':'pending'));
+      console.log('CUT CLUB migration identity preflight PASS: 030/031 preserved; 032 '+(seen.has(32)?'already applied':'pending')+'; 033 '+(seen.has(33)?'already applied':'pending')+'; 034 '+(seen.has(34)?'already applied':'pending'));
       return;
     }
 

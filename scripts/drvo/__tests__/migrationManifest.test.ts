@@ -18,7 +18,7 @@ describe('DRVO migration manifest', () => {
   it('has valid ordering, unique ids/keys, and resolvable dependencies', () => {
     expect(() => assertDrvoMigrationManifestValid()).not.toThrow();
     expect(DRVO_MIGRATIONS.map((m) => m.migrationId)).toEqual([
-      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33,
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34,
     ]);
     expect(DRVO_MIGRATIONS.map((m) => m.migrationKey)).toContain('tenant-brand-profile');
     expect(DRVO_MIGRATIONS.map((m) => m.migrationKey)).toContain('employee-late-deduction');
@@ -84,6 +84,11 @@ describe('DRVO migration manifest', () => {
     expect(drafts.migrationId).toBe(33);
     expect(drafts.checksum).toBe('1f7b9b82c437314b504c46460a7527219e204e52d46926f7a20e565e843c33da');
     expect(drafts.control).toMatchObject({kind:'schema',risk:'LOW',requiresBackup:true});
+    const lifecycle=DRVO_MIGRATIONS.find(m=>m.migrationKey==='referral-program-lifecycle')!;
+    expect(lifecycle.migrationId).toBe(34);
+    expect(lifecycle.checksum).toBe('43551bda207a14805a1a4a6f9882fc5ec27eb3dd256030629060b884b9392486');
+    expect(lifecycle.dependencies).toEqual(['referral-program-drafts']);
+    expect(lifecycle.control).toMatchObject({kind:'schema',risk:'LOW',requiresBackup:true});
     const partner=DRVO_MIGRATIONS.find(m=>m.migrationKey==='partners-financial-overrides')!;
     expect(partner.migrationId).toBe(30);
     expect(partner.checksum).toBe('446f96db120b3afb66cc764435ec99686b05ca97e6328fb11213b3a143d13ce7');
