@@ -1,7 +1,7 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
-import { Loader2, Banknote } from 'lucide-react';
+import { useState, useEffect, useMemo, useRef } from 'react';
+import { Loader2, Banknote, RefreshCw } from 'lucide-react';
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
@@ -61,75 +61,80 @@ export default function EmployeeAdvanceRepaymentModal({
   const [amount, setAmount] = useState('');
   const [paymentMethodId, setPaymentMethodId] = useState('');
   const [notes, setNotes] = useState('');
-  const [paymentMethods, setPaymentMethods] = useState<PaymentMethodOption[]>([]);
-  const [loadingMethods, setLoadingMethods] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [loadingDebt, setLoadingDebt] = useState(false);
-  const [liveDebt, setLiveDebt] = useState<number | null>(null);
+  const submitLock = useRef(false);
   const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
   const idempotencyKeyRef = useRef<string>('');
+  const session = useMemo(() => ({
+    open, empId: employee?.empId, branchId: employee?.branchId, defaultDate,
+  }), [open, employee?.empId, employee?.branchId, defaultDate]);
+  const scope = useMemo(() => ({ session, attempt }), [session, attempt]);
+  const [methodsResult, setMethodsResult] = useState<{ scope: typeof scope; items: PaymentMethodOption[] | null; error: string | null } | null>(null);
+  const [debtResult, setDebtResult] = useState<{ scope: typeof scope; debt: number | null; error: string | null } | null>(null);
+  const currentMethods = methodsResult?.scope === scope ? methodsResult : null;
+  const currentDebt = debtResult?.scope === scope ? debtResult : null;
+  const paymentMethods = currentMethods?.items ?? [];
+  const liveDebt = currentDebt?.debt ?? null;
+  const debt = liveDebt ?? 0;
+  const loadingMethods = open && !currentMethods;
+  const loadingDebt = open && !currentDebt;
+  const readError = currentDebt?.error || currentMethods?.error;
+  const [submittedPayload, setSubmittedPayload] = useState<string | null>(null);
 
-  const debt = Math.max(0, liveDebt ?? employee?.outstandingDebt ?? 0);
-
-  const resetForm = useCallback(() => {
+  useEffect(() => {
+    if (!session.open) return;
     setNotes('');
     setError('');
-    setRepayDate(defaultDate ?? todayDateStr());
+    setRepayDate(session.defaultDate ?? todayDateStr());
     setPaymentMethodId('');
-    setLiveDebt(null);
     setAmount('');
+    setSubmittedPayload(null);
     idempotencyKeyRef.current = createIdempotencyKey();
-  }, [defaultDate]);
+  }, [session]);
 
-  const loadPaymentMethods = useCallback(async () => {
-    setLoadingMethods(true);
-    try {
-      const res = await fetch('/api/incomes/meta');
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'فشل تحميل طرق الدفع');
-      setPaymentMethods(data.paymentMethods ?? []);
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'فشل تحميل طرق الدفع');
-    } finally {
-      setLoadingMethods(false);
-    }
-  }, []);
-
-  const loadDebt = useCallback(async (empId: number, expectedBranchId: number) => {
-    setLoadingDebt(true);
-    try {
-      const res = await fetch(
-        `/api/admin/hr/employee-ledger/advance-repayment?empId=${empId}&branchId=${expectedBranchId}`,
-      );
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'فشل تحميل المديونية');
-      const liveBranchId = Number(data.branchId ?? 0);
-      if (liveBranchId > 0 && liveBranchId !== expectedBranchId) {
-        throw new Error('فرع المديونية من الخادم لا يطابق فرع الصف — أعد المحاولة');
+  useEffect(() => {
+    if (!scope.session.open || !scope.session.empId || !scope.session.branchId) return;
+    const controller = new AbortController();
+    const empId = scope.session.empId;
+    const expectedBranchId = scope.session.branchId;
+    async function loadMethods() {
+      try {
+        const res = await fetch('/api/incomes/meta', { signal: controller.signal, cache: 'no-store' });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'فشل تحميل طرق الدفع');
+        if (!Array.isArray(data.paymentMethods) || !data.paymentMethods.every((pm: PaymentMethodOption) =>
+          pm && Number.isInteger(pm.PaymentID) && pm.PaymentID > 0 && typeof pm.PaymentMethod === 'string')) {
+          throw new Error('طرق الدفع غير متاحة');
+        }
+        if (!controller.signal.aborted) setMethodsResult({ scope, items: data.paymentMethods, error: null });
+      } catch (e) {
+        if (!controller.signal.aborted) setMethodsResult({ scope, items: null, error: e instanceof Error ? e.message : 'فشل تحميل طرق الدفع' });
       }
-      const d = Math.max(0, Number(data.outstandingDebt ?? 0));
-      setLiveDebt(d);
-      setAmount(d > 0 ? String(d) : '');
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'فشل تحميل المديونية');
-      setLiveDebt(employee?.outstandingDebt ?? 0);
-      const fallback = Math.max(0, employee?.outstandingDebt ?? 0);
-      setAmount(fallback > 0 ? String(fallback) : '');
-    } finally {
-      setLoadingDebt(false);
     }
-  }, [employee?.outstandingDebt]);
-
-  useEffect(() => {
-    if (!open) return;
-    resetForm();
-    void loadPaymentMethods();
-  }, [open, employee?.empId, employee?.branchId, resetForm, loadPaymentMethods]);
-
-  useEffect(() => {
-    if (!open || !employee?.empId || !employee.branchId) return;
-    void loadDebt(employee.empId, employee.branchId);
-  }, [open, employee?.empId, employee?.branchId, loadDebt]);
+    async function loadDebt() {
+      try {
+        const res = await fetch(
+          `/api/admin/hr/employee-ledger/advance-repayment?empId=${empId}&branchId=${expectedBranchId}`,
+          { signal: controller.signal, cache: 'no-store' },
+        );
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'فشل تحميل المديونية');
+        if (data.empId !== empId || data.branchId !== expectedBranchId ||
+          typeof data.outstandingDebt !== 'number' || !Number.isFinite(data.outstandingDebt) || data.outstandingDebt < 0) {
+          throw new Error('تعذر التحقق من مديونية الموظف والفرع المحددين');
+        }
+        if (controller.signal.aborted) return;
+        setDebtResult({ scope, debt: data.outstandingDebt, error: null });
+        setAmount(data.outstandingDebt > 0 ? String(data.outstandingDebt) : '');
+      } catch (e) {
+        if (!controller.signal.aborted) setDebtResult({ scope, debt: null, error: e instanceof Error ? e.message : 'فشل تحميل المديونية' });
+      }
+    }
+    void loadMethods();
+    void loadDebt();
+    return () => controller.abort();
+  }, [scope]);
 
   const parsedAmount = Number(amount);
   const amountOk =
@@ -139,19 +144,18 @@ export default function EmployeeAdvanceRepaymentModal({
     !!employee &&
     debt > 0 &&
     amountOk &&
-    !!paymentMethodId &&
+    liveDebt !== null &&
+    paymentMethods.some(pm => String(pm.PaymentID) === paymentMethodId) &&
     !!repayDate &&
-    !submitting;
+    !submitting && !loadingMethods && !loadingDebt && !readError;
 
   const handleSubmit = async () => {
-    if (!employee || !canSubmit) return;
+    if (!employee || !canSubmit || submitLock.current) return;
+    submitLock.current = true;
     setSubmitting(true);
     setError('');
     try {
-      const res = await fetch('/api/admin/hr/employee-ledger/advance-repayment', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      const payload = submittedPayload ?? JSON.stringify({
           empId: employee.empId,
           branchId: employee.branchId,
           amount: parsedAmount,
@@ -159,10 +163,18 @@ export default function EmployeeAdvanceRepaymentModal({
           date: repayDate,
           notes: notes.trim() || undefined,
           idempotencyKey: idempotencyKeyRef.current,
-        }),
+        });
+      setSubmittedPayload(payload);
+      const res = await fetch('/api/admin/hr/employee-ledger/advance-repayment', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload,
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'فشل تسجيل رد السلفة');
+      if (data.success !== true || typeof data.employeeName !== 'string' || !Number.isFinite(data.amount) || !Number.isFinite(data.outstandingDebtAfter)) {
+        throw new Error('تعذر تأكيد نتيجة الاستلام');
+      }
       onSuccess(
         data.idempotentReplay
           ? `تم تأكيد رد سلفة سابق لـ ${data.employeeName}: ${fmt(data.amount)} ج.م`
@@ -170,82 +182,99 @@ export default function EmployeeAdvanceRepaymentModal({
       );
       onClose();
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'فشل تسجيل رد السلفة');
+      setError((e instanceof Error ? e.message : 'فشل تسجيل رد السلفة') + ' — راجع الدفتر قبل بدء عملية جديدة. إعادة المحاولة ترسل نفس الطلب.');
     } finally {
+      submitLock.current = false;
       setSubmitting(false);
     }
   };
 
+  const fieldsLocked = submitting || submittedPayload !== null;
+
   return (
-    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="sm:max-w-md bg-zinc-950 border-zinc-800 text-white" dir="rtl">
+    <Dialog open={open} onOpenChange={(v) => { if (!v && !submitLock.current) onClose(); }}>
+      <DialogContent className="sm:max-w-md bg-popover border-border text-popover-foreground" showCloseButton={!submitting} dir="rtl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-base">
-            <Banknote className="w-5 h-5 text-emerald-400" />
+            <Banknote className="w-5 h-5 text-success" />
             رد سلفة
           </DialogTitle>
         </DialogHeader>
 
         {!employee ? (
-          <p className="text-sm text-zinc-500">لم يُحدد موظف</p>
+          <p className="text-sm text-muted-foreground">لم يُحدد موظف</p>
         ) : (
           <div className="space-y-4">
-            <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-3 text-sm space-y-1">
-              <div className="flex justify-between gap-2">
-                <span className="text-zinc-400">الموظف</span>
+            <div className="rounded-lg border border-border bg-surface-muted p-3 text-sm space-y-1">
+              <div className="flex flex-wrap justify-between gap-2">
+                <span className="text-muted-foreground">الموظف</span>
                 <span className="font-medium">{employee.empName}</span>
               </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-zinc-400">الفرع</span>
+              <div className="flex flex-wrap justify-between gap-2">
+                <span className="text-muted-foreground">الفرع</span>
                 <span>{employee.branchLabel}</span>
               </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-zinc-400">المديونية (شاملة المرحّل)</span>
-                <span className="font-mono font-bold text-rose-400">
-                  {loadingDebt ? '…' : `${fmt(debt)} ج.م`}
+              <div className="flex flex-wrap justify-between gap-2">
+                <span className="text-muted-foreground">المديونية (شاملة المرحّل)</span>
+                <span className="font-mono font-bold text-destructive">
+                  {loadingDebt ? 'جاري التحميل…' : liveDebt === null ? 'غير متاحة' : `${fmt(debt)} ج.م`}
                 </span>
               </div>
             </div>
 
+            {readError && <div role="alert" className="space-y-2 rounded-lg border border-destructive/25 bg-destructive-soft p-3 text-sm text-destructive">
+              {currentDebt?.error && <p>{currentDebt.error}</p>}
+              {currentMethods?.error && <p>{currentMethods.error}</p>}
+              <Button type="button" variant="outline" disabled={fieldsLocked} className="min-h-11" onClick={() => { setPaymentMethodId(''); setAttempt(value => value + 1); }}><RefreshCw className="size-4" aria-hidden="true" /> إعادة تحميل البيانات</Button>
+            </div>}
+            {liveDebt === 0 && !loadingDebt && <p role="status" className="rounded-lg bg-muted p-3 text-sm text-muted-foreground">لا توجد مديونية قابلة للسداد في هذا الفرع.</p>}
+            {currentMethods?.items?.length === 0 && <p role="status" className="text-sm text-muted-foreground">لا توجد طرق دفع متاحة.</p>}
             <div className="space-y-2">
-              <label className="text-xs text-zinc-400">المبلغ المستلم</label>
+              <label htmlFor="repay-amount" className="text-xs text-muted-foreground">المبلغ المستلم</label>
               <div className="flex gap-2">
                 <Input
+                  id="repay-amount"
                   type="number"
+                  inputMode="decimal"
+                  disabled={fieldsLocked || liveDebt === null || debt <= 0}
                   min={0}
                   step="0.01"
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
-                  className="bg-zinc-900 border-zinc-700"
+                  className="min-h-11 bg-card border-border"
                   dir="ltr"
                 />
                 <Button
                   type="button"
                   variant="outline"
-                  className="shrink-0 border-zinc-700 text-xs"
+                  className="shrink-0 border-border text-xs"
                   onClick={() => setAmount(String(debt))}
-                  disabled={debt <= 0}
+                  disabled={fieldsLocked || liveDebt === null || debt <= 0}
                 >
                   كامل
                 </Button>
               </div>
+              {liveDebt !== null && amountOk && <p className="text-sm text-muted-foreground">المديونية المتوقعة بعد الاستلام: <strong className="text-foreground">{fmt(Math.max(0, debt - parsedAmount))} ج.م</strong></p>}
+              {liveDebt !== null && parsedAmount > debt && <p className="text-xs text-destructive">المبلغ أكبر من المديونية المتاحة للسداد.</p>}
             </div>
 
             <div className="space-y-2">
-              <label className="text-xs text-zinc-400">تاريخ الاستلام</label>
+              <label htmlFor="repay-date" className="text-xs text-muted-foreground">تاريخ الاستلام</label>
               <Input
+                id="repay-date"
                 type="date"
+                disabled={fieldsLocked}
                 value={repayDate}
                 onChange={(e) => setRepayDate(e.target.value)}
-                className="bg-zinc-900 border-zinc-700"
+                className="min-h-11 bg-card border-border"
                 dir="ltr"
               />
             </div>
 
             <div className="space-y-2">
-              <label className="text-xs text-zinc-400">طريقة الدفع</label>
-              <Select value={paymentMethodId} onValueChange={setPaymentMethodId}>
-                <SelectTrigger className="bg-zinc-900 border-zinc-700">
+              <label className="text-xs text-muted-foreground">طريقة الدفع</label>
+              <Select value={paymentMethodId} onValueChange={setPaymentMethodId} disabled={fieldsLocked || loadingMethods || !currentMethods?.items?.length}>
+                <SelectTrigger aria-label="طريقة الدفع" className="min-h-11 bg-card border-border">
                   <SelectValue placeholder={loadingMethods ? 'جاري التحميل…' : 'اختر'} />
                 </SelectTrigger>
                 <SelectContent>
@@ -259,34 +288,37 @@ export default function EmployeeAdvanceRepaymentModal({
             </div>
 
             <div className="space-y-2">
-              <label className="text-xs text-zinc-400">ملاحظات (اختياري)</label>
+              <label htmlFor="repay-notes" className="text-xs text-muted-foreground">ملاحظات (اختياري)</label>
               <Input
+                id="repay-notes"
+                disabled={fieldsLocked}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                className="bg-zinc-900 border-zinc-700"
+                className="min-h-11 bg-card border-border"
                 placeholder="مثال: سداد جزئي"
               />
             </div>
 
-            <p className="text-[11px] text-zinc-500 leading-relaxed">
+            <p className="text-[11px] text-muted-foreground leading-relaxed">
               تأكيد الاستلام يُسجِّل Cash IN + قيد دائن «رد سلفة» في خزينة فرع {employee.branchLabel} فقط،
               دون حذف السلف الأصلية أو تسجيل إيراد مبيعات. المبلغ لا يتجاوز المديونية الفعلية من الخادم.
             </p>
 
-            {error ? <p className="text-sm text-rose-400">{error}</p> : null}
+            {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
 
-            <div className="flex justify-end gap-2 pt-1">
-              <Button type="button" variant="ghost" onClick={onClose} disabled={submitting}>
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <Button type="button" variant="outline" className="min-h-11" onClick={onClose} disabled={submitting}>
                 إلغاء
               </Button>
               <Button
                 type="button"
                 onClick={() => void handleSubmit()}
                 disabled={!canSubmit}
-                className="gap-2"
+                aria-busy={submitting || undefined}
+                className="min-h-11 gap-2"
               >
                 {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-                تأكيد الاستلام
+                {submittedPayload ? "إعادة نفس الطلب" : "تأكيد الاستلام"}
               </Button>
             </div>
           </div>
