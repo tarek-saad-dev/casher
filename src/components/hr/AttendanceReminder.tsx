@@ -135,23 +135,23 @@ export default function AttendanceReminder() {
   }
 
   return (
-    <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-4 mb-4" dir="rtl">
+    <div className="bg-warning-soft border border-warning/30 rounded-xl p-4 mb-4" dir="rtl">
       <div className="flex items-start gap-3">
         <div className="shrink-0">
-          <AlertTriangle className="w-5 h-5 text-amber-400" />
+          <AlertTriangle className="w-5 h-5 text-warning" />
         </div>
         
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 mb-2">
-            <span className="font-semibold text-amber-400">
+            <span className="font-semibold text-warning">
               هل وصل ...؟
             </span>
-            <span className="text-xs text-zinc-400">
+            <span className="text-xs text-muted-foreground">
               ({pendingEmps.length} موظف)
             </span>
           </div>
           
-          <p className="text-sm text-zinc-300 mb-3">
+          <p className="text-sm text-foreground mb-3">
             فيه موظفين ميعادهم عدى ولسه متسجلش حضورهم
           </p>
           
@@ -159,12 +159,12 @@ export default function AttendanceReminder() {
             {pendingEmps.slice(0, 5).map((emp) => (
               <div 
                 key={emp.EmpID}
-                className="flex items-center gap-1.5 bg-zinc-800/60 border border-zinc-700 rounded-lg px-2 py-1"
+                className="flex items-center gap-1.5 bg-surface-muted border border-border rounded-lg px-2 py-1"
               >
-                <Users className="w-3 h-3 text-zinc-500" />
-                <span className="text-xs text-zinc-300">{emp.EmpName}</span>
+                <Users className="w-3 h-3 text-muted-foreground" />
+                <span className="text-xs text-foreground">{emp.EmpName}</span>
                 {emp.ScheduledStartTime && (
-                  <span className="text-[10px] text-amber-400 flex items-center gap-0.5">
+                  <span className="text-[10px] text-warning flex items-center gap-0.5">
                     <Clock className="w-3 h-3" />
                     {emp.ScheduledStartTime}
                   </span>
@@ -172,7 +172,7 @@ export default function AttendanceReminder() {
               </div>
             ))}
             {pendingEmps.length > 5 && (
-              <span className="text-xs text-zinc-500 py-1">
+              <span className="text-xs text-muted-foreground py-1">
                 +{pendingEmps.length - 5} آخرين
               </span>
             )}
@@ -183,7 +183,7 @@ export default function AttendanceReminder() {
               <Button 
                 variant="outline" 
                 size="sm"
-                className="w-full border-amber-500/30 text-amber-400 hover:bg-amber-500/10 gap-1"
+                className="w-full border-warning/30 text-warning hover:bg-warning-soft gap-1"
               >
                 <ArrowLeft className="w-4 h-4" />
                 متابعة الحضور
@@ -193,7 +193,7 @@ export default function AttendanceReminder() {
               variant="ghost" 
               size="sm"
               onClick={() => setDismissed(true)}
-              className="text-zinc-500 hover:text-zinc-300"
+              className="text-muted-foreground hover:text-foreground"
             >
               <X className="w-4 h-4" />
             </Button>

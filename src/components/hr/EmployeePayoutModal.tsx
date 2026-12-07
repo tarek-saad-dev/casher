@@ -155,8 +155,8 @@ export default function EmployeePayoutModal({
         </DialogHeader>
 
         {!dualWriteEnabled ? (
-          <div className="p-3 rounded-lg border border-amber-500/30 bg-amber-500/5 text-amber-300 text-sm">
-            ميزة صرف المستحقات تتطلب تفعيل <code className="text-amber-200">EMP_LEDGER_DUAL_WRITE_ENABLED=true</code>
+          <div className="p-3 rounded-lg border border-warning/30 bg-warning-soft text-warning text-sm">
+            ميزة صرف المستحقات تتطلب تفعيل <code className="text-warning">EMP_LEDGER_DUAL_WRITE_ENABLED=true</code>
           </div>
         ) : null}
 
@@ -177,13 +177,13 @@ export default function EmployeePayoutModal({
               </div>
               <div className="flex items-center justify-between gap-2 pt-1 border-t border-border/60">
                 <span className="text-muted-foreground">مبلغ التسوية (رصيد الشهر)</span>
-                <span className={`font-mono font-bold ${hasPositiveBalance ? 'text-amber-400' : 'text-zinc-400'}`}>
+                <span className={`font-mono font-bold ${hasPositiveBalance ? 'text-warning' : 'text-muted-foreground'}`}>
                   {fmt(settlementAmount)} ج.م
                 </span>
               </div>
             </div>
 
-            <div className="rounded-lg border border-sky-500/25 bg-sky-500/5 p-3 text-xs text-sky-200/90 leading-relaxed">
+            <div className="rounded-lg border border-info/25 bg-info-soft p-3 text-xs text-info leading-relaxed">
               سيتم تسجيل المبلغ كسلفة أخيرة للشهر {employee.payrollMonth} — صرف مستحقات
               على الفرع التشغيلي النشط ({employee.branchLabel}) فقط،
               مع خصم واحد من الخزنة وقيد مدين واحد في دفتر الموظف (سبب: سلفة).
@@ -191,7 +191,7 @@ export default function EmployeePayoutModal({
             </div>
 
             {!hasPositiveBalance && (
-              <div className="p-3 rounded-lg border border-amber-500/30 bg-amber-500/5 text-amber-300 text-sm">
+              <div className="p-3 rounded-lg border border-warning/30 bg-warning-soft text-warning text-sm">
                 لا يوجد مستحقات موجبة لهذا الموظف في هذا الشهر والفرع — لا يمكن تنفيذ صرف مستحقات.
               </div>
             )}
