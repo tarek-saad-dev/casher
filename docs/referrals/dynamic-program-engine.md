@@ -194,6 +194,21 @@ as-of, recency, spend window or reactivation support. SQL fixture proves boundar
 and tenant checks and passes actual derived keys to the pure selector. No live
 allocation/checkout consumer, no new migration or persisted segment cache.
 
+## Phase 18: isolated approved-program selection
+Exact 9542448 disposable SQL and CI passed. Read-only fixture selector resolves
+permanent code owner, current settled first-visit facts, owned branch, canonical
+catalog price, and bounded latest approved program versions. Draft revisions,
+paused/ended and out-of-window versions are excluded. Priority descending then
+stable ID selects one winner; shared allocation aggregate evaluator checks
+budget and monthly deltas, with no fallback when the winner is blocked. It
+returns immutable version/revision and canonical price with financiallyEnabled
+false; never reserves a claim or issues a reward. Active non-NEW audience and
+oversized program/segment sets fail closed. No live POS integration, no fallback
+to the permanent legacy offer, no reactivation or historical as-of. The future
+sale writer must re-evaluate and reserve within its transaction. Real SQL
+regression exercises approved vs newer draft, scope, future schedule, pause,
+budget exhaustion and tenant/self denial. No new migration or dependency.
+
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;
    preserve released 023/024/031 bytes. Use additive tenant-scoped versioned

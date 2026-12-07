@@ -20,6 +20,7 @@ import {redeemDisposableProgramVoucher} from '@/lib/referrals/programVoucherFixt
 import {readDisposableReferralCredit,spendDisposableReferralCredit,restoreDisposableReferralCredit} from '@/lib/referrals/programCreditFixtureLedger';
 import {priceReferralCredit} from '@/lib/referrals/programCreditPricing';
 import {readDisposableCustomerSegments} from '@/lib/referrals/programSegmentFixtureRepository';
+import {previewDisposableReferralProgram} from '@/lib/referrals/programSelectionFixtureRepository';
 import {selectReferralProgram} from '@/lib/referrals/programRules';
 const enabled=process.env.CI==='true'&&process.env.REFERRAL_EPHEMERAL_SQL==='1'&&process.env.DECEMBER_EPHEMERAL_SQL==='1'&&process.env.CUT_CLUB_EPHEMERAL_SQL==='1'&&process.env.CUT_CLUB_EPHEMERAL_HOST==='127.0.0.1'&&!process.env.DB_SERVER&&!process.env.CLOUD_DB_SERVER;
 const tenant='413d433e-f36b-1410-8820-009ec495c7e1',foreign='513d433e-f36b-1410-8820-009ec495c7e2';
@@ -407,5 +408,41 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    expect(await changeProgramLifecycle(tenant,1,{programId:approved.programId,expectedRevision:0,programVersion:2,action:'APPROVE'})).toMatchObject({event:{programVersion:2,state:'APPROVED'},financiallyEnabled:false});
    await pool!.request().query("UPDATE dbo.TblClient SET Mobile='01000000940' WHERE ClientID=240");
    expect((await atomic(tx=>readDisposableCustomerSegments(tx,{tenantId:tenant,clientId:240,keys}))).segments).not.toContain('CUT_CLUB_LINKED');
+ },30000);
+ it('selects the highest eligible approved program from actual customer and budget facts without writing a claim',async()=>{
+   await pool!.request().input('tenant',mssql.UniqueIdentifier,tenant).query(`
+    INSERT dbo.TblClient(ClientID,TenantId,Mobile,Name) VALUES(250,@tenant,'01000000250',N'Selection owner'),(251,@tenant,'01000000251',N'Selection invitee');
+    INSERT dbo.TblReferralCustomerCode(TenantId,ReferrerClientID,Code,ActivatedAtUtc)
+     VALUES(@tenant,250,N'CUT-4123456789ABCDEF01234567',SYSUTCDATETIME());
+    INSERT dbo.TblinvServHead(invID,invType,ClientID,BranchID,SubTotal,DisVal,GrandTotal,PayDue,isActive,Payment,Dis)
+     VALUES(8101,N'مبيعات',250,1,200,0,200,0,N'no',200,0);
+    INSERT dbo.TblinvServPayment(invID,invType,PayValue) VALUES(8101,N'مبيعات',200);`);
+   const {tenantId,programId,version,enabled,...rules}=permanentReferralPreset(tenant);
+   const create=async(name:string,over:Partial<typeof rules>)=>{
+    const saved=await saveReferralDraft(tenant,1,{programId:null,expectedVersion:0,name,rules:{...rules,...over}});
+    await changeProgramLifecycle(tenant,1,{programId:saved.programId,expectedRevision:0,programVersion:1,action:'APPROVE'});
+    return saved;
+   };
+   const lower=await create('Selection lower',{priority:99990,friendDiscountBps:1500});
+   const top=await create('Selection winner',{priority:99995,friendDiscountBps:3000,
+    referrerSegments:['SPEND_MINOR_AT_LEAST_20000'],inviteeSegments:['NO_PAID_VISITS']});
+   await create('Selection branch mismatch',{priority:99999,branchIds:[2]});
+   await create('Selection scheduled',{priority:100000,startsAtUtc:'2099-01-01T00:00:00Z'});
+   const preview=()=>atomic(tx=>previewDisposableReferralProgram(tx,{tenantId:tenant,clientId:251,branchId:1,code:'CUT-4123456789ABCDEF01234567',lines:[line]}));
+   expect(await preview()).toMatchObject({kind:'MATCH',programId:top.programId,version:1,lifecycleRevision:1,
+    financiallyEnabled:false,friendDiscountBps:3000,pricing:{grandTotal:140},reward:{additionalAward:2000}});
+   const newer=await saveReferralDraft(tenant,1,{programId:top.programId,expectedVersion:1,name:'Unsaved approval selection',rules:{...rules,priority:99995,friendDiscountBps:9000}});
+   expect(await preview()).toMatchObject({programId:top.programId,version:1,friendDiscountBps:3000});
+   expect(newer.version).toBe(2);
+   const exhausted=await create('Selection cap reached',{priority:99998,limits:{maxProgramClaims:0,maxReferrerMonthClaims:null,maxProgramRewardUnits:null,maxReferrerMonthRewardUnits:null}});
+   expect(await preview()).toMatchObject({kind:'BLOCKED',programId:exhausted.programId,reason:'PROGRAM_CLAIM_LIMIT'});
+   await changeProgramLifecycle(tenant,1,{programId:exhausted.programId,expectedRevision:1,programVersion:1,action:'PAUSE'});
+   expect(await preview()).toMatchObject({kind:'MATCH',programId:top.programId});
+   await changeProgramLifecycle(tenant,1,{programId:top.programId,expectedRevision:1,programVersion:1,action:'PAUSE'});
+   expect(await preview()).toMatchObject({kind:'MATCH',programId:lower.programId,pricing:{grandTotal:170}});
+   await expect(atomic(tx=>previewDisposableReferralProgram(tx,{tenantId:foreign,clientId:251,branchId:1,code:'CUT-4123456789ABCDEF01234567',lines:[line]}))).rejects.toMatchObject({code:'SELECTION_NOT_ELIGIBLE'});
+   await expect(atomic(tx=>previewDisposableReferralProgram(tx,{tenantId:tenant,clientId:250,branchId:1,code:'CUT-4123456789ABCDEF01234567',lines:[line]}))).rejects.toMatchObject({code:'SELECTION_NOT_ELIGIBLE'});
+   expect(await row('SELECT COUNT(*) n FROM dbo.TblReferralVisitClaim WHERE ReferredClientID=251')).toEqual({n:0});
+   expect(await row('SELECT COUNT(*) n FROM dbo.ReferralProgramAllocation WHERE ReferrerClientID=250')).toEqual({n:0});
  },30000);
 });

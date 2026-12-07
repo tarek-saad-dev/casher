@@ -3,8 +3,8 @@ import type {Transaction} from 'mssql';
 import {sql} from '@/lib/db';
 import {parseDraftSave,DraftError} from './programDraftContract';
 import {parseProgramId} from './programLifecycle';
-import {referralMonthKey,simulateBudgetedReferral,type ReferralProgramVersion,type ReferralEvaluationFacts} from './programRules';
-import {budgetUnit,type ReferralBudgetUsage} from './programBudget';
+import type {ReferralProgramVersion,ReferralEvaluationFacts} from './programRules';
+import {evaluateDisposableProgramUsage} from './programUsageFixtureRepository';
 import {priceReferralAtBasisPoints} from './referralCheckoutPolicy';
 import {assertReferralCheckoutCatalogPrices} from './referralCatalogPriceGuard';
 import {assertDisposableReferralTransaction} from './programAllocationFixtureGuard';
@@ -86,27 +86,9 @@ export async function recordDisposableReferralAllocation(tx:Transaction,input:Al
  const facts:ReferralEvaluationFacts={tenantId,occurredAtUtc,referrerId,inviteeId:integer(c.ReferredClientID),
   referrerHasPaidVisit:true,inviteeHasPaidVisit:false,inviteeDaysSinceLastPaidVisit:null,codeActive:true,alreadyClaimed:false,
   branchId:integer(c.BranchID),serviceIds:[...new Set(input.lines.map(l=>l.proId))],referrerSegments:[],inviteeSegments:[],invoiceMinor:integer(c.InvoiceMinor)};
- const monthKey=referralMonthKey(occurredAtUtc,program.timeZone);
- const totals=await request().input('referrer',sql.Int,referrerId).input('month',sql.Char(7),monthKey)
-  .input('version',sql.Int,version).input('unit',sql.NVarChar(16),program.reward.unit).query(`
-  SELECT COUNT_BIG(*) AS ProgramClaims,
-   SUM(CONVERT(BIGINT,CASE WHEN ReferrerClientID=@referrer AND MonthKey=@month THEN 1 ELSE 0 END)) AS MemberClaims,
-   SUM(CASE WHEN RewardUnit=@unit THEN CASE WHEN @unit=N'VOUCHER_BPS' THEN CONVERT(BIGINT,1) ELSE AwardUnits END ELSE CONVERT(BIGINT,0) END) AS ProgramUnits,
-   SUM(CASE WHEN RewardUnit=@unit AND ReferrerClientID=@referrer AND MonthKey=@month THEN CASE WHEN @unit=N'VOUCHER_BPS' THEN CONVERT(BIGINT,1) ELSE AwardUnits END ELSE CONVERT(BIGINT,0) END) AS MemberUnits,
-   SUM(CONVERT(BIGINT,CASE WHEN ReferrerClientID=@referrer AND MonthKey=@month AND ProgramVersion=@version THEN 1 ELSE 0 END)) AS VersionClaims,
-   SUM(CASE WHEN ReferrerClientID=@referrer AND MonthKey=@month AND ProgramVersion=@version THEN AwardUnits ELSE CONVERT(BIGINT,0) END) AS VersionUnits
-  FROM dbo.ReferralProgramAllocation WITH(HOLDLOCK) WHERE TenantId=@tenant AND ProgramId=@program;`);
- const t=totals.recordset[0];
- const n=(x:unknown)=>integer(x??0);
- const usage:ReferralBudgetUsage={tenantId,programId,referrerId,monthKey,unit:budgetUnit(program.reward.unit),
-  programClaims:n(t.ProgramClaims),referrerMonthClaims:n(t.MemberClaims),programRewardUnits:n(t.ProgramUnits),referrerMonthRewardUnits:n(t.MemberUnits)};
- // Until migration policy is decided, fail closed on a mid-month version
- // change for tiers rather than paying the first tier twice.
- if(program.reward.kind==='MONTHLY_TIERS'&&usage.referrerMonthClaims!==n(t.VersionClaims))fail('ALLOCATION_MIXED_VERSION_MONTH');
- const result=simulateBudgetedReferral(program,facts,{
-  tenantId,programId,version,referrerId,monthKey,qualifyingCount:n(t.VersionClaims),alreadyAwarded:n(t.VersionUnits)},usage);
+ const result=await evaluateDisposableProgramUsage(tx,program,facts);
  if(!result.eligible||!result.reward)throw new DraftError(result.reason??'ALLOCATION_NOT_ELIGIBLE',409);
- const reward=result.reward,invoiceId=integer(c.FirstPaidInvID);
+ const reward=result.reward,monthKey=reward.monthKey,invoiceId=integer(c.FirstPaidInvID);
  await request().input('claim',sql.BigInt,input.claimId).input('referrer',sql.Int,referrerId).input('version',sql.Int,version)
   .input('revision',sql.Int,integer(v.Revision)).input('invoice',sql.Int,invoiceId).input('occurred',sql.DateTime2,new Date(occurredAtUtc))
   .input('month',sql.Char(7),monthKey).input('unit',sql.NVarChar(16),reward.unit).input('award',sql.BigInt,reward.additionalAward).query(`
