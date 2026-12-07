@@ -67,7 +67,8 @@ describe('legacy loyalty reporting read boundaries', () => {
   });
 
   it('rejects malformed filters before acquiring a database connection', async () => {
-    for (const query of [{ page: 'abc' }, { page: '99999999999' }, { limit: '0' }, { movementType: 'INVALID' }, { dateFrom: '2026-02-30' }, { dateFrom: '2026-12-03', dateTo: '2026-12-01' }]) {
+    const invalid: Record<string, string>[] = [{ page: 'abc' }, { page: '99999999999' }, { limit: '0' }, { movementType: 'INVALID' }, { dateFrom: '2026-02-30' }, { dateFrom: '2026-12-03', dateTo: '2026-12-01' }];
+    for (const query of invalid) {
       expect((await ledger(req('ledger', query))).status).toBe(400);
     }
     expect(mocks.pool).not.toHaveBeenCalled();
