@@ -17,6 +17,8 @@ import {permanentReferralPreset} from '@/lib/referrals/programRules';
 import {readProgramLifecycle,changeProgramLifecycle} from '@/lib/referrals/programLifecycleRepository';
 import {recordDisposableReferralAllocation} from '@/lib/referrals/programAllocationRepository';
 import {redeemDisposableProgramVoucher} from '@/lib/referrals/programVoucherFixtureRedemption';
+import {readDisposableReferralCredit,spendDisposableReferralCredit} from '@/lib/referrals/programCreditFixtureLedger';
+import {priceReferralCredit} from '@/lib/referrals/programCreditPricing';
 const enabled=process.env.CI==='true'&&process.env.REFERRAL_EPHEMERAL_SQL==='1'&&process.env.DECEMBER_EPHEMERAL_SQL==='1'&&process.env.CUT_CLUB_EPHEMERAL_SQL==='1'&&process.env.CUT_CLUB_EPHEMERAL_HOST==='127.0.0.1'&&!process.env.DB_SERVER&&!process.env.CLOUD_DB_SERVER;
 const tenant='413d433e-f36b-1410-8820-009ec495c7e1',foreign='513d433e-f36b-1410-8820-009ec495c7e2';
 async function atomic<T>(fn:(tx:mssql.Transaction)=>Promise<T>){const tx=new mssql.Transaction(pool!);await tx.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);try{const v=await fn(tx);await tx.commit();return v;}catch(e){await tx.rollback().catch(()=>null);throw e;}}
@@ -220,6 +222,36 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    const stored=(await pool!.request().input('program',mssql.UniqueIdentifier,saved.programId).query('SELECT COUNT(*) n,SUM(AwardUnits) units FROM dbo.ReferralProgramAllocation WHERE ProgramId=@program')).recordset[0];
    expect(Number(stored.n)).toBe(3);expect(Number(stored.units)).toBe(7500);
    expect(await row('SELECT COUNT(*) n FROM dbo.TblReferralDiscountVoucher WHERE ReferrerClientID=210')).toEqual({n:0});
+   // The earned 75 EGP above is the sole credit source, not a cached balance.
+   const creditOwner={tenantId:tenant,clientId:210};
+   const balance=()=>atomic(tx=>readDisposableReferralCredit(tx,creditOwner));
+   expect(await balance()).toEqual({earnedMinor:7500,spentMinor:0,availableMinor:7500});
+   await expect(atomic(tx=>readDisposableReferralCredit(tx,{tenantId:foreign,clientId:210}))).rejects.toMatchObject({code:'CREDIT_OWNER_NOT_FOUND'});
+   const spend=async(tx:mssql.Transaction,id:number,amountMinor:number,branch=1,storedMinor=amountMinor)=>{
+    const p=priceReferralCredit([line],{},storedMinor);
+    await new mssql.Request(tx).input('id',mssql.Int,id).input('branch',mssql.Int,branch)
+      .input('discount',mssql.Decimal(10,2),p.headerDiscountValue).input('total',mssql.Decimal(10,2),p.grandTotal)
+      .input('pct',mssql.Decimal(10,2),p.headerDiscountPercent).query(`
+      INSERT dbo.TblinvServHead(invID,invType,ClientID,BranchID,SubTotal,DisVal,GrandTotal,PayDue,isActive,Payment,Dis)
+       VALUES(@id,N'مبيعات',210,@branch,200,@discount,@total,0,N'no',@total,@pct);
+      INSERT dbo.TblinvServPayment(invID,invType,PayValue) VALUES(@id,N'مبيعات',@total);`);
+    return spendDisposableReferralCredit(tx,{...creditOwner,invoiceId:id,amountMinor,lines:[line]});
+   };
+   await expect(atomic(tx=>spend(tx,7401,3000,1,2000))).rejects.toMatchObject({code:'CREDIT_PRICE_MISMATCH'});
+   await expect(atomic(async tx=>{await spend(tx,7402,3000);throw Error('CREDIT_ROLLBACK');})).rejects.toThrow('CREDIT_ROLLBACK');
+   expect(await row('SELECT COUNT(*) n FROM dbo.TblinvServHead WHERE invID IN(7401,7402)')).toEqual({n:0});
+   expect(await balance()).toEqual({earnedMinor:7500,spentMinor:0,availableMinor:7500});
+   expect(await atomic(tx=>spend(tx,7403,3000))).toEqual({invoiceId:7403,amountMinor:3000,replayed:false});
+   expect(await atomic(tx=>spendDisposableReferralCredit(tx,{...creditOwner,invoiceId:7403,amountMinor:3000,lines:[line]}))).toEqual({invoiceId:7403,amountMinor:3000,replayed:true});
+   await expect(atomic(tx=>spendDisposableReferralCredit(tx,{...creditOwner,invoiceId:7403,amountMinor:1000,lines:[line]}))).rejects.toMatchObject({code:'CREDIT_REPLAY_CONFLICT'});
+   expect(await row('SELECT GrandTotal total,DisVal discount FROM dbo.TblinvServHead WHERE invID=7403')).toEqual({total:170,discount:30});
+   const spendRace=await Promise.allSettled([atomic(tx=>spend(tx,7404,3000,1)),atomic(tx=>spend(tx,7405,3000,2))]);
+   expect(spendRace.filter(x=>x.status==='fulfilled')).toHaveLength(1);
+   expect((spendRace.find(x=>x.status==='rejected') as PromiseRejectedResult).reason).toMatchObject({code:'CREDIT_INSUFFICIENT'});
+   expect(await balance()).toEqual({earnedMinor:7500,spentMinor:6000,availableMinor:1500});
+   expect(await row('SELECT COUNT(*) n FROM dbo.ReferralProgramCreditSpend WHERE ClientID=210')).toEqual({n:2});
+   expect(await row('SELECT COUNT(*) n FROM dbo.TblinvServHead WHERE invID IN(7404,7405)')).toEqual({n:1});
+
  },30000);
  it('issues a 25% program voucher in the original ledger, redeems once and restores on audited refund path',async()=>{
    const {tenantId,programId,version,enabled,...rules}=permanentReferralPreset(tenant);
