@@ -169,7 +169,9 @@ export function projectBarberPublicProfile(scope: BarberScope, row: Stored<Barbe
   if (!row || row.published !== true || !validRevision(row.revision) || !sameBranch(scope, row) ||
     !Number.isSafeInteger(scope.empId) || scope.empId <= 0 || row.empId !== scope.empId) return null;
   // Re-validate stored copy and filter formerly approved IDs that are no longer available.
-  const stored = validateBarberPublicProfile(row.profile, new Set(row.profile.specialtyServiceIds));
+  const rawIds = row.profile?.specialtyServiceIds;
+  if (!Array.isArray(rawIds) || rawIds.length > 20) return null;
+  const stored = validateBarberPublicProfile(row.profile, new Set(rawIds));
   if (!stored.ok) return null;
   return { ...stored.value, specialtyServiceIds: stored.value.specialtyServiceIds.filter(id => allowedServiceIds.has(id)) };
 }
