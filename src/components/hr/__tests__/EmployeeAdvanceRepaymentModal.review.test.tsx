@@ -84,10 +84,11 @@ describe('advance repayment verified review', () => {
 
   it('serializes submits, protects editing/closing, retries the exact same payload and key', async () => {
     const pending = deferred();
+    let postCount = 0;
     const fetcher = vi.fn((url: string, init?: RequestInit) => {
       if (url.includes('/incomes/meta')) return Promise.resolve(methods());
       if (init?.method !== 'POST') return Promise.resolve(debt());
-      return fetcher.mock.calls.filter(([, options]) => options?.method === 'POST').length === 1
+      return ++postCount === 1
         ? pending.promise : Promise.resolve(response({ success: true, employeeName: employee.empName, amount: 150, outstandingDebtAfter: 350, idempotentReplay: true }));
     });
     vi.stubGlobal('fetch', fetcher);
