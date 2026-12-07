@@ -68,10 +68,11 @@ jobs:
       - name: Fresh salon → service → barber → slot → booking → cleanup
         if: github.event.pull_request.head.ref == 'agent/salon-booking-lifecycle'
         run: npx tsx scripts/drvo/salon-booking-e2e-staging.ts
-      - name: Attribution acceptance on synthetic staging tenant (migration preflight first)
+      - name: Attribution migration registry plan (read-only; collision investigation)
         if: github.event.pull_request.head.ref == 'codex/issue-529'
         env:
           BOOKING_ATTRIBUTION_STAGING_ACCEPTANCE: '1'
+          BOOKING_ATTRIBUTION_STAGING_PLAN_ONLY: '1'
           DEPLOY_COMMIT_SHA: ${{ github.event.pull_request.head.sha }}
         run: npx tsx scripts/drvo/salon-booking-e2e-staging.ts
       - name: Close SSH tunnel

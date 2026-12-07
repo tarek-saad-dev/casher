@@ -107,10 +107,30 @@ async function main() {
     if (attributionMode) {
       // Read-only preflight; never apply all pending migrations from a booking smoke.
       const { bookingMarketingAttributionMigration: migration } = await import('./migrations/030-booking-marketing-attribution');
-      const rows = await pool.request().query(`
+      const inventory = await pool.request().query(`
         SELECT MigrationId, MigrationKey, Checksum
-        FROM dbo.DrvoSchemaMigration WHERE MigrationId=30 OR MigrationKey=N'booking-marketing-attribution'
+        FROM dbo.DrvoSchemaMigration ORDER BY MigrationId
       `);
+      // Registry metadata only. No business records, credentials, or arbitrary DB text.
+      const safe = inventory.recordset.map(row => ({
+        id: Number(row.MigrationId),
+        key: String(row.MigrationKey),
+        checksum: String(row.Checksum).toLowerCase(),
+      }));
+      check(safe.every(row => Number.isSafeInteger(row.id) && row.id > 0 &&
+        /^[a-z0-9-]{1,64}$/.test(row.key) && /^[a-f0-9]{64}$/.test(row.checksum)),
+        'Migration inventory metadata has expected shape');
+      console.log('STAGING_MIGRATION_INVENTORY ' + JSON.stringify(safe));
+      const rows = { recordset: inventory.recordset.filter(row =>
+        Number(row.MigrationId) === 30 || row.MigrationKey === 'booking-marketing-attribution') };
+      console.log('ATTRIBUTION_MIGRATION_EXPECTED ' + JSON.stringify({
+        id: migration.migrationId, key: migration.migrationKey, checksum: migration.checksum,
+      }));
+      // This diagnostic run must remain read-only even if the registry changes.
+      if (process.env.BOOKING_ATTRIBUTION_STAGING_PLAN_ONLY === '1') {
+        console.log('ATTRIBUTION_STAGING_PLAN_ONLY_PASS; no schema or business writes');
+        return;
+      }
       if (rows.recordset.length === 0) {
         throw new Error('Migration 030 pending on staging. No schema or business writes attempted; use the guarded migration procedure.');
       }
@@ -617,7 +637,7 @@ async function main() {
       }
     }
     await closeSmokePool(pool);
-    if (!booked) console.error('SALON_BOOKING_E2E_STAGING_INCOMPLETE');
+    if (!booked && process.env.BOOKING_ATTRIBUTION_STAGING_PLAN_ONLY !== '1') console.error('SALON_BOOKING_E2E_STAGING_INCOMPLETE');
   }
 }
 // This is a one-off CLI smoke, not a persistent server. Explicitly terminate
