@@ -147,6 +147,18 @@ describe("CUT CLUB owner-approved live reward-service mappings (STAGING ONLY)", 
     expect(src).toContain("CUT_CLUB_REVERSE_VOUCHER_STATE_MISMATCH");
     expect(src).toContain("CUT_CLUB_REVERSAL_WRITE_DISABLED");
   });
+  it("checks payment reservation in both create writers and the audited edit path",()=>{
+    const route=source("src/app/api/sales/[id]/route.ts");
+    expect(route).toContain("await assertNoCutClubInternalPayment(transaction");
+    expect(route).toContain("body.cutClubVoucherCode!=null");
+    for(const path of ["src/apps/pos/internal/legacySaleCreateAdapter.ts","src/lib/sales/legacyRouteSaleCreate.ts"]){
+      const writer=source(path);
+      expect(writer.indexOf("await assertNoCutClubInternalPayment(transaction")).toBeGreaterThan(-1);
+      expect(writer.indexOf("await assertNoCutClubInternalPayment(transaction")).toBeLessThan(writer.indexOf("const newInvID ="));
+    }
+    const core=source("src/lib/cut-club/stagingInvoiceClaim.ts");
+    expect(core).toContain("CUT_CLUB_REVERSE_FINANCIAL_SCOPE_MISMATCH");
+  });
   it("staging migration refuses last132 and allows new claim after reversed history", () => {
     const ddl=source("docs/cut-club/sql/cashier-invoice-claim-staging-only.sql");
     expect(ddl).toContain("DB_NAME() <> N'last132_agent'");

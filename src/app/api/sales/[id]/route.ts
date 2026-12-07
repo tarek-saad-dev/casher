@@ -1,4 +1,4 @@
-import { denyEditOfStagingClaimedSale, reverseStagingClaimBeforeSaleDeletion } from '@/lib/cut-club/stagingInvoiceClaim';
+import { denyEditOfStagingClaimedSale, reverseStagingClaimBeforeSaleDeletion, assertNoCutClubInternalPayment } from '@/lib/cut-club/stagingInvoiceClaim';
 import { assertReferralInvoiceNotMutated } from '@/lib/referrals/referralInvoiceMutationGuard';
 import { getReferralRefundAuditSnapshot, reverseReferralInvoiceOnFullRefund } from '@/lib/referrals/referralInvoiceRefund.service';
 import { guardDecemberInvoiceMutation } from '@/lib/campaigns/december-exam/stagingInvoiceReferral';
@@ -150,6 +150,8 @@ export async function PUT(
     const userID = sessionUser.UserID;
 
     const body = await req.json();
+    if(body.cutClubVoucherCode!=null&&body.cutClubVoucherCode!=='')
+      return NextResponse.json({error:'استبدال قسيمة CUT CLUB يتطلب فاتورة جديدة'},{status:409});
 
     const loaded = await loadAndAuthorizeFinancialMutation(
       userID,
@@ -219,6 +221,8 @@ export async function PUT(
         await guardDecemberInvoiceMutation(transaction, invID);
         await assertReferralInvoiceNotMutated(transaction, String(sessionUser.TenantId), invID);
         await denyEditOfStagingClaimedSale(transaction, invID);
+        // Both legacy update paths default a missing/zero header to method 1.
+        await assertNoCutClubInternalPayment(transaction, Number(body.paymentMethodId || 1), body.paymentAllocations ?? []);
         const updateInput = {
         clientId: body.clientId,
         subTotal: body.subTotal,

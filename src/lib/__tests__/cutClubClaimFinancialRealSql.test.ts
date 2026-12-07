@@ -3,7 +3,7 @@ import sql from 'mssql';
 vi.mock('server-only',()=>({}));
 import {
   stageVoucherOnNewSale,reverseStagingClaimBeforeSaleDeletion,
-  denyEditOfStagingClaimedSale, requireCutClubZeroPayment, denyCutClubReservedPayment, assertVoucherInvoiceHasNoCollection, previewStagingVoucher,
+  denyEditOfStagingClaimedSale, requireCutClubZeroPayment, denyCutClubReservedPayment, assertNoCutClubInternalPayment, assertVoucherInvoiceHasNoCollection, previewStagingVoucher,
 } from '../cut-club/stagingInvoiceClaim';
 const enabled=process.env.CI==='true'&&
   process.env.CUT_CLUB_CLAIM_EPHEMERAL_SQL==='1'&&
@@ -124,6 +124,16 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
       await expect(requireCutClubZeroPayment(tx,tenant,1)).rejects.toThrow('CUT_CLUB_ZERO_PAYMENT_NOT_READY');
     }finally{await tx.rollback();}
   });
+  it('denies persisted reserved method even when configuration is removed',async()=>{
+    const saved=process.env.CUT_CLUB_STAGING_ZERO_PAYMENT_METHOD_ID;
+    const tx=new sql.Transaction(pool);await tx.begin();
+    try{
+      delete process.env.CUT_CLUB_STAGING_ZERO_PAYMENT_METHOD_ID;
+      await expect(assertNoCutClubInternalPayment(tx,701,[])).rejects.toThrow('CUT_CLUB_RESERVED_PAYMENT_METHOD');
+      await expect(assertNoCutClubInternalPayment(tx,702,[{paymentMethodId:701}])).rejects.toThrow('CUT_CLUB_RESERVED_PAYMENT_METHOD');
+      await expect(assertNoCutClubInternalPayment(tx,702,[])).resolves.toBeUndefined();
+    }finally{process.env.CUT_CLUB_STAGING_ZERO_PAYMENT_METHOD_ID=saved;await tx.rollback();}
+  });
   it('reviewed trigger patch preserves paid and December flows and excludes only scoped CUT CLUB zero sales',async()=>{
     const tx=new sql.Transaction(pool);await tx.begin();
     try{
@@ -243,6 +253,28 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
     expect(await snapshot()).toEqual({
       Voucher:'ACTIVE',UsedInvID:null,Claims:1,Applied:0,Logs:1,Invoices:0,
     });
+  });
+  it('cancellation refuses unexpected cash, payments, changed financial totals or owner and preserves claim',async()=>{
+    await attempt({invId:509});
+    const before=await snapshot();
+    for(const mutation of [
+      "INSERT dbo.TblCashMove VALUES(509,N'مبيعات')",
+      "INSERT dbo.TblCashMove VALUES(509,N'مصروفات')",
+      "INSERT dbo.TblinvServPayment VALUES(509,N'مبيعات')",
+      "UPDATE dbo.TblinvServHead SET GrandTotal=1 WHERE invID=509",
+      "UPDATE dbo.TblinvServHead SET ClientID=8 WHERE invID=509",
+    ]){
+      const tx=new sql.Transaction(pool);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+      try{
+        await new sql.Request(tx).query(mutation);
+        await expect(reverseStagingClaimBeforeSaleDeletion(tx,{
+          trustedTenantId:tenant,trustedBranchId:1,invoiceId:509,
+        })).rejects.toThrow();
+        const r=await new sql.Request(tx).query("SELECT Status FROM dbo.TblClientInventory WHERE InventoryID=31");
+        expect(r.recordset[0]?.Status).toBe('USED');
+      }finally{await tx.rollback();}
+      expect(await snapshot()).toEqual(before);
+    }
   });
   it('invoice deletion failure restores claim and USED state by rollback',async()=>{
     await attempt({invId:508});

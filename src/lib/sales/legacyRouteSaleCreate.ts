@@ -1,6 +1,6 @@
 import 'server-only';
 import {InvoiceAllocatorBusyError,retrySqlDeadlock} from '@/lib/sales/sqlDeadlockRetry';
-import { stageVoucherOnNewSale, assertVoucherZeroCollection, assertVoucherInvoiceHasNoCollection, requireCutClubZeroPayment, denyCutClubReservedPayment } from '@/lib/cut-club/stagingInvoiceClaim';
+import { stageVoucherOnNewSale, assertVoucherZeroCollection, assertVoucherInvoiceHasNoCollection, requireCutClubZeroPayment, assertNoCutClubInternalPayment } from '@/lib/cut-club/stagingInvoiceClaim';
 import { reserveSaleRequest, completeSaleRequest, type SaleIdempotencyIntent } from '@/lib/sales/saleRequestIdempotency.service';
 import { preparePosReferral, finalizePosReferral, type PosReferralSaleFields } from '@/lib/referrals/posReferralTransaction';
 import { requireStagingZeroPayment, assertNoZeroInvoiceCash } from '@/lib/campaigns/december-exam/stagingZeroPayment';
@@ -116,8 +116,8 @@ export async function executeInRouteSaleCreateTransaction(
     paymentAllocations: input.paymentAllocations,
     headerPaymentMethodId, clearingMethodId: splitCfg.clearingMethodId,
   });
-  denyCutClubReservedPayment(hasCutClubVoucher ? undefined : headerPaymentMethodId, input.paymentAllocations ?? []);
-  denyCutClubReservedPayment(undefined, activeAllocations);
+  await assertNoCutClubInternalPayment(transaction,hasCutClubVoucher ? undefined : headerPaymentMethodId,
+    [...(input.paymentAllocations ?? []),...activeAllocations]);
   if (hasCutClubVoucher &&
       (await requireCutClubZeroPayment(transaction, input.tenantId ?? '', branchId)) !== headerPaymentMethodId)
     throw Error('CUT_CLUB_ZERO_PAYMENT_NOT_READY');

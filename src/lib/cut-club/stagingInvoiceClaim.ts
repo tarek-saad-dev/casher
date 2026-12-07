@@ -120,6 +120,28 @@ export function denyCutClubReservedPayment(
     throw Error("CUT_CLUB_RESERVED_PAYMENT_METHOD");
 }
 
+/** Check the persisted label as well as the environment ID. Removing an
+ * environment flag must not turn a previously provisioned internal method
+ * into a regular cash account. The transaction holds the selected rows. */
+export async function assertNoCutClubInternalPayment(
+  tx:sql.Transaction, headerId:number|undefined,
+  allocations:readonly {paymentMethodId:number}[],
+):Promise<void>{
+  denyCutClubReservedPayment(headerId,allocations);
+  const ids=[...new Set([headerId,...allocations.map(a=>a.paymentMethodId)]
+    .map(Number).filter(id=>Number.isSafeInteger(id)&&id>0&&id<=2147483647))];
+  if(ids.length===0)return;
+  const r=await new sql.Request(tx)
+    .input("ids",sql.NVarChar(sql.MAX),JSON.stringify(ids))
+    .input("label",sql.NVarChar(50),CUT_CLUB_ZERO_PAYMENT_LABEL)
+    .query<{blocked:number}>(`
+      SELECT TOP (1) 1 AS blocked FROM dbo.TblPaymentMethods WITH (HOLDLOCK)
+      WHERE PaymentMethod=@label AND PaymentID IN
+        (SELECT TRY_CONVERT(int,[value]) FROM OPENJSON(@ids))
+    `);
+  if(r.recordset.length)throw Error("CUT_CLUB_RESERVED_PAYMENT_METHOD");
+}
+
 export type ClaimedVoucher = Readonly<{
   InventoryID: number; ItemID: number; ClientID: number;
   Quantity: number; Status: string; UsedInvID: number | null;
@@ -433,6 +455,27 @@ export async function reverseStagingClaimBeforeSaleDeletion(tx: sql.Transaction,
     throw Error("CUT_CLUB_REVERSAL_WRITE_DISABLED");
 
   const claim = claims.recordset[0];
+  // The legacy delete paths can delete cash/head rows by invID alone.
+  // Never repair or erase surprising financial history to make a voucher
+  // cancellation pass. Keep its claim USED and the whole transaction intact.
+  await assertVoucherInvoiceHasNoCollection(tx,input.invoiceId);
+  const safe=await new sql.Request(tx)
+    .input("invoiceId",sql.Int,input.invoiceId)
+    .input("branch",sql.Int,input.trustedBranchId)
+    .input("client",sql.Int,claim.ClientID)
+    .query<{ok:number}>(`
+      SELECT CASE WHEN
+        (SELECT COUNT(*) FROM dbo.TblinvServHead WITH (UPDLOCK,HOLDLOCK)
+          WHERE invID=@invoiceId)=1
+        AND EXISTS(SELECT 1 FROM dbo.TblinvServHead
+          WHERE invID=@invoiceId AND invType=N'مبيعات'
+          AND ClientID=@client AND BranchID=@branch)
+        AND NOT EXISTS(SELECT 1 FROM dbo.TblCashMove WITH (UPDLOCK,HOLDLOCK)
+          WHERE invID=@invoiceId)
+        THEN 1 ELSE 0 END AS ok
+    `);
+  if(safe.recordset.length!==1||safe.recordset[0]?.ok!==1)
+    throw Error("CUT_CLUB_REVERSE_FINANCIAL_SCOPE_MISMATCH");
   const restored = await new sql.Request(tx)
     .input("inventoryId", sql.Int, claim.InventoryID)
     .input("clientId", sql.Int, claim.ClientID)
