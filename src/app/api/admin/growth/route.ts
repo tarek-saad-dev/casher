@@ -35,7 +35,7 @@ export async function GET(req: NextRequest) {
       .input('end', sql.Date, period.endExclusive)
       .query(BOOKING_GROWTH_SQL);
     const summary = summarizeBookingGrowth(result.recordset as GrowthRow[]);
-    return reply({ ok: true, branch: { code: branch.branchCode, name: branch.branchName }, period, ...summary,
+    return reply({ ok: true, branch: { id: branch.branchId, code: branch.branchCode, name: branch.branchName }, period, ...summary,
       generatedAt: new Date().toISOString(),
       externalSources: { searchConsole: 'not_connected', ga4: 'not_connected', bing: 'not_connected', businessProfile: 'not_connected' },
     });

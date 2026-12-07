@@ -1,14 +1,30 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useSession } from '@/hooks/useSession';
+import { getViewBranchSwitchUiState, subscribeViewBranchSwitchUi } from '@/lib/branch/viewBranchSwitchUi';
+import { growthViewScope, matchesGrowthViewScope, type GrowthViewScope } from '@/lib/growth/growthViewScope';
 import { BarChart3, RefreshCw, CalendarDays, Link2, Search } from 'lucide-react';
 
 type Counts = { bookings: number; completed: number; noShow: number; cancelled: number; invoiceLinked: number };
-type Report = { ok: true; branch: {code: string; name: string}; period: {from: string; through: string; days: number; timeZone: string}; generatedAt: string; totals: Counts; bySource: (Counts & {source:string})[]; byStatus: Record<string,number> };
+type Report = { ok: true; branch: {id: number; code: string; name: string}; period: {from: string; through: string; days: number; timeZone: string}; generatedAt: string; totals: Counts; bySource: (Counts & {source:string})[]; byStatus: Record<string,number> };
 const labels: Record<string,string> = { online: 'حجز أونلاين', website: 'الموقع (مصدر مسجل)', whatsapp:'واتساب', phone:'مكالمة', walk_in:'زيارة مباشرة', admin:'الإدارة', operations:'التشغيل', other:'أخرى / غير محدد' };
 const statusLabels: Record<string,string> = { confirmed:'مؤكد', pending:'قيد الانتظار', completed:'مكتمل', in_service:'قيد التنفيذ', cancelled:'ملغي', no_show:'لم يحضر', expired:'منتهي', unknown:'غير معروف' };
 const fmt = (n:number) => n.toLocaleString('ar-EG');
 const card = 'rounded-xl border bg-card p-4 shadow-sm';
+const idleSwitch = { active: false, label: null };
+const getServerSwitchState = () => idleSwitch;
+
 export default function GrowthPage() {
+  const session = useSession();
+  const switching = useSyncExternalStore(subscribeViewBranchSwitchUi, getViewBranchSwitchUiState, getServerSwitchState);
+  const scope = growthViewScope(session.isAuthenticated ? session.user?.UserID : null,
+    session.viewBranch ?? session.activeBranch, switching.active || session.loading);
+  if (!scope) return <p dir="rtl" role="status" className={card}>جاري تحديد الفرع النشط…</p>;
+  // A key change unmounts the previous request and clears its report/error state.
+  return <GrowthReport key={scope.key} scope={scope} />;
+}
+
+function GrowthReport({ scope }: { scope: GrowthViewScope }) {
   const [days,setDays] = useState(30), [revision,setRevision] = useState(0);
   const [report,setReport] = useState<Report|null>(null), [busy,setBusy] = useState(true), [error,setError] = useState('');
   useEffect(() => {
@@ -19,6 +35,7 @@ export default function GrowthPage() {
         const response = await fetch('/api/admin/growth?days='+days,{cache:'no-store',signal:controller.signal});
         if (!response.ok) throw new Error(response.status === 403 ? 'لا تملك صلاحية تقارير هذا الفرع.' : 'تعذر تحميل مؤشرات النمو.');
         const body = await response.json();
+        if (!matchesGrowthViewScope(scope, body?.branch)) throw new Error('تغير الفرع النشط. حدّث التقرير وحاول مرة أخرى.');
         if (body.ok !== true) throw new Error('تعذر تحميل مؤشرات النمو.');
         if (!controller.signal.aborted) setReport(body);
       } catch (err) {
@@ -26,7 +43,7 @@ export default function GrowthPage() {
       } finally { if (!controller.signal.aborted) setBusy(false); }
     })();
     return () => controller.abort();
-  },[days,revision]);
+  },[days,revision,scope.branchId,scope.branchCode]);
   return <main dir="rtl" className="mx-auto w-full max-w-7xl space-y-6 pb-8">
     <header className="flex flex-wrap items-start justify-between gap-4">
       <div><p className="flex items-center gap-2 text-sm font-semibold text-muted-foreground"><BarChart3 className="h-4 w-4" /> GROWTH INTELLIGENCE</p><h1 className="mt-2 text-3xl font-bold">مؤشرات النمو والحجوزات</h1><p className="mt-2 text-sm text-muted-foreground">الفرع النشط · آخر أيام مكتملة بحسب تاريخ موعد الحجز</p></div>

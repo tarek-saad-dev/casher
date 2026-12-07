@@ -33,9 +33,14 @@ describe('growth report authorization',()=>{
   expect(mocks.input).toHaveBeenCalledWith('tenant','uuid',auth.tenantId);
   expect(mocks.input).toHaveBeenCalledWith('branch','int',7);
   const sql=mocks.query.mock.calls[0][0];expect(sql).toContain('l.TenantId = @tenant');expect(sql).toContain('b.BranchID = @branch');expect(sql).not.toMatch(/ClientID|ClientName|Mobile|INSERT|UPDATE|DELETE/i);
-  const body=await response.json();expect(body.totals).toMatchObject({bookings:2,completed:2,invoiceLinked:1});expect(body.externalSources.ga4).toBe('not_connected');
+  const body=await response.json();expect(body.totals).toMatchObject({bookings:2,completed:2,invoiceLinked:1});expect(body.externalSources.ga4).toBe('not_connected');expect(body.branch).toEqual({id:7,code:'GLEEM',name:'Gleem'});
  });
  it('fails closed without exposing database errors',async()=>{
   mocks.query.mockRejectedValueOnce(new Error('internal secret'));const response=await GET(req());expect(response.status).toBe(503);expect(await response.text()).not.toContain('internal secret');
  });
 });
+
+ it('rejects a branch session user mismatch before SQL access',async()=>{
+  mocks.branch.mockResolvedValueOnce({...branch,userId:99});
+  expect((await GET(req())).status).toBe(403);expect(mocks.pool).not.toHaveBeenCalled();
+ });
