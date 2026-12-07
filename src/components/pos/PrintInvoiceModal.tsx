@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState, useRef, useCallback } from 'react';
-import { Printer, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Loader2, Printer, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { createPrintRequestId, printHtmlViaLocalService, openBrowserPrintFallback, type PrintErrorCode } from '@/lib/localPrintClient';
 import LocalPrintConnectionHelp, { isLocalAgentConnectionError } from '@/components/printing/LocalPrintConnectionHelp';
@@ -13,6 +13,7 @@ import { getPrintBrandHtml, usePrintBrand } from '@/lib/tenant/tenantBrandClient
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
@@ -156,32 +157,49 @@ const THERMAL_CSS = CUT_CLASSIC_ORIGINAL_CSS;
 
 export default function PrintInvoiceModal({ open, invID, onClose }: PrintInvoiceModalProps) {
   const printBrand = usePrintBrand();
-  const [data, setData] = useState<PrintData | null>(null);
-  const [loading, setLoading] = useState(false);
+  // Each opening or invoice change owns its own load and print feedback.
+  const session = useMemo(() => ({ open, invID }), [open, invID]);
+  const [loaded, setLoaded] = useState<{ session: typeof session; data: PrintData | null } | null>(null);
+  const currentLoad = loaded?.session === session ? loaded : null;
+  const data = open && invID ? currentLoad?.data ?? null : null;
+  const loading = Boolean(open && invID && !currentLoad);
   const [printing, setPrinting] = useState(false);
-  const [printError, setPrintError] = useState<string | null>(null);
-  const [printErrorCode, setPrintErrorCode] = useState<PrintErrorCode | null>(null);
-  const [printSuccess, setPrintSuccess] = useState(false);
-  const [policyBlocked, setPolicyBlocked] = useState(false);
+  const [feedback, setFeedback] = useState<{
+    session: typeof session;
+    error: string | null;
+    code: PrintErrorCode | null;
+    success: boolean;
+    policyBlocked: boolean;
+  } | null>(null);
+  const currentFeedback = feedback?.session === session ? feedback : null;
+  const printError = currentFeedback?.error ?? null;
+  const printErrorCode = currentFeedback?.code ?? null;
+  const printSuccess = currentFeedback?.success ?? false;
+  const policyBlocked = currentFeedback?.policyBlocked ?? false;
   const printLockRef = useRef(false);
   const printWindowRef = useRef<Window | null>(null);
   const receiptModel = useMemo(() => (data ? buildReceiptModel(data) : null), [data]);
 
-  // Fetch invoice data when modal opens
+  // Do not let a late response make a different invoice printable.
   useEffect(() => {
-    if (!open || !invID) { setData(null); return; }
-    setLoading(true);
-    setPrinting(false);
-    setPrintError(null);
-    setPrintErrorCode(null);
-    setPolicyBlocked(false);
-    setPrintSuccess(false);
-    fetch(`/api/sales/${invID}`)
-      .then(r => r.json())
-      .then(d => setData(d))
-      .catch(() => setData(null))
-      .finally(() => setLoading(false));
-  }, [open, invID]);
+    if (!session.open || !session.invID) return;
+    const controller = new AbortController();
+    const load = async () => {
+      try {
+        const res = await fetch(`/api/sales/${session.invID}`, { signal: controller.signal, cache: 'no-store' });
+        if (!res.ok) throw new Error('Invoice request failed');
+        const invoice: PrintData = await res.json();
+        if (!invoice || invoice.invID !== session.invID || !Array.isArray(invoice.items)) {
+          throw new Error('Invoice response does not match selection');
+        }
+        if (!controller.signal.aborted) setLoaded({ session, data: invoice });
+      } catch {
+        if (!controller.signal.aborted) setLoaded({ session, data: null });
+      }
+    };
+    void load();
+    return () => controller.abort();
+  }, [session]);
 
   // Build receipt HTML with the tenant brand
   const buildReceiptHTML = useCallback(() => {
@@ -383,9 +401,7 @@ export default function PrintInvoiceModal({ open, invID, onClose }: PrintInvoice
     if (printLockRef.current || !data) return;
     printLockRef.current = true;
     setPrinting(true);
-    setPrintError(null);
-    setPrintErrorCode(null);
-    setPrintSuccess(false);
+    setFeedback({ session, error: null, code: null, success: false, policyBlocked });
     try {
       // Resolve the authorized tenant/branch published design on every print.
       // Legacy remains the safe fallback if the optional schema or design is absent.
@@ -451,28 +467,31 @@ export default function PrintInvoiceModal({ open, invID, onClose }: PrintInvoice
         requestId: createPrintRequestId(`invoice-${data.invID}`),
       });
       if (result.ok) {
-        setPrintSuccess(true);
-        setPrintErrorCode(null);
+        setFeedback({ session, error: null, code: null, success: true, policyBlocked: false });
       } else {
-        setPrintError(result.userMessage);
-        setPrintErrorCode(result.code);
-        setPolicyBlocked(result.code === 'PRINT_DISABLED' || result.code === 'PRINT_TYPE_DISABLED');
+        setFeedback({
+          session, error: result.userMessage, code: result.code, success: false,
+          policyBlocked: result.code === 'PRINT_DISABLED' || result.code === 'PRINT_TYPE_DISABLED',
+        });
       }
     } catch {
-      setPrintError('تعذر إرسال الفاتورة للطابعة المحلية.');
+      setFeedback({ session, error: 'تعذر إرسال الفاتورة للطابعة المحلية.', code: null, success: false, policyBlocked });
     } finally {
       printLockRef.current = false;
       setPrinting(false);
     }
-  }, [data, buildReceiptHTML]);
+  }, [data, buildReceiptHTML, session, policyBlocked]);
 
   const handleBrowserFallback = useCallback(() => {
+    if (printLockRef.current || !data || !printError || policyBlocked || isLocalAgentConnectionError(printErrorCode)) return;
     const result = openBrowserPrintFallback(buildReceiptHTML(), createPrintRequestId('invoice-browser'));
     if (result.ok === false) {
-      setPrintError(result.userMessage);
-      setPrintErrorCode(result.code);
+      setFeedback({
+        session, error: result.userMessage, code: result.code, success: false,
+        policyBlocked: result.code === 'PRINT_DISABLED' || result.code === 'PRINT_TYPE_DISABLED',
+      });
     }
-  }, [buildReceiptHTML]);
+  }, [data, buildReceiptHTML, session, printError, policyBlocked, printErrorCode]);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -488,16 +507,20 @@ export default function PrintInvoiceModal({ open, invID, onClose }: PrintInvoice
   };
 
   return (
-    <Dialog open={open} onOpenChange={(v) => { if (!v) { setPrinting(false); onClose(); } }}>
-      <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
+    <Dialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
+      <DialogContent dir="rtl" showCloseButton={false} className="flex flex-col gap-0 overflow-hidden p-0 sm:max-w-md">
+        <DialogHeader className="shrink-0 border-b border-border px-4 py-4 sm:px-5">
           <DialogTitle className="flex items-center gap-2">
-            <Printer className="w-5 h-5" />
+            <Printer className="size-5 shrink-0 text-primary" aria-hidden="true" />
             طباعة الفاتورة
           </DialogTitle>
+          <DialogDescription className="break-words">
+            {!loading && data ? `معاينة الفاتورة رقم ${data.invID}` : 'معاينة الإيصال قبل الطباعة'}
+          </DialogDescription>
         </DialogHeader>
 
-        {loading && <p className="text-center py-8 text-muted-foreground">جاري التحميل...</p>}
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-3 sm:px-5">
+        {loading && <div role="status" aria-busy="true" className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground"><Loader2 className="size-5 animate-spin" aria-hidden="true" /> جاري تحميل الفاتورة...</div>}
 
         {!loading && data && (
           <>
@@ -715,7 +738,7 @@ export default function PrintInvoiceModal({ open, invID, onClose }: PrintInvoice
             </div>
 
             {printError && (
-              <p role="alert" className="text-sm text-destructive mt-2">{printError}</p>
+              <div role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive-soft p-3 text-sm text-destructive"><AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" /><span className="min-w-0 break-words">{printError}</span></div>
             )}
             {/* Error-based recovery: never show Chrome download for other failures. */}
             <MissingChromeRepairPrompt errorCode={printError ? printErrorCode : null} />
@@ -725,30 +748,40 @@ export default function PrintInvoiceModal({ open, invID, onClose }: PrintInvoice
               </div>
             )}
             {printSuccess && (
-              <p role="status" className="text-sm text-green-700 mt-2">تم إرسال الفاتورة إلى قائمة انتظار الطابعة.</p>
+              <div role="status" className="flex items-start gap-2 rounded-lg border border-success/30 bg-success-soft p-3 text-sm text-success">
+                <CheckCircle2 className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                <div className="min-w-0 space-y-1">
+                  <p className="font-semibold">تم إرسال الفاتورة إلى قائمة انتظار الطابعة.</p>
+                  <p className="text-xs text-foreground">تحقق من خروج الإيصال قبل إعادة الطباعة.</p>
+                </div>
+              </div>
             )}
-            {/* Action buttons */}
-            <div className="flex gap-2 justify-end mt-3">
-              <Button variant="outline" onClick={onClose}>
-                <X className="w-4 h-4 ml-2" />
-                إغلاق
-              </Button>
-              {printError && !policyBlocked && !isLocalAgentConnectionError(printErrorCode) && (
-                <Button variant="secondary" onClick={handleBrowserFallback} disabled={printing} data-testid="invoice-browser-fallback">
-                  طباعة من المتصفح
-                </Button>
-              )}
-              <Button onClick={handlePrint} disabled={printing} data-testid="print-button">
-                <Printer className="w-4 h-4 ml-2" />
-                {printing ? 'جاري الطباعة...' : 'طباعة'}
-              </Button>
-            </div>
           </>
         )}
 
         {!loading && !data && (
-          <p className="text-center py-8 text-destructive">خطأ في تحميل بيانات الفاتورة</p>
+          <p role="alert" className="py-8 text-center text-destructive">خطأ في تحميل بيانات الفاتورة</p>
         )}
+        </div>
+
+        {/* Keep actions reachable while long receipts and recovery instructions scroll. */}
+        <div className="grid shrink-0 grid-cols-2 gap-2 border-t border-border bg-card px-4 py-3 sm:px-5">
+          {!loading && data && (
+            <Button type="button" onClick={handlePrint} disabled={printing} aria-busy={printing || undefined} data-testid="print-button" className="min-h-11 whitespace-normal">
+              {printing ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Printer className="size-4" aria-hidden="true" />}
+              {printing ? 'جاري الطباعة...' : 'طباعة الفاتورة'}
+            </Button>
+          )}
+          <Button type="button" variant="outline" onClick={onClose} className={!loading && data ? 'min-h-11' : 'col-span-2 min-h-11'}>
+            <X className="size-4" aria-hidden="true" />
+            إغلاق
+          </Button>
+          {!loading && data && printError && !policyBlocked && !isLocalAgentConnectionError(printErrorCode) && (
+            <Button type="button" variant="secondary" onClick={handleBrowserFallback} disabled={printing} data-testid="invoice-browser-fallback" className="col-span-2 min-h-11 whitespace-normal">
+              طباعة من المتصفح
+            </Button>
+          )}
+        </div>
       </DialogContent>
     </Dialog>
   );
