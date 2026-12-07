@@ -127,6 +127,13 @@ No actual POS writer or public wallet exposes the dynamic path yet.
 Migration changes an existing constraint and needs reviewed production plan
 and recoverable backup; rollback must retain earned vouchers.
 
+## Phase 12: CUT Coins fixture adapter
+Post integer coin deltas to existing loyalty balance and REFERRAL_BONUS ledger
+in the allocation transaction. Stable claim idempotency key, owned active wallet,
+conditional balance update, no movement for zero delta. No new wallet or live
+migration. Real production procedure, tier policy, all spend writers, refunds,
+and authenticated checkout still require verification. EGP credit remains evidence.
+
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;
    preserve released 023/024/031 bytes. Use additive tenant-scoped versioned

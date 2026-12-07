@@ -8,6 +8,7 @@ import {budgetUnit,type ReferralBudgetUsage} from './programBudget';
 import {priceReferralAtBasisPoints} from './referralCheckoutPolicy';
 import {assertReferralCheckoutCatalogPrices} from './referralCatalogPriceGuard';
 import {assertDisposableReferralTransaction} from './programAllocationFixtureGuard';
+import {postDisposableReferralCoins} from './programCoinFixtureLedger';
 
 type AllocationLine={proId:number;sPrice:number;qty:number;bonus:number;discountPercent?:number|null;discountValue?:number|null};
 type AllocationInput={tenantId:string;programId:string;claimId:number;lines:AllocationLine[]};
@@ -19,8 +20,8 @@ const integer=(n:unknown):number=>{
 const fail=(code:string)=>{throw new DraftError(code,409);};
 
 /** Only the existing disposable localhost CI fixture may exercise this adapter.
- * No production caller, wallet balance, or public HTTP endpoint. Only percent
- * voucher issuance is supported in this fixture; other units remain evidence.
+ * No production caller or public HTTP endpoint. Percent vouchers and existing
+ * loyalty point ledger are exercised here; EGP credit remains evidence only.
  * Future POS integration must replace this fixture guard and derive authoritative
  * visit, service, segment, pricing and payment facts in its own transaction.
  */
@@ -45,8 +46,9 @@ export async function recordDisposableReferralAllocation(tx:Transaction,input:Al
   if(String(old.ProgramId).toLowerCase()!==programId)fail('ALLOCATION_CONFLICT');
   const voucherId=old.VoucherID==null?null:integer(old.VoucherID);
   if(old.RewardUnit==='VOUCHER_BPS'?(voucherId===null||voucherId<1||Math.round(Number(old.DiscountPercent)*100)!==integer(old.AwardUnits)):voucherId!==null)fail('ALLOCATION_VOUCHER_MISMATCH');
+  const coinLedgerId=old.RewardUnit==='COINS'?await postDisposableReferralCoins(tx,{tenantId,claimId:input.claimId,replay:true}):null;
   return {replayed:true,programVersion:integer(old.ProgramVersion),invoiceId:integer(old.InvoiceID),
-   unit:String(old.RewardUnit),awardUnits:integer(old.AwardUnits),monthKey:String(old.MonthKey),voucherId};
+   unit:String(old.RewardUnit),awardUnits:integer(old.AwardUnits),monthKey:String(old.MonthKey),voucherId,coinLedgerId};
  }
  const lifecycle=await request().query(`
   SELECT TOP(1) e.Revision,e.ProgramVersion,e.State,d.Name,d.RulesJson
@@ -119,5 +121,6 @@ export async function recordDisposableReferralAllocation(tx:Transaction,input:Al
   voucherId=integer(issued.recordset[0]?.VoucherID);
   if(voucherId<1)fail('ALLOCATION_VOUCHER_MISMATCH');
  }
- return {replayed:false,programVersion:version,invoiceId,unit:reward.unit,awardUnits:reward.additionalAward,monthKey,voucherId};
+ const coinLedgerId=reward.unit==='COINS'?await postDisposableReferralCoins(tx,{tenantId,claimId:input.claimId,replay:false}):null;
+ return {replayed:false,programVersion:version,invoiceId,unit:reward.unit,awardUnits:reward.additionalAward,monthKey,voucherId,coinLedgerId};
 }

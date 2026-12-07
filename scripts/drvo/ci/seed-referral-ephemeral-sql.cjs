@@ -16,7 +16,13 @@ async function main(){
  ALTER TABLE dbo.TblPro ADD Bonus DECIMAL(10,2) NOT NULL DEFAULT(0), ProName NVARCHAR(120) NULL;
  ALTER TABLE dbo.Location ADD BranchCode NVARCHAR(64) NULL;
  CREATE TABLE dbo.TblPaymentMethods(PaymentID INT PRIMARY KEY,TenantId UNIQUEIDENTIFIER NOT NULL);
+ ALTER TABLE dbo.TblClientLoyalty ADD LifetimeEarnedPoints DECIMAL(18,2) NOT NULL DEFAULT(0), UpdatedAt DATETIME2 NULL;
+ ALTER TABLE dbo.TblLoyaltyPointLedger ADD PointsBefore DECIMAL(18,2) NULL, PointsAfter DECIMAL(18,2) NULL,
+   SourceInvID INT NULL, SourceInvType NVARCHAR(20) NULL, Notes NVARCHAR(500) NULL, IdempotencyKey NVARCHAR(100) NULL;
+ CREATE SEQUENCE dbo.ReferralFixtureLedgerId AS INT START WITH 100000 INCREMENT BY 1;
+ ALTER TABLE dbo.TblLoyaltyPointLedger ADD CONSTRAINT DF_ReferralFixtureLedgerId DEFAULT(NEXT VALUE FOR dbo.ReferralFixtureLedgerId) FOR LedgerID;
  `);
+ await pool.request().query(`CREATE UNIQUE INDEX UX_ReferralFixturePointKey ON dbo.TblLoyaltyPointLedger(IdempotencyKey) WHERE IdempotencyKey IS NOT NULL;`);
  await pool.request().query(`
  DECLARE @t UNIQUEIDENTIFIER='413d433e-f36b-1410-8820-009ec495c7e1',@f UNIQUEIDENTIFIER='513d433e-f36b-1410-8820-009ec495c7e2';
  INSERT dbo.TblPaymentMethods VALUES(1,@t),(2,@t),(3,@t),(99,@f);
