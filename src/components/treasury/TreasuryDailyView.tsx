@@ -368,15 +368,14 @@ export default function TreasuryDailyView({
               onViewDetails={(key, name) => setDetailsModal({ paymentMethodKey: key, paymentMethodName: name })}
             />
 
-            {movementsLoading && <p role="status" aria-busy="true" className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">جاري تحميل الحركات...</p>}
             {movementsError && <div role="alert" className="space-y-2 rounded-xl border border-destructive/20 bg-destructive-soft p-4">
               <p className="text-sm text-destructive">{movementsError}</p>
               <button type="button" onClick={() => { setMovementResult(null); setMovementRetry(v => v + 1); }} className="min-h-11 rounded-lg border border-border bg-card px-4 text-sm font-medium text-foreground focus-visible:ring-2 focus-visible:ring-ring">إعادة تحميل الحركات</button>
             </div>}
-            {movementsData && (
+            {(movementsLoading || movementsData) && (
               <TreasuryMovementsTable
-                movements={movementsData.movements}
-                pagination={movementsData.pagination}
+                movements={movementsData?.movements ?? []}
+                pagination={movementsData?.pagination ?? { page: movementsPage, pageSize: 50, total: 0, totalPages: 0 }}
                 loading={movementsLoading}
                 onPageChange={setMovementsPage}
               />
