@@ -1,6 +1,6 @@
 import 'server-only';
 import {InvoiceAllocatorBusyError,retrySqlDeadlock} from '@/lib/sales/sqlDeadlockRetry';
-import { stageVoucherOnNewSale } from '@/lib/cut-club/stagingInvoiceClaim';
+import { stageVoucherOnNewSale, assertVoucherZeroCollection, assertVoucherInvoiceHasNoCollection } from '@/lib/cut-club/stagingInvoiceClaim';
 import { reserveSaleRequest, completeSaleRequest, type SaleIdempotencyIntent } from '@/lib/sales/saleRequestIdempotency.service';
 import { preparePosReferral, finalizePosReferral, type PosReferralSaleFields } from '@/lib/referrals/posReferralTransaction';
 import { requireStagingZeroPayment, assertNoZeroInvoiceCash } from '@/lib/campaigns/december-exam/stagingZeroPayment';
@@ -111,6 +111,11 @@ export async function executeInRouteSaleCreateTransaction(
   if(hasCutClubVoucher&&(input.decemberClaim||input.referralCode!=null||input.referralVoucherId!=null||
     input.notes2?.includes('[groomPackage]')||computed.headerDiscountPercent!==0||computed.headerDiscountValue!==0))
     throw Error('CUT_CLUB_VOUCHER_DISCOUNT_CONFLICT');
+  if (hasCutClubVoucher) assertVoucherZeroCollection({
+    grandTotal, payCash, payVisa, isSplitPayment, activeAllocations,
+    paymentAllocations: input.paymentAllocations,
+    headerPaymentMethodId, clearingMethodId: splitCfg.clearingMethodId,
+  });
   const referral = hasCutClubVoucher ? null : await preparePosReferral(transaction, input);
   const decemberQuote = input.decemberClaim ? await quoteDecemberInTransaction(transaction, {
     tenantId: input.decemberClaim.tenantId, branchId, clientId, items,
@@ -372,6 +377,7 @@ export async function executeInRouteSaleCreateTransaction(
 
   if (decemberZero) await assertNoZeroInvoiceCash(transaction, newInvID);
   if (decemberQuote) await persistDecemberRedemption(transaction, decemberQuote, newInvID);
+  if (hasCutClubVoucher) await assertVoucherInvoiceHasNoCollection(transaction, newInvID);
   const voucherClaimed = await stageVoucherOnNewSale(transaction, {
     trustedTenantId: input.tenantId??'',
     trustedBranchId: branchId,

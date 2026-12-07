@@ -96,6 +96,46 @@ export function eligibleStagingInvoiceBenefit(
     Number(line.SPriceAfterDis) === 0;
 }
 
+/** A voucher is a free service, not a cash, card, or split payment.
+ * This is a fail-closed prerequisite, not admission to zero-payment checkout.
+ */
+export function assertVoucherZeroCollection(input: Readonly<{
+  grandTotal: number; payCash: number; payVisa: number;
+  isSplitPayment: boolean;
+  activeAllocations: readonly unknown[];
+  paymentAllocations: readonly { amount: number }[];
+  headerPaymentMethodId: number; clearingMethodId: number;
+}>): void {
+  if (input.grandTotal !== 0 || input.payCash !== 0 || input.payVisa !== 0 ||
+      input.isSplitPayment !== false || input.activeAllocations.length !== 0 ||
+      input.paymentAllocations.some(p => p.amount !== 0) ||
+      !positive(input.headerPaymentMethodId) ||
+      input.headerPaymentMethodId === input.clearingMethodId)
+    throw Error("CUT_CLUB_VOUCHER_ZERO_COLLECTION_REQUIRED");
+}
+
+/** Check persisted financial effects, including legacy triggers, before claim.
+ * Never delete unexpected ledger rows: throw and roll back the entire sale.
+ */
+export async function assertVoucherInvoiceHasNoCollection(
+  tx: sql.Transaction, invoiceId: number,
+): Promise<void> {
+  const result = await new sql.Request(tx).input("invoiceId", sql.Int, invoiceId)
+    .query<{ ok: number }>(`
+      SELECT CASE WHEN EXISTS (
+        SELECT 1 FROM dbo.TblinvServHead
+        WHERE invID=@invoiceId AND invType=N'مبيعات'
+          AND GrandTotal=0 AND Payment=0 AND PayDue=0 AND PayCash=0 AND PayVisa=0
+      ) AND NOT EXISTS (
+        SELECT 1 FROM dbo.TblCashMove WHERE invID=@invoiceId AND invType=N'مبيعات'
+      ) AND NOT EXISTS (
+        SELECT 1 FROM dbo.TblinvServPayment WHERE invID=@invoiceId AND invType=N'مبيعات'
+      ) THEN 1 ELSE 0 END AS ok
+    `);
+  if (result.recordset.length !== 1 || result.recordset[0]?.ok !== 1)
+    throw Error("CUT_CLUB_VOUCHER_UNEXPECTED_COLLECTION");
+}
+
 /** Inside the sale transaction, before commit. Throws => whole invoice rolls back. */
 export async function stageVoucherOnNewSale(tx: sql.Transaction, input: Readonly<{
   trustedTenantId: string;

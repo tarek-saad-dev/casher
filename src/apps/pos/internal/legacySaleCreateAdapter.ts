@@ -1,5 +1,5 @@
 import 'server-only';
-import { stageVoucherOnNewSale } from '@/lib/cut-club/stagingInvoiceClaim';
+import { stageVoucherOnNewSale, assertVoucherZeroCollection, assertVoucherInvoiceHasNoCollection } from '@/lib/cut-club/stagingInvoiceClaim';
 import { preparePosReferral, finalizePosReferral, type PosReferralSaleFields } from '@/lib/referrals/posReferralTransaction';
 import { requireStagingZeroPayment, assertNoZeroInvoiceCash } from '@/lib/campaigns/december-exam/stagingZeroPayment';
 import { quoteDecemberInTransaction, persistDecemberRedemption, DecemberCheckoutError, type DecemberClaim } from '@/lib/campaigns/december-exam/stagingCheckout';
@@ -100,6 +100,11 @@ export async function executeLegacySaleCreateTransaction(
   if(hasCutClubVoucher&&(input.decemberClaim||input.referralCode!=null||input.referralVoucherId!=null||
     input.notes2?.includes('[groomPackage]')||computed.headerDiscountPercent!==0||computed.headerDiscountValue!==0))
     throw Error('CUT_CLUB_VOUCHER_DISCOUNT_CONFLICT');
+  if (hasCutClubVoucher) assertVoucherZeroCollection({
+    grandTotal, payCash, payVisa, isSplitPayment, activeAllocations,
+    paymentAllocations: input.paymentAllocations,
+    headerPaymentMethodId, clearingMethodId: splitCfg.clearingMethodId,
+  });
   const referral = hasCutClubVoucher ? null : await preparePosReferral(transaction, input);
   const decemberQuote = input.decemberClaim ? await quoteDecemberInTransaction(transaction, {
     tenantId: input.decemberClaim.tenantId, branchId, clientId, items,
@@ -127,7 +132,7 @@ export async function executeLegacySaleCreateTransaction(
   const notesText = notes || 'مبيعات';
   const payTimeStr = getCairoPayTimeStr(now);
 
-  if (input.postSaleCashMove && !decemberZero) {
+  if (input.postSaleCashMove && !decemberZero && !hasCutClubVoucher) {
     await input.postSaleCashMove(transaction, {
       saleInvId: newInvID,
       invType,
@@ -387,6 +392,7 @@ export async function executeLegacySaleCreateTransaction(
 
   if (decemberZero) await assertNoZeroInvoiceCash(transaction, newInvID);
   if (decemberQuote) await persistDecemberRedemption(transaction, decemberQuote, newInvID);
+  if (hasCutClubVoucher) await assertVoucherInvoiceHasNoCollection(transaction, newInvID);
   const voucherClaimed = await stageVoucherOnNewSale(transaction, {
     trustedTenantId: input.tenantId??'',
     trustedBranchId: branchId,

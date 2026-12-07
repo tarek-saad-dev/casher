@@ -8,6 +8,7 @@ import {
   STAGING_VOUCHER_INVOICE_FLAG,
   eligibleStagingVoucher,
   eligibleStagingInvoiceBenefit,
+  assertVoucherZeroCollection,
 } from "@/lib/cut-club/stagingInvoiceClaim";
 import {
   approvedCutClubServiceId,
@@ -92,6 +93,35 @@ describe("CUT CLUB owner-approved live reward-service mappings (STAGING ONLY)", 
     expect(eligibleStagingInvoiceBenefit([{...good,SPriceAfterDis:100}])).toBe(false);
     expect(eligibleStagingInvoiceBenefit([{...good,Qty:2}])).toBe(false);
     expect(eligibleStagingInvoiceBenefit([{...good,SPrice:Number.NaN}])).toBe(false);
+  });
+
+  it("requires zero collection at both voucher invoice writers and rejects payment or clearing bypass", () => {
+    const valid = {
+      grandTotal:0, payCash:0, payVisa:0, isSplitPayment:false,
+      activeAllocations:[], paymentAllocations:[],
+      headerPaymentMethodId:8, clearingMethodId:9,
+    };
+    expect(() => assertVoucherZeroCollection(valid)).not.toThrow();
+    for (const override of [
+      {grandTotal:0.01}, {grandTotal:-1}, {grandTotal:NaN}, {payCash:1},
+      {payVisa:1}, {isSplitPayment:true}, {activeAllocations:[{amount:1}]},
+      {paymentAllocations:[{amount:-1}]}, {paymentAllocations:[{amount:NaN}]},
+      {paymentAllocations:[{amount:0.01}]}, {headerPaymentMethodId:9},
+      {headerPaymentMethodId:0},
+    ]) {
+      expect(() => assertVoucherZeroCollection({...valid,...override}))
+        .toThrow("CUT_CLUB_VOUCHER_ZERO_COLLECTION_REQUIRED");
+    }
+    for (const path of [
+      "src/apps/pos/internal/legacySaleCreateAdapter.ts",
+      "src/lib/sales/legacyRouteSaleCreate.ts",
+    ]) {
+      const writer=source(path);
+      expect(writer.indexOf("if (hasCutClubVoucher) assertVoucherZeroCollection(")).toBeGreaterThan(-1);
+      expect(writer.indexOf("if (hasCutClubVoucher) assertVoucherZeroCollection(")).toBeLessThan(writer.indexOf("const newInvID ="));
+      expect(writer.indexOf("await assertVoucherInvoiceHasNoCollection(transaction, newInvID)")).toBeGreaterThan(-1);
+      expect(writer.indexOf("await assertVoucherInvoiceHasNoCollection(transaction, newInvID)")).toBeLessThan(writer.indexOf("await stageVoucherOnNewSale(transaction,"));
+    }
   });
 
   it("voucher use proves exactly one positive original-price line with zero final price", () => {
