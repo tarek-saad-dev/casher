@@ -351,6 +351,20 @@ migration, cache, dependency, route or live data read. Current claim status
 is not a historical as-of snapshot. Actual dashboard, query plan review,
 fraud signals, member authorization and secure settlement remain pending.
 
+## Phase 27B: referral review signals (disposable SQL)
+Review-only cohort scan for one owned program and stored business month.
+Calculate current reversal ratio with explicit minimum sample size and
+daily UTC allocation concentration. Keep UTC-day labeling explicit; this
+is neither rolling 24-hour nor Cairo-day behavior. Use exact integer ratio
+comparison, return bounded internal owner IDs/counts only and fail closed
+on invalid claim links or oversized cohorts instead of silent truncation.
+Thresholds are diagnostic inputs, not approved production settings. Pure
+tests cover boundaries, low sample, rounded ratio and invalid counts;
+existing real SQL scenario covers burst, clean cohort, empty period and
+foreign tenant denial. No automatic fraud label, sanctions, reward changes,
+migration, worker, new dependency, API or live reads. Query-plan evidence and
+admin authorization/review workflow are required before production exposure.
+
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;
    preserve released 023/024/031 bytes. Use additive tenant-scoped versioned

@@ -25,6 +25,7 @@ import {executeDisposableDynamicReferralSale,disposableReferralQuote} from '@/li
 import {selectReferralProgram} from '@/lib/referrals/programRules';
 import {readDisposableMonthlyChallenge} from '@/lib/referrals/programChallengeReadFixture';
 import {readDisposableReferralProgramAnalytics} from '@/lib/referrals/programAnalyticsFixture';
+import {readDisposableReferralReview} from '@/lib/referrals/programReviewFixture';
 const enabled=process.env.CI==='true'&&process.env.REFERRAL_EPHEMERAL_SQL==='1'&&process.env.DECEMBER_EPHEMERAL_SQL==='1'&&process.env.CUT_CLUB_EPHEMERAL_SQL==='1'&&process.env.CUT_CLUB_EPHEMERAL_HOST==='127.0.0.1'&&!process.env.DB_SERVER&&!process.env.CLOUD_DB_SERVER;
 const tenant='413d433e-f36b-1410-8820-009ec495c7e1',foreign='513d433e-f36b-1410-8820-009ec495c7e2';
 async function atomic<T>(fn:(tx:mssql.Transaction)=>Promise<T>){const tx=new mssql.Transaction(pool!);await tx.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);try{const v=await fn(tx);await tx.commit();return v;}catch(e){await tx.rollback().catch(()=>null);throw e;}}
@@ -243,6 +244,12 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    expect(await report({monthKey:'2027-01'})).toMatchObject({grossClaims:0,groups:[],reversalRateBps:null});
    await expect(report({tenantId:foreign})).rejects.toMatchObject({code:'ANALYTICS_PROGRAM_NOT_FOUND'});
    await expect(report({monthKey:'2026-13'})).rejects.toMatchObject({code:'ANALYTICS_INVALID_MONTH'});
+   const reviewInput={...reportInput,thresholds:{minimumClaims:2,reversalRateBps:4000,dailyBurstClaims:3}};
+   const review=(override:Partial<typeof reviewInput>={})=>atomic(tx=>readDisposableReferralReview(tx,{...reviewInput,...override}));
+   expect(await review()).toMatchObject({reviewedReferrers:1,flagged:[{referrerId:210,grossClaims:3,reversedClaims:0,peakUtcDayClaims:3,signals:['DAILY_REFERRAL_BURST']}],reviewOnly:true,financiallyEnabled:false});
+   expect(await review({monthKey:'2027-01'})).toMatchObject({reviewedReferrers:0,flagged:[]});
+   await expect(review({tenantId:foreign})).rejects.toMatchObject({code:'REVIEW_PROGRAM_NOT_FOUND'});
+   expect(await review({thresholds:{...reviewInput.thresholds,dailyBurstClaims:4}})).toMatchObject({reviewedReferrers:1,flagged:[]});
    expect(await challenge({asOfUtc:'2026-12-31T22:00:00Z'})).toMatchObject({monthKey:'2027-01',qualifyingCount:0,grossAwarded:0});
    expect(await row('SELECT COUNT(*) n FROM dbo.TblReferralDiscountVoucher WHERE ReferrerClientID=210')).toEqual({n:0});
    // The earned 75 EGP above is the sole credit source, not a cached balance.
