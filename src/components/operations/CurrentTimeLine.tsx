@@ -61,9 +61,9 @@ export function CurrentTimeLine({ headerHeight = OPS_LAYOUT.HEADER_HEIGHT, selec
       className="pointer-events-none absolute inset-x-0 z-30"
       style={{ top, height: 0 }}
     >
-      <div className="absolute inset-x-0 h-px bg-success/80 shadow-[0_0_6px_color-mix(in_srgb,var(--success)_35%,transparent)]" />
+      <div className="absolute inset-x-0 h-[2px] bg-success" aria-hidden="true" />
 
-      <div className="absolute end-3 top-0 flex -translate-y-1/2 items-center gap-1 rounded-full border border-success/35 bg-card/95 px-2 py-0.5 text-[11px] font-semibold text-success shadow-sm backdrop-blur-sm">
+      <div className="absolute end-3 top-0 flex -translate-y-1/2 items-center gap-1 rounded-full border border-success/50 bg-card px-2 py-0.5 text-[11px] font-semibold tabular-nums text-success shadow-sm">
         <span className="size-1.5 rounded-full bg-success" aria-hidden />
         <span>الآن {timeLabel}</span>
       </div>

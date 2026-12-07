@@ -1,6 +1,6 @@
 'use client';
 
-import { Banknote, CreditCard, Wallet } from 'lucide-react';
+import { Banknote, Check, CreditCard, Wallet } from 'lucide-react';
 import type { PaymentMethod } from '@/lib/types';
 
 interface PaymentMethodSelectProps {
@@ -18,24 +18,27 @@ export default function PaymentMethodSelect({ methods, selected, onSelect }: Pay
   return (
     <div>
       <h3 className="text-sm font-semibold text-muted-foreground mb-2">طريقة الدفع</h3>
-      <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-thin scrollbar-thumb-muted-foreground/30 scrollbar-track-transparent">
+      <div className="flex flex-wrap gap-2" role="group" aria-label="طريقة الدفع">
         {methods.map((m) => {
           const isSelected = selected === m.ID;
           const icon = ICONS[m.Name] || <Wallet className="w-4 h-4" />;
           return (
             <button
               key={m.ID}
+              type="button"
+              aria-pressed={isSelected}
               onClick={() => onSelect(m.ID)}
               className={`
-                flex-shrink-0 flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg border transition-all text-sm font-medium whitespace-nowrap
+                flex min-h-11 min-w-0 flex-wrap items-center justify-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring
                 ${isSelected
-                  ? 'border-primary bg-primary/10 text-primary ring-2 ring-primary/30'
-                  : 'border-border hover:border-muted-foreground/30 hover:bg-accent text-muted-foreground'
+                  ? 'border-primary bg-primary-soft text-primary'
+                  : 'border-border bg-card text-foreground hover:bg-surface-muted'
                 }
               `}
             >
               {icon}
-              {m.Name}
+              <span className="break-words">{m.Name}</span>
+              {isSelected && <Check className="size-4 shrink-0" aria-hidden="true" />}
             </button>
           );
         })}

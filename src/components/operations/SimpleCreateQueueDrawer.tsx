@@ -429,7 +429,8 @@ export function SimpleCreateQueueDrawer({ isOpen, onClose, onCreated, barbers }:
                       key={barber.empId}
                       type="button"
                       onClick={() => pickBarber(barber)}
-                      className="w-full p-4 rounded-xl border text-right transition-colors hover:bg-surface-muted min-h-[64px]"
+                      aria-pressed={selectedBarber?.empId === barber.empId}
+                      className="w-full p-3 sm:p-4 rounded-xl border text-right transition-colors hover:bg-surface-muted min-h-[64px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       style={{
                         borderColor: selectedBarber?.empId === barber.empId ? GOLD : BORDER,
                         background: selectedBarber?.empId === barber.empId
@@ -437,8 +438,8 @@ export function SimpleCreateQueueDrawer({ isOpen, onClose, onCreated, barbers }:
                           : 'var(--surface)',
                       }}
                     >
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-3 min-w-0">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex flex-1 items-center gap-3 min-w-0">
                           <div
                             className="w-11 h-11 rounded-full flex items-center justify-center shrink-0"
                             style={{ background: 'color-mix(in srgb, var(--primary) 12%, transparent)' }}
@@ -446,19 +447,18 @@ export function SimpleCreateQueueDrawer({ isOpen, onClose, onCreated, barbers }:
                             <User className="w-5 h-5" style={{ color: GOLD }} />
                           </div>
                           <div className="min-w-0">
-                            <div className="font-semibold truncate">{barber.empName}</div>
-                            {barber.waitingCount > 0 && (
-                              <div className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5">
-                                <Users className="w-3.5 h-3.5" />
-                                {barber.waitingCount} في الانتظار
-                              </div>
-                            )}
+                            <div className="font-semibold break-words">{barber.empName}</div>
+                            <div className="text-xs text-muted-foreground flex flex-wrap items-center gap-1 mt-0.5">
+                              <Users className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                              {barber.waitingCount > 0 ? `${barber.waitingCount} في الانتظار` : 'لا يوجد أحد في الانتظار'}
+                            </div>
+                            {selectedBarber?.empId === barber.empId && <div className="mt-1 flex items-center gap-1 text-xs font-semibold text-primary"><CheckCircle2 className="size-4" aria-hidden="true" /> تم الاختيار</div>}
                           </div>
                         </div>
                         {barber.nextAvailableAt && (
                           <div className="text-xs font-semibold shrink-0 flex items-center gap-1" style={{ color: GOLD }}>
-                            <Clock className="w-3.5 h-3.5" />
-                            {formatTime(barber.nextAvailableAt)}
+                            <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                            متاح {formatTime(barber.nextAvailableAt)}
                           </div>
                         )}
                       </div>
@@ -511,7 +511,8 @@ export function SimpleCreateQueueDrawer({ isOpen, onClose, onCreated, barbers }:
                         <button
                           type="button"
                           onClick={() => setShowCustomerFields((v) => !v)}
-                          className="text-xs font-semibold px-2.5 py-1.5 rounded-lg border min-h-[36px]"
+                          aria-expanded={showCustomerFields}
+                          className="text-xs font-semibold px-2.5 py-1.5 rounded-lg border min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           style={{ borderColor: BORDER, color: GOLD }}
                         >
                           {showCustomerFields ? 'إخفاء' : 'إضافة بيانات العميل'}
@@ -631,7 +632,7 @@ export function SimpleCreateQueueDrawer({ isOpen, onClose, onCreated, barbers }:
                   style={{ background: `linear-gradient(135deg, ${GOLD}, var(--primary-active))` }}
                 >
                   {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
-                  إضافة للدور
+                  تأكيد وإضافة للدور
                 </button>
               )}
             </div>
