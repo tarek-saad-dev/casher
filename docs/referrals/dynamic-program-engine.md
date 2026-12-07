@@ -65,7 +65,14 @@ revision are recorded. Only newest drafts can be approved; ending is terminal.
 The admin-only API requires both default-off flags and same-origin writes.
 Scheduling is derived from the approved version's UTC window without a worker.
 Branch/catalog scope is rechecked on approval/resume. No checkout consumer;
-financiallyEnabled is always false. Real SQL tests added; UI is still pending.
+financiallyEnabled is always false. Real SQL tests added; exact 2c0bb1b disposable SQL passed.
+
+## Phase 7: administrative lifecycle controls
+The saved-draft builder exposes explicit status refresh, version-specific
+approval, pause/resume/end with confirmation, and a permanent warning that
+financial operation is off. Unsaved or uncertain drafts cannot be approved;
+stale/uncertain lifecycle responses require refresh, no automatic retry.
+UI and API tests added. No checkout consumer or reward accounting.
 
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;

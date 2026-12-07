@@ -7,6 +7,7 @@ import {
   assertReferralProgram, monthlyTierEntitlement, permanentReferralPreset, referralMonthKey,
   simulateReferralReward, type ReferralProgramVersion, type ReferralEvaluationFacts, type RewardUnit,
 } from '@/lib/referrals/programRules';
+import ReferralLifecyclePanel from './ReferralLifecyclePanel';
 import {parseDraftSave,type DraftRules} from '@/lib/referrals/programDraftContract';
 
 type TierDraft = { count: string; total: string };
@@ -224,7 +225,7 @@ export default function ReferralProgramBuilder(){
   return <section dir="rtl" className="space-y-5" aria-label="مصمم برامج الإحالات">
     <div className="rounded-xl border border-amber-500/40 bg-amber-500/5 p-4">
       <h2 className="text-lg font-bold">مصمم برامج الإحالات</h2>
-      <p className="mt-1 text-sm">تصميم ومحاكاة وحفظ مسودات فقط — لا نشر أو صرف مكافآت. بيانات المحاكاة افتراضية، ومعرّفات النطاق لم تُعتمد بعد.</p>
+      <p className="mt-1 text-sm">تصميم ومحاكاة وحفظ واعتماد إداري للبرامج — لا تشغيل مالي أو صرف مكافآت. بيانات المحاكاة افتراضية، ومعرّفات النطاق لم تُعتمد بعد.</p>
       <div className="mt-3 flex flex-wrap gap-2">
         <Button type="button" disabled={busy||pendingSelection!==undefined} variant="outline" onClick={()=>preset(false)}>قالب 50% / 20%</Button>
         <Button type="button" disabled={busy||pendingSelection!==undefined} variant="outline" onClick={()=>preset(true)}>تحدي شهري 20 / 45 / 75</Button>
@@ -253,6 +254,8 @@ export default function ReferralProgramBuilder(){
       {notice&&<p role="status" data-testid="draft-save-notice" className="text-sm">{notice}</p>}
       {blocked&&<p className="text-sm text-muted-foreground">الحفظ متوقف لحين مراجعة المسودات. فتح مسودة أخرى يستبدل التعديلات الحالية.</p>}
     </div>
+    {selected&&!dirty&&!blocked&&<ReferralLifecyclePanel key={selected.programId+":"+selected.version} programId={selected.programId} version={selected.version}/>}
+    {selected&&dirty&&<p className="text-sm text-muted-foreground">احفظ التعديلات قبل مراجعة اعتماد البرنامج.</p>}
     <div className="grid gap-4 xl:grid-cols-2">
       <div className="space-y-4 rounded-xl border p-4">
         <h3 className="font-semibold">1. قواعد البرنامج</h3>
