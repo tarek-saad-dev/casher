@@ -66,7 +66,7 @@ async function main() {
     try { await write(first,'LEGACY',null); await first.commit(); }
     catch(err) { await first.rollback().catch(()=>{}); throw err; }
     console.log('PASS: legacy INSERT succeeds before additive migration');
-    const migration = await readFile('db/drvo-migrations/030-booking-marketing-attribution/schema.sql','utf8');
+    const migration = await readFile('db/pending-drvo-migrations/039-booking-marketing-attribution/schema.sql','utf8');
     await db.request().batch(migration);
     await db.request().batch(migration);
     const column = await db.request().query("SELECT max_length,is_nullable FROM sys.columns WHERE object_id=OBJECT_ID(N'dbo.Bookings') AND name=N'MarketingAttributionJson'");

@@ -3,10 +3,11 @@ import { checksumFile } from '../checksum';
 import { executeSqlFile } from '../sqlBatch';
 import type { DrvoMigrationDefinition } from '../types';
 
-const SCHEMA = path.join(__dirname, '..', '..', '..', 'db', 'drvo-migrations', '030-booking-marketing-attribution', 'schema.sql');
+const SCHEMA = path.join(__dirname, '..', '..', '..', 'db', 'pending-drvo-migrations', '039-booking-marketing-attribution', 'schema.sql');
 
+/** Proposed reservation only. Do not register until immutable manifest 030–038 is reconciled. */
 export const bookingMarketingAttributionMigration: DrvoMigrationDefinition = {
-  migrationId: 30,
+  migrationId: 39,
   migrationKey: 'booking-marketing-attribution',
   name: 'Optional bounded marketing attribution on existing booking record',
   dependencies: ['booking-prerequisites'],

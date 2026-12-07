@@ -18,7 +18,7 @@ describe('DRVO migration manifest', () => {
   it('has valid ordering, unique ids/keys, and resolvable dependencies', () => {
     expect(() => assertDrvoMigrationManifestValid()).not.toThrow();
     expect(DRVO_MIGRATIONS.map((m) => m.migrationId)).toEqual([
-      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 25, 26, 27, 28, 29, 30,
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 25, 26, 27, 28, 29,
     ]);
     expect(DRVO_MIGRATIONS.map((m) => m.migrationKey)).toContain('tenant-brand-profile');
     expect(DRVO_MIGRATIONS.map((m) => m.migrationKey)).toContain('employee-late-deduction');
@@ -119,10 +119,4 @@ describe('DRVO migration manifest', () => {
     );
     expect(registrySeed).not.toMatch(/UPDATE dbo\.SalonPackConfig\s+SET ManifestJson/);
   });
-});
-
-it('registers additive booking attribution migration with explicit rollback', () => {
-  const migration = DRVO_MIGRATIONS.find(m => m.migrationKey === 'booking-marketing-attribution')!;
-  expect(migration.checksum).toBe(checksumFile(path.join(process.cwd(), 'db/drvo-migrations/030-booking-marketing-attribution/schema.sql')));
-  expect(migration.control).toMatchObject({kind:'schema',risk:'MEDIUM',requiresBackup:true,lockProfile:'short'});
 });

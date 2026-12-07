@@ -4,12 +4,13 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - 'scripts/drvo/pending-migrations/039-booking-marketing-attribution.ts'
       - 'src/lib/booking/marketingAttribution.ts'
       - 'src/lib/booking/prepareBookingMarketingJson.ts'
       - 'src/lib/booking/insertBookingHead.ts'
       - 'src/lib/booking/publicBookingCreate.ts'
       - 'src/app/api/public/booking/create/route.ts'
-      - 'db/drvo-migrations/030-booking-marketing-attribution/schema.sql'
+      - 'db/pending-drvo-migrations/039-booking-marketing-attribution/schema.sql'
       - 'scripts/drvo/booking-attribution-ephemeral-sql.ts'
       - '.github/workflows/booking-attribution-disposable-sql.yml'
 permissions:

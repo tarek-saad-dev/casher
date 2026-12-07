@@ -106,7 +106,7 @@ async function main() {
     await assertStaging(pool);
     if (attributionMode) {
       // Read-only preflight; never apply all pending migrations from a booking smoke.
-      const { bookingMarketingAttributionMigration: migration } = await import('./migrations/030-booking-marketing-attribution');
+      const { bookingMarketingAttributionMigration: migration } = await import('./pending-migrations/039-booking-marketing-attribution');
       const inventory = await pool.request().query(`
         SELECT MigrationId, MigrationKey, Checksum
         FROM dbo.DrvoSchemaMigration ORDER BY MigrationId
@@ -122,7 +122,7 @@ async function main() {
         'Migration inventory metadata has expected shape');
       console.log('STAGING_MIGRATION_INVENTORY ' + JSON.stringify(safe));
       const rows = { recordset: inventory.recordset.filter(row =>
-        Number(row.MigrationId) === 30 || row.MigrationKey === 'booking-marketing-attribution') };
+        Number(row.MigrationId) === migration.migrationId || row.MigrationKey === 'booking-marketing-attribution') };
       console.log('ATTRIBUTION_MIGRATION_EXPECTED ' + JSON.stringify({
         id: migration.migrationId, key: migration.migrationKey, checksum: migration.checksum,
       }));
@@ -132,12 +132,12 @@ async function main() {
         return;
       }
       if (rows.recordset.length === 0) {
-        throw new Error('Migration 030 pending on staging. No schema or business writes attempted; use the guarded migration procedure.');
+        throw new Error('Candidate migration 039 pending on staging. No schema or business writes attempted; use the guarded migration procedure.');
       }
-      check(rows.recordset.length === 1 && Number(rows.recordset[0].MigrationId) === 30 &&
+      check(rows.recordset.length === 1 && Number(rows.recordset[0].MigrationId) === migration.migrationId &&
         rows.recordset[0].MigrationKey === migration.migrationKey &&
         String(rows.recordset[0].Checksum).toLowerCase() === migration.checksum.toLowerCase(),
-        'Exact migration 030 registry identity and checksum verified');
+        'Exact candidate migration 039 registry identity and checksum verified');
       const verified = await migration.verify({pool,database:EXPECTED_DB,appCommitSha:process.env.DEPLOY_COMMIT_SHA ?? null});
       check(verified.ok, 'Compatible attribution column verified on staging');
       process.env.BOOKING_MARKETING_ATTRIBUTION_ENABLED = 'true';
