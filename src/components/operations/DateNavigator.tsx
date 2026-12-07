@@ -41,6 +41,7 @@ export function DateNavigator({
 }: Props) {
   const [showCalendar, setShowCalendar] = useState(false);
   const calendarRef = useRef<HTMLDivElement>(null);
+  const calendarButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -76,7 +77,7 @@ export function DateNavigator({
     >
       <div
         className={cn(
-          'flex min-w-0 flex-1 items-center overflow-hidden rounded-md border border-border/80 bg-surface-muted/30 md:flex-none md:rounded-xl',
+          'flex min-w-0 flex-1 items-center rounded-md border border-border/80 bg-surface-muted/30 md:flex-none md:rounded-xl',
           compact && 'flex-1 md:flex-none',
           toolbar && 'flex-none rounded-md',
         )}
@@ -88,7 +89,7 @@ export function DateNavigator({
           onClick={onToday}
           className={cn(
             toolbar ? toolbarBtn : segmentBtn,
-            'border-s border-border/60 font-semibold text-foreground',
+            'rounded-s-md border-s border-border/60 font-semibold text-foreground',
           )}
         >
           اليوم
@@ -104,10 +105,23 @@ export function DateNavigator({
           <ChevronRight className={cn('size-3 text-primary', !toolbar && 'md:size-4')} />
         </button>
 
-        <div className="relative min-w-0 flex-1 border-s border-border/60" ref={calendarRef}>
+        <div
+          className="relative min-w-0 flex-1 border-s border-border/60"
+          ref={calendarRef}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && showCalendar) {
+              event.stopPropagation();
+              setShowCalendar(false);
+              calendarButtonRef.current?.focus();
+            }
+          }}
+        >
           <button
             type="button"
+            ref={calendarButtonRef}
             onClick={() => setShowCalendar(!showCalendar)}
+            aria-expanded={showCalendar}
+            aria-haspopup="dialog"
             className={cn(
               toolbar ? toolbarBtn : segmentBtn,
               toolbar
@@ -132,7 +146,6 @@ export function DateNavigator({
                 value={date}
                 onChange={handleDateSelect}
                 className="rounded-lg border border-input bg-background px-3 py-2 text-center text-sm text-foreground"
-                style={{ colorScheme: 'dark' }}
                 autoFocus
               />
               <div className="mt-2 text-center">
@@ -155,7 +168,7 @@ export function DateNavigator({
         <button
           type="button"
           onClick={onNextDay}
-          className={cn(toolbar ? toolbarIconBtn : segmentIconBtn, 'border-s border-border/60')}
+          className={cn(toolbar ? toolbarIconBtn : segmentIconBtn, 'rounded-e-md border-s border-border/60')}
           aria-label="اليوم التالي"
           title="اليوم التالي"
         >
