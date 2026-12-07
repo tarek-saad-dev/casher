@@ -92,7 +92,7 @@ export async function enrichPublicBarbers<T extends BarberWire>(
     // Filter against the exact branches on the existing wire too (including date filter).
     const result = await request.query(`
       SELECT TOP (1001) p.TenantId, p.BranchId, p.EmpId, b.BranchCode,
-        p.ProfileJson, p.Published, p.Revision
+        p.ProfileJson, p.Published, p.Revision, e.EmpName, e.Job, e.isActive
       FROM dbo.BarberPublicProfile p
       INNER JOIN dbo.TblEmp e ON e.TenantId = p.TenantId AND e.EmpID = p.EmpId
       ${visibleBranch}
@@ -103,7 +103,7 @@ export async function enrichPublicBarbers<T extends BarberWire>(
           AND a.CanReceiveBookings = 1 AND a.EffectiveFrom <= @day
           AND (a.EffectiveTo IS NULL OR a.EffectiveTo >= @day)
       )
-    `.replace('p.Revision\n      FROM dbo.BarberPublicProfile','p.Revision, e.EmpName, e.Job, e.isActive\n      FROM dbo.BarberPublicProfile'));
+    `);
     if (result.recordset.length > MAX_PROFILE_ROWS) return barbers;
     const byEmp = new Map<number, Record<string, unknown>[]>();
     for (const row of result.recordset as Record<string, unknown>[]) {
