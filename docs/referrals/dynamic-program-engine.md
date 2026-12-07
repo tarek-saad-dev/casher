@@ -1,0 +1,41 @@
+# Dynamic referral engine — incremental implementation
+
+## Phase 1: pure program rules and simulation
+The existing permanent 50/20 checkout remains unchanged and default-off. A
+program version now has a typed contract with tenant, effective interval,
+timezone, priority, referrer/invitee segments, branch and allowed service scope,
+invitee audience, minimum invoice, friend discount basis points, and reward rule.
+Rules use AND across configured dimensions and OR within segment lists. V1
+selects one eligible program by descending priority then stable program ID;
+overlapping matching versions of one program fail closed. No stacking is enabled.
+
+The monthly cumulative reward 20/45/75 EGP is represented in integer piasters:
+2000/4500/7500. The next award is 2000, 2500, 3000; a fourth referral gets
+zero additional reward. Progress is scoped by tenant, owner, program/version,
+and calendar month in the business timezone. A new month starts at zero.
+Percent vouchers are per-referral only, not cumulative percent balances.
+The 50/20 preset is represented as 5000/2000 basis points. This is not yet
+wired to preview, checkout, or payment; it cannot issue or spend anything.
+
+## Remaining implementation / release gates
+1. Reserve a migration ID against all concurrent draft tracks and live registry;
+   preserve released 023/024/031 bytes. Use additive tenant-scoped versioned
+   persistence, immutable published snapshots, audit, and concurrency controls.
+2. Admin program CRUD, draft preview, publish/pause/version, permission checks.
+   Validate authoritative segments/branches/services; no client supplied facts.
+3. Unify preview, both POS writers and public member display; lock rule selection,
+   eligible pricing and paid claim at commit. Store version and actual earned
+   amounts. Existing vouchers retain their terms. Never reinterpret legacy rows.
+4. Transactional reward and budget accounting, unique award keys, concurrency
+   tests, refund rules and reconciliation. Distinguish credit from cash payouts;
+   do not invent a wallet balance outside existing authoritative ledgers.
+5. Add explicit policy for program/version changes mid-month, reactivation
+   repeat eligibility, multiple programs/stacking, expiration, fraud/approval,
+   budget caps, free services, analytics and customer progress. Existing global
+   unique first-visit claim rule cannot support repeat eligibility yet.
+6. Exact-head staging SQL + both POS writers + HTTP + browser acceptance,
+   independent review, production PLAN, verified recoverable backup and explicit
+   migration approval. Human merge only. No production flags changed.
+
+No dependency, migration, production configuration, or live financial write
+is introduced by phase 1. Simulation output is not a financial entitlement.
