@@ -1,5 +1,6 @@
 import {beforeEach,describe,expect,it,vi} from 'vitest';
 import {NextRequest} from 'next/server';
+vi.mock('server-only',()=>({}));
 const fake=vi.hoisted(()=>({purchase:vi.fn(),pool:vi.fn(),allowed:vi.fn()}));
 vi.mock('@/lib/cut-club/memberOtp',()=>({
   secureBffKey:(auth:string|null)=>auth==='Bearer trusted-test-key',
