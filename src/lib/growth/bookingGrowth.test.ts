@@ -21,7 +21,7 @@ describe('growth aggregates',()=>{
 
 describe('growth aggregate count integrity', () => {
   it('accepts SQL bigint decimal strings and exact safe integers', () => {
-    expect(summarizeBookingGrowth([{source:'online',status:'done',count:'2',linked:1n}]).totals).toMatchObject({bookings:2,invoiceLinked:1});
+    expect(summarizeBookingGrowth([{source:'online',status:'done',count:'2',linked:BigInt(1)}]).totals).toMatchObject({bookings:2,invoiceLinked:1});
   });
   it.each([null, undefined, true, '', ' ', '1e2', '2.5', -1, NaN, Infinity, {}, []])('refuses malformed aggregate count %s', count => {
     expect(() => summarizeBookingGrowth([{source:'online',status:'done',count,linked:0}])).toThrow('Invalid aggregate count');
