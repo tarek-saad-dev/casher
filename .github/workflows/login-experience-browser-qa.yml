@@ -1,0 +1,189 @@
+name: Login Experience — Browser QA
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/components/auth/LoginForm.tsx'
+      - 'src/app/login/page.tsx'
+      - 'src/lib/auth/loginFeedback*'
+      - '.github/workflows/login-experience-browser-qa.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: login-experience-browser-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  browser:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Refuse database credentials
+        run: |
+          set -euo pipefail
+          for f in .env .env.local .env.production .env.production.local; do
+            test ! -e "$f" || exit 1
+          done
+          for k in DB_SERVER DB_DATABASE DB_PASSWORD CLOUD_DB_SERVER CLOUD_DB_NAME CLOUD_DB_PASSWORD LOCAL_DB_SERVER LOCAL_DB_NAME LOCAL_DB_PASSWORD; do
+            test -z "${!k:-}" || exit 1
+          done
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - name: Install runner-only Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/login-browser" --no-audit --no-fund playwright@1.58.2
+          "$RUNNER_TEMP/login-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Start loopback-only application
+        run: |
+          npm run start -- --hostname 127.0.0.1 --port 5500 > "$RUNNER_TEMP/login-next.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/login-next.pid"
+          for i in {1..60}; do
+            if curl --fail --silent --max-time 3 http://127.0.0.1:5500/login >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/login-next.log"
+          exit 1
+      - name: Verify real login UI with synthetic intercepted responses
+        run: |
+          mkdir -p login-evidence
+          export NODE_PATH="$RUNNER_TEMP/login-browser/node_modules"
+          node <<'JS'
+          const {chromium}=require('playwright');
+          const assert=require('node:assert/strict');
+          (async()=>{
+            const browser=await chromium.launch({headless:true});
+            try {
+              for(const width of [390,1440]) for(const theme of ['light','dark']) {
+                const origin='http://127.0.0.1:5500';
+                const context=await browser.newContext({viewport:{width,height:900},locale:'ar-EG',colorScheme:theme,serviceWorkers:'block'});
+                try {
+                  await context.addCookies([{name:'theme-mode',value:theme,url:origin},{name:'theme-palette',value:'drvo',url:origin}]);
+                  await context.addInitScript(theme=>localStorage.setItem('drvo-theme-v2',JSON.stringify({mode:theme,palette:'drvo'})),theme);
+                  const page=await context.newPage();
+                  let requests=0, unexpected=0, mode='denied', releaseLogin, releaseBootstrap, bootstrapRequests=0;
+                  const loginPending=new Promise(resolve=>releaseLogin=resolve);
+                  const bootstrapPending=new Promise(resolve=>releaseBootstrap=resolve);
+                  const fake='fixture-password-not-a-secret';
+                  const identity={UserID:41,UserName:'Fixture',UserLevel:'admin',ActiveBranchID:1,ActiveBranchCode:'FIXTURE',BranchSessionVersion:1,skipShiftPrompt:true,redirectTo:'/start'};
+                  const branch={branchId:1,branchCode:'FIXTURE',branchName:'Fixture',shortName:null};
+                  const bootstrap={revision:'fixture-1',user:{userId:41,userName:'Fixture',userLevel:'admin',defaultShiftId:null},activeBranch:branch,activeBranchState:{businessDay:null},view:{branch,businessDay:null},operational:{branch:null,shift:null},branches:[branch],permissions:[],access:{roles:[],isSuperAdmin:false,isPartnerOnly:false,defaultLandingPath:'/start',allowedPagePaths:[],allowedPageKeys:[]},stale:false,needsRollover:false,expectedBusinessDate:null,reconciliationError:null};
+                  const logged=[];
+                  page.on('console',message=>logged.push(message.text()));
+                  await page.route('**/*',async route=>{
+                    const req=route.request(),url=new URL(req.url());
+                    if(url.origin!==origin)return route.abort();
+                    const json=(status,body,headers={})=>route.fulfill({status,contentType:'application/json',headers,body:JSON.stringify(body)});
+                    if(url.pathname==='/api/auth/login'&&req.method()==='POST'){
+                      requests++;
+                      assert.deepEqual(req.postDataJSON(),{loginName:'fixture-owner',password:fake});
+                      if(mode==='denied')return json(401,{error:'INTERNAL_FIXTURE_MARKER'});
+                      if(mode==='rate')return json(429,{}, {'retry-after':'12'});
+                      if(mode==='server')return json(503,{error:'INTERNAL_FIXTURE_MARKER'});
+                      if(mode==='network')return route.abort();
+                      if(mode==='html')return route.fulfill({status:200,contentType:'text/html',body:'INTERNAL_FIXTURE_MARKER'});
+                      if(mode==='handoff-fail'){await loginPending;return json(200,identity);}
+                      if(mode==='success')return json(200,identity);
+                      throw new Error('Unexpected login scenario');
+                    }
+                    if(url.pathname==='/api/operations/bootstrap'&&req.method()==='GET'){
+                      if(mode==='handoff-fail'){bootstrapRequests++;await bootstrapPending;return json(503,{});}
+                      if(mode==='success')return json(200,bootstrap);
+                      return json(401,{});
+                    }
+                    if(!['GET','HEAD','OPTIONS'].includes(req.method())){unexpected++;return route.abort();}
+                    if(url.pathname.startsWith('/api/'))return json(401,{});
+                    return route.continue();
+                  });
+                  await page.goto(origin+'/login',{waitUntil:'load'});
+                  const form=page.locator('form').filter({has:page.locator('#loginName')});
+                  const user=form.locator('#loginName'),password=form.locator('#password'),submit=form.locator('button[type=submit]');
+                  const alert=form.getByRole('alert');
+                  const reveal=form.getByRole('button',{name:'إظهار كلمة المرور'});
+                  const help=form.getByRole('button',{name:'نسيت بيانات الدخول؟'});
+                  await user.waitFor();
+                  await submit.click();
+                  await alert.getByText('يجب إدخال اسم المستخدم وكلمة المرور',{exact:true}).waitFor();
+                  assert.equal(requests,0);
+                  await help.focus();await page.keyboard.press('Enter');
+                  await form.getByText(/الاسترجاع الذاتي لحساب صاحب النشاط غير متاح/).waitFor();
+                  assert.equal(await help.getAttribute('aria-expanded'),'true');
+                  await help.click();
+                  await user.fill(' fixture-owner ');
+                  await password.fill(fake);
+                  await reveal.focus();await page.keyboard.press('Space');
+                  assert.equal(await password.getAttribute('type'),'text');
+                  assert.equal(await reveal.getAttribute('aria-pressed'),'true');
+                  await reveal.click();
+                  assert.equal(await password.getAttribute('type'),'password');
+                  assert.equal(requests,0);
+                  for(const [scenario,message] of [
+                    ['denied','تأكد من اسم المستخدم وكلمة المرور'],
+                    ['rate','12 ثانية'],
+                    ['server','غير متاحة مؤقتًا'],
+                    ['network','تأكد من الإنترنت'],
+                    ['html','تعذر تأكيد تسجيل الدخول']
+                  ]){
+                    mode=scenario;
+                    await submit.click();
+                    await alert.getByText(message,{exact:false}).waitFor();
+                    await page.waitForFunction(()=>!document.querySelector('form button[type=submit]').disabled);
+                  }
+                  assert.equal(requests,5);
+                  mode='handoff-fail';
+                  await submit.click();
+                  await page.waitForFunction(()=>document.querySelector('form button[type=submit]').disabled);
+                  await form.dispatchEvent('submit');
+                  await form.dispatchEvent('submit');
+                  releaseLogin();
+                  for(let i=0;i<100 && bootstrapRequests===0;i++)await new Promise(r=>setTimeout(r,50));
+                  assert.ok(bootstrapRequests>0,'Expected real session bootstrap after login');
+                  assert.equal(await submit.isDisabled(),true);
+                  releaseBootstrap();
+                  await alert.getByText('تعذر فتح مساحة العمل',{exact:false}).waitFor();
+                  assert.equal(requests,6);
+                  assert.equal(new URL(page.url()).pathname,'/login');
+                  assert.equal(await page.getByRole('button',{name:/فتح الوردية|فتح يوم العمل/}).count(),0);
+                  await page.waitForFunction(()=>!document.querySelector('form button[type=submit]').disabled);
+                  assert.ok(logged.every(l=>!l.includes('INTERNAL_FIXTURE_MARKER')&&!l.includes(fake)));
+                  assert.equal(unexpected,0);
+                  await password.fill('');
+                  await page.screenshot({path:'login-evidence/'+theme+'-'+width+'.png'});
+                  await password.fill(fake);
+                  mode='success';
+                  await submit.click();
+                  await page.waitForURL('**/start');
+                  assert.equal(requests,7);
+                  assert.equal(unexpected,0);
+                  console.log('PASS '+theme+' '+width+' login validation, keyboard controls, safe errors, duplicate guard, bootstrap failure and successful redirect');
+                }finally{await context.close();}
+              }
+            }finally{await browser.close();}
+          })().catch(e=>{console.error(e);process.exitCode=1});
+          JS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: login-experience-browser-evidence
+          path: login-evidence/
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Stop application
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/login-next.pid"; then
+            kill "$(cat "$RUNNER_TEMP/login-next.pid")" || true
+          fi
