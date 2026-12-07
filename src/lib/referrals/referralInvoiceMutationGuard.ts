@@ -2,6 +2,7 @@ import 'server-only';
 import type { Transaction } from 'mssql';
 import { sql } from '@/lib/db';
 import { ReferralCheckoutError } from './referralCheckoutPolicy';
+import {creditRefundSchemaPresent,readCreditInvoiceEvidence} from './programCreditInvoiceEvidence';
 
 /**
  * Prevent editing/deleting a paid invoice already linked to a referral reward.
@@ -19,9 +20,18 @@ export async function assertReferralInvoiceNotMutated(
 ): Promise<void> {
   const exists = await new sql.Request(transaction).query(`
     SELECT CASE WHEN OBJECT_ID(N'dbo.TblReferralVisitClaim', N'U') IS NOT NULL
-      THEN 1 ELSE 0 END AS Ready;
+      THEN 1 ELSE 0 END AS Ready,
+      CASE WHEN OBJECT_ID(N'dbo.ReferralProgramAllocation', N'U') IS NOT NULL THEN 1 ELSE 0 END AS HasAllocations,
+      CASE WHEN OBJECT_ID(N'dbo.ReferralProgramCreditSpend', N'U') IS NOT NULL THEN 1 ELSE 0 END AS HasCreditSpend,
+      CASE WHEN OBJECT_ID(N'dbo.ReferralProgramCreditRestoration', N'U') IS NOT NULL THEN 1 ELSE 0 END AS HasCreditRestoration;
   `);
-  if (Number(exists.recordset[0]?.Ready) !== 1) return;
+  const schema=exists.recordset[0];
+  const creditReady=creditRefundSchemaPresent(schema);
+  if(creditReady){
+    const credit=await readCreditInvoiceEvidence(transaction,tenantId,invoiceId,true);
+    if(credit)throw new ReferralCheckoutError('REFERRAL_NOT_ELIGIBLE','لا يمكن تعديل فاتورة مرتبطة برصيد إحالات؛ يلزم استرجاع محاسبي كامل',409);
+  }
+  if (Number(schema?.Ready) !== 1) return;
 
   const linked = await new sql.Request(transaction)
     .input('tenantId', sql.UniqueIdentifier, tenantId)

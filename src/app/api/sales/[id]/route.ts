@@ -365,7 +365,7 @@ export async function DELETE(
       },
       execute: async (transaction) => {
         await guardDecemberInvoiceMutation(transaction, invID, 'delete');
-        await reverseReferralInvoiceOnFullRefund(transaction, { tenantId: String(session.TenantId), invoiceId: invID });
+        await reverseReferralInvoiceOnFullRefund(transaction, { tenantId: String(session.TenantId), invoiceId: invID, actorUserId: session.UserID });
         return isPosPortEnabled()
           ? deleteSale(transaction, invID, loaded.ownership.branchId, session.UserID)
           : deleteInvoice(transaction, invID, loaded.ownership.branchId);

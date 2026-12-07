@@ -56,6 +56,20 @@ describe('referral invoice edit/delete guard', () => {
     expect(state.calls[2]?.params).toMatchObject({ tenantId, invId: 500 });
   });
 
+  it('blocks edits of a credit invoice even when legacy referral flags are off',async()=>{
+    state.data=[[{Ready:1,HasAllocations:1,HasCreditSpend:1,HasCreditRestoration:1}],[{ClientID:7,AmountMinor:3000,Restored:0}]];
+    await expect(assertReferralInvoiceNotMutated(tx,tenantId,500)).rejects.toMatchObject({code:'REFERRAL_NOT_ELIGIBLE',status:409});
+    expect(state.calls[1].params).toMatchObject({tenantId,invId:500});
+    expect(state.calls[1].text).toContain('UPDLOCK,HOLDLOCK');
+  });
+  it('rejects incomplete credit schema instead of allowing invoice mutation',async()=>{
+    state.data=[[{Ready:1,HasAllocations:1,HasCreditSpend:1,HasCreditRestoration:0}]];
+    await expect(assertReferralInvoiceNotMutated(tx,tenantId,500)).rejects.toMatchObject({code:'REFERRAL_SCHEMA_UNAVAILABLE',status:503});
+  });
+  it('allows ordinary invoices with the new complete schema',async()=>{
+    state.data=[[{Ready:1,HasAllocations:1,HasCreditSpend:1,HasCreditRestoration:1}],[],[],[]];
+    await expect(assertReferralInvoiceNotMutated(tx,tenantId,500)).resolves.toBeUndefined();
+  });
   it('blocks edits or deletes of paid invoices referenced by referral claims', async () => {
     state.data = [[{ Ready: 1 }], [{ ClaimID: 700 }]];
     await expect(assertReferralInvoiceNotMutated(tx, tenantId, 500)).rejects.toThrowError(

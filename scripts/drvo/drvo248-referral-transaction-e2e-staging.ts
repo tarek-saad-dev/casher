@@ -64,7 +64,7 @@ async function main(): Promise<void> {
   const { resolveSplitPaymentConfig } = await import('../../src/lib/clearingMethod');
   const { priceFirstVisitReferral, priceReferralRewardVoucher } =
     await import('../../src/lib/referrals/referralCheckoutPolicy');
-  const { reverseReferralInvoiceOnFullRefund } =
+  const { reverseReferralInvoiceOnFullRefund,getReferralRefundAuditSnapshot } =
     await import('../../src/lib/referrals/referralInvoiceRefund.service');
   const { reserveSaleRequest, completeSaleRequest, createSaleIdempotencyIntent } = await import('../../src/lib/sales/saleRequestIdempotency.service');
   const {enrollRollbackReferralWriterTransaction}=await import('../../src/lib/referrals/programWriterRollbackGuard');
@@ -73,7 +73,7 @@ async function main(): Promise<void> {
   const {permanentReferralPreset}=await import('../../src/lib/referrals/programRules');
   const {priceReferralAtBasisPoints}=await import('../../src/lib/referrals/referralCheckoutPolicy');
   const {priceReferralCredit}=await import('../../src/lib/referrals/programCreditPricing');
-  const {readRollbackReferralCredit,restoreRollbackReferralCredit}=await import('../../src/lib/referrals/programCreditFixtureLedger');
+  const {readRollbackReferralCredit}=await import('../../src/lib/referrals/programCreditFixtureLedger');
   const { deleteSale } = await import('../../src/apps/pos/public');
 
   const db = await getPool();
@@ -342,7 +342,7 @@ async function main(): Promise<void> {
 
     async function fullRefund(invId: number) {
       const result = await reverseReferralInvoiceOnFullRefund(localTx, {
-        tenantId, invoiceId: invId,
+        tenantId, invoiceId: invId, actorUserId:userId,
       });
       await deleteSale(localTx, invId, branchId, userId);
       check(result, 'refund transitions and stock/cash reversal share SQL transaction');
@@ -439,8 +439,8 @@ async function main(): Promise<void> {
       const inv=await paidSale({clientId:referrer,writer,discount:'none',creditMinor:spendMinor,split:writer==='extracted'&&splitReady});
       const used=await balance();
       check(used.earnedMinor===7500&&used.spentMinor===spendMinor&&used.availableMinor===7500-spendMinor,writer+' exact credit debit');
-      // Staging-only restore before the existing full refund/delete core; not an HTTP audited refund.
-      await restoreRollbackReferralCredit(localTx,{tenantId,clientId:referrer,invoiceId:inv,actorUserId:userId});
+      const snapshot=await getReferralRefundAuditSnapshot(localTx,tenantId,inv);
+      check(snapshot?.creditSpend?.clientId===referrer&&snapshot.creditSpend.amountMinor===spendMinor&&!snapshot.creditSpend.restored,'credit pre-refund audit snapshot matches immutable spend');
       await fullRefund(inv);
       const returned=await balance();
       check(returned.earnedMinor===7500&&returned.spentMinor===0&&returned.availableMinor===7500,writer+' exact credit restoration');

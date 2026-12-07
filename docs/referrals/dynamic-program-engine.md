@@ -281,6 +281,22 @@ positive payment. Audited HTTP refund snapshot and credit invoice mutation
 protection, coins and production concurrency/release remain unresolved; no
 live dynamic checkout, new schema, dependency, merge or activation.
 
+## Phase 24: credit invoice mutation and refund boundary
+Exact 044f1a2 CI and isolated SQL passed; staging pending. Existing edit guard
+now detects any tenant/invoice credit spend even with financial flags off.
+Partial credit schema fails closed; pre-migration ordinary invoices retain
+existing behavior. Shared audited refund snapshot records immutable spend and
+restoration state plus allocation evidence for non-voucher source awards.
+Credit purchase restoration and provisional source credit preservation are
+permitted only in the already enrolled rollback acceptance transaction;
+ordinary HTTP cannot enable them by setting the legacy reversal flag. Existing
+DELETE supplies authenticated actor; no new API or live refund activation.
+Staging runner now invokes the shared refund boundary instead of independently
+restoring credit, and checks pre-refund snapshot. Unit tests cover pre-schema,
+partial schema, owner binding, disabled guard, ambiguity, repeat and missing
+actor. Actual live audited HTTP, lock ordering/concurrency and coin refund
+policy remain release gates; no migration/dependency added.
+
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;
    preserve released 023/024/031 bytes. Use additive tenant-scoped versioned

@@ -4,7 +4,7 @@ vi.mock('server-only', () => ({}));
 const mocks = vi.hoisted(() => ({
   sqlCalls: [] as Array<{ query: string; params: Record<string, unknown> }>,
   responses: [] as Array<{ recordset: Record<string, unknown>[]; rowsAffected?: number[] }>,
-  failContaining: '',
+  failContaining: '',guard:vi.fn(),restore:vi.fn(),
 }));
 vi.mock('@/lib/db', () => ({
   sql: {
@@ -25,6 +25,8 @@ vi.mock('@/lib/db', () => ({
     },
   },
 }));
+vi.mock('@/lib/referrals/programWriterRollbackGuard',()=>({assertRollbackReferralWriterTransaction:mocks.guard}));
+vi.mock('@/lib/referrals/programCreditFixtureLedger',()=>({restoreRollbackReferralCredit:mocks.restore}));
 import {
   referralRefundEnabled,
   reverseReferralInvoiceOnFullRefund,
@@ -48,6 +50,8 @@ beforeEach(() => {
   mocks.sqlCalls = [];
   mocks.responses = [];
   mocks.failContaining = '';
+  mocks.guard.mockReset().mockRejectedValue(Object.assign(Error('rollback-only'),{code:'REFERRALS_DISABLED',status:503}));
+  mocks.restore.mockReset();
 });
 afterEach(() => delete process.env.POS_REFERRAL_REVERSAL_ENABLED);
 
@@ -214,6 +218,42 @@ describe('FULL SALE refund / reversal, reward always honored (#235)', () => {
     expect(mocks.sqlCalls).toHaveLength(3);
   });
 
+  const creditReady={recordset:[{HasClaims:1,HasVouchers:1,HasAllocations:1,HasCreditSpend:1,HasCreditRestoration:1}]};
+  const credit={recordset:[{ClientID:7,AmountMinor:3000,Restored:0}]};
+  it('captures original credit spend before refund without writing',async()=>{
+    mocks.responses=[creditReady,none,none,credit];
+    expect(await getReferralRefundAuditSnapshot(tx,input.tenantId,input.invoiceId)).toMatchObject({creditSpend:{clientId:7,amountMinor:3000,restored:false}});
+    expect(mocks.restore).not.toHaveBeenCalled();
+  });
+  it('rejects credit refunds even with legacy reversal flag unless transaction is enrolled',async()=>{
+    process.env.POS_REFERRAL_REVERSAL_ENABLED='true';
+    mocks.responses=[creditReady,none,none,credit];
+    await expect(reverseReferralInvoiceOnFullRefund(tx,{...input,actorUserId:3})).rejects.toMatchObject({code:'REFERRALS_DISABLED',status:503});
+    expect(mocks.restore).not.toHaveBeenCalled();
+  });
+  it('restores only the original credit amount in the enrolled transaction',async()=>{
+    process.env.POS_REFERRAL_REVERSAL_ENABLED='true';
+    mocks.guard.mockResolvedValue(undefined);
+    mocks.restore.mockResolvedValue({restoredMinor:3000});
+    mocks.responses=[creditReady,none,none,credit];
+    expect(await reverseReferralInvoiceOnFullRefund(tx,{...input,actorUserId:3})).toMatchObject({creditRestoredMinor:3000});
+    expect(mocks.restore).toHaveBeenCalledWith(tx,{...input,clientId:7,actorUserId:3});
+  });
+  it('rejects duplicate restoration, ambiguous ledger, and missing actor',async()=>{
+    process.env.POS_REFERRAL_REVERSAL_ENABLED='true';
+    mocks.guard.mockResolvedValue(undefined);
+    mocks.responses=[creditReady,none,none,{recordset:[{ClientID:7,AmountMinor:3000,Restored:1}]}];
+    await expect(reverseReferralInvoiceOnFullRefund(tx,{...input,actorUserId:3})).rejects.toMatchObject({status:409});
+    mocks.responses=[creditReady,appliedClaim,none,credit];
+    await expect(reverseReferralInvoiceOnFullRefund(tx,{...input,actorUserId:3})).rejects.toMatchObject({status:409});
+    mocks.responses=[creditReady,none,none,credit];
+    await expect(reverseReferralInvoiceOnFullRefund(tx,input)).rejects.toMatchObject({status:409});
+    expect(mocks.restore).not.toHaveBeenCalled();
+  });
+  it('audits non-voucher credit earning without inventing a voucher',async()=>{
+    mocks.responses=[creditReady,appliedClaim,none,none,{recordset:[{ProgramId:input.tenantId,ProgramVersion:1,RewardUnit:'CREDIT_MINOR',AwardUnits:2000,InvoiceID:1005}]},none];
+    expect(await getReferralRefundAuditSnapshot(tx,input.tenantId,input.invoiceId)).toMatchObject({issuedRewardId:null,allocation:{unit:'CREDIT_MINOR',awardUnits:2000,version:1}});
+  });
   it('throws when earned claim is missing exactly-one reward (no silent reward loss)', async () => {
     mocks.responses = [ready, appliedClaim, none, none];
     await expect(getReferralRefundAuditSnapshot(tx, input.tenantId, 1005))
