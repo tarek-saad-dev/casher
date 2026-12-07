@@ -20,6 +20,8 @@ const EXPECTED_DB = 'last132_agent';
 const EXPECTED_LOGIN = 'drvo_agent';
 const SMOKE_PHONE = '010' + String(crypto.randomInt(10000000, 99999999));
 const REQUEST_KEY = 'SALON-E2E-' + crypto.randomBytes(8).toString('hex');
+const attributionMode = process.env.BOOKING_ATTRIBUTION_STAGING_ACCEPTANCE === '1';
+const WRONG_TENANT_KEY = REQUEST_KEY + '-WRONG-TENANT';
 
 function check(value: unknown, description: string): asserts value {
   if (!value) throw new Error(description);
@@ -90,12 +92,36 @@ async function closeSmokePool(pool: sql.ConnectionPool, maxWaitMs = 12_000): Pro
 }
 
 async function main() {
+  if (attributionMode && (process.env.CI !== 'true' ||
+      process.env.DRVO_STAGING_DB_SERVER !== '127.0.0.1' ||
+      process.env.DRVO_STAGING_DB_PORT !== '14330')) {
+    throw new Error('Attribution acceptance requires the dedicated CI staging tunnel');
+  }
   const config = forceStagingConfig();
   const pool = await sql.connect(config);
   let tenantCode: string | null = null;
   let booked = false;
   try {
     await assertStaging(pool);
+    if (attributionMode) {
+      // Read-only preflight; never apply all pending migrations from a booking smoke.
+      const { bookingMarketingAttributionMigration: migration } = await import('./migrations/030-booking-marketing-attribution');
+      const rows = await pool.request().query(`
+        SELECT MigrationId, MigrationKey, Checksum
+        FROM dbo.DrvoSchemaMigration WHERE MigrationId=30 OR MigrationKey=N'booking-marketing-attribution'
+      `);
+      if (rows.recordset.length === 0) {
+        throw new Error('Migration 030 pending on staging. No schema or business writes attempted; use the guarded migration procedure.');
+      }
+      check(rows.recordset.length === 1 && Number(rows.recordset[0].MigrationId) === 30 &&
+        rows.recordset[0].MigrationKey === migration.migrationKey &&
+        String(rows.recordset[0].Checksum).toLowerCase() === migration.checksum.toLowerCase(),
+        'Exact migration 030 registry identity and checksum verified');
+      const verified = await migration.verify({pool,database:EXPECTED_DB,appCommitSha:process.env.DEPLOY_COMMIT_SHA ?? null});
+      check(verified.ok, 'Compatible attribution column verified on staging');
+      process.env.BOOKING_MARKETING_ATTRIBUTION_ENABLED = 'true';
+      process.env.BOOKING_PHASE_6C_VERIFIER = 'enabled';
+    }
     // Dynamic imports happen after staging-only environment and DB identity checks.
     const { parsePublicSignupInput, buildOnboardingRequest } = await import('../../src/platform/publicSignup/service');
     const { findIndustryPack } = await import('../../src/packs');
@@ -118,6 +144,13 @@ async function main() {
       password: 'StagingOnlyPass123!', startMode: 'demo',
     });
     const req = buildOnboardingRequest(input);
+    if (attributionMode) {
+      check(/^DRVO_[0-9A-F]{10}$/i.test(req.business.tenantCode), 'Generated synthetic tenant identity');
+      const existing = await pool.request()
+        .input('code',sql.NVarChar(64),req.business.tenantCode)
+        .query('SELECT COUNT(*) AS n FROM dbo.Tenant WHERE Code=@code');
+      check(Number(existing.recordset[0].n) === 0, 'No preexisting tenant can be selected for cleanup');
+    }
     tenantCode = req.business.tenantCode;
     check(req.branches[0].branchName !== 'الفرع الرئيسي', 'Branch name is signup-specific');
     check(req.services.length > 0 && req.employees.length > 0, 'Salon demo includes services and barbers');
@@ -201,6 +234,49 @@ async function main() {
       clientRequestId: REQUEST_KEY, planToken: plan.planToken,
       suppressNotification: true, expectedTenantId: tenantId,
     } as const;
+    if (attributionMode) {
+      const { setBookingCreateTestHooks, clearBookingCreateTestHooks, PublicBookingCreateError } =
+        await import('../../src/lib/booking/publicBookingCreate');
+      const touch = {source:'google',medium:'organic',campaign:'gbp_gleem',content:'booking_button',
+        landingPath:'/branches/gleem',capturedAt:Date.now()};
+      const attribution = {version:1,firstTouch:touch,lastTouch:touch};
+      const request = {...payload,marketingAttribution:attribution};
+      const count = async () => Number((await pool.request().input('branchId',sql.Int,branchId)
+        .query('SELECT COUNT(*) AS n FROM dbo.Bookings WHERE BranchID=@branchId')).recordset[0].n);
+      const before = await count();
+      // The wrong tenant uses a different idempotency key; it cannot replay the valid request.
+      let denied = false;
+      try {
+        await createPublicBooking({...request,expectedTenantId:crypto.randomUUID(),clientRequestId:WRONG_TENANT_KEY});
+      } catch (err) { denied = err instanceof Error; }
+      check(denied && await count() === before, 'Wrong tenant cannot create a booking in synthetic branch');
+      let reachedInsert = false;
+      let rolledBack = false;
+      setBookingCreateTestHooks({postBookingHeadInsert:()=>{reachedInsert=true; throw new Error('synthetic attribution rollback');}});
+      try { await createPublicBooking(request); }
+      catch (err) { rolledBack = err instanceof PublicBookingCreateError; }
+      finally { clearBookingCreateTestHooks(); }
+      check(reachedInsert && rolledBack && await count() === before, 'Failure after head INSERT rolls back booking and attribution');
+      const created = await createPublicBooking(request);
+      const bookingId = Number(created.body.booking.id);
+      booked = created.httpStatus === 201 && bookingId > 0;
+      check(booked && await count() === before+1, 'Retry commits exactly one synthetic booking');
+      const read = async () => (await pool.request()
+        .input('bookingId',sql.Int,bookingId).input('branchId',sql.Int,branchId)
+        .query('SELECT Source,MarketingAttributionJson FROM dbo.Bookings WHERE BookingID=@bookingId AND BranchID=@branchId')).recordset[0];
+      const original = await read();
+      check(original?.Source === 'online' && JSON.stringify(JSON.parse(original.MarketingAttributionJson)) === JSON.stringify(attribution),
+        'Actual central create stored normalized attribution on the expected branch');
+      const changed = {...touch, campaign:'gbp_camp_caesar'};
+      const replay = await createPublicBooking({...request,marketingAttribution:{version:1,firstTouch:changed,lastTouch:changed}});
+      check(replay.body.meta.idempotentReplay === true && Number(replay.body.booking.id) === bookingId,
+        'Changed attribution on same booking request replays original booking');
+      check((await read()).MarketingAttributionJson === original.MarketingAttributionJson &&
+        await count() === before+1, 'Replay never overwrites first committed marketing attribution');
+      check(created.body.whatsapp?.scheduled === false, 'No customer WhatsApp scheduled');
+      console.log('BOOKING_ATTRIBUTION_STAGING_ACCEPTANCE_PASS');
+      return; // shared finally cleans only synthetic tenant and generated request keys
+    }
     const created = await createPublicBooking(payload);
     check(created.httpStatus === 201 && created.body.booking.id, 'Booking successfully persisted');
     booked = true;
@@ -517,6 +593,7 @@ async function main() {
       // only the synthetic keys from this run before the tenant-owned purge.
       for (const [table, key] of [
         ['TblPublicBookingCreateRequest', REQUEST_KEY],
+        ...(attributionMode ? [['TblPublicBookingCreateRequest', WRONG_TENANT_KEY] as const] : []),
         ['TblPublicBookingRescheduleRequest', REQUEST_KEY + '-MOVE'],
         ['TblPublicBookingCancelRequest', REQUEST_KEY + '-CANCEL'],
       ] as const) {
@@ -532,6 +609,11 @@ async function main() {
       const leftover = await pool.request().input('code', sql.NVarChar(64), tenantCode)
         .query('SELECT COUNT(*) AS count FROM dbo.Tenant WHERE Code=@code');
       check(Number(leftover.recordset[0].count) === 0, 'Synthetic salon cleaned completely');
+      if (attributionMode) {
+        const residue = await pool.request().input('a',sql.NVarChar(128),REQUEST_KEY).input('b',sql.NVarChar(128),WRONG_TENANT_KEY)
+          .query('SELECT COUNT(*) AS n FROM dbo.TblPublicBookingCreateRequest WHERE IdempotencyKey IN (@a,@b)');
+        check(Number(residue.recordset[0].n) === 0, 'Synthetic create idempotency rows cleaned');
+      }
     }
     await closeSmokePool(pool);
     if (!booked) console.error('SALON_BOOKING_E2E_STAGING_INCOMPLETE');
