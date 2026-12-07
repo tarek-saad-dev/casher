@@ -12,7 +12,7 @@ import PaymentMethodSelect from '@/components/pos/PaymentMethodSelect';
 import SplitPaymentInput from '@/components/pos/SplitPaymentInput';
 import type { Barber, CartItem, PaymentMethod, SaleState, SaleTotals } from '@/lib/types';
 
-export type StagingRewardVoucherControl = {value:string;disabled:boolean;onChange:(value:string)=>void};
+export type StagingRewardVoucherControl = {value:string;disabled:boolean;onChange:(value:string)=>void;applied:boolean;busy:boolean;canPreview:boolean;error?:string;onPreview:()=>void};
 
 interface PosInvoicePanelProps {
   state: SaleState;
@@ -79,7 +79,15 @@ export default function PosInvoicePanel({
             value={stagingRewardVoucher.value} disabled={_saving||stagingRewardVoucher.disabled||!!permanentReferral?.active||!!decemberCheckout?.active}
             onChange={e=>stagingRewardVoucher.onChange(e.target.value)}
             placeholder="CUT-…" className="min-h-11 w-full rounded-lg border border-border bg-background px-3 py-2 text-base"/>
-          <p className="text-xs text-muted-foreground">Staging فقط — لا تجمع القسيمة مع الإحالة أو عرض ديسمبر. الخدمة المستحقة يجب أن يكون سعرها النهائي صفرًا.</p>
+          <p className="text-xs text-muted-foreground">Staging فقط — اختار العميل وخدمة واحدة بالسعر الأصلي ثم تحقق من القسيمة.</p>
+          <div className="flex gap-2">
+            <button type="button" className="min-h-10 rounded-lg bg-primary px-3 text-sm font-semibold text-primary-foreground disabled:opacity-50"
+              disabled={_saving||stagingRewardVoucher.disabled||stagingRewardVoucher.busy||!stagingRewardVoucher.canPreview||stagingRewardVoucher.applied}
+              onClick={stagingRewardVoucher.onPreview}>{stagingRewardVoucher.busy?'جاري التحقق…':stagingRewardVoucher.applied?'تم التحقق':'تحقق من القسيمة'}</button>
+            {!!stagingRewardVoucher.value&&<button type="button" className="min-h-10 rounded-lg border px-3 text-sm" disabled={_saving||stagingRewardVoucher.busy} onClick={()=>stagingRewardVoucher.onChange('')}>إلغاء</button>}
+          </div>
+          {stagingRewardVoucher.error&&<p role="alert" className="text-sm text-destructive">{stagingRewardVoucher.error}</p>}
+          {stagingRewardVoucher.applied&&<p role="status" className="text-sm font-semibold">الخدمة مستحقة — المطلوب صفر جنيه. يتم استهلاك القسيمة عند حفظ الفاتورة فقط.</p>}
         </div>
       )}
       <CartPanel
@@ -100,7 +108,8 @@ export default function PosInvoicePanel({
       />
       <Separator />
       {decemberCheckout?.active&&totals.grandTotal===0&&<p className="rounded-lg border p-3 text-sm font-bold">عرض ديسمبر — لا يوجد مبلغ للتحصيل</p>}
-      {paymentMethods.length > 0 && !(decemberCheckout?.active&&totals.grandTotal===0) && (
+      {stagingRewardVoucher?.applied&&<p className="rounded-lg border p-3 text-sm font-bold">CUT CLUB — لا يوجد مبلغ للتحصيل</p>}
+      {paymentMethods.length > 0 && !stagingRewardVoucher?.applied && !(decemberCheckout?.active&&totals.grandTotal===0) && (
         <>
           {!hasSplitAllocations ? (
             <PaymentMethodSelect

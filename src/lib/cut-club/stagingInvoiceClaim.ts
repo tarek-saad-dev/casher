@@ -187,28 +187,10 @@ export async function assertVoucherInvoiceHasNoCollection(
     throw Error("CUT_CLUB_VOUCHER_UNEXPECTED_COLLECTION");
 }
 
-/** Inside the sale transaction, before commit. Throws => whole invoice rolls back. */
-export async function stageVoucherOnNewSale(tx: sql.Transaction, input: Readonly<{
-  trustedTenantId: string;
-  trustedBranchId: number;
-  trustedClientId: number | null;
-  invoiceId: number;
-  voucherCode?: unknown;
-}>): Promise<boolean> {
-  if (input.voucherCode === undefined || input.voucherCode === null ||
-      input.voucherCode === "") return false; // ordinary POS sale unchanged
-  if (!uuid(input.trustedTenantId) || !positive(input.trustedBranchId) ||
-      !positive(input.trustedClientId) || !positive(input.invoiceId) ||
-      !voucherFormat(input.voucherCode)) throw Error("CUT_CLUB_CLAIM_BAD_INPUT");
-
-  // Never allow active PH1GTEST (branch 2), demo tenants or user-provided scope.
-  if (!isCutClubCashierBranchApproved({
-    trustedTenantId: input.trustedTenantId,
-    trustedBranchId: input.trustedBranchId,
-    allowlistJson: process.env.CUT_CLUB_STAGING_APPROVED_BRANCHES_JSON,
-  })) throw Error("CUT_CLUB_STAGING_BRANCH_NOT_APPROVED");
-  await requireStagingWrites(tx);
-
+type VoucherLookupInput = Readonly<{
+  trustedTenantId:string; trustedClientId:number; voucherCode:string;
+}>;
+async function resolveStagingVoucher(tx:sql.Transaction,input:VoucherLookupInput){
   const found = await new sql.Request(tx)
     .input("code", sql.NVarChar(100), input.voucherCode)
     .input("tenantId", sql.UniqueIdentifier, input.trustedTenantId)
@@ -249,6 +231,58 @@ export async function stageVoucherOnNewSale(tx: sql.Transaction, input: Readonly
     },
   });
   if (!positive(serviceId)) throw Error("CUT_CLUB_CLAIM_SERVICE_NOT_APPROVED");
+
+  return {voucher,serviceId};
+}
+
+/** Read-only preview. The real sale must repeat ownership, price and claim
+ * checks under its own transaction; this quote is never an entitlement token. */
+export async function previewStagingVoucher(pool:sql.ConnectionPool,input:Readonly<{
+  trustedTenantId:string;trustedBranchId:number;trustedClientId:number;voucherCode:string;
+}>):Promise<{serviceId:number;originalPrice:number}>{
+  if(!positive(input.trustedClientId)||!voucherFormat(input.voucherCode))
+    throw Error("CUT_CLUB_CLAIM_BAD_INPUT");
+  const tx=new sql.Transaction(pool);
+  await tx.begin(sql.ISOLATION_LEVEL.READ_COMMITTED);
+  try{
+    await requireCutClubZeroPayment(tx,input.trustedTenantId,input.trustedBranchId);
+    const {serviceId}=await resolveStagingVoucher(tx,input);
+    const result=await new sql.Request(tx).input("tenant",sql.UniqueIdentifier,input.trustedTenantId)
+      .input("id",sql.Int,serviceId).query<{Price:number}>(`
+        SELECT TOP (2) SPrice1 AS Price FROM dbo.TblPro WITH (HOLDLOCK)
+        WHERE TenantId=@tenant AND ProID=@id AND isDeleted=0
+      `);
+    const originalPrice=Number(result.recordset[0]?.Price);
+    if(result.recordset.length!==1||!Number.isFinite(originalPrice)||originalPrice<=0)
+      throw Error("CUT_CLUB_CLAIM_CATALOG_PRICE_MISMATCH");
+    await tx.commit();
+    return {serviceId,originalPrice};
+  }catch(e){await tx.rollback().catch(()=>null);throw e;}
+}
+
+/** Inside the sale transaction, before commit. Throws => whole invoice rolls back. */
+export async function stageVoucherOnNewSale(tx: sql.Transaction, input: Readonly<{
+  trustedTenantId: string;
+  trustedBranchId: number;
+  trustedClientId: number | null;
+  invoiceId: number;
+  voucherCode?: unknown;
+}>): Promise<boolean> {
+  if (input.voucherCode === undefined || input.voucherCode === null ||
+      input.voucherCode === "") return false; // ordinary POS sale unchanged
+  if (!uuid(input.trustedTenantId) || !positive(input.trustedBranchId) ||
+      !positive(input.trustedClientId) || !positive(input.invoiceId) ||
+      !voucherFormat(input.voucherCode)) throw Error("CUT_CLUB_CLAIM_BAD_INPUT");
+
+  // Never allow active PH1GTEST (branch 2), demo tenants or user-provided scope.
+  if (!isCutClubCashierBranchApproved({
+    trustedTenantId: input.trustedTenantId,
+    trustedBranchId: input.trustedBranchId,
+    allowlistJson: process.env.CUT_CLUB_STAGING_APPROVED_BRANCHES_JSON,
+  })) throw Error("CUT_CLUB_STAGING_BRANCH_NOT_APPROVED");
+  await requireStagingWrites(tx);
+
+  const {voucher,serviceId}=await resolveStagingVoucher(tx,{...input,trustedClientId:input.trustedClientId,voucherCode:input.voucherCode});
 
   const invoice = await new sql.Request(tx)
     .input("invoiceId", sql.Int, input.invoiceId)

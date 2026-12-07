@@ -109,7 +109,7 @@ export default function PosPage() {
 
   // ───────────────── Sale state ─────────────────
   const {
-    state, totals,
+    state:baseState, totals:baseTotals,
     setCustomer: setCustomerBase, setBarber, addItem, addItems, removeItem, removeItems, updateItem,
     setDiscountPercent, setDiscountValue,
     applyDiscountToLargestLine,
@@ -182,10 +182,38 @@ export default function PosPage() {
   const [decemberNewCustomer,setDecemberNewCustomer]=useState<{code:string;name:string;phone:string}|null>(null);
   const [decemberBusy,setDecemberBusy] = useState(false);
   const [decemberError,setDecemberError]=useState<{key:string;message:string}|null>(null);
-  const decemberKey = JSON.stringify([state.customer?.ClientID,viewBranch,revision,editingSaleId,state.items.map(i=>[i.ProID,i.EmpID,i.SPrice,i.Qty,i.Dis,i.DisVal,!!i.packageMeta])]);
+  const decemberKey = JSON.stringify([baseState.customer?.ClientID,viewBranch,revision,editingSaleId,baseState.items.map(i=>[i.ProID,i.EmpID,i.SPrice,i.Qty,i.Dis,i.DisVal,!!i.packageMeta])]);
   const [permanentReferral,setPermanentReferral]=useState<({key:string;percent:50;code:string}|{key:string;percent:20;voucherId:number})|null>(null);
   const [cutClubStagingEnabled,setCutClubStagingEnabled]=useState(false);
   const [cutClubVoucherCode,setCutClubVoucherCode]=useState('');
+  const [cutClubQuote,setCutClubQuote]=useState<{key:string;serviceId:number;originalPrice:number}|null>(null);
+  const [cutClubBusy,setCutClubBusy]=useState(false);
+  const [cutClubError,setCutClubError]=useState<{key:string;message:string}|null>(null);
+  const cutClubKey=JSON.stringify([decemberKey,cutClubVoucherCode,baseState.discountPercent,baseState.discountValue,baseState.items.map(i=>i.id)]);
+  const baseLine=baseState.items[0];
+  const cutClubCanPreview=cutClubStagingEnabled&&editingSaleId===null&&!!baseState.customer&&
+    /^[A-Z0-9-]{6,100}$/.test(cutClubVoucherCode)&&baseState.items.length===1&&
+    !!baseLine&&!baseLine.packageMeta&&baseLine.Qty===1&&baseLine.SPrice>0&&baseLine.Dis===0&&baseLine.DisVal===0&&
+    baseState.discountPercent===0&&baseState.discountValue===0&&!permanentReferral&&!decemberQuote&&!decemberProposal&&!decemberMember&&!decemberBusy;
+  const cutClubApplied=!!(cutClubCanPreview&&cutClubQuote&&cutClubQuote.key===cutClubKey&&
+    cutClubQuote.serviceId===baseLine?.ProID&&cutClubQuote.originalPrice===baseLine?.SPrice);
+  const state=cutClubApplied?{...baseState,items:baseState.items.map(i=>({...i,Dis:100,DisVal:i.SPrice,SPriceAfterDis:0})),paymentAllocations:[]}:baseState;
+  const totals=cutClubApplied?{...baseTotals,lineDiscountValue:baseTotals.subTotal,discountValue:baseTotals.subTotal,grandTotal:0}:baseTotals;
+  const previewCutClub=async()=>{
+    if(!cutClubCanPreview||cutClubBusy||saveLockRef.current)return;
+    const key=cutClubKey;
+    setCutClubBusy(true);setCutClubQuote(null);setCutClubError(null);setSaveError('');
+    try{
+      const response=await fetch('/api/pos/cut-club/staging-mode',{method:'POST',headers:{'Content-Type':'application/json'},
+        credentials:'same-origin',cache:'no-store',body:JSON.stringify({clientId:baseState.customer?.ClientID,code:cutClubVoucherCode})});
+      const data=await response.json();
+      if(!response.ok||data.serviceId!==baseLine.ProID||data.originalPrice!==baseLine.SPrice)
+        throw Error(response.ok?'اختار الخدمة المستحقة بالسعر الحالي فقط':data.error||'تعذر التحقق من القسيمة');
+      setCutClubQuote({key,serviceId:data.serviceId,originalPrice:data.originalPrice});
+      setSplitPaymentActive(false);
+    }catch(e){setCutClubError({key,message:e instanceof Error?e.message:'تعذر التحقق من القسيمة'});}
+    finally{setCutClubBusy(false);}
+  };
   useEffect(()=>{
     let alive=true;
     setCutClubStagingEnabled(false);setCutClubVoucherCode('');
@@ -620,7 +648,7 @@ export default function PosPage() {
 
   // ───────────────── Keep single-payment allocation in sync with grand total ─────────────────
   useEffect(() => {
-    if (splitPaymentActive) return;
+    if (splitPaymentActive || cutClubApplied) return;
     if (state.paymentMethodId === null) return;
     if (paymentMethods.length === 0) return;
     // Only update if currently a single full-amount allocation (not a manual split)
@@ -632,7 +660,7 @@ export default function PosPage() {
     }));
     setPaymentAllocations(allocs);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [totals.grandTotal, state.paymentMethodId]);
+  }, [totals.grandTotal, state.paymentMethodId, cutClubApplied]);
 
   // ───────────────── Save sale ─────────────────
   const handleSave = useCallback(async (forcePrint = false, source = 'unknown') => {
@@ -666,8 +694,12 @@ export default function PosPage() {
     if(cutClubVoucherCode&&(!cutClubStagingEnabled||editingSaleId!==null||!state.customer||permanentReferral||decemberQuote||decemberProposal||decemberMember||decemberBusy||state.items.some(i=>i.packageMeta)||state.discountPercent!==0||state.discountValue!==0)){
       setSaveError('ألغِ القسيمة أو الإحالة أو العرض الآخر قبل حفظ الفاتورة.');saveLockRef.current=false;setSaving(false);return;
     }
+    if(cutClubVoucherCode&&(!cutClubApplied||cutClubBusy)){
+      setSaveError('تحقق من القسيمة والخدمة قبل حفظ الفاتورة.');saveLockRef.current=false;setSaving(false);return;
+    }
     const decemberZero = !!decemberQuote && totals.grandTotal === 0 && decemberQuote.percent===100;
-    if (state.paymentMethodId === null && !decemberZero) { setSaveError('اختر طريقة الدفع'); saveLockRef.current = false; setSaving(false); return; }
+    const zeroCollection=decemberZero||cutClubApplied;
+    if (state.paymentMethodId === null && !zeroCollection) { setSaveError('اختر طريقة الدفع'); saveLockRef.current = false; setSaving(false); return; }
 
     if(decemberProposal?.key===decemberKey){setSaveError('راجع خصم ديسمبر وطبّقه أو ألغِ المعاينة قبل الحفظ.');saveLockRef.current=false;setSaving(false);return;}
     if(decemberBusy || (decemberQuote && (editingSaleId!==null || decemberQuote.key!==decemberKey ||
@@ -686,8 +718,8 @@ export default function PosPage() {
 
     // Determine main payment method (largest amount)
     const sortedAllocations = [...state.paymentAllocations].sort((a, b) => b.amount - a.amount);
-    const mainPayment = sortedAllocations[0] ?? (decemberZero?{paymentMethodId:0,amount:0}:undefined);
-    if (!mainPayment || (!decemberZero && mainPayment.amount <= 0)) {
+    const mainPayment = sortedAllocations[0] ?? (zeroCollection?{paymentMethodId:0,amount:0}:undefined);
+    if (!mainPayment || (!zeroCollection && mainPayment.amount <= 0)) {
       setSaveError('يجب إدخال مبلغ لطريقة دفع واحدة على الأقل');
       saveLockRef.current = false; setSaving(false);
       return;
@@ -736,7 +768,7 @@ export default function PosPage() {
         grandTotal: totals.grandTotal,
         totalBonus: totals.totalBonus,
         totalQty: totals.totalQty,
-        paymentMethodId: decemberZero ? null : mainPayment.paymentMethodId,
+        paymentMethodId: zeroCollection ? null : mainPayment.paymentMethodId,
         paymentAllocations: activeAllocations,
         payCash,
         payVisa,
@@ -795,7 +827,7 @@ export default function PosPage() {
       invalidateRecentInvoicesCache();
       void loadRetailProducts(); // stock changed after sale
 
-      if (forcePrint || isEditing || decemberZero) {
+      if (forcePrint || isEditing || zeroCollection) {
         // Double-click (forcePrint) or edit always opens the browser modal directly
         setPrintOpen(true);
       } else {
@@ -898,7 +930,7 @@ export default function PosPage() {
       setSaving(false);
       console.log('[POS SAVE] END', { requestId });
     }
-  }, [state, totals, reset, addToast, paymentMethods, editingSaleId, saveLockRef, ensureShiftWrite, loadRetailProducts, decemberQuote, decemberProposal, decemberKey, decemberBusy, decemberMember, permanentReferral, referralStale, activeHandoffId, cutClubStagingEnabled, cutClubVoucherCode]);
+  }, [state, totals, reset, addToast, paymentMethods, editingSaleId, saveLockRef, ensureShiftWrite, loadRetailProducts, decemberQuote, decemberProposal, decemberKey, decemberBusy, decemberMember, permanentReferral, referralStale, activeHandoffId, cutClubStagingEnabled, cutClubVoucherCode, cutClubApplied, cutClubBusy]);
 
   // ───────────────── Keyboard shortcuts ─────────────────
   useEffect(() => {
@@ -1139,7 +1171,7 @@ export default function PosPage() {
     saving,
     onRemove: removeItem,
     onRemoveMany: removeItems,
-    onUpdateItem: updateItem,
+    onUpdateItem: (id:string,patch:Partial<CartItem>)=>{if(!cutClubApplied)updateItem(id,patch);},
     onDiscountPercentChange: setDiscountPercent,
     onDiscountValueChange: setDiscountValue,
     onPaymentMethodSelect: handlePaymentMethodSelect,
@@ -1147,10 +1179,13 @@ export default function PosPage() {
     onSave: handleSave,
     stagingRewardVoucher:cutClubStagingEnabled&&state.customer&&editingSaleId===null ? {
       value:cutClubVoucherCode,
+      applied:cutClubApplied,busy:cutClubBusy,canPreview:cutClubCanPreview,
+      error:cutClubError?.key===cutClubKey?cutClubError.message:undefined,
+      onPreview:()=>void previewCutClub(),
       disabled:saving||!!permanentReferral||!!decemberQuote||!!decemberProposal||!!decemberMember||decemberBusy,
       onChange:(value:string)=>{
         if(saveLockRef.current||permanentReferral||decemberQuote||decemberProposal||decemberMember||decemberBusy)return;
-        setCutClubVoucherCode(value.toUpperCase().trim());
+        setCutClubQuote(null);setCutClubError(null);setCutClubVoucherCode(value.toUpperCase().trim());
       },
     }:undefined,
     permanentReferral: POS_REFERRALS_UI_ENABLED ? {

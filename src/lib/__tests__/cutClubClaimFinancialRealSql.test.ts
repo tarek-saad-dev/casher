@@ -3,7 +3,7 @@ import sql from 'mssql';
 vi.mock('server-only',()=>({}));
 import {
   stageVoucherOnNewSale,reverseStagingClaimBeforeSaleDeletion,
-  denyEditOfStagingClaimedSale, requireCutClubZeroPayment, denyCutClubReservedPayment, assertVoucherInvoiceHasNoCollection,
+  denyEditOfStagingClaimedSale, requireCutClubZeroPayment, denyCutClubReservedPayment, assertVoucherInvoiceHasNoCollection, previewStagingVoucher,
 } from '../cut-club/stagingInvoiceClaim';
 const enabled=process.env.CI==='true'&&
   process.env.CUT_CLUB_CLAIM_EPHEMERAL_SQL==='1'&&
@@ -114,6 +114,13 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
       await new sql.Request(tx).query('DISABLE TRIGGER dbo.InsCashMoveSales ON dbo.TblinvServHead');
       await expect(requireCutClubZeroPayment(tx,tenant,1)).rejects.toThrow('CUT_CLUB_ZERO_PAYMENT_NOT_READY');
     }finally{await tx.rollback();}
+  });
+  it('read-only preview returns exact service and current price without consuming voucher',async()=>{
+    const input={trustedTenantId:tenant,trustedBranchId:1,trustedClientId:7,voucherCode:voucher};
+    expect(await previewStagingVoucher(pool,input)).toEqual({serviceId:39,originalPrice:200});
+    await expect(previewStagingVoucher(pool,{...input,trustedClientId:8})).rejects.toThrow();
+    await expect(previewStagingVoucher(pool,{...input,trustedBranchId:2})).rejects.toThrow();
+    expect(await snapshot()).toMatchObject({Voucher:'ACTIVE',Claims:0,Logs:0,Invoices:0});
   });
   it('zero collection on the test trigger leaves no cash or payment rows; unexpected rows fail closed',async()=>{
     const tx=new sql.Transaction(pool);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);

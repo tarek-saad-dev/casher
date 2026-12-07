@@ -32,6 +32,20 @@ describe("CUT CLUB staging-only POS real invoice entrypoint", () => {
     expect(pos).toContain("cutClubVoucherCode");
     expect(pos).toContain("const url = isEditing ? `/api/sales/${editingSaleId}` : '/api/sales'");
   });
+  it("requires a verified zero-payment capability and read-only quote before cashier saves",()=>{
+    const api=source("src/app/api/pos/cut-club/staging-mode/route.ts");
+    const pos=source("src/app/income/pos/page.tsx");
+    const panel=source("src/components/pos/PosInvoicePanel.tsx");
+    expect(api).toContain("await requireCutClubZeroPayment");
+    expect(api).toContain("await previewStagingVoucher");
+    expect(api).toContain("requirePageAccess('/income/pos')");
+    expect(pos).toContain("cutClubQuote.key===cutClubKey");
+    expect(pos).toContain("cutClubQuote.originalPrice===baseLine?.SPrice");
+    expect(pos).toContain("const zeroCollection=decemberZero||cutClubApplied");
+    expect(pos).toContain("cutClubVoucherCode&&(!cutClubApplied||cutClubBusy)");
+    expect(panel).toContain("stagingRewardVoucher.onPreview");
+    expect(panel).toContain("!stagingRewardVoucher?.applied");
+  });
   it("normal POS sale is unchanged; malformed/off vouchers are rejected before opening transaction", () => {
     const api=source("src/app/api/sales/route.ts");
     const core=source("src/lib/cut-club/stagingInvoiceClaim.ts");
