@@ -9,8 +9,9 @@ vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams()
 vi.mock('@/hooks/useSession', () => ({ useSession: () => ({ user: { ActiveBranchID: 1 }, shift: null, refresh: vi.fn() }) }));
 vi.mock('@/components/shared/PageHeader', () => ({ default: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
 vi.mock('@/components/treasury/TreasuryFiltersBar', () => ({
-  default: ({ onFilterChange }: { onFilterChange: (filters: { newDay: string; dateFrom: null; dateTo: null; shiftMoveId: null; userId: null }) => void }) => (
-    <button onClick={() => onFilterChange({ newDay: '2026-12-06', dateFrom: null, dateTo: null, shiftMoveId: null, userId: null })}>Change day</button>
+  default: ({ onFilterChange }: { onFilterChange: (filters: { newDay: string | null; dateFrom: string | null; dateTo: string | null; shiftMoveId: null; userId: null }) => void }) => (
+    <><button onClick={() => onFilterChange({ newDay: '2026-12-06', dateFrom: null, dateTo: null, shiftMoveId: null, userId: null })}>Change day</button>
+    <button onClick={() => onFilterChange({ newDay: null, dateFrom: '2026-12-07', dateTo: '2026-12-01', shiftMoveId: null, userId: null })}>Invalid range</button></>
   ),
 }));
 vi.mock('@/components/treasury/TreasuryKpiCards', () => ({ default: ({ summary }: { summary: TreasurySummary }) => <div>Summary {summary.grandNet}</div> }));
@@ -86,5 +87,35 @@ describe('daily treasury current filter data', () => {
     await screen.findByText('Recovered movement');
     expect(fetchMock.mock.calls.filter(([url]) => url.includes('daily-summary'))).toHaveLength(1);
     expect(calls).toBe(2);
+  });
+
+  it('does not overwrite a manual day selected before the current-day lookup finishes', async () => {
+    const boot = deferred();
+    const fetchMock = vi.fn((url: string) => {
+      if (url === '/api/treasury/current') return boot.promise;
+      return Promise.resolve(url.includes('daily-summary') ? summary(456) : movements('Selected movement'));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<TreasuryDailyView />);
+    fireEvent.click(screen.getByText('Change day'));
+    await screen.findByText('Summary 456');
+    await act(async () => { boot.resolve(currentDay()); });
+    expect(fetchMock.mock.calls.filter(([url]) => url.includes('2026-12-05'))).toHaveLength(0);
+    expect(fetchMock.mock.calls.filter(([url]) => url.includes('daily-summary'))).toHaveLength(1);
+    expect(screen.getByText('Summary 456')).toBeTruthy();
+  });
+
+  it('does not request financial results for a reversed date range', async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === '/api/treasury/current') return currentDay();
+      return url.includes('daily-summary') ? summary(456) : movements('Existing movement');
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<TreasuryDailyView />);
+    await screen.findByText('Summary 456');
+    fireEvent.click(screen.getByText('Invalid range'));
+    expect(screen.getByText('تاريخ البداية يجب أن يسبق تاريخ النهاية أو يساويه.')).toBeTruthy();
+    expect(screen.queryByText('Summary 456')).toBeNull();
+    expect(fetchMock.mock.calls.filter(([url]) => url.includes('dateFrom='))).toHaveLength(0);
   });
 });
