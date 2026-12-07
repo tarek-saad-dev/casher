@@ -14,7 +14,6 @@ import { parseTimeToMinutes } from '@/lib/timeUtils';
 import KpiCard from '@/components/shared/KpiCard';
 import EmployeeHrFormModal from '@/components/hr/EmployeeHrFormModal';
 import BarberPublicProfileDialog from '@/components/hr/BarberPublicProfileDialog';
-import { isBarberJob } from '@/lib/booking/publicBookingBarberPolicy';
 import EmployeeTargetSettingsModal from '@/components/hr/EmployeeTargetSettingsModal';
 import {
   labelDayOffPolicy,
@@ -854,7 +853,7 @@ function EmployeesPanel() {
                             <Pencil className="w-3.5 h-3.5 ml-2" />
                             تعديل الموظف
                           </DropdownMenuItem>
-                          {process.env.NEXT_PUBLIC_PUBLIC_PROFILES_ADMIN_ENABLED === 'true' && emp.isActive && isBarberJob(emp.Job) && (
+                          {process.env.NEXT_PUBLIC_PUBLIC_PROFILES_ADMIN_ENABLED === 'true' && emp.isActive && ['حلاق', 'مساعد', 'barber'].includes(String(emp.Job ?? '').trim().toLowerCase()) && (
                             <DropdownMenuItem onClick={() => setPublicProfileEmployee(emp)}>
                               <Scissors className="w-3.5 h-3.5 ml-2" />
                               الملف العام على الموقع
