@@ -63,8 +63,9 @@ function matchesReview(data: unknown, empId: string, branchId: string, year: num
   return review.empId === Number(empId) && review.branchId === Number(branchId) &&
     review.year === year && review.month === month && typeof review.empName === 'string' &&
     typeof review.branchName === 'string' && typeof review.reviewThroughDate === 'string' &&
-    !!review.summary && ['payrollDays', 'attendanceDays', 'missingPayroll', 'actionableDays'].every(
-      key => typeof review.summary?.[key as keyof typeof review.summary] === 'number',
+    !!review.summary && [review.summary.payrollDays, review.summary.attendanceDays,
+      review.summary.missingPayroll, review.summary.actionableDays].every(
+      count => typeof count === 'number' && Number.isFinite(count),
     ) && Array.isArray(review.days) && review.days.every(row => row &&
       typeof row.workDate === 'string' && row.workDate.startsWith(`${year}-${String(month).padStart(2, '0')}-`) &&
       typeof row.actionable === 'boolean' && typeof row.category === 'string' &&
