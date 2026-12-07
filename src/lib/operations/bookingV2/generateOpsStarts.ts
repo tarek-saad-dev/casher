@@ -43,7 +43,6 @@ export function generateStartsForDay(args: {
 }): GeneratedStart[] {
   const duration = Math.max(1, Math.floor(args.durationMinutes));
   const slotInterval = args.settings?.slotIntervalMinutes ?? 15;
-  const minNotice = args.settings?.minNoticeMinutes ?? 0;
   const { starts } = generateStartsFromFree({
     freeRanges: args.day.freeRanges,
     freeMaskB64: args.day.freeMaskB64,
@@ -51,7 +50,8 @@ export function generateStartsForDay(args: {
     slotIntervalMinutes: slotInterval,
     businessDate: args.day.businessDate,
     nowMs: args.nowMs ?? Date.now(),
-    minNoticeMinutes: minNotice,
+    // Staff can book any future eligible start; public booking applies its own notice.
+    minNoticeMinutes: 0,
   });
 
   return starts.map((s) => {

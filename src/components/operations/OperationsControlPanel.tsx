@@ -1,12 +1,8 @@
 'use client';
 
 import {
-  Plus,
-  Zap,
-  CalendarPlus,
   CalendarClock,
   AlertTriangle,
-  TicketPlus,
   Loader2,
   Globe,
   Building2,
@@ -19,6 +15,7 @@ import { Switch } from '@/components/ui/switch';
 import { DateNavigator } from './DateNavigator';
 import { EnvironmentControls } from './EnvironmentControls';
 import { SalonMusicPanel } from './SalonMusicPanel';
+import { OperationsPrimaryActions } from './OperationsPrimaryActions';
 
 export type OpsBranchScope = 'active' | 'all' | number;
 export type OpsPresenceFilter = 'present' | 'all';
@@ -192,75 +189,22 @@ export function OperationsControlPanel({
 
         <span className={cn(toolbarDivider, 'hidden lg:block')} aria-hidden />
 
-        {/* All actions in one compact scrollable strip */}
+        <OperationsPrimaryActions
+          className="hidden shrink-0 md:flex"
+          onCreateQueue={onCreateQueue}
+          onFindNearestQueue={onFindNearestQueue}
+          onQuickQueue={onQuickQueue}
+          quickQueueLoading={quickQueueLoading}
+          onCreateBooking={onCreateBooking}
+        />
+
+        {/* Secondary controls can scroll without hiding the two primary actions. */}
         <div
           className={cn(
             'flex min-w-0 flex-1 items-center gap-1 overflow-x-auto',
             '[-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
           )}
         >
-          {onQuickQueue && (
-            <Button
-              type="button"
-              onClick={onQuickQueue}
-              disabled={quickQueueLoading}
-              aria-label="عمل دور سريع"
-              aria-busy={quickQueueLoading}
-              title="حلاقة شعر 30 دقيقة مع أقرب حلاق متاح وطباعة فورية"
-              className={cn(
-                toolbarBtn,
-                'border border-accent/45 bg-accent/15 font-bold text-accent-foreground hover:bg-accent/25',
-              )}
-            >
-              {quickQueueLoading ? (
-                <Loader2 className="size-3 shrink-0 animate-spin" />
-              ) : (
-                <TicketPlus className="shrink-0" />
-              )}
-              {quickQueueLoading ? 'جارٍ...' : 'دور سريع'}
-            </Button>
-          )}
-
-          <Button
-            type="button"
-            onClick={onCreateQueue}
-            className={cn(
-              toolbarBtn,
-              'bg-primary font-bold text-primary-foreground hover:bg-primary/90',
-            )}
-          >
-            <Plus className="shrink-0" />
-            إنشاء دور
-          </Button>
-
-          {onFindNearestQueue && (
-            <Button
-              type="button"
-              onClick={onFindNearestQueue}
-              className={cn(
-                toolbarBtn,
-                'border border-success/40 bg-success/15 font-bold text-success hover:bg-success/25',
-              )}
-            >
-              <Zap className="shrink-0" />
-              إيجاد أقرب دور
-            </Button>
-          )}
-
-          <Button
-            type="button"
-            onClick={onCreateBooking}
-            className={cn(
-              toolbarBtn,
-              'border border-primary/35 bg-card font-bold text-foreground hover:bg-surface-muted',
-            )}
-          >
-            <CalendarPlus className="shrink-0" />
-            إنشاء حجز
-          </Button>
-
-          <span className={cn(toolbarDivider, 'mx-0.5')} aria-hidden />
-
           <label
             className={cn(
               'inline-flex h-7 min-h-0 shrink-0 items-center gap-1.5 rounded-md border px-2 text-[11px] font-medium transition-colors',
