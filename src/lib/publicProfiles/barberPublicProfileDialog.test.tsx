@@ -14,16 +14,17 @@ vi.mock('@/components/ui/dialog',()=>({
  DialogDescription:({children}:{children:React.ReactNode})=><p>{children}</p>,
 }));
 const fetchMock=vi.fn();
+const confirmMock=vi.fn();
 const response=(body:object,status=200)=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json'}});
 const branches={ok:true,branches:[{branchId:1,branchName:'Gleem',shortName:null},{branchId:2,branchName:'Camp Caesar',shortName:null}]};
 const profile=(bio:string,revision:number)=>({ok:true,profile:{shortBioAr:bio,specialtyServiceIds:[]},revision,published:false,services:[]});
 const select=()=>screen.getByRole('combobox',{name:'الفرع'}) as HTMLSelectElement;
 const employee={EmpID:11,EmpName:'Fixture Barber'};
-beforeEach(()=>{fetchMock.mockReset();vi.stubGlobal('fetch',fetchMock);});
+beforeEach(()=>{fetchMock.mockReset();confirmMock.mockReset();vi.stubGlobal('fetch',fetchMock);vi.stubGlobal('confirm',confirmMock);});
 afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();});
 describe('HR public profile branch isolation (simulated DOM)',()=>{
  it('loads only the selected branch, preserves edits if switch is declined, and resets editor on confirmed switch',async()=>{
-  const confirm=vi.spyOn(window,'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+  const confirm=confirmMock.mockReturnValueOnce(false).mockReturnValueOnce(true);
   fetchMock.mockResolvedValueOnce(response(branches))
    .mockResolvedValueOnce(response(profile('Gleem fixture',2)))
    .mockResolvedValueOnce(response(profile('Camp Caesar fixture',5)))
@@ -49,7 +50,7 @@ describe('HR public profile branch isolation (simulated DOM)',()=>{
   expect(JSON.parse(String((fetchMock.mock.calls[3][1] as RequestInit).body))).toMatchObject({action:'draft',expectedRevision:5,profile:{shortBioAr:'New branch copy'}});
  });
  it('aborts the old branch load and ignores its late response',async()=>{
-  vi.spyOn(window,'confirm').mockReturnValue(true);
+  confirmMock.mockReturnValue(true);
   let resolveOld!:(v:Response)=>void;
   const old=new Promise<Response>(resolve=>{resolveOld=resolve;});
   fetchMock.mockResolvedValueOnce(response(branches)).mockReturnValueOnce(old)
