@@ -2,6 +2,7 @@
 import Module from 'node:module';
 import sql from 'mssql';
 import assert from 'node:assert/strict';
+import { DISPOSABLE_GROWTH_LOCATION_SQL } from './fixtures/disposable-growth-location';
 import { bookingMarketingAttributionMigration as migration } from './migrations/039-booking-marketing-attribution';
 import { isBookingMarketingSchemaReady } from '../../src/lib/booking/bookingMarketingSchema';
 import { insertBookingHead } from '../../src/lib/booking/insertBookingHead';
@@ -49,7 +50,7 @@ async function main() {
         PlanFingerprint NVARCHAR(128) NULL, IdempotencyRequestID BIGINT NULL,
         ConvertedInvID INT NULL, ConvertedInvType NVARCHAR(20) NULL
       );
-      CREATE TABLE dbo.Location(TenantId UNIQUEIDENTIFIER NOT NULL, LegacyBranchId INT NOT NULL, Status NVARCHAR(20) NOT NULL DEFAULT N'active', UNIQUE(TenantId,LegacyBranchId));
+      ${DISPOSABLE_GROWTH_LOCATION_SQL}
       INSERT dbo.Location (TenantId,LegacyBranchId) VALUES ('11111111-1111-4111-8111-111111111111',1),('22222222-2222-4222-8222-222222222222',2);
     `);
     const write = async (tx: sql.Transaction, code:string, value:string|null) => {
@@ -143,7 +144,9 @@ async function main() {
       await assert.rejects(()=>monthly(foreign,1),/Growth branch ownership unavailable/);
       await assert.rejects(()=>monthly(owner,2),/Growth branch ownership unavailable/);
       await assert.rejects(()=>scoped(BOOKING_GROWTH_SQL,foreign,1),/Growth branch ownership unavailable/);
+      await assert.rejects(()=>scoped(BOOKING_GROWTH_SQL,owner,2),/Growth branch ownership unavailable/);
       assert.equal((await monthly(foreign,2)).totals.bookings,0);
+      assert.equal(summarizeBookingGrowth(await scoped(BOOKING_GROWTH_SQL,foreign,2)).totals.bookings,0);
       assert.equal((await monthly(owner,1,'2026-11-01','2026-12-01')).totals.bookings,0);
       assert.doesNotMatch(JSON.stringify(actual),/landingPath|capturedAt|firstTouch|lastTouch|ClientID|BookingCode|ATTRIBUTED|LEGACY/);
       console.log('PASS: actual committed booking writer to monthly and operational Growth reports; rollback/duplicate excluded, legacy unattributed, branch/month isolation, no row-level payload');

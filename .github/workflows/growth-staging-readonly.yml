@@ -8,6 +8,7 @@ on:
       - 'src/app/api/admin/growth/**'
       - 'scripts/drvo/growth-readonly-staging-smoke.ts'
       - 'scripts/drvo/growth-marketing-disposable-sql.ts'
+      - 'scripts/drvo/fixtures/disposable-growth-location.ts'
       - 'src/app/admin/growth/**'
       - '.github/workflows/growth-staging-readonly.yml'
 permissions:

@@ -2,6 +2,7 @@
 import Module from 'node:module';
 import sql from 'mssql';
 import assert from 'node:assert/strict';
+import { DISPOSABLE_GROWTH_LOCATION_SQL } from './fixtures/disposable-growth-location';
 
 async function main(){
  if(process.env.CI!=='true'||process.env.GROWTH_MARKETING_DISPOSABLE_SQL!=='1'||
@@ -32,7 +33,7 @@ async function main(){
   const identity=(await db.request().query('SELECT DB_NAME() AS db,SUSER_SNAME() AS login')).recordset[0];
   assert.equal(identity.db,name);assert.equal(identity.login,'sa');
   await db.request().batch(`
-   CREATE TABLE dbo.Location(TenantId UNIQUEIDENTIFIER NOT NULL,LegacyBranchId INT NOT NULL,Status NVARCHAR(20) NOT NULL DEFAULT N'active', UNIQUE(TenantId,LegacyBranchId));
+   ${DISPOSABLE_GROWTH_LOCATION_SQL}
    CREATE TABLE dbo.Bookings(BranchID INT NOT NULL,BookingDate DATE NOT NULL,Source NVARCHAR(40),Status NVARCHAR(40),ConvertedInvID INT,ConvertedInvType NVARCHAR(20));
   `);
   const ctx={pool:db,database:name,appCommitSha:null};
