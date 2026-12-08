@@ -5,6 +5,7 @@ import { getPool, sql } from '@/lib/db';
 import { appointmentWindow, parseGrowthWindow, summarizeBookingGrowth, type GrowthRow } from '@/lib/growth/bookingGrowth';
 
 import { BOOKING_GROWTH_SQL } from '@/lib/growth/bookingGrowthSql';
+import { previousAppointmentMonth, MARKETING_SCHEMA_READY_SQL, MONTHLY_MARKETING_SQL, summarizeMonthlyMarketing } from '@/lib/growth/monthlyMarketingGrowth';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -28,14 +29,36 @@ export async function GET(req: NextRequest) {
     const days = parseGrowthWindow(params.get('days'));
     if (!days) return reply({ ok: false, code: 'INVALID_WINDOW' }, 400);
     const period = appointmentWindow(days, new Date(), branch.timeZone);
-    const result = await (await getPool()).request()
+    const pool = await getPool();
+    const result = await pool.request()
       .input('tenant', sql.UniqueIdentifier, auth.tenantId)
       .input('branch', sql.Int, branch.branchId)
       .input('from', sql.Date, period.from)
       .input('end', sql.Date, period.endExclusive)
       .query(BOOKING_GROWTH_SQL);
     const summary = summarizeBookingGrowth(result.recordset as GrowthRow[]);
-    return reply({ ok: true, branch: { id: branch.branchId, code: branch.branchCode, name: branch.branchName }, period, ...summary,
+    // Optional reporting cannot break the operational report. No column read if off
+    // or not installed, and no synthetic zero in either unavailable state.
+    const month = previousAppointmentMonth(new Date(), branch.timeZone);
+    let marketing: object = { status: 'disabled', period: month };
+    if (process.env.GROWTH_MARKETING_REPORT_ENABLED === 'true') {
+      marketing = { status: 'unavailable', period: month };
+      try {
+        const ready = await pool.request().query(MARKETING_SCHEMA_READY_SQL);
+        if (Number(ready.recordset[0]?.ok) === 1) {
+          const monthly = await pool.request()
+            .input('tenant', sql.UniqueIdentifier, auth.tenantId)
+            .input('branch', sql.Int, branch.branchId)
+            .input('from', sql.Date, month.from)
+            .input('end', sql.Date, month.endExclusive)
+            .query(MONTHLY_MARKETING_SQL);
+          marketing = { status: 'available', period: month, ...summarizeMonthlyMarketing(monthly.recordset) };
+        }
+      } catch {
+        // No raw metadata, error text or false empty result.
+      }
+    }
+    return reply({ ok: true, marketing, branch: { id: branch.branchId, code: branch.branchCode, name: branch.branchName }, period, ...summary,
       generatedAt: new Date().toISOString(),
       externalSources: { searchConsole: 'not_connected', ga4: 'not_connected', bing: 'not_connected', businessProfile: 'not_connected' },
     });
