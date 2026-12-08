@@ -8,6 +8,7 @@ import sql from 'mssql';
 import { readStaffEpoch, advanceStaffEpochInTransaction } from '../../src/lib/auth/staffEpochRepository';
 import { decideStaffEpoch, staffEpochForRenewal } from '../../src/lib/auth/staffSessionEpoch';
 import { readStagingLoginSnapshot, staffEpochProof } from '../../src/lib/auth/staffEpochStaging';
+import { recordProvisionedOwnerInTransaction, readRecordedOwner } from '../../src/lib/auth/staffOwnerIdentity';
 
 const env = process.env;
 const saPassword = env.STAFF_EPOCH_FIXTURE_SA_PASSWORD;
@@ -60,6 +61,16 @@ async function run() {
         (43,N'fixture-inactive',1,N'Inactive',N'user',N'fixture-inactive',1),
         (44,N'fixture-max',0,N'Max',N'admin',N'fixture-max',1);
     `);
+    await seed.request().query(`
+      CREATE TABLE dbo.Tenant(TenantId uniqueidentifier NOT NULL PRIMARY KEY,Status nvarchar(20) NOT NULL);
+      CREATE TABLE dbo.TenantMembership(MembershipId uniqueidentifier NOT NULL PRIMARY KEY,TenantId uniqueidentifier NOT NULL,LegacyUserId int NOT NULL,UNIQUE(TenantId,LegacyUserId));
+      INSERT dbo.Tenant VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',N'active'),('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',N'active');
+      INSERT dbo.TenantMembership VALUES
+        ('aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',41),
+        ('bbbbbbbb-1111-4111-8111-bbbbbbbbbbbb','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',42),
+        ('aaaaaaaa-2222-4222-8222-aaaaaaaaaaaa','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',44);
+    `);
+    await seed.request().query(readFileSync('docs/drvo/owner-recovery/owner-identity.proposal.sql','utf8'));
     // Apply the exact unregistered draft schema only to this fresh container.
     await seed.request().query(readFileSync('docs/drvo/owner-recovery/staff-credential-epoch.proposal.sql','utf8'));
     await seed.request().query('INSERT dbo.StaffCredentialEpoch (UserID,CredentialEpoch) VALUES (44,2147483647)');
@@ -92,6 +103,26 @@ async function run() {
         finished=true;
       } finally { if(!finished)await tx.rollback().catch(()=>{}); }
     };
+    const a={tenantId:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',membershipId:'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa',userId:41};
+    const b={tenantId:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',membershipId:'bbbbbbbb-1111-4111-8111-bbbbbbbbbbbb',userId:42};
+    const admin={tenantId:a.tenantId,membershipId:'aaaaaaaa-2222-4222-8222-aaaaaaaaaaaa',userId:44};
+    assert.deepEqual(await readRecordedOwner(pool,a),{kind:'not_eligible'});
+    await transaction(tx=>recordProvisionedOwnerInTransaction(tx,a),false);
+    assert.deepEqual(await readRecordedOwner(pool,a),{kind:'not_eligible'});
+    await transaction(tx=>recordProvisionedOwnerInTransaction(tx,a),true);
+    await transaction(tx=>recordProvisionedOwnerInTransaction(tx,b),true);
+    assert.deepEqual(await readRecordedOwner(pool,a),{kind:'recorded_owner',identity:a});
+    assert.deepEqual(await readRecordedOwner(pool,b),{kind:'recorded_owner',identity:b});
+    assert.deepEqual(await readRecordedOwner(pool,admin),{kind:'not_eligible'});
+    assert.deepEqual(await readRecordedOwner(pool,{...a,tenantId:b.tenantId}),{kind:'not_eligible'});
+    await assert.rejects(transaction(tx=>recordProvisionedOwnerInTransaction(tx,admin),true));
+    await transaction(async tx=>{
+      await tx.request().query("INSERT dbo.TenantMembership VALUES ('bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',41)");
+      // Read via this transaction so the second membership is visible before rollback.
+      assert.deepEqual(await readRecordedOwner(tx as unknown as sql.ConnectionPool,a),{kind:'not_eligible'});
+    },false);
+    assert.deepEqual(await readRecordedOwner(pool,a),{kind:'recorded_owner',identity:a});
+    console.log('PASS real SQL owner provenance: rollback, tenant isolation, admin denial and ambiguous membership denial');
     const write=async(tx:sql.Transaction,value:string)=>{
       await tx.request().input('userId',41).input('password',value).query('UPDATE dbo.TblUser SET Password=@password WHERE UserID=@userId');
     };
