@@ -7,6 +7,8 @@ on:
       - 'src/lib/growth/**'
       - 'src/app/api/admin/growth/**'
       - 'scripts/drvo/growth-readonly-staging-smoke.ts'
+      - 'scripts/drvo/growth-marketing-disposable-sql.ts'
+      - 'src/app/admin/growth/**'
       - '.github/workflows/growth-staging-readonly.yml'
 permissions:
   contents: read
@@ -65,3 +67,39 @@ jobs:
           nc -z 127.0.0.1 14330
           unset DRVO_STAGING_SSH_KEY
           npx --no-install tsx scripts/drvo/growth-readonly-staging-smoke.ts
+
+  marketing-disposable:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'codex/issue-457-growth'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        ports:
+          - 1433:1433
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: "Disposable-Growth-Marketing-CI!2026"
+    env:
+      CI: "true"
+      GROWTH_MARKETING_DISPOSABLE_SQL: "1"
+      GROWTH_MARKETING_TEST_PASSWORD: "Disposable-Growth-Marketing-CI!2026"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Refuse ambient business database configuration
+        run: |
+          set -euo pipefail
+          for f in .env .env.local .env.production .env.production.local; do test ! -e "$f"; done
+          test -z "${DB_SERVER:-}${DB_DATABASE:-}${DB_NAME:-}${CLOUD_DB_SERVER:-}${CLOUD_DB_NAME:-}${LOCAL_DB_NAME:-}${LOCAL_DB_SERVER:-}"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Explicit Growth regression tests
+        run: npx --no-install vitest run src/lib/growth
+      - name: Monthly attribution SQL on disposable synthetic fixture only
+        run: npx --no-install tsx scripts/drvo/growth-marketing-disposable-sql.ts
