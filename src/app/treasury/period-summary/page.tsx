@@ -8,6 +8,8 @@ import {
   ArrowRightLeft, List, Smartphone,
 } from 'lucide-react';
 import PageHeader from '@/components/shared/PageHeader';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { TREASURY_INCOME_LABELS, type TreasuryIncomeKind } from '@/lib/treasury/incomeBreakdown';
 import PastDateIncomeModal  from '@/components/treasury/PastDateIncomeModal';
 import PastDateExpenseModal from '@/components/treasury/PastDateExpenseModal';
 import PastDateTransferModal from '@/components/treasury/PastDateTransferModal';
@@ -78,11 +80,12 @@ interface KpiCardProps {
   bgClass: string;
   borderClass: string;
   isCount?: boolean;
+  onClick?: () => void;
 }
 
-function KpiCard({ label, value, icon, colorClass, bgClass, borderClass, isCount }: KpiCardProps) {
+function KpiCard({ label, value, icon, colorClass, bgClass, borderClass, isCount, onClick }: KpiCardProps) {
   return (
-    <div className={`rounded-xl border p-4 ${bgClass} ${borderClass}`}>
+    <div className={`relative rounded-xl border p-4 ${bgClass} ${borderClass} ${onClick ? 'hover:border-success/60 focus-within:ring-2 focus-within:ring-success/50' : ''}`}>
       <div className="flex items-center gap-2 mb-2">
         <div className={`p-1.5 rounded-lg ${bgClass}`}>{icon}</div>
         <p className="text-xs text-muted-foreground">{label}</p>
@@ -90,6 +93,12 @@ function KpiCard({ label, value, icon, colorClass, bgClass, borderClass, isCount
       <p className={`text-lg font-bold ${colorClass}`}>
         {isCount ? value : (typeof value === 'number' ? fmt(value) : value)}
       </p>
+      {onClick && (
+        <>
+          <p className="mt-1 text-xs font-medium text-success">عرض تفاصيل الإيرادات ←</p>
+          <button type="button" className="absolute inset-0 w-full rounded-xl cursor-pointer focus-visible:outline-none" onClick={onClick} aria-label="عرض تفاصيل الإيرادات" aria-haspopup="dialog" />
+        </>
+      )}
     </div>
   );
 }
@@ -110,6 +119,7 @@ export default function TreasuryPeriodSummaryPage() {
   const [data, setData]       = useState<TreasuryPeriodSummaryResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError]     = useState<string | null>(null);
+  const [showIncomeBreakdown, setShowIncomeBreakdown] = useState(false);
 
   const [dateFrom, setDateFrom]   = useState(() => closingDate ?? monthStartISO());
   const [dateTo, setDateTo]       = useState(() => closingDate ?? todayISO());
@@ -149,6 +159,7 @@ export default function TreasuryPeriodSummaryPage() {
   }, []);
 
   const load = useCallback(async (from: string, to: string, uid: string) => {
+    setShowIncomeBreakdown(false);
     setLoading(true);
     setError(null);
     try {
@@ -418,6 +429,7 @@ export default function TreasuryPeriodSummaryPage() {
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
               <KpiCard
                 label="إجمالي الإيرادات"
+                onClick={!loading && !error && data.summary.incomeBreakdown ? () => setShowIncomeBreakdown(true) : undefined}
                 value={data.summary.totalIncome}
                 icon={<TrendingUp className="h-4 w-4 text-success" />}
                 colorClass="text-success"
@@ -713,6 +725,30 @@ export default function TreasuryPeriodSummaryPage() {
         )}
 
       </div>
+
+      {data?.summary.incomeBreakdown && !loading && !error && (
+        <Dialog open={showIncomeBreakdown} onOpenChange={setShowIncomeBreakdown}>
+          <DialogContent dir="rtl" className="sm:max-w-md">
+            <DialogHeader className="pe-8">
+              <DialogTitle>تفاصيل إجمالي الإيرادات</DialogTitle>
+              <DialogDescription>مصادر المبالغ الواردة ضمن نفس الفترة والفلتر المستخدمين في ملخص الخزنة.</DialogDescription>
+            </DialogHeader>
+            <div className="rounded-xl bg-success-soft p-4">
+              <p className="text-xs text-muted-foreground">إجمالي الوارد</p>
+              <p className="text-xl font-bold text-success tabular-nums">{fmt(data.summary.totalIncome)}</p>
+            </div>
+            <dl className="divide-y divide-border">
+              {(Object.keys(TREASURY_INCOME_LABELS) as TreasuryIncomeKind[]).map(kind => (
+                <div key={kind} className="flex flex-wrap items-center justify-between gap-2 py-3">
+                  <dt>{TREASURY_INCOME_LABELS[kind]}</dt>
+                  <dd className="font-semibold tabular-nums">{fmt(data.summary.incomeBreakdown![kind])}</dd>
+                </div>
+              ))}
+            </dl>
+            <p className="text-xs text-muted-foreground leading-relaxed">الفواتير المختلطة أو غير محددة المصدر تظهر منفصلة؛ ولا تدخل الترحيلات الدفترية التي لم تُسجل في الخزنة ضمن الإجمالي. هذا تفصيل للوارد وليس للأرباح.</p>
+          </DialogContent>
+        </Dialog>
+      )}
 
       {/* ── Action Modals ──────────────────────────────────────────────── */}
       {activeModal === 'income' && (
