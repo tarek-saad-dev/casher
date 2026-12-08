@@ -81,6 +81,7 @@ export async function requireCutClubZeroPayment(
 ): Promise<number> {
   if (process.env.CUT_CLUB_STAGING_ZERO_PAYMENT_ENABLED !== "true" ||
       tenantId.toLowerCase() !== CUT_CLUB_CASHER_BOOT_TENANT ||
+      branchId===2 ||
       !isCutClubCashierBranchApproved({trustedTenantId:tenantId,trustedBranchId:branchId,
         allowlistJson:process.env.CUT_CLUB_STAGING_APPROVED_BRANCHES_JSON ?? ""}))
     throw Error("CUT_CLUB_ZERO_PAYMENT_NOT_READY");
@@ -94,11 +95,21 @@ export async function requireCutClubZeroPayment(
   const r=await new sql.Request(tx).input("tenant",sql.UniqueIdentifier,tenantId)
     .input("id",sql.Int,id).input("label",sql.NVarChar(50),CUT_CLUB_ZERO_PAYMENT_LABEL)
     .input("hash",sql.VarChar(64),approvedHash.toUpperCase())
+    .input("branch",sql.Int,branchId)
     .query<{ok:number}>(`
       SELECT CASE WHEN EXISTS (
         SELECT 1 FROM dbo.TblPaymentMethods WITH (HOLDLOCK)
         WHERE TenantId=@tenant AND PaymentID=@id AND PaymentMethod=@label
-      ) AND EXISTS (
+      ) AND (SELECT COUNT(*) FROM dbo.TblPaymentMethods WITH (HOLDLOCK)
+        WHERE TenantId=@tenant AND PaymentMethod=@label)=1
+      AND EXISTS(SELECT 1 FROM dbo.Location WITH (HOLDLOCK)
+        WHERE TenantId=@tenant AND LegacyBranchId=@branch AND Status=N'active')
+      AND (SELECT COUNT(*) FROM dbo.TblSettingValues WITH (HOLDLOCK)
+        WHERE Name=N'SplitClearingMethodID')=1
+      AND EXISTS(SELECT 1 FROM dbo.TblSettingValues WITH (HOLDLOCK)
+        WHERE Name=N'SplitClearingMethodID' AND TRY_CONVERT(int,Value)>0
+          AND TRY_CONVERT(int,Value)<>@id)
+      AND EXISTS (
         SELECT 1 FROM sys.triggers WHERE object_id=OBJECT_ID(N'dbo.InsCashMoveSales')
           AND parent_id=OBJECT_ID(N'dbo.TblinvServHead') AND is_disabled=0
           AND OBJECT_DEFINITION(object_id) LIKE N'%CUT_CLUB_ZERO_PAYMENT_STAGING_GUARD%'
@@ -319,10 +330,12 @@ export async function stageVoucherOnNewSale(tx: sql.Transaction, input: Readonly
       !voucherFormat(input.voucherCode)) throw Error("CUT_CLUB_CLAIM_BAD_INPUT");
 
   // Never allow active PH1GTEST (branch 2), demo tenants or user-provided scope.
-  if (!isCutClubCashierBranchApproved({
+  if (input.trustedBranchId===2 ||
+      input.trustedTenantId.toLowerCase()!==CUT_CLUB_CASHER_BOOT_TENANT ||
+      !isCutClubCashierBranchApproved({
     trustedTenantId: input.trustedTenantId,
     trustedBranchId: input.trustedBranchId,
-    allowlistJson: process.env.CUT_CLUB_STAGING_APPROVED_BRANCHES_JSON,
+    allowlistJson: process.env.CUT_CLUB_STAGING_APPROVED_BRANCHES_JSON ?? "",
   })) throw Error("CUT_CLUB_STAGING_BRANCH_NOT_APPROVED");
   await requireStagingWrites(tx);
 

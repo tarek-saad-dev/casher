@@ -28,6 +28,7 @@ on:
       - 'docs/cut-club/sql/cashier-invoice-claim-staging-only.sql'
       - 'docs/cut-club/sql/zero-payment-trigger-staging-reviewed.sql'
       - 'docs/cut-club/sql/staging-readiness-report.sql'
+      - 'scripts/cut-club/staging-readiness.cjs'
       - '.github/workflows/cut-club-pos-claim-real-sql.yml'
 permissions:
   contents: read

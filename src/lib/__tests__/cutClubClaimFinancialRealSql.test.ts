@@ -180,6 +180,13 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
     expect(sets.flat().find(row=>'Result' in row)).toEqual({Result:'READ_ONLY_REPORT_COMPLETE'});
     expect(JSON.stringify(sets)).not.toContain(voucher);
     expect(await snapshot()).toEqual(before);
+    // The operator wrapper consumes the same result, distinguishes report
+    // completion from release admission and never prints raw driver errors.
+    const {summarizeReadiness}=await import('../../../scripts/cut-club/staging-readiness.cjs');
+    const summary=summarizeReadiness(sets);
+    expect(summary.status).toBe('BLOCKED');
+    expect(summary.blockers).toContain('REWARD_MAPPING_16');
+    expect(summary.blockers).toContain('LOYALTY_PROCEDURE_HASH');
     // Wrong database on the same disposable host, with the same login.
     // No connection to the live database or credential is used.
     const master=await new sql.ConnectionPool({
@@ -200,6 +207,17 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
       await expect(requireCutClubZeroPayment(pool,tenant,1)).rejects.toThrow();
     }finally{process.env.CUT_CLUB_STAGING_ZERO_TRIGGER_SHA256=originalHash;}
     await expect(requireCutClubZeroPayment(pool,tenant,2)).rejects.toThrow();
+    const approved=process.env.CUT_CLUB_STAGING_APPROVED_BRANCHES_JSON!;
+    process.env.CUT_CLUB_STAGING_APPROVED_BRANCHES_JSON=JSON.stringify([tenant+':1',tenant+':2',tenant+':3']);
+    try{
+      await expect(requireCutClubZeroPayment(pool,tenant,2)).rejects.toThrow();
+      await expect(requireCutClubZeroPayment(pool,tenant,3)).rejects.toThrow();
+    }finally{process.env.CUT_CLUB_STAGING_APPROVED_BRANCHES_JSON=approved;}
+    const invalid=new sql.Transaction(pool);await invalid.begin();
+    try{
+      await new sql.Request(invalid).query("UPDATE dbo.TblSettingValues SET Value=701 WHERE Name=N'SplitClearingMethodID'");
+      await expect(requireCutClubZeroPayment(invalid,tenant,1)).rejects.toThrow();
+    }finally{await invalid.rollback();}
     await expect(requireCutClubZeroPayment(pool,'00000000-0000-4000-8000-000000000001',1)).rejects.toThrow();
     for(const id of ['702','703','999','0','701.0']){
       process.env.CUT_CLUB_STAGING_ZERO_PAYMENT_METHOD_ID=id;

@@ -41,3 +41,23 @@ Required next: actual authenticated POS quote/create/replay/reverse smoke,
 ordinary sale + December regression, check every ledger and treasury registry,
 payment/edit entrypoint review, browser tests. Commission policy is not assumed.
 Production requires a separate approved release, restore and offsite recovery proof.
+
+## Non-interactive staging preflight (existing private tunnel)
+
+The operator wrapper uses the same reviewed SQL report; it does not use the
+app's fallback database config or load .env files. It accepts only the existing
+loopback staging tunnel (127.0.0.1:14330) and the existing injected
+DRVO_STAGING_DB_PASSWORD. The runner must already be authorized and isolated.
+No manual SQL login or password on the command line:
+
+```bash
+CUT_CLUB_STAGING_READINESS=true node scripts/cut-club/staging-readiness.cjs
+```
+
+Exit 0 = metadata ready for review, not permission to write or deploy.
+Exit 2 = missing prerequisites or blocked metadata; exit 1 = report failed.
+Pre-patch missing method/marker is an expected blocker, never auto-patched.
+The wrapper emits only the report's non-customer metadata and named blockers.
+It never invokes a migration, opens a public tunnel, or changes feature flags.
+The existing CI tests execute the underlying report against disposable SQL,
+not the private staging tunnel. Production remains outside this procedure.
