@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getPool, sql } from '@/lib/db';
+import { buildTreasuryIncomeBreakdown } from '@/lib/treasury/incomeBreakdown';
 import { isActiveBranchContext, requireActiveBranchContext } from '@/lib/branch';
 
 /**
@@ -75,15 +76,39 @@ export async function GET(request: NextRequest) {
         cm.PaymentMethodID,
         SUM(CASE WHEN cm.inOut = N'in'  THEN cm.GrandTolal ELSE 0 END) AS Inflow,
         SUM(CASE WHEN cm.inOut = N'out' THEN cm.GrandTolal ELSE 0 END) AS Outflow,
-        COUNT(cm.ID)                                                    AS TxCount
+        COUNT(cm.ID) AS TxCount,
+        cm.invType AS InvoiceType,
+        cat.CatName AS CategoryName,
+        cm.IsEmployeePayrollIncome AS PayrollIncome,
+        employeeMap.TxnKind AS EmployeeTxnKind,
+        sale.LineCount,
+        sale.AssignedLines
       FROM dbo.TblCashMove cm
       LEFT JOIN dbo.TblShiftMove sm ON cm.ShiftMoveID = sm.ID
+      LEFT JOIN dbo.TblExpINCat cat ON cat.ExpINID = cm.ExpINID
+      OUTER APPLY (
+        SELECT TOP (1) m.TxnKind
+        FROM dbo.TblExpCatEmpMap m
+        WHERE cm.inOut = N'in' AND m.ExpINID = cm.ExpINID AND m.IsActive = 1
+        ORDER BY m.ID DESC
+      ) employeeMap
+      OUTER APPLY (
+        SELECT COUNT(*) AS LineCount,
+               SUM(CASE WHEN d.EmpID > 0 AND d.ProID IS NOT NULL THEN 1 ELSE 0 END) AS AssignedLines
+        FROM dbo.TblinvServHead h
+        INNER JOIN dbo.TblinvServDetail d ON d.invID = h.invID AND d.invType = h.invType
+        WHERE cm.inOut = N'in' AND cm.invType IN (N'مبيعات', N'مبيعات بالكارت')
+          AND h.BranchID = @branchId AND h.invID = cm.invID AND h.invType = cm.invType
+      ) sale
       WHERE ${whereClause}
-      GROUP BY CONVERT(date, cm.invDate), cm.PaymentMethodID
+      GROUP BY CONVERT(date, cm.invDate), cm.PaymentMethodID, cm.invType,
+               cat.CatName, cm.IsEmployeePayrollIncome, employeeMap.TxnKind,
+               sale.LineCount, sale.AssignedLines
       ORDER BY DayDate ASC, cm.PaymentMethodID ASC
     `;
 
     const rawResult = await req2.query(rawQuery);
+    const incomeBreakdown = buildTreasuryIncomeBreakdown(rawResult.recordset);
 
     // ── 4. Load TblNewDay status for the range ─────────────────────────────
     const dayStatusResult = await db.request()
@@ -341,6 +366,7 @@ export async function GET(request: NextRequest) {
       paymentMethods,
       summary: {
         totalIncome,
+        incomeBreakdown,
         totalExpense,
         netTotal: totalIncome - totalExpense,
         totalByPaymentMethod,
