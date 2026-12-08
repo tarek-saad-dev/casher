@@ -450,6 +450,21 @@ This is not actual browser transport or real staff authentication;
 exact-head CI, browser acceptance and production query-plan review remain
 required. Secure coin redemption is not implemented by this phase.
 
+## Phase 30A: review-only signals inside program analytics
+Exact cd4a699 CI passed (11 builder/UI, 8 analytics route, 9 response
+contract; main regression 1084 passed, 9 skipped) and disposable SQL
+passed (9 referral, 13 December). Reuse the guarded SELECT-only cohort
+reader and add an admin-only route gated by draft/analytics/review flags.
+Review requires explicit bounded thresholds, stored business month,
+UTC day labels, private no-store responses and session-owned tenant.
+Add an on-demand panel within the selected analytics report, verify
+signals against the exact thresholds and cancel stale reads. No names,
+phone numbers, automatic sanctions, financial changes, dependency,
+migration or polling. Route/contract tests and existing disposable SQL
+scenario cover actual review reads with staff auth mocked. Browser
+acceptance, real staff auth, query plan and exact-head tests remain
+required. Secure coin redemption remains outstanding.
+
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;
    preserve released 023/024/031 bytes. Use additive tenant-scoped versioned

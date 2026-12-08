@@ -39,6 +39,8 @@ import {readDisposableReferralProgramAnalytics} from '@/lib/referrals/programAna
 import {GET as getProgramAnalytics} from '@/app/api/admin/cut-club/referrals/programs/analytics/route';
 import {parseProgramAnalyticsResponse} from '@/lib/referrals/programAnalyticsContract';
 import {readDisposableReferralReview} from '@/lib/referrals/programReviewFixture';
+import {GET as getProgramReview} from '@/app/api/admin/cut-club/referrals/programs/review/route';
+import {parseReferralReviewResponse} from '@/lib/referrals/programReviewContract';
 import {readDisposableUnifiedRewards} from '@/lib/referrals/programUnifiedRewardsFixture';
 import {startCutClubOtp,verifyCutClubOtp,logoutCutClubSession} from '@/lib/cut-club/memberOtp';
 import {GET as getDynamicRewards,POST as postDynamicRewards,OPTIONS as optionsDynamicRewards} from '@/app/api/public/cut-club/referrals/rewards/route';
@@ -292,6 +294,17 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    expect(await review({monthKey:'2027-01'})).toMatchObject({reviewedReferrers:0,flagged:[]});
    await expect(review({tenantId:foreign})).rejects.toMatchObject({code:'REVIEW_PROGRAM_NOT_FOUND'});
    expect(await review({thresholds:{...reviewInput.thresholds,dailyBurstClaims:4}})).toMatchObject({reviewedReferrers:1,flagged:[]});
+   vi.stubEnv('REFERRAL_PROGRAM_REVIEW_ENABLED','true');
+   const reviewReq=new NextRequest('http://localhost/api/admin/cut-club/referrals/programs/review?'+new URLSearchParams({
+     programId:saved.programId,month:'2026-12',minimumClaims:'2',reversalRateBps:'4000',dailyBurstClaims:'3'}));
+   adminAuth.requireAdmin.mockResolvedValue({tenantId:tenant,userId:7});
+   const reviewRes=await getProgramReview(reviewReq);expect(reviewRes.status).toBe(200);
+   expect(parseReferralReviewResponse(await reviewRes.json(),saved.programId,'2026-12',reviewInput.thresholds)).toEqual(await review());
+   adminAuth.requireAdmin.mockResolvedValue({tenantId:foreign,userId:7});
+   expect((await getProgramReview(reviewReq)).status).toBe(404);
+   vi.stubEnv('REFERRAL_PROGRAM_REVIEW_ENABLED','false');
+   adminAuth.requireAdmin.mockResolvedValue({tenantId:tenant,userId:7});
+   expect((await getProgramReview(reviewReq)).status).toBe(503);
    expect(await challenge({asOfUtc:'2026-12-31T22:00:00Z'})).toMatchObject({monthKey:'2027-01',qualifyingCount:0,grossAwarded:0});
    expect(await row('SELECT COUNT(*) n FROM dbo.TblReferralDiscountVoucher WHERE ReferrerClientID=210')).toEqual({n:0});
    // The earned 75 EGP above is the sole credit source, not a cached balance.

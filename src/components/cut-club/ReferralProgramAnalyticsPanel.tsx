@@ -2,6 +2,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
+import ReferralProgramReviewPanel from './ReferralProgramReviewPanel';
 import {parseProgramAnalyticsResponse,type ProgramAnalyticsReport} from '@/lib/referrals/programAnalyticsContract';
 const fmt=new Intl.NumberFormat('ar-EG');
 export default function ReferralProgramAnalyticsPanel({programId}:{programId:string}){
@@ -40,6 +41,7 @@ export default function ReferralProgramAnalyticsPanel({programId}:{programId:str
    {report.groups.length===0?<p>لا توجد إحالات مسجلة في هذه الفترة.</p>:<div className="overflow-x-auto"><table className="w-full min-w-[30rem] text-sm text-right"><thead><tr>{['الإصدار','الإحالات','أصحاب الأكواد','المكافآت المصدرة'].map(h=><th key={h} scope="col" className="p-2">{h}</th>)}</tr></thead><tbody>
    {report.groups.map(g=><tr key={g.version+':'+g.unit} className="border-t"><td className="p-2">{fmt.format(g.version)}</td><td className="p-2">{fmt.format(g.grossClaims)}</td><td className="p-2">{fmt.format(g.distinctReferrers)}</td><td className="p-2">{g.unit==='CREDIT_MINOR'?fmt.format(g.grossRewardMinor!/100)+' ج.م ترويجي':g.unit==='COINS'?fmt.format(g.grossCoins!)+' CUT Coins':fmt.format(g.voucherAllocations!)+' قسيمة'}</td></tr>)}
    </tbody></table></div>}
+   <ReferralProgramReviewPanel key={programId+':'+report.monthKey} programId={programId} monthKey={report.monthKey}/>
   </>}
  </section>;
 }
