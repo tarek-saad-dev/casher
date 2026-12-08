@@ -56,6 +56,39 @@ describe('public profile editor interaction (simulated DOM, no server)',()=>{
   expect(command(1)).toMatchObject({action:'draft',expectedRevision:4});
   expect(button('اعتماد للنشر').disabled).toBe(true);
  });
+ it('rejects incomplete coordinates and invalid overnight hours without sending a write',async()=>{
+  fetchMock.mockResolvedValueOnce(ok(initial())).mockResolvedValueOnce(ok({ok:true,revision:1,published:false}));
+  render(<PublicProfileEditor branchId={1}/>);
+  const latitude=await screen.findByLabelText('خط العرض');
+  fireEvent.change(latitude,{target:{value:'31.23'}});
+  fireEvent.click(button('حفظ المسودة'));
+  expect((await screen.findByRole('alert')).textContent).toContain('أدخل خط العرض وخط الطول معًا');
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  fireEvent.change(screen.getByLabelText('خط الطول'),{target:{value:'29.95'}});
+  fireEvent.click(screen.getByLabelText('تحديد مواعيد العرض الأسبوعية'));
+  fireEvent.click(screen.getByLabelText('السبت'));
+  fireEvent.change(screen.getByLabelText('السبت فتح'),{target:{value:'11:30'}});
+  fireEvent.change(screen.getByLabelText('السبت إغلاق'),{target:{value:'02:00'}});
+  fireEvent.click(button('حفظ المسودة'));
+  expect((await screen.findByRole('alert')).textContent).toContain('weeklyHours.sat');
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByLabelText('اليوم التالي'));
+  fireEvent.click(button('حفظ المسودة'));
+  await screen.findByText('تم حفظ المسودة');
+  expect(command(1)).toMatchObject({action:'draft',profile:{weeklyHours:{sat:{opens:'11:30',closes:'02:00',closesNextDay:true},sun:null}}});
+ });
+ it('keeps the editor closed on unavailable storage and recovers only after a successful retry',async()=>{
+  fetchMock.mockResolvedValueOnce(ok({ok:false,error:'بيانات الموقع غير جاهزة بعد'},503))
+   .mockResolvedValueOnce(ok(initial({revision:2,profile:{addressEn:'Verified fixture'}})));
+  render(<PublicProfileEditor branchId={1}/>);
+  expect((await screen.findByRole('alert')).textContent).toContain('غير جاهزة');
+  expect(screen.queryByRole('button',{name:'حفظ المسودة'})).toBeNull();
+  fireEvent.click(button('إعادة المحاولة'));
+  const address=await screen.findByLabelText('العنوان بالإنجليزي') as HTMLInputElement;
+  expect(address.value).toBe('Verified fixture');
+  expect(button('اعتماد للنشر').disabled).toBe(true);
+  expect(fetchMock.mock.calls.every(c=>!(c[1] as RequestInit)?.method)).toBe(true);
+ });
  it('uses the current barber catalog and removes stale specialty IDs before saving',async()=>{
   fetchMock.mockResolvedValueOnce(ok(initial({revision:3,profile:{specialtyServiceIds:[99]},
     services:[{id:9,name:'قص الشعر'},{id:10,name:'تهذيب اللحية'}]})))
