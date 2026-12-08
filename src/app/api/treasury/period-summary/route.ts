@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getPool, sql } from '@/lib/db';
 import { buildTreasuryIncomeBreakdown } from '@/lib/treasury/incomeBreakdown';
+import { tenantIdForBranchContext } from '@/platform/masterData/tenantScope';
+import { isTenantContextError } from '@/platform/tenant/tenantContext';
 import { isActiveBranchContext, requireActiveBranchContext } from '@/lib/branch';
 
 /**
@@ -36,6 +38,12 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    if (userId !== null && (!/^\d+$/.test(userIdRaw ?? '') || !Number.isSafeInteger(userId) || userId <= 0 || userId > 2147483647)) {
+      return NextResponse.json({ error: 'المستخدم غير صالح' }, { status: 400 });
+    }
+
+    const tenantId = await tenantIdForBranchContext(branch, db);
+
     // ── 1. Load all payment methods ────────────────────────────────────────
     const pmResult = await db.request().query(`
       SELECT PaymentID, ISNULL(PaymentMethod, N'طريقة دفع غير محددة') AS PaymentMethod
@@ -57,6 +65,7 @@ export async function GET(request: NextRequest) {
     ];
     const req2 = db.request()
       .input('branchId', sql.Int, branch.branchId)
+      .input('tenantId', sql.UniqueIdentifier, tenantId)
       .input('dateFrom', sql.Date, dateFrom)
       .input('dateTo',   sql.Date, dateTo);
 
@@ -85,26 +94,28 @@ export async function GET(request: NextRequest) {
         employeeMap.TxnKind AS EmployeeTxnKind,
         employee.EmpID AS EmployeeId,
         employee.EmpName AS EmployeeName,
-        CASE WHEN cm.inOut = N'in' AND NULLIF(LTRIM(RTRIM(cat.CatName)), N'') IS NULL THEN cm.ID END AS UnnamedMoveId
+        CASE WHEN cm.inOut = N'in' AND NULLIF(LTRIM(RTRIM(cat.CatName)), N'') IS NULL
+          AND (cm.invType NOT IN (N'مبيعات', N'مبيعات بالكارت') OR cm.invType IS NULL OR cm.invID IS NULL) THEN cm.ID END AS UnnamedMoveId
       FROM dbo.TblCashMove cm
       LEFT JOIN dbo.TblShiftMove sm ON cm.ShiftMoveID = sm.ID
       LEFT JOIN dbo.TblExpINCat cat ON cat.ExpINID = cm.ExpINID
-        AND cat.TenantId IN (SELECT TenantId FROM dbo.Location WHERE LegacyBranchId = @branchId)
+        AND cat.TenantId = @tenantId
       OUTER APPLY (
         SELECT TOP (1) m.TxnKind, m.EmpID
         FROM dbo.TblExpCatEmpMap m
         INNER JOIN dbo.TblEmp e ON e.EmpID = m.EmpID
-          AND e.TenantId IN (SELECT TenantId FROM dbo.Location WHERE LegacyBranchId = @branchId)
+          AND e.TenantId = @tenantId
         WHERE cm.inOut = N'in' AND m.ExpINID = cat.ExpINID AND m.IsActive = 1
         ORDER BY m.ID DESC
       ) employeeMap
       LEFT JOIN dbo.TblEmp employee ON employee.EmpID = COALESCE(NULLIF(cm.EmpID, 0), employeeMap.EmpID)
-        AND employee.TenantId IN (SELECT TenantId FROM dbo.Location WHERE LegacyBranchId = @branchId)
+        AND employee.TenantId = @tenantId
       WHERE ${whereClause}
       GROUP BY CONVERT(date, cm.invDate), cm.PaymentMethodID, cm.invType,
         CASE WHEN cm.inOut = N'in' AND (cm.invType IN (N'مبيعات', N'مبيعات بالكارت') OR cat.ExpINID IS NULL) THEN cm.invID END,
         cm.ExpINID, cat.CatName, cm.IsEmployeePayrollIncome, employeeMap.TxnKind, employee.EmpID, employee.EmpName,
-        CASE WHEN cm.inOut = N'in' AND NULLIF(LTRIM(RTRIM(cat.CatName)), N'') IS NULL THEN cm.ID END
+        CASE WHEN cm.inOut = N'in' AND NULLIF(LTRIM(RTRIM(cat.CatName)), N'') IS NULL
+          AND (cm.invType NOT IN (N'مبيعات', N'مبيعات بالكارت') OR cm.invType IS NULL OR cm.invID IS NULL) THEN cm.ID END
       ORDER BY DayDate ASC, cm.PaymentMethodID ASC;
 
       -- Only invoice lines linked to actual incoming cash in the exact selected scope.
@@ -118,9 +129,9 @@ export async function GET(request: NextRequest) {
       FROM dbo.TblinvServHead h
       INNER JOIN dbo.TblinvServDetail d ON d.invID = h.invID AND d.invType = h.invType
       LEFT JOIN dbo.TblPro p ON p.ProID = d.ProID
-        AND p.TenantId IN (SELECT TenantId FROM dbo.Location WHERE LegacyBranchId = @branchId)
+        AND p.TenantId = @tenantId
       LEFT JOIN dbo.TblEmp e ON e.EmpID = d.EmpID
-        AND e.TenantId IN (SELECT TenantId FROM dbo.Location WHERE LegacyBranchId = @branchId)
+        AND e.TenantId = @tenantId
       WHERE h.BranchID = @branchId
         AND h.invType IN (N'مبيعات', N'مبيعات بالكارت')
         AND EXISTS (
@@ -384,10 +395,11 @@ export async function GET(request: NextRequest) {
     }
 
     // ── 8. Load users for filter dropdown ────────────────────────────────
-    const usersResult = await db.request().query(`
-      SELECT UserID, UserName
-      FROM dbo.TblUser
-      ORDER BY UserName ASC
+    const usersResult = await db.request().input('tenantId', sql.UniqueIdentifier, tenantId).query(`
+      SELECT u.UserID, u.UserName
+      FROM dbo.TblUser u
+      WHERE EXISTS (SELECT 1 FROM dbo.TenantMembership m WHERE m.LegacyUserId = u.UserID AND m.TenantId = @tenantId)
+      ORDER BY u.UserName ASC
     `);
 
     return NextResponse.json({
@@ -409,6 +421,7 @@ export async function GET(request: NextRequest) {
     });
 
   } catch (error) {
+    if (isTenantContextError(error)) return NextResponse.json({ error: error.publicMessage }, { status: error.status });
     console.error('[api/treasury/period-summary] GET error:', error);
     return NextResponse.json(
       {
