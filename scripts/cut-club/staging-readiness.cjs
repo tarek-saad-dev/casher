@@ -12,14 +12,17 @@ function summarizeReadiness(sets){
   if(identity?.DatabaseName!=='last132_agent'||identity?.LoginName!=='drvo_agent')blockers.push('STAGING_IDENTITY');
   if(!(Number(identity?.CompatibilityLevel)>=130))blockers.push('COMPATIBILITY');
   const required=rows.filter(r=>'RequiredObject' in r);
-  if(required.length!==18)blockers.push('SCHEMA_REPORT_INCOMPLETE');
+  const expectedObjects=["Tenant","Location","TblPaymentMethods","TblSettingValues","TblClient","TblClientInventory","TblLoyaltyStoreItem","TblPro","TblinvServHead","TblinvServDetail","TblinvServPayment","TblCashMove","TblInventoryUsageLog","CutClubVoucherInvoiceClaim","TblPosSaleRequest","TreasuryMovementRegistry","TblLoyaltyPointLedger","TblSensitiveActionAuditLog"];
+  const reportedObjects=new Set(required.map(r=>r.RequiredObject));
+  if(required.length!==expectedObjects.length||reportedObjects.size!==expectedObjects.length||
+     !expectedObjects.every(name=>reportedObjects.has(name)))blockers.push('SCHEMA_REPORT_INCOMPLETE');
   for(const row of required)if(row.Status!=='PASS')blockers.push('SCHEMA_'+row.RequiredObject);
   const trigger=rows.find(r=>r.ObjectName==='InsCashMoveSales');
   const validHash=h=>typeof h==='string'&&/^[A-F0-9]{64}$/i.test(h);
   if(!validHash(trigger?.DefinitionHash)||trigger?.Disabled!==false||trigger?.CutClubMarker!==1||trigger?.DecemberMarker!==1)blockers.push('TRIGGER_REVIEW');
   const earn=rows.find(r=>r.ObjectName==='sp_Loyalty_EarnPointsFromSale');
   if(!validHash(earn?.DefinitionHash))blockers.push('LOYALTY_PROCEDURE_HASH');
-  if(!rows.some(r=>r.LegacyBranchId!==2&&r.Status==='active'&&'LegacyBranchId' in r))blockers.push('ACTIVE_BRANCH');
+  if(!rows.some(r=>Number.isSafeInteger(r.LegacyBranchId)&&r.LegacyBranchId>0&&r.LegacyBranchId!==2&&r.Status==='active'))blockers.push('ACTIVE_BRANCH');
   if(!rows.some(r=>r.PaymentReadiness==='PASS'))blockers.push('PAYMENT_READINESS');
   for(const [item,service] of [[15,39],[16,22],[17,11],[18,9]]){
     const match=rows.filter(r=>r.ItemID===item&&'MappingStatus' in r);

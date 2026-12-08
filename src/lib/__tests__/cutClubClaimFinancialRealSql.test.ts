@@ -197,6 +197,30 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
     try{await expect(master.request().query(report)).rejects.toThrow('CUT_CLUB_STAGING_ONLY');}
     finally{await master.close();}
   });
+  it('readiness summary rejects duplicate or unknown required objects and invalid active branch IDs',async()=>{
+    const {summarizeReadiness}=await import('../../../scripts/cut-club/staging-readiness.cjs');
+    const objects=["Tenant","Location","TblPaymentMethods","TblSettingValues","TblClient","TblClientInventory","TblLoyaltyStoreItem","TblPro","TblinvServHead","TblinvServDetail","TblinvServPayment","TblCashMove","TblInventoryUsageLog","CutClubVoucherInvoiceClaim","TblPosSaleRequest","TreasuryMovementRegistry","TblLoyaltyPointLedger","TblSensitiveActionAuditLog"];
+    const report=()=>[
+      {DatabaseName:'last132_agent',LoginName:'drvo_agent',CompatibilityLevel:150},
+      ...objects.map(RequiredObject=>({RequiredObject,Status:'PASS'})),
+      {ObjectName:'InsCashMoveSales',DefinitionHash:'a'.repeat(64),Disabled:false,CutClubMarker:1,DecemberMarker:1},
+      {ObjectName:'sp_Loyalty_EarnPointsFromSale',DefinitionHash:'b'.repeat(64)},
+      {LegacyBranchId:1,Status:'active'},{PaymentReadiness:'PASS'},
+      ...[[15,39],[16,22],[17,11],[18,9]].map(([ItemID,ApprovedServiceID])=>({ItemID,ApprovedServiceID,MappingStatus:'PASS'})),
+      {Result:'READ_ONLY_REPORT_COMPLETE'},
+    ];
+    expect(summarizeReadiness([report()]).status).toBe('METADATA_READY_FOR_REVIEW');
+    for(const RequiredObject of [objects[1],'UnknownTable']){
+      const rows=report();rows[1]={RequiredObject,Status:'PASS'};
+      expect(summarizeReadiness([rows]).blockers).toContain('SCHEMA_REPORT_INCOMPLETE');
+    }
+    for(const LegacyBranchId of [null,0,-1,2,'1',1.5]){
+      const rows:Record<string,unknown>[]=report();
+      const branch=rows.find(row=>'LegacyBranchId' in row)!;
+      branch.LegacyBranchId=LegacyBranchId;
+      expect(summarizeReadiness([rows]).blockers).toContain('ACTIVE_BRANCH');
+    }
+  });
   it('requires the configured CUT CLUB payment method, staging branch, trigger and tenant',async()=>{
     expect(await requireCutClubZeroPayment(pool,tenant,1)).toBe(701);
     const originalHash=process.env.CUT_CLUB_STAGING_ZERO_TRIGGER_SHA256;
