@@ -98,51 +98,51 @@ export default function AttendanceBreaksDialog({
     onChange(breaks.filter((_, i) => i !== index));
   };
 
-  const accent = mode === 'interrupt' ? 'text-amber-400' : 'text-teal-400';
+  const accent = mode === 'interrupt' ? 'text-warning' : 'text-primary';
   const doneBtn =
     mode === 'interrupt'
-      ? 'bg-amber-600 hover:bg-amber-700 text-black'
-      : 'bg-teal-600 hover:bg-teal-700 text-white';
+      ? 'bg-warning text-warning-foreground hover:brightness-95'
+      : 'bg-primary hover:bg-primary-hover text-primary-foreground';
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="bg-zinc-900 border-zinc-700 text-white max-w-md" dir="rtl">
+      <DialogContent className="bg-popover border-border text-popover-foreground max-w-md" dir="rtl">
         <DialogHeader>
           <DialogTitle>
             {copy.title} — {empName}
           </DialogTitle>
         </DialogHeader>
-        <p className="text-xs text-zinc-500">{copy.description}</p>
+        <p className="text-xs text-muted-foreground">{copy.description}</p>
 
         <div className="space-y-3 max-h-72 overflow-y-auto">
           {breaks.length === 0 && (
-            <p className="text-center text-zinc-500 text-sm py-4">{copy.empty}</p>
+            <p className="text-center text-muted-foreground text-sm py-4">{copy.empty}</p>
           )}
           {breaks.map((b, index) => {
             const mins = breakIntervalMinutes(b.LeaveAt, b.ReturnAt);
             return (
               <div
                 key={b.ID ?? `new-${index}`}
-                className="flex items-end gap-2 p-2 rounded-lg border border-zinc-800 bg-zinc-950/40"
+                className="flex items-end gap-2 p-2 rounded-lg border border-border bg-surface-muted"
                 data-testid={`${mode}-break-row-${index}`}
               >
                 <div className="flex-1 space-y-1">
-                  <label className="text-[10px] text-zinc-500">خروج</label>
+                  <label className="text-[10px] text-muted-foreground">خروج</label>
                   <Input
                     type="time"
                     value={sqlTimeForInput(b.LeaveAt)}
                     onChange={(e) => updateAt(index, 'LeaveAt', e.target.value)}
-                    className="bg-zinc-800 border-zinc-700 text-white h-9 text-xs"
+                    className="bg-surface-muted border-border text-foreground h-9 text-xs"
                     data-testid={`${mode}-break-leave-${index}`}
                   />
                 </div>
                 <div className="flex-1 space-y-1">
-                  <label className="text-[10px] text-zinc-500">رجوع</label>
+                  <label className="text-[10px] text-muted-foreground">رجوع</label>
                   <Input
                     type="time"
                     value={sqlTimeForInput(b.ReturnAt)}
                     onChange={(e) => updateAt(index, 'ReturnAt', e.target.value)}
-                    className="bg-zinc-800 border-zinc-700 text-white h-9 text-xs"
+                    className="bg-surface-muted border-border text-foreground h-9 text-xs"
                     data-testid={`${mode}-break-return-${index}`}
                   />
                 </div>
@@ -156,7 +156,7 @@ export default function AttendanceBreaksDialog({
                   size="sm"
                   variant="ghost"
                   onClick={() => removeAt(index)}
-                  className="h-9 w-9 p-0 text-rose-400 hover:bg-rose-500/20"
+                  className="h-9 w-9 p-0 text-destructive hover:bg-destructive-soft"
                   title="حذف"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
@@ -170,27 +170,27 @@ export default function AttendanceBreaksDialog({
           type="button"
           variant="outline"
           onClick={addRow}
-          className="w-full border-zinc-700 text-zinc-300 hover:bg-zinc-800 gap-1"
+          className="w-full border-border text-foreground hover:bg-surface-muted gap-1"
           data-testid={copy.addTestId}
         >
           <Plus className="w-4 h-4" />
           {copy.add}
         </Button>
 
-        <div className="flex items-center justify-between text-xs border-t border-zinc-800 pt-3">
-          <span className="text-zinc-500">
+        <div className="flex items-center justify-between text-xs border-t border-border pt-3">
+          <span className="text-muted-foreground">
             {copy.total}:{' '}
             <span className={`font-medium ${accent}`}>{formatBreakMinutesLabel(totalMins)}</span>
           </span>
           {mode === 'interrupt' ? (
-            <span className="text-zinc-500">
+            <span className="text-muted-foreground">
               صافي الساعات:{' '}
-              <span className="text-sky-400 font-medium">
+              <span className="text-info font-medium">
                 {netHours != null ? `${netHours.toFixed(2)} س` : '—'}
               </span>
             </span>
           ) : (
-            <span className="text-zinc-500">يمنع الحجز · لا يُخصم من الساعات</span>
+            <span className="text-muted-foreground">يمنع الحجز · لا يُخصم من الساعات</span>
           )}
         </div>
 

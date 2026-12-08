@@ -109,12 +109,12 @@ export default function AppManagerClient() {
       </div>
 
       {notice && (
-        <div role="status" className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-700 dark:text-emerald-300">
+        <div role="status" className="flex items-center gap-2 rounded-xl border border-success/30 bg-success-soft p-3 text-sm text-success">
           <Check className="h-4 w-4" /> {notice}
         </div>
       )}
       {error && (
-        <div role="alert" className="flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-600 dark:text-rose-300">
+        <div role="alert" className="flex items-center gap-2 rounded-xl border border-destructive/30 bg-destructive-soft p-3 text-sm text-destructive">
           <AlertCircle className="h-4 w-4 shrink-0" /> {error}
           <button type="button" className="mr-auto shrink-0 underline" onClick={() => { setError(null); void load().catch((e: Error) => setError(e.message)); }}>إعادة المحاولة</button>
         </div>
@@ -128,7 +128,7 @@ export default function AppManagerClient() {
       {!loading && data && (
         <>
           {data.protectedTenant && (
-            <div className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-700 dark:text-amber-300">
+            <div className="flex items-start gap-2 rounded-xl border border-warning/30 bg-warning-soft p-4 text-sm text-warning">
               <LockKeyhole className="mt-0.5 h-4 w-4 shrink-0" />
               حساب CUT الأساسي محمي. يمكنك مشاهدة التطبيقات، والتعديل يتم عن طريق إدارة المنصة فقط.
             </div>
@@ -142,7 +142,7 @@ export default function AppManagerClient() {
           <section className="space-y-4" aria-labelledby="installed-heading">
             <div className="flex items-center gap-3">
               <h2 id="installed-heading" className="text-lg font-bold">شغّالة عندك</h2>
-              <span className="rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-600 dark:text-emerald-300">{enabled.length}</span>
+              <span className="rounded-full bg-success-soft px-2.5 py-0.5 text-xs font-semibold text-success">{enabled.length}</span>
             </div>
             {enabled.length === 0 && <p className="rounded-xl border border-dashed border-border p-6 text-sm text-muted-foreground">لا توجد تطبيقات مفعّلة حاليًا.</p>}
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -235,14 +235,14 @@ function AppTile({ app, busy, onChange }: { app: AppManagerItem; busy: boolean; 
           <p className="mt-1 text-sm leading-6 text-muted-foreground">{app.description}</p>
         </div>
         {!active && app.missingDependencies.length > 0 && (
-          <p className="text-xs text-amber-600 dark:text-amber-300">
+          <p className="text-xs text-warning">
             يحتاج: {app.missingDependencies.map(appManagerLabel).join('، ')}
           </p>
         )}
       </div>
       <div className="flex min-h-10 items-center justify-between gap-2">
         <span className={'inline-flex items-center gap-1.5 text-xs ' +
-          (active ? 'text-emerald-600 dark:text-emerald-300' : 'text-muted-foreground')}>
+          (active ? 'text-success' : 'text-muted-foreground')}>
           {active ? <Check className="h-3.5 w-3.5" /> : null}
           {active ? 'مفعّل' : app.status === 'disabled' ? 'متوقف' : 'غير مضاف'}
         </span>

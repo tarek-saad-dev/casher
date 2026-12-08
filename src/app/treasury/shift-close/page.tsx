@@ -12,7 +12,7 @@ export default function ShiftClosePage() {
         title="تقفيل الوردية"
         description="تقفيل الوردية الحالية ومراجعة المبيعات"
       >
-        <Button className="gap-2 bg-amber-600 hover:bg-amber-700">
+        <Button className="gap-2 bg-primary hover:bg-primary-hover text-primary-foreground">
           <Plus className="w-4 h-4" />
           تقفيل وردية
         </Button>
@@ -21,7 +21,7 @@ export default function ShiftClosePage() {
       <EmptyState
         title="قريباً"
         description="هذه الصفحة مخصصة لتقفيل الورديات. سيتم تفعيلها قريباً."
-        icon={<Clock className="w-8 h-8 text-amber-500" />}
+        icon={<Clock className="w-8 h-8 text-warning" />}
       />
     </div>
   );

@@ -69,8 +69,8 @@ export default function PartnerSharesSetupPage() {
             className="mt-1"
           />
         </div>
-        {error && <p className="text-sm text-rose-300">{error}</p>}
-        {message && <p className="text-sm text-emerald-300">{message}</p>}
+        {error && <p className="text-sm text-destructive">{error}</p>}
+        {message && <p className="text-sm text-success">{message}</p>}
         {rows && (
           <ul className="text-sm">
             {rows.map((r) => (
@@ -83,7 +83,7 @@ export default function PartnerSharesSetupPage() {
         <Button
           disabled={saving}
           onClick={() => void activate()}
-          className="bg-amber-600 hover:bg-amber-500"
+          className="bg-primary hover:bg-primary-hover text-primary-foreground"
         >
           {saving ? <Loader2 className="size-4 animate-spin" /> : 'تفعيل النسب بهذا التاريخ'}
         </Button>

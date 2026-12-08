@@ -32,11 +32,11 @@ function StatusBadge({ ok, label }: { ok: boolean; label: string }) {
   return (
     <div className="flex items-center gap-2">
       {ok ? (
-        <CheckCircle className="w-4 h-4 text-green-500" />
+        <CheckCircle className="w-4 h-4 text-success" />
       ) : (
-        <XCircle className="w-4 h-4 text-red-400" />
+        <XCircle className="w-4 h-4 text-destructive" />
       )}
-      <span className={ok ? 'text-green-600 font-medium' : 'text-red-500'}>{label}</span>
+      <span className={ok ? 'text-success font-medium' : 'text-destructive'}>{label}</span>
     </div>
   );
 }
@@ -100,10 +100,10 @@ export default function WhatsAppDiagnosticsPage() {
         title="تشخيص تكامل واتساب"
         description="أداة تطوير فقط — لا تظهر في الإنتاج"
       >
-        <MessageCircle className="w-5 h-5 text-green-600" />
+        <MessageCircle className="w-5 h-5 text-success" />
       </PageHeader>
 
-      <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-800 flex gap-2">
+      <div className="rounded-lg border border-warning/30 bg-warning-soft p-4 text-sm text-warning flex gap-2">
         <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
         <span>
           هذه الصفحة متاحة في وضع التطوير فقط. إرسال رسالة اختبارية سيُنفِّذ إرسالاً حقيقياً عبر واتساب.
@@ -146,7 +146,7 @@ export default function WhatsAppDiagnosticsPage() {
             {!statusData.status.available && statusData.status.reason && (
               <>
                 <div className="text-muted-foreground">السبب</div>
-                <code className="text-xs text-red-500">{statusData.status.reason}</code>
+                <code className="text-xs text-destructive">{statusData.status.reason}</code>
               </>
             )}
           </div>
@@ -162,7 +162,7 @@ export default function WhatsAppDiagnosticsPage() {
       {/* Manual test form */}
       <section className="rounded-lg border bg-card p-6 space-y-4">
         <h2 className="text-base font-semibold">اختبار يدوي</h2>
-        <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded p-2">
+        <p className="text-xs text-warning bg-warning-soft border border-warning/30 rounded p-2">
           تحذير: هذا إرسال حقيقي عبر واتساب وليس اختباراً وهمياً.
         </p>
 
@@ -225,7 +225,7 @@ export default function WhatsAppDiagnosticsPage() {
             || !testName.trim()
             || (testType === 'free_text' && !testMessage.trim())
           }
-          className="gap-2 bg-green-600 hover:bg-green-700 text-white"
+          className="gap-2 bg-primary hover:bg-primary-hover text-primary-foreground"
         >
           <Send className="w-4 h-4" />
           {testLoading ? 'جاري الإرسال…' : 'إرسال رسالة اختبار'}
@@ -233,9 +233,9 @@ export default function WhatsAppDiagnosticsPage() {
 
         {testResult && (
           <div className={`rounded p-3 text-sm font-mono ${
-            testResult.sent ? 'bg-green-50 border border-green-200 text-green-800' :
-            testResult.error ? 'bg-red-50 border border-red-200 text-red-800' :
-            'bg-gray-50 border border-gray-200 text-gray-700'
+            testResult.sent ? 'bg-success-soft border border-success/30 text-success' :
+            testResult.error ? 'bg-destructive-soft border border-destructive/30 text-destructive' :
+            'bg-surface-muted border border-border text-foreground'
           }`}>
             <pre className="whitespace-pre-wrap break-all text-xs">
               {JSON.stringify(testResult, null, 2)}

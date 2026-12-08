@@ -798,7 +798,7 @@ export default function EmployeeHrFormModal({
                 />
               )}
               {(isRetroVip || currentMonthOnly) && hasOtherUnsavedChanges && (
-                <p role="alert" className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs text-amber-500">
+                <p role="alert" className="rounded-lg border border-warning/30 bg-warning-soft p-3 text-xs text-warning">
                   فيه تعديلات أخرى على بيانات الموظف غير محفوظة. احفظها أو ارجعها قبل اعتماد تسوية مالية،
                   عشان ما يحصلش فقدان صامت لأي تعديل.
                 </p>
