@@ -104,4 +104,38 @@ describe('public profile editor interaction (simulated DOM, no server)',()=>{
   expect(fetchMock.mock.calls[1]?.[0]).toBe('/api/admin/branches/2/public-profile?empId=11');
   expect(command(1)).toMatchObject({action:'draft',expectedRevision:3,profile:{shortBioAr:'قص الشعر',specialtyServiceIds:[9]}});
  });
+ it('limits approved specialties to twenty and allows replacing a selection',async()=>{
+  const services=Array.from({length:21},(_,i)=>({id:i+1,name:'Fixture service '+String(i+1).padStart(2,'0')}));
+  fetchMock.mockResolvedValueOnce(ok(initial({revision:3,profile:{specialtyServiceIds:services.slice(0,20).map(s=>s.id)},services})))
+   .mockResolvedValueOnce(ok({ok:true,revision:4,published:false}));
+  render(<PublicProfileEditor branchId={2} empId={11}/>);
+  const extra=await screen.findByLabelText('Fixture service 21') as HTMLInputElement;
+  expect(extra.disabled).toBe(true);
+  expect(screen.getByText('التخصصات المعتمدة (20/20)')).toBeTruthy();
+  fireEvent.click(screen.getByLabelText('Fixture service 01'));
+  expect(extra.disabled).toBe(false);
+  fireEvent.click(extra);
+  expect(screen.getByText('التخصصات المعتمدة (20/20)')).toBeTruthy();
+  fireEvent.click(button('حفظ المسودة'));
+  await screen.findByText('تم حفظ المسودة');
+  expect(command(1)).toMatchObject({action:'draft',expectedRevision:3,profile:{specialtyServiceIds:services.slice(1).map(s=>s.id)}});
+ });
+ it('keeps unsaved barber edits after a failed PATCH and retries the same revision',async()=>{
+  fetchMock.mockResolvedValueOnce(ok(initial({revision:5,profile:{shortBioAr:'Saved fixture',specialtyServiceIds:[]}})))
+   .mockResolvedValueOnce(ok({ok:false,error:'تعذر الحفظ مؤقتًا'},503))
+   .mockResolvedValueOnce(ok({ok:true,revision:6,published:false}));
+  render(<PublicProfileEditor branchId={2} empId={11}/>);
+  const bio=await screen.findByLabelText('وصف مختصر بالعربي') as HTMLTextAreaElement;
+  fireEvent.change(bio,{target:{value:'Unsaved fixture'}});
+  fireEvent.click(button('حفظ المسودة'));
+  expect((await screen.findByRole('alert')).textContent).toContain('تعذر الحفظ مؤقتًا');
+  expect(bio.value).toBe('Unsaved fixture');
+  expect(button('اعتماد للنشر').disabled).toBe(true);
+  expect(command(1)).toMatchObject({action:'draft',expectedRevision:5,profile:{shortBioAr:'Unsaved fixture'}});
+  fireEvent.click(button('حفظ المسودة'));
+  await screen.findByText('تم حفظ المسودة');
+  expect(command(2)).toEqual(command(1));
+  expect(button('اعتماد للنشر').disabled).toBe(true);
+ });
+
 });
