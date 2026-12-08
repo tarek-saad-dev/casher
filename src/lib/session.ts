@@ -186,7 +186,11 @@ export async function readSessionCookie(): Promise<string | null> {
  * Safe in Server Components — never sets or deletes cookies.
  */
 export async function verifySessionCookie(): Promise<DecodeSessionResult | { ok: false; reason: 'missing' }> {
-  const token = await readSessionCookie();
+  return verifyStaffSessionToken(await readSessionCookie());
+}
+
+/** Shared authoritative verifier for request-bound server handlers. */
+export async function verifyStaffSessionToken(token: string | null, readEpoch: (userId:number)=>Promise<StaffEpochRead> = loadCredentialEpoch): Promise<DecodeSessionResult | {ok:false;reason:'missing'}> {
   if (!token) return { ok: false, reason: 'missing' };
   const decoded = decodeSessionToken(token);
   if (!decoded.ok) return decoded;
@@ -195,7 +199,7 @@ export async function verifySessionCookie(): Promise<DecodeSessionResult | { ok:
     return staffEpochStagingRequested() ? { ok: false, reason: 'legacy' } : decoded;
   }
   const payload = decoded.payload;
-  const current = await loadCredentialEpoch(payload.UserID);
+  const current = await readEpoch(payload.UserID);
   assertEpochAvailable(current);
   const decision = decideStaffEpoch({ userId: payload.UserID, issuedAt: payload.iat, epoch: payload.CredentialEpoch }, current, {
     nowSec: Math.floor(Date.now() / 1000), legacyUntilSec: 0,

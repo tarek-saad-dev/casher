@@ -7,6 +7,9 @@ CREATE TABLE dbo.OwnerRecoveryContact (
   ChallengeId uniqueidentifier NOT NULL,
   CredentialEpoch int NOT NULL,
   ExpiresAtUtc datetime2(3) NOT NULL,
+  ReauthenticatedAtUtc datetime2(3) NOT NULL,
+  -- Hash of exact signed session token; NULL only for internal fixture path.
+  SessionBinding char(64) NULL,
   CreatedAtUtc datetime2(3) NOT NULL CONSTRAINT DF_OwnerRecoveryContact_Created DEFAULT SYSUTCDATETIME(),
   VerifiedAtUtc datetime2(3) NULL,
   CONSTRAINT PK_OwnerRecoveryContact PRIMARY KEY(TenantId),
