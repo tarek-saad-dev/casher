@@ -82,3 +82,34 @@ describe('treasury detailed income sources', () => {
     expect(buildTreasuryIncomeBreakdown([])).toEqual([]);
   });
 });
+
+describe('allocation and category edge cases', () => {
+  it('aggregates split payment receipts before allocating pennies', () => {
+    const sources = buildTreasuryIncomeBreakdown([sale(0.01), sale(0.01)], [
+      line({ LineNet: 0.01 }),
+      line({ DetailId: 2, ProductId: 20, ProductType: 'pro', LineNet: 0.01 }),
+    ]);
+    expect(sources.map(s => s.amount).sort()).toEqual([0.01, 0.01]);
+    expect(total(sources)).toBe(2);
+  });
+  it('does not distribute a missing line amount to the other invoice lines', () => {
+    const sources = buildTreasuryIncomeBreakdown([sale(50)], [
+      line(), line({ DetailId: 2, LineNet: null }),
+    ]);
+    expect(sources[0].items[0].label).toBe('فاتورة #123 — مبيعات');
+    expect(total(sources)).toBe(5000);
+  });
+  it('retains a single named category irrespective of the payroll flag', () => {
+    const sources = buildTreasuryIncomeBreakdown([
+      row({ CategoryId: 4, CategoryName: 'تسوية', Inflow: 10, PayrollIncome: true }),
+      row({ CategoryId: 4, CategoryName: 'تسوية', Inflow: 20 }),
+    ]);
+    expect(sources).toHaveLength(1);
+    expect(sources[0].amount).toBe(30);
+  });
+  it('retains the missing-category movement reference even with a named employee', () => {
+    const sources = buildTreasuryIncomeBreakdown([row({ EmployeeId: 7, EmployeeName: 'محمد', UnnamedMoveId: 456 })]);
+    expect(sources[0].items[0].label).toContain('حركة #456');
+    expect(sources[0].items[0].label).toContain('محمد');
+  });
+});
