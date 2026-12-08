@@ -31,21 +31,22 @@ describe('read-only staging approval plan', () => {
   const candidate = DRVO_MIGRATIONS[38]!;
   const ledger = STAGING_LEDGER_001_038;
   it('reports one pending exact candidate and canonical manifest digest', () => {
-    const plan = planBookingAttributionStaging(DRVO_MIGRATIONS, ledger, candidate, false);
+    const plan = planBookingAttributionStaging(DRVO_MIGRATIONS, ledger, candidate, 'absent');
     expect(plan).toMatchObject({readyForApproval:true,alreadyApplied:false,highestRisk:'MEDIUM',requiresBackup:true,
-      pending:[{id:39,key:candidate.migrationKey,checksum:candidate.checksum}],schemaReady:false});
+      pending:[{id:39,key:candidate.migrationKey,checksum:candidate.checksum}],schemaState:'absent'});
     expect(plan.manifestDigest).toMatch(/^[a-f0-9]{64}$/);
   });
   it('refuses missing predecessors, checksum drift, duplicate or conflicting IDs', () => {
     for (const rows of [ledger.slice(1), [{...ledger[0]!,checksum:'0'.repeat(64)},...ledger.slice(1)],
       [...ledger,ledger[0]!], [{...ledger[0]!,id:39},...ledger.slice(1)]]) {
-      expect(planBookingAttributionStaging(DRVO_MIGRATIONS, rows, candidate, false).readyForApproval).toBe(false);
+      expect(planBookingAttributionStaging(DRVO_MIGRATIONS, rows, candidate, 'absent').readyForApproval).toBe(false);
     }
   });
   it('refuses a schema-only orphan and recognizes exact applied state only with schema', () => {
-    expect(planBookingAttributionStaging(DRVO_MIGRATIONS, ledger, candidate, true).readyForApproval).toBe(false);
+    expect(planBookingAttributionStaging(DRVO_MIGRATIONS, ledger, candidate, 'compatible').readyForApproval).toBe(false);
+    expect(planBookingAttributionStaging(DRVO_MIGRATIONS, ledger, candidate, 'incompatible').readyForApproval).toBe(false);
     const applied = [...ledger,{id:39,key:candidate.migrationKey,checksum:candidate.checksum}];
-    expect(planBookingAttributionStaging(DRVO_MIGRATIONS, applied, candidate, true)).toMatchObject({alreadyApplied:true,readyForApproval:false,pending:[]});
-    expect(planBookingAttributionStaging(DRVO_MIGRATIONS, applied, candidate, false).alreadyApplied).toBe(false);
+    expect(planBookingAttributionStaging(DRVO_MIGRATIONS, applied, candidate, 'compatible')).toMatchObject({alreadyApplied:true,readyForApproval:false,pending:[]});
+    expect(planBookingAttributionStaging(DRVO_MIGRATIONS, applied, candidate, 'absent').alreadyApplied).toBe(false);
   });
 });

@@ -49,7 +49,7 @@ export function inspectBookingAttributionRegistry(
  */
 export function planBookingAttributionStaging(
   manifest: DrvoMigrationDefinition[], rows: readonly Row[], candidate: Definition,
-  schemaReady: boolean,
+  schemaState: 'absent' | 'compatible' | 'incompatible',
 ) {
   // The central planner consumes only identity and checksum. The remaining
   // fields below are deliberately unused synthetic metadata, not ledger facts.
@@ -69,10 +69,10 @@ export function planBookingAttributionStaging(
     expected.every(blocker => admission.blockers.includes(blocker));
   return {
     manifestDigest: plan.manifestDigest, pending, highestRisk: plan.highestRisk,
-    requiresBackup: plan.requiresBackup, schemaReady,
+    requiresBackup: plan.requiresBackup, schemaState,
     // An already-present column with missing ledger is a separate reconciliation.
-    readyForApproval: plan.ok && candidateOnlyPending && onlyExpectedBlockers && !schemaReady,
-    alreadyApplied: plan.ok && pending.length === 0 && admission.ready && schemaReady,
+    readyForApproval: plan.ok && candidateOnlyPending && onlyExpectedBlockers && schemaState === 'absent',
+    alreadyApplied: plan.ok && pending.length === 0 && admission.ready && schemaState === 'compatible',
     blockers: admission.blockers,
   };
 }

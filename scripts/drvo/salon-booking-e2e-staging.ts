@@ -131,7 +131,16 @@ async function main() {
       console.log('ATTRIBUTION_STAGING_ADMISSION ' + JSON.stringify(admission));
       const { planBookingAttributionStaging } = await import('./booking-attribution-registry');
       const schemaVerified = await migration.verify({pool,database:EXPECTED_DB,appCommitSha:process.env.DEPLOY_COMMIT_SHA ?? null});
-      const reviewPlan = planBookingAttributionStaging(DRVO_MIGRATIONS, safe, migration, schemaVerified.ok);
+      const column = await pool.request().query(`
+        SELECT CASE WHEN OBJECT_ID(N'dbo.Bookings', N'U') IS NOT NULL THEN 1 ELSE 0 END AS tableExists,
+          CASE WHEN EXISTS (SELECT 1 FROM sys.columns
+            WHERE object_id = OBJECT_ID(N'dbo.Bookings', N'U')
+              AND name = N'MarketingAttributionJson') THEN 1 ELSE 0 END AS columnExists
+      `);
+      const state = Number(column.recordset[0]?.tableExists) !== 1 ? 'incompatible'
+        : schemaVerified.ok ? 'compatible'
+        : Number(column.recordset[0]?.columnExists) === 0 ? 'absent' : 'incompatible';
+      const reviewPlan = planBookingAttributionStaging(DRVO_MIGRATIONS, safe, migration, state);
       console.log('ATTRIBUTION_STAGING_REVIEW_PLAN ' + JSON.stringify(reviewPlan));
       // Successful diagnostic execution is never proof of E2E readiness.
       if (process.env.BOOKING_ATTRIBUTION_STAGING_PLAN_ONLY === '1') {
