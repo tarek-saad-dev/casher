@@ -49,8 +49,8 @@ async function main() {
         PlanFingerprint NVARCHAR(128) NULL, IdempotencyRequestID BIGINT NULL,
         ConvertedInvID INT NULL, ConvertedInvType NVARCHAR(20) NULL
       );
-      CREATE TABLE dbo.Location(TenantId UNIQUEIDENTIFIER NOT NULL, LegacyBranchId INT NOT NULL);
-      INSERT dbo.Location VALUES ('11111111-1111-4111-8111-111111111111',1),('22222222-2222-4222-8222-222222222222',2);
+      CREATE TABLE dbo.Location(TenantId UNIQUEIDENTIFIER NOT NULL, LegacyBranchId INT NOT NULL, Status NVARCHAR(20) NOT NULL DEFAULT N'active', UNIQUE(TenantId,LegacyBranchId));
+      INSERT dbo.Location (TenantId,LegacyBranchId) VALUES ('11111111-1111-4111-8111-111111111111',1),('22222222-2222-4222-8222-222222222222',2);
     `);
     const write = async (tx: sql.Transaction, code:string, value:string|null) => {
       const start = new Date('2026-12-07T11:00:00Z');
@@ -138,8 +138,12 @@ async function main() {
       assert.equal(actual.groups.find(g=>g.campaign==='gbp_gleem'&&g.source==='google'&&g.medium==='organic')?.bookings,1);
       assert.equal(actual.groups.find(g=>g.source==='unattributed')?.bookings,1);
       assert.equal(summarizeBookingGrowth(await scoped(BOOKING_GROWTH_SQL,owner,1)).totals.bookings,actual.totals.bookings);
-      assert.equal((await monthly(foreign,1)).totals.bookings,0);
-      assert.equal((await monthly(owner,2)).totals.bookings,0);
+      // The report now refuses missing or inactive ownership rather than
+      // returning a misleading empty count. Keep the fixture in sync.
+      await assert.rejects(()=>monthly(foreign,1),/Growth branch ownership unavailable/);
+      await assert.rejects(()=>monthly(owner,2),/Growth branch ownership unavailable/);
+      await assert.rejects(()=>scoped(BOOKING_GROWTH_SQL,foreign,1),/Growth branch ownership unavailable/);
+      assert.equal((await monthly(foreign,2)).totals.bookings,0);
       assert.equal((await monthly(owner,1,'2026-11-01','2026-12-01')).totals.bookings,0);
       assert.doesNotMatch(JSON.stringify(actual),/landingPath|capturedAt|firstTouch|lastTouch|ClientID|BookingCode|ATTRIBUTED|LEGACY/);
       console.log('PASS: actual committed booking writer to monthly and operational Growth reports; rollback/duplicate excluded, legacy unattributed, branch/month isolation, no row-level payload');
