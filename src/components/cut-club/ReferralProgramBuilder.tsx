@@ -287,7 +287,7 @@ export default function ReferralProgramBuilder(){
       {blocked&&<p className="text-sm text-muted-foreground">الحفظ متوقف لحين مراجعة المسودات. فتح مسودة أخرى يستبدل التعديلات الحالية.</p>}
     </div>
     {selected&&!dirty&&!blocked&&<ReferralLifecyclePanel key={selected.programId+":"+selected.version} programId={selected.programId} version={selected.version}/>}
-    {selected&&!dirty&&!blocked&&<ReferralProgramAnalyticsPanel key={selected.programId+":"+selected.version} programId={selected.programId}/>}
+    {selected&&!dirty&&!blocked&&<ReferralProgramAnalyticsPanel key={"analytics:"+selected.programId+":"+selected.version} programId={selected.programId}/>}
     {selected&&dirty&&<p className="text-sm text-muted-foreground">احفظ التعديلات قبل مراجعة اعتماد البرنامج.</p>}
     <div className="grid gap-4 xl:grid-cols-2">
       <div className="space-y-4 rounded-xl border p-4">
