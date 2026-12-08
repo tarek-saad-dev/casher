@@ -9,6 +9,7 @@ import { readStaffEpoch, advanceStaffEpochInTransaction } from '../../src/lib/au
 import { decideStaffEpoch, staffEpochForRenewal } from '../../src/lib/auth/staffSessionEpoch';
 import { readStagingLoginSnapshot, staffEpochProof } from '../../src/lib/auth/staffEpochStaging';
 import { recordProvisionedOwnerInTransaction, readRecordedOwner } from '../../src/lib/auth/staffOwnerIdentity';
+import { recordOwnerContactChallenge, confirmOwnerContactChallenge, OWNER_CONTACT_PURPOSE } from '../../src/lib/auth/staffOwnerContact';
 
 const env = process.env;
 const saPassword = env.STAFF_EPOCH_FIXTURE_SA_PASSWORD;
@@ -71,6 +72,7 @@ async function run() {
         ('aaaaaaaa-2222-4222-8222-aaaaaaaaaaaa','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',44);
     `);
     await seed.request().query(readFileSync('docs/drvo/owner-recovery/owner-identity.proposal.sql','utf8'));
+    await seed.request().query(readFileSync('docs/drvo/owner-recovery/owner-contact.proposal.sql','utf8'));
     // Apply the exact unregistered draft schema only to this fresh container.
     await seed.request().query(readFileSync('docs/drvo/owner-recovery/staff-credential-epoch.proposal.sql','utf8'));
     await seed.request().query('INSERT dbo.StaffCredentialEpoch (UserID,CredentialEpoch) VALUES (44,2147483647)');
@@ -123,6 +125,36 @@ async function run() {
     },false);
     assert.deepEqual(await readRecordedOwner(pool,a),{kind:'recorded_owner',identity:a});
     console.log('PASS real SQL owner provenance: rollback, tenant isolation, admin denial and ambiguous membership denial');
+    const contactPhone='201012345678',challengeId='cccccccc-1111-4111-8111-cccccccccccc';
+    // Fixture-only trusted server proof and provider acknowledgement; no live OTP.
+    const proof={...a,epoch:0,reauthenticatedAtMs:Date.now()-1000};
+    const sent={purpose:OWNER_CONTACT_PURPOSE,status:'SENT',phoneNormalized:contactPhone,challengeId,expiresAtMs:Date.now()+240000};
+    const verified={purpose:OWNER_CONTACT_PURPOSE,verified:true,phoneNormalized:contactPhone,challengeId};
+    await transaction(async tx=>{
+      assert.deepEqual(await recordOwnerContactChallenge(tx,proof,contactPhone,{...sent,purpose:'SIGNUP'}),{kind:'denied'});
+      assert.deepEqual(await recordOwnerContactChallenge(tx,{...proof,...admin},contactPhone,sent),{kind:'denied'});
+      assert.deepEqual(await recordOwnerContactChallenge(tx,proof,contactPhone,sent),{kind:'recorded'});
+    },true);
+    await transaction(async tx=>{
+      assert.deepEqual(await confirmOwnerContactChallenge(tx,{...proof,...b},contactPhone,challengeId,verified),{kind:'denied'});
+      assert.deepEqual(await confirmOwnerContactChallenge(tx,{...proof,epoch:1},contactPhone,challengeId,verified),{kind:'denied'});
+      assert.deepEqual(await confirmOwnerContactChallenge(tx,proof,contactPhone,challengeId,{...verified,purpose:'SIGNUP'}),{kind:'denied'});
+      assert.deepEqual(await confirmOwnerContactChallenge(tx,proof,contactPhone,challengeId,verified),{kind:'verified'});
+    },false);
+    await transaction(async tx=>{
+      assert.deepEqual(await confirmOwnerContactChallenge(tx,proof,contactPhone,challengeId,verified),{kind:'verified'});
+    },true);
+    await transaction(async tx=>{
+      assert.deepEqual(await confirmOwnerContactChallenge(tx,proof,contactPhone,challengeId,verified),{kind:'denied'});
+      assert.deepEqual(await recordOwnerContactChallenge(tx,proof,'201112345678',{...sent,phoneNormalized:'201112345678',challengeId:'dddddddd-1111-4111-8111-dddddddddddd'}),{kind:'denied'});
+    },true);
+    const bProof={...b,epoch:0,reauthenticatedAtMs:Date.now()-1000};
+    const bChallenge='eeeeeeee-1111-4111-8111-eeeeeeeeeeee';
+    await transaction(async tx=>{
+      assert.deepEqual(await recordOwnerContactChallenge(tx,bProof,contactPhone,{...sent,challengeId:bChallenge}),{kind:'recorded'});
+      assert.deepEqual(await confirmOwnerContactChallenge(tx,bProof,contactPhone,bChallenge,{...verified,challengeId:bChallenge}),{kind:'denied'});
+    },true);
+    console.log('PASS real SQL first-contact enrollment: owner binding, rollback, one-time consumption, unique verified phone and no silent replacement');
     const write=async(tx:sql.Transaction,value:string)=>{
       await tx.request().input('userId',41).input('password',value).query('UPDATE dbo.TblUser SET Password=@password WHERE UserID=@userId');
     };

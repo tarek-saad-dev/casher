@@ -5,6 +5,7 @@ on:
     paths:
       - 'src/lib/auth/staff*Epoch*'
       - 'src/lib/auth/staffOwnerIdentity*'
+      - 'src/lib/auth/staffOwnerContact*'
       - 'src/platform/onboarding/provisionTenant.ts'
       - 'scripts/auth/staffEpochDisposableSql.ts'
       - 'docs/drvo/owner-recovery/*.proposal.sql'
