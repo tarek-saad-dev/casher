@@ -86,3 +86,11 @@ it('fails closed on ambiguous legacy branch ownership before reading marketing d
  expect(await response.json()).toEqual({ok:false,code:'GROWTH_UNAVAILABLE'});
  expect(mocks.query).toHaveBeenCalledTimes(1);
 });
+
+it('returns unavailable, not zero, for a missing or suspended branch mapping',async()=>{
+ mocks.query.mockRejectedValueOnce(new Error('Growth branch ownership unavailable'));
+ const response=await GET(req());
+ expect(response.status).toBe(503);
+ expect(await response.json()).toEqual({ok:false,code:'GROWTH_UNAVAILABLE'});
+ expect(mocks.query).toHaveBeenCalledTimes(1);
+});

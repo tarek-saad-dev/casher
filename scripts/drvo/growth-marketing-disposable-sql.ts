@@ -32,7 +32,7 @@ async function main(){
   const identity=(await db.request().query('SELECT DB_NAME() AS db,SUSER_SNAME() AS login')).recordset[0];
   assert.equal(identity.db,name);assert.equal(identity.login,'sa');
   await db.request().batch(`
-   CREATE TABLE dbo.Location(TenantId UNIQUEIDENTIFIER NOT NULL,LegacyBranchId INT NOT NULL);
+   CREATE TABLE dbo.Location(TenantId UNIQUEIDENTIFIER NOT NULL,LegacyBranchId INT NOT NULL,Status NVARCHAR(20) NOT NULL DEFAULT N'active', UNIQUE(TenantId,LegacyBranchId));
    CREATE TABLE dbo.Bookings(BranchID INT NOT NULL,BookingDate DATE NOT NULL,Source NVARCHAR(40),Status NVARCHAR(40),ConvertedInvID INT,ConvertedInvType NVARCHAR(20));
   `);
   const ctx={pool:db,database:name,appCommitSha:null};
@@ -43,7 +43,7 @@ async function main(){
   assert.equal((await migration.verify(ctx)).ok,true);
   const a='11111111-1111-4111-8111-111111111111',b='22222222-2222-4222-8222-222222222222';
   await db.request().batch(`
-   INSERT dbo.Location VALUES ('${a}',1),('${b}',2);
+   INSERT dbo.Location (TenantId,LegacyBranchId) VALUES ('${a}',1),('${b}',2);
    INSERT dbo.Bookings VALUES
     (1,'20261101','online','confirmed',NULL,NULL,N'{"version":1,"lastTouch":{"source":"google","medium":"organic","campaign":"gbp_gleem"}}'),
     (1,'20261130','online','canceled',NULL,NULL,N'{"version":1,"lastTouch":{"source":"google","medium":"organic","campaign":"gbp_gleem"}}'),
@@ -65,8 +65,8 @@ async function main(){
   assert.equal(own.groups.find(g=>g.campaign==='gbp_gleem')?.bookings,2);
   assert.equal(own.groups.find(g=>g.source==='direct')?.bookings,1);
   assert.ok(!JSON.stringify(own).includes('private-id'));
-  assert.equal((await report(a,2)).totals.bookings,0);
-  assert.equal((await report(b,1)).totals.bookings,0);
+  await assert.rejects(()=>report(a,2),/Growth branch ownership unavailable/);
+  await assert.rejects(()=>report(b,1),/Growth branch ownership unavailable/);
   assert.equal((await report(b,2)).totals.bookings,1);
   console.log('PASS: actual monthly aggregate SQL; schema absent/present, date boundaries, malformed JSON, direct/unattributed and tenant isolation');
   const operational=async(tenant:string,branch:number)=>(await db!.request()
@@ -74,7 +74,8 @@ async function main(){
     .input('from',sql.Date,new Date('2026-11-01T00:00:00Z')).input('end',sql.Date,new Date('2026-12-01T00:00:00Z'))
     .query(BOOKING_GROWTH_SQL)).recordset;
   assert.equal((await operational(a,1)).reduce((n,row)=>n+Number(row.count),0),6);
-  assert.equal((await operational(b,1)).length,0);
+  await assert.rejects(()=>operational(b,1),/Growth branch ownership unavailable/);
+  await assert.rejects(()=>operational(a,2),/Growth branch ownership unavailable/);
   // The legacy Location schema permits duplicate branch IDs across tenants.
   // Synthetic collision only: both aggregate queries must refuse both owners.
   await db.request().input('tenant',sql.UniqueIdentifier,b).query('INSERT dbo.Location (TenantId,LegacyBranchId) VALUES (@tenant,1)');
@@ -85,6 +86,26 @@ async function main(){
   assert.equal((await report(b,2)).totals.bookings,1);
   assert.equal((await operational(b,2)).reduce((n,row)=>n+Number(row.count),0),1);
   console.log('PASS: both real aggregate SQL statements refuse ambiguous shared legacy branch mappings; unaffected branch remains available');
+  // Synthetic suspended mappings remain evidence of historical ambiguity.
+  await db.request().input('tenant',sql.UniqueIdentifier,b)
+    .query("UPDATE dbo.Location SET Status=N'suspended' WHERE TenantId=@tenant AND LegacyBranchId=1");
+  for(const tenant of [a,b]){
+    await assert.rejects(()=>report(tenant,1),/Ambiguous growth branch ownership/);
+    await assert.rejects(()=>operational(tenant,1),/Ambiguous growth branch ownership/);
+  }
+  await db.request().input('tenant',sql.UniqueIdentifier,b)
+    .query("UPDATE dbo.Location SET Status=N'suspended' WHERE TenantId=@tenant AND LegacyBranchId=2");
+  await assert.rejects(()=>report(b,2),/Growth branch ownership unavailable/);
+  await assert.rejects(()=>operational(b,2),/Growth branch ownership unavailable/);
+  await db.request().input('tenant',sql.UniqueIdentifier,b)
+    .query("UPDATE dbo.Location SET Status=N'active' WHERE TenantId=@tenant AND LegacyBranchId=2");
+  assert.equal((await report(b,2)).totals.bookings,1);
+  assert.equal((await operational(b,2)).reduce((n,row)=>n+Number(row.count),0),1);
+  console.log('PASS: suspended shared and uniquely owned branch mappings denied by both reports; reactivation of exclusive branch restores access');
+  const unknown='33333333-3333-4333-8333-333333333333';
+  await assert.rejects(()=>report(unknown,2),/Growth branch ownership unavailable/);
+  await assert.rejects(()=>operational(unknown,2),/Growth branch ownership unavailable/);
+  console.log('PASS: missing/foreign ownership is unavailable, never misleading empty counts');
  }finally{
   loader._load=original;
   await db?.close().catch(()=>{});await master?.close().catch(()=>{});
