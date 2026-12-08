@@ -433,6 +433,23 @@ added; browser acceptance, authenticated real SQL route acceptance,
 query-plan review and exact-head CI remain required. Coin redemption and
 member UI are not implemented in this phase.
 
+## Phase 29B: isolated analytics acceptance
+Exact e65cb4f CI run 48178314430 passed all eight admin analytics route
+tests, nine response validation tests and six member reward route tests.
+Disposable SQL run 48178314364 passed nine referral and thirteen December
+tests. Exercise the actual admin route, transaction, SQL and response
+decoder together in the existing guarded localhost fixture; mock only
+the staff authentication boundary, assert denied/foreign/disabled inputs,
+empty cohort and all three reward units. Verify gross issuance remains
+unchanged after credit consumption and voucher-source refund is reported
+as a reversal without deleting issuance. Add four existing happy-dom
+component regression cases for explicit loading, month changes, stale
+response cancellation, invalid/unavailable data and unmount. No new
+production code, dependencies, migrations, polling or deployment.
+This is not actual browser transport or real staff authentication;
+exact-head CI, browser acceptance and production query-plan review remain
+required. Secure coin redemption is not implemented by this phase.
+
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;
    preserve released 023/024/031 bytes. Use additive tenant-scoped versioned

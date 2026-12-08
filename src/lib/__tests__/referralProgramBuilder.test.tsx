@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import {afterEach,describe,expect,it,vi} from 'vitest';
-import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import ReferralProgramBuilder from '@/components/cut-club/ReferralProgramBuilder';
+import ReferralProgramAnalyticsPanel from '@/components/cut-club/ReferralProgramAnalyticsPanel';
 
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});
 function edit(label:string,value:string){fireEvent.change(screen.getByLabelText(label),{target:{value}});}
@@ -103,5 +104,55 @@ describe('reward budget controls',()=>{
   edit('ميزانية المكافآت الإجمالية (جنيه رصيد)','75');run();
   expect(screen.getByTestId('referral-simulation-result')).toHaveTextContent('30 جنيه رصيد');
   expect(screen.getByTestId('referral-simulation-result')).toHaveTextContent('75 جنيه رصيد');
+ });
+});
+
+describe('program analytics panel (isolated DOM)',()=>{
+ const id='12345678-1234-1234-1234-123456789abc';
+ const fmt=new Intl.NumberFormat('ar-EG');
+ const group={version:1,unit:'CREDIT_MINOR',grossClaims:3,distinctReferrers:1,appliedClaims:2,reversedClaims:1,positiveAwards:3,grossRewardMinor:7500,grossCoins:null,voucherAllocations:null};
+ const report={programId:id,monthKey:'2026-12',grossClaims:3,appliedClaims:2,reversedClaims:1,reversalRateBps:3333,financiallyEnabled:false,groups:[group]};
+ const response=(r:unknown)=>({ok:true,json:async()=>({ok:true,report:r})});
+ const select=(month:string)=>edit('شهر البرنامج',month);
+ const submit=()=>fireEvent.click(screen.getByRole('button',{name:'عرض التقرير'}));
+ it('loads only on demand, labels issuance distinctly and clears old data',async()=>{
+  const fetch=vi.fn().mockResolvedValue(response(report));
+  vi.stubGlobal('fetch',fetch);render(<ReferralProgramAnalyticsPanel programId={id}/>);
+  expect(fetch).not.toHaveBeenCalled();
+  expect(screen.getByRole('button',{name:'عرض التقرير'})).toBeDisabled();
+  select('2026-12');expect(fetch).not.toHaveBeenCalled();submit();
+  await waitFor(()=>expect(screen.getByText(fmt.format(75)+' ج.م ترويجي')).toBeInTheDocument());
+  expect(fetch.mock.calls[0][0]).toBe('/api/admin/cut-club/referrals/programs/analytics?programId='+id+'&month=2026-12');
+  expect(fetch.mock.calls[0][1]).toMatchObject({cache:'no-store',credentials:'same-origin'});
+  select('2027-01');expect(screen.queryByRole('table')).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(1);
+ });
+ it('does not display results from an aborted prior month',async()=>{
+  let resolveOld!:(value:unknown)=>void;
+  const old=new Promise<unknown>(resolve=>{resolveOld=resolve;});
+  const next={...report,monthKey:'2027-01',grossClaims:0,appliedClaims:0,reversedClaims:0,reversalRateBps:null,groups:[]};
+  const fetch=vi.fn().mockReturnValueOnce(old).mockResolvedValueOnce(response(next));
+  vi.stubGlobal('fetch',fetch);render(<ReferralProgramAnalyticsPanel programId={id}/>);
+  select('2026-12');submit();const signal=fetch.mock.calls[0][1].signal as AbortSignal;
+  select('2027-01');expect(signal.aborted).toBe(true);submit();
+  await waitFor(()=>expect(screen.getByText('لا توجد إحالات مسجلة في هذه الفترة.')).toBeInTheDocument());
+  await act(async()=>{resolveOld(response(report));await old;});
+  expect(screen.queryByRole('table')).toBeNull();
+  expect(screen.getByText('لا توجد إحالات مسجلة في هذه الفترة.')).toBeInTheDocument();
+ });
+ it('does not replace unavailable or mismatched data with invented zeroes',async()=>{
+  const fetch=vi.fn().mockResolvedValueOnce({ok:false,status:503}).mockResolvedValueOnce(response({...report,programId:'other'}));
+  vi.stubGlobal('fetch',fetch);render(<ReferralProgramAnalyticsPanel programId={id}/>);
+  select('2026-12');submit();
+  await waitFor(()=>expect(screen.getByRole('alert')).toHaveTextContent('غير مفعلة'));
+  expect(screen.queryByRole('table')).toBeNull();
+  submit();await waitFor(()=>expect(screen.getByRole('alert')).toHaveTextContent('تعذر تحميل تقرير صالح'));
+  expect(screen.queryByRole('table')).toBeNull();
+ });
+ it('aborts an in-flight request when its saved-program panel unmounts',()=>{
+  const fetch=vi.fn().mockReturnValue(new Promise(()=>{}));
+  vi.stubGlobal('fetch',fetch);const view=render(<ReferralProgramAnalyticsPanel programId={id}/>);
+  select('2026-12');submit();const signal=fetch.mock.calls[0][1].signal as AbortSignal;
+  view.unmount();expect(signal.aborted).toBe(true);
  });
 });

@@ -1,6 +1,12 @@
 import {beforeAll,afterAll,describe,it,expect,vi} from 'vitest';
 import {randomUUID} from 'node:crypto';
-import {NextRequest} from 'next/server';
+import {NextRequest,NextResponse} from 'next/server';
+// Only the staff authentication boundary is mocked for the admin route.
+// No actual staff sessions, external HTTP or production credentials are used.
+const adminAuth=vi.hoisted(()=>({requireAdmin:vi.fn()}));
+vi.mock('@/lib/api-auth',()=>({
+ requireAdmin:adminAuth.requireAdmin,isAuthResult:(v:unknown)=>!(v instanceof Response),
+}));
 const otpProvider=vi.hoisted(()=>({send:vi.fn(),verify:vi.fn()}));
 vi.mock('@/lib/integrations/drvowaClient',()=>({
  sendDrvowaCutClubOtp:otpProvider.send,verifyDrvowaCutClubOtp:otpProvider.verify,
@@ -30,6 +36,8 @@ import {executeDisposableDynamicReferralSale,disposableReferralQuote} from '@/li
 import {selectReferralProgram} from '@/lib/referrals/programRules';
 import {readDisposableMonthlyChallenge} from '@/lib/referrals/programChallengeReadFixture';
 import {readDisposableReferralProgramAnalytics} from '@/lib/referrals/programAnalyticsFixture';
+import {GET as getProgramAnalytics} from '@/app/api/admin/cut-club/referrals/programs/analytics/route';
+import {parseProgramAnalyticsResponse} from '@/lib/referrals/programAnalyticsContract';
 import {readDisposableReferralReview} from '@/lib/referrals/programReviewFixture';
 import {readDisposableUnifiedRewards} from '@/lib/referrals/programUnifiedRewardsFixture';
 import {startCutClubOtp,verifyCutClubOtp,logoutCutClubSession} from '@/lib/cut-club/memberOtp';
@@ -63,6 +71,18 @@ async function sale(s:Spec,req=intent(s)){
  });
 }
 async function row(query:string){return (await pool!.request().query(query)).recordset[0];}
+function analyticsRequest(programId:string,month='2026-12',extra=''){
+ return new NextRequest('http://localhost/api/admin/cut-club/referrals/programs/analytics?'+
+  new URLSearchParams({programId,month})+extra);
+}
+async function adminReport(programId:string,month='2026-12'){
+ adminAuth.requireAdmin.mockResolvedValue({tenantId:tenant,userId:7});
+ const response=await getProgramAnalytics(analyticsRequest(programId,month));
+ expect(response.status).toBe(200);
+ expect(response.headers.get('cache-control')).toBe('private, no-store');
+ expect(response.headers.get('access-control-allow-origin')).toBeNull();
+ return parseProgramAnalyticsResponse(await response.json(),programId,month);
+}
 async function refund(id:number,fail=false){return atomic(async tx=>{
  const snapshot=await getReferralRefundAuditSnapshot(tx,tenant,id);expect(snapshot).not.toBeNull();
  const result=await reverseReferralInvoiceOnFullRefund(tx,{tenantId:tenant,invoiceId:id});
@@ -74,7 +94,7 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
   const password=process.env.CUT_CLUB_EPHEMERAL_AGENT_PASSWORD;if(!password)throw Error('FIXTURE_PASSWORD_REQUIRED');
   pool=await new mssql.ConnectionPool({server:'127.0.0.1',port:1433,database:'last132_agent',user:'drvo_agent',password,options:{encrypt:false,trustServerCertificate:true},requestTimeout:20000,pool:{max:6,min:0}}).connect();
   expect(await row("SELECT DB_NAME() db,SUSER_SNAME() login")).toEqual({db:'last132_agent',login:'drvo_agent'});
-  for(const k of ['POS_REFERRAL_CHECKOUT_ENABLED','POS_REFERRAL_REDEEM_ENABLED','POS_REFERRAL_REVERSAL_ENABLED','POS_SALE_IDEMPOTENCY_ENABLED','POS_REFERRAL_ADMIN_ENABLED'])vi.stubEnv(k,'true');
+  for(const k of ['POS_REFERRAL_CHECKOUT_ENABLED','POS_REFERRAL_REDEEM_ENABLED','POS_REFERRAL_REVERSAL_ENABLED','POS_SALE_IDEMPOTENCY_ENABLED','POS_REFERRAL_ADMIN_ENABLED','REFERRAL_PROGRAM_DRAFTS_ENABLED','REFERRAL_PROGRAM_ANALYTICS_ENABLED'])vi.stubEnv(k,'true');
  });
  afterAll(async()=>{vi.unstubAllEnvs();await pool?.close();pool=null;});
  it('persists immutable draft versions, tenant-owned scopes, conflict protection and audit on disposable SQL',async()=>{
@@ -252,6 +272,20 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    expect(await report({monthKey:'2027-01'})).toMatchObject({grossClaims:0,groups:[],reversalRateBps:null});
    await expect(report({tenantId:foreign})).rejects.toMatchObject({code:'ANALYTICS_PROGRAM_NOT_FOUND'});
    await expect(report({monthKey:'2026-13'})).rejects.toMatchObject({code:'ANALYTICS_INVALID_MONTH'});
+   // The actual route, transaction, report SQL and UI response decoder agree.
+   expect(await adminReport(saved.programId)).toEqual(await report());
+   expect(await adminReport(saved.programId,'2027-01')).toEqual(await report({monthKey:'2027-01'}));
+   adminAuth.requireAdmin.mockResolvedValue({tenantId:foreign,userId:7});
+   const denied=await getProgramAnalytics(analyticsRequest(saved.programId));
+   expect(denied.status).toBe(404);
+   expect(await denied.json()).toEqual({ok:false,code:'ANALYTICS_PROGRAM_NOT_FOUND'});
+   adminAuth.requireAdmin.mockResolvedValue({tenantId:tenant,userId:7});
+   expect((await getProgramAnalytics(analyticsRequest(saved.programId,'2026-12','&tenantId='+foreign))).status).toBe(400);
+   vi.stubEnv('REFERRAL_PROGRAM_ANALYTICS_ENABLED','false');
+   expect((await getProgramAnalytics(analyticsRequest(saved.programId))).status).toBe(503);
+   vi.stubEnv('REFERRAL_PROGRAM_ANALYTICS_ENABLED','true');
+   adminAuth.requireAdmin.mockResolvedValue(NextResponse.json({}, {status:403}));
+   expect((await getProgramAnalytics(analyticsRequest(saved.programId))).status).toBe(403);
    const reviewInput={...reportInput,thresholds:{minimumClaims:2,reversalRateBps:4000,dailyBurstClaims:3}};
    const review=(override:Partial<typeof reviewInput>={})=>atomic(tx=>readDisposableReferralReview(tx,{...reviewInput,...override}));
    expect(await review()).toMatchObject({reviewedReferrers:1,flagged:[{referrerId:210,grossClaims:3,reversedClaims:0,peakUtcDayClaims:3,signals:['DAILY_REFERRAL_BURST']}],reviewOnly:true,financiallyEnabled:false});
@@ -364,6 +398,8 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    expect(await memberRewards()).toMatchObject({promoCreditMinor:0,creditEarnedMinor:7500,creditSpentMinor:7500});
    await logoutCutClubSession(auth.sessionToken);
    expect((await getDynamicRewards(request())).status).toBe(401);
+   // Consumption and restoration do not rewrite gross program issuance.
+   expect(await adminReport(saved.programId)).toEqual(await report());
    // Spending promotional credit must not reset or reduce earned challenge progress.
    expect(await challenge()).toMatchObject({qualifyingCount:3,grossAwarded:7500,complete:true,next:null});
 
@@ -419,6 +455,8 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    expect(await atomic(tx=>readDisposableReferralProgramAnalytics(tx,{tenantId:tenant,programId:saved.programId,monthKey:'2026-12'}))).toMatchObject({
      grossClaims:1,appliedClaims:0,reversedClaims:1,reversalRateBps:10000,groups:[
        {unit:'VOUCHER_BPS',voucherAllocations:1,grossRewardMinor:null,grossCoins:null,positiveAwards:1,distinctReferrers:1}]});
+   expect(await adminReport(saved.programId)).toMatchObject({grossClaims:1,reversedClaims:1,reversalRateBps:10000,
+     groups:[{unit:'VOUCHER_BPS',voucherAllocations:1,grossRewardMinor:null,grossCoins:null}]});
  },30000);
  it('posts cumulative coin deltas to the existing wallet exactly once, with transactional rollback',async()=>{
    const {tenantId,programId,version,enabled,...rules}=permanentReferralPreset(tenant);
@@ -467,6 +505,8 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    expect(await atomic(tx=>readDisposableReferralProgramAnalytics(tx,{tenantId:tenant,programId:saved.programId,monthKey:'2026-12'}))).toMatchObject({
      grossClaims:4,appliedClaims:4,reversedClaims:0,groups:[
        {unit:'COINS',grossClaims:4,positiveAwards:3,distinctReferrers:1,grossCoins:75,grossRewardMinor:null,voucherAllocations:null}]});
+   expect(await adminReport(saved.programId)).toMatchObject({grossClaims:4,reversedClaims:0,
+     groups:[{unit:'COINS',grossCoins:75,grossRewardMinor:null,voucherAllocations:null}]});
    const movements=(await pool!.request().query("SELECT PointsDelta,PointsBefore,PointsAfter FROM dbo.TblLoyaltyPointLedger WHERE ClientID=230 AND MovementType='REFERRAL_BONUS' ORDER BY LedgerID")).recordset;
    expect(movements).toEqual([{PointsDelta:20,PointsBefore:10.25,PointsAfter:30.25},{PointsDelta:25,PointsBefore:30.25,PointsAfter:55.25},{PointsDelta:30,PointsBefore:55.25,PointsAfter:85.25}]);
    expect(await row('SELECT COUNT(*) n FROM dbo.TblReferralDiscountVoucher WHERE ReferrerClientID=230')).toEqual({n:0});
