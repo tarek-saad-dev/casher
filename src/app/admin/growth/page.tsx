@@ -72,15 +72,15 @@ function GrowthReport({ scope }: { scope: GrowthViewScope }) {
 }
 
 function MonthlyMarketingSection({report}:{report?:MarketingReport}) {
-  return <section className={card}>
+  return <section className={card} aria-label="مصادر التسويق — الشهر المكتمل السابق">
     <h2 className="font-bold">مصادر التسويق — الشهر المكتمل السابق</h2>
     <p className="mt-2 text-xs leading-6 text-muted-foreground">بحسب تاريخ موعد الحجز، وليس تاريخ التحويل. آخر مصدر تسويقي مسجل؛ لا يمثل إثباتًا مستقلاً لمصدر الزيارة أو المبيعات.</p>
     {report&&<p className="mt-2 text-xs text-muted-foreground" dir="ltr">{report.period.from} – {report.period.through}</p>}
     {report?.status==='available'?<>
-      <div className="mt-4 grid grid-cols-3 gap-3">{([['إجمالي الحجوزات',report.totals.bookings],['مصدر تسويقي مسجل',report.attributed],['غير منسوب',report.unattributed]] as const).map(([label,value])=><div key={label} className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">{label}</p><strong className="mt-2 block text-xl tabular-nums">{fmt(value)}</strong></div>)}</div>
+      <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">{([['إجمالي الحجوزات',report.totals.bookings],['بيانات إسناد مسجلة',report.attributed],['غير منسوب',report.unattributed]] as const).map(([label,value])=><div key={label} className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">{label}</p><strong className="mt-2 block text-xl tabular-nums">{fmt(value)}</strong></div>)}</div>
       <div className="mt-4 overflow-x-auto"><table className="w-full text-right text-sm"><thead><tr className="border-b text-xs text-muted-foreground">{['المصدر','الوسيط','الحملة','الحجوزات','مؤكد حاليًا','ملغي','مكتمل','مرجع فاتورة'].map(label=><th key={label} scope="col" className="whitespace-nowrap p-2">{label}</th>)}</tr></thead><tbody>{report.groups.map(row=><tr className="border-b" key={[row.source,row.medium,row.campaign].join('|')}><td className="p-2">{row.source==='unattributed'?'غير منسوب':row.source}</td><td className="p-2">{row.medium==='unknown'?'غير معروف':row.medium}</td><td className="p-2" dir="ltr">{row.campaign==='none'?'—':row.campaign}</td>{[row.bookings,row.confirmed,row.cancelled,row.completed,row.invoiceLinked].map((n,i)=><td key={i} className="p-2 tabular-nums">{fmt(n)}</td>)}</tr>)}</tbody></table></div>
       {report.totals.bookings===0&&<p className="mt-3 text-sm text-muted-foreground">لا توجد حجوزات في هذا الشهر.</p>}
-      <p className="mt-3 text-xs leading-6 text-muted-foreground">البيانات غير المنسوبة تشمل الحجوزات السابقة للتفعيل أو التي لم تحفظ بيانات تسويقية. الحالات المعروضة حالية، وليست عدد أحداث التأكيد. لا يوجد إسناد للإيرادات.</p>
+      <p className="mt-3 text-xs leading-6 text-muted-foreground">الإسناد المسجل يشمل الزيارات المباشرة (Direct). البيانات غير المنسوبة تشمل الحجوزات السابقة للتفعيل أو التي لم تحفظ بيانات تسويقية. الحالات المعروضة حالية، وليست عدد أحداث التأكيد. لا يوجد إسناد للإيرادات.</p>
     </>:<p role="status" className="mt-4 rounded-lg border p-3 text-sm text-muted-foreground">{report?.status==='unavailable'?'بيانات التسويق غير متاحة حاليًا.':'تقرير مصادر التسويق لم يُفعّل بعد.'}</p>}
   </section>;
 }
