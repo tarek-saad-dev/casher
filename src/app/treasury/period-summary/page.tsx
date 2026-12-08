@@ -9,7 +9,6 @@ import {
 } from 'lucide-react';
 import PageHeader from '@/components/shared/PageHeader';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { TREASURY_INCOME_LABELS, type TreasuryIncomeKind } from '@/lib/treasury/incomeBreakdown';
 import PastDateIncomeModal  from '@/components/treasury/PastDateIncomeModal';
 import PastDateExpenseModal from '@/components/treasury/PastDateExpenseModal';
 import PastDateTransferModal from '@/components/treasury/PastDateTransferModal';
@@ -728,24 +727,46 @@ export default function TreasuryPeriodSummaryPage() {
 
       {data?.summary.incomeBreakdown && !loading && !error && (
         <Dialog open={showIncomeBreakdown} onOpenChange={setShowIncomeBreakdown}>
-          <DialogContent dir="rtl" className="sm:max-w-md">
+          <DialogContent dir="rtl" className="sm:max-w-2xl">
             <DialogHeader className="pe-8">
               <DialogTitle>تفاصيل إجمالي الإيرادات</DialogTitle>
-              <DialogDescription>مصادر المبالغ الواردة ضمن نفس الفترة والفلتر المستخدمين في ملخص الخزنة.</DialogDescription>
+              <DialogDescription>كل مصدر باسمه ومبلغه، حسب الفلاتر المطبقة على ملخص الخزنة.</DialogDescription>
             </DialogHeader>
             <div className="rounded-xl bg-success-soft p-4">
               <p className="text-xs text-muted-foreground">إجمالي الوارد</p>
               <p className="text-xl font-bold text-success tabular-nums">{fmt(data.summary.totalIncome)}</p>
             </div>
-            <dl className="divide-y divide-border">
-              {(Object.keys(TREASURY_INCOME_LABELS) as TreasuryIncomeKind[]).map(kind => (
-                <div key={kind} className="flex flex-wrap items-center justify-between gap-2 py-3">
-                  <dt>{TREASURY_INCOME_LABELS[kind]}</dt>
-                  <dd className="font-semibold tabular-nums">{fmt(data.summary.incomeBreakdown![kind])}</dd>
-                </div>
+            <div className="divide-y divide-border">
+              {data.summary.incomeBreakdown.length === 0 && (
+                <p className="py-4 text-center text-sm text-muted-foreground">لا توجد حركات واردة في الفترة المحددة.</p>
+              )}
+              {data.summary.incomeBreakdown.map(source => (
+                <details key={source.key} open className="py-3">
+                  <summary className="cursor-pointer rounded-sm text-sm focus-visible:outline focus-visible:outline-2">
+                    <span className="inline-flex w-[calc(100%-1.25rem)] flex-wrap items-baseline justify-between gap-2 align-top">
+                      <span className="font-semibold">{source.label}</span>
+                      <span className="font-bold tabular-nums">{fmt(source.amount)}</span>
+                    </span>
+                  </summary>
+                  <dl className="ms-3 mt-2 space-y-1 border-s border-border ps-3">
+                    {source.items.map(item => (
+                      <div key={item.key} className="flex flex-wrap items-baseline justify-between gap-2 py-1 text-xs">
+                        <dt className="text-muted-foreground">{item.label}</dt>
+                        <dd className="tabular-nums">{fmt(item.amount)}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </details>
               ))}
-            </dl>
-            <p className="text-xs text-muted-foreground leading-relaxed">الفواتير المختلطة أو غير محددة المصدر تظهر منفصلة؛ ولا تدخل الترحيلات الدفترية التي لم تُسجل في الخزنة ضمن الإجمالي. هذا تفصيل للوارد وليس للأرباح.</p>
+            </div>
+            <div className="flex flex-wrap justify-between gap-2 border-t border-border pt-3 font-semibold">
+              <span>مجموع التفاصيل</span>
+              <span className="tabular-nums">{fmt(data.summary.incomeBreakdown.reduce((sum, source) => sum + source.amount, 0))}</span>
+            </div>
+            {Math.round(data.summary.incomeBreakdown.reduce((sum, source) => sum + source.amount, 0) * 100) !== Math.round(data.summary.totalIncome * 100) && (
+              <p role="alert" className="text-sm text-destructive">يوجد فرق بين مجموع التفاصيل وإجمالي الخزنة، راجع البيانات.</p>
+            )}
+            <p className="text-xs text-muted-foreground leading-relaxed">توزع خصومات الفاتورة والتحصيل الجزئي على بنودها بنسبة قيمتها بعد خصم البند. الحركات الدفترية بلا قيد خزنة ليست جزءاً من إجمالي الوارد.</p>
           </DialogContent>
         </Dialog>
       )}
