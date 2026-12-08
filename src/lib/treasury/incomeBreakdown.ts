@@ -81,12 +81,30 @@ export function buildTreasuryIncomeBreakdown(rows: TreasuryIncomeGroup[], lines:
     item.cents += cents;
     source.items.set(itemKey, item);
   }
+  // Allocate each invoice's combined receipts once, avoiding cent drift across payment methods.
+  const receipts = new Map<string, TreasuryIncomeGroup>();
+  const groupedRows: TreasuryIncomeGroup[] = [];
   for (const row of rows) {
+    if (!isTreasurySale(row.InvoiceType) || row.InvoiceId == null) {
+      groupedRows.push(row);
+      continue;
+    }
+    const key = invoiceKey(row.InvoiceType, row.InvoiceId);
+    const existing = receipts.get(key);
+    if (existing) existing.Inflow = (Number(existing.Inflow) || 0) + (Number(row.Inflow) || 0);
+    else {
+      const receipt = { ...row };
+      receipts.set(key, receipt);
+      groupedRows.push(receipt);
+    }
+  }
+  for (const row of groupedRows) {
     const cents = moneyCents(row.Inflow);
     if (!cents) continue;
     if (isTreasurySale(row.InvoiceType)) {
       const invoiceLines = row.InvoiceId != null ? lineMap.get(invoiceKey(row.InvoiceType, row.InvoiceId)) ?? [] : [];
-      const allocations = allocateReceiptCents(cents, invoiceLines.map(line => moneyCents(line.LineNet)));
+      const allocations = invoiceLines.every(line => line.LineNet != null && Number.isFinite(Number(line.LineNet)))
+        ? allocateReceiptCents(cents, invoiceLines.map(line => moneyCents(line.LineNet))) : null;
       if (!allocations) {
         const reference = row.InvoiceId != null ? 'فاتورة #' + row.InvoiceId : 'حركة #' + (row.UnnamedMoveId ?? 'غير مسجل');
         add('sale-unresolved', 'فواتير تحتاج مطابقة البنود', JSON.stringify([row.InvoiceType, reference]), reference + ' — ' + (row.InvoiceType || 'مبيعات'), cents);
@@ -112,8 +130,9 @@ export function buildTreasuryIncomeBreakdown(rows: TreasuryIncomeGroup[], lines:
     const type = cleanName(row.InvoiceType) || 'نوع حركة غير مسجل';
     const payroll = row.PayrollIncome || row.EmployeeTxnKind === 'revenue';
     const label = category || (payroll ? 'إيراد موظف بدون فئة مسجلة' : row.CategoryId != null ? 'فئة #' + row.CategoryId : type + ' — بدون فئة مسجلة');
-    const key = JSON.stringify(['category', row.CategoryId, label, payroll ? 'employee' : '']);
-    const itemLabel = employee || (row.UnnamedMoveId != null ? 'حركة #' + row.UnnamedMoveId + (row.InvoiceId != null ? ' — فاتورة #' + row.InvoiceId : '') : label);
+    const key = JSON.stringify(['category', row.CategoryId, label]);
+    const reference = row.UnnamedMoveId != null ? 'حركة #' + row.UnnamedMoveId + (row.InvoiceId != null ? ' — فاتورة #' + row.InvoiceId : '') : '';
+    const itemLabel = [employee, reference].filter(Boolean).join(' — ') || label;
     add(key, label, JSON.stringify([row.EmployeeId, row.UnnamedMoveId]), itemLabel, cents);
   }
   return [...sources.entries()].map(([key, source]) => ({
