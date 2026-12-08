@@ -10,6 +10,9 @@ import { decideStaffEpoch, staffEpochForRenewal } from '../../src/lib/auth/staff
 import { readStagingLoginSnapshot, staffEpochProof } from '../../src/lib/auth/staffEpochStaging';
 import { recordProvisionedOwnerInTransaction, readRecordedOwner } from '../../src/lib/auth/staffOwnerIdentity';
 import { recordOwnerContactChallenge, confirmOwnerContactChallenge, OWNER_CONTACT_PURPOSE } from '../../src/lib/auth/staffOwnerContact';
+import { reauthenticateRecordedOwner, isIssuedOwnerProof } from '../../src/lib/auth/staffOwnerReauthentication';
+import { hashPassword } from '../../src/lib/auth/passwordHash';
+import type { SessionPayload } from '../../src/lib/session-types';
 
 const env = process.env;
 const saPassword = env.STAFF_EPOCH_FIXTURE_SA_PASSWORD;
@@ -126,15 +129,40 @@ async function run() {
     assert.deepEqual(await readRecordedOwner(pool,a),{kind:'recorded_owner',identity:a});
     console.log('PASS real SQL owner provenance: rollback, tenant isolation, admin denial and ambiguous membership denial');
     const contactPhone='201012345678',challengeId='cccccccc-1111-4111-8111-cccccccccccc';
-    // Fixture-only trusted server proof and provider acknowledgement; no live OTP.
-    const proof={...a,epoch:0,reauthenticatedAtMs:Date.now()-1000};
+    // Actual scrypt + SQL password reauthentication against fabricated verified
+    // session claims. Route-level signature verification and real OTP still separate.
+    const hashA=await hashPassword('fixture-old');
+    const hashB=await hashPassword('fixture-other');
+    for(const [id,hash] of [[41,hashA],[42,hashB]] as const){
+      await pool.request().input('id',id).input('hash',hash).query('UPDATE dbo.TblUser SET Password=@hash WHERE UserID=@id');
+    }
+    const session=(owner:typeof a,epoch=0):SessionPayload=>({
+      UserID:owner.userId,UserName:'Fixture',UserLevel:'admin',ActiveBranchID:1,
+      ActiveBranchCode:'TEST',BranchSessionVersion:1,TenantId:owner.tenantId,
+      MembershipId:owner.membershipId,CredentialEpoch:epoch,iat:Math.floor(Date.now()/1000)
+    });
+    assert.deepEqual(await reauthenticateRecordedOwner(pool,session(a),'wrong'),{kind:'denied'});
+    assert.deepEqual(await reauthenticateRecordedOwner(pool,session(a,1),'fixture-old'),{kind:'denied'});
+    assert.deepEqual(await reauthenticateRecordedOwner(pool,session(admin),'fixture-max'),{kind:'denied'});
+    const issued=await reauthenticateRecordedOwner(pool,session(a),'fixture-old');
+    if(issued.kind!=='authenticated')throw new Error('FIXTURE_OWNER_REAUTH_FAILED');
+    const proof=issued.proof;
+    assert.equal(isIssuedOwnerProof(proof),true);
+    assert.equal(isIssuedOwnerProof({...proof}),false);
+    console.log('PASS real SQL and scrypt owner reauthentication: wrong password, stale epoch, non-owner and forged proof denied');
     const sent={purpose:OWNER_CONTACT_PURPOSE,status:'SENT',phoneNormalized:contactPhone,challengeId,expiresAtMs:Date.now()+240000};
     const verified={purpose:OWNER_CONTACT_PURPOSE,verified:true,phoneNormalized:contactPhone,challengeId};
     await transaction(async tx=>{
       assert.deepEqual(await recordOwnerContactChallenge(tx,proof,contactPhone,{...sent,purpose:'SIGNUP'}),{kind:'denied'});
       assert.deepEqual(await recordOwnerContactChallenge(tx,{...proof,...admin},contactPhone,sent),{kind:'denied'});
+      assert.deepEqual(await recordOwnerContactChallenge(tx,{...proof},contactPhone,sent),{kind:'denied'});
       assert.deepEqual(await recordOwnerContactChallenge(tx,proof,contactPhone,sent),{kind:'recorded'});
     },true);
+    await transaction(async tx=>{
+      assert.deepEqual(await advanceStaffEpochInTransaction(tx,41,0),{kind:'advanced',epoch:1});
+      assert.deepEqual(await confirmOwnerContactChallenge(tx,proof,contactPhone,challengeId,verified),{kind:'denied'});
+    },false);
+    console.log('PASS owner contact proof denied after concurrent epoch advance');
     await transaction(async tx=>{
       assert.deepEqual(await confirmOwnerContactChallenge(tx,{...proof,...b},contactPhone,challengeId,verified),{kind:'denied'});
       assert.deepEqual(await confirmOwnerContactChallenge(tx,{...proof,epoch:1},contactPhone,challengeId,verified),{kind:'denied'});
@@ -148,7 +176,9 @@ async function run() {
       assert.deepEqual(await confirmOwnerContactChallenge(tx,proof,contactPhone,challengeId,verified),{kind:'denied'});
       assert.deepEqual(await recordOwnerContactChallenge(tx,proof,'201112345678',{...sent,phoneNormalized:'201112345678',challengeId:'dddddddd-1111-4111-8111-dddddddddddd'}),{kind:'denied'});
     },true);
-    const bProof={...b,epoch:0,reauthenticatedAtMs:Date.now()-1000};
+    const issuedB=await reauthenticateRecordedOwner(pool,session(b),'fixture-other');
+    if(issuedB.kind!=='authenticated')throw new Error('FIXTURE_OWNER_B_REAUTH_FAILED');
+    const bProof=issuedB.proof;
     const bChallenge='eeeeeeee-1111-4111-8111-eeeeeeeeeeee';
     await transaction(async tx=>{
       assert.deepEqual(await recordOwnerContactChallenge(tx,bProof,contactPhone,{...sent,challengeId:bChallenge}),{kind:'recorded'});
@@ -162,7 +192,7 @@ async function run() {
       assert.deepEqual(await advanceStaffEpochInTransaction(tx,41,0),{kind:'advanced',epoch:1});
       await write(tx,'fixture-rollback');
     },false);
-    await epoch(41,0); assert.equal(await password(41),'fixture-old');
+    await epoch(41,0); assert.equal(await password(41),hashA);
     console.log('PASS SQL transaction requirement and atomic rollback');
     // Two real concurrent transactions with the same expected epoch.
     // Both use the account-first locking primitive. Only the winner changes password.
@@ -176,7 +206,7 @@ async function run() {
     assert.deepEqual(outcomes.sort(),['advanced','conflict']);
     await epoch(41,1); await epoch(42,0);
     assert.match(await password(41),/^fixture-reset-[ab]$/);
-    assert.equal(await password(42),'fixture-other');
+    assert.equal(await password(42),hashB);
     const afterLogin=(await readStagingLoginSnapshot(pool,'fixture-owner')).recordset[0];
     assert.equal(afterLogin.StoredPassword,await password(41));
     assert.equal(afterLogin.CredentialEpoch,1);

@@ -1,19 +1,18 @@
 /**
  * Internal enrollment storage primitive for isolated QA only.
- * There is deliberately no HTTP route, password reauthentication issuer,
- * or OTP provider adapter in this slice. Never treat browser fields as proof.
+ * There is deliberately no HTTP route or OTP provider adapter in this slice.
+ * Proof must be issued by the internal password reauthentication service.
  * Caller must supply fresh server-verified password proof and a trusted,
  * independently authenticated provider response. No signup proof reuse.
  */
 import type { Transaction } from 'mssql';
-import type { OwnerIdentity } from './staffOwnerIdentity';
+import { isIssuedOwnerProof, type ReauthenticatedOwner } from './staffOwnerReauthentication';
 import { assertStaffEpochStagingDatabase } from './staffEpochStaging';
 import { MAX_STAFF_EPOCH } from './staffSessionEpoch';
 
 export const OWNER_CONTACT_PURPOSE = 'OWNER_CONTACT_ENROLLMENT' as const;
 const MAX_AGE_MS = 300_000;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-type ReauthenticatedOwner = OwnerIdentity & { epoch:number; reauthenticatedAtMs:number };
 type TrustedSent = {purpose:string; status:string; phoneNormalized:string; challengeId:string; expiresAtMs:number};
 type TrustedVerified = {purpose:string; verified:boolean; phoneNormalized:string; challengeId:string};
 type ContactResult = {kind:'recorded'|'verified'|'denied'};
@@ -26,7 +25,7 @@ export function normalizeOwnerRecoveryPhone(value:unknown):string {
   return normalized;
 }
 function validOwnerProof(p:ReauthenticatedOwner,now:number) {
-  return !!p && uuid.test(p.tenantId) && uuid.test(p.membershipId) &&
+  return isIssuedOwnerProof(p) && uuid.test(p.tenantId) && uuid.test(p.membershipId) &&
     Number.isSafeInteger(p.userId) && p.userId>0 && p.userId<=MAX_STAFF_EPOCH &&
     Number.isSafeInteger(p.epoch) && p.epoch>=0 && p.epoch<=MAX_STAFF_EPOCH &&
     Number.isSafeInteger(p.reauthenticatedAtMs) && p.reauthenticatedAtMs<=now &&
