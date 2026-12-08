@@ -39,7 +39,15 @@ export async function rehearseOwnerEnrollmentApi(pool:ConnectionPool,provider:Aw
     const [a,b,c]=owners;
     const aToken=encodeSessionPayload(a),otherSession=encodeSessionPayload({...a,iat:a.iat-1}),bToken=encodeSessionPayload(b),cToken=encodeSessionPayload(c);
     const origin='http://127.0.0.1:48123';
-    const deps={pool:async()=>pool,otp:()=>client};
+    // Minimal SQL fixture does not contain the commercial/branch tables.
+    // Supply an explicit simulated DRVO-013 gate result; actual route exports
+    // call authenticate(), covered by repository static guard and unit tests.
+    const gateByToken=new Map<string,SessionPayload>([[aToken,a],[otherSession,a],[bToken,b],[cToken,c]]);
+    const gateFor=(p:SessionPayload)=>({ok:true as const,userId:p.UserID,tenantId:p.TenantId!,membershipId:p.MembershipId!,activeBranchId:p.ActiveBranchID,isSuperAdmin:false});
+    const deps={pool:async()=>pool,otp:()=>client,authorizeTenant:async(req:Request)=>{
+      const p=gateByToken.get((req.headers.get('cookie')??'').replace(/^pos_session=/,''));
+      return p?gateFor(p):new Response(null,{status:403});
+    }};
     const start=createOwnerEnrollmentHandler('start',deps),verify=createOwnerEnrollmentHandler('verify',deps);
     function req(action:string,token:string|null,data:object,requestOrigin=origin){
       return new Request(origin+'/api/auth/owner-enrollment/'+action,{method:'POST',headers:{
@@ -55,7 +63,13 @@ export async function rehearseOwnerEnrollmentApi(pool:ConnectionPool,provider:Aw
     assert.equal((await start(req('start',aToken,{...startBody,password:'wrong'}))).status,403);
     const admin=encodeSessionPayload({...a,UserID:44,MembershipId:'aaaaaaaa-2222-4222-8222-aaaaaaaaaaaa',TenantId:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',CredentialEpoch:2147483647});
     assert.equal((await start(req('start',admin,startBody))).status,403);
-    const disabled=createOwnerEnrollmentHandler('start',{pool:async()=>{throw new Error('DISABLED_DB_TOUCHED')},otp:()=>{throw new Error('DISABLED_PROVIDER_TOUCHED')}});
+    const blocked=createOwnerEnrollmentHandler('start',{...deps,authorizeTenant:async()=>new Response(null,{status:403})});
+    assert.equal((await blocked(req('start',aToken,startBody))).status,403);
+    const mismatched=createOwnerEnrollmentHandler('start',{...deps,authorizeTenant:async()=>gateFor(b)});
+    assert.equal((await mismatched(req('start',aToken,startBody))).status,403);
+    const operator=createOwnerEnrollmentHandler('start',{...deps,authorizeTenant:async()=>({...gateFor(a),isSuperAdmin:true})});
+    assert.equal((await operator(req('start',aToken,startBody))).status,403);
+    const disabled=createOwnerEnrollmentHandler('start',{pool:async()=>{throw new Error('DISABLED_DB_TOUCHED')},otp:()=>{throw new Error('DISABLED_PROVIDER_TOUCHED')},authorizeTenant:async()=>{throw new Error('DISABLED_GATE_TOUCHED')}});
     process.env.OWNER_ENROLLMENT_API_QA='0';
     assert.equal((await disabled(req('start',aToken,startBody))).status,404);
     process.env.OWNER_ENROLLMENT_API_QA='1';
@@ -86,7 +100,7 @@ export async function rehearseOwnerEnrollmentApi(pool:ConnectionPool,provider:Aw
     const bPhone='201012345683';
     assert.equal((await start(req('start',bToken,{phone:bPhone,password}))).status,200);
     // Deliberately advance the epoch after provider consumes OTP but before SQL commit.
-    const raced=createOwnerEnrollmentHandler('verify',{pool:async()=>pool,otp:()=>({...client,verify:async(...args:Parameters<typeof client.verify>)=>{
+    const raced=createOwnerEnrollmentHandler('verify',{...deps,otp:()=>({...client,verify:async(...args:Parameters<typeof client.verify>)=>{
       const ack=await client.verify(...args);
       const tx=new sql.Transaction(pool);await tx.begin();let committed=false;
       try{assert.equal((await advanceStaffEpochInTransaction(tx,b.UserID,0)).kind,'advanced');await tx.commit();committed=true;}

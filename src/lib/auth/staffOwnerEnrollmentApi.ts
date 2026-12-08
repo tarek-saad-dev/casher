@@ -13,7 +13,9 @@ export function ownerEnrollmentQaEnabled(env:NodeJS.ProcessEnv=process.env) {
   return env.NODE_ENV==='test'&&env.GITHUB_ACTIONS==='true'&&env.CI==='true'&&
     env.STAFF_EPOCH_DISPOSABLE_SQL==='1'&&env.STAFF_EPOCH_STAGING_ONLY==='1'&&env.OWNER_ENROLLMENT_API_QA==='1';
 }
-type Dependencies={pool:()=>Promise<ConnectionPool>;otp:()=>ReturnType<typeof createOwnerOtpQaClient>};
+type TenantAuthorization={ok:true;userId:number;tenantId:string;membershipId:string;activeBranchId:number;isSuperAdmin:boolean};
+type AuthorizeTenant=(req:Request)=>Promise<TenantAuthorization|Response>;
+type Dependencies={pool:()=>Promise<ConnectionPool>;otp:()=>ReturnType<typeof createOwnerOtpQaClient>;authorizeTenant:AuthorizeTenant};
 const busy=new Set<number>();
 const verifyAdmission=createLoginAdmission({windowMs:60000,pairLimit:10,ipLimit:10,maxBuckets:4096,maxConcurrent:8});
 const response=(status:number,body:object)=>Response.json(body,{status,headers:{'Cache-Control':'no-store'}});
@@ -59,6 +61,14 @@ export function createOwnerEnrollmentHandler(action:'start'|'verify',deps:Depend
       const p=verified.payload;
       if(!p.TenantId||!p.MembershipId||p.CredentialEpoch===undefined)return denied();
       const session={...p,TenantId:p.TenantId,MembershipId:p.MembershipId,CredentialEpoch:p.CredentialEpoch};
+      // The Next route supplies the existing DRVO-013 authenticate() gate.
+      // Run it only after the disposable DB preflight and signature check.
+      // Independently compare the resolved tenant, membership and branch to
+      // the exact bound token before any body handling or OTP/SQL mutation.
+      const auth=await deps.authorizeTenant(req);
+      if(auth instanceof Response)return response(auth.status===401?401:auth.status>=500?503:403,{error:auth.status===401?'SESSION_REQUIRED':auth.status>=500?'TEMPORARILY_UNAVAILABLE':'OWNER_ENROLLMENT_DENIED'});
+      if(auth.ok!==true||auth.isSuperAdmin!==false||auth.userId!==p.UserID||auth.activeBranchId!==p.ActiveBranchID||
+        auth.tenantId.toLowerCase()!==p.TenantId.toLowerCase()||auth.membershipId.toLowerCase()!==p.MembershipId.toLowerCase())return denied();
       const data=await body(req);if(!data)return response(400,{error:'INVALID_INPUT'});
       // Exact-session binding, no reusable browser ticket. Branch switch or new
       // login invalidates this continuation; restart after pending expiry.
@@ -100,8 +110,9 @@ export function createOwnerEnrollmentHandler(action:'start'|'verify',deps:Depend
     }finally{release?.();if(locked!==undefined)busy.delete(locked);}
   };
 }
-export function ownerEnrollmentRoute(action:'start'|'verify'){
+export function ownerEnrollmentRoute(action:'start'|'verify',authorizeTenant:AuthorizeTenant){
   return createOwnerEnrollmentHandler(action,{
+    authorizeTenant,
     pool:async()=>{const {getPool}=await import('../db');return getPool();},
     otp:()=>createOwnerOtpQaClient({baseUrl:process.env.OWNER_ENROLLMENT_QA_OTP_URL??'',apiKey:process.env.OWNER_ENROLLMENT_QA_OTP_KEY??''}),
   });
