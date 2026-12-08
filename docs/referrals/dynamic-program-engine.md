@@ -408,6 +408,17 @@ local SQL; it does not start a listening HTTP server or prove website BFF
 transport. No new migration, dependency, production flag or live data access.
 Exact-head tests and independent review remain required.
 
+## Phase 28C correction: combined fixture tenant identity
+Exact 1eda855 disposable SQL run 48168181126 failed at startCutClubOtp with
+CUT_CLUB_SCHEMA_NOT_READY (8 referral tests passed, 1 failed; 13 December
+tests passed). The combined workflow seeds member SQL first, then the
+December seed intentionally renames CUT_SALON_TEST to CASHER_BOOT.
+The new route scenario incorrectly configured the pre-rename tenant code.
+Assert the exact synthetic tenant identity/status and configure the
+post-seed code; retain the real session and tenant-code security check.
+No production code, migration, guard, or database modification. The
+corrected end-to-end scenario still requires exact-head SQL acceptance.
+
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;
    preserve released 023/024/031 bytes. Use additive tenant-scoped versioned

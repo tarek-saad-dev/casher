@@ -268,7 +268,12 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    // is mocked. No listening HTTP server or external request is involved.
    vi.stubEnv('CUT_CLUB_MEMBER_WALLET_ENABLED','true');
    vi.stubEnv('CUT_CLUB_AUTH_TENANT_ID',tenant);
-   vi.stubEnv('CUT_CLUB_AUTH_TENANT_CODE','CUT_SALON_TEST');
+   // The December seed deliberately renames the synthetic member tenant.
+   // Keep the auth tenant-code check strict; verify fixture identity first.
+   const authTenant=await pool!.request().input('tenant',mssql.UniqueIdentifier,tenant)
+    .query('SELECT Code,Status FROM dbo.Tenant WHERE TenantId=@tenant;');
+   expect(authTenant.recordset).toEqual([{Code:'CASHER_BOOT',Status:'active'}]);
+   vi.stubEnv('CUT_CLUB_AUTH_TENANT_CODE','CASHER_BOOT');
    vi.stubEnv('CUT_CLUB_DYNAMIC_REWARDS_READ_ENABLED','true');
    const testBffKey=randomUUID()+randomUUID();
    vi.stubEnv('CUT_CLUB_BFF_SHARED_KEY',testBffKey);
