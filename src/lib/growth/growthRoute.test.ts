@@ -1,4 +1,4 @@
-import { beforeEach,describe,expect,it,vi } from 'vitest';
+import { afterEach,beforeEach,describe,expect,it,vi } from 'vitest';
 import { NextRequest,NextResponse } from 'next/server';
 const mocks=vi.hoisted(()=>({auth:vi.fn(),branch:vi.fn(),pool:vi.fn(),query:vi.fn(),input:vi.fn()}));
 vi.mock('@/lib/api-auth',()=>({requirePageAccess:mocks.auth,isAuthResult:(value:unknown)=>!(value instanceof NextResponse)}));
@@ -9,9 +9,10 @@ const auth={ok:true,userId:3,activeBranchId:7,tenantId:'11111111-1111-1111-1111-
 const branch={userId:3,branchId:7,branchCode:'GLEEM',branchName:'Gleem',tenantId:auth.tenantId,canViewReports:true,timeZone:'Africa/Cairo'};
 const req=(query='')=>new NextRequest('http://localhost/api/admin/growth'+query);
 beforeEach(()=>{
- vi.clearAllMocks();mocks.auth.mockResolvedValue(auth);mocks.branch.mockResolvedValue(branch);
+ vi.clearAllMocks();vi.stubEnv('GROWTH_MARKETING_REPORT_ENABLED','false');mocks.auth.mockResolvedValue(auth);mocks.branch.mockResolvedValue(branch);
  const request={input:mocks.input,query:mocks.query};mocks.input.mockReturnValue(request);mocks.pool.mockResolvedValue({request:()=>request});mocks.query.mockResolvedValue({recordset:[{source:'online',status:'done',count:2,linked:1}]});
 });
+afterEach(()=>vi.unstubAllEnvs());
 describe('growth report authorization',()=>{
  it('denies missing page access before branch or query',async()=>{
   mocks.auth.mockResolvedValueOnce(NextResponse.json({}, {status:403}));
@@ -44,3 +45,35 @@ describe('growth report authorization',()=>{
   mocks.branch.mockResolvedValueOnce({...branch,userId:99});
   expect((await GET(req())).status).toBe(403);expect(mocks.pool).not.toHaveBeenCalled();
  });
+
+describe('optional monthly attribution',()=>{
+ it('does not probe or read attribution when disabled',async()=>{
+  const body=await (await GET(req())).json();
+  expect(body.marketing.status).toBe('disabled');
+  expect(body.marketing.totals).toBeUndefined();
+  expect(mocks.query).toHaveBeenCalledTimes(1);
+ });
+ it('returns unavailable on missing column without issuing monthly query',async()=>{
+  vi.stubEnv('GROWTH_MARKETING_REPORT_ENABLED','true');
+  mocks.query.mockResolvedValueOnce({recordset:[{source:'online',status:'done',count:2,linked:1}]}).mockResolvedValueOnce({recordset:[{ok:0}]});
+  const body=await (await GET(req())).json();
+  expect(body.marketing.status).toBe('unavailable');expect(body.marketing.totals).toBeUndefined();
+  expect(body.totals.bookings).toBe(2);expect(mocks.query).toHaveBeenCalledTimes(2);
+ });
+ it('reuses authorized scope for monthly aggregates and never returns raw JSON',async()=>{
+  vi.stubEnv('GROWTH_MARKETING_REPORT_ENABLED','true');
+  mocks.query.mockResolvedValueOnce({recordset:[{source:'online',status:'done',count:2,linked:1}]}).mockResolvedValueOnce({recordset:[{ok:1}]}).mockResolvedValueOnce({recordset:[{source:'google',medium:'organic',campaign:'gbp_gleem',status:'confirmed',count:2,linked:0}]});
+  const response=await GET(req());expect(response.status).toBe(200);
+  const body=await response.json();expect(body.marketing).toMatchObject({status:'available',attributed:2,unattributed:0});
+  expect(mocks.input.mock.calls.filter(c=>c[0]==='tenant')).toEqual([['tenant','uuid',auth.tenantId],['tenant','uuid',auth.tenantId]]);
+  expect(mocks.input.mock.calls.filter(c=>c[0]==='branch')).toEqual([['branch','int',7],['branch','int',7]]);
+  expect(mocks.query.mock.calls[2][0]).toContain('b.BranchID=@branch');
+  expect(JSON.stringify(body)).not.toContain('MarketingAttributionJson');
+ });
+ it('retains operational report when optional SQL fails',async()=>{
+  vi.stubEnv('GROWTH_MARKETING_REPORT_ENABLED','true');
+  mocks.query.mockResolvedValueOnce({recordset:[{source:'online',status:'done',count:2,linked:1}]}).mockResolvedValueOnce({recordset:[{ok:1}]}).mockRejectedValueOnce(new Error('private SQL detail'));
+  const response=await GET(req());expect(response.status).toBe(200);
+  const body=await response.json();expect(body.marketing.status).toBe('unavailable');expect(body.totals.bookings).toBe(2);expect(JSON.stringify(body)).not.toContain('private SQL detail');
+ });
+});
