@@ -4,8 +4,10 @@ on:
     branches: [main]
     paths:
       - 'src/lib/auth/staff*Epoch*'
+      - 'src/lib/auth/staffOwnerIdentity*'
+      - 'src/platform/onboarding/provisionTenant.ts'
       - 'scripts/auth/staffEpochDisposableSql.ts'
-      - 'docs/drvo/owner-recovery/staff-credential-epoch.proposal.sql'
+      - 'docs/drvo/owner-recovery/*.proposal.sql'
       - '.github/workflows/staff-epoch-disposable-sql.yml'
 permissions:
   contents: read
