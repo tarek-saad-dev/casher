@@ -18,6 +18,7 @@ async function main(){
  loader._load=function(n,p,m){return n==='server-only'?{}:original.call(loader,n,p,m);};
  try{
   const {MONTHLY_MARKETING_SQL,summarizeMonthlyMarketing}=await import('../../src/lib/growth/monthlyMarketingGrowth');
+  const {BOOKING_GROWTH_SQL}=await import('../../src/lib/growth/bookingGrowthSql');
   const {isBookingMarketingSchemaReady}=await import('../../src/lib/booking/bookingMarketingSchema');
   const {bookingMarketingAttributionMigration:migration}=await import('./migrations/039-booking-marketing-attribution');
   for(let i=0;i<30;i++){
@@ -68,6 +69,22 @@ async function main(){
   assert.equal((await report(b,1)).totals.bookings,0);
   assert.equal((await report(b,2)).totals.bookings,1);
   console.log('PASS: actual monthly aggregate SQL; schema absent/present, date boundaries, malformed JSON, direct/unattributed and tenant isolation');
+  const operational=async(tenant:string,branch:number)=>(await db!.request()
+    .input('tenant',sql.UniqueIdentifier,tenant).input('branch',sql.Int,branch)
+    .input('from',sql.Date,new Date('2026-11-01T00:00:00Z')).input('end',sql.Date,new Date('2026-12-01T00:00:00Z'))
+    .query(BOOKING_GROWTH_SQL)).recordset;
+  assert.equal((await operational(a,1)).reduce((n,row)=>n+Number(row.count),0),6);
+  assert.equal((await operational(b,1)).length,0);
+  // The legacy Location schema permits duplicate branch IDs across tenants.
+  // Synthetic collision only: both aggregate queries must refuse both owners.
+  await db.request().input('tenant',sql.UniqueIdentifier,b).query('INSERT dbo.Location (TenantId,LegacyBranchId) VALUES (@tenant,1)');
+  for(const tenant of [a,b]){
+    await assert.rejects(()=>report(tenant,1),/Ambiguous growth branch ownership/);
+    await assert.rejects(()=>operational(tenant,1),/Ambiguous growth branch ownership/);
+  }
+  assert.equal((await report(b,2)).totals.bookings,1);
+  assert.equal((await operational(b,2)).reduce((n,row)=>n+Number(row.count),0),1);
+  console.log('PASS: both real aggregate SQL statements refuse ambiguous shared legacy branch mappings; unaffected branch remains available');
  }finally{
   loader._load=original;
   await db?.close().catch(()=>{});await master?.close().catch(()=>{});

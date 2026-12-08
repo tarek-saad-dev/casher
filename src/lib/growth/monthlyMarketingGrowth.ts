@@ -1,4 +1,5 @@
 import { mapPublicBookingStatus } from '@/lib/booking/publicBookingStatus';
+import { GROWTH_SCOPE_GUARD_SQL, GROWTH_EXCLUSIVE_OWNER_SQL } from './bookingGrowthSql';
 
 import { MARKETING_SOURCES as sources, MARKETING_MEDIA as media, MARKETING_CAMPAIGNS as campaigns } from '@/lib/booking/marketingAttribution';
 
@@ -21,6 +22,7 @@ export function previousAppointmentMonth(now:Date,timeZone:string) {
  * The exact branch/tenant and date predicates match the existing Growth report.
  */
 export const MONTHLY_MARKETING_SQL = `
+${GROWTH_SCOPE_GUARD_SQL}
 WITH Scoped AS (
  SELECT CASE WHEN b.Source COLLATE Latin1_General_100_BIN2=N'online' AND ISJSON(b.MarketingAttributionJson)=1
              THEN b.MarketingAttributionJson ELSE N'{}' END AS safeJson,
@@ -30,6 +32,7 @@ WITH Scoped AS (
  FROM dbo.Bookings b
  WHERE b.BranchID=@branch AND b.BookingDate>=@from AND b.BookingDate<@end
  AND EXISTS(SELECT 1 FROM dbo.Location l WHERE l.TenantId=@tenant AND l.LegacyBranchId=b.BranchID)
+ AND ${GROWTH_EXCLUSIVE_OWNER_SQL}
 ), Extracted AS (
  SELECT JSON_VALUE(safeJson,'$.version') AS version,
         JSON_VALUE(safeJson,'$.lastTouch.source') COLLATE Latin1_General_100_BIN2 AS rawSource,

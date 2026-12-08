@@ -1,5 +1,19 @@
+/** Legacy Bookings have only BranchID. A branch mapped to multiple tenants has
+ * no unambiguous owner. Fail closed, including historical/suspended mappings.
+ * Keep a second ownership predicate inside the aggregate for concurrent drift. */
+export const GROWTH_SCOPE_GUARD_SQL = `
+IF EXISTS (SELECT 1 FROM dbo.Location WHERE TenantId=@tenant AND LegacyBranchId=@branch)
+   AND EXISTS (SELECT 1 FROM dbo.Location WHERE TenantId<>@tenant AND LegacyBranchId=@branch)
+  THROW 51039, 'Ambiguous growth branch ownership', 1;
+`;
+export const GROWTH_EXCLUSIVE_OWNER_SQL = `
+NOT EXISTS (SELECT 1 FROM dbo.Location other
+ WHERE other.LegacyBranchId=b.BranchID AND other.TenantId<>@tenant)
+`;
+
 /** Shared read-only aggregate statement for authenticated API and staging SQL proof. */
 export const BOOKING_GROWTH_SQL = `
+        ${GROWTH_SCOPE_GUARD_SQL}
         WITH Scoped AS (
           SELECT
             CASE WHEN LOWER(LTRIM(RTRIM(b.Source))) IN (N'online',N'website',N'whatsapp',N'phone',N'walk_in',N'admin',N'operations')
@@ -10,6 +24,7 @@ export const BOOKING_GROWTH_SQL = `
           FROM dbo.Bookings b
           WHERE b.BranchID = @branch AND b.BookingDate >= @from AND b.BookingDate < @end
             AND EXISTS (SELECT 1 FROM dbo.Location l WHERE l.TenantId = @tenant AND l.LegacyBranchId = b.BranchID)
+            AND ${GROWTH_EXCLUSIVE_OWNER_SQL}
         )
         SELECT source, status, COUNT_BIG(*) AS count, SUM(CONVERT(bigint,linked)) AS linked
         FROM Scoped GROUP BY source, status;

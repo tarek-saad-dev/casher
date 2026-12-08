@@ -77,3 +77,12 @@ describe('optional monthly attribution',()=>{
   const body=await response.json();expect(body.marketing.status).toBe('unavailable');expect(body.totals.bookings).toBe(2);expect(JSON.stringify(body)).not.toContain('private SQL detail');
  });
 });
+
+it('fails closed on ambiguous legacy branch ownership before reading marketing data',async()=>{
+ vi.stubEnv('GROWTH_MARKETING_REPORT_ENABLED','true');
+ mocks.query.mockRejectedValueOnce(new Error('Ambiguous growth branch ownership'));
+ const response=await GET(req());
+ expect(response.status).toBe(503);
+ expect(await response.json()).toEqual({ok:false,code:'GROWTH_UNAVAILABLE'});
+ expect(mocks.query).toHaveBeenCalledTimes(1);
+});
