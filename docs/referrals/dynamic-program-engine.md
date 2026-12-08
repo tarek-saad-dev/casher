@@ -393,6 +393,21 @@ migration or dependency. Actual authenticated HTTP acceptance, query-plan
 review, website BFF and UI integration and coin purchase/fulfillment remain
 pending. Do not expose before independent release approval.
 
+## Phase 28C: authenticated reward route integration on disposable SQL
+Phase 28B exact-head CI executed its five route tests successfully; the
+existing Staging HTTP proof covers POS/refund, not this new member endpoint.
+Move session verification and snapshot into the same serializable read
+transaction using the already supported transaction argument; no second
+identity lookup and no financial writer changes. Security workflow explicitly
+includes the dedicated route suite. Extend the existing isolated credit
+scenario with a genuine OTP/session/account flow (external provider mocked),
+manual fixture link approval, authenticated NextRequest handler, spoofed
+query identity, no-store/CORS, restored and exhausted credit, POST/OPTIONS
+denial and session revocation. This invokes the route handler with real
+local SQL; it does not start a listening HTTP server or prove website BFF
+transport. No new migration, dependency, production flag or live data access.
+Exact-head tests and independent review remain required.
+
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;
    preserve released 023/024/031 bytes. Use additive tenant-scoped versioned

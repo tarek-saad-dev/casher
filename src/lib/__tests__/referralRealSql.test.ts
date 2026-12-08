@@ -1,5 +1,10 @@
 import {beforeAll,afterAll,describe,it,expect,vi} from 'vitest';
 import {randomUUID} from 'node:crypto';
+import {NextRequest} from 'next/server';
+const otpProvider=vi.hoisted(()=>({send:vi.fn(),verify:vi.fn()}));
+vi.mock('@/lib/integrations/drvowaClient',()=>({
+ sendDrvowaCutClubOtp:otpProvider.send,verifyDrvowaCutClubOtp:otpProvider.verify,
+}));
 import mssql from 'mssql';
 vi.mock('server-only',()=>({}));
 let pool:mssql.ConnectionPool|null=null;
@@ -27,6 +32,8 @@ import {readDisposableMonthlyChallenge} from '@/lib/referrals/programChallengeRe
 import {readDisposableReferralProgramAnalytics} from '@/lib/referrals/programAnalyticsFixture';
 import {readDisposableReferralReview} from '@/lib/referrals/programReviewFixture';
 import {readDisposableUnifiedRewards} from '@/lib/referrals/programUnifiedRewardsFixture';
+import {startCutClubOtp,verifyCutClubOtp,logoutCutClubSession} from '@/lib/cut-club/memberOtp';
+import {GET as getDynamicRewards,POST as postDynamicRewards,OPTIONS as optionsDynamicRewards} from '@/app/api/public/cut-club/referrals/rewards/route';
 const enabled=process.env.CI==='true'&&process.env.REFERRAL_EPHEMERAL_SQL==='1'&&process.env.DECEMBER_EPHEMERAL_SQL==='1'&&process.env.CUT_CLUB_EPHEMERAL_SQL==='1'&&process.env.CUT_CLUB_EPHEMERAL_HOST==='127.0.0.1'&&!process.env.DB_SERVER&&!process.env.CLOUD_DB_SERVER;
 const tenant='413d433e-f36b-1410-8820-009ec495c7e1',foreign='513d433e-f36b-1410-8820-009ec495c7e2';
 async function atomic<T>(fn:(tx:mssql.Transaction)=>Promise<T>){const tx=new mssql.Transaction(pool!);await tx.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);try{const v=await fn(tx);await tx.commit();return v;}catch(e){await tx.rollback().catch(()=>null);throw e;}}
@@ -257,6 +264,39 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    const creditOwner={tenantId:tenant,clientId:210};
    const balance=()=>atomic(tx=>readDisposableReferralCredit(tx,creditOwner));
    const rewards=()=>atomic(tx=>readDisposableUnifiedRewards(tx,creditOwner));
+   // Real local SQL session and route handler; only the external OTP provider
+   // is mocked. No listening HTTP server or external request is involved.
+   vi.stubEnv('CUT_CLUB_MEMBER_WALLET_ENABLED','true');
+   vi.stubEnv('CUT_CLUB_AUTH_TENANT_ID',tenant);
+   vi.stubEnv('CUT_CLUB_AUTH_TENANT_CODE','CUT_SALON_TEST');
+   vi.stubEnv('CUT_CLUB_DYNAMIC_REWARDS_READ_ENABLED','true');
+   const testBffKey=randomUUID()+randomUUID();
+   vi.stubEnv('CUT_CLUB_BFF_SHARED_KEY',testBffKey);
+   otpProvider.send.mockResolvedValue({challengeId:randomUUID(),status:'SENT',
+    expiresAtUtc:new Date(Date.now()+240000).toISOString(),resendAfterSec:60,idempotentReplay:false});
+   otpProvider.verify.mockImplementation(async (p:{phone:string;purpose:string})=>({
+    verified:true,phoneNormalized:p.phone,purpose:p.purpose}));
+   const issued=await startCutClubOtp('01000000210','LOGIN');
+   const auth=await verifyCutClubOtp(issued.pendingToken,'123456');
+   const request=(token=auth.sessionToken,key=testBffKey)=>new NextRequest(
+    'http://localhost/api/public/cut-club/referrals/rewards?clientId=230&tenantId='+foreign,
+    {headers:{authorization:'Bearer '+key,'x-cut-club-session':token}});
+   expect((await getDynamicRewards(request(auth.sessionToken,'invalid'))).status).toBe(401);
+   expect(await (await getDynamicRewards(request())).json()).toEqual({ok:true,status:'LINK_REQUIRED',rewards:null});
+   await pool!.request().input('tenant',mssql.UniqueIdentifier,tenant).query(`
+    UPDATE dbo.CutClubMemberAccount SET LinkStatus='ACTIVE',LegacyClientID=210,
+      LinkApprovedBy=1,LinkProofType='IN_PERSON_ID',LinkApprovedAtUtc=SYSUTCDATETIME()
+    WHERE TenantId=@tenant AND PhoneNormalized='201000000210';`);
+   const memberRewards=async()=>{
+    const response=await getDynamicRewards(request());
+    expect(response.status).toBe(200);expect(response.headers.get('cache-control')).toContain('no-store');
+    expect(response.headers.get('access-control-allow-origin')).toBeNull();
+    return (await response.json()).rewards;
+   };
+   expect(await memberRewards()).toEqual(await rewards());
+   expect(await memberRewards()).toMatchObject({promoCreditMinor:7500,coins:null,financiallyEnabled:false});
+   expect((await postDynamicRewards()).status).toBe(403);
+   expect((await optionsDynamicRewards()).status).toBe(403);
    expect(await rewards()).toEqual({coins:null,promoCreditMinor:7500,creditEarnedMinor:7500,creditSpentMinor:0,vouchers:[],financiallyEnabled:false});
    await expect(atomic(tx=>readDisposableUnifiedRewards(tx,{tenantId:foreign,clientId:210}))).rejects.toMatchObject({code:'CREDIT_OWNER_NOT_FOUND'});
    expect(await balance()).toEqual({earnedMinor:7500,spentMinor:0,availableMinor:7500});
@@ -308,6 +348,7 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    expect((raceRefund.find(x=>x.status==='rejected') as PromiseRejectedResult).reason).toMatchObject({code:'CREDIT_ALREADY_RESTORED'});
    expect(await balance()).toEqual({earnedMinor:7500,spentMinor:3000,availableMinor:4500});
    expect(await rewards()).toMatchObject({promoCreditMinor:4500,creditSpentMinor:3000});
+   expect(await memberRewards()).toMatchObject({promoCreditMinor:4500,creditSpentMinor:3000});
    expect(await row('SELECT COUNT(*) n FROM dbo.ReferralProgramCreditSpend WHERE ClientID=210')).toEqual({n:2});
    expect(await row('SELECT ActorUserID actor FROM dbo.ReferralProgramCreditRestoration WHERE InvoiceID=7403')).toEqual({actor:7});
    expect(await row('SELECT COUNT(*) n FROM dbo.TblinvServHead WHERE invID=7403')).toEqual({n:0});
@@ -315,6 +356,9 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    expect(await atomic(tx=>spend(tx,7406,4500))).toEqual({invoiceId:7406,amountMinor:4500,replayed:false});
    expect(await balance()).toEqual({earnedMinor:7500,spentMinor:7500,availableMinor:0});
    expect(await rewards()).toMatchObject({promoCreditMinor:0,creditEarnedMinor:7500,creditSpentMinor:7500});
+   expect(await memberRewards()).toMatchObject({promoCreditMinor:0,creditEarnedMinor:7500,creditSpentMinor:7500});
+   await logoutCutClubSession(auth.sessionToken);
+   expect((await getDynamicRewards(request())).status).toBe(401);
    // Spending promotional credit must not reset or reduce earned challenge progress.
    expect(await challenge()).toMatchObject({qualifyingCount:3,grossAwarded:7500,complete:true,next:null});
 

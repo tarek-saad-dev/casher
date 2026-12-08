@@ -9,12 +9,16 @@ export function memberDynamicRewardsReadEnabled(){
 /** Separate opt-in read contract; existing wallet and storefront unchanged. */
 export async function readMemberDynamicRewards(token:unknown){
  if(!memberDynamicRewardsReadEnabled())throw Error('DYNAMIC_REWARDS_READ_DISABLED');
- const session=await getCutClubSession(token);
- if(!session)return null;
- if(session.linkStatus!=='ACTIVE'||!session.legacyClientId)return {status:'LINK_REQUIRED' as const,rewards:null};
  const tx=new sql.Transaction(await getPool());
  await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
  try{
+  // The session, approved link and reward snapshot share one transaction.
+  // A concurrent revoke/unlink or phone change cannot slip between reads.
+  const session=await getCutClubSession(token,tx);
+  if(!session){await tx.commit();return null;}
+  if(session.linkStatus!=='ACTIVE'||!session.legacyClientId){
+   await tx.commit();return {status:'LINK_REQUIRED' as const,rewards:null};
+  }
   const rewards=await readOwnedUnifiedRewards(tx,{tenantId:session.tenantId,clientId:session.legacyClientId});
   await tx.commit();
   return {status:'ACTIVE' as const,rewards};

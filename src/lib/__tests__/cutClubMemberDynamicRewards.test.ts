@@ -28,20 +28,28 @@ describe('member dynamic rewards read-only endpoint',()=>{
   expect((await GET(req())).status).toBe(503);
   expect(stub.session).not.toHaveBeenCalled();expect(stub.pool).not.toHaveBeenCalled();
  });
- it('rejects absent session and returns link-required without SQL for unlinked member',async()=>{
+ it('rejects absent session and never reads rewards for unlinked member',async()=>{
   stub.session.mockResolvedValueOnce(null);expect((await GET(req())).status).toBe(401);
   stub.session.mockResolvedValueOnce({tenantId:'owned-tenant',legacyClientId:7,linkStatus:'REVIEW_REQUIRED'});
   expect(await (await GET(req())).json()).toEqual({ok:true,status:'LINK_REQUIRED',rewards:null});
-  expect(stub.pool).not.toHaveBeenCalled();
+  expect(stub.read).not.toHaveBeenCalled();
+  expect(stub.commit).toHaveBeenCalledTimes(2);
  });
  it('uses only session identity and commits a serializable read, never advertises redemption',async()=>{
   const res=await GET(req());
   expect(await res.json()).toEqual({ok:true,status:'ACTIVE',rewards});
-  expect(stub.session).toHaveBeenCalledWith('verified');
+  expect(stub.session).toHaveBeenCalledWith('verified',expect.anything());
+  expect(stub.session.mock.calls[0][1]).toBe(stub.read.mock.calls[0][0]);
   expect(stub.read).toHaveBeenCalledWith(expect.anything(),{tenantId:'owned-tenant',clientId:7});
   expect(stub.begin).toHaveBeenCalledWith(4);expect(stub.commit).toHaveBeenCalledOnce();
   expect(res.headers.get('cache-control')).toContain('no-store');
   expect(res.headers.get('access-control-allow-origin')).toBeNull();
+ });
+ it('rolls back on session lookup failure without reading any reward rows',async()=>{
+  stub.session.mockRejectedValueOnce(Error('internal session error'));
+  const res=await GET(req());expect(res.status).toBe(503);
+  expect(stub.read).not.toHaveBeenCalled();expect(stub.rollback).toHaveBeenCalledOnce();
+  expect(stub.commit).not.toHaveBeenCalled();
  });
  it('rolls back on inconsistent data and masks internal SQL errors',async()=>{
   stub.read.mockRejectedValueOnce(Error('internal details'));
