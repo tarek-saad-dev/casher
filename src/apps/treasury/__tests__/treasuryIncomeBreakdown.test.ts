@@ -1,49 +1,84 @@
 import { describe, expect, it } from 'vitest';
-import { buildTreasuryIncomeBreakdown, classifyTreasuryIncome, type TreasuryIncomeGroup } from '@/lib/treasury/incomeBreakdown';
+import { allocateReceiptCents, buildTreasuryIncomeBreakdown, type TreasuryIncomeGroup, type TreasurySaleLine } from '@/lib/treasury/incomeBreakdown';
 
-const base: TreasuryIncomeGroup = {
-  Inflow: 100, InvoiceType: 'ايرادات', CategoryName: null, PayrollIncome: false,
-  EmployeeTxnKind: null, LineCount: null, AssignedLines: null,
-};
-const row = (patch: Partial<TreasuryIncomeGroup>): TreasuryIncomeGroup => ({ ...base, ...patch });
+const row = (patch: Partial<TreasuryIncomeGroup> = {}): TreasuryIncomeGroup => ({
+  Inflow: 100, InvoiceType: 'ايرادات', InvoiceId: null, CategoryId: null,
+  CategoryName: null, EmployeeId: null, EmployeeName: null, PayrollIncome: false,
+  EmployeeTxnKind: null, UnnamedMoveId: null, ...patch,
+});
+const line = (patch: Partial<TreasurySaleLine> = {}): TreasurySaleLine => ({
+  InvoiceType: 'مبيعات', InvoiceId: 123, DetailId: 1, ProductId: 10,
+  ProductName: 'قص شعر', ProductType: 'serv', EmployeeId: 5,
+  EmployeeName: 'أحمد', LineNet: 150, ...patch,
+});
+const sale = (amount: number) => row({ Inflow: amount, InvoiceType: 'مبيعات', InvoiceId: 123 });
+const total = (sources: ReturnType<typeof buildTreasuryIncomeBreakdown>) => sources.reduce((sum, source) => sum + Math.round(source.amount * 100), 0);
 
-describe('treasury period income details', () => {
-  it.each([
-    [row({ InvoiceType: 'مبيعات', LineCount: 2, AssignedLines: 2 }), 'services'],
-    [row({ InvoiceType: 'مبيعات', LineCount: 2, AssignedLines: 0 }), 'retail'],
-    [row({ InvoiceType: 'مبيعات', LineCount: 2, AssignedLines: 1 }), 'mixedSales'],
-    [row({ InvoiceType: 'مبيعات بالكارت', LineCount: 0 }), 'mixedSales'],
-    [row({ PayrollIncome: true }), 'employeeIncome'],
-    [row({ EmployeeTxnKind: 'revenue' }), 'employeeIncome'],
-    [row({ CategoryName: 'تمويل من موظف' }), 'employeeIncome'],
-    [row({ CategoryName: 'تحويل تسوية مستحقات موظف', EmployeeTxnKind: 'revenue' }), 'settlements'],
-    [row({ CategoryName: 'ترحيل راتب' }), 'settlements'],
-    [row({ CategoryName: 'رد سلفة' }), 'settlements'],
-    [row({ CategoryName: 'تحويل بين طرق الدفع' }), 'transfers'],
-    [row({ CategoryName: 'إيراد آخر' }), 'other'],
-  ] as const)('assigns each incoming group to exactly one bucket', (group, expected) => {
-    expect(classifyTreasuryIncome(group)).toBe(expected);
+describe('treasury receipt allocation', () => {
+  it('preserves exact line net amounts when fully collected', () => {
+    expect(allocateReceiptCents(20000, [15000, 5000])).toEqual([15000, 5000]);
   });
-
-  it('reconciles signed incoming values, ignoring outflow-only groups', () => {
-    const rows = [
-      row({ Inflow: 180.25, InvoiceType: 'مبيعات', LineCount: 1, AssignedLines: 1 }),
-      row({ Inflow: 20.5, InvoiceType: 'مبيعات', LineCount: 1, AssignedLines: 0 }),
-      row({ Inflow: 40, InvoiceType: 'مبيعات', LineCount: 2, AssignedLines: 1 }),
-      row({ Inflow: 10, PayrollIncome: true }),
-      row({ Inflow: 2.25, CategoryName: 'تسوية' }),
-      row({ Inflow: 5, CategoryName: 'تحويل' }),
-      row({ Inflow: 7 }),
-      row({ Inflow: -1, CategoryName: 'تمويل من موظف' }),
-      row({ Inflow: 0, CategoryName: 'ترحيل' }),
-      row({ Inflow: null }),
-    ];
-    const breakdown = buildTreasuryIncomeBreakdown(rows);
-    expect(breakdown).toEqual({ services: 180.25, retail: 20.5, mixedSales: 40, employeeIncome: 9, settlements: 2.25, transfers: 5, other: 7 });
-    expect(Object.values(breakdown).reduce((a, b) => a + b, 0)).toBeCloseTo(rows.reduce((a, b) => a + (b.Inflow ?? 0), 0), 2);
+  it('allocates a discount or partial receipt to both service and product', () => {
+    expect(allocateReceiptCents(15000, [15000, 5000])).toEqual([11250, 3750]);
   });
+  it('keeps signed reversals', () => {
+    expect(allocateReceiptCents(-5000, [15000, 5000])).toEqual([-3750, -1250]);
+  });
+  it('allocates tiny amounts with no negative shares or lost cents', () => {
+    const values = allocateReceiptCents(3, [1, 1, 1, 1, 1, 1])!;
+    expect(values).toEqual([1, 1, 1, 0, 0, 0]);
+  });
+  it.each([{ weights: [] }, { weights: [0, 0] }, { weights: [-10, 100] }, { weights: [NaN, 10] }])('does not invent missing or invalid allocations', ({ weights }) => {
+    expect(allocateReceiptCents(100, weights)).toBeNull();
+  });
+});
 
-  it('returns zeros for an empty period', () => {
-    expect(Object.values(buildTreasuryIncomeBreakdown([]))).toEqual([0, 0, 0, 0, 0, 0, 0]);
+describe('treasury detailed income sources', () => {
+  it('separates mixed invoice line values and displays their actual names', () => {
+    const sources = buildTreasuryIncomeBreakdown([sale(180)], [
+      line(), line({ DetailId: 2, ProductId: 20, ProductName: 'شامبو', ProductType: 'pro', EmployeeId: null, EmployeeName: null, LineNet: 50 }),
+    ]);
+    expect(sources.map(s => [s.label, s.amount])).toEqual([['خدمات الصنايعية', 135], ['مبيعات المنتجات', 45]]);
+    expect(sources[0].items[0].label).toBe('قص شعر — أحمد');
+    expect(sources[1].items[0].label).toBe('شامبو');
+    expect(total(sources)).toBe(18000);
+  });
+  it('keeps each actual category separate, including custom and new categories', () => {
+    const sources = buildTreasuryIncomeBreakdown([
+      row({ CategoryId: 1, CategoryName: 'إيراد موظف', EmployeeId: 5, EmployeeName: 'أحمد', PayrollIncome: true, Inflow: 40 }),
+      row({ CategoryId: 2, CategoryName: 'ترحيل راتب', Inflow: 100 }),
+      row({ CategoryId: 3, CategoryName: 'تسوية حساب موظف', Inflow: 20 }),
+      row({ CategoryId: 4, CategoryName: 'تحويل بين طرق الدفع', Inflow: 10 }),
+      row({ CategoryId: 5, CategoryName: 'عمولة تسويق', Inflow: 5 }),
+      row({ CategoryId: 6, CategoryName: 'تصنيف جديد', Inflow: 4 }),
+    ]);
+    expect(sources.map(s => s.label)).toEqual(['ترحيل راتب', 'إيراد موظف', 'تسوية حساب موظف', 'تحويل بين طرق الدفع', 'عمولة تسويق', 'تصنيف جديد']);
+    expect(sources.find(s => s.label === 'إيراد موظف')?.items[0].label).toBe('أحمد');
+    expect(total(sources)).toBe(17900);
+  });
+  it('retains references when a category or invoice line is missing', () => {
+    const sources = buildTreasuryIncomeBreakdown([sale(25), row({ InvoiceId: 87, UnnamedMoveId: 456, Inflow: 50 })]);
+    expect(total(sources)).toBe(7500);
+    expect(sources.flatMap(s => s.items).map(i => i.label)).toContain('حركة #456 — فاتورة #87');
+    expect(sources.flatMap(s => s.items).map(i => i.label)).toContain('فاتورة #123 — مبيعات');
+  });
+  it('does not classify unknown product types as products or verified services', () => {
+    const sources = buildTreasuryIncomeBreakdown([sale(100)], [line({ ProductType: null })]);
+    expect(sources[0].label).toBe('بنود مرتبطة بصنايعي — نوع الصنف غير مسجل');
+  });
+  it('includes each incoming cash amount once even when an invoice has multiple payment rows', () => {
+    const sources = buildTreasuryIncomeBreakdown([sale(80), sale(70), sale(-10), row({ Inflow: 0 }), row({ Inflow: null })], [line()]);
+    expect(total(sources)).toBe(14000);
+    expect(sources[0].items[0].amount).toBe(140);
+  });
+  it('reconciles each source against its detail lines', () => {
+    const sources = buildTreasuryIncomeBreakdown([sale(90), sale(30), row({ CategoryId: 7, CategoryName: 'تبرعات', Inflow: 1.25 })], [
+      line(), line({ DetailId: 2, ProductId: 22, ProductType: 'pro', LineNet: 50 }),
+    ]);
+    expect(total(sources)).toBe(12125);
+    for (const source of sources) expect(source.items.reduce((sum, item) => sum + Math.round(item.amount * 100), 0)).toBe(Math.round(source.amount * 100));
+  });
+  it('returns no phantom categories for an empty period', () => {
+    expect(buildTreasuryIncomeBreakdown([])).toEqual([]);
   });
 });
