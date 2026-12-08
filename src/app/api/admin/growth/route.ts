@@ -5,7 +5,9 @@ import { getPool, sql } from '@/lib/db';
 import { appointmentWindow, parseGrowthWindow, summarizeBookingGrowth, type GrowthRow } from '@/lib/growth/bookingGrowth';
 
 import { BOOKING_GROWTH_SQL } from '@/lib/growth/bookingGrowthSql';
-import { previousAppointmentMonth, MARKETING_SCHEMA_READY_SQL, MONTHLY_MARKETING_SQL, summarizeMonthlyMarketing } from '@/lib/growth/monthlyMarketingGrowth';
+import { previousAppointmentMonth, MONTHLY_MARKETING_SQL, summarizeMonthlyMarketing } from '@/lib/growth/monthlyMarketingGrowth';
+
+import { isBookingMarketingSchemaReady } from '@/lib/booking/bookingMarketingSchema';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -44,8 +46,7 @@ export async function GET(req: NextRequest) {
     if (process.env.GROWTH_MARKETING_REPORT_ENABLED === 'true') {
       marketing = { status: 'unavailable', period: month };
       try {
-        const ready = await pool.request().query(MARKETING_SCHEMA_READY_SQL);
-        if (Number(ready.recordset[0]?.ok) === 1) {
+        if (await isBookingMarketingSchemaReady(pool)) {
           const monthly = await pool.request()
             .input('tenant', sql.UniqueIdentifier, auth.tenantId)
             .input('branch', sql.Int, branch.branchId)

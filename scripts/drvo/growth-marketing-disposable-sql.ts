@@ -17,7 +17,9 @@ async function main(){
  const original=loader._load;
  loader._load=function(n,p,m){return n==='server-only'?{}:original.call(loader,n,p,m);};
  try{
-  const {MARKETING_SCHEMA_READY_SQL,MONTHLY_MARKETING_SQL,summarizeMonthlyMarketing}=await import('../../src/lib/growth/monthlyMarketingGrowth');
+  const {MONTHLY_MARKETING_SQL,summarizeMonthlyMarketing}=await import('../../src/lib/growth/monthlyMarketingGrowth');
+  const {isBookingMarketingSchemaReady}=await import('../../src/lib/booking/bookingMarketingSchema');
+  const {bookingMarketingAttributionMigration:migration}=await import('./migrations/039-booking-marketing-attribution');
   for(let i=0;i<30;i++){
    const pool=new sql.ConnectionPool(config);
    try{master=await pool.connect();break;}catch{await pool.close().catch(()=>{});await new Promise(r=>setTimeout(r,2000));}
@@ -32,11 +34,12 @@ async function main(){
    CREATE TABLE dbo.Location(TenantId UNIQUEIDENTIFIER NOT NULL,LegacyBranchId INT NOT NULL);
    CREATE TABLE dbo.Bookings(BranchID INT NOT NULL,BookingDate DATE NOT NULL,Source NVARCHAR(40),Status NVARCHAR(40),ConvertedInvID INT,ConvertedInvType NVARCHAR(20));
   `);
-  const ready=async()=>Number((await db!.request().query(MARKETING_SCHEMA_READY_SQL)).recordset[0].ok);
-  assert.equal(await ready(),0);
-  // Minimal fixture matching #540 column contract; not a migration registration.
-  await db.request().batch('ALTER TABLE dbo.Bookings ADD MarketingAttributionJson NVARCHAR(1024) NULL');
-  assert.equal(await ready(),1);
+  const ctx={pool:db,database:name,appCommitSha:null};
+  assert.equal(await isBookingMarketingSchemaReady(db),false);
+  assert.equal((await migration.verify(ctx)).ok,false);
+  await migration.apply(ctx);
+  assert.equal(await isBookingMarketingSchemaReady(db),true);
+  assert.equal((await migration.verify(ctx)).ok,true);
   const a='11111111-1111-4111-8111-111111111111',b='22222222-2222-4222-8222-222222222222';
   await db.request().batch(`
    INSERT dbo.Location VALUES ('${a}',1),('${b}',2);

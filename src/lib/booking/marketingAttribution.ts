@@ -5,8 +5,10 @@
  */
 export const ATTRIBUTION_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 const CLOCK_SKEW_MS = 5 * 60 * 1000;
-const SOURCES = new Set(["google", "bing", "facebook", "instagram", "whatsapp", "tiktok", "youtube", "email", "direct", "referral", "other"]);
-const MEDIA = new Set(["organic", "cpc", "paid", "paid_social", "social", "referral", "email", "message", "none", "other"]);
+export const MARKETING_SOURCES: readonly string[] = Object.freeze(["google", "bing", "facebook", "instagram", "whatsapp", "tiktok", "youtube", "email", "direct", "referral", "other"]);
+const SOURCES = new Set(MARKETING_SOURCES);
+export const MARKETING_MEDIA: readonly string[] = Object.freeze(["organic", "cpc", "paid", "paid_social", "social", "referral", "email", "message", "none", "other"]);
+const MEDIA = new Set(MARKETING_MEDIA);
 const PUBLIC_PATHS = new Set([
   "/", "/book", "/prices", "/branches/gleem", "/branches/camp-caesar",
   "/services", "/services/hair-protein", "/groom", "/cut-club",
@@ -41,7 +43,8 @@ function normalized(value: unknown, allowed: Set<string>): string | null {
 // Closed, reviewed campaign vocabulary. A syntactically valid personal name
 // or tracking identifier is still not an approved campaign code.
 // Extend deliberately in both API and website contracts for future campaigns.
-const CAMPAIGNS = new Set(["gbp_gleem", "gbp_camp_caesar"]);
+export const MARKETING_CAMPAIGNS: readonly string[] = Object.freeze(["gbp_gleem", "gbp_camp_caesar"]);
+const CAMPAIGNS = new Set(MARKETING_CAMPAIGNS);
 const CONTENT_CODES = new Set(["booking_button"]);
 function campaignCode(value: unknown, allowed: Set<string>): string | undefined {
   if (typeof value !== "string" || value.length > 64) return undefined;

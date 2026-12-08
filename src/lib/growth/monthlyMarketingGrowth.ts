@@ -1,8 +1,7 @@
 import { mapPublicBookingStatus } from '@/lib/booking/publicBookingStatus';
 
-const sources = ['google','bing','facebook','instagram','whatsapp','tiktok','youtube','email','direct','referral','other'] as const;
-const media = ['organic','cpc','paid','paid_social','social','referral','email','message','none','other'] as const;
-const campaigns = ['gbp_gleem','gbp_camp_caesar'] as const;
+import { MARKETING_SOURCES as sources, MARKETING_MEDIA as media, MARKETING_CAMPAIGNS as campaigns } from '@/lib/booking/marketingAttribution';
+
 const sourceList = sources.map(s=>"N'"+s+"'").join(',');
 const mediumList = media.map(s=>"N'"+s+"'").join(',');
 const campaignList = campaigns.map(s=>"N'"+s+"'").join(',');
@@ -17,14 +16,7 @@ export function previousAppointmentMonth(now:Date,timeZone:string) {
   return {from:iso(start),through:iso(end-86400000),endExclusive:iso(end),timeZone};
 }
 
-export const MARKETING_SCHEMA_READY_SQL = `
-SELECT CASE WHEN EXISTS (
- SELECT 1 FROM sys.columns c JOIN sys.types t ON t.user_type_id=c.user_type_id
- WHERE c.object_id=OBJECT_ID(N'dbo.Bookings',N'U') AND c.name=N'MarketingAttributionJson'
-   AND t.name=N'nvarchar' AND c.max_length=2048 AND c.is_nullable=1 AND c.is_computed=0
-) THEN 1 ELSE 0 END AS ok;`;
-
-/** Closed vocabulary shared with #529 v1 contract; extend together.
+/** Closed vocabulary imported from the authoritative #529 v1 contract.
  * Only aggregate fields returned; invalid JSON safely becomes an empty object.
  * The exact branch/tenant and date predicates match the existing Growth report.
  */
