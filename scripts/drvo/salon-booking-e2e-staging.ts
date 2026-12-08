@@ -129,8 +129,13 @@ async function main() {
         id: migration.migrationId, key: migration.migrationKey, checksum: migration.checksum,
       }));
       console.log('ATTRIBUTION_STAGING_ADMISSION ' + JSON.stringify(admission));
+      const { planBookingAttributionStaging } = await import('./booking-attribution-registry');
+      const schemaVerified = await migration.verify({pool,database:EXPECTED_DB,appCommitSha:process.env.DEPLOY_COMMIT_SHA ?? null});
+      const reviewPlan = planBookingAttributionStaging(DRVO_MIGRATIONS, safe, migration, schemaVerified.ok);
+      console.log('ATTRIBUTION_STAGING_REVIEW_PLAN ' + JSON.stringify(reviewPlan));
       // Successful diagnostic execution is never proof of E2E readiness.
       if (process.env.BOOKING_ATTRIBUTION_STAGING_PLAN_ONLY === '1') {
+        check(reviewPlan.readyForApproval || reviewPlan.alreadyApplied, 'Only expected 039 pending or verified applied state is admissible');
         console.log('ATTRIBUTION_STAGING_PLAN_ONLY_PASS; no schema or business writes');
         return;
       }

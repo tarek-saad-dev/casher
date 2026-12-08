@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DRVO_MIGRATIONS, assertDrvoMigrationManifestValid } from '../migrations';
 import { isAcceptedChecksum } from '../checksum';
-import { inspectBookingAttributionRegistry } from '../booking-attribution-registry';
+import { inspectBookingAttributionRegistry, planBookingAttributionStaging } from '../booking-attribution-registry';
 import { STAGING_LEDGER_001_038 } from './fixtures/stagingLedger001038';
 
 describe('canonical migration reconciliation (captured staging metadata only)', () => {
@@ -24,5 +24,28 @@ describe('canonical migration reconciliation (captured staging metadata only)', 
     expect(plan).toEqual({ready:false, blockers:['missing-applied:39','candidate-not-exactly-applied']});
     const syntheticApplied = [...STAGING_LEDGER_001_038, {id:39,key:candidate.migrationKey,checksum:candidate.checksum}];
     expect(inspectBookingAttributionRegistry(DRVO_MIGRATIONS, syntheticApplied, candidate)).toEqual({ready:true,blockers:[]});
+  });
+});
+
+describe('read-only staging approval plan', () => {
+  const candidate = DRVO_MIGRATIONS[38]!;
+  const ledger = STAGING_LEDGER_001_038;
+  it('reports one pending exact candidate and canonical manifest digest', () => {
+    const plan = planBookingAttributionStaging(DRVO_MIGRATIONS, ledger, candidate, false);
+    expect(plan).toMatchObject({readyForApproval:true,alreadyApplied:false,highestRisk:'MEDIUM',requiresBackup:true,
+      pending:[{id:39,key:candidate.migrationKey,checksum:candidate.checksum}],schemaReady:false});
+    expect(plan.manifestDigest).toMatch(/^[a-f0-9]{64}$/);
+  });
+  it('refuses missing predecessors, checksum drift, duplicate or conflicting IDs', () => {
+    for (const rows of [ledger.slice(1), [{...ledger[0]!,checksum:'0'.repeat(64)},...ledger.slice(1)],
+      [...ledger,ledger[0]!], [{...ledger[0]!,id:39},...ledger.slice(1)]]) {
+      expect(planBookingAttributionStaging(DRVO_MIGRATIONS, rows, candidate, false).readyForApproval).toBe(false);
+    }
+  });
+  it('refuses a schema-only orphan and recognizes exact applied state only with schema', () => {
+    expect(planBookingAttributionStaging(DRVO_MIGRATIONS, ledger, candidate, true).readyForApproval).toBe(false);
+    const applied = [...ledger,{id:39,key:candidate.migrationKey,checksum:candidate.checksum}];
+    expect(planBookingAttributionStaging(DRVO_MIGRATIONS, applied, candidate, true)).toMatchObject({alreadyApplied:true,readyForApproval:false,pending:[]});
+    expect(planBookingAttributionStaging(DRVO_MIGRATIONS, applied, candidate, false).alreadyApplied).toBe(false);
   });
 });

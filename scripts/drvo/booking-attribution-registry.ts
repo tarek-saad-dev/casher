@@ -1,5 +1,6 @@
 import { isAcceptedChecksum } from './checksum';
-import type { DrvoMigrationDefinition } from './types';
+import type { AppliedDrvoMigrationRow, DrvoMigrationDefinition } from './types';
+import { buildDrvoProductionMigrationPlan } from './migration-control';
 
 type Definition = Pick<DrvoMigrationDefinition, 'migrationId' | 'migrationKey' | 'checksum' | 'legacyChecksums'>;
 type Row = { id: number; key: string; checksum: string };
@@ -40,4 +41,38 @@ export function inspectBookingAttributionRegistry(
     blockers.add('candidate-not-exactly-applied');
   }
   return { ready: blockers.size === 0, blockers: [...blockers] };
+}
+
+/** Staging-only review summary, using the canonical planning algorithm.
+ * No SQL, no approval and no execution. The strict identity gate is additional
+ * to the existing planner's key/checksum comparison.
+ */
+export function planBookingAttributionStaging(
+  manifest: DrvoMigrationDefinition[], rows: readonly Row[], candidate: Definition,
+  schemaReady: boolean,
+) {
+  // The central planner consumes only identity and checksum. The remaining
+  // fields below are deliberately unused synthetic metadata, not ledger facts.
+  const appliedRows: AppliedDrvoMigrationRow[] = rows.map(row => ({
+    MigrationId: row.id, MigrationKey: row.key, Checksum: row.checksum,
+    Name: row.key, AppliedAtUtc: new Date(0), AppCommitSha: null, ExecutionMs: 0,
+  }));
+  const plan = buildDrvoProductionMigrationPlan({ migrations: manifest, appliedRows });
+  const admission = inspectBookingAttributionRegistry(manifest, rows, candidate);
+  const pending = plan.pending.map(item => ({id:item.migrationId,key:item.migrationKey,checksum:item.checksum}));
+  const candidateOnlyPending = pending.length === 1 &&
+    pending[0]!.id === candidate.migrationId &&
+    pending[0]!.key === candidate.migrationKey &&
+    pending[0]!.checksum === candidate.checksum;
+  const expected = ['missing-applied:' + candidate.migrationId, 'candidate-not-exactly-applied'];
+  const onlyExpectedBlockers = admission.blockers.length === expected.length &&
+    expected.every(blocker => admission.blockers.includes(blocker));
+  return {
+    manifestDigest: plan.manifestDigest, pending, highestRisk: plan.highestRisk,
+    requiresBackup: plan.requiresBackup, schemaReady,
+    // An already-present column with missing ledger is a separate reconciliation.
+    readyForApproval: plan.ok && candidateOnlyPending && onlyExpectedBlockers && !schemaReady,
+    alreadyApplied: plan.ok && pending.length === 0 && admission.ready && schemaReady,
+    blockers: admission.blockers,
+  };
 }
