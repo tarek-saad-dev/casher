@@ -419,6 +419,20 @@ post-seed code; retain the real session and tenant-code security check.
 No production code, migration, guard, or database modification. The
 corrected end-to-end scenario still requires exact-head SQL acceptance.
 
+## Phase 29A: existing admin builder analytics integration
+Exact 5e31917 CI and disposable SQL passed (9 referrals, 13 December).
+Extract the already tested SELECT-only cohort reader; preserve the fixture
+guard and use an admin-authenticated serializable read, default off behind
+both draft management and REFERRAL_PROGRAM_ANALYTICS_ENABLED. Explicit
+program/month only, no query tenant, no caching. Add an on-demand panel to
+the selected saved program in the existing builder, strict response
+validation and stale request cancellation. Separate EGP credit, coins
+and voucher counts, do not call gross issuance realized cost. No polling,
+new dependencies, migrations or financial activation. Unit/API tests
+added; browser acceptance, authenticated real SQL route acceptance,
+query-plan review and exact-head CI remain required. Coin redemption and
+member UI are not implemented in this phase.
+
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;
    preserve released 023/024/031 bytes. Use additive tenant-scoped versioned
