@@ -26,6 +26,7 @@ import {selectReferralProgram} from '@/lib/referrals/programRules';
 import {readDisposableMonthlyChallenge} from '@/lib/referrals/programChallengeReadFixture';
 import {readDisposableReferralProgramAnalytics} from '@/lib/referrals/programAnalyticsFixture';
 import {readDisposableReferralReview} from '@/lib/referrals/programReviewFixture';
+import {readDisposableUnifiedRewards} from '@/lib/referrals/programUnifiedRewardsFixture';
 const enabled=process.env.CI==='true'&&process.env.REFERRAL_EPHEMERAL_SQL==='1'&&process.env.DECEMBER_EPHEMERAL_SQL==='1'&&process.env.CUT_CLUB_EPHEMERAL_SQL==='1'&&process.env.CUT_CLUB_EPHEMERAL_HOST==='127.0.0.1'&&!process.env.DB_SERVER&&!process.env.CLOUD_DB_SERVER;
 const tenant='413d433e-f36b-1410-8820-009ec495c7e1',foreign='513d433e-f36b-1410-8820-009ec495c7e2';
 async function atomic<T>(fn:(tx:mssql.Transaction)=>Promise<T>){const tx=new mssql.Transaction(pool!);await tx.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);try{const v=await fn(tx);await tx.commit();return v;}catch(e){await tx.rollback().catch(()=>null);throw e;}}
@@ -255,6 +256,9 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    // The earned 75 EGP above is the sole credit source, not a cached balance.
    const creditOwner={tenantId:tenant,clientId:210};
    const balance=()=>atomic(tx=>readDisposableReferralCredit(tx,creditOwner));
+   const rewards=()=>atomic(tx=>readDisposableUnifiedRewards(tx,creditOwner));
+   expect(await rewards()).toEqual({coins:null,promoCreditMinor:7500,creditEarnedMinor:7500,creditSpentMinor:0,vouchers:[],financiallyEnabled:false});
+   await expect(atomic(tx=>readDisposableUnifiedRewards(tx,{tenantId:foreign,clientId:210}))).rejects.toMatchObject({code:'CREDIT_OWNER_NOT_FOUND'});
    expect(await balance()).toEqual({earnedMinor:7500,spentMinor:0,availableMinor:7500});
    await expect(atomic(tx=>readDisposableReferralCredit(tx,{tenantId:foreign,clientId:210}))).rejects.toMatchObject({code:'CREDIT_OWNER_NOT_FOUND'});
    const spend=async(tx:mssql.Transaction,id:number,amountMinor:number,branch=1,storedMinor=amountMinor)=>{
@@ -303,12 +307,14 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    expect((raceRefund.find(x=>x.status==='fulfilled') as PromiseFulfilledResult<{restoredMinor:number;availableMinor:number}>).value).toEqual({invoiceId:7403,restoredMinor:3000,availableMinor:4500});
    expect((raceRefund.find(x=>x.status==='rejected') as PromiseRejectedResult).reason).toMatchObject({code:'CREDIT_ALREADY_RESTORED'});
    expect(await balance()).toEqual({earnedMinor:7500,spentMinor:3000,availableMinor:4500});
+   expect(await rewards()).toMatchObject({promoCreditMinor:4500,creditSpentMinor:3000});
    expect(await row('SELECT COUNT(*) n FROM dbo.ReferralProgramCreditSpend WHERE ClientID=210')).toEqual({n:2});
    expect(await row('SELECT ActorUserID actor FROM dbo.ReferralProgramCreditRestoration WHERE InvoiceID=7403')).toEqual({actor:7});
    expect(await row('SELECT COUNT(*) n FROM dbo.TblinvServHead WHERE invID=7403')).toEqual({n:0});
    await expect(atomic(tx=>spendDisposableReferralCredit(tx,{...creditOwner,invoiceId:7403,amountMinor:3000,lines:[line]}))).rejects.toMatchObject({code:'CREDIT_INVOICE_REFUNDED'});
    expect(await atomic(tx=>spend(tx,7406,4500))).toEqual({invoiceId:7406,amountMinor:4500,replayed:false});
    expect(await balance()).toEqual({earnedMinor:7500,spentMinor:7500,availableMinor:0});
+   expect(await rewards()).toMatchObject({promoCreditMinor:0,creditEarnedMinor:7500,creditSpentMinor:7500});
    // Spending promotional credit must not reset or reduce earned challenge progress.
    expect(await challenge()).toMatchObject({qualifyingCount:3,grossAwarded:7500,complete:true,next:null});
 
@@ -359,6 +365,8 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    expect(await refund(7501)).toMatchObject({claimId:issued.claimId,rewardPreserved:true});
    const v=(await pool!.request().input('voucher',mssql.BigInt,voucherId).query('SELECT DiscountPercent,Status,UsedInvID FROM dbo.TblReferralDiscountVoucher WHERE VoucherID=@voucher')).recordset[0];
    expect(v).toEqual({DiscountPercent:25,Status:'ACTIVE',UsedInvID:null});
+   expect(await atomic(tx=>readDisposableUnifiedRewards(tx,{tenantId:tenant,clientId:220}))).toMatchObject({
+    coins:null,promoCreditMinor:0,vouchers:[{voucherId,discountBps:2500,source:'PROGRAM',redemptionEnabled:false}]});
    expect(await atomic(tx=>readDisposableReferralProgramAnalytics(tx,{tenantId:tenant,programId:saved.programId,monthKey:'2026-12'}))).toMatchObject({
      grossClaims:1,appliedClaims:0,reversedClaims:1,reversalRateBps:10000,groups:[
        {unit:'VOUCHER_BPS',voucherAllocations:1,grossRewardMinor:null,grossCoins:null,positiveAwards:1,distinctReferrers:1}]});
@@ -405,6 +413,8 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    await expect(atomic(tx=>allocate(tx,236,237))).rejects.toMatchObject({code:'COIN_WALLET_UNAVAILABLE'});
    expect(await row('SELECT COUNT(*) n FROM dbo.TblReferralVisitClaim WHERE ReferredClientID=236')).toEqual({n:0});
    expect(await row('SELECT PointsBalance balance,LifetimeEarnedPoints earned FROM dbo.TblClientLoyalty WHERE ClientID=230')).toEqual({balance:85.25,earned:125});
+   expect(await atomic(tx=>readDisposableUnifiedRewards(tx,{tenantId:tenant,clientId:230}))).toEqual({
+    coins:85.25,promoCreditMinor:0,creditEarnedMinor:0,creditSpentMinor:0,vouchers:[],financiallyEnabled:false});
    expect(await atomic(tx=>readDisposableReferralProgramAnalytics(tx,{tenantId:tenant,programId:saved.programId,monthKey:'2026-12'}))).toMatchObject({
      grossClaims:4,appliedClaims:4,reversedClaims:0,groups:[
        {unit:'COINS',grossClaims:4,positiveAwards:3,distinctReferrers:1,grossCoins:75,grossRewardMinor:null,voucherAllocations:null}]});

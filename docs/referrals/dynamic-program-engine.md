@@ -365,6 +365,20 @@ foreign tenant denial. No automatic fraud label, sanctions, reward changes,
 migration, worker, new dependency, API or live reads. Query-plan evidence and
 admin authorization/review workflow are required before production exposure.
 
+## Phase 28A: unified rewards read model (disposable SQL)
+Use the existing credit balance service and ownership lock, existing active
+loyalty wallet and referral voucher ledger in the same caller transaction.
+Coins are the actual wallet balance (including non-referral activity), credit
+is available net of unrestored spends, and voucher rates are exact basis
+points. Distinguish legacy 20% vouchers from dynamic awards and validate
+allocation ownership/unit/value; reject ambiguous wallets and oversized
+voucher sets rather than silently truncating. No spend or redemption
+authorization, no member API shape change, no new ledger or dependency.
+Extend isolated SQL tests for credit earn/spend/restore, tenant denial,
+dynamic 25% voucher and 85.25 actual coins versus 75 referral award.
+Store inventory entitlements and authenticated member exposure require
+separate verified integration; atomic purchase/fulfillment remains pending.
+
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;
    preserve released 023/024/031 bytes. Use additive tenant-scoped versioned
