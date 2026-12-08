@@ -379,6 +379,20 @@ dynamic 25% voucher and 85.25 actual coins versus 75 referral award.
 Store inventory entitlements and authenticated member exposure require
 separate verified integration; atomic purchase/fulfillment remains pending.
 
+## Phase 28B: authenticated member reward read contract
+Extract the shared SELECT-only reward snapshot and credit arithmetic, retaining
+the disposable guard and existing financial write guards. Add a separate
+BFF/session-owned GET /api/public/cut-club/referrals/rewards, disabled unless
+CUT_CLUB_DYNAMIC_REWARDS_READ_ENABLED=true. No query-selected identity, no
+public CORS, no caching, no response change to existing wallet/store routes.
+Unlinked/review-required members never query rewards; transaction rechecks
+owner and rolls back on failure. POST and OPTIONS remain denied. Route tests
+cover disabled/BFF/session/owner/no-store/error/denial boundaries; existing
+isolated SQL tests exercise the same shared snapshot. No flag activation,
+migration or dependency. Actual authenticated HTTP acceptance, query-plan
+review, website BFF and UI integration and coin purchase/fulfillment remain
+pending. Do not expose before independent release approval.
+
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;
    preserve released 023/024/031 bytes. Use additive tenant-scoped versioned

@@ -1,0 +1,56 @@
+import {NextRequest} from 'next/server';
+import {afterEach,beforeEach,describe,it,expect,vi} from 'vitest';
+const stub=vi.hoisted(()=>({session:vi.fn(),key:vi.fn(),pool:vi.fn(),read:vi.fn(),begin:vi.fn(),commit:vi.fn(),rollback:vi.fn()}));
+vi.mock('server-only',()=>({}));
+vi.mock('@/lib/cut-club/memberOtp',()=>({
+ getCutClubSession:stub.session,secureBffKey:stub.key,
+ ClubAuthError:class extends Error{constructor(public code:string,public status:number){super(code);}}
+}));
+vi.mock('@/lib/db',()=>({getPool:stub.pool,sql:{ISOLATION_LEVEL:{SERIALIZABLE:4},Transaction:class{
+ begin=stub.begin;commit=stub.commit;rollback=stub.rollback;
+}}}));
+vi.mock('@/lib/referrals/programUnifiedRewardsRead',()=>({readOwnedUnifiedRewards:stub.read}));
+import {GET,POST,OPTIONS} from '@/app/api/public/cut-club/referrals/rewards/route';
+const req=()=>new NextRequest('http://localhost/api/public/cut-club/referrals/rewards?clientId=999&tenantId=other',
+ {headers:{authorization:'Bearer bff','x-cut-club-session':'verified'}});
+const rewards={coins:85.25,promoCreditMinor:4500,creditEarnedMinor:7500,creditSpentMinor:3000,vouchers:[],financiallyEnabled:false};
+describe('member dynamic rewards read-only endpoint',()=>{
+ beforeEach(()=>{
+  vi.resetAllMocks();vi.stubEnv('CUT_CLUB_DYNAMIC_REWARDS_READ_ENABLED','true');
+  stub.key.mockReturnValue(true);stub.session.mockResolvedValue({tenantId:'owned-tenant',legacyClientId:7,linkStatus:'ACTIVE'});
+  stub.pool.mockResolvedValue({});stub.begin.mockResolvedValue(undefined);stub.commit.mockResolvedValue(undefined);
+  stub.rollback.mockResolvedValue(undefined);stub.read.mockResolvedValue(rewards);
+ });
+ afterEach(()=>vi.unstubAllEnvs());
+ it('requires BFF authentication and explicit release before touching session or SQL',async()=>{
+  stub.key.mockReturnValue(false);expect((await GET(req())).status).toBe(401);
+  stub.key.mockReturnValue(true);vi.stubEnv('CUT_CLUB_DYNAMIC_REWARDS_READ_ENABLED','false');
+  expect((await GET(req())).status).toBe(503);
+  expect(stub.session).not.toHaveBeenCalled();expect(stub.pool).not.toHaveBeenCalled();
+ });
+ it('rejects absent session and returns link-required without SQL for unlinked member',async()=>{
+  stub.session.mockResolvedValueOnce(null);expect((await GET(req())).status).toBe(401);
+  stub.session.mockResolvedValueOnce({tenantId:'owned-tenant',legacyClientId:7,linkStatus:'REVIEW_REQUIRED'});
+  expect(await (await GET(req())).json()).toEqual({ok:true,status:'LINK_REQUIRED',rewards:null});
+  expect(stub.pool).not.toHaveBeenCalled();
+ });
+ it('uses only session identity and commits a serializable read, never advertises redemption',async()=>{
+  const res=await GET(req());
+  expect(await res.json()).toEqual({ok:true,status:'ACTIVE',rewards});
+  expect(stub.session).toHaveBeenCalledWith('verified');
+  expect(stub.read).toHaveBeenCalledWith(expect.anything(),{tenantId:'owned-tenant',clientId:7});
+  expect(stub.begin).toHaveBeenCalledWith(4);expect(stub.commit).toHaveBeenCalledOnce();
+  expect(res.headers.get('cache-control')).toContain('no-store');
+  expect(res.headers.get('access-control-allow-origin')).toBeNull();
+ });
+ it('rolls back on inconsistent data and masks internal SQL errors',async()=>{
+  stub.read.mockRejectedValueOnce(Error('internal details'));
+  const res=await GET(req());expect(res.status).toBe(503);
+  expect(await res.json()).toEqual({ok:false,code:'DYNAMIC_REWARDS_UNAVAILABLE'});
+  expect(stub.rollback).toHaveBeenCalledOnce();expect(stub.commit).not.toHaveBeenCalled();
+ });
+ it('keeps mutation and cross-origin preflight denied',async()=>{
+  expect((await POST()).status).toBe(403);expect((await OPTIONS()).status).toBe(403);
+  expect(stub.read).not.toHaveBeenCalled();
+ });
+});

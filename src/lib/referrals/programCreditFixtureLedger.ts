@@ -7,6 +7,7 @@ import {parseProgramId} from './programLifecycle';
 import {DraftError} from './programDraftContract';
 import {assertReferralCheckoutCatalogPrices} from './referralCatalogPriceGuard';
 import {priceReferralCredit} from './programCreditPricing';
+import {readReferralCreditTotals as totals} from './programCreditBalanceRead';
 
 type Line={proId:number;sPrice:number;qty:number;bonus:number;discountPercent?:number|null;discountValue?:number|null};
 type CreditInput={tenantId:string;clientId:number;amountMinor:number;lines:Line[]};
@@ -24,19 +25,6 @@ async function lockOwner(tx:Transaction,tenantId:string,clientId:number){
   SELECT ClientID FROM dbo.TblClient WITH(UPDLOCK,HOLDLOCK)
   WHERE TenantId=@tenant AND ClientID=@client;`);
  if(r.recordset.length!==1)fail('CREDIT_OWNER_NOT_FOUND');
-}
-async function totals(tx:Transaction,tenantId:string,clientId:number){
- const r=await new sql.Request(tx).input('tenant',sql.UniqueIdentifier,tenantId).input('client',sql.Int,clientId).query(`
-  SELECT
-   (SELECT COALESCE(SUM(AwardUnits),0) FROM dbo.ReferralProgramAllocation WITH(HOLDLOCK)
-    WHERE TenantId=@tenant AND ReferrerClientID=@client AND RewardUnit=N'CREDIT_MINOR') AS Earned,
-   (SELECT COALESCE(SUM(s.AmountMinor),0) FROM dbo.ReferralProgramCreditSpend s WITH(HOLDLOCK)
-    WHERE s.TenantId=@tenant AND s.ClientID=@client AND NOT EXISTS(
-      SELECT 1 FROM dbo.ReferralProgramCreditRestoration r WITH(HOLDLOCK)
-      WHERE r.TenantId=s.TenantId AND r.InvoiceID=s.InvoiceID)) AS Spent;`);
- const earnedMinor=units(r.recordset[0]?.Earned),spentMinor=units(r.recordset[0]?.Spent);
- if(spentMinor>earnedMinor)fail('CREDIT_LEDGER_INVALID');
- return {earnedMinor,spentMinor,availableMinor:earnedMinor-spentMinor};
 }
 /** CI fixture only; no customer-facing balance or production checkout consumer. */
 export async function readDisposableReferralCredit(tx:Transaction,input:{tenantId:string;clientId:number}){
