@@ -12,6 +12,9 @@ import { recordProvisionedOwnerInTransaction, readRecordedOwner } from '../../sr
 import { recordOwnerContactChallenge, confirmOwnerContactChallenge, OWNER_CONTACT_PURPOSE } from '../../src/lib/auth/staffOwnerContact';
 import { reauthenticateRecordedOwner, isIssuedOwnerProof } from '../../src/lib/auth/staffOwnerReauthentication';
 import { hashPassword } from '../../src/lib/auth/passwordHash';
+import { createOwnerOtpQaClient } from '../../src/lib/auth/staffOwnerOtpQaClient';
+import { startOwnerOtpHttpFixture } from './ownerOtpHttpFixture';
+import { randomUUID } from 'node:crypto';
 import type { SessionPayload } from '../../src/lib/session-types';
 
 const env = process.env;
@@ -81,6 +84,7 @@ async function run() {
     await seed.request().query('INSERT dbo.StaffCredentialEpoch (UserID,CredentialEpoch) VALUES (44,2147483647)');
   } finally { await seed.close(); }
   const pool=await connect(config('drvo_agent',agentPassword!,'last132_agent'));
+  let otpFixture:Awaited<ReturnType<typeof startOwnerOtpHttpFixture>>|undefined;
   try {
     const identity=await pool.request().query('SELECT DB_NAME() AS db,SUSER_SNAME() AS login');
     assert.deepEqual(identity.recordset[0],{db:'last132_agent',login:'drvo_agent'});
@@ -128,7 +132,7 @@ async function run() {
     },false);
     assert.deepEqual(await readRecordedOwner(pool,a),{kind:'recorded_owner',identity:a});
     console.log('PASS real SQL owner provenance: rollback, tenant isolation, admin denial and ambiguous membership denial');
-    const contactPhone='201012345678',challengeId='cccccccc-1111-4111-8111-cccccccccccc';
+    const contactPhone='201012345678';
     // Actual scrypt + SQL password reauthentication against fabricated verified
     // session claims. Route-level signature verification and real OTP still separate.
     const hashA=await hashPassword('fixture-old');
@@ -150,14 +154,32 @@ async function run() {
     assert.equal(isIssuedOwnerProof(proof),true);
     assert.equal(isIssuedOwnerProof({...proof}),false);
     console.log('PASS real SQL and scrypt owner reauthentication: wrong password, stale epoch, non-owner and forged proof denied');
-    const sent={purpose:OWNER_CONTACT_PURPOSE,status:'SENT',phoneNormalized:contactPhone,challengeId,expiresAtMs:Date.now()+240000};
-    const verified={purpose:OWNER_CONTACT_PURPOSE,verified:true,phoneNormalized:contactPhone,challengeId};
+    otpFixture=await startOwnerOtpHttpFixture();
+    const client=createOwnerOtpQaClient(otpFixture);
+    assert.throws(()=>createOwnerOtpQaClient({...otpFixture!,baseUrl:'https://example.invalid'}),/OWNER_OTP_UNAVAILABLE/);
+    const requestId=randomUUID();
+    otpFixture.fault('unknown');await assert.rejects(client.send(contactPhone,requestId),/OWNER_OTP_UNAVAILABLE/);
+    otpFixture.fault('rate');await assert.rejects(client.send(contactPhone,requestId),/OWNER_OTP_RATE_LIMITED/);
+    otpFixture.fault('wrong_purpose');await assert.rejects(client.send(contactPhone,requestId),/OWNER_OTP_UNAVAILABLE/);
+    assert.equal(otpFixture.deliveries(),0);
+    const sent=await client.send(contactPhone,requestId);
+    const challengeId=sent.challengeId;
+    assert.deepEqual(await client.send(contactPhone,requestId),sent);
+    assert.equal(otpFixture.deliveries(),1);
+    await assert.rejects(client.verify(contactPhone,challengeId,otpFixture.code==='000000'?'000001':'000000'),/OWNER_OTP_INVALID/);
+    await assert.rejects(client.verify('201112345678',challengeId,otpFixture.code),/OWNER_OTP_INVALID/);
+    const expired=await client.send('201112345678',randomUUID());
+    otpFixture.expire(expired.challengeId);
+    await assert.rejects(client.verify('201112345678',expired.challengeId,otpFixture.code),/OWNER_OTP_INVALID/);
     await transaction(async tx=>{
       assert.deepEqual(await recordOwnerContactChallenge(tx,proof,contactPhone,{...sent,purpose:'SIGNUP'}),{kind:'denied'});
       assert.deepEqual(await recordOwnerContactChallenge(tx,{...proof,...admin},contactPhone,sent),{kind:'denied'});
       assert.deepEqual(await recordOwnerContactChallenge(tx,{...proof},contactPhone,sent),{kind:'denied'});
       assert.deepEqual(await recordOwnerContactChallenge(tx,proof,contactPhone,sent),{kind:'recorded'});
     },true);
+    const verified=await client.verify(contactPhone,challengeId,otpFixture.code);
+    await assert.rejects(client.verify(contactPhone,challengeId,otpFixture.code),/OWNER_OTP_INVALID/);
+    console.log('PASS loopback owner OTP HTTP: scoped response, idempotent retry, wrong code/phone, expiry, replay and uncertain delivery');
     await transaction(async tx=>{
       assert.deepEqual(await advanceStaffEpochInTransaction(tx,41,0),{kind:'advanced',epoch:1});
       assert.deepEqual(await confirmOwnerContactChallenge(tx,proof,contactPhone,challengeId,verified),{kind:'denied'});
@@ -184,7 +206,11 @@ async function run() {
       assert.deepEqual(await recordOwnerContactChallenge(tx,bProof,contactPhone,{...sent,challengeId:bChallenge}),{kind:'recorded'});
       assert.deepEqual(await confirmOwnerContactChallenge(tx,bProof,contactPhone,bChallenge,{...verified,challengeId:bChallenge}),{kind:'denied'});
     },true);
+    const contact=await pool.request().input('tenantId',a.tenantId).query('SELECT PhoneNormalized,VerifiedAtUtc FROM dbo.OwnerRecoveryContact WHERE TenantId=@tenantId');
+    assert.equal(contact.recordset[0]?.PhoneNormalized,contactPhone);
+    assert.ok(contact.recordset[0]?.VerifiedAtUtc instanceof Date);
     console.log('PASS real SQL first-contact enrollment: owner binding, rollback, one-time consumption, unique verified phone and no silent replacement');
+    console.log('PASS end-to-end disposable flow: real password proof + HTTP emulator + committed SQL contact');
     const write=async(tx:sql.Transaction,value:string)=>{
       await tx.request().input('userId',41).input('password',value).query('UPDATE dbo.TblUser SET Password=@password WHERE UserID=@userId');
     };
@@ -226,6 +252,6 @@ async function run() {
     assert.equal(decideStaffEpoch({userId:42,issuedAt:900,epoch:0},await current(42),window).ok,true);
     console.log('PASS revoked cookie policy, renewal denial, fresh epoch and unaffected account');
     console.log('PASS inactive and exhausted account handling; container-owned fixture cleanup');
-  } finally { await pool.close(); }
+  } finally { try{await otpFixture?.close();}finally{await pool.close();} }
 }
 run().catch(err=>{console.error('STAFF_EPOCH_DISPOSABLE_SQL_FAILED',err instanceof Error?err.message:'unknown');process.exitCode=1;});
