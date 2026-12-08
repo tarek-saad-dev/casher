@@ -119,10 +119,14 @@ export default function TreasuryPeriodSummaryPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError]     = useState<string | null>(null);
   const [showIncomeBreakdown, setShowIncomeBreakdown] = useState(false);
+  const [appliedFilters, setAppliedFilters] = useState<string | null>(null);
+  const requestSequence = useRef(0);
 
   const [dateFrom, setDateFrom]   = useState(() => closingDate ?? monthStartISO());
   const [dateTo, setDateTo]       = useState(() => closingDate ?? todayISO());
   const [userId, setUserId]       = useState<string>('all');
+  const incomeDetailsCurrent = appliedFilters === JSON.stringify([dateFrom, dateTo, userId]);
+  useEffect(() => { if (!incomeDetailsCurrent) setShowIncomeBreakdown(false); }, [incomeDetailsCurrent]);
 
   const [sortKey, setSortKey]     = useState<SortKey>('date');
   const [sortAsc, setSortAsc]     = useState(true);
@@ -158,6 +162,7 @@ export default function TreasuryPeriodSummaryPage() {
   }, []);
 
   const load = useCallback(async (from: string, to: string, uid: string) => {
+    const sequence = ++requestSequence.current;
     setShowIncomeBreakdown(false);
     setLoading(true);
     setError(null);
@@ -169,11 +174,14 @@ export default function TreasuryPeriodSummaryPage() {
         const err = await res.json();
         throw new Error(err.error || 'فشل التحميل');
       }
-      setData(await res.json());
+      const nextData: TreasuryPeriodSummaryResponse = await res.json();
+      if (sequence !== requestSequence.current) return;
+      setData(nextData);
+      setAppliedFilters(JSON.stringify([from, to, uid]));
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'حدث خطأ غير متوقع');
+      if (sequence === requestSequence.current) setError(e instanceof Error ? e.message : 'حدث خطأ غير متوقع');
     } finally {
-      setLoading(false);
+      if (sequence === requestSequence.current) setLoading(false);
     }
   }, []);
 
@@ -428,7 +436,7 @@ export default function TreasuryPeriodSummaryPage() {
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
               <KpiCard
                 label="إجمالي الإيرادات"
-                onClick={!loading && !error && data.summary.incomeBreakdown ? () => setShowIncomeBreakdown(true) : undefined}
+                onClick={!loading && !error && incomeDetailsCurrent && data.summary.incomeBreakdown ? () => setShowIncomeBreakdown(true) : undefined}
                 value={data.summary.totalIncome}
                 icon={<TrendingUp className="h-4 w-4 text-success" />}
                 colorClass="text-success"
@@ -725,7 +733,7 @@ export default function TreasuryPeriodSummaryPage() {
 
       </div>
 
-      {data?.summary.incomeBreakdown && !loading && !error && (
+      {data?.summary.incomeBreakdown && !loading && !error && incomeDetailsCurrent && (
         <Dialog open={showIncomeBreakdown} onOpenChange={setShowIncomeBreakdown}>
           <DialogContent dir="rtl" className="sm:max-w-2xl">
             <DialogHeader className="pe-8">
