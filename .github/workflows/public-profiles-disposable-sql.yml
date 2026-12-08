@@ -5,6 +5,11 @@ on:
     paths:
       - 'db/pending-drvo-migrations/public-profiles/**'
       - 'src/lib/publicProfiles/**'
+      - 'src/components/admin/PublicProfileEditor.tsx'
+      - 'src/components/hr/BarberPublicProfileDialog.tsx'
+      - 'src/app/admin/hr/page.tsx'
+      - 'src/app/admin/branches/[id]/page.tsx'
+      - 'src/app/api/admin/branches/[id]/public-profile/route.ts'
       - 'scripts/drvo/public-profiles-ephemeral-sql.ts'
       - '.github/workflows/public-profiles-disposable-sql.yml'
 permissions:
