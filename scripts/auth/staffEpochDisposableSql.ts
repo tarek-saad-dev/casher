@@ -14,6 +14,7 @@ import { reauthenticateRecordedOwner, isIssuedOwnerProof } from '../../src/lib/a
 import { hashPassword } from '../../src/lib/auth/passwordHash';
 import { createOwnerOtpQaClient } from '../../src/lib/auth/staffOwnerOtpQaClient';
 import { startOwnerOtpHttpFixture } from './ownerOtpHttpFixture';
+import { rehearseOwnerEnrollmentApi } from './ownerEnrollmentApiFixture';
 import { randomUUID } from 'node:crypto';
 import type { SessionPayload } from '../../src/lib/session-types';
 
@@ -252,6 +253,7 @@ async function run() {
     assert.equal(decideStaffEpoch({userId:42,issuedAt:900,epoch:0},await current(42),window).ok,true);
     console.log('PASS revoked cookie policy, renewal denial, fresh epoch and unaffected account');
     console.log('PASS inactive and exhausted account handling; container-owned fixture cleanup');
+    await rehearseOwnerEnrollmentApi(pool,otpFixture);
   } finally { try{await otpFixture?.close();}finally{await pool.close();} }
 }
 run().catch(err=>{console.error('STAFF_EPOCH_DISPOSABLE_SQL_FAILED',err instanceof Error?err.message:'unknown');process.exitCode=1;});

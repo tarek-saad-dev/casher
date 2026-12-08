@@ -12,6 +12,7 @@ on:
       - 'src/app/api/auth/owner-enrollment/**'
       - 'src/lib/session.ts'
       - 'scripts/auth/ownerOtpHttpFixture.ts'
+      - 'scripts/auth/ownerEnrollmentApiFixture.ts'
       - 'src/lib/auth/passwordHash.ts'
       - 'src/lib/auth/loginAdmission.ts'
       - 'src/platform/onboarding/provisionTenant.ts'
