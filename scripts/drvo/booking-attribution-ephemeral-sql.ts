@@ -1,4 +1,5 @@
 /** Dedicated disposable SQL Server fixture. Never run against staging or production. */
+import Module from 'node:module';
 import sql from 'mssql';
 import assert from 'node:assert/strict';
 import { bookingMarketingAttributionMigration as migration } from './migrations/039-booking-marketing-attribution';
@@ -45,8 +46,11 @@ async function main() {
         BookingCode NVARCHAR(64) NOT NULL UNIQUE, CreatedByUserID INT NOT NULL, BranchID INT NOT NULL,
         PublicWorkDate DATE NOT NULL, PublicDayOffset TINYINT NOT NULL,
         AbsoluteStartUtc DATETIME2 NOT NULL, AbsoluteEndUtc DATETIME2 NOT NULL,
-        PlanFingerprint NVARCHAR(128) NULL, IdempotencyRequestID BIGINT NULL
+        PlanFingerprint NVARCHAR(128) NULL, IdempotencyRequestID BIGINT NULL,
+        ConvertedInvID INT NULL, ConvertedInvType NVARCHAR(20) NULL
       );
+      CREATE TABLE dbo.Location(TenantId UNIQUEIDENTIFIER NOT NULL, LegacyBranchId INT NOT NULL);
+      INSERT dbo.Location VALUES ('11111111-1111-4111-8111-111111111111',1),('22222222-2222-4222-8222-222222222222',2);
     `);
     const write = async (tx: sql.Transaction, code:string, value:string|null) => {
       const start = new Date('2026-12-07T11:00:00Z');
@@ -112,6 +116,34 @@ async function main() {
     assert.equal(unchanged.recordset[0].MarketingAttributionJson,json);
     assert.equal((await db.request().query('SELECT COUNT(*) AS n FROM dbo.Bookings')).recordset[0].n,2);
     console.log('PASS: duplicate booking code cannot overwrite original attribution');
+    // Read the actual committed rows through the exact Growth SQL and reducer.
+    // Reuse this fixture: no extra service, schema migration, or business DB.
+    const loader=Module as unknown as {_load:(name:string,parent:unknown,isMain:boolean)=>unknown};
+    const original=loader._load;
+    loader._load=function(n,p,m){return n==='server-only'?{}:original.call(loader,n,p,m);};
+    try {
+      const { MONTHLY_MARKETING_SQL, summarizeMonthlyMarketing } = await import('../../src/lib/growth/monthlyMarketingGrowth');
+      const { BOOKING_GROWTH_SQL } = await import('../../src/lib/growth/bookingGrowthSql');
+      const { summarizeBookingGrowth } = await import('../../src/lib/growth/bookingGrowth');
+      const owner='11111111-1111-4111-8111-111111111111';
+      const foreign='22222222-2222-4222-8222-222222222222';
+      const scoped=async(statement:string,tenant:string,branch:number,from='2026-12-01',end='2027-01-01')=>
+        (await pool.request().input('tenant',sql.UniqueIdentifier,tenant).input('branch',sql.Int,branch)
+          .input('from',sql.Date,new Date(from+'T00:00:00Z')).input('end',sql.Date,new Date(end+'T00:00:00Z')).query(statement)).recordset;
+      const monthly=async(tenant:string,branch:number,from?:string,end?:string)=>
+        summarizeMonthlyMarketing(await scoped(MONTHLY_MARKETING_SQL,tenant,branch,from,end));
+      const actual=await monthly(owner,1);
+      assert.deepEqual(actual.totals,{bookings:2,confirmed:2,cancelled:0,completed:0,invoiceLinked:0});
+      assert.equal(actual.attributed,1);assert.equal(actual.unattributed,1);
+      assert.equal(actual.groups.find(g=>g.campaign==='gbp_gleem'&&g.source==='google'&&g.medium==='organic')?.bookings,1);
+      assert.equal(actual.groups.find(g=>g.source==='unattributed')?.bookings,1);
+      assert.equal(summarizeBookingGrowth(await scoped(BOOKING_GROWTH_SQL,owner,1)).totals.bookings,actual.totals.bookings);
+      assert.equal((await monthly(foreign,1)).totals.bookings,0);
+      assert.equal((await monthly(owner,2)).totals.bookings,0);
+      assert.equal((await monthly(owner,1,'2026-11-01','2026-12-01')).totals.bookings,0);
+      assert.doesNotMatch(JSON.stringify(actual),/landingPath|capturedAt|firstTouch|lastTouch|ClientID|BookingCode|ATTRIBUTED|LEGACY/);
+      console.log('PASS: actual committed booking writer to monthly and operational Growth reports; rollback/duplicate excluded, legacy unattributed, branch/month isolation, no row-level payload');
+    } finally { loader._load=original; }
     console.log('PASS: disposable SQL persistence acceptance (not full booking E2E)');
   } finally {
     await db?.close();
