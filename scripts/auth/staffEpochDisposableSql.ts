@@ -15,6 +15,7 @@ import { hashPassword } from '../../src/lib/auth/passwordHash';
 import { createOwnerOtpQaClient } from '../../src/lib/auth/staffOwnerOtpQaClient';
 import { startOwnerOtpHttpFixture } from './ownerOtpHttpFixture';
 import { rehearseOwnerEnrollmentApi } from './ownerEnrollmentApiFixture';
+import { rehearseOwnerPasswordReset } from './ownerPasswordResetFixture';
 import { randomUUID } from 'node:crypto';
 import type { SessionPayload } from '../../src/lib/session-types';
 
@@ -80,6 +81,7 @@ async function run() {
     `);
     await seed.request().query(readFileSync('docs/drvo/owner-recovery/owner-identity.proposal.sql','utf8'));
     await seed.request().query(readFileSync('docs/drvo/owner-recovery/owner-contact.proposal.sql','utf8'));
+    await seed.request().query(readFileSync('docs/drvo/owner-recovery/owner-password-reset.proposal.sql','utf8'));
     // Apply the exact unregistered draft schema only to this fresh container.
     await seed.request().query(readFileSync('docs/drvo/owner-recovery/staff-credential-epoch.proposal.sql','utf8'));
     await seed.request().query('INSERT dbo.StaffCredentialEpoch (UserID,CredentialEpoch) VALUES (44,2147483647)');
@@ -254,6 +256,7 @@ async function run() {
     console.log('PASS revoked cookie policy, renewal denial, fresh epoch and unaffected account');
     console.log('PASS inactive and exhausted account handling; container-owned fixture cleanup');
     await rehearseOwnerEnrollmentApi(pool,otpFixture);
+    await rehearseOwnerPasswordReset(pool);
   } finally { try{await otpFixture?.close();}finally{await pool.close();} }
 }
 run().catch(err=>{console.error('STAFF_EPOCH_DISPOSABLE_SQL_FAILED',err instanceof Error?err.message:'unknown');process.exitCode=1;});

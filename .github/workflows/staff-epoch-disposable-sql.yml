@@ -9,6 +9,8 @@ on:
       - 'src/lib/auth/staffOwnerReauthentication*'
       - 'src/lib/auth/staffOwnerOtpQaClient*'
       - 'src/lib/auth/staffOwnerEnrollmentApi*'
+      - 'src/lib/auth/staffOwnerPasswordReset*'
+      - 'scripts/auth/ownerPasswordResetFixture.ts'
       - 'src/app/api/auth/owner-enrollment/**'
       - 'src/lib/session.ts'
       - 'scripts/auth/ownerOtpHttpFixture.ts'
