@@ -5,6 +5,7 @@
 
 export interface TreasurySummary {
   totalInflow: number;
+  incomeBreakdown?: import('@/lib/treasury/incomeBreakdown').TreasuryIncomeBreakdown;
   totalOutflow: number;
   grandNet: number;
   cashNet: number;
