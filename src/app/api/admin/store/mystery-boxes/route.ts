@@ -6,6 +6,7 @@
 import { NextResponse } from "next/server";
 import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
 import { getPool, sql } from "@/lib/db";
+import { requireMysteryBoxOwner, validateNewBox } from './policy';
 
 export const runtime = "nodejs";
 
@@ -13,12 +14,14 @@ export const runtime = "nodejs";
 export async function GET() {
   const __auth = await requirePageAccess('/admin/cut-club');
   if (!isAuthResult(__auth)) return __auth;
+  const denied = await requireMysteryBoxOwner(__auth.tenantId);
+  if (denied) return denied;
 
   try {
     const db = await getPool();
 
     // Get mystery box items
-    const itemsResult = await db.request().query(`
+    const itemsResult = await db.request().input('tenantId',sql.UniqueIdentifier,__auth.tenantId).query(`
       SELECT
         si.ItemID,
         si.CategoryID,
@@ -38,10 +41,16 @@ export async function GET() {
         si.IsFeatured,
         si.IsActive,
         si.SortOrder,
-        (SELECT COUNT(*) FROM [dbo].[TblClientInventory] ci WHERE ci.ItemID = si.ItemID AND ci.Status = 'USED') as TotalOpened
+        (SELECT COUNT(*) FROM dbo.TblClientInventory ci
+          JOIN dbo.TblClient cl ON cl.ClientID=ci.ClientID
+          WHERE ci.ItemID=si.ItemID AND ci.Status='USED' AND cl.TenantId=@tenantId) as TotalOpened
       FROM [dbo].[TblLoyaltyStoreItem] si
       LEFT JOIN [dbo].[TblLoyaltyTier] lt ON lt.TierID = si.MinTierID
-      WHERE si.ItemType = 'MYSTERY_BOX'
+      WHERE si.ItemType = 'MYSTERY_BOX' AND si.SalonID IS NULL
+        AND si.ServiceID IS NULL AND si.ProductID IS NULL
+        AND EXISTS (SELECT 1 FROM dbo.TblLoyaltyStoreCategory c WHERE c.CategoryID=si.CategoryID AND c.SalonID IS NULL)
+        AND NOT EXISTS (SELECT 1 FROM dbo.TblMysteryBoxReward r WHERE r.BoxItemID=si.ItemID
+          AND (r.SalonID IS NOT NULL OR r.RewardItemID IS NOT NULL OR r.RewardType<>N'COINS'))
       ORDER BY si.SortOrder, si.ItemID
     `);
 
@@ -56,8 +65,11 @@ export async function GET() {
         NameAr,
         NameEn,
         IsActive
-      FROM [dbo].[TblMysteryBoxReward]
-      WHERE IsActive = 1
+      FROM [dbo].[TblMysteryBoxReward] r
+      WHERE r.IsActive=1 AND r.SalonID IS NULL AND r.RewardItemID IS NULL AND r.RewardType=N'COINS'
+        AND EXISTS (SELECT 1 FROM dbo.TblLoyaltyStoreItem i JOIN dbo.TblLoyaltyStoreCategory c ON c.CategoryID=i.CategoryID
+          WHERE i.ItemID=r.BoxItemID AND i.ItemType=N'MYSTERY_BOX' AND i.SalonID IS NULL
+            AND i.ServiceID IS NULL AND i.ProductID IS NULL AND c.SalonID IS NULL)
       ORDER BY RewardID
     `);
 
@@ -103,95 +115,61 @@ export async function GET() {
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Unknown error";
     console.error("[admin/store/mystery-boxes GET] error:", message);
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Mystery box operation failed" }, { status: 500 });
   }
 }
 
-// POST - Create a new mystery box
+// POST - Create a new coin-only mystery box; all references validated in the transaction.
 export async function POST(req: Request) {
   const __auth = await requirePageAccess('/admin/cut-club');
   if (!isAuthResult(__auth)) return __auth;
-
+  const denied = await requireMysteryBoxOwner(__auth.tenantId);
+  if (denied) return denied;
+  let body: ReturnType<typeof validateNewBox>;
+  try { body=validateNewBox(await req.json()); } catch { body=null; }
+  if (!body) return NextResponse.json({ok:false,error:'Invalid box or reward probabilities'}, {status:400});
   try {
-    const body = await req.json();
-    const db = await getPool();
-    const transaction = new sql.Transaction(db);
+    const db=await getPool();
+    const transaction=new sql.Transaction(db);
     await transaction.begin(sql.ISOLATION_LEVEL.READ_COMMITTED);
-
     try {
-      // 1. Insert store item
-      const itemReq = new sql.Request(transaction);
-      const itemResult = await itemReq
-        .input("categoryId", sql.Int, body.categoryId || 1)
-        .input("code", sql.NVarChar(50), body.code)
-        .input("nameAr", sql.NVarChar(200), body.nameAr)
-        .input("nameEn", sql.NVarChar(200), body.nameEn)
-        .input("descriptionAr", sql.NVarChar(500), body.descriptionAr || null)
-        .input("descriptionEn", sql.NVarChar(500), body.descriptionEn || null)
-        .input("itemType", sql.NVarChar(30), "MYSTERY_BOX")
-        .input("priceCoins", sql.Decimal(10, 2), body.priceCoins)
-        .input("value", sql.Decimal(10, 2), body.value || null)
-        .input("minTierId", sql.Int, body.minTierId || null)
-        .input("stockQuantity", sql.Int, body.stockQuantity || null)
-        .input("unlimitedStock", sql.Bit, body.unlimitedStock ? 1 : 0)
-        .input("expiresAfterDays", sql.Int, body.expiresAfterDays || null)
-        .input("imageUrl", sql.NVarChar(500), body.imageUrl || null)
-        .input("badgeText", sql.NVarChar(100), body.badgeText || null)
-        .input("isFeatured", sql.Bit, body.isFeatured ? 1 : 0)
-        .input("isActive", sql.Bit, body.isActive ? 1 : 0)
-        .input("sortOrder", sql.Int, body.sortOrder || 0).query(`
-          INSERT INTO [dbo].[TblLoyaltyStoreItem] (
-            CategoryID, Code, NameAr, NameEn, DescriptionAr, DescriptionEn,
-            ItemType, PriceCoins, Value, MinTierID,
-            StockQuantity, UnlimitedStock, ExpiresAfterDays, ImageUrl, BadgeText,
-            IsFeatured, IsActive, SortOrder, CreatedAt, UpdatedAt
-          )
+      const result=await new sql.Request(transaction)
+        .input('categoryId',sql.Int,body.categoryId).input('code',sql.NVarChar(50),body.code)
+        .input('nameAr',sql.NVarChar(200),body.nameAr).input('nameEn',sql.NVarChar(200),body.nameEn)
+        .input('minTierId',sql.Int,body.minTierId).input('priceCoins',sql.Decimal(18,2),body.priceCoins)
+        .input('isActive',sql.Bit,body.isActive).query(`
+          INSERT dbo.TblLoyaltyStoreItem
+            (CategoryID,SalonID,Code,NameAr,NameEn,ItemType,PriceCoins,MinTierID,UnlimitedStock,IsActive,IsFeatured,SortOrder,CreatedAt,UpdatedAt)
           OUTPUT INSERTED.ItemID
-          VALUES (
-            @categoryId, @code, @nameAr, @nameEn, @descriptionAr, @descriptionEn,
-            @itemType, @priceCoins, @value, @minTierId,
-            @stockQuantity, @unlimitedStock, @expiresAfterDays, @imageUrl, @badgeText,
-            @isFeatured, @isActive, @sortOrder, GETDATE(), GETDATE()
-          )
+          SELECT @categoryId,NULL,@code,@nameAr,@nameEn,N'MYSTERY_BOX',@priceCoins,@minTierId,0,@isActive,0,0,GETDATE(),GETDATE()
+          WHERE EXISTS (SELECT 1 FROM dbo.TblLoyaltyStoreCategory c WITH(HOLDLOCK)
+            WHERE c.CategoryID=@categoryId AND c.SalonID IS NULL AND c.IsActive=1)
+          AND (@minTierId IS NULL OR EXISTS (SELECT 1 FROM dbo.TblLoyaltyTier t WITH(HOLDLOCK) WHERE t.TierID=@minTierId AND t.IsActive=1))
         `);
-
-      const itemId = itemResult.recordset[0].ItemID;
-
-      // 2. Insert rewards
-      if (Array.isArray(body.rewards) && body.rewards.length > 0) {
-        for (const reward of body.rewards) {
-          const rewardReq = new sql.Request(transaction);
-          await rewardReq
-            .input("boxItemId", sql.Int, itemId)
-            .input("rewardType", sql.NVarChar(30), reward.rewardType || "COINS")
-            .input("rewardValue", sql.Decimal(10, 2), reward.rewardValue || 0)
-            .input("probabilityWeight", sql.Decimal(5, 2), reward.probabilityWeight || 0)
-            .input("nameAr", sql.NVarChar(200), reward.nameAr)
-            .input("nameEn", sql.NVarChar(200), reward.nameEn || reward.nameAr)
-            .input("descriptionAr", sql.NVarChar(500), reward.descriptionAr || null)
-            .input("descriptionEn", sql.NVarChar(500), reward.descriptionEn || null)
-            .input("isActive", sql.Bit, reward.isActive !== false ? 1 : 0).query(`
-              INSERT INTO [dbo].[TblMysteryBoxReward] (
-                BoxItemID, RewardType, RewardValue, ProbabilityWeight,
-                NameAr, NameEn, DescriptionAr, DescriptionEn, IsActive, CreatedAt, UpdatedAt
-              )
-              VALUES (
-                @boxItemId, @rewardType, @rewardValue, @probabilityWeight,
-                @nameAr, @nameEn, @descriptionAr, @descriptionEn, @isActive, GETDATE(), GETDATE()
-              )
-            `);
-        }
+      const itemId=result.recordset[0]?.ItemID;
+      if (!itemId) {
+        await transaction.rollback();
+        return NextResponse.json({ok:false,error:'Invalid category or tier'}, {status:400});
       }
-
+      for (const reward of body.rewards) {
+        await new sql.Request(transaction)
+          .input('boxItemId',sql.Int,itemId).input('rewardValue',sql.Decimal(18,2),reward.rewardValue)
+          .input('probabilityWeight',sql.Int,reward.probabilityWeight)
+          .input('nameAr',sql.NVarChar(200),reward.nameAr).input('nameEn',sql.NVarChar(200),reward.nameEn)
+          .query(`
+            INSERT dbo.TblMysteryBoxReward
+              (BoxItemID,SalonID,RewardItemID,RewardType,RewardValue,ProbabilityWeight,NameAr,NameEn,IsActive,CreatedAt,UpdatedAt)
+            VALUES (@boxItemId,NULL,NULL,N'COINS',@rewardValue,@probabilityWeight,@nameAr,@nameEn,1,GETDATE(),GETDATE())
+          `);
+      }
       await transaction.commit();
-      return NextResponse.json({ ok: true, itemId });
-    } catch (innerErr) {
+      return NextResponse.json({ok:true,itemId});
+    } catch (error) {
       await transaction.rollback();
-      throw innerErr;
+      throw error;
     }
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Unknown error";
-    console.error("[admin/store/mystery-boxes POST] error:", message);
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+  } catch {
+    console.error('[admin/store/mystery-boxes POST] operation failed');
+    return NextResponse.json({ok:false,error:'Mystery box operation failed'}, {status:500});
   }
 }
