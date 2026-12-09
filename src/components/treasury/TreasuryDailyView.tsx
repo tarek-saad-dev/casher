@@ -7,7 +7,8 @@
  * Scope can be tightened to current user/shift if needed by passing userId filter.
  */
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import TreasuryIncomeBreakdownDialog from '@/components/treasury/TreasuryIncomeBreakdownDialog';
 import { useSearchParams } from 'next/navigation';
 import { Loader2, Lock, Calculator, ArrowRightLeft, TrendingUp, TrendingDown } from 'lucide-react';
 import PageHeader from '@/components/shared/PageHeader';
@@ -35,6 +36,7 @@ import type {
 
 export interface TreasuryDailyViewProps {
   canCloseDay?: boolean;
+  showIncomeDetails?: boolean;
   /** Cashier shift treasury close (does not close the business day). */
   canCloseShift?: boolean;
   /** When closing shift, prefer this shiftMoveId (usually the cashier's open shift). */
@@ -52,6 +54,7 @@ export interface TreasuryDailyViewProps {
 
 export default function TreasuryDailyView({
   canCloseDay       = true,
+  showIncomeDetails = false,
   canCloseShift     = false,
   defaultShiftMoveId = null,
   canTransfer       = true,
@@ -75,6 +78,9 @@ export default function TreasuryDailyView({
   const [loading,         setLoading]         = useState(false);
   const [movementsLoading,setMovementsLoading]= useState(false);
   const [error,           setError]           = useState<string | null>(null);
+  const [incomeDetailsOpen, setIncomeDetailsOpen] = useState(false);
+  const [appliedIncomeFilters, setAppliedIncomeFilters] = useState<string | null>(null);
+  const treasuryRequestSequence = useRef(0);
 
   const [showClosePanel,      setShowClosePanel]      = useState(false);
   const [showShiftClosePanel, setShowShiftClosePanel] = useState(false);
@@ -96,6 +102,10 @@ export default function TreasuryDailyView({
     shiftMoveId: number | null;
     userId: number | null;
   }>({ newDay: null, dateFrom: null, dateTo: null, shiftMoveId: null, userId: null });
+
+  const currentIncomeFilterKey = JSON.stringify(filters);
+  const incomeDetailsAvailable = showIncomeDetails && !loading && !error && appliedIncomeFilters === currentIncomeFilterKey && treasuryData?.summary.incomeBreakdown !== undefined;
+  useEffect(() => { if (!incomeDetailsAvailable) setIncomeDetailsOpen(false); }, [incomeDetailsAvailable]);
 
   // ── Data loading ────────────────────────────────────────────────────────────
 
@@ -124,6 +134,8 @@ export default function TreasuryDailyView({
   };
 
   const loadTreasuryData = useCallback(async () => {
+    const sequence = ++treasuryRequestSequence.current;
+    setIncomeDetailsOpen(false);
     setLoading(true);
     setError(null);
     try {
@@ -134,18 +146,22 @@ export default function TreasuryDailyView({
       if (filters.shiftMoveId  !== null) params.append('shiftMoveId', filters.shiftMoveId.toString());
       if (filters.userId       !== null) params.append('userId',      filters.userId.toString());
 
+      if (showIncomeDetails) params.set('includeIncomeBreakdown', '1');
       const res = await fetch(`/api/treasury/daily-summary?${params}`);
       if (!res.ok) {
         const err = await res.json();
         throw new Error(err.error || 'فشل تحميل بيانات الخزنة');
       }
-      setTreasuryData(await res.json());
+      const nextData: DailyTreasuryData = await res.json();
+      if (sequence !== treasuryRequestSequence.current) return;
+      setTreasuryData(nextData);
+      setAppliedIncomeFilters(JSON.stringify(filters));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'حدث خطأ غير متوقع');
+      if (sequence === treasuryRequestSequence.current) setError(err instanceof Error ? err.message : 'حدث خطأ غير متوقع');
     } finally {
-      setLoading(false);
+      if (sequence === treasuryRequestSequence.current) setLoading(false);
     }
-  }, [filters]);
+  }, [filters, showIncomeDetails]);
 
   const loadMovements = useCallback(async (page: number) => {
     setMovementsLoading(true);
@@ -186,6 +202,7 @@ export default function TreasuryDailyView({
   // ── Handlers ────────────────────────────────────────────────────────────────
 
   const handleFilterChange = (newFilters: typeof filters) => {
+    setIncomeDetailsOpen(false);
     setFilters(newFilters);
     setMovementsPage(1);
   };
@@ -355,7 +372,10 @@ export default function TreasuryDailyView({
 
             <TreasuryHoldBreakdown filters={filters} reloadSignal={holdReloadSignal} />
 
-            <TreasuryKpiCards summary={treasuryData.summary} loading={loading} />
+            <TreasuryKpiCards summary={treasuryData.summary} loading={loading} onIncomeDetails={incomeDetailsAvailable ? () => setIncomeDetailsOpen(true) : undefined} />
+            {incomeDetailsAvailable && treasuryData.summary.incomeBreakdown !== undefined && (
+              <TreasuryIncomeBreakdownDialog open={incomeDetailsOpen} onOpenChange={setIncomeDetailsOpen} sources={treasuryData.summary.incomeBreakdown} total={treasuryData.summary.totalInflow} />
+            )}
 
             <FinancialClassificationPanel
               payload={treasuryData}
