@@ -5,7 +5,8 @@
 // ============================================
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireCatalogAccess, validCatalogId } from '../../catalog-access';
+import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
+import { requireCatalogOwner, validCatalogId } from '../../catalog-access';
 import {
   updateStoreCategory,
   deleteStoreCategory,
@@ -18,7 +19,9 @@ export async function PATCH(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const denied = await requireCatalogAccess();
+  const auth = await requirePageAccess('/admin/cut-club');
+  if (!isAuthResult(auth)) return auth;
+  const denied = await requireCatalogOwner(auth.tenantId);
   if (denied) return denied;
 
   try {
@@ -60,7 +63,9 @@ export async function DELETE(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const denied = await requireCatalogAccess();
+  const auth = await requirePageAccess('/admin/cut-club');
+  if (!isAuthResult(auth)) return auth;
+  const denied = await requireCatalogOwner(auth.tenantId);
   if (denied) return denied;
 
   try {

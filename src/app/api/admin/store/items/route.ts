@@ -5,7 +5,8 @@
 // ============================================
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireCatalogAccess, validCatalogId, unsupportedCatalogReference } from '../catalog-access';
+import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
+import { requireCatalogOwner, validCatalogId, unsupportedCatalogReference } from '../catalog-access';
 import {
   getAllStoreItemsAdmin,
   createStoreItem,
@@ -15,7 +16,9 @@ export const runtime = "nodejs";
 
 // GET: List all store items (admin)
 export async function GET(req: NextRequest) {
-  const denied = await requireCatalogAccess();
+  const auth = await requirePageAccess('/admin/cut-club');
+  if (!isAuthResult(auth)) return auth;
+  const denied = await requireCatalogOwner(auth.tenantId);
   if (denied) return denied;
 
   try {
@@ -46,7 +49,9 @@ export async function GET(req: NextRequest) {
 
 // POST: Create new store item
 export async function POST(req: NextRequest) {
-  const denied = await requireCatalogAccess();
+  const auth = await requirePageAccess('/admin/cut-club');
+  if (!isAuthResult(auth)) return auth;
+  const denied = await requireCatalogOwner(auth.tenantId);
   if (denied) return denied;
 
   try {

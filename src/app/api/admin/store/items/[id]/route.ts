@@ -6,7 +6,8 @@
 // ============================================
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireCatalogAccess, validCatalogId, unsupportedCatalogReference } from '../../catalog-access';
+import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
+import { requireCatalogOwner, validCatalogId, unsupportedCatalogReference } from '../../catalog-access';
 import {
   getStoreItemById,
   updateStoreItem,
@@ -20,7 +21,9 @@ export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const denied = await requireCatalogAccess();
+  const auth = await requirePageAccess('/admin/cut-club');
+  if (!isAuthResult(auth)) return auth;
+  const denied = await requireCatalogOwner(auth.tenantId);
   if (denied) return denied;
 
   try {
@@ -48,7 +51,9 @@ export async function PATCH(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const denied = await requireCatalogAccess();
+  const auth = await requirePageAccess('/admin/cut-club');
+  if (!isAuthResult(auth)) return auth;
+  const denied = await requireCatalogOwner(auth.tenantId);
   if (denied) return denied;
 
   try {
@@ -98,7 +103,9 @@ export async function DELETE(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const denied = await requireCatalogAccess();
+  const auth = await requirePageAccess('/admin/cut-club');
+  if (!isAuthResult(auth)) return auth;
+  const denied = await requireCatalogOwner(auth.tenantId);
   if (denied) return denied;
 
   try {

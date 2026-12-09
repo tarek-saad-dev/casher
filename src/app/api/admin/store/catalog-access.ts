@@ -1,14 +1,11 @@
 import { NextResponse } from 'next/server';
-import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
 import { resolveLegacyBootstrapTenantId } from '@/platform/tenant/legacyBootstrapSeam';
 
 // A page grant alone does not authorize the legacy global catalog.
-export async function requireCatalogAccess(): Promise<NextResponse | null> {
-  const auth = await requirePageAccess('/admin/cut-club');
-  if (!isAuthResult(auth)) return auth;
+export async function requireCatalogOwner(tenantId: string): Promise<NextResponse | null> {
   try {
     const owner = await resolveLegacyBootstrapTenantId('legacy-global-data');
-    if (typeof auth.tenantId !== 'string' || !owner || auth.tenantId.toLowerCase() !== owner.toLowerCase()) {
+    if (typeof tenantId !== 'string' || !owner || tenantId.toLowerCase() !== owner.toLowerCase()) {
       return NextResponse.json({ ok: false, error: 'غير موجود' }, { status: 404 });
     }
     return null;

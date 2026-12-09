@@ -5,7 +5,8 @@
 // ============================================
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireCatalogAccess } from '../catalog-access';
+import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
+import { requireCatalogOwner } from '../catalog-access';
 import {
   getStoreCategoriesAdmin,
   createStoreCategory,
@@ -15,7 +16,9 @@ export const runtime = "nodejs";
 
 // GET: List all categories
 export async function GET() {
-  const denied = await requireCatalogAccess();
+  const auth = await requirePageAccess('/admin/cut-club');
+  if (!isAuthResult(auth)) return auth;
+  const denied = await requireCatalogOwner(auth.tenantId);
   if (denied) return denied;
 
   try {
@@ -30,7 +33,9 @@ export async function GET() {
 
 // POST: Create new category
 export async function POST(req: NextRequest) {
-  const denied = await requireCatalogAccess();
+  const auth = await requirePageAccess('/admin/cut-club');
+  if (!isAuthResult(auth)) return auth;
+  const denied = await requireCatalogOwner(auth.tenantId);
   if (denied) return denied;
 
   try {
