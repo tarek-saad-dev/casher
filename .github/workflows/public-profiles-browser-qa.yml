@@ -1,0 +1,183 @@
+name: Public Profiles — Isolated Browser QA
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/components/admin/PublicProfileEditor.tsx'
+      - 'src/components/hr/BarberPublicProfileDialog.tsx'
+      - 'src/components/ui/dialog.tsx'
+      - 'src/lib/publicProfiles/**'
+      - 'src/app/admin/hr/page.tsx'
+      - '.github/workflows/public-profiles-browser-qa.yml'
+permissions:
+  contents: read
+concurrency:
+  group: public-profiles-browser-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  browser:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'codex/issue-557'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Prepare runner-only fixture; refuse database credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in .env .env.local .env.production .env.production.local; do
+            test ! -e "$f"
+          done
+          for k in DB_SERVER DB_DATABASE DB_NAME DB_PASSWORD CLOUD_DB_SERVER CLOUD_DB_NAME CLOUD_DB_PASSWORD LOCAL_DB_SERVER LOCAL_DB_NAME DRVO_STAGING_DB_PASSWORD; do
+            test -z "${!k:-}"
+          done
+          # Replace the existing anonymous fixture route only on this disposable
+          # runner, as in Treasury Income isolated QA. No auth gate edits.
+          cat > src/app/start/page.tsx <<'TSX'
+          'use client';
+          import { useState } from 'react';
+          import BarberPublicProfileDialog from '@/components/hr/BarberPublicProfileDialog';
+          export default function Fixture() {
+            const [open,setOpen]=useState(false);
+            return <main id="hr-qa-fixture" dir="rtl" className="p-4">
+              <button type="button" onClick={()=>setOpen(true)}>فتح ملف اختباري</button>
+              {open&&<BarberPublicProfileDialog employee={{EmpID:11,EmpName:'Fixture Barber'}} onClose={()=>setOpen(false)}/>}
+            </main>;
+          }
+          TSX
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - name: Install runner-only Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/hr-browser" --no-audit --no-fund playwright@1.58.2
+          "$RUNNER_TEMP/hr-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Start loopback-only fixture
+        run: |
+          npm run start -- --hostname 127.0.0.1 --port 5500 > "$RUNNER_TEMP/hr-next.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/hr-next.pid"
+          for i in {1..60}; do
+            if curl --fail --silent --max-time 3 http://127.0.0.1:5500/start >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/hr-next.log"
+          exit 1
+      - name: Exercise real HR dialog on desktop and mobile with synthetic HTTP
+        shell: bash
+        run: |
+          export NODE_PATH="$RUNNER_TEMP/hr-browser/node_modules"
+          node <<'JS'
+          const { chromium }=require('playwright');
+          const assert=require('node:assert/strict');
+          const origin='http://127.0.0.1:5500';
+          const branches={ok:true,branches:[
+            {branchId:1,branchName:'Gleem fixture',shortName:null},
+            {branchId:2,branchName:'Camp fixture',shortName:null},
+            {branchId:3,branchName:'Denied fixture',shortName:null},
+          ]};
+          const profile=(branch)=>({ok:true,revision:branch===1?2:5,published:false,
+            profile:{shortBioAr:branch===1?'Gleem copy':'Camp copy',specialtyServiceIds:[]},
+            services:[{id:9,name:'Fixture haircut'}]});
+          const fulfill=(route,status,body)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(body)});
+          (async()=>{
+            const browser=await chromium.launch({headless:true});
+            try {
+              for(const width of [390,1440]) {
+                const context=await browser.newContext({viewport:{width,height:850},locale:'ar-EG',serviceWorkers:'block'});
+                try {
+                  const page=await context.newPage();
+                  const patches=[];
+                  let unexpectedWrites=0, failSave=true;
+                  await page.route('**/*',async route=>{
+                    const req=route.request(),url=new URL(req.url());
+                    if(url.origin!==origin)return route.abort();
+                    const method=req.method();
+                    const branch=url.pathname.match(/^\/api\/admin\/branches\/([123])\/public-profile$/);
+                    if(branch&&url.searchParams.get('empId')==='11'){
+                      const id=Number(branch[1]);
+                      if(method==='GET')return id===3?fulfill(route,403,{ok:false,error:'غير مصرح للفرع'}):fulfill(route,200,profile(id));
+                      if(method==='PATCH'&&id===2){
+                        patches.push({id,body:req.postDataJSON()});
+                        if(failSave){failSave=false;return fulfill(route,503,{ok:false,error:'فشل حفظ اختباري'});}
+                        return fulfill(route,200,{ok:true,revision:6,published:false});
+                      }
+                    }
+                    if(!['GET','HEAD','OPTIONS'].includes(method)){unexpectedWrites++;return route.abort();}
+                    if(url.pathname==='/api/admin/branches')return fulfill(route,200,branches);
+                    if(url.pathname.startsWith('/api/'))return fulfill(route,401,{ok:false});
+                    return route.continue();
+                  });
+                  await page.goto(origin+'/start',{waitUntil:'load'});
+                  const trigger=page.locator('#hr-qa-fixture').getByRole('button',{name:'فتح ملف اختباري'});
+                  await trigger.click();
+                  const dialog=page.getByRole('dialog',{name:'الملف العام — Fixture Barber'});
+                  await dialog.waitFor();
+                  const picker=dialog.getByRole('combobox',{name:'الفرع'});
+                  await picker.waitFor();
+                  await picker.selectOption('1');
+                  const bio=dialog.getByLabel('وصف مختصر بالعربي',{exact:true});
+                  await bio.waitFor();
+                  assert.equal(await bio.inputValue(),'Gleem copy');
+                  await bio.fill('Unsaved first branch');
+                  page.once('dialog',d=>d.dismiss());
+                  await picker.selectOption('2');
+                  assert.equal(await picker.inputValue(),'1');
+                  assert.equal(await bio.inputValue(),'Unsaved first branch');
+                  page.once('dialog',d=>d.accept());
+                  await picker.selectOption('2');
+                  await page.waitForFunction(()=>document.querySelector('textarea')?.value==='Camp copy');
+                  assert.equal(await bio.inputValue(),'Camp copy');
+                  await bio.fill('Camp changed copy');
+                  await dialog.getByLabel('Fixture haircut').check();
+                  const save=dialog.getByRole('button',{name:'حفظ المسودة',exact:true});
+                  await save.click();
+                  await dialog.getByText('فشل حفظ اختباري',{exact:true}).waitFor();
+                  assert.equal(await bio.inputValue(),'Camp changed copy');
+                  await save.click();
+                  await dialog.getByText('تم حفظ المسودة',{exact:true}).waitFor();
+                  assert.equal(patches.length,2);
+                  assert.deepEqual(patches[0],patches[1]);
+                  assert.equal(patches[1].id,2);
+                  assert.equal(patches[1].body.expectedRevision,5);
+                  assert.equal(patches[1].body.profile.shortBioAr,'Camp changed copy');
+                  assert.deepEqual(patches[1].body.profile.specialtyServiceIds,[9]);
+                  assert.equal(await dialog.getByRole('button',{name:'اعتماد للنشر',exact:true}).isDisabled(),true);
+                  const bounds=await dialog.boundingBox();
+                  assert.ok(bounds&&bounds.x>=-2&&bounds.x+bounds.width<=width+2,'dialog exceeds viewport');
+                  assert.ok(await dialog.evaluate(el=>el.scrollWidth-el.clientWidth<=2),'dialog horizontal overflow');
+                  page.once('dialog',d=>d.accept());
+                  await picker.selectOption('3');
+                  await dialog.getByRole('alert').getByText('غير مصرح للفرع',{exact:true}).waitFor();
+                  assert.equal(await dialog.getByRole('button',{name:'حفظ المسودة',exact:true}).count(),0);
+                  await page.keyboard.press('Escape');
+                  await dialog.waitFor({state:'hidden'});
+                  await trigger.click();
+                  await dialog.waitFor();
+                  await dialog.getByRole('button',{name:'إغلاق',exact:true}).click();
+                  await dialog.waitFor({state:'hidden'});
+                  assert.equal(unexpectedWrites,0,'only intercepted synthetic PATCH allowed');
+                  console.log('PASS HR browser '+width+' — real portal, branch confirm, denied branch, save/retry, revision, layout, close/Escape; no forwarded writes');
+                } finally {await context.close();}
+              }
+            } finally {await browser.close();}
+          })().catch(e=>{console.error(e);process.exitCode=1});
+          JS
+      - name: Stop fixture and remove runner-only artifacts
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/hr-next.pid"; then
+            kill "$(cat "$RUNNER_TEMP/hr-next.pid")" || true
+          fi
+          rm -rf "$RUNNER_TEMP/hr-browser"
+          rm -f "$RUNNER_TEMP/hr-next.pid" "$RUNNER_TEMP/hr-next.log"
+          git restore -- src/app/start/page.tsx
