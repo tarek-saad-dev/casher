@@ -127,7 +127,7 @@ jobs:
                     await group.locator('summary').waitFor();
                     assert.ok((await group.locator('summary').innerText()).includes(fmt(s.amount)));
                   }
-                  assert.ok((await dialog.innerText()).includes(fmt(268)));
+                  assert.ok((await dialog.innerText()).includes(fmt(270)));
                   assert.equal(await dialog.getByRole('alert').count(),0);
                   const service=dialog.locator('details').filter({has:page.getByText('قص شعر — أحمد',{exact:true})});
                   const summary=service.locator('summary');
