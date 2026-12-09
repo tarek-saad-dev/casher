@@ -65,6 +65,34 @@ export async function lookupResetOwner(db:ReadDb,login:unknown,phone:unknown):Pr
   if(!isPasswordHash(stored)||!validOwner(owner)||owner.phone!==phone)return null;
   return owner;
 }
+/** Private continuation lookup: only current, active, exact verified contact
+ * and unconsumed challenge. Never return these details to the browser. */
+export async function readPendingOwnerReset(db:ReadDb,resetId:string):Promise<{owner:Owner;providerId:string}|null>{
+  guard();if(typeof resetId!=='string'||!uuid.test(resetId))return null;
+  await assertStaffEpochStagingDatabase(db);
+  const rows=(await db.request().input('resetId',sql.UniqueIdentifier,resetId).query(`
+    SELECT o.TenantId AS tenantId,o.MembershipId AS membershipId,u.UserID AS userId,c.PhoneNormalized AS phone,
+      COALESCE(e.CredentialEpoch,0) AS epoch,c.VerifiedAtUtc AS verifiedAt,r.ProviderChallengeId AS providerId,u.Password AS stored
+    ${OWNER_JOIN}
+    JOIN dbo.OwnerPasswordReset r ON r.TenantId=o.TenantId AND r.MembershipId=o.MembershipId AND r.LegacyUserId=u.UserID
+      AND r.PhoneNormalized=c.PhoneNormalized AND r.ContactVerifiedAtUtc=c.VerifiedAtUtc
+      AND r.CredentialEpoch=COALESCE(e.CredentialEpoch,0)
+    WHERE r.ResetId=@resetId AND r.ConsumedAtUtc IS NULL AND r.ExpiresAtUtc>SYSUTCDATETIME()
+      AND NOT EXISTS(SELECT 1 FROM dbo.TenantMembership x WHERE x.LegacyUserId=u.UserID AND x.MembershipId<>m.MembershipId);
+  `)).recordset;
+  if(!Array.isArray(rows)||rows.length>1)throw new Error('OWNER_RESET_PENDING_INVALID');
+  if(!rows.length)return null;
+  const {stored,providerId,...owner}=rows[0];
+  return isPasswordHash(stored)&&validOwner(owner)&&typeof providerId==='string'&&uuid.test(providerId)?{owner,providerId:providerId.toLowerCase()}:null;
+}
+export async function ownerResetAlreadyPending(db:ReadDb,owner:Owner):Promise<boolean>{
+  guard();await assertStaffEpochStagingDatabase(db);
+  const rows=(await db.request().input('tenantId',sql.UniqueIdentifier,owner.tenantId).query(`
+    SELECT 1 AS pending FROM dbo.OwnerPasswordReset WHERE TenantId=@tenantId AND ConsumedAtUtc IS NULL AND ExpiresAtUtc>SYSUTCDATETIME();
+  `)).recordset;
+  if(!Array.isArray(rows)||rows.length>1)throw new Error('OWNER_RESET_PENDING_INVALID');
+  return rows.length===1;
+}
 // Account-first lock order, then epoch, membership, contact and reset row.
 // Caller-owned transaction must roll back if any later statement throws.
 const LOCK_OWNER=`
