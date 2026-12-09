@@ -26,7 +26,8 @@ jobs:
           github.event.pull_request.head.ref == 'feat/automatic-employee-late-deductions' ||
           github.event.pull_request.head.ref == 'fix/423-current-month-monthly-salary' ||
           github.event.pull_request.head.ref == 'feat/434-employee-month-carryover' ||
-          github.event.pull_request.head.ref == 'feat/cut-club-campaign-referrals'
+          github.event.pull_request.head.ref == 'feat/cut-club-campaign-referrals' ||
+          github.event.pull_request.head.ref == 'feat/584-treasury-income-breakdown'
         )
       )
     runs-on: ubuntu-latest
@@ -137,7 +138,15 @@ jobs:
           set -euo pipefail
           npx tsx scripts/drvo/staging-gate-preflight.ts identity
 
+      - name: Treasury income SQL acceptance (staging read only)
+        if: github.event.pull_request.head.ref == 'feat/584-treasury-income-breakdown'
+        env:
+          TREASURY_INCOME_STAGING: '1'
+        timeout-minutes: 5
+        run: npx vitest run src/apps/treasury/__tests__/treasuryIncomeStaging.test.ts
+
       - name: Apply DRVO migrations to staging only
+        if: github.event.pull_request.head.ref != 'feat/584-treasury-income-breakdown'
         run: npm run drvo:migrate -- --expected-database=last132_agent
 
       - name: DRVO-020 real ledger and manager SQL smoke (staging only)
@@ -184,37 +193,44 @@ jobs:
         run: npx tsx scripts/drvo/referral-cut-tenant-clearing-preflight.ts
 
       - name: Verify migration 9 ledger
+        if: github.event.pull_request.head.ref != 'feat/584-treasury-income-breakdown'
         run: |
           set -euo pipefail
           npx tsx scripts/drvo/staging-gate-preflight.ts migration9
 
       - name: Verify DRVO after migration
+        if: github.event.pull_request.head.ref != 'feat/584-treasury-income-breakdown'
         id: verify_after_migration
         continue-on-error: true
         run: npm run drvo:verify
 
       - name: Reconcile grandfathered subscriptions if required
-        if: steps.verify_after_migration.outcome == 'failure'
+        if: github.event.pull_request.head.ref != 'feat/584-treasury-income-breakdown' && steps.verify_after_migration.outcome == 'failure'
         run: |
           set -euo pipefail
           npm run drvo-012:reconcile-subscriptions -- --expected-database=last132_agent
           npm run drvo:verify
 
       - name: DRVO-012 staging smoke
+        if: github.event.pull_request.head.ref != 'feat/584-treasury-income-breakdown'
         run: npm run drvo-012:smoke
 
       - name: DRVO-011 regression smoke
+        if: github.event.pull_request.head.ref != 'feat/584-treasury-income-breakdown'
         run: npm run drvo-011:smoke
 
       - name: Cleanup proof
+        if: github.event.pull_request.head.ref != 'feat/584-treasury-income-breakdown'
         run: |
           set -euo pipefail
           npx tsx scripts/drvo/staging-gate-preflight.ts cleanup
 
       - name: Final DRVO verify
+        if: github.event.pull_request.head.ref != 'feat/584-treasury-income-breakdown'
         run: npm run drvo:verify
 
       - name: Report PASS
+        if: github.event.pull_request.head.ref != 'feat/584-treasury-income-breakdown'
         run: |
           {
             echo "## DRVO-012 staging gate PASS"

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getPool, sql } from '@/lib/db';
 import { hashPassword } from '@/lib/auth/passwordHash';
+import { createTemporaryEmployeePassword } from '@/lib/employee-portal/credentialBinding';
 import { requirePageAccess, isAuthResult } from '@/lib/api-auth';
 
 export const runtime = 'nodejs';
@@ -11,14 +12,16 @@ export async function POST(request: NextRequest) {
   if (auth.userLevel !== 'admin' && !auth.isSuperAdmin) {
     return NextResponse.json({ error: 'ADMIN_REQUIRED' }, { status: 403 });
   }
+  if (request.headers.get('sec-fetch-site') === 'cross-site') return NextResponse.json({ error: 'INVALID_REQUEST' }, { status: 403 });
   const body = await request.json().catch(() => null) as { empId?: unknown; confirm?: unknown } | null;
   if (!Number.isSafeInteger(body?.empId) || Number(body?.empId) <= 0 || body?.confirm !== 'RESET_EMPLOYEE_PASSWORD') {
     return NextResponse.json({ error: 'INVALID_INPUT' }, { status: 400 });
   }
 
-  const db = await getPool();
-  const hashed = await hashPassword('12341234');
   try {
+    const temporaryPassword = createTemporaryEmployeePassword();
+    const hashed = await hashPassword(temporaryPassword);
+    const db = await getPool();
     const result = await db.request()
       .input('tenantId', sql.UniqueIdentifier, auth.tenantId)
       .input('empId', sql.Int, Number(body.empId))
@@ -40,7 +43,7 @@ export async function POST(request: NextRequest) {
     if (result.rowsAffected[0] !== 1) {
       return NextResponse.json({ error: 'ACCOUNT_NOT_FOUND_OR_DISABLED' }, { status: 404 });
     }
-    return NextResponse.json({ ok: true, empId: Number(body.empId) });
+    return NextResponse.json({ ok: true, empId: Number(body.empId), temporaryPassword }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     console.error('[employee-portal/admin/reset-password]', error instanceof Error ? error.name : 'unknown');
     return NextResponse.json({ error: 'RESET_FAILED' }, { status: 500 });

@@ -60,8 +60,12 @@ export async function GET() {
   const auth = await requirePlatformOperator();
   if (!isAuthResult(auth)) return auth;
 
-  const tenants = await listTenants();
-  return NextResponse.json({ tenants });
+  try {
+    const tenants = await listTenants();
+    return NextResponse.json({ tenants }, { headers: { 'Cache-Control': 'no-store' } });
+  } catch {
+    return NextResponse.json({ error: 'تعذر تحميل المنشآت', code: 'TENANT_LIST_UNAVAILABLE' }, { status: 500, headers: { 'Cache-Control': 'no-store' } });
+  }
 }
 
 /**

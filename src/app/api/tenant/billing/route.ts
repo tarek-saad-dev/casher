@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server';
 import { isAuthResult } from '@/lib/api-auth';
 import { getPool } from '@/lib/db';
-import { getTenantSubscription } from '@/platform/commercial/planRepository';
+import { getPlan, getTenantSubscription } from '@/platform/commercial/planRepository';
 import { getTenantPlanRequests } from '@/platform/commercial/planRequestService';
+import { evaluateSubscription } from '@/platform/commercial/subscriptionLifecycle';
+import { getTenantInstalledAppsForGate } from '@/platform/commercial/tenantAccessGate';
 import { requireTenantBillingAdmin } from '@/platform/commercial/tenantBillingAuth';
 
 export const runtime = 'nodejs';
@@ -18,18 +20,26 @@ export async function GET() {
   if (!isAuthResult(auth)) return auth;
   try {
     const pool = await getPool();
-    const [subscription, requests] = await Promise.all([
+    const [subscription, requests, installedApps] = await Promise.all([
       getTenantSubscription(pool, auth.tenantId),
       getTenantPlanRequests(pool, auth.tenantId),
+      getTenantInstalledAppsForGate(auth.tenantId),
     ]);
     if (!subscription) return NextResponse.json({
       error: 'لا يوجد اشتراك', code: 'SUBSCRIPTION_NOT_FOUND',
     }, { status: 404, headers: NO_STORE });
+    const now = new Date();
+    const plan = await getPlan(pool, subscription.planCode);
+    const access = evaluateSubscription(subscription, plan, now);
     return NextResponse.json({
+      access,
+      evaluatedAt: now.toISOString(),
+      installedApps,
       subscription: {
         planCode: subscription.planCode, // Historical technical code, NOT a new offer
         status: subscription.status,
         revision: subscription.revision,
+        trialStartedAt: subscription.trialStartedAt?.toISOString() ?? null,
         trialEndsAt: subscription.trialEndsAt?.toISOString() ?? null,
         currentPeriodEndsAt: subscription.currentPeriodEndsAt?.toISOString() ?? null,
       },

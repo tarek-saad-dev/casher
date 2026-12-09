@@ -453,7 +453,7 @@ export default function BookingsPage() {
             <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
           </button>
           <button
-            onClick={() => setCreateModalOpen(true)}
+            data-drvo-tour="booking-new" onClick={() => setCreateModalOpen(true)}
             className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-all"
             style={{ background: 'var(--primary)', color: 'var(--primary-foreground)' }}
           >

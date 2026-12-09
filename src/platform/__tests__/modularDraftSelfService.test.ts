@@ -95,6 +95,7 @@ describe('tenant draft API and transactional safety wiring',()=>{
     expect(src).toContain("getTenantPackState(tx, args.tenantId)");
     expect(src).toContain("validateModularDraftSelection(pack, args)");
     expect(src).toContain('WITH (UPDLOCK,HOLDLOCK)');
+    expect(src).toMatch(/SELECT DraftId, CatalogId, BillingCycle, BranchCount, Revision, UpdatedAt\s+FROM dbo\.TenantModularDraft WITH \(UPDLOCK,HOLDLOCK\)/);
     expect(src).toContain("AND Revision=@expectedRevision");
     expect(src).toContain('publishPlatformOutboxEvent(tx, {');
     expect(src).toContain('INNER JOIN dbo.TenantModularDraft d ON d.DraftId=a.DraftId');
