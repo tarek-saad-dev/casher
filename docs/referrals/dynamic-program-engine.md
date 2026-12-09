@@ -489,6 +489,21 @@ Extend invalid inputs to cover zero, negative, exponent, excess precision
 and nonnumeric text. No changes to SQL, financial policy or auth.
 Exact-head CI and browser acceptance are still required.
 
+## Phase 31A: member reward catalog read integrity
+Exact 98f9719 CI passed all 15 builder/review DOM tests (previously
+three failed), review route 8/8, response contract 7/7 and 1103 main
+regression tests (9 skipped); production build passed in CI. Use one
+serializable read transaction for session/link, wallet and global
+catalog; deny unavailable/forbidden session before catalog/balance
+queries and roll back failed reads. Require the mapped tenant catalog
+row to be an active service (ProType=serv), not a retail product.
+Keep the existing four approved reward IDs, response shape and all
+purchase flags false. Tests verify same transaction, strict service
+predicate, read-only SQL and failure rollback. No write endpoint,
+financial mutation, dependency or migration. Exact-head CI and actual
+SQL catalog/browser acceptance remain necessary; customer website BFF
+and secure coin redemption are not implemented here.
+
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;
    preserve released 023/024/031 bytes. Use additive tenant-scoped versioned
