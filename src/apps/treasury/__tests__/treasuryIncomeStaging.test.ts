@@ -15,6 +15,12 @@ vi.mock('@/lib/branch', () => ({
   requireActiveBranchContext: async () => context.branch,
   isActiveBranchContext: (branch: unknown) => Boolean(branch),
 }));
+vi.mock('@/lib/api-auth', () => ({
+  requirePageAccess: async () => ({ ok: true, activeBranchId: context.branch?.branchId, tenantId: context.branch?.tenantId }),
+  isAuthResult: (auth: { ok?: boolean }) => auth.ok === true,
+}));
+vi.mock('@/lib/accounting/financialReportFlags', () => ({ isFinancialReportClassificationEnabled: () => false }));
+vi.mock('@/lib/accounting/financialReportClassificationService', () => ({ maybeBuildClassificationPayloadForDateRange: async () => ({}) }));
 
 // Opt-in only: fixed staging identity and loopback tunnel, no application/production env loading.
 describe.runIf(process.env.TREASURY_INCOME_STAGING === '1')('treasury period income staging SQL (read only)', () => {
@@ -94,4 +100,65 @@ describe.runIf(process.env.TREASURY_INCOME_STAGING === '1')('treasury period inc
     expect(checks).toBeGreaterThan(0);
     console.log('Treasury staging read-only reconciliations:', checks, 'PASS');
   }, 120000);
+
+  it('reconciles daily card and named detail for date, shift, user and business day; cashier response remains unchanged', async () => {
+    const pool = context.pool!;
+    const { primeCashMoveReversalColumnsCache, liveCashMovePredicate } = await import('@/lib/treasury/liveCashMoveSql');
+    await primeCashMoveReversalColumnsCache(pool);
+    const live = liveCashMovePredicate('cm');
+    const samples = await pool.request().query(`
+      SELECT TOP (2) cm.BranchID AS branchId, l.TenantId AS tenantId,
+        CONVERT(varchar(10), MAX(cm.invDate), 23) AS day
+      FROM dbo.TblCashMove cm
+      INNER JOIN dbo.Location l ON l.LegacyBranchId = cm.BranchID AND l.Status = N'active'
+      INNER JOIN dbo.Tenant t ON t.TenantId = l.TenantId AND t.Status = N'active'
+      LEFT JOIN dbo.TblShiftMove sm ON sm.ID = cm.ShiftMoveID
+      WHERE cm.inOut = N'in' AND (sm.ID IS NULL OR sm.BranchID = cm.BranchID) AND ${live}
+      GROUP BY cm.BranchID, l.TenantId ORDER BY MAX(cm.invDate) DESC
+    `);
+    expect(samples.recordset.length).toBeGreaterThan(0);
+    const { GET } = await import('@/app/api/treasury/daily-summary/route');
+    const cents = (amount: number) => Math.round(Number(amount) * 100);
+    let checks = 0;
+    for (const sample of samples.recordset) {
+      context.branch = { branchId: Number(sample.branchId), tenantId: String(sample.tenantId) };
+      const date = String(sample.day);
+      const shift = (await pool.request().input('branchId', sql.Int, context.branch.branchId)
+        .input('day', sql.Date, date).query(`
+          SELECT TOP (1) sm.ID AS shiftId, sm.UserID AS userId,
+            CONVERT(varchar(10), COALESCE(d.NewDay, sm.NewDay), 23) AS businessDay
+          FROM dbo.TblCashMove cm
+          INNER JOIN dbo.TblShiftMove sm ON sm.ID = cm.ShiftMoveID AND sm.BranchID = cm.BranchID
+          LEFT JOIN dbo.TblNewDay d ON d.ID = cm.BusinessDayID AND d.BranchID = cm.BranchID
+          WHERE cm.BranchID = @branchId AND cm.invDate = @day AND cm.inOut = N'in' AND ${live}
+          ORDER BY cm.ID DESC
+        `)).recordset[0];
+      const base = { dateFrom: date, dateTo: date };
+      const cases: Record<string, string>[] = [base];
+      if (shift?.shiftId != null) cases.push({ ...base, shiftMoveId: String(shift.shiftId) });
+      if (shift?.userId != null) cases.push({ ...base, userId: String(shift.userId) });
+      if (shift?.businessDay) cases.push({ newDay: String(shift.businessDay) });
+      for (const filters of cases) {
+        const params = new URLSearchParams({ ...filters, branchId: '2147483647' });
+        const plain = await GET(new NextRequest('http://localhost/api/treasury/daily-summary?' + params));
+        expect(plain.status).toBe(200);
+        const original = await plain.json();
+        expect(original.summary.incomeBreakdown).toBeUndefined();
+        params.set('includeIncomeBreakdown', '1');
+        const detailed = await GET(new NextRequest('http://localhost/api/treasury/daily-summary?' + params));
+        expect(detailed.status).toBe(200);
+        const data = await detailed.json();
+        const { incomeBreakdown, ...summary } = data.summary;
+        expect(JSON.stringify(summary) === JSON.stringify(original.summary)).toBe(true);
+        expect(Array.isArray(incomeBreakdown)).toBe(true);
+        expect(incomeBreakdown.reduce((sum: number, source: { amount: number }) => sum + cents(source.amount), 0) === cents(summary.totalInflow)).toBe(true);
+        for (const source of incomeBreakdown) {
+          expect(source.items.reduce((sum: number, item: { amount: number }) => sum + cents(item.amount), 0) === cents(source.amount)).toBe(true);
+        }
+        checks++;
+      }
+    }
+    expect(checks).toBeGreaterThan(0);
+    console.log('Daily treasury read-only reconciliation/filter checks:', checks, 'PASS');
+  }, 180000);
 });
