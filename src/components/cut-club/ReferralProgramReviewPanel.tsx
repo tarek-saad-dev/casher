@@ -4,8 +4,15 @@ import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {parseReviewThresholds,parseReferralReviewResponse,type ReferralReviewReport} from '@/lib/referrals/programReviewContract';
 const fmt=new Intl.NumberFormat('ar-EG');
+// Operators enter a percentage, while the API retains exact basis points.
+function percentToBasisPoints(value:string):string{
+ const match=/^(\d{1,3})(?:\.(\d{1,2}))?$/.exec(value);
+ if(!match)return '';
+ const bps=Number(match[1])*100+Number((match[2]??'').padEnd(2,'0'));
+ return bps>=1&&bps<=10000?String(bps):'';
+}
 export default function ReferralProgramReviewPanel({programId,monthKey}:{programId:string;monthKey:string}){
- const [values,setValues]=useState({minimumClaims:'',reversalRateBps:'',dailyBurstClaims:''});
+ const [values,setValues]=useState({minimumClaims:'',reversalPercent:'',dailyBurstClaims:''});
  const [report,setReport]=useState<ReferralReviewReport|null>(null);
  const [error,setError]=useState(''),[loading,setLoading]=useState(false);
  const pending=useRef<AbortController|null>(null);
@@ -14,13 +21,13 @@ export default function ReferralProgramReviewPanel({programId,monthKey}:{program
   pending.current?.abort();setValues(v=>({...v,[key]:value}));setReport(null);setError('');setLoading(false);
  }
  let thresholds:ReturnType<typeof parseReviewThresholds>|null=null;
- try{thresholds=parseReviewThresholds(values);}catch{/* require explicit valid limits */}
+ try{thresholds=parseReviewThresholds({minimumClaims:values.minimumClaims,reversalRateBps:percentToBasisPoints(values.reversalPercent),dailyBurstClaims:values.dailyBurstClaims});}catch{/* require explicit valid limits */}
  async function load(){
   if(!thresholds)return;
   pending.current?.abort();const controller=new AbortController();pending.current=controller;
   setReport(null);setError('');setLoading(true);
   try{
-   const q=new URLSearchParams({programId,month:monthKey,...values});
+   const q=new URLSearchParams({programId,month:monthKey,minimumClaims:String(thresholds.minimumClaims),reversalRateBps:String(thresholds.reversalRateBps),dailyBurstClaims:String(thresholds.dailyBurstClaims)});
    const response=await fetch('/api/admin/cut-club/referrals/programs/review?'+q,{cache:'no-store',credentials:'same-origin',signal:controller.signal});
    if(!response.ok)throw Error(response.status===503?'DISABLED':'UNAVAILABLE');
    const result=parseReferralReviewResponse(await response.json(),programId,monthKey,thresholds);
@@ -33,7 +40,7 @@ export default function ReferralProgramReviewPanel({programId,monthKey}:{program
   <p className="text-sm text-muted-foreground">مؤشرات للمراجعة اليدوية فقط، لا تثبت الاحتيال ولا توقف المكافآت. اختر حدود الفحص لهذه الفترة؛ اليوم محسوب بتوقيت UTC.</p>
   <form className="grid gap-2 sm:grid-cols-3" onSubmit={e=>{e.preventDefault();void load();}}>
    <label className="space-y-1"><span className="text-sm">أقل عدد إحالات لقياس الاسترجاع</span><Input type="number" min={2} max={100000} step={1} value={values.minimumClaims} onChange={e=>edit('minimumClaims',e.target.value)} required/></label>
-   <label className="space-y-1"><span className="text-sm">حد نسبة الاسترجاع (نقاط أساس؛ 100 = 1%)</span><Input type="number" min={1} max={10000} step={1} value={values.reversalRateBps} onChange={e=>edit('reversalRateBps',e.target.value)} required/></label>
+   <label className="space-y-1"><span className="text-sm">حد نسبة الاسترجاع (%)</span><Input type="number" min={0.01} max={100} step={0.01} value={values.reversalPercent} onChange={e=>edit('reversalPercent',e.target.value)} required/></label>
    <label className="space-y-1"><span className="text-sm">حد الإحالات في يوم UTC واحد</span><Input type="number" min={2} max={100000} step={1} value={values.dailyBurstClaims} onChange={e=>edit('dailyBurstClaims',e.target.value)} required/></label>
    <Button type="submit" disabled={!thresholds||loading}>فحص الفترة</Button>
   </form>

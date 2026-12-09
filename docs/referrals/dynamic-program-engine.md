@@ -465,6 +465,18 @@ scenario cover actual review reads with staff auth mocked. Browser
 acceptance, real staff auth, query plan and exact-head tests remain
 required. Secure coin redemption remains outstanding.
 
+## Phase 30B: review-panel usability and isolated DOM acceptance
+Exact b851f9a CI passed (review route 8/8, response contract 7/7,
+review policy 4/4; main regression 1099 passed, 9 skipped) and disposable
+SQL passed (9 referral, 13 December). The review panel now accepts an
+operator-readable percentage with up to two decimal places, converting
+by exact decimal digits into the existing integer basis-point contract.
+No default thresholds, API change, financial decision or additional
+dependency. Four DOM tests cover explicit input, exact conversion,
+stale request cancellation, disabled/mismatched results and unmount.
+Browser transport and real staff authentication still require acceptance;
+secure coin redemption and customer UI remain outstanding.
+
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;
    preserve released 023/024/031 bytes. Use additive tenant-scoped versioned

@@ -4,6 +4,7 @@ import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/reac
 import '@testing-library/jest-dom/vitest';
 import ReferralProgramBuilder from '@/components/cut-club/ReferralProgramBuilder';
 import ReferralProgramAnalyticsPanel from '@/components/cut-club/ReferralProgramAnalyticsPanel';
+import ReferralProgramReviewPanel from '@/components/cut-club/ReferralProgramReviewPanel';
 
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});
 function edit(label:string,value:string){fireEvent.change(screen.getByLabelText(label),{target:{value}});}
@@ -154,5 +155,58 @@ describe('program analytics panel (isolated DOM)',()=>{
   vi.stubGlobal('fetch',fetch);const view=render(<ReferralProgramAnalyticsPanel programId={id}/>);
   select('2026-12');submit();const signal=fetch.mock.calls[0][1].signal as AbortSignal;
   view.unmount();expect(signal.aborted).toBe(true);
+ });
+});
+
+describe('activity review panel (isolated DOM)',()=>{
+ const id='12345678-1234-1234-1234-123456789abc',month='2026-12';
+ const flagged={referrerId:210,grossClaims:3,reversedClaims:0,peakUtcDayClaims:3,reversalRateBps:0,signals:['DAILY_REFERRAL_BURST'],reviewOnly:true};
+ const report={programId:id,monthKey:month,reviewedReferrers:1,flagged:[flagged],reviewOnly:true,financiallyEnabled:false};
+ const response=(review:unknown)=>({ok:true,json:async()=>({ok:true,review})});
+ const inputs=(percent='40')=>{
+  edit('أقل عدد إحالات لقياس الاسترجاع','2');
+  edit('حد نسبة الاسترجاع (%)',percent);
+  edit('حد الإحالات في يوم UTC واحد','3');
+ };
+ const submit=()=>fireEvent.click(screen.getByRole('button',{name:'فحص الفترة'}));
+ it('requires explicit limits and converts percent to exact basis points',async()=>{
+  const fetch=vi.fn().mockResolvedValue(response(report));vi.stubGlobal('fetch',fetch);
+  render(<ReferralProgramReviewPanel programId={id} monthKey={month}/>);
+  expect(fetch).not.toHaveBeenCalled();expect(screen.getByRole('button',{name:'فحص الفترة'})).toBeDisabled();
+  inputs('40.25');expect(fetch).not.toHaveBeenCalled();submit();
+  await waitFor(()=>expect(screen.getByText('تركيز الإحالات في يوم واحد')).toBeInTheDocument());
+  const url=new URL(fetch.mock.calls[0][0],'https://ops.test');
+  expect(Object.fromEntries(url.searchParams)).toEqual({programId:id,month,minimumClaims:'2',reversalRateBps:'4025',dailyBurstClaims:'3'});
+  expect(fetch.mock.calls[0][1]).toMatchObject({cache:'no-store',credentials:'same-origin'});
+  expect(screen.getByText('210')).toBeInTheDocument();
+  expect(screen.getByText(/لا تثبت الاحتيال ولا توقف المكافآت/)).toBeInTheDocument();
+  expect(fetch).toHaveBeenCalledTimes(1);
+ });
+ it('clears evidence when thresholds change and rejects stale responses',async()=>{
+  let resolveOld!:(value:unknown)=>void;
+  const old=new Promise<unknown>(resolve=>{resolveOld=resolve;});
+  const fetch=vi.fn().mockReturnValueOnce(old).mockResolvedValueOnce(response({...report,flagged:[]}));
+  vi.stubGlobal('fetch',fetch);render(<ReferralProgramReviewPanel programId={id} monthKey={month}/>);
+  inputs();submit();const signal=fetch.mock.calls[0][1].signal as AbortSignal;
+  edit('حد الإحالات في يوم UTC واحد','4');expect(signal.aborted).toBe(true);submit();
+  await waitFor(()=>expect(screen.getByText('لا توجد مؤشرات وفق الحدود المختارة.')).toBeInTheDocument());
+  await act(async()=>{resolveOld(response(report));await old;});
+  expect(screen.queryByRole('table')).toBeNull();
+  expect(screen.getByText('لا توجد مؤشرات وفق الحدود المختارة.')).toBeInTheDocument();
+ });
+ it('rejects disabled and mismatched reports instead of showing a clean cohort',async()=>{
+  const fetch=vi.fn().mockResolvedValueOnce({ok:false,status:503}).mockResolvedValueOnce(response({...report,monthKey:'2026-11'}));
+  vi.stubGlobal('fetch',fetch);render(<ReferralProgramReviewPanel programId={id} monthKey={month}/>);
+  inputs();submit();await waitFor(()=>expect(screen.getByRole('alert')).toHaveTextContent('غير مفعلة'));
+  submit();await waitFor(()=>expect(screen.getByRole('alert')).toHaveTextContent('تعذر تحميل نتائج مراجعة صالحة'));
+  expect(screen.queryByText('لا توجد مؤشرات وفق الحدود المختارة.')).toBeNull();
+ });
+ it('aborts on unmount and refuses out-of-range percentages',()=>{
+  const fetch=vi.fn().mockReturnValue(new Promise(()=>{}));vi.stubGlobal('fetch',fetch);
+  const view=render(<ReferralProgramReviewPanel programId={id} monthKey={month}/>);
+  inputs('100.01');expect(screen.getByRole('button',{name:'فحص الفترة'})).toBeDisabled();
+  edit('حد نسبة الاسترجاع (%)','0.01');submit();
+  expect(new URL(fetch.mock.calls[0][0],'https://ops.test').searchParams.get('reversalRateBps')).toBe('1');
+  const signal=fetch.mock.calls[0][1].signal as AbortSignal;view.unmount();expect(signal.aborted).toBe(true);
  });
 });
