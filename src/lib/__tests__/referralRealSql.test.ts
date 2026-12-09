@@ -44,6 +44,7 @@ import {parseReferralReviewResponse} from '@/lib/referrals/programReviewContract
 import {readDisposableUnifiedRewards} from '@/lib/referrals/programUnifiedRewardsFixture';
 import {startCutClubOtp,verifyCutClubOtp,logoutCutClubSession} from '@/lib/cut-club/memberOtp';
 import {GET as getDynamicRewards,POST as postDynamicRewards,OPTIONS as optionsDynamicRewards} from '@/app/api/public/cut-club/referrals/rewards/route';
+import {GET as getRewardCatalog,POST as postRewardCatalog,OPTIONS as optionsRewardCatalog} from '@/app/api/public/cut-club/rewards/route';
 const enabled=process.env.CI==='true'&&process.env.REFERRAL_EPHEMERAL_SQL==='1'&&process.env.DECEMBER_EPHEMERAL_SQL==='1'&&process.env.CUT_CLUB_EPHEMERAL_SQL==='1'&&process.env.CUT_CLUB_EPHEMERAL_HOST==='127.0.0.1'&&!process.env.DB_SERVER&&!process.env.CLOUD_DB_SERVER;
 const tenant='413d433e-f36b-1410-8820-009ec495c7e1',foreign='513d433e-f36b-1410-8820-009ec495c7e2';
 async function atomic<T>(fn:(tx:mssql.Transaction)=>Promise<T>){const tx=new mssql.Transaction(pool!);await tx.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);try{const v=await fn(tx);await tx.commit();return v;}catch(e){await tx.rollback().catch(()=>null);throw e;}}
@@ -335,6 +336,18 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
     {headers:{authorization:'Bearer '+key,'x-cut-club-session':token}});
    expect((await getDynamicRewards(request(auth.sessionToken,'invalid'))).status).toBe(401);
    expect(await (await getDynamicRewards(request())).json()).toEqual({ok:true,status:'LINK_REQUIRED',rewards:null});
+   const catalogRequest=(token=auth.sessionToken,key=testBffKey)=>new NextRequest(
+    'http://localhost/api/public/cut-club/rewards?clientId=70&tenantId='+foreign,
+    {headers:{authorization:'Bearer '+key,'x-cut-club-session':token}});
+   expect((await getRewardCatalog(catalogRequest(auth.sessionToken,'invalid'))).status).toBe(401);
+   const unlinkedCatalog=await getRewardCatalog(catalogRequest());
+   expect(unlinkedCatalog.status).toBe(200);
+   expect(unlinkedCatalog.headers.get('cache-control')).toContain('no-store');
+   expect(unlinkedCatalog.headers.get('access-control-allow-origin')).toBeNull();
+   const unlinkedBody=await unlinkedCatalog.json();
+   expect(unlinkedBody).toMatchObject({ok:true,balance:null,purchaseEnabled:false});
+   expect(unlinkedBody.items.map((r:{id:number})=>r.id)).toEqual([15,16,17,18]);
+   expect(unlinkedBody.items.every((r:{canAfford:unknown;purchaseAvailable:unknown})=>r.canAfford===null&&r.purchaseAvailable===false)).toBe(true);
    await pool!.request().input('tenant',mssql.UniqueIdentifier,tenant).query(`
     UPDATE dbo.CutClubMemberAccount SET LinkStatus='ACTIVE',LegacyClientID=210,
       LinkApprovedBy=1,LinkProofType='IN_PERSON_ID',LinkApprovedAtUtc=SYSUTCDATETIME()
@@ -411,6 +424,7 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    expect(await memberRewards()).toMatchObject({promoCreditMinor:0,creditEarnedMinor:7500,creditSpentMinor:7500});
    await logoutCutClubSession(auth.sessionToken);
    expect((await getDynamicRewards(request())).status).toBe(401);
+   expect((await getRewardCatalog(catalogRequest())).status).toBe(401);
    // Consumption and restoration do not rewrite gross program issuance.
    expect(await adminReport(saved.programId)).toEqual(await report());
    // Spending promotional credit must not reset or reduce earned challenge progress.
@@ -523,6 +537,45 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    const movements=(await pool!.request().query("SELECT PointsDelta,PointsBefore,PointsAfter FROM dbo.TblLoyaltyPointLedger WHERE ClientID=230 AND MovementType='REFERRAL_BONUS' ORDER BY LedgerID")).recordset;
    expect(movements).toEqual([{PointsDelta:20,PointsBefore:10.25,PointsAfter:30.25},{PointsDelta:25,PointsBefore:30.25,PointsAfter:55.25},{PointsDelta:30,PointsBefore:55.25,PointsAfter:85.25}]);
    expect(await row('SELECT COUNT(*) n FROM dbo.TblReferralDiscountVoucher WHERE ReferrerClientID=230')).toEqual({n:0});
+   // Actual member session + public catalog route on the guarded localhost SQL.
+   // The provider mock is only the external OTP delivery/verification boundary.
+   vi.stubEnv('CUT_CLUB_MEMBER_WALLET_ENABLED','true');
+   vi.stubEnv('CUT_CLUB_AUTH_TENANT_ID',tenant);
+   vi.stubEnv('CUT_CLUB_AUTH_TENANT_CODE','CASHER_BOOT');
+   const key=randomUUID()+randomUUID();
+   vi.stubEnv('CUT_CLUB_BFF_SHARED_KEY',key);
+   otpProvider.send.mockResolvedValue({challengeId:randomUUID(),status:'SENT',
+    expiresAtUtc:new Date(Date.now()+240000).toISOString(),resendAfterSec:60,idempotentReplay:false});
+   otpProvider.verify.mockImplementation(async (p:{phone:string;purpose:string})=>({
+    verified:true,phoneNormalized:p.phone,purpose:p.purpose}));
+   const issued=await startCutClubOtp('01000000230','LOGIN');
+   const auth=await verifyCutClubOtp(issued.pendingToken,'123456');
+   const req=()=>new NextRequest('http://localhost/api/public/cut-club/rewards?clientId=70&tenantId='+foreign,
+    {headers:{authorization:'Bearer '+key,'x-cut-club-session':auth.sessionToken}});
+   const beforeLink=await getRewardCatalog(req());
+   expect(beforeLink.status).toBe(200);
+   expect(await beforeLink.json()).toMatchObject({ok:true,balance:null,purchaseEnabled:false});
+   await pool!.request().input('tenant',mssql.UniqueIdentifier,tenant).query(`
+    UPDATE dbo.CutClubMemberAccount SET LinkStatus='ACTIVE',LegacyClientID=230,
+      LinkApprovedBy=1,LinkProofType='IN_PERSON_ID',LinkApprovedAtUtc=SYSUTCDATETIME()
+    WHERE TenantId=@tenant AND PhoneNormalized='201000000230';`);
+   const catalog=await getRewardCatalog(req());
+   expect(catalog.status).toBe(200);
+   expect(catalog.headers.get('cache-control')).toContain('no-store');
+   expect(catalog.headers.get('access-control-allow-origin')).toBeNull();
+   const body=await catalog.json();
+   expect(body).toMatchObject({ok:true,balance:85.25,purchaseEnabled:false,items:[
+    {id:15,serviceId:null,serviceMappingReady:false,canAfford:true,purchaseAvailable:false},
+    {id:16,serviceId:null,serviceMappingReady:false,canAfford:true,purchaseAvailable:false},
+    {id:17,serviceId:11,serviceMappingReady:true,canAfford:true,stockState:'available',purchaseAvailable:false},
+    {id:18,serviceId:9,serviceMappingReady:true,canAfford:false,stockState:'out_of_stock',purchaseAvailable:false},
+   ]});
+   expect((await postRewardCatalog()).status).toBe(403);
+   expect((await optionsRewardCatalog()).status).toBe(403);
+   expect(await row('SELECT PointsBalance balance,LifetimeEarnedPoints earned FROM dbo.TblClientLoyalty WHERE ClientID=230')).toEqual({balance:85.25,earned:125});
+   expect(await row('SELECT COUNT(*) n FROM dbo.TblLoyaltyPointLedger WHERE ClientID=230')).toEqual({n:3});
+   await logoutCutClubSession(auth.sessionToken);
+   expect((await getRewardCatalog(req())).status).toBe(401);
  },30000);
  it('derives current segments from tenant-owned settled invoices, loyalty and verified links',async()=>{
    await pool!.request().input('tenant',mssql.UniqueIdentifier,tenant).query(`

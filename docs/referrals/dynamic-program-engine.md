@@ -504,6 +504,21 @@ financial mutation, dependency or migration. Exact-head CI and actual
 SQL catalog/browser acceptance remain necessary; customer website BFF
 and secure coin redemption are not implemented here.
 
+## Phase 31B: disposable real SQL member catalog acceptance
+Exact c187908 all six gates passed, including catalog unit tests 6/6,
+main regression 1109 passed/9 skipped, build and staging cleanup.
+Extend only the existing localhost-only referral CI seed with minimal
+catalog columns and synthetic active service, foreign service, retail
+product, stock and unapproved item examples. Exercise the actual
+member catalog route with real SQL sessions, unlinked and approved
+links, spoofed query scope, bad BFF key, logout, 85.25 earned wallet
+balance, service mapping and stock flags. The external OTP provider
+alone is mocked for those calls. All purchase flags remain false;
+POST/OPTIONS denied and balance/point ledger unchanged. No production
+code, schema migration, dependency, financial operation or deployment.
+Exact-head CI, actual browser/BFF transport, and secure redemption
+remain required.
+
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;
    preserve released 023/024/031 bytes. Use additive tenant-scoped versioned

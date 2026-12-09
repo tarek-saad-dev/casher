@@ -13,7 +13,11 @@ async function main(){
  CREATE UNIQUE INDEX UX_TblClient_Tenant_ClientID ON dbo.TblClient(TenantId,ClientID);
  ALTER TABLE dbo.TblinvServHead ADD Payment DECIMAL(10,2) NOT NULL DEFAULT(0),Dis DECIMAL(10,2) NOT NULL DEFAULT(0);
  ALTER TABLE dbo.TblinvServPayment ADD PayValue DECIMAL(10,2) NOT NULL DEFAULT(0);
- ALTER TABLE dbo.TblPro ADD Bonus DECIMAL(10,2) NOT NULL DEFAULT(0), ProName NVARCHAR(120) NULL;
+ ALTER TABLE dbo.TblPro ADD Bonus DECIMAL(10,2) NOT NULL DEFAULT(0), ProName NVARCHAR(120) NULL, ProType NVARCHAR(16) NULL;
+ ALTER TABLE dbo.TblLoyaltyStoreItem ADD NameEn NVARCHAR(100) NULL,DescriptionAr NVARCHAR(350) NULL,
+ PriceCoins DECIMAL(18,2) NOT NULL DEFAULT(0),ServiceID INT NULL,StockQuantity INT NULL,
+ UnlimitedStock BIT NOT NULL DEFAULT(0),ExpiresAfterDays INT NULL,SalonID INT NULL,
+ IsActive BIT NOT NULL DEFAULT(1),ItemType NVARCHAR(30) NOT NULL DEFAULT(N'FREE_SERVICE'),SortOrder INT NOT NULL DEFAULT(0);
  ALTER TABLE dbo.Location ADD BranchCode NVARCHAR(64) NULL;
  CREATE TABLE dbo.TblPaymentMethods(PaymentID INT PRIMARY KEY,TenantId UNIQUEIDENTIFIER NOT NULL);
  ALTER TABLE dbo.TblClientLoyalty ADD LifetimeEarnedPoints DECIMAL(18,2) NOT NULL DEFAULT(0), UpdatedAt DATETIME2 NULL;
@@ -29,7 +33,18 @@ async function main(){
  INSERT dbo.Location(TenantId,LegacyBranchId,Status) VALUES(@f,99,'active');
  UPDATE dbo.Location SET BranchCode=CONCAT(N'Branch ',LegacyBranchId);
  UPDATE dbo.TblPro SET ProName=CONCAT(N'Catalog ',ProID);
- INSERT dbo.TblPro(ProID,TenantId,CatID,SPrice1,ProName) VALUES(199,@f,1,100,N'Foreign item');
+ INSERT dbo.TblPro(ProID,TenantId,CatID,SPrice1,ProName,ProType) VALUES
+ (199,@f,1,100,N'Foreign item',N'serv'),
+ (22,@t,2,100,N'Fixture retail product',N'pro'),
+ (39,@f,1,100,N'Fixture foreign service',N'serv');
+ UPDATE dbo.TblPro SET ProType=N'serv' WHERE ProID IN(9,11) AND TenantId=@t;
+ UPDATE dbo.TblPro SET ProType=N'pro' WHERE ProID=99 AND TenantId=@t;
+ UPDATE dbo.TblLoyaltyStoreItem SET NameEn=N'Face Mask',PriceCoins=50,ServiceID=39,StockQuantity=3,SortOrder=1 WHERE ItemID=15;
+ INSERT dbo.TblLoyaltyStoreItem(ItemID,NameAr,NameEn,PriceCoins,ServiceID,StockQuantity,UnlimitedStock,ExpiresAfterDays,SalonID,IsActive,ItemType,SortOrder)
+ VALUES(16,N'حمام زيت',N'Oil Bath',50,22,3,0,30,NULL,1,N'FREE_SERVICE',2),
+       (17,N'عناية بالبشرة',N'Skin Care',80,11,3,0,30,NULL,1,N'FREE_SERVICE',3),
+       (18,N'قص شعر',N'Hair Cut',100,9,0,0,30,NULL,1,N'FREE_SERVICE',4),
+       (19,N'خارج النطاق',N'Not approved',1,9,3,0,30,NULL,1,N'FREE_SERVICE',5);
  INSERT dbo.TblClient(ClientID,TenantId,Mobile,Name) VALUES
  (201,@t,'01000000201',N'Synthetic referral owner'),(202,@t,'01000000202',N'Synthetic referred'),
  (203,@t,'01000000203',N'Synthetic rollback'),(204,@t,'01000000204',N'Synthetic retry'),
