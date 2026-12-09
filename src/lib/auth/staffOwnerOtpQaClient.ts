@@ -5,12 +5,18 @@
  */
 import { OWNER_CONTACT_PURPOSE, normalizeOwnerRecoveryPhone, validateOwnerContactSend, validateOwnerContactVerification } from './staffOwnerContact';
 
+import { OWNER_RESET_PURPOSE, validResetSend, validResetVerification } from './staffOwnerPasswordReset';
+
 export class OwnerOtpQaError extends Error {
   constructor(readonly code:'unavailable'|'invalid'|'rate_limited') { super('OWNER_OTP_'+code.toUpperCase()); }
 }
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const fail=()=>new OwnerOtpQaError('unavailable');
-export function createOwnerOtpQaClient(config:{baseUrl:string;apiKey:string}) {
+type QaConfig={baseUrl:string;apiKey:string};
+export function createOwnerOtpQaClient(config:QaConfig) { return createScopedQaClient(config,OWNER_CONTACT_PURPOSE); }
+/** A separate key must be configured by the test harness; no enrollment fallback. */
+export function createOwnerRecoveryOtpQaClient(config:QaConfig) { return createScopedQaClient(config,OWNER_RESET_PURPOSE); }
+function createScopedQaClient(config:QaConfig,purpose:typeof OWNER_CONTACT_PURPOSE|typeof OWNER_RESET_PURPOSE) {
   if(process.env.GITHUB_ACTIONS!=='true'||process.env.CI!=='true'||process.env.STAFF_EPOCH_DISPOSABLE_SQL!=='1')throw fail();
   let url:URL;
   try{url=new URL(config.baseUrl);}catch{throw fail();}
@@ -38,18 +44,18 @@ export function createOwnerOtpQaClient(config:{baseUrl:string;apiKey:string}) {
     async send(rawPhone:string,requestId:string){
       const phone=normalizeOwnerRecoveryPhone(rawPhone);
       if(!uuid.test(requestId))throw new OwnerOtpQaError('invalid');
-      const data=await call('send',{phone,purpose:OWNER_CONTACT_PURPOSE,requestId});
+      const data=await call('send',{phone,purpose,requestId});
       const ack={purpose:String(data.purpose??''),status:String(data.status??''),phoneNormalized:String(data.phoneNormalized??''),
         challengeId:String(data.challengeId??''),expiresAtMs:typeof data.expiresAtUtc==='string'?Date.parse(data.expiresAtUtc):NaN};
-      if(!validateOwnerContactSend(phone,ack))throw fail();
+      if(!(purpose===OWNER_RESET_PURPOSE?validResetSend(phone,ack):validateOwnerContactSend(phone,ack)))throw fail();
       return ack;
     },
     async verify(rawPhone:string,challengeId:string,code:string){
       const phone=normalizeOwnerRecoveryPhone(rawPhone);
       if(!uuid.test(challengeId)||typeof code!=='string'||!/^\d{6}$/.test(code))throw new OwnerOtpQaError('invalid');
-      const data=await call('verify',{phone,purpose:OWNER_CONTACT_PURPOSE,challengeId,code});
+      const data=await call('verify',{phone,purpose,challengeId,code});
       const ack={purpose:String(data.purpose??''),verified:data.verified===true,phoneNormalized:String(data.phoneNormalized??''),challengeId:String(data.challengeId??'')};
-      if(!validateOwnerContactVerification(phone,challengeId,ack))throw fail();
+      if(!(purpose===OWNER_RESET_PURPOSE?validResetVerification(phone,challengeId,ack):validateOwnerContactVerification(phone,challengeId,ack)))throw fail();
       return ack;
     }
   };
