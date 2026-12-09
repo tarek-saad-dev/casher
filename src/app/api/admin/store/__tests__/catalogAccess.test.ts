@@ -86,6 +86,14 @@ describe('CUT CLUB legacy global catalog access', () => {
     expect(mocks.createStoreItem).not.toHaveBeenCalled();
     expect(mocks.updateStoreItem).not.toHaveBeenCalled();
   });
+  it('rejects mystery boxes and unknown item types before generic catalog writes', async () => {
+    for (const itemType of ['MYSTERY_BOX', 'mystery_box', 'MYSTERY_BOX ', 'UNKNOWN', null]) {
+      expect((await items.POST(req('POST', { ...newItem, itemType }))).status).toBe(400);
+      expect((await item.PATCH(req('PATCH', { itemType }), params)).status).toBe(400);
+    }
+    expect(mocks.createStoreItem).not.toHaveBeenCalled();
+    expect(mocks.updateStoreItem).not.toHaveBeenCalled();
+  });
   it('rejects malformed detail IDs without a service call', async () => {
     const invalid = { params: Promise.resolve({ id: '15x' }) };
     expect((await item.GET(req(), invalid)).status).toBe(400);

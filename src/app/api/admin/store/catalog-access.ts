@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { isValidItemType } from '@/lib/store/store.validators';
 import { resolveLegacyBootstrapTenantId } from '@/platform/tenant/legacyBootstrapSeam';
 
 // A page grant alone does not authorize the legacy global catalog.
@@ -22,4 +23,9 @@ export function validCatalogId(value: unknown): value is number {
 export function unsupportedCatalogReference(body: Record<string, unknown>): boolean {
   return body.serviceId != null || body.productId != null ||
     body.salonId != null || body.SalonID != null;
+}
+
+// Mystery boxes have a dedicated transactional administration path.
+export function isOrdinaryCatalogItemType(value: unknown): boolean {
+  return typeof value === 'string' && isValidItemType(value) && value !== 'MYSTERY_BOX';
 }

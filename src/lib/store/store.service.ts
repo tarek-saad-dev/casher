@@ -18,7 +18,7 @@ import {
   generateVoucherCode,
   calculateExpiryDate,
 } from "./store.helpers";
-import { isValidItemId, isValidClientId } from "./store.validators";
+import { isValidItemId, isValidClientId, isValidItemType } from "./store.validators";
 
 // ============================================
 // Get All Store Categories
@@ -586,6 +586,9 @@ export async function createStoreItem(
   data: Omit<StoreItem, "itemId" | "createdAt" | "updatedAt">,
   globalOnly = false,
 ): Promise<StoreItem> {
+  if (globalOnly && (!isValidItemType(data.itemType) || data.itemType === 'MYSTERY_BOX')) {
+    throw Error('Mystery boxes require dedicated administration');
+  }
   const db = await getPool();
 
   if (globalOnly && (data.serviceId != null || data.productId != null)) throw Error('Unverified catalog reference');
@@ -662,11 +665,12 @@ export async function updateStoreItem(
     throw new Error("Invalid item ID");
   }
 
+  if (globalOnly && data.itemType !== undefined && (!isValidItemType(data.itemType) || data.itemType === 'MYSTERY_BOX')) return null;
   const db = await getPool();
 
   if (globalOnly && (data.serviceId != null || data.productId != null)) throw Error('Unverified catalog reference');
   const updateFields: string[] = [];
-  const guards: string[] = globalOnly ? ['SalonID IS NULL AND ServiceID IS NULL AND ProductID IS NULL AND EXISTS (SELECT 1 FROM dbo.TblLoyaltyStoreCategory c WITH (HOLDLOCK) WHERE c.CategoryID = TblLoyaltyStoreItem.CategoryID AND c.SalonID IS NULL)'] : [];
+  const guards: string[] = globalOnly ? ["UPPER(LTRIM(RTRIM(ItemType))) <> N'MYSTERY_BOX'", 'SalonID IS NULL AND ServiceID IS NULL AND ProductID IS NULL AND EXISTS (SELECT 1 FROM dbo.TblLoyaltyStoreCategory c WITH (HOLDLOCK) WHERE c.CategoryID = TblLoyaltyStoreItem.CategoryID AND c.SalonID IS NULL)'] : [];
   const req = db.request();
 
   if (data.categoryId !== undefined) {
@@ -798,7 +802,7 @@ export async function deleteStoreItem(itemId: number, globalOnly = false): Promi
     .query(`
       UPDATE [dbo].[TblLoyaltyStoreItem]
       SET IsActive = 0, UpdatedAt = GETDATE()
-      WHERE ItemID = @itemId ${globalOnly ? 'AND SalonID IS NULL AND ServiceID IS NULL AND ProductID IS NULL AND EXISTS (SELECT 1 FROM dbo.TblLoyaltyStoreCategory c WITH (HOLDLOCK) WHERE c.CategoryID = TblLoyaltyStoreItem.CategoryID AND c.SalonID IS NULL)' : ''}
+      WHERE ItemID = @itemId ${globalOnly ? "AND UPPER(LTRIM(RTRIM(ItemType))) <> N'MYSTERY_BOX' AND SalonID IS NULL AND ServiceID IS NULL AND ProductID IS NULL AND EXISTS (SELECT 1 FROM dbo.TblLoyaltyStoreCategory c WITH (HOLDLOCK) WHERE c.CategoryID = TblLoyaltyStoreItem.CategoryID AND c.SalonID IS NULL)" : ''}
     `);
 
   return (result.rowsAffected?.[0] ?? 0) > 0;

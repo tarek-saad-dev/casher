@@ -7,7 +7,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
-import { requireCatalogOwner, validCatalogId, unsupportedCatalogReference } from '../../catalog-access';
+import { requireCatalogOwner, validCatalogId, unsupportedCatalogReference, isOrdinaryCatalogItemType } from '../../catalog-access';
 import {
   getStoreItemById,
   updateStoreItem,
@@ -69,6 +69,9 @@ export async function PATCH(
       return NextResponse.json({ ok: false, error: 'Invalid or unverified catalog reference' }, { status: 400 });
     }
 
+    if (body.itemType !== undefined && !isOrdinaryCatalogItemType(body.itemType)) {
+      return NextResponse.json({ ok: false, code: 'ITEM_TYPE_NOT_SUPPORTED', error: 'Use Mystery Boxes administration for mystery boxes; select a valid item type.' }, { status: 400 });
+    }
     const updateData: Record<string, unknown> = {};
     const allowedFields = [
       "categoryId", "code", "nameAr", "nameEn",

@@ -6,7 +6,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
-import { requireCatalogOwner, validCatalogId, unsupportedCatalogReference } from '../catalog-access';
+import { requireCatalogOwner, validCatalogId, unsupportedCatalogReference, isOrdinaryCatalogItemType } from '../catalog-access';
 import {
   getAllStoreItemsAdmin,
   createStoreItem,
@@ -59,6 +59,9 @@ export async function POST(req: NextRequest) {
 
     if (!body || typeof body !== 'object' || Array.isArray(body) || !validCatalogId(body.categoryId) || unsupportedCatalogReference(body)) {
       return NextResponse.json({ ok: false, error: 'Valid global category required; unverified links are not supported' }, { status: 400 });
+    }
+    if (!isOrdinaryCatalogItemType(body.itemType)) {
+      return NextResponse.json({ ok: false, code: 'ITEM_TYPE_NOT_SUPPORTED', error: 'Use Mystery Boxes administration for mystery boxes; select a valid item type.' }, { status: 400 });
     }
     // Validation
     if (!body.code || !body.nameAr || !body.nameEn || !body.itemType) {
