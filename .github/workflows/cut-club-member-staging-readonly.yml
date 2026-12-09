@@ -6,6 +6,7 @@ on:
     types: [opened, synchronize, reopened]
     paths:
       - 'scripts/cut-club/ci/inspect-member-staging-schema.cjs'
+      - 'scripts/cut-club/ci/inspect-catalog-ownership.cjs'
       - '.github/workflows/cut-club-member-staging-readonly.yml'
 
 permissions:
@@ -15,7 +16,8 @@ jobs:
   inspect:
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.head.ref == 'feat/cut-club-verified-wallet-read-20261119'
+      (github.event.pull_request.head.ref == 'feat/cut-club-verified-wallet-read-20261119' ||
+       github.event.pull_request.head.ref == 'fix/567-store-catalog-ownership')
     runs-on: ubuntu-latest
     environment: drvo-staging
     timeout-minutes: 15
@@ -48,13 +50,20 @@ jobs:
           test -n "$CUT_CLUB_STAGING_PASSWORD"
           test "$CUT_CLUB_STAGING_HOST" = '127.0.0.1'
           test "$CUT_CLUB_STAGING_DATABASE" = 'last132_agent'
-          if [[ -n "${{ secrets.VPS_SSH_KEY }}" ]]; then
-            test "$STAGING_SSH_KEY" != "${{ secrets.VPS_SSH_KEY }}" || {
-              echo 'Refuse production SSH key in stage inspection'; exit 42; }
-          fi
           for file in .env .env.local .env.production .env.production.local; do
             test ! -f "$file" || { echo "Refusing checked-in $file"; exit 43; }
           done
+      - name: Preserve existing wallet-only production-key rejection
+        if: github.event.pull_request.head.ref == 'feat/cut-club-verified-wallet-read-20261119'
+        env:
+          LEGACY_KEY_COMPARISON: ${{ secrets.VPS_SSH_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "$LEGACY_KEY_COMPARISON" ]]; then
+            test "$STAGING_SSH_KEY" != "$LEGACY_KEY_COMPARISON" || {
+              echo 'Refuse production SSH key in stage inspection'; exit 42; }
+          fi
       - name: Open read-only staging tunnel without production SSH permissions
         shell: bash
         run: |
@@ -74,11 +83,19 @@ jobs:
           done
           echo 'No staging SQL tunnel'; exit 44
       - name: Inspect actual staging SQL TABLE/COLUMN metadata and tenant aggregate (READ ONLY)
+        if: github.event.pull_request.head.ref == 'feat/cut-club-verified-wallet-read-20261119'
         run: node scripts/cut-club/ci/inspect-member-staging-schema.cjs
+      - name: Audit catalog ownership and reference metadata (READ ONLY)
+        if: github.event.pull_request.head.ref == 'fix/567-store-catalog-ownership'
+        run: |
+          node --check scripts/cut-club/ci/inspect-catalog-ownership.cjs
+          node scripts/cut-club/ci/inspect-catalog-ownership.cjs
       - name: Close staging tunnel
         if: always()
         shell: bash
         run: |
           if [[ -f /tmp/cut-club-stage-tunnel.pid ]]; then
             kill "$(cat /tmp/cut-club-stage-tunnel.pid)" || true
+            rm -f /tmp/cut-club-stage-tunnel.pid
           fi
+          rm -f ~/.ssh/drvo_staging

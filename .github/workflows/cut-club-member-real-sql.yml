@@ -8,6 +8,8 @@ on:
       - 'src/lib/cut-club/memberWalletRead.ts'
       - 'src/lib/__tests__/cutClubMemberRealSql.test.ts'
       - 'scripts/cut-club/ci/seed-member-ephemeral-sql.cjs'
+      - 'src/app/api/admin/store/**'
+      - 'src/lib/store/store.service.ts'
       - 'scripts/cut-club/sql/member-wallet-staging-schema.sql'
       - 'db/drvo-migrations/026-cut-club-member-wallet/schema.sql'
       - 'scripts/drvo/migrations/026-cut-club-member-wallet.ts'
@@ -58,3 +60,8 @@ jobs:
         run: node scripts/cut-club/ci/seed-member-ephemeral-sql.cjs
       - name: Exercise DRVO OTP verification workflow over real SQL (provider mocked ONLY)
         run: npx vitest run src/lib/__tests__/cutClubMemberRealSql.test.ts
+
+      - name: Exercise catalog page and tenant authorization (mocked)
+        run: npx vitest run src/app/api/admin/store/__tests__/catalogAccess.test.ts
+      - name: Exercise catalog read/write ownership on disposable SQL (auth mocked only)
+        run: npx vitest run src/app/api/admin/store/__tests__/catalogRealSql.test.ts
