@@ -7,6 +7,9 @@ import type { DailyTreasuryData, TreasurySummary, PaymentMethodBreakdown, Treasu
 import { isFinancialReportClassificationEnabled } from '@/lib/accounting/financialReportFlags';
 import { maybeBuildClassificationPayloadForDateRange } from '@/lib/accounting/financialReportClassificationService';
 import { appendTreasuryCashMoveFilters } from '@/lib/services/treasuryCashMoveFilters';
+import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
+import { treasuryIncomeBreakdownQuery } from '@/lib/treasury/incomeBreakdownSql';
+import { buildTreasuryIncomeBreakdown, type TreasuryIncomeGroup, type TreasurySaleLine } from '@/lib/treasury/incomeBreakdown';
 
 /**
  * GET /api/treasury/daily-summary
@@ -30,6 +33,17 @@ export async function GET(request: NextRequest) {
     db = await getPool();
     
     const searchParams = request.nextUrl.searchParams;
+    const includeIncomeBreakdown = searchParams.get('includeIncomeBreakdown') === '1';
+    // The shared cashier view keeps its original response; detailed names require admin-page access.
+    let detailTenantId: string | undefined;
+    if (includeIncomeBreakdown) {
+      const auth = await requirePageAccess('/treasury/daily');
+      if (!isAuthResult(auth)) return auth;
+      if (auth.activeBranchId !== branch.branchId || auth.tenantId !== branch.tenantId) {
+        return NextResponse.json({ error: 'غير مصرح' }, { status: 403 });
+      }
+      detailTenantId = auth.tenantId;
+    }
     const newDay = searchParams.get('newDay') || null;
     const dateFrom = searchParams.get('dateFrom');
     const dateTo = searchParams.get('dateTo');
@@ -89,7 +103,14 @@ export async function GET(request: NextRequest) {
       }
     });
     
-    const breakdownResult = await breakdownRequest.query(breakdownQuery);
+    // Same server-generated day/date/shift/user/live-movement predicates for both views.
+    // Keep the ordinary (cashier) request unchanged and avoid extra queries for it.
+    if (detailTenantId) breakdownRequest.input('tenantId', sql.UniqueIdentifier, detailTenantId);
+    const breakdownResult = await breakdownRequest.query(detailTenantId
+      ? breakdownQuery + ';\n' + treasuryIncomeBreakdownQuery(whereClause)
+      : breakdownQuery);
+    const detailSets = breakdownResult.recordsets as unknown as [unknown[], TreasuryIncomeGroup[], TreasurySaleLine[]];
+    const incomeBreakdown = detailTenantId ? buildTreasuryIncomeBreakdown(detailSets[1], detailSets[2]) : undefined;
     
     // Calculate totals
     let totalInflow = 0;
@@ -145,6 +166,7 @@ export async function GET(request: NextRequest) {
     
     const summary: TreasurySummary = {
       totalInflow,
+      ...(incomeBreakdown !== undefined ? { incomeBreakdown } : {}),
       totalOutflow,
       grandNet,
       cashNet,
