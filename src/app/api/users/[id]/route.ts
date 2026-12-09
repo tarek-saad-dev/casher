@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getPool, sql } from '@/lib/db';
 import { requireTenantSession } from '@/lib/api-auth';
 import { hashPassword } from '@/lib/auth/passwordHash';
+import { advanceStaffEpochInTransaction, readStaffEpoch } from '@/lib/auth/staffEpochRepository';
+import { assertStaffEpochStagingDatabase, staffEpochStagingRequested } from '@/lib/auth/staffEpochStaging';
 import { hasPermission } from '@/lib/permissions';
 import { grantStaffAccessToAllActiveBranches } from '@/lib/branch/userLoginBranch';
 import { validateUserBranchAccess } from '@/lib/branch/access';
@@ -93,29 +95,40 @@ export async function PUT(
     const { UserName, loginName, Password, UserLevel, ShiftID, BranchID } = body;
 
     const db = await getPool();
-    const r = db.request().input('id', sql.Int, userId);
-
+    const stageEpoch = staffEpochStagingRequested();
+    if (stageEpoch) await assertStaffEpochStagingDatabase(db);
+    // Prepare hashes before opening a transaction to avoid holding SQL locks during scrypt.
+    const passwordHash = Password ? await hashPassword(String(Password)) : undefined;
     const sets: string[] = [];
-    if (UserName) {
-      r.input('UserName', sql.NVarChar(50), UserName);
-      sets.push('UserName = @UserName');
-    }
-    if (loginName) {
-      r.input('loginName', sql.NVarChar(50), loginName);
-      sets.push('loginName = @loginName');
-    }
-    if (Password) {
-      r.input('Password', sql.NVarChar(50), await hashPassword(String(Password)));
-      sets.push('Password = @Password');
-    }
-    if (UserLevel) {
-      r.input('UserLevel', sql.NVarChar(20), UserLevel);
-      sets.push('UserLevel = @UserLevel');
-    }
-    if (ShiftID) {
-      r.input('ShiftID', sql.Int, ShiftID);
-      sets.push('ShiftID = @ShiftID');
-    }
+    const bindUpdate = (r: ReturnType<typeof db.request>) => {
+      r.input('id', sql.Int, userId);
+      if (UserName) {
+        r.input('UserName', sql.NVarChar(50), UserName);
+        sets.push('UserName = @UserName');
+      }
+      if (loginName) {
+        r.input('loginName', sql.NVarChar(50), loginName);
+        sets.push('loginName = @loginName');
+      }
+      if (Password) {
+        r.input('Password', sql.NVarChar(50), passwordHash);
+        sets.push('Password = @Password');
+      }
+      if (UserLevel) {
+        r.input('UserLevel', sql.NVarChar(20), UserLevel);
+        sets.push('UserLevel = @UserLevel');
+      }
+      if (ShiftID) {
+        r.input('ShiftID', sql.Int, ShiftID);
+        sets.push('ShiftID = @ShiftID');
+      }
+
+      return r;
+    };
+    // Bind once. In strict staging password changes use the same transaction
+    // for the epoch and all profile fields, without changing the normal path.
+    const tx = stageEpoch && passwordHash ? new sql.Transaction(db) : undefined;
+    const r = bindUpdate(tx ? tx.request() : db.request());
 
     if (sets.length === 0 && (BranchID == null || BranchID === '')) {
       return NextResponse.json({ error: 'لا توجد بيانات للتحديث' }, { status: 400 });
@@ -139,7 +152,31 @@ export async function PUT(
     }
 
     if (sets.length > 0) {
-      await r.query(`UPDATE [dbo].[TblUser] SET ${sets.join(', ')} WHERE UserID = @id`);
+      if (tx) {
+        await tx.begin();
+        let committed = false;
+        try {
+          await assertStaffEpochStagingDatabase(tx);
+          const current = await readStaffEpoch(tx, userId);
+          if (current.kind !== 'current') throw new Error('STAFF_EPOCH_ACCOUNT_UNAVAILABLE');
+          const advanced = await advanceStaffEpochInTransaction(tx, userId, current.epoch);
+          if (advanced.kind !== 'advanced') throw new Error('STAFF_EPOCH_UPDATE_CONFLICT');
+          // Recheck tenant ownership under transaction locks; no cross-tenant mutation.
+          r.input('tenantId', sql.UniqueIdentifier, tenantId);
+          const changed = await r.query(`UPDATE dbo.TblUser SET ${sets.join(', ')}
+            WHERE UserID = @id AND ISNULL(isDeleted,0)=0 AND EXISTS (
+              SELECT 1 FROM dbo.TenantMembership WITH (UPDLOCK,HOLDLOCK)
+              WHERE TenantId=@tenantId AND LegacyUserId=@id
+            ); SELECT @@ROWCOUNT AS changed;`);
+          if (changed.recordset?.[0]?.changed !== 1) throw new Error('STAFF_EPOCH_UPDATE_TARGET_INVALID');
+          await tx.commit();
+          committed = true;
+        } finally {
+          if (!committed) await tx.rollback().catch(()=>{});
+        }
+      } else {
+        await r.query(`UPDATE [dbo].[TblUser] SET ${sets.join(', ')} WHERE UserID = @id`);
+      }
     }
 
     let loginBranch: Awaited<ReturnType<typeof grantStaffAccessToAllActiveBranches>> | null = null;
