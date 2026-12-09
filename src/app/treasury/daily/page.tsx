@@ -6,6 +6,7 @@ export default function DailyTreasuryPage() {
   return (
     <TreasuryDailyView
       canCloseDay
+      showIncomeDetails
       canTransfer
       canAddPastRevenue
       canAddPastExpense
