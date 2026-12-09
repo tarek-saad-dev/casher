@@ -1,0 +1,191 @@
+name: Treasury Income — Isolated Browser QA
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: treasury-income-browser-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  browser:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/584-treasury-income-breakdown'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Prepare runner-only public fixture without database credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in .env .env.local .env.production .env.production.local; do
+            test ! -e "$f" || exit 1
+          done
+          for k in DB_SERVER DB_DATABASE DB_PASSWORD CLOUD_DB_SERVER CLOUD_DB_NAME CLOUD_DB_PASSWORD DRVO_STAGING_DB_PASSWORD; do
+            test -z "${!k:-}" || exit 1
+          done
+          # The fixture imports the actual page component. Never alter its auth gates
+          # or ship this public fixture. All data is synthetic and intercepted in Chromium.
+          cat > src/app/start/page.tsx <<'TSX'
+          import TreasuryPeriodSummaryPage from '@/app/treasury/period-summary/page';
+          export const dynamic = 'force-dynamic';
+          export default function Fixture() {
+            return <main id="treasury-qa-fixture" dir="rtl" className="min-h-0 flex-1 overflow-y-auto"><TreasuryPeriodSummaryPage /></main>;
+          }
+          TSX
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - name: Install isolated Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/treasury-browser" --no-audit --no-fund playwright@1.58.2
+          "$RUNNER_TEMP/treasury-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Start loopback-only fixture
+        run: |
+          npm run start -- --hostname 127.0.0.1 --port 5500 > "$RUNNER_TEMP/treasury-next.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/treasury-next.pid"
+          for i in {1..60}; do
+            if curl --fail --silent --max-time 3 http://127.0.0.1:5500/start >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/treasury-next.log"
+          exit 1
+      - name: Exercise actual treasury page on desktop and mobile
+        shell: bash
+        run: |
+          export NODE_PATH="$RUNNER_TEMP/treasury-browser/node_modules"
+          node <<'JS'
+          const { chromium } = require('playwright');
+          const assert = require('node:assert/strict');
+          const origin = 'http://127.0.0.1:5500';
+          const item = (key, label, amount) => ({ key, label, amount });
+          const source = (key, label, items) => ({key, label, amount: items.reduce((s,i)=>s+i.amount,0), items});
+          const sources = [
+            source('services','خدمات الصنايعية',[item('a','قص شعر — أحمد',150.25),item('b','حلاقة ذقن — محمد',50)]),
+            source('products','مبيعات المنتجات',[item('c','شامبو',25)]),
+            source('employee','إيراد موظف',[item('d','أحمد',10)]),
+            source('carry','ترحيل راتب',[item('e','محمد',20)]),
+            source('settlement','تسوية حساب موظف',[item('f','محمود',5)]),
+            source('new','تصنيف جديد',[item('g','تصنيف جديد',2)]),
+            source('transfer','تحويل بين طرق الدفع',[item('h','تحويل بين طرق الدفع',7.75)]),
+          ];
+          function payload(breakdown, day, mismatch = false) {
+            const total = breakdown.reduce((s,x)=>s+x.amount,0) + (mismatch ? 1 : 0);
+            const summary = {totalIncome:total,totalExpense:0,netTotal:total,transactionsCount:breakdown.length,daysCount:breakdown.length?1:0,totalByPaymentMethod:{'1':total},incomeBreakdown:breakdown};
+            const days = breakdown.length ? [{date:day,totalIncome:total,totalExpense:0,netTotal:total,transactionsCount:breakdown.length,status:'open',paymentTotals:{'1':total},monthToDateIncome:total,monthToDateExpense:0,monthToDateNetTotal:total,monthToDatePaymentTotals:{'1':total}}] : [];
+            return {paymentMethods:[{id:1,name:'نقدي'}],summary,days,users:[{userId:7,userName:'أحمد'}]};
+          }
+          const fmt = n => new Intl.NumberFormat('ar-EG',{minimumFractionDigits:2,maximumFractionDigits:2}).format(n)+' ج.م';
+          (async()=>{
+            const browser=await chromium.launch({headless:true});
+            try {
+              for(const width of [390,1440]) for(const theme of ['light','dark']) {
+                const context=await browser.newContext({viewport:{width,height:850},locale:'ar-EG',colorScheme:theme,serviceWorkers:'block'});
+                try {
+                  await context.addCookies([{name:'theme-mode',value:theme,url:origin},{name:'theme-palette',value:'drvo',url:origin}]);
+                  await context.addInitScript(theme=>localStorage.setItem('drvo-theme-v2',JSON.stringify({mode:theme,palette:'drvo'})),theme);
+                  const page=await context.newPage();
+                  let reads=0,writes=0,mode='normal';
+                  const requests=[];
+                  await page.route('**/*',route=>{
+                    const req=route.request(),url=new URL(req.url());
+                    if(url.origin!==origin)return route.abort();
+                    if(!['GET','HEAD','OPTIONS'].includes(req.method())){writes++;return route.abort();}
+                    if(url.pathname==='/api/treasury/period-summary'){
+                      reads++;
+                      requests.push(Object.fromEntries(url.searchParams));
+                      const selected=url.searchParams.has('userId');
+                      const result=mode==='empty'?[]:selected?[sources[0]]:sources;
+                      return route.fulfill({status:mode==='error'?503:200,contentType:'application/json',body:JSON.stringify(mode==='error'?{error:'فشل تجريبي في تحميل الخزنة'}:payload(result,url.searchParams.get('dateTo'),mode==='mismatch'))});
+                    }
+                    if(url.pathname.startsWith('/api/'))return route.fulfill({status:401,contentType:'application/json',body:'{}'});
+                    return route.continue();
+                  });
+                  await page.goto(origin+'/start?managerClosing=1&date=2026-12-08',{waitUntil:'load'});
+                  const fixture=page.locator('#treasury-qa-fixture');
+                  const trigger=fixture.getByRole('button',{name:'عرض تفاصيل الإيرادات',exact:true});
+                  const dialog=page.getByRole('dialog',{name:'تفاصيل إجمالي الإيرادات'});
+                  await trigger.waitFor();
+                  const initialReads=reads;
+                  await trigger.click();
+                  await dialog.waitFor();
+                  for(const s of sources) {
+                    const group=dialog.locator('details').filter({has:page.getByText(s.label,{exact:true})}).first();
+                    await group.locator('summary').waitFor();
+                    assert.ok((await group.locator('summary').innerText()).includes(fmt(s.amount)));
+                  }
+                  assert.ok((await dialog.innerText()).includes(fmt(268)));
+                  assert.equal(await dialog.getByRole('alert').count(),0);
+                  const service=dialog.locator('details').filter({has:page.getByText('قص شعر — أحمد',{exact:true})});
+                  const summary=service.locator('summary');
+                  await summary.click();
+                  assert.equal(await service.getAttribute('open'),null);
+                  await summary.click();
+                  assert.notEqual(await service.getAttribute('open'),null);
+                  assert.equal(reads,initialReads,'opening or expanding must not request data');
+                  const bounds=await dialog.boundingBox();
+                  assert.ok(bounds&&bounds.x>=-2&&bounds.x+bounds.width<=width+2,'dialog exceeds viewport');
+                  assert.ok(await dialog.evaluate(el=>el.scrollWidth-el.clientWidth<=2),'dialog has horizontal overflow');
+                  await page.keyboard.press('Escape');
+                  await dialog.waitFor({state:'hidden'});
+                  await trigger.focus();
+                  await page.keyboard.press('Enter');
+                  await dialog.waitFor();
+                  await dialog.getByRole('button',{name:'إغلاق',exact:true}).click();
+                  await dialog.waitFor({state:'hidden'});
+                  await fixture.locator('select').selectOption('7');
+                  await trigger.waitFor({state:'hidden'});
+                  await fixture.getByRole('button',{name:'عرض',exact:true}).click();
+                  await trigger.waitFor();
+                  assert.equal(requests.at(-1).userId,'7');
+                  await trigger.click();
+                  await dialog.waitFor();
+                  assert.equal(await dialog.getByText('ترحيل راتب',{exact:true}).count(),0);
+                  assert.ok((await dialog.innerText()).includes(fmt(200.25)));
+                  await dialog.getByRole('button',{name:'إغلاق',exact:true}).click();
+                  await dialog.waitFor({state:'hidden'});
+                  await fixture.locator('input[type=date]').first().fill('2026-12-07');
+                  await trigger.waitFor({state:'hidden'});
+                  mode='error';
+                  await fixture.getByRole('button',{name:'عرض',exact:true}).click();
+                  await fixture.getByText('فشل تجريبي في تحميل الخزنة',{exact:true}).waitFor();
+                  assert.equal(await trigger.count(),0);
+                  mode='empty';
+                  await fixture.getByRole('button',{name:'عرض',exact:true}).click();
+                  await trigger.waitFor();
+                  assert.equal(requests.at(-1).dateFrom,'2026-12-07');
+                  await trigger.click();
+                  await dialog.getByText('لا توجد حركات واردة في الفترة المحددة.',{exact:true}).waitFor();
+                  await dialog.getByRole('button',{name:'إغلاق',exact:true}).click();
+                  await dialog.waitFor({state:'hidden'});
+                  mode='mismatch';
+                  await fixture.getByRole('button',{name:'عرض',exact:true}).click();
+                  await trigger.waitFor();
+                  await trigger.click();
+                  await dialog.getByRole('alert').waitFor();
+                  assert.equal(writes,0,'fixture must never send writes');
+                  console.log('PASS '+theme+' '+width+' — names, totals, expansion, keyboard, filters, error, empty, mismatch, no writes');
+                } finally {await context.close();}
+              }
+            } finally {await browser.close();}
+          })().catch(e=>{console.error(e);process.exitCode=1});
+          JS
+      - name: Stop fixture
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/treasury-next.pid"; then
+            kill "$(cat "$RUNNER_TEMP/treasury-next.pid")" || true
+          fi
