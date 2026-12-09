@@ -5,18 +5,14 @@ import { ArrowRight, CheckCircle2, Eye, EyeOff, Loader2, ShieldCheck } from 'luc
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { normalizePhone } from '@/lib/auth/ownerPhoneInput';
 
 type Step = 'identify' | 'confirm' | 'done';
 type Attempt = { login: string; phone: string; requestId: string };
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const networkError = 'تعذر الاتصال. حاول مرة تانية بنفس الطلب.';
 const invalidCode = 'تعذر تأكيد الطلب. راجع الرمز أو ابدأ طلبًا جديدًا بعد انتهاء الصلاحية.';
-function normalizePhone(raw: string) {
-  if (!/^[+\d\s().-]+$/.test(raw) || raw.length > 32) return null;
-  const digits = raw.replace(/\D/g, '');
-  const normalized = /^01[0125]\d{8}$/.test(digits) ? '2' + digits : digits.startsWith('0020') ? digits.slice(2) : digits;
-  return /^201[0125]\d{8}$/.test(normalized) ? normalized : null;
-}
+
 
 /** Unmounted from the live login. Browser QA mounts this component in a
  * runner-only page; public API stays disabled in production. All transient
