@@ -1,6 +1,6 @@
 /** Public-shaped rehearsal only. Hard disabled outside hosted test runtime.
  * Generic start response is shape-equivalent, not a proof of timing privacy. */
-import {randomUUID} from 'node:crypto';
+import {createHmac} from 'node:crypto';
 import type {ConnectionPool} from 'mssql';
 import {ownerResetQaEnabled,lookupResetOwner,ownerResetAlreadyPending,readPendingOwnerReset,recordOwnerResetChallenge,completeOwnerPasswordReset,validNewOwnerPassword} from './staffOwnerPasswordReset';
 import {admitOwnerReset} from './staffOwnerResetAdmission';
@@ -8,6 +8,16 @@ import {normalizeOwnerRecoveryPhone} from './staffOwnerContact';
 import {createOwnerRecoveryOtpQaClient} from './staffOwnerOtpQaClient';
 import {assertStaffEpochStagingDatabase} from './staffEpochStaging';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const requestUuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+/** Same client attempt + normalized input yields the same opaque ID for
+ * eligible and ineligible accounts. Domain-separated HMAC, no DB lookup. */
+export function deriveRecoveryAttemptId(secret:string,requestId:string,login:string,phone:string):string {
+  if(!/^[a-f0-9]{64}$/.test(secret)||!requestUuid.test(requestId))throw new Error('RECOVERY_ATTEMPT_INVALID');
+  const bytes=createHmac('sha256',secret).update(JSON.stringify(['owner-recovery-attempt-v1',requestId.toLowerCase(),login.trim(),phone])).digest().subarray(0,16);
+  bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;
+  const h=bytes.toString('hex');
+  return [h.slice(0,8),h.slice(8,12),h.slice(12,16),h.slice(16,20),h.slice(20)].join('-');
+}
 const result=(status:number,body:object)=>Response.json(body,{status,headers:{'Cache-Control':'no-store'}});
 const invalid=()=>result(400,{error:'INVALID_OR_EXPIRED_RECOVERY'});
 async function parse(req:Request):Promise<Record<string,unknown>|null>{
@@ -30,11 +40,14 @@ export function createPublicRecoveryQaHandler(action:'start'|'complete',deps:Dep
       (req.headers.get('sec-fetch-site')!==null&&req.headers.get('sec-fetch-site')!=='same-origin'))return result(403,{error:'DENIED'});
     const data=await parse(req);if(!data)return invalid();
     if(action==='start'){
-      if(Object.keys(data).sort().join(',')!=='login,phone'||typeof data.login!=='string'||!data.login.trim()||data.login.length>128)return invalid();
+      if(Object.keys(data).sort().join(',')!=='login,phone,requestId'||typeof data.login!=='string'||!data.login.trim()||data.login.length>128||typeof data.requestId!=='string'||!requestUuid.test(data.requestId))return invalid();
       let phone:string;try{phone=normalizeOwnerRecoveryPhone(data.phone);}catch{return invalid();}
-      let resetId=randomUUID();
-      // Rate denial, unknown account, provider failure and live pending request
-      // intentionally have the same response. Never echo PII or provider IDs.
+      const secret=process.env.OWNER_RESET_QA_ADMISSION_SECRET;
+      if(!secret||!/^[a-f0-9]{64}$/.test(secret))return result(503,{error:'TEMPORARILY_UNAVAILABLE'});
+      const resetId=deriveRecoveryAttemptId(secret,data.requestId,data.login,phone);
+      // Always return the same locally derived ID, regardless of eligibility.
+      // The browser can retry an interrupted request with its original nonce.
+      // This equalizes the response shape/identity, NOT execution timing.
       try{
         if(active.size>=16||active.has(phone))return result(202,{accepted:true,resetId});
         active.add(phone);
@@ -43,9 +56,8 @@ export function createPublicRecoveryQaHandler(action:'start'|'complete',deps:Dep
           if(await admitOwnerReset(pool,'start',phone)){
             const owner=await lookupResetOwner(pool,data.login,phone);
             if(owner&&!(await ownerResetAlreadyPending(pool,owner))){
-              const ack=await deps.otp().send(phone,randomUUID());
-              const pending=await recordOwnerResetChallenge(pool,owner,ack);
-              if(pending)resetId=pending.resetId;
+              const ack=await deps.otp().send(phone,resetId);
+              await recordOwnerResetChallenge(pool,owner,ack,resetId);
             }
           }
         }finally{active.delete(phone);}

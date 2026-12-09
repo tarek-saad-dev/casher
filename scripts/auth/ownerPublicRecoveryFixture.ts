@@ -23,7 +23,7 @@ export async function rehearsePublicRecovery(pool:ConnectionPool){
     const start=createPublicRecoveryQaHandler('start',deps),complete=createPublicRecoveryQaHandler('complete',deps);
     const origin='http://127.0.0.1:48124';
     const req=(action:string,data:object,from=origin)=>new Request(origin+'/api/public/owner-recovery/'+action,{method:'POST',headers:{origin:from,'content-type':'application/json','sec-fetch-site':'same-origin'},body:JSON.stringify(data)});
-    const valid={login:'fixture-api-45',phone:'201012345681'};
+    const valid={login:'fixture-api-45',phone:'201012345681',requestId:randomUUID()};
     const owner=await lookupResetOwner(pool,valid.login,valid.phone);assert.ok(owner);
     const token=encodeSessionPayload({UserID:45,UserName:'Fixture',UserLevel:'admin',ActiveBranchID:1,ActiveBranchCode:'TEST',BranchSessionVersion:1,
       TenantId:owner.tenantId,MembershipId:owner.membershipId,CredentialEpoch:owner.epoch,iat:Math.floor(Date.now()/1000)});
@@ -32,7 +32,8 @@ export async function rehearsePublicRecovery(pool:ConnectionPool){
     process.env.OWNER_PUBLIC_RECOVERY_API_QA='0';assert.equal((await disabled(req('start',valid))).status,404);process.env.OWNER_PUBLIC_RECOVERY_API_QA='1';
     assert.equal((await start(req('start',valid,'https://other.invalid'))).status,403);
     assert.equal((await start(req('start',{...valid,userId:45}))).status,400);
-    const unknown=await start(req('start',{login:'fixture-missing',phone:'201012345699'}));
+    const unknownInput={login:'fixture-missing',phone:'201012345699',requestId:randomUUID()};
+    const unknown=await start(req('start',unknownInput));
     assert.equal(unknown.status,202);const decoy=await unknown.json();
     assert.equal(provider.deliveries(),0);
     const issued=await start(req('start',valid));assert.equal(issued.status,202);assert.equal(issued.headers.get('cache-control'),'no-store');
@@ -41,6 +42,16 @@ export async function rehearsePublicRecovery(pool:ConnectionPool){
     assert.match(real.resetId,/^[a-f0-9-]{36}$/);assert.match(decoy.resetId,/^[a-f0-9-]{36}$/);
     assert.equal(provider.deliveries(),1);
     const duplicate=await start(req('start',valid));assert.equal(duplicate.status,202);assert.equal(provider.deliveries(),1);
+    assert.deepEqual(await duplicate.json(),real);
+    assert.deepEqual(await (await start(req('start',unknownInput))).json(),decoy);
+    const newAttempt=await (await start(req('start',{...valid,requestId:randomUUID()}))).json();
+    assert.notEqual(newAttempt.resetId,real.resetId);assert.equal(provider.deliveries(),1);
+    // Force only admission-window expiry, then retry same attempt: the existing
+    // SQL pending state still prevents duplicate provider send across windows.
+    await pool.request().query('UPDATE dbo.OwnerResetAdmission SET WindowExpiresAtUtc=DATEADD(SECOND,-1,SYSUTCDATETIME())');
+    assert.deepEqual(await (await start(req('start',valid))).json(),real);
+    assert.equal(provider.deliveries(),1);
+    console.log('PASS recovery continuation: same nonce survives lost response and limiter-window rollover without resending');
     const payload={resetId:real.resetId,code:provider.code,newPassword:'fixture-public-new-password'};
     const wrongCode=provider.code==='000000'?'000001':'000000';
     const bad=await complete(req('complete',{...payload,code:wrongCode}));assert.equal(bad.status,400);
@@ -66,7 +77,13 @@ export async function rehearsePublicRecovery(pool:ConnectionPool){
     assert.equal(await admitOwnerReset(pool,'complete',subject),true);
     const count=(await pool.request().query('SELECT COUNT(*) AS total FROM dbo.OwnerResetAdmission')).recordset[0].total;
     assert.equal(count,2);
-    console.log('PASS durable SQL recovery admission: concurrent subject caps, hashed keys and expired row reclamation');
+    const repeated='201112345696';
+    assert.equal(await admitOwnerReset(pool,'start',repeated),true);
+    for(let i=0;i<29;i++)assert.equal(await admitOwnerReset(pool,'start',repeated),false);
+    assert.equal(await admitOwnerReset(pool,'start','201112345695'),false);
+    const capped=(await pool.request().query('SELECT COUNT(*) AS total FROM dbo.OwnerResetAdmission')).recordset[0].total;
+    assert.equal(capped,4); // no bucket allocated for globally rejected subject
+    console.log('PASS durable SQL recovery admission: concurrent subject caps, hashed keys, expiry reclamation and denied attempts count toward global cap');
   }finally{
     try{await provider?.close();}finally{for(const [k,v] of Object.entries(old)){if(v===undefined)delete process.env[k];else process.env[k]=v;}}
   }

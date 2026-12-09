@@ -130,10 +130,9 @@ function readKind(rows:unknown,expected:string){
 }
 /** Record only a definite SENT acknowledgement from the dedicated provider.
  * A second live challenge cannot replace the first. No outbound call here. */
-export async function recordOwnerResetChallenge(pool:ConnectionPool,owner:Owner,ack:Sent):Promise<{resetId:string}|null>{
-  guard();if(!validOwner(owner)||!validResetSend(owner.phone,ack))return null;
+export async function recordOwnerResetChallenge(pool:ConnectionPool,owner:Owner,ack:Sent,resetId:string=randomUUID()):Promise<{resetId:string}|null>{
+  guard();if(!validOwner(owner)||!validResetSend(owner.phone,ack)||!uuid.test(resetId))return null;
   await assertStaffEpochStagingDatabase(pool);
-  const resetId=randomUUID();
   return transact(pool,async tx=>{
     await assertStaffEpochStagingDatabase(tx);
     const rows=(await request(tx,owner,resetId,ack.challengeId).input('expires',sql.DateTime2(3),new Date(ack.expiresAtMs)).query(LOCK_OWNER+`
