@@ -113,8 +113,7 @@ export async function GET() {
 
     return NextResponse.json({ ok: true, boxes });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Unknown error";
-    console.error("[admin/store/mystery-boxes GET] error:", message);
+    console.error("[admin/store/mystery-boxes GET] operation failed");
     return NextResponse.json({ ok: false, error: "Mystery box operation failed" }, { status: 500 });
   }
 }
