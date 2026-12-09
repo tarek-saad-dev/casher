@@ -28,6 +28,7 @@ vi.mock('@/lib/db',()=>({
     }},
   getPool:async()=>({}),
 }));
+import {parseMemberRewardCatalogResponse} from '@/lib/cut-club/memberRewardReadContract';
 import {loadMemberRewardCatalog} from '@/lib/cut-club/memberRewardsRead';
 const tenant='413d433e-f36b-1410-8820-009ec495c7e1';
 describe('CUT CLUB verified-session Rewards read model',()=>{
@@ -99,4 +100,18 @@ describe('CUT CLUB verified-session Rewards read model',()=>{
     const result=await loadMemberRewardCatalog('valid');
     expect(result?.balance).toBeNull();
   });
+});
+
+describe('portable member catalog read contract',()=>{
+ const item={id:17,nameAr:'عناية',nameEn:'Skin Care',description:'',priceCoins:80,serviceId:11,stockState:'available',expiresAfterDays:30,canAfford:true,serviceMappingReady:true,purchaseAvailable:false};
+ const valid={ok:true,balance:85.25,purchaseEnabled:false,items:[item]};
+ it('keeps approved service and strips unrecognized metadata',()=>expect(parseMemberRewardCatalogResponse({...valid,items:[{...item,tenantId:'not for client'}]})).toEqual(valid));
+ it('keeps unknown balance distinct from zero',()=>{
+  expect(parseMemberRewardCatalogResponse({...valid,balance:null,items:[{...item,canAfford:null}]}).balance).toBeNull();
+  expect(()=>parseMemberRewardCatalogResponse({...valid,balance:null})).toThrow();
+ });
+ it.each([{...valid,purchaseEnabled:true},{...valid,items:[{...item,purchaseAvailable:true}]},
+  {...valid,items:[{...item,serviceId:9}]},{...valid,items:[{...item,id:19}]},
+  {...valid,items:[{...item,canAfford:false}]},{...valid,items:[item,item]},
+  {...valid,items:[{...item,priceCoins:80.001}]},{...valid,items:[{...item,serviceMappingReady:false}]}])('rejects inconsistent catalog payload %#',x=>expect(()=>parseMemberRewardCatalogResponse(x)).toThrow());
 });

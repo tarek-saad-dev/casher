@@ -1,4 +1,5 @@
 import {NextRequest,NextResponse} from 'next/server';
+import {parseMemberDynamicRewardsResponse} from '@/lib/cut-club/memberRewardReadContract';
 import {secureBffKey,ClubAuthError} from '@/lib/cut-club/memberOtp';
 import {memberDynamicRewardsReadEnabled,readMemberDynamicRewards} from '@/lib/referrals/memberDynamicRewardsRead';
 export const runtime='nodejs';
@@ -11,7 +12,7 @@ export async function GET(req:NextRequest){
  try{
   const result=await readMemberDynamicRewards(req.headers.get('x-cut-club-session'));
   if(!result)return reply({ok:false,code:'SESSION_REQUIRED'},401);
-  return reply({ok:true,...result});
+  return reply(parseMemberDynamicRewardsResponse({ok:true,...result}));
  }catch(e){
   if(e instanceof ClubAuthError)return reply({ok:false,code:e.code},e.status);
   return reply({ok:false,code:'DYNAMIC_REWARDS_UNAVAILABLE'},503);

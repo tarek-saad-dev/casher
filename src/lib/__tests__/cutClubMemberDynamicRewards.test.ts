@@ -10,6 +10,7 @@ vi.mock('@/lib/db',()=>({getPool:stub.pool,sql:{ISOLATION_LEVEL:{SERIALIZABLE:4}
  begin=stub.begin;commit=stub.commit;rollback=stub.rollback;
 }}}));
 vi.mock('@/lib/referrals/programUnifiedRewardsRead',()=>({readOwnedUnifiedRewards:stub.read}));
+import {parseMemberDynamicRewardsResponse} from '@/lib/cut-club/memberRewardReadContract';
 import {GET,POST,OPTIONS} from '@/app/api/public/cut-club/referrals/rewards/route';
 const req=()=>new NextRequest('http://localhost/api/public/cut-club/referrals/rewards?clientId=999&tenantId=other',
  {headers:{authorization:'Bearer bff','x-cut-club-session':'verified'}});
@@ -60,5 +61,30 @@ describe('member dynamic rewards read-only endpoint',()=>{
  it('keeps mutation and cross-origin preflight denied',async()=>{
   expect((await POST()).status).toBe(403);expect((await OPTIONS()).status).toBe(403);
   expect(stub.read).not.toHaveBeenCalled();
+ });
+});
+
+describe('portable dynamic rewards read contract',()=>{
+ const valid={ok:true,status:'ACTIVE',rewards:{...rewards,vouchers:[{voucherId:7,discountBps:2500,source:'PROGRAM',redemptionEnabled:false}]}};
+ it('retains separate units, strips unrecognized metadata and keeps all actions disabled',()=>{
+  expect(parseMemberDynamicRewardsResponse({...valid,rewards:{...valid.rewards,clientId:7}})).toEqual(valid);
+  expect(parseMemberDynamicRewardsResponse({ok:true,status:'LINK_REQUIRED',rewards:null})).toEqual({ok:true,status:'LINK_REQUIRED',rewards:null});
+ });
+ it.each([{...valid,rewards:{...valid.rewards,promoCreditMinor:4501}},
+  {...valid,rewards:{...valid.rewards,coins:85.251}},
+  {...valid,rewards:{...valid.rewards,financiallyEnabled:true}},
+  {...valid,rewards:{...valid.rewards,vouchers:[{...valid.rewards.vouchers[0],source:'LEGACY'}]}},
+  {...valid,rewards:{...valid.rewards,vouchers:[...valid.rewards.vouchers,...valid.rewards.vouchers]}},
+  {...valid,rewards:{...valid.rewards,vouchers:[{...valid.rewards.vouchers[0],redemptionEnabled:true}]}},
+  {...valid,status:'LINK_REQUIRED'}])('rejects inconsistent reward payload %#',x=>expect(()=>parseMemberDynamicRewardsResponse(x)).toThrow());
+ it('route fails closed on a contradictory ledger response',async()=>{
+  vi.stubEnv('CUT_CLUB_DYNAMIC_REWARDS_READ_ENABLED','true');
+  try{
+   stub.key.mockReturnValue(true);stub.session.mockResolvedValue({tenantId:'owned-tenant',legacyClientId:7,linkStatus:'ACTIVE'});
+   stub.pool.mockResolvedValue({});stub.begin.mockResolvedValue(undefined);stub.commit.mockResolvedValue(undefined);
+   stub.read.mockResolvedValue({...rewards,promoCreditMinor:4501});
+   const r=await GET(req());expect(r.status).toBe(503);
+   expect(await r.json()).toEqual({ok:false,code:'DYNAMIC_REWARDS_UNAVAILABLE'});
+  }finally{vi.unstubAllEnvs();}
  });
 });

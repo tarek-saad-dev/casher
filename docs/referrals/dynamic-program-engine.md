@@ -519,6 +519,21 @@ code, schema migration, dependency, financial operation or deployment.
 Exact-head CI, actual browser/BFF transport, and secure redemption
 remain required.
 
+## Phase 32A: portable member rewards read contracts
+Exact a9da4e8 disposable SQL passed 9 referral and 13 December tests
+with real catalog route assertions, main CI 1109 passed/9 skipped and
+build passed. Add pure reusable response decoders to both existing
+read-only member endpoints and validate/allowlist the outgoing payload.
+Keep unknown balance distinct from zero, check exact coin precision,
+credit arithmetic, voucher uniqueness and units, catalog allowlist,
+service mapping and affordability consistency. Never authorize a
+purchase, strip unexpected metadata, return existing generic 503 on
+invalid payload. Add regression cases in existing test files. No new
+dependencies, migration, endpoint or production activation. The
+customer website BFF/browser integration remains separate; this is
+a portable contract and server boundary, not a completed website.
+Secure coin redemption remains outstanding.
+
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;
    preserve released 023/024/031 bytes. Use additive tenant-scoped versioned
