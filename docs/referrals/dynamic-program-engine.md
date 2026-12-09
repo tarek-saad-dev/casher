@@ -477,6 +477,18 @@ stale request cancellation, disabled/mismatched results and unmount.
 Browser transport and real staff authentication still require acceptance;
 secure coin redemption and customer UI remain outstanding.
 
+## Phase 30B correction: decimal input submission
+Exact 9548baa CI run 48209168745 failed three activity-review DOM cases
+before fetch; the valid values were present and the submit button was
+enabled. The 0.01 minimum/step native number input is the suspected
+constraint-validation mismatch in happy-dom (0.01 itself submitted).
+Use a decimal keyboard text input with a bounded length and retain the
+existing exact decimal-digit parser and mandatory threshold validation
+on both client and server. Do not bypass the submit interaction in tests.
+Extend invalid inputs to cover zero, negative, exponent, excess precision
+and nonnumeric text. No changes to SQL, financial policy or auth.
+Exact-head CI and browser acceptance are still required.
+
 ## Remaining implementation / release gates
 1. Reserve a migration ID against all concurrent draft tracks and live registry;
    preserve released 023/024/031 bytes. Use additive tenant-scoped versioned

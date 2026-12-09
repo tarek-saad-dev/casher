@@ -40,7 +40,7 @@ export default function ReferralProgramReviewPanel({programId,monthKey}:{program
   <p className="text-sm text-muted-foreground">مؤشرات للمراجعة اليدوية فقط، لا تثبت الاحتيال ولا توقف المكافآت. اختر حدود الفحص لهذه الفترة؛ اليوم محسوب بتوقيت UTC.</p>
   <form className="grid gap-2 sm:grid-cols-3" onSubmit={e=>{e.preventDefault();void load();}}>
    <label className="space-y-1"><span className="text-sm">أقل عدد إحالات لقياس الاسترجاع</span><Input type="number" min={2} max={100000} step={1} value={values.minimumClaims} onChange={e=>edit('minimumClaims',e.target.value)} required/></label>
-   <label className="space-y-1"><span className="text-sm">حد نسبة الاسترجاع (%)</span><Input type="number" min={0.01} max={100} step={0.01} value={values.reversalPercent} onChange={e=>edit('reversalPercent',e.target.value)} required/></label>
+   <label className="space-y-1"><span className="text-sm">حد نسبة الاسترجاع (%)</span><Input type="text" inputMode="decimal" maxLength={6} value={values.reversalPercent} onChange={e=>edit('reversalPercent',e.target.value)} required/></label>
    <label className="space-y-1"><span className="text-sm">حد الإحالات في يوم UTC واحد</span><Input type="number" min={2} max={100000} step={1} value={values.dailyBurstClaims} onChange={e=>edit('dailyBurstClaims',e.target.value)} required/></label>
    <Button type="submit" disabled={!thresholds||loading}>فحص الفترة</Button>
   </form>

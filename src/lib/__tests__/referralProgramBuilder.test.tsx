@@ -205,6 +205,11 @@ describe('activity review panel (isolated DOM)',()=>{
   const fetch=vi.fn().mockReturnValue(new Promise(()=>{}));vi.stubGlobal('fetch',fetch);
   const view=render(<ReferralProgramReviewPanel programId={id} monthKey={month}/>);
   inputs('100.01');expect(screen.getByRole('button',{name:'فحص الفترة'})).toBeDisabled();
+  for(const invalid of ['0','-1','1e2','1.001','abc']){
+   edit('حد نسبة الاسترجاع (%)',invalid);
+   expect(screen.getByRole('button',{name:'فحص الفترة'})).toBeDisabled();
+  }
+  expect(fetch).not.toHaveBeenCalled();
   edit('حد نسبة الاسترجاع (%)','0.01');submit();
   expect(new URL(fetch.mock.calls[0][0],'https://ops.test').searchParams.get('reversalRateBps')).toBe('1');
   const signal=fetch.mock.calls[0][1].signal as AbortSignal;view.unmount();expect(signal.aborted).toBe(true);
