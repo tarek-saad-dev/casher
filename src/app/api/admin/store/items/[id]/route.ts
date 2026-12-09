@@ -6,7 +6,7 @@
 // ============================================
 
 import { NextRequest, NextResponse } from "next/server";
-import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
+import { requireCatalogAccess, validCatalogId, unsupportedCatalogReference } from '../../catalog-access';
 import {
   getStoreItemById,
   updateStoreItem,
@@ -20,17 +20,17 @@ export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const __auth = await requirePageAccess('/admin/cut-club');
-  if (!isAuthResult(__auth)) return __auth;
+  const denied = await requireCatalogAccess();
+  if (denied) return denied;
 
   try {
     const { id } = await params;
-    const itemId = parseInt(id, 10);
-    if (isNaN(itemId) || itemId <= 0) {
+    const itemId = Number(id);
+    if (!/^\d+$/.test(id) || !validCatalogId(itemId)) {
       return NextResponse.json({ ok: false, error: "Invalid item ID" }, { status: 400 });
     }
 
-    const item = await getStoreItemById(itemId);
+    const item = await getStoreItemById(itemId, true);
     if (!item) {
       return NextResponse.json({ ok: false, error: "Item not found" }, { status: 404 });
     }
@@ -48,17 +48,21 @@ export async function PATCH(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const __auth = await requirePageAccess('/admin/cut-club');
-  if (!isAuthResult(__auth)) return __auth;
+  const denied = await requireCatalogAccess();
+  if (denied) return denied;
 
   try {
     const { id } = await params;
-    const itemId = parseInt(id, 10);
-    if (isNaN(itemId) || itemId <= 0) {
+    const itemId = Number(id);
+    if (!/^\d+$/.test(id) || !validCatalogId(itemId)) {
       return NextResponse.json({ ok: false, error: "Invalid item ID" }, { status: 400 });
     }
 
     const body = await req.json();
+    if (!body || typeof body !== 'object' || Array.isArray(body) || unsupportedCatalogReference(body) ||
+        (body.categoryId !== undefined && !validCatalogId(body.categoryId))) {
+      return NextResponse.json({ ok: false, error: 'Invalid or unverified catalog reference' }, { status: 400 });
+    }
 
     const updateData: Record<string, unknown> = {};
     const allowedFields = [
@@ -76,7 +80,7 @@ export async function PATCH(
       }
     }
 
-    const item = await updateStoreItem(itemId, updateData);
+    const item = await updateStoreItem(itemId, updateData, true);
     if (!item) {
       return NextResponse.json({ ok: false, error: "Item not found" }, { status: 404 });
     }
@@ -94,17 +98,17 @@ export async function DELETE(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const __auth = await requirePageAccess('/admin/cut-club');
-  if (!isAuthResult(__auth)) return __auth;
+  const denied = await requireCatalogAccess();
+  if (denied) return denied;
 
   try {
     const { id } = await params;
-    const itemId = parseInt(id, 10);
-    if (isNaN(itemId) || itemId <= 0) {
+    const itemId = Number(id);
+    if (!/^\d+$/.test(id) || !validCatalogId(itemId)) {
       return NextResponse.json({ ok: false, error: "Invalid item ID" }, { status: 400 });
     }
 
-    const success = await deleteStoreItem(itemId);
+    const success = await deleteStoreItem(itemId, true);
     if (!success) {
       return NextResponse.json({ ok: false, error: "Item not found" }, { status: 404 });
     }

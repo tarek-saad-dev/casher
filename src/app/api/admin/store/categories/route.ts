@@ -5,7 +5,7 @@
 // ============================================
 
 import { NextRequest, NextResponse } from "next/server";
-import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
+import { requireCatalogAccess } from '../catalog-access';
 import {
   getStoreCategoriesAdmin,
   createStoreCategory,
@@ -15,11 +15,11 @@ export const runtime = "nodejs";
 
 // GET: List all categories
 export async function GET() {
-  const __auth = await requirePageAccess('/admin/cut-club');
-  if (!isAuthResult(__auth)) return __auth;
+  const denied = await requireCatalogAccess();
+  if (denied) return denied;
 
   try {
-    const categories = await getStoreCategoriesAdmin();
+    const categories = await getStoreCategoriesAdmin(true);
     return NextResponse.json({ ok: true, categories });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Unknown error";
@@ -30,8 +30,8 @@ export async function GET() {
 
 // POST: Create new category
 export async function POST(req: NextRequest) {
-  const __auth = await requirePageAccess('/admin/cut-club');
-  if (!isAuthResult(__auth)) return __auth;
+  const denied = await requireCatalogAccess();
+  if (denied) return denied;
 
   try {
     const body = await req.json();
@@ -52,7 +52,7 @@ export async function POST(req: NextRequest) {
       icon: body.icon ?? null,
       sortOrder: body.sortOrder ?? 0,
       isActive: body.isActive ?? true,
-    });
+    }, true);
 
     return NextResponse.json({ ok: true, category });
   } catch (err: unknown) {

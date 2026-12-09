@@ -47,15 +47,31 @@ async function main(){
         Mobile NVARCHAR(30) NOT NULL, Name NVARCHAR(100) NULL
       );
       CREATE TABLE dbo.TblLoyaltyTier(
-        TierID INT NOT NULL PRIMARY KEY, TierNameAr NVARCHAR(100) NULL
+        TierID INT NOT NULL PRIMARY KEY, TierNameAr NVARCHAR(100) NULL, TierCode NVARCHAR(50) NOT NULL
       );
       CREATE TABLE dbo.TblClientLoyalty(
         ClientLoyaltyID INT NOT NULL PRIMARY KEY, ClientID INT NOT NULL,
         PointsBalance DECIMAL(18,2) NULL, TierID INT NULL,
         TotalVisits INT NULL, IsActive BIT NOT NULL DEFAULT(1)
       );
+      CREATE TABLE dbo.TblLoyaltyStoreCategory(
+        CategoryID INT IDENTITY(1,1) NOT NULL PRIMARY KEY, SalonID INT NULL,
+        Code NVARCHAR(50) NOT NULL, NameAr NVARCHAR(200) NOT NULL, NameEn NVARCHAR(200) NOT NULL,
+        DescriptionAr NVARCHAR(500) NULL, DescriptionEn NVARCHAR(500) NULL, Icon NVARCHAR(100) NULL,
+        SortOrder INT NOT NULL DEFAULT(0), IsActive BIT NOT NULL DEFAULT(1),
+        CreatedAt DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(), UpdatedAt DATETIME2 NULL
+      );
       CREATE TABLE dbo.TblLoyaltyStoreItem(
-        ItemID INT NOT NULL PRIMARY KEY, NameAr NVARCHAR(100) NULL
+        ItemID INT IDENTITY(1,1) NOT NULL PRIMARY KEY, CategoryID INT NOT NULL
+          REFERENCES dbo.TblLoyaltyStoreCategory(CategoryID), SalonID INT NULL,
+        Code NVARCHAR(50) NOT NULL, NameAr NVARCHAR(200) NULL, NameEn NVARCHAR(200) NOT NULL,
+        DescriptionAr NVARCHAR(500) NULL, DescriptionEn NVARCHAR(500) NULL,
+        ItemType NVARCHAR(50) NOT NULL, PriceCoins DECIMAL(18,2) NOT NULL, Value DECIMAL(18,2) NULL,
+        ServiceID INT NULL, ProductID INT NULL, MinTierID INT NULL REFERENCES dbo.TblLoyaltyTier(TierID),
+        StockQuantity INT NULL, UnlimitedStock BIT NOT NULL DEFAULT(0), ExpiresAfterDays INT NULL,
+        ImageUrl NVARCHAR(500) NULL, BadgeText NVARCHAR(100) NULL, IsFeatured BIT NOT NULL DEFAULT(0),
+        IsActive BIT NOT NULL DEFAULT(1), SortOrder INT NOT NULL DEFAULT(0),
+        CreatedAt DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(), UpdatedAt DATETIME2 NULL
       );
       CREATE TABLE dbo.TblClientInventory(
         InventoryID INT NOT NULL PRIMARY KEY, ClientID INT NOT NULL, ItemID INT NOT NULL,
@@ -74,10 +90,19 @@ async function main(){
         (7,'413d433e-f36b-1410-8820-009ec495c7e1','01557994946',N'عميل تجريبي'),
         (8,'413d433e-f36b-1410-8820-009ec495c7e1','01557994946',N'سجل ثانٍ'),
         (70,'513d433e-f36b-1410-8820-009ec495c7e2','01557994946',N'عميل مستأجر آخر');
-      INSERT dbo.TblLoyaltyTier VALUES(1,N'ذهبي');
+      INSERT dbo.TblLoyaltyTier VALUES(1,N'ذهبي',N'GOLD');
       INSERT dbo.TblClientLoyalty(ClientLoyaltyID,ClientID,PointsBalance,TierID,TotalVisits)
         VALUES(1007,7,225.75,1,8),(1008,8,810.00,1,3),(1070,70,9000.00,1,2);
-      INSERT dbo.TblLoyaltyStoreItem VALUES(15,N'ماسك وجه');
+      INSERT dbo.TblLoyaltyStoreCategory (SalonID,Code,NameAr,NameEn)
+        VALUES(NULL,N'GLOBAL',N'عام',N'Global'),(42,N'SCOPED',N'خاص',N'Scoped'),
+              (NULL,N'MIXED',N'مشترك',N'Mixed');
+      SET IDENTITY_INSERT dbo.TblLoyaltyStoreItem ON;
+      INSERT dbo.TblLoyaltyStoreItem(ItemID,CategoryID,SalonID,Code,NameAr,NameEn,ItemType,PriceCoins,MinTierID,ServiceID)
+        VALUES(15,1,NULL,N'GLOBAL',N'ماسك وجه',N'Global',N'CUSTOM',10,1,NULL),
+              (16,2,42,N'SCOPED',N'خاص',N'Scoped',N'CUSTOM',20,NULL,NULL),
+              (17,3,42,N'MIXED',N'خاص',N'Mixed',N'CUSTOM',30,NULL,NULL),
+              (18,1,NULL,N'LINKED',N'مرتبط',N'Linked',N'CUSTOM',40,NULL,123);
+      SET IDENTITY_INSERT dbo.TblLoyaltyStoreItem OFF;
       INSERT dbo.TblClientInventory(InventoryID,ClientID,ItemID,Status,PurchasedAt)
         VALUES(31,7,15,'ACTIVE',SYSUTCDATETIME()),
               (32,8,15,'ACTIVE',SYSUTCDATETIME()),
