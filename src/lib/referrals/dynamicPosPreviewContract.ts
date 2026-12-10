@@ -36,3 +36,23 @@ export function matchesDynamicReferralFinancialQuote(authoritative:DynamicReferr
  return Reflect.ownKeys(value).length===financialQuoteKeys.length&&financialQuoteKeys.every(k=>
   Object.prototype.hasOwnProperty.call(value,k)&&value[k]===authoritative[k]);
 }
+
+/** Browser admission is explicit, limited to the disposable checkout response.
+ * The backend re-evaluates every field under the invoice transaction. */
+export function parseDisposableDynamicCheckoutResponse(raw:unknown):DynamicReferralFinancialQuote|null{
+ if(!raw||typeof raw!=='object'||Array.isArray(raw))return null;
+ const r=raw as Record<string,unknown>,q=r.quote as Record<string,unknown>|null;
+ if(r.ok!==true||r.kind!=='MATCH'||r.checkoutAvailable!==true||r.disposableCheckout!==true||!q||
+    typeof q!=='object'||Array.isArray(q)||Object.keys(q).length!==financialQuoteKeys.length||
+    !financialQuoteKeys.every(k=>Object.prototype.hasOwnProperty.call(q,k)))return null;
+ const bounded=(v:unknown,min:number,max:number)=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=min&&v<=max;
+ if(typeof q.programId!=='string'||! /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(q.programId)||
+    !bounded(q.version,1,10000)||!bounded(q.lifecycleRevision,1,1000000)||!bounded(q.friendDiscountBps,0,9999)||
+    !bounded(q.grandTotalMinor,1,Number.MAX_SAFE_INTEGER)||q.unit!=='VOUCHER_BPS'||!bounded(q.awardUnits,1,9999)||
+    typeof q.monthKey!=='string'||! /^\d{4}-(0[1-9]|1[0-2])$/.test(q.monthKey)||
+    r.programId!==q.programId||r.version!==q.version||r.lifecycleRevision!==q.lifecycleRevision||
+    r.friendDiscountBps!==q.friendDiscountBps||r.payableMinor!==q.grandTotalMinor||
+    !bounded(r.subtotalMinor,1,Number.MAX_SAFE_INTEGER)||!bounded(r.discountMinor,0,Number.MAX_SAFE_INTEGER)||
+    Number(r.subtotalMinor)-Number(r.discountMinor)!==q.grandTotalMinor)return null;
+ return q as DynamicReferralFinancialQuote;
+}
