@@ -288,7 +288,7 @@ async function resolveStagingVoucher(tx:sql.Transaction,input:VoucherLookupInput
         .input("id", sql.Int, id)
         .query<{ ProID: number }>(`
           SELECT TOP (2) ProID FROM dbo.TblPro
-          WHERE TenantId=@tenantId AND ProID=@id AND isDeleted=0
+          WHERE TenantId=@tenantId AND ProID=@id AND isDeleted=0 AND ProType=N'serv'
         `);
       return sr.recordset.length === 1 && sr.recordset[0].ProID === id;
     },
@@ -313,7 +313,7 @@ export async function previewStagingVoucher(pool:sql.ConnectionPool,input:Readon
     const result=await new sql.Request(tx).input("tenant",sql.UniqueIdentifier,input.trustedTenantId)
       .input("id",sql.Int,serviceId).query<{Price:number}>(`
         SELECT TOP (2) SPrice1 AS Price FROM dbo.TblPro WITH (HOLDLOCK)
-        WHERE TenantId=@tenant AND ProID=@id AND isDeleted=0
+        WHERE TenantId=@tenant AND ProID=@id AND isDeleted=0 AND ProType=N'serv'
       `);
     const originalPrice=Number(result.recordset[0]?.Price);
     if(result.recordset.length!==1||!Number.isFinite(originalPrice)||originalPrice<=0)
@@ -368,7 +368,7 @@ export async function stageVoucherOnNewSale(tx: sql.Transaction, input: Readonly
       SELECT TOP (2) d.ProID, d.SPrice, d.SPriceAfterDis, d.Qty, p.SPrice1 AS CatalogPrice
       FROM dbo.TblinvServDetail d WITH (UPDLOCK, HOLDLOCK)
       LEFT JOIN dbo.TblPro p WITH (HOLDLOCK)
-        ON p.ProID=d.ProID AND p.TenantId=@tenantId AND p.isDeleted=0
+        ON p.ProID=d.ProID AND p.TenantId=@tenantId AND p.isDeleted=0 AND p.ProType=N'serv'
       WHERE d.invID=@invoiceId AND d.invType=N'مبيعات'
     `);
   // Count every persisted sale line, including unknown/foreign/deleted
