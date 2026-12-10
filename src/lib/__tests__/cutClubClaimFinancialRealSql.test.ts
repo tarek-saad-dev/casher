@@ -49,6 +49,9 @@ vi.mock('@/apps/pos/public',async()=>({
   isPosPortEnabled:()=>auth.extracted,
 }));
 import {POST as salePost} from '@/app/api/sales/route';
+import {POST as rewardIntentPost} from '@/app/api/public/cut-club/rewards/intent/route';
+import {POST as rewardPurchasePost} from '@/app/api/public/cut-club/rewards/purchase/route';
+import {GET as rewardVoucherGet} from '@/app/api/public/cut-club/rewards/voucher/route';
 import {DELETE as saleDelete, PUT as salePut} from '@/app/api/sales/[id]/route';
 vi.mock('@/lib/api-auth',()=>({authenticate:async()=>auth.allow?staff:NextResponse.json({error:'denied'},{status:403}),requirePageAccess:async()=>auth.allow?staff:NextResponse.json({error:'denied'},{status:403}),isAuthResult:(v:unknown)=>v===staff,requireTenantSession:async()=>auth.allow?{TenantId:staff.tenantId,UserID:staff.userId,UserName:'Fixture staff',UserLevel:1,ActiveBranchID:staff.activeBranchId}:NextResponse.json({error:'denied'},{status:403})}));
 vi.mock('@/lib/branch',()=>({
@@ -143,6 +146,14 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
     process.env.CUT_CLUB_STAGING_ZERO_PAYMENT_ENABLED='true';
     process.env.CUT_CLUB_STAGING_ZERO_PAYMENT_METHOD_ID='701';
     process.env.DECEMBER_EXAM_ZERO_PAYMENT_METHOD_ID='702';
+    process.env.CUT_CLUB_AUTH_TENANT_ID=tenant;
+    process.env.CUT_CLUB_AUTH_TENANT_CODE='CASHER_BOOT';
+    process.env.CUT_CLUB_MEMBER_WALLET_ENABLED='true';
+    process.env.CUT_CLUB_BFF_SHARED_KEY='disposable-pos-reward-lifecycle-bff-only';
+    process.env.CUT_CLUB_STAGING_REWARD_PURCHASE_ENABLED='true';
+    process.env.CUT_CLUB_STAGING_REWARD_INTENT_ENABLED='true';
+    process.env.CUT_CLUB_STAGING_REWARD_BRANCH_ID='1';
+    process.env.CUT_CLUB_STAGING_REWARD_APPROVED_BRANCHES_JSON=JSON.stringify([tenant+':1']);
     const h=await pool.request().query("SELECT CONVERT(varchar(64),HASHBYTES('SHA2_256',OBJECT_DEFINITION(OBJECT_ID(N'dbo.InsCashMoveSales'))),2) AS Hash");
     process.env.CUT_CLUB_STAGING_ZERO_TRIGGER_SHA256=h.recordset[0].Hash;
   });
@@ -161,6 +172,14 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
       DELETE FROM dbo.CutClubVoucherInvoiceClaim;
       DELETE FROM dbo.TblinvServDetail;
       DELETE FROM dbo.TblinvServHead;
+      DELETE FROM dbo.CutClubRewardIntent;
+      DELETE FROM dbo.CutClubRewardCommand;
+      DELETE FROM dbo.TblClientInventory WHERE InventoryID<>31;
+      UPDATE dbo.TblClient SET Mobile='01000000000' WHERE ClientID=7;
+      UPDATE dbo.CutClubMemberAccount SET AccessStatus='ENABLED',LinkStatus='ACTIVE',LegacyClientID=7;
+      UPDATE dbo.CutClubCustomerSession SET RevokedAtUtc=NULL,ExpiresAtUtc=DATEADD(MINUTE,30,SYSUTCDATETIME());
+      UPDATE dbo.TblClientLoyalty SET PointsBalance=500 WHERE ClientID=7;
+      UPDATE dbo.TblLoyaltyStoreItem SET StockQuantity=1,PriceCoins=200 WHERE ItemID=15;
       UPDATE dbo.TblClientInventory
       SET Status=N'ACTIVE',UsedInvID=NULL,UsedAt=NULL WHERE InventoryID=31;
     `);
@@ -396,6 +415,73 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
     const ledgers=await pool.request().query("SELECT (SELECT COUNT(*) FROM dbo.TreasuryMovementRegistry) AS Treasury,(SELECT COUNT(*) FROM dbo.TblLoyaltyPointLedger) AS Loyalty");
     expect(ledgers.recordset[0]).toEqual({Treasury:0,Loyalty:0});
     expect(treasuryRemover).toHaveBeenCalledTimes(extracted?2:0);
+  });
+  // Real member authentication + purchase routes and both POS transaction
+  // owners use the SAME disposable pool. POS staff/shift/external effects
+  // remain fixture boundaries; this is not live HTTP or browser acceptance.
+  it.each([true,false])('purchased voucher traverses real member and POS handlers with one ledger (extracted=%s)',async(extracted)=>{
+    auth.extracted=extracted;
+    const memberRequest=(path:string,body?:unknown,extra:Record<string,string>={})=>new NextRequest(
+      'http://localhost/api/public/cut-club/rewards'+path,{
+        method:body===undefined?'GET':'POST',
+        headers:{authorization:'Bearer '+process.env.CUT_CLUB_BFF_SHARED_KEY,'x-cut-club-session':'A'.repeat(43),'content-type':'application/json',...extra},
+        ...(body===undefined?{}:{body:JSON.stringify(body)}),
+      });
+    const json=async(res:Response,status:number)=>{
+      expect(res.status).toBe(status);
+      return res.json();
+    };
+    const prepared=await json(await rewardIntentPost(memberRequest('/intent',{action:'prepare',itemId:15,expectedCoins:200})),200);
+    expect(prepared.intent.status).toBe('PENDING');
+    const purchaseBody={itemId:15,expectedCoins:200,idempotencyKey:prepared.intent.requestKey};
+    const purchase=await json(await rewardPurchasePost(memberRequest('/purchase',purchaseBody)),200);
+    expect(purchase).toMatchObject({ok:true,replayed:false,receipt:{itemId:15,coinsCharged:200,balanceAfter:300}});
+    const retry=await json(await rewardPurchasePost(memberRequest('/purchase',purchaseBody)),200);
+    expect(retry).toEqual({...purchase,replayed:true});
+    const {inventoryId,voucherCode}=purchase.receipt;
+    expect(inventoryId).toBeGreaterThan(31);
+    const header={'x-cut-club-inventory-id':String(inventoryId)};
+    const reveal=async(status:number)=>json(await rewardVoucherGet(memberRequest('/voucher',undefined,header)),status);
+    expect(await reveal(200)).toEqual({ok:true,voucher:{inventoryId,voucherCode}});
+    await json(await rewardIntentPost(memberRequest('/intent',{action:'acknowledge',requestKey:purchaseBody.idempotencyKey})),200);
+    const financial=async()=> (await pool.request().input('inventory',sql.Int,inventoryId).query(`
+      SELECT (SELECT PointsBalance FROM dbo.TblClientLoyalty WHERE ClientID=7) Coins,
+        (SELECT StockQuantity FROM dbo.TblLoyaltyStoreItem WHERE ItemID=15) Stock,
+        (SELECT COUNT(*) FROM dbo.CutClubRewardCommand) Commands,
+        (SELECT COUNT(*) FROM dbo.TblLoyaltyPointLedger) LedgerRows,
+        (SELECT SUM(PointsDelta) FROM dbo.TblLoyaltyPointLedger) Delta,
+        (SELECT Status FROM dbo.TblClientInventory WHERE InventoryID=@inventory) Voucher,
+        (SELECT COUNT(*) FROM dbo.TblinvServHead) Invoices,
+        (SELECT COUNT(*) FROM dbo.TblCashMove) Cash,
+        (SELECT COUNT(*) FROM dbo.TblinvServPayment) Payments,
+        (SELECT COUNT(*) FROM dbo.CutClubVoucherInvoiceClaim WHERE InventoryID=@inventory AND Status=N'APPLIED') Applied,
+        (SELECT COUNT(*) FROM dbo.CutClubVoucherInvoiceClaim WHERE InventoryID=@inventory AND Status=N'REVERSED') Reversed
+    `)).recordset[0];
+    const purchased={Coins:300,Stock:0,Commands:1,LedgerRows:1,Delta:-200,Cash:0,Payments:0};
+    expect(await financial()).toEqual({...purchased,Voucher:'ACTIVE',Invoices:0,Applied:0,Reversed:0});
+    const body={requestId:'2917af31-cdd3-497b-b5aa-b8d07b1a2b23',clientId:7,
+      items:[{proId:39,empId:7,sPrice:200,qty:1,dis:100,disVal:200,bonus:0,notes:'fixture'}],
+      cutClubVoucherCode:voucherCode,grandTotal:0,dis:0,disVal:0,payCash:0,payVisa:0,paymentAllocations:[],notes:'fixture'};
+    const send=(p:Record<string,unknown>)=>salePost(new NextRequest('http://localhost/api/sales',{
+      method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(p)}));
+    const sale=await json(await send(body),201);
+    expect(await json(await send(body),200)).toMatchObject({invID:sale.invID,replayed:true});
+    expect(await financial()).toEqual({...purchased,Voucher:'USED',Invoices:1,Applied:1,Reversed:0});
+    await reveal(404);
+    const cancel=()=>saleDelete(new NextRequest('http://localhost/api/sales/'+sale.invID,{
+      method:'DELETE',headers:{'content-type':'application/json'},body:JSON.stringify({reason:'fixture cancel purchased reward'})}),
+      {params:Promise.resolve({id:String(sale.invID)})});
+    auth.deleteFails=true;
+    try{expect((await cancel()).status).toBe(500);}finally{auth.deleteFails=false;}
+    expect(await financial()).toEqual({...purchased,Voucher:'USED',Invoices:1,Applied:1,Reversed:0});
+    expect((await cancel()).status).toBe(200);
+    expect(await reveal(200)).toEqual({ok:true,voucher:{inventoryId,voucherCode}});
+    expect((await send(body)).status).toBe(409);
+    expect(await financial()).toEqual({...purchased,Voucher:'ACTIVE',Invoices:0,Applied:0,Reversed:1});
+    const again=await json(await send({...body,requestId:'a1f89b65-60e2-4c67-8c51-ae5a912921dd'}),201);
+    expect(again.invID).toBeGreaterThan(sale.invID);
+    expect(await financial()).toEqual({...purchased,Voucher:'USED',Invoices:1,Applied:1,Reversed:1});
+    expect(treasuryPoster).not.toHaveBeenCalled();
   });
   it('committed zero invoice replays same request, never consumes twice, rejects tampering and cancellation',async()=>{
     const body={clientId:7,items:[{proId:39,sPrice:200,qty:1,dis:100,disVal:200}],
