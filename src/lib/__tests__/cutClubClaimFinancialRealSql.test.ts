@@ -314,7 +314,7 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
         JOIN dbo.TblReferralDiscountVoucher v ON v.TenantId=a.TenantId AND v.AllocationClaimID=a.ClaimID
         WHERE h.invID=@invoice`)).recordset[0];
       expect(evidence).toEqual({SubTotal:200,Dis:40,DisVal:80,GrandTotal:120,PayValue:120,
-        RewardUnit:'VOUCHER_BPS',AwardUnits:3000,DiscountPercent:30,Status:'ACTIVE'});
+        RewardUnit:'VOUCHER_BPS',AwardUnits:'3000',DiscountPercent:30,Status:'ACTIVE'});
       expect(treasuryPoster).not.toHaveBeenCalled();
     }finally{
       for(const [key,value] of Object.entries(old)){if(value===undefined)delete process.env[key];else process.env[key]=value;}
