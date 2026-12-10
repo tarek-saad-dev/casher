@@ -145,6 +145,30 @@ async function main() {
       // Successful diagnostic execution is never proof of E2E readiness.
       if (process.env.BOOKING_ATTRIBUTION_STAGING_PLAN_ONLY === '1') {
         check(reviewPlan.readyForApproval || reviewPlan.alreadyApplied, 'Only expected 039 pending or verified applied state is admissible');
+        // Recovery admission diagnostic only: current staging database and server
+        // permission metadata, no msdb history, backup, restore, or privilege changes.
+        const recovery = (await pool.request().query(`
+          SELECT HAS_PERMS_BY_NAME(DB_NAME(), 'DATABASE', 'BACKUP DATABASE') AS canBackup,
+            HAS_PERMS_BY_NAME(NULL, NULL, 'CREATE ANY DATABASE') AS canCreateDatabase,
+            IS_SRVROLEMEMBER('sysadmin') AS sysadminRole,
+            IS_SRVROLEMEMBER('dbcreator') AS dbcreatorRole,
+            IS_MEMBER('db_owner') AS dbOwnerRole,
+            (SELECT COALESCE(SUM(CONVERT(bigint,size)),0) FROM sys.database_files) AS allocatedPages
+        `)).recordset[0];
+        const flag = (value: unknown) => value === 1 || value === true ? true
+          : value === 0 || value === false ? false : null;
+        const pages = Number(recovery?.allocatedPages);
+        console.log('ATTRIBUTION_STAGING_RECOVERY_PREFLIGHT ' + JSON.stringify({
+          database: EXPECTED_DB, login: EXPECTED_LOGIN,
+          canBackupDatabase: flag(recovery?.canBackup),
+          canCreateDatabase: flag(recovery?.canCreateDatabase),
+          sysadminRole: flag(recovery?.sysadminRole),
+          dbcreatorRole: flag(recovery?.dbcreatorRole),
+          dbOwnerRole: flag(recovery?.dbOwnerRole),
+          allocatedMiB: Number.isSafeInteger(pages) && pages >= 0 ? Math.ceil(pages / 128) : null,
+          recoveryVerified: false,
+          note: 'Permission probe only; actual backup and isolated restore proof remain mandatory.',
+        }));
         console.log('ATTRIBUTION_STAGING_PLAN_ONLY_PASS; no schema or business writes');
         return;
       }
