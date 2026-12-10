@@ -33,7 +33,7 @@ export async function recordDisposableReferralAllocation(tx:Transaction,input:Al
  return recordAllocation(tx,input,false);
 }
 export async function recordRollbackWriterReferralAllocation(tx:Transaction,input:AllocationInput&{binding:AllocationBinding}){
- await assertRollbackReferralWriterTransaction(tx);
+ await assertRollbackReferralWriterTransaction(tx,input.binding.unit==='VOUCHER_BPS');
  if(!['VOUCHER_BPS','CREDIT_MINOR','COINS'].includes(input.binding.unit))fail('ALLOCATION_UNSUPPORTED_SCOPE');
  return recordAllocation(tx,input,true);
 }
