@@ -11,6 +11,8 @@ import {
   type ReferralPreviewReason,
 } from '@/lib/referrals/posReferralPreview';
 
+import {parseDisposableDynamicCheckoutResponse,type DynamicReferralFinancialQuote} from '@/lib/referrals/dynamicPosPreviewContract';
+
 const REASON_TEXT: Record<ReferralPreviewReason, string> = {
   SELF_REFERRAL: 'مينفعش العميل يستخدم كود الإحالة بتاعه.',
   CODE_NOT_ACTIVE: 'الكود لسه مش نشط. لازم صاحب الكود يكون أكمل زيارة مدفوعة.',
@@ -53,17 +55,19 @@ function PreviewMessage({ outcome, applied }: { outcome: PosReferralPreviewOutco
  * Parent keys by selected customer to prevent stale cross-customer code state.
  */
 export default function PosReferralPreview({
-  clientId, appliedCode = null, canApply = false, onApply, onRemove,
+  clientId, appliedCode = null, canApply = false, onApply, onRemove, dynamic,
 }: {
   clientId: number;
   appliedCode?: string | null;
   canApply?: boolean;
   onApply?: (code: string, clientId: number) => void;
   onRemove?: () => void;
+  dynamic?:{key:string;items:{proId:number;sPrice:number;qty:number;bonus:number}[];onApply:(code:string,clientId:number,quote:DynamicReferralFinancialQuote)=>void};
 }) {
   const [code, setCode] = useState(appliedCode ?? '');
   const [checking, setChecking] = useState(false);
   const [outcome, setOutcome] = useState<PosReferralPreviewOutcome | null>(null);
+  const [dynamicQuote,setDynamicQuote]=useState<DynamicReferralFinancialQuote|null>(null);
   const [validationError, setValidationError] = useState('');
   const sequenceRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
@@ -80,7 +84,7 @@ export default function PosReferralPreview({
     abortRef.current = null;
     setChecking(false);
     setCode(value);
-    setOutcome(null);
+    setOutcome(null);setDynamicQuote(null);
     setValidationError('');
   };
 
@@ -90,7 +94,7 @@ export default function PosReferralPreview({
     abortRef.current?.abort();
     const sequence = sequenceRef.current;
     const normalized = normalizePosReferralCode(code);
-    setOutcome(null);
+    setOutcome(null);setDynamicQuote(null);
     setValidationError('');
     if (!normalized) {
       setChecking(false);
@@ -102,6 +106,16 @@ export default function PosReferralPreview({
     abortRef.current = controller;
     setChecking(true);
     try {
+      if(dynamic){
+        const response=await fetch('/api/pos/referrals/dynamic-preview',{method:'POST',credentials:'same-origin',cache:'no-store',signal:controller.signal,
+          headers:{'Content-Type':'application/json'},body:JSON.stringify({clientId,code:normalized,items:dynamic.items})});
+        const data=await response.json();
+        if(sequence!==sequenceRef.current||controller.signal.aborted)return;
+        const quote=response.ok?parseDisposableDynamicCheckoutResponse(data):null;
+        setDynamicQuote(quote);
+        if(!quote)setValidationError('العرض الديناميكي غير متاح للتطبيق على الفاتورة. لا يتم تطبيق خصم بديل تلقائيًا.');
+        return;
+      }
       const result = await fetchPosReferralPreview(clientId, normalized, controller.signal);
       if (sequence === sequenceRef.current && !controller.signal.aborted) {
         setOutcome(result);
@@ -155,6 +169,13 @@ export default function PosReferralPreview({
       </form>
       {validationError ? <p role="alert" className="text-xs text-destructive">{validationError}</p> : null}
       {outcome ? <PreviewMessage outcome={outcome} applied={Boolean(appliedCode)} /> : null}
+      {dynamic&&dynamicQuote&&<div className="space-y-2" data-testid="dynamic-referral-result">
+        <p role="status" className="text-sm">خصم الحملة {dynamicQuote.friendDiscountBps/100}% — المستحق {dynamicQuote.grandTotalMinor/100} ج.م — مكافأة الإحالة {dynamicQuote.awardUnits/100}%</p>
+        <Button type="button" className="w-full" disabled={!canApply||checking} data-testid="dynamic-referral-apply" onClick={()=>{
+          const normalized=normalizePosReferralCode(code);
+          if(normalized&&canApply&&!checking)dynamic.onApply(normalized,clientId,dynamicQuote);
+        }}>تطبيق خصم الحملة</Button>
+      </div>}
       {onApply && outcome?.state === 'eligible' && !appliedCode ? (
         <div className="space-y-2">
           <Button
@@ -188,7 +209,7 @@ export default function PosReferralPreview({
             className="w-full"
             onClick={() => {
               onRemove();
-              setOutcome(null);
+              setOutcome(null);setDynamicQuote(null);
               setCode('');
             }}
           >
