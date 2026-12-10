@@ -210,6 +210,29 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
       SET Status=N'ACTIVE',UsedInvID=NULL,UsedAt=NULL WHERE InventoryID=31;
     `);
   });
+  it.each(['legacy','extracted'] as const)('rejects dynamic quote stacking in the %s writer before allocating or writing an invoice',async(writer)=>{
+    const {executeLegacySaleCreateTransaction}=await import('@/apps/pos/internal/legacySaleCreateAdapter');
+    const {executeInRouteSaleCreateTransaction}=await import('@/lib/sales/legacyRouteSaleCreate');
+    const {computeInvoiceItemsTotals}=await import('@/lib/sales/service-line-totals');
+    const items=[{proId:39,empId:7,sPrice:200,qty:1,dis:100,disVal:200,bonus:0,notes:'fixture'}];
+    const input={tenantId:tenant,clientId:7,branchId:1,businessDayId:12,shiftMoveID:13,
+      invDate:'2026-12-07',userID:7,items,notes:'fixture',payCash:0,payVisa:0,
+      paymentAllocations:[],activeAllocations:[],isSplitPayment:false,headerPaymentMethodId:701,
+      splitCfg:{clearingMethodId:999} as Parameters<typeof executeInRouteSaleCreateTransaction>[1]['splitCfg'],
+      computed:computeInvoiceItemsTotals(items.map(i=>({sPrice:i.sPrice,qty:i.qty,bonus:i.bonus,discountPercent:i.dis,discountValue:i.disVal})),{}),
+      cutClubVoucherCode:voucher};
+    const execute=writer==='legacy'?executeInRouteSaleCreateTransaction:executeLegacySaleCreateTransaction;
+    const before=await snapshot();
+    for(const quote of [null,undefined,{}, {kind:'CREDIT_REDEMPTION',amountMinor:2000},
+      {kind:'VOUCHER_REDEMPTION',discountBps:2000}]){
+      const tx=new sql.Transaction(pool);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+      try{
+        await expect(execute(tx,{...input,dynamicReferralQuote:quote})).rejects.toThrow('CUT_CLUB_VOUCHER_DISCOUNT_CONFLICT');
+      }finally{await tx.rollback();}
+      expect(await snapshot()).toEqual(before);
+    }
+    expect(treasuryPoster).not.toHaveBeenCalled();
+  });
   it('read-only readiness report runs against the actual disposable schema and never exposes voucher codes',async()=>{
     const report=readFileSync('docs/cut-club/sql/staging-readiness-report.sql','utf8');
     const before=await snapshot();
