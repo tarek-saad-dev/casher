@@ -4,7 +4,7 @@ import {getPool,sql} from '@/lib/db';
 import {DraftError} from './programDraftContract';
 import {matchesDynamicReferralFinancialQuote} from './dynamicPosPreviewContract';
 import {parseProgramId} from './programLifecycle';
-import {assertRollbackReferralWriterTransaction,isDisposableDynamicAwardTransaction,assertDisposableDynamicCheckoutTransaction} from './programWriterRollbackGuard';
+import {assertRollbackReferralWriterTransaction,isDisposableDynamicAwardTransaction,assertDisposableDynamicCheckoutTransaction,disposableDynamicCheckoutEnabled} from './programWriterRollbackGuard';
 import {readReferralProgramSelection,type ReferralSelectionInput} from './programSelectionFixtureRepository';
 import {recordRollbackWriterReferralAllocation} from './programAllocationRepository';
 import {disposableReferralQuote} from './programSaleFixtureTransaction';
@@ -50,6 +50,7 @@ export async function finalizeRollbackWriterReferral(tx:Transaction,r:RollbackWr
 /** Read the real campaign before computing payments. Both writers re-evaluate
  * under the sale transaction before persisting anything. CI fixture only. */
 export async function readDisposableDynamicCheckoutPricing(input:ReferralSelectionInput,expected:unknown){
+ if(!disposableDynamicCheckoutEnabled())throw new DraftError('REFERRALS_DISABLED',503);
  const tx=new sql.Transaction(await getPool());
  await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
  try{
