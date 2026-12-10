@@ -2,7 +2,9 @@ import 'server-only';
 import type {Transaction} from 'mssql';
 import {sql} from '@/lib/db';
 import {ReferralCheckoutError} from './referralCheckoutPolicy';
+import {assertDisposableReferralTransaction} from './programAllocationFixtureGuard';
 const allowed=new WeakSet<Transaction>();
+const disposableAwards=new WeakSet<Transaction>();
 const denied=()=>new ReferralCheckoutError('REFERRALS_DISABLED','العرض الديناميكي للمعاينة فقط',503);
 async function checkIdentity(tx:Transaction){
  const e=process.env;
@@ -16,7 +18,28 @@ async function checkIdentity(tx:Transaction){
 }
 /** Only the existing rollback runner explicitly enrolls its transaction. */
 export async function enrollRollbackReferralWriterTransaction(tx:Transaction){await checkIdentity(tx);allowed.add(tx);}
-export async function assertRollbackReferralWriterTransaction(tx:Transaction){
+/** Deliberately limited to disposable CI; never authorizes shared staging or production. */
+export function disposableDynamicCheckoutEnabled(){
+ const e=process.env;
+ return e.CI==='true'&&e.REFERRAL_DISPOSABLE_DYNAMIC_CHECKOUT==='1'&&
+ e.REFERRAL_EPHEMERAL_SQL==='1'&&e.DECEMBER_EPHEMERAL_SQL==='1'&&e.CUT_CLUB_EPHEMERAL_SQL==='1'&&
+ e.CUT_CLUB_EPHEMERAL_HOST==='127.0.0.1'&&!e.DB_SERVER&&!e.CLOUD_DB_SERVER&&
+ (!e.LOCAL_DB_SERVER||e.LOCAL_DB_SERVER==='127.0.0.1')&&
+ e.POS_REFERRAL_CHECKOUT_ENABLED==='true'&&e.POS_REFERRAL_REVERSAL_ENABLED==='true'&&e.POS_SALE_IDEMPOTENCY_ENABLED==='true';
+}
+export async function assertDisposableDynamicCheckoutTransaction(tx:Transaction){
+ if(!disposableDynamicCheckoutEnabled())throw denied();
+ await assertDisposableReferralTransaction(tx);
+}
+export async function enrollDisposableDynamicAwardTransaction(tx:Transaction){
+ await assertDisposableDynamicCheckoutTransaction(tx);
+ disposableAwards.add(tx);
+}
+export function isDisposableDynamicAwardTransaction(tx:Transaction){return disposableAwards.has(tx);}
+export async function assertRollbackReferralWriterTransaction(tx:Transaction,allowDisposableVoucherAward=false){
+ if(allowDisposableVoucherAward&&disposableAwards.has(tx)){
+  await assertDisposableDynamicCheckoutTransaction(tx);return;
+ }
  if(!allowed.has(tx))throw denied();
  await checkIdentity(tx);
 }
