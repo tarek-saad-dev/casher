@@ -1,6 +1,8 @@
 import 'server-only';
 import {getPool,sql} from '@/lib/db';
 import {DraftError} from './programDraftContract';
+import {disposableDynamicCheckoutEnabled,assertDisposableDynamicCheckoutTransaction} from './programWriterRollbackGuard';
+import {disposableReferralQuote} from './programSaleFixtureTransaction';
 import {lifecycleManagementEnabled} from './programLifecycleRepository';
 import {readReferralProgramSelection,type ReferralSelectionInput} from './programSelectionFixtureRepository';
 export function dynamicPosPreviewEnabled(){
@@ -13,13 +15,15 @@ export async function readDynamicPosPreview(input:ReferralSelectionInput){
  await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
  try{
   const result=await readReferralProgramSelection(tx,input);
+  const checkout=disposableDynamicCheckoutEnabled()&&result.kind==='MATCH'&&result.reward.unit==='VOUCHER_BPS';
+  if(checkout)await assertDisposableDynamicCheckoutTransaction(tx);
   await tx.commit();
   // Expose no owner identifiers, reward balances, raw rule JSON or other
   // internal facts. The cashier is NOT authorized to collect this quote.
   const base={previewOnly:true as const,financiallyEnabled:false as const,checkoutAvailable:false as const};
   if(result.kind==='NO_MATCH')return {...base,kind:result.kind};
   if(result.kind==='BLOCKED')return {...base,kind:result.kind,reason:result.reason};
-  return {...base,kind:result.kind,programId:result.programId,version:result.version,lifecycleRevision:result.lifecycleRevision,
+  return {...base,...(checkout?{checkoutAvailable:true,disposableCheckout:true,quote:disposableReferralQuote(result)}:{}),kind:result.kind,programId:result.programId,version:result.version,lifecycleRevision:result.lifecycleRevision,
    friendDiscountBps:result.friendDiscountBps,subtotalMinor:Math.round(result.pricing.subTotal*100),
    discountMinor:Math.round(result.pricing.headerDiscountValue*100),payableMinor:Math.round(result.pricing.grandTotal*100)};
  }catch(e){await tx.rollback().catch(()=>null);throw e;}
