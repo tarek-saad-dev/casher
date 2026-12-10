@@ -3,7 +3,7 @@ import type {Transaction} from 'mssql';
 import {sql} from '@/lib/db';
 import {DraftError} from './programDraftContract';
 import {assertDisposableReferralTransaction} from './programAllocationFixtureGuard';
-import {assertRollbackReferralWriterTransaction} from './programWriterRollbackGuard';
+import {assertRollbackReferralWriterTransaction,disposableDynamicCoinsEnabled} from './programWriterRollbackGuard';
 import {parseProgramId} from './programLifecycle';
 const reject=(code:string):never=>{throw new DraftError(code,409);};
 const validId=(x:number)=>Number.isSafeInteger(x)&&x>0;
@@ -22,7 +22,7 @@ export async function postDisposableReferralCoins(tx:Transaction,input:CoinPosti
  return postReferralCoins(tx,input);
 }
 export async function postRollbackReferralCoins(tx:Transaction,input:CoinPosting){
- await assertRollbackReferralWriterTransaction(tx);
+ await assertRollbackReferralWriterTransaction(tx,disposableDynamicCoinsEnabled());
  return postReferralCoins(tx,input);
 }
 async function postReferralCoins(tx:Transaction,input:CoinPosting){
