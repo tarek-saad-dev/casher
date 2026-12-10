@@ -44,7 +44,7 @@ describe('staff-only read-only referral wallet service', () => {
   });
 
   it('does not disclose foreign-tenant or missing client vouchers', async () => {
-    mock.results = [[{ Ready: 1 }], []];
+    mock.results = [[{ Ready: 1, HasAllocationClaim:0 }], []];
     await expect(listTenantReferralRewardWallet(input)).rejects.toThrowError(
       expect.objectContaining({ status: 404 }),
     );
@@ -54,7 +54,7 @@ describe('staff-only read-only referral wallet service', () => {
 
   it('only returns tenant-owned, ACTIVE, unexpired vouchers with honored APPLIED/REVERSED source claim', async () => {
     mock.results = [
-      [{ Ready: 1 }], [{ ClientID: 90 }],
+      [{ Ready: 1, HasAllocationClaim:0 }], [{ ClientID: 90 }],
       [{ VoucherID: 50, DiscountPercent: 20,
         IssuedAtUtc: new Date('2026-10-01T00:00:00Z'), ExpiresAtUtc: null }],
     ];
@@ -70,9 +70,18 @@ describe('staff-only read-only referral wallet service', () => {
     expect(mock.calls[2]?.parameters).toMatchObject(input);
   });
 
+  it('excludes dynamic 20% vouchers after migration 036 and denies unknown schema evidence',async()=>{
+    mock.results=[[{Ready:1,HasAllocationClaim:1}],[{ClientID:90}],[]];
+    expect(await listTenantReferralRewardWallet(input)).toEqual([]);
+    expect(mock.calls[2]?.query).toContain('v.AllocationClaimID IS NULL');
+    mock.calls=[];mock.results=[[{Ready:1}]];
+    await expect(listTenantReferralRewardWallet(input)).rejects.toMatchObject({code:'REFERRAL_SCHEMA_UNAVAILABLE'});
+    expect(mock.calls).toHaveLength(1);
+  });
+
   it('rejects an invalid database reward or unsafe bigint for browser', async () => {
     mock.results = [
-      [{ Ready: 1 }], [{ ClientID: 90 }],
+      [{ Ready: 1, HasAllocationClaim:0 }], [{ ClientID: 90 }],
       [{ VoucherID: 9007199254740992, DiscountPercent: 20,
         IssuedAtUtc: new Date('2026-10-01T00:00:00Z'), ExpiresAtUtc: null }],
     ];
