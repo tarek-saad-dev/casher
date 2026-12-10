@@ -67,9 +67,15 @@ async function main(){
       INSERT dbo.TblSettingValues VALUES(N'SplitClearingMethodID',799),
         (N'SplitExpenseCatID',801),(N'SplitIncomeCatID',802);
       CREATE TABLE dbo.TblPaymentMethods(PaymentID INT PRIMARY KEY,TenantId UNIQUEIDENTIFIER NOT NULL,PaymentMethod NVARCHAR(50) NOT NULL);
-      CREATE TABLE dbo.Location(LegacyBranchId INT,TenantId UNIQUEIDENTIFIER,Status NVARCHAR(20));
-      INSERT dbo.Location VALUES(1,'413d433e-f36b-1410-8820-009ec495c7e1',N'active'),
+      CREATE TABLE dbo.Location(LegacyBranchId INT,TenantId UNIQUEIDENTIFIER,Status NVARCHAR(20),
+        LocationId UNIQUEIDENTIFIER NOT NULL DEFAULT NEWID(),BranchCode NVARCHAR(64) NOT NULL DEFAULT N'FIXTURE',
+        Timezone NVARCHAR(64) NOT NULL DEFAULT N'Africa/Cairo');
+      INSERT dbo.Location(LegacyBranchId,TenantId,Status) VALUES(1,'413d433e-f36b-1410-8820-009ec495c7e1',N'active'),
         (2,'413d433e-f36b-1410-8820-009ec495c7e1',N'active');
+      CREATE TABLE dbo.TblUser(UserID INT PRIMARY KEY,UserName NVARCHAR(100) NOT NULL,UserLevel NVARCHAR(30) NOT NULL,isDeleted BIT NOT NULL DEFAULT 0);
+      INSERT dbo.TblUser(UserID,UserName,UserLevel) VALUES(7,N'Fixture staff',N'user');
+      CREATE TABLE dbo.TenantMembership(MembershipId UNIQUEIDENTIFIER PRIMARY KEY,TenantId UNIQUEIDENTIFIER NOT NULL,LegacyUserId INT NOT NULL);
+      INSERT dbo.TenantMembership VALUES('77777777-7777-4777-8777-777777777777','413d433e-f36b-1410-8820-009ec495c7e1',7);
       CREATE TABLE dbo.TblCashMove(invID INT NOT NULL,invType NVARCHAR(30) NOT NULL);
       CREATE TABLE dbo.TblinvServPayment(invID INT NOT NULL,invType NVARCHAR(30) NOT NULL);
       INSERT dbo.TblPaymentMethods VALUES
