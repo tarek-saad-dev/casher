@@ -8,6 +8,7 @@ import {
   ArrowRightLeft, List, Smartphone,
 } from 'lucide-react';
 import PageHeader from '@/components/shared/PageHeader';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import PastDateIncomeModal  from '@/components/treasury/PastDateIncomeModal';
 import PastDateExpenseModal from '@/components/treasury/PastDateExpenseModal';
 import PastDateTransferModal from '@/components/treasury/PastDateTransferModal';
@@ -78,11 +79,12 @@ interface KpiCardProps {
   bgClass: string;
   borderClass: string;
   isCount?: boolean;
+  onClick?: () => void;
 }
 
-function KpiCard({ label, value, icon, colorClass, bgClass, borderClass, isCount }: KpiCardProps) {
+function KpiCard({ label, value, icon, colorClass, bgClass, borderClass, isCount, onClick }: KpiCardProps) {
   return (
-    <div className={`rounded-xl border p-4 ${bgClass} ${borderClass}`}>
+    <div className={`relative rounded-xl border p-4 ${bgClass} ${borderClass} ${onClick ? 'hover:border-success/60 focus-within:ring-2 focus-within:ring-success/50' : ''}`}>
       <div className="flex items-center gap-2 mb-2">
         <div className={`p-1.5 rounded-lg ${bgClass}`}>{icon}</div>
         <p className="text-xs text-muted-foreground">{label}</p>
@@ -90,6 +92,12 @@ function KpiCard({ label, value, icon, colorClass, bgClass, borderClass, isCount
       <p className={`text-lg font-bold ${colorClass}`}>
         {isCount ? value : (typeof value === 'number' ? fmt(value) : value)}
       </p>
+      {onClick && (
+        <>
+          <p className="mt-1 text-xs font-medium text-success">عرض تفاصيل الإيرادات ←</p>
+          <button type="button" className="absolute inset-0 w-full rounded-xl cursor-pointer focus-visible:outline-none" onClick={onClick} aria-label="عرض تفاصيل الإيرادات" aria-haspopup="dialog" />
+        </>
+      )}
     </div>
   );
 }
@@ -110,10 +118,15 @@ export default function TreasuryPeriodSummaryPage() {
   const [data, setData]       = useState<TreasuryPeriodSummaryResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError]     = useState<string | null>(null);
+  const [showIncomeBreakdown, setShowIncomeBreakdown] = useState(false);
+  const [appliedFilters, setAppliedFilters] = useState<string | null>(null);
+  const requestSequence = useRef(0);
 
   const [dateFrom, setDateFrom]   = useState(() => closingDate ?? monthStartISO());
   const [dateTo, setDateTo]       = useState(() => closingDate ?? todayISO());
   const [userId, setUserId]       = useState<string>('all');
+  const incomeDetailsCurrent = appliedFilters === JSON.stringify([dateFrom, dateTo, userId]);
+  useEffect(() => { if (!incomeDetailsCurrent) setShowIncomeBreakdown(false); }, [incomeDetailsCurrent]);
 
   const [sortKey, setSortKey]     = useState<SortKey>('date');
   const [sortAsc, setSortAsc]     = useState(true);
@@ -149,6 +162,8 @@ export default function TreasuryPeriodSummaryPage() {
   }, []);
 
   const load = useCallback(async (from: string, to: string, uid: string) => {
+    const sequence = ++requestSequence.current;
+    setShowIncomeBreakdown(false);
     setLoading(true);
     setError(null);
     try {
@@ -159,11 +174,14 @@ export default function TreasuryPeriodSummaryPage() {
         const err = await res.json();
         throw new Error(err.error || 'فشل التحميل');
       }
-      setData(await res.json());
+      const nextData: TreasuryPeriodSummaryResponse = await res.json();
+      if (sequence !== requestSequence.current) return;
+      setData(nextData);
+      setAppliedFilters(JSON.stringify([from, to, uid]));
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'حدث خطأ غير متوقع');
+      if (sequence === requestSequence.current) setError(e instanceof Error ? e.message : 'حدث خطأ غير متوقع');
     } finally {
-      setLoading(false);
+      if (sequence === requestSequence.current) setLoading(false);
     }
   }, []);
 
@@ -418,6 +436,7 @@ export default function TreasuryPeriodSummaryPage() {
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
               <KpiCard
                 label="إجمالي الإيرادات"
+                onClick={!loading && !error && incomeDetailsCurrent && data.summary.incomeBreakdown ? () => setShowIncomeBreakdown(true) : undefined}
                 value={data.summary.totalIncome}
                 icon={<TrendingUp className="h-4 w-4 text-success" />}
                 colorClass="text-success"
@@ -713,6 +732,52 @@ export default function TreasuryPeriodSummaryPage() {
         )}
 
       </div>
+
+      {data?.summary.incomeBreakdown && !loading && !error && incomeDetailsCurrent && (
+        <Dialog open={showIncomeBreakdown} onOpenChange={setShowIncomeBreakdown}>
+          <DialogContent dir="rtl" className="sm:max-w-2xl">
+            <DialogHeader className="pe-8">
+              <DialogTitle>تفاصيل إجمالي الإيرادات</DialogTitle>
+              <DialogDescription>كل مصدر باسمه ومبلغه، حسب الفلاتر المطبقة على ملخص الخزنة.</DialogDescription>
+            </DialogHeader>
+            <div className="rounded-xl bg-success-soft p-4">
+              <p className="text-xs text-muted-foreground">إجمالي الوارد</p>
+              <p className="text-xl font-bold text-success tabular-nums">{fmt(data.summary.totalIncome)}</p>
+            </div>
+            <div className="divide-y divide-border">
+              {data.summary.incomeBreakdown.length === 0 && (
+                <p className="py-4 text-center text-sm text-muted-foreground">لا توجد حركات واردة في الفترة المحددة.</p>
+              )}
+              {data.summary.incomeBreakdown.map(source => (
+                <details key={source.key} open className="py-3">
+                  <summary className="cursor-pointer rounded-sm text-sm focus-visible:outline focus-visible:outline-2">
+                    <span className="inline-flex w-[calc(100%-1.25rem)] flex-wrap items-baseline justify-between gap-2 align-top">
+                      <span className="font-semibold">{source.label}</span>
+                      <span className="font-bold tabular-nums">{fmt(source.amount)}</span>
+                    </span>
+                  </summary>
+                  <dl className="ms-3 mt-2 space-y-1 border-s border-border ps-3">
+                    {source.items.map(item => (
+                      <div key={item.key} className="flex flex-wrap items-baseline justify-between gap-2 py-1 text-xs">
+                        <dt className="text-muted-foreground">{item.label}</dt>
+                        <dd className="tabular-nums">{fmt(item.amount)}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </details>
+              ))}
+            </div>
+            <div className="flex flex-wrap justify-between gap-2 border-t border-border pt-3 font-semibold">
+              <span>مجموع التفاصيل</span>
+              <span className="tabular-nums">{fmt(data.summary.incomeBreakdown.reduce((sum, source) => sum + source.amount, 0))}</span>
+            </div>
+            {Math.round(data.summary.incomeBreakdown.reduce((sum, source) => sum + source.amount, 0) * 100) !== Math.round(data.summary.totalIncome * 100) && (
+              <p role="alert" className="text-sm text-destructive">يوجد فرق بين مجموع التفاصيل وإجمالي الخزنة، راجع البيانات.</p>
+            )}
+            <p className="text-xs text-muted-foreground leading-relaxed">توزع خصومات الفاتورة والتحصيل الجزئي على بنودها بنسبة قيمتها بعد خصم البند. الحركات الدفترية بلا قيد خزنة ليست جزءاً من إجمالي الوارد.</p>
+          </DialogContent>
+        </Dialog>
+      )}
 
       {/* ── Action Modals ──────────────────────────────────────────────── */}
       {activeModal === 'income' && (

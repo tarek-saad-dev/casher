@@ -1,6 +1,8 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import Link from 'next/link';
+import { isMysteryBoxType, ordinaryCatalogOptions } from './catalog-item-policy';
 import {
   Store, Plus, Search, Edit, Power, Trash2,
   Package, Star, Clock, Image as ImageIcon, Loader2, FolderTree, RefreshCw
@@ -343,6 +345,7 @@ export default function StorePage() {
   };
 
   const openEditModal = (item: ApiStoreItem) => {
+    if (isMysteryBoxType(item.itemType)) return;
     if (!readyRef.current || lock.current) return;
     setError('');
     setEditingItem(item);
@@ -370,6 +373,7 @@ export default function StorePage() {
   };
 
   const itemValid = bounded(formData.code, 50) && bounded(formData.nameAr, 200) && bounded(formData.nameEn, 200) &&
+    !isMysteryBoxType(formData.itemType) && !isMysteryBoxType(editingItem?.itemType) &&
     categories.some(cat => cat.categoryId === formData.categoryId) && Object.prototype.hasOwnProperty.call(itemTypeLabels, formData.itemType) &&
     decimal(formData.priceCoins) && nullable(formData.value, decimal) && nullable(formData.stockQuantity, integer) &&
     nullable(formData.expiresAfterDays, integer) && integer(formData.sortOrder) &&
@@ -396,6 +400,7 @@ export default function StorePage() {
   };
 
   const toggleActive = async (item: ApiStoreItem) => {
+    if (isMysteryBoxType(item.itemType)) return;
     if (!readyRef.current || lock.current || !confirm((item.isActive ? 'إلغاء تنشيط' : 'تنشيط') + ' المنتج «' + item.nameAr + '»؟')) return;
     if (!beginMutation()) return;
     try {
@@ -414,6 +419,7 @@ export default function StorePage() {
   };
 
   const handleDelete = async (item: ApiStoreItem) => {
+    if (isMysteryBoxType(item.itemType)) return;
     if (!readyRef.current || lock.current || !confirm('إلغاء تنشيط المنتج «' + item.nameAr + '»؟')) return;
     if (!beginMutation()) return;
     try {
@@ -438,6 +444,9 @@ export default function StorePage() {
         gradient="bg-brand-soft"
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <Link href="/admin/cut-club/mystery-boxes" className="inline-flex min-h-11 items-center gap-2 rounded-md border border-border px-3 text-sm text-foreground hover:bg-surface-muted">
+              <Package className="h-4 w-4" aria-hidden="true" /> إدارة صناديق الغموض
+            </Link>
             <Button variant="outline" disabled={loading || actionBusy || modalOpen || catModalOpen}
               onClick={() => { if (!lock.current) void fetchItems(); }} className="min-h-11">
               <RefreshCw className="w-4 h-4 ml-2" aria-hidden="true" /> تحديث المتجر
@@ -621,6 +630,11 @@ export default function StorePage() {
                   </div>
 
                   <div className="flex items-center gap-2 pt-2">
+                    {isMysteryBoxType(item.itemType) ? (
+                      <Link href="/admin/cut-club/mystery-boxes" className="inline-flex min-h-11 flex-1 items-center justify-center rounded-md border border-border px-3 text-sm text-warning hover:bg-warning-soft">
+                        إدارة الصندوق
+                      </Link>
+                    ) : <>
                     <Button
                       variant="ghost"
                       size="sm"
@@ -655,6 +669,7 @@ export default function StorePage() {
                     >
                       <Trash2 className="w-4 h-4" />
                     </Button>
+                    </>}
                   </div>
                 </div>
               </PremiumCard>
@@ -768,7 +783,7 @@ export default function StorePage() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent className="bg-surface-muted border-border">
-                    {Object.entries(itemTypeLabels).map(([key, label]) => (
+                    {ordinaryCatalogOptions(itemTypeLabels).map(([key, label]) => (
                       <SelectItem key={key} value={key}>{label}</SelectItem>
                     ))}
                   </SelectContent>

@@ -6,6 +6,8 @@ on:
     types: [opened, synchronize, reopened]
     paths:
       - 'scripts/cut-club/ci/inspect-member-staging-schema.cjs'
+      - 'scripts/cut-club/ci/inspect-catalog-ownership.cjs'
+      - 'scripts/cut-club/ci/inspect-mystery-box-ownership.cjs'
       - 'src/app/api/loyalty/__tests__/reportingSharedStaging.test.ts'
       - 'src/app/api/loyalty/ledger/route.ts'
       - 'src/app/api/loyalty/stats/route.ts'
@@ -21,7 +23,10 @@ jobs:
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository &&
       (github.event.pull_request.head.ref == 'feat/cut-club-verified-wallet-read-20261119' ||
-       github.event.pull_request.head.ref == 'fix/547-loyalty-read-isolation')
+       github.event.pull_request.head.ref == 'fix/547-loyalty-read-isolation' ||
+       github.event.pull_request.head.ref == 'fix/567-store-catalog-ownership' ||
+       github.event.pull_request.head.ref == 'fix/588-mystery-box-ownership' ||
+       github.event.pull_request.head.ref == 'verify/582-reports-admin-ux')
     runs-on: ubuntu-latest
     environment: drvo-staging
     timeout-minutes: 15
@@ -90,8 +95,18 @@ jobs:
         if: github.event.pull_request.head.ref == 'feat/cut-club-verified-wallet-read-20261119'
         run: node scripts/cut-club/ci/inspect-member-staging-schema.cjs
       - name: Verify actual reporting schema and bootstrap owner (READ ONLY)
-        if: github.event.pull_request.head.ref == 'fix/547-loyalty-read-isolation'
+        if: github.event.pull_request.head.ref == 'fix/547-loyalty-read-isolation' || github.event.pull_request.head.ref == 'verify/582-reports-admin-ux'
         run: npx vitest run src/app/api/loyalty/__tests__/reportingSharedStaging.test.ts
+      - name: Audit catalog ownership and reference metadata (READ ONLY)
+        if: github.event.pull_request.head.ref == 'fix/567-store-catalog-ownership' || github.event.pull_request.head.ref == 'verify/582-reports-admin-ux'
+        run: |
+          node --check scripts/cut-club/ci/inspect-catalog-ownership.cjs
+          node scripts/cut-club/ci/inspect-catalog-ownership.cjs
+      - name: Audit mystery box ownership and reference metadata (READ ONLY)
+        if: github.event.pull_request.head.ref == 'fix/588-mystery-box-ownership' || github.event.pull_request.head.ref == 'verify/582-reports-admin-ux'
+        run: |
+          node --check scripts/cut-club/ci/inspect-mystery-box-ownership.cjs
+          node scripts/cut-club/ci/inspect-mystery-box-ownership.cjs
       - name: Close staging tunnel
         if: always()
         shell: bash

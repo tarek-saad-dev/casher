@@ -186,6 +186,7 @@ export interface PeriodDayRow {
 
 export interface PeriodSummary {
   totalIncome: number;
+  incomeBreakdown?: import('@/lib/treasury/incomeBreakdown').TreasuryIncomeBreakdown;
   totalExpense: number;
   netTotal: number;
   totalByPaymentMethod: Record<string, number>;

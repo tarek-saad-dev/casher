@@ -10,7 +10,7 @@ on:
       - 'src/app/api/loyalty/ledger/route.ts'
       - 'src/app/api/loyalty/stats/route.ts'
       - 'src/app/api/loyalty/__tests__/reportingRealSql.test.ts'
-      - 'src/app/api/admin/store/stats/route.ts'
+      - 'src/app/api/admin/store/**'
       - 'src/lib/store/store.service.ts'
       - 'scripts/cut-club/ci/seed-member-ephemeral-sql.cjs'
       - 'scripts/cut-club/sql/member-wallet-staging-schema.sql'
@@ -65,3 +65,12 @@ jobs:
         run: npx vitest run src/lib/__tests__/cutClubMemberRealSql.test.ts
       - name: Verify reporting isolation across synthetic tenants with real SQL
         run: npx vitest run src/app/api/loyalty/__tests__/reportingRealSql.test.ts
+
+      - name: Add synthetic scoped catalog fixture after global-only reporting tests
+        run: node scripts/cut-club/ci/seed-member-ephemeral-sql.cjs --catalog-phase
+      - name: Exercise catalog page and tenant authorization (mocked)
+        run: npx vitest run src/app/api/admin/store/__tests__/catalogAccess.test.ts
+      - name: Exercise catalog read/write ownership on disposable SQL (auth mocked only)
+        run: npx vitest run src/app/api/admin/store/__tests__/catalogRealSql.test.ts
+      - name: Exercise mystery box handler transactions on disposable SQL
+        run: npx vitest run src/app/api/admin/store/mystery-boxes/__tests__/realSql.test.ts
