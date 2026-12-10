@@ -1,5 +1,5 @@
 import 'server-only';
-import {disposableDynamicCheckoutEnabled,enrollDisposableDynamicAwardTransaction} from '@/lib/referrals/programWriterRollbackGuard';
+import {disposableDynamicCheckoutEnabled,enrollDisposableDynamicAwardTransaction,enrollDisposableDynamicVoucherTransaction} from '@/lib/referrals/programWriterRollbackGuard';
 import {ReferralCheckoutError} from '@/lib/referrals/referralCheckoutPolicy';
 import {InvoiceAllocatorBusyError,retrySqlDeadlock} from '@/lib/sales/sqlDeadlockRetry';
 import { stageVoucherOnNewSale, assertVoucherZeroCollection, assertVoucherInvoiceHasNoCollection, requireCutClubZeroPayment, assertNoCutClubInternalPayment } from '@/lib/cut-club/stagingInvoiceClaim';
@@ -432,9 +432,10 @@ async function createSaleAttempt(input: LegacyRouteSaleCreateInput,markCommitSta
       return reservation.result;
     }
     if(hasUnsupportedDynamicQuote(txInput)&&disposableDynamicCheckoutEnabled()){
-      if(!reservation||!txInput.referralCode||txInput.referralVoucherId!=null)
+      if(!reservation||(txInput.referralCode==null)===(txInput.referralVoucherId==null))
         throw new ReferralCheckoutError('REFERRALS_DISABLED','العرض الديناميكي غير متاح',503);
-      await enrollDisposableDynamicAwardTransaction(transaction);
+      if(txInput.referralVoucherId!=null)await enrollDisposableDynamicVoucherTransaction(transaction);
+      else await enrollDisposableDynamicAwardTransaction(transaction);
     }
     const { invID, invType, targetRecalcScopes } = await executeInRouteSaleCreateTransaction(
       transaction,
