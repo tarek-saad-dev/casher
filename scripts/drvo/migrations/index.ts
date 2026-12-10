@@ -34,6 +34,8 @@ import { referralProgramVoucherMigration } from './036-referral-program-vouchers
 import { referralProgramAllocationMigration } from './035-referral-program-allocation';
 import { referralProgramLifecycleMigration } from './034-referral-program-lifecycle';
 import { referralProgramDraftsMigration } from './033-referral-program-drafts';
+import { partnersOverridesMigration } from './030-partners-overrides';
+import { cutClubMemberModerationMigration } from './032-cut-club-member-moderation';
 import { posSaleInvoiceHistoryMigration } from './031-pos-sale-invoice-history';
 import { drvoModuleRequiredMigrationsFromManifest } from '../../../src/platform/drvo/moduleManifest';
 
@@ -68,7 +70,9 @@ export const DRVO_MIGRATIONS: DrvoMigrationDefinition[] = [
   cutOfferCampaignMigration,
   cutEducationCatalogMigration,
   cutOfferOperationsMigration,
+  partnersOverridesMigration,
   posSaleInvoiceHistoryMigration,
+  cutClubMemberModerationMigration,
   referralProgramDraftsMigration,
   referralProgramLifecycleMigration,
   referralProgramAllocationMigration,
@@ -110,15 +114,12 @@ export function assertDrvoMigrationManifestValid(): void {
       }
     }
   }
-  // Integrated candidate #515 reserves 030 (partner overrides) and 032 (moderation).
-  // Do not reuse these identities on the narrower referral branch.
-  const reservedMigrationIds = new Set([30, 32]);
+  // Both formerly reserved identities are present in the unified registry.
   let expected = 1;
   for (let i = 0; i < DRVO_MIGRATIONS.length; i++) {
     const actual = DRVO_MIGRATIONS[i]!.migrationId;
-    while (expected < actual && reservedMigrationIds.has(expected)) expected++;
     if (actual !== expected) {
-      throw new Error(`DRVO migration ids must be contiguous except reserved IDs 30 and 32 (gap at index ${i})`);
+      throw new Error(`DRVO migration ids must be contiguous (gap at index ${i})`);
     }
     expected++;
   }
