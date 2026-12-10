@@ -1,0 +1,52 @@
+name: CUT CLUB QA financial delta and build
+on:
+  push:
+    branches: ['qa/cut-club-unified-isolated-20261210']
+    paths:
+      - '.github/workflows/qa-cut-club-financial-final.yml'
+permissions:
+  contents: read
+concurrency:
+  group: qa-cut-club-financial-final
+  cancel-in-progress: false
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      INCLUDE_DB_INTEGRATION_TESTS: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Refuse external database configuration
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          for file in .env .env.local .env.test .env.test.local .env.production .env.production.local; do
+            test ! -e "$file"
+          done
+          for name in DB_SERVER DB_PASSWORD CLOUD_DB_SERVER CLOUD_DB_PASSWORD LOCAL_DB_SERVER LOCAL_DB_PASSWORD DRVO_STAGING_DB_PASSWORD CUT_CLUB_EPHEMERAL_SQL CUT_CLUB_REWARD_EPHEMERAL_SQL DECEMBER_EPHEMERAL_SQL; do
+            test -z "${!name:-}"
+          done
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - run: npm ci --no-audit --no-fund
+      - name: Affected offline regression suites
+        run: >-
+          npx --no-install vitest run
+          src/lib/__tests__/programUnifiedRewardsRead.test.ts
+          src/lib/__tests__/cutClubMemberDynamicRewards.test.ts
+          src/lib/__tests__/cutClubRewardCatalog.test.ts
+          src/lib/__tests__/cutClubStagingRewardSettlement.test.ts
+          src/lib/__tests__/cutClubStagingRewardPurchaseRoute.test.ts
+          src/lib/__tests__/cutClubStagingRewardIntentRoute.test.ts
+          src/lib/__tests__/cutClubStagingRewardHistoryRoute.test.ts
+          src/lib/__tests__/cutClubStagingRewardVoucherRoute.test.ts
+          src/lib/__tests__/cutClubStagingCashierIntegration.test.ts
+          src/lib/__tests__/cutClubStagingAtomicInvoice.test.ts
+      - name: Production build
+        run: npm run build

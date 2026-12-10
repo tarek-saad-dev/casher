@@ -1,6 +1,10 @@
 name: CUT CLUB Purchase to Invoice Lifecycle — Disposable
 
 on:
+  push:
+    branches: ['qa/cut-club-unified-isolated-20261210']
+    paths:
+      - '.github/workflows/cut-club-purchase-claim-lifecycle.yml'
   pull_request:
     branches: [main]
     paths:

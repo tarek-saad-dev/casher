@@ -1,5 +1,9 @@
 name: December Exam Disposable SQL
 on:
+  push:
+    branches: ['qa/cut-club-unified-isolated-20261210']
+    paths:
+      - '.github/workflows/december-exam-real-sql.yml'
   pull_request:
     branches: [main]
     paths:
