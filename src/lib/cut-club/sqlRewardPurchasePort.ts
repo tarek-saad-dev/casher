@@ -63,6 +63,7 @@ export function createSqlRewardPurchasePort(pool: ConnectionPool): RewardPurchas
             const r = await new sql.Request(transaction)
               .input("itemId", sql.Int, itemId)
               .input("salonId", sql.Int, owner.salonId)
+              .input("tenantId", sql.UniqueIdentifier, owner.tenantId)
               .query(`
                 SELECT TOP (1) si.ItemID, si.PriceCoins, si.IsActive,
                        si.ItemType, si.ServiceID,
@@ -71,7 +72,18 @@ export function createSqlRewardPurchasePort(pool: ConnectionPool): RewardPurchas
                 FROM dbo.TblLoyaltyStoreItem AS si WITH (UPDLOCK, HOLDLOCK)
                 LEFT JOIN dbo.TblLoyaltyTier AS requiredTier
                   ON requiredTier.TierID = si.MinTierID AND requiredTier.IsActive = 1
-                WHERE si.ItemID=@itemId AND (si.SalonID=@salonId OR si.SalonID IS NULL) AND si.IsActive=1;
+                WHERE si.ItemID=@itemId AND (si.SalonID=@salonId OR si.SalonID IS NULL) AND si.IsActive=1
+                  AND si.ItemType=N'FREE_SERVICE' AND si.ServiceID>0
+                  AND (si.MinTierID IS NULL OR requiredTier.TierID IS NOT NULL)
+                  AND EXISTS (
+                    SELECT 1 FROM dbo.TblPro p WITH (HOLDLOCK)
+                    WHERE p.ProID=si.ServiceID AND p.TenantId=@tenantId AND p.isDeleted=0
+                  )
+                  AND EXISTS (
+                    SELECT 1 FROM dbo.TblLoyaltyStoreCategory c WITH (HOLDLOCK)
+                    WHERE c.CategoryID=si.CategoryID AND c.IsActive=1
+                      AND (c.SalonID IS NULL OR c.SalonID=@salonId)
+                  );
               `);
             if (r.recordset.length !== 1) return null;
             const row = r.recordset[0];
@@ -90,13 +102,16 @@ export function createSqlRewardPurchasePort(pool: ConnectionPool): RewardPurchas
           async lockMemberBalance(owner): Promise<MemberBalanceForPurchase | null> {
             const r = await new sql.Request(transaction)
               .input("clientId", sql.Int, owner.customerId)
+              .input("tenantId", sql.UniqueIdentifier, owner.tenantId)
               .query(`
                 SELECT TOP (2) cl.ClientLoyaltyID, cl.PointsBalance,
                        tier.SortOrder AS TierRank
                 FROM dbo.TblClientLoyalty AS cl WITH (UPDLOCK, HOLDLOCK)
                 JOIN dbo.TblLoyaltyTier AS tier
                   ON tier.TierID = cl.TierID AND tier.IsActive=1
-                WHERE cl.ClientID=@clientId AND cl.IsActive=1;
+                WHERE cl.ClientID=@clientId AND cl.IsActive=1
+                  AND EXISTS (SELECT 1 FROM dbo.TblClient c WITH (HOLDLOCK)
+                    WHERE c.ClientID=cl.ClientID AND c.TenantId=@tenantId);
               `);
             if (r.recordset.length !== 1) return null;
             const row = r.recordset[0];
@@ -124,6 +139,7 @@ export function createSqlRewardPurchasePort(pool: ConnectionPool): RewardPurchas
             const r = await new sql.Request(transaction)
               .input("clientId", sql.Int, owner.customerId)
               .input("loyaltyId", sql.Int, loyaltyId)
+              .input("tenantId", sql.UniqueIdentifier, owner.tenantId)
               .input("priceCoins", sql.Decimal(18, 2), amount)
               .query(`
                 UPDATE dbo.TblClientLoyalty
@@ -133,7 +149,9 @@ export function createSqlRewardPurchasePort(pool: ConnectionPool): RewardPurchas
                 OUTPUT DELETED.PointsBalance AS BeforeBalance,
                        INSERTED.PointsBalance AS AfterBalance
                 WHERE ClientID=@clientId AND ClientLoyaltyID=@loyaltyId
-                  AND IsActive=1 AND PointsBalance>=@priceCoins;
+                  AND IsActive=1 AND PointsBalance>=@priceCoins
+                  AND EXISTS (SELECT 1 FROM dbo.TblClient c WITH (HOLDLOCK)
+                    WHERE c.ClientID=@clientId AND c.TenantId=@tenantId);
               `);
             if (r.recordset.length !== 1) return null;
             return { before: r.recordset[0].BeforeBalance, after: r.recordset[0].AfterBalance };

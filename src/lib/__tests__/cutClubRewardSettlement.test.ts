@@ -29,6 +29,8 @@ class FakeAtomicStore implements RewardPurchasePort {
   state: MemoryState = initial();
   attempts = 0;
   failLedger = false;
+  failVoucher = false;
+  failCommand = false;
   rewardItemType = "FREE_SERVICE";
   rewardServiceId: number | null = 9;
   private tail: Promise<unknown> = Promise.resolve();
@@ -72,12 +74,12 @@ class FakeAtomicStore implements RewardPurchasePort {
           return true;
         },
         async createOwnedVoucher(owner, input) {
-          if (!ownerMatches(owner) || !input.voucherCode.startsWith("CUT-")) return null;
+          if (thisFake.failVoucher || !ownerMatches(owner) || !input.voucherCode.startsWith("CUT-")) return null;
           pending.vouchers = [...pending.vouchers, input.voucherCode];
           return pending.nextInventory++;
         },
         async recordCommand(owner, key, receipt: PurchaseReceipt) {
-          if (!ownerMatches(owner) || pending.commands.has(key)) return false;
+          if (thisFake.failCommand || !ownerMatches(owner) || pending.commands.has(key)) return false;
           pending.commands.set(key, { itemId: receipt.itemId, receipt });
           return true;
         },
@@ -202,6 +204,52 @@ describe("CUT CLUB atomic idempotent reward purchase settlement", () => {
     expect(fake.state.ledger).toHaveLength(1);
   });
 
+  it("rolls back every pending mutation when voucher or durable command recording fails", async () => {
+    for (const failure of ["failVoucher", "failCommand"] as const) {
+      const fake = new FakeAtomicStore();
+      fake[failure] = true;
+      expect(await runRewardPurchase(request(fake))).toEqual({ ok: false, reason: "unavailable" });
+      expect(fake.state).toEqual(initial());
+      fake[failure] = false;
+      expect((await runRewardPurchase(request(fake))).ok).toBe(true);
+      expect(fake.state.ledger).toEqual([-200]);
+      expect(fake.state.vouchers).toHaveLength(1);
+      expect(fake.state.commands.size).toBe(1);
+    }
+  });
+
+  it("serializes distinct keys against one remaining stock item", async () => {
+    const fake = new FakeAtomicStore();
+    const outcomes = await Promise.all([
+      runRewardPurchase(request(fake)),
+      runRewardPurchase(request(fake, { idempotencyKey: "SECOND_REQUEST_KEY_XYZ_02" })),
+    ]);
+    expect(outcomes.filter(r => r.ok)).toHaveLength(1);
+    expect(outcomes.filter(r => !r.ok)).toEqual([{ ok: false, reason: "out_of_stock" }]);
+    expect(fake.state.coins).toBe(800);
+    expect(fake.state.stock).toBe(0);
+    expect(fake.state.ledger).toEqual([-200]);
+    expect(fake.state.vouchers).toHaveLength(1);
+    expect(fake.state.commands.size).toBe(1);
+  });
+
+  it("serializes distinct keys against the remaining Coins balance", async () => {
+    const fake = new FakeAtomicStore();
+    fake.state.coins = 200;
+    fake.state.stock = 2;
+    const outcomes = await Promise.all([
+      runRewardPurchase(request(fake)),
+      runRewardPurchase(request(fake, { idempotencyKey: "SECOND_REQUEST_KEY_XYZ_03" })),
+    ]);
+    expect(outcomes.filter(r => r.ok)).toHaveLength(1);
+    expect(outcomes.filter(r => !r.ok)).toEqual([{ ok: false, reason: "insufficient_coins" }]);
+    expect(fake.state.coins).toBe(0);
+    expect(fake.state.stock).toBe(1);
+    expect(fake.state.ledger).toEqual([-200]);
+    expect(fake.state.vouchers).toHaveLength(1);
+    expect(fake.state.commands.size).toBe(1);
+  });
+
   it("enforces schema and SQL transaction contract without executing production SQL", () => {
     const source = readFileSync(resolve(process.cwd(), "src/lib/cut-club/sqlRewardPurchasePort.ts"), "utf8");
     const schema = readFileSync(resolve(process.cwd(), "db/drvo-migrations/027-cut-club-reward-command/schema.sql"), "utf8");
@@ -210,6 +258,11 @@ describe("CUT CLUB atomic idempotent reward purchase settlement", () => {
     expect(source).toContain("WHERE ClientID=@clientId");
     expect(source).toContain("PointsBalance>=@priceCoins");
     expect(source).toContain("StockQuantity > 0");
+    expect(source).toContain("p.ProID=si.ServiceID AND p.TenantId=@tenantId AND p.isDeleted=0");
+    expect(source).toContain("si.MinTierID IS NULL OR requiredTier.TierID IS NOT NULL");
+    expect(source).toContain("c.CategoryID=si.CategoryID AND c.IsActive=1");
+    expect(source).toContain("c.ClientID=cl.ClientID AND c.TenantId=@tenantId");
+    expect(source).toContain("c.ClientID=@clientId AND c.TenantId=@tenantId");
     expect(source).toContain("INSERT INTO dbo.CutClubRewardCommand");
     expect(source).not.toContain("getPool");
     expect(schema).toContain("DB_NAME() NOT IN (N'last132_agent', N'last132')");
