@@ -170,7 +170,7 @@ export default function PosReferralPreview({
       {validationError ? <p role="alert" className="text-xs text-destructive">{validationError}</p> : null}
       {outcome ? <PreviewMessage outcome={outcome} applied={Boolean(appliedCode)} /> : null}
       {dynamic&&dynamicQuote&&<div className="space-y-2" data-testid="dynamic-referral-result">
-        <p role="status" className="text-sm">خصم الحملة {dynamicQuote.friendDiscountBps/100}% — المستحق {dynamicQuote.grandTotalMinor/100} ج.م — مكافأة الإحالة {dynamicQuote.awardUnits/100}%</p>
+        <p role="status" className="text-sm">خصم الحملة {dynamicQuote.friendDiscountBps/100}% — المستحق {dynamicQuote.grandTotalMinor/100} ج.م — مكافأة الإحالة {dynamicQuote.unit==='COINS'?dynamicQuote.awardUnits+' CC':dynamicQuote.unit==='CREDIT_MINOR'?dynamicQuote.awardUnits/100+' ج.م':dynamicQuote.awardUnits/100+'%'}</p>
         <Button type="button" className="w-full" disabled={!canApply||checking} data-testid="dynamic-referral-apply" onClick={()=>{
           const normalized=normalizePosReferralCode(code);
           if(normalized&&canApply&&!checking)dynamic.onApply(normalized,clientId,dynamicQuote);
