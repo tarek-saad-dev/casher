@@ -2,6 +2,7 @@ import 'server-only';
 import type {Transaction} from 'mssql';
 import {sql} from '@/lib/db';
 import {DraftError} from './programDraftContract';
+import {matchesDynamicReferralFinancialQuote} from './dynamicPosPreviewContract';
 import {parseProgramId} from './programLifecycle';
 import {assertRollbackReferralWriterTransaction} from './programWriterRollbackGuard';
 import {readReferralProgramSelection,type ReferralSelectionInput} from './programSelectionFixtureRepository';
@@ -15,8 +16,7 @@ export async function prepareRollbackWriterReferral(tx:Transaction,input:Referra
  const selected=await readReferralProgramSelection(tx,{...input,tenantId});
  if(selected.kind!=='MATCH')throw new DraftError(selected.kind==='BLOCKED'?selected.reason??'DYNAMIC_PROGRAM_BLOCKED':'DYNAMIC_PROGRAM_UNAVAILABLE',409);
  const quote=disposableReferralQuote(selected);
- if(!expected||typeof expected!=='object'||Object.keys(expected).length!==Object.keys(quote).length||
- Object.keys(quote).some(k=>quote[k as keyof typeof quote]!==(expected as Record<string,unknown>)[k]))fail('DYNAMIC_QUOTE_CHANGED');
+ if(!matchesDynamicReferralFinancialQuote(quote,expected))fail('DYNAMIC_QUOTE_CHANGED');
  if(!['VOUCHER_BPS','CREDIT_MINOR','COINS'].includes(quote.unit))fail('ALLOCATION_UNSUPPORTED_SCOPE');
  const r=await new sql.Request(tx).input('tenant',sql.UniqueIdentifier,tenantId).input('client',sql.Int,input.clientId)
   .input('code',sql.NVarChar(32),input.code.trim().toUpperCase()).query(`
