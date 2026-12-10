@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
+import { useCutClubVoucherPreview } from '@/hooks/useCutClubVoucherPreview';
 import {acquirePendingSaleRequestId,clearPendingSaleRequestId,hasUnresolvedSaleRequest} from '@/lib/sales/clientSaleRequestId';
 const POS_SALE_IDEMPOTENCY_UI_ENABLED=process.env.NEXT_PUBLIC_POS_SALE_IDEMPOTENCY_ENABLED==='true';
 const POS_REFERRALS_UI_ENABLED=POS_SALE_IDEMPOTENCY_UI_ENABLED&&process.env.NEXT_PUBLIC_POS_REFERRAL_CHECKOUT_ENABLED==='true';
@@ -109,7 +110,7 @@ export default function PosPage() {
 
   // ───────────────── Sale state ─────────────────
   const {
-    state, totals,
+    state:baseState, totals:baseTotals,
     setCustomer: setCustomerBase, setBarber, addItem, addItems, removeItem, removeItems, updateItem,
     setDiscountPercent, setDiscountValue,
     applyDiscountToLargestLine,
@@ -182,9 +183,43 @@ export default function PosPage() {
   const [decemberNewCustomer,setDecemberNewCustomer]=useState<{code:string;name:string;phone:string}|null>(null);
   const [decemberBusy,setDecemberBusy] = useState(false);
   const [decemberError,setDecemberError]=useState<{key:string;message:string}|null>(null);
-  const decemberKey = JSON.stringify([state.customer?.ClientID,viewBranch,revision,editingSaleId,state.items.map(i=>[i.ProID,i.EmpID,i.SPrice,i.Qty,i.Dis,i.DisVal,!!i.packageMeta])]);
+  const decemberKey = JSON.stringify([baseState.customer?.ClientID,viewBranch,revision,editingSaleId,baseState.items.map(i=>[i.ProID,i.EmpID,i.SPrice,i.Qty,i.Dis,i.DisVal,!!i.packageMeta])]);
   const [permanentReferral,setPermanentReferral]=useState<({key:string;percent:50;code:string}|{key:string;percent:20;voucherId:number})|null>(null);
-  const referralCanApply=POS_REFERRALS_UI_ENABLED&&!permanentReferral&&!decemberQuote&&!decemberProposal&&!decemberBusy&&!decemberMember&&!saving&&editingSaleId===null&&!!state.customer&&state.items.length>0&&state.discountPercent===0&&state.discountValue===0&&state.items.every(i=>!i.packageMeta&&i.SPrice>0&&i.Qty>0&&i.Dis===0&&i.DisVal===0);
+  const [cutClubStagingEnabled,setCutClubStagingEnabled]=useState(false);
+  const [cutClubVoucherCode,setCutClubVoucherCode]=useState('');
+  const cutClubKey=JSON.stringify([decemberKey,cutClubVoucherCode,baseState.discountPercent,baseState.discountValue,baseState.items.map(i=>i.id),baseState.shiftMoveId]);
+  const baseLine=baseState.items[0];
+  const cutClubCanPreview=cutClubStagingEnabled&&editingSaleId===null&&!!baseState.customer&&
+    /^[A-Z0-9-]{6,100}$/.test(cutClubVoucherCode)&&baseState.items.length===1&&
+    !!baseLine&&!baseLine.packageMeta&&baseLine.Qty===1&&baseLine.SPrice>0&&baseLine.Dis===0&&baseLine.DisVal===0&&
+    baseState.discountPercent===0&&baseState.discountValue===0&&!permanentReferral&&!decemberQuote&&!decemberProposal&&!decemberMember&&!decemberBusy;
+  const {quote:cutClubQuote,busy:cutClubBusy,error:cutClubError,preview:requestCutClubPreview,cancel:cancelCutClubPreview}=useCutClubVoucherPreview({
+    key:cutClubKey,eligible:cutClubCanPreview,clientId:baseState.customer?.ClientID,
+    code:cutClubVoucherCode,serviceId:baseLine?.ProID,originalPrice:baseLine?.SPrice,
+  });
+  const cutClubApplied=!!(cutClubCanPreview&&cutClubQuote&&cutClubQuote.key===cutClubKey&&
+    cutClubQuote.serviceId===baseLine?.ProID&&cutClubQuote.originalPrice===baseLine?.SPrice);
+  const state=useMemo(()=>cutClubApplied?{...baseState,items:baseState.items.map(i=>({...i,Dis:100,DisVal:i.SPrice,SPriceAfterDis:0})),paymentAllocations:[]}:baseState,[baseState,cutClubApplied]);
+  const totals=useMemo(()=>cutClubApplied?{...baseTotals,lineDiscountValue:baseTotals.subTotal,discountValue:baseTotals.subTotal,grandTotal:0}:baseTotals,[baseTotals,cutClubApplied]);
+  const previewCutClub=async()=>{
+    if(!cutClubCanPreview||cutClubBusy||saveLockRef.current)return;
+    setSaveError('');
+    // Keep the original payment selection/allocations untouched. The applied
+    // voucher projects an empty payment list and hides collection controls;
+    // cancelling it restores the original paid or split checkout.
+    await requestCutClubPreview();
+  };
+  useEffect(()=>{
+    let alive=true;
+    setCutClubStagingEnabled(false);setCutClubVoucherCode('');
+    if(!POS_SALE_IDEMPOTENCY_UI_ENABLED)return;
+    void fetch('/api/pos/cut-club/staging-mode',{credentials:'same-origin',cache:'no-store'})
+      .then(r=>r.ok?r.json():null).then(d=>{if(alive)setCutClubStagingEnabled(d?.enabled===true);})
+      .catch(()=>{if(alive)setCutClubStagingEnabled(false);});
+    return ()=>{alive=false;};
+  },[viewBranch?.branchId,revision]);
+  useEffect(()=>{setCutClubVoucherCode('');cancelCutClubPreview();},[state.customer?.ClientID,editingSaleId,cancelCutClubPreview]);
+  const referralCanApply=POS_REFERRALS_UI_ENABLED&&!cutClubVoucherCode&&!permanentReferral&&!decemberQuote&&!decemberProposal&&!decemberBusy&&!decemberMember&&!saving&&editingSaleId===null&&!!state.customer&&state.items.length>0&&state.discountPercent===0&&state.discountValue===0&&state.items.every(i=>!i.packageMeta&&i.SPrice>0&&i.Qty>0&&i.Dis===0&&i.DisVal===0);
   const referralStale=!!permanentReferral&&(permanentReferral.key!==decemberKey||state.discountPercent!==permanentReferral.percent||Math.round(totals.headerDiscountValue*100)!==Math.round(totals.subTotal*permanentReferral.percent)||!!decemberQuote||!!decemberProposal);
   const clearPermanentReferral=()=>{if(saveLockRef.current)return;setPermanentReferral(null);setDiscountPercent(0);setSaveError('');};
   const decemberKeyRef=useRef(decemberKey);
@@ -193,12 +228,12 @@ export default function PosPage() {
   decemberHeaderRef.current=[state.discountPercent,state.discountValue];
   const clearDecember=()=>{setDecemberError(null);setDecemberProposal(null);if(decemberQuote){setDecemberQuote(null);setDiscountPercent(0);}setSaveError('');};
   const confirmDecember=()=>{
-    if(permanentReferral||!decemberProposal||decemberProposal.key!==decemberKey||decemberBusy||saving||editingSaleId!==null||state.discountPercent!==0||state.discountValue!==0)return;
+    if(cutClubVoucherCode||permanentReferral||!decemberProposal||decemberProposal.key!==decemberKey||decemberBusy||saving||editingSaleId!==null||state.discountPercent!==0||state.discountValue!==0)return;
     setDecemberQuote(decemberProposal);setDecemberProposal(null);setDiscountPercent(decemberProposal.percent);setSaveError('');
     if(decemberProposal.payableMinor===0){setSplitPaymentActive(false);setPaymentAllocations(paymentMethods.map(m=>({paymentMethodId:m.ID,amount:0})));}
   };
   const applyDecember=async()=>{
-    if(permanentReferral||decemberBusy||editingSaleId!==null||!state.customer||!state.items.length||state.items.some(i=>i.packageMeta)||
+    if(cutClubVoucherCode||permanentReferral||decemberBusy||editingSaleId!==null||!state.customer||!state.items.length||state.items.some(i=>i.packageMeta)||
        state.discountPercent!==0||state.discountValue!==0)return;
     setDecemberBusy(true);setDecemberProposal(null);setDecemberError(null);setSaveError('');
     const key=decemberKey;
@@ -233,9 +268,11 @@ export default function PosPage() {
 
   // ───────────────── Wrap setCustomer ─────────────────
   const setCustomer = useCallback((c: Customer | null) => {
+    cancelCutClubPreview();
     setCustomerBase(c);
+    setCutClubVoucherCode('');
     if (!c) setVouchersOpen(false);
-  }, [setCustomerBase]);
+  }, [setCustomerBase,cancelCutClubPreview]);
 
   const clearHandoffLoad = useCallback(() => {
     setActiveHandoffId(null);
@@ -576,6 +613,7 @@ export default function PosPage() {
   useEffect(() => {
     if (sessionLoading || viewBranch?.branchId == null) return;
     reset();
+    setCutClubVoucherCode('');
     setEditingSaleId(null);
     setSplitPaymentActive(false);
     setSaveError('');
@@ -606,7 +644,7 @@ export default function PosPage() {
 
   // ───────────────── Keep single-payment allocation in sync with grand total ─────────────────
   useEffect(() => {
-    if (splitPaymentActive) return;
+    if (splitPaymentActive || cutClubApplied) return;
     if (state.paymentMethodId === null) return;
     if (paymentMethods.length === 0) return;
     // Only update if currently a single full-amount allocation (not a manual split)
@@ -618,7 +656,7 @@ export default function PosPage() {
     }));
     setPaymentAllocations(allocs);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [totals.grandTotal, state.paymentMethodId]);
+  }, [totals.grandTotal, state.paymentMethodId, cutClubApplied]);
 
   // ───────────────── Save sale ─────────────────
   const handleSave = useCallback(async (forcePrint = false, source = 'unknown') => {
@@ -649,8 +687,15 @@ export default function PosPage() {
       setSaveError('طبّق خصم ديسمبر أولًا، أو اختار متابعة بدون العرض من قسم ديسمبر.');
       saveLockRef.current=false;setSaving(false);return;
     }
+    if(cutClubVoucherCode&&(!cutClubStagingEnabled||editingSaleId!==null||!state.customer||permanentReferral||decemberQuote||decemberProposal||decemberMember||decemberBusy||state.items.some(i=>i.packageMeta)||state.discountPercent!==0||state.discountValue!==0)){
+      setSaveError('ألغِ القسيمة أو الإحالة أو العرض الآخر قبل حفظ الفاتورة.');saveLockRef.current=false;setSaving(false);return;
+    }
+    if(cutClubVoucherCode&&(!cutClubApplied||cutClubBusy)){
+      setSaveError('تحقق من القسيمة والخدمة قبل حفظ الفاتورة.');saveLockRef.current=false;setSaving(false);return;
+    }
     const decemberZero = !!decemberQuote && totals.grandTotal === 0 && decemberQuote.percent===100;
-    if (state.paymentMethodId === null && !decemberZero) { setSaveError('اختر طريقة الدفع'); saveLockRef.current = false; setSaving(false); return; }
+    const zeroCollection=decemberZero||cutClubApplied;
+    if (state.paymentMethodId === null && !zeroCollection) { setSaveError('اختر طريقة الدفع'); saveLockRef.current = false; setSaving(false); return; }
 
     if(decemberProposal?.key===decemberKey){setSaveError('راجع خصم ديسمبر وطبّقه أو ألغِ المعاينة قبل الحفظ.');saveLockRef.current=false;setSaving(false);return;}
     if(decemberBusy || (decemberQuote && (editingSaleId!==null || decemberQuote.key!==decemberKey ||
@@ -669,8 +714,8 @@ export default function PosPage() {
 
     // Determine main payment method (largest amount)
     const sortedAllocations = [...state.paymentAllocations].sort((a, b) => b.amount - a.amount);
-    const mainPayment = sortedAllocations[0] ?? (decemberZero?{paymentMethodId:0,amount:0}:undefined);
-    if (!mainPayment || (!decemberZero && mainPayment.amount <= 0)) {
+    const mainPayment = sortedAllocations[0] ?? (zeroCollection?{paymentMethodId:0,amount:0}:undefined);
+    if (!mainPayment || (!zeroCollection && mainPayment.amount <= 0)) {
       setSaveError('يجب إدخال مبلغ لطريقة دفع واحدة على الأقل');
       saveLockRef.current = false; setSaving(false);
       return;
@@ -719,7 +764,7 @@ export default function PosPage() {
         grandTotal: totals.grandTotal,
         totalBonus: totals.totalBonus,
         totalQty: totals.totalQty,
-        paymentMethodId: decemberZero ? null : mainPayment.paymentMethodId,
+        paymentMethodId: zeroCollection ? null : mainPayment.paymentMethodId,
         paymentAllocations: activeAllocations,
         payCash,
         payVisa,
@@ -727,6 +772,7 @@ export default function PosPage() {
         // Full [groomPackage] metadata (Notes is NVARCHAR(100) — too short)
         notes2: packageNotes,
         handoffId: activeHandoffId,
+        cutClubVoucherCode:cutClubStagingEnabled&&editingSaleId===null?cutClubVoucherCode.trim().toUpperCase()||undefined:undefined,
         ...(POS_SALE_IDEMPOTENCY_UI_ENABLED&&editingSaleId===null?{requestId:saleRequestIdRef.current??(saleRequestIdRef.current=acquirePendingSaleRequestId(null))}:{}),
       };
 
@@ -759,6 +805,7 @@ export default function PosPage() {
 
       // Reset everything (customer, barber, items, discount, payment, edit mode)
       reset();
+      setCutClubVoucherCode('');
       setPermanentReferral(null);
       setDecemberQuote(null);
       setDecemberProposal(null);
@@ -776,7 +823,7 @@ export default function PosPage() {
       invalidateRecentInvoicesCache();
       void loadRetailProducts(); // stock changed after sale
 
-      if (forcePrint || isEditing || decemberZero) {
+      if (forcePrint || isEditing || zeroCollection) {
         // Double-click (forcePrint) or edit always opens the browser modal directly
         setPrintOpen(true);
       } else {
@@ -879,7 +926,7 @@ export default function PosPage() {
       setSaving(false);
       console.log('[POS SAVE] END', { requestId });
     }
-  }, [state, totals, reset, addToast, paymentMethods, editingSaleId, saveLockRef, ensureShiftWrite, loadRetailProducts, decemberQuote, decemberProposal, decemberKey, decemberBusy, decemberMember, permanentReferral, referralStale, activeHandoffId]);
+  }, [state, totals, reset, addToast, paymentMethods, editingSaleId, saveLockRef, ensureShiftWrite, loadRetailProducts, decemberQuote, decemberProposal, decemberKey, decemberBusy, decemberMember, permanentReferral, referralStale, activeHandoffId, cutClubStagingEnabled, cutClubVoucherCode, cutClubApplied, cutClubBusy]);
 
   // ───────────────── Keyboard shortcuts ─────────────────
   useEffect(() => {
@@ -914,6 +961,7 @@ export default function PosPage() {
     }
     // Reset everything including barber selection and edit mode
     reset();
+    setCutClubVoucherCode('');
     setPermanentReferral(null);setDecemberQuote(null);setDecemberProposal(null);setDecemberError(null);setDecemberMember(null);
     setActiveHandoffId(null);
     setHandoffBanner(null);
@@ -1095,7 +1143,7 @@ export default function PosPage() {
     }
   }, [ensureShiftWrite]);
 
-  const groupSwitchBlock=decemberGroupSwitchBlock({items:state.items.length,discountPercent:state.discountPercent,discountValue:state.discountValue,editing:editingSaleId!==null,handoff:activeHandoffId!==null||claimingHandoffId!==null,busy:saving||decemberBusy||quickAddOpen||!!completeCustomer,claim:!!permanentReferral||!!decemberQuote||!!(decemberProposal?.key===decemberKey),notes:state.notes});
+  const groupSwitchBlock=decemberGroupSwitchBlock({items:state.items.length,discountPercent:state.discountPercent,discountValue:state.discountValue,editing:editingSaleId!==null,handoff:activeHandoffId!==null||claimingHandoffId!==null,busy:saving||decemberBusy||quickAddOpen||!!completeCustomer,claim:!!cutClubVoucherCode||!!permanentReferral||!!decemberQuote||!!(decemberProposal?.key===decemberKey),notes:state.notes});
   const openDecemberMember=(target:DecemberGroupTarget)=>{
     if(target.groupCode!==decemberGroup?.code){addToast('error','اتغيرت الشلة. افتح العميل من القائمة الحالية.');return;}
     if(groupSwitchBlock||saveLockRef.current){addToast('error',groupSwitchBlock??'انتظر انتهاء الحفظ.');return;}
@@ -1119,12 +1167,23 @@ export default function PosPage() {
     saving,
     onRemove: removeItem,
     onRemoveMany: removeItems,
-    onUpdateItem: updateItem,
+    onUpdateItem: (id:string,patch:Partial<CartItem>)=>{if(!cutClubApplied)updateItem(id,patch);},
     onDiscountPercentChange: setDiscountPercent,
     onDiscountValueChange: setDiscountValue,
     onPaymentMethodSelect: handlePaymentMethodSelect,
     onPaymentAllocationsChange: setPaymentAllocations,
     onSave: handleSave,
+    stagingRewardVoucher:cutClubStagingEnabled&&state.customer&&editingSaleId===null ? {
+      value:cutClubVoucherCode,
+      applied:cutClubApplied,busy:cutClubBusy,canPreview:cutClubCanPreview,
+      error:cutClubError?.key===cutClubKey?cutClubError.message:undefined,
+      onPreview:()=>void previewCutClub(),
+      disabled:saving||!!permanentReferral||!!decemberQuote||!!decemberProposal||!!decemberMember||decemberBusy,
+      onChange:(value:string)=>{
+        if(saveLockRef.current||permanentReferral||decemberQuote||decemberProposal||decemberMember||decemberBusy)return;
+        cancelCutClubPreview();setCutClubVoucherCode(value.toUpperCase().trim());setSaveError('');
+      },
+    }:undefined,
     permanentReferral: POS_REFERRALS_UI_ENABLED ? {
       active:!!permanentReferral,stale:referralStale,canApply:referralCanApply,
       code:permanentReferral&&'code' in permanentReferral?permanentReferral.code:null,
@@ -1137,7 +1196,7 @@ export default function PosPage() {
     decemberSaleVersion,
     decemberGroup:{selection:decemberGroup,onSelection:setDecemberGroup,switchBlock:groupSwitchBlock,onTarget:openDecemberMember,onSkipMember:()=>{if(!saving&&!decemberBusy&&!decemberQuote&&!saveLockRef.current){setDecemberMember(null);setDecemberProposal(null);setDecemberError(null);setSaveError('');}},registrationCode:decemberMember?.clientId===state.customer?.ClientID?decemberMember?.code:undefined},
     decemberCheckout: (process.env.NEXT_PUBLIC_DECEMBER_EXAM_STAGING_CHECKOUT_ENABLED==='true'||process.env.NEXT_PUBLIC_DECEMBER_EXAM_PRODUCTION_CHECKOUT_ENABLED==='true') && (editingSaleId===null||decemberQuote) ? {
-      active: !!decemberQuote, busy: decemberBusy, canApply: !permanentReferral && !!state.customer && state.items.length>0 && !state.items.some(i=>i.packageMeta) && state.discountPercent===0 && state.discountValue===0 && !saving,
+      active: !!decemberQuote, busy: decemberBusy, canApply: !cutClubVoucherCode && !permanentReferral && !!state.customer && state.items.length>0 && !state.items.some(i=>i.packageMeta) && state.discountPercent===0 && state.discountValue===0 && !saving,
       stale:!!decemberQuote&&(decemberQuote.key!==decemberKey||state.discountPercent!==decemberQuote.percent||Math.round(totals.headerDiscountValue*100)!==decemberQuote.discountMinor),
       error:decemberError?.key===decemberKey?decemberError.message:undefined,
       offer: decemberQuote??(decemberProposal?.key===decemberKey?decemberProposal:undefined),
@@ -1388,7 +1447,7 @@ export default function PosPage() {
           <div className="sticky bottom-0 z-10 mt-auto shrink-0 border-t border-border bg-card py-3">
             <PosInvoiceSaveActions
               saving={saving}
-              disabled={state.items.length === 0}
+              disabled={state.items.length === 0||!!cutClubVoucherCode&&(!cutClubApplied||cutClubBusy)}
               onSave={handleSave}
             />
           </div>
