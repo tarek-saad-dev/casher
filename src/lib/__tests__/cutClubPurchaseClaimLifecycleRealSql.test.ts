@@ -3,16 +3,10 @@ import sql from 'mssql';
 import {NextRequest} from 'next/server';
 const enabled=process.env.CI==='true'&&process.env.CUT_CLUB_REWARD_EPHEMERAL_SQL==='1'&&
   process.env.CUT_CLUB_REWARD_EPHEMERAL_HOST==='127.0.0.1'&&!process.env.DB_SERVER&&!process.env.CLOUD_DB_SERVER;
-const mocked=vi.hoisted(()=>({session:vi.fn()}));
 vi.mock('server-only',()=>({}));
-// The request boundary uses a synthetic BFF credential/session resolver;
-// financial owner/session verification still reads the real locked SQL rows.
-vi.mock('@/lib/cut-club/memberOtp',()=>({
-  getCutClubSession:mocked.session,
-  cutClubTenant:()=> '413d433e-f36b-1410-8820-009ec495c7e1',
-  secureBffKey:(value:unknown)=>value==='Bearer disposable-bff-only',
-  ClubAuthError:class ClubAuthError extends Error{constructor(public code:string,public status:number){super(code);}},
-}));
+// Exercise the real BFF key and member-session resolver against the disposable
+// SQL session rows. Only the database connection is replaced with the local pool.
+const fixtureBffKey='disposable-bff-only-financial-lifecycle-test';
 vi.mock('@/lib/db',async()=>({getPool:async()=>pool,sql:(await import('mssql')).default}));
 import {GET as catalogGet} from '@/app/api/public/cut-club/rewards/route';
 import {GET as intentGet,POST as intentPost} from '@/app/api/public/cut-club/rewards/intent/route';
@@ -98,10 +92,12 @@ describe.skipIf(!enabled)('CUT CLUB purchase -> invoice -> cancellation -> reuse
     process.env.CUT_CLUB_STAGING_REWARD_APPROVED_BRANCHES_JSON=JSON.stringify([tenant+':1']);
     process.env.CUT_CLUB_STAGING_REWARD_BRANCH_ID='1';
     process.env.CUT_CLUB_AUTH_TENANT_CODE='CASHER_BOOT';
+    process.env.CUT_CLUB_AUTH_TENANT_ID=tenant;
+    process.env.CUT_CLUB_MEMBER_WALLET_ENABLED='true';
+    process.env.CUT_CLUB_BFF_SHARED_KEY=fixtureBffKey;
   });
   afterAll(async()=>{await pool?.close();});
   beforeEach(async()=>{
-    mocked.session.mockReset().mockResolvedValue({tenantId:tenant,legacyClientId:7,linkStatus:'ACTIVE',accountId});
     await pool.request().query(`
       DELETE dbo.TblInventoryUsageLog; DELETE dbo.CutClubVoucherInvoiceClaim;
       DELETE dbo.TblinvServDetail; DELETE dbo.TblinvServHead;
@@ -188,7 +184,7 @@ describe.skipIf(!enabled)('CUT CLUB purchase -> invoice -> cancellation -> reuse
     function request(path:string,body?:unknown,extra:Record<string,string>={}){
       return new NextRequest('https://disposable.example/api/public/cut-club/rewards'+path,{
         method:body===undefined?'GET':'POST',
-        headers:{authorization:'Bearer disposable-bff-only','x-cut-club-session':token,'content-type':'application/json',...extra},
+        headers:{authorization:'Bearer '+fixtureBffKey,'x-cut-club-session':token,'content-type':'application/json',...extra},
         ...(body===undefined?{}:{body:JSON.stringify(body)}),
       });
     }
@@ -227,7 +223,23 @@ describe.skipIf(!enabled)('CUT CLUB purchase -> invoice -> cancellation -> reuse
     const revealHeader={'x-cut-club-inventory-id':String(purchase.receipt.inventoryId)};
     const shown=await data(await voucherGet(request('/voucher',undefined,revealHeader)));
     expect(shown).toEqual({ok:true,voucher:{inventoryId:purchase.receipt.inventoryId,voucherCode:purchase.receipt.voucherCode}});
-    await data(await voucherGet(request('/voucher',undefined,{...revealHeader,'x-cut-club-session':'B'.repeat(43)})),404);
+    await data(await voucherGet(request('/voucher',undefined,{...revealHeader,'x-cut-club-session':'B'.repeat(43)})),401);
+    const beforeDenied=await snapshot();
+    const denialCases=[
+      {change:"UPDATE dbo.CutClubCustomerSession SET RevokedAtUtc=SYSUTCDATETIME()",restore:"UPDATE dbo.CutClubCustomerSession SET RevokedAtUtc=NULL"},
+      {change:"UPDATE dbo.CutClubCustomerSession SET ExpiresAtUtc=DATEADD(MINUTE,-1,SYSUTCDATETIME())",restore:"UPDATE dbo.CutClubCustomerSession SET ExpiresAtUtc=DATEADD(MINUTE,10,SYSUTCDATETIME())"},
+      {change:"UPDATE dbo.CutClubMemberAccount SET AccessStatus='SUSPENDED'",restore:"UPDATE dbo.CutClubMemberAccount SET AccessStatus='ENABLED'"},
+      {change:"UPDATE dbo.TblClient SET Mobile='01111111111' WHERE ClientID=7",restore:"UPDATE dbo.TblClient SET Mobile='01000000000' WHERE ClientID=7"},
+    ];
+    for(const {change,restore} of denialCases){
+      try{
+        await pool.request().query(change);
+        await data(await voucherGet(request('/voucher',undefined,revealHeader)),401);
+        await data(await purchasePost(request('/purchase',body)),409);
+        expect(await snapshot()).toEqual(beforeDenied);
+      }finally{await pool.request().query(restore);}
+    }
+    expect(await data(await voucherGet(request('/voucher',undefined,revealHeader)))).toEqual(shown);
     await data(await intentPost(request('/intent',{action:'acknowledge',requestKey:body.idempotencyKey})));
     await data(await purchasePost(request('/purchase',body)),409);
     expect(await snapshot()).toMatchObject({...paid,VoucherStatus:'ACTIVE',Invoices:0});
