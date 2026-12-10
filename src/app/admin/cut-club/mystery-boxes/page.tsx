@@ -135,7 +135,7 @@ export default function MysteryBoxesPage() {
   };
 
   const handleSave = async () => {
-    if (!isFormProbValid || !isStockValid || !beginMutation()) return;
+    if (!isFormValid || !beginMutation()) return;
     setSaving(true);
     setError('');
     try {
@@ -215,6 +215,13 @@ export default function MysteryBoxesPage() {
   const isFormProbValid = totalFormProb === 100 && formData.rewards.every(r=>Number.isInteger(r.probabilityWeight) && r.probabilityWeight>0 && r.probabilityWeight<=100);
   const isStockValid = Number.isInteger(formData.stockQuantity) && formData.stockQuantity>=0 && formData.stockQuantity<=2147483647 &&
     (formData.unlimitedStock ? formData.stockQuantity===0 : !formData.isActive || formData.stockQuantity>0);
+
+  const validText = (v: string, max: number) => v.trim().length>0 && v.length<=max;
+  const validMoney = (v: number) => Number.isFinite(v) && v>=0 && v<=99999999.99 && Math.abs(v*100-Math.round(v*100))<0.00001;
+  const isFormValid = isFormProbValid && isStockValid && validText(formData.code,50) &&
+    validText(formData.nameAr,200) && validText(formData.nameEn,200) && validMoney(formData.priceCoins) &&
+    formData.rewards.length<=100 && formData.rewards.every(r=>validText(r.nameAr,200) &&
+      validText(r.nameEn.trim()||r.nameAr,200) && validMoney(r.rewardValue));
 
   return (
     <div className="min-h-screen bg-[#0a0a0a] text-white">
@@ -430,7 +437,7 @@ export default function MysteryBoxesPage() {
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <Label>مخزون غير محدود</Label>
-                <Switch checked={formData.unlimitedStock} onCheckedChange={(v)=>setFormData({...formData,unlimitedStock:v,stockQuantity:0})} />
+                <Switch aria-label="مخزون غير محدود" checked={formData.unlimitedStock} onCheckedChange={(v)=>setFormData({...formData,unlimitedStock:v,stockQuantity:0})} />
               </div>
               {!formData.unlimitedStock && <>
                 <Label htmlFor="box-stock-quantity">الكمية المتاحة</Label>
@@ -477,11 +484,11 @@ export default function MysteryBoxesPage() {
                 <Label>نشط</Label>
                 <p className="text-xs text-zinc-400">متاح للشراء</p>
               </div>
-              <Switch checked={formData.isActive} onCheckedChange={(v) => setFormData({ ...formData, isActive: v })} />
+              <Switch aria-label="تفعيل الصندوق الجديد" checked={formData.isActive} onCheckedChange={(v) => setFormData({ ...formData, isActive: v })} />
             </div>
 
             <div className="flex gap-3 pt-2">
-              <Button onClick={handleSave} disabled={busy || loading || !!loadError || !isFormProbValid || !isStockValid} className="flex-1 bg-yellow-500 hover:bg-yellow-600 text-black font-semibold">
+              <Button onClick={handleSave} disabled={busy || loading || !!loadError || !isFormValid} className="flex-1 bg-yellow-500 hover:bg-yellow-600 text-black font-semibold">
                 {saving ? <Loader2 className="w-4 h-4 animate-spin ml-2" /> : null}
                 إنشاء الصندوق
               </Button>
