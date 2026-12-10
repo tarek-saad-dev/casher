@@ -212,7 +212,7 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
       UPDATE dbo.TblClient SET Mobile='01000000000' WHERE ClientID=7;
       UPDATE dbo.CutClubMemberAccount SET AccessStatus='ENABLED',LinkStatus='ACTIVE',LegacyClientID=7;
       UPDATE dbo.CutClubCustomerSession SET RevokedAtUtc=NULL,ExpiresAtUtc=DATEADD(MINUTE,30,SYSUTCDATETIME());
-      UPDATE dbo.TblClientLoyalty SET PointsBalance=500 WHERE ClientID=7;
+      UPDATE dbo.TblClientLoyalty SET PointsBalance=500,LifetimeEarnedPoints=500,IsActive=1 WHERE ClientID=7;
       UPDATE dbo.TblLoyaltyStoreItem SET StockQuantity=1,PriceCoins=200 WHERE ItemID=15;
       UPDATE dbo.TblClientInventory
       SET Status=N'ACTIVE',UsedInvID=NULL,UsedAt=NULL WHERE InventoryID=31;
@@ -255,7 +255,7 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
       ...Object.fromEntries(flags.map(k=>[k,'1'])),
       CUT_CLUB_EPHEMERAL_HOST:'127.0.0.1',POS_REFERRAL_CHECKOUT_ENABLED:'true',
       POS_REFERRAL_REVERSAL_ENABLED:'true',POS_REFERRAL_REDEEM_ENABLED:'true',REFERRAL_PROGRAM_DRAFTS_ENABLED:'true',REFERRAL_PROGRAM_LIFECYCLE_ENABLED:'true',
-      REFERRAL_DYNAMIC_POS_PREVIEW_ENABLED:'true',REFERRAL_POS_PREVIEW_ORIGIN:'http://localhost',REFERRAL_DISPOSABLE_DYNAMIC_CREDIT:'1',
+      REFERRAL_DYNAMIC_POS_PREVIEW_ENABLED:'true',REFERRAL_POS_PREVIEW_ORIGIN:'http://localhost',REFERRAL_DISPOSABLE_DYNAMIC_CREDIT:'1',REFERRAL_DISPOSABLE_DYNAMIC_COINS:'1',
     };
     const old=Object.fromEntries(Object.keys(env).map(k=>[k,process.env[k]]));
     Object.assign(process.env,env);
@@ -424,6 +424,73 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
       // Provisional source-refund preservation policy, only in this CI scope.
       expect((await refundCredit(earnedId)).status).toBe(200);
       expect(await creditState()).toEqual({earnedMinor:5000,spentMinor:0,availableMinor:5000});
+      // Earn points through the real POS writer and spend them through the
+      // existing member purchase route, never through a duplicate wallet.
+      await pool.request().input('tenant',sql.UniqueIdentifier,tenant).query(`
+        IF NOT EXISTS(SELECT 1 FROM dbo.TblClient WHERE ClientID=10)
+        INSERT dbo.TblClient(ClientID,TenantId,Name,Mobile) VALUES(10,@tenant,N'Coin fixture invitee','01000000010');`);
+      await changeProgramLifecycle(tenant,7,{programId:creditProgram.programId,expectedRevision:1,programVersion:1,action:'PAUSE'});
+      const coinProgram=await saveReferralDraft(tenant,7,{programId:null,expectedVersion:0,name:'Disposable CUT CLUB coins',
+        rules:{...rules,friendDiscountBps:2500,reward:{kind:'PER_REFERRAL',unit:'COINS',amount:250}}});
+      await changeProgramLifecycle(tenant,7,{programId:coinProgram.programId,expectedRevision:0,programVersion:1,action:'APPROVE'});
+      const coinTx=new sql.Transaction(pool);await coinTx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+      let coinQuote;
+      try{
+        const selected=await previewDisposableReferralProgram(coinTx,{tenantId:tenant,clientId:10,branchId:1,code,lines:items});
+        if(selected.kind!=='MATCH')throw Error('EXPECTED_COINS_MATCH');
+        coinQuote=disposableReferralQuote(selected);await coinTx.commit();
+      }catch(e){await coinTx.rollback().catch(()=>{});throw e;}
+      expect(coinQuote).toMatchObject({unit:'COINS',awardUnits:250,grandTotalMinor:15000});
+      const coinSource={...source,requestId:'7632cad6-a574-4b0e-bcbb-24fba233bcfe',clientId:10,dynamicReferralQuote:coinQuote};
+      const coinState=async()=> (await pool.request().query(`
+        SELECT (SELECT PointsBalance FROM dbo.TblClientLoyalty WHERE ClientID=7) Balance,
+          (SELECT LifetimeEarnedPoints FROM dbo.TblClientLoyalty WHERE ClientID=7) Lifetime,
+          (SELECT COUNT(*) FROM dbo.TblLoyaltyPointLedger WHERE MovementType=N'REFERRAL_BONUS') Awards,
+          (SELECT COUNT(*) FROM dbo.ReferralProgramAllocation WHERE RewardUnit=N'COINS') Allocations,
+          (SELECT COUNT(*) FROM dbo.TblinvServHead WHERE ClientID=10) Invoices
+      `)).recordset[0];
+      const initialCoins={Balance:500,Lifetime:500,Awards:0,Allocations:0,Invoices:0};
+      expect(await coinState()).toEqual(initialCoins);
+      delete process.env.REFERRAL_DISPOSABLE_DYNAMIC_COINS;
+      expect((await send(coinSource)).status).toBe(409);
+      process.env.REFERRAL_DISPOSABLE_DYNAMIC_COINS='1';
+      await pool.request().query('UPDATE dbo.TblClientLoyalty SET IsActive=0 WHERE ClientID=7');
+      try{expect((await send(coinSource)).status).toBe(409);}finally{
+        await pool.request().query('UPDATE dbo.TblClientLoyalty SET IsActive=1 WHERE ClientID=7');
+      }
+      expect(await coinState()).toEqual(initialCoins);
+      auth.stockFails=true;
+      try{expect((await send(coinSource)).status).toBe(500);}finally{auth.stockFails=false;}
+      expect(await coinState()).toEqual(initialCoins);
+      const coinReceipt=await send(coinSource);expect(coinReceipt.status).toBe(201);
+      const coinInvoice=(await coinReceipt.json()).invID;
+      expect((await send(coinSource)).status).toBe(200);
+      const awarded={Balance:750,Lifetime:750,Awards:1,Allocations:1,Invoices:1};
+      expect(await coinState()).toEqual(awarded);
+      const ledger=(await pool.request().input('invoice',sql.Int,coinInvoice).query(`
+        SELECT ClientID,PointsDelta,PointsBefore,PointsAfter,SourceInvType
+        FROM dbo.TblLoyaltyPointLedger WHERE SourceInvID=@invoice AND MovementType=N'REFERRAL_BONUS'
+      `)).recordset;
+      expect(ledger).toEqual([{ClientID:7,PointsDelta:250,PointsBefore:500,PointsAfter:750,SourceInvType:'مبيعات'}]);
+      // Source refund stays fail-closed; no unapproved coin clawback policy.
+      expect((await refundCredit(coinInvoice)).status).toBe(409);
+      expect(await coinState()).toEqual(awarded);
+      const memberRequest=(path:string,body:unknown)=>new NextRequest(
+        'http://localhost/api/public/cut-club/rewards'+path,{
+          method:'POST',headers:{authorization:'Bearer '+process.env.CUT_CLUB_BFF_SHARED_KEY,
+            'x-cut-club-session':'A'.repeat(43),'content-type':'application/json'},body:JSON.stringify(body)});
+      const intentResponse=await rewardIntentPost(memberRequest('/intent',{action:'prepare',itemId:15,expectedCoins:200}));
+      expect(intentResponse.status).toBe(200);
+      const intent=(await intentResponse.json()).intent;
+      const purchase={itemId:15,expectedCoins:200,idempotencyKey:intent.requestKey};
+      const bought=await rewardPurchasePost(memberRequest('/purchase',purchase));expect(bought.status).toBe(200);
+      expect(await bought.json()).toMatchObject({ok:true,replayed:false,receipt:{coinsCharged:200,balanceAfter:550}});
+      const again=await rewardPurchasePost(memberRequest('/purchase',purchase));expect(again.status).toBe(200);
+      expect(await again.json()).toMatchObject({ok:true,replayed:true,receipt:{balanceAfter:550}});
+      expect(await coinState()).toEqual({...awarded,Balance:550});
+      expect((await refundCredit(coinInvoice)).status).toBe(409);
+      expect(await coinState()).toEqual({...awarded,Balance:550});
+
 
 
     }finally{
