@@ -255,6 +255,7 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
       ...Object.fromEntries(flags.map(k=>[k,'1'])),
       CUT_CLUB_EPHEMERAL_HOST:'127.0.0.1',POS_REFERRAL_CHECKOUT_ENABLED:'true',
       POS_REFERRAL_REVERSAL_ENABLED:'true',REFERRAL_PROGRAM_DRAFTS_ENABLED:'true',REFERRAL_PROGRAM_LIFECYCLE_ENABLED:'true',
+      REFERRAL_DYNAMIC_POS_PREVIEW_ENABLED:'true',REFERRAL_POS_PREVIEW_ORIGIN:'http://localhost',
     };
     const old=Object.fromEntries(Object.keys(env).map(k=>[k,process.env[k]]));
     Object.assign(process.env,env);
@@ -277,6 +278,17 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
         if(selected.kind!=='MATCH')throw Error('EXPECTED_DYNAMIC_POS_MATCH');
         quote=disposableReferralQuote(selected);await tx.commit();
       }catch(e){await tx.rollback().catch(()=>{});throw e;}
+      const {POST:dynamicPreview}=await import('@/app/api/pos/referrals/dynamic-preview/route');
+      const {parseDisposableDynamicCheckoutResponse}=await import('@/lib/referrals/dynamicPosPreviewContract');
+      const preview=()=>dynamicPreview(new NextRequest('http://localhost/api/pos/referrals/dynamic-preview',{
+        method:'POST',headers:{origin:'http://localhost','content-type':'application/json'},
+        body:JSON.stringify({clientId:8,code,items:items.map(i=>({proId:i.proId,sPrice:i.sPrice,qty:i.qty,bonus:i.bonus}))})}));
+      delete process.env.REFERRAL_DISPOSABLE_DYNAMIC_CHECKOUT;
+      const diagnostic=await preview();expect(diagnostic.status).toBe(200);
+      expect(await diagnostic.json()).toMatchObject({checkoutAvailable:false});
+      process.env.REFERRAL_DISPOSABLE_DYNAMIC_CHECKOUT='1';
+      const admitted=await preview();expect(admitted.status).toBe(200);
+      expect(parseDisposableDynamicCheckoutResponse(await admitted.json())).toEqual(quote);
       const body={requestId:'64dd372b-cc2f-46e9-9c6b-aee873199402',clientId:8,items,notes:'fixture',
         referralCode:code,dynamicReferralQuote:quote,dis:0,disVal:0,grandTotal:120,payCash:120,payVisa:0,
         paymentAllocations:[{paymentMethodId:1,amount:120}]};
