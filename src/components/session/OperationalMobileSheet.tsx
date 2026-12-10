@@ -231,7 +231,7 @@ function Row({
           success
             ? 'font-semibold text-success'
             : warn
-              ? 'font-semibold text-amber-600 dark:text-amber-400'
+              ? 'font-semibold text-warning'
               : strong
                 ? 'font-semibold text-foreground'
                 : 'text-foreground'
