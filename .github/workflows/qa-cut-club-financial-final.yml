@@ -8,6 +8,12 @@ on:
       - '.github/workflows/december-exam-real-sql.yml'
       - 'src/lib/referrals/referralRewardWallet.service.ts'
       - 'src/lib/referrals/referralSaleTransaction.service.ts'
+      - 'src/lib/referrals/programWriterRollbackGuard.ts'
+      - 'src/lib/referrals/programAllocationRepository.ts'
+      - 'src/lib/referrals/posReferralTransaction.ts'
+      - 'src/app/api/sales/route.ts'
+      - 'src/apps/pos/application/createSale.ts'
+      - 'src/lib/sales/legacyRouteSaleCreate.ts'
       - 'src/lib/__tests__/referralReward*.test.ts'
       - 'src/lib/__tests__/referralSaleTransaction.test.ts'
       - 'src/lib/referrals/dynamicPosPreviewContract.ts'
@@ -68,6 +74,8 @@ jobs:
           src/lib/__tests__/referralRewardRedemption.test.ts
           src/lib/__tests__/referralSaleTransaction.test.ts
           src/lib/referrals/posReferralTransaction.test.ts
+          src/lib/referrals/permanentPosWiring.test.ts
+          src/lib/referrals/referralFinancialWiring.test.ts
           src/lib/__tests__/referralProgramDraftContract.test.ts
           src/app/api/admin/cut-club/referrals/programs/route.test.ts
           src/lib/__tests__/saleRequestIdempotency.test.ts
