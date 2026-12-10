@@ -2,7 +2,7 @@ import {NextRequest,NextResponse} from 'next/server';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {POST} from './route';
 import {DraftError} from '@/lib/referrals/programDraftContract';
-import {matchesDynamicReferralFinancialQuote} from '@/lib/referrals/dynamicPosPreviewContract';
+import {matchesDynamicReferralFinancialQuote,parseDisposableDynamicCheckoutResponse} from '@/lib/referrals/dynamicPosPreviewContract';
 const mock=vi.hoisted(()=>({auth:vi.fn(),enabled:vi.fn(),read:vi.fn()}));
 vi.mock('@/lib/api-auth',()=>({requirePageAccess:mock.auth,isAuthResult:(v:unknown)=>!(v instanceof Response)}));
 vi.mock('@/lib/referrals/dynamicPosPreviewService',()=>({dynamicPosPreviewEnabled:mock.enabled,readDynamicPosPreview:mock.read}));
@@ -69,4 +69,20 @@ describe('exact dynamic referral financial quote binding',()=>{
   const partial:Record<string,unknown>={...quote};delete partial[key];
   expect(matchesDynamicReferralFinancialQuote(quote,partial)).toBe(false);
  });
+});
+
+describe('disposable dynamic POS client admission',()=>{
+ const quote={programId:'11111111-1111-4111-8111-111111111111',version:1,lifecycleRevision:2,
+  friendDiscountBps:4000,grandTotalMinor:12000,unit:'VOUCHER_BPS',awardUnits:3000,monthKey:'2026-12'};
+ const response={ok:true,kind:'MATCH',checkoutAvailable:true,disposableCheckout:true,
+  programId:quote.programId,version:1,lifecycleRevision:2,friendDiscountBps:4000,
+  subtotalMinor:20000,discountMinor:8000,payableMinor:12000,quote};
+ it('accepts exact admitted quote',()=>expect(parseDisposableDynamicCheckoutResponse(response)).toEqual(quote));
+ it.each([
+  {...response,checkoutAvailable:false},{...response,disposableCheckout:false},
+  {...response,kind:'BLOCKED'},{...response,payableMinor:11900},{...response,discountMinor:7999},
+  {...response,quote:{...quote,unit:'COINS'}},{...response,quote:{...quote,awardUnits:'3000'}},
+  {...response,quote:{...quote,friendDiscountBps:10000}},{...response,quote:{...quote,extra:1}},
+  {...response,quote:null},
+ ])('rejects diagnostic, unsupported or inconsistent quote %#',raw=>expect(parseDisposableDynamicCheckoutResponse(raw)).toBeNull());
 });
