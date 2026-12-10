@@ -3,6 +3,7 @@ import sql from 'mssql';
 import {readFileSync} from 'node:fs';
 import {NextRequest,NextResponse} from 'next/server';
 const staff=vi.hoisted(()=>({userId:7,activeBranchId:1,tenantId:'413d433e-f36b-1410-8820-009ec495c7e1'}));
+const staffCookie=vi.hoisted(()=>({value:null as string|null}));
 const auth=vi.hoisted(()=>({allow:true,extracted:true,stockFails:false,shiftOpen:true,deleteFails:false,mutationAllowed:true}));
 const treasuryPoster=vi.hoisted(()=>vi.fn(async()=>{throw Error('UNEXPECTED_TREASURY_POST_FOR_VOUCHER');}));
 const postCommit=vi.hoisted(()=>vi.fn());
@@ -15,7 +16,20 @@ vi.mock('@/lib/db',async()=>{
   const actual=await vi.importActual<typeof import('@/lib/db')>('@/lib/db');
   return {...actual,getPool:async()=>pool};
 });
-vi.mock('@/lib/session',()=>({getSession:async()=>({TenantId:staff.tenantId,UserID:staff.userId,ActiveBranchID:staff.activeBranchId})}));
+// Real signed staff cookie verification; substitute only the Next request jar.
+vi.mock('next/headers',async(importOriginal)=>({
+  ...await importOriginal<typeof import('next/headers')>(),
+  cookies:async()=>({
+    get:(name:string)=>name==='pos_session'&&staffCookie.value?{value:staffCookie.value}:undefined,
+    delete:(name:string)=>{if(name==='pos_session')staffCookie.value=null;},
+  }),
+}));
+import {encodeSessionPayload} from '@/lib/session';
+const fixtureStaffToken=(overrides:Partial<Parameters<typeof encodeSessionPayload>[0]>={})=>encodeSessionPayload({
+  UserID:7,UserName:'Fixture staff',UserLevel:'user',ActiveBranchID:1,ActiveBranchCode:'FIXTURE',
+  BranchSessionVersion:1,TenantId:staff.tenantId,MembershipId:'77777777-7777-4777-8777-777777777777',
+  iat:Math.floor(Date.now()/1000),...overrides,
+});
 vi.mock('@/lib/branch/operationalGates',()=>({
   resolveBranchDayAndShiftForWrite:async()=>auth.shiftOpen?{
     ok:true,branch:{branchId:1,branchCode:'FIXTURE',branchName:'Fixture'},
@@ -38,7 +52,17 @@ vi.mock('@/lib/posSaleTreasuryComposition',()=>({
   buildSaleCashMovePoster:()=>treasuryPoster,buildSaleCashMoveRemover:()=>treasuryRemover,
 }));
 vi.mock('@/apps/pos/internal/posSaleTreasuryMutationFlag',()=>({isPosSaleTreasuryMutationEnabled:()=>true}));
-vi.mock('@/lib/permissions-server',()=>({getUserAccess:async()=>({roles:['fixture']})}));
+vi.mock('@/lib/permissions-server',()=>({
+  getUserAccess:async()=>({roles:['fixture'],isSuperAdmin:false}),
+  canAccessPath:async()=>auth.allow,
+}));
+// Commercial subscription/install gates are outside this financial fixture.
+vi.mock('@/platform/commercial/tenantAccessGate',async(importOriginal)=>({
+  ...await importOriginal<typeof import('@/platform/commercial/tenantAccessGate')>(),
+  assertTenantSubscriptionActive:async()=>{},
+  assertRouteAppEntitlement:async()=>{},
+  assertTenantAppInstalled:async()=>{},
+}));
 vi.mock('@/apps/pos/internal/posSaleTreasuryFlag',()=>({isPosSaleTreasuryPostingEnabled:()=>true}));
 vi.mock('@/apps/pos/internal/salePostCommitEffects',()=>({runSalePostCommitEffects:postCommit}));
 vi.mock('@/apps/pos/public',async()=>({
@@ -53,7 +77,7 @@ import {POST as rewardIntentPost} from '@/app/api/public/cut-club/rewards/intent
 import {POST as rewardPurchasePost} from '@/app/api/public/cut-club/rewards/purchase/route';
 import {GET as rewardVoucherGet} from '@/app/api/public/cut-club/rewards/voucher/route';
 import {DELETE as saleDelete, PUT as salePut} from '@/app/api/sales/[id]/route';
-vi.mock('@/lib/api-auth',()=>({authenticate:async()=>auth.allow?staff:NextResponse.json({error:'denied'},{status:403}),requirePageAccess:async()=>auth.allow?staff:NextResponse.json({error:'denied'},{status:403}),isAuthResult:(v:unknown)=>v===staff,requireTenantSession:async()=>auth.allow?{TenantId:staff.tenantId,UserID:staff.userId,UserName:'Fixture staff',UserLevel:1,ActiveBranchID:staff.activeBranchId}:NextResponse.json({error:'denied'},{status:403})}));
+// The API authorization, user status and tenant membership checks run for real.
 vi.mock('@/lib/branch',()=>({
   validateUserBranchAccess:async()=>({canOperate:true}),
   loadAndAuthorizeFinancialMutation:async(_user:number,entity:{id:number})=>{
@@ -140,6 +164,7 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
       options:{encrypt:false,trustServerCertificate:true},
       pool:{max:12,min:0,idleTimeoutMillis:5000},
     }).connect();
+    process.env.SESSION_SECRET='disposable-ci-only-staff-cookie-secret';
     process.env.POS_SALE_IDEMPOTENCY_ENABLED='true';
     process.env.CUT_CLUB_STAGING_CLAIM_WRITE_ENABLED='true';
     process.env.CUT_CLUB_STAGING_APPROVED_BRANCHES_JSON=JSON.stringify([tenant+':1']);
@@ -160,6 +185,7 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
   afterAll(async()=>{await pool?.close();});
   beforeEach(async()=>{
     auth.allow=true;auth.extracted=true;auth.stockFails=false;auth.shiftOpen=true;auth.deleteFails=false;auth.mutationAllowed=true;
+    staffCookie.value=fixtureStaffToken();
     treasuryPoster.mockClear();postCommit.mockClear();treasuryRemover.mockClear();
     await pool.request().query(`
       DELETE FROM dbo.TblSensitiveActionAuditLog;
@@ -320,7 +346,7 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
     expect(await snapshot()).toMatchObject({Voucher:'ACTIVE',Claims:0,Logs:0,Invoices:0});
   });
   // HTTP handler + both real transaction owners + real allocator and SQL
-  // ledger/claim/trigger. Staff session, operational gates, inventory, payroll
+  // ledger/claim/trigger. Staff cookie and tenant/user authorization are real; operational gates, inventory, payroll
   // and post-commit external effects are isolated at their boundaries.
   it.each([true,false])('actual sales POST saves and replays a voucher (extracted=%s)',async(extracted)=>{
     auth.extracted=extracted;
@@ -417,8 +443,8 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
     expect(treasuryRemover).toHaveBeenCalledTimes(extracted?2:0);
   });
   // Real member authentication + purchase routes and both POS transaction
-  // owners use the SAME disposable pool. POS staff/shift/external effects
-  // remain fixture boundaries; this is not live HTTP or browser acceptance.
+  // owners use the SAME disposable pool. Staff cookie/user/membership are real;
+  // role, commercial, shift and external effects remain fixture boundaries.
   it.each([true,false])('purchased voucher traverses real member and POS handlers with one ledger (extracted=%s)',async(extracted)=>{
     auth.extracted=extracted;
     const memberRequest=(path:string,body?:unknown,extra:Record<string,string>={})=>new NextRequest(
@@ -464,6 +490,29 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
       cutClubVoucherCode:voucherCode,grandTotal:0,dis:0,disVal:0,payCash:0,payVisa:0,paymentAllocations:[],notes:'fixture'};
     const send=(p:Record<string,unknown>)=>salePost(new NextRequest('http://localhost/api/sales',{
       method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(p)}));
+    // A valid member voucher is not a POS credential. Invalid/expired staff
+    // cookies, deleted user, missing membership and foreign branch must not
+    // create an invoice or consume a purchased voucher.
+    const activeToken=fixtureStaffToken();
+    for(const invalid of [null,activeToken.slice(0,-1)+(activeToken.endsWith('A')?'B':'A'),
+      fixtureStaffToken({iat:Math.floor(Date.now()/1000)-86401}),
+      fixtureStaffToken({ActiveBranchID:999})]){
+      staffCookie.value=invalid;
+      expect((await send(body)).status).toBe(401);
+      expect(await financial()).toEqual({...purchased,Voucher:'ACTIVE',Invoices:0,Applied:0,Reversed:0});
+    }
+    for(const denied of [
+      {change:'UPDATE dbo.TblUser SET isDeleted=1 WHERE UserID=7',restore:'UPDATE dbo.TblUser SET isDeleted=0 WHERE UserID=7'},
+      {change:'UPDATE dbo.TenantMembership SET LegacyUserId=999 WHERE LegacyUserId=7',restore:'UPDATE dbo.TenantMembership SET LegacyUserId=7 WHERE LegacyUserId=999'},
+    ]){
+      try{
+        staffCookie.value=fixtureStaffToken();
+        await pool.request().query(denied.change);
+        expect((await send(body)).status).toBe(401);
+        expect(await financial()).toEqual({...purchased,Voucher:'ACTIVE',Invoices:0,Applied:0,Reversed:0});
+      }finally{await pool.request().query(denied.restore);}
+    }
+    staffCookie.value=fixtureStaffToken();
     const sale=await json(await send(body),201);
     expect(await json(await send(body),200)).toMatchObject({invID:sale.invID,replayed:true});
     expect(await financial()).toEqual({...purchased,Voucher:'USED',Invoices:1,Applied:1,Reversed:0});
