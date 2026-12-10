@@ -1,7 +1,7 @@
 import 'server-only';
 import {getPool,sql} from '@/lib/db';
 import {DraftError} from './programDraftContract';
-import {disposableDynamicCheckoutEnabled,assertDisposableDynamicCheckoutTransaction} from './programWriterRollbackGuard';
+import {disposableDynamicCheckoutEnabled,assertDisposableDynamicCheckoutTransaction,disposableAwardUnitAllowed} from './programWriterRollbackGuard';
 import {disposableReferralQuote} from './programSaleFixtureTransaction';
 import {lifecycleManagementEnabled} from './programLifecycleRepository';
 import {readReferralProgramSelection,type ReferralSelectionInput} from './programSelectionFixtureRepository';
@@ -15,7 +15,7 @@ export async function readDynamicPosPreview(input:ReferralSelectionInput){
  await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
  try{
   const result=await readReferralProgramSelection(tx,input);
-  const checkout=disposableDynamicCheckoutEnabled()&&result.kind==='MATCH'&&result.reward.unit==='VOUCHER_BPS';
+  const checkout=disposableDynamicCheckoutEnabled()&&result.kind==='MATCH'&&disposableAwardUnitAllowed(result.reward.unit);
   if(checkout)await assertDisposableDynamicCheckoutTransaction(tx);
   await tx.commit();
   // Expose no owner identifiers, reward balances, raw rule JSON or other
