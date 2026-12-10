@@ -4,6 +4,9 @@ import {InvoiceAllocatorBusyError} from '@/lib/sales/sqlDeadlockRetry';
 import { STAGING_VOUCHER_INVOICE_FLAG, requireCutClubZeroPayment, cutClubReservedPaymentMethod } from "@/lib/cut-club/stagingInvoiceClaim";
 import { ReferralCheckoutError, parseReferralCheckoutRequest, parseReferralRewardVoucherId, priceFirstVisitReferral, priceReferralRewardVoucher } from '@/lib/referrals/referralCheckoutPolicy';
 import {hasUnsupportedDynamicQuote} from '@/lib/referrals/dynamicPosPreviewContract';
+import {disposableDynamicCheckoutEnabled} from '@/lib/referrals/programWriterRollbackGuard';
+import {readDisposableDynamicCheckoutPricing} from '@/lib/referrals/programWriterRollbackTransaction';
+import {DraftError} from '@/lib/referrals/programDraftContract';
 import { referralRefundEnabled } from '@/lib/referrals/referralInvoiceRefund.service';
 import { createSaleIdempotencyIntent, lookupCommittedSaleReplay, SaleIdempotencyError } from '@/lib/sales/saleRequestIdempotency.service';
 import { getStagingZeroPaymentMethod } from "@/lib/campaigns/december-exam/stagingZeroPayment";
@@ -51,7 +54,14 @@ export async function POST(req: NextRequest) {
 
     // A diagnostic quote is not a checkout authorization. Refuse before replay,
     // pricing, or either sale writer can interpret it as the legacy 50% offer.
-    if(hasUnsupportedDynamicQuote(body))return NextResponse.json({error:'العرض الديناميكي للمعاينة فقط',code:'DYNAMIC_CHECKOUT_NOT_READY'},{status:503});
+    const dynamic=hasUnsupportedDynamicQuote(body);
+    const dynamicQuote=(body as CreateSalePayload&{dynamicReferralQuote?:unknown}).dynamicReferralQuote;
+    if(dynamic&&!disposableDynamicCheckoutEnabled())return NextResponse.json({error:'العرض الديناميكي للمعاينة فقط',code:'DYNAMIC_CHECKOUT_NOT_READY'},{status:503});
+    if(dynamic&&(body.referralCode==null||body.referralVoucherId!=null||Number(body.dis??0)!==0||Number(body.disVal??0)!==0||
+      (body as CreateSalePayload&{decemberExam?:unknown}).decemberExam!==undefined||
+      (body as CreateSalePayload&{cutClubVoucherCode?:unknown}).cutClubVoucherCode!=null||
+      String(body.notes2??'').includes('[groomPackage]')))
+      throw new ReferralCheckoutError('REFERRAL_DISCOUNT_CONFLICT','العرض الديناميكي لا يجتمع مع خصم آخر',409);
     const idempotency = createSaleIdempotencyIntent({
       tenantId: String(sessionUser.TenantId), userId: sessionUser.UserID, branchId: sessionUser.ActiveBranchID,
       rawRequestId: body.requestId, payload: body as unknown as Record<string, unknown>,
@@ -64,7 +74,7 @@ export async function POST(req: NextRequest) {
       const prior = await lookupCommittedSaleReplay(await getPool(), idempotency);
       if (prior) return NextResponse.json({...prior,handoffSync:body.handoffId?'needs_reconciliation':'not_applicable'}, { status: 200 });
     }
-    referralRequest = body.referralCode != null || body.referralVoucherId != null;
+    referralRequest = dynamic || body.referralCode != null || body.referralVoucherId != null;
     // Release only with durable replay and audited refund protection.
     if (referralRequest && (!idempotency || !referralRefundEnabled()))
       throw new ReferralCheckoutError('REFERRALS_DISABLED','خصم الإحالة غير متاح حاليًا',503);
@@ -219,7 +229,10 @@ export async function POST(req: NextRequest) {
         discountValue: item.disVal,
         bonus: item.bonus,
       }));
-    const computed = referralCode ? priceFirstVisitReferral(lines,{discountPercent:body.dis,discountValue:body.disVal})
+    const computed = dynamic ? await readDisposableDynamicCheckoutPricing({
+      tenantId:String(sessionUser.TenantId),clientId:body.clientId!,branchId,code:referralCode!,
+      lines:body.items.map((item,index)=>({...lines[index],proId:item.proId})),
+    },dynamicQuote) : referralCode ? priceFirstVisitReferral(lines,{discountPercent:body.dis,discountValue:body.disVal})
       : referralVoucherId != null ? priceReferralRewardVoucher(lines,{discountPercent:body.dis,discountValue:body.disVal})
       : computeInvoiceItemsTotals(lines, {
         discountPercent: decemberQuote?.percent ?? body.dis,
@@ -364,6 +377,7 @@ export async function POST(req: NextRequest) {
       idempotency,
       referralCode,
       referralVoucherId,
+      ...(dynamic?{dynamicReferralQuote:dynamicQuote}:{}),
       items: body.items.map((item) => ({
         proId: item.proId,
         empId: item.empId,
@@ -428,6 +442,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({error:'الخزينة مشغولة مؤقتًا. أعد المحاولة بنفس طلب الفاتورة.',code:err.code},
         {status:503,headers:{'Retry-After':'1'}});
     }
+    if (err instanceof DraftError) return NextResponse.json({error:'تعذر اعتماد عرض الإحالة. أعد مراجعة العرض.',code:err.code},{status:err.status});
     if (err instanceof ReferralCheckoutError)
       return NextResponse.json({error:err.message,code:err.code},{status:err.status});
     if (err instanceof SaleIdempotencyError)
