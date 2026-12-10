@@ -2,6 +2,7 @@ import {NextRequest,NextResponse} from 'next/server';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {POST} from './route';
 import {DraftError} from '@/lib/referrals/programDraftContract';
+import {matchesDynamicReferralFinancialQuote} from '@/lib/referrals/dynamicPosPreviewContract';
 const mock=vi.hoisted(()=>({auth:vi.fn(),enabled:vi.fn(),read:vi.fn()}));
 vi.mock('@/lib/api-auth',()=>({requirePageAccess:mock.auth,isAuthResult:(v:unknown)=>!(v instanceof Response)}));
 vi.mock('@/lib/referrals/dynamicPosPreviewService',()=>({dynamicPosPreviewEnabled:mock.enabled,readDynamicPosPreview:mock.read}));
@@ -49,5 +50,23 @@ describe('staff-only dynamic POS diagnostic route',()=>{
   mock.read.mockRejectedValueOnce(Error('internal SQL detail'));
   const response=await POST(request());expect(response.status).toBe(503);
   expect(await response.json()).toEqual({ok:false,code:'DYNAMIC_PREVIEW_UNAVAILABLE'});
+ });
+});
+
+describe('exact dynamic referral financial quote binding',()=>{
+ const quote={programId:'11111111-1111-4111-8111-111111111111',version:1,lifecycleRevision:2,
+  friendDiscountBps:3500,grandTotalMinor:13000,unit:'COINS',awardUnits:2000,monthKey:'2026-12'};
+ it('accepts only the exact fresh quote, with no additional keys',()=>{
+  expect(matchesDynamicReferralFinancialQuote(quote,{...quote})).toBe(true);
+  expect(matchesDynamicReferralFinancialQuote(quote,{...quote,customerId:7})).toBe(false);
+  expect(matchesDynamicReferralFinancialQuote(quote,Object.assign(Object.create({programId:quote.programId}),{...quote}))).toBe(false);
+  expect(matchesDynamicReferralFinancialQuote(quote,Object.assign([],{...quote}))).toBe(false);
+  expect(matchesDynamicReferralFinancialQuote(quote,null)).toBe(false);
+  expect(matchesDynamicReferralFinancialQuote(quote,{...quote,[Symbol('extra')]:true})).toBe(false);
+ });
+ it.each(Object.keys(quote))('rejects tampered or missing %s',key=>{
+  expect(matchesDynamicReferralFinancialQuote(quote,{...quote,[key]:'tampered'})).toBe(false);
+  const partial:Record<string,unknown>={...quote};delete partial[key];
+  expect(matchesDynamicReferralFinancialQuote(quote,partial)).toBe(false);
  });
 });
