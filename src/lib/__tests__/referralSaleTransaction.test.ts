@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   results: [] as Array<{ recordset: Record<string, unknown>[]; rowsAffected?: number[] }>,
   failContaining: null as string | null,
   schemaReady: true,
+  hasAllocation:0,
 }));
 vi.mock('@/lib/db', () => ({
   sql: {
@@ -24,7 +25,7 @@ vi.mock('@/lib/db', () => ({
       }
       async query(statement: string) {
         if (statement.includes("OBJECT_ID(N'dbo.TblReferralCustomerCode'")) {
-          return { recordset: [{ Ready: mocks.schemaReady ? 1 : 0 }] };
+          return { recordset: [{ Ready: mocks.schemaReady ? 1 : 0, HasAllocationClaim:mocks.hasAllocation }] };
         }
         mocks.calls.push({ sql: statement, params: { ...this.params } });
         if (mocks.failContaining && statement.includes(mocks.failContaining)) {
@@ -54,6 +55,7 @@ beforeEach(() => {
   mocks.results = [];
   mocks.failContaining = null;
   mocks.schemaReady = true;
+  mocks.hasAllocation=0;
 });
 afterEach(() => delete process.env.POS_REFERRAL_CHECKOUT_ENABLED);
 
@@ -129,6 +131,17 @@ describe('single-transaction referral accounting (#227)', () => {
     ];
     await expect(prepareReferralSaleTransaction(tx, input)).rejects.toBeInstanceOf(ReferralCheckoutError);
     expect(mocks.calls).toHaveLength(2);
+  });
+
+  it('rejects dynamic 20% voucher IDs from legacy checkout before any money writes',async()=>{
+    vi.stubEnv('POS_REFERRAL_REDEEM_ENABLED','true');
+    try{
+      mocks.hasAllocation=1;
+      mocks.results=[{recordset:[{ClientID:99}]},{recordset:[]}];
+      await expect(prepareReferralSaleTransaction(tx,{tenantId,clientId:99,referralVoucherId:123})).rejects.toMatchObject({code:'REFERRAL_VOUCHER_UNAVAILABLE'});
+      expect(mocks.calls[1]?.sql).toContain('v.AllocationClaimID IS NULL');
+      expect(mocks.calls).toHaveLength(2);
+    }finally{vi.unstubAllEnvs();}
   });
 
   it('writes 20 percent voucher and own permanent code only AFTER paid invoice check', async () => {
