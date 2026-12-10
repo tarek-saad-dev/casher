@@ -503,6 +503,17 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
     expect(await attempt({invId:610,extraLine:{serviceId:22,price:100,invType:'مصروفات'}})).toBe(true);
     expect(await snapshot()).toMatchObject({Voucher:'USED',Claims:1,Applied:1,Logs:1,Invoices:1});
   });
+  it.each(['pro',null])('rejects voucher preview and sale when mapped service type becomes %s',async(proType)=>{
+    const initial=await snapshot();
+    const setType=async(value:string|null)=>pool.request().input('type',sql.NVarChar(50),value)
+      .query('UPDATE dbo.TblPro SET ProType=@type WHERE ProID=39');
+    try{
+      await setType(proType);
+      await expect(previewStagingVoucher(pool,{trustedTenantId:tenant,trustedBranchId:1,trustedClientId:7,voucherCode:voucher})).rejects.toThrow('CUT_CLUB_CLAIM_SERVICE_NOT_APPROVED');
+      await expect(attempt({invId:799})).rejects.toThrow('CUT_CLUB_CLAIM_SERVICE_NOT_APPROVED');
+      expect(await snapshot()).toEqual(initial);
+    }finally{await setType('serv');}
+  });
   it('rejects a changed original service price before consuming a voucher',async()=>{
     await expect(attempt({invId:520,originalPrice:199.99})).rejects.toThrow('CUT_CLUB_CLAIM_CATALOG_PRICE_MISMATCH');
     await expect(attempt({invId:521,originalPrice:201})).rejects.toThrow('CUT_CLUB_CLAIM_CATALOG_PRICE_MISMATCH');
