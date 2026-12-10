@@ -5,6 +5,10 @@ on:
     paths:
       - '.github/workflows/qa-cut-club-financial-final.yml'
       - 'src/lib/cut-club/rewardRequestJson.ts'
+      - 'src/lib/referrals/dynamicPosPreviewContract.ts'
+      - 'src/lib/referrals/programSaleFixtureTransaction.ts'
+      - 'src/lib/referrals/programWriterRollbackTransaction.ts'
+      - 'src/app/api/pos/referrals/dynamic-preview/route.test.ts'
       - 'src/app/api/public/cut-club/rewards/**/route.ts'
       - 'src/lib/__tests__/cutClubStagingReward*Route.test.ts'
 permissions:
