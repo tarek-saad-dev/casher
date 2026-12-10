@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { useCutClubVoucherPreview } from '@/hooks/useCutClubVoucherPreview';
 import {acquirePendingSaleRequestId,clearPendingSaleRequestId,hasUnresolvedSaleRequest} from '@/lib/sales/clientSaleRequestId';
 const POS_SALE_IDEMPOTENCY_UI_ENABLED=process.env.NEXT_PUBLIC_POS_SALE_IDEMPOTENCY_ENABLED==='true';
+import type {UnifiedPosVoucher} from '@/lib/referrals/posUnifiedWallet';
 import type {DynamicReferralFinancialQuote} from '@/lib/referrals/dynamicPosPreviewContract';
 const DYNAMIC_REFERRAL_UI_ENABLED=process.env.NEXT_PUBLIC_REFERRAL_DISPOSABLE_DYNAMIC_CHECKOUT==='true';
 const POS_REFERRALS_UI_ENABLED=POS_SALE_IDEMPOTENCY_UI_ENABLED&&process.env.NEXT_PUBLIC_POS_REFERRAL_CHECKOUT_ENABLED==='true';
@@ -186,7 +187,7 @@ export default function PosPage() {
   const [decemberBusy,setDecemberBusy] = useState(false);
   const [decemberError,setDecemberError]=useState<{key:string;message:string}|null>(null);
   const decemberKey = JSON.stringify([baseState.customer?.ClientID,viewBranch,revision,editingSaleId,baseState.items.map(i=>[i.ProID,i.EmpID,i.SPrice,i.Qty,i.Dis,i.DisVal,i.Bonus,!!i.packageMeta])]);
-  const [permanentReferral,setPermanentReferral]=useState<({key:string;percent:number;code:string;dynamicQuote?:DynamicReferralFinancialQuote}|{key:string;percent:20;voucherId:number})|null>(null);
+  const [permanentReferral,setPermanentReferral]=useState<({key:string;percent:number;code:string;dynamicQuote?:DynamicReferralFinancialQuote}|{key:string;percent:number;voucherId:number;dynamicQuote?:{kind:'VOUCHER_REDEMPTION';discountBps:number}}|{key:string;percent:number;creditMinor:number;dynamicQuote:{kind:'CREDIT_REDEMPTION';amountMinor:number}})|null>(null);
   const [cutClubStagingEnabled,setCutClubStagingEnabled]=useState(false);
   const [cutClubVoucherCode,setCutClubVoucherCode]=useState('');
   const cutClubKey=JSON.stringify([decemberKey,cutClubVoucherCode,baseState.discountPercent,baseState.discountValue,baseState.items.map(i=>i.id),baseState.shiftMoveId]);
@@ -222,7 +223,9 @@ export default function PosPage() {
   },[viewBranch?.branchId,revision]);
   useEffect(()=>{setCutClubVoucherCode('');cancelCutClubPreview();},[state.customer?.ClientID,editingSaleId,cancelCutClubPreview]);
   const referralCanApply=POS_REFERRALS_UI_ENABLED&&!cutClubVoucherCode&&!permanentReferral&&!decemberQuote&&!decemberProposal&&!decemberBusy&&!decemberMember&&!saving&&editingSaleId===null&&!!state.customer&&state.items.length>0&&state.discountPercent===0&&state.discountValue===0&&state.items.every(i=>!i.packageMeta&&i.SPrice>0&&i.Qty>0&&i.Dis===0&&i.DisVal===0);
-  const referralStale=!!permanentReferral&&(permanentReferral.key!==decemberKey||state.discountPercent!==permanentReferral.percent||Math.round(totals.headerDiscountValue*100)!==Math.round(totals.subTotal*permanentReferral.percent)||('dynamicQuote' in permanentReferral&&!!permanentReferral.dynamicQuote&&Math.round(totals.grandTotal*100)!==permanentReferral.dynamicQuote.grandTotalMinor)||!!decemberQuote||!!decemberProposal);
+  const referralStale=!!permanentReferral&&(permanentReferral.key!==decemberKey||state.discountPercent!==permanentReferral.percent||
+    Math.round(totals.headerDiscountValue*100)!==('creditMinor' in permanentReferral?permanentReferral.creditMinor:Math.round(totals.subTotal*permanentReferral.percent))||
+    ('code' in permanentReferral&&!!permanentReferral.dynamicQuote&&Math.round(totals.grandTotal*100)!==permanentReferral.dynamicQuote.grandTotalMinor)||!!decemberQuote||!!decemberProposal);
   const clearPermanentReferral=()=>{if(saveLockRef.current)return;setPermanentReferral(null);setDiscountPercent(0);setSaveError('');};
   const decemberKeyRef=useRef(decemberKey);
   decemberKeyRef.current=decemberKey;
@@ -761,7 +764,7 @@ export default function PosPage() {
         subTotal: totals.subTotal,
         dis: decemberQuote || permanentReferral ? 0 : state.discountPercent,
         disVal: decemberQuote || permanentReferral ? 0 : state.discountValue,
-        ...(permanentReferral ? ('code' in permanentReferral?{referralCode:permanentReferral.code,...(permanentReferral.dynamicQuote?{dynamicReferralQuote:permanentReferral.dynamicQuote}:{})}:{referralVoucherId:permanentReferral.voucherId}):{}),
+        ...(permanentReferral ? ('code' in permanentReferral?{referralCode:permanentReferral.code,...(permanentReferral.dynamicQuote?{dynamicReferralQuote:permanentReferral.dynamicQuote}:{})}:'voucherId' in permanentReferral?{referralVoucherId:permanentReferral.voucherId,...(permanentReferral.dynamicQuote?{dynamicReferralQuote:permanentReferral.dynamicQuote}:{})}:{dynamicReferralQuote:permanentReferral.dynamicQuote}):{}),
         ...(decemberQuote ? {decemberExam:{expectedDiscountMinor:decemberQuote.discountMinor}} : {}),
         grandTotal: totals.grandTotal,
         totalBonus: totals.totalBonus,
@@ -1191,6 +1194,23 @@ export default function PosPage() {
       code:permanentReferral&&'code' in permanentReferral?permanentReferral.code:null,
       voucherId:permanentReferral&&'voucherId' in permanentReferral?permanentReferral.voucherId:null,
       percent:permanentReferral?.percent,
+      creditMinor:permanentReferral&&'creditMinor' in permanentReferral?permanentReferral.creditMinor:undefined,
+      unified:DYNAMIC_REFERRAL_UI_ENABLED?{
+        subtotalMinor:Math.round(totals.subTotal*100),
+        onVoucher:(v:UnifiedPosVoucher,clientId:number)=>{
+          if(!referralCanApply||saveLockRef.current||clientId!==state.customer?.ClientID||decemberKeyRef.current!==decemberKey||!v.redemptionEnabled)return;
+          setPermanentReferral({key:decemberKey,percent:v.discountBps/100,voucherId:v.voucherId,
+            ...(v.source==='PROGRAM'?{dynamicQuote:{kind:'VOUCHER_REDEMPTION' as const,discountBps:v.discountBps}}:{})});
+          setDiscountPercent(v.discountBps/100);setVouchersOpen(false);
+        },
+        onCredit:(minor:number,clientId:number)=>{
+          if(!referralCanApply||saveLockRef.current||clientId!==state.customer?.ClientID||decemberKeyRef.current!==decemberKey||
+            !Number.isSafeInteger(minor)||minor<1||minor>=Math.round(totals.subTotal*100))return;
+          const percent=Math.round(minor/totals.subTotal*100)/100;
+          setPermanentReferral({key:decemberKey,percent,creditMinor:minor,dynamicQuote:{kind:'CREDIT_REDEMPTION',amountMinor:minor}});
+          setDiscountValue(minor/100);setVouchersOpen(false);
+        },
+      }:undefined,
       dynamic:DYNAMIC_REFERRAL_UI_ENABLED?{
         key:decemberKey,items:state.items.map(i=>({proId:i.ProID,sPrice:i.SPrice,qty:i.Qty,bonus:i.Bonus})),
         onApply:(code:string,clientId:number,quote:DynamicReferralFinancialQuote)=>{
