@@ -5,6 +5,10 @@ on:
     branches: ['qa/cut-club-unified-isolated-20261210']
     paths:
       - '.github/workflows/cut-club-reward-financial-real-sql.yml'
+      - 'src/lib/cut-club/stagingRewardSqlPort.ts'
+      - 'src/lib/cut-club/stagingInvoiceClaim.ts'
+      - 'scripts/cut-club/ci/seed-*-financial-ephemeral.cjs'
+      - 'src/lib/__tests__/cutClub*FinancialRealSql.test.ts'
       - 'src/app/api/public/cut-club/rewards/purchase/route.ts'
   pull_request:
     branches: [main]
