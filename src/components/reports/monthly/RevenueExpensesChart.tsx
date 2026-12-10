@@ -125,7 +125,7 @@ export default function RevenueExpensesChart({ dailyData, loading }: RevenueExpe
       <div className="grid grid-cols-2 gap-4 mt-6 pt-4 border-t border-border">
         <div className="text-center">
           <div className="text-sm text-muted-foreground mb-1">متوسط الوارد اليومي</div>
-          <div className="text-lg font-semibold text-emerald-600">
+          <div className="text-lg font-semibold text-success">
             {formatCurrency(
               dailyData.reduce((sum, d) => sum + d.revenue, 0) / dailyData.length
             )} ج.م
@@ -133,7 +133,7 @@ export default function RevenueExpensesChart({ dailyData, loading }: RevenueExpe
         </div>
         <div className="text-center">
           <div className="text-sm text-muted-foreground mb-1">متوسط الصادر اليومي</div>
-          <div className="text-lg font-semibold text-rose-600">
+          <div className="text-lg font-semibold text-destructive">
             {formatCurrency(
               dailyData.reduce((sum, d) => sum + d.expenses, 0) / dailyData.length
             )} ج.م

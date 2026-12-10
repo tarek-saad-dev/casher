@@ -1,163 +1,135 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
-  Crown, ShoppingBag, Package, Tag, AlertTriangle, Users,
-  RefreshCw, ArrowUpRight, Store, Gift, Settings, BarChart3
+  Crown, ShoppingBag, Package, Tag, AlertTriangle,
+  RefreshCw, ArrowUpRight, Store, Gift, Settings,
 } from 'lucide-react';
-import PageHeader from '@/components/cut-club/PageHeader';
-import StatCard from '@/components/cut-club/StatCard';
-import PremiumCard from '@/components/cut-club/PremiumCard';
-import { CardSkeleton } from '@/components/cut-club/LoadingSkeleton';
-import { Button } from '@/components/ui/button';
 import Link from 'next/link';
+import { useSession } from '@/hooks/useSession';
 
-interface StoreStats {
-  totalItems: number;
-  activeItems: number;
-  inactiveItems: number;
-  featuredItems: number;
-  outOfStockItems: number;
-  totalCategories: number;
-  activeCategories: number;
-  totalPurchases: number;
-  totalInventoryItems: number;
+const fields = [
+  'totalItems', 'activeItems', 'inactiveItems', 'featuredItems', 'outOfStockItems',
+  'totalCategories', 'activeCategories', 'totalPurchases', 'totalInventoryItems',
+] as const;
+type StoreStats = Record<(typeof fields)[number], number>;
+function isStoreStats(value: unknown): value is StoreStats {
+  if (!value || typeof value !== 'object') return false;
+  const data = value as Record<string, unknown>;
+  return fields.every(key => typeof data[key] === 'number' && Number.isSafeInteger(data[key]) && (data[key] as number) >= 0);
 }
 
 const quickLinks = [
-  { label: 'إدارة المتجر', href: '/admin/cut-club/store', icon: Store, color: 'text-blue-400' },
-  { label: 'المخزون', href: '/admin/cut-club/inventory', icon: Package, color: 'text-green-400' },
-  { label: 'صناديق الغموض', href: '/admin/cut-club/mystery-boxes', icon: Gift, color: 'text-purple-400' },
-  { label: 'الإعدادات', href: '/admin/cut-club/settings', icon: Settings, color: 'text-zinc-400' },
+  { label: 'إدارة المتجر', detail: 'المنتجات والمكافآت المتاحة', href: '/admin/cut-club/store', icon: Store },
+  { label: 'المخزون', detail: 'متابعة عناصر ومكافآت العملاء', href: '/admin/cut-club/inventory', icon: Package },
+  { label: 'صناديق الغموض', detail: 'إدارة الصناديق والمحتويات', href: '/admin/cut-club/mystery-boxes', icon: Gift },
+  { label: 'الإعدادات', detail: 'إعدادات نظام الولاء', href: '/admin/cut-club/settings', icon: Settings },
 ];
+const metrics = [
+  { key: 'totalItems', label: 'إجمالي عناصر المتجر', icon: Package },
+  { key: 'activeItems', label: 'العناصر النشطة', icon: Tag },
+  { key: 'featuredItems', label: 'العناصر المميزة', icon: Crown },
+  { key: 'outOfStockItems', label: 'عناصر نفدت من المخزون', icon: AlertTriangle },
+  { key: 'totalPurchases', label: 'سجلات مشتريات العملاء', icon: ShoppingBag },
+  { key: 'totalInventoryItems', label: 'عناصر العملاء النشطة', icon: Gift },
+] as const;
+const number = new Intl.NumberFormat('ar-EG');
 
 export default function CutClubOverviewPage() {
-  const [stats, setStats] = useState<StoreStats | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-
-  const fetchStats = async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const res = await fetch('/api/admin/store/stats');
-      const data = await res.json();
-      if (data.ok) {
-        setStats(data.stats);
-      } else {
-        setError(data.error || 'Failed to load stats');
-      }
-    } catch {
-      setError('Network error');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const { user, loading: sessionLoading, isAuthenticated } = useSession();
+  const userId = isAuthenticated ? user?.UserID : undefined;
+  const tenantId = user?.TenantId;
+  const membershipId = user?.MembershipId;
+  const branchId = user?.ActiveBranchID;
+  const [attempt, setAttempt] = useState(0);
+  const scope = useMemo(() => ({ userId, tenantId, membershipId, branchId, attempt }),
+    [userId, tenantId, membershipId, branchId, attempt]);
+  const [result, setResult] = useState<{ scope: typeof scope; stats: StoreStats | null; error: string | null } | null>(null);
+  const current = result?.scope === scope ? result : null;
+  const loading = !current && (sessionLoading || !!userId);
 
   useEffect(() => {
-    fetchStats();
-  }, []);
-
-  const formatNumber = (num: number) => new Intl.NumberFormat('ar-EG').format(num);
+    if (!scope.userId) return;
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const res = await fetch('/api/admin/store/stats', { signal: controller.signal, cache: 'no-store' });
+        if (!res.ok) throw Error(res.status === 401 || res.status === 403 ? 'لا تتوفر صلاحية عرض إحصائيات المتجر.' : 'تعذر تحميل إحصائيات المتجر.');
+        const data = await res.json();
+        if (data?.ok !== true || !isStoreStats(data.stats)) throw Error('تعذر التحقق من بيانات إحصائيات المتجر.');
+        if (!controller.signal.aborted) setResult({ scope, stats: data.stats, error: null });
+      } catch (err) {
+        if (!controller.signal.aborted) setResult({ scope, stats: null, error: err instanceof Error ? err.message : 'تعذر تحميل الإحصائيات.' });
+      }
+    })();
+    return () => controller.abort();
+  }, [scope]);
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a] text-white">
-      <PageHeader
-        icon={Crown}
-        title="CUT CLUB"
-        description="لوحة التحكم الرئيسية لإدارة اقتصاد الولاء"
-        actions={
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={fetchStats}
-            className="border-zinc-700 hover:bg-zinc-800"
-          >
-            <RefreshCw className="w-4 h-4 ml-2" />
-            تحديث
-          </Button>
-        }
-      />
-
-      <div className="px-4 sm:px-6 py-6 space-y-6">
-        {error && (
-          <div className="p-4 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400">
-            {error}
+    <div dir="rtl" className="mx-auto w-full max-w-6xl space-y-6 py-3 text-foreground md:py-5">
+      <header className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
+            <Crown aria-hidden="true" className="size-6" />
           </div>
-        )}
-        {loading ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {Array.from({ length: 6 }).map((_, i) => (
-              <CardSkeleton key={i} />
-            ))}
+          <div className="min-w-0">
+            <h1 className="text-2xl font-bold tracking-tight">CUT CLUB</h1>
+            <p className="mt-1 text-sm text-muted-foreground">إدارة المتجر والمكافآت والولاء</p>
           </div>
-        ) : (
-          <>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              <StatCard
-                title="إجمالي المنتجات"
-                value={formatNumber(stats?.totalItems || 0)}
-                icon={Package}
-                iconColor="text-blue-400"
-                iconBgColor="bg-blue-500/10"
-              />
-              <StatCard
-                title="المنتجات النشطة"
-                value={formatNumber(stats?.activeItems || 0)}
-                icon={Tag}
-                iconColor="text-green-400"
-                iconBgColor="bg-green-500/10"
-              />
-              <StatCard
-                title="المنتجات المميزة"
-                value={formatNumber(stats?.featuredItems || 0)}
-                icon={Crown}
-                iconColor="text-yellow-400"
-                iconBgColor="bg-yellow-500/10"
-              />
-              <StatCard
-                title="نفذ من المخزون"
-                value={formatNumber(stats?.outOfStockItems || 0)}
-                icon={AlertTriangle}
-                iconColor="text-red-400"
-                iconBgColor="bg-red-500/10"
-              />
-              <StatCard
-                title="إجمالي المشتريات"
-                value={formatNumber(stats?.totalPurchases || 0)}
-                icon={ShoppingBag}
-                iconColor="text-cyan-400"
-                iconBgColor="bg-cyan-500/10"
-              />
-              <StatCard
-                title="العناصر في المخزون"
-                value={formatNumber(stats?.totalInventoryItems || 0)}
-                icon={Users}
-                iconColor="text-purple-400"
-                iconBgColor="bg-purple-500/10"
-              />
-            </div>
+        </div>
+        <button type="button" disabled={loading || !userId} aria-busy={loading || undefined}
+          onClick={() => setAttempt(value => value + 1)}
+          className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border bg-card px-4 text-sm font-semibold hover:bg-surface-muted focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">
+          <RefreshCw aria-hidden="true" className={`size-4 ${loading ? 'animate-spin motion-reduce:animate-none' : ''}`} />
+          تحديث الإحصائيات
+        </button>
+      </header>
 
-            <PremiumCard>
-              <h2 className="text-lg font-bold text-white mb-4 flex items-center gap-2">
-                <BarChart3 className="h-5 w-5 text-yellow-500" />
-                الوصول السريع
-              </h2>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                {quickLinks.map((link) => (
-                  <Link key={link.href} href={link.href} className="group">
-                    <div className="p-4 rounded-lg bg-zinc-800/50 border border-zinc-700 hover:border-yellow-500/50 hover:bg-zinc-800 transition-all">
-                      <link.icon className={`h-6 w-6 mb-2 ${link.color}`} />
-                      <p className="font-medium text-white group-hover:text-yellow-400 transition-colors">{link.label}</p>
-                      <ArrowUpRight className="h-4 w-4 text-zinc-500 group-hover:text-yellow-400 transition-colors mt-2" />
-                    </div>
-                  </Link>
-                ))}
+      <section aria-labelledby="club-actions" className="space-y-3">
+        <h2 id="club-actions" className="text-lg font-bold">ماذا تريد أن تدير؟</h2>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {quickLinks.map(item => (
+            <Link key={item.href} href={item.href} prefetch={false}
+              className="group flex min-h-24 items-start gap-3 rounded-2xl border border-border bg-card p-4 transition-colors hover:bg-surface-muted focus-visible:ring-2 focus-visible:ring-ring">
+              <item.icon aria-hidden="true" className="mt-0.5 size-6 shrink-0 text-primary" />
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold">{item.label}</p>
+                <p className="mt-1 text-xs leading-5 text-muted-foreground">{item.detail}</p>
               </div>
-            </PremiumCard>
-          </>
+              <ArrowUpRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+            </Link>
+          ))}
+        </div>
+      </section>
+
+      <section aria-labelledby="club-summary" className="space-y-3">
+        <div>
+          <h2 id="club-summary" className="text-lg font-bold">ملخص المتجر والمكافآت</h2>
+          <p className="mt-1 text-sm text-muted-foreground">إحصائيات المتجر العامة، وليست تقريرًا عن فرع محدد أو رصيد النقاط.</p>
+        </div>
+        {loading ? (
+          <p role="status" className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">جاري تحميل الإحصائيات…</p>
+        ) : current?.stats ? (
+          <dl className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+            {metrics.map(item => (
+              <div key={item.key} className="min-w-0 rounded-2xl border border-border bg-card p-3 sm:p-5">
+                <div className="flex items-start justify-between gap-2">
+                  <dt className="text-sm leading-5 text-muted-foreground">{item.label}</dt>
+                  <item.icon aria-hidden="true" className={`size-5 shrink-0 ${item.key === 'outOfStockItems' && current.stats![item.key] > 0 ? 'text-warning' : 'text-primary'}`} />
+                </div>
+                <dd className="mt-3 break-words text-2xl font-bold tabular-nums">{number.format(current.stats![item.key])}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : (
+          <div role="alert" className="space-y-2 rounded-xl border border-warning/30 bg-warning-soft p-4">
+            <p className="font-semibold">{current?.error ?? 'جلسة الإدارة غير متاحة.'}</p>
+            <p className="text-sm text-muted-foreground">البيانات غير متاحة، وليس معنى ذلك أن أعداد المنتجات أو المشتريات صفر. يمكنك استخدام روابط الإدارة بالأعلى.</p>
+            {userId && <button type="button" onClick={() => setAttempt(value => value + 1)}
+              className="min-h-11 rounded-lg border border-border bg-card px-4 text-sm font-semibold focus-visible:ring-2 focus-visible:ring-ring">إعادة المحاولة</button>}
+          </div>
         )}
-      </div>
+      </section>
     </div>
   );
 }

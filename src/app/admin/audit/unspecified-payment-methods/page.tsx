@@ -41,13 +41,13 @@ interface PaymentMethod { ID: number; Name: string; }
 interface Category { ExpINID: number; CatName: string; ExpINType: string; }
 
 function ConfidenceBadge({ confidence }: { confidence: 'high' | 'medium' | 'low' }) {
-  const styles = { high: 'bg-emerald-500/10 text-emerald-400', medium: 'bg-amber-500/10 text-amber-400', low: 'bg-zinc-500/10 text-zinc-400' };
+  const styles = { high: 'bg-success-soft text-success', medium: 'bg-warning-soft text-warning', low: 'bg-surface-muted text-muted-foreground' };
   const labels = { high: 'مرتفع', medium: 'متوسط', low: 'منخفض' };
   return <Badge variant="outline" className={cn('text-xs', styles[confidence])}>{labels[confidence]}</Badge>;
 }
 
 function TypeBadge({ type }: { type: 'ايرادات' | 'مصروفات' }) {
-  const styles = { ايرادات: 'bg-emerald-500/10 text-emerald-400', مصروفات: 'bg-rose-500/10 text-rose-400' };
+  const styles = { ايرادات: 'bg-success-soft text-success', مصروفات: 'bg-destructive-soft text-destructive' };
   return <Badge variant="outline" className={cn('text-xs font-medium', styles[type])}>{type}</Badge>;
 }
 
@@ -236,7 +236,7 @@ export default function UnspecifiedPaymentMethodsPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#050505] p-4 md:p-6" dir="rtl">
+    <div className="min-h-screen bg-background p-4 md:p-6" dir="rtl">
       <PageHeader title="طرق الدفع غير المحددة" description="تدقيق وتصحيح المعاملات بدون طريقة دفع">
         <div className="flex items-center gap-2">
           {summary && summary.totalCount > 0 && (
@@ -245,37 +245,37 @@ export default function UnspecifiedPaymentMethodsPage() {
               size="sm" 
               onClick={handleFixAllToCash}
               disabled={updating}
-              className="bg-emerald-600 hover:bg-emerald-700 text-white"
+              className="bg-primary hover:bg-primary-hover text-primary-foreground"
             >
               {updating ? <Loader2 className="w-4 h-4 ml-2 animate-spin" /> : <CheckSquare className="w-4 h-4 ml-2" />}
               تحويل الكل لكاش
             </Button>
           )}
-          <Button variant="outline" size="sm" onClick={() => { setShowDiagnostic(true); loadDiagnosticReport(); }} className="border-zinc-700 text-zinc-300 hover:bg-zinc-800">
+          <Button variant="outline" size="sm" onClick={() => { setShowDiagnostic(true); loadDiagnosticReport(); }} className="border-border text-foreground hover:bg-surface-muted">
             <FileQuestion className="w-4 h-4 ml-2" />تقرير التحليل
           </Button>
-          <Button variant="outline" size="sm" onClick={exportToCSV} className="border-zinc-700 text-zinc-300 hover:bg-zinc-800">
+          <Button variant="outline" size="sm" onClick={exportToCSV} className="border-border text-foreground hover:bg-surface-muted">
             <FileSpreadsheet className="w-4 h-4 ml-2" />تصدير
           </Button>
-          <Button variant="outline" size="sm" onClick={loadData} className="border-zinc-700 text-zinc-300 hover:bg-zinc-800">
+          <Button variant="outline" size="sm" onClick={loadData} className="border-border text-foreground hover:bg-surface-muted">
             <RefreshCw className={cn('w-4 h-4 ml-2', loading && 'animate-spin')} />تحديث
           </Button>
         </div>
       </PageHeader>
 
       {error && (
-        <div className="mb-6 p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 flex items-center gap-3">
-          <ShieldAlert className="w-5 h-5 text-rose-400" />
-          <p className="text-rose-400 text-sm">{error}</p>
-          <Button variant="ghost" size="sm" onClick={() => setError(null)} className="mr-auto text-rose-400"><X className="w-4 h-4" /></Button>
+        <div className="mb-6 p-4 rounded-xl bg-destructive-soft border border-destructive/20 flex items-center gap-3">
+          <ShieldAlert className="w-5 h-5 text-destructive" />
+          <p className="text-destructive text-sm">{error}</p>
+          <Button variant="ghost" size="sm" onClick={() => setError(null)} className="mr-auto text-destructive"><X className="w-4 h-4" /></Button>
         </div>
       )}
 
       {updateSuccess && (
-        <div className="mb-6 p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center gap-3">
-          <CheckSquare className="w-5 h-5 text-emerald-400" />
-          <p className="text-emerald-400 text-sm">{updateSuccess}</p>
-          <Button variant="ghost" size="sm" onClick={() => setUpdateSuccess(null)} className="mr-auto text-emerald-400"><X className="w-4 h-4" /></Button>
+        <div className="mb-6 p-4 rounded-xl bg-success-soft border border-success/20 flex items-center gap-3">
+          <CheckSquare className="w-5 h-5 text-success" />
+          <p className="text-success text-sm">{updateSuccess}</p>
+          <Button variant="ghost" size="sm" onClick={() => setUpdateSuccess(null)} className="mr-auto text-success"><X className="w-4 h-4" /></Button>
         </div>
       )}
 
@@ -289,91 +289,91 @@ export default function UnspecifiedPaymentMethodsPage() {
       )}
 
       {selectedIds.size > 0 && (
-        <div className="mb-6 p-4 rounded-xl bg-amber-500/5 border border-amber-500/20 flex flex-wrap items-center gap-4">
-          <span className="text-sm text-amber-400 font-medium">تم اختيار {selectedIds.size} معاملة</span>
+        <div className="mb-6 p-4 rounded-xl bg-warning-soft border border-warning/20 flex flex-wrap items-center gap-4">
+          <span className="text-sm text-warning font-medium">تم اختيار {selectedIds.size} معاملة</span>
           <div className="flex-1" />
           <Select value={bulkPaymentMethodId} onValueChange={setBulkPaymentMethodId}>
-            <SelectTrigger className="w-48 bg-zinc-900 border-zinc-700 text-white"><SelectValue placeholder="اختر طريقة الدفع" /></SelectTrigger>
-            <SelectContent className="bg-zinc-900 border-zinc-700">
-              {paymentMethods.map(pm => <SelectItem key={pm.ID} value={pm.ID.toString()} className="text-white">{pm.Name}</SelectItem>)}
+            <SelectTrigger className="w-48 bg-card border-border text-foreground"><SelectValue placeholder="اختر طريقة الدفع" /></SelectTrigger>
+            <SelectContent className="bg-card border-border">
+              {paymentMethods.map(pm => <SelectItem key={pm.ID} value={pm.ID.toString()} className="text-foreground">{pm.Name}</SelectItem>)}
             </SelectContent>
           </Select>
-          <Button onClick={handleBulkUpdate} disabled={!bulkPaymentMethodId || updating} className="bg-amber-500 hover:bg-amber-600 text-black">
+          <Button onClick={handleBulkUpdate} disabled={!bulkPaymentMethodId || updating} className="bg-primary hover:bg-primary-hover text-primary-foreground">
             {updating ? <Loader2 className="w-4 h-4 animate-spin ml-2" /> : <Save className="w-4 h-4 ml-2" />}تحديث
           </Button>
-          <Button variant="ghost" size="sm" onClick={() => { setSelectedIds(new Set()); setSelectAll(false); }} className="text-zinc-400">إلغاء</Button>
+          <Button variant="ghost" size="sm" onClick={() => { setSelectedIds(new Set()); setSelectAll(false); }} className="text-muted-foreground">إلغاء</Button>
         </div>
       )}
 
-      <div className="mb-6 p-4 rounded-xl bg-zinc-900/50 border border-zinc-800/50">
-        <div className="flex items-center gap-2 mb-4 text-zinc-400">
+      <div className="mb-6 p-4 rounded-xl bg-surface-muted border border-border">
+        <div className="flex items-center gap-2 mb-4 text-muted-foreground">
           <Filter className="w-4 h-4" /><span className="text-sm font-medium">الفلاتر</span>
-          <Button variant="ghost" size="sm" onClick={resetFilters} className="mr-auto text-xs text-zinc-500">إعادة ضبط</Button>
+          <Button variant="ghost" size="sm" onClick={resetFilters} className="mr-auto text-xs text-muted-foreground">إعادة ضبط</Button>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div className="relative">
-            <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500" />
-            <Input placeholder="بحث..." value={filters.search} onChange={(e) => setFilters(f => ({ ...f, search: e.target.value }))} className="pr-10 bg-zinc-900 border-zinc-700 text-white" />
+            <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+            <Input placeholder="بحث..." value={filters.search} onChange={(e) => setFilters(f => ({ ...f, search: e.target.value }))} className="pr-10 bg-card border-border text-foreground" />
           </div>
           <Select value={filters.type} onValueChange={(v) => setFilters(f => ({ ...f, type: v }))}>
-            <SelectTrigger className="bg-zinc-900 border-zinc-700 text-white"><SelectValue placeholder="نوع المعاملة" /></SelectTrigger>
-            <SelectContent className="bg-zinc-900 border-zinc-700">
-              <SelectItem value="all" className="text-white">الكل</SelectItem>
-              <SelectItem value="revenue" className="text-white">إيرادات</SelectItem>
-              <SelectItem value="expense" className="text-white">مصروفات</SelectItem>
+            <SelectTrigger className="bg-card border-border text-foreground"><SelectValue placeholder="نوع المعاملة" /></SelectTrigger>
+            <SelectContent className="bg-card border-border">
+              <SelectItem value="all" className="text-foreground">الكل</SelectItem>
+              <SelectItem value="revenue" className="text-foreground">إيرادات</SelectItem>
+              <SelectItem value="expense" className="text-foreground">مصروفات</SelectItem>
             </SelectContent>
           </Select>
           <Select value={filters.categoryId} onValueChange={(v) => setFilters(f => ({ ...f, categoryId: v }))}>
-            <SelectTrigger className="bg-zinc-900 border-zinc-700 text-white"><SelectValue placeholder="الفئة" /></SelectTrigger>
-            <SelectContent className="bg-zinc-900 border-zinc-700 max-h-60">
-              <SelectItem value="all" className="text-white">جميع الفئات</SelectItem>
-              {categories.map(cat => <SelectItem key={cat.ExpINID} value={cat.ExpINID.toString()} className="text-white">{cat.CatName}</SelectItem>)}
+            <SelectTrigger className="bg-card border-border text-foreground"><SelectValue placeholder="الفئة" /></SelectTrigger>
+            <SelectContent className="bg-card border-border max-h-60">
+              <SelectItem value="all" className="text-foreground">جميع الفئات</SelectItem>
+              {categories.map(cat => <SelectItem key={cat.ExpINID} value={cat.ExpINID.toString()} className="text-foreground">{cat.CatName}</SelectItem>)}
             </SelectContent>
           </Select>
-          <Input type="date" placeholder="من تاريخ" value={filters.fromDate} onChange={(e) => setFilters(f => ({ ...f, fromDate: e.target.value }))} className="bg-zinc-900 border-zinc-700 text-white" />
-          <Input type="date" placeholder="إلى تاريخ" value={filters.toDate} onChange={(e) => setFilters(f => ({ ...f, toDate: e.target.value }))} className="bg-zinc-900 border-zinc-700 text-white" />
+          <Input type="date" placeholder="من تاريخ" value={filters.fromDate} onChange={(e) => setFilters(f => ({ ...f, fromDate: e.target.value }))} className="bg-card border-border text-foreground" />
+          <Input type="date" placeholder="إلى تاريخ" value={filters.toDate} onChange={(e) => setFilters(f => ({ ...f, toDate: e.target.value }))} className="bg-card border-border text-foreground" />
         </div>
       </div>
 
-      <div className="rounded-xl border border-zinc-800/50 overflow-hidden bg-zinc-900/30">
+      <div className="rounded-xl border border-border overflow-hidden bg-surface-muted">
         <div className="overflow-x-auto">
           <Table>
             <TableHeader>
-              <TableRow className="border-zinc-800 hover:bg-transparent">
-                <TableHead className="w-12 py-4"><Checkbox checked={selectAll} onCheckedChange={toggleSelectAll} className="border-zinc-600" /></TableHead>
-                <TableHead className="text-zinc-400 font-medium">التاريخ</TableHead>
-                <TableHead className="text-zinc-400 font-medium">النوع</TableHead>
-                <TableHead className="text-zinc-400 font-medium">المبلغ</TableHead>
-                <TableHead className="text-zinc-400 font-medium">الفئة</TableHead>
-                <TableHead className="text-zinc-400 font-medium">الوصف</TableHead>
-                <TableHead className="text-zinc-400 font-medium">المنشئ</TableHead>
-                <TableHead className="text-zinc-400 font-medium">السبب المحتمل</TableHead>
-                <TableHead className="text-zinc-400 font-medium">الثقة</TableHead>
-                <TableHead className="text-zinc-400 font-medium">طريقة الدفع</TableHead>
+              <TableRow className="border-border hover:bg-transparent">
+                <TableHead className="w-12 py-4"><Checkbox checked={selectAll} onCheckedChange={toggleSelectAll} className="border-border" /></TableHead>
+                <TableHead className="text-muted-foreground font-medium">التاريخ</TableHead>
+                <TableHead className="text-muted-foreground font-medium">النوع</TableHead>
+                <TableHead className="text-muted-foreground font-medium">المبلغ</TableHead>
+                <TableHead className="text-muted-foreground font-medium">الفئة</TableHead>
+                <TableHead className="text-muted-foreground font-medium">الوصف</TableHead>
+                <TableHead className="text-muted-foreground font-medium">المنشئ</TableHead>
+                <TableHead className="text-muted-foreground font-medium">السبب المحتمل</TableHead>
+                <TableHead className="text-muted-foreground font-medium">الثقة</TableHead>
+                <TableHead className="text-muted-foreground font-medium">طريقة الدفع</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {loading ? (
-                <TableRow><TableCell colSpan={10} className="py-16 text-center"><Loader2 className="w-8 h-8 animate-spin mx-auto text-zinc-500" /><p className="mt-4 text-sm text-zinc-500">جاري التحميل...</p></TableCell></TableRow>
+                <TableRow><TableCell colSpan={10} className="py-16 text-center"><Loader2 className="w-8 h-8 animate-spin mx-auto text-muted-foreground" /><p className="mt-4 text-sm text-muted-foreground">جاري التحميل...</p></TableCell></TableRow>
               ) : transactions.length === 0 ? (
-                <TableRow><TableCell colSpan={10} className="py-16 text-center"><div className="flex flex-col items-center gap-3"><CheckSquare className="w-12 h-12 text-emerald-500/50" /><p className="text-zinc-400">لا توجد معاملات غير محددة</p></div></TableCell></TableRow>
+                <TableRow><TableCell colSpan={10} className="py-16 text-center"><div className="flex flex-col items-center gap-3"><CheckSquare className="w-12 h-12 text-success" /><p className="text-muted-foreground">لا توجد معاملات غير محددة</p></div></TableCell></TableRow>
               ) : (
                 transactions.map((t) => (
-                  <TableRow key={t.ID} className={cn('border-zinc-800 hover:bg-zinc-800/50', selectedIds.has(t.ID) && 'bg-amber-500/5')}>
-                    <TableCell className="py-4"><Checkbox checked={selectedIds.has(t.ID)} onCheckedChange={() => toggleSelect(t.ID)} className="border-zinc-600" /></TableCell>
-                    <TableCell className="text-white"><div className="flex flex-col"><span>{t.invDate}</span><span className="text-xs text-zinc-500">{t.invTime}</span></div></TableCell>
+                  <TableRow key={t.ID} className={cn('border-border hover:bg-surface-muted', selectedIds.has(t.ID) && 'bg-warning-soft')}>
+                    <TableCell className="py-4"><Checkbox checked={selectedIds.has(t.ID)} onCheckedChange={() => toggleSelect(t.ID)} className="border-border" /></TableCell>
+                    <TableCell className="text-foreground"><div className="flex flex-col"><span>{t.invDate}</span><span className="text-xs text-muted-foreground">{t.invTime}</span></div></TableCell>
                     <TableCell><TypeBadge type={t.invType} /></TableCell>
-                    <TableCell className="font-medium text-white">{t.GrandTolal.toLocaleString()} ج.م</TableCell>
-                    <TableCell className="text-zinc-300">{t.CategoryName}</TableCell>
-                    <TableCell className="text-zinc-400 max-w-xs truncate">{t.Notes || '-'}</TableCell>
-                    <TableCell className="text-zinc-300">{t.UserName || 'غير معروف'}</TableCell>
-                    <TableCell className="max-w-xs"><p className="text-xs text-zinc-400 leading-relaxed" title={t.possibleCause}>{t.possibleCause}</p></TableCell>
+                    <TableCell className="font-medium text-foreground">{t.GrandTolal.toLocaleString()} ج.م</TableCell>
+                    <TableCell className="text-foreground">{t.CategoryName}</TableCell>
+                    <TableCell className="text-muted-foreground max-w-xs truncate">{t.Notes || '-'}</TableCell>
+                    <TableCell className="text-foreground">{t.UserName || 'غير معروف'}</TableCell>
+                    <TableCell className="max-w-xs"><p className="text-xs text-muted-foreground leading-relaxed" title={t.possibleCause}>{t.possibleCause}</p></TableCell>
                     <TableCell><ConfidenceBadge confidence={t.causeConfidence} /></TableCell>
                     <TableCell>
                       <Select onValueChange={(v) => handleSingleUpdate(t.ID, parseInt(v))}>
-                        <SelectTrigger className="w-32 h-8 text-xs bg-zinc-800 border-zinc-700 text-white"><SelectValue placeholder="اختر" /></SelectTrigger>
-                        <SelectContent className="bg-zinc-900 border-zinc-700">
-                          {paymentMethods.map(pm => <SelectItem key={pm.ID} value={pm.ID.toString()} className="text-white text-xs">{pm.Name}</SelectItem>)}
+                        <SelectTrigger className="w-32 h-8 text-xs bg-surface-muted border-border text-foreground"><SelectValue placeholder="اختر" /></SelectTrigger>
+                        <SelectContent className="bg-card border-border">
+                          {paymentMethods.map(pm => <SelectItem key={pm.ID} value={pm.ID.toString()} className="text-foreground text-xs">{pm.Name}</SelectItem>)}
                         </SelectContent>
                       </Select>
                     </TableCell>
@@ -385,12 +385,12 @@ export default function UnspecifiedPaymentMethodsPage() {
         </div>
 
         {!loading && transactions.length > 0 && (
-          <div className="flex items-center justify-between p-4 border-t border-zinc-800">
-            <span className="text-sm text-zinc-500">عرض {((page - 1) * limit) + 1} - {Math.min(page * limit, totalCount)} من {totalCount}</span>
+          <div className="flex items-center justify-between p-4 border-t border-border">
+            <span className="text-sm text-muted-foreground">عرض {((page - 1) * limit) + 1} - {Math.min(page * limit, totalCount)} من {totalCount}</span>
             <div className="flex items-center gap-2">
-              <Button variant="outline" size="sm" onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1} className="border-zinc-700 text-zinc-300"><ChevronRight className="w-4 h-4" /></Button>
-              <span className="text-sm text-zinc-500 px-3">صفحة {page} من {totalPages}</span>
-              <Button variant="outline" size="sm" onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page === totalPages} className="border-zinc-700 text-zinc-300"><ChevronLeft className="w-4 h-4" /></Button>
+              <Button variant="outline" size="sm" onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1} className="border-border text-foreground"><ChevronRight className="w-4 h-4" /></Button>
+              <span className="text-sm text-muted-foreground px-3">صفحة {page} من {totalPages}</span>
+              <Button variant="outline" size="sm" onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page === totalPages} className="border-border text-foreground"><ChevronLeft className="w-4 h-4" /></Button>
             </div>
           </div>
         )}
@@ -398,32 +398,32 @@ export default function UnspecifiedPaymentMethodsPage() {
 
       {/* Diagnostic Report Modal */}
       <Dialog open={showDiagnostic} onOpenChange={setShowDiagnostic}>
-        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto bg-zinc-900 border-zinc-700" dir="rtl">
+        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto bg-card border-border" dir="rtl">
           <DialogHeader>
-            <DialogTitle className="text-white flex items-center gap-2">
-              <BarChart3 className="w-5 h-5 text-amber-400" />
+            <DialogTitle className="text-foreground flex items-center gap-2">
+              <BarChart3 className="w-5 h-5 text-warning" />
               تقرير التحليل التشخيصي
             </DialogTitle>
           </DialogHeader>
 
           {loadingDiagnostic ? (
-            <div className="py-12 text-center"><Loader2 className="w-8 h-8 animate-spin mx-auto text-zinc-500" /><p className="mt-4 text-zinc-400">جاري تحميل التقرير...</p></div>
+            <div className="py-12 text-center"><Loader2 className="w-8 h-8 animate-spin mx-auto text-muted-foreground" /><p className="mt-4 text-muted-foreground">جاري تحميل التقرير...</p></div>
           ) : diagnosticData ? (
             <div className="space-y-6">
               {/* Summary */}
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                <div className="p-4 rounded-lg bg-zinc-800/50"><p className="text-xs text-zinc-500">المعاملات المفحوصة</p><p className="text-xl font-bold text-white">{diagnosticData.summary.totalTransactionsScanned.toLocaleString()}</p></div>
-                <div className="p-4 rounded-lg bg-rose-500/10 border border-rose-500/20"><p className="text-xs text-rose-400">غير محددة</p><p className="text-xl font-bold text-rose-400">{diagnosticData.summary.unspecifiedCount.toLocaleString()}</p></div>
-                <div className="p-4 rounded-lg bg-zinc-800/50"><p className="text-xs text-zinc-500">النسبة</p><p className="text-xl font-bold text-white">{diagnosticData.summary.unspecifiedPercentage.toFixed(2)}%</p></div>
-                <div className="p-4 rounded-lg bg-zinc-800/50"><p className="text-xs text-zinc-500">أقدم تاريخ</p><p className="text-sm font-bold text-white">{diagnosticData.summary.earliestUnspecifiedDate || 'N/A'}</p></div>
+                <div className="p-4 rounded-lg bg-surface-muted"><p className="text-xs text-muted-foreground">المعاملات المفحوصة</p><p className="text-xl font-bold text-foreground">{diagnosticData.summary.totalTransactionsScanned.toLocaleString()}</p></div>
+                <div className="p-4 rounded-lg bg-destructive-soft border border-destructive/20"><p className="text-xs text-destructive">غير محددة</p><p className="text-xl font-bold text-destructive">{diagnosticData.summary.unspecifiedCount.toLocaleString()}</p></div>
+                <div className="p-4 rounded-lg bg-surface-muted"><p className="text-xs text-muted-foreground">النسبة</p><p className="text-xl font-bold text-foreground">{diagnosticData.summary.unspecifiedPercentage.toFixed(2)}%</p></div>
+                <div className="p-4 rounded-lg bg-surface-muted"><p className="text-xs text-muted-foreground">أقدم تاريخ</p><p className="text-sm font-bold text-foreground">{diagnosticData.summary.earliestUnspecifiedDate || 'N/A'}</p></div>
               </div>
 
               {/* Root Cause */}
-              <div className="p-4 rounded-lg bg-amber-500/5 border border-amber-500/20">
-                <h3 className="text-amber-400 font-medium mb-2">السبب الجذري الرئيسي</h3>
-                <p className="text-white">{diagnosticData.rootCauseAnalysis.primaryCause}</p>
+              <div className="p-4 rounded-lg bg-warning-soft border border-warning/20">
+                <h3 className="text-warning font-medium mb-2">السبب الجذري الرئيسي</h3>
+                <p className="text-foreground">{diagnosticData.rootCauseAnalysis.primaryCause}</p>
                 <div className="mt-3 flex items-center gap-2">
-                  <span className="text-sm text-zinc-400">الثقة:</span>
+                  <span className="text-sm text-muted-foreground">الثقة:</span>
                   <ConfidenceBadge confidence={diagnosticData.rootCauseAnalysis.confidence} />
                 </div>
               </div>
@@ -431,10 +431,10 @@ export default function UnspecifiedPaymentMethodsPage() {
               {/* Contributing Factors */}
               {diagnosticData.rootCauseAnalysis.contributingFactors.length > 0 && (
                 <div>
-                  <h3 className="text-zinc-400 text-sm font-medium mb-2">العوامل المساهمة</h3>
+                  <h3 className="text-muted-foreground text-sm font-medium mb-2">العوامل المساهمة</h3>
                   <ul className="space-y-1">
                     {diagnosticData.rootCauseAnalysis.contributingFactors.map((factor: string, i: number) => (
-                      <li key={i} className="text-sm text-zinc-300 flex items-center gap-2"><span className="w-1.5 h-1.5 rounded-full bg-amber-400" />{factor}</li>
+                      <li key={i} className="text-sm text-foreground flex items-center gap-2"><span className="w-1.5 h-1.5 rounded-full bg-warning" />{factor}</li>
                     ))}
                   </ul>
                 </div>
@@ -442,24 +442,24 @@ export default function UnspecifiedPaymentMethodsPage() {
 
               {/* Recommendations */}
               <div className="space-y-3">
-                <h3 className="text-zinc-400 text-sm font-medium">التوصيات</h3>
+                <h3 className="text-muted-foreground text-sm font-medium">التوصيات</h3>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                  <div className="p-3 rounded-lg bg-rose-500/5 border border-rose-500/20">
-                    <p className="text-xs text-rose-400 font-medium mb-2">فورية</p>
+                  <div className="p-3 rounded-lg bg-destructive-soft border border-destructive/20">
+                    <p className="text-xs text-destructive font-medium mb-2">فورية</p>
                     <ul className="space-y-1">
-                      {diagnosticData.recommendations.immediate.map((r: string, i: number) => <li key={i} className="text-xs text-zinc-300">• {r}</li>)}
+                      {diagnosticData.recommendations.immediate.map((r: string, i: number) => <li key={i} className="text-xs text-foreground">• {r}</li>)}
                     </ul>
                   </div>
-                  <div className="p-3 rounded-lg bg-amber-500/5 border border-amber-500/20">
-                    <p className="text-xs text-amber-400 font-medium mb-2">قصيرة المدى</p>
+                  <div className="p-3 rounded-lg bg-warning-soft border border-warning/20">
+                    <p className="text-xs text-warning font-medium mb-2">قصيرة المدى</p>
                     <ul className="space-y-1">
-                      {diagnosticData.recommendations.shortTerm.map((r: string, i: number) => <li key={i} className="text-xs text-zinc-300">• {r}</li>)}
+                      {diagnosticData.recommendations.shortTerm.map((r: string, i: number) => <li key={i} className="text-xs text-foreground">• {r}</li>)}
                     </ul>
                   </div>
-                  <div className="p-3 rounded-lg bg-emerald-500/5 border border-emerald-500/20">
-                    <p className="text-xs text-emerald-400 font-medium mb-2">طويلة المدى</p>
+                  <div className="p-3 rounded-lg bg-success-soft border border-success/20">
+                    <p className="text-xs text-success font-medium mb-2">طويلة المدى</p>
                     <ul className="space-y-1">
-                      {diagnosticData.recommendations.longTerm.map((r: string, i: number) => <li key={i} className="text-xs text-zinc-300">• {r}</li>)}
+                      {diagnosticData.recommendations.longTerm.map((r: string, i: number) => <li key={i} className="text-xs text-foreground">• {r}</li>)}
                     </ul>
                   </div>
                 </div>

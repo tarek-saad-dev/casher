@@ -6,6 +6,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
+import { requireCatalogOwner, validCatalogId, unsupportedCatalogReference, isOrdinaryCatalogItemType } from '../catalog-access';
 import {
   getAllStoreItemsAdmin,
   createStoreItem,
@@ -15,8 +16,10 @@ export const runtime = "nodejs";
 
 // GET: List all store items (admin)
 export async function GET(req: NextRequest) {
-  const __auth = await requirePageAccess('/admin/cut-club');
-  if (!isAuthResult(__auth)) return __auth;
+  const auth = await requirePageAccess('/admin/cut-club');
+  if (!isAuthResult(auth)) return auth;
+  const denied = await requireCatalogOwner(auth.tenantId);
+  if (denied) return denied;
 
   try {
     const { searchParams } = new URL(req.url);
@@ -31,7 +34,10 @@ export async function GET(req: NextRequest) {
       search: searchParams.get("search"),
     };
 
-    const items = await getAllStoreItemsAdmin(filters);
+    if (filters.categoryId !== null && (!/^\d+$/.test(searchParams.get('categoryId')!) || !validCatalogId(filters.categoryId))) {
+      return NextResponse.json({ ok: false, error: 'Invalid category ID' }, { status: 400 });
+    }
+    const items = await getAllStoreItemsAdmin(filters, true);
 
     return NextResponse.json({ ok: true, items });
   } catch (err: unknown) {
@@ -43,12 +49,20 @@ export async function GET(req: NextRequest) {
 
 // POST: Create new store item
 export async function POST(req: NextRequest) {
-  const __auth = await requirePageAccess('/admin/cut-club');
-  if (!isAuthResult(__auth)) return __auth;
+  const auth = await requirePageAccess('/admin/cut-club');
+  if (!isAuthResult(auth)) return auth;
+  const denied = await requireCatalogOwner(auth.tenantId);
+  if (denied) return denied;
 
   try {
     const body = await req.json();
 
+    if (!body || typeof body !== 'object' || Array.isArray(body) || !validCatalogId(body.categoryId) || unsupportedCatalogReference(body)) {
+      return NextResponse.json({ ok: false, error: 'Valid global category required; unverified links are not supported' }, { status: 400 });
+    }
+    if (!isOrdinaryCatalogItemType(body.itemType)) {
+      return NextResponse.json({ ok: false, code: 'ITEM_TYPE_NOT_SUPPORTED', error: 'Use Mystery Boxes administration for mystery boxes; select a valid item type.' }, { status: 400 });
+    }
     // Validation
     if (!body.code || !body.nameAr || !body.nameEn || !body.itemType) {
       return NextResponse.json(
@@ -64,7 +78,7 @@ export async function POST(req: NextRequest) {
     }
 
     const item = await createStoreItem({
-      categoryId: body.categoryId ?? 1,
+      categoryId: body.categoryId,
       code: String(body.code),
       nameAr: String(body.nameAr),
       nameEn: String(body.nameEn),
@@ -84,7 +98,7 @@ export async function POST(req: NextRequest) {
       isFeatured: body.isFeatured ?? false,
       isActive: body.isActive ?? true,
       sortOrder: body.sortOrder ?? 0,
-    });
+    }, true);
 
     return NextResponse.json({ ok: true, item });
   } catch (err: unknown) {

@@ -536,7 +536,7 @@ export default function TreasuryPeriodSummaryPage() {
                         // Each day pair (main row + MTD sub-row) shares the same stripe
                         const rowBg    = isEven ? 'bg-card' : 'bg-muted';
                         const mtdBg    = rowBg;
-                        const stickyBg = isEven ? 'bg-card'    : 'bg-[#1f1f27]';
+                        const stickyBg = isEven ? 'bg-card'    : 'bg-surface-muted';
                         return (
                           <React.Fragment key={day.date}>
                             {/* ── Main day row ── */}

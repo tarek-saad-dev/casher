@@ -16,8 +16,8 @@ export function OpsFlowStepTabs({
   step: number;
 }) {
   return (
-    <div className="mt-3 flex gap-2" role="list" aria-label="خطوات التدفق">
-      {steps.map((s) => {
+    <div className="mt-3 grid auto-cols-fr grid-flow-col gap-1.5 sm:gap-2" role="list" aria-label="خطوات التدفق">
+      {steps.map((s, index) => {
         const active = step === s.id;
         const done = step > s.id;
         return (
@@ -26,15 +26,18 @@ export function OpsFlowStepTabs({
             role="listitem"
             aria-current={active ? 'step' : undefined}
             className={cn(
-              'flex-1 rounded-lg border px-2 py-1.5 text-center text-xs font-semibold',
+              'flex min-w-0 flex-col items-center justify-center gap-1 rounded-lg border px-1.5 py-2 text-center text-xs font-semibold sm:flex-row sm:gap-2',
               active
-                ? 'border-primary/50 bg-primary/10 text-primary'
+                ? 'border-primary bg-primary-soft text-primary'
                 : done
-                  ? 'border-success/30 bg-success/10 text-success'
+                  ? 'border-success/40 bg-success-soft text-success'
                   : 'border-border text-muted-foreground',
             )}
           >
-            {s.label}
+            <span className={cn('grid size-5 shrink-0 place-items-center rounded-full border border-current text-[10px]', active && 'bg-primary text-primary-foreground border-primary')} aria-hidden="true">
+              {done ? '✓' : index + 1}
+            </span>
+            <span className="min-w-0 break-words">{s.label}<span className="sr-only">{done ? ' — اكتملت' : active ? ' — الخطوة الحالية' : ' — لم تبدأ'}</span></span>
           </div>
         );
       })}

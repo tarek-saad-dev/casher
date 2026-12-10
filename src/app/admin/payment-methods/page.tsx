@@ -12,7 +12,7 @@ export default function PaymentMethodsPage() {
         title="طرق الدفع"
         description="إدارة وسائل الدفع المتاحة"
       >
-        <Button className="gap-2 bg-amber-600 hover:bg-amber-700">
+        <Button className="gap-2 bg-primary hover:bg-primary-hover text-primary-foreground">
           <Plus className="w-4 h-4" />
           طريقة جديدة
         </Button>
@@ -21,7 +21,7 @@ export default function PaymentMethodsPage() {
       <EmptyState
         title="قريباً"
         description="هذه الصفحة مخصصة لإدارة طرق الدفع. سيتم تفعيلها قريباً."
-        icon={<CreditCard className="w-8 h-8 text-amber-500" />}
+        icon={<CreditCard className="w-8 h-8 text-warning" />}
       />
     </div>
   );

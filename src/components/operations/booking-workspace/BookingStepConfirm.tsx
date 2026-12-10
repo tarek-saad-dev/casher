@@ -3,9 +3,6 @@
 import { OpsFlowErrorBanner } from '../OpsFlowErrorBanner';
 import { BookingStepCustomer } from './BookingStepCustomer';
 import {
-  BORDER,
-  GOLD,
-  SURFACE,
   type AvailableSlot,
   type BookingClient,
   type BookingMode,
@@ -89,51 +86,72 @@ export function BookingStepConfirm({
         </p>
       </div>
 
-      <div className="rounded-xl border p-4 space-y-3" style={{ borderColor: BORDER, background: SURFACE }}>
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <p className="text-[11px] font-bold text-muted-foreground">ملخص الحجز</p>
-            <p className="text-sm font-semibold mt-1 truncate">
-              {packageName || selectedServices.map((s) => s.ProName).join(' + ') || '—'}
+      <section className="rounded-xl border border-border bg-card p-4 space-y-4" aria-label="ملخص الحجز">
+        <h4 className="text-sm font-bold text-foreground">راجع تفاصيل الحجز</h4>
+        <div className="min-w-0 space-y-1">
+          <p className="text-xs text-muted-foreground">{packageName ? 'الباكدج' : 'الخدمات'}</p>
+          <p className="text-sm font-semibold text-foreground break-words">
+            {packageName || selectedServices.map((s) => s.ProName).join(' + ') || '—'}
+          </p>
+          {packageName && (
+            <p className="text-xs text-muted-foreground break-words">
+              {selectedServices.map((s) => s.ProName).join(' + ')}
             </p>
-            {packageName && (
-              <p className="text-[11px] text-muted-foreground mt-0.5 truncate">
-                {selectedServices.map((s) => s.ProName).join(' + ')}
-              </p>
-            )}
-            <p className="text-xs text-muted-foreground mt-1">
-              {formatDateLabel(bookingDate)}
-              {selectedSlot ? ` · ${slotDisplayLabel(selectedSlot)}` : ''}
-              {selectedBranchCode ? ` · ${selectedBranchCode}` : ''}
-            </p>
-            <p className="text-xs mt-1">{barberDisplay}</p>
-            <p className="text-sm font-bold mt-2" style={{ color: GOLD }}>
-              {totalDuration} د · {totalPrice} ج.م
-            </p>
-            {customerDisplay && (
-              <p className="text-xs text-muted-foreground mt-1">العميل: {customerDisplay}</p>
-            )}
-          </div>
-          <div className="flex flex-col gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={onEditServices}
-              className="px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold min-h-[36px]"
-              style={{ borderColor: BORDER }}
-            >
-              {packageName ? 'تغيير الباكدج' : 'تعديل الخدمات'}
-            </button>
-            <button
-              type="button"
-              onClick={onEditTime}
-              className="px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold min-h-[36px]"
-              style={{ borderColor: BORDER }}
-            >
-              تعديل الموعد
-            </button>
-          </div>
+          )}
         </div>
-      </div>
+        <dl className="grid grid-cols-1 gap-3 border-t border-border pt-3 sm:grid-cols-2">
+          <div className="min-w-0">
+            <dt className="text-xs text-muted-foreground">التاريخ</dt>
+            <dd className="mt-1 text-sm font-semibold text-foreground">{formatDateLabel(bookingDate)}</dd>
+          </div>
+          <div className="min-w-0">
+            <dt className="text-xs text-muted-foreground">الموعد</dt>
+            <dd className="mt-1 text-sm font-semibold text-foreground">{selectedSlot ? slotDisplayLabel(selectedSlot) : '—'}</dd>
+          </div>
+          <div className="min-w-0">
+            <dt className="text-xs text-muted-foreground">الحلاق</dt>
+            <dd className="mt-1 text-sm font-semibold text-foreground break-words">{barberDisplay}</dd>
+          </div>
+          {selectedBranchCode && (
+            <div className="min-w-0">
+              <dt className="text-xs text-muted-foreground">الفرع</dt>
+              <dd className="mt-1 text-sm font-semibold text-foreground break-words">{selectedBranchCode}</dd>
+            </div>
+          )}
+          {customerDisplay && (
+            <div className="min-w-0 sm:col-span-2">
+              <dt className="text-xs text-muted-foreground">العميل</dt>
+              <dd className="mt-1 text-sm font-semibold text-foreground break-words">{customerDisplay}</dd>
+            </div>
+          )}
+        </dl>
+        <dl className="grid grid-cols-2 gap-3 rounded-lg bg-surface-muted p-3">
+          <div className="min-w-0">
+            <dt className="text-xs text-muted-foreground">مدة الخدمة</dt>
+            <dd className="mt-1 text-sm font-bold text-foreground tabular-nums">{totalDuration} دقيقة</dd>
+          </div>
+          <div className="min-w-0">
+            <dt className="text-xs text-muted-foreground">إجمالي السعر</dt>
+            <dd className="mt-1 text-sm font-bold text-primary tabular-nums break-words">{totalPrice} ج.م</dd>
+          </div>
+        </dl>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <button
+            type="button"
+            onClick={onEditServices}
+            className="min-h-11 rounded-lg border border-border px-3 py-2 text-sm font-semibold hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {packageName ? 'تغيير الباكدج' : 'تعديل الخدمات'}
+          </button>
+          <button
+            type="button"
+            onClick={onEditTime}
+            className="min-h-11 rounded-lg border border-border px-3 py-2 text-sm font-semibold hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            تعديل الموعد
+          </button>
+        </div>
+      </section>
 
       <BookingStepCustomer
         customerName={customerName}
