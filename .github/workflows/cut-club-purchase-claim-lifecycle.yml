@@ -39,7 +39,8 @@ permissions:
 jobs:
   financial-sql:
     name: Disposable SQL Server 2022 / concurrent Coins purchase
-    runs-on: ubuntu-latest
+    # Playwright 1.57 in the pinned website does not support Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:
       sqlserver:
