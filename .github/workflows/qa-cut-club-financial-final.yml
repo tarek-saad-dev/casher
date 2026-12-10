@@ -56,5 +56,7 @@ jobs:
           src/app/api/admin/cut-club/referrals/programs/route.test.ts
           src/lib/__tests__/saleRequestIdempotency.test.ts
           src/lib/__tests__/referralInvoiceMutationGuard.test.ts
+          scripts/drvo/__tests__/migrationManifest.test.ts
+          scripts/drvo/__tests__/migrationReconciliation.test.ts
       - name: Production build
         run: npm run build
