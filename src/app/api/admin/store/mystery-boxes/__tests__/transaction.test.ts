@@ -26,7 +26,7 @@ import { POST } from '../route';
 const owner = '413d433e-f36b-1410-8820-009ec495c7e1';
 const payload = {
   code: 'TEST-BOX', nameAr: 'صندوق تجريبي', nameEn: 'Test box', priceCoins: 20,
-  categoryId: 27, minTierId: 5, isActive: true,
+  categoryId: 27, minTierId: 5, isActive: true, stockQuantity: 10, unlimitedStock: false,
   rewards: [
     { nameAr: 'أ', nameEn: 'A', probabilityWeight: 40, rewardValue: 50 },
     { nameAr: 'ب', nameEn: 'B', probabilityWeight: 60, rewardValue: 100 },
@@ -59,6 +59,10 @@ describe('mystery box creation transaction contract (fully mocked driver)', () =
     expect(mocks.request).toHaveBeenCalledTimes(3);
     expect(mocks.query).toHaveBeenCalledTimes(3);
     expect(mocks.input).toHaveBeenCalledWith('categoryId', 'int', 27);
+    expect(mocks.input).toHaveBeenCalledWith('descriptionAr','nvarchar-500','');
+    expect(mocks.input).toHaveBeenCalledWith('descriptionEn','nvarchar-500','');
+    expect(mocks.input).toHaveBeenCalledWith('stockQuantity','int',10);
+    expect(mocks.input).toHaveBeenCalledWith('unlimitedStock','bit',false);
     expect(mocks.input).toHaveBeenCalledWith('minTierId', 'int', 5);
     expect(mocks.input).toHaveBeenCalledWith('probabilityWeight', 'int', 40);
     expect(mocks.input).toHaveBeenCalledWith('probabilityWeight', 'int', 60);

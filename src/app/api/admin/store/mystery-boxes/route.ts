@@ -136,11 +136,13 @@ export async function POST(req: Request) {
         .input('categoryId',sql.Int,body.categoryId).input('code',sql.NVarChar(50),body.code)
         .input('nameAr',sql.NVarChar(200),body.nameAr).input('nameEn',sql.NVarChar(200),body.nameEn)
         .input('minTierId',sql.Int,body.minTierId).input('priceCoins',sql.Decimal(18,2),body.priceCoins)
+        .input('descriptionAr',sql.NVarChar(500),body.descriptionAr).input('descriptionEn',sql.NVarChar(500),body.descriptionEn)
+        .input('stockQuantity',sql.Int,body.stockQuantity).input('unlimitedStock',sql.Bit,body.unlimitedStock)
         .input('isActive',sql.Bit,body.isActive).query(`
           INSERT dbo.TblLoyaltyStoreItem
-            (CategoryID,SalonID,Code,NameAr,NameEn,ItemType,PriceCoins,MinTierID,UnlimitedStock,IsActive,IsFeatured,SortOrder,CreatedAt,UpdatedAt)
+            (CategoryID,SalonID,Code,NameAr,NameEn,DescriptionAr,DescriptionEn,ItemType,PriceCoins,MinTierID,StockQuantity,UnlimitedStock,IsActive,IsFeatured,SortOrder,CreatedAt,UpdatedAt)
           OUTPUT INSERTED.ItemID
-          SELECT @categoryId,NULL,@code,@nameAr,@nameEn,N'MYSTERY_BOX',@priceCoins,@minTierId,0,@isActive,0,0,GETDATE(),GETDATE()
+          SELECT @categoryId,NULL,@code,@nameAr,@nameEn,@descriptionAr,@descriptionEn,N'MYSTERY_BOX',@priceCoins,@minTierId,@stockQuantity,@unlimitedStock,@isActive,0,0,GETDATE(),GETDATE()
           WHERE EXISTS (SELECT 1 FROM dbo.TblLoyaltyStoreCategory c WITH(HOLDLOCK)
             WHERE c.CategoryID=@categoryId AND c.SalonID IS NULL AND c.IsActive=1)
           AND (@minTierId IS NULL OR EXISTS (SELECT 1 FROM dbo.TblLoyaltyTier t WITH(HOLDLOCK) WHERE t.TierID=@minTierId AND t.IsActive=1))

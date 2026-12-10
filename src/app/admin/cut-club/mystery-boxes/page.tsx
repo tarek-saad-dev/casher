@@ -51,7 +51,9 @@ export default function MysteryBoxesPage() {
     nameAr: '',
     nameEn: '',
     priceCoins: 0,
-    isActive: true,
+    stockQuantity: 0,
+    unlimitedStock: false,
+    isActive: false,
     rewards: [] as { nameAr: string; nameEn: string; probabilityWeight: number; rewardValue: number }[],
   });
 
@@ -96,7 +98,9 @@ export default function MysteryBoxesPage() {
       nameAr: '',
       nameEn: '',
       priceCoins: 0,
-      isActive: true,
+      stockQuantity: 0,
+      unlimitedStock: false,
+      isActive: false,
       rewards: [
         { nameAr: '50 نقطة', nameEn: '50 Coins', probabilityWeight: 40, rewardValue: 50 },
         { nameAr: '100 نقطة', nameEn: '100 Coins', probabilityWeight: 30, rewardValue: 100 },
@@ -109,13 +113,14 @@ export default function MysteryBoxesPage() {
   };
 
   const handleSave = async () => {
+    if (saving || !isFormProbValid || !isStockValid) return;
     setSaving(true);
     setError('');
     try {
       const res = await fetch('/api/admin/store/mystery-boxes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData),
+        body: JSON.stringify({...formData,rewards:formData.rewards.map(r=>({...r,nameEn:r.nameEn.trim() || r.nameAr}))}),
       });
       const data = await res.json();
       if (data.ok) {
@@ -177,7 +182,9 @@ export default function MysteryBoxesPage() {
   };
 
   const totalFormProb = formData.rewards.reduce((s, r) => s + (Number(r.probabilityWeight) || 0), 0);
-  const isFormProbValid = totalFormProb === 100;
+  const isFormProbValid = totalFormProb === 100 && formData.rewards.every(r=>Number.isInteger(r.probabilityWeight) && r.probabilityWeight>0 && r.probabilityWeight<=100);
+  const isStockValid = Number.isInteger(formData.stockQuantity) && formData.stockQuantity>=0 && formData.stockQuantity<=2147483647 &&
+    (formData.unlimitedStock ? formData.stockQuantity===0 : !formData.isActive || formData.stockQuantity>0);
 
   return (
     <div className="min-h-screen bg-[#0a0a0a] text-white">
@@ -388,6 +395,20 @@ export default function MysteryBoxesPage() {
             </div>
 
             <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <Label>مخزون غير محدود</Label>
+                <Switch checked={formData.unlimitedStock} onCheckedChange={(v)=>setFormData({...formData,unlimitedStock:v,stockQuantity:0})} />
+              </div>
+              {!formData.unlimitedStock && <>
+                <Label htmlFor="box-stock-quantity">الكمية المتاحة</Label>
+                <Input id="box-stock-quantity" type="number" min={0} max={2147483647} step={1} value={formData.stockQuantity}
+                  onChange={e=>setFormData({...formData,stockQuantity:Number(e.target.value)})} className="bg-zinc-800 border-zinc-700" />
+              </>}
+              {!isStockValid && <p role="alert" className="text-sm text-red-400">حدد كمية صحيحة أكبر من صفر لتفعيل الصندوق المحدود، أو احفظه غير نشط.</p>}
+              <p className="text-xs text-zinc-400">الصندوق الجديد غير نشط افتراضيًا. اختر المخزون غير المحدود فقط إذا كان مقصودًا.</p>
+            </div>
+
+            <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <Label>المكافآت</Label>
                 <span className={`text-xs font-bold ${isFormProbValid ? 'text-green-400' : 'text-red-400'}`}>
@@ -427,7 +448,7 @@ export default function MysteryBoxesPage() {
             </div>
 
             <div className="flex gap-3 pt-2">
-              <Button onClick={handleSave} disabled={saving || !isFormProbValid} className="flex-1 bg-yellow-500 hover:bg-yellow-600 text-black font-semibold">
+              <Button onClick={handleSave} disabled={saving || !isFormProbValid || !isStockValid} className="flex-1 bg-yellow-500 hover:bg-yellow-600 text-black font-semibold">
                 {saving ? <Loader2 className="w-4 h-4 animate-spin ml-2" /> : null}
                 إنشاء الصندوق
               </Button>

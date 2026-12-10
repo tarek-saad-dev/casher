@@ -18,7 +18,8 @@ async function setActive(itemId: number, active: boolean) {
         AND NOT EXISTS (SELECT 1 FROM dbo.TblMysteryBoxReward r WITH(HOLDLOCK)
           WHERE r.BoxItemID=i.ItemID AND (r.SalonID IS NOT NULL OR r.RewardItemID IS NOT NULL OR r.RewardType<>N'COINS'))
         AND (@active=0 OR (
-          EXISTS (SELECT 1 FROM dbo.TblLoyaltyStoreCategory c WITH(HOLDLOCK)
+          (i.UnlimitedStock=1 OR ISNULL(i.StockQuantity,0)>0)
+          AND EXISTS (SELECT 1 FROM dbo.TblLoyaltyStoreCategory c WITH(HOLDLOCK)
             WHERE c.CategoryID=i.CategoryID AND c.SalonID IS NULL AND c.IsActive=1)
           AND (i.MinTierID IS NULL OR EXISTS(SELECT 1 FROM dbo.TblLoyaltyTier t WITH(HOLDLOCK) WHERE t.TierID=i.MinTierID AND t.IsActive=1))
           AND NOT EXISTS (SELECT 1 FROM dbo.TblMysteryBoxReward r WITH(HOLDLOCK)

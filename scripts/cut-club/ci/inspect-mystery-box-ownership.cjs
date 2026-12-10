@@ -81,8 +81,8 @@ async function main() {
       ORDER BY tableName,columnName
     `);
     const insertColumns = {
-      TblLoyaltyStoreItem:['CategoryID','SalonID','Code','NameAr','NameEn','ItemType','PriceCoins',
-        'MinTierID','UnlimitedStock','IsActive','IsFeatured','SortOrder','CreatedAt','UpdatedAt'],
+      TblLoyaltyStoreItem:['CategoryID','SalonID','Code','NameAr','NameEn','DescriptionAr','DescriptionEn','ItemType','PriceCoins',
+        'MinTierID','StockQuantity','UnlimitedStock','IsActive','IsFeatured','SortOrder','CreatedAt','UpdatedAt'],
       TblMysteryBoxReward:['BoxItemID','SalonID','RewardItemID','RewardType','RewardValue',
         'ProbabilityWeight','NameAr','NameEn','IsActive','CreatedAt','UpdatedAt'],
     };
@@ -102,8 +102,11 @@ async function main() {
     const incompatibleNulls = nullableReferences.filter(([table,name]) =>
       !insertMetadata.recordset.some(c => c.tableName===table && c.columnName===name && c.nullable))
       .map(([table,name]) => table+'.'+name);
-    console.log('MYSTERY_INSERT_METADATA_CHECK',JSON.stringify({absent,mandatoryOmitted,incompatibleNulls}));
-    if(absent.length || mandatoryOmitted.length || incompatibleNulls.length) {
+    const stockTypes = [['StockQuantity','int'],['UnlimitedStock','bit']];
+    const incompatibleStockTypes = stockTypes.filter(([name,type])=>!insertMetadata.recordset.some(c=>
+      c.tableName==='TblLoyaltyStoreItem' && c.columnName===name && c.typeName===type)).map(([name])=>name);
+    console.log('MYSTERY_INSERT_METADATA_CHECK',JSON.stringify({absent,mandatoryOmitted,incompatibleNulls,incompatibleStockTypes}));
+    if(absent.length || mandatoryOmitted.length || incompatibleNulls.length || incompatibleStockTypes.length) {
       throw Error('MYSTERY_INSERT_METADATA_INCOMPATIBLE');
     }
     const references = await pool.request().query(`
