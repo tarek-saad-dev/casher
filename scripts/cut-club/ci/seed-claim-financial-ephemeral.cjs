@@ -98,13 +98,15 @@ async function main(){
         (22,'413d433e-f36b-1410-8820-009ec495c7e1',0,200),
         (9901,'00000000-0000-4000-8000-000000000001',0,200),
         (9902,'413d433e-f36b-1410-8820-009ec495c7e1',1,200);
-      ALTER TABLE dbo.TblPro ADD PPrice DECIMAL(10,2) NULL,ProType NVARCHAR(50) NULL;
+      ALTER TABLE dbo.TblPro ADD PPrice DECIMAL(10,2) NULL,ProType NVARCHAR(50) NULL,Bonus DECIMAL(10,2) NOT NULL DEFAULT 0;
       UPDATE dbo.TblPro SET ProType=N'serv';
       ALTER TABLE dbo.TblinvServDetail ADD EmpID INT NULL,Dis DECIMAL(8,2) NULL,
         DisVal DECIMAL(8,2) NULL,SValue DECIMAL(10,2) NULL,PPrice DECIMAL(10,2) NULL,
         PValue DECIMAL(10,2) NULL,ProType NVARCHAR(50) NULL,Notes NVARCHAR(50) NULL,
         Bonus DECIMAL(8,2) NULL,ReservDate DATE NULL,UnitCostSnapshot DECIMAL(10,2) NULL;
       ALTER TABLE dbo.TblClient ADD Name NVARCHAR(100) NULL,Mobile NVARCHAR(30) NULL;
+      CREATE UNIQUE INDEX UX_TblClient_Tenant_ClientID ON dbo.TblClient(TenantId,ClientID);
+      INSERT dbo.TblPaymentMethods VALUES(1,'413d433e-f36b-1410-8820-009ec495c7e1',N'Cash');
       ALTER TABLE dbo.TblPro ADD ProName NVARCHAR(100) NULL;
       CREATE TABLE dbo.TblEmp(EmpID INT PRIMARY KEY,EmpName NVARCHAR(100));
       INSERT dbo.TblEmp VALUES(7,N'Fixture employee');
@@ -129,7 +131,8 @@ async function main(){
       ALTER TABLE dbo.TblCashMove ADD ID INT IDENTITY(1,1),PaymentMethodID INT NULL,
         GrandTolal DECIMAL(10,2) NULL,inOut NVARCHAR(10) NULL,Notes NVARCHAR(100) NULL,
         IsReversed BIT NULL,ReversalOfCashMoveId INT NULL;
-      ALTER TABLE dbo.TblinvServPayment ADD PaymentMethodID INT NULL,PayValue DECIMAL(10,2) NULL;
+      ALTER TABLE dbo.TblinvServPayment ADD PaymentMethodID INT NULL,PayValue DECIMAL(10,2) NULL,
+        PayDate DATE NULL,PayTime NVARCHAR(50) NULL,Notes NVARCHAR(100) NULL,ShiftMoveID INT NULL;
       CREATE TABLE dbo.TblSensitiveActionAuditLog(
         AuditID INT IDENTITY(1,1) PRIMARY KEY,ActionType NVARCHAR(100),ActionLabel NVARCHAR(200),
         EntityType NVARCHAR(100),EntityID NVARCHAR(200),PerformedByUserID INT,PerformedByUserName NVARCHAR(100),
@@ -166,6 +169,12 @@ async function main(){
     }
     for(const batch of fs.readFileSync('db/drvo-migrations/024-pos-sale-idempotency/schema.sql','utf8').split(/^GO\s*$/mi)){
       if(batch.trim())await local.request().query(batch);
+    }
+    // Reuse immutable referral schema, rather than duplicate the ledger DDL.
+    for(const name of ['023-referral-discounts','031-pos-sale-invoice-history','033-referral-program-drafts','034-referral-program-lifecycle','035-referral-program-allocation','036-referral-program-vouchers','037-referral-program-credit','038-referral-credit-restoration']){
+      for(const batch of fs.readFileSync('db/drvo-migrations/'+name+'/schema.sql','utf8').split(/^GO\s*$/mi)){
+        if(batch.trim())await local.request().batch(batch);
+      }
     }
     const h=await local.request().query("SELECT CONVERT(varchar(64),HASHBYTES('SHA2_256',OBJECT_DEFINITION(OBJECT_ID(N'dbo.InsCashMoveSales'))),2) AS Hash");
     const hash=h.recordset[0]?.Hash;
