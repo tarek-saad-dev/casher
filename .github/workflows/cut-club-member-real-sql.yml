@@ -62,7 +62,7 @@ jobs:
       - name: Exercise DRVO OTP verification workflow over real SQL (provider mocked ONLY)
         run: npx vitest run src/lib/__tests__/cutClubMemberRealSql.test.ts
 
-      - name: Exercise reward settlement with real isolated SQL transactions (no customer authentication claim)
+      - name: Exercise reward settlement with real isolated SQL transactions and synthetic stored sessions
         env:
           CUT_CLUB_REWARD_DISPOSABLE_SQL: '1'
         run: npx vitest run src/lib/__tests__/cutClubRewardRealSql.test.ts

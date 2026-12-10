@@ -7,6 +7,7 @@
  */
 import { createHash } from "node:crypto";
 import { sql } from "@/lib/db";
+import { getCutClubSessionInTransaction } from "./memberOtp";
 import type { ConnectionPool } from "mssql";
 import type {
   MemberBalanceForPurchase, RewardItemForPurchase,
@@ -14,7 +15,7 @@ import type {
   StoredPurchaseCommand, PurchaseReceipt,
 } from "./rewardSettlement";
 
-export function createSqlRewardPurchasePort(pool: ConnectionPool): RewardPurchasePort {
+export function createSqlRewardPurchasePort(pool: ConnectionPool, sessionToken: unknown, env: NodeJS.ProcessEnv = process.env): RewardPurchasePort {
   return {
     async serializable<T>(work: (tx: RewardPurchaseTransaction) => Promise<T>): Promise<T> {
       const transaction = new sql.Transaction(pool);
@@ -31,7 +32,21 @@ export function createSqlRewardPurchasePort(pool: ConnectionPool): RewardPurchas
                   @LockOwner='Transaction', @LockTimeout=3000;
                 SELECT @result AS LockResult;
               `);
-            return (r.recordset?.length ?? 0) === 1 && Number(r.recordset[0].LockResult) >= 0;
+            if ((r.recordset?.length ?? 0) !== 1 || Number(r.recordset[0].LockResult) < 0) return false;
+            // Revalidate after obtaining the spend lock, before even returning a
+            // previous receipt. SERIALIZABLE holds read locks through commit.
+            const session = await getCutClubSessionInTransaction(sessionToken, transaction, env);
+            if (!session || session.linkStatus !== "ACTIVE" ||
+                session.tenantId.toLowerCase() !== owner.tenantId.toLowerCase() ||
+                session.legacyClientId !== owner.customerId) return false;
+            const branch = await new sql.Request(transaction)
+              .input("tenantId", sql.UniqueIdentifier, owner.tenantId)
+              .input("salonId", sql.Int, owner.salonId)
+              .query(`
+                SELECT TOP (2) LegacyBranchId FROM dbo.Location WITH (HOLDLOCK)
+                WHERE TenantId=@tenantId AND LegacyBranchId=@salonId AND Status=N'active';
+              `);
+            return branch.recordset.length === 1;
           },
 
           async findCommand(owner, idempotencyKey): Promise<StoredPurchaseCommand | null> {
