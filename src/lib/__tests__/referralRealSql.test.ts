@@ -16,6 +16,8 @@ vi.mock('server-only',()=>({}));
 let pool:mssql.ConnectionPool|null=null;
 vi.mock('@/lib/db',async()=>({sql:(await import('mssql')).default,getPool:async()=>{if(!pool)throw Error('POOL_REQUIRED');return pool;}}));
 import {preparePosReferral,finalizePosReferral} from '@/lib/referrals/posReferralTransaction';
+import {enrollDisposableDynamicAwardTransaction,disposableDynamicCheckoutEnabled,assertRollbackReferralWriterTransaction} from '@/lib/referrals/programWriterRollbackGuard';
+import {readDisposableDynamicCheckoutPricing} from '@/lib/referrals/programWriterRollbackTransaction';
 import {priceFirstVisitReferral,priceReferralRewardVoucher,priceReferralAtBasisPoints} from '@/lib/referrals/referralCheckoutPolicy';
 import {computeInvoiceItemsTotals} from '@/lib/sales/service-line-totals';
 import {reserveSaleRequest,completeSaleRequest,createSaleIdempotencyIntent,lookupCommittedSaleReplay} from '@/lib/sales/saleRequestIdempotency.service';
@@ -733,5 +735,56 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    expect(await row('SELECT COUNT(*) n FROM dbo.ReferralProgramAllocation WHERE ReferrerClientID=260 AND ProgramVersion=1 AND LifecycleRevision=3 AND AwardUnits=2500')).toEqual({n:1});
    expect(await row("SELECT COUNT(*) n FROM dbo.TblReferralDiscountVoucher WHERE ReferrerClientID=260 AND DiscountPercent=25 AND Status=N'ACTIVE'")).toEqual({n:1});
    expect(await row('SELECT COUNT(*) n FROM dbo.TblinvServHead WHERE invID IN(8201,8202) AND GrandTotal=130 AND DisVal=70')).toEqual({n:1});
+   // Now exercise the SAME shared POS transaction boundary used by both
+   // authoritative invoice writers, with the real guarded CI admission and
+   // preflight used by POST /api/sales. The invoice/payment rows are fixtures.
+   await changeProgramLifecycle(tenant,1,{programId:saved.programId,expectedRevision:3,programVersion:1,action:'PAUSE'});
+   const next=await saveReferralDraft(tenant,1,{programId:null,expectedVersion:0,name:'Isolated POS award checkout',rules:{...rules,
+    priority:100000,friendDiscountBps:4000,reward:{kind:'PER_REFERRAL',unit:'VOUCHER_BPS',amount:3000}}});
+   await changeProgramLifecycle(tenant,1,{programId:next.programId,expectedRevision:0,programVersion:1,action:'APPROVE'});
+   const cart=base(263);
+   const selected=await atomic(tx=>previewDisposableReferralProgram(tx,cart));
+   if(selected.kind!=='MATCH'||selected.programId!==next.programId)throw Error('EXPECTED_ISOLATED_POS_QUOTE');
+   const expected=disposableReferralQuote(selected);
+   expect(disposableDynamicCheckoutEnabled()).toBe(false);
+   await expect(readDisposableDynamicCheckoutPricing(cart,expected)).rejects.toMatchObject({code:'REFERRALS_DISABLED'});
+   const oldFlag=process.env.REFERRAL_DISPOSABLE_DYNAMIC_CHECKOUT;
+   process.env.REFERRAL_DISPOSABLE_DYNAMIC_CHECKOUT='1';
+   try{
+    expect(disposableDynamicCheckoutEnabled()).toBe(true);
+    await expect(readDisposableDynamicCheckoutPricing(cart,{...expected,awardUnits:1})).rejects.toMatchObject({code:'DYNAMIC_QUOTE_CHANGED'});
+    const computed=await readDisposableDynamicCheckoutPricing(cart,expected);
+    expect(computed).toMatchObject({subTotal:200,headerDiscountPercent:40,grandTotal:120});
+    const id=8204;
+    const intent=createSaleIdempotencyIntent({tenantId:tenant,userId:1,branchId:1,rawRequestId:randomUUID(),
+      payload:{clientId:263,code:cart.code,dynamicReferralQuote:expected}})!;
+    const post=async(underpay=false)=>atomic(async tx=>{
+      const reservation=await reserveSaleRequest(tx,intent);
+      if(reservation?.kind==='replay')return reservation.result.invID;
+      await enrollDisposableDynamicAwardTransaction(tx);
+      // CI award enrollment must not authorize credit/voucher spend paths.
+      await expect(assertRollbackReferralWriterTransaction(tx)).rejects.toMatchObject({code:'REFERRALS_DISABLED'});
+      const prep=await preparePosReferral(tx,{tenantId:tenant,clientId:263,branchId:1,referralCode:cart.code,
+        dynamicReferralQuote:expected,items:[line],computed,activeAllocations:[{paymentMethodId:1,amount:120}],
+        headerPaymentMethodId:1,isSplitPayment:false});
+      await new mssql.Request(tx).input('payment',mssql.Decimal(10,2),underpay?119:120).query(`
+       INSERT dbo.TblinvServHead(invID,invType,ClientID,BranchID,SubTotal,DisVal,GrandTotal,PayDue,isActive,Payment,Dis)
+        VALUES(8204,N'مبيعات',263,1,200,80,120,0,N'no',120,40);
+       INSERT dbo.TblinvServPayment(invID,invType,PayValue) VALUES(8204,N'مبيعات',@payment);`);
+      await finalizePosReferral(tx,prep,{invID:id,invType:'مبيعات',expectedGrandTotal:120});
+      await completeSaleRequest(tx,reservation,{invID:id,invType:'مبيعات'});
+      return id;
+    });
+    await expect(post(true)).rejects.toMatchObject({code:'ALLOCATION_PAID_CLAIM_REQUIRED'});
+    expect(await row('SELECT COUNT(*) n FROM dbo.TblinvServHead WHERE invID=8204')).toEqual({n:0});
+    expect(await row('SELECT COUNT(*) n FROM dbo.TblReferralVisitClaim WHERE ReferredClientID=263')).toEqual({n:0});
+    expect(await post()).toBe(id);
+    expect(await post()).toBe(id);
+    expect(await row('SELECT COUNT(*) n FROM dbo.ReferralProgramAllocation WHERE InvoiceID=8204 AND AwardUnits=3000')).toEqual({n:1});
+    expect(await refund(id)).toMatchObject({rewardPreserved:true});
+   }finally{
+    if(oldFlag===undefined)delete process.env.REFERRAL_DISPOSABLE_DYNAMIC_CHECKOUT;
+    else process.env.REFERRAL_DISPOSABLE_DYNAMIC_CHECKOUT=oldFlag;
+   }
  },30000);
 });
