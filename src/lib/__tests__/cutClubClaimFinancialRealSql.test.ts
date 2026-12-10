@@ -467,6 +467,19 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
       expect((await send(coinSource)).status).toBe(200);
       const awarded={Balance:750,Lifetime:750,Awards:1,Allocations:1,Invoices:1};
       expect(await coinState()).toEqual(awarded);
+      const {GET:walletGet}=await import('@/app/api/pos/referrals/wallet/route');
+      const {parseUnifiedPosWallet}=await import('@/lib/referrals/posUnifiedWallet');
+      const walletResponse=await walletGet(new NextRequest('http://localhost/api/pos/referrals/wallet?mode=unified&clientId=7'));
+      expect(walletResponse.status).toBe(200);
+      const snapshot= parseUnifiedPosWallet(await walletResponse.json(),7);
+      expect(snapshot).toMatchObject({coins:750,promoCreditMinor:5000,creditCheckoutAvailable:true});
+      const otherWallet=await walletGet(new NextRequest('http://localhost/api/pos/referrals/wallet?mode=unified&clientId=8'));
+      expect(otherWallet.status).toBe(200);
+      expect(parseUnifiedPosWallet(await otherWallet.json(),8)).toMatchObject({coins:null,promoCreditMinor:0,vouchers:[]});
+      delete process.env.REFERRAL_DISPOSABLE_DYNAMIC_CHECKOUT;
+      try{expect((await walletGet(new NextRequest('http://localhost/api/pos/referrals/wallet?mode=unified&clientId=7'))).status).toBe(503);}
+      finally{process.env.REFERRAL_DISPOSABLE_DYNAMIC_CHECKOUT='1';}
+
       const ledger=(await pool.request().input('invoice',sql.Int,coinInvoice).query(`
         SELECT ClientID,PointsDelta,PointsBefore,PointsAfter,SourceInvType
         FROM dbo.TblLoyaltyPointLedger WHERE SourceInvID=@invoice AND MovementType=N'REFERRAL_BONUS'
