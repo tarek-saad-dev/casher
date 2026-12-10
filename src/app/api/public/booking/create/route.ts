@@ -131,6 +131,7 @@ export async function POST(req: NextRequest) {
       purpose,
       auth,
       bookingSource,
+      marketingAttribution: isInternalOps ? undefined : body.marketingAttribution,
       leadSource,
       expectedTenantId: tenancy.tenantId,
     };

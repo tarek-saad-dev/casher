@@ -3,6 +3,9 @@
  */
 import 'server-only';
 import { getPool, sql } from '@/lib/db';
+import { prepareBookingMarketingJson } from '@/lib/booking/prepareBookingMarketingJson';
+import { insertBookingHead } from '@/lib/booking/insertBookingHead';
+import { isBookingMarketingSchemaReady } from '@/lib/booking/bookingMarketingSchema';
 import {
   PublicBookingSelectionError,
   evaluatePublicBookingSelection,
@@ -166,6 +169,8 @@ export type PublicBookingCreateInput = {
   purpose?: 'public_booking' | 'internal_preview';
   /** Persisted Bookings.Source — public stays online; ops/admin set by authenticated route. */
   bookingSource?: 'online' | 'operations' | 'admin';
+  /** Optional untrusted public marketing metadata; never used as a booking driver. */
+  marketingAttribution?: unknown;
   /**
    * Internal staff lead channel (admin bookings/new).
    * Only honored when purpose=internal_preview and bookingSource is admin|operations.
@@ -862,6 +867,12 @@ export async function createPublicBooking(
   }
 
   const db = await getPool();
+  const marketingJson = await prepareBookingMarketingJson({
+    enabled: process.env.BOOKING_MARKETING_ATTRIBUTION_ENABLED === 'true',
+    purpose: input.purpose, bookingSource: input.bookingSource,
+    value: input.marketingAttribution,
+    schemaReady: () => isBookingMarketingSchemaReady(db),
+  });
   const transaction = new sql.Transaction(db);
   await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
 
@@ -1090,7 +1101,7 @@ export async function createPublicBooking(
       (input.planToken ? String(input.planToken).slice(0, 128) : null);
     for (let attempt = 0; attempt < CODE_ATTEMPTS; attempt++) {
       try {
-        const ins = await new sql.Request(transaction)
+        const bookingHeadRequest = new sql.Request(transaction)
           .input('clientId', sql.Int, clientId)
           .input('empId', sql.Int, selectedEmpId)
           .input('bDate', sql.Date, calendarDate)
@@ -1106,20 +1117,8 @@ export async function createPublicBooking(
           .input('absEnd', sql.DateTime2, new Date(endMs))
           .input('planFp', sql.NVarChar(128), planFp)
           .input('idemReqId', sql.BigInt, idempotencyRequestId)
-          .input('createdBy', sql.Int, input.auth?.userId ?? 0)
-          .query(`
-            INSERT INTO [dbo].[Bookings]
-              (ClientID, AssignedEmpID, BookingDate, StartTime, EndTime,
-               Status, Source, Notes, BookingCode, CreatedByUserID, BranchID,
-               PublicWorkDate, PublicDayOffset, AbsoluteStartUtc, AbsoluteEndUtc,
-               PlanFingerprint, IdempotencyRequestID)
-            OUTPUT INSERTED.BookingID
-            VALUES
-              (@clientId, @empId, @bDate, @sTime, @eTime,
-               'confirmed', @source, @notes, @code, @createdBy, @branchId,
-               @workDate, @dayOffset, @absStart, @absEnd,
-               @planFp, @idemReqId)
-          `);
+          .input('createdBy', sql.Int, input.auth?.userId ?? 0);
+        const ins = await insertBookingHead(bookingHeadRequest, marketingJson);
         bookingId = Number(ins.recordset[0].BookingID);
         await runPostBookingHeadInsertHook({
           bookingId,
