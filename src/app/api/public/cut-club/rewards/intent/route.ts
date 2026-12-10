@@ -1,5 +1,6 @@
 import {NextRequest,NextResponse} from 'next/server';
 import {getPool} from '@/lib/db';
+import {readRewardRequestJson} from '@/lib/cut-club/rewardRequestJson';
 import {secureBffKey,getCutClubSession} from '@/lib/cut-club/memberOtp';
 import {stageRewardPoolReady,manageStageRewardIntent,type StageRewardIntentOperation} from '@/lib/cut-club/stagingRewardSqlPort';
 import {approvedStageRewardScope,verifyStageRewardOwnerBranch} from '@/lib/cut-club/stagingRewardScope';
@@ -10,30 +11,19 @@ const headers={'Cache-Control':'private, no-store, max-age=0','X-Robots-Tag':'no
 const reply=(body:unknown,status=200)=>NextResponse.json(body,{status,headers});
 const key=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9_-]{20,64}$/.test(v);
 async function boundedOperation(req:NextRequest):Promise<StageRewardIntentOperation|null>{
-  if(!req.headers.get('content-type')?.toLowerCase().startsWith('application/json')||!req.body)return null;
-  const length=Number(req.headers.get('content-length')||'0');
-  if(!Number.isFinite(length)||length<0||length>1024)return null;
-  const reader=req.body.getReader();let size=0;let raw='';
-  const decoder=new TextDecoder('utf-8',{fatal:true});
   try{
-    while(true){
-      const {done,value}=await reader.read();if(done)break;
-      size+=value.byteLength;if(size>1024){await reader.cancel();return null;}
-      raw+=decoder.decode(value,{stream:true});
-    }
-    raw+=decoder.decode();
-    const data=JSON.parse(raw);
+    const data=await readRewardRequestJson(req) as Record<string,unknown>;
     if(!data||typeof data!=='object'||Array.isArray(data))return null;
     const fields=Object.keys(data).sort().join(',');
     if(data.action==='prepare'&&fields==='action,expectedCoins,itemId'&&
-       [15,16,17,18].includes(data.itemId)&&typeof data.expectedCoins==='number'&&
+       typeof data.itemId==='number'&&[15,16,17,18].includes(data.itemId)&&typeof data.expectedCoins==='number'&&
        Number.isFinite(data.expectedCoins)&&data.expectedCoins>0&&data.expectedCoins<=Number.MAX_SAFE_INTEGER/100&&
        Number(data.expectedCoins.toFixed(2))===data.expectedCoins)
       return {kind:'prepare',consent:{itemId:data.itemId,expectedCoins:data.expectedCoins}};
     if((data.action==='cancel'||data.action==='acknowledge')&&fields==='action,requestKey'&&key(data.requestKey))
       return {kind:data.action,requestKey:data.requestKey};
     return null;
-  }catch{return null;}finally{reader.releaseLock();}
+  }catch{return null;}
 }
 async function request(req:NextRequest,mutating:boolean){
   if(!secureBffKey(req.headers.get('authorization')))return reply({ok:false,code:'UNAUTHORIZED'},401);
