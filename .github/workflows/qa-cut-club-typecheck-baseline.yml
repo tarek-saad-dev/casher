@@ -47,11 +47,26 @@ jobs:
           CLAIM="$GITHUB_WORKSPACE/claim-source"
           SCRATCH="$(mktemp -d "$RUNNER_TEMP/cut-club-types.XXXXXXXX")"
           WT="$SCRATCH/tree"
+          # Only remove worktrees created by this job inside its mktemp directory.
+          # Compiler or checkout-generated files must not prevent comparison output.
+          case "$SCRATCH" in "$RUNNER_TEMP"/cut-club-types.*) ;; *) exit 1 ;; esac
+          remove_temp_tree() {
+            test "$WT" = "$SCRATCH/tree"
+            test "$(git -C "$WT" rev-parse --show-toplevel)" = "$WT"
+            if [[ -L "$WT/node_modules" ]]; then
+              test "$(readlink "$WT/node_modules")" = "$ROOT/node_modules"
+              rm "$WT/node_modules"
+            fi
+            git -C "$WT" status --porcelain --untracked-files=normal
+            git -C "$ROOT" worktree remove --force "$WT"
+          }
           cleanup() {
-            rm -f "$CLAIM/node_modules"
+            if [[ -L "$CLAIM/node_modules" ]]; then
+              test "$(readlink "$CLAIM/node_modules")" = "$ROOT/node_modules"
+              rm "$CLAIM/node_modules"
+            fi
             if [[ -d "$WT" ]]; then
-              rm -f "$WT/node_modules"
-              git -C "$ROOT" worktree remove --force "$WT"
+              remove_temp_tree
             fi
             rm -rf "$SCRATCH"
           }
@@ -66,7 +81,7 @@ jobs:
           check() {
             local name="$1" dir="$2" status=0
             (cd "$dir" && node "$ROOT/node_modules/typescript/bin/tsc" --noEmit --incremental false --pretty false) >"$SCRATCH/$name.log" 2>&1 || status=$?
-            echo "$name: tsc exit $status"
+            echo "$name: tsc exit $status; diagnostic lines: $(grep -cE 'error TS[0-9]+:' "$SCRATCH/$name.log" || true)"
             if [[ "$status" -ne 0 ]] && ! grep -Eq 'error TS[0-9]+:' "$SCRATCH/$name.log"; then
               cat "$SCRATCH/$name.log"
               exit 1
@@ -84,8 +99,7 @@ jobs:
             done
             ln -s "$ROOT/node_modules" "$WT/node_modules"
             check "$name" "$WT"
-            rm "$WT/node_modules"
-            git worktree remove "$WT"
+            remove_temp_tree
           done
           node - "$SCRATCH" <<'NODE'
           const fs=require('node:fs');
