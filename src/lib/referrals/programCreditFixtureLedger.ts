@@ -1,8 +1,8 @@
 import 'server-only';
 import type {Transaction} from 'mssql';
-import {sql} from '@/lib/db';
+import {getPool,sql} from '@/lib/db';
 import {assertDisposableReferralTransaction} from './programAllocationFixtureGuard';
-import {assertRollbackReferralWriterTransaction} from './programWriterRollbackGuard';
+import {assertRollbackReferralWriterTransaction,disposableDynamicCreditEnabled,enrollDisposableDynamicCreditTransaction} from './programWriterRollbackGuard';
 import {parseProgramId} from './programLifecycle';
 import {DraftError} from './programDraftContract';
 import {assertReferralCheckoutCatalogPrices} from './referralCatalogPriceGuard';
@@ -139,14 +139,14 @@ async function restoreCredit(tx:Transaction,input:{tenantId:string;clientId:numb
 
 /** Enrolled rollback runner only; no live checkout or audited API consumer. */
 export async function readRollbackReferralCredit(tx:Transaction,input:{tenantId:string;clientId:number}){
- await assertRollbackReferralWriterTransaction(tx);
+ await assertRollbackReferralWriterTransaction(tx,false,false,true);
  const tenantId=parseProgramId(input.tenantId);
  if(!id(input.clientId))fail('CREDIT_OWNER_NOT_FOUND');
  await lockOwner(tx,tenantId,input.clientId);
  return totals(tx,tenantId,input.clientId);
 }
 export async function prepareRollbackReferralCredit(tx:Transaction,input:Omit<CreditInput,'amountMinor'>&{branchId:number},quote:unknown){
- await assertRollbackReferralWriterTransaction(tx);
+ await assertRollbackReferralWriterTransaction(tx,false,false,true);
  const tenantId=parseProgramId(input.tenantId);
  if(!id(input.clientId)||!id(input.branchId)||!quote||typeof quote!=='object'||Array.isArray(quote)||
  Object.keys(quote).length!==2||!Object.prototype.hasOwnProperty.call(quote,'kind')||!Object.prototype.hasOwnProperty.call(quote,'amountMinor'))fail('CREDIT_INVALID_INPUT');
@@ -161,7 +161,7 @@ export async function prepareRollbackReferralCredit(tx:Transaction,input:Omit<Cr
  return {reservation,pricing};
 }
 export async function finalizeRollbackReferralCredit(tx:Transaction,r:RollbackCreditReservation,invoice:{invID:number;invType:string;expectedGrandTotal:number}){
- await assertRollbackReferralWriterTransaction(tx);
+ await assertRollbackReferralWriterTransaction(tx,false,false,true);
  if(!id(invoice.invID)||invoice.invType!=='مبيعات'||!amountValid(r.amountMinor)||Math.round(invoice.expectedGrandTotal*100)!==r.grandTotalMinor)fail('CREDIT_PRICE_MISMATCH');
  await lockOwner(tx,r.tenantId,r.clientId);
  const balance=await totals(tx,r.tenantId,r.clientId);
@@ -172,6 +172,19 @@ export async function finalizeRollbackReferralCredit(tx:Transaction,r:RollbackCr
 }
 /** Only called before actual invoice deletion in the enrolled test transaction. */
 export async function restoreRollbackReferralCredit(tx:Transaction,input:{tenantId:string;clientId:number;invoiceId:number;actorUserId:number}){
- await assertRollbackReferralWriterTransaction(tx);
+ await assertRollbackReferralWriterTransaction(tx,false,false,true);
  return restoreCredit(tx,input);
+}
+
+/** Preflight only. Credit is a fixed discount; the writer re-locks the owner
+ * and recomputes spendable balance under its own transaction. */
+export async function readDisposableCreditPricing(input:Omit<CreditInput,'amountMinor'>&{branchId:number},quote:unknown){
+ if(!disposableDynamicCreditEnabled())throw new DraftError('REFERRALS_DISABLED',503);
+ const tx=new sql.Transaction(await getPool());
+ await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+ try{
+  await enrollDisposableDynamicCreditTransaction(tx);
+  const {pricing}=await prepareRollbackReferralCredit(tx,input,quote);
+  await tx.commit();return pricing;
+ }catch(e){await tx.rollback().catch(()=>null);throw e;}
 }
