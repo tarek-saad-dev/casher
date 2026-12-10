@@ -1,0 +1,116 @@
+name: CUT CLUB QA TypeScript baseline comparison
+on:
+  push:
+    branches: ['qa/cut-club-unified-isolated-20261210']
+    paths:
+      - '.github/workflows/qa-cut-club-typecheck-baseline.yml'
+permissions:
+  contents: read
+concurrency:
+  group: qa-cut-club-typecheck-baseline
+  cancel-in-progress: false
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      BASE_SHA: b8bca137f8d41408ae9eadf2f4b91829b95f42f9
+      REFERRAL_SHA: c6a3f69a929cbe35bdad134b893abafbe900dacd
+      CLAIM_SHA: 12a778e99e5244ea7483b40000a8dcf62120975a
+      INCLUDE_DB_INTEGRATION_TESTS: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          path: candidate
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CLAIM_SHA }}
+          fetch-depth: 1
+          persist-credentials: false
+          path: claim-source
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: candidate/package-lock.json
+      - name: Install once
+        working-directory: candidate
+        run: npm ci --no-audit --no-fund
+      - name: Compare exact TypeScript diagnostics (no DB or deployment)
+        working-directory: candidate
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          ROOT="$PWD"
+          CLAIM="$GITHUB_WORKSPACE/claim-source"
+          SCRATCH="$(mktemp -d "$RUNNER_TEMP/cut-club-types.XXXXXXXX")"
+          WT="$SCRATCH/tree"
+          cleanup() {
+            rm -f "$CLAIM/node_modules"
+            if [[ -d "$WT" ]]; then
+              rm -f "$WT/node_modules"
+              git -C "$ROOT" worktree remove --force "$WT"
+            fi
+            rm -rf "$SCRATCH"
+          }
+          trap cleanup EXIT
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C "$CLAIM" rev-parse HEAD)" = "$CLAIM_SHA"
+          test ! -e "$CLAIM/node_modules"
+          for f in package.json package-lock.json tsconfig.json; do
+            cmp "$ROOT/$f" "$CLAIM/$f"
+          done
+          ln -s "$ROOT/node_modules" "$CLAIM/node_modules"
+          check() {
+            local name="$1" dir="$2" status=0
+            (cd "$dir" && node "$ROOT/node_modules/typescript/bin/tsc" --noEmit --incremental false --pretty false) >"$SCRATCH/$name.log" 2>&1 || status=$?
+            echo "$name: tsc exit $status"
+            if [[ "$status" -ne 0 ]] && ! grep -Eq 'error TS[0-9]+:' "$SCRATCH/$name.log"; then
+              cat "$SCRATCH/$name.log"
+              exit 1
+            fi
+            test "$status" -le 2
+          }
+          check candidate "$ROOT"
+          check claim "$CLAIM"
+          for name in main referral; do
+            if [[ "$name" = main ]]; then sha="$BASE_SHA"; else sha="$REFERRAL_SHA"; fi
+            git worktree add --detach "$WT" "$sha"
+            test "$(git -C "$WT" rev-parse HEAD)" = "$sha"
+            for f in package.json package-lock.json tsconfig.json; do
+              cmp "$ROOT/$f" "$WT/$f"
+            done
+            ln -s "$ROOT/node_modules" "$WT/node_modules"
+            check "$name" "$WT"
+            rm "$WT/node_modules"
+            git worktree remove "$WT"
+          done
+          node - "$SCRATCH" <<'NODE'
+          const fs=require('node:fs');
+          const dir=process.argv[2];
+          function read(name){
+            const lines=fs.readFileSync(dir+'/'+name+'.log','utf8').split(/\r?\n/);
+            const found=new Map();
+            for(const line of lines){
+              if(!/error TS\d+:/.test(line))continue;
+              const key=line.replace(/\(\d+,\d+\): error TS/,': error TS');
+              found.set(key,(found.get(key)||0)+1);
+            }
+            return found;
+          }
+          const main=read('main'),referral=read('referral'),claim=read('claim'),candidate=read('candidate');
+          const total=m=>[...m.values()].reduce((a,b)=>a+b,0);
+          function excess(m,baseline){
+            return [...m].flatMap(([k,n])=>Array(Math.max(0,n-(baseline.get(k)||0))).fill(k));
+          }
+          const sourceUnion=new Map();
+          for(const m of [main,referral,claim])for(const [k,n] of m)sourceUnion.set(k,Math.max(n,sourceUnion.get(k)||0));
+          const vsMain=excess(candidate,main),newIntegration=excess(candidate,sourceUnion),resolved=excess(main,candidate);
+          const summary={main:total(main),referral:total(referral),claim:total(claim),candidate:total(candidate),candidateOnlyVsMain:vsMain.length,notInAnySource:newIntegration.length,mainDiagnosticsAbsentFromCandidate:resolved.length};
+          console.log('TYPECHECK_COMPARISON',JSON.stringify(summary));
+          for(const k of vsMain)console.log('DIFF_VS_MAIN',k);
+          for(const k of newIntegration)console.log('INTEGRATION_ONLY',k);
+          if(newIntegration.length)process.exitCode=1;
+          NODE

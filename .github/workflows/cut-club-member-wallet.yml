@@ -1,8 +1,6 @@
 name: CUT CLUB WhatsApp OTP & Wallet Security
 
 on:
-  push:
-    branches: ['qa/cut-club-unified-isolated-20261210']
   pull_request:
     branches: [main]
     paths:
@@ -61,7 +59,3 @@ jobs:
           }
           console.log('CUT CLUB member SQL stage-only contract PASS; no DB touched');
           NODE
-
-      - name: Unified QA catalog and portable decoder regression
-        if: github.event_name == 'push' && github.ref_name == 'qa/cut-club-unified-isolated-20261210'
-        run: npx vitest run src/lib/__tests__/cutClubRewardCatalog.test.ts

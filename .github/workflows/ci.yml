@@ -1,8 +1,6 @@
 name: CI
 
 on:
-  push:
-    branches: ['qa/cut-club-unified-isolated-20261210']
   pull_request:
     branches: [main]
   schedule:
@@ -177,19 +175,3 @@ jobs:
         run: |
           echo "Full-repo tsc --noEmit is known-failing on legacy unrelated modules."
           echo "This workflow scopes deterministic DRVO/booking/queue/build checks instead."
-
-  qa-full-typecheck:
-    name: QA full TypeScript diagnostics (legacy debt may fail)
-    if: github.event_name == 'push' && github.ref_name == 'qa/cut-club-unified-isolated-20261210'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-      - run: npm ci --no-audit --no-fund
-      - run: npx --no-install tsc --noEmit --incremental false --pretty false

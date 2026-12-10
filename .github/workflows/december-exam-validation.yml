@@ -1,7 +1,5 @@
 name: December Exam Validation
 on:
-  push:
-    branches: ['qa/cut-club-unified-isolated-20261210']
   pull_request:
     branches: [main]
     paths:
