@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/cut-club-purchase-claim-lifecycle.yml'
       - 'src/app/api/public/cut-club/rewards/purchase/route.ts'
+      - 'src/lib/__tests__/cutClubPurchaseClaimLifecycleRealSql.test.ts'
   pull_request:
     branches: [main]
     paths:
