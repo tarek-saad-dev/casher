@@ -31,6 +31,24 @@ export function parseMemberRewardCatalogResponse(input:unknown){
  });
  return {ok:true as const,balance,purchaseEnabled:false as const,items};
 }
+/** Separate staging projection; never relax the ordinary read-only decoder. */
+export function parseStageMemberRewardCatalogResponse(input:unknown){
+ const root=obj(input);
+ if(root.ok!==true||root.purchaseEnabled!==true||root.balance===null||!Array.isArray(root.items))return invalid();
+ const flags=root.items.map(raw=>{
+  const item=obj(raw);if(typeof item.purchaseAvailable!=='boolean')return invalid();
+  return item.purchaseAvailable;
+ });
+ const read=parseMemberRewardCatalogResponse({...root,purchaseEnabled:false,
+  items:root.items.map(raw=>({...obj(raw),purchaseAvailable:false}))});
+ const items=read.items.map((item,index)=>{
+  const available=flags[index];
+  if(available&&(!item.serviceMappingReady||item.serviceId===null||item.stockState!=='available'||
+   item.canAfford!==true||item.priceCoins<=0))return invalid();
+  return {...item,purchaseAvailable:available};
+ });
+ return {...read,purchaseEnabled:true as const,items};
+}
 export function parseMemberDynamicRewardsResponse(input:unknown){
  const root=obj(input);
  if(root.ok!==true)return invalid();
