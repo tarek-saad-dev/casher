@@ -4,6 +4,9 @@ on:
     branches: ['qa/cut-club-unified-isolated-20261210']
     paths:
       - '.github/workflows/qa-cut-club-financial-final.yml'
+      - 'src/lib/cut-club/rewardRequestJson.ts'
+      - 'src/app/api/public/cut-club/rewards/**/route.ts'
+      - 'src/lib/__tests__/cutClubStagingReward*Route.test.ts'
 permissions:
   contents: read
 concurrency:
