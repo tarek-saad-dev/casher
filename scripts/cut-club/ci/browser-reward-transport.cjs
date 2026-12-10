@@ -125,6 +125,56 @@ async function main(){
     `)).recordset[0];
     assert.deepEqual(state,{Coins:300,Stock:0,LedgerRows:1,Commands:1,Vouchers:1});
     console.log('CROSS_REPO_BROWSER_REWARD_TRANSPORT PASS: real HTTP, BFF, SQL; one debit and voucher, revoked session denied');
+    // A fresh fixture lifecycle now uses the actual customer-facing components,
+    // not page.evaluate API calls. The first scenario is already asserted.
+    await db.request().query(`
+      SET XACT_ABORT ON;
+      BEGIN TRAN;
+      DELETE dbo.CutClubRewardIntent; DELETE dbo.CutClubRewardCommand;
+      DELETE dbo.TblClientInventory; DELETE dbo.TblLoyaltyPointLedger;
+      UPDATE dbo.TblClientLoyalty SET PointsBalance=500 WHERE ClientID=7;
+      UPDATE dbo.TblLoyaltyStoreItem SET StockQuantity=1 WHERE ItemID=15;
+      UPDATE dbo.CutClubCustomerSession SET RevokedAtUtc=NULL,ExpiresAtUtc=DATEADD(MINUTE,30,SYSUTCDATETIME());
+      COMMIT;
+    `);
+    await warm(backend+'/api/public/cut-club/wallet',401);
+    await page.setViewportSize({width:390,height:844});
+    const {expect}=createRequire(resolve(website,'package.json'))('@playwright/test');
+    const opts={timeout:60000};
+    const response=await page.goto(origin+'/club/rewards',{waitUntil:'domcontentloaded',timeout:90000});
+    assert.equal(response.status(),200);
+    const buy=page.getByRole('button',{name:'شراء ماسك وجه',exact:true});
+    await expect(buy).toBeEnabled(opts);
+    await buy.click();
+    await page.getByRole('button',{name:'حفظ طلب الشراء',exact:true}).click();
+    const spend=page.getByRole('button',{name:'تنفيذ الشراء',exact:true});
+    await expect(spend).toBeEnabled(opts);
+    await spend.click();
+    const receipt=page.getByRole('region',{name:'إيصال شراء المكافأة'});
+    await expect(receipt).toBeVisible(opts);
+    await expect(receipt).toContainText('٣٠٠',opts);
+    await expect(receipt.getByText(/^CUT-[A-F0-9]{40}$/)).toHaveCount(0);
+    await receipt.getByRole('button',{name:'إظهار كود القسيمة'}).click();
+    await expect(receipt.getByText(/^CUT-[A-F0-9]{40}$/)).toBeVisible(opts);
+    await receipt.getByRole('button',{name:'استلمت الكود — إغلاق الطلب'}).click();
+    await expect(receipt).toHaveCount(0,opts);
+    await expect(page.getByRole('button',{name:'شراء ماسك وجه غير متاح حاليًا'})).toBeDisabled(opts);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+    await page.setViewportSize({width:1280,height:900});
+    await page.reload({waitUntil:'domcontentloaded'});
+    await expect(page.getByRole('button',{name:'شراء ماسك وجه غير متاح حاليًا'})).toBeDisabled(opts);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+    const uiState=(await db.request().query(`
+      SELECT (SELECT PointsBalance FROM dbo.TblClientLoyalty WHERE ClientID=7) Coins,
+        (SELECT StockQuantity FROM dbo.TblLoyaltyStoreItem WHERE ItemID=15) Stock,
+        (SELECT COUNT(*) FROM dbo.TblLoyaltyPointLedger) LedgerRows,
+        (SELECT COUNT(*) FROM dbo.CutClubRewardCommand) Commands,
+        (SELECT COUNT(*) FROM dbo.TblClientInventory) Vouchers,
+        (SELECT COUNT(*) FROM dbo.CutClubRewardIntent) OpenIntents
+    `)).recordset[0];
+    assert.deepEqual(uiState,{Coins:300,Stock:0,LedgerRows:1,Commands:1,Vouchers:1,OpenIntents:0});
+    console.log('CROSS_REPO_CUSTOMER_UI PASS: actual mobile checkout and voucher reveal; desktop reload; one SQL debit');
+
   }finally{
     await browser?.close().catch(()=>{});
     for(const p of children.reverse()){try{process.kill(-p.pid,'SIGTERM');}catch{}}
