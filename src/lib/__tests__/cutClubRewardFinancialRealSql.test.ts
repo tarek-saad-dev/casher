@@ -302,6 +302,58 @@ describe.skipIf(!enabled)('CUT CLUB staged reward financial settlement in dispos
     expect([a.ok,b.ok].sort()).toEqual([false,true]);
     expect(await financial()).toEqual({Coins:300,Stock:0,Vouchers:1,Movements:1,Commands:1});
   });
+  it('isolates ledger keys for separate verified customers using the same request key',async()=>{
+    // Temporary second synthetic account in this disposable database only.
+    const account='33333333-3333-4333-8333-333333333333';
+    const token='C'.repeat(43);
+    const digest=createHash('sha256').update('cutclub-member-session-v1:').update(token).digest('hex');
+    try{
+      await pool.request().input('account',mssql.UniqueIdentifier,account)
+        .input('digest',mssql.Char(64),digest).query(`
+          INSERT dbo.TblClient(ClientID,TenantId,Mobile)
+            VALUES(8,'413d433e-f36b-1410-8820-009ec495c7e1','01000000001');
+          INSERT dbo.TblClientLoyalty(ClientLoyaltyID,ClientID,PointsBalance,TierID,IsActive)
+            VALUES(101,8,500,1,1);
+          INSERT dbo.CutClubMemberAccount(AccountID,TenantId,LegacyClientID,PhoneNormalized,LinkStatus,AccessStatus)
+            VALUES(@account,'413d433e-f36b-1410-8820-009ec495c7e1',8,'201000000001','ACTIVE','ENABLED');
+          INSERT dbo.CutClubCustomerSession(TokenDigest,TenantId,AccountID,RevokedAtUtc,ExpiresAtUtc)
+            VALUES(@digest,'413d433e-f36b-1410-8820-009ec495c7e1',@account,NULL,DATEADD(MINUTE,10,SYSUTCDATETIME()));
+          UPDATE dbo.TblLoyaltyStoreItem SET StockQuantity=2 WHERE ItemID=15;
+        `);
+      const first=await purchaseRewardWithVerifiedSession(request());
+      expect(first).toMatchObject({ok:true,replayed:false});
+      mocked.session.mockResolvedValue({...owner(),legacyClientId:8,accountId:account});
+      const secondRequest=request(key,{cookieToken:token,verifyOwnedCustomerAndBranch:async()=>{
+        const r=await pool.request().input('tenant',mssql.UniqueIdentifier,tenant)
+          .query<{C:number}>('SELECT COUNT(*) AS C FROM dbo.TblClient WHERE ClientID=8 AND TenantId=@tenant');
+        return r.recordset[0].C===1;
+      }});
+      const second=await purchaseRewardWithVerifiedSession(secondRequest);
+      expect(second).toMatchObject({ok:true,replayed:false});
+      expect(await purchaseRewardWithVerifiedSession(secondRequest)).toEqual({...second,replayed:true});
+      const ledger=await pool.request().query<{ClientID:number;IdempotencyKey:string}>(`
+        SELECT ClientID,IdempotencyKey FROM dbo.TblLoyaltyPointLedger ORDER BY ClientID
+      `);
+      expect(ledger.recordset.map(x=>x.ClientID)).toEqual([7,8]);
+      expect(ledger.recordset.map(x=>x.IdempotencyKey)).toEqual([7,8].map(clientId=>'CLUB2-'+
+        createHash('sha256').update(JSON.stringify([tenant,clientId,key])).digest('hex')));
+      expect(await financial()).toEqual({Coins:300,Stock:0,Vouchers:2,Movements:2,Commands:2});
+      const secondBalance=await pool.request().query('SELECT PointsBalance FROM dbo.TblClientLoyalty WHERE ClientID=8');
+      expect(secondBalance.recordset[0].PointsBalance).toBe(300);
+    }finally{
+      await pool.request().input('account',mssql.UniqueIdentifier,account).query(`
+        DELETE dbo.CutClubRewardIntent WHERE CustomerId=8;
+        DELETE dbo.CutClubRewardCommand WHERE CustomerId=8;
+        DELETE dbo.TblClientInventory WHERE ClientID=8;
+        DELETE dbo.TblLoyaltyPointLedger WHERE ClientID=8;
+        DELETE dbo.CutClubCustomerSession WHERE AccountID=@account;
+        DELETE dbo.CutClubMemberAccount WHERE AccountID=@account;
+        DELETE dbo.TblClientLoyalty WHERE ClientID=8;
+        DELETE dbo.TblClient WHERE ClientID=8;
+      `);
+      mocked.session.mockResolvedValue(owner());
+    }
+  });
   it('failed ledger insert rolls back balance, stock, voucher and command',async()=>{
     await pool.request().query(`
       CREATE TRIGGER dbo.Trg_CutClubFailLedger ON dbo.TblLoyaltyPointLedger

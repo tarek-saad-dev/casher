@@ -546,7 +546,13 @@ export function createStageSqlRewardPurchasePort(pool: sql.ConnectionPool): Rewa
               .input("amount", sql.Decimal(18, 2), -input.priceCoins)
               .input("beforeBalance", sql.Decimal(18, 2), input.before)
               .input("afterBalance", sql.Decimal(18, 2), input.after)
-              .input("idempotencyKey", sql.NVarChar(100), "CLUB2-" + input.idempotencyKey)
+              // Match the durable command namespace without relying on the
+              // legacy ledger's collation or globally unique key configuration.
+              // Existing committed receipts replay before any new ledger insert.
+              .input("idempotencyKey", sql.NVarChar(100), "CLUB2-" +
+                createHash("sha256").update(JSON.stringify([
+                  owner.tenantId.toLowerCase(), owner.customerId, input.idempotencyKey,
+                ])).digest("hex"))
               .query(`
                 INSERT INTO dbo.TblLoyaltyPointLedger (
                   ClientID, ClientLoyaltyID, MovementType, PointsDelta,
