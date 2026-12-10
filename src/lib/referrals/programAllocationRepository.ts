@@ -5,7 +5,7 @@ import {parseDraftSave,DraftError} from './programDraftContract';
 import {parseProgramId} from './programLifecycle';
 import type {ReferralProgramVersion,ReferralEvaluationFacts} from './programRules';
 import {readReferralProgramUsageDecision} from './programUsageFixtureRepository';
-import {assertRollbackReferralWriterTransaction} from './programWriterRollbackGuard';
+import {assertRollbackReferralWriterTransaction,disposableAwardUnitAllowed} from './programWriterRollbackGuard';
 import {priceReferralAtBasisPoints} from './referralCheckoutPolicy';
 import {assertReferralCheckoutCatalogPrices} from './referralCatalogPriceGuard';
 import {assertDisposableReferralTransaction} from './programAllocationFixtureGuard';
@@ -33,7 +33,7 @@ export async function recordDisposableReferralAllocation(tx:Transaction,input:Al
  return recordAllocation(tx,input,false);
 }
 export async function recordRollbackWriterReferralAllocation(tx:Transaction,input:AllocationInput&{binding:AllocationBinding}){
- await assertRollbackReferralWriterTransaction(tx,input.binding.unit==='VOUCHER_BPS');
+ await assertRollbackReferralWriterTransaction(tx,disposableAwardUnitAllowed(input.binding.unit));
  if(!['VOUCHER_BPS','CREDIT_MINOR','COINS'].includes(input.binding.unit))fail('ALLOCATION_UNSUPPORTED_SCOPE');
  return recordAllocation(tx,input,true);
 }
