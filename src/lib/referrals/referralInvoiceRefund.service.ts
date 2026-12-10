@@ -3,7 +3,7 @@ import type { Transaction } from 'mssql';
 import { sql } from '@/lib/db';
 import { ReferralCheckoutError } from './referralCheckoutPolicy';
 import {creditRefundSchemaPresent,readCreditInvoiceEvidence,type CreditInvoiceEvidence} from './programCreditInvoiceEvidence';
-import {assertRollbackReferralWriterTransaction} from './programWriterRollbackGuard';
+import {assertRollbackReferralWriterTransaction,disposableDynamicCreditEnabled,enrollDisposableDynamicCreditTransaction} from './programWriterRollbackGuard';
 import {restoreRollbackReferralCredit} from './programCreditFixtureLedger';
 
 /**
@@ -190,7 +190,8 @@ export async function reverseReferralInvoiceOnFullRefund(
   if(credit){
     // Credit refunds remain blocked outside the enrolled rollback acceptance
     // transaction, regardless of the legacy reversal flag.
-    await assertRollbackReferralWriterTransaction(transaction);
+    if(disposableDynamicCreditEnabled())await enrollDisposableDynamicCreditTransaction(transaction);
+    await assertRollbackReferralWriterTransaction(transaction,false,false,true);
     if(credit.restored||!Number.isSafeInteger(input.actorUserId)||Number(input.actorUserId)<1||Number(input.actorUserId)>2147483647)
       throw new ReferralCheckoutError('REFERRAL_NOT_ELIGIBLE','لا يمكن استعادة رصيد الإحالة مرة أخرى أو بدون مسؤول',409);
     const result=await restoreRollbackReferralCredit(transaction,{tenantId:input.tenantId,clientId:credit.clientId,invoiceId:input.invoiceId,actorUserId:input.actorUserId!});
@@ -220,7 +221,8 @@ export async function reverseReferralInvoiceOnFullRefund(
       // Gross credit preservation is provisional; do not silently apply it
       // to real customers. Coin source reversals are not yet supported here.
       if(allocation.unit!=='CREDIT_MINOR')throw new ReferralCheckoutError('REFERRAL_NOT_ELIGIBLE','استرجاع مكافأة النقاط يحتاج مراجعة',409);
-      await assertRollbackReferralWriterTransaction(transaction);
+      if(disposableDynamicCreditEnabled())await enrollDisposableDynamicCreditTransaction(transaction);
+    await assertRollbackReferralWriterTransaction(transaction,false,false,true);
     }
     if (claim.Status !== 'APPLIED') {
       throw new ReferralCheckoutError('REFERRAL_NOT_ELIGIBLE',
