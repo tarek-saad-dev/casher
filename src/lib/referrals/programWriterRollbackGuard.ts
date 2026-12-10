@@ -47,8 +47,12 @@ export async function enrollDisposableDynamicVoucherTransaction(tx:Transaction){
 export function disposableDynamicCreditEnabled(){
  return disposableDynamicCheckoutEnabled()&&process.env.REFERRAL_DISPOSABLE_DYNAMIC_CREDIT==='1';
 }
+export function disposableDynamicCoinsEnabled(){
+ return disposableDynamicCheckoutEnabled()&&process.env.REFERRAL_DISPOSABLE_DYNAMIC_COINS==='1';
+}
 export function disposableAwardUnitAllowed(unit:string){
- return unit==='VOUCHER_BPS'||(unit==='CREDIT_MINOR'&&disposableDynamicCreditEnabled());
+ return unit==='VOUCHER_BPS'||(unit==='CREDIT_MINOR'&&disposableDynamicCreditEnabled())||
+  (unit==='COINS'&&disposableDynamicCoinsEnabled());
 }
 export async function enrollDisposableDynamicCreditTransaction(tx:Transaction){
  if(!disposableDynamicCreditEnabled())throw denied();
