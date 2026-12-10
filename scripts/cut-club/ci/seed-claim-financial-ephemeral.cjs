@@ -1,5 +1,7 @@
 /** Isolated GitHub Actions SQL 2022 only — never runs on a real salon DB. */
 const fs=require('node:fs');
+const {createHash}=require('node:crypto');
+const sessionDigest=createHash('sha256').update('cutclub-member-session-v1:').update('A'.repeat(43)).digest('hex');
 const sql=require('mssql');
 const host='127.0.0.1',sa=process.env.CUT_CLUB_CLAIM_EPHEMERAL_SA_PASSWORD,agent=process.env.CUT_CLUB_CLAIM_EPHEMERAL_AGENT_PASSWORD;
 if(process.env.CI!=='true'||process.env.CUT_CLUB_CLAIM_EPHEMERAL_SQL!=='1'||
@@ -30,18 +32,23 @@ async function main(){
     await db.request().query(`
       CREATE USER drvo_agent FOR LOGIN drvo_agent;
       ALTER ROLE db_owner ADD MEMBER drvo_agent;
-      CREATE TABLE dbo.Tenant(TenantId UNIQUEIDENTIFIER PRIMARY KEY);
-      INSERT dbo.Tenant VALUES('413d433e-f36b-1410-8820-009ec495c7e1');
+      CREATE TABLE dbo.Tenant(TenantId UNIQUEIDENTIFIER PRIMARY KEY,Code NVARCHAR(64) NOT NULL,Status NVARCHAR(16) NOT NULL);
+      INSERT dbo.Tenant VALUES('413d433e-f36b-1410-8820-009ec495c7e1',N'CASHER_BOOT',N'active');
+      CREATE TABLE dbo.TblBranch(BranchID INT PRIMARY KEY,BranchName NVARCHAR(100) NOT NULL);
+      INSERT dbo.TblBranch VALUES(1,N'جليم – سابا باشا');
       CREATE TABLE dbo.TblClient(ClientID INT NOT NULL PRIMARY KEY,TenantId UNIQUEIDENTIFIER NOT NULL);
       CREATE TABLE dbo.TblPro(ProID INT NOT NULL PRIMARY KEY,TenantId UNIQUEIDENTIFIER NOT NULL,isDeleted BIT NOT NULL,SPrice1 DECIMAL(18,2) NOT NULL);
       CREATE TABLE dbo.TblLoyaltyStoreItem(
         ItemID INT NOT NULL PRIMARY KEY,ItemType NVARCHAR(40) NOT NULL,
-        ServiceID INT NULL,SalonID INT NULL,IsActive BIT NOT NULL);
+        ServiceID INT NULL,SalonID INT NULL,IsActive BIT NOT NULL,
+        PriceCoins DECIMAL(18,2) NOT NULL DEFAULT 200,MinTierID INT NULL,
+        UnlimitedStock BIT NOT NULL DEFAULT 0,StockQuantity INT NULL DEFAULT 1,
+        ExpiresAfterDays INT NULL DEFAULT 30,UpdatedAt DATETIME NOT NULL DEFAULT GETDATE());
       CREATE TABLE dbo.TblClientInventory(
-        InventoryID INT NOT NULL PRIMARY KEY,ClientID INT NOT NULL,ItemID INT NOT NULL,
+        InventoryID INT IDENTITY(1,1) NOT NULL PRIMARY KEY,ClientID INT NOT NULL,ItemID INT NOT NULL,
         Quantity INT NOT NULL,Status NVARCHAR(24) NOT NULL,
         UsedInvID INT NULL,ExpiresAt DATETIME2 NULL,VoucherCode NVARCHAR(100) NOT NULL UNIQUE,
-        UsedAt DATETIME NULL,PurchasedAt DATETIME NOT NULL DEFAULT GETDATE());
+        UsedAt DATETIME NULL,PurchasedAt DATETIME NOT NULL DEFAULT GETDATE(),PurchasePriceCoins DECIMAL(18,2) NOT NULL DEFAULT 200);
       CREATE TABLE dbo.TblinvServHead(
         invID INT NOT NULL PRIMARY KEY,invType NVARCHAR(30) NOT NULL,
         ClientID INT NOT NULL,BranchID INT NOT NULL,
@@ -95,7 +102,17 @@ async function main(){
       ALTER TABLE dbo.TblPro ADD ProName NVARCHAR(100) NULL;
       CREATE TABLE dbo.TblEmp(EmpID INT PRIMARY KEY,EmpName NVARCHAR(100));
       INSERT dbo.TblEmp VALUES(7,N'Fixture employee');
-      CREATE TABLE dbo.TblLoyaltyPointLedger(SourceInvID INT NULL);
+      CREATE TABLE dbo.CutClubMemberAccount(AccountID UNIQUEIDENTIFIER PRIMARY KEY,TenantId UNIQUEIDENTIFIER NOT NULL,LegacyClientID INT NULL,PhoneNormalized NVARCHAR(20) NOT NULL,LinkStatus VARCHAR(24) NOT NULL,AccessStatus VARCHAR(16) NOT NULL);
+      CREATE TABLE dbo.CutClubCustomerSession(TokenDigest CHAR(64) PRIMARY KEY,TenantId UNIQUEIDENTIFIER NOT NULL,AccountID UNIQUEIDENTIFIER NOT NULL,RevokedAtUtc DATETIME2 NULL,ExpiresAtUtc DATETIME2 NOT NULL);
+      INSERT dbo.CutClubMemberAccount VALUES('11111111-1111-4111-8111-111111111111','413d433e-f36b-1410-8820-009ec495c7e1',7,'201000000000','ACTIVE','ENABLED');
+      INSERT dbo.CutClubCustomerSession VALUES('${sessionDigest}','413d433e-f36b-1410-8820-009ec495c7e1','11111111-1111-4111-8111-111111111111',NULL,DATEADD(MINUTE,30,SYSUTCDATETIME()));
+      CREATE TABLE dbo.TblLoyaltyTier(TierID INT PRIMARY KEY,SortOrder INT NOT NULL,IsActive BIT NOT NULL);
+      INSERT dbo.TblLoyaltyTier VALUES(1,1,1);
+      CREATE TABLE dbo.TblClientLoyalty(ClientLoyaltyID INT PRIMARY KEY,ClientID INT NOT NULL,PointsBalance DECIMAL(18,2) NOT NULL,TierID INT NOT NULL,IsActive BIT NOT NULL,UpdatedAt DATETIME NOT NULL DEFAULT GETDATE());
+      INSERT dbo.TblClientLoyalty(ClientLoyaltyID,ClientID,PointsBalance,TierID,IsActive) VALUES(100,7,500,1,1);
+      CREATE TABLE dbo.TblLoyaltyPointLedger(SourceInvID INT NULL,LedgerID INT IDENTITY(1,1) PRIMARY KEY,
+        ClientID INT NULL,ClientLoyaltyID INT NULL,MovementType NVARCHAR(40) NULL,PointsDelta DECIMAL(18,2) NULL,
+        PointsBefore DECIMAL(18,2) NULL,PointsAfter DECIMAL(18,2) NULL,IdempotencyKey NVARCHAR(100) NULL,CreatedAt DATETIME NULL);
       CREATE TABLE dbo.TreasuryMovementRegistry(
         Id INT IDENTITY(1,1) PRIMARY KEY,TenantId UNIQUEIDENTIFIER NOT NULL,
         IdempotencyKey NVARCHAR(256) NOT NULL,Fingerprint NVARCHAR(128) NOT NULL DEFAULT N'fixture',
@@ -114,9 +131,11 @@ async function main(){
         OldData NVARCHAR(MAX),NewData NVARCHAR(MAX),ChangedFields NVARCHAR(MAX),Reason NVARCHAR(500),
         RiskLevel NVARCHAR(30),RequestID NVARCHAR(100),IPAddress NVARCHAR(100),UserAgent NVARCHAR(500),
         ExecutionStatus NVARCHAR(30),ErrorMessage NVARCHAR(MAX));
-      INSERT dbo.TblLoyaltyStoreItem VALUES(15,'FREE_SERVICE',39,NULL,1);
+      INSERT dbo.TblLoyaltyStoreItem(ItemID,ItemType,ServiceID,SalonID,IsActive) VALUES(15,'FREE_SERVICE',39,NULL,1);
+      SET IDENTITY_INSERT dbo.TblClientInventory ON;
       INSERT dbo.TblClientInventory(InventoryID,ClientID,ItemID,Quantity,Status,VoucherCode)
         VALUES(31,7,15,1,N'ACTIVE',N'CUT-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA');
+      SET IDENTITY_INSERT dbo.TblClientInventory OFF;
     `);
     // Representative legacy predicate, not a copy of the live salon trigger.
     await db.request().query(`
@@ -136,6 +155,9 @@ async function main(){
   const local=await pool(cfg('drvo_agent',agent,'last132_agent'));
   try{
     await local.request().query(fs.readFileSync('docs/cut-club/sql/cashier-invoice-claim-staging-only.sql','utf8'));
+    for(const file of ['reward-command-staging-v2.sql','reward-intent-staging-v1.sql','reward-account-provenance-staging-v1.sql']){
+      await local.request().query(fs.readFileSync('docs/cut-club/sql/'+file,'utf8'));
+    }
     for(const batch of fs.readFileSync('db/drvo-migrations/024-pos-sale-idempotency/schema.sql','utf8').split(/^GO\s*$/mi)){
       if(batch.trim())await local.request().query(batch);
     }
