@@ -89,6 +89,25 @@ describe.skipIf(!enabled)('CUT CLUB staged reward financial settlement in dispos
     expect(replay).toEqual({...first,replayed:true});
     expect(await financial()).toEqual({Coins:300,Stock:0,Vouchers:1,Movements:1,Commands:1});
   });
+  it.each(['pro', ''])('rejects a non-service mapping (%s) before spending, including after consent',async(proType)=>{
+    const scope={tenantId:tenant,customerId:7,branchId:1,accountId:owner().accountId};
+    const token='A'.repeat(43),consent={itemId:15,expectedCoins:200};
+    const initial=await financial();
+    const setType=async(value:string)=>pool.request().input('type',mssql.NVarChar(50),value)
+      .query('UPDATE dbo.TblPro SET ProType=@type WHERE ProID=39');
+    try{
+      await setType(proType);
+      expect(await readOrPrepareStageRewardIntent(pool,scope,token,consent)).toBeNull();
+      expect((await purchaseRewardWithVerifiedSession(request())).ok).toBe(false);
+      expect(await financial()).toEqual(initial);
+      await setType('serv');
+      const intent=await readOrPrepareStageRewardIntent(pool,scope,token,consent);
+      if(!intent)throw Error('INTENT_PREPARE_FAILED');
+      await setType(proType);
+      expect((await purchaseRewardWithVerifiedSession(request(intent.requestKey,{requirePreparedIntent:true}))).ok).toBe(false);
+      expect(await financial()).toEqual(initial);
+    }finally{await setType('serv');}
+  });
   it('catalog price changed after consent: no debit, then original receipt replay survives a later price change',async()=>{
     await pool.request().query('UPDATE dbo.TblLoyaltyStoreItem SET PriceCoins=201 WHERE ItemID=15');
     expect((await purchaseRewardWithVerifiedSession(request())).ok).toBe(false);
