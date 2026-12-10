@@ -6,6 +6,7 @@ import {assertDisposableReferralTransaction} from './programAllocationFixtureGua
 const allowed=new WeakSet<Transaction>();
 const disposableAwards=new WeakSet<Transaction>();
 const disposableVoucherSpends=new WeakSet<Transaction>();
+const disposableCreditSpends=new WeakSet<Transaction>();
 const denied=()=>new ReferralCheckoutError('REFERRALS_DISABLED','العرض الديناميكي للمعاينة فقط',503);
 async function checkIdentity(tx:Transaction){
  const e=process.env;
@@ -43,7 +44,22 @@ export async function enrollDisposableDynamicVoucherTransaction(tx:Transaction){
  if(process.env.POS_REFERRAL_REDEEM_ENABLED!=='true')throw denied();
  disposableVoucherSpends.add(tx);
 }
-export async function assertRollbackReferralWriterTransaction(tx:Transaction,allowDisposableVoucherAward=false,allowDisposableVoucherSpend=false){
+export function disposableDynamicCreditEnabled(){
+ return disposableDynamicCheckoutEnabled()&&process.env.REFERRAL_DISPOSABLE_DYNAMIC_CREDIT==='1';
+}
+export function disposableAwardUnitAllowed(unit:string){
+ return unit==='VOUCHER_BPS'||(unit==='CREDIT_MINOR'&&disposableDynamicCreditEnabled());
+}
+export async function enrollDisposableDynamicCreditTransaction(tx:Transaction){
+ if(!disposableDynamicCreditEnabled())throw denied();
+ await assertDisposableDynamicCheckoutTransaction(tx);
+ disposableCreditSpends.add(tx);
+}
+export async function assertRollbackReferralWriterTransaction(tx:Transaction,allowDisposableVoucherAward=false,allowDisposableVoucherSpend=false,allowDisposableCreditSpend=false){
+ if(allowDisposableCreditSpend&&disposableCreditSpends.has(tx)){
+  if(!disposableDynamicCreditEnabled())throw denied();
+  await assertDisposableDynamicCheckoutTransaction(tx);return;
+ }
  if(allowDisposableVoucherSpend&&disposableVoucherSpends.has(tx)){
   await assertDisposableDynamicCheckoutTransaction(tx);
   if(process.env.POS_REFERRAL_REDEEM_ENABLED!=='true')throw denied();
