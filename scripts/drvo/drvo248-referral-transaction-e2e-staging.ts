@@ -278,6 +278,40 @@ async function main(): Promise<void> {
       codeRes.recordset[0].ActivatedAtUtc != null, 'first paid sale activates genuine CUT referral code');
     const code = String(codeRes.recordset[0].Code);
 
+    // The combined candidate must reject stacking at both authoritative
+    // transaction executors even if a caller bypasses HTTP validation.
+    // Use only the already-created synthetic customer and rollback transaction.
+    async function rejectedEffects(){
+      const q=await new sql.Request(localTx).input('tenant',sql.UniqueIdentifier,tenantId)
+        .input('client',sql.Int,referred).query(`
+          SELECT
+            (SELECT COUNT(*) FROM dbo.TblinvServHead WHERE ClientID=@client) Heads,
+            (SELECT COUNT(*) FROM dbo.TblCashMove WHERE ClientID=@client) CashRows,
+            (SELECT COUNT(*) FROM dbo.TblReferralVisitClaim WHERE TenantId=@tenant AND ReferredClientID=@client) Claims
+        `);
+      return JSON.stringify(q.recordset[0]);
+    }
+    const beforeRejected=await rejectedEffects();
+    const mixedComputed=pricing('first');
+    const mixedAllocations=[{paymentMethodId:paymentA,amount:mixedComputed.grandTotal}];
+    const mixedInput={
+      tenantId,clientId:referred,referralCode:code,referralVoucherId:null,
+      cutClubVoucherCode:'CUT-'+'0'.repeat(40), // invalid synthetic code; must reject BEFORE lookup
+      items:[{proId,empId,sPrice:price,qty:1,bonus:0,dis:0,disVal:0,notes:marker}],
+      notes:marker,notes2:marker,payCash:mixedComputed.grandTotal,payVisa:0,
+      paymentAllocations:mixedAllocations,computed:mixedComputed,branchId,businessDayId,shiftMoveID:shiftMoveId,
+      invDate:businessDate,userID:userId,splitCfg,activeAllocations:mixedAllocations,isSplitPayment:false,
+      headerPaymentMethodId:paymentA,branchName,
+    };
+    for(const writer of [executeInRouteSaleCreateTransaction,executeLegacySaleCreateTransaction]){
+      let rejected=false;
+      try{await writer(localTx,mixedInput);}catch(error){
+        rejected=error instanceof Error&&error.message==='CUT_CLUB_VOUCHER_DISCOUNT_CONFLICT';
+      }
+      check(rejected,'combined reward/referral stacking rejected by authoritative POS writer');
+      check(await rejectedEffects()===beforeRejected,'rejected stacking leaves invoice, cash and claim counts unchanged');
+    }
+
     // Synthetic referred customer has no other invoices or cash activity.
     // Include negative Treasury reversal rows even when ClientID is null;
     // their ReversalOfCashMoveId points to the original synthetic movement.
