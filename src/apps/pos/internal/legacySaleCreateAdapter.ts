@@ -1,6 +1,7 @@
 import 'server-only';
 import { stageVoucherOnNewSale, assertVoucherZeroCollection, assertVoucherInvoiceHasNoCollection, requireCutClubZeroPayment, assertNoCutClubInternalPayment } from '@/lib/cut-club/stagingInvoiceClaim';
 import { preparePosReferral, finalizePosReferral, type PosReferralSaleFields } from '@/lib/referrals/posReferralTransaction';
+import {hasUnsupportedDynamicQuote} from '@/lib/referrals/dynamicPosPreviewContract';
 import { requireStagingZeroPayment, assertNoZeroInvoiceCash } from '@/lib/campaigns/december-exam/stagingZeroPayment';
 import { quoteDecemberInTransaction, persistDecemberRedemption, DecemberCheckoutError, type DecemberClaim } from '@/lib/campaigns/december-exam/stagingCheckout';
 import { confirmStagingDecemberReferral } from '@/lib/campaigns/december-exam/stagingInvoiceReferral';
@@ -97,7 +98,7 @@ export async function executeLegacySaleCreateTransaction(
 
   const hasCutClubVoucher=input.cutClubVoucherCode!==undefined&&input.cutClubVoucherCode!==null&&input.cutClubVoucherCode!=='';
   // Reject stacking at both authoritative writers, even if called without HTTP.
-  if(hasCutClubVoucher&&(input.decemberClaim||input.referralCode!=null||input.referralVoucherId!=null||
+  if(hasCutClubVoucher&&(hasUnsupportedDynamicQuote(input)||input.decemberClaim||input.referralCode!=null||input.referralVoucherId!=null||
     input.notes2?.includes('[groomPackage]')||computed.headerDiscountPercent!==0||computed.headerDiscountValue!==0))
     throw Error('CUT_CLUB_VOUCHER_DISCOUNT_CONFLICT');
   if (hasCutClubVoucher) assertVoucherZeroCollection({
