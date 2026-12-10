@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPool } from "@/lib/db";
+import {InvoiceAllocatorBusyError} from '@/lib/sales/sqlDeadlockRetry';
+import { STAGING_VOUCHER_INVOICE_FLAG, requireCutClubZeroPayment, cutClubReservedPaymentMethod } from "@/lib/cut-club/stagingInvoiceClaim";
 import { ReferralCheckoutError, parseReferralCheckoutRequest, parseReferralRewardVoucherId, priceFirstVisitReferral, priceReferralRewardVoucher } from '@/lib/referrals/referralCheckoutPolicy';
 import {hasUnsupportedDynamicQuote} from '@/lib/referrals/dynamicPosPreviewContract';
 import { referralRefundEnabled } from '@/lib/referrals/referralInvoiceRefund.service';
@@ -30,6 +32,7 @@ export const runtime = "nodejs";
 // POST /api/sales — Create a new sale (head + details + payment + cash move)
 export async function POST(req: NextRequest) {
   let referralRequest = false;
+  let rewardVoucherRequest = false;
   try {
     const body: CreateSalePayload = await req.json();
 
@@ -175,6 +178,22 @@ export async function POST(req: NextRequest) {
     let decemberZeroMethod: number | undefined;
     let decemberQuote: Awaited<ReturnType<typeof quoteDecember>> | undefined;
     const requested = (body as CreateSalePayload & {decemberExam?: unknown}).decemberExam;
+    const voucherRequest=(body as CreateSalePayload & {cutClubVoucherCode?:unknown}).cutClubVoucherCode;
+    rewardVoucherRequest=voucherRequest!==undefined&&voucherRequest!==null&&voucherRequest!=='';
+    if(rewardVoucherRequest&&(typeof voucherRequest!=='string'||! /^[A-Z0-9-]{6,100}$/.test(voucherRequest.trim().toUpperCase())))
+      return NextResponse.json({error:'كود قسيمة CUT CLUB غير صحيح'},{status:400});
+    const voucherCode=typeof voucherRequest==='string'?voucherRequest.trim().toUpperCase():undefined;
+    if(voucherCode){
+      if(requested!==undefined||referralRequest)return NextResponse.json({error:'لا يمكن الجمع بين الإحالة أو عرض ديسمبر وقسيمة CUT CLUB'},{status:409});
+      if(process.env[STAGING_VOUCHER_INVOICE_FLAG]!=='true'||!idempotency)
+        return NextResponse.json({error:'استخدام قسيمة CUT CLUB داخل الفاتورة غير متاح'},{status:409});
+      const auth=await requirePageAccess('/income/pos');
+      if(!isAuthResult(auth))return auth;
+      if(auth.tenantId.toLowerCase()!==String(sessionUser.TenantId).toLowerCase()||auth.activeBranchId!==branchId)
+        return NextResponse.json({error:'غير مصرح باستخدام القسيمة'},{status:403});
+      if(Number(body.dis??0)!==0||Number(body.disVal??0)!==0||String(body.notes2??'').includes('[groomPackage]'))
+        return NextResponse.json({error:'لا يمكن الجمع بين القسيمة وخصم آخر على الفاتورة'},{status:409});
+    }
     if (requested !== undefined) {
       const auth = await requirePageAccess('/income/pos');
       if (!isAuthResult(auth)) return auth;
@@ -235,6 +254,20 @@ export async function POST(req: NextRequest) {
 
     // ──── Payment allocation validation ────
     const rawAllocations = body.paymentAllocations || [];
+    if (!Array.isArray(rawAllocations)) return NextResponse.json({error:'بيانات الدفع غير صحيحة'},{status:400});
+    const cutClubReserved = cutClubReservedPaymentMethod();
+    if (cutClubReserved !== undefined && rawAllocations.some(pa=>Number(pa.paymentMethodId)===cutClubReserved))
+      return NextResponse.json({error:'طريقة عدم التحصيل مخصصة لقسائم CUT CLUB فقط',code:'CUT_CLUB_RESERVED_PAYMENT_METHOD'},{status:400});
+    let cutClubZeroMethod: number | undefined;
+    if (voucherCode) {
+      if (grandTotal !== 0 || rawAllocations.some(pa=>pa.amount!==0) ||
+          Number(body.payCash??0)!==0 || Number(body.payVisa??0)!==0)
+        return NextResponse.json({error:'قسيمة CUT CLUB تتطلب فاتورة خدمة مجانية دون تحصيل',code:'CUT_CLUB_VOUCHER_ZERO_COLLECTION_REQUIRED'},{status:400});
+      try { cutClubZeroMethod=await requireCutClubZeroPayment(db,String(sessionUser.TenantId),branchId); }
+      catch { return NextResponse.json({error:'استبدال قسائم CUT CLUB غير متاح حاليًا',code:'CUT_CLUB_ZERO_PAYMENT_NOT_READY'},{status:409}); }
+      if (cutClubZeroMethod===splitCfg.clearingMethodId)
+        return NextResponse.json({error:'إعداد عدم التحصيل غير صالح',code:'CUT_CLUB_ZERO_PAYMENT_NOT_READY'},{status:409});
+    }
 
     // The dedicated no-collection method must never be accepted as a regular
     // payment allocation, even if it appears in the legacy selector.
@@ -262,7 +295,7 @@ export async function POST(req: NextRequest) {
 
     if (decemberZeroMethod !== undefined && (rawAllocations.some(pa=>Number(pa.amount)!==0) || Number(body.payCash??0)!==0 || Number(body.payVisa??0)!==0 || decemberZeroMethod===splitCfg.clearingMethodId))
       throw new DecemberCheckoutError('DECEMBER_ZERO_PAYMENT_INVALID',400);
-    if (activeAllocations.length === 0 && decemberZeroMethod === undefined) {
+    if (activeAllocations.length === 0 && decemberZeroMethod === undefined && cutClubZeroMethod === undefined) {
       return NextResponse.json(
         { error: "يجب إدخال مبلغ لطريقة دفع واحدة على الأقل" },
         { status: 400 },
@@ -284,7 +317,7 @@ export async function POST(req: NextRequest) {
     ) / 100;
     const grandTotalRounded = Math.round(grandTotal * 100) / 100;
 
-    if (decemberClaim || referralRequest ? Math.round(totalAllocated*100)!==Math.round(grandTotalRounded*100) : Math.abs(totalAllocated - grandTotalRounded) > 0.01) {
+    if (decemberClaim || referralRequest || rewardVoucherRequest ? Math.round(totalAllocated*100)!==Math.round(grandTotalRounded*100) : Math.abs(totalAllocated - grandTotalRounded) > 0.01) {
       console.error(
         `[pos-api]   ❌ REJECTED: payment total mismatch. Allocated=${totalAllocated}, GrandTotal=${grandTotalRounded}`,
       );
@@ -301,7 +334,7 @@ export async function POST(req: NextRequest) {
 
     // For single payment: use the actual payment method
     // For split payment: use the internal clearing account in the header
-    const headerPaymentMethodId = decemberZeroMethod ?? (isSplitPayment
+    const headerPaymentMethodId = cutClubZeroMethod ?? decemberZeroMethod ?? (isSplitPayment
       ? splitCfg.clearingMethodId
       : activeAllocations[0].paymentMethodId);
 
@@ -326,7 +359,8 @@ export async function POST(req: NextRequest) {
         : '';
 
     const saleInput = {
-      tenantId: String(sessionUser.TenantId),
+      tenantId:String(sessionUser.TenantId),
+      cutClubVoucherCode:voucherCode,
       idempotency,
       referralCode,
       referralVoucherId,
@@ -345,7 +379,7 @@ export async function POST(req: NextRequest) {
       notes2: String(body.notes2 ?? '').slice(0, 3800) + handoffNoteMarker,
       payCash,
       payVisa,
-      paymentAllocations: body.paymentAllocations,
+      paymentAllocations: rawAllocations,
       computed,
       decemberClaim,
       branchId,
@@ -390,6 +424,10 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ invID: result.invID, invType: result.invType, handoffSync }, { status: 201 });
   } catch (err: unknown) {
+    if(err instanceof InvoiceAllocatorBusyError){
+      return NextResponse.json({error:'الخزينة مشغولة مؤقتًا. أعد المحاولة بنفس طلب الفاتورة.',code:err.code},
+        {status:503,headers:{'Retry-After':'1'}});
+    }
     if (err instanceof ReferralCheckoutError)
       return NextResponse.json({error:err.message,code:err.code},{status:err.status});
     if (err instanceof SaleIdempotencyError)
@@ -411,6 +449,10 @@ export async function POST(req: NextRequest) {
     if (referralRequest) {
       console.error('[pos-api] Referral checkout failed',err instanceof Error?err.name:'unknown');
       return NextResponse.json({error:'تعذر حفظ فاتورة الإحالة. أعد المحاولة بنفس الطلب بعد مراجعة الفاتورة.',code:'REFERRAL_CHECKOUT_FAILED'},{status:500});
+    }
+    if (rewardVoucherRequest) {
+      console.error('[pos-api] CUT CLUB voucher checkout failed',err instanceof Error?err.name:'unknown');
+      return NextResponse.json({error:'تعذر حفظ فاتورة قسيمة CUT CLUB. راجع الفاتورة وأعد المحاولة بنفس الطلب.',code:'CUT_CLUB_VOUCHER_CHECKOUT_FAILED'},{status:500});
     }
     const message = err instanceof Error ? err.message : "Unknown error";
     const stack = err instanceof Error ? err.stack : "";

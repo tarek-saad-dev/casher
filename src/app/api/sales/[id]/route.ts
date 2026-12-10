@@ -1,3 +1,4 @@
+import { denyEditOfStagingClaimedSale, reverseStagingClaimBeforeSaleDeletion, assertNoCutClubInternalPayment, getStagingClaimAuditSnapshot } from '@/lib/cut-club/stagingInvoiceClaim';
 import { assertReferralInvoiceNotMutated } from '@/lib/referrals/referralInvoiceMutationGuard';
 import { getReferralRefundAuditSnapshot, reverseReferralInvoiceOnFullRefund } from '@/lib/referrals/referralInvoiceRefund.service';
 import { guardDecemberInvoiceMutation } from '@/lib/campaigns/december-exam/stagingInvoiceReferral';
@@ -149,6 +150,8 @@ export async function PUT(
     const userID = sessionUser.UserID;
 
     const body = await req.json();
+    if(body.cutClubVoucherCode!=null&&body.cutClubVoucherCode!=='')
+      return NextResponse.json({error:'استبدال قسيمة CUT CLUB يتطلب فاتورة جديدة'},{status:409});
 
     const loaded = await loadAndAuthorizeFinancialMutation(
       userID,
@@ -217,6 +220,9 @@ export async function PUT(
       execute: async (transaction) => {
         await guardDecemberInvoiceMutation(transaction, invID);
         await assertReferralInvoiceNotMutated(transaction, String(sessionUser.TenantId), invID);
+        await denyEditOfStagingClaimedSale(transaction, invID);
+        // Both legacy update paths default a missing/zero header to method 1.
+        await assertNoCutClubInternalPayment(transaction, Number(body.paymentMethodId || 1), body.paymentAllocations ?? []);
         const updateInput = {
         clientId: body.clientId,
         subTotal: body.subTotal,
@@ -349,6 +355,7 @@ export async function DELETE(
 
     const auditResult = await executeAuditedAction({
       actionType: 'delete_invoice',
+      retryConfirmedDeadlocks: true,
       user: session,
       entityId: invID,
       request: req,
@@ -361,11 +368,20 @@ export async function DELETE(
           : await getInvoiceSnapshot(transaction, invID);
         if (!snapshot) return null;
         const referral = await getReferralRefundAuditSnapshot(transaction, String(session.TenantId), invID);
-        return { ...(snapshot as unknown as Record<string, unknown>), ...(referral ? { referral } : {}) };
+        const cutClubClaim=await getStagingClaimAuditSnapshot(transaction,{
+          trustedTenantId:String(session.TenantId),trustedBranchId:loaded.ownership.branchId,invoiceId:invID,
+        });
+        return { ...(snapshot as unknown as Record<string, unknown>), ...(referral ? { referral } : {}),
+          ...(cutClubClaim?{cutClubClaim}:{}) };
       },
       execute: async (transaction) => {
         await guardDecemberInvoiceMutation(transaction, invID, 'delete');
         await reverseReferralInvoiceOnFullRefund(transaction, { tenantId: String(session.TenantId), invoiceId: invID, actorUserId: session.UserID });
+        await reverseStagingClaimBeforeSaleDeletion(transaction, {
+          trustedTenantId:session.TenantId,
+          trustedBranchId:loaded.ownership.branchId,
+          invoiceId:invID,
+        });
         return isPosPortEnabled()
           ? deleteSale(transaction, invID, loaded.ownership.branchId, session.UserID)
           : deleteInvoice(transaction, invID, loaded.ownership.branchId);
