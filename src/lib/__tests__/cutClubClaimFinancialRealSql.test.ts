@@ -255,7 +255,7 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
       ...Object.fromEntries(flags.map(k=>[k,'1'])),
       CUT_CLUB_EPHEMERAL_HOST:'127.0.0.1',POS_REFERRAL_CHECKOUT_ENABLED:'true',
       POS_REFERRAL_REVERSAL_ENABLED:'true',POS_REFERRAL_REDEEM_ENABLED:'true',REFERRAL_PROGRAM_DRAFTS_ENABLED:'true',REFERRAL_PROGRAM_LIFECYCLE_ENABLED:'true',
-      REFERRAL_DYNAMIC_POS_PREVIEW_ENABLED:'true',REFERRAL_POS_PREVIEW_ORIGIN:'http://localhost',
+      REFERRAL_DYNAMIC_POS_PREVIEW_ENABLED:'true',REFERRAL_POS_PREVIEW_ORIGIN:'http://localhost',REFERRAL_DISPOSABLE_DYNAMIC_CREDIT:'1',
     };
     const old=Object.fromEntries(Object.keys(env).map(k=>[k,process.env[k]]));
     Object.assign(process.env,env);
@@ -369,6 +369,62 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
       const reissued=await send({...spend,requestId:'a2b27986-4aaa-4bf2-8fdc-8971b068aab1'});
       expect(reissued.status).toBe(201);
       expect(await voucherState()).toMatchObject({Status:'USED',UsedInvID:(await reissued.json()).invID});
+      // Credit awards/spends are independent from voucher redemption. Use
+      // a new invitee and a fresh immutable approved program version.
+      await pool.request().input('tenant',sql.UniqueIdentifier,tenant).query(`
+        IF NOT EXISTS(SELECT 1 FROM dbo.TblClient WHERE ClientID=9)
+        INSERT dbo.TblClient(ClientID,TenantId,Name,Mobile) VALUES(9,@tenant,N'Credit fixture invitee','01000000009');
+      `);
+      await changeProgramLifecycle(tenant,7,{programId:saved.programId,expectedRevision:1,programVersion:1,action:'PAUSE'});
+      const creditProgram=await saveReferralDraft(tenant,7,{programId:null,expectedVersion:0,name:'Disposable promotional credit',
+        rules:{...rules,friendDiscountBps:2500,reward:{kind:'PER_REFERRAL',unit:'CREDIT_MINOR',amount:5000}}});
+      await changeProgramLifecycle(tenant,7,{programId:creditProgram.programId,expectedRevision:0,programVersion:1,action:'APPROVE'});
+      const creditTx=new sql.Transaction(pool);await creditTx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+      let creditQuote;
+      try{
+        const selected=await previewDisposableReferralProgram(creditTx,{tenantId:tenant,clientId:9,branchId:1,code,lines:items});
+        if(selected.kind!=='MATCH')throw Error('EXPECTED_CREDIT_MATCH');
+        creditQuote=disposableReferralQuote(selected);await creditTx.commit();
+      }catch(e){await creditTx.rollback().catch(()=>{});throw e;}
+      expect(creditQuote).toMatchObject({unit:'CREDIT_MINOR',awardUnits:5000,grandTotalMinor:15000});
+      const source={...body,requestId:'47ae5617-153c-4ca2-b488-adc790f19e89',clientId:9,dynamicReferralQuote:creditQuote,
+        grandTotal:150,payCash:150,paymentAllocations:[{paymentMethodId:1,amount:150}]};
+      const earned=await send(source);expect(earned.status).toBe(201);
+      const earnedId=(await earned.json()).invID;
+      expect((await send(source)).status).toBe(200);
+      const creditState=async()=>{
+        const tx=new sql.Transaction(pool);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+        try{
+          const {readDisposableReferralCredit}=await import('@/lib/referrals/programCreditFixtureLedger');
+          const result=await readDisposableReferralCredit(tx,{tenantId:tenant,clientId:7});await tx.commit();return result;
+        }catch(e){await tx.rollback().catch(()=>{});throw e;}
+      };
+      expect(await creditState()).toEqual({earnedMinor:5000,spentMinor:0,availableMinor:5000});
+      const useCredit={requestId:'e2b5aa98-8c13-4ba9-9b1b-685289473aba',clientId:7,items,notes:'fixture credit redemption',
+        dynamicReferralQuote:{kind:'CREDIT_REDEMPTION',amountMinor:3000},dis:0,disVal:0,grandTotal:170,payCash:170,payVisa:0,
+        paymentAllocations:[{paymentMethodId:1,amount:170}]};
+      expect((await send({...useCredit,clientId:8})).status).toBe(409);
+      expect((await send({...useCredit,dynamicReferralQuote:{kind:'CREDIT_REDEMPTION',amountMinor:5001}})).status).toBe(409);
+      auth.stockFails=true;
+      try{expect((await send(useCredit)).status).toBe(500);}finally{auth.stockFails=false;}
+      expect(await creditState()).toEqual({earnedMinor:5000,spentMinor:0,availableMinor:5000});
+      const creditReceipt=await send(useCredit);expect(creditReceipt.status).toBe(201);
+      const creditInvoice=(await creditReceipt.json()).invID;
+      expect((await send(useCredit)).status).toBe(200);
+      expect(await creditState()).toEqual({earnedMinor:5000,spentMinor:3000,availableMinor:2000});
+      const refundCredit=(id:number)=>saleDelete(new NextRequest('http://localhost/api/sales/'+id,{
+        method:'DELETE',headers:{'content-type':'application/json'},body:JSON.stringify({reason:'fixture credit refund'})}),
+        {params:Promise.resolve({id:String(id)})});
+      auth.deleteFails=true;
+      try{expect((await refundCredit(creditInvoice)).status).toBe(500);}finally{auth.deleteFails=false;}
+      expect(await creditState()).toEqual({earnedMinor:5000,spentMinor:3000,availableMinor:2000});
+      expect((await refundCredit(creditInvoice)).status).toBe(200);
+      expect(await creditState()).toEqual({earnedMinor:5000,spentMinor:0,availableMinor:5000});
+      expect((await refundCredit(creditInvoice)).status).toBe(404);
+      // Provisional source-refund preservation policy, only in this CI scope.
+      expect((await refundCredit(earnedId)).status).toBe(200);
+      expect(await creditState()).toEqual({earnedMinor:5000,spentMinor:0,availableMinor:5000});
+
 
     }finally{
       for(const [key,value] of Object.entries(old)){if(value===undefined)delete process.env[key];else process.env[key]=value;}
