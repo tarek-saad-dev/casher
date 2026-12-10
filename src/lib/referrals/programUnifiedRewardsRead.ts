@@ -41,7 +41,14 @@ export async function readOwnedUnifiedRewards(tx:Transaction,input:{tenantId:str
    AND v.UsedInvID IS NULL AND c.Status IN(N'APPLIED',N'REVERSED')
    AND (v.ExpiresAtUtc IS NULL OR v.ExpiresAtUtc>SYSUTCDATETIME())
   ORDER BY v.IssuedAtUtc,v.VoucherID;`);
- const wallets=result.recordsets[0],rows=result.recordsets[1];
+ const recordsets=result.recordsets;
+ // The SQL batch must return exactly two positional result sets. A named,
+ // absent or truncated result is not evidence of an empty wallet.
+ if(!Array.isArray(recordsets)||recordsets.length!==2||
+    !Array.isArray(recordsets[0])||!Array.isArray(recordsets[1])){
+  throw new DraftError('REWARD_SNAPSHOT_INVALID',409);
+ }
+ const [wallets,rows]=recordsets;
  if(wallets.length>1)fail('REWARD_WALLET_AMBIGUOUS');
  if(rows.length>100)fail('REWARD_VOUCHER_PAGE_REQUIRED');
  const vouchers=rows.map((r:Record<string,unknown>)=>{
