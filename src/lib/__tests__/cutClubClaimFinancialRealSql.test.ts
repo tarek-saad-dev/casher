@@ -254,7 +254,7 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
     const env={
       ...Object.fromEntries(flags.map(k=>[k,'1'])),
       CUT_CLUB_EPHEMERAL_HOST:'127.0.0.1',POS_REFERRAL_CHECKOUT_ENABLED:'true',
-      POS_REFERRAL_REVERSAL_ENABLED:'true',REFERRAL_PROGRAM_DRAFTS_ENABLED:'true',REFERRAL_PROGRAM_LIFECYCLE_ENABLED:'true',
+      POS_REFERRAL_REVERSAL_ENABLED:'true',POS_REFERRAL_REDEEM_ENABLED:'true',REFERRAL_PROGRAM_DRAFTS_ENABLED:'true',REFERRAL_PROGRAM_LIFECYCLE_ENABLED:'true',
       REFERRAL_DYNAMIC_POS_PREVIEW_ENABLED:'true',REFERRAL_POS_PREVIEW_ORIGIN:'http://localhost',
     };
     const old=Object.fromEntries(Object.keys(env).map(k=>[k,process.env[k]]));
@@ -328,6 +328,48 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
       expect(evidence).toEqual({SubTotal:200,Dis:40,DisVal:80,GrandTotal:120,PayValue:120,
         RewardUnit:'VOUCHER_BPS',AwardUnits:'3000',DiscountPercent:30,Status:'ACTIVE'});
       expect(treasuryPoster).not.toHaveBeenCalled();
+      // Use the newly issued program voucher, not a seeded legacy 20% voucher.
+      const issued=(await pool.request().query("SELECT VoucherID,ExpiresAtUtc FROM dbo.TblReferralDiscountVoucher WHERE ReferrerClientID=7")).recordset[0];
+      const voucherId=Number(issued.VoucherID);
+      const spend={requestId:'f194d223-6bca-4d21-9aec-8e53f9dbf222',clientId:7,items,notes:'fixture dynamic voucher',
+        referralVoucherId:voucherId,dynamicReferralQuote:{kind:'VOUCHER_REDEMPTION',discountBps:3000},
+        dis:0,disVal:0,grandTotal:140,payCash:140,payVisa:0,paymentAllocations:[{paymentMethodId:1,amount:140}]};
+      const voucherState=async()=> (await pool.request().input('voucher',sql.BigInt,voucherId)
+        .query('SELECT Status,UsedInvID,ExpiresAtUtc FROM dbo.TblReferralDiscountVoucher WHERE VoucherID=@voucher')).recordset[0];
+      const unspent=await voucherState();
+      const beforeSpend=await financial();
+      expect((await send({...spend,clientId:8})).status).toBe(409);
+      expect((await send({...spend,dynamicReferralQuote:{kind:'VOUCHER_REDEMPTION',discountBps:2000}})).status).toBe(409);
+      expect((await send({...spend,paymentAllocations:[{paymentMethodId:1,amount:139}]})).status).toBe(400);
+      auth.stockFails=true;
+      try{expect((await send(spend)).status).toBe(500);}finally{auth.stockFails=false;}
+      expect(await voucherState()).toEqual(unspent);
+      expect(await financial()).toEqual(beforeSpend);
+      const redeemed=await send(spend);expect(redeemed.status).toBe(201);
+      const receipt=await redeemed.json();
+      expect(await voucherState()).toEqual({Status:'USED',UsedInvID:receipt.invID,ExpiresAtUtc:issued.ExpiresAtUtc});
+      const repeated=await send(spend);expect(repeated.status).toBe(200);
+      expect(await repeated.json()).toMatchObject({invID:receipt.invID,replayed:true});
+      expect((await send({...spend,requestId:'a2b27986-4aaa-4bf2-8fdc-8971b068aab1'})).status).toBe(409);
+      const payment=(await pool.request().input('invoice',sql.Int,receipt.invID).query(`
+        SELECT h.SubTotal,h.Dis,h.DisVal,h.GrandTotal,p.PayValue
+        FROM dbo.TblinvServHead h JOIN dbo.TblinvServPayment p ON p.invID=h.invID AND p.invType=h.invType
+        WHERE h.invID=@invoice`)).recordset[0];
+      expect(payment).toEqual({SubTotal:200,Dis:30,DisVal:60,GrandTotal:140,PayValue:140});
+      const cancel=()=>saleDelete(new NextRequest('http://localhost/api/sales/'+receipt.invID,{
+        method:'DELETE',headers:{'content-type':'application/json'},body:JSON.stringify({reason:'fixture dynamic voucher refund'})}),
+        {params:Promise.resolve({id:String(receipt.invID)})});
+      auth.deleteFails=true;
+      try{expect((await cancel()).status).toBe(500);}finally{auth.deleteFails=false;}
+      expect(await voucherState()).toMatchObject({Status:'USED',UsedInvID:receipt.invID});
+      const cancelled=await cancel();expect(cancelled.status).toBe(200);
+      expect(await voucherState()).toEqual(unspent);
+      expect(await financial()).toMatchObject({Invoices:1,Claims:1,Awards:1,Vouchers:1,CashRows:1,PaymentRows:2});
+      expect((await cancel()).status).toBe(404);
+      const reissued=await send({...spend,requestId:'a2b27986-4aaa-4bf2-8fdc-8971b068aab1'});
+      expect(reissued.status).toBe(201);
+      expect(await voucherState()).toMatchObject({Status:'USED',UsedInvID:(await reissued.json()).invID});
+
     }finally{
       for(const [key,value] of Object.entries(old)){if(value===undefined)delete process.env[key];else process.env[key]=value;}
     }
