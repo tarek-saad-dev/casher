@@ -1,0 +1,575 @@
+import {beforeAll,afterAll,beforeEach,describe,expect,it,vi} from 'vitest';
+import sql from 'mssql';
+import {readFileSync} from 'node:fs';
+import {NextRequest,NextResponse} from 'next/server';
+const staff=vi.hoisted(()=>({userId:7,activeBranchId:1,tenantId:'413d433e-f36b-1410-8820-009ec495c7e1'}));
+const auth=vi.hoisted(()=>({allow:true,extracted:true,stockFails:false,shiftOpen:true,deleteFails:false,mutationAllowed:true}));
+const treasuryPoster=vi.hoisted(()=>vi.fn(async()=>{throw Error('UNEXPECTED_TREASURY_POST_FOR_VOUCHER');}));
+const postCommit=vi.hoisted(()=>vi.fn());
+const treasuryRemover=vi.hoisted(()=>vi.fn(async(tx:sql.Transaction,input:{saleInvId:number;invType:'مبيعات'})=>{
+  const {removeSaleCashMove}=await import('@/apps/treasury/internal/removeSaleCashMove');
+  return removeSaleCashMove(tx,{} as import('@/platform/public').ActorContext,{tenantId:staff.tenantId,...input});
+}));
+
+vi.mock('@/lib/db',async()=>{
+  const actual=await vi.importActual<typeof import('@/lib/db')>('@/lib/db');
+  return {...actual,getPool:async()=>pool};
+});
+vi.mock('@/lib/session',()=>({getSession:async()=>({TenantId:staff.tenantId,UserID:staff.userId,ActiveBranchID:staff.activeBranchId})}));
+vi.mock('@/lib/branch/operationalGates',()=>({
+  resolveBranchDayAndShiftForWrite:async()=>auth.shiftOpen?{
+    ok:true,branch:{branchId:1,branchCode:'FIXTURE',branchName:'Fixture'},
+    day:{id:12,branchId:1,newDay:'2026-12-07'},
+    shift:{id:13,branchId:1,businessDayId:12,userId:7},
+  }:{ok:false,response:NextResponse.json({error:'shift closed'},{status:409})},
+  lockOperationalWrite:async()=>{if(!auth.shiftOpen)throw Error('FIXTURE_SHIFT_CLOSED');},
+  branchErrorResponse:()=>null,
+}));
+vi.mock('@/lib/branch/bookingQueueOwnership',()=>({isEmployeeEligibleForBranchBookings:async()=>true}));
+vi.mock('@/lib/catalog/publicPackagesCatalog',()=>({listHomeVisitProIds:async()=>[]}));
+vi.mock('@/lib/inventory/inventoryMutation.service',()=>({
+  InventoryDomainError:class extends Error{},
+  applySaleStockDecrements:async()=>{if(auth.stockFails)throw Error('FIXTURE_LATE_STOCK_FAILURE');},
+  reverseSaleStockMovements:async()=>{if(auth.deleteFails)throw Error('FIXTURE_LATE_DELETE_FAILURE');},
+}));
+vi.mock('@/lib/payroll/employee-target/employee-target-invoice-sync',()=>({enqueueTargetRecalcFromInvoiceSnapshots:async()=>[]}));
+vi.mock('@/lib/posComposition',()=>({buildPosPortsForStaffUser:async()=>({tenantId:staff.tenantId,actor:{}})}));
+vi.mock('@/lib/posSaleTreasuryComposition',()=>({
+  buildSaleCashMovePoster:()=>treasuryPoster,buildSaleCashMoveRemover:()=>treasuryRemover,
+}));
+vi.mock('@/apps/pos/internal/posSaleTreasuryMutationFlag',()=>({isPosSaleTreasuryMutationEnabled:()=>true}));
+vi.mock('@/lib/permissions-server',()=>({getUserAccess:async()=>({roles:['fixture']})}));
+vi.mock('@/apps/pos/internal/posSaleTreasuryFlag',()=>({isPosSaleTreasuryPostingEnabled:()=>true}));
+vi.mock('@/apps/pos/internal/salePostCommitEffects',()=>({runSalePostCommitEffects:postCommit}));
+vi.mock('@/apps/pos/public',async()=>({
+  createSale:(await import('@/apps/pos/application/createSale')).createSale,
+  deleteSale:(await import('@/apps/pos/application/deleteSale')).deleteSale,
+  getSaleSnapshot:(await import('@/apps/pos/internal/legacySaleRepository')).getInvoiceSnapshot,
+  updateSale:(await import('@/apps/pos/application/updateSale')).updateSale,
+  isPosPortEnabled:()=>auth.extracted,
+}));
+import {POST as salePost} from '@/app/api/sales/route';
+import {DELETE as saleDelete, PUT as salePut} from '@/app/api/sales/[id]/route';
+vi.mock('@/lib/api-auth',()=>({authenticate:async()=>auth.allow?staff:NextResponse.json({error:'denied'},{status:403}),requirePageAccess:async()=>auth.allow?staff:NextResponse.json({error:'denied'},{status:403}),isAuthResult:(v:unknown)=>v===staff,requireTenantSession:async()=>auth.allow?{TenantId:staff.tenantId,UserID:staff.userId,UserName:'Fixture staff',UserLevel:1,ActiveBranchID:staff.activeBranchId}:NextResponse.json({error:'denied'},{status:403})}));
+vi.mock('@/lib/branch',()=>({
+  validateUserBranchAccess:async()=>({canOperate:true}),
+  loadAndAuthorizeFinancialMutation:async(_user:number,entity:{id:number})=>{
+    if(!auth.mutationAllowed)return {ok:false,response:NextResponse.json({error:'denied'},{status:403})};
+    const r=await pool.request().input('id',sql.Int,entity.id).query("SELECT BranchID FROM dbo.TblinvServHead WHERE invID=@id AND invType=N'مبيعات'");
+    return r.recordset.length?{ok:true,ownership:{branchId:r.recordset[0].BranchID,businessDate:'2026-12-07'}}:
+      {ok:false,response:NextResponse.json({error:'missing'},{status:404})};
+  },
+}));
+import {GET as statusGet,POST as previewPost} from '@/app/api/pos/cut-club/staging-mode/route';
+import {createSaleIdempotencyIntent,lookupCommittedSaleReplay,reserveSaleRequest,completeSaleRequest} from '../sales/saleRequestIdempotency.service';
+vi.mock('server-only',()=>({}));
+import {
+  stageVoucherOnNewSale,reverseStagingClaimBeforeSaleDeletion,
+  denyEditOfStagingClaimedSale, requireCutClubZeroPayment, denyCutClubReservedPayment, assertNoCutClubInternalPayment, assertVoucherInvoiceHasNoCollection, previewStagingVoucher,
+} from '../cut-club/stagingInvoiceClaim';
+const enabled=process.env.CI==='true'&&
+  process.env.CUT_CLUB_CLAIM_EPHEMERAL_SQL==='1'&&
+  process.env.CUT_CLUB_CLAIM_EPHEMERAL_HOST==='127.0.0.1';
+const tenant='413d433e-f36b-1410-8820-009ec495c7e1';
+const voucher='CUT-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+let pool:sql.ConnectionPool;
+async function snapshot(){
+  const r=await pool.request().query<{
+    Voucher:string;UsedInvID:number|null;Claims:number;Applied:number;Logs:number;Invoices:number;
+  }>(`
+    SELECT
+      (SELECT Status FROM dbo.TblClientInventory WHERE InventoryID=31) AS Voucher,
+      (SELECT UsedInvID FROM dbo.TblClientInventory WHERE InventoryID=31) AS UsedInvID,
+      (SELECT COUNT(*) FROM dbo.CutClubVoucherInvoiceClaim) AS Claims,
+      (SELECT COUNT(*) FROM dbo.CutClubVoucherInvoiceClaim WHERE Status=N'APPLIED') AS Applied,
+      (SELECT COUNT(*) FROM dbo.TblInventoryUsageLog) AS Logs,
+      (SELECT COUNT(*) FROM dbo.TblinvServHead) AS Invoices
+  `);
+  return r.recordset[0];
+}
+async function attempt(opts:{
+  invId:number;clientId?:number;benefit?:number;serviceId?:number;originalPrice?:number;throwAfter?:boolean;
+  extraLine?:{serviceId:number;price:number;invType?:string};
+}){
+  const clientId=opts.clientId??7;
+  const tx=new sql.Transaction(pool);
+  await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+  try{
+    await new sql.Request(tx)
+      .input('invId',sql.Int,opts.invId)
+      .input('clientId',sql.Int,clientId)
+      .input('serviceId',sql.Int,opts.serviceId??39)
+      .input('afterPrice',sql.Decimal(18,2),opts.benefit??0)
+      .input('originalPrice',sql.Decimal(18,2),opts.originalPrice??200)
+      .query(`
+        INSERT dbo.TblinvServHead(invID,invType,ClientID,BranchID)
+          VALUES(@invId,N'مبيعات',@clientId,1);
+        INSERT dbo.TblinvServDetail(invID,invType,ProID,SPrice,SPriceAfterDis,Qty)
+          VALUES(@invId,N'مبيعات',@serviceId,@originalPrice,@afterPrice,1);
+      `);
+    if(opts.extraLine){
+      await new sql.Request(tx).input('invId',sql.Int,opts.invId)
+        .input('serviceId',sql.Int,opts.extraLine.serviceId)
+        .input('price',sql.Decimal(18,2),opts.extraLine.price)
+        .input('invType',sql.NVarChar(30),opts.extraLine.invType??'مبيعات')
+        .query(`INSERT dbo.TblinvServDetail(invID,invType,ProID,SPrice,SPriceAfterDis,Qty)
+          VALUES(@invId,@invType,@serviceId,200,@price,1);`);
+    }
+    const applied=await stageVoucherOnNewSale(tx,{
+      trustedTenantId:tenant,trustedBranchId:1,
+      trustedClientId:clientId,invoiceId:opts.invId,voucherCode:voucher,
+    });
+    if(opts.throwAfter)throw Error('SIMULATED_INVOICE_SAVE_FAILURE');
+    await tx.commit();
+    return applied;
+  }catch(e){
+    await tx.rollback().catch(()=>{});
+    throw e;
+  }
+}
+describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomic acceptance',()=>{
+  beforeAll(async()=>{
+    const password=process.env.CUT_CLUB_CLAIM_EPHEMERAL_AGENT_PASSWORD;
+    if(!password)throw Error('MISSING_EPHEMERAL_LOGIN');
+    pool=await new sql.ConnectionPool({
+      server:'127.0.0.1',port:1433,database:'last132_agent',
+      user:'drvo_agent',password,
+      options:{encrypt:false,trustServerCertificate:true},
+      pool:{max:12,min:0,idleTimeoutMillis:5000},
+    }).connect();
+    process.env.POS_SALE_IDEMPOTENCY_ENABLED='true';
+    process.env.CUT_CLUB_STAGING_CLAIM_WRITE_ENABLED='true';
+    process.env.CUT_CLUB_STAGING_APPROVED_BRANCHES_JSON=JSON.stringify([tenant+':1']);
+    process.env.CUT_CLUB_STAGING_ZERO_PAYMENT_ENABLED='true';
+    process.env.CUT_CLUB_STAGING_ZERO_PAYMENT_METHOD_ID='701';
+    process.env.DECEMBER_EXAM_ZERO_PAYMENT_METHOD_ID='702';
+    const h=await pool.request().query("SELECT CONVERT(varchar(64),HASHBYTES('SHA2_256',OBJECT_DEFINITION(OBJECT_ID(N'dbo.InsCashMoveSales'))),2) AS Hash");
+    process.env.CUT_CLUB_STAGING_ZERO_TRIGGER_SHA256=h.recordset[0].Hash;
+  });
+  afterAll(async()=>{await pool?.close();});
+  beforeEach(async()=>{
+    auth.allow=true;auth.extracted=true;auth.stockFails=false;auth.shiftOpen=true;auth.deleteFails=false;auth.mutationAllowed=true;
+    treasuryPoster.mockClear();postCommit.mockClear();treasuryRemover.mockClear();
+    await pool.request().query(`
+      DELETE FROM dbo.TblSensitiveActionAuditLog;
+      DELETE FROM dbo.TreasuryMovementRegistry;
+      DELETE FROM dbo.TblLoyaltyPointLedger;
+      DELETE FROM dbo.TblPosSaleRequest;
+      DELETE FROM dbo.TblCashMove;
+      DELETE FROM dbo.TblinvServPayment;
+      DELETE FROM dbo.TblInventoryUsageLog;
+      DELETE FROM dbo.CutClubVoucherInvoiceClaim;
+      DELETE FROM dbo.TblinvServDetail;
+      DELETE FROM dbo.TblinvServHead;
+      UPDATE dbo.TblClientInventory
+      SET Status=N'ACTIVE',UsedInvID=NULL,UsedAt=NULL WHERE InventoryID=31;
+    `);
+  });
+  it('read-only readiness report runs against the actual disposable schema and never exposes voucher codes',async()=>{
+    const report=readFileSync('docs/cut-club/sql/staging-readiness-report.sql','utf8');
+    const before=await snapshot();
+    const result=await pool.request().query(report);
+    const sets=result.recordsets as Array<Array<Record<string,unknown>>>;
+    expect(sets[0][0]).toMatchObject({DatabaseName:'last132_agent',LoginName:'drvo_agent'});
+    expect(sets[1]).toHaveLength(18);
+    expect(sets[1].every(row=>row.Status==='PASS')).toBe(true);
+    expect(sets[2][0]).toMatchObject({ObjectName:'InsCashMoveSales',Disabled:false,CutClubMarker:1,DecemberMarker:1});
+    expect(sets.flat().find(row=>row.ItemID===15&&'MappingStatus' in row)).toMatchObject({ApprovedServiceID:39,CurrentPrice:200,MappingStatus:'PASS'});
+    expect(sets.flat().find(row=>row.ItemID===16&&'MappingStatus' in row)).toMatchObject({MappingStatus:'BLOCKED'});
+    expect(sets.flat().find(row=>'PaymentReadiness' in row)).toEqual({PaymentReadiness:'PASS'});
+    expect(sets.flat().find(row=>'Result' in row)).toEqual({Result:'READ_ONLY_REPORT_COMPLETE'});
+    expect(JSON.stringify(sets)).not.toContain(voucher);
+    expect(await snapshot()).toEqual(before);
+    // The operator wrapper consumes the same result, distinguishes report
+    // completion from release admission and never prints raw driver errors.
+    const {summarizeReadiness}=await import('../../../scripts/cut-club/staging-readiness.cjs');
+    const summary=summarizeReadiness(sets);
+    expect(summary.status).toBe('BLOCKED');
+    expect(summary.blockers).toContain('REWARD_MAPPING_16');
+    expect(summary.blockers).toContain('LOYALTY_PROCEDURE_HASH');
+    // Wrong database on the same disposable host, with the same login.
+    // No connection to the live database or credential is used.
+    const master=await new sql.ConnectionPool({
+      server:'127.0.0.1',port:1433,database:'master',user:'drvo_agent',
+      password:process.env.CUT_CLUB_CLAIM_EPHEMERAL_AGENT_PASSWORD!,
+      options:{encrypt:false,trustServerCertificate:true},pool:{max:1,min:0},
+    }).connect();
+    try{await expect(master.request().query(report)).rejects.toThrow('CUT_CLUB_STAGING_ONLY');}
+    finally{await master.close();}
+  });
+  it('readiness summary rejects duplicate or unknown required objects and invalid active branch IDs',async()=>{
+    const {summarizeReadiness}=await import('../../../scripts/cut-club/staging-readiness.cjs');
+    const objects=["Tenant","Location","TblPaymentMethods","TblSettingValues","TblClient","TblClientInventory","TblLoyaltyStoreItem","TblPro","TblinvServHead","TblinvServDetail","TblinvServPayment","TblCashMove","TblInventoryUsageLog","CutClubVoucherInvoiceClaim","TblPosSaleRequest","TreasuryMovementRegistry","TblLoyaltyPointLedger","TblSensitiveActionAuditLog"];
+    const report=()=>[
+      {DatabaseName:'last132_agent',LoginName:'drvo_agent',CompatibilityLevel:150},
+      ...objects.map(RequiredObject=>({RequiredObject,Status:'PASS'})),
+      {ObjectName:'InsCashMoveSales',DefinitionHash:'a'.repeat(64),Disabled:false,CutClubMarker:1,DecemberMarker:1},
+      {ObjectName:'sp_Loyalty_EarnPointsFromSale',DefinitionHash:'b'.repeat(64)},
+      {LegacyBranchId:1,Status:'active'},{PaymentReadiness:'PASS'},
+      ...[[15,39],[16,22],[17,11],[18,9]].map(([ItemID,ApprovedServiceID])=>({ItemID,ApprovedServiceID,MappingStatus:'PASS'})),
+      {Result:'READ_ONLY_REPORT_COMPLETE'},
+    ];
+    expect(summarizeReadiness([report()]).status).toBe('METADATA_READY_FOR_REVIEW');
+    for(const RequiredObject of [objects[1],'UnknownTable']){
+      const rows=report();rows[1]={RequiredObject,Status:'PASS'};
+      expect(summarizeReadiness([rows]).blockers).toContain('SCHEMA_REPORT_INCOMPLETE');
+    }
+    for(const LegacyBranchId of [null,0,-1,2,'1',1.5]){
+      const rows:Record<string,unknown>[]=report();
+      const branch=rows.find(row=>'LegacyBranchId' in row)!;
+      branch.LegacyBranchId=LegacyBranchId;
+      expect(summarizeReadiness([rows]).blockers).toContain('ACTIVE_BRANCH');
+    }
+  });
+  it('requires the configured CUT CLUB payment method, staging branch, trigger and tenant',async()=>{
+    expect(await requireCutClubZeroPayment(pool,tenant,1)).toBe(701);
+    const originalHash=process.env.CUT_CLUB_STAGING_ZERO_TRIGGER_SHA256;
+    try{
+      delete process.env.CUT_CLUB_STAGING_ZERO_TRIGGER_SHA256;
+      await expect(requireCutClubZeroPayment(pool,tenant,1)).rejects.toThrow();
+      process.env.CUT_CLUB_STAGING_ZERO_TRIGGER_SHA256='0'.repeat(64);
+      await expect(requireCutClubZeroPayment(pool,tenant,1)).rejects.toThrow();
+    }finally{process.env.CUT_CLUB_STAGING_ZERO_TRIGGER_SHA256=originalHash;}
+    await expect(requireCutClubZeroPayment(pool,tenant,2)).rejects.toThrow();
+    const approved=process.env.CUT_CLUB_STAGING_APPROVED_BRANCHES_JSON!;
+    process.env.CUT_CLUB_STAGING_APPROVED_BRANCHES_JSON=JSON.stringify([tenant+':1',tenant+':2',tenant+':3']);
+    try{
+      await expect(requireCutClubZeroPayment(pool,tenant,2)).rejects.toThrow();
+      await expect(requireCutClubZeroPayment(pool,tenant,3)).rejects.toThrow();
+    }finally{process.env.CUT_CLUB_STAGING_APPROVED_BRANCHES_JSON=approved;}
+    const invalid=new sql.Transaction(pool);await invalid.begin();
+    try{
+      await new sql.Request(invalid).query("UPDATE dbo.TblSettingValues SET Value=701 WHERE Name=N'SplitClearingMethodID'");
+      await expect(requireCutClubZeroPayment(invalid,tenant,1)).rejects.toThrow();
+    }finally{await invalid.rollback();}
+    await expect(requireCutClubZeroPayment(pool,'00000000-0000-4000-8000-000000000001',1)).rejects.toThrow();
+    for(const id of ['702','703','999','0','701.0']){
+      process.env.CUT_CLUB_STAGING_ZERO_PAYMENT_METHOD_ID=id;
+      try{await expect(requireCutClubZeroPayment(pool,tenant,1)).rejects.toThrow();}
+      finally{process.env.CUT_CLUB_STAGING_ZERO_PAYMENT_METHOD_ID='701';}
+    }
+    process.env.CUT_CLUB_STAGING_ZERO_PAYMENT_ENABLED='false';
+    try{await expect(requireCutClubZeroPayment(pool,tenant,1)).rejects.toThrow();}
+    finally{process.env.CUT_CLUB_STAGING_ZERO_PAYMENT_ENABLED='true';}
+    expect(()=>denyCutClubReservedPayment(701,[])).toThrow('CUT_CLUB_RESERVED_PAYMENT_METHOD');
+    expect(()=>denyCutClubReservedPayment(1,[{paymentMethodId:701}])).toThrow('CUT_CLUB_RESERVED_PAYMENT_METHOD');
+    expect(()=>denyCutClubReservedPayment(702,[])).not.toThrow();
+    const tx=new sql.Transaction(pool);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+    try{
+      await new sql.Request(tx).query('DISABLE TRIGGER dbo.InsCashMoveSales ON dbo.TblinvServHead');
+      await expect(requireCutClubZeroPayment(tx,tenant,1)).rejects.toThrow('CUT_CLUB_ZERO_PAYMENT_NOT_READY');
+    }finally{await tx.rollback();}
+  });
+  it('denies persisted reserved method even when configuration is removed',async()=>{
+    const saved=process.env.CUT_CLUB_STAGING_ZERO_PAYMENT_METHOD_ID;
+    const tx=new sql.Transaction(pool);await tx.begin();
+    try{
+      delete process.env.CUT_CLUB_STAGING_ZERO_PAYMENT_METHOD_ID;
+      await expect(assertNoCutClubInternalPayment(tx,701,[])).rejects.toThrow('CUT_CLUB_RESERVED_PAYMENT_METHOD');
+      await expect(assertNoCutClubInternalPayment(tx,702,[{paymentMethodId:701}])).rejects.toThrow('CUT_CLUB_RESERVED_PAYMENT_METHOD');
+      await expect(assertNoCutClubInternalPayment(tx,702,[])).resolves.toBeUndefined();
+    }finally{process.env.CUT_CLUB_STAGING_ZERO_PAYMENT_METHOD_ID=saved;await tx.rollback();}
+  });
+  it('reviewed trigger patch preserves paid and December flows and excludes only scoped CUT CLUB zero sales',async()=>{
+    const tx=new sql.Transaction(pool);await tx.begin();
+    try{
+      await new sql.Request(tx).query(`
+        INSERT dbo.TblinvServHead(invID,invType,ClientID,BranchID,PaymentMethodID,GrandTotal,Payment)
+        VALUES (710,N'مبيعات',7,1,701,0,0),(711,N'مبيعات',7,1,702,0,0),
+          (712,N'مبيعات',7,1,702,200,200),(713,N'مبيعات',7,2,701,0,0),
+          (714,N'مبيعات',7,1,701,200,200),(715,N'مبيعات',7,1,703,0,0);
+      `);
+      const r=await new sql.Request(tx).query('SELECT invID FROM dbo.TblCashMove ORDER BY invID');
+      expect(r.recordset.map(x=>x.invID)).toEqual([712,713,714,715]);
+      await assertVoucherInvoiceHasNoCollection(tx,710);
+      await expect(assertVoucherInvoiceHasNoCollection(tx,713)).rejects.toThrow();
+    }finally{await tx.rollback();}
+  });
+  it('real POS preview HTTP handler checks permission and ownership; no inventory consumed',async()=>{
+    const req=(clientId:number)=>new NextRequest('http://localhost/api/pos/cut-club/staging-mode',{
+      method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({clientId,code:voucher})
+    });
+    expect(await (await statusGet()).json()).toEqual({enabled:true});
+    const ok=await previewPost(req(7));
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get('cache-control')).toContain('no-store');
+    expect(await ok.json()).toEqual({serviceId:39,originalPrice:200});
+    expect((await previewPost(req(8))).status).toBe(409);
+    auth.allow=false;
+    try{expect((await previewPost(req(7))).status).toBe(403);}
+    finally{auth.allow=true;}
+    expect(await snapshot()).toMatchObject({Voucher:'ACTIVE',Claims:0,Logs:0,Invoices:0});
+  });
+  // HTTP handler + both real transaction owners + real allocator and SQL
+  // ledger/claim/trigger. Staff session, operational gates, inventory, payroll
+  // and post-commit external effects are isolated at their boundaries.
+  it.each([true,false])('actual sales POST saves and replays a voucher (extracted=%s)',async(extracted)=>{
+    auth.extracted=extracted;
+    const requestId='2917af31-cdd3-497b-b5aa-b8d07b1a2b23';
+    const body={requestId,clientId:7,items:[{proId:39,empId:7,sPrice:200,qty:1,dis:100,disVal:200,bonus:0,notes:'fixture'}],
+      cutClubVoucherCode:voucher,grandTotal:0,dis:0,disVal:0,payCash:0,payVisa:0,paymentAllocations:[],notes:'fixture'};
+    const send=(p:Record<string,unknown>)=>salePost(new NextRequest('http://localhost/api/sales',{
+      method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(p)
+    }));
+    expect((await send({...body,payCash:1})).status).toBe(400);
+    auth.allow=false;
+    try{expect((await send(body)).status).toBe(403);}finally{auth.allow=true;}
+    auth.stockFails=true;
+    try{expect((await send(body)).status).toBe(500);}finally{auth.stockFails=false;}
+    expect(await snapshot()).toMatchObject({Voucher:'ACTIVE',Claims:0,Invoices:0});
+    const pending=await pool.request().query('SELECT COUNT(*) AS C FROM dbo.TblPosSaleRequest');
+    expect(pending.recordset[0].C).toBe(0);
+    const responses=await Promise.all([send(body),send(body)]);
+    expect(responses.map(r=>r.status).sort()).toEqual([200,201]);
+    const results=await Promise.all(responses.map(r=>r.json()));
+    expect(results[0].invID).toBe(results[1].invID);
+    const id=results[0].invID;
+    expect(id).toBeGreaterThan(0);
+    expect(await snapshot()).toMatchObject({Voucher:'USED',UsedInvID:id,Claims:1,Applied:1,Logs:1,Invoices:1});
+    auth.shiftOpen=false;
+    const replay=await send(body);
+    expect(replay.status).toBe(200);
+    expect(await replay.json()).toMatchObject({invID:id,replayed:true});
+    expect((await send({...body,clientId:8})).status).toBe(409);
+    auth.shiftOpen=true;
+    expect((await send({...body,requestId:'a1f89b65-60e2-4c67-8c51-ae5a912921dd'})).status).not.toBe(201);
+    const counts=await pool.request().query(`SELECT
+      (SELECT COUNT(*) FROM dbo.TblCashMove) Cash,
+      (SELECT COUNT(*) FROM dbo.TblinvServPayment) Payments,
+      (SELECT COUNT(*) FROM dbo.TblPosSaleRequest WHERE Status=N'COMMITTED') Requests`);
+    expect(counts.recordset[0]).toEqual({Cash:0,Payments:0,Requests:1});
+    expect(treasuryPoster).not.toHaveBeenCalled();
+    expect(postCommit).toHaveBeenCalledTimes(1);
+    expect(postCommit).toHaveBeenCalledWith(expect.objectContaining({cutClubVoucherRedeemed:true,grandTotal:0}));
+    const mutation=(method:string,payload:Record<string,unknown>,invoiceId=id)=>new NextRequest('http://localhost/api/sales/'+invoiceId,{
+      method,headers:{'content-type':'application/json'},body:JSON.stringify(payload)
+    });
+    const params=(invoiceId=id)=>({params:Promise.resolve({id:String(invoiceId)})});
+    const cancel=(reason='fixture cancel',invoiceId=id)=>saleDelete(mutation('DELETE',{reason},invoiceId),params(invoiceId));
+    expect((await cancel('')).status).toBe(400);
+    auth.mutationAllowed=false;
+    try{expect((await cancel()).status).toBe(403);}finally{auth.mutationAllowed=true;}
+    const edit=await salePut(mutation('PUT',{clientId:7,items:body.items,reason:'fixture edit'}),params());
+    expect(edit.status).not.toBe(200);
+    expect(await edit.json()).toMatchObject({error:'CUT_CLUB_CLAIMED_INVOICE_REQUIRES_CANCEL_REISSUE'});
+    auth.deleteFails=true;
+    try{expect((await cancel()).status).toBe(500);}finally{auth.deleteFails=false;}
+    expect(await snapshot()).toMatchObject({Voucher:'USED',UsedInvID:id,Claims:1,Applied:1,Invoices:1});
+    // Orphaned registry or earned points must stop cancellation, not be erased.
+    for(const corrupt of [
+      {insert:"INSERT dbo.TreasuryMovementRegistry(TenantId,IdempotencyKey,SourceRef) VALUES('"+tenant+"',N'pos-sale:مبيعات:"+id+"',N'pos-sale:"+id+"')",cleanup:"DELETE dbo.TreasuryMovementRegistry"},
+      {insert:"INSERT dbo.TblLoyaltyPointLedger(SourceInvID) VALUES("+id+")",cleanup:"DELETE dbo.TblLoyaltyPointLedger"},
+    ]){
+      await pool.request().query(corrupt.insert);
+      try{
+        expect((await send(body)).status).toBe(409);
+        expect((await cancel()).status).not.toBe(200);
+        expect(await snapshot()).toMatchObject({Voucher:'USED',Claims:1,Applied:1,Invoices:1});
+      }finally{await pool.request().query(corrupt.cleanup);}
+    }
+    const cancelled=await cancel();
+    expect(cancelled.status).toBe(200);
+    const result=await cancelled.json();
+    expect(result.auditId).toBeGreaterThan(0);
+    const audit=await pool.request().input('audit',sql.Int,result.auditId).query("SELECT ExecutionStatus,OldData,Reason FROM dbo.TblSensitiveActionAuditLog WHERE AuditID=@audit");
+    expect(audit.recordset[0]).toMatchObject({ExecutionStatus:'success',Reason:'fixture cancel'});
+    const old=JSON.parse(audit.recordset[0].OldData);
+    expect(old.cutClubClaim).toMatchObject({inventoryId:31,clientId:7,serviceId:39,status:'APPLIED'});
+    expect(audit.recordset[0].OldData).not.toContain(voucher);
+    expect((await cancel()).status).toBe(404);
+    expect((await send(body)).status).toBe(409);
+    expect(await snapshot()).toMatchObject({Voucher:'ACTIVE',Claims:1,Applied:0,Invoices:0});
+    // A deliberate reissue uses a NEW UUID and the allocator must not recycle
+    // the cancelled invoice ID, whose committed request remains in history.
+    const reissue={...body,requestId:'a1f89b65-60e2-4c67-8c51-ae5a912921dd'};
+    const fresh=await send(reissue);expect(fresh.status).toBe(201);
+    const newId=(await fresh.json()).invID;expect(newId).toBeGreaterThan(id);
+    expect((await send(body)).status).toBe(409);
+    expect(await snapshot()).toMatchObject({Voucher:'USED',UsedInvID:newId,Claims:2,Applied:1,Logs:2,Invoices:1});
+    expect((await cancel('fixture reissue cancel',newId)).status).toBe(200);
+    expect(await snapshot()).toMatchObject({Voucher:'ACTIVE',Claims:2,Applied:0,Invoices:0});
+    const final=await pool.request().query(`SELECT (SELECT COUNT(*) FROM dbo.TblCashMove) Cash,
+      (SELECT COUNT(*) FROM dbo.TblinvServPayment) Payments,
+      (SELECT COUNT(*) FROM dbo.TblPosSaleRequest WHERE Status=N'COMMITTED') Requests,
+      (SELECT COUNT(*) FROM dbo.TblSensitiveActionAuditLog WHERE ActionType=N'delete_invoice' AND ExecutionStatus=N'success') Cancels`);
+    expect(final.recordset[0]).toEqual({Cash:0,Payments:0,Requests:2,Cancels:2});
+    const ledgers=await pool.request().query("SELECT (SELECT COUNT(*) FROM dbo.TreasuryMovementRegistry) AS Treasury,(SELECT COUNT(*) FROM dbo.TblLoyaltyPointLedger) AS Loyalty");
+    expect(ledgers.recordset[0]).toEqual({Treasury:0,Loyalty:0});
+    expect(treasuryRemover).toHaveBeenCalledTimes(extracted?2:0);
+  });
+  it('committed zero invoice replays same request, never consumes twice, rejects tampering and cancellation',async()=>{
+    const body={clientId:7,items:[{proId:39,sPrice:200,qty:1,dis:100,disVal:200}],
+      cutClubVoucherCode:voucher,grandTotal:0,paymentAllocations:[]};
+    const requestId='2ca6be48-092e-4d1e-9e31-98464bd4f991';
+    const make=(payload:Record<string,unknown>)=>createSaleIdempotencyIntent({tenantId:tenant,userId:7,branchId:1,rawRequestId:requestId,payload})!;
+    const intent=make(body);
+    const tx=new sql.Transaction(pool);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+    try{
+      const reservation=await reserveSaleRequest(tx,intent);
+      expect(reservation?.kind).toBe('new');
+      const method=await requireCutClubZeroPayment(tx,tenant,1);
+      await new sql.Request(tx).input('method',sql.Int,method).query(`
+        INSERT dbo.TblinvServHead(invID,invType,ClientID,BranchID,PaymentMethodID)
+          VALUES(720,N'مبيعات',7,1,@method);
+        INSERT dbo.TblinvServDetail(invID,invType,ProID,SPrice,SPriceAfterDis,Qty)
+          VALUES(720,N'مبيعات',39,200,0,1);
+      `);
+      await assertVoucherInvoiceHasNoCollection(tx,720);
+      expect(await stageVoucherOnNewSale(tx,{trustedTenantId:tenant,trustedBranchId:1,trustedClientId:7,invoiceId:720,voucherCode:voucher})).toBe(true);
+      await completeSaleRequest(tx,reservation,{invID:720,invType:'مبيعات'});
+      await tx.commit();
+    }catch(e){await tx.rollback().catch(()=>null);throw e;}
+    const prior=await snapshot();
+    expect(await lookupCommittedSaleReplay(pool,intent)).toEqual({invID:720,invType:'مبيعات',replayed:true});
+    await expect(lookupCommittedSaleReplay(pool,make({...body,clientId:8}))).rejects.toMatchObject({code:'IDEMPOTENCY_CONFLICT'});
+    expect(await snapshot()).toEqual(prior);
+    const cancel=new sql.Transaction(pool);await cancel.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+    try{
+      expect(await reverseStagingClaimBeforeSaleDeletion(cancel,{trustedTenantId:tenant,trustedBranchId:1,invoiceId:720})).toBe(true);
+      await new sql.Request(cancel).query('DELETE FROM dbo.TblinvServDetail WHERE invID=720; DELETE FROM dbo.TblinvServHead WHERE invID=720;');
+      await cancel.commit();
+    }catch(e){await cancel.rollback().catch(()=>null);throw e;}
+    await expect(lookupCommittedSaleReplay(pool,intent)).rejects.toMatchObject({code:'IDEMPOTENCY_INCONSISTENT'});
+    expect(await snapshot()).toMatchObject({Voucher:'ACTIVE',Claims:1,Applied:0,Invoices:0});
+  });
+  it('read-only preview returns exact service and current price without consuming voucher',async()=>{
+    const input={trustedTenantId:tenant,trustedBranchId:1,trustedClientId:7,voucherCode:voucher};
+    expect(await previewStagingVoucher(pool,input)).toEqual({serviceId:39,originalPrice:200});
+    await expect(previewStagingVoucher(pool,{...input,trustedClientId:8})).rejects.toThrow();
+    await expect(previewStagingVoucher(pool,{...input,trustedBranchId:2})).rejects.toThrow();
+    expect(await snapshot()).toMatchObject({Voucher:'ACTIVE',Claims:0,Logs:0,Invoices:0});
+  });
+  it('zero collection on the test trigger leaves no cash or payment rows; unexpected rows fail closed',async()=>{
+    const tx=new sql.Transaction(pool);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+    try{
+      const method=await requireCutClubZeroPayment(tx,tenant,1);
+      await new sql.Request(tx).input('method',sql.Int,method).query(`
+        INSERT dbo.TblinvServHead(invID,invType,ClientID,BranchID,PaymentMethodID)
+          VALUES(700,N'مبيعات',7,1,@method);
+        INSERT dbo.TblinvServDetail(invID,invType,ProID,SPrice,SPriceAfterDis,Qty)
+          VALUES(700,N'مبيعات',39,200,0,1);
+      `);
+      await assertVoucherInvoiceHasNoCollection(tx,700);
+      await new sql.Request(tx).query("INSERT dbo.TblCashMove(invID,invType) VALUES(700,N'مبيعات')");
+      await expect(assertVoucherInvoiceHasNoCollection(tx,700)).rejects.toThrow('CUT_CLUB_VOUCHER_UNEXPECTED_COLLECTION');
+    }finally{await tx.rollback();}
+    expect(await snapshot()).toMatchObject({Voucher:'ACTIVE',Claims:0,Invoices:0});
+    const counts=await pool.request().query('SELECT (SELECT COUNT(*) FROM dbo.TblCashMove) AS Cash,(SELECT COUNT(*) FROM dbo.TblinvServPayment) AS Payments');
+    expect(counts.recordset[0]).toEqual({Cash:0,Payments:0});
+  });
+  it('claim, invoice, voucher USED, and immutable usage log commit together',async()=>{
+    expect(await attempt({invId:500})).toBe(true);
+    expect(await snapshot()).toEqual({
+      Voucher:'USED',UsedInvID:500,Claims:1,Applied:1,Logs:1,Invoices:1,
+    });
+  });
+  it('same voucher on competing invoices can be claimed only once',async()=>{
+    const results=await Promise.allSettled([
+      attempt({invId:501}),attempt({invId:502}),
+    ]);
+    expect(results.filter(x=>x.status==='fulfilled')).toHaveLength(1);
+    expect(results.filter(x=>x.status==='rejected')).toHaveLength(1);
+    expect(await snapshot()).toMatchObject({
+      Voucher:'USED',Claims:1,Applied:1,Logs:1,Invoices:1,
+    });
+  });
+  it('rejected owner, wrong service and non-zero benefit rollback the invoice',async()=>{
+    await expect(attempt({invId:503,clientId:8})).rejects.toThrow();
+    await expect(attempt({invId:504,serviceId:22})).rejects.toThrow();
+    await expect(attempt({invId:505,benefit:100})).rejects.toThrow();
+    expect(await snapshot()).toEqual({
+      Voucher:'ACTIVE',UsedInvID:null,Claims:0,Applied:0,Logs:0,Invoices:0,
+    });
+  });
+  it('rejects every extra sale line even when it is paid, free, foreign, deleted or missing from the catalog',async()=>{
+    const cases=[
+      {serviceId:22,price:100},
+      {serviceId:22,price:0},
+      {serviceId:39,price:0},
+      {serviceId:9901,price:100},
+      {serviceId:9902,price:0},
+      {serviceId:9903,price:0},
+    ];
+    for(const [index,extraLine] of cases.entries()){
+      await expect(attempt({invId:600+index,extraLine}))
+        .rejects.toThrow('CUT_CLUB_CLAIM_INVOICE_BENEFIT_MISMATCH');
+      expect(await snapshot()).toEqual({
+        Voucher:'ACTIVE',UsedInvID:null,Claims:0,Applied:0,Logs:0,Invoices:0,
+      });
+      const remaining=await pool.request().query('SELECT COUNT(*) AS C FROM dbo.TblinvServDetail');
+      expect(remaining.recordset[0]?.C).toBe(0);
+    }
+    // A reused numeric ID from a distinct invoice namespace is not a sale line.
+    expect(await attempt({invId:610,extraLine:{serviceId:22,price:100,invType:'مصروفات'}})).toBe(true);
+    expect(await snapshot()).toMatchObject({Voucher:'USED',Claims:1,Applied:1,Logs:1,Invoices:1});
+  });
+  it('rejects a changed original service price before consuming a voucher',async()=>{
+    await expect(attempt({invId:520,originalPrice:199.99})).rejects.toThrow('CUT_CLUB_CLAIM_CATALOG_PRICE_MISMATCH');
+    await expect(attempt({invId:521,originalPrice:201})).rejects.toThrow('CUT_CLUB_CLAIM_CATALOG_PRICE_MISMATCH');
+    expect(await snapshot()).toEqual({
+      Voucher:'ACTIVE',UsedInvID:null,Claims:0,Applied:0,Logs:0,Invoices:0,
+    });
+    expect(await attempt({invId:522,originalPrice:200})).toBe(true);
+  });
+  it('a later sale failure rolls back even a successful staged voucher claim',async()=>{
+    await expect(attempt({invId:506,throwAfter:true})).rejects.toThrow();
+    expect(await snapshot()).toEqual({
+      Voucher:'ACTIVE',UsedInvID:null,Claims:0,Applied:0,Logs:0,Invoices:0,
+    });
+  });
+  it('in-place edit is blocked; cancellation restores voucher with claim REVERSED',async()=>{
+    await attempt({invId:507});
+    const tx=new sql.Transaction(pool);
+    await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+    try{
+      await expect(denyEditOfStagingClaimedSale(tx,507))
+        .rejects.toThrow('CUT_CLUB_CLAIMED_INVOICE_REQUIRES_CANCEL_REISSUE');
+      expect(await reverseStagingClaimBeforeSaleDeletion(tx,{
+        trustedTenantId:tenant,trustedBranchId:1,invoiceId:507,
+      })).toBe(true);
+      await new sql.Request(tx).input('id',sql.Int,507).query(`
+        DELETE FROM dbo.TblinvServDetail WHERE invID=@id;
+        DELETE FROM dbo.TblinvServHead WHERE invID=@id;
+      `);
+      await tx.commit();
+    }catch(e){await tx.rollback().catch(()=>{});throw e;}
+    expect(await snapshot()).toEqual({
+      Voucher:'ACTIVE',UsedInvID:null,Claims:1,Applied:0,Logs:1,Invoices:0,
+    });
+  });
+  it('cancellation refuses unexpected cash, payments, changed financial totals or owner and preserves claim',async()=>{
+    await attempt({invId:509});
+    const before=await snapshot();
+    for(const mutation of [
+      "INSERT dbo.TblCashMove(invID,invType) VALUES(509,N'مبيعات')",
+      "INSERT dbo.TblCashMove(invID,invType) VALUES(509,N'مصروفات')",
+      "INSERT dbo.TblinvServPayment(invID,invType) VALUES(509,N'مبيعات')",
+      "UPDATE dbo.TblinvServHead SET GrandTotal=1 WHERE invID=509",
+      "UPDATE dbo.TblinvServHead SET ClientID=8 WHERE invID=509",
+    ]){
+      const tx=new sql.Transaction(pool);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+      try{
+        await new sql.Request(tx).query(mutation);
+        await expect(reverseStagingClaimBeforeSaleDeletion(tx,{
+          trustedTenantId:tenant,trustedBranchId:1,invoiceId:509,
+        })).rejects.toThrow();
+        const r=await new sql.Request(tx).query("SELECT Status FROM dbo.TblClientInventory WHERE InventoryID=31");
+        expect(r.recordset[0]?.Status).toBe('USED');
+      }finally{await tx.rollback();}
+      expect(await snapshot()).toEqual(before);
+    }
+  });
+  it('invoice deletion failure restores claim and USED state by rollback',async()=>{
+    await attempt({invId:508});
+    const tx=new sql.Transaction(pool);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+    try{
+      expect(await reverseStagingClaimBeforeSaleDeletion(tx,{
+        trustedTenantId:tenant,trustedBranchId:1,invoiceId:508,
+      })).toBe(true);
+      throw Error('SIMULATED_INVOICE_DELETE_FAILURE');
+    }catch{await tx.rollback();}
+    expect(await snapshot()).toEqual({
+      Voucher:'USED',UsedInvID:508,Claims:1,Applied:1,Logs:1,Invoices:1,
+    });
+  });
+});

@@ -10,6 +10,12 @@ import { POST as buy } from '@/app/api/public/client/store/buy/route';
 import { POST as mystery } from '@/app/api/public/client/store/open-box/route';
 
 describe('CUT CLUB old public clientId routes fail closed once member wallets are enabled',()=>{
+  it('never issues a synthetic referral code even when member wallets are disabled',async()=>{
+    vi.stubEnv('CUT_CLUB_MEMBER_WALLET_ENABLED','false');
+    const response=await (referral as unknown as ()=>Promise<Response>)();
+    expect(response.status).toBe(403);
+    expect(response.headers.get('access-control-allow-origin')).toBeNull();
+  });
   beforeEach(()=>vi.stubEnv('CUT_CLUB_MEMBER_WALLET_ENABLED','true'));
   afterEach(()=>vi.unstubAllEnvs());
   it.each([

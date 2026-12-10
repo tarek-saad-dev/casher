@@ -4,16 +4,19 @@
  * The workflow owns the SSH tunnel. This code never reads production env files.
  * Never use prod credentials; refuses any DB/login other than last132_agent/drvo_agent.
  *
- * Usage: npx tsx scripts/drvo/staging-gate-preflight.ts identity|migration9|cleanup
+ * Usage: npx tsx scripts/drvo/staging-gate-preflight.ts identity|migration9|cleanup|cut-club-ledger
  */
 import sql from 'mssql';
+import path from 'node:path';
+import {checksumFile} from './checksum';
+import {DRVO_MIGRATIONS,assertDrvoMigrationManifestValid} from './migrations/index';
 
 const DB_NAME = 'last132_agent';
 const DB_LOGIN = 'drvo_agent';
 const MIGRATION_9_SHA = 'a711f08b6e4ff2954611145120ed6d26634e55d0c67a9ecbc35bc3b792f96427';
 
-type Action = 'identity' | 'migration9' | 'cleanup';
-const accepted = ['identity', 'migration9', 'cleanup'] as const;
+type Action = 'identity' | 'migration9' | 'cleanup' | 'cut-club-ledger';
+const accepted = ['identity', 'migration9', 'cleanup', 'cut-club-ledger'] as const;
 
 async function main(): Promise<void> {
   const action = process.argv[2] as Action;
@@ -41,6 +44,74 @@ async function main(): Promise<void> {
     }
     console.log('DB identity:', row.db, '/', row.login);
     if (action === 'identity') return;
+
+    if (action === 'cut-club-ledger') {
+      // Read only. No schema, customer, balance, credentials or transaction data.
+      const ledger=await pool.request().query(`SELECT MigrationId,MigrationKey,Checksum,AppCommitSha
+        FROM dbo.DrvoSchemaMigration WHERE MigrationId>=23 ORDER BY MigrationId`);
+      for(const row of ledger.recordset){
+        if(!Number.isSafeInteger(Number(row.MigrationId))||!/^[a-z0-9-]{1,150}$/.test(String(row.MigrationKey))||
+           !/^[a-f0-9]{64}$/i.test(String(row.Checksum))||
+           (row.AppCommitSha!==null&&!/^[a-f0-9]{7,64}$/i.test(String(row.AppCommitSha))))
+          throw Error('Unexpected migration ledger format; operator review required');
+        console.log('MIGRATION_LEDGER',JSON.stringify(row));
+      }
+      const schema=await pool.request().query(`SELECT
+        CASE WHEN OBJECT_ID(N'dbo.PartnerOverrideMonth',N'U') IS NOT NULL
+          AND OBJECT_ID(N'dbo.PartnerOverrideAudit',N'U') IS NOT NULL
+          AND OBJECT_ID(N'dbo.PartnerOverrideCutover',N'U') IS NOT NULL THEN 1 ELSE 0 END AS PartnerTables,
+        CASE WHEN COL_LENGTH(N'dbo.CutClubMemberAccount',N'AccessStatus') IS NOT NULL
+          AND OBJECT_ID(N'dbo.CutClubMemberAccessAudit',N'U') IS NOT NULL THEN 1 ELSE 0 END AS ModerationSchema,
+        CASE WHEN OBJECT_ID(N'dbo.CutClubRewardCommand',N'U') IS NOT NULL
+          AND COL_LENGTH(N'dbo.CutClubRewardCommand',N'PurchaseAccountId') IS NOT NULL
+          AND OBJECT_ID(N'dbo.CutClubRewardIntent',N'U') IS NOT NULL THEN 1 ELSE 0 END AS RewardPurchaseSchema,
+        CASE WHEN OBJECT_ID(N'dbo.CutClubVoucherInvoiceClaim',N'U') IS NOT NULL THEN 1 ELSE 0 END AS VoucherClaimSchema,
+        CASE WHEN OBJECT_ID(N'dbo.ReferralProgramDraftVersion',N'U') IS NOT NULL THEN 1 ELSE 0 END AS ReferralDraftSchema,
+        CASE WHEN OBJECT_ID(N'dbo.ReferralProgramLifecycleEvent',N'U') IS NOT NULL THEN 1 ELSE 0 END AS ReferralLifecycleSchema`);
+      console.log('STAGING_SCHEMA_READINESS',JSON.stringify(schema.recordset[0]));
+      // Reconcile the actual recorded identities before any DDL. These two
+      // immutable checksums are from the reviewed staging ledger, not invented.
+      const expected=[{id:30,key:'partners-financial-overrides',folder:'030-partners-overrides',sum:'446f96db120b3afb66cc764435ec99686b05ca97e6328fb11213b3a143d13ce7'},
+        {id:31,key:'pos-sale-invoice-history',folder:'031-pos-sale-invoice-history',sum:'497c1488df7f0f0532f2e2deedd935bfe116033a5ecefca8b83a08e2618dc90f'}];
+      for(const m of expected){
+        const rows=ledger.recordset.filter(row=>Number(row.MigrationId)===m.id||row.MigrationKey===m.key);
+        if(rows.length!==1||Number(rows[0].MigrationId)!==m.id||rows[0].MigrationKey!==m.key||
+           String(rows[0].Checksum)!==m.sum||checksumFile(path.join(process.cwd(),'db/drvo-migrations',m.folder,'schema.sql'))!==m.sum)
+          throw Error('CUT_CLUB_EXISTING_MIGRATION_IDENTITY_MISMATCH:'+m.id);
+      }
+      // Compare every later applied row with the actual candidate manifest.
+      // Future unknown identities remain a hard stop, not a broad allowlist.
+      assertDrvoMigrationManifestValid();
+      const applied=ledger.recordset.filter(row=>Number(row.MigrationId)>=32);
+      const seen=new Set<number>();
+      for(const row of applied){
+        const id=Number(row.MigrationId);
+        const definition=DRVO_MIGRATIONS.find(m=>m.migrationId===id);
+        if(!definition||seen.has(id)||definition.migrationKey!==row.MigrationKey||
+           definition.checksum!==String(row.Checksum))
+          throw Error('CUT_CLUB_MIGRATION_RECONCILIATION_REQUIRED: unexpected later ledger identity '+id);
+        seen.add(id);
+      }
+      const checks=[
+        {id:32,key:'cut-club-member-moderation',field:'ModerationSchema',sum:'55eb07664cdb212d6b5f5d68eafb02b8b0c4dbe33a3812205cc94a8838caa5e4'},
+        {id:33,key:'referral-program-drafts',field:'ReferralDraftSchema',sum:'1f7b9b82c437314b504c46460a7527219e204e52d46926f7a20e565e843c33da'},
+        {id:34,key:'referral-program-lifecycle',field:'ReferralLifecycleSchema',sum:'43551bda207a14805a1a4a6f9882fc5ec27eb3dd256030629060b884b9392486'},
+      ] as const;
+      if(schema.recordset[0]?.PartnerTables!==1)throw Error('CUT_CLUB_PARTNER_SCHEMA_MISSING');
+      for(const item of checks){
+        const def=DRVO_MIGRATIONS.find(m=>m.migrationId===item.id);
+        if(!def||def.migrationKey!==item.key||def.checksum!==item.sum||
+          ledger.recordset.some(row=>row.MigrationKey===item.key&&Number(row.MigrationId)!==item.id)||
+          Number(schema.recordset[0]?.[item.field])!==(seen.has(item.id)?1:0))
+          throw Error('CUT_CLUB_MIGRATION_RECONCILIATION_REQUIRED: schema/identity mismatch '+item.id);
+        if(seen.has(item.id)){
+          const verified=await def.verify({pool} as Parameters<typeof def.verify>[0]);
+          if(!verified.ok)throw Error('CUT_CLUB_MIGRATION_SCHEMA_VERIFY_FAILED:'+item.id);
+        }
+      }
+      console.log('CUT CLUB migration identity preflight PASS: 030/031 preserved; 032 '+(seen.has(32)?'already applied':'pending')+'; 033 '+(seen.has(33)?'already applied':'pending')+'; 034 '+(seen.has(34)?'already applied':'pending'));
+      return;
+    }
 
     if (action === 'migration9') {
       const r = await pool.request().query(
