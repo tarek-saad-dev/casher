@@ -115,7 +115,8 @@ describe.skipIf(!enabled)('Reward settlement — REAL disposable SQL concurrency
           (106,1,NULL,'FREE_SERVICE',1,NULL,200,1,0,1,30),
           (107,1,NULL,'FREE_SERVICE',3,NULL,200,1,0,1,30),
           (109,1,NULL,'FREE_SERVICE',1,2,200,1,0,1,30),
-          (110,2,NULL,'FREE_SERVICE',1,NULL,200,1,0,1,30);
+          (110,2,NULL,'FREE_SERVICE',1,NULL,200,1,0,1,30),
+          (111,1,NULL,'FREE_SERVICE',1,NULL,200,1,0,1,30);
       `);
     } finally { await fixture.close(); }
     a = await connect('drvo_agent', agentPassword, database);
@@ -150,8 +151,12 @@ describe.skipIf(!enabled)('Reward settlement — REAL disposable SQL concurrency
       expect(await buy(104,id,key())).toEqual({ok:false,reason:'not_eligible'});
       expect(await state(104,id)).toEqual({balance:500,redeemed:0,stock:1,ledger:0,vouchers:0,commands:0});
     }
-    expect(await buy(108,107,key())).toEqual({ok:false,reason:'not_eligible'});
-    expect(await state(108,107)).toEqual({balance:500,redeemed:0,stock:1,ledger:0,vouchers:0,commands:0});
+    // Valid service/item for the caller's tenant: denial must be due to the
+    // foreign customer, not an unrelated item eligibility failure.
+    expect(await buy(108,111,key())).toEqual({ok:false,reason:'not_eligible'});
+    expect(await state(108,111)).toEqual({balance:500,redeemed:0,stock:1,ledger:0,vouchers:0,commands:0});
+    expect(await buy(107,111,key())).toMatchObject({ok:true,replayed:false});
+    expect(await state(107,111)).toEqual({balance:300,redeemed:200,stock:0,ledger:1,vouchers:1,commands:1});
   });
   it('rolls back balance, lifetime totals, stock, ledger and voucher on final command failure', async () => {
     expect(await buy(105,105,key())).toEqual({ok:false,reason:'unavailable'});
