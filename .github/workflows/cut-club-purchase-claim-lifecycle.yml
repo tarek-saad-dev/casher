@@ -1,6 +1,8 @@
 name: CUT CLUB Purchase to Invoice Lifecycle — Disposable
 
 on:
+  push:
+    branches: ['qa/cut-club-unified-isolated-20261210']
   pull_request:
     branches: [main]
     paths:

@@ -1,6 +1,8 @@
 name: CUT CLUB Member Real SQL Isolated Acceptance
 
 on:
+  push:
+    branches: ['qa/cut-club-unified-isolated-20261210']
   pull_request:
     branches: [main]
     paths:
