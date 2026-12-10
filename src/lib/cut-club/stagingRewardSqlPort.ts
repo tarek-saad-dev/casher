@@ -156,7 +156,7 @@ async function findLockedPublishedItem(transaction:sql.Transaction,owner:RewardO
                   CASE WHEN si.MinTierID IS NULL THEN 1 ELSE requiredTier.SortOrder END AS RequiredTierRank
                 FROM dbo.TblLoyaltyStoreItem si WITH (UPDLOCK,HOLDLOCK)
                 INNER JOIN dbo.TblPro p ON p.ProID=si.ServiceID
-                  AND p.TenantId=@tenantId AND p.isDeleted=0
+                  AND p.TenantId=@tenantId AND p.isDeleted=0 AND p.ProType=N'serv'
                 LEFT JOIN dbo.TblLoyaltyTier requiredTier
                   ON requiredTier.TierID=si.MinTierID AND requiredTier.IsActive=1
                 WHERE si.ItemID=@itemId AND si.ItemID IN (15,16,17,18)
