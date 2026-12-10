@@ -5,6 +5,7 @@ import {ReferralCheckoutError} from './referralCheckoutPolicy';
 import {assertDisposableReferralTransaction} from './programAllocationFixtureGuard';
 const allowed=new WeakSet<Transaction>();
 const disposableAwards=new WeakSet<Transaction>();
+const disposableVoucherSpends=new WeakSet<Transaction>();
 const denied=()=>new ReferralCheckoutError('REFERRALS_DISABLED','العرض الديناميكي للمعاينة فقط',503);
 async function checkIdentity(tx:Transaction){
  const e=process.env;
@@ -36,7 +37,18 @@ export async function enrollDisposableDynamicAwardTransaction(tx:Transaction){
  disposableAwards.add(tx);
 }
 export function isDisposableDynamicAwardTransaction(tx:Transaction){return disposableAwards.has(tx);}
-export async function assertRollbackReferralWriterTransaction(tx:Transaction,allowDisposableVoucherAward=false){
+/** Spend enrollment is deliberately distinct from award and credit admission. */
+export async function enrollDisposableDynamicVoucherTransaction(tx:Transaction){
+ await assertDisposableDynamicCheckoutTransaction(tx);
+ if(process.env.POS_REFERRAL_REDEEM_ENABLED!=='true')throw denied();
+ disposableVoucherSpends.add(tx);
+}
+export async function assertRollbackReferralWriterTransaction(tx:Transaction,allowDisposableVoucherAward=false,allowDisposableVoucherSpend=false){
+ if(allowDisposableVoucherSpend&&disposableVoucherSpends.has(tx)){
+  await assertDisposableDynamicCheckoutTransaction(tx);
+  if(process.env.POS_REFERRAL_REDEEM_ENABLED!=='true')throw denied();
+  return;
+ }
  if(allowDisposableVoucherAward&&disposableAwards.has(tx)){
   await assertDisposableDynamicCheckoutTransaction(tx);return;
  }
