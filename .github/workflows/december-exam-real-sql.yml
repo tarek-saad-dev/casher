@@ -7,6 +7,13 @@ on:
       - 'src/lib/referrals/programCreditFixtureLedger.ts'
       - 'src/lib/referrals/referralRewardWallet.service.ts'
       - 'src/lib/referrals/referralSaleTransaction.service.ts'
+      - 'src/lib/referrals/programWriterRollbackGuard.ts'
+      - 'src/lib/referrals/programWriterRollbackTransaction.ts'
+      - 'src/lib/referrals/programAllocationRepository.ts'
+      - 'src/lib/referrals/posReferralTransaction.ts'
+      - 'src/app/api/sales/route.ts'
+      - 'src/apps/pos/application/createSale.ts'
+      - 'src/lib/sales/legacyRouteSaleCreate.ts'
       - 'src/lib/__tests__/referralRealSql.test.ts'
   pull_request:
     branches: [main]
