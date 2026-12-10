@@ -326,6 +326,8 @@ export function mapPartnersEmployeeRows(input: {
     advanceDebits: number;
     payoutDebits: number;
     fundingCredits: number;
+    settlementCredits?: number;
+    settlementDebits?: number;
   }>;
   partnerOverrides: PartnersOverridesMap;
   numbersMode?: PartnersReportNumbersMode;
@@ -394,6 +396,10 @@ export function mapPartnersEmployeeRows(input: {
       payoutDebits: ledger?.payoutDebits ?? 0,
       salaryAndTarget: liveSalaryAndTarget,
       fundingCredits,
+      // Settlement includes incoming prior-month carryover, inter-branch credit,
+      // and their reversals. Net coverage is not a new salary or shop expense.
+      settlementCredits: ledger?.settlementCredits ?? 0,
+      settlementDebits: ledger?.settlementDebits ?? 0,
     });
 
     const override = useLiveNumbers

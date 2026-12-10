@@ -243,7 +243,7 @@ export default function TreasuryDailyView({
               )}
               {canAddPastExpense && (
                 <button
-                  onClick={() => setShowPastExpenseModal(true)}
+                  data-drvo-tour="treasury-expense" onClick={() => setShowPastExpenseModal(true)}
                   className="flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 bg-destructive-soft text-destructive border border-destructive/30 rounded-xl text-xs sm:text-sm font-medium hover:bg-destructive/15 transition-colors"
                 >
                   <TrendingDown className="h-3.5 sm:h-4 w-3.5 sm:w-4" />

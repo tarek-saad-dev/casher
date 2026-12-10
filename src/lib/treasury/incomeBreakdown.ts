@@ -1,0 +1,143 @@
+export interface TreasuryIncomeItem {
+  key: string;
+  label: string;
+  amount: number;
+}
+
+export interface TreasuryIncomeSource extends TreasuryIncomeItem {
+  items: TreasuryIncomeItem[];
+}
+
+export type TreasuryIncomeBreakdown = TreasuryIncomeSource[];
+
+export interface TreasuryIncomeGroup {
+  Inflow: number | null;
+  InvoiceType: string | null;
+  InvoiceId: number | null;
+  CategoryId: number | null;
+  CategoryName: string | null;
+  EmployeeId: number | null;
+  EmployeeName: string | null;
+  PayrollIncome: boolean | number | null;
+  EmployeeTxnKind: string | null;
+  UnnamedMoveId: number | null;
+}
+
+export interface TreasurySaleLine {
+  InvoiceType: string;
+  InvoiceId: number;
+  DetailId: number;
+  ProductId: number | null;
+  ProductName: string | null;
+  ProductType: string | null;
+  EmployeeId: number | null;
+  EmployeeName: string | null;
+  LineNet: number | null;
+}
+
+const moneyCents = (value: number | null) => Math.round((Number(value) || 0) * 100);
+const cleanName = (value: string | null) => value?.trim() || '';
+export const isTreasurySale = (type: string | null) => type === 'مبيعات' || type === 'مبيعات بالكارت';
+const invoiceKey = (type: string | null, id: number | null) => JSON.stringify([type, id]);
+
+/** Largest-remainder allocation: every cent of the actual incoming receipt is attributed once.
+ * The line net weights include line discounts. Header discounts and partial receipts
+ * are distributed proportionally, not counted as extra revenue.
+ */
+export function allocateReceiptCents(amount: number, weights: number[]): number[] | null {
+  if (!weights.length || weights.some(w => !Number.isSafeInteger(w) || w < 0)) return null;
+  const sum = weights.reduce((a, b) => a + b, 0);
+  if (!sum || !Number.isSafeInteger(amount)) return null;
+  if (Math.abs(amount) === sum) return weights.map(w => w * Math.sign(amount));
+  const absolute = Math.abs(amount);
+  const shares = weights.map((weight, index) => {
+    const exact = absolute * (weight / sum);
+    const floor = Math.floor(exact);
+    return { index, cents: floor, fraction: exact - floor };
+  });
+  const remainder = absolute - shares.reduce((a, b) => a + b.cents, 0);
+  const sorted = [...shares].sort((a, b) => b.fraction - a.fraction || a.index - b.index);
+  for (let i = 0; i < remainder; i++) sorted[i % sorted.length].cents++;
+  return shares.map(s => s.cents * Math.sign(amount));
+}
+
+export function buildTreasuryIncomeBreakdown(rows: TreasuryIncomeGroup[], lines: TreasurySaleLine[] = []): TreasuryIncomeBreakdown {
+  const sources = new Map<string, { label: string; cents: number; items: Map<string, { label: string; cents: number }> }>();
+  const lineMap = new Map<string, TreasurySaleLine[]>();
+  for (const line of lines) {
+    const key = invoiceKey(line.InvoiceType, line.InvoiceId);
+    const current = lineMap.get(key);
+    if (current) current.push(line); else lineMap.set(key, [line]);
+  }
+  function add(sourceKey: string, sourceLabel: string, itemKey: string, itemLabel: string, cents: number) {
+    if (!cents) return;
+    let source = sources.get(sourceKey);
+    if (!source) {
+      source = { label: sourceLabel, cents: 0, items: new Map() };
+      sources.set(sourceKey, source);
+    }
+    source.cents += cents;
+    const item = source.items.get(itemKey) ?? { label: itemLabel, cents: 0 };
+    item.cents += cents;
+    source.items.set(itemKey, item);
+  }
+  // Allocate each invoice's combined receipts once, avoiding cent drift across payment methods.
+  const receipts = new Map<string, TreasuryIncomeGroup>();
+  const groupedRows: TreasuryIncomeGroup[] = [];
+  for (const row of rows) {
+    if (!isTreasurySale(row.InvoiceType) || row.InvoiceId == null) {
+      groupedRows.push(row);
+      continue;
+    }
+    const key = invoiceKey(row.InvoiceType, row.InvoiceId);
+    const existing = receipts.get(key);
+    if (existing) existing.Inflow = (Number(existing.Inflow) || 0) + (Number(row.Inflow) || 0);
+    else {
+      const receipt = { ...row };
+      receipts.set(key, receipt);
+      groupedRows.push(receipt);
+    }
+  }
+  for (const row of groupedRows) {
+    const cents = moneyCents(row.Inflow);
+    if (!cents) continue;
+    if (isTreasurySale(row.InvoiceType)) {
+      const invoiceLines = row.InvoiceId != null ? lineMap.get(invoiceKey(row.InvoiceType, row.InvoiceId)) ?? [] : [];
+      const allocations = invoiceLines.every(line => line.LineNet != null && Number.isFinite(Number(line.LineNet)))
+        ? allocateReceiptCents(cents, invoiceLines.map(line => moneyCents(line.LineNet))) : null;
+      if (!allocations) {
+        const reference = row.InvoiceId != null ? 'فاتورة #' + row.InvoiceId : 'حركة #' + (row.UnnamedMoveId ?? 'غير مسجل');
+        add('sale-unresolved', 'فواتير تحتاج مطابقة البنود', JSON.stringify([row.InvoiceType, reference]), reference + ' — ' + (row.InvoiceType || 'مبيعات'), cents);
+        continue;
+      }
+      invoiceLines.forEach((line, index) => {
+        const product = cleanName(line.ProductName) || (line.ProductId != null ? 'صنف #' + line.ProductId : 'بند #' + line.DetailId);
+        const assigned = line.EmployeeId != null && line.EmployeeId > 0;
+        const employee = assigned ? cleanName(line.EmployeeName) || 'موظف #' + line.EmployeeId : 'بدون موظف مسجل';
+        const type = cleanName(line.ProductType).toLowerCase();
+        const sourceKey = type === 'pro' ? 'products' : type === 'serv' ? (assigned ? 'services' : 'unassigned-services') : assigned ? 'assigned-untyped' : 'untyped';
+        const sourceLabel = type === 'pro' ? 'مبيعات المنتجات' : type === 'serv' ? (assigned ? 'خدمات الصنايعية' : 'خدمات بدون صنايعي مسجل') : assigned ? 'بنود مرتبطة بصنايعي — نوع الصنف غير مسجل' : 'بنود مبيعات — نوع الصنف غير مسجل';
+        add(sourceKey, sourceLabel, JSON.stringify([line.ProductId ?? 'line:' + line.DetailId, line.EmployeeId]), type === 'pro' && !assigned ? product : product + ' — ' + employee, allocations[index]);
+      });
+      continue;
+    }
+    // Every real expense/income category retains its own name and ID.
+    // Missing categories retain the recorded transaction type and individual reference,
+    // never an invented "other" bucket or guessed financial classification.
+    const category = cleanName(row.CategoryName);
+    const employee = row.EmployeeId != null && row.EmployeeId > 0
+      ? cleanName(row.EmployeeName) || 'موظف #' + row.EmployeeId : '';
+    const type = cleanName(row.InvoiceType) || 'نوع حركة غير مسجل';
+    const payroll = row.PayrollIncome || row.EmployeeTxnKind === 'revenue';
+    const label = category || (payroll ? 'إيراد موظف بدون فئة مسجلة' : row.CategoryId != null ? 'فئة #' + row.CategoryId : type + ' — بدون فئة مسجلة');
+    const key = JSON.stringify(['category', row.CategoryId, label]);
+    const reference = row.UnnamedMoveId != null ? 'حركة #' + row.UnnamedMoveId + (row.InvoiceId != null ? ' — فاتورة #' + row.InvoiceId : '') : '';
+    const itemLabel = [employee, reference].filter(Boolean).join(' — ') || label;
+    add(key, label, JSON.stringify([row.EmployeeId, row.UnnamedMoveId]), itemLabel, cents);
+  }
+  return [...sources.entries()].map(([key, source]) => ({
+    key, label: source.label, amount: source.cents / 100,
+    items: [...source.items.entries()].map(([itemKey, item]) => ({ key: itemKey, label: item.label, amount: item.cents / 100 }))
+      .sort((a, b) => b.amount - a.amount || a.label.localeCompare(b.label, 'ar')),
+  })).sort((a, b) => b.amount - a.amount || a.label.localeCompare(b.label, 'ar'));
+}

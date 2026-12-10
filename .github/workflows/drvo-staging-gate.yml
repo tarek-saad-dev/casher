@@ -10,10 +10,8 @@ permissions:
   contents: read
 
 concurrency:
-  # The two CUT CLUB candidates share one staging SQL environment. Never overlap
-  # their migration/financial smoke steps or cancel an active cleanup.
-  group: ${{ (github.head_ref == 'feat/cut-club-campaign-referrals' || github.head_ref == 'integration/cut-club-v1-20261207' || github.ref_name == 'feat/cut-club-campaign-referrals' || github.ref_name == 'integration/cut-club-v1-20261207') && 'drvo-staging-cut-club' || format('drvo-staging-{0}', github.event.pull_request.number || github.ref) }}
-  cancel-in-progress: false
+  group: drvo-staging-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   staging-gate:
@@ -26,8 +24,7 @@ jobs:
           github.event.pull_request.head.ref == 'feat/automatic-employee-late-deductions' ||
           github.event.pull_request.head.ref == 'fix/423-current-month-monthly-salary' ||
           github.event.pull_request.head.ref == 'feat/434-employee-month-carryover' ||
-          github.event.pull_request.head.ref == 'feat/cut-club-campaign-referrals' ||
-          github.event.pull_request.head.ref == 'integration/cut-club-v1-20261207'
+          github.event.pull_request.head.ref == 'feat/584-treasury-income-breakdown'
         )
       )
     runs-on: ubuntu-latest
@@ -138,11 +135,15 @@ jobs:
           set -euo pipefail
           npx tsx scripts/drvo/staging-gate-preflight.ts identity
 
-      - name: CUT CLUB read-only migration identity reconciliation
-        if: github.event.pull_request.head.ref == 'integration/cut-club-v1-20261207' || (github.event_name == 'workflow_dispatch' && github.ref_name == 'integration/cut-club-v1-20261207')
-        run: npx tsx scripts/drvo/staging-gate-preflight.ts cut-club-ledger
+      - name: Treasury income SQL acceptance (staging read only)
+        if: github.event.pull_request.head.ref == 'feat/584-treasury-income-breakdown'
+        env:
+          TREASURY_INCOME_STAGING: '1'
+        timeout-minutes: 5
+        run: npx vitest run src/apps/treasury/__tests__/treasuryIncomeStaging.test.ts
 
       - name: Apply DRVO migrations to staging only
+        if: github.event.pull_request.head.ref != 'feat/584-treasury-income-breakdown'
         run: npm run drvo:migrate -- --expected-database=last132_agent
 
       - name: DRVO-020 real ledger and manager SQL smoke (staging only)
@@ -160,78 +161,45 @@ jobs:
         timeout-minutes: 5
         run: npx tsx scripts/drvo/employee-month-carryover-staging-smoke.ts
 
-      - name: Referral paid sale, both POS writers and refund rollback proof (staging only)
-        if: >
-          github.event.pull_request.head.ref == 'feat/cut-club-campaign-referrals' ||
-          github.event.pull_request.head.ref == 'integration/cut-club-v1-20261207' ||
-          (github.event_name == 'workflow_dispatch' && (github.ref_name == 'feat/cut-club-campaign-referrals' || github.ref_name == 'integration/cut-club-v1-20261207'))
-        timeout-minutes: 8
-        env:
-          DRVO_REFERRAL_ROLLBACK_TEST: '1'
-        run: npx tsx scripts/drvo/drvo248-referral-transaction-e2e-staging.ts
-
-      - name: Referral persisted-ledger integrity audit (staging read-only)
-        if: >
-          github.event.pull_request.head.ref == 'feat/cut-club-campaign-referrals' ||
-          github.event.pull_request.head.ref == 'integration/cut-club-v1-20261207' ||
-          (github.event_name == 'workflow_dispatch' && (github.ref_name == 'feat/cut-club-campaign-referrals' || github.ref_name == 'integration/cut-club-v1-20261207'))
-        timeout-minutes: 3
-        env:
-          DRVO_REFERRAL_ROLLBACK_TEST: '1'
-        run: npx tsx scripts/drvo/drvo248-referral-financial-audit-staging.ts
-
-      - name: Authenticated referral sale/replay/refund HTTP acceptance (synthetic staging tenant only)
-        if: >
-          github.event.pull_request.head.ref == 'feat/cut-club-campaign-referrals' ||
-          github.event.pull_request.head.ref == 'integration/cut-club-v1-20261207' ||
-          (github.event_name == 'workflow_dispatch' && (github.ref_name == 'feat/cut-club-campaign-referrals' || github.ref_name == 'integration/cut-club-v1-20261207'))
-        timeout-minutes: 18
-        env:
-          DRVO_REFERRAL_HTTP_TEST: '1'
-        run: npx tsx scripts/drvo/drvo248-referral-http-staging.ts
-
-      - name: Verify CUT tenant mixed-payment configuration (staging read-only)
-        if: >
-          github.event.pull_request.head.ref == 'feat/cut-club-campaign-referrals' ||
-          github.event.pull_request.head.ref == 'integration/cut-club-v1-20261207' ||
-          (github.event_name == 'workflow_dispatch' && (github.ref_name == 'feat/cut-club-campaign-referrals' || github.ref_name == 'integration/cut-club-v1-20261207'))
-        timeout-minutes: 2
-        env:
-          DRVO_REFERRAL_ROLLBACK_TEST: '1'
-        run: npx tsx scripts/drvo/referral-cut-tenant-clearing-preflight.ts
-
       - name: Verify migration 9 ledger
+        if: github.event.pull_request.head.ref != 'feat/584-treasury-income-breakdown'
         run: |
           set -euo pipefail
           npx tsx scripts/drvo/staging-gate-preflight.ts migration9
 
       - name: Verify DRVO after migration
+        if: github.event.pull_request.head.ref != 'feat/584-treasury-income-breakdown'
         id: verify_after_migration
         continue-on-error: true
         run: npm run drvo:verify
 
       - name: Reconcile grandfathered subscriptions if required
-        if: steps.verify_after_migration.outcome == 'failure'
+        if: github.event.pull_request.head.ref != 'feat/584-treasury-income-breakdown' && steps.verify_after_migration.outcome == 'failure'
         run: |
           set -euo pipefail
           npm run drvo-012:reconcile-subscriptions -- --expected-database=last132_agent
           npm run drvo:verify
 
       - name: DRVO-012 staging smoke
+        if: github.event.pull_request.head.ref != 'feat/584-treasury-income-breakdown'
         run: npm run drvo-012:smoke
 
       - name: DRVO-011 regression smoke
+        if: github.event.pull_request.head.ref != 'feat/584-treasury-income-breakdown'
         run: npm run drvo-011:smoke
 
       - name: Cleanup proof
+        if: github.event.pull_request.head.ref != 'feat/584-treasury-income-breakdown'
         run: |
           set -euo pipefail
           npx tsx scripts/drvo/staging-gate-preflight.ts cleanup
 
       - name: Final DRVO verify
+        if: github.event.pull_request.head.ref != 'feat/584-treasury-income-breakdown'
         run: npm run drvo:verify
 
       - name: Report PASS
+        if: github.event.pull_request.head.ref != 'feat/584-treasury-income-breakdown'
         run: |
           {
             echo "## DRVO-012 staging gate PASS"

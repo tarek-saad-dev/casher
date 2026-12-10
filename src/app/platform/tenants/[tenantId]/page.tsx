@@ -1,12 +1,13 @@
 'use client';
 
-import { use, useCallback, useEffect, useState } from 'react';
+import { use, useCallback, useEffect, useRef, useState } from 'react';
 import BrandProfileForm from '@/components/tenant/BrandProfileForm';
 import { platformFetch, SUBSCRIPTION_STATUS_LABELS } from '@/components/platform/platformFetch';
 import GoLiveChecklist from '@/components/platform/GoLiveChecklist';
 import type { TenantBrandProfile } from '@/platform/branding/brandProfile';
 import type { TenantAppState, TenantPackState } from '@/platform/apps/tenantApps';
-import { formatEgp, getPlanPricing } from '@/platform/commercial/pricingCatalog';
+import { nextSubscriptionStatus, type SubscriptionAction } from '@/platform/commercial/subscriptionLifecycle';
+import { SUBSCRIPTION_STATUSES, type SubscriptionStatus } from '@/platform/commercial/types';
 import type {
   CommercialAccessReport,
   SaaSPlanRecord,
@@ -46,12 +47,12 @@ type TenantDetail = {
 
 type CatalogApp = { appCode: string; displayName: string; requires: string[] };
 
-const ACTIONS: Array<{ action: string; label: string; tone: string }> = [
-  { action: 'activate', label: 'تفعيل', tone: 'bg-emerald-600' },
-  { action: 'mark_past_due', label: 'متأخر السداد', tone: 'bg-amber-600' },
-  { action: 'suspend', label: 'إيقاف', tone: 'bg-rose-600' },
-  { action: 'cancel', label: 'إلغاء', tone: 'bg-zinc-600' },
-  { action: 'reactivate', label: 'إعادة تفعيل', tone: 'bg-sky-600' },
+const ACTIONS: Array<{ action: SubscriptionAction; label: string; tone: string }> = [
+  { action: 'activate', label: 'تفعيل', tone: 'bg-success-soft text-success' },
+  { action: 'mark_past_due', label: 'متأخر السداد', tone: 'bg-warning-soft text-warning' },
+  { action: 'suspend', label: 'إيقاف', tone: 'bg-destructive-soft text-destructive' },
+  { action: 'cancel', label: 'إلغاء', tone: 'bg-muted text-foreground' },
+  { action: 'reactivate', label: 'إعادة تفعيل', tone: 'bg-brand-soft text-brand' },
 ];
 
 function fmt(d: string | null | undefined): string {
@@ -69,7 +70,11 @@ function Card({ title, children }: { title: string; children: React.ReactNode })
 
 export default function TenantDetailPage({ params }: { params: Promise<{ tenantId: string }> }) {
   const { tenantId } = use(params);
-  const base = `/api/admin/platform/tenants/${tenantId}`;
+  return <TenantDetailWorkspace key={tenantId} tenantId={tenantId} />;
+}
+
+function TenantDetailWorkspace({ tenantId }: { tenantId: string }) {
+  const base = `/api/admin/platform/tenants/${encodeURIComponent(tenantId)}`;
 
   const [detail, setDetail] = useState<TenantDetail | null>(null);
   const [readiness, setReadiness] = useState<TenantReadinessReport | null>(null);
@@ -79,46 +84,63 @@ export default function TenantDetailPage({ params }: { params: Promise<{ tenantI
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [stale, setStale] = useState(false);
+  const mutation = useRef(false);
   const [planCode, setPlanCode] = useState('');
   const [applyPackCode, setApplyPackCode] = useState('');
 
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (signal?: AbortSignal) => {
     const [d, r] = await Promise.all([
-      platformFetch<TenantDetail>(base),
-      platformFetch<TenantReadinessReport>(`${base}/readiness`),
+      platformFetch<TenantDetail>(base, { signal }),
+      platformFetch<TenantReadinessReport>(`${base}/readiness`, { signal }),
     ]);
+    if (signal?.aborted) return;
+    if (d.tenant.tenantId.toLowerCase() !== tenantId.toLowerCase() || r.tenantId.toLowerCase() !== tenantId.toLowerCase()) {
+      throw new Error('تعذر التحقق من هوية المنشأة');
+    }
     setDetail(d);
     setReadiness(r);
+    setStale(false);
     setPlanCode(d.subscription?.planCode ?? '');
     setApplyPackCode(d.pack?.packCode ?? '');
-  }, [base]);
+  }, [base, tenantId]);
 
   useEffect(() => {
-    reload().catch((e: Error) => setError(e.message));
+    const controller = new AbortController();
+    reload(controller.signal).catch((e: Error) => { if (!controller.signal.aborted) setError(e.message); });
     Promise.all([
-      platformFetch<{ plans: SaaSPlanRecord[] }>('/api/admin/platform/plans'),
-      platformFetch<{ packs: IndustryPackDefinition[] }>('/api/admin/platform/packs'),
-      platformFetch<{ apps: CatalogApp[] }>('/api/admin/platform/apps'),
+      platformFetch<{ plans: SaaSPlanRecord[] }>('/api/admin/platform/plans', { signal: controller.signal }),
+      platformFetch<{ packs: IndustryPackDefinition[] }>('/api/admin/platform/packs', { signal: controller.signal }),
+      platformFetch<{ apps: CatalogApp[] }>('/api/admin/platform/apps', { signal: controller.signal }),
     ])
       .then(([pl, pk, a]) => {
+        if (controller.signal.aborted) return;
         setPlans(pl.plans.filter((p) => p.isActive));
         setPacks(pk.packs);
         setCatalog(a.apps);
       })
-      .catch((e: Error) => setError(e.message));
+      .catch((e: Error) => { if (!controller.signal.aborted) setError(e.message); });
+    return () => controller.abort();
   }, [reload]);
 
   const run = async (label: string, fn: () => Promise<unknown>) => {
+    if (mutation.current || stale) return;
+    mutation.current = true;
     setBusy(true);
     setError(null);
     setNotice(null);
+    let saved = false;
     try {
       await fn();
+      saved = true;
       await reload();
       setNotice(`${label}: تم`);
     } catch (err) {
-      setError(`${label}: ${err instanceof Error ? err.message : 'فشل'}`);
+      // A failed response or readback does not prove that the write was rolled back.
+      setStale(true);
+      setError(saved ? `${label}: تم قبول التغيير لكن تعذر تحديث البيانات. حدّث التفاصيل قبل أي إجراء آخر.` : `${label}: ${err instanceof Error ? err.message : 'فشل'} — حدّث التفاصيل قبل إعادة المحاولة.`);
     } finally {
+      mutation.current = false;
       setBusy(false);
     }
   };
@@ -129,11 +151,22 @@ export default function TenantDetailPage({ params }: { params: Promise<{ tenantI
       body: JSON.stringify({ ...body, expectedRevision: detail?.subscription?.revision }),
     });
 
-  if (error && !detail) return <p className="text-sm text-rose-500">{error}</p>;
+  const refreshDetail = async () => {
+    if (mutation.current) return;
+    mutation.current = true;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try { await reload(); }
+    catch (err) { setStale(true); setError(err instanceof Error ? err.message : 'تعذر تحديث البيانات'); }
+    finally { mutation.current = false; setBusy(false); }
+  };
+  if (error && !detail) return <div role="alert" className="space-y-2 text-sm text-destructive"><p>{error}</p><button type="button" disabled={busy} onClick={() => void refreshDetail()} className="rounded-lg border border-border px-3 py-2">إعادة المحاولة</button></div>;
   if (!detail) return <p className="text-sm text-muted-foreground">جاري التحميل…</p>;
 
   const isBoot = detail.tenant.code === 'CASHER_BOOT';
   const sub = detail.subscription;
+  const recordedStatus = sub && SUBSCRIPTION_STATUSES.includes(sub.status as SubscriptionStatus) ? sub.status as SubscriptionStatus : null;
   const evalSub = detail.access.subscription;
   const appStatus = new Map(detail.apps.map((a) => [a.appCode, a]));
 
@@ -155,11 +188,13 @@ export default function TenantDetailPage({ params }: { params: Promise<{ tenantI
         )}
       </div>
 
-      {error && <p className="text-sm text-rose-500">{error}</p>}
-      {notice && <p className="text-sm text-emerald-500">{notice}</p>}
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {stale && <div role="status" className="rounded-lg bg-warning-soft p-3 text-sm text-warning">التفاصيل غير مؤكدة حاليًا؛ إجراءات الاشتراك والتطبيقات متوقفة حتى التحديث. <button type="button" disabled={busy} onClick={() => void refreshDetail()} className="min-h-10 rounded-lg border border-border px-3 py-1 font-semibold">تحديث التفاصيل</button></div>}
+      {notice && <p role="status" className="text-sm text-success">{notice}</p>}
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="الاشتراك">
+          <p className="text-xs leading-6 text-muted-foreground">الخطة الحالية إعداد تشغيلي. التسعير الجديد حسب التطبيقات والفروع قيد الاعتماد؛ تعديل الاشتراك هنا ليس فاتورة أو إثبات دفع.</p>
           {sub ? (
             <div className="space-y-1 text-sm">
               <div>
@@ -184,14 +219,13 @@ export default function TenantDetailPage({ params }: { params: Promise<{ tenantI
             {ACTIONS.map((a) => (
               <button
                 key={a.action}
-                disabled={busy || isBoot || !sub}
+                disabled={busy || stale || isBoot || !recordedStatus || !nextSubscriptionStatus(recordedStatus, a.action)}
                 onClick={() => {
-                  if (a.action === 'suspend' || a.action === 'cancel') {
-                    if (!window.confirm(`تأكيد "${a.label}" للمنشأة ${detail.tenant.code}؟`)) return;
-                  }
+                  if (isBoot || !recordedStatus || !nextSubscriptionStatus(recordedStatus, a.action)) return;
+                  if (!window.confirm(`تأكيد "${a.label}" لاشتراك المنشأة ${detail.tenant.name} (${detail.tenant.code})؟ هذا الإجراء يغير حالة الاشتراك وليس إثبات دفع.`)) return;
                   void run(a.label, () => patchSubscription({ action: a.action }));
                 }}
-                className={`rounded-lg px-3 py-1.5 text-xs text-white disabled:opacity-40 ${a.tone}`}
+                className={`min-h-10 rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-40 ${a.tone}`}
               >
                 {a.label}
               </button>
@@ -201,20 +235,23 @@ export default function TenantDetailPage({ params }: { params: Promise<{ tenantI
             <select
               className="rounded-lg border border-border bg-background px-2 py-1.5 text-sm"
               value={planCode}
-              disabled={busy || isBoot}
+              disabled={busy || stale || isBoot}
               onChange={(e) => setPlanCode(e.target.value)}
             >
               {plans.map((p) => (
                 <option key={p.planCode} value={p.planCode}>
                   {p.displayName}
-                  {getPlanPricing(p.planCode) ? ` — ${formatEgp(getPlanPricing(p.planCode)!.monthlyPrice)}/شهر` : ''}
                   {' '}({p.maxBranches ?? '∞'} فروع / {p.maxUsers ?? '∞'} مستخدمين)
                 </option>
               ))}
             </select>
             <button
-              disabled={busy || isBoot || !sub || planCode === sub?.planCode}
-              onClick={() => void run('تغيير الخطة', () => patchSubscription({ planCode }))}
+              disabled={busy || stale || isBoot || !sub || !planCode || planCode === sub?.planCode}
+              onClick={() => {
+                if (isBoot || !sub || !planCode || planCode === sub.planCode) return;
+                if (!window.confirm(`تأكيد تغيير الخطة التشغيلية للمنشأة ${detail.tenant.code} إلى ${planCode}؟ لا يمثل هذا الإجراء تسعيراً معتمداً أو دفعاً.`)) return;
+                void run('تغيير الخطة', () => patchSubscription({ planCode }));
+              }}
               className="rounded-lg border border-border px-3 py-1.5 text-xs disabled:opacity-40"
             >
               تغيير الخطة
@@ -250,7 +287,7 @@ export default function TenantDetailPage({ params }: { params: Promise<{ tenantI
                 <span>{app.displayName}</span>
                 <span className="text-muted-foreground">{installed ? st?.source : st?.status ?? 'غير مثبت'}</span>
                 <button
-                  disabled={busy || isBoot}
+                  disabled={busy || stale || isBoot}
                   onClick={() =>
                     void run(installed ? `إزالة ${app.appCode}` : `تثبيت ${app.appCode}`, () =>
                       platformFetch(`${base}/apps/${installed ? 'uninstall' : 'install'}`, {
@@ -271,7 +308,7 @@ export default function TenantDetailPage({ params }: { params: Promise<{ tenantI
           <select
             className="rounded-lg border border-border bg-background px-2 py-1.5 text-sm"
             value={applyPackCode}
-            disabled={busy || isBoot}
+            disabled={busy || stale || isBoot}
             onChange={(e) => setApplyPackCode(e.target.value)}
           >
             <option value="">— اختر حزمة —</option>
@@ -282,7 +319,7 @@ export default function TenantDetailPage({ params }: { params: Promise<{ tenantI
             ))}
           </select>
           <button
-            disabled={busy || isBoot || !applyPackCode}
+            disabled={busy || stale || isBoot || !applyPackCode}
             onClick={() => {
               if (!window.confirm('تطبيق الحزمة يعيد ضبط التطبيقات المثبتة إلى افتراضيات الحزمة. متابعة؟')) return;
               void run('تطبيق الحزمة', () =>
