@@ -9,6 +9,7 @@
  */
 import "server-only";
 import sql from "mssql";
+import type {ConnectionPool,Transaction,Request as SqlRequest} from "mssql";
 import { isCutClubCashierBranchApproved } from "./cashierProductionBranchPolicy";
 import { verifyApprovedCutClubService } from "./reviewedServiceEntitlements";
 
@@ -38,11 +39,18 @@ const uuid = (v: unknown): v is string =>
   typeof v === "string" &&
   /^[a-f\d]{8}-[a-f\d]{4}-[1-8][a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i.test(v);
 
+// The driver accepts either parent at runtime; its declarations split the
+// supported constructor into overloads, which cannot accept a union directly.
+function requestForConnection(parent:ConnectionPool|Transaction):SqlRequest {
+  const Request=sql.Request as new (parent:ConnectionPool|Transaction)=>SqlRequest;
+  return new Request(parent);
+}
+
 /** Always interrogate the connection actually owning the transaction. */
 async function connectionContext(tx: sql.Transaction | sql.ConnectionPool): Promise<{
   isStaging: boolean; hasClaimTable: boolean;
 }> {
-  const r = await new sql.Request(tx).query<{
+  const r = await requestForConnection(tx).query<{
     DbName: string; LoginName: string; HasClaimTable: number;
   }>(`
     SELECT DB_NAME() AS DbName, SUSER_SNAME() AS LoginName,
@@ -92,7 +100,7 @@ export async function requireCutClubZeroPayment(
     throw Error("CUT_CLUB_ZERO_PAYMENT_NOT_READY");
   if (id===undefined || id===Number(process.env.DECEMBER_EXAM_ZERO_PAYMENT_METHOD_ID))
     throw Error("CUT_CLUB_ZERO_PAYMENT_NOT_READY");
-  const r=await new sql.Request(tx).input("tenant",sql.UniqueIdentifier,tenantId)
+  const r=await requestForConnection(tx).input("tenant",sql.UniqueIdentifier,tenantId)
     .input("id",sql.Int,id).input("label",sql.NVarChar(50),CUT_CLUB_ZERO_PAYMENT_LABEL)
     .input("hash",sql.VarChar(64),approvedHash.toUpperCase())
     .input("branch",sql.Int,branchId)

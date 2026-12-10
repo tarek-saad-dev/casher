@@ -29,7 +29,8 @@ describe('staff-only dynamic POS diagnostic route',()=>{
   expect(await response.json()).toMatchObject({ok:true,previewOnly:true,financiallyEnabled:false,checkoutAvailable:false});
  });
  it('denies foreign origin and cross-site, non-JSON and missing explicit production origin',async()=>{
-  for(const headers of [{origin:'https://other.test'},{'sec-fetch-site':'cross-site'},{'content-type':'text/plain'}])expect((await POST(request(cart,headers))).status).toBe(403);
+  const deniedHeaders:Record<string,string>[]=[{origin:'https://other.test'},{'sec-fetch-site':'cross-site'},{'content-type':'text/plain'}];
+  for(const headers of deniedHeaders)expect((await POST(request(cart,headers))).status).toBe(403);
   vi.stubEnv('NODE_ENV','production');vi.stubEnv('REFERRAL_POS_PREVIEW_ORIGIN','');
   expect((await POST(request())).status).toBe(403);
   expect(mock.read).not.toHaveBeenCalled();

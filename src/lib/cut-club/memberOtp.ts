@@ -1,5 +1,5 @@
 import 'server-only';
-import type {Transaction} from 'mssql';
+import type {Transaction,Request} from 'mssql';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { getPool, sql } from '@/lib/db';
 import { sendDrvowaCutClubOtp, verifyDrvowaCutClubOtp, type CutClubOtpPurpose } from '@/lib/integrations/drvowaClient';
@@ -174,7 +174,7 @@ async function bindVerifiedPhone(tenantId: string, phone: string): Promise<Verif
     }
     const desired:VerifiedMemberIdentity['linkStatus']=autoClientId
       ? 'ACTIVE' : rows.length>0 ? 'REVIEW_REQUIRED' : 'UNLINKED';
-    const write=(req:sql.Request)=>req
+    const write=(req:Request)=>req
       .input('tenant',sql.UniqueIdentifier,tenantId)
       .input('phone',sql.NVarChar(20),phone)
       .input('desired',sql.VarChar(24),desired)

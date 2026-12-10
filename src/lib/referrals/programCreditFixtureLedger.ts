@@ -57,7 +57,7 @@ export async function spendDisposableReferralCredit(tx:Transaction,input:{tenant
   if(Number(old.recordset[0].Restored)!==0)fail('CREDIT_INVOICE_REFUNDED');
   return {invoiceId,amountMinor,replayed:true};
  }
- if(!persistPaidInvoice)fail('CREDIT_INVOICE_WRITER_REQUIRED');
+ if(!persistPaidInvoice)throw new DraftError('CREDIT_INVOICE_WRITER_REQUIRED',409);
  const balance=await totals(tx,tenantId,clientId);
  if(balance.availableMinor<amountMinor)fail('CREDIT_INSUFFICIENT');
  await assertReferralCheckoutCatalogPrices(tx,tenantId,input.lines);

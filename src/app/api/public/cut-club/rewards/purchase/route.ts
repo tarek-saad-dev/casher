@@ -51,7 +51,7 @@ export async function POST(req:NextRequest){
       port:createStageSqlRewardPurchasePort(pool),
     });
     if(!result.ok)return reply({ok:false,code:'REWARD_PURCHASE_UNAVAILABLE'},409);
-    return reply({ok:true,...result});
+    return reply(result);
   }catch(err){
     if(err instanceof ClubAuthError)return reply({ok:false,code:err.code},err.status);
     return reply({ok:false,code:'REWARD_PURCHASE_UNAVAILABLE'},503);

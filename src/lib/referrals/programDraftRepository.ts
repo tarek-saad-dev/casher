@@ -17,7 +17,7 @@ export async function listReferralDrafts(tenantId:string){
     )
     ORDER BY d.CreatedAtUtc DESC,d.ProgramId;
   `);
-  return {hasMore:result.recordset.length>100,rows:result.recordset.slice(0,100).map(r=>({
+  return {hasMore:result.recordset.length>100,rows:result.recordset.slice(0,100).map((r:{ProgramId:unknown;Version:unknown;Name:string;RulesJson:string;CreatedAtUtc:Date})=>({
     programId:String(r.ProgramId).toLowerCase(),version:Number(r.Version),name:String(r.Name),
     rules:parseDraftSave({programId:String(r.ProgramId).toLowerCase(),expectedVersion:1,name:r.Name,rules:JSON.parse(r.RulesJson)}).rules,
     createdAtUtc:r.CreatedAtUtc,

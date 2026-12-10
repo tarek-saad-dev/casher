@@ -104,7 +104,7 @@ export async function getTenantReferralPreview(input: {
         ) THEN 1 ELSE 0 END AS HasClaim
     `);
   const row = facts.recordset[0] as
-    | { ReferrerPaid: number; ReferredPaid: number; HasClaim: number }
+    | { ReferrerPaid: number | boolean; ReferredPaid: number | boolean; HasClaim: number | boolean }
     | undefined;
   // Never fail open if the database did not return the facts.
   if (!row || ![row.ReferrerPaid, row.ReferredPaid, row.HasClaim].every(x => x === 0 || x === 1 || x === false || x === true)) {

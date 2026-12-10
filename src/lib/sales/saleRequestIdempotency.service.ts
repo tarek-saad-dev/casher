@@ -1,6 +1,6 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
-import type { ConnectionPool, Transaction } from 'mssql';
+import type { ConnectionPool, Transaction, Request as SqlRequest } from 'mssql';
 import { sql } from '@/lib/db';
 
 export type SaleIdempotencyIntent = {
@@ -117,8 +117,15 @@ function verify(row: Row, input: SaleIdempotencyIntent): void {
   }
 }
 
+// Both pool and transaction are supported by the live-bound SQL driver.
+// Represent that union without changing the driver or owning connection.
+function requestForConnection(parent:ConnectionPool|Transaction):SqlRequest {
+  const Request=sql.Request as new (parent:ConnectionPool|Transaction)=>SqlRequest;
+  return new Request(parent);
+}
+
 async function schemaReady(executor: ConnectionPool | Transaction) {
-  const r = await new sql.Request(executor).query(`
+  const r = await requestForConnection(executor).query(`
     SELECT CASE WHEN OBJECT_ID(N'dbo.TblPosSaleRequest', N'U') IS NOT NULL
       AND COL_LENGTH(N'dbo.TblPosSaleRequest', N'RequestID') IS NOT NULL
       AND COL_LENGTH(N'dbo.TblPosSaleRequest', N'PayloadHash') IS NOT NULL
@@ -136,7 +143,7 @@ async function confirmedInvoice(
   intent: SaleIdempotencyIntent,
   invID: number,
 ): Promise<SaleReplay> {
-  const q = new sql.Request(executor)
+  const q = requestForConnection(executor)
     .input('tenantId', sql.UniqueIdentifier, intent.tenantId)
     .input('branchId', sql.Int, intent.branchId)
     .input('invId', sql.Int, invID);
@@ -144,7 +151,7 @@ async function confirmedInvoice(
   if (zero !== undefined) q.input('discountMinor', sql.BigInt, zero);
   const voucher=intent.cutClubVoucher;
   if(voucher){
-    const ready=await new sql.Request(executor).query(`
+    const ready=await requestForConnection(executor).query(`
       SELECT CASE WHEN DB_NAME()=N'last132_agent' AND SUSER_SNAME()=N'drvo_agent'
       AND OBJECT_ID(N'dbo.CutClubVoucherInvoiceClaim',N'U') IS NOT NULL THEN 1 ELSE 0 END AS Ready
     `);
@@ -210,7 +217,7 @@ function request(executor: ConnectionPool | Transaction, intent: SaleIdempotency
   if (!HASH.test(intent.fingerprint)) {
     throw new SaleIdempotencyError('IDEMPOTENCY_KEY_INVALID', 'بصمة الفاتورة غير صالحة', 400);
   }
-  return new sql.Request(executor)
+  return requestForConnection(executor)
     .input('tenantId', sql.UniqueIdentifier, intent.tenantId)
     .input('requestId', sql.UniqueIdentifier, intent.requestId);
 }
