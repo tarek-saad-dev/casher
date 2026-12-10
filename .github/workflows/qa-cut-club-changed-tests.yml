@@ -1,0 +1,98 @@
+name: CUT CLUB QA changed-test coverage
+on:
+  push:
+    branches: ['qa/cut-club-unified-isolated-20261210']
+    paths:
+      - '.github/workflows/qa-cut-club-changed-tests.yml'
+permissions:
+  contents: read
+concurrency:
+  group: qa-cut-club-changed-tests
+  cancel-in-progress: false
+jobs:
+  changed-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      INCLUDE_DB_INTEGRATION_TESTS: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Refuse external database configuration
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          for file in .env .env.local .env.test .env.test.local .env.production .env.production.local; do
+            test ! -e "$file"
+          done
+          for name in DB_SERVER DB_PASSWORD CLOUD_DB_SERVER CLOUD_DB_PASSWORD LOCAL_DB_SERVER LOCAL_DB_PASSWORD DRVO_STAGING_DB_PASSWORD CUT_CLUB_EPHEMERAL_SQL CUT_CLUB_REWARD_EPHEMERAL_SQL DECEMBER_EPHEMERAL_SQL; do
+            test -z "${!name:-}"
+          done
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - run: npm ci --no-audit --no-fund
+      - name: Run all 52 changed suites absent from prior successful logs
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          tests=(
+            'src/app/api/admin/cut-club/referrals/programs/analytics/route.test.ts'
+            'src/app/api/admin/cut-club/referrals/programs/lifecycle/route.test.ts'
+            'src/app/api/admin/cut-club/referrals/programs/review/route.test.ts'
+            'src/app/api/admin/cut-club/referrals/programs/route.test.ts'
+            'src/app/api/admin/cut-club/referrals/route.test.ts'
+            'src/app/api/pos/referrals/dynamic-preview/route.test.ts'
+            'src/lib/__tests__/allocateInvID.test.ts'
+            'src/lib/__tests__/clientSaleRequestId.test.ts'
+            'src/lib/__tests__/cutClubSharedVoucherInput.test.tsx'
+            'src/lib/__tests__/cutClubStagingAtomicInvoice.test.ts'
+            'src/lib/__tests__/cutClubStagingRewardHistoryRoute.test.ts'
+            'src/lib/__tests__/cutClubStagingRewardIntentRoute.test.ts'
+            'src/lib/__tests__/cutClubStagingRewardPurchaseRoute.test.ts'
+            'src/lib/__tests__/cutClubStagingRewardSettlement.test.ts'
+            'src/lib/__tests__/cutClubStagingRewardVoucherRoute.test.ts'
+            'src/lib/__tests__/dynamicPosPreviewService.test.ts'
+            'src/lib/__tests__/posReferralPreview.test.ts'
+            'src/lib/__tests__/posReferralPreviewComponent.test.tsx'
+            'src/lib/__tests__/posReferralWalletUi.test.tsx'
+            'src/lib/__tests__/publicClientLoyaltyRedeem.test.ts'
+            'src/lib/__tests__/referralAdminDashboard.page.test.tsx'
+            'src/lib/__tests__/referralAdminDashboard.route.test.ts'
+            'src/lib/__tests__/referralAdminDashboard.service.test.ts'
+            'src/lib/__tests__/referralCatalogPriceGuard.test.ts'
+            'src/lib/__tests__/referralCheckoutPolicy.test.ts'
+            'src/lib/__tests__/referralCodeActivation.test.ts'
+            'src/lib/__tests__/referralInvoiceMutationGuard.test.ts'
+            'src/lib/__tests__/referralInvoiceRefund.test.ts'
+            'src/lib/__tests__/referralLifecyclePanel.test.tsx'
+            'src/lib/__tests__/referralPolicy.test.ts'
+            'src/lib/__tests__/referralPreviewPolicy.test.ts'
+            'src/lib/__tests__/referralPreviewService.test.ts'
+            'src/lib/__tests__/referralProgramAnalyticsContract.test.ts'
+            'src/lib/__tests__/referralProgramBudget.test.ts'
+            'src/lib/__tests__/referralProgramBuilder.test.tsx'
+            'src/lib/__tests__/referralProgramChallengeProgress.test.ts'
+            'src/lib/__tests__/referralProgramCreditPricing.test.ts'
+            'src/lib/__tests__/referralProgramDraftContract.test.ts'
+            'src/lib/__tests__/referralProgramLifecycle.test.ts'
+            'src/lib/__tests__/referralProgramReview.test.ts'
+            'src/lib/__tests__/referralProgramReviewContract.test.ts'
+            'src/lib/__tests__/referralProgramRules.test.ts'
+            'src/lib/__tests__/referralProgramSegments.test.ts'
+            'src/lib/__tests__/referralRewardPolicy.test.ts'
+            'src/lib/__tests__/referralRewardRedemption.test.ts'
+            'src/lib/__tests__/referralRewardWallet.test.ts'
+            'src/lib/__tests__/referralSaleTransaction.test.ts'
+            'src/lib/__tests__/saleRequestIdempotency.test.ts'
+            'src/lib/__tests__/sqlDeadlockRetry.test.ts'
+            'src/lib/referrals/permanentPosWiring.test.ts'
+            'src/lib/referrals/posReferralTransaction.test.ts'
+            'src/lib/referrals/referralFinancialWiring.test.ts'
+          )
+          test "${#tests[@]}" = 52
+          for file in "${tests[@]}"; do test -f "$file"; done
+          npx --no-install vitest run "${tests[@]}" --reporter=default
