@@ -1,4 +1,7 @@
 import 'server-only';
+import {hasUnsupportedDynamicQuote} from '@/lib/referrals/dynamicPosPreviewContract';
+import {disposableDynamicCheckoutEnabled,enrollDisposableDynamicAwardTransaction} from '@/lib/referrals/programWriterRollbackGuard';
+import {ReferralCheckoutError} from '@/lib/referrals/referralCheckoutPolicy';
 import {InvoiceAllocatorBusyError,retrySqlDeadlock} from '@/lib/sales/sqlDeadlockRetry';
 import { reserveSaleRequest, completeSaleRequest, type SaleIdempotencyIntent } from '@/lib/sales/saleRequestIdempotency.service';
 
@@ -47,6 +50,11 @@ async function createSaleAttempt(input: CreateSaleInput,markCommitStarted:()=>vo
     if (isPosSaleTreasuryPostingEnabled()) {
       const ports = await buildPosPortsForStaffUser(input.userID);
       postSaleCashMove = buildSaleCashMovePoster(ports.tenantId, ports.actor);
+    }
+    if(hasUnsupportedDynamicQuote(txInput)&&disposableDynamicCheckoutEnabled()){
+      if(!reservation||!txInput.referralCode||txInput.referralVoucherId!=null)
+        throw new ReferralCheckoutError('REFERRALS_DISABLED','العرض الديناميكي غير متاح',503);
+      await enrollDisposableDynamicAwardTransaction(transaction);
     }
     const { invID, invType, targetRecalcScopes } = await executeLegacySaleCreateTransaction(
       transaction,
