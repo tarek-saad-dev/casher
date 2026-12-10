@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {NextRequest,NextResponse} from 'next/server';
 const staff=vi.hoisted(()=>({userId:7,activeBranchId:1,tenantId:'413d433e-f36b-1410-8820-009ec495c7e1'}));
 const staffCookie=vi.hoisted(()=>({value:null as string|null}));
-const auth=vi.hoisted(()=>({allow:true,extracted:true,stockFails:false,shiftOpen:true,deleteFails:false,mutationAllowed:true}));
+const auth=vi.hoisted(()=>({allow:true,extracted:true,stockFails:false,shiftOpen:true,deleteFails:false,mutationAllowed:true,paid:false}));
 const treasuryPoster=vi.hoisted(()=>vi.fn(async()=>{throw Error('UNEXPECTED_TREASURY_POST_FOR_VOUCHER');}));
 const postCommit=vi.hoisted(()=>vi.fn());
 const treasuryRemover=vi.hoisted(()=>vi.fn(async(tx:sql.Transaction,input:{saleInvId:number;invType:'مبيعات'})=>{
@@ -63,7 +63,7 @@ vi.mock('@/platform/commercial/tenantAccessGate',async(importOriginal)=>({
   assertRouteAppEntitlement:async()=>{},
   assertTenantAppInstalled:async()=>{},
 }));
-vi.mock('@/apps/pos/internal/posSaleTreasuryFlag',()=>({isPosSaleTreasuryPostingEnabled:()=>true}));
+vi.mock('@/apps/pos/internal/posSaleTreasuryFlag',()=>({isPosSaleTreasuryPostingEnabled:()=>!auth.paid}));
 vi.mock('@/apps/pos/internal/salePostCommitEffects',()=>({runSalePostCommitEffects:postCommit}));
 vi.mock('@/apps/pos/public',async()=>({
   createSale:(await import('@/apps/pos/application/createSale')).createSale,
@@ -184,10 +184,18 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
   });
   afterAll(async()=>{await pool?.close();});
   beforeEach(async()=>{
-    auth.allow=true;auth.extracted=true;auth.stockFails=false;auth.shiftOpen=true;auth.deleteFails=false;auth.mutationAllowed=true;
+    auth.allow=true;auth.extracted=true;auth.stockFails=false;auth.shiftOpen=true;auth.deleteFails=false;auth.mutationAllowed=true;auth.paid=false;
     staffCookie.value=fixtureStaffToken();
     treasuryPoster.mockClear();postCommit.mockClear();treasuryRemover.mockClear();
     await pool.request().query(`
+      DELETE FROM dbo.ReferralProgramCreditRestoration;
+      DELETE FROM dbo.ReferralProgramCreditSpend;
+      DELETE FROM dbo.TblReferralDiscountVoucher;
+      DELETE FROM dbo.ReferralProgramAllocation;
+      DELETE FROM dbo.TblReferralVisitClaim;
+      DELETE FROM dbo.TblReferralCustomerCode;
+      DELETE FROM dbo.ReferralProgramLifecycleEvent;
+      DELETE FROM dbo.ReferralProgramDraftVersion;
       DELETE FROM dbo.TblSensitiveActionAuditLog;
       DELETE FROM dbo.TreasuryMovementRegistry;
       DELETE FROM dbo.TblLoyaltyPointLedger;
@@ -233,6 +241,85 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
     }
     expect(treasuryPoster).not.toHaveBeenCalled();
   });
+  it.each([true,false])('executes dynamic first-visit award through actual POST /api/sales (extracted=%s)',async(extracted)=>{
+    auth.extracted=extracted;auth.paid=true;
+    const {permanentReferralPreset}=await import('@/lib/referrals/programRules');
+    const {saveReferralDraft}=await import('@/lib/referrals/programDraftRepository');
+    const {changeProgramLifecycle}=await import('@/lib/referrals/programLifecycleRepository');
+    const {previewDisposableReferralProgram}=await import('@/lib/referrals/programSelectionFixtureRepository');
+    const {disposableReferralQuote}=await import('@/lib/referrals/programSaleFixtureTransaction');
+    const code='CUT-1123456789ABCDEF01234567';
+    const flags=['REFERRAL_EPHEMERAL_SQL','DECEMBER_EPHEMERAL_SQL','CUT_CLUB_EPHEMERAL_SQL',
+      'REFERRAL_DISPOSABLE_DYNAMIC_CHECKOUT'] as const;
+    const env={
+      ...Object.fromEntries(flags.map(k=>[k,'1'])),
+      CUT_CLUB_EPHEMERAL_HOST:'127.0.0.1',POS_REFERRAL_CHECKOUT_ENABLED:'true',
+      POS_REFERRAL_REVERSAL_ENABLED:'true',REFERRAL_PROGRAM_DRAFTS_ENABLED:'true',REFERRAL_PROGRAM_LIFECYCLE_ENABLED:'true',
+    };
+    const old=Object.fromEntries(Object.keys(env).map(k=>[k,process.env[k]]));
+    Object.assign(process.env,env);
+    try{
+      // Seed one fully paid historical visit for referrer only.
+      await pool.request().input('tenant',sql.UniqueIdentifier,tenant).input('code',sql.NVarChar(32),code).query(`
+        INSERT dbo.TblinvServHead(invID,invType,ClientID,BranchID,GrandTotal,Payment,PayDue,SubTotal,Dis,DisVal)
+         VALUES(4900,N'مبيعات',7,1,200,200,0,200,0,0);
+        INSERT dbo.TblinvServPayment(invID,invType,PayValue,PaymentMethodID) VALUES(4900,N'مبيعات',200,1);
+        INSERT dbo.TblReferralCustomerCode(TenantId,ReferrerClientID,Code,ActivatedAtUtc) VALUES(@tenant,7,@code,SYSUTCDATETIME());`);
+      const {tenantId,programId,version,enabled,...rules}=permanentReferralPreset(tenant);
+      const saved=await saveReferralDraft(tenant,7,{programId:null,expectedVersion:0,name:'Disposable dynamic POS award',
+        rules:{...rules,friendDiscountBps:4000,reward:{kind:'PER_REFERRAL',unit:'VOUCHER_BPS',amount:3000}}});
+      await changeProgramLifecycle(tenant,7,{programId:saved.programId,expectedRevision:0,programVersion:1,action:'APPROVE'});
+      const items=[{proId:39,empId:7,sPrice:200,qty:1,dis:0,disVal:0,bonus:0,notes:'fixture'}];
+      const tx=new sql.Transaction(pool);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+      let quote;
+      try{
+        const selected=await previewDisposableReferralProgram(tx,{tenantId:tenant,clientId:8,branchId:1,code,lines:items});
+        if(selected.kind!=='MATCH')throw Error('EXPECTED_DYNAMIC_POS_MATCH');
+        quote=disposableReferralQuote(selected);await tx.commit();
+      }catch(e){await tx.rollback().catch(()=>{});throw e;}
+      const body={requestId:'64dd372b-cc2f-46e9-9c6b-aee873199402',clientId:8,items,notes:'fixture',
+        referralCode:code,dynamicReferralQuote:quote,dis:0,disVal:0,grandTotal:120,payCash:120,payVisa:0,
+        paymentAllocations:[{paymentMethodId:1,amount:120}]};
+      const send=(p:Record<string,unknown>)=>salePost(new NextRequest('http://localhost/api/sales',{
+        method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(p)}));
+      const financial=async()=> (await pool.request().query(`
+        SELECT (SELECT COUNT(*) FROM dbo.TblinvServHead WHERE ClientID=8) Invoices,
+          (SELECT COUNT(*) FROM dbo.TblReferralVisitClaim WHERE ReferredClientID=8) Claims,
+          (SELECT COUNT(*) FROM dbo.ReferralProgramAllocation WHERE ReferrerClientID=7) Awards,
+          (SELECT COUNT(*) FROM dbo.TblReferralDiscountVoucher WHERE ReferrerClientID=7) Vouchers,
+          (SELECT COUNT(*) FROM dbo.TblPosSaleRequest) Requests,
+          (SELECT COUNT(*) FROM dbo.TblCashMove) CashRows,
+          (SELECT COUNT(*) FROM dbo.TblinvServPayment) PaymentRows`)).recordset[0];
+      const before=await financial();
+      expect(before).toEqual({Invoices:0,Claims:0,Awards:0,Vouchers:0,Requests:0,CashRows:0,PaymentRows:1});
+      delete process.env.REFERRAL_DISPOSABLE_DYNAMIC_CHECKOUT;
+      expect((await send(body)).status).toBe(503);
+      process.env.REFERRAL_DISPOSABLE_DYNAMIC_CHECKOUT='1';
+      const tampered=await send({...body,dynamicReferralQuote:{...quote,awardUnits:1}});
+      expect(tampered.status).toBe(409);expect((await tampered.json()).code).toBe('DYNAMIC_QUOTE_CHANGED');
+      expect((await send({...body,paymentAllocations:[{paymentMethodId:1,amount:119}]})).status).toBe(400);
+      expect(await financial()).toEqual(before);
+      auth.stockFails=true;
+      try{expect((await send(body)).status).toBe(500);}finally{auth.stockFails=false;}
+      expect(await financial()).toEqual(before);
+      const posted=await send(body);expect(posted.status).toBe(201);
+      const result=await posted.json();expect(result.invID).toBeGreaterThan(4900);
+      const replay=await send(body);expect(replay.status).toBe(200);
+      expect(await replay.json()).toMatchObject({invID:result.invID,replayed:true});
+      expect(await financial()).toEqual({Invoices:1,Claims:1,Awards:1,Vouchers:1,Requests:1,CashRows:1,PaymentRows:2});
+      const evidence=(await pool.request().input('invoice',sql.Int,result.invID).query(`
+        SELECT h.SubTotal,h.Dis,h.DisVal,h.GrandTotal,p.PayValue,a.RewardUnit,a.AwardUnits,v.DiscountPercent,v.Status
+        FROM dbo.TblinvServHead h JOIN dbo.TblinvServPayment p ON p.invID=h.invID AND p.invType=h.invType
+        JOIN dbo.ReferralProgramAllocation a ON a.InvoiceID=h.invID
+        JOIN dbo.TblReferralDiscountVoucher v ON v.TenantId=a.TenantId AND v.AllocationClaimID=a.ClaimID
+        WHERE h.invID=@invoice`)).recordset[0];
+      expect(evidence).toEqual({SubTotal:200,Dis:40,DisVal:80,GrandTotal:120,PayValue:120,
+        RewardUnit:'VOUCHER_BPS',AwardUnits:3000,DiscountPercent:30,Status:'ACTIVE'});
+      expect(treasuryPoster).not.toHaveBeenCalled();
+    }finally{
+      for(const [key,value] of Object.entries(old)){if(value===undefined)delete process.env[key];else process.env[key]=value;}
+    }
+  },30000);
   it('read-only readiness report runs against the actual disposable schema and never exposes voucher codes',async()=>{
     const report=readFileSync('docs/cut-club/sql/staging-readiness-report.sql','utf8');
     const before=await snapshot();
