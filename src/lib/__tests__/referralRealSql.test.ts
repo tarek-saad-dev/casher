@@ -582,7 +582,7 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
     INSERT dbo.TblClient(ClientID,TenantId,Mobile,Name) VALUES(240,@tenant,'01000000240',N'Segment owner'),(241,@tenant,'01000000241',N'Segment new');
     INSERT dbo.TblClientLoyalty(ClientLoyaltyID,ClientID,PointsBalance,TierID,TotalVisits) VALUES(1240,240,10,1,99);
     INSERT dbo.CutClubMemberAccount(TenantId,PhoneNormalized,LegacyClientID,LinkStatus,LinkApprovedBy,LinkApprovedAtUtc,LinkProofType)
-     VALUES(@tenant,'201000000240',240,'ACTIVE',1,SYSUTCDATETIME(),'MANUAL');
+     VALUES(@tenant,'201000000240',240,'ACTIVE',1,SYSUTCDATETIME(),'IN_PERSON_ID');
     INSERT dbo.TblinvServHead(invID,invType,ClientID,BranchID,SubTotal,DisVal,GrandTotal,PayDue,isActive,Payment,Dis)
      VALUES(8001,N'مبيعات',240,1,200,0,200,0,N'no',200,0),
      (8002,N'مبيعات',240,2,150,0,150,0,N'no',150,0),

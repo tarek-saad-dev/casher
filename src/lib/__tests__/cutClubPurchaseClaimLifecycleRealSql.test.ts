@@ -200,7 +200,16 @@ describe.skipIf(!enabled)('CUT CLUB purchase -> invoice -> cancellation -> reuse
     const baseline=await snapshot();
     await data(await catalogGet(request('',undefined,{authorization:'Bearer invalid'})),401);
     const catalog=await data(await catalogGet(request('')));
-    expect(catalog).toMatchObject({ok:true,balance:500,purchaseEnabled:true,items:[{id:15,priceCoins:200,purchaseAvailable:true}]});
+    expect(catalog).toMatchObject({ok:true,balance:500,purchaseEnabled:true,items:[{id:15,priceCoins:200,purchaseAvailable:true,serviceId:39,serviceMappingReady:true}]});
+    // The shared catalog must not offer a retail product as a redeemable service.
+    try{
+      await pool.request().query("UPDATE dbo.TblPro SET ProType=N'pro' WHERE ProID=39");
+      const retail=await data(await catalogGet(request('')));
+      expect(retail).toMatchObject({ok:true,balance:500,items:[{id:15,purchaseAvailable:false,serviceId:null,serviceMappingReady:false}]});
+      expect(await snapshot()).toEqual(baseline);
+    }finally{
+      await pool.request().query("UPDATE dbo.TblPro SET ProType=N'serv' WHERE ProID=39");
+    }
     expect(await data(await intentGet(request('/intent')))).toEqual({ok:true,intent:{status:'NONE'}});
     const prepared=await data(await intentPost(request('/intent',{action:'prepare',itemId:15,expectedCoins:200})));
     expect(prepared.intent.status).toBe('PENDING');
