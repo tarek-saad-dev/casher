@@ -485,6 +485,37 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    expect(await adminReport(saved.programId)).toMatchObject({grossClaims:1,reversedClaims:1,reversalRateBps:10000,
      groups:[{unit:'VOUCHER_BPS',voucherAllocations:1,grossRewardMinor:null,grossCoins:null}]});
  },30000);
+ it('keeps a dynamic 20% voucher out of the legacy wallet and checkout even when percentages match',async()=>{
+   const {tenantId,programId,version,enabled,...rules}=permanentReferralPreset(tenant);
+   const saved=await saveReferralDraft(tenant,1,{programId:null,expectedVersion:0,name:'Dynamic twenty percent isolation',rules:{...rules,
+     friendDiscountBps:3000,reward:{kind:'PER_REFERRAL',unit:'VOUCHER_BPS',amount:2000}}});
+   await changeProgramLifecycle(tenant,1,{programId:saved.programId,expectedRevision:0,programVersion:1,action:'APPROVE'});
+   const f=await pool!.request().input('tenant',mssql.UniqueIdentifier,tenant).query(`
+    INSERT dbo.TblClient(ClientID,TenantId,Mobile,Name) VALUES(280,@tenant,'01000000280',N'Dynamic twenty owner'),(281,@tenant,'01000000281',N'Dynamic twenty invitee');
+    INSERT dbo.TblReferralCustomerCode(TenantId,ReferrerClientID,Code,ActivatedAtUtc)
+      OUTPUT INSERTED.ReferralCodeID VALUES(@tenant,280,N'CUT-8123456789ABCDEF01234567','2026-12-01T10:00:00');`);
+   const code=Number(f.recordset[0].ReferralCodeID);
+   const issued=await atomic(async tx=>{
+     await new mssql.Request(tx).query(`
+      INSERT dbo.TblinvServHead(invID,invType,ClientID,BranchID,SubTotal,DisVal,GrandTotal,PayDue,isActive,Payment,Dis)
+       VALUES(7801,N'مبيعات',281,1,200,60,140,0,N'no',140,30);
+      INSERT dbo.TblinvServPayment(invID,invType,PayValue) VALUES(7801,N'مبيعات',140);`);
+     const claim=await new mssql.Request(tx).input('tenant',mssql.UniqueIdentifier,tenant).input('code',mssql.BigInt,code).query(`
+       INSERT dbo.TblReferralVisitClaim(TenantId,ReferralCodeID,ReferrerClientID,ReferredClientID,Status,FirstPaidInvID,FirstPaidInvType,AppliedAtUtc)
+       OUTPUT INSERTED.ClaimID VALUES(@tenant,@code,280,281,N'APPLIED',7801,N'مبيعات','2026-12-15T10:00:00');`);
+     return recordDisposableReferralAllocation(tx,{tenantId:tenant,programId:saved.programId,claimId:Number(claim.recordset[0].ClaimID),lines:[line]});
+   });
+   const voucherId=issued.voucherId!;
+   expect(issued).toMatchObject({unit:'VOUCHER_BPS',awardUnits:2000,replayed:false});
+   expect(await listTenantReferralRewardWallet({tenantId:tenant,clientId:280})).toEqual([]);
+   await expect(sale({id:7802,client:280,voucher:voucherId})).rejects.toMatchObject({code:'REFERRAL_VOUCHER_UNAVAILABLE'});
+   expect(await row('SELECT COUNT(*) n FROM dbo.TblinvServHead WHERE invID=7802')).toEqual({n:0});
+   expect(await atomic(tx=>readDisposableUnifiedRewards(tx,{tenantId:tenant,clientId:280}))).toMatchObject({
+     vouchers:[{voucherId,discountBps:2000,source:'PROGRAM',redemptionEnabled:false}]});
+   const unchanged=(await pool!.request().input('voucher',mssql.BigInt,voucherId).query('SELECT Status,UsedInvID FROM dbo.TblReferralDiscountVoucher WHERE VoucherID=@voucher')).recordset[0];
+   expect(unchanged).toEqual({Status:'ACTIVE',UsedInvID:null});
+   await changeProgramLifecycle(tenant,1,{programId:saved.programId,expectedRevision:1,programVersion:1,action:'PAUSE'});
+ },30000);
  it('posts cumulative coin deltas to the existing wallet exactly once, with transactional rollback',async()=>{
    const {tenantId,programId,version,enabled,...rules}=permanentReferralPreset(tenant);
    const saved=await saveReferralDraft(tenant,1,{programId:null,expectedVersion:0,name:'Coin reward fixture',rules:{...rules,
