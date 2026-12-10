@@ -5,6 +5,7 @@ on:
     branches: ['qa/cut-club-unified-isolated-20261210']
     paths:
       - '.github/workflows/cut-club-purchase-claim-lifecycle.yml'
+      - 'scripts/cut-club/ci/browser-reward-transport.cjs'
       - 'src/lib/cut-club/stagingRewardSqlPort.ts'
       - 'src/lib/cut-club/stagingInvoiceClaim.ts'
       - 'scripts/cut-club/ci/seed-*-financial-ephemeral.cjs'
@@ -72,3 +73,35 @@ jobs:
         run: node scripts/cut-club/ci/seed-purchase-claim-lifecycle.cjs
       - name: Test concurrent SQL transactions, rollback, replay, stage-only guards
         run: npx vitest run src/lib/__tests__/cutClubPurchaseClaimLifecycleRealSql.test.ts
+      - name: Checkout exact public website candidate (QA only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/qa/cut-club-unified-isolated-20261210'
+        uses: actions/checkout@v4
+        with:
+          repository: tarek-saad-dev/cut-salon-rtl-booking
+          ref: f8d3a17430c475e4a9211f5013cf696371f29409
+          path: website-qa
+          persist-credentials: false
+      - name: Browser to actual BFF and Casher HTTP on disposable SQL
+        if: github.event_name == 'push' && github.ref == 'refs/heads/qa/cut-club-unified-isolated-20261210'
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C website-qa rev-parse HEAD)" = f8d3a17430c475e4a9211f5013cf696371f29409
+          for dir in . website-qa; do
+            for file in .env .env.local .env.development .env.development.local .env.production .env.production.local; do
+              test ! -e "$dir/$file"
+            done
+          done
+          test -z "${LOCAL_DB_SERVER:-}"
+          test -z "${CLOUD_DB_SERVER:-}"
+          test -z "${DB_SERVER:-}"
+          test -z "${LOCAL_DB_PASSWORD:-}"
+          test -z "${DB_PASSWORD:-}"
+          test -z "${CLOUD_DB_PASSWORD:-}"
+          test -z "${DRVO_STAGING_DB_PASSWORD:-}"
+          site="$(mktemp -d "$RUNNER_TEMP/cut-club-site.XXXXXXXX")"
+          trap 'rm -rf -- "$site"' EXIT
+          mv website-qa "$site/site"
+          (cd "$site/site" && npm ci --no-audit --no-fund && npx --no-install playwright install --with-deps chromium)
+          node scripts/cut-club/ci/browser-reward-transport.cjs "$site/site"
