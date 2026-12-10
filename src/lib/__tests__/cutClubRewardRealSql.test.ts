@@ -100,7 +100,8 @@ describe.skipIf(!enabled)('Reward settlement — REAL disposable SQL concurrency
           CONSTRAINT CK_CI_RejectCommand CHECK(ItemId<>105));
         INSERT dbo.Tenant VALUES ('${tenant}'),('${foreign}');
         INSERT dbo.TblClient VALUES (101,'${tenant}'),(102,'${tenant}'),(103,'${tenant}'),(104,'${tenant}'),
-          (105,'${tenant}'),(106,'${tenant}'),(107,'${tenant}'),(108,'${foreign}');
+          (105,'${tenant}'),(106,'${tenant}'),(107,'${tenant}'),(108,'${foreign}'),
+          (109,'${tenant}'),(110,'${tenant}'),(111,'${foreign}');
         INSERT dbo.TblLoyaltyTier VALUES (1,1,1),(2,2,0);
         INSERT dbo.TblLoyaltyStoreCategory VALUES (1,NULL,1),(2,NULL,0);
         INSERT dbo.TblPro VALUES (1,'${tenant}',0),(2,'${foreign}',0),(3,'${tenant}',1);
@@ -116,7 +117,9 @@ describe.skipIf(!enabled)('Reward settlement — REAL disposable SQL concurrency
           (107,1,NULL,'FREE_SERVICE',3,NULL,200,1,0,1,30),
           (109,1,NULL,'FREE_SERVICE',1,2,200,1,0,1,30),
           (110,2,NULL,'FREE_SERVICE',1,NULL,200,1,0,1,30),
-          (111,1,NULL,'FREE_SERVICE',1,NULL,200,1,0,1,30);
+          (111,1,NULL,'FREE_SERVICE',1,NULL,200,1,0,1,30),
+          (112,1,NULL,'FREE_SERVICE',1,NULL,200,1,0,3,30),
+          (113,1,NULL,'FREE_SERVICE',2,NULL,200,1,0,1,30);
       `);
     } finally { await fixture.close(); }
     a = await connect('drvo_agent', agentPassword, database);
@@ -157,6 +160,25 @@ describe.skipIf(!enabled)('Reward settlement — REAL disposable SQL concurrency
     expect(await state(108,111)).toEqual({balance:500,redeemed:0,stock:1,ledger:0,vouchers:0,commands:0});
     expect(await buy(107,111,key())).toMatchObject({ok:true,replayed:false});
     expect(await state(107,111)).toEqual({balance:300,redeemed:200,stock:0,ledger:1,vouchers:1,commands:1});
+  });
+  it('scopes ledger keys to customer and tenant while preserving request-key case', async () => {
+    const k = 'SAME_REQUEST_KEY_NAMESPACE_01';
+    const first = await buy(109,112,k);
+    const second = await buy(110,112,k);
+    const third = await buy(111,113,k,b,foreign);
+    for (const result of [first,second,third]) expect(result).toMatchObject({ok:true,replayed:false});
+    expect(await buy(109,112,k,a,tenant.toUpperCase())).toEqual({...first,replayed:true});
+    expect(await buy(109,112,k.toLowerCase())).toMatchObject({ok:true,replayed:false});
+    expect(await state(109,112)).toEqual({balance:100,redeemed:400,stock:0,ledger:2,vouchers:2,commands:2});
+    expect(await state(110,112)).toEqual({balance:300,redeemed:200,stock:0,ledger:1,vouchers:1,commands:1});
+    expect(await state(111,113)).toEqual({balance:300,redeemed:200,stock:0,ledger:1,vouchers:1,commands:1});
+    const ledger = await a!.request().query(`
+      SELECT IdempotencyKey FROM dbo.TblLoyaltyPointLedger WHERE ClientID IN (109,110,111)
+    `);
+    const keys = ledger.recordset.map(r=>String(r.IdempotencyKey));
+    expect(keys).toHaveLength(4);
+    expect(new Set(keys).size).toBe(4);
+    expect(keys.every(k=>/^CLUB2-[a-f0-9]{64}$/.test(k))).toBe(true);
   });
   it('rolls back balance, lifetime totals, stock, ledger and voucher on final command failure', async () => {
     expect(await buy(105,105,key())).toEqual({ok:false,reason:'unavailable'});

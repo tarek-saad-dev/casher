@@ -1,9 +1,11 @@
 /**
  * CUT CLUB — SQL Server adapter for reward purchase settlement (ported from #320).
  * Never constructs a pool on import. Transaction, row locks and idempotency
- * live in SQL Server. Requires DRVO migration 027 (CutClubRewardCommand).
+ * live in SQL Server. Requires an approved CutClubRewardCommand schema;
+ * the obsolete migration number 027 is NOT reserved for this feature.
  * Store items with SalonID NULL are offered in every salon of the tenant.
  */
+import { createHash } from "node:crypto";
 import { sql } from "@/lib/db";
 import type { ConnectionPool } from "mssql";
 import type {
@@ -21,7 +23,7 @@ export function createSqlRewardPurchasePort(pool: ConnectionPool): RewardPurchas
         const tx: RewardPurchaseTransaction = {
           async lockMember(owner) {
             const r = await new sql.Request(transaction)
-              .input("lockName", sql.NVarChar(180), `CUTCLUB:SPEND:${owner.tenantId}:${owner.customerId}`)
+              .input("lockName", sql.NVarChar(180), `CUTCLUB:SPEND:${owner.tenantId.toLowerCase()}:${owner.customerId}`)
               .query(`
                 DECLARE @result INT;
                 EXEC @result = sp_getapplock
@@ -164,7 +166,13 @@ export function createSqlRewardPurchasePort(pool: ConnectionPool): RewardPurchas
               .input("amount", sql.Decimal(18, 2), -input.priceCoins)
               .input("beforeBalance", sql.Decimal(18, 2), input.before)
               .input("afterBalance", sql.Decimal(18, 2), input.after)
-              .input("idempotencyKey", sql.NVarChar(100), "CLUB2-" + input.idempotencyKey)
+              // The durable command key is tenant+customer scoped. Match that
+              // namespace in the legacy ledger's globally unique, potentially
+              // case-insensitive key. Preserve exact case of the request key.
+              .input("idempotencyKey", sql.NVarChar(100), "CLUB2-" +
+                createHash("sha256").update(JSON.stringify([
+                  owner.tenantId.toLowerCase(), owner.customerId, input.idempotencyKey,
+                ])).digest("hex"))
               .query(`
                 INSERT INTO dbo.TblLoyaltyPointLedger (
                   ClientID, ClientLoyaltyID, MovementType, PointsDelta,
