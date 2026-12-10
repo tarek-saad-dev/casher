@@ -1,5 +1,6 @@
 import {NextRequest,NextResponse} from 'next/server';
 import {getPool} from '@/lib/db';
+import {readRewardRequestJson} from '@/lib/cut-club/rewardRequestJson';
 import {secureBffKey,ClubAuthError} from '@/lib/cut-club/memberOtp';
 import {purchaseRewardWithVerifiedSession} from '@/lib/cut-club/stagingRewardSettlement';
 import {stageRewardPoolReady,createStageSqlRewardPurchasePort} from '@/lib/cut-club/stagingRewardSqlPort';
@@ -22,11 +23,9 @@ export async function POST(req:NextRequest){
   if(process.env.CUT_CLUB_STAGING_REWARD_PURCHASE_ENABLED!=='true'||
      process.env.CUT_CLUB_STAGING_REWARD_INTENT_ENABLED!=='true')
     return reply({ok:false,code:'REWARD_PURCHASE_NOT_RELEASED'},403);
-  const length=Number(req.headers.get('content-length')||'0');
-  if(!Number.isFinite(length)||length>1024)
-    return reply({ok:false,code:'INVALID_REQUEST'},400);
+  if(req.nextUrl.search)return reply({ok:false,code:'INVALID_REQUEST'},400);
   let data:unknown;
-  try{data=await req.json();}catch{return reply({ok:false,code:'INVALID_REQUEST'},400);}
+  try{data=await readRewardRequestJson(req);}catch{return reply({ok:false,code:'INVALID_REQUEST'},400);}
   if(!data||typeof data!=='object'||Array.isArray(data)||
      Object.keys(data).sort().join(',')!=='expectedCoins,idempotencyKey,itemId')
     return reply({ok:false,code:'INVALID_REQUEST'},400);
