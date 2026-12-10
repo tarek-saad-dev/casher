@@ -68,6 +68,44 @@ async function main() {
       names.every(name => columns.recordset.some(c=>c.tableName===table && c.columnName===name)))) {
       throw Error('MYSTERY_AUDIT_SCHEMA_INCOMPLETE');
     }
+    // Verify the INSERT contract from metadata only. No application statements are executed.
+    const insertMetadata = await pool.request().query(`
+      SELECT OBJECT_NAME(c.object_id) AS tableName,c.name AS columnName,
+        TYPE_NAME(c.user_type_id) AS typeName,c.max_length AS maxLength,
+        c.is_nullable AS nullable,c.is_identity AS identityColumn,
+        c.is_computed AS computedColumn,c.generated_always_type AS generatedAlways,
+        CASE WHEN c.default_object_id=0 THEN 0 ELSE 1 END AS hasDefault
+      FROM sys.columns c
+      WHERE c.object_id IN (OBJECT_ID(N'dbo.TblLoyaltyStoreItem',N'U'),
+        OBJECT_ID(N'dbo.TblMysteryBoxReward',N'U'))
+      ORDER BY tableName,columnName
+    `);
+    const insertColumns = {
+      TblLoyaltyStoreItem:['CategoryID','SalonID','Code','NameAr','NameEn','ItemType','PriceCoins',
+        'MinTierID','UnlimitedStock','IsActive','IsFeatured','SortOrder','CreatedAt','UpdatedAt'],
+      TblMysteryBoxReward:['BoxItemID','SalonID','RewardItemID','RewardType','RewardValue',
+        'ProbabilityWeight','NameAr','NameEn','IsActive','CreatedAt','UpdatedAt'],
+    };
+    const absent = [];
+    const mandatoryOmitted = [];
+    for (const [table,names] of Object.entries(insertColumns)) {
+      const rows = insertMetadata.recordset.filter(c => c.tableName===table);
+      for (const name of names) if (!rows.some(c => c.columnName===name)) absent.push(table+'.'+name);
+      for (const c of rows) {
+        if (!names.includes(c.columnName) && !c.nullable && !c.identityColumn &&
+            !c.computedColumn && !c.generatedAlways && !c.hasDefault &&
+            !['timestamp','rowversion'].includes(c.typeName)) mandatoryOmitted.push(table+'.'+c.columnName);
+      }
+    }
+    const nullableReferences = [['TblLoyaltyStoreItem','SalonID'],['TblLoyaltyStoreItem','MinTierID'],
+      ['TblMysteryBoxReward','SalonID'],['TblMysteryBoxReward','RewardItemID']];
+    const incompatibleNulls = nullableReferences.filter(([table,name]) =>
+      !insertMetadata.recordset.some(c => c.tableName===table && c.columnName===name && c.nullable))
+      .map(([table,name]) => table+'.'+name);
+    console.log('MYSTERY_INSERT_METADATA_CHECK',JSON.stringify({absent,mandatoryOmitted,incompatibleNulls}));
+    if(absent.length || mandatoryOmitted.length || incompatibleNulls.length) {
+      throw Error('MYSTERY_INSERT_METADATA_INCOMPATIBLE');
+    }
     const references = await pool.request().query(`
       SELECT OBJECT_NAME(fkc.parent_object_id) AS sourceTable,
         COL_NAME(fkc.parent_object_id,fkc.parent_column_id) AS sourceColumn,
