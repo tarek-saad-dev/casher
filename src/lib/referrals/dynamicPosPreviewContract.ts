@@ -22,3 +22,17 @@ export function parseDynamicPosPreview(raw:unknown){
 export function hasUnsupportedDynamicQuote(raw:unknown){
  return !!raw&&typeof raw==='object'&&Object.prototype.hasOwnProperty.call(raw,'dynamicReferralQuote');
 }
+
+/** Internal financial quote, derived from locked program facts, never trusted
+ * from the browser. The same exact equality check protects both fixture and
+ * rollback-only POS writer paths. It does not authorize ordinary checkout. */
+export type DynamicReferralFinancialQuote={programId:string;version:number;lifecycleRevision:number;friendDiscountBps:number;grandTotalMinor:number;unit:string;awardUnits:number;monthKey:string};
+const financialQuoteKeys=['programId','version','lifecycleRevision','friendDiscountBps','grandTotalMinor','unit','awardUnits','monthKey'] as const;
+export function matchesDynamicReferralFinancialQuote(authoritative:DynamicReferralFinancialQuote,expected:unknown):boolean{
+ if(!expected||typeof expected!=='object'||Array.isArray(expected))return false;
+ const value=expected as Record<string,unknown>;
+ const proto=Object.getPrototypeOf(value);
+ if(proto!==Object.prototype&&proto!==null)return false;
+ return Reflect.ownKeys(value).length===financialQuoteKeys.length&&financialQuoteKeys.every(k=>
+  Object.prototype.hasOwnProperty.call(value,k)&&value[k]===authoritative[k]);
+}
