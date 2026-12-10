@@ -42,15 +42,15 @@ async function run(){
       ALTER ROLE db_owner ADD MEMBER drvo_agent;
       CREATE TABLE dbo.Tenant(TenantId UNIQUEIDENTIFIER NOT NULL PRIMARY KEY,
         Code NVARCHAR(64) NOT NULL,Status NVARCHAR(16) NOT NULL);
-      CREATE TABLE dbo.TblClient(ClientID INT NOT NULL PRIMARY KEY,TenantId UNIQUEIDENTIFIER NOT NULL,Mobile NVARCHAR(32) NOT NULL DEFAULT '01000000000');
+      CREATE TABLE dbo.TblClient(ClientID INT NOT NULL PRIMARY KEY,TenantId UNIQUEIDENTIFIER NOT NULL,Mobile NVARCHAR(32) NOT NULL DEFAULT '01000000000',Name NVARCHAR(100) NULL);
       CREATE TABLE dbo.CutClubMemberAccount(AccountID UNIQUEIDENTIFIER NOT NULL PRIMARY KEY,TenantId UNIQUEIDENTIFIER NOT NULL,LegacyClientID INT NULL,PhoneNormalized NVARCHAR(20) NOT NULL,LinkStatus VARCHAR(24) NOT NULL,AccessStatus VARCHAR(16) NOT NULL);
       CREATE TABLE dbo.CutClubCustomerSession(TokenDigest CHAR(64) NOT NULL PRIMARY KEY,TenantId UNIQUEIDENTIFIER NOT NULL,AccountID UNIQUEIDENTIFIER NOT NULL,RevokedAtUtc DATETIME2 NULL,ExpiresAtUtc DATETIME2 NOT NULL);
       CREATE TABLE dbo.TblBranch(BranchID INT NOT NULL PRIMARY KEY,BranchName NVARCHAR(100) NOT NULL);
       CREATE TABLE dbo.TblPro(ProID INT NOT NULL PRIMARY KEY,TenantId UNIQUEIDENTIFIER NOT NULL,isDeleted BIT NOT NULL DEFAULT(0),SPrice1 DECIMAL(18,2) NOT NULL,ProType NVARCHAR(50) NOT NULL);
-      CREATE TABLE dbo.TblLoyaltyTier(TierID INT NOT NULL PRIMARY KEY,SortOrder INT NOT NULL,IsActive BIT NOT NULL);
+      CREATE TABLE dbo.TblLoyaltyTier(TierID INT NOT NULL PRIMARY KEY,SortOrder INT NOT NULL,IsActive BIT NOT NULL,TierNameAr NVARCHAR(100) NULL);
       CREATE TABLE dbo.TblClientLoyalty(
         ClientLoyaltyID INT NOT NULL PRIMARY KEY,ClientID INT NOT NULL,PointsBalance DECIMAL(18,2) NOT NULL,
-        TierID INT NOT NULL,IsActive BIT NOT NULL,UpdatedAt DATETIME NOT NULL DEFAULT GETDATE());
+        TierID INT NOT NULL,IsActive BIT NOT NULL,UpdatedAt DATETIME NOT NULL DEFAULT GETDATE(),TotalVisits INT NOT NULL DEFAULT 0);
       CREATE TABLE dbo.TblLoyaltyStoreItem(
         ItemID INT NOT NULL PRIMARY KEY,SalonID INT NULL,ServiceID INT NULL,ItemType NVARCHAR(50) NOT NULL,
         NameAr NVARCHAR(100) NULL,NameEn NVARCHAR(100) NULL,DescriptionAr NVARCHAR(350) NULL,SortOrder INT NOT NULL DEFAULT(1),
@@ -87,12 +87,12 @@ async function run(){
       INSERT dbo.CutClubCustomerSession VALUES('${sessionDigest}','413d433e-f36b-1410-8820-009ec495c7e1','11111111-1111-4111-8111-111111111111',NULL,DATEADD(MINUTE,10,SYSUTCDATETIME()));
       INSERT dbo.TblBranch VALUES(1,N'جليم – سابا باشا');
       INSERT dbo.TblPro(ProID,TenantId,isDeleted,SPrice1,ProType) VALUES(39,'413d433e-f36b-1410-8820-009ec495c7e1',0,200,N'serv');
-      INSERT dbo.TblLoyaltyTier VALUES(1,1,1);
+      INSERT dbo.TblLoyaltyTier(TierID,SortOrder,IsActive,TierNameAr) VALUES(1,1,1,N'عضو تجريبي');
       INSERT dbo.TblClientLoyalty(ClientLoyaltyID,ClientID,PointsBalance,TierID,IsActive)
         VALUES(100,7,500,1,1);
       INSERT dbo.TblLoyaltyStoreItem(ItemID,SalonID,ServiceID,ItemType,PriceCoins,
-        MinTierID,IsActive,UnlimitedStock,StockQuantity,ExpiresAfterDays)
-        VALUES(15,NULL,39,'FREE_SERVICE',200,1,1,0,1,30);
+        MinTierID,IsActive,UnlimitedStock,StockQuantity,ExpiresAfterDays,NameAr,NameEn)
+        VALUES(15,NULL,39,'FREE_SERVICE',200,1,1,0,1,30,N'ماسك وجه',N'Face Mask');
     `);
   }finally{await db.close();}
   const agent=await connect(config('drvo_agent',agentPass,'last132_agent'));
