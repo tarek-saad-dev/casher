@@ -38,6 +38,9 @@ jobs:
       - name: Install once
         working-directory: candidate
         run: npm ci --no-audit --no-fund
+      - name: Test unified reward SQL result contract offline
+        working-directory: candidate
+        run: node node_modules/vitest/vitest.mjs run src/lib/__tests__/programUnifiedRewardsRead.test.ts src/lib/__tests__/cutClubMemberDynamicRewards.test.ts
       - name: Compare exact TypeScript diagnostics (no DB or deployment)
         working-directory: candidate
         shell: bash
