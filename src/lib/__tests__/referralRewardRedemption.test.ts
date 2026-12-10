@@ -8,6 +8,7 @@ const mock = vi.hoisted(() => ({
   calls: [] as Array<{ query: string; params: Record<string, unknown> }>,
   results: [] as Array<{ recordset: Record<string, unknown>[]; rowsAffected?: number[] }>,
   failContaining: '' as string,
+  hasAllocation:0,
 }));
 vi.mock('@/lib/db', () => ({
   sql: {
@@ -21,7 +22,7 @@ vi.mock('@/lib/db', () => ({
       }
       async query(query: string) {
         if (query.includes("OBJECT_ID(N'dbo.TblReferralCustomerCode'")) {
-          return { recordset: [{ Ready: 1 }] };
+          return { recordset: [{ Ready: 1, HasAllocationClaim:mock.hasAllocation }] };
         }
         mock.calls.push({ query, params: { ...this.params } });
         if (mock.failContaining && query.includes(mock.failContaining)) {
@@ -47,7 +48,7 @@ const invoice = { invID: 7001, invType: 'مبيعات', expectedGrandTotal: 160 
 beforeEach(() => {
   process.env.POS_REFERRAL_CHECKOUT_ENABLED = 'true';
   process.env.POS_REFERRAL_REDEEM_ENABLED = 'true';
-  mock.calls = []; mock.results = []; mock.failContaining = '';
+  mock.calls = []; mock.results = []; mock.failContaining = ''; mock.hasAllocation=0;
 });
 afterEach(() => {
   delete process.env.POS_REFERRAL_CHECKOUT_ENABLED;
@@ -86,7 +87,7 @@ describe('transactional referral voucher redemption', () => {
       { recordset: [{ ReferralCodeID: 1, ActivatedAtUtc: new Date() }] },
     ];
     const prep = await prepareReferralSaleTransaction(tx, input);
-    expect(prep?.voucherReservation).toEqual({ voucherId: 300 });
+    expect(prep?.voucherReservation).toEqual({ voucherId: 300, legacyAllocationGuard:false });
     expect(mock.calls).toHaveLength(2);
     await finalizeReferralSaleTransaction(tx, prep, invoice);
     expect(mock.calls).toHaveLength(5);
@@ -99,6 +100,19 @@ describe('transactional referral voucher redemption', () => {
     expect(mock.calls.filter(c => c.query.includes("Status = N'USED'"))).toHaveLength(1);
   });
 
+  it('keeps the legacy provenance filter at both prepare and final update after migration 036',async()=>{
+    mock.hasAllocation=1;
+    mock.results=[
+      {recordset:[{ClientID:45}]},{recordset:[{VoucherID:300}]},
+      {recordset:[{GrandTotal:160,Dis:20,DisVal:40}]},{recordset:[],rowsAffected:[1]},
+      {recordset:[{ReferralCodeID:1,ActivatedAtUtc:new Date()}]},
+    ];
+    const prep=await prepareReferralSaleTransaction(tx,input);
+    expect(prep?.voucherReservation).toEqual({voucherId:300,legacyAllocationGuard:true});
+    await finalizeReferralSaleTransaction(tx,prep,invoice);
+    expect(mock.calls[1]?.query).toContain('v.AllocationClaimID IS NULL');
+    expect(mock.calls[3]?.query).toContain('AND AllocationClaimID IS NULL');
+  });
   it('does not consume a voucher if the invoice is only partially paid', async () => {
     mock.results = [{ recordset: [] }];
     const prep = { tenantId, clientId: 45, reservation: null,
