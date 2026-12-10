@@ -48,7 +48,7 @@ export function parseDisposableDynamicCheckoutResponse(raw:unknown):DynamicRefer
  const bounded=(v:unknown,min:number,max:number)=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=min&&v<=max;
  if(typeof q.programId!=='string'||! /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(q.programId)||
     !bounded(q.version,1,10000)||!bounded(q.lifecycleRevision,1,1000000)||!bounded(q.friendDiscountBps,0,9999)||
-    !bounded(q.grandTotalMinor,1,Number.MAX_SAFE_INTEGER)||q.unit!=='VOUCHER_BPS'||!bounded(q.awardUnits,1,9999)||
+    !bounded(q.grandTotalMinor,1,Number.MAX_SAFE_INTEGER)||!['VOUCHER_BPS','CREDIT_MINOR','COINS'].includes(String(q.unit))||!bounded(q.awardUnits,q.unit==='VOUCHER_BPS'?1:0,q.unit==='VOUCHER_BPS'?9999:1000000000)||
     typeof q.monthKey!=='string'||! /^\d{4}-(0[1-9]|1[0-2])$/.test(q.monthKey)||
     r.programId!==q.programId||r.version!==q.version||r.lifecycleRevision!==q.lifecycleRevision||
     r.friendDiscountBps!==q.friendDiscountBps||r.payableMinor!==q.grandTotalMinor||
