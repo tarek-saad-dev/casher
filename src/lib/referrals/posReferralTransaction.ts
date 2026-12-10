@@ -33,7 +33,7 @@ type PosPreparation=ReferralSalePreparation&{dynamicReservation?:RollbackWriterR
 /** Shared by both authoritative sale writers; no independent transaction. */
 export async function preparePosReferral(tx:Transaction,input:Input):Promise<PosPreparation|null>{
   const dynamic=hasUnsupportedDynamicQuote(input);
-  if(dynamic)await assertRollbackReferralWriterTransaction(tx);
+  if(dynamic)await assertRollbackReferralWriterTransaction(tx,input.referralCode!=null&&input.referralVoucherId==null);
   let dynamicPrep:PosPreparation|null=null;
   const discounted=dynamic||input.referralCode!=null||input.referralVoucherId!=null;
   if(discounted){
