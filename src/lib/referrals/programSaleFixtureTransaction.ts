@@ -2,6 +2,7 @@ import 'server-only';
 import type {Transaction} from 'mssql';
 import {sql} from '@/lib/db';
 import {DraftError} from './programDraftContract';
+import {matchesDynamicReferralFinancialQuote,type DynamicReferralFinancialQuote} from './dynamicPosPreviewContract';
 import {parseProgramId} from './programLifecycle';
 import {assertDisposableReferralTransaction} from './programAllocationFixtureGuard';
 import {previewDisposableReferralProgram} from './programSelectionFixtureRepository';
@@ -10,7 +11,7 @@ import {createSaleIdempotencyIntent,reserveSaleRequest,completeSaleRequest} from
 
 type Selection=Extract<Awaited<ReturnType<typeof previewDisposableReferralProgram>>,{kind:'MATCH'}>;
 type PreviewInput=Parameters<typeof previewDisposableReferralProgram>[1];
-type Quote={programId:string;version:number;lifecycleRevision:number;friendDiscountBps:number;grandTotalMinor:number;unit:string;awardUnits:number;monthKey:string};
+type Quote=DynamicReferralFinancialQuote;
 export function disposableReferralQuote(s:Selection):Quote{
  return {programId:s.programId,version:s.version,lifecycleRevision:s.lifecycleRevision,friendDiscountBps:s.friendDiscountBps,
   grandTotalMinor:Math.round(s.pricing.grandTotal*100),unit:s.reward.unit,awardUnits:s.reward.additionalAward,monthKey:s.reward.monthKey};
@@ -41,7 +42,7 @@ export async function executeDisposableDynamicReferralSale(tx:Transaction,input:
  if(selected.kind!=='MATCH')fail(selected.kind==='BLOCKED'?selected.reason??'DYNAMIC_PROGRAM_BLOCKED':'DYNAMIC_PROGRAM_UNAVAILABLE');
  if(selected.kind!=='MATCH')throw Error('UNREACHABLE');
  const quote=disposableReferralQuote(selected);
- if(!input.expected||Object.keys(quote).some(k=>quote[k as keyof Quote]!==input.expected[k as keyof Quote]))fail('DYNAMIC_QUOTE_CHANGED');
+ if(!matchesDynamicReferralFinancialQuote(quote,input.expected))fail('DYNAMIC_QUOTE_CHANGED');
  // A fresh quote is recomputed from locked database facts; expected is only
  // an equality guard and cannot authorize a discount or determine a winner.
  const claim=await new sql.Request(tx).input('tenant',sql.UniqueIdentifier,tenantId).input('client',sql.Int,input.clientId)
