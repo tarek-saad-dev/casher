@@ -1,22 +1,23 @@
 import 'server-only';
 import type {Transaction} from 'mssql';
-import {sql} from '@/lib/db';
+import {getPool,sql} from '@/lib/db';
 import {DraftError} from './programDraftContract';
 import {matchesDynamicReferralFinancialQuote} from './dynamicPosPreviewContract';
 import {parseProgramId} from './programLifecycle';
-import {assertRollbackReferralWriterTransaction} from './programWriterRollbackGuard';
+import {assertRollbackReferralWriterTransaction,isDisposableDynamicAwardTransaction,assertDisposableDynamicCheckoutTransaction} from './programWriterRollbackGuard';
 import {readReferralProgramSelection,type ReferralSelectionInput} from './programSelectionFixtureRepository';
 import {recordRollbackWriterReferralAllocation} from './programAllocationRepository';
 import {disposableReferralQuote} from './programSaleFixtureTransaction';
 export type RollbackWriterReservation={tenantId:string;clientId:number;branchId:number;claimId:number;lines:ReferralSelectionInput['lines'];quote:ReturnType<typeof disposableReferralQuote>};
 const fail=(code:string):never=>{throw new DraftError(code,409);};
 export async function prepareRollbackWriterReferral(tx:Transaction,input:ReferralSelectionInput,expected:unknown){
- await assertRollbackReferralWriterTransaction(tx);
+ await assertRollbackReferralWriterTransaction(tx,true);
  const tenantId=parseProgramId(input.tenantId);
  const selected=await readReferralProgramSelection(tx,{...input,tenantId});
  if(selected.kind!=='MATCH')throw new DraftError(selected.kind==='BLOCKED'?selected.reason??'DYNAMIC_PROGRAM_BLOCKED':'DYNAMIC_PROGRAM_UNAVAILABLE',409);
  const quote=disposableReferralQuote(selected);
  if(!matchesDynamicReferralFinancialQuote(quote,expected))fail('DYNAMIC_QUOTE_CHANGED');
+ if(isDisposableDynamicAwardTransaction(tx)&&quote.unit!=='VOUCHER_BPS')fail('ALLOCATION_UNSUPPORTED_SCOPE');
  if(!['VOUCHER_BPS','CREDIT_MINOR','COINS'].includes(quote.unit))fail('ALLOCATION_UNSUPPORTED_SCOPE');
  const r=await new sql.Request(tx).input('tenant',sql.UniqueIdentifier,tenantId).input('client',sql.Int,input.clientId)
   .input('code',sql.NVarChar(32),input.code.trim().toUpperCase()).query(`
@@ -33,7 +34,8 @@ export async function prepareRollbackWriterReferral(tx:Transaction,input:Referra
  return {reservation,pricing:selected.pricing};
 }
 export async function finalizeRollbackWriterReferral(tx:Transaction,r:RollbackWriterReservation,invoice:{invID:number;invType:string;expectedGrandTotal:number}){
- await assertRollbackReferralWriterTransaction(tx);
+ await assertRollbackReferralWriterTransaction(tx,true);
+ if(isDisposableDynamicAwardTransaction(tx)&&r.quote.unit!=='VOUCHER_BPS')fail('ALLOCATION_UNSUPPORTED_SCOPE');
  if(invoice.invType!=='مبيعات'||Math.round(invoice.expectedGrandTotal*100)!==r.quote.grandTotalMinor)fail('DYNAMIC_QUOTE_CHANGED');
  const updated=await new sql.Request(tx).input('tenant',sql.UniqueIdentifier,r.tenantId).input('claim',sql.BigInt,r.claimId)
   .input('invoice',sql.Int,invoice.invID).query(`
@@ -43,4 +45,21 @@ export async function finalizeRollbackWriterReferral(tx:Transaction,r:RollbackWr
  await recordRollbackWriterReferralAllocation(tx,{tenantId:r.tenantId,programId:r.quote.programId,claimId:r.claimId,lines:r.lines,
   binding:{version:r.quote.version,lifecycleRevision:r.quote.lifecycleRevision,branchId:r.branchId,invoiceId:invoice.invID,inviteeId:r.clientId,
    unit:r.quote.unit,awardUnits:r.quote.awardUnits,monthKey:r.quote.monthKey}});
+}
+
+/** Read the real campaign before computing payments. Both writers re-evaluate
+ * under the sale transaction before persisting anything. CI fixture only. */
+export async function readDisposableDynamicCheckoutPricing(input:ReferralSelectionInput,expected:unknown){
+ const tx=new sql.Transaction(await getPool());
+ await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+ try{
+  await assertDisposableDynamicCheckoutTransaction(tx);
+  const selected=await readReferralProgramSelection(tx,input);
+  if(selected.kind!=='MATCH')throw new DraftError(selected.kind==='BLOCKED'?selected.reason??'DYNAMIC_PROGRAM_BLOCKED':'DYNAMIC_PROGRAM_UNAVAILABLE',409);
+  const quote=disposableReferralQuote(selected);
+  if(quote.unit!=='VOUCHER_BPS')fail('ALLOCATION_UNSUPPORTED_SCOPE');
+  if(!matchesDynamicReferralFinancialQuote(quote,expected))fail('DYNAMIC_QUOTE_CHANGED');
+  await tx.commit();
+  return selected.pricing;
+ }catch(e){await tx.rollback().catch(()=>null);throw e;}
 }
