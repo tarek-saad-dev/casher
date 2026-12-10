@@ -21,11 +21,14 @@ export async function listTenantReferralRewardWallet(input: {
   const ready = await db.request().query(`
     SELECT CASE WHEN OBJECT_ID(N'dbo.TblReferralDiscountVoucher', N'U') IS NOT NULL
       AND OBJECT_ID(N'dbo.TblReferralVisitClaim', N'U') IS NOT NULL
-      THEN 1 ELSE 0 END AS Ready;
+      THEN 1 ELSE 0 END AS Ready,
+      CASE WHEN COL_LENGTH(N'dbo.TblReferralDiscountVoucher', N'AllocationClaimID') IS NULL THEN 0 ELSE 1 END AS HasAllocationClaim;
   `);
   if (Number(ready.recordset[0]?.Ready) !== 1) {
     throw new ReferralCheckoutError('REFERRAL_SCHEMA_UNAVAILABLE', 'محفظة المكافآت غير متاحة', 503);
   }
+  const hasAllocation=Number(ready.recordset[0]?.HasAllocationClaim);
+  if(hasAllocation!==0&&hasAllocation!==1)throw new ReferralCheckoutError('REFERRAL_SCHEMA_UNAVAILABLE','بيانات المكافأة غير مكتملة',503);
   const owned = await db.request()
     .input('tenantId', sql.UniqueIdentifier, input.tenantId)
     .input('clientId', sql.Int, input.clientId)
@@ -48,7 +51,8 @@ export async function listTenantReferralRewardWallet(input: {
         ON c.TenantId = v.TenantId AND c.ClaimID = v.ClaimID
           AND c.ReferrerClientID = v.ReferrerClientID
       WHERE v.TenantId = @tenantId AND v.ReferrerClientID = @clientId
-        AND v.DiscountPercent = 20 -- legacy POS only; variable rates require a new client contract
+        AND v.DiscountPercent = 20
+        ${hasAllocation===1?'AND v.AllocationClaimID IS NULL':''} -- legacy vouchers only
         AND v.Status = N'ACTIVE' AND v.UsedInvID IS NULL
         AND (v.ExpiresAtUtc IS NULL OR v.ExpiresAtUtc > SYSUTCDATETIME())
         AND c.Status IN (N'APPLIED', N'REVERSED')
