@@ -27,7 +27,7 @@ export async function GET() {
         SELECT PaymentID, PaymentMethod
         FROM [dbo].[TblPaymentMethods]
         WHERE TenantId = @tenantId AND PaymentID <> @clearingId
-          AND PaymentMethod <> N'بدون تحصيل - عرض ديسمبر'
+          AND PaymentMethod NOT IN (N'بدون تحصيل - عرض ديسمبر',N'بدون تحصيل - CUT CLUB')
         ORDER BY PaymentID
       `);
     const rows = result.recordset.map((r: { PaymentID: number; PaymentMethod: string }) => ({

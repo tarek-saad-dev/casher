@@ -10,6 +10,7 @@ export type SaleIdempotencyIntent = {
   branchId: number;
   fingerprint: string;
   zeroDecemberDiscountMinor?: number;
+  cutClubVoucher?: {code:string;clientId:number;serviceId:number;originalPrice:number};
 };
 
 export class SaleIdempotencyError extends Error {
@@ -68,7 +69,23 @@ export function createSaleIdempotencyIntent(input: {
   const december = originalPayload.decemberExam as {expectedDiscountMinor?:unknown}|null|undefined;
   const discount = december?.expectedDiscountMinor;
   const zeroDecember = originalPayload.grandTotal === 0 && typeof discount === 'number' && Number.isSafeInteger(discount) && discount > 0;
+  const rawVoucher=originalPayload.cutClubVoucherCode;
+  let cutClubVoucher:SaleIdempotencyIntent['cutClubVoucher'];
+  if(rawVoucher!=null&&rawVoucher!==''){
+    const code=typeof rawVoucher==='string'?rawVoucher.trim().toUpperCase():'';
+    const items=originalPayload.items;
+    const line=Array.isArray(items)&&items.length===1?items[0]:null;
+    const clientId=originalPayload.clientId;
+    if(!/^[A-Z0-9-]{6,100}$/.test(code)||typeof clientId!=='number'||
+      !Number.isSafeInteger(clientId)||clientId<=0||clientId>2147483647||
+      !line||!Number.isSafeInteger(line.proId)||line.proId<=0||line.proId>2147483647||
+      line.qty!==1||typeof line.sPrice!=='number'||!Number.isFinite(line.sPrice)||line.sPrice<=0||
+      originalPayload.decemberExam!==undefined||originalPayload.referralCode!=null||originalPayload.referralVoucherId!=null)
+      throw new SaleIdempotencyError('IDEMPOTENCY_KEY_INVALID','راجع العميل والخدمة وكود قسيمة CUT CLUB',400);
+    cutClubVoucher={code,clientId,serviceId:line.proId,originalPrice:line.sPrice};
+  }
   return {
+    ...(cutClubVoucher?{cutClubVoucher}:{}),
     ...(zeroDecember ? {zeroDecemberDiscountMinor: discount} : {}),
     tenantId: input.tenantId, userId: input.userId,
     branchId: input.branchId, requestId: input.rawRequestId.toLowerCase(),
@@ -125,7 +142,43 @@ async function confirmedInvoice(
     .input('invId', sql.Int, invID);
   const zero = intent.zeroDecemberDiscountMinor;
   if (zero !== undefined) q.input('discountMinor', sql.BigInt, zero);
-  const paidCondition = zero === undefined ? `h.GrandTotal > 0 AND h.Payment >= h.GrandTotal` : `
+  const voucher=intent.cutClubVoucher;
+  if(voucher){
+    const ready=await new sql.Request(executor).query(`
+      SELECT CASE WHEN DB_NAME()=N'last132_agent' AND SUSER_SNAME()=N'drvo_agent'
+      AND OBJECT_ID(N'dbo.CutClubVoucherInvoiceClaim',N'U') IS NOT NULL THEN 1 ELSE 0 END AS Ready
+    `);
+    if(Number(ready.recordset[0]?.Ready)!==1)
+      throw new SaleIdempotencyError('IDEMPOTENCY_SCHEMA_UNAVAILABLE','سجل قسائم CUT CLUB غير جاهز',503);
+    q.input('voucherCode',sql.NVarChar(100),voucher.code)
+      .input('clientId',sql.Int,voucher.clientId).input('serviceId',sql.Int,voucher.serviceId)
+      .input('originalPrice',sql.Decimal(18,2),voucher.originalPrice);
+  }
+  const paidCondition = voucher ? `
+    h.ClientID=@clientId AND h.GrandTotal=0 AND h.Payment=0 AND h.PayDue=0
+    AND h.PayCash=0 AND h.PayVisa=0
+    AND EXISTS(SELECT 1 FROM dbo.TblPaymentMethods pm
+      WHERE pm.PaymentID=h.PaymentMethodID AND pm.TenantId=@tenantId
+      AND pm.PaymentMethod=N'بدون تحصيل - CUT CLUB')
+    AND (SELECT COUNT(*) FROM dbo.CutClubVoucherInvoiceClaim a
+      WHERE a.InvID=h.invID)=1
+    AND EXISTS(SELECT 1 FROM dbo.CutClubVoucherInvoiceClaim a
+      JOIN dbo.TblClientInventory v ON v.InventoryID=a.InventoryID AND v.ClientID=a.ClientID
+      JOIN dbo.TblClient c ON c.ClientID=a.ClientID AND c.TenantId=a.TenantId
+      WHERE a.TenantId=@tenantId AND a.BranchID=@branchId AND a.InvID=h.invID
+      AND a.ClientID=@clientId AND a.ServiceID=@serviceId AND a.Status=N'APPLIED'
+      AND v.VoucherCode=@voucherCode AND v.Status=N'USED' AND v.UsedInvID=h.invID AND v.Quantity=1)
+    AND (SELECT COUNT(*) FROM dbo.TblinvServDetail d WHERE d.invID=h.invID AND d.invType=h.invType)=1
+    AND EXISTS(SELECT 1 FROM dbo.TblinvServDetail d WHERE d.invID=h.invID AND d.invType=h.invType
+      AND d.ProID=@serviceId AND d.Qty=1 AND d.SPrice=@originalPrice AND d.SPriceAfterDis=0)
+    AND NOT EXISTS(SELECT 1 FROM dbo.TblinvServPayment p WHERE p.invID=h.invID AND p.invType=h.invType)
+    AND NOT EXISTS(SELECT 1 FROM dbo.TblCashMove m WHERE m.invID=h.invID AND m.invType=h.invType)
+    AND NOT EXISTS(SELECT 1 FROM dbo.TreasuryMovementRegistry t
+      WHERE t.IdempotencyKey=CONCAT(N'pos-sale:مبيعات:',h.invID)
+        OR t.OriginalIdempotencyKey=CONCAT(N'pos-sale:مبيعات:',h.invID)
+        OR t.SourceRef=CONCAT(N'pos-sale:',h.invID))
+    AND NOT EXISTS(SELECT 1 FROM dbo.TblLoyaltyPointLedger l WHERE l.SourceInvID=h.invID)`
+    : zero === undefined ? `h.GrandTotal > 0 AND h.Payment >= h.GrandTotal` : `
     h.GrandTotal=0 AND h.Payment=0 AND h.Dis=100 AND h.DisVal=@discountMinor/100.0
     AND EXISTS(SELECT 1 FROM dbo.CutOfferRedemption d JOIN dbo.CutOfferCampaign c
       ON c.TenantId=d.TenantId AND c.CampaignId=d.CampaignId
@@ -235,6 +288,9 @@ export async function completeSaleRequest(
     throw new SaleIdempotencyError('IDEMPOTENCY_INCONSISTENT',
       'الفاتورة لم تكتمل فلا يمكن اعتماد طلبها', 409);
   }
+  // Confirm persisted entitlement before marking the zero-sale request committed.
+  if(reservation.intent.cutClubVoucher)
+    await confirmedInvoice(tx,reservation.intent,invoice.invID);
   const r = await request(tx, reservation.intent)
     .input('fingerprint', sql.VarChar(64), reservation.intent.fingerprint)
     .input('invId', sql.Int, invoice.invID)

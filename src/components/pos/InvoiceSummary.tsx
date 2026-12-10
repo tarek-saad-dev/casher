@@ -8,6 +8,7 @@ import type { SaleTotals } from '@/lib/types';
 interface InvoiceSummaryProps {
   totals: SaleTotals;
   discountLocked?: boolean;
+  discountLockKind?: 'december'|'referral'|'cutClub';
   discountPercent: number;
   discountValue: number;
   onDiscountPercentChange: (v: number) => void;
@@ -18,6 +19,7 @@ export default function InvoiceSummary({
   totals,
   discountPercent,
   discountLocked = false,
+  discountLockKind='december',
   discountValue,
   onDiscountPercentChange,
   onDiscountValueChange,
@@ -46,7 +48,7 @@ export default function InvoiceSummary({
         )}
 
         {/* Header / invoice discount controls */}
-        {discountLocked&&<p className="text-xs font-medium">خصم ديسمبر معتمد من السيرفر — ألغِه من العرض لتعديله.</p>}
+        {discountLocked&&<p className="text-xs font-medium">{discountLockKind==='cutClub'?'ألغِ قسيمة CUT CLUB لتعديل خصم الفاتورة.':discountLockKind==='referral'?'ألغِ خصم الإحالة لتعديل خصم الفاتورة.':'خصم ديسمبر معتمد من السيرفر — ألغِه من العرض لتعديله.'}</p>}
         <div className="flex items-center gap-2">
           <span className="text-muted-foreground text-xs shrink-0">خصم فاتورة %</span>
           <Input
@@ -93,8 +95,8 @@ export default function InvoiceSummary({
           <span className="num text-xl text-foreground">{totals.grandTotal.toFixed(2)} <span className="text-sm font-semibold text-muted-foreground">ج.م</span></span>
         </div>
 
-        {discountLocked&&<p className="text-xs text-muted-foreground">عمولة خدمات عرض ديسمبر: صفر</p>}
-        {!discountLocked && totals.totalBonus > 0 && (
+        {discountLocked&&discountLockKind==='december'&&<p className="text-xs text-muted-foreground">عمولة خدمات عرض ديسمبر: صفر</p>}
+        {(!discountLocked||discountLockKind==='cutClub') && totals.totalBonus > 0 && (
           <div className="flex justify-between text-xs text-muted-foreground">
             <span>إجمالي البونص</span>
             <span>{totals.totalBonus.toFixed(2)}</span>
