@@ -31,7 +31,7 @@ export type ReferralSalePreparation = {
   tenantId: string;
   clientId: number | null;
   reservation: ReferralReservation | null;
-  voucherReservation?: { voucherId: number } | null;
+  voucherReservation?: { voucherId: number; legacyAllocationGuard?: boolean } | null;
 };
 
 const FULLY_PAID = `
@@ -75,7 +75,8 @@ export async function prepareReferralSaleTransaction(
       OBJECT_ID(N'dbo.TblReferralCustomerCode', N'U') IS NOT NULL
       AND OBJECT_ID(N'dbo.TblReferralVisitClaim', N'U') IS NOT NULL
       AND OBJECT_ID(N'dbo.TblReferralDiscountVoucher', N'U') IS NOT NULL
-    THEN 1 ELSE 0 END AS Ready;
+    THEN 1 ELSE 0 END AS Ready,
+      CASE WHEN COL_LENGTH(N'dbo.TblReferralDiscountVoucher', N'AllocationClaimID') IS NULL THEN 0 ELSE 1 END AS HasAllocationClaim;
   `);
   if (Number(readiness.recordset[0]?.Ready) !== 1) {
     throw new ReferralCheckoutError('REFERRAL_SCHEMA_UNAVAILABLE', 'خدمة الإحالات غير جاهزة', 503);
@@ -104,6 +105,8 @@ export async function prepareReferralSaleTransaction(
     }
     // Same transaction as eventual invoice payment. This lock protects against
     // concurrent cashiers or repeated voucher redemption requests.
+    const hasAllocation=Number(readiness.recordset[0]?.HasAllocationClaim);
+    if(hasAllocation!==0&&hasAllocation!==1)throw new ReferralCheckoutError('REFERRAL_SCHEMA_UNAVAILABLE','بيانات المكافأة غير مكتملة',503);
     const voucher = await new sql.Request(tx)
       .input('tenantId', sql.UniqueIdentifier, tenantId)
       .input('clientId', sql.Int, clientId)
@@ -116,6 +119,7 @@ export async function prepareReferralSaleTransaction(
           AND c.ReferrerClientID = v.ReferrerClientID
         WHERE v.TenantId = @tenantId AND v.ReferrerClientID = @clientId
           AND v.VoucherID = @voucherId AND v.DiscountPercent = 20
+          ${hasAllocation===1?'AND v.AllocationClaimID IS NULL':''}
           AND v.Status = N'ACTIVE' AND v.UsedInvID IS NULL
           AND (v.ExpiresAtUtc IS NULL OR v.ExpiresAtUtc > SYSUTCDATETIME())
           AND c.Status IN (N'APPLIED', N'REVERSED')
@@ -126,7 +130,7 @@ export async function prepareReferralSaleTransaction(
     }
     await assertReferralCheckoutCatalogPrices(tx, tenantId, input.items ?? []);
     return { tenantId, clientId, reservation: null,
-      voucherReservation: { voucherId: input.referralVoucherId } };
+      voucherReservation: { voucherId: input.referralVoucherId, legacyAllocationGuard:hasAllocation===1 } };
   }
 
   if (!input.referralCode) {
@@ -304,6 +308,7 @@ export async function finalizeReferralSaleTransaction(
             UsedInvID = @invId, UsedInvType = N'مبيعات'
         WHERE TenantId = @tenantId AND ReferrerClientID = @clientId
           AND VoucherID = @voucherId AND Status = N'ACTIVE'
+          ${prep.voucherReservation.legacyAllocationGuard?'AND AllocationClaimID IS NULL':''}
           AND UsedInvID IS NULL
           AND (ExpiresAtUtc IS NULL OR ExpiresAtUtc > SYSUTCDATETIME())
           AND EXISTS (
