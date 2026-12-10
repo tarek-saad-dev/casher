@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Gift, Loader2, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import {parseUnifiedPosWallet,parseCreditInputMinor,type UnifiedPosWallet,type UnifiedPosVoucher} from '@/lib/referrals/posUnifiedWallet';
 import { Button } from '@/components/ui/button';
 
 export type PosRewardWalletItem = {
@@ -44,28 +45,34 @@ function validateWalletResponse(data: unknown, clientId: number): PosRewardWalle
  * ownership/status/payment before the sale transaction marks anything USED.
  */
 export default function PosReferralRewardWallet({
-  clientId, appliedVoucherId, canApply, onApply, onRemove,
+  clientId, appliedVoucherId, canApply, onApply, onRemove, unified,
 }: {
   clientId: number;
   appliedVoucherId?: number | null;
   canApply: boolean;
   onApply: (voucherId: number, clientId: number) => void;
   onRemove: () => void;
+  unified?:{subtotalMinor:number;onVoucher:(voucher:UnifiedPosVoucher,clientId:number)=>void;onCredit:(minor:number,clientId:number)=>void};
 }) {
   const [wallet, setWallet] = useState<WalletState>({ loading: true, error: null, items: [] });
 
+  const [snapshot,setSnapshot]=useState<UnifiedPosWallet|null>(null);
+  const [credit,setCredit]=useState('');
+  const unifiedMode=!!unified;
   useEffect(() => {
-    const controller = new AbortController();
+    const controller = new AbortController();setSnapshot(null);setCredit('');
     setWallet({ loading: true, error: null, items: [] });
     (async () => {
       try {
         const response = await fetch(
-          `/api/pos/referrals/wallet?clientId=${encodeURIComponent(String(clientId))}`,
+          `/api/pos/referrals/wallet?clientId=${encodeURIComponent(String(clientId))}${unifiedMode?'&mode=unified':''}`,
           { method: 'GET', credentials: 'same-origin', cache: 'no-store', signal: controller.signal },
         );
         if (!response.ok) throw new Error('unavailable');
         const body = await response.json() as unknown;
-        const items = validateWalletResponse(body, clientId);
+        const snap=unifiedMode?parseUnifiedPosWallet(body,clientId):null;
+        const items = unifiedMode?[]:validateWalletResponse(body, clientId);
+        if(!controller.signal.aborted)setSnapshot(snap);
         if (!controller.signal.aborted) setWallet({ loading: false, error: null, items });
       } catch {
         if (!controller.signal.aborted) setWallet({
@@ -75,7 +82,8 @@ export default function PosReferralRewardWallet({
       }
     })();
     return () => controller.abort();
-  }, [clientId]);
+  }, [clientId,unifiedMode]);
+  const creditMinor=parseCreditInputMinor(credit);
 
   return (
     <section data-testid="pos-referral-reward-wallet"
@@ -84,7 +92,7 @@ export default function PosReferralRewardWallet({
       <div className="flex items-center gap-2">
         <Gift className="h-4 w-4 text-muted-foreground" />
         <h3 className="text-sm font-semibold">مكافآت إحالات العميل</h3>
-        <span className="text-[10px] rounded bg-muted px-2 py-0.5 text-muted-foreground">20%</span>
+        <span className="text-[10px] rounded bg-muted px-2 py-0.5 text-muted-foreground">{unifiedMode?'المحفظة الموحدة':'20%'}</span>
       </div>
 
       {wallet.loading && (
@@ -97,12 +105,27 @@ export default function PosReferralRewardWallet({
           <AlertTriangle className="h-4 w-4" /> {wallet.error}
         </p>
       )}
-      {!wallet.loading && !wallet.error && wallet.items.length === 0 && !appliedVoucherId && (
+      {!unifiedMode && !wallet.loading && !wallet.error && wallet.items.length === 0 && !appliedVoucherId && (
         <p className="text-xs text-muted-foreground" data-testid="wallet-empty">
           مفيش مكافآت 20% متاحة للعميل حاليًا.
         </p>
       )}
-      {appliedVoucherId ? (
+      {unified&&snapshot&&!wallet.loading&&!wallet.error&&<div className="space-y-3" data-testid="unified-rewards">
+        <p className="text-sm">نقاط CUT CLUB: <strong>{snapshot.coins===null?'غير متاحة':snapshot.coins+' CC'}</strong></p>
+        <p className="text-xs text-muted-foreground">النقاط تُستخدم في متجر مكافآت CUT CLUB، وليست رصيدًا نقديًا.</p>
+        <p className="text-sm">رصيد الإحالات: <strong>{(snapshot.promoCreditMinor/100).toFixed(2)} ج.م</strong></p>
+        {snapshot.creditCheckoutAvailable&&snapshot.promoCreditMinor>0&&<div className="flex gap-2">
+          <input aria-label="قيمة رصيد الإحالات" inputMode="decimal" value={credit} onChange={e=>setCredit(e.target.value)} className="min-w-0 flex-1 rounded border bg-background px-2 text-sm" placeholder="المبلغ بالجنيه" maxLength={10}/>
+          <Button type="button" variant="outline" disabled={!canApply||creditMinor===null||creditMinor>snapshot.promoCreditMinor||creditMinor>=unified.subtotalMinor}
+            onClick={()=>{if(canApply&&creditMinor!==null&&creditMinor<=snapshot.promoCreditMinor&&creditMinor<unified.subtotalMinor)unified.onCredit(creditMinor,clientId);}}>استخدام الرصيد</Button>
+        </div>}
+        {snapshot.vouchers.length===0&&<p className="text-xs text-muted-foreground">لا توجد قسائم إحالة متاحة.</p>}
+        {snapshot.vouchers.map(v=><div key={v.voucherId} className="flex items-center justify-between gap-2 rounded border p-2">
+          <span className="text-sm">قسيمة خصم {v.discountBps/100}%</span>
+          <Button type="button" size="sm" variant="outline" disabled={!canApply||!v.redemptionEnabled} onClick={()=>unified.onVoucher(v,clientId)}>تطبيق</Button>
+        </div>)}
+      </div>}
+      {!unifiedMode&&(appliedVoucherId ? (
         <div className="space-y-2">
           <p role="status" className="flex items-start gap-2 text-sm text-emerald-700 dark:text-emerald-300">
             <CheckCircle2 className="h-4 w-4 shrink-0" />
@@ -135,7 +158,7 @@ export default function PosReferralRewardWallet({
             </p>
           )}
         </div>
-      )}
+      ))}
       <p className="text-xs text-muted-foreground">
         فحص المحفظة لا يستهلك المكافأة؛ الصرف بيتم مرة واحدة بعد حفظ فاتورة مدفوعة.
       </p>
