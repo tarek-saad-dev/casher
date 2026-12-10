@@ -78,10 +78,13 @@ describe('disposable dynamic POS client admission',()=>{
   programId:quote.programId,version:1,lifecycleRevision:2,friendDiscountBps:4000,
   subtotalMinor:20000,discountMinor:8000,payableMinor:12000,quote};
  it('accepts exact admitted quote',()=>expect(parseDisposableDynamicCheckoutResponse(response)).toEqual(quote));
+ it.each(['COINS','CREDIT_MINOR'])('accepts server-admitted %s awards',unit=>{
+  const award={...quote,unit,awardUnits:250};expect(parseDisposableDynamicCheckoutResponse({...response,quote:award})).toEqual(award);
+ });
  it.each([
   {...response,checkoutAvailable:false},{...response,disposableCheckout:false},
   {...response,kind:'BLOCKED'},{...response,payableMinor:11900},{...response,discountMinor:7999},
-  {...response,quote:{...quote,unit:'COINS'}},{...response,quote:{...quote,awardUnits:'3000'}},
+  {...response,quote:{...quote,unit:'UNKNOWN'}},{...response,quote:{...quote,awardUnits:'3000'}},
   {...response,quote:{...quote,friendDiscountBps:10000}},{...response,quote:{...quote,extra:1}},
   {...response,quote:null},
  ])('rejects diagnostic, unsupported or inconsistent quote %#',raw=>expect(parseDisposableDynamicCheckoutResponse(raw)).toBeNull());
