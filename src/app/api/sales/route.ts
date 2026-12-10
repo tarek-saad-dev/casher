@@ -6,6 +6,7 @@ import { ReferralCheckoutError, parseReferralCheckoutRequest, parseReferralRewar
 import {hasUnsupportedDynamicQuote} from '@/lib/referrals/dynamicPosPreviewContract';
 import {disposableDynamicCheckoutEnabled} from '@/lib/referrals/programWriterRollbackGuard';
 import {readDisposableDynamicCheckoutPricing} from '@/lib/referrals/programWriterRollbackTransaction';
+import {readDisposableProgramVoucherPricing} from '@/lib/referrals/programVoucherFixtureRedemption';
 import {DraftError} from '@/lib/referrals/programDraftContract';
 import { referralRefundEnabled } from '@/lib/referrals/referralInvoiceRefund.service';
 import { createSaleIdempotencyIntent, lookupCommittedSaleReplay, SaleIdempotencyError } from '@/lib/sales/saleRequestIdempotency.service';
@@ -57,7 +58,7 @@ export async function POST(req: NextRequest) {
     const dynamic=hasUnsupportedDynamicQuote(body);
     const dynamicQuote=(body as CreateSalePayload&{dynamicReferralQuote?:unknown}).dynamicReferralQuote;
     if(dynamic&&!disposableDynamicCheckoutEnabled())return NextResponse.json({error:'العرض الديناميكي للمعاينة فقط',code:'DYNAMIC_CHECKOUT_NOT_READY'},{status:503});
-    if(dynamic&&(body.referralCode==null||body.referralVoucherId!=null||Number(body.dis??0)!==0||Number(body.disVal??0)!==0||
+    if(dynamic&&((body.referralCode==null)===(body.referralVoucherId==null)||Number(body.dis??0)!==0||Number(body.disVal??0)!==0||
       (body as CreateSalePayload&{decemberExam?:unknown}).decemberExam!==undefined||
       (body as CreateSalePayload&{cutClubVoucherCode?:unknown}).cutClubVoucherCode!=null||
       String(body.notes2??'').includes('[groomPackage]')))
@@ -229,7 +230,10 @@ export async function POST(req: NextRequest) {
         discountValue: item.disVal,
         bonus: item.bonus,
       }));
-    const computed = dynamic ? await readDisposableDynamicCheckoutPricing({
+    const computed = dynamic && referralVoucherId!=null ? await readDisposableProgramVoucherPricing({
+      tenantId:String(sessionUser.TenantId),clientId:body.clientId!,branchId,voucherId:referralVoucherId,
+      lines:body.items.map((item,index)=>({...lines[index],proId:item.proId})),
+    },dynamicQuote) : dynamic ? await readDisposableDynamicCheckoutPricing({
       tenantId:String(sessionUser.TenantId),clientId:body.clientId!,branchId,code:referralCode!,
       lines:body.items.map((item,index)=>({...lines[index],proId:item.proId})),
     },dynamicQuote) : referralCode ? priceFirstVisitReferral(lines,{discountPercent:body.dis,discountValue:body.disVal})
