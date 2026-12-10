@@ -62,6 +62,26 @@ describe('CUT CLUB staging checkout endpoint release gates',()=>{
     expect((await submit({...valid,idempotencyKey:'short'})).status).toBe(400);
     expect(fake.pool).not.toHaveBeenCalled();
   });
+  it('rejects oversized, misleading or non-JSON bodies and query parameters before SQL',async()=>{
+    process.env.CUT_CLUB_STAGING_REWARD_PURCHASE_ENABLED='true';
+    process.env.CUT_CLUB_STAGING_REWARD_INTENT_ENABLED='true';
+    const raw=JSON.stringify(valid);
+    const request=(body:string,headers:Record<string,string>={},query='')=>POST(new NextRequest(
+      'https://example.test/api/public/cut-club/rewards/purchase'+query,{
+        method:'POST',headers:{authorization:'Bearer trusted-test-key','content-type':'application/json',...headers},body,
+      }));
+    for(const response of [
+      await request(raw+' '.repeat(1100)),
+      await request(raw+' '.repeat(1100),{'content-length':'1'}),
+      await request(raw,{'content-length':'-1'}),
+      await request(raw,{'content-length':'1e2'}),
+      await request(raw,{'content-type':'text/plain'}),
+      await request(raw,{'content-type':'application/json-invalid'}),
+      await request(raw,{},'?clientId=9'),
+    ])expect(response.status).toBe(400);
+    expect(fake.pool).not.toHaveBeenCalled();
+    expect(fake.purchase).not.toHaveBeenCalled();
+  });
   it('rejects non-CUT or absent operator-approved staging branch policy',async()=>{
     process.env.CUT_CLUB_STAGING_REWARD_PURCHASE_ENABLED='true';
     process.env.CUT_CLUB_STAGING_REWARD_INTENT_ENABLED='true';
