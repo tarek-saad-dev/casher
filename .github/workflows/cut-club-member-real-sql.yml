@@ -1,6 +1,10 @@
 name: CUT CLUB Member Real SQL Isolated Acceptance
 
 on:
+  push:
+    branches: ['qa/cut-club-unified-isolated-20261210']
+    paths:
+      - '.github/workflows/cut-club-member-real-sql.yml'
   pull_request:
     branches: [main]
     paths:

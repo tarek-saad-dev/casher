@@ -4,6 +4,7 @@ on:
     branches: ['qa/cut-club-unified-isolated-20261210']
     paths:
       - '.github/workflows/december-exam-real-sql.yml'
+      - 'src/lib/referrals/programCreditFixtureLedger.ts'
   pull_request:
     branches: [main]
     paths:

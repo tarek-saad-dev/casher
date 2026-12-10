@@ -5,6 +5,7 @@ on:
     branches: ['qa/cut-club-unified-isolated-20261210']
     paths:
       - '.github/workflows/cut-club-purchase-claim-lifecycle.yml'
+      - 'src/app/api/public/cut-club/rewards/purchase/route.ts'
   pull_request:
     branches: [main]
     paths:

@@ -48,5 +48,13 @@ jobs:
           src/lib/__tests__/cutClubStagingRewardVoucherRoute.test.ts
           src/lib/__tests__/cutClubStagingCashierIntegration.test.ts
           src/lib/__tests__/cutClubStagingAtomicInvoice.test.ts
+          src/app/api/pos/referrals/dynamic-preview/route.test.ts
+          src/lib/__tests__/cutClubMemberOtp.test.ts
+          src/lib/__tests__/cutClubMemberFlowIsolated.test.ts
+          src/lib/__tests__/referralPreviewService.test.ts
+          src/lib/__tests__/referralProgramDraftContract.test.ts
+          src/app/api/admin/cut-club/referrals/programs/route.test.ts
+          src/lib/__tests__/saleRequestIdempotency.test.ts
+          src/lib/__tests__/referralInvoiceMutationGuard.test.ts
       - name: Production build
         run: npm run build

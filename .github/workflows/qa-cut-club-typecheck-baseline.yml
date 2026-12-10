@@ -16,7 +16,7 @@ jobs:
     env:
       BASE_SHA: b8bca137f8d41408ae9eadf2f4b91829b95f42f9
       REFERRAL_SHA: c6a3f69a929cbe35bdad134b893abafbe900dacd
-      CLAIM_SHA: 12a778e99e5244ea7483b40000a8dcf62120975a
+      CLAIM_SHA: 2b0f1cf84bb94a24949975d52c57cf2992db76bd
       INCLUDE_DB_INTEGRATION_TESTS: '0'
     steps:
       - uses: actions/checkout@v4
@@ -129,5 +129,5 @@ jobs:
           console.log('TYPECHECK_COMPARISON',JSON.stringify(summary));
           for(const k of vsMain)console.log('DIFF_VS_MAIN',k);
           for(const k of newIntegration)console.log('INTEGRATION_ONLY',k);
-          if(newIntegration.length)process.exitCode=1;
+          if(vsMain.length || newIntegration.length)process.exitCode=1;
           NODE
