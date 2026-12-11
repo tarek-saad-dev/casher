@@ -325,9 +325,48 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
       auth.stockFails=true;
       try{expect((await send(body)).status).toBe(500);}finally{auth.stockFails=false;}
       expect(await financial()).toEqual(before);
-      const posted=await send(body);expect(posted.status).toBe(201);
+      // Test the scoped staging policy using ONLY the existing disposable SQL
+      // connection mocked above. Never connect to shared staging or production.
+      const pilotAction=async<T>(action:()=>Promise<T>,scope=tenant+':1',synthetic=true):Promise<T>=>{
+        if(!enabled||process.env.DB_SERVER||process.env.CLOUD_DB_SERVER||process.env.LOCAL_DB_SERVER)throw Error('UNSAFE_PILOT_FIXTURE');
+        const identity=(await pool.request().query("SELECT DB_NAME() db,SUSER_SNAME() login")).recordset[0];
+        expect(identity).toEqual({db:'last132_agent',login:'drvo_agent'});
+        const pilotEnv={REFERRAL_DISPOSABLE_DYNAMIC_CHECKOUT:'0',REFERRAL_STAGING_VOUCHER_PILOT:'1',
+          REFERRAL_STAGING_VOUCHER_PILOT_SCOPE:scope,REFERRAL_STAGING_VOUCHER_PILOT_UNTIL:new Date(Date.now()+3600000).toISOString(),
+          DB_SERVER:'127.0.0.1',DB_PORT:'14330',DB_DATABASE:'last132_agent',DB_USER:'drvo_agent',
+          CLOUD_DB_SERVER:'127.0.0.1',CLOUD_DB_PORT:'14330',CLOUD_DB_NAME:'last132_agent',CLOUD_DB_USER:'drvo_agent'};
+        const prior=Object.fromEntries(Object.keys(pilotEnv).map(k=>[k,process.env[k]]));
+        try{
+          if(synthetic)await pool.request().input('tenant',sql.UniqueIdentifier,tenant).query("UPDATE dbo.Tenant SET Code=N'DRVO_0123456789',Name=N'CUT248-HTTP-0123456789AB' WHERE TenantId=@tenant");
+          Object.assign(process.env,pilotEnv);
+          return await action();
+        }finally{
+          for(const [key,value] of Object.entries(prior)){if(value===undefined)delete process.env[key];else process.env[key]=value;}
+          if(synthetic)await pool.request().input('tenant',sql.UniqueIdentifier,tenant).query("UPDATE dbo.Tenant SET Code=N'CASHER_BOOT',Name=N'Disposable fixture' WHERE TenantId=@tenant");
+        }
+      };
+      const {parseStagingVoucherPilotResponse}=await import('@/lib/referrals/dynamicPosPreviewContract');
+      const {GET:pilotWalletGet}=await import('@/app/api/pos/referrals/wallet/route');
+      const {parseUnifiedPosWallet:parsePilotWallet}=await import('@/lib/referrals/posUnifiedWallet');
+      const getPilotWallet=(clientId:number)=>pilotWalletGet(new NextRequest('http://localhost/api/pos/referrals/wallet?mode=unified-staging&clientId='+clientId));
+      expect((await getPilotWallet(7)).status).toBe(503);
+      expect((await pilotAction(()=>getPilotWallet(7),tenant+':2')).status).toBe(503);
+      expect((await pilotAction(()=>send(body),tenant+':2')).status).toBe(503);
+      expect((await pilotAction(()=>send(body),tenant+':1',false)).status).toBe(503);
+      expect(await financial()).toEqual(before);
+      await pilotAction(async()=>{
+        const priced=await preview();expect(priced.status).toBe(200);
+        const raw=await priced.json();expect(parseStagingVoucherPilotResponse(raw)).toEqual(quote);
+        expect(parseDisposableDynamicCheckoutResponse(raw)).toBeNull();
+        const wallet=await getPilotWallet(7);expect(wallet.status).toBe(200);
+        expect(parsePilotWallet(await wallet.json(),7,false,true)).toMatchObject({creditCheckoutAvailable:false,vouchers:[]});
+        auth.stockFails=true;
+        try{expect((await send(body)).status).toBe(500);}finally{auth.stockFails=false;}
+      });
+      expect(await financial()).toEqual(before);
+      const posted=await pilotAction(()=>send(body));expect(posted.status).toBe(201);
       const result=await posted.json();expect(result.invID).toBeGreaterThan(4900);
-      const replay=await send(body);expect(replay.status).toBe(200);
+      const replay=await pilotAction(()=>send(body));expect(replay.status).toBe(200);
       expect(await replay.json()).toMatchObject({invID:result.invID,replayed:true});
       expect(await financial()).toEqual({Invoices:1,Claims:1,Awards:1,Vouchers:1,Requests:1,CashRows:1,PaymentRows:2});
       const evidence=(await pool.request().input('invoice',sql.Int,result.invID).query(`
@@ -356,10 +395,23 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
       try{expect((await send(spend)).status).toBe(500);}finally{auth.stockFails=false;}
       expect(await voucherState()).toEqual(unspent);
       expect(await financial()).toEqual(beforeSpend);
-      const redeemed=await send(spend);expect(redeemed.status).toBe(201);
+      const pilotWallet=await pilotAction(()=>getPilotWallet(7));expect(pilotWallet.status).toBe(200);
+      expect(parsePilotWallet(await pilotWallet.json(),7,false,true)).toMatchObject({creditCheckoutAvailable:false,
+        vouchers:[{voucherId,discountBps:3000,source:'PROGRAM',redemptionEnabled:true}]});
+      await pilotAction(async()=>{
+        expect((await send({...spend,clientId:8})).status).toBe(409);
+        expect((await send({...spend,dynamicReferralQuote:{kind:'VOUCHER_REDEMPTION',discountBps:2000}})).status).toBe(409);
+        auth.stockFails=true;
+        try{expect((await send(spend)).status).toBe(500);}finally{auth.stockFails=false;}
+      });
+      expect(await voucherState()).toEqual(unspent);
+      expect(await financial()).toEqual(beforeSpend);
+      const redeemed=await pilotAction(()=>send(spend));expect(redeemed.status).toBe(201);
       const receipt=await redeemed.json();
       expect(await voucherState()).toEqual({Status:'USED',UsedInvID:receipt.invID,ExpiresAtUtc:issued.ExpiresAtUtc});
-      const repeated=await send(spend);expect(repeated.status).toBe(200);
+      const repeated=await pilotAction(()=>send(spend));expect(repeated.status).toBe(200);
+      const afterPilotSpend=await pilotAction(()=>getPilotWallet(7));expect(afterPilotSpend.status).toBe(200);
+      expect(parsePilotWallet(await afterPilotSpend.json(),7,false,true).vouchers).toEqual([]);
       expect(await repeated.json()).toMatchObject({invID:receipt.invID,replayed:true});
       expect((await send({...spend,requestId:'a2b27986-4aaa-4bf2-8fdc-8971b068aab1'})).status).toBe(409);
       const payment=(await pool.request().input('invoice',sql.Int,receipt.invID).query(`
@@ -400,6 +452,8 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
       expect(creditQuote).toMatchObject({unit:'CREDIT_MINOR',awardUnits:5000,grandTotalMinor:15000});
       const source={...body,requestId:'47ae5617-153c-4ca2-b488-adc790f19e89',clientId:9,dynamicReferralQuote:creditQuote,
         grandTotal:150,payCash:150,paymentAllocations:[{paymentMethodId:1,amount:150}]};
+      const pilotCreditDenied=await pilotAction(()=>send(source));expect(pilotCreditDenied.status).toBe(409);
+      expect((await pilotCreditDenied.json()).code).toBe('ALLOCATION_UNSUPPORTED_SCOPE');
       const earned=await send(source);expect(earned.status).toBe(201);
       const earnedId=(await earned.json()).invID;
       expect((await send(source)).status).toBe(200);
