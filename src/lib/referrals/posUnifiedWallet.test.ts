@@ -13,6 +13,15 @@ describe('unified cashier reward snapshot',()=>{
   expect(parseUnifiedPosWallet(read,7,true)).toMatchObject({coins:550,promoCreditMinor:2000,creditCheckoutAvailable:false});
   for(const raw of [wallet,{...read,creditCheckoutAvailable:true},{...read,vouchers:[voucher]},{...read,clientId:8}])expect(()=>parseUnifiedPosWallet(raw,7,true)).toThrow();
  });
+ it('allows only program vouchers in the explicitly scoped staging wallet',()=>{
+  const {disposableCheckout,...base}=wallet;expect(disposableCheckout).toBe(true);
+  const legacy={voucherId:2,discountBps:2000,source:'LEGACY',redemptionEnabled:false};
+  const pilot={...base,stagingVoucherPilot:true,creditCheckoutAvailable:false,vouchers:[voucher,legacy]};
+  expect(parseUnifiedPosWallet(pilot,7,false,true)).toMatchObject({creditCheckoutAvailable:false,vouchers:[voucher,legacy]});
+  for(const invalid of [wallet,{...pilot,disposableCheckout:true},{...pilot,creditCheckoutAvailable:true},{...pilot,vouchers:[{...legacy,redemptionEnabled:true}]},{...pilot,clientId:8}])expect(()=>parseUnifiedPosWallet(invalid,7,false,true)).toThrow();
+  expect(()=>parseUnifiedPosWallet(pilot,7)).toThrow();
+  expect(()=>parseUnifiedPosWallet(pilot,7,true,true)).toThrow();
+ });
  it.each([
   {...wallet,clientId:8},{...wallet,disposableCheckout:false},{...wallet,financiallyEnabled:true},
   {...wallet,promoCreditMinor:2001},{...wallet,coins:-1},{...wallet,coins:1.001},

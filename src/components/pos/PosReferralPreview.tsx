@@ -11,7 +11,7 @@ import {
   type ReferralPreviewReason,
 } from '@/lib/referrals/posReferralPreview';
 
-import {parseDisposableDynamicCheckoutResponse,parseDynamicReferralReadPreview,type DynamicReferralReadPreview,type DynamicReferralFinancialQuote} from '@/lib/referrals/dynamicPosPreviewContract';
+import {parseDisposableDynamicCheckoutResponse,parseStagingVoucherPilotResponse,parseDynamicReferralReadPreview,type DynamicReferralReadPreview,type DynamicReferralFinancialQuote} from '@/lib/referrals/dynamicPosPreviewContract';
 
 const REASON_TEXT: Record<ReferralPreviewReason, string> = {
   SELF_REFERRAL: 'مينفعش العميل يستخدم كود الإحالة بتاعه.',
@@ -62,7 +62,7 @@ export default function PosReferralPreview({
   canApply?: boolean;
   onApply?: (code: string, clientId: number) => void;
   onRemove?: () => void;
-  dynamic?:{readOnly?:boolean;key:string;items:{proId:number;sPrice:number;qty:number;bonus:number}[];onApply:(code:string,clientId:number,quote:DynamicReferralFinancialQuote)=>void};
+  dynamic?:{readOnly?:boolean;stagingPilot?:boolean;key:string;items:{proId:number;sPrice:number;qty:number;bonus:number}[];onApply:(code:string,clientId:number,quote:DynamicReferralFinancialQuote)=>void};
 }) {
   const [code, setCode] = useState(appliedCode ?? '');
   const [checking, setChecking] = useState(false);
@@ -118,7 +118,7 @@ export default function PosReferralPreview({
           if(!preview)setValidationError('لا توجد معاينة حملة صالحة لهذه الفاتورة.');
           return;
         }
-        const quote=response.ok?parseDisposableDynamicCheckoutResponse(data):null;
+        const quote=response.ok?(dynamic.stagingPilot?parseStagingVoucherPilotResponse(data):parseDisposableDynamicCheckoutResponse(data)):null;
         setDynamicQuote(quote);
         if(!quote)setValidationError('العرض الديناميكي غير متاح للتطبيق على الفاتورة. لا يتم تطبيق خصم بديل تلقائيًا.');
         return;
