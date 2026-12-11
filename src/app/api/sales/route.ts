@@ -77,6 +77,10 @@ export async function POST(req: NextRequest) {
       if (prior) return NextResponse.json({...prior,handoffSync:body.handoffId?'needs_reconciliation':'not_applicable'}, { status: 200 });
     }
     referralRequest = dynamic || body.referralCode != null || body.referralVoucherId != null;
+    // Previously committed legacy requests may still replay, but a new first-visit
+    // sale must use the admitted campaign quote when dynamic checkout is selected.
+    if(!dynamic&&body.referralCode!=null&&disposableDynamicCheckoutEnabled())
+      throw new DraftError('DYNAMIC_QUOTE_REQUIRED',409);
     // Release only with durable replay and audited refund protection.
     if (referralRequest && (!idempotency || !referralRefundEnabled()))
       throw new ReferralCheckoutError('REFERRALS_DISABLED','خصم الإحالة غير متاح حاليًا',503);
