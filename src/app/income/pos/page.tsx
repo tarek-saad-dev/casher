@@ -1211,6 +1211,7 @@ export default function PosPage() {
         },
       }:undefined,
       dynamic:(DYNAMIC_REFERRAL_UI_ENABLED||DYNAMIC_REFERRAL_READ_UI_ENABLED)?{
+        readOnly:DYNAMIC_REFERRAL_READ_UI_ENABLED,
         key:decemberKey,items:state.items.map(i=>({proId:i.ProID,sPrice:i.SPrice,qty:i.Qty,bonus:i.Bonus})),
         onApply:(code:string,clientId:number,quote:DynamicReferralFinancialQuote)=>{
           if(!DYNAMIC_REFERRAL_UI_ENABLED||!referralCanApply||saveLockRef.current||clientId!==state.customer?.ClientID||decemberKeyRef.current!==decemberKey)return;
