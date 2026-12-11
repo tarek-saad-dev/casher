@@ -15,11 +15,11 @@ GitHub is the source of truth. Agents do not keep a second status system. The or
 
 ## Merge and production semantics
 
-- **Agents never merge.** A human must approve and merge every PR.
-- **Human merge is the only production approval.** No automatic production deploy may happen before the human merge.
-- In this repo, push/merge to `main` automatically triggers `.github/workflows/deploy-vps.yml` (`Deploy Casher to VPS`).
-- Therefore **`READY_FOR_TAREK` means safe to merge and safe to deploy to production immediately** when Tarek merges.
-- Do not describe merge and production deploy as both manual. Only merge approval is manual; production deploy is automatic on merge to `main`.
+- **Authorized delivery agents may merge routine task-scoped PRs** after all technical gates pass. Credential-free builders and review automation do not merge.
+- Routine task-scoped deployment is owner-authorized after verified merge; separately gated sensitive actions still require their specific approvals.
+- In this repo, push/merge of runtime changes to `main` automatically triggers `.github/workflows/deploy-vps.yml` (`Deploy Casher to VPS`).
+- Therefore **`READY_FOR_TAREK` means safe to merge and safe to deploy to production immediately** when an authorized delivery agent or owner merges.
+- Routine merge does not require separate human approval. Runtime changes deploy automatically on merge to `main`; explicit policy-only paths do not trigger a rebuild.
 - Agents never dispatch, rerun, or trigger that production workflow.
 
 ## Operating flow
@@ -31,7 +31,7 @@ GitHub is the source of truth. Agents do not keep a second status system. The or
 5. Review automation reviews new commits. It does not approve and it does not merge.
 6. When a failure is caused by the PR, the agent investigates and fixes it on the same branch.
 7. The PR is reported `READY_FOR_TAREK` only after every gate below passes.
-8. A human merges. Merge to `main` deploys production automatically.
+8. The authorized delivery agent revalidates and merges. Runtime changes deploy automatically; policy-only changes do not trigger deployment.
 
 ## Lifecycle
 
@@ -45,8 +45,8 @@ Do not add extra lifecycle states.
 | `BUILDING` | An agent is implementing the issue on its task branch. |
 | `REVIEW` | A PR is open and the execution report is on that PR. Review has not finished. |
 | `FIXING` | The agent is addressing review findings or a PR-caused failure on the same branch. |
-| `READY_FOR_TAREK` | Every gate below is satisfied. Safe to merge and safe to deploy immediately. A human still must merge. |
-| `MERGED` | A human merged the PR. Record this only after GitHub shows the merge. |
+| `READY_FOR_TAREK` | Every gate below is satisfied. Safe to merge and safe to deploy immediately. An authorized delivery agent may merge. |
+| `MERGED` | An authorized delivery agent or owner merged the PR. Record this only after GitHub shows the merge. |
 
 Allowed moves: `PLANNED -> BUILDING -> REVIEW`, `REVIEW -> FIXING -> REVIEW`, `REVIEW -> READY_FOR_TAREK -> MERGED`. Do not skip from `BUILDING` to `READY_FOR_TAREK`.
 
@@ -100,7 +100,7 @@ Never contact production `last132` from staging executors.
 
 ## Agent model
 
-Cursor automations are currently optional and may be paused. Do not make DRVO staging verification depend on them. GitHub Actions owns the database staging gate; human merge remains the only production deployment approval.
+Cursor automations are currently optional and may be paused. Do not make DRVO staging verification depend on them. GitHub Actions owns the database staging gate; routine verified delivery is authorized separately from the staging runner.
 
 When Cursor automations are enabled again, keep the command convention below and do not grant them merge or production-deploy authority.
 
@@ -161,9 +161,9 @@ BLOCKERS:
 NEXT_ACTION:
 ```
 
-Reading deploy status is reporting only. The agent must never dispatch or rerun production deploy automatically.
+STATUS is reporting only. Authorized delivery agents use the existing verified delivery route for requested runtime changes; the STATUS handler never dispatches or reruns production deployment.
 
-Use `READY_FOR_TAREK` only when every gate in this document is met. Final human approval is required before merge.
+Use `READY_FOR_TAREK` only when every gate in this document is met. Separate human approval for routine merge is not required; all technical and sensitive-operation gates still apply.
 
 ## Branch and test rules
 
@@ -175,4 +175,4 @@ Use `READY_FOR_TAREK` only when every gate in this document is met. Final human 
 
 ## Phone use
 
-From a phone, open the GitHub issue and comment `DRVO_ACTION: EXECUTE` or `DRVO_ACTION: STATUS`. The Cloud Agent runs in the managed environment. The laptop does not need to be online. Watch the issue and the pull request for the state report. Merge still requires a person.
+From a phone, open the GitHub issue and comment `DRVO_ACTION: EXECUTE` or `DRVO_ACTION: STATUS`. The Cloud Agent runs in the managed environment. The laptop does not need to be online. Watch the issue and the pull request for the state report. Routine verified delivery may be completed by the authorized delivery agent.
