@@ -28,6 +28,8 @@ on:
       - 'src/components/pos/PosReferralRewardWallet.tsx'
       - 'src/app/api/pos/referrals/wallet/route.ts'
       - 'src/lib/referrals/posUnifiedWallet*.ts'
+      - 'src/lib/referrals/posReferralDraft.ts'
+      - 'src/lib/referrals/permanentPosWiring.test.ts'
       - 'src/lib/referrals/programSaleFixtureTransaction.ts'
       - 'src/lib/referrals/programWriterRollbackTransaction.ts'
       - 'src/app/api/pos/referrals/dynamic-preview/route.test.ts'
