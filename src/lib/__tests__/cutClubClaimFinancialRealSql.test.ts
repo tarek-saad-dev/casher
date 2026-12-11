@@ -521,6 +521,18 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
       expect(await coinState()).toEqual({...awarded,Balance:550});
       expect((await refundCredit(coinInvoice)).status).toBe(409);
       expect(await coinState()).toEqual({...awarded,Balance:550});
+      const {auditDynamicReferralLedger}=await import('../../../scripts/drvo/referral-dynamic-audit');
+      const cleanAudit={InvalidDynamicSource:0,InvalidDynamicVoucher:0,InvalidCoinEvidence:0,InvalidCreditSpend:0};
+      expect(await auditDynamicReferralLedger(pool)).toEqual(cleanAudit);
+      const auditTx=new sql.Transaction(pool);await auditTx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+      try{
+        await new sql.Request(auditTx).input('inv',sql.Int,coinInvoice).query("UPDATE dbo.TblinvServHead SET Dis=50 WHERE invID=@inv");
+        expect(await auditDynamicReferralLedger(auditTx)).toEqual({...cleanAudit,InvalidDynamicSource:1});
+        await new sql.Request(auditTx).input('inv',sql.Int,coinInvoice).query("UPDATE dbo.TblinvServHead SET Dis=25 WHERE invID=@inv; UPDATE dbo.TblLoyaltyPointLedger SET PointsDelta=1 WHERE SourceInvID=@inv AND MovementType=N'REFERRAL_BONUS'");
+        expect(await auditDynamicReferralLedger(auditTx)).toEqual({...cleanAudit,InvalidCoinEvidence:1});
+      }finally{await auditTx.rollback();}
+      expect(await auditDynamicReferralLedger(pool)).toEqual(cleanAudit);
+      expect(await coinState()).toEqual({...awarded,Balance:550});
 
 
 
