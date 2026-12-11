@@ -377,7 +377,7 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    await expect(atomic(tx=>readDisposableUnifiedRewards(tx,{tenantId:foreign,clientId:210}))).rejects.toMatchObject({code:'CREDIT_OWNER_NOT_FOUND'});
    expect(await balance()).toEqual({earnedMinor:7500,spentMinor:0,availableMinor:7500});
    await expect(atomic(tx=>readDisposableReferralCredit(tx,{tenantId:foreign,clientId:210}))).rejects.toMatchObject({code:'CREDIT_OWNER_NOT_FOUND'});
-   const spend=async(tx:mssql.Transaction,id:number,amountMinor:number,branch=1,storedMinor=amountMinor)=>{
+   const spend=async(tx:mssql.Transaction,id:number,amountMinor:number,branch=1,storedMinor=amountMinor,overpaidHeader=false)=>{
     return spendDisposableReferralCredit(tx,{...creditOwner,invoiceId:id,amountMinor,lines:[line]},async canonical=>{
      // Only the tampering test deliberately ignores the canonical price.
      const p=storedMinor===amountMinor?canonical:priceReferralCredit([line],{},storedMinor);
@@ -387,12 +387,16 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
        INSERT dbo.TblinvServHead(invID,invType,ClientID,BranchID,SubTotal,DisVal,GrandTotal,PayDue,isActive,Payment,Dis)
         VALUES(@id,N'مبيعات',210,@branch,200,@discount,@total,0,N'no',@total,@pct);
        INSERT dbo.TblinvServPayment(invID,invType,PayValue) VALUES(@id,N'مبيعات',@total);`);
+     if(overpaidHeader)await new mssql.Request(tx).input('id',mssql.Int,id)
+       .query("UPDATE dbo.TblinvServHead SET Payment=Payment+1 WHERE invID=@id AND invType=N'مبيعات';");
     });
    };
    await expect(atomic(tx=>spendDisposableReferralCredit(tx,{...creditOwner,invoiceId:7400,amountMinor:3000,lines:[line]}))).rejects.toMatchObject({code:'CREDIT_INVOICE_WRITER_REQUIRED'});
    await expect(atomic(tx=>spend(tx,7401,3000,1,2000))).rejects.toMatchObject({code:'CREDIT_PRICE_MISMATCH'});
+   await expect(atomic(tx=>spend(tx,7410,3000,99))).rejects.toMatchObject({code:'CREDIT_PAID_INVOICE_REQUIRED'});
+   await expect(atomic(tx=>spend(tx,7411,3000,1,3000,true))).rejects.toMatchObject({code:'CREDIT_PAID_INVOICE_REQUIRED'});
    await expect(atomic(async tx=>{await spend(tx,7402,3000);throw Error('CREDIT_ROLLBACK');})).rejects.toThrow('CREDIT_ROLLBACK');
-   expect(await row('SELECT COUNT(*) n FROM dbo.TblinvServHead WHERE invID IN(7401,7402)')).toEqual({n:0});
+   expect(await row('SELECT COUNT(*) n FROM dbo.TblinvServHead WHERE invID IN(7401,7402,7410,7411)')).toEqual({n:0});
    expect(await balance()).toEqual({earnedMinor:7500,spentMinor:0,availableMinor:7500});
    expect(await atomic(tx=>spend(tx,7403,3000))).toEqual({invoiceId:7403,amountMinor:3000,replayed:false});
    const unexpectedWriter=vi.fn(async()=>{throw Error('REPLAY_MUST_NOT_WRITE');});
@@ -414,6 +418,10 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    };
    await expect(atomic(tx=>restoreDisposableReferralCredit(tx,{tenantId:foreign,clientId:210,invoiceId:7403,actorUserId:7}))).rejects.toMatchObject({code:'CREDIT_OWNER_NOT_FOUND'});
    await expect(atomic(tx=>restoreDisposableReferralCredit(tx,{tenantId:tenant,clientId:211,invoiceId:7403,actorUserId:7}))).rejects.toMatchObject({code:'CREDIT_SPEND_NOT_FOUND'});
+   await expect(atomic(async tx=>{
+    await new mssql.Request(tx).query("UPDATE dbo.TblinvServHead SET Payment=Payment+1 WHERE invID=7403 AND invType=N'مبيعات';");
+    return restore(tx,7403);
+   })).rejects.toMatchObject({code:'CREDIT_REFUND_INVOICE_REQUIRED'});
    await expect(atomic(tx=>restore(tx,7403,true))).rejects.toThrow('CREDIT_REFUND_ROLLBACK');
    expect(await balance()).toEqual({earnedMinor:7500,spentMinor:6000,availableMinor:1500});
    expect(await row('SELECT COUNT(*) n FROM dbo.TblinvServHead WHERE invID=7403')).toEqual({n:1});
