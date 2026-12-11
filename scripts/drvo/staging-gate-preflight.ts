@@ -67,7 +67,11 @@ async function main(): Promise<void> {
           AND OBJECT_ID(N'dbo.CutClubRewardIntent',N'U') IS NOT NULL THEN 1 ELSE 0 END AS RewardPurchaseSchema,
         CASE WHEN OBJECT_ID(N'dbo.CutClubVoucherInvoiceClaim',N'U') IS NOT NULL THEN 1 ELSE 0 END AS VoucherClaimSchema,
         CASE WHEN OBJECT_ID(N'dbo.ReferralProgramDraftVersion',N'U') IS NOT NULL THEN 1 ELSE 0 END AS ReferralDraftSchema,
-        CASE WHEN OBJECT_ID(N'dbo.ReferralProgramLifecycleEvent',N'U') IS NOT NULL THEN 1 ELSE 0 END AS ReferralLifecycleSchema`);
+        CASE WHEN OBJECT_ID(N'dbo.ReferralProgramLifecycleEvent',N'U') IS NOT NULL THEN 1 ELSE 0 END AS ReferralLifecycleSchema,
+        CASE WHEN OBJECT_ID(N'dbo.ReferralProgramAllocation',N'U') IS NOT NULL THEN 1 ELSE 0 END AS ReferralAllocationSchema,
+        CASE WHEN COL_LENGTH(N'dbo.TblReferralDiscountVoucher',N'AllocationClaimID') IS NOT NULL THEN 1 ELSE 0 END AS ReferralVoucherSchema,
+        CASE WHEN OBJECT_ID(N'dbo.ReferralProgramCreditSpend',N'U') IS NOT NULL THEN 1 ELSE 0 END AS ReferralCreditSchema,
+        CASE WHEN OBJECT_ID(N'dbo.ReferralProgramCreditRestoration',N'U') IS NOT NULL THEN 1 ELSE 0 END AS ReferralRestorationSchema`);
       console.log('STAGING_SCHEMA_READINESS',JSON.stringify(schema.recordset[0]));
       // Reconcile the actual recorded identities before any DDL. These two
       // immutable checksums are from the reviewed staging ledger, not invented.
@@ -109,6 +113,27 @@ async function main(): Promise<void> {
           if(!verified.ok)throw Error('CUT_CLUB_MIGRATION_SCHEMA_VERIFY_FAILED:'+item.id);
         }
       }
+      // Check the immutable later schema even when a prior ledger check passed.
+      // Ledger identity alone is not proof that constraints and indexes exist.
+      const financialChecks=[
+        {id:35,key:'referral-program-allocation',field:'ReferralAllocationSchema'},
+        {id:36,key:'referral-program-vouchers',field:'ReferralVoucherSchema'},
+        {id:37,key:'referral-program-credit',field:'ReferralCreditSchema'},
+        {id:38,key:'referral-credit-restoration',field:'ReferralRestorationSchema'},
+      ] as const;
+      for(const item of financialChecks){
+        const def=DRVO_MIGRATIONS.find(m=>m.migrationId===item.id);
+        const present=schema.recordset[0]?.[item.field];
+        if(!def||def.migrationKey!==item.key||(present!==0&&present!==1)||
+           Number(present)!==(seen.has(item.id)?1:0))
+          throw Error('REFERRAL_FINANCIAL_SCHEMA_LEDGER_MISMATCH:'+item.id);
+        if(seen.has(item.id)){
+          if(!seen.has(item.id-1))throw Error('REFERRAL_FINANCIAL_DEPENDENCY_MISSING:'+item.id);
+          const verified=await def.verify({pool} as Parameters<typeof def.verify>[0]);
+          if(!verified.ok)throw Error('REFERRAL_FINANCIAL_SCHEMA_VERIFY_FAILED:'+item.id);
+        }
+      }
+      console.log('REFERRAL_FINANCIAL_SCHEMA',JSON.stringify({status:financialChecks.every(m=>seen.has(m.id))?'METADATA_READY_FOR_REVIEW':'PENDING_MIGRATIONS',pending:financialChecks.filter(m=>!seen.has(m.id)).map(m=>m.id),activationAuthorized:false}));
       console.log('CUT CLUB migration identity preflight PASS: 030/031 preserved; 032 '+(seen.has(32)?'already applied':'pending')+'; 033 '+(seen.has(33)?'already applied':'pending')+'; 034 '+(seen.has(34)?'already applied':'pending'));
       return;
     }
