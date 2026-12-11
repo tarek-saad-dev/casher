@@ -312,6 +312,12 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
       const fixedFallback=await send({...legacyRequest,grandTotal:100,payCash:100,paymentAllocations:[{paymentMethodId:1,amount:100}]});
       expect(fixedFallback.status).toBe(409);expect((await fixedFallback.json()).code).toBe('DYNAMIC_QUOTE_REQUIRED');
       expect(await financial()).toEqual(before);
+      delete process.env.REFERRAL_DISPOSABLE_DYNAMIC_CHECKOUT;
+      try{
+        const previewOnlyFallback=await send({...legacyRequest,grandTotal:100,payCash:100,paymentAllocations:[{paymentMethodId:1,amount:100}]});
+        expect(previewOnlyFallback.status).toBe(409);expect((await previewOnlyFallback.json()).code).toBe('DYNAMIC_QUOTE_REQUIRED');
+        expect(await financial()).toEqual(before);
+      }finally{process.env.REFERRAL_DISPOSABLE_DYNAMIC_CHECKOUT='1';}
       const tampered=await send({...body,dynamicReferralQuote:{...quote,awardUnits:1}});
       expect(tampered.status).toBe(409);expect((await tampered.json()).code).toBe('DYNAMIC_QUOTE_CHANGED');
       expect((await send({...body,paymentAllocations:[{paymentMethodId:1,amount:119}]})).status).toBe(400);
