@@ -66,6 +66,8 @@ async function main(){
       CUT_CLUB_MEMBER_WALLET_ENABLED:'true',CUT_CLUB_AUTH_TENANT_ID:tenant,CUT_CLUB_AUTH_TENANT_CODE:'CASHER_BOOT',
       CUT_CLUB_BFF_SHARED_KEY:key,CUT_CLUB_STAGING_REWARD_PURCHASE_ENABLED:'true',CUT_CLUB_STAGING_REWARD_INTENT_ENABLED:'true',
       CUT_CLUB_STAGING_CLAIM_WRITE_ENABLED:'true',POS_SALE_IDEMPOTENCY_ENABLED:'true',
+      NEXT_PUBLIC_POS_SALE_IDEMPOTENCY_ENABLED:'true',NEXT_PUBLIC_POS_REFERRAL_CHECKOUT_ENABLED:'true',
+      NEXT_PUBLIC_POS_REFERRAL_WALLET_ENABLED:'true',NEXT_PUBLIC_REFERRAL_DISPOSABLE_DYNAMIC_CHECKOUT:'true',
       CUT_CLUB_STAGING_REWARD_BRANCH_ID:'1',CUT_CLUB_STAGING_REWARD_APPROVED_BRANCHES_JSON:JSON.stringify([tenant+':1']),
       CUT_CLUB_STAGING_APPROVED_BRANCHES_JSON:JSON.stringify([tenant+':1']),
     });
@@ -174,6 +176,7 @@ async function main(){
     `)).recordset[0];
     assert.deepEqual(uiState,{Coins:300,Stock:0,LedgerRows:1,Commands:1,Vouchers:1,OpenIntents:0});
     console.log('CROSS_REPO_CUSTOMER_UI PASS: actual mobile checkout and voucher reveal; desktop reload; one SQL debit');
+    await require('./browser-cashier-page.cjs')(browser,expect,backend);
 
   }finally{
     await browser?.close().catch(()=>{});
