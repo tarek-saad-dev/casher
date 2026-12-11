@@ -26,12 +26,14 @@ describe('scoped staging voucher pilot',()=>{
   expect(stagingVoucherPilotScopeEnabled(scope,{...e,DB_DATABASE:'last132'})).toBe(false);
   expect(stagingVoucherPilotScopeEnabled(scope,{...e,CLOUD_DB_NAME:'last132'})).toBe(false);
   expect(stagingVoucherPilotScopeEnabled(scope,{...e,LOCAL_DB_SERVER:'remote'})).toBe(false);
+  for(const override of [{LOCAL_DB_PORT:'1433'},{LOCAL_DB_NAME:'other'},{LOCAL_DB_USER:'other'}])
+   expect(stagingVoucherPilotScopeEnabled(scope,{...e,...override})).toBe(false);
   expect(stagingVoucherPilotScopeEnabled(scope,{...e,REFERRAL_STAGING_VOUCHER_PILOT_UNTIL:new Date(Date.now()-1000).toISOString()})).toBe(false);
   expect(stagingVoucherPilotScopeEnabled(scope,{...e,REFERRAL_STAGING_VOUCHER_PILOT_UNTIL:new Date(Date.now()+90000000).toISOString()})).toBe(false);
  });
  it('requires exact SQL identity and synthetic tenant, not CUT customers',async()=>{
   for(const [k,v] of Object.entries(env()))vi.stubEnv(k,v);
-  vi.stubEnv('LOCAL_DB_SERVER','');
+  for(const key of ['LOCAL_DB_SERVER','LOCAL_DB_PORT','LOCAL_DB_NAME','LOCAL_DB_USER'])vi.stubEnv(key,'');
   try{
    for(const bad of [{recordset:[{...identity.recordset[0],db:'last132'}]},{recordset:[{...identity.recordset[0],login:'sa'}]},{recordset:[{...identity.recordset[0],tc:2}]}]){
     m.query.mockResolvedValueOnce(bad);
@@ -43,7 +45,7 @@ describe('scoped staging voucher pilot',()=>{
  });
  it.each(['award','spend'] as const)('enrolls %s only on the same transaction and scope, rechecking the flag',async(operation)=>{
   for(const [k,v] of Object.entries(env()))vi.stubEnv(k,v);
-  vi.stubEnv('LOCAL_DB_SERVER','');
+  for(const key of ['LOCAL_DB_SERVER','LOCAL_DB_PORT','LOCAL_DB_NAME','LOCAL_DB_USER'])vi.stubEnv(key,'');
   const t=tx(),award=operation==='award';
   try{
    m.query.mockResolvedValueOnce(identity).mockResolvedValueOnce(tenant)

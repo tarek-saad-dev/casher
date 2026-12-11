@@ -2,7 +2,7 @@ import {NextRequest,NextResponse} from 'next/server';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {POST} from './route';
 import {DraftError} from '@/lib/referrals/programDraftContract';
-import {matchesDynamicReferralFinancialQuote,parseDisposableDynamicCheckoutResponse,parseDynamicReferralReadPreview} from '@/lib/referrals/dynamicPosPreviewContract';
+import {matchesDynamicReferralFinancialQuote,parseDisposableDynamicCheckoutResponse,parseDynamicReferralReadPreview,parseStagingVoucherPilotResponse} from '@/lib/referrals/dynamicPosPreviewContract';
 const mock=vi.hoisted(()=>({auth:vi.fn(),enabled:vi.fn(),read:vi.fn()}));
 vi.mock('@/lib/api-auth',()=>({requirePageAccess:mock.auth,isAuthResult:(v:unknown)=>!(v instanceof Response)}));
 vi.mock('@/lib/referrals/dynamicPosPreviewService',()=>({dynamicPosPreviewEnabled:mock.enabled,readDynamicPosPreview:mock.read}));
@@ -78,6 +78,14 @@ describe('disposable dynamic POS client admission',()=>{
   programId:quote.programId,version:1,lifecycleRevision:2,friendDiscountBps:4000,
   subtotalMinor:20000,discountMinor:8000,payableMinor:12000,quote};
  it('accepts exact admitted quote',()=>expect(parseDisposableDynamicCheckoutResponse(response)).toEqual(quote));
+ it('separates synthetic staging voucher admission from disposable and ordinary read-only responses',()=>{
+  const {disposableCheckout,...base}=response;expect(disposableCheckout).toBe(true);
+  const pilot={...base,previewOnly:true,financiallyEnabled:false,stagingVoucherPilot:true};
+  expect(parseStagingVoucherPilotResponse(pilot)).toEqual(quote);
+  expect(parseDisposableDynamicCheckoutResponse(pilot)).toBeNull();
+  expect(parseStagingVoucherPilotResponse(response)).toBeNull();
+  for(const invalid of [{...pilot,disposableCheckout:true},{...pilot,quote:{...quote,unit:'COINS'}},{...pilot,quote:{...quote,unit:'CREDIT_MINOR'}},{...pilot,checkoutAvailable:false},{...pilot,financiallyEnabled:true}])expect(parseStagingVoucherPilotResponse(invalid)).toBeNull();
+ });
  it.each(['COINS','CREDIT_MINOR'])('accepts server-admitted %s awards',unit=>{
   const award={...quote,unit,awardUnits:250};expect(parseDisposableDynamicCheckoutResponse({...response,quote:award})).toEqual(award);
  });

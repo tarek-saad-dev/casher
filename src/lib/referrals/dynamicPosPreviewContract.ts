@@ -40,9 +40,18 @@ export function matchesDynamicReferralFinancialQuote(authoritative:DynamicReferr
 /** Browser admission is explicit, limited to the disposable checkout response.
  * The backend re-evaluates every field under the invoice transaction. */
 export function parseDisposableDynamicCheckoutResponse(raw:unknown):DynamicReferralFinancialQuote|null{
+ return parseAdmittedDynamicQuote(raw,'disposable');
+}
+/** Separate response marker for the synthetic staging pilot; ordinary UI never uses this decoder. */
+export function parseStagingVoucherPilotResponse(raw:unknown):DynamicReferralFinancialQuote|null{
+ return parseAdmittedDynamicQuote(raw,'staging');
+}
+function parseAdmittedDynamicQuote(raw:unknown,mode:'disposable'|'staging'):DynamicReferralFinancialQuote|null{
  if(!raw||typeof raw!=='object'||Array.isArray(raw))return null;
  const r=raw as Record<string,unknown>,q=r.quote as Record<string,unknown>|null;
- if(r.ok!==true||r.kind!=='MATCH'||r.checkoutAvailable!==true||r.disposableCheckout!==true||!q||
+ const admitted=mode==='disposable'?r.disposableCheckout===true&&!Object.prototype.hasOwnProperty.call(r,'stagingVoucherPilot'):
+  r.stagingVoucherPilot===true&&!Object.prototype.hasOwnProperty.call(r,'disposableCheckout')&&r.previewOnly===true&&r.financiallyEnabled===false&&q?.unit==='VOUCHER_BPS';
+ if(r.ok!==true||r.kind!=='MATCH'||r.checkoutAvailable!==true||!admitted||!q||
     typeof q!=='object'||Array.isArray(q)||Object.keys(q).length!==financialQuoteKeys.length||
     !financialQuoteKeys.every(k=>Object.prototype.hasOwnProperty.call(q,k)))return null;
  const bounded=(v:unknown,min:number,max:number)=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=min&&v<=max;
@@ -64,7 +73,7 @@ export function parseDynamicReferralReadPreview(raw:unknown):DynamicReferralRead
  const r=raw as Record<string,unknown>;
  if(r.ok!==true||r.kind!=='MATCH'||r.previewOnly!==true||r.financiallyEnabled!==false||
     r.checkoutAvailable!==false||Object.prototype.hasOwnProperty.call(r,'quote')||
-    Object.prototype.hasOwnProperty.call(r,'disposableCheckout'))return null;
+    Object.prototype.hasOwnProperty.call(r,'disposableCheckout')||Object.prototype.hasOwnProperty.call(r,'stagingVoucherPilot'))return null;
  const bounded=(v:unknown,min:number,max:number):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=min&&v<=max;
  if(!bounded(r.friendDiscountBps,0,9999)||!bounded(r.subtotalMinor,1,Number.MAX_SAFE_INTEGER)||
     !bounded(r.discountMinor,0,Number.MAX_SAFE_INTEGER)||!bounded(r.payableMinor,1,Number.MAX_SAFE_INTEGER)||

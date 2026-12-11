@@ -12,6 +12,8 @@ export function stagingVoucherPilotScopeEnabled(scope:ReferralPilotScope,e:NodeJ
  e.DB_SERVER==='127.0.0.1'&&e.DB_PORT==='14330'&&e.DB_DATABASE==='last132_agent'&&e.DB_USER==='drvo_agent'&&
  e.CLOUD_DB_SERVER==='127.0.0.1'&&e.CLOUD_DB_PORT==='14330'&&e.CLOUD_DB_NAME==='last132_agent'&&e.CLOUD_DB_USER==='drvo_agent'&&
  (!e.LOCAL_DB_SERVER||e.LOCAL_DB_SERVER==='127.0.0.1')&&
+ (!e.LOCAL_DB_PORT||e.LOCAL_DB_PORT==='14330')&&(!e.LOCAL_DB_NAME||e.LOCAL_DB_NAME==='last132_agent')&&
+ (!e.LOCAL_DB_USER||e.LOCAL_DB_USER==='drvo_agent')&&
  e.REFERRAL_PROGRAM_DRAFTS_ENABLED==='true'&&e.REFERRAL_PROGRAM_LIFECYCLE_ENABLED==='true'&&e.REFERRAL_DYNAMIC_POS_PREVIEW_ENABLED==='true'&&
  e.POS_REFERRAL_CHECKOUT_ENABLED==='true'&&e.POS_REFERRAL_REDEEM_ENABLED==='true'&&e.POS_REFERRAL_REVERSAL_ENABLED==='true'&&e.POS_SALE_IDEMPOTENCY_ENABLED==='true';
 }
