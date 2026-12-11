@@ -24,6 +24,13 @@ describe('shared POS referral transaction',()=>{
     await expect(preparePosReferral(tx,input)).rejects.toMatchObject({code:'DYNAMIC_QUOTE_REQUIRED',status:409});
     expect(mock.prepare).not.toHaveBeenCalled();expect(mock.query).not.toHaveBeenCalled();
   });
+  it('fails closed for an old first-visit request in runtime preview mode even without disposable checkout',async()=>{
+    vi.stubEnv('REFERRAL_DYNAMIC_POS_PREVIEW_ENABLED','true');
+    try{
+      await expect(preparePosReferral(tx,input)).rejects.toMatchObject({code:'DYNAMIC_QUOTE_REQUIRED',status:409});
+      expect(mock.prepare).not.toHaveBeenCalled();expect(mock.query).not.toHaveBeenCalled();
+    }finally{vi.unstubAllEnvs();}
+  });
   it.each([null,{}, {programId:'forged'}])('rejects a dynamic quote before legacy financial preparation',async(dynamicReferralQuote)=>{
     await expect(preparePosReferral(tx,{...input,dynamicReferralQuote})).rejects.toMatchObject({code:'REFERRALS_DISABLED',status:503});
     expect(mock.prepare).not.toHaveBeenCalled();expect(mock.query).not.toHaveBeenCalled();
