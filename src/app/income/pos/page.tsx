@@ -8,6 +8,7 @@ import {referralDraftStale,referralDraftPayload,createVoucherDraft,createCreditD
 import type {UnifiedPosVoucher} from '@/lib/referrals/posUnifiedWallet';
 import type {DynamicReferralFinancialQuote} from '@/lib/referrals/dynamicPosPreviewContract';
 const DYNAMIC_REFERRAL_UI_ENABLED=process.env.NEXT_PUBLIC_REFERRAL_DISPOSABLE_DYNAMIC_CHECKOUT==='true';
+const DYNAMIC_REFERRAL_READ_UI_ENABLED=process.env.NEXT_PUBLIC_REFERRAL_DYNAMIC_POS_PREVIEW_ENABLED==='true'&&!DYNAMIC_REFERRAL_UI_ENABLED;
 const POS_REFERRALS_UI_ENABLED=POS_SALE_IDEMPOTENCY_UI_ENABLED&&process.env.NEXT_PUBLIC_POS_REFERRAL_CHECKOUT_ENABLED==='true';
 import { AlertTriangle, CheckCircle, X } from 'lucide-react';
 import { Separator } from '@/components/ui/separator';
@@ -1194,24 +1195,25 @@ export default function PosPage() {
       voucherId:permanentReferral&&'voucherId' in permanentReferral?permanentReferral.voucherId:null,
       percent:permanentReferral?.percent,
       creditMinor:permanentReferral&&'creditMinor' in permanentReferral?permanentReferral.creditMinor:undefined,
-      unified:DYNAMIC_REFERRAL_UI_ENABLED?{
+      unified:(DYNAMIC_REFERRAL_UI_ENABLED||DYNAMIC_REFERRAL_READ_UI_ENABLED)?{
+        readOnly:DYNAMIC_REFERRAL_READ_UI_ENABLED,
         subtotalMinor:Math.round(totals.subTotal*100),
         onVoucher:(v:UnifiedPosVoucher,clientId:number)=>{
-          if(!referralCanApply||saveLockRef.current||clientId!==state.customer?.ClientID||decemberKeyRef.current!==decemberKey||!v.redemptionEnabled)return;
+          if(!DYNAMIC_REFERRAL_UI_ENABLED||!referralCanApply||saveLockRef.current||clientId!==state.customer?.ClientID||decemberKeyRef.current!==decemberKey||!v.redemptionEnabled)return;
           const draft=createVoucherDraft(decemberKey,totals.subTotal,v);if(!draft)return;
           setPermanentReferral(draft);setDiscountPercent(draft.percent);setVouchersOpen(false);
         },
         onCredit:(minor:number,clientId:number)=>{
-          if(!referralCanApply||saveLockRef.current||clientId!==state.customer?.ClientID||decemberKeyRef.current!==decemberKey||
+          if(!DYNAMIC_REFERRAL_UI_ENABLED||!referralCanApply||saveLockRef.current||clientId!==state.customer?.ClientID||decemberKeyRef.current!==decemberKey||
             !Number.isSafeInteger(minor)||minor<1||minor>=Math.round(totals.subTotal*100))return;
           const draft=createCreditDraft(decemberKey,totals.subTotal,minor);if(!draft)return;
           setPermanentReferral(draft);setDiscountValue(minor/100);setVouchersOpen(false);
         },
       }:undefined,
-      dynamic:DYNAMIC_REFERRAL_UI_ENABLED?{
+      dynamic:(DYNAMIC_REFERRAL_UI_ENABLED||DYNAMIC_REFERRAL_READ_UI_ENABLED)?{
         key:decemberKey,items:state.items.map(i=>({proId:i.ProID,sPrice:i.SPrice,qty:i.Qty,bonus:i.Bonus})),
         onApply:(code:string,clientId:number,quote:DynamicReferralFinancialQuote)=>{
-          if(!referralCanApply||saveLockRef.current||clientId!==state.customer?.ClientID||decemberKeyRef.current!==decemberKey)return;
+          if(!DYNAMIC_REFERRAL_UI_ENABLED||!referralCanApply||saveLockRef.current||clientId!==state.customer?.ClientID||decemberKeyRef.current!==decemberKey)return;
           const draft=createCampaignDraft(decemberKey,totals.subTotal,code,quote);if(!draft)return;
           setPermanentReferral(draft);setDiscountPercent(draft.percent);setVouchersOpen(false);
         },
