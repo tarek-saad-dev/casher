@@ -36,7 +36,9 @@ export async function readReferralProgramSelection(tx:Transaction,input:Referral
     AND EXISTS(SELECT 1 FROM dbo.Location l WHERE l.TenantId=@tenant AND l.LegacyBranchId=@branch AND l.Status=N'active');`);
  const row=scope.recordset[0],referrerId=Number(row?.ReferrerClientID);
  if(scope.recordset.length!==1||!id(referrerId)||referrerId===clientId||Number(row.Claimed)!==0)fail('SELECTION_NOT_ELIGIBLE');
- await assertReferralCheckoutCatalogPrices(tx,tenantId,input.lines);
+ // The campaign serviceIds scope is service-only, even for an unrestricted
+ // list of services. Retail products must not inflate the eligible subtotal.
+ await assertReferralCheckoutCatalogPrices(tx,tenantId,input.lines,{servicesOnly:true});
  const gross=priceReferralAtBasisPoints(input.lines,{},0);
  const invoiceMinor=Math.round(gross.subTotal*100);
  if(!Number.isSafeInteger(invoiceMinor)||invoiceMinor<1)fail('INVALID_SELECTION_INPUT',400);

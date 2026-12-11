@@ -673,6 +673,12 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    const preview=()=>atomic(tx=>previewDisposableReferralProgram(tx,{tenantId:tenant,clientId:251,branchId:1,code:'CUT-4123456789ABCDEF01234567',lines:[line]}));
    expect(await preview()).toMatchObject({kind:'MATCH',programId:top.programId,version:1,lifecycleRevision:1,
     financiallyEnabled:false,friendDiscountBps:3000,pricing:{grandTotal:140},reward:{additionalAward:2000}});
+   // The existing synthetic retail row has a valid price and belongs to this
+   // tenant, but cannot count as a service even for an all-services program.
+   for(const lines of [[{proId:22,sPrice:100,qty:1,bonus:0}],[line,{proId:22,sPrice:100,qty:1,bonus:0}]]){
+    await expect(atomic(tx=>previewDisposableReferralProgram(tx,{tenantId:tenant,clientId:251,branchId:1,code:'CUT-4123456789ABCDEF01234567',lines}))).rejects.toMatchObject({code:'REFERRAL_DISCOUNT_CONFLICT'});
+   }
+   expect(await preview()).toMatchObject({kind:'MATCH',programId:top.programId,pricing:{grandTotal:140}});
    const newer=await saveReferralDraft(tenant,1,{programId:top.programId,expectedVersion:1,name:'Unsaved approval selection',rules:{...rules,priority:99995,friendDiscountBps:9000}});
    expect(await preview()).toMatchObject({programId:top.programId,version:1,friendDiscountBps:3000});
    expect(newer.version).toBe(2);

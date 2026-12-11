@@ -25,6 +25,7 @@ export async function assertReferralCheckoutCatalogPrices(
   executor: ConnectionPool | Transaction,
   tenantId: string,
   lines: CheckoutLine[],
+  options: { servicesOnly?: boolean } = {},
 ): Promise<void> {
   if (!Array.isArray(lines) || lines.length < 1 || lines.length > 100 ||
       lines.some((line) =>
@@ -47,7 +48,8 @@ export async function assertReferralCheckoutCatalogPrices(
   const found = await request.query(`
     SELECT ProID, SPrice1, Bonus, isDeleted
     FROM dbo.TblPro
-    WHERE TenantId = @tenantId AND ProID IN (${bind.join(',')});
+    WHERE TenantId = @tenantId AND ProID IN (${bind.join(',')})
+      ${options.servicesOnly ? "AND ProType = N'serv'" : ''};
   `);
   const prices = new Map(
     (found.recordset as CatalogRow[]).map((r) => [Number(r.ProID), r]),

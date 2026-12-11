@@ -41,6 +41,16 @@ describe('tenant catalog pricing in the atomic referral sale', () => {
     expect(mocks.bound).toMatchObject({ tenantId, proId0: 9 });
   });
 
+  it('requires service catalog rows for dynamic campaign selection without changing legacy eligibility', async () => {
+    await assertReferralCheckoutCatalogPrices(db, tenantId, [item], {servicesOnly:true});
+    expect(mocks.query).toContain("AND ProType = N'serv'");
+    await assertReferralCheckoutCatalogPrices(db, tenantId, [item]);
+    expect(mocks.query).not.toContain('ProType');
+    mocks.recordset = [];
+    await expect(assertReferralCheckoutCatalogPrices(db, tenantId, [item], {servicesOnly:true}))
+      .rejects.toMatchObject({code:'REFERRAL_DISCOUNT_CONFLICT'});
+  });
+
   it('rejects discount abuse via tampered custom price', async () => {
     await expect(assertReferralCheckoutCatalogPrices(db, tenantId, [{ ...item, sPrice: 1 }]))
       .rejects.toThrowError(expect.objectContaining({ code: 'REFERRAL_DISCOUNT_CONFLICT' }));
