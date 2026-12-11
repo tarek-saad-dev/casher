@@ -46,13 +46,15 @@ describe('scoped staging voucher pilot',()=>{
   vi.stubEnv('LOCAL_DB_SERVER','');
   const t=tx(),award=operation==='award';
   try{
-   m.query.mockImplementation((q:string)=>Promise.resolve(q.includes('DB_NAME()')?identity:tenant));
+   m.query.mockResolvedValueOnce(identity).mockResolvedValueOnce(tenant)
+    .mockResolvedValueOnce(identity).mockResolvedValueOnce(tenant);
    await enrollStagingVoucherPilotTransaction(t,scope,operation);
    await expect(assertRollbackReferralWriterTransaction(t,award,!award,false,scope)).resolves.toBeUndefined();
    await expect(assertRollbackReferralWriterTransaction(t,!award,award,false,scope)).rejects.toMatchObject({status:503});
    await expect(assertRollbackReferralWriterTransaction(t,false,false,true,scope)).rejects.toMatchObject({status:503});
    await expect(assertRollbackReferralWriterTransaction(t,award,!award,false,{...scope,branchId:8})).rejects.toMatchObject({status:503});
    await expect(assertRollbackReferralWriterTransaction(tx(),award,!award,false,scope)).rejects.toMatchObject({status:503});
+   expect(m.query).toHaveBeenCalledTimes(4);
    vi.stubEnv('REFERRAL_STAGING_VOUCHER_PILOT','0');
    await expect(assertRollbackReferralWriterTransaction(t,award,!award,false,scope)).rejects.toMatchObject({status:503});
   }finally{vi.unstubAllEnvs();}
