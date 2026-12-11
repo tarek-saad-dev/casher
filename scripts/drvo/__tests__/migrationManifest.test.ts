@@ -18,7 +18,7 @@ describe('DRVO migration manifest', () => {
   it('has valid ordering, unique ids/keys, and resolvable dependencies', () => {
     expect(() => assertDrvoMigrationManifestValid()).not.toThrow();
     expect(DRVO_MIGRATIONS.map((m) => m.migrationId)).toEqual([
-      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 25, 26, 27, 28, 29,
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 31, 33, 34, 35, 36, 37, 38,
     ]);
     expect(DRVO_MIGRATIONS.map((m) => m.migrationKey)).toContain('tenant-brand-profile');
     expect(DRVO_MIGRATIONS.map((m) => m.migrationKey)).toContain('employee-late-deduction');
@@ -68,6 +68,40 @@ describe('DRVO migration manifest', () => {
         path.join(process.cwd(), 'db/drvo-migrations/007-booking-hold-key/schema.sql'),
       ),
     );
+    const referral=DRVO_MIGRATIONS.find(m=>m.migrationKey==='referral-discounts')!;
+    expect(referral.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/023-referral-discounts/schema.sql')));
+    expect(referral.control).toMatchObject({kind:'schema',risk:'MEDIUM',requiresBackup:true});
+    const idempotency=DRVO_MIGRATIONS.find(m=>m.migrationKey==='pos-sale-idempotency')!;
+    expect(idempotency.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/024-pos-sale-idempotency/schema.sql')));
+    const invoiceHistory=DRVO_MIGRATIONS.find(m=>m.migrationKey==='pos-sale-invoice-history')!;
+    expect(invoiceHistory.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/031-pos-sale-invoice-history/schema.sql')));
+    expect(invoiceHistory.dependencies).toContain('pos-sale-idempotency');
+    expect(invoiceHistory.migrationId).toBe(31);
+    expect(DRVO_MIGRATIONS.some(m=>m.migrationId===30||m.migrationId===32)).toBe(false);
+    const drafts=DRVO_MIGRATIONS.find(m=>m.migrationKey==='referral-program-drafts')!;
+    expect(drafts.migrationId).toBe(33);
+    expect(drafts.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/033-referral-program-drafts/schema.sql')));
+    expect(drafts.control.requiresBackup).toBe(true);
+    const lifecycle=DRVO_MIGRATIONS.find(m=>m.migrationKey==='referral-program-lifecycle')!;
+    expect(lifecycle.migrationId).toBe(34);
+    expect(lifecycle.dependencies).toContain('referral-program-drafts');
+    expect(lifecycle.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/034-referral-program-lifecycle/schema.sql')));
+    const allocation=DRVO_MIGRATIONS.find(m=>m.migrationKey==='referral-program-allocation')!;
+    expect(allocation.migrationId).toBe(35);
+    expect(allocation.dependencies).toContain('referral-program-lifecycle');
+    expect(allocation.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/035-referral-program-allocation/schema.sql')));
+    const vouchers=DRVO_MIGRATIONS.find(m=>m.migrationKey==='referral-program-vouchers')!;
+    expect(vouchers.migrationId).toBe(36);
+    expect(vouchers.dependencies).toContain('referral-program-allocation');
+    expect(vouchers.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/036-referral-program-vouchers/schema.sql')));
+    const credit=DRVO_MIGRATIONS.find(m=>m.migrationKey==='referral-program-credit')!;
+    expect(credit.migrationId).toBe(37);
+    expect(credit.dependencies).toContain('referral-program-vouchers');
+    expect(credit.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/037-referral-program-credit/schema.sql')));
+    const restoration=DRVO_MIGRATIONS.find(m=>m.migrationKey==='referral-credit-restoration')!;
+    expect(restoration.migrationId).toBe(38);
+    expect(restoration.dependencies).toContain('referral-program-credit');
+    expect(restoration.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/038-referral-credit-restoration/schema.sql')));
     const memberWallet=DRVO_MIGRATIONS.find((m)=>m.migrationKey==='cut-club-member-wallet-auth')!;
     expect(memberWallet.checksum).toBe(
       checksumFile(path.join(process.cwd(),'db/drvo-migrations/026-cut-club-member-wallet/schema.sql')),

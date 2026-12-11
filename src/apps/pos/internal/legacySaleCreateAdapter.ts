@@ -1,4 +1,5 @@
 import 'server-only';
+import { preparePosReferral, finalizePosReferral, type PosReferralSaleFields } from '@/lib/referrals/posReferralTransaction';
 import { requireStagingZeroPayment, assertNoZeroInvoiceCash } from '@/lib/campaigns/december-exam/stagingZeroPayment';
 import { quoteDecemberInTransaction, persistDecemberRedemption, DecemberCheckoutError, type DecemberClaim } from '@/lib/campaigns/december-exam/stagingCheckout';
 import { confirmStagingDecemberReferral } from '@/lib/campaigns/december-exam/stagingInvoiceReferral';
@@ -26,7 +27,7 @@ export type LegacySaleCreateItemInput = {
   notes: string;
 };
 
-export type LegacySaleCreateTransactionInput = {
+export type LegacySaleCreateTransactionInput = PosReferralSaleFields & {
   items: LegacySaleCreateItemInput[];
   clientId: number | null;
   notes: string;
@@ -92,6 +93,7 @@ export async function executeLegacySaleCreateTransaction(
     requireShift: true,
   });
 
+  const referral = await preparePosReferral(transaction, input);
   const decemberQuote = input.decemberClaim ? await quoteDecemberInTransaction(transaction, {
     tenantId: input.decemberClaim.tenantId, branchId, clientId, items,
   }) : null;
@@ -379,5 +381,6 @@ export async function executeLegacySaleCreateTransaction(
   if (decemberZero) await assertNoZeroInvoiceCash(transaction, newInvID);
   if (decemberQuote) await persistDecemberRedemption(transaction, decemberQuote, newInvID);
   await confirmStagingDecemberReferral(transaction, { invoiceId: newInvID, clientId, branchId });
+  await finalizePosReferral(transaction, referral, { invID: newInvID, invType, expectedGrandTotal: grandTotal });
   return { invID: newInvID, invType, targetRecalcScopes };
 }

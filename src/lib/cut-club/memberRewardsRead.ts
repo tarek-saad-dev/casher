@@ -32,12 +32,16 @@ function safeCoins(v:unknown):number|null{
 }
 
 export async function loadMemberRewardCatalog(token:unknown):Promise<CutClubCatalog|null>{
-  const member=await getCutClubSession(token);
-  if(!member||!['ACTIVE','UNLINKED','REVIEW_REQUIRED'].includes(member.linkStatus))return null;
+  const tx=new sql.Transaction(await getPool());
+  await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+  try{
+  const member=await getCutClubSession(token,tx);
+  if(!member||!['ACTIVE','UNLINKED','REVIEW_REQUIRED'].includes(member.linkStatus)){
+    await tx.commit();return null;
+  }
   let balance:number|null=null;
-  const db=await getPool();
   if(member.linkStatus==='ACTIVE'&&member.legacyClientId){
-    const b=await db.request()
+    const b=await new sql.Request(tx)
       .input('tenant',sql.UniqueIdentifier,member.tenantId)
       .input('clientId',sql.Int,member.legacyClientId)
       .query<{PointsBalance:number|null}>(`
@@ -48,7 +52,7 @@ export async function loadMemberRewardCatalog(token:unknown):Promise<CutClubCata
       `);
     if(b.recordset.length===1)balance=safeCoins(b.recordset[0].PointsBalance);
   }
-  const found=await db.request().input('tenant',sql.UniqueIdentifier,member.tenantId).query<{
+  const found=await new sql.Request(tx).input('tenant',sql.UniqueIdentifier,member.tenantId).query<{
     ItemID:number;NameAr:string|null;NameEn:string|null;DescriptionAr:string|null;
     PriceCoins:number;ServiceID:number|null;StockQuantity:number|null;
     UnlimitedStock:boolean;ExpiresAfterDays:number|null;ActiveTenantServiceCount:number;
@@ -56,7 +60,7 @@ export async function loadMemberRewardCatalog(token:unknown):Promise<CutClubCata
     SELECT TOP(4) s.ItemID,s.NameAr,s.NameEn,s.DescriptionAr,s.PriceCoins,s.ServiceID,
       s.StockQuantity,s.UnlimitedStock,s.ExpiresAfterDays,
       (SELECT COUNT(*) FROM dbo.TblPro p
-       WHERE p.TenantId=@tenant AND p.ProID=s.ServiceID AND p.isDeleted=0) AS ActiveTenantServiceCount
+       WHERE p.TenantId=@tenant AND p.ProID=s.ServiceID AND p.isDeleted=0 AND p.ProType=N'serv') AS ActiveTenantServiceCount
     FROM dbo.TblLoyaltyStoreItem s
     WHERE s.ItemID IN (15,16,17,18)
       AND s.SalonID IS NULL AND s.IsActive=1 AND s.ItemType='FREE_SERVICE'
@@ -86,5 +90,7 @@ export async function loadMemberRewardCatalog(token:unknown):Promise<CutClubCata
       purchaseAvailable:false as const,
     }];
   });
+  await tx.commit();
   return {balance,purchaseEnabled:false,items};
+  }catch(e){await tx.rollback().catch(()=>null);throw e;}
 }

@@ -10,8 +10,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: drvo-staging-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # The two CUT CLUB candidates share one staging SQL environment. Never overlap
+  # their migration/financial smoke steps or cancel an active cleanup.
+  group: ${{ (github.head_ref == 'feat/cut-club-campaign-referrals' || github.head_ref == 'integration/cut-club-v1-20261207' || github.ref_name == 'feat/cut-club-campaign-referrals' || github.ref_name == 'integration/cut-club-v1-20261207') && 'drvo-staging-cut-club' || format('drvo-staging-{0}', github.event.pull_request.number || github.ref) }}
+  cancel-in-progress: false
 
 jobs:
   staging-gate:
@@ -24,6 +26,7 @@ jobs:
           github.event.pull_request.head.ref == 'feat/automatic-employee-late-deductions' ||
           github.event.pull_request.head.ref == 'fix/423-current-month-monthly-salary' ||
           github.event.pull_request.head.ref == 'feat/434-employee-month-carryover' ||
+          github.event.pull_request.head.ref == 'feat/cut-club-campaign-referrals' ||
           github.event.pull_request.head.ref == 'feat/584-treasury-income-breakdown'
         )
       )
@@ -160,6 +163,34 @@ jobs:
         if: github.event.pull_request.head.ref == 'feat/434-employee-month-carryover'
         timeout-minutes: 5
         run: npx tsx scripts/drvo/employee-month-carryover-staging-smoke.ts
+
+      - name: Referral paid sale, both POS writers and refund rollback proof (staging only)
+        if: github.event.pull_request.head.ref == 'feat/cut-club-campaign-referrals' || (github.event_name == 'workflow_dispatch' && github.ref_name == 'feat/cut-club-campaign-referrals')
+        timeout-minutes: 8
+        env:
+          DRVO_REFERRAL_ROLLBACK_TEST: '1'
+        run: npx tsx scripts/drvo/drvo248-referral-transaction-e2e-staging.ts
+
+      - name: Referral persisted-ledger integrity audit (staging read-only)
+        if: github.event.pull_request.head.ref == 'feat/cut-club-campaign-referrals' || (github.event_name == 'workflow_dispatch' && github.ref_name == 'feat/cut-club-campaign-referrals')
+        timeout-minutes: 3
+        env:
+          DRVO_REFERRAL_ROLLBACK_TEST: '1'
+        run: npx tsx scripts/drvo/drvo248-referral-financial-audit-staging.ts
+
+      - name: Authenticated referral sale/replay/refund HTTP acceptance (synthetic staging tenant only)
+        if: github.event.pull_request.head.ref == 'feat/cut-club-campaign-referrals' || (github.event_name == 'workflow_dispatch' && github.ref_name == 'feat/cut-club-campaign-referrals')
+        timeout-minutes: 18
+        env:
+          DRVO_REFERRAL_HTTP_TEST: '1'
+        run: npx tsx scripts/drvo/drvo248-referral-http-staging.ts
+
+      - name: Verify CUT tenant mixed-payment configuration (staging read-only)
+        if: github.event.pull_request.head.ref == 'feat/cut-club-campaign-referrals' || (github.event_name == 'workflow_dispatch' && github.ref_name == 'feat/cut-club-campaign-referrals')
+        timeout-minutes: 2
+        env:
+          DRVO_REFERRAL_ROLLBACK_TEST: '1'
+        run: npx tsx scripts/drvo/referral-cut-tenant-clearing-preflight.ts
 
       - name: Verify migration 9 ledger
         if: github.event.pull_request.head.ref != 'feat/584-treasury-income-breakdown'

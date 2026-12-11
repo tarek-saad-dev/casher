@@ -1,5 +1,6 @@
 'use client';
 
+import type {PermanentReferralControlProps} from '@/components/pos/PermanentReferralControls';
 import type {DecemberCheckoutControls,DecemberGroupControls} from '@/components/pos/DecemberReception';
 import MobileBottomSheet from '@/components/pos/mobile/MobileBottomSheet';
 import PosInvoicePanel, { PosInvoiceSaveActions } from '@/components/pos/PosInvoicePanel';
@@ -24,6 +25,7 @@ interface MobileInvoiceSheetProps {
   onPaymentMethodSelect: (id: number) => void;
   onPaymentAllocationsChange: (allocations: SaleState['paymentAllocations']) => void;
   onSave: (forcePrint?: boolean, source?: string) => void;
+  permanentReferral?: PermanentReferralControlProps;
   decemberCheckout?: DecemberCheckoutControls;
   decemberSaleVersion?: number;
   decemberGroup?: DecemberGroupControls;

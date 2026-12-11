@@ -1,6 +1,6 @@
 import {beforeEach,describe,expect,it,vi} from 'vitest';
 const stub=vi.hoisted(()=>({
-  session:vi.fn(),queries:[] as Array<{sql:string;params:Record<string,unknown>}>,
+  session:vi.fn(),begin:vi.fn(),commit:vi.fn(),rollback:vi.fn(),queryFailure:false,queries:[] as Array<{sql:string;params:Record<string,unknown>;tx:unknown}>,
   balance:[{PointsBalance:250}] as Array<{PointsBalance:number|null}>,
   rewards:[
     {ItemID:15,NameAr:'ماسك وجه',NameEn:'Face Mask',DescriptionAr:'ماسك',
@@ -12,31 +12,37 @@ const stub=vi.hoisted(()=>({
 vi.mock('server-only',()=>({}));
 vi.mock('@/lib/cut-club/memberOtp',()=>({getCutClubSession:stub.session}));
 vi.mock('@/lib/db',()=>({
-  sql:{UniqueIdentifier:'uuid',Int:'int'},
-  getPool:async()=>({request:()=>{
-    const params:Record<string,unknown>={};
-    return {input(k:string,_t:unknown,v:unknown){params[k]=v;return this;},
+  sql:{UniqueIdentifier:'uuid',Int:'int',ISOLATION_LEVEL:{SERIALIZABLE:4},
+    Transaction:class {begin=stub.begin;commit=stub.commit;rollback=stub.rollback;},
+    Request:class {
+      params:Record<string,unknown>={};
+      constructor(private tx:unknown){}
+      input(k:string,_t:unknown,v:unknown){this.params[k]=v;return this;}
       async query(s:string){
-        stub.queries.push({sql:s,params:{...params}});
+        stub.queries.push({sql:s,params:{...this.params},tx:this.tx});
+        if(stub.queryFailure)throw Error('SQL_UNAVAILABLE');
         if(s.includes('FROM dbo.TblLoyaltyStoreItem'))return {recordset:stub.rewards};
         if(s.includes('FROM dbo.TblClient c'))return {recordset:stub.balance};
         throw Error('Unexpected query');
-      }};
-  }}),
+      }
+    }},
+  getPool:async()=>({}),
 }));
+import {parseMemberRewardCatalogResponse} from '@/lib/cut-club/memberRewardReadContract';
 import {loadMemberRewardCatalog} from '@/lib/cut-club/memberRewardsRead';
 const tenant='413d433e-f36b-1410-8820-009ec495c7e1';
 describe('CUT CLUB verified-session Rewards read model',()=>{
   beforeEach(()=>{
-    stub.session.mockReset();stub.queries.length=0;stub.balance=[{PointsBalance:250}];
+    stub.session.mockReset();stub.begin.mockReset().mockResolvedValue(undefined);stub.commit.mockReset().mockResolvedValue(undefined);stub.rollback.mockReset().mockResolvedValue(undefined);stub.queryFailure=false;stub.queries.length=0;stub.balance=[{PointsBalance:250}];
     stub.session.mockResolvedValue({tenantId:tenant,legacyClientId:7,linkStatus:'ACTIVE'});
   });
-  it('never calls DB for absent or forbidden status-only session',async()=>{
+  it('never queries catalog or balance for absent or forbidden status-only session',async()=>{
     stub.session.mockResolvedValueOnce(null);
     expect(await loadMemberRewardCatalog('invalid')).toBeNull();
     stub.session.mockResolvedValueOnce({tenantId:tenant,linkStatus:'SUSPENDED',legacyClientId:null});
     expect(await loadMemberRewardCatalog('valid')).toBeNull();
     expect(stub.queries).toHaveLength(0);
+    expect(stub.commit).toHaveBeenCalledTimes(2);
   });
   it('lists approved global active service rewards without financial mutations',async()=>{
     const result=await loadMemberRewardCatalog('valid');
@@ -52,6 +58,10 @@ describe('CUT CLUB verified-session Rewards read model',()=>{
     expect(stub.queries[1].params).toEqual({tenant});
     expect(stub.queries[1].sql).toContain('p.TenantId=@tenant');
     expect(stub.queries[1].sql).toContain('p.isDeleted=0');
+    expect(stub.queries[1].sql).toContain("p.ProType=N'serv'");
+    const tx=stub.session.mock.calls[0][1];expect(tx).toBeDefined();
+    expect(stub.queries.every(q=>q.tx===tx)).toBe(true);
+    expect(stub.begin).toHaveBeenCalledWith(4);expect(stub.commit).toHaveBeenCalledTimes(1);
     // Match SQL statement keywords, not identifiers such as p.isDeleted.
     expect(stub.queries.every(q=>/^\s*SELECT\b/i.test(q.sql))).toBe(true);
     expect(stub.queries.some(q=>/\b(?:INSERT|UPDATE|DELETE|MERGE|EXEC(?:UTE)?|TRUNCATE|ALTER|DROP|CREATE|INTO)\b/i.test(q.sql))).toBe(false);
@@ -76,9 +86,32 @@ describe('CUT CLUB verified-session Rewards read model',()=>{
       expect((await loadMemberRewardCatalog('valid'))?.items[0]).toMatchObject({serviceId:null,serviceMappingReady:false,purchaseAvailable:false});
     }finally{stub.rewards=original;}
   });
+  it('rolls back on session or catalog SQL failure without returning partial balances',async()=>{
+    stub.session.mockRejectedValueOnce(Error('SESSION_READ_FAILED'));
+    await expect(loadMemberRewardCatalog('valid')).rejects.toThrow('SESSION_READ_FAILED');
+    expect(stub.queries).toHaveLength(0);
+    stub.queryFailure=true;
+    await expect(loadMemberRewardCatalog('valid')).rejects.toThrow('SQL_UNAVAILABLE');
+    expect(stub.rollback).toHaveBeenCalledTimes(2);
+    expect(stub.commit).not.toHaveBeenCalled();
+  });
   it('fails wallet balance closed when multiple active loyalty records exist',async()=>{
     stub.balance=[{PointsBalance:250},{PointsBalance:500}];
     const result=await loadMemberRewardCatalog('valid');
     expect(result?.balance).toBeNull();
   });
+});
+
+describe('portable member catalog read contract',()=>{
+ const item={id:17,nameAr:'عناية',nameEn:'Skin Care',description:'',priceCoins:80,serviceId:11,stockState:'available',expiresAfterDays:30,canAfford:true,serviceMappingReady:true,purchaseAvailable:false};
+ const valid={ok:true,balance:85.25,purchaseEnabled:false,items:[item]};
+ it('keeps approved service and strips unrecognized metadata',()=>expect(parseMemberRewardCatalogResponse({...valid,items:[{...item,tenantId:'not for client'}]})).toEqual(valid));
+ it('keeps unknown balance distinct from zero',()=>{
+  expect(parseMemberRewardCatalogResponse({...valid,balance:null,items:[{...item,canAfford:null}]}).balance).toBeNull();
+  expect(()=>parseMemberRewardCatalogResponse({...valid,balance:null})).toThrow();
+ });
+ it.each([{...valid,purchaseEnabled:true},{...valid,items:[{...item,purchaseAvailable:true}]},
+  {...valid,items:[{...item,serviceId:9}]},{...valid,items:[{...item,id:19}]},
+  {...valid,items:[{...item,canAfford:false}]},{...valid,items:[item,item]},
+  {...valid,items:[{...item,priceCoins:80.001}]},{...valid,items:[{...item,serviceMappingReady:false}]}])('rejects inconsistent catalog payload %#',x=>expect(()=>parseMemberRewardCatalogResponse(x)).toThrow());
 });
