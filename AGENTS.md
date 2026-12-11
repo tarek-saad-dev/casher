@@ -16,7 +16,7 @@ GitHub issues and pull requests are the source of truth for task scope and statu
 - Use GitHub Actions for the DRVO staging gate when Cursor/Cloud automations are unavailable. Never substitute production credentials for staging credentials.
 - Staging database only: `last132_agent`.
 - Production database `last132`: no access and no mutation.
-- Authorized agents may merge verified routine PRs without separate human approval. Push/merge to `main` automatically runs `.github/workflows/deploy-vps.yml` (`Deploy Casher to VPS`). Use that existing route and verify deployment; do not modify the workflow outside task scope.
+- Authorized agents may merge verified routine PRs without separate human approval. Push/merge of runtime changes to `main` automatically runs `.github/workflows/deploy-vps.yml` (`Deploy Casher to VPS`). Use that existing route and verify deployment; do not modify the workflow outside task scope.
 - Never commit secrets, credentials, or connection strings.
 - One builder branch per issue. Do not reuse another task's branch.
 - Implement only the scope in the originating issue.
@@ -56,7 +56,7 @@ Before any staging DB mutation: `DB_NAME() = last132_agent` and `SUSER_SNAME() =
 - the PR is open against `main`
 - the implementation is safe to deploy to production immediately when the authorized agent merges
 
-`MERGED` happens after a verified merge by an authorized agent or owner. Merge to `main` deploys production automatically.
+`MERGED` happens after a verified merge by an authorized agent or owner. Merge of runtime changes to `main` deploys production automatically.
 
 ## Mobile commands
 
@@ -93,3 +93,5 @@ Migration-aware lifecycle:
 - Authorized operators consult the private `tarek-saad-dev/drvo-infrastructure` repository, its `AGENTS.md`, `DATABASE_ACCESS.md` and `projects/registry.json` for verified project mapping and approved operations. Stop if access or mapping is missing.
 - Owner policy: routine task-scoped review, merge and deployment are authorized without separate human approval when technical gates pass. Follow the current central `AGENTS.md`; older human-only routine merge/deploy rules are superseded. Preserve migration, data safety, review, rollback and credential boundaries. Never give untrusted jobs production credentials.
 - Do not copy passwords, connection strings, host credentials, private registry contents or production data into this repository, issues or logs. Use approved private operations and bounded project-scoped diagnostics; prefer read-only database grants. Require explicit approval and verified recovery for destructive data actions and schema migrations.
+
+Policy-only updates to the explicit files listed in `deploy-vps.yml` do not trigger a production rebuild/restart. All runtime changes retain the existing deployment workflow. A manual workflow run, when technically necessary, remains a distinct operation. Do not use a policy-only change to trigger an unrelated deployment or to bypass technical or migration gates.
