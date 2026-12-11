@@ -7,7 +7,7 @@ import PosReferralPreview from './PosReferralPreview';
 import PosReferralRewardWallet from './PosReferralRewardWallet';
 export type PermanentReferralControlProps={
   active:boolean;stale:boolean;canApply:boolean;code:string|null;voucherId:number|null;walletEnabled:boolean;
-  creditMinor?:number;unified?:{subtotalMinor:number;onVoucher:(voucher:UnifiedPosVoucher,clientId:number)=>void;onCredit:(minor:number,clientId:number)=>void};
+  creditMinor?:number;unified?:{readOnly?:boolean;subtotalMinor:number;onVoucher:(voucher:UnifiedPosVoucher,clientId:number)=>void;onCredit:(minor:number,clientId:number)=>void};
   percent?:number;dynamic?:{key:string;items:{proId:number;sPrice:number;qty:number;bonus:number}[];onApply:(code:string,clientId:number,quote:DynamicReferralFinancialQuote)=>void};
   onCode:(code:string,clientId:number)=>void;onVoucher:(voucherId:number,clientId:number)=>void;onClear:()=>void;
 };
