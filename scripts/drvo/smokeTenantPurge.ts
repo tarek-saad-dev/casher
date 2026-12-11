@@ -19,7 +19,11 @@ export async function purgeSmokeTenant(pool: sql.ConnectionPool, tenantCode: str
     .input('code', sql.NVarChar(64), tenantCode)
     .query(`SELECT TenantId FROM dbo.Tenant WHERE Code = @code;`);
   if (!tenant.recordset.length) return false;
+  if (tenant.recordset.length !== 1) throw new Error('Ambiguous smoke tenant identity');
   const tenantId = String(tenant.recordset[0].TenantId);
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tenantId)) {
+    throw new Error('Invalid smoke tenant identity');
+  }
 
   const ids = async (query: string) =>
     (await pool.request().input('tenantId', sql.UniqueIdentifier, tenantId).query(query)).recordset.map(
@@ -50,10 +54,14 @@ export async function purgeSmokeTenant(pool: sql.ConnectionPool, tenantCode: str
     `)
   ).recordset as { tbl: string; col: string }[];
 
+  // When a table has explicit tenant ownership, legacy ids may identify
+  // references/actors rather than owners. Never use them as delete authority.
+  const tenantTables = new Set(columns.filter(c => c.col.toLowerCase() === 'tenantid').map(c => c.tbl));
   const targets: Target[] = [];
   for (const { tbl, col } of columns) {
     if (tbl === 'dbo.Tenant') continue;
     const lower = col.toLowerCase();
+    if (tenantTables.has(tbl) && lower !== 'tenantid') continue;
     if (lower === 'tenantid') targets.push({ table: tbl, column: col, kind: 'tenant' });
     else if (lower === 'locationid' && tbl !== 'dbo.Location') targets.push({ table: tbl, column: col, kind: 'location' });
     else if ((lower === 'branchid' || lower === 'legacybranchid') && tbl !== 'dbo.TblBranch') targets.push({ table: tbl, column: col, kind: 'branch' });
@@ -80,7 +88,6 @@ export async function purgeSmokeTenant(pool: sql.ConnectionPool, tenantCode: str
   };
 
   // Child tables without a tenant column (e.g. TblExpCatEmpMap) block deletes of their tenant-owned parents.
-  const tenantTables = new Set(targets.filter((t) => t.kind === 'tenant').map((t) => t.table));
   const fks = (
     await pool.request().query(`
       SELECT cs.name + '.' + ct.name AS child, cc.name AS childCol,
@@ -96,7 +103,8 @@ export async function purgeSmokeTenant(pool: sql.ConnectionPool, tenantCode: str
       WHERE (SELECT COUNT(*) FROM sys.foreign_key_columns x WHERE x.constraint_object_id = fk.object_id) = 1;
     `)
   ).recordset as { child: string; childCol: string; parent: string; parentCol: string }[];
-  const childDeletes = fks.filter((f) => tenantTables.has(f.parent) && !tenantTables.has(f.child));
+  const childDeletes = fks.filter((f) => f.parent !== 'dbo.Tenant' &&
+    tenantTables.has(f.parent) && !tenantTables.has(f.child));
   const runChildDelete = async (f: (typeof childDeletes)[number]): Promise<number> => {
     const q = (t: string) => t.split('.').map((p) => `[${p}]`).join('.');
     const r = await pool
@@ -107,8 +115,8 @@ export async function purgeSmokeTenant(pool: sql.ConnectionPool, tenantCode: str
   };
 
   const finals: Target[] = [
-    ...(branchIds.length ? [{ table: 'dbo.TblBranch', column: 'BranchID', kind: 'branch' as const }] : []),
-    ...(userIds.length ? [{ table: 'dbo.TblUser', column: 'UserID', kind: 'user' as const }] : []),
+    ...(branchIds.length && !tenantTables.has('dbo.TblBranch') ? [{ table: 'dbo.TblBranch', column: 'BranchID', kind: 'branch' as const }] : []),
+    ...(userIds.length && !tenantTables.has('dbo.TblUser') ? [{ table: 'dbo.TblUser', column: 'UserID', kind: 'user' as const }] : []),
   ];
 
   let lastErrors: string[] = [];
@@ -136,7 +144,7 @@ export async function purgeSmokeTenant(pool: sql.ConnectionPool, tenantCode: str
     }
     const left = await pool.request().input('tenantId', sql.UniqueIdentifier, tenantId).query(`SELECT COUNT(*) AS n FROM dbo.Tenant WHERE TenantId = @tenantId;`);
     if (Number(left.recordset[0].n) === 0 && lastErrors.length === 0) return true;
-    if (deleted === 0 && Number(left.recordset[0].n) === 0) return true;
+    // Missing tenant is not proof of cleanup when any DELETE failed.
     if (deleted === 0 && pass > 0) break;
   }
   throw new Error(`purge of ${tenantCode} incomplete: ${lastErrors.slice(0, 3).join(' | ')}`);
