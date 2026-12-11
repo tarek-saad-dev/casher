@@ -79,7 +79,7 @@ export async function POST(req: NextRequest) {
     referralRequest = dynamic || body.referralCode != null || body.referralVoucherId != null;
     // Previously committed legacy requests may still replay, but a new first-visit
     // sale must use the admitted campaign quote when dynamic checkout is selected.
-    if(!dynamic&&body.referralCode!=null&&disposableDynamicCheckoutEnabled())
+    if(!dynamic&&body.referralCode!=null&&(disposableDynamicCheckoutEnabled()||process.env.REFERRAL_DYNAMIC_POS_PREVIEW_ENABLED==='true'))
       throw new DraftError('DYNAMIC_QUOTE_REQUIRED',409);
     // Release only with durable replay and audited refund protection.
     if (referralRequest && (!idempotency || !referralRefundEnabled()))
