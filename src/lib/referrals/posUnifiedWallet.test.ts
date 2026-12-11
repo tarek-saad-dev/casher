@@ -8,6 +8,11 @@ describe('unified cashier reward snapshot',()=>{
  it('keeps coins and currency separate and accepts exact provenance',()=>{
   expect(parseUnifiedPosWallet(wallet,7)).toEqual({coins:550,promoCreditMinor:2000,creditCheckoutAvailable:true,vouchers:[voucher]});
  });
+ it('accepts only a non-spendable snapshot in normal runtime read-only mode',()=>{
+  const read={...wallet,disposableCheckout:false,creditCheckoutAvailable:false,vouchers:[{...voucher,redemptionEnabled:false}]};
+  expect(parseUnifiedPosWallet(read,7,true)).toMatchObject({coins:550,promoCreditMinor:2000,creditCheckoutAvailable:false});
+  for(const raw of [wallet,{...read,creditCheckoutAvailable:true},{...read,vouchers:[voucher]},{...read,clientId:8}])expect(()=>parseUnifiedPosWallet(raw,7,true)).toThrow();
+ });
  it.each([
   {...wallet,clientId:8},{...wallet,disposableCheckout:false},{...wallet,financiallyEnabled:true},
   {...wallet,promoCreditMinor:2001},{...wallet,coins:-1},{...wallet,coins:1.001},
