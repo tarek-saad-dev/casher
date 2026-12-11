@@ -15,8 +15,8 @@ const DB_NAME = 'last132_agent';
 const DB_LOGIN = 'drvo_agent';
 const MIGRATION_9_SHA = 'a711f08b6e4ff2954611145120ed6d26634e55d0c67a9ecbc35bc3b792f96427';
 
-type Action = 'identity' | 'migration9' | 'cleanup' | 'cut-club-ledger';
-const accepted = ['identity', 'migration9', 'cleanup', 'cut-club-ledger'] as const;
+type Action = 'identity' | 'migration9' | 'cleanup' | 'cut-club-ledger' | 'cut-club-financial-ready';
+const accepted = ['identity', 'migration9', 'cleanup', 'cut-club-ledger', 'cut-club-financial-ready'] as const;
 
 async function main(): Promise<void> {
   const action = process.argv[2] as Action;
@@ -45,7 +45,7 @@ async function main(): Promise<void> {
     console.log('DB identity:', row.db, '/', row.login);
     if (action === 'identity') return;
 
-    if (action === 'cut-club-ledger') {
+    if (action === 'cut-club-ledger'||action==='cut-club-financial-ready') {
       // Read only. No schema, customer, balance, credentials or transaction data.
       const ledger=await pool.request().query(`SELECT MigrationId,MigrationKey,Checksum,AppCommitSha
         FROM dbo.DrvoSchemaMigration WHERE MigrationId>=23 ORDER BY MigrationId`);
@@ -134,6 +134,7 @@ async function main(): Promise<void> {
         }
       }
       console.log('REFERRAL_FINANCIAL_SCHEMA',JSON.stringify({status:financialChecks.every(m=>seen.has(m.id))?'METADATA_READY_FOR_REVIEW':'PENDING_MIGRATIONS',pending:financialChecks.filter(m=>!seen.has(m.id)).map(m=>m.id),activationAuthorized:false}));
+      if(action==='cut-club-financial-ready'&&[32,33,34,35,36,37,38].some(id=>!seen.has(id)))throw Error('REFERRAL_FINANCIAL_STAGING_SCHEMA_NOT_READY');
       console.log('CUT CLUB migration identity preflight PASS: 030/031 preserved; 032 '+(seen.has(32)?'already applied':'pending')+'; 033 '+(seen.has(33)?'already applied':'pending')+'; 034 '+(seen.has(34)?'already applied':'pending'));
       return;
     }
