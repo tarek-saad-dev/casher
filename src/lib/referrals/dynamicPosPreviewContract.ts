@@ -56,3 +56,18 @@ export function parseDisposableDynamicCheckoutResponse(raw:unknown):DynamicRefer
     Number(r.subtotalMinor)-Number(r.discountMinor)!==q.grandTotalMinor)return null;
  return q as DynamicReferralFinancialQuote;
 }
+
+/** Diagnostic pricing is deliberately a different shape from a checkout quote. */
+export type DynamicReferralReadPreview={friendDiscountBps:number;subtotalMinor:number;discountMinor:number;payableMinor:number};
+export function parseDynamicReferralReadPreview(raw:unknown):DynamicReferralReadPreview|null{
+ if(!raw||typeof raw!=='object'||Array.isArray(raw))return null;
+ const r=raw as Record<string,unknown>;
+ if(r.ok!==true||r.kind!=='MATCH'||r.previewOnly!==true||r.financiallyEnabled!==false||
+    r.checkoutAvailable!==false||Object.prototype.hasOwnProperty.call(r,'quote')||
+    Object.prototype.hasOwnProperty.call(r,'disposableCheckout'))return null;
+ const bounded=(v:unknown,min:number,max:number):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=min&&v<=max;
+ if(!bounded(r.friendDiscountBps,0,9999)||!bounded(r.subtotalMinor,1,Number.MAX_SAFE_INTEGER)||
+    !bounded(r.discountMinor,0,Number.MAX_SAFE_INTEGER)||!bounded(r.payableMinor,1,Number.MAX_SAFE_INTEGER)||
+    r.subtotalMinor-r.discountMinor!==r.payableMinor)return null;
+ return {friendDiscountBps:r.friendDiscountBps,subtotalMinor:r.subtotalMinor,discountMinor:r.discountMinor,payableMinor:r.payableMinor};
+}
