@@ -1,26 +1,16 @@
 name: CUT CLUB Purchase to Invoice Lifecycle — Disposable
 
 on:
-  push:
-    branches: ['qa/cut-club-unified-isolated-20261210']
-    paths:
-      - '.github/workflows/cut-club-purchase-claim-lifecycle.yml'
-      - 'scripts/cut-club/ci/browser-reward-transport.cjs'
-      - 'scripts/cut-club/ci/browser-cashier-referrals.cjs'
-      - 'scripts/cut-club/ci/browser-cashier-page.cjs'
-      - 'src/lib/referrals/posReferralDraft.ts'
-      - 'src/components/pos/PermanentReferralControls.tsx'
-      - 'src/components/pos/PosReferralPreview.tsx'
-      - 'src/components/pos/PosReferralRewardWallet.tsx'
-      - 'src/lib/cut-club/stagingRewardSqlPort.ts'
-      - 'src/lib/cut-club/stagingInvoiceClaim.ts'
-      - 'scripts/cut-club/ci/seed-*-financial-ephemeral.cjs'
-      - 'src/lib/__tests__/cutClub*FinancialRealSql.test.ts'
-      - 'src/app/api/public/cut-club/rewards/purchase/route.ts'
-      - 'src/lib/__tests__/cutClubPurchaseClaimLifecycleRealSql.test.ts'
   pull_request:
     branches: [main]
     paths:
+      - 'src/lib/referrals/**'
+      - 'src/app/api/pos/referrals/**'
+      - 'src/app/income/pos/page.tsx'
+      - 'src/components/pos/*Referral*.tsx'
+      - 'scripts/cut-club/ci/browser-*.cjs'
+      - 'src/lib/__tests__/cutClubClaimFinancialRealSql.test.ts'
+      - 'scripts/cut-club/ci/seed-claim-financial-ephemeral.cjs'
       - 'src/lib/cut-club/stagingRewardSettlement.ts'
       - 'src/lib/cut-club/stagingRewardSqlPort.ts'
       - 'src/app/api/public/cut-club/rewards/**/route.ts'
@@ -42,6 +32,9 @@ on:
       - '.github/workflows/cut-club-purchase-claim-lifecycle.yml'
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 jobs:
   financial-sql:
     name: Disposable SQL Server 2022 / concurrent Coins purchase
@@ -64,6 +57,9 @@ jobs:
       CUT_CLUB_REWARD_EPHEMERAL_AGENT_PASSWORD: "Disposable-Agent-Reward-2026!"
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -80,8 +76,8 @@ jobs:
         run: node scripts/cut-club/ci/seed-purchase-claim-lifecycle.cjs
       - name: Test concurrent SQL transactions, rollback, replay, stage-only guards
         run: npx vitest run src/lib/__tests__/cutClubPurchaseClaimLifecycleRealSql.test.ts
-      - name: Checkout exact public website candidate (QA only)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/qa/cut-club-unified-isolated-20261210'
+      - name: Checkout pinned public website for cross-repo regression
+        if: github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/checkout@v4
         with:
           repository: tarek-saad-dev/cut-salon-rtl-booking
@@ -89,11 +85,13 @@ jobs:
           path: website-qa
           persist-credentials: false
       - name: Browser to actual BFF and Casher HTTP on disposable SQL
-        if: github.event_name == 'push' && github.ref == 'refs/heads/qa/cut-club-unified-isolated-20261210'
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
         shell: bash
         run: |
           set -Eeuo pipefail
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
           test "$(git -C website-qa rev-parse HEAD)" = f8d3a17430c475e4a9211f5013cf696371f29409
           for dir in . website-qa; do
             for file in .env .env.local .env.development .env.development.local .env.production .env.production.local; do

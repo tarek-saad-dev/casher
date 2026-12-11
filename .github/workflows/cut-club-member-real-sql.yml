@@ -1,10 +1,6 @@
 name: CUT CLUB Member Real SQL Isolated Acceptance
 
 on:
-  push:
-    branches: ['qa/cut-club-unified-isolated-20261210']
-    paths:
-      - '.github/workflows/cut-club-member-real-sql.yml'
   pull_request:
     branches: [main]
     paths:
@@ -22,6 +18,9 @@ on:
 
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
   sql-acceptance:

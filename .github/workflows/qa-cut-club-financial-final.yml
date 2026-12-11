@@ -1,8 +1,11 @@
-name: CUT CLUB QA financial delta and build
+name: CUT CLUB financial regression and exact-head build
 on:
-  push:
-    branches: ['qa/cut-club-unified-isolated-20261210']
+  pull_request:
+    branches: [main]
     paths:
+      - 'src/lib/referrals/**'
+      - 'scripts/drvo/referral-dynamic-audit.ts'
+      - 'scripts/drvo/staging-gate-preflight.ts'
       - '.github/workflows/qa-cut-club-financial-final.yml'
       - 'src/lib/cut-club/rewardRequestJson.ts'
       - '.github/workflows/december-exam-real-sql.yml'
@@ -38,17 +41,19 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: qa-cut-club-financial-final
-  cancel-in-progress: false
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 jobs:
   validate:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       INCLUDE_DB_INTEGRATION_TESTS: '0'
+      EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -64,7 +69,7 @@ jobs:
           for name in DB_SERVER DB_PASSWORD CLOUD_DB_SERVER CLOUD_DB_PASSWORD LOCAL_DB_SERVER LOCAL_DB_PASSWORD DRVO_STAGING_DB_PASSWORD CUT_CLUB_EPHEMERAL_SQL CUT_CLUB_REWARD_EPHEMERAL_SQL DECEMBER_EPHEMERAL_SQL; do
             test -z "${!name:-}"
           done
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
       - run: npm ci --no-audit --no-fund
       - name: Affected offline regression suites
         run: >-

@@ -1,15 +1,6 @@
 name: CUT CLUB Reward Financial Real SQL — Disposable
 
 on:
-  push:
-    branches: ['qa/cut-club-unified-isolated-20261210']
-    paths:
-      - '.github/workflows/cut-club-reward-financial-real-sql.yml'
-      - 'src/lib/cut-club/stagingRewardSqlPort.ts'
-      - 'src/lib/cut-club/stagingInvoiceClaim.ts'
-      - 'scripts/cut-club/ci/seed-*-financial-ephemeral.cjs'
-      - 'src/lib/__tests__/cutClub*FinancialRealSql.test.ts'
-      - 'src/app/api/public/cut-club/rewards/purchase/route.ts'
   pull_request:
     branches: [main]
     paths:
@@ -31,6 +22,9 @@ on:
       - '.github/workflows/cut-club-reward-financial-real-sql.yml'
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 jobs:
   financial-sql:
     name: Disposable SQL Server 2022 / concurrent Coins purchase

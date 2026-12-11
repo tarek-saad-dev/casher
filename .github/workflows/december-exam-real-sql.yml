@@ -1,20 +1,5 @@
 name: December Exam Disposable SQL
 on:
-  push:
-    branches: ['qa/cut-club-unified-isolated-20261210']
-    paths:
-      - '.github/workflows/december-exam-real-sql.yml'
-      - 'src/lib/referrals/programCreditFixtureLedger.ts'
-      - 'src/lib/referrals/referralRewardWallet.service.ts'
-      - 'src/lib/referrals/referralSaleTransaction.service.ts'
-      - 'src/lib/referrals/programWriterRollbackGuard.ts'
-      - 'src/lib/referrals/programWriterRollbackTransaction.ts'
-      - 'src/lib/referrals/programAllocationRepository.ts'
-      - 'src/lib/referrals/posReferralTransaction.ts'
-      - 'src/app/api/sales/route.ts'
-      - 'src/apps/pos/application/createSale.ts'
-      - 'src/lib/sales/legacyRouteSaleCreate.ts'
-      - 'src/lib/__tests__/referralRealSql.test.ts'
   pull_request:
     branches: [main]
     paths:
@@ -41,6 +26,9 @@ on:
       - '.github/workflows/december-exam-real-sql.yml'
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 jobs:
   sql:
     runs-on: ubuntu-latest
