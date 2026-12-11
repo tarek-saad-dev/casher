@@ -17,3 +17,41 @@ describe('unified cashier reward snapshot',()=>{
  it.each(['','0','-1','1e3','0.001','1,20',' 1','10000000'])('rejects noncanonical credit %s',raw=>expect(parseCreditInputMinor(raw)).toBeNull());
  it.each([['0.01',1],['30',3000],['30.25',3025],['9999999.99',999999999]])('parses exact credit %s',(raw,minor)=>expect(parseCreditInputMinor(raw as string)).toBe(minor));
 });
+
+import {createVoucherDraft,createCreditDraft,createCampaignDraft,referralDraftStale,referralDraftPayload} from './posReferralDraft';
+import {computeInvoiceItemsTotals} from '@/lib/sales/service-line-totals';
+describe('shared cashier referral draft',()=>{
+ const v={voucherId:11,discountBps:3000,source:'PROGRAM' as const,redemptionEnabled:true};
+ const quote={programId:'11111111-1111-4111-8111-111111111111',version:1,lifecycleRevision:2,friendDiscountBps:4000,grandTotalMinor:12000,unit:'COINS',awardUnits:250,monthKey:'2026-12'};
+ const code='CUT-1123456789ABCDEF01234567';
+ it('uses canonical amounts and exact exclusive payloads for all reward types',()=>{
+  const items=[{sPrice:200,qty:1}];
+  const drafts=[createVoucherDraft('cart',200,v),createCreditDraft('cart',200,3000),createCampaignDraft('cart',200,code,quote)];
+  for(const [i,d] of drafts.entries()){
+   expect(d).not.toBeNull();if(!d)throw Error('MISSING_DRAFT');
+   const totals=computeInvoiceItemsTotals(items,'creditMinor' in d?{discountValue:d.creditMinor/100}:{discountPercent:d.percent});
+   expect(totals.grandTotal).toBe([140,170,120][i]);
+   expect(referralDraftStale(d,'cart',d.percent,totals,false)).toBe(false);
+   expect(referralDraftStale(d,'changed-client-or-cart',d.percent,totals,false)).toBe(true);
+   expect(referralDraftStale(d,'cart',d.percent,totals,true)).toBe(true);
+  }
+  expect(referralDraftPayload(drafts[0])).toEqual({referralVoucherId:11,dynamicReferralQuote:{kind:'VOUCHER_REDEMPTION',discountBps:3000}});
+  expect(referralDraftPayload(drafts[1])).toEqual({dynamicReferralQuote:{kind:'CREDIT_REDEMPTION',amountMinor:3000}});
+  expect(referralDraftPayload(drafts[2])).toEqual({referralCode:code,dynamicReferralQuote:quote});
+ });
+ it('rejects wrong provenance, unavailable vouchers and zero payable after rounding',()=>{
+  expect(createVoucherDraft('cart',200,{...v,source:'LEGACY'})).toBeNull();
+  expect(createVoucherDraft('cart',200,{...v,redemptionEnabled:false})).toBeNull();
+  expect(createVoucherDraft('cart',0.01,{...v,discountBps:9999})).toBeNull();
+  expect(createCreditDraft('cart',200,20000)).toBeNull();
+  expect(createCreditDraft('cart',200,30.5)).toBeNull();
+  expect(createCampaignDraft('cart',200,code,{...quote,grandTotalMinor:11999})).toBeNull();
+ });
+ it('keeps exact fixed credit even when its display percentage rounds',()=>{
+  const draft=createCreditDraft('cart',199.99,3000)!;
+  const totals=computeInvoiceItemsTotals([{sPrice:199.99,qty:1}],{discountValue:30});
+  expect(totals.grandTotal).toBe(169.99);
+  expect(referralDraftStale(draft,'cart',draft.percent,totals,false)).toBe(false);
+  expect(referralDraftStale(draft,'cart',draft.percent,{...totals,grandTotal:0},false)).toBe(true);
+ });
+});
