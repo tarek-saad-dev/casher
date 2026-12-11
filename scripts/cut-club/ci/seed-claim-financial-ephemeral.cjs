@@ -34,6 +34,7 @@ async function main(){
       ALTER ROLE db_owner ADD MEMBER drvo_agent;
       CREATE TABLE dbo.Tenant(TenantId UNIQUEIDENTIFIER PRIMARY KEY,Code NVARCHAR(64) NOT NULL,Status NVARCHAR(16) NOT NULL);
       INSERT dbo.Tenant VALUES('413d433e-f36b-1410-8820-009ec495c7e1',N'CASHER_BOOT',N'active');
+      ALTER TABLE dbo.Tenant ADD Name NVARCHAR(200) NOT NULL DEFAULT N'Disposable fixture';
       CREATE TABLE dbo.TblBranch(BranchID INT PRIMARY KEY,BranchName NVARCHAR(100) NOT NULL);
       INSERT dbo.TblBranch VALUES(1,N'جليم – سابا باشا');
       CREATE TABLE dbo.TblClient(ClientID INT NOT NULL PRIMARY KEY,TenantId UNIQUEIDENTIFIER NOT NULL);
