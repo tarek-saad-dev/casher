@@ -4,7 +4,7 @@ vi.mock('server-only', () => ({}));
 const mocks = vi.hoisted(() => ({
   sqlCalls: [] as Array<{ query: string; params: Record<string, unknown> }>,
   responses: [] as Array<{ recordset: Record<string, unknown>[]; rowsAffected?: number[] }>,
-  failContaining: '',guard:vi.fn(),restore:vi.fn(),
+  failContaining: '',guard:vi.fn(),restore:vi.fn(),creditEnabled:vi.fn(),enrollCredit:vi.fn(),
 }));
 vi.mock('@/lib/db', () => ({
   sql: {
@@ -25,7 +25,7 @@ vi.mock('@/lib/db', () => ({
     },
   },
 }));
-vi.mock('@/lib/referrals/programWriterRollbackGuard',()=>({assertRollbackReferralWriterTransaction:mocks.guard}));
+vi.mock('@/lib/referrals/programWriterRollbackGuard',()=>({assertRollbackReferralWriterTransaction:mocks.guard,disposableDynamicCreditEnabled:mocks.creditEnabled,enrollDisposableDynamicCreditTransaction:mocks.enrollCredit}));
 vi.mock('@/lib/referrals/programCreditFixtureLedger',()=>({restoreRollbackReferralCredit:mocks.restore}));
 import {
   referralRefundEnabled,
@@ -52,6 +52,8 @@ beforeEach(() => {
   mocks.failContaining = '';
   mocks.guard.mockReset().mockRejectedValue(Object.assign(Error('rollback-only'),{code:'REFERRALS_DISABLED',status:503}));
   mocks.restore.mockReset();
+  mocks.creditEnabled.mockReset().mockReturnValue(false);
+  mocks.enrollCredit.mockReset().mockRejectedValue(Object.assign(Error('not enrolled'),{code:'REFERRALS_DISABLED',status:503}));
 });
 afterEach(() => delete process.env.POS_REFERRAL_REVERSAL_ENABLED);
 
@@ -230,6 +232,8 @@ describe('FULL SALE refund / reversal, reward always honored (#235)', () => {
     mocks.responses=[creditReady,none,none,credit];
     await expect(reverseReferralInvoiceOnFullRefund(tx,{...input,actorUserId:3})).rejects.toMatchObject({code:'REFERRALS_DISABLED',status:503});
     expect(mocks.restore).not.toHaveBeenCalled();
+    expect(mocks.enrollCredit).not.toHaveBeenCalled();
+    expect(mocks.guard).toHaveBeenCalledWith(tx,false,false,true);
   });
   it('restores only the original credit amount in the enrolled transaction',async()=>{
     process.env.POS_REFERRAL_REVERSAL_ENABLED='true';
@@ -238,6 +242,22 @@ describe('FULL SALE refund / reversal, reward always honored (#235)', () => {
     mocks.responses=[creditReady,none,none,credit];
     expect(await reverseReferralInvoiceOnFullRefund(tx,{...input,actorUserId:3})).toMatchObject({creditRestoredMinor:3000});
     expect(mocks.restore).toHaveBeenCalledWith(tx,{...input,clientId:7,actorUserId:3});
+  });
+  it('requires successful explicit isolated credit enrollment before allowing a restoration',async()=>{
+    process.env.POS_REFERRAL_REVERSAL_ENABLED='true';
+    mocks.creditEnabled.mockReturnValue(true);
+    mocks.responses=[creditReady,none,none,credit];
+    await expect(reverseReferralInvoiceOnFullRefund(tx,{...input,actorUserId:3})).rejects.toMatchObject({code:'REFERRALS_DISABLED',status:503});
+    expect(mocks.enrollCredit).toHaveBeenCalledWith(tx);
+    expect(mocks.guard).not.toHaveBeenCalled();
+    expect(mocks.restore).not.toHaveBeenCalled();
+    mocks.enrollCredit.mockResolvedValue(undefined);
+    mocks.guard.mockResolvedValue(undefined);
+    mocks.restore.mockResolvedValue({restoredMinor:3000});
+    mocks.responses=[creditReady,none,none,credit];
+    expect(await reverseReferralInvoiceOnFullRefund(tx,{...input,actorUserId:3})).toMatchObject({creditRestoredMinor:3000});
+    expect(mocks.enrollCredit.mock.invocationCallOrder.at(-1)!).toBeLessThan(mocks.guard.mock.invocationCallOrder[0]);
+    expect(mocks.guard.mock.invocationCallOrder[0]).toBeLessThan(mocks.restore.mock.invocationCallOrder[0]);
   });
   it('rejects duplicate restoration, ambiguous ledger, and missing actor',async()=>{
     process.env.POS_REFERRAL_REVERSAL_ENABLED='true';

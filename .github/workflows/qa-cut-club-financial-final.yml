@@ -22,6 +22,7 @@ on:
       - 'src/apps/pos/application/createSale.ts'
       - 'src/lib/sales/legacyRouteSaleCreate.ts'
       - 'src/lib/__tests__/referralReward*.test.ts'
+      - 'src/lib/__tests__/referralInvoiceRefund.test.ts'
       - 'src/lib/__tests__/referralSaleTransaction.test.ts'
       - 'src/lib/referrals/dynamicPosPreviewContract.ts'
       - 'src/lib/referrals/dynamicPosPreviewService.ts'
@@ -99,6 +100,7 @@ jobs:
           src/app/api/admin/cut-club/referrals/programs/route.test.ts
           src/lib/__tests__/saleRequestIdempotency.test.ts
           src/lib/__tests__/referralInvoiceMutationGuard.test.ts
+          src/lib/__tests__/referralInvoiceRefund.test.ts
           scripts/drvo/__tests__/migrationManifest.test.ts
           scripts/drvo/__tests__/migrationReconciliation.test.ts
       - name: Production build
