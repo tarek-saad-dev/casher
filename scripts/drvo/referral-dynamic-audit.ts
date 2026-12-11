@@ -26,6 +26,22 @@ export async function auditDynamicReferralLedger(executor:ConnectionPool|Transac
  (a.RewardUnit=N'VOUCHER_BPS' AND (SELECT COUNT_BIG(*) FROM dbo.TblReferralDiscountVoucher v
  WHERE v.TenantId=a.TenantId AND v.ClaimID=a.ClaimID AND v.AllocationClaimID=a.ClaimID AND v.ReferrerClientID=a.ReferrerClientID AND v.DiscountPercent*100=a.AwardUnits)<>1)
  OR (a.RewardUnit<>N'VOUCHER_BPS' AND EXISTS(SELECT 1 FROM dbo.TblReferralDiscountVoucher v WHERE v.TenantId=a.TenantId AND v.ClaimID=a.ClaimID))) InvalidDynamicVoucher,
+ (SELECT COUNT_BIG(*) FROM dbo.TblLoyaltyPointLedger p WHERE p.IdempotencyKey LIKE N'REFERRAL-ALLOC-%'
+ AND NOT EXISTS(SELECT 1 FROM dbo.ReferralProgramAllocation a
+ WHERE a.RewardUnit=N'COINS' AND a.AwardUnits>0
+ AND p.IdempotencyKey=N'REFERRAL-ALLOC-'+LOWER(CONVERT(NVARCHAR(36),a.TenantId))+N'-'+CONVERT(NVARCHAR(20),a.ClaimID))) UnexpectedCoinPosting,
+ (SELECT COUNT_BIG(*) FROM (
+ SELECT TenantId,ClientID,SUM(Earned) Earned,SUM(Spent) Spent FROM (
+ SELECT TenantId,ReferrerClientID ClientID,SUM(CONVERT(DECIMAL(38,0),AwardUnits)) Earned,CONVERT(DECIMAL(38,0),0) Spent
+ FROM dbo.ReferralProgramAllocation WHERE RewardUnit=N'CREDIT_MINOR' GROUP BY TenantId,ReferrerClientID
+ UNION ALL
+ SELECT s.TenantId,s.ClientID,CONVERT(DECIMAL(38,0),0),SUM(CONVERT(DECIMAL(38,0),s.AmountMinor))
+ FROM dbo.ReferralProgramCreditSpend s WHERE NOT EXISTS(
+ SELECT 1 FROM dbo.ReferralProgramCreditRestoration r WHERE r.TenantId=s.TenantId AND r.InvoiceID=s.InvoiceID)
+ GROUP BY s.TenantId,s.ClientID
+ ) movements GROUP BY TenantId,ClientID
+ HAVING SUM(Spent)>SUM(Earned)
+ ) overdrawn) OverdrawnCreditOwners,
  (SELECT COUNT_BIG(*) FROM dbo.ReferralProgramAllocation a WHERE a.RewardUnit=N'COINS' AND
  (SELECT COUNT_BIG(*) FROM dbo.TblLoyaltyPointLedger p
  JOIN dbo.TblClientLoyalty w ON w.ClientLoyaltyID=p.ClientLoyaltyID AND w.ClientID=p.ClientID
@@ -39,7 +55,7 @@ export async function auditDynamicReferralLedger(executor:ConnectionPool|Transac
  AND h.GrandTotal>0 AND h.Payment>=h.GrandTotal AND ISNULL(h.PayDue,0)<=0 AND ISNULL(h.isActive,N'no')=N'no'
  AND (SELECT COALESCE(SUM(p.PayValue),0) FROM dbo.TblinvServPayment p WHERE p.invID=h.invID AND p.invType=h.invType)=h.GrandTotal)) InvalidCreditSpend;
  `);
- const row=result.recordset[0],names=['InvalidDynamicSource','InvalidDynamicVoucher','InvalidCoinEvidence','InvalidCreditSpend'] as const;
+ const row=result.recordset[0],names=['InvalidDynamicSource','InvalidDynamicVoucher','InvalidCoinEvidence','InvalidCreditSpend','UnexpectedCoinPosting','OverdrawnCreditOwners'] as const;
  if(result.recordset.length!==1||names.some(k=>row[k]==null||!Number.isSafeInteger(Number(row[k]))||Number(row[k])<0))throw Error('INVALID_DYNAMIC_AUDIT_RESULT');
  return Object.fromEntries(names.map(k=>[k,Number(row[k])]));
 }
