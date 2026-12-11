@@ -111,7 +111,7 @@ async function main(){
    assert.deepEqual(JSON.parse(await page.getByTestId('payload').innerText()),{referralCode:'CUT-1123456789ABCDEF01234567',dynamicReferralQuote:quote});
    await page.getByRole('button',{name:'إلغاء خصم الإحالة'}).click();
    deny=true;await page.getByTestId('referral-code-input').fill('CUT-1123456789ABCDEF01234567');
-   await page.getByTestId('referral-check-button').click();await expect(page.getByRole('alert')).toContainText('لا يتم تطبيق خصم بديل');
+   await page.getByTestId('referral-check-button').click();await expect(page.getByTestId('pos-referral-preview').getByRole('alert')).toContainText('لا يتم تطبيق خصم بديل');
    await expect(page.getByTestId('dynamic-referral-apply')).toHaveCount(0);
    await expect(page.getByTestId('referral-apply-button')).toHaveCount(0);
    await expect(page.getByTestId('total')).toHaveText('200.00');
