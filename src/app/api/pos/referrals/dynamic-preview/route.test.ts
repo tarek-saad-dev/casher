@@ -2,7 +2,7 @@ import {NextRequest,NextResponse} from 'next/server';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {POST} from './route';
 import {DraftError} from '@/lib/referrals/programDraftContract';
-import {matchesDynamicReferralFinancialQuote,parseDisposableDynamicCheckoutResponse} from '@/lib/referrals/dynamicPosPreviewContract';
+import {matchesDynamicReferralFinancialQuote,parseDisposableDynamicCheckoutResponse,parseDynamicReferralReadPreview} from '@/lib/referrals/dynamicPosPreviewContract';
 const mock=vi.hoisted(()=>({auth:vi.fn(),enabled:vi.fn(),read:vi.fn()}));
 vi.mock('@/lib/api-auth',()=>({requirePageAccess:mock.auth,isAuthResult:(v:unknown)=>!(v instanceof Response)}));
 vi.mock('@/lib/referrals/dynamicPosPreviewService',()=>({dynamicPosPreviewEnabled:mock.enabled,readDynamicPosPreview:mock.read}));
@@ -88,4 +88,10 @@ describe('disposable dynamic POS client admission',()=>{
   {...response,quote:{...quote,friendDiscountBps:10000}},{...response,quote:{...quote,extra:1}},
   {...response,quote:null},
  ])('rejects diagnostic, unsupported or inconsistent quote %#',raw=>expect(parseDisposableDynamicCheckoutResponse(raw)).toBeNull());
+});
+
+describe('normal runtime dynamic preview is not a checkout grant',()=>{
+ const preview={ok:true,kind:'MATCH',previewOnly:true,financiallyEnabled:false,checkoutAvailable:false,friendDiscountBps:4000,subtotalMinor:20000,discountMinor:8000,payableMinor:12000};
+ it('allows the exact read-only pricing display',()=>expect(parseDynamicReferralReadPreview(preview)).toEqual({friendDiscountBps:4000,subtotalMinor:20000,discountMinor:8000,payableMinor:12000}));
+ it.each([{...preview,checkoutAvailable:true},{...preview,financiallyEnabled:true},{...preview,disposableCheckout:true},{...preview,quote:null},{...preview,payableMinor:12001}])('rejects a checkout or inconsistent preview %#',raw=>expect(parseDynamicReferralReadPreview(raw)).toBeNull());
 });
