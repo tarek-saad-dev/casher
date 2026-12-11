@@ -94,6 +94,7 @@ jobs:
           src/lib/__tests__/referralRewardRedemption.test.ts
           src/lib/__tests__/referralSaleTransaction.test.ts
           src/lib/referrals/posReferralTransaction.test.ts
+          src/lib/referrals/programStagingVoucherPilotPolicy.test.ts
           src/lib/referrals/permanentPosWiring.test.ts
           src/lib/referrals/referralFinancialWiring.test.ts
           src/lib/__tests__/referralProgramDraftContract.test.ts

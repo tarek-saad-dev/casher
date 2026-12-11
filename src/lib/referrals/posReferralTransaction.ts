@@ -35,7 +35,7 @@ type PosPreparation=ReferralSalePreparation&{dynamicReservation?:RollbackWriterR
 export async function preparePosReferral(tx:Transaction,input:Input):Promise<PosPreparation|null>{
   const dynamic=hasUnsupportedDynamicQuote(input);
   if(!dynamic&&input.referralCode!=null&&(disposableDynamicCheckoutEnabled()||process.env.REFERRAL_DYNAMIC_POS_PREVIEW_ENABLED==='true'))throw new DraftError('DYNAMIC_QUOTE_REQUIRED',409);
-  if(dynamic)await assertRollbackReferralWriterTransaction(tx,input.referralCode!=null&&input.referralVoucherId==null,input.referralCode==null&&input.referralVoucherId!=null,input.referralCode==null&&input.referralVoucherId==null);
+  if(dynamic)await assertRollbackReferralWriterTransaction(tx,input.referralCode!=null&&input.referralVoucherId==null,input.referralCode==null&&input.referralVoucherId!=null,input.referralCode==null&&input.referralVoucherId==null,input);
   let dynamicPrep:PosPreparation|null=null;
   const discounted=dynamic||input.referralCode!=null||input.referralVoucherId!=null;
   if(discounted){

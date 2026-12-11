@@ -3,10 +3,12 @@ import type {Transaction} from 'mssql';
 import {sql} from '@/lib/db';
 import {ReferralCheckoutError} from './referralCheckoutPolicy';
 import {assertDisposableReferralTransaction} from './programAllocationFixtureGuard';
+import {stagingVoucherPilotScopeEnabled,type ReferralPilotScope} from './programStagingVoucherPilotPolicy';
 const allowed=new WeakSet<Transaction>();
 const disposableAwards=new WeakSet<Transaction>();
 const disposableVoucherSpends=new WeakSet<Transaction>();
 const disposableCreditSpends=new WeakSet<Transaction>();
+const stagingVoucherPilot=new WeakMap<Transaction,{tenantId:string;branchId:number;operation:'award'|'spend'}>();
 const denied=()=>new ReferralCheckoutError('REFERRALS_DISABLED','العرض الديناميكي للمعاينة فقط',503);
 async function checkIdentity(tx:Transaction){
  const e=process.env;
@@ -59,7 +61,34 @@ export async function enrollDisposableDynamicCreditTransaction(tx:Transaction){
  await assertDisposableDynamicCheckoutTransaction(tx);
  disposableCreditSpends.add(tx);
 }
-export async function assertRollbackReferralWriterTransaction(tx:Transaction,allowDisposableVoucherAward=false,allowDisposableVoucherSpend=false,allowDisposableCreditSpend=false){
+/** Verify the staging SQL identity and the exclusive synthetic tenant branch
+ * in the same transaction, not only a caller-controlled environment flag. */
+async function assertStagingVoucherPilot(tx:Transaction,scope:ReferralPilotScope){
+ if(!stagingVoucherPilotScopeEnabled(scope))throw denied();
+ const identity=await new sql.Request(tx).query("SELECT DB_NAME() db,SUSER_SNAME() login,XACT_STATE() xs,@@TRANCOUNT tc;");
+ const g=identity.recordset[0];
+ if(identity.recordset.length!==1||g?.db!=='last132_agent'||String(g?.login).toLowerCase()!=='drvo_agent'||Number(g?.xs)!==1||Number(g?.tc)!==1)throw denied();
+ const own=await new sql.Request(tx).input('tenant',sql.UniqueIdentifier,scope.tenantId).input('branch',sql.Int,scope.branchId).query(`
+ SELECT t.Code,t.Name FROM dbo.Tenant t WITH(HOLDLOCK)
+ JOIN dbo.Location l WITH(HOLDLOCK) ON l.TenantId=t.TenantId AND l.LegacyBranchId=@branch
+ WHERE t.TenantId=@tenant AND t.Status=N'active' AND l.Status=N'active'
+ AND NOT EXISTS(SELECT 1 FROM dbo.Location x WITH(HOLDLOCK) WHERE x.LegacyBranchId=@branch AND x.TenantId<>@tenant);`);
+ const row=own.recordset[0];
+ if(own.recordset.length!==1||!/^DRVO_[A-F0-9]{10}$/.test(String(row?.Code))||!/^CUT248-HTTP-[A-F0-9]{12}$/.test(String(row?.Name)))throw denied();
+}
+export async function enrollStagingVoucherPilotTransaction(tx:Transaction,scope:ReferralPilotScope,operation:'award'|'spend'){
+ if(stagingVoucherPilot.has(tx)||!['award','spend'].includes(operation))throw denied();
+ await assertStagingVoucherPilot(tx,scope);
+ stagingVoucherPilot.set(tx,{tenantId:scope.tenantId!.toLowerCase(),branchId:scope.branchId!,operation});
+}
+export function isStagingVoucherPilotTransaction(tx:Transaction){return stagingVoucherPilot.has(tx);}
+export async function assertRollbackReferralWriterTransaction(tx:Transaction,allowDisposableVoucherAward=false,allowDisposableVoucherSpend=false,allowDisposableCreditSpend=false,scope?:ReferralPilotScope){
+ const pilot=stagingVoucherPilot.get(tx);
+ if(pilot){
+  if(!scope||scope.tenantId?.toLowerCase()!==pilot.tenantId||scope.branchId!==pilot.branchId||
+    allowDisposableCreditSpend||(pilot.operation==='award'?(!allowDisposableVoucherAward||allowDisposableVoucherSpend):(!allowDisposableVoucherSpend||allowDisposableVoucherAward)))throw denied();
+  await assertStagingVoucherPilot(tx,scope);return;
+ }
  if(allowDisposableCreditSpend&&disposableCreditSpends.has(tx)){
   if(!disposableDynamicCreditEnabled())throw denied();
   await assertDisposableDynamicCheckoutTransaction(tx);return;

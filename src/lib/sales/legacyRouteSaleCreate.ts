@@ -1,5 +1,6 @@
 import 'server-only';
-import {disposableDynamicCheckoutEnabled,enrollDisposableDynamicAwardTransaction,enrollDisposableDynamicVoucherTransaction,enrollDisposableDynamicCreditTransaction} from '@/lib/referrals/programWriterRollbackGuard';
+import {stagingVoucherPilotScopeEnabled} from '@/lib/referrals/programStagingVoucherPilotPolicy';
+import {disposableDynamicCheckoutEnabled,enrollDisposableDynamicAwardTransaction,enrollDisposableDynamicVoucherTransaction,enrollDisposableDynamicCreditTransaction,enrollStagingVoucherPilotTransaction} from '@/lib/referrals/programWriterRollbackGuard';
 import {ReferralCheckoutError} from '@/lib/referrals/referralCheckoutPolicy';
 import {InvoiceAllocatorBusyError,retrySqlDeadlock} from '@/lib/sales/sqlDeadlockRetry';
 import { stageVoucherOnNewSale, assertVoucherZeroCollection, assertVoucherInvoiceHasNoCollection, requireCutClubZeroPayment, assertNoCutClubInternalPayment } from '@/lib/cut-club/stagingInvoiceClaim';
@@ -431,10 +432,14 @@ async function createSaleAttempt(input: LegacyRouteSaleCreateInput,markCommitSta
     await transaction.commit();
       return reservation.result;
     }
-    if(hasUnsupportedDynamicQuote(txInput)&&disposableDynamicCheckoutEnabled()){
+    const pilot=hasUnsupportedDynamicQuote(txInput)&&stagingVoucherPilotScopeEnabled(txInput);
+    if(hasUnsupportedDynamicQuote(txInput)&&(pilot||disposableDynamicCheckoutEnabled())){
       if(!reservation||(txInput.referralCode!=null&&txInput.referralVoucherId!=null))
         throw new ReferralCheckoutError('REFERRALS_DISABLED','العرض الديناميكي غير متاح',503);
-      if(txInput.referralVoucherId!=null)await enrollDisposableDynamicVoucherTransaction(transaction);
+      if(pilot){
+        if(txInput.referralCode==null&&txInput.referralVoucherId==null)throw new ReferralCheckoutError('REFERRALS_DISABLED','العرض الديناميكي غير متاح',503);
+        await enrollStagingVoucherPilotTransaction(transaction,txInput,txInput.referralVoucherId!=null?'spend':'award');
+      }else if(txInput.referralVoucherId!=null)await enrollDisposableDynamicVoucherTransaction(transaction);
       else if(txInput.referralCode!=null)await enrollDisposableDynamicAwardTransaction(transaction);
       else await enrollDisposableDynamicCreditTransaction(transaction);
     }

@@ -2,7 +2,8 @@ import 'server-only';
 import type {Transaction} from 'mssql';
 import {getPool,sql} from '@/lib/db';
 import {assertDisposableReferralTransaction} from './programAllocationFixtureGuard';
-import {assertRollbackReferralWriterTransaction,disposableDynamicCheckoutEnabled,enrollDisposableDynamicVoucherTransaction} from './programWriterRollbackGuard';
+import {stagingVoucherPilotScopeEnabled} from './programStagingVoucherPilotPolicy';
+import {assertRollbackReferralWriterTransaction,disposableDynamicCheckoutEnabled,enrollDisposableDynamicVoucherTransaction,enrollStagingVoucherPilotTransaction} from './programWriterRollbackGuard';
 import {referralRewardRedemptionEnabled} from './referralCheckoutPolicy';
 import {parseProgramId} from './programLifecycle';
 import {DraftError} from './programDraftContract';
@@ -73,7 +74,7 @@ async function redeemProgramVoucher(tx:Transaction,input:RedemptionInput,expecte
  * before this call. Reserve the existing immutable voucher BEFORE any invoice
  * or payment writes. No rule re-evaluation or replacement voucher. */
 export async function prepareRollbackProgramVoucher(tx:Transaction,input:VoucherOwner&{branchId:number;lines:Line[]},quote:unknown){
- await assertRollbackReferralWriterTransaction(tx,false,true);
+ await assertRollbackReferralWriterTransaction(tx,false,true,false,input);
  if(!referralRewardRedemptionEnabled())fail('PROGRAM_VOUCHER_UNAVAILABLE');
  const tenantId=parseProgramId(input.tenantId);
  if(!validId(input.clientId,2147483647)||!validId(input.branchId,2147483647)||!validId(input.voucherId))fail('INVALID_VOUCHER_INPUT');
@@ -88,7 +89,7 @@ export async function prepareRollbackProgramVoucher(tx:Transaction,input:Voucher
  return {reservation,pricing};
 }
 export async function finalizeRollbackProgramVoucher(tx:Transaction,reservation:RollbackVoucherReservation,invoice:{invID:number;invType:string;expectedGrandTotal:number}){
- await assertRollbackReferralWriterTransaction(tx,false,true);
+ await assertRollbackReferralWriterTransaction(tx,false,true,false,reservation);
  if(!referralRewardRedemptionEnabled()||invoice.invType!=='مبيعات'||
   Math.round(invoice.expectedGrandTotal*100)!==reservation.grandTotalMinor)fail('PROGRAM_VOUCHER_PRICE_MISMATCH');
  return redeemProgramVoucher(tx,{...reservation,invoiceId:invoice.invID},reservation);
@@ -97,11 +98,13 @@ export async function finalizeRollbackProgramVoucher(tx:Transaction,reservation:
 /** Read canonical voucher pricing for the ordinary HTTP writer, CI only.
  * The sale transaction must independently lock and validate the voucher. */
 export async function readDisposableProgramVoucherPricing(input:VoucherOwner&{branchId:number;lines:Line[]},quote:unknown){
- if(!disposableDynamicCheckoutEnabled()||!referralRewardRedemptionEnabled())throw new DraftError('PROGRAM_VOUCHER_UNAVAILABLE',503);
+ const pilot=stagingVoucherPilotScopeEnabled(input);
+ if((!pilot&&!disposableDynamicCheckoutEnabled())||!referralRewardRedemptionEnabled())throw new DraftError('PROGRAM_VOUCHER_UNAVAILABLE',503);
  const tx=new sql.Transaction(await getPool());
  await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
  try{
-  await enrollDisposableDynamicVoucherTransaction(tx);
+  if(pilot)await enrollStagingVoucherPilotTransaction(tx,input,'spend');
+  else await enrollDisposableDynamicVoucherTransaction(tx);
   const {pricing}=await prepareRollbackProgramVoucher(tx,input,quote);
   await tx.commit();
   return pricing;

@@ -1,6 +1,7 @@
 import 'server-only';
 import {hasUnsupportedDynamicQuote} from '@/lib/referrals/dynamicPosPreviewContract';
-import {disposableDynamicCheckoutEnabled,enrollDisposableDynamicAwardTransaction,enrollDisposableDynamicVoucherTransaction,enrollDisposableDynamicCreditTransaction} from '@/lib/referrals/programWriterRollbackGuard';
+import {stagingVoucherPilotScopeEnabled} from '@/lib/referrals/programStagingVoucherPilotPolicy';
+import {disposableDynamicCheckoutEnabled,enrollDisposableDynamicAwardTransaction,enrollDisposableDynamicVoucherTransaction,enrollDisposableDynamicCreditTransaction,enrollStagingVoucherPilotTransaction} from '@/lib/referrals/programWriterRollbackGuard';
 import {ReferralCheckoutError} from '@/lib/referrals/referralCheckoutPolicy';
 import {InvoiceAllocatorBusyError,retrySqlDeadlock} from '@/lib/sales/sqlDeadlockRetry';
 import { reserveSaleRequest, completeSaleRequest, type SaleIdempotencyIntent } from '@/lib/sales/saleRequestIdempotency.service';
@@ -51,10 +52,14 @@ async function createSaleAttempt(input: CreateSaleInput,markCommitStarted:()=>vo
       const ports = await buildPosPortsForStaffUser(input.userID);
       postSaleCashMove = buildSaleCashMovePoster(ports.tenantId, ports.actor);
     }
-    if(hasUnsupportedDynamicQuote(txInput)&&disposableDynamicCheckoutEnabled()){
+    const pilot=hasUnsupportedDynamicQuote(txInput)&&stagingVoucherPilotScopeEnabled(txInput);
+    if(hasUnsupportedDynamicQuote(txInput)&&(pilot||disposableDynamicCheckoutEnabled())){
       if(!reservation||(txInput.referralCode!=null&&txInput.referralVoucherId!=null))
         throw new ReferralCheckoutError('REFERRALS_DISABLED','العرض الديناميكي غير متاح',503);
-      if(txInput.referralVoucherId!=null)await enrollDisposableDynamicVoucherTransaction(transaction);
+      if(pilot){
+        if(txInput.referralCode==null&&txInput.referralVoucherId==null)throw new ReferralCheckoutError('REFERRALS_DISABLED','العرض الديناميكي غير متاح',503);
+        await enrollStagingVoucherPilotTransaction(transaction,txInput,txInput.referralVoucherId!=null?'spend':'award');
+      }else if(txInput.referralVoucherId!=null)await enrollDisposableDynamicVoucherTransaction(transaction);
       else if(txInput.referralCode!=null)await enrollDisposableDynamicAwardTransaction(transaction);
       else await enrollDisposableDynamicCreditTransaction(transaction);
     }

@@ -1,0 +1,17 @@
+import 'server-only';
+export type ReferralPilotScope={tenantId?:string;branchId?:number};
+/** Temporary synthetic staging pilot. Default closed; no production mode. */
+export function stagingVoucherPilotScopeEnabled(scope:ReferralPilotScope,e:NodeJS.ProcessEnv=process.env,now=Date.now()){
+ const tenant=scope.tenantId,branch=scope.branchId;
+ if(typeof tenant!=='string'||! /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tenant)||
+ typeof branch!=='number'||!Number.isSafeInteger(branch)||branch<1||branch>2147483647)return false;
+ const until=e.REFERRAL_STAGING_VOUCHER_PILOT_UNTIL;
+ const expiry=until?Date.parse(until):NaN;
+ if(!until||!Number.isFinite(expiry)||new Date(expiry).toISOString()!==until||expiry<=now||expiry-now>86400000)return false;
+ return e.REFERRAL_STAGING_VOUCHER_PILOT==='1'&&e.REFERRAL_STAGING_VOUCHER_PILOT_SCOPE===tenant.toLowerCase()+':'+branch&&
+ e.DB_SERVER==='127.0.0.1'&&e.DB_PORT==='14330'&&e.DB_DATABASE==='last132_agent'&&e.DB_USER==='drvo_agent'&&
+ e.CLOUD_DB_SERVER==='127.0.0.1'&&e.CLOUD_DB_PORT==='14330'&&e.CLOUD_DB_NAME==='last132_agent'&&e.CLOUD_DB_USER==='drvo_agent'&&
+ (!e.LOCAL_DB_SERVER||e.LOCAL_DB_SERVER==='127.0.0.1')&&
+ e.REFERRAL_PROGRAM_DRAFTS_ENABLED==='true'&&e.REFERRAL_PROGRAM_LIFECYCLE_ENABLED==='true'&&e.REFERRAL_DYNAMIC_POS_PREVIEW_ENABLED==='true'&&
+ e.POS_REFERRAL_CHECKOUT_ENABLED==='true'&&e.POS_REFERRAL_REDEEM_ENABLED==='true'&&e.POS_REFERRAL_REVERSAL_ENABLED==='true'&&e.POS_SALE_IDEMPOTENCY_ENABLED==='true';
+}
