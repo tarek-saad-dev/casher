@@ -8,7 +8,7 @@ import PosReferralRewardWallet from './PosReferralRewardWallet';
 export type PermanentReferralControlProps={
   active:boolean;stale:boolean;canApply:boolean;code:string|null;voucherId:number|null;walletEnabled:boolean;
   creditMinor?:number;unified?:{readOnly?:boolean;subtotalMinor:number;onVoucher:(voucher:UnifiedPosVoucher,clientId:number)=>void;onCredit:(minor:number,clientId:number)=>void};
-  percent?:number;dynamic?:{key:string;items:{proId:number;sPrice:number;qty:number;bonus:number}[];onApply:(code:string,clientId:number,quote:DynamicReferralFinancialQuote)=>void};
+  percent?:number;dynamic?:{readOnly?:boolean;key:string;items:{proId:number;sPrice:number;qty:number;bonus:number}[];onApply:(code:string,clientId:number,quote:DynamicReferralFinancialQuote)=>void};
   onCode:(code:string,clientId:number)=>void;onVoucher:(voucherId:number,clientId:number)=>void;onClear:()=>void;
 };
 export default function PermanentReferralControls(p:PermanentReferralControlProps&{clientId:number|null;saving:boolean}){
