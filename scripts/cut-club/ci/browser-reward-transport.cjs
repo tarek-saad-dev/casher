@@ -83,9 +83,9 @@ async function main(){
     });
     await warm(origin+'/api/club/rewards',401);
     browser=await chromium.launch({headless:true});
-    const context=await browser.newContext({serviceWorkers:'block'});
+    let context=await browser.newContext({serviceWorkers:'block'});
     await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
-    const page=await context.newPage();
+    let page=await context.newPage();
     assert.equal((await page.goto(origin+'/api/club/rewards')).status(),401);
     await context.addCookies([{name:'cutclub_session',value:'A'.repeat(43),url:origin,httpOnly:true,sameSite:'Lax'}]);
     const call=async(path,status,body,headers={})=>{
@@ -140,13 +140,35 @@ async function main(){
       COMMIT;
     `);
     await warm(backend+'/api/public/cut-club/wallet',401);
-    await page.setViewportSize({width:390,height:844});
+    // The earlier scenario deliberately revokes its session. Start the actual
+    // UI scenario with a fresh browser context and prove the reset through BFF
+    // before navigation. No API interception or synthetic purchase response.
+    await context.close();
+    context=await browser.newContext({serviceWorkers:'block',viewport:{width:390,height:844}});
+    await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+    await context.addCookies([{name:'cutclub_session',value:'A'.repeat(43),url:origin,httpOnly:true,sameSite:'Lax'}]);
+    page=await context.newPage();
+    const resetResponse=await page.goto(origin+'/api/club/rewards');
+    assert.equal(resetResponse?.status(),200,'fresh UI session catalog');
+    const resetCatalog=await resetResponse.json();
+    assert.equal(resetCatalog.balance,500);
+    assert.equal(resetCatalog.purchaseEnabled,true);
+    assert.equal(resetCatalog.items.find(i=>i.id===15)?.purchaseAvailable,true);
+    let pageErrorCount=0,rewardApiStatus=null;
+    page.on('pageerror',()=>pageErrorCount++);
+    page.on('response',r=>{if(new URL(r.url()).pathname==='/api/club/rewards')rewardApiStatus=r.status();});
     const {expect}=createRequire(resolve(website,'package.json'))('@playwright/test');
     const opts={timeout:60000};
     const response=await page.goto(origin+'/club/rewards',{waitUntil:'domcontentloaded',timeout:90000});
     assert.equal(response.status(),200);
     const buy=page.getByRole('button',{name:'شراء ماسك وجه',exact:true});
-    await expect(buy).toBeEnabled(opts);
+    try{await expect(buy).toBeEnabled(opts);}catch(error){
+      console.error('CROSS_REPO_UI_DIAGNOSTIC',JSON.stringify({pageErrorCount,rewardApiStatus,
+        readyState:await page.evaluate(()=>document.readyState),
+        rewardHeading:await page.getByRole('button',{name:/شراء ماسك وجه/}).count(),
+        accountStatus:await page.getByTestId('cut-club-account-status').count()}));
+      throw error;
+    }
     await buy.click();
     await page.getByRole('button',{name:'حفظ طلب الشراء',exact:true}).click();
     const spend=page.getByRole('button',{name:'تنفيذ الشراء',exact:true});
