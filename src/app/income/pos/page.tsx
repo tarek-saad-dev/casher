@@ -1189,8 +1189,8 @@ export default function PosPage() {
         cancelCutClubPreview();setCutClubVoucherCode(value.toUpperCase().trim());setSaveError('');
       },
     }:undefined,
-    permanentReferral: POS_REFERRALS_UI_ENABLED ? {
-      active:!!permanentReferral,stale:referralStale,canApply:referralCanApply,
+    permanentReferral: (POS_REFERRALS_UI_ENABLED||DYNAMIC_REFERRAL_READ_UI_ENABLED) ? {
+      active:!!permanentReferral,stale:referralStale,canApply:!DYNAMIC_REFERRAL_READ_UI_ENABLED&&referralCanApply,
       code:permanentReferral&&'code' in permanentReferral?permanentReferral.code:null,
       voucherId:permanentReferral&&'voucherId' in permanentReferral?permanentReferral.voucherId:null,
       percent:permanentReferral?.percent,
@@ -1219,7 +1219,7 @@ export default function PosPage() {
           setPermanentReferral(draft);setDiscountPercent(draft.percent);setVouchersOpen(false);
         },
       }:undefined,
-      walletEnabled:process.env.NEXT_PUBLIC_POS_REFERRAL_WALLET_ENABLED==='true',
+      walletEnabled:DYNAMIC_REFERRAL_READ_UI_ENABLED||process.env.NEXT_PUBLIC_POS_REFERRAL_WALLET_ENABLED==='true',
       onCode:(code:string,clientId:number)=>{if(!referralCanApply||saveLockRef.current||clientId!==state.customer?.ClientID)return;setPermanentReferral({key:decemberKey,percent:50,code});setDiscountPercent(50);setVouchersOpen(false);},
       onVoucher:(voucherId:number,clientId:number)=>{if(!referralCanApply||saveLockRef.current||clientId!==state.customer?.ClientID||!Number.isSafeInteger(voucherId)||voucherId<=0)return;setPermanentReferral({key:decemberKey,percent:20,voucherId});setDiscountPercent(20);setVouchersOpen(false);},
       onClear:clearPermanentReferral,
