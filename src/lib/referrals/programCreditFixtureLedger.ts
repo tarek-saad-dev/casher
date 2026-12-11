@@ -72,7 +72,12 @@ async function recordPaidCreditSpend(tx:Transaction,input:CreditInput&{invoiceId
   SELECT h.BranchID,h.SubTotal,h.Dis,h.DisVal,h.GrandTotal FROM dbo.TblinvServHead h WITH(UPDLOCK,HOLDLOCK)
   JOIN dbo.Location l ON l.TenantId=@tenant AND l.LegacyBranchId=h.BranchID AND l.Status=N'active'
   WHERE h.invID=@invoice AND h.invType=N'مبيعات' AND h.ClientID=@client
-   AND h.GrandTotal>0 AND h.Payment>=h.GrandTotal AND ISNULL(h.PayDue,0)<=0 AND ISNULL(h.isActive,N'no')=N'no'
+   AND h.GrandTotal>0 AND h.Payment=h.GrandTotal AND ISNULL(h.PayDue,0)<=0 AND ISNULL(h.isActive,N'no')=N'no'
+   AND NOT EXISTS(SELECT 1 FROM dbo.Location other WITH(HOLDLOCK)
+    WHERE other.LegacyBranchId=h.BranchID AND other.TenantId<>@tenant)
+   AND NOT EXISTS(SELECT 1 FROM dbo.TblinvServPayment invalidPayment WITH(HOLDLOCK)
+    WHERE invalidPayment.invID=h.invID AND invalidPayment.invType=h.invType
+      AND (invalidPayment.PayValue IS NULL OR invalidPayment.PayValue<=0))
    AND (SELECT COALESCE(SUM(p.PayValue),0) FROM dbo.TblinvServPayment p WHERE p.invID=h.invID AND p.invType=h.invType)=h.GrandTotal
    AND NOT EXISTS(SELECT 1 FROM dbo.TblReferralVisitClaim c WITH(HOLDLOCK) WHERE c.TenantId=@tenant AND c.FirstPaidInvID=@invoice AND c.FirstPaidInvType=N'مبيعات')
    AND NOT EXISTS(SELECT 1 FROM dbo.TblReferralDiscountVoucher v WITH(HOLDLOCK) WHERE v.TenantId=@tenant AND v.UsedInvID=@invoice AND v.UsedInvType=N'مبيعات');`);
@@ -121,8 +126,13 @@ async function restoreCredit(tx:Transaction,input:{tenantId:string;clientId:numb
   SELECT h.invID FROM dbo.TblinvServHead h WITH(UPDLOCK,HOLDLOCK)
   JOIN dbo.Location l ON l.TenantId=@tenant AND l.LegacyBranchId=h.BranchID
   WHERE h.invID=@invoice AND h.invType=N'مبيعات' AND h.ClientID=@client
-   AND h.GrandTotal>0 AND h.Payment>=h.GrandTotal AND ISNULL(h.PayDue,0)<=0 AND ISNULL(h.isActive,N'no')=N'no'
+   AND h.GrandTotal>0 AND h.Payment=h.GrandTotal AND ISNULL(h.PayDue,0)<=0 AND ISNULL(h.isActive,N'no')=N'no'
    AND CONVERT(BIGINT,h.DisVal*100)=@amount
+   AND NOT EXISTS(SELECT 1 FROM dbo.Location other WITH(HOLDLOCK)
+    WHERE other.LegacyBranchId=h.BranchID AND other.TenantId<>@tenant)
+   AND NOT EXISTS(SELECT 1 FROM dbo.TblinvServPayment invalidPayment WITH(HOLDLOCK)
+    WHERE invalidPayment.invID=h.invID AND invalidPayment.invType=h.invType
+      AND (invalidPayment.PayValue IS NULL OR invalidPayment.PayValue<=0))
    AND (SELECT COALESCE(SUM(p.PayValue),0) FROM dbo.TblinvServPayment p WHERE p.invID=h.invID AND p.invType=h.invType)=h.GrandTotal;`);
  if(invoice.recordset.length!==1)fail('CREDIT_REFUND_INVOICE_REQUIRED');
  const before=await totals(tx,tenantId,clientId);
