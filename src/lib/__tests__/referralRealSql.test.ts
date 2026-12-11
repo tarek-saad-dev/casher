@@ -28,7 +28,7 @@ import {getTenantReferralAdminDashboard} from '@/lib/referrals/referralAdminDash
 import {listReferralDrafts,saveReferralDraft,listReferralDraftScope} from '@/lib/referrals/programDraftRepository';
 import {permanentReferralPreset} from '@/lib/referrals/programRules';
 import {readProgramLifecycle,changeProgramLifecycle} from '@/lib/referrals/programLifecycleRepository';
-import {recordDisposableReferralAllocation} from '@/lib/referrals/programAllocationRepository';
+import {recordDisposableReferralAllocation,recordRollbackWriterReferralAllocation} from '@/lib/referrals/programAllocationRepository';
 import {redeemDisposableProgramVoucher} from '@/lib/referrals/programVoucherFixtureRedemption';
 import {readDisposableReferralCredit,spendDisposableReferralCredit,restoreDisposableReferralCredit} from '@/lib/referrals/programCreditFixtureLedger';
 import {priceReferralCredit} from '@/lib/referrals/programCreditPricing';
@@ -781,6 +781,21 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
     expect(await post()).toBe(id);
     expect(await post()).toBe(id);
     expect(await row('SELECT COUNT(*) n FROM dbo.ReferralProgramAllocation WHERE InvoiceID=8204 AND AwardUnits=3000')).toEqual({n:1});
+    const claimId=Number((await row('SELECT ClaimID FROM dbo.ReferralProgramAllocation WHERE InvoiceID=8204')).ClaimID);
+    const binding={version:expected.version,lifecycleRevision:expected.lifecycleRevision,branchId:1,invoiceId:id,inviteeId:263,
+      unit:expected.unit,awardUnits:expected.awardUnits,monthKey:expected.monthKey};
+    const replayAllocation=(b:typeof binding)=>atomic(async tx=>{
+      await enrollDisposableDynamicAwardTransaction(tx);
+      return recordRollbackWriterReferralAllocation(tx,{tenantId:tenant,programId:next.programId,claimId,lines:[line],binding:b});
+    });
+    expect(await replayAllocation(binding)).toMatchObject({replayed:true,awardUnits:3000,invoiceId:id});
+    for(const altered of [
+      {...binding,version:binding.version+1},{...binding,lifecycleRevision:binding.lifecycleRevision+1},
+      {...binding,branchId:2},{...binding,invoiceId:id+1},{...binding,inviteeId:264},
+      {...binding,awardUnits:2999},{...binding,monthKey:'2000-01'},
+    ])await expect(replayAllocation(altered)).rejects.toMatchObject({code:'ALLOCATION_SELECTION_CHANGED'});
+    expect(await row('SELECT COUNT(*) n FROM dbo.ReferralProgramAllocation WHERE InvoiceID=8204')).toEqual({n:1});
+
     expect(await refund(id)).toMatchObject({rewardPreserved:true});
    }finally{
     if(oldFlag===undefined)delete process.env.REFERRAL_DISPOSABLE_DYNAMIC_CHECKOUT;
