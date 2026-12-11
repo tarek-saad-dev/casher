@@ -3,11 +3,13 @@ import fs from 'node:fs';
 describe('permanent referral POS integration',()=>{
  it('binds applied code to the current cart and sends exclusive server pricing fields',()=>{
   const s=fs.readFileSync('src/app/income/pos/page.tsx','utf8');
-  expect(s).toContain('permanentReferral.key!==decemberKey');
+  expect(s).toContain('referralDraftStale(permanentReferral,decemberKey');
+  expect(s).toContain('...referralDraftPayload(permanentReferral)');
   expect(s).toContain('permanentReferral&&(referralStale');
   expect(s).toContain('dis: decemberQuote || permanentReferral ? 0');
-  expect(s).toContain('referralCode:permanentReferral.code');
-  expect(s).toContain('referralVoucherId:permanentReferral.voucherId');
+  const draft=fs.readFileSync('src/lib/referrals/posReferralDraft.ts','utf8');
+  expect(draft).toContain('referralCode:draft.code');
+  expect(draft).toContain('referralVoucherId:draft.voucherId');
  });
  it('uses shared desktop and mobile panel',()=>{
   expect(fs.readFileSync('src/components/pos/PosInvoicePanel.tsx','utf8')).toContain('<PermanentReferralControls');
