@@ -521,6 +521,22 @@ async function main(): Promise<void> {
       check(outcomes.every(x=>x.status==='fulfilled'),label+' both HTTP requests completed');
       return outcomes.map(x=>(x as PromiseFulfilledResult<RaceOutcome>).value);
     }
+    async function refund(invoiceId:number,label:string) {
+      await rememberCash(invoiceId);
+      const r=await requireStatus(
+        await http('/api/sales/'+invoiceId,
+          asJson('DELETE',{reason:'Synthetic CUT248 staging HTTP E2E refund'},cookie)),
+        200,label+' audited refund');
+      check(r.success===true && Number(r.auditId)>0,
+        label+' audit record committed');
+      const gone=await pool.request().input('id',mssql.Int,invoiceId)
+        .query(`SELECT COUNT(*) AS cnt FROM dbo.TblinvServHead
+          WHERE invID=@id AND invType=N'مبيعات';`);
+      check(Number(gone.recordset[0].cnt)===0,label+' paid invoice removed');
+      await rememberCash(invoiceId); // retained reversal rows have their own IDs
+      return r;
+    }
+
     const ownerSale=salePayload(referrer,'plain');
     const ownerInvoice=await postSale(ownerSale,'referrer first visit');
 
@@ -593,6 +609,44 @@ async function main(): Promise<void> {
       check(second.status===409 && await tenantClientSaleCount(referrer)===2,'fresh UUID cannot spend voucher twice');
       const after=await requireStatus(await http(walletUrl,{headers:{cookie}}),200,'wallet after redemption');
       check(parseUnifiedPosWallet(after,referrer,false,true)?.vouchers.length===0,'spent voucher removed from available wallet');
+      // Exercise the actual audited refund route, not a direct ledger update.
+      // Source refunds preserve the earned reward; spend refunds restore the
+      // exact original voucher and cannot generate a second allocation.
+      await refund(awardInvoice,'dynamic voucher source');
+      const sourceRefund=await pool.request().input('tenant',mssql.UniqueIdentifier,testTenantId)
+        .input('voucher',mssql.BigInt,voucherId).query(`
+        SELECT c.Status AS ClaimStatus,v.Status AS VoucherStatus,v.UsedInvID,
+               a.AwardUnits,a.InvoiceID
+        FROM dbo.TblReferralDiscountVoucher v
+        JOIN dbo.TblReferralVisitClaim c ON c.TenantId=v.TenantId AND c.ClaimID=v.ClaimID
+        JOIN dbo.ReferralProgramAllocation a ON a.TenantId=v.TenantId AND a.ClaimID=v.AllocationClaimID
+        WHERE v.TenantId=@tenant AND v.VoucherID=@voucher;`);
+      const preserved=sourceRefund.recordset[0];
+      check(sourceRefund.recordset.length===1 && preserved.ClaimStatus==='REVERSED' &&
+        preserved.VoucherStatus==='USED' && Number(preserved.UsedInvID)===spendInvoice &&
+        Number(preserved.AwardUnits)===3000 && Number(preserved.InvoiceID)===awardInvoice,
+        'dynamic source refund preserves exact used voucher and immutable allocation');
+      await refund(spendInvoice,'dynamic voucher redemption');
+      const restored=await pool.request().input('tenant',mssql.UniqueIdentifier,testTenantId)
+        .input('voucher',mssql.BigInt,voucherId).query(`
+        SELECT Status,UsedInvID,DiscountPercent FROM dbo.TblReferralDiscountVoucher
+        WHERE TenantId=@tenant AND VoucherID=@voucher;`);
+      check(restored.recordset.length===1 && restored.recordset[0].Status==='ACTIVE' &&
+        restored.recordset[0].UsedInvID==null && Number(restored.recordset[0].DiscountPercent)===30,
+        'dynamic redemption refund restores exact original 30% voucher');
+      const restoredWallet=await requireStatus(await http(walletUrl,{headers:{cookie}}),200,'wallet after audited refund');
+      const restoredParsed=parseUnifiedPosWallet(restoredWallet,referrer,false,true);
+      check(restoredParsed?.vouchers.length===1 && restoredParsed.vouchers[0].voucherId===voucherId &&
+        restoredParsed.vouchers[0].discountBps===3000 && restoredParsed.vouchers[0].redemptionEnabled,
+        'restored voucher appears once in unified wallet');
+      for(const payload of [award,spend]){
+        const replayRefunded=await requireStatus(await http('/api/sales',asJson('POST',payload,cookie)),409,
+          'refunded dynamic invoice UUID cannot create a second invoice');
+        check(replayRefunded.code==='IDEMPOTENCY_INCONSISTENT','refunded dynamic UUID tombstone retained');
+      }
+      check(await tenantClientSaleCount(referred)===0 && await tenantClientSaleCount(referrer)===1,
+        'refunded dynamic sales remain absent; only baseline owner sale remains');
+      await refund(ownerInvoice,'dynamic referrer baseline');
       console.log('CUT248_DYNAMIC_VOUCHER_HTTP_STAGING_PASS');
       return;
     }
@@ -747,21 +801,6 @@ async function main(): Promise<void> {
       {headers:{cookie}});
     check(foreign.status===404,'unowned customer ID is never exposed');
 
-    async function refund(invoiceId:number,label:string) {
-      await rememberCash(invoiceId);
-      const r=await requireStatus(
-        await http('/api/sales/'+invoiceId,
-          asJson('DELETE',{reason:'Synthetic CUT248 staging HTTP E2E refund'},cookie)),
-        200,label+' audited refund');
-      check(r.success===true && Number(r.auditId)>0,
-        label+' audit record committed');
-      const gone=await pool.request().input('id',mssql.Int,invoiceId)
-        .query(`SELECT COUNT(*) AS cnt FROM dbo.TblinvServHead
-          WHERE invID=@id AND invType=N'مبيعات';`);
-      check(Number(gone.recordset[0].cnt)===0,label+' paid invoice removed');
-      await rememberCash(invoiceId); // retained reversal rows have their own IDs
-      return r;
-    }
     await refund(firstInvoice,'referred source');
     const preserved=await pool.request()
       .input('tenant',mssql.UniqueIdentifier,testTenantId)
