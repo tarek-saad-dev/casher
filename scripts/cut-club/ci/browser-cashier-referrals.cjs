@@ -26,7 +26,7 @@ const fixture=[
  "'use client';",
  "import {useState} from 'react';",
  "import PermanentReferralControls from '@/components/pos/PermanentReferralControls';",
- "import {referralDraftStale,referralDraftPayload,type PosReferralDraft} from '@/lib/referrals/posReferralDraft';",
+ "import {referralDraftStale,referralDraftPayload,createVoucherDraft,createCreditDraft,createCampaignDraft,type PosReferralDraft} from '@/lib/referrals/posReferralDraft';",
  "import {computeInvoiceItemsTotals} from '@/lib/sales/service-line-totals';",
  "export default function Page(){",
  "const [client,setClient]=useState(7),[qty,setQty]=useState(1),[draft,setDraft]=useState<PosReferralDraft|null>(null);",
@@ -38,8 +38,8 @@ const fixture=[
  "<p data-testid='client'>{client}</p><p data-testid='total'>{totals.grandTotal.toFixed(2)}</p>",
  "<PermanentReferralControls clientId={client} saving={false} active={!!draft} stale={stale} canApply={!draft} code={draft&&'code'in draft?draft.code:null} voucherId={draft&&'voucherId'in draft?draft.voucherId:null} percent={draft?.percent} creditMinor={draft&&'creditMinor'in draft?draft.creditMinor:undefined} walletEnabled",
  " onCode={()=>{throw Error('UNEXPECTED_LEGACY_CODE')}} onVoucher={()=>{throw Error('UNEXPECTED_LEGACY_WALLET')}} onClear={()=>setDraft(null)}",
- " dynamic={{key,items,onApply:(code,id,quote)=>{if(id===client)setDraft({key,code,percent:quote.friendDiscountBps/100,dynamicQuote:quote})}}}",
- " unified={{subtotalMinor:Math.round(totals.subTotal*100),onVoucher:(v,id)=>{if(id===client)setDraft({key,voucherId:v.voucherId,percent:v.discountBps/100,...(v.source==='PROGRAM'?{dynamicQuote:{kind:'VOUCHER_REDEMPTION' as const,discountBps:v.discountBps}}:{})})},onCredit:(minor,id)=>{if(id===client)setDraft({key,percent:Math.round(minor/totals.subTotal*100)/100,creditMinor:minor,dynamicQuote:{kind:'CREDIT_REDEMPTION',amountMinor:minor}})}}}/>",
+ " dynamic={{key,items,onApply:(code,id,quote)=>{if(id===client)setDraft(createCampaignDraft(key,totals.subTotal,code,quote))}}}",
+ " unified={{subtotalMinor:Math.round(totals.subTotal*100),onVoucher:(v,id)=>{if(id===client)setDraft(createVoucherDraft(key,totals.subTotal,v))},onCredit:(minor,id)=>{if(id===client)setDraft(createCreditDraft(key,totals.subTotal,minor))}}}/>",
  "<button data-testid='save' disabled={!draft||stale}>حفظ تجريبي</button><pre data-testid='payload' className='whitespace-pre-wrap break-all'>{JSON.stringify(referralDraftPayload(draft))}</pre></main>}"
 ].join('\n');
 async function main(){
