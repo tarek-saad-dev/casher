@@ -31,6 +31,7 @@ const LOGIN = 'drvo_agent';
 const BASE = 'http://127.0.0.1:5521';
 const MARKER = 'CUT248-HTTP-' + crypto.randomBytes(6).toString('hex').toUpperCase();
 const PHONE = '010' + String(crypto.randomInt(10000000, 99999999));
+const voucherPilot = process.env.DRVO_DYNAMIC_VOUCHER_HTTP_TEST === '1';
 
 function check(value: unknown, label: string): asserts value {
   if (!value) throw new Error('CUT-248-HTTP E2E FAILED: ' + label);
@@ -292,6 +293,18 @@ async function main(): Promise<void> {
     }
     const [referrer, referred, referredConcurrent] = clientIds;
 
+    // The existing synthetic staging tenant is the only admitted financial scope.
+    if(voucherPilot){
+      Object.assign(process.env,{
+        REFERRAL_PROGRAM_DRAFTS_ENABLED:'true',REFERRAL_PROGRAM_LIFECYCLE_ENABLED:'true',
+        REFERRAL_DYNAMIC_POS_PREVIEW_ENABLED:'true',REFERRAL_POS_PREVIEW_ORIGIN:BASE,
+        REFERRAL_STAGING_VOUCHER_PILOT:'1',
+        REFERRAL_STAGING_VOUCHER_PILOT_SCOPE:testTenantId.toLowerCase()+':'+branchId,
+        REFERRAL_STAGING_VOUCHER_PILOT_UNTIL:new Date(Date.now()+3600000).toISOString(),
+        REFERRAL_DISPOSABLE_DYNAMIC_CHECKOUT:'0',REFERRAL_DISPOSABLE_DYNAMIC_CREDIT:'0',
+        REFERRAL_DISPOSABLE_DYNAMIC_COINS:'0',
+      });
+    }
     // Authenticated requests run through real Next.js route handlers,
     // signed staff cookie, tenant resolution, branch and open-shift gates.
     app = spawn(process.execPath, [
@@ -333,8 +346,8 @@ async function main(): Promise<void> {
       return key;
     }
     function salePayload(customerId: number, type: 'plain'|'first'|'reward',
-      code?: string, voucherId?: number) {
-      const rate = type==='first'?50:type==='reward'?20:0;
+      code?: string, voucherId?: number, rateOverride?: number) {
+      const rate = rateOverride ?? (type==='first'?50:type==='reward'?20:0);
       const calculated=computeInvoiceItemsTotals([
         {sPrice:price,qty:1,bonus,discountPercent:0,discountValue:0},
       ],{discountPercent:rate});
@@ -510,6 +523,79 @@ async function main(): Promise<void> {
     }
     const ownerSale=salePayload(referrer,'plain');
     const ownerInvoice=await postSale(ownerSale,'referrer first visit');
+
+    if(voucherPilot){
+      const admin='/api/admin/cut-club/referrals/programs';
+      const sameOrigin=(body:unknown):RequestInit=>({
+        method:'POST',headers:{'content-type':'application/json',cookie,origin:BASE},
+        body:JSON.stringify(body),
+      });
+      const saved=await requireStatus(await http(admin,sameOrigin({
+        programId:null,expectedVersion:0,name:MARKER,
+        rules:{priority:100,startsAtUtc:null,endsAtUtc:new Date(Date.now()+3600000).toISOString(),
+          timeZone:'Africa/Cairo',inviteeAudience:'NEW',inactiveDays:90,referrerSegments:[],inviteeSegments:[],
+          branchIds:[branchId],serviceIds:[proId],minimumInvoiceMinor:1,friendDiscountBps:4000,
+          reward:{kind:'PER_REFERRAL',unit:'VOUCHER_BPS',amount:3000}},
+      })),201,'dynamic program saved through authenticated admin');
+      const draft=saved.draft as {programId:string;version:number};
+      check(draft?.version===1 && typeof draft.programId==='string','exact program draft version returned');
+      const lifecycle=await requireStatus(await http(admin+'/lifecycle',sameOrigin({
+        programId:draft.programId,expectedRevision:0,programVersion:1,action:'APPROVE',
+      })),201,'dynamic program approved through authenticated admin');
+      check(lifecycle.phase==='IN_WINDOW','program in active window');
+      const codes=await pool.request().input('tenant',mssql.UniqueIdentifier,testTenantId)
+        .input('client',mssql.Int,referrer).query(`SELECT Code FROM dbo.TblReferralCustomerCode
+        WHERE TenantId=@tenant AND ReferrerClientID=@client AND ActivatedAtUtc IS NOT NULL;`);
+      check(codes.recordset.length===1,'synthetic owner has active referral code');
+      const code=String(codes.recordset[0].Code);
+      const preview=await requireStatus(await http('/api/pos/referrals/dynamic-preview',sameOrigin({
+        clientId:referred,code,items:[{proId,sPrice:price,qty:1,bonus}],
+      })),200,'dynamic POS preview through real HTTP');
+      const {parseStagingVoucherPilotResponse}=await import('../../src/lib/referrals/dynamicPosPreviewContract');
+      const quote=parseStagingVoucherPilotResponse(preview);
+      check(quote && quote.programId===draft.programId.toLowerCase() && quote.friendDiscountBps===4000 &&
+        quote.awardUnits===3000,'pilot quote bound to actual program 40/30 rather than legacy 50/20');
+      const award={...salePayload(referred,'plain',code,undefined,40),dynamicReferralQuote:quote};
+      check(Math.round(award.grandTotal*100)===quote.grandTotalMinor,'canonical quote and payment match');
+      const rejected=await http('/api/sales',asJson('POST',{...award,dynamicReferralQuote:{...quote,awardUnits:1}},cookie));
+      check(rejected.status===409 && await tenantClientSaleCount(referred)===0,'tampered award rejected without invoice');
+      const awardInvoice=await postSale(award,'dynamic voucher source');
+      const allocation=await pool.request().input('tenant',mssql.UniqueIdentifier,testTenantId)
+        .input('invoice',mssql.Int,awardInvoice).input('owner',mssql.Int,referrer).query(`
+        SELECT a.ProgramId,a.RewardUnit,a.AwardUnits,v.VoucherID,v.Status,v.DiscountPercent
+        FROM dbo.ReferralProgramAllocation a JOIN dbo.TblReferralDiscountVoucher v
+          ON v.TenantId=a.TenantId AND v.AllocationClaimID=a.ClaimID AND v.ReferrerClientID=a.ReferrerClientID
+        WHERE a.TenantId=@tenant AND a.InvoiceID=@invoice AND a.ReferrerClientID=@owner;`);
+      const issued=allocation.recordset[0],voucherId=Number(issued?.VoucherID);
+      check(allocation.recordset.length===1 && String(issued.ProgramId).toLowerCase()===draft.programId.toLowerCase() &&
+        issued.RewardUnit==='VOUCHER_BPS' && Number(issued.AwardUnits)===3000 &&
+        Number(issued.DiscountPercent)===30 && issued.Status==='ACTIVE' &&
+        Number.isSafeInteger(voucherId) && voucherId>0,'exactly one program voucher persisted with allocation');
+      const walletUrl='/api/pos/referrals/wallet?mode=unified-staging&clientId='+referrer;
+      const wallet=await requireStatus(await http(walletUrl,{headers:{cookie}}),200,'unified staging wallet');
+      const {parseUnifiedPosWallet}=await import('../../src/lib/referrals/posUnifiedWallet');
+      const parsed=parseUnifiedPosWallet(wallet,referrer,false,true);
+      check(parsed && !parsed.creditCheckoutAvailable && parsed.vouchers.length===1 &&
+        parsed.vouchers[0].voucherId===voucherId && parsed.vouchers[0].source==='PROGRAM' &&
+        parsed.vouchers[0].discountBps===3000 && parsed.vouchers[0].redemptionEnabled,
+        'wallet displays only the issued redeemable program voucher');
+      const spend={...salePayload(referrer,'plain',undefined,voucherId,30),
+        dynamicReferralQuote:{kind:'VOUCHER_REDEMPTION',discountBps:3000}};
+      const wrongOwner=await http('/api/sales',asJson('POST',{...spend,clientId:referredConcurrent},cookie));
+      check(wrongOwner.status===409 && await tenantClientSaleCount(referredConcurrent)===0,'other client cannot spend voucher');
+      const spendInvoice=await postSale(spend,'dynamic voucher redemption');
+      const spent=await pool.request().input('tenant',mssql.UniqueIdentifier,testTenantId)
+        .input('voucher',mssql.BigInt,voucherId).query(`
+        SELECT Status,UsedInvID FROM dbo.TblReferralDiscountVoucher WHERE TenantId=@tenant AND VoucherID=@voucher;`);
+      check(spent.recordset.length===1 && spent.recordset[0].Status==='USED' &&
+        Number(spent.recordset[0].UsedInvID)===spendInvoice,'voucher linked to exact paid redemption invoice');
+      const second=await http('/api/sales',asJson('POST',{...spend,requestId:rememberRequestId()},cookie));
+      check(second.status===409 && await tenantClientSaleCount(referrer)===2,'fresh UUID cannot spend voucher twice');
+      const after=await requireStatus(await http(walletUrl,{headers:{cookie}}),200,'wallet after redemption');
+      check(parseUnifiedPosWallet(after,referrer,false,true)?.vouchers.length===0,'spent voucher removed from available wallet');
+      console.log('CUT248_DYNAMIC_VOUCHER_HTTP_STAGING_PASS');
+      return;
+    }
 
     // Two independently dispatched authenticated requests with the SAME UUID
     // must serialize in the real POST handler. This does not simulate different
@@ -769,6 +855,16 @@ async function main(): Promise<void> {
         .input('code',mssql.NVarChar(64),tenantCode)
         .query('SELECT COUNT(*) AS cnt FROM dbo.Tenant WHERE Code=@code');
       check(Number(left.recordset[0]?.cnt)===0,'disposable tenant purged');
+      if(voucherPilot && testTenantId){
+        const residue=await pool.request().input('tenant',mssql.UniqueIdentifier,testTenantId).query(`SELECT
+          (SELECT COUNT(*) FROM dbo.ReferralProgramDraftVersion WHERE TenantId=@tenant) AS Drafts,
+          (SELECT COUNT(*) FROM dbo.ReferralProgramLifecycleEvent WHERE TenantId=@tenant) AS Events,
+          (SELECT COUNT(*) FROM dbo.ReferralProgramAllocation WHERE TenantId=@tenant) AS Allocations,
+          (SELECT COUNT(*) FROM dbo.TblReferralVisitClaim WHERE TenantId=@tenant) AS Claims,
+          (SELECT COUNT(*) FROM dbo.TblReferralDiscountVoucher WHERE TenantId=@tenant) AS Vouchers;`);
+        check(residue.recordset.length===1 && Object.values(residue.recordset[0]).every(n=>Number(n)===0),
+          'dynamic pilot drafts, lifecycle, allocations, claims and vouchers cleaned');
+      }
       // A global invID-only lookup is not a stable cleanup identity: the
       // synthetic tenant's request tombstones were just purged and another
       // staging workflow can allocate that number. First prove *our* exact
