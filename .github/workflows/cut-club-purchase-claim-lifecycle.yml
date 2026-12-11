@@ -7,6 +7,7 @@ on:
       - '.github/workflows/cut-club-purchase-claim-lifecycle.yml'
       - 'scripts/cut-club/ci/browser-reward-transport.cjs'
       - 'scripts/cut-club/ci/browser-cashier-referrals.cjs'
+      - 'scripts/cut-club/ci/browser-cashier-page.cjs'
       - 'src/lib/referrals/posReferralDraft.ts'
       - 'src/components/pos/PermanentReferralControls.tsx'
       - 'src/components/pos/PosReferralPreview.tsx'
