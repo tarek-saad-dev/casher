@@ -29,17 +29,17 @@ const fixture=[
  "import {referralDraftStale,referralDraftPayload,createVoucherDraft,createCreditDraft,createCampaignDraft,type PosReferralDraft} from '@/lib/referrals/posReferralDraft';",
  "import {computeInvoiceItemsTotals} from '@/lib/sales/service-line-totals';",
  "export default function Page(){",
- "const [client,setClient]=useState(7),[qty,setQty]=useState(1),[draft,setDraft]=useState<PosReferralDraft|null>(null);",
+ "const [client,setClient]=useState(7),[qty,setQty]=useState(1),[draft,setDraft]=useState<PosReferralDraft|null>(null),[readOnly,setReadOnly]=useState(false);",
  "const key=JSON.stringify([client,qty]),items=[{proId:39,sPrice:200,qty,bonus:0}];",
  "const totals=computeInvoiceItemsTotals(items,draft&&'creditMinor' in draft?{discountValue:draft.creditMinor/100}:{discountPercent:draft?.percent??0});",
  "const stale=referralDraftStale(draft,key,totals.headerDiscountPercent,totals,false);",
  "return <main className='mx-auto max-w-xl p-3 space-y-3'>",
- "<button onClick={()=>setClient(c=>c===7?8:7)}>تغيير العميل</button><button onClick={()=>setQty(q=>q===1?2:1)}>تغيير السلة</button>",
+ "<button onClick={()=>setReadOnly(true)}>معاينة فقط</button><button onClick={()=>setClient(c=>c===7?8:7)}>تغيير العميل</button><button onClick={()=>setQty(q=>q===1?2:1)}>تغيير السلة</button>",
  "<p data-testid='client'>{client}</p><p data-testid='total'>{totals.grandTotal.toFixed(2)}</p>",
  "<PermanentReferralControls clientId={client} saving={false} active={!!draft} stale={stale} canApply={!draft} code={draft&&'code'in draft?draft.code:null} voucherId={draft&&'voucherId'in draft?draft.voucherId:null} percent={draft?.percent} creditMinor={draft&&'creditMinor'in draft?draft.creditMinor:undefined} walletEnabled",
  " onCode={()=>{throw Error('UNEXPECTED_LEGACY_CODE')}} onVoucher={()=>{throw Error('UNEXPECTED_LEGACY_WALLET')}} onClear={()=>setDraft(null)}",
- " dynamic={{key,items,onApply:(code,id,quote)=>{if(id===client)setDraft(createCampaignDraft(key,totals.subTotal,code,quote))}}}",
- " unified={{subtotalMinor:Math.round(totals.subTotal*100),onVoucher:(v,id)=>{if(id===client)setDraft(createVoucherDraft(key,totals.subTotal,v))},onCredit:(minor,id)=>{if(id===client)setDraft(createCreditDraft(key,totals.subTotal,minor))}}}/>",
+ " dynamic={{readOnly,key:key+String(readOnly),items,onApply:(code,id,quote)=>{if(id===client)setDraft(createCampaignDraft(key,totals.subTotal,code,quote))}}}",
+ " unified={{readOnly,subtotalMinor:Math.round(totals.subTotal*100),onVoucher:(v,id)=>{if(id===client)setDraft(createVoucherDraft(key,totals.subTotal,v))},onCredit:(minor,id)=>{if(id===client)setDraft(createCreditDraft(key,totals.subTotal,minor))}}}/>",
  "<button data-testid='save' disabled={!draft||stale}>حفظ تجريبي</button><pre data-testid='payload' className='whitespace-pre-wrap break-all'>{JSON.stringify(referralDraftPayload(draft))}</pre></main>}"
 ].join('\n');
 async function main(){
@@ -63,21 +63,22 @@ async function main(){
   const quote={programId:'11111111-1111-4111-8111-111111111111',version:1,lifecycleRevision:2,friendDiscountBps:4000,grandTotalMinor:12000,unit:'COINS',awardUnits:250,monthKey:'2026-12'};
   for(const viewport of [{width:390,height:844},{width:1280,height:900}]){
    const context=await browser.newContext({viewport,serviceWorkers:'block'});
-   let deny=false;const errors=[];
+   let deny=false,readOnly=false;const errors=[];
    await context.route('**/*',async route=>{
     const url=new URL(route.request().url());
     if(url.origin!==origin)return route.abort();
     if(url.pathname==='/api/pos/referrals/wallet'){
-     assert.equal(url.searchParams.get('mode'),'unified');
+     assert.equal(url.searchParams.get('mode'),readOnly?'unified-read':'unified');
      const clientId=Number(url.searchParams.get('clientId'));
-     return route.fulfill({json:{ok:true,previewOnly:true,disposableCheckout:true,financiallyEnabled:false,clientId,
+     return route.fulfill({json:{ok:true,previewOnly:true,disposableCheckout:!readOnly,financiallyEnabled:false,clientId,
       coins:clientId===7?750:null,promoCreditMinor:clientId===7?5000:0,creditEarnedMinor:clientId===7?5000:0,creditSpentMinor:0,
-      creditCheckoutAvailable:true,vouchers:clientId===7?[{voucherId:11,discountBps:3000,source:'PROGRAM',redemptionEnabled:true},
-       {voucherId:12,discountBps:2000,source:'LEGACY',redemptionEnabled:true}]:[]}});
+      creditCheckoutAvailable:!readOnly,vouchers:clientId===7?[{voucherId:11,discountBps:3000,source:'PROGRAM',redemptionEnabled:!readOnly},
+       {voucherId:12,discountBps:2000,source:'LEGACY',redemptionEnabled:!readOnly}]:[]}});
     }
     if(url.pathname==='/api/pos/referrals/dynamic-preview'){
      const body=route.request().postDataJSON();
      assert.equal(body.clientId,8);assert.equal(body.items[0].qty,1);
+     if(readOnly)return route.fulfill({json:{ok:true,kind:'MATCH',previewOnly:true,financiallyEnabled:false,checkoutAvailable:false,friendDiscountBps:4000,subtotalMinor:20000,discountMinor:8000,payableMinor:12000}});
      return route.fulfill({json:deny?{ok:true,kind:'BLOCKED',checkoutAvailable:false}:{ok:true,kind:'MATCH',checkoutAvailable:true,disposableCheckout:true,
       programId:quote.programId,version:1,lifecycleRevision:2,friendDiscountBps:4000,subtotalMinor:20000,discountMinor:8000,payableMinor:12000,quote}});
     }
@@ -117,6 +118,20 @@ async function main(){
    await expect(page.getByTestId('total')).toHaveText('200.00');
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'horizontal overflow');
    assert.deepEqual(errors,[]);
+   readOnly=true;await page.getByRole('button',{name:'معاينة فقط',exact:true}).click();
+   await page.getByTestId('referral-code-input').fill('CUT-1123456789ABCDEF01234567');
+   await page.getByTestId('referral-check-button').click();
+   await expect(page.getByTestId('dynamic-referral-read-result')).toContainText('120');
+   await expect(page.getByTestId('dynamic-referral-apply')).toHaveCount(0);
+   await expect(page.getByTestId('referral-apply-button')).toHaveCount(0);
+   await page.getByRole('button',{name:'تغيير العميل'}).click();
+   await expect(wallet).toContainText('750 CC');
+   await expect(wallet.getByRole('button',{name:'تطبيق',exact:true})).toHaveCount(2);
+   for(const apply of await wallet.getByRole('button',{name:'تطبيق',exact:true}).all())await expect(apply).toBeDisabled();
+   await expect(wallet.getByRole('button',{name:'استخدام الرصيد'})).toHaveCount(0);
+   await expect(page.getByTestId('total')).toHaveText('200.00');
+   await expect(page.getByTestId('save')).toBeDisabled();
+   assert.deepEqual(JSON.parse(await page.getByTestId('payload').innerText()),{});
    await context.close();
    console.log('CASHIER_REFERRAL_COMPONENT_BROWSER PASS '+viewport.width+'px: credit, voucher, coins, stale draft, no fallback');
   }
