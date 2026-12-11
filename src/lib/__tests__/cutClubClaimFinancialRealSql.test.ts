@@ -482,8 +482,19 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
       expect(otherWallet.status).toBe(200);
       expect(parseUnifiedPosWallet(await otherWallet.json(),8)).toMatchObject({coins:null,promoCreditMinor:0,vouchers:[]});
       delete process.env.REFERRAL_DISPOSABLE_DYNAMIC_CHECKOUT;
-      try{expect((await walletGet(new NextRequest('http://localhost/api/pos/referrals/wallet?mode=unified&clientId=7'))).status).toBe(503);}
-      finally{process.env.REFERRAL_DISPOSABLE_DYNAMIC_CHECKOUT='1';}
+      try{
+        expect((await walletGet(new NextRequest('http://localhost/api/pos/referrals/wallet?mode=unified&clientId=7'))).status).toBe(503);
+        const viewRequest=new NextRequest('http://localhost/api/pos/referrals/wallet?mode=unified-read&clientId=7');
+        const view=await walletGet(viewRequest);expect(view.status).toBe(200);
+        const readOnly=parseUnifiedPosWallet(await view.json(),7,true);
+        expect(readOnly).toMatchObject({coins:750,promoCreditMinor:5000,creditCheckoutAvailable:false});
+        expect(readOnly.vouchers.every(v=>!v.redemptionEnabled)).toBe(true);
+        const previewFlag=process.env.REFERRAL_DYNAMIC_POS_PREVIEW_ENABLED;
+        delete process.env.REFERRAL_DYNAMIC_POS_PREVIEW_ENABLED;
+        try{expect((await walletGet(viewRequest)).status).toBe(503);}
+        finally{if(previewFlag!==undefined)process.env.REFERRAL_DYNAMIC_POS_PREVIEW_ENABLED=previewFlag;}
+        expect(await coinState()).toEqual(awarded);
+      }finally{process.env.REFERRAL_DISPOSABLE_DYNAMIC_CHECKOUT='1';}
 
       const ledger=(await pool.request().input('invoice',sql.Int,coinInvoice).query(`
         SELECT ClientID,PointsDelta,PointsBefore,PointsAfter,SourceInvType
