@@ -49,13 +49,30 @@ async function recordAllocation(tx:Transaction,input:AllocationInput,rollbackWri
   WHERE TenantId=@tenant AND ProgramId=@program ORDER BY Version DESC;`);
  if(latest.recordset.length!==1)fail('DRAFT_NOT_FOUND');
  const previous=await request().input('claim',sql.BigInt,input.claimId).query(`
-  SELECT a.ProgramId,a.ProgramVersion,a.InvoiceID,a.RewardUnit,a.AwardUnits,a.MonthKey,v.VoucherID,v.DiscountPercent
+  SELECT a.ProgramId,a.ProgramVersion,a.LifecycleRevision,a.InvoiceID,a.RewardUnit,a.AwardUnits,a.MonthKey,v.VoucherID,v.DiscountPercent,
+    c.ReferredClientID AS InviteeID,h.BranchID
   FROM dbo.ReferralProgramAllocation a WITH(UPDLOCK,HOLDLOCK)
   LEFT JOIN dbo.TblReferralDiscountVoucher v WITH(HOLDLOCK) ON v.TenantId=a.TenantId AND v.AllocationClaimID=a.ClaimID
+  LEFT JOIN dbo.TblReferralVisitClaim c WITH(HOLDLOCK)
+    ON c.TenantId=a.TenantId AND c.ClaimID=a.ClaimID AND c.ReferrerClientID=a.ReferrerClientID
+    AND c.FirstPaidInvID=a.InvoiceID AND c.FirstPaidInvType=N'مبيعات'
+  LEFT JOIN dbo.TblinvServHead h WITH(HOLDLOCK)
+    ON h.invID=a.InvoiceID AND h.invType=c.FirstPaidInvType AND h.ClientID=c.ReferredClientID
   WHERE a.TenantId=@tenant AND a.ClaimID=@claim;`);
  const old=previous.recordset[0];
  if(old){
-  if(String(old.ProgramId).toLowerCase()!==programId)fail('ALLOCATION_CONFLICT');
+  if(previous.recordset.length!==1||String(old.ProgramId).toLowerCase()!==programId)fail('ALLOCATION_CONFLICT');
+  // A replay must prove the same immutable authorization, not merely the
+  // same claim ID. Missing invoice evidence (e.g. after a full refund) is
+  // deliberately not accepted for a bound writer replay.
+  if(input.binding){
+   const b=input.binding;
+   if(old.InviteeID==null||old.BranchID==null||
+     b.version!==integer(old.ProgramVersion)||b.lifecycleRevision!==integer(old.LifecycleRevision)||
+     b.invoiceId!==integer(old.InvoiceID)||b.inviteeId!==integer(old.InviteeID)||b.branchId!==integer(old.BranchID)||
+     b.unit!==String(old.RewardUnit)||b.awardUnits!==integer(old.AwardUnits)||b.monthKey!==String(old.MonthKey))
+    fail('ALLOCATION_SELECTION_CHANGED');
+  }
   const voucherId=old.VoucherID==null?null:integer(old.VoucherID);
   if(old.RewardUnit==='VOUCHER_BPS'?(voucherId===null||voucherId<1||Math.round(Number(old.DiscountPercent)*100)!==integer(old.AwardUnits)):voucherId!==null)fail('ALLOCATION_VOUCHER_MISMATCH');
   if(rollbackWriter&&!['VOUCHER_BPS','CREDIT_MINOR','COINS'].includes(String(old.RewardUnit)))fail('ALLOCATION_UNSUPPORTED_SCOPE');
