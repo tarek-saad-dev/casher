@@ -484,6 +484,7 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
       delete process.env.REFERRAL_DISPOSABLE_DYNAMIC_CHECKOUT;
       try{
         expect((await walletGet(new NextRequest('http://localhost/api/pos/referrals/wallet?mode=unified&clientId=7'))).status).toBe(503);
+        process.env.POS_REFERRAL_CHECKOUT_ENABLED='false';process.env.POS_REFERRAL_REDEEM_ENABLED='false';
         const viewRequest=new NextRequest('http://localhost/api/pos/referrals/wallet?mode=unified-read&clientId=7');
         const view=await walletGet(viewRequest);expect(view.status).toBe(200);
         const readOnly=parseUnifiedPosWallet(await view.json(),7,true);
@@ -493,8 +494,9 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
         delete process.env.REFERRAL_DYNAMIC_POS_PREVIEW_ENABLED;
         try{expect((await walletGet(viewRequest)).status).toBe(503);}
         finally{if(previewFlag!==undefined)process.env.REFERRAL_DYNAMIC_POS_PREVIEW_ENABLED=previewFlag;}
+        expect((await send(coinSource)).status).toBe(503);
         expect(await coinState()).toEqual(awarded);
-      }finally{process.env.REFERRAL_DISPOSABLE_DYNAMIC_CHECKOUT='1';}
+      }finally{process.env.REFERRAL_DISPOSABLE_DYNAMIC_CHECKOUT='1';process.env.POS_REFERRAL_CHECKOUT_ENABLED='true';process.env.POS_REFERRAL_REDEEM_ENABLED='true';}
 
       const ledger=(await pool.request().input('invoice',sql.Int,coinInvoice).query(`
         SELECT ClientID,PointsDelta,PointsBefore,PointsAfter,SourceInvType
