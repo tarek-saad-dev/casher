@@ -102,6 +102,15 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
   for(const k of ['POS_REFERRAL_CHECKOUT_ENABLED','POS_REFERRAL_REDEEM_ENABLED','POS_REFERRAL_REVERSAL_ENABLED','POS_SALE_IDEMPOTENCY_ENABLED','POS_REFERRAL_ADMIN_ENABLED','REFERRAL_PROGRAM_DRAFTS_ENABLED','REFERRAL_PROGRAM_ANALYTICS_ENABLED'])vi.stubEnv(k,'true');
  });
  afterAll(async()=>{vi.unstubAllEnvs();await pool?.close();pool=null;});
+ it('verifies all four immutable financial migration definitions against the actual disposable schema',async()=>{
+  const {DRVO_MIGRATIONS}=await import('../../../scripts/drvo/migrations');
+  const financial=DRVO_MIGRATIONS.filter(m=>m.migrationId>=35&&m.migrationId<=38);
+  expect(financial.map(m=>m.migrationId)).toEqual([35,36,37,38]);
+  for(const migration of financial){
+   const result=await migration.verify({pool:pool!,database:'last132_agent',appCommitSha:null});
+   expect(result,'financial schema '+migration.migrationId).toEqual({ok:true,failures:[]});
+  }
+ },30000);
  it('persists immutable draft versions, tenant-owned scopes, conflict protection and audit on disposable SQL',async()=>{
    const {tenantId,programId,version,enabled,...rules}=permanentReferralPreset(tenant);
    const input={programId:null,expectedVersion:0,name:'Monthly draft',rules:{...rules,branchIds:[1],serviceIds:[9]}};
