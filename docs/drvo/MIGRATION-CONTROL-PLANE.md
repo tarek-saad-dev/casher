@@ -8,7 +8,7 @@ This control plane separates migration authoring/review from production database
 - Agents/Codex must not receive production database credentials.
 - Production execution happens only through `.github/workflows/drvo-production-migration.yml`.
 - The executor reuses the existing production VPS and its local application environment.
-- Application deployment remains a separate workflow and a separate approval.
+- Application deployment remains a separate workflow with its own technical gates; routine verified delivery does not require separate human approval. Production migration APPLY retains its exact migration-specific approval and verified recovery requirements.
 
 ## Lifecycle
 
@@ -24,7 +24,7 @@ PR_WITH_MIGRATION
 → APP_DEPLOY
 ```
 
-A migration approval is not an application merge approval.
+A migration approval covers only the exact migration; application merge still requires all technical verification gates.
 
 ## PLAN
 
