@@ -5,6 +5,7 @@
  * Does NOT replace an isolated real checkout E2E on both writer paths.
  */
 import sql from 'mssql';
+import {auditDynamicReferralLedger} from './referral-dynamic-audit';
 
 function requireSafe(value: unknown, message: string): asserts value {
   if (!value) throw new Error('CUT-REFERRAL-248 FINANCIAL AUDIT: ' + message);
@@ -40,13 +41,15 @@ async function main(): Promise<void> {
     `);
     requireSafe(Number(ready.recordset[0]?.Ready) === 1, '023/024 or invoice schema absent');
 
-    // Every APPLIED claim requires a fully-paid matching tenant-owned 50% invoice.
+    // Legacy claims retain 50/20; dynamic claims are audited separately against immutable rules.
     // REVERSED claims deliberately keep earned vouchers, and their source sale
     // may have been deleted, so they are excluded from this invoice existence rule.
     const claims = await db.request().query(`
       SELECT
         (SELECT COUNT_BIG(*) FROM dbo.TblReferralVisitClaim c
-         WHERE c.Status = N'APPLIED' AND NOT EXISTS (
+         WHERE c.Status = N'APPLIED'
+           AND NOT EXISTS(SELECT 1 FROM dbo.ReferralProgramAllocation a WHERE a.TenantId=c.TenantId AND a.ClaimID=c.ClaimID)
+           AND NOT EXISTS (
            SELECT 1 FROM dbo.TblinvServHead h
            INNER JOIN dbo.Location l
              ON l.LegacyBranchId = h.BranchID AND l.TenantId = c.TenantId
@@ -60,6 +63,7 @@ async function main(): Promise<void> {
          )) AS InvalidAppliedInvoice,
         (SELECT COUNT_BIG(*) FROM dbo.TblReferralVisitClaim c
          WHERE c.Status IN (N'APPLIED', N'REVERSED')
+           AND NOT EXISTS(SELECT 1 FROM dbo.ReferralProgramAllocation a WHERE a.TenantId=c.TenantId AND a.ClaimID=c.ClaimID)
            AND NOT EXISTS (
              SELECT 1 FROM dbo.TblReferralDiscountVoucher v
              WHERE v.TenantId = c.TenantId AND v.ClaimID = c.ClaimID
@@ -81,7 +85,7 @@ async function main(): Promise<void> {
            WHERE h.invID = v.UsedInvID AND h.invType = N'مبيعات'
              AND h.ClientID = v.ReferrerClientID
              AND ISNULL(h.isActive, N'no') = N'no'
-             AND h.Dis = 20 AND h.GrandTotal > 0
+             AND h.Dis = v.DiscountPercent AND h.GrandTotal > 0
              AND h.Payment >= h.GrandTotal AND ISNULL(h.PayDue, 0) <= 0
              AND (SELECT ISNULL(SUM(p.PayValue), 0)
                   FROM dbo.TblinvServPayment p
@@ -90,6 +94,7 @@ async function main(): Promise<void> {
         (SELECT COUNT_BIG(*) FROM dbo.TblReferralDiscountVoucher v
          WHERE v.Status = N'ACTIVE'
            AND (v.UsedInvID IS NOT NULL OR v.UsedInvType IS NOT NULL)) AS InvalidActiveVoucher,
+        (SELECT COUNT_BIG(*) FROM dbo.TblReferralDiscountVoucher v WHERE v.AllocationClaimID IS NULL AND v.DiscountPercent<>20) AS InvalidLegacyRate,
         (SELECT COUNT_BIG(*) FROM dbo.TblReferralDiscountVoucher) AS VouchersChecked;
     `);
 
@@ -116,12 +121,14 @@ async function main(): Promise<void> {
         (SELECT COUNT_BIG(*) FROM dbo.TblPosSaleRequest) AS RequestsChecked;
     `);
 
+    const dynamic=await auditDynamicReferralLedger(db);
     const data = {
-      ...claims.recordset[0], ...vouchers.recordset[0], ...requests.recordset[0],
+      ...claims.recordset[0], ...vouchers.recordset[0], ...requests.recordset[0], ...dynamic,
     } as Record<string, unknown>;
     const defects = [
       'InvalidAppliedInvoice', 'MissingEarnedVoucher',
-      'InvalidUsedInvoice', 'InvalidActiveVoucher', 'InvalidCommittedRequest', 'PendingClaims', 'PendingRequests',
+      'InvalidUsedInvoice', 'InvalidActiveVoucher', 'InvalidLegacyRate', 'InvalidCommittedRequest', 'PendingClaims', 'PendingRequests',
+      ...Object.keys(dynamic),
     ];
     for (const name of [
       ...defects, 'ClaimsChecked', 'VouchersChecked', 'RequestsChecked',
