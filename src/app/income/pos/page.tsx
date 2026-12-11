@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { useCutClubVoucherPreview } from '@/hooks/useCutClubVoucherPreview';
 import {acquirePendingSaleRequestId,clearPendingSaleRequestId,hasUnresolvedSaleRequest} from '@/lib/sales/clientSaleRequestId';
 const POS_SALE_IDEMPOTENCY_UI_ENABLED=process.env.NEXT_PUBLIC_POS_SALE_IDEMPOTENCY_ENABLED==='true';
+import {referralDraftStale,referralDraftPayload,type PosReferralDraft} from '@/lib/referrals/posReferralDraft';
 import type {UnifiedPosVoucher} from '@/lib/referrals/posUnifiedWallet';
 import type {DynamicReferralFinancialQuote} from '@/lib/referrals/dynamicPosPreviewContract';
 const DYNAMIC_REFERRAL_UI_ENABLED=process.env.NEXT_PUBLIC_REFERRAL_DISPOSABLE_DYNAMIC_CHECKOUT==='true';
@@ -187,7 +188,7 @@ export default function PosPage() {
   const [decemberBusy,setDecemberBusy] = useState(false);
   const [decemberError,setDecemberError]=useState<{key:string;message:string}|null>(null);
   const decemberKey = JSON.stringify([baseState.customer?.ClientID,viewBranch,revision,editingSaleId,baseState.items.map(i=>[i.ProID,i.EmpID,i.SPrice,i.Qty,i.Dis,i.DisVal,i.Bonus,!!i.packageMeta])]);
-  const [permanentReferral,setPermanentReferral]=useState<({key:string;percent:number;code:string;dynamicQuote?:DynamicReferralFinancialQuote}|{key:string;percent:number;voucherId:number;dynamicQuote?:{kind:'VOUCHER_REDEMPTION';discountBps:number}}|{key:string;percent:number;creditMinor:number;dynamicQuote:{kind:'CREDIT_REDEMPTION';amountMinor:number}})|null>(null);
+  const [permanentReferral,setPermanentReferral]=useState<PosReferralDraft|null>(null);
   const [cutClubStagingEnabled,setCutClubStagingEnabled]=useState(false);
   const [cutClubVoucherCode,setCutClubVoucherCode]=useState('');
   const cutClubKey=JSON.stringify([decemberKey,cutClubVoucherCode,baseState.discountPercent,baseState.discountValue,baseState.items.map(i=>i.id),baseState.shiftMoveId]);
@@ -223,9 +224,7 @@ export default function PosPage() {
   },[viewBranch?.branchId,revision]);
   useEffect(()=>{setCutClubVoucherCode('');cancelCutClubPreview();},[state.customer?.ClientID,editingSaleId,cancelCutClubPreview]);
   const referralCanApply=POS_REFERRALS_UI_ENABLED&&!cutClubVoucherCode&&!permanentReferral&&!decemberQuote&&!decemberProposal&&!decemberBusy&&!decemberMember&&!saving&&editingSaleId===null&&!!state.customer&&state.items.length>0&&state.discountPercent===0&&state.discountValue===0&&state.items.every(i=>!i.packageMeta&&i.SPrice>0&&i.Qty>0&&i.Dis===0&&i.DisVal===0);
-  const referralStale=!!permanentReferral&&(permanentReferral.key!==decemberKey||state.discountPercent!==permanentReferral.percent||
-    Math.round(totals.headerDiscountValue*100)!==('creditMinor' in permanentReferral?permanentReferral.creditMinor:Math.round(totals.subTotal*permanentReferral.percent))||
-    ('code' in permanentReferral&&!!permanentReferral.dynamicQuote&&Math.round(totals.grandTotal*100)!==permanentReferral.dynamicQuote.grandTotalMinor)||!!decemberQuote||!!decemberProposal);
+  const referralStale=referralDraftStale(permanentReferral,decemberKey,state.discountPercent,totals,!!decemberQuote||!!decemberProposal);
   const clearPermanentReferral=()=>{if(saveLockRef.current)return;setPermanentReferral(null);setDiscountPercent(0);setSaveError('');};
   const decemberKeyRef=useRef(decemberKey);
   decemberKeyRef.current=decemberKey;
@@ -764,7 +763,7 @@ export default function PosPage() {
         subTotal: totals.subTotal,
         dis: decemberQuote || permanentReferral ? 0 : state.discountPercent,
         disVal: decemberQuote || permanentReferral ? 0 : state.discountValue,
-        ...(permanentReferral ? ('code' in permanentReferral?{referralCode:permanentReferral.code,...(permanentReferral.dynamicQuote?{dynamicReferralQuote:permanentReferral.dynamicQuote}:{})}:'voucherId' in permanentReferral?{referralVoucherId:permanentReferral.voucherId,...(permanentReferral.dynamicQuote?{dynamicReferralQuote:permanentReferral.dynamicQuote}:{})}:{dynamicReferralQuote:permanentReferral.dynamicQuote}):{}),
+        ...referralDraftPayload(permanentReferral),
         ...(decemberQuote ? {decemberExam:{expectedDiscountMinor:decemberQuote.discountMinor}} : {}),
         grandTotal: totals.grandTotal,
         totalBonus: totals.totalBonus,
