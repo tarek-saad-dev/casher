@@ -6,6 +6,11 @@ on:
     paths:
       - '.github/workflows/cut-club-purchase-claim-lifecycle.yml'
       - 'scripts/cut-club/ci/browser-reward-transport.cjs'
+      - 'scripts/cut-club/ci/browser-cashier-referrals.cjs'
+      - 'src/lib/referrals/posReferralDraft.ts'
+      - 'src/components/pos/PermanentReferralControls.tsx'
+      - 'src/components/pos/PosReferralPreview.tsx'
+      - 'src/components/pos/PosReferralRewardWallet.tsx'
       - 'src/lib/cut-club/stagingRewardSqlPort.ts'
       - 'src/lib/cut-club/stagingInvoiceClaim.ts'
       - 'scripts/cut-club/ci/seed-*-financial-ephemeral.cjs'
@@ -106,3 +111,4 @@ jobs:
           mv website-qa "$site/site"
           (cd "$site/site" && npm ci --no-audit --no-fund && npx --no-install playwright install --with-deps chromium)
           node scripts/cut-club/ci/browser-reward-transport.cjs "$site/site"
+          node scripts/cut-club/ci/browser-cashier-referrals.cjs "$site/site"
