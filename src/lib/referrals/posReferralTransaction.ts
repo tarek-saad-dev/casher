@@ -4,7 +4,8 @@ import { sql } from '@/lib/db';
 import type { InvoiceItemsTotals } from '@/lib/sales/service-line-totals';
 import {hasUnsupportedDynamicQuote} from './dynamicPosPreviewContract';
 import {prepareRollbackWriterReferral,finalizeRollbackWriterReferral,type RollbackWriterReservation} from './programWriterRollbackTransaction';
-import {assertRollbackReferralWriterTransaction} from './programWriterRollbackGuard';
+import {assertRollbackReferralWriterTransaction,disposableDynamicCheckoutEnabled} from './programWriterRollbackGuard';
+import {DraftError} from './programDraftContract';
 import {prepareRollbackReferralCredit,finalizeRollbackReferralCredit,type RollbackCreditReservation} from './programCreditFixtureLedger';
 import {prepareRollbackProgramVoucher,finalizeRollbackProgramVoucher,type RollbackVoucherReservation} from './programVoucherFixtureRedemption';
 import { ReferralCheckoutError, priceFirstVisitReferral, priceReferralRewardVoucher } from './referralCheckoutPolicy';
@@ -33,6 +34,7 @@ type PosPreparation=ReferralSalePreparation&{dynamicReservation?:RollbackWriterR
 /** Shared by both authoritative sale writers; no independent transaction. */
 export async function preparePosReferral(tx:Transaction,input:Input):Promise<PosPreparation|null>{
   const dynamic=hasUnsupportedDynamicQuote(input);
+  if(!dynamic&&input.referralCode!=null&&disposableDynamicCheckoutEnabled())throw new DraftError('DYNAMIC_QUOTE_REQUIRED',409);
   if(dynamic)await assertRollbackReferralWriterTransaction(tx,input.referralCode!=null&&input.referralVoucherId==null,input.referralCode==null&&input.referralVoucherId!=null,input.referralCode==null&&input.referralVoucherId==null);
   let dynamicPrep:PosPreparation|null=null;
   const discounted=dynamic||input.referralCode!=null||input.referralVoucherId!=null;
