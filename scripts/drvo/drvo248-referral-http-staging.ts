@@ -14,6 +14,7 @@
  */
 import Module from 'module';
 import crypto from 'node:crypto';
+import { existsSync } from 'node:fs';
 import mssql from 'mssql';
 import { spawn, type ChildProcess } from 'node:child_process';
 
@@ -38,12 +39,26 @@ function check(value: unknown, label: string): asserts value {
   console.log('PASS: ' + label);
 }
 function setStagingEnv() {
+  // Next dev may load development-specific dotenv files as well. Refuse them
+  // before any module caches a database configuration or opens a connection.
+  check(['.env','.env.local','.env.development','.env.development.local',
+    '.env.production','.env.production.local'].every(file=>!existsSync(file)),
+    'local dotenv files refused before staging bootstrap');
   check(process.env.DRVO_REFERRAL_HTTP_TEST==='1' &&
     process.env.DB_SERVER==='127.0.0.1' && process.env.DB_PORT==='14330' &&
     process.env.DB_DATABASE===DB && process.env.DB_USER===LOGIN &&
     process.env.CLOUD_DB_SERVER==='127.0.0.1' && process.env.CLOUD_DB_PORT==='14330' &&
     process.env.CLOUD_DB_NAME===DB && process.env.CLOUD_DB_USER===LOGIN,
     'explicit staging-only HTTP test contract');
+  // The app has independent local/cloud pools. Verify every effective target,
+  // not just the explicit mssql pool used by this acceptance script.
+  const localTargets = { LOCAL_DB_SERVER:'127.0.0.1', LOCAL_DB_PORT:'14330',
+    LOCAL_DB_NAME:DB, LOCAL_DB_USER:LOGIN };
+  check(Object.entries(localTargets).every(([key,expected])=>
+    !process.env[key] || process.env[key]===expected), 'conflicting local SQL target refused');
+  check(['BOOKING_V2_USE_TRUSTED_CONNECTION','DB_TRUSTED_CONNECTION','LOCAL_DB_TRUSTED_CONNECTION']
+    .every(key=>!['1','true','yes','on'].includes((process.env[key]||'').trim().toLowerCase())),
+    'alternate trusted SQL authentication refused');
   const secret = process.env.DRVO_STAGING_DB_PASSWORD;
   check(secret, 'protected staging secret configured');
   check(process.env.DB_DATABASE !== 'last132' &&
@@ -55,6 +70,9 @@ function setStagingEnv() {
     CLOUD_DB_SERVER: '127.0.0.1', CLOUD_DB_PORT: '14330',
     CLOUD_DB_NAME: DB, CLOUD_DB_USER: LOGIN, CLOUD_DB_PASSWORD: secret,
     CLOUD_DB_ENCRYPT: 'false', CLOUD_DB_TRUST_CERT: 'true',
+    LOCAL_DB_SERVER:'127.0.0.1', LOCAL_DB_PORT:'14330', LOCAL_DB_NAME:DB,
+    LOCAL_DB_USER:LOGIN, LOCAL_DB_PASSWORD:secret,
+    LOCAL_DB_ENCRYPT:'false', LOCAL_DB_TRUST_CERT:'true',
     SESSION_SECRET: crypto.randomBytes(32).toString('hex'),
     SESSION_COOKIE_SECURE: 'false',
     DRVO_FORCE_POS_PATH: 'extracted',
@@ -82,7 +100,7 @@ function setStagingEnv() {
 }
 async function assertIdentity(pool: mssql.ConnectionPool) {
   const id = await pool.request().query('SELECT DB_NAME() AS Db, SUSER_SNAME() AS LoginName;');
-  check(id.recordset[0]?.Db === DB &&
+  check(id.recordset.length===1 && id.recordset[0]?.Db === DB &&
     String(id.recordset[0]?.LoginName).toLowerCase() === LOGIN,
   'dedicated SQL staging DB and user checked before any mutation');
 }
@@ -118,6 +136,8 @@ async function main(): Promise<void> {
   let branchId = 0;
   try {
     await assertIdentity(pool);
+    const { getPool } = await import('../../src/lib/db');
+    await assertIdentity(await getPool());
     const { parsePublicSignupInput, buildOnboardingRequest } =
       await import('../../src/platform/publicSignup/service');
     const { findIndustryPack } = await import('../../src/packs');
