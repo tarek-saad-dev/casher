@@ -34,6 +34,8 @@ const MARKER = 'CUT248-HTTP-' + crypto.randomBytes(6).toString('hex').toUpperCas
 const PHONE = '010' + String(crypto.randomInt(10000000, 99999999));
 const voucherPilot = process.env.DRVO_DYNAMIC_VOUCHER_HTTP_TEST === '1';
 const creditAwardPilot = process.env.DRVO_DYNAMIC_CREDIT_AWARD_HTTP_TEST === '1';
+const creditSpendPilot = process.env.DRVO_DYNAMIC_CREDIT_SPEND_HTTP_TEST === '1';
+if(creditSpendPilot&&!creditAwardPilot)throw Error('CREDIT_SPEND_REQUIRES_AWARD_PILOT');
 if(creditAwardPilot&&!voucherPilot)throw Error('CREDIT_AWARD_REQUIRES_SYNTHETIC_VOUCHER_PILOT_SCOPE');
 
 function check(value: unknown, label: string): asserts value {
@@ -322,6 +324,7 @@ async function main(): Promise<void> {
         REFERRAL_DYNAMIC_POS_PREVIEW_ENABLED:'true',REFERRAL_POS_PREVIEW_ORIGIN:BASE,
         REFERRAL_STAGING_VOUCHER_PILOT:'1',
         REFERRAL_STAGING_CREDIT_AWARD_PILOT:creditAwardPilot?'1':'0',
+        REFERRAL_STAGING_CREDIT_SPEND_PILOT:creditSpendPilot?'1':'0',
         REFERRAL_STAGING_VOUCHER_PILOT_SCOPE:testTenantId.toLowerCase()+':'+branchId,
         REFERRAL_STAGING_VOUCHER_PILOT_UNTIL:new Date(Date.now()+3600000).toISOString(),
         REFERRAL_DISPOSABLE_DYNAMIC_CHECKOUT:'0',REFERRAL_DISPOSABLE_DYNAMIC_CREDIT:'0',
@@ -711,14 +714,53 @@ async function main(): Promise<void> {
           'one immutable 25 EGP credit allocation, no duplicate voucher');
         const earned=await requireStatus(await http(walletUrl,{headers:{cookie}}),200,'wallet after credit award');
         const creditWallet=parseUnifiedPosWallet(earned,referrer,false,true);
-        check(creditWallet.promoCreditMinor===2500&&!creditWallet.creditCheckoutAvailable&&
+        check(creditWallet.promoCreditMinor===2500&&creditWallet.creditCheckoutAvailable===creditSpendPilot&&
           Number(earned.creditEarnedMinor)===2500&&Number(earned.creditSpentMinor)===0,
-          'wallet exposes earned credit but credit spend remains disabled');
-        const deniedSpend=await requireStatus(await http('/api/sales',asJson('POST',{
-          ...salePayload(referrer,'plain'),dynamicReferralQuote:{kind:'CREDIT_REDEMPTION',amountMinor:100},
-        },cookie)),409,'credit spending not admitted by award-only pilot');
-        check(deniedSpend.code==='REFERRAL_DISCOUNT_CONFLICT'&&await tenantClientSaleCount(referrer)===1,
-          'award-only scope creates no credit redemption invoice');
+          'wallet exposes exact earned credit and explicit spend admission');
+        if(!creditSpendPilot){
+          const deniedSpend=await requireStatus(await http('/api/sales',asJson('POST',{
+            ...salePayload(referrer,'plain'),dynamicReferralQuote:{kind:'CREDIT_REDEMPTION',amountMinor:100},
+          },cookie)),409,'credit spending not admitted by award-only pilot');
+          check(deniedSpend.code==='REFERRAL_DISCOUNT_CONFLICT'&&await tenantClientSaleCount(referrer)===1,
+            'award-only scope creates no credit redemption invoice');
+        }else{
+          const amountMinor=Math.min(2500,Math.round(price*100)-1);
+          check(amountMinor>0,'catalog supports positive payable after credit');
+          const priced=computeInvoiceItemsTotals([{sPrice:price,qty:1,bonus,discountPercent:0,discountValue:0}],{discountValue:amountMinor/100});
+          const makeSpend=(clientId:number)=>{
+            const base=salePayload(clientId,'plain');
+            return {...base,items:[{...base.items[0],sPriceAfterDis:priced.grandTotal}],
+              grandTotal:priced.grandTotal,subTotal:priced.subTotal,totalBonus:priced.totalBonus,
+              paymentAllocations:[{paymentMethodId:method,amount:priced.grandTotal}],payCash:priced.grandTotal,
+              dynamicReferralQuote:{kind:'CREDIT_REDEMPTION',amountMinor}};
+          };
+          const wrong=await http('/api/sales',asJson('POST',makeSpend(referred),cookie));
+          check(wrong.status===409&&await tenantClientSaleCount(referred)===0,'other client cannot spend credit');
+          const spend=makeSpend(referrer);
+          const spendInvoice=await postSale(spend,'dynamic credit redemption');
+          const balanceAfter=await requireStatus(await http(walletUrl,{headers:{cookie}}),200,'wallet after credit redemption');
+          check(parseUnifiedPosWallet(balanceAfter,referrer,false,true).promoCreditMinor===2500-amountMinor&&
+            Number(balanceAfter.creditSpentMinor)===amountMinor,'exact credit debit and no duplicate on UUID replay');
+          const overspend=await http('/api/sales',asJson('POST',{
+            ...makeSpend(referrer),dynamicReferralQuote:{kind:'CREDIT_REDEMPTION',amountMinor:2501},
+          },cookie));
+          check(overspend.status===409&&await tenantClientSaleCount(referrer)===2,'fresh UUID cannot overdraw credit');
+          await refund(spendInvoice,'dynamic credit redemption');
+          const balanceRestored=await requireStatus(await http(walletUrl,{headers:{cookie}}),200,'wallet after credit refund');
+          check(parseUnifiedPosWallet(balanceRestored,referrer,false,true).promoCreditMinor===2500&&
+            Number(balanceRestored.creditSpentMinor)===0,'exact credit restored once');
+          const persisted=await pool.request().input('tenant',mssql.UniqueIdentifier,testTenantId)
+            .input('invoice',mssql.Int,spendInvoice).input('owner',mssql.Int,referrer).query(`
+            SELECT s.AmountMinor,s.ClientID,r.ActorUserID
+            FROM dbo.ReferralProgramCreditSpend s JOIN dbo.ReferralProgramCreditRestoration r
+              ON r.TenantId=s.TenantId AND r.InvoiceID=s.InvoiceID
+            WHERE s.TenantId=@tenant AND s.InvoiceID=@invoice AND s.ClientID=@owner;`);
+          check(persisted.recordset.length===1&&Number(persisted.recordset[0].AmountMinor)===amountMinor&&
+            Number(persisted.recordset[0].ActorUserID)>0,'one original debit and one audited restoration');
+          const replay=await requireStatus(await http('/api/sales',asJson('POST',spend,cookie)),409,'refunded credit sale UUID tombstone');
+          check(replay.code==='IDEMPOTENCY_INCONSISTENT'&&await tenantClientSaleCount(referrer)===1,'refunded credit sale cannot replay');
+          console.log('CUT248_DYNAMIC_CREDIT_SPEND_REFUND_HTTP_STAGING_PASS');
+        }
         // Do not exercise unapproved source-refund policy. The existing exact
         // synthetic-tenant cleanup removes this paid fixture after server shutdown.
         console.log('CUT248_DYNAMIC_CREDIT_AWARD_HTTP_STAGING_PASS');
