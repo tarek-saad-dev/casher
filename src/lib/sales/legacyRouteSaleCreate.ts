@@ -437,8 +437,7 @@ async function createSaleAttempt(input: LegacyRouteSaleCreateInput,markCommitSta
       if(!reservation||(txInput.referralCode!=null&&txInput.referralVoucherId!=null))
         throw new ReferralCheckoutError('REFERRALS_DISABLED','العرض الديناميكي غير متاح',503);
       if(pilot){
-        if(txInput.referralCode==null&&txInput.referralVoucherId==null)throw new ReferralCheckoutError('REFERRALS_DISABLED','العرض الديناميكي غير متاح',503);
-        await enrollStagingVoucherPilotTransaction(transaction,txInput,txInput.referralVoucherId!=null?'spend':'award');
+        await enrollStagingVoucherPilotTransaction(transaction,txInput,txInput.referralVoucherId!=null?'spend':txInput.referralCode!=null?'award':'credit');
       }else if(txInput.referralVoucherId!=null)await enrollDisposableDynamicVoucherTransaction(transaction);
       else if(txInput.referralCode!=null)await enrollDisposableDynamicAwardTransaction(transaction);
       else await enrollDisposableDynamicCreditTransaction(transaction);
