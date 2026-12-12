@@ -38,6 +38,11 @@ describe('scoped staging voucher pilot',()=>{
   const credit={...e,REFERRAL_STAGING_CREDIT_AWARD_PILOT:'1'};
   expect(stagingAwardUnitAllowed('CREDIT_MINOR',scope,credit)).toBe(true);
   expect(stagingAwardUnitAllowed('COINS',scope,credit)).toBe(false);
+  const coins={...e,REFERRAL_STAGING_COIN_AWARD_PILOT:'1'};
+  expect(stagingAwardUnitAllowed('COINS',scope,coins)).toBe(true);
+  expect(stagingAwardUnitAllowed('COINS',{...scope,branchId:8},coins)).toBe(false);
+  expect(stagingAwardUnitAllowed('COINS',scope,{...coins,DB_DATABASE:'last132'})).toBe(false);
+  expect(stagingCreditSpendPilotEnabled(scope,coins)).toBe(false);
   expect(stagingAwardUnitAllowed('CREDIT_MINOR',{...scope,branchId:8},credit)).toBe(false);
   expect(stagingAwardUnitAllowed('CREDIT_MINOR',scope,{...credit,DB_DATABASE:'last132'})).toBe(false);
   expect(stagingAwardUnitAllowed('CREDIT_MINOR',scope,{...credit,REFERRAL_STAGING_VOUCHER_PILOT:'0'})).toBe(false);
