@@ -26,7 +26,7 @@ export async function readDynamicPosPreview(input:ReferralSelectionInput){
   const base={previewOnly:true as const,financiallyEnabled:false as const,checkoutAvailable:false as const};
   if(result.kind==='NO_MATCH')return {...base,kind:result.kind};
   if(result.kind==='BLOCKED')return {...base,kind:result.kind,reason:result.reason};
-  return {...base,...(pilot?{checkoutAvailable:true,...(result.reward.unit==='CREDIT_MINOR'?{stagingCreditAwardPilot:true}:{stagingVoucherPilot:true}),quote:disposableReferralQuote(result)}:checkout?{checkoutAvailable:true,disposableCheckout:true,quote:disposableReferralQuote(result)}:{}),kind:result.kind,programId:result.programId,version:result.version,lifecycleRevision:result.lifecycleRevision,
+  return {...base,...(pilot?{checkoutAvailable:true,...(result.reward.unit==='COINS'?{stagingCoinAwardPilot:true}:result.reward.unit==='CREDIT_MINOR'?{stagingCreditAwardPilot:true}:{stagingVoucherPilot:true}),quote:disposableReferralQuote(result)}:checkout?{checkoutAvailable:true,disposableCheckout:true,quote:disposableReferralQuote(result)}:{}),kind:result.kind,programId:result.programId,version:result.version,lifecycleRevision:result.lifecycleRevision,
    friendDiscountBps:result.friendDiscountBps,subtotalMinor:Math.round(result.pricing.subTotal*100),
    discountMinor:Math.round(result.pricing.headerDiscountValue*100),payableMinor:Math.round(result.pricing.grandTotal*100)};
  }catch(e){await tx.rollback().catch(()=>null);throw e;}
