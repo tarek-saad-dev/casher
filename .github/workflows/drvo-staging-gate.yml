@@ -213,3 +213,96 @@ jobs:
             echo "- Cleanup: PASS"
             echo "- Final verify: PASS"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # Temporary dedicated credential diagnostic. Never merge this branch.
+  # It checks out only the existing trusted main dependency manifest, not PR code.
+  fixed-staging-identity:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.repository == 'tarek-saad-dev/casher' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'ops/casher-staging-identity-only-20261212' &&
+      github.event.pull_request.base.ref == 'main' &&
+      github.event.pull_request.user.login == 'tarek-saad-dev' &&
+      github.actor == 'tarek-saad-dev'
+    runs-on: ubuntu-latest
+    environment: drvo-staging
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Load trusted existing dependency manifest
+        uses: actions/checkout@v4
+        with:
+          ref: '8c5caf64fd1425b6674160774e6384d399371d78'
+          persist-credentials: false
+          sparse-checkout: |
+            package.json
+            package-lock.json
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install existing SQL client dependencies without lifecycle scripts or secrets
+        run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+      - name: Verify only the dedicated staging tunnel and SQL identity
+        shell: bash
+        env:
+          STAGING_HOST: ${{ secrets.DRVO_STAGING_SSH_HOST || secrets.STAGING_HOST || secrets.VPS_HOST }}
+          STAGING_KEY: ${{ secrets.DRVO_STAGING_SSH_KEY }}
+          STAGING_PASSWORD: ${{ secrets.DRVO_STAGING_DB_PASSWORD }}
+        run: |
+          set -Eeuo pipefail
+          set +x
+          for key in STAGING_HOST STAGING_KEY STAGING_PASSWORD; do
+            if [[ -z "${!key:-}" ]]; then echo "MISSING_STAGING_FIELD=$key"; exit 1; fi
+          done
+          [[ "$STAGING_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          umask 077
+          tmp=$(mktemp -d)
+          pid=
+          cleanup() {
+            if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
+            rm -f -- "$tmp/key" "$tmp/known_hosts"
+            rmdir -- "$tmp"
+          }
+          trap cleanup EXIT
+          printf '%s\n' "$STAGING_KEY" > "$tmp/key"
+          unset STAGING_KEY
+          ssh-keyscan -T 10 -t ed25519 "$STAGING_HOST" > "$tmp/known_hosts" 2>/dev/null
+          # Public host-key fingerprint obtained over the existing verified central connection.
+          fp=$(ssh-keygen -lf "$tmp/known_hosts" -E sha256 | awk '{print $2}' | sort -u)
+          [[ "$fp" == 'SHA256:D4QKNlkcy1484RBfsKiYEQiIFcA2PGNzDZRKfw4prAE' ]] || { echo 'STAGING_HOST_IDENTITY_MISMATCH'; exit 1; }
+          echo 'STAGING_HOST_IDENTITY=verified'
+          ssh -F /dev/null -i "$tmp/key" -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
+            -o HostKeyAlgorithms=ssh-ed25519 -o ExitOnForwardFailure=yes -o ConnectTimeout=10 \
+            -o ServerAliveInterval=10 -o ServerAliveCountMax=2 \
+            -L 127.0.0.1:14330:127.0.0.1:1433 "drvo-tunnel@$STAGING_HOST" -N > /dev/null 2>&1 &
+          pid=$!
+          ready=0
+          for i in {1..15}; do
+            kill -0 "$pid" 2>/dev/null || { echo 'DEDICATED_TUNNEL_FAILED'; exit 1; }
+            if nc -z 127.0.0.1 14330; then ready=1; break; fi
+            sleep 1
+          done
+          [[ "$ready" == 1 ]] || { echo 'DEDICATED_TUNNEL_NOT_READY'; exit 1; }
+          echo 'DEDICATED_TUNNEL=verified'
+          node <<'NODE'
+          const sql=require('mssql');
+          (async()=>{
+            const pool=new sql.ConnectionPool({server:'127.0.0.1',port:14330,database:'last132_agent',user:'drvo_agent',password:process.env.STAGING_PASSWORD,options:{encrypt:false,trustServerCertificate:true},connectionTimeout:10000,requestTimeout:10000});
+            try {
+              await pool.connect();
+              const r=await pool.request().query("SET NOCOUNT ON; SELECT DB_NAME() AS db,SUSER_SNAME() AS login;");
+              if(r.recordset.length!==1||r.recordset[0].db!=='last132_agent'||r.recordset[0].login!=='drvo_agent'){console.log('DEDICATED_SQL_IDENTITY_MISMATCH');process.exitCode=1;return;}
+              console.log('DEDICATED_STAGING_SQL_IDENTITY=verified');
+              console.log('STAGING_IDENTITY_ONLY_COMPLETE_NO_WRITES');
+            } catch(e) {
+              const code=String(e?.code??'');
+              console.log('DEDICATED_STAGING_SQL_FAILED='+(/^[A-Z0-9_]{1,32}$/.test(code)?code:'UNCLASSIFIED'));
+              process.exitCode=1;
+            } finally {await pool.close().catch(()=>{});}
+          })();
+          NODE
+          unset STAGING_PASSWORD
