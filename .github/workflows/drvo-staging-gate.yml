@@ -73,7 +73,6 @@ jobs:
 
     env:
       DRVO_STAGING_SSH_HOST: ${{ secrets.DRVO_STAGING_SSH_HOST || secrets.STAGING_HOST || secrets.VPS_HOST }}
-      DRVO_STAGING_SSH_KEY: ${{ secrets.DRVO_STAGING_SSH_KEY }}
       DRVO_STAGING_DB_PASSWORD: ${{ secrets.DRVO_STAGING_DB_PASSWORD }}
       DRVO_STAGING_DB_SERVER: 127.0.0.1
       DRVO_STAGING_DB_PORT: '14330'
@@ -104,14 +103,16 @@ jobs:
       - name: Refuse local env files
         run: |
           set -euo pipefail
-          for f in .env .env.local .env.production .env.production.local; do
-            if [[ -f "$f" ]]; then
+          for f in .env .env.local .env.development .env.development.local .env.production .env.production.local; do
+            if [[ -e "$f" || -L "$f" ]]; then
               echo "Refusing staging gate: repository checkout contains $f" >&2
               exit 10
             fi
           done
 
       - name: Check staging secrets are configured
+        env:
+          DRVO_STAGING_SSH_KEY: ${{ secrets.DRVO_STAGING_SSH_KEY }}
         run: |
           set -euo pipefail
           missing=0
@@ -129,6 +130,11 @@ jobs:
           cache: npm
 
       - name: Install dependencies
+        env:
+          DRVO_STAGING_SSH_HOST: ''
+          DRVO_STAGING_DB_PASSWORD: ''
+          DB_PASSWORD: ''
+          CLOUD_DB_PASSWORD: ''
         run: npm ci --no-audit --no-fund
 
       - name: Late deduction isolated regression tests
@@ -136,14 +142,27 @@ jobs:
         run: npx vitest run src/lib/hr/late-deduction/__tests__
 
       - name: Configure staging SSH key
+        env:
+          DRVO_STAGING_SSH_KEY: ${{ secrets.DRVO_STAGING_SSH_KEY }}
         run: |
           set -euo pipefail
           mkdir -p ~/.ssh
           chmod 700 ~/.ssh
           printf '%s\n' "$DRVO_STAGING_SSH_KEY" > ~/.ssh/drvo_staging
           chmod 600 ~/.ssh/drvo_staging
-          ssh-keyscan -H "$DRVO_STAGING_SSH_HOST" >> ~/.ssh/known_hosts
-          chmod 600 ~/.ssh/known_hosts
+          if [[ "$GITHUB_REF_NAME" == 'qa/cut-club-unified-isolated-20261210' ]]; then
+            # Independently verified through DRVO Infrastructure host identity preflight.
+            umask 077
+            ssh-keyscan -T 10 -t ed25519 -H "$DRVO_STAGING_SSH_HOST" > ~/.ssh/drvo_staging_known_hosts 2>/dev/null
+            fingerprints="$(ssh-keygen -lf ~/.ssh/drvo_staging_known_hosts -E sha256 | awk '{print $2}' | sort -u)"
+            [[ "$fingerprints" == 'SHA256:D4QKNlkcy1484RBfsKiYEQiIFcA2PGNzDZRKfw4prAE' ]] || {
+              echo 'Staging SSH host identity mismatch; refusing tunnel.' >&2
+              exit 13
+            }
+          else
+            ssh-keyscan -H "$DRVO_STAGING_SSH_HOST" > ~/.ssh/drvo_staging_known_hosts
+          fi
+          chmod 600 ~/.ssh/drvo_staging_known_hosts
 
       - name: Open staging SQL tunnel
         run: |
@@ -152,8 +171,12 @@ jobs:
             -i ~/.ssh/drvo_staging \
             -o BatchMode=yes \
             -o ExitOnForwardFailure=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$HOME/.ssh/drvo_staging_known_hosts" \
+            -o GlobalKnownHostsFile=/dev/null \
+            -o IdentitiesOnly=yes \
             -o ServerAliveInterval=30 \
-            -L 14330:127.0.0.1:1433 \
+            -L 127.0.0.1:14330:127.0.0.1:1433 \
             "drvo-tunnel@$DRVO_STAGING_SSH_HOST" \
             -N &
           echo $! > /tmp/drvo-staging-tunnel.pid
@@ -342,4 +365,4 @@ jobs:
             fi
             rm -f /tmp/drvo-staging-tunnel.pid
           fi
-          rm -f ~/.ssh/drvo_staging
+          rm -f ~/.ssh/drvo_staging ~/.ssh/drvo_staging_known_hosts
