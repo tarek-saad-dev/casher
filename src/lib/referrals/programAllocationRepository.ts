@@ -79,7 +79,7 @@ async function recordAllocation(tx:Transaction,input:AllocationInput,rollbackWri
   const voucherId=old.VoucherID==null?null:integer(old.VoucherID);
   if(old.RewardUnit==='VOUCHER_BPS'?(voucherId===null||voucherId<1||Math.round(Number(old.DiscountPercent)*100)!==integer(old.AwardUnits)):voucherId!==null)fail('ALLOCATION_VOUCHER_MISMATCH');
   if(rollbackWriter&&!['VOUCHER_BPS','CREDIT_MINOR','COINS'].includes(String(old.RewardUnit)))fail('ALLOCATION_UNSUPPORTED_SCOPE');
-  const coinLedgerId=old.RewardUnit==='COINS'?await postCoins(tx,{tenantId,claimId:input.claimId,replay:true}):null;
+  const coinLedgerId=old.RewardUnit==='COINS'?await postCoins(tx,{tenantId,claimId:input.claimId,replay:true,branchId:input.binding?.branchId}):null;
   return {replayed:true,programVersion:integer(old.ProgramVersion),invoiceId:integer(old.InvoiceID),
    unit:String(old.RewardUnit),awardUnits:integer(old.AwardUnits),monthKey:String(old.MonthKey),voucherId,coinLedgerId};
  }
@@ -153,6 +153,6 @@ async function recordAllocation(tx:Transaction,input:AllocationInput,rollbackWri
   voucherId=integer(issued.recordset[0]?.VoucherID);
   if(voucherId<1)fail('ALLOCATION_VOUCHER_MISMATCH');
  }
- const coinLedgerId=reward.unit==='COINS'?await postCoins(tx,{tenantId,claimId:input.claimId,replay:false}):null;
+ const coinLedgerId=reward.unit==='COINS'?await postCoins(tx,{tenantId,claimId:input.claimId,replay:false,branchId:input.binding?.branchId}):null;
  return {replayed:false,programVersion:version,invoiceId,unit:reward.unit,awardUnits:reward.additionalAward,monthKey,voucherId,coinLedgerId};
 }
