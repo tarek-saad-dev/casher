@@ -33,6 +33,8 @@ const BASE = 'http://127.0.0.1:5521';
 const MARKER = 'CUT248-HTTP-' + crypto.randomBytes(6).toString('hex').toUpperCase();
 const PHONE = '010' + String(crypto.randomInt(10000000, 99999999));
 const voucherPilot = process.env.DRVO_DYNAMIC_VOUCHER_HTTP_TEST === '1';
+const creditAwardPilot = process.env.DRVO_DYNAMIC_CREDIT_AWARD_HTTP_TEST === '1';
+if(creditAwardPilot&&!voucherPilot)throw Error('CREDIT_AWARD_REQUIRES_SYNTHETIC_VOUCHER_PILOT_SCOPE');
 
 function check(value: unknown, label: string): asserts value {
   if (!value) throw new Error('CUT-248-HTTP E2E FAILED: ' + label);
@@ -319,6 +321,7 @@ async function main(): Promise<void> {
         REFERRAL_PROGRAM_DRAFTS_ENABLED:'true',REFERRAL_PROGRAM_LIFECYCLE_ENABLED:'true',
         REFERRAL_DYNAMIC_POS_PREVIEW_ENABLED:'true',REFERRAL_POS_PREVIEW_ORIGIN:BASE,
         REFERRAL_STAGING_VOUCHER_PILOT:'1',
+        REFERRAL_STAGING_CREDIT_AWARD_PILOT:creditAwardPilot?'1':'0',
         REFERRAL_STAGING_VOUCHER_PILOT_SCOPE:testTenantId.toLowerCase()+':'+branchId,
         REFERRAL_STAGING_VOUCHER_PILOT_UNTIL:new Date(Date.now()+3600000).toISOString(),
         REFERRAL_DISPOSABLE_DYNAMIC_CHECKOUT:'0',REFERRAL_DISPOSABLE_DYNAMIC_CREDIT:'0',
@@ -666,6 +669,60 @@ async function main(): Promise<void> {
       }
       check(await tenantClientSaleCount(referred)===0 && await tenantClientSaleCount(referrer)===1,
         'refunded dynamic sales remain absent; only baseline owner sale remains');
+      if(creditAwardPilot){
+        const paused=await requireStatus(await http(admin+'/lifecycle',sameOrigin({
+          programId:draft.programId,expectedRevision:1,programVersion:1,action:'PAUSE',
+        })),201,'voucher program paused before credit award pilot');
+        check(paused.phase==='PAUSED','voucher program inactive');
+        const creditSaved=await requireStatus(await http(admin,sameOrigin({
+          programId:null,expectedVersion:0,name:MARKER+'-CREDIT',
+          rules:{priority:100,startsAtUtc:null,endsAtUtc:new Date(Date.now()+3600000).toISOString(),
+            timeZone:'Africa/Cairo',inviteeAudience:'NEW',inactiveDays:90,referrerSegments:[],inviteeSegments:[],
+            branchIds:[branchId],serviceIds:[proId],minimumInvoiceMinor:1,friendDiscountBps:3500,
+            reward:{kind:'PER_REFERRAL',unit:'CREDIT_MINOR',amount:2500}},
+        })),201,'credit award program saved through authenticated admin');
+        const creditDraft=creditSaved.draft as {programId:string;version:number};
+        check(creditDraft?.version===1&&typeof creditDraft.programId==='string','exact credit draft version returned');
+        const creditLifecycle=await requireStatus(await http(admin+'/lifecycle',sameOrigin({
+          programId:creditDraft.programId,expectedRevision:0,programVersion:1,action:'APPROVE',
+        })),201,'credit program approved');
+        check(creditLifecycle.phase==='IN_WINDOW','credit program in window');
+        const creditPreview=await requireStatus(await http('/api/pos/referrals/dynamic-preview',sameOrigin({
+          clientId:referredConcurrent,code,items:[{proId,sPrice:price,qty:1,bonus}],
+        })),200,'credit award preview');
+        const {parseStagingCreditAwardPilotResponse}=await import('../../src/lib/referrals/dynamicPosPreviewContract');
+        const creditQuote=parseStagingCreditAwardPilotResponse(creditPreview);
+        check(creditQuote&&creditQuote.programId===creditDraft.programId.toLowerCase()&&
+          creditQuote.friendDiscountBps===3500&&creditQuote.unit==='CREDIT_MINOR'&&creditQuote.awardUnits===2500,
+          'credit quote bound to exact campaign and 25 EGP award');
+        const creditAward={...salePayload(referredConcurrent,'plain',code,undefined,35),dynamicReferralQuote:creditQuote};
+        check(Math.round(creditAward.grandTotal*100)===creditQuote.grandTotalMinor,'credit award price and payment match');
+        const creditInvoice=await postSale(creditAward,'dynamic credit award');
+        const evidence=await pool.request().input('tenant',mssql.UniqueIdentifier,testTenantId)
+          .input('invoice',mssql.Int,creditInvoice).input('owner',mssql.Int,referrer).query(`
+          SELECT a.ProgramId,a.RewardUnit,a.AwardUnits,c.Status,
+            (SELECT COUNT(*) FROM dbo.TblReferralDiscountVoucher v WHERE v.TenantId=a.TenantId AND v.ClaimID=a.ClaimID) AS VoucherCount
+          FROM dbo.ReferralProgramAllocation a JOIN dbo.TblReferralVisitClaim c
+            ON c.TenantId=a.TenantId AND c.ClaimID=a.ClaimID
+          WHERE a.TenantId=@tenant AND a.InvoiceID=@invoice AND a.ReferrerClientID=@owner;`);
+        const ev=evidence.recordset[0];
+        check(evidence.recordset.length===1&&String(ev.ProgramId).toLowerCase()===creditDraft.programId.toLowerCase()&&
+          ev.RewardUnit==='CREDIT_MINOR'&&Number(ev.AwardUnits)===2500&&ev.Status==='APPLIED'&&Number(ev.VoucherCount)===0,
+          'one immutable 25 EGP credit allocation, no duplicate voucher');
+        const earned=await requireStatus(await http(walletUrl,{headers:{cookie}}),200,'wallet after credit award');
+        const creditWallet=parseUnifiedPosWallet(earned,referrer,false,true);
+        check(creditWallet.promoCreditMinor===2500&&!creditWallet.creditCheckoutAvailable&&
+          Number(earned.creditEarnedMinor)===2500&&Number(earned.creditSpentMinor)===0,
+          'wallet exposes earned credit but credit spend remains disabled');
+        const deniedSpend=await requireStatus(await http('/api/sales',asJson('POST',{
+          ...salePayload(referrer,'plain'),dynamicReferralQuote:{kind:'CREDIT_REDEMPTION',amountMinor:100},
+        },cookie)),409,'credit spending not admitted by award-only pilot');
+        check(deniedSpend.code==='REFERRAL_DISCOUNT_CONFLICT'&&await tenantClientSaleCount(referrer)===1,
+          'award-only scope creates no credit redemption invoice');
+        // Do not exercise unapproved source-refund policy. The existing exact
+        // synthetic-tenant cleanup removes this paid fixture after server shutdown.
+        console.log('CUT248_DYNAMIC_CREDIT_AWARD_HTTP_STAGING_PASS');
+      }
       await refund(ownerInvoice,'dynamic referrer baseline');
       console.log('CUT248_DYNAMIC_VOUCHER_HTTP_STAGING_PASS');
       return;
@@ -920,7 +977,9 @@ async function main(): Promise<void> {
           (SELECT COUNT(*) FROM dbo.ReferralProgramLifecycleEvent WHERE TenantId=@tenant) AS Events,
           (SELECT COUNT(*) FROM dbo.ReferralProgramAllocation WHERE TenantId=@tenant) AS Allocations,
           (SELECT COUNT(*) FROM dbo.TblReferralVisitClaim WHERE TenantId=@tenant) AS Claims,
-          (SELECT COUNT(*) FROM dbo.TblReferralDiscountVoucher WHERE TenantId=@tenant) AS Vouchers;`);
+          (SELECT COUNT(*) FROM dbo.TblReferralDiscountVoucher WHERE TenantId=@tenant) AS Vouchers,
+          (SELECT COUNT(*) FROM dbo.ReferralProgramCreditSpend WHERE TenantId=@tenant) AS CreditSpends,
+          (SELECT COUNT(*) FROM dbo.ReferralProgramCreditRestoration WHERE TenantId=@tenant) AS CreditRestorations;`);
         check(residue.recordset.length===1 && Object.values(residue.recordset[0]).every(n=>Number(n)===0),
           'dynamic pilot drafts, lifecycle, allocations, claims and vouchers cleaned');
       }
