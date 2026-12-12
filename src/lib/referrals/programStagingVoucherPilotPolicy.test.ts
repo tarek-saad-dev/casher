@@ -2,7 +2,7 @@ import {describe,it,expect,vi,beforeEach} from 'vitest';
 vi.mock('server-only',()=>({}));
 const m=vi.hoisted(()=>({query:vi.fn()}));
 vi.mock('@/lib/db',()=>({sql:{UniqueIdentifier:'uuid',Int:'int',Request:class{input(){return this;}query(q:string){return m.query(q);}}}}));
-import {stagingVoucherPilotScopeEnabled,stagingAwardUnitAllowed} from './programStagingVoucherPilotPolicy';
+import {stagingVoucherPilotScopeEnabled,stagingAwardUnitAllowed,stagingCreditSpendPilotEnabled} from './programStagingVoucherPilotPolicy';
 import {enrollStagingVoucherPilotTransaction,assertRollbackReferralWriterTransaction} from './programWriterRollbackGuard';
 const scope={tenantId:'11111111-1111-4111-8111-111111111111',branchId:7};
 const env=()=>({REFERRAL_STAGING_VOUCHER_PILOT:'1',REFERRAL_STAGING_VOUCHER_PILOT_SCOPE:scope.tenantId+':7',
@@ -41,6 +41,28 @@ describe('scoped staging voucher pilot',()=>{
   expect(stagingAwardUnitAllowed('CREDIT_MINOR',{...scope,branchId:8},credit)).toBe(false);
   expect(stagingAwardUnitAllowed('CREDIT_MINOR',scope,{...credit,DB_DATABASE:'last132'})).toBe(false);
   expect(stagingAwardUnitAllowed('CREDIT_MINOR',scope,{...credit,REFERRAL_STAGING_VOUCHER_PILOT:'0'})).toBe(false);
+ });
+ it('requires both credit flags and exact branch for spend/restoration',async()=>{
+  const award={...env(),REFERRAL_STAGING_CREDIT_AWARD_PILOT:'1'};
+  expect(stagingCreditSpendPilotEnabled(scope,award)).toBe(false);
+  const spend={...award,REFERRAL_STAGING_CREDIT_SPEND_PILOT:'1'};
+  expect(stagingCreditSpendPilotEnabled(scope,spend)).toBe(true);
+  expect(stagingCreditSpendPilotEnabled(scope,{...spend,REFERRAL_STAGING_CREDIT_AWARD_PILOT:'0'})).toBe(false);
+  expect(stagingCreditSpendPilotEnabled({...scope,branchId:8},spend)).toBe(false);
+  for(const [k,v] of Object.entries(spend))vi.stubEnv(k,v);
+  for(const key of ['LOCAL_DB_SERVER','LOCAL_DB_PORT','LOCAL_DB_NAME','LOCAL_DB_USER'])vi.stubEnv(key,'');
+  const t=tx();
+  try{
+   m.query.mockResolvedValueOnce(identity).mockResolvedValueOnce(tenant).mockResolvedValueOnce(identity).mockResolvedValueOnce(tenant);
+   await enrollStagingVoucherPilotTransaction(t,scope,'credit');
+   await expect(assertRollbackReferralWriterTransaction(t,false,false,true,scope)).resolves.toBeUndefined();
+   await expect(assertRollbackReferralWriterTransaction(t,true,false,false,scope)).rejects.toMatchObject({status:503});
+   await expect(assertRollbackReferralWriterTransaction(t,false,true,false,scope)).rejects.toMatchObject({status:503});
+   await expect(assertRollbackReferralWriterTransaction(t,false,false,true,{...scope,branchId:8})).rejects.toMatchObject({status:503});
+   await expect(assertRollbackReferralWriterTransaction(t,false,false,true)).rejects.toMatchObject({status:503});
+   vi.stubEnv('REFERRAL_STAGING_CREDIT_SPEND_PILOT','0');
+   await expect(assertRollbackReferralWriterTransaction(t,false,false,true,scope)).rejects.toMatchObject({status:503});
+  }finally{vi.unstubAllEnvs();}
  });
  it('requires exact SQL identity and synthetic tenant, not CUT customers',async()=>{
   for(const [k,v] of Object.entries(env()))vi.stubEnv(k,v);
