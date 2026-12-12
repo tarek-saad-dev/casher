@@ -113,7 +113,7 @@ export default function PosReferralRewardWallet({
         </p>
       )}
       {unified&&snapshot&&!wallet.loading&&!wallet.error&&<div className="space-y-3" data-testid="unified-rewards">
-        {stagingPilot&&!readOnly&&<p role="status" className="text-xs text-muted-foreground">اختبار القسائم الديناميكية فقط — لا يمكن صرف الرصيد أو النقاط.</p>}
+        {stagingPilot&&!readOnly&&<p role="status" className="text-xs text-muted-foreground">{snapshot.creditCheckoutAvailable?'اختبار القسائم ورصيد الإحالات — النقاط غير قابلة للصرف.':'اختبار القسائم الديناميكية فقط — لا يمكن صرف الرصيد أو النقاط.'}</p>}
         {readOnly&&<p role="status" className="text-xs text-muted-foreground">عرض الرصيد والمكافآت فقط — الصرف الديناميكي غير مفعّل.</p>}
         <p className="text-sm">نقاط CUT CLUB: <strong>{snapshot.coins===null?'غير متاحة':snapshot.coins+' CC'}</strong></p>
         <p className="text-xs text-muted-foreground">النقاط تُستخدم في متجر مكافآت CUT CLUB، وليست رصيدًا نقديًا.</p>
