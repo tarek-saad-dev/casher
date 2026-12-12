@@ -16,7 +16,12 @@ on:
         required: false
         default: false
       credit_award_pilot:
-        description: 'Additionally verify synthetic credit awards and wallet; spending remains disabled (requires voucher pilot)'
+        description: 'Additionally verify synthetic credit awards and wallet (requires voucher pilot)'
+        type: boolean
+        required: false
+        default: false
+      credit_spend_pilot:
+        description: 'Additionally verify synthetic credit spend and audited refund (requires credit award pilot)'
         type: boolean
         required: false
         default: false
@@ -225,13 +230,18 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && github.ref_name == 'qa/cut-club-unified-isolated-20261210' && inputs.credit_award_pilot == true
         run: test '${{ inputs.voucher_pilot }}' = 'true'
 
-      - name: Dynamic voucher issue, spend, replay and cleanup (synthetic shared staging tenant only)
+      - name: Validate credit-spend pilot selection
+        if: github.event_name == 'workflow_dispatch' && github.ref_name == 'qa/cut-club-unified-isolated-20261210' && inputs.credit_spend_pilot == true
+        run: test '${{ inputs.credit_award_pilot }}' = 'true' && test '${{ inputs.voucher_pilot }}' = 'true'
+
+      - name: Dynamic voucher and optional credit lifecycle (synthetic shared staging tenant only)
         if: github.event_name == 'workflow_dispatch' && github.ref_name == 'qa/cut-club-unified-isolated-20261210' && inputs.voucher_pilot == true
         timeout-minutes: 18
         env:
           DRVO_REFERRAL_HTTP_TEST: '1'
           DRVO_DYNAMIC_VOUCHER_HTTP_TEST: '1'
           DRVO_DYNAMIC_CREDIT_AWARD_HTTP_TEST: ${{ inputs.credit_award_pilot && '1' || '0' }}
+          DRVO_DYNAMIC_CREDIT_SPEND_HTTP_TEST: ${{ inputs.credit_spend_pilot && '1' || '0' }}
         run: npx tsx scripts/drvo/drvo248-referral-http-staging.ts
 
       - name: Verify CUT tenant mixed-payment configuration (staging read-only)
@@ -302,7 +312,10 @@ jobs:
             echo 'Synthetic dynamic voucher HTTP issue/spend/replay and cleanup PASS.' >> "$GITHUB_STEP_SUMMARY"
           fi
           if [[ '${{ inputs.credit_award_pilot }}' == 'true' ]]; then
-            echo 'Synthetic dynamic credit award/wallet and cleanup PASS; credit spending remains disabled.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'Synthetic dynamic credit award/wallet and cleanup PASS.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [[ '${{ inputs.credit_spend_pilot }}' == 'true' ]]; then
+            echo 'Synthetic credit redemption and audited restoration PASS.' >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Close tunnel and remove staging SSH key
