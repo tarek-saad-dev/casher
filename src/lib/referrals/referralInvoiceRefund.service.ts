@@ -203,12 +203,32 @@ export async function reverseReferralInvoiceOnFullRefund(
   const ownership = await new sql.Request(transaction)
     .input('tenantId', sql.UniqueIdentifier, input.tenantId)
     .input('invId', sql.Int, input.invoiceId)
+    .input('claimId', sql.BigInt, claim?.ClaimID ?? null)
+    .input('voucherId', sql.BigInt, voucher?.VoucherID ?? null)
     .query(`
-      SELECT TOP (1) h.invID
+      SELECT h.invID
       FROM dbo.TblinvServHead h WITH (UPDLOCK, HOLDLOCK)
-      INNER JOIN dbo.Location l
+      INNER JOIN dbo.Location l WITH (HOLDLOCK)
         ON l.LegacyBranchId = h.BranchID AND l.TenantId = @tenantId
-      WHERE h.invID = @invId AND h.invType = N'مبيعات';
+      WHERE h.invID = @invId AND h.invType = N'مبيعات'
+        AND NOT EXISTS (
+          SELECT 1 FROM dbo.Location other WITH (HOLDLOCK)
+          WHERE other.LegacyBranchId = h.BranchID AND other.TenantId <> @tenantId
+        )
+        AND (
+          (@claimId IS NOT NULL AND EXISTS (
+            SELECT 1 FROM dbo.TblReferralVisitClaim c WITH (HOLDLOCK)
+            WHERE c.TenantId = @tenantId AND c.ClaimID = @claimId
+              AND c.FirstPaidInvID = h.invID AND c.FirstPaidInvType = h.invType
+              AND c.ReferredClientID = h.ClientID
+          ))
+          OR (@voucherId IS NOT NULL AND EXISTS (
+            SELECT 1 FROM dbo.TblReferralDiscountVoucher v WITH (HOLDLOCK)
+            WHERE v.TenantId = @tenantId AND v.VoucherID = @voucherId
+              AND v.UsedInvID = h.invID AND v.UsedInvType = h.invType
+              AND v.ReferrerClientID = h.ClientID
+          ))
+        );
     `);
   if (ownership.recordset.length !== 1) {
     throw new ReferralCheckoutError('REFERRAL_NOT_ELIGIBLE',
