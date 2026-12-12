@@ -19,6 +19,10 @@ describe('unified cashier reward snapshot',()=>{
   const pilot={...base,stagingVoucherPilot:true,creditCheckoutAvailable:false,vouchers:[voucher,legacy]};
   expect(parseUnifiedPosWallet(pilot,7,false,true)).toMatchObject({creditCheckoutAvailable:false,vouchers:[voucher,legacy]});
   for(const invalid of [wallet,{...pilot,disposableCheckout:true},{...pilot,creditCheckoutAvailable:true},{...pilot,vouchers:[{...legacy,redemptionEnabled:true}]},{...pilot,clientId:8}])expect(()=>parseUnifiedPosWallet(invalid,7,false,true)).toThrow();
+  const creditPilot={...pilot,stagingCreditSpendPilot:true,creditCheckoutAvailable:true};
+  expect(parseUnifiedPosWallet(creditPilot,7,false,true)).toMatchObject({creditCheckoutAvailable:true});
+  expect(()=>parseUnifiedPosWallet({...pilot,stagingCreditSpendPilot:true},7,false,true)).toThrow();
+  expect(()=>parseUnifiedPosWallet({...wallet,stagingCreditSpendPilot:true},7)).toThrow();
   expect(()=>parseUnifiedPosWallet(pilot,7)).toThrow();
   expect(()=>parseUnifiedPosWallet(pilot,7,true,true)).toThrow();
  });
