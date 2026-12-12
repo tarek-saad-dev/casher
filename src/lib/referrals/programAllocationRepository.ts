@@ -5,7 +5,8 @@ import {parseDraftSave,DraftError} from './programDraftContract';
 import {parseProgramId} from './programLifecycle';
 import type {ReferralProgramVersion,ReferralEvaluationFacts} from './programRules';
 import {readReferralProgramUsageDecision} from './programUsageFixtureRepository';
-import {assertRollbackReferralWriterTransaction,disposableAwardUnitAllowed} from './programWriterRollbackGuard';
+import {stagingAwardUnitAllowed} from './programStagingVoucherPilotPolicy';
+import {assertRollbackReferralWriterTransaction,disposableAwardUnitAllowed,isStagingVoucherPilotTransaction} from './programWriterRollbackGuard';
 import {priceReferralAtBasisPoints} from './referralCheckoutPolicy';
 import {assertReferralCheckoutCatalogPrices} from './referralCatalogPriceGuard';
 import {assertDisposableReferralTransaction} from './programAllocationFixtureGuard';
@@ -33,7 +34,9 @@ export async function recordDisposableReferralAllocation(tx:Transaction,input:Al
  return recordAllocation(tx,input,false);
 }
 export async function recordRollbackWriterReferralAllocation(tx:Transaction,input:AllocationInput&{binding:AllocationBinding}){
- await assertRollbackReferralWriterTransaction(tx,disposableAwardUnitAllowed(input.binding.unit),false,false,{tenantId:input.tenantId,branchId:input.binding.branchId});
+ const scope={tenantId:input.tenantId,branchId:input.binding.branchId};
+ const admitted=isStagingVoucherPilotTransaction(tx)?stagingAwardUnitAllowed(input.binding.unit,scope):disposableAwardUnitAllowed(input.binding.unit);
+ await assertRollbackReferralWriterTransaction(tx,admitted,false,false,scope);
  if(!['VOUCHER_BPS','CREDIT_MINOR','COINS'].includes(input.binding.unit))fail('ALLOCATION_UNSUPPORTED_SCOPE');
  return recordAllocation(tx,input,true);
 }
