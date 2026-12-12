@@ -35,6 +35,8 @@ const PHONE = '010' + String(crypto.randomInt(10000000, 99999999));
 const voucherPilot = process.env.DRVO_DYNAMIC_VOUCHER_HTTP_TEST === '1';
 const creditAwardPilot = process.env.DRVO_DYNAMIC_CREDIT_AWARD_HTTP_TEST === '1';
 const creditSpendPilot = process.env.DRVO_DYNAMIC_CREDIT_SPEND_HTTP_TEST === '1';
+const coinAwardPilot = process.env.DRVO_DYNAMIC_COIN_AWARD_HTTP_TEST === '1';
+if(coinAwardPilot&&!creditAwardPilot)throw Error('COIN_AWARD_REQUIRES_PRIOR_CREDIT_AWARD_PILOT');
 if(creditSpendPilot&&!creditAwardPilot)throw Error('CREDIT_SPEND_REQUIRES_AWARD_PILOT');
 if(creditAwardPilot&&!voucherPilot)throw Error('CREDIT_AWARD_REQUIRES_SYNTHETIC_VOUCHER_PILOT_SCOPE');
 
@@ -304,7 +306,7 @@ async function main(): Promise<void> {
     const method = Number(methodR.recordset[0].PaymentID);
 
     const clientIds: number[] = [];
-    for (const suffix of ['REFERRER','REFERRED','REFERRED_CONCURRENT']) {
+    for (const suffix of ['REFERRER','REFERRED','REFERRED_CONCURRENT',...(coinAwardPilot?['REFERRED_COINS']:[])]) {
       const customer = await pool.request()
         .input('tenant', mssql.UniqueIdentifier, testTenantId)
         .input('name', mssql.NVarChar(60), MARKER + '-' + suffix)
@@ -315,7 +317,7 @@ async function main(): Promise<void> {
       check(Number.isSafeInteger(id) && id>0, 'synthetic client row created');
       clientIds.push(id);
     }
-    const [referrer, referred, referredConcurrent] = clientIds;
+    const [referrer, referred, referredConcurrent, referredCoins] = clientIds;
 
     // The existing synthetic staging tenant is the only admitted financial scope.
     if(voucherPilot){
@@ -325,6 +327,7 @@ async function main(): Promise<void> {
         REFERRAL_STAGING_VOUCHER_PILOT:'1',
         REFERRAL_STAGING_CREDIT_AWARD_PILOT:creditAwardPilot?'1':'0',
         REFERRAL_STAGING_CREDIT_SPEND_PILOT:creditSpendPilot?'1':'0',
+        REFERRAL_STAGING_COIN_AWARD_PILOT:coinAwardPilot?'1':'0',
         REFERRAL_STAGING_VOUCHER_PILOT_SCOPE:testTenantId.toLowerCase()+':'+branchId,
         REFERRAL_STAGING_VOUCHER_PILOT_UNTIL:new Date(Date.now()+3600000).toISOString(),
         REFERRAL_DISPOSABLE_DYNAMIC_CHECKOUT:'0',REFERRAL_DISPOSABLE_DYNAMIC_CREDIT:'0',
@@ -617,7 +620,7 @@ async function main(): Promise<void> {
       const wallet=await requireStatus(await http(walletUrl,{headers:{cookie}}),200,'unified staging wallet');
       const {parseUnifiedPosWallet}=await import('../../src/lib/referrals/posUnifiedWallet');
       const parsed=parseUnifiedPosWallet(wallet,referrer,false,true);
-      check(parsed && !parsed.creditCheckoutAvailable && parsed.vouchers.length===1 &&
+      check(parsed && parsed.creditCheckoutAvailable===creditSpendPilot && parsed.vouchers.length===1 &&
         parsed.vouchers[0].voucherId===voucherId && parsed.vouchers[0].source==='PROGRAM' &&
         parsed.vouchers[0].discountBps===3000 && parsed.vouchers[0].redemptionEnabled,
         'wallet displays only the issued redeemable program voucher');
@@ -764,6 +767,62 @@ async function main(): Promise<void> {
         // Do not exercise unapproved source-refund policy. The existing exact
         // synthetic-tenant cleanup removes this paid fixture after server shutdown.
         console.log('CUT248_DYNAMIC_CREDIT_AWARD_HTTP_STAGING_PASS');
+        if(coinAwardPilot){
+          check(Number.isSafeInteger(referredCoins)&&referredCoins>0,'dedicated synthetic coins invitee');
+          const coinPaused=await requireStatus(await http(admin+'/lifecycle',sameOrigin({
+            programId:creditDraft.programId,expectedRevision:1,programVersion:1,action:'PAUSE',
+          })),201,'credit campaign paused before coin pilot');
+          check(coinPaused.phase==='PAUSED','credit campaign inactive');
+          // Require the real existing loyalty wallet. Do not create an alternative
+          // wallet or silently grant a fixture balance in shared staging.
+          const beforeCoins=await requireStatus(await http(walletUrl,{headers:{cookie}}),200,'wallet before coins');
+          const baseline=parseUnifiedPosWallet(beforeCoins,referrer,false,true);
+          check(baseline.coins!==null,'synthetic referrer has initialized loyalty wallet');
+          const coinSaved=await requireStatus(await http(admin,sameOrigin({
+            programId:null,expectedVersion:0,name:MARKER+'-COINS',
+            rules:{priority:100,startsAtUtc:null,endsAtUtc:new Date(Date.now()+3600000).toISOString(),
+              timeZone:'Africa/Cairo',inviteeAudience:'NEW',inactiveDays:90,referrerSegments:[],inviteeSegments:[],
+              branchIds:[branchId],serviceIds:[proId],minimumInvoiceMinor:1,friendDiscountBps:3000,
+              reward:{kind:'PER_REFERRAL',unit:'COINS',amount:20}},
+          })),201,'coin award program saved through authenticated admin');
+          const coinDraft=coinSaved.draft as {programId:string;version:number};
+          check(coinDraft?.version===1&&typeof coinDraft.programId==='string','exact coin draft version');
+          const coinLifecycle=await requireStatus(await http(admin+'/lifecycle',sameOrigin({
+            programId:coinDraft.programId,expectedRevision:0,programVersion:1,action:'APPROVE',
+          })),201,'coin campaign approved');
+          check(coinLifecycle.phase==='IN_WINDOW','coin campaign in window');
+          const coinPreview=await requireStatus(await http('/api/pos/referrals/dynamic-preview',sameOrigin({
+            clientId:referredCoins,code,items:[{proId,sPrice:price,qty:1,bonus}],
+          })),200,'coin award preview');
+          const {parseStagingCoinAwardPilotResponse}=await import('../../src/lib/referrals/dynamicPosPreviewContract');
+          const coinQuote=parseStagingCoinAwardPilotResponse(coinPreview);
+          check(coinQuote&&coinQuote.programId===coinDraft.programId.toLowerCase()&&
+            coinQuote.friendDiscountBps===3000&&coinQuote.unit==='COINS'&&coinQuote.awardUnits===20,
+            'coin quote bound to exact program and amount');
+          const coinAward={...salePayload(referredCoins,'plain',code,undefined,30),dynamicReferralQuote:coinQuote};
+          check(Math.round(coinAward.grandTotal*100)===coinQuote.grandTotalMinor,'coin award price matches payment');
+          const coinInvoice=await postSale(coinAward,'dynamic coin award');
+          const posted=await pool.request().input('tenant',mssql.UniqueIdentifier,testTenantId)
+            .input('invoice',mssql.Int,coinInvoice).input('owner',mssql.Int,referrer).query(`
+            SELECT a.AwardUnits,l.PointsDelta,l.PointsBefore,l.PointsAfter,l.SourceInvID,l.SourceInvType
+            FROM dbo.ReferralProgramAllocation a JOIN dbo.TblLoyaltyPointLedger l
+              ON l.IdempotencyKey=CONCAT(N'REFERRAL-ALLOC-',LOWER(CONVERT(nvarchar(36),a.TenantId)),N'-',a.ClaimID)
+            JOIN dbo.TblClient c ON c.TenantId=a.TenantId AND c.ClientID=l.ClientID
+            WHERE a.TenantId=@tenant AND a.InvoiceID=@invoice AND a.ReferrerClientID=@owner AND l.ClientID=@owner
+              AND a.RewardUnit=N'COINS' AND l.MovementType=N'REFERRAL_BONUS';`);
+          const movement=posted.recordset[0];
+          check(posted.recordset.length===1&&Number(movement.AwardUnits)===20&&Number(movement.PointsDelta)===20&&
+            Number(movement.SourceInvID)===coinInvoice&&movement.SourceInvType==='مبيعات'&&
+            Math.round(Number(movement.PointsBefore)*100)===Math.round(baseline.coins*100)&&
+            Math.round(Number(movement.PointsAfter)*100)===Math.round(baseline.coins*100)+2000,
+            'one immutable coin allocation and one exact loyalty ledger movement');
+          const afterCoins=await requireStatus(await http(walletUrl,{headers:{cookie}}),200,'wallet after coin award');
+          const current=parseUnifiedPosWallet(afterCoins,referrer,false,true);
+          check(current.coins!==null&&Math.round(current.coins*100)===Math.round(baseline.coins*100)+2000&&
+            current.promoCreditMinor===baseline.promoCreditMinor&&current.vouchers.length===baseline.vouchers.length,
+            'coin award only affects existing coin balance, never credit or voucher');
+          console.log('CUT248_DYNAMIC_COIN_AWARD_HTTP_STAGING_PASS');
+        }
       }
       await refund(ownerInvoice,'dynamic referrer baseline');
       console.log('CUT248_DYNAMIC_VOUCHER_HTTP_STAGING_PASS');
