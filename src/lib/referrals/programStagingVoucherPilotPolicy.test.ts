@@ -2,7 +2,7 @@ import {describe,it,expect,vi,beforeEach} from 'vitest';
 vi.mock('server-only',()=>({}));
 const m=vi.hoisted(()=>({query:vi.fn()}));
 vi.mock('@/lib/db',()=>({sql:{UniqueIdentifier:'uuid',Int:'int',Request:class{input(){return this;}query(q:string){return m.query(q);}}}}));
-import {stagingVoucherPilotScopeEnabled} from './programStagingVoucherPilotPolicy';
+import {stagingVoucherPilotScopeEnabled,stagingAwardUnitAllowed} from './programStagingVoucherPilotPolicy';
 import {enrollStagingVoucherPilotTransaction,assertRollbackReferralWriterTransaction} from './programWriterRollbackGuard';
 const scope={tenantId:'11111111-1111-4111-8111-111111111111',branchId:7};
 const env=()=>({REFERRAL_STAGING_VOUCHER_PILOT:'1',REFERRAL_STAGING_VOUCHER_PILOT_SCOPE:scope.tenantId+':7',
@@ -30,6 +30,17 @@ describe('scoped staging voucher pilot',()=>{
    expect(stagingVoucherPilotScopeEnabled(scope,{...e,...override})).toBe(false);
   expect(stagingVoucherPilotScopeEnabled(scope,{...e,REFERRAL_STAGING_VOUCHER_PILOT_UNTIL:new Date(Date.now()-1000).toISOString()})).toBe(false);
   expect(stagingVoucherPilotScopeEnabled(scope,{...e,REFERRAL_STAGING_VOUCHER_PILOT_UNTIL:new Date(Date.now()+90000000).toISOString()})).toBe(false);
+ });
+ it('admits credit awards only with an explicit scoped flag, never coins or production',()=>{
+  const e=env();
+  expect(stagingAwardUnitAllowed('VOUCHER_BPS',scope,e)).toBe(true);
+  expect(stagingAwardUnitAllowed('CREDIT_MINOR',scope,e)).toBe(false);
+  const credit={...e,REFERRAL_STAGING_CREDIT_AWARD_PILOT:'1'};
+  expect(stagingAwardUnitAllowed('CREDIT_MINOR',scope,credit)).toBe(true);
+  expect(stagingAwardUnitAllowed('COINS',scope,credit)).toBe(false);
+  expect(stagingAwardUnitAllowed('CREDIT_MINOR',{...scope,branchId:8},credit)).toBe(false);
+  expect(stagingAwardUnitAllowed('CREDIT_MINOR',scope,{...credit,DB_DATABASE:'last132'})).toBe(false);
+  expect(stagingAwardUnitAllowed('CREDIT_MINOR',scope,{...credit,REFERRAL_STAGING_VOUCHER_PILOT:'0'})).toBe(false);
  });
  it('requires exact SQL identity and synthetic tenant, not CUT customers',async()=>{
   for(const [k,v] of Object.entries(env()))vi.stubEnv(k,v);
