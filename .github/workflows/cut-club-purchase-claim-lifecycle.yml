@@ -1,0 +1,113 @@
+name: CUT CLUB Purchase to Invoice Lifecycle — Disposable
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/lib/referrals/**'
+      - 'src/app/api/pos/referrals/**'
+      - 'src/app/income/pos/page.tsx'
+      - 'src/components/pos/*Referral*.tsx'
+      - 'scripts/cut-club/ci/browser-*.cjs'
+      - 'src/lib/__tests__/cutClubClaimFinancialRealSql.test.ts'
+      - 'scripts/cut-club/ci/seed-claim-financial-ephemeral.cjs'
+      - 'src/lib/cut-club/stagingRewardSettlement.ts'
+      - 'src/lib/cut-club/stagingRewardSqlPort.ts'
+      - 'src/app/api/public/cut-club/rewards/**/route.ts'
+      - 'src/app/api/public/cut-club/rewards/route.ts'
+      - 'src/lib/cut-club/memberRewardsRead.ts'
+      - 'src/lib/cut-club/stagingRewardScope.ts'
+      - 'src/lib/__tests__/cutClubRewardFinancialRealSql.test.ts'
+      - 'src/lib/__tests__/cutClubStagingRewardSettlement.test.ts'
+      - 'src/lib/__tests__/cutClubStagingRewardPurchaseRoute.test.ts'
+      - 'scripts/cut-club/ci/seed-reward-financial-ephemeral.cjs'
+      - 'docs/cut-club/sql/reward-command-staging-v2.sql'
+      - 'docs/cut-club/sql/reward-intent-staging-v1.sql'
+      - 'src/lib/cut-club/stagingInvoiceClaim.ts'
+      - 'src/lib/cut-club/cashierProductionBranchPolicy.ts'
+      - 'src/lib/cut-club/reviewedServiceEntitlements.ts'
+      - 'docs/cut-club/sql/cashier-invoice-claim-staging-only.sql'
+      - 'scripts/cut-club/ci/seed-purchase-claim-lifecycle.cjs'
+      - 'src/lib/__tests__/cutClubPurchaseClaimLifecycleRealSql.test.ts'
+      - '.github/workflows/cut-club-purchase-claim-lifecycle.yml'
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  financial-sql:
+    name: Disposable SQL Server 2022 / concurrent Coins purchase
+    # Playwright 1.57 in the pinned website does not support Ubuntu 26.04.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        ports:
+          - 1433:1433
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: "Disposable-SQL-Reward-2026-Only!"
+    env:
+      CI: "true"
+      CUT_CLUB_REWARD_EPHEMERAL_SQL: "1"
+      CUT_CLUB_REWARD_EPHEMERAL_HOST: "127.0.0.1"
+      CUT_CLUB_REWARD_EPHEMERAL_SA_PASSWORD: "Disposable-SQL-Reward-2026-Only!"
+      CUT_CLUB_REWARD_EPHEMERAL_AGENT_PASSWORD: "Disposable-Agent-Reward-2026!"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Require ephemeral localhost and no production DB credentials
+        run: |
+          test "$CI" = "true"
+          test "$CUT_CLUB_REWARD_EPHEMERAL_HOST" = "127.0.0.1"
+          test "$CUT_CLUB_REWARD_EPHEMERAL_SQL" = "1"
+          test -z "${CLOUD_DB_SERVER:-}"
+          test -z "${DB_SERVER:-}"
+      - name: Seed disposable tenant, wallet, real service, reward and command schema
+        run: node scripts/cut-club/ci/seed-purchase-claim-lifecycle.cjs
+      - name: Test concurrent SQL transactions, rollback, replay, stage-only guards
+        run: npx vitest run src/lib/__tests__/cutClubPurchaseClaimLifecycleRealSql.test.ts
+      - name: Checkout pinned public website for cross-repo regression
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/checkout@v4
+        with:
+          repository: tarek-saad-dev/cut-salon-rtl-booking
+          ref: f8d3a17430c475e4a9211f5013cf696371f29409
+          path: website-qa
+          persist-credentials: false
+      - name: Browser to actual BFF and Casher HTTP on disposable SQL
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git -C website-qa rev-parse HEAD)" = f8d3a17430c475e4a9211f5013cf696371f29409
+          for dir in . website-qa; do
+            for file in .env .env.local .env.development .env.development.local .env.production .env.production.local; do
+              test ! -e "$dir/$file"
+            done
+          done
+          test -z "${LOCAL_DB_SERVER:-}"
+          test -z "${CLOUD_DB_SERVER:-}"
+          test -z "${DB_SERVER:-}"
+          test -z "${LOCAL_DB_PASSWORD:-}"
+          test -z "${DB_PASSWORD:-}"
+          test -z "${CLOUD_DB_PASSWORD:-}"
+          test -z "${DRVO_STAGING_DB_PASSWORD:-}"
+          site="$(mktemp -d "$RUNNER_TEMP/cut-club-site.XXXXXXXX")"
+          trap 'rm -rf -- "$site"' EXIT
+          mv website-qa "$site/site"
+          (cd "$site/site" && npm ci --no-audit --no-fund && npx --no-install playwright install --with-deps chromium)
+          node scripts/cut-club/ci/browser-reward-transport.cjs "$site/site"
+          node scripts/cut-club/ci/browser-cashier-referrals.cjs "$site/site"

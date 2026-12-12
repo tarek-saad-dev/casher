@@ -5,18 +5,56 @@ on:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
+    inputs:
+      reviewed_sha:
+        description: 'Exact reviewed commit SHA (required for unified CUT CLUB staging)'
+        required: false
+        type: string
+      voucher_pilot:
+        description: 'Run committed synthetic dynamic voucher HTTP acceptance and cleanup (unified candidate only)'
+        type: boolean
+        required: false
+        default: false
+      credit_award_pilot:
+        description: 'Additionally verify synthetic credit awards and wallet (requires voucher pilot)'
+        type: boolean
+        required: false
+        default: false
+      credit_spend_pilot:
+        description: 'Additionally verify synthetic credit spend and audited refund (requires credit award pilot)'
+        type: boolean
+        required: false
+        default: false
+      coin_award_pilot:
+        description: 'Verify synthetic referral coin award in existing loyalty wallet (requires voucher and credit award pilots)'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: drvo-staging-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # The two CUT CLUB candidates share one staging SQL environment. Never overlap
+  # their migration/financial smoke steps or cancel an active cleanup.
+  group: ${{ (github.head_ref == 'feat/cut-club-campaign-referrals' || github.head_ref == 'integration/cut-club-v1-20261207' || github.ref_name == 'feat/cut-club-campaign-referrals' || github.ref_name == 'integration/cut-club-v1-20261207' || github.ref_name == 'qa/cut-club-unified-isolated-20261210') && 'drvo-staging-cut-club' || format('drvo-staging-{0}', github.event.pull_request.number || github.ref) }}
+  cancel-in-progress: false
 
 jobs:
   staging-gate:
     if: >
-      (github.event_name == 'workflow_dispatch') ||
+      (github.event_name == 'workflow_dispatch' &&
+        (
+          github.ref_name == 'drvo-012-commercial-plans-tenant-apps' ||
+          github.ref_name == 'feat/automatic-employee-late-deductions' ||
+          github.ref_name == 'fix/423-current-month-monthly-salary' ||
+          github.ref_name == 'feat/434-employee-month-carryover' ||
+          github.ref_name == 'feat/cut-club-campaign-referrals' ||
+          github.ref_name == 'feat/584-treasury-income-breakdown' ||
+          ((github.ref_name == 'integration/cut-club-v1-20261207' || github.ref_name == 'qa/cut-club-unified-isolated-20261210') &&
+            inputs.reviewed_sha == github.sha)
+        )
+      ) ||
       (
         github.event.pull_request.head.repo.full_name == github.repository &&
         (
@@ -24,6 +62,7 @@ jobs:
           github.event.pull_request.head.ref == 'feat/automatic-employee-late-deductions' ||
           github.event.pull_request.head.ref == 'fix/423-current-month-monthly-salary' ||
           github.event.pull_request.head.ref == 'feat/434-employee-month-carryover' ||
+          github.event.pull_request.head.ref == 'feat/cut-club-campaign-referrals' ||
           github.event.pull_request.head.ref == 'feat/584-treasury-income-breakdown'
         )
       )
@@ -34,7 +73,6 @@ jobs:
 
     env:
       DRVO_STAGING_SSH_HOST: ${{ secrets.DRVO_STAGING_SSH_HOST || secrets.STAGING_HOST || secrets.VPS_HOST }}
-      DRVO_STAGING_SSH_KEY: ${{ secrets.DRVO_STAGING_SSH_KEY }}
       DRVO_STAGING_DB_PASSWORD: ${{ secrets.DRVO_STAGING_DB_PASSWORD }}
       DRVO_STAGING_DB_SERVER: 127.0.0.1
       DRVO_STAGING_DB_PORT: '14330'
@@ -65,14 +103,16 @@ jobs:
       - name: Refuse local env files
         run: |
           set -euo pipefail
-          for f in .env .env.local .env.production .env.production.local; do
-            if [[ -f "$f" ]]; then
+          for f in .env .env.local .env.development .env.development.local .env.production .env.production.local; do
+            if [[ -e "$f" || -L "$f" ]]; then
               echo "Refusing staging gate: repository checkout contains $f" >&2
               exit 10
             fi
           done
 
       - name: Check staging secrets are configured
+        env:
+          DRVO_STAGING_SSH_KEY: ${{ secrets.DRVO_STAGING_SSH_KEY }}
         run: |
           set -euo pipefail
           missing=0
@@ -90,6 +130,11 @@ jobs:
           cache: npm
 
       - name: Install dependencies
+        env:
+          DRVO_STAGING_SSH_HOST: ''
+          DRVO_STAGING_DB_PASSWORD: ''
+          DB_PASSWORD: ''
+          CLOUD_DB_PASSWORD: ''
         run: npm ci --no-audit --no-fund
 
       - name: Late deduction isolated regression tests
@@ -97,14 +142,27 @@ jobs:
         run: npx vitest run src/lib/hr/late-deduction/__tests__
 
       - name: Configure staging SSH key
+        env:
+          DRVO_STAGING_SSH_KEY: ${{ secrets.DRVO_STAGING_SSH_KEY }}
         run: |
           set -euo pipefail
           mkdir -p ~/.ssh
           chmod 700 ~/.ssh
           printf '%s\n' "$DRVO_STAGING_SSH_KEY" > ~/.ssh/drvo_staging
           chmod 600 ~/.ssh/drvo_staging
-          ssh-keyscan -H "$DRVO_STAGING_SSH_HOST" >> ~/.ssh/known_hosts
-          chmod 600 ~/.ssh/known_hosts
+          if [[ "$GITHUB_REF_NAME" == 'qa/cut-club-unified-isolated-20261210' ]]; then
+            # Independently verified through DRVO Infrastructure host identity preflight.
+            umask 077
+            ssh-keyscan -T 10 -t ed25519 -H "$DRVO_STAGING_SSH_HOST" > ~/.ssh/drvo_staging_known_hosts 2>/dev/null
+            fingerprints="$(ssh-keygen -lf ~/.ssh/drvo_staging_known_hosts -E sha256 | awk '{print $2}' | sort -u)"
+            [[ "$fingerprints" == 'SHA256:D4QKNlkcy1484RBfsKiYEQiIFcA2PGNzDZRKfw4prAE' ]] || {
+              echo 'Staging SSH host identity mismatch; refusing tunnel.' >&2
+              exit 13
+            }
+          else
+            ssh-keyscan -H "$DRVO_STAGING_SSH_HOST" > ~/.ssh/drvo_staging_known_hosts
+          fi
+          chmod 600 ~/.ssh/drvo_staging_known_hosts
 
       - name: Open staging SQL tunnel
         run: |
@@ -113,8 +171,12 @@ jobs:
             -i ~/.ssh/drvo_staging \
             -o BatchMode=yes \
             -o ExitOnForwardFailure=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$HOME/.ssh/drvo_staging_known_hosts" \
+            -o GlobalKnownHostsFile=/dev/null \
+            -o IdentitiesOnly=yes \
             -o ServerAliveInterval=30 \
-            -L 14330:127.0.0.1:1433 \
+            -L 127.0.0.1:14330:127.0.0.1:1433 \
             "drvo-tunnel@$DRVO_STAGING_SSH_HOST" \
             -N &
           echo $! > /tmp/drvo-staging-tunnel.pid
@@ -136,14 +198,24 @@ jobs:
           npx tsx scripts/drvo/staging-gate-preflight.ts identity
 
       - name: Treasury income SQL acceptance (staging read only)
-        if: github.event.pull_request.head.ref == 'feat/584-treasury-income-breakdown'
+        if: (github.head_ref || github.ref_name) == 'feat/584-treasury-income-breakdown'
         env:
           TREASURY_INCOME_STAGING: '1'
         timeout-minutes: 5
         run: npx vitest run src/apps/treasury/__tests__/treasuryIncomeStaging.test.ts
 
+      - name: CUT CLUB read-only migration identity reconciliation
+        if: github.event_name == 'workflow_dispatch' && github.ref_name == 'integration/cut-club-v1-20261207'
+        run: npx tsx scripts/drvo/staging-gate-preflight.ts cut-club-ledger
+
+      - name: Unified QA financial schema readiness (read only, exact reviewed SHA)
+        if: github.event_name == 'workflow_dispatch' && github.ref_name == 'qa/cut-club-unified-isolated-20261210'
+        run: |
+          test "$(git rev-parse HEAD)" = "$DEPLOY_COMMIT_SHA"
+          npx tsx scripts/drvo/staging-gate-preflight.ts cut-club-financial-ready
+
       - name: Apply DRVO migrations to staging only
-        if: github.event.pull_request.head.ref != 'feat/584-treasury-income-breakdown'
+        if: (github.head_ref || github.ref_name) != 'feat/584-treasury-income-breakdown' && github.ref_name != 'qa/cut-club-unified-isolated-20261210'
         run: npm run drvo:migrate -- --expected-database=last132_agent
 
       - name: DRVO-020 real ledger and manager SQL smoke (staging only)
@@ -161,45 +233,96 @@ jobs:
         timeout-minutes: 5
         run: npx tsx scripts/drvo/employee-month-carryover-staging-smoke.ts
 
+      - name: Referral paid sale, both POS writers and refund rollback proof (staging only)
+        if: github.event.pull_request.head.ref == 'feat/cut-club-campaign-referrals' || (github.event_name == 'workflow_dispatch' && (github.ref_name == 'feat/cut-club-campaign-referrals' || github.ref_name == 'integration/cut-club-v1-20261207')) || (github.event_name == 'workflow_dispatch' && github.ref_name == 'qa/cut-club-unified-isolated-20261210')
+        timeout-minutes: 8
+        env:
+          DRVO_REFERRAL_ROLLBACK_TEST: '1'
+        run: npx tsx scripts/drvo/drvo248-referral-transaction-e2e-staging.ts
+
+      - name: Referral persisted-ledger integrity audit (staging read-only)
+        if: github.event.pull_request.head.ref == 'feat/cut-club-campaign-referrals' || (github.event_name == 'workflow_dispatch' && (github.ref_name == 'feat/cut-club-campaign-referrals' || github.ref_name == 'integration/cut-club-v1-20261207')) || (github.event_name == 'workflow_dispatch' && github.ref_name == 'qa/cut-club-unified-isolated-20261210')
+        timeout-minutes: 3
+        env:
+          DRVO_REFERRAL_ROLLBACK_TEST: '1'
+        run: npx tsx scripts/drvo/drvo248-referral-financial-audit-staging.ts
+
+      - name: Authenticated referral sale/replay/refund HTTP acceptance (synthetic staging tenant only)
+        if: github.event.pull_request.head.ref == 'feat/cut-club-campaign-referrals' || (github.event_name == 'workflow_dispatch' && (github.ref_name == 'feat/cut-club-campaign-referrals' || github.ref_name == 'integration/cut-club-v1-20261207'))
+        timeout-minutes: 18
+        env:
+          DRVO_REFERRAL_HTTP_TEST: '1'
+        run: npx tsx scripts/drvo/drvo248-referral-http-staging.ts
+
+      - name: Validate credit-award pilot selection
+        if: github.event_name == 'workflow_dispatch' && github.ref_name == 'qa/cut-club-unified-isolated-20261210' && inputs.credit_award_pilot == true
+        run: test '${{ inputs.voucher_pilot }}' = 'true'
+
+      - name: Validate credit-spend pilot selection
+        if: github.event_name == 'workflow_dispatch' && github.ref_name == 'qa/cut-club-unified-isolated-20261210' && inputs.credit_spend_pilot == true
+        run: test '${{ inputs.credit_award_pilot }}' = 'true' && test '${{ inputs.voucher_pilot }}' = 'true'
+
+      - name: Validate coin-award pilot selection
+        if: github.event_name == 'workflow_dispatch' && github.ref_name == 'qa/cut-club-unified-isolated-20261210' && inputs.coin_award_pilot == true
+        run: test '${{ inputs.credit_award_pilot }}' = 'true' && test '${{ inputs.voucher_pilot }}' = 'true'
+
+      - name: Dynamic voucher, credit and coin award lifecycle (synthetic shared staging tenant only)
+        if: github.event_name == 'workflow_dispatch' && github.ref_name == 'qa/cut-club-unified-isolated-20261210' && inputs.voucher_pilot == true
+        timeout-minutes: 18
+        env:
+          DRVO_REFERRAL_HTTP_TEST: '1'
+          DRVO_DYNAMIC_VOUCHER_HTTP_TEST: '1'
+          DRVO_DYNAMIC_CREDIT_AWARD_HTTP_TEST: ${{ inputs.credit_award_pilot && '1' || '0' }}
+          DRVO_DYNAMIC_CREDIT_SPEND_HTTP_TEST: ${{ inputs.credit_spend_pilot && '1' || '0' }}
+          DRVO_DYNAMIC_COIN_AWARD_HTTP_TEST: ${{ inputs.coin_award_pilot && '1' || '0' }}
+        run: npx tsx scripts/drvo/drvo248-referral-http-staging.ts
+
+      - name: Verify CUT tenant mixed-payment configuration (staging read-only)
+        if: github.event.pull_request.head.ref == 'feat/cut-club-campaign-referrals' || (github.event_name == 'workflow_dispatch' && (github.ref_name == 'feat/cut-club-campaign-referrals' || github.ref_name == 'integration/cut-club-v1-20261207'))
+        timeout-minutes: 2
+        env:
+          DRVO_REFERRAL_ROLLBACK_TEST: '1'
+        run: npx tsx scripts/drvo/referral-cut-tenant-clearing-preflight.ts
+
       - name: Verify migration 9 ledger
-        if: github.event.pull_request.head.ref != 'feat/584-treasury-income-breakdown'
+        if: (github.head_ref || github.ref_name) != 'feat/584-treasury-income-breakdown' && github.ref_name != 'qa/cut-club-unified-isolated-20261210'
         run: |
           set -euo pipefail
           npx tsx scripts/drvo/staging-gate-preflight.ts migration9
 
       - name: Verify DRVO after migration
-        if: github.event.pull_request.head.ref != 'feat/584-treasury-income-breakdown'
+        if: (github.head_ref || github.ref_name) != 'feat/584-treasury-income-breakdown' && github.ref_name != 'qa/cut-club-unified-isolated-20261210'
         id: verify_after_migration
         continue-on-error: true
         run: npm run drvo:verify
 
       - name: Reconcile grandfathered subscriptions if required
-        if: github.event.pull_request.head.ref != 'feat/584-treasury-income-breakdown' && steps.verify_after_migration.outcome == 'failure'
+        if: (github.head_ref || github.ref_name) != 'feat/584-treasury-income-breakdown' && github.ref_name != 'qa/cut-club-unified-isolated-20261210' && steps.verify_after_migration.outcome == 'failure'
         run: |
           set -euo pipefail
           npm run drvo-012:reconcile-subscriptions -- --expected-database=last132_agent
           npm run drvo:verify
 
       - name: DRVO-012 staging smoke
-        if: github.event.pull_request.head.ref != 'feat/584-treasury-income-breakdown'
+        if: (github.head_ref || github.ref_name) != 'feat/584-treasury-income-breakdown' && github.ref_name != 'qa/cut-club-unified-isolated-20261210'
         run: npm run drvo-012:smoke
 
       - name: DRVO-011 regression smoke
-        if: github.event.pull_request.head.ref != 'feat/584-treasury-income-breakdown'
+        if: (github.head_ref || github.ref_name) != 'feat/584-treasury-income-breakdown' && github.ref_name != 'qa/cut-club-unified-isolated-20261210'
         run: npm run drvo-011:smoke
 
       - name: Cleanup proof
-        if: github.event.pull_request.head.ref != 'feat/584-treasury-income-breakdown'
+        if: (github.head_ref || github.ref_name) != 'feat/584-treasury-income-breakdown' && github.ref_name != 'qa/cut-club-unified-isolated-20261210'
         run: |
           set -euo pipefail
           npx tsx scripts/drvo/staging-gate-preflight.ts cleanup
 
       - name: Final DRVO verify
-        if: github.event.pull_request.head.ref != 'feat/584-treasury-income-breakdown'
+        if: (github.head_ref || github.ref_name) != 'feat/584-treasury-income-breakdown' && github.ref_name != 'qa/cut-club-unified-isolated-20261210'
         run: npm run drvo:verify
 
       - name: Report PASS
-        if: github.event.pull_request.head.ref != 'feat/584-treasury-income-breakdown'
+        if: (github.head_ref || github.ref_name) != 'feat/584-treasury-income-breakdown' && github.ref_name != 'qa/cut-club-unified-isolated-20261210'
         run: |
           {
             echo "## DRVO-012 staging gate PASS"
@@ -213,3 +336,33 @@ jobs:
             echo "- Cleanup: PASS"
             echo "- Final verify: PASS"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Report unified QA rollback acceptance
+        if: github.event_name == 'workflow_dispatch' && github.ref_name == 'qa/cut-club-unified-isolated-20261210'
+        run: |
+          echo 'Unified referral staging rollback and read-only ledger audit PASS. No schema changes.' >> "$GITHUB_STEP_SUMMARY"
+          if [[ '${{ inputs.voucher_pilot }}' == 'true' ]]; then
+            echo 'Synthetic dynamic voucher HTTP issue/spend/replay and cleanup PASS.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [[ '${{ inputs.credit_award_pilot }}' == 'true' ]]; then
+            echo 'Synthetic dynamic credit award/wallet and cleanup PASS.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [[ '${{ inputs.credit_spend_pilot }}' == 'true' ]]; then
+            echo 'Synthetic credit redemption and audited restoration PASS.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [[ '${{ inputs.coin_award_pilot }}' == 'true' ]]; then
+            echo 'Synthetic coin award to existing loyalty wallet PASS; coin redemption and source refund remain separate gates.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Close tunnel and remove staging SSH key
+        if: always()
+        run: |
+          set -euo pipefail
+          if [[ -f /tmp/drvo-staging-tunnel.pid ]]; then
+            pid="$(cat /tmp/drvo-staging-tunnel.pid)"
+            if [[ "$pid" =~ ^[0-9]+$ ]]; then
+              kill "$pid" 2>/dev/null || true
+            fi
+            rm -f /tmp/drvo-staging-tunnel.pid
+          fi
+          rm -f ~/.ssh/drvo_staging ~/.ssh/drvo_staging_known_hosts

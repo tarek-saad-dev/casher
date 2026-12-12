@@ -21,11 +21,22 @@ import { tariffResearchReviewMigration } from './019-tariff-research-review';
 import { employeeLateDeductionMigration } from './020-employee-late-deduction';
 import { bookingCashierHandoffMigration } from './021-booking-cashier-handoff';
 import { retailProductCatalogMigration } from './022-retail-product-catalog';
+import { referralDiscountMigration } from './023-referral-discounts';
+import { posSaleIdempotencyMigration } from './024-pos-sale-idempotency';
 import { cutClubMemberWalletMigration } from './026-cut-club-member-wallet';
 import { customerEducationOccupationProfileMigration } from './025-customer-education-occupation-profile';
 import { cutOfferOperationsMigration } from './029-cut-offer-operations';
 import { cutEducationCatalogMigration } from './028-cut-education-catalog';
 import { cutOfferCampaignMigration } from './027-cut-offer-campaign';
+import { referralCreditRestorationMigration } from './038-referral-credit-restoration';
+import { referralProgramCreditMigration } from './037-referral-program-credit';
+import { referralProgramVoucherMigration } from './036-referral-program-vouchers';
+import { referralProgramAllocationMigration } from './035-referral-program-allocation';
+import { referralProgramLifecycleMigration } from './034-referral-program-lifecycle';
+import { referralProgramDraftsMigration } from './033-referral-program-drafts';
+import { partnersOverridesMigration } from './030-partners-overrides';
+import { cutClubMemberModerationMigration } from './032-cut-club-member-moderation';
+import { posSaleInvoiceHistoryMigration } from './031-pos-sale-invoice-history';
 import { drvoModuleRequiredMigrationsFromManifest } from '../../../src/platform/drvo/moduleManifest';
 
 /** Ordered DRVO migration manifest — single source of truth for migration order. */
@@ -52,11 +63,22 @@ export const DRVO_MIGRATIONS: DrvoMigrationDefinition[] = [
   employeeLateDeductionMigration,
   bookingCashierHandoffMigration,
   retailProductCatalogMigration,
+  referralDiscountMigration,
+  posSaleIdempotencyMigration,
   customerEducationOccupationProfileMigration,
   cutClubMemberWalletMigration,
   cutOfferCampaignMigration,
   cutEducationCatalogMigration,
   cutOfferOperationsMigration,
+  partnersOverridesMigration,
+  posSaleInvoiceHistoryMigration,
+  cutClubMemberModerationMigration,
+  referralProgramDraftsMigration,
+  referralProgramLifecycleMigration,
+  referralProgramAllocationMigration,
+  referralProgramVoucherMigration,
+  referralProgramCreditMigration,
+  referralCreditRestorationMigration,
 ];
 
 export function assertDrvoMigrationManifestValid(): void {
@@ -92,16 +114,12 @@ export function assertDrvoMigrationManifestValid(): void {
       }
     }
   }
-  // Identities 23 and 24 are already allocated to separate unmerged tracks.
-  // Identity 25 was applied to production before the code branch was merged.
-  // Retain all three identities and their immutable source checksums.
-  const reservedMigrationIds = new Set([23, 24]);
+  // Both formerly reserved identities are present in the unified registry.
   let expected = 1;
   for (let i = 0; i < DRVO_MIGRATIONS.length; i++) {
     const actual = DRVO_MIGRATIONS[i]!.migrationId;
-    while (expected < actual && reservedMigrationIds.has(expected)) expected++;
     if (actual !== expected) {
-      throw new Error(`DRVO migration ids must be contiguous except reserved IDs 23/24 (gap at index ${i})`);
+      throw new Error(`DRVO migration ids must be contiguous (gap at index ${i})`);
     }
     expected++;
   }

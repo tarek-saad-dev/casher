@@ -1,3 +1,4 @@
+import { createCampaignReferralCode, findCampaignInviter, recordCampaignReferral } from '@/lib/referrals/campaignReferrals';
 import {decemberProductionLogin} from './releaseMode';
 import 'server-only';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -23,7 +24,7 @@ export async function registerDecemberParticipant(tenantId:string, input:unknown
   const pool=await getPool();
   const tx=new sql.Transaction(pool);
   const participantId=randomUUID(), token=randomBytes(32).toString('base64url');
-  const referralCode='CUT-'+randomBytes(8).toString('hex').toUpperCase();
+  const referralCode=createCampaignReferralCode();
   await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
   try{
     const campaign=await new sql.Request(tx).input('tenant',sql.UniqueIdentifier,tenantId)
@@ -62,14 +63,7 @@ export async function registerDecemberParticipant(tenantId:string, input:unknown
     if(existing.recordset.length)throw new DecemberRegistrationError('REGISTRATION_REVIEW_REQUIRED',409);
     let inviterId:string|undefined;
     if(registration.referralCode){
-      const inviter=await request().input('referral',sql.VarChar(32),registration.referralCode)
-        .input('phone',sql.VarChar(16),registration.phone).query<{ParticipantId:string}>(`
-          SELECT p.ParticipantId FROM dbo.CutOfferParticipant p WITH (UPDLOCK,HOLDLOCK)
-          WHERE p.TenantId=@tenant AND p.CampaignId=@campaign AND p.ReferralCode=@referral AND p.PhoneNormalized<>@phone
-          AND NOT EXISTS(SELECT 1 FROM dbo.CutOfferRedemption d WITH(UPDLOCK,HOLDLOCK)
-            WHERE d.TenantId=p.TenantId AND d.CampaignId=p.CampaignId AND d.ParticipantId=p.ParticipantId)
-        `);
-      inviterId=inviter.recordset[0]?.ParticipantId;
+      inviterId=await findCampaignInviter(tx,{tenantId,campaignId},registration.referralCode,registration.phone);
       if(!inviterId)throw new DecemberRegistrationError('INVALID_REFERRAL_CODE',400);
     }
     const education=registration.education;
@@ -87,11 +81,7 @@ export async function registerDecemberParticipant(tenantId:string, input:unknown
           IsStudent,EducationType,Institution,FacultyOrSpecialization,AcademicYear,MarketingConsentRequested,ReferralCode,SessionDigest)
         VALUES(@tenant,@campaign,@participant,@phone,@name,@student,@type,@institution,@faculty,@year,@consent,@referral,@digest)
       `);
-    if(inviterId)await request().input('participant',sql.UniqueIdentifier,participantId)
-      .input('inviter',sql.UniqueIdentifier,inviterId).query(`
-        INSERT dbo.CutOfferReferral(TenantId,CampaignId,InviteeId,InviterId)
-        VALUES(@tenant,@campaign,@participant,@inviter)
-      `);
+    if(inviterId)await recordCampaignReferral(tx,{tenantId,campaignId},participantId,inviterId);
     await tx.commit();
     return {ok:true as const,sessionToken:token,referralCode,identityStatus:'PENDING' as const,
       referralStatus:inviterId?'PENDING' as const:null};

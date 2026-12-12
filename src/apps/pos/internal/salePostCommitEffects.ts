@@ -22,6 +22,8 @@ export type SalePostCommitEffectsInput = {
   clientId: number | null;
   userID: number;
   grandTotal: number;
+  /** Free CUT CLUB entitlement: never invoke the ordinary paid-sale earn procedure. */
+  cutClubVoucherRedeemed?: boolean;
   isSplitPayment: boolean;
   headerPaymentMethodId: number;
   activeAllocations: InvoicePaymentAllocationInput[];
@@ -57,7 +59,7 @@ export function runSalePostCommitEffects(input: SalePostCommitEffectsInput): voi
 
   void (async () => {
     // Loyalty tables are global CASHER_BOOT data (DRVO-013 V1): earn only for tenants with Loyalty.
-    if (clientId && (await isAppInstalledForBranchTenant(branchId, 'loyalty'))) {
+    if (!input.cutClubVoucherRedeemed && clientId && (await isAppInstalledForBranchTenant(branchId, 'loyalty'))) {
       try {
         const loyaltyDb = await getPool();
         await loyaltyDb.request()
