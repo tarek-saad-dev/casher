@@ -3,7 +3,8 @@ import type { Transaction } from 'mssql';
 import { sql } from '@/lib/db';
 import { ReferralCheckoutError } from './referralCheckoutPolicy';
 import {creditRefundSchemaPresent,readCreditInvoiceEvidence,type CreditInvoiceEvidence} from './programCreditInvoiceEvidence';
-import {assertRollbackReferralWriterTransaction,disposableDynamicCreditEnabled,enrollDisposableDynamicCreditTransaction} from './programWriterRollbackGuard';
+import {stagingCreditSpendPilotEnabled} from './programStagingVoucherPilotPolicy';
+import {assertRollbackReferralWriterTransaction,disposableDynamicCreditEnabled,enrollDisposableDynamicCreditTransaction,enrollStagingVoucherPilotTransaction} from './programWriterRollbackGuard';
 import {restoreRollbackReferralCredit} from './programCreditFixtureLedger';
 
 /**
@@ -171,7 +172,7 @@ export async function getReferralRefundAuditSnapshot(
  */
 export async function reverseReferralInvoiceOnFullRefund(
   transaction: Transaction,
-  input: { tenantId: string; invoiceId: number; actorUserId?:number },
+  input: { tenantId: string; invoiceId: number; actorUserId?:number; branchId?:number },
 ): Promise<ReferralInvoiceRefundRecord> {
   const noChange: ReferralInvoiceRefundRecord = {
     claimId: null, voucherId: null, rewardPreserved: false, voucherRestored: false,
@@ -188,13 +189,19 @@ export async function reverseReferralInvoiceOnFullRefund(
   }
 
   if(credit){
-    // Credit refunds remain blocked outside the enrolled rollback acceptance
-    // transaction, regardless of the legacy reversal flag.
-    if(disposableDynamicCreditEnabled())await enrollDisposableDynamicCreditTransaction(transaction);
-    await assertRollbackReferralWriterTransaction(transaction,false,false,true);
+    // Only explicit disposable or synthetic-staging credit redemption refunds.
+    // Source-award refund policy remains separate and unchanged.
+    const pilot=stagingCreditSpendPilotEnabled(input);
+    if(pilot){
+      await enrollStagingVoucherPilotTransaction(transaction,input,'credit');
+      await assertRollbackReferralWriterTransaction(transaction,false,false,true,input);
+    }else{
+      if(disposableDynamicCreditEnabled())await enrollDisposableDynamicCreditTransaction(transaction);
+      await assertRollbackReferralWriterTransaction(transaction,false,false,true);
+    }
     if(credit.restored||!Number.isSafeInteger(input.actorUserId)||Number(input.actorUserId)<1||Number(input.actorUserId)>2147483647)
       throw new ReferralCheckoutError('REFERRAL_NOT_ELIGIBLE','لا يمكن استعادة رصيد الإحالة مرة أخرى أو بدون مسؤول',409);
-    const result=await restoreRollbackReferralCredit(transaction,{tenantId:input.tenantId,clientId:credit.clientId,invoiceId:input.invoiceId,actorUserId:input.actorUserId!});
+    const result=await restoreRollbackReferralCredit(transaction,{tenantId:input.tenantId,clientId:credit.clientId,invoiceId:input.invoiceId,actorUserId:input.actorUserId!,...(pilot?{branchId:input.branchId}: {})});
     if(result.restoredMinor!==credit.amountMinor)throw new ReferralCheckoutError('REFERRAL_NOT_ELIGIBLE','قيمة استرجاع الرصيد غير متطابقة',409);
     return {...noChange,creditRestoredMinor:result.restoredMinor};
   }
