@@ -1,9 +1,11 @@
 import {beforeAll,afterAll,beforeEach,describe,expect,it,vi} from 'vitest';
 import mssql from 'mssql';
 import {createHash} from 'node:crypto';
+vi.mock('@/lib/db',async()=>({sql:(await import('mssql')).default}));
+import {postDisposableReferralCoins} from '@/lib/referrals/programCoinFixtureLedger';
 const enabled=process.env.CI==='true' &&
   process.env.CUT_CLUB_REWARD_EPHEMERAL_SQL==='1' &&
-  process.env.CUT_CLUB_REWARD_EPHEMERAL_HOST==='127.0.0.1';
+  process.env.CUT_CLUB_REWARD_EPHEMERAL_HOST==='127.0.0.1' && !process.env.DB_SERVER && !process.env.CLOUD_DB_SERVER;
 const mocked=vi.hoisted(()=>({session:vi.fn()}));
 vi.mock('server-only',()=>({}));
 vi.mock('@/lib/cut-club/memberOtp',()=>({getCutClubSession:mocked.session}));
@@ -65,10 +67,12 @@ describe.skipIf(!enabled)('CUT CLUB staged reward financial settlement in dispos
       DELETE FROM dbo.CutClubRewardCommand;
       DELETE FROM dbo.TblClientInventory;
       DELETE FROM dbo.TblLoyaltyPointLedger;
+      DELETE FROM dbo.ReferralProgramAllocation;
+      DELETE FROM dbo.TblReferralVisitClaim;
       UPDATE dbo.CutClubMemberAccount SET AccessStatus='ENABLED',LinkStatus='ACTIVE',LegacyClientID=7;
       UPDATE dbo.CutClubCustomerSession SET RevokedAtUtc=NULL,ExpiresAtUtc=DATEADD(MINUTE,10,SYSUTCDATETIME());
       UPDATE dbo.TblClient SET Mobile='01000000000' WHERE ClientID=7;
-      UPDATE dbo.TblClientLoyalty SET PointsBalance=500 WHERE ClientID=7;
+      UPDATE dbo.TblClientLoyalty SET PointsBalance=500,LifetimeEarnedPoints=0 WHERE ClientID=7;
       UPDATE dbo.TblLoyaltyStoreItem
         SET StockQuantity=1,ServiceID=39,PriceCoins=200 WHERE ItemID=15;
     `);
@@ -88,6 +92,51 @@ describe.skipIf(!enabled)('CUT CLUB staged reward financial settlement in dispos
     const replay=await purchaseRewardWithVerifiedSession(request());
     expect(replay).toEqual({...first,replayed:true});
     expect(await financial()).toEqual({Coins:300,Stock:0,Vouchers:1,Movements:1,Commands:1});
+  });
+  it('spends referral-earned coins through the same verified-member intent and store transaction exactly once',async()=>{
+    const scope={tenantId:tenant,customerId:7,branchId:1,accountId:owner().accountId};
+    const token='A'.repeat(43),consent={itemId:15,expectedCoins:200};
+    await pool.request().input('tenant',mssql.UniqueIdentifier,tenant).query(`
+      UPDATE dbo.TblClientLoyalty SET PointsBalance=50,LifetimeEarnedPoints=50 WHERE ClientID=7;
+      INSERT dbo.TblReferralVisitClaim(TenantId,ClaimID,ReferrerClientID,Status)
+        VALUES(@tenant,991,7,N'APPLIED');
+      INSERT dbo.ReferralProgramAllocation(TenantId,ClaimID,ReferrerClientID,AwardUnits,InvoiceID,RewardUnit)
+        VALUES(@tenant,991,7,150,9901,N'COINS');`);
+    expect(await readOrPrepareStageRewardIntent(pool,scope,token,consent)).toBeNull();
+    const post=async(replay:boolean)=>{
+      const tx=new mssql.Transaction(pool);
+      await tx.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);
+      try{
+        const id=await postDisposableReferralCoins(tx,{tenantId:tenant,claimId:991,replay});
+        await tx.commit();return id;
+      }catch(e){await tx.rollback().catch(()=>null);throw e;}
+    };
+    // Reuse the actual referral writer; fixture flags exist only within this
+    // verified ephemeral-container test, never the shared staging runtime.
+    const flags={REFERRAL_EPHEMERAL_SQL:'1',DECEMBER_EPHEMERAL_SQL:'1',CUT_CLUB_EPHEMERAL_SQL:'1',CUT_CLUB_EPHEMERAL_HOST:'127.0.0.1'};
+    const prior=Object.fromEntries(Object.keys(flags).map(k=>[k,process.env[k]]));
+    try{
+      Object.assign(process.env,flags);
+      const ledger=await post(false);
+      expect(ledger).toBeGreaterThan(0);
+      expect(await post(true)).toBe(ledger);
+      expect(await financial()).toEqual({Coins:200,Stock:1,Vouchers:0,Movements:1,Commands:0});
+      const intent=await readOrPrepareStageRewardIntent(pool,scope,token,consent);
+      if(!intent)throw Error('REFERRAL_COINS_INTENT_FAILED');
+      const buy=request(intent.requestKey,{requirePreparedIntent:true});
+      const purchased=await purchaseRewardWithVerifiedSession(buy);
+      if(!purchased.ok)throw Error('REFERRAL_COINS_PURCHASE_FAILED');
+      expect(purchased.receipt).toMatchObject({coinsCharged:200,balanceAfter:0,itemId:15});
+      expect(await purchaseRewardWithVerifiedSession(buy)).toEqual({...purchased,replayed:true});
+      expect(await post(true)).toBe(ledger);
+      expect(await financial()).toEqual({Coins:0,Stock:0,Vouchers:1,Movements:2,Commands:1});
+      const movements=await pool.request().query(`
+        SELECT PointsDelta,PointsBefore,PointsAfter FROM dbo.TblLoyaltyPointLedger WHERE ClientID=7 ORDER BY LedgerID;`);
+      expect(movements.recordset).toEqual([{PointsDelta:150,PointsBefore:50,PointsAfter:200},{PointsDelta:-200,PointsBefore:200,PointsAfter:0}]);
+      expect((await pool.request().query('SELECT LifetimeEarnedPoints FROM dbo.TblClientLoyalty WHERE ClientID=7')).recordset[0].LifetimeEarnedPoints).toBe(200);
+    }finally{
+      for(const [k,v] of Object.entries(prior)){if(v===undefined)delete process.env[k];else process.env[k]=v;}
+    }
   });
   it.each(['pro', ''])('rejects a non-service mapping (%s) before spending, including after consent',async(proType)=>{
     const scope={tenantId:tenant,customerId:7,branchId:1,accountId:owner().accountId};
