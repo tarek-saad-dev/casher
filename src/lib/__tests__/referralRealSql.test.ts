@@ -275,6 +275,20 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    expect(await row('SELECT GrandTotal total,Dis pct FROM dbo.TblinvServHead WHERE invID=7311')).toEqual({total:140,pct:30});
    await expect(atomic(tx=>recordDisposableReferralAllocation(tx,{tenantId:tenant,programId:saved.programId,claimId:claim1,lines:[{...line,qty:2}]}))).rejects.toMatchObject({code:'ALLOCATION_PRICE_MISMATCH'});
    await expect(atomic(tx=>recordDisposableReferralAllocation(tx,{tenantId:tenant,programId:saved.programId,claimId:claim1,lines:[{...line,sPrice:1}]}))).rejects.toMatchObject({code:'REFERRAL_DISCOUNT_CONFLICT'});
+   // Invalid payment evidence must never authorize any reward allocation.
+   // Force rollback even if the buggy implementation accepts the fixture.
+   for(const mutation of [
+    "UPDATE dbo.TblinvServHead SET Payment=GrandTotal+1 WHERE invID=7311 AND invType=N'مبيعات';",
+    "INSERT dbo.TblinvServPayment(invID,invType,PayValue) VALUES(7311,N'مبيعات',0);",
+    "INSERT dbo.TblinvServPayment(invID,invType,PayValue) VALUES(7311,N'مبيعات',-1),(7311,N'مبيعات',1);",
+   ]){
+    await expect(atomic(async tx=>{
+     await new mssql.Request(tx).query(mutation);
+     await allocate(tx,claim1);
+     throw Error('UNBALANCED_REWARD_ALLOCATION_ACCEPTED');
+    })).rejects.toMatchObject({code:'ALLOCATION_PAID_CLAIM_REQUIRED'});
+   }
+   expect(await row('SELECT COUNT(*) n FROM dbo.ReferralProgramAllocation WHERE ClaimID='+claim1)).toEqual({n:0});
    expect(await atomic(tx=>allocate(tx,claim1))).toMatchObject({awardUnits:2000,replayed:false,monthKey:'2026-12'});
    expect(await atomic(tx=>allocate(tx,claim1))).toMatchObject({awardUnits:2000,replayed:true});
    expect(await challenge()).toMatchObject({qualifyingCount:1,grossAwarded:2000,next:{remainingReferrals:1,additional:2500}});
