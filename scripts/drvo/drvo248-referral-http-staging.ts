@@ -138,6 +138,8 @@ async function main(): Promise<void> {
   let smokeIds: number[] = [];
   const smokeRequestIds = new Set<string>();
   const smokeCashIds = new Set<string>();
+  const smokeLoyaltyIds = new Set<number>();
+  const smokeLoyaltyLedgerIds = new Set<number>();
   let testTenantId = '';
   let branchId = 0;
   try {
@@ -1064,6 +1066,29 @@ async function main(): Promise<void> {
             smokeCashIds.add(id);
           }
         }
+        // Capture loyalty row identities while tenant ownership is still available.
+        // No lookup based solely on an invoice number, which can be reused.
+        if(coinAwardPilot&&testTenantId){
+          const loyalty=await pool.request().input('tenant',mssql.UniqueIdentifier,testTenantId).query(`
+            SELECT w.ClientLoyaltyID FROM dbo.TblClientLoyalty w
+            JOIN dbo.TblClient c ON c.ClientID=w.ClientID
+            WHERE c.TenantId=@tenant;
+            SELECT l.LedgerID FROM dbo.TblLoyaltyPointLedger l
+            JOIN dbo.TblClient c ON c.ClientID=l.ClientID
+            WHERE c.TenantId=@tenant;`);
+          check(loyalty.recordsets.length===2,'exact synthetic loyalty cleanup scope');
+          for(const row of loyalty.recordsets[0]){
+            const id=Number(row.ClientLoyaltyID);
+            check(Number.isSafeInteger(id)&&id>0&&id<=2147483647,'valid synthetic wallet identity');
+            smokeLoyaltyIds.add(id);
+          }
+          for(const row of loyalty.recordsets[1]){
+            const id=Number(row.LedgerID);
+            check(Number.isSafeInteger(id)&&id>0,'valid synthetic loyalty movement identity');
+            smokeLoyaltyLedgerIds.add(id);
+          }
+          check(smokeLoyaltyIds.size+smokeLoyaltyLedgerIds.size<=1000,'bounded loyalty cleanup proof');
+        }
         console.log('CUT248_CLEANUP_SCOPE',JSON.stringify({marker:MARKER,branchId,invoiceIds:smokeIds,cashRowCount:smokeCashIds.size,uuidCount:smokeRequestIds.size}));
         const {purgeSmokeTenant}=await import('./smokeTenantPurge');
         await purgeSmokeTenant(pool,tenantCode);
@@ -1083,6 +1108,22 @@ async function main(): Promise<void> {
           (SELECT COUNT(*) FROM dbo.ReferralProgramCreditRestoration WHERE TenantId=@tenant) AS CreditRestorations;`);
         check(residue.recordset.length===1 && Object.values(residue.recordset[0]).every(n=>Number(n)===0),
           'dynamic pilot drafts, lifecycle, allocations, claims and vouchers cleaned');
+      }
+      if(coinAwardPilot&&testTenantId){
+        const req=pool.request().input('prefix',mssql.NVarChar(100),'REFERRAL-ALLOC-'+testTenantId.toLowerCase()+'-');
+        const wallets=[...smokeLoyaltyIds],movements=[...smokeLoyaltyLedgerIds];
+        wallets.forEach((id,i)=>req.input('wallet'+i,mssql.Int,id));
+        movements.forEach((id,i)=>req.input('movement'+i,mssql.BigInt,id));
+        const r=await req.query(`
+          SELECT
+            (SELECT COUNT(*) FROM dbo.TblClientLoyalty
+              WHERE ${wallets.length?'ClientLoyaltyID IN ('+wallets.map((_,i)=>'@wallet'+i).join(',')+')':'1=0'}) AS Wallets,
+            (SELECT COUNT(*) FROM dbo.TblLoyaltyPointLedger
+              WHERE LEFT(IdempotencyKey,LEN(@prefix))=@prefix
+              ${wallets.length?'OR ClientLoyaltyID IN ('+wallets.map((_,i)=>'@wallet'+i).join(',')+')':''}
+              ${movements.length?'OR LedgerID IN ('+movements.map((_,i)=>'@movement'+i).join(',')+')':''}) AS Movements;`);
+        check(r.recordset.length===1&&Object.values(r.recordset[0]).every(n=>Number(n)===0),
+          'exact synthetic coin wallet and ledger cleanup proved');
       }
       // A global invID-only lookup is not a stable cleanup identity: the
       // synthetic tenant's request tombstones were just purged and another
