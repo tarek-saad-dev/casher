@@ -25,13 +25,13 @@ export async function purgeSmokeTenant(pool: sql.ConnectionPool, tenantCode: str
         Number(g?.xs) !== 1 || Number(g?.tc) !== 1) {
       throw new Error('Refusing smoke purge outside dedicated staging SQL');
     }
-    // FK violations must remain recoverable inside this transaction; every
-    // other error fails closed. Restore the session setting before releasing.
+    // Do not mutate pooled session settings. Fail before any DELETE if FK
+    // errors could abort the transaction instead of allowing ordered retries.
     const option = await tx.request().query('SELECT CASE WHEN (@@OPTIONS & 16384) = 16384 THEN 1 ELSE 0 END AS enabled;');
-    const restoreXactAbort = Number(option.recordset[0]?.enabled) === 1;
-    await tx.request().query('SET XACT_ABORT OFF;');
+    if (option.recordset.length !== 1 || Number(option.recordset[0]?.enabled) !== 0) {
+      throw new Error('Smoke purge requires XACT_ABORT OFF');
+    }
     const result = await purgeWithinTransaction(tx, tenantCode);
-    if (restoreXactAbort) await tx.request().query('SET XACT_ABORT ON;');
     await tx.commit();
     return result;
   } catch (error) {
