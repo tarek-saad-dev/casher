@@ -5,7 +5,7 @@ import {listTenantReferralRewardWallet} from '@/lib/referrals/referralRewardWall
 import {parseSqlClientId} from '@/lib/referrals/referralPreviewPolicy';
 import {getPool,sql} from '@/lib/db';
 import {readOwnedUnifiedRewards} from '@/lib/referrals/programUnifiedRewardsRead';
-import {stagingVoucherPilotScopeEnabled} from '@/lib/referrals/programStagingVoucherPilotPolicy';
+import {stagingVoucherPilotScopeEnabled,stagingCreditSpendPilotEnabled} from '@/lib/referrals/programStagingVoucherPilotPolicy';
 import {disposableDynamicCheckoutEnabled,disposableDynamicCreditEnabled,assertDisposableDynamicCheckoutTransaction,enrollStagingVoucherPilotTransaction} from '@/lib/referrals/programWriterRollbackGuard';
 import {dynamicPosPreviewEnabled} from '@/lib/referrals/dynamicPosPreviewService';
 import {DraftError} from '@/lib/referrals/programDraftContract';
@@ -31,7 +31,8 @@ export async function GET(req:NextRequest){
     else if(!readOnly)await assertDisposableDynamicCheckoutTransaction(tx);
     const wallet=await readOwnedUnifiedRewards(tx,{tenantId:auth.tenantId,clientId});
     await tx.commit();
-    return reply({ok:true,previewOnly:true,clientId,...(pilot?{stagingVoucherPilot:true}:{disposableCheckout:!readOnly}),creditCheckoutAvailable:!pilot&&!readOnly&&disposableDynamicCreditEnabled(),
+    const creditPilot=pilot&&stagingCreditSpendPilotEnabled(scope);
+    return reply({ok:true,previewOnly:true,clientId,...(pilot?{stagingVoucherPilot:true,...(creditPilot?{stagingCreditSpendPilot:true}:{})}:{disposableCheckout:!readOnly}),creditCheckoutAvailable:!readOnly&&(pilot?creditPilot:disposableDynamicCreditEnabled()),
       ...wallet,vouchers:wallet.vouchers.map(v=>({...v,redemptionEnabled:!readOnly&&(!pilot||v.source==='PROGRAM')}))});
    }catch(e){await tx.rollback().catch(()=>null);throw e;}
   }catch(e){return reply({ok:false,code:e instanceof DraftError?e.code:'REFERRAL_WALLET_FAILED'},e instanceof DraftError?e.status:503);}
