@@ -3,7 +3,8 @@ import type {Transaction} from 'mssql';
 import {sql} from '@/lib/db';
 import {DraftError} from './programDraftContract';
 import {assertDisposableReferralTransaction} from './programAllocationFixtureGuard';
-import {assertRollbackReferralWriterTransaction,disposableDynamicCoinsEnabled} from './programWriterRollbackGuard';
+import {stagingAwardUnitAllowed} from './programStagingVoucherPilotPolicy';
+import {assertRollbackReferralWriterTransaction,disposableDynamicCoinsEnabled,isStagingVoucherPilotTransaction} from './programWriterRollbackGuard';
 import {parseProgramId} from './programLifecycle';
 const reject=(code:string):never=>{throw new DraftError(code,409);};
 const validId=(x:number)=>Number.isSafeInteger(x)&&x>0;
@@ -13,7 +14,7 @@ const minor=(x:unknown):number=>{
  if(!Number.isFinite(n)||n<0||!Number.isSafeInteger(v)||v/100!==n||v>9999999999)reject('COIN_BALANCE_INVALID');
  return v;
 };
-type CoinPosting={tenantId:string;claimId:number;replay:boolean};
+type CoinPosting={tenantId:string;claimId:number;replay:boolean;branchId?:number};
 /** Isolated CI and explicitly enrolled staging transactions only.
  * Production loyalty procedures, tier policy and concurrent spend writers
  * require verification before activation. The caller owns the transaction. */
@@ -22,7 +23,8 @@ export async function postDisposableReferralCoins(tx:Transaction,input:CoinPosti
  return postReferralCoins(tx,input);
 }
 export async function postRollbackReferralCoins(tx:Transaction,input:CoinPosting){
- await assertRollbackReferralWriterTransaction(tx,disposableDynamicCoinsEnabled());
+ const admitted=isStagingVoucherPilotTransaction(tx)?stagingAwardUnitAllowed('COINS',input):disposableDynamicCoinsEnabled();
+ await assertRollbackReferralWriterTransaction(tx,admitted,false,false,input);
  return postReferralCoins(tx,input);
 }
 async function postReferralCoins(tx:Transaction,input:CoinPosting){
