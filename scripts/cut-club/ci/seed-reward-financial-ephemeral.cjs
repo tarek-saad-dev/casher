@@ -51,6 +51,16 @@ async function run(){
       CREATE TABLE dbo.TblClientLoyalty(
         ClientLoyaltyID INT NOT NULL PRIMARY KEY,ClientID INT NOT NULL,PointsBalance DECIMAL(18,2) NOT NULL,
         TierID INT NOT NULL,IsActive BIT NOT NULL,UpdatedAt DATETIME NOT NULL DEFAULT GETDATE());
+      -- Minimal referral allocation evidence for the existing coin posting
+      -- adapter. Only this ephemeral database, not a production migration.
+      ALTER TABLE dbo.TblClientLoyalty ADD LifetimeEarnedPoints DECIMAL(18,2) NOT NULL DEFAULT(0);
+      CREATE TABLE dbo.ReferralProgramAllocation(
+        TenantId UNIQUEIDENTIFIER NOT NULL,ClaimID BIGINT NOT NULL,
+        ReferrerClientID INT NOT NULL,AwardUnits BIGINT NOT NULL,InvoiceID INT NOT NULL,RewardUnit NVARCHAR(24) NOT NULL,
+        PRIMARY KEY(TenantId,ClaimID));
+      CREATE TABLE dbo.TblReferralVisitClaim(
+        TenantId UNIQUEIDENTIFIER NOT NULL,ClaimID BIGINT NOT NULL,ReferrerClientID INT NOT NULL,Status NVARCHAR(24) NOT NULL,
+        PRIMARY KEY(TenantId,ClaimID));
       CREATE TABLE dbo.TblLoyaltyStoreItem(
         ItemID INT NOT NULL PRIMARY KEY,SalonID INT NULL,ServiceID INT NULL,ItemType NVARCHAR(50) NOT NULL,
         PriceCoins DECIMAL(18,2) NOT NULL,MinTierID INT NULL,IsActive BIT NOT NULL,
@@ -66,6 +76,8 @@ async function run(){
         MovementType NVARCHAR(40) NOT NULL,PointsDelta DECIMAL(18,2) NOT NULL,
         PointsBefore DECIMAL(18,2) NOT NULL,PointsAfter DECIMAL(18,2) NOT NULL,
         IdempotencyKey NVARCHAR(100) NOT NULL,CreatedAt DATETIME NOT NULL);
+      ALTER TABLE dbo.TblLoyaltyPointLedger ADD SourceInvID INT NULL,SourceInvType NVARCHAR(20) NULL,Notes NVARCHAR(500) NULL;
+      CREATE UNIQUE INDEX UX_RewardFixturePointKey ON dbo.TblLoyaltyPointLedger(IdempotencyKey);
       INSERT dbo.Tenant VALUES('413d433e-f36b-1410-8820-009ec495c7e1','CASHER_BOOT','active');
       INSERT dbo.TblClient(ClientID,TenantId) VALUES(7,'413d433e-f36b-1410-8820-009ec495c7e1');
       INSERT dbo.CutClubMemberAccount VALUES('11111111-1111-4111-8111-111111111111','413d433e-f36b-1410-8820-009ec495c7e1',7,'201000000000','ACTIVE','ENABLED');
