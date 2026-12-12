@@ -3,12 +3,12 @@ import type {Transaction} from 'mssql';
 import {sql} from '@/lib/db';
 import {ReferralCheckoutError} from './referralCheckoutPolicy';
 import {assertDisposableReferralTransaction} from './programAllocationFixtureGuard';
-import {stagingVoucherPilotScopeEnabled,type ReferralPilotScope} from './programStagingVoucherPilotPolicy';
+import {stagingVoucherPilotScopeEnabled,stagingCreditSpendPilotEnabled,type ReferralPilotScope} from './programStagingVoucherPilotPolicy';
 const allowed=new WeakSet<Transaction>();
 const disposableAwards=new WeakSet<Transaction>();
 const disposableVoucherSpends=new WeakSet<Transaction>();
 const disposableCreditSpends=new WeakSet<Transaction>();
-const stagingVoucherPilot=new WeakMap<Transaction,{tenantId:string;branchId:number;operation:'award'|'spend'}>();
+const stagingVoucherPilot=new WeakMap<Transaction,{tenantId:string;branchId:number;operation:'award'|'spend'|'credit'}>();
 const denied=()=>new ReferralCheckoutError('REFERRALS_DISABLED','العرض الديناميكي للمعاينة فقط',503);
 async function checkIdentity(tx:Transaction){
  const e=process.env;
@@ -76,8 +76,9 @@ async function assertStagingVoucherPilot(tx:Transaction,scope:ReferralPilotScope
  const row=own.recordset[0];
  if(own.recordset.length!==1||!/^DRVO_[A-F0-9]{10}$/.test(String(row?.Code))||!/^CUT248-HTTP-[A-F0-9]{12}$/.test(String(row?.Name)))throw denied();
 }
-export async function enrollStagingVoucherPilotTransaction(tx:Transaction,scope:ReferralPilotScope,operation:'award'|'spend'){
- if(stagingVoucherPilot.has(tx)||!['award','spend'].includes(operation))throw denied();
+export async function enrollStagingVoucherPilotTransaction(tx:Transaction,scope:ReferralPilotScope,operation:'award'|'spend'|'credit'){
+ if(stagingVoucherPilot.has(tx)||!['award','spend','credit'].includes(operation)||
+    (operation==='credit'&&!stagingCreditSpendPilotEnabled(scope)))throw denied();
  await assertStagingVoucherPilot(tx,scope);
  stagingVoucherPilot.set(tx,{tenantId:scope.tenantId!.toLowerCase(),branchId:scope.branchId!,operation});
 }
@@ -86,7 +87,8 @@ export async function assertRollbackReferralWriterTransaction(tx:Transaction,all
  const pilot=stagingVoucherPilot.get(tx);
  if(pilot){
   if(!scope||scope.tenantId?.toLowerCase()!==pilot.tenantId||scope.branchId!==pilot.branchId||
-    allowDisposableCreditSpend||(pilot.operation==='award'?(!allowDisposableVoucherAward||allowDisposableVoucherSpend):(!allowDisposableVoucherSpend||allowDisposableVoucherAward)))throw denied();
+    (pilot.operation==='credit'?(!allowDisposableCreditSpend||allowDisposableVoucherAward||allowDisposableVoucherSpend||!stagingCreditSpendPilotEnabled(scope)):
+      allowDisposableCreditSpend||(pilot.operation==='award'?(!allowDisposableVoucherAward||allowDisposableVoucherSpend):(!allowDisposableVoucherSpend||allowDisposableVoucherAward))))throw denied();
   await assertStagingVoucherPilot(tx,scope);return;
  }
  if(allowDisposableCreditSpend&&disposableCreditSpends.has(tx)){
