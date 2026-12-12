@@ -4,7 +4,7 @@ import {InvoiceAllocatorBusyError} from '@/lib/sales/sqlDeadlockRetry';
 import { STAGING_VOUCHER_INVOICE_FLAG, requireCutClubZeroPayment, cutClubReservedPaymentMethod } from "@/lib/cut-club/stagingInvoiceClaim";
 import { ReferralCheckoutError, parseReferralCheckoutRequest, parseReferralRewardVoucherId, priceFirstVisitReferral, priceReferralRewardVoucher } from '@/lib/referrals/referralCheckoutPolicy';
 import {hasUnsupportedDynamicQuote} from '@/lib/referrals/dynamicPosPreviewContract';
-import {stagingVoucherPilotScopeEnabled} from '@/lib/referrals/programStagingVoucherPilotPolicy';
+import {stagingVoucherPilotScopeEnabled,stagingCreditSpendPilotEnabled} from '@/lib/referrals/programStagingVoucherPilotPolicy';
 import {disposableDynamicCheckoutEnabled,disposableDynamicCreditEnabled} from '@/lib/referrals/programWriterRollbackGuard';
 import {readDisposableDynamicCheckoutPricing} from '@/lib/referrals/programWriterRollbackTransaction';
 import {readDisposableProgramVoucherPricing} from '@/lib/referrals/programVoucherFixtureRedemption';
@@ -61,7 +61,7 @@ export async function POST(req: NextRequest) {
     const dynamicQuote=(body as CreateSalePayload&{dynamicReferralQuote?:unknown}).dynamicReferralQuote;
     const stagingVoucherPilot=dynamic&&stagingVoucherPilotScopeEnabled({tenantId:String(sessionUser.TenantId),branchId:sessionUser.ActiveBranchID});
     if(dynamic&&!stagingVoucherPilot&&!disposableDynamicCheckoutEnabled())return NextResponse.json({error:'العرض الديناميكي للمعاينة فقط',code:'DYNAMIC_CHECKOUT_NOT_READY'},{status:503});
-    if(dynamic&&((body.referralCode!=null&&body.referralVoucherId!=null)||((stagingVoucherPilot||!disposableDynamicCreditEnabled())&&body.referralCode==null&&body.referralVoucherId==null)||Number(body.dis??0)!==0||Number(body.disVal??0)!==0||
+    if(dynamic&&((body.referralCode!=null&&body.referralVoucherId!=null)||((stagingVoucherPilot?!stagingCreditSpendPilotEnabled({tenantId:String(sessionUser.TenantId),branchId:sessionUser.ActiveBranchID}):!disposableDynamicCreditEnabled())&&body.referralCode==null&&body.referralVoucherId==null)||Number(body.dis??0)!==0||Number(body.disVal??0)!==0||
       (body as CreateSalePayload&{decemberExam?:unknown}).decemberExam!==undefined||
       (body as CreateSalePayload&{cutClubVoucherCode?:unknown}).cutClubVoucherCode!=null||
       String(body.notes2??'').includes('[groomPackage]')))
