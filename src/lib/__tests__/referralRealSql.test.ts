@@ -198,6 +198,19 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
   expect(await listTenantReferralRewardWallet({tenantId:tenant,clientId:201})).toHaveLength(0);
   await expect(atomic(tx=>assertReferralInvoiceNotMutated(tx,tenant,source))).rejects.toMatchObject({status:409});
   await expect(atomic(tx=>assertReferralInvoiceNotMutated(tx,tenant,used))).rejects.toMatchObject({status:409});
+  // A ledger pointer alone must never authorize a refund after its original
+  // customer identity is changed. Roll back every deliberately corrupt fixture
+  // even if the service incorrectly accepts the refund.
+  for(const [invoiceId,wrongClient] of [[source,201],[used,202]]){
+   await expect(atomic(async tx=>{
+    await new mssql.Request(tx).input('id',mssql.Int,invoiceId).input('client',mssql.Int,wrongClient)
+      .query("UPDATE dbo.TblinvServHead SET ClientID=@client WHERE invID=@id AND invType=N'مبيعات';");
+    await reverseReferralInvoiceOnFullRefund(tx,{tenantId:tenant,invoiceId});
+    throw Error('MISMATCHED_REFUND_OWNER_ACCEPTED');
+   })).rejects.toMatchObject({code:'REFERRAL_NOT_ELIGIBLE',status:404});
+  }
+  expect(await row("SELECT Status FROM dbo.TblReferralVisitClaim WHERE ReferredClientID=202")).toEqual({Status:'APPLIED'});
+  expect(await row("SELECT Status FROM dbo.TblReferralDiscountVoucher WHERE VoucherID="+voucher)).toEqual({Status:'USED'});
   await expect(refund(source,true)).rejects.toThrow('REFUND_ROLLBACK');
   expect(await row("SELECT Status FROM dbo.TblReferralVisitClaim WHERE ReferredClientID=202")).toEqual({Status:'APPLIED'});
   expect(await refund(source)).toMatchObject({rewardPreserved:true});
