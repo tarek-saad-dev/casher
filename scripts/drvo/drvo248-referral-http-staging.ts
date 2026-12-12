@@ -775,11 +775,60 @@ async function main(): Promise<void> {
             programId:creditDraft.programId,expectedRevision:1,programVersion:1,action:'PAUSE',
           })),201,'credit campaign paused before coin pilot');
           check(coinPaused.phase==='PAUSED','credit campaign inactive');
-          // Require the real existing loyalty wallet. Do not create an alternative
-          // wallet or silently grant a fixture balance in shared staging.
+          // Use the existing loyalty schema, as in the rollback SQL fixture.
+          // The synthetic owner may not yet have a wallet; initialize at zero
+          // only after proving this exact run's identity and exclusive ownership.
+          // No points are granted by fixture setup.
+          const walletSetup=new mssql.Transaction(pool);
+          await walletSetup.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);
+          try {
+            const seed=await walletSetup.request()
+              .input('tenant',mssql.UniqueIdentifier,testTenantId)
+              .input('owner',mssql.Int,referrer)
+              .input('branch',mssql.Int,branchId)
+              .input('marker',mssql.NVarChar(100),MARKER)
+              .input('code',mssql.NVarChar(64),tenantCode)
+              .query(`
+              IF DB_NAME()<>N'last132_agent' OR SUSER_SNAME()<>N'drvo_agent'
+                OR XACT_STATE()<>1 OR @@TRANCOUNT<>1
+                THROW 51000,'Unexpected coin fixture SQL identity',1;
+              IF NOT EXISTS(SELECT 1 FROM dbo.Tenant WITH(UPDLOCK,HOLDLOCK)
+                WHERE TenantId=@tenant AND Code=@code AND Name=@marker
+                AND Code<>N'CASHER_BOOT')
+                THROW 51000,'Unexpected coin fixture tenant',1;
+              IF NOT EXISTS(SELECT 1 FROM dbo.Location WITH(HOLDLOCK)
+                WHERE TenantId=@tenant AND LegacyBranchId=@branch AND Status=N'active')
+                OR EXISTS(SELECT 1 FROM dbo.Location WITH(HOLDLOCK)
+                WHERE TenantId<>@tenant AND LegacyBranchId=@branch)
+                THROW 51000,'Unexpected coin fixture branch',1;
+              IF NOT EXISTS(SELECT 1 FROM dbo.TblClient WITH(UPDLOCK,HOLDLOCK)
+                WHERE TenantId=@tenant AND ClientID=@owner
+                  AND Name=@marker+N'-REFERRER' AND Notes=N'CUT248-HTTP-SYNTHETIC')
+                THROW 51000,'Unexpected coin fixture owner',1;
+              IF NOT EXISTS(SELECT 1 FROM dbo.TblClientLoyalty WITH(UPDLOCK,HOLDLOCK)
+                WHERE ClientID=@owner)
+              BEGIN
+                DECLARE @tier INT=(SELECT TOP(1) TierID FROM dbo.TblLoyaltyTier
+                  WHERE IsActive=1 ORDER BY MinLifetimePoints,TierID);
+                IF @tier IS NULL THROW 51000,'No active loyalty tier for staging fixture',1;
+                INSERT dbo.TblClientLoyalty(ClientID,TierID,PointsBalance,LifetimeEarnedPoints,IsActive)
+                  VALUES(@owner,@tier,0,0,1);
+              END;
+              SELECT ClientLoyaltyID FROM dbo.TblClientLoyalty WITH(HOLDLOCK)
+                WHERE ClientID=@owner AND IsActive=1;`);
+            const walletId=Number(seed.recordset[0]?.ClientLoyaltyID);
+            check(seed.recordset.length===1&&Number.isSafeInteger(walletId)&&walletId>0&&walletId<=2147483647,
+              'exactly one existing-schema synthetic wallet available');
+            smokeLoyaltyIds.add(walletId);
+            await walletSetup.commit();
+          } catch(error) {
+            try { await walletSetup.rollback(); }
+            catch(rollbackError) { throw new AggregateError([error,rollbackError],'Synthetic wallet setup rollback not confirmed'); }
+            throw error;
+          }
           const beforeCoins=await requireStatus(await http(walletUrl,{headers:{cookie}}),200,'wallet before coins');
           const baseline=parseUnifiedPosWallet(beforeCoins,referrer,false,true);
-          check(baseline.coins!==null,'synthetic referrer has initialized loyalty wallet');
+          check(baseline&&baseline.coins!==null,'synthetic referrer has initialized loyalty wallet');
           const coinSaved=await requireStatus(await http(admin,sameOrigin({
             programId:null,expectedVersion:0,name:MARKER+'-COINS',
             rules:{priority:100,startsAtUtc:null,endsAtUtc:new Date(Date.now()+3600000).toISOString(),
@@ -820,7 +869,7 @@ async function main(): Promise<void> {
             'one immutable coin allocation and one exact loyalty ledger movement');
           const afterCoins=await requireStatus(await http(walletUrl,{headers:{cookie}}),200,'wallet after coin award');
           const current=parseUnifiedPosWallet(afterCoins,referrer,false,true);
-          check(current.coins!==null&&Math.round(current.coins*100)===Math.round(baseline.coins*100)+2000&&
+          check(current&&current.coins!==null&&Math.round(current.coins*100)===Math.round(baseline.coins*100)+2000&&
             current.promoCreditMinor===baseline.promoCreditMinor&&current.vouchers.length===baseline.vouchers.length,
             'coin award only affects existing coin balance, never credit or voucher');
           console.log('CUT248_DYNAMIC_COIN_AWARD_HTTP_STAGING_PASS');
