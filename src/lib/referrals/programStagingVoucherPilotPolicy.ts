@@ -24,3 +24,8 @@ export function stagingAwardUnitAllowed(unit:string,scope:ReferralPilotScope,e:N
  return stagingVoucherPilotScopeEnabled(scope,e,now)&&
   (unit==='VOUCHER_BPS'||(unit==='CREDIT_MINOR'&&e.REFERRAL_STAGING_CREDIT_AWARD_PILOT==='1'));
 }
+
+/** Credit spending/restoration requires separate explicit admission. */
+export function stagingCreditSpendPilotEnabled(scope:ReferralPilotScope,e:NodeJS.ProcessEnv=process.env,now=Date.now()){
+ return stagingAwardUnitAllowed('CREDIT_MINOR',scope,e,now)&&e.REFERRAL_STAGING_CREDIT_SPEND_PILOT==='1';
+}
