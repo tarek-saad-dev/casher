@@ -46,11 +46,18 @@ export function parseDisposableDynamicCheckoutResponse(raw:unknown):DynamicRefer
 export function parseStagingVoucherPilotResponse(raw:unknown):DynamicReferralFinancialQuote|null{
  return parseAdmittedDynamicQuote(raw,'staging');
 }
-function parseAdmittedDynamicQuote(raw:unknown,mode:'disposable'|'staging'):DynamicReferralFinancialQuote|null{
+/** Explicit acceptance decoder for synthetic credit award tests only. */
+export function parseStagingCreditAwardPilotResponse(raw:unknown):DynamicReferralFinancialQuote|null{
+ return parseAdmittedDynamicQuote(raw,'staging-credit');
+}
+function parseAdmittedDynamicQuote(raw:unknown,mode:'disposable'|'staging'|'staging-credit'):DynamicReferralFinancialQuote|null{
  if(!raw||typeof raw!=='object'||Array.isArray(raw))return null;
  const r=raw as Record<string,unknown>,q=r.quote as Record<string,unknown>|null;
- const admitted=mode==='disposable'?r.disposableCheckout===true&&!Object.prototype.hasOwnProperty.call(r,'stagingVoucherPilot'):
-  r.stagingVoucherPilot===true&&!Object.prototype.hasOwnProperty.call(r,'disposableCheckout')&&r.previewOnly===true&&r.financiallyEnabled===false&&q?.unit==='VOUCHER_BPS';
+ const has=(key:string)=>Object.prototype.hasOwnProperty.call(r,key);
+ const admitted=mode==='disposable'?r.disposableCheckout===true&&!has('stagingVoucherPilot')&&!has('stagingCreditAwardPilot'):
+  !has('disposableCheckout')&&r.previewOnly===true&&r.financiallyEnabled===false&&
+  (mode==='staging'?r.stagingVoucherPilot===true&&!has('stagingCreditAwardPilot')&&q?.unit==='VOUCHER_BPS':
+    r.stagingCreditAwardPilot===true&&!has('stagingVoucherPilot')&&q?.unit==='CREDIT_MINOR');
  if(r.ok!==true||r.kind!=='MATCH'||r.checkoutAvailable!==true||!admitted||!q||
     typeof q!=='object'||Array.isArray(q)||Object.keys(q).length!==financialQuoteKeys.length||
     !financialQuoteKeys.every(k=>Object.prototype.hasOwnProperty.call(q,k)))return null;
@@ -73,7 +80,7 @@ export function parseDynamicReferralReadPreview(raw:unknown):DynamicReferralRead
  const r=raw as Record<string,unknown>;
  if(r.ok!==true||r.kind!=='MATCH'||r.previewOnly!==true||r.financiallyEnabled!==false||
     r.checkoutAvailable!==false||Object.prototype.hasOwnProperty.call(r,'quote')||
-    Object.prototype.hasOwnProperty.call(r,'disposableCheckout')||Object.prototype.hasOwnProperty.call(r,'stagingVoucherPilot'))return null;
+    Object.prototype.hasOwnProperty.call(r,'disposableCheckout')||Object.prototype.hasOwnProperty.call(r,'stagingVoucherPilot')||Object.prototype.hasOwnProperty.call(r,'stagingCreditAwardPilot'))return null;
  const bounded=(v:unknown,min:number,max:number):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=min&&v<=max;
  if(!bounded(r.friendDiscountBps,0,9999)||!bounded(r.subtotalMinor,1,Number.MAX_SAFE_INTEGER)||
     !bounded(r.discountMinor,0,Number.MAX_SAFE_INTEGER)||!bounded(r.payableMinor,1,Number.MAX_SAFE_INTEGER)||
