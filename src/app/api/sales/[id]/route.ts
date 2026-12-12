@@ -376,7 +376,7 @@ export async function DELETE(
       },
       execute: async (transaction) => {
         await guardDecemberInvoiceMutation(transaction, invID, 'delete');
-        await reverseReferralInvoiceOnFullRefund(transaction, { tenantId: String(session.TenantId), invoiceId: invID, actorUserId: session.UserID });
+        await reverseReferralInvoiceOnFullRefund(transaction, { tenantId: String(session.TenantId), invoiceId: invID, actorUserId: session.UserID, branchId:loaded.ownership.branchId });
         await reverseStagingClaimBeforeSaleDeletion(transaction, {
           trustedTenantId:session.TenantId,
           trustedBranchId:loaded.ownership.branchId,
