@@ -25,6 +25,11 @@ on:
         type: boolean
         required: false
         default: false
+      coin_award_pilot:
+        description: 'Verify synthetic referral coin award in existing loyalty wallet (requires voucher and credit award pilots)'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -234,7 +239,11 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && github.ref_name == 'qa/cut-club-unified-isolated-20261210' && inputs.credit_spend_pilot == true
         run: test '${{ inputs.credit_award_pilot }}' = 'true' && test '${{ inputs.voucher_pilot }}' = 'true'
 
-      - name: Dynamic voucher and optional credit lifecycle (synthetic shared staging tenant only)
+      - name: Validate coin-award pilot selection
+        if: github.event_name == 'workflow_dispatch' && github.ref_name == 'qa/cut-club-unified-isolated-20261210' && inputs.coin_award_pilot == true
+        run: test '${{ inputs.credit_award_pilot }}' = 'true' && test '${{ inputs.voucher_pilot }}' = 'true'
+
+      - name: Dynamic voucher, credit and coin award lifecycle (synthetic shared staging tenant only)
         if: github.event_name == 'workflow_dispatch' && github.ref_name == 'qa/cut-club-unified-isolated-20261210' && inputs.voucher_pilot == true
         timeout-minutes: 18
         env:
@@ -242,6 +251,7 @@ jobs:
           DRVO_DYNAMIC_VOUCHER_HTTP_TEST: '1'
           DRVO_DYNAMIC_CREDIT_AWARD_HTTP_TEST: ${{ inputs.credit_award_pilot && '1' || '0' }}
           DRVO_DYNAMIC_CREDIT_SPEND_HTTP_TEST: ${{ inputs.credit_spend_pilot && '1' || '0' }}
+          DRVO_DYNAMIC_COIN_AWARD_HTTP_TEST: ${{ inputs.coin_award_pilot && '1' || '0' }}
         run: npx tsx scripts/drvo/drvo248-referral-http-staging.ts
 
       - name: Verify CUT tenant mixed-payment configuration (staging read-only)
@@ -316,6 +326,9 @@ jobs:
           fi
           if [[ '${{ inputs.credit_spend_pilot }}' == 'true' ]]; then
             echo 'Synthetic credit redemption and audited restoration PASS.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [[ '${{ inputs.coin_award_pilot }}' == 'true' ]]; then
+            echo 'Synthetic coin award to existing loyalty wallet PASS; coin redemption and source refund remain separate gates.' >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Close tunnel and remove staging SSH key
