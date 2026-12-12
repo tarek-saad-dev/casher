@@ -22,7 +22,8 @@ export function stagingVoucherPilotScopeEnabled(scope:ReferralPilotScope,e:NodeJ
  * or source-invoice refund permission is granted by this flag. */
 export function stagingAwardUnitAllowed(unit:string,scope:ReferralPilotScope,e:NodeJS.ProcessEnv=process.env,now=Date.now()){
  return stagingVoucherPilotScopeEnabled(scope,e,now)&&
-  (unit==='VOUCHER_BPS'||(unit==='CREDIT_MINOR'&&e.REFERRAL_STAGING_CREDIT_AWARD_PILOT==='1'));
+  (unit==='VOUCHER_BPS'||(unit==='CREDIT_MINOR'&&e.REFERRAL_STAGING_CREDIT_AWARD_PILOT==='1')||
+    (unit==='COINS'&&e.REFERRAL_STAGING_COIN_AWARD_PILOT==='1'));
 }
 
 /** Credit spending/restoration requires separate explicit admission. */
