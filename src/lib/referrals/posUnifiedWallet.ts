@@ -6,10 +6,12 @@ const bounded=(v:unknown,min:number,max:number):v is number=>typeof v==='number'
 export function parseUnifiedPosWallet(raw:unknown,clientId:number,readOnly=false,stagingPilot=false):UnifiedPosWallet{
  if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('INVALID_WALLET');
  const w=raw as Record<string,unknown>;
+ const creditPilot=stagingPilot&&w.stagingCreditSpendPilot===true;
+ if(Object.prototype.hasOwnProperty.call(w,'stagingCreditSpendPilot')&&!creditPilot)throw Error('INVALID_WALLET');
  const admitted=stagingPilot?!readOnly&&w.stagingVoucherPilot===true&&!Object.prototype.hasOwnProperty.call(w,'disposableCheckout'):
   w.disposableCheckout===!readOnly&&!Object.prototype.hasOwnProperty.call(w,'stagingVoucherPilot');
  if(w.ok!==true||w.previewOnly!==true||!admitted||w.financiallyEnabled!==false||w.clientId!==clientId||
-  typeof w.creditCheckoutAvailable!=='boolean'||((readOnly||stagingPilot)&&w.creditCheckoutAvailable!==false)||!bounded(w.promoCreditMinor,0,Number.MAX_SAFE_INTEGER)||
+  typeof w.creditCheckoutAvailable!=='boolean'||(readOnly&&w.creditCheckoutAvailable!==false)||(stagingPilot&&w.creditCheckoutAvailable!==creditPilot)||!bounded(w.promoCreditMinor,0,Number.MAX_SAFE_INTEGER)||
   !bounded(w.creditEarnedMinor,0,Number.MAX_SAFE_INTEGER)||!bounded(w.creditSpentMinor,0,Number.MAX_SAFE_INTEGER)||
   w.creditEarnedMinor-w.creditSpentMinor!==w.promoCreditMinor||
   !(w.coins===null||(typeof w.coins==='number'&&bounded(Math.round(w.coins*100),0,9999999999)&&Math.round(w.coins*100)/100===w.coins))||
