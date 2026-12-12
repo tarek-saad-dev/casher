@@ -17,3 +17,10 @@ export function stagingVoucherPilotScopeEnabled(scope:ReferralPilotScope,e:NodeJ
  e.REFERRAL_PROGRAM_DRAFTS_ENABLED==='true'&&e.REFERRAL_PROGRAM_LIFECYCLE_ENABLED==='true'&&e.REFERRAL_DYNAMIC_POS_PREVIEW_ENABLED==='true'&&
  e.POS_REFERRAL_CHECKOUT_ENABLED==='true'&&e.POS_REFERRAL_REDEEM_ENABLED==='true'&&e.POS_REFERRAL_REVERSAL_ENABLED==='true'&&e.POS_SALE_IDEMPOTENCY_ENABLED==='true';
 }
+
+/** Separate, default-off admission for credit awards only. No credit spending
+ * or source-invoice refund permission is granted by this flag. */
+export function stagingAwardUnitAllowed(unit:string,scope:ReferralPilotScope,e:NodeJS.ProcessEnv=process.env,now=Date.now()){
+ return stagingVoucherPilotScopeEnabled(scope,e,now)&&
+  (unit==='VOUCHER_BPS'||(unit==='CREDIT_MINOR'&&e.REFERRAL_STAGING_CREDIT_AWARD_PILOT==='1'));
+}
