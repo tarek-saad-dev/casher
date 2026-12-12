@@ -101,15 +101,20 @@ async function recordAllocation(tx:Transaction,input:AllocationInput,rollbackWri
     CONVERT(BIGINT,h.DisVal*100) AS DiscountMinor,CONVERT(BIGINT,h.GrandTotal*100) AS PaidMinor
   FROM dbo.TblReferralVisitClaim c WITH(UPDLOCK,HOLDLOCK)
   JOIN dbo.TblReferralCustomerCode code ON code.TenantId=c.TenantId AND code.ReferralCodeID=c.ReferralCodeID AND code.ReferrerClientID=c.ReferrerClientID
-  JOIN dbo.TblinvServHead h ON h.invID=c.FirstPaidInvID AND h.invType=c.FirstPaidInvType AND h.ClientID=c.ReferredClientID
-  JOIN dbo.Location l ON l.TenantId=c.TenantId AND l.LegacyBranchId=h.BranchID AND l.Status=N'active'
+  JOIN dbo.TblinvServHead h WITH(HOLDLOCK) ON h.invID=c.FirstPaidInvID AND h.invType=c.FirstPaidInvType AND h.ClientID=c.ReferredClientID
+  JOIN dbo.Location l WITH(HOLDLOCK) ON l.TenantId=c.TenantId AND l.LegacyBranchId=h.BranchID AND l.Status=N'active'
   WHERE c.TenantId=@tenant AND c.ClaimID=@claim AND c.Status=N'APPLIED' AND c.AppliedAtUtc IS NOT NULL
-   AND code.ActivatedAtUtc IS NOT NULL AND h.invType=N'مبيعات' AND h.GrandTotal>0 AND h.Payment>=h.GrandTotal
+   AND code.ActivatedAtUtc IS NOT NULL AND h.invType=N'مبيعات' AND h.GrandTotal>0 AND h.Payment=h.GrandTotal
    AND ISNULL(h.PayDue,0)<=0 AND ISNULL(h.isActive,N'no')=N'no'
-   AND (SELECT COALESCE(SUM(p.PayValue),0) FROM dbo.TblinvServPayment p WHERE p.invID=h.invID AND p.invType=h.invType)=h.GrandTotal
+   AND NOT EXISTS(SELECT 1 FROM dbo.Location other WITH(HOLDLOCK)
+     WHERE other.LegacyBranchId=h.BranchID AND other.TenantId<>@tenant)
+   AND NOT EXISTS(SELECT 1 FROM dbo.TblinvServPayment invalidPayment WITH(HOLDLOCK)
+     WHERE invalidPayment.invID=h.invID AND invalidPayment.invType=h.invType
+       AND (invalidPayment.PayValue IS NULL OR invalidPayment.PayValue<=0))
+   AND (SELECT COALESCE(SUM(p.PayValue),0) FROM dbo.TblinvServPayment p WITH(HOLDLOCK) WHERE p.invID=h.invID AND p.invType=h.invType)=h.GrandTotal
    AND NOT EXISTS(SELECT 1 FROM dbo.TblReferralDiscountVoucher legacy WITH(HOLDLOCK) WHERE legacy.TenantId=c.TenantId AND legacy.ClaimID=c.ClaimID);`);
  const c=claim.recordset[0];
- if(!c||integer(c.DiscountBps)!==program.friendDiscountBps)fail('ALLOCATION_PAID_CLAIM_REQUIRED');
+ if(claim.recordset.length!==1||!c||integer(c.DiscountBps)!==program.friendDiscountBps)fail('ALLOCATION_PAID_CLAIM_REQUIRED');
  await assertReferralCheckoutCatalogPrices(tx,tenantId,input.lines);
  const price=priceReferralAtBasisPoints(input.lines,{},program.friendDiscountBps);
  if(Math.round(price.subTotal*100)!==integer(c.InvoiceMinor)||Math.round(price.headerDiscountValue*100)!==integer(c.DiscountMinor)||
