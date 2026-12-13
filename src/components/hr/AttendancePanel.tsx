@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import ManagerDailyClose from '@/components/manager/ManagerDailyClose';
 import ManagerClosingHistory from '@/components/manager/ManagerClosingHistory';
+import ManagerDayOverview from '@/components/manager/ManagerDayOverview';
 import {
   Users, Clock, CheckCircle2, AlertCircle,
   Loader2, RefreshCw, Save, CalendarDays, UserCheck,
@@ -323,16 +324,18 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
   const [selectedDayOffEmp, setSelectedDayOffEmp]   = useState<DayOffEmployeeOption | null>(null);
   const [dayOffWorkSaving, setDayOffWorkSaving]     = useState(false);
 
-  const managerClosingAttendance = managerClosingMode
-    ? attendance.filter((row) => {
-        const terminal = ['Absent', 'DayOff', 'Excused', 'NotRequired'].includes(row.Status);
-        if (terminal) return false;
-        if (row.Status === 'Pending') return true;
-        if (row.isAttendanceRequired && !row.CheckInTime) return true;
-        if (row.CheckInTime && !row.CheckOutTime) return true;
-        return false;
-      })
-    : attendance;
+  const currentAttendance = loadedSelection === `${date}|${employeeScope}`;
+  const managerCloseBlocked = !currentAttendance || loading || Boolean(error) || dirty.size > 0 || savingAll || savingKey !== null || switchingBranch;
+  const visibleAttendance = managerWorkspace && !currentAttendance ? [] : attendance;
+  const reviewRows = managerClosingMode || managerWorkspace ? visibleAttendance.filter((row) => {
+    const terminal = ['Absent', 'DayOff', 'Excused', 'NotRequired'].includes(row.Status);
+    if (terminal) return false;
+    if (row.Status === 'Pending') return true;
+    if (row.isAttendanceRequired && !row.CheckInTime) return true;
+    if (row.CheckInTime && !row.CheckOutTime) return true;
+    return false;
+  }) : [];
+  const managerClosingAttendance = managerClosingMode ? reviewRows : visibleAttendance;
 
   const ensureSessionBranch = useCallback(async (branchId: number) => {
     if (sessionBranchId === branchId) return true;
@@ -801,7 +804,20 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
 
   return (
     <fieldset disabled={managerClosing} className="min-w-0 space-y-5">
-      {managerWorkspace && <ManagerClosingHistory workDate={date} revision={closingHistoryRevision} />}
+      {managerWorkspace && <>
+        <ManagerDayOverview
+          workDate={date}
+          scopeLabel={employeeScope === 'all' ? 'كل الفروع' : scopeOptions.find(option => option.code === employeeScope)?.label ?? employeeScope}
+          current={currentAttendance}
+          loading={loading}
+          error={error}
+          dirtyCount={dirty.size}
+          reviewCount={reviewRows.length}
+          saving={savingAll || savingKey !== null || switchingBranch || managerClosing}
+          blocked={managerCloseBlocked || managerClosing}
+        />
+        <ManagerClosingHistory workDate={date} revision={closingHistoryRevision} />
+      </>}
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <CalendarDays className="w-4 h-4 text-warning" />
@@ -878,7 +894,7 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
         </div>
       </div>
 
-      {transferSummary && transferSummary.count > 0 ? (
+      {(!managerWorkspace || currentAttendance) && transferSummary && transferSummary.count > 0 ? (
         <div
           className="rounded-xl border border-warning/30 bg-warning-soft px-4 py-3 text-sm text-warning"
           data-testid="attendance-transfer-banner"
@@ -907,10 +923,10 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
       <div className="text-xs text-muted-foreground flex flex-wrap items-center gap-2">
         <span>
           {DAY_NAMES[new Date(date + 'T12:00:00Z').getDay()]} — {date}
-          {branchLabel ? (
+          {(!managerWorkspace || currentAttendance) && branchLabel ? (
             <span className="mr-2 text-success">· عرض: {branchLabel}</span>
           ) : null}
-          {summary?.requiredCount != null && (
+          {(!managerWorkspace || currentAttendance) && summary?.requiredCount != null && (
             <span className="mr-2 text-muted-foreground">({summary.requiredCount} مطلوب الحضور)</span>
           )}
         </span>
@@ -939,14 +955,14 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
         ))}
       </div>
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-6">
+      {(!managerWorkspace || currentAttendance) && <div className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-6">
         <KpiCard title="إجمالي الموظفين" value={total}   icon={<Users className="w-5 h-5" />} variant="default" />
         <KpiCard title="الحاضرين"         value={present} icon={<UserCheck className="w-5 h-5" />} variant="success" />
         <KpiCard title="المتأخرين"         value={late}    icon={<Timer className="w-5 h-5" />} variant="warning" />
         <KpiCard title="الغائبين"          value={absent}  icon={<UserX className="w-5 h-5" />} variant="danger" />
         <KpiCard title="الإجازات / أذون"  value={dayOff}  icon={<Coffee className="w-5 h-5" />} variant="primary" />
         <KpiCard title="لم يسجل"          value={pending} icon={<Clock className="w-5 h-5" />} variant="default" />
-      </div>
+      </div>}
 
       {error && (
         <div className="flex items-center gap-3 p-4 bg-destructive-soft border border-destructive/30 rounded-xl text-destructive">
@@ -961,7 +977,7 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
         </div>
       )}
 
-      <div className="bg-card border border-border rounded-xl overflow-hidden">
+      <div id={managerWorkspace ? "manager-attendance-review" : undefined} className="scroll-mt-4 bg-card border border-border rounded-xl overflow-hidden">
         <table className="w-full table-fixed border-collapse text-sm">
           <colgroup>
             <col className="w-[22%]" />
@@ -988,6 +1004,10 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
               <tr><td colSpan={7} className="text-center p-12">
                 <Loader2 className="w-8 h-8 animate-spin mx-auto text-muted-foreground" />
                 <p className="mt-2 text-muted-foreground text-sm">جاري تحميل البيانات...</p>
+              </td></tr>
+            ) : managerWorkspace && !currentAttendance ? (
+              <tr><td colSpan={7} className="p-8 text-center text-sm text-muted-foreground">
+                لا توجد بيانات حضور محملة لهذا الاختيار. أعد التحميل قبل المراجعة.
               </td></tr>
             ) : managerClosingAttendance.length === 0 ? (
               <tr><td colSpan={7} className="text-center p-12 text-muted-foreground">
@@ -1208,7 +1228,7 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
         </table>
       </div>
 
-      {attendance.length > 0 && (
+      {visibleAttendance.length > 0 && (
         <div className="flex items-center justify-between">
           <div className="text-xs text-muted-foreground">
             {dirty.size > 0 && <span className="text-warning font-medium">{dirty.size} تعديل غير محفوظ</span>}
@@ -1223,14 +1243,16 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
       )}
 
       {managerWorkspace && (
+        <div id="manager-day-close" className="scroll-mt-4">
         <ManagerDailyClose
           key={date}
           onBusyChange={setManagerClosing}
           onAttemptFinished={() => setClosingHistoryRevision(value => value + 1)}
           workDate={date}
-          blocked={loadedSelection !== `${date}|${employeeScope}` || loading || Boolean(error) || dirty.size > 0 || savingAll || savingKey !== null || switchingBranch}
+          blocked={managerCloseBlocked}
           onClosed={() => fetchAttendance(date, employeeScope, { preserveFeedback: true })}
         />
+        </div>
       )}
 
       <Dialog open={freelanceOpen} onOpenChange={setFreelanceOpen}>
