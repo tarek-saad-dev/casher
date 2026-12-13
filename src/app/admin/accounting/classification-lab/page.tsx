@@ -102,9 +102,9 @@ function formatMoney(n: number) {
 
 function FlowBadge({ value, variant = 'group' }: { value: string; variant?: 'group' | 'kind' | 'pnl' }) {
   const styles = {
-    group: 'bg-cyan-500/10 text-cyan-400 border-cyan-500/20',
-    kind: 'bg-violet-500/10 text-violet-400 border-violet-500/20',
-    pnl: 'bg-amber-500/10 text-amber-400 border-amber-500/20',
+    group: 'bg-info-soft text-info border-info/30',
+    kind: 'bg-brand-soft text-brand border-brand/30',
+    pnl: 'bg-warning-soft text-warning border-warning/30',
   };
   return (
     <Badge variant="outline" className={cn('font-mono text-[10px]', styles[variant])}>
@@ -115,9 +115,9 @@ function FlowBadge({ value, variant = 'group' }: { value: string; variant?: 'gro
 
 function ConfidenceBadge({ c }: { c: ClassificationConfidence }) {
   const map = {
-    high: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20',
-    medium: 'bg-amber-500/10 text-amber-400 border-amber-500/20',
-    low: 'bg-rose-500/10 text-rose-400 border-rose-500/20',
+    high: 'bg-success-soft text-success border-success/30',
+    medium: 'bg-warning-soft text-warning border-warning/30',
+    low: 'bg-destructive-soft text-destructive border-destructive/30',
   };
   return (
     <Badge variant="outline" className={cn('text-[10px]', map[c])}>
@@ -128,20 +128,20 @@ function ConfidenceBadge({ c }: { c: ClassificationConfidence }) {
 
 function BucketCard({ bucket }: { bucket: LabBucketStats }) {
   const colorMap: Record<string, string> = {
-    emerald: 'border-emerald-500/20 bg-emerald-500/5',
-    orange: 'border-orange-500/20 bg-orange-500/5',
-    violet: 'border-violet-500/20 bg-violet-500/5',
-    amber: 'border-amber-500/20 bg-amber-500/5',
-    cyan: 'border-cyan-500/20 bg-cyan-500/5',
-    zinc: 'border-zinc-600/30 bg-zinc-800/30',
-    blue: 'border-blue-500/20 bg-blue-500/5',
-    rose: 'border-rose-500/20 bg-rose-500/5',
+    emerald: 'border-success/30 bg-success-soft',
+    orange: 'border-warning/30 bg-warning-soft',
+    violet: 'border-brand/30 bg-brand-soft',
+    amber: 'border-warning/30 bg-warning-soft',
+    cyan: 'border-info/30 bg-info-soft',
+    zinc: 'border-border bg-surface-muted',
+    blue: 'border-info/30 bg-info-soft',
+    rose: 'border-destructive/30 bg-destructive-soft',
   };
 
   return (
     <div className={cn('rounded-xl border p-3', colorMap[bucket.color] ?? colorMap.zinc)}>
       <div className="mb-2 flex items-start justify-between gap-2">
-        <h4 className="text-sm font-medium text-zinc-200 leading-snug">{bucket.label}</h4>
+        <h4 className="text-sm font-medium text-foreground leading-snug">{bucket.label}</h4>
         <FlowBadge
           value={PNL_LABELS[bucket.pnlImpact] ?? bucket.pnlImpact}
           variant="pnl"
@@ -149,22 +149,22 @@ function BucketCard({ bucket }: { bucket: LabBucketStats }) {
       </div>
       <div className="grid grid-cols-2 gap-2 text-xs">
         <div>
-          <p className="text-zinc-500">صفوف</p>
-          <p className="font-semibold text-white">{bucket.count}</p>
+          <p className="text-muted-foreground">صفوف</p>
+          <p className="font-semibold text-foreground">{bucket.count}</p>
         </div>
         <div>
-          <p className="text-zinc-500">مبلغ</p>
-          <p className="font-semibold text-white">{formatMoney(bucket.totalAmount)}</p>
+          <p className="text-muted-foreground">مبلغ</p>
+          <p className="font-semibold text-foreground">{formatMoney(bucket.totalAmount)}</p>
         </div>
         <div>
-          <p className="text-zinc-500">مراجعة</p>
-          <p className={cn('font-semibold', bucket.needsReviewCount > 0 ? 'text-amber-400' : 'text-zinc-400')}>
+          <p className="text-muted-foreground">مراجعة</p>
+          <p className={cn('font-semibold', bucket.needsReviewCount > 0 ? 'text-warning' : 'text-muted-foreground')}>
             {bucket.needsReviewCount}
           </p>
         </div>
         <div>
-          <p className="text-zinc-500">ثقة</p>
-          <p className="text-[10px] text-zinc-400">
+          <p className="text-muted-foreground">ثقة</p>
+          <p className="text-[10px] text-muted-foreground">
             {bucket.confidence.high}ع / {bucket.confidence.medium}م / {bucket.confidence.low}ض
           </p>
         </div>
@@ -195,65 +195,65 @@ function DetailDrawer({
           <DialogTitle className="text-right">حركة #{row.cashMoveId}</DialogTitle>
         </DialogHeader>
         <div className="max-h-[calc(100vh-8rem)] space-y-4 overflow-y-auto text-sm">
-          <section className="space-y-2 rounded-lg bg-zinc-900/60 p-3">
-            <h4 className="text-xs font-medium text-zinc-500">البيانات الأصلية</h4>
+          <section className="space-y-2 rounded-lg bg-card p-3">
+            <h4 className="text-xs font-medium text-muted-foreground">البيانات الأصلية</h4>
             <dl className="grid grid-cols-2 gap-2 text-xs">
-              <div><dt className="text-zinc-500">التاريخ</dt><dd>{row.invDate}</dd></div>
-              <div><dt className="text-zinc-500">المبلغ</dt><dd className="font-mono">{formatMoney(row.amount)}</dd></div>
-              <div><dt className="text-zinc-500">الاتجاه</dt><dd>{row.inOut === 'in' ? 'وارد' : 'صادر'}</dd></div>
-              <div><dt className="text-zinc-500">النوع</dt><dd>{row.invType}</dd></div>
-              <div className="col-span-2"><dt className="text-zinc-500">الفئة</dt><dd>{row.categoryName || '—'}</dd></div>
-              <div className="col-span-2"><dt className="text-zinc-500">ملاحظات</dt><dd className="text-zinc-400">{row.notes || '—'}</dd></div>
+              <div><dt className="text-muted-foreground">التاريخ</dt><dd>{row.invDate}</dd></div>
+              <div><dt className="text-muted-foreground">المبلغ</dt><dd className="font-mono">{formatMoney(row.amount)}</dd></div>
+              <div><dt className="text-muted-foreground">الاتجاه</dt><dd>{row.inOut === 'in' ? 'وارد' : 'صادر'}</dd></div>
+              <div><dt className="text-muted-foreground">النوع</dt><dd>{row.invType}</dd></div>
+              <div className="col-span-2"><dt className="text-muted-foreground">الفئة</dt><dd>{row.categoryName || '—'}</dd></div>
+              <div className="col-span-2"><dt className="text-muted-foreground">ملاحظات</dt><dd className="text-muted-foreground">{row.notes || '—'}</dd></div>
             </dl>
           </section>
 
           {row.linkedPayrollTxn && (
-            <section className="space-y-1 rounded-lg border border-violet-500/20 bg-violet-500/5 p-3 text-xs">
-              <h4 className="font-medium text-violet-300">ربط المرتبات</h4>
+            <section className="space-y-1 rounded-lg border border-brand/30 bg-brand-soft p-3 text-xs">
+              <h4 className="font-medium text-brand">ربط المرتبات</h4>
               <p>{row.linkedPayrollTxn.source} #{row.linkedPayrollTxn.id}</p>
               <p>{row.linkedPayrollTxn.empName || `موظف #${row.linkedPayrollTxn.empId}`}</p>
               {row.linkedPayrollTxn.txnType && <p>نوع: {row.linkedPayrollTxn.txnType}</p>}
             </section>
           )}
 
-          <section className="space-y-2 rounded-lg bg-zinc-900/60 p-3">
-            <h4 className="text-xs font-medium text-zinc-500">التصنيف المقترح</h4>
+          <section className="space-y-2 rounded-lg bg-card p-3">
+            <h4 className="text-xs font-medium text-muted-foreground">التصنيف المقترح</h4>
             <div className="flex flex-wrap gap-1">
               <FlowBadge value={row.suggestedFlowGroup} />
               <FlowBadge value={row.suggestedFlowKind} variant="kind" />
               <FlowBadge value={row.suggestedPnlImpact} variant="pnl" />
               <ConfidenceBadge c={row.confidence} />
             </div>
-            <p className="text-xs text-zinc-400">
-              مصدر القاعدة: <span className="font-mono text-cyan-400">{row.matchedRuleSource}</span>
+            <p className="text-xs text-muted-foreground">
+              مصدر القاعدة: <span className="font-mono text-info">{row.matchedRuleSource}</span>
               {row.matchedRuleId != null && ` #${row.matchedRuleId}`}
               {row.matchedKeyword && ` · "${row.matchedKeyword}"`}
             </p>
-            <p className="text-xs text-zinc-400">الطرف: {row.suggestedPartyType}</p>
-            <p className="text-xs text-zinc-400">موظف: {row.suggestedEmpId ? `#${row.suggestedEmpId}` : '—'}</p>
+            <p className="text-xs text-muted-foreground">الطرف: {row.suggestedPartyType}</p>
+            <p className="text-xs text-muted-foreground">موظف: {row.suggestedEmpId ? `#${row.suggestedEmpId}` : '—'}</p>
             {row.fromAdminMapping && (
-              <Link href="/admin/accounting/classification-settings" className="text-xs text-amber-400 underline">
+              <Link href="/admin/accounting/classification-settings" className="text-xs text-warning underline">
                 إدارة التعيين
               </Link>
             )}
             {!row.suggestedEmpId && (row.suggestedFlowGroup === 'payroll' || row.suggestedFlowGroup === 'employee_advance') && (
-              <Link href="/admin/accounting/classification-settings" className="block text-xs text-rose-400 underline">
+              <Link href="/admin/accounting/classification-settings" className="block text-xs text-destructive underline">
                 إضافة اسم مستعار للموظف
               </Link>
             )}
           </section>
 
-          <section className="rounded-lg border border-zinc-700/50 p-3 text-xs">
-            <h4 className="mb-1 font-medium text-zinc-400">سبب التصنيف</h4>
-            <p className="text-zinc-300">{row.reason}</p>
+          <section className="rounded-lg border border-border p-3 text-xs">
+            <h4 className="mb-1 font-medium text-muted-foreground">سبب التصنيف</h4>
+            <p className="text-foreground">{row.reason}</p>
           </section>
 
           {risks.length > 0 && (
-            <section className="rounded-lg border border-rose-500/20 bg-rose-500/5 p-3">
-              <h4 className="mb-2 text-xs font-medium text-rose-400">علامات الخطر</h4>
+            <section className="rounded-lg border border-destructive/30 bg-destructive-soft p-3">
+              <h4 className="mb-2 text-xs font-medium text-destructive">علامات الخطر</h4>
               <div className="flex flex-wrap gap-1">
                 {risks.map((r) => (
-                  <Badge key={r} variant="outline" className="border-rose-500/30 text-[10px] text-rose-400">
+                  <Badge key={r} variant="outline" className="border-destructive/30 text-[10px] text-destructive">
                     {RISK_TYPE_LABELS[r]}
                   </Badge>
                 ))}
@@ -402,17 +402,17 @@ export default function ClassificationLabPage() {
 
   const readinessColor =
     readiness?.status === 'ready'
-      ? 'border-emerald-500/30 bg-emerald-500/10'
+      ? 'border-success/30 bg-success-soft'
       : readiness?.status === 'needs_cleanup'
-        ? 'border-amber-500/30 bg-amber-500/10'
-        : 'border-rose-500/30 bg-rose-500/10';
+        ? 'border-warning/30 bg-warning-soft'
+        : 'border-destructive/30 bg-destructive-soft';
 
   const readinessTextColor =
     readiness?.status === 'ready'
-      ? 'text-emerald-400'
+      ? 'text-success'
       : readiness?.status === 'needs_cleanup'
-        ? 'text-amber-400'
-        : 'text-rose-400';
+        ? 'text-warning'
+        : 'text-destructive';
 
   const exportNeedsReview = async () => {
     setExporting(true);
@@ -440,38 +440,38 @@ export default function ClassificationLabPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#050505] p-4 md:p-6" dir="rtl">
+    <div className="min-h-screen bg-background p-4 md:p-6" dir="rtl">
       <PageHeader
         title="معمل التصنيف المحاسبي"
         description="مراجعة آمنة لحركات الخزنة قبل تطبيق الهيكلة الجديدة"
       >
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="outline" className="border-cyan-500/30 bg-cyan-500/10 text-cyan-400 text-xs">
+          <Badge variant="outline" className="border-info/30 bg-info-soft text-info text-xs">
             قراءة فقط
           </Badge>
           <Link href="/admin/accounting/classification-settings">
-            <Button variant="outline" size="sm" className="border-zinc-700 text-zinc-300">
+            <Button variant="outline" size="sm" className="border-input text-foreground">
               <Settings2 className="ml-2 h-4 w-4" />الإعدادات
             </Button>
           </Link>
-          <Button variant="outline" size="sm" disabled={!filteredRiskRows.length} onClick={() => downloadCsv(`classification-lab-risky.csv`, filteredRiskRows)} className="border-zinc-700 text-zinc-300">
+          <Button variant="outline" size="sm" disabled={!filteredRiskRows.length} onClick={() => downloadCsv(`classification-lab-risky.csv`, filteredRiskRows)} className="border-input text-foreground">
             <FileSpreadsheet className="ml-2 h-4 w-4" />تصدير الخطر
           </Button>
-          <Button variant="outline" size="sm" disabled={exporting} onClick={exportNeedsReview} className="border-zinc-700 text-zinc-300">
+          <Button variant="outline" size="sm" disabled={exporting} onClick={exportNeedsReview} className="border-input text-foreground">
             {exporting ? <Loader2 className="ml-2 h-4 w-4 animate-spin" /> : <FileSpreadsheet className="ml-2 h-4 w-4" />}
             تصدير المراجعة
           </Button>
-          <Button variant="outline" size="sm" disabled={!riskPageRows.length} onClick={() => downloadCsv(`classification-lab-visible.csv`, riskPageRows)} className="border-zinc-700 text-zinc-300">
+          <Button variant="outline" size="sm" disabled={!riskPageRows.length} onClick={() => downloadCsv(`classification-lab-visible.csv`, riskPageRows)} className="border-input text-foreground">
             <FileSpreadsheet className="ml-2 h-4 w-4" />تصدير الظاهر
           </Button>
-          <Button variant="outline" size="sm" onClick={loadData} disabled={loading} className="border-zinc-700 text-zinc-300">
+          <Button variant="outline" size="sm" onClick={loadData} disabled={loading} className="border-input text-foreground">
             <RefreshCw className={cn('ml-2 h-4 w-4', loading && 'animate-spin')} />تحديث
           </Button>
         </div>
       </PageHeader>
 
       {error && (
-        <div className="mb-4 flex items-center gap-2 rounded-xl border border-rose-500/20 bg-rose-500/10 p-3 text-sm text-rose-400">
+        <div className="mb-4 flex items-center gap-2 rounded-xl border border-destructive/30 bg-destructive-soft p-3 text-sm text-destructive">
           <ShieldAlert className="h-4 w-4 shrink-0" />
           <span className="flex-1">{error}</span>
           <Button variant="ghost" size="sm" onClick={() => setError(null)}><X className="h-4 w-4" /></Button>
@@ -479,27 +479,27 @@ export default function ClassificationLabPage() {
       )}
 
       {/* Filters */}
-      <div className="mb-5 rounded-xl border border-zinc-800/50 bg-zinc-900/50 p-4">
-        <div className="mb-3 flex items-center gap-2 text-zinc-400">
+      <div className="mb-5 rounded-xl border border-border bg-card p-4">
+        <div className="mb-3 flex items-center gap-2 text-muted-foreground">
           <Filter className="h-4 w-4" />
           <span className="text-sm font-medium">نطاق المراجعة</span>
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="border-zinc-700 bg-zinc-900 text-white" />
-          <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="border-zinc-700 bg-zinc-900 text-white" />
+          <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="border-input bg-card text-foreground" />
+          <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="border-input bg-card text-foreground" />
           <Select value={String(fetchLimit)} onValueChange={(v) => setFetchLimit(parseInt(v, 10))}>
-            <SelectTrigger className="border-zinc-700 bg-zinc-900 text-white"><SelectValue /></SelectTrigger>
-            <SelectContent className="bg-zinc-900 border-zinc-700">
+            <SelectTrigger className="border-input bg-card text-foreground"><SelectValue /></SelectTrigger>
+            <SelectContent className="bg-popover border-input">
               {FETCH_LIMIT_OPTIONS.map((n) => (
-                <SelectItem key={n} value={String(n)} className="text-white">دفعة {n} صف</SelectItem>
+                <SelectItem key={n} value={String(n)} className="text-foreground">دفعة {n} صف</SelectItem>
               ))}
             </SelectContent>
           </Select>
-          <Button onClick={loadData} className="bg-amber-500 text-black hover:bg-amber-600">تطبيق</Button>
-          <Button variant="outline" onClick={() => { setDateFrom(''); setDateTo(''); }} className="border-zinc-700 text-zinc-300">مسح</Button>
+          <Button onClick={loadData} className="bg-primary text-primary-foreground hover:bg-primary-hover">تطبيق</Button>
+          <Button variant="outline" onClick={() => { setDateFrom(''); setDateTo(''); }} className="border-input text-foreground">مسح</Button>
         </div>
         {meta && (
-          <p className="mt-2 text-xs text-zinc-500">
+          <p className="mt-2 text-xs text-muted-foreground">
             {meta.totalMatchingRows.toLocaleString('ar-EG')} حركة مطابقة
             {rowsPartial && ` · تحليل الصفوف على ${analysisRows.length.toLocaleString('ar-EG')} صف (عينة)`}
           </p>
@@ -507,7 +507,7 @@ export default function ClassificationLabPage() {
       </div>
 
       {loading && !summary ? (
-        <div className="flex justify-center py-20 text-zinc-400">
+        <div className="flex justify-center py-20 text-muted-foreground">
           <Loader2 className="ml-2 h-6 w-6 animate-spin" />جاري التحميل...
         </div>
       ) : summary && readiness && kpis ? (
@@ -518,20 +518,20 @@ export default function ClassificationLabPage() {
               <div className="flex items-center gap-3">
                 <Beaker className={cn('h-8 w-8', readinessTextColor)} />
                 <div>
-                  <p className="text-xs text-zinc-500">جاهزية TblCashMoveClassification</p>
+                  <p className="text-xs text-muted-foreground">جاهزية TblCashMoveClassification</p>
                   <p className={cn('text-2xl font-bold', readinessTextColor)}>{readiness.statusLabel}</p>
                 </div>
               </div>
               <div className="text-left">
                 <p className={cn('text-4xl font-bold tabular-nums', readinessTextColor)}>{readiness.score}</p>
-                <p className="text-xs text-zinc-500">من 100</p>
+                <p className="text-xs text-muted-foreground">من 100</p>
               </div>
             </div>
             <div className="mt-4 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
-              <span className="text-zinc-400">مراجعة: −{readiness.deductions.needsReviewPct.toFixed(1)}%</span>
-              <span className="text-zinc-400">ثقة منخفضة: −{readiness.deductions.lowConfidencePct.toFixed(1)}%</span>
-              <span className="text-zinc-400">غير مصنف: −{readiness.deductions.unclassifiedPct.toFixed(1)}%</span>
-              <span className="text-zinc-400">مرتب بدون موظف: −{readiness.deductions.payrollMissingEmployeePct.toFixed(1)}%</span>
+              <span className="text-muted-foreground">مراجعة: −{readiness.deductions.needsReviewPct.toFixed(1)}%</span>
+              <span className="text-muted-foreground">ثقة منخفضة: −{readiness.deductions.lowConfidencePct.toFixed(1)}%</span>
+              <span className="text-muted-foreground">غير مصنف: −{readiness.deductions.unclassifiedPct.toFixed(1)}%</span>
+              <span className="text-muted-foreground">مرتب بدون موظف: −{readiness.deductions.payrollMissingEmployeePct.toFixed(1)}%</span>
             </div>
           </div>
 
@@ -550,7 +550,7 @@ export default function ClassificationLabPage() {
 
           {/* Buckets */}
           <section>
-            <h2 className="mb-3 text-sm font-medium text-zinc-400">سلال التصنيف المحاسبي</h2>
+            <h2 className="mb-3 text-sm font-medium text-muted-foreground">سلال التصنيف المحاسبي</h2>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
               {buckets.map((b) => (
                 <BucketCard key={b.key} bucket={b} />
@@ -559,21 +559,21 @@ export default function ClassificationLabPage() {
           </section>
 
           {/* PnL Simulation */}
-          <section className="rounded-xl border border-zinc-800/50 bg-zinc-900/40 p-4">
-            <h2 className="mb-1 text-sm font-medium text-zinc-300">محاكاة الأثر على الأرباح</h2>
-            <p className="mb-4 text-xs text-zinc-500">ليس كل وارد نقدي = إيراد · وليس كل صادر نقدي = مصروف</p>
+          <section className="rounded-xl border border-border bg-card p-4">
+            <h2 className="mb-1 text-sm font-medium text-foreground">محاكاة الأثر على الأرباح</h2>
+            <p className="mb-4 text-xs text-muted-foreground">ليس كل وارد نقدي = إيراد · وليس كل صادر نقدي = مصروف</p>
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-7">
               {[
-                { label: 'وارد نقدي', value: pnlSim.cashIn, icon: ArrowDownLeft, color: 'text-emerald-400' },
-                { label: 'صادر نقدي', value: pnlSim.cashOut, icon: ArrowUpRight, color: 'text-rose-400' },
-                { label: 'إيراد محاسبي', value: pnlSim.revenue, color: 'text-emerald-300' },
-                { label: 'مصروف محاسبي', value: pnlSim.expense, color: 'text-rose-300' },
-                { label: 'مصروف معاكس', value: pnlSim.contraExpense, color: 'text-amber-300' },
-                { label: 'بدون أثر أرباح', value: pnlSim.noPnlImpact, color: 'text-zinc-400' },
-                { label: 'غير معروف', value: pnlSim.unknown, color: 'text-rose-400' },
+                { label: 'وارد نقدي', value: pnlSim.cashIn, icon: ArrowDownLeft, color: 'text-success' },
+                { label: 'صادر نقدي', value: pnlSim.cashOut, icon: ArrowUpRight, color: 'text-destructive' },
+                { label: 'إيراد محاسبي', value: pnlSim.revenue, color: 'text-success' },
+                { label: 'مصروف محاسبي', value: pnlSim.expense, color: 'text-destructive' },
+                { label: 'مصروف معاكس', value: pnlSim.contraExpense, color: 'text-warning' },
+                { label: 'بدون أثر أرباح', value: pnlSim.noPnlImpact, color: 'text-muted-foreground' },
+                { label: 'غير معروف', value: pnlSim.unknown, color: 'text-destructive' },
               ].map((item) => (
-                <div key={item.label} className="rounded-lg bg-zinc-950/50 p-3 text-center">
-                  <p className="text-[10px] text-zinc-500">{item.label}</p>
+                <div key={item.label} className="rounded-lg bg-surface-muted p-3 text-center">
+                  <p className="text-[10px] text-muted-foreground">{item.label}</p>
                   <p className={cn('mt-1 text-sm font-semibold tabular-nums', item.color)}>
                     {formatMoney(item.value)}
                   </p>
@@ -583,78 +583,78 @@ export default function ClassificationLabPage() {
           </section>
 
           {/* Risk Queue */}
-          <section className="rounded-xl border border-rose-500/10 bg-zinc-900/30 p-4">
+          <section className="rounded-xl border border-destructive/30 bg-card p-4">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-medium text-rose-300">قائمة المخاطر ({riskyRows.length})</h2>
-              <Badge variant="outline" className="text-[10px] border-zinc-700 text-zinc-500">انقر صفاً للتفاصيل</Badge>
+              <h2 className="text-sm font-medium text-destructive">قائمة المخاطر ({riskyRows.length})</h2>
+              <Badge variant="outline" className="text-[10px] border-input text-muted-foreground">انقر صفاً للتفاصيل</Badge>
             </div>
             <div className="mb-3 grid grid-cols-2 gap-2 lg:grid-cols-6">
               <Select value={riskTypeFilter} onValueChange={(v) => { setRiskTypeFilter(v); setRiskPage(1); }}>
-                <SelectTrigger className="h-8 border-zinc-700 bg-zinc-900 text-xs text-white"><SelectValue placeholder="نوع الخطر" /></SelectTrigger>
-                <SelectContent className="bg-zinc-900 border-zinc-700">
-                  <SelectItem value="all" className="text-white">كل المخاطر</SelectItem>
+                <SelectTrigger className="h-8 border-input bg-card text-xs text-foreground"><SelectValue placeholder="نوع الخطر" /></SelectTrigger>
+                <SelectContent className="bg-popover border-input">
+                  <SelectItem value="all" className="text-foreground">كل المخاطر</SelectItem>
                   {(Object.keys(RISK_TYPE_LABELS) as RiskType[]).map((k) => (
-                    <SelectItem key={k} value={k} className="text-white">{RISK_TYPE_LABELS[k]}</SelectItem>
+                    <SelectItem key={k} value={k} className="text-foreground">{RISK_TYPE_LABELS[k]}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
               <Select value={flowGroupFilter} onValueChange={(v) => { setFlowGroupFilter(v); setRiskPage(1); }}>
-                <SelectTrigger className="h-8 border-zinc-700 bg-zinc-900 text-xs text-white"><SelectValue placeholder="Flow Group" /></SelectTrigger>
-                <SelectContent className="bg-zinc-900 border-zinc-700">
-                  <SelectItem value="all" className="text-white">الكل</SelectItem>
-                  {flowGroupOptions.map((g) => <SelectItem key={g} value={g} className="text-white font-mono">{g}</SelectItem>)}
+                <SelectTrigger className="h-8 border-input bg-card text-xs text-foreground"><SelectValue placeholder="Flow Group" /></SelectTrigger>
+                <SelectContent className="bg-popover border-input">
+                  <SelectItem value="all" className="text-foreground">الكل</SelectItem>
+                  {flowGroupOptions.map((g) => <SelectItem key={g} value={g} className="text-foreground font-mono">{g}</SelectItem>)}
                 </SelectContent>
               </Select>
               <Select value={flowKindFilter} onValueChange={(v) => { setFlowKindFilter(v); setRiskPage(1); }}>
-                <SelectTrigger className="h-8 border-zinc-700 bg-zinc-900 text-xs text-white"><SelectValue placeholder="Flow Kind" /></SelectTrigger>
-                <SelectContent className="bg-zinc-900 border-zinc-700">
-                  <SelectItem value="all" className="text-white">الكل</SelectItem>
-                  {flowKindOptions.map((k) => <SelectItem key={k} value={k} className="text-white font-mono">{k}</SelectItem>)}
+                <SelectTrigger className="h-8 border-input bg-card text-xs text-foreground"><SelectValue placeholder="Flow Kind" /></SelectTrigger>
+                <SelectContent className="bg-popover border-input">
+                  <SelectItem value="all" className="text-foreground">الكل</SelectItem>
+                  {flowKindOptions.map((k) => <SelectItem key={k} value={k} className="text-foreground font-mono">{k}</SelectItem>)}
                 </SelectContent>
               </Select>
               <Select value={pnlFilter} onValueChange={(v) => { setPnlFilter(v); setRiskPage(1); }}>
-                <SelectTrigger className="h-8 border-zinc-700 bg-zinc-900 text-xs text-white"><SelectValue placeholder="PnL" /></SelectTrigger>
-                <SelectContent className="bg-zinc-900 border-zinc-700">
-                  <SelectItem value="all" className="text-white">الكل</SelectItem>
+                <SelectTrigger className="h-8 border-input bg-card text-xs text-foreground"><SelectValue placeholder="PnL" /></SelectTrigger>
+                <SelectContent className="bg-popover border-input">
+                  <SelectItem value="all" className="text-foreground">الكل</SelectItem>
                   {(['revenue', 'expense', 'contra_expense', 'none'] as PnlImpact[]).map((p) => (
-                    <SelectItem key={p} value={p} className="text-white">{PNL_LABELS[p]}</SelectItem>
+                    <SelectItem key={p} value={p} className="text-foreground">{PNL_LABELS[p]}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
               <Select value={confidenceFilter} onValueChange={(v) => { setConfidenceFilter(v); setRiskPage(1); }}>
-                <SelectTrigger className="h-8 border-zinc-700 bg-zinc-900 text-xs text-white"><SelectValue placeholder="الثقة" /></SelectTrigger>
-                <SelectContent className="bg-zinc-900 border-zinc-700">
-                  <SelectItem value="all" className="text-white">الكل</SelectItem>
-                  <SelectItem value="high" className="text-white">مرتفع</SelectItem>
-                  <SelectItem value="medium" className="text-white">متوسط</SelectItem>
-                  <SelectItem value="low" className="text-white">منخفض</SelectItem>
+                <SelectTrigger className="h-8 border-input bg-card text-xs text-foreground"><SelectValue placeholder="الثقة" /></SelectTrigger>
+                <SelectContent className="bg-popover border-input">
+                  <SelectItem value="all" className="text-foreground">الكل</SelectItem>
+                  <SelectItem value="high" className="text-foreground">مرتفع</SelectItem>
+                  <SelectItem value="medium" className="text-foreground">متوسط</SelectItem>
+                  <SelectItem value="low" className="text-foreground">منخفض</SelectItem>
                 </SelectContent>
               </Select>
               <Select value={employeeFilter} onValueChange={(v) => { setEmployeeFilter(v); setRiskPage(1); }}>
-                <SelectTrigger className="h-8 border-zinc-700 bg-zinc-900 text-xs text-white"><SelectValue placeholder="الموظف" /></SelectTrigger>
-                <SelectContent className="bg-zinc-900 border-zinc-700">
-                  <SelectItem value="all" className="text-white">الكل</SelectItem>
-                  <SelectItem value="has" className="text-white">له موظف</SelectItem>
-                  <SelectItem value="missing" className="text-white">بدون موظف</SelectItem>
+                <SelectTrigger className="h-8 border-input bg-card text-xs text-foreground"><SelectValue placeholder="الموظف" /></SelectTrigger>
+                <SelectContent className="bg-popover border-input">
+                  <SelectItem value="all" className="text-foreground">الكل</SelectItem>
+                  <SelectItem value="has" className="text-foreground">له موظف</SelectItem>
+                  <SelectItem value="missing" className="text-foreground">بدون موظف</SelectItem>
                 </SelectContent>
               </Select>
             </div>
-            <div className="overflow-x-auto rounded-lg border border-zinc-800/50">
+            <div className="overflow-x-auto rounded-lg border border-border">
               <Table>
                 <TableHeader>
-                  <TableRow className="border-zinc-800 hover:bg-transparent">
+                  <TableRow className="border-border hover:bg-transparent">
                     {['التاريخ', 'المبلغ', 'اتجاه', 'نوع', 'فئة', 'ملاحظات', 'Group', 'Kind', 'PnL', 'موظف', 'مصدر', 'ثقة', 'سبب'].map((h) => (
-                      <TableHead key={h} className="whitespace-nowrap text-zinc-500 text-[11px]">{h}</TableHead>
+                      <TableHead key={h} className="whitespace-nowrap text-muted-foreground text-[11px]">{h}</TableHead>
                     ))}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {riskPageRows.length === 0 ? (
-                    <TableRow><TableCell colSpan={13} className="py-10 text-center text-zinc-500">لا صفوف خطرة مطابقة</TableCell></TableRow>
+                    <TableRow><TableCell colSpan={13} className="py-10 text-center text-muted-foreground">لا صفوف خطرة مطابقة</TableCell></TableRow>
                   ) : riskPageRows.map((row) => (
                     <TableRow
                       key={row.cashMoveId}
-                      className="cursor-pointer border-zinc-800/80 bg-rose-500/5 hover:bg-rose-500/10"
+                      className="cursor-pointer border-border bg-destructive-soft hover:bg-destructive-soft"
                       onClick={() => setSelectedRow(row)}
                     >
                       <TableCell className="text-xs">{row.invDate}</TableCell>
@@ -662,53 +662,53 @@ export default function ClassificationLabPage() {
                       <TableCell className="text-xs">{row.inOut === 'in' ? 'وارد' : 'صادر'}</TableCell>
                       <TableCell className="max-w-[80px] truncate text-xs">{row.invType}</TableCell>
                       <TableCell className="max-w-[90px] truncate text-xs">{row.categoryName || '—'}</TableCell>
-                      <TableCell className="max-w-[100px] truncate text-xs text-zinc-500">{row.notes || '—'}</TableCell>
+                      <TableCell className="max-w-[100px] truncate text-xs text-muted-foreground">{row.notes || '—'}</TableCell>
                       <TableCell><FlowBadge value={row.suggestedFlowGroup} /></TableCell>
                       <TableCell><FlowBadge value={row.suggestedFlowKind} variant="kind" /></TableCell>
                       <TableCell className="text-xs">{PNL_LABELS[row.suggestedPnlImpact]}</TableCell>
                       <TableCell className="font-mono text-xs">{row.suggestedEmpId ? `#${row.suggestedEmpId}` : '—'}</TableCell>
-                      <TableCell className="font-mono text-[10px] text-cyan-400">{row.matchedRuleSource}</TableCell>
+                      <TableCell className="font-mono text-[10px] text-info">{row.matchedRuleSource}</TableCell>
                       <TableCell><ConfidenceBadge c={row.confidence} /></TableCell>
-                      <TableCell className="max-w-[140px] truncate text-[10px] text-zinc-400">{row.reason}</TableCell>
+                      <TableCell className="max-w-[140px] truncate text-[10px] text-muted-foreground">{row.reason}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
               </Table>
             </div>
-            <div className="mt-3 flex items-center justify-between text-xs text-zinc-500">
+            <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
               <span>{filteredRiskRows.length} صف خطر · صفحة {riskPage}/{riskTotalPages}</span>
               <div className="flex gap-2">
-                <Button size="sm" variant="outline" disabled={riskPage <= 1} onClick={() => setRiskPage((p) => p - 1)} className="h-7 border-zinc-700"><ChevronRight className="h-3 w-3" /></Button>
-                <Button size="sm" variant="outline" disabled={riskPage >= riskTotalPages} onClick={() => setRiskPage((p) => p + 1)} className="h-7 border-zinc-700"><ChevronLeft className="h-3 w-3" /></Button>
+                <Button size="sm" variant="outline" disabled={riskPage <= 1} onClick={() => setRiskPage((p) => p - 1)} className="h-7 border-input"><ChevronRight className="h-3 w-3" /></Button>
+                <Button size="sm" variant="outline" disabled={riskPage >= riskTotalPages} onClick={() => setRiskPage((p) => p + 1)} className="h-7 border-input"><ChevronLeft className="h-3 w-3" /></Button>
               </div>
             </div>
           </section>
 
           {/* Employee Payroll */}
-          <section className="rounded-xl border border-zinc-800/50 bg-zinc-900/40 p-4">
-            <h2 className="mb-3 text-sm font-medium text-zinc-300">مراجعة حركات الموظفين</h2>
+          <section className="rounded-xl border border-border bg-card p-4">
+            <h2 className="mb-3 text-sm font-medium text-foreground">مراجعة حركات الموظفين</h2>
             <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
               {employeeGroups.length === 0 ? (
-                <p className="text-sm text-zinc-500">لا حركات مرتبات/سلف في العينة</p>
+                <p className="text-sm text-muted-foreground">لا حركات مرتبات/سلف في العينة</p>
               ) : employeeGroups.map((g) => (
                 <div
                   key={g.empId ?? '__missing__'}
                   className={cn(
                     'rounded-lg border p-3',
-                    g.empId == null ? 'border-rose-500/30 bg-rose-500/5' : 'border-zinc-700/50 bg-zinc-950/40',
+                    g.empId == null ? 'border-destructive/30 bg-destructive-soft' : 'border-border bg-surface-muted',
                   )}
                 >
                   <div className="mb-2 flex items-center justify-between">
-                    <p className="font-medium text-zinc-200">{g.empLabel}</p>
-                    {g.empId == null && <Badge variant="outline" className="text-[10px] text-rose-400">بدون ربط</Badge>}
+                    <p className="font-medium text-foreground">{g.empLabel}</p>
+                    {g.empId == null && <Badge variant="outline" className="text-[10px] text-destructive">بدون ربط</Badge>}
                   </div>
-                  <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-zinc-400">
+                  <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-muted-foreground">
                     <span>سلف: {g.advances.count} ({formatMoney(g.advances.amount)})</span>
                     <span>مرتب: {g.salaryPayouts.count} ({formatMoney(g.salaryPayouts.amount)})</span>
                     <span>عمولة/بونص: {g.bonusCommission.count} ({formatMoney(g.bonusCommission.amount)})</span>
                     <span>خصومات: {g.deductions.count} ({formatMoney(g.deductions.amount)})</span>
                     {g.missingEmployee.count > 0 && (
-                      <span className="col-span-2 text-rose-400">بدون موظف: {g.missingEmployee.count}</span>
+                      <span className="col-span-2 text-destructive">بدون موظف: {g.missingEmployee.count}</span>
                     )}
                   </div>
                 </div>

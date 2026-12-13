@@ -11,6 +11,7 @@ vi.mock('@/components/ui/dialog', () => ({
   DialogHeader: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   DialogTitle: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2>,
   DialogFooter: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  DialogDescription: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
 
 describe('EmployeeLedgerPanel target separation', () => {
@@ -146,7 +147,7 @@ describe('EmployeeLedgerPanel target separation', () => {
             totalCredits: 450,
             totalDebits: 0,
             balance: 450,
-            filters: { empId: null, dateFrom: null, dateTo: null, month: '2026-07' },
+            filters: { empId: null, dateFrom: null, dateTo: null, month: new URL(u, 'https://example.test').searchParams.get('month'), branchId: null },
           }),
         };
       }
