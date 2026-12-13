@@ -4,7 +4,6 @@ import { useState } from 'react';
 import { Trash2, ShoppingCart, Pencil, Check, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import type { CartItem, Barber } from '@/lib/types';
 import { computeServiceLineTotals } from '@/lib/sales/service-line-totals';
 import { groupCartForDisplay } from '@/lib/pos/groomPackageCart';
@@ -103,7 +102,7 @@ export default function CartPanel({
           الخدمات المختارة ({displayRows.length})
         </h3>
       </div>
-      <ScrollArea className="max-h-[320px]">
+      <div className="min-w-0 md:max-h-[320px] md:overflow-y-auto md:overscroll-contain md:pe-1">
         <div className="space-y-1.5">
           {displayRows.map((row) => {
             if (row.kind === 'package') {
@@ -138,34 +137,33 @@ export default function CartPanel({
               return (
                 <div key={row.groupKey} className="space-y-1.5">
                   <div className="rounded-lg border border-primary/30 bg-card overflow-hidden">
-                    <div className="flex items-center justify-between p-2.5 group">
-                      <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex flex-wrap items-center justify-between gap-2 p-2.5">
+                      <div className="flex min-w-0 flex-1 items-start gap-2">
                         <span className="flex items-center justify-center w-6 h-6 rounded-full bg-primary/15 text-xs font-bold shrink-0 text-primary">
                           {idx}
                         </span>
                         <div className="min-w-0">
-                          <p className="text-sm font-medium truncate">
+                          <p className="break-words text-sm font-medium text-foreground">
                             {row.packageNameAr || row.packageName}
                           </p>
-                          <p className="text-xs text-muted-foreground truncate">
+                          <p className="break-words text-xs text-muted-foreground">
                             {row.includedCount} خدمات مشمولة · {row.anchor.EmpName}
-                          </p>
-                          <p className="text-[11px] text-muted-foreground mt-0.5" dir="ltr">
-                            {line.netAmount.toFixed(2)} ج.م
                           </p>
                         </div>
                       </div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-sm font-bold whitespace-nowrap">
+                      <div className="ms-auto flex flex-wrap items-center justify-end gap-1">
+                        <span className="me-1 whitespace-nowrap text-sm font-bold tabular-nums text-foreground">
                           {line.netAmount.toFixed(2)} ج.م
                         </span>
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="h-7 w-7 opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-foreground transition-opacity"
+                          className="size-11 shrink-0 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                           onClick={() =>
                             editingId === row.anchor.id ? cancelEdit() : openEdit(row.anchor)
                           }
+                          type="button"
+                          aria-label="تعديل الحلاق أو الخصم"
                           title="تعديل الحلاق / الخصم"
                         >
                           <Pencil className="w-3.5 h-3.5" />
@@ -173,8 +171,10 @@ export default function CartPanel({
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="h-7 w-7 opacity-0 group-hover:opacity-100 text-destructive hover:text-destructive transition-opacity"
+                          className="size-11 shrink-0 text-destructive hover:bg-destructive-soft hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring"
                           onClick={() => removePackageGroup(row.allIds)}
+                          type="button"
+                          aria-label="حذف الباقة"
                           title="حذف الباقة"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -189,11 +189,13 @@ export default function CartPanel({
                           {barbers.map((b) => (
                             <button
                               key={b.EmpID}
+                              type="button"
+                              aria-pressed={pickedBarber?.EmpID === b.EmpID}
                               onClick={() => setPickedBarber(b)}
-                              className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-all ${
+                              className={`min-h-11 rounded-md border px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                                 pickedBarber?.EmpID === b.EmpID
                                   ? 'bg-primary text-primary-foreground border-primary'
-                                  : 'border-border hover:bg-accent'
+                                  : 'border-border bg-card hover:bg-muted'
                               }`}
                             >
                               {b.EmpName}
@@ -201,11 +203,12 @@ export default function CartPanel({
                           ))}
                         </div>
                         <p className="text-xs text-muted-foreground font-medium pt-1">خصم الباقة:</p>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <button
                             type="button"
+                            aria-pressed={discountMode === 'value'}
                             onClick={() => setDiscountMode('value')}
-                            className={`px-2 py-1 rounded text-[11px] border ${
+                            className={`min-h-11 rounded-md border px-3 py-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                               discountMode === 'value'
                                 ? 'bg-primary text-primary-foreground border-primary'
                                 : 'border-border'
@@ -215,8 +218,9 @@ export default function CartPanel({
                           </button>
                           <button
                             type="button"
+                            aria-pressed={discountMode === 'percent'}
                             onClick={() => setDiscountMode('percent')}
-                            className={`px-2 py-1 rounded text-[11px] border ${
+                            className={`min-h-11 rounded-md border px-3 py-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                               discountMode === 'percent'
                                 ? 'bg-primary text-primary-foreground border-primary'
                                 : 'border-border'
@@ -230,18 +234,19 @@ export default function CartPanel({
                             step="0.01"
                             value={discountDraft}
                             onChange={(e) => setDiscountDraft(e.target.value)}
-                            className="h-7 text-xs w-24 text-center"
+                            aria-label={discountMode === 'percent' ? 'نسبة الخصم' : 'قيمة الخصم بالجنيه'}
+                            className="min-h-11 w-24 text-center text-sm tabular-nums"
                             dir="ltr"
                             placeholder={discountMode === 'percent' ? '%' : 'ج.م'}
                           />
                         </div>
                         <div className="flex gap-2 justify-end pt-1">
-                          <Button variant="ghost" size="sm" className="h-7 text-xs gap-1" onClick={cancelEdit}>
+                          <Button variant="ghost" size="sm" type="button" className="min-h-11 gap-1 text-xs" onClick={cancelEdit}>
                             <X className="w-3 h-3" /> إلغاء
                           </Button>
                           <Button
                             size="sm"
-                            className="h-7 text-xs gap-1"
+                            type="button" className="min-h-11 gap-1 text-xs"
                             onClick={() => confirmEdit(row.anchor)}
                             disabled={!pickedBarber}
                           >
@@ -263,27 +268,29 @@ export default function CartPanel({
                     return (
                       <div
                         key={addon.id}
-                        className="rounded-lg border border-border bg-card/80 ms-4 overflow-hidden"
+                        className="ms-2 overflow-hidden rounded-lg border border-border bg-card/80"
                       >
-                        <div className="flex items-center justify-between p-2.5 group">
-                          <div className="flex items-center gap-3 min-w-0">
+                        <div className="flex flex-wrap items-center justify-between gap-2 p-2.5">
+                          <div className="flex min-w-0 flex-1 items-start gap-2">
                             <span className="flex items-center justify-center w-6 h-6 rounded-full bg-muted text-xs font-bold shrink-0">
                               {visualIndex}
                             </span>
                             <div className="min-w-0">
-                              <p className="text-sm font-medium truncate">{addon.ProName}</p>
-                              <p className="text-xs text-muted-foreground truncate">{addon.EmpName}</p>
+                              <p className="break-words text-sm font-medium text-foreground">{addon.ProName}</p>
+                              <p className="break-words text-xs text-muted-foreground">{addon.EmpName}</p>
                             </div>
                           </div>
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-sm font-bold whitespace-nowrap">
+                          <div className="ms-auto flex flex-wrap items-center justify-end gap-1">
+                            <span className="me-1 whitespace-nowrap text-sm font-bold tabular-nums text-foreground">
                               {aLine.netAmount.toFixed(2)} ج.م
                             </span>
                             <Button
                               variant="ghost"
                               size="icon"
-                              className="h-7 w-7 opacity-0 group-hover:opacity-100 text-destructive hover:text-destructive transition-opacity"
+                              className="size-11 shrink-0 text-destructive hover:bg-destructive-soft hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring"
                               onClick={() => onRemove(addon.id)}
+                              type="button"
+                              aria-label="حذف الإضافة"
                               title="حذف الإضافة"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -295,8 +302,8 @@ export default function CartPanel({
                   })}
 
                   {addonTotal > 0 && (
-                    <p className="text-[10px] text-muted-foreground ms-4" dir="ltr">
-                      Package + extras = {(line.netAmount + addonTotal).toFixed(2)} EGP
+                    <p className="ms-2 rounded-md bg-muted px-2 py-1.5 text-xs font-medium text-foreground">
+                      إجمالي الباقة والإضافات: {(line.netAmount + addonTotal).toFixed(2)} ج.م
                     </p>
                   )}
                 </div>
@@ -322,14 +329,14 @@ export default function CartPanel({
             });
             return (
               <div key={item.id} className="rounded-lg border border-border bg-card overflow-hidden">
-                <div className="flex items-center justify-between p-2.5 group">
-                  <div className="flex items-center gap-3 min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-2 p-2.5">
+                  <div className="flex min-w-0 flex-1 items-start gap-2">
                     <span className="flex items-center justify-center w-6 h-6 rounded-full bg-muted text-xs font-bold shrink-0">
                       {idx}
                     </span>
                     <div className="min-w-0">
-                      <p className="text-sm font-medium truncate">{item.ProName}</p>
-                      <p className="text-xs text-muted-foreground truncate">{item.EmpName}</p>
+                      <p className="break-words text-sm font-medium text-foreground">{item.ProName}</p>
+                      <p className="break-words text-xs text-muted-foreground">{item.EmpName}</p>
                       <p className="text-[11px] text-muted-foreground mt-0.5" dir="ltr">
                         {line.grossAmount.toFixed(2)}
                         {line.discountValue > 0
@@ -339,24 +346,28 @@ export default function CartPanel({
                       </p>
                     </div>
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-sm font-bold whitespace-nowrap">
+                  <div className="ms-auto flex flex-wrap items-center justify-end gap-1">
+                    <span className="me-1 whitespace-nowrap text-sm font-bold tabular-nums text-foreground">
                       {line.netAmount.toFixed(2)} ج.م
                     </span>
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="h-7 w-7 opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-foreground transition-opacity"
+                      className="size-11 shrink-0 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                       onClick={() => (editingId === item.id ? cancelEdit() : openEdit(item))}
-                      title="تعديل الحلاق / الخصم"
+                      type="button"
+                          aria-label="تعديل الحلاق أو الخصم"
+                          title="تعديل الحلاق / الخصم"
                     >
                       <Pencil className="w-3.5 h-3.5" />
                     </Button>
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="h-7 w-7 opacity-0 group-hover:opacity-100 text-destructive hover:text-destructive transition-opacity"
+                      className="size-11 shrink-0 text-destructive hover:bg-destructive-soft hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring"
                       onClick={() => onRemove(item.id)}
+                      type="button"
+                      aria-label="حذف الخدمة"
                       title="حذف"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -371,11 +382,13 @@ export default function CartPanel({
                       {barbers.map((b) => (
                         <button
                           key={b.EmpID}
-                          onClick={() => setPickedBarber(b)}
-                          className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-all ${
+                          type="button"
+                              aria-pressed={pickedBarber?.EmpID === b.EmpID}
+                              onClick={() => setPickedBarber(b)}
+                          className={`min-h-11 rounded-md border px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                             pickedBarber?.EmpID === b.EmpID
                               ? 'bg-primary text-primary-foreground border-primary'
-                              : 'border-border hover:bg-accent'
+                              : 'border-border bg-card hover:bg-muted'
                           }`}
                         >
                           {b.EmpName}
@@ -384,11 +397,12 @@ export default function CartPanel({
                     </div>
 
                     <p className="text-xs text-muted-foreground font-medium pt-1">خصم الخدمة:</p>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => setDiscountMode('value')}
-                        className={`px-2 py-1 rounded text-[11px] border ${
+                        aria-pressed={discountMode === 'value'}
+                            onClick={() => setDiscountMode('value')}
+                        className={`min-h-11 rounded-md border px-3 py-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                           discountMode === 'value'
                             ? 'bg-primary text-primary-foreground border-primary'
                             : 'border-border'
@@ -398,8 +412,9 @@ export default function CartPanel({
                       </button>
                       <button
                         type="button"
-                        onClick={() => setDiscountMode('percent')}
-                        className={`px-2 py-1 rounded text-[11px] border ${
+                        aria-pressed={discountMode === 'percent'}
+                            onClick={() => setDiscountMode('percent')}
+                        className={`min-h-11 rounded-md border px-3 py-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                           discountMode === 'percent'
                             ? 'bg-primary text-primary-foreground border-primary'
                             : 'border-border'
@@ -413,7 +428,8 @@ export default function CartPanel({
                         step="0.01"
                         value={discountDraft}
                         onChange={(e) => setDiscountDraft(e.target.value)}
-                        className="h-7 text-xs w-24 text-center"
+                        aria-label={discountMode === 'percent' ? 'نسبة الخصم' : 'قيمة الخصم بالجنيه'}
+                            className="min-h-11 w-24 text-center text-sm tabular-nums"
                         dir="ltr"
                         placeholder={discountMode === 'percent' ? '%' : 'ج.م'}
                       />
@@ -427,12 +443,12 @@ export default function CartPanel({
                     </div>
 
                     <div className="flex gap-2 justify-end pt-1">
-                      <Button variant="ghost" size="sm" className="h-7 text-xs gap-1" onClick={cancelEdit}>
+                      <Button variant="ghost" size="sm" type="button" className="min-h-11 gap-1 text-xs" onClick={cancelEdit}>
                         <X className="w-3 h-3" /> إلغاء
                       </Button>
                       <Button
                         size="sm"
-                        className="h-7 text-xs gap-1"
+                        type="button" className="min-h-11 gap-1 text-xs"
                         onClick={() => confirmEdit(item)}
                         disabled={!pickedBarber}
                       >
@@ -445,7 +461,7 @@ export default function CartPanel({
             );
           })}
         </div>
-      </ScrollArea>
+      </div>
     </div>
   );
 }
