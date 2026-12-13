@@ -7,6 +7,9 @@ on:
       - 'src/lib/cut-club/memberOtp.ts'
       - 'src/lib/cut-club/memberWalletRead.ts'
       - 'src/lib/__tests__/cutClubMemberRealSql.test.ts'
+      - 'src/lib/cut-club/rewardSettlement.ts'
+      - 'src/lib/cut-club/sqlRewardPurchasePort.ts'
+      - 'src/lib/__tests__/cutClubRewardRealSql.test.ts'
       - 'scripts/cut-club/ci/seed-member-ephemeral-sql.cjs'
       - 'scripts/cut-club/sql/member-wallet-staging-schema.sql'
       - 'db/drvo-migrations/026-cut-club-member-wallet/schema.sql'
@@ -26,7 +29,7 @@ jobs:
       sqlserver:
         image: mcr.microsoft.com/mssql/server:2022-latest
         ports:
-          - 1433:1433
+          - 127.0.0.1:1433:1433
         env:
           ACCEPT_EULA: "Y"
           MSSQL_SA_PASSWORD: "Isolated-SQL-SA-2026-Only!"
@@ -58,3 +61,8 @@ jobs:
         run: node scripts/cut-club/ci/seed-member-ephemeral-sql.cjs
       - name: Exercise DRVO OTP verification workflow over real SQL (provider mocked ONLY)
         run: npx vitest run src/lib/__tests__/cutClubMemberRealSql.test.ts
+
+      - name: Exercise reward settlement with real isolated SQL transactions and synthetic stored sessions
+        env:
+          CUT_CLUB_REWARD_DISPOSABLE_SQL: '1'
+        run: npx vitest run src/lib/__tests__/cutClubRewardRealSql.test.ts

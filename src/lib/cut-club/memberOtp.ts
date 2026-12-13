@@ -1,6 +1,7 @@
 import 'server-only';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { getPool, sql } from '@/lib/db';
+import type { Request as SqlRequest, Transaction as SqlTransaction } from 'mssql';
 import { sendDrvowaCutClubOtp, verifyDrvowaCutClubOtp, type CutClubOtpPurpose } from '@/lib/integrations/drvowaClient';
 
 /** The POS staff session is NEVER accepted as a customer identity. */
@@ -231,9 +232,22 @@ export async function getCutClubSession(token: unknown): Promise<VerifiedMemberI
   if (!goodToken(token)) return null;
   const tenantId = cutClubTenant();
   const db=await getPool();
-  const result=await db.request().input('digest',sql.Char(64),digestToken(token))
+  return readCutClubSession(db.request(), token, tenantId, process.env.CUT_CLUB_AUTH_TENANT_CODE);
+}
+
+/** Same session/phone/tenant policy, using the caller's SERIALIZABLE transaction.
+ * Only for server-side settlement; caller must hold the transaction until commit.
+ */
+export async function getCutClubSessionInTransaction(token: unknown, tx: SqlTransaction, env: NodeJS.ProcessEnv = process.env): Promise<VerifiedMemberIdentity | null> {
+  if (!goodToken(token)) return null;
+  const tenantId = cutClubTenant(env);
+  return readCutClubSession(new sql.Request(tx), token, tenantId, env.CUT_CLUB_AUTH_TENANT_CODE);
+}
+
+async function readCutClubSession(req: SqlRequest, token: string, tenantId: string, tenantCode: string | undefined): Promise<VerifiedMemberIdentity | null> {
+  const result=await req.input('digest',sql.Char(64),digestToken(token))
     .input('tenant',sql.UniqueIdentifier,tenantId)
-    .input('tenantCode',sql.NVarChar(64),process.env.CUT_CLUB_AUTH_TENANT_CODE)
+    .input('tenantCode',sql.NVarChar(64),tenantCode)
     .query<{AccountID:string;TenantId:string;LegacyClientID:number|null;LinkStatus:VerifiedMemberIdentity['linkStatus'];ClientPhoneMatches:number|null}>(`
       SELECT a.AccountID,a.TenantId,a.LegacyClientID,a.LinkStatus,
         CASE WHEN a.LinkStatus<>'ACTIVE' THEN NULL
