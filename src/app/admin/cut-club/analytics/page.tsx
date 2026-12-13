@@ -96,12 +96,12 @@ export default function AnalyticsPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a] text-white">
+    <div className="min-h-screen bg-background text-foreground">
       <PageHeader
         icon={BarChart3}
         title="تحليلات الاقتصاد"
         description="مراقبة صحة اقتصاد الولاء"
-        gradient="from-cyan-500/20 to-blue-600/20"
+        gradient="bg-brand-soft"
       />
 
       <div className="px-4 sm:px-6 py-6 space-y-6">
@@ -119,75 +119,75 @@ export default function AnalyticsPage() {
                 value={formatNumber(data?.coinsGenerated || 0)}
                 icon={Coins}
                 trend={{ value: '+12.5%', isPositive: true }}
-                iconColor="text-yellow-400"
-                iconBgColor="bg-yellow-500/10"
+                iconColor="text-warning"
+                iconBgColor="bg-warning-soft"
               />
               <StatCard
                 title="النقاط المستبدلة"
                 value={formatNumber(data?.coinsSpent || 0)}
                 icon={ShoppingBag}
                 trend={{ value: '+8.3%', isPositive: true }}
-                iconColor="text-purple-400"
-                iconBgColor="bg-purple-500/10"
+                iconColor="text-brand"
+                iconBgColor="bg-brand-soft"
               />
               <StatCard
                 title="الالتزامات المعلقة"
                 value={formatNumber(data?.outstandingLiability || 0)}
                 icon={TrendingUp}
-                iconColor="text-orange-400"
-                iconBgColor="bg-orange-500/10"
+                iconColor="text-warning"
+                iconBgColor="bg-warning-soft"
               />
               <StatCard
                 title="متوسط رصيد العميل"
                 value={formatNumber(Math.round(data?.avgClientBalance || 0))}
                 icon={Users}
-                iconColor="text-blue-400"
-                iconBgColor="bg-blue-500/10"
+                iconColor="text-info"
+                iconBgColor="bg-info-soft"
               />
               <StatCard
                 title="متوسط المشتريات/عميل"
                 value={data?.avgPurchasesPerClient.toFixed(1) || '0'}
                 icon={Award}
-                iconColor="text-green-400"
-                iconBgColor="bg-green-500/10"
+                iconColor="text-success"
+                iconBgColor="bg-success-soft"
               />
               <StatCard
                 title="معدل التحويل لـ VIP"
                 value={`${data?.vipConversionRate.toFixed(1)}%`}
                 icon={TrendingUp}
                 trend={{ value: '+2.1%', isPositive: true }}
-                iconColor="text-pink-400"
-                iconBgColor="bg-pink-500/10"
+                iconColor="text-primary"
+                iconBgColor="bg-primary-soft"
               />
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <PremiumCard>
-                <h2 className="text-lg font-bold text-white mb-6">النقاط الشهرية</h2>
+                <h2 className="text-lg font-bold text-foreground mb-6">النقاط الشهرية</h2>
                 <div className="space-y-4">
                   {data?.monthlyData.map((month) => (
                     <div key={month.month} className="space-y-2">
                       <div className="flex items-center justify-between text-sm">
-                        <span className="text-zinc-400">{month.month}</span>
+                        <span className="text-muted-foreground">{month.month}</span>
                         <div className="flex items-center gap-4">
-                          <span className="text-green-400">
+                          <span className="text-success">
                             ↑ {formatNumber(month.issued)}
                           </span>
-                          <span className="text-purple-400">
+                          <span className="text-brand">
                             ↓ {formatNumber(month.spent)}
                           </span>
                         </div>
                       </div>
-                      <div className="h-2 bg-zinc-800 rounded-full overflow-hidden">
+                      <div className="h-2 bg-surface-muted rounded-full overflow-hidden">
                         <div className="h-full flex">
                           <div
-                            className="bg-green-500"
+                            className="bg-success"
                             style={{
                               width: `${(month.issued / (month.issued + month.spent)) * 100}%`,
                             }}
                           />
                           <div
-                            className="bg-purple-500"
+                            className="bg-brand"
                             style={{
                               width: `${(month.spent / (month.issued + month.spent)) * 100}%`,
                             }}
@@ -200,7 +200,7 @@ export default function AnalyticsPage() {
               </PremiumCard>
 
               <PremiumCard>
-                <h2 className="text-lg font-bold text-white mb-6">الإيرادات المكافئة</h2>
+                <h2 className="text-lg font-bold text-foreground mb-6">الإيرادات المكافئة</h2>
                 <div className="h-64 flex items-end justify-between gap-2">
                   {data?.monthlyData.map((month, index) => {
                     const maxRevenue = Math.max(...(data?.monthlyData.map(m => m.revenue) || [0]));
@@ -210,14 +210,14 @@ export default function AnalyticsPage() {
                       <div key={month.month} className="flex-1 flex flex-col items-center gap-2">
                         <div className="relative w-full group">
                           <div
-                            className="w-full bg-gradient-to-t from-cyan-500 to-blue-500 rounded-t-lg transition-all hover:from-cyan-400 hover:to-blue-400"
+                            className="w-full bg-info rounded-t-lg transition-all hover:bg-info/90"
                             style={{ height: `${height * 2}px` }}
                           />
-                          <div className="absolute -top-8 left-1/2 -translate-x-1/2 opacity-0 group-hover:opacity-100 transition-opacity bg-zinc-800 px-2 py-1 rounded text-xs whitespace-nowrap">
+                          <div className="absolute -top-8 left-1/2 -translate-x-1/2 opacity-0 group-hover:opacity-100 transition-opacity bg-surface-muted px-2 py-1 rounded text-xs whitespace-nowrap">
                             {formatCurrency(month.revenue)}
                           </div>
                         </div>
-                        <span className="text-xs text-zinc-500 rotate-0">
+                        <span className="text-xs text-muted-foreground rotate-0">
                           {month.month.slice(0, 3)}
                         </span>
                       </div>
@@ -229,30 +229,30 @@ export default function AnalyticsPage() {
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <PremiumCard>
-                <h2 className="text-lg font-bold text-white mb-6">توزيع المستويات</h2>
+                <h2 className="text-lg font-bold text-foreground mb-6">توزيع المستويات</h2>
                 <div className="space-y-4">
                   {data?.tierDistribution.map((tier) => {
                     const colors = {
-                      BRONZE: 'bg-amber-600',
-                      SILVER: 'bg-slate-400',
-                      GOLD: 'bg-yellow-500',
-                      VIP: 'bg-purple-500',
+                      BRONZE: 'bg-brand',
+                      SILVER: 'bg-muted-foreground',
+                      GOLD: 'bg-warning',
+                      VIP: 'bg-primary',
                     };
                     
                     return (
                       <div key={tier.tier} className="space-y-2">
                         <div className="flex items-center justify-between">
-                          <span className="text-sm font-medium text-white">{tier.tier}</span>
+                          <span className="text-sm font-medium text-foreground">{tier.tier}</span>
                           <div className="flex items-center gap-2">
-                            <span className="text-sm font-bold text-white">
+                            <span className="text-sm font-bold text-foreground">
                               {formatNumber(tier.count)}
                             </span>
-                            <span className="text-xs text-zinc-500">
+                            <span className="text-xs text-muted-foreground">
                               ({tier.percentage.toFixed(1)}%)
                             </span>
                           </div>
                         </div>
-                        <div className="h-3 bg-zinc-800 rounded-full overflow-hidden">
+                        <div className="h-3 bg-surface-muted rounded-full overflow-hidden">
                           <div
                             className={`h-full ${colors[tier.tier as keyof typeof colors]} transition-all`}
                             style={{ width: `${tier.percentage}%` }}
@@ -265,7 +265,7 @@ export default function AnalyticsPage() {
               </PremiumCard>
 
               <PremiumCard>
-                <h2 className="text-lg font-bold text-white mb-6">أفضل المكافآت</h2>
+                <h2 className="text-lg font-bold text-foreground mb-6">أفضل المكافآت</h2>
                 <div className="space-y-3">
                   {data?.topRewards.map((reward, index) => {
                     const usageRate = (reward.usage / reward.purchases) * 100;
@@ -273,28 +273,28 @@ export default function AnalyticsPage() {
                     return (
                       <div
                         key={reward.name}
-                        className="p-4 rounded-lg bg-zinc-800/50 border border-zinc-700"
+                        className="p-4 rounded-lg bg-surface-muted border border-border"
                       >
                         <div className="flex items-center justify-between mb-3">
                           <div className="flex items-center gap-3">
-                            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-yellow-500/10 border border-yellow-500/30 text-yellow-500 font-bold text-sm">
+                            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-warning-soft border border-warning/30 text-warning font-bold text-sm">
                               {index + 1}
                             </div>
-                            <span className="font-medium text-white">{reward.name}</span>
+                            <span className="font-medium text-foreground">{reward.name}</span>
                           </div>
                         </div>
                         <div className="grid grid-cols-3 gap-4 text-sm">
                           <div>
-                            <p className="text-zinc-400 text-xs">المشتريات</p>
-                            <p className="font-bold text-white">{formatNumber(reward.purchases)}</p>
+                            <p className="text-muted-foreground text-xs">المشتريات</p>
+                            <p className="font-bold text-foreground">{formatNumber(reward.purchases)}</p>
                           </div>
                           <div>
-                            <p className="text-zinc-400 text-xs">الاستخدام</p>
-                            <p className="font-bold text-green-400">{formatNumber(reward.usage)}</p>
+                            <p className="text-muted-foreground text-xs">الاستخدام</p>
+                            <p className="font-bold text-success">{formatNumber(reward.usage)}</p>
                           </div>
                           <div>
-                            <p className="text-zinc-400 text-xs">معدل الاستخدام</p>
-                            <p className="font-bold text-purple-400">{usageRate.toFixed(0)}%</p>
+                            <p className="text-muted-foreground text-xs">معدل الاستخدام</p>
+                            <p className="font-bold text-brand">{usageRate.toFixed(0)}%</p>
                           </div>
                         </div>
                       </div>

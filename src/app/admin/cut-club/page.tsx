@@ -25,10 +25,10 @@ interface StoreStats {
 }
 
 const quickLinks = [
-  { label: 'إدارة المتجر', href: '/admin/cut-club/store', icon: Store, color: 'text-blue-400' },
-  { label: 'المخزون', href: '/admin/cut-club/inventory', icon: Package, color: 'text-green-400' },
-  { label: 'صناديق الغموض', href: '/admin/cut-club/mystery-boxes', icon: Gift, color: 'text-purple-400' },
-  { label: 'الإعدادات', href: '/admin/cut-club/settings', icon: Settings, color: 'text-zinc-400' },
+  { label: 'إدارة المتجر', href: '/admin/cut-club/store', icon: Store, color: 'text-info' },
+  { label: 'المخزون', href: '/admin/cut-club/inventory', icon: Package, color: 'text-success' },
+  { label: 'صناديق الغموض', href: '/admin/cut-club/mystery-boxes', icon: Gift, color: 'text-brand' },
+  { label: 'الإعدادات', href: '/admin/cut-club/settings', icon: Settings, color: 'text-muted-foreground' },
 ];
 
 export default function CutClubOverviewPage() {
@@ -61,7 +61,7 @@ export default function CutClubOverviewPage() {
   const formatNumber = (num: number) => new Intl.NumberFormat('ar-EG').format(num);
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a] text-white">
+    <div className="min-h-screen bg-background text-foreground">
       <PageHeader
         icon={Crown}
         title="CUT CLUB"
@@ -71,7 +71,7 @@ export default function CutClubOverviewPage() {
             variant="outline"
             size="sm"
             onClick={fetchStats}
-            className="border-zinc-700 hover:bg-zinc-800"
+            className="border-border hover:bg-surface-muted"
           >
             <RefreshCw className="w-4 h-4 ml-2" />
             تحديث
@@ -81,7 +81,7 @@ export default function CutClubOverviewPage() {
 
       <div className="px-4 sm:px-6 py-6 space-y-6">
         {error && (
-          <div className="p-4 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400">
+          <div className="p-4 rounded-lg bg-destructive-soft border border-destructive/30 text-destructive">
             {error}
           </div>
         )}
@@ -98,58 +98,58 @@ export default function CutClubOverviewPage() {
                 title="إجمالي المنتجات"
                 value={formatNumber(stats?.totalItems || 0)}
                 icon={Package}
-                iconColor="text-blue-400"
-                iconBgColor="bg-blue-500/10"
+                iconColor="text-info"
+                iconBgColor="bg-info-soft"
               />
               <StatCard
                 title="المنتجات النشطة"
                 value={formatNumber(stats?.activeItems || 0)}
                 icon={Tag}
-                iconColor="text-green-400"
-                iconBgColor="bg-green-500/10"
+                iconColor="text-success"
+                iconBgColor="bg-success-soft"
               />
               <StatCard
                 title="المنتجات المميزة"
                 value={formatNumber(stats?.featuredItems || 0)}
                 icon={Crown}
-                iconColor="text-yellow-400"
-                iconBgColor="bg-yellow-500/10"
+                iconColor="text-warning"
+                iconBgColor="bg-warning-soft"
               />
               <StatCard
                 title="نفذ من المخزون"
                 value={formatNumber(stats?.outOfStockItems || 0)}
                 icon={AlertTriangle}
-                iconColor="text-red-400"
-                iconBgColor="bg-red-500/10"
+                iconColor="text-destructive"
+                iconBgColor="bg-destructive-soft"
               />
               <StatCard
                 title="إجمالي المشتريات"
                 value={formatNumber(stats?.totalPurchases || 0)}
                 icon={ShoppingBag}
-                iconColor="text-cyan-400"
-                iconBgColor="bg-cyan-500/10"
+                iconColor="text-info"
+                iconBgColor="bg-info-soft"
               />
               <StatCard
                 title="العناصر في المخزون"
                 value={formatNumber(stats?.totalInventoryItems || 0)}
                 icon={Users}
-                iconColor="text-purple-400"
-                iconBgColor="bg-purple-500/10"
+                iconColor="text-brand"
+                iconBgColor="bg-brand-soft"
               />
             </div>
 
             <PremiumCard>
-              <h2 className="text-lg font-bold text-white mb-4 flex items-center gap-2">
-                <BarChart3 className="h-5 w-5 text-yellow-500" />
+              <h2 className="text-lg font-bold text-foreground mb-4 flex items-center gap-2">
+                <BarChart3 className="h-5 w-5 text-warning" />
                 الوصول السريع
               </h2>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                 {quickLinks.map((link) => (
                   <Link key={link.href} href={link.href} className="group">
-                    <div className="p-4 rounded-lg bg-zinc-800/50 border border-zinc-700 hover:border-yellow-500/50 hover:bg-zinc-800 transition-all">
+                    <div className="p-4 rounded-lg bg-surface-muted border border-border hover:border-warning/50 hover:bg-surface-muted transition-all">
                       <link.icon className={`h-6 w-6 mb-2 ${link.color}`} />
-                      <p className="font-medium text-white group-hover:text-yellow-400 transition-colors">{link.label}</p>
-                      <ArrowUpRight className="h-4 w-4 text-zinc-500 group-hover:text-yellow-400 transition-colors mt-2" />
+                      <p className="font-medium text-foreground group-hover:text-warning transition-colors">{link.label}</p>
+                      <ArrowUpRight className="h-4 w-4 text-muted-foreground group-hover:text-warning transition-colors mt-2" />
                     </div>
                   </Link>
                 ))}

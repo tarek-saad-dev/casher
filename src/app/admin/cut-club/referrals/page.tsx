@@ -34,22 +34,22 @@ interface Referral {
 const statusConfig = {
   INVITED: {
     label: 'تم الإرسال',
-    color: 'bg-blue-500/10 text-blue-400 border-blue-500/30',
+    color: 'bg-info-soft text-info border-info/30',
     icon: Share2,
   },
   REGISTERED: {
     label: 'مسجل',
-    color: 'bg-purple-500/10 text-purple-400 border-purple-500/30',
+    color: 'bg-brand-soft text-brand border-brand/30',
     icon: UserPlus,
   },
   FIRST_VISIT: {
     label: 'زيارة أولى',
-    color: 'bg-yellow-500/10 text-yellow-400 border-yellow-500/30',
+    color: 'bg-warning-soft text-warning border-warning/30',
     icon: Clock,
   },
   REWARDED: {
     label: 'تمت المكافأة',
-    color: 'bg-green-500/10 text-green-400 border-green-500/30',
+    color: 'bg-success-soft text-success border-success/30',
     icon: CheckCircle2,
   },
 };
@@ -137,19 +137,19 @@ export default function ReferralsPage() {
   };
 
   const funnelSteps = [
-    { label: 'تم الإرسال', count: stats?.invitesSent || 0, color: 'bg-blue-500' },
-    { label: 'مسجل', count: 120, color: 'bg-purple-500' },
-    { label: 'زيارة أولى', count: 95, color: 'bg-yellow-500' },
-    { label: 'تمت المكافأة', count: stats?.successfulReferrals || 0, color: 'bg-green-500' },
+    { label: 'تم الإرسال', count: stats?.invitesSent || 0, color: 'bg-info text-info-foreground' },
+    { label: 'مسجل', count: 120, color: 'bg-brand text-brand-foreground' },
+    { label: 'زيارة أولى', count: 95, color: 'bg-warning text-warning-foreground' },
+    { label: 'تمت المكافأة', count: stats?.successfulReferrals || 0, color: 'bg-success text-success-foreground' },
   ];
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a] text-white">
+    <div className="min-h-screen bg-background text-foreground">
       <PageHeader
         icon={UserPlus}
         title="إدارة الإحالات"
         description="تتبع دعوات العملاء والمكافآت"
-        gradient="from-green-500/20 to-emerald-600/20"
+        gradient="bg-brand-soft"
       />
 
       <div className="px-4 sm:px-6 py-6 space-y-6">
@@ -166,34 +166,34 @@ export default function ReferralsPage() {
                 title="الدعوات المرسلة"
                 value={formatNumber(stats?.invitesSent || 0)}
                 icon={Share2}
-                iconColor="text-blue-400"
-                iconBgColor="bg-blue-500/10"
+                iconColor="text-info"
+                iconBgColor="bg-info-soft"
               />
               <StatCard
                 title="الإحالات الناجحة"
                 value={formatNumber(stats?.successfulReferrals || 0)}
                 icon={CheckCircle2}
-                iconColor="text-green-400"
-                iconBgColor="bg-green-500/10"
+                iconColor="text-success"
+                iconBgColor="bg-success-soft"
               />
               <StatCard
                 title="تكلفة المكافآت"
                 value={formatNumber(stats?.rewardCost || 0)}
                 icon={Gift}
-                iconColor="text-yellow-400"
-                iconBgColor="bg-yellow-500/10"
+                iconColor="text-warning"
+                iconBgColor="bg-warning-soft"
               />
               <StatCard
                 title="معدل التحويل"
                 value={`${stats?.conversionRate.toFixed(1)}%`}
                 icon={TrendingUp}
-                iconColor="text-purple-400"
-                iconBgColor="bg-purple-500/10"
+                iconColor="text-brand"
+                iconBgColor="bg-brand-soft"
               />
             </div>
 
             <PremiumCard>
-              <h2 className="text-lg font-bold text-white mb-6">مسار الإحالة</h2>
+              <h2 className="text-lg font-bold text-foreground mb-6">مسار الإحالة</h2>
               <div className="space-y-3">
                 {funnelSteps.map((step, index) => {
                   const percentage = ((step.count / (stats?.invitesSent || 1)) * 100).toFixed(1);
@@ -202,21 +202,21 @@ export default function ReferralsPage() {
                   return (
                     <div key={step.label} className="relative">
                       <div className="flex items-center justify-between mb-2">
-                        <span className="text-sm font-medium text-white">{step.label}</span>
+                        <span className="text-sm font-medium text-foreground">{step.label}</span>
                         <div className="flex items-center gap-2">
-                          <span className="text-sm font-bold text-white">
+                          <span className="text-sm font-bold text-foreground">
                             {formatNumber(step.count)}
                           </span>
-                          <span className="text-xs text-zinc-500">({percentage}%)</span>
+                          <span className="text-xs text-muted-foreground">({percentage}%)</span>
                         </div>
                       </div>
-                      <div className="h-8 bg-zinc-800 rounded-lg overflow-hidden">
+                      <div className="h-8 bg-surface-muted rounded-lg overflow-hidden">
                         <div
                           className={`h-full ${step.color} transition-all duration-500 flex items-center justify-end px-3`}
                           style={{ width }}
                         >
                           {parseFloat(percentage) > 15 && (
-                            <span className="text-xs font-semibold text-white">
+                            <span className="text-xs font-semibold">
                               {percentage}%
                             </span>
                           )}
@@ -224,7 +224,7 @@ export default function ReferralsPage() {
                       </div>
                       {index < funnelSteps.length - 1 && (
                         <div className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 z-10">
-                          <div className="w-6 h-6 rotate-45 bg-zinc-900 border-2 border-zinc-800" />
+                          <div className="w-6 h-6 rotate-45 bg-card border-2 border-border" />
                         </div>
                       )}
                     </div>
@@ -234,8 +234,8 @@ export default function ReferralsPage() {
             </PremiumCard>
 
             <PremiumCard noPadding>
-              <div className="p-6 border-b border-zinc-800">
-                <h2 className="text-lg font-bold text-white">الإحالات الأخيرة</h2>
+              <div className="p-6 border-b border-border">
+                <h2 className="text-lg font-bold text-foreground">الإحالات الأخيرة</h2>
               </div>
               {loading ? (
                 <div className="p-6">
@@ -244,24 +244,24 @@ export default function ReferralsPage() {
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full">
-                    <thead className="bg-zinc-800/50 border-b border-zinc-800">
+                    <thead className="bg-surface-muted border-b border-border">
                       <tr>
-                        <th className="px-6 py-4 text-right text-sm font-semibold text-zinc-400">
+                        <th className="px-6 py-4 text-right text-sm font-semibold text-muted-foreground">
                           المُحيل
                         </th>
-                        <th className="px-6 py-4 text-right text-sm font-semibold text-zinc-400">
+                        <th className="px-6 py-4 text-right text-sm font-semibold text-muted-foreground">
                           العميل الجديد
                         </th>
-                        <th className="px-6 py-4 text-right text-sm font-semibold text-zinc-400">
+                        <th className="px-6 py-4 text-right text-sm font-semibold text-muted-foreground">
                           رقم الهاتف
                         </th>
-                        <th className="px-6 py-4 text-right text-sm font-semibold text-zinc-400">
+                        <th className="px-6 py-4 text-right text-sm font-semibold text-muted-foreground">
                           تاريخ الدعوة
                         </th>
-                        <th className="px-6 py-4 text-right text-sm font-semibold text-zinc-400">
+                        <th className="px-6 py-4 text-right text-sm font-semibold text-muted-foreground">
                           الحالة
                         </th>
-                        <th className="px-6 py-4 text-right text-sm font-semibold text-zinc-400">
+                        <th className="px-6 py-4 text-right text-sm font-semibold text-muted-foreground">
                           المكافأة
                         </th>
                       </tr>
@@ -272,21 +272,21 @@ export default function ReferralsPage() {
                         return (
                           <tr
                             key={referral.id}
-                            className="hover:bg-zinc-800/30 transition-colors"
+                            className="hover:bg-surface-muted transition-colors"
                           >
                             <td className="px-6 py-4">
-                              <p className="font-medium text-white">{referral.referrerName}</p>
+                              <p className="font-medium text-foreground">{referral.referrerName}</p>
                             </td>
                             <td className="px-6 py-4">
-                              <p className="text-sm text-white">{referral.referredName}</p>
+                              <p className="text-sm text-foreground">{referral.referredName}</p>
                             </td>
                             <td className="px-6 py-4">
-                              <p className="text-sm text-zinc-400 font-mono">
+                              <p className="text-sm text-muted-foreground font-mono">
                                 {referral.referredPhone}
                               </p>
                             </td>
                             <td className="px-6 py-4">
-                              <p className="text-sm text-zinc-300">
+                              <p className="text-sm text-foreground">
                                 {formatDate(referral.inviteDate)}
                               </p>
                             </td>
@@ -300,11 +300,11 @@ export default function ReferralsPage() {
                             </td>
                             <td className="px-6 py-4">
                               {referral.rewardCoins ? (
-                                <p className="text-sm font-bold text-yellow-400">
+                                <p className="text-sm font-bold text-warning">
                                   {formatNumber(referral.rewardCoins)} نقطة
                                 </p>
                               ) : (
-                                <p className="text-sm text-zinc-500">-</p>
+                                <p className="text-sm text-muted-foreground">-</p>
                               )}
                             </td>
                           </tr>

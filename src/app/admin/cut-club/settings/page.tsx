@@ -44,21 +44,21 @@ export default function SettingsPage() {
   });
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a] text-white">
+    <div className="min-h-screen bg-background text-foreground">
       <PageHeader
         icon={SettingsIcon}
         title="إعدادات CUT CLUB"
         description="تكوين قواعد وإعدادات اقتصاد الولاء"
-        gradient="from-zinc-500/20 to-slate-600/20"
+        gradient="bg-brand-soft"
       />
 
       <div className="px-4 sm:px-6 py-6 space-y-6">
         <PremiumCard>
           <div className="flex items-center gap-3 mb-6">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-yellow-500/10 border border-yellow-500/30">
-              <Coins className="h-5 w-5 text-yellow-500" />
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-warning-soft border border-warning/30">
+              <Coins className="h-5 w-5 text-warning" />
             </div>
-            <h2 className="text-lg font-bold text-white">إعدادات النقاط</h2>
+            <h2 className="text-lg font-bold text-foreground">إعدادات النقاط</h2>
           </div>
 
           <div className="space-y-6">
@@ -74,9 +74,9 @@ export default function SettingsPage() {
                       pointsPerCurrency: parseFloat(e.target.value),
                     })
                   }
-                  className="bg-zinc-800 border-zinc-700"
+                  className="bg-surface-muted border-border"
                 />
-                <p className="text-xs text-zinc-500">
+                <p className="text-xs text-muted-foreground">
                   عدد النقاط التي يكسبها العميل لكل جنيه ينفقه
                 </p>
               </div>
@@ -93,21 +93,21 @@ export default function SettingsPage() {
                       coinMultiplier: parseFloat(e.target.value),
                     })
                   }
-                  className="bg-zinc-800 border-zinc-700"
+                  className="bg-surface-muted border-border"
                 />
-                <p className="text-xs text-zinc-500">
+                <p className="text-xs text-muted-foreground">
                   مضاعف عام يطبق على جميع النقاط المكتسبة
                 </p>
               </div>
             </div>
 
-            <Separator className="bg-zinc-800" />
+            <Separator className="bg-surface-muted" />
 
             <div className="space-y-4">
-              <div className="flex items-center justify-between p-4 rounded-lg bg-zinc-800/50 border border-zinc-700">
+              <div className="flex items-center justify-between p-4 rounded-lg bg-surface-muted border border-border">
                 <div className="flex-1">
                   <Label>تفعيل انتهاء صلاحية النقاط</Label>
-                  <p className="text-xs text-zinc-400 mt-1">
+                  <p className="text-xs text-muted-foreground mt-1">
                     النقاط غير المستخدمة ستنتهي صلاحيتها بعد فترة محددة
                   </p>
                 </div>
@@ -131,7 +131,7 @@ export default function SettingsPage() {
                         expiryDays: parseInt(e.target.value),
                       })
                     }
-                    className="bg-zinc-800 border-zinc-700"
+                    className="bg-surface-muted border-border"
                   />
                 </div>
               )}
@@ -141,17 +141,17 @@ export default function SettingsPage() {
 
         <PremiumCard>
           <div className="flex items-center gap-3 mb-6">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-500/10 border border-blue-500/30">
-              <Store className="h-5 w-5 text-blue-500" />
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-info-soft border border-info/30">
+              <Store className="h-5 w-5 text-info" />
             </div>
-            <h2 className="text-lg font-bold text-white">إعدادات المتجر</h2>
+            <h2 className="text-lg font-bold text-foreground">إعدادات المتجر</h2>
           </div>
 
           <div className="space-y-6">
-            <div className="flex items-center justify-between p-4 rounded-lg bg-zinc-800/50 border border-zinc-700">
+            <div className="flex items-center justify-between p-4 rounded-lg bg-surface-muted border border-border">
               <div className="flex-1">
                 <Label>تفعيل المتجر</Label>
-                <p className="text-xs text-zinc-400 mt-1">
+                <p className="text-xs text-muted-foreground mt-1">
                   السماح للعملاء بشراء المكافآت من المتجر
                 </p>
               </div>
@@ -176,9 +176,9 @@ export default function SettingsPage() {
                         minPurchaseInterval: parseInt(e.target.value),
                       })
                     }
-                    className="bg-zinc-800 border-zinc-700"
+                    className="bg-surface-muted border-border"
                   />
-                  <p className="text-xs text-zinc-500">0 = بدون حد</p>
+                  <p className="text-xs text-muted-foreground">0 = بدون حد</p>
                 </div>
 
                 <div className="space-y-2">
@@ -192,9 +192,9 @@ export default function SettingsPage() {
                         maxPurchasesPerDay: parseInt(e.target.value),
                       })
                     }
-                    className="bg-zinc-800 border-zinc-700"
+                    className="bg-surface-muted border-border"
                   />
-                  <p className="text-xs text-zinc-500">0 = بدون حد</p>
+                  <p className="text-xs text-muted-foreground">0 = بدون حد</p>
                 </div>
               </div>
             )}
@@ -204,17 +204,17 @@ export default function SettingsPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <PremiumCard>
             <div className="flex items-center gap-3 mb-6">
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-green-500/10 border border-green-500/30">
-                <UserPlus className="h-5 w-5 text-green-500" />
+              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-success-soft border border-success/30">
+                <UserPlus className="h-5 w-5 text-success" />
               </div>
-              <h2 className="text-lg font-bold text-white">إعدادات الإحالة</h2>
+              <h2 className="text-lg font-bold text-foreground">إعدادات الإحالة</h2>
             </div>
 
             <div className="space-y-4">
-              <div className="flex items-center justify-between p-4 rounded-lg bg-zinc-800/50 border border-zinc-700">
+              <div className="flex items-center justify-between p-4 rounded-lg bg-surface-muted border border-border">
                 <div className="flex-1">
                   <Label>تفعيل الإحالات</Label>
-                  <p className="text-xs text-zinc-400 mt-1">
+                  <p className="text-xs text-muted-foreground mt-1">
                     السماح للعملاء بدعوة أصدقاء
                   </p>
                 </div>
@@ -239,14 +239,14 @@ export default function SettingsPage() {
                           rewardCoins: parseInt(e.target.value),
                         })
                       }
-                      className="bg-zinc-800 border-zinc-700"
+                      className="bg-surface-muted border-border"
                     />
                   </div>
 
-                  <div className="flex items-center justify-between p-4 rounded-lg bg-zinc-800/50 border border-zinc-700">
+                  <div className="flex items-center justify-between p-4 rounded-lg bg-surface-muted border border-border">
                     <div className="flex-1">
                       <Label>يتطلب زيارة أولى</Label>
-                      <p className="text-xs text-zinc-400 mt-1">
+                      <p className="text-xs text-muted-foreground mt-1">
                         المكافأة تُمنح بعد الزيارة الأولى للمُحال
                       </p>
                     </div>
@@ -267,17 +267,17 @@ export default function SettingsPage() {
 
           <PremiumCard>
             <div className="flex items-center gap-3 mb-6">
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-purple-500/10 border border-purple-500/30">
-                <Package className="h-5 w-5 text-purple-500" />
+              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-brand-soft border border-brand/30">
+                <Package className="h-5 w-5 text-brand" />
               </div>
-              <h2 className="text-lg font-bold text-white">إعدادات صناديق الغموض</h2>
+              <h2 className="text-lg font-bold text-foreground">إعدادات صناديق الغموض</h2>
             </div>
 
             <div className="space-y-4">
-              <div className="flex items-center justify-between p-4 rounded-lg bg-zinc-800/50 border border-zinc-700">
+              <div className="flex items-center justify-between p-4 rounded-lg bg-surface-muted border border-border">
                 <div className="flex-1">
                   <Label>تفعيل صناديق الغموض</Label>
-                  <p className="text-xs text-zinc-400 mt-1">
+                  <p className="text-xs text-muted-foreground mt-1">
                     السماح للعملاء بفتح صناديق الغموض
                   </p>
                 </div>
@@ -301,9 +301,9 @@ export default function SettingsPage() {
                         dailyLimit: parseInt(e.target.value),
                       })
                     }
-                    className="bg-zinc-800 border-zinc-700"
+                    className="bg-surface-muted border-border"
                   />
-                  <p className="text-xs text-zinc-500">
+                  <p className="text-xs text-muted-foreground">
                     عدد الصناديق التي يمكن فتحها يومياً
                   </p>
                 </div>
@@ -314,17 +314,17 @@ export default function SettingsPage() {
 
         <PremiumCard>
           <div className="flex items-center gap-3 mb-6">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-pink-500/10 border border-pink-500/30">
-              <Crown className="h-5 w-5 text-pink-500" />
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary-soft border border-primary/30">
+              <Crown className="h-5 w-5 text-primary" />
             </div>
-            <h2 className="text-lg font-bold text-white">إعدادات المستويات</h2>
+            <h2 className="text-lg font-bold text-foreground">إعدادات المستويات</h2>
           </div>
 
           <div className="space-y-4">
-            <div className="flex items-center justify-between p-4 rounded-lg bg-zinc-800/50 border border-zinc-700">
+            <div className="flex items-center justify-between p-4 rounded-lg bg-surface-muted border border-border">
               <div className="flex-1">
                 <Label>الترقية التلقائية</Label>
-                <p className="text-xs text-zinc-400 mt-1">
+                <p className="text-xs text-muted-foreground mt-1">
                   ترقية العملاء تلقائياً عند الوصول للنقاط المطلوبة
                 </p>
               </div>
@@ -336,10 +336,10 @@ export default function SettingsPage() {
               />
             </div>
 
-            <div className="flex items-center justify-between p-4 rounded-lg bg-zinc-800/50 border border-zinc-700">
+            <div className="flex items-center justify-between p-4 rounded-lg bg-surface-muted border border-border">
               <div className="flex-1">
                 <Label>إشعار الترقية</Label>
-                <p className="text-xs text-zinc-400 mt-1">
+                <p className="text-xs text-muted-foreground mt-1">
                   إرسال إشعار للعميل عند الترقية
                 </p>
               </div>
@@ -353,73 +353,73 @@ export default function SettingsPage() {
           </div>
         </PremiumCard>
 
-        <PremiumCard className="border-red-500/20">
+        <PremiumCard className="border-destructive/20">
           <div className="flex items-center gap-3 mb-6">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-red-500/10 border border-red-500/30">
-              <AlertTriangle className="h-5 w-5 text-red-500" />
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-destructive-soft border border-destructive/30">
+              <AlertTriangle className="h-5 w-5 text-destructive" />
             </div>
-            <h2 className="text-lg font-bold text-red-400">منطقة الخطر</h2>
+            <h2 className="text-lg font-bold text-destructive">منطقة الخطر</h2>
           </div>
 
           <div className="space-y-3">
-            <div className="flex items-center justify-between p-4 rounded-lg bg-red-500/5 border border-red-500/20">
+            <div className="flex items-center justify-between p-4 rounded-lg bg-destructive-soft border border-destructive/20">
               <div className="flex-1">
-                <Label className="text-red-400">إعادة تعيين الاقتصاد</Label>
-                <p className="text-xs text-zinc-400 mt-1">
+                <Label className="text-destructive">إعادة تعيين الاقتصاد</Label>
+                <p className="text-xs text-muted-foreground mt-1">
                   حذف جميع النقاط والمعاملات (لا يمكن التراجع)
                 </p>
               </div>
               <Button
                 variant="outline"
-                className="border-red-500/30 text-red-400 hover:bg-red-500/10"
+                className="border-destructive/30 text-destructive hover:bg-destructive-soft"
               >
                 <Trash2 className="w-4 h-4 ml-2" />
                 إعادة تعيين
               </Button>
             </div>
 
-            <div className="flex items-center justify-between p-4 rounded-lg bg-red-500/5 border border-red-500/20">
+            <div className="flex items-center justify-between p-4 rounded-lg bg-destructive-soft border border-destructive/20">
               <div className="flex-1">
-                <Label className="text-red-400">تعطيل المتجر</Label>
-                <p className="text-xs text-zinc-400 mt-1">
+                <Label className="text-destructive">تعطيل المتجر</Label>
+                <p className="text-xs text-muted-foreground mt-1">
                   إيقاف جميع عمليات الشراء من المتجر
                 </p>
               </div>
               <Button
                 variant="outline"
-                className="border-red-500/30 text-red-400 hover:bg-red-500/10"
+                className="border-destructive/30 text-destructive hover:bg-destructive-soft"
               >
                 <Power className="w-4 h-4 ml-2" />
                 تعطيل
               </Button>
             </div>
 
-            <div className="flex items-center justify-between p-4 rounded-lg bg-red-500/5 border border-red-500/20">
+            <div className="flex items-center justify-between p-4 rounded-lg bg-destructive-soft border border-destructive/20">
               <div className="flex-1">
-                <Label className="text-red-400">تعطيل الإحالات</Label>
-                <p className="text-xs text-zinc-400 mt-1">
+                <Label className="text-destructive">تعطيل الإحالات</Label>
+                <p className="text-xs text-muted-foreground mt-1">
                   إيقاف نظام الإحالات بالكامل
                 </p>
               </div>
               <Button
                 variant="outline"
-                className="border-red-500/30 text-red-400 hover:bg-red-500/10"
+                className="border-destructive/30 text-destructive hover:bg-destructive-soft"
               >
                 <Power className="w-4 h-4 ml-2" />
                 تعطيل
               </Button>
             </div>
 
-            <div className="flex items-center justify-between p-4 rounded-lg bg-red-500/5 border border-red-500/20">
+            <div className="flex items-center justify-between p-4 rounded-lg bg-destructive-soft border border-destructive/20">
               <div className="flex-1">
-                <Label className="text-red-400">تعطيل صناديق الغموض</Label>
-                <p className="text-xs text-zinc-400 mt-1">
+                <Label className="text-destructive">تعطيل صناديق الغموض</Label>
+                <p className="text-xs text-muted-foreground mt-1">
                   إيقاف جميع صناديق الغموض
                 </p>
               </div>
               <Button
                 variant="outline"
-                className="border-red-500/30 text-red-400 hover:bg-red-500/10"
+                className="border-destructive/30 text-destructive hover:bg-destructive-soft"
               >
                 <Power className="w-4 h-4 ml-2" />
                 تعطيل
@@ -431,11 +431,11 @@ export default function SettingsPage() {
         <div className="flex justify-end gap-3">
           <Button
             variant="outline"
-            className="border-zinc-700 hover:bg-zinc-800"
+            className="border-border hover:bg-surface-muted"
           >
             إلغاء
           </Button>
-          <Button className="bg-yellow-500 hover:bg-yellow-600 text-black font-semibold">
+          <Button className="bg-primary hover:bg-primary-hover text-primary-foreground font-semibold">
             حفظ جميع الإعدادات
           </Button>
         </div>

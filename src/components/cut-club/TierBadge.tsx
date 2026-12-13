@@ -9,28 +9,24 @@ interface TierBadgeProps {
 
 const tierConfig = {
   BRONZE: {
-    bg: 'bg-amber-700/20',
-    text: 'text-amber-600',
-    border: 'border-amber-700/30',
-    glow: 'shadow-amber-500/20',
+    bg: 'bg-brand-soft',
+    text: 'text-brand',
+    border: 'border-brand/30',
   },
   SILVER: {
-    bg: 'bg-slate-400/20',
-    text: 'text-slate-400',
-    border: 'border-slate-400/30',
-    glow: 'shadow-slate-400/20',
+    bg: 'bg-surface-muted',
+    text: 'text-muted-foreground',
+    border: 'border-border',
   },
   GOLD: {
-    bg: 'bg-yellow-500/20',
-    text: 'text-yellow-500',
-    border: 'border-yellow-500/30',
-    glow: 'shadow-yellow-500/20',
+    bg: 'bg-warning-soft',
+    text: 'text-warning',
+    border: 'border-warning/30',
   },
   VIP: {
-    bg: 'bg-purple-500/20',
-    text: 'text-purple-400',
-    border: 'border-purple-500/30',
-    glow: 'shadow-purple-500/20',
+    bg: 'bg-primary-soft',
+    text: 'text-primary',
+    border: 'border-primary/30',
   },
 };
 
@@ -46,9 +42,8 @@ export default function TierBadge({ tier, size = 'md' }: TierBadgeProps) {
   return (
     <Badge
       className={`
-        ${config.bg} ${config.text} ${config.border} ${config.glow}
+        ${config.bg} ${config.text} ${config.border}
         border font-semibold ${sizeClasses[size]}
-        shadow-lg
       `}
     >
       {tier}
