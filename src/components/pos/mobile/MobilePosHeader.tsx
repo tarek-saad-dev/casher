@@ -84,8 +84,8 @@ export default function MobilePosHeader({
               className={`truncate rounded-md px-1.5 py-0.5 text-[10px] ${
                 hasOpenShift && operationalBranch
                   ? viewMatchesOperational
-                    ? 'bg-success/10 text-success'
-                    : 'bg-amber-500/10 text-amber-700 dark:text-amber-400'
+                    ? 'bg-success-soft text-success'
+                    : 'bg-warning-soft text-warning'
                   : 'bg-muted text-muted-foreground'
               }`}
               aria-label="الحالة التشغيلية"

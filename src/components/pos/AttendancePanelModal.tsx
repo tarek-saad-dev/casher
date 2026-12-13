@@ -73,7 +73,7 @@ export default function AttendancePanelModal({ open, onClose }: AttendancePanelM
             onClick={() => setTransferOpen(true)}
             data-testid="pos-attendance-temporary-transfer"
             title="نقل موظف ليوم واحد لفرع آخر"
-            className="flex h-10 items-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 text-xs font-medium text-amber-300 transition-colors hover:bg-amber-500/20 sm:text-sm"
+            className="flex h-10 items-center gap-1.5 rounded-xl border border-warning/35 bg-warning-soft px-3 text-xs font-medium text-warning transition-colors hover:border-warning sm:text-sm"
           >
             <ArrowLeftRight className="h-4 w-4 shrink-0" />
             <span className="hidden sm:inline">نقل موظف اليوم</span>

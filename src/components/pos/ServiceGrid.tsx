@@ -104,7 +104,7 @@ export default function ServiceGrid({ services, selectedBarber, onAddItem }: Ser
                     )}
                     {isHot && (
                       <div className="absolute left-2 top-2 flex items-center gap-0.5">
-                        <Flame className="w-3 h-3 text-orange-400" />
+                        <Flame className="w-3 h-3 text-warning" />
                       </div>
                     )}
                     <div className="absolute left-2 bottom-2 opacity-0 group-hover:opacity-100 transition-opacity">

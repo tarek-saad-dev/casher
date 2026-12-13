@@ -77,7 +77,7 @@ export default function BarberHandoffInbox({ enabled, onClaim, claimingId }: Pro
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="inline-flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm font-semibold text-amber-900 hover:bg-amber-500/15 dark:text-amber-100"
+        className="inline-flex items-center gap-2 rounded-xl border border-warning/30 bg-warning-soft px-3 py-2 text-sm font-semibold text-warning hover:border-warning"
       >
         <Bell className="h-4 w-4" />
         وارد الحلاقين ({items.length})
@@ -113,7 +113,7 @@ export default function BarberHandoffInbox({ enabled, onClaim, claimingId }: Pro
                       setOpen(false);
                       void refresh();
                     }}
-                    className="flex w-full flex-col gap-1 rounded-xl border border-border/70 bg-background px-3 py-2 text-right transition hover:border-amber-500/40 disabled:opacity-60"
+                    className="flex w-full flex-col gap-1 rounded-xl border border-border/70 bg-background px-3 py-2 text-right transition hover:border-warning/40 disabled:opacity-60"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <span className="text-sm font-bold">{item.clientName}</span>
@@ -128,7 +128,7 @@ export default function BarberHandoffInbox({ enabled, onClaim, claimingId }: Pro
                       <span>{minutesAgo(item.updatedAt)}</span>
                     </div>
                     {item.lockedByOther ? (
-                      <span className="text-[11px] text-amber-700 dark:text-amber-300">مفتوح على جهاز آخر</span>
+                      <span className="text-[11px] text-warning">مفتوح على جهاز آخر</span>
                     ) : null}
                     {busy ? (
                       <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
