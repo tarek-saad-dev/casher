@@ -1,6 +1,8 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import Link from 'next/link';
+import { isMysteryBoxType, ordinaryCatalogOptions } from './catalog-item-policy';
 import {
   Store, Plus, Search, Edit, Power, Trash2,
   Package, Star, Clock, Image as ImageIcon, Loader2, FolderTree
@@ -295,6 +297,7 @@ export default function StorePage() {
   };
 
   const openEditModal = (item: ApiStoreItem) => {
+    if (isMysteryBoxType(item.itemType)) return;
     setEditingItem(item);
     setFormData({
       categoryId: item.categoryId,
@@ -320,6 +323,10 @@ export default function StorePage() {
   };
 
   const handleSave = async () => {
+    if (isMysteryBoxType(formData.itemType) || isMysteryBoxType(editingItem?.itemType)) {
+      setError('استخدم إدارة صناديق الغموض لتعديل الصناديق.');
+      return;
+    }
     setSaving(true);
     setError('');
     try {
@@ -355,6 +362,7 @@ export default function StorePage() {
   };
 
   const toggleActive = async (item: ApiStoreItem) => {
+    if (isMysteryBoxType(item.itemType)) return;
     try {
       const res = await fetch(`/api/admin/store/items/${item.itemId}`, {
         method: 'PATCH',
@@ -369,6 +377,7 @@ export default function StorePage() {
   };
 
   const handleDelete = async (item: ApiStoreItem) => {
+    if (isMysteryBoxType(item.itemType)) return;
     if (!confirm('هل أنت متأكد من إلغاء تنشيط هذا المنتج؟')) return;
     try {
       const res = await fetch(`/api/admin/store/items/${item.itemId}`, { method: 'DELETE' });
@@ -389,7 +398,10 @@ export default function StorePage() {
         description="إدارة جميع المكافآت والمنتجات المتاحة"
         gradient="from-blue-500/20 to-cyan-600/20"
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Link href="/admin/cut-club/mystery-boxes" className="inline-flex min-h-10 items-center gap-2 rounded-md border border-zinc-700 px-3 text-sm text-zinc-300 hover:bg-zinc-800">
+              <Package className="h-4 w-4" aria-hidden="true" /> إدارة صناديق الغموض
+            </Link>
             <Button
               variant="outline"
               onClick={openCatModal}
@@ -561,6 +573,11 @@ export default function StorePage() {
                   </div>
 
                   <div className="flex items-center gap-2 pt-2">
+                    {isMysteryBoxType(item.itemType) ? (
+                      <Link href="/admin/cut-club/mystery-boxes" className="inline-flex min-h-10 flex-1 items-center justify-center rounded-md border border-zinc-700 px-3 text-sm text-yellow-400 hover:bg-zinc-800">
+                        إدارة الصندوق
+                      </Link>
+                    ) : <>
                     <Button
                       variant="ghost"
                       size="sm"
@@ -590,6 +607,7 @@ export default function StorePage() {
                     >
                       <Trash2 className="w-4 h-4" />
                     </Button>
+                    </>}
                   </div>
                 </div>
               </PremiumCard>
@@ -703,7 +721,7 @@ export default function StorePage() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent className="bg-zinc-800 border-zinc-700">
-                    {Object.entries(itemTypeLabels).map(([key, label]) => (
+                    {ordinaryCatalogOptions(itemTypeLabels).map(([key, label]) => (
                       <SelectItem key={key} value={key}>{label}</SelectItem>
                     ))}
                   </SelectContent>
@@ -816,7 +834,7 @@ export default function StorePage() {
             <div className="flex gap-3 pt-4">
               <Button
                 onClick={handleSave}
-                disabled={saving}
+                disabled={saving || isMysteryBoxType(formData.itemType) || isMysteryBoxType(editingItem?.itemType)}
                 className="flex-1 bg-yellow-500 hover:bg-yellow-600 text-black font-semibold"
               >
                 {saving ? <Loader2 className="w-4 h-4 animate-spin ml-2" /> : null}
