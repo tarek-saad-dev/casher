@@ -7,6 +7,11 @@ on:
       - 'src/lib/cut-club/memberOtp.ts'
       - 'src/lib/cut-club/memberWalletRead.ts'
       - 'src/lib/__tests__/cutClubMemberRealSql.test.ts'
+      - 'src/app/api/loyalty/ledger/route.ts'
+      - 'src/app/api/loyalty/stats/route.ts'
+      - 'src/app/api/loyalty/__tests__/reportingRealSql.test.ts'
+      - 'src/app/api/admin/store/stats/route.ts'
+      - 'src/lib/store/store.service.ts'
       - 'scripts/cut-club/ci/seed-member-ephemeral-sql.cjs'
       - 'scripts/cut-club/sql/member-wallet-staging-schema.sql'
       - 'db/drvo-migrations/026-cut-club-member-wallet/schema.sql'
@@ -58,3 +63,5 @@ jobs:
         run: node scripts/cut-club/ci/seed-member-ephemeral-sql.cjs
       - name: Exercise DRVO OTP verification workflow over real SQL (provider mocked ONLY)
         run: npx vitest run src/lib/__tests__/cutClubMemberRealSql.test.ts
+      - name: Verify reporting isolation across synthetic tenants with real SQL
+        run: npx vitest run src/app/api/loyalty/__tests__/reportingRealSql.test.ts
