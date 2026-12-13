@@ -15,6 +15,7 @@ import {
   EMP_LEDGER_REF_TYPE_DAILY_PAYROLL,
   EMP_LEDGER_REASON_ADVANCE,
   EMP_LEDGER_REASON_HOURLY_WAGE,
+  FINAL_ADVANCE_SETTLEMENT_NOTE_PREFIX,
 } from '@/lib/services/employeeLedgerDualWrite';
 import { getMonthDateRange, roundMoney } from '@/lib/reportMonthUtils';
 import { validateLedgerMonth } from '@/lib/services/employeeLedgerService';
@@ -773,6 +774,7 @@ async function fetchAdvanceCashMoveDetails(
   const result = await bindMonthAndEmp(db.request(), month, startDate, endDate, empId, branchScope)
     .input('refType', sql.NVarChar(80), EMP_LEDGER_REF_TYPE_CASH_MOVE)
     .input('entryReason', sql.NVarChar(40), EMP_LEDGER_REASON_ADVANCE)
+    .input('settlementPrefix', sql.NVarChar(80), `${FINAL_ADVANCE_SETTLEMENT_NOTE_PREFIX} `)
     .query(`
       SELECT
         cm.ID AS cashMoveId,
@@ -821,12 +823,23 @@ async function fetchAdvanceCashMoveDetails(
           AND l.RefID = cm.ID
           AND l.EntryReason = @entryReason
           AND l.IsVoided = 0
+          AND l.EntryDirection = N'debit'
+          AND l.BranchID = cm.BranchID
+          AND l.EmpID = resolved.mapEmpId
+          AND ${buildMonthEntryFilter('l')}
         ORDER BY l.ID DESC
       ) ledger
       WHERE cm.invType = N'مصروفات'
         AND cm.inOut = N'out'
-        AND cm.invDate >= @monthStart
-        AND cm.invDate <= @monthEnd
+        -- Final advances are assigned to the selected payroll month, not the cash date.
+        -- Read the writer's month marker independently of the ledger so missing or
+        -- wrongly assigned ledger entries are still visible to reconciliation.
+        AND CASE
+          WHEN cm.Notes LIKE @settlementPrefix + N'[0-9][0-9][0-9][0-9]-[0-9][0-9] — صرف مستحقات%'
+            AND TRY_CONVERT(date, SUBSTRING(cm.Notes, LEN(@settlementPrefix + N'x'), 7) + N'-01', 23) IS NOT NULL
+          THEN SUBSTRING(cm.Notes, LEN(@settlementPrefix + N'x'), 7)
+          ELSE CONVERT(char(7), cm.invDate, 126)
+        END = @month
         ${empClause}
         ${branchFilter('cm.BranchID', branchScope)}
       ORDER BY cm.invDate DESC, cm.ID DESC
