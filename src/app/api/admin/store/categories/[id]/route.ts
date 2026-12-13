@@ -6,6 +6,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
+import { requireCatalogOwner, validCatalogId } from '../../catalog-access';
 import {
   updateStoreCategory,
   deleteStoreCategory,
@@ -18,13 +19,15 @@ export async function PATCH(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const __auth = await requirePageAccess('/admin/cut-club');
-  if (!isAuthResult(__auth)) return __auth;
+  const auth = await requirePageAccess('/admin/cut-club');
+  if (!isAuthResult(auth)) return auth;
+  const denied = await requireCatalogOwner(auth.tenantId);
+  if (denied) return denied;
 
   try {
     const { id } = await params;
-    const categoryId = parseInt(id, 10);
-    if (isNaN(categoryId) || categoryId <= 0) {
+    const categoryId = Number(id);
+    if (!/^\d+$/.test(id) || !validCatalogId(categoryId)) {
       return NextResponse.json({ ok: false, error: "Invalid category ID" }, { status: 400 });
     }
 
@@ -42,7 +45,7 @@ export async function PATCH(
       }
     }
 
-    const category = await updateStoreCategory(categoryId, updateData);
+    const category = await updateStoreCategory(categoryId, updateData, true);
     if (!category) {
       return NextResponse.json({ ok: false, error: "Category not found" }, { status: 404 });
     }
@@ -60,17 +63,19 @@ export async function DELETE(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const __auth = await requirePageAccess('/admin/cut-club');
-  if (!isAuthResult(__auth)) return __auth;
+  const auth = await requirePageAccess('/admin/cut-club');
+  if (!isAuthResult(auth)) return auth;
+  const denied = await requireCatalogOwner(auth.tenantId);
+  if (denied) return denied;
 
   try {
     const { id } = await params;
-    const categoryId = parseInt(id, 10);
-    if (isNaN(categoryId) || categoryId <= 0) {
+    const categoryId = Number(id);
+    if (!/^\d+$/.test(id) || !validCatalogId(categoryId)) {
       return NextResponse.json({ ok: false, error: "Invalid category ID" }, { status: 400 });
     }
 
-    const success = await deleteStoreCategory(categoryId);
+    const success = await deleteStoreCategory(categoryId, true);
     if (!success) {
       return NextResponse.json({ ok: false, error: "Category not found" }, { status: 404 });
     }
