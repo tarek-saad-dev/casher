@@ -195,7 +195,7 @@ export default function NewBookingPage() {
   if (success && newBookingId) return (
     <div className="h-full flex flex-col items-center justify-center bg-background text-center px-6" dir="rtl">
       <div className="w-20 h-20 rounded-full flex items-center justify-center mb-4"
-        style={{ background: 'color-mix(in srgb, var(--success) 15%, transparent)', border: '2px solid rgba(16,185,129,0.4)' }}>
+        style={{ background: 'var(--success-soft)', border: '2px solid var(--success)' }}>
         <CheckCircle2 size={36} className="text-success" />
       </div>
       <h2 className="text-xl font-black text-foreground mb-2">تم إنشاء الحجز!</h2>
