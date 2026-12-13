@@ -13,6 +13,7 @@ vi.mock('@/components/ui/dialog', () => ({
   DialogHeader: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   DialogTitle: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2>,
   DialogFooter: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  DialogDescription: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
 
 const emptyBreakdown = (branchId: number, code: string, name: string, balance: number) => ({
@@ -106,7 +107,7 @@ describe('EmployeeLedgerPanel advance repayment UX', () => {
             totalCredits: 0,
             totalDebits: 0,
             balance: 0,
-            filters: { empId: null, dateFrom: null, dateTo: null, month: null, branchId: null },
+            filters: { empId: null, dateFrom: null, dateTo: null, month: new URL(u, 'https://example.test').searchParams.get('month'), branchId: null },
           }),
         };
       }
@@ -138,7 +139,7 @@ describe('EmployeeLedgerPanel advance repayment UX', () => {
       /openAdvanceRepayment[\s\S]*?branchBreakdown\.branchId !== operatingBranch\.branchId/,
     );
     expect(panel).toMatch(
-      /openPayout[\s\S]*?if \(!operatingBranch \|\| !branchViewMatchesOperating\) return/,
+      /openPayout[\s\S]*?if \(selectionLocked \|\| !dualWriteEnabled \|\| !operatingBranch \|\| !branchViewMatchesOperating\) return/,
     );
     expect(route).toContain('userCanWriteOpsOnBranch');
     expect(route).toContain('body.branchId');

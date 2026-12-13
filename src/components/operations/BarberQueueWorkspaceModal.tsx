@@ -432,8 +432,9 @@ export function BarberQueueWorkspaceModal({
                         key={`${slot.startAt}-${idx}`}
                         type="button"
                         onClick={() => setSelectedSlotIndex(idx)}
+                        aria-pressed={selectedSlotIndex === idx}
                         className={cn(
-                          'flex w-full items-center justify-between gap-3 rounded-xl border px-4 py-3 text-right transition-colors min-h-[48px]',
+                          'flex w-full flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-right transition-colors min-h-[48px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                           selectedSlotIndex === idx
                             ? 'border-primary/50 bg-primary/10'
                             : 'border-border hover:bg-surface-muted/50',
@@ -443,11 +444,18 @@ export function BarberQueueWorkspaceModal({
                           <Clock className="size-4 text-primary" />
                           <span className="font-semibold">{slotLabel(slot.startAt, slot.endAt)}</span>
                         </div>
-                        {idx === 0 && (
-                          <span className="text-xs rounded-full bg-primary/15 px-2 py-0.5 text-primary">
-                            الأقرب
-                          </span>
-                        )}
+                        <div className="flex flex-wrap items-center gap-2">
+                          {idx === 0 && (
+                            <span className="text-xs rounded-full bg-primary-soft px-2 py-0.5 text-primary">
+                              الأقرب
+                            </span>
+                          )}
+                          {selectedSlotIndex === idx && (
+                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-primary">
+                              <CheckCircle2 className="size-4" aria-hidden="true" /> تم الاختيار
+                            </span>
+                          )}
+                        </div>
                       </button>
                     ))}
                     {typeof plan.waitingCountAtCreation === 'number' && plan.waitingCountAtCreation > 0 && (

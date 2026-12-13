@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import ManagerDailyClose from '@/components/manager/ManagerDailyClose';
 import ManagerClosingHistory from '@/components/manager/ManagerClosingHistory';
+import ManagerDayOverview from '@/components/manager/ManagerDayOverview';
 import {
   Users, Clock, CheckCircle2, AlertCircle,
   Loader2, RefreshCw, Save, CalendarDays, UserCheck,
@@ -323,16 +324,22 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
   const [selectedDayOffEmp, setSelectedDayOffEmp]   = useState<DayOffEmployeeOption | null>(null);
   const [dayOffWorkSaving, setDayOffWorkSaving]     = useState(false);
 
-  const managerClosingAttendance = managerClosingMode
-    ? attendance.filter((row) => {
-        const terminal = ['Absent', 'DayOff', 'Excused', 'NotRequired'].includes(row.Status);
-        if (terminal) return false;
-        if (row.Status === 'Pending') return true;
-        if (row.isAttendanceRequired && !row.CheckInTime) return true;
-        if (row.CheckInTime && !row.CheckOutTime) return true;
-        return false;
-      })
-    : attendance;
+  const currentAttendance = loadedSelection === `${date}|${employeeScope}`;
+  const managerMutationBusy = savingAll || savingKey !== null || switchingBranch || managerClosing || freelanceSaving || dayOffWorkSaving || cancellingTransferKey !== null;
+  const managerDialogOpen = freelanceOpen || dayOffWorkOpen || transferOpen || breaksEmpId !== null || breakTimesEmpId !== null;
+  const managerNavigationBlocked = managerWorkspace && (managerMutationBusy || managerDialogOpen || loading);
+  const managerAncillaryBlocked = managerWorkspace && (managerNavigationBlocked || !currentAttendance || dirty.size > 0);
+  const managerCloseBlocked = !currentAttendance || loading || Boolean(error) || dirty.size > 0 || savingAll || savingKey !== null || switchingBranch || (managerWorkspace && (managerMutationBusy || managerDialogOpen));
+  const visibleAttendance = managerWorkspace && !currentAttendance ? [] : attendance;
+  const reviewRows = managerClosingMode || managerWorkspace ? visibleAttendance.filter((row) => {
+    const terminal = ['Absent', 'DayOff', 'Excused', 'NotRequired'].includes(row.Status);
+    if (terminal) return false;
+    if (row.Status === 'Pending') return true;
+    if (row.isAttendanceRequired && !row.CheckInTime) return true;
+    if (row.CheckInTime && !row.CheckOutTime) return true;
+    return false;
+  }) : [];
+  const managerClosingAttendance = managerClosingMode ? reviewRows : visibleAttendance;
 
   const ensureSessionBranch = useCallback(async (branchId: number) => {
     if (sessionBranchId === branchId) return true;
@@ -370,6 +377,7 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
       setSuccessMsg('');
     }
     setDirty(new Set());
+    if (managerWorkspace) setPeriodConfirmed(new Set());
     try {
       const res  = await fetch(
         `/api/admin/attendance?date=${encodeURIComponent(targetDate)}&employeeScope=${encodeURIComponent(scope)}`,
@@ -396,11 +404,38 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
     } finally {
       if (requestId === attendanceRequestId.current) setLoading(false);
     }
-  }, [employeeScope]);
+  }, [employeeScope, managerWorkspace]);
+
+  useEffect(() => {
+    if (!managerWorkspace || dirty.size === 0) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [managerWorkspace, dirty.size]);
+
+  const allowManagerSelectionChange = () => {
+    if (!managerWorkspace) return true;
+    if (managerNavigationBlocked) return false;
+    return dirty.size === 0 || window.confirm('في تعديلات حضور غير محفوظة. هل تريد تجاهلها ومتابعة تغيير العرض؟');
+  };
+
+  const handleDateChange = (nextDate: string) => {
+    if (nextDate === date || (managerWorkspace && !/^\d{4}-\d{2}-\d{2}$/.test(nextDate))) return;
+    if (allowManagerSelectionChange()) setDate(nextDate);
+  };
+
+  const handleAttendanceReload = () => {
+    if (allowManagerSelectionChange()) void fetchAttendance(date);
+  };
 
   const handleEmployeeScopeChange = (scope: EmployeeScopeFilter) => {
+    if (managerWorkspace && (scope === employeeScope || !allowManagerSelectionChange())) return;
     setEmployeeScope(scope);
-    void fetchAttendance(date, scope);
+    // The existing date/scope effect performs the manager's single read.
+    if (!managerWorkspace) void fetchAttendance(date, scope);
   };
 
   const cancelTransfer = async (row: AttendanceRow) => {
@@ -800,8 +835,25 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
   const pending = summary?.pending ?? attendance.filter(r => r.isAttendanceRequired && r.Status === 'Pending').length;
 
   return (
-    <fieldset disabled={managerClosing} className="min-w-0 space-y-5">
-      {managerWorkspace && <ManagerClosingHistory workDate={date} revision={closingHistoryRevision} />}
+    <fieldset disabled={managerClosing || (managerWorkspace && (savingAll || savingKey !== null || switchingBranch || cancellingTransferKey !== null))} className="min-w-0 space-y-5">
+      {managerWorkspace && <>
+        <ManagerDayOverview
+          workDate={date}
+          scopeLabel={employeeScope === 'all' ? 'كل الفروع' : scopeOptions.find(option => option.code === employeeScope)?.label ?? employeeScope}
+          current={currentAttendance}
+          loading={loading}
+          error={error}
+          dirtyCount={dirty.size}
+          reviewCount={reviewRows.length}
+          saving={managerMutationBusy}
+          blocked={managerCloseBlocked || managerClosing}
+        />
+        {dirty.size > 0 && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/30 bg-warning-soft p-3 text-sm text-foreground">
+          <span>في {dirty.size} صف بتعديلات غير محفوظة. احفظها قبل تغيير اليوم أو الفرع أو إضافة حضور أو نقل موظف.</span>
+          <a href="#manager-attendance-save" className="inline-flex min-h-11 items-center rounded-lg border border-border bg-card px-3 font-semibold focus-visible:ring-2 focus-visible:ring-ring">اذهب للحفظ</a>
+        </div>}
+        <ManagerClosingHistory workDate={date} revision={closingHistoryRevision} />
+      </>}
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <CalendarDays className="w-4 h-4 text-warning" />
@@ -811,8 +863,8 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
           <Button
             type="button"
             variant="outline"
-            onClick={() => setDate(shiftCalendarDate(date, -1))}
-            disabled={loading}
+            onClick={() => handleDateChange(shiftCalendarDate(date, -1))}
+            disabled={loading || managerNavigationBlocked}
             className="border-border text-foreground hover:bg-surface-muted h-9 w-9 p-0"
             aria-label="اليوم السابق"
             data-testid="attendance-prev-day"
@@ -823,14 +875,16 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
           <Input
             type="date"
             value={date}
-            onChange={(e) => setDate(e.target.value)}
+            onChange={(e) => handleDateChange(e.target.value)}
+            disabled={managerNavigationBlocked}
+            aria-label="يوم الحضور"
             className="bg-card border-border text-foreground w-44 h-9 text-sm"
           />
           <Button
             type="button"
             variant="outline"
-            onClick={() => setDate(shiftCalendarDate(date, 1))}
-            disabled={loading}
+            onClick={() => handleDateChange(shiftCalendarDate(date, 1))}
+            disabled={loading || managerNavigationBlocked}
             className="border-border text-foreground hover:bg-surface-muted h-9 w-9 p-0"
             aria-label="اليوم التالي"
             data-testid="attendance-next-day"
@@ -838,15 +892,15 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
           >
             <ChevronLeft className="w-4 h-4" />
           </Button>
-          <Button variant="outline" onClick={() => setDate(getOperationalDate())}
+          <Button variant="outline" onClick={() => handleDateChange(getOperationalDate())} disabled={managerNavigationBlocked}
             className="border-border text-foreground hover:bg-surface-muted h-9 text-xs gap-1">
             <CalendarDays className="w-3.5 h-3.5" />اليوم
           </Button>
-          <Button variant="outline" onClick={() => fetchAttendance(date)} disabled={loading}
+          <Button variant="outline" onClick={handleAttendanceReload} disabled={loading || managerNavigationBlocked} aria-label="تحديث الحضور"
             className="border-border text-foreground hover:bg-surface-muted h-9 w-9 p-0">
             {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
           </Button>
-          <Button onClick={openFreelanceModal} data-testid="add-freelance-attendance"
+          <Button onClick={openFreelanceModal} disabled={managerAncillaryBlocked} data-testid="add-freelance-attendance"
             className="h-9 text-xs gap-1 bg-info-soft text-info border border-info/30 hover:bg-info-soft">
             <UserPlus className="w-3.5 h-3.5" />
             إضافة فري لانس للحضور
@@ -854,6 +908,7 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
           <Button
             type="button"
             onClick={openDayOffWorkModal}
+            disabled={managerAncillaryBlocked}
             data-testid="add-day-off-work-attendance"
             title="إضافة موظف أجازته اليوم ونزل يشتغل"
             className="h-9 text-xs gap-1 bg-brand-soft text-brand border border-brand/30 hover:bg-brand-soft"
@@ -868,6 +923,7 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
               setTransferEmpId(null);
               setTransferOpen(true);
             }}
+            disabled={managerAncillaryBlocked}
             data-testid="attendance-temporary-transfer"
             title="نقل موظف ليوم واحد لفرع آخر بدون تعديل الجدول الأسبوعي"
             className="h-9 text-xs gap-1 border-warning/35 bg-warning-soft text-warning hover:bg-warning-soft"
@@ -878,7 +934,7 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
         </div>
       </div>
 
-      {transferSummary && transferSummary.count > 0 ? (
+      {(!managerWorkspace || currentAttendance) && transferSummary && transferSummary.count > 0 ? (
         <div
           className="rounded-xl border border-warning/30 bg-warning-soft px-4 py-3 text-sm text-warning"
           data-testid="attendance-transfer-banner"
@@ -907,10 +963,10 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
       <div className="text-xs text-muted-foreground flex flex-wrap items-center gap-2">
         <span>
           {DAY_NAMES[new Date(date + 'T12:00:00Z').getDay()]} — {date}
-          {branchLabel ? (
+          {(!managerWorkspace || currentAttendance) && branchLabel ? (
             <span className="mr-2 text-success">· عرض: {branchLabel}</span>
           ) : null}
-          {summary?.requiredCount != null && (
+          {(!managerWorkspace || currentAttendance) && summary?.requiredCount != null && (
             <span className="mr-2 text-muted-foreground">({summary.requiredCount} مطلوب الحضور)</span>
           )}
         </span>
@@ -930,7 +986,8 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
                 ? 'h-7 text-[11px] bg-primary text-primary-foreground hover:bg-primary-hover'
                 : 'h-7 text-[11px] border-border text-foreground'
             }
-            disabled={loading || switchingBranch}
+            disabled={loading || switchingBranch || managerNavigationBlocked}
+            aria-pressed={employeeScope === opt.id}
             onClick={() => handleEmployeeScopeChange(opt.id)}
             data-testid={`attendance-scope-${opt.id}`}
           >
@@ -939,14 +996,14 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
         ))}
       </div>
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-6">
+      {(!managerWorkspace || currentAttendance) && <div className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-6">
         <KpiCard title="إجمالي الموظفين" value={total}   icon={<Users className="w-5 h-5" />} variant="default" />
         <KpiCard title="الحاضرين"         value={present} icon={<UserCheck className="w-5 h-5" />} variant="success" />
         <KpiCard title="المتأخرين"         value={late}    icon={<Timer className="w-5 h-5" />} variant="warning" />
         <KpiCard title="الغائبين"          value={absent}  icon={<UserX className="w-5 h-5" />} variant="danger" />
         <KpiCard title="الإجازات / أذون"  value={dayOff}  icon={<Coffee className="w-5 h-5" />} variant="primary" />
         <KpiCard title="لم يسجل"          value={pending} icon={<Clock className="w-5 h-5" />} variant="default" />
-      </div>
+      </div>}
 
       {error && (
         <div className="flex items-center gap-3 p-4 bg-destructive-soft border border-destructive/30 rounded-xl text-destructive">
@@ -961,7 +1018,7 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
         </div>
       )}
 
-      <div className="bg-card border border-border rounded-xl overflow-hidden">
+      <div id={managerWorkspace ? "manager-attendance-review" : undefined} className="scroll-mt-4 bg-card border border-border rounded-xl overflow-hidden">
         <table className="w-full table-fixed border-collapse text-sm">
           <colgroup>
             <col className="w-[22%]" />
@@ -988,6 +1045,10 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
               <tr><td colSpan={7} className="text-center p-12">
                 <Loader2 className="w-8 h-8 animate-spin mx-auto text-muted-foreground" />
                 <p className="mt-2 text-muted-foreground text-sm">جاري تحميل البيانات...</p>
+              </td></tr>
+            ) : managerWorkspace && !currentAttendance ? (
+              <tr><td colSpan={7} className="p-8 text-center text-sm text-muted-foreground">
+                لا توجد بيانات حضور محملة لهذا الاختيار. أعد التحميل قبل المراجعة.
               </td></tr>
             ) : managerClosingAttendance.length === 0 ? (
               <tr><td colSpan={7} className="text-center p-12 text-muted-foreground">
@@ -1078,7 +1139,7 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
                       className="bg-muted border-border text-foreground h-8 w-full max-w-[6.5rem] mx-auto text-center text-[11px] px-1" />
                   </td>
                   <td className="text-center px-1 py-2 align-top">
-                    <Select value={row.Status} onValueChange={(val) => updateRow(row.EmpID, rowBranchId, 'Status', val)}>
+                    <Select disabled={managerWorkspace && managerMutationBusy} value={row.Status} onValueChange={(val) => updateRow(row.EmpID, rowBranchId, 'Status', val)}>
                       <SelectTrigger className={`h-8 w-full max-w-[7.5rem] mx-auto text-[11px] border rounded-lg px-2 ${statusCfg.color}`}>
                         <SelectValue />
                       </SelectTrigger>
@@ -1164,7 +1225,7 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
                           <Coffee className="w-3.5 h-3.5" />
                         </Button>
                       )}
-                      <Button size="sm" variant="ghost" onClick={() => void saveSingle(row.EmpID, rowBranchId)} disabled={isSaving || !isDirty || switchingBranch} title="حفظ"
+                      <Button size="sm" variant="ghost" onClick={() => void saveSingle(row.EmpID, rowBranchId)} disabled={isSaving || !isDirty || switchingBranch || (managerWorkspace && (managerMutationBusy || managerDialogOpen))} title="حفظ"
                         data-testid={`attendance-save-${row.EmpID}`}
                         className={`h-7 w-7 p-0 ${isDirty ? 'text-warning hover:bg-warning-soft' : 'text-muted-foreground'}`}>
                         {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
@@ -1177,6 +1238,7 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
                           setTransferOpen(true);
                         }}
                         title="نقل اليوم لفرع آخر"
+                        disabled={managerAncillaryBlocked}
                         data-testid={`attendance-transfer-${row.EmpID}`}
                         className="h-7 w-7 p-0 text-warning hover:bg-warning-soft hover:text-warning"
                       >
@@ -1187,7 +1249,7 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
                           size="sm"
                           variant="ghost"
                           onClick={() => void cancelTransfer(row)}
-                          disabled={isCancellingTransfer || switchingBranch}
+                          disabled={isCancellingTransfer || switchingBranch || managerAncillaryBlocked}
                           title="إلغاء النقل"
                           data-testid={`attendance-cancel-transfer-${row.EmpID}`}
                           className="h-7 w-7 p-0 text-destructive hover:bg-destructive-soft hover:text-destructive"
@@ -1208,12 +1270,12 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
         </table>
       </div>
 
-      {attendance.length > 0 && (
-        <div className="flex items-center justify-between">
+      {visibleAttendance.length > 0 && (
+        <div id={managerWorkspace ? "manager-attendance-save" : undefined} className="flex scroll-mt-4 flex-wrap items-center justify-between gap-2">
           <div className="text-xs text-muted-foreground">
             {dirty.size > 0 && <span className="text-warning font-medium">{dirty.size} تعديل غير محفوظ</span>}
           </div>
-          <Button onClick={saveAll} disabled={savingAll}
+          <Button onClick={saveAll} disabled={savingAll || (managerWorkspace && (managerMutationBusy || managerDialogOpen))}
             className="h-11 px-8 bg-primary hover:bg-primary-hover text-primary-foreground font-bold rounded-xl shadow-lg">
             {savingAll
               ? <><Loader2 className="w-5 h-5 animate-spin ml-2" />جاري الحفظ...</>
@@ -1223,14 +1285,16 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
       )}
 
       {managerWorkspace && (
+        <div id="manager-day-close" className="scroll-mt-4">
         <ManagerDailyClose
           key={date}
           onBusyChange={setManagerClosing}
           onAttemptFinished={() => setClosingHistoryRevision(value => value + 1)}
           workDate={date}
-          blocked={loadedSelection !== `${date}|${employeeScope}` || loading || Boolean(error) || dirty.size > 0 || savingAll || savingKey !== null || switchingBranch}
+          blocked={managerCloseBlocked}
           onClosed={() => fetchAttendance(date, employeeScope, { preserveFeedback: true })}
         />
+        </div>
       )}
 
       <Dialog open={freelanceOpen} onOpenChange={setFreelanceOpen}>

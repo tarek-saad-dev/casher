@@ -5,6 +5,7 @@
 
 import { NextResponse } from "next/server";
 import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
+import { resolveLegacyBootstrapTenantId } from "@/platform/tenant/legacyBootstrapSeam";
 import { getStoreStats } from "@/lib/store/store.service";
 
 export const runtime = "nodejs";
@@ -14,7 +15,12 @@ export async function GET() {
   if (!isAuthResult(__auth)) return __auth;
 
   try {
-    const stats = await getStoreStats();
+    // The legacy global catalog is reserved for the named bootstrap tenant.
+    const owner = await resolveLegacyBootstrapTenantId('legacy-global-data');
+    if (__auth.tenantId.toLowerCase() !== owner.toLowerCase()) {
+      return NextResponse.json({ ok: false, error: 'غير موجود' }, { status: 404 });
+    }
+    const stats = await getStoreStats(__auth.tenantId);
     return NextResponse.json({ ok: true, stats });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Unknown error";
