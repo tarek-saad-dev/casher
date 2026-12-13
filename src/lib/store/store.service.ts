@@ -18,7 +18,7 @@ import {
   generateVoucherCode,
   calculateExpiryDate,
 } from "./store.helpers";
-import { isValidItemId, isValidClientId } from "./store.validators";
+import { isValidItemId, isValidClientId, isValidItemType } from "./store.validators";
 
 // ============================================
 // Get All Store Categories
@@ -215,6 +215,7 @@ export async function getFeaturedStoreItems(
 // ============================================
 export async function getStoreItemById(
   itemId: number,
+  globalOnly = false,
 ): Promise<StoreItem | null> {
   if (!isValidItemId(itemId)) {
     throw new Error("Invalid item ID");
@@ -252,6 +253,7 @@ export async function getStoreItemById(
     FROM [dbo].[TblLoyaltyStoreItem] si
     LEFT JOIN [dbo].[TblLoyaltyTier] lt ON lt.TierID = si.MinTierID
     WHERE si.ItemID = @itemId
+      ${globalOnly ? 'AND si.SalonID IS NULL AND si.ServiceID IS NULL AND si.ProductID IS NULL AND EXISTS (SELECT 1 FROM dbo.TblLoyaltyStoreCategory c WHERE c.CategoryID = si.CategoryID AND c.SalonID IS NULL)' : ''}
   `;
 
   const result = await db
@@ -514,10 +516,11 @@ export async function getAllStoreItemsAdmin(
     itemType?: string | null;
     search?: string | null;
   },
+  globalOnly = false,
 ): Promise<StoreItem[]> {
   const db = await getPool();
 
-  const conditions: string[] = [];
+  const conditions: string[] = globalOnly ? ['si.SalonID IS NULL AND si.ServiceID IS NULL AND si.ProductID IS NULL AND EXISTS (SELECT 1 FROM dbo.TblLoyaltyStoreCategory c WHERE c.CategoryID = si.CategoryID AND c.SalonID IS NULL)'] : [];
   const req = db.request();
 
   if (filters?.isActive !== undefined && filters.isActive !== null) {
@@ -581,9 +584,14 @@ export async function getAllStoreItemsAdmin(
 // ============================================
 export async function createStoreItem(
   data: Omit<StoreItem, "itemId" | "createdAt" | "updatedAt">,
+  globalOnly = false,
 ): Promise<StoreItem> {
+  if (globalOnly && (!isValidItemType(data.itemType) || data.itemType === 'MYSTERY_BOX')) {
+    throw Error('Mystery boxes require dedicated administration');
+  }
   const db = await getPool();
 
+  if (globalOnly && (data.serviceId != null || data.productId != null)) throw Error('Unverified catalog reference');
   // Resolve MinTierID from MinTierCode
   let minTierId: number | null = null;
   if (data.minTierCode) {
@@ -591,6 +599,7 @@ export async function createStoreItem(
       .request()
       .input("tierCode", sql.NVarChar(50), data.minTierCode)
       .query(`SELECT TierID FROM [dbo].[TblLoyaltyTier] WHERE TierCode = @tierCode`);
+    if (globalOnly && tierResult.recordset.length !== 1) throw Error('Unverified catalog tier');
     if (tierResult.recordset.length > 0) {
       minTierId = tierResult.recordset[0].TierID;
     }
@@ -610,6 +619,7 @@ export async function createStoreItem(
     .input("serviceId", sql.Int, data.serviceId)
     .input("productId", sql.Int, data.productId)
     .input("minTierId", sql.Int, minTierId)
+    .input("requestedTierCode", sql.NVarChar(50), data.minTierCode ?? null)
     .input("stockQuantity", sql.Int, data.stockQuantity)
     .input("unlimitedStock", sql.Bit, data.unlimitedStock ? 1 : 0)
     .input("expiresAfterDays", sql.Int, data.expiresAfterDays)
@@ -622,19 +632,23 @@ export async function createStoreItem(
         CategoryID, Code, NameAr, NameEn, DescriptionAr, DescriptionEn,
         ItemType, PriceCoins, Value, ServiceID, ProductID, MinTierID,
         StockQuantity, UnlimitedStock, ExpiresAfterDays, ImageUrl, BadgeText,
-        IsFeatured, IsActive, SortOrder, CreatedAt
+        IsFeatured, IsActive, SortOrder, CreatedAt${globalOnly ? ', SalonID' : ''}
       )
       OUTPUT INSERTED.ItemID
-      VALUES (
+      ${globalOnly ? 'SELECT' : 'VALUES ('}
         @categoryId, @code, @nameAr, @nameEn, @descriptionAr, @descriptionEn,
         @itemType, @priceCoins, @value, @serviceId, @productId, @minTierId,
         @stockQuantity, @unlimitedStock, @expiresAfterDays, @imageUrl, @badgeText,
         @isFeatured, @isActive, @sortOrder, GETDATE()
-      )
+      ${globalOnly ? `, NULL
+        WHERE EXISTS (SELECT 1 FROM dbo.TblLoyaltyStoreCategory c WITH (HOLDLOCK) WHERE c.CategoryID=@categoryId AND c.SalonID IS NULL)
+          AND (@requestedTierCode IS NULL OR (SELECT COUNT_BIG(*) FROM dbo.TblLoyaltyTier t WITH (HOLDLOCK) WHERE t.TierCode=@requestedTierCode)=1
+            AND EXISTS (SELECT 1 FROM dbo.TblLoyaltyTier t WITH (HOLDLOCK) WHERE t.TierID=@minTierId AND t.TierCode=@requestedTierCode))` : ')'}
     `);
 
+  if (!result.recordset[0]) throw Error('Unverified catalog category or tier');
   const itemId = result.recordset[0].ItemID;
-  const item = await getStoreItemById(itemId);
+  const item = await getStoreItemById(itemId, globalOnly);
   if (!item) throw new Error("Failed to retrieve created item");
   return item;
 }
@@ -645,19 +659,24 @@ export async function createStoreItem(
 export async function updateStoreItem(
   itemId: number,
   data: Partial<Omit<StoreItem, "itemId" | "createdAt" | "updatedAt">>,
+  globalOnly = false,
 ): Promise<StoreItem | null> {
   if (!isValidItemId(itemId)) {
     throw new Error("Invalid item ID");
   }
 
+  if (globalOnly && data.itemType !== undefined && (!isValidItemType(data.itemType) || data.itemType === 'MYSTERY_BOX')) return null;
   const db = await getPool();
 
+  if (globalOnly && (data.serviceId != null || data.productId != null)) throw Error('Unverified catalog reference');
   const updateFields: string[] = [];
+  const guards: string[] = globalOnly ? ["UPPER(LTRIM(RTRIM(ItemType))) <> N'MYSTERY_BOX'", 'SalonID IS NULL AND ServiceID IS NULL AND ProductID IS NULL AND EXISTS (SELECT 1 FROM dbo.TblLoyaltyStoreCategory c WITH (HOLDLOCK) WHERE c.CategoryID = TblLoyaltyStoreItem.CategoryID AND c.SalonID IS NULL)'] : [];
   const req = db.request();
 
   if (data.categoryId !== undefined) {
     updateFields.push("CategoryID = @categoryId");
     req.input("categoryId", sql.Int, data.categoryId);
+    if (globalOnly) guards.push("EXISTS (SELECT 1 FROM dbo.TblLoyaltyStoreCategory c WITH (HOLDLOCK) WHERE c.CategoryID=@categoryId AND c.SalonID IS NULL)");
   }
   if (data.code !== undefined) {
     updateFields.push("Code = @code");
@@ -707,7 +726,12 @@ export async function updateStoreItem(
         .request()
         .input("tierCode", sql.NVarChar(50), data.minTierCode)
         .query(`SELECT TierID FROM [dbo].[TblLoyaltyTier] WHERE TierCode = @tierCode`);
+      if (globalOnly && tierResult.recordset.length !== 1) return null;
       const minTierId = tierResult.recordset.length > 0 ? tierResult.recordset[0].TierID : null;
+      if (globalOnly) {
+        req.input('requestedTierCode', sql.NVarChar(50), data.minTierCode);
+        guards.push('(SELECT COUNT_BIG(*) FROM dbo.TblLoyaltyTier t WITH (HOLDLOCK) WHERE t.TierCode=@requestedTierCode)=1 AND EXISTS (SELECT 1 FROM dbo.TblLoyaltyTier t WITH (HOLDLOCK) WHERE t.TierID=@minTierId AND t.TierCode=@requestedTierCode)');
+      }
       updateFields.push("MinTierID = @minTierId");
       req.input("minTierId", sql.Int, minTierId);
     }
@@ -746,25 +770,26 @@ export async function updateStoreItem(
   }
 
   if (updateFields.length === 0) {
-    return getStoreItemById(itemId);
+    return getStoreItemById(itemId, globalOnly);
   }
 
   updateFields.push("UpdatedAt = GETDATE()");
   req.input("itemId", sql.Int, itemId);
 
-  await req.query(`
+  const result = await req.query(`
     UPDATE [dbo].[TblLoyaltyStoreItem]
     SET ${updateFields.join(", ")}
-    WHERE ItemID = @itemId
+    WHERE ItemID = @itemId ${guards.length ? 'AND ' + guards.join(' AND ') : ''}
   `);
+  if ((result.rowsAffected?.[0] ?? 0) === 0) return null;
 
-  return getStoreItemById(itemId);
+  return getStoreItemById(itemId, globalOnly);
 }
 
 // ============================================
 // ADMIN: Delete Store Item (soft delete)
 // ============================================
-export async function deleteStoreItem(itemId: number): Promise<boolean> {
+export async function deleteStoreItem(itemId: number, globalOnly = false): Promise<boolean> {
   if (!isValidItemId(itemId)) {
     throw new Error("Invalid item ID");
   }
@@ -777,7 +802,7 @@ export async function deleteStoreItem(itemId: number): Promise<boolean> {
     .query(`
       UPDATE [dbo].[TblLoyaltyStoreItem]
       SET IsActive = 0, UpdatedAt = GETDATE()
-      WHERE ItemID = @itemId
+      WHERE ItemID = @itemId ${globalOnly ? "AND UPPER(LTRIM(RTRIM(ItemType))) <> N'MYSTERY_BOX' AND SalonID IS NULL AND ServiceID IS NULL AND ProductID IS NULL AND EXISTS (SELECT 1 FROM dbo.TblLoyaltyStoreCategory c WITH (HOLDLOCK) WHERE c.CategoryID = TblLoyaltyStoreItem.CategoryID AND c.SalonID IS NULL)" : ''}
     `);
 
   return (result.rowsAffected?.[0] ?? 0) > 0;
@@ -816,7 +841,7 @@ export async function updateStoreItemStock(
 // ============================================
 // ADMIN: Get All Categories (including inactive)
 // ============================================
-export async function getStoreCategoriesAdmin(): Promise<StoreCategory[]> {
+export async function getStoreCategoriesAdmin(globalOnly = false): Promise<StoreCategory[]> {
   const db = await getPool();
 
   const result = await db.request().query(`
@@ -834,6 +859,7 @@ export async function getStoreCategoriesAdmin(): Promise<StoreCategory[]> {
       CreatedAt,
       UpdatedAt
     FROM [dbo].[TblLoyaltyStoreCategory]
+    ${globalOnly ? 'WHERE SalonID IS NULL' : ''}
     ORDER BY SortOrder, CategoryID
   `);
 
@@ -845,6 +871,7 @@ export async function getStoreCategoriesAdmin(): Promise<StoreCategory[]> {
 // ============================================
 export async function createStoreCategory(
   data: Omit<StoreCategory, "categoryId">,
+  globalOnly = false,
 ): Promise<StoreCategory> {
   const db = await getPool();
 
@@ -859,16 +886,16 @@ export async function createStoreCategory(
     .input("sortOrder", sql.Int, data.sortOrder)
     .input("isActive", sql.Bit, data.isActive ? 1 : 0).query(`
       INSERT INTO [dbo].[TblLoyaltyStoreCategory] (
-        Code, NameAr, NameEn, DescriptionAr, DescriptionEn, Icon, SortOrder, IsActive, CreatedAt
+        Code, NameAr, NameEn, DescriptionAr, DescriptionEn, Icon, SortOrder, IsActive, CreatedAt${globalOnly ? ', SalonID' : ''}
       )
       OUTPUT INSERTED.CategoryID
       VALUES (
-        @code, @nameAr, @nameEn, @descriptionAr, @descriptionEn, @icon, @sortOrder, @isActive, GETDATE()
+        @code, @nameAr, @nameEn, @descriptionAr, @descriptionEn, @icon, @sortOrder, @isActive, GETDATE()${globalOnly ? ', NULL' : ''}
       )
     `);
 
   const categoryId = result.recordset[0].CategoryID;
-  const categories = await getStoreCategoriesAdmin();
+  const categories = await getStoreCategoriesAdmin(globalOnly);
   return categories.find((c) => c.categoryId === categoryId)!;
 }
 
@@ -878,6 +905,7 @@ export async function createStoreCategory(
 export async function updateStoreCategory(
   categoryId: number,
   data: Partial<Omit<StoreCategory, "categoryId">>,
+  globalOnly = false,
 ): Promise<StoreCategory | null> {
   const db = await getPool();
 
@@ -918,27 +946,28 @@ export async function updateStoreCategory(
   }
 
   if (updateFields.length === 0) {
-    const cats = await getStoreCategoriesAdmin();
+    const cats = await getStoreCategoriesAdmin(globalOnly);
     return cats.find((c) => c.categoryId === categoryId) ?? null;
   }
 
   updateFields.push("UpdatedAt = GETDATE()");
   req.input("categoryId", sql.Int, categoryId);
 
-  await req.query(`
+  const result = await req.query(`
     UPDATE [dbo].[TblLoyaltyStoreCategory]
     SET ${updateFields.join(", ")}
-    WHERE CategoryID = @categoryId
+    WHERE CategoryID = @categoryId ${globalOnly ? 'AND SalonID IS NULL AND NOT EXISTS (SELECT 1 FROM dbo.TblLoyaltyStoreItem i WITH (HOLDLOCK) WHERE i.CategoryID = TblLoyaltyStoreCategory.CategoryID AND i.SalonID IS NOT NULL)' : ''}
   `);
+  if ((result.rowsAffected?.[0] ?? 0) === 0) return null;
 
-  const cats = await getStoreCategoriesAdmin();
+  const cats = await getStoreCategoriesAdmin(globalOnly);
   return cats.find((c) => c.categoryId === categoryId) ?? null;
 }
 
 // ============================================
 // ADMIN: Delete Category (soft delete)
 // ============================================
-export async function deleteStoreCategory(categoryId: number): Promise<boolean> {
+export async function deleteStoreCategory(categoryId: number, globalOnly = false): Promise<boolean> {
   const db = await getPool();
 
   const result = await db
@@ -947,7 +976,7 @@ export async function deleteStoreCategory(categoryId: number): Promise<boolean> 
     .query(`
       UPDATE [dbo].[TblLoyaltyStoreCategory]
       SET IsActive = 0, UpdatedAt = GETDATE()
-      WHERE CategoryID = @categoryId
+      WHERE CategoryID = @categoryId ${globalOnly ? 'AND SalonID IS NULL AND NOT EXISTS (SELECT 1 FROM dbo.TblLoyaltyStoreItem i WITH (HOLDLOCK) WHERE i.CategoryID = TblLoyaltyStoreCategory.CategoryID AND i.SalonID IS NOT NULL)' : ''}
     `);
 
   return (result.rowsAffected?.[0] ?? 0) > 0;
@@ -956,7 +985,7 @@ export async function deleteStoreCategory(categoryId: number): Promise<boolean> 
 // ============================================
 // ADMIN: Get Store Stats
 // ============================================
-export async function getStoreStats(): Promise<{
+export async function getStoreStats(tenantId: string): Promise<{
   totalItems: number;
   activeItems: number;
   inactiveItems: number;
@@ -969,20 +998,28 @@ export async function getStoreStats(): Promise<{
 }> {
   const db = await getPool();
 
-  const result = await db.request().query(`
+  const result = await db.request().input('tenantId', sql.UniqueIdentifier, tenantId).query(`
     SELECT
-      (SELECT COUNT(*) FROM [dbo].[TblLoyaltyStoreItem]) as totalItems,
-      (SELECT COUNT(*) FROM [dbo].[TblLoyaltyStoreItem] WHERE IsActive = 1) as activeItems,
-      (SELECT COUNT(*) FROM [dbo].[TblLoyaltyStoreItem] WHERE IsActive = 0) as inactiveItems,
+      (SELECT COUNT(*) FROM [dbo].[TblLoyaltyStoreItem] WHERE SalonID IS NULL) as totalItems,
+      (SELECT COUNT(*) FROM [dbo].[TblLoyaltyStoreItem] WHERE SalonID IS NULL AND IsActive = 1) as activeItems,
+      (SELECT COUNT(*) FROM [dbo].[TblLoyaltyStoreItem] WHERE SalonID IS NULL AND IsActive = 0) as inactiveItems,
       (SELECT COUNT(*) FROM [dbo].[TblLoyaltyStoreItem] WHERE IsFeatured = 1 AND IsActive = 1) as featuredItems,
-      (SELECT COUNT(*) FROM [dbo].[TblLoyaltyStoreItem] WHERE IsActive = 1 AND UnlimitedStock = 0 AND ISNULL(StockQuantity, 0) = 0) as outOfStockItems,
-      (SELECT COUNT(*) FROM [dbo].[TblLoyaltyStoreCategory]) as totalCategories,
-      (SELECT COUNT(*) FROM [dbo].[TblLoyaltyStoreCategory] WHERE IsActive = 1) as activeCategories,
-      (SELECT COUNT(*) FROM [dbo].[TblClientInventory]) as totalPurchases,
-      (SELECT COUNT(*) FROM [dbo].[TblClientInventory] WHERE Status = 'ACTIVE') as totalInventoryItems
+      (SELECT COUNT(*) FROM [dbo].[TblLoyaltyStoreItem] WHERE SalonID IS NULL AND IsActive = 1 AND UnlimitedStock = 0 AND ISNULL(StockQuantity, 0) = 0) as outOfStockItems,
+      (SELECT COUNT(*) FROM [dbo].[TblLoyaltyStoreCategory] WHERE SalonID IS NULL) as totalCategories,
+      (SELECT COUNT(*) FROM [dbo].[TblLoyaltyStoreCategory] WHERE SalonID IS NULL AND IsActive = 1) as activeCategories,
+      (SELECT COUNT(*) FROM [dbo].[TblClientInventory] i
+       INNER JOIN [dbo].[TblClient] c ON c.ClientID = i.ClientID
+       WHERE c.TenantId = @tenantId) as totalPurchases,
+      (SELECT COUNT(*) FROM [dbo].[TblClientInventory] i
+       INNER JOIN [dbo].[TblClient] c ON c.ClientID = i.ClientID
+       WHERE c.TenantId = @tenantId AND i.Status = 'ACTIVE') as totalInventoryItems
+    -- A non-global catalog cannot be attributed without a verified SalonID-to-tenant mapping.
+    WHERE NOT EXISTS (SELECT 1 FROM [dbo].[TblLoyaltyStoreItem] WHERE SalonID IS NOT NULL)
+      AND NOT EXISTS (SELECT 1 FROM [dbo].[TblLoyaltyStoreCategory] WHERE SalonID IS NOT NULL)
   `);
 
   const row = result.recordset[0];
+  if (!row) throw new Error('Store catalog ownership is not verified');
   return {
     totalItems: row.totalItems,
     activeItems: row.activeItems,

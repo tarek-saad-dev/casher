@@ -261,13 +261,13 @@ export default function AdminWhatsAppTemplatesPanel({ branchId, onToast }: Props
 
   if (templatesError) {
     return (
-      <section className="rounded-2xl border border-rose-500/30 bg-rose-950/20 p-5">
+      <section className="rounded-2xl border border-destructive/30 bg-destructive-soft p-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-2">
-            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-400" />
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-destructive" />
             <div>
-              <p className="text-sm font-medium text-rose-200">تعذر تحميل الرسائل</p>
-              <p className="mt-1 text-sm text-rose-300/90">{templatesError}</p>
+              <p className="text-sm font-medium text-destructive">تعذر تحميل الرسائل</p>
+              <p className="mt-1 text-sm text-destructive">{templatesError}</p>
             </div>
           </div>
           <Button type="button" variant="outline" onClick={() => void loadTemplates()}>
@@ -294,7 +294,7 @@ export default function AdminWhatsAppTemplatesPanel({ branchId, onToast }: Props
   if (templates.length === 0) {
     return (
       <section className="rounded-2xl border border-border bg-surface p-8 text-center">
-        <p className="text-sm text-zinc-400">لا توجد رسائل نظام متاحة حالياً.</p>
+        <p className="text-sm text-muted-foreground">لا توجد رسائل نظام متاحة حالياً.</p>
       </section>
     );
   }
@@ -319,7 +319,7 @@ export default function AdminWhatsAppTemplatesPanel({ branchId, onToast }: Props
                     }`}
                   >
                     <p className="text-sm font-medium text-foreground">{template.label}</p>
-                    <p className="mt-1 text-xs text-zinc-400">{template.description}</p>
+                    <p className="mt-1 text-xs text-muted-foreground">{template.description}</p>
                   </button>
                 </li>
               );
@@ -366,7 +366,7 @@ export default function AdminWhatsAppTemplatesPanel({ branchId, onToast }: Props
                     <span className="font-mono" dir="ltr">
                       {variable.token}
                     </span>
-                    <span className="text-zinc-400">{variable.label}</span>
+                    <span className="text-muted-foreground">{variable.label}</span>
                   </button>
                 ))}
               </div>
@@ -411,18 +411,18 @@ export default function AdminWhatsAppTemplatesPanel({ branchId, onToast }: Props
             </div>
 
             {previewError && (
-              <div className="mt-4 rounded-xl border border-rose-500/30 bg-rose-950/20 px-3 py-2 text-sm text-rose-300">
+              <div className="mt-4 rounded-xl border border-destructive/30 bg-destructive-soft px-3 py-2 text-sm text-destructive">
                 {previewError}
               </div>
             )}
 
             {(previewLoading || previewText) && (
-              <div className="mt-4 rounded-2xl border border-border bg-[#0b141a] p-4">
-                <p className="mb-3 text-xs text-zinc-400">معاينة الرسالة</p>
+              <div className="mt-4 rounded-2xl border border-border bg-background p-4">
+                <p className="mb-3 text-xs text-muted-foreground">معاينة الرسالة</p>
                 {previewLoading ? (
-                  <div className="h-24 animate-pulse rounded-2xl bg-white/10" />
+                  <div className="h-24 animate-pulse rounded-2xl bg-surface-muted" />
                 ) : (
-                  <div className="max-w-[85%] rounded-2xl rounded-tl-sm bg-[#d9fdd3] px-3 py-2 text-sm leading-6 text-[#111b21] whitespace-pre-wrap">
+                  <div className="max-w-[85%] rounded-2xl rounded-tl-sm bg-primary-soft px-3 py-2 text-sm leading-6 text-foreground whitespace-pre-wrap">
                     {previewText}
                   </div>
                 )}
@@ -439,10 +439,10 @@ export default function AdminWhatsAppTemplatesPanel({ branchId, onToast }: Props
           setRestoreOpen(open);
         }}
       >
-        <DialogContent className="bg-zinc-900 border-zinc-700 text-white max-w-md">
+        <DialogContent className="bg-popover border-border text-popover-foreground max-w-md">
           <DialogHeader>
             <DialogTitle>استخدام الرسالة العامة</DialogTitle>
-            <DialogDescription className="text-zinc-400">
+            <DialogDescription className="text-muted-foreground">
               سيتم إلغاء تخصيص هذا الفرع والرجوع إلى الرسالة العامة أو الافتراضية. لن تُحذف الرسالة.
             </DialogDescription>
           </DialogHeader>

@@ -215,8 +215,8 @@ export default function BookingOperationsDashboard() {
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[50vh] gap-3">
-        <Loader2 className="w-8 h-8 text-amber-500 animate-spin" />
-        <p className="text-zinc-500 text-sm">جاري تحميل تشغيل الحجز العام...</p>
+        <Loader2 className="w-8 h-8 text-warning animate-spin" />
+        <p className="text-muted-foreground text-sm">جاري تحميل تشغيل الحجز العام...</p>
       </div>
     );
   }
@@ -224,8 +224,8 @@ export default function BookingOperationsDashboard() {
   if (error && !health && !branches.length) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[50vh] gap-4">
-        <p className="text-rose-400 text-sm">{error}</p>
-        <Button onClick={() => load()} variant="outline" className="border-zinc-700">
+        <p className="text-destructive text-sm">{error}</p>
+        <Button onClick={() => load()} variant="outline" className="border-border">
           إعادة المحاولة
         </Button>
       </div>
@@ -236,17 +236,17 @@ export default function BookingOperationsDashboard() {
     <div className="w-full min-w-0 space-y-4 md:space-y-6 max-w-6xl mx-auto" dir="rtl">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-xl md:text-2xl font-bold text-zinc-100 flex items-center gap-2">
-            <Activity className="w-6 h-6 text-amber-500" />
+          <h1 className="text-xl md:text-2xl font-bold text-foreground flex items-center gap-2">
+            <Activity className="w-6 h-6 text-warning" />
             تشغيل الحجز العام
           </h1>
-          <p className="text-zinc-500 text-sm mt-1">
+          <p className="text-muted-foreground text-sm mt-1">
             مراقبة الصحة وإيقاف/تشغيل الحجز لموقع Cutsaloon — بدون بيانات عملاء
           </p>
         </div>
         <Button
           variant="outline"
-          className="border-zinc-700"
+          className="border-border"
           onClick={() => load(true)}
           disabled={refreshing}
         >
@@ -260,25 +260,25 @@ export default function BookingOperationsDashboard() {
       </div>
 
       {/* Contract mode */}
-      <section className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-3 md:p-5">
+      <section className="rounded-2xl border border-border bg-surface-muted p-3 md:p-5">
         <div className="flex flex-wrap items-center gap-3">
-          <span className="text-zinc-400 text-sm">وضع العقد</span>
+          <span className="text-muted-foreground text-sm">وضع العقد</span>
           <Badge
             className={cn(
               'text-sm',
               contractMode === 'enforce'
-                ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
-                : 'bg-amber-500/15 text-amber-400 border-amber-500/30',
+                ? 'bg-success-soft text-success border-success/30'
+                : 'bg-warning-soft text-warning border-warning/30',
             )}
           >
             {contractMode || 'غير معروف'}
           </Badge>
           {contractMode === 'enforce' ? (
-            <span className="text-zinc-500 text-xs">
+            <span className="text-muted-foreground text-xs">
               الإنتاج يعمل بوضع enforce — لا يمكن تغييره من هذه الشاشة
             </span>
           ) : (
-            <span className="text-amber-500/80 text-xs">
+            <span className="text-warning text-xs">
               الوضع الحالي ليس enforce (قد يكون بيئة محلية)
             </span>
           )}
@@ -286,11 +286,11 @@ export default function BookingOperationsDashboard() {
       </section>
 
       {(monitoringWarning || samplesEmpty) && (
-        <section className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4 flex gap-3">
-          <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
-          <div className="text-sm text-amber-100/90 space-y-1">
+        <section className="rounded-2xl border border-warning/30 bg-warning-soft p-4 flex gap-3">
+          <AlertTriangle className="w-5 h-5 text-warning shrink-0 mt-0.5" />
+          <div className="text-sm text-warning space-y-1">
             <p className="font-medium">تحذير مراقبة</p>
-            <p className="text-amber-200/70">
+            <p className="text-warning">
               {monitoringWarning ||
                 'عينات الصحة الزمنية غير مملوءة بعد. نجاح/فشل الإنشاء والإلغاء من جداول idempotency متاح؛ التوقيتات ومعدل الحد وإعادة التشغيل تظهر بعد نشر Phase 8D.'}
             </p>
@@ -299,40 +299,40 @@ export default function BookingOperationsDashboard() {
       )}
 
       {/* Branches */}
-      <section className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-3 md:p-5 space-y-4">
-        <h2 className="text-lg font-semibold text-zinc-100">حالة الفروع</h2>
+      <section className="rounded-2xl border border-border bg-surface-muted p-3 md:p-5 space-y-4">
+        <h2 className="text-lg font-semibold text-foreground">حالة الفروع</h2>
         <div className="space-y-3">
           {branches.map((b) => (
             <div
               key={b.branchId}
-              className="rounded-xl border border-zinc-800 bg-zinc-950/50 p-4 flex flex-wrap items-center justify-between gap-3"
+              className="rounded-xl border border-border bg-surface-muted p-4 flex flex-wrap items-center justify-between gap-3"
             >
               <div className="space-y-1">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-semibold text-zinc-100">
+                  <span className="font-semibold text-foreground">
                     {b.branchName || b.branchCode}
                   </span>
-                  <Badge variant="outline" className="border-zinc-700 text-zinc-400">
+                  <Badge variant="outline" className="border-border text-muted-foreground">
                     {b.branchCode}
                   </Badge>
                   <Badge
                     className={
                       b.publiclyDiscoverable
-                        ? 'bg-emerald-500/15 text-emerald-400'
-                        : 'bg-zinc-700/40 text-zinc-400'
+                        ? 'bg-success-soft text-success'
+                        : 'bg-surface-muted text-muted-foreground'
                     }
                   >
                     {b.publiclyDiscoverable ? 'ظاهر للعامة' : 'غير ظاهر للعامة'}
                   </Badge>
                 </div>
-                <div className="text-xs text-zinc-500 flex flex-wrap gap-x-4 gap-y-1">
+                <div className="text-xs text-muted-foreground flex flex-wrap gap-x-4 gap-y-1">
                   <span>Lifecycle: {b.lifecycleStatus}</span>
                   <span>PublicBookingEnabled: {b.publicBookingEnabled ? '1' : '0'}</span>
                   <span>BookingEnabled: {b.bookingEnabled ? '1' : '0'}</span>
                   <span>IsActive: {b.isActive ? '1' : '0'}</span>
                 </div>
                 {b.branchCode === 'CAMP_CAESAR' && (
-                  <p className="text-xs text-rose-400/90 mt-1">
+                  <p className="text-xs text-destructive mt-1">
                     كامب شيزار محمي — لا يمكن تفعيله للعامة من هذه الشاشة
                   </p>
                 )}
@@ -343,7 +343,7 @@ export default function BookingOperationsDashboard() {
                   className={
                     b.bookingEnabled
                       ? ''
-                      : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                      : 'bg-primary hover:bg-primary-hover text-primary-foreground'
                   }
                   onClick={() => openConfirm(b, !b.bookingEnabled)}
                 >
@@ -360,24 +360,24 @@ export default function BookingOperationsDashboard() {
                   )}
                 </Button>
               ) : (
-                <Badge variant="outline" className="border-zinc-700 text-zinc-500">
+                <Badge variant="outline" className="border-border text-muted-foreground">
                   قراءة فقط
                 </Badge>
               )}
             </div>
           ))}
           {!branches.length && (
-            <p className="text-zinc-500 text-sm">لا توجد فروع للعرض</p>
+            <p className="text-muted-foreground text-sm">لا توجد فروع للعرض</p>
           )}
         </div>
       </section>
 
       {/* 24h health */}
       {health && (
-        <section className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-3 md:p-5 space-y-4">
+        <section className="rounded-2xl border border-border bg-surface-muted p-3 md:p-5 space-y-4">
           <div className="flex flex-wrap justify-between gap-2">
-            <h2 className="text-lg font-semibold text-zinc-100">آخر ٢٤ ساعة</h2>
-            <span className="text-xs text-zinc-500">
+            <h2 className="text-lg font-semibold text-foreground">آخر ٢٤ ساعة</h2>
+            <span className="text-xs text-muted-foreground">
               {health.generatedAt
                 ? new Date(health.generatedAt).toLocaleString('ar-EG')
                 : ''}
@@ -415,30 +415,30 @@ export default function BookingOperationsDashboard() {
           </div>
 
           <div>
-            <h3 className="text-sm text-zinc-400 mb-2">أهم أكواد الخطأ</h3>
+            <h3 className="text-sm text-muted-foreground mb-2">أهم أكواد الخطأ</h3>
             {errorCodes.length ? (
               <div className="flex flex-wrap gap-2">
                 {errorCodes.map((e) => (
                   <Badge
                     key={e.code}
                     variant="outline"
-                    className="border-zinc-700 text-zinc-300 font-mono text-xs"
+                    className="border-border text-foreground font-mono text-xs"
                   >
                     {e.code} · {e.count}
                   </Badge>
                 ))}
               </div>
             ) : (
-              <p className="text-zinc-600 text-sm">لا أخطاء مسجّلة</p>
+              <p className="text-muted-foreground text-sm">لا أخطاء مسجّلة</p>
             )}
           </div>
 
           <div>
-            <h3 className="text-sm text-zinc-400 mb-2">التوقيتات (p50 / p95)</h3>
+            <h3 className="text-sm text-muted-foreground mb-2">التوقيتات (p50 / p95)</h3>
             <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
-              <table className="w-full text-sm text-zinc-300">
+              <table className="w-full text-sm text-foreground">
                 <thead>
-                  <tr className="text-zinc-500 text-right border-b border-zinc-800">
+                  <tr className="text-muted-foreground text-right border-b border-border">
                     <th className="py-2 font-medium">المسار</th>
                     <th className="py-2 font-medium">العدد</th>
                     <th className="py-2 font-medium">p50</th>
@@ -453,7 +453,7 @@ export default function BookingOperationsDashboard() {
                       p95: null,
                     };
                     return (
-                      <tr key={key} className="border-b border-zinc-900">
+                      <tr key={key} className="border-b border-border">
                         <td className="py-2">{key}</td>
                         <td className="py-2">{t.count}</td>
                         <td className="py-2">{fmtMs(t.p50)}</td>
@@ -469,15 +469,15 @@ export default function BookingOperationsDashboard() {
       )}
 
       {/* Recent samples */}
-      <section className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-3 md:p-5 space-y-3">
-        <h2 className="text-lg font-semibold text-zinc-100">
+      <section className="rounded-2xl border border-border bg-surface-muted p-3 md:p-5 space-y-3">
+        <h2 className="text-lg font-semibold text-foreground">
           عينات صحة حديثة (مجهولة)
         </h2>
         {samples.length ? (
           <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
-            <table className="w-full text-xs text-zinc-300">
+            <table className="w-full text-xs text-foreground">
               <thead>
-                <tr className="text-zinc-500 border-b border-zinc-800 text-right">
+                <tr className="text-muted-foreground border-b border-border text-right">
                   <th className="py-2">الوقت</th>
                   <th className="py-2">العائلة</th>
                   <th className="py-2">المسار</th>
@@ -489,7 +489,7 @@ export default function BookingOperationsDashboard() {
               </thead>
               <tbody>
                 {samples.map((s, i) => (
-                  <tr key={`${s.createdAtUtc}-${i}`} className="border-b border-zinc-900">
+                  <tr key={`${s.createdAtUtc}-${i}`} className="border-b border-border">
                     <td className="py-1.5 whitespace-nowrap">
                       {s.createdAtUtc
                         ? new Date(s.createdAtUtc).toLocaleString('ar-EG')
@@ -507,13 +507,13 @@ export default function BookingOperationsDashboard() {
             </table>
           </div>
         ) : (
-          <p className="text-zinc-600 text-sm">لا عينات بعد</p>
+          <p className="text-muted-foreground text-sm">لا عينات بعد</p>
         )}
       </section>
 
       {/* Links */}
-      <section className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-3 md:p-5">
-        <h2 className="text-lg font-semibold text-zinc-100 mb-3">روابط سريعة</h2>
+      <section className="rounded-2xl border border-border bg-surface-muted p-3 md:p-5">
+        <h2 className="text-lg font-semibold text-foreground mb-3">روابط سريعة</h2>
         <div className="flex flex-wrap gap-2">
           <QuickLink href="/admin/services" icon={Scissors} label="الخدمات" />
           <QuickLink href="/admin/hr" icon={Users} label="الحلاقون / HR" />
@@ -527,30 +527,30 @@ export default function BookingOperationsDashboard() {
       </section>
 
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <DialogContent className="sm:max-w-md bg-zinc-950 border-zinc-800" dir="rtl">
+        <DialogContent className="sm:max-w-md bg-card border-border" dir="rtl">
           <DialogHeader>
-            <DialogTitle className="text-zinc-100">
+            <DialogTitle className="text-foreground">
               {confirmEnable ? 'تأكيد استئناف الحجز العام' : 'تأكيد إيقاف الحجز العام'}
             </DialogTitle>
-            <DialogDescription className="text-zinc-400">
+            <DialogDescription className="text-muted-foreground">
               الفرع: {confirmTarget?.branchCode}. يتم تغيير BookingEnabled فقط —
               لن يتغير PublicBookingEnabled أو LifecycleStatus.
             </DialogDescription>
           </DialogHeader>
-          <label className="block text-sm text-zinc-400 space-y-2">
+          <label className="block text-sm text-muted-foreground space-y-2">
             <span>سبب الإجراء (إلزامي)</span>
             <textarea
-              className="w-full rounded-lg border border-zinc-700 bg-zinc-900 text-zinc-100 p-3 text-sm min-h-[88px]"
+              className="w-full rounded-lg border border-border bg-card text-foreground p-3 text-sm min-h-[88px]"
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               placeholder="مثال: صيانة مجدولة / استئناف بعد الصيانة"
             />
           </label>
-          {actionError && <p className="text-rose-400 text-sm">{actionError}</p>}
+          {actionError && <p className="text-destructive text-sm">{actionError}</p>}
           <DialogFooter className="gap-2 sm:gap-2">
             <Button
               variant="outline"
-              className="border-zinc-700"
+              className="border-border"
               onClick={() => setConfirmOpen(false)}
               disabled={actionLoading}
             >
@@ -561,8 +561,8 @@ export default function BookingOperationsDashboard() {
               disabled={actionLoading || reason.trim().length < 3}
               className={
                 confirmEnable
-                  ? 'bg-emerald-600 hover:bg-emerald-500'
-                  : 'bg-rose-600 hover:bg-rose-500'
+                  ? 'bg-primary hover:bg-primary-hover text-primary-foreground'
+                  : 'bg-destructive hover:bg-destructive/90 text-destructive-foreground'
               }
             >
               {actionLoading ? (
@@ -590,14 +590,14 @@ function Kpi({
   tone?: 'good' | 'bad' | 'neutral';
 }) {
   return (
-    <div className="rounded-xl border border-zinc-800 bg-zinc-950/40 p-3">
-      <div className="text-xs text-zinc-500 mb-1">{label}</div>
+    <div className="rounded-xl border border-border bg-surface-muted p-3">
+      <div className="text-xs text-muted-foreground mb-1">{label}</div>
       <div
         className={cn(
           'text-xl font-semibold',
-          tone === 'good' && 'text-emerald-400',
-          tone === 'bad' && 'text-rose-400',
-          tone === 'neutral' && 'text-zinc-100',
+          tone === 'good' && 'text-success',
+          tone === 'bad' && 'text-destructive',
+          tone === 'neutral' && 'text-foreground',
         )}
       >
         {value}
@@ -618,9 +618,9 @@ function QuickLink({
   return (
     <Link
       href={href}
-      className="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-950/50 px-3 py-2 text-sm text-zinc-300 hover:border-amber-500/40 hover:text-amber-200 transition-colors"
+      className="inline-flex items-center gap-2 rounded-xl border border-border bg-surface-muted px-3 py-2 text-sm text-foreground hover:border-warning/40 hover:text-warning transition-colors"
     >
-      <Icon className="w-4 h-4 text-amber-500" />
+      <Icon className="w-4 h-4 text-warning" />
       {label}
     </Link>
   );

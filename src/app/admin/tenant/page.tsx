@@ -41,7 +41,7 @@ export default function TenantSettingsPage() {
 
       <section className="space-y-3 rounded-xl border border-border p-4">
         <h2 className="font-semibold">الهوية والإيصالات</h2>
-        {error && <p className="text-sm text-rose-500">{error}</p>}
+        {error && <p className="text-sm text-destructive">{error}</p>}
         {!brand && !error && <p className="text-sm text-muted-foreground">جاري التحميل…</p>}
         {brand && (
           <BrandProfileForm
@@ -95,7 +95,7 @@ export default function TenantSettingsPage() {
                 key={code}
                 className={
                   installed.has(code)
-                    ? 'rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-0.5 text-xs text-emerald-600 dark:text-emerald-300'
+                    ? 'rounded-full border border-success/40 bg-success-soft px-2.5 py-0.5 text-xs text-success'
                     : 'rounded-full border border-border px-2.5 py-0.5 text-xs text-muted-foreground line-through'
                 }
               >

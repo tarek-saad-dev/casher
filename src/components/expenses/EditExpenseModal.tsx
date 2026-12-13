@@ -116,7 +116,7 @@ export default function EditExpenseModal({
             <p className="text-xs text-muted-foreground">
               تاريخ التسجيل الأصلي: <span className="font-bold text-foreground">{formatDate(expense.invDate)}</span>
             </p>
-            <p className="text-xs text-amber-600 mt-1">
+            <p className="text-xs text-warning mt-1">
               ⓘ سيتم الاحتفاظ بتاريخ التسجيل الأصلي وإضافة تاريخ التعديل للسجل
             </p>
           </div>

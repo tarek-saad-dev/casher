@@ -114,46 +114,46 @@ export default function SmartAttendanceFixDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="bg-zinc-900 border-zinc-700 text-white max-w-md" dir="rtl">
+      <DialogContent className="bg-popover border-border text-popover-foreground max-w-md" dir="rtl">
         <DialogHeader>
           <DialogTitle>تعديل حضور — {empName}</DialogTitle>
-          <DialogDescription className="text-zinc-400 text-sm">
+          <DialogDescription className="text-muted-foreground text-sm">
             الفرع #{branchId} · {workDate} — يستخدم نفس واجهة حفظ الحضور الحالية
           </DialogDescription>
         </DialogHeader>
         {loading ? (
-          <div className="flex items-center gap-2 text-zinc-400 py-6 justify-center">
+          <div className="flex items-center gap-2 text-muted-foreground py-6 justify-center">
             <Loader2 className="w-4 h-4 animate-spin" /> جاري التحميل…
           </div>
         ) : (
           <div className="space-y-3 py-2">
-            {error && <p className="text-sm text-rose-400">{error}</p>}
+            {error && <p className="text-sm text-destructive">{error}</p>}
             <div className="grid grid-cols-2 gap-3">
-              <label className="space-y-1 text-xs text-zinc-400">
+              <label className="space-y-1 text-xs text-muted-foreground">
                 حضور
                 <Input
                   type="time"
                   value={checkIn}
                   onChange={(e) => setCheckIn(e.target.value)}
-                  className="bg-zinc-800 border-zinc-600 text-white"
+                  className="bg-surface-muted border-border text-foreground"
                 />
               </label>
-              <label className="space-y-1 text-xs text-zinc-400">
+              <label className="space-y-1 text-xs text-muted-foreground">
                 انصراف
                 <Input
                   type="time"
                   value={checkOut}
                   onChange={(e) => setCheckOut(e.target.value)}
-                  className="bg-zinc-800 border-zinc-600 text-white"
+                  className="bg-surface-muted border-border text-foreground"
                 />
               </label>
             </div>
-            <label className="space-y-1 text-xs text-zinc-400 block">
+            <label className="space-y-1 text-xs text-muted-foreground block">
               الحالة
               <select
                 value={status}
                 onChange={(e) => setStatus(e.target.value)}
-                className="w-full h-9 rounded-md bg-zinc-800 border border-zinc-600 text-white text-sm px-2"
+                className="w-full h-9 rounded-md bg-surface-muted border border-border text-foreground text-sm px-2"
               >
                 {['Present', 'Late', 'EarlyLeave', 'Absent', 'DayOff', 'Pending', 'Excused'].map(
                   (s) => (
@@ -171,7 +171,7 @@ export default function SmartAttendanceFixDialog({
             variant="outline"
             onClick={() => onOpenChange(false)}
             disabled={saving}
-            className="border-zinc-700 text-zinc-300"
+            className="border-border text-foreground"
           >
             إلغاء
           </Button>

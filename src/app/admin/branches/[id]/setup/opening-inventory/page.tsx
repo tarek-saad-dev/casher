@@ -84,17 +84,17 @@ export default function OpeningInventorySetupPage() {
       ) : (
         <div className="mt-6 space-y-4">
           {resolved && (
-            <div className="rounded-xl border border-emerald-500/35 bg-emerald-950/25 p-3 text-sm text-emerald-200">
+            <div className="rounded-xl border border-success/35 bg-success-soft p-3 text-sm text-success">
               معتمد: {current}
             </div>
           )}
           {error && (
-            <div className="rounded-xl border border-rose-500/40 bg-rose-950/30 p-3 text-sm text-rose-200">
+            <div className="rounded-xl border border-destructive/40 bg-destructive-soft p-3 text-sm text-destructive">
               {error}
             </div>
           )}
           {message && (
-            <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/30 p-3 text-sm text-emerald-200">
+            <div className="rounded-xl border border-success/40 bg-success-soft p-3 text-sm text-success">
               {message}
             </div>
           )}
@@ -134,7 +134,7 @@ export default function OpeningInventorySetupPage() {
           )}
 
           {(option === 'NEW_PURCHASE' || option === 'TRANSFER_FROM_GLEEM') && (
-            <p className="text-xs text-amber-200/90">
+            <p className="text-xs text-warning">
               تسجيل الخيار لا يصفّي المانع وحده — يلزم إكمال شبكة الشراء أو نقل 1J ثم إعادة التقييم.
             </p>
           )}
@@ -142,7 +142,7 @@ export default function OpeningInventorySetupPage() {
           <Button
             disabled={saving || (option === 'ZERO_STOCK' && !approveZero)}
             onClick={() => void save()}
-            className="bg-amber-600 hover:bg-amber-500"
+            className="bg-primary hover:bg-primary-hover text-primary-foreground"
           >
             {saving ? <Loader2 className="size-4 animate-spin" /> : 'حفظ القرار'}
           </Button>

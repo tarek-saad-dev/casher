@@ -102,11 +102,11 @@ export default function DayControlPage() {
       </h1>
 
       {/* Current Day Status */}
-      <div className={`rounded-xl border p-5 ${hasActiveDay ? 'border-emerald-500/30 bg-emerald-500/5' : 'border-border bg-muted/20'}`}>
+      <div className={`rounded-xl border p-5 ${hasActiveDay ? 'border-success/30 bg-success-soft' : 'border-border bg-muted/20'}`}>
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
             {hasActiveDay ? (
-              <CheckCircle2 className="w-6 h-6 text-emerald-500" />
+              <CheckCircle2 className="w-6 h-6 text-success" />
             ) : (
               <XCircle className="w-6 h-6 text-muted-foreground" />
             )}
@@ -150,7 +150,7 @@ export default function DayControlPage() {
 
       {/* Close Day Summary Modal */}
       {showSummary && summary && (
-        <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-5 space-y-4">
+        <div className="rounded-xl border border-warning/30 bg-warning-soft p-5 space-y-4">
           <h3 className="text-lg font-bold">ملخص اليوم قبل الإغلاق</h3>
           <div className="grid grid-cols-3 gap-4 text-center">
             <div className="rounded-lg bg-muted/40 p-3">
@@ -236,7 +236,7 @@ export default function DayControlPage() {
                     </td>
                     <td className="p-3 text-center">
                       {d.Status ? (
-                        <span className="inline-flex items-center gap-1 text-emerald-500 text-xs font-medium">
+                        <span className="inline-flex items-center gap-1 text-success text-xs font-medium">
                           <CheckCircle2 className="w-3.5 h-3.5" /> مفتوح
                         </span>
                       ) : (

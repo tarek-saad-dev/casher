@@ -170,14 +170,21 @@ export default function EmployeeLedgerPanel() {
   const [accessibleBranches, setAccessibleBranches] = useState<AccessibleBranch[]>([]);
   const [operatingBranch, setOperatingBranch] = useState<AccessibleBranch | null>(null);
 
-  const [summary, setSummary] = useState<EmpLedgerSummaryResponse | null>(null);
-  const [ledger, setLedger] = useState<EmpLedgerListResponse | null>(null);
-
-  const [loadingSummary, setLoadingSummary] = useState(false);
-  const [loadingEntries, setLoadingEntries] = useState(false);
-  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const summaryScope = useMemo(() => ({ month, branchFilter, attempt }), [month, branchFilter, attempt]);
+  const entryScope = useMemo(() => ({ summaryScope, empId }), [summaryScope, empId]);
+  const [summaryResult, setSummaryResult] = useState<{ scope: typeof summaryScope; data: EmpLedgerSummaryResponse | null; error: string | null } | null>(null);
+  const [entryResult, setEntryResult] = useState<{ scope: typeof entryScope; data: EmpLedgerListResponse | null; error: string | null } | null>(null);
+  const currentSummary = summaryResult?.scope === summaryScope ? summaryResult : null;
+  const currentEntries = entryResult?.scope === entryScope ? entryResult : null;
+  const summary = currentSummary?.data ?? null;
+  const ledger = currentEntries?.data ?? null;
+  const loadingSummary = !currentSummary;
+  const loadingEntries = !currentEntries;
+  const summaryError = currentSummary?.error;
+  const entriesError = currentEntries?.error;
   const [successMsg, setSuccessMsg] = useState('');
-  const [dualWriteEnabled, setDualWriteEnabled] = useState(false);
+  const dualWriteEnabled = Boolean(summary?.ledgerDualWriteEnabled);
   const [payoutTarget, setPayoutTarget] = useState<EmployeePayoutTarget | null>(null);
   const [payoutOpen, setPayoutOpen] = useState(false);
   const [repayTarget, setRepayTarget] = useState<EmployeeAdvanceRepaymentTarget | null>(null);
@@ -212,73 +219,75 @@ export default function EmployeeLedgerPanel() {
     }
   }, []);
 
-  const loadSummary = useCallback(async () => {
-    setLoadingSummary(true);
-    try {
-      const params = new URLSearchParams({ month, branchId: branchFilter });
-      const res = await fetch(`/api/admin/hr/employee-ledger/summary?${params}`);
-      const data: EmpLedgerSummaryResponse & {
-        error?: string;
-        accessibleBranches?: AccessibleBranch[];
-        operatingBranch?: AccessibleBranch | null;
-      } = await res.json();
-      if (!res.ok && res.status !== 503) {
-        throw new Error(data.error || 'خطأ في تحميل الملخص');
-      }
-      setSummary(data);
-      setDualWriteEnabled(Boolean(data.ledgerDualWriteEnabled));
-      if (Array.isArray(data.accessibleBranches)) {
-        setAccessibleBranches(data.accessibleBranches);
-      }
-      if (data.operatingBranch && data.operatingBranch.branchId > 0) {
-        setOperatingBranch(data.operatingBranch);
-      } else {
-        setOperatingBranch(null);
-      }
-      if (data.error) setError(data.error);
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'خطأ في تحميل الملخص');
-    } finally {
-      setLoadingSummary(false);
-    }
-  }, [month, branchFilter]);
-
-  const loadEntries = useCallback(async () => {
-    setLoadingEntries(true);
-    try {
-      const params = new URLSearchParams({ month, branchId: branchFilter });
-      if (empId !== 'all') params.set('empId', empId);
-      const res = await fetch(`/api/admin/hr/employee-ledger?${params.toString()}`);
-      const data: EmpLedgerListResponse & { error?: string } = await res.json();
-      if (!res.ok && res.status !== 503) {
-        throw new Error(data.error || 'خطأ في تحميل القيود');
-      }
-      setLedger(data);
-      if (data.error) setError(data.error);
-      else setError('');
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'خطأ في تحميل القيود');
-    } finally {
-      setLoadingEntries(false);
-    }
-  }, [month, empId, branchFilter]);
-
-  const refresh = useCallback(async () => {
-    setError('');
-    await Promise.all([loadSummary(), loadEntries()]);
-  }, [loadSummary, loadEntries]);
+  const selectionLocked = payoutOpen || repayOpen || fundingOpen || additionalTargetOpen || settlementOpen || monthlySalaryOpen || carryoverOpen || reverseTarget !== null || targetDetailsId !== null;
+  const changeSelection = (update: () => void) => {
+    if (selectionLocked) return;
+    setSuccessMsg('');
+    update();
+  };
 
   useEffect(() => { loadEmployees(); }, [loadEmployees]);
-  useEffect(() => { refresh(); }, [refresh]);
 
   useEffect(() => {
-    const onExternalRefresh = () => {
-      void refresh();
+    const controller = new AbortController();
+    const load = async () => {
+      try {
+        const params = new URLSearchParams({ month: summaryScope.month, branchId: summaryScope.branchFilter });
+        const res = await fetch(`/api/admin/hr/employee-ledger/summary?${params}`, { signal: controller.signal, cache: 'no-store' });
+        const data: EmpLedgerSummaryResponse & {
+          error?: string;
+          accessibleBranches?: AccessibleBranch[];
+          operatingBranch?: AccessibleBranch | null;
+        } = await res.json();
+        if (!res.ok || data?.error) throw new Error(data?.error || 'خطأ في تحميل الملخص');
+        const expectedBranch = summaryScope.branchFilter === 'all' ? null : Number(summaryScope.branchFilter);
+        if (!data || !Array.isArray(data.employees) || !data.totals ||
+          (data.month !== undefined && data.month !== summaryScope.month) ||
+          (data.branchId !== undefined && data.branchId !== expectedBranch)) {
+          throw new Error('تعذر التحقق من ملخص الشهر والفرع المحددين');
+        }
+        if (controller.signal.aborted) return;
+        if (Array.isArray(data.accessibleBranches)) setAccessibleBranches(data.accessibleBranches);
+        setOperatingBranch(data.operatingBranch && data.operatingBranch.branchId > 0 ? data.operatingBranch : null);
+        setSummaryResult({ scope: summaryScope, data, error: null });
+      } catch (e) {
+        if (!controller.signal.aborted) setSummaryResult({ scope: summaryScope, data: null, error: e instanceof Error ? e.message : 'خطأ في تحميل الملخص' });
+      }
     };
+    void load();
+    return () => controller.abort();
+  }, [summaryScope]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const load = async () => {
+      try {
+        const { summaryScope: selected, empId: employee } = entryScope;
+        const params = new URLSearchParams({ month: selected.month, branchId: selected.branchFilter });
+        if (employee !== 'all') params.set('empId', employee);
+        const res = await fetch(`/api/admin/hr/employee-ledger?${params.toString()}`, { signal: controller.signal, cache: 'no-store' });
+        const data: EmpLedgerListResponse & { error?: string } = await res.json();
+        if (!res.ok || data?.error) throw new Error(data?.error || 'خطأ في تحميل القيود');
+        if (!data || !Array.isArray(data.entries) || (data.filters && (
+          data.filters.month !== selected.month ||
+          data.filters.branchId !== (selected.branchFilter === 'all' ? null : Number(selected.branchFilter)) ||
+          data.filters.empId !== (employee === 'all' ? null : Number(employee))
+        ))) throw new Error('تعذر التحقق من قيود الاختيار الحالي');
+        if (!controller.signal.aborted) setEntryResult({ scope: entryScope, data, error: null });
+      } catch (e) {
+        if (!controller.signal.aborted) setEntryResult({ scope: entryScope, data: null, error: e instanceof Error ? e.message : 'خطأ في تحميل القيود' });
+      }
+    };
+    void load();
+    return () => controller.abort();
+  }, [entryScope]);
+
+  const refresh = useCallback(() => setAttempt(value => value + 1), []);
+
+  useEffect(() => {
+    const onExternalRefresh = () => { refresh(); };
     window.addEventListener(EMPLOYEE_LEDGER_REFRESH_EVENT, onExternalRefresh);
-    return () => {
-      window.removeEventListener(EMPLOYEE_LEDGER_REFRESH_EVENT, onExternalRefresh);
-    };
+    return () => window.removeEventListener(EMPLOYEE_LEDGER_REFRESH_EVENT, onExternalRefresh);
   }, [refresh]);
 
   const tableBranches = summary?.tableBranches ?? [];
@@ -372,7 +381,8 @@ export default function EmployeeLedgerPanel() {
 
   const operatingBranchLabel = operatingBranch ? shortBranchLabel(operatingBranch) : null;
   const branchViewMatchesOperating =
-    operatingBranch != null
+    summary != null
+    && operatingBranch != null
     && branchFilter !== 'all'
     && Number(branchFilter) === operatingBranch.branchId;
 
@@ -380,7 +390,7 @@ export default function EmployeeLedgerPanel() {
     row: EmpLedgerEmployeeSummaryRow,
     branchBreakdown: EmpLedgerEmployeeBranchBreakdown,
   ) => {
-    if (!operatingBranch || !branchViewMatchesOperating) return;
+    if (selectionLocked || !dualWriteEnabled || !operatingBranch || !branchViewMatchesOperating) return;
     if (branchBreakdown.branchId !== operatingBranch.branchId) return;
     if (branchBreakdown.balance <= 0) return;
     setPayoutTarget({
@@ -399,7 +409,7 @@ export default function EmployeeLedgerPanel() {
     branchBreakdown: EmpLedgerEmployeeBranchBreakdown,
   ) => {
     // Any accessible branch row — API stamps Cash IN / ledger on body.branchId after ops ACL.
-    if (!dualWriteEnabled) return;
+    if (selectionLocked || !dualWriteEnabled) return;
     if (!branchBreakdown.branchId || branchBreakdown.branchId <= 0) return;
     setRepayTarget({
       empId: row.empId,
@@ -486,16 +496,18 @@ export default function EmployeeLedgerPanel() {
           <Input
             type="month"
             value={month}
-            onChange={(e) => setMonth(e.target.value)}
-            className="w-40 h-9 text-sm bg-surface border-border"
+            aria-label="شهر الرواتب"
+            disabled={selectionLocked}
+            onChange={(e) => { if (/^\d{4}-\d{2}$/.test(e.target.value)) changeSelection(() => setMonth(e.target.value)); }}
+            className="min-h-11 w-40 text-sm bg-surface border-border"
           />
           {isInMonthCloseGraceWindow() ? (
             <span className="text-[11px] text-warning max-w-[220px] leading-snug">
               حتى {MONTH_CLOSE_GRACE_CUTOFF_HOUR}:00 صباحًا يُحسب اليوم السابق لإقفال الشهر
             </span>
           ) : null}
-          <Select value={empId} onValueChange={setEmpId}>
-            <SelectTrigger className="w-44 h-9 text-sm bg-surface border-border text-foreground">
+          <Select value={empId} disabled={selectionLocked} onValueChange={value => changeSelection(() => setEmpId(value))}>
+            <SelectTrigger aria-label="الموظف" className="w-44 min-h-11 text-sm bg-surface border-border text-foreground">
               <SelectValue placeholder="الموظف" />
             </SelectTrigger>
             <SelectContent className="bg-surface border-border max-h-64">
@@ -510,9 +522,11 @@ export default function EmployeeLedgerPanel() {
           <div className="flex flex-wrap gap-1.5">
             <button
               type="button"
-              onClick={() => setBranchFilter('all')}
+              disabled={selectionLocked}
+              aria-pressed={branchFilter === 'all'}
+              onClick={() => changeSelection(() => setBranchFilter('all'))}
               className={cn(
-                'rounded-lg border px-2.5 py-1.5 text-xs transition-colors',
+                'min-h-11 rounded-lg border px-3 py-2 text-xs transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50',
                 branchFilter === 'all'
                   ? 'border-primary/50 bg-primary/15 text-primary'
                   : 'border-border bg-surface-muted text-muted-foreground hover:text-foreground',
@@ -524,9 +538,11 @@ export default function EmployeeLedgerPanel() {
               <button
                 key={b.branchId}
                 type="button"
-                onClick={() => setBranchFilter(String(b.branchId))}
+                disabled={selectionLocked}
+                aria-pressed={branchFilter === String(b.branchId)}
+                onClick={() => changeSelection(() => setBranchFilter(String(b.branchId)))}
                 className={cn(
-                  'rounded-lg border px-2.5 py-1.5 text-xs transition-colors',
+                  'min-h-11 rounded-lg border px-3 py-2 text-xs transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50',
                   branchFilter === String(b.branchId)
                     ? 'border-primary/50 bg-primary/15 text-primary'
                     : 'border-border bg-surface-muted text-muted-foreground hover:text-foreground',
@@ -538,31 +554,32 @@ export default function EmployeeLedgerPanel() {
           </div>
           <Button
             onClick={refresh}
-            disabled={loading}
+            disabled={loading || selectionLocked}
+            aria-busy={loading || undefined}
             variant="outline"
-            className="h-9 gap-2 border-border"
+            className="min-h-11 gap-2 border-border"
           >
             {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
             تحديث
           </Button>
           <Button
             onClick={() => setMonthlySalaryOpen(true)}
-            disabled={!dualWriteEnabled}
+            disabled={!dualWriteEnabled || selectionLocked}
             variant="outline"
-            className="h-9 gap-2 border-border"
+            className="min-h-11 gap-2 border-border"
             title={!dualWriteEnabled ? 'يتطلب تفعيل EMP_LEDGER_DUAL_WRITE_ENABLED' : undefined}
           >
             <CalendarDays className="w-4 h-4" />
             إثبات الرواتب الشهرية
           </Button>
-          <Button type="button" onClick={() => setCarryoverOpen(true)} variant="outline" className="h-9 gap-2 border-border">
+          <Button type="button" disabled={!summary || selectionLocked} onClick={() => setCarryoverOpen(true)} variant="outline" className="min-h-11 gap-2 border-border">
             <ArrowLeftRight className="w-4 h-4" /> ترحيل رصيد بين الشهور
           </Button>
           <Button
             onClick={() => setFundingOpen(true)}
-            disabled={!dualWriteEnabled}
+            disabled={!dualWriteEnabled || selectionLocked}
             variant="outline"
-            className="h-9 gap-2 border-border"
+            className="min-h-11 gap-2 border-border"
             title={!dualWriteEnabled ? 'يتطلب تفعيل EMP_LEDGER_DUAL_WRITE_ENABLED' : undefined}
           >
             <HandCoins className="w-4 h-4" />
@@ -570,9 +587,9 @@ export default function EmployeeLedgerPanel() {
           </Button>
           <Button
             onClick={() => setAdditionalTargetOpen(true)}
-            disabled={!dualWriteEnabled}
+            disabled={!dualWriteEnabled || selectionLocked}
             variant="outline"
-            className="h-9 gap-2 border-border"
+            className="min-h-11 gap-2 border-border"
             title={
               !dualWriteEnabled
                 ? 'يتطلب تفعيل EMP_LEDGER_DUAL_WRITE_ENABLED'
@@ -585,16 +602,19 @@ export default function EmployeeLedgerPanel() {
         </div>
       </div>
 
+      <p className="text-sm text-muted-foreground">شهر {month} · {branchFilter === 'all' ? 'كل الفروع المعروضة' : shortBranchLabel(accessibleBranches.find(b => String(b.branchId) === branchFilter) ?? { branchCode: branchFilter, branchName: branchFilter })} · {empId === 'all' ? 'كل الموظفين' : employeeOptions.find(e => String(e.EmpID) === empId)?.EmpName ?? `موظف ${empId}`}</p>
+      {loading && <p role="status" aria-busy="true" className="rounded-lg border border-border bg-card p-3 text-sm text-muted-foreground">{loadingSummary ? 'جاري تحميل أرصدة الشهر والفرع...' : 'جاري تحميل قيود الاختيار الحالي...'}</p>}
       {successMsg && (
-        <div className="flex items-center gap-2 p-3 rounded-lg border border-success/30 bg-success-soft text-success text-sm">
+        <div role="status" className="flex items-center gap-2 p-3 rounded-lg border border-success/30 bg-success-soft text-success text-sm">
           {successMsg}
         </div>
       )}
 
-      {error && (
-        <div className="flex items-center gap-2 p-3 rounded-lg border border-warning/30 bg-warning-soft text-warning text-sm">
-          <AlertCircle className="w-4 h-4 shrink-0" />
-          {error}
+      {(summaryError || entriesError) && (
+        <div role="alert" className="space-y-2 rounded-lg border border-destructive/30 bg-destructive-soft p-3 text-sm text-foreground">
+          {summaryError && <p className="flex items-start gap-2"><AlertCircle className="size-4 shrink-0 text-destructive" />تعذر تحميل الأرصدة: {summaryError}</p>}
+          {entriesError && <p className="flex items-start gap-2"><AlertCircle className="size-4 shrink-0 text-destructive" />تعذر تحميل القيود: {entriesError}</p>}
+          <Button type="button" variant="outline" className="min-h-11" disabled={loading || selectionLocked} onClick={refresh}>إعادة تحميل الدفتر</Button>
         </div>
       )}
 
@@ -729,7 +749,7 @@ export default function EmployeeLedgerPanel() {
               {summaryRows.length === 0 && !loadingSummary && (
                 <tr>
                   <td colSpan={13} className="px-4 py-8 text-center text-muted-foreground text-sm">
-                    لا توجد قيود في هذا الشهر — الدفتر جاهز لاستقبال البيانات في المراحل القادمة
+                    {summary ? 'لا توجد أرصدة لهذا الاختيار' : 'أرصدة الاختيار الحالي غير متاحة'}
                   </td>
                 </tr>
               )}
@@ -771,7 +791,7 @@ export default function EmployeeLedgerPanel() {
                         selected && 'ring-1 ring-inset ring-primary/30',
                         'hover:brightness-110',
                       )}
-                      onClick={() => setEmpId(String(row.empId))}
+                      onClick={() => changeSelection(() => setEmpId(String(row.empId)))}
                     >
                       {idx === 0 && (
                         <td
@@ -812,9 +832,9 @@ export default function EmployeeLedgerPanel() {
                             type="button"
                             size="sm"
                             variant="outline"
-                            className="h-8 gap-1 border-border text-xs"
+                            className="min-h-11 gap-1 border-border text-xs"
                             disabled={
-                              !dualWriteEnabled
+                              selectionLocked || !dualWriteEnabled
                               || !branchViewMatchesOperating
                               || br.branchId !== operatingBranch?.branchId
                               || br.balance <= 0
@@ -847,12 +867,12 @@ export default function EmployeeLedgerPanel() {
                             size="sm"
                             variant="outline"
                             className={cn(
-                              'h-8 gap-1 text-xs',
+                              'min-h-11 gap-1 text-xs',
                               br.balance < 0
                                 ? 'border-success/60 text-success'
                                 : 'border-border text-muted-foreground',
                             )}
-                            disabled={!dualWriteEnabled || !(br.branchId > 0)}
+                            disabled={selectionLocked || !dualWriteEnabled || !(br.branchId > 0)}
                             title={
                               !dualWriteEnabled
                                 ? 'يتطلب تفعيل EMP_LEDGER_DUAL_WRITE_ENABLED'
@@ -873,8 +893,8 @@ export default function EmployeeLedgerPanel() {
                               type="button"
                               size="sm"
                               variant="outline"
-                              className="h-8 gap-1 border-border text-xs"
-                              disabled={!dualWriteEnabled}
+                              className="min-h-11 gap-1 border-border text-xs"
+                              disabled={!dualWriteEnabled || selectionLocked}
                               title={
                                 !dualWriteEnabled
                                   ? 'يتطلب تفعيل EMP_LEDGER_DUAL_WRITE_ENABLED'
@@ -943,7 +963,7 @@ export default function EmployeeLedgerPanel() {
               {entriesWithBalance.length === 0 && !loadingEntries && (
                 <tr>
                   <td colSpan={entryColSpan} className="px-4 py-8 text-center text-muted-foreground text-sm">
-                    لا توجد قيود مسجّلة بعد
+                    {ledger ? 'لا توجد قيود مسجّلة لهذا الاختيار' : 'قيود الاختيار الحالي غير متاحة'}
                   </td>
                 </tr>
               )}
@@ -971,7 +991,7 @@ export default function EmployeeLedgerPanel() {
                       isDailyTarget ? 'cursor-pointer' : ''
                     }`}
                     onClick={() => {
-                      if (isDailyTarget) setTargetDetailsId(entry.refId);
+                      if (isDailyTarget && !selectionLocked) setTargetDetailsId(entry.refId);
                     }}
                   >
                     <td className="px-4 py-3 font-mono text-xs text-muted-foreground">{entry.entryDate}</td>
@@ -991,7 +1011,7 @@ export default function EmployeeLedgerPanel() {
                       {reasonLabel}
                       {alreadyReversed&&<span className="block text-xs text-muted-foreground">تم العكس</span>}
                       {carryover&&!isReversal&&!alreadyReversed&&!entry.isVoided&&dualWriteEnabled&&entry.branchId&&entry.refType&&
-                        <Button type="button" variant="outline" size="sm" className="mt-1 h-7 text-xs" onClick={e=>{
+                        <Button type="button" variant="outline" size="sm" className="mt-1 min-h-11 text-xs" disabled={selectionLocked} onClick={e=>{
                           e.stopPropagation();
                           setReverseReason('');setReverseError('');
                           setReverseTarget({empId:entry.empId,empName:entry.empName,branchId:entry.branchId!,reference:entry.refType!,amount:entry.amount});
@@ -1105,7 +1125,7 @@ export default function EmployeeLedgerPanel() {
         onClose={() => setTargetDetailsId(null)}
       />
 
-      {!dualWriteEnabled && (
+      {summary && !dualWriteEnabled && (
         <p className="text-xs text-warning px-1">
           صرف المستحقات وتمويل الموظف والتارجت الإضافي معطّل — فعّل <code className="text-warning">EMP_LEDGER_DUAL_WRITE_ENABLED=true</code> لتسجيل الحركات في الدفتر.
         </p>

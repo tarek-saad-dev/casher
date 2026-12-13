@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   browser:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/584-treasury-income-breakdown'
+    if: github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'feat/584-treasury-income-breakdown' || github.event.pull_request.head.ref == 'verify/582-reports-admin-ux')
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     env:

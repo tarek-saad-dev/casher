@@ -106,7 +106,7 @@ export default function BranchActivatePage() {
           <div className="rounded-xl border border-border/70 bg-card/70 p-4 text-sm">
             <p>
               جاهز للتشغيل الداخلي:{' '}
-              <strong className={ready ? 'text-emerald-300' : 'text-rose-300'}>
+              <strong className={ready ? 'text-success' : 'text-destructive'}>
                 {ready ? 'نعم' : 'لا'}
               </strong>
             </p>
@@ -116,9 +116,9 @@ export default function BranchActivatePage() {
           </div>
 
           {!ready && (
-            <div className="rounded-xl border border-rose-500/35 bg-rose-950/25 p-4">
-              <p className="font-semibold text-rose-200">الموانع المتبقية</p>
-              <ul className="mt-2 space-y-1 text-sm text-rose-100/90">
+            <div className="rounded-xl border border-destructive/35 bg-destructive-soft p-4">
+              <p className="font-semibold text-destructive">الموانع المتبقية</p>
+              <ul className="mt-2 space-y-1 text-sm text-destructive">
                 {internalBlockers.map((b) => (
                   <li key={b.key}>
                     <Link
@@ -135,7 +135,7 @@ export default function BranchActivatePage() {
           )}
 
           {alreadyLive ? (
-            <div className="rounded-xl border border-emerald-500/35 bg-emerald-950/25 p-4 text-emerald-200">
+            <div className="rounded-xl border border-success/35 bg-success-soft p-4 text-success">
               الفرع يعمل داخليًا · الحجز العام غير مفعّل
               <div className="mt-3 flex gap-2">
                 <Link
@@ -176,12 +176,12 @@ export default function BranchActivatePage() {
                 />
                 <span>أؤكد فتح هذا الفرع للتشغيل الداخلي بدون تفعيل الحجز العام</span>
               </label>
-              {error && <p className="text-sm text-rose-300">{error}</p>}
-              {message && <p className="text-sm text-emerald-300">{message}</p>}
+              {error && <p className="text-sm text-destructive">{error}</p>}
+              {message && <p className="text-sm text-success">{message}</p>}
               <Button
                 disabled={!ready || !confirmText || reason.trim().length < 5 || saving}
                 onClick={() => void activate()}
-                className="bg-amber-600 hover:bg-amber-500 disabled:opacity-40"
+                className="bg-primary hover:bg-primary-hover text-primary-foreground disabled:opacity-40"
               >
                 {saving ? <Loader2 className="size-4 animate-spin" /> : 'فتح الفرع للتشغيل الداخلي'}
               </Button>

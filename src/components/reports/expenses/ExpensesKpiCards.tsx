@@ -156,7 +156,7 @@ export default function ExpensesKpiCards({ summary, loading }: ExpensesKpiCardsP
       {/* Top Payment Method */}
       <div className="p-4 bg-card border border-border rounded-lg hover:shadow-md transition-shadow col-span-1 md:col-span-2 lg:col-span-2">
         <div className="flex items-center gap-2 mb-2">
-          <CreditCard className="h-5 w-5 text-cyan-500" />
+          <CreditCard className="h-5 w-5 text-info" />
           <span className="text-sm text-muted-foreground">طريقة الدفع الأكثر</span>
         </div>
         {summary.topPaymentMethod ? (
@@ -167,7 +167,7 @@ export default function ExpensesKpiCards({ summary, loading }: ExpensesKpiCardsP
             <div className="text-sm text-muted-foreground">
               {formatCurrency(summary.topPaymentMethod.Amount)}
             </div>
-            <div className="text-xs text-cyan-600 font-medium mt-1">
+            <div className="text-xs text-info font-medium mt-1">
               {formatPercentage(summary.topPaymentMethod.Percentage)}
             </div>
           </>

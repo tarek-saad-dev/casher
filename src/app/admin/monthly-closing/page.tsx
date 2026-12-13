@@ -123,16 +123,16 @@ export default function MonthlyClosingPage() {
       <div className="space-y-4">
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-3">
-            <div className="text-sm text-slate-400">
-              التقدم: <span className="font-bold text-white">{progress.completed}</span> / {progress.total}
+            <div className="text-sm text-muted-foreground">
+              التقدم: <span className="font-bold text-foreground">{progress.completed}</span> / {progress.total}
             </div>
-            <div className="w-48 h-2 bg-slate-700 rounded-full overflow-hidden">
+            <div className="w-48 h-2 bg-surface-muted rounded-full overflow-hidden">
               <div 
-                className="h-full bg-gradient-to-r from-emerald-500 to-teal-500 transition-all duration-300"
+                className="h-full bg-success transition-all duration-300"
                 style={{ width: `${progress.percentage}%` }}
               />
             </div>
-            <span className="text-sm font-bold text-emerald-400">{progress.percentage.toFixed(0)}%</span>
+            <span className="text-sm font-bold text-success">{progress.percentage.toFixed(0)}%</span>
           </div>
         </div>
 
@@ -142,32 +142,32 @@ export default function MonthlyClosingPage() {
               key={task.id}
               className={`group border rounded-lg p-4 transition-all cursor-pointer ${
                 task.checked
-                  ? 'bg-emerald-500/10 border-emerald-500/30'
-                  : 'bg-slate-800/50 border-slate-700 hover:border-slate-600'
+                  ? 'bg-success-soft border-success/30'
+                  : 'bg-surface-muted border-border hover:border-border'
               }`}
               onClick={() => toggleTask(task.id, setter)}
             >
               <div className="flex items-start gap-3">
                 <div className="flex-shrink-0 mt-0.5">
                   {task.checked ? (
-                    <CheckCircle2 className="w-5 h-5 text-emerald-400" />
+                    <CheckCircle2 className="w-5 h-5 text-success" />
                   ) : (
-                    <Circle className="w-5 h-5 text-slate-500 group-hover:text-slate-400" />
+                    <Circle className="w-5 h-5 text-muted-foreground group-hover:text-muted-foreground" />
                   )}
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex-1">
                       <div className="flex items-center gap-2">
-                        <span className="text-xs font-bold text-slate-500">#{idx + 1}</span>
-                        <h4 className={`font-semibold ${task.checked ? 'text-emerald-300' : 'text-white'}`}>
+                        <span className="text-xs font-bold text-muted-foreground">#{idx + 1}</span>
+                        <h4 className={`font-semibold ${task.checked ? 'text-success' : 'text-foreground'}`}>
                           {task.label}
                         </h4>
                       </div>
-                      <p className="text-sm text-slate-400 mt-1">{task.description}</p>
+                      <p className="text-sm text-muted-foreground mt-1">{task.description}</p>
                       {showGoal && task.goal && (
                         <div className="mt-2 flex items-center gap-2">
-                          <Badge variant="outline" className="text-xs bg-purple-500/10 border-purple-500/30 text-purple-300">
+                          <Badge variant="outline" className="text-xs bg-brand-soft border-brand/30 text-brand">
                             الهدف: {task.goal}
                           </Badge>
                         </div>
@@ -195,21 +195,21 @@ export default function MonthlyClosingPage() {
       {/* Month Status */}
       <div className={`mb-6 border rounded-xl p-6 ${
         monthLocked 
-          ? 'bg-rose-500/10 border-rose-500/30' 
-          : 'bg-slate-800/50 border-slate-700'
+          ? 'bg-destructive-soft border-destructive/30' 
+          : 'bg-surface-muted border-border'
       }`}>
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-4">
             {monthLocked ? (
-              <Lock className="w-8 h-8 text-rose-400" />
+              <Lock className="w-8 h-8 text-destructive" />
             ) : (
-              <Unlock className="w-8 h-8 text-emerald-400" />
+              <Unlock className="w-8 h-8 text-success" />
             )}
             <div>
-              <h3 className="text-xl font-bold text-white">
+              <h3 className="text-xl font-bold text-foreground">
                 {monthLocked ? 'الشهر مغلق' : 'الشهر مفتوح'}
               </h3>
-              <p className="text-sm text-slate-400">
+              <p className="text-sm text-muted-foreground">
                 {monthLocked 
                   ? 'تم إغلاق الشهر - لا يمكن التعديل'
                   : 'الشهر مفتوح - يمكن التعديل'
@@ -220,7 +220,7 @@ export default function MonthlyClosingPage() {
           {!monthLocked && allTasksCompleted && (
             <Button
               onClick={() => setMonthLocked(true)}
-              className="bg-gradient-to-r from-rose-500 to-pink-500 hover:from-rose-600 hover:to-pink-600"
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
               <Lock className="w-4 h-4 ml-2" />
               إغلاق الشهر نهائياً
@@ -230,7 +230,7 @@ export default function MonthlyClosingPage() {
             <Button
               onClick={() => setMonthLocked(false)}
               variant="outline"
-              className="border-rose-500/30 text-rose-400 hover:bg-rose-500/10"
+              className="border-destructive/30 text-destructive hover:bg-destructive-soft"
             >
               <Unlock className="w-4 h-4 ml-2" />
               إعادة فتح الشهر
@@ -259,27 +259,27 @@ export default function MonthlyClosingPage() {
               onClick={() => setActiveTab(id)}
               className={`flex items-center gap-2 px-4 py-3 rounded-lg text-sm font-medium transition-all whitespace-nowrap ${
                 activeTab === id
-                  ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
-                  : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
+                  ? 'bg-warning-soft text-warning border border-warning/30'
+                  : 'text-muted-foreground hover:text-foreground hover:bg-surface-muted'
               }`}
             >
               <Icon className="w-4 h-4" />
               {label}
-              {isComplete && <CheckCircle2 className="w-4 h-4 text-emerald-400" />}
+              {isComplete && <CheckCircle2 className="w-4 h-4 text-success" />}
             </button>
           );
         })}
       </div>
 
       {/* Tab Content */}
-      <div className="bg-slate-900/60 border border-slate-800/60 rounded-xl p-6">
+      <div className="bg-surface-muted border border-border rounded-xl p-6">
         {activeTab === 'daily' && (
           <div>
-            <h2 className="text-2xl font-bold text-white mb-2 flex items-center gap-2">
-              <Calendar className="w-6 h-6 text-amber-400" />
+            <h2 className="text-2xl font-bold text-foreground mb-2 flex items-center gap-2">
+              <Calendar className="w-6 h-6 text-warning" />
               المهام اليومية طوال الشهر
             </h2>
-            <p className="text-slate-400 mb-6">
+            <p className="text-muted-foreground mb-6">
               هذه المهام يجب تنفيذها يومياً طوال الشهر لضمان دقة البيانات وسهولة التقفيل
             </p>
             {renderChecklist(dailyTasks, setDailyTasks, true)}
@@ -288,11 +288,11 @@ export default function MonthlyClosingPage() {
 
         {activeTab === 'before' && (
           <div>
-            <h2 className="text-2xl font-bold text-white mb-2 flex items-center gap-2">
-              <ClipboardCheck className="w-6 h-6 text-blue-400" />
+            <h2 className="text-2xl font-bold text-foreground mb-2 flex items-center gap-2">
+              <ClipboardCheck className="w-6 h-6 text-info" />
               مراجعة ما قبل التقفيل
             </h2>
-            <p className="text-slate-400 mb-6">
+            <p className="text-muted-foreground mb-6">
               تأكد من اكتمال جميع هذه الخطوات قبل البدء في عملية التقفيل
             </p>
             {renderChecklist(beforeClosingTasks, setBeforeClosingTasks, true)}
@@ -301,11 +301,11 @@ export default function MonthlyClosingPage() {
 
         {activeTab === 'start' && (
           <div>
-            <h2 className="text-2xl font-bold text-white mb-2 flex items-center gap-2">
-              <RefreshCw className="w-6 h-6 text-purple-400" />
+            <h2 className="text-2xl font-bold text-foreground mb-2 flex items-center gap-2">
+              <RefreshCw className="w-6 h-6 text-brand" />
               بداية عملية التقفيل
             </h2>
-            <p className="text-slate-400 mb-6">
+            <p className="text-muted-foreground mb-6">
               خطوات تجميع الأموال والتحقق من الأرصدة
             </p>
             {renderChecklist(startClosingSteps, setStartClosingSteps)}
@@ -314,11 +314,11 @@ export default function MonthlyClosingPage() {
 
         {activeTab === 'salaries' && (
           <div>
-            <h2 className="text-2xl font-bold text-white mb-2 flex items-center gap-2">
-              <Users className="w-6 h-6 text-emerald-400" />
+            <h2 className="text-2xl font-bold text-foreground mb-2 flex items-center gap-2">
+              <Users className="w-6 h-6 text-success" />
               تقفيل المرتبات
             </h2>
-            <p className="text-slate-400 mb-6">
+            <p className="text-muted-foreground mb-6">
               إجراءات تسوية مرتبات الموظفين وسلفهم
             </p>
             {renderChecklist(salarySteps, setSalarySteps)}
@@ -327,11 +327,11 @@ export default function MonthlyClosingPage() {
 
         {activeTab === 'commissions' && (
           <div>
-            <h2 className="text-2xl font-bold text-white mb-2 flex items-center gap-2">
-              <TrendingUp className="w-6 h-6 text-teal-400" />
+            <h2 className="text-2xl font-bold text-foreground mb-2 flex items-center gap-2">
+              <TrendingUp className="w-6 h-6 text-primary" />
               التارجت والعمولات
             </h2>
-            <p className="text-slate-400 mb-6">
+            <p className="text-muted-foreground mb-6">
               حساب ودفع عمولات الموظفين بناءً على الأهداف المحققة
             </p>
             {renderChecklist(commissionSteps, setCommissionSteps)}
@@ -340,11 +340,11 @@ export default function MonthlyClosingPage() {
 
         {activeTab === 'review' && (
           <div>
-            <h2 className="text-2xl font-bold text-white mb-2 flex items-center gap-2">
-              <FileCheck className="w-6 h-6 text-orange-400" />
+            <h2 className="text-2xl font-bold text-foreground mb-2 flex items-center gap-2">
+              <FileCheck className="w-6 h-6 text-warning" />
               المراجعة النهائية
             </h2>
-            <p className="text-slate-400 mb-6">
+            <p className="text-muted-foreground mb-6">
               مراجعة جميع الأرقام والتأكد من دقة البيانات قبل الإغلاق النهائي
             </p>
             {renderChecklist(reviewSteps, setReviewSteps)}
@@ -353,29 +353,29 @@ export default function MonthlyClosingPage() {
 
         {activeTab === 'close' && (
           <div>
-            <h2 className="text-2xl font-bold text-white mb-2 flex items-center gap-2">
-              <Lock className="w-6 h-6 text-rose-400" />
+            <h2 className="text-2xl font-bold text-foreground mb-2 flex items-center gap-2">
+              <Lock className="w-6 h-6 text-destructive" />
               إغلاق الشهر
             </h2>
-            <p className="text-slate-400 mb-6">
+            <p className="text-muted-foreground mb-6">
               التحقق النهائي من جميع الشروط قبل إغلاق الشهر
             </p>
             {renderChecklist(closingChecks, setClosingChecks)}
 
             {allTasksCompleted && !monthLocked && (
-              <div className="mt-6 bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-6">
+              <div className="mt-6 bg-success-soft border border-success/30 rounded-xl p-6">
                 <div className="flex items-start gap-4">
-                  <Shield className="w-8 h-8 text-emerald-400 flex-shrink-0" />
+                  <Shield className="w-8 h-8 text-success flex-shrink-0" />
                   <div className="flex-1">
-                    <h3 className="text-lg font-bold text-emerald-300 mb-2">
+                    <h3 className="text-lg font-bold text-success mb-2">
                       جاهز للإغلاق النهائي
                     </h3>
-                    <p className="text-sm text-emerald-200 mb-4">
+                    <p className="text-sm text-success mb-4">
                       تم استيفاء جميع الشروط. يمكنك الآن إغلاق الشهر نهائياً.
                     </p>
                     <Button
                       onClick={() => setMonthLocked(true)}
-                      className="bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600"
+                      className="bg-primary text-primary-foreground hover:bg-primary-hover"
                     >
                       <Lock className="w-4 h-4 ml-2" />
                       إغلاق الشهر الآن

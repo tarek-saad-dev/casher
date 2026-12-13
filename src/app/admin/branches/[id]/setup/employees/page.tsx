@@ -229,12 +229,12 @@ export default function SetupEmployeesPage() {
       />
 
       {error && (
-        <div className="mt-4 rounded-xl border border-rose-500/40 bg-rose-950/30 p-3 text-sm text-rose-200">
+        <div className="mt-4 rounded-xl border border-destructive/40 bg-destructive-soft p-3 text-sm text-destructive">
           {error}
         </div>
       )}
       {message && (
-        <div className="mt-4 rounded-xl border border-emerald-500/40 bg-emerald-950/30 p-3 text-sm text-emerald-200">
+        <div className="mt-4 rounded-xl border border-success/40 bg-success-soft p-3 text-sm text-success">
           {message}
         </div>
       )}
@@ -256,9 +256,9 @@ export default function SetupEmployeesPage() {
                 <span
                   className={`rounded-md border px-2 py-1 text-xs ${
                     emp.readinessStatus === 'ready'
-                      ? 'border-emerald-500/40 text-emerald-300'
+                      ? 'border-success/40 text-success'
                       : emp.campCaesarAssigned
-                        ? 'border-amber-500/40 text-amber-200'
+                        ? 'border-warning/40 text-warning'
                         : 'border-border text-muted-foreground'
                   }`}
                 >
@@ -385,7 +385,7 @@ export default function SetupEmployeesPage() {
                             type="button"
                             className={`rounded-md border px-3 py-1.5 text-xs ${
                               locations[dow] === opt
-                                ? 'border-amber-500/50 bg-amber-500/15 text-amber-100'
+                                ? 'border-warning/50 bg-warning-soft text-warning'
                                 : 'border-border text-muted-foreground'
                             }`}
                             onClick={() => {
@@ -464,7 +464,7 @@ export default function SetupEmployeesPage() {
                     </label>
                   ))}
                 </div>
-                <label className="flex items-center gap-2 text-sm font-medium text-amber-200">
+                <label className="flex items-center gap-2 text-sm font-medium text-warning">
                   <input
                     type="checkbox"
                     checked={servicesConfirmed}

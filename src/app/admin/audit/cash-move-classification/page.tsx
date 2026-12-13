@@ -157,9 +157,9 @@ function downloadCsv(filename: string, rows: CashMoveClassification[]) {
 
 function ConfidenceBadge({ confidence }: { confidence: ClassificationConfidence }) {
   const styles: Record<ClassificationConfidence, string> = {
-    high: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20',
-    medium: 'bg-amber-500/10 text-amber-400 border-amber-500/20',
-    low: 'bg-rose-500/10 text-rose-400 border-rose-500/20',
+    high: 'bg-success-soft text-success border-success/20',
+    medium: 'bg-warning-soft text-warning border-warning/20',
+    low: 'bg-destructive-soft text-destructive border-destructive/20',
   };
   return (
     <Badge variant="outline" className={cn('text-xs whitespace-nowrap', styles[confidence])}>
@@ -175,7 +175,7 @@ function InOutBadge({ inOut }: { inOut: string }) {
       variant="outline"
       className={cn(
         'text-xs font-medium',
-        isIn ? 'bg-emerald-500/10 text-emerald-400' : 'bg-rose-500/10 text-rose-400',
+        isIn ? 'bg-success-soft text-success' : 'bg-destructive-soft text-destructive',
       )}
     >
       {isIn ? 'وارد' : 'صادر'}
@@ -241,19 +241,19 @@ function SummaryBucketList({
 }) {
   if (!buckets.length) {
     return (
-      <div className="rounded-xl border border-zinc-800/50 bg-zinc-900/40 p-4">
-        <div className="mb-3 flex items-center gap-2 text-zinc-400">
+      <div className="rounded-xl border border-border bg-surface-muted p-4">
+        <div className="mb-3 flex items-center gap-2 text-muted-foreground">
           {icon}
           <h3 className="text-sm font-medium">{title}</h3>
         </div>
-        <p className="text-xs text-zinc-500">لا توجد بيانات مطابقة</p>
+        <p className="text-xs text-muted-foreground">لا توجد بيانات مطابقة</p>
       </div>
     );
   }
 
   return (
-    <div className="rounded-xl border border-zinc-800/50 bg-zinc-900/40 p-4">
-      <div className="mb-3 flex items-center gap-2 text-zinc-400">
+    <div className="rounded-xl border border-border bg-surface-muted p-4">
+      <div className="mb-3 flex items-center gap-2 text-muted-foreground">
         {icon}
         <h3 className="text-sm font-medium">{title}</h3>
       </div>
@@ -261,12 +261,12 @@ function SummaryBucketList({
         {buckets.map((bucket) => (
           <div
             key={bucket.key}
-            className="flex items-center justify-between gap-2 rounded-lg bg-zinc-950/50 px-3 py-2 text-xs"
+            className="flex items-center justify-between gap-2 rounded-lg bg-surface-muted px-3 py-2 text-xs"
           >
-            <span className="font-mono text-zinc-300 truncate">{bucket.key}</span>
-            <div className="flex shrink-0 items-center gap-3 text-zinc-500">
+            <span className="font-mono text-foreground truncate">{bucket.key}</span>
+            <div className="flex shrink-0 items-center gap-3 text-muted-foreground">
               <span>{bucket.count} صف</span>
-              <span className="text-zinc-300">{formatMoney(bucket.totalAmount)} ج.م</span>
+              <span className="text-foreground">{formatMoney(bucket.totalAmount)} ج.م</span>
             </div>
           </div>
         ))}
@@ -434,13 +434,13 @@ export default function CashMoveClassificationAuditPage() {
     : '';
 
   return (
-    <div className="min-h-screen bg-[#050505] p-4 md:p-6" dir="rtl">
+    <div className="min-h-screen bg-background p-4 md:p-6" dir="rtl">
       <PageHeader
         title="تدقيق تصنيف حركات الخزنة"
         description="مراجعة قراءة فقط لتصنيف TblCashMove — لا يتم تعديل أي بيانات"
       >
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="outline" className="border-cyan-500/30 bg-cyan-500/10 text-cyan-400 text-xs">
+          <Badge variant="outline" className="border-info/30 bg-info-soft text-info text-xs">
             قراءة فقط
           </Badge>
           <Button
@@ -448,7 +448,7 @@ export default function CashMoveClassificationAuditPage() {
             size="sm"
             onClick={exportVisibleCsv}
             disabled={!filteredRows.length}
-            className="border-zinc-700 text-zinc-300 hover:bg-zinc-800"
+            className="border-border text-foreground hover:bg-surface-muted"
           >
             <FileSpreadsheet className="w-4 h-4 ml-2" />
             تصدير الصفوف الظاهرة
@@ -458,7 +458,7 @@ export default function CashMoveClassificationAuditPage() {
             size="sm"
             onClick={exportNeedsReviewCsv}
             disabled={exportingNeedsReview || loading}
-            className="border-zinc-700 text-zinc-300 hover:bg-zinc-800"
+            className="border-border text-foreground hover:bg-surface-muted"
           >
             {exportingNeedsReview ? (
               <Loader2 className="w-4 h-4 ml-2 animate-spin" />
@@ -472,7 +472,7 @@ export default function CashMoveClassificationAuditPage() {
             size="sm"
             onClick={loadData}
             disabled={loading}
-            className="border-zinc-700 text-zinc-300 hover:bg-zinc-800"
+            className="border-border text-foreground hover:bg-surface-muted"
           >
             <RefreshCw className={cn('w-4 h-4 ml-2', loading && 'animate-spin')} />
             تحديث
@@ -481,22 +481,22 @@ export default function CashMoveClassificationAuditPage() {
       </PageHeader>
 
       {error && (
-        <div className="mb-6 flex items-center gap-3 rounded-xl border border-rose-500/20 bg-rose-500/10 p-4">
-          <ShieldAlert className="h-5 w-5 shrink-0 text-rose-400" />
-          <p className="text-sm text-rose-400">{error}</p>
+        <div className="mb-6 flex items-center gap-3 rounded-xl border border-destructive/20 bg-destructive-soft p-4">
+          <ShieldAlert className="h-5 w-5 shrink-0 text-destructive" />
+          <p className="text-sm text-destructive">{error}</p>
           <Button
             variant="ghost"
             size="sm"
             onClick={() => setError(null)}
-            className="mr-auto text-rose-400"
+            className="mr-auto text-destructive"
           >
             <X className="h-4 w-4" />
           </Button>
         </div>
       )}
 
-      <div className="mb-6 rounded-xl border border-zinc-800/50 bg-zinc-900/50 p-4">
-        <div className="mb-4 flex items-center gap-2 text-zinc-400">
+      <div className="mb-6 rounded-xl border border-border bg-surface-muted p-4">
+        <div className="mb-4 flex items-center gap-2 text-muted-foreground">
           <Filter className="h-4 w-4" />
           <span className="text-sm font-medium">نطاق البيانات</span>
         </div>
@@ -505,13 +505,13 @@ export default function CashMoveClassificationAuditPage() {
             type="date"
             value={dateFrom}
             onChange={(e) => setDateFrom(e.target.value)}
-            className="bg-zinc-900 border-zinc-700 text-white"
+            className="bg-card border-border text-foreground"
           />
           <Input
             type="date"
             value={dateTo}
             onChange={(e) => setDateTo(e.target.value)}
-            className="bg-zinc-900 border-zinc-700 text-white"
+            className="bg-card border-border text-foreground"
           />
           <Select
             value={String(limit)}
@@ -520,18 +520,18 @@ export default function CashMoveClassificationAuditPage() {
               setPage(1);
             }}
           >
-            <SelectTrigger className="bg-zinc-900 border-zinc-700 text-white">
+            <SelectTrigger className="bg-card border-border text-foreground">
               <SelectValue placeholder="عدد الصفوف" />
             </SelectTrigger>
-            <SelectContent className="bg-zinc-900 border-zinc-700">
+            <SelectContent className="bg-card border-border">
               {LIMIT_OPTIONS.map((n) => (
-                <SelectItem key={n} value={String(n)} className="text-white">
+                <SelectItem key={n} value={String(n)} className="text-foreground">
                   {n} صف / صفحة
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
-          <Button onClick={applyDateFilters} className="bg-amber-500 text-black hover:bg-amber-600">
+          <Button onClick={applyDateFilters} className="bg-primary text-primary-foreground hover:bg-primary-hover">
             تطبيق
           </Button>
           <Button
@@ -541,13 +541,13 @@ export default function CashMoveClassificationAuditPage() {
               setDateTo('');
               setPage(1);
             }}
-            className="border-zinc-700 text-zinc-300 hover:bg-zinc-800"
+            className="border-border text-foreground hover:bg-surface-muted"
           >
             مسح التواريخ
           </Button>
         </div>
         {audit && (
-          <p className="mt-3 text-xs text-zinc-500">
+          <p className="mt-3 text-xs text-muted-foreground">
             {audit.meta.totalMatchingRows.toLocaleString('ar-EG')} حركة مطابقة
             {audit.meta.hasTblEmpPayrollTxn ? ' · TblEmpPayrollTxn متاح' : ' · TblEmpPayrollTxn غير موجود'}
           </p>
@@ -555,18 +555,18 @@ export default function CashMoveClassificationAuditPage() {
       </div>
 
       {loading && !audit ? (
-        <div className="flex items-center justify-center py-24 text-zinc-400">
+        <div className="flex items-center justify-center py-24 text-muted-foreground">
           <Loader2 className="ml-2 h-6 w-6 animate-spin" />
           جاري تحميل التدقيق...
         </div>
       ) : audit && globalStats ? (
         <>
           <div className="mb-2 flex items-center gap-2">
-            <Badge variant="outline" className="border-amber-500/30 bg-amber-500/5 text-amber-300 text-xs">
+            <Badge variant="outline" className="border-warning/30 bg-warning-soft text-warning text-xs">
               ملخص لكل الصفوف المطابقة
             </Badge>
-            <span className="text-xs text-zinc-500">{dateRangeLabel}</span>
-            {loading && <Loader2 className="h-3 w-3 animate-spin text-zinc-500" />}
+            <span className="text-xs text-muted-foreground">{dateRangeLabel}</span>
+            {loading && <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />}
           </div>
 
           <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -601,7 +601,7 @@ export default function CashMoveClassificationAuditPage() {
           </div>
 
           <div className="mb-2">
-            <p className="text-xs font-medium text-zinc-500 uppercase tracking-wider">
+            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
               تجميعات الملخص — لكل الصفوف المطابقة
             </p>
           </div>
@@ -623,65 +623,65 @@ export default function CashMoveClassificationAuditPage() {
             />
           </div>
 
-          <div className="mb-4 rounded-xl border border-zinc-800/50 bg-zinc-900/50 p-4">
-            <div className="mb-4 flex flex-wrap items-center gap-2 text-zinc-400">
+          <div className="mb-4 rounded-xl border border-border bg-surface-muted p-4">
+            <div className="mb-4 flex flex-wrap items-center gap-2 text-muted-foreground">
               <Filter className="h-4 w-4" />
               <span className="text-sm font-medium">فلاتر الجدول</span>
-              <Badge variant="outline" className="text-[10px] border-zinc-700 text-zinc-500">
+              <Badge variant="outline" className="text-[10px] border-border text-muted-foreground">
                 paginated · {audit.meta.returnedRows} صف في الصفحة {page}
               </Badge>
               <Button
                 variant="ghost"
                 size="sm"
                 onClick={resetFilters}
-                className="mr-auto text-xs text-zinc-500"
+                className="mr-auto text-xs text-muted-foreground"
               >
                 إعادة ضبط
               </Button>
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
               <Select value={filterConfidence} onValueChange={setFilterConfidence}>
-                <SelectTrigger className="bg-zinc-900 border-zinc-700 text-white">
+                <SelectTrigger className="bg-card border-border text-foreground">
                   <SelectValue placeholder="الثقة" />
                 </SelectTrigger>
-                <SelectContent className="bg-zinc-900 border-zinc-700">
-                  <SelectItem value="all" className="text-white">كل مستويات الثقة</SelectItem>
-                  <SelectItem value="high" className="text-white">مرتفع</SelectItem>
-                  <SelectItem value="medium" className="text-white">متوسط</SelectItem>
-                  <SelectItem value="low" className="text-white">منخفض</SelectItem>
+                <SelectContent className="bg-card border-border">
+                  <SelectItem value="all" className="text-foreground">كل مستويات الثقة</SelectItem>
+                  <SelectItem value="high" className="text-foreground">مرتفع</SelectItem>
+                  <SelectItem value="medium" className="text-foreground">متوسط</SelectItem>
+                  <SelectItem value="low" className="text-foreground">منخفض</SelectItem>
                 </SelectContent>
               </Select>
               <Select value={filterNeedsReview} onValueChange={setFilterNeedsReview}>
-                <SelectTrigger className="bg-zinc-900 border-zinc-700 text-white">
+                <SelectTrigger className="bg-card border-border text-foreground">
                   <SelectValue placeholder="المراجعة" />
                 </SelectTrigger>
-                <SelectContent className="bg-zinc-900 border-zinc-700">
-                  <SelectItem value="all" className="text-white">الكل</SelectItem>
-                  <SelectItem value="yes" className="text-white">يحتاج مراجعة</SelectItem>
-                  <SelectItem value="no" className="text-white">لا يحتاج مراجعة</SelectItem>
+                <SelectContent className="bg-card border-border">
+                  <SelectItem value="all" className="text-foreground">الكل</SelectItem>
+                  <SelectItem value="yes" className="text-foreground">يحتاج مراجعة</SelectItem>
+                  <SelectItem value="no" className="text-foreground">لا يحتاج مراجعة</SelectItem>
                 </SelectContent>
               </Select>
               <Select value={filterFlowGroup} onValueChange={setFilterFlowGroup}>
-                <SelectTrigger className="bg-zinc-900 border-zinc-700 text-white">
+                <SelectTrigger className="bg-card border-border text-foreground">
                   <SelectValue placeholder="Flow Group" />
                 </SelectTrigger>
-                <SelectContent className="bg-zinc-900 border-zinc-700">
-                  <SelectItem value="all" className="text-white">كل المجموعات</SelectItem>
+                <SelectContent className="bg-card border-border">
+                  <SelectItem value="all" className="text-foreground">كل المجموعات</SelectItem>
                   {flowGroupOptions.map((key) => (
-                    <SelectItem key={key} value={key} className="text-white font-mono text-xs">
+                    <SelectItem key={key} value={key} className="text-foreground font-mono text-xs">
                       {key}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
               <Select value={filterFlowKind} onValueChange={setFilterFlowKind}>
-                <SelectTrigger className="bg-zinc-900 border-zinc-700 text-white">
+                <SelectTrigger className="bg-card border-border text-foreground">
                   <SelectValue placeholder="Flow Kind" />
                 </SelectTrigger>
-                <SelectContent className="bg-zinc-900 border-zinc-700">
-                  <SelectItem value="all" className="text-white">كل الأنواع</SelectItem>
+                <SelectContent className="bg-card border-border">
+                  <SelectItem value="all" className="text-foreground">كل الأنواع</SelectItem>
                   {flowKindOptions.map((key) => (
-                    <SelectItem key={key} value={key} className="text-white font-mono text-xs">
+                    <SelectItem key={key} value={key} className="text-foreground font-mono text-xs">
                       {key}
                     </SelectItem>
                   ))}
@@ -692,45 +692,45 @@ export default function CashMoveClassificationAuditPage() {
                 onClick={() => setRiskyOnly((v) => !v)}
                 className={cn(
                   riskyOnly
-                    ? 'bg-rose-600 text-white hover:bg-rose-700'
-                    : 'border-zinc-700 text-zinc-300 hover:bg-zinc-800',
+                    ? 'bg-destructive text-destructive-foreground hover:bg-destructive/90'
+                    : 'border-border text-foreground hover:bg-surface-muted',
                 )}
               >
                 <AlertTriangle className="ml-2 h-4 w-4" />
                 الصفوف الخطرة ({pageRiskyCount})
               </Button>
             </div>
-            <p className="mt-3 text-xs text-zinc-500">
+            <p className="mt-3 text-xs text-muted-foreground">
               عرض {filteredRows.length} من {audit.meta.returnedRows} صف في الصفحة الحالية
             </p>
           </div>
 
-          <div className="overflow-hidden rounded-xl border border-zinc-800/50 bg-zinc-900/30">
+          <div className="overflow-hidden rounded-xl border border-border bg-surface-muted">
             <div className="overflow-x-auto">
               <Table>
                 <TableHeader>
-                  <TableRow className="border-zinc-800 hover:bg-transparent">
-                    <TableHead className="text-zinc-400 whitespace-nowrap">التاريخ</TableHead>
-                    <TableHead className="text-zinc-400 whitespace-nowrap">المبلغ</TableHead>
-                    <TableHead className="text-zinc-400 whitespace-nowrap">الاتجاه</TableHead>
-                    <TableHead className="text-zinc-400 whitespace-nowrap">النوع</TableHead>
-                    <TableHead className="text-zinc-400 whitespace-nowrap">الفئة</TableHead>
-                    <TableHead className="text-zinc-400 whitespace-nowrap min-w-[140px]">ملاحظات</TableHead>
-                    <TableHead className="text-zinc-400 whitespace-nowrap min-w-[160px]">مرتبط بالمرتبات</TableHead>
-                    <TableHead className="text-zinc-400 whitespace-nowrap">Flow Group</TableHead>
-                    <TableHead className="text-zinc-400 whitespace-nowrap">Flow Kind</TableHead>
-                    <TableHead className="text-zinc-400 whitespace-nowrap">أثر الأرباح</TableHead>
-                    <TableHead className="text-zinc-400 whitespace-nowrap">الطرف</TableHead>
-                    <TableHead className="text-zinc-400 whitespace-nowrap">موظف</TableHead>
-                    <TableHead className="text-zinc-400 whitespace-nowrap">الثقة</TableHead>
-                    <TableHead className="text-zinc-400 whitespace-nowrap">مراجعة</TableHead>
-                    <TableHead className="text-zinc-400 whitespace-nowrap min-w-[200px]">السبب</TableHead>
+                  <TableRow className="border-border hover:bg-transparent">
+                    <TableHead className="text-muted-foreground whitespace-nowrap">التاريخ</TableHead>
+                    <TableHead className="text-muted-foreground whitespace-nowrap">المبلغ</TableHead>
+                    <TableHead className="text-muted-foreground whitespace-nowrap">الاتجاه</TableHead>
+                    <TableHead className="text-muted-foreground whitespace-nowrap">النوع</TableHead>
+                    <TableHead className="text-muted-foreground whitespace-nowrap">الفئة</TableHead>
+                    <TableHead className="text-muted-foreground whitespace-nowrap min-w-[140px]">ملاحظات</TableHead>
+                    <TableHead className="text-muted-foreground whitespace-nowrap min-w-[160px]">مرتبط بالمرتبات</TableHead>
+                    <TableHead className="text-muted-foreground whitespace-nowrap">Flow Group</TableHead>
+                    <TableHead className="text-muted-foreground whitespace-nowrap">Flow Kind</TableHead>
+                    <TableHead className="text-muted-foreground whitespace-nowrap">أثر الأرباح</TableHead>
+                    <TableHead className="text-muted-foreground whitespace-nowrap">الطرف</TableHead>
+                    <TableHead className="text-muted-foreground whitespace-nowrap">موظف</TableHead>
+                    <TableHead className="text-muted-foreground whitespace-nowrap">الثقة</TableHead>
+                    <TableHead className="text-muted-foreground whitespace-nowrap">مراجعة</TableHead>
+                    <TableHead className="text-muted-foreground whitespace-nowrap min-w-[200px]">السبب</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {filteredRows.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={15} className="py-12 text-center text-zinc-500">
+                      <TableCell colSpan={15} className="py-12 text-center text-muted-foreground">
                         لا توجد صفوف مطابقة للفلاتر
                       </TableCell>
                     </TableRow>
@@ -742,48 +742,48 @@ export default function CashMoveClassificationAuditPage() {
                         <TableRow
                           key={row.cashMoveId}
                           className={cn(
-                            'border-zinc-800/80',
+                            'border-border',
                             risky
-                              ? 'bg-rose-500/5 hover:bg-rose-500/10'
-                              : 'hover:bg-zinc-800/30',
+                              ? 'bg-destructive-soft hover:bg-destructive-soft'
+                              : 'hover:bg-surface-muted',
                           )}
                         >
-                          <TableCell className="whitespace-nowrap text-zinc-300 text-xs">
+                          <TableCell className="whitespace-nowrap text-foreground text-xs">
                             {row.invDate}
                           </TableCell>
-                          <TableCell className="whitespace-nowrap font-mono text-sm text-white">
+                          <TableCell className="whitespace-nowrap font-mono text-sm text-foreground">
                             {formatMoney(row.amount)}
                           </TableCell>
                           <TableCell>
                             <InOutBadge inOut={row.inOut} />
                           </TableCell>
-                          <TableCell className="text-xs text-zinc-300 max-w-[100px] truncate">
+                          <TableCell className="text-xs text-foreground max-w-[100px] truncate">
                             {row.invType}
                           </TableCell>
-                          <TableCell className="text-xs text-zinc-400 max-w-[120px] truncate">
+                          <TableCell className="text-xs text-muted-foreground max-w-[120px] truncate">
                             {row.categoryName || '—'}
                           </TableCell>
-                          <TableCell className="text-xs text-zinc-500 max-w-[160px] truncate" title={row.notes ?? ''}>
+                          <TableCell className="text-xs text-muted-foreground max-w-[160px] truncate" title={row.notes ?? ''}>
                             {row.notes || '—'}
                           </TableCell>
-                          <TableCell className="text-[11px] text-zinc-400 max-w-[180px] truncate" title={formatLinkedPayrollDisplay(row.linkedPayrollTxn)}>
+                          <TableCell className="text-[11px] text-muted-foreground max-w-[180px] truncate" title={formatLinkedPayrollDisplay(row.linkedPayrollTxn)}>
                             {formatLinkedPayrollDisplay(row.linkedPayrollTxn)}
                           </TableCell>
                           <TableCell>
-                            <span className="font-mono text-xs text-cyan-400">{row.suggestedFlowGroup}</span>
+                            <span className="font-mono text-xs text-info">{row.suggestedFlowGroup}</span>
                           </TableCell>
                           <TableCell>
-                            <span className="font-mono text-xs text-violet-400">{row.suggestedFlowKind}</span>
+                            <span className="font-mono text-xs text-brand">{row.suggestedFlowKind}</span>
                           </TableCell>
-                          <TableCell className="text-xs text-zinc-300">
+                          <TableCell className="text-xs text-foreground">
                             {PNL_LABELS[row.suggestedPnlImpact] ?? row.suggestedPnlImpact}
                           </TableCell>
-                          <TableCell className="text-xs text-zinc-400">{row.suggestedPartyType}</TableCell>
+                          <TableCell className="text-xs text-muted-foreground">{row.suggestedPartyType}</TableCell>
                           <TableCell className="font-mono text-xs">
                             {row.suggestedEmpId ? (
-                              <span className="text-emerald-400">#{row.suggestedEmpId}</span>
+                              <span className="text-success">#{row.suggestedEmpId}</span>
                             ) : (
-                              <span className="text-rose-400">—</span>
+                              <span className="text-destructive">—</span>
                             )}
                           </TableCell>
                           <TableCell>
@@ -791,14 +791,14 @@ export default function CashMoveClassificationAuditPage() {
                           </TableCell>
                           <TableCell>
                             {row.needsReview ? (
-                              <Badge variant="outline" className="bg-amber-500/10 text-amber-400 border-amber-500/20 text-xs">
+                              <Badge variant="outline" className="bg-warning-soft text-warning border-warning/20 text-xs">
                                 نعم
                               </Badge>
                             ) : (
-                              <span className="text-xs text-zinc-600">لا</span>
+                              <span className="text-xs text-muted-foreground">لا</span>
                             )}
                           </TableCell>
-                          <TableCell className="text-xs text-zinc-400 max-w-[220px]">
+                          <TableCell className="text-xs text-muted-foreground max-w-[220px]">
                             <div className="space-y-1">
                               <p className="line-clamp-2" title={row.reason}>{row.reason}</p>
                               {risks.length > 0 && (
@@ -807,7 +807,7 @@ export default function CashMoveClassificationAuditPage() {
                                     <Badge
                                       key={r}
                                       variant="outline"
-                                      className="border-rose-500/20 bg-rose-500/10 text-[10px] text-rose-400"
+                                      className="border-destructive/20 bg-destructive-soft text-[10px] text-destructive"
                                     >
                                       {r}
                                     </Badge>
@@ -826,7 +826,7 @@ export default function CashMoveClassificationAuditPage() {
           </div>
 
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-            <p className="text-xs text-zinc-500">
+            <p className="text-xs text-muted-foreground">
               جدول paginated · صفحة {page} من {totalPages} · offset {audit.meta.offset}
             </p>
             <div className="flex items-center gap-2">
@@ -835,7 +835,7 @@ export default function CashMoveClassificationAuditPage() {
                 size="sm"
                 disabled={page <= 1 || loading}
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="border-zinc-700 text-zinc-300"
+                className="border-border text-foreground"
               >
                 <ChevronRight className="h-4 w-4" />
                 السابق
@@ -845,7 +845,7 @@ export default function CashMoveClassificationAuditPage() {
                 size="sm"
                 disabled={page >= totalPages || loading}
                 onClick={() => setPage((p) => p + 1)}
-                className="border-zinc-700 text-zinc-300"
+                className="border-border text-foreground"
               >
                 التالي
                 <ChevronLeft className="h-4 w-4" />

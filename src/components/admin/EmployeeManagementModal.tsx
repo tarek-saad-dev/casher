@@ -418,25 +418,25 @@ export default function EmployeeManagementModal({
   return (
     <>
       <Dialog open={open} onOpenChange={onClose}>
-        <DialogContent className="w-[95vw] max-w-7xl max-h-[90vh] h-[90vh] p-0 overflow-hidden border border-zinc-800 bg-zinc-900 flex flex-col" dir="rtl">
-          <DialogHeader className="px-6 py-4 border-b border-zinc-800 bg-zinc-900/50 shrink-0">
+        <DialogContent className="w-[95vw] max-w-7xl max-h-[90vh] h-[90vh] p-0 overflow-hidden border border-border bg-card flex flex-col" dir="rtl">
+          <DialogHeader className="px-6 py-4 border-b border-border bg-surface-muted shrink-0">
             <DialogTitle className="flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <div className="p-2 bg-amber-500/10 rounded-lg">
-                  <User className="w-6 h-6 text-amber-500" />
+                <div className="p-2 bg-warning-soft rounded-lg">
+                  <User className="w-6 h-6 text-warning" />
                 </div>
                 <div>
-                  <div className="text-lg font-semibold text-white">
+                  <div className="text-lg font-semibold text-foreground">
                     {profileLoading ? 'جاري التحميل...' : (profile?.EmpName || employee.EmpName)}
                   </div>
-                  <div className="flex items-center gap-2 text-sm text-zinc-400 mt-0.5">
+                  <div className="flex items-center gap-2 text-sm text-muted-foreground mt-0.5">
                     <Briefcase className="w-3.5 h-3.5" />
                     <span>{profile?.Job || employee.Job || '—'}</span>
                     <Badge 
                       variant={profile?.isActive ? 'default' : 'secondary'}
                       className={profile?.isActive 
-                        ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' 
-                        : 'bg-zinc-700 text-zinc-400 border-zinc-600'
+                        ? 'bg-success-soft text-success border-success/20' 
+                        : 'bg-surface-muted text-muted-foreground border-border'
                       }
                     >
                       {profile?.isActive ? 'نشط' : 'غير نشط'}
@@ -448,7 +448,7 @@ export default function EmployeeManagementModal({
                 variant="ghost" 
                 size="icon" 
                 onClick={onClose} 
-                className="text-zinc-400 hover:text-white hover:bg-zinc-800"
+                className="text-muted-foreground hover:text-foreground hover:bg-surface-muted"
               >
                 <X className="w-5 h-5" />
               </Button>
@@ -457,20 +457,20 @@ export default function EmployeeManagementModal({
 
           <div className="flex flex-col flex-1 min-h-0">
             <Tabs value={activeTab} onValueChange={setActiveTab} className="flex flex-col h-full">
-              <TabsList className="mx-6 mt-4 mb-0 w-full flex-wrap justify-start bg-zinc-800/50 border border-zinc-800 p-1 rounded-lg shrink-0">
-                <TabsTrigger value="profile" className="flex items-center gap-2 data-[state=active]:bg-zinc-700 data-[state=active]:text-white text-zinc-400 px-4 py-2 rounded-md text-sm transition-all">
+              <TabsList className="mx-6 mt-4 mb-0 w-full flex-wrap justify-start bg-surface-muted border border-border p-1 rounded-lg shrink-0">
+                <TabsTrigger value="profile" className="flex items-center gap-2 data-[state=active]:bg-primary-soft data-[state=active]:text-primary text-muted-foreground px-4 py-2 rounded-md text-sm transition-all">
                   <User className="w-4 h-4" />
                   <span>البيانات الأساسية</span>
                 </TabsTrigger>
-                <TabsTrigger value="schedule" className="flex items-center gap-2 data-[state=active]:bg-zinc-700 data-[state=active]:text-white text-zinc-400 px-4 py-2 rounded-md text-sm transition-all">
+                <TabsTrigger value="schedule" className="flex items-center gap-2 data-[state=active]:bg-primary-soft data-[state=active]:text-primary text-muted-foreground px-4 py-2 rounded-md text-sm transition-all">
                   <Clock className="w-4 h-4" />
                   <span>مواعيد العمل</span>
                 </TabsTrigger>
-                <TabsTrigger value="finance" className="flex items-center gap-2 data-[state=active]:bg-zinc-700 data-[state=active]:text-white text-zinc-400 px-4 py-2 rounded-md text-sm transition-all">
+                <TabsTrigger value="finance" className="flex items-center gap-2 data-[state=active]:bg-primary-soft data-[state=active]:text-primary text-muted-foreground px-4 py-2 rounded-md text-sm transition-all">
                   <Link2 className="w-4 h-4" />
                   <span>الربط المالي</span>
                 </TabsTrigger>
-                <TabsTrigger value="payroll" className="flex items-center gap-2 data-[state=active]:bg-zinc-700 data-[state=active]:text-white text-zinc-400 px-4 py-2 rounded-md text-sm transition-all">
+                <TabsTrigger value="payroll" className="flex items-center gap-2 data-[state=active]:bg-primary-soft data-[state=active]:text-primary text-muted-foreground px-4 py-2 rounded-md text-sm transition-all">
                   <DollarSign className="w-4 h-4" />
                   <span>إعدادات المرتب</span>
                 </TabsTrigger>
@@ -482,43 +482,43 @@ export default function EmployeeManagementModal({
                   <div className="space-y-6 max-w-4xl">
                     {profileLoading ? (
                       <div className="flex items-center justify-center py-16">
-                        <Loader2 className="w-8 h-8 animate-spin text-zinc-500" />
+                        <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
                       </div>
                     ) : (
                       <>
-                        <div className="bg-zinc-800/50 rounded-lg p-6 border border-zinc-800">
-                          <h3 className="text-base font-semibold text-white mb-4 flex items-center gap-2">
-                            <User className="w-5 h-5 text-amber-500" />
+                        <div className="bg-surface-muted rounded-lg p-6 border border-border">
+                          <h3 className="text-base font-semibold text-foreground mb-4 flex items-center gap-2">
+                            <User className="w-5 h-5 text-warning" />
                             البيانات الأساسية
                           </h3>
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                             <div className="space-y-2">
-                              <Label htmlFor="empName" className="text-zinc-300">الاسم *</Label>
+                              <Label htmlFor="empName" className="text-foreground">الاسم *</Label>
                               <Input
                                 id="empName"
                                 value={profile?.EmpName || ''}
                                 onChange={(e) => setProfile(prev => prev ? { ...prev, EmpName: e.target.value } : null)}
-                                className="bg-zinc-900 border-zinc-700 text-white placeholder:text-zinc-500 focus:border-amber-500 h-11"
+                                className="bg-card border-border text-foreground placeholder:text-muted-foreground focus:border-warning/30 h-11"
                               />
                             </div>
                             <div className="space-y-2">
-                              <Label htmlFor="job" className="text-zinc-300">الوظيفة</Label>
+                              <Label htmlFor="job" className="text-foreground">الوظيفة</Label>
                               <Select
                                 value={profile?.Job || ''}
                                 onValueChange={(value) => setProfile(prev => prev ? { ...prev, Job: value } : null)}
                               >
-                                <SelectTrigger className="bg-zinc-900 border-zinc-700 text-white h-11">
+                                <SelectTrigger className="bg-card border-border text-foreground h-11">
                                   <SelectValue placeholder="اختر الوظيفة" />
                                 </SelectTrigger>
-                                <SelectContent className="bg-zinc-900 border-zinc-700 max-h-72">
+                                <SelectContent className="bg-card border-border max-h-72">
                                   {Object.values(JobType).map(job => (
-                                    <SelectItem key={job} value={job} className="text-white">{job}</SelectItem>
+                                    <SelectItem key={job} value={job} className="text-foreground">{job}</SelectItem>
                                   ))}
                                 </SelectContent>
                               </Select>
                             </div>
                             <div className="space-y-2">
-                              <Label htmlFor="mobile" className="text-zinc-300 flex items-center gap-1">
+                              <Label htmlFor="mobile" className="text-foreground flex items-center gap-1">
                                 <Phone className="w-3.5 h-3.5" />
                                 رقم الموبايل
                               </Label>
@@ -526,11 +526,11 @@ export default function EmployeeManagementModal({
                                 id="mobile"
                                 value={profile?.Mobile || ''}
                                 onChange={(e) => setProfile(prev => prev ? { ...prev, Mobile: e.target.value } : null)}
-                                className="bg-zinc-900 border-zinc-700 text-white placeholder:text-zinc-500 h-11"
+                                className="bg-card border-border text-foreground placeholder:text-muted-foreground h-11"
                               />
                             </div>
                             <div className="space-y-2">
-                              <Label htmlFor="whatsapp" className="text-zinc-300 flex items-center gap-1">
+                              <Label htmlFor="whatsapp" className="text-foreground flex items-center gap-1">
                                 <MessageCircle className="w-3.5 h-3.5" />
                                 رقم الواتساب
                               </Label>
@@ -539,12 +539,12 @@ export default function EmployeeManagementModal({
                                 value={profile?.WhatsApp || ''}
                                 onChange={(e) => setProfile(prev => prev ? { ...prev, WhatsApp: e.target.value } : null)}
                                 placeholder="لتأكيد الفواتير بعد البيع"
-                                className="bg-zinc-900 border-zinc-700 text-white placeholder:text-zinc-500 h-11"
+                                className="bg-card border-border text-foreground placeholder:text-muted-foreground h-11"
                                 dir="ltr"
                               />
                             </div>
                             <div className="space-y-2">
-                              <Label htmlFor="cardNo" className="text-zinc-300 flex items-center gap-1">
+                              <Label htmlFor="cardNo" className="text-foreground flex items-center gap-1">
                                 <CreditCard className="w-3.5 h-3.5" />
                                 رقم الكارت
                               </Label>
@@ -552,11 +552,11 @@ export default function EmployeeManagementModal({
                                 id="cardNo"
                                 value={profile?.CardNO || ''}
                                 onChange={(e) => setProfile(prev => prev ? { ...prev, CardNO: e.target.value } : null)}
-                                className="bg-zinc-900 border-zinc-700 text-white placeholder:text-zinc-500 h-11"
+                                className="bg-card border-border text-foreground placeholder:text-muted-foreground h-11"
                               />
                             </div>
                             <div className="space-y-2 md:col-span-2">
-                              <Label htmlFor="notes" className="text-zinc-300 flex items-center gap-1">
+                              <Label htmlFor="notes" className="text-foreground flex items-center gap-1">
                                 <FileText className="w-3.5 h-3.5" />
                                 ملاحظات
                               </Label>
@@ -565,32 +565,32 @@ export default function EmployeeManagementModal({
                                 value={profile?.Notes || ''}
                                 onChange={(e) => setProfile(prev => prev ? { ...prev, Notes: e.target.value } : null)}
                                 rows={3}
-                                className="bg-zinc-900 border-zinc-700 text-white placeholder:text-zinc-500 resize-none"
+                                className="bg-card border-border text-foreground placeholder:text-muted-foreground resize-none"
                               />
                             </div>
                             <div className="space-y-2">
-                              <Label className="text-zinc-300">الحالة</Label>
+                              <Label className="text-foreground">الحالة</Label>
                               <div className="flex items-center gap-3 h-11">
                                 <Switch
                                   checked={profile?.isActive ?? true}
                                   onCheckedChange={(checked) => setProfile(prev => prev ? { ...prev, isActive: checked } : null)}
-                                  className="data-[state=checked]:bg-emerald-500"
+                                  className="data-[state=checked]:bg-primary"
                                 />
-                                <span className="text-zinc-300">{profile?.isActive ? 'نشط' : 'غير نشط'}</span>
+                                <span className="text-foreground">{profile?.isActive ? 'نشط' : 'غير نشط'}</span>
                               </div>
                             </div>
                           </div>
                         </div>
 
                         {profileError && (
-                          <div className="flex items-center gap-3 p-4 bg-red-500/10 border border-red-500/30 rounded-lg text-red-400">
+                          <div className="flex items-center gap-3 p-4 bg-destructive-soft border border-destructive/30 rounded-lg text-destructive">
                             <AlertCircle className="w-5 h-5 flex-shrink-0" />
                             <span className="font-medium">{profileError}</span>
                           </div>
                         )}
 
                         {profileSuccess && (
-                          <div className="flex items-center gap-3 p-4 bg-emerald-500/10 border border-emerald-500/30 rounded-lg text-emerald-400">
+                          <div className="flex items-center gap-3 p-4 bg-success-soft border border-success/30 rounded-lg text-success">
                             <CheckCircle2 className="w-5 h-5 flex-shrink-0" />
                             <span className="font-medium">{profileSuccess}</span>
                           </div>
@@ -599,7 +599,7 @@ export default function EmployeeManagementModal({
                         <Button 
                           onClick={handleProfileSave} 
                           disabled={profileSaving || !profile} 
-                          className="w-full h-11 bg-amber-600 hover:bg-amber-700 text-white font-semibold rounded-lg transition-all disabled:opacity-50"
+                          className="w-full h-11 bg-primary hover:bg-primary-hover text-primary-foreground font-semibold rounded-lg transition-all disabled:opacity-50"
                         >
                           {profileSaving ? (
                             <><Loader2 className="w-5 h-5 animate-spin ml-2" /> جاري الحفظ...</>
@@ -617,11 +617,11 @@ export default function EmployeeManagementModal({
                   <div className="space-y-6">
                     {scheduleLoading ? (
                       <div className="flex items-center justify-center py-16">
-                        <Loader2 className="w-8 h-8 animate-spin text-zinc-500" />
+                        <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
                       </div>
                     ) : (
                       <>
-                        <div className="flex items-center gap-2 p-3 bg-amber-500/10 border border-amber-500/20 rounded-lg text-amber-200 text-sm">
+                        <div className="flex items-center gap-2 p-3 bg-warning-soft border border-warning/20 rounded-lg text-warning text-sm">
                           <AlertCircle className="w-4 h-4 shrink-0" />
                           <span>
                             العرض للتوافق فقط (TblEmpWorkSchedule). المصدر التشغيلي هو مواعيد الفروع —
@@ -630,7 +630,7 @@ export default function EmployeeManagementModal({
                         </div>
                         <Button
                           onClick={openBranchSchedule}
-                          className="w-full h-11 bg-amber-600 hover:bg-amber-700 text-white font-semibold rounded-lg"
+                          className="w-full h-11 bg-primary hover:bg-primary-hover text-primary-foreground font-semibold rounded-lg"
                         >
                           <Clock className="w-5 h-5 ml-2" />
                           الفروع ومواعيد العمل
@@ -640,19 +640,19 @@ export default function EmployeeManagementModal({
                           {schedule.map((day) => (
                             <div 
                               key={day.DayOfWeek} 
-                              className={`bg-zinc-800/50 rounded-lg p-4 border border-zinc-800 transition-opacity ${!day.IsWorkingDay ? 'opacity-75' : ''}`}
+                              className={`bg-surface-muted rounded-lg p-4 border border-border transition-opacity ${!day.IsWorkingDay ? 'opacity-75' : ''}`}
                             >
                               <div className="flex items-center justify-between mb-4">
                                 <div className="flex items-center gap-2">
-                                  <span className={`font-medium ${day.IsWorkingDay ? 'text-white' : 'text-zinc-400'}`}>
+                                  <span className={`font-medium ${day.IsWorkingDay ? 'text-foreground' : 'text-muted-foreground'}`}>
                                     {DAY_NAMES[day.DayOfWeek]}
                                   </span>
                                 </div>
                                 <Badge 
                                   variant={day.IsWorkingDay ? 'default' : 'secondary'}
                                   className={day.IsWorkingDay 
-                                    ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' 
-                                    : 'bg-zinc-700 text-zinc-400 border-zinc-600'
+                                    ? 'bg-success-soft text-success border-success/20' 
+                                    : 'bg-surface-muted text-muted-foreground border-border'
                                   }
                                 >
                                   {day.IsWorkingDay ? 'عمل' : 'إجازة'}
@@ -662,56 +662,56 @@ export default function EmployeeManagementModal({
                               {day.IsWorkingDay && (
                                 <div className="grid grid-cols-2 gap-3 mb-3">
                                   <div className="space-y-1">
-                                    <Label className="text-xs text-zinc-400">وقت البدء</Label>
+                                    <Label className="text-xs text-muted-foreground">وقت البدء</Label>
                                     <Input
                                       type="time"
                                       value={normalizeTime(day.StartTime)}
                                       disabled
                                       readOnly
-                                      className="bg-zinc-900 border-zinc-700 text-white h-9 text-center opacity-80"
+                                      className="bg-card border-border text-foreground h-9 text-center opacity-80"
                                     />
                                   </div>
                                   <div className="space-y-1">
-                                    <Label className="text-xs text-zinc-400">وقت الانتهاء</Label>
+                                    <Label className="text-xs text-muted-foreground">وقت الانتهاء</Label>
                                     <Input
                                       type="time"
                                       value={normalizeTime(day.EndTime)}
                                       disabled
                                       readOnly
-                                      className="bg-zinc-900 border-zinc-700 text-white h-9 text-center opacity-80"
+                                      className="bg-card border-border text-foreground h-9 text-center opacity-80"
                                     />
                                   </div>
                                   <div className="space-y-1">
-                                    <Label className="text-xs text-zinc-400">بداية الراحة</Label>
+                                    <Label className="text-xs text-muted-foreground">بداية الراحة</Label>
                                     <Input
                                       type="time"
                                       value={normalizeTime(day.BreakStartTime)}
                                       disabled
                                       readOnly
-                                      className="bg-zinc-900 border-zinc-700 text-white h-9 text-center opacity-80"
+                                      className="bg-card border-border text-foreground h-9 text-center opacity-80"
                                     />
                                   </div>
                                   <div className="space-y-1">
-                                    <Label className="text-xs text-zinc-400">نهاية الراحة</Label>
+                                    <Label className="text-xs text-muted-foreground">نهاية الراحة</Label>
                                     <Input
                                       type="time"
                                       value={normalizeTime(day.BreakEndTime)}
                                       disabled
                                       readOnly
-                                      className="bg-zinc-900 border-zinc-700 text-white h-9 text-center opacity-80"
+                                      className="bg-card border-border text-foreground h-9 text-center opacity-80"
                                     />
                                   </div>
                                 </div>
                               )}
                               
                               <div className="space-y-1">
-                                <Label className="text-xs text-zinc-400">ملاحظات</Label>
+                                <Label className="text-xs text-muted-foreground">ملاحظات</Label>
                                 <Input
                                   value={day.Notes || ''}
                                   disabled
                                   readOnly
                                   placeholder="—"
-                                  className="bg-zinc-900 border-zinc-700 text-white placeholder:text-zinc-600 h-9 opacity-80"
+                                  className="bg-card border-border text-foreground placeholder:text-muted-foreground h-9 opacity-80"
                                 />
                               </div>
                             </div>
@@ -721,14 +721,14 @@ export default function EmployeeManagementModal({
                     )}
 
                     {scheduleError && (
-                      <div className="flex items-center gap-3 p-4 bg-red-500/10 border border-red-500/30 rounded-lg text-red-400">
+                      <div className="flex items-center gap-3 p-4 bg-destructive-soft border border-destructive/30 rounded-lg text-destructive">
                         <AlertCircle className="w-5 h-5 flex-shrink-0" />
                         <span className="font-medium">{scheduleError}</span>
                       </div>
                     )}
 
                     {scheduleSuccess && (
-                      <div className="flex items-center gap-3 p-4 bg-emerald-500/10 border border-emerald-500/30 rounded-lg text-emerald-400">
+                      <div className="flex items-center gap-3 p-4 bg-success-soft border border-success/30 rounded-lg text-success">
                         <CheckCircle2 className="w-5 h-5 flex-shrink-0" />
                         <span className="font-medium">{scheduleSuccess}</span>
                       </div>
@@ -736,7 +736,7 @@ export default function EmployeeManagementModal({
 
                     <Button
                       onClick={openBranchSchedule}
-                      className="w-full h-11 bg-amber-600 hover:bg-amber-700 text-white font-semibold rounded-lg"
+                      className="w-full h-11 bg-primary hover:bg-primary-hover text-primary-foreground font-semibold rounded-lg"
                     >
                       <Clock className="w-5 h-5 ml-2" />
                       الفروع ومواعيد العمل
@@ -747,25 +747,25 @@ export default function EmployeeManagementModal({
                 {/* Finance Tab */}
                 <TabsContent value="finance" className="h-full overflow-y-auto pr-2 mt-0 data-[state=inactive]:hidden">
                   <div className="space-y-6 max-w-4xl">
-                    <div className="bg-zinc-800/50 rounded-lg p-6 border border-zinc-800">
-                      <h3 className="text-base font-semibold text-white mb-4 flex items-center gap-2">
-                        <Link2 className="w-5 h-5 text-emerald-500" />
+                    <div className="bg-surface-muted rounded-lg p-6 border border-border">
+                      <h3 className="text-base font-semibold text-foreground mb-4 flex items-center gap-2">
+                        <Link2 className="w-5 h-5 text-success" />
                         الربط المالي
                       </h3>
                       
                       <div className="mb-6">
                         <div className="flex items-center gap-2 mb-2">
-                          <span className="text-sm text-zinc-400">حالة الربط:</span>
+                          <span className="text-sm text-muted-foreground">حالة الربط:</span>
                           {profile?.AdvanceExpINID && profile?.RevenueExpINID ? (
-                            <Badge className="bg-emerald-500/10 text-emerald-400 border-emerald-500/20">كامل</Badge>
+                            <Badge className="bg-success-soft text-success border-success/20">كامل</Badge>
                           ) : profile?.AdvanceExpINID || profile?.RevenueExpINID ? (
-                            <Badge className="bg-amber-500/10 text-amber-400 border-amber-500/20">جزئي</Badge>
+                            <Badge className="bg-warning-soft text-warning border-warning/20">جزئي</Badge>
                           ) : (
-                            <Badge className="bg-rose-500/10 text-rose-400 border-rose-500/20">غير مربوط</Badge>
+                            <Badge className="bg-destructive-soft text-destructive border-destructive/20">غير مربوط</Badge>
                           )}
                         </div>
                         {(!profile?.AdvanceExpINID || !profile?.RevenueExpINID) && (
-                          <div className="flex items-center gap-2 p-3 bg-amber-500/10 border border-amber-500/20 rounded-lg text-amber-400 text-sm">
+                          <div className="flex items-center gap-2 p-3 bg-warning-soft border border-warning/20 rounded-lg text-warning text-sm">
                             <AlertCircle className="w-4 h-4 flex-shrink-0" />
                             <span>الربط المالي ناقص. اختر تصنيف السلفة والإيراد لإكمال الربط.</span>
                           </div>
@@ -774,53 +774,53 @@ export default function EmployeeManagementModal({
                       
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div className="space-y-2">
-                          <Label className="text-zinc-300">تصنيف السلفة</Label>
+                          <Label className="text-foreground">تصنيف السلفة</Label>
                           <Select value={selectedAdvance} onValueChange={setSelectedAdvance}>
-                            <SelectTrigger className="bg-zinc-900 border-zinc-700 text-white h-11">
+                            <SelectTrigger className="bg-card border-border text-foreground h-11">
                               <SelectValue placeholder="اختر تصنيف السلفة" />
                             </SelectTrigger>
-                            <SelectContent className="bg-zinc-900 border-zinc-700 max-h-72">
+                            <SelectContent className="bg-card border-border max-h-72">
                               {advanceCategories.map(cat => (
-                                <SelectItem key={cat.ExpINID} value={cat.ExpINID.toString()} className="text-white">
+                                <SelectItem key={cat.ExpINID} value={cat.ExpINID.toString()} className="text-foreground">
                                   {cat.CatName}
                                 </SelectItem>
                               ))}
                             </SelectContent>
                           </Select>
                           {profile?.AdvanceCatName && (
-                            <p className="text-xs text-zinc-400">الحالي: {profile.AdvanceCatName}</p>
+                            <p className="text-xs text-muted-foreground">الحالي: {profile.AdvanceCatName}</p>
                           )}
                         </div>
                         <div className="space-y-2">
-                          <Label className="text-zinc-300">تصنيف الإيراد</Label>
+                          <Label className="text-foreground">تصنيف الإيراد</Label>
                           <Select value={selectedRevenue} onValueChange={setSelectedRevenue}>
-                            <SelectTrigger className="bg-zinc-900 border-zinc-700 text-white h-11">
+                            <SelectTrigger className="bg-card border-border text-foreground h-11">
                               <SelectValue placeholder="اختر تصنيف الإيراد" />
                             </SelectTrigger>
-                            <SelectContent className="bg-zinc-900 border-zinc-700 max-h-72">
+                            <SelectContent className="bg-card border-border max-h-72">
                               {revenueCategories.map(cat => (
-                                <SelectItem key={cat.ExpINID} value={cat.ExpINID.toString()} className="text-white">
+                                <SelectItem key={cat.ExpINID} value={cat.ExpINID.toString()} className="text-foreground">
                                   {cat.CatName}
                                 </SelectItem>
                               ))}
                             </SelectContent>
                           </Select>
                           {profile?.RevenueCatName && (
-                            <p className="text-xs text-zinc-400">الحالي: {profile.RevenueCatName}</p>
+                            <p className="text-xs text-muted-foreground">الحالي: {profile.RevenueCatName}</p>
                           )}
                         </div>
                       </div>
                     </div>
 
                     {financeError && (
-                      <div className="flex items-center gap-3 p-4 bg-red-500/10 border border-red-500/30 rounded-lg text-red-400">
+                      <div className="flex items-center gap-3 p-4 bg-destructive-soft border border-destructive/30 rounded-lg text-destructive">
                         <AlertCircle className="w-5 h-5 flex-shrink-0" />
                         <span className="font-medium">{financeError}</span>
                       </div>
                     )}
 
                     {financeSuccess && (
-                      <div className="flex items-center gap-3 p-4 bg-emerald-500/10 border border-emerald-500/30 rounded-lg text-emerald-400">
+                      <div className="flex items-center gap-3 p-4 bg-success-soft border border-success/30 rounded-lg text-success">
                         <CheckCircle2 className="w-5 h-5 flex-shrink-0" />
                         <span className="font-medium">{financeSuccess}</span>
                       </div>
@@ -829,7 +829,7 @@ export default function EmployeeManagementModal({
                     <Button 
                       onClick={handleFinanceSave} 
                       disabled={financeSaving || !profile} 
-                      className="w-full h-11 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg transition-all disabled:opacity-50"
+                      className="w-full h-11 bg-primary hover:bg-primary-hover text-primary-foreground font-semibold rounded-lg transition-all disabled:opacity-50"
                     >
                       {financeSaving ? (
                         <><Loader2 className="w-5 h-5 animate-spin ml-2" /> جاري الحفظ...</>
@@ -843,87 +843,87 @@ export default function EmployeeManagementModal({
                 {/* Payroll Tab */}
                 <TabsContent value="payroll" className="h-full overflow-y-auto pr-2 mt-0 data-[state=inactive]:hidden">
                   <div className="space-y-6 max-w-4xl">
-                    <div className="bg-zinc-800/50 rounded-lg p-6 border border-zinc-800">
-                      <h3 className="text-base font-semibold text-white mb-4 flex items-center gap-2">
-                        <DollarSign className="w-5 h-5 text-rose-500" />
+                    <div className="bg-surface-muted rounded-lg p-6 border border-border">
+                      <h3 className="text-base font-semibold text-foreground mb-4 flex items-center gap-2">
+                        <DollarSign className="w-5 h-5 text-destructive" />
                         إعدادات المرتب
                       </h3>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div className="space-y-2">
-                          <Label className="text-zinc-300">الراتب اليومي / الأساسي</Label>
+                          <Label className="text-foreground">الراتب اليومي / الأساسي</Label>
                           <Input
                             type="number"
                             value={profile?.BaseSalary || ''}
                             onChange={(e) => setProfile(prev => prev ? { ...prev, BaseSalary: parseFloat(e.target.value) || 0 } : null)}
-                            className="bg-zinc-900 border-zinc-700 text-white h-11"
+                            className="bg-card border-border text-foreground h-11"
                           />
                         </div>
                         <div className="space-y-2">
-                          <Label className="text-zinc-300">سعر الساعة</Label>
+                          <Label className="text-foreground">سعر الساعة</Label>
                           <Input
                             type="number"
                             value={profile?.HourlyRate || ''}
                             disabled
-                            className="bg-zinc-900 border-zinc-700 text-zinc-400 h-11 disabled:opacity-70"
+                            className="bg-card border-border text-muted-foreground h-11 disabled:opacity-70"
                           />
-                          <p className="text-xs text-zinc-500">يُحسب تلقائيًا من الراتب اليومي</p>
+                          <p className="text-xs text-muted-foreground">يُحسب تلقائيًا من الراتب اليومي</p>
                         </div>
                         <div className="space-y-2">
-                          <Label className="text-zinc-300">وقت الحضور الافتراضي</Label>
+                          <Label className="text-foreground">وقت الحضور الافتراضي</Label>
                           <Input
                             type="time"
                             value={normalizeTime(profile?.DefaultCheckInTime)}
                             onChange={(e) => setProfile(prev => prev ? { ...prev, DefaultCheckInTime: e.target.value } : null)}
-                            className="bg-zinc-900 border-zinc-700 text-white h-11 text-center"
+                            className="bg-card border-border text-foreground h-11 text-center"
                           />
                         </div>
                         <div className="space-y-2">
-                          <Label className="text-zinc-300">وقت الانصراف الافتراضي</Label>
+                          <Label className="text-foreground">وقت الانصراف الافتراضي</Label>
                           <Input
                             type="time"
                             value={normalizeTime(profile?.DefaultCheckOutTime)}
                             onChange={(e) => setProfile(prev => prev ? { ...prev, DefaultCheckOutTime: e.target.value } : null)}
-                            className="bg-zinc-900 border-zinc-700 text-white h-11 text-center"
+                            className="bg-card border-border text-foreground h-11 text-center"
                           />
                           {profile?.DefaultCheckInTime && profile?.DefaultCheckOutTime && normalizeTime(profile.DefaultCheckOutTime) < normalizeTime(profile.DefaultCheckInTime) && (
-                            <p className="text-xs text-blue-400 flex items-center gap-1">
+                            <p className="text-xs text-info flex items-center gap-1">
                               <AlertCircle className="w-3 h-3" />
                               الدوام يمتد لليوم التالي
                             </p>
                           )}
                         </div>
                         <div className="space-y-2">
-                          <Label className="text-zinc-300">حالة تفعيل الرواتب</Label>
+                          <Label className="text-foreground">حالة تفعيل الرواتب</Label>
                           <div className="flex items-center gap-3 h-11">
                             <Switch
                               checked={profile?.IsPayrollEnabled || false}
                               onCheckedChange={(checked) => setProfile(prev => prev ? { ...prev, IsPayrollEnabled: checked } : null)}
-                              className="data-[state=checked]:bg-emerald-500"
+                              className="data-[state=checked]:bg-primary"
                             />
-                            <span className="text-zinc-300">{profile?.IsPayrollEnabled ? 'مفعل' : 'معطل'}</span>
+                            <span className="text-foreground">{profile?.IsPayrollEnabled ? 'مفعل' : 'معطل'}</span>
                           </div>
                         </div>
                         <div className="space-y-2 md:col-span-2">
-                          <Label className="text-zinc-300">ملاحظات جدول العمل</Label>
+                          <Label className="text-foreground">ملاحظات جدول العمل</Label>
                           <Textarea
                             value={profile?.WorkScheduleNotes || ''}
                             onChange={(e) => setProfile(prev => prev ? { ...prev, WorkScheduleNotes: e.target.value } : null)}
                             rows={2}
-                            className="bg-zinc-900 border-zinc-700 text-white placeholder:text-zinc-600 resize-none"
+                            className="bg-card border-border text-foreground placeholder:text-muted-foreground resize-none"
                           />
                         </div>
                       </div>
                     </div>
 
                     {payrollError && (
-                      <div className="flex items-center gap-3 p-4 bg-red-500/10 border border-red-500/30 rounded-lg text-red-400">
+                      <div className="flex items-center gap-3 p-4 bg-destructive-soft border border-destructive/30 rounded-lg text-destructive">
                         <AlertCircle className="w-5 h-5 flex-shrink-0" />
                         <span className="font-medium">{payrollError}</span>
                       </div>
                     )}
 
                     {payrollSuccess && (
-                      <div className="flex items-center gap-3 p-4 bg-emerald-500/10 border border-emerald-500/30 rounded-lg text-emerald-400">
+                      <div className="flex items-center gap-3 p-4 bg-success-soft border border-success/30 rounded-lg text-success">
                         <CheckCircle2 className="w-5 h-5 flex-shrink-0" />
                         <span className="font-medium">{payrollSuccess}</span>
                       </div>
@@ -932,7 +932,7 @@ export default function EmployeeManagementModal({
                     <Button 
                       onClick={handlePayrollSave} 
                       disabled={payrollSaving || !profile} 
-                      className="w-full h-11 bg-rose-600 hover:bg-rose-700 text-white font-semibold rounded-lg transition-all disabled:opacity-50"
+                      className="w-full h-11 bg-destructive hover:bg-destructive/90 text-destructive-foreground font-semibold rounded-lg transition-all disabled:opacity-50"
                     >
                       {payrollSaving ? (
                         <><Loader2 className="w-5 h-5 animate-spin ml-2" /> جاري الحفظ...</>
@@ -950,19 +950,19 @@ export default function EmployeeManagementModal({
 
       {/* Copy Schedule Modal */}
       <Dialog open={copyModalOpen} onOpenChange={setCopyModalOpen}>
-        <DialogContent className="sm:max-w-md border border-zinc-800 bg-zinc-900" dir="rtl">
+        <DialogContent className="sm:max-w-md border border-border bg-card" dir="rtl">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-white">
-              <Copy className="w-5 h-5 text-amber-500" />
+            <DialogTitle className="flex items-center gap-2 text-foreground">
+              <Copy className="w-5 h-5 text-warning" />
               نسخ مواعيد العمل
             </DialogTitle>
           </DialogHeader>
 
           {sourceDay && (
             <div className="space-y-4">
-              <div className="bg-zinc-800/50 rounded-lg p-4 border border-zinc-800">
-                <h4 className="font-semibold text-white mb-2">مصدر النسخ:</h4>
-                <div className="text-sm text-zinc-300">
+              <div className="bg-surface-muted rounded-lg p-4 border border-border">
+                <h4 className="font-semibold text-foreground mb-2">مصدر النسخ:</h4>
+                <div className="text-sm text-foreground">
                   <p><span className="font-medium">اليوم:</span> {DAY_NAMES[sourceDay.DayOfWeek]}</p>
                   {sourceDay.IsWorkingDay ? (
                     <>
@@ -973,13 +973,13 @@ export default function EmployeeManagementModal({
                       {sourceDay.Notes && <p><span className="font-medium">ملاحظات:</span> {sourceDay.Notes}</p>}
                     </>
                   ) : (
-                    <p className="text-amber-400">إجازة</p>
+                    <p className="text-warning">إجازة</p>
                   )}
                 </div>
               </div>
 
               <div className="space-y-3">
-                <h4 className="font-semibold text-white">اختر الأيام التي تريد النسخ إليها:</h4>
+                <h4 className="font-semibold text-foreground">اختر الأيام التي تريد النسخ إليها:</h4>
                 <div className="grid grid-cols-2 gap-2">
                   {schedule
                     .filter(day => day.DayOfWeek !== sourceDay.DayOfWeek)
@@ -990,8 +990,8 @@ export default function EmployeeManagementModal({
                         onClick={() => toggleTargetDay(day.DayOfWeek)}
                         className={`justify-start h-auto p-3 ${
                           selectedTargetDays.includes(day.DayOfWeek)
-                            ? 'bg-amber-600 hover:bg-amber-700 text-white'
-                            : 'bg-zinc-800/50 border-zinc-700 text-zinc-300 hover:bg-zinc-800'
+                            ? 'bg-primary hover:bg-primary-hover text-primary-foreground'
+                            : 'bg-surface-muted border-border text-foreground hover:bg-surface-muted'
                         }`}
                       >
                         <div className="text-right">
@@ -1014,14 +1014,14 @@ export default function EmployeeManagementModal({
                       .map(day => day.DayOfWeek);
                     setSelectedTargetDays(workDays);
                   }}
-                  className="flex-1 border-zinc-700 text-zinc-300 hover:bg-zinc-800"
+                  className="flex-1 border-border text-foreground hover:bg-surface-muted"
                 >
                   أيام العمل فقط
                 </Button>
                 <Button
                   variant="outline"
                   onClick={() => setSelectedTargetDays([])}
-                  className="flex-1 border-zinc-700 text-zinc-300 hover:bg-zinc-800"
+                  className="flex-1 border-border text-foreground hover:bg-surface-muted"
                 >
                   إلغاء التحديد
                 </Button>
@@ -1031,14 +1031,14 @@ export default function EmployeeManagementModal({
                 <Button
                   variant="outline"
                   onClick={() => setCopyModalOpen(false)}
-                  className="flex-1 border-zinc-700 text-zinc-300 hover:bg-zinc-800"
+                  className="flex-1 border-border text-foreground hover:bg-surface-muted"
                 >
                   إلغاء
                 </Button>
                 <Button
                   onClick={handleCopySchedule}
                   disabled={selectedTargetDays.length === 0}
-                  className="flex-1 bg-amber-600 hover:bg-amber-700 text-white"
+                  className="flex-1 bg-primary hover:bg-primary-hover text-primary-foreground"
                 >
                   نسخ إلى {selectedTargetDays.length} يوم
                 </Button>

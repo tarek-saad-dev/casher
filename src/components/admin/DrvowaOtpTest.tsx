@@ -95,19 +95,19 @@ export function DrvowaOtpTest() {
   return (
     <div className="space-y-5">
       <div>
-        <Link href="/admin/integrations/drvowa" className="text-sm font-bold text-sky-700 hover:underline">
+        <Link href="/admin/integrations/drvowa" className="text-sm font-bold text-info hover:underline">
           العودة لتكامل DRVO
         </Link>
-        <h1 className="mt-3 text-2xl font-black text-slate-950">تجربة WhatsApp OTP API</h1>
-        <p className="mt-2 text-sm leading-7 text-slate-600">
+        <h1 className="mt-3 text-2xl font-black text-foreground">تجربة WhatsApp OTP API</h1>
+        <p className="mt-2 text-sm leading-7 text-muted-foreground">
           اختبار حقيقي لإرسال رمز تحقق من رقم Cut Salon المتصل بـ DRVO AutoRespond.
           سيتم استخدام مفتاح الربط من السيرفر فقط، مش هيظهر في المتصفح.
         </p>
       </div>
 
-      <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
-        <div className="mb-5 text-sm font-black text-slate-900">1. إرسال كود التحقق</div>
-        <label htmlFor="otp-test-phone" className="block text-sm font-bold text-slate-800">رقم واتساب الاختبار</label>
+      <section className="rounded-3xl border border-border bg-card p-5 shadow-sm sm:p-7">
+        <div className="mb-5 text-sm font-black text-foreground">1. إرسال كود التحقق</div>
+        <label htmlFor="otp-test-phone" className="block text-sm font-bold text-foreground">رقم واتساب الاختبار</label>
         <input
           id="otp-test-phone"
           type="tel"
@@ -118,9 +118,9 @@ export function DrvowaOtpTest() {
           value={phone}
           onChange={(e) => { setPhone(e.target.value); setChallenge(null); setInfo(''); setError(''); }}
           disabled={busy !== null}
-          className="mt-2 w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-sky-500"
+          className="mt-2 w-full rounded-xl border border-border px-4 py-3 outline-none focus:border-info/30"
         />
-        <label className="mt-4 flex cursor-pointer items-start gap-3 text-sm text-slate-700">
+        <label className="mt-4 flex cursor-pointer items-start gap-3 text-sm text-foreground">
           <input
             type="checkbox"
             checked={ownNumber}
@@ -133,16 +133,16 @@ export function DrvowaOtpTest() {
           type="button"
           onClick={() => void sendOtp()}
           disabled={busy !== null || !ownNumber || phone.trim().length < 8}
-          className="mt-5 w-full rounded-xl bg-slate-950 px-5 py-3 font-black text-white transition hover:bg-slate-800 disabled:opacity-40"
+          className="mt-5 w-full rounded-xl bg-primary px-5 py-3 font-black text-primary-foreground transition hover:bg-primary-hover disabled:opacity-40"
         >
           {busy === 'send' ? 'جاري إرسال OTP...' : 'إرسال OTP على واتساب'}
         </button>
       </section>
 
       {challenge ? (
-        <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
-          <div className="mb-5 text-sm font-black text-slate-900">2. تأكيد الكود</div>
-          <p className="mb-3 text-sm text-slate-500">ادخل الست أرقام اللي وصلت على واتساب {sentPhone}.</p>
+        <section className="rounded-3xl border border-border bg-card p-5 shadow-sm sm:p-7">
+          <div className="mb-5 text-sm font-black text-foreground">2. تأكيد الكود</div>
+          <p className="mb-3 text-sm text-muted-foreground">ادخل الست أرقام اللي وصلت على واتساب {sentPhone}.</p>
           <input
             type="text"
             inputMode="numeric"
@@ -155,23 +155,23 @@ export function DrvowaOtpTest() {
             value={code}
             onChange={e => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
             disabled={busy !== null || verified}
-            className="w-full rounded-xl border border-slate-300 px-4 py-3 text-center font-mono text-2xl tracking-[0.3em] outline-none focus:border-sky-500"
+            className="w-full rounded-xl border border-border px-4 py-3 text-center font-mono text-2xl tracking-[0.3em] outline-none focus:border-info/30"
           />
           <button
             type="button"
             onClick={() => void verifyOtp()}
             disabled={busy !== null || verified || code.length !== 6}
-            className="mt-4 w-full rounded-xl bg-emerald-700 px-5 py-3 font-black text-white transition hover:bg-emerald-800 disabled:opacity-40"
+            className="mt-4 w-full rounded-xl bg-primary px-5 py-3 font-black text-primary-foreground transition hover:bg-primary-hover disabled:opacity-40"
           >
             {busy === 'verify' ? 'جاري التحقق...' : verified ? 'تم التحقق' : 'تحقق من OTP'}
           </button>
         </section>
       ) : null}
 
-      {info ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-bold text-emerald-900">{info}</p> : null}
-      {error ? <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm font-bold text-rose-800">{error}</p> : null}
+      {info ? <p role="status" className="rounded-xl border border-success/30 bg-success-soft p-4 text-sm font-bold text-success">{info}</p> : null}
+      {error ? <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive-soft p-4 text-sm font-bold text-destructive">{error}</p> : null}
 
-      <p className="text-xs leading-6 text-slate-500">
+      <p className="text-xs leading-6 text-muted-foreground">
         الكود صالح 5 دقائق، وبحد أقصى 5 محاولات للتحقق. إرسال رسالة الاختبار فعلي ويستهلك من استخدام واتساب للبزنس.
         الشاشة دي للتجربة فقط ولا تفعّل حساب CUT CLUB بنفسها.
       </p>

@@ -144,18 +144,18 @@ export default function PaymentTransferModal({ isOpen, onClose, onSuccess }: Pay
       />
 
       {/* Modal */}
-      <div className="relative w-full max-w-md bg-zinc-900 border border-zinc-700 rounded-2xl shadow-2xl overflow-hidden">
+      <div className="relative w-full max-w-md bg-card border border-border rounded-2xl shadow-2xl overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between p-5 border-b border-zinc-800 bg-gradient-to-r from-amber-500/10 to-transparent">
+        <div className="flex items-center justify-between p-5 border-b border-border bg-brand-soft">
           <div className="flex items-center gap-3">
-            <div className="p-2 bg-amber-500/20 rounded-xl">
-              <ArrowRightLeft className="h-5 w-5 text-amber-400" />
+            <div className="p-2 bg-warning-soft rounded-xl">
+              <ArrowRightLeft className="h-5 w-5 text-warning" />
             </div>
-            <h2 className="text-lg font-bold text-white">تحويل بين طرق الدفع</h2>
+            <h2 className="text-lg font-bold text-foreground">تحويل بين طرق الدفع</h2>
           </div>
           <button
             onClick={onClose}
-            className="p-2 text-zinc-400 hover:text-white hover:bg-zinc-800 rounded-lg transition-colors"
+            className="p-2 text-muted-foreground hover:text-foreground hover:bg-surface-muted rounded-lg transition-colors"
           >
             <X className="h-5 w-5" />
           </button>
@@ -165,22 +165,22 @@ export default function PaymentTransferModal({ isOpen, onClose, onSuccess }: Pay
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           {/* Error Message */}
           {error && (
-            <div className="bg-rose-950/30 border border-rose-500/30 rounded-xl p-3">
-              <p className="text-rose-400 text-sm">{error}</p>
+            <div className="bg-destructive-soft border border-destructive/30 rounded-xl p-3">
+              <p className="text-destructive text-sm">{error}</p>
             </div>
           )}
 
           {/* Success Message */}
           {success && (
-            <div className="bg-emerald-950/30 border border-emerald-500/30 rounded-xl p-3">
-              <p className="text-emerald-400 text-sm">{success}</p>
+            <div className="bg-success-soft border border-success/30 rounded-xl p-3">
+              <p className="text-success text-sm">{success}</p>
             </div>
           )}
 
           {/* Amount Input */}
           <div>
-            <label className="block text-sm font-medium text-zinc-400 mb-2">
-              المبلغ <span className="text-amber-500">*</span>
+            <label className="block text-sm font-medium text-muted-foreground mb-2">
+              المبلغ <span className="text-warning">*</span>
             </label>
             <div className="relative">
               <input
@@ -191,24 +191,24 @@ export default function PaymentTransferModal({ isOpen, onClose, onSuccess }: Pay
                 min="0.01"
                 step="0.01"
                 disabled={loading}
-                className="w-full bg-zinc-800/50 border border-zinc-700 rounded-xl px-4 py-3 text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500/50 focus:ring-1 focus:ring-amber-500/50 transition-colors text-right"
+                className="w-full bg-surface-muted border border-border rounded-xl px-4 py-3 text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-warning/50 focus:ring-1 focus:ring-ring transition-colors text-right"
               />
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 text-sm">ج.م</span>
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm">ج.م</span>
             </div>
           </div>
 
           {/* From Payment Method */}
           <div>
-            <label className="block text-sm font-medium text-zinc-400 mb-2">
-              تحويل من <span className="text-amber-500">*</span>
+            <label className="block text-sm font-medium text-muted-foreground mb-2">
+              تحويل من <span className="text-warning">*</span>
             </label>
             <div className="relative">
-              <Wallet className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-500" />
+              <Wallet className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <select
                 value={fromMethodId || ''}
                 onChange={(e) => setFromMethodId(e.target.value ? Number(e.target.value) : '')}
                 disabled={loading || fetchingMethods}
-                className="w-full bg-zinc-800/50 border border-zinc-700 rounded-xl pr-10 pl-4 py-3 text-white focus:outline-none focus:border-amber-500/50 focus:ring-1 focus:ring-amber-500/50 transition-colors appearance-none cursor-pointer disabled:opacity-50"
+                className="w-full bg-surface-muted border border-border rounded-xl pr-10 pl-4 py-3 text-foreground focus:outline-none focus:border-warning/50 focus:ring-1 focus:ring-ring transition-colors appearance-none cursor-pointer disabled:opacity-50"
               >
                 <option value="">اختر طريقة الدفع</option>
                 {paymentMethods.map((method) => (
@@ -218,7 +218,7 @@ export default function PaymentTransferModal({ isOpen, onClose, onSuccess }: Pay
                 ))}
               </select>
               <div className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none">
-                <svg className="h-4 w-4 text-zinc-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <svg className="h-4 w-4 text-muted-foreground" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
                 </svg>
               </div>
@@ -227,23 +227,23 @@ export default function PaymentTransferModal({ isOpen, onClose, onSuccess }: Pay
 
           {/* Arrow Icon */}
           <div className="flex justify-center">
-            <div className="p-2 bg-zinc-800 rounded-full">
-              <ArrowRightLeft className="h-4 w-4 text-amber-400" />
+            <div className="p-2 bg-surface-muted rounded-full">
+              <ArrowRightLeft className="h-4 w-4 text-warning" />
             </div>
           </div>
 
           {/* To Payment Method */}
           <div>
-            <label className="block text-sm font-medium text-zinc-400 mb-2">
-              تحويل إلى <span className="text-amber-500">*</span>
+            <label className="block text-sm font-medium text-muted-foreground mb-2">
+              تحويل إلى <span className="text-warning">*</span>
             </label>
             <div className="relative">
-              <Wallet className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-500" />
+              <Wallet className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <select
                 value={toMethodId || ''}
                 onChange={(e) => setToMethodId(e.target.value ? Number(e.target.value) : '')}
                 disabled={loading || fetchingMethods}
-                className="w-full bg-zinc-800/50 border border-zinc-700 rounded-xl pr-10 pl-4 py-3 text-white focus:outline-none focus:border-amber-500/50 focus:ring-1 focus:ring-amber-500/50 transition-colors appearance-none cursor-pointer disabled:opacity-50"
+                className="w-full bg-surface-muted border border-border rounded-xl pr-10 pl-4 py-3 text-foreground focus:outline-none focus:border-warning/50 focus:ring-1 focus:ring-ring transition-colors appearance-none cursor-pointer disabled:opacity-50"
               >
                 <option value="">اختر طريقة الدفع</option>
                 {paymentMethods.map((method) => (
@@ -253,7 +253,7 @@ export default function PaymentTransferModal({ isOpen, onClose, onSuccess }: Pay
                 ))}
               </select>
               <div className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none">
-                <svg className="h-4 w-4 text-zinc-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <svg className="h-4 w-4 text-muted-foreground" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
                 </svg>
               </div>
@@ -262,22 +262,22 @@ export default function PaymentTransferModal({ isOpen, onClose, onSuccess }: Pay
 
           {/* Summary */}
           {fromMethod && toMethod && amount && Number(amount) > 0 && (
-            <div className="bg-zinc-800/50 border border-zinc-700 rounded-xl p-3">
-              <p className="text-xs text-zinc-400 mb-1">ملخص التحويل:</p>
-              <p className="text-sm text-white">
-                سيتم خصم <span className="text-rose-400 font-medium">{Number(amount).toFixed(2)} ج.م</span> من{' '}
-                <span className="text-zinc-300">{fromMethod.Name}</span>
+            <div className="bg-surface-muted border border-border rounded-xl p-3">
+              <p className="text-xs text-muted-foreground mb-1">ملخص التحويل:</p>
+              <p className="text-sm text-foreground">
+                سيتم خصم <span className="text-destructive font-medium">{Number(amount).toFixed(2)} ج.م</span> من{' '}
+                <span className="text-foreground">{fromMethod.Name}</span>
               </p>
-              <p className="text-sm text-white mt-1">
-                وإضافتها كـ <span className="text-emerald-400 font-medium">{Number(amount).toFixed(2)} ج.م</span> إلى{' '}
-                <span className="text-zinc-300">{toMethod.Name}</span>
+              <p className="text-sm text-foreground mt-1">
+                وإضافتها كـ <span className="text-success font-medium">{Number(amount).toFixed(2)} ج.م</span> إلى{' '}
+                <span className="text-foreground">{toMethod.Name}</span>
               </p>
             </div>
           )}
 
           {/* Notes Input */}
           <div>
-            <label className="block text-sm font-medium text-zinc-400 mb-2">
+            <label className="block text-sm font-medium text-muted-foreground mb-2">
               ملاحظات (اختياري)
             </label>
             <textarea
@@ -286,7 +286,7 @@ export default function PaymentTransferModal({ isOpen, onClose, onSuccess }: Pay
               placeholder="أضف ملاحظات للتحويل..."
               rows={2}
               disabled={loading}
-              className="w-full bg-zinc-800/50 border border-zinc-700 rounded-xl px-4 py-3 text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500/50 focus:ring-1 focus:ring-amber-500/50 transition-colors resize-none"
+              className="w-full bg-surface-muted border border-border rounded-xl px-4 py-3 text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-warning/50 focus:ring-1 focus:ring-ring transition-colors resize-none"
             />
           </div>
 
@@ -296,14 +296,14 @@ export default function PaymentTransferModal({ isOpen, onClose, onSuccess }: Pay
               type="button"
               onClick={onClose}
               disabled={loading}
-              className="flex-1 px-4 py-3 bg-zinc-800 text-zinc-400 rounded-xl font-medium hover:bg-zinc-700 hover:text-white transition-colors disabled:opacity-50"
+              className="flex-1 px-4 py-3 bg-surface-muted text-muted-foreground rounded-xl font-medium hover:bg-surface-muted hover:text-foreground transition-colors disabled:opacity-50"
             >
               إلغاء
             </button>
             <button
               type="submit"
               disabled={loading || !amount || !fromMethodId || !toMethodId}
-              className="flex-1 px-4 py-3 bg-gradient-to-r from-amber-500 to-amber-600 text-black rounded-xl font-medium hover:from-amber-400 hover:to-amber-500 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+              className="flex-1 px-4 py-3 bg-primary text-primary-foreground rounded-xl font-medium hover:bg-primary-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
             >
               {loading ? (
                 <>

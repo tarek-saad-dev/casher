@@ -22,63 +22,63 @@ const CATEGORY_GROUPS = [
     id: 'advances',
     name: 'سلف وخصومات شخصية',
     icon: Users,
-    color: 'text-blue-600',
-    bgColor: 'bg-blue-50 hover:bg-blue-100',
-    borderColor: 'border-blue-200',
+    color: 'text-brand',
+    bgColor: 'bg-card hover:bg-brand-soft',
+    borderColor: 'border-border',
     keywords: ['سلفة', 'سلف'],
   },
   {
     id: 'payroll',
     name: 'رواتب ومكافآت',
     icon: Wallet,
-    color: 'text-green-600',
-    bgColor: 'bg-green-50 hover:bg-green-100',
-    borderColor: 'border-green-200',
+    color: 'text-brand',
+    bgColor: 'bg-card hover:bg-brand-soft',
+    borderColor: 'border-border',
     keywords: ['مرتبات', 'راتب', 'رواتب', 'تارجت', 'مكافأة', 'حوافز'],
   },
   {
     id: 'operational',
     name: 'مصروفات تشغيلية',
     icon: Briefcase,
-    color: 'text-purple-600',
-    bgColor: 'bg-purple-50 hover:bg-purple-100',
-    borderColor: 'border-purple-200',
+    color: 'text-brand',
+    bgColor: 'bg-card hover:bg-brand-soft',
+    borderColor: 'border-border',
     keywords: ['بوفيه', 'تنظيف', 'توصيل', 'كهرباء', 'مياه', 'تكاليف', 'نسبة', 'مصاريف'],
   },
   {
     id: 'inventory',
     name: 'بضاعة ومشتريات',
     icon: Package,
-    color: 'text-orange-600',
-    bgColor: 'bg-orange-50 hover:bg-orange-100',
-    borderColor: 'border-orange-200',
+    color: 'text-brand',
+    bgColor: 'bg-card hover:bg-brand-soft',
+    borderColor: 'border-border',
     keywords: ['بضاعة'],
   },
   {
     id: 'recurring',
     name: 'التزامات دورية',
     icon: Calendar,
-    color: 'text-cyan-600',
-    bgColor: 'bg-cyan-50 hover:bg-cyan-100',
-    borderColor: 'border-cyan-200',
+    color: 'text-brand',
+    bgColor: 'bg-card hover:bg-brand-soft',
+    borderColor: 'border-border',
     keywords: ['اشتراكات', 'جمعيات', 'أقساط', 'قسط'],
   },
   {
     id: 'settlements',
     name: 'تسويات وتحويلات مالية',
     icon: TrendingUp,
-    color: 'text-red-600',
-    bgColor: 'bg-red-50 hover:bg-red-100',
-    borderColor: 'border-red-200',
+    color: 'text-brand',
+    bgColor: 'bg-card hover:bg-brand-soft',
+    borderColor: 'border-border',
     keywords: ['صافي', 'ربح', 'عجز', 'تحويل'],
   },
   {
     id: 'assets',
     name: 'أصول ومصاريف خاصة',
     icon: ShoppingCart,
-    color: 'text-indigo-600',
-    bgColor: 'bg-indigo-50 hover:bg-indigo-100',
-    borderColor: 'border-indigo-200',
+    color: 'text-brand',
+    bgColor: 'bg-card hover:bg-brand-soft',
+    borderColor: 'border-border',
     keywords: ['assets', 'أصول'],
   },
 ];
@@ -183,7 +183,7 @@ export default function SmartExpenseCategoryPicker({
       {!searchQuery && mostUsed.length > 0 && (
         <div className="space-y-2">
           <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
-            <Star className="h-4 w-4 text-amber-500" />
+            <Star className="h-4 w-4 text-warning" />
             <span>الأكثر استخداماً</span>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -191,11 +191,11 @@ export default function SmartExpenseCategoryPicker({
               <button
                 key={cat.ExpINID}
                 onClick={() => handleCategorySelect(cat)}
-                className="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-full text-sm font-medium text-amber-900 transition-colors flex items-center gap-1.5"
+                className="px-3 py-1.5 bg-warning-soft hover:bg-warning-soft border border-warning/30 rounded-full text-sm font-medium text-warning transition-colors flex items-center gap-1.5"
               >
-                <Star className="h-3 w-3 fill-amber-500 text-amber-500" />
+                <Star className="h-3 w-3 fill-warning text-warning" />
                 {cat.CatName}
-                <span className="text-xs text-amber-600">({cat.UsageCount})</span>
+                <span className="text-xs text-warning">({cat.UsageCount})</span>
               </button>
             ))}
           </div>
@@ -220,7 +220,7 @@ export default function SmartExpenseCategoryPicker({
                 >
                   <div className="flex items-center gap-2 mb-1">
                     <Icon className={`h-5 w-5 ${group.color}`} />
-                    <span className="font-medium text-sm text-black dark:text-black">{group.name}</span>
+                    <span className="font-medium text-sm text-foreground">{group.name}</span>
                   </div>
                   <div className="text-xs text-muted-foreground">
                     {itemCount} {itemCount === 1 ? 'فئة' : 'فئات'}

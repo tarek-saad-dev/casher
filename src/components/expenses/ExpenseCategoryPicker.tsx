@@ -359,7 +359,7 @@ export default function ExpenseCategoryPicker({
       {!isSearching && isQuickVariant && dailyPinnedCategories.length > 0 ? (
         <section aria-label="الأكثر استخدامًا اليوم" className="space-y-2">
           <div className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
-            <Star className="h-4 w-4 text-amber-400" />
+            <Star className="h-4 w-4 text-warning" />
             <span>الأكثر استخدامًا اليوم</span>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -385,7 +385,7 @@ export default function ExpenseCategoryPicker({
                   <Star
                     className={cn(
                       'h-3.5 w-3.5',
-                      selected ? 'fill-amber-400 text-amber-400' : 'text-amber-400/80',
+                      selected ? 'fill-warning text-warning' : 'text-warning',
                     )}
                   />
                   <span>{category.CatName}</span>
@@ -404,7 +404,7 @@ export default function ExpenseCategoryPicker({
       {!isSearching && !isQuickVariant && frequentlyUsed.length > 0 ? (
         <section aria-label="الأكثر استخدامًا" className="space-y-2">
           <div className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
-            <Star className="h-4 w-4 text-amber-400" />
+            <Star className="h-4 w-4 text-warning" />
             <span>الأكثر استخدامًا</span>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -430,7 +430,7 @@ export default function ExpenseCategoryPicker({
                   <Star
                     className={cn(
                       'h-3.5 w-3.5',
-                      selected ? 'fill-amber-400 text-amber-400' : 'text-amber-400/80',
+                      selected ? 'fill-warning text-warning' : 'text-warning',
                     )}
                   />
                   <span>{category.CatName}</span>

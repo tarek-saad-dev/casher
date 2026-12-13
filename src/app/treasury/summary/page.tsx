@@ -13,7 +13,7 @@ export default function TreasurySummaryPage() {
         title="ملخص حسب الدفع"
         description="تلخيص حركات الخزنة حسب طرق الدفع"
       >
-        <Button variant="outline" className="gap-2 border-zinc-700">
+        <Button variant="outline" className="gap-2 border-border">
           <Calendar className="w-4 h-4" />
           اختر الفترة
         </Button>
@@ -43,7 +43,7 @@ export default function TreasurySummaryPage() {
       <EmptyState
         title="اختر الفترة"
         description="استخدم الفلاتر لعرض الملخص"
-        icon={<BarChart3 className="w-8 h-8 text-amber-500" />}
+        icon={<BarChart3 className="w-8 h-8 text-warning" />}
       />
     </div>
   );
