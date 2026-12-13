@@ -65,7 +65,7 @@ function DenseServiceRow({
     <button
       type="button"
       onClick={onToggle}
-      className="w-full min-h-[52px] rounded-xl border px-3 py-2.5 text-right transition-colors min-w-0"
+      className="w-full min-h-[52px] rounded-xl border px-3 py-2.5 text-right transition-colors min-w-0 hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       style={{
         borderColor: isSelected ? GOLD : BORDER,
         background: isSelected ? GOLD_BG : 'transparent',
@@ -85,8 +85,9 @@ function DenseServiceRow({
           {isSelected && <Check className="w-3 h-3" style={{ color: 'var(--primary-foreground)' }} />}
         </div>
         <div className="flex-1 min-w-0">
-          <p className="font-semibold text-sm text-foreground truncate">{service.ProName}</p>
-          <p className="text-[11px] text-muted-foreground mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <p className="font-semibold text-sm text-foreground break-words">{service.ProName}</p>
+          <p className="text-xs text-muted-foreground mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            <span>{mode === 'main' ? 'خدمة أساسية' : 'إضافة'}</span>
             <span className="inline-flex items-center gap-1 font-bold" style={{ color: GOLD }}>
               <Banknote className="w-3 h-3" />
               {service.SPrice} ج.م
@@ -118,7 +119,7 @@ function PopularCard({
     <button
       type="button"
       onClick={onSelect}
-      className="w-full min-h-[72px] rounded-xl border p-3 text-right transition-colors min-w-0"
+      className="w-full min-h-[72px] rounded-xl border p-3 text-right transition-colors min-w-0 hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       style={{
         borderColor: isSelected ? GOLD : GOLD_BDR,
         background: isSelected ? GOLD_BG : SURFACE,
@@ -128,8 +129,8 @@ function PopularCard({
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
           <p className="text-[10px] font-bold text-muted-foreground mb-0.5">{labelAr}</p>
-          <p className="font-bold text-sm text-foreground truncate">{service.ProName}</p>
-          <p className="text-[11px] mt-1 flex items-center gap-2">
+          <p className="font-bold text-sm text-foreground break-words">{service.ProName}</p>
+          <p className="text-xs mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="font-bold" style={{ color: GOLD }}>{service.SPrice} ج.م</span>
             <span className="text-muted-foreground">{duration} د</span>
           </p>
@@ -166,7 +167,7 @@ export function BookingServiceSelect({
 
   useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {
-      if (event.key !== '/') return;
+      if (event.key !== '/' || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.isComposing) return;
       const target = event.target as HTMLElement | null;
       const tag = target?.tagName?.toLowerCase();
       const isEditable =
@@ -174,9 +175,10 @@ export function BookingServiceSelect({
         || tag === 'textarea'
         || tag === 'select'
         || target?.isContentEditable;
-      if (isEditable) return;
+      const input = searchInputRef.current;
+      if (isEditable || !input || input.getClientRects().length === 0) return;
       event.preventDefault();
-      searchInputRef.current?.focus();
+      input.focus();
     };
     window.addEventListener('keydown', handleShortcut);
     return () => window.removeEventListener('keydown', handleShortcut);
@@ -186,6 +188,11 @@ export function BookingServiceSelect({
     () => services.filter(isServiceVisible),
     [services],
   );
+
+  const selectedServices = useMemo(() => {
+    const ids = new Set(selectedIds);
+    return visibleServices.filter((service) => ids.has(service.ProID));
+  }, [visibleServices, selectedIds]);
 
   const popular = useMemo(
     () => resolveOpsPopularServices(visibleServices as OpsCatalogService[]),
@@ -280,6 +287,22 @@ export function BookingServiceSelect({
 
   return (
     <div className="space-y-4 min-w-0">
+      <div className="rounded-xl border border-border bg-surface-muted p-3 text-sm">
+        <p className="font-semibold text-foreground" role="status">
+          {selectedServices.length > 0 ? `الخدمات المختارة (${selectedServices.length})` : 'لم تختر خدمة بعد'}
+        </p>
+        {selectedServices.length > 0 ? (
+          <ul className="mt-2 flex flex-wrap gap-1.5" aria-label="الخدمات المختارة">
+            {selectedServices.map((service) => (
+              <li key={service.ProID} className="max-w-full break-words rounded-md border border-border bg-card px-2 py-1 text-xs text-foreground">
+                {service.ProName}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-1 text-xs text-muted-foreground">اختر خدمة أساسية أو الإضافات المطلوبة من القائمة.</p>
+        )}
+      </div>
       <ServiceSearchInput
         ref={searchInputRef}
         value={serviceSearchQuery}
@@ -316,7 +339,8 @@ export function BookingServiceSelect({
             <button
               type="button"
               onClick={() => setActiveCategory('all')}
-              className="flex-shrink-0 px-3 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap"
+              aria-pressed={activeCategory === 'all'}
+              className="min-h-11 flex-shrink-0 rounded-lg px-3 py-2 text-xs font-bold whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               style={{
                 background: activeCategory === 'all' ? GOLD : 'var(--surface-muted)',
                 color: activeCategory === 'all' ? 'var(--primary-foreground)' : 'var(--muted-foreground)',
@@ -331,7 +355,8 @@ export function BookingServiceSelect({
                   key={cat.key}
                   type="button"
                   onClick={() => setActiveCategory(cat.key)}
-                  className="flex-shrink-0 px-3 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap"
+                  aria-pressed={active}
+                  className="min-h-11 flex-shrink-0 rounded-lg px-3 py-2 text-xs font-bold whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   style={{
                     background: active ? GOLD : 'var(--surface-muted)',
                     color: active ? 'var(--primary-foreground)' : 'var(--muted-foreground)',
@@ -362,7 +387,7 @@ export function BookingServiceSelect({
               <button
                 type="button"
                 onClick={clearSearch}
-                className="mt-3 text-xs font-bold underline"
+                className="mt-2 min-h-11 rounded-md px-3 text-sm font-bold underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 style={{ color: GOLD }}
               >
                 مسح البحث

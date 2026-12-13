@@ -46,9 +46,10 @@ export default function InvoiceSummary({
         )}
 
         {/* Header / invoice discount controls */}
-        {discountLocked&&<p className="text-xs font-medium">خصم ديسمبر معتمد من السيرفر — ألغِه من العرض لتعديله.</p>}
-        <div className="flex items-center gap-2">
-          <span className="text-muted-foreground text-xs shrink-0">خصم فاتورة %</span>
+        {discountLocked && <p role="status" className="rounded-lg border border-border bg-surface-muted p-3 text-xs font-medium text-foreground">خصم ديسمبر معتمد من السيرفر — ألغِه من العرض لتعديله.</p>}
+        <div className="grid grid-cols-2 gap-2">
+          <label className="min-w-0 space-y-1">
+          <span className="block text-muted-foreground text-xs">خصم الفاتورة (%)</span>
           <Input
             type="number"
             disabled={discountLocked}
@@ -60,10 +61,12 @@ export default function InvoiceSummary({
               const v = parseFloat(e.target.value) || 0;
               onDiscountPercentChange(Math.max(0, Math.min(100, v)));
             }}
-            className="h-7 text-xs w-16 text-center"
+            className="min-h-11 w-full text-sm text-center tabular-nums"
             dir="ltr"
           />
-          <span className="text-muted-foreground text-xs shrink-0">أو قيمة</span>
+          </label>
+          <label className="min-w-0 space-y-1">
+          <span className="block text-muted-foreground text-xs">أو قيمة الخصم (ج.م)</span>
           <Input
             type="number"
             disabled={discountLocked}
@@ -74,9 +77,10 @@ export default function InvoiceSummary({
               const v = parseFloat(e.target.value) || 0;
               onDiscountValueChange(Math.max(0, v));
             }}
-            className="h-7 text-xs w-20 text-center"
+            className="min-h-11 w-full text-sm text-center tabular-nums"
             dir="ltr"
           />
+          </label>
         </div>
 
         {headerDiscount > 0 && (
@@ -88,9 +92,9 @@ export default function InvoiceSummary({
 
         <Separator />
 
-        <div className="flex items-baseline justify-between rounded-lg bg-brand-soft px-3 py-2.5 text-base font-bold text-brand-deep">
-          <span>الإجمالي</span>
-          <span className="num text-xl text-foreground">{totals.grandTotal.toFixed(2)} <span className="text-sm font-semibold text-muted-foreground">ج.م</span></span>
+        <div className="flex flex-wrap items-baseline justify-between gap-2 rounded-lg border border-border bg-surface-muted px-3 py-3 text-base font-bold text-foreground">
+          <span>إجمالي الفاتورة</span>
+          <span className="num text-xl tabular-nums text-primary">{totals.grandTotal.toFixed(2)} <span className="text-sm font-semibold text-muted-foreground">ج.م</span></span>
         </div>
 
         {discountLocked&&<p className="text-xs text-muted-foreground">عمولة خدمات عرض ديسمبر: صفر</p>}
