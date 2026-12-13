@@ -92,7 +92,7 @@ export default function ExpenseDailyTrend({
                       {hasData && (
                         <div className="flex-1 bg-muted rounded-full h-1.5 overflow-hidden max-w-[200px]">
                           <div
-                            className="h-full bg-gradient-to-r from-red-400 to-red-600 transition-all duration-300"
+                            className="h-full bg-destructive transition-all duration-300"
                             style={{ width: `${barWidth}%` }}
                           ></div>
                         </div>

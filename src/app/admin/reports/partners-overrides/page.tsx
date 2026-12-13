@@ -365,7 +365,7 @@ function PartnersOverridesPageContent() {
         description="طبقة وسط بين أرقام النظام وتقرير الشركاء — ثبّت الرقم أو خصم/أضف نسبة أو مبلغ، والحسابات هناك تتبع النتيجة"
       >
         <Link href={`/admin/reports/partners?year=${year}&month=${month}`}>
-          <Button variant="outline" className="border-zinc-700 text-zinc-300 hover:bg-zinc-800 gap-2">
+          <Button variant="outline" className="border-border text-foreground hover:bg-surface-muted gap-2">
             <ExternalLink className="w-4 h-4" />
             عرض تقرير الشركاء
           </Button>
@@ -373,7 +373,7 @@ function PartnersOverridesPageContent() {
         {canSeePage('/admin/reports/partners-real') && (
           <Link
             href={`/admin/reports/partners-real?year=${year}&month=${month}`}
-            className={buttonVariants({ variant: 'outline', className: 'border-zinc-700 text-zinc-300 hover:bg-zinc-800 gap-2' })}
+            className={buttonVariants({ variant: 'outline', className: 'border-border text-foreground hover:bg-surface-muted gap-2' })}
           >
             <ExternalLink className="w-4 h-4" aria-hidden="true" />
             عرض تقرير الشهر الحقيقي
@@ -381,26 +381,26 @@ function PartnersOverridesPageContent() {
         )}
       </PageHeader>
 
-      <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-4 text-sm text-zinc-300 space-y-1">
+      <div className="rounded-xl border border-warning/20 bg-warning-soft p-4 text-sm text-foreground space-y-1">
         <p>
           مثال: ديناميك 10,000 + خصم نسبة 10% = 9,000 · أو خصم مبلغ 3,000 = 7,000 · أو رقم ثابت 8,500.
         </p>
-        <p className="text-zinc-500 text-xs">
+        <p className="text-muted-foreground text-xs">
           التعديل يظهر في تقرير الشركاء فقط ولا يغيّر الخزنة أو دفتر الموظف.
           {branchName ? ` · الفرع الحالي: ${branchName}` : ''}
         </p>
       </div>
 
-      <div className="bg-zinc-900/50 border border-zinc-800/50 rounded-xl p-4 flex flex-wrap items-end gap-3">
+      <div className="bg-surface-muted border border-border rounded-xl p-4 flex flex-wrap items-end gap-3">
         <div className="flex flex-col gap-1.5">
-          <label className="text-xs text-zinc-400">الشهر</label>
+          <label className="text-xs text-muted-foreground">الشهر</label>
           <Select disabled={saving} value={String(month)} onValueChange={(v) => applyPeriod(year, parseInt(v, 10))}>
-            <SelectTrigger className="w-40 bg-zinc-800 border-zinc-700 text-white">
+            <SelectTrigger className="w-40 bg-surface-muted border-border text-foreground">
               <SelectValue />
             </SelectTrigger>
-            <SelectContent className="bg-zinc-900 border-zinc-700">
+            <SelectContent className="bg-card border-border">
               {ARABIC_MONTHS.map((name, index) => (
-                <SelectItem key={index + 1} value={String(index + 1)} className="text-white">
+                <SelectItem key={index + 1} value={String(index + 1)} className="text-foreground">
                   {name}
                 </SelectItem>
               ))}
@@ -409,14 +409,14 @@ function PartnersOverridesPageContent() {
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <label className="text-xs text-zinc-400">السنة</label>
+          <label className="text-xs text-muted-foreground">السنة</label>
           <Select disabled={saving} value={String(year)} onValueChange={(v) => applyPeriod(parseInt(v, 10), month)}>
-            <SelectTrigger className="w-28 bg-zinc-800 border-zinc-700 text-white">
+            <SelectTrigger className="w-28 bg-surface-muted border-border text-foreground">
               <SelectValue />
             </SelectTrigger>
-            <SelectContent className="bg-zinc-900 border-zinc-700">
+            <SelectContent className="bg-card border-border">
               {REPORT_YEARS.map((y) => (
-                <SelectItem key={y} value={String(y)} className="text-white">
+                <SelectItem key={y} value={String(y)} className="text-foreground">
                   {y}
                 </SelectItem>
               ))}
@@ -427,28 +427,28 @@ function PartnersOverridesPageContent() {
         <Button
           onClick={handleSave}
           disabled={saving || loading || !snapshot || snapshot.year !== year || snapshot.month !== month}
-          className="bg-[#D6A84F] hover:bg-[#c49640] text-black font-bold gap-2"
+          className="bg-primary hover:bg-primary-hover text-primary-foreground font-bold gap-2"
         >
           {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
           حفظ وتطبيق على التقرير
         </Button>
 
         {!loading && (
-          <span className="text-xs text-zinc-500">
+          <span className="text-xs text-muted-foreground">
             {overriddenCount > 0 ? `${overriddenCount} موظف بتعديل` : 'كل الأرقام من النظام'}
           </span>
         )}
       </div>
 
       {error && (
-        <div className="flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-rose-400 text-sm">
+        <div className="flex items-center gap-2 rounded-xl border border-destructive/30 bg-destructive-soft p-4 text-destructive text-sm">
           <AlertCircle className="w-4 h-4 shrink-0" />
           {error}
         </div>
       )}
 
       {success && (
-        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-emerald-400 text-sm">
+        <div className="rounded-xl border border-success/30 bg-success-soft p-4 text-success text-sm">
           {success}
         </div>
       )}
@@ -462,7 +462,7 @@ function PartnersOverridesPageContent() {
             size="sm"
             disabled={rows.some((row) => row.employeeId === preset.employeeId)}
             onClick={() => addEmployee(preset.employeeId)}
-            className="border-zinc-700 text-zinc-300"
+            className="border-border text-foreground"
           >
             <Plus className="w-3.5 h-3.5 ml-1" />
             إضافة {preset.label}
@@ -472,14 +472,14 @@ function PartnersOverridesPageContent() {
 
       {loading ? (
         <div className="flex justify-center py-16">
-          <Loader2 className="w-8 h-8 animate-spin text-[#D6A84F]" />
+          <Loader2 className="w-8 h-8 animate-spin text-primary" />
         </div>
       ) : (
-        <div className="bg-zinc-900/50 border border-zinc-800/50 rounded-xl overflow-hidden">
+        <div className="bg-surface-muted border border-border rounded-xl overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-sm min-w-[1100px]">
               <thead>
-                <tr className="border-b border-zinc-800 text-zinc-400">
+                <tr className="border-b border-border text-muted-foreground">
                   <th className="text-right p-3 font-medium">الموظف</th>
                   <th className="text-right p-3 font-medium">دخل للمحل</th>
                   <th className="text-right p-3 font-medium">استلم راتب (راتب + تارجت)</th>
@@ -491,7 +491,7 @@ function PartnersOverridesPageContent() {
               <tbody>
                 {rows.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="p-10 text-center text-zinc-500">
+                    <td colSpan={6} className="p-10 text-center text-muted-foreground">
                       لا يوجد موظفون في هذا الشهر — أضف موظفاً للبدء
                     </td>
                   </tr>
@@ -504,13 +504,13 @@ function PartnersOverridesPageContent() {
                     return (
                       <tr
                         key={row.employeeId}
-                        className={`border-b border-zinc-800/60 ${isOver ? 'bg-amber-500/5' : ''}`}
+                        className={`border-b border-border ${isOver ? 'bg-warning-soft' : ''}`}
                       >
-                        <td className="p-3 text-white font-medium whitespace-nowrap align-top">
+                        <td className="p-3 text-foreground font-medium whitespace-nowrap align-top">
                           <div className="flex items-center gap-2 pt-1">
                             {row.employeeName}
                             {isOver && (
-                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-warning-soft text-warning">
                                 معدّل
                               </span>
                             )}
@@ -537,7 +537,7 @@ function PartnersOverridesPageContent() {
                             value={row.note}
                             onChange={(e) => updateRow(row.employeeId, { note: e.target.value })}
                             placeholder="اختياري — لا تظهر للشركاء"
-                            className="bg-zinc-800 border-zinc-700 text-white h-9"
+                            className="bg-surface-muted border-border text-foreground h-9"
                           />
                         </td>
                         <td className="p-3 text-center align-top">
@@ -545,7 +545,7 @@ function PartnersOverridesPageContent() {
                             type="button"
                             onClick={() => resetRow(row.employeeId)}
                             disabled={!isOver}
-                            className="p-2 rounded-lg text-zinc-500 hover:text-amber-300 hover:bg-amber-500/10 disabled:opacity-30 disabled:hover:bg-transparent"
+                            className="p-2 rounded-lg text-muted-foreground hover:text-warning hover:bg-warning-soft disabled:opacity-30 disabled:hover:bg-transparent"
                             title="إعادة لأرقام النظام"
                           >
                             <RotateCcw className="w-4 h-4" />
@@ -561,16 +561,16 @@ function PartnersOverridesPageContent() {
         </div>
       )}
 
-      <div className="flex flex-wrap items-end gap-3 bg-zinc-900/30 border border-zinc-800/50 rounded-xl p-4">
+      <div className="flex flex-wrap items-end gap-3 bg-surface-muted border border-border rounded-xl p-4">
         <div className="flex flex-col gap-1.5 flex-1 min-w-[220px]">
-          <label className="text-xs text-zinc-400">إضافة موظف غير ظاهر في الشهر</label>
+          <label className="text-xs text-muted-foreground">إضافة موظف غير ظاهر في الشهر</label>
           <Select value={addEmpId} onValueChange={setAddEmpId}>
-            <SelectTrigger className="bg-zinc-800 border-zinc-700 text-white">
+            <SelectTrigger className="bg-surface-muted border-border text-foreground">
               <SelectValue placeholder="اختر موظفاً" />
             </SelectTrigger>
-            <SelectContent className="bg-zinc-900 border-zinc-700 max-h-64">
+            <SelectContent className="bg-card border-border max-h-64">
               {availableEmployees.map((emp) => (
-                <SelectItem key={emp.employeeId} value={String(emp.employeeId)} className="text-white">
+                <SelectItem key={emp.employeeId} value={String(emp.employeeId)} className="text-foreground">
                   {emp.employeeName}
                 </SelectItem>
               ))}
@@ -582,7 +582,7 @@ function PartnersOverridesPageContent() {
           variant="outline"
           onClick={addSelectedEmployee}
           disabled={!addEmpId}
-          className="border-zinc-700 text-zinc-300"
+          className="border-border text-foreground"
         >
           <Plus className="w-4 h-4 ml-1" />
           إضافة
@@ -615,15 +615,15 @@ function FieldAdjustCell({
           onValueChange={(v) => onChange({ mode: v as PartnersFieldAdjustMode })}
         >
           <SelectTrigger
-            className={`h-9 text-xs bg-zinc-800 border-zinc-700 text-white ${
-              active ? 'border-amber-500/40' : ''
+            className={`h-9 text-xs bg-surface-muted border-border text-foreground ${
+              active ? 'border-warning/40' : ''
             }`}
           >
             <SelectValue />
           </SelectTrigger>
-          <SelectContent className="bg-zinc-900 border-zinc-700">
+          <SelectContent className="bg-card border-border">
             {MODE_OPTIONS.map((mode) => (
-              <SelectItem key={mode} value={mode} className="text-white text-xs">
+              <SelectItem key={mode} value={mode} className="text-foreground text-xs">
                 {PARTNERS_FIELD_ADJUST_MODE_LABELS[mode]}
               </SelectItem>
             ))}
@@ -638,20 +638,20 @@ function FieldAdjustCell({
             value={state.value}
             onChange={(e) => onChange({ value: e.target.value })}
             placeholder={valuePlaceholder(state.mode)}
-            className={`h-9 text-white ${
+            className={`h-9 text-foreground ${
               active
-                ? 'bg-amber-500/10 border-amber-500/40'
-                : 'bg-zinc-800 border-zinc-700'
+                ? 'bg-warning-soft border-warning/40'
+                : 'bg-surface-muted border-border'
             }`}
           />
         )}
 
-        <p className="text-[11px] text-zinc-500 leading-relaxed">
+        <p className="text-[11px] text-muted-foreground leading-relaxed">
           من النظام: {live == null ? '—' : formatPartnersCurrency(live)}
           {hint ? ` · ${hint}` : ''}
         </p>
         {active && state.value.trim() !== '' && (
-          <p className="text-[11px] text-amber-300/90 leading-relaxed">
+          <p className="text-[11px] text-warning leading-relaxed">
             النتيجة: {formatPartnersCurrency(preview)}
             {formula ? ` · ${formula}` : ''}
           </p>
@@ -664,7 +664,7 @@ function FieldAdjustCell({
 export default function PartnersOverridesPage() {
   return (
     <Suspense fallback={
-      <div className="p-6 text-zinc-400" dir="rtl">جاري التحميل...</div>
+      <div className="p-6 text-muted-foreground" dir="rtl">جاري التحميل...</div>
     }>
       <PartnersOverridesPageContent />
     </Suspense>
