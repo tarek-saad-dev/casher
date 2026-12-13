@@ -3,6 +3,7 @@ import {
   fetchServiceCatalog,
   normalizeCatalogQuery,
 } from '@/lib/catalog/serviceCatalog';
+import { orderProteinPresentation } from '@/lib/catalog/proteinPresentationOrder';
 import type { ServiceCatalogTypeFilter } from '@/lib/catalog/serviceCatalog.types';
 import {
   PUBLIC_CORS_HEADERS,
@@ -37,6 +38,7 @@ export async function OPTIONS() {
  *   type=serv|pro|all     default serv (salon services; excludes product categories)
  *   categoryId=N          filter one category
  *   search=text           match nameEn or nameAr
+ *   sort=protein          opt-in protein family/length presentation (default unchanged)
  *   includeEmpty=true     keep categories with zero matching services
  *
  * Example:
@@ -103,7 +105,10 @@ export async function GET(req: NextRequest) {
       }),
     );
 
-    return NextResponse.json(catalog, { headers: CORS_HEADERS });
+    return NextResponse.json(
+      searchParams.get('sort') === 'protein' ? orderProteinPresentation(catalog) : catalog,
+      { headers: CORS_HEADERS },
+    );
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Unknown error';
     console.error('[api/services/catalog] GET error:', message);
