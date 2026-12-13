@@ -145,13 +145,13 @@ export default function WhatsAppAttentionProvider({
           href="/admin/whatsapp/inbox"
           aria-label={`عندك ${count} محادثات واتساب محتاجة رد`}
           title={`${count} محادثات واتساب محتاجة رد`}
-          className={`${onPosPage ? 'max-md:hidden ' : ''}fixed bottom-[calc(1.25rem+var(--app-safe-area-bottom))] left-[calc(1.25rem+var(--app-safe-area-left))] z-[90] flex h-14 w-14 items-center justify-center rounded-full bg-[#25D366] text-white shadow-[0_14px_40px_rgba(0,0,0,0.34)] ring-1 ring-white/20 transition hover:scale-105 active:scale-95`}
+          className={`${onPosPage ? 'max-md:hidden ' : ''}fixed bottom-[calc(1.25rem+var(--app-safe-area-bottom))] left-[calc(1.25rem+var(--app-safe-area-left))] z-[90] flex h-14 w-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg ring-1 ring-border transition hover:scale-105 active:scale-95`}
         >
-          <MessageCircle className="h-7 w-7 fill-white/10" strokeWidth={2.4} />
-          <span className="absolute -right-1 -top-1 inline-flex min-h-6 min-w-6 items-center justify-center rounded-full border-2 border-white bg-red-600 px-1.5 text-[11px] font-black leading-none text-white shadow-lg">
+          <MessageCircle className="h-7 w-7 fill-current/10" strokeWidth={2.4} />
+          <span className="absolute -right-1 -top-1 inline-flex min-h-6 min-w-6 items-center justify-center rounded-full border-2 border-card bg-destructive px-1.5 text-[11px] font-black leading-none text-destructive-foreground shadow-lg">
             {count > 99 ? '99+' : count}
           </span>
-          <span className="absolute inset-0 -z-10 animate-ping rounded-full bg-[#25D366]/20" />
+          <span className="absolute inset-0 -z-10 animate-ping rounded-full bg-primary/20" />
         </Link>
       ) : null}
 
@@ -159,10 +159,10 @@ export default function WhatsAppAttentionProvider({
         <div
           role="status"
           aria-live="polite"
-          className={`${onPosPage ? 'max-md:hidden ' : ''}fixed bottom-[calc(1.25rem+var(--app-safe-area-bottom))] left-[calc(6rem+var(--app-safe-area-left))] z-[91] w-[min(360px,calc(100vw-7rem))] rounded-2xl border border-emerald-400/20 bg-[#111b21] p-3 text-white shadow-2xl`}
+          className={`${onPosPage ? 'max-md:hidden ' : ''}fixed bottom-[calc(1.25rem+var(--app-safe-area-bottom))] left-[calc(6rem+var(--app-safe-area-left))] z-[91] w-[min(360px,calc(100vw-7rem))] rounded-2xl border border-border bg-popover p-3 text-popover-foreground shadow-2xl`}
         >
           <div className="flex items-start gap-3">
-            <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#25D366]">
+            <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
               <MessageCircle className="h-5 w-5" />
             </div>
             <Link
@@ -175,11 +175,11 @@ export default function WhatsAppAttentionProvider({
                   ? 'رسالة واتساب محتاجة رد'
                   : `${count} محادثات واتساب محتاجة رد`}
               </div>
-              <div className="mt-1 truncate text-xs font-semibold text-zinc-300">
+              <div className="mt-1 truncate text-xs font-semibold text-foreground">
                 {latest?.displayName || latest?.phone || 'عميل جديد'}
               </div>
               {latest?.lastMessagePreview ? (
-                <div className="mt-0.5 line-clamp-2 text-xs leading-5 text-zinc-400">
+                <div className="mt-0.5 line-clamp-2 text-xs leading-5 text-muted-foreground">
                   {latest.lastMessagePreview}
                 </div>
               ) : null}
@@ -187,7 +187,7 @@ export default function WhatsAppAttentionProvider({
             <button
               type="button"
               onClick={() => setToastVisible(false)}
-              className="rounded-lg p-1 text-zinc-400 hover:bg-white/5 hover:text-white"
+              className="rounded-lg p-1 text-muted-foreground hover:bg-surface-muted hover:text-foreground"
               aria-label="إغلاق التنبيه"
             >
               <X className="h-4 w-4" />
