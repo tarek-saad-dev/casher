@@ -969,7 +969,11 @@ export default function OperationsPage() {
       </div>
 
       <MobileOperationsActions
+        {...(QUICK_QUEUE_UI_ENABLED
+          ? { onQuickQueue: handleQuickQueue, quickQueueLoading }
+          : {})}
         onCreateQueue={() => setShowCreateDrawer(true)}
+        onFindNearestQueue={() => setShowFindNearestDrawer(true)}
         onCreateBooking={() => openCreateBooking({ date: selectedDate })}
       />
 
