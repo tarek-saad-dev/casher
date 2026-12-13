@@ -188,21 +188,21 @@ export default function MonthlySalaryPostModal({
 
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
-      <DialogContent className="bg-zinc-900 border-zinc-700 text-white max-w-2xl max-h-[90vh] overflow-y-auto" dir="rtl">
+      <DialogContent className="bg-popover border-border text-popover-foreground max-w-2xl max-h-[90vh] overflow-y-auto" dir="rtl">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-white">
-            <CalendarDays className="w-5 h-5 text-sky-400" />
+          <DialogTitle className="flex items-center gap-2 text-foreground">
+            <CalendarDays className="w-5 h-5 text-info" />
             ترحيل الرواتب الشهرية للدفتر
           </DialogTitle>
         </DialogHeader>
 
         {!dualWriteEnabled && (
-          <div className="p-3 rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-300 text-sm">
-            يتطلب تفعيل <code className="text-amber-200">EMP_LEDGER_DUAL_WRITE_ENABLED=true</code>
+          <div className="p-3 rounded-lg border border-warning/30 bg-warning-soft text-warning text-sm">
+            يتطلب تفعيل <code className="text-warning">EMP_LEDGER_DUAL_WRITE_ENABLED=true</code>
           </div>
         )}
 
-        <div className="flex items-start gap-2 p-3 rounded-lg border border-sky-500/30 bg-sky-500/10 text-sky-200 text-xs">
+        <div className="flex items-start gap-2 p-3 rounded-lg border border-info/30 bg-info-soft text-info text-xs">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
           <span>
             هذا الترحيل لا ينشئ حركة خزنة. يتم تسجيل استحقاق الراتب فقط في دفتر الموظف. بالنسبة لموظفي VIP، اعرض المعاينة ثم رحّل استحقاق كل فرع من سياق الفرع نفسه؛ القيمة تعتمد على اتفاقية الفرع والشهر المختار.
@@ -211,32 +211,32 @@ export default function MonthlySalaryPostModal({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label className="text-xs text-zinc-500 mb-1 block">الشهر</label>
+            <label className="text-xs text-muted-foreground mb-1 block">الشهر</label>
             <Input
               type="month"
               value={month}
               onChange={(e) => setMonth(e.target.value)}
-              className="bg-zinc-800 border-zinc-700"
+              className="bg-surface-muted border-border"
             />
           </div>
           <div>
-            <label className="text-xs text-zinc-500 mb-1 block">تاريخ القيد</label>
+            <label className="text-xs text-muted-foreground mb-1 block">تاريخ القيد</label>
             <Input
               type="date"
               value={postingDate}
               onChange={(e) => setPostingDate(e.target.value)}
-              className="bg-zinc-800 border-zinc-700"
+              className="bg-surface-muted border-border"
             />
           </div>
         </div>
 
         <div>
-          <label className="text-xs text-zinc-500 mb-1 block">الموظفون</label>
+          <label className="text-xs text-muted-foreground mb-1 block">الموظفون</label>
           <Select value={empScope} onValueChange={(v) => { setEmpScope(v as 'all' | 'one'); setPreview(null); }}>
-            <SelectTrigger className="bg-zinc-800 border-zinc-700">
+            <SelectTrigger className="bg-surface-muted border-border">
               <SelectValue />
             </SelectTrigger>
-            <SelectContent className="bg-zinc-800 border-zinc-700">
+            <SelectContent className="bg-surface-muted border-border">
               <SelectItem value="all">كل الموظفين الشهريين</SelectItem>
               <SelectItem value="one">موظف محدد</SelectItem>
             </SelectContent>
@@ -245,10 +245,10 @@ export default function MonthlySalaryPostModal({
 
         {empScope === 'one' && (
           <Select value={empId} onValueChange={(v) => { setEmpId(v); setPreview(null); }}>
-            <SelectTrigger className="bg-zinc-800 border-zinc-700">
+            <SelectTrigger className="bg-surface-muted border-border">
               <SelectValue placeholder="اختر موظفاً" />
             </SelectTrigger>
-            <SelectContent className="bg-zinc-800 border-zinc-700 max-h-56">
+            <SelectContent className="bg-surface-muted border-border max-h-56">
               {monthlyEmployees.map((e) => (
                 <SelectItem key={e.EmpID} value={String(e.EmpID)}>
                   {e.EmpName}
@@ -259,22 +259,22 @@ export default function MonthlySalaryPostModal({
         )}
 
         {error && (
-          <div className="p-3 rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 text-sm">
+          <div className="p-3 rounded-lg border border-destructive/30 bg-destructive-soft text-destructive text-sm">
             {error}
           </div>
         )}
 
         {preview && (
           <div className="space-y-2">
-            <div className="flex flex-wrap gap-2 text-xs text-zinc-400">
+            <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
               <span>إجمالي: {fmt(preview.totalAmount)} ج.م</span>
               <span>· جديد: {preview.counts.inserted}</span>
               <span>· تحديث: {preview.counts.updated}</span>
               <span>· موجود: {preview.counts.alreadyPosted}</span>
             </div>
-            <div className="rounded-lg border border-zinc-700 overflow-hidden max-h-48 overflow-y-auto">
+            <div className="rounded-lg border border-border overflow-hidden max-h-48 overflow-y-auto">
               <table className="w-full text-xs">
-                <thead className="bg-zinc-800/80 text-zinc-500">
+                <thead className="bg-surface-muted text-muted-foreground">
                   <tr>
                     <th className="px-3 py-2 text-right">الموظف</th>
                     <th className="px-3 py-2 text-left">الراتب</th>
@@ -283,10 +283,10 @@ export default function MonthlySalaryPostModal({
                 </thead>
                 <tbody>
                   {preview.rows.map((row) => (
-                    <tr key={row.empId} className="border-t border-zinc-800">
-                      <td className="px-3 py-2 text-zinc-200">{row.empName}</td>
-                      <td className="px-3 py-2 text-left text-emerald-400">{fmt(row.amount)}</td>
-                      <td className="px-3 py-2 text-center text-zinc-400">{statusLabel(row.status)}</td>
+                    <tr key={row.empId} className="border-t border-border">
+                      <td className="px-3 py-2 text-foreground">{row.empName}</td>
+                      <td className="px-3 py-2 text-left text-success">{fmt(row.amount)}</td>
+                      <td className="px-3 py-2 text-center text-muted-foreground">{statusLabel(row.status)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -296,21 +296,21 @@ export default function MonthlySalaryPostModal({
         )}
 
         <DialogFooter className="gap-2 flex-row-reverse sm:flex-row-reverse" dir="rtl">
-          <Button variant="outline" onClick={onClose} className="border-zinc-700">
+          <Button variant="outline" onClick={onClose} className="border-border">
             إلغاء
           </Button>
           <Button
             variant="outline"
             onClick={handlePreview}
             disabled={!dualWriteEnabled || loadingPreview || applying || (empScope === 'one' && !empId)}
-            className="border-sky-600/40 text-sky-400"
+            className="border-info/40 text-info"
           >
             {loadingPreview ? <Loader2 className="w-4 h-4 animate-spin" /> : 'معاينة'}
           </Button>
           <Button
             onClick={handleApply}
             disabled={!dualWriteEnabled || !preview || applying || loadingPreview}
-            className="bg-sky-700 hover:bg-sky-600"
+            className="bg-primary hover:bg-primary-hover text-primary-foreground"
           >
             {applying ? <Loader2 className="w-4 h-4 animate-spin" /> : 'تنفيذ الترحيل'}
           </Button>

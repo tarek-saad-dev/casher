@@ -178,37 +178,37 @@ export default function EmployeeAdvanceRepaymentModal({
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="sm:max-w-md bg-zinc-950 border-zinc-800 text-white" dir="rtl">
+      <DialogContent className="sm:max-w-md bg-popover border-border text-popover-foreground" dir="rtl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-base">
-            <Banknote className="w-5 h-5 text-emerald-400" />
+            <Banknote className="w-5 h-5 text-success" />
             رد سلفة
           </DialogTitle>
         </DialogHeader>
 
         {!employee ? (
-          <p className="text-sm text-zinc-500">لم يُحدد موظف</p>
+          <p className="text-sm text-muted-foreground">لم يُحدد موظف</p>
         ) : (
           <div className="space-y-4">
-            <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-3 text-sm space-y-1">
+            <div className="rounded-lg border border-border bg-surface-muted p-3 text-sm space-y-1">
               <div className="flex justify-between gap-2">
-                <span className="text-zinc-400">الموظف</span>
+                <span className="text-muted-foreground">الموظف</span>
                 <span className="font-medium">{employee.empName}</span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-zinc-400">الفرع</span>
+                <span className="text-muted-foreground">الفرع</span>
                 <span>{employee.branchLabel}</span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-zinc-400">المديونية (شاملة المرحّل)</span>
-                <span className="font-mono font-bold text-rose-400">
+                <span className="text-muted-foreground">المديونية (شاملة المرحّل)</span>
+                <span className="font-mono font-bold text-destructive">
                   {loadingDebt ? '…' : `${fmt(debt)} ج.م`}
                 </span>
               </div>
             </div>
 
             <div className="space-y-2">
-              <label className="text-xs text-zinc-400">المبلغ المستلم</label>
+              <label className="text-xs text-muted-foreground">المبلغ المستلم</label>
               <div className="flex gap-2">
                 <Input
                   type="number"
@@ -216,13 +216,13 @@ export default function EmployeeAdvanceRepaymentModal({
                   step="0.01"
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
-                  className="bg-zinc-900 border-zinc-700"
+                  className="bg-card border-border"
                   dir="ltr"
                 />
                 <Button
                   type="button"
                   variant="outline"
-                  className="shrink-0 border-zinc-700 text-xs"
+                  className="shrink-0 border-border text-xs"
                   onClick={() => setAmount(String(debt))}
                   disabled={debt <= 0}
                 >
@@ -232,20 +232,20 @@ export default function EmployeeAdvanceRepaymentModal({
             </div>
 
             <div className="space-y-2">
-              <label className="text-xs text-zinc-400">تاريخ الاستلام</label>
+              <label className="text-xs text-muted-foreground">تاريخ الاستلام</label>
               <Input
                 type="date"
                 value={repayDate}
                 onChange={(e) => setRepayDate(e.target.value)}
-                className="bg-zinc-900 border-zinc-700"
+                className="bg-card border-border"
                 dir="ltr"
               />
             </div>
 
             <div className="space-y-2">
-              <label className="text-xs text-zinc-400">طريقة الدفع</label>
+              <label className="text-xs text-muted-foreground">طريقة الدفع</label>
               <Select value={paymentMethodId} onValueChange={setPaymentMethodId}>
-                <SelectTrigger className="bg-zinc-900 border-zinc-700">
+                <SelectTrigger className="bg-card border-border">
                   <SelectValue placeholder={loadingMethods ? 'جاري التحميل…' : 'اختر'} />
                 </SelectTrigger>
                 <SelectContent>
@@ -259,21 +259,21 @@ export default function EmployeeAdvanceRepaymentModal({
             </div>
 
             <div className="space-y-2">
-              <label className="text-xs text-zinc-400">ملاحظات (اختياري)</label>
+              <label className="text-xs text-muted-foreground">ملاحظات (اختياري)</label>
               <Input
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                className="bg-zinc-900 border-zinc-700"
+                className="bg-card border-border"
                 placeholder="مثال: سداد جزئي"
               />
             </div>
 
-            <p className="text-[11px] text-zinc-500 leading-relaxed">
+            <p className="text-[11px] text-muted-foreground leading-relaxed">
               تأكيد الاستلام يُسجِّل Cash IN + قيد دائن «رد سلفة» في خزينة فرع {employee.branchLabel} فقط،
               دون حذف السلف الأصلية أو تسجيل إيراد مبيعات. المبلغ لا يتجاوز المديونية الفعلية من الخادم.
             </p>
 
-            {error ? <p className="text-sm text-rose-400">{error}</p> : null}
+            {error ? <p className="text-sm text-destructive">{error}</p> : null}
 
             <div className="flex justify-end gap-2 pt-1">
               <Button type="button" variant="ghost" onClick={onClose} disabled={submitting}>
