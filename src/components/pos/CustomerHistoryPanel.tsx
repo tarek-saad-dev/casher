@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useState, useRef } from 'react';
-import { History, AlertCircle, Wand2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { History, AlertCircle, Wand2, RefreshCw } from 'lucide-react';
 import CustomerRecentSales from './CustomerRecentSales';
 import CustomerVisitSummary from './CustomerVisitSummary';
 import CustomerRecommendation from './CustomerRecommendation';
@@ -72,31 +72,31 @@ interface CustomerHistoryPanelProps {
 }
 
 export default function CustomerHistoryPanel({ customerID, onAutoFill }: CustomerHistoryPanelProps) {
-  const [data, setData] = useState<CustomerHistoryData | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const abortControllerRef = useRef<AbortController | null>(null);
+  const [requestVersion, setRequestVersion] = useState(0);
+  const [result, setResult] = useState<{
+    customerID: number;
+    version: number;
+    data: CustomerHistoryData | null;
+    error: string | null;
+  } | null>(null);
+
+  // Only display a result belonging to the current selection and request.
+  // This also guards the render before the effect cleanup has run.
+  const currentResult = result?.customerID === customerID && result.version === requestVersion
+    ? result
+    : null;
+  const data = currentResult?.data ?? null;
+  const error = currentResult?.error ?? null;
+  const loading = !!customerID && !currentResult;
 
   useEffect(() => {
-    // Reset state when customer changes
     if (!customerID) {
-      setData(null);
-      setError(null);
+      setResult(null);
       return;
     }
 
-    // Cancel previous request if customer changes quickly
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-    }
-
     const controller = new AbortController();
-    abortControllerRef.current = controller;
-
     const loadHistory = async () => {
-      setLoading(true);
-      setError(null);
-
       try {
         const res = await fetch(`/api/customers/${customerID}/history-summary`, {
           signal: controller.signal,
@@ -107,30 +107,26 @@ export default function CustomerHistoryPanel({ customerID, onAutoFill }: Custome
           throw new Error(errorData.error || 'فشل تحميل بيانات العميل');
         }
 
-        const historyData = await res.json();
-        setData(historyData);
-      } catch (err: unknown) {
-        if (err instanceof Error) {
-          if (err.name === 'AbortError') {
-            // Request was cancelled, ignore
-            return;
-          }
-          setError(err.message);
-        } else {
-          setError('خطأ في تحميل بيانات العميل');
+        const historyData: CustomerHistoryData = await res.json();
+        if (controller.signal.aborted) return;
+        if (historyData.customerID !== customerID) {
+          throw new Error('تعذر التحقق من سجل العميل، حاول مرة أخرى');
         }
-      } finally {
-        setLoading(false);
+        setResult({ customerID, version: requestVersion, data: historyData, error: null });
+      } catch (err: unknown) {
+        if (controller.signal.aborted) return;
+        setResult({
+          customerID,
+          version: requestVersion,
+          data: null,
+          error: err instanceof Error ? err.message : 'خطأ في تحميل بيانات العميل',
+        });
       }
     };
 
     loadHistory();
-
-    // Cleanup on unmount or customer change
-    return () => {
-      controller.abort();
-    };
-  }, [customerID]);
+    return () => controller.abort();
+  }, [customerID, requestVersion]);
 
   // Don't render anything if no customer selected
   if (!customerID) {
@@ -146,15 +142,16 @@ export default function CustomerHistoryPanel({ customerID, onAutoFill }: Custome
       </div>
 
       {/* Loading State */}
-      {loading && <CustomerHistorySkeleton />}
+      {loading && <div role="status" aria-busy="true"><p className="sr-only">جاري تحميل سجل العميل</p><CustomerHistorySkeleton /></div>}
 
       {/* Error State */}
       {error && !loading && (
-        <div className="p-3 rounded-lg border border-destructive/30 bg-destructive/10 text-destructive">
+        <div role="alert" className="space-y-2 rounded-lg border border-destructive/30 bg-destructive-soft p-3 text-destructive">
           <div className="flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
-            <span className="text-xs">{error}</span>
+            <span className="break-words text-xs">{error}</span>
           </div>
+          <button type="button" onClick={() => setRequestVersion((version) => version + 1)} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-border bg-card px-3 text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><RefreshCw className="size-4" aria-hidden="true" /> إعادة المحاولة</button>
         </div>
       )}
 
@@ -164,8 +161,9 @@ export default function CustomerHistoryPanel({ customerID, onAutoFill }: Custome
           {/* Auto-fill button */}
           {data.lastSaleForAutoFill && onAutoFill && (
             <button
+              type="button"
               onClick={() => onAutoFill(data.lastSaleForAutoFill!)}
-              className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg border border-primary/30 bg-primary/5 text-primary text-xs font-semibold hover:bg-primary/15 transition-colors"
+              className="flex min-h-11 w-full flex-wrap items-center justify-center gap-2 rounded-lg border border-primary/30 bg-primary-soft px-3 py-2.5 text-sm font-semibold text-primary hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Wand2 className="w-3.5 h-3.5" />
               تطبيق آخر زيارة تلقائياً
