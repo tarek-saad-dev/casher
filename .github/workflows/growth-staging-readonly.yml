@@ -1,0 +1,105 @@
+name: Growth SQL proof — staging read-only
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'src/lib/growth/**'
+      - 'src/app/api/admin/growth/**'
+      - 'scripts/drvo/growth-readonly-staging-smoke.ts'
+      - 'scripts/drvo/growth-marketing-disposable-sql.ts'
+      - 'src/app/admin/growth/**'
+      - '.github/workflows/growth-staging-readonly.yml'
+permissions:
+  contents: read
+concurrency:
+  group: drvo-growth-readonly-staging
+  cancel-in-progress: false
+jobs:
+  sql-proof:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'codex/issue-457-growth'
+    runs-on: ubuntu-24.04
+    environment: drvo-staging
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Refuse repository environment files
+        run: |
+          set -euo pipefail
+          for f in .env .env.local .env.production .env.production.local; do
+            test ! -f "$f"
+          done
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Verify staged read-only aggregates
+        env:
+          # Existing staging contract permits fallback ONLY for the network address.
+          DRVO_STAGING_SSH_HOST: ${{ secrets.DRVO_STAGING_SSH_HOST || secrets.STAGING_HOST || secrets.VPS_HOST }}
+          DRVO_STAGING_SSH_KEY: ${{ secrets.DRVO_STAGING_SSH_KEY }}
+          DRVO_STAGING_DB_PASSWORD: ${{ secrets.DRVO_STAGING_DB_PASSWORD }}
+          GROWTH_STAGING_READ_ONLY: '1'
+        run: |
+          set -euo pipefail
+          for key in DRVO_STAGING_SSH_HOST DRVO_STAGING_SSH_KEY DRVO_STAGING_DB_PASSWORD; do
+            if [[ -z "${!key:-}" ]]; then echo "Missing staging secret: $key"; exit 11; fi
+          done
+          tmp="$(mktemp -d)"
+          pid=""
+          cleanup() { if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; fi; rm -rf -- "$tmp"; }
+          trap cleanup EXIT
+          chmod 700 "$tmp"
+          printf '%s\n' "$DRVO_STAGING_SSH_KEY" > "$tmp/key"
+          chmod 600 "$tmp/key"
+          ssh-keyscan -T 10 -H "$DRVO_STAGING_SSH_HOST" > "$tmp/known_hosts" 2>/dev/null
+          ssh -i "$tmp/key" -o BatchMode=yes -o IdentitiesOnly=yes -o ExitOnForwardFailure=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" -o ConnectTimeout=15 -L 127.0.0.1:14330:127.0.0.1:1433 "drvo-tunnel@$DRVO_STAGING_SSH_HOST" -N &
+          pid=$!
+          for i in {1..20}; do
+            if nc -z 127.0.0.1 14330; then break; fi
+            kill -0 "$pid"
+            sleep 1
+          done
+          nc -z 127.0.0.1 14330
+          unset DRVO_STAGING_SSH_KEY
+          npx --no-install tsx scripts/drvo/growth-readonly-staging-smoke.ts
+
+  marketing-disposable:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'codex/issue-457-growth'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        ports:
+          - 1433:1433
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: "Disposable-Growth-Marketing-CI!2026"
+    env:
+      CI: "true"
+      GROWTH_MARKETING_DISPOSABLE_SQL: "1"
+      GROWTH_MARKETING_TEST_PASSWORD: "Disposable-Growth-Marketing-CI!2026"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Refuse ambient business database configuration
+        run: |
+          set -euo pipefail
+          for f in .env .env.local .env.production .env.production.local; do test ! -e "$f"; done
+          test -z "${DB_SERVER:-}${DB_DATABASE:-}${DB_NAME:-}${CLOUD_DB_SERVER:-}${CLOUD_DB_NAME:-}${LOCAL_DB_NAME:-}${LOCAL_DB_SERVER:-}"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Explicit Growth regression tests
+        run: npx --no-install vitest run src/lib/growth
+      - name: Monthly attribution SQL on disposable synthetic fixture only
+        run: npx --no-install tsx scripts/drvo/growth-marketing-disposable-sql.ts
