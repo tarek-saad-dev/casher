@@ -1,0 +1,82 @@
+name: Owner Recovery — Browser QA
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/components/auth/OwnerRecoveryForm.tsx'
+      - 'src/components/auth/OwnerEnrollmentForm.tsx'
+      - 'src/lib/auth/ownerPhoneInput.ts'
+      - 'src/lib/auth/staffOwnerEnrollmentApi*'
+      - 'scripts/auth/ownerEnrollmentBrowserQa.cjs'
+      - 'src/lib/auth/staffOwnerPublicRecoveryQa*'
+      - 'scripts/auth/ownerRecoveryBrowserQa.cjs'
+      - '.github/workflows/owner-recovery-browser-qa.yml'
+permissions:
+  contents: read
+concurrency:
+  group: owner-recovery-browser-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  browser:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/566-owner-recovery-session-foundation'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Refuse production configuration and mount isolated UI
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in .env .env.local .env.production .env.production.local; do test ! -e "$f"; done
+          for k in DB_SERVER DB_DATABASE DB_PASSWORD CLOUD_DB_SERVER CLOUD_DB_NAME CLOUD_DB_PASSWORD LOCAL_DB_SERVER LOCAL_DB_PASSWORD; do test -z "${!k:-}"; done
+          cat > src/app/start/page.tsx <<'TSX'
+          import OwnerRecoveryForm from '@/components/auth/OwnerRecoveryForm';
+          import OwnerEnrollmentForm from '@/components/auth/OwnerEnrollmentForm';
+          export default async function Fixture({searchParams}:{searchParams:Promise<{view?:string}>}){const {view}=await searchParams;return <div className="flex-1 overflow-y-auto bg-background">{view==='enroll'?<OwnerEnrollmentForm/>:<OwnerRecoveryForm/>}</div>;}
+          TSX
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - name: Install ephemeral browser tooling
+        run: |
+          npm install --prefix "$RUNNER_TEMP/owner-recovery-browser" --no-audit --no-fund playwright@1.58.2
+          "$RUNNER_TEMP/owner-recovery-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Start loopback fixture
+        run: |
+          npm run start -- --hostname 127.0.0.1 --port 5500 > "$RUNNER_TEMP/owner-recovery-next.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/owner-recovery-next.pid"
+          for i in {1..60}; do
+            if curl --fail --silent --max-time 3 http://127.0.0.1:5500/start >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: Exercise Arabic recovery flow and failure states
+        run: |
+          mkdir -p owner-recovery-evidence
+          export NODE_PATH="$RUNNER_TEMP/owner-recovery-browser/node_modules"
+          node scripts/auth/ownerRecoveryBrowserQa.cjs
+          node scripts/auth/ownerEnrollmentBrowserQa.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: owner-recovery-browser-evidence
+          path: owner-recovery-evidence/
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Stop fixture and clean temporary files
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/owner-recovery-next.pid"; then
+            kill "$(cat "$RUNNER_TEMP/owner-recovery-next.pid")" || true
+          fi
+          git restore -- src/app/start/page.tsx
+          rm -rf -- "$RUNNER_TEMP/owner-recovery-browser"
+          rm -f -- "$RUNNER_TEMP/owner-recovery-next.pid" "$RUNNER_TEMP/owner-recovery-next.log"

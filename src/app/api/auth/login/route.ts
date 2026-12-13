@@ -9,9 +9,10 @@ import {
 } from '@/lib/session';
 import { getUserAccess } from '@/lib/permissions-server';
 import { BranchDomainError, BRANCH_SESSION_VERSION } from '@/lib/branch/types';
-import type { DbUser } from '@/lib/session-types';
+import type { DbUser, SessionUser } from '@/lib/session-types';
 import { resolveLoginDefaultBranch } from '@/lib/branch/access';
 import { hashPassword, verifyPassword } from '@/lib/auth/passwordHash';
+import { readStagingLoginSnapshot, staffEpochProof, staffEpochStagingRequested } from '@/lib/auth/staffEpochStaging';
 import { readLoginInput } from '@/lib/auth/loginInput';
 import { loginAdmission } from '@/lib/auth/loginAdmission';
 import { resolvePublicBookingClientIp } from '@/lib/booking/publicBookingClientIp';
@@ -45,6 +46,7 @@ function logStep(requestId: string, step: string, detail?: Record<string, unknow
 
 type LoginCandidate = Pick<DbUser, 'UserID' | 'UserName' | 'UserLevel' | 'loginName' | 'ShiftID'> & {
   StoredPassword: string | null;
+  CredentialEpoch?: number;
 };
 
 type VerifiedLoginUser = Omit<LoginCandidate, 'StoredPassword'> & {
@@ -152,7 +154,9 @@ export async function POST(req: NextRequest) {
 
     logStep(requestId, 'db:lookup-user');
     // Untyped inputs: msnodesqlv8 (isolated Windows auth) rejects tedious sql.NVarChar types.
-    const result = await db
+    const stageEpoch = staffEpochStagingRequested();
+    const proofIssuedAt = Math.floor(Date.now() / 1000);
+    const result = stageEpoch ? await readStagingLoginSnapshot(db, loginName) : await db
       .request()
       .input('loginName', loginName)
       .query(`
@@ -172,6 +176,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const credential = stageEpoch ? staffEpochProof(user.CredentialEpoch, proofIssuedAt) : undefined;
     if (user.needsUpgrade) {
       await upgradeLegacyPassword(db, user, password, requestId);
     }
@@ -215,7 +220,7 @@ export async function POST(req: NextRequest) {
       throw err;
     }
 
-    await createSession({
+    const sessionUser: SessionUser = {
       UserID: user.UserID,
       UserName: user.UserName,
       UserLevel: user.UserLevel,
@@ -224,7 +229,9 @@ export async function POST(req: NextRequest) {
       BranchSessionVersion: BRANCH_SESSION_VERSION,
       TenantId: tenant.tenantId,
       MembershipId: tenant.membershipId,
-    });
+    };
+    if (credential) await createSession(sessionUser, credential);
+    else await createSession(sessionUser);
 
     let redirectTo = '/income/pos';
     let skipShiftPrompt = false;
