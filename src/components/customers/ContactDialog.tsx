@@ -222,36 +222,36 @@ export default function ContactDialog({
       />
 
       {/* Dialog */}
-      <div className="relative z-10 w-full max-w-lg bg-zinc-900 border border-zinc-700/60 rounded-2xl shadow-2xl overflow-hidden">
+      <div className="relative z-10 w-full max-w-lg bg-card border border-border rounded-2xl shadow-2xl overflow-hidden">
 
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-zinc-800">
-          <h2 className="text-base font-semibold text-white">تسجيل نتيجة التواصل</h2>
+        <div className="flex items-center justify-between px-5 py-4 border-b border-border">
+          <h2 className="text-base font-semibold text-card-foreground">تسجيل نتيجة التواصل</h2>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800 transition-colors"
+            className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors focus-visible:ring-2 focus-visible:ring-ring"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Customer info */}
-        <div className="px-5 py-3 bg-zinc-800/40 border-b border-zinc-800 grid grid-cols-2 gap-x-6 gap-y-1.5 text-xs">
+        <div className="px-5 py-3 bg-muted border-b border-border grid grid-cols-2 gap-x-6 gap-y-1.5 text-xs">
           <div>
-            <span className="text-zinc-500">الاسم: </span>
-            <span className="text-zinc-200 font-medium">{customer.name}</span>
+            <span className="text-muted-foreground">الاسم: </span>
+            <span className="text-foreground font-medium">{customer.name}</span>
           </div>
           <div dir="ltr" className="text-right">
-            <span className="text-zinc-500">الهاتف: </span>
-            <span className="text-zinc-200 font-mono">{customer.mobile || customer.phone || '—'}</span>
+            <span className="text-muted-foreground">الهاتف: </span>
+            <span className="text-foreground font-mono">{customer.mobile || customer.phone || '—'}</span>
           </div>
           <div>
-            <span className="text-zinc-500">آخر زيارة: </span>
-            <span className="text-zinc-400">{formatDate(customer.lastVisit)}</span>
+            <span className="text-muted-foreground">آخر زيارة: </span>
+            <span className="text-muted-foreground">{formatDate(customer.lastVisit)}</span>
           </div>
           <div>
-            <span className="text-zinc-500">مدة الغياب: </span>
-            <span className="text-amber-400 font-medium">{customer.inactiveDays} يوم</span>
+            <span className="text-muted-foreground">مدة الغياب: </span>
+            <span className="text-warning font-medium">{customer.inactiveDays} يوم</span>
           </div>
         </div>
 
@@ -260,8 +260,8 @@ export default function ContactDialog({
 
           {/* Result type */}
           <div>
-            <label className="block text-xs font-medium text-zinc-400 mb-1.5">
-              نتيجة التواصل <span className="text-rose-400">*</span>
+            <label className="block text-xs font-medium text-muted-foreground mb-1.5">
+              نتيجة التواصل <span className="text-destructive">*</span>
             </label>
             <div className="grid grid-cols-2 gap-2">
               {RESULT_OPTIONS.map(o => (
@@ -269,10 +269,10 @@ export default function ContactDialog({
                   key={o.value}
                   type="button"
                   onClick={() => handleResultTypeChange(o.value)}
-                  className={`px-3 py-2 rounded-xl text-sm font-medium border text-right transition-colors ${
+                  className={`px-3 py-2 rounded-xl text-sm font-medium border text-right transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
                     resultType === o.value
-                      ? 'bg-amber-500/15 text-amber-300 border-amber-500/40'
-                      : 'bg-zinc-800/50 text-zinc-400 border-zinc-700/40 hover:border-zinc-600/60 hover:text-zinc-200'
+                      ? 'bg-primary-soft text-primary border-primary'
+                      : 'bg-card text-muted-foreground border-border hover:border-primary hover:text-foreground'
                   }`}
                 >
                   {o.label}
@@ -284,8 +284,8 @@ export default function ContactDialog({
           {/* Complaint type */}
           {resultType === 'complaint' && (
             <div>
-              <label className="block text-xs font-medium text-zinc-400 mb-1.5">
-                تصنيف الشكوى <span className="text-rose-400">*</span>
+              <label className="block text-xs font-medium text-muted-foreground mb-1.5">
+                تصنيف الشكوى <span className="text-destructive">*</span>
               </label>
               <div className="grid grid-cols-2 gap-2">
                 {COMPLAINT_OPTIONS.map(o => (
@@ -293,10 +293,10 @@ export default function ContactDialog({
                     key={o.value}
                     type="button"
                     onClick={() => handleComplaintTypeChange(o.value)}
-                    className={`px-3 py-2 rounded-xl text-sm font-medium border text-right transition-colors ${
+                    className={`px-3 py-2 rounded-xl text-sm font-medium border text-right transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
                       complaintType === o.value
-                        ? 'bg-rose-500/15 text-rose-300 border-rose-500/40'
-                        : 'bg-zinc-800/50 text-zinc-400 border-zinc-700/40 hover:border-zinc-600/60 hover:text-zinc-200'
+                        ? 'bg-destructive-soft text-destructive border-destructive'
+                        : 'bg-card text-muted-foreground border-border hover:border-primary hover:text-foreground'
                     }`}
                   >
                     {o.label}
@@ -309,11 +309,11 @@ export default function ContactDialog({
           {/* Barber selector */}
           {resultType === 'complaint' && complaintType === 'barber' && (
             <div>
-              <label className="block text-xs font-medium text-zinc-400 mb-1.5">
-                اختر الحلاق <span className="text-zinc-600 font-normal">(اختياري)</span>
+              <label className="block text-xs font-medium text-muted-foreground mb-1.5">
+                اختر الحلاق <span className="text-muted-foreground font-normal">(اختياري)</span>
               </label>
               {loadingEmps ? (
-                <div className="flex items-center gap-2 text-xs text-zinc-500">
+                <div className="flex items-center gap-2 text-xs text-muted-foreground">
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   <span>جاري تحميل الموظفين...</span>
                 </div>
@@ -321,7 +321,7 @@ export default function ContactDialog({
                 <select
                   value={complaintEmpId}
                   onChange={e => setComplaintEmpId(e.target.value ? Number(e.target.value) : '')}
-                  className="w-full bg-zinc-800 border border-zinc-700/50 rounded-xl px-3 py-2.5 text-sm text-zinc-200 focus:outline-none focus:border-zinc-500 transition-colors"
+                  className="w-full bg-card border border-input rounded-xl px-3 py-2.5 text-sm text-foreground focus:outline-none focus:border-ring focus:ring-2 focus:ring-ring/35 transition-colors"
                 >
                   <option value="">— لا يوجد تحديد —</option>
                   {employees.map(emp => (
@@ -335,43 +335,43 @@ export default function ContactDialog({
           {/* Reason text */}
           {(needsReason) && (
             <div>
-              <label className="block text-xs font-medium text-zinc-400 mb-1.5">
+              <label className="block text-xs font-medium text-muted-foreground mb-1.5">
                 {reasonLabel}
-                {reasonRequired && <span className="text-rose-400"> *</span>}
+                {reasonRequired && <span className="text-destructive"> *</span>}
               </label>
               <textarea
                 value={reasonText}
                 onChange={e => setReasonText(e.target.value)}
                 rows={3}
                 placeholder={resultType === 'other_reason' ? 'اذكر السبب بالتفصيل...' : 'اكتب وصف الشكوى...'}
-                className="w-full bg-zinc-800 border border-zinc-700/50 rounded-xl px-3 py-2.5 text-sm text-zinc-200 placeholder-zinc-600 resize-none focus:outline-none focus:border-zinc-500 transition-colors"
+                className="w-full bg-card border border-input rounded-xl px-3 py-2.5 text-sm text-foreground placeholder-muted-foreground resize-none focus:outline-none focus:border-ring focus:ring-2 focus:ring-ring/35 transition-colors"
               />
             </div>
           )}
 
           {/* Notes */}
           <div>
-            <label className="block text-xs font-medium text-zinc-400 mb-1.5">
-              ملاحظات إضافية <span className="text-zinc-600 font-normal">(اختياري)</span>
+            <label className="block text-xs font-medium text-muted-foreground mb-1.5">
+              ملاحظات إضافية <span className="text-muted-foreground font-normal">(اختياري)</span>
             </label>
             <textarea
               value={notes}
               onChange={e => setNotes(e.target.value)}
               rows={2}
               placeholder="ملاحظات..."
-              className="w-full bg-zinc-800 border border-zinc-700/50 rounded-xl px-3 py-2.5 text-sm text-zinc-200 placeholder-zinc-600 resize-none focus:outline-none focus:border-zinc-500 transition-colors"
+              className="w-full bg-card border border-input rounded-xl px-3 py-2.5 text-sm text-foreground placeholder-muted-foreground resize-none focus:outline-none focus:border-ring focus:ring-2 focus:ring-ring/35 transition-colors"
             />
           </div>
 
           {/* Error / Success */}
           {errorMsg && (
-            <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-300 text-sm">
+            <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-destructive-soft border border-destructive text-destructive text-sm">
               <AlertTriangle className="w-4 h-4 shrink-0" />
               <span>{errorMsg}</span>
             </div>
           )}
           {successMsg && (
-            <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 text-sm">
+            <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-success-soft border border-success text-success text-sm">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span>{successMsg}</span>
             </div>
@@ -382,7 +382,7 @@ export default function ContactDialog({
             <button
               type="submit"
               disabled={saving}
-              className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 disabled:cursor-not-allowed text-zinc-900 font-semibold text-sm transition-colors"
+              className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-primary hover:bg-primary-hover disabled:opacity-50 disabled:cursor-not-allowed text-primary-foreground font-semibold text-sm transition-colors focus-visible:ring-2 focus-visible:ring-ring"
             >
               {saving && <Loader2 className="w-4 h-4 animate-spin" />}
               حفظ نتيجة التواصل
@@ -391,7 +391,7 @@ export default function ContactDialog({
               type="button"
               onClick={onClose}
               disabled={saving}
-              className="px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-medium text-sm border border-zinc-700/40 transition-colors disabled:opacity-50"
+              className="px-4 py-2.5 rounded-xl bg-card hover:bg-muted text-foreground font-medium text-sm border border-border transition-colors disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-ring"
             >
               إلغاء
             </button>
@@ -400,7 +400,7 @@ export default function ContactDialog({
 
         {/* Existing record footer — show who last recorded */}
         {existingFollowUp && !successMsg && (
-          <div className="px-5 py-3 border-t border-zinc-800 text-xs text-zinc-600">
+          <div className="px-5 py-3 border-t border-border text-xs text-muted-foreground">
             آخر تسجيل: {existingFollowUp.contactedByUserName || '—'} — {formatDateTime(existingFollowUp.contactedAt)}
           </div>
         )}
@@ -414,7 +414,7 @@ export default function ContactDialog({
 export function FollowUpBadge({ fu }: { fu: FollowUpData }) {
   const label = resultLabel(fu.resultType, fu.complaintType);
   return (
-    <span className="px-2 py-0.5 rounded-full text-[11px] font-medium border bg-emerald-500/10 text-emerald-400 border-emerald-500/20 whitespace-nowrap">
+    <span className="px-2 py-0.5 rounded-full text-[11px] font-medium border bg-success-soft text-success border-success whitespace-nowrap">
       {label}
     </span>
   );
@@ -434,24 +434,24 @@ export function FollowUpDetailPopover({ fu }: { fu: FollowUpData }) {
         onMouseLeave={() => setShow(false)}
         onFocus={() => setShow(true)}
         onBlur={() => setShow(false)}
-        className="focus:outline-none"
+        className="focus-visible:outline-2 focus-visible:outline-ring"
         aria-label="تفاصيل التواصل"
       >
         <FollowUpBadge fu={fu} />
       </button>
       {show && (
-        <div className="absolute right-0 top-7 z-20 w-60 bg-zinc-800 border border-zinc-700/60 rounded-xl shadow-xl p-3 text-xs space-y-1.5 pointer-events-none">
-          <p className="font-semibold text-zinc-200">{label}</p>
+        <div className="absolute right-0 top-7 z-20 w-60 bg-popover text-popover-foreground border border-border rounded-xl shadow-xl p-3 text-xs space-y-1.5 pointer-events-none">
+          <p className="font-semibold text-foreground">{label}</p>
           {fu.reasonText && (
-            <p className="text-zinc-400"><span className="text-zinc-500">السبب: </span>{fu.reasonText}</p>
+            <p className="text-muted-foreground"><span className="text-muted-foreground">السبب: </span>{fu.reasonText}</p>
           )}
           {fu.notes && (
-            <p className="text-zinc-400"><span className="text-zinc-500">ملاحظات: </span>{fu.notes}</p>
+            <p className="text-muted-foreground"><span className="text-muted-foreground">ملاحظات: </span>{fu.notes}</p>
           )}
-          <p className="text-zinc-500">
+          <p className="text-muted-foreground">
             بواسطة: {fu.contactedByUserName || '—'}
           </p>
-          <p className="text-zinc-500">
+          <p className="text-muted-foreground">
             {fu.contactedAt ? new Date(fu.contactedAt).toLocaleString('ar-EG', {
               year: 'numeric', month: 'short', day: 'numeric',
               hour: '2-digit', minute: '2-digit',
