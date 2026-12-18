@@ -17,7 +17,9 @@ export default function TransferInvoiceDialog({ invoiceId, onClose, onSuccess }:
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const pending = useRef(false);
+  const dialog = useRef<HTMLElement>(null);
 
+  useEffect(() => { dialog.current?.focus(); }, []);
   useEffect(() => {
     const controller = new AbortController();
     fetch(`/api/sales/${invoiceId}/transfer`, { signal: controller.signal })
@@ -60,7 +62,9 @@ export default function TransferInvoiceDialog({ invoiceId, onClose, onSuccess }:
   return (
     <div className="fixed inset-0 z-[110] flex items-center justify-center p-4" dir="rtl">
       <button type="button" aria-label="إلغاء النقل" className="absolute inset-0 bg-black/70" onClick={() => { if (!pending.current) onClose(); }} />
-      <section role="dialog" aria-modal="true" aria-label="نقل الفاتورة" className="relative w-full max-w-md space-y-4 rounded-2xl border border-border bg-surface p-5 shadow-xl">
+      <section ref={dialog} tabIndex={-1} data-invoice-transfer-dialog role="dialog" aria-modal="true" aria-label="نقل الفاتورة"
+        onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); if (!pending.current) onClose(); } }}
+        className="relative max-h-[85dvh] overflow-y-auto w-full max-w-md space-y-4 rounded-2xl border border-border bg-surface p-5 shadow-xl">
         <h3 className="flex items-center gap-2 text-lg font-bold"><ArrowLeftRight className="h-5 w-5 text-primary" /> نقل الفاتورة #{invoiceId}</h3>
         <p className="text-sm text-muted-foreground">انقل الفاتورة إلى فرع آخر مع الاحتفاظ برقمها وقيمتها وخدماتها.</p>
         {loading ? <p className="text-sm">جاري تحميل الفروع...</p> : (

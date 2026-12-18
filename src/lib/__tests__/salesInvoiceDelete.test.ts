@@ -112,6 +112,12 @@ vi.mock('@/lib/permissions-server', () => ({
   getUserAccess: vi.fn().mockResolvedValue({ canAccess: true, roles: ['super_admin'] }),
 }));
 
+// This legacy-route suite intentionally spies on invoiceActions. The extracted path
+// is covered by POS application tests; do not depend on rollout defaults.
+vi.mock('@/apps/pos/public', async original => ({
+  ...(await original<object>()), isPosPortEnabled: () => false,
+}));
+
 // ── Mock invoice domain actions ───────────────────────────────────────────
 vi.mock('@/lib/actions/invoiceActions', () => ({
   getInvoiceSnapshot: vi.fn().mockImplementation(async () => {
