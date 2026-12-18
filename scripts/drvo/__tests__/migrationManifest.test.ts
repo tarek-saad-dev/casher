@@ -18,7 +18,7 @@ describe('DRVO migration manifest', () => {
   it('has valid ordering, unique ids/keys, and resolvable dependencies', () => {
     expect(() => assertDrvoMigrationManifestValid()).not.toThrow();
     expect(DRVO_MIGRATIONS.map((m) => m.migrationId)).toEqual([
-      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 25, 26, 27, 28, 29,
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 25, 26, 27, 28, 29, 39,
     ]);
     expect(DRVO_MIGRATIONS.map((m) => m.migrationKey)).toContain('tenant-brand-profile');
     expect(DRVO_MIGRATIONS.map((m) => m.migrationKey)).toContain('employee-late-deduction');
@@ -41,6 +41,13 @@ describe('DRVO migration manifest', () => {
     expect(DRVO_MIGRATIONS.map((m) => m.migrationKey)).toContain('booking-hold-key');
     expect(DRVO_MIGRATIONS.map((m) => m.migrationKey)).toContain('ins-cash-move-sales-guard');
     expect(DRVO_MIGRATIONS.map((m) => m.migrationKey)).not.toContain('pos-prerequisites');
+    // 039 ships alone; 030–038 stay reserved for the release-held tracks (#574).
+    const attribution = DRVO_MIGRATIONS.find((m) => m.migrationKey === 'booking-marketing-attribution')!;
+    expect(attribution).toMatchObject({ migrationId: 39, dependencies: ['booking-prerequisites'] });
+    expect(attribution.control).toMatchObject({ kind: 'schema', risk: 'MEDIUM', requiresBackup: true });
+    for (const key of ['referral-discounts', 'pos-sale-idempotency', 'partners-financial-overrides', 'referral-credit-restoration']) {
+      expect(DRVO_MIGRATIONS.map((m) => m.migrationKey)).not.toContain(key);
+    }
   });
 
   it('enforces extracted rollout contracts and aligns module migration keys', () => {
