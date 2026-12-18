@@ -24,7 +24,7 @@ describe.runIf(process.env.INVOICE_TRANSFER_STAGING === '1')('invoice branch tra
   afterAll(async () => { await pool?.close(); });
 
   it.each([false,true])('creates isolated rollback-only fixture and transfers sale (treasury=%s)', async treasury => {
-    const { transferInvoiceBranch } = await import('@/lib/sales/transferInvoiceBranch');
+    const { transferInvoiceBranch, INVOICE_TRANSFER_DESTINATIONS_SQL } = await import('@/lib/sales/transferInvoiceBranch');
     const { postSaleCashMove, defaultSaleIdempotencyKey } = await import('@/apps/treasury/public');
     const { allocateInvID } = await import('@/lib/db');
     const tx = new sql.Transaction(pool);
@@ -55,16 +55,17 @@ describe.runIf(process.env.INVOICE_TRANSFER_STAGING === '1')('invoice branch tra
       const ctx = context.recordset[0];
       if (!ctx?.targetUser || !ctx.shiftDefinition || !ctx.method || !ctx.client)
         throw new Error('Staging lacks two active authorized branches and fixture reference data');
-      const fixtureDay = '2099-12-18'; // dedicated isolated business date, never committed
+      const fixtureDay = '2099-12-18';
+      const otherDay = '2099-12-19'; // dedicated isolated business date, never committed
       const inputs = () => new sql.Request(tx).input('source',sql.Int,ctx.sourceBranchId)
         .input('target',sql.Int,ctx.targetBranchId).input('actor',sql.Int,ctx.userId)
-        .input('targetUser',sql.Int,ctx.targetUser).input('day',sql.Date,fixtureDay)
+        .input('targetUser',sql.Int,ctx.targetUser).input('day',sql.Date,fixtureDay).input('otherDay',sql.Date,otherDay)
         .input('definition',sql.Int,ctx.shiftDefinition);
       const days = await inputs().query(`
         UPDATE dbo.TblShiftMove SET Status=0 WHERE Status=1 AND (BranchID IN (@source,@target) OR UserID IN (@actor,@targetUser));
         UPDATE dbo.TblNewDay SET Status=0 WHERE Status=1 AND BranchID IN (@source,@target);
         INSERT INTO dbo.TblNewDay(BranchID,NewDay,Status) OUTPUT INSERTED.ID,INSERTED.BranchID
-          VALUES(@source,@day,1),(@target,@day,1);
+          VALUES(@source,@day,1),(@target,@otherDay,1);
       `);
       const sourceDay = days.recordset.find(r => r.BranchID===ctx.sourceBranchId)?.ID;
       const targetDay = days.recordset.find(r => r.BranchID===ctx.targetBranchId)?.ID;
@@ -72,7 +73,7 @@ describe.runIf(process.env.INVOICE_TRANSFER_STAGING === '1')('invoice branch tra
         INSERT INTO dbo.TblShiftMove(BranchID,BusinessDayID,NewDay,UserID,ShiftID,StartDate,StartTime,Status)
         OUTPUT INSERTED.ID,INSERTED.BranchID
         VALUES(@source,@sourceDay,@day,@actor,@definition,@day,N'12:00 PM',1),
-          (@target,@targetDay,@day,@targetUser,@definition,@day,N'12:00 PM',1);
+          (@target,@targetDay,@otherDay,@targetUser,@definition,@otherDay,N'12:00 PM',1);
       `);
       const sourceShift = shifts.recordset.find(r => r.BranchID===ctx.sourceBranchId)?.ID;
       const targetShift = shifts.recordset.find(r => r.BranchID===ctx.targetBranchId)?.ID;
@@ -95,22 +96,37 @@ describe.runIf(process.env.INVOICE_TRANSFER_STAGING === '1')('invoice branch tra
         INSERT INTO dbo.TblinvServPayment(invID,invType,PayDate,PayTime,PayValue,Notes,PaymentMethodID,ShiftMoveID)
         VALUES(@invoice,N'مبيعات',@day,N'12:00',100,N'STAGING ONLY',@payment,@sourceShift);
       `);
+      const discover = () => new sql.Request(tx).input('invoice',sql.Int,invoiceId).input('source',sql.Int,ctx.sourceBranchId)
+        .input('user',sql.Int,ctx.userId).input('tenant',sql.UniqueIdentifier,ctx.tenantId).query(INVOICE_TRANSFER_DESTINATIONS_SQL);
+      // Owner-authorized transfer-only path: receiving branch operate grant absent.
+      await inputs().query('UPDATE dbo.TblUserBranchAccess SET CanOperate=0 WHERE UserID=@actor AND BranchID=@target');
+      const available = await discover();
+      expect(available.recordsets[0][0]).toMatchObject({SourceDay:fixtureDay,SourceBlock:null});
+      expect(available.recordsets[1].find(r => r.BranchID===ctx.targetBranchId)).toMatchObject({
+        ShiftID:targetShift,BusinessDate:otherDay,UnavailableReason:null,
+      });
+      await inputs().input('targetShift',sql.Int,targetShift).query('UPDATE dbo.TblShiftMove SET Status=0 WHERE ID=@targetShift');
+      expect((await discover()).recordsets[1].find(r => r.BranchID===ctx.targetBranchId)).toMatchObject({
+        ShiftID:null,UnavailableReason:'لا توجد وردية مفتوحة',
+      });
+      await inputs().input('targetShift',sql.Int,targetShift).query('UPDATE dbo.TblShiftMove SET Status=1 WHERE ID=@targetShift');
       const result = await transferInvoiceBranch(tx,{ invoiceId, sourceBranchId:ctx.sourceBranchId,targetBranchId:ctx.targetBranchId,
-        targetShiftId:targetShift,userId:ctx.userId,tenantId:ctx.tenantId,actor });
+        targetShiftId:targetShift,targetBusinessDate:otherDay,userId:ctx.userId,tenantId:ctx.tenantId,actor });
       expect(result).toMatchObject({ BranchID:ctx.targetBranchId,BusinessDayID:targetDay,ShiftMoveID:targetShift });
       const checks = await req().query(`
-        SELECT BranchID,GrandTotal,ClientID FROM dbo.TblinvServHead WHERE invID=@invoice AND invType=N'مبيعات';
-        SELECT PayValue,ShiftMoveID FROM dbo.TblinvServPayment WHERE invID=@invoice AND invType=N'مبيعات';
-        SELECT c.BranchID,SUM(CASE WHEN c.inOut=N'in' THEN c.GrandTolal ELSE -c.GrandTolal END) AS net
+        SELECT BranchID,GrandTotal,ClientID,CONVERT(char(10),invDate,23) AS InvoiceDate FROM dbo.TblinvServHead WHERE invID=@invoice AND invType=N'مبيعات';
+        SELECT PayValue,ShiftMoveID,CONVERT(char(10),PayDate,23) AS PaymentDate FROM dbo.TblinvServPayment WHERE invID=@invoice AND invType=N'مبيعات';
+        SELECT c.BranchID,CONVERT(char(10),c.invDate,23) AS CashDate,SUM(CASE WHEN c.inOut=N'in' THEN c.GrandTolal ELSE -c.GrandTolal END) AS net
         FROM dbo.TblCashMove c WHERE (c.invID=@invoice AND c.invType=N'مبيعات')
           OR c.ReversalOfCashMoveId IN (SELECT ID FROM dbo.TblCashMove WHERE invID=@invoice AND invType=N'مبيعات')
-        GROUP BY c.BranchID;
+        GROUP BY c.BranchID,CONVERT(char(10),c.invDate,23);
       `);
-      expect(checks.recordsets[0][0]).toMatchObject({ BranchID:ctx.targetBranchId,GrandTotal:100,ClientID:ctx.client });
-      expect(checks.recordsets[1][0]).toMatchObject({ PayValue:100,ShiftMoveID:targetShift });
+      expect(checks.recordsets[0][0]).toMatchObject({ BranchID:ctx.targetBranchId,GrandTotal:100,ClientID:ctx.client,InvoiceDate:otherDay });
+      expect(checks.recordsets[1][0]).toMatchObject({ PayValue:100,ShiftMoveID:targetShift,PaymentDate:otherDay });
       const cash = new Map<number,number>(checks.recordsets[2].map(r => [r.BranchID,Number(r.net)]));
       expect(cash.get(ctx.sourceBranchId) ?? 0).toBeCloseTo(0,2);
       expect(cash.get(ctx.targetBranchId)).toBeCloseTo(100,2);
+      expect(checks.recordsets[2].find(r => r.BranchID===ctx.targetBranchId)).toMatchObject({CashDate:otherDay});
     } finally {
       await tx.rollback();
     }

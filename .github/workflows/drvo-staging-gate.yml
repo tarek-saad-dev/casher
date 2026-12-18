@@ -215,7 +215,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   invoice-branch-transfer:
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/601-invoice-branch-transfer'
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'feature/601-invoice-branch-transfer' || github.event.pull_request.head.ref == 'feature/603-transfer-destination-fix')
     runs-on: ubuntu-latest
     environment: drvo-staging
     timeout-minutes: 12

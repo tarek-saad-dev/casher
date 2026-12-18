@@ -29,7 +29,41 @@ export async function readTransferOwnership(tx: Transaction, invoiceId: number, 
   return result.recordset[0];
 }
 
-/** Validate both branch grants and the tenant location inside the audited transaction. */
+/** Use each branch's own open day, not the source branch's calendar date.
+ * Include unavailable destinations so the UI can explain the actual blocker.
+ * The POST rechecks every permission and operational lock in its transaction.
+ */
+export const INVOICE_TRANSFER_DESTINATIONS_SQL = `
+  SELECT h.invID, CONVERT(char(10),d.NewDay,23) AS SourceDay,
+    CASE WHEN d.ID IS NULL OR d.Status<>1 THEN N'يوم عمل الفاتورة غير مفتوح'
+      WHEN CAST(d.NewDay AS date)<>CAST(h.invDate AS date) THEN N'تاريخ الفاتورة لا يطابق يوم العمل الأصلي'
+      WHEN h.ShiftMoveID IS NOT NULL AND (s.ID IS NULL OR s.Status<>1) THEN N'وردية الفاتورة غير مفتوحة'
+      ELSE NULL END AS SourceBlock
+  FROM dbo.TblinvServHead h
+  JOIN dbo.TblBranch b ON b.BranchID=h.BranchID AND b.IsActive=1
+  JOIN dbo.Location l ON l.LegacyBranchId=h.BranchID AND l.TenantId=@tenant AND l.Status=N'active'
+  LEFT JOIN dbo.TblNewDay d ON d.ID=h.BusinessDayID AND d.BranchID=h.BranchID
+  LEFT JOIN dbo.TblShiftMove s ON s.ID=h.ShiftMoveID AND s.BranchID=h.BranchID AND s.BusinessDayID=h.BusinessDayID
+  WHERE h.invID=@invoice AND h.invType=N'مبيعات' AND h.BranchID=@source
+    AND EXISTS (SELECT 1 FROM dbo.TblUserBranchAccess a WHERE a.BranchID=h.BranchID AND a.UserID=@user
+      AND a.IsActive=1 AND a.CanOperate=1 AND a.ValidFrom<=SYSUTCDATETIME()
+      AND (a.ValidTo IS NULL OR a.ValidTo>SYSUTCDATETIME()));
+  SELECT b.BranchID,b.BranchName,s.ID AS ShiftID,u.UserName,CONVERT(char(10),dst.NewDay,23) AS BusinessDate,
+    CASE WHEN dst.ID IS NULL THEN N'يوم العمل غير مفتوح'
+      WHEN s.ID IS NULL THEN N'لا توجد وردية مفتوحة'
+      ELSE NULL END AS UnavailableReason
+  FROM dbo.TblBranch b
+  JOIN dbo.Location l ON l.LegacyBranchId=b.BranchID AND l.TenantId=@tenant AND l.Status=N'active'
+  OUTER APPLY (SELECT TOP (1) d.ID,d.NewDay FROM dbo.TblNewDay d
+    WHERE d.BranchID=b.BranchID AND d.Status=1 ORDER BY d.ID DESC) dst
+  LEFT JOIN dbo.TblShiftMove s ON s.BranchID=b.BranchID AND s.BusinessDayID=dst.ID AND s.Status=1
+  LEFT JOIN dbo.TblUser u ON u.UserID=s.UserID
+  WHERE b.BranchID<>@source AND b.IsActive=1
+  ORDER BY b.BranchName,s.ID;
+`;
+
+/** Transfer-only authorization: source operate grant + two active tenant locations.
+ * This does not grant access to other destination operations. */
 export async function assertTransferAccess(tx: Transaction, args: {
   userId: number; tenantId: string; sourceBranchId: number; targetBranchId: number;
 }) {
@@ -38,19 +72,20 @@ export async function assertTransferAccess(tx: Transaction, args: {
     .input('user', sql.Int, args.userId).input('tenant', sql.UniqueIdentifier, args.tenantId)
     .input('source', sql.Int, args.sourceBranchId).input('target', sql.Int, args.targetBranchId)
     .query(`
-      SELECT COUNT(DISTINCT a.BranchID) AS grants
-      FROM dbo.TblUserBranchAccess a
-      JOIN dbo.TblBranch b ON b.BranchID=a.BranchID
-      JOIN dbo.Location l ON l.LegacyBranchId=a.BranchID AND l.TenantId=@tenant AND l.Status=N'active'
-      WHERE a.UserID=@user AND a.BranchID IN (@source,@target)
-        AND a.CanOperate=1 AND a.IsActive=1 AND b.IsActive=1
-        AND a.ValidFrom<=SYSUTCDATETIME() AND (a.ValidTo IS NULL OR a.ValidTo>SYSUTCDATETIME())
+      SELECT COUNT(DISTINCT b.BranchID) AS branches,
+        (SELECT COUNT(*) FROM dbo.TblUserBranchAccess a
+         WHERE a.UserID=@user AND a.BranchID=@source AND a.CanOperate=1 AND a.IsActive=1
+           AND a.ValidFrom<=SYSUTCDATETIME() AND (a.ValidTo IS NULL OR a.ValidTo>SYSUTCDATETIME())) AS sourceGrants
+      FROM dbo.TblBranch b
+      JOIN dbo.Location l ON l.LegacyBranchId=b.BranchID AND l.TenantId=@tenant AND l.Status=N'active'
+      WHERE b.BranchID IN (@source,@target) AND b.IsActive=1
     `);
-  if (Number(result.recordset[0]?.grants) !== 2) throw new InvoiceTransferError('لا توجد صلاحية تشغيل للفرعين', 403);
+  if (Number(result.recordset[0]?.branches) !== 2 || !(Number(result.recordset[0]?.sourceGrants) >= 1))
+    throw new InvoiceTransferError('لا توجد صلاحية على الفاتورة أو الفرع المستقبِل خارج المنشأة', 403);
 }
 
 export async function transferInvoiceBranch(tx: Transaction, args: {
-  invoiceId: number; sourceBranchId: number; targetBranchId: number; targetShiftId: number; userId: number; tenantId: string; actor: ActorContext;
+  invoiceId: number; sourceBranchId: number; targetBranchId: number; targetShiftId: number; targetBusinessDate?: string; userId: number; tenantId: string; actor: ActorContext;
 }) {
   await assertTransferAccess(tx, args);
   const old = await readTransferOwnership(tx, args.invoiceId, args.sourceBranchId);
@@ -64,9 +99,15 @@ export async function transferInvoiceBranch(tx: Transaction, args: {
     { branchId: args.sourceBranchId, businessDayId: old.BusinessDayID },
     { branchId: args.targetBranchId, businessDayId: targetDayId },
   ].sort((a,b) => a.businessDayId-b.businessDayId);
-  const first = await lockOpenBusinessDay(tx, dayPairs[0]);
-  const second = await lockOpenBusinessDay(tx, dayPairs[1]);
-  if (first.newDay !== second.newDay) throw new InvoiceTransferError('يجب أن يكون يوم العمل نفسه مفتوحاً في الفرعين');
+  const dates = new Map<number,string>();
+  for (const pair of dayPairs) dates.set(pair.branchId,(await lockOpenBusinessDay(tx, pair)).newDay);
+  const sourceDate = dates.get(args.sourceBranchId)!;
+  const targetDate = dates.get(args.targetBranchId)!;
+  const invoiceDate = old.invDate instanceof Date ? old.invDate.toISOString().slice(0,10) : String(old.invDate).slice(0,10);
+  if (invoiceDate !== sourceDate) throw new InvoiceTransferError('تاريخ الفاتورة لا يطابق يوم العمل الأصلي');
+  // Daily reports use invDate. Rebook to the receiving open day, never to a closed historical date.
+  if ((sourceDate !== targetDate || args.targetBusinessDate != null) && args.targetBusinessDate !== targetDate)
+    throw new InvoiceTransferError('تغير يوم العمل المستقبِل؛ افتح نافذة النقل مجدداً وأكد التاريخ');
   if (old.ShiftMoveID != null) await lockShiftSessionForWrite(tx, {
     shiftSessionId: old.ShiftMoveID, branchId: args.sourceBranchId, businessDayId: old.BusinessDayID,
   });
@@ -79,7 +120,8 @@ export async function transferInvoiceBranch(tx: Transaction, args: {
     .input('invoice', sql.Int, args.invoiceId)
     .input('source', sql.Int, args.sourceBranchId).input('target', sql.Int, args.targetBranchId)
     .input('oldDay', sql.Int, old.BusinessDayID).input('newDay', sql.Int, targetDayId)
-    .input('oldShift', sql.Int, old.ShiftMoveID).input('newShift', sql.Int, args.targetShiftId);
+    .input('oldShift', sql.Int, old.ShiftMoveID).input('newShift', sql.Int, args.targetShiftId)
+    .input('sourceDate', sql.Date, sourceDate).input('targetDate', sql.Date, targetDate);
 
   // Branch-linked stock, bookings, split settlements or returns require their own reconciliation.
   // Refuse rather than silently detach those records. Optional legacy tables are checked via static dynamic SQL.
@@ -100,10 +142,9 @@ export async function transferInvoiceBranch(tx: Transaction, args: {
       EXEC sp_executesql N'IF EXISTS(SELECT 1 FROM dbo.TblEmpLedgerEntry e JOIN dbo.TblCashMove c ON c.ID=e.CashMoveID
         WHERE c.invID=@id AND c.invType=N''مبيعات'') SET @b=1',N'@id int,@b bit OUTPUT',@invoice,@blocked OUTPUT;
     IF OBJECT_ID(N'dbo.TblEmpBranchWorkDayClose',N'U') IS NOT NULL
-      EXEC sp_executesql N'IF EXISTS(SELECT 1 FROM dbo.TblEmpBranchWorkDayClose p JOIN dbo.TblinvServHead h
-        ON h.invID=@id AND h.invType=N''مبيعات'' AND p.WorkDate=CAST(h.invDate AS date)
-        WHERE p.BranchID IN (@src,@dst) AND p.State=N''CLOSED'') SET @b=1',
-        N'@id int,@src int,@dst int,@b bit OUTPUT',@invoice,@source,@target,@blocked OUTPUT;
+      EXEC sp_executesql N'IF EXISTS(SELECT 1 FROM dbo.TblEmpBranchWorkDayClose p
+        WHERE ((p.BranchID=@src AND p.WorkDate=@sd) OR (p.BranchID=@dst AND p.WorkDate=@td)) AND p.State=N''CLOSED'') SET @b=1',
+        N'@src int,@dst int,@sd date,@td date,@b bit OUTPUT',@source,@target,@sourceDate,@targetDate,@blocked OUTPUT;
     IF EXISTS(SELECT 1 FROM dbo.TblinvServHead WHERE invID=@invoice AND invType<>N'مبيعات' AND invType LIKE N'%مبيعات%') SET @blocked=1;
     IF OBJECT_ID(N'dbo.TblInventoryMovement',N'U') IS NOT NULL
       EXEC sp_executesql N'IF EXISTS(SELECT 1 FROM dbo.TblInventoryMovement WHERE ReferenceType=N''SALE_INVOICE'' AND ReferenceID=N''مبيعات:''+CONVERT(nvarchar(20),@id)) SET @b=1',
@@ -124,7 +165,7 @@ export async function transferInvoiceBranch(tx: Transaction, args: {
   `);
   for (const { EmpID } of employees.recordset) {
     if (!await isEmployeeEligibleForBranchBookings({
-      empId: EmpID, branchId: args.targetBranchId, operationalDate: old.invDate instanceof Date ? old.invDate.toISOString().slice(0,10) : String(old.invDate).slice(0,10),
+      empId: EmpID, branchId: args.targetBranchId, operationalDate: targetDate,
       requireCanReceiveBookings: false, transaction: tx,
     })) throw new InvoiceTransferError('أحد موظفي الفاتورة غير معين في الفرع المستقبِل');
   }
@@ -133,10 +174,10 @@ export async function transferInvoiceBranch(tx: Transaction, args: {
     SELECT (
       SELECT COUNT(*) FROM dbo.TblCashMove WHERE invID=@invoice AND invType=N'مبيعات'
         AND (BranchID IS NULL OR BranchID<>@source OR BusinessDayID IS NULL OR BusinessDayID<>@oldDay
-          OR ISNULL(ShiftMoveID,-1)<>ISNULL(@oldShift,-1))
+          OR ISNULL(ShiftMoveID,-1)<>ISNULL(@oldShift,-1) OR invDate IS NULL OR CAST(invDate AS date)<>@sourceDate)
     ) + (
       SELECT COUNT(*) FROM dbo.TblinvServPayment WHERE invID=@invoice AND invType=N'مبيعات'
-        AND ISNULL(ShiftMoveID,-1)<>ISNULL(@oldShift,-1)
+        AND (ISNULL(ShiftMoveID,-1)<>ISNULL(@oldShift,-1) OR PayDate IS NULL OR CAST(PayDate AS date)<>@sourceDate)
     ) AS mismatch
   `);
   if (consistency.recordset[0]?.mismatch !== 0) throw new InvoiceTransferError('ملكية حركات الفاتورة غير متطابقة');
@@ -164,15 +205,15 @@ export async function transferInvoiceBranch(tx: Transaction, args: {
   )) throw new InvoiceTransferError('حركة الخزينة لا تدعم النقل الآمن');
 
   const result = await request().query(`
-    UPDATE dbo.TblinvServHead SET BranchID=@target,BusinessDayID=@newDay,ShiftMoveID=@newShift
+    UPDATE dbo.TblinvServHead SET BranchID=@target,BusinessDayID=@newDay,ShiftMoveID=@newShift,invDate=@targetDate
       WHERE invID=@invoice AND invType=N'مبيعات' AND BranchID=@source AND BusinessDayID=@oldDay;
     IF @@ROWCOUNT<>1 THROW 50001,N'Invoice ownership changed',1;
-    UPDATE dbo.TblinvServPayment SET ShiftMoveID=@newShift WHERE invID=@invoice AND invType=N'مبيعات';
+    UPDATE dbo.TblinvServPayment SET ShiftMoveID=@newShift,PayDate=@targetDate WHERE invID=@invoice AND invType=N'مبيعات';
   `);
   if (treasury) {
     const newCash = await replaceSaleCashMove(tx, args.actor, {
       tenantId: args.tenantId, saleInvId: args.invoiceId, invType: 'مبيعات',
-      invDate: treasury.invDate, invTime: treasury.invTime, clientId: treasury.ClientID,
+      invDate: targetDate, invTime: treasury.invTime, clientId: treasury.ClientID,
       amount: Number(treasury.GrandTolal), inOut: 'in', notes: treasury.Notes ?? '',
       shiftMoveId: args.targetShiftId, paymentMethodId: treasury.PaymentMethodID,
       branchId: args.targetBranchId, businessDayId: targetDayId,
@@ -181,10 +222,10 @@ export async function transferInvoiceBranch(tx: Transaction, args: {
     if (!positiveSqlId(newCash) || newCash === treasury.ID) throw new InvoiceTransferError('تعذر ترحيل حركة الخزينة');
   } else {
     await transferLegacySaleCashMove(tx,{ invoiceId: args.invoiceId, sourceBranchId: args.sourceBranchId,
-      sourceDayId: old.BusinessDayID, targetBranchId: args.targetBranchId, targetDayId, targetShiftId: args.targetShiftId });
+      sourceDayId: old.BusinessDayID, targetBranchId: args.targetBranchId, targetDayId, targetShiftId: args.targetShiftId, targetDate });
   }
   const current = await readTransferOwnership(tx, args.invoiceId, args.targetBranchId);
-  if (current.BusinessDayID !== targetDayId || current.ShiftMoveID !== args.targetShiftId)
+  if (current.BusinessDayID !== targetDayId || current.ShiftMoveID !== args.targetShiftId || (current.invDate instanceof Date ? current.invDate.toISOString().slice(0,10) : String(current.invDate).slice(0,10)) !== targetDate)
     throw new InvoiceTransferError('تعذر التحقق من ملكية الفاتورة بعد النقل');
   return { ...current, details: employees.recordset, updatedRows: result.rowsAffected };
 }
