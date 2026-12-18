@@ -11,6 +11,7 @@ import {
   CreditCard,
   Scissors,
   MoreVertical,
+  ArrowLeftRight,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -37,6 +38,7 @@ interface RecentInvoiceCardProps {
   sale: RecentInvoiceItem;
   onEditSale?: (saleId: number) => void;
   onDeleteSale?: (saleId: number, invNo: number) => void;
+  onTransferSale?: (saleId: number) => void;
   muted?: boolean;
 }
 
@@ -48,6 +50,7 @@ export default function RecentInvoiceCard({
   sale,
   onEditSale,
   onDeleteSale,
+  onTransferSale,
   muted = false,
 }: RecentInvoiceCardProps) {
   const [expanded, setExpanded] = useState(false);
@@ -116,6 +119,10 @@ export default function RecentInvoiceCard({
                 <Edit2 className="ml-2 h-4 w-4" />
                 تعديل
               </DropdownMenuItem>
+              {onTransferSale && <DropdownMenuItem onClick={() => onTransferSale(sale.InvID)} className="text-foreground hover:bg-accent">
+                <ArrowLeftRight className="ml-2 h-4 w-4" />
+                نقل إلى فرع آخر
+              </DropdownMenuItem>}
               <DropdownMenuItem
                 onClick={() => onDeleteSale?.(sale.InvID, sale.InvNo)}
                 className="text-destructive hover:bg-destructive/10"

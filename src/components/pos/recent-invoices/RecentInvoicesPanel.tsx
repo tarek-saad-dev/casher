@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import DeleteInvoiceDialog, { type DeleteInvoiceTarget } from '@/components/sales/DeleteInvoiceDialog';
+import TransferInvoiceDialog from './TransferInvoiceDialog';
 import RecentInvoiceCard from '@/components/pos/recent-invoices/RecentInvoiceCard';
 import { useRecentInvoices } from '@/hooks/useRecentInvoices';
 import { useSession } from '@/hooks/useSession';
@@ -66,6 +67,8 @@ export default function RecentInvoicesPanel({
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethodOption[]>([]);
   const [employees, setEmployees] = useState<Barber[]>([]);
   const [deleteTarget, setDeleteTarget] = useState<DeleteInvoiceTarget | null>(null);
+  const [transferNotice, setTransferNotice] = useState('');
+  const [transferTarget, setTransferTarget] = useState<number | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const { user } = useSession();
 
@@ -234,6 +237,7 @@ export default function RecentInvoicesPanel({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="shrink-0 space-y-3 border-b border-border pb-3">
+        {transferNotice && <p role="status" className="text-sm text-primary">{transferNotice}</p>}
         <div className="relative">
           <Search className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <input
@@ -494,6 +498,7 @@ export default function RecentInvoicesPanel({
                 key={sale.InvID}
                 sale={sale}
                 onEditSale={onEditSale}
+                onTransferSale={id => { setTransferNotice(''); setTransferTarget(id); }}
                 onDeleteSale={(saleId, invNo) => setDeleteTarget({ invId: saleId, invNo })}
               />
             ))}
@@ -519,6 +524,18 @@ export default function RecentInvoicesPanel({
         )}
       </div>
 
+      {transferTarget !== null && <TransferInvoiceDialog
+        key={transferTarget}
+        invoiceId={transferTarget}
+        onClose={() => setTransferTarget(null)}
+        onSuccess={() => {
+          setTransferNotice(`تم نقل الفاتورة #${transferTarget} بنجاح`);
+          setTransferTarget(null);
+          invalidateRecentInvoicesCache();
+          void refetch();
+          onRefresh?.();
+        }}
+      />}
       <DeleteInvoiceDialog
         target={deleteTarget}
         onClose={() => setDeleteTarget(null)}

@@ -11,6 +11,7 @@
 import 'server-only';
 import { NextResponse } from 'next/server';
 import { getPool, sql } from '@/lib/db';
+import type { Transaction } from 'mssql';
 import { BOOKING_SLOT_BARBER_JOBS_SQL_LIST } from '@/lib/availabilityEngine';
 import { PUBLIC_CORS_HEADERS } from '@/lib/publicBookingHelpers';
 import { getBranchByCode, listActiveBranches } from './repository';
@@ -231,9 +232,10 @@ export async function isEmployeeEligibleForBranchBookings(args: {
   requireCanReceiveBookings?: boolean;
   /** Walk-in / ops: also accept active temporary transfer-in for the day. */
   includeTemporaryTransfer?: boolean;
+  transaction?: Transaction;
 }): Promise<boolean> {
   const requireBookings = args.requireCanReceiveBookings !== false;
-  const db = await getPool();
+  const db = args.transaction ?? await getPool();
   const result = await db
     .request()
     .input('empId', sql.Int, args.empId)

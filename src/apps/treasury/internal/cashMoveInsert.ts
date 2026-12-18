@@ -34,7 +34,7 @@ export async function insertCashMoveRow(
   if (!invDate) {
     const dayRes = await new sql.Request(tx)
       .input('businessDayId', sql.Int, command.businessDayId)
-      .query(`SELECT TOP 1 NewDay FROM dbo.TblNewDay WHERE ID = @businessDayId`);
+      .query(`SELECT TOP 1 CONVERT(char(10),NewDay,23) AS NewDay FROM dbo.TblNewDay WHERE ID = @businessDayId`);
     invDate = dayRes.recordset[0]?.NewDay
       ? String(dayRes.recordset[0].NewDay).slice(0, 10)
       : new Date().toISOString().slice(0, 10);

@@ -67,7 +67,10 @@ vi.mock('@/lib/db', () => ({
     Request: class FakeReq {
       constructor(private _tx?: unknown) {}
       input(_name: string, _type: unknown, _val: unknown) { return this; }
-      async query() {
+      async query(text?: string) {
+        if (text?.includes('SELECT BranchID, BusinessDayID, ShiftMoveID') && fakeInvoiceExists) {
+          return { recordset: [{ BranchID: 1, BusinessDayID: 1, ShiftMoveID: 9 }], rowsAffected: [1] };
+        }
         if (!fakeInvoiceExists) return { recordset: [], rowsAffected: [0] };
         return {
           recordset: [{ AuditID: fakeAuditId }],
@@ -107,6 +110,12 @@ vi.mock('@/lib/session', () => ({
 // ── Mock @/lib/permissions-server ─────────────────────────────────────────
 vi.mock('@/lib/permissions-server', () => ({
   getUserAccess: vi.fn().mockResolvedValue({ canAccess: true, roles: ['super_admin'] }),
+}));
+
+// This legacy-route suite intentionally spies on invoiceActions. The extracted path
+// is covered by POS application tests; do not depend on rollout defaults.
+vi.mock('@/apps/pos/public', async original => ({
+  ...(await original<object>()), isPosPortEnabled: () => false,
 }));
 
 // ── Mock invoice domain actions ───────────────────────────────────────────
