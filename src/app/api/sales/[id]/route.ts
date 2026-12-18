@@ -1,3 +1,4 @@
+import { assertInvoiceOwnershipUnchanged } from '@/lib/sales/transferInvoiceBranch';
 import { guardDecemberInvoiceMutation } from '@/lib/campaigns/december-exam/stagingInvoiceReferral';
 import { NextRequest, NextResponse } from "next/server";
 import { getPool, sql } from "@/lib/db";
@@ -207,6 +208,7 @@ export async function PUT(
       endpointPath: `/api/sales/${invID}`,
       reason: body.reason || body.notes || null,
       loadOldData: async (transaction) => {
+        await assertInvoiceOwnershipUnchanged(transaction, invID, ownership);
         const snapshot = isPosPortEnabled()
           ? await getSaleSnapshot(transaction, invID)
           : await getInvoiceSnapshot(transaction, invID);
@@ -353,6 +355,7 @@ export async function DELETE(
       endpointPath: `/api/sales/${invID}`,
       reason,
       loadOldData: async (transaction) => {
+        await assertInvoiceOwnershipUnchanged(transaction, invID, loaded.ownership);
         const snapshot = isPosPortEnabled()
           ? await getSaleSnapshot(transaction, invID)
           : await getInvoiceSnapshot(transaction, invID);

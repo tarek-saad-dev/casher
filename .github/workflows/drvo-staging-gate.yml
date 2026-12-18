@@ -213,3 +213,49 @@ jobs:
             echo "- Cleanup: PASS"
             echo "- Final verify: PASS"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  invoice-branch-transfer:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/601-invoice-branch-transfer'
+    runs-on: ubuntu-latest
+    environment: drvo-staging
+    timeout-minutes: 12
+    env:
+      DRVO_STAGING_SSH_HOST: ${{ secrets.DRVO_STAGING_SSH_HOST || secrets.STAGING_HOST || secrets.VPS_HOST }}
+      DRVO_STAGING_SSH_KEY: ${{ secrets.DRVO_STAGING_SSH_KEY }}
+      DRVO_STAGING_DB_PASSWORD: ${{ secrets.DRVO_STAGING_DB_PASSWORD }}
+      INVOICE_TRANSFER_STAGING: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Open dedicated staging tunnel
+        run: |
+          set -euo pipefail
+          test -n "$DRVO_STAGING_SSH_HOST"
+          test -n "$DRVO_STAGING_SSH_KEY"
+          test -n "$DRVO_STAGING_DB_PASSWORD"
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$DRVO_STAGING_SSH_KEY" > ~/.ssh/drvo_invoice_transfer
+          chmod 600 ~/.ssh/drvo_invoice_transfer
+          ssh-keyscan -H "$DRVO_STAGING_SSH_HOST" >> ~/.ssh/known_hosts
+          ssh -i ~/.ssh/drvo_invoice_transfer -o BatchMode=yes -o ExitOnForwardFailure=yes -L 14330:127.0.0.1:1433 "drvo-tunnel@$DRVO_STAGING_SSH_HOST" -N &
+          echo $! > /tmp/drvo-invoice-transfer-tunnel.pid
+          for i in {1..30}; do
+            if nc -z 127.0.0.1 14330; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: Verify exact staging SQL mutation and rollback
+        run: npx vitest run src/apps/pos/__tests__/invoiceBranchTransferStaging.test.ts
+      - name: Clean up tunnel and key
+        if: always()
+        run: |
+          if test -f /tmp/drvo-invoice-transfer-tunnel.pid; then kill "$(cat /tmp/drvo-invoice-transfer-tunnel.pid)" || true; rm -f /tmp/drvo-invoice-transfer-tunnel.pid; fi
+          rm -f ~/.ssh/drvo_invoice_transfer

@@ -67,7 +67,10 @@ vi.mock('@/lib/db', () => ({
     Request: class FakeReq {
       constructor(private _tx?: unknown) {}
       input(_name: string, _type: unknown, _val: unknown) { return this; }
-      async query() {
+      async query(text?: string) {
+        if (text?.includes('SELECT BranchID, BusinessDayID, ShiftMoveID') && fakeInvoiceExists) {
+          return { recordset: [{ BranchID: 1, BusinessDayID: 1, ShiftMoveID: 9 }], rowsAffected: [1] };
+        }
         if (!fakeInvoiceExists) return { recordset: [], rowsAffected: [0] };
         return {
           recordset: [{ AuditID: fakeAuditId }],

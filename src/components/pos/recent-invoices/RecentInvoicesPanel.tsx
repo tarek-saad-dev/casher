@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import DeleteInvoiceDialog, { type DeleteInvoiceTarget } from '@/components/sales/DeleteInvoiceDialog';
+import TransferInvoiceDialog from './TransferInvoiceDialog';
 import RecentInvoiceCard from '@/components/pos/recent-invoices/RecentInvoiceCard';
 import { useRecentInvoices } from '@/hooks/useRecentInvoices';
 import { useSession } from '@/hooks/useSession';
@@ -66,6 +67,7 @@ export default function RecentInvoicesPanel({
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethodOption[]>([]);
   const [employees, setEmployees] = useState<Barber[]>([]);
   const [deleteTarget, setDeleteTarget] = useState<DeleteInvoiceTarget | null>(null);
+  const [transferTarget, setTransferTarget] = useState<number | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const { user } = useSession();
 
@@ -494,6 +496,7 @@ export default function RecentInvoicesPanel({
                 key={sale.InvID}
                 sale={sale}
                 onEditSale={onEditSale}
+                onTransferSale={setTransferTarget}
                 onDeleteSale={(saleId, invNo) => setDeleteTarget({ invId: saleId, invNo })}
               />
             ))}
@@ -519,6 +522,17 @@ export default function RecentInvoicesPanel({
         )}
       </div>
 
+      {transferTarget !== null && <TransferInvoiceDialog
+        key={transferTarget}
+        invoiceId={transferTarget}
+        onClose={() => setTransferTarget(null)}
+        onSuccess={() => {
+          setTransferTarget(null);
+          invalidateRecentInvoicesCache();
+          void refetch();
+          onRefresh?.();
+        }}
+      />}
       <DeleteInvoiceDialog
         target={deleteTarget}
         onClose={() => setDeleteTarget(null)}
