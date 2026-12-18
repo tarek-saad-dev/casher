@@ -3,7 +3,7 @@ const { query, lockDay, lockShift, guardCampaign, employeeEligible, replaceTreas
   query: vi.fn(), lockDay: vi.fn(), lockShift: vi.fn(), guardCampaign: vi.fn(), employeeEligible: vi.fn(), replaceTreasury: vi.fn(), transferLegacy: vi.fn(),
 }));
 vi.mock('@/apps/treasury/public', () => ({ replaceSaleCashMove: replaceTreasury, transferLegacySaleCashMove: transferLegacy, defaultSaleIdempotencyKey: (id: number, type: string) => `pos-sale:${type}:${id}` }));
-vi.mock('@/lib/db', () => ({ sql: { Int: 'int', UniqueIdentifier: 'uuid', NVarChar: () => 'nvarchar', Bit: 'bit', Request: class {
+vi.mock('@/lib/db', () => ({ sql: { Int: 'int', Date: 'date', UniqueIdentifier: 'uuid', NVarChar: () => 'nvarchar', Bit: 'bit', Request: class {
   input() { return this; }
   query(text: string) { return query(text); }
 } } }));
@@ -19,15 +19,15 @@ const next = { ...old, BranchID: 3, BusinessDayID: 30, ShiftMoveID: 31 };
 const rows = (recordset: unknown[]) => ({ recordset });
 function setQueries(overrides: Record<string, unknown[]> = {}) {
   query.mockImplementation((text: string) => {
-    const key = text.includes('COUNT(DISTINCT a.BranchID)') ? 'grants'
+    const key = text.includes('COUNT(DISTINCT b.BranchID)') ? 'grants'
       : text.includes('SELECT BranchID, BusinessDayID, ShiftMoveID') ? 'ownership'
       : text.includes('SELECT BusinessDayID FROM') ? 'target'
       : text.includes('DECLARE @blocked') ? 'blocked'
       : text.includes('SELECT DISTINCT EmpID') ? 'employees'
       : text.includes('AS mismatch') ? 'mismatch' : text.includes('TreasuryMovementRegistry r WITH') ? 'registry' : 'update';
-    if (key === 'ownership' && query.mock.calls.some(([q]) => q.includes('UPDATE dbo.TblinvServHead'))) return rows([next]);
+    if (key === 'ownership' && query.mock.calls.some(([q]) => q.includes('UPDATE dbo.TblinvServHead'))) return rows(overrides.after ?? [next]);
     if (key === 'update') return { rowsAffected: [1,1,1] };
-    return rows(overrides[key] ?? ({ grants: [{ grants: 2 }], ownership: [old],
+    return rows(overrides[key] ?? ({ grants: [{ branches: 2, sourceGrants: 1 }], ownership: [old],
       target: [{ BusinessDayID: 30 }], blocked: [{ blocked: 0 }], employees: [{ EmpID: 9 }], mismatch: [{ mismatch: 0 }], registry: []
     } as Record<string, unknown[]>)[key]);
   });
@@ -53,7 +53,8 @@ describe('invoice branch transfer', () => {
     expect(lockShift).toHaveBeenCalledTimes(2);
   });
   it.each([
-    ['grants', [{ grants: 1 }]],
+    ['grants', [{ branches: 1, sourceGrants: 1 }]],
+    ['grants', [{ branches: 2, sourceGrants: 0 }]],
     ['ownership', []],
     ['target', []],
     ['blocked', [{ blocked: 1 }]],
@@ -72,9 +73,26 @@ describe('invoice branch transfer', () => {
     await expect(transferInvoiceBranch(tx,args)).resolves.toMatchObject(next);
     expect(replaceTreasury).toHaveBeenCalledWith(tx,args.actor,expect.objectContaining({ branchId: 3, amount: 120, saleInvId: 1 }));
   });
-  it('rejects different business dates', async () => {
-    lockDay.mockResolvedValueOnce({ newDay: '2026-12-17' });
-    await expect(transferInvoiceBranch(tx,args)).rejects.toThrow();
+  it('rebooks a cross-date transfer consistently to the target open date', async () => {
+    const targetBusinessDate = '2026-12-19';
+    const after = {...next, invDate: new Date(targetBusinessDate)};
+    setQueries({after:[after]});
+    lockDay.mockResolvedValueOnce({newDay:'2026-12-18'}).mockResolvedValueOnce({newDay:targetBusinessDate});
+    await expect(transferInvoiceBranch(tx,{...args,targetBusinessDate})).resolves.toMatchObject(after);
+    expect(transferLegacy).toHaveBeenCalledWith(tx,expect.objectContaining({sourceDayId:20,targetDayId:30,targetDate:targetBusinessDate}));
+    const update = query.mock.calls.find(([q]) => q.includes('UPDATE dbo.TblinvServHead'))?.[0];
+    expect(update).toContain('invDate=@targetDate');
+    expect(update).toContain('PayDate=@targetDate');
+  });
+  it('rejects an unconfirmed change of operational date', async () => {
+    lockDay.mockResolvedValueOnce({newDay:'2026-12-18'}).mockResolvedValueOnce({newDay:'2026-12-19'});
+    await expect(transferInvoiceBranch(tx,args)).rejects.toThrow('تغير يوم العمل');
+    expect(transferLegacy).not.toHaveBeenCalled();
+  });
+  it('rejects a closed source day or shift before ownership changes', async () => {
+    lockDay.mockRejectedValueOnce(new Error('closed day'));
+    await expect(transferInvoiceBranch(tx,args)).rejects.toThrow('closed day');
+    expect(transferLegacy).not.toHaveBeenCalled();
   });
   it('rejects unassigned destination employees', async () => {
     employeeEligible.mockResolvedValue(false);

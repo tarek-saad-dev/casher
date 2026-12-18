@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireTenantSession } from '@/lib/api-auth';
 import { getPool, sql } from '@/lib/db';
 import { executeAuditedAction, isAuditedActionError } from '@/lib/sensitiveActionAudit';
-import { assertTransferAccess, positiveSqlId, readTransferOwnership, transferInvoiceBranch } from '@/lib/sales/transferInvoiceBranch';
+import { assertTransferAccess, INVOICE_TRANSFER_DESTINATIONS_SQL, positiveSqlId, readTransferOwnership, transferInvoiceBranch } from '@/lib/sales/transferInvoiceBranch';
 
 import { enqueueTargetRecalcFromInvoiceSnapshots, tryProcessAfterInvoiceCommit } from '@/lib/payroll/employee-target/employee-target-invoice-sync';
 import type { TargetRecalcScope } from '@/lib/payroll/employee-target/employee-target-recalc-scope';
@@ -19,27 +19,10 @@ export async function GET(_req: NextRequest, { params }: Params) {
     const result = await db.request()
       .input('invoice', sql.Int, invoice).input('source', sql.Int, user.ActiveBranchID)
       .input('user', sql.Int, user.UserID).input('tenant', sql.UniqueIdentifier, user.TenantId)
-      .query(`
-        SELECT h.invID FROM dbo.TblinvServHead h
-        JOIN dbo.TblUserBranchAccess a ON a.BranchID=h.BranchID AND a.UserID=@user
-        WHERE h.invID=@invoice AND h.invType=N'مبيعات' AND h.BranchID=@source
-          AND a.IsActive=1 AND a.CanOperate=1 AND a.ValidFrom<=SYSUTCDATETIME()
-          AND (a.ValidTo IS NULL OR a.ValidTo>SYSUTCDATETIME());
-        SELECT b.BranchID,b.BranchName,s.ID AS ShiftID,u.UserName
-        FROM dbo.TblinvServHead h
-        JOIN dbo.TblNewDay src ON src.ID=h.BusinessDayID AND src.BranchID=h.BranchID AND src.Status=1
-        JOIN dbo.TblNewDay dst ON dst.NewDay=src.NewDay AND dst.Status=1 AND dst.BranchID<>src.BranchID
-        JOIN dbo.TblBranch b ON b.BranchID=dst.BranchID AND b.IsActive=1
-        JOIN dbo.Location l ON l.LegacyBranchId=b.BranchID AND l.TenantId=@tenant AND l.Status=N'active'
-        JOIN dbo.TblUserBranchAccess a ON a.BranchID=b.BranchID AND a.UserID=@user AND a.IsActive=1 AND a.CanOperate=1
-          AND a.ValidFrom<=SYSUTCDATETIME() AND (a.ValidTo IS NULL OR a.ValidTo>SYSUTCDATETIME())
-        JOIN dbo.TblShiftMove s ON s.BranchID=b.BranchID AND s.BusinessDayID=dst.ID AND s.Status=1
-        LEFT JOIN dbo.TblUser u ON u.UserID=s.UserID
-        WHERE h.invID=@invoice AND h.invType=N'مبيعات' AND h.BranchID=@source
-        ORDER BY b.BranchName,s.ID;
-      `);
-    if (!result.recordsets[0]?.length) return NextResponse.json({ error: 'الفاتورة غير موجودة' }, { status: 404 });
-    return NextResponse.json({ destinations: result.recordsets[1] ?? [] });
+      .query(INVOICE_TRANSFER_DESTINATIONS_SQL);
+    const source = result.recordsets[0]?.[0];
+    if (!source) return NextResponse.json({ error: 'الفاتورة غير موجودة' }, { status: 404 });
+    return NextResponse.json({ sourceDay: source.SourceDay, sourceBlock: source.SourceBlock, destinations: result.recordsets[1] ?? [] });
   } catch {
     return NextResponse.json({ error: 'تعذر تحميل الفروع المتاحة' }, { status: 500 });
   }
@@ -51,12 +34,13 @@ export async function POST(req: NextRequest, { params }: Params) {
   const invoiceId = Number((await params).id);
   const body = await req.json().catch(() => null);
   if (!positiveSqlId(invoiceId) || !positiveSqlId(body?.branchId) || !positiveSqlId(body?.shiftId)
+    || typeof body?.targetBusinessDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(body.targetBusinessDate)
     || typeof body?.reason !== 'string' || !body.reason.trim() || body.reason.length > 500) {
     return NextResponse.json({ error: 'اختر الفرع والوردية وأدخل سبب النقل' }, { status: 400 });
   }
   try {
     const args = { invoiceId, sourceBranchId: user.ActiveBranchID, targetBranchId: body.branchId,
-      targetShiftId: body.shiftId, userId: user.UserID, tenantId: user.TenantId,
+      targetShiftId: body.shiftId, targetBusinessDate: body.targetBusinessDate, userId: user.UserID, tenantId: user.TenantId,
       actor: { actorType: 'staff' as const, actorId: String(user.UserID), tenantId: user.TenantId,
         membershipId: user.MembershipId, viewLocationId: null } };
     let scopes: TargetRecalcScope[] = [];
