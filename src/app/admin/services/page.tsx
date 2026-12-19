@@ -615,7 +615,7 @@ export default function ServicesManagementPage() {
   };
 
   const deleteCategory = async (categoryId: number) => {
-    if (!confirm('هل أنت متأكد من حذف هذه الفئة؟ سيؤدي هذا إلى إزالة الفئة من جميع الخدمات المرتبطة بها.')) return;
+    if (!confirm('هل أنت متأكد من حذف هذه الفئة؟ التصنيف لازم يكون فاضي، ومش هيتم تعديل أو حذف أي خدمة أو موظف مربوط بيه.')) return;
 
     try {
       const response = await fetch(`/api/services/categories/${categoryId}`, {
