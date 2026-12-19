@@ -27,6 +27,7 @@ import {
   requireActiveBranchContext,
 } from '@/lib/branch';
 import { requireTenantSession } from '@/lib/api-auth';
+import { denyEditOfStagingClaimedSale, reverseStagingClaimBeforeSaleDeletion } from '@/lib/cut-club/stagingInvoiceClaim';
 
 // GET /api/sales/[id] — Get sale by invID for printing
 export async function GET(
@@ -216,6 +217,7 @@ export async function PUT(
       },
       execute: async (transaction) => {
         await guardDecemberInvoiceMutation(transaction, invID);
+        await denyEditOfStagingClaimedSale(transaction, invID);
         const updateInput = {
         clientId: body.clientId,
         subTotal: body.subTotal,
@@ -363,6 +365,11 @@ export async function DELETE(
       },
       execute: async (transaction) => {
         await guardDecemberInvoiceMutation(transaction, invID, 'delete');
+        await reverseStagingClaimBeforeSaleDeletion(transaction, {
+          trustedTenantId:session.TenantId,
+          trustedBranchId:loaded.ownership.branchId,
+          invoiceId:invID,
+        });
         return isPosPortEnabled()
           ? deleteSale(transaction, invID, loaded.ownership.branchId, session.UserID)
           : deleteInvoice(transaction, invID, loaded.ownership.branchId);

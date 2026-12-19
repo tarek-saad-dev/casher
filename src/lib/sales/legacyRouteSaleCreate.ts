@@ -1,4 +1,5 @@
 import 'server-only';
+import { stageVoucherOnNewSale } from '@/lib/cut-club/stagingInvoiceClaim';
 import { requireStagingZeroPayment, assertNoZeroInvoiceCash } from '@/lib/campaigns/december-exam/stagingZeroPayment';
 import { quoteDecemberInTransaction, persistDecemberRedemption, DecemberCheckoutError, type DecemberClaim } from '@/lib/campaigns/december-exam/stagingCheckout';
 import { confirmStagingDecemberReferral } from '@/lib/campaigns/december-exam/stagingInvoiceReferral';
@@ -37,6 +38,8 @@ type LegacySaleCreateItemInput = {
 };
 
 type LegacySaleCreateTransactionInput = {
+  tenantId: string;
+  cutClubVoucherCode?: unknown;
   items: LegacySaleCreateItemInput[];
   clientId: number | null;
   notes: string;
@@ -100,6 +103,7 @@ async function executeInRouteSaleCreateTransaction(
     requireShift: true,
   });
 
+  if(input.cutClubVoucherCode && input.decemberClaim)throw Error('CUT_CLUB_DECEMBER_STACKING_NOT_SUPPORTED');
   const decemberQuote = input.decemberClaim ? await quoteDecemberInTransaction(transaction, {
     tenantId: input.decemberClaim.tenantId, branchId, clientId, items,
   }) : null;
@@ -360,7 +364,15 @@ async function executeInRouteSaleCreateTransaction(
 
   if (decemberZero) await assertNoZeroInvoiceCash(transaction, newInvID);
   if (decemberQuote) await persistDecemberRedemption(transaction, decemberQuote, newInvID);
-  await confirmStagingDecemberReferral(transaction, { invoiceId: newInvID, clientId, branchId });
+  const voucherClaimed = await stageVoucherOnNewSale(transaction, {
+    trustedTenantId: input.tenantId,
+    trustedBranchId: branchId,
+    trustedClientId: clientId,
+    invoiceId: newInvID,
+    voucherCode: input.cutClubVoucherCode,
+  });
+  // Stage-only policy: a voucher invoice does not earn a December referral.
+  if(!voucherClaimed)await confirmStagingDecemberReferral(transaction, { invoiceId: newInvID, clientId, branchId });
   return { invID: newInvID, invType, targetRecalcScopes };
 }
 
