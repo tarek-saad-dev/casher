@@ -33,7 +33,7 @@ export default function PaymentMethodBreakdownTable({
 
   if (loading) {
     return (
-      <div className="bg-card border border-border rounded-xl p-3 sm:p-5 shadow-xs">
+      <div className="bg-card border border-border rounded-xl p-3 sm:p-5 shadow-xs" aria-busy="true">
         <div className="flex items-center gap-3 mb-5">
           <div className="p-2 bg-warning-soft rounded-xl">
             <Wallet className="h-5 w-5 text-warning" />
@@ -41,7 +41,7 @@ export default function PaymentMethodBreakdownTable({
           <h3 className="text-xl font-bold text-foreground tracking-tight">تفصيل طرق الدفع</h3>
         </div>
         
-        <div className="space-y-3">
+        <div role="status" className="space-y-3"><span className="sr-only">جاري تحميل تفصيل طرق الدفع</span>
           {[...Array(3)].map((_, i) => (
             <div key={i} className="bg-muted border border-border rounded-xl p-4 animate-pulse">
               <div className="h-6 bg-muted rounded w-32 mb-3"></div>
@@ -89,40 +89,35 @@ export default function PaymentMethodBreakdownTable({
         {paymentMethods.map((pm) => (
           <div
             key={pm.paymentMethodKey}
-            className="bg-muted border border-border rounded-xl p-4 hover:border-border transition-all duration-300"
+            className="min-w-0 rounded-xl border border-border bg-card p-3 sm:p-4"
           >
             {/* Header */}
-            <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center gap-3">
-                <span className="text-2xl">{getPaymentMethodIcon(pm.paymentMethodName)}</span>
-                <div>
-                  <h4 className="text-lg font-bold text-foreground">{pm.paymentMethodName ?? 'طريقة دفع غير محددة'}</h4>
+            <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+              <div className="flex min-w-0 flex-1 items-start gap-3">
+                <span className="shrink-0 text-2xl" aria-hidden="true">{getPaymentMethodIcon(pm.paymentMethodName)}</span>
+                <div className="min-w-0">
+                  <h4 className="break-words text-lg font-bold text-foreground">{pm.paymentMethodName ?? 'طريقة دفع غير محددة'}</h4>
                   <p className="text-xs text-muted-foreground">{pm.transactionCount} معاملة</p>
-                  {(pm.salesInflow > 0 || pm.incomeInflow > 0) && (
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      {pm.salesInflow > 0 && `مبيعات: ${formatCurrency(pm.salesInflow)}`}
-                      {pm.salesInflow > 0 && pm.incomeInflow > 0 && ' • '}
-                      {pm.incomeInflow > 0 && `إيرادات: ${formatCurrency(pm.incomeInflow)}`}
-                    </p>
-                  )}
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto">
                 {/* Net Badge */}
-                <div className={`px-3 py-1.5 rounded-full border ${
+                <div className={`min-w-0 flex-1 rounded-lg border px-3 py-2 sm:flex-none ${
                   pm.net >= 0 
                     ? 'bg-success-soft text-success border-success/20' 
                     : 'bg-destructive-soft text-destructive border-destructive/20'
                 }`}>
-                  <span className="text-sm font-bold">{formatCurrency(pm.net)}</span>
+                  <p className="text-xs font-medium text-muted-foreground">صافي طريقة الدفع</p>
+                  <p className="break-words text-base font-bold tabular-nums">{formatCurrency(pm.net)}</p>
                 </div>
 
                 {/* Details button */}
                 {onViewDetails && (
                   <button
+                    type="button"
                     onClick={() => onViewDetails(pm.paymentMethodKey, pm.paymentMethodName ?? 'طريقة دفع غير محددة')}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-muted hover:bg-muted text-foreground hover:text-foreground text-xs font-medium transition-colors"
+                    className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-border bg-surface-muted px-3 py-2 text-xs font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <List className="h-3.5 w-3.5" />
                     عرض التفاصيل
@@ -132,14 +127,14 @@ export default function PaymentMethodBreakdownTable({
             </div>
 
             {/* Metrics Grid */}
-            <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-3">
+            <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-3">
               {/* Inflow */}
               <div className="bg-success-soft border border-success/10 rounded-lg p-3">
                 <div className="flex items-center gap-1.5 mb-1">
                   <ArrowUpRight className="h-3.5 w-3.5 text-success" />
                   <span className="text-xs text-muted-foreground font-medium">وارد</span>
                 </div>
-                <div className="text-sm font-bold text-success">
+                <div className="break-words text-sm font-bold tabular-nums text-success">
                   {formatCurrency(pm.inflow)}
                 </div>
                 {(pm.salesInflow > 0 || pm.incomeInflow > 0) && (
@@ -160,7 +155,7 @@ export default function PaymentMethodBreakdownTable({
                   <ArrowDownRight className="h-3.5 w-3.5 text-destructive" />
                   <span className="text-xs text-muted-foreground font-medium">صادر</span>
                 </div>
-                <div className="text-sm font-bold text-destructive">
+                <div className="break-words text-sm font-bold tabular-nums text-destructive">
                   {formatCurrency(pm.outflow)}
                 </div>
               </div>
@@ -171,7 +166,7 @@ export default function PaymentMethodBreakdownTable({
                   <TrendingUp className="h-3.5 w-3.5 text-muted-foreground" />
                   <span className="text-xs text-muted-foreground font-medium">النسبة</span>
                 </div>
-                <div className="text-sm font-bold text-foreground">
+                <div className="break-words text-sm font-bold tabular-nums text-foreground">
                   {pm.percentageOfTotal.toFixed(1)}%
                 </div>
               </div>
@@ -180,7 +175,7 @@ export default function PaymentMethodBreakdownTable({
             {/* Progress Bar */}
             {pm.percentageOfTotal > 0 && (
               <div className="mt-3">
-                <div className="relative w-full bg-muted rounded-full h-1.5 overflow-hidden">
+                <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-muted" aria-hidden="true">
                   <div
                     className={`h-full transition-all duration-500 ${
                       pm.net >= 0 
