@@ -326,6 +326,29 @@ describe('OPERATIONS BOOKING V2 DATA LAYER VERIFIED', () => {
     expect(ops.map((s) => s.time)).toEqual(shared.starts.map((s) => s.time));
   });
 
+  it('keeps near-term openings for staff without changing the public notice or showing past starts', () => {
+    const businessDate = '2026-12-03';
+    const freeRanges = [{ startMin: 16 * 60, endMin: 17 * 60 }];
+    const nowMs = Date.parse('2026-12-03T15:55:00+02:00');
+    const day = dayCell({ employeeId: 12, branchCode: 'GLEEM', businessDate, freeRanges });
+    const settings: NonNullable<Parameters<typeof generateStartsForDay>[0]['settings']> = {
+      branchId: 1, branchCode: 'GLEEM', minNoticeMinutes: 30, maxBookingDaysAhead: 14,
+      slotIntervalMinutes: 15, allowSpecificBarber: true, allowNearestBarber: true,
+      defaultMode: 'specific', timezone: 'Africa/Cairo', currency: 'EGP', bookingEnabled: true,
+    };
+    const staff = generateStartsForDay({ day, durationMinutes: 30, settings, barberName: 'Zeyad', nowMs });
+    const website = generateStartsFromFree({
+      freeRanges, durationMinutes: 30, slotIntervalMinutes: settings.slotIntervalMinutes,
+      businessDate, nowMs, minNoticeMinutes: settings.minNoticeMinutes,
+    });
+    expect(staff.map((start) => start.time)).toEqual(['16:00', '16:15', '16:30']);
+    expect(website.starts.map((start) => start.time)).toEqual(['16:30']);
+    expect(generateStartsForDay({
+      day, durationMinutes: 30, settings, barberName: 'Zeyad',
+      nowMs: Date.parse('2026-12-03T16:01:00+02:00'),
+    }).map((start) => start.time)).toEqual(['16:15', '16:30']);
+  });
+
   it('local branch filter works without refetch', () => {
     const days = [
       dayCell({ employeeId: 12, branchCode: 'GLEEM', businessDate: '2026-08-17' }),
