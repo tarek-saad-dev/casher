@@ -85,9 +85,9 @@ export default function MysteryBoxesPage() {
   };
 
   const boxGradients = [
-    'from-blue-500/20 to-cyan-600/20',
-    'from-purple-500/20 to-pink-600/20',
-    'from-yellow-500/20 to-orange-600/20',
+    'bg-info-soft',
+    'bg-brand-soft',
+    'bg-warning-soft',
   ];
 
   const openNewModal = () => {
@@ -180,14 +180,14 @@ export default function MysteryBoxesPage() {
   const isFormProbValid = totalFormProb === 100;
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a] text-white">
+    <div className="min-h-screen bg-background text-foreground">
       <PageHeader
         icon={Package}
         title="صناديق الغموض"
         description="إدارة الصناديق واحتمالات المكافآت"
-        gradient="from-pink-500/20 to-purple-600/20"
+        gradient="bg-brand-soft"
         actions={
-          <Button onClick={openNewModal} className="bg-yellow-500 hover:bg-yellow-600 text-black font-semibold">
+          <Button onClick={openNewModal} className="bg-primary hover:bg-primary-hover text-primary-foreground font-semibold">
             <Plus className="w-4 h-4 ml-2" />
             صندوق جديد
           </Button>
@@ -218,25 +218,25 @@ export default function MysteryBoxesPage() {
 
               return (
                 <PremiumCard key={box.itemId} className="relative overflow-hidden">
-                  <div className={`absolute inset-0 bg-gradient-to-br ${boxGradients[index % 3]} opacity-20`} />
+                  <div className={`absolute inset-0 ${boxGradients[index % 3]} opacity-20`} />
 
                   <div className="relative space-y-4">
                     <div className="flex items-start justify-between">
                       <div className="flex items-center gap-3">
-                        <div className={`flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br ${boxGradients[index % 3]} border border-zinc-700`}>
-                          <Gift className="h-6 w-6 text-yellow-500" />
+                        <div className={`flex h-12 w-12 items-center justify-center rounded-xl ${boxGradients[index % 3]} border border-border`}>
+                          <Gift className="h-6 w-6 text-warning" />
                         </div>
                         <div>
-                          <h3 className="text-lg font-bold text-white">{box.nameAr}</h3>
-                          <p className="text-sm text-zinc-400">{box.nameEn}</p>
-                          <p className="text-xs text-zinc-500">{box.code}</p>
+                          <h3 className="text-lg font-bold text-foreground">{box.nameAr}</h3>
+                          <p className="text-sm text-muted-foreground">{box.nameEn}</p>
+                          <p className="text-xs text-muted-foreground">{box.code}</p>
                         </div>
                       </div>
                       <div className="flex items-center gap-1">
                         <Button
                           variant="ghost"
                           size="sm"
-                          className="text-yellow-400 hover:bg-yellow-400/10"
+                          className="text-warning hover:bg-warning-soft"
                         >
                           <Edit className="w-4 h-4" />
                         </Button>
@@ -244,23 +244,23 @@ export default function MysteryBoxesPage() {
                           variant="ghost"
                           size="sm"
                           onClick={() => handleDelete(box)}
-                          className="text-red-400 hover:bg-red-400/10"
+                          className="text-destructive hover:bg-destructive-soft"
                         >
                           <Trash2 className="w-4 h-4" />
                         </Button>
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between p-3 rounded-lg bg-zinc-800/50 border border-zinc-700">
+                    <div className="flex items-center justify-between p-3 rounded-lg bg-surface-muted border border-border">
                       <div>
-                        <p className="text-xs text-zinc-400">السعر</p>
-                        <p className="text-xl font-bold text-yellow-400">
+                        <p className="text-xs text-muted-foreground">السعر</p>
+                        <p className="text-xl font-bold text-warning">
                           {formatNumber(box.priceCoins)}
                         </p>
                       </div>
                       <div className="text-left">
-                        <p className="text-xs text-zinc-400">تم الفتح</p>
-                        <p className="text-xl font-bold text-white">
+                        <p className="text-xs text-muted-foreground">تم الفتح</p>
+                        <p className="text-xl font-bold text-foreground">
                           {formatNumber(box.totalOpened)}
                         </p>
                       </div>
@@ -268,9 +268,9 @@ export default function MysteryBoxesPage() {
 
                     <div>
                       <div className="flex items-center justify-between mb-3">
-                        <Label className="text-sm text-zinc-400">المكافآت والاحتمالات</Label>
+                        <Label className="text-sm text-muted-foreground">المكافآت والاحتمالات</Label>
                         {!isProbabilityValid && (
-                          <Badge className="bg-red-500/20 text-red-400 border-red-500/30">
+                          <Badge className="bg-destructive-soft text-destructive border-destructive/30">
                             <AlertCircle className="h-3 w-3 ml-1" />
                             خطأ في النسب
                           </Badge>
@@ -280,18 +280,18 @@ export default function MysteryBoxesPage() {
                         {box.rewards.map((reward) => (
                           <div
                             key={reward.rewardId}
-                            className="flex items-center gap-3 p-3 rounded-lg bg-zinc-800/50 border border-zinc-700"
+                            className="flex items-center gap-3 p-3 rounded-lg bg-surface-muted border border-border"
                           >
                             <div className="flex-1">
-                              <p className="text-sm font-medium text-white">
+                              <p className="text-sm font-medium text-foreground">
                                 {reward.nameAr}
                               </p>
                               <div className="flex items-center gap-2 mt-1">
-                                <div className="flex items-center gap-1 text-xs text-yellow-400">
+                                <div className="flex items-center gap-1 text-xs text-warning">
                                   <Coins className="h-3 w-3" />
                                   {formatNumber(reward.rewardValue)}
                                 </div>
-                                <div className="flex items-center gap-1 text-xs text-purple-400">
+                                <div className="flex items-center gap-1 text-xs text-brand">
                                   <Percent className="h-3 w-3" />
                                   {reward.probabilityWeight}%
                                 </div>
@@ -302,30 +302,30 @@ export default function MysteryBoxesPage() {
                       </div>
                     </div>
 
-                    <div className="pt-3 border-t border-zinc-800">
+                    <div className="pt-3 border-t border-border">
                       <div className="flex items-center justify-between text-sm">
-                        <span className="text-zinc-400">إجمالي الاحتمالات:</span>
-                        <span className={`font-bold ${isProbabilityValid ? 'text-green-400' : 'text-red-400'}`}>
+                        <span className="text-muted-foreground">إجمالي الاحتمالات:</span>
+                        <span className={`font-bold ${isProbabilityValid ? 'text-success' : 'text-destructive'}`}>
                           {Math.round(totalProb)}%
                         </span>
                       </div>
                       <div className="flex items-center justify-between text-sm mt-2">
-                        <span className="text-zinc-400">القيمة المتوقعة:</span>
-                        <span className="font-bold text-yellow-400">
+                        <span className="text-muted-foreground">القيمة المتوقعة:</span>
+                        <span className="font-bold text-warning">
                           {formatNumber(Math.round(expectedValue))} نقطة
                         </span>
                       </div>
                     </div>
 
-                    <div className="h-3 bg-zinc-800 rounded-full overflow-hidden">
+                    <div className="h-3 bg-surface-muted rounded-full overflow-hidden">
                       <div className="h-full flex">
                         {box.rewards.map((reward, idx) => (
                           <div
                             key={reward.rewardId}
                             className={`${
-                              idx === 0 ? 'bg-blue-500' :
-                              idx === 1 ? 'bg-purple-500' :
-                              idx === 2 ? 'bg-yellow-500' : 'bg-pink-500'
+                              idx === 0 ? 'bg-info' :
+                              idx === 1 ? 'bg-brand' :
+                              idx === 2 ? 'bg-warning' : 'bg-primary'
                             }`}
                             style={{ width: `${reward.probabilityWeight}%` }}
                           />
@@ -333,10 +333,10 @@ export default function MysteryBoxesPage() {
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between p-3 rounded-lg bg-zinc-800/50 border border-zinc-700">
+                    <div className="flex items-center justify-between p-3 rounded-lg bg-surface-muted border border-border">
                       <div>
                         <Label className="text-sm">الحالة</Label>
-                        <p className="text-xs text-zinc-400">
+                        <p className="text-xs text-muted-foreground">
                           {box.isActive ? 'متاح للشراء' : 'غير نشط'}
                         </p>
                       </div>
@@ -351,16 +351,16 @@ export default function MysteryBoxesPage() {
       </div>
 
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>
-        <DialogContent className="bg-zinc-900 border-zinc-800 text-white max-w-xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="bg-card border-border text-foreground max-w-xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-xl font-bold">صندوق غموض جديد</DialogTitle>
-            <DialogDescription className="text-zinc-400">
+            <DialogDescription className="text-muted-foreground">
               إنشاء صندوق غموض جديد مع احتمالات المكافآت
             </DialogDescription>
           </DialogHeader>
 
           {error && (
-            <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 text-sm">
+            <div className="p-3 rounded-lg bg-destructive-soft border border-destructive/30 text-destructive text-sm">
               {error}
             </div>
           )}
@@ -369,28 +369,28 @@ export default function MysteryBoxesPage() {
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>الكود</Label>
-                <Input value={formData.code} onChange={(e) => setFormData({ ...formData, code: e.target.value })} placeholder="BOX-001" className="bg-zinc-800 border-zinc-700" />
+                <Input value={formData.code} onChange={(e) => setFormData({ ...formData, code: e.target.value })} placeholder="BOX-001" className="bg-surface-muted border-border" />
               </div>
               <div className="space-y-2">
                 <Label>السعر (نقاط)</Label>
-                <Input type="number" value={formData.priceCoins} onChange={(e) => setFormData({ ...formData, priceCoins: parseFloat(e.target.value) || 0 })} placeholder="100" className="bg-zinc-800 border-zinc-700" />
+                <Input type="number" value={formData.priceCoins} onChange={(e) => setFormData({ ...formData, priceCoins: parseFloat(e.target.value) || 0 })} placeholder="100" className="bg-surface-muted border-border" />
               </div>
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>الاسم بالعربية</Label>
-                <Input value={formData.nameAr} onChange={(e) => setFormData({ ...formData, nameAr: e.target.value })} placeholder="صندوق المبتدئين" className="bg-zinc-800 border-zinc-700" />
+                <Input value={formData.nameAr} onChange={(e) => setFormData({ ...formData, nameAr: e.target.value })} placeholder="صندوق المبتدئين" className="bg-surface-muted border-border" />
               </div>
               <div className="space-y-2">
                 <Label>الاسم بالإنجليزية</Label>
-                <Input value={formData.nameEn} onChange={(e) => setFormData({ ...formData, nameEn: e.target.value })} placeholder="Starter Box" className="bg-zinc-800 border-zinc-700" />
+                <Input value={formData.nameEn} onChange={(e) => setFormData({ ...formData, nameEn: e.target.value })} placeholder="Starter Box" className="bg-surface-muted border-border" />
               </div>
             </div>
 
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <Label>المكافآت</Label>
-                <span className={`text-xs font-bold ${isFormProbValid ? 'text-green-400' : 'text-red-400'}`}>
+                <span className={`text-xs font-bold ${isFormProbValid ? 'text-success' : 'text-destructive'}`}>
                   المجموع: {totalFormProb}%
                 </span>
               </div>
@@ -398,40 +398,40 @@ export default function MysteryBoxesPage() {
                 {formData.rewards.map((reward, idx) => (
                   <div key={idx} className="grid grid-cols-5 gap-2 items-end">
                     <div className="col-span-2">
-                      <Input value={reward.nameAr} onChange={(e) => updateReward(idx, 'nameAr', e.target.value)} placeholder="الاسم" className="bg-zinc-800 border-zinc-700 text-sm" />
+                      <Input value={reward.nameAr} onChange={(e) => updateReward(idx, 'nameAr', e.target.value)} placeholder="الاسم" className="bg-surface-muted border-border text-sm" />
                     </div>
                     <div>
-                      <Input type="number" value={reward.rewardValue} onChange={(e) => updateReward(idx, 'rewardValue', parseFloat(e.target.value) || 0)} placeholder="القيمة" className="bg-zinc-800 border-zinc-700 text-sm" />
+                      <Input type="number" value={reward.rewardValue} onChange={(e) => updateReward(idx, 'rewardValue', parseFloat(e.target.value) || 0)} placeholder="القيمة" className="bg-surface-muted border-border text-sm" />
                     </div>
                     <div>
-                      <Input type="number" value={reward.probabilityWeight} onChange={(e) => updateReward(idx, 'probabilityWeight', parseFloat(e.target.value) || 0)} placeholder="%" className="bg-zinc-800 border-zinc-700 text-sm" />
+                      <Input type="number" value={reward.probabilityWeight} onChange={(e) => updateReward(idx, 'probabilityWeight', parseFloat(e.target.value) || 0)} placeholder="%" className="bg-surface-muted border-border text-sm" />
                     </div>
-                    <Button variant="ghost" size="sm" onClick={() => removeReward(idx)} className="text-red-400 hover:bg-red-400/10 h-10">
+                    <Button variant="ghost" size="sm" onClick={() => removeReward(idx)} className="text-destructive hover:bg-destructive-soft h-10">
                       <Trash2 className="w-4 h-4" />
                     </Button>
                   </div>
                 ))}
               </div>
-              <Button variant="outline" size="sm" onClick={addReward} className="w-full border-zinc-700 hover:bg-zinc-800 text-zinc-400">
+              <Button variant="outline" size="sm" onClick={addReward} className="w-full border-border hover:bg-surface-muted text-muted-foreground">
                 <Plus className="w-4 h-4 ml-2" />
                 إضافة مكافأة
               </Button>
             </div>
 
-            <div className="flex items-center justify-between p-4 rounded-lg bg-zinc-800/50 border border-zinc-700">
+            <div className="flex items-center justify-between p-4 rounded-lg bg-surface-muted border border-border">
               <div>
                 <Label>نشط</Label>
-                <p className="text-xs text-zinc-400">متاح للشراء</p>
+                <p className="text-xs text-muted-foreground">متاح للشراء</p>
               </div>
               <Switch checked={formData.isActive} onCheckedChange={(v) => setFormData({ ...formData, isActive: v })} />
             </div>
 
             <div className="flex gap-3 pt-2">
-              <Button onClick={handleSave} disabled={saving || !isFormProbValid} className="flex-1 bg-yellow-500 hover:bg-yellow-600 text-black font-semibold">
+              <Button onClick={handleSave} disabled={saving || !isFormProbValid} className="flex-1 bg-primary hover:bg-primary-hover text-primary-foreground font-semibold">
                 {saving ? <Loader2 className="w-4 h-4 animate-spin ml-2" /> : null}
                 إنشاء الصندوق
               </Button>
-              <Button variant="outline" className="flex-1 border-zinc-700 hover:bg-zinc-800" onClick={() => setModalOpen(false)}>
+              <Button variant="outline" className="flex-1 border-border hover:bg-surface-muted" onClick={() => setModalOpen(false)}>
                 إلغاء
               </Button>
             </div>

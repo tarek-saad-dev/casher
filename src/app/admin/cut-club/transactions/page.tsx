@@ -38,27 +38,27 @@ interface Transaction {
 const movementConfig = {
   EARN: {
     label: 'كسب نقاط',
-    color: 'bg-green-500/10 text-green-400 border-green-500/30',
+    color: 'bg-success-soft text-success border-success/30',
     icon: ArrowUpRight,
   },
   REDEEM: {
     label: 'استبدال',
-    color: 'bg-purple-500/10 text-purple-400 border-purple-500/30',
+    color: 'bg-brand-soft text-brand border-brand/30',
     icon: ArrowDownRight,
   },
   ADJUST_ADD: {
     label: 'إضافة يدوية',
-    color: 'bg-blue-500/10 text-blue-400 border-blue-500/30',
+    color: 'bg-info-soft text-info border-info/30',
     icon: ArrowUpRight,
   },
   ADJUST_SUBTRACT: {
     label: 'خصم يدوي',
-    color: 'bg-red-500/10 text-red-400 border-red-500/30',
+    color: 'bg-destructive-soft text-destructive border-destructive/30',
     icon: ArrowDownRight,
   },
   REVERSAL: {
     label: 'عكس',
-    color: 'bg-orange-500/10 text-orange-400 border-orange-500/30',
+    color: 'bg-warning-soft text-warning border-warning/30',
     icon: RefreshCw,
   },
 };
@@ -174,31 +174,31 @@ export default function TransactionsPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a] text-white">
+    <div className="min-h-screen bg-background text-foreground">
       <PageHeader
         icon={Receipt}
         title="سجل المعاملات"
         description="استكشاف دفتر الأستاذ الكامل"
-        gradient="from-indigo-500/20 to-purple-600/20"
+        gradient="bg-brand-soft"
       />
 
       <div className="px-4 sm:px-6 py-6 space-y-6">
         <PremiumCard>
           <div className="flex flex-col md:flex-row gap-4">
             <div className="flex-1 relative">
-              <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" />
+              <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
               <Input
                 placeholder="بحث بالعميل أو المعرف..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="pr-10 bg-zinc-800 border-zinc-700"
+                className="pr-10 bg-surface-muted border-border"
               />
             </div>
             <Select value={selectedType} onValueChange={setSelectedType}>
-              <SelectTrigger className="w-full md:w-48 bg-zinc-800 border-zinc-700">
+              <SelectTrigger className="w-full md:w-48 bg-surface-muted border-border">
                 <SelectValue placeholder="نوع الحركة" />
               </SelectTrigger>
-              <SelectContent className="bg-zinc-800 border-zinc-700">
+              <SelectContent className="bg-surface-muted border-border">
                 <SelectItem value="">الكل</SelectItem>
                 <SelectItem value="EARN">كسب نقاط</SelectItem>
                 <SelectItem value="REDEEM">استبدال</SelectItem>
@@ -209,7 +209,7 @@ export default function TransactionsPage() {
             </Select>
             <Button
               variant="outline"
-              className="border-zinc-700 hover:bg-zinc-800"
+              className="border-border hover:bg-surface-muted"
             >
               <Calendar className="w-4 h-4 ml-2" />
               نطاق التاريخ
@@ -232,27 +232,27 @@ export default function TransactionsPage() {
             <>
               <div className="overflow-x-auto">
                 <table className="w-full">
-                  <thead className="bg-zinc-800/50 border-b border-zinc-800">
+                  <thead className="bg-surface-muted border-b border-border">
                     <tr>
-                      <th className="px-6 py-4 text-right text-sm font-semibold text-zinc-400">
+                      <th className="px-6 py-4 text-right text-sm font-semibold text-muted-foreground">
                         التاريخ
                       </th>
-                      <th className="px-6 py-4 text-right text-sm font-semibold text-zinc-400">
+                      <th className="px-6 py-4 text-right text-sm font-semibold text-muted-foreground">
                         العميل
                       </th>
-                      <th className="px-6 py-4 text-right text-sm font-semibold text-zinc-400">
+                      <th className="px-6 py-4 text-right text-sm font-semibold text-muted-foreground">
                         النوع
                       </th>
-                      <th className="px-6 py-4 text-right text-sm font-semibold text-zinc-400">
+                      <th className="px-6 py-4 text-right text-sm font-semibold text-muted-foreground">
                         قبل
                       </th>
-                      <th className="px-6 py-4 text-right text-sm font-semibold text-zinc-400">
+                      <th className="px-6 py-4 text-right text-sm font-semibold text-muted-foreground">
                         التغيير
                       </th>
-                      <th className="px-6 py-4 text-right text-sm font-semibold text-zinc-400">
+                      <th className="px-6 py-4 text-right text-sm font-semibold text-muted-foreground">
                         بعد
                       </th>
-                      <th className="px-6 py-4 text-right text-sm font-semibold text-zinc-400">
+                      <th className="px-6 py-4 text-right text-sm font-semibold text-muted-foreground">
                         المصدر
                       </th>
                     </tr>
@@ -265,19 +265,19 @@ export default function TransactionsPage() {
                       return (
                         <tr
                           key={tx.id}
-                          className="hover:bg-zinc-800/30 transition-colors cursor-pointer"
+                          className="hover:bg-surface-muted transition-colors cursor-pointer"
                         >
                           <td className="px-6 py-4">
-                            <p className="text-sm text-zinc-300">
+                            <p className="text-sm text-foreground">
                               {formatDateTime(tx.date)}
                             </p>
                           </td>
                           <td className="px-6 py-4">
                             <div className="flex items-center gap-3">
                               <div>
-                                <p className="font-medium text-white">{tx.clientName}</p>
+                                <p className="font-medium text-foreground">{tx.clientName}</p>
                                 <div className="flex items-center gap-2 mt-1">
-                                  <p className="text-xs text-zinc-500">#{tx.clientId}</p>
+                                  <p className="text-xs text-muted-foreground">#{tx.clientId}</p>
                                   <TierBadge tier={tx.tier} size="sm" />
                                 </div>
                               </div>
@@ -292,14 +292,14 @@ export default function TransactionsPage() {
                             </Badge>
                           </td>
                           <td className="px-6 py-4">
-                            <p className="text-sm font-mono text-zinc-400">
+                            <p className="text-sm font-mono text-muted-foreground">
                               {formatNumber(tx.balanceBefore)}
                             </p>
                           </td>
                           <td className="px-6 py-4">
                             <p
                               className={`text-sm font-bold font-mono ${
-                                isPositive ? 'text-green-400' : 'text-red-400'
+                                isPositive ? 'text-success' : 'text-destructive'
                               }`}
                             >
                               {isPositive ? '+' : ''}
@@ -307,15 +307,15 @@ export default function TransactionsPage() {
                             </p>
                           </td>
                           <td className="px-6 py-4">
-                            <p className="text-sm font-mono font-bold text-white">
+                            <p className="text-sm font-mono font-bold text-foreground">
                               {formatNumber(tx.balanceAfter)}
                             </p>
                           </td>
                           <td className="px-6 py-4">
                             <div>
-                              <p className="text-sm text-white">{tx.source}</p>
+                              <p className="text-sm text-foreground">{tx.source}</p>
                               {tx.notes && (
-                                <p className="text-xs text-zinc-500 mt-1">{tx.notes}</p>
+                                <p className="text-xs text-muted-foreground mt-1">{tx.notes}</p>
                               )}
                             </div>
                           </td>
@@ -326,8 +326,8 @@ export default function TransactionsPage() {
                 </table>
               </div>
 
-              <div className="flex items-center justify-between px-6 py-4 border-t border-zinc-800">
-                <div className="text-sm text-zinc-400">
+              <div className="flex items-center justify-between px-6 py-4 border-t border-border">
+                <div className="text-sm text-muted-foreground">
                   صفحة {currentPage} من {totalPages}
                 </div>
                 <div className="flex gap-2">
@@ -336,7 +336,7 @@ export default function TransactionsPage() {
                     size="sm"
                     onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                     disabled={currentPage === 1}
-                    className="border-zinc-700 hover:bg-zinc-800"
+                    className="border-border hover:bg-surface-muted"
                   >
                     <ChevronRight className="w-4 h-4" />
                   </Button>
@@ -345,7 +345,7 @@ export default function TransactionsPage() {
                     size="sm"
                     onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
                     disabled={currentPage === totalPages}
-                    className="border-zinc-700 hover:bg-zinc-800"
+                    className="border-border hover:bg-surface-muted"
                   >
                     <ChevronLeft className="w-4 h-4" />
                   </Button>
