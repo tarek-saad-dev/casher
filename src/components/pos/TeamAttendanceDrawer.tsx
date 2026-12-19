@@ -101,7 +101,7 @@ export default function TeamAttendanceDrawer({
 
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 scrollbar-luxury-v">
           {error && (
-            <div className="mb-3 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-400">
+            <div className="mb-3 rounded-lg border border-destructive/30 bg-destructive-soft px-3 py-2 text-sm text-destructive">
               {error}
             </div>
           )}
@@ -136,7 +136,7 @@ export default function TeamAttendanceDrawer({
                         </td>
                         <td className="px-3 py-2.5 whitespace-nowrap">
                           {member.isCheckedIn ? (
-                            <span className="text-emerald-400">نعم</span>
+                            <span className="text-success">نعم</span>
                           ) : (
                             <span className="text-muted-foreground">لا</span>
                           )}
@@ -146,7 +146,7 @@ export default function TeamAttendanceDrawer({
                         </td>
                         <td className="px-3 py-2.5 whitespace-nowrap">
                           {member.isCheckedOut ? (
-                            <span className="text-violet-300">نعم</span>
+                            <span className="text-success">نعم</span>
                           ) : (
                             <span className="text-muted-foreground">لا</span>
                           )}
@@ -159,7 +159,7 @@ export default function TeamAttendanceDrawer({
                             {display.statusLabel}
                           </span>
                           {member.lateMinutes > 0 && (
-                            <div className="mt-0.5 text-[10px] text-amber-400">
+                            <div className="mt-0.5 text-[10px] text-warning">
                               تأخير {member.lateMinutes} د
                             </div>
                           )}

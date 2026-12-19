@@ -9,23 +9,15 @@ interface BarberGridProps {
   onSelect: (barber: Barber) => void;
 }
 
-const BARBER_COLORS = [
-  'bg-blue-500/20 text-blue-400 border-blue-500/30',
-  'bg-emerald-500/20 text-emerald-400 border-emerald-500/30',
-  'bg-purple-500/20 text-purple-400 border-purple-500/30',
-  'bg-amber-500/20 text-amber-400 border-amber-500/30',
-  'bg-rose-500/20 text-rose-400 border-rose-500/30',
-  'bg-cyan-500/20 text-cyan-400 border-cyan-500/30',
-];
+const BARBER_AVATAR_CLASS = 'bg-brand-soft text-brand border border-border';
 
 export default function BarberGrid({ barbers, selected, onSelect }: BarberGridProps) {
   return (
     <div>
       <h3 className="text-sm font-semibold text-muted-foreground mb-2">الحلاق</h3>
       <div className="grid grid-cols-4 gap-2">
-        {barbers.map((b, idx) => {
+        {barbers.map((b) => {
           const isSelected = selected?.EmpID === b.EmpID;
-          const colorClass = BARBER_COLORS[idx % BARBER_COLORS.length];
           const imageSrc = resolvePosBarberImageUrl(b.ImageUrl, b.EmpName);
           const initials = b.EmpName.split(' ').map((n) => n[0]).join('').slice(0, 2);
           return (
@@ -35,14 +27,14 @@ export default function BarberGrid({ barbers, selected, onSelect }: BarberGridPr
               className={`
                 flex flex-col items-center gap-1.5 p-3 rounded-lg border transition-all
                 ${isSelected
-                  ? 'border-primary bg-primary/10 ring-2 ring-primary/40 scale-[1.02]'
-                  : `border-border hover:border-muted-foreground/30 hover:bg-accent ${colorClass}`
+                  ? 'border-primary bg-primary-soft ring-2 ring-primary/40'
+                  : 'border-border bg-card text-foreground hover:border-primary/40 hover:bg-surface-muted'
                 }
               `}
             >
               <div className={`
                 flex items-center justify-center w-10 h-10 rounded-full overflow-hidden
-                ${isSelected ? 'bg-primary text-primary-foreground' : colorClass}
+                ${isSelected ? 'bg-primary text-primary-foreground' : BARBER_AVATAR_CLASS}
               `}>
                 {imageSrc ? (
                   <img src={imageSrc} alt={b.EmpName} className="h-full w-full object-cover" />
@@ -50,7 +42,7 @@ export default function BarberGrid({ barbers, selected, onSelect }: BarberGridPr
                   <span className="text-xs font-bold">{initials}</span>
                 )}
               </div>
-              <span className={`text-xs font-medium ${isSelected ? 'text-primary' : ''}`}>
+              <span className={`text-xs font-medium ${isSelected ? 'text-foreground font-semibold' : 'text-foreground'}`}>
                 {b.EmpName}
               </span>
             </button>
