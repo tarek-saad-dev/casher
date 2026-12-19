@@ -404,15 +404,15 @@ export default function DailyPayrollSmartFixModal({
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent
-          className="bg-zinc-900 border-zinc-700 text-white max-w-lg max-h-[85vh] overflow-y-auto"
+          className="bg-popover border-border text-popover-foreground max-w-lg max-h-[85vh] overflow-y-auto"
           dir="rtl"
         >
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <Wrench className="w-5 h-5 text-amber-300" />
+              <Wrench className="w-5 h-5 text-warning" />
               حل المشاكل
             </DialogTitle>
-            <DialogDescription className="text-zinc-400 text-sm">
+            <DialogDescription className="text-muted-foreground text-sm">
               {readiness
                 ? `${readiness.workDate} · فرع #${readiness.branchId} · المتبقي: ${remaining}`
                 : 'لا توجد بيانات جاهزية'}
@@ -420,16 +420,16 @@ export default function DailyPayrollSmartFixModal({
           </DialogHeader>
 
           {isDayClosed && (
-            <p className="text-sm text-rose-300 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2">
+            <p className="text-sm text-destructive rounded-lg border border-destructive/40 bg-destructive-soft px-3 py-2">
               اليوم مقفل — لا يمكن تنفيذ إصلاحات التعديل. أعد فتح اليوم أولاً.
             </p>
           )}
 
           {allResolved ? (
-            <div className="flex flex-col items-center gap-2 py-8 text-emerald-300">
+            <div className="flex flex-col items-center gap-2 py-8 text-success">
               <CheckCircle2 className="w-10 h-10" />
               <p className="font-bold text-lg">تم حل جميع المشاكل</p>
-              <p className="text-sm text-emerald-200/80">
+              <p className="text-sm text-success">
                 {readiness?.recommendedState === 'READY_TO_CLOSE'
                   ? 'الجاهزية: جاهز للإقفال (حسب الخادم)'
                   : `التوصية الحالية: ${readiness?.recommendedState ?? '—'}`}
@@ -444,24 +444,24 @@ export default function DailyPayrollSmartFixModal({
                 return (
                   <li
                     key={key}
-                    className="rounded-lg border border-zinc-700/80 bg-zinc-950/50 px-3 py-2.5 space-y-2"
+                    className="rounded-lg border border-border bg-surface-muted px-3 py-2.5 space-y-2"
                   >
                     <div className="text-sm">
-                      <span className="font-medium text-white">
+                      <span className="font-medium text-foreground">
                         {b.empName ?? (b.empId != null ? `#${b.empId}` : 'عام')}
                       </span>
-                      <span className="text-zinc-400"> — </span>
-                      <span className="text-amber-100/90">
+                      <span className="text-muted-foreground"> — </span>
+                      <span className="text-warning">
                         {blockerMessageAr(b.code, b.message)}
                       </span>
                     </div>
 
                     {root ? (
-                      <div className="mr-3 border-r-2 border-amber-500/40 pr-3 space-y-2">
-                        <div className="text-sm text-amber-50/95">
-                          <span className="text-zinc-500 text-xs block mb-0.5">└─ سبب أعمق (من الخادم)</span>
+                      <div className="mr-3 border-r-2 border-warning/40 pr-3 space-y-2">
+                        <div className="text-sm text-warning">
+                          <span className="text-muted-foreground text-xs block mb-0.5">└─ سبب أعمق (من الخادم)</span>
                           {root.empName ? (
-                            <span className="font-medium text-white">{root.empName} — </span>
+                            <span className="font-medium text-foreground">{root.empName} — </span>
                           ) : null}
                           {blockerMessageAr(root.code, root.message)}
                         </div>
@@ -470,7 +470,7 @@ export default function DailyPayrollSmartFixModal({
                             type="button"
                             size="sm"
                             disabled={busy || isDayClosed}
-                            className="h-8 gap-1.5 bg-amber-700 hover:bg-amber-600"
+                            className="h-8 gap-1.5 bg-primary hover:bg-primary-hover text-primary-foreground"
                             onClick={() => handleRootFix(root)}
                           >
                             {root.fix.type === 'payroll_settings' ||
@@ -480,7 +480,7 @@ export default function DailyPayrollSmartFixModal({
                             ) : null}
                             {root.fix.labelAr}
                           </Button>
-                          <span className="text-[10px] text-zinc-500 font-mono">{root.code}</span>
+                          <span className="text-[10px] text-muted-foreground font-mono">{root.code}</span>
                         </div>
                       </div>
                     ) : (
@@ -501,7 +501,7 @@ export default function DailyPayrollSmartFixModal({
                           ) : null}
                           {b.fix?.labelAr ?? 'إصلاح'}
                         </Button>
-                        <span className="text-[10px] text-zinc-500 font-mono">{b.code}</span>
+                        <span className="text-[10px] text-muted-foreground font-mono">{b.code}</span>
                       </div>
                     )}
                   </li>
@@ -510,16 +510,16 @@ export default function DailyPayrollSmartFixModal({
             </ul>
           )}
 
-          {manualHint && <p className="text-sm text-amber-300/90">{manualHint}</p>}
-          {localError && <p className="text-sm text-rose-400">{localError}</p>}
-          {localOk && <p className="text-sm text-emerald-400">{localOk}</p>}
+          {manualHint && <p className="text-sm text-warning">{manualHint}</p>}
+          {localError && <p className="text-sm text-destructive">{localError}</p>}
+          {localOk && <p className="text-sm text-success">{localOk}</p>}
 
           <div className="flex flex-wrap gap-2 justify-end pt-2">
             <Button
               type="button"
               variant="outline"
               size="sm"
-              className="border-zinc-600 text-zinc-300"
+              className="border-border text-foreground"
               disabled={actingKey != null}
               onClick={() => void handleRefresh()}
             >

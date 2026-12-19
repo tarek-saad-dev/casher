@@ -712,9 +712,9 @@ export default function EmployeeMonthlySheetPanel() {
 
                   const rowClass = [
                     'border-b border-border h-[118px]',
-                    day.isToday ? 'bg-amber-500/[0.07]' : '',
+                    day.isToday ? 'bg-warning-soft' : '',
                     day.isFutureDate ? 'opacity-45' : '',
-                    day.attendance.statusCode === 'absent' ? 'bg-red-500/[0.04]' : '',
+                    day.attendance.statusCode === 'absent' ? 'bg-destructive-soft' : '',
                     day.isDayOff && !day.attendance.checkIn ? 'bg-card' : '',
                   ]
                     .filter(Boolean)

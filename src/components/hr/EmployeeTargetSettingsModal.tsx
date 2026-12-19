@@ -544,8 +544,8 @@ export default function EmployeeTargetSettingsModal({
   };
 
   const statusTone = isEnabled
-    ? 'bg-emerald-500/10 text-emerald-700 border-emerald-500/30'
-    : 'bg-amber-500/10 text-amber-700 border-amber-500/30';
+    ? 'bg-success-soft text-success border-success/30'
+    : 'bg-warning-soft text-warning border-warning/30';
 
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v && !busy) onClose(); }}>
