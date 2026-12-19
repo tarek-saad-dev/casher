@@ -26,6 +26,7 @@ import { customerEducationOccupationProfileMigration } from './025-customer-educ
 import { cutOfferOperationsMigration } from './029-cut-offer-operations';
 import { cutEducationCatalogMigration } from './028-cut-education-catalog';
 import { cutOfferCampaignMigration } from './027-cut-offer-campaign';
+import { bookingMarketingAttributionMigration } from './039-booking-marketing-attribution';
 import { drvoModuleRequiredMigrationsFromManifest } from '../../../src/platform/drvo/moduleManifest';
 
 /** Ordered DRVO migration manifest — single source of truth for migration order. */
@@ -57,6 +58,7 @@ export const DRVO_MIGRATIONS: DrvoMigrationDefinition[] = [
   cutOfferCampaignMigration,
   cutEducationCatalogMigration,
   cutOfferOperationsMigration,
+  bookingMarketingAttributionMigration,
 ];
 
 export function assertDrvoMigrationManifestValid(): void {
@@ -95,13 +97,16 @@ export function assertDrvoMigrationManifestValid(): void {
   // Identities 23 and 24 are already allocated to separate unmerged tracks.
   // Identity 25 was applied to production before the code branch was merged.
   // Retain all three identities and their immutable source checksums.
-  const reservedMigrationIds = new Set([23, 24]);
+  // Identities 30–38 are applied on staging by release-held tracks (#464/#515/#544,
+  // reconciled in #574/#575) and must keep those IDs; 039 (booking attribution, #605)
+  // ships independently. Plans/runs are key-based with dependency checks.
+  const reservedMigrationIds = new Set([23, 24, 30, 31, 32, 33, 34, 35, 36, 37, 38]);
   let expected = 1;
   for (let i = 0; i < DRVO_MIGRATIONS.length; i++) {
     const actual = DRVO_MIGRATIONS[i]!.migrationId;
     while (expected < actual && reservedMigrationIds.has(expected)) expected++;
     if (actual !== expected) {
-      throw new Error(`DRVO migration ids must be contiguous except reserved IDs 23/24 (gap at index ${i})`);
+      throw new Error(`DRVO migration ids must be contiguous except reserved IDs 23/24 and 30–38 (gap at index ${i})`);
     }
     expected++;
   }

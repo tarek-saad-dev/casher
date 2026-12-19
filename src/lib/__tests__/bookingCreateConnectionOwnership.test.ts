@@ -38,7 +38,8 @@ describe('bookingCreatePoolSafety', () => {
 
 describe('bookingCreatePersistenceContract', () => {
   it('persists PublicWorkDate / DayOffset / Absolute* / IdempotencyRequestID', () => {
-    const create = read('src/lib/booking/publicBookingCreate.ts');
+    // The Bookings INSERT lives in the shared insertBookingHead helper (#605).
+    const create = read('src/lib/booking/publicBookingCreate.ts') + read('src/lib/booking/insertBookingHead.ts');
     expect(create).toContain('PublicWorkDate');
     expect(create).toContain('PublicDayOffset');
     expect(create).toContain('AbsoluteStartUtc');
