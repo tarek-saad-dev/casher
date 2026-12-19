@@ -96,7 +96,7 @@ export default function ExpenseCategoryBreakdown({
                     <div className="flex items-center gap-2">
                       <div className="flex-1 bg-muted rounded-full h-2 overflow-hidden">
                         <div
-                          className="h-full bg-gradient-to-r from-red-500 to-red-600 transition-all duration-500"
+                          className="h-full bg-destructive transition-all duration-500"
                           style={{ width: `${Math.min(barWidth, 100)}%` }}
                         ></div>
                       </div>

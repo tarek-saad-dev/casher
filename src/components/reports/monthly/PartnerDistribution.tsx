@@ -46,8 +46,8 @@ export default function PartnerDistribution({ netProfit, loading, partners }: Pa
     return (
       <div className="p-6 bg-card border border-border rounded-lg">
         <div className="flex items-center gap-3 mb-4">
-          <div className="p-2 bg-blue-500/10 rounded-lg">
-            <Users className="h-5 w-5 text-blue-500" />
+          <div className="p-2 bg-info-soft rounded-lg">
+            <Users className="h-5 w-5 text-info" />
           </div>
           <h3 className="text-lg font-semibold">توزيع أرباح الشركاء</h3>
         </div>
@@ -61,8 +61,8 @@ export default function PartnerDistribution({ netProfit, loading, partners }: Pa
   return (
     <div className="p-6 bg-card border border-border rounded-lg">
       <div className="flex items-center gap-3 mb-6">
-        <div className="p-2 bg-blue-500/10 rounded-lg">
-          <Users className="h-5 w-5 text-blue-500" />
+        <div className="p-2 bg-info-soft rounded-lg">
+          <Users className="h-5 w-5 text-info" />
         </div>
         <h3 className="text-lg font-semibold">توزيع أرباح الشركاء</h3>
       </div>
@@ -70,11 +70,11 @@ export default function PartnerDistribution({ netProfit, loading, partners }: Pa
       {/* Net Amount Summary - Using Treasury Terminology */}
       <div className="mb-6 p-4 bg-muted/50 rounded-lg">
         <div className="text-sm text-muted-foreground mb-1">الصافي القابل للتوزيع</div>
-        <div className={`text-2xl font-bold ${netProfit >= 0 ? 'text-blue-600' : 'text-amber-600'}`}>
+        <div className={`text-2xl font-bold ${netProfit >= 0 ? 'text-info' : 'text-warning'}`}>
           {formatCurrency(netProfit)}
         </div>
         {netProfit < 0 && (
-          <div className="text-xs text-amber-600 mt-2">
+          <div className="text-xs text-warning mt-2">
             ⚠️ الصافي سالب - لا يوجد ربح للتوزيع
           </div>
         )}
@@ -106,9 +106,9 @@ export default function PartnerDistribution({ netProfit, loading, partners }: Pa
                   <div className="flex items-center gap-3">
                     <div 
                       className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold ${
-                        index === 0 ? 'bg-emerald-500/20 text-emerald-600' :
-                        index === 1 ? 'bg-blue-500/20 text-blue-600' :
-                        'bg-purple-500/20 text-purple-600'
+                        index === 0 ? 'bg-brand-soft text-brand' :
+                        index === 1 ? 'bg-brand-soft text-brand' :
+                        'bg-brand-soft text-brand'
                       }`}
                     >
                       {partner.name.charAt(0)}
@@ -123,7 +123,7 @@ export default function PartnerDistribution({ netProfit, loading, partners }: Pa
                 </td>
                 <td className="py-4 px-2 text-left">
                   <span className={`text-lg font-bold ${
-                    partner.profitShare >= 0 ? 'text-emerald-600' : 'text-amber-600'
+                    partner.profitShare >= 0 ? 'text-success' : 'text-warning'
                   }`}>
                     {formatCurrency(partner.profitShare)}
                   </span>
@@ -141,7 +141,7 @@ export default function PartnerDistribution({ netProfit, loading, partners }: Pa
               </td>
               <td className="py-4 px-2 text-left">
                 <span className={`text-lg font-bold ${
-                  netProfit >= 0 ? 'text-emerald-600' : 'text-amber-600'
+                  netProfit >= 0 ? 'text-success' : 'text-warning'
                 }`}>
                   {formatCurrency(netProfit)}
                 </span>
@@ -152,14 +152,14 @@ export default function PartnerDistribution({ netProfit, loading, partners }: Pa
       </div>
 
       {/* TODO Phase 2 Notice */}
-      <div className="mt-6 p-3 bg-amber-500/10 border border-amber-500/30 rounded-lg">
+      <div className="mt-6 p-3 bg-warning-soft border border-warning/30 rounded-lg">
         <div className="flex items-start gap-2">
-          <div className="text-amber-500 text-lg">⚠️</div>
+          <div className="text-warning text-lg">⚠️</div>
           <div>
-            <div className="text-sm font-medium text-amber-900 dark:text-amber-100">
+            <div className="text-sm font-medium text-warning dark:text-warning">
               TODO - المرحلة الثانية
             </div>
-            <div className="text-xs text-amber-700 dark:text-amber-300 mt-1">
+            <div className="text-xs text-warning dark:text-warning mt-1">
               سيتم إضافة تقارير تحليلية متقدمة للشركاء ومقارنات شهرية ورسوم بيانية تفصيلية
             </div>
           </div>
