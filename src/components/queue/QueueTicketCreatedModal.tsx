@@ -98,13 +98,13 @@ export function QueueTicketCreatedModal({
       >
         <div
           className="relative rounded-2xl border shadow-2xl w-full max-w-sm mx-4 overflow-hidden"
-          style={{ background: '#141418', borderColor: '#2A2A35' }}
+          style={{ background: 'var(--popover)', borderColor: 'var(--border)' }}
           onClick={e => e.stopPropagation()}
         >
           {/* Close */}
           <button
             onClick={onClose}
-            className="absolute top-3 left-3 p-1.5 rounded-lg text-zinc-500 hover:text-white hover:bg-zinc-800 transition-all z-10"
+            className="absolute top-3 left-3 p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-surface-muted transition-all z-10"
           >
             <X size={15} />
           </button>
@@ -112,25 +112,25 @@ export function QueueTicketCreatedModal({
           {/* Header band */}
           <div
             className="px-6 pt-6 pb-4 text-center"
-            style={{ background: 'linear-gradient(135deg, rgba(214,168,79,0.12), rgba(184,146,58,0.06))' }}
+            style={{ background: 'var(--brand-soft)' }}
           >
             <div className="flex items-center justify-center gap-2 mb-3">
-              <CheckCircle2 size={18} className="text-emerald-400" />
-              <span className="text-sm font-bold text-emerald-400">تم إنشاء التذكرة</span>
+              <CheckCircle2 size={18} className="text-success" />
+              <span className="text-sm font-bold text-success">تم إنشاء التذكرة</span>
             </div>
 
             {/* Big ticket code */}
             <div
               className="text-7xl font-black tracking-tight leading-none mb-1"
-              style={{ color: '#D6A84F', textShadow: '0 0 40px rgba(214,168,79,0.45)' }}
+              style={{ color: 'var(--brand)' }}
             >
               {data.ticketCode}
             </div>
-            <div className="text-xs text-zinc-500">رقم الانتظار</div>
+            <div className="text-xs text-muted-foreground">رقم الانتظار</div>
           </div>
 
           {/* Details */}
-          <div className="px-6 py-4 space-y-2 border-b border-zinc-800">
+          <div className="px-6 py-4 space-y-2 border-b border-border">
             {data.clientName && (
               <Row label="العميل" value={data.clientName} />
             )}
@@ -157,17 +157,17 @@ export function QueueTicketCreatedModal({
           </div>
 
           {/* Footer message */}
-          <div className="px-6 py-3 text-center text-[11px] text-zinc-500 border-b border-zinc-800">
+          <div className="px-6 py-3 text-center text-[11px] text-muted-foreground border-b border-border">
             احتفظ برقمك حتى يتم النداء عليك
           </div>
 
           {/* Print tip */}
-          <div className="px-5 py-2 text-center border-b border-zinc-800 space-y-1">
-            <p className="text-[10px] text-zinc-500 leading-relaxed">
-              💡 <span className="text-zinc-400">Margins = None</span> · ألغِ <span className="text-zinc-400">Headers &amp; footers</span>
+          <div className="px-5 py-2 text-center border-b border-border space-y-1">
+            <p className="text-[10px] text-muted-foreground leading-relaxed">
+              💡 <span className="text-muted-foreground">Margins = None</span> · ألغِ <span className="text-muted-foreground">Headers &amp; footers</span>
             </p>
-            <p className="text-[10px] text-zinc-600 leading-relaxed">
-              المقاس المقترح: <span className="text-zinc-400">80mm × 110mm</span> · لا تستخدم 80×3276mm
+            <p className="text-[10px] text-muted-foreground leading-relaxed">
+              المقاس المقترح: <span className="text-muted-foreground">80mm × 110mm</span> · لا تستخدم 80×3276mm
             </p>
           </div>
 
@@ -177,16 +177,16 @@ export function QueueTicketCreatedModal({
             <div className="flex gap-2">
               <button
                 onClick={handlePrint}
-                className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl border text-sm font-semibold transition-all hover:bg-zinc-800"
-                style={{ borderColor: '#3A3A45', color: '#D1D5DB' }}
+                className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl border text-sm font-semibold transition-all hover:bg-surface-muted"
+                style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
               >
                 <Printer size={15} />
                 طباعة
               </button>
               <button
                 onClick={() => setShowPreview(true)}
-                className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border text-xs font-semibold transition-all hover:bg-zinc-800"
-                style={{ borderColor: '#3A3A45', color: '#9CA3AF' }}
+                className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border text-xs font-semibold transition-all hover:bg-surface-muted"
+                style={{ borderColor: 'var(--border)', color: 'var(--muted-foreground)' }}
               >
                 <Eye size={13} />
                 معاينة
@@ -200,7 +200,7 @@ export function QueueTicketCreatedModal({
                 <button
                   onClick={handleStopSpeak}
                   className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl border text-sm font-semibold transition-all"
-                  style={{ borderColor: 'rgba(239,68,68,0.4)', color: '#EF4444', background: 'rgba(239,68,68,0.08)' }}
+                  style={{ borderColor: 'var(--border)', color: 'var(--destructive)', background: 'var(--destructive-soft)' }}
                 >
                   <VolumeX size={15} />
                   إيقاف
@@ -208,8 +208,8 @@ export function QueueTicketCreatedModal({
               ) : (
                 <button
                   onClick={handleSpeak}
-                  className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl border text-sm font-semibold transition-all hover:bg-zinc-800"
-                  style={{ borderColor: 'rgba(59,130,246,0.4)', color: '#60A5FA', background: 'rgba(59,130,246,0.06)' }}
+                  className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl border text-sm font-semibold transition-all hover:bg-surface-muted"
+                  style={{ borderColor: 'var(--border)', color: 'var(--info)', background: 'var(--info-soft)' }}
                 >
                   <Volume2 size={15} />
                   نداء الآن
@@ -218,7 +218,7 @@ export function QueueTicketCreatedModal({
             </div>
 
             {speechError && (
-              <p className="text-xs text-red-400 text-center">{speechError}</p>
+              <p className="text-xs text-destructive text-center">{speechError}</p>
             )}
 
             {/* Row 2: New + Close */}
@@ -226,15 +226,15 @@ export function QueueTicketCreatedModal({
               <button
                 onClick={onNewTicket}
                 className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-semibold transition-all"
-                style={{ background: 'linear-gradient(135deg,#D6A84F,#B8923A)', color: '#000' }}
+                style={{ background: 'var(--primary)', color: 'var(--primary-foreground)' }}
               >
                 <Plus size={15} />
                 رقم جديد
               </button>
               <button
                 onClick={onClose}
-                className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl border text-sm font-semibold transition-all hover:bg-zinc-800"
-                style={{ borderColor: '#3A3A45', color: '#9CA3AF' }}
+                className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl border text-sm font-semibold transition-all hover:bg-surface-muted"
+                style={{ borderColor: 'var(--border)', color: 'var(--muted-foreground)' }}
               >
                 <Ticket size={15} />
                 لوحة الانتظار
@@ -248,7 +248,7 @@ export function QueueTicketCreatedModal({
       {toastMsg && (
         <div
           className="fixed bottom-6 right-1/2 translate-x-1/2 z-[60] px-5 py-3 rounded-xl text-sm font-semibold shadow-xl"
-          style={{ background: '#1F2937', color: '#F9FAFB', border: '1px solid #374151' }}
+          style={{ background: 'var(--popover)', color: 'var(--popover-foreground)', border: '1px solid var(--border)' }}
         >
           {toastMsg}
         </div>
@@ -263,7 +263,7 @@ export function QueueTicketCreatedModal({
           <div onClick={e => e.stopPropagation()} className="relative">
             <button
               onClick={() => setShowPreview(false)}
-              className="absolute -top-8 left-0 text-white text-xs px-3 py-1 rounded bg-zinc-700 hover:bg-zinc-600 no-print"
+              className="absolute -top-8 left-0 text-foreground text-xs px-3 py-1 rounded bg-card hover:bg-surface-muted no-print"
             >
               ✕ إغلاق المعاينة
             </button>
@@ -278,8 +278,8 @@ export function QueueTicketCreatedModal({
 function Row({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-start justify-between gap-3 text-sm">
-      <span className="text-zinc-500 text-xs shrink-0">{label}</span>
-      <span className="text-white font-medium text-right text-xs leading-relaxed">{value}</span>
+      <span className="text-muted-foreground text-xs shrink-0">{label}</span>
+      <span className="text-foreground font-medium text-right text-xs leading-relaxed">{value}</span>
     </div>
   );
 }
