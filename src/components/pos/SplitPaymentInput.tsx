@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useEffect, useCallback } from 'react';
 import { Banknote, CreditCard, Wallet, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -75,12 +75,11 @@ export default function SplitPaymentInput({
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-muted-foreground">تفاصيل الدفع</h3>
-        <span className="text-xs text-muted-foreground">
-          الإجمالي: {formatCurrency(grandTotal)}
-        </span>
-      </div>
+      <h3 className="text-sm font-bold text-foreground">توزيع مبلغ الفاتورة</h3>
+      <dl className="grid grid-cols-2 gap-2 rounded-lg border border-border bg-surface-muted p-3 text-sm">
+        <div className="min-w-0"><dt className="text-xs text-muted-foreground">المبلغ المطلوب</dt><dd className="mt-1 break-words font-bold tabular-nums text-foreground">{formatCurrency(grandTotal)} ج.م</dd></div>
+        <div className="min-w-0"><dt className="text-xs text-muted-foreground">المبلغ الموزع</dt><dd className="mt-1 break-words font-bold tabular-nums text-foreground">{formatCurrency(totalAllocated)} ج.م</dd></div>
+      </dl>
 
       {/* Payment Method Inputs */}
       <div className="space-y-2">
@@ -92,21 +91,21 @@ export default function SplitPaymentInput({
           return (
             <div 
               key={method.ID} 
-              className={`flex items-center gap-2 p-2 rounded-lg border transition-colors ${
+              className={`flex flex-wrap items-center gap-2 p-2 rounded-lg border transition-colors ${
                 amount > 0 
                   ? isMain 
                     ? 'border-primary bg-primary/5' 
                     : 'border-border bg-surface-muted/30'
-                  : 'border-transparent'
+                  : 'border-border'
               }`}
             >
               <div className={`p-1.5 rounded ${amount > 0 ? 'text-primary' : 'text-muted-foreground'}`}>
                 {getIcon(method.Name)}
               </div>
               
-              <div className="flex-1">
-                <div className="flex items-center gap-2">
-                  <span className={`text-sm font-medium ${amount > 0 ? 'text-foreground' : 'text-muted-foreground'}`}>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className={`break-words text-sm font-medium ${amount > 0 ? 'text-foreground' : 'text-muted-foreground'}`}>
                     {method.Name}
                   </span>
                   {isMain && (
@@ -117,23 +116,26 @@ export default function SplitPaymentInput({
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <Input
                   type="number"
                   min="0"
                   step="0.01"
                   value={amount || ''}
                   onChange={(e) => handleAmountChange(method.ID, e.target.value)}
-                  className="w-24 text-right h-8 text-sm"
+                  aria-label={`مبلغ الدفع — ${method.Name}`}
+                  className="w-24 min-h-11 text-end text-sm tabular-nums"
                   placeholder="0.00"
                 />
                 <Button
                   variant="ghost"
                   size="sm"
                   onClick={() => handleSetFullAmount(method.ID)}
-                  className="h-8 px-2 text-xs text-muted-foreground hover:text-foreground"
+                  type="button"
+                  aria-label={`دفع كامل المبلغ باستخدام ${method.Name}`}
+                  className="min-h-11 px-2 text-xs text-muted-foreground hover:text-foreground"
                 >
-                  الكل
+                  كامل المبلغ
                 </Button>
               </div>
             </div>
@@ -142,10 +144,10 @@ export default function SplitPaymentInput({
       </div>
 
       {/* Balance Status */}
-      <div className={`p-2.5 rounded-lg text-sm ${
+      <div role="status" aria-live="polite" className={`p-3 rounded-lg text-sm ${
         isBalanced 
-          ? 'bg-success/10 border border-success/20' 
-          : 'bg-warning/10 border border-warning/20'
+          ? 'bg-success-soft border border-success/30' 
+          : 'bg-warning-soft border border-warning/30'
       }`}>
         <div className="flex items-center gap-2">
           {isBalanced ? (
@@ -153,8 +155,8 @@ export default function SplitPaymentInput({
               <CheckCircle2 className="w-4 h-4 text-success" />
               <span className="text-success">
                 {hasMultiplePayments 
-                  ? `دفع مختلط: ${mainMethod?.Name} (${formatCurrency(mainPayment?.amount || 0)})`
-                  : 'تم التوزيع بنجاح'
+                  ? `التوزيع مكتمل — دفع مختلط: ${mainMethod?.Name} (${formatCurrency(mainPayment?.amount || 0)} ج.م)`
+                  : 'التوزيع مطابق لإجمالي الفاتورة'
                 }
               </span>
             </>
@@ -163,8 +165,8 @@ export default function SplitPaymentInput({
               <AlertCircle className="w-4 h-4 text-warning" />
               <span className="text-warning">
                 {remaining > 0 
-                  ? `متبقي: ${formatCurrency(remaining)}`
-                  : `زائد: ${formatCurrency(Math.abs(remaining))}`
+                  ? `متبقي للتوزيع: ${formatCurrency(remaining)} ج.م`
+                  : `مبلغ زائد: ${formatCurrency(Math.abs(remaining))} ج.م`
                 }
               </span>
             </>
