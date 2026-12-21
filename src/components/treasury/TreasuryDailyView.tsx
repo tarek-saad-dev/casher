@@ -329,7 +329,9 @@ function TreasuryDailyBranchView({
     (operationalBranch != null
       ? operationalBranch.branchId === branchId
       : currentDayShift.currentShift?.shiftMoveId === activeShiftMoveId);
-  const exactDayCloseEvidenceScope = Boolean(filters.newDay) && !filters.dateFrom && !filters.dateTo && filters.userId == null;
+  const exactDayCloseScope = Boolean(filters.newDay) && !filters.dateFrom && !filters.dateTo &&
+    filters.shiftMoveId == null && filters.userId == null;
+  const canOpenDayClose = exactDayCloseScope && Boolean(loadedSummaryQuery) && !loading && !error;
 
   const handleShiftClosed = async () => {
     await refresh();
@@ -390,6 +392,8 @@ function TreasuryDailyBranchView({
               {canCloseDay && (
                 <button
                   onClick={() => setShowClosePanel(true)}
+                  disabled={!canOpenDayClose}
+                  aria-describedby={!exactDayCloseScope ? 'treasury-day-close-scope-help' : undefined}
                   className="flex min-h-11 items-center gap-1.5 rounded-xl border border-warning/40 bg-warning px-4 py-2 text-xs font-bold text-warning-foreground shadow-sm transition-colors hover:bg-warning/90 sm:min-h-0 sm:gap-2 sm:text-sm"
                 >
                   <Lock className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden />
@@ -415,6 +419,12 @@ function TreasuryDailyBranchView({
           currentDay={currentDayShift?.currentDay || null}
           currentShift={currentDayShift?.currentShift || null}
         />
+
+        {canCloseDay && treasuryData && !exactDayCloseScope && (
+          <p id="treasury-day-close-scope-help" className="text-sm text-muted-foreground">
+            لقفل اليوم اختار يوم عمل واحد، وشيل فلاتر الفترة والوردية والمستخدم علشان تظهر كل حركات الفرع في اليوم ده.
+          </p>
+        )}
 
         {receiptAuditQuery && (
           <Link className="inline-block text-sm text-primary underline" href={'/treasury/daily/receipt-audit?' + receiptAuditQuery}>
@@ -587,13 +597,14 @@ function TreasuryDailyBranchView({
         />
       )}
 
-      {canCloseDay && showClosePanel && !error && loadedSummaryQuery && treasuryData && (
+      {canCloseDay && showClosePanel && canOpenDayClose && treasuryData && (
         <TreasuryClosePanel
-          incomeSources={exactDayCloseEvidenceScope ? treasuryData.incomeSources : undefined}
+          incomeSources={treasuryData.incomeSources}
           totalInflow={treasuryData.summary.totalInflow}
           paymentMethods={treasuryData.paymentMethods}
           newDay={filters.newDay!}
-          shiftMoveId={filters.shiftMoveId || undefined}
+          expectedBranchId={branchId}
+          onBranchMismatch={rejectBranch}
           onClose={() => setShowClosePanel(false)}
           onSaved={handleReload}
         />

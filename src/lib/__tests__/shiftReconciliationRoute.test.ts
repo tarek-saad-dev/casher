@@ -51,8 +51,8 @@ function setup(opts: {
   return { executeAuditedAction, poolQuery, AuditedActionError };
 }
 
-function post(body: unknown) {
-  return new Request('http://localhost/api/treasury/shift-reconciliation', {
+function post(body: unknown, endpoint = 'shift-reconciliation', assertedBranch?: number) {
+  return new Request(`http://localhost/api/treasury/${endpoint}${assertedBranch == null ? '' : `?expectedBranchId=${assertedBranch}`}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -64,6 +64,21 @@ describe('POST /api/treasury/shift-reconciliation', () => {
     vi.resetModules();
     vi.clearAllMocks();
   });
+
+  it.each(['reconciliation', 'shift-reconciliation'])(
+    'rejects stale signed branch before financial reads or audited mutation: %s',
+    async (endpoint) => {
+      const ctx = setup({ shiftReads: [] });
+      const { POST } = endpoint === 'reconciliation'
+        ? await import('@/app/api/treasury/reconciliation/route')
+        : await import('@/app/api/treasury/shift-reconciliation/route');
+      const res = await POST(post({}, endpoint, 4));
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ code: 'TREASURY_BRANCH_MISMATCH' });
+      expect(ctx.poolQuery).not.toHaveBeenCalled();
+      expect(ctx.executeAuditedAction).not.toHaveBeenCalled();
+    },
+  );
 
   it('never reads TblTreasuryCloseRecon.VarianceAmount (absent in production schema)', () => {
     for (const rel of [
@@ -131,7 +146,7 @@ describe('POST /api/treasury/shift-reconciliation', () => {
     });
     const { POST } = await import('@/app/api/treasury/shift-reconciliation/route');
     const { closeTreasuryShift } = await import('@/lib/actions/treasuryActions');
-    const res = await POST(post({ shiftMoveId: 42, reconciliations: [] }));
+    const res = await POST(post({ shiftMoveId: 42, reconciliations: [] }, 'shift-reconciliation', 3));
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ success: true, shiftMoveId: 42, auditId: 900 });
     expect(closeTreasuryShift).toHaveBeenCalledWith({}, expect.objectContaining({

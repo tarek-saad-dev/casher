@@ -12,7 +12,9 @@ vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams()
 vi.mock('@/components/shared/PageHeader', () => ({ default: ({ children }: { children: React.ReactNode }) => <header>{children}</header> }));
 vi.mock('@/components/treasury/TreasuryKpiCards', () => ({ default: ({ summary }: { summary: { totalInflow: number } }) => <p>Inflow {summary.totalInflow}</p> }));
 vi.mock('@/components/treasury/TreasuryFiltersBar', () => ({ default: ({ onFilterChange }: { onFilterChange: (filters: object) => void }) => (
-  <button onClick={() => onFilterChange({ newDay: null, dateFrom: '2026-12-01', dateTo: '2026-12-21', shiftMoveId: null, userId: null })}>change scope</button>
+  <><button onClick={() => onFilterChange({ newDay: null, dateFrom: '2026-12-01', dateTo: '2026-12-21', shiftMoveId: null, userId: null })}>change scope</button>
+  <button onClick={() => onFilterChange({ newDay: '2026-12-21', dateFrom: null, dateTo: null, shiftMoveId: 9, userId: 7 })}>narrow scope</button>
+  <button onClick={() => onFilterChange({ newDay: '2026-12-21', dateFrom: null, dateTo: null, shiftMoveId: null, userId: null })}>full scope</button></>
 ) }));
 vi.mock('@/components/treasury/TreasuryHoldBreakdown', () => ({ default: () => null }));
 vi.mock('@/components/treasury/PaymentMethodBreakdownTable', () => ({ default: () => null }));
@@ -208,4 +210,29 @@ it('hides links until the new filter has its own successful summary', async () =
   fireEvent.click(screen.getByRole('button', { name: 'change scope' }));
   expect(screen.queryByRole('link', { name: 'مراجعة إيصالات الخزنة' })).toBeNull();
   expect(screen.queryByRole('link', { name: 'مطابقة الفواتير والخزنة' })).toBeNull();
+});
+
+it('requires the unfiltered business day before opening manager day close', async () => {
+  session.branch = 4;
+  session.manager = true;
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.includes('/current')) return response({ currentDay: { newDay: '2026-12-21' } });
+    if (url.includes('/movements')) return response({ movements: [], pagination: {} });
+    return response(data(120));
+  }));
+  render(<TreasuryDailyView />);
+  await screen.findByRole('button', { name: 'قفل اليوم' });
+  for (const label of ['change scope', 'narrow scope']) {
+    fireEvent.click(screen.getByRole('button', { name: label }));
+    const close = await screen.findByRole<HTMLButtonElement>('button', { name: 'قفل اليوم' });
+    expect(close.disabled).toBe(true);
+    expect(screen.getByText(/وشيل فلاتر الفترة والوردية والمستخدم/)).toBeDefined();
+    fireEvent.click(close);
+    expect(screen.queryByText('Close panel')).toBeNull();
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'full scope' }));
+  const close = await screen.findByRole<HTMLButtonElement>('button', { name: 'قفل اليوم' });
+  expect(close.disabled).toBe(false);
+  fireEvent.click(close);
+  expect(screen.getByText('Close panel')).toBeDefined();
 });

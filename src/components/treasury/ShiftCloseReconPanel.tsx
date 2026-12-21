@@ -153,12 +153,14 @@ export default function ShiftCloseReconPanel({
         notes: notes[pm.paymentMethodKey] || undefined,
       }));
 
-      const response = await fetch('/api/treasury/shift-reconciliation', {
+      const endpoint = '/api/treasury/shift-reconciliation' + (expectedBranchId == null ? '' : `?expectedBranchId=${expectedBranchId}`);
+      const response = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ shiftMoveId, reconciliations }),
       });
       const result = await response.json();
+      if (response.status === 409 && result.code === TREASURY_BRANCH_MISMATCH) onBranchMismatch?.();
       if (!response.ok || !result.success) {
         throw new Error(result.error || 'فشل تقفيل الوردية');
       }

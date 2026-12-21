@@ -1,3 +1,4 @@
+import { rejectUnexpectedTreasuryBranch } from '@/lib/treasury/expectedBranchResponse';
 import { NextRequest, NextResponse } from 'next/server';
 import { getPool } from '@/lib/db';
 import sql from 'mssql';
@@ -50,6 +51,8 @@ export async function POST(request: NextRequest) {
     const { isActiveBranchContext } = await import('@/lib/branch/context');
     const branch = await requireBranchOperatorContext();
     if (!isActiveBranchContext(branch)) return branch;
+    const branchMismatch = rejectUnexpectedTreasuryBranch(new URL(request.url).searchParams, branch.branchId);
+    if (branchMismatch) return branchMismatch;
 
     db = await getPool();
     const body: ReconciliationRequest & { reason?: string } = await request.json();
