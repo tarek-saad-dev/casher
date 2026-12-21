@@ -7,6 +7,9 @@ import type { DailyTreasuryData, TreasurySummary, PaymentMethodBreakdown, Treasu
 import { isFinancialReportClassificationEnabled } from '@/lib/accounting/financialReportFlags';
 import { maybeBuildClassificationPayloadForDateRange } from '@/lib/accounting/financialReportClassificationService';
 import { appendTreasuryCashMoveFilters } from '@/lib/services/treasuryCashMoveFilters';
+import { tenantIdForBranchContext } from '@/platform/masterData/tenantScope';
+import { dailyTreasuryIncomeSql } from '@/lib/treasury/dailyIncomeSql';
+import { buildDailyTreasuryIncomeSources, type TreasuryIncomeGroup, type TreasurySaleLine } from '@/lib/treasury/incomeBreakdown';
 
 /**
  * GET /api/treasury/daily-summary
@@ -209,10 +212,28 @@ export async function GET(request: NextRequest) {
       }
     }
     
+    let incomeSources: DailyTreasuryData['incomeSources'];
+    if (searchParams.get('includeIncomeSources') === '1' && (params.newDay || params.dateFrom || params.dateTo || params.shiftMoveId)) {
+      try {
+        const tenantId = await tenantIdForBranchContext(branch, db);
+        const req = db.request().input('branchId', sql.Int, branch.branchId).input('tenantId', sql.UniqueIdentifier, tenantId);
+        for (const [key, value] of Object.entries(params)) {
+          req.input(key, key === 'shiftMoveId' || key === 'userId' ? sql.Int : sql.Date, value);
+        }
+        const result = await req.query(dailyTreasuryIncomeSql(whereClause));
+        const [rows, lines] = result.recordsets as unknown as [TreasuryIncomeGroup[], TreasurySaleLine[]];
+        incomeSources = buildDailyTreasuryIncomeSources(rows, lines, totalInflow);
+      } catch {
+        // A failed analytical read must not prevent reconciliation or changing shifts.
+        incomeSources = null;
+      }
+    }
+
     const response: DailyTreasuryData = {
       summary,
       paymentMethods,
-      filters: filterInfo
+      filters: filterInfo,
+      incomeSources,
     };
 
     if (!isFinancialReportClassificationEnabled()) {

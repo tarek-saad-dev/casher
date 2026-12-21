@@ -40,6 +40,8 @@ export type DailyTreasuryData = {
   summary: TreasurySummary;
   paymentMethods: PaymentMethodBreakdown[];
   filters: TreasuryFilters;
+  /** Undefined: not requested. Null: details could not reconcile to the existing card. */
+  incomeSources?: import('@/lib/treasury/incomeBreakdown').TreasuryIncomeItem[] | null;
 } & Partial<import('@/lib/types/financial-report-classification').FinancialReportClassificationPayload>;
 
 export interface TreasuryMovement {
