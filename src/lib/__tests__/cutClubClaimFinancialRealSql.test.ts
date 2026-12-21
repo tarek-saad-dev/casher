@@ -600,9 +600,12 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
       expect((await refundCredit(coinInvoice)).status).toBe(200);
       expect(await coinState()).toEqual({Balance:300,Lifetime:500,Awards:1,Allocations:1,Invoices:0});
       const reversal=(await pool.request().input('invoice',sql.Int,coinInvoice).query(`
-        SELECT ClientID,PointsDelta,PointsBefore,PointsAfter FROM dbo.TblLoyaltyPointLedger
-        WHERE SourceInvID=@invoice AND MovementType=N'REFERRAL_BONUS_REVERSAL'`)).recordset;
-      expect(reversal).toEqual([{ClientID:7,PointsDelta:-250,PointsBefore:550,PointsAfter:300}]);
+        SELECT ClientID,PointsDelta,PointsBefore,PointsAfter,SourceInvID FROM dbo.TblLoyaltyPointLedger
+        WHERE MovementType=N'REFERRAL_BONUS_REVERSAL' AND Notes=CONCAT(N'Referral reward taken back, invoice ',@invoice)`)).recordset;
+      expect(reversal).toEqual([{ClientID:7,PointsDelta:-250,PointsBefore:550,PointsAfter:300,SourceInvID:null}]);
+      // The award stays as history, detached from the deleted invoice.
+      expect((await pool.request().query(`SELECT SourceInvID,PointsDelta FROM dbo.TblLoyaltyPointLedger WHERE MovementType=N'REFERRAL_BONUS'`)).recordset)
+        .toEqual([{SourceInvID:null,PointsDelta:250}]);
       expect((await refundCredit(coinInvoice)).status).toBe(404);
       expect(await coinState()).toEqual({Balance:300,Lifetime:500,Awards:1,Allocations:1,Invoices:0});
       expect(await auditDynamicReferralLedger(pool)).toEqual(cleanAudit);

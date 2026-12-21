@@ -134,8 +134,16 @@ export async function reverseReferralCoinsOnSourceRefund(tx:Transaction,input:{t
  // The reversal row is written even when nothing is left to take, so the refund is recorded once.
  const inserted=await write().query(`
   INSERT dbo.TblLoyaltyPointLedger(ClientID,ClientLoyaltyID,MovementType,PointsDelta,PointsBefore,PointsAfter,SourceInvID,SourceInvType,Notes,IdempotencyKey,CreatedAt)
-  OUTPUT INSERTED.LedgerID VALUES(@owner,@loyalty,N'REFERRAL_BONUS_REVERSAL',@delta,@before,@after,@invoice,N'مبيعات',N'Program referral reward taken back on source refund',@key,SYSUTCDATETIME());`);
+  OUTPUT INSERTED.LedgerID VALUES(@owner,@loyalty,N'REFERRAL_BONUS_REVERSAL',@delta,@before,@after,NULL,NULL,
+   CONCAT(N'Referral reward taken back, invoice ',@invoice),@key,SYSUTCDATETIME());`);
  const ledgerId=Number(inserted.recordset[0]?.LedgerID);
  if(!validId(ledgerId))reject('COIN_LEDGER_MISMATCH');
+ // The friend's invoice is deleted in the same transaction and the ledger keeps a
+ // foreign key to it. The referrer's award row is detached from the invoice so it
+ // survives as history; ReferralProgramAllocation keeps the invoice number.
+ const detached=await q().input('awardLedger',sql.BigInt,Number(awarded.LedgerID)).input('invoice',sql.Int,input.invoiceId).query(`
+  UPDATE dbo.TblLoyaltyPointLedger SET SourceInvID=NULL,SourceInvType=NULL
+  WHERE LedgerID=@awardLedger AND SourceInvID=@invoice AND MovementType=N'REFERRAL_BONUS';`);
+ if(detached.rowsAffected[0]!==1)reject('COIN_LEDGER_MISMATCH');
  return {takenMinor:take,ledgerId};
 }
