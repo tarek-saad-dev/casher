@@ -22,6 +22,8 @@ import {
   requireBranchAdminAccess,
   requireBranchOperationAccess,
 } from '@/lib/branch/context';
+import { requireAuthenticatedBranchContext } from '@/lib/branch/operationalGates';
+import { getSession } from '@/lib/session';
 import type { AgentToolCheck, AgentToolDefinition } from './types';
 
 export type AgentToolCaller = {
@@ -79,6 +81,43 @@ async function runCheck(check: AgentToolCheck): Promise<CheckOutcome> {
           userName: session.UserName,
           tenantId: session.TenantId ?? null,
           branchId: session.ActiveBranchID ?? null,
+        },
+      };
+    }
+    case 'session': {
+      const session = await getSession();
+      if (!session) return deny('SESSION_REQUIRED', 401);
+      return {
+        ok: true,
+        caller: {
+          userId: session.UserID,
+          userName: session.UserName,
+          tenantId: session.TenantId ?? null,
+          branchId: session.ActiveBranchID ?? null,
+        },
+      };
+    }
+    case 'authenticated': {
+      const auth = await authenticate();
+      if (!isAuthResult(auth)) return deny('SESSION_REQUIRED', auth.status);
+      return {
+        ok: true,
+        caller: {
+          userId: auth.userId,
+          userName: auth.userName,
+          tenantId: auth.tenantId,
+          branchId: auth.activeBranchId ?? null,
+        },
+      };
+    }
+    case 'authenticated_branch': {
+      const branch = await requireAuthenticatedBranchContext();
+      if (isResponse(branch)) return deny('ACTIVE_BRANCH_REQUIRED', branch.status);
+      return {
+        ok: true,
+        caller: {
+          userId: branch.userId,
+          branchId: branch.branchId,
         },
       };
     }

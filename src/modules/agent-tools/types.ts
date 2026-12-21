@@ -19,6 +19,9 @@ export type AgentToolMethod = 'GET';
  */
 export type AgentToolCheck =
   | { readonly kind: 'tenant_session' }
+  | { readonly kind: 'session' }
+  | { readonly kind: 'authenticated' }
+  | { readonly kind: 'authenticated_branch' }
   | { readonly kind: 'page'; readonly pagePath: string }
   | { readonly kind: 'admin' }
   | { readonly kind: 'super_admin' }
