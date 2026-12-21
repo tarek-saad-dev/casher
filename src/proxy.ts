@@ -47,6 +47,18 @@ export function proxy(req: NextRequest) {
     );
   }
 
+  if (classification.kind === 'service_token') {
+    const hasSession = Boolean(req.cookies.get(COOKIE_NAME)?.value);
+    const presented = (req.headers.get('authorization') ?? '').trim();
+    if (hasSession || /^Bearer\s+\S+$/i.test(presented)) {
+      return nextWithPathname(req, pathname);
+    }
+    return NextResponse.json(
+      { ok: false, code: 'SERVICE_TOKEN_MISSING', message: 'Missing bearer token' },
+      { status: 401 },
+    );
+  }
+
   if (classification.kind === 'cron_bearer') {
     const hasSession = Boolean(req.cookies.get(COOKIE_NAME)?.value);
     if (hasSession || isCronBearerAuthorized(req.headers.get('authorization'))) {

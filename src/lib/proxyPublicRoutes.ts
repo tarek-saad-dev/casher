@@ -59,6 +59,15 @@ export const CRON_BEARER_PREFIX_ROUTES = [
 ] as const;
 
 /**
+ * Service-token routes (Instinct read bridge): allowed through the edge without a session cookie
+ * when a Bearer token is present. The route handler is authoritative: it verifies the scoped
+ * service token and refuses anything else, so the edge gate here is only a shape check.
+ */
+export const SERVICE_TOKEN_PREFIX_ROUTES = [
+  '/api/agent/service/',
+] as const;
+
+/**
  * Tenant channel webhooks: allowed through the edge without a session cookie when a Bearer
  * token is present. The route handler is authoritative: it resolves the token hash to exactly
  * one active TenantMessagingChannel and rejects anything else.
@@ -107,6 +116,12 @@ export function isCronBearerPath(pathname: string): boolean {
   );
 }
 
+export function isServiceTokenPath(pathname: string): boolean {
+  return (SERVICE_TOKEN_PREFIX_ROUTES as readonly string[]).some((p) =>
+    matchesRoutePrefix(pathname, p),
+  );
+}
+
 export function isWhatsAppInboxWebhookPath(pathname: string): boolean {
   return (WHATSAPP_INBOX_WEBHOOK_PREFIX_ROUTES as readonly string[]).some((p) =>
     matchesRoutePrefix(pathname, p),
@@ -139,11 +154,18 @@ export function isWhatsAppInboxWebhookAuthorized(
  * Cron paths require Bearer when there is no session cookie (checked by caller).
  */
 export function classifyProxyAuth(pathname: string): {
-  kind: 'static' | 'anonymous_public' | 'cron_bearer' | 'whatsapp_inbox_webhook' | 'session_required';
+  kind:
+    | 'static'
+    | 'anonymous_public'
+    | 'cron_bearer'
+    | 'whatsapp_inbox_webhook'
+    | 'service_token'
+    | 'session_required';
 } {
   if (isStaticOrNextAsset(pathname)) return { kind: 'static' };
   if (isAnonymousPublicPath(pathname)) return { kind: 'anonymous_public' };
   if (isWhatsAppInboxWebhookPath(pathname)) return { kind: 'whatsapp_inbox_webhook' };
+  if (isServiceTokenPath(pathname)) return { kind: 'service_token' };
   if (isCronBearerPath(pathname)) return { kind: 'cron_bearer' };
   return { kind: 'session_required' };
 }
