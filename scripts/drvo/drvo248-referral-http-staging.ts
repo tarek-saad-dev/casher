@@ -30,6 +30,9 @@ loader._load = function allowServerOnly(name, parent, isMain) {
 const DB = 'last132_agent';
 const LOGIN = 'drvo_agent';
 const BASE = 'http://127.0.0.1:5521';
+// Next.js reports a loopback request's nextUrl.origin as localhost, and the admin and POS
+// JSON routes compare the Origin header with it, so a same-origin browser call carries this.
+const SAME_ORIGIN = 'http://localhost:5521';
 const MARKER = 'CUT248-HTTP-' + crypto.randomBytes(6).toString('hex').toUpperCase();
 const PHONE = '010' + String(crypto.randomInt(10000000, 99999999));
 const voucherPilot = process.env.DRVO_DYNAMIC_VOUCHER_HTTP_TEST === '1';
@@ -577,7 +580,7 @@ async function main(): Promise<void> {
     if(voucherPilot){
       const admin='/api/admin/cut-club/referrals/programs';
       const sameOrigin=(body:unknown):RequestInit=>({
-        method:'POST',headers:{'content-type':'application/json',cookie,origin:BASE},
+        method:'POST',headers:{'content-type':'application/json',cookie,origin:SAME_ORIGIN},
         body:JSON.stringify(body),
       });
       const saved=await requireStatus(await http(admin,sameOrigin({
