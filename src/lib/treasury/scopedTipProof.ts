@@ -30,6 +30,16 @@ export async function readScopedTipBeneficiary(
   readProof: (receipt: ScopedBeneficiaryReceipt) => Promise<readonly { employeeId: number; ledgerId: number }[]>,
   readEmployee: Parameters<typeof readTreasuryBeneficiary>[3],
 ) {
+  return readScopedEmployeeProof('employee-tips', viewer, receipt, readProof, readEmployee);
+}
+
+async function readScopedEmployeeProof(
+  kind: 'employee-tips' | 'employee-funding',
+  viewer: BeneficiaryViewer,
+  receipt: ScopedBeneficiaryReceipt,
+  readProof: (receipt: ScopedBeneficiaryReceipt) => Promise<readonly { employeeId: number; ledgerId: number }[]>,
+  readEmployee: Parameters<typeof readTreasuryBeneficiary>[3],
+) {
   if (viewer.hrPageAllowed !== true || viewer.treasuryEvidenceAllowed !== true
     || viewer.treasuryReportAllowed !== true || !viewer.tenantId || viewer.tenantId !== receipt.tenantId
     || viewer.activeBranchId !== receipt.branchId || viewer.expectedBranchId !== receipt.branchId
@@ -38,9 +48,44 @@ export async function readScopedTipBeneficiary(
   try {
     const rows = await readProof(receipt);
     return readTreasuryBeneficiary(viewer, receipt, rows.map(row => ({
-      kind: 'employee-tips', scope: receipt, employeeId: row.employeeId, ledgerId: row.ledgerId,
+      kind, scope: receipt, employeeId: row.employeeId, ledgerId: row.ledgerId,
     })), readEmployee);
   } catch {
     return null;
   }
+}
+
+/** The funding writer persists EmpID on both rows. No category-to-employee
+ * fallback is allowed. A named employee here is the payer, not the recipient.
+ */
+export function scopedFundingProofSql(where: string): string {
+  return `
+    SELECT TOP (2) cm.EmpID AS employeeId, ledger.ID AS ledgerId
+    FROM dbo.TblCashMove cm
+    LEFT JOIN dbo.TblShiftMove sm ON sm.ID = cm.ShiftMoveID
+    INNER JOIN dbo.TblEmp employee ON employee.EmpID = cm.EmpID AND employee.TenantId = @tenantId
+    INNER JOIN dbo.TblEmpLedgerEntry ledger ON ledger.CashMoveID = cm.ID
+      AND ledger.EntryReason = N'employee_funding' AND ledger.EntryDirection = N'credit'
+      AND ISNULL(ledger.IsVoided, 0) = 0 AND ledger.RefType = N'TblCashMove' AND ledger.RefID = cm.ID
+      AND ledger.EmpID = cm.EmpID AND ledger.BranchID = cm.BranchID
+      AND ledger.Amount = cm.GrandTolal AND ledger.EntryDate = CONVERT(date, cm.invDate)
+    WHERE (${where}) AND cm.ID = @receiptId AND cm.BranchID = @branchId
+      AND cm.invType = N'ايرادات' AND cm.inOut = N'in' AND cm.GrandTolal > 0 AND cm.EmpID > 0
+      AND ISNULL(cm.IsEmployeePayrollIncome, 0) = 0
+      AND ISNULL(cm.IsReversed, 0) = 0 AND cm.ReversalOfCashMoveId IS NULL
+      AND cm.GrandTolal = CONVERT(decimal(28, 2), @receiptCents) / 100
+      AND EXISTS (SELECT 1 FROM dbo.Location loc WHERE loc.LegacyBranchId = cm.BranchID AND loc.TenantId = @tenantId)
+      AND 1 = (SELECT COUNT(*) FROM dbo.TblEmpLedgerEntry attached WHERE attached.CashMoveID = cm.ID
+        AND attached.EntryReason IN (N'tip', N'employee_funding', N'advance_repayment', N'settlement')
+        AND ISNULL(attached.IsVoided,0) = 0);`;
+}
+
+export async function readScopedFundingPayer(
+  viewer: BeneficiaryViewer,
+  receipt: ScopedBeneficiaryReceipt,
+  readProof: Parameters<typeof readScopedTipBeneficiary>[2],
+  readEmployee: Parameters<typeof readTreasuryBeneficiary>[3],
+) {
+  const result = await readScopedEmployeeProof('employee-funding', viewer, receipt, readProof, readEmployee);
+  return result ? { role: 'payer' as const, displayName: result.displayName } : null;
 }
