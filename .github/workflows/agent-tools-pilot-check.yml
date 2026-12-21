@@ -1,0 +1,77 @@
+name: Agent Tools Pilot Check
+
+# Read-only look at the agent tool trail on production: how many rows the two tables hold and the
+# newest of them, printed into this run's log.
+#
+# SELECT only. It runs `scripts/agent-tools/pilot-check.ts` on the box with the app's own environment
+# and pool, the same way the production migration control plane reads the database, and it changes
+# nothing. No restart, no deploy, no writes.
+
+on:
+  workflow_dispatch:
+    inputs:
+      rows:
+        description: 'How many newest rows to print per table (1-100)'
+        required: false
+        default: '20'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-tools-pilot-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Read the agent tool trail
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Validate input
+        env:
+          ROWS: ${{ inputs.rows }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$ROWS" =~ ^[0-9]+$ ]] || (( ROWS < 1 || ROWS > 100 )); then
+            echo "rows must be a whole number between 1 and 100" >&2
+            exit 1
+          fi
+          echo "rows=$ROWS"
+
+      - name: Configure SSH
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Read the trail
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          ROWS: ${{ inputs.rows }}
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" \
+            "ROWS='$ROWS' bash -s" <<'REMOTE'
+          set -euo pipefail
+
+          cd /home/casher/app
+
+          if [[ ! -f scripts/agent-tools/pilot-check.ts ]]; then
+            echo "ERROR: scripts/agent-tools/pilot-check.ts is not on the box yet." >&2
+            echo "Deploy main first (Deploy Casher to VPS), then run this check again." >&2
+            exit 1
+          fi
+
+          echo "Running as: $(id -un)"
+          echo "App directory: $(pwd)"
+          npx --no-install tsx scripts/agent-tools/pilot-check.ts --rows="$ROWS"
+          REMOTE
