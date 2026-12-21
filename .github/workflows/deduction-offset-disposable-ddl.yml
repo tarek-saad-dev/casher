@@ -1,0 +1,45 @@
+name: Deduction offset — disposable SQL DDL
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - '.github/workflows/deduction-offset-disposable-ddl.yml'
+      - 'db/migrations/proposed-forward-deduction-offset-link.sql'
+      - 'scripts/test-fixtures/deduction-offset-ddl-*.sql'
+permissions:
+  contents: read
+jobs:
+  synthetic-ddl:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/forward-deduction-offset-link'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Test exact migration twice against isolated SQL Server
+        shell: bash
+        run: |
+          set -euo pipefail
+          image='mcr.microsoft.com/mssql/server@sha256:45a1a9d13ca5574cf8e0fe4ae73ab77248b66d9c3132ac9658fb6c16dd72a8af'
+          name="deduction-ddl-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+          export MSSQL_SA_PASSWORD="QaA!$(openssl rand -hex 24)"
+          echo "::add-mask::$MSSQL_SA_PASSWORD"
+          docker pull "$image"
+          docker run -d --name "$name" --network none -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD "$image" >/dev/null
+          cmd() { docker exec -i "$name" /opt/mssql-tools18/bin/sqlcmd -S 127.0.0.1 -U sa -P "$MSSQL_SA_PASSWORD" -C -b -f 65001 "$@"; }
+          ready=0
+          for attempt in $(seq 1 45); do
+            if cmd -l 2 -Q 'SELECT 1' >/dev/null 2>&1; then ready=1; break; fi
+            sleep 2
+          done
+          test "$ready" -eq 1
+          cmd -d master -Q 'CREATE DATABASE CasherDeductionDdlSmoke'
+          cmd -d CasherDeductionDdlSmoke < scripts/test-fixtures/deduction-offset-ddl-baseline.sql
+          for repeat in 1 2; do
+            cmd -d CasherDeductionDdlSmoke < db/migrations/proposed-forward-deduction-offset-link.sql
+          done
+          cmd -d CasherDeductionDdlSmoke < scripts/test-fixtures/deduction-offset-ddl-assert.sql
