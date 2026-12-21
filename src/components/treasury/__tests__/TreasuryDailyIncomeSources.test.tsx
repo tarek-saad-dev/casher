@@ -19,3 +19,42 @@ it('does not surface irreconcilable figures as zero or substitute categories', (
   expect(html).toContain('تعذر مطابقة تفاصيل الوارد');
   expect(html).not.toContain('١٠٠٫٠٠');
 });
+
+const periodSummary = {
+  employeeInvoiceNet: 107598.62, priorInvoiceServiceCash: 3130,
+  selectedPeriodServiceCash: 107598.62, laterInvoiceServiceCash: 0,
+  undatedInvoiceServiceCash: 0, serviceCash: 110728.62,
+  productCash: 3251.38, totalCash: 122307.38,
+};
+const liveSources = [
+  { key: 'services' as const, label: 'خدمات الصنايعية', amount: 110728.62 },
+  { key: 'products' as const, label: 'مبيعات المنتجات', amount: 3251.38 },
+  { key: 'internal-payment-transfers' as const, label: 'تحويلات داخلية بين طرق الدفع', amount: 1940 },
+  { key: 'other' as const, label: 'باقي الوارد', amount: 6387.38 },
+];
+
+it('shows current net in a green comparison above the separate receipt sources without altering total', () => {
+  const html = renderToStaticMarkup(<TreasuryDailyIncomeSources
+    total={122307.38} sources={liveSources} periodSummary={periodSummary} />);
+  expect(html).toContain('صافي خدمات فواتير الفترة');
+  expect(html).toContain('text-success');
+  expect(html).toContain('تحصيل خدمات فواتير الفترة');
+  expect(html).toContain('تحصيل فواتير خدمات من فترات سابقة');
+  expect(html).toContain('٣٬١٣٠٫٠٠');
+  expect(html).toContain('مبيعات المنتجات');
+  expect(html).toContain('١٢٢٬٣٠٧٫٣٨');
+  expect(html).toContain('تحويلات داخلية بين طرق الدفع');
+  expect(html.match(/١٬٩٤٠٫٠٠/g)).toHaveLength(1);
+});
+
+it('does not replace cash figures with invoice net, or turn mismatched snapshots into matches', () => {
+  const html = renderToStaticMarkup(<TreasuryDailyIncomeSources
+    total={122307.38} sources={liveSources} periodSummary={{ ...periodSummary, employeeInvoiceNet: 120000 }} />);
+  expect(html).toContain('١٢٠٬٠٠٠٫٠٠');
+  expect(html).toContain('١٠٧٬٥٩٨٫٦٢');
+
+  const stale = renderToStaticMarkup(<TreasuryDailyIncomeSources
+    total={122307.38} sources={liveSources} periodSummary={{ ...periodSummary, totalCash: 120000 }} />);
+  expect(stale).not.toContain('صافي خدمات فواتير الفترة');
+  expect(stale).toContain('١١٠٬٧٢٨٫٦٢');
+});

@@ -3,7 +3,7 @@ import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
 import { isActiveBranchContext, requireActiveBranchContext } from '@/lib/branch';
 import { getPool, sql } from '@/lib/db';
 import { companyInvoicePredicate } from '@/lib/reports/companyInvoiceScope';
-import { buildTreasuryInvoiceReconciliation, type ReconciliationInvoice } from '@/lib/reports/treasuryInvoiceReconciliation';
+import { buildTreasuryInvoiceReconciliation, summarizeTreasuryInvoicePeriod, type ReconciliationInvoice } from '@/lib/reports/treasuryInvoiceReconciliation';
 import type { DetailLineForAllocation } from '@/lib/services/employeeInvoiceAllocation';
 import { appendTreasuryCashMoveFilters } from '@/lib/services/treasuryCashMoveFilters';
 import { dailyTreasuryIncomeSql } from '@/lib/treasury/dailyIncomeSql';
@@ -114,6 +114,9 @@ export async function GET(request: NextRequest) {
       cashGroups, cashLines, treasuryTotal: amounts[0].treasuryTotal,
     });
     if (!bridge) return json({ error: 'الأرقام ما اتطابقتش أثناء القراءة. أعد تحميل التقرير.' }, 409);
+    if (params.get('view') === 'period-summary') {
+      return json({ branchId: branch.branchId, periodSummary: summarizeTreasuryInvoicePeriod(bridge) });
+    }
     return json({ ...bridge, branchName: branch.branchName, treasuryFilters: { newDay, shiftMoveId, userId, businessDayCashOnly } });
   } catch {
     return json({ error: 'تعذر تحميل مطابقة الفواتير والخزنة.' }, 500);

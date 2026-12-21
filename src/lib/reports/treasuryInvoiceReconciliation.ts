@@ -157,3 +157,41 @@ export function buildTreasuryInvoiceReconciliation(input: Input) {
       || a.invoiceType.localeCompare(b.invoiceType) || a.invoiceId - b.invoiceId),
   };
 }
+
+
+export type TreasuryInvoicePeriodSummary = {
+  employeeInvoiceNet: number;
+  priorInvoiceServiceCash: number;
+  selectedPeriodServiceCash: number;
+  laterInvoiceServiceCash: number;
+  undatedInvoiceServiceCash: number;
+  serviceCash: number;
+  productCash: number;
+  totalCash: number;
+};
+
+/** Cash timing groups use invoice date, regardless of company/employee eligibility. */
+export function summarizeTreasuryInvoicePeriod(
+  bridge: NonNullable<ReturnType<typeof buildTreasuryInvoiceReconciliation>>,
+): TreasuryInvoicePeriodSummary {
+  let prior = 0, selected = 0, later = 0, undated = 0;
+  for (const row of bridge.rows) {
+    const amount = cents(row.selectedServiceCash);
+    const date = row.invoiceDate;
+    const millis = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? Date.parse(date + 'T00:00:00Z') : NaN;
+    if (!date || !Number.isFinite(millis) || new Date(millis).toISOString().slice(0, 10) !== date) undated += amount;
+    else if (date < bridge.fromDate) prior += amount;
+    else if (date > bridge.toDate) later += amount;
+    else selected += amount;
+  }
+  return {
+    employeeInvoiceNet: bridge.totals.employeeAllocatedInvoiceNet,
+    priorInvoiceServiceCash: prior / 100,
+    selectedPeriodServiceCash: selected / 100,
+    laterInvoiceServiceCash: later / 100,
+    undatedInvoiceServiceCash: undated / 100,
+    serviceCash: bridge.totals.selectedTreasuryServiceCash,
+    productCash: bridge.totals.selectedTreasuryProductCash,
+    totalCash: bridge.totals.totalTreasuryCash,
+  };
+}
