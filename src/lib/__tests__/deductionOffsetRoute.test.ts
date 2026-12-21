@@ -39,13 +39,13 @@ vi.mock('@/lib/db',()=>{
       if(query.includes('INSERT INTO [dbo].[TblCashMove]')){
         const kind=this.args.inOut==='out'?'cash-out':'cash-in';
         cx.events.push(kind);cx.pending.push(kind);
-        return {recordset:[{ID:kind==='cash-out'?101:102}]};
+        return {recordset:[{ID:kind==='cash-out'?101:102,ReceiptDate:'2026-12-21',ReceiptTime:'12.00'}]};
       }
       if(query.includes('INSERT dbo.TreasuryDeductionOffsetLink')){
         cx.events.push('link-attempt');
         if(cx.failLink)throw Error('synthetic link failure');
         cx.pending.push('link');
-        cx.pendingReplay={CommandHash:this.args.commandHash,BranchId:this.args.branchId,OutCashMoveId:101,ExpenseInvId:9001,IncomeInvId:9002};
+        cx.pendingReplay={CommandHash:this.args.commandHash,BranchId:this.args.branchId,OutCashMoveId:101,ExpenseInvId:9001,IncomeInvId:9002,ReceiptDate:'2026-12-21',ReceiptTime:'12.00'};
         return {recordset:[]};
       }
       throw Error('Unmodeled query in HTTP transaction fixture');
@@ -70,6 +70,8 @@ const request=(amount=25.75,requestKey=key)=>new NextRequest('http://localhost/a
 });
 beforeEach(()=>{
   vi.stubEnv('TREASURY_DEDUCTION_OFFSET_CAPTURE_ENABLED','true');
+  vi.stubEnv('TREASURY_DEDUCTION_OFFSET_CLASSIFICATION_ENABLED','true');
+  vi.stubEnv('FINANCIAL_REPORT_CLASSIFICATION_ENABLED','true');
   cx.authorized=true;cx.failLink=false;cx.events=[];cx.rows=[];cx.pending=[];cx.replay=null;cx.pendingReplay=null;cx.next=9001;
 });
 afterEach(()=>vi.unstubAllEnvs());
@@ -83,7 +85,7 @@ describe('canonical deduction POST with mocked operational identity and database
     cx.events=[];
     const retry=await POST(request());
     expect(retry.status).toBe(200);
-    expect(await retry.json()).toMatchObject({replayed:true,deductionInvID:9001,deductionCashMoveId:101,incomeInvID:9002});
+    expect(await retry.json()).toMatchObject({replayed:true,deductionInvID:9001,deductionCashMoveId:101,incomeInvID:9002,receiptDate:'2026-12-21',receiptTime:'12.00'});
     expect(cx.events).toEqual(['serializable','locked-day','read-key','commit']);
     cx.events=[];
     const conflict=await POST(request(26));
@@ -108,3 +110,20 @@ describe('canonical deduction POST with mocked operational identity and database
     expect(cx.events).toEqual([]);
   });
 });
+
+it.each([false,true].flatMap(capture=>[false,true].flatMap(reader=>[false,true].map(general=>[capture,reader,general]))))(
+  'requires compatible reader flags only when capture is on (%s %s %s)', async (capture,reader,general)=>{
+    vi.stubEnv('TREASURY_DEDUCTION_OFFSET_CAPTURE_ENABLED',String(capture));
+    vi.stubEnv('TREASURY_DEDUCTION_OFFSET_CLASSIFICATION_ENABLED',String(reader));
+    vi.stubEnv('FINANCIAL_REPORT_CLASSIFICATION_ENABLED',String(general));
+    const reply=await POST(request());
+    if(capture&&!(reader&&general)){
+      expect(reply.status).toBe(503);
+      expect(await reply.json()).toMatchObject({code:'DEDUCTION_CAPTURE_READER_DISABLED'});
+      expect(cx.events).toEqual([]);
+    }else{
+      expect(reply.status).toBe(201);
+      expect(cx.rows.includes('link')).toBe(capture);
+      if(!capture)expect(await reply.json()).not.toHaveProperty('receiptDate');
+    }
+  });

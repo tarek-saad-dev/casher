@@ -36,6 +36,8 @@ describe.runIf(process.env.DEDUCTION_ROUTE_FIXTURE==='1')('canonical deduction r
       scope.pool=pool;
       vi.stubEnv('TREASURY_DEDUCTION_OFFSET_CAPTURE_ENABLED','true');
       vi.stubEnv('EMP_LEDGER_DUAL_WRITE_ENABLED','true');
+      vi.stubEnv('TREASURY_DEDUCTION_OFFSET_CLASSIFICATION_ENABLED','true');
+      vi.stubEnv('FINANCIAL_REPORT_CLASSIFICATION_ENABLED','true');
       const {POST}=await import('@/app/api/deductions/route');
       const req=(key:string,amount=25.75)=>new NextRequest('http://localhost/api/deductions',{
         method:'POST',headers:{'content-type':'application/json','idempotency-key':key},
@@ -65,8 +67,10 @@ describe.runIf(process.env.DEDUCTION_ROUTE_FIXTURE==='1')('canonical deduction r
       expect(replies.map(reply=>reply.status).sort(), JSON.stringify(replies.map(({status,body})=>({status,code:body.code,error:body.error})))).toEqual([200,201]);
       const initial=replies.find(reply=>reply.status===201)?.body;
       expect(replies.find(reply=>reply.status===200)?.body).toMatchObject({
-        replayed:true,deductionInvID:initial.deductionInvID,deductionCashMoveId:initial.deductionCashMoveId,incomeInvID:initial.incomeInvID,
+        replayed:true,deductionInvID:initial.deductionInvID,deductionCashMoveId:initial.deductionCashMoveId,incomeInvID:initial.incomeInvID,receiptDate:initial.receiptDate,receiptTime:initial.receiptTime,
       });
+      expect(initial.receiptDate).toBe('2026-12-21');
+      expect(typeof initial.receiptTime).toBe('string');
       expect((await POST(req(key,26))).status).toBe(409);
       expect(await counts()).toEqual({cash:2,debit:1,advances:0,links:1,legs:2,settlementCategory:1});
       vi.stubEnv('TREASURY_DEDUCTION_OFFSET_CAPTURE_ENABLED','false');

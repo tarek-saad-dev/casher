@@ -305,8 +305,8 @@ export default function DeductionsPage() {
       setReceiptDeduction({
         deductionInvID: result.deductionInvID,
         incomeInvID: result.incomeInvID,
-        invDate: currentDate,
-        invTime: currentTime,
+        invDate: typeof result.receiptDate === 'string' ? result.receiptDate : currentDate,
+        invTime: typeof result.receiptTime === 'string' ? result.receiptTime : currentTime,
         employeeName: result.employeeName,
         categoryName: result.categoryName,
         amount: result.amount,

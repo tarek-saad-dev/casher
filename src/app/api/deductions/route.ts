@@ -1,3 +1,4 @@
+import { isFinancialReportClassificationEnabled } from '@/lib/accounting/financialReportFlags';
 import { DEDUCTION_REPLAY_SQL } from '@/lib/treasury/deductionReplaySql';
 import { deductionCommandHash, parseDeductionRequestKey } from '@/lib/treasury/deductionReplay';
 import { NextRequest, NextResponse } from 'next/server';
@@ -118,6 +119,12 @@ export async function POST(req: NextRequest) {
     }
     const userID = sessionUser.UserID;
 
+    const captureTypedOffset = process.env.TREASURY_DEDUCTION_OFFSET_CAPTURE_ENABLED === 'true';
+    if (captureTypedOffset && (!isFinancialReportClassificationEnabled() ||
+      process.env.TREASURY_DEDUCTION_OFFSET_CLASSIFICATION_ENABLED !== 'true')) {
+      return NextResponse.json({ error:'التقاط تسويات الخصم متوقف لحد ما يبقى قارئ الإثبات جاهز.',
+        code:'DEDUCTION_CAPTURE_READER_DISABLED' }, { status:503 });
+    }
     const db = await getPool();
     console.log(`[deductions] ──── SAVE DEDUCTION START ──── UserID=${userID}, EmployeeID=${body.employeeId}`);
 
@@ -186,7 +193,6 @@ export async function POST(req: NextRequest) {
 
     // ──── Get or create "معادلة" income category ────
     const settlementCatName = 'معادلة';
-    const captureTypedOffset = process.env.TREASURY_DEDUCTION_OFFSET_CAPTURE_ENABLED === 'true';
     // Preserve legacy setup; a typed request must not write even category metadata before replay resolution.
     const legacySettlementExpINID = captureTypedOffset ? null
       : await ensureTenantFinanceCategory(db, tenantId, settlementCatName, 'ايرادات');
@@ -223,7 +229,7 @@ export async function POST(req: NextRequest) {
         const previous = await new sql.Request(transaction)
           .input('tenantId', sql.UniqueIdentifier, tenantId)
           .input('requestKey', sql.UniqueIdentifier, requestKey)
-          .query<{ CommandHash: string; BranchId: number; OutCashMoveId: number; ExpenseInvId: number; IncomeInvId: number }>(DEDUCTION_REPLAY_SQL);
+          .query<{ CommandHash: string; BranchId: number; OutCashMoveId: number; ExpenseInvId: number; IncomeInvId: number; ReceiptDate: string; ReceiptTime: string }>(DEDUCTION_REPLAY_SQL);
         const found = previous.recordset[0];
         if (found) {
           if (found.BranchId !== gated.branch.branchId || found.CommandHash !== commandHash) {
@@ -233,7 +239,7 @@ export async function POST(req: NextRequest) {
           await transaction.commit();
           return NextResponse.json({ deductionInvID: found.ExpenseInvId, deductionCashMoveId: found.OutCashMoveId,
             incomeInvID: found.IncomeInvId, employeeName: employee.EmpName, categoryName: employee.AdvanceCatName,
-            amount, ledgerDualWrite: true, ledgerSync: null, replayed: true });
+            amount, ledgerDualWrite: true, ledgerSync: null, replayed: true, receiptDate: found.ReceiptDate, receiptTime: found.ReceiptTime });
         }
       }
       // Allocate invID safely (no TABLOCKX)
@@ -302,11 +308,11 @@ export async function POST(req: NextRequest) {
         .input('BranchID',        sql.Int,              gated.branch.branchId)
         .input('BusinessDayID',   sql.Int,              gated.day.id);
 
-      const incomeResult = await incomeReq.query<{ ID: number }>(`
+      const incomeResult = await incomeReq.query<{ ID: number; ReceiptDate: string; ReceiptTime: string }>(`
         INSERT INTO [dbo].[TblCashMove] (
           invID, invType, invDate, invTime, ClientID,
           ExpINID, GrandTolal, inOut, Notes, ShiftMoveID, PaymentMethodID, BranchID, BusinessDayID
-        ) ${captureTypedOffset ? 'OUTPUT INSERTED.ID' : ''} VALUES (
+        ) ${captureTypedOffset ? 'OUTPUT INSERTED.ID, CONVERT(char(10), INSERTED.invDate, 23) AS ReceiptDate, INSERTED.invTime AS ReceiptTime' : ''} VALUES (
           @invID, @invType, @invDate, @invTime, @ClientID,
           @ExpINID, @GrandTolal, @inOut, @Notes, @ShiftMoveID, @PaymentMethodID, @BranchID, @BusinessDayID
         )
@@ -344,6 +350,8 @@ export async function POST(req: NextRequest) {
         amount,
         ledgerDualWrite: ledgerResult.ledgerDualWrite,
         ledgerSync: ledgerResult.outcome ?? null,
+        ...(captureTypedOffset && incomeResult.recordset?.[0] ? {receiptDate:incomeResult.recordset[0].ReceiptDate,
+          receiptTime:incomeResult.recordset[0].ReceiptTime} : {}),
       }, { status: 201 });
     } catch (err) {
       if (err instanceof EmployeeLedgerDualWriteError) {

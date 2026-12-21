@@ -83,3 +83,9 @@ The link now pins the exact active advance ledger row ID with an immutable uniqu
 The legacy secondary cash edit and low-level hard-delete/ledger cleanup now hold the forward leg lock before changing a linked target. Admin advance void and historical advance sync also check the leg in their write transactions. **Still not rollout-ready:** these app hooks do not certify every direct SQL/maintenance path. Do not add enabled hot-table triggers without checking action-specific `OUTPUT` compatibility in disposable SQL Server. Capture and profit classification stay off until the remaining inventory and isolation tests pass.
 
 The NEW link pins the canonical employee ledger debit reason `deduction`. The existing advance category mapping selects the expense category but does not change ledger semantics. A legacy `advance` debit never qualifies as the pin and is never converted by this proposal.
+
+### Runtime prerequisite and rollback order
+
+Enable the general financial classifier and the proven-only offset reader **before** enabling capture. An explicitly requested capture with either reader disabled rejects the request before DB work; it never writes a legacy substitute. Pause capture first before reader changes; keep both readers active for already-linked records while investigating. No historical classification is introduced. Raw drawer/incoming/outgoing, methods and close continue counting both cash legs; only the proven classified P&L reader treats the counterpart as non-revenue.
+
+Exact replay uses the signed eligible current branch/day/shift and the in-page stable token, not cross-scope storage. Typed receipts return persisted original date/time on creation and replay; legacy responses stay compatible.

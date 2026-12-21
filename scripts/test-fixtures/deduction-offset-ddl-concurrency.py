@@ -16,7 +16,7 @@ SET XACT_ABORT ON;
 SET TRANSACTION ISOLATION LEVEL SERIALIZABLE;
 DECLARE @tenantId uniqueidentifier='da1bbe10-94ab-42b3-88bf-76dd0905b201',
         @requestKey uniqueidentifier='{request}', @hash char(64)=REPLICATE('b',64);
-CREATE TABLE #Replay(CommandHash char(64),BranchId int,OutCashMoveId int,ExpenseInvId int,IncomeInvId int);
+CREATE TABLE #Replay(CommandHash char(64),BranchId int,OutCashMoveId int,ExpenseInvId int,IncomeInvId int,ReceiptDate char(10),ReceiptTime nvarchar(50));
 BEGIN TRAN;
 INSERT INTO #Replay
 {query}
@@ -25,8 +25,8 @@ INSERT INTO #Replay
 def fixture(cash, debit):
     return f"""
 INSERT dbo.TblCashMove OUTPUT INSERTED.ID VALUES
- ({cash},{9000+cash},7,4,N'مصروفات',N'out',8,9,'20261221',3,25.75,0,NULL),
- ({cash+1},{9001+cash},7,5,N'ايرادات',N'in',8,9,'20261221',3,25.75,0,NULL);
+ ({cash},{9000+cash},7,4,N'مصروفات',N'out',8,9,'20261221',3,25.75,0,NULL,N'12.00'),
+ ({cash+1},{9001+cash},7,5,N'ايرادات',N'in',8,9,'20261221',3,25.75,0,NULL,N'12.00');
 INSERT dbo.TblEmpLedgerEntry OUTPUT INSERTED.ID
  VALUES({debit},2,{cash},7,N'deduction',N'debit',0,25.75,N'TblCashMove',{cash},'20261221');
 INSERT dbo.TreasuryDeductionOffsetLink
