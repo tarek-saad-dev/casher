@@ -105,6 +105,24 @@ async function main() {
       }
     }
     await pool.request().batch(plan.backupSql);
+    console.log(`BACKUP OK: ${plan.backupFile}`);
+    try {
+      const row = (
+        await pool
+          .request()
+          .input('file', plan.backupFile)
+          .query(
+            `SELECT TOP 1 bs.backup_finish_date, bs.backup_size, bs.has_backup_checksums, bs.is_damaged, bs.is_copy_only
+               FROM msdb.dbo.backupset bs
+               JOIN msdb.dbo.backupmediafamily mf ON mf.media_set_id = bs.media_set_id
+              WHERE mf.physical_device_name = @file
+              ORDER BY bs.backup_finish_date DESC`,
+          )
+      ).recordset[0];
+      console.log(`-- backup history: ${row ? JSON.stringify(row) : 'not visible to this login'}`);
+    } catch (err) {
+      console.log(`-- backup history not readable: ${err instanceof Error ? err.message : String(err)}`);
+    }
     await pool.request().batch(plan.verifySql);
     console.log(`PASS: ${plan.backupFile} written and verified.`);
   } finally {
@@ -113,6 +131,8 @@ async function main() {
 }
 
 main().catch((err) => {
+  const preceding = (err as { precedingErrors?: Array<{ message?: string }> })?.precedingErrors ?? [];
+  for (const e of preceding) if (e?.message) console.error(e.message);
   console.error(err instanceof Error ? err.message : err);
   process.exit(1);
 });
