@@ -56,7 +56,7 @@ jobs:
           approval="$(jq -r '.approval // ""' /tmp/migration-command.json)"
 
           [[ "$requested_by" == "tarek-saad-dev" ]] || { echo "Invalid requested_by" >&2; exit 1; }
-          [[ "$action" == "PLAN" || "$action" == "APPLY" ]] || { echo "Invalid action" >&2; exit 1; }
+          [[ "$action" == "PLAN" || "$action" == "APPLY" || "$action" == "BACKUP" ]] || { echo "Invalid action" >&2; exit 1; }
           [[ "$pr_number" =~ ^[1-9][0-9]*$ ]] || { echo "Invalid PR number" >&2; exit 1; }
           [[ "$target_sha" =~ ^[a-f0-9]{40}$ ]] || { echo "Invalid target SHA" >&2; exit 1; }
           [[ "$migrations" =~ ^$|^[a-z0-9-]+(,[a-z0-9-]+)*$ ]] || { echo "Invalid migrations list" >&2; exit 1; }
@@ -72,6 +72,13 @@ jobs:
           [[ "$base_ref" == "main" ]] || { echo "PR base must be main" >&2; exit 1; }
           [[ "$state" == "open" ]] || { echo "PR must be open" >&2; exit 1; }
           [[ "$head_sha" == "$target_sha" ]] || { echo "PR head changed after command creation" >&2; exit 1; }
+
+          if [[ "$action" == "BACKUP" ]]; then
+            [[ "$approval" == "TAREK_APPROVED_PRODUCTION_BACKUP" ]] || {
+              echo "Missing explicit production backup approval marker" >&2
+              exit 1
+            }
+          fi
 
           if [[ "$action" == "APPLY" ]]; then
             [[ "$approval" == "TAREK_APPROVED_PRODUCTION_MIGRATION" ]] || {
@@ -106,10 +113,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
+      # BACKUP runs the trusted backup script from main; PLAN/APPLY run the exact approved PR head.
       - name: Checkout exact approved PR head
         uses: actions/checkout@v4
         with:
-          ref: ${{ needs.authorize.outputs.target_sha }}
+          ref: ${{ needs.authorize.outputs.action == 'BACKUP' && 'main' || needs.authorize.outputs.target_sha }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -170,6 +178,16 @@ jobs:
           if ! npm ci --no-audit --no-fund > .migration-npm-install.log 2>&1; then
             echo "Dependency installation failed for the isolated migration workspace." >&2
             exit 20
+          fi
+
+          if [[ "$ACTION" == "BACKUP" ]]; then
+            # Fixed action: COPY_ONLY + CHECKSUM backup of the configured production DB, then RESTORE VERIFYONLY.
+            npx tsx scripts/drvo/db-backup.ts \
+              --backup-dir=/var/opt/mssql/backup \
+              --execute \
+              --allow-production \
+              --require-disk-check
+            exit 0
           fi
 
           mode="$(printf '%s' "$ACTION" | tr '[:upper:]' '[:lower:]')"
