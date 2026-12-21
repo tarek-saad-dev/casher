@@ -286,7 +286,7 @@ export default function EmployeeAdditionalTargetModal({
           <div>
             <label className="block text-sm font-medium mb-2">المبلغ الإضافي</label>
             <Input
-              type="number"
+              type="number" inputMode="decimal"
               min={0}
               step="0.01"
               value={amount}

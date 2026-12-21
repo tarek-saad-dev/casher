@@ -126,7 +126,7 @@ export default function RecentInvoicesPanel({
         return;
       }
       event.preventDefault();
-      searchInputRef.current?.focus();
+      searchInputRef.current?.focus({ preventScroll: true });
     };
 
     window.addEventListener('keydown', handleShortcut);
@@ -242,7 +242,7 @@ export default function RecentInvoicesPanel({
           <Search className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <input
             ref={searchInputRef}
-            type="search"
+            type="search" inputMode="search" autoComplete="off"
             value={filters.invoiceSearchQuery}
             onChange={(event) =>
               setFilters((current) => ({ ...current, invoiceSearchQuery: event.target.value }))
@@ -389,7 +389,7 @@ export default function RecentInvoicesPanel({
 
             <div className="grid grid-cols-2 gap-2">
               <input
-                type="number"
+                type="number" inputMode="decimal"
                 min="0"
                 placeholder="الحد الأدنى"
                 value={filters.minAmount}
@@ -399,7 +399,7 @@ export default function RecentInvoicesPanel({
                 className="h-10 rounded-xl border border-border bg-background px-3 text-sm text-foreground"
               />
               <input
-                type="number"
+                type="number" inputMode="decimal"
                 min="0"
                 placeholder="الحد الأقصى"
                 value={filters.maxAmount}

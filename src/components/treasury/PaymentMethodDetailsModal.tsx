@@ -9,6 +9,7 @@ import type { TreasuryMovement } from '@/lib/types/treasury';
 import { getMovementTypeLabel, getMovementTypeSearchText } from '@/lib/treasury';
 import DeleteInvoiceDialog, { type DeleteInvoiceTarget } from '@/components/sales/DeleteInvoiceDialog';
 import { cashMoveDeleteToastMessage, notifyEmployeeLedgerRefresh } from '@/lib/cashMoveDeleteClient';
+import { useOperationalToast } from '@/components/session/OperationalToast';
 
 interface Props {
   paymentMethodKey: string; // 'unassigned' for NULL PaymentMethodID, else String(paymentMethodId)
@@ -62,6 +63,7 @@ export default function PaymentMethodDetailsModal({
   const [movements, setMovements] = useState<TreasuryMovement[]>([]);
   const [loading, setLoading]     = useState(true);
   const [error, setError]         = useState<string | null>(null);
+  const { showToast } = useOperationalToast();
   const [search, setSearch]       = useState('');
   const [direction, setDirection] = useState<DirectionFilter>('all');
   const [deletingId, setDeletingId] = useState<number | null>(null);
@@ -137,7 +139,7 @@ export default function PaymentMethodDetailsModal({
 
     if (kind === 'sales') {
       if (movement.invId == null) {
-        alert('لا يمكن مسح هذه الفاتورة: رقم الفاتورة غير موجود');
+        setError('لا يمكن مسح هذه الفاتورة: رقم الفاتورة غير موجود');
         return;
       }
       setSalesDeleteTarget({ invId: movement.invId });
@@ -187,7 +189,7 @@ export default function PaymentMethodDetailsModal({
       }
       if (typeof data.ledgerDeletedCount === 'number' && data.ledgerDeletedCount > 0) {
         notifyEmployeeLedgerRefresh();
-        alert(cashMoveDeleteToastMessage(data, 'تم حذف الحركة وحذف تأثيرها من دفتر الموظفين.'));
+        showToast(cashMoveDeleteToastMessage(data, 'تم حذف الحركة وحذف تأثيرها من دفتر الموظفين.'));
       }
       setCashMoveDeleteTarget(null);
       setCashMoveDeleteReason('');

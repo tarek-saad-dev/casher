@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo, useCallback, Suspense, type ReactNode } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef, Suspense, type MouseEvent as ReactMouseEvent, type ReactNode, type TouchEvent as ReactTouchEvent } from 'react';
 import { usePermissions } from '@/components/providers/PermissionsProvider';
 import { useTenantShell } from '@/components/tenant/TenantShellProvider';
 import { brandPrintTitle, brandWordmark } from '@/platform/branding/brandProfile';
@@ -19,16 +19,25 @@ import {
 import type { NavItem, NavSection, NavCategory } from './nav-config';
 import SidebarThemeSwitch from '@/components/theme/SidebarThemeSwitch';
 import { useMobileNav } from '@/components/layout/MobileNavContext';
-import { useNavMode } from '@/hooks/useNavMode';
+import { useNavMode, type NavMode } from '@/hooks/useNavMode';
 import { cn } from '@/lib/utils';
 import TopNav from './TopNav';
 import { useWhatsAppAttention } from '@/components/layout/WhatsAppAttentionProvider';
+import { snapshotScrollPositions, restoreScrollPositions } from './scrollPreservation';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // DRVO App Shell — shared permission-filtered desktop top navigation and mobile drawer.
 // Plum marks navigation context (active item), neutrals everywhere else.
 // No per-section colours, glows or emojis. Permission / tenant-app filtering
 // is unchanged: items come from nav-config and are filtered by canSeePage.
+//
+// SCROLL RULE: every component used as JSX in this file is defined at module
+// scope. Defining a component inside MainNav's body creates a brand-new
+// component type on every render, so React unmounts/remounts its whole
+// subtree — which reset the mobile drawer's scroll container to the top on
+// every tap (expand category/section, badge fetch, pathname change). The
+// render* helpers below are plain function calls returning host elements
+// inline, so their DOM identity is stable; keep it that way.
 // ─────────────────────────────────────────────────────────────────────────────
 
 interface MainNavProps {
@@ -50,12 +59,97 @@ function CountBadge({ count, tone = 'danger' }: { count: number; tone?: 'danger'
   );
 }
 
+function BrandMark({ logo, name, className }: { logo: string | null; name: string; className?: string }) {
+  return logo ? (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={logo} alt={name} className={cn('object-contain', className)} />
+  ) : (
+    <div
+      className={cn('flex items-center justify-center rounded-lg bg-brand font-bold text-brand-foreground', className)}
+      aria-label={name}
+    >
+      {name.trim().charAt(0)}
+    </div>
+  );
+}
+
+function NavSkeleton() {
+  return (
+    <div className="flex flex-col gap-2 p-2" aria-hidden>
+      {[72, 56, 64, 48, 60].map((w, i) => (
+        <div key={i} className="h-7 animate-pulse rounded-md bg-muted" style={{ width: `${w}%` }} />
+      ))}
+    </div>
+  );
+}
+
+function NavModeToggle({ mode, onChange }: { mode: NavMode; onChange: (mode: NavMode) => void }) {
+  return (
+    <div className="flex items-center gap-0.5 rounded-md border border-sidebar-border bg-muted p-0.5" title="تبديل شكل القائمة">
+      {([
+        { id: 'tree', label: 'مجمّعة' },
+        { id: 'legacy', label: 'مسطّحة' },
+      ] as const).map(opt => {
+        const active = mode === opt.id;
+        return (
+          <button
+            key={opt.id}
+            type="button"
+            onClick={() => onChange(opt.id)}
+            aria-pressed={active}
+            className={cn(
+              'h-6 rounded px-2 text-[0.6875rem] font-semibold transition-colors',
+              active ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground',
+            )}
+          >
+            {opt.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// Expanded category/section state survives drawer close/reopen and page
+// navigation within the tab session (not across sessions — a fresh visit
+// starts from the active route's context).
+const EXPANDED_SECTIONS_KEY = 'pos-nav-expanded-sections';
+const EXPANDED_CATEGORIES_KEY = 'pos-nav-expanded-categories';
+
+function readStoredList(key: string, fallback: string[]): string[] {
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const raw = window.sessionStorage.getItem(key);
+    if (!raw) return fallback;
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.every(v => typeof v === 'string') ? parsed : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function storeList(key: string, value: string[]) {
+  try {
+    window.sessionStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Storage unavailable (private mode etc.) — expanded state just won't persist.
+  }
+}
+
+const DRAWER_TRANSITION_MS = 250;
+
+function prefersReducedMotion() {
+  return typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
 export default function MainNav({ suppressMobileChrome = false }: MainNavProps) {
   const pathname = usePathname();
   const { isOpen: mobileMenuOpen, close: closeMobileMenu, toggle: toggleMobileMenu } = useMobileNav();
   const { mode: navMode, setMode: setNavMode } = useNavMode();
-  const [expandedSections, setExpandedSections] = useState<string[]>(['المدخلات']);
-  const [expandedMobileCategories, setExpandedMobileCategories] = useState<string[]>(['العمليات اليومية']);
+  const [expandedSections, setExpandedSections] = useState<string[]>(() => readStoredList(EXPANDED_SECTIONS_KEY, ['المدخلات']));
+  const [expandedMobileCategories, setExpandedMobileCategories] = useState<string[]>(() =>
+    readStoredList(EXPANDED_CATEGORIES_KEY, ['العمليات اليومية']),
+  );
 
   const { canSeePage: canSeePageByRole, access, loading: permLoading, isAuthenticated } = usePermissions();
   const { count: whatsAppAttentionCount } = useWhatsAppAttention();
@@ -115,17 +209,86 @@ export default function MainNav({ suppressMobileChrome = false }: MainNavProps) 
   const currentSectionLabel = activeSectionTitle ?? activeDirectLink?.section ?? null;
   const isOperationsRoute = isActive('/operations');
 
-  // Lock body scroll when mobile menu is open; Escape closes it.
+  // ── Drawer mount/visibility: stays mounted through the close transition ──
+  const [drawerMounted, setDrawerMounted] = useState(false);
+  const [drawerShown, setDrawerShown] = useState(false);
+  const [prevMenuOpen, setPrevMenuOpen] = useState(mobileMenuOpen);
+  if (prevMenuOpen !== mobileMenuOpen) {
+    setPrevMenuOpen(mobileMenuOpen);
+    if (mobileMenuOpen) setDrawerMounted(true);
+    else setDrawerShown(false);
+  }
+  const openerRef = useRef<HTMLButtonElement>(null);
+  const drawerRef = useRef<HTMLDivElement>(null);
+  const drawerScrollRef = useRef<HTMLDivElement>(null);
+  const wasOpenRef = useRef(false);
+
+  useEffect(() => {
+    if (mobileMenuOpen) {
+      wasOpenRef.current = true;
+      // Next frame so the enter transition runs from the hidden state.
+      let innerRaf = 0;
+      const raf = requestAnimationFrame(() => {
+        setDrawerShown(true);
+        // Wait one more frame: the drawer is inert until the shown state
+        // renders, and inert elements cannot take focus.
+        innerRaf = requestAnimationFrame(() => {
+        // Move focus into the dialog without scrolling anything.
+        drawerRef.current?.focus({ preventScroll: true });
+        // Reveal the current page's item — only on open, never on
+        // expand/badge/pathname re-renders. Adjust the drawer's own
+        // scrollTop directly so no ancestor (main/window) can jump.
+        const scroller = drawerScrollRef.current;
+        const activeLink = scroller?.querySelector<HTMLElement>('[aria-current="page"]');
+        if (scroller && activeLink) {
+          const sRect = scroller.getBoundingClientRect();
+          const aRect = activeLink.getBoundingClientRect();
+          if (aRect.top < sRect.top) scroller.scrollTop -= sRect.top - aRect.top + 8;
+          else if (aRect.bottom > sRect.bottom) scroller.scrollTop += aRect.bottom - sRect.bottom + 8;
+        }
+        });
+      });
+      return () => { cancelAnimationFrame(raf); cancelAnimationFrame(innerRaf); };
+    }
+    if (!wasOpenRef.current) return;
+    wasOpenRef.current = false;
+    // Return focus to the opener (unless the user already moved focus
+    // somewhere deliberate outside the drawer).
+    const active = document.activeElement;
+    if (!active || active === document.body || drawerRef.current?.contains(active)) {
+      openerRef.current?.focus({ preventScroll: true });
+    }
+    const timer = window.setTimeout(
+      () => setDrawerMounted(false),
+      prefersReducedMotion() ? 0 : DRAWER_TRANSITION_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [mobileMenuOpen]);
+
+  // Lock body scroll when mobile menu is open; Escape closes it. The app
+  // shell itself doesn't scroll (inner <main> does), so this never shifts
+  // layout — it only stops scroll chaining / pull-to-refresh behind the
+  // drawer. Drawer list keeps its own overscroll-contain.
   useEffect(() => {
     if (!mobileMenuOpen) return;
-    const prev = document.body.style.overflow;
+    // Locking body scroll can reset inner scrollers (<main>) in some
+    // browsers; snapshot first and restore after open and after close.
+    const snapshot = snapshotScrollPositions();
+    const prevBody = document.body.style.overflow;
+    const prevRoot = document.documentElement.style.overflow;
     document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+    const raf = requestAnimationFrame(() => restoreScrollPositions(snapshot));
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') closeMobileMenu();
     };
     window.addEventListener('keydown', onKey);
     return () => {
-      document.body.style.overflow = prev;
+      cancelAnimationFrame(raf);
+      document.body.style.overflow = prevBody;
+      document.documentElement.style.overflow = prevRoot;
+      restoreScrollPositions(snapshot);
+      requestAnimationFrame(() => restoreScrollPositions(snapshot));
       window.removeEventListener('keydown', onKey);
     };
   }, [mobileMenuOpen, closeMobileMenu]);
@@ -139,6 +302,9 @@ export default function MainNav({ suppressMobileChrome = false }: MainNavProps) 
       setExpandedMobileCategories(prev => (prev.includes(activeCategoryTitle) ? prev : [...prev, activeCategoryTitle]));
     }
   }, [pathname, activeSectionTitle, activeCategoryTitle]);
+
+  useEffect(() => storeList(EXPANDED_SECTIONS_KEY, expandedSections), [expandedSections]);
+  useEffect(() => storeList(EXPANDED_CATEGORIES_KEY, expandedMobileCategories), [expandedMobileCategories]);
 
   const toggleIn = (setter: (fn: (prev: string[]) => string[]) => void) => (title: string) =>
     setter(prev => (prev.includes(title) ? prev.filter(t => t !== title) : [...prev, title]));
@@ -179,19 +345,30 @@ export default function MainNav({ suppressMobileChrome = false }: MainNavProps) 
     return null;
   };
 
-  // ── Brand mark ─────────────────────────────────────────────────────────────
-  const BrandMark = ({ className }: { className?: string }) =>
-    brandLogo ? (
-      // eslint-disable-next-line @next/next/no-img-element
-      <img src={brandLogo} alt={brandName} className={cn('object-contain', className)} />
-    ) : (
-      <div
-        className={cn('flex items-center justify-center rounded-lg bg-brand font-bold text-brand-foreground', className)}
-        aria-label={brandName}
-      >
-        {brandName.trim().charAt(0)}
-      </div>
-    );
+  // Swipe toward the anchored edge closes the drawer (threshold on
+  // touchend, so vertical list scrolling is never hijacked).
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const onDrawerTouchStart = (e: ReactTouchEvent) => {
+    const t = e.touches[0];
+    touchStartRef.current = t ? { x: t.clientX, y: t.clientY } : null;
+  };
+  const onDrawerTouchEnd = (e: ReactTouchEvent) => {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    const t = e.changedTouches[0];
+    if (!start || !t) return;
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+    // Drawer anchors at inline-start: right in RTL (close = swipe right),
+    // left in LTR (close = swipe left).
+    const rtl = document.documentElement.dir
+      ? document.documentElement.dir === 'rtl'
+      : drawerRef.current
+        ? getComputedStyle(drawerRef.current).direction === 'rtl'
+        : true;
+    const towardClose = rtl ? dx : -dx;
+    if (towardClose > 72 && Math.abs(dx) > Math.abs(dy) * 1.5) closeMobileMenu();
+  };
 
   // ── Shared item link ───────────────────────────────────────────────────────
   const itemClass = (active: boolean) =>
@@ -203,6 +380,13 @@ export default function MainNav({ suppressMobileChrome = false }: MainNavProps) 
         : 'text-sidebar-foreground hover:bg-sidebar-hover',
     );
 
+  // Tapping the page you're already on must not remount it (flash +
+  // scroll reset): prevent the navigation, just close the menu.
+  const handleNavClick = (href: string, onNavigate?: () => void) => (e: ReactMouseEvent) => {
+    if (href === pathname + window.location.search) e.preventDefault();
+    onNavigate?.();
+  };
+
   const renderItem = (item: NavItem, onNavigate?: () => void) => {
     const active = isActive(item.href);
     const Icon = item.icon;
@@ -210,7 +394,7 @@ export default function MainNav({ suppressMobileChrome = false }: MainNavProps) 
       <Link
         key={item.href}
         href={item.href}
-        onClick={onNavigate}
+        onClick={handleNavClick(item.href, onNavigate)}
         aria-current={active ? 'page' : undefined}
         className={itemClass(active)}
       >
@@ -224,7 +408,7 @@ export default function MainNav({ suppressMobileChrome = false }: MainNavProps) 
   const renderDirectLink = (href: string, label: string, Icon: LucideIcon, onNavigate?: () => void) => {
     const active = isActive(href);
     return (
-      <Link key={href} href={href} onClick={onNavigate} aria-current={active ? 'page' : undefined} className={itemClass(active)}>
+      <Link key={href} href={href} onClick={handleNavClick(href, onNavigate)} aria-current={active ? 'page' : undefined} className={itemClass(active)}>
         <Icon className={cn('size-4 shrink-0', active ? 'text-brand' : 'text-muted-foreground')} aria-hidden />
         <span className="min-w-0 flex-1 truncate">{label}</span>
       </Link>
@@ -251,49 +435,16 @@ export default function MainNav({ suppressMobileChrome = false }: MainNavProps) 
         >
           <SectionIcon className="size-3.5 shrink-0" aria-hidden />
           <span className="min-w-0 flex-1 truncate text-start">{section.title}</span>
-          <ChevronDown className={cn('size-3.5 shrink-0 transition-transform', isExpanded && 'rotate-180')} aria-hidden />
+          <ChevronDown className={cn('size-3.5 shrink-0 motion-safe:transition-transform', isExpanded && 'rotate-180')} aria-hidden />
         </button>
         {isExpanded ? (
-          <div id={panelId} className="mt-0.5 space-y-0.5 ps-2">
+          <div id={panelId} className="mt-0.5 space-y-0.5 ps-2 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-1 motion-safe:duration-150">
             {section.items.map(item => renderItem(item, onNavigate))}
           </div>
         ) : null}
       </div>
     );
   };
-
-  const NavSkeleton = () => (
-    <div className="flex flex-col gap-2 p-2" aria-hidden>
-      {[72, 56, 64, 48, 60].map((w, i) => (
-        <div key={i} className="h-7 animate-pulse rounded-md bg-muted" style={{ width: `${w}%` }} />
-      ))}
-    </div>
-  );
-
-  const NavModeToggle = () => (
-    <div className="flex items-center gap-0.5 rounded-md border border-sidebar-border bg-muted p-0.5" title="تبديل شكل القائمة">
-      {([
-        { id: 'tree', label: 'مجمّعة' },
-        { id: 'legacy', label: 'مسطّحة' },
-      ] as const).map(opt => {
-        const active = navMode === opt.id;
-        return (
-          <button
-            key={opt.id}
-            type="button"
-            onClick={() => setNavMode(opt.id)}
-            aria-pressed={active}
-            className={cn(
-              'h-6 rounded px-2 text-[0.6875rem] font-semibold transition-colors',
-              active ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground',
-            )}
-          >
-            {opt.label}
-          </button>
-        );
-      })}
-    </div>
-  );
 
   // ── Mobile renderers ───────────────────────────────────────────────────────
   const renderMobileCategory = (category: NavCategory & { sections: NavSection[] }) => {
@@ -311,10 +462,10 @@ export default function MainNav({ suppressMobileChrome = false }: MainNavProps) 
             <p className={cn('text-sm font-bold', hasActiveSection ? 'text-brand' : 'text-foreground')}>{category.title}</p>
             <p className="truncate text-xs text-muted-foreground">{category.description}</p>
           </div>
-          <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground transition-transform', isExpanded && 'rotate-180')} aria-hidden />
+          <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground motion-safe:transition-transform', isExpanded && 'rotate-180')} aria-hidden />
         </button>
         {isExpanded ? (
-          <div className="border-t border-border p-2">
+          <div className="border-t border-border p-2 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-1 motion-safe:duration-150">
             {category.sections.map(section => renderSection(section, closeMobileMenu))}
           </div>
         ) : null}
@@ -322,31 +473,11 @@ export default function MainNav({ suppressMobileChrome = false }: MainNavProps) 
     );
   };
 
-  const MobileNavContent = () => (
-    <div className="flex-1 overflow-y-auto overscroll-contain px-3 py-3 scrollbar-luxury-v">
-      {permLoading ? (
-        <NavSkeleton />
-      ) : isAuthenticated && access ? (
-        <>
-          {directLinks.length > 0 && (
-            <div className="mb-3 space-y-0.5">
-              {directLinks.map(link => renderDirectLink(link.href, link.label, link.Icon, closeMobileMenu))}
-            </div>
-          )}
-          {mobileCategories.map(category => renderMobileCategory(category))}
-          {mobileCategories.length === 0 && directLinks.length === 0 && (
-            <p className="py-8 text-center text-sm text-muted-foreground">لا توجد صفحات متاحة</p>
-          )}
-        </>
-      ) : null}
-    </div>
-  );
-
   return (
     <>
       <Suspense fallback={<div className="hidden h-14 shrink-0 border-b border-border bg-topbar-background lg:block" />}>
         <TopNav pathname={pathname} groups={groupedMains} shortcuts={directLinks}
-          brand={tenantShell ? <BrandMark className="size-8 text-sm" /> : null}
+          brand={tenantShell ? <BrandMark logo={brandLogo} name={brandName} className="size-8 text-sm" /> : null}
           brandTitle={brandTitle || brandName} itemBadge={itemBadge} />
       </Suspense>
 
@@ -359,7 +490,7 @@ export default function MainNav({ suppressMobileChrome = false }: MainNavProps) 
         )}
       >
         <div className={cn('flex min-w-0 items-center', isOperationsRoute ? 'gap-1.5' : 'gap-2.5')}>
-          {tenantShell && <BrandMark className={isOperationsRoute ? 'size-6 text-xs' : 'size-8 text-sm'} />}
+          {tenantShell && <BrandMark logo={brandLogo} name={brandName} className={isOperationsRoute ? 'size-6 text-xs' : 'size-8 text-sm'} />}
           <div className="min-w-0">
             <h2 className={cn('truncate font-bold leading-tight text-foreground', isOperationsRoute ? 'text-xs' : 'text-sm')}>{brandTitle}</h2>
             {currentPageLabel && !isOperationsRoute && (
@@ -371,6 +502,7 @@ export default function MainNav({ suppressMobileChrome = false }: MainNavProps) 
           </div>
         </div>
         <button
+          ref={openerRef}
           type="button"
           onClick={() => toggleMobileMenu()}
           aria-label={mobileMenuOpen ? 'إغلاق القائمة' : 'فتح القائمة'}
@@ -385,22 +517,37 @@ export default function MainNav({ suppressMobileChrome = false }: MainNavProps) 
       </div>
 
       {/* ── Mobile drawer ─────────────────────────────────────────────────── */}
-      {mobileMenuOpen && (
+      {drawerMounted && (
         <div
-          className="fixed inset-0 z-50 bg-foreground/30 lg:hidden"
+          className={cn(
+            'fixed inset-0 z-50 bg-foreground/30 motion-safe:transition-opacity motion-safe:duration-250 lg:hidden',
+            drawerShown ? 'opacity-100' : 'pointer-events-none opacity-0',
+          )}
           onClick={() => closeMobileMenu()}
           role="dialog"
           aria-modal="true"
+          aria-hidden={!drawerShown}
           aria-label="قائمة التنقل"
         >
           <div
-            className="app-safe-drawer absolute inset-y-0 start-0 flex w-[min(92vw,360px)] flex-col border-e border-border bg-background shadow-lg"
+            ref={drawerRef}
+            tabIndex={-1}
+            inert={!drawerShown}
+            onTouchStart={onDrawerTouchStart}
+            onTouchEnd={onDrawerTouchEnd}
+            className={cn(
+              'app-safe-drawer absolute inset-y-0 start-0 flex w-[min(92vw,360px)] flex-col border-e border-border bg-background shadow-lg outline-none',
+              'motion-safe:transition-transform motion-safe:duration-250 motion-safe:ease-out',
+              // Anchored at inline-start: hidden state slides toward that
+              // edge (right in RTL, left in LTR).
+              drawerShown ? 'translate-x-0' : '-translate-x-full rtl:translate-x-full',
+            )}
             onClick={e => e.stopPropagation()}
           >
             <div className="flex shrink-0 items-start justify-between gap-3 border-b border-border bg-card p-4 pt-[calc(1rem+var(--app-safe-area-top))]">
               <div className="min-w-0">
                 <div className="flex items-center gap-3">
-                  {tenantShell && <BrandMark className="size-9 text-base" />}
+                  {tenantShell && <BrandMark logo={brandLogo} name={brandName} className="size-9 text-base" />}
                   <div className="min-w-0">
                     <h2 className="truncate text-base font-bold text-foreground">{brandTitle}</h2>
                     <p className="text-xs text-muted-foreground">تصفح الصفحات حسب القسم</p>
@@ -425,10 +572,28 @@ export default function MainNav({ suppressMobileChrome = false }: MainNavProps) 
               </button>
             </div>
 
-            <MobileNavContent />
+            {/* Drawer scroll container — inlined (not a nested component)
+                so its DOM node and scrollTop survive every re-render. */}
+            <div ref={drawerScrollRef} className="flex-1 overflow-y-auto overscroll-contain px-3 py-3 scrollbar-luxury-v">
+              {permLoading ? (
+                <NavSkeleton />
+              ) : isAuthenticated && access ? (
+                <>
+                  {directLinks.length > 0 && (
+                    <div className="mb-3 space-y-0.5">
+                      {directLinks.map(link => renderDirectLink(link.href, link.label, link.Icon, closeMobileMenu))}
+                    </div>
+                  )}
+                  {mobileCategories.map(category => renderMobileCategory(category))}
+                  {mobileCategories.length === 0 && directLinks.length === 0 && (
+                    <p className="py-8 text-center text-sm text-muted-foreground">لا توجد صفحات متاحة</p>
+                  )}
+                </>
+              ) : null}
+            </div>
 
             <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border bg-card p-3 pb-[calc(0.75rem+var(--app-safe-area-bottom))]">
-              <NavModeToggle />
+              <NavModeToggle mode={navMode} onChange={setNavMode} />
               <SidebarThemeSwitch />
             </div>
           </div>

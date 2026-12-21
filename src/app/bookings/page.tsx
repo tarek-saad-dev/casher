@@ -8,6 +8,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import CreateBookingModal from '@/components/bookings/CreateBookingModal';
+import { fetchWithTimeout, isTimeoutError } from '@/lib/fetchWithTimeout';
 
 type BookingStatus =
   | 'pending' | 'confirmed' | 'arrived' | 'queued'
@@ -307,6 +308,7 @@ function BookingCard({
 export default function BookingsPage() {
   const [bookings, setBookings]       = useState<Booking[]>([]);
   const [loading, setLoading]         = useState(true);
+  const [hasLoaded, setHasLoaded]     = useState(false);
   const [error, setError]             = useState<string | null>(null);
   const [search, setSearch]           = useState('');
   const [createModalOpen, setCreateModalOpen] = useState(false);
@@ -337,12 +339,16 @@ export default function BookingsPage() {
     setError(null);
     try {
       const params = new URLSearchParams({ dateFrom, dateTo });
-      const res = await fetch(`/api/bookings?${params}`);
+      const res = await fetchWithTimeout(`/api/bookings?${params}`);
       if (!res.ok) throw new Error('فشل الاتصال');
       const data = await res.json();
       setBookings(data.bookings || []);
-    } catch {
-      setError('فشل تحميل الحجوزات. تحقق من الاتصال وحاول مجدداً.');
+      setHasLoaded(true);
+    } catch (err) {
+      // Keep previous bookings on screen; only the banner reports failure.
+      setError(isTimeoutError(err)
+        ? 'انتهت مهلة الاتصال — لم يتم تحديث الحجوزات، تحقق من الشبكة وحاول مجدداً.'
+        : 'فشل تحميل الحجوزات. تحقق من الاتصال وحاول مجدداً.');
     } finally {
       setLoading(false);
     }
@@ -384,7 +390,7 @@ export default function BookingsPage() {
     if (!confirmTarget) return;
     setCancelLoading(true);
     try {
-      const res = await fetch(`/api/bookings/${confirmTarget.BookingID}`, {
+      const res = await fetchWithTimeout(`/api/bookings/${confirmTarget.BookingID}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'cancel' }),
@@ -409,7 +415,7 @@ export default function BookingsPage() {
     if (!restoreTarget) return;
     setRestoreLoading(true);
     try {
-      const res = await fetch(`/api/bookings/${restoreTarget.BookingID}`, {
+      const res = await fetchWithTimeout(`/api/bookings/${restoreTarget.BookingID}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'restore' }),
@@ -440,21 +446,22 @@ export default function BookingsPage() {
           <h1 className="text-lg font-black text-foreground tracking-tight">إدارة الحجوزات</h1>
           <p className="text-xs text-muted-foreground mt-0.5">
             حجوزات الـ 7 أيام القادمة
-            {!loading && ` · ${totalFiltered} حجز`}
+            {hasLoaded && ` · ${totalFiltered} حجز`}
           </p>
         </div>
         <div className="flex items-center gap-2">
           <button
             onClick={fetchData}
             disabled={loading}
-            className="p-2 rounded-xl border border-border text-muted-foreground hover:text-foreground hover:border-border transition-all disabled:opacity-50"
+            aria-label="تحديث الحجوزات"
+            className="flex min-h-11 min-w-11 items-center justify-center p-2 rounded-xl border border-border text-muted-foreground hover:text-foreground hover:border-border transition-all disabled:opacity-50 md:min-h-0 md:min-w-0"
             title="تحديث"
           >
             <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
           </button>
           <button
             data-drvo-tour="booking-new" onClick={() => setCreateModalOpen(true)}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-all"
+            className="flex min-h-11 items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-all md:min-h-0"
             style={{ background: 'var(--primary)', color: 'var(--primary-foreground)' }}
           >
             <Plus size={15} /> حجز جديد
@@ -467,14 +474,14 @@ export default function BookingsPage() {
         <div className="relative">
           <Search size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <input
-            type="text"
+            type="search" inputMode="search" autoComplete="off"
             value={search}
             onChange={e => setSearch(e.target.value)}
             placeholder="ابحث باسم العميل، رقم الهاتف، كود الحجز، الحلاق، الخدمة..."
             className="w-full bg-card border border-border rounded-xl pr-9 pl-4 py-2.5 text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:border-ring focus-visible:ring-2 focus-visible:ring-ring transition-colors"
           />
           {search && (
-            <button onClick={() => setSearch('')} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
+            <button onClick={() => setSearch('')} aria-label="مسح البحث" className="absolute left-1 top-1/2 flex min-h-11 min-w-11 -translate-y-1/2 items-center justify-center text-muted-foreground hover:text-foreground md:min-h-0 md:min-w-0 md:left-3">
               <X size={14} />
             </button>
           )}
@@ -484,10 +491,10 @@ export default function BookingsPage() {
       {/* ── Body ────────────────────────────────────────────────────── */}
       <div className="min-h-0 flex-1 overflow-y-auto px-3 sm:px-6 py-5 space-y-6 scrollbar-luxury-v">
 
-        {loading ? (
+        {loading && !hasLoaded ? (
           <>{[1,2,3].map(i => <SkeletonGroup key={i} />)}</>
 
-        ) : error ? (
+        ) : error && !hasLoaded ? (
           <div className="flex flex-col items-center justify-center h-48 text-center gap-3">
             <AlertCircle size={32} className="text-destructive" />
             <p className="text-destructive text-sm">{error}</p>
@@ -507,7 +514,14 @@ export default function BookingsPage() {
           </div>
 
         ) : (
-          grouped.map(([dateKey, items]) => (
+          <>
+          {error && (
+            <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive-soft px-4 py-3 text-sm text-destructive">
+              <span>{error}</span>
+              <button onClick={fetchData} disabled={loading} className="min-h-11 rounded-lg border border-destructive/40 px-3 font-semibold disabled:opacity-50 md:min-h-0">إعادة المحاولة</button>
+            </div>
+          )}
+          {grouped.map(([dateKey, items]) => (
             <div key={dateKey}>
               {/* Day header */}
               <div className="flex items-center gap-3 mb-3">
@@ -542,7 +556,8 @@ export default function BookingsPage() {
                 </div>
               )}
             </div>
-          ))
+          ))}
+          </>
         )}
       </div>
 

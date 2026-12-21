@@ -2,13 +2,10 @@
 
 import { useState, useEffect } from 'react';
 import { Lock, Save, X, AlertTriangle, CheckCircle } from 'lucide-react';
-import TreasuryDailyIncomeSources from '@/components/treasury/TreasuryDailyIncomeSources';
-import type { DailyTreasuryData, PaymentMethodBreakdown, ReconciliationInput, VarianceStatus } from '@/lib/types/treasury';
+import type { PaymentMethodBreakdown, ReconciliationInput, VarianceStatus } from '@/lib/types/treasury';
 
 interface TreasuryClosePanelProps {
   paymentMethods: PaymentMethodBreakdown[];
-  incomeSources: DailyTreasuryData['incomeSources'];
-  totalInflow: number;
   newDay: string;
   shiftMoveId?: number;
   onClose: () => void;
@@ -16,9 +13,7 @@ interface TreasuryClosePanelProps {
 }
 
 export default function TreasuryClosePanel({ 
-  paymentMethods,
-  incomeSources,
-  totalInflow,
+  paymentMethods, 
   newDay,
   shiftMoveId,
   onClose,
@@ -181,7 +176,6 @@ export default function TreasuryClosePanel({
 
         {/* Content */}
         <div className="p-6 overflow-y-auto max-h-[calc(90vh-200px)]">
-          <div className="mb-4"><TreasuryDailyIncomeSources sources={incomeSources} total={totalInflow} /></div>
           {error && (
             <div className="mb-4 p-4 bg-rose-500/10 border border-rose-500/20 rounded-xl text-rose-400 text-sm">
               {error}
@@ -223,7 +217,7 @@ export default function TreasuryClosePanel({
                         العد الفعلي
                       </label>
                       <input
-                        type="number"
+                        type="number" inputMode="decimal"
                         step="0.01"
                         value={countedAmounts[pm.paymentMethodKey] || ''}
                         onChange={(e) => handleCountedAmountChange(pm.paymentMethodKey, e.target.value)}

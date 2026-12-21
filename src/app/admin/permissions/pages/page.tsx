@@ -240,7 +240,7 @@ function AddPageModal({
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-muted-foreground">ترتيب العرض</label>
               <input
-                type="number"
+                type="number" inputMode="decimal"
                 value={form.sortOrder}
                 onChange={e => setForm(f => ({ ...f, sortOrder: parseInt(e.target.value) || 999 }))}
                 className="w-32 bg-muted border border-border rounded-xl px-3.5 py-2.5 text-sm text-foreground focus:outline-none focus:border-success/50 focus:ring-1 focus:ring-success/20 transition-colors"

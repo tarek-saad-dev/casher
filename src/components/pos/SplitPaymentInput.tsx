@@ -119,7 +119,7 @@ export default function SplitPaymentInput({
 
               <div className="flex items-center gap-2">
                 <Input
-                  type="number"
+                  type="number" inputMode="decimal"
                   min="0"
                   step="0.01"
                   value={amount || ''}

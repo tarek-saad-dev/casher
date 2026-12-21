@@ -313,7 +313,7 @@ export default function BudgetDetailPage() {
             <div className="space-y-2">
               <div>
                 <label className="text-[10px] text-muted-foreground">هدف صافي الربح (ج.م)</label>
-                <Input type="number" value={hProfit} onChange={e => setHProfit(e.target.value)} className="h-11 lg:h-8 text-xs" dir="ltr" placeholder="مثال: 20000" />
+                <Input type="number" inputMode="decimal" value={hProfit} onChange={e => setHProfit(e.target.value)} className="h-11 lg:h-8 text-xs" dir="ltr" placeholder="مثال: 20000" />
                 <p className="text-[9px] text-muted-foreground mt-0.5">سيتم حساب الإيراد المطلوب تلقائيًا</p>
               </div>
               <div>
@@ -378,7 +378,7 @@ export default function BudgetDetailPage() {
                 <div>
                   <label className="text-[10px] text-muted-foreground">المبلغ المخطط</label>
                   <Input
-                    type="number" min="0"
+                    type="number" inputMode="decimal" min="0"
                     value={lineForm.plannedAmount || ''}
                     onChange={e => setLineForm(f => ({ ...f, plannedAmount: parseFloat(e.target.value) || 0 }))}
                     className="h-11 lg:h-8 text-xs" dir="ltr"
@@ -419,7 +419,7 @@ export default function BudgetDetailPage() {
                 <div>
                   <label className="text-[10px] text-muted-foreground">حد التحذير %</label>
                   <Input
-                    type="number" min="0" max="100"
+                    type="number" inputMode="decimal" min="0" max="100"
                     value={lineForm.warningThresholdPct ?? ''}
                     onChange={e => setLineForm(f => ({ ...f, warningThresholdPct: parseFloat(e.target.value) || null }))}
                     className="h-11 lg:h-8 text-xs" dir="ltr"
@@ -428,7 +428,7 @@ export default function BudgetDetailPage() {
                 <div>
                   <label className="text-[10px] text-muted-foreground">حد أقصى</label>
                   <Input
-                    type="number" min="0"
+                    type="number" inputMode="decimal" min="0"
                     value={lineForm.hardCapAmount ?? ''}
                     onChange={e => setLineForm(f => ({ ...f, hardCapAmount: parseFloat(e.target.value) || null }))}
                     className="h-11 lg:h-8 text-xs" dir="ltr"

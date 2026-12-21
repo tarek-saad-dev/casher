@@ -2,6 +2,9 @@
 
 import { useState, useEffect, use } from 'react';
 import { useRouter } from 'next/navigation';
+import { useOperationalToast } from '@/components/session/OperationalToast';
+import { Skeleton } from '@/components/ui/skeleton';
+import { fetchWithTimeout, isTimeoutError } from '@/lib/fetchWithTimeout';
 import {
   ArrowRight, User, Clock, Calendar, Phone, Scissors,
   CheckCircle2, XCircle, Ticket, FileText, RefreshCw,
@@ -65,6 +68,8 @@ export default function BookingDetailPage({ params }: { params: Promise<{ id: st
   const [loading, setLoading]    = useState(true);
   const [actLoading, setActLoading] = useState(false);
   const [error, setError]        = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const { showToast } = useOperationalToast();
 
   // Convert modal
   const [showConvert, setShowConvert] = useState(false);
@@ -85,13 +90,13 @@ export default function BookingDetailPage({ params }: { params: Promise<{ id: st
     setLoading(true);
     setError(null);
     try {
-      const res  = await fetch(`/api/bookings/${id}`);
+      const res  = await fetchWithTimeout(`/api/bookings/${id}`);
       const data = await res.json();
       if (!res.ok) { setError(data.error || 'فشل تحميل الحجز'); return; }
       setBooking(data.booking);
       setServices(data.services);
-    } catch {
-      setError('خطأ في الاتصال');
+    } catch (err) {
+      setError(isTimeoutError(err) ? 'انتهت مهلة الاتصال — تحقق من الشبكة وحاول مجدداً' : 'خطأ في الاتصال');
     } finally {
       setLoading(false);
     }
@@ -99,21 +104,22 @@ export default function BookingDetailPage({ params }: { params: Promise<{ id: st
 
   useEffect(() => {
     fetchData();
-    fetch('/api/payment-methods').then(r => r.json()).then(d => {
+    fetchWithTimeout('/api/payment-methods').then(r => r.json()).then(d => {
       setPaymentMethods(Array.isArray(d) ? d : d.methods || []);
     });
   }, [id]);
 
   const doAction = async (action: string, extra: Record<string, unknown> = {}) => {
     setActLoading(true);
+    setActionError(null);
     try {
-      const res  = await fetch(`/api/bookings/${id}`, {
+      const res  = await fetchWithTimeout(`/api/bookings/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action, ...extra }),
       });
       const data = await res.json();
-      if (!res.ok) { alert(data.error || 'فشل'); return; }
+      if (!res.ok) { setActionError(data.error || 'فشل تنفيذ الإجراء'); return; }
       fetchData();
     } finally {
       setActLoading(false);
@@ -122,14 +128,15 @@ export default function BookingDetailPage({ params }: { params: Promise<{ id: st
 
   const doConvert = async () => {
     setConverting(true);
+    setActionError(null);
     try {
-      const res  = await fetch(`/api/bookings/${id}/convert`, {
+      const res  = await fetchWithTimeout(`/api/bookings/${id}/convert`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ paymentMethodId: selectedPM }),
       });
       const data = await res.json();
-      if (!res.ok) { alert(data.error || 'فشل التحويل'); return; }
+      if (!res.ok) { setActionError(data.error || 'فشل التحويل'); return; }
       setShowConvert(false);
       fetchData();
     } finally {
@@ -139,39 +146,43 @@ export default function BookingDetailPage({ params }: { params: Promise<{ id: st
 
   const doAddToQueue = async () => {
     setActLoading(true);
+    setActionError(null);
     try {
       // First mark arrived
       if (booking?.Status === 'confirmed' || booking?.Status === 'pending') {
-        await fetch(`/api/bookings/${id}`, {
+        await fetchWithTimeout(`/api/bookings/${id}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ action: 'arrive' }),
         });
       }
       // Create queue ticket
-      const res = await fetch('/api/queue', {
+      const res = await fetchWithTimeout('/api/queue', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ bookingId: parseInt(id) }),
       });
       const data = await res.json();
-      if (!res.ok) { alert(data.error || 'فشل إضافة للطابور'); return; }
+      if (!res.ok) { setActionError(data.error || 'فشل إضافة للطابور'); return; }
       // Mark booking as queued
-      await fetch(`/api/bookings/${id}`, {
+      await fetchWithTimeout(`/api/bookings/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'queue' }),
       });
       fetchData();
-      alert(`تم إضافة التذكرة: ${data.ticketCode}`);
+      showToast(`تم إضافة التذكرة: ${data.ticketCode}`);
     } finally {
       setActLoading(false);
     }
   };
 
   if (loading) return (
-    <div className="flex items-center justify-center h-full bg-zinc-950">
-      <Loader2 className="animate-spin text-amber-400" size={32} />
+    <div className="h-full bg-zinc-950 p-4 sm:p-6" dir="rtl" aria-busy="true" aria-label="جاري تحميل الحجز">
+      <Skeleton className="h-8 w-48 bg-zinc-800" />
+      <Skeleton className="mt-6 h-28 w-full bg-zinc-800" />
+      <Skeleton className="mt-4 h-40 w-full bg-zinc-800" />
+      <Skeleton className="mt-4 h-12 w-2/3 bg-zinc-800" />
     </div>
   );
 
@@ -179,7 +190,7 @@ export default function BookingDetailPage({ params }: { params: Promise<{ id: st
     <div className="flex flex-col items-center justify-center h-full bg-zinc-950 text-center px-4">
       <AlertCircle size={32} className="text-red-400 mb-3" />
       <p className="text-red-400 font-semibold mb-2">{error || 'حجز غير موجود'}</p>
-      <button onClick={() => router.push('/bookings')} className="text-sm text-amber-400 underline">العودة للحجوزات</button>
+      <button onClick={() => router.push('/bookings')} className="inline-flex min-h-11 items-center text-sm text-amber-400 underline">العودة للحجوزات</button>
     </div>
   );
 
@@ -194,7 +205,7 @@ export default function BookingDetailPage({ params }: { params: Promise<{ id: st
       {/* Header */}
       <div className="flex items-center justify-between px-6 py-4 border-b border-zinc-800 shrink-0">
         <div className="flex items-center gap-3">
-          <button onClick={() => router.push('/bookings')} className="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-500 hover:text-white transition-all">
+          <button onClick={() => router.push('/bookings')} aria-label="العودة للحجوزات" className="inline-flex min-h-11 min-w-11 items-center justify-center md:min-h-0 md:min-w-0 p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-500 hover:text-white transition-all">
             <ArrowRight size={16} />
           </button>
           <div>
@@ -203,7 +214,7 @@ export default function BookingDetailPage({ params }: { params: Promise<{ id: st
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <button onClick={fetchData} className="p-2 rounded-xl border border-zinc-700 text-zinc-400 hover:text-white transition-all">
+          <button onClick={fetchData} aria-label="تحديث الحجز" className="inline-flex min-h-11 min-w-11 items-center justify-center md:min-h-0 md:min-w-0 p-2 rounded-xl border border-zinc-700 text-zinc-400 hover:text-white transition-all">
             <RefreshCw size={14} />
           </button>
           <span className="px-3 py-1.5 rounded-full text-xs font-semibold" style={{ color: cfg.color, background: cfg.bg, border: `1px solid ${cfg.color}44` }}>
@@ -214,6 +225,9 @@ export default function BookingDetailPage({ params }: { params: Promise<{ id: st
 
       <div className="flex-1 overflow-y-auto scrollbar-luxury-v">
         <div className="max-w-2xl mx-auto p-3 sm:p-6 space-y-5">
+          {actionError && (
+            <p role="alert" className="rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm font-semibold text-red-300">{actionError}</p>
+          )}
 
           {/* Actions */}
           {!isTerminal && (

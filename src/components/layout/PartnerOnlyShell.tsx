@@ -3,6 +3,8 @@
 import { LogOut } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useSession } from '@/hooks/useSession';
+import { usePathname } from 'next/navigation';
+import { useMainScrollRestoration } from '@/components/layout/useMainScrollRestoration';
 
 interface PartnerOnlyShellProps {
   children: React.ReactNode;
@@ -10,6 +12,7 @@ interface PartnerOnlyShellProps {
 
 export default function PartnerOnlyShell({ children }: PartnerOnlyShellProps) {
   const { logout } = useSession();
+  const mainRef = useMainScrollRestoration(usePathname());
 
   return (
     <div className="app-safe-bottom flex flex-col flex-1 min-h-0 min-w-0 overflow-hidden">
@@ -27,7 +30,7 @@ export default function PartnerOnlyShell({ children }: PartnerOnlyShellProps) {
           <span className="text-sm">خروج</span>
         </Button>
       </header>
-      <main className="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden w-full">
+      <main ref={mainRef} className="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden w-full">
         {children}
       </main>
     </div>

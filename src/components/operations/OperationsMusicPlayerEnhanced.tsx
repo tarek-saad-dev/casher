@@ -481,7 +481,7 @@ export function OperationsMusicPlayerEnhanced({ isExpanded = false, onToggleExpa
           {currentItem && (
             <div className="flex items-start gap-3 p-3 rounded-lg" style={{ background: 'rgba(139, 92, 246, 0.1)', border: '1px solid rgba(139, 92, 246, 0.3)' }}>
               {currentItem.thumbnailUrl ? (
-                <img src={currentItem.thumbnailUrl} alt="" className="w-16 h-12 object-cover rounded" />
+                <img loading="lazy" decoding="async" src={currentItem.thumbnailUrl} alt="" className="w-16 h-12 object-cover rounded" />
               ) : (
                 <div className="w-16 h-12 rounded flex items-center justify-center" style={{ background: 'rgba(255,255,255,0.1)' }}>
                   <Youtube className="w-6 h-6 text-gray-500" />
@@ -499,7 +499,7 @@ export function OperationsMusicPlayerEnhanced({ isExpanded = false, onToggleExpa
             <button
               onClick={handleTogglePlay}
               disabled={!currentItem}
-              className="flex items-center justify-center w-10 h-10 rounded-full transition-colors disabled:opacity-50"
+              aria-label={isPlaying ? 'إيقاف مؤقت' : 'تشغيل'} className="flex items-center justify-center w-11 h-11 md:w-10 md:h-10 rounded-full transition-colors disabled:opacity-50"
               style={{ background: currentItem ? '#8B5CF6' : '#4b5563' }}
             >
               {isPlaying ? (
@@ -642,7 +642,7 @@ export function OperationsMusicPlayerEnhanced({ isExpanded = false, onToggleExpa
                       <span className="text-xs text-gray-500 w-4 text-center">{index + 1}</span>
 
                       {item.thumbnailUrl ? (
-                        <img src={item.thumbnailUrl} alt="" className="w-12 h-9 object-cover rounded" />
+                        <img loading="lazy" decoding="async" src={item.thumbnailUrl} alt="" className="w-12 h-9 object-cover rounded" />
                       ) : (
                         <div className="w-12 h-9 rounded flex items-center justify-center" style={{ background: 'rgba(255,255,255,0.1)' }}>
                           <Youtube className="w-5 h-5 text-gray-500" />
@@ -727,13 +727,15 @@ export function OperationsMusicPlayerEnhanced({ isExpanded = false, onToggleExpa
                     className="flex items-start gap-3 p-2 rounded-lg transition-colors cursor-pointer hover:bg-white/5"
                     onClick={() => playVideo(result.videoId, result.title, result.thumbnailUrl, result.channelTitle)}
                   >
-                    <img src={result.thumbnailUrl} alt="" className="w-20 h-14 object-cover rounded" />
+                    <img loading="lazy" decoding="async" src={result.thumbnailUrl} alt="" className="w-20 h-14 object-cover rounded" />
                     <div className="flex-1 min-w-0">
                       <p className="text-xs font-medium text-white line-clamp-2">{result.title}</p>
                       <p className="text-[10px] text-gray-400 mt-0.5">{result.channelTitle}</p>
                     </div>
                     <button
-                      className="p-1.5 rounded self-center"
+                      type="button"
+                      aria-label={`تشغيل ${result.title}`}
+                      className="flex min-h-11 min-w-11 items-center justify-center rounded p-1.5 self-center md:min-h-0 md:min-w-0"
                       style={{ background: 'rgba(139,92,246,0.2)' }}
                     >
                       <Play className="w-3 h-3" style={{ color: '#8B5CF6' }} />

@@ -2,13 +2,14 @@
 
 import { useState, useEffect } from 'react';
 import {
-  Package, Gift, Plus, Edit, Percent, Coins, AlertCircle, Loader2, Trash2
+  Package, Gift, Plus, Percent, Coins, AlertCircle, Loader2, Trash2
 } from 'lucide-react';
 import PageHeader from '@/components/cut-club/PageHeader';
 import PremiumCard from '@/components/cut-club/PremiumCard';
 import EmptyState from '@/components/cut-club/EmptyState';
 import { CardSkeleton } from '@/components/cut-club/LoadingSkeleton';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
@@ -45,6 +46,9 @@ export default function MysteryBoxesPage() {
   const [saving, setSaving] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [error, setError] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<MysteryBox | null>(null);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [togglingId, setTogglingId] = useState<number | null>(null);
 
   const [formData, setFormData] = useState({
     code: '',
@@ -132,6 +136,8 @@ export default function MysteryBoxesPage() {
   };
 
   const toggleActive = async (box: MysteryBox) => {
+    if (togglingId !== null) return;
+    setTogglingId(box.itemId);
     try {
       const res = await fetch(`/api/admin/store/mystery-boxes/${box.itemId}`, {
         method: 'PATCH',
@@ -142,17 +148,23 @@ export default function MysteryBoxesPage() {
       if (data.ok) fetchBoxes();
     } catch (e) {
       console.error(e);
+    } finally {
+      setTogglingId(null);
     }
   };
 
   const handleDelete = async (box: MysteryBox) => {
-    if (!confirm('هل أنت متأكد من حذف هذا الصندوق؟')) return;
+    if (deletingId !== null) return;
+    setDeletingId(box.itemId);
     try {
       const res = await fetch(`/api/admin/store/mystery-boxes/${box.itemId}`, { method: 'DELETE' });
       const data = await res.json();
       if (data.ok) fetchBoxes();
     } catch (e) {
       console.error(e);
+    } finally {
+      setDeletingId(null);
+      setDeleteTarget(null);
     }
   };
 
@@ -236,15 +248,10 @@ export default function MysteryBoxesPage() {
                         <Button
                           variant="ghost"
                           size="sm"
-                          className="text-yellow-400 hover:bg-yellow-400/10"
-                        >
-                          <Edit className="w-4 h-4" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleDelete(box)}
-                          className="text-red-400 hover:bg-red-400/10"
+                          onClick={() => setDeleteTarget(box)}
+                          disabled={deletingId === box.itemId}
+                          aria-label={`حذف صندوق ${box.nameAr}`}
+                          className="min-h-11 min-w-11 md:min-h-0 md:min-w-0 text-red-400 hover:bg-red-400/10"
                         >
                           <Trash2 className="w-4 h-4" />
                         </Button>
@@ -340,7 +347,7 @@ export default function MysteryBoxesPage() {
                           {box.isActive ? 'متاح للشراء' : 'غير نشط'}
                         </p>
                       </div>
-                      <Switch checked={box.isActive} onCheckedChange={() => toggleActive(box)} />
+                      <Switch checked={box.isActive} disabled={togglingId === box.itemId} aria-label={box.isActive ? `إيقاف صندوق ${box.nameAr}` : `تفعيل صندوق ${box.nameAr}`} onCheckedChange={() => toggleActive(box)} />
                     </div>
                   </div>
                 </PremiumCard>
@@ -349,6 +356,17 @@ export default function MysteryBoxesPage() {
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={!!deleteTarget}
+        title={deleteTarget ? `حذف صندوق "${deleteTarget.nameAr}"؟` : ''}
+        description="سيتم حذف هذا الصندوق نهائيًا."
+        confirmLabel="حذف"
+        destructive
+        confirming={deletingId !== null}
+        onConfirm={() => deleteTarget && void handleDelete(deleteTarget)}
+        onCancel={() => setDeleteTarget(null)}
+      />
 
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>
         <DialogContent className="bg-zinc-900 border-zinc-800 text-white sm:max-w-xl max-h-[90vh] overflow-y-auto">
@@ -373,7 +391,7 @@ export default function MysteryBoxesPage() {
               </div>
               <div className="space-y-2">
                 <Label>السعر (نقاط)</Label>
-                <Input type="number" value={formData.priceCoins} onChange={(e) => setFormData({ ...formData, priceCoins: parseFloat(e.target.value) || 0 })} placeholder="100" className="bg-zinc-800 border-zinc-700" />
+                <Input type="number" inputMode="decimal" value={formData.priceCoins} onChange={(e) => setFormData({ ...formData, priceCoins: parseFloat(e.target.value) || 0 })} placeholder="100" className="bg-zinc-800 border-zinc-700" />
               </div>
             </div>
             <div className="grid grid-cols-2 gap-4">
@@ -401,10 +419,10 @@ export default function MysteryBoxesPage() {
                       <Input value={reward.nameAr} onChange={(e) => updateReward(idx, 'nameAr', e.target.value)} placeholder="الاسم" className="bg-zinc-800 border-zinc-700 text-sm" />
                     </div>
                     <div>
-                      <Input type="number" value={reward.rewardValue} onChange={(e) => updateReward(idx, 'rewardValue', parseFloat(e.target.value) || 0)} placeholder="القيمة" className="bg-zinc-800 border-zinc-700 text-sm" />
+                      <Input type="number" inputMode="decimal" value={reward.rewardValue} onChange={(e) => updateReward(idx, 'rewardValue', parseFloat(e.target.value) || 0)} placeholder="القيمة" className="bg-zinc-800 border-zinc-700 text-sm" />
                     </div>
                     <div>
-                      <Input type="number" value={reward.probabilityWeight} onChange={(e) => updateReward(idx, 'probabilityWeight', parseFloat(e.target.value) || 0)} placeholder="%" className="bg-zinc-800 border-zinc-700 text-sm" />
+                      <Input type="number" inputMode="decimal" value={reward.probabilityWeight} onChange={(e) => updateReward(idx, 'probabilityWeight', parseFloat(e.target.value) || 0)} placeholder="%" className="bg-zinc-800 border-zinc-700 text-sm" />
                     </div>
                     <Button variant="ghost" size="sm" onClick={() => removeReward(idx)} className="text-red-400 hover:bg-red-400/10 h-10">
                       <Trash2 className="w-4 h-4" />

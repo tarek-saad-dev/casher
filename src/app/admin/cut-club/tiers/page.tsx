@@ -209,7 +209,7 @@ export default function TiersPage() {
                           </Label>
                           {isEditing ? (
                             <Input
-                              type="number"
+                              type="number" inputMode="decimal"
                               defaultValue={tier.requiredLifetimeCoins}
                               className="bg-zinc-800 border-zinc-700"
                             />
@@ -225,7 +225,7 @@ export default function TiersPage() {
                           </Label>
                           {isEditing ? (
                             <Input
-                              type="number"
+                              type="number" inputMode="decimal"
                               step="0.25"
                               defaultValue={tier.multiplier}
                               className="bg-zinc-800 border-zinc-700"

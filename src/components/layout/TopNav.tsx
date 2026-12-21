@@ -19,6 +19,15 @@ type Props = {
 };
 type Destination = { href: string; label: string; icon: LucideIcon; context: string; group: string; item?: NavItem };
 const SEARCH = '__search';
+// Scroll a horizontal track just enough to reveal a child, touching only
+// the track's own scroll position (scrollIntoView would also scroll
+// ancestor scrollers such as the app shell's <main>).
+function revealInTrack(track:HTMLElement, child:HTMLElement) {
+  const tRect=track.getBoundingClientRect();
+  const cRect=child.getBoundingClientRect();
+  if (cRect.left<tRect.left) track.scrollBy({left:cRect.left-tRect.left-8,behavior:'auto'});
+  else if (cRect.right>tRect.right) track.scrollBy({left:cRect.right-tRect.right+8,behavior:'auto'});
+}
 const SHORTCUTS = '__shortcuts';
 
 export function normalizeNavSearch(value: string) {
@@ -83,9 +92,8 @@ export default function TopNav({ pathname, groups, shortcuts, brand, brandTitle,
 
   useEffect(() => { setOpen(null); setTerm(''); }, [pathname, query]);
   useEffect(() => {
-    if (open === SEARCH) searchInput.current?.focus();
-    else if (open && focusPanel.current) panel.current?.querySelector<HTMLElement>('a')?.focus();
-    focusPanel.current=false;
+    if (open === SEARCH) searchInput.current?.focus({preventScroll:true});
+    else if (open && focusPanel.current) panel.current?.querySelector<HTMLElement>('a')?.focus({preventScroll:true});
   }, [open]);
   useEffect(() => {
     function onPointer(e:PointerEvent) {
@@ -93,13 +101,14 @@ export default function TopNav({ pathname, groups, shortcuts, brand, brandTitle,
     }
     function onKey(e:KeyboardEvent) {
       if (e.key === 'Escape' && open !== null) {
-        e.preventDefault(); setOpen(null); opener.current?.focus();
+        e.preventDefault(); setOpen(null); opener.current?.focus({preventScroll:true});
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && root.current?.getClientRects().length) {
         if (e.defaultPrevented) return;
         const target = e.target;
         if (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
         e.preventDefault();
+        focusPanel.current=false;
         opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         setTerm(''); setOpen(SEARCH);
       }
@@ -137,10 +146,21 @@ export default function TopNav({ pathname, groups, shortcuts, brand, brandTitle,
   useEffect(()=>{
     const el=track.current;
     const selected=el?.querySelector<HTMLElement>('[data-active="true"]');
-    if (selected && el && el.scrollWidth>el.clientWidth+2) {
-      selected.scrollIntoView({block:'nearest',inline:'nearest',behavior:'auto'});
-    }
+    if (selected && el && el.scrollWidth>el.clientWidth+2) revealInTrack(el,selected);
   },[active?.group]);
+  // Reveal the active destination inside an opened panel (block: nearest,
+  // panel's own scrollTop only — never the page). Skipped for search and
+  // for keyboard opens, where focus placement owns the scroll position.
+  useEffect(()=>{
+    if (!panelOpen || open===SEARCH || focusPanel.current) return;
+    const el=panel.current;
+    const selected=el?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!el || !selected) return;
+    const pRect=el.getBoundingClientRect();
+    const aRect=selected.getBoundingClientRect();
+    if (aRect.top<pRect.top) el.scrollTop-=pRect.top-aRect.top+8;
+    else if (aRect.bottom>pRect.bottom) el.scrollTop+=aRect.bottom-pRect.bottom+8;
+  },[panelOpen,open]);
   function reveal(direction:'start'|'end') {
     const el=track.current;
     if (!el) return;
@@ -149,7 +169,7 @@ export default function TopNav({ pathname, groups, shortcuts, brand, brandTitle,
     const candidate=direction==='start'
       ? children.reverse().find(child=>child.getBoundingClientRect().right>bounds.right+2)
       : children.find(child=>child.getBoundingClientRect().left<bounds.left-2);
-    candidate?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'auto'});
+    if (candidate) revealInTrack(el,candidate);
   }
   const arrowClass='flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring';
   const triggerClass = (selected:boolean, expanded:boolean) => cn(
@@ -161,7 +181,7 @@ export default function TopNav({ pathname, groups, shortcuts, brand, brandTitle,
   const renderDestination = (d:Destination, showContext=false) => {
     const Icon=d.icon;
     const selected=d.href===active?.href;
-    return <Link key={d.href} href={d.href} onClick={()=>setOpen(null)} aria-current={selected?'page':undefined}
+    return <Link key={d.href} href={d.href} onClick={e=>{if(d.href===pathname+(query?'?'+query:''))e.preventDefault();setOpen(null);}} aria-current={selected?'page':undefined}
       className={cn('group flex min-h-10 min-w-0 items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         selected?'bg-brand-soft font-semibold text-brand':'text-foreground hover:bg-muted')}>
       <span className={cn('flex size-8 shrink-0 items-center justify-center rounded-lg',selected?'bg-brand text-brand-foreground':'bg-muted text-muted-foreground group-hover:text-foreground')}>
@@ -190,19 +210,19 @@ export default function TopNav({ pathname, groups, shortcuts, brand, brandTitle,
             const selected=active?.group===g.title;
             return <button key={g.title} type="button" data-active={selected} aria-expanded={open===g.title}
               aria-controls={open===g.title?panelId:undefined} onClick={e=>toggle(g.title,e.currentTarget,e.detail===0)}
-              onKeyDown={e=>{if(e.key==='ArrowDown'){e.preventDefault();if(open===g.title) panel.current?.querySelector<HTMLElement>('a')?.focus();else toggle(g.title,e.currentTarget,true);}}}
+              onKeyDown={e=>{if(e.key==='ArrowDown'){e.preventDefault();if(open===g.title) panel.current?.querySelector<HTMLElement>('a')?.focus({preventScroll:true});else toggle(g.title,e.currentTarget,true);}}}
               className={triggerClass(selected,open===g.title)}>
               <Icon className="hidden size-4 shrink-0 xl:block" aria-hidden />
               {g.title}
-              <ChevronDown className={cn('size-3 shrink-0 transition-transform',open===g.title&&'rotate-180')} aria-hidden />
+              <ChevronDown className={cn('size-3 shrink-0 motion-safe:transition-transform',open===g.title&&'rotate-180')} aria-hidden />
             </button>;
           })}
           {shortcuts.length>0 && <button type="button" data-active={active?.group===SHORTCUTS} aria-expanded={open===SHORTCUTS}
             aria-controls={open===SHORTCUTS?panelId:undefined} onClick={e=>toggle(SHORTCUTS,e.currentTarget,e.detail===0)}
-            onKeyDown={e=>{if(e.key==='ArrowDown'){e.preventDefault();if(open===SHORTCUTS) panel.current?.querySelector<HTMLElement>('a')?.focus();else toggle(SHORTCUTS,e.currentTarget,true);}}}
+            onKeyDown={e=>{if(e.key==='ArrowDown'){e.preventDefault();if(open===SHORTCUTS) panel.current?.querySelector<HTMLElement>('a')?.focus({preventScroll:true});else toggle(SHORTCUTS,e.currentTarget,true);}}}
             className={triggerClass(active?.group===SHORTCUTS,open===SHORTCUTS)}>
             <LayoutGrid className="size-4 shrink-0" aria-hidden /> اختصارات
-            <ChevronDown className={cn('size-3 transition-transform',open===SHORTCUTS&&'rotate-180')} aria-hidden />
+            <ChevronDown className={cn('size-3 motion-safe:transition-transform',open===SHORTCUTS&&'rotate-180')} aria-hidden />
           </button>}
         </div>
         {overflow.end && <button type="button" className={arrowClass} onClick={()=>reveal('end')} aria-label="عرض الأقسام على اليسار"><ChevronLeft className="size-4" aria-hidden /></button>}
@@ -217,22 +237,22 @@ export default function TopNav({ pathname, groups, shortcuts, brand, brandTitle,
         </div>
       </div>
       {panelOpen && (
-        <div ref={panel} id={panelId} className="absolute inset-x-3 top-full mt-2 max-h-[min(70dvh,calc(100dvh-5rem))] overflow-y-auto rounded-2xl border border-border bg-card text-card-foreground shadow-xl xl:inset-x-5"
+        <div ref={panel} id={panelId} className="absolute inset-x-3 top-full mt-2 max-h-[min(70dvh,calc(100dvh-5rem))] overflow-y-auto overscroll-contain rounded-2xl border border-border bg-card text-card-foreground shadow-xl motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-top-1 motion-safe:duration-150 xl:inset-x-5"
           onBlur={e=>{if(e.relatedTarget instanceof Node && !root.current?.contains(e.relatedTarget)) setOpen(null);}}>
-          <div className="flex items-center justify-between gap-4 border-b border-border px-5 py-3">
+          <div className="sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-border bg-card px-5 py-3">
             <div className="min-w-0 flex-1">
               {open===SEARCH ? <div className="flex items-center gap-2">
                 <Search className="size-5 shrink-0 text-muted-foreground" aria-hidden />
                 <input ref={searchInput} value={term} onChange={e=>setTerm(e.target.value)} placeholder="ابحث عن صفحة أو قسم..."
                   aria-label="ابحث عن صفحة أو قسم" className="h-10 w-full rounded-lg bg-muted px-3 text-sm outline-none focus:ring-2 focus:ring-ring"
-                  onKeyDown={e=>{if(e.key==='ArrowDown'){e.preventDefault();panel.current?.querySelector<HTMLElement>('a')?.focus();}}}/>
+                  onKeyDown={e=>{if(e.key==='ArrowDown'){e.preventDefault();panel.current?.querySelector<HTMLElement>('a')?.focus({preventScroll:true});}}}/>
               </div> : <>
                 <h2 className="text-base font-bold">{group?.title ?? 'اختصارات النظام'}</h2>
                 <p className="text-xs text-muted-foreground">{group?.description ?? 'وصول سريع إلى صفحاتك الرئيسية'}</p>
               </>}
             </div>
             <button type="button" aria-label="إغلاق قائمة التنقل" className="flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
-              onClick={()=>{setOpen(null);opener.current?.focus();}}><X className="size-4" aria-hidden /></button>
+              onClick={()=>{setOpen(null);opener.current?.focus({preventScroll:true});}}><X className="size-4" aria-hidden /></button>
           </div>
           {open===SEARCH ? (
             <div className="p-4">

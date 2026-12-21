@@ -10,6 +10,7 @@ import PremiumCard from '@/components/cut-club/PremiumCard';
 import EmptyState from '@/components/cut-club/EmptyState';
 import { CardSkeleton } from '@/components/cut-club/LoadingSkeleton';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -115,6 +116,8 @@ export default function StorePage() {
   const [selectedStatus, setSelectedStatus] = useState('');
   const [showFeaturedOnly, setShowFeaturedOnly] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<{ kind: 'item'; item: ApiStoreItem } | { kind: 'category'; cat: StoreCategory } | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [editingItem, setEditingItem] = useState<ApiStoreItem | null>(null);
   const [error, setError] = useState('');
 
@@ -284,13 +287,17 @@ export default function StorePage() {
   };
 
   const handleDeleteCategory = async (cat: StoreCategory) => {
-    if (!confirm('هل أنت متأكد من حذف هذا التصنيف؟')) return;
+    if (busyId) return;
+    setBusyId(`cat-${cat.categoryId}`);
     try {
       const res = await fetch(`/api/admin/store/categories/${cat.categoryId}`, { method: 'DELETE' });
       const data = await res.json();
       if (data.ok) fetchItems();
     } catch {
       console.error('Delete category failed');
+    } finally {
+      setBusyId(null);
+      setPendingDelete(null);
     }
   };
 
@@ -355,6 +362,8 @@ export default function StorePage() {
   };
 
   const toggleActive = async (item: ApiStoreItem) => {
+    if (busyId) return;
+    setBusyId(`item-${item.itemId}`);
     try {
       const res = await fetch(`/api/admin/store/items/${item.itemId}`, {
         method: 'PATCH',
@@ -365,17 +374,23 @@ export default function StorePage() {
       if (data.ok) fetchItems();
     } catch {
       console.error('Toggle failed');
+    } finally {
+      setBusyId(null);
     }
   };
 
   const handleDelete = async (item: ApiStoreItem) => {
-    if (!confirm('هل أنت متأكد من إلغاء تنشيط هذا المنتج؟')) return;
+    if (busyId) return;
+    setBusyId(`item-${item.itemId}`);
     try {
       const res = await fetch(`/api/admin/store/items/${item.itemId}`, { method: 'DELETE' });
       const data = await res.json();
       if (data.ok) fetchItems();
     } catch {
       console.error('Delete failed');
+    } finally {
+      setBusyId(null);
+      setPendingDelete(null);
     }
   };
 
@@ -488,7 +503,7 @@ export default function StorePage() {
                 <div className="relative">
                   {item.imageUrl ? (
                     <div className="h-48 bg-zinc-800 rounded-t-xl overflow-hidden">
-                      <img
+                      <img loading="lazy" decoding="async"
                         src={item.imageUrl}
                         alt={item.nameAr}
                         className="w-full h-full object-cover"
@@ -574,6 +589,8 @@ export default function StorePage() {
                       variant="ghost"
                       size="sm"
                       onClick={() => toggleActive(item)}
+                      disabled={busyId === `item-${item.itemId}`}
+                      aria-label={item.isActive ? `إيقاف منتج ${item.nameAr}` : `تفعيل منتج ${item.nameAr}`}
                       className={`${
                         item.isActive
                           ? 'text-red-400 hover:text-red-300 hover:bg-red-400/10'
@@ -585,7 +602,9 @@ export default function StorePage() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      onClick={() => handleDelete(item)}
+                      onClick={() => setPendingDelete({ kind: 'item', item })}
+                      disabled={busyId === `item-${item.itemId}`}
+                      aria-label={`إلغاء تنشيط منتج ${item.nameAr}`}
                       className="text-red-400 hover:text-red-300 hover:bg-red-400/10"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -597,6 +616,25 @@ export default function StorePage() {
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={!!pendingDelete}
+        title={pendingDelete?.kind === 'item'
+          ? `إلغاء تنشيط منتج "${pendingDelete.item.nameAr}"؟`
+          : pendingDelete ? `حذف تصنيف "${pendingDelete.cat.nameAr}"؟` : ''}
+        description={pendingDelete?.kind === 'item'
+          ? 'سيختفي المنتج من المتجر ولن يستطيع العملاء استبداله.'
+          : 'سيتم حذف هذا التصنيف نهائيًا.'}
+        confirmLabel={pendingDelete?.kind === 'item' ? 'إلغاء التنشيط' : 'حذف'}
+        destructive
+        confirming={busyId !== null}
+        onConfirm={() => {
+          if (!pendingDelete) return;
+          if (pendingDelete.kind === 'item') void handleDelete(pendingDelete.item);
+          else void handleDeleteCategory(pendingDelete.cat);
+        }}
+        onCancel={() => setPendingDelete(null)}
+      />
 
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>
         <DialogContent className="bg-zinc-900 border-zinc-800 text-white sm:max-w-2xl max-h-[90vh] overflow-y-auto">
@@ -629,7 +667,7 @@ export default function StorePage() {
               <div className="space-y-2">
                 <Label>السعر (نقاط)</Label>
                 <Input
-                  type="number"
+                  type="number" inputMode="decimal"
                   value={formData.priceCoins}
                   onChange={(e) => setFormData({ ...formData, priceCoins: parseFloat(e.target.value) || 0 })}
                   placeholder="500"
@@ -729,7 +767,7 @@ export default function StorePage() {
               <div className="space-y-2">
                 <Label>مدة الصلاحية (أيام)</Label>
                 <Input
-                  type="number"
+                  type="number" inputMode="decimal"
                   value={formData.expiresAfterDays ?? ''}
                   onChange={(e) => setFormData({ ...formData, expiresAfterDays: e.target.value ? parseInt(e.target.value) : null })}
                   placeholder="30"
@@ -739,7 +777,7 @@ export default function StorePage() {
               <div className="space-y-2">
                 <Label>القيمة (اختياري)</Label>
                 <Input
-                  type="number"
+                  type="number" inputMode="decimal"
                   value={formData.value ?? ''}
                   onChange={(e) => setFormData({ ...formData, value: e.target.value ? parseFloat(e.target.value) : null })}
                   placeholder="20"
@@ -752,7 +790,7 @@ export default function StorePage() {
               <div className="space-y-2">
                 <Label>المخزون</Label>
                 <Input
-                  type="number"
+                  type="number" inputMode="decimal"
                   value={formData.stockQuantity ?? ''}
                   onChange={(e) => setFormData({ ...formData, stockQuantity: e.target.value ? parseInt(e.target.value) : null })}
                   placeholder="50"
@@ -859,7 +897,7 @@ export default function StorePage() {
               </div>
               <div className="space-y-2">
                 <Label>الترتيب</Label>
-                <Input type="number" value={catForm.sortOrder} onChange={(e) => setCatForm({ ...catForm, sortOrder: parseInt(e.target.value) || 0 })} className="bg-zinc-800 border-zinc-700" />
+                <Input type="number" inputMode="decimal" value={catForm.sortOrder} onChange={(e) => setCatForm({ ...catForm, sortOrder: parseInt(e.target.value) || 0 })} className="bg-zinc-800 border-zinc-700" />
               </div>
             </div>
             <div className="grid grid-cols-2 gap-4">
@@ -916,10 +954,10 @@ export default function StorePage() {
                       <p className="text-xs text-zinc-500">{cat.code} · {cat.isActive ? 'نشط' : 'غير نشط'}</p>
                     </div>
                     <div className="flex items-center gap-1">
-                      <Button variant="ghost" size="sm" onClick={() => openEditCategory(cat)} className="text-yellow-400 hover:bg-yellow-400/10 h-8 w-8 p-0">
+                      <Button variant="ghost" size="sm" onClick={() => openEditCategory(cat)} aria-label={`تعديل تصنيف ${cat.nameAr}`} className="text-yellow-400 hover:bg-yellow-400/10 min-h-11 min-w-11 md:h-8 md:w-8 md:min-h-0 md:min-w-0 p-0">
                         <Edit className="w-4 h-4" />
                       </Button>
-                      <Button variant="ghost" size="sm" onClick={() => handleDeleteCategory(cat)} className="text-red-400 hover:bg-red-400/10 h-8 w-8 p-0">
+                      <Button variant="ghost" size="sm" onClick={() => setPendingDelete({ kind: 'category', cat })} disabled={busyId === `cat-${cat.categoryId}`} aria-label={`حذف تصنيف ${cat.nameAr}`} className="text-red-400 hover:bg-red-400/10 min-h-11 min-w-11 md:h-8 md:w-8 md:min-h-0 md:min-w-0 p-0">
                         <Trash2 className="w-4 h-4" />
                       </Button>
                     </div>

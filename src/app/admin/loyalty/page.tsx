@@ -1041,7 +1041,7 @@ export default function LoyaltyPage() {
               <div className="space-y-2">
                 <label className="text-sm text-gray-400">عدد النقاط</label>
                 <Input
-                  type="number"
+                  type="number" inputMode="decimal"
                   min="1"
                   value={adjustPoints}
                   onChange={(e) => setAdjustPoints(e.target.value)}
@@ -1117,7 +1117,7 @@ export default function LoyaltyPage() {
             <div className="space-y-2">
               <label className="text-sm text-gray-400">رقم الفاتورة</label>
               <Input
-                type="number"
+                type="number" inputMode="decimal"
                 value={reverseInvId}
                 onChange={(e) => setReverseInvId(e.target.value)}
                 placeholder="أدخل رقم الفاتورة..."

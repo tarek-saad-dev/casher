@@ -775,7 +775,7 @@ export default function EmployeeTargetSettingsModal({
                                 تبدأ عندما يصل التراكمي إلى
                               </label>
                               <Input
-                                type="number"
+                                type="number" inputMode="decimal"
                                 min={0}
                                 className="h-10 text-base"
                                 placeholder="مثال: 40000"
@@ -809,7 +809,7 @@ export default function EmployeeTargetSettingsModal({
                                 النسبة ٪
                               </label>
                               <Input
-                                type="number"
+                                type="number" inputMode="decimal"
                                 min={0}
                                 max={100}
                                 className="h-10 text-base"
@@ -877,7 +877,7 @@ export default function EmployeeTargetSettingsModal({
                     <div className="space-y-1 flex-1 min-w-[140px]">
                       <label className="text-[11px] text-muted-foreground">مبيعات الشهر حتى اليوم (عينة)</label>
                       <Input
-                        type="number"
+                        type="number" inputMode="decimal"
                         className="h-9"
                         value={sampleDailySales}
                         onChange={(e) => setSampleDailySales(e.target.value)}

@@ -8,6 +8,7 @@ import {
 import PageHeader from '@/components/shared/PageHeader';
 import { movementTypeLabel } from '@/lib/inventory/movementLabels';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -629,10 +630,9 @@ export default function AdminProductsPage() {
         </div>
       )}
 
-      {loading ? (
-        <div className="flex items-center justify-center py-16 text-muted-foreground gap-3">
-          <Loader2 className="w-6 h-6 animate-spin" />
-          جاري التحميل...
+      {loading && displayed.length === 0 ? (
+        <div aria-busy="true" aria-label="جاري التحميل" className="space-y-2">
+          {[1, 2, 3, 4, 5].map((i) => <Skeleton key={i} className="h-16 w-full rounded-xl" />)}
         </div>
       ) : displayed.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
@@ -653,7 +653,7 @@ export default function AdminProductsPage() {
                 <article key={p.productId} className={`space-y-3 rounded-xl border border-border bg-card p-3 ${p.isActive ? '' : 'opacity-60'}`}>
                   <div className="flex items-start gap-3">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
+                    <img decoding="async"
                       src={p.imageUrl || FALLBACK_IMAGE}
                       alt={p.nameAr}
                       loading="lazy"
@@ -764,7 +764,7 @@ export default function AdminProductsPage() {
                   <TableRow key={p.productId} className={`border-border ${p.isActive ? '' : 'opacity-60'}`}>
                     <TableCell>
                       {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
+                      <img decoding="async"
                         src={p.imageUrl || FALLBACK_IMAGE}
                         alt={p.nameAr}
                         loading="lazy"
@@ -939,7 +939,7 @@ export default function AdminProductsPage() {
                   </div>
                   <div>
                     <Label className="text-foreground">عدد الوحدات في العبوة</Label>
-                    <Input type="number" min="0" step="1" value={form.unitsPerPack}
+                    <Input type="number" inputMode="decimal" min="0" step="1" value={form.unitsPerPack}
                       onChange={(e) => setField('unitsPerPack', e.target.value)} className="bg-muted border-border text-foreground mt-1" />
                   </div>
                 </div>
@@ -947,12 +947,12 @@ export default function AdminProductsPage() {
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <Label className="text-foreground">السعر المقترح للمستهلك</Label>
-                    <Input type="number" min="0" step="0.01" value={form.suggestedRetailPrice}
+                    <Input type="number" inputMode="decimal" min="0" step="0.01" value={form.suggestedRetailPrice}
                       onChange={(e) => setField('suggestedRetailPrice', e.target.value)} className="bg-muted border-border text-foreground mt-1" />
                   </div>
                   <div>
                     <Label className="text-foreground">حد إعادة الطلب</Label>
-                    <Input type="number" min="0" step="1" value={form.minStockThreshold}
+                    <Input type="number" inputMode="decimal" min="0" step="1" value={form.minStockThreshold}
                       onChange={(e) => setField('minStockThreshold', e.target.value)} className="bg-muted border-border text-foreground mt-1" />
                   </div>
                 </div>
@@ -967,7 +967,7 @@ export default function AdminProductsPage() {
                   <Label className="text-foreground">صورة المنتج</Label>
                   <div className="mt-1 flex items-center gap-3">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
+                    <img loading="lazy" decoding="async"
                       src={form.imageUrl || FALLBACK_IMAGE}
                       alt="معاينة"
                       className="w-16 h-16 rounded-lg object-cover border border-border bg-muted"
@@ -1037,7 +1037,7 @@ export default function AdminProductsPage() {
             <div className="space-y-5 pt-2">
               <div className="flex flex-col gap-4 sm:flex-row">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={detail.product.imageUrl || FALLBACK_IMAGE} alt={detail.product.nameAr}
+                <img loading="lazy" decoding="async" src={detail.product.imageUrl || FALLBACK_IMAGE} alt={detail.product.nameAr}
                   className="w-24 h-24 rounded-xl object-cover border border-border bg-muted" />
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-6 gap-y-2 text-sm flex-1">
                   <Info label="الكود" value={detail.product.productCode} mono />

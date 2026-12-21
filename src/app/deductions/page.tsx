@@ -14,6 +14,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { useShiftOperationalGate } from '@/components/session/ShiftOperationalGateProvider';
 import DeductionReceiptPopup from '@/components/deductions/DeductionReceiptPopup';
 import EditDeductionModal from '@/components/deductions/EditDeductionModal';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import MonthlySummary from '@/components/deductions/MonthlySummary';
 import { useSession } from '@/hooks/useSession';
 import { cashMoveDeleteToastMessage, notifyEmployeeLedgerRefresh } from '@/lib/cashMoveDeleteClient';
@@ -100,6 +101,8 @@ export default function DeductionsPage() {
 
   // ──── Edit state ────
   const [editingDeduction, setEditingDeduction] = useState<DeductionRecord | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{ id: number; invID: number } | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   // ──── Receipt state ────
   const [receiptDeduction, setReceiptDeduction] = useState<{
@@ -324,14 +327,8 @@ export default function DeductionsPage() {
   }, [selectedEmployeeId, amount, paymentMethodId, notes, paymentMethods, resetForm, loadDeductions, ensureShiftWrite]);
 
   // ──── Delete deduction ────
-  const handleDelete = useCallback(async (id: number, invID: number) => {
-    if (!confirm(`هل أنت متأكد من حذف الخصم #${invID}؟\nسيتم حذف المصروف وإيراد المعادلة المقابل معه.`)) return;
-    const reason = window.prompt('سبب حذف الخصم (مطلوب):');
-    if (reason === null) return;
-    if (!reason.trim()) {
-      addToast('error', 'يجب إدخال سبب للحذف');
-      return;
-    }
+  const handleDelete = useCallback(async (id: number, reason: string) => {
+    setDeleting(true);
     try {
       const res = await fetch(`/api/expenses/${id}`, {
         method: 'DELETE',
@@ -351,6 +348,9 @@ export default function DeductionsPage() {
       }
     } catch {
       addToast('error', 'خطأ في الاتصال بالخادم');
+    } finally {
+      setDeleting(false);
+      setDeleteTarget(null);
     }
   }, [loadDeductions, addToast]);
 
@@ -647,11 +647,14 @@ export default function DeductionsPage() {
                           onClick={() => setEditingDeduction(deduction)}
                           className="inline-flex min-h-11 min-w-11 items-center justify-center md:min-h-0 md:min-w-0 p-1.5 hover:bg-accent rounded-lg transition-colors"
                           title="تعديل"
+                          aria-label="تعديل الخصم"
                         >
                           <Edit2 className="w-3.5 h-3.5 text-muted-foreground hover:text-foreground" />
                         </button>
                         <button
-                          onClick={() => handleDelete(deduction.ID, deduction.invID)}
+                          onClick={() => setDeleteTarget({ id: deduction.ID, invID: deduction.invID })}
+                          disabled={deleting}
+                          aria-label={`حذف الخصم #${deduction.invID}`}
                           className="inline-flex min-h-11 min-w-11 items-center justify-center md:min-h-0 md:min-w-0 p-1.5 hover:bg-red-100 rounded-lg transition-colors"
                           title="حذف"
                         >
@@ -706,7 +709,7 @@ export default function DeductionsPage() {
                 المبلغ (ج.م) *
               </label>
               <Input
-                type="number"
+                type="number" inputMode="decimal"
                 min="0.01"
                 step="0.01"
                 placeholder="0.00"
@@ -802,6 +805,18 @@ export default function DeductionsPage() {
       ))}
 
       {/* Edit Modal */}
+      <ConfirmDialog
+        open={!!deleteTarget}
+        title={deleteTarget ? `حذف الخصم #${deleteTarget.invID}؟` : ''}
+        description="سيتم حذف المصروف وإيراد المعادلة المقابل معه. هذا الإجراء لا يمكن التراجع عنه."
+        confirmLabel="حذف"
+        destructive
+        confirming={deleting}
+        reasonLabel="سبب حذف الخصم (مطلوب)"
+        onConfirm={(reason) => deleteTarget && void handleDelete(deleteTarget.id, reason)}
+        onCancel={() => setDeleteTarget(null)}
+      />
+
       {editingDeduction && (
         <EditDeductionModal
           deduction={editingDeduction}

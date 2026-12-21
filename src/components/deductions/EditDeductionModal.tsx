@@ -193,7 +193,7 @@ export default function EditDeductionModal({
                 المبلغ (ج.م)
               </label>
               <Input
-                type="number"
+                type="number" inputMode="decimal"
                 min="0"
                 step="0.01"
                 value={amount}

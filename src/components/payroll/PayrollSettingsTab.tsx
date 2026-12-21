@@ -201,7 +201,7 @@ export default function PayrollSettingsTab() {
                       <div className="space-y-1">
                         <label className="text-xs text-zinc-500">اليومية (ج.م)</label>
                         <Input
-                          type="number" min="0" step="10"
+                          type="number" inputMode="decimal" min="0" step="10"
                           value={editState.dailyWage}
                           onChange={e => setEditState(s => s && ({ ...s, dailyWage: e.target.value }))}
                           className="bg-zinc-800/50 border-zinc-700 text-sm"

@@ -115,7 +115,7 @@ export default function EmployeeBranchPayrollFields({
       {currentMonth && !isVip && (
         <div className="space-y-2 rounded-lg border border-border p-3">
           <Label>الراتب العام لهذا الشهر فقط (ج.م)</Label>
-          <Input aria-label="راتب الشهر الجاري" type="number" min={0} step="0.01"
+          <Input aria-label="راتب الشهر الجاري" type="number" inputMode="decimal" min={0} step="0.01"
             dir="ltr" value={globalSalary} onChange={event=>onGlobalSalaryChange(event.target.value)} />
         </div>
       )}
@@ -145,7 +145,7 @@ export default function EmployeeBranchPayrollFields({
                 <Label className="text-xs">الراتب الشهري (ج.م)</Label>
                 <Input
                   aria-label={'الراتب الشهري ' + b.branchName}
-                  type="number"
+                  type="number" inputMode="decimal"
                   min={0}
                   step="0.01"
                   value={b.monthlySalary ?? ''}
@@ -171,7 +171,7 @@ export default function EmployeeBranchPayrollFields({
           <Label>الراتب الشهري العام بعد إيقاف VIP *</Label>
           <Input
             aria-label="الراتب الشهري العام"
-            type="number"
+            type="number" inputMode="decimal"
             min={0}
             step="0.01"
             dir="ltr"
