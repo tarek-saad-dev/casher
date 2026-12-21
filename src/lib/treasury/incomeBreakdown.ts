@@ -1,3 +1,5 @@
+import { PROVEN_CASH_IN_SOURCE_LABELS, type ProvenCashInKind } from './professionalCashInGroups';
+
 export interface TreasuryIncomeItem {
   key: string;
   label: string;
@@ -21,6 +23,9 @@ export interface TreasuryIncomeGroup {
   PayrollIncome: boolean | number | null;
   EmployeeTxnKind: string | null;
   UnnamedMoveId: number | null;
+  OperationalSettlement?: boolean | number;
+  InternalPaymentTransfer?: boolean | number;
+  ProfessionalCashInKind?: ProvenCashInKind | null;
 }
 
 export interface TreasurySaleLine {
@@ -33,7 +38,36 @@ export interface TreasurySaleLine {
   EmployeeId: number | null;
   EmployeeName: string | null;
   LineNet: number | null;
+  RecordedLineType?: string | null;
+  CatalogType?: string | null;
+  CategoryType?: string | null;
 }
+
+export interface UntypedTreasuryInvoiceLine {
+  invoiceId: number;
+  invoiceType: string;
+  lineId: number;
+  productId: number | null;
+  productName: string | null;
+  amount: number;
+  recordedLineType: string | null;
+  catalogType: string | null;
+  categoryType: string | null;
+}
+
+export interface UntypedTreasuryInvoiceBreakdown {
+  branchId: number;
+  amount: number;
+  lines: UntypedTreasuryInvoiceLine[];
+}
+
+export function isTreasuryInvoiceEvidenceRole(access: { isSuperAdmin: boolean; roles: string[] }): boolean {
+  return access.isSuperAdmin || access.roles.some(role =>
+    role === 'super_admin' || role === 'admin' || role === 'manager' || role === 'accountant');
+}
+
+type SaleAllocationObserver = (source: string, line: TreasurySaleLine, cents: number) => void;
+
 
 const moneyCents = (value: number | null) => Math.round((Number(value) || 0) * 100);
 const cleanName = (value: string | null) => value?.trim() || '';
@@ -61,7 +95,7 @@ export function allocateReceiptCents(amount: number, weights: number[]): number[
   return shares.map(s => s.cents * Math.sign(amount));
 }
 
-export function buildTreasuryIncomeBreakdown(rows: TreasuryIncomeGroup[], lines: TreasurySaleLine[] = []): TreasuryIncomeBreakdown {
+export function buildTreasuryIncomeBreakdown(rows: TreasuryIncomeGroup[], lines: TreasurySaleLine[] = [], operationalSummary = false, observeAllocation?: SaleAllocationObserver, professionalDisplay = false): TreasuryIncomeBreakdown {
   const sources = new Map<string, { label: string; cents: number; items: Map<string, { label: string; cents: number }> }>();
   const lineMap = new Map<string, TreasurySaleLine[]>();
   for (const line of lines) {
@@ -114,9 +148,11 @@ export function buildTreasuryIncomeBreakdown(rows: TreasuryIncomeGroup[], lines:
         const product = cleanName(line.ProductName) || (line.ProductId != null ? 'صنف #' + line.ProductId : 'بند #' + line.DetailId);
         const assigned = line.EmployeeId != null && line.EmployeeId > 0;
         const employee = assigned ? cleanName(line.EmployeeName) || 'موظف #' + line.EmployeeId : 'بدون موظف مسجل';
-        const type = cleanName(line.ProductType).toLowerCase();
+        const rawType = cleanName(line.ProductType).toLowerCase();
+        const type = rawType === 'product' ? 'pro' : rawType;
         const sourceKey = type === 'pro' ? 'products' : type === 'serv' ? (assigned ? 'services' : 'unassigned-services') : assigned ? 'assigned-untyped' : 'untyped';
         const sourceLabel = type === 'pro' ? 'مبيعات المنتجات' : type === 'serv' ? (assigned ? 'خدمات الصنايعية' : 'خدمات بدون صنايعي مسجل') : assigned ? 'بنود مرتبطة بصنايعي — نوع الصنف غير مسجل' : 'بنود مبيعات — نوع الصنف غير مسجل';
+        observeAllocation?.(sourceKey, line, allocations[index]);
         add(sourceKey, sourceLabel, JSON.stringify([line.ProductId ?? 'line:' + line.DetailId, line.EmployeeId]), type === 'pro' && !assigned ? product : product + ' — ' + employee, allocations[index]);
       });
       continue;
@@ -129,6 +165,28 @@ export function buildTreasuryIncomeBreakdown(rows: TreasuryIncomeGroup[], lines:
       ? cleanName(row.EmployeeName) || 'موظف #' + row.EmployeeId : '';
     const type = cleanName(row.InvoiceType) || 'نوع حركة غير مسجل';
     const payroll = row.PayrollIncome || row.EmployeeTxnKind === 'revenue';
+    if (operationalSummary && row.InternalPaymentTransfer) {
+      const label = 'تحويلات داخلية بين طرق الدفع (ليست إيرادًا)';
+      add('internal-payment-transfers', label, 'transfer', label, cents);
+      continue;
+    }
+    if (operationalSummary && professionalDisplay && row.ProfessionalCashInKind &&
+      Object.prototype.hasOwnProperty.call(PROVEN_CASH_IN_SOURCE_LABELS, row.ProfessionalCashInKind)) {
+      const source = row.ProfessionalCashInKind;
+      const label = PROVEN_CASH_IN_SOURCE_LABELS[source];
+      add(source, label, source, label, cents);
+      continue;
+    }
+    if (operationalSummary && row.OperationalSettlement) {
+      const label = professionalDisplay ? 'تسويات وتحويلات لم تُصنَّف بعد' : 'تسويات وتحويلات واردة للخزنة';
+      add('treasury-settlements', label, 'settlement', category || label, cents);
+      continue;
+    }
+    if (operationalSummary && payroll) {
+      const label = professionalDisplay ? 'حركات موظفين غير مفصّلة' : 'إيرادات الموظفين';
+      add('employee-income', label, 'employee', category || label, cents);
+      continue;
+    }
     const label = category || (payroll ? 'إيراد موظف بدون فئة مسجلة' : row.CategoryId != null ? 'فئة #' + row.CategoryId : type + ' — بدون فئة مسجلة');
     const key = JSON.stringify(['category', row.CategoryId, label]);
     const reference = row.UnnamedMoveId != null ? 'حركة #' + row.UnnamedMoveId + (row.InvoiceId != null ? ' — فاتورة #' + row.InvoiceId : '') : '';
@@ -140,4 +198,50 @@ export function buildTreasuryIncomeBreakdown(rows: TreasuryIncomeGroup[], lines:
     items: [...source.items.entries()].map(([itemKey, item]) => ({ key: itemKey, label: item.label, amount: item.cents / 100 }))
       .sort((a, b) => b.amount - a.amount || a.label.localeCompare(b.label, 'ar')),
   })).sort((a, b) => b.amount - a.amount || a.label.localeCompare(b.label, 'ar'));
+}
+
+/** The operational card total stays authoritative. Never fill a mismatch with invented revenue. */
+export function buildDailyTreasuryIncomeSources(
+  rows: TreasuryIncomeGroup[],
+  lines: TreasurySaleLine[],
+  totalInflow: number,
+  observeAllocation?: SaleAllocationObserver,
+  professionalDisplay = false,
+): TreasuryIncomeItem[] | null {
+  const sources = buildTreasuryIncomeBreakdown(rows, lines, true, observeAllocation, professionalDisplay).map(({ key, label, amount }) => ({ key, label, amount }));
+  return sources.reduce((sum, source) => sum + moneyCents(source.amount), 0) === moneyCents(totalInflow)
+    ? sources : null;
+}
+
+
+/** Exposes only the linked sale lines behind the assigned-untyped display bucket. */
+export function buildUntypedTreasuryInvoiceBreakdown(
+  rows: TreasuryIncomeGroup[],
+  lines: TreasurySaleLine[],
+  totalInflow: number,
+  branchId: number,
+): UntypedTreasuryInvoiceBreakdown | null {
+  const evidence: UntypedTreasuryInvoiceLine[] = [];
+  let size = 0;
+  let cents = 0;
+  const sources = buildDailyTreasuryIncomeSources(rows, lines, totalInflow, (source, line, amount) => {
+    if (source !== 'assigned-untyped' || amount === 0) return;
+    size++;
+    cents += amount;
+    if (size > 1000) return; // Never return a misleading partial list.
+    evidence.push({
+      invoiceId: line.InvoiceId,
+      invoiceType: line.InvoiceType,
+      lineId: line.DetailId,
+      productId: line.ProductId,
+      productName: cleanName(line.ProductName) || null,
+      amount: amount / 100,
+      recordedLineType: cleanName(line.RecordedLineType ?? null) || null,
+      catalogType: cleanName(line.CatalogType ?? null) || null,
+      categoryType: cleanName(line.CategoryType ?? null) || null,
+    });
+  });
+  const amount = sources?.find(source => source.key === 'assigned-untyped')?.amount ?? 0;
+  if (!sources || size > 1000 || cents !== moneyCents(amount)) return null;
+  return { branchId, amount, lines: evidence };
 }

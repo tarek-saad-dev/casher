@@ -3,6 +3,7 @@ import type { Transaction } from 'mssql';
 import { sql } from '@/lib/db';
 import type { ActorContext } from '@/platform/public';
 import type { ReverseCommand } from '../public/moneyMovement';
+import { assertSingleMovementCanChange } from './assertSingleMovementCanChange';
 import { insertCashMoveRow } from './cashMoveInsert';
 import { fingerprintReverse } from './commandFingerprint';
 import {
@@ -38,6 +39,7 @@ async function loadOriginalByIdempotency(
     throw new Error('Original treasury movement not found for reversal');
   }
 
+  await assertSingleMovementCanChange(tx, registry.CashMoveId);
   const result = await new sql.Request(tx)
     .input('id', sql.Int, registry.CashMoveId)
     .query(`

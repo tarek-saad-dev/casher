@@ -544,8 +544,8 @@ export default function EmployeeTargetSettingsModal({
   };
 
   const statusTone = isEnabled
-    ? 'bg-emerald-500/10 text-emerald-700 border-emerald-500/30'
-    : 'bg-amber-500/10 text-amber-700 border-amber-500/30';
+    ? 'bg-success-soft text-success border-success/30'
+    : 'bg-warning-soft text-warning border-warning/30';
 
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v && !busy) onClose(); }}>
@@ -775,7 +775,7 @@ export default function EmployeeTargetSettingsModal({
                                 تبدأ عندما يصل التراكمي إلى
                               </label>
                               <Input
-                                type="number"
+                                type="number" inputMode="decimal"
                                 min={0}
                                 className="h-10 text-base"
                                 placeholder="مثال: 40000"
@@ -809,7 +809,7 @@ export default function EmployeeTargetSettingsModal({
                                 النسبة ٪
                               </label>
                               <Input
-                                type="number"
+                                type="number" inputMode="decimal"
                                 min={0}
                                 max={100}
                                 className="h-10 text-base"
@@ -877,7 +877,7 @@ export default function EmployeeTargetSettingsModal({
                     <div className="space-y-1 flex-1 min-w-[140px]">
                       <label className="text-[11px] text-muted-foreground">مبيعات الشهر حتى اليوم (عينة)</label>
                       <Input
-                        type="number"
+                        type="number" inputMode="decimal"
                         className="h-9"
                         value={sampleDailySales}
                         onChange={(e) => setSampleDailySales(e.target.value)}
@@ -905,7 +905,7 @@ export default function EmployeeTargetSettingsModal({
                         الناتج = الجزء اللي دخل كل شريحة × نسبتها. مثال: ٤٥٬٠٠٠ جوه ٤٠→٥٠ = ٥٬٠٠٠ × ٣٠٪ = ١٬٥٠٠
                         (٣٬٠٠٠ لو وصل ٥٠٬٠٠٠ كامل).
                       </p>
-                      <div className="rounded-lg border border-border overflow-hidden">
+                      <div className="rounded-lg border border-border overflow-x-auto overscroll-x-contain">
                         <table className="w-full text-[11px]">
                           <thead className="bg-surface-muted/40 text-muted-foreground">
                             <tr>

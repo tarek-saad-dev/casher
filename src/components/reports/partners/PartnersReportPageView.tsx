@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'rea
 import { useSearchParams, useRouter, usePathname } from 'next/navigation';
 import { AlertCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import PartnersReportFilters from '@/components/reports/partners/PartnersReportFilters';
 import PartnersEmployeesSection from '@/components/reports/partners/PartnersEmployeesSection';
 import PartnersEmployeeFlowSection from '@/components/reports/partners/PartnersEmployeeFlowSection';
@@ -92,6 +93,7 @@ function PartnersReportPageContent({
   const [report, setReport] = useState<PartnersMonthlyReportResponse | null>(null);
   const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
   const [printLoading, setPrintLoading] = useState(false);
+  const [printError, setPrintError] = useState<string | null>(null);
 
   /** Print is for manager/admin staff only — never partner-only or other roles. */
   const showPrint = useMemo(() => {
@@ -246,7 +248,7 @@ function PartnersReportPageContent({
     } catch (err) {
       console.error('[PartnersReport] PDF export error:', err);
       const message = err instanceof Error ? err.message : 'حدث خطأ أثناء تجهيز ملف الطباعة';
-      window.alert(message);
+      setPrintError(message);
     } finally {
       setPrintLoading(false);
     }
@@ -309,8 +311,8 @@ function PartnersReportPageContent({
         dir="rtl"
       >
         <div className="hidden print:block mb-4">
-          <h1 className="text-xl sm:text-2xl font-bold text-black">{title}</h1>
-          <p className="text-sm text-zinc-600">
+          <h1 className="text-xl sm:text-2xl font-bold text-foreground">{title}</h1>
+          <p className="text-sm text-muted-foreground">
             {subtitle} — {ARABIC_MONTHS[month - 1]} {year}
           </p>
         </div>
@@ -439,6 +441,16 @@ function PartnersReportPageContent({
           </>
         )}
       </div>
+      {/* Alert replacement: both buttons dismiss. ConfirmDialog needs a
+          hideCancel/alert mode to show a single acknowledgement button. */}
+      <ConfirmDialog
+        open={!!printError}
+        title={printError ?? ''}
+        confirmLabel="حسنًا"
+        cancelLabel="إغلاق"
+        onConfirm={() => setPrintError(null)}
+        onCancel={() => setPrintError(null)}
+      />
     </>
   );
 }

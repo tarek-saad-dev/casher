@@ -24,14 +24,14 @@ export default function SidebarThemeSwitch() {
             type="button"
             onClick={() => setMode(m.id)}
             className={cn(
-              'flex h-6 w-6 items-center justify-center rounded-md transition-colors',
+              'flex size-11 items-center justify-center rounded-md transition-colors lg:size-6',
               active
                 ? 'bg-sidebar-active text-sidebar-active-foreground'
                 : 'text-sidebar-foreground hover:bg-sidebar-active/50'
             )}
             title={m.id === 'light' ? 'فاتح' : m.id === 'dark' ? 'داكن' : 'النظام'}
           >
-            <Icon className="h-3.5 w-3.5" />
+            <Icon className="size-5 lg:h-3.5 lg:w-3.5" />
           </button>
         );
       })}

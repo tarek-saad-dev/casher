@@ -5,9 +5,17 @@ import { useRouter } from 'next/navigation';
 import {
   Play, CheckCircle2, SkipForward, XCircle, PhoneCall,
   ArrowLeftRight, Clock, User, RefreshCw, Plus, CalendarDays,
-  AlertCircle, Loader2, Volume2,
+  AlertCircle, Loader2, Volume2, Inbox, MoreHorizontal,
 } from 'lucide-react';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { speakQueueTicket, stopQueueSpeech } from '@/lib/queueVoice';
+import { fetchWithTimeout, isTimeoutError } from '@/lib/fetchWithTimeout';
 import type { QueueVoiceOptions } from '@/lib/queueVoice';
 
 // ─── Business date helper (shared logic with server) ─────────────────────────
@@ -24,6 +32,7 @@ function getCairoBusinessDate(): string {
   }
   return now.toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
 }
+
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 type TicketStatus = 'waiting' | 'called' | 'arrived' | 'in_service' | 'done' | 'skipped' | 'cancelled' | 'no_show';
@@ -125,7 +134,7 @@ function TransferModal({
         onClick={e => e.stopPropagation()}
       >
         <h3 className="text-base font-bold text-foreground mb-1">نقل إلى حلاق آخر</h3>
-        <p className="text-xs text-muted-foreground mb-4">تذكرة: <span className="text-warning font-bold">{ticket.TicketCode}</span> — {ticket.ClientName || 'عميل غير معروف'}</p>
+        <p className="text-xs text-muted-foreground mb-4">تذكرة: <bdi className="text-warning font-bold">{ticket.TicketCode}</bdi> — {ticket.ClientName || 'عميل غير معروف'}</p>
         <div className="flex flex-col gap-2 mb-4 max-h-48 overflow-y-auto">
           {barbers.filter(b => b.EmpID !== ticket.EmpID).map(b => (
             <button
@@ -221,7 +230,7 @@ function TicketCard({
             <span
               className="text-xl font-black tracking-tight"
               style={{ color: cfg.color }}
-            >{ticket.TicketCode}</span>
+            ><bdi>{ticket.TicketCode}</bdi></span>
             {ticket.Priority > 0 && (
               <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-warning-soft text-warning border border-warning/30">أولوية</span>
             )}
@@ -230,7 +239,7 @@ function TicketCard({
             )}
             {ticket.needsOperatorAction && (
               <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-destructive-soft text-destructive border border-destructive/30 animate-pulse">
-                {ticket.effectiveStatus === 'overdue_finish_required' ? `متأخر ${ticket.overdueMinutes}د` : 'يحتاج إجراء'}
+                {ticket.effectiveStatus === 'overdue_finish_required' ? <>متأخر <bdi>{ticket.overdueMinutes}</bdi> د</> : 'يحتاج إجراء'}
               </span>
             )}
           </div>
@@ -246,7 +255,7 @@ function TicketCard({
             {ticket.ClientName || <span className="text-muted-foreground">عميل غير محدد</span>}
           </p>
           {ticket.ClientMobile && (
-            <p className="text-[11px] text-muted-foreground mt-0.5">{ticket.ClientMobile}</p>
+            <p dir="ltr" className="text-[11px] text-muted-foreground mt-0.5 text-right tabular-nums">{ticket.ClientMobile}</p>
           )}
         </div>
 
@@ -254,55 +263,79 @@ function TicketCard({
         {elapsedMin !== null && !isDone && (
           <div className="px-3 pb-2 flex items-center gap-1.5">
             <Clock size={11} className="text-muted-foreground" />
-            <span className="text-[11px] text-muted-foreground">{elapsedMin} دقيقة</span>
+            <span className="text-[11px] text-muted-foreground"><bdi className="tabular-nums">{elapsedMin}</bdi> دقيقة</span>
           </div>
         )}
 
-        {/* Actions */}
+        {/* Actions — Declutter (Worker E): only the status-progression
+            actions stay on the card; نقل حلاق / نداء صوتي / إلغاء live in
+            the overflow menu (إلغاء separated as destructive). This also
+            removes the duplicate «نداء» label (status call vs voice call). */}
         {!isDone && (
-          <div className="px-3 pb-3 flex flex-wrap gap-1.5">
-            {actions.map(act => (
-              act.action === 'transfer' ? (
-                <button
-                  key={act.action}
-                  onClick={() => setShowTransfer(true)}
-                  disabled={loading}
-                  className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium border transition-all disabled:opacity-40"
-                  style={{ color: act.color, borderColor: `color-mix(in srgb, ${act.color} 30%, transparent)`, background: `color-mix(in srgb, ${act.color} 10%, transparent)` }}
-                >
-                  {act.icon}{act.label}
-                </button>
-              ) : (
+          <div className="px-3 pb-3 flex flex-wrap items-center gap-1.5">
+            {actions
+              .filter(act => act.action !== 'transfer' && act.action !== 'cancelled')
+              .map(act => (
                 <button
                   key={act.action}
                   onClick={() => onAction(ticket.QueueTicketID, act.action)}
                   disabled={loading}
-                  className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium border transition-all disabled:opacity-40"
+                  className="flex min-h-10 items-center gap-1 px-3 py-1 rounded-lg text-xs sm:min-h-0 sm:px-2 sm:text-[11px] font-medium border transition-all disabled:opacity-40"
                   style={{ color: act.color, borderColor: `color-mix(in srgb, ${act.color} 30%, transparent)`, background: `color-mix(in srgb, ${act.color} 10%, transparent)` }}
                 >
                   {act.icon}{act.label}
                 </button>
-              )
-            ))}
+              ))}
 
-            {/* Voice announcement button — never changes ticket status */}
-            <button
-              onClick={handleVoice}
-              disabled={loading}
-              title={speaking ? 'إيقاف النداء' : 'نداء صوتي'}
-              className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium border transition-all disabled:opacity-40"
-              style={speaking
-                ? { color: 'var(--destructive)', borderColor: 'color-mix(in srgb, var(--destructive) 40%, transparent)', background: 'color-mix(in srgb, var(--destructive) 10%, transparent)' }
-                : { color: 'var(--brand)', borderColor: 'color-mix(in srgb, var(--brand) 35%, transparent)', background: 'color-mix(in srgb, var(--brand) 8%, transparent)' }
-              }
-            >
-              {speaking
-                ? <><Loader2 size={11} className="animate-spin" /> جاري النداء...</>
-                : <><Volume2 size={12} /> نداء</>
-              }
-            </button>
+            {speaking && (
+              <button
+                onClick={handleVoice}
+                title="إيقاف النداء"
+                className="flex min-h-10 items-center gap-1 px-3 py-1 rounded-lg text-xs sm:min-h-0 sm:px-2 sm:text-[11px] font-medium border transition-all"
+                style={{ color: 'var(--destructive)', borderColor: 'color-mix(in srgb, var(--destructive) 40%, transparent)', background: 'color-mix(in srgb, var(--destructive) 10%, transparent)' }}
+              >
+                <Loader2 size={11} className="animate-spin" /> جاري النداء... إيقاف
+              </button>
+            )}
 
-            {/* Inline voice error */}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  disabled={loading}
+                  aria-label="المزيد من إجراءات التذكرة"
+                  title="المزيد"
+                  className="ms-auto flex min-h-10 min-w-10 items-center justify-center rounded-lg border border-border text-muted-foreground transition-all hover:text-foreground disabled:opacity-40 sm:min-h-0 sm:min-w-0 sm:px-2 sm:py-1"
+                >
+                  <MoreHorizontal size={14} />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-52">
+                <DropdownMenuItem
+                  onSelect={() => setShowTransfer(true)}
+                  disabled={loading}
+                  className="min-h-11 gap-2"
+                >
+                  <ArrowLeftRight size={14} aria-hidden /> نقل حلاق
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={() => void handleVoice()}
+                  disabled={loading}
+                  className="min-h-11 gap-2"
+                >
+                  <Volume2 size={14} aria-hidden /> {speaking ? 'إيقاف النداء الصوتي' : 'نداء صوتي'}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onSelect={() => onAction(ticket.QueueTicketID, 'cancelled')}
+                  disabled={loading}
+                  className="min-h-11 gap-2 text-destructive focus:text-destructive"
+                >
+                  <XCircle size={14} aria-hidden /> إلغاء التذكرة
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+
             {voiceError && (
               <span className="text-[10px] text-destructive w-full mt-0.5">{voiceError}</span>
             )}
@@ -367,7 +400,11 @@ function BarberColumn({
       {/* Live queue */}
       <div className="min-h-0 flex-1 overflow-y-auto p-3 space-y-2 scrollbar-luxury-v" style={{ maxHeight: 'min(580px, 65dvh)' }}>
         {live.length === 0 && done.length === 0 && (
-          <div className="text-center py-8 text-muted-foreground text-sm">لا توجد تذاكر اليوم</div>
+          <div className="text-center py-8 px-3">
+            <Inbox size={22} className="mx-auto mb-2 text-muted-foreground" aria-hidden />
+            <p className="text-sm font-medium text-muted-foreground">لا تذاكر لهذا الحلاق اليوم</p>
+            <p className="text-[11px] text-muted-foreground mt-1">ستظهر هنا التذاكر الجديدة فور إنشائها أو نقلها إليه.</p>
+          </div>
         )}
         {live.map(t => (
           <TicketCard
@@ -441,31 +478,44 @@ export default function QueueLivePage() {
   const [error, setError] = useState<string | null>(null);
   const [lastRefresh, setLastRefresh] = useState<Date>(new Date());
   const [filterStatus, setFilterStatus] = useState<string>('active');
+  const [refreshing, setRefreshing] = useState(false);
+  const [slowLoad, setSlowLoad] = useState(false);
 
   const today = getCairoBusinessDate();
 
   const fetchData = useCallback(async () => {
+    setRefreshing(true);
     try {
       const [tRes, bRes] = await Promise.all([
-        fetch(`/api/queue?date=${today}`),
-        fetch('/api/employees'),
+        fetchWithTimeout(`/api/queue?date=${today}`),
+        fetchWithTimeout('/api/employees'),
       ]);
       const tData = await tRes.json();
       const bData = await bRes.json();
       const tickets = tData.tickets || [];
       if (process.env.NODE_ENV !== 'production') {
-        console.log('[queue live] tickets', tickets.map((t: any) => ({ id: t.QueueTicketID, code: t.TicketCode, status: t.Status, date: t.QueueDate })));
+        console.log('[queue live] tickets', tickets.map((t: Ticket) => ({ id: t.QueueTicketID, code: t.TicketCode, status: t.Status, date: t.QueueDate })));
       }
       setTickets(tickets);
       setBarbers(Array.isArray(bData) ? bData.filter((b: Barber & { isActive?: number }) => b.isActive !== 0) : []);
       setLastRefresh(new Date());
       setError(null);
-    } catch {
-      setError('فشل تحميل البيانات');
+    } catch (err) {
+      setError(isTimeoutError(err)
+        ? 'انتهت مهلة الاتصال — تحقق من الشبكة ثم أعد المحاولة'
+        : 'فشل تحميل البيانات');
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, [today]);
+
+  // Slow-connection hint while the first load is still pending
+  useEffect(() => {
+    if (!loading) { setSlowLoad(false); return; }
+    const timer = setTimeout(() => setSlowLoad(true), 6000);
+    return () => clearTimeout(timer);
+  }, [loading]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -477,18 +527,23 @@ export default function QueueLivePage() {
 
   const handleAction = async (id: number, action: string, extra: Record<string, unknown> = {}) => {
     setLoadingId(id);
+    setError(null);
     try {
-      const res = await fetch(`/api/queue/${id}`, {
+      const res = await fetchWithTimeout(`/api/queue/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action, ...extra }),
       });
       if (!res.ok) {
         const d = await res.json();
-        alert(d.error || 'فشل تحديث الحالة');
+        setError(d.error || 'فشل تحديث الحالة');
         return;
       }
       await fetchData();
+    } catch (err) {
+      setError(isTimeoutError(err)
+        ? 'انتهت مهلة الاتصال — لم يتم تأكيد تحديث الحالة، تحقق من الشبكة وأعد المحاولة'
+        : 'فشل تحديث الحالة — تحقق من الاتصال وأعد المحاولة');
     } finally {
       setLoadingId(null);
     }
@@ -519,40 +574,32 @@ export default function QueueLivePage() {
         <div>
           <h1 className="text-lg font-black text-foreground tracking-tight">لوحة الانتظار المباشرة</h1>
           <p className="text-xs text-muted-foreground mt-0.5">
-            آخر تحديث: {lastRefresh.toLocaleTimeString('ar-EG')} — {today}
+            آخر تحديث: <bdi className="tabular-nums">{lastRefresh.toLocaleTimeString('ar-EG')}</bdi> — <bdi className="tabular-nums">{today}</bdi>
           </p>
         </div>
-        <div className="flex items-center gap-3">
-          {/* Stats */}
-          <div className="hidden sm:flex items-center gap-2">
-            <span className="text-xs px-3 py-1.5 rounded-full bg-warning-soft text-warning border border-warning/25 font-semibold">
-              {waitingCount} ينتظر
-            </span>
-            <span className="text-xs px-3 py-1.5 rounded-full bg-brand-soft text-brand border border-brand/25 font-semibold">
-              {inServiceCount} في الخدمة
-            </span>
-            <span className="text-xs px-3 py-1.5 rounded-full bg-success-soft text-success border border-success/25 font-semibold">
-              {doneCount} انتهى
-            </span>
-          </div>
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           <button
-            onClick={fetchData}
-            className="p-2 rounded-xl border border-border text-muted-foreground hover:text-foreground hover:border-border transition-all"
+            onClick={() => fetchData()}
+            disabled={refreshing}
+            aria-label="تحديث"
+            className="grid size-11 place-items-center rounded-xl border border-border text-muted-foreground hover:text-foreground hover:border-border transition-all disabled:opacity-50"
             title="تحديث"
           >
-            <RefreshCw size={15} />
+            <RefreshCw size={15} className={refreshing ? 'animate-spin' : undefined} />
           </button>
           <button
             onClick={() => router.push('/queue/new')}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-all"
+            className="flex min-h-11 items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-all"
             style={{ background: 'var(--primary)', color: 'var(--primary-foreground)' }}
           >
             <Plus size={15} />
             تذكرة جديدة
           </button>
+          {/* Declutter (Worker E): one primary (تذكرة جديدة); booking is a
+              quiet secondary — it also lives in nav + the empty state. */}
           <button
             onClick={() => router.push('/bookings/new')}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold border border-info/40 text-info hover:bg-info-soft transition-all"
+            className="flex min-h-11 items-center gap-2 px-3 py-2 rounded-xl text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-all"
           >
             <CalendarDays size={15} />
             حجز جديد
@@ -560,17 +607,18 @@ export default function QueueLivePage() {
         </div>
       </div>
 
-      {/* Filter tabs */}
-      <div className="flex flex-wrap items-center gap-2 px-3 sm:px-3 sm:px-6 py-3 border-b border-border shrink-0">
+      {/* Filter tabs + stats chips: horizontal scroll with edge fade on mobile, wraps on larger screens */}
+      <div className="overflow-x-auto scrollbar-none scroll-fade-x sm:overflow-visible border-b border-border shrink-0">
+      <div className="flex w-max items-center gap-2 ps-3 pe-8 sm:w-auto sm:flex-wrap sm:px-6 py-3">
         {[
-          { key: 'active', label: 'النشطون' },
-          { key: 'done',   label: 'المنجزون' },
+          { key: 'active', label: `النشطون · ${waitingCount + inServiceCount}` },
+          { key: 'done',   label: `المنجزون · ${doneCount}` },
           { key: 'all',    label: 'الكل'     },
         ].map(tab => (
           <button
             key={tab.key}
             onClick={() => setFilterStatus(tab.key)}
-            className="px-4 py-1.5 rounded-xl text-xs font-semibold border transition-all"
+            className="min-h-11 shrink-0 px-4 py-1.5 rounded-xl text-xs font-semibold border transition-all"
             style={filterStatus === tab.key
               ? { background: 'color-mix(in srgb, var(--primary) 15%, transparent)', color: 'var(--primary)', borderColor: 'color-mix(in srgb, var(--primary) 40%, transparent)' }
               : { background: 'transparent', color: 'var(--muted-foreground)', borderColor: 'var(--border)' }
@@ -578,54 +626,126 @@ export default function QueueLivePage() {
           >{tab.label}</button>
         ))}
       </div>
+      </div>
 
       {/* Body */}
       {loading ? (
-        <div className="flex-1 flex items-center justify-center">
-          <Loader2 className="animate-spin text-warning" size={32} />
-        </div>
-      ) : error ? (
-        <div className="flex-1 flex items-center justify-center">
+        <div className="flex-1 flex items-center justify-center px-4" role="status" aria-live="polite">
           <div className="text-center">
+            <Loader2 className="animate-spin text-warning mx-auto mb-3" size={32} />
+            <p className="text-sm font-medium text-muted-foreground">جارٍ تحميل لوحة الانتظار…</p>
+            {slowLoad && (
+              <p className="text-xs text-muted-foreground mt-2">الاتصال بطيء — ما زلنا نحاول، وستظهر رسالة خطأ مع زر إعادة محاولة إذا انتهت المهلة.</p>
+            )}
+          </div>
+        </div>
+      ) : error && tickets.length === 0 && barbers.length === 0 ? (
+        <div className="flex-1 flex items-center justify-center px-4" role="alert">
+          <div className="text-center max-w-sm">
             <AlertCircle className="text-destructive mx-auto mb-3" size={32} />
             <p className="text-destructive font-semibold">{error}</p>
-            <button onClick={fetchData} className="mt-3 text-xs text-muted-foreground underline">إعادة المحاولة</button>
+            <button
+              onClick={() => fetchData()}
+              disabled={refreshing}
+              className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl border border-border px-5 py-2 text-sm font-semibold text-foreground transition-all disabled:opacity-50"
+            >
+              <RefreshCw size={15} className={refreshing ? 'animate-spin' : undefined} />
+              إعادة المحاولة
+            </button>
           </div>
         </div>
       ) : (
-        <div className="flex-1 overflow-auto scrollbar-luxury">
-          <div className="flex gap-4 p-6 h-full" style={{ minWidth: 'max-content', alignItems: 'flex-start' }}>
-            {/* Unassigned */}
-            <UnassignedColumn
-              tickets={grouped.get(null) || []}
-              barbers={barbers}
-              onAction={handleAction}
-              loadingId={loadingId}
-            />
-
-            {/* Per-barber columns */}
-            {barbers.map(b => {
-              const bTickets = grouped.get(b.EmpID) || [];
-              if (!bTickets.length && filterStatus !== 'all') return null;
-              return (
-                <BarberColumn
-                  key={b.EmpID}
-                  barber={b}
-                  tickets={filterStatus === 'all' ? (grouped.get(b.EmpID) || []) : bTickets}
+        <>
+          {/* Refresh failed but stale data is still on screen */}
+          {error && (
+            <div className="mx-3 sm:mx-6 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/30 bg-destructive-soft px-3 py-2 shrink-0" role="alert">
+              <p className="text-xs font-medium text-destructive">{error} — المعروض الآن هو آخر بيانات تم تحميلها.</p>
+              <button
+                onClick={() => fetchData()}
+                disabled={refreshing}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold text-destructive underline disabled:opacity-50"
+              >
+                <RefreshCw size={13} className={refreshing ? 'animate-spin' : undefined} />
+                إعادة المحاولة
+              </button>
+            </div>
+          )}
+          {filteredTickets.length === 0 ? (
+            <div className="flex-1 flex items-center justify-center px-4 py-10" role="status">
+              <div className="text-center max-w-sm">
+                <div className="mx-auto mb-4 grid size-14 place-items-center rounded-2xl bg-muted border border-border">
+                  <Inbox size={26} className="text-muted-foreground" aria-hidden />
+                </div>
+                <p className="text-base font-bold text-foreground">
+                  {filterStatus === 'done'
+                    ? 'لا توجد تذاكر منجزة بعد اليوم'
+                    : filterStatus === 'all'
+                      ? 'لا توجد تذاكر لهذا اليوم بعد'
+                      : 'لا يوجد عملاء في الانتظار الآن'}
+                </p>
+                <p className="text-sm text-muted-foreground mt-2 leading-relaxed">
+                  {filterStatus === 'done'
+                    ? 'عند إنهاء أول خدمة ستظهر التذكرة هنا. يمكنك متابعة العملاء الحاليين من تبويب «النشطون».'
+                    : 'أنشئ تذكرة انتظار لعميل حاضر في الصالون، أو أضف حجزًا لموعد قادم — وستظهر التذكرة هنا مباشرة، وتتحدث اللوحة تلقائيًا كل ٣٠ ثانية.'}
+                </p>
+                <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    onClick={() => router.push('/queue/new')}
+                    className="flex min-h-11 items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-all"
+                    style={{ background: 'var(--primary)', color: 'var(--primary-foreground)' }}
+                  >
+                    <Plus size={15} />
+                    تذكرة جديدة
+                  </button>
+                  {filterStatus === 'done' ? (
+                    <button
+                      onClick={() => setFilterStatus('active')}
+                      className="flex min-h-11 items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold border border-info/40 text-info hover:bg-info-soft transition-all"
+                    >
+                      عرض النشطين
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => router.push('/bookings/new')}
+                      className="flex min-h-11 items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold border border-info/40 text-info hover:bg-info-soft transition-all"
+                    >
+                      <CalendarDays size={15} />
+                      حجز جديد
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="flex-1 overflow-auto scrollbar-luxury">
+              <div className="flex gap-4 p-3 sm:p-6 h-full" style={{ minWidth: 'max-content', alignItems: 'flex-start' }}>
+                {/* Unassigned */}
+                <UnassignedColumn
+                  tickets={grouped.get(null) || []}
                   barbers={barbers}
                   onAction={handleAction}
                   loadingId={loadingId}
                 />
-              );
-            })}
 
-            {barbers.length === 0 && !grouped.get(null)?.length && (
-              <div className="flex-1 flex items-center justify-center text-muted-foreground text-sm">
-                لا توجد بيانات لهذا اليوم
+                {/* Per-barber columns */}
+                {barbers.map(b => {
+                  const bTickets = grouped.get(b.EmpID) || [];
+                  if (!bTickets.length && filterStatus !== 'all') return null;
+                  return (
+                    <BarberColumn
+                      key={b.EmpID}
+                      barber={b}
+                      tickets={filterStatus === 'all' ? (grouped.get(b.EmpID) || []) : bTickets}
+                      barbers={barbers}
+                      onAction={handleAction}
+                      loadingId={loadingId}
+                    />
+                  );
+                })}
               </div>
-            )}
-          </div>
-        </div>
+            </div>
+          )}
+        </>
       )}
     </div>
   );

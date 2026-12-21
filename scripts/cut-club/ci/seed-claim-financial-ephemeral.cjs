@@ -173,7 +173,7 @@ async function main(){
       if(batch.trim())await local.request().query(batch);
     }
     // Reuse immutable referral schema, rather than duplicate the ledger DDL.
-    for(const name of ['023-referral-discounts','031-pos-sale-invoice-history','033-referral-program-drafts','034-referral-program-lifecycle','035-referral-program-allocation','036-referral-program-vouchers','037-referral-program-credit','038-referral-credit-restoration']){
+    for(const name of ['023-referral-discounts','041-pos-sale-invoice-history','043-referral-program-drafts','044-referral-program-lifecycle','045-referral-program-allocation','046-referral-program-vouchers','047-referral-program-credit','048-referral-credit-restoration']){
       for(const batch of fs.readFileSync('db/drvo-migrations/'+name+'/schema.sql','utf8').split(/^GO\s*$/mi)){
         if(batch.trim())await local.request().batch(batch);
       }

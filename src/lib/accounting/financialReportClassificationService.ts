@@ -1,4 +1,7 @@
 import 'server-only';
+import { verifiedEmployeeTipSql } from '@/lib/accounting/verifiedEmployeeTipsSql';
+import { companyCashMovePredicate } from '@/lib/reports/companyInvoiceScope';
+import { INTERNAL_PAYMENT_TRANSFER_START, isInternalPaymentTransferSql } from '@/lib/treasury/internalPaymentTransferSql';
 
 import { getPool, sql } from '@/lib/db';
 import { getMonthDateRange, roundMoney } from '@/lib/reportMonthUtils';
@@ -19,6 +22,7 @@ import type {
 export interface DateRangeClassificationParams {
   startDate: string;
   endDate: string;
+  companyReport?: boolean;
   /** Invoice-based sales revenue override for profit semantics */
   salesRevenueOverride?: number | null;
   invTypeFilter?: 'all' | 'income' | 'expense';
@@ -28,6 +32,7 @@ export interface DateRangeClassificationParams {
 export interface MonthClassificationParams {
   year: number;
   month: number;
+  companyReport?: boolean;
   salesRevenueOverride?: number | null;
   invTypeFilter?: 'all' | 'income' | 'expense';
   branchId?: number | null;
@@ -43,9 +48,13 @@ interface DbCashMoveRow {
   txnKind: string | null;
   empIdFromMap: number | null;
   empId: number | null;
+  paymentTransferPolicyActive: number;
+  internalPaymentTransfer: number;
+  verifiedEmployeeTip: number;
 }
 
-const CASH_MOVE_CLASSIFICATION_QUERY = `
+function cashMoveClassificationQuery(companyReport: boolean) {
+  return `
   SELECT
     cm.invType,
     cm.inOut,
@@ -55,7 +64,10 @@ const CASH_MOVE_CLASSIFICATION_QUERY = `
     ISNULL(cm.IsEmployeePayrollIncome, 0) AS isEmployeePayrollIncome,
     cm.EmpID AS empId,
     map.TxnKind AS txnKind,
-    map.EmpID AS empIdFromMap
+    map.EmpID AS empIdFromMap,
+    CASE WHEN ${verifiedEmployeeTipSql('cm', 'cat')} THEN 1 ELSE 0 END AS verifiedEmployeeTip,
+    CASE WHEN cm.invDate >= CONVERT(date, '${INTERNAL_PAYMENT_TRANSFER_START}', 112) THEN 1 ELSE 0 END AS paymentTransferPolicyActive,
+    ${companyReport ? '0' : `CASE WHEN ${isInternalPaymentTransferSql()} THEN 1 ELSE 0 END`} AS internalPaymentTransfer
   FROM dbo.TblCashMove cm
   LEFT JOIN dbo.TblExpINCat cat ON cat.ExpINID = cm.ExpINID
   OUTER APPLY (
@@ -66,6 +78,7 @@ const CASH_MOVE_CLASSIFICATION_QUERY = `
   ) map
   WHERE cm.invDate >= @startDate AND cm.invDate <= @endDate
 `;
+}
 
 function mapDbRow(row: DbCashMoveRow): CashMoveForReportInput {
   return {
@@ -78,6 +91,9 @@ function mapDbRow(row: DbCashMoveRow): CashMoveForReportInput {
     txnKind: row.txnKind,
     empIdFromMap: row.empIdFromMap,
     empId: row.empId,
+    verifiedEmployeeTip: Boolean(row.verifiedEmployeeTip),
+    paymentTransferPolicyActive: Boolean(row.paymentTransferPolicyActive),
+    internalPaymentTransfer: Boolean(row.internalPaymentTransfer),
   };
 }
 
@@ -98,6 +114,7 @@ export async function fetchCashMovesForClassification(
   startDate: string,
   endDate: string,
   branchId?: number | null,
+  companyReport = false,
 ): Promise<CashMoveForReportInput[]> {
   const db = await getPool();
   const request = db
@@ -110,8 +127,9 @@ export async function fetchCashMovesForClassification(
     request.input('branchId', sql.Int, branchId);
   }
   const result = await request.query(`
-${CASH_MOVE_CLASSIFICATION_QUERY}
+${cashMoveClassificationQuery(companyReport)}
 ${branchClause}
+${companyReport ? 'AND ' + companyCashMovePredicate() : ''}
 `);
 
   return result.recordset.map((row: DbCashMoveRow) => mapDbRow(row));
@@ -128,6 +146,7 @@ export async function buildClassifiedReportForDateRange(
     params.startDate,
     params.endDate,
     params.branchId,
+    params.companyReport,
   );
   const filteredRows = filterRowsByInvType(allRows, params.invTypeFilter ?? 'all');
   const { classifiedTotals, classificationBreakdown } = aggregateClassifiedCashMoves(filteredRows);
@@ -170,6 +189,7 @@ export async function buildClassifiedReportForMonth(
   return buildClassifiedReportForDateRange({
     startDate,
     endDate,
+    companyReport: params.companyReport,
     salesRevenueOverride: params.salesRevenueOverride,
     invTypeFilter: params.invTypeFilter,
     branchId: params.branchId,

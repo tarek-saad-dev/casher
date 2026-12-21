@@ -96,7 +96,7 @@ export default function InlineSetupForm({ step, onSaved, onContinue }: { step: S
           {step === 'branch' ? <>
             <h2 className="font-bold">بيانات فرعك — {branch.name}</h2>
             <label className="block space-y-1.5 text-sm"><span>عنوان الفرع</span><input required maxLength={250} value={branch.address} onChange={e => setBranch(b => ({ ...b, address: e.target.value }))} className={inputClass} placeholder="الشارع، المنطقة، المدينة" /></label>
-            <label className="block space-y-1.5 text-sm"><span>رقم الموبايل</span><input required type="tel" dir="ltr" maxLength={40} value={branch.phone} onChange={e => setBranch(b => ({ ...b, phone: e.target.value }))} className={inputClass} /></label>
+            <label className="block space-y-1.5 text-sm"><span>رقم الموبايل</span><input required type="tel" inputMode="tel" autoComplete="tel" dir="ltr" maxLength={40} value={branch.phone} onChange={e => setBranch(b => ({ ...b, phone: e.target.value }))} className={inputClass} /></label>
             <div className="grid grid-cols-2 gap-3">
               <label className="block space-y-1.5 text-sm"><span>الفتح</span><input required type="time" value={branch.defaultOpenTime} onChange={e => setBranch(b => ({ ...b, defaultOpenTime: e.target.value }))} className={inputClass} /></label>
               <label className="block space-y-1.5 text-sm"><span>القفل</span><input required type="time" value={branch.defaultCloseTime} onChange={e => setBranch(b => ({ ...b, defaultCloseTime: e.target.value }))} className={inputClass} /></label>
@@ -108,8 +108,8 @@ export default function InlineSetupForm({ step, onSaved, onContinue }: { step: S
             </div>}
             <label className="block space-y-1.5 text-sm"><span>{step === 'services' ? 'اسم الخدمة' : 'اسم الموظف'}</span><input required maxLength={200} value={name} onChange={e => setName(e.target.value)} className={inputClass} /></label>
             {step === 'services' ? <div className="grid grid-cols-2 gap-3">
-              <label className="block space-y-1.5 text-sm"><span>السعر (ج.م)</span><input required type="number" min="0.01" max="1000000" step="0.01" value={price} onChange={e => setPrice(e.target.value)} className={inputClass} /></label>
-              <label className="block space-y-1.5 text-sm"><span>المدة بالدقائق</span><input required type="number" min="5" max="600" step="1" value={duration} onChange={e => setDuration(e.target.value)} className={inputClass} /></label>
+              <label className="block space-y-1.5 text-sm"><span>السعر (ج.م)</span><input required type="number" inputMode="decimal" min="0.01" max="1000000" step="0.01" value={price} onChange={e => setPrice(e.target.value)} className={inputClass} /></label>
+              <label className="block space-y-1.5 text-sm"><span>المدة بالدقائق</span><input required type="number" inputMode="decimal" min="5" max="600" step="1" value={duration} onChange={e => setDuration(e.target.value)} className={inputClass} /></label>
             </div> : <label className="block space-y-1.5 text-sm"><span>الوظيفة</span><select value={job} onChange={e => setJob(e.target.value)} className={inputClass}>{SETUP_JOBS.map(item => <option key={item} value={item}>{item}</option>)}</select><span className="block text-xs leading-6 text-muted-foreground">هيتم ربط الموظف بالفرع الحالي. جداول العمل والرواتب وحسابات الدخول تتظبط من الإدارة.</span></label>}
           </>}
           <button type="submit" className={buttonClass}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}{busy ? 'جاري الحفظ...' : step === 'branch' ? (onContinue ? 'حفظ ومتابعة' : 'حفظ بيانات الفرع') : 'حفظ وإضافة'}</button>

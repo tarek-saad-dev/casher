@@ -15,6 +15,7 @@ import TenantShellProvider, { useTenantShell } from '@/components/tenant/TenantS
 import { TenantShellGate, TenantSubscriptionBanner } from '@/components/tenant/TenantShellGate';
 import { cn } from '@/lib/utils';
 import WhatsAppAttentionProvider from '@/components/layout/WhatsAppAttentionProvider';
+import { useMainScrollRestoration } from '@/components/layout/useMainScrollRestoration';
 import ProductTourBar from '@/components/onboarding/ProductTourBar';
 import type { UserAccess } from '@/lib/hooks/useMyAccess';
 
@@ -50,6 +51,8 @@ export default function AuthenticatedAppShell({
 }: AuthenticatedAppShellProps) {
   const pathname = usePathname();
   const { logout } = useSession();
+  // Inner <main> is the scroller: top on new navigation, restore on back/forward.
+  const mainRef = useMainScrollRestoration(pathname);
   if (pathname === '/manager') {
     return (
       <TenantShellProvider>
@@ -61,7 +64,7 @@ export default function AuthenticatedAppShell({
               <button type="button" onClick={() => logout()} className="min-h-11 rounded-lg px-3 text-muted-foreground hover:bg-destructive-soft hover:text-destructive">خروج</button>
             </div>
           </header>
-          <main className="flex-1 min-h-0 overflow-auto">
+          <main ref={mainRef} className="flex-1 min-h-0 overflow-auto">
             <TenantShellGate>{children}</TenantShellGate>
           </main>
         </div>
@@ -98,8 +101,9 @@ export default function AuthenticatedAppShell({
             <ViewBranchSwitchIndicator />
             <ProductTourBar />
           <main
+            ref={mainRef}
             className={cn(
-              'flex-1 w-full min-h-0 min-w-0 bg-background',
+              'flex-1 w-full min-h-0 min-w-0 overflow-x-hidden overscroll-y-contain bg-background',
               lockMainToViewport
                 ? 'flex flex-col overflow-hidden'
                 : isPosPage

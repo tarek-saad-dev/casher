@@ -745,7 +745,7 @@ export function CreateQueueDrawer({ onClose, onCreated }: Props) {
                   }}
                 >
                   {clientSearching
-                    ? <Loader2 size={13} className="text-amber-400 animate-spin flex-shrink-0" />
+                    ? <Loader2 size={13} className="text-warning animate-spin flex-shrink-0" />
                     : <Search size={13} className="text-muted-foreground/70 flex-shrink-0" />
                   }
                   <input

@@ -7,6 +7,7 @@ import { calculateMonthlyFinancialEquations } from '@/lib/reports/monthlyFinanci
 import MonthlyFinancialEquations from '@/components/reports/MonthlyFinancialEquations';
 import FinancialClassificationPanel from '@/components/reports/FinancialClassificationPanel';
 import { generateMonthlyReportPDF, downloadPDF } from '@/lib/services/MonthlyReportPDFService';
+import { useOperationalToast } from '@/components/session/OperationalToast';
 
 const ARABIC_MONTHS = [
   'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
@@ -25,6 +26,7 @@ const formatCurrency = (amount: number): string => {
 };
 
 export default function MonthlyBusinessReportPage() {
+  const { showErrorToast } = useOperationalToast();
   const now = new Date();
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);
@@ -35,7 +37,7 @@ export default function MonthlyBusinessReportPage() {
 
   // Set page title
   useEffect(() => {
-    document.title = 'تقرير الأرباح الشهرية | نظام Hawai POS';
+    document.title = 'تقرير الأرباح الشهرية | نظام نقاط البيع';
   }, []);
 
   const fetchReport = async () => {
@@ -82,14 +84,14 @@ export default function MonthlyBusinessReportPage() {
         month,
         year,
         report,
-        generatedBy: 'Hawai POS System',
+        generatedBy: 'نظام نقاط البيع',
       });
       
       const fileName = `Monthly-Report-${year}-${String(month).padStart(2, '0')}.pdf`;
       downloadPDF(blob, fileName);
     } catch (err) {
       console.error('[MonthlyBusinessReport] PDF Export Error:', err);
-      alert('حدث خطأ أثناء تصدير PDF. يرجى المحاولة مرة أخرى.');
+      showErrorToast('حدث خطأ أثناء تصدير PDF. يرجى المحاولة مرة أخرى.');
     } finally {
       setPdfLoading(false);
     }
@@ -130,7 +132,7 @@ export default function MonthlyBusinessReportPage() {
           <button
             onClick={handleExportPDF}
             disabled={!report || pdfLoading}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-success text-foreground rounded-lg hover:bg-success transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className="inline-flex items-center gap-2 px-4 py-2 bg-success text-success-foreground rounded-lg hover:bg-success/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             title="تصدير التقرير PDF للطباعة أو المشاركة"
           >
             {pdfLoading ? (

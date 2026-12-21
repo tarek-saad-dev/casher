@@ -1,12 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   Boxes, Loader2, Search, X, Check, SlidersHorizontal, ClipboardCheck, ArrowLeftRight,
   ShieldCheck, ShoppingCart, Plus, Trash2, RefreshCw, AlertTriangle, PackageX, TrendingUp, Wallet,
 } from 'lucide-react';
 import PageHeader from '@/components/shared/PageHeader';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import KpiCard from '@/components/shared/KpiCard';
+import { AdminTableSkeleton } from '@/components/shared/AdminPageSkeleton';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -90,13 +92,32 @@ const TRANSFER_STATUS: Record<string, { label: string; cls: string }> = {
   CANCELLED: { label: 'ملغي', cls: 'border-destructive/40 text-destructive' },
 };
 
+/** Labelled field inside a mobile card (the desktop table keeps its columns). */
+function MobileField({ label, children, className = '' }: { label: string; children: ReactNode; className?: string }) {
+  return (
+    <div className={`min-w-0 ${className}`}>
+      <dt className="text-[11px] text-muted-foreground">{label}</dt>
+      <dd className="mt-0.5 min-w-0 break-words text-sm text-foreground">{children}</dd>
+    </div>
+  );
+}
+
+const STOCK_UNIT_LABEL: Record<string, string> = {
+  piece: 'قطعة', pcs: 'قطعة', pc: 'قطعة', unit: 'وحدة', box: 'علبة', kg: 'كجم', liter: 'لتر', litre: 'لتر',
+};
+
+function stockUnitLabel(unit: string | null): string | null {
+  if (!unit) return null;
+  return STOCK_UNIT_LABEL[unit.toLowerCase()] ?? unit;
+}
+
 const money = (n: number | null | undefined) =>
   `${Number(n ?? 0).toLocaleString('ar-EG', { maximumFractionDigits: 2 })} ج.م`;
 
 function formatDate(iso: string | null | undefined): string {
   if (!iso) return '—';
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short' });
+  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString('ar-EG', { year: 'numeric', month: '2-digit', day: '2-digit' });
 }
 
 async function readJson(res: Response) {
@@ -221,7 +242,7 @@ export default function AdminInventoryPage() {
         <div className="flex items-center gap-3 p-3 rounded-lg border border-destructive/30 bg-destructive-soft text-destructive text-sm">
           <X className="w-4 h-4 shrink-0" />
           {error}
-          <button type="button" onClick={() => setError('')} className="mr-auto opacity-60 hover:opacity-100">×</button>
+          <button type="button" onClick={() => setError('')} aria-label="إغلاق" className="mr-auto grid min-h-11 min-w-11 shrink-0 place-items-center opacity-60 hover:opacity-100 md:min-h-0 md:min-w-0">×</button>
         </div>
       )}
 
@@ -232,7 +253,7 @@ export default function AdminInventoryPage() {
             key={t.key}
             type="button"
             onClick={() => setTab(t.key)}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium border transition-colors ${
+            className={`flex min-h-11 items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium border transition-colors md:min-h-0 ${
               tab === t.key
                 ? 'bg-warning-soft border-warning/50 text-warning'
                 : 'border-border text-muted-foreground hover:border-border'
@@ -357,7 +378,7 @@ function StockPanel({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="بحث بالاسم أو الكود أو الباركود..."
-            className="bg-card border-border text-foreground pr-9"
+            className="min-h-11 bg-card border-border text-base text-foreground pr-9 md:min-h-0 md:text-sm"
           />
         </div>
         <div className="flex items-center gap-1.5 text-xs">
@@ -366,7 +387,7 @@ function StockPanel({
               key={f}
               type="button"
               onClick={() => setFilter(f)}
-              className={`px-3 py-1.5 rounded-lg border transition-colors font-medium ${
+              className={`inline-flex min-h-11 items-center px-3 py-1.5 rounded-lg border transition-colors font-medium md:min-h-0 ${
                 filter === f
                   ? f === 'out'
                     ? 'bg-destructive-soft border-destructive/40 text-destructive'
@@ -382,9 +403,9 @@ function StockPanel({
         </div>
       </div>
 
-      {loading ? (
-        <div className="flex items-center justify-center py-16 text-muted-foreground gap-3">
-          <Loader2 className="w-6 h-6 animate-spin" />جاري التحميل...
+      {loading && items.length === 0 ? (
+        <div className="overflow-hidden rounded-xl border border-border bg-card">
+          <AdminTableSkeleton rows={7} label="جاري تحميل المخزون…" />
         </div>
       ) : filtered.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
@@ -393,6 +414,64 @@ function StockPanel({
         </div>
       ) : (
         <div className="rounded-xl border border-border bg-card overflow-hidden">
+          {/* Mobile cards (<md): same data/actions as the 8-column table below. */}
+          <div className="space-y-3 p-3 md:hidden">
+            {filtered.map((i) => (
+              <article key={i.productId} className="space-y-3 rounded-xl border border-border bg-card p-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h3 className="break-words text-sm font-medium text-foreground">{i.name}</h3>
+                    {i.brand && <div className="mt-0.5 break-words text-[11px] text-muted-foreground">{i.brand}</div>}
+                    <div className="mt-1 break-all text-right font-mono text-xs text-foreground" dir="ltr">
+                      <bdi>{i.productCode ?? '—'}</bdi>
+                    </div>
+                  </div>
+                  <Badge variant="outline" className={`shrink-0 text-[10px] ${STATUS_BADGE[i.stockStatus]}`}>
+                    {STATUS_LABEL[i.stockStatus]}
+                  </Badge>
+                </div>
+
+                <dl className="grid grid-cols-2 gap-x-3 gap-y-2">
+                  <MobileField label="الكمية">
+                    <bdi className={`font-bold ${i.inventory.qtyOnHand <= 0 ? 'text-destructive' : 'text-foreground'}`}>
+                      {i.inventory.qtyOnHand}
+                      {stockUnitLabel(i.stockUnit) && (
+                        <span className="mr-1 text-[10px] font-normal text-muted-foreground">{stockUnitLabel(i.stockUnit)}</span>
+                      )}
+                    </bdi>
+                  </MobileField>
+                  <MobileField label="حد إعادة الطلب">
+                    <bdi className="text-muted-foreground">{i.inventory.reorderLevel ?? '—'}</bdi>
+                  </MobileField>
+                  <MobileField label="القيمة بالتكلفة">
+                    <bdi className="text-muted-foreground">{money(i.inventory.qtyOnHand * Number(i.basePrice ?? 0))}</bdi>
+                  </MobileField>
+                  <MobileField label="آخر حركة">
+                    <bdi className="text-xs text-muted-foreground">{formatDate(i.inventory.lastMovementAt)}</bdi>
+                  </MobileField>
+                </dl>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <Button
+                    variant="outline"
+                    className="min-h-11 gap-1.5 border-border text-muted-foreground hover:text-warning"
+                    onClick={() => open('adjust', i)}
+                  >
+                    <SlidersHorizontal className="h-4 w-4" />تسوية
+                  </Button>
+                  <Button
+                    variant="outline"
+                    className="min-h-11 gap-1.5 border-border text-muted-foreground hover:text-info"
+                    onClick={() => open('count', i)}
+                  >
+                    <ClipboardCheck className="h-4 w-4" />جرد
+                  </Button>
+                </div>
+              </article>
+            ))}
+          </div>
+
+          <div className="hidden md:block">
           <Table>
             <TableHeader>
               <TableRow className="border-border hover:bg-transparent">
@@ -418,18 +497,18 @@ function StockPanel({
                   </TableCell>
                   <TableCell className={`text-sm font-bold ${i.inventory.qtyOnHand <= 0 ? 'text-destructive' : 'text-foreground'}`}>
                     {i.inventory.qtyOnHand}
-                    {i.stockUnit && <span className="text-[10px] font-normal text-muted-foreground mr-1">{i.stockUnit}</span>}
+                    {stockUnitLabel(i.stockUnit) && <span className="text-[10px] font-normal text-muted-foreground mr-1">{stockUnitLabel(i.stockUnit)}</span>}
                   </TableCell>
                   <TableCell className="text-sm text-muted-foreground">{i.inventory.reorderLevel ?? '—'}</TableCell>
                   <TableCell className="text-sm text-muted-foreground">
-                    {money(i.inventory.qtyOnHand * Number(i.basePrice ?? 0))}
+                    <bdi>{money(i.inventory.qtyOnHand * Number(i.basePrice ?? 0))}</bdi>
                   </TableCell>
                   <TableCell>
                     <Badge variant="outline" className={`text-[10px] ${STATUS_BADGE[i.stockStatus]}`}>
                       {STATUS_LABEL[i.stockStatus]}
                     </Badge>
                   </TableCell>
-                  <TableCell className="text-xs text-muted-foreground">{formatDate(i.inventory.lastMovementAt)}</TableCell>
+                  <TableCell className="whitespace-nowrap text-xs text-muted-foreground"><bdi>{formatDate(i.inventory.lastMovementAt)}</bdi></TableCell>
                   <TableCell>
                     <div className="flex items-center gap-1">
                       <Button variant="ghost" size="sm" className="h-7 px-2 text-xs gap-1 text-muted-foreground hover:text-warning"
@@ -446,11 +525,12 @@ function StockPanel({
               ))}
             </TableBody>
           </Table>
+          </div>
         </div>
       )}
 
       <Dialog open={dialog != null} onOpenChange={(o) => { if (!o) setDialog(null); }}>
-        <DialogContent className="bg-card border-border text-foreground max-w-sm" dir="rtl">
+        <DialogContent className="bg-card border-border text-foreground sm:max-w-sm" dir="rtl">
           <DialogHeader>
             <DialogTitle>{dialog?.mode === 'adjust' ? 'تسوية يدوية للرصيد' : 'جرد فعلي'}</DialogTitle>
           </DialogHeader>
@@ -533,7 +613,7 @@ function LineEditor({
               });
             }}
           >
-            <SelectTrigger className="flex-1 bg-muted border-border text-foreground"><SelectValue placeholder="اختر المنتج" /></SelectTrigger>
+            <SelectTrigger className="min-h-11 min-w-0 flex-1 bg-muted border-border text-foreground md:min-h-0"><SelectValue placeholder="اختر المنتج" /></SelectTrigger>
             <SelectContent className="bg-muted border-border max-h-64">
               {items.map((p) => (
                 <SelectItem key={p.productId} value={String(p.productId)}>
@@ -545,24 +625,24 @@ function LineEditor({
           <Input
             type="number" min="0" step="0.01" inputMode="decimal" placeholder="الكمية"
             value={l.qty} onChange={(e) => update(idx, { qty: e.target.value })}
-            className="w-24 bg-muted border-border text-foreground"
+            className="min-h-11 w-24 bg-muted border-border text-base text-foreground md:min-h-0 md:text-sm"
           />
           {withPrice && (
             <Input
               type="number" min="0" step="0.01" inputMode="decimal" placeholder="سعر الوحدة"
               value={l.unitPrice} onChange={(e) => update(idx, { unitPrice: e.target.value })}
-              className="w-28 bg-muted border-border text-foreground"
+              className="min-h-11 w-28 bg-muted border-border text-base text-foreground md:min-h-0 md:text-sm"
             />
           )}
           <Button
-            type="button" variant="ghost" size="sm" className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
+            type="button" variant="ghost" size="sm" className="min-h-11 min-w-11 shrink-0 p-0 text-muted-foreground hover:text-destructive md:min-h-8 md:min-w-8"
             onClick={() => onChange(lines.length > 1 ? lines.filter((_, i) => i !== idx) : [emptyLine()])}
           >
             <Trash2 className="w-4 h-4" />
           </Button>
         </div>
       ))}
-      <Button type="button" variant="outline" size="sm" className="border-border gap-1.5"
+      <Button type="button" variant="outline" size="sm" className="min-h-11 border-border gap-1.5 md:min-h-0"
         onClick={() => onChange([...lines, emptyLine()])}>
         <Plus className="w-4 h-4" />إضافة بند
       </Button>
@@ -598,6 +678,16 @@ function TransfersPanel({
   const [branches, setBranches] = useState<Branch[]>([]);
   const [loading, setLoading] = useState(true);
   const [actionBusy, setActionBusy] = useState<number | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    description?: string;
+    confirmLabel?: string;
+    destructive?: boolean;
+    reasonLabel?: string;
+    onCancel?: () => void;
+    run: (reason: string) => void | Promise<void>;
+  } | null>(null);
+  const [confirmingAction, setConfirmingAction] = useState(false);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [toBranch, setToBranch] = useState('');
@@ -674,13 +764,16 @@ function TransfersPanel({
     }
   };
 
-  const act = async (t: Transfer, action: 'post' | 'receive' | 'cancel') => {
+  const act = (t: Transfer, action: 'post' | 'receive' | 'cancel') => {
     const msg = {
       post: `سيتم خصم الكميات من مخزون هذا الفرع وإرسالها إلى ${t.toBranchName ?? 'الفرع المستلم'}. متابعة؟`,
       receive: 'سيتم إضافة الكميات إلى مخزون هذا الفرع. متابعة؟',
       cancel: 'سيتم إلغاء مسودة التحويل. متابعة؟',
     }[action];
-    if (!confirm(msg)) return;
+    setPendingConfirm({
+      title: msg,
+      destructive: action === 'cancel',
+      run: async () => {
     setActionBusy(t.transferId);
     try {
       const res = await fetch('/api/inventory/transfers', {
@@ -697,20 +790,44 @@ function TransfersPanel({
     } finally {
       setActionBusy(null);
     }
+      },
+    });
   };
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <ConfirmDialog
+        open={!!pendingConfirm}
+        title={pendingConfirm?.title ?? ''}
+        description={pendingConfirm?.description}
+        confirmLabel={pendingConfirm?.confirmLabel}
+        destructive={pendingConfirm?.destructive}
+        reasonLabel={pendingConfirm?.reasonLabel}
+        confirming={confirmingAction}
+        onCancel={() => { pendingConfirm?.onCancel?.(); setPendingConfirm(null); }}
+        onConfirm={(reason) => {
+          if (!pendingConfirm || confirmingAction) return;
+          const action = pendingConfirm;
+          setConfirmingAction(true);
+          void (async () => {
+            try { await action.run(reason); }
+            finally {
+              setConfirmingAction(false);
+              setPendingConfirm((cur) => (cur === action ? null : cur));
+            }
+          })();
+        }}
+      />
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">تحويلات المخزون الصادرة من والواردة إلى الفرع النشط.</p>
         <Button className="gap-2 bg-primary hover:bg-primary/85 text-primary-foreground" onClick={openCreate}>
           <Plus className="w-4 h-4" />تحويل جديد
         </Button>
       </div>
 
-      {loading ? (
-        <div className="flex items-center justify-center py-12 text-muted-foreground gap-3">
-          <Loader2 className="w-5 h-5 animate-spin" />جاري التحميل...
+      {loading && transfers.length === 0 ? (
+        <div className="overflow-hidden rounded-xl border border-border bg-card">
+          <AdminTableSkeleton rows={5} label="جاري تحميل التحويلات…" />
         </div>
       ) : transfers.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
@@ -719,6 +836,57 @@ function TransfersPanel({
         </div>
       ) : (
         <div className="rounded-xl border border-border bg-card overflow-hidden">
+          {/* Mobile cards (<md): same data/actions as the table below. */}
+          <div className="space-y-3 p-3 md:hidden">
+            {transfers.map((t) => {
+              const st = TRANSFER_STATUS[t.status] ?? { label: t.status, cls: 'border-border text-foreground' };
+              const canPost = t.status === 'DRAFT' && t.fromBranchId === branchId;
+              const canCancel = canPost;
+              const canReceive = (t.status === 'IN_TRANSIT' || t.status === 'POSTED') && t.toBranchId === branchId;
+              const hasActions = canPost || canReceive || canCancel;
+              return (
+                <article key={t.transferId} className="space-y-3 rounded-xl border border-border bg-card p-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="text-sm font-medium text-foreground">#<bdi>{t.transferId}</bdi></span>
+                    <Badge variant="outline" className={`shrink-0 text-[10px] ${st.cls}`}>{st.label}</Badge>
+                  </div>
+                  <dl className="grid grid-cols-2 gap-x-3 gap-y-2">
+                    <MobileField label="من">{t.fromBranchName ?? t.fromBranchId}</MobileField>
+                    <MobileField label="إلى">{t.toBranchName ?? t.toBranchId}</MobileField>
+                    <MobileField label="التاريخ">
+                      <bdi className="text-xs text-muted-foreground">{formatDate(t.receivedAt ?? t.postedAt ?? t.createdAt)}</bdi>
+                    </MobileField>
+                    <MobileField label="ملاحظات">
+                      <span className="text-xs text-muted-foreground">{t.notes ?? '—'}</span>
+                    </MobileField>
+                  </dl>
+                  {hasActions && (
+                    <div className="flex flex-wrap gap-2">
+                      {actionBusy === t.transferId && (
+                        <span className="grid min-h-11 min-w-11 place-items-center">
+                          <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+                        </span>
+                      )}
+                      {canPost && (
+                        <Button variant="outline" className="min-h-11 flex-1 border-border text-warning hover:bg-warning/20"
+                          disabled={actionBusy === t.transferId} onClick={() => act(t, 'post')}>إرسال</Button>
+                      )}
+                      {canReceive && (
+                        <Button variant="outline" className="min-h-11 flex-1 border-border text-success hover:bg-success/20"
+                          disabled={actionBusy === t.transferId} onClick={() => act(t, 'receive')}>استلام</Button>
+                      )}
+                      {canCancel && (
+                        <Button variant="outline" className="min-h-11 flex-1 border-border text-destructive hover:bg-destructive/20"
+                          disabled={actionBusy === t.transferId} onClick={() => act(t, 'cancel')}>إلغاء</Button>
+                      )}
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+
+          <div className="hidden md:block">
           <Table>
             <TableHeader>
               <TableRow className="border-border hover:bg-transparent">
@@ -743,21 +911,21 @@ function TransfersPanel({
                     <TableCell className="text-sm">{t.fromBranchName ?? t.fromBranchId}</TableCell>
                     <TableCell className="text-sm">{t.toBranchName ?? t.toBranchId}</TableCell>
                     <TableCell><Badge variant="outline" className={`text-[10px] ${st.cls}`}>{st.label}</Badge></TableCell>
-                    <TableCell className="text-xs text-muted-foreground">{formatDate(t.receivedAt ?? t.postedAt ?? t.createdAt)}</TableCell>
+                    <TableCell className="whitespace-nowrap text-xs text-muted-foreground"><bdi>{formatDate(t.receivedAt ?? t.postedAt ?? t.createdAt)}</bdi></TableCell>
                     <TableCell className="text-xs text-muted-foreground max-w-48 truncate">{t.notes ?? '—'}</TableCell>
                     <TableCell>
                       <div className="flex items-center gap-1">
                         {actionBusy === t.transferId && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
                         {canPost && (
-                          <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-warning hover:bg-warning-soft"
+                          <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-warning hover:bg-warning/20"
                             disabled={actionBusy === t.transferId} onClick={() => act(t, 'post')}>إرسال</Button>
                         )}
                         {canReceive && (
-                          <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-success hover:bg-success-soft"
+                          <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-success hover:bg-success/20"
                             disabled={actionBusy === t.transferId} onClick={() => act(t, 'receive')}>استلام</Button>
                         )}
                         {canCancel && (
-                          <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-destructive hover:bg-destructive-soft"
+                          <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-destructive hover:bg-destructive/20"
                             disabled={actionBusy === t.transferId} onClick={() => act(t, 'cancel')}>إلغاء</Button>
                         )}
                       </div>
@@ -767,11 +935,12 @@ function TransfersPanel({
               })}
             </TableBody>
           </Table>
+          </div>
         </div>
       )}
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="bg-card border-border text-foreground max-w-xl max-h-[90vh] overflow-y-auto" dir="rtl">
+        <DialogContent className="bg-card border-border text-foreground sm:max-w-xl max-h-[90vh] overflow-y-auto" dir="rtl">
           <DialogHeader><DialogTitle>تحويل مخزون جديد</DialogTitle></DialogHeader>
           <div className="space-y-4 pt-2">
             <div>
@@ -798,8 +967,8 @@ function TransfersPanel({
               <Label className="text-foreground">ملاحظات</Label>
               <Input value={notes} onChange={(e) => setNotes(e.target.value)} className="bg-muted border-border text-foreground mt-1" />
             </div>
-            <label className="flex items-center gap-2 text-sm text-foreground cursor-pointer">
-              <input type="checkbox" className="accent-amber-500 w-4 h-4" checked={sendNow} onChange={(e) => setSendNow(e.target.checked)} />
+            <label className="flex min-h-11 items-center gap-2 text-sm text-foreground cursor-pointer md:min-h-0">
+              <input type="checkbox" className="accent-warning w-4 h-4" checked={sendNow} onChange={(e) => setSendNow(e.target.checked)} />
               إرسال فورًا (خصم الكميات من مخزون هذا الفرع)
             </label>
             {formError && <p className="text-sm text-destructive flex items-center gap-1"><X className="w-3.5 h-3.5" />{formError}</p>}
@@ -891,7 +1060,7 @@ function PurchasesPanel({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">فواتير مشتريات الفرع النشط. الترحيل يضيف الكميات للمخزون.</p>
         <Button className="gap-2 bg-primary hover:bg-primary/85 text-primary-foreground" onClick={openCreate}>
           <Plus className="w-4 h-4" />مشتريات جديدة
@@ -911,6 +1080,37 @@ function PurchasesPanel({
         </div>
       ) : (
         <div className="rounded-xl border border-border bg-card overflow-hidden">
+          {/* Mobile cards (<md): same data as the table below. */}
+          <div className="space-y-3 p-3 md:hidden">
+            {purchases.map((p) => (
+              <article key={p.invID} className="space-y-3 rounded-xl border border-border bg-card p-3">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="text-sm font-medium text-foreground">
+                    فاتورة #<bdi>{p.invID}</bdi>
+                  </span>
+                  <Badge variant="outline" className={`shrink-0 text-[10px] ${
+                    p.PostStatus === 'POSTED' ? 'border-success/40 text-success'
+                      : p.PostStatus === 'CANCELLED' ? 'border-destructive/40 text-destructive'
+                        : 'border-border text-foreground'}`}>
+                    {p.PostStatus === 'POSTED' ? 'مُرحّلة' : p.PostStatus === 'CANCELLED' ? 'ملغاة' : 'مسودة'}
+                  </Badge>
+                </div>
+                <dl className="grid grid-cols-2 gap-x-3 gap-y-2">
+                  <MobileField label="التاريخ">
+                    <bdi className="text-xs text-muted-foreground">{formatDate(p.invDate)}</bdi>
+                  </MobileField>
+                  <MobileField label="الإجمالي">
+                    <bdi className="font-semibold text-warning">{money(p.GrandTotal)}</bdi>
+                  </MobileField>
+                  <MobileField label="ملاحظات" className="col-span-2">
+                    <span className="text-xs text-muted-foreground">{p.Notes ?? '—'}</span>
+                  </MobileField>
+                </dl>
+              </article>
+            ))}
+          </div>
+
+          <div className="hidden md:block">
           <Table>
             <TableHeader>
               <TableRow className="border-border hover:bg-transparent">
@@ -925,8 +1125,8 @@ function PurchasesPanel({
               {purchases.map((p) => (
                 <TableRow key={p.invID} className="border-border">
                   <TableCell className="text-sm">#{p.invID}</TableCell>
-                  <TableCell className="text-xs text-muted-foreground">{formatDate(p.invDate)}</TableCell>
-                  <TableCell className="text-sm font-semibold text-warning">{money(p.GrandTotal)}</TableCell>
+                  <TableCell className="whitespace-nowrap text-xs text-muted-foreground"><bdi>{formatDate(p.invDate)}</bdi></TableCell>
+                  <TableCell className="text-sm font-semibold text-warning"><bdi>{money(p.GrandTotal)}</bdi></TableCell>
                   <TableCell>
                     <Badge variant="outline" className={`text-[10px] ${
                       p.PostStatus === 'POSTED' ? 'border-success/40 text-success'
@@ -940,11 +1140,12 @@ function PurchasesPanel({
               ))}
             </TableBody>
           </Table>
+          </div>
         </div>
       )}
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="bg-card border-border text-foreground max-w-2xl max-h-[90vh] overflow-y-auto" dir="rtl">
+        <DialogContent className="bg-card border-border text-foreground sm:max-w-2xl max-h-[90vh] overflow-y-auto" dir="rtl">
           <DialogHeader><DialogTitle>فاتورة مشتريات جديدة</DialogTitle></DialogHeader>
           <div className="space-y-4 pt-2">
             <div>
@@ -959,8 +1160,8 @@ function PurchasesPanel({
               <Input value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={100}
                 className="bg-muted border-border text-foreground mt-1" placeholder="مثال: توريد شهر نوفمبر" />
             </div>
-            <label className="flex items-center gap-2 text-sm text-foreground cursor-pointer">
-              <input type="checkbox" className="accent-amber-500 w-4 h-4" checked={post} onChange={(e) => setPost(e.target.checked)} />
+            <label className="flex min-h-11 items-center gap-2 text-sm text-foreground cursor-pointer md:min-h-0">
+              <input type="checkbox" className="accent-warning w-4 h-4" checked={post} onChange={(e) => setPost(e.target.checked)} />
               ترحيل فورًا وإضافة الكميات للمخزون
             </label>
             {formError && <p className="text-sm text-destructive flex items-center gap-1"><X className="w-3.5 h-3.5" />{formError}</p>}
@@ -985,6 +1186,16 @@ function PolicyPanel({ onChanged }: { onChanged: (msg: string) => Promise<void> 
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    description?: string;
+    confirmLabel?: string;
+    destructive?: boolean;
+    reasonLabel?: string;
+    onCancel?: () => void;
+    run: (reason: string) => void | Promise<void>;
+  } | null>(null);
+  const [confirmingAction, setConfirmingAction] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -1004,8 +1215,8 @@ function PolicyPanel({ onChanged }: { onChanged: (msg: string) => Promise<void> 
 
   useEffect(() => { void load(); }, [load]);
 
-  const post = async (body: Record<string, unknown>, successMsg: string, confirmMsg?: string) => {
-    if (confirmMsg && !confirm(confirmMsg)) return;
+  const post = (body: Record<string, unknown>, successMsg: string, confirmMsg?: string) => {
+    const execute = async () => {
     setBusy(true);
     setError('');
     try {
@@ -1024,6 +1235,12 @@ function PolicyPanel({ onChanged }: { onChanged: (msg: string) => Promise<void> 
     } finally {
       setBusy(false);
     }
+    };
+    if (confirmMsg) {
+      setPendingConfirm({ title: confirmMsg, run: execute });
+    } else {
+      void execute();
+    }
   };
 
   if (loading) {
@@ -1038,6 +1255,28 @@ function PolicyPanel({ onChanged }: { onChanged: (msg: string) => Promise<void> 
 
   return (
     <div className="space-y-4 max-w-3xl">
+      <ConfirmDialog
+        open={!!pendingConfirm}
+        title={pendingConfirm?.title ?? ''}
+        description={pendingConfirm?.description}
+        confirmLabel={pendingConfirm?.confirmLabel}
+        destructive={pendingConfirm?.destructive}
+        reasonLabel={pendingConfirm?.reasonLabel}
+        confirming={confirmingAction}
+        onCancel={() => { pendingConfirm?.onCancel?.(); setPendingConfirm(null); }}
+        onConfirm={(reason) => {
+          if (!pendingConfirm || confirmingAction) return;
+          const action = pendingConfirm;
+          setConfirmingAction(true);
+          void (async () => {
+            try { await action.run(reason); }
+            finally {
+              setConfirmingAction(false);
+              setPendingConfirm((cur) => (cur === action ? null : cur));
+            }
+          })();
+        }}
+      />
       {error && (
         <div className="flex items-center gap-2 p-3 rounded-lg border border-destructive/30 bg-destructive-soft text-destructive text-sm">
           <X className="w-4 h-4 shrink-0" />{error}
@@ -1111,6 +1350,22 @@ function PolicyPanel({ onChanged }: { onChanged: (msg: string) => Promise<void> 
           <div className="px-4 py-2 text-sm font-semibold text-destructive flex items-center gap-2">
             <AlertTriangle className="w-4 h-4" />الأرصدة السالبة ({negatives.length})
           </div>
+          <div className="divide-y divide-border md:hidden">
+            {negatives.map((n) => (
+              <div key={`${n.branchId}-${n.proId}`} className="space-y-2 p-3">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="min-w-0 break-words text-sm text-foreground">{n.productName}</span>
+                  <bdi className="shrink-0 text-sm font-bold text-destructive">{n.qtyOnHand}</bdi>
+                </div>
+                <dl>
+                  <MobileField label="الفرع">
+                    <span className="text-muted-foreground">{n.branchName}</span>
+                  </MobileField>
+                </dl>
+              </div>
+            ))}
+          </div>
+          <div className="hidden md:block">
           <Table>
             <TableHeader>
               <TableRow className="border-border hover:bg-transparent">
@@ -1129,6 +1384,7 @@ function PolicyPanel({ onChanged }: { onChanged: (msg: string) => Promise<void> 
               ))}
             </TableBody>
           </Table>
+          </div>
         </div>
       )}
 
@@ -1147,10 +1403,10 @@ function PolicyRow({
   onToggle: () => void;
 }) {
   return (
-    <label className={`p-4 flex items-start gap-3 ${disabled ? 'opacity-60' : 'cursor-pointer'}`}>
+    <label className={`p-4 flex min-h-11 items-start gap-3 md:min-h-0 ${disabled ? 'opacity-60' : 'cursor-pointer'}`}>
       <input
         type="checkbox"
-        className="accent-amber-500 w-4 h-4 mt-1"
+        className="accent-warning w-4 h-4 mt-1"
         checked={checked}
         disabled={disabled}
         onChange={onToggle}

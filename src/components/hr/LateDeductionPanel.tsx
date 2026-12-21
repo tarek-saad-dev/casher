@@ -411,7 +411,7 @@ export default function LateDeductionPanel() {
                 </div>
                 <div className="flex flex-col sm:flex-row gap-2">
                   <Input
-                    type="number"
+                    type="number" inputMode="decimal"
                     min="0"
                     step="0.01"
                     placeholder="مبلغ الخصم"

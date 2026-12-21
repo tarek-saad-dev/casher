@@ -386,8 +386,25 @@ if [[ -f "$LATE_ALERT_TIMER_DST" ]]; then
   systemctl enable --now late-deduction-alerts.timer || true
 fi
 
+# The agent tools pilot is switched by environment. Print the four values the app is about to run
+# with, from the same files and the same precedence dotenv uses above, so the deploy log is the
+# audit trail for a pilot switch. These are flags, not secrets.
+agent_tools_env_summary() {
+  runuser -u casher -- bash -lc "
+    cd '$APP_DIR'
+    node -e \"
+      require('dotenv').config({ path: '.env' });
+      require('dotenv').config({ path: '.env.local', override: true });
+      const keys = ['AGENT_TOOLS_P1','AGENT_TOOL_PILOT_BRANCH_IDS','AGENT_TOOL_AUDIT_SINK','AGENT_TOOL_ESCALATION_SINK'];
+      const parts = keys.map((k) => k + '=' + (process.env[k] === undefined ? '<unset>' : process.env[k]));
+      console.log('Agent tools env: ' + parts.join(' '));
+    \"
+  " || echo "Agent tools env: <could not read>"
+}
+
 echo
 echo "[8/8] Restarting Casher + messaging workers..."
+agent_tools_env_summary
 systemctl restart casher
 if [[ -f "$WORKER_UNIT_DST" ]]; then
   systemctl restart messaging-worker.service || true

@@ -1,0 +1,179 @@
+name: Agent Tools Pilot Switch
+
+# One switch, one purpose: set the four Phase 1 agent-tools variables in the production app
+# environment and get the app restarted so they take effect.
+#
+# How it does it without SSH from a person and without root on the box:
+#   1. writes exactly four keys to /home/casher/app/.env.local, the file the deploy script loads last
+#      (dotenv: .env then .env.local with override), taking a timestamped backup first;
+#   2. triggers the existing, sanctioned deploy workflow, which is the only thing allowed to restart
+#      `casher` on that box, and waits for it to finish;
+#   3. the deploy script now prints the four values it is about to run with, so the effective
+#      environment is in the deploy run's own log.
+#
+# It touches one file, four keys, no other service and no other file. Rollback is the same workflow
+# with action=disable.
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'enable = switch the pilot on, disable = switch it off'
+        required: true
+        type: choice
+        options:
+          - enable
+          - disable
+      branch_ids:
+        description: 'Comma-separated branch ids allowed in the pilot (Gleem = 1, Camp Caesar = 3). Ignored when disabling.'
+        required: false
+        default: '1'
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: agent-tools-pilot-switch
+  cancel-in-progress: false
+
+jobs:
+  switch:
+    name: Agent tools pilot ${{ inputs.action }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Validate inputs
+        env:
+          ACTION: ${{ inputs.action }}
+          BRANCH_IDS: ${{ inputs.branch_ids }}
+        run: |
+          set -euo pipefail
+          if [[ "$ACTION" != "enable" && "$ACTION" != "disable" ]]; then
+            echo "action must be enable or disable" >&2
+            exit 1
+          fi
+          if [[ "$ACTION" == "enable" && ! "$BRANCH_IDS" =~ ^[0-9]+(,[0-9]+)*$ ]]; then
+            echo "branch_ids must be a comma-separated list of positive integers" >&2
+            exit 1
+          fi
+          echo "action=$ACTION"
+          echo "branch_ids=${BRANCH_IDS:-'(ignored)'}"
+
+      - name: Configure SSH
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Set the pilot environment
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          ACTION: ${{ inputs.action }}
+          BRANCH_IDS: ${{ inputs.branch_ids }}
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" \
+            "ACTION='$ACTION' BRANCH_IDS='$BRANCH_IDS' bash -s" <<'REMOTE'
+          set -euo pipefail
+
+          ENV_FILE=/home/casher/app/.env.local
+          KEYS='^(AGENT_TOOLS_P1|AGENT_TOOL_PILOT_BRANCH_IDS|AGENT_TOOL_AUDIT_SINK|AGENT_TOOL_ESCALATION_SINK)='
+
+          echo "Running as: $(id -un)"
+          echo "Environment file: $ENV_FILE"
+
+          if [[ -e "$ENV_FILE" && ! -w "$ENV_FILE" ]]; then
+            echo "ERROR: $ENV_FILE exists but is not writable by $(id -un); the switch cannot run without root." >&2
+            exit 1
+          fi
+          if [[ ! -e "$ENV_FILE" && ! -w "$(dirname "$ENV_FILE")" ]]; then
+            echo "ERROR: $(dirname "$ENV_FILE") is not writable by $(id -un); the switch cannot run without root." >&2
+            exit 1
+          fi
+
+          if [[ -e "$ENV_FILE" ]]; then
+            BACKUP="$ENV_FILE.bak-$(date -u +%Y%m%dT%H%M%SZ)"
+            cp -a "$ENV_FILE" "$BACKUP"
+            echo "Backup written: $BACKUP"
+          else
+            echo "No existing $ENV_FILE; it will be created."
+            : > "$ENV_FILE"
+          fi
+
+          tmp="$(mktemp)"
+          grep -vE "$KEYS" "$ENV_FILE" > "$tmp" || true
+
+          if [[ "$ACTION" == "enable" ]]; then
+            {
+              echo "AGENT_TOOLS_P1=true"
+              echo "AGENT_TOOL_PILOT_BRANCH_IDS=$BRANCH_IDS"
+              echo "AGENT_TOOL_AUDIT_SINK=sql"
+              echo "AGENT_TOOL_ESCALATION_SINK=sql"
+            } >> "$tmp"
+          else
+            echo "AGENT_TOOLS_P1=false" >> "$tmp"
+          fi
+
+          install -m 600 "$tmp" "$ENV_FILE"
+          rm -f "$tmp"
+
+          echo "Lines now set in $ENV_FILE:"
+          grep -E "$KEYS" "$ENV_FILE" | sort
+          REMOTE
+
+      - name: Restart through the deploy workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          echo "Triggering the deploy workflow, which owns the restart of casher."
+          gh workflow run deploy-vps.yml --repo "$REPO" --ref main
+          run_id=""
+          for attempt in $(seq 1 20); do
+            run_id="$(gh run list --repo "$REPO" --workflow deploy-vps.yml --event workflow_dispatch \
+              --limit 1 --json databaseId --jq '.[0].databaseId' 2>/dev/null || true)"
+            if [[ -n "$run_id" ]]; then break; fi
+            sleep 6
+          done
+          if [[ -z "$run_id" ]]; then
+            echo "ERROR: the deploy run was not found after triggering it." >&2
+            exit 1
+          fi
+          echo "Deploy run: https://github.com/$REPO/actions/runs/$run_id"
+          gh run watch "$run_id" --repo "$REPO" --interval 10 --exit-status
+          echo "Deploy finished green; the app was restarted with the new environment."
+
+      - name: Verify health and report the effective values
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 20); do
+            code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 https://ops.cutsaloon.com/api/health/ready || true)"
+            if [[ "$code" == "200" ]]; then break; fi
+            sleep 4
+          done
+          if [[ "${code:-}" != "200" ]]; then
+            echo "ERROR: production readiness never returned 200 (last: ${code:-none})" >&2
+            exit 1
+          fi
+          echo "Production health: OK (HTTP 200)"
+
+          run_id="$(gh run list --repo "$REPO" --workflow deploy-vps.yml --event workflow_dispatch \
+            --limit 1 --json databaseId --jq '.[0].databaseId')"
+          echo "Agent tools environment as the deploy saw it:"
+          gh run view "$run_id" --repo "$REPO" --log 2>/dev/null \
+            | sed 's/\x1b\[[0-9;]*m//g' \
+            | grep -E "Agent tools env:" \
+            | tail -1 || echo "WARNING: the deploy log did not contain the environment summary line."

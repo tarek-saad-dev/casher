@@ -81,15 +81,7 @@ function TodaySalesPageInner() {
     return () => requestRef.current?.abort();
   }, [loadSalesData]);
 
-  const setQuickDate = (type: 'today' | 'yesterday') => {
-    if (type === 'today') {
-      setSelectedDate('');
-      return;
-    }
-    const date = new Date();
-    date.setDate(date.getDate() - 1);
-    setSelectedDate(date.toISOString().split('T')[0]);
-  };
+  const setToday = () => setSelectedDate('');
 
   return (
     <div className="min-h-full min-w-0 bg-background" dir="rtl">
@@ -106,27 +98,24 @@ function TodaySalesPageInner() {
                 <Button
                   variant={!selectedDate ? 'default' : 'outline'}
                   size="sm"
-                  onClick={() => setQuickDate('today')}
+                  onClick={setToday}
                 >
                   <Calendar className="ms-2 size-4" aria-hidden />
                   اليوم
                 </Button>
-                <Button variant="outline" size="sm" onClick={() => setQuickDate('yesterday')}>
-                  أمس
-                </Button>
+                {/* أمس is covered by the date picker beside اليوم — one date control, not two paths. */}
                 <input
                   type="date"
                   value={selectedDate}
                   onChange={(e) => setSelectedDate(e.target.value)}
                   aria-label="اختيار تاريخ المبيعات"
-                  className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="h-11 rounded-md border border-input bg-background px-3 text-base sm:h-9 sm:text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 />
               </>
             }
             actions={
-              <Button variant="outline" size="sm" onClick={loadSalesData} disabled={loading}>
-                <RotateCcw className={`ms-2 size-4 ${loading ? 'animate-spin' : ''}`} aria-hidden />
-                تحديث
+              <Button variant="ghost" size="sm" onClick={loadSalesData} disabled={loading} aria-label="تحديث المبيعات" title="تحديث">
+                <RotateCcw className={`size-4 ${loading ? 'animate-spin' : ''}`} aria-hidden />
               </Button>
             }
           />
@@ -185,7 +174,7 @@ function TodaySalesPageInner() {
                       role="tab"
                       aria-selected={selected}
                       onClick={() => setAnalysisMode(mode.key)}
-                      className={`flex-1 rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors sm:min-w-[6.5rem] ${
+                      className={`min-h-11 flex-1 rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors sm:min-w-[6.5rem] ${
                         selected
                           ? 'bg-brand-soft text-brand border border-brand/20'
                           : 'text-muted-foreground hover:bg-surface-muted hover:text-foreground'

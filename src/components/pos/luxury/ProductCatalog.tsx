@@ -3,6 +3,7 @@
 import { useMemo, useState, useDeferredValue } from 'react';
 import { Plus, Search, X, Package, PackageX } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { Skeleton } from '@/components/ui/skeleton';
 import type { CartItem } from '@/lib/types';
 
 export type ProductStockStatus = 'ok' | 'low' | 'out';
@@ -118,7 +119,18 @@ export default function ProductCatalog({ products, onAddItem, onToast, loading }
       </div>
 
       {loading && products.length === 0 ? (
-        <div className="py-12 text-center text-sm text-muted-foreground">جاري تحميل المنتجات...</div>
+        <div aria-busy="true" aria-label="جاري تحميل المنتجات" className="grid min-w-0 grid-cols-2 gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(180px,1fr))] sm:gap-3">
+          {[1, 2, 3, 4, 5, 6].map((i) => (
+            <div key={i} className="overflow-hidden rounded-xl border border-border bg-surface">
+              <Skeleton className="h-20 rounded-none" />
+              <div className="space-y-2 p-2.5">
+                <Skeleton className="h-4 w-3/4" />
+                <Skeleton className="h-4 w-1/2" />
+                <Skeleton className="h-10 w-full rounded-lg" />
+              </div>
+            </div>
+          ))}
+        </div>
       ) : filtered.length === 0 ? (
         <div className="flex flex-col items-center py-12 text-center text-muted-foreground">
           <Package className="mb-2 h-8 w-8 opacity-40" />
@@ -127,7 +139,7 @@ export default function ProductCatalog({ products, onAddItem, onToast, loading }
           </p>
         </div>
       ) : (
-        <div className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-2.5 sm:gap-3">
+        <div className="grid min-w-0 grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-2.5 sm:gap-3">
           {filtered.map((p) => {
             const isOut = p.stockStatus === 'out';
             const status = STATUS_META[p.stockStatus];
@@ -143,7 +155,7 @@ export default function ProductCatalog({ products, onAddItem, onToast, loading }
               >
                 <div className="relative h-20 overflow-hidden">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
+                  <img decoding="async"
                     src={p.ImageUrl || FALLBACK_IMAGE}
                     alt={p.ProNameAr || p.ProName}
                     loading="lazy"

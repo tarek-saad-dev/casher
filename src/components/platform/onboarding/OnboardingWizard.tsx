@@ -212,7 +212,7 @@ export function OnboardingWizard() {
     <div className="mx-auto max-w-5xl space-y-4 pb-24">
       <header className="space-y-1">
         <h2 className="text-lg font-semibold">إنشاء منشأة جديدة</h2>
-        {loadError && <p className="text-sm text-rose-500">{loadError}</p>}
+        {loadError && <p className="text-sm text-destructive">{loadError}</p>}
       </header>
 
       <nav aria-label="خطوات الإنشاء" className="overflow-x-auto">
@@ -271,7 +271,7 @@ export function OnboardingWizard() {
               onEdit={goTo}
             />
           )}
-          {createError && <p className="text-sm text-rose-500">{createError}</p>}
+          {createError && <p className="text-sm text-destructive">{createError}</p>}
         </main>
 
         <aside className="h-fit space-y-2 rounded-xl border border-border p-4 text-sm lg:sticky lg:top-4">

@@ -316,7 +316,7 @@ export function BookingServiceSelect({
             <button
               type="button"
               onClick={() => setActiveCategory('all')}
-              className="flex-shrink-0 px-3 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap"
+              className="inline-flex min-h-10 flex-shrink-0 items-center px-3 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap md:min-h-0"
               style={{
                 background: activeCategory === 'all' ? GOLD : 'var(--surface-muted)',
                 color: activeCategory === 'all' ? 'var(--primary-foreground)' : 'var(--muted-foreground)',
@@ -331,7 +331,7 @@ export function BookingServiceSelect({
                   key={cat.key}
                   type="button"
                   onClick={() => setActiveCategory(cat.key)}
-                  className="flex-shrink-0 px-3 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap"
+                  className="inline-flex min-h-10 flex-shrink-0 items-center px-3 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap md:min-h-0"
                   style={{
                     background: active ? GOLD : 'var(--surface-muted)',
                     color: active ? 'var(--primary-foreground)' : 'var(--muted-foreground)',

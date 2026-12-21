@@ -26,13 +26,13 @@ export function WorkforceAvailabilityHeader({
     <header className="mb-6 space-y-3" dir="rtl">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-white tracking-tight">
+          <h1 className="text-2xl font-bold text-foreground tracking-tight">
             إدارة توافر الموظفين
           </h1>
-          <p className="mt-1 text-sm text-zinc-400">
+          <p className="mt-1 text-sm text-muted-foreground">
             الفرع النشط:{' '}
-            <span className="text-zinc-200">{branchName || '—'}</span>
-            <span className="text-zinc-600"> · التوافر المعروض لهذا الفرع فقط</span>
+            <span className="text-foreground">{branchName || '—'}</span>
+            <span className="text-muted-foreground"> · التوافر المعروض لهذا الفرع فقط</span>
           </p>
         </div>
         <Button
@@ -86,11 +86,11 @@ export function WorkforceAvailabilityHeader({
           }}
           aria-label="اختيار تاريخ العمل"
         />
-        <span className="text-xs text-zinc-500 font-mono">{selectedDate}</span>
+        <span className="text-xs text-muted-foreground font-mono">{selectedDate}</span>
       </div>
 
       {lastRefreshAt && (
-        <p className="text-[11px] text-zinc-500" aria-live="polite">
+        <p className="text-[11px] text-muted-foreground" aria-live="polite">
           آخر تحديث: {lastRefreshAt}
         </p>
       )}

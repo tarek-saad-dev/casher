@@ -139,7 +139,7 @@ export const HourCellCard = memo(function HourCellCard({
         isDragPending && 'z-20 scale-[1.01] ring-2 ring-primary/70 shadow-lg',
         isDragging && 'cursor-grabbing opacity-35 ring-2 ring-primary/50 shadow-md',
         isBeingMoved && 'border-dashed opacity-70 ring-1 ring-primary/40',
-        isCutActive && 'ring-2 ring-teal-500/60',
+        isCutActive && 'ring-2 ring-primary/60',
         className,
       )}
       onClick={handleClick}
@@ -166,11 +166,11 @@ export const HourCellCard = memo(function HourCellCard({
             <button
               type="button"
               className={cn(
-                'flex size-6 shrink-0 items-center justify-center rounded-md border border-transparent text-muted-foreground/70 transition-colors',
+                'relative flex size-6 shrink-0 items-center justify-center rounded-md border border-transparent text-muted-foreground/70 transition-colors after:absolute after:-inset-2 after:content-[""] md:after:hidden',
                 'hover:border-primary/40 hover:bg-primary/10 hover:text-primary',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60',
                 'md:size-8',
-                isCutActive && 'border-teal-500/50 bg-teal-500/15 text-teal-400',
+                isCutActive && 'border-primary/50 bg-primary/15 text-primary',
               )}
               aria-label={`نقل موعد ${customerName}`}
               title="نقل الموعد إلى وقت أو حلاق آخر"
@@ -226,7 +226,7 @@ export const HourCellCard = memo(function HourCellCard({
       />
 
       {isBeingMoved && (
-        <span className="absolute start-1 top-1 z-10 rounded bg-teal-500/20 px-1.5 py-0.5 text-[9px] font-medium text-teal-300">
+        <span className="absolute start-1 top-1 z-10 rounded bg-primary-soft px-1.5 py-0.5 text-[9px] font-medium text-primary">
           قيد النقل
         </span>
       )}
@@ -287,7 +287,7 @@ export const HourCellCard = memo(function HourCellCard({
             )}
             <div className="flex shrink-0 items-center gap-1">
               {bookingCode && (
-                <span className="rounded bg-background/30 px-1.5 py-0.5 text-[10px] font-medium text-foreground">
+                <span className="rounded bg-surface-muted px-1.5 py-0.5 text-[10px] font-medium text-foreground ring-1 ring-inset ring-border">
                   {bookingCode}
                 </span>
               )}
@@ -343,7 +343,7 @@ export const HourCellCard = memo(function HourCellCard({
                 <button
                   type="button"
                   onClick={handleReannounce}
-                  className="flex items-center gap-0.5 rounded-md bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary transition-colors hover:bg-primary/20"
+                  className="flex min-h-10 items-center gap-0.5 rounded-md bg-primary/10 px-1.5 py-0.5 text-[10px] md:min-h-0 font-medium text-primary transition-colors hover:bg-primary/20"
                   title="إعادة النداء"
                 >
                   <Volume2 size={10} />
@@ -359,15 +359,15 @@ export const HourCellCard = memo(function HourCellCard({
       {type === 'in_service' && (
         <div className="flex h-full flex-col justify-center gap-1 ps-1">
           <div className="flex items-center gap-1.5">
-            <Icon className="size-3.5 shrink-0 text-amber-950" />
-            <span className="text-[11px] font-semibold text-amber-950">قيد الخدمة</span>
+            <Icon className="size-3.5 shrink-0 text-success" />
+            <span className="text-[11px] font-semibold text-success">قيد الخدمة</span>
           </div>
-          <div className="truncate text-[13px] font-bold text-amber-950 md:text-sm" title={customerName}>
+          <div className="truncate text-[13px] font-bold text-success md:text-sm" title={customerName}>
             {customerName}
           </div>
-          <div className="text-[11px] text-amber-900/80">{timeRange}</div>
+          <div className="text-[11px] text-muted-foreground">{timeRange}</div>
           {serviceName && (
-            <div className="truncate text-[10px] text-amber-900/70">{serviceName}</div>
+            <div className="truncate text-[10px] text-muted-foreground">{serviceName}</div>
           )}
           {item.needsOperatorAction && (
             <span className="inline-flex w-fit rounded-md border border-destructive/40 bg-destructive/30 px-1.5 py-0.5 text-[10px] text-destructive-foreground">
@@ -428,32 +428,32 @@ function getCardStyles(type: string, isProtected?: boolean, barberColor?: Barber
 
   switch (type) {
     case 'in_service':
-      // Gold filled card for in-service (always gold)
+      // In-service: semantic success tint
       return {
         ...base,
-        background: 'linear-gradient(135deg, #d4af37 0%, #b8941f 100%)',
-        borderColor: '#d4af37',
+        background: 'var(--success-soft)',
+        borderColor: 'var(--success)',
         headerBg: 'color-mix(in srgb, var(--background) 15%, transparent)',
-        iconColor: '#1a1a1a',
-        textColor: '#1a1a1a',
-        subTextColor: 'color-mix(in srgb, #1a1a1a 80%, transparent)',
-        hoverBorderColor: '#f5d547',
+        iconColor: 'var(--success)',
+        textColor: 'var(--foreground)',
+        subTextColor: 'var(--muted-foreground)',
+        hoverBorderColor: 'var(--success)',
         codeBg: 'color-mix(in srgb, var(--background) 20%, transparent)',
-        codeColor: '#1a1a1a',
-        serviceColor: 'color-mix(in srgb, #1a1a1a 70%, transparent)',
-        timeColor: '#1a1a1a',
-        timeIconColor: '#1a1a1a',
-        codeBorder: '#d4af37',
-        statusStripe: '#d4af37',
+        codeColor: 'var(--foreground)',
+        serviceColor: 'var(--muted-foreground)',
+        timeColor: 'var(--success)',
+        timeIconColor: 'var(--success)',
+        codeBorder: 'var(--success)',
+        statusStripe: 'var(--success)',
       };
 
     case 'booking':
-      // Booking cards: clean dark card with barber accent on border only
+      // Booking cards: barber-tinted card surface (DRVO Light V1 tokens)
       // No header bar - all content in body
       return {
         ...base,
-        // Dark clean background (not barber color)
-        background: '#0f172a',
+        // Palette tint mixed with card surface
+        background: accent.bg,
         // Barber color only on border
         borderColor: accent.border,
         // No header for bookings
@@ -476,23 +476,23 @@ function getCardStyles(type: string, isProtected?: boolean, barberColor?: Barber
       };
 
     case 'queue':
-      // Queue - dark blue-gray card
+      // Queue - neutral surface, brand stripe
       return {
         ...base,
-        background: '#1e293b',
-        borderColor: 'rgba(100, 116, 139, 0.5)',
-        headerBg: 'rgba(100, 116, 139, 0.2)',
+        background: 'var(--surface-muted)',
+        borderColor: 'var(--border)',
+        headerBg: 'transparent',
         iconColor: 'var(--muted-foreground)',
         textColor: 'var(--foreground)',
         subTextColor: 'var(--muted-foreground)',
-        hoverBorderColor: '#60a5fa',
-        codeBg: 'rgba(100, 116, 139, 0.3)',
-        codeColor: 'var(--muted-foreground)',
+        hoverBorderColor: 'var(--brand)',
+        codeBg: 'var(--card)',
+        codeColor: 'var(--foreground)',
         serviceColor: 'var(--muted-foreground)',
         timeColor: 'var(--foreground)',
         timeIconColor: 'var(--muted-foreground)',
-        codeBorder: 'rgba(100, 116, 139, 0.5)',
-        statusStripe: '#64748b',
+        codeBorder: 'var(--border)',
+        statusStripe: 'var(--brand)',
       };
 
     default:

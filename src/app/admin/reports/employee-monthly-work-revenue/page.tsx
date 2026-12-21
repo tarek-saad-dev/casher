@@ -264,7 +264,7 @@ export default function EmployeeMonthlyWorkRevenuePage() {
               {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4 ml-1" />}
               عرض التقرير
             </Button>
-            <Button variant="outline" onClick={handlePrint} disabled={!employeeId || !report} className="min-w-[140px]">
+            <Button variant="ghost" onClick={handlePrint} disabled={!employeeId || !report} className="text-muted-foreground">
               <Printer className="h-4 w-4 ml-1" />
               طباعة / حفظ PDF
             </Button>
@@ -321,11 +321,11 @@ export default function EmployeeMonthlyWorkRevenuePage() {
           {/* Primary summary */}
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-6">
             <KpiCard title="إجمالي الإيراد" value={formatCurrencyAr(report.summary.totalRevenue)} icon={<TrendingUp className="h-5 w-5" />} variant="primary" />
-            <KpiCard title="أيام العمل المجدولة" value={String(report.summary.scheduledDays)} icon={<Calendar className="h-5 w-5" />} />
+            <KpiCard title="أيام العمل المجدولة" value={String(report.summary.scheduledDays)} icon={<Calendar className="h-5 w-5" />} className="hidden md:block" />
             <KpiCard title="أيام الحضور" value={String(report.summary.attendanceDays)} icon={<User className="h-5 w-5" />} />
             <KpiCard title="ساعات العمل الفعلية" value={formatDurationAr(report.summary.workedMinutes)} icon={<Clock className="h-5 w-5" />} />
             <KpiCard title="إجمالي التأخير" value={formatDurationAr(report.summary.lateMinutes)} icon={<Clock className="h-5 w-5" />} variant="warning" />
-            <KpiCard title="متوسط الإيراد/يوم حضور" value={formatCurrencyAr(report.summary.averageRevenuePerAttendanceDay)} icon={<TrendingUp className="h-5 w-5" />} />
+            <KpiCard title="متوسط الإيراد/يوم حضور" value={formatCurrencyAr(report.summary.averageRevenuePerAttendanceDay)} icon={<TrendingUp className="h-5 w-5" />} className="hidden md:block" />
           </div>
 
           {/* Secondary summary */}

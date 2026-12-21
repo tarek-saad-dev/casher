@@ -44,7 +44,7 @@ export default function ModularResearchClient() {
         <h1 className="text-2xl font-bold">حاسبة نموذج التطبيقات — للإدارة فقط</h1>
         <p className="text-sm text-muted-foreground">قارن سيناريوهات التسعير من غير باقات Starter/Growth/Pro. الأرقام تجريبية وغير معتمدة للبيع أو التحصيل.</p>
       </header>
-      <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm">
+      <div className="rounded-xl border border-warning/40 bg-warning-soft p-4 text-sm">
         <b>بحث داخلي فقط:</b> لا يوجد Checkout أو تفعيل اشتراك هنا. سعر كل تطبيق ورسوم الفرع الإضافي ما زالوا فرضيات قابلة للتعديل.
       </div>
       <section className="space-y-3 rounded-2xl border border-border bg-card p-5">
@@ -94,7 +94,7 @@ export default function ModularResearchClient() {
           {loading ? 'جاري الحساب…' : 'احسب السيناريو الداخلي'}
         </button>
       </section>
-      {error && <p role="alert" className="text-sm text-rose-600">{error}</p>}
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {result && <section className="space-y-3 rounded-2xl border border-border p-5">
         <h2 className="font-bold">تفصيل السيناريو (ليس عرض سعر)</h2>
         {result.lines.map((l) => <div key={l.code} className="flex justify-between gap-4 text-sm">

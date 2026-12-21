@@ -3,6 +3,10 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 
+vi.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams(),
+}));
+
 vi.mock('@/hooks/useSession', () => ({
   useSession: () => ({
     user: { UserID: 1, UserName: 'admin', UserLevel: 'admin' },
@@ -359,7 +363,7 @@ describe('DailyPayrollPanel HR labels', () => {
   it('shows per-row move-to-other-branch action for admins', async () => {
     render(<DailyPayrollPanel />);
     await waitFor(() => expect(screen.getAllByText('محمد').length).toBeGreaterThan(0));
-    expect(screen.getByRole('button', { name: /نقل لفرع آخر/ })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /نقل لفرع آخر/ }).length).toBeGreaterThan(0);
   });
 
   it('فتح اليوم transfers open-day into workspace without auto-select on load', async () => {

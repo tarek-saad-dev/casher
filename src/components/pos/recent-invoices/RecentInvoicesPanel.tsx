@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import DeleteInvoiceDialog, { type DeleteInvoiceTarget } from '@/components/sales/DeleteInvoiceDialog';
+import TransferInvoiceDialog from './TransferInvoiceDialog';
 import RecentInvoiceCard from '@/components/pos/recent-invoices/RecentInvoiceCard';
 import { useRecentInvoices } from '@/hooks/useRecentInvoices';
 import { useSession } from '@/hooks/useSession';
@@ -66,6 +67,8 @@ export default function RecentInvoicesPanel({
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethodOption[]>([]);
   const [employees, setEmployees] = useState<Barber[]>([]);
   const [deleteTarget, setDeleteTarget] = useState<DeleteInvoiceTarget | null>(null);
+  const [transferNotice, setTransferNotice] = useState('');
+  const [transferTarget, setTransferTarget] = useState<number | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const { user } = useSession();
 
@@ -123,7 +126,7 @@ export default function RecentInvoicesPanel({
         return;
       }
       event.preventDefault();
-      searchInputRef.current?.focus();
+      searchInputRef.current?.focus({ preventScroll: true });
     };
 
     window.addEventListener('keydown', handleShortcut);
@@ -234,11 +237,12 @@ export default function RecentInvoicesPanel({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="shrink-0 space-y-3 border-b border-border pb-3">
+        {transferNotice && <p role="status" className="text-sm text-primary">{transferNotice}</p>}
         <div className="relative">
           <Search className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <input
             ref={searchInputRef}
-            type="search"
+            type="search" inputMode="search" autoComplete="off"
             value={filters.invoiceSearchQuery}
             onChange={(event) =>
               setFilters((current) => ({ ...current, invoiceSearchQuery: event.target.value }))
@@ -248,7 +252,7 @@ export default function RecentInvoicesPanel({
             aria-label="بحث في الفواتير"
             dir="rtl"
             className={cn(
-              'h-10 w-full rounded-xl border border-border bg-surface py-2 pl-10 pr-10 text-sm text-foreground placeholder:text-muted-foreground',
+              'h-10 max-md:h-11 w-full rounded-xl border border-border bg-surface py-2 pl-10 pr-10 text-sm max-md:text-base text-foreground placeholder:text-muted-foreground',
               'focus:border-primary/60 focus:outline-none focus:ring-2 focus:ring-primary/25',
             )}
           />
@@ -257,7 +261,7 @@ export default function RecentInvoicesPanel({
               type="button"
               onClick={clearSearch}
               aria-label="مسح البحث"
-              className="absolute top-1/2 left-2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground hover:bg-surface-muted/80"
+              className="absolute top-1/2 left-2 flex h-7 w-7 max-md:h-10 max-md:w-10 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground hover:bg-surface-muted/80"
             >
               <X className="h-4 w-4" />
             </button>
@@ -351,7 +355,7 @@ export default function RecentInvoicesPanel({
                     }))
                   }
                   className={cn(
-                    'rounded-lg px-3 py-1.5 text-xs',
+                    'inline-flex min-h-10 items-center rounded-lg px-3 py-1.5 text-xs md:min-h-0',
                     filters.selectedDatePreset === preset.id
                       ? 'bg-primary text-primary-foreground'
                       : 'border border-border text-muted-foreground',
@@ -385,7 +389,7 @@ export default function RecentInvoicesPanel({
 
             <div className="grid grid-cols-2 gap-2">
               <input
-                type="number"
+                type="number" inputMode="decimal"
                 min="0"
                 placeholder="الحد الأدنى"
                 value={filters.minAmount}
@@ -395,7 +399,7 @@ export default function RecentInvoicesPanel({
                 className="h-10 rounded-xl border border-border bg-background px-3 text-sm text-foreground"
               />
               <input
-                type="number"
+                type="number" inputMode="decimal"
                 min="0"
                 placeholder="الحد الأقصى"
                 value={filters.maxAmount}
@@ -430,7 +434,7 @@ export default function RecentInvoicesPanel({
                 key={chip.key}
                 type="button"
                 onClick={chip.onRemove}
-                className="inline-flex items-center gap-1 rounded-full border border-border bg-surface-muted px-3 py-1 text-xs text-foreground"
+                className="inline-flex min-h-10 items-center gap-1 rounded-full border border-border bg-surface-muted px-3 py-1 text-xs md:min-h-0 text-foreground"
               >
                 {chip.label}
                 <X className="h-3 w-3" />
@@ -441,7 +445,13 @@ export default function RecentInvoicesPanel({
 
         <div className="flex items-center justify-between text-xs text-muted-foreground">
           <span aria-live="polite">
-            {filtersActive ? `${total} فاتورة مطابقة` : `${total} فاتورة`}
+            {isInitialLoading
+              ? 'جاري تحميل الفواتير...'
+              : error
+                ? 'تعذر تحميل الفواتير'
+                : filtersActive
+                  ? `${total} فاتورة مطابقة`
+                  : `${total} فاتورة`}
           </span>
           {isFetching && !isInitialLoading ? (
             <span className="inline-flex items-center gap-1 text-primary">
@@ -494,6 +504,7 @@ export default function RecentInvoicesPanel({
                 key={sale.InvID}
                 sale={sale}
                 onEditSale={onEditSale}
+                onTransferSale={id => { setTransferNotice(''); setTransferTarget(id); }}
                 onDeleteSale={(saleId, invNo) => setDeleteTarget({ invId: saleId, invNo })}
               />
             ))}
@@ -519,6 +530,18 @@ export default function RecentInvoicesPanel({
         )}
       </div>
 
+      {transferTarget !== null && <TransferInvoiceDialog
+        key={transferTarget}
+        invoiceId={transferTarget}
+        onClose={() => setTransferTarget(null)}
+        onSuccess={() => {
+          setTransferNotice(`تم نقل الفاتورة #${transferTarget} بنجاح`);
+          setTransferTarget(null);
+          invalidateRecentInvoicesCache();
+          void refetch();
+          onRefresh?.();
+        }}
+      />}
       <DeleteInvoiceDialog
         target={deleteTarget}
         onClose={() => setDeleteTarget(null)}

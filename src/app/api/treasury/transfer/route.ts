@@ -6,7 +6,9 @@ import { executeTreasuryTransfer, getPaymentMethodBalance } from '@/lib/actions/
 import { buildStaffActorContext } from '@/lib/bookingSchedulingComposition';
 import { buildTreasuryWritePorts } from '@/lib/treasuryComposition';
 import { randomUUID } from 'crypto';
+import { INTERNAL_PAYMENT_TRANSFER_START_DATE } from '@/lib/treasury/internalPaymentTransferSql';
 
+const TRANSFER_BEFORE_POLICY_ERROR = `لا يمكن تسجيل تحويل طرق دفع قبل ${INTERNAL_PAYMENT_TRANSFER_START_DATE}`;
 const YYYY_MM_DD_REGEX = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 
 /** Stable scope for one transfer attempt. A retry must reuse it. */
@@ -148,6 +150,9 @@ export async function POST(req: NextRequest) {
           { status: 400 },
         );
       }
+      if (transferDate < INTERNAL_PAYMENT_TRANSFER_START_DATE) {
+        return NextResponse.json({ error: TRANSFER_BEFORE_POLICY_ERROR, requestId }, { status: 400 });
+      }
       const today = new Date();
       today.setHours(23, 59, 59, 999);
       if (checkDate > today) {
@@ -224,6 +229,9 @@ export async function POST(req: NextRequest) {
       businessDayId = owned.ownership.businessDayId;
       shiftMoveId = owned.ownership.shiftMoveId;
       resolvedInvDate = owned.ownership.businessDate ?? undefined;
+      if (resolvedInvDate && resolvedInvDate < INTERNAL_PAYMENT_TRANSFER_START_DATE) {
+        return NextResponse.json({ error: TRANSFER_BEFORE_POLICY_ERROR, requestId }, { status: 400 });
+      }
     }
 
     const actor = await buildStaffActorContext(session.UserID, session.TenantId);
@@ -245,7 +253,7 @@ export async function POST(req: NextRequest) {
       reason: notes || null,
       requestId,
       loadOldData: async (transaction) => {
-        const balanceOpts = transferDate ? { asOfDate: transferDate } : undefined;
+        const balanceOpts = { branchId, asOfDate: transferDate };
         log('loadOldData:from-balance:start', { fromPmId, asOfDate: transferDate ?? 'all-time' });
         const fromBalance = await getPaymentMethodBalance(transaction, fromPmId, balanceOpts);
         log('loadOldData:from-balance:complete', { fromBalance });
@@ -276,7 +284,7 @@ export async function POST(req: NextRequest) {
         treasuryPorts,
       }),
       loadNewData: async (transaction, result) => {
-        const balanceOpts = transferDate ? { asOfDate: transferDate } : undefined;
+        const balanceOpts = { branchId, asOfDate: transferDate };
         log('loadNewData:from-balance:start', { fromPmId: result.fromPaymentMethodId });
         const fromBalance = await getPaymentMethodBalance(transaction, result.fromPaymentMethodId, balanceOpts);
         log('loadNewData:from-balance:complete', { fromBalance });

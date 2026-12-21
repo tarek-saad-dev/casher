@@ -7,7 +7,9 @@
 import { sql } from '@/lib/db';
 import { getCairoInvTimeDotStr } from '@/lib/businessDate';
 import { lockOperationalWrite } from '@/modules/operations/infra/businessDayLock';
-import { postTransferPair } from '@/apps/treasury/internal/postTransferPair';
+import { findMatchingTransferReplay, postTransferPair, type TransferPairResult } from '@/apps/treasury/internal/postTransferPair';
+import { TreasuryIdempotencyConflictError } from '@/apps/treasury/internal/idempotencyStore';
+import { INTERNAL_PAYMENT_TRANSFER_CATEGORY } from '@/lib/treasury/internalPaymentTransferSql';
 import type { TreasuryWritePorts } from '@/lib/treasuryComposition';
 import { now as businessClockNow } from '@/modules/operations/clock/BusinessClock';
 import { formatLegacyEndTime } from '@/modules/operations/infra/shiftMoveRecord';
@@ -115,19 +117,20 @@ function getVarianceStatus(variance: number, systemAmount: number): CloseDayReco
 export async function getPaymentMethodBalance(
   connection: sql.Transaction | sql.ConnectionPool,
   paymentMethodId: number,
-  options?: { newDay?: string; asOfDate?: string },
+  options: { branchId: number; newDay?: string; asOfDate?: string },
 ): Promise<number> {
   let query = `
     SELECT COALESCE(SUM(CASE WHEN inOut = N'in' THEN GrandTolal ELSE -GrandTolal END), 0) AS balance
     FROM dbo.TblCashMove
-    WHERE PaymentMethodID = @pm
+    WHERE PaymentMethodID = @pm AND BranchID = @branchId
   `;
   if (options?.asOfDate) {
     query += ` AND invDate < DATEADD(day, 1, CAST(@asOfDate AS DATE))`;
   } else if (options?.newDay !== undefined) {
     query += ` AND CAST(invDate AS DATE) = @day`;
   }
-  const req = new sql.Request(connection as any).input('pm', sql.Int, paymentMethodId);
+  const req = new sql.Request(connection).input('pm', sql.Int, paymentMethodId)
+    .input('branchId', sql.Int, options.branchId);
   if (options?.asOfDate) {
     req.input('asOfDate', sql.Date, options.asOfDate);
   } else if (options?.newDay !== undefined) {
@@ -248,95 +251,58 @@ export async function executeTreasuryTransfer(
 
   log('Payment methods resolved', { from: fromPm.PaymentMethod, to: toPm.PaymentMethod });
 
-  // Balance check: ensure source has enough funds as of the transfer date
-  const balanceOpts = transferDate ? { asOfDate: transferDate } : undefined;
-  log('Balance calculation:start', { step: 'balance-calculation:start', fromPaymentMethodId, asOfDate: transferDate ?? 'all-time' });
-  const fromBalance = await getPaymentMethodBalance(connection, fromPaymentMethodId, balanceOpts);
-  log('Balance calculation:complete', { step: 'balance-calculation:complete', fromBalance, amount });
-  if (fromBalance < amount) {
-    throwWithStatus('رصيد طريقة الدفع المصدر غير كافٍ', 409);
-  }
-
-  // Get or create transfer categories (unified for current and past-date transfers)
-  let transferIncomeCategory: number;
-  let transferExpenseCategory: number;
-
-  log('Category lookup:start', { step: 'category-lookup:expense:start' });
-  const expCatResult = await new sql.Request(connection)
-    .input('tenantId', sql.UniqueIdentifier, masterTenantId)
-    .query(`
-      SELECT TOP 1 ExpINID FROM [dbo].[TblExpINCat]
-      WHERE TenantId = @tenantId AND ExpINType = N'مصروفات' AND CatName LIKE N'%تحويل%'
-      ORDER BY ExpINID
-    `);
-  if (expCatResult.recordset.length === 0) {
-    log('Category lookup:create-expense', { step: 'category-lookup:expense:create' });
-    const insertCat = await new sql.Request(connection)
-      .input('tenantId', sql.UniqueIdentifier, masterTenantId)
-      .query(`
-        INSERT INTO [dbo].[TblExpINCat] (TenantId, CatName, ExpINType)
-        OUTPUT INSERTED.ExpINID
-        VALUES (@tenantId, N'تحويل بين طرق الدفع', N'مصروفات')
-      `);
-    transferExpenseCategory = insertCat.recordset[0].ExpINID;
-    log('Created expense transfer category', { transferExpenseCategory });
-  } else {
-    transferExpenseCategory = expCatResult.recordset[0].ExpINID;
-  }
-  log('Category lookup:complete', { step: 'category-lookup:expense:complete', transferExpenseCategory });
-
-  log('Category lookup:start', { step: 'category-lookup:income:start' });
-  const incCatResult = await new sql.Request(connection)
-    .input('tenantId', sql.UniqueIdentifier, masterTenantId)
-    .query(`
-      SELECT TOP 1 ExpINID FROM [dbo].[TblExpINCat]
-      WHERE TenantId = @tenantId AND ExpINType = N'ايرادات' AND CatName LIKE N'%تحويل%'
-      ORDER BY ExpINID
-    `);
-  if (incCatResult.recordset.length === 0) {
-    log('Category lookup:create-income', { step: 'category-lookup:income:create' });
-    const insertCat = await new sql.Request(connection)
-      .input('tenantId', sql.UniqueIdentifier, masterTenantId)
-      .query(`
-        INSERT INTO [dbo].[TblExpINCat] (TenantId, CatName, ExpINType)
-        OUTPUT INSERTED.ExpINID
-        VALUES (@tenantId, N'تحويل بين طرق الدفع', N'ايرادات')
-      `);
-    transferIncomeCategory = insertCat.recordset[0].ExpINID;
-    log('Created income transfer category', { transferIncomeCategory });
-  } else {
-    transferIncomeCategory = incCatResult.recordset[0].ExpINID;
-  }
-  log('Category lookup:complete', { step: 'category-lookup:income:complete', transferIncomeCategory });
-
   const transferAmount = Number(amount);
-  const transferNotes =
-    notes?.trim() || `تحويل من ${fromPm.PaymentMethod} إلى ${toPm.PaymentMethod}`;
+  const transferNotes = notes?.trim() || `تحويل من ${fromPm.PaymentMethod} إلى ${toPm.PaymentMethod}`;
+  const invDateStr = typeof invDate === 'string' ? invDate : invDate.toISOString().slice(0, 10);
+  const expenseNotes = transferDate
+    ? `تحويل إلى ${toPm.PaymentMethod}: ${transferNotes}`
+    : `${transferNotes} (تحويل إلى ${toPm.PaymentMethod})`;
+  const incomeNotes = transferDate
+    ? `تحويل من ${fromPm.PaymentMethod}: ${transferNotes}`
+    : `${transferNotes} (تحويل من ${fromPm.PaymentMethod})`;
+  const transfer = {
+    tenantId: input.treasuryPorts.tenantId, locationId: branchId, businessDayId: businessDayId!,
+    businessDate: invDateStr, shiftInstanceId: shiftMoveID, amount: transferAmount,
+    sourceRef: transferGroupKey, transferGroupKey, fromPaymentMethodId, toPaymentMethodId,
+    expenseNotes, incomeNotes, invTime,
+  };
 
-  const invDateStr =
-    typeof invDate === 'string' ? invDate : invDate.toISOString().slice(0, 10);
+  // A completed retry must not need funds already moved by that same operation.
+  // Existing ownership/operational guards have already run.
+  let pair: TransferPairResult | null;
+  try {
+    pair = await findMatchingTransferReplay(connection, transfer);
+  } catch (error) {
+    if (error instanceof TreasuryIdempotencyConflictError) {
+      throwWithStatus('مرجع التحويل مستخدم لعملية مختلفة أو يحتاج مراجعة', 409);
+    }
+    throw error;
+  }
+  if (!pair) {
+    const fromBalance = await getPaymentMethodBalance(connection, fromPaymentMethodId, { branchId, asOfDate: transferDate });
+    if (fromBalance < amount) throwWithStatus('رصيد طريقة الدفع المصدر غير كافٍ', 409);
 
-  const pair = await postTransferPair(connection, input.treasuryPorts.actor, {
-    tenantId: input.treasuryPorts.tenantId,
-    locationId: branchId,
-    businessDayId: businessDayId!,
-    businessDate: invDateStr,
-    shiftInstanceId: shiftMoveID,
-    amount: transferAmount,
-    sourceRef: input.transferGroupKey,
-    transferGroupKey: input.transferGroupKey,
-    fromPaymentMethodId,
-    toPaymentMethodId,
-    expenseCategoryId: transferExpenseCategory,
-    incomeCategoryId: transferIncomeCategory,
-    expenseNotes: transferDate
-      ? `تحويل إلى ${toPm.PaymentMethod}: ${transferNotes}`
-      : `${transferNotes} (تحويل إلى ${toPm.PaymentMethod})`,
-    incomeNotes: transferDate
-      ? `تحويل من ${fromPm.PaymentMethod}: ${transferNotes}`
-      : `${transferNotes} (تحويل من ${fromPm.PaymentMethod})`,
-    invTime,
-  });
+    // Don't accidentally pick a transfer fee, split clearing, or branch settlement.
+    const ensureCategory = async (type: 'مصروفات' | 'ايرادات'): Promise<number> => {
+      const request = () => new sql.Request(connection)
+        .input('tenantId', sql.UniqueIdentifier, masterTenantId)
+        .input('type', sql.NVarChar(20), type)
+        .input('name', sql.NVarChar(200), INTERNAL_PAYMENT_TRANSFER_CATEGORY);
+      const existing = await request().query(`
+        SELECT TOP (1) ExpINID FROM dbo.TblExpINCat WITH (UPDLOCK, HOLDLOCK)
+        WHERE TenantId = @tenantId AND ExpINType = @type AND CatName = @name ORDER BY ExpINID
+      `);
+      if (existing.recordset[0]) return Number(existing.recordset[0].ExpINID);
+      const created = await request().query(`
+        INSERT INTO dbo.TblExpINCat (TenantId, CatName, ExpINType)
+        OUTPUT INSERTED.ExpINID VALUES (@tenantId, @name, @type)
+      `);
+      return Number(created.recordset[0].ExpINID);
+    };
+    const expenseCategoryId = await ensureCategory('مصروفات');
+    const incomeCategoryId = await ensureCategory('ايرادات');
+    pair = await postTransferPair(connection, input.treasuryPorts.actor, { ...transfer, expenseCategoryId, incomeCategoryId });
+  }
 
   const expenseId = pair.expenseCashMoveId;
   const incomeId = pair.incomeCashMoveId;

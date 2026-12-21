@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "tokens": [
+    {
+      "id": "inst-tg-01",
+      "name": "Instinct Telegram",
+      "secretSha256": "9719d27dd8a09ac5b0e51bb4af73172c18572232e989898aab14acf849b5a6a1",
+      "tenantId": "413D433E-F36B-1410-8820-009EC495C7E1",
+      "runAsUserId": 13,
+      "branchIds": [1],
+      "tools": null,
+      "expiresAt": "2027-06-30T00:00:00.000Z",
+      "revoked": false
+    }
+  ]
+}

@@ -42,6 +42,7 @@ export default function NewBookingPage() {
   const [endTime, setEndTime] = useState('');
   const [source, setSource] = useState('phone');
   const [notes, setNotes] = useState('');
+  const [extraOpen, setExtraOpen] = useState(false);
 
   const [conflictWarning, setConflictWarning] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -195,7 +196,7 @@ export default function NewBookingPage() {
   if (success && newBookingId) return (
     <div className="h-full flex flex-col items-center justify-center bg-background text-center px-6" dir="rtl">
       <div className="w-20 h-20 rounded-full flex items-center justify-center mb-4"
-        style={{ background: 'color-mix(in srgb, var(--success) 15%, transparent)', border: '2px solid rgba(16,185,129,0.4)' }}>
+        style={{ background: 'color-mix(in srgb, var(--success) 15%, transparent)', border: '2px solid color-mix(in srgb, var(--success) 40%, transparent)' }}>
         <CheckCircle2 size={36} className="text-success" />
       </div>
       <h2 className="text-xl font-black text-foreground mb-2">تم إنشاء الحجز!</h2>
@@ -236,7 +237,7 @@ export default function NewBookingPage() {
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto scrollbar-luxury-v">
-        <div className="max-w-2xl mx-auto p-6 space-y-6">
+        <div className="max-w-2xl mx-auto p-3 sm:p-6 space-y-6">
 
           {/* Client */}
           <Section title="العميل" icon={<User size={14} />}>
@@ -279,7 +280,7 @@ export default function NewBookingPage() {
                 <div><label className="text-xs text-muted-foreground mb-1 block">الاسم *</label>
                   <input value={newClientName} onChange={e => setNewClientName(e.target.value)} placeholder="الاسم الكامل" className="w-full bg-card border border-border rounded-xl px-4 py-2.5 text-sm text-foreground focus:outline-none focus:border-ring focus-visible:ring-2 focus-visible:ring-ring" /></div>
                 <div><label className="text-xs text-muted-foreground mb-1 block">الجوال</label>
-                  <input value={newClientMobile} onChange={e => setNewClientMobile(e.target.value)} placeholder="05XXXXXXXX" dir="ltr" className="w-full bg-card border border-border rounded-xl px-4 py-2.5 text-sm text-foreground focus:outline-none focus:border-ring focus-visible:ring-2 focus-visible:ring-ring" /></div>
+                  <input type="tel" inputMode="tel" autoComplete="tel" value={newClientMobile} onChange={e => setNewClientMobile(e.target.value)} placeholder="05XXXXXXXX" dir="ltr" className="w-full bg-card border border-border rounded-xl px-4 py-2.5 text-sm text-foreground focus:outline-none focus:border-ring focus-visible:ring-2 focus-visible:ring-ring" /></div>
                 <button onClick={() => { setShowNewClient(false); setNewClientName(''); setNewClientMobile(''); }} className="text-xs text-muted-foreground hover:text-foreground">← العودة للبحث</button>
               </div>
             )}
@@ -363,8 +364,21 @@ export default function NewBookingPage() {
             )}
           </Section>
 
-          {/* Source & Notes */}
-          <Section title="إضافي" icon={<CalendarDays size={14} />}>
+          {/* Source & Notes — Declutter (Worker E): optional fields behind
+              progressive disclosure; defaults (phone / no notes) need no
+              interaction, fields remain mounted for submission. */}
+          <details
+            open={extraOpen || notes !== '' || source !== 'phone'}
+            onToggle={e => setExtraOpen((e.target as HTMLDetailsElement).open)}
+            className="rounded-2xl border p-5"
+            style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+          >
+            <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm font-bold text-foreground [&::-webkit-details-marker]:hidden">
+              <span className="text-warning"><CalendarDays size={14} /></span>
+              خيارات إضافية
+              <span className="text-xs font-normal text-muted-foreground">(مصدر الحجز، ملاحظات — اختيارية)</span>
+            </summary>
+            <div className="mt-4">
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="text-xs text-muted-foreground mb-1 block">مصدر الحجز</label>
@@ -378,7 +392,8 @@ export default function NewBookingPage() {
               <textarea value={notes} onChange={e => setNotes(e.target.value)} rows={3} placeholder="أي ملاحظات إضافية..."
                 className="w-full bg-card border border-border rounded-xl px-4 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none resize-none" />
             </div>
-          </Section>
+            </div>
+          </details>
 
           {error && (
             <div className="flex items-center gap-2 p-3 rounded-xl bg-destructive-soft border border-destructive/30 text-destructive text-sm">

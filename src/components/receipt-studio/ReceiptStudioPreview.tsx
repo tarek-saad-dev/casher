@@ -32,6 +32,13 @@ function invoiceFixture(scenario: SampleScenario): StudioInvoiceModel {
   };
 }
 
+// Selection outline lives inside the iframe srcDoc (no theme vars there), so
+// read the --info token from the parent document at highlight time.
+function selectionOutlineColor(): string {
+  const info = getComputedStyle(document.documentElement).getPropertyValue('--info').trim();
+  return info || 'Highlight';
+}
+
 /**
  * The canvas IS the production HTML renderer (not a second approximation).
  * The sandbox disables scripts; the parent listens for selections/double clicks
@@ -68,7 +75,7 @@ export default function ReceiptStudioPreview({
       const selected = new Set(selectedIds.length ? selectedIds : selectedId ? [selectedId] : []);
       doc.querySelectorAll<HTMLElement>('[data-block-id]').forEach((el) => {
         const active = selected.has(el.dataset.blockId ?? '');
-        el.style.outline = active ? '2px solid #0ea5e9' : '';
+        el.style.outline = active ? `2px solid ${selectionOutlineColor()}` : '';
         el.style.outlineOffset = active ? '2px' : '';
       });
     };
@@ -150,7 +157,7 @@ export default function ReceiptStudioPreview({
     const selected = new Set(selectedIds.length ? selectedIds : selectedId ? [selectedId] : []);
     doc.querySelectorAll<HTMLElement>('[data-block-id]').forEach((el) => {
       const active = selected.has(el.dataset.blockId ?? '');
-      el.style.outline = active ? '2px solid #0ea5e9' : '';
+      el.style.outline = active ? `2px solid ${selectionOutlineColor()}` : '';
       el.style.outlineOffset = active ? '2px' : '';
     });
   }, [selectedId, selectedIds]);

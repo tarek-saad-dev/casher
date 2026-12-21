@@ -6,6 +6,7 @@ import type { Booking } from '@/lib/operationsTypes';
 import { TimelineItem } from './schedulerUtils';
 import { printBookingTicket, BookingTicketData } from '@/lib/printBookingTicket';
 import { BookingOriginBadge } from './BookingOriginBadge';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 
 interface Barber {
   empId: number;
@@ -54,6 +55,7 @@ export function BookingDetailsModal({ item, onClose, onDelete, onEdit, onCancel,
   const [showTransfer, setShowTransfer] = useState(false);
   const [transferring, setTransferring] = useState(false);
   const [selectedBarber, setSelectedBarber] = useState<number | null>(null);
+  const [editUnavailableOpen, setEditUnavailableOpen] = useState(false);
 
   // Fetch booking details
   useEffect(() => {
@@ -134,7 +136,7 @@ export function BookingDetailsModal({ item, onClose, onDelete, onEdit, onCancel,
   const handleEdit = () => {
     if (!booking || !onEdit) {
       // Fallback: show info that edit is not available
-      alert('ميزة التعديل سيتم تفعيلها بعد ربط endpoint');
+      setEditUnavailableOpen(true);
       return;
     }
     onEdit(booking);
@@ -343,7 +345,7 @@ export function BookingDetailsModal({ item, onClose, onDelete, onEdit, onCancel,
             </div>
             <span className="text-lg font-bold text-foreground">BK-{item.sourceId}</span>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg text-muted-foreground/70 hover:text-foreground hover:bg-surface-muted transition-all">
+          <button onClick={onClose} className="grid min-h-11 min-w-11 place-items-center md:min-h-0 md:min-w-0 p-1.5 rounded-lg text-muted-foreground/70 hover:text-foreground hover:bg-surface-muted transition-all">
             <X size={18} />
           </button>
         </div>
@@ -638,6 +640,20 @@ export function BookingDetailsModal({ item, onClose, onDelete, onEdit, onCancel,
             </div>
           </div>
         )}
+      </div>
+      {/* Alert replacement: both buttons dismiss. ConfirmDialog needs a
+          hideCancel/alert mode to show a single acknowledgement button.
+          Portal mounts after this z-50 modal, so it stacks above it. */}
+      {/* Stop portal clicks bubbling (React tree) to the backdrop onClose. */}
+      <div onClick={(e) => e.stopPropagation()}>
+      <ConfirmDialog
+        open={editUnavailableOpen}
+        title="ميزة التعديل سيتم تفعيلها بعد ربط endpoint"
+        confirmLabel="حسنًا"
+        cancelLabel="إغلاق"
+        onConfirm={() => setEditUnavailableOpen(false)}
+        onCancel={() => setEditUnavailableOpen(false)}
+      />
       </div>
     </div>
   );

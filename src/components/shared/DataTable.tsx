@@ -140,7 +140,7 @@ export default function DataTable<T>({
                     <button
                       type="button"
                       onClick={() => toggleSort(c.key)}
-                      className="inline-flex min-h-11 md:min-h-8 items-center gap-1 rounded-sm hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                      className="inline-flex min-h-11 lg:min-h-8 items-center gap-1 rounded-sm hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
                     >
                       {c.header}
                       {active ? (

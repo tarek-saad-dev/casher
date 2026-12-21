@@ -311,26 +311,26 @@ export function OperationsMusicPlayer({ isExpanded = false, onToggleExpand }: Op
   const volumeIcon = volume === 0 ? VolumeX : volume < 50 ? Volume1 : Volume2;
 
   return (
-    <div className="bg-white rounded-xl shadow-lg border border-gray-200 overflow-hidden">
+    <div className="bg-card text-card-foreground rounded-xl shadow-lg border border-border overflow-hidden">
       {/* Header - Always visible */}
       <div
-        className="flex items-center justify-between px-4 py-3 bg-gradient-to-r from-purple-600 to-blue-600 cursor-pointer"
+        className="flex items-center justify-between px-4 py-3 bg-gradient-to-r from-brand to-info cursor-pointer"
         onClick={onToggleExpand}
       >
         <div className="flex items-center gap-2">
-          <Music className="w-5 h-5 text-white" />
-          <span className="text-white font-semibold text-sm">موسيقى الصالة</span>
+          <Music className="w-5 h-5 text-brand-foreground" />
+          <span className="text-brand-foreground font-semibold text-sm">موسيقى الصالة</span>
           {isPlaying && (
-            <span className="text-xs text-purple-200 bg-purple-800/50 px-2 py-0.5 rounded-full">
+            <span className="text-xs text-brand bg-brand-soft px-2 py-0.5 rounded-full">
               تعمل
             </span>
           )}
         </div>
         <div className="flex items-center gap-2">
           {isExpanded ? (
-            <ChevronDown className="w-5 h-5 text-white" />
+            <ChevronDown className="w-5 h-5 text-brand-foreground" />
           ) : (
-            <ChevronUp className="w-5 h-5 text-white" />
+            <ChevronUp className="w-5 h-5 text-brand-foreground" />
           )}
         </div>
       </div>
@@ -351,7 +351,7 @@ export function OperationsMusicPlayer({ isExpanded = false, onToggleExpand }: Op
             <button
               onClick={handleTogglePlay}
               disabled={!videoId}
-              className="flex items-center justify-center w-10 h-10 bg-purple-600 hover:bg-purple-700 disabled:bg-gray-300 text-white rounded-full transition-colors"
+              aria-label={isPlaying ? 'إيقاف مؤقت' : 'تشغيل'} className="flex items-center justify-center w-11 h-11 md:w-10 md:h-10 bg-brand hover:bg-brand/90 disabled:bg-muted text-brand-foreground disabled:text-muted-foreground rounded-full transition-colors"
             >
               {isPlaying ? (
                 <Pause className="w-5 h-5" />
@@ -362,23 +362,23 @@ export function OperationsMusicPlayer({ isExpanded = false, onToggleExpand }: Op
 
             {/* Volume Slider */}
             <div className="flex items-center gap-2 flex-1">
-              {React.createElement(volumeIcon, { className: 'w-4 h-4 text-gray-500' })}
+              {React.createElement(volumeIcon, { className: 'w-4 h-4 text-muted-foreground' })}
               <input
                 type="range"
                 min="0"
                 max="100"
                 value={volume}
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) => handleVolumeChange(parseInt(e.target.value))}
-                className="flex-1 h-1.5 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-purple-600"
+                className="flex-1 h-1.5 bg-muted rounded-lg appearance-none cursor-pointer accent-brand"
               />
             </div>
 
             {/* Volume % */}
-            <span className="text-xs text-gray-500 w-8">{volume}%</span>
+            <span className="text-xs text-muted-foreground w-8">{volume}%</span>
           </div>
 
           {error && (
-            <p className="text-xs text-red-500 text-center">{error}</p>
+            <p className="text-xs text-destructive text-center">{error}</p>
           )}
         </div>
       )}

@@ -6,7 +6,9 @@ import {
   ToggleLeft, ToggleRight, Filter,
 } from 'lucide-react';
 import PageHeader from '@/components/shared/PageHeader';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
@@ -42,6 +44,7 @@ export default function CategoriesPage() {
   const [deleting,    setDeleting]    = useState<number | null>(null);
   const [toggling,    setToggling]    = useState<number | null>(null);
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
+  const [pendingAction, setPendingAction] = useState<{ kind: 'delete' | 'toggle'; cat: FinanceCategory } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -103,7 +106,6 @@ export default function CategoriesPage() {
   };
 
   const handleDelete = async (cat: FinanceCategory) => {
-    if (!confirm(`هل تريد حذف الفئة "${cat.CatName}"؟`)) return;
     setDeleting(cat.ExpINID);
     setError('');
     try {
@@ -115,15 +117,12 @@ export default function CategoriesPage() {
       setError(e.message);
     } finally {
       setDeleting(null);
+      setPendingAction(null);
     }
   };
 
   const handleToggleStatus = async (cat: FinanceCategory) => {
     const newActive = !cat.IsActive;
-    const confirmMsg = newActive
-      ? `سيتم تفعيل تصنيف "${cat.CatName}" وإعادة ظهوره في شاشات الإضافة. هل تريد المتابعة؟`
-      : `سيتم إخفاء تصنيف "${cat.CatName}" من شاشات الإضافة الجديدة، لكنه سيظل ظاهرًا في التقارير والحركات القديمة. هل تريد المتابعة؟`;
-    if (!confirm(confirmMsg)) return;
     setToggling(cat.ExpINID);
     setError('');
     try {
@@ -142,6 +141,7 @@ export default function CategoriesPage() {
       setError(e.message);
     } finally {
       setToggling(null);
+      setPendingAction(null);
     }
   };
 
@@ -223,10 +223,9 @@ export default function CategoriesPage() {
         </div>
       )}
 
-      {loading ? (
-        <div className="flex items-center justify-center py-16 text-muted-foreground gap-3">
-          <Loader2 className="w-6 h-6 animate-spin" />
-          جاري التحميل...
+      {loading && displayed.length === 0 ? (
+        <div aria-busy="true" aria-label="جاري التحميل" className="space-y-2">
+          {[1, 2, 3, 4, 5].map((i) => <Skeleton key={i} className="h-16 w-full rounded-xl" />)}
         </div>
       ) : displayed.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
@@ -278,12 +277,12 @@ export default function CategoriesPage() {
                     {/* Toggle active/inactive */}
                     <Button
                       variant="ghost" size="sm"
-                      className={`h-7 px-2 text-xs gap-1 ${
+                      className={`min-h-11 md:h-7 md:min-h-0 px-2 text-xs gap-1 ${
                         isActive
-                          ? 'text-muted-foreground hover:text-warning hover:bg-warning-soft'
-                          : 'text-muted-foreground hover:text-success hover:bg-success-soft'
+                          ? 'text-muted-foreground hover:text-warning hover:bg-warning/20'
+                          : 'text-muted-foreground hover:text-success hover:bg-success/20'
                       }`}
-                      onClick={() => handleToggleStatus(cat)}
+                      onClick={() => setPendingAction({ kind: 'toggle', cat })}
                       disabled={toggling === cat.ExpINID}
                       title={isActive ? 'إيقاف التصنيف' : 'تفعيل التصنيف'}
                     >
@@ -294,12 +293,14 @@ export default function CategoriesPage() {
                           : <><ToggleLeft  className="w-3.5 h-3.5" /><span>تفعيل</span></>
                       }
                     </Button>
-                    <Button variant="ghost" size="sm" className="h-7 w-7 p-0 text-muted-foreground hover:text-warning"
+                    <Button variant="ghost" size="sm" className="min-h-11 min-w-11 md:h-7 md:w-7 md:min-h-0 md:min-w-0 p-0 text-muted-foreground hover:text-warning"
+                      aria-label={`تعديل فئة ${cat.CatName}`}
                       onClick={() => openEdit(cat)}>
                       <Edit2 className="w-3.5 h-3.5" />
                     </Button>
-                    <Button variant="ghost" size="sm" className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
-                      onClick={() => handleDelete(cat)}
+                    <Button variant="ghost" size="sm" className="min-h-11 min-w-11 md:h-7 md:w-7 md:min-h-0 md:min-w-0 p-0 text-muted-foreground hover:text-destructive"
+                      aria-label={`حذف فئة ${cat.CatName}`}
+                      onClick={() => setPendingAction({ kind: 'delete', cat })}
                       disabled={deleting === cat.ExpINID}>
                       {deleting === cat.ExpINID
                         ? <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -314,9 +315,30 @@ export default function CategoriesPage() {
         </div>
       )}
 
+      <ConfirmDialog
+        open={!!pendingAction}
+        title={pendingAction?.kind === 'delete'
+          ? `حذف الفئة "${pendingAction.cat.CatName}"؟`
+          : pendingAction?.cat.IsActive ? 'إيقاف التصنيف؟' : 'تفعيل التصنيف؟'}
+        description={pendingAction?.kind === 'delete'
+          ? 'سيتم حذف هذه الفئة نهائيًا.'
+          : pendingAction?.cat.IsActive
+            ? `سيتم إخفاء تصنيف "${pendingAction.cat.CatName}" من شاشات الإضافة الجديدة، لكنه سيظل ظاهرًا في التقارير والحركات القديمة.`
+            : pendingAction ? `سيتم تفعيل تصنيف "${pendingAction.cat.CatName}" وإعادة ظهوره في شاشات الإضافة.` : undefined}
+        confirmLabel={pendingAction?.kind === 'delete' ? 'حذف' : 'متابعة'}
+        destructive={pendingAction?.kind === 'delete'}
+        confirming={deleting !== null || toggling !== null}
+        onConfirm={() => {
+          if (!pendingAction) return;
+          if (pendingAction.kind === 'delete') void handleDelete(pendingAction.cat);
+          else void handleToggleStatus(pendingAction.cat);
+        }}
+        onCancel={() => setPendingAction(null)}
+      />
+
       {/* Create / Edit Modal */}
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>
-        <DialogContent className="bg-card border-border text-foreground max-w-sm" dir="rtl">
+        <DialogContent className="bg-card border-border text-foreground sm:max-w-sm" dir="rtl">
           <DialogHeader>
             <DialogTitle>{editing ? 'تعديل الفئة' : 'فئة جديدة'}</DialogTitle>
           </DialogHeader>

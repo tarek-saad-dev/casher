@@ -6,6 +6,7 @@ import {
   Plus, X, Search, ChevronDown, ChevronUp, Info, AlertTriangle,
 } from 'lucide-react';
 import { readFetchErrorMessage } from '@/lib/readFetchErrorMessage';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -240,7 +241,7 @@ function AddPageModal({
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-muted-foreground">ترتيب العرض</label>
               <input
-                type="number"
+                type="number" inputMode="decimal"
                 value={form.sortOrder}
                 onChange={e => setForm(f => ({ ...f, sortOrder: parseInt(e.target.value) || 999 }))}
                 className="w-32 bg-muted border border-border rounded-xl px-3.5 py-2.5 text-sm text-foreground focus:outline-none focus:border-success/50 focus:ring-1 focus:ring-success/20 transition-colors"
@@ -280,7 +281,7 @@ function AddPageModal({
                         key={role.RoleID}
                         className={`flex items-center gap-2.5 p-2.5 rounded-xl cursor-pointer border transition-colors ${active ? 'bg-success-soft border-success/25 text-success' : 'bg-muted border-border text-muted-foreground hover:border-border'}`}
                       >
-                        <input type="checkbox" checked={active} onChange={() => toggleRole(role.RoleKey)} className="w-3.5 h-3.5 accent-emerald-500 flex-shrink-0" />
+                        <input type="checkbox" checked={active} onChange={() => toggleRole(role.RoleKey)} className="w-3.5 h-3.5 accent-success flex-shrink-0" />
                         <div className="min-w-0">
                           <p className="text-xs font-medium truncate">{role.RoleName}</p>
                           <p className="text-[10px] text-muted-foreground">{role.RoleKey}</p>
@@ -319,7 +320,7 @@ function AddPageModal({
             <button
               type="submit"
               disabled={saving}
-              className="flex items-center gap-2 px-5 py-2 rounded-xl bg-success-soft hover:bg-success-soft text-success text-sm font-medium border border-success/25 transition-colors disabled:opacity-50"
+              className="flex items-center gap-2 px-5 py-2 rounded-xl bg-success-soft hover:bg-success/20 text-success text-sm font-medium border border-success/25 transition-colors disabled:opacity-50"
             >
               {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
               إنشاء الصفحة
@@ -340,6 +341,16 @@ export default function PagesPermissionsPage() {
   const [saving, setSaving]   = useState<string | null>(null);
   const [editMap, setEditMap] = useState<Record<string, { accessMode: string; roles: string[] }>>({});
   const [msg, setMsg]         = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    description?: string;
+    confirmLabel?: string;
+    destructive?: boolean;
+    reasonLabel?: string;
+    onCancel?: () => void;
+    run: (reason: string) => void | Promise<void>;
+  } | null>(null);
+  const [confirmingAction, setConfirmingAction] = useState(false);
   const [search, setSearch]   = useState('');
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [showAdd, setShowAdd] = useState(false);
@@ -395,9 +406,12 @@ export default function PagesPermissionsPage() {
       return { ...prev, [key]: { ...prev[key], roles: cur.includes(role) ? cur.filter(r => r !== role) : [...cur, role] } };
     });
 
-  const save = async (pageKey: string) => {
-    const reason = window.prompt('سبب تعديل صلاحيات الصفحة (مطلوب):');
-    if (reason === null) return;
+  const save = (pageKey: string) => {
+    setPendingConfirm({
+      title: 'تعديل صلاحيات الصفحة',
+      reasonLabel: 'سبب تعديل صلاحيات الصفحة (مطلوب):',
+      confirmLabel: 'حفظ',
+      run: async (reason) => {
     if (!reason.trim()) {
       showMsg('err', 'يجب إدخال سبب لتعديل صلاحيات الصفحة');
       return;
@@ -418,6 +432,8 @@ export default function PagesPermissionsPage() {
     } catch (e: unknown) {
       showMsg('err', e instanceof Error ? e.message : 'فشل الحفظ');
     } finally { setSaving(null); }
+      },
+    });
   };
 
   const toggleSection = (sec: string) =>
@@ -440,11 +456,33 @@ export default function PagesPermissionsPage() {
 
   return (
     <>
+      <ConfirmDialog
+        open={!!pendingConfirm}
+        title={pendingConfirm?.title ?? ''}
+        description={pendingConfirm?.description}
+        confirmLabel={pendingConfirm?.confirmLabel}
+        destructive={pendingConfirm?.destructive}
+        reasonLabel={pendingConfirm?.reasonLabel}
+        confirming={confirmingAction}
+        onCancel={() => { pendingConfirm?.onCancel?.(); setPendingConfirm(null); }}
+        onConfirm={(reason) => {
+          if (!pendingConfirm || confirmingAction) return;
+          const action = pendingConfirm;
+          setConfirmingAction(true);
+          void (async () => {
+            try { await action.run(reason); }
+            finally {
+              setConfirmingAction(false);
+              setPendingConfirm((cur) => (cur === action ? null : cur));
+            }
+          })();
+        }}
+      />
       {/* ── Sensitive page confirmation modal ── */}
       {sensitiveConfirm && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center p-4" dir="rtl">
           <div className="absolute inset-0 bg-black/75 backdrop-blur-sm" onClick={() => setSensitiveConfirm(null)} />
-          <div className="relative w-full max-w-sm bg-card border border-destructive/30 rounded-2xl shadow-2xl p-6 space-y-4">
+          <div className="relative w-full max-w-sm bg-card border border-destructive/30 rounded-2xl shadow-2xl p-3 sm:p-6 space-y-4">
             <div className="flex items-start gap-3">
               <div className="p-2 rounded-xl bg-destructive-soft border border-destructive/25 flex-shrink-0">
                 <AlertTriangle className="w-5 h-5 text-destructive" />
@@ -469,7 +507,7 @@ export default function PagesPermissionsPage() {
               </button>
               <button
                 onClick={confirmSensitiveMode}
-                className="px-4 py-2 rounded-xl bg-destructive-soft hover:bg-destructive-soft text-destructive text-sm font-medium border border-destructive/25 transition-colors"
+                className="px-4 py-2 rounded-xl bg-destructive-soft hover:bg-destructive/20 text-destructive text-sm font-medium border border-destructive/25 transition-colors"
               >
                 نعم، أنا متأكد
               </button>
@@ -510,7 +548,7 @@ export default function PagesPermissionsPage() {
               </button>
               <button
                 onClick={() => setShowAdd(true)}
-                className="flex items-center gap-2 px-4 py-2 rounded-xl bg-success-soft hover:bg-success-soft text-success text-sm font-medium border border-success/25 transition-colors"
+                className="flex items-center gap-2 px-4 py-2 rounded-xl bg-success-soft hover:bg-success/20 text-success text-sm font-medium border border-success/25 transition-colors"
               >
                 <Plus className="w-4 h-4" />
                 إضافة صفحة
@@ -615,7 +653,7 @@ export default function PagesPermissionsPage() {
                                         type="checkbox"
                                         checked={active}
                                         onChange={() => toggleR(page.pageKey, role.RoleKey)}
-                                        className="w-3 h-3 accent-blue-500"
+                                        className="w-3 h-3 accent-info"
                                       />
                                       {role.RoleName}
                                     </label>
@@ -629,7 +667,7 @@ export default function PagesPermissionsPage() {
                               <button
                                 onClick={() => save(page.pageKey)}
                                 disabled={isSaving || !isDirty}
-                                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${isDirty ? 'bg-info-soft hover:bg-info-soft text-info border-info/25' : 'bg-muted text-muted-foreground border-border cursor-default'} disabled:opacity-50`}
+                                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${isDirty ? 'bg-info-soft hover:bg-info/20 text-info border-info/25' : 'bg-muted text-muted-foreground border-border cursor-default'} disabled:opacity-50`}
                               >
                                 {isSaving ? <Loader2 className="w-3 h-3 animate-spin" /> : <Save className="w-3 h-3" />}
                                 {isDirty ? 'حفظ التغييرات' : 'محفوظ'}

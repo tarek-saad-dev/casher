@@ -40,7 +40,7 @@ export function DailyAdjustmentHistory({
 }) {
   if (!adjustments.length) {
     return (
-      <p className="text-sm text-zinc-500" role="status">
+      <p className="text-sm text-muted-foreground" role="status">
         {emptyLabel}
       </p>
     );
@@ -60,7 +60,7 @@ export function DailyAdjustmentHistory({
         return (
           <li
             key={adj.adjustmentId}
-            className="rounded-lg border border-zinc-700/70 bg-zinc-950/50 p-3 space-y-2"
+            className="rounded-lg border border-border/70 bg-background/50 p-3 space-y-2"
           >
             <div className="flex flex-wrap items-center gap-2 justify-between">
               <div className="flex flex-wrap gap-1.5 items-center">
@@ -70,31 +70,31 @@ export function DailyAdjustmentHistory({
                 {cancelled && (
                   <Badge
                     variant="secondary"
-                    className="bg-zinc-700 text-zinc-200"
+                    className="bg-secondary-hover text-foreground"
                     aria-label="ملغي"
                   >
                     ملغي
                   </Badge>
                 )}
               </div>
-              <span className="text-[11px] text-zinc-500 font-mono">v{adj.version}</span>
+              <span className="text-[11px] text-muted-foreground font-mono">v{adj.version}</span>
             </div>
             {(adj.reasonText || adj.reasonCode) && (
-              <p className="text-xs text-zinc-300">{adj.reasonText || adj.reasonCode}</p>
+              <p className="text-xs text-foreground">{adj.reasonText || adj.reasonCode}</p>
             )}
             {adj.windows.length > 0 && (
               <div className="flex flex-wrap gap-1">
                 {adj.windows.map((w, i) => (
                   <span
                     key={i}
-                    className="text-[11px] rounded border border-zinc-700 px-1.5 py-0.5 text-zinc-200"
+                    className="text-[11px] rounded border border-border px-1.5 py-0.5 text-foreground"
                   >
                     {formatHhmmPreview(w.start, w.end, w.endDayOffset)}
                   </span>
                 ))}
               </div>
             )}
-            <div className="text-[11px] text-zinc-500 flex flex-wrap gap-x-3 gap-y-1">
+            <div className="text-[11px] text-muted-foreground flex flex-wrap gap-x-3 gap-y-1">
               <span>المصدر: {adj.source}</span>
               <span>
                 بواسطة: {adj.createdByName ?? adj.createdBy ?? '—'}
@@ -102,7 +102,7 @@ export function DailyAdjustmentHistory({
               <span>{adj.createdAt}</span>
             </div>
             {cancelled && (
-              <div className="text-[11px] text-zinc-500 flex flex-wrap gap-x-3">
+              <div className="text-[11px] text-muted-foreground flex flex-wrap gap-x-3">
                 <span>ألغاه: {adj.cancelledByName ?? adj.cancelledBy ?? '—'}</span>
                 {adj.cancelledAt && <span>{adj.cancelledAt}</span>}
               </div>

@@ -22,6 +22,7 @@ import {
 } from '@/lib/services/employeeLedgerDualWrite';
 import { syncEmployeeFundingFromCashMove } from '@/lib/services/employeeLedgerFundingSyncService';
 import { maybeScheduleFundingWhatsAppFromIncomeCategory } from '@/lib/services/employeeAdvanceWhatsAppNotify';
+import { verifiedEmployeeTipSql } from '@/lib/accounting/verifiedEmployeeTipsSql';
 import { parseStoreIncomeKind } from '@/lib/accounting/storeIncome';
 import {
   ensureStoreIncomeCategory,
@@ -86,7 +87,8 @@ export async function GET(req: NextRequest) {
         ISNULL(CM.IsEmployeePayrollIncome, 0) AS IsEmployeePayrollIncome,
         CM.EmpID,
         map.TxnKind,
-        map.EmpID AS EmpIdFromMap
+        map.EmpID AS EmpIdFromMap,
+        ${isFinancialReportClassificationEnabled() ? `CASE WHEN ${verifiedEmployeeTipSql('CM', 'CAT')} THEN 1 ELSE 0 END` : '0'} AS VerifiedEmployeeTip
       FROM dbo.TblCashMove CM
       LEFT JOIN dbo.TblExpINCat CAT        ON CM.ExpINID        = CAT.ExpINID
       LEFT JOIN dbo.TblPaymentMethods PM   ON CM.PaymentMethodID = PM.PaymentID
@@ -216,7 +218,7 @@ export async function GET(req: NextRequest) {
 
     const classificationEnabled = isFinancialReportClassificationEnabled();
     const items = itemsResult.recordset.map((row: Record<string, unknown>) => {
-      const base = row;
+      const { VerifiedEmployeeTip, ...base } = row;
       if (!classificationEnabled) return base;
 
       const reportClassification = buildCashMoveReportClassification({
@@ -229,6 +231,7 @@ export async function GET(req: NextRequest) {
         txnKind: row.TxnKind != null ? String(row.TxnKind) : null,
         empIdFromMap: row.EmpIdFromMap != null ? Number(row.EmpIdFromMap) : null,
         empId: row.EmpID != null ? Number(row.EmpID) : null,
+        verifiedEmployeeTip: Boolean(VerifiedEmployeeTip),
       });
 
       return { ...base, reportClassification };

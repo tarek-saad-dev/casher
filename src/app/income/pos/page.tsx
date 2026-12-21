@@ -14,6 +14,7 @@ const POS_REFERRALS_UI_ENABLED=POS_SALE_IDEMPOTENCY_UI_ENABLED&&process.env.NEXT
 import { AlertTriangle, CheckCircle, X } from 'lucide-react';
 import { Separator } from '@/components/ui/separator';
 import RecentInvoicesDrawer from '@/components/pos/RecentInvoicesDrawer';
+import CashierAssistantPanel from '@/components/pos/CashierAssistantPanel';
 import { invalidateRecentInvoicesCache } from '@/lib/recentInvoicesCache';
 import QuickActionsBar, { type QuickActionId } from '@/components/pos/QuickActionsBar';
 import PaymentTransferModal from '@/components/pos/PaymentTransferModal';
@@ -30,6 +31,8 @@ import ServiceCatalog from '@/components/pos/luxury/ServiceCatalog';
 import PackagesSection from '@/components/pos/luxury/PackagesSection';
 import ProductCatalog, { type CatalogProduct } from '@/components/pos/luxury/ProductCatalog';
 import { cn } from '@/lib/utils';
+import { fetchWithTimeout } from '@/lib/fetchWithTimeout';
+import { useHistoryEntryState } from '@/lib/useHistoryEntryState';
 import PosInvoicePanel, { PosInvoiceSaveActions } from '@/components/pos/PosInvoicePanel';
 import MobilePosHeader from '@/components/pos/mobile/MobilePosHeader';
 import MobileInvoiceBar from '@/components/pos/mobile/MobileInvoiceBar';
@@ -112,6 +115,8 @@ export default function PosPage() {
   const [otherEmployees, setOtherEmployees] = useState<Barber[]>([]);
   const [otherEmployeesLoading, setOtherEmployeesLoading] = useState(true);
   const [services, setServices] = useState<Service[]>([]);
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const catalogBranchRef = useRef<number | null>(null);
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>([]);
 
   // ───────────────── Sale state ─────────────────
@@ -148,7 +153,7 @@ export default function PosPage() {
   const [hydratePackageId, setHydratePackageId] = useState<number | null>(null);
   const [hydrateAddonProIds, setHydrateAddonProIds] = useState<number[]>([]);
   const bookingHydrateDoneRef = useRef(false);
-  const [catalogTab, setCatalogTab] = useState<'services' | 'packages' | 'products'>('services');
+  const [catalogTab, setCatalogTab] = useHistoryEntryState<'services' | 'packages' | 'products'>('pos-catalog-tab', 'services', (v): v is 'services' | 'packages' | 'products' => v === 'services' || v === 'packages' || v === 'products');
   const [retailProducts, setRetailProducts] = useState<CatalogProduct[]>([]);
   const [retailProductsLoading, setRetailProductsLoading] = useState(false);
 
@@ -584,33 +589,37 @@ export default function PosPage() {
   useEffect(() => {
     if (sessionLoading || viewBranch?.branchId == null) return;
 
-    setBarbers([]);
-    setOtherEmployees([]);
-    setServices([]);
-    setRetailProducts([]);
+    // Keep previous catalog on same-branch refetch (Back/Forward remount,
+    // session revision) so counts/empty states don't flash; only a real
+    // branch switch clears, so wrong-branch items can't be added.
+    const branchChanged = catalogBranchRef.current !== viewBranch.branchId;
+    catalogBranchRef.current = viewBranch.branchId;
+    if (branchChanged) {
+      setBarbers([]);
+      setOtherEmployees([]);
+      setServices([]);
+      setRetailProducts([]);
+    }
+    setCatalogLoading(true);
     setOtherEmployeesLoading(true);
 
-    fetch('/api/barbers?scope=barber')
-      .then((r) => r.json())
-      .then((d) => {
+    const loadJson = (url: string) => fetchWithTimeout(url).then((r) => r.json()).catch(() => null);
+    void Promise.allSettled([
+      loadJson('/api/barbers?scope=barber').then((d) => {
         if (Array.isArray(d)) setBarbers(d);
-      });
-    fetch('/api/barbers?scope=other')
-      .then((r) => r.json())
+      }),
+      loadJson('/api/services').then((d) => {
+        if (Array.isArray(d)) setServices(d);
+      }),
+    ]).finally(() => setCatalogLoading(false));
+    void loadJson('/api/barbers?scope=other')
       .then((d) => {
         if (Array.isArray(d)) setOtherEmployees(d);
       })
       .finally(() => setOtherEmployeesLoading(false));
-    fetch('/api/services')
-      .then((r) => r.json())
-      .then((d) => {
-        if (Array.isArray(d)) setServices(d);
-      });
-    fetch('/api/payment-methods')
-      .then((r) => r.json())
-      .then((d) => {
-        if (Array.isArray(d)) setPaymentMethods(d);
-      });
+    void loadJson('/api/payment-methods').then((d) => {
+      if (Array.isArray(d)) setPaymentMethods(d);
+    });
     void loadRetailProducts();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionLoading, viewBranch?.branchId, revision]);
@@ -1248,9 +1257,9 @@ export default function PosPage() {
     <>
       <div className="flex items-center gap-1 rounded-lg border border-border bg-muted p-1" dir="rtl" role="tablist" aria-label="الكتالوج" data-drvo-tour="pos-catalog">
         {([
-          { key: 'services', label: 'الخدمات', sub: 'Services' },
-          { key: 'packages', label: 'الباقات', sub: 'Packages' },
-          { key: 'products', label: 'منتجات', sub: 'Products' },
+          { key: 'services', label: 'الخدمات' },
+          { key: 'packages', label: 'الباقات' },
+          { key: 'products', label: 'منتجات' },
         ] as const).map((tab) => (
           <button
             key={tab.key}
@@ -1267,12 +1276,12 @@ export default function PosPage() {
             )}
           >
             {tab.label}
-            <span className="ms-1.5 text-[0.6875rem] font-medium opacity-60 max-lg:hidden">{tab.sub}</span>
           </button>
         ))}
       </div>
       <div className={cn(catalogTab !== 'services' && 'hidden')}>
         <ServiceCatalog
+          loading={catalogLoading}
           services={services}
           selectedBarber={state.barber}
           onAddItem={addItemWithHomeVisitExclusivity}
@@ -1375,9 +1384,10 @@ export default function PosPage() {
           )}
         </div>
 
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-3 pb-4 pt-3 scrollbar-luxury-v">
+        <div data-scroll-restore="pos-main" className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-3 pb-4 pt-3 scrollbar-luxury-v">
           <QuickActionsBar onAction={handleQuickAction} />
           <BarberCarousel
+            loading={catalogLoading}
             barbers={barbers}
             otherEmployees={otherEmployees}
             otherEmployeesLoading={otherEmployeesLoading}
@@ -1453,17 +1463,14 @@ export default function PosPage() {
             </>
           )}
 
-          <Separator />
-          <div className="text-xs text-muted-foreground space-y-1">
-            <p><kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[0.6875rem]">F9</kbd> حفظ الفاتورة</p>
-            <p><kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[0.6875rem]">+</kbd> حفظ (ضغطة) / حفظ وطباعة (ضغطتين)</p>
-          </div>
+          {/* Declutter (Worker E): keyboard hints live once, in PosInvoicePanel. */}
         </aside>
 
         {/* ═══════ CENTER PANEL: Barbers + Services ═══════ */}
         <section aria-label="الحلاق والخدمات" className="order-2 min-h-[40vh] min-w-0 shrink-0 space-y-3 bg-background p-3 scrollbar-luxury-v xl:min-h-0 xl:flex-1 xl:overflow-y-auto xl:space-y-4 xl:p-4">
           <QuickActionsBar onAction={handleQuickAction} />
           <BarberCarousel
+            loading={catalogLoading}
             barbers={barbers}
             otherEmployees={otherEmployees}
             otherEmployeesLoading={otherEmployeesLoading}
@@ -1621,6 +1628,9 @@ export default function PosPage() {
       />
 
       {/* ═══════ Toast Notifications ═══════ */}
+      {/* Cashier assistant launcher. Always rendered; the panel reports its own state. */}
+      <CashierAssistantPanel />
+
       <ToastList toasts={toasts} dismiss={dismissToast} />
     </div>
   );

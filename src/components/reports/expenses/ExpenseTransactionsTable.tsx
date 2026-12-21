@@ -12,6 +12,7 @@ import {
   toArabicDigits,
 } from '@/lib/formatArabicNumbers';
 import { cashMoveDeleteToastMessage, notifyEmployeeLedgerRefresh } from '@/lib/cashMoveDeleteClient';
+import { useOperationalToast } from '@/components/session/OperationalToast';
 
 interface ExpenseTransactionsTableProps {
   transactions: ExpenseTransaction[];
@@ -30,6 +31,8 @@ export default function ExpenseTransactionsTable({
   const [editingExpense, setEditingExpense] = useState<{ id: number; category: string } | null>(null);
   const [deletingExpense, setDeletingExpense] = useState<{ id: number; invID: number } | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const { showToast } = useOperationalToast();
 
   const formatCurrency = (amount: number) => formatArabicCurrency(amount, 2, 2);
 
@@ -110,6 +113,7 @@ export default function ExpenseTransactionsTable({
     if (!deletingExpense) return;
 
     setDeleting(true);
+    setDeleteError(null);
     try {
       const response = await fetch(`/api/expenses/${deletingExpense.id}/category`, {
         method: 'DELETE',
@@ -122,7 +126,7 @@ export default function ExpenseTransactionsTable({
 
       if (typeof data.ledgerDeletedCount === 'number' && data.ledgerDeletedCount > 0) {
         notifyEmployeeLedgerRefresh();
-        alert(cashMoveDeleteToastMessage(data, 'تم حذف الحركة وحذف تأثيرها من دفتر الموظفين.'));
+        showToast(cashMoveDeleteToastMessage(data, 'تم حذف الحركة وحذف تأثيرها من دفتر الموظفين.'));
       }
 
       setDeletingExpense(null);
@@ -130,8 +134,7 @@ export default function ExpenseTransactionsTable({
         onRefresh();
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'حدث خطأ غير متوقع';
-      alert(message);
+      setDeleteError(err instanceof Error ? err.message : 'حدث خطأ غير متوقع');
     } finally {
       setDeleting(false);
     }
@@ -157,6 +160,9 @@ export default function ExpenseTransactionsTable({
               <br />
               <span className="text-destructive">لا يمكن التراجع عن هذا الإجراء.</span>
             </p>
+            {deleteError && (
+              <p role="alert" className="mb-4 rounded-lg border border-destructive/40 bg-destructive-soft px-3 py-2 text-sm text-destructive">{deleteError}</p>
+            )}
             <div className="flex items-center justify-end gap-2">
               <Button
                 variant="outline"
@@ -285,7 +291,7 @@ export default function ExpenseTransactionsTable({
                       <Button
                         variant="outline"
                         size="sm"
-                        onClick={() => setDeletingExpense({ id: transaction.ID, invID: transaction.invID })}
+                        onClick={() => { setDeleteError(null); setDeletingExpense({ id: transaction.ID, invID: transaction.invID }); }}
                         className="gap-2 text-xs text-destructive hover:text-destructive hover:bg-destructive/10"
                       >
                         <Trash2 className="h-3 w-3" />

@@ -43,15 +43,15 @@ const fakeBranch = {
   canViewReports: true,
   canSwitch: true,
 };
-const fakeDay = { id: 42, branchId: 7, newDay: '2025-06-01', status: true };
+const fakeDay = { id: 42, branchId: 7, newDay: '2026-12-01', status: true };
 const fakeShift = {
   id: 55,
   branchId: 7,
   businessDayId: 42,
-  newDay: '2025-06-01',
+  newDay: '2026-12-01',
   userId: 1,
   shiftId: 1,
-  startDate: '2025-06-01',
+  startDate: '2026-12-01',
   startTime: '08:00',
   endDate: null,
   endTime: null,
@@ -154,6 +154,7 @@ vi.mock('@/lib/treasuryComposition', () => ({
 import { POST, transferGroupKeyFor } from '@/app/api/treasury/transfer/route';
 import { randomUUID } from 'crypto';
 import { getSession } from '@/lib/session';
+import { resolveBranchDayAndShiftForWrite } from '@/lib/branch/operationalGates';
 import { executeAuditedAction, isAuditedActionError } from '@/lib/sensitiveActionAudit';
 import { executeTreasuryTransfer, getPaymentMethodBalance } from '@/lib/actions/treasuryActions';
 import { getPool } from '@/lib/db';
@@ -267,6 +268,24 @@ describe('POST /api/treasury/transfer', () => {
     expect(json.error).toContain('غير صالح');
   });
 
+  it('rejects a v1 escape into November before touching the database or entering audit', async () => {
+    const res = await POST(makeReq({ amount:100, fromPaymentMethodId:1, toPaymentMethodId:2, transferDate:'2026-11-30' }));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toContain('2026-12-01');
+    expect(getPool).not.toHaveBeenCalled();
+    expect(executeAuditedAction).not.toHaveBeenCalled();
+  });
+
+  it('rejects an anomalous still-open November business day before a current transfer enters audit', async () => {
+    const gated = await resolveBranchDayAndShiftForWrite(1);
+    if (!gated.ok) throw Error('Active day fixture is required');
+    vi.mocked(resolveBranchDayAndShiftForWrite).mockResolvedValueOnce({ ...gated, day:{ ...gated.day, newDay:'2026-11-30' } });
+    const res = await POST(makeReq({ amount:100, fromPaymentMethodId:1, toPaymentMethodId:2 }));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toContain('2026-12-01');
+    expect(executeAuditedAction).not.toHaveBeenCalled();
+  });
+
   it('returns 400 for future transferDate', async () => {
     const future = new Date();
     future.setDate(future.getDate() + 10);
@@ -299,7 +318,7 @@ describe('POST /api/treasury/transfer', () => {
       amount: 10410,
       fromPaymentMethodId: 1,
       toPaymentMethodId: 2,
-      transferDate: '2025-01-15',
+      transferDate: '2026-12-01',
       notes: 'Visa to Instapay',
     }));
     expect(res.status).toBe(200);
@@ -312,7 +331,7 @@ describe('POST /api/treasury/transfer', () => {
     expect(executeCall.amount).toBe(10410);
     expect(executeCall.fromPaymentMethodId).toBe(1);
     expect(executeCall.toPaymentMethodId).toBe(2);
-    expect(executeCall.transferDate).toBe('2025-01-15');
+    expect(executeCall.transferDate).toBe('2026-12-01');
     expect(executeCall.requestId).toBe('test-request-id-123');
     expect(executeCall.branchId).toBe(fakeBranch.branchId);
     expect(executeCall.businessDayId).toBe(fakeDay.id);
@@ -392,7 +411,7 @@ describe('POST /api/treasury/transfer', () => {
       amount: 10410,
       fromPaymentMethodId: 1,
       toPaymentMethodId: 2,
-      transferDate: '2025-01-15',
+      transferDate: '2026-12-01',
     }));
 
     expect(res.status).toBe(200);
@@ -426,7 +445,7 @@ describe('POST /api/treasury/transfer', () => {
       amount: 500,
       fromPaymentMethodId: 3,
       toPaymentMethodId: 4,
-      transferDate: '2025-01-15',
+      transferDate: '2026-12-01',
     }));
 
     expect(callOrder.indexOf('loadOldData:end')).toBeLessThan(callOrder.indexOf('execute:start'));
@@ -446,7 +465,7 @@ describe('POST /api/treasury/transfer', () => {
       amount: 100,
       fromPaymentMethodId: 1,
       toPaymentMethodId: 2,
-      transferDate: '2025-01-15',
+      transferDate: '2026-12-01',
       idempotencyKey: 'client-transfer-1',
     };
     const first = await POST(makeReq(body));
@@ -466,7 +485,7 @@ describe('POST /api/treasury/transfer', () => {
       amount: 100,
       fromPaymentMethodId: 1,
       toPaymentMethodId: 2,
-      transferDate: '2025-01-15',
+      transferDate: '2026-12-01',
     };
     await POST(makeReq(body));
     await POST(makeReq(body));

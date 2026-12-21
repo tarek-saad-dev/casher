@@ -102,11 +102,11 @@ export default function DayControlPage() {
       </h1>
 
       {/* Current Day Status */}
-      <div className={`rounded-xl border p-5 ${hasActiveDay ? 'border-emerald-500/30 bg-emerald-500/5' : 'border-border bg-muted/20'}`}>
+      <div className={`rounded-xl border p-5 ${hasActiveDay ? 'border-success/30 bg-success-soft' : 'border-border bg-muted/20'}`}>
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
             {hasActiveDay ? (
-              <CheckCircle2 className="w-6 h-6 text-emerald-500" />
+              <CheckCircle2 className="w-6 h-6 text-success" />
             ) : (
               <XCircle className="w-6 h-6 text-muted-foreground" />
             )}
@@ -117,7 +117,7 @@ export default function DayControlPage() {
               {hasActiveDay && day && (
                 <p className="text-sm text-muted-foreground">
                   {new Date(day.NewDay).toLocaleDateString('ar-EG', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
-                  <span className="mr-2 text-xs opacity-60">ID: {day.ID}</span>
+                  <span className="sr-only">رقم اليوم {day.ID}</span>
                 </p>
               )}
             </div>
@@ -150,9 +150,9 @@ export default function DayControlPage() {
 
       {/* Close Day Summary Modal */}
       {showSummary && summary && (
-        <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-5 space-y-4">
+        <div className="rounded-xl border border-warning/30 bg-warning-soft p-5 space-y-4">
           <h3 className="text-lg font-bold">ملخص اليوم قبل الإغلاق</h3>
-          <div className="grid grid-cols-3 gap-4 text-center">
+          <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-3 sm:gap-4 text-center">
             <div className="rounded-lg bg-muted/40 p-3">
               <p className="text-2xl font-bold">{summary.salesCount}</p>
               <p className="text-xs text-muted-foreground">عدد الفواتير</p>
@@ -167,9 +167,13 @@ export default function DayControlPage() {
             </div>
           </div>
 
-          {/* Payment breakdown */}
+          {/* Payment + shift breakdowns: secondary detail behind disclosure */}
+          {(summary.paymentBreakdown.length > 0 || summary.shifts.length > 0) && (
+            <details>
+              <summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold">تفصيل طرق الدفع وورديات اليوم</summary>
+              <div className="space-y-4 pt-1">
           {summary.paymentBreakdown.length > 0 && (
-            <div>
+              <div>
               <h4 className="text-sm font-semibold mb-2">تفصيل طرق الدفع</h4>
               <div className="space-y-1">
                 {summary.paymentBreakdown.map((p, i) => (
@@ -198,6 +202,9 @@ export default function DayControlPage() {
               </div>
             </div>
           )}
+              </div>
+            </details>
+          )}
 
           <div className="flex gap-2 pt-2">
             <Button variant="destructive" onClick={handleConfirmClose} disabled={actionLoading}>
@@ -215,11 +222,10 @@ export default function DayControlPage() {
         {loading ? (
           <div className="flex justify-center py-8"><Loader2 className="w-6 h-6 animate-spin text-muted-foreground" /></div>
         ) : (
-          <div className="rounded-lg border overflow-hidden">
-            <table className="w-full text-sm">
+          <div className="rounded-lg border overflow-x-auto overscroll-x-contain">
+            <table className="w-full min-w-[480px] text-sm">
               <thead>
                 <tr className="bg-muted/50 text-muted-foreground">
-                  <th className="p-3 text-right">ID</th>
                   <th className="p-3 text-right">التاريخ</th>
                   <th className="p-3 text-center">الحالة</th>
                   <th className="p-3 text-center">الورديات</th>
@@ -229,14 +235,13 @@ export default function DayControlPage() {
               </thead>
               <tbody>
                 {history.map((d) => (
-                  <tr key={d.ID} className="border-t border-border hover:bg-muted/20">
-                    <td className="p-3 font-mono text-xs">{d.ID}</td>
+                  <tr key={d.ID} title={`رقم اليوم ${d.ID}`} className="border-t border-border hover:bg-muted/20">
                     <td className="p-3">
                       {new Date(d.NewDay).toLocaleDateString('ar-EG', { weekday: 'short', month: 'short', day: 'numeric' })}
                     </td>
                     <td className="p-3 text-center">
                       {d.Status ? (
-                        <span className="inline-flex items-center gap-1 text-emerald-500 text-xs font-medium">
+                        <span className="inline-flex items-center gap-1 text-success text-xs font-medium">
                           <CheckCircle2 className="w-3.5 h-3.5" /> مفتوح
                         </span>
                       ) : (

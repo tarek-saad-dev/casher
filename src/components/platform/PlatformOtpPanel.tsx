@@ -6,8 +6,8 @@ import { CheckCircle2, CircleAlert, Loader2, MessageCircle, ShieldCheck } from '
 const endpoint = '/api/admin/platform/authentication/otp';
 type Status = { required:boolean; configured:boolean; publicConfigured:boolean; senderKeyPresent:boolean; independentSigningKeyPresent:boolean; edgeRateLimitDeclared:boolean; providerUrlPresent:boolean };
 type Challenge = { ticket:string; phone:string; expiresAtUtc:string };
-const button = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#087e7a] px-4 py-2 text-sm font-bold text-white disabled:opacity-50';
-const field = 'w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-[#102433] outline-none focus:ring-2 focus:ring-teal-200';
+const button = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-bold text-primary-foreground disabled:opacity-50';
+const field = 'w-full rounded-xl border border-border bg-card px-4 py-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-primary/30';
 
 export default function PlatformOtpPanel() {
   const [status,setStatus]=useState<Status|null>(null);
@@ -55,25 +55,25 @@ export default function PlatformOtpPanel() {
     }catch(e){setError(e instanceof Error?e.message:'تعذر تنفيذ الاختبار.');if(action==='verify')setCode('');}
     finally{pending.current=false;setBusy(false);}
   }
-  return <section dir="rtl" className="space-y-5 rounded-2xl bg-[#eef2f5] p-4 text-[#102433] sm:p-7">
-    <header className="rounded-2xl bg-[#102433] p-5 text-white"><div className="flex items-center gap-2 text-sm text-[#66e0da]"><ShieldCheck className="h-5 w-5"/> أمان المنصة</div><h2 className="mt-2 text-2xl font-black">التحقق من رقم الموبايل</h2><p className="mt-2 text-sm text-slate-200">إعدادات تسجيل المنشآت الجديدة — DRVO AutoResponse.</p></header>
+  return <section dir="rtl" className="space-y-5 rounded-2xl bg-background p-4 text-foreground sm:p-7">
+    <header className="rounded-2xl bg-brand-deep p-5 text-brand-foreground"><div className="flex items-center gap-2 text-sm text-primary-soft"><ShieldCheck className="h-5 w-5"/> أمان المنصة</div><h2 className="mt-2 text-2xl font-black">التحقق من رقم الموبايل</h2><p className="mt-2 text-sm text-brand-foreground/80">إعدادات تسجيل المنشآت الجديدة — DRVO AutoResponse.</p></header>
     <div className="grid gap-4 lg:grid-cols-2">
-      <section className="rounded-2xl border border-slate-200 bg-white p-5">
-        <h3 className="font-black">جاهزية الإعدادات</h3><p className="mt-1 text-xs leading-6 text-slate-600">اختبار الإدارة لا يفعّل التسجيل العام. حالة الإعداد لا تعني أن رقم واتساب متصل؛ اختبار فعلي هو الدليل.</p>
-        {status?<><div className="mt-4 divide-y divide-slate-100">{([
+      <section className="rounded-2xl border border-border bg-card p-5">
+        <h3 className="font-black">جاهزية الإعدادات</h3><p className="mt-1 text-xs leading-6 text-muted-foreground">اختبار الإدارة لا يفعّل التسجيل العام. حالة الإعداد لا تعني أن رقم واتساب متصل؛ اختبار فعلي هو الدليل.</p>
+        {status?<><div className="mt-4 divide-y divide-border">{([
           ['رابط المزود موجود',status.providerUrlPresent],['مفتاح حساب الإرسال موجود',status.senderKeyPresent],['مفتاح توقيع مستقل',status.independentSigningKeyPresent],['جاهزية اختبار الإدارة',status.configured],['حماية طلبات التسجيل العام',status.edgeRateLimitDeclared],['جاهزية التسجيل العام',status.publicConfigured]
-        ] as const).map(([label,ok])=><div key={label} className="flex items-center justify-between gap-3 py-3 text-sm"><span>{label}</span><span className={'flex items-center gap-1 text-xs font-bold '+(ok?'text-emerald-700':'text-amber-800')}>{ok?<CheckCircle2 className="h-4 w-4"/>:<CircleAlert className="h-4 w-4"/>}{ok?'موجود':'ناقص'}</span></div>)}</div><div className="mt-4 rounded-xl bg-slate-50 p-3 text-sm font-bold">التحقق الإلزامي للتسجيل: {status.required?'مفعّل في إعدادات السيرفر':'غير مفعّل'}</div></>:<p role="status" className="mt-4 text-sm text-slate-600">الإعدادات غير محملة.</p>}
-        <button type="button" onClick={()=>void load()} disabled={busy} className="mt-4 rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold">تحديث الحالة</button>
+        ] as const).map(([label,ok])=><div key={label} className="flex items-center justify-between gap-3 py-3 text-sm"><span>{label}</span><span className={'flex items-center gap-1 text-xs font-bold '+(ok?'text-success':'text-warning')}>{ok?<CheckCircle2 className="h-4 w-4"/>:<CircleAlert className="h-4 w-4"/>}{ok?'موجود':'ناقص'}</span></div>)}</div><div className="mt-4 rounded-xl bg-muted p-3 text-sm font-bold">التحقق الإلزامي للتسجيل: {status.required?'مفعّل في إعدادات السيرفر':'غير مفعّل'}</div></>:<p role="status" className="mt-4 text-sm text-muted-foreground">الإعدادات غير محملة.</p>}
+        <button type="button" onClick={()=>void load()} disabled={busy} className="mt-4 rounded-lg border border-border px-3 py-2 text-xs font-bold">تحديث الحالة</button>
       </section>
-      <section className="rounded-2xl border border-slate-200 bg-white p-5"><h3 className="flex items-center gap-2 font-black"><MessageCircle className="h-5 w-5 text-teal-700"/> اختبار واتساب</h3><p className="mt-2 text-sm leading-7 text-slate-600">استخدم رقم اختبار تملكه. الإرسال فعلي ويستهلك رسالة من حساب الإرسال؛ لا ينشئ منشأة.</p>
-        <label className="mt-4 block text-sm font-bold">رقم الاختبار<input className={'mt-2 '+field} type="tel" dir="ltr" maxLength={32} placeholder="01012345678" value={phone} disabled={busy} onChange={e=>{setPhone(e.target.value);setChallenge(null);setCode('');setSuccess('');setError('');}}/></label>
+      <section className="rounded-2xl border border-border bg-card p-5"><h3 className="flex items-center gap-2 font-black"><MessageCircle className="h-5 w-5 text-primary"/> اختبار واتساب</h3><p className="mt-2 text-sm leading-7 text-muted-foreground">استخدم رقم اختبار تملكه. الإرسال فعلي ويستهلك رسالة من حساب الإرسال؛ لا ينشئ منشأة.</p>
+        <label className="mt-4 block text-sm font-bold">رقم الاختبار<input className={'mt-2 '+field} type="tel" inputMode="tel" autoComplete="tel" dir="ltr" maxLength={32} placeholder="01012345678" value={phone} disabled={busy} onChange={e=>{setPhone(e.target.value);setChallenge(null);setCode('');setSuccess('');setError('');}}/></label>
         <button type="button" className={'mt-3 '+button} disabled={!status?.configured||busy||!phone.trim()||cooldown>0} onClick={()=>void act('send')}>{busy&&<Loader2 className="h-4 w-4 animate-spin"/>}{cooldown?'إعادة الإرسال بعد '+cooldown+' ث':'إرسال رمز تجريبي'}</button>
         {valid&&<><label className="mt-4 block text-sm font-bold">رمز التحقق<input className={'mt-2 text-center font-mono tracking-widest '+field} dir="ltr" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} disabled={busy} onChange={e=>setCode(e.target.value.replace(/\D/g,'').slice(0,6))}/></label><button type="button" className={'mt-3 '+button} disabled={busy||code.length!==6} onClick={()=>void act('verify')}>تحقق من الرمز</button></>}
-        {challenge&&!valid&&<p className="mt-3 text-xs text-amber-800">انتهت صلاحية الرمز. اطلب رمزًا جديدًا.</p>}
-        {success&&<p role="status" className="mt-3 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{success}</p>}
-        {error&&<p role="alert" className="mt-3 rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+        {challenge&&!valid&&<p className="mt-3 text-xs text-warning">انتهت صلاحية الرمز. اطلب رمزًا جديدًا.</p>}
+        {success&&<p role="status" className="mt-3 rounded-xl bg-success-soft p-3 text-sm text-success">{success}</p>}
+        {error&&<p role="alert" className="mt-3 rounded-xl bg-destructive-soft p-3 text-sm text-destructive">{error}</p>}
       </section>
     </div>
-    <section className="rounded-2xl border border-slate-200 bg-white p-5"><h3 className="font-black">ربط رقم الإرسال</h3><ol className="mt-3 list-decimal space-y-2 pe-4 text-sm leading-7 text-slate-700"><li>افتح DRVO AutoResponse واختار حساب DRVO المخصص للتحقق واربط رقم واتساب عبر QR.</li><li>جهز مفتاح الربط الخاص بالمنصة، وليس مفتاح أي منشأة عميلة. خزّنه في إعدادات السيرفر مع مفتاح توقيع مستقل.</li><li>نفّذ اختبار الإرسال والتحقق من حساب مشغل المنصة. تظل حماية الطلبات شرطًا مستقلًا للتسجيل العام.</li></ol><p className="mt-4 text-xs leading-6 text-slate-600">لا يمكن تغيير المفاتيح أو تفعيل الإلزام من الصفحة الحالية. لا تعرض اللوحة أي قيمة سرية.</p><a href="https://app.drvotech.com/dashboard/integrations" target="_blank" rel="noreferrer" className="mt-3 inline-block text-sm font-bold text-teal-700 underline">فتح تكاملات DRVO AutoResponse</a></section>
+    <section className="rounded-2xl border border-border bg-card p-5"><h3 className="font-black">ربط رقم الإرسال</h3><ol className="mt-3 list-decimal space-y-2 pe-4 text-sm leading-7 text-foreground"><li>افتح DRVO AutoResponse واختار حساب DRVO المخصص للتحقق واربط رقم واتساب عبر QR.</li><li>جهز مفتاح الربط الخاص بالمنصة، وليس مفتاح أي منشأة عميلة. خزّنه في إعدادات السيرفر مع مفتاح توقيع مستقل.</li><li>نفّذ اختبار الإرسال والتحقق من حساب مشغل المنصة. تظل حماية الطلبات شرطًا مستقلًا للتسجيل العام.</li></ol><p className="mt-4 text-xs leading-6 text-muted-foreground">لا يمكن تغيير المفاتيح أو تفعيل الإلزام من الصفحة الحالية. لا تعرض اللوحة أي قيمة سرية.</p><a href="https://app.drvotech.com/dashboard/integrations" target="_blank" rel="noreferrer" className="mt-3 inline-block text-sm font-bold text-primary underline">فتح تكاملات DRVO AutoResponse</a></section>
   </section>;
 }

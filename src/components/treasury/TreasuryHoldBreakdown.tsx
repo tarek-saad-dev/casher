@@ -1,17 +1,15 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { Loader2, Wallet, Users, PiggyBank } from 'lucide-react';
+import { useEffect, useId, useState } from 'react';
+import { Banknote, Loader2, Users } from 'lucide-react';
 
-interface HoldBreakdown {
-  treasuryTotal: number;
+type LedgerAmounts = {
   employeeEntitlements: number;
   employeeAdvancesReceivable: number;
-  netProfit: number;
-}
+};
+type LedgerResult = { key: string; amounts: LedgerAmounts | null };
 
-const fmt = (n: number) =>
-  new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
+const money = new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export interface TreasuryHoldBreakdownFilters {
   newDay: string | null;
@@ -21,16 +19,27 @@ export interface TreasuryHoldBreakdownFilters {
   userId: number | null;
 }
 
+function parseLedgerAmounts(payload: unknown): LedgerAmounts | null {
+  if (typeof payload !== 'object' || payload === null) return null;
+  const { employeeEntitlements, employeeAdvancesReceivable } = payload as Partial<LedgerAmounts>;
+  if (typeof employeeEntitlements !== 'number' || !Number.isFinite(employeeEntitlements)
+    || typeof employeeAdvancesReceivable !== 'number' || !Number.isFinite(employeeAdvancesReceivable)) return null;
+  return { employeeEntitlements, employeeAdvancesReceivable };
+}
+
 export default function TreasuryHoldBreakdown({
   filters,
   reloadSignal = 0,
+  expectedBranchId,
+  onBranchMismatch,
 }: {
   filters: TreasuryHoldBreakdownFilters;
   reloadSignal?: number;
+  expectedBranchId?: number;
+  onBranchMismatch?: () => void;
 }) {
-  const [data, setData] = useState<HoldBreakdown | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const headingId = useId();
+  const [result, setResult] = useState<LedgerResult | null>(null);
 
   const params = new URLSearchParams();
   if (filters.newDay !== null) params.append('newDay', filters.newDay);
@@ -38,113 +47,81 @@ export default function TreasuryHoldBreakdown({
   if (filters.dateTo) params.append('dateTo', filters.dateTo);
   if (filters.shiftMoveId !== null) params.append('shiftMoveId', String(filters.shiftMoveId));
   if (filters.userId !== null) params.append('userId', String(filters.userId));
-  const queryStr = params.toString();
+  if (expectedBranchId != null) params.set('expectedBranchId', String(expectedBranchId));
+  const query = params.toString();
+  const key = `${reloadSignal}:${query}`;
+  const current = result?.key === key ? result : null;
+  // This mirrors the existing ledger grouping by EntryDate, not receipt-date,
+  // business-day attribution, shift or cashier.
+  const start = filters.dateFrom ?? filters.newDay ?? filters.dateTo;
+  const end = filters.dateTo ?? filters.newDay ?? filters.dateFrom;
 
   useEffect(() => {
-    let active = true;
-    setLoading(true);
-    (async () => {
+    const request = new AbortController();
+    async function load() {
       try {
-        const res = await fetch(`/api/treasury/hold-breakdown?${queryStr}`);
-        const json = await res.json();
-        if (!res.ok) throw new Error(json.error || 'فشل تحميل توزيع رصيد الخزنة');
-        if (active) {
-          setData(json);
-          setError('');
-        }
-      } catch (e) {
-        if (active) setError(e instanceof Error ? e.message : 'حدث خطأ غير متوقع');
-      } finally {
-        if (active) setLoading(false);
+        const response = await fetch(`/api/treasury/hold-breakdown?${query}`, {
+          signal: request.signal, cache: 'no-store',
+        });
+        if (!request.signal.aborted && response.status === 409) onBranchMismatch?.();
+        const amounts = response.ok ? parseLedgerAmounts(await response.json()) : null;
+        if (!request.signal.aborted) setResult({ key, amounts });
+      } catch {
+        if (!request.signal.aborted) setResult({ key, amounts: null });
       }
-    })();
-    return () => {
-      active = false;
-    };
-  }, [queryStr, reloadSignal]);
+    }
+    void load();
+    return () => request.abort();
+  }, [key, query, onBranchMismatch]);
 
   return (
-    <div className="rounded-xl sm:rounded-2xl border border-border bg-card p-3 sm:p-5">
-      <div className="flex items-center justify-between gap-2 mb-3 sm:mb-4">
-        <div>
-          <h2 className="text-sm sm:text-base font-bold text-foreground">توزيع رصيد الخزنة</h2>
-          <p className="text-[10px] sm:text-xs text-muted-foreground mt-0.5">
-            صافي الخزنة للفترة المحددة وكم منه محتجز لاستحقاقات الموظفين وكم صافي ربح فعلي
+    <section dir="rtl" aria-labelledby={headingId} aria-busy={!current}
+      className="rounded-xl sm:rounded-2xl border border-border bg-card p-3 sm:p-5">
+      <div className="mb-3 sm:mb-4 flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h2 id={headingId} className="text-sm sm:text-base font-bold text-foreground">دفتر مستحقات الموظفين</h2>
+          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            {start && end ? (
+              <>قيود الفرع حسب تاريخ القيد: <bdi dir="ltr">{start}</bdi>
+                {start !== end && <> لحد <bdi dir="ltr">{end}</bdi></>}.</>
+            ) : 'كل تواريخ قيود الفرع.'}
+            {' '}الأرقام من دفتر الموظفين، مش مبلغ محجوز في الخزنة.
+          </p>
+          {start && end && (
+            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+              أرصدة القيود خلال الفترة دي ما بتبينش إجمالي المستحقات المتراكمة.
+            </p>
+          )}
+          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            الوردية والكاشير بيحددوا حركات الخزنة فقط، مش قيود دفتر الموظفين.
           </p>
         </div>
-        {loading && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground shrink-0" />}
+        {!current && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin text-muted-foreground shrink-0" />}
       </div>
-
-      {error ? (
-        <p className="text-destructive text-sm">{error}</p>
+      {current && !current.amounts ? (
+        <p role="alert" className="text-sm text-destructive">تعذر تحميل أرصدة دفتر الموظفين.</p>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="rounded-xl border border-border bg-muted p-3 sm:p-4">
-            <div className="flex items-center gap-2 mb-1.5">
-              <span className="p-1.5 rounded-lg bg-info-soft">
-                <Wallet className="w-4 h-4 text-info" />
-              </span>
-              <span className="text-xs sm:text-sm text-muted-foreground">صافي الخزنة (الفترة)</span>
-            </div>
-            <p className="text-lg sm:text-2xl font-bold text-info tabular-nums">
-              {data ? fmt(data.treasuryTotal) : '—'}
-              <span className="text-xs font-normal mr-1">ج.م</span>
-            </p>
+        <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="min-w-0 rounded-xl border border-warning/25 bg-warning-soft p-3 sm:p-4">
+            <dt className="mb-1.5 flex items-center gap-2 text-xs sm:text-sm text-muted-foreground">
+              <Users aria-hidden="true" className="h-4 w-4 shrink-0 text-warning" /> أرصدة دائنة للموظفين
+            </dt>
+            <dd className="text-lg sm:text-2xl font-bold text-warning tabular-nums">
+              <bdi dir="ltr">{current?.amounts ? money.format(current.amounts.employeeEntitlements) : '—'}</bdi>
+              <span className="ms-1 text-xs font-normal">ج.م</span>
+            </dd>
           </div>
-
-          <div className="rounded-xl border border-warning/25 bg-warning-soft p-3 sm:p-4">
-            <div className="flex items-center gap-2 mb-1.5">
-              <span className="p-1.5 rounded-lg bg-warning-soft">
-                <Users className="w-4 h-4 text-warning" />
-              </span>
-              <span className="text-xs sm:text-sm text-muted-foreground">محتجز لاستحقاقات الموظفين</span>
-            </div>
-            <p className="text-lg sm:text-2xl font-bold text-warning tabular-nums">
-              {data ? fmt(data.employeeEntitlements) : '—'}
-              <span className="text-xs font-normal mr-1">ج.م</span>
-            </p>
-            {data && data.employeeAdvancesReceivable > 0 && (
-              <p className="text-[10px] sm:text-xs text-muted-foreground mt-1">
-                سلف مستحقة على الموظفين: {fmt(data.employeeAdvancesReceivable)} ج.م
-              </p>
-            )}
+          <div className="min-w-0 rounded-xl border border-border bg-muted p-3 sm:p-4">
+            <dt className="mb-1.5 flex items-center gap-2 text-xs sm:text-sm text-muted-foreground">
+              <Banknote aria-hidden="true" className="h-4 w-4 shrink-0 text-info" /> أرصدة مدينة على الموظفين
+            </dt>
+            <dd className="text-lg sm:text-2xl font-bold text-info tabular-nums">
+              <bdi dir="ltr">{current?.amounts ? money.format(current.amounts.employeeAdvancesReceivable) : '—'}</bdi>
+              <span className="ms-1 text-xs font-normal">ج.م</span>
+            </dd>
           </div>
-
-          <div
-            className={`rounded-xl border p-3 sm:p-4 ${
-              data && data.netProfit < 0
-                ? 'border-destructive/25 bg-destructive-soft'
-                : 'border-success/25 bg-success-soft'
-            }`}
-          >
-            <div className="flex items-center gap-2 mb-1.5">
-              <span
-                className={`p-1.5 rounded-lg ${
-                  data && data.netProfit < 0 ? 'bg-destructive-soft' : 'bg-success-soft'
-                }`}
-              >
-                <PiggyBank
-                  className={`w-4 h-4 ${
-                    data && data.netProfit < 0 ? 'text-destructive' : 'text-success'
-                  }`}
-                />
-              </span>
-              <span className="text-xs sm:text-sm text-muted-foreground">صافي الربح الفعلي</span>
-            </div>
-            <p
-              className={`text-lg sm:text-2xl font-bold tabular-nums ${
-                data && data.netProfit < 0 ? 'text-destructive' : 'text-success'
-              }`}
-            >
-              {data ? fmt(data.netProfit) : '—'}
-              <span className="text-xs font-normal mr-1">ج.م</span>
-            </p>
-            <p className="text-[10px] sm:text-xs text-muted-foreground mt-1">
-              = إجمالي الخزنة − استحقاقات الموظفين
-            </p>
-          </div>
-        </div>
+        </dl>
       )}
-    </div>
+    </section>
   );
 }

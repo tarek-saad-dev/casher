@@ -5,11 +5,13 @@ import { Check, ChevronLeft, ChevronRight, Users, UserRound } from 'lucide-react
 import { cn } from '@/lib/utils';
 import { deriveAttendanceDisplay, type TeamAttendanceMember } from '@/lib/teamAttendance';
 import NonBarberEmployeeModal from '@/components/pos/NonBarberEmployeeModal';
+import { Skeleton } from '@/components/ui/skeleton';
 import type { Barber } from '@/lib/types';
 import { resolvePosBarberImageUrl } from '@/lib/barberImages';
 
 interface BarberCarouselProps {
   barbers: Barber[];
+  loading?: boolean;
   otherEmployees?: Barber[];
   otherEmployeesLoading?: boolean;
   selected: Barber | null;
@@ -58,7 +60,7 @@ function BarberAvatar({
       )}
     >
       {showPhoto ? (
-        <img
+        <img decoding="async"
           src={imageSrc!}
           alt={barber.EmpName}
           className="h-full w-full object-cover"
@@ -81,6 +83,7 @@ function BarberAvatar({
 
 export default function BarberCarousel({
   barbers,
+  loading = false,
   otherEmployees = [],
   otherEmployeesLoading = false,
   selected,
@@ -110,9 +113,13 @@ export default function BarberCarousel({
         <div className="flex items-center gap-2">
           <Users className="w-5 h-5 text-primary" />
           <h3 className="text-lg font-bold text-foreground">اختر الحلاق</h3>
-          <span className="text-xs text-muted-foreground bg-surface-muted px-2 py-0.5 rounded-full">
-            {barbers.length}
-          </span>
+          {loading && barbers.length === 0 ? (
+            <Skeleton className="h-5 w-8 rounded-full" />
+          ) : (
+            <span className="text-xs text-muted-foreground bg-surface-muted px-2 py-0.5 rounded-full">
+              {barbers.length}
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -156,9 +163,18 @@ export default function BarberCarousel({
       {/* Horizontal Scrollable Barbers */}
       <div
         ref={scrollRef}
-        className="scrollbar-none md:scrollbar-luxury flex gap-2 overflow-x-auto pb-2 md:gap-3 md:pb-3"
+        className="scroll-fade-x scrollbar-none md:scrollbar-luxury flex gap-2 overflow-x-auto pb-2 pe-4 md:gap-3 md:pb-3"
         dir="rtl"
       >
+        {loading && barbers.length === 0
+          ? [1, 2, 3, 4, 5].map((i) => (
+              <div key={i} aria-hidden className="flex min-w-[80px] shrink-0 flex-col items-center gap-2 rounded-xl border border-border p-2 md:min-w-[104px] md:p-2.5">
+                <Skeleton className="h-14 w-14 rounded-full" />
+                <Skeleton className="h-3.5 w-16" />
+                <Skeleton className="h-3 w-10" />
+              </div>
+            ))
+          : null}
         {barbers.map((barber, idx) => {
           const isSelected = selected?.EmpID === barber.EmpID;
           const colorClass = BARBER_COLORS[idx % BARBER_COLORS.length];

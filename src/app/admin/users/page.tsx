@@ -7,6 +7,7 @@ import {
   ChevronUp, ChevronDown, AlertTriangle
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { AdminTableSkeleton } from '@/components/shared/AdminPageSkeleton';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
@@ -305,9 +306,9 @@ export default function UsersPage() {
       </div>
 
       {/* Users Table */}
-      {loading ? (
-        <div className="flex justify-center py-16">
-          <Loader2 className="w-7 h-7 animate-spin text-muted-foreground" />
+      {loading && users.length === 0 ? (
+        <div className="overflow-hidden rounded-xl border border-border">
+          <AdminTableSkeleton rows={7} label="جاري تحميل المستخدمين…" />
         </div>
       ) : filteredUsers.length === 0 ? (
         <div className="flex flex-col items-center py-16 gap-3 text-center">
@@ -412,7 +413,7 @@ export default function UsersPage() {
                           <button
                             title="تغيير كلمة المرور"
                             onClick={() => openResetPwd(u)}
-                            className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-warning hover:bg-warning-soft transition-all"
+                            className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-warning hover:bg-warning/20 transition-all"
                           >
                             <Key className="w-3.5 h-3.5" />
                           </button>
@@ -421,7 +422,7 @@ export default function UsersPage() {
                           <button
                             title="حذف"
                             onClick={() => setDeleteTarget(u)}
-                            className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive-soft transition-all"
+                            className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/20 transition-all"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>

@@ -108,13 +108,13 @@ export function TeachCutAiPanel() {
   }, [preview]);
 
   return (
-    <div dir="rtl" className="rounded-lg border border-neutral-200 bg-white p-6 shadow-sm">
-      <h2 className="mb-2 text-xl font-semibold text-neutral-900">علّم CUT AI</h2>
-      <p className="mb-4 text-sm text-neutral-600">
+    <div dir="rtl" className="rounded-lg border border-border bg-card p-6 shadow-sm">
+      <h2 className="mb-2 text-xl font-semibold text-foreground">علّم CUT AI</h2>
+      <p className="mb-4 text-sm text-muted-foreground">
         اكتب معلومة، تصحيح، قاعدة أو مثال بلغة طبيعية — النظام يحلّل ويعرض المعاينة قبل الاعتماد.
       </p>
       <textarea
-        className="mb-3 min-h-[120px] w-full rounded-md border border-neutral-300 p-3 text-base"
+        className="mb-3 min-h-[120px] w-full rounded-md border border-border p-3 text-base"
         placeholder="مثال: كامب بيفتح الساعة 12 مش 11"
         value={rawInput}
         onChange={(e) => setRawInput(e.target.value)}
@@ -123,7 +123,7 @@ export function TeachCutAiPanel() {
       <div className="flex justify-end gap-2">
         <button
           type="button"
-          className="rounded-md bg-neutral-900 px-4 py-2 text-white disabled:opacity-50"
+          className="rounded-md bg-card px-4 py-2 text-foreground disabled:opacity-50"
           onClick={analyze}
           disabled={loading || !rawInput.trim()}
         >
@@ -131,22 +131,22 @@ export function TeachCutAiPanel() {
         </button>
       </div>
 
-      {message && <p className="mt-4 text-sm text-neutral-700">{message}</p>}
+      {message && <p className="mt-4 text-sm text-foreground">{message}</p>}
 
       {preview?.interpretation && (
-        <div className="mt-6 space-y-4 rounded-md bg-neutral-50 p-4">
+        <div className="mt-6 space-y-4 rounded-md bg-muted p-4">
           <p className="font-medium">فهمت إنك تريد:</p>
-          <p className="text-neutral-800">{preview.interpretation.intentSummary}</p>
+          <p className="text-foreground">{preview.interpretation.intentSummary}</p>
           {preview.interpretation.ambiguities?.length ? (
-            <p className="text-amber-800">المعلومة محتاجة تحديد أكتر قبل اعتمادها.</p>
+            <p className="text-warning">المعلومة محتاجة تحديد أكتر قبل اعتمادها.</p>
           ) : null}
           {(preview.previewCards ?? []).map((card) => (
-            <div key={card.artifactIndex} className="rounded border border-neutral-200 bg-white p-3">
+            <div key={card.artifactIndex} className="rounded border border-border bg-card p-3">
               <div className="font-semibold">{card.titleAr}</div>
-              <div className="text-sm text-neutral-700">{card.summaryAr}</div>
-              <div className="mt-1 text-sm text-neutral-600">{card.impactAr}</div>
+              <div className="text-sm text-foreground">{card.summaryAr}</div>
+              <div className="mt-1 text-sm text-muted-foreground">{card.impactAr}</div>
               {card.blockedReasonAr && (
-                <div className="mt-2 text-sm text-red-700">لا يمكن اعتماد التوجيه: {card.blockedReasonAr}</div>
+                <div className="mt-2 text-sm text-destructive">لا يمكن اعتماد التوجيه: {card.blockedReasonAr}</div>
               )}
             </div>
           ))}
@@ -161,7 +161,7 @@ export function TeachCutAiPanel() {
             </button>
             <button
               type="button"
-              className="rounded bg-emerald-700 px-4 py-2 text-white disabled:opacity-50"
+              className="rounded bg-success px-4 py-2 text-success-foreground disabled:opacity-50"
               onClick={approveAll}
               disabled={loading || preview.blocked || !preview.artifacts?.some((a) => a.status === 'NEEDS_REVIEW')}
             >
@@ -169,7 +169,7 @@ export function TeachCutAiPanel() {
             </button>
           </div>
           {submissionId != null && (
-            <p className="text-xs text-neutral-400">معرّف الجلسة: {submissionId}</p>
+            <p className="text-xs text-muted-foreground">معرّف الجلسة: {submissionId}</p>
           )}
         </div>
       )}

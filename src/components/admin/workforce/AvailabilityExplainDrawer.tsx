@@ -205,16 +205,16 @@ export function AvailabilityExplainDrawer({
         onClick={onClose}
       />
       <aside
-        className="absolute inset-y-0 left-0 flex w-full max-w-lg flex-col border-r border-zinc-800 bg-zinc-950 shadow-xl"
+        className="absolute inset-y-0 left-0 flex w-full max-w-lg flex-col border-r border-border bg-background shadow-xl"
         dir="rtl"
       >
-        <div className="flex gap-1 border-b border-zinc-800 px-3 pt-2" role="tablist">
+        <div className="flex gap-1 border-b border-border px-3 pt-2" role="tablist">
           <button
             type="button"
             role="tab"
             aria-selected={tab === 'layers'}
-            className={`px-3 py-1.5 text-xs rounded-t ${
-              tab === 'layers' ? 'bg-zinc-800 text-white' : 'text-zinc-500'
+            className={`min-h-11 px-3 py-1.5 text-xs rounded-t ${
+              tab === 'layers' ? 'bg-muted text-foreground' : 'text-muted-foreground'
             }`}
             onClick={() => setTab('layers')}
           >
@@ -224,8 +224,8 @@ export function AvailabilityExplainDrawer({
             type="button"
             role="tab"
             aria-selected={tab === 'history'}
-            className={`px-3 py-1.5 text-xs rounded-t ${
-              tab === 'history' ? 'bg-zinc-800 text-white' : 'text-zinc-500'
+            className={`min-h-11 px-3 py-1.5 text-xs rounded-t ${
+              tab === 'history' ? 'bg-muted text-foreground' : 'text-muted-foreground'
             }`}
             onClick={() => setTab('history')}
           >
@@ -253,10 +253,10 @@ export function AvailabilityExplainDrawer({
         )}
 
         {tab === 'layers' && layers.length === 0 && (
-          <div className="p-4 text-sm text-zinc-400">
+          <div className="p-4 text-sm text-muted-foreground">
             لا تتوفر بيانات الطبقات — أعد تحميل الصفحة.
             {employee.explanation.reasonCode && (
-              <p className="mt-2 text-xs font-mono text-zinc-600">
+              <p className="mt-2 text-xs font-mono text-muted-foreground">
                 {reasonCodeLabelAr(employee.explanation.reasonCode) ??
                   employee.explanation.reasonCode}
               </p>
@@ -266,21 +266,21 @@ export function AvailabilityExplainDrawer({
 
         {tab === 'history' && (
           <div className="flex-1 overflow-y-auto p-4 space-y-3">
-            <h3 className="text-sm font-medium text-zinc-200">التعديلات الحالية</h3>
+            <h3 className="text-sm font-medium text-foreground">التعديلات الحالية</h3>
             <DailyAdjustmentHistory
               adjustments={employee.dailyAdjustments}
               cancellingId={cancellingId}
               onRequestCancel={(id) => setPendingCancelId(id)}
               emptyLabel="لا توجد تعديلات يومية نشطة."
             />
-            <h3 className="text-sm font-medium text-zinc-200 pt-2">السجل الكامل</h3>
+            <h3 className="text-sm font-medium text-foreground pt-2">السجل الكامل</h3>
             {historyLoading && (
-              <p className="text-xs text-zinc-500" aria-busy="true">
+              <p className="text-xs text-muted-foreground" aria-busy="true">
                 جاري تحميل السجل…
               </p>
             )}
             {historyError && (
-              <p className="text-xs text-rose-300" role="alert">
+              <p className="text-xs text-destructive" role="alert">
                 {historyError}
               </p>
             )}

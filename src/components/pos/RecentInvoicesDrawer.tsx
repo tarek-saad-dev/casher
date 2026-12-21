@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { RefreshCw, X } from 'lucide-react';
 import RecentInvoicesPanel from '@/components/pos/recent-invoices/RecentInvoicesPanel';
 import { cn } from '@/lib/utils';
+import { snapshotScrollPositions, restoreScrollPositions } from '@/components/layout/scrollPreservation';
 
 interface RecentInvoicesDrawerProps {
   open: boolean;
@@ -25,7 +26,7 @@ export default function RecentInvoicesDrawer({
 
   const handleEscape = useCallback(
     (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape' || document.querySelector('[data-invoice-transfer-dialog]')) return;
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName?.toLowerCase();
       if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
@@ -36,10 +37,21 @@ export default function RecentInvoicesDrawer({
 
   useEffect(() => {
     if (!open) return;
+    // Body scroll-lock can reset inner scrollers (shell <main>, POS
+    // columns) to the top; snapshot before locking and restore after
+    // open and again after close so background scroll never jumps.
+    const snapshot = snapshotScrollPositions();
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+    const raf = requestAnimationFrame(() => restoreScrollPositions(snapshot));
     window.addEventListener('keydown', handleEscape);
     return () => {
-      document.body.style.overflow = '';
+      cancelAnimationFrame(raf);
+      document.body.style.overflow = prevOverflow;
+      restoreScrollPositions(snapshot);
+      requestAnimationFrame(() => restoreScrollPositions(snapshot));
+      opener?.focus({ preventScroll: true });
       window.removeEventListener('keydown', handleEscape);
     };
   }, [open, handleEscape]);
@@ -58,7 +70,7 @@ export default function RecentInvoicesDrawer({
       <button
         type="button"
         aria-label="إغلاق"
-        className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+        className="absolute inset-0 bg-black/60 backdrop-blur-sm motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-200"
         onClick={onClose}
       />
       <aside
@@ -68,7 +80,7 @@ export default function RecentInvoicesDrawer({
         className={cn(
           'absolute top-0 bottom-0 right-0 flex flex-col',
           'w-full border-l border-border bg-surface shadow-2xl',
-          'md:w-[min(100%,500px)] md:min-w-[440px]',
+          'md:w-[min(100%,500px)] md:min-w-[440px] motion-safe:animate-in motion-safe:slide-in-from-right motion-safe:duration-250',
         )}
       >
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-3">

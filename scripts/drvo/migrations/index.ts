@@ -26,17 +26,18 @@ import { posSaleIdempotencyMigration } from './024-pos-sale-idempotency';
 import { cutClubMemberWalletMigration } from './026-cut-club-member-wallet';
 import { customerEducationOccupationProfileMigration } from './025-customer-education-occupation-profile';
 import { cutOfferOperationsMigration } from './029-cut-offer-operations';
+import { agentToolStorageMigration } from './030-agent-tool-storage';
 import { cutEducationCatalogMigration } from './028-cut-education-catalog';
 import { cutOfferCampaignMigration } from './027-cut-offer-campaign';
-import { referralCreditRestorationMigration } from './038-referral-credit-restoration';
-import { referralProgramCreditMigration } from './037-referral-program-credit';
-import { referralProgramVoucherMigration } from './036-referral-program-vouchers';
-import { referralProgramAllocationMigration } from './035-referral-program-allocation';
-import { referralProgramLifecycleMigration } from './034-referral-program-lifecycle';
-import { referralProgramDraftsMigration } from './033-referral-program-drafts';
-import { partnersOverridesMigration } from './030-partners-overrides';
-import { cutClubMemberModerationMigration } from './032-cut-club-member-moderation';
-import { posSaleInvoiceHistoryMigration } from './031-pos-sale-invoice-history';
+import { referralCreditRestorationMigration } from './048-referral-credit-restoration';
+import { referralProgramCreditMigration } from './047-referral-program-credit';
+import { referralProgramVoucherMigration } from './046-referral-program-vouchers';
+import { referralProgramAllocationMigration } from './045-referral-program-allocation';
+import { referralProgramLifecycleMigration } from './044-referral-program-lifecycle';
+import { referralProgramDraftsMigration } from './043-referral-program-drafts';
+import { partnersOverridesMigration } from './040-partners-overrides';
+import { cutClubMemberModerationMigration } from './042-cut-club-member-moderation';
+import { posSaleInvoiceHistoryMigration } from './041-pos-sale-invoice-history';
 import { drvoModuleRequiredMigrationsFromManifest } from '../../../src/platform/drvo/moduleManifest';
 
 /** Ordered DRVO migration manifest — single source of truth for migration order. */
@@ -70,6 +71,7 @@ export const DRVO_MIGRATIONS: DrvoMigrationDefinition[] = [
   cutOfferCampaignMigration,
   cutEducationCatalogMigration,
   cutOfferOperationsMigration,
+  agentToolStorageMigration,
   partnersOverridesMigration,
   posSaleInvoiceHistoryMigration,
   cutClubMemberModerationMigration,
@@ -114,12 +116,16 @@ export function assertDrvoMigrationManifestValid(): void {
       }
     }
   }
-  // Both formerly reserved identities are present in the unified registry.
+  // Production applied 030 as agent-tool-storage, so the unified referral set moved to 040-048.
+  // 031-039 stay reserved: 031 for the held agent tool actor migration, 039 for booking marketing
+  // attribution (#606), and 032-038 retired with the old referral numbering. Any other gap fails.
+  const reservedMigrationIds = new Set([31, 32, 33, 34, 35, 36, 37, 38, 39]);
   let expected = 1;
   for (let i = 0; i < DRVO_MIGRATIONS.length; i++) {
     const actual = DRVO_MIGRATIONS[i]!.migrationId;
+    while (expected < actual && reservedMigrationIds.has(expected)) expected++;
     if (actual !== expected) {
-      throw new Error(`DRVO migration ids must be contiguous (gap at index ${i})`);
+      throw new Error(`DRVO migration ids must be contiguous except reserved IDs 31-39 (gap at index ${i})`);
     }
     expected++;
   }

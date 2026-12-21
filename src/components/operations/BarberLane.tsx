@@ -279,7 +279,7 @@ export function BarberLane({
                   onClick={() => onEmptyCellClick?.(hour, barber)}
                   className="group flex h-full w-full cursor-pointer items-center justify-center transition-colors hover:bg-foreground/[0.03]"
                 >
-                  <span className="rounded-md border border-dashed border-primary/25 bg-primary/5 px-2 py-1 text-[11px] text-primary/70 opacity-0 transition-opacity group-hover:opacity-100">
+                  <span className="rounded-md border border-dashed border-primary/25 bg-primary/5 px-2 py-1 text-[11px] text-primary/70 opacity-60 transition-opacity md:opacity-0 md:group-hover:opacity-100">
                     + حجز
                   </span>
                 </button>

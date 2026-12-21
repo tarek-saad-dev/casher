@@ -177,7 +177,7 @@ export default function ManagerClosingPage() {
   }, [data]);
 
   return (
-    <div className="min-h-screen bg-background p-4 md:p-6" dir="rtl">
+    <div className="min-h-full bg-background p-4 md:p-6" dir="rtl">
       <div className="mx-auto max-w-6xl space-y-5">
         <div className="flex flex-col gap-4 rounded-2xl border border-border bg-surface/60 p-5 md:flex-row md:items-center md:justify-between">
           <div>
@@ -225,7 +225,7 @@ export default function ManagerClosingPage() {
                   <div
                     key={step.no}
                     className={`rounded-xl border p-4 ${step.complete
-                      ? 'border-emerald-500/30 bg-emerald-500/5'
+                      ? 'border-success/30 bg-success-soft'
                       : 'border-border bg-surface/50'}`}
                   >
                     <div className="flex items-center justify-between">
@@ -233,7 +233,7 @@ export default function ManagerClosingPage() {
                         {step.no}
                       </div>
                       {step.complete ? (
-                        <CheckCircle2 className="h-5 w-5 text-emerald-500" />
+                        <CheckCircle2 className="h-5 w-5 text-success" />
                       ) : (
                         <Circle className="h-5 w-5 text-muted-foreground/50" />
                       )}
@@ -242,14 +242,14 @@ export default function ManagerClosingPage() {
                       <Icon className="h-4 w-4 text-primary" />
                       <h2 className="font-semibold">{step.title}</h2>
                     </div>
-                    <p className="mt-1 text-xs leading-5 text-muted-foreground">{step.subtitle}</p>
+                    <p className="mt-1 hidden text-xs leading-5 text-muted-foreground sm:block">{step.subtitle}</p>
                   </div>
                 );
               })}
             </div>
 
             {data.complete && (
-              <div className="flex items-center gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-emerald-400">
+              <div className="flex items-center gap-3 rounded-2xl border border-success/30 bg-success-soft p-4 text-success">
                 <CheckCircle2 className="h-6 w-6" />
                 <div>
                   <div className="font-bold">اليوم مقفول بالكامل</div>
@@ -276,9 +276,9 @@ export default function ManagerClosingPage() {
                         <div className="font-bold">{branchLabel(branch.branchCode, branch.branchName)}</div>
                       </div>
                       {branch.treasury.closed ? (
-                        <span className="rounded-full bg-emerald-500/10 px-2 py-1 text-xs text-emerald-400">مقفول ✓</span>
+                        <span className="rounded-full bg-success-soft px-2 py-1 text-xs text-success">مقفول ✓</span>
                       ) : (
-                        <span className="rounded-full bg-amber-500/10 px-2 py-1 text-xs text-amber-400">لسه</span>
+                        <span className="rounded-full bg-warning-soft px-2 py-1 text-xs text-warning">لسه</span>
                       )}
                     </div>
                     <Button
@@ -309,9 +309,9 @@ export default function ManagerClosingPage() {
                     <div className="flex items-center justify-between">
                       <div className="font-bold">{branchLabel(branch.branchCode, branch.branchName)}</div>
                       {branch.paymentReview.completed ? (
-                        <span className="rounded-full bg-emerald-500/10 px-2 py-1 text-xs text-emerald-400">تمت المراجعة ✓</span>
+                        <span className="rounded-full bg-success-soft px-2 py-1 text-xs text-success">تمت المراجعة ✓</span>
                       ) : (
-                        <span className="rounded-full bg-zinc-500/10 px-2 py-1 text-xs text-muted-foreground">غير مُراجع</span>
+                        <span className="rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground">غير مُراجع</span>
                       )}
                     </div>
                     <div className="mt-4 grid grid-cols-2 gap-2">
@@ -351,11 +351,16 @@ export default function ManagerClosingPage() {
                   </p>
                   {!data.steps.attendance.complete && (
                     <div className="mt-2 flex flex-wrap gap-1.5">
-                      {data.branches.flatMap((b) => b.attendance.pending).slice(0, 8).map((item, i) => (
-                        <span key={`${item.empId}-${i}`} className="rounded-full border border-amber-500/20 bg-amber-500/5 px-2 py-1 text-xs text-amber-300">
+                      {data.branches.flatMap((b) => b.attendance.pending).slice(0, 3).map((item, i) => (
+                        <span key={`${item.empId}-${i}`} className="rounded-full border border-warning/20 bg-warning-soft px-2 py-1 text-xs text-warning">
                           {item.empName || 'موظف'}
                         </span>
                       ))}
+                      {data.steps.attendance.pendingCount > 3 && (
+                        <span className="rounded-full border border-border px-2 py-1 text-xs text-muted-foreground">
+                          +{data.steps.attendance.pendingCount - 3} آخرين
+                        </span>
+                      )}
                     </div>
                   )}
                 </div>

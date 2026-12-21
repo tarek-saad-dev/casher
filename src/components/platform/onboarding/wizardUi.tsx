@@ -41,7 +41,7 @@ export function Field({
     <label className="block space-y-1 text-sm">
       <span className="text-muted-foreground">
         {label}
-        {required && <span className="text-rose-500"> *</span>}
+        {required && <span className="text-destructive"> *</span>}
       </span>
       <input
         type={type}
@@ -51,12 +51,12 @@ export function Field({
         autoFocus={autoFocus}
         placeholder={placeholder}
         aria-invalid={error ? true : undefined}
-        className={`${inputClass} ${error ? 'border-rose-500' : ''}`}
+        className={`${inputClass} ${error ? 'border-destructive' : ''}`}
         value={value}
         onChange={(e) => onChange(e.target.value)}
       />
       {error ? (
-        <span className="block text-xs text-rose-500">{error}</span>
+        <span className="block text-xs text-destructive">{error}</span>
       ) : (
         hint && <span className="block text-xs text-muted-foreground">{hint}</span>
       )}
@@ -85,10 +85,10 @@ export function SelectField({
     <label className="block space-y-1 text-sm">
       <span className="text-muted-foreground">
         {label}
-        {required && <span className="text-rose-500"> *</span>}
+        {required && <span className="text-destructive"> *</span>}
       </span>
       <select
-        className={`${inputClass} ${error ? 'border-rose-500' : ''}`}
+        className={`${inputClass} ${error ? 'border-destructive' : ''}`}
         value={value}
         onChange={(e) => onChange(e.target.value)}
       >
@@ -99,7 +99,7 @@ export function SelectField({
           </option>
         ))}
       </select>
-      {error && <span className="block text-xs text-rose-500">{error}</span>}
+      {error && <span className="block text-xs text-destructive">{error}</span>}
     </label>
   );
 }
@@ -192,7 +192,7 @@ export function SmallButton({
 }) {
   const tones = {
     default: 'border-border hover:bg-muted',
-    danger: 'border-rose-500/40 text-rose-500 hover:bg-rose-500/10',
+    danger: 'border-destructive/40 text-destructive hover:bg-destructive/20',
     primary: 'border-primary/50 text-primary hover:bg-primary/10',
   };
   return (
@@ -210,8 +210,8 @@ export function SmallButton({
 
 export function StatusBadge({ status }: { status: 'ready' | 'attention' | 'optional' }) {
   const map = {
-    ready: { label: 'جاهز', cls: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600' },
-    attention: { label: 'يحتاج مراجعة', cls: 'border-amber-500/40 bg-amber-500/10 text-amber-600' },
+    ready: { label: 'جاهز', cls: 'border-success/40 bg-success-soft text-success' },
+    attention: { label: 'يحتاج مراجعة', cls: 'border-warning/40 bg-warning-soft text-warning' },
     optional: { label: 'اختياري', cls: 'border-border bg-muted text-muted-foreground' },
   } as const;
   const m = map[status];
@@ -223,7 +223,7 @@ export function StepIssues({ issues }: { issues: OnboardingIssue[] }) {
   return (
     <ul className="space-y-1 rounded-lg border border-border bg-muted/40 p-3 text-xs">
       {issues.map((i, n) => (
-        <li key={n} className={i.severity === 'error' ? 'text-rose-500' : 'text-amber-600'}>
+        <li key={n} className={i.severity === 'error' ? 'text-destructive' : 'text-warning'}>
           {i.message}
         </li>
       ))}

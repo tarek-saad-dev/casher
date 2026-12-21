@@ -86,10 +86,10 @@ export function PrintQueueTicketModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md mx-4 overflow-hidden">
+      <div className="bg-card text-card-foreground rounded-2xl shadow-2xl w-full max-w-md mx-4 overflow-hidden">
         {/* Header */}
-        <div className="bg-gradient-to-r from-blue-600 to-purple-600 px-6 py-4">
-          <h2 className="text-xl font-bold text-white text-center">
+        <div className="bg-gradient-to-r from-info to-brand px-6 py-4">
+          <h2 className="text-xl font-bold text-brand-foreground text-center">
             تذكرة الدور
           </h2>
         </div>
@@ -196,19 +196,19 @@ export function PrintQueueTicketModal({
         {/* Error Message */}
         {printError && (
           <div className="px-6 pb-2">
-            <div className="bg-red-50 border border-red-200 rounded-lg p-3">
-              <p className="text-sm text-red-600 text-center">{printError}</p>
+            <div className="bg-destructive-soft border border-destructive/30 rounded-lg p-3">
+              <p className="text-sm text-destructive text-center">{printError}</p>
             </div>
           </div>
         )}
 
         {/* Action Buttons */}
-        <div className="p-6 border-t border-gray-200">
+        <div className="p-6 border-t border-border">
           <div className="grid grid-cols-2 gap-3">
             <button
               onClick={handlePrint}
               disabled={isPrinting}
-              className="flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white font-semibold py-3 px-4 rounded-xl transition-colors"
+              className="flex items-center justify-center gap-2 bg-primary hover:bg-primary/90 disabled:bg-primary/60 text-primary-foreground font-semibold py-3 px-4 rounded-xl transition-colors"
             >
               {isPrinting ? (
                 <>
@@ -248,7 +248,7 @@ export function PrintQueueTicketModal({
             <button
               onClick={onClose}
               disabled={isPrinting}
-              className="flex items-center justify-center gap-2 bg-gray-200 hover:bg-gray-300 disabled:bg-gray-100 text-gray-800 font-semibold py-3 px-4 rounded-xl transition-colors"
+              className="flex items-center justify-center gap-2 bg-muted hover:bg-muted/80 disabled:bg-muted/60 text-foreground font-semibold py-3 px-4 rounded-xl transition-colors"
             >
               <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -258,7 +258,7 @@ export function PrintQueueTicketModal({
           </div>
 
           {/* Print Service Status */}
-          <p className="text-xs text-gray-400 text-center mt-3">
+          <p className="text-xs text-muted-foreground text-center mt-3">
             {isPrinting
               ? 'جاري محاولة الطباعة...'
               : 'سيتم استخدام خدمة الطباعة المحلية إذا كانت متاحة'}

@@ -70,7 +70,7 @@ export default function OperatorModularInquiryQueue(){
         {s==='awaiting_pricing'?'تحتاج متابعة':'طلبات مغلقة'}
       </button>)}
     </div>
-    {error&&<div role="alert" className="flex items-center gap-2 rounded-xl border border-rose-500/30 p-3 text-sm text-rose-600">
+    {error&&<div role="alert" className="flex items-center gap-2 rounded-xl border border-destructive/30 p-3 text-sm text-destructive">
       <AlertCircle className="h-4 w-4"/>{error}
       <button type="button" onClick={()=>{setError(null);void load(status).catch((e:Error)=>setError(e.message));}} className="mr-auto underline">إعادة التحميل</button>
     </div>}

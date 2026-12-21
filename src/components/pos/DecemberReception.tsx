@@ -7,7 +7,7 @@ type Participant={ParticipantId:string;DisplayName:string;PhoneMasked:string;Ref
 export type DecemberOffer={percent:number;discountMinor:number;payableMinor:number;rules:DecemberRule[]};
 export type DecemberCheckoutControls={active:boolean;busy:boolean;canApply:boolean;stale?:boolean;error?:string;offer?:DecemberOffer;onApply:()=>void;onClear:()=>void;onConfirm?:()=>void};
 const endpoint='/api/admin/offers/december/participants';
-const primary='w-full min-h-11 rounded-lg bg-[#CF252B] px-3 py-2 font-bold text-white disabled:opacity-50';
+const primary='w-full min-h-11 rounded-lg bg-destructive px-3 py-2 font-bold text-destructive-foreground disabled:opacity-50';
 const secondary='min-h-10 rounded-lg border px-3 py-2 font-medium disabled:opacity-50';
 const money=(n:number)=>(n/100).toFixed(2)+' ج.م';
 
@@ -131,7 +131,7 @@ export default function DecemberReception({customer,items,checkout,saving,saleVe
  const [opened,setOpened]=useState(false);
  const group=groupControls?.selection??null;
  const expanded=opened||!!group||!!groupControls?.registrationCode||!!checkout?.active||!!checkout?.offer;
- return <section dir="rtl" className="rounded-xl border border-[#CF252B]/50 p-3 text-sm space-y-3">
+ return <section dir="rtl" className="rounded-xl border border-destructive/50 p-3 text-sm space-y-3">
   <button type="button" onClick={()=>setOpened(v=>!v)} disabled={!!group||!!groupControls?.registrationCode||!!checkout?.active||!!checkout?.offer} className="flex min-h-10 w-full items-center justify-between font-bold" aria-expanded={expanded}>
    <span>عرض الصحاب — ديسمبر</span><span className="text-xs text-muted-foreground">{checkout?.active||checkout?.offer?'خصم قيد المراجعة / التطبيق':group?'متابعة الشلة':opened?'طيّ التفاصيل':'فتح العرض'}</span>
   </button>

@@ -69,7 +69,7 @@ export default function ReceiptStudioLayerTree({
           onDragOver={(event) => event.preventDefault()}
           onDrop={(event) => drop(event, block.id, 'before')}
           className={`group/layer mb-1 flex min-w-0 items-center gap-1 rounded-lg border py-1.5 pl-1 pr-1.5
-            ${chosen ? 'border-sky-500/60 bg-sky-500/10' : 'border-transparent hover:border-border hover:bg-muted/60'}
+            ${chosen ? 'border-info/60 bg-info/10' : 'border-transparent hover:border-border hover:bg-muted/60'}
             ${block.enabled ? '' : 'opacity-45'}
             ${draggingId === block.id ? 'opacity-30' : ''}`}
           style={{ paddingRight: 5 + depth * 13 }}
@@ -114,7 +114,7 @@ export default function ReceiptStudioLayerTree({
               onDragOver={(event) => event.preventDefault()}
               onDrop={(event) => drop(event, block.id, 'inside')}
               className={`rounded border border-dashed px-2 py-1 text-center text-[10px]
-                ${draggingId ? 'border-sky-500/60 bg-sky-500/5 text-sky-600' : 'border-border/60 text-muted-foreground'}`}
+                ${draggingId ? 'border-info/60 bg-info/5 text-info' : 'border-border/60 text-muted-foreground'}`}
               style={{ marginRight: (depth + 1) * 12 }}
               title="اسحب عنصرًا هنا لإدخاله داخل المجموعة"
             >

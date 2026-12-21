@@ -1,11 +1,13 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { format } from 'date-fns';
+import { fetchWithTimeout } from '@/lib/fetchWithTimeout';
+import { Skeleton } from '@/components/ui/skeleton';
 import {
-  ChevronRight, ChevronLeft, Plus, RefreshCw, Filter,
-  Clock, User, AlertCircle, Loader2, CalendarDays,
+  ChevronRight, ChevronLeft, Plus, RefreshCw,
+  Clock, User, AlertCircle, CalendarDays,
 } from 'lucide-react';
 
 type BookingStatus =
@@ -43,17 +45,26 @@ const STATUS_CONFIG: Record<BookingStatus, { label: string; color: string; bg: s
 
 const HOURS = Array.from({ length: 14 }, (_, i) => i + 7); // 7am – 8pm
 
-function formatTime(t: string) { return String(t).slice(0, 5); }
+function parseTimeParts(t: string): [number, number] {
+  // StartTime may arrive as "HH:MM[:SS]" or an ISO datetime on 1970-01-01;
+  // slicing the raw string rendered "-1970" artefacts on cards.
+  const m = String(t).match(/(\d{1,2}):(\d{2})/);
+  return m ? [Number(m[1]), Number(m[2])] : [7, 0];
+}
+function formatTime(t: string) {
+  const [h, m] = parseTimeParts(t);
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
 
 function timeToPercent(time: string): number {
-  const [h, m] = String(time).split(':').map(Number);
+  const [h, m] = parseTimeParts(time);
   return ((h - 7) * 60 + m) / (14 * 60) * 100;
 }
 
 function durationToPercent(start: string, end: string | null): number {
   if (!end) return (30 / (14 * 60)) * 100;
-  const [sh, sm] = String(start).split(':').map(Number);
-  const [eh, em] = String(end).split(':').map(Number);
+  const [sh, sm] = parseTimeParts(start);
+  const [eh, em] = parseTimeParts(end);
   const mins = (eh * 60 + em) - (sh * 60 + sm);
   return Math.max((30 / (14 * 60)) * 100, (mins / (14 * 60)) * 100);
 }
@@ -66,12 +77,14 @@ function BookingBlock({ booking, onClick }: { booking: Booking; onClick: () => v
 
   return (
     <button
+      type="button"
+      title={`${booking.ClientName || 'عميل غير محدد'} — ${formatTime(booking.StartTime)} — ${cfg.label}`}
       onClick={onClick}
       className="absolute inset-x-1 rounded-lg border text-right overflow-hidden transition-all hover:z-20 hover:scale-[1.02]"
       style={{
         top: `${top}%`,
         height: `${Math.max(height, 4)}%`,
-        minHeight: 36,
+        minHeight: 44,
         background: cfg.bg,
         borderColor: cfg.border,
         zIndex: 10,
@@ -114,7 +127,7 @@ function DayColumn({
   };
 
   return (
-    <div className="relative flex-1 min-w-[160px]" style={{ height: GRID_HEIGHT }}>
+    <div className="relative min-w-[180px]" style={{ height: GRID_HEIGHT }}>
       {/* Hour grid lines */}
       {HOURS.map(h => (
         <div key={h} className="absolute w-full border-t border-border" style={{ top: `${((h - 7) / 14) * 100}%` }} />
@@ -151,7 +164,7 @@ function BookingDrawer({ booking, onClose, onNavigate }: {
           <span className="text-xs px-2.5 py-1 rounded-full font-semibold" style={{ color: cfg.color, background: cfg.bg, border: `1px solid ${cfg.border}` }}>
             {cfg.label}
           </span>
-          <button onClick={onClose} className="p-1 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground text-xs">✕</button>
+          <button onClick={onClose} className="grid min-h-11 min-w-11 place-items-center md:min-h-0 md:min-w-0 p-1 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground text-xs">✕</button>
         </div>
 
         <h3 className="text-base font-black text-foreground mb-4">حجز #{booking.BookingID}</h3>
@@ -196,6 +209,7 @@ export default function BookingsCalendarPage() {
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [barbers, setBarbers] = useState<Barber[]>([]);
   const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [viewDate, setViewDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [filterEmpId, setFilterEmpId] = useState<string>('all');
@@ -221,12 +235,13 @@ export default function BookingsCalendarPage() {
         url = `/api/bookings?dateFrom=${format(mon, 'yyyy-MM-dd')}&dateTo=${format(sun, 'yyyy-MM-dd')}`;
       }
       const [bkRes, empRes] = await Promise.all([
-        fetch(url), fetch('/api/employees'),
+        fetchWithTimeout(url), fetchWithTimeout('/api/employees'),
       ]);
       const bkData = await bkRes.json();
       const empData = await empRes.json();
       setBookings(bkData.bookings || []);
       setBarbers(Array.isArray(empData) ? empData.filter((e: Barber & { isActive?: number }) => e.isActive !== 0) : []);
+      setHasLoaded(true);
     } catch {
       setError('فشل تحميل البيانات');
     } finally {
@@ -235,6 +250,15 @@ export default function BookingsCalendarPage() {
   }, [viewDate, viewMode]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
+
+  // Phones cannot show 13 barber columns: default to a single barber
+  // (the filter still lets the user switch back to all).
+  const mobileDefaultApplied = useRef(false);
+  useEffect(() => {
+    if (mobileDefaultApplied.current || barbers.length === 0) return;
+    mobileDefaultApplied.current = true;
+    if (window.innerWidth < 768) setFilterEmpId(String(barbers[0].EmpID));
+  }, [barbers]);
 
   const navigate = (dir: 1 | -1) => {
     const d = new Date(viewDate);
@@ -267,14 +291,14 @@ export default function BookingsCalendarPage() {
           <p className="text-xs text-muted-foreground mt-0.5">{dateLabel}</p>
         </div>
         <div className="flex items-center gap-2">
-          <button onClick={fetchData} className="p-2 rounded-xl border border-border text-muted-foreground hover:text-foreground transition-all">
+          <button onClick={fetchData} aria-label="تحديث التقويم" className="flex size-11 items-center justify-center rounded-xl border border-border text-muted-foreground hover:text-foreground transition-all">
             <RefreshCw size={15} />
           </button>
           {/* View toggle */}
           <div className="flex rounded-xl border border-border overflow-hidden">
             {(['day', 'week'] as const).map(m => (
               <button key={m} onClick={() => setViewMode(m)}
-                className="px-3 py-1.5 text-xs font-semibold transition-all"
+                className="min-h-11 px-3 py-1.5 text-xs font-semibold transition-all"
                 style={viewMode === m ? { background: 'color-mix(in srgb, var(--primary) 15%, transparent)', color: 'var(--primary)' } : { background: 'transparent', color: 'var(--muted-foreground)' }}>
                 {m === 'day' ? 'يوم' : 'أسبوع'}
               </button>
@@ -284,14 +308,14 @@ export default function BookingsCalendarPage() {
           <select
             value={filterEmpId}
             onChange={e => setFilterEmpId(e.target.value)}
-            className="bg-card border border-border rounded-xl px-3 py-1.5 text-xs text-foreground focus:outline-none focus:border-ring focus-visible:ring-2 focus-visible:ring-ring"
+            className="min-h-11 max-w-[9rem] bg-card border border-border rounded-xl px-3 py-1.5 text-xs text-foreground focus:outline-none focus:border-ring focus-visible:ring-2 focus-visible:ring-ring"
           >
             <option value="all">كل الحلاقين</option>
             {barbers.map(b => <option key={b.EmpID} value={b.EmpID}>{b.EmpName}</option>)}
           </select>
           <button
             onClick={() => router.push('/bookings/new')}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-all"
+            className="flex min-h-11 items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-all"
             style={{ background: 'var(--primary)', color: 'var(--primary-foreground)' }}
           >
             <Plus size={15} /> حجز جديد
@@ -301,13 +325,13 @@ export default function BookingsCalendarPage() {
 
       {/* Date navigation */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-6 py-2.5 border-b border-border shrink-0">
-        <button onClick={() => navigate(-1)} className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-all">
+        <button onClick={() => navigate(-1)} className="flex size-11 items-center justify-center rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-all">
           <ChevronRight size={16} />
         </button>
         <div className="flex items-center gap-3">
           <button
             onClick={() => setViewDate(format(new Date(), 'yyyy-MM-dd'))}
-            className="text-xs px-3 py-1 rounded-full border border-border text-muted-foreground hover:text-foreground hover:border-border transition-all"
+            className="min-h-11 text-xs px-3 py-1 rounded-full border border-border text-muted-foreground hover:text-foreground hover:border-border transition-all"
           >اليوم</button>
           <input
             type="date"
@@ -316,17 +340,24 @@ export default function BookingsCalendarPage() {
             className="bg-transparent border border-border rounded-lg px-3 py-1 text-xs text-foreground focus:outline-none focus:border-ring focus-visible:ring-2 focus-visible:ring-ring"
           />
         </div>
-        <button onClick={() => navigate(1)} className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-all">
+        <button onClick={() => navigate(1)} className="flex size-11 items-center justify-center rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-all">
           <ChevronLeft size={16} />
         </button>
       </div>
 
       {/* Calendar grid */}
-      {loading ? (
-        <div className="flex-1 flex items-center justify-center">
-          <Loader2 className="animate-spin text-warning" size={28} />
+      {loading && !hasLoaded ? (
+        <div aria-busy="true" aria-label="جاري تحميل التقويم" className="flex flex-1 gap-2 overflow-hidden p-3">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="min-w-36 flex-1 space-y-2">
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-24 w-full" />
+              <Skeleton className="h-24 w-full" />
+              <Skeleton className="h-24 w-2/3" />
+            </div>
+          ))}
         </div>
-      ) : error ? (
+      ) : error && !hasLoaded ? (
         <div className="flex-1 flex items-center justify-center">
           <div className="text-center">
             <AlertCircle className="text-destructive mx-auto mb-2" size={28} />
@@ -334,26 +365,34 @@ export default function BookingsCalendarPage() {
           </div>
         </div>
       ) : (
-        <div className="flex-1 overflow-auto scrollbar-luxury">
-          <div className="flex" style={{ minWidth: 'max-content' }}>
-            {/* Time axis */}
-            <div className="shrink-0 w-14 pt-12 border-l border-border" style={{ height: GRID_HEIGHT + 48 }}>
+        <div aria-busy={loading} className={`min-w-0 flex-1 overflow-x-auto overflow-y-auto overscroll-x-contain scrollbar-luxury transition-opacity ${loading ? 'opacity-60' : ''}`}>
+          {/* w-max + min-w-full: with many barbers the board grows past the
+              viewport and scrolls horizontally instead of clipping columns;
+              with few barbers it still fills the available width. */}
+          <div className="flex w-max min-w-full">
+            {/* Time axis — sticky gutter (inline-start = right in RTL) so the
+                hour labels stay visible while barber columns scroll under it. */}
+            <div
+              className="sticky start-0 z-30 w-14 shrink-0 border-l border-border bg-background pt-12"
+              style={{ height: GRID_HEIGHT + 48 }}
+            >
               {HOURS.map(h => (
-                <div key={h} className="text-[10px] text-muted-foreground text-center" style={{ height: 60 }}>
+                <div key={h} className="text-[10px] text-muted-foreground text-center tabular-nums" dir="ltr" style={{ height: 60 }}>
                   {String(h).padStart(2, '0')}:00
                 </div>
               ))}
             </div>
 
-            {/* Columns */}
-            <div className="flex flex-1 gap-0 divide-x divide-border">
+            {/* Columns — grow (basis auto), not flex-1 (basis 0), so the
+                w-max board's intrinsic width includes every 180px column. */}
+            <div className="flex grow gap-0 divide-x divide-border">
               {displayBarbers.map(barber => {
                 const barkBookings = filteredBookings.filter(b =>
                   b.AssignedEmpID === barber.EmpID &&
                   (viewMode === 'day' ? b.BookingDate.slice(0, 10) === viewDate : true)
                 );
                 return (
-                  <div key={barber.EmpID} className="flex-1 min-w-[180px]">
+                  <div key={barber.EmpID} className="w-[180px] min-w-[180px] shrink-0 grow">
                     {/* Barber header */}
                     <div className="h-12 flex items-center justify-center gap-2 border-b border-border px-3 sticky top-0 bg-background z-10">
                       <div className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold"
@@ -383,7 +422,7 @@ export default function BookingsCalendarPage() {
                 );
                 if (!unassigned.length) return null;
                 return (
-                  <div key="unassigned" className="flex-1 min-w-[180px]">
+                  <div key="unassigned" className="w-[180px] min-w-[180px] shrink-0 grow">
                     <div className="h-12 flex items-center justify-center gap-2 border-b border-border px-3 sticky top-0 bg-background z-10">
                       <div className="w-7 h-7 rounded-full bg-muted flex items-center justify-center text-xs">—</div>
                       <span className="text-xs font-semibold text-muted-foreground">غير محدد</span>
@@ -410,8 +449,9 @@ export default function BookingsCalendarPage() {
         </div>
       )}
 
-      {/* Status legend */}
-      <div className="px-6 py-2.5 border-t border-border flex flex-wrap gap-3 shrink-0">
+      {/* Status legend — inline-end padding (left in RTL) reserves room for
+          the fixed WhatsApp FAB (bottom-left) so it never covers the legend. */}
+      <div className="ps-3 pe-3 sm:ps-6 sm:pe-6 md:pe-[calc(6rem+var(--app-safe-area-left,0px))] py-2.5 border-t border-border hidden flex-wrap gap-x-3 gap-y-1.5 shrink-0 md:flex">
         {Object.entries(STATUS_CONFIG).filter(([k]) => !['cancelled', 'no_show', 'rescheduled'].includes(k)).map(([k, v]) => (
           <span key={k} className="flex items-center gap-1.5 text-[11px]">
             <span className="w-2.5 h-2.5 rounded-full" style={{ background: v.color }} />

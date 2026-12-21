@@ -562,7 +562,7 @@ export default function EmployeeHrFormModal({
               <div className="space-y-1.5">
                 <Label>ترتيب الظهور في موقع الحجز</Label>
                 <Input
-                  type="number"
+                  type="number" inputMode="decimal"
                   min={0}
                   max={999999}
                   step={1}
@@ -698,7 +698,7 @@ export default function EmployeeHrFormModal({
                   </div>
                   <div className="relative h-40 bg-surface-muted">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
+                    <img loading="lazy" decoding="async"
                       src={form.imageUrl.trim()}
                       alt="معاينة صورة الموظف"
                       className="h-full w-full object-cover"
@@ -738,7 +738,7 @@ export default function EmployeeHrFormModal({
                         }`}
                       >
                         {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
+                        <img loading="lazy" decoding="async"
                           src={preset.path}
                           alt={preset.label}
                           className="h-16 w-full object-cover"
@@ -798,7 +798,7 @@ export default function EmployeeHrFormModal({
                 />
               )}
               {(isRetroVip || currentMonthOnly) && hasOtherUnsavedChanges && (
-                <p role="alert" className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs text-amber-500">
+                <p role="alert" className="rounded-lg border border-warning/30 bg-warning-soft p-3 text-xs text-warning">
                   فيه تعديلات أخرى على بيانات الموظف غير محفوظة. احفظها أو ارجعها قبل اعتماد تسوية مالية،
                   عشان ما يحصلش فقدان صامت لأي تعديل.
                 </p>
@@ -855,7 +855,7 @@ export default function EmployeeHrFormModal({
               <div className="space-y-1.5">
                 <Label>سعر الساعة *</Label>
                 <Input
-                  type="number"
+                  type="number" inputMode="decimal"
                   min="0"
                   step="0.01"
                   value={form.manualHourlyRate}
@@ -874,7 +874,7 @@ export default function EmployeeHrFormModal({
               <div className="space-y-1.5">
                 <Label>قيمة اليومية *</Label>
                 <Input
-                  type="number"
+                  type="number" inputMode="decimal"
                   min="0"
                   step="0.01"
                   value={form.dailyRate}
@@ -893,7 +893,7 @@ export default function EmployeeHrFormModal({
               <div className="space-y-1.5">
                 <Label>الراتب الشهري *</Label>
                 <Input
-                  type="number"
+                  type="number" inputMode="decimal"
                   min="0"
                   step="0.01"
                   value={form.monthlySalary}

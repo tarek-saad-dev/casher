@@ -22,7 +22,7 @@ const PRESETS = [-30, -15, 15, 30] as const;
 export function BookingTimeAdjustSheet({ open, item, onClose, onAdjust }: Props) {
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="fixed bottom-0 top-auto max-w-lg translate-y-0 rounded-b-none rounded-t-2xl sm:bottom-auto sm:top-[50%] sm:translate-y-[-50%] sm:rounded-b-lg">
+      <DialogContent className="fixed bottom-0 top-auto sm:max-w-lg translate-y-0 rounded-b-none rounded-t-2xl sm:bottom-auto sm:top-[50%] sm:translate-y-[-50%] sm:rounded-b-lg">
         <DialogHeader>
           <DialogTitle>تغيير الوقت</DialogTitle>
         </DialogHeader>

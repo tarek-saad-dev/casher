@@ -64,7 +64,7 @@ export default function NewBranchPage() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl p-6" dir="rtl">
+    <div className="mx-auto max-w-3xl p-3 sm:p-6" dir="rtl">
       <PageHeader
         title="إنشاء فرع جديد"
         description="يُنشأ الفرع في وضع الإعداد (SETUP) فقط — بدون تفعيل تشغيلي أو حجز عام"
@@ -117,8 +117,12 @@ export default function NewBranchPage() {
           </label>
         </div>
 
-        <fieldset className="rounded-xl border border-border/70 p-4">
-          <legend className="px-1 text-sm font-semibold">نسخ إعدادات من قالب (اختياري)</legend>
+        <details className="rounded-xl border border-border/70 p-4">
+          <summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold">
+            نسخ إعدادات من قالب (اختياري — الافتراضي: نسخ إعدادات الطابور/الحجز من GLEEM)
+          </summary>
+          <fieldset className="pt-2">
+          <legend className="sr-only">نسخ إعدادات من قالب</legend>
           <p className="mb-3 text-xs text-muted-foreground">
             لا يتم نسخ مبيعات / حجوزات / أرصدة / مخزون / موظفين / خطط رواتب.
             حجز الموقع يبقى مغلقاً دائماً عند الإنشاء.
@@ -147,7 +151,8 @@ export default function NewBranchPage() {
               onChange={(e) => set('sourceBranchCode', e.target.value.toUpperCase())}
             />
           </label>
-        </fieldset>
+          </fieldset>
+        </details>
 
         {error && (
           <p className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
@@ -161,7 +166,7 @@ export default function NewBranchPage() {
             disabled={busy}
             className="rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-60"
           >
-            {busy ? 'جاري الإنشاء…' : 'Create branch in setup mode'}
+            {busy ? 'جاري الإنشاء…' : 'إنشاء الفرع في وضع الإعداد'}
           </button>
           <Link href="/admin/settings" className="text-sm text-muted-foreground underline">
             إلغاء

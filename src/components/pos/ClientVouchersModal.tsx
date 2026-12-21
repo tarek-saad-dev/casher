@@ -61,11 +61,11 @@ function itemTypeBadge(type: string, value: number | null): string {
 function itemTypeColor(type: string): string {
   switch (type) {
     case 'DISCOUNT_AMOUNT':
-    case 'DISCOUNT_PERCENT': return 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20';
-    case 'FREE_SERVICE':     return 'text-yellow-400 bg-yellow-500/10 border-yellow-500/20';
-    case 'FREE_PRODUCT':     return 'text-blue-400 bg-blue-500/10 border-blue-500/20';
+    case 'DISCOUNT_PERCENT': return 'text-success bg-success-soft border-success/20';
+    case 'FREE_SERVICE':     return 'text-warning bg-warning-soft border-warning/20';
+    case 'FREE_PRODUCT':     return 'text-info bg-info-soft border-info/20';
     case 'BONUS_POINTS':
-    case 'DOUBLE_POINTS':    return 'text-purple-400 bg-purple-500/10 border-purple-500/20';
+    case 'DOUBLE_POINTS':    return 'text-brand bg-brand-soft border-brand/20';
     default:                  return 'text-muted-foreground bg-muted-foreground/10 border-muted-foreground/20';
   }
 }
@@ -151,7 +151,7 @@ export default function ClientVouchersModal({
           </div>
           <button
             onClick={onClose}
-            className="w-7 h-7 rounded-lg bg-surface-muted hover:bg-surface-muted/80 flex items-center justify-center transition-colors"
+            className="grid min-h-11 min-w-11 place-items-center md:min-h-0 md:min-w-0 md:h-7 md:w-7 rounded-lg bg-surface-muted hover:bg-surface-muted/80 flex items-center justify-center transition-colors"
           >
             <X className="w-3.5 h-3.5 text-muted-foreground" />
           </button>
@@ -179,7 +179,7 @@ export default function ClientVouchersModal({
                   className={`rounded-xl border p-3.5 transition-all ${
                     used
                       ? 'bg-surface-muted/30 border-border/30 opacity-50'
-                      : 'bg-surface-muted/50 border-border/40 hover:border-border/60'
+                      : 'bg-surface-muted/50 border-border/40 hover:border-muted-foreground/40'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-3">

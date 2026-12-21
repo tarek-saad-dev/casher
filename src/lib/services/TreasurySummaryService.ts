@@ -12,12 +12,14 @@
  * - netAmount (الصافي): totalIncoming - totalOutgoing
  */
 
+import { companyCashMovePredicate } from '@/lib/reports/companyInvoiceScope';
 import { getPool } from '@/lib/db';
 import sql from 'mssql';
 import { EMPLOYEE_FUNDING_CATEGORY_NAME } from '@/lib/services/employeeLedgerFundingService';
 import { appendTreasuryCashMoveFilters } from '@/lib/services/treasuryCashMoveFilters';
 
 export interface FinancialSummaryParams {
+  companyReport?: boolean;
   fromDate: string; // YYYY-MM-DD
   toDate: string;   // YYYY-MM-DD
   /**
@@ -77,6 +79,7 @@ export async function getFinancialSummary(params: FinancialSummaryParams): Promi
   queryParams.dateFrom = fromDate;
   queryParams.dateTo = toDate;
   
+  if (params.companyReport) whereConditions.push(companyCashMovePredicate());
   const whereClause = whereConditions.join(' AND ');
   
   // Main summary query - THE SOURCE OF TRUTH
@@ -140,6 +143,7 @@ export async function getDailyFinancialData(
   fromDate: string,
   toDate: string,
   branchId?: number,
+  companyReport = false,
 ): Promise<DailyFinancialData[]> {
   const db = await getPool();
   
@@ -151,6 +155,7 @@ export async function getDailyFinancialData(
     FROM [dbo].[TblCashMove] cm
     WHERE cm.invDate >= @dateFrom AND cm.invDate <= @dateTo
       ${branchId !== undefined ? 'AND cm.BranchID = @branchId' : ''}
+      ${companyReport ? 'AND ' + companyCashMovePredicate() : ''}
     GROUP BY CAST(cm.invDate AS DATE)
     ORDER BY Day ASC
   `;
@@ -186,10 +191,10 @@ export async function getMonthlyFinancialSummary(
   const toDate = `${year}-${String(month).padStart(2, '0')}-${String(daysInMonth).padStart(2, '0')}`;
   
   // Get summary
-  const summary = await getFinancialSummary({ fromDate, toDate, branchId });
+  const summary = await getFinancialSummary({ fromDate, toDate, branchId, companyReport: true });
   
   // Get daily breakdown
-  const dailyData = await getDailyFinancialData(fromDate, toDate, branchId);
+  const dailyData = await getDailyFinancialData(fromDate, toDate, branchId, true);
   
   // Fill in missing days with zeros
   const completeDailyData: DailyFinancialData[] = [];

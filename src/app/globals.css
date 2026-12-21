@@ -127,6 +127,19 @@
   --control-h-lg: 48px;
   --row-h-compact: 36px;
   --row-h-comfortable: 44px;
+  /* Toasts float above this much bottom chrome (mobile action bars / FAB
+   * zone); the toast components add the safe-area + keyboard insets. */
+  --app-bottom-bar-height: 0px;
+  --app-keyboard-inset: 0px;
+}
+@media (max-width: 767px) {
+  :root { --app-bottom-bar-height: 4.75rem; }
+}
+/* Chrome Android virtual-keyboard API (needs interactive-widget meta to
+ * report non-zero; harmless where unsupported — dvh shrinks there anyway,
+ * and the toast components also track visualViewport for iOS). */
+@supports (bottom: env(keyboard-inset-height)) {
+  :root { --app-keyboard-inset: env(keyboard-inset-height, 0px); }
 }
 
 @layer base {
@@ -136,14 +149,54 @@
   html {
     @apply font-sans;
     -webkit-text-size-adjust: 100%;
+    /* Anchor jumps land below the sticky topbar instead of under it. */
+    scroll-padding-top: calc(var(--app-topbar-height) + 0.5rem);
   }
+  /* No global scroll-behavior:smooth — it animates Next.js scroll
+   * restoration on route change. Smooth is scoped to scroll strips. */
   body {
     @apply bg-background text-foreground;
     font-feature-settings: "kern";
     text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    /* POS shell: no pull-to-refresh / scroll chaining to the page behind. */
+    overscroll-behavior-y: none;
+  }
+  /* No grey tap flash anywhere (touch laptops included); keyboard users
+   * still get :focus-visible rings below. */
+  * { -webkit-tap-highlight-color: transparent; }
+  /* Kill double-tap-zoom delay on controls; pinch zoom stays available. */
+  button, [role="button"], a, input, select, textarea, label, summary {
+    touch-action: manipulation;
+  }
+  /* Rapid POS tapping must not select button text. */
+  button, [role="button"] {
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  :disabled { cursor: not-allowed; }
+  input, textarea, select { caret-color: var(--primary); }
+  /* scrollIntoView()/anchor targets clear sticky headers. */
+  [id] { scroll-margin-top: calc(var(--app-topbar-height) + 0.5rem); }
+  /* Quiet thin scrollbars for every internal scroll container. In @layer
+   * base so .scrollbar-none and friends (utilities/unlayered) still win. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklab, var(--muted-foreground) 32%, transparent) transparent;
+  }
+  *::-webkit-scrollbar { width: 8px; height: 8px; }
+  *::-webkit-scrollbar-track { background: transparent; }
+  *::-webkit-scrollbar-thumb {
+    background: color-mix(in oklab, var(--muted-foreground) 32%, transparent);
+    border-radius: 100px;
+  }
+  *::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in oklab, var(--muted-foreground) 52%, transparent);
   }
   ::selection {
-    background: color-mix(in oklab, var(--primary) 22%, transparent);
+    background: color-mix(in oklab, var(--primary) 26%, transparent);
+    color: inherit;
+    text-shadow: none;
   }
   :focus-visible {
     outline: 2px solid var(--ring);
@@ -197,7 +250,19 @@
   background: color-mix(in oklab, var(--muted-foreground) 55%, transparent);
 }
 
-/* Hide scrollbar while keeping scroll (mobile horizontal rows) */
+/* Horizontal scroll rows (mobile): NO mask/overlay. A mask-image fade here
+ * rendered as solid black bands hiding row contents on production mobile
+ * (POS/operations/queue, 2026-12-21 hotfix). Keep this class as a plain
+ * marker; affordance comes from partially-visible next items. */
+.scroll-fade-x {
+  mask-image: none;
+  -webkit-mask-image: none;
+  /* Momentum + no scroll chaining into the page; affordance stays the
+   * partially-visible next item — never a fade/mask overlay. */
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  scroll-behavior: smooth;
+}
 .scrollbar-none {
   scrollbar-width: none;
   -ms-overflow-style: none;
@@ -216,10 +281,10 @@
 
 /* One viewport owner for in-flow routes; fixed overlays handle their own insets. */
 :root {
-  --app-safe-area-top: 0px;
-  --app-safe-area-bottom: 0px;
-  --app-safe-area-left: 0px;
-  --app-safe-area-right: 0px;
+  --app-safe-area-top: env(safe-area-inset-top, 0px);
+  --app-safe-area-bottom: env(safe-area-inset-bottom, 0px);
+  --app-safe-area-left: env(safe-area-inset-left, 0px);
+  --app-safe-area-right: env(safe-area-inset-right, 0px);
 }
 @media (display-mode: standalone) {
   :root {
@@ -235,7 +300,7 @@
     padding-right: var(--app-safe-area-right);
     background: var(--card);
   }
-  .app-viewport:has(.staff-app-shell) { background: #141416; }
+  .app-viewport:has(.staff-app-shell) { background: var(--background); }
   .app-safe-bottom { padding-bottom: var(--app-safe-area-bottom); }
   .app-safe-drawer {
     padding-left: var(--app-safe-area-left);
@@ -246,3 +311,57 @@
   height: var(--safe-topbar-base-height, var(--app-topbar-height));
   flex-shrink: 0;
 }
+
+/* ───────────────── Mobile UI/UX foundation (≤767px) ─────────────────
+ * Desktop is untouched: every rule below is scoped to small screens.
+ * Print pages opt out via their own print styles / fixed paper widths. */
+@media (max-width: 767px) {
+  html, body {
+    overflow-x: clip;
+    max-width: 100%;
+  }
+  /* Media never forces the page wider than the viewport. */
+  img, video, canvas, svg {
+    max-width: 100%;
+  }
+  /* iOS Safari zooms focused fields under 16px; raw inputs across the app
+   * use text-xs/text-sm. Force 16px on touch-width screens only. */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+  /* Dialogs: callers pass max-w-2xl/4xl/7xl etc. which would otherwise
+   * override the mobile cap in DialogContent and overflow 360px screens. */
+  [data-slot="dialog-content"] {
+    max-width: calc(100vw - 1rem) !important;
+    max-height: calc(100dvh - 1rem) !important;
+  }
+  /* Long unbroken strings (phones, ids, urls) wrap instead of overflowing. */
+  p, span, td, th, li, label, h1, h2, h3, h4 {
+    overflow-wrap: break-word;
+  }
+  /* Scroll rows: no visible scrollbar track stealing height on touch. */
+  .scroll-fade-x { scrollbar-width: none; }
+  .scroll-fade-x::-webkit-scrollbar { display: none; }
+}
+
+/* Intentionally-dark surfaces (WhatsApp inbox, CUT CLUB, audit labs):
+ * the legacy bridge remaps zinc/text-white to light-mode foregrounds, which
+ * made text invisible on these arbitrary dark backgrounds. Restore the
+ * dark ramp inside .force-dark scopes only. */
+.force-dark {
+  --color-zinc-50: #fafafa;
+  --color-zinc-100: #f4f4f5;
+  --color-zinc-200: #e4e4e7;
+  --color-zinc-300: #d4d4d8;
+  --color-zinc-400: #a1a1aa;
+  --color-zinc-500: #71717a;
+  --color-zinc-600: #52525b;
+  --color-zinc-700: #3f3f46;
+  --color-zinc-800: #27272a;
+  --color-zinc-900: #18181b;
+  --color-zinc-950: #09090b;
+  color: #f4f4f5;
+}
+.force-dark .text-white { color: #fff; }

@@ -71,7 +71,7 @@ export function LegacyOverridesLayerControl({
 
   return (
     <div className="space-y-3" dir="rtl">
-      <p className="text-xs text-zinc-400">
+      <p className="text-xs text-muted-foreground">
         التجاوزات القديمة ما زالت تُحسب. الأفضل للتحكم الجديد: التعديلات اليومية.
       </p>
 
@@ -88,24 +88,24 @@ export function LegacyOverridesLayerControl({
       </div>
 
       {rows.length === 0 ? (
-        <p className="text-[11px] text-zinc-500">لا توجد تجاوزات قديمة نشطة لهذا اليوم.</p>
+        <p className="text-[11px] text-muted-foreground">لا توجد تجاوزات قديمة نشطة لهذا اليوم.</p>
       ) : (
         <ul className="space-y-2">
           {rows.map((r) => (
             <li
               key={r.id || `${r.type}-${r.start}`}
-              className="rounded border border-zinc-800 bg-zinc-950/50 px-2.5 py-2 text-[11px]"
+              className="rounded border border-border bg-background/50 px-2.5 py-2 text-[11px]"
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <p className="text-zinc-200 font-medium">
+                  <p className="text-foreground font-medium">
                     {LEGACY_TYPE_AR[r.type] ?? r.type}
                   </p>
-                  <p className="text-zinc-500 font-mono">
+                  <p className="text-muted-foreground font-mono">
                     {r.start || '—'}
                     {r.end ? ` → ${r.end}` : ''}
                   </p>
-                  {r.reason && <p className="text-zinc-500 mt-0.5">{r.reason}</p>}
+                  {r.reason && <p className="text-muted-foreground mt-0.5">{r.reason}</p>}
                 </div>
                 {r.id > 0 && (
                   <Button
@@ -129,8 +129,8 @@ export function LegacyOverridesLayerControl({
         </ul>
       )}
 
-      {hint && <p className="text-[11px] text-emerald-200">{hint}</p>}
-      {error && <p className="text-[11px] text-rose-300">{error}</p>}
+      {hint && <p className="text-[11px] text-success">{hint}</p>}
+      {error && <p className="text-[11px] text-destructive">{error}</p>}
     </div>
   );
 }

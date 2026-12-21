@@ -32,6 +32,7 @@ import type {
   FullDayPaymentMix,
 } from '@/lib/reports/full-day-report.types';
 import PageHeader from '@/components/shared/PageHeader';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -74,6 +75,16 @@ export default function FullDayReportPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [waBusy, setWaBusy] = useState(false);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    description?: string;
+    confirmLabel?: string;
+    destructive?: boolean;
+    reasonLabel?: string;
+    onCancel?: () => void;
+    run: (reason: string) => void | Promise<void>;
+  } | null>(null);
+  const [confirmingAction, setConfirmingAction] = useState(false);
   const [waLog, setWaLog] = useState<string[]>([]);
   const [waError, setWaError] = useState<string | null>(null);
   const [waSuccess, setWaSuccess] = useState<string | null>(null);
@@ -181,16 +192,12 @@ export default function FullDayReportPage() {
     }
   };
 
-  const sendWhatsAppSequential = async () => {
+  const sendWhatsAppSequential = () => {
     if (!report) return;
-    if (
-      !window.confirm(
-        `إرسال تقرير يوم ${report.workDate} لكل الموظفين الجاهزين بالدور؟`,
-      )
-    ) {
-      return;
-    }
-
+    setPendingConfirm({
+      title: `إرسال تقرير يوم ${report.workDate} لكل الموظفين الجاهزين بالدور؟`,
+      confirmLabel: 'إرسال',
+      run: async () => {
     setWaBusy(true);
     setWaError(null);
     setWaSuccess(null);
@@ -209,18 +216,16 @@ export default function FullDayReportPage() {
     } finally {
       setWaBusy(false);
     }
+      },
+    });
   };
 
-  const sendWhatsAppToEmployee = async (empId: number, empName: string) => {
+  const sendWhatsAppToEmployee = (empId: number, empName: string) => {
     if (!report) return;
-    if (
-      !window.confirm(
-        `إرسال تقرير يوم ${report.workDate} إلى ${empName} فقط؟`,
-      )
-    ) {
-      return;
-    }
-
+    setPendingConfirm({
+      title: `إرسال تقرير يوم ${report.workDate} إلى ${empName} فقط؟`,
+      confirmLabel: 'إرسال',
+      run: async () => {
     setWaBusy(true);
     setWaError(null);
     setWaSuccess(null);
@@ -240,6 +245,8 @@ export default function FullDayReportPage() {
     } finally {
       setWaBusy(false);
     }
+      },
+    });
   };
 
   const openEmployeePick = () => {
@@ -298,16 +305,14 @@ export default function FullDayReportPage() {
     }
   };
 
-  const sendOwnerWhatsApp = async () => {
+  const sendOwnerWhatsApp = () => {
     if (!report) return;
     const ownerLabel = ownerPreview?.ownerName || 'المدير';
-    if (
-      !window.confirm(
-        `إرسال تقرير المالك ليوم ${report.workDate} إلى ${ownerLabel}؟\n(رسالة منفصلة لكل فرع نشط)`,
-      )
-    ) {
-      return;
-    }
+    setPendingConfirm({
+      title: `إرسال تقرير المالك ليوم ${report.workDate} إلى ${ownerLabel}؟`,
+      description: '(رسالة منفصلة لكل فرع نشط)',
+      confirmLabel: 'إرسال',
+      run: async () => {
     setWaBusy(true);
     setWaError(null);
     setWaSuccess(null);
@@ -349,9 +354,11 @@ export default function FullDayReportPage() {
     } finally {
       setWaBusy(false);
     }
+      },
+    });
   };
 
-  const runNightlyCloseNow = async (dryRun: boolean) => {
+  const runNightlyCloseNow = (dryRun: boolean) => {
     // Resolve Cairo-yesterday at the exact click moment (same as cron), so we don't
     // wait for 02:40 — optional override = the date currently open on this page.
     const cairoToday = new Date().toLocaleDateString('en-CA', {
@@ -364,16 +371,16 @@ export default function FullDayReportPage() {
     const workDate = report?.workDate || closeAtClickWorkDate;
 
     const mode = dryRun ? 'معاينة بدون تنفيذ' : 'قفل اليوم الآن — تنفيذ كامل';
-    if (
-      !window.confirm(
-        `${mode}\nيوم العمل: ${workDate}\n` +
-          (dryRun
-            ? 'هيعرض مين حضوره ناقص وهيتملى من الـ Default (D) من غير حفظ.'
-            : 'هيشتغل فورًا من غير انتظار الكرون: يكمل الحضور → يوميات → تارجت → واتساب موظفين + المدير (رسالة لكل فرع).'),
-      )
-    ) {
-      return;
-    }
+    setPendingConfirm({
+      title: mode,
+      description:
+        `يوم العمل: ${workDate} — ` +
+        (dryRun
+          ? 'هيعرض مين حضوره ناقص وهيتملى من الـ Default (D) من غير حفظ.'
+          : 'هيشتغل فورًا من غير انتظار الكرون: يكمل الحضور → يوميات → تارجت → واتساب موظفين + المدير (رسالة لكل فرع).'),
+      confirmLabel: dryRun ? 'معاينة' : 'قفل اليوم الآن',
+      destructive: !dryRun,
+      run: async () => {
     setWaBusy(true);
     setWaError(null);
     setWaSuccess(null);
@@ -419,17 +426,41 @@ export default function FullDayReportPage() {
     } finally {
       setWaBusy(false);
     }
+      },
+    });
   };
 
   return (
     <div className="space-y-5 pb-12 max-w-6xl mx-auto" dir="rtl">
+      <ConfirmDialog
+        open={!!pendingConfirm}
+        title={pendingConfirm?.title ?? ''}
+        description={pendingConfirm?.description}
+        confirmLabel={pendingConfirm?.confirmLabel}
+        destructive={pendingConfirm?.destructive}
+        reasonLabel={pendingConfirm?.reasonLabel}
+        confirming={confirmingAction}
+        onCancel={() => { pendingConfirm?.onCancel?.(); setPendingConfirm(null); }}
+        onConfirm={(reason) => {
+          if (!pendingConfirm || confirmingAction) return;
+          const action = pendingConfirm;
+          setConfirmingAction(true);
+          void (async () => {
+            try { await action.run(reason); }
+            finally {
+              setConfirmingAction(false);
+              setPendingConfirm((cur) => (cur === action ? null : cur));
+            }
+          })();
+        }}
+      />
       <PageHeader
         title="تقرير اليوم كامل"
         description="مبيعات · إيرادات · مصروفات · يوميات وتارجت · صافي اليوم — مع إرسال واتساب للموظفين"
       />
 
       {/* Sticky action bar */}
-      <div className="sticky top-2 z-20 rounded-2xl border border-brand/30 bg-background backdrop-blur p-4 shadow-lg shadow-black/20 space-y-3">
+      <div className="static sm:sticky sm:top-2 z-20 rounded-2xl border border-brand/30 bg-background backdrop-blur p-4 shadow-lg shadow-black/20 space-y-3">
         <div className="flex flex-wrap items-end gap-3 justify-between">
           <div className="flex flex-wrap items-end gap-2">
             <div className="space-y-1">
@@ -464,7 +495,7 @@ export default function FullDayReportPage() {
             <Button
               disabled={!report || waBusy || loading}
               onClick={() => void sendWhatsAppSequential()}
-              className="bg-success hover:bg-success/85 text-success-foreground min-w-[180px]"
+              className="bg-success hover:bg-success/85 text-success-foreground min-w-0 sm:min-w-[180px]"
               title="إرسال تقرير اليوم لكل الموظفين الجاهزين"
             >
               {waBusy ? (
@@ -479,7 +510,7 @@ export default function FullDayReportPage() {
               disabled={!report || waBusy || loading || (report?.whatsapp.readyToSend ?? 0) === 0}
               variant="outline"
               onClick={openEmployeePick}
-              className="border-success/50 text-success hover:bg-success-soft min-w-[140px]"
+              className="border-success/50 text-success hover:bg-success/20 min-w-0 sm:min-w-[140px]"
               title="إرسال تقرير اليوم لموظف واحد فقط"
             >
               <Users className="h-4 w-4 ml-1" />
@@ -489,7 +520,7 @@ export default function FullDayReportPage() {
               disabled={waBusy}
               variant="outline"
               onClick={() => void openRecipients()}
-              className="border-info/40 text-info hover:bg-info-soft"
+              className="border-info/40 text-info hover:bg-info/20"
               title="مين بيستلم التقرير ودوره في النظام"
             >
               <UserCog className="h-4 w-4 ml-1" />
@@ -506,7 +537,7 @@ export default function FullDayReportPage() {
             <Button
               disabled={!report || waBusy || loading}
               onClick={() => void sendOwnerWhatsApp()}
-              className="bg-primary hover:bg-primary-hover text-primary-foreground min-w-[160px]"
+              className="bg-primary hover:bg-primary-hover text-primary-foreground min-w-0 sm:min-w-[160px]"
             >
               {waBusy ? (
                 <Loader2 className="h-4 w-4 animate-spin ml-1" />
@@ -527,8 +558,13 @@ export default function FullDayReportPage() {
             </Button>
             <Button
               disabled={waBusy || loading}
-              onClick={() => void runNightlyCloseNow(false)}
-              className="bg-brand hover:bg-brand/85 text-brand-foreground min-w-[150px]"
+              onClick={() => setPendingConfirm({
+                title: 'قفل اليوم الآن تنفيذ كامل وفوري. متأكد؟',
+                confirmLabel: 'قفل اليوم الآن',
+                destructive: true,
+                run: () => runNightlyCloseNow(false),
+              })}
+              className="bg-destructive hover:bg-destructive/85 text-destructive-foreground min-w-0 sm:min-w-[150px] max-md:w-full max-md:mt-2"
               title="يشغّل سكربت قفل اليوم فور الضغط — من غير انتظار الكرون 02:40"
             >
               {waBusy ? (
@@ -795,7 +831,7 @@ export default function FullDayReportPage() {
                                 variant="ghost"
                                 disabled={waBusy || loading}
                                 onClick={() => void sendWhatsAppToEmployee(e.empId, e.empName)}
-                                className="h-7 px-2 text-[11px] text-success hover:text-success hover:bg-success-soft"
+                                className="h-7 px-2 text-[11px] text-success hover:text-success hover:bg-success/20"
                                 title={`إرسال التقرير إلى ${e.empName}`}
                               >
                                 <MessageCircle className="h-3 w-3 ml-0.5" />
@@ -1113,7 +1149,7 @@ export default function FullDayReportPage() {
               if (!open) setTargetDetailsEmpId(null);
             }}
           >
-            <DialogContent className="max-w-md bg-background border-border" dir="rtl">
+            <DialogContent className="sm:max-w-md bg-background border-border" dir="rtl">
               <DialogHeader>
                 <DialogTitle className="text-foreground flex items-center gap-2">
                   <Target className="h-4 w-4 text-success" />
@@ -1192,7 +1228,7 @@ export default function FullDayReportPage() {
       })()}
 
       <Dialog open={employeePickOpen} onOpenChange={setEmployeePickOpen}>
-        <DialogContent className="max-w-md bg-background border-border" dir="rtl">
+        <DialogContent className="sm:max-w-md bg-background border-border" dir="rtl">
           <DialogHeader>
             <DialogTitle className="text-foreground">إرسال التقرير لموظف معيّن</DialogTitle>
           </DialogHeader>
@@ -1244,7 +1280,7 @@ export default function FullDayReportPage() {
       </Dialog>
 
       <Dialog open={ownerPreviewOpen} onOpenChange={setOwnerPreviewOpen}>
-        <DialogContent className="max-w-lg bg-background border-border" dir="rtl">
+        <DialogContent className="sm:max-w-lg bg-background border-border" dir="rtl">
           <DialogHeader>
             <DialogTitle className="text-foreground">
               معاينة تقرير المالك
@@ -1272,7 +1308,7 @@ export default function FullDayReportPage() {
       </Dialog>
 
       <Dialog open={recipientsOpen} onOpenChange={setRecipientsOpen}>
-        <DialogContent className="max-w-md bg-background border-border" dir="rtl">
+        <DialogContent className="sm:max-w-md bg-background border-border" dir="rtl">
           <DialogHeader>
             <DialogTitle className="text-foreground flex items-center gap-2">
               <UserCog className="h-4 w-4 text-info" />

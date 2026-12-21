@@ -8,6 +8,7 @@ import {
   ArrowRight, BarChart3, ChevronDown, ChevronUp,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
@@ -34,13 +35,13 @@ const LINE_TYPE_LABELS: Record<BudgetLineType, string> = {
 };
 
 const LINE_TYPE_COLORS: Record<BudgetLineType, string> = {
-  expense_category: 'bg-blue-500/10 text-blue-500 border-blue-500/30',
-  payroll: 'bg-purple-500/10 text-purple-500 border-purple-500/30',
-  utility: 'bg-amber-500/10 text-amber-500 border-amber-500/30',
-  subscription: 'bg-cyan-500/10 text-cyan-500 border-cyan-500/30',
-  advance: 'bg-orange-500/10 text-orange-500 border-orange-500/30',
-  non_operating: 'bg-slate-500/10 text-slate-500 border-slate-500/30',
-  target: 'bg-emerald-500/10 text-emerald-500 border-emerald-500/30',
+  expense_category: 'bg-info-soft text-info border-info/30',
+  payroll: 'bg-brand-soft text-brand border-brand/30',
+  utility: 'bg-warning-soft text-warning border-warning/30',
+  subscription: 'bg-primary-soft text-primary border-primary/30',
+  advance: 'bg-destructive-soft text-destructive border-destructive/30',
+  non_operating: 'bg-muted text-muted-foreground border-border',
+  target: 'bg-success-soft text-success border-success/30',
   other: 'bg-muted text-muted-foreground border-border',
 };
 
@@ -88,6 +89,16 @@ export default function BudgetDetailPage() {
   const [editingLineId, setEditingLineId] = useState<number | null>(null);
   const [lineForm, setLineForm] = useState<SaveBudgetLinePayload>({ ...EMPTY_LINE });
   const [savingLine, setSavingLine] = useState(false);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    description?: string;
+    confirmLabel?: string;
+    destructive?: boolean;
+    reasonLabel?: string;
+    onCancel?: () => void;
+    run: (reason: string) => void | Promise<void>;
+  } | null>(null);
+  const [confirmingAction, setConfirmingAction] = useState(false);
   const [lineError, setLineError] = useState('');
 
   // ──── Load lookups ────
@@ -197,12 +208,18 @@ export default function BudgetDetailPage() {
   };
 
   // ──── Delete line ────
-  const deleteLine = async (lineId: number) => {
-    if (!confirm('هل تريد حذف هذا البند؟')) return;
-    try {
-      await fetch(`/api/budget/${budgetMonthID}/lines/${lineId}`, { method: 'DELETE' });
-      loadData();
-    } catch {}
+  const deleteLine = (lineId: number) => {
+    setPendingConfirm({
+      title: 'هل تريد حذف هذا البند؟',
+      confirmLabel: 'حذف',
+      destructive: true,
+      run: async () => {
+        try {
+          await fetch(`/api/budget/${budgetMonthID}/lines/${lineId}`, { method: 'DELETE' });
+          loadData();
+        } catch {}
+      },
+    });
   };
 
   // ──── Computed summary ────
@@ -239,9 +256,31 @@ export default function BudgetDetailPage() {
   }
 
   return (
-    <div className="flex h-full overflow-hidden" dir="rtl">
+    <div className="flex h-full flex-col overflow-y-auto lg:flex-row lg:overflow-hidden" dir="rtl">
+      <ConfirmDialog
+        open={!!pendingConfirm}
+        title={pendingConfirm?.title ?? ''}
+        description={pendingConfirm?.description}
+        confirmLabel={pendingConfirm?.confirmLabel}
+        destructive={pendingConfirm?.destructive}
+        reasonLabel={pendingConfirm?.reasonLabel}
+        confirming={confirmingAction}
+        onCancel={() => { pendingConfirm?.onCancel?.(); setPendingConfirm(null); }}
+        onConfirm={(reason) => {
+          if (!pendingConfirm || confirmingAction) return;
+          const action = pendingConfirm;
+          setConfirmingAction(true);
+          void (async () => {
+            try { await action.run(reason); }
+            finally {
+              setConfirmingAction(false);
+              setPendingConfirm((cur) => (cur === action ? null : cur));
+            }
+          })();
+        }}
+      />
       {/* ═══════ LEFT: Summary + Header + Line Form ═══════ */}
-      <aside className="w-[400px] border-l border-border flex flex-col shrink-0 overflow-y-auto">
+      <aside className="w-full lg:w-[400px] border-b lg:border-b-0 lg:border-l border-border flex flex-col shrink-0 lg:overflow-y-auto">
         {/* Month Title */}
         <div className="p-4 border-b border-border bg-muted/20">
           <div className="flex items-center justify-between">
@@ -249,9 +288,9 @@ export default function BudgetDetailPage() {
               ميزانية {MONTH_NAMES[data.Month]} {data.Year}
             </h2>
             <Badge variant="outline" className={`text-[10px] ${
-              data.Status === 'active' ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/30' :
+              data.Status === 'active' ? 'bg-success-soft text-success border-success/30' :
               data.Status === 'closed' ? 'bg-muted text-muted-foreground' :
-              'bg-yellow-500/10 text-yellow-500 border-yellow-500/30'
+              'bg-warning-soft text-warning border-warning/30'
             }`}>
               {STATUS_OPTIONS.find(s => s.value === data.Status)?.label}
             </Badge>
@@ -267,7 +306,7 @@ export default function BudgetDetailPage() {
             </div>
             <div className="rounded-lg border p-2 bg-card">
               <p className="text-[10px] text-muted-foreground">فعلي</p>
-              <p className={`text-sm font-bold ${summary.totalActual > summary.totalPlanned ? 'text-destructive' : 'text-emerald-500'}`}>
+              <p className={`text-sm font-bold ${summary.totalActual > summary.totalPlanned ? 'text-destructive' : 'text-success'}`}>
                 {summary.totalActual.toLocaleString('ar-EG')} ج.م
               </p>
             </div>
@@ -282,7 +321,7 @@ export default function BudgetDetailPage() {
               <p className="text-sm font-bold">
                 <span className="text-destructive">{summary.overCount}</span>
                 {' / '}
-                <span className="text-yellow-500">{summary.warningCount}</span>
+                <span className="text-warning">{summary.warningCount}</span>
               </p>
             </div>
             {data.TargetRevenue != null && data.TargetRevenue > 0 && (
@@ -294,7 +333,7 @@ export default function BudgetDetailPage() {
             {data.TargetNetProfit != null && data.TargetNetProfit > 0 && (
               <div className="rounded-lg border p-2 bg-card col-span-1">
                 <p className="text-[10px] text-muted-foreground">ربح مستهدف</p>
-                <p className="text-sm font-bold text-emerald-500">{data.TargetNetProfit.toLocaleString('ar-EG')} ج.م</p>
+                <p className="text-sm font-bold text-success">{data.TargetNetProfit.toLocaleString('ar-EG')} ج.م</p>
               </div>
             )}
           </div>
@@ -313,19 +352,19 @@ export default function BudgetDetailPage() {
             <div className="space-y-2">
               <div>
                 <label className="text-[10px] text-muted-foreground">هدف صافي الربح (ج.م)</label>
-                <Input type="number" value={hProfit} onChange={e => setHProfit(e.target.value)} className="h-8 text-xs" dir="ltr" placeholder="مثال: 20000" />
+                <Input type="number" inputMode="decimal" value={hProfit} onChange={e => setHProfit(e.target.value)} className="h-11 lg:h-8 text-xs" dir="ltr" placeholder="مثال: 20000" />
                 <p className="text-[9px] text-muted-foreground mt-0.5">سيتم حساب الإيراد المطلوب تلقائيًا</p>
               </div>
               <div>
                 <label className="text-[10px] text-muted-foreground">الحالة</label>
                 <select value={hStatus} onChange={e => setHStatus(e.target.value as BudgetStatus)}
-                  className="w-full h-8 rounded-md border border-border bg-background text-xs px-2">
+                  className="w-full h-11 lg:h-8 rounded-md border border-border bg-background text-xs px-2">
                   {STATUS_OPTIONS.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
                 </select>
               </div>
               <div>
                 <label className="text-[10px] text-muted-foreground">ملاحظات</label>
-                <Input value={hNotes} onChange={e => setHNotes(e.target.value)} className="h-8 text-xs" />
+                <Input value={hNotes} onChange={e => setHNotes(e.target.value)} className="h-11 lg:h-8 text-xs" />
               </div>
               <div className="flex gap-2">
                 <Button size="sm" className="h-7 text-xs" onClick={saveHeader} disabled={savingHeader}>
@@ -358,7 +397,7 @@ export default function BudgetDetailPage() {
                 <Input
                   value={lineForm.lineName}
                   onChange={e => setLineForm(f => ({ ...f, lineName: e.target.value }))}
-                  className="h-8 text-xs" placeholder="مثال: إيجار، كهرباء..."
+                  className="h-11 lg:h-8 text-xs" placeholder="مثال: إيجار، كهرباء..."
                 />
               </div>
 
@@ -368,7 +407,7 @@ export default function BudgetDetailPage() {
                   <select
                     value={lineForm.lineType}
                     onChange={e => setLineForm(f => ({ ...f, lineType: e.target.value as BudgetLineType }))}
-                    className="w-full h-8 rounded-md border border-border bg-background text-xs px-2"
+                    className="w-full h-11 lg:h-8 rounded-md border border-border bg-background text-xs px-2"
                   >
                     {Object.entries(LINE_TYPE_LABELS).map(([k, v]) => (
                       <option key={k} value={k}>{v}</option>
@@ -378,10 +417,10 @@ export default function BudgetDetailPage() {
                 <div>
                   <label className="text-[10px] text-muted-foreground">المبلغ المخطط</label>
                   <Input
-                    type="number" min="0"
+                    type="number" inputMode="decimal" min="0"
                     value={lineForm.plannedAmount || ''}
                     onChange={e => setLineForm(f => ({ ...f, plannedAmount: parseFloat(e.target.value) || 0 }))}
-                    className="h-8 text-xs" dir="ltr"
+                    className="h-11 lg:h-8 text-xs" dir="ltr"
                   />
                 </div>
               </div>
@@ -392,7 +431,7 @@ export default function BudgetDetailPage() {
                   <select
                     value={lineForm.expINID || ''}
                     onChange={e => setLineForm(f => ({ ...f, expINID: parseInt(e.target.value) || null }))}
-                    className="w-full h-8 rounded-md border border-border bg-background text-xs px-2"
+                    className="w-full h-11 lg:h-8 rounded-md border border-border bg-background text-xs px-2"
                   >
                     <option value="">— بدون ربط —</option>
                     {categories.map(c => (
@@ -405,7 +444,7 @@ export default function BudgetDetailPage() {
                   <select
                     value={lineForm.empID || ''}
                     onChange={e => setLineForm(f => ({ ...f, empID: parseInt(e.target.value) || null }))}
-                    className="w-full h-8 rounded-md border border-border bg-background text-xs px-2"
+                    className="w-full h-11 lg:h-8 rounded-md border border-border bg-background text-xs px-2"
                   >
                     <option value="">— بدون ربط —</option>
                     {employees.map(e => (
@@ -419,19 +458,19 @@ export default function BudgetDetailPage() {
                 <div>
                   <label className="text-[10px] text-muted-foreground">حد التحذير %</label>
                   <Input
-                    type="number" min="0" max="100"
+                    type="number" inputMode="decimal" min="0" max="100"
                     value={lineForm.warningThresholdPct ?? ''}
                     onChange={e => setLineForm(f => ({ ...f, warningThresholdPct: parseFloat(e.target.value) || null }))}
-                    className="h-8 text-xs" dir="ltr"
+                    className="h-11 lg:h-8 text-xs" dir="ltr"
                   />
                 </div>
                 <div>
                   <label className="text-[10px] text-muted-foreground">حد أقصى</label>
                   <Input
-                    type="number" min="0"
+                    type="number" inputMode="decimal" min="0"
                     value={lineForm.hardCapAmount ?? ''}
                     onChange={e => setLineForm(f => ({ ...f, hardCapAmount: parseFloat(e.target.value) || null }))}
-                    className="h-8 text-xs" dir="ltr"
+                    className="h-11 lg:h-8 text-xs" dir="ltr"
                   />
                 </div>
               </div>
@@ -441,7 +480,7 @@ export default function BudgetDetailPage() {
                 <Input
                   value={lineForm.notes}
                   onChange={e => setLineForm(f => ({ ...f, notes: e.target.value }))}
-                  className="h-8 text-xs" placeholder="اختياري"
+                  className="h-11 lg:h-8 text-xs" placeholder="اختياري"
                 />
               </div>
 
@@ -485,7 +524,7 @@ export default function BudgetDetailPage() {
       </aside>
 
       {/* ═══════ RIGHT: Actual vs Budget Lines View ═══════ */}
-      <div className="flex-1 flex flex-col overflow-hidden">
+      <div className="flex min-h-[70dvh] flex-1 flex-col overflow-hidden lg:min-h-0">
         {/* Header */}
         <div className="px-4 py-3 border-b border-border flex items-center justify-between bg-muted/10">
           <div className="flex items-center gap-2">
@@ -500,14 +539,14 @@ export default function BudgetDetailPage() {
                 <div
                   className={`h-full rounded-full ${
                     summary.totalActual >= summary.totalPlanned ? 'bg-destructive' :
-                    summary.totalActual >= summary.totalPlanned * 0.8 ? 'bg-yellow-500' : 'bg-emerald-500'
+                    summary.totalActual >= summary.totalPlanned * 0.8 ? 'bg-warning' : 'bg-success'
                   }`}
                   style={{ width: `${Math.min(Math.round((summary.totalActual / summary.totalPlanned) * 100), 100)}%` }}
                 />
               </div>
               <span className={`text-xs font-bold ${
                 summary.totalActual >= summary.totalPlanned ? 'text-destructive' :
-                summary.totalActual >= summary.totalPlanned * 0.8 ? 'text-yellow-500' : 'text-emerald-500'
+                summary.totalActual >= summary.totalPlanned * 0.8 ? 'text-warning' : 'text-success'
               }`}>
                 {Math.round((summary.totalActual / summary.totalPlanned) * 100)}%
               </span>
@@ -533,8 +572,8 @@ export default function BudgetDetailPage() {
               const burnPct = line.BurnPct || 0;
               const ws = line.WarningState || 'ok';
 
-              const barColor = ws === 'over' ? 'bg-destructive' : ws === 'warning' ? 'bg-yellow-500' : 'bg-emerald-500';
-              const textColor = ws === 'over' ? 'text-destructive' : ws === 'warning' ? 'text-yellow-500' : 'text-emerald-500';
+              const barColor = ws === 'over' ? 'bg-destructive' : ws === 'warning' ? 'bg-warning' : 'bg-success';
+              const textColor = ws === 'over' ? 'text-destructive' : ws === 'warning' ? 'text-warning' : 'text-success';
               const typeColor = LINE_TYPE_COLORS[line.LineType as BudgetLineType] || LINE_TYPE_COLORS.other;
 
               return (
@@ -564,13 +603,13 @@ export default function BudgetDetailPage() {
                     <div className="flex items-center gap-1 shrink-0">
                       <button
                         onClick={() => openEditLine(line)}
-                        className="p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground transition-colors"
+                        className="flex size-10 items-center justify-center rounded hover:bg-accent lg:size-auto lg:p-1 text-muted-foreground hover:text-foreground transition-colors"
                       >
                         <Pencil className="w-3.5 h-3.5" />
                       </button>
                       <button
                         onClick={() => deleteLine(line.ID)}
-                        className="p-1 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors"
+                        className="flex size-10 items-center justify-center rounded hover:bg-destructive/10 lg:size-auto lg:p-1 text-muted-foreground hover:text-destructive transition-colors"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -578,7 +617,7 @@ export default function BudgetDetailPage() {
                   </div>
 
                   {/* Numbers row */}
-                  <div className="grid grid-cols-4 gap-3 mb-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-2">
                     <div>
                       <p className="text-[10px] text-muted-foreground">مخطط</p>
                       <p className="text-sm font-bold">{planned.toLocaleString('ar-EG')}</p>
@@ -591,7 +630,7 @@ export default function BudgetDetailPage() {
                     </div>
                     <div>
                       <p className="text-[10px] text-muted-foreground">متبقي</p>
-                      <p className={`text-sm font-bold ${remaining < 0 ? 'text-destructive' : 'text-emerald-500'}`}>
+                      <p className={`text-sm font-bold ${remaining < 0 ? 'text-destructive' : 'text-success'}`}>
                         {remaining.toLocaleString('ar-EG')}
                       </p>
                     </div>

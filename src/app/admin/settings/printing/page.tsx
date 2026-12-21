@@ -180,11 +180,11 @@ export default function PrinterControlPage() {
             href="/cut-compact-receipt.html"
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center justify-center rounded-md border border-border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted"
+            className="inline-flex min-h-11 items-center justify-center px-2 py-2 text-sm font-medium text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
           >
             معاينة الفاتورة المختصرة
           </Link>
-          {connected && <Button variant="outline" onClick={checkAgain} disabled={loading || saving || testing}>
+          {connected && <Button variant="ghost" size="sm" onClick={checkAgain} disabled={loading || saving || testing}>
             <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
             تحديث الحالة
           </Button>}
@@ -194,7 +194,7 @@ export default function PrinterControlPage() {
       <section className="rounded-2xl border border-border bg-surface p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <span className={`flex h-11 w-11 items-center justify-center rounded-xl ${running ? 'bg-emerald-500/10 text-emerald-500' : 'bg-muted text-muted-foreground'}`}>
+            <span className={`flex h-11 w-11 items-center justify-center rounded-xl ${running ? 'bg-success-soft text-success' : 'bg-muted text-muted-foreground'}`}>
               {connected ? <Printer className="h-5 w-5" /> : <WifiOff className="h-5 w-5" />}
             </span>
             <div>
@@ -221,13 +221,13 @@ export default function PrinterControlPage() {
       {(!connected || settings?.version !== REQUIRED_AGENT_VERSION) && <PrintAgentInstallerDownload />}
 
       {permission === 'denied' && !connected && (
-        <div role="alert" className="rounded-xl border border-amber-500/35 bg-amber-500/5 p-4 text-sm">
+        <div role="alert" className="rounded-xl border border-warning/35 bg-warning-soft p-4 text-sm">
           Chrome منع صلاحية Loopback. من إعدادات موقع ops.cutsaloon.com افتح Site settings
           ثم غيّر Loopback network إلى Allow، وبعدها اضغط «الاتصال / فحص الطابعة».
         </div>
       )}
       {connected && settings?.version !== REQUIRED_AGENT_VERSION && (
-        <div role="status" className="rounded-xl border border-amber-500/30 bg-amber-500/5 px-4 py-3 text-sm">
+        <div role="status" className="rounded-xl border border-warning/30 bg-warning-soft px-4 py-3 text-sm">
           برنامج الطباعة الحالي قديم لكنه متصل. التحكم والطباعة الأساسية يفضلوا متاحين أثناء تحديث باقي الأجهزة.
           عشان تستفيد من التشخيص الجديد حدّثه إلى V2 على جهاز الكاشير.
         </div>
@@ -247,7 +247,7 @@ export default function PrinterControlPage() {
         onTest={() => void test()}
       />
       {error && connected && <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">{error}</div>}
-      {notice && <div role="status" className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-4 py-3 text-sm text-foreground"><CheckCircle2 className="h-4 w-4 text-emerald-500" />{notice}</div>}
+      {notice && <div role="status" className="flex items-center gap-2 rounded-xl border border-success/30 bg-success-soft px-4 py-3 text-sm text-foreground"><CheckCircle2 className="h-4 w-4 text-success" />{notice}</div>}
 
       <div className="grid gap-6 lg:grid-cols-5">
         <section className="rounded-2xl border border-border bg-surface p-5 sm:p-6 lg:col-span-3">
@@ -298,8 +298,10 @@ export default function PrinterControlPage() {
         </div>
       </div>
 
-      <section className="rounded-2xl border border-border bg-surface p-5 sm:p-6">
-        <h2 className="text-base font-bold text-foreground">تشخيص سريع</h2>
+      <details className="rounded-2xl border border-border bg-surface p-5 sm:p-6">
+        <summary className="min-h-11 cursor-pointer py-2 text-base font-bold text-foreground">
+          تشخيص سريع (عند وجود مشكلة)
+        </summary>
         <div className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
           <div className="rounded-xl border border-border bg-muted/20 p-3">
             <div className="flex items-center gap-2 text-xs text-muted-foreground"><Monitor className="h-4 w-4" /> مكان التحكم</div>
@@ -326,7 +328,7 @@ export default function PrinterControlPage() {
           <ShieldCheck className="h-4 w-4 shrink-0" />
           الاتصال بالخدمة لا يضمن أن الورق خرج فعليًا. حالة الطابعة الميكانيكية وقائمة مهام Windows تحتاج فحص من الجهاز.
         </p>
-      </section>
+      </details>
     </div>
   );
 }

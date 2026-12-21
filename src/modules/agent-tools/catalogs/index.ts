@@ -1,0 +1,59 @@
+/**
+ * Scope registry.
+ *
+ * A bot turn is given one scope: the manager catalog reads across branches, the cashier catalog
+ * reads one branch. Names are unique across scopes, so a lookup can be scope-agnostic while the
+ * scope still decides what a turn is offered.
+ */
+import 'server-only';
+import { AGENT_TOOL_CATALOG } from '../catalog';
+import { AGENT_TOOL_ROUTE_LOADERS } from '../routeLoaders';
+import type { AgentToolDefinition, AgentToolRouteModule } from '../types';
+import { CASHIER_AGENT_TOOL_CATALOG } from './cashier';
+import { CASHIER_AGENT_TOOL_ROUTE_LOADERS } from './cashierLoaders';
+
+export const AGENT_TOOL_SCOPE_NAMES = ['manager', 'cashier'] as const;
+export type AgentToolScopeName = (typeof AGENT_TOOL_SCOPE_NAMES)[number];
+
+export const AGENT_TOOL_SCOPES: Readonly<Record<AgentToolScopeName, readonly AgentToolDefinition[]>> = {
+  manager: AGENT_TOOL_CATALOG,
+  cashier: CASHIER_AGENT_TOOL_CATALOG,
+};
+
+const SCOPE_BY_TOOL_NAME: ReadonlyMap<string, AgentToolScopeName> = new Map(
+  AGENT_TOOL_SCOPE_NAMES.flatMap((scope) =>
+    AGENT_TOOL_SCOPES[scope].map((tool) => [tool.name, scope] as const),
+  ),
+);
+
+const ALL_TOOLS_BY_NAME: ReadonlyMap<string, AgentToolDefinition> = new Map(
+  AGENT_TOOL_SCOPE_NAMES.flatMap((scope) =>
+    AGENT_TOOL_SCOPES[scope].map((tool) => [tool.name, tool] as const),
+  ),
+);
+
+const ALL_LOADERS: Readonly<Record<string, () => Promise<AgentToolRouteModule>>> = {
+  ...AGENT_TOOL_ROUTE_LOADERS,
+  ...CASHIER_AGENT_TOOL_ROUTE_LOADERS,
+};
+
+/** Scope a tool belongs to, or null when the name is in no catalog. */
+export function agentToolScopeOf(name: string): AgentToolScopeName | null {
+  return SCOPE_BY_TOOL_NAME.get(name) ?? null;
+}
+
+/** Catalog for one scope: what a turn in that scope may call. */
+export function agentToolsForScope(scope: AgentToolScopeName): readonly AgentToolDefinition[] {
+  return AGENT_TOOL_SCOPES[scope];
+}
+
+/** Scope-agnostic lookup, for the executor. Authorization still happens in the gate. */
+export function findAnyAgentTool(name: string): AgentToolDefinition | null {
+  return ALL_TOOLS_BY_NAME.get(name) ?? null;
+}
+
+export async function loadAnyAgentToolRoute(name: string): Promise<AgentToolRouteModule> {
+  const loader = ALL_LOADERS[name];
+  if (!loader) throw new Error(`No route loader registered for agent tool "${name}"`);
+  return loader();
+}

@@ -13,6 +13,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import PageHeader from '@/components/shared/PageHeader';
+import { AdminCardListSkeleton } from '@/components/shared/AdminPageSkeleton';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -134,10 +135,7 @@ export default function AdminBranchesPage() {
       )}
 
       {loading && branches.length === 0 ? (
-        <div className="mt-10 flex items-center justify-center gap-2 text-muted-foreground">
-          <Loader2 className="h-5 w-5 animate-spin" />
-          جاري التحميل…
-        </div>
+        <AdminCardListSkeleton cards={3} className="mt-6" label="جاري تحميل الفروع…" />
       ) : branches.length === 0 ? (
         <p className="mt-8 text-sm text-muted-foreground">لا توجد فروع مسجّلة.</p>
       ) : (

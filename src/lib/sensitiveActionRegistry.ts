@@ -58,6 +58,14 @@ export const SENSITIVE_ACTIONS: Record<string, SensitiveActionMetadata> = {
     requiresReason: false,
     sensitiveFields: ['password', 'token', 'secret', 'cookie'],
   },
+  transfer_invoice_branch: {
+    actionType: 'transfer_invoice_branch',
+    label: 'نقل فاتورة إلى فرع آخر',
+    entityType: 'TblinvServHead',
+    riskLevel: 'high',
+    requiresReason: true,
+    sensitiveFields: ['password', 'token', 'secret', 'cookie'],
+  },
   delete_invoice: {
     actionType: 'delete_invoice',
     label: 'حذف فاتورة مبيعات',

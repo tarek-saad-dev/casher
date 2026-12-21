@@ -4,15 +4,17 @@ import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import {
   Save, Loader2, AlertTriangle, CheckCircle2,
   Banknote, CreditCard, Wallet, Receipt,
-  TrendingDown, Filter, RotateCcw, Search, Zap, Edit2, Trash2, ChevronDown,
+  TrendingDown, Filter, RotateCcw, Search, Zap, Edit2, Trash2, ChevronDown, MoreVertical,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
 import { Badge } from '@/components/ui/badge';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import PageHeader from '@/components/shared/PageHeader';
 import { useShiftOperationalGate } from '@/components/session/ShiftOperationalGateProvider';
 import EditExpenseModal from '@/components/expenses/EditExpenseModal';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import ExpenseReceiptPopup from '@/components/expenses/ExpenseReceiptPopup';
 import { useSession } from '@/hooks/useSession';
 import type { ExpenseCategory, ExpenseRecord, PaymentMethod } from '@/lib/types';
@@ -102,6 +104,7 @@ export default function ExpensesPage() {
   const [amount, setAmount] = useState('');
   const [paymentMethodId, setPaymentMethodId] = useState<number | null>(null);
   const [notes, setNotes] = useState('');
+  const [showNotes, setShowNotes] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [saveSuccess, setSaveSuccess] = useState('');
@@ -134,6 +137,8 @@ export default function ExpensesPage() {
 
   // ──── Edit state ────
   const [editingExpense, setEditingExpense] = useState<ExpenseRecord | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{ id: number; invID: number } | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   // ──── Receipt state ────
   const [receiptExpense, setReceiptExpense] = useState<{
@@ -344,14 +349,8 @@ export default function ExpensesPage() {
   }, [selectedCatId, amount, paymentMethodId, notes, paymentMethods, resetForm, loadExpenses, ensureShiftWrite]);
 
   // ──── Delete expense ────
-  const handleDelete = useCallback(async (id: number, invID: number) => {
-    if (!confirm(`هل أنت متأكد من حذف المصروف #${invID}؟`)) return;
-    const reason = window.prompt('سبب حذف المصروف (مطلوب):');
-    if (reason === null) return;
-    if (!reason.trim()) {
-      addToast('error', 'يجب إدخال سبب للحذف');
-      return;
-    }
+  const handleDelete = useCallback(async (id: number, reason: string) => {
+    setDeleting(true);
     try {
       const res = await fetch(`/api/expenses/${id}`, {
         method: 'DELETE',
@@ -368,6 +367,9 @@ export default function ExpensesPage() {
       }
     } catch {
       addToast('error', 'خطأ في الاتصال بالخادم');
+    } finally {
+      setDeleting(false);
+      setDeleteTarget(null);
     }
   }, [loadExpenses, addToast]);
 
@@ -459,7 +461,7 @@ export default function ExpensesPage() {
                 onClick={() => applyPreset(key)}
                 className={`text-[10px] sm:text-[11px] px-2 sm:px-2.5 py-1 rounded-md border font-semibold transition-all ${activeDatePreset === key
                   ? 'border-primary bg-primary/15 text-primary shadow-sm shadow-primary/20'
-                  : 'border-border text-muted-foreground hover:border-border hover:text-foreground hover:bg-accent'
+                  : 'border-border text-muted-foreground hover:border-muted-foreground/50 hover:text-foreground hover:bg-accent'
                   }`}
                 title={fullLabel}
               >
@@ -472,7 +474,7 @@ export default function ExpensesPage() {
               onClick={() => { setShowCustomRange(v => !v); if (activeDatePreset !== 'custom') setActiveDatePreset('custom'); }}
               className={`text-[10px] sm:text-[11px] px-2 sm:px-2.5 py-1 rounded-md border font-semibold transition-all flex items-center gap-1 ${activeDatePreset === 'custom'
                 ? 'border-warning/60 bg-warning-soft text-warning'
-                : 'border-border text-muted-foreground hover:border-border hover:text-foreground hover:bg-accent'
+                : 'border-border text-muted-foreground hover:border-muted-foreground/50 hover:text-foreground hover:bg-accent'
                 }`}
             >
               <span className="hidden sm:inline">فترة مخصصة</span>
@@ -546,17 +548,15 @@ export default function ExpensesPage() {
           <div className="flex items-center justify-between">
             <p className="text-[10px] text-muted-foreground">
               <span className="text-muted-foreground font-medium">{periodLabel}</span>
-              {expenses.length > 0 && !loadingHistory && (
-                <span className="mr-1.5 text-muted-foreground">— {expenses.length} عملية</span>
-              )}
             </p>
             <button
               onClick={loadExpenses}
               disabled={!!dateError}
-              className="text-[10px] text-muted-foreground hover:text-foreground flex items-center gap-1 transition-colors disabled:opacity-40"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center text-muted-foreground hover:text-foreground transition-colors disabled:opacity-40 md:min-h-0 md:min-w-0"
+              aria-label="تحديث قائمة المصروفات"
+              title="تحديث"
             >
-              <RotateCcw className="w-3 h-3" />
-              تحديث
+              <RotateCcw className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
@@ -628,7 +628,7 @@ export default function ExpensesPage() {
                       <div className="flex items-center gap-2.5 min-w-0 flex-1">
                         <div className={`flex items-center justify-center w-10 h-10 rounded-full shrink-0 ${rank === 1 ? 'bg-warning text-warning-foreground' :
                             rank === 2 ? 'bg-muted text-muted-foreground' :
-                              rank === 3 ? 'bg-warning text-warning-foreground' :
+                              rank === 3 ? 'bg-brand-soft text-brand-deep' :
                                 'bg-destructive/10 text-destructive'
                           }`}>
                           {rank && rank <= 3 ? (
@@ -643,17 +643,6 @@ export default function ExpensesPage() {
                             <Badge variant="outline" className="text-[9px] h-4 px-1">
                               #{exp.invID}
                             </Badge>
-                            {sortByAmountDesc && rank && rank <= 3 && (
-                              <Badge
-                                variant="outline"
-                                className={`text-[10px] h-5 px-2 font-bold ${rank === 1 ? 'bg-warning-soft border-warning/30 text-warning' :
-                                    rank === 2 ? 'bg-muted border-border text-foreground' :
-                                      'bg-warning-soft border-warning/30 text-warning'
-                                  }`}
-                              >
-                                {rank === 1 ? '🥇 الأعلى' : rank === 2 ? '🥈' : '🥉'}
-                              </Badge>
-                            )}
                           </div>
                           <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
                             <span>{fmtDate(exp.invDate)}</span>
@@ -678,23 +667,35 @@ export default function ExpensesPage() {
                         </div>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0 mr-2">
-                        <button
-                          onClick={() => setEditingExpense(exp)}
-                          className="p-1.5 hover:bg-accent rounded-lg transition-colors"
-                          title="تعديل"
-                        >
-                          <Edit2 className="w-3.5 h-3.5 text-muted-foreground hover:text-foreground" />
-                        </button>
-                        <button
-                          onClick={() => handleDelete(exp.ID, exp.invID)}
-                          className="inline-flex min-h-11 min-w-11 items-center justify-center md:min-h-0 md:min-w-0 p-1.5 hover:bg-destructive-soft rounded-lg transition-colors"
-                          title="حذف"
-                        >
-                          <Trash2 className="w-3.5 h-3.5 text-destructive hover:text-destructive" />
-                        </button>
                         <span className="text-sm font-black text-destructive">
                           {exp.GrandTolal?.toLocaleString('ar-EG')} ج.م
                         </span>
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <button
+                              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground md:min-h-0 md:min-w-0"
+                              aria-label={`إجراءات المصروف #${exp.invID}`}
+                              aria-haspopup="menu"
+                            >
+                              <MoreVertical className="w-4 h-4" aria-hidden />
+                            </button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="min-w-[180px]">
+                            <DropdownMenuItem onClick={() => setEditingExpense(exp)}>
+                              <Edit2 className="ms-2 h-4 w-4" aria-hidden />
+                              تعديل
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                              disabled={deleting}
+                              onClick={() => setDeleteTarget({ id: exp.ID, invID: exp.invID })}
+                              className="text-destructive focus:text-destructive"
+                            >
+                              <Trash2 className="ms-2 h-4 w-4" aria-hidden />
+                              حذف
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
                       </div>
                     </div>
                   );
@@ -821,7 +822,7 @@ export default function ExpensesPage() {
             <div>
               <h3 className="text-sm font-semibold text-muted-foreground mb-2">المبلغ (ج.م)</h3>
               <Input
-                type="number"
+                type="number" inputMode="decimal"
                 min="0"
                 step="0.01"
                 placeholder="أدخل المبلغ"
@@ -837,7 +838,7 @@ export default function ExpensesPage() {
             {/* Payment Method */}
             <div>
               <h3 className="text-sm font-semibold text-muted-foreground mb-2">طريقة الدفع</h3>
-              <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-thin scrollbar-thumb-border scrollbar-track-transparent">
+              <div className="flex flex-wrap gap-2 pb-1 sm:flex-nowrap sm:overflow-x-auto scrollbar-thin scrollbar-thumb-border scrollbar-track-transparent">
                 {paymentMethods.map((m) => {
                   const isSelected = paymentMethodId === m.ID;
                   const icon = PAYMENT_ICONS[m.Name] || <Wallet className="w-4 h-4" />;
@@ -863,15 +864,26 @@ export default function ExpensesPage() {
 
             <Separator />
 
-            {/* Notes */}
+            {/* Notes (optional) — collapsed until needed; stays open once filled */}
             <div>
-              <h3 className="text-sm font-semibold text-muted-foreground mb-2">ملاحظات (اختياري)</h3>
-              <Input
-                placeholder="وصف المصروف..."
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                className="text-sm"
-              />
+              <button
+                type="button"
+                onClick={() => setShowNotes((v) => !v)}
+                aria-expanded={showNotes || !!notes}
+                className="flex min-h-11 items-center gap-1 text-sm font-semibold text-muted-foreground hover:text-foreground md:min-h-0"
+              >
+                ملاحظات (اختياري)
+                <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showNotes || notes ? 'rotate-180' : ''}`} aria-hidden />
+              </button>
+              {(showNotes || notes) && (
+                <Input
+                  placeholder="وصف المصروف..."
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  className="text-sm mt-2"
+                  aria-label="ملاحظات المصروف"
+                />
+              )}
             </div>
 
             {/* Error */}
@@ -912,10 +924,10 @@ export default function ExpensesPage() {
 
             {/* Reset */}
             <Button
-              variant="outline"
+              variant="ghost"
               size="sm"
-              className="w-full"
-              onClick={() => { resetForm(); setPaymentMethodId(null); }}
+              className="w-full text-muted-foreground"
+              onClick={() => { resetForm(); setPaymentMethodId(null); setShowNotes(false); }}
             >
               <RotateCcw className="w-4 h-4 ml-2" />
               مسح النموذج
@@ -924,6 +936,18 @@ export default function ExpensesPage() {
         </div>
       </aside>
       </div>
+
+      <ConfirmDialog
+        open={!!deleteTarget}
+        title={deleteTarget ? `حذف المصروف #${deleteTarget.invID}؟` : ''}
+        description="سيتم حذف المصروف وتأثيره من الحسابات. هذا الإجراء لا يمكن التراجع عنه."
+        confirmLabel="حذف"
+        destructive
+        confirming={deleting}
+        reasonLabel="سبب حذف المصروف (مطلوب)"
+        onConfirm={(reason) => deleteTarget && void handleDelete(deleteTarget.id, reason)}
+        onCancel={() => setDeleteTarget(null)}
+      />
 
       {/* Edit Modal */}
       {editingExpense && (

@@ -335,10 +335,10 @@ describe('DRVO-016 CUT compatibility policy', () => {
   it('branch badge colours follow the tenant branch order', async () => {
     const { hrBranchPalette } = await import('@/lib/hr/hrBranchUi');
     const cut = ['GLEEM', 'CAMP_CAESAR'];
-    expect(hrBranchPalette('GLEEM', cut).badge).toMatch(/sky/);
-    expect(hrBranchPalette('CAMP_CAESAR', cut).badge).toMatch(/amber/);
-    expect(hrBranchPalette('B_MAIN', ['B_MAIN']).badge).toMatch(/sky/);
-    expect(hrBranchPalette('GLEEM', ['B_MAIN']).badge).toMatch(/zinc/);
+    expect(hrBranchPalette('GLEEM', cut).badge).toMatch(/info/);
+    expect(hrBranchPalette('CAMP_CAESAR', cut).badge).toMatch(/warning/);
+    expect(hrBranchPalette('B_MAIN', ['B_MAIN']).badge).toMatch(/info/);
+    expect(hrBranchPalette('GLEEM', ['B_MAIN']).badge).toMatch(/muted/);
   });
 
   it('service catalog IDs belong to CASHER_BOOT only', async () => {

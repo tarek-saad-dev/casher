@@ -172,7 +172,7 @@ export default function TreasuryMovementsTable({
             <button
               onClick={() => onPageChange(pagination.page - 1)}
               disabled={pagination.page === 1}
-              className="p-2 bg-muted border border-border rounded-lg text-muted-foreground hover:bg-muted/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              className="inline-flex min-h-10 min-w-10 items-center justify-center p-2 bg-muted border border-border rounded-lg md:min-h-0 md:min-w-0 text-muted-foreground hover:bg-muted/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <ChevronRight className="h-4 w-4" />
             </button>
@@ -184,7 +184,7 @@ export default function TreasuryMovementsTable({
                   <button
                     key={pageNum}
                     onClick={() => onPageChange(pageNum)}
-                    className={`px-3 py-1 rounded-lg text-sm font-medium transition-colors ${
+                    className={`inline-flex min-h-10 min-w-10 items-center justify-center px-3 py-1 rounded-lg text-sm font-medium transition-colors md:min-h-0 md:min-w-0 ${
                       pagination.page === pageNum
                         ? 'bg-primary/20 text-primary border border-primary/30'
                         : 'bg-muted text-muted-foreground border border-border hover:bg-muted/80'
@@ -199,7 +199,7 @@ export default function TreasuryMovementsTable({
             <button
               onClick={() => onPageChange(pagination.page + 1)}
               disabled={pagination.page === pagination.totalPages}
-              className="p-2 bg-muted border border-border rounded-lg text-muted-foreground hover:bg-muted/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              className="inline-flex min-h-10 min-w-10 items-center justify-center p-2 bg-muted border border-border rounded-lg md:min-h-0 md:min-w-0 text-muted-foreground hover:bg-muted/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>

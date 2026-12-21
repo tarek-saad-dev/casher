@@ -234,7 +234,7 @@ export default function EmployeeInterBranchSettlementModal({
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
-      <DialogContent className="bg-surface border-border text-foreground max-w-lg max-h-[90vh] overflow-y-auto" dir="rtl">
+      <DialogContent className="bg-surface border-border text-foreground sm:max-w-lg max-h-[90vh] overflow-y-auto" dir="rtl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-lg">
             <ArrowLeftRight className="w-5 h-5 text-primary" />
@@ -243,7 +243,7 @@ export default function EmployeeInterBranchSettlementModal({
         </DialogHeader>
 
         {!dualWriteEnabled ? (
-          <div className="p-3 rounded-lg border border-amber-500/30 bg-amber-500/5 text-amber-300 text-sm">
+          <div className="p-3 rounded-lg border border-warning/30 bg-warning-soft text-warning text-sm">
             تتطلب الميزة تفعيل EMP_LEDGER_DUAL_WRITE_ENABLED
           </div>
         ) : null}
@@ -297,15 +297,15 @@ export default function EmployeeInterBranchSettlementModal({
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 text-sm">
-                  <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-3">
+                  <div className="rounded-lg border border-success/20 bg-success-soft p-3">
                     <p className="text-xs text-muted-foreground mb-1">المصدر (دائن)</p>
                     <p className="font-semibold">{shortCode(pairOptions.find((p) => String(p.source.branchId) === sourceBranchId)?.source.branchCode ?? '')}</p>
-                    <p className="font-mono text-emerald-400">{fmt(sourceBal)} ج.م</p>
+                    <p className="font-mono text-success">{fmt(sourceBal)} ج.م</p>
                   </div>
-                  <div className="rounded-lg border border-rose-500/20 bg-rose-500/5 p-3">
+                  <div className="rounded-lg border border-destructive/20 bg-destructive-soft p-3">
                     <p className="text-xs text-muted-foreground mb-1">المستفيد (مدين)</p>
                     <p className="font-semibold">{shortCode(pairOptions.find((p) => String(p.dest.branchId) === destBranchId)?.dest.branchCode ?? '')}</p>
-                    <p className="font-mono text-rose-400">{fmt(destBal)} ج.م</p>
+                    <p className="font-mono text-destructive">{fmt(destBal)} ج.م</p>
                   </div>
                 </div>
 
@@ -315,7 +315,7 @@ export default function EmployeeInterBranchSettlementModal({
                   </label>
                   <div className="flex gap-2">
                     <Input
-                      type="number"
+                      type="number" inputMode="decimal"
                       min={0}
                       step="0.01"
                       value={amount}
@@ -335,8 +335,8 @@ export default function EmployeeInterBranchSettlementModal({
                 </div>
 
                 {sourceAfter != null && destAfter != null && totalAfter != null && (
-                  <div className="rounded-lg border border-sky-500/25 bg-sky-500/5 p-3 space-y-1.5 text-sm">
-                    <p className="font-medium text-sky-200">بعد التسوية</p>
+                  <div className="rounded-lg border border-info/25 bg-info-soft p-3 space-y-1.5 text-sm">
+                    <p className="font-medium text-info">بعد التسوية</p>
                     <div className="flex justify-between"><span>المصدر</span><span className="font-mono">{fmt(sourceAfter)}</span></div>
                     <div className="flex justify-between"><span>المستفيد</span><span className="font-mono">{fmt(destAfter)}</span></div>
                     <div className="flex justify-between border-t border-border/50 pt-1.5">
@@ -424,7 +424,7 @@ export default function EmployeeInterBranchSettlementModal({
             )}
 
             {error ? (
-              <div className="p-3 rounded-lg border border-rose-500/30 bg-rose-500/5 text-rose-300 text-sm">
+              <div className="p-3 rounded-lg border border-destructive/30 bg-destructive-soft text-destructive text-sm">
                 {error}
               </div>
             ) : null}

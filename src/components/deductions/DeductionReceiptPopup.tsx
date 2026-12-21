@@ -364,7 +364,7 @@ export default function DeductionReceiptPopup({ open, deduction, onClose }: Dedu
         {/* Progress bar */}
         <div className="absolute top-0 left-0 right-0 h-1 bg-muted rounded-t-lg overflow-hidden">
           <div
-            className="h-full bg-red-600 transition-all duration-100"
+            className="h-full bg-destructive transition-all duration-100"
             style={{ width: `${progress}%` }}
           />
         </div>
@@ -372,8 +372,8 @@ export default function DeductionReceiptPopup({ open, deduction, onClose }: Dedu
         {/* Header */}
         <div className="flex items-center justify-between mb-2">
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-full bg-red-500/10 flex items-center justify-center">
-              <AlertTriangle className="w-4 h-4 text-red-500" />
+            <div className="w-8 h-8 rounded-full bg-destructive-soft flex items-center justify-center">
+              <AlertTriangle className="w-4 h-4 text-destructive" />
             </div>
             <div>
               <p className="text-sm font-bold">تم تسجيل الخصم</p>
@@ -423,8 +423,8 @@ export default function DeductionReceiptPopup({ open, deduction, onClose }: Dedu
           )}
         </div>
 
-        {printError && <p role="alert" className="text-xs text-red-600">{printError}</p>}
-        {printSuccess && <p role="status" className="text-xs text-green-700">تم إرسال الإيصال لقائمة انتظار الطابعة.</p>}
+        {printError && <p role="alert" className="text-xs text-destructive">{printError}</p>}
+        {printSuccess && <p role="status" className="text-xs text-success">تم إرسال الإيصال لقائمة انتظار الطابعة.</p>}
         {printError && !policyBlocked && (
           <Button variant="outline" size="sm" className="w-full text-xs" onClick={handleBrowserFallback}>
             طباعة من المتصفح
@@ -442,7 +442,7 @@ export default function DeductionReceiptPopup({ open, deduction, onClose }: Dedu
           </Button>
           <Button
             size="sm"
-            className="flex-1 text-xs gap-1 bg-red-600 hover:bg-red-700"
+            className="flex-1 text-xs gap-1 bg-destructive text-destructive-foreground hover:bg-destructive/90"
             onClick={handlePrint}
             disabled={printing}
           >

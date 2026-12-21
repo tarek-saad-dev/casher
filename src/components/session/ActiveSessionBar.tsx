@@ -38,7 +38,7 @@ function ActiveSessionBar() {
     closeMyShift,
     refresh,
   } = useSession();
-  const { showToast } = useOperationalToast();
+  const { showToast, showErrorToast } = useOperationalToast();
   const [mounted, setMounted] = useState(false);
   const [now, setNow] = useState(() => new Date());
   const [showLogoutModal, setShowLogoutModal] = useState(false);
@@ -101,7 +101,7 @@ function ActiveSessionBar() {
       try {
         await closeMyShift(shift.ID);
       } catch (err) {
-        showToast(mapOperationalError(err, 'فشل إغلاق الوردية — لم يتم تسجيل الخروج'));
+        showErrorToast(mapOperationalError(err, 'فشل إغلاق الوردية — لم يتم تسجيل الخروج'));
         return;
       }
     }
@@ -128,7 +128,7 @@ function ActiveSessionBar() {
 
       if (!closeRes.ok) {
         const data = await closeRes.json().catch(() => ({}));
-        showToast(mapOperationalError(
+        showErrorToast(mapOperationalError(
           new Error(data.error || 'فشل إغلاق الوردية'),
           'فشل إغلاق الوردية — لم يتم تسجيل الخروج',
         ));
@@ -168,7 +168,7 @@ function ActiveSessionBar() {
       setCloseShiftOpen(false);
       showToast(`تم إنهاء وردية ${opLabel}`);
     } catch (err) {
-      showToast(mapOperationalError(err, 'فشل إنهاء الوردية'));
+      showErrorToast(mapOperationalError(err, 'فشل إنهاء الوردية'));
     } finally {
       setBusyClose(false);
     }
@@ -228,14 +228,14 @@ function ActiveSessionBar() {
     >
       {/* Desktop: branch context + shift state (always visible — ADR-023 global context) */}
       <div className="hidden min-w-0 flex-1 items-center gap-2.5 xl:flex">
-        <div className="flex h-8 min-w-0 items-center gap-1.5 rounded-lg border border-border bg-card px-2">
+        <div className="flex h-8 max-md:h-11 min-w-0 items-center gap-1.5 rounded-lg border border-border bg-card px-2">
           <span className="whitespace-nowrap text-muted-foreground">الفرع</span>
           <BranchSwitcher />
         </div>
 
         {hasOpenShift && operationalBranch ? (
           <div
-            className={`flex h-8 min-w-0 items-center gap-2 rounded-lg border px-2.5 ${shiftTone}`}
+            className={`flex h-8 max-md:h-11 min-w-0 items-center gap-2 rounded-lg border px-2.5 ${shiftTone}`}
             title={
               viewMatchesOperational
                 ? `تعمل في ${opLabel}`
@@ -250,7 +250,7 @@ function ActiveSessionBar() {
             </span>
           </div>
         ) : (
-          <div className={`flex h-8 items-center gap-2 rounded-lg border px-2.5 ${shiftTone}`}>
+          <div className={`flex h-8 max-md:h-11 items-center gap-2 rounded-lg border px-2.5 ${shiftTone}`}>
             <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden />
             <span className="whitespace-nowrap">لا توجد وردية مفتوحة</span>
           </div>
@@ -258,11 +258,11 @@ function ActiveSessionBar() {
 
         {hasOpenShift && operationalBranch ? (
           <div className="flex items-center gap-1">
-            <OperationalHandoffControl className="h-8 whitespace-nowrap rounded-md px-2 text-xs font-semibold text-primary hover:bg-primary-soft" />
+            <OperationalHandoffControl className="h-8 max-md:h-11 whitespace-nowrap rounded-md px-2 text-xs font-semibold text-primary hover:bg-primary-soft" />
             <button
               type="button"
               onClick={requestEndShift}
-              className="h-8 whitespace-nowrap rounded-md px-2 text-xs font-medium text-muted-foreground hover:bg-destructive-soft hover:text-destructive"
+              className="h-8 max-md:h-11 whitespace-nowrap rounded-md px-2 text-xs font-medium text-muted-foreground hover:bg-destructive-soft hover:text-destructive"
             >
               إنهاء الوردية
             </button>
@@ -275,7 +275,7 @@ function ActiveSessionBar() {
         <button
           type="button"
           onClick={() => setMobileSheetOpen(true)}
-          className={`flex h-8 min-w-0 items-center gap-1.5 rounded-lg border px-2 text-xs font-semibold ${shiftTone}`}
+          className={`flex h-8 max-md:h-11 min-w-0 items-center gap-1.5 rounded-lg border px-2 text-xs font-semibold ${shiftTone}`}
           aria-label="الحالة التشغيلية"
         >
           <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden />
@@ -283,14 +283,14 @@ function ActiveSessionBar() {
         </button>
         <OperationalHandoffControl
           label="نقل التشغيل"
-          className="h-8 whitespace-nowrap rounded-lg bg-primary-soft px-2 text-xs font-semibold text-primary"
+          className="h-8 max-md:h-11 whitespace-nowrap rounded-lg bg-primary-soft px-2 text-xs font-semibold text-primary"
         />
       </div>
 
       {/* End: environment toggle, user, logout */}
       <div className="flex shrink-0 items-center gap-1.5 xl:gap-2">
         {!isPosPage && <DbToggleButton />}
-        <div className="hidden h-8 items-center gap-1.5 rounded-lg px-1.5 sm:flex">
+        <div className="hidden h-8 max-md:h-11 items-center gap-1.5 rounded-lg px-1.5 sm:flex">
           <span className="flex size-7 items-center justify-center rounded-full bg-brand-soft text-brand">
             <User className="size-3.5" aria-hidden />
           </span>

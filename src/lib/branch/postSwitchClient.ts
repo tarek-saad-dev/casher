@@ -38,6 +38,15 @@ export function clearClientBranchOwnedState(): void {
 /**
  * Confirm before discarding unsaved work when a page exposes a dirty marker.
  * Uses existing registries when present; otherwise a lightweight beforeunload-style check.
+ *
+ * NOTE: intentionally still native confirm(). This is a synchronous,
+ * non-React helper: performBranchSwitch() branches on the boolean before any
+ * UI can mount, and there is no app-wide promise-based confirm service /
+ * ConfirmDialog host to await. Converting requires making this (and its
+ * callers in BranchSwitcher / OperationalMobileSheet / admin branches pages)
+ * async around a shared confirm host — out of scope for the component sweep.
+ * The dirty marker is also currently never set anywhere in src, so this
+ * branch does not fire today.
  */
 export function confirmDiscardUnsavedWorkIfNeeded(): boolean {
   if (typeof window === 'undefined') return true;

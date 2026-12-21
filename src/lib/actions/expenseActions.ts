@@ -2,6 +2,7 @@
  * Expense domain actions — single execution path.
  */
 
+import { assertSingleMovementCanChange } from '@/apps/treasury/internal/assertSingleMovementCanChange';
 import { sql } from '@/lib/db';
 import {
   findPairedDeductionSettlementId,
@@ -74,6 +75,7 @@ export async function updateExpense(
   ) {
     throw new Error('غير موجود');
   }
+  await assertSingleMovementCanChange(transaction, id);
 
   const editEntry = {
     editedAt: new Date().toISOString(),
@@ -167,6 +169,7 @@ export async function updateExpenseCategory(
   ) {
     throw new Error('غير موجود');
   }
+  await assertSingleMovementCanChange(transaction, id);
 
   if (current.invType !== 'مصروفات' || current.inOut !== 'out') {
     throw new Error('هذه المعاملة ليست مصروف');
@@ -227,6 +230,7 @@ export async function deleteExpense(
   ) {
     throw new Error('غير موجود');
   }
+  await assertSingleMovementCanChange(transaction, id);
 
   const { buildStaffActorContext } = await import('@/lib/bookingSchedulingComposition');
   const { assertLegacyBranchInTenant, isTenantContextError, requireActorTenantId } = await import(

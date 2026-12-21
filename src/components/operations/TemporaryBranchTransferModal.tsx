@@ -1,8 +1,17 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, useId } from 'react';
 import { ArrowLeftRight, CheckCircle2, Loader2, MapPin, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { getOperationalDate } from '@/lib/businessDate';
 import { cn } from '@/lib/utils';
 
@@ -162,6 +171,12 @@ export function TemporaryBranchTransferModal({
   const [previewing, setPreviewing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Shared ConfirmDialog renders at z-50, below this modal's z-[100]; keep a
+  // local reason dialog on the same primitives until ConfirmDialog gains a
+  // z-index / overlay-className extension.
+  const [cancelReasonOpen, setCancelReasonOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
+  const cancelReasonId = useId();
 
   const isFutureDate = workDate > getOperationalDate();
 
@@ -577,10 +592,15 @@ export function TemporaryBranchTransferModal({
     }
   };
 
-  const cancelActiveTransfer = async () => {
+  const cancelActiveTransfer = () => {
     if (!empId || !selectedEmployee?.isTransferred) return;
-    const cancelReason = window.prompt('سبب إلغاء النقل الطارئ');
-    if (!cancelReason?.trim()) return;
+    setCancelReason('');
+    setCancelReasonOpen(true);
+  };
+
+  const performCancelActiveTransfer = async (cancelReason: string) => {
+    if (!empId || !selectedEmployee?.isTransferred) return;
+    if (!cancelReason.trim()) return;
 
     setBusy(true);
     setError(null);
@@ -616,8 +636,8 @@ export function TemporaryBranchTransferModal({
       <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-border bg-surface shadow-2xl">
         <div className="flex items-center justify-between border-b border-border px-5 py-4">
           <div className="flex min-w-0 items-center gap-3">
-            <div className="rounded-xl bg-amber-500/15 p-2.5">
-              <ArrowLeftRight className="h-5 w-5 text-amber-400" />
+            <div className="rounded-xl bg-warning-soft p-2.5">
+              <ArrowLeftRight className="h-5 w-5 text-warning" />
             </div>
             <div className="min-w-0">
               <h2 className="truncate text-lg font-bold text-foreground">نقل موظف اليوم</h2>
@@ -625,11 +645,11 @@ export function TemporaryBranchTransferModal({
                 نقل طارئ لتاريخ {workDate} فقط — لا يعدّل الجدول الأسبوعي
               </p>
               {isFutureDate ? (
-                <p className="mt-1 text-[11px] leading-relaxed text-violet-200/90">
+                <p className="mt-1 text-[11px] leading-relaxed text-brand">
                   أنت بتخطط ليوم لاحق — بعد الحفظ هيظهر فرع اليوم الجديد في قائمة الحضور فورًا.
                 </p>
               ) : (
-                <p className="mt-1 text-[11px] leading-relaxed text-amber-200/90">
+                <p className="mt-1 text-[11px] leading-relaxed text-warning">
                   قبل ساعة البداية يفضل يظهر في الفرع الأصلي فقط. من ساعة البداية يظهر في
                   الوجهة — بعد ما تقفل حضور الفرع السابق (انصراف).
                 </p>
@@ -661,19 +681,19 @@ export function TemporaryBranchTransferModal({
             <>
               {/* Assignment context */}
               {assignmentContext ? (
-                <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 px-3.5 py-3 space-y-2">
+                <div className="rounded-xl border border-info/30 bg-info-soft px-3.5 py-3 space-y-2">
                   <div className="flex items-start gap-2">
-                    <MapPin className="h-4 w-4 text-sky-300 mt-0.5 shrink-0" />
+                    <MapPin className="h-4 w-4 text-info mt-0.5 shrink-0" />
                     <div className="min-w-0 space-y-1 text-sm">
-                      <p className="font-medium text-sky-50">
+                      <p className="font-medium text-info">
                         هذا الموظف معيَّن اليوم من الطبقة:{' '}
-                        <span className="text-white">
+                        <span className="text-foreground">
                           {assignmentContext.assignedLayerTitleAr}
                         </span>
                       </p>
-                      <p className="text-sky-100/90 text-[13px]">
+                      <p className="text-info text-[13px]">
                         في فرع:{' '}
-                        <strong className="text-white">
+                        <strong className="text-foreground">
                           {assignmentContext.assignedBranchName}
                         </strong>
                         {assignmentContext.assignedHoursLabel
@@ -681,13 +701,13 @@ export function TemporaryBranchTransferModal({
                           : ''}
                       </p>
                       {assignmentContext.baseScheduleSourceAr && (
-                        <p className="text-[11px] text-sky-200/70">
+                        <p className="text-[11px] text-info">
                           مصدر الجدول: {assignmentContext.baseScheduleSourceAr}
                         </p>
                       )}
-                      <p className="text-[11px] text-sky-200/60">
+                      <p className="text-[11px] text-info">
                         الموظف:{' '}
-                        <strong className="text-sky-50">{employeeDisplayName}</strong>
+                        <strong className="text-info">{employeeDisplayName}</strong>
                       </p>
                     </div>
                   </div>
@@ -708,7 +728,7 @@ export function TemporaryBranchTransferModal({
                       className={cn(
                         'rounded-xl border px-3 py-2.5 text-sm font-medium transition-colors',
                         direction === 'send'
-                          ? 'border-amber-500/50 bg-amber-500/15 text-amber-100'
+                          ? 'border-warning/50 bg-warning-soft text-warning'
                           : 'border-border bg-surface-muted text-muted-foreground hover:text-foreground',
                       )}
                     >
@@ -721,7 +741,7 @@ export function TemporaryBranchTransferModal({
                       className={cn(
                         'rounded-xl border px-3 py-2.5 text-sm font-medium transition-colors',
                         direction === 'pull'
-                          ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-100'
+                          ? 'border-success/50 bg-success-soft text-success'
                           : 'border-border bg-surface-muted text-muted-foreground hover:text-foreground',
                       )}
                     >
@@ -795,18 +815,18 @@ export function TemporaryBranchTransferModal({
               </div>
 
               {selectedEmployee?.isTransferred && (
-                <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+                <div className="rounded-xl border border-warning/30 bg-warning-soft p-3 text-xs text-warning">
                   <p className="font-medium">هذا الموظف عليه نقل طارئ نشط اليوم.</p>
                   {selectedEmployee.transferReason ? (
-                    <p className="mt-1 text-amber-200/80">السبب: {selectedEmployee.transferReason}</p>
+                    <p className="mt-1 text-warning">السبب: {selectedEmployee.transferReason}</p>
                   ) : null}
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
-                    className="mt-2 border-amber-500/40 text-amber-100"
+                    className="mt-2 border-warning/40 text-warning"
                     disabled={busy}
-                    onClick={() => void cancelActiveTransfer()}
+                    onClick={cancelActiveTransfer}
                   >
                     إلغاء النقل الطارئ
                   </Button>
@@ -818,7 +838,7 @@ export function TemporaryBranchTransferModal({
                 <label className="block space-y-1.5 text-sm">
                   <span className="font-medium text-foreground/80">نقل من الفرع</span>
                   <div
-                    className="w-full rounded-lg border border-border bg-zinc-900/60 px-3 py-2.5 text-sm text-foreground"
+                    className="w-full rounded-lg border border-border bg-muted px-3 py-2.5 text-sm text-foreground"
                     aria-readonly
                   >
                     {fromBranchLabel}
@@ -834,11 +854,11 @@ export function TemporaryBranchTransferModal({
                   <span className="font-medium text-foreground/80">إلى الفرع</span>
                   {direction === 'pull' ? (
                     <div
-                      className="w-full rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2.5 text-sm text-foreground"
+                      className="w-full rounded-lg border border-success/30 bg-success-soft px-3 py-2.5 text-sm text-foreground"
                       aria-readonly
                     >
                       {toBranchLabel || 'الفرع الحالي'}
-                      <span className="block text-[10px] text-emerald-200/70 mt-0.5">
+                      <span className="block text-[10px] text-success mt-0.5">
                         الفرع اللي واقف فيه دلوقتي
                       </span>
                     </div>
@@ -935,8 +955,8 @@ export function TemporaryBranchTransferModal({
 
               {preview && (
                 <div className="space-y-3">
-                  <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3">
-                    <p className="text-sm font-semibold text-emerald-100 mb-2">ماذا سيحدث بعد النقل؟</p>
+                  <div className="rounded-xl border border-success/30 bg-success-soft p-3">
+                    <p className="text-sm font-semibold text-success mb-2">ماذا سيحدث بعد النقل؟</p>
                     <ul className="space-y-1.5">
                       {transferOutcomeItems({
                         preview,
@@ -945,10 +965,10 @@ export function TemporaryBranchTransferModal({
                       }).map((item) => (
                         <li
                           key={item.text}
-                          className={`flex items-start gap-2 text-xs ${item.ok ? 'text-emerald-100' : 'text-amber-200'}`}
+                          className={`flex items-start gap-2 text-xs ${item.ok ? 'text-success' : 'text-warning'}`}
                         >
                           <CheckCircle2
-                            className={`h-3.5 w-3.5 mt-0.5 shrink-0 ${item.ok ? 'text-emerald-400' : 'text-amber-400'}`}
+                            className={`h-3.5 w-3.5 mt-0.5 shrink-0 ${item.ok ? 'text-success' : 'text-warning'}`}
                           />
                           <span>{item.text}</span>
                         </li>
@@ -971,7 +991,7 @@ export function TemporaryBranchTransferModal({
                     {preview.resolvedDestinationWindow?.overnight ? ' (+1)' : ''}
                   </p>
                   {preview.attendance?.hasOpen ? (
-                    <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-2 py-1.5 text-amber-200">
+                    <p className="rounded-lg border border-warning/40 bg-warning-soft px-2 py-1.5 text-warning">
                       عنده حضور مفتوح في الفرع السابق — لازم انصراف هناك قبل فتح الحضور في
                       الوجهة.
                     </p>
@@ -980,7 +1000,7 @@ export function TemporaryBranchTransferModal({
                     قبل ساعة البداية: يظهر في الفرع الأصلي فقط. بعدها: يظهر في الوجهة.
                   </p>
                   {preview.warnings?.map((w) => (
-                    <p key={w} className="text-amber-300">
+                    <p key={w} className="text-warning">
                       {w}
                     </p>
                   ))}
@@ -989,7 +1009,7 @@ export function TemporaryBranchTransferModal({
                     return (
                       <p
                         key={b.code}
-                        className={soft ? 'text-amber-300' : 'text-destructive'}
+                        className={soft ? 'text-warning' : 'text-destructive'}
                       >
                         {soft ? '⚠ ' : ''}
                         {b.message}
@@ -998,7 +1018,7 @@ export function TemporaryBranchTransferModal({
                   })}
                   {(preview.affectedBookings?.length ?? 0) > 0 && (
                     <div className="pt-1">
-                      <p className="font-medium text-amber-300">
+                      <p className="font-medium text-warning">
                         حجوزات في فرع المصدر (لا تُنقل تلقائياً):
                       </p>
                       {preview.affectedBookings?.map((bk) => (
@@ -1009,10 +1029,10 @@ export function TemporaryBranchTransferModal({
                     </div>
                   )}
                   {preview.canTransfer && (
-                    <p className="pt-1 font-medium text-emerald-300">المعاينة ناجحة — يمكن تطبيق النقل</p>
+                    <p className="pt-1 font-medium text-success">المعاينة ناجحة — يمكن تطبيق النقل</p>
                   )}
                   {preview.canForceTransfer && !preview.canTransfer && (
-                    <label className="mt-2 flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-[12px] text-amber-100 cursor-pointer">
+                    <label className="mt-2 flex items-start gap-2 rounded-lg border border-warning/40 bg-warning-soft p-2.5 text-[12px] text-warning cursor-pointer">
                       <input
                         type="checkbox"
                         className="mt-0.5"
@@ -1073,6 +1093,60 @@ export function TemporaryBranchTransferModal({
           </Button>
         </div>
       </div>
+      {cancelReasonOpen ? (
+        <div
+          className="fixed inset-0 z-[105] bg-black/40"
+          aria-hidden="true"
+          onClick={() => !busy && setCancelReasonOpen(false)}
+        />
+      ) : null}
+      <Dialog
+        open={cancelReasonOpen}
+        onOpenChange={(v) => !v && !busy && setCancelReasonOpen(false)}
+      >
+        <DialogContent className="z-[110] sm:max-w-sm" dir="rtl">
+          <DialogHeader>
+            <DialogTitle>سبب إلغاء النقل الطارئ</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-1.5">
+            <Label htmlFor={cancelReasonId}>سبب إلغاء النقل الطارئ</Label>
+            <Input
+              id={cancelReasonId}
+              value={cancelReason}
+              onChange={(e) => setCancelReason(e.target.value)}
+              disabled={busy}
+              autoComplete="off"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && cancelReason.trim() && !busy) {
+                  setCancelReasonOpen(false);
+                  void performCancelActiveTransfer(cancelReason);
+                }
+              }}
+            />
+          </div>
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => setCancelReasonOpen(false)}
+            >
+              إلغاء
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={busy || !cancelReason.trim()}
+              onClick={() => {
+                setCancelReasonOpen(false);
+                void performCancelActiveTransfer(cancelReason);
+              }}
+            >
+              تأكيد
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

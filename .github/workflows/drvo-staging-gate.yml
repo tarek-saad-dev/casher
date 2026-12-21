@@ -63,7 +63,19 @@ jobs:
           github.event.pull_request.head.ref == 'fix/423-current-month-monthly-salary' ||
           github.event.pull_request.head.ref == 'feat/434-employee-month-carryover' ||
           github.event.pull_request.head.ref == 'feat/cut-club-campaign-referrals' ||
-          github.event.pull_request.head.ref == 'feat/584-treasury-income-breakdown'
+          github.event.pull_request.head.ref == 'feat/584-treasury-income-breakdown' ||
+          github.event.pull_request.head.ref == 'fix/615-product-invoices-company-reports' ||
+          github.event.pull_request.head.ref == 'feat/617-product-invoice-report' ||
+          github.event.pull_request.head.ref == 'feat/591-daily-treasury-income-dot-20261221' ||
+          github.event.pull_request.head.ref == 'fix/622-verified-cut-booking-service-types' ||
+          github.event.pull_request.head.ref == 'feat/622-daily-invoice-drilldown' ||
+          github.event.pull_request.head.ref == 'feat/624-employee-treasury-reconciliation' ||
+          github.event.pull_request.head.ref == 'feat/621-internal-payment-transfers' ||
+          github.event.pull_request.head.ref == 'fix/verified-employee-tips-report-classification' ||
+          github.event.pull_request.head.ref == 'feat/deduction-offset-review-only' ||
+          github.event.pull_request.head.ref == 'feat/treasury-retrospective-receipt-audit' ||
+          github.event.pull_request.head.ref == 'feat/treasury-receipt-provenance' ||
+          github.event.pull_request.head.ref == 'feat/treasury-settlement-header-origin'
         )
       )
     runs-on: ubuntu-latest
@@ -204,6 +216,55 @@ jobs:
         timeout-minutes: 5
         run: npx vitest run src/apps/treasury/__tests__/treasuryIncomeStaging.test.ts
 
+      - name: Company invoice partition SQL acceptance (staging read only)
+        if: github.event.pull_request.head.ref == 'fix/615-product-invoices-company-reports' || github.event.pull_request.head.ref == 'feat/617-product-invoice-report'
+        env:
+          COMPANY_INVOICE_STAGING: '1'
+        timeout-minutes: 5
+        run: npx vitest run src/lib/reports/__tests__/companyInvoiceScopeStaging.test.ts
+
+      - name: Daily treasury source reconciliation (staging read only)
+        if: github.event.pull_request.head.ref == 'feat/591-daily-treasury-income-dot-20261221' || github.event.pull_request.head.ref == 'feat/622-daily-invoice-drilldown' || github.event.pull_request.head.ref == 'fix/622-verified-cut-booking-service-types' || github.event.pull_request.head.ref == 'feat/624-employee-treasury-reconciliation' || github.event.pull_request.head.ref == 'feat/621-internal-payment-transfers'
+        env:
+          DAILY_TREASURY_INCOME_STAGING: '1'
+        timeout-minutes: 5
+        run: npx vitest run src/apps/treasury/__tests__/dailyTreasuryIncomeStaging.test.ts
+
+      - name: Invoice and treasury reconciliation (staging read only)
+        if: github.event.pull_request.head.ref == 'feat/624-employee-treasury-reconciliation' || github.event.pull_request.head.ref == 'feat/621-internal-payment-transfers'
+        env:
+          INVOICE_RECONCILIATION_STAGING: '1'
+        timeout-minutes: 5
+        run: npx vitest run src/lib/reports/__tests__/treasuryInvoiceReconciliationStaging.test.ts
+
+      - name: Internal payment transfer proof (rollback-only staging)
+        if: github.event.pull_request.head.ref == 'feat/621-internal-payment-transfers'
+        env:
+          INTERNAL_TRANSFER_STAGING: '1'
+        timeout-minutes: 5
+        run: npx vitest run src/apps/treasury/__tests__/internalPaymentTransferStaging.test.ts src/apps/treasury/__tests__/internalPaymentTransferSql.test.ts src/apps/treasury/__tests__/internalPaymentTransferReplay.test.ts src/lib/reports/__tests__/companyInvoiceScope.test.ts src/apps/treasury/__tests__/moneyMovement.characterization.test.ts src/lib/__tests__/treasuryTransferRoute.test.ts src/apps/treasury/__tests__/dailyTreasuryIncomeRoute.test.ts src/apps/treasury/__tests__/treasuryIncomeBreakdown.test.ts src/apps/treasury/__tests__/dailyTreasuryInvoiceEvidence.test.ts src/lib/reports/__tests__/treasuryInvoiceReconciliation.test.ts
+
+      - name: Verified employee tips proof (staging read only)
+        if: github.event.pull_request.head.ref == 'fix/verified-employee-tips-report-classification'
+        env:
+          VERIFIED_EMPLOYEE_TIP_STAGING: '1'
+        timeout-minutes: 5
+        run: npx vitest run src/apps/treasury/__tests__/verifiedEmployeeTipsStaging.test.ts
+
+      - name: Deduction offset review proof (staging read only)
+        if: github.event.pull_request.head.ref == 'feat/deduction-offset-review-only'
+        env:
+          DEDUCTION_OFFSET_REVIEW_STAGING: '1'
+        timeout-minutes: 5
+        run: npx vitest run src/apps/treasury/__tests__/deductionOffsetReviewStaging.test.ts src/lib/__tests__/deductionOffsetReviewSql.test.ts src/app/api/treasury/deduction-offset-review/route.test.ts src/components/treasury/__tests__/DeductionOffsetReviewView.test.tsx
+
+      - name: Retrospective receipt audit (read only)
+        if: github.event.pull_request.head.ref == 'feat/treasury-retrospective-receipt-audit' || github.event.pull_request.head.ref == 'feat/treasury-receipt-provenance' || github.event.pull_request.head.ref == 'feat/treasury-settlement-header-origin'
+        env:
+          RETROSPECTIVE_RECEIPT_AUDIT_STAGING: '1'
+        timeout-minutes: 5
+        run: npx vitest run src/apps/treasury/__tests__/retrospectiveReceiptAuditStaging.test.ts src/lib/treasury/__tests__/retrospectiveReceiptAudit.test.ts src/app/api/treasury/receipt-audit/route.test.ts src/components/treasury/__tests__/ReceiptAuditView.test.tsx
+
       - name: CUT CLUB read-only migration identity reconciliation
         if: github.event_name == 'workflow_dispatch' && github.ref_name == 'integration/cut-club-v1-20261207'
         run: npx tsx scripts/drvo/staging-gate-preflight.ts cut-club-ledger
@@ -215,7 +276,7 @@ jobs:
           npx tsx scripts/drvo/staging-gate-preflight.ts cut-club-financial-ready
 
       - name: Apply DRVO migrations to staging only
-        if: (github.head_ref || github.ref_name) != 'feat/584-treasury-income-breakdown' && github.ref_name != 'qa/cut-club-unified-isolated-20261210'
+        if: github.event.pull_request.head.ref != 'feat/584-treasury-income-breakdown' && github.event.pull_request.head.ref != 'fix/615-product-invoices-company-reports' && github.event.pull_request.head.ref != 'feat/617-product-invoice-report' && github.event.pull_request.head.ref != 'feat/591-daily-treasury-income-dot-20261221' && github.event.pull_request.head.ref != 'feat/622-daily-invoice-drilldown' && github.event.pull_request.head.ref != 'fix/622-verified-cut-booking-service-types' && github.event.pull_request.head.ref != 'feat/624-employee-treasury-reconciliation' && github.event.pull_request.head.ref != 'feat/621-internal-payment-transfers' && github.event.pull_request.head.ref != 'fix/verified-employee-tips-report-classification' && github.event.pull_request.head.ref != 'feat/deduction-offset-review-only' && github.event.pull_request.head.ref != 'feat/treasury-retrospective-receipt-audit' && github.event.pull_request.head.ref != 'feat/treasury-receipt-provenance' && github.event.pull_request.head.ref != 'feat/treasury-settlement-header-origin' && github.ref_name != 'qa/cut-club-unified-isolated-20261210'
         run: npm run drvo:migrate -- --expected-database=last132_agent
 
       - name: DRVO-020 real ledger and manager SQL smoke (staging only)
@@ -285,44 +346,44 @@ jobs:
         run: npx tsx scripts/drvo/referral-cut-tenant-clearing-preflight.ts
 
       - name: Verify migration 9 ledger
-        if: (github.head_ref || github.ref_name) != 'feat/584-treasury-income-breakdown' && github.ref_name != 'qa/cut-club-unified-isolated-20261210'
+        if: github.event.pull_request.head.ref != 'feat/584-treasury-income-breakdown' && github.event.pull_request.head.ref != 'fix/615-product-invoices-company-reports' && github.event.pull_request.head.ref != 'feat/617-product-invoice-report' && github.event.pull_request.head.ref != 'feat/591-daily-treasury-income-dot-20261221' && github.event.pull_request.head.ref != 'feat/622-daily-invoice-drilldown' && github.event.pull_request.head.ref != 'fix/622-verified-cut-booking-service-types' && github.event.pull_request.head.ref != 'feat/624-employee-treasury-reconciliation' && github.event.pull_request.head.ref != 'feat/621-internal-payment-transfers' && github.event.pull_request.head.ref != 'fix/verified-employee-tips-report-classification' && github.event.pull_request.head.ref != 'feat/deduction-offset-review-only' && github.event.pull_request.head.ref != 'feat/treasury-retrospective-receipt-audit' && github.event.pull_request.head.ref != 'feat/treasury-receipt-provenance' && github.event.pull_request.head.ref != 'feat/treasury-settlement-header-origin' && github.ref_name != 'qa/cut-club-unified-isolated-20261210'
         run: |
           set -euo pipefail
           npx tsx scripts/drvo/staging-gate-preflight.ts migration9
 
       - name: Verify DRVO after migration
-        if: (github.head_ref || github.ref_name) != 'feat/584-treasury-income-breakdown' && github.ref_name != 'qa/cut-club-unified-isolated-20261210'
+        if: github.event.pull_request.head.ref != 'feat/584-treasury-income-breakdown' && github.event.pull_request.head.ref != 'fix/615-product-invoices-company-reports' && github.event.pull_request.head.ref != 'feat/617-product-invoice-report' && github.event.pull_request.head.ref != 'feat/591-daily-treasury-income-dot-20261221' && github.event.pull_request.head.ref != 'feat/622-daily-invoice-drilldown' && github.event.pull_request.head.ref != 'fix/622-verified-cut-booking-service-types' && github.event.pull_request.head.ref != 'feat/624-employee-treasury-reconciliation' && github.event.pull_request.head.ref != 'feat/621-internal-payment-transfers' && github.event.pull_request.head.ref != 'fix/verified-employee-tips-report-classification' && github.event.pull_request.head.ref != 'feat/deduction-offset-review-only' && github.event.pull_request.head.ref != 'feat/treasury-retrospective-receipt-audit' && github.event.pull_request.head.ref != 'feat/treasury-receipt-provenance' && github.event.pull_request.head.ref != 'feat/treasury-settlement-header-origin' && github.ref_name != 'qa/cut-club-unified-isolated-20261210'
         id: verify_after_migration
         continue-on-error: true
         run: npm run drvo:verify
 
       - name: Reconcile grandfathered subscriptions if required
-        if: (github.head_ref || github.ref_name) != 'feat/584-treasury-income-breakdown' && github.ref_name != 'qa/cut-club-unified-isolated-20261210' && steps.verify_after_migration.outcome == 'failure'
+        if: github.event.pull_request.head.ref != 'feat/584-treasury-income-breakdown' && github.event.pull_request.head.ref != 'fix/615-product-invoices-company-reports' && github.event.pull_request.head.ref != 'feat/617-product-invoice-report' && github.event.pull_request.head.ref != 'feat/591-daily-treasury-income-dot-20261221' && github.event.pull_request.head.ref != 'feat/622-daily-invoice-drilldown' && github.event.pull_request.head.ref != 'fix/622-verified-cut-booking-service-types' && github.event.pull_request.head.ref != 'feat/624-employee-treasury-reconciliation' && github.event.pull_request.head.ref != 'feat/621-internal-payment-transfers' && github.event.pull_request.head.ref != 'fix/verified-employee-tips-report-classification' && github.event.pull_request.head.ref != 'feat/deduction-offset-review-only' && github.event.pull_request.head.ref != 'feat/treasury-retrospective-receipt-audit' && github.event.pull_request.head.ref != 'feat/treasury-receipt-provenance' && github.event.pull_request.head.ref != 'feat/treasury-settlement-header-origin' && steps.verify_after_migration.outcome == 'failure' && github.ref_name != 'qa/cut-club-unified-isolated-20261210'
         run: |
           set -euo pipefail
           npm run drvo-012:reconcile-subscriptions -- --expected-database=last132_agent
           npm run drvo:verify
 
       - name: DRVO-012 staging smoke
-        if: (github.head_ref || github.ref_name) != 'feat/584-treasury-income-breakdown' && github.ref_name != 'qa/cut-club-unified-isolated-20261210'
+        if: github.event.pull_request.head.ref != 'feat/584-treasury-income-breakdown' && github.event.pull_request.head.ref != 'fix/615-product-invoices-company-reports' && github.event.pull_request.head.ref != 'feat/617-product-invoice-report' && github.event.pull_request.head.ref != 'feat/591-daily-treasury-income-dot-20261221' && github.event.pull_request.head.ref != 'feat/622-daily-invoice-drilldown' && github.event.pull_request.head.ref != 'fix/622-verified-cut-booking-service-types' && github.event.pull_request.head.ref != 'feat/624-employee-treasury-reconciliation' && github.event.pull_request.head.ref != 'feat/621-internal-payment-transfers' && github.event.pull_request.head.ref != 'fix/verified-employee-tips-report-classification' && github.event.pull_request.head.ref != 'feat/deduction-offset-review-only' && github.event.pull_request.head.ref != 'feat/treasury-retrospective-receipt-audit' && github.event.pull_request.head.ref != 'feat/treasury-receipt-provenance' && github.event.pull_request.head.ref != 'feat/treasury-settlement-header-origin' && github.ref_name != 'qa/cut-club-unified-isolated-20261210'
         run: npm run drvo-012:smoke
 
       - name: DRVO-011 regression smoke
-        if: (github.head_ref || github.ref_name) != 'feat/584-treasury-income-breakdown' && github.ref_name != 'qa/cut-club-unified-isolated-20261210'
+        if: github.event.pull_request.head.ref != 'feat/584-treasury-income-breakdown' && github.event.pull_request.head.ref != 'fix/615-product-invoices-company-reports' && github.event.pull_request.head.ref != 'feat/617-product-invoice-report' && github.event.pull_request.head.ref != 'feat/591-daily-treasury-income-dot-20261221' && github.event.pull_request.head.ref != 'feat/622-daily-invoice-drilldown' && github.event.pull_request.head.ref != 'fix/622-verified-cut-booking-service-types' && github.event.pull_request.head.ref != 'feat/624-employee-treasury-reconciliation' && github.event.pull_request.head.ref != 'feat/621-internal-payment-transfers' && github.event.pull_request.head.ref != 'fix/verified-employee-tips-report-classification' && github.event.pull_request.head.ref != 'feat/deduction-offset-review-only' && github.event.pull_request.head.ref != 'feat/treasury-retrospective-receipt-audit' && github.event.pull_request.head.ref != 'feat/treasury-receipt-provenance' && github.event.pull_request.head.ref != 'feat/treasury-settlement-header-origin' && github.ref_name != 'qa/cut-club-unified-isolated-20261210'
         run: npm run drvo-011:smoke
 
       - name: Cleanup proof
-        if: (github.head_ref || github.ref_name) != 'feat/584-treasury-income-breakdown' && github.ref_name != 'qa/cut-club-unified-isolated-20261210'
+        if: github.event.pull_request.head.ref != 'feat/584-treasury-income-breakdown' && github.event.pull_request.head.ref != 'fix/615-product-invoices-company-reports' && github.event.pull_request.head.ref != 'feat/617-product-invoice-report' && github.event.pull_request.head.ref != 'feat/591-daily-treasury-income-dot-20261221' && github.event.pull_request.head.ref != 'feat/622-daily-invoice-drilldown' && github.event.pull_request.head.ref != 'fix/622-verified-cut-booking-service-types' && github.event.pull_request.head.ref != 'feat/624-employee-treasury-reconciliation' && github.event.pull_request.head.ref != 'feat/621-internal-payment-transfers' && github.event.pull_request.head.ref != 'fix/verified-employee-tips-report-classification' && github.event.pull_request.head.ref != 'feat/deduction-offset-review-only' && github.event.pull_request.head.ref != 'feat/treasury-retrospective-receipt-audit' && github.event.pull_request.head.ref != 'feat/treasury-receipt-provenance' && github.event.pull_request.head.ref != 'feat/treasury-settlement-header-origin' && github.ref_name != 'qa/cut-club-unified-isolated-20261210'
         run: |
           set -euo pipefail
           npx tsx scripts/drvo/staging-gate-preflight.ts cleanup
 
       - name: Final DRVO verify
-        if: (github.head_ref || github.ref_name) != 'feat/584-treasury-income-breakdown' && github.ref_name != 'qa/cut-club-unified-isolated-20261210'
+        if: github.event.pull_request.head.ref != 'feat/584-treasury-income-breakdown' && github.event.pull_request.head.ref != 'fix/615-product-invoices-company-reports' && github.event.pull_request.head.ref != 'feat/617-product-invoice-report' && github.event.pull_request.head.ref != 'feat/591-daily-treasury-income-dot-20261221' && github.event.pull_request.head.ref != 'feat/622-daily-invoice-drilldown' && github.event.pull_request.head.ref != 'fix/622-verified-cut-booking-service-types' && github.event.pull_request.head.ref != 'feat/624-employee-treasury-reconciliation' && github.event.pull_request.head.ref != 'feat/621-internal-payment-transfers' && github.event.pull_request.head.ref != 'fix/verified-employee-tips-report-classification' && github.event.pull_request.head.ref != 'feat/deduction-offset-review-only' && github.event.pull_request.head.ref != 'feat/treasury-retrospective-receipt-audit' && github.event.pull_request.head.ref != 'feat/treasury-receipt-provenance' && github.event.pull_request.head.ref != 'feat/treasury-settlement-header-origin' && github.ref_name != 'qa/cut-club-unified-isolated-20261210'
         run: npm run drvo:verify
 
       - name: Report PASS
-        if: (github.head_ref || github.ref_name) != 'feat/584-treasury-income-breakdown' && github.ref_name != 'qa/cut-club-unified-isolated-20261210'
+        if: github.event.pull_request.head.ref != 'feat/584-treasury-income-breakdown' && github.event.pull_request.head.ref != 'fix/615-product-invoices-company-reports' && github.event.pull_request.head.ref != 'feat/617-product-invoice-report' && github.event.pull_request.head.ref != 'feat/591-daily-treasury-income-dot-20261221' && github.event.pull_request.head.ref != 'feat/622-daily-invoice-drilldown' && github.event.pull_request.head.ref != 'fix/622-verified-cut-booking-service-types' && github.event.pull_request.head.ref != 'feat/624-employee-treasury-reconciliation' && github.event.pull_request.head.ref != 'feat/621-internal-payment-transfers' && github.event.pull_request.head.ref != 'fix/verified-employee-tips-report-classification' && github.event.pull_request.head.ref != 'feat/deduction-offset-review-only' && github.event.pull_request.head.ref != 'feat/treasury-retrospective-receipt-audit' && github.event.pull_request.head.ref != 'feat/treasury-receipt-provenance' && github.event.pull_request.head.ref != 'feat/treasury-settlement-header-origin' && github.ref_name != 'qa/cut-club-unified-isolated-20261210'
         run: |
           {
             echo "## DRVO-012 staging gate PASS"
@@ -366,3 +427,49 @@ jobs:
             rm -f /tmp/drvo-staging-tunnel.pid
           fi
           rm -f ~/.ssh/drvo_staging ~/.ssh/drvo_staging_known_hosts
+
+  invoice-branch-transfer:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'feature/601-invoice-branch-transfer' || github.event.pull_request.head.ref == 'feature/603-transfer-destination-fix')
+    runs-on: ubuntu-latest
+    environment: drvo-staging
+    timeout-minutes: 12
+    env:
+      DRVO_STAGING_SSH_HOST: ${{ secrets.DRVO_STAGING_SSH_HOST || secrets.STAGING_HOST || secrets.VPS_HOST }}
+      DRVO_STAGING_SSH_KEY: ${{ secrets.DRVO_STAGING_SSH_KEY }}
+      DRVO_STAGING_DB_PASSWORD: ${{ secrets.DRVO_STAGING_DB_PASSWORD }}
+      INVOICE_TRANSFER_STAGING: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Open dedicated staging tunnel
+        run: |
+          set -euo pipefail
+          test -n "$DRVO_STAGING_SSH_HOST"
+          test -n "$DRVO_STAGING_SSH_KEY"
+          test -n "$DRVO_STAGING_DB_PASSWORD"
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$DRVO_STAGING_SSH_KEY" > ~/.ssh/drvo_invoice_transfer
+          chmod 600 ~/.ssh/drvo_invoice_transfer
+          ssh-keyscan -H "$DRVO_STAGING_SSH_HOST" >> ~/.ssh/known_hosts
+          ssh -i ~/.ssh/drvo_invoice_transfer -o BatchMode=yes -o ExitOnForwardFailure=yes -L 14330:127.0.0.1:1433 "drvo-tunnel@$DRVO_STAGING_SSH_HOST" -N &
+          echo $! > /tmp/drvo-invoice-transfer-tunnel.pid
+          for i in {1..30}; do
+            if nc -z 127.0.0.1 14330; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: Verify exact staging SQL mutation and rollback
+        run: npx vitest run src/apps/pos/__tests__/invoiceBranchTransferStaging.test.ts
+      - name: Clean up tunnel and key
+        if: always()
+        run: |
+          if test -f /tmp/drvo-invoice-transfer-tunnel.pid; then kill "$(cat /tmp/drvo-invoice-transfer-tunnel.pid)" || true; rm -f /tmp/drvo-invoice-transfer-tunnel.pid; fi
+          rm -f ~/.ssh/drvo_invoice_transfer

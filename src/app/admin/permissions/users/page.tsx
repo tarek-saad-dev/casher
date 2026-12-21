@@ -3,6 +3,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { Loader2, Shield, Save, RefreshCw, ChevronDown, ChevronUp } from 'lucide-react';
 import { readFetchErrorMessage } from '@/lib/readFetchErrorMessage';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 
 interface Role { RoleID: number; RoleKey: string; RoleName: string; }
 interface UserRow {
@@ -16,7 +17,7 @@ const ROLE_COLORS: Record<string, string> = {
   manager:     'bg-info-soft text-info border-info/30',
   cashier:     'bg-success-soft text-success border-success/30',
   accountant:  'bg-info-soft text-info border-info/30',
-  receptionist:'bg-pink-500/20 text-pink-300 border-pink-500/30',
+  receptionist:'bg-brand-soft text-brand border-brand/30',
   partner:     'bg-warning-soft text-warning border-warning/30',
   viewer:      'bg-muted text-foreground border-border',
 };
@@ -29,6 +30,16 @@ export default function UsersPermissionsPage() {
   const [editMap, setEditMap] = useState<Record<number, string[]>>({});
   const [expanded, setExpanded] = useState<number | null>(null);
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    description?: string;
+    confirmLabel?: string;
+    destructive?: boolean;
+    reasonLabel?: string;
+    onCancel?: () => void;
+    run: (reason: string) => void | Promise<void>;
+  } | null>(null);
+  const [confirmingAction, setConfirmingAction] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -67,9 +78,12 @@ export default function UsersPermissionsPage() {
     });
   };
 
-  const save = async (uid: number) => {
-    const reason = window.prompt('سبب تعديل صلاحيات المستخدم (مطلوب):');
-    if (reason === null) return;
+  const save = (uid: number) => {
+    setPendingConfirm({
+      title: 'تعديل صلاحيات المستخدم',
+      reasonLabel: 'سبب تعديل صلاحيات المستخدم (مطلوب):',
+      confirmLabel: 'حفظ',
+      run: async (reason) => {
     if (!reason.trim()) {
       setMsg({ type: 'err', text: 'يجب إدخال سبب لتعديل الصلاحيات' });
       return;
@@ -101,6 +115,8 @@ export default function UsersPermissionsPage() {
       setSaving(null);
       setTimeout(() => setMsg(null), 4500);
     }
+      },
+    });
   };
 
   if (loading) {
@@ -113,6 +129,28 @@ export default function UsersPermissionsPage() {
 
   return (
     <div className="min-h-full bg-background p-3 sm:p-6" dir="rtl">
+      <ConfirmDialog
+        open={!!pendingConfirm}
+        title={pendingConfirm?.title ?? ''}
+        description={pendingConfirm?.description}
+        confirmLabel={pendingConfirm?.confirmLabel}
+        destructive={pendingConfirm?.destructive}
+        reasonLabel={pendingConfirm?.reasonLabel}
+        confirming={confirmingAction}
+        onCancel={() => { pendingConfirm?.onCancel?.(); setPendingConfirm(null); }}
+        onConfirm={(reason) => {
+          if (!pendingConfirm || confirmingAction) return;
+          const action = pendingConfirm;
+          setConfirmingAction(true);
+          void (async () => {
+            try { await action.run(reason); }
+            finally {
+              setConfirmingAction(false);
+              setPendingConfirm((cur) => (cur === action ? null : cur));
+            }
+          })();
+        }}
+      />
       <div className="max-w-4xl mx-auto space-y-6">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -129,7 +167,7 @@ export default function UsersPermissionsPage() {
           </div>
           <button
             onClick={load}
-            className="p-2 rounded-lg bg-muted hover:bg-surface-muted text-muted-foreground hover:text-foreground transition-colors"
+            aria-label="تحديث" className="flex min-h-11 min-w-11 items-center justify-center p-2 rounded-lg bg-muted hover:bg-surface-muted text-muted-foreground hover:text-foreground transition-colors md:min-h-0 md:min-w-0"
           >
             <RefreshCw className="w-4 h-4" />
           </button>
@@ -234,7 +272,7 @@ export default function UsersPermissionsPage() {
                               type="checkbox"
                               checked={active}
                               onChange={() => toggleRole(user.userID, role.RoleKey)}
-                              className="w-4 h-4 accent-purple-500"
+                              className="w-4 h-4 accent-brand"
                             />
                             <div>
                               <p className="text-xs font-medium text-foreground">{role.RoleName}</p>
@@ -248,7 +286,7 @@ export default function UsersPermissionsPage() {
                       <button
                         onClick={() => save(user.userID)}
                         disabled={saving === user.userID}
-                        className="flex items-center gap-2 px-4 py-2 bg-brand-soft hover:bg-brand-soft text-brand border border-brand/30 rounded-xl text-sm font-medium transition-colors disabled:opacity-50"
+                        className="flex items-center gap-2 px-4 py-2 bg-brand-soft hover:bg-brand/20 text-brand border border-brand/30 rounded-xl text-sm font-medium transition-colors disabled:opacity-50"
                       >
                         {saving === user.userID ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />

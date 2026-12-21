@@ -14,6 +14,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { TimeWindowEditor } from '@/components/admin/workforce/TimeWindowEditor';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import type { DailyAdjustmentType } from '@/lib/availability/dailyAdjustments';
 import { DAILY_ADJUSTMENT_TYPE_AR } from '@/lib/availability/workforceUiLabels';
 import {
@@ -60,6 +61,7 @@ export function DailyAdjustmentModal({
   ]);
   const [localError, setLocalError] = useState<string | null>(null);
   const [overlapWarning, setOverlapWarning] = useState(false);
+  const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -67,6 +69,7 @@ export function DailyAdjustmentModal({
     setReasonCode('');
     setLocalError(null);
     setOverlapWarning(false);
+    setDiscardConfirmOpen(false);
     setWindows([{ start: '10:00', end: '18:00', endDayOffset: 0 }]);
   }, [open, adjustmentType]);
 
@@ -81,7 +84,8 @@ export function DailyAdjustmentModal({
 
   const handleClose = () => {
     if (saving) return;
-    if (isDirty && !window.confirm('هناك تغييرات غير محفوظة. هل تريد الإغلاق؟')) {
+    if (isDirty) {
+      setDiscardConfirmOpen(true);
       return;
     }
     onClose();
@@ -108,6 +112,7 @@ export function DailyAdjustmentModal({
   };
 
   return (
+    <>
     <Dialog open={open} onOpenChange={(v) => !v && handleClose()}>
       <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto" dir="rtl">
         <DialogHeader>
@@ -118,11 +123,11 @@ export function DailyAdjustmentModal({
         <div className="space-y-3 text-sm">
           <div>
             <Label>الموظف</Label>
-            <p className="mt-1 text-zinc-200">{employeeName}</p>
+            <p className="mt-1 text-foreground">{employeeName}</p>
           </div>
           <div>
             <Label>تاريخ العمل</Label>
-            <p className="mt-1 text-zinc-200 font-mono">{businessDate}</p>
+            <p className="mt-1 text-foreground font-mono">{businessDate}</p>
           </div>
           <div>
             <Label htmlFor="adj-reason-text">السبب</Label>
@@ -149,12 +154,12 @@ export function DailyAdjustmentModal({
             <TimeWindowEditor windows={windows} onChange={setWindows} disabled={saving} />
           )}
           {overlapWarning && (
-            <p className="text-xs text-amber-300" role="status">
+            <p className="text-xs text-warning" role="status">
               تنبيه: توجد نوافذ متداخلة — سيتم تطبيعها على الخادم.
             </p>
           )}
           {(localError || error) && (
-            <p className="text-sm text-rose-300" role="alert">
+            <p className="text-sm text-destructive" role="alert">
               {localError || error}
             </p>
           )}
@@ -170,5 +175,18 @@ export function DailyAdjustmentModal({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+    {/* Nested above the adjustment Dialog (same z-50, portal mounts later);
+        Base UI keeps scroll-lock/focus on the topmost dialog. */}
+    <ConfirmDialog
+      open={discardConfirmOpen}
+      title="هناك تغييرات غير محفوظة. هل تريد الإغلاق؟"
+      destructive
+      onConfirm={() => {
+        setDiscardConfirmOpen(false);
+        onClose();
+      }}
+      onCancel={() => setDiscardConfirmOpen(false)}
+    />
+    </>
   );
 }

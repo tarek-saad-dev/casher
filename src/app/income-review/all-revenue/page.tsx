@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import PageHeader from '@/components/shared/PageHeader';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import KpiCard from '@/components/shared/KpiCard';
 import EmptyState from '@/components/shared/EmptyState';
 import FinancialClassificationPanel, {
@@ -15,7 +16,6 @@ import {
   ChevronDown,
   ChevronLeft,
   Trash2,
-  AlertTriangle,
   Loader2,
   Hash,
   TrendingUp,
@@ -403,10 +403,8 @@ export default function AllRevenuePage() {
   })();
 
   /* ── delete single ── */
-  const handleDeleteOne = async () => {
+  const handleDeleteOne = async (reason: string) => {
     if (!deletingId) return;
-    const reason = window.prompt('سبب حذف الإيراد (مطلوب):');
-    if (reason === null) { setDeletingId(null); return; }
     if (!reason.trim()) {
       addToast('error', 'يجب إدخال سبب للحذف');
       setBusyDelete(false);
@@ -436,10 +434,8 @@ export default function AllRevenuePage() {
   };
 
   /* ── delete all in category ── */
-  const handleDeleteCategory = async () => {
+  const handleDeleteCategory = async (reason: string) => {
     if (!deletingCat) return;
-    const reason = window.prompt('سبب حذف الإيرادات في هذا التصنيف (مطلوب):');
-    if (reason === null) { setDeletingCat(null); return; }
     if (!reason.trim()) {
       addToast('error', 'يجب إدخال سبب للحذف');
       return;
@@ -475,7 +471,7 @@ export default function AllRevenuePage() {
   };
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
+    <div className="p-3 sm:p-6 max-w-7xl mx-auto space-y-6">
       {/* Header */}
       <PageHeader title="كل الإيرادات" description="مراجعة جميع الإيرادات حسب الفئة مع فلاتر متقدمة" />
 
@@ -677,7 +673,7 @@ export default function AllRevenuePage() {
                           e.stopPropagation();
                           setDeletingCat({ ExpINID: cat.ExpINID, name: cat.CategoryName, count: cat.Count });
                         }}
-                        className="gap-1.5 text-xs text-destructive border-destructive/30 hover:text-destructive hover:bg-destructive-soft"
+                        className="gap-1.5 text-xs text-destructive border-destructive/30 hover:text-destructive hover:bg-destructive/10"
                       >
                         <Trash2 className="h-3 w-3" />
                         مسح الكل
@@ -752,7 +748,7 @@ export default function AllRevenuePage() {
                                     variant="ghost"
                                     size="icon-xs"
                                     onClick={() => handleEditClick(item)}
-                                    className="text-warning hover:text-warning hover:bg-warning-soft"
+                                    className="text-warning hover:text-warning hover:bg-warning/10"
                                     title="تعديل"
                                   >
                                     <Pencil className="h-3 w-3" />
@@ -761,7 +757,7 @@ export default function AllRevenuePage() {
                                     variant="ghost"
                                     size="icon-xs"
                                     onClick={() => setDeletingId({ ID: item.ID, invID: item.invID })}
-                                    className="text-destructive hover:text-destructive hover:bg-destructive-soft"
+                                    className="text-destructive hover:text-destructive hover:bg-destructive/10"
                                     title="حذف"
                                   >
                                     <Trash2 className="h-3 w-3" />
@@ -781,57 +777,31 @@ export default function AllRevenuePage() {
         </div>
       )}
 
-      {/* ── Delete single confirmation ── */}
-      {deletingId && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-card border border-border rounded-xl shadow-2xl max-w-sm w-full p-6">
-            <h3 className="text-lg font-semibold text-foreground mb-3">تأكيد الحذف</h3>
-            <p className="text-sm text-muted-foreground mb-5">
-              هل أنت متأكد من حذف الإيراد رقم <span className="font-bold text-foreground">#{deletingId.invID}</span>؟
-              <br />
-              <span className="text-destructive">لا يمكن التراجع عن هذا الإجراء.</span>
-            </p>
-            <div className="flex items-center justify-end gap-2">
-              <Button variant="outline" onClick={() => setDeletingId(null)} disabled={busyDelete}>
-                إلغاء
-              </Button>
-              <Button variant="destructive" onClick={handleDeleteOne} disabled={busyDelete} className="gap-2">
-                {busyDelete ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-                {busyDelete ? 'جاري الحذف...' : 'حذف'}
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* ── Delete single confirmation (with mandatory reason) ── */}
+      <ConfirmDialog
+        open={!!deletingId}
+        title="تأكيد الحذف"
+        description={deletingId ? `هل أنت متأكد من حذف الإيراد رقم #${deletingId.invID}؟ لا يمكن التراجع عن هذا الإجراء.` : undefined}
+        confirmLabel="حذف"
+        destructive
+        confirming={busyDelete}
+        reasonLabel="سبب حذف الإيراد (مطلوب):"
+        onConfirm={(reason) => void handleDeleteOne(reason)}
+        onCancel={() => setDeletingId(null)}
+      />
 
-      {/* ── Delete category confirmation ── */}
-      {deletingCat && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-card border border-border rounded-xl shadow-2xl max-w-md w-full p-6">
-            <div className="flex items-center gap-3 mb-3">
-              <AlertTriangle className="h-6 w-6 text-destructive" />
-              <h3 className="text-lg font-semibold text-foreground">تحذير: حذف جماعي</h3>
-            </div>
-            <p className="text-sm text-muted-foreground mb-5">
-              هل أنت متأكد من حذف <span className="font-bold text-destructive">{deletingCat.count}</span> إيراد من فئة{' '}
-              <span className="font-bold text-foreground">&quot;{deletingCat.name}&quot;</span>؟
-              <br /><br />
-              <span className="text-destructive font-semibold">⚠️ سيتم حذف جميع الإيرادات تحت هذه الفئة في الفترة المحددة!</span>
-              <br />
-              <span className="text-destructive">لا يمكن التراجع عن هذا الإجراء.</span>
-            </p>
-            <div className="flex items-center justify-end gap-2">
-              <Button variant="outline" onClick={() => setDeletingCat(null)} disabled={busyDelete}>
-                إلغاء
-              </Button>
-              <Button variant="destructive" onClick={handleDeleteCategory} disabled={busyDelete} className="gap-2">
-                {busyDelete ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-                {busyDelete ? 'جاري الحذف...' : `حذف الكل (${deletingCat.count})`}
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* ── Delete category confirmation (with mandatory reason) ── */}
+      <ConfirmDialog
+        open={!!deletingCat}
+        title="تحذير: حذف جماعي"
+        description={deletingCat ? `هل أنت متأكد من حذف ${deletingCat.count} إيراد من فئة "${deletingCat.name}"؟ ⚠️ سيتم حذف جميع الإيرادات تحت هذه الفئة في الفترة المحددة! لا يمكن التراجع عن هذا الإجراء.` : undefined}
+        confirmLabel={deletingCat ? `حذف الكل (${deletingCat.count})` : 'حذف'}
+        destructive
+        confirming={busyDelete}
+        reasonLabel="سبب حذف الإيرادات في هذا التصنيف (مطلوب):"
+        onConfirm={(reason) => void handleDeleteCategory(reason)}
+        onCancel={() => setDeletingCat(null)}
+      />
 
       {/* ── Edit Modal ── */}
       {isEditModalOpen && editingItem && (
@@ -857,7 +827,7 @@ export default function AllRevenuePage() {
               <div className="space-y-1">
                 <label className="text-sm text-muted-foreground">المبلغ <span className="text-destructive">*</span></label>
                 <input
-                  type="number"
+                  type="number" inputMode="decimal"
                   step="0.01"
                   value={editForm.amount}
                   onChange={(e) => setEditForm({ ...editForm, amount: e.target.value })}
@@ -1014,9 +984,9 @@ export default function AllRevenuePage() {
         <div
           className="fixed bottom-5 right-1/2 translate-x-1/2 z-[60] px-5 py-3 rounded-xl text-sm font-semibold shadow-2xl border transition-all"
           style={{
-            background: toastState.ok ? '#141418' : 'rgba(239,68,68,0.15)',
-            color: toastState.ok ? '#F7F1E5' : '#EF4444',
-            borderColor: toastState.ok ? '#2A2A35' : 'rgba(239,68,68,0.35)',
+            background: toastState.ok ? 'var(--card)' : 'var(--destructive-soft)',
+            color: toastState.ok ? 'var(--card-foreground)' : 'var(--destructive)',
+            borderColor: toastState.ok ? 'var(--border)' : 'color-mix(in srgb, var(--destructive) 35%, transparent)',
           }}>
           {toastState.msg}
         </div>

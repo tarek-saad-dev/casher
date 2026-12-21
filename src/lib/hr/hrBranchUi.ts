@@ -14,19 +14,20 @@ export type HrBranchPalette = {
   text: string;
 };
 
+// Semantic tokens (auto dark; text-on-soft >= 4.5:1 in both modes).
 const HR_BRANCH_PALETTES: readonly HrBranchPalette[] = [
-  { badge: 'border-sky-500/25 bg-sky-500/10 text-sky-300/90', row: 'bg-sky-500/5', text: 'text-sky-300' },
-  { badge: 'border-amber-500/25 bg-amber-500/10 text-amber-300/90', row: 'bg-amber-500/5', text: 'text-amber-300' },
-  { badge: 'border-emerald-500/25 bg-emerald-500/10 text-emerald-300/90', row: 'bg-emerald-500/5', text: 'text-emerald-300' },
-  { badge: 'border-violet-500/25 bg-violet-500/10 text-violet-300/90', row: 'bg-violet-500/5', text: 'text-violet-300' },
-  { badge: 'border-rose-500/25 bg-rose-500/10 text-rose-300/90', row: 'bg-rose-500/5', text: 'text-rose-300' },
-  { badge: 'border-cyan-500/25 bg-cyan-500/10 text-cyan-300/90', row: 'bg-cyan-500/5', text: 'text-cyan-300' },
+  { badge: 'border-info/25 bg-info-soft text-info', row: 'bg-info-soft/50', text: 'text-info' },
+  { badge: 'border-warning/25 bg-warning-soft text-warning', row: 'bg-warning-soft/50', text: 'text-warning' },
+  { badge: 'border-success/25 bg-success-soft text-success', row: 'bg-success-soft/50', text: 'text-success' },
+  { badge: 'border-brand/25 bg-brand-soft text-brand-deep', row: 'bg-brand-soft/50', text: 'text-brand-deep' },
+  { badge: 'border-destructive/25 bg-destructive-soft text-destructive', row: 'bg-destructive-soft/50', text: 'text-destructive' },
+  { badge: 'border-primary/25 bg-primary-soft text-primary-active', row: 'bg-primary-soft/50', text: 'text-primary-active' },
 ];
 
 const NEUTRAL_PALETTE: HrBranchPalette = {
-  badge: 'border-zinc-600/40 bg-zinc-800/60 text-zinc-400',
+  badge: 'border-border bg-muted text-muted-foreground',
   row: '',
-  text: 'text-zinc-400',
+  text: 'text-muted-foreground',
 };
 
 /** Palette for `code` by its index in `orderedCodes`; neutral when the code is not listed. */

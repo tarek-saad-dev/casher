@@ -63,9 +63,9 @@ export default function LocalPrintConnectionHelp({ onReconnect, errorCode, compa
   return (
     <section data-testid="local-print-help" dir="rtl" role="region"
       aria-label="إصلاح اتصال خدمة الطباعة المحلية"
-      className="rounded-2xl border border-amber-500/35 bg-amber-500/5 p-4 text-foreground sm:p-5">
+      className="rounded-2xl border border-warning/35 bg-warning/5 p-4 text-foreground sm:p-5">
       <div className="flex items-start gap-3">
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-warning/15 text-warning">
           <Printer className="size-5" aria-hidden/>
         </span>
         <div className="min-w-0 flex-1">
@@ -170,31 +170,31 @@ export default function LocalPrintConnectionHelp({ onReconnect, errorCode, compa
           {checkState === 'checking' ? 'بنفحص الاتصال...' : 'فحص الاتصال'}
         </Button>
         <a href={`${PRINT_SERVICE_URL}/health`} target="_blank" rel="noopener noreferrer"
-          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-3 text-xs font-semibold hover:bg-muted">
+          className="inline-flex h-8 max-md:h-11 items-center gap-1.5 rounded-lg border border-border bg-background px-3 text-xs font-semibold hover:bg-muted">
           <ExternalLink className="size-3.5" aria-hidden/> فتح رابط فحص الخدمة
         </a>
         </>)}
         <Link href="/admin/settings/printing"
-          className="inline-flex h-8 items-center rounded-lg border border-border bg-background px-3 text-xs font-semibold hover:bg-muted">
+          className="inline-flex h-8 max-md:h-11 items-center rounded-lg border border-border bg-background px-3 text-xs font-semibold hover:bg-muted">
           إعدادات الطباعة
         </Link>
       </div>
 
       {printerLocation === 'this-device' && checkState === 'connected' && (
         <div role="status" data-testid="local-print-connected"
-          className="mt-3 flex items-start gap-2 rounded-lg border border-emerald-600/25 bg-emerald-500/10 p-3 text-xs">
-          <CheckCircle2 className="size-4 shrink-0 text-emerald-600" aria-hidden/>
+          className="mt-3 flex items-start gap-2 rounded-lg border border-success/25 bg-success/10 p-3 text-xs">
+          <CheckCircle2 className="size-4 shrink-0 text-success" aria-hidden/>
           <span>الخدمة بتستجيب على الجهاز الحالي. الاتصال فقط اتأكد، مش خروج ورقة فعلية؛ اطبع اختبارًا واحدًا من زر الطباعة المعتاد.</span>
         </div>
       )}
       {printerLocation === 'this-device' && checkState === 'outdated' && (
-        <div role="alert" className="mt-3 rounded-lg border border-amber-500/30 bg-background/60 p-3 text-xs">
+        <div role="alert" className="mt-3 rounded-lg border border-warning/30 bg-background/60 p-3 text-xs">
           نسخة Print Agent قديمة. نزّل أداة V2 وشغّلها لتحديث النسخة مع الحفاظ على الإعدادات، ثم أعد فحص الاتصال.
         </div>
       )}
       {printerLocation === 'this-device' && checkState === 'disconnected' && (
-        <div role="status" className="mt-3 flex items-start gap-2 rounded-lg border border-amber-500/30 bg-background/60 p-3 text-xs">
-          <TriangleAlert className="size-4 shrink-0 text-amber-600" aria-hidden/>
+        <div role="status" className="mt-3 flex items-start gap-2 rounded-lg border border-warning/30 bg-background/60 p-3 text-xs">
+          <TriangleAlert className="size-4 shrink-0 text-warning" aria-hidden/>
           <span>الخدمة لسه مش متصلة على الجهاز الحالي. شغّل أداة التثبيت أو افتح رابط فحص الخدمة.</span>
         </div>
       )}

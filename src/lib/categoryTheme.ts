@@ -19,7 +19,7 @@ export interface CategoryTheme {
   subBadgeStyle: CSSProperties;
   /** Inline style for accent dot */
   dotStyle: CSSProperties;
-  /** Plain hex color (for SVG / misc uses) */
+  /** Token colour as CSS var() (for SVG fill / misc CSS uses) */
   color: string;
   /** Emoji icon */
   emoji: string;
@@ -27,31 +27,36 @@ export interface CategoryTheme {
   label: string;
 }
 
-// ── Palette: [hue RGB hex, name] ─────────────────────────────────────────────
-// All palettes tuned for dark backgrounds. Opacity via rgba().
+// ── Palette: [CSS token, name, emoji] ───────────────────────────────────────
+// DRVO tokens only (values in src/lib/theme.ts); tints via color-mix so both
+// modes stay readable. Text mixes toward --foreground for >= 4.5:1 contrast
+// (chart-3 gold alone is ~3:1 on light surfaces).
 
 const palettes: [string, string, string][] = [
-  // hex,      name,        emoji
-  ['59,130,246',  'blue',     '✂️'],   // 0 · blue-500
-  ['16,185,129',  'emerald',  '🪒'],   // 1 · emerald-500
-  ['168,85,247',  'purple',   '�'],   // 2 · purple-500
-  ['249,115,22',  'orange',   '🎁'],   // 3 · orange-500
-  ['6,182,212',   'cyan',     '👦'],   // 4 · cyan-500
-  ['245,158,11',  'amber',    '👑'],   // 5 · amber-500
-  ['236,72,153',  'pink',     '🎨'],   // 6 · pink-500
-  ['244,63,94',   'rose',     '💅'],   // 7 · rose-500
-  ['20,184,166',  'teal',     '💆'],   // 8 · teal-500
-  ['99,102,241',  'indigo',   '💎'],   // 9 · indigo-500
-  ['132,204,22',  'lime',     '🌿'],   // 10 · lime-500
-  ['161,98,7',    'yellow',   '⭐'],   // 11 · yellow-700
+  // token,          name,        emoji
+  ['--chart-4',     'info',      '✂️'],   // 0
+  ['--chart-5',     'success',   '🪒'],   // 1
+  ['--chart-2',     'brand',     '🧴'],   // 2
+  ['--chart-3',     'gold',      '🎁'],   // 3
+  ['--chart-1',     'teal',      '👦'],   // 4
+  ['--warning',     'warning',   '👑'],   // 5
+  ['--brand-deep',  'plum',      '🎨'],   // 6
+  ['--chart-6',     'destructive','💅'],  // 7
+  ['--primary',     'primary',   '💆'],   // 8
+  ['--info',        'blue',      '💎'],   // 9
+  ['--success',     'green',     '🌿'],   // 10
+  ['--brand',       'plum-soft', '⭐'],   // 11
 ];
 
-function buildTheme(rgb: string, emoji: string, label: string): CategoryTheme {
+function buildTheme(token: string, emoji: string, label: string): CategoryTheme {
+  const base = `var(${token})`;
+  const tint = (pct: number) => `color-mix(in oklab, ${base} ${pct}%, transparent)`;
+  const text = `color-mix(in oklab, ${base} 78%, var(--foreground))`;
   return {
     badgeStyle: {
-      backgroundColor: `rgba(${rgb}, 0.15)`,
-      borderColor:     `rgba(${rgb}, 0.50)`,
-      color:           `rgba(${rgb}, 1)`,
+      backgroundColor: tint(15),
+      borderColor:     tint(50),
+      color:           text,
       border:          '1px solid',
       borderRadius:    '9999px',
       fontWeight:      600,
@@ -61,18 +66,18 @@ function buildTheme(rgb: string, emoji: string, label: string): CategoryTheme {
       whiteSpace:      'nowrap' as const,
     },
     cardStyle: {
-      backgroundColor: `rgba(${rgb}, 0.08)`,
-      borderColor:     `rgba(${rgb}, 0.35)`,
+      backgroundColor: tint(8),
+      borderColor:     tint(35),
       border:          '1px solid',
     },
     iconStyle: {
-      backgroundColor: `rgba(${rgb}, 0.20)`,
-      color:           `rgba(${rgb}, 1)`,
+      backgroundColor: tint(20),
+      color:           text,
     },
     subBadgeStyle: {
-      backgroundColor: `rgba(${rgb}, 0.08)`,
-      borderColor:     `rgba(${rgb}, 0.25)`,
-      color:           `rgba(${rgb}, 0.85)`,
+      backgroundColor: tint(8),
+      borderColor:     tint(25),
+      color:           text,
       border:          '1px solid',
       borderRadius:    '9999px',
       fontWeight:      500,
@@ -82,17 +87,17 @@ function buildTheme(rgb: string, emoji: string, label: string): CategoryTheme {
       whiteSpace:      'nowrap' as const,
     },
     dotStyle: {
-      backgroundColor: `rgba(${rgb}, 1)`,
+      backgroundColor: base,
       borderRadius:    '9999px',
     },
-    color:  `rgb(${rgb})`,
+    color:  text,
     emoji,
     label,
   };
 }
 
-const themes: CategoryTheme[] = palettes.map(([rgb, label, emoji]) =>
-  buildTheme(rgb, emoji, label)
+const themes: CategoryTheme[] = palettes.map(([token, label, emoji]) =>
+  buildTheme(token, emoji, label)
 );
 
 // ── Keyword → palette index ───────────────────────────────────────────────────

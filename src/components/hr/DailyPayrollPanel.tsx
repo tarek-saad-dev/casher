@@ -39,6 +39,7 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription,
 } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { usePermissions } from '@/components/providers/PermissionsProvider';
 import { useSession } from '@/hooks/useSession';
 import type {
@@ -326,6 +327,11 @@ export default function DailyPayrollPanel() {
   const [closingDay, setClosingDay] = useState(false);
   const [reopeningDay, setReopeningDay] = useState(false);
   const [nightlyClosing, setNightlyClosing] = useState(false);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    description?: string;
+    action: () => void;
+  } | null>(null);
   const [bulkRangeClosing, setBulkRangeClosing] = useState(false);
   const [bulkRangeFrom, setBulkRangeFrom] = useState(() => getBusinessDateStr());
   const [bulkRangeTo, setBulkRangeTo] = useState(() => getBusinessDateStr());
@@ -804,18 +810,21 @@ export default function DailyPayrollPanel() {
   };
 
   /** Same pipeline as the 02:40 Cairo cron — without WhatsApp. */
-  const handleAutoNightlyClose = async () => {
+  const handleAutoNightlyClose = () => {
     if (nightlyClosing) return;
     const workDate = date;
-    if (
-      !window.confirm(
-        `قفل اليوم التلقائي\nيوم العمل: ${workDate}\n\n` +
-          'نفس سكربت الساعة 2:40: يكمل الحضور (Default) → يوميات → تارجت لكل الفروع النشطة.\n' +
-          'بدون إرسال واتساب للموظفين أو المدير.',
-      )
-    ) {
-      return;
-    }
+    setPendingConfirm({
+      title: 'قفل اليوم التلقائي',
+      description:
+        `يوم العمل: ${workDate}. ` +
+        'نفس سكربت الساعة 2:40: يكمل الحضور (Default) → يوميات → تارجت لكل الفروع النشطة. ' +
+        'بدون إرسال واتساب للموظفين أو المدير.',
+      action: () => void performAutoNightlyClose(workDate),
+    });
+  };
+
+  const performAutoNightlyClose = async (workDate: string) => {
+    if (nightlyClosing) return;
     setNightlyClosing(true);
     setError('');
     try {
@@ -1557,7 +1566,7 @@ export default function DailyPayrollPanel() {
   };
 
   /** Bulk: close every branch that is readyToClose on this date. */
-  const handleBulkCloseReadyBranches = async () => {
+  const handleBulkCloseReadyBranches = () => {
     if (bulkRunning) return;
     const targets = dateBranchCards.filter(
       (b) => b.readyToClose && b.persistedState !== 'CLOSED',
@@ -1566,13 +1575,16 @@ export default function DailyPayrollPanel() {
       flash('لا يوجد فرع جاهز للإقفال في هذا اليوم');
       return;
     }
-    if (
-      !window.confirm(
-        `إقفال ${targets.length} فرع جاهز ليوم ${formatWorkDateAr(workspaceDate)}؟`,
-      )
-    ) {
-      return;
-    }
+    setPendingConfirm({
+      title: `إقفال ${targets.length} فرع جاهز ليوم ${formatWorkDateAr(workspaceDate)}؟`,
+      action: () => void performBulkCloseReadyBranches(targets),
+    });
+  };
+
+  const performBulkCloseReadyBranches = async (
+    targets: typeof dateBranchCards,
+  ) => {
+    if (bulkRunning) return;
     setBulkRunning(true);
     setError('');
     const notes: string[] = [];
@@ -1649,7 +1661,7 @@ export default function DailyPayrollPanel() {
               variant="outline"
               onClick={() => handleDateChange(shiftCalendarDate(workspaceDate, -1))}
               disabled={workspaceBusy}
-              className="h-9 w-9 p-0 border-border bg-background"
+              className="h-11 w-11 p-0 border-border bg-background md:h-9 md:w-9"
               aria-label="اليوم السابق"
             >
               <ChevronRight className="w-4 h-4" />
@@ -1658,14 +1670,14 @@ export default function DailyPayrollPanel() {
               type="date"
               value={workspaceDate}
               onChange={(e) => handleDateChange(e.target.value)}
-              className="bg-background border-border text-foreground w-40 h-9 text-sm"
+              className="bg-background border-border text-foreground w-36 h-11 text-base md:w-40 md:h-9 md:text-sm"
             />
             <Button
               type="button"
               variant="outline"
               onClick={() => handleDateChange(shiftCalendarDate(workspaceDate, 1))}
               disabled={workspaceBusy}
-              className="h-9 w-9 p-0 border-border bg-background"
+              className="h-11 w-11 p-0 border-border bg-background md:h-9 md:w-9"
               aria-label="اليوم التالي"
             >
               <ChevronLeft className="w-4 h-4" />
@@ -1674,7 +1686,7 @@ export default function DailyPayrollPanel() {
               type="button"
               variant="outline"
               size="sm"
-              className="h-9 border-border text-foreground"
+              className="min-h-11 md:min-h-0 md:h-9 border-border text-foreground"
               disabled={dateBranchesLoading || workspaceBusy}
               onClick={() => void loadDateBranchCards(workspaceDate)}
             >
@@ -1725,7 +1737,7 @@ export default function DailyPayrollPanel() {
                       type="button"
                       size="sm"
                       variant={selected ? 'default' : 'outline'}
-                      className="h-8 text-[11px]"
+                      className="min-h-11 md:min-h-0 md:h-8 text-[11px]"
                       disabled={workspaceBusy}
                       onClick={() => void handleWorkspaceBranchChange(card.branchId)}
                     >
@@ -1753,7 +1765,7 @@ export default function DailyPayrollPanel() {
             variant="outline"
             onClick={() => void handleBulkValidateAllBranches()}
             disabled={busy || bulkRunning || validating}
-            className="border-info/40 text-info hover:bg-info-soft gap-2 h-10"
+            className="border-info/40 text-info hover:bg-info/20 gap-2 min-h-11 md:min-h-0 md:h-10"
           >
             {bulkRunning || validating ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -1766,7 +1778,7 @@ export default function DailyPayrollPanel() {
             type="button"
             onClick={() => void handleBulkGenerateAllBranches()}
             disabled={busy || bulkRunning || generating}
-            className="bg-warning hover:bg-warning/85 text-warning-foreground gap-2 h-10"
+            className="bg-warning hover:bg-warning/85 text-warning-foreground gap-2 min-h-11 md:min-h-0 md:h-10"
           >
             {bulkRunning || generating ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -1777,9 +1789,9 @@ export default function DailyPayrollPanel() {
           </Button>
           <Button
             type="button"
-            onClick={() => void handleBulkCloseReadyBranches()}
+            onClick={handleBulkCloseReadyBranches}
             disabled={busy || bulkRunning || dateHubSummary.readyCount === 0}
-            className="bg-success hover:bg-success/85 text-success-foreground gap-2 h-10"
+            className="bg-success hover:bg-success/85 text-success-foreground gap-2 min-h-11 md:min-h-0 md:h-10"
           >
             {bulkRunning ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -1834,7 +1846,7 @@ export default function DailyPayrollPanel() {
             type="button"
             variant="outline"
             size="sm"
-            className="h-8 border-border text-foreground"
+            className="min-h-11 md:min-h-0 md:h-8 border-border text-foreground"
             disabled={openDaysLoading}
             onClick={() => void loadOpenDays()}
           >
@@ -1872,7 +1884,7 @@ export default function DailyPayrollPanel() {
                     type="button"
                     size="sm"
                     variant="outline"
-                    className="h-7 w-full text-[11px] border-border bg-background"
+                    className="min-h-11 w-full md:min-h-0 md:h-7 text-[11px] border-border bg-background"
                     disabled={workspaceBusy}
                     onClick={() => void openDayIntoWorkspace(item.branchId, item.workDate)}
                   >
@@ -1924,7 +1936,7 @@ export default function DailyPayrollPanel() {
                   const id = Number(e.target.value);
                   if (Number.isFinite(id) && id > 0) void handleWorkspaceBranchChange(id);
                 }}
-                className="h-9 rounded-md bg-background border border-border text-foreground text-sm px-2 min-w-[8rem]"
+                className="min-h-11 md:min-h-0 md:h-9 rounded-md bg-background border border-border text-foreground text-base md:text-sm px-2 min-w-[8rem]"
                 title="فرع الفحص/التوليد/الإقفال — منفصل عن فلتر عرض الموظفين"
               >
                 {workspaceBranches.length === 0 ? (
@@ -2014,7 +2026,7 @@ export default function DailyPayrollPanel() {
               type="button"
               onClick={() => setSmartFixOpen(true)}
               disabled={busy}
-              className="bg-warning hover:bg-warning/85 text-warning-foreground gap-2 h-10"
+              className="bg-warning hover:bg-warning/85 text-warning-foreground gap-2 min-h-11 md:min-h-0 md:h-10"
             >
               <Wrench className="w-4 h-4" />
               حل المشاكل
@@ -2028,7 +2040,7 @@ export default function DailyPayrollPanel() {
               type="button"
               onClick={() => setCloseConfirmOpen(true)}
               disabled={busy || closingDay}
-              className="bg-success hover:bg-success/85 text-success-foreground gap-2 h-10"
+              className="bg-success hover:bg-success/85 text-success-foreground gap-2 min-h-11 md:min-h-0 md:h-10"
             >
               <Lock className="w-4 h-4" />
               إقفال يوم الموظفين
@@ -2043,7 +2055,7 @@ export default function DailyPayrollPanel() {
                 setReopenConfirmOpen(true);
               }}
               disabled={busy || reopeningDay}
-              className="border-warning/40 text-warning hover:bg-warning-soft gap-2 h-10"
+              className="border-warning/40 text-warning hover:bg-warning/20 gap-2 min-h-11 md:min-h-0 md:h-10"
             >
               <Unlock className="w-4 h-4" />
               إعادة فتح اليوم
@@ -2052,9 +2064,9 @@ export default function DailyPayrollPanel() {
           {canReopenPayrollDay && (
             <Button
               type="button"
-              onClick={() => void handleAutoNightlyClose()}
+              onClick={handleAutoNightlyClose}
               disabled={busy || nightlyClosing || bulkRangeClosing}
-              className="bg-brand hover:bg-brand/85 text-brand-foreground gap-2 h-10"
+              className="bg-brand hover:bg-brand/85 text-brand-foreground gap-2 min-h-11 md:min-h-0 md:h-10"
               title="مثل سكربت الساعة 2:40 — حضور Default + يوميات + تارجت لكل الفروع، بدون واتساب"
             >
               {nightlyClosing ? (
@@ -2088,7 +2100,7 @@ export default function DailyPayrollPanel() {
                 value={bulkRangeFrom}
                 onChange={(e) => setBulkRangeFrom(e.target.value)}
                 disabled={busy || bulkRangeClosing}
-                className="bg-background border-border h-10 w-[160px]"
+                className="bg-background border-border min-h-11 md:min-h-0 md:h-10 w-[160px]"
               />
             </div>
             <div className="space-y-1">
@@ -2098,7 +2110,7 @@ export default function DailyPayrollPanel() {
                 value={bulkRangeTo}
                 onChange={(e) => setBulkRangeTo(e.target.value)}
                 disabled={busy || bulkRangeClosing}
-                className="bg-background border-border h-10 w-[160px]"
+                className="bg-background border-border min-h-11 md:min-h-0 md:h-10 w-[160px]"
               />
             </div>
             <Button
@@ -2111,7 +2123,7 @@ export default function DailyPayrollPanel() {
                 !bulkRangeTo ||
                 bulkRangeFrom > bulkRangeTo
               }
-              className="bg-warning hover:bg-warning/85 text-warning-foreground font-semibold gap-2 h-10"
+              className="bg-warning hover:bg-warning/85 text-warning-foreground font-semibold gap-2 min-h-11 md:min-h-0 md:h-10"
             >
               {bulkRangeClosing ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -2345,7 +2357,7 @@ export default function DailyPayrollPanel() {
           <>
         <Button onClick={handleValidate} disabled={validating || busy}
           variant="outline"
-          className="border-info/40 text-info hover:bg-info-soft gap-2 h-11 px-5">
+          className="border-info/40 text-info hover:bg-info/20 gap-2 h-11 px-5">
           {validating
             ? <><Loader2 className="w-4 h-4 animate-spin" />جاري الفحص...</>
             : <><ClipboardList className="w-4 h-4" />فحص الحضور</>}
@@ -2362,7 +2374,7 @@ export default function DailyPayrollPanel() {
           onClick={handleRecalculateTargets}
           disabled={generating || regeneratingTarget || busy}
           variant="outline"
-          className="border-brand/40 text-brand hover:bg-brand-soft gap-2 h-11 px-5"
+          className="border-brand/40 text-brand hover:bg-brand/20 gap-2 h-11 px-5"
         >
           {regeneratingTarget
             ? <><Loader2 className="w-4 h-4 animate-spin" />جاري إعادة حساب التارجت...</>
@@ -2561,7 +2573,7 @@ export default function DailyPayrollPanel() {
       <div className="bg-card border border-border rounded-xl overflow-hidden">
         <div className="px-5 py-3 border-b border-border flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-1">
-            <h2 className="text-sm font-bold text-foreground">يوميات وتارجت {date}</h2>
+            <h2 className="text-sm font-bold text-foreground">يوميات وتارجت <bdi className="tabular-nums">{date}</bdi></h2>
             <p className="text-[11px] text-muted-foreground">
               فلتر العرض منفصل عن فرع الإجراءات — لا يبدّل الجلسة
             </p>
@@ -2578,7 +2590,7 @@ export default function DailyPayrollPanel() {
                 size="sm"
                 variant={employeeScope === opt.id ? 'default' : 'outline'}
                 className={cn(
-                  'h-8 text-[11px]',
+                  'min-h-11 md:min-h-0 md:h-8 text-[11px]',
                   employeeScope === opt.id
                     ? 'bg-primary text-primary-foreground hover:bg-primary-hover'
                     : 'border-border text-foreground',
@@ -2592,7 +2604,7 @@ export default function DailyPayrollPanel() {
             {loaded && <span className="text-xs text-muted-foreground mr-1">{mergedRows.length} صف</span>}
           </div>
         </div>
-        <div className="overflow-x-auto">
+        <div className="md:overflow-x-auto">
           {loading ? (
             <div className="flex items-center justify-center py-16 text-muted-foreground gap-3">
               <Loader2 className="w-6 h-6 animate-spin" />جاري التحميل...
@@ -2608,7 +2620,273 @@ export default function DailyPayrollPanel() {
               <p className="text-sm">لا توجد يوميات أو خطط تارجت لهذا اليوم</p>
             </div>
           ) : (
-            <table className="w-full text-sm" dir="rtl">
+            <>
+            {/* Mobile cards (<md): same mergedRows/handlers as the 12-col table
+                below; money/hours wrapped in <bdi> so RTL order stays stable. */}
+            <ul className="divide-y divide-border md:hidden" aria-label="يوميات الموظفين">
+              {mergedRows.map((merged) => {
+                const row = merged.payroll as PayrollRow | null;
+                const target = merged.target;
+                const sync = merged.targetSyncStatus ?? target?.syncStatus;
+                const rowBranchId =
+                  merged.branchId ?? row?.BranchID ?? target?.branchId ?? null;
+                const status =
+                  rowBranchId != null &&
+                  workspaceBranchId != null &&
+                  rowBranchId === workspaceBranchId
+                    ? employeeStatusFromReadiness(readinessByEmp.get(merged.empId))
+                    : { key: 'needs_review' as const, label: '—' };
+                const rowBusy =
+                  generatingEmpId === merged.empId &&
+                  (generatingBranchId == null || generatingBranchId === rowBranchId);
+                const rowClosed =
+                  rowBranchId != null &&
+                  rowBranchId === workspaceBranchId &&
+                  isDayClosed;
+                const rowKey = `${merged.empId}|${rowBranchId ?? 'x'}`;
+                return (
+                  <li
+                    key={rowKey}
+                    className={`space-y-3 p-4 ${row?.Status === 'PostedToCashMove' ? 'opacity-60' : ''}`}
+                  >
+                    <div className="flex items-start gap-2">
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-bold text-muted-foreground">
+                        {merged.empName?.charAt(0)}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-medium text-foreground">{merged.empName}</span>
+                          {branchBadge(
+                            merged.branchCode ?? row?.BranchCode ?? target?.branchCode,
+                            merged.branchName ?? row?.BranchName ?? target?.branchName,
+                            scopeCodes,
+                          )}
+                          {merged.sameDayMultiBranch ? (
+                            <span className="text-[10px] text-brand">متعدد الفروع</span>
+                          ) : null}
+                        </div>
+                        {row && (
+                          <div className="mt-0.5 flex flex-wrap gap-1">
+                            {employmentBadge(row.EmploymentType)}
+                            {payrollMethodBadge(row.PayrollMethod)}
+                            {row.PayrollMethod === 'monthly' ? (
+                              <span className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                                شهري — لا يُغلق على اليوميات
+                              </span>
+                            ) : null}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className={cn('inline-flex rounded-full border px-2 py-0.5 text-[11px] font-medium', employeeStatusTone(status.key))}>
+                        {status.label}
+                      </span>
+                      {row ? attendanceBadge(row.AttendanceStatus) : <span className="text-xs text-muted-foreground">—</span>}
+                      {targetPersistenceBadge(target?.persistenceStatus)}
+                      {targetSyncBadge(sync)}
+                    </div>
+
+                    <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                      <div>
+                        <dt className="text-muted-foreground">عدد الساعات</dt>
+                        <dd className="mt-0.5">
+                          {row?.ActualHours != null ? (
+                            <span className="font-medium text-info">
+                              <bdi className="tabular-nums">{Number(row.ActualHours).toFixed(2)}</bdi> س
+                            </span>
+                          ) : (
+                            <span className="text-muted-foreground">—</span>
+                          )}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted-foreground">الأساسي اليومي</dt>
+                        <dd className="mt-0.5">
+                          {row ? (
+                            <span className="font-bold text-foreground">
+                              <bdi className="tabular-nums">{fmt(row.DailyWage)}</bdi>
+                              <span className="mr-1 text-[11px] font-normal text-muted-foreground">ج.م</span>
+                            </span>
+                          ) : (
+                            <span className="text-muted-foreground">—</span>
+                          )}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted-foreground">مبيعات اليوم / تراكمي الشهر</dt>
+                        <dd className="mt-0.5">
+                          {target ? (
+                            <>
+                              <span className="font-medium text-info">
+                                <bdi className="tabular-nums">{fmt(Number(target.currentNetSalesAfterDiscount))}</bdi>
+                              </span>
+                              {target.currentMtdSales != null && (
+                                <span className="block text-[10px] text-muted-foreground">
+                                  تراكمي <bdi className="tabular-nums">{fmt(Number(target.currentMtdSales))}</bdi>
+                                </span>
+                              )}
+                            </>
+                          ) : (
+                            <span className="text-muted-foreground">—</span>
+                          )}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted-foreground">نظام التارجت</dt>
+                        <dd className="mt-0.5 text-[11px] text-foreground">
+                          {target ? target.planSummary : 'لا يوجد تارجت'}
+                        </dd>
+                      </div>
+                      <div className="col-span-2">
+                        <dt className="text-muted-foreground">تارجت حتى الآن / فرق اليوم</dt>
+                        <dd className="mt-0.5">
+                          {!target && <span className="text-muted-foreground">—</span>}
+                          {target?.persistenceStatus === 'not_generated' && (
+                            <span className="text-warning">لم يتم التوليد</span>
+                          )}
+                          {target && target.persistenceStatus !== 'not_generated' && (
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                              <button
+                                type="button"
+                                className="min-h-11 font-bold text-brand hover:underline"
+                                onClick={() => setDetailTarget(target)}
+                              >
+                                <bdi className="tabular-nums">
+                                  {fmt(Number(
+                                    target.storedMtdTargetAmount ??
+                                      target.previewMtdTargetAmount ??
+                                      target.storedTargetAmount ??
+                                      0,
+                                  ))}
+                                </bdi>
+                                <span className="mr-1 text-[10px] font-normal text-muted-foreground">حتى الآن</span>
+                              </button>
+                              <span className="text-[10px] text-muted-foreground">
+                                فرق اليوم <bdi className="tabular-nums">{fmt(Number(target.storedTargetAmount ?? 0))}</bdi>
+                              </span>
+                              {target.displayStatus === 'below_first_tier' && (
+                                <span className="inline-flex rounded border border-warning/30 bg-warning-soft px-1.5 py-0.5 text-[10px] text-warning">
+                                  لسه متحسبلهوش تارجت
+                                </span>
+                              )}
+                              {target.displayStatus === 'earned_target' && (
+                                <span className="inline-flex rounded border border-success/30 bg-success-soft px-1.5 py-0.5 text-[10px] text-success">
+                                  مستحق
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </dd>
+                      </div>
+                    </dl>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      {(sync === 'failed' || sync === 'pending') && target && !rowClosed && (
+                        <Button
+                          type="button" size="sm" variant="outline"
+                          className="min-h-11 text-xs border-warning/40 text-warning"
+                          disabled={regeneratingTarget || generating}
+                          onClick={() => void retryEmployeeTarget(merged.empId, rowBranchId)}
+                        >
+                          إعادة محاولة المزامنة
+                        </Button>
+                      )}
+                      {target ? (
+                        <Button
+                          type="button" size="sm" variant="outline"
+                          className="min-h-11 text-xs border-border"
+                          onClick={() => setDetailTarget(target)}
+                        >
+                          تفاصيل التارجت
+                        </Button>
+                      ) : null}
+                      <Button
+                        type="button" size="sm" variant="outline"
+                        className="min-h-11 gap-1 text-xs border-info/40 text-info"
+                        disabled={busy || switchingBranch}
+                        onClick={() => openEmployeeAttendance(merged.empId, merged.empName, rowBranchId)}
+                      >
+                        <CalendarClock className="h-3.5 w-3.5" />
+                        حضور اليوم
+                      </Button>
+                      <Button
+                        type="button" size="sm" variant="outline"
+                        className="min-h-11 gap-1 text-xs border-success/40 text-success"
+                        disabled={
+                          busy || generating || regeneratingTarget || rowClosed ||
+                          row?.Status === 'PostedToCashMove'
+                        }
+                        onClick={() => void generateEmployeePayrollAndTarget(merged.empId, merged.empName, rowBranchId)}
+                      >
+                        {rowBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Zap className="h-3.5 w-3.5" />}
+                        يومية + تارجت
+                      </Button>
+                      {canReopenPayrollDay && rowBranchId != null && (
+                        <Button
+                          type="button" size="sm" variant="outline"
+                          className="col-span-2 min-h-11 gap-1 text-xs border-brand/40 text-brand"
+                          disabled={busy || rowClosed || row?.Status === 'PostedToCashMove'}
+                          title="نقل حضور/يومية/تارجت هذا اليوم لفرع آخر (تصحيح فرع غلط)"
+                          onClick={() =>
+                            setMoveDayTarget({
+                              empId: merged.empId,
+                              empName: merged.empName,
+                              workDate: date,
+                              fromBranchId: rowBranchId,
+                              fromBranchName: merged.branchName ?? row?.BranchName ?? undefined,
+                            })
+                          }
+                        >
+                          <ArrowLeftRight className="h-3.5 w-3.5" />
+                          نقل لفرع آخر
+                        </Button>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+            {(summary || targetTotals) && (
+              <div className="border-t-2 border-border bg-muted p-4 md:hidden" aria-label="الإجماليات">
+                <p className="mb-2 text-xs font-bold text-muted-foreground">الإجماليات (منفصلة)</p>
+                <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                  <div>
+                    <dt className="text-muted-foreground">إجمالي الساعات</dt>
+                    <dd className="mt-0.5 font-bold text-info">
+                      {summary ? <><bdi className="tabular-nums">{Number(summary.totalHours ?? 0).toFixed(1)}</bdi> س</> : '—'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">الأساسي اليومي</dt>
+                    <dd className="mt-0.5 font-bold text-foreground">
+                      {summary ? <><bdi className="tabular-nums">{fmt(summary.totalWage)}</bdi> ج.م</> : '—'}
+                      <span className="block text-[10px] font-normal text-muted-foreground">أساسي فقط</span>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">مبيعات اليوم</dt>
+                    <dd className="mt-0.5 font-bold text-info">
+                      {targetTotals ? <bdi className="tabular-nums">{fmt(Number(targetTotals.totalCurrentNetSalesAfterDiscount))}</bdi> : '—'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">التارجت حتى الآن</dt>
+                    <dd className="mt-0.5 font-bold text-brand">
+                      {targetTotals ? <><bdi className="tabular-nums">{fmt(Number(targetTotals.totalStoredMtdTargetAmount ?? targetTotals.totalStoredTargetAmount))}</bdi> ج.م</> : '—'}
+                      {targetTotals && (
+                        <span className="block text-[10px] font-normal text-muted-foreground">
+                          فرق اليوم <bdi className="tabular-nums">{fmt(Number(targetTotals.totalStoredTargetAmount))}</bdi>
+                        </span>
+                      )}
+                    </dd>
+                  </div>
+                </dl>
+              </div>
+            )}
+            
+            <table className="hidden w-full text-sm md:table" dir="rtl">
               <thead>
                 <tr className="border-b border-border text-xs text-muted-foreground">
                   <th className="px-3 py-3 text-right font-medium">الموظف</th>
@@ -2919,6 +3197,7 @@ export default function DailyPayrollPanel() {
                 </tfoot>
               )}
             </table>
+            </>
           )}
         </div>
       </div>
@@ -2947,7 +3226,7 @@ export default function DailyPayrollPanel() {
 
       {/* ── Confirm Post Dialog ─────────────────────────────────────────────── */}
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <DialogContent className="bg-card border-border text-foreground max-w-md" dir="rtl">
+        <DialogContent className="bg-card border-border text-foreground sm:max-w-md" dir="rtl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-foreground">
               <Send className="w-5 h-5 text-success" />
@@ -3014,7 +3293,7 @@ export default function DailyPayrollPanel() {
       </Dialog>
 
       <Dialog open={closeConfirmOpen} onOpenChange={setCloseConfirmOpen}>
-        <DialogContent className="bg-card border-border text-foreground max-w-md" dir="rtl">
+        <DialogContent className="bg-card border-border text-foreground sm:max-w-md" dir="rtl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-foreground">
               <Lock className="w-5 h-5 text-success" />
@@ -3048,7 +3327,7 @@ export default function DailyPayrollPanel() {
           if (!bulkRangeClosing) setBulkRangeConfirmOpen(open);
         }}
       >
-        <DialogContent className="bg-card border-border text-foreground max-w-md" dir="rtl">
+        <DialogContent className="bg-card border-border text-foreground sm:max-w-md" dir="rtl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-foreground">
               <CalendarDays className="w-5 h-5 text-warning" />
@@ -3096,7 +3375,7 @@ export default function DailyPayrollPanel() {
       </Dialog>
 
       <Dialog open={reopenConfirmOpen} onOpenChange={setReopenConfirmOpen}>
-        <DialogContent className="bg-card border-border text-foreground max-w-md" dir="rtl">
+        <DialogContent className="bg-card border-border text-foreground sm:max-w-md" dir="rtl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-foreground">
               <Unlock className="w-5 h-5 text-warning" />
@@ -3167,6 +3446,17 @@ export default function DailyPayrollPanel() {
         />
       )}
 
+      <ConfirmDialog
+        open={!!pendingConfirm}
+        title={pendingConfirm?.title ?? ''}
+        description={pendingConfirm?.description}
+        onConfirm={() => {
+          const action = pendingConfirm?.action;
+          setPendingConfirm(null);
+          action?.();
+        }}
+        onCancel={() => setPendingConfirm(null)}
+      />
     </div>
   );
 }

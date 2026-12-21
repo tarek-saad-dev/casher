@@ -470,6 +470,8 @@ export default function EmployeeServicesReportPage() {
           onClick={() => fetchReport(fromDate, toDate, employeeId)}
           disabled={loading}
           className="border-border text-foreground hover:bg-surface-muted h-10"
+          aria-label="تحديث التقرير"
+          title="تحديث"
         >
           {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
         </Button>
@@ -596,12 +598,7 @@ export default function EmployeeServicesReportPage() {
 
           {/* ── Summary Cards ── */}
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-6">
-            <KpiCard
-              title="قيمة الخدمات قبل خصم الفاتورة"
-              value={formatCurrency(data.summary.totalAmount)}
-              icon={<TrendingUp className="w-5 h-5" />}
-              variant="primary"
-            />
+            {/* قيمة الخدمات قبل الخصم is already the first card of the revenue row above. */}
             <KpiCard
               title="عدد الخدمات"
               value={data.summary.totalServices.toLocaleString('ar-EG')}
@@ -628,6 +625,7 @@ export default function EmployeeServicesReportPage() {
                 : undefined}
               icon={<Award className="w-5 h-5" />}
               variant="warning"
+              className="hidden md:block"
             />
             <KpiCard
               title="أعلى موظف (عدد)"
@@ -637,6 +635,7 @@ export default function EmployeeServicesReportPage() {
                 : undefined}
               icon={<Star className="w-5 h-5" />}
               variant="warning"
+              className="hidden md:block"
             />
           </div>
 
@@ -897,7 +896,7 @@ export default function EmployeeServicesReportPage() {
                                               <td className="px-3 py-2 text-center">
                                                 <button
                                                   onClick={() => openReassignModal(d)}
-                                                  className="p-1.5 rounded-lg hover:bg-brand-soft text-muted-foreground hover:text-brand transition-colors" 
+                                                  className="p-1.5 rounded-lg hover:bg-brand/20 text-muted-foreground hover:text-brand transition-colors" 
                                                   title="نقل لموظف آخر"
                                                 >
                                                   <Edit2 className="w-3.5 h-3.5" />

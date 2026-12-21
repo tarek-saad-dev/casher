@@ -445,24 +445,24 @@ export default function AdminWhatsAppCampaignsPanel({ branchId, onToast }: Props
           {audienceMode === 'rules' && (
             <div className="grid gap-3 md:grid-cols-2 mb-4">
               <input className="rounded-lg border border-border bg-background px-3 py-2 text-sm" placeholder="المدينة" value={ruleCity} onChange={(e) => setRuleCity(e.target.value)} />
-              <input className="rounded-lg border border-border bg-background px-3 py-2 text-sm" placeholder="الحد الأدنى للزيارات" value={ruleMinVisits} onChange={(e) => setRuleMinVisits(e.target.value)} />
-              <input className="rounded-lg border border-border bg-background px-3 py-2 text-sm" placeholder="الحد الأدنى للإنفاق" value={ruleMinSpend} onChange={(e) => setRuleMinSpend(e.target.value)} />
+              <input className="rounded-lg border border-border bg-background px-3 py-2 text-sm" placeholder="الحد الأدنى للزيارات" inputMode="numeric" value={ruleMinVisits} onChange={(e) => setRuleMinVisits(e.target.value)} />
+              <input className="rounded-lg border border-border bg-background px-3 py-2 text-sm" placeholder="الحد الأدنى للإنفاق" inputMode="numeric" value={ruleMinSpend} onChange={(e) => setRuleMinSpend(e.target.value)} />
               <input type="date" className="rounded-lg border border-border bg-background px-3 py-2 text-sm" value={ruleLastFrom} onChange={(e) => setRuleLastFrom(e.target.value)} />
               <input type="date" className="rounded-lg border border-border bg-background px-3 py-2 text-sm" value={ruleLastTo} onChange={(e) => setRuleLastTo(e.target.value)} />
             </div>
           )}
 
           <div className="grid gap-3 md:grid-cols-3 mb-4">
-            <input className="rounded-lg border border-border bg-background px-3 py-2 text-sm" placeholder="لم يزر منذ (أيام)" value={notVisitedSinceDays} onChange={(e) => setNotVisitedSinceDays(e.target.value)} />
-            <input className="rounded-lg border border-border bg-background px-3 py-2 text-sm" placeholder="العمر من" value={minAge} onChange={(e) => setMinAge(e.target.value)} />
-            <input className="rounded-lg border border-border bg-background px-3 py-2 text-sm" placeholder="العمر إلى" value={maxAge} onChange={(e) => setMaxAge(e.target.value)} />
+            <input className="rounded-lg border border-border bg-background px-3 py-2 text-sm" placeholder="لم يزر منذ (أيام)" inputMode="numeric" value={notVisitedSinceDays} onChange={(e) => setNotVisitedSinceDays(e.target.value)} />
+            <input className="rounded-lg border border-border bg-background px-3 py-2 text-sm" placeholder="العمر من" inputMode="numeric" value={minAge} onChange={(e) => setMinAge(e.target.value)} />
+            <input className="rounded-lg border border-border bg-background px-3 py-2 text-sm" placeholder="العمر إلى" inputMode="numeric" value={maxAge} onChange={(e) => setMaxAge(e.target.value)} />
           </div>
 
           <Button type="button" variant="outline" size="sm" onClick={() => void previewAudienceCount()} disabled={audiencePreviewLoading}>
             {audiencePreviewLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : 'معاينة عدد المستلمين'}
           </Button>
           {audienceCount != null && (
-            <p className="mt-2 text-sm text-emerald-300">عدد المستلمين المتوقع: {audienceCount}</p>
+            <p className="mt-2 text-sm text-success">عدد المستلمين المتوقع: {audienceCount}</p>
           )}
         </div>
 
@@ -487,7 +487,7 @@ export default function AdminWhatsAppCampaignsPanel({ branchId, onToast }: Props
             </Button>
           </div>
           {messagePreview && (
-            <div className="mt-3 rounded-xl border border-border bg-[#0b141a] p-3 text-sm whitespace-pre-wrap text-[#d9fdd3]">{messagePreview}</div>
+            <div className="mt-3 rounded-xl border border-border bg-background p-3 text-sm whitespace-pre-wrap text-foreground">{messagePreview}</div>
           )}
         </div>
 
@@ -511,22 +511,22 @@ export default function AdminWhatsAppCampaignsPanel({ branchId, onToast }: Props
         </div>
 
         <Dialog open={confirmStartOpen} onOpenChange={setConfirmStartOpen}>
-          <DialogContent className="bg-zinc-900 border-zinc-700 text-white max-w-md">
+          <DialogContent className="bg-card border-border text-foreground sm:max-w-md">
             <DialogHeader>
               <DialogTitle>تأكيد بدء الحملة</DialogTitle>
-              <DialogDescription className="text-zinc-400">
+              <DialogDescription className="text-muted-foreground">
                 سيتم إنشاء لقطة للمستلمين وإضافة {audienceCount ?? 0} رسالة إلى قائمة الإرسال (Outbox).
                 لن يبدأ الإرسال تلقائيًا من هذه الشاشة — يعتمد على عامل الرسائل.
               </DialogDescription>
             </DialogHeader>
-            <div className="space-y-2 text-sm text-zinc-300">
-              <p>عدد المستلمين: <strong className="text-white">{audienceCount ?? '—'}</strong></p>
+            <div className="space-y-2 text-sm text-foreground">
+              <p>عدد المستلمين: <strong className="text-foreground">{audienceCount ?? '—'}</strong></p>
               {!messagePreview && (
-                <p className="text-amber-300">لم تتم معاينة الرسالة بعد — يُفضّل المعاينة قبل التأكيد.</p>
+                <p className="text-warning">لم تتم معاينة الرسالة بعد — يُفضّل المعاينة قبل التأكيد.</p>
               )}
             </div>
             {messagePreview && (
-              <div className="rounded-xl border border-border bg-[#0b141a] p-3 text-sm whitespace-pre-wrap text-[#d9fdd3]">{messagePreview}</div>
+              <div className="rounded-xl border border-border bg-background p-3 text-sm whitespace-pre-wrap text-foreground">{messagePreview}</div>
             )}
             <div className="mt-4 flex justify-end gap-2">
               <Button variant="outline" onClick={() => setConfirmStartOpen(false)} disabled={startLoading}>إلغاء</Button>
@@ -571,7 +571,7 @@ export default function AdminWhatsAppCampaignsPanel({ branchId, onToast }: Props
               <h2 className="text-lg font-semibold">{c.name}</h2>
               <Badge variant={STATUS_VARIANT[c.status]}>{STATUS_LABELS[c.status]}</Badge>
             </div>
-            <p className="text-sm text-zinc-400">أُنشئت: {new Date(c.createdAt).toLocaleString('ar-EG')}</p>
+            <p className="text-sm text-muted-foreground">أُنشئت: {new Date(c.createdAt).toLocaleString('ar-EG')}</p>
 
             <div className="space-y-2">
               <div className="flex justify-between text-sm">
@@ -596,7 +596,7 @@ export default function AdminWhatsAppCampaignsPanel({ branchId, onToast }: Props
             )}
           </>
         ) : (
-          <p className="text-sm text-zinc-400">تعذر تحميل تفاصيل الحملة.</p>
+          <p className="text-sm text-muted-foreground">تعذر تحميل تفاصيل الحملة.</p>
         )}
       </section>
     );
@@ -621,7 +621,7 @@ export default function AdminWhatsAppCampaignsPanel({ branchId, onToast }: Props
       </div>
 
       {error ? (
-        <div className="flex items-start gap-2 text-rose-300 text-sm">
+        <div className="flex items-start gap-2 text-destructive text-sm">
           <AlertTriangle className="h-4 w-4 mt-0.5" />
           <span>{error}</span>
         </div>
@@ -632,7 +632,7 @@ export default function AdminWhatsAppCampaignsPanel({ branchId, onToast }: Props
           ))}
         </div>
       ) : campaigns.length === 0 ? (
-        <p className="text-sm text-zinc-400">لا توجد حملات بعد. أنشئ حملتك الأولى.</p>
+        <p className="text-sm text-muted-foreground">لا توجد حملات بعد. أنشئ حملتك الأولى.</p>
       ) : (
         <ul className="space-y-2">
           {campaigns.map((c) => (
@@ -645,13 +645,13 @@ export default function AdminWhatsAppCampaignsPanel({ branchId, onToast }: Props
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <p className="font-medium">{c.name}</p>
-                    <p className="text-xs text-zinc-400 mt-1">
+                    <p className="text-xs text-muted-foreground mt-1">
                       {c.sentCount}/{c.totalRecipients} مُرسل · {c.pendingCount} معلق · {c.failedCount} فشل
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
                     <Badge variant={STATUS_VARIANT[c.status]}>{STATUS_LABELS[c.status]}</Badge>
-                    <span className="text-xs text-zinc-500">{new Date(c.createdAt).toLocaleDateString('ar-EG')}</span>
+                    <span className="text-xs text-muted-foreground">{new Date(c.createdAt).toLocaleDateString('ar-EG')}</span>
                   </div>
                 </div>
               </button>
@@ -666,7 +666,7 @@ export default function AdminWhatsAppCampaignsPanel({ branchId, onToast }: Props
 function Stat({ label, value }: { label: string; value: number }) {
   return (
     <div className="rounded-lg border border-border bg-background/40 px-3 py-2">
-      <p className="text-xs text-zinc-400">{label}</p>
+      <p className="text-xs text-muted-foreground">{label}</p>
       <p className="text-base font-semibold">{value}</p>
     </div>
   );

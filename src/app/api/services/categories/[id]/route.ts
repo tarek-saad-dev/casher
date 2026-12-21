@@ -1,7 +1,8 @@
 import { NextResponse, NextRequest } from 'next/server';
 import { getPool, sql } from '@/lib/db';
 import { ensureTblCatSortOrderColumn } from '@/lib/migrations/ensureCategorySortOrder';
-import { authenticate, isAuthResult } from '@/lib/api-auth';
+import { authenticate, isAuthResult, requirePageAccess } from '@/lib/api-auth';
+import { findCategoryReferences, categoryInUseMessage } from '@/lib/categories/categoryDeleteGuard';
 
 export const runtime = 'nodejs';
 
@@ -93,12 +94,13 @@ export async function PUT(
   }
 }
 
-// DELETE /api/services/categories/[id] — delete a category
+// DELETE /api/services/categories/[id] — delete an EMPTY category only.
+// Never modifies or deletes linked rows (services/products, employees, invoices, any FK).
 export async function DELETE(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const auth = await authenticate();
+  const auth = await requirePageAccess('/admin/services');
   if (!isAuthResult(auth)) return auth;
 
   try {
@@ -121,22 +123,27 @@ export async function DELETE(
       return NextResponse.json({ error: 'الفئة غير موجودة' }, { status: 404 });
     }
 
+    // Default isolation on purpose: no range locks on large referencing tables (POS keeps working).
+    // A reference created after the check still fails the DELETE on its FK and is reported as 409.
     const transaction = new sql.Transaction(db);
     await transaction.begin();
     try {
-      await new sql.Request(transaction)
+      const references = await findCategoryReferences(() => new sql.Request(transaction), categoryId, auth.tenantId);
+      if (references.length > 0) {
+        await transaction.rollback();
+        return NextResponse.json(
+          { error: categoryInUseMessage(references), code: 'CATEGORY_IN_USE', references },
+          { status: 409 },
+        );
+      }
+      const deleted = await new sql.Request(transaction)
         .input('CatID', sql.Int, categoryId)
         .input('tenantId', sql.UniqueIdentifier, auth.tenantId)
-        .query(`
-          UPDATE [dbo].[TblPro]
-          SET CatID = NULL
-          WHERE CatID = @CatID AND TenantId = @tenantId;
-
-          DELETE FROM [dbo].[TblCat] WHERE CatID = @CatID AND TenantId = @tenantId;
-        `);
+        .query(`DELETE FROM [dbo].[TblCat] WHERE CatID = @CatID AND TenantId = @tenantId;`);
+      if ((deleted.rowsAffected[0] ?? 0) !== 1) throw new Error('Unexpected delete row count');
       await transaction.commit();
     } catch (err) {
-      await transaction.rollback();
+      try { await transaction.rollback(); } catch { /* already rolled back */ }
       throw err;
     }
 
@@ -144,6 +151,10 @@ export async function DELETE(
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Unknown error';
     console.error('[api/services/categories/[id]] DELETE error:', message);
-    return NextResponse.json({ error: message }, { status: 500 });
+    // A FK violation means something still references the category: report it, never force it.
+    if (/REFERENCE constraint|FOREIGN KEY/i.test(message)) {
+      return NextResponse.json({ error: 'التصنيف ده مربوط ببيانات تانية، ومش هينفع يتمسح. انقل العناصر المربوطة بيه الأول.', code: 'CATEGORY_IN_USE' }, { status: 409 });
+    }
+    return NextResponse.json({ error: 'حصل خطأ أثناء حذف التصنيف' }, { status: 500 });
   }
 }

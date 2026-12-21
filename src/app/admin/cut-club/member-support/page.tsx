@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { Search, LogOut, Unlink, AlertTriangle } from 'lucide-react';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 
 type Account={accountId:string;phoneMasked:string;linkStatus:string;legacyClientId:number|null;clientName:string|null;
   linkApprovedAt:string|null;linkApprovedBy:number|null;createdAt:string;liveSessions:number};
@@ -13,6 +14,16 @@ export default function CutClubMemberSupportPage(){
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState('');
   const [error,setError]=useState('');
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    description?: string;
+    confirmLabel?: string;
+    destructive?: boolean;
+    reasonLabel?: string;
+    onCancel?: () => void;
+    run: (reason: string) => void | Promise<void>;
+  } | null>(null);
+  const [confirmingAction, setConfirmingAction] = useState(false);
 
   const search=async(e?:React.FormEvent)=>{
     e?.preventDefault();setError('');setMessage('');setBusy(true);
@@ -26,9 +37,9 @@ export default function CutClubMemberSupportPage(){
       setError(err instanceof Error&&err.message==='INVALID_PHONE'?'رقم الموبايل غير صحيح.':'البحث غير متاح. تأكد من الصلاحيات وتفعيل النظام.');
     }finally{setBusy(false);}
   };
-  const act=async(action:'UNLINK'|'REVOKE_SESSIONS')=>{
+  const act=(action:'UNLINK'|'REVOKE_SESSIONS')=>{
     if(!account||reason.trim().length<5)return;
-    if(action==='UNLINK'&&!window.confirm('فك ربط المحفظة؟ العميل هيحتاج مراجعة هوية جديدة علشان يشوف رصيده.'))return;
+    const execute=async()=>{
     setBusy(true);setError('');setMessage('');
     try{
       const r=await fetch('/api/admin/cut-club/member-account',{method:'POST',credentials:'same-origin',
@@ -41,25 +52,37 @@ export default function CutClubMemberSupportPage(){
       setReason('');await search();
     }catch{setError('تعذر تنفيذ العملية. حدّث الصفحة وحاول تاني.');}
     finally{setBusy(false);}
+    };
+    if(action==='UNLINK'){
+      setPendingConfirm({
+        title:'فك ربط المحفظة؟',
+        description:'العميل هيحتاج مراجعة هوية جديدة علشان يشوف رصيده.',
+        confirmLabel:'فك الربط',
+        destructive:true,
+        run:execute,
+      });
+    }else{
+      void execute();
+    }
   };
 
-  return <main dir="rtl" lang="ar" className="mx-auto max-w-3xl space-y-6 p-5">
-    <div><p className="text-sm font-bold text-amber-700">CUT CLUB / STAFF ONLY</p>
+  return <main dir="rtl" lang="ar" className="mx-auto max-w-3xl space-y-6 p-3 sm:p-5">
+    <div><p className="text-sm font-bold text-warning">CUT CLUB / STAFF ONLY</p>
       <h1 className="mt-2 text-3xl font-black">دعم عضويات العملاء</h1>
-      <p className="mt-3 text-sm text-slate-500">ابحث برقم الموبايل الموثّق. تقدر تخرج العميل من كل الأجهزة أو تفك ربط محفظته. النقاط والقسائم مش بتتأثر.</p></div>
+      <p className="mt-3 text-sm text-muted-foreground">ابحث برقم الموبايل الموثّق. تقدر تخرج العميل من كل الأجهزة أو تفك ربط محفظته. النقاط والقسائم مش بتتأثر.</p></div>
     <form onSubmit={search} className="flex gap-2">
-      <input dir="ltr" inputMode="tel" value={phone} onChange={e=>setPhone(e.target.value)} placeholder="01xxxxxxxxx"
+      <input type="tel" dir="ltr" inputMode="tel" autoComplete="tel" value={phone} onChange={e=>setPhone(e.target.value)} placeholder="01xxxxxxxxx"
         className="h-12 flex-1 rounded-lg border px-4" required/>
-      <button disabled={busy} className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-5 text-sm font-bold text-white disabled:opacity-50"><Search className="h-4 w-4"/> بحث</button>
+      <button disabled={busy} className="inline-flex items-center gap-2 rounded-lg bg-card px-5 text-sm font-bold text-foreground disabled:opacity-50"><Search className="h-4 w-4"/> بحث</button>
     </form>
-    {account===null&&<p className="text-sm text-slate-600">مفيش عضوية CUT CLUB مسجلة بالرقم ده.</p>}
-    {account&&<section className="space-y-4 rounded-xl border bg-white p-5 text-sm">
+    {account===null&&<p className="text-sm text-muted-foreground">مفيش عضوية CUT CLUB مسجلة بالرقم ده.</p>}
+    {account&&<section className="space-y-4 rounded-xl border bg-card p-5 text-sm">
       <dl className="grid grid-cols-2 gap-3">
-        <dt className="text-slate-500">الرقم</dt><dd dir="ltr" className="text-right">{account.phoneMasked}</dd>
-        <dt className="text-slate-500">الحالة</dt><dd className="font-bold">{statusLabel[account.linkStatus]||account.linkStatus}</dd>
-        <dt className="text-slate-500">سجل Casher</dt><dd>{account.legacyClientId?`${account.clientName||'بدون اسم'} #${account.legacyClientId}`:'—'}</dd>
-        <dt className="text-slate-500">اعتماد الربط</dt><dd>{account.linkApprovedAt?`${new Date(account.linkApprovedAt).toLocaleString('ar-EG')} — موظف #${account.linkApprovedBy}`:'—'}</dd>
-        <dt className="text-slate-500">جلسات مفتوحة</dt><dd>{account.liveSessions}</dd>
+        <dt className="text-muted-foreground">الرقم</dt><dd dir="ltr" className="text-right">{account.phoneMasked}</dd>
+        <dt className="text-muted-foreground">الحالة</dt><dd className="font-bold">{statusLabel[account.linkStatus]||account.linkStatus}</dd>
+        <dt className="text-muted-foreground">سجل Casher</dt><dd>{account.legacyClientId?`${account.clientName||'بدون اسم'} #${account.legacyClientId}`:'—'}</dd>
+        <dt className="text-muted-foreground">اعتماد الربط</dt><dd>{account.linkApprovedAt?`${new Date(account.linkApprovedAt).toLocaleString('ar-EG')} — موظف #${account.linkApprovedBy}`:'—'}</dd>
+        <dt className="text-muted-foreground">جلسات مفتوحة</dt><dd>{account.liveSessions}</dd>
       </dl>
       <label className="block font-semibold">سبب الإجراء (إلزامي)
         <input value={reason} onChange={e=>setReason(e.target.value)} maxLength={300}
@@ -69,11 +92,33 @@ export default function CutClubMemberSupportPage(){
         <button type="button" disabled={busy||reason.trim().length<5||account.liveSessions===0} onClick={()=>void act('REVOKE_SESSIONS')}
           className="inline-flex min-h-11 items-center gap-2 rounded-lg border px-4 font-bold disabled:opacity-50"><LogOut className="h-4 w-4"/> خروج من كل الأجهزة</button>
         {account.linkStatus==='ACTIVE'&&<button type="button" disabled={busy||reason.trim().length<5} onClick={()=>void act('UNLINK')}
-          className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-red-700 px-4 font-bold text-white disabled:opacity-50"><Unlink className="h-4 w-4"/> فك ربط المحفظة</button>}
+          className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-destructive px-4 font-bold text-destructive-foreground disabled:opacity-50"><Unlink className="h-4 w-4"/> فك ربط المحفظة</button>}
       </div>
-      {account.linkStatus!=='ACTIVE'&&<p className="text-slate-500">لربط الحساب بسجل عميل استخدم <a className="underline" href="/admin/cut-club/member-review">مراجعة ربط العضويات</a>.</p>}
+      {account.linkStatus!=='ACTIVE'&&<p className="text-muted-foreground">لربط الحساب بسجل عميل استخدم <a className="underline" href="/admin/cut-club/member-review">مراجعة ربط العضويات</a>.</p>}
     </section>}
-    {message&&<p role="status" className="text-sm font-semibold text-green-800">{message}</p>}
-    {error&&<p role="alert" className="flex items-center gap-2 text-sm text-red-700"><AlertTriangle className="h-4 w-4"/>{error}</p>}
+    {message&&<p role="status" className="text-sm font-semibold text-success">{message}</p>}
+    {error&&<p role="alert" className="flex items-center gap-2 text-sm text-destructive"><AlertTriangle className="h-4 w-4"/>{error}</p>}
+    <ConfirmDialog
+      open={!!pendingConfirm}
+      title={pendingConfirm?.title ?? ''}
+      description={pendingConfirm?.description}
+      confirmLabel={pendingConfirm?.confirmLabel}
+      destructive={pendingConfirm?.destructive}
+      reasonLabel={pendingConfirm?.reasonLabel}
+      confirming={confirmingAction}
+      onCancel={() => { pendingConfirm?.onCancel?.(); setPendingConfirm(null); }}
+      onConfirm={(reason) => {
+        if (!pendingConfirm || confirmingAction) return;
+        const action = pendingConfirm;
+        setConfirmingAction(true);
+        void (async () => {
+          try { await action.run(reason); }
+          finally {
+            setConfirmingAction(false);
+            setPendingConfirm((cur) => (cur === action ? null : cur));
+          }
+        })();
+      }}
+    />
   </main>;
 }

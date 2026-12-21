@@ -75,8 +75,8 @@ async function main(): Promise<void> {
       console.log('STAGING_SCHEMA_READINESS',JSON.stringify(schema.recordset[0]));
       // Reconcile the actual recorded identities before any DDL. These two
       // immutable checksums are from the reviewed staging ledger, not invented.
-      const expected=[{id:30,key:'partners-financial-overrides',folder:'030-partners-overrides',sum:'446f96db120b3afb66cc764435ec99686b05ca97e6328fb11213b3a143d13ce7'},
-        {id:31,key:'pos-sale-invoice-history',folder:'031-pos-sale-invoice-history',sum:'497c1488df7f0f0532f2e2deedd935bfe116033a5ecefca8b83a08e2618dc90f'}];
+      const expected=[{id:40,key:'partners-financial-overrides',folder:'040-partners-overrides',sum:'446f96db120b3afb66cc764435ec99686b05ca97e6328fb11213b3a143d13ce7'},
+        {id:41,key:'pos-sale-invoice-history',folder:'041-pos-sale-invoice-history',sum:'497c1488df7f0f0532f2e2deedd935bfe116033a5ecefca8b83a08e2618dc90f'}];
       for(const m of expected){
         const rows=ledger.recordset.filter(row=>Number(row.MigrationId)===m.id||row.MigrationKey===m.key);
         if(rows.length!==1||Number(rows[0].MigrationId)!==m.id||rows[0].MigrationKey!==m.key||
@@ -86,7 +86,7 @@ async function main(): Promise<void> {
       // Compare every later applied row with the actual candidate manifest.
       // Future unknown identities remain a hard stop, not a broad allowlist.
       assertDrvoMigrationManifestValid();
-      const applied=ledger.recordset.filter(row=>Number(row.MigrationId)>=32);
+      const applied=ledger.recordset.filter(row=>Number(row.MigrationId)>=42);
       const seen=new Set<number>();
       for(const row of applied){
         const id=Number(row.MigrationId);
@@ -97,9 +97,9 @@ async function main(): Promise<void> {
         seen.add(id);
       }
       const checks=[
-        {id:32,key:'cut-club-member-moderation',field:'ModerationSchema',sum:'55eb07664cdb212d6b5f5d68eafb02b8b0c4dbe33a3812205cc94a8838caa5e4'},
-        {id:33,key:'referral-program-drafts',field:'ReferralDraftSchema',sum:'1f7b9b82c437314b504c46460a7527219e204e52d46926f7a20e565e843c33da'},
-        {id:34,key:'referral-program-lifecycle',field:'ReferralLifecycleSchema',sum:'43551bda207a14805a1a4a6f9882fc5ec27eb3dd256030629060b884b9392486'},
+        {id:42,key:'cut-club-member-moderation',field:'ModerationSchema',sum:'55eb07664cdb212d6b5f5d68eafb02b8b0c4dbe33a3812205cc94a8838caa5e4'},
+        {id:43,key:'referral-program-drafts',field:'ReferralDraftSchema',sum:'1f7b9b82c437314b504c46460a7527219e204e52d46926f7a20e565e843c33da'},
+        {id:44,key:'referral-program-lifecycle',field:'ReferralLifecycleSchema',sum:'43551bda207a14805a1a4a6f9882fc5ec27eb3dd256030629060b884b9392486'},
       ] as const;
       if(schema.recordset[0]?.PartnerTables!==1)throw Error('CUT_CLUB_PARTNER_SCHEMA_MISSING');
       for(const item of checks){
@@ -116,10 +116,10 @@ async function main(): Promise<void> {
       // Check the immutable later schema even when a prior ledger check passed.
       // Ledger identity alone is not proof that constraints and indexes exist.
       const financialChecks=[
-        {id:35,key:'referral-program-allocation',field:'ReferralAllocationSchema'},
-        {id:36,key:'referral-program-vouchers',field:'ReferralVoucherSchema'},
-        {id:37,key:'referral-program-credit',field:'ReferralCreditSchema'},
-        {id:38,key:'referral-credit-restoration',field:'ReferralRestorationSchema'},
+        {id:45,key:'referral-program-allocation',field:'ReferralAllocationSchema'},
+        {id:46,key:'referral-program-vouchers',field:'ReferralVoucherSchema'},
+        {id:47,key:'referral-program-credit',field:'ReferralCreditSchema'},
+        {id:48,key:'referral-credit-restoration',field:'ReferralRestorationSchema'},
       ] as const;
       for(const item of financialChecks){
         const def=DRVO_MIGRATIONS.find(m=>m.migrationId===item.id);

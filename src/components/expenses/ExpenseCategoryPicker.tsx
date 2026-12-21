@@ -337,7 +337,7 @@ export default function ExpenseCategoryPicker({
       <div className="relative">
         <Search className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
         <input
-          type="search"
+          type="search" inputMode="search" autoComplete="off"
           value={searchQuery}
           onChange={(event) => setSearchQuery(event.target.value)}
           placeholder="ابحث عن تصنيف أو اسم موظف..."
@@ -359,7 +359,7 @@ export default function ExpenseCategoryPicker({
       {!isSearching && isQuickVariant && dailyPinnedCategories.length > 0 ? (
         <section aria-label="الأكثر استخدامًا اليوم" className="space-y-2">
           <div className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
-            <Star className="h-4 w-4 text-amber-400" />
+            <Star className="h-4 w-4 text-warning" />
             <span>الأكثر استخدامًا اليوم</span>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -385,7 +385,7 @@ export default function ExpenseCategoryPicker({
                   <Star
                     className={cn(
                       'h-3.5 w-3.5',
-                      selected ? 'fill-amber-400 text-amber-400' : 'text-amber-400/80',
+                      selected ? 'fill-warning text-warning' : 'text-warning',
                     )}
                   />
                   <span>{category.CatName}</span>
@@ -404,7 +404,7 @@ export default function ExpenseCategoryPicker({
       {!isSearching && !isQuickVariant && frequentlyUsed.length > 0 ? (
         <section aria-label="الأكثر استخدامًا" className="space-y-2">
           <div className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
-            <Star className="h-4 w-4 text-amber-400" />
+            <Star className="h-4 w-4 text-warning" />
             <span>الأكثر استخدامًا</span>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -430,7 +430,7 @@ export default function ExpenseCategoryPicker({
                   <Star
                     className={cn(
                       'h-3.5 w-3.5',
-                      selected ? 'fill-amber-400 text-amber-400' : 'text-amber-400/80',
+                      selected ? 'fill-warning text-warning' : 'text-warning',
                     )}
                   />
                   <span>{category.CatName}</span>

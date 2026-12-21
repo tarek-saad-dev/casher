@@ -22,10 +22,10 @@ const STATE_STYLES = {
     labelColor: 'text-muted-foreground',
   },
   available: {
-    border: 'border-teal-500/70',
-    bg: 'bg-teal-950/40',
+    border: 'border-primary/70',
+    bg: 'bg-primary-soft',
     label: 'متاح',
-    labelColor: 'text-teal-400',
+    labelColor: 'text-primary',
   },
   conflict: {
     border: 'border-destructive/70',
@@ -34,10 +34,10 @@ const STATE_STYLES = {
     labelColor: 'text-destructive',
   },
   outside: {
-    border: 'border-amber-500/70',
-    bg: 'bg-amber-950/30',
+    border: 'border-warning/70',
+    bg: 'bg-warning-soft',
     label: 'خارج وقت العمل',
-    labelColor: 'text-amber-400',
+    labelColor: 'text-warning',
   },
 } as const;
 

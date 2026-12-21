@@ -33,7 +33,11 @@ export function setGeminiLearningTransportForTests(transport: GeminiLearningTran
   transportOverride = transport;
 }
 
-async function defaultGeminiTransport(
+/**
+ * Exported so other server modules can reuse the app's one Gemini call shape (JSON schema in, text
+ * out, timeout enforced) without copying the SDK setup or touching the test override above.
+ */
+export async function defaultGeminiTransport(
   input: GeminiLearningTransportInput,
 ): Promise<GeminiLearningTransportResult> {
   const { GoogleGenerativeAI } = await import('@google/generative-ai');

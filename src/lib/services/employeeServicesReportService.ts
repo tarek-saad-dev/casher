@@ -1,4 +1,5 @@
 import 'server-only';
+import { companyInvoicePredicate } from '@/lib/reports/companyInvoiceScope';
 
 import { getPool, sql } from '@/lib/db';
 import { getMonthDateRange, roundMoney } from '@/lib/reportMonthUtils';
@@ -23,6 +24,7 @@ const BASE_WHERE = `
   AND CAST(h.invDate AS date) <= @toDate
   AND h.invType = N'مبيعات'
   AND h.BranchID = @branchId
+  AND ${companyInvoicePredicate()}
   AND d.EmpID IS NOT NULL
   AND d.ProID IS NOT NULL
 `;
@@ -32,6 +34,7 @@ const BASE_HEAD_WHERE = `
   AND CAST(h.invDate AS date) <= @toDate
   AND h.invType = N'مبيعات'
   AND h.BranchID = @branchId
+  AND ${companyInvoicePredicate()}
 `;
 
 export interface EmployeeRevenueDetail {

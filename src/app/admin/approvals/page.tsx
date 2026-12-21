@@ -2,10 +2,11 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import {
-  ShieldCheck, Loader2, RefreshCw, Eye, Calendar, User, FileText,
+  ShieldCheck, RefreshCw, Eye, Calendar, User, FileText,
   AlertTriangle, CheckCircle2, XCircle, Search, Filter, ChevronDown,
   Activity,
 } from 'lucide-react';
+import { AdminTableSkeleton } from '@/components/shared/AdminPageSkeleton';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -146,8 +147,8 @@ export default function AuditLogPage() {
       <div className="max-w-7xl mx-auto space-y-6">
 
         {/* Header */}
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
             <div className="p-3 bg-brand-soft rounded-xl border border-brand/20">
               <ShieldCheck className="h-7 w-7 text-brand" />
             </div>
@@ -214,7 +215,7 @@ export default function AuditLogPage() {
             />
             <button
               onClick={() => { setPage(1); load(); }}
-              className="sm:col-span-2 lg:col-span-5 flex items-center justify-center gap-2 px-4 py-2 bg-brand-soft hover:bg-brand-soft text-brand border border-brand/30 rounded-xl text-sm transition-colors"
+              className="sm:col-span-2 lg:col-span-5 flex items-center justify-center gap-2 px-4 py-2 bg-brand-soft hover:bg-brand/20 text-brand border border-brand/30 rounded-xl text-sm transition-colors"
             >
               <Search className="h-4 w-4" />
               تطبيق
@@ -231,10 +232,8 @@ export default function AuditLogPage() {
 
         {/* Table */}
         <div className="bg-card border border-border rounded-2xl overflow-hidden">
-          {loading ? (
-            <div className="flex items-center justify-center py-20">
-              <Loader2 className="h-8 w-8 animate-spin text-brand" />
-            </div>
+          {loading && items.length === 0 ? (
+            <AdminTableSkeleton rows={8} label="جاري تحميل سجلات الموافقات…" />
           ) : items.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-16 gap-3 text-muted-foreground">
               <Activity className="h-10 w-10 opacity-30" />
@@ -291,7 +290,7 @@ export default function AuditLogPage() {
                       <td className="px-4 py-3 text-center">
                         <button
                           onClick={() => setDetail(r)}
-                          className="p-1.5 hover:bg-brand-soft rounded-lg text-muted-foreground hover:text-brand transition-colors"
+                          className="p-1.5 hover:bg-brand/20 rounded-lg text-muted-foreground hover:text-brand transition-colors"
                         >
                           <Eye className="h-4 w-4" />
                         </button>
