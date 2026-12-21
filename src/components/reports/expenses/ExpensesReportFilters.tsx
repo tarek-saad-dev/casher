@@ -2,7 +2,7 @@
 
 import { Button } from '@/components/ui/button';
 import { RefreshCw } from 'lucide-react';
-import { formatExpenseNumber } from './expenseFormat';
+import { formatExpenseYear } from './expenseFormat';
 
 interface ExpensesReportFiltersProps {
   month: number;
@@ -57,7 +57,7 @@ export default function ExpensesReportFilters({
         >
           {years.map((y) => (
             <option key={y} value={y}>
-              {formatExpenseNumber(y)}
+              {formatExpenseYear(y)}
             </option>
           ))}
         </select>
