@@ -117,6 +117,39 @@ async function main(): Promise<void> {
       );
     }
 
+    // Who is behind the service identity. Read-only, and deliberately narrow: the id, the label and
+    // two booleans. The login name and the phone number themselves are never printed.
+    const identity = await pool.request().query(`
+      SELECT
+        UserID,
+        UserName,
+        UserLevel,
+        CASE WHEN loginName IN (N'201111962602', N'+201111962602', N'01227072811', N'+2011227072811')
+             THEN 1 ELSE 0 END AS matchesVerifiedPhone,
+        CASE WHEN loginName LIKE N'%2602' OR loginName LIKE N'%2811' THEN 1 ELSE 0 END AS endsWithPhoneTail
+      FROM dbo.TblUser
+      WHERE ISNULL(isDeleted, 0) = 0
+        AND (
+          UserID IN (13, 25)
+          OR loginName IN (N'201111962602', N'+201111962602', N'01227072811', N'+2011227072811')
+          OR loginName LIKE N'%2602'
+          OR loginName LIKE N'%2811'
+        )
+      ORDER BY UserID;`);
+
+    console.log(`\nService identity candidates (${identity.recordset.length} row(s)):`);
+    for (const row of identity.recordset) {
+      console.log(
+        JSON.stringify({
+          userId: row.UserID,
+          userName: row.UserName,
+          userLevel: row.UserLevel,
+          matchesVerifiedPhone: Number(row.matchesVerifiedPhone) === 1,
+          endsWithPhoneTail: Number(row.endsWithPhoneTail) === 1,
+        }),
+      );
+    }
+
     const escalations = await pool.request().query(`
       SELECT TOP (${rows})
         EscalationId, CreatedAtUtc, Reason, Tag, Status, UserId, TenantId, BranchId, TurnId, RequestId,
