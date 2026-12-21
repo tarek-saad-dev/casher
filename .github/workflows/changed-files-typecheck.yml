@@ -79,23 +79,29 @@ jobs:
         if: steps.select.outputs.count != '0'
         run: |
           set -euo pipefail
-          : > /tmp/head-changed.txt
-          : > /tmp/base-changed.txt
-          while IFS= read -r file; do
-            [ -n "$file" ] || continue
-            grep -F "$file(" /tmp/head.txt >> /tmp/head-changed.txt || true
-            grep -F "$file(" /tmp/base.txt >> /tmp/base-changed.txt || true
-          done < /tmp/changed.txt
-          sort -u /tmp/head-changed.txt > /tmp/head-sorted.txt
-          sort -u /tmp/base-changed.txt > /tmp/base-sorted.txt
-          NEW="$(comm -13 /tmp/base-sorted.txt /tmp/head-sorted.txt || true)"
+          # Compare at file :: error-code :: message level. Line and column are dropped on purpose:
+          # a one-line edit shifts every position below it, and a shift is not a new error.
+          collect() {
+            local source="$1" target="$2"
+            : > "$target"
+            while IFS= read -r file; do
+              [ -n "$file" ] || continue
+              grep -F "$file(" "$source" \
+                | sed -E 's/^(.+)\([0-9]+,[0-9]+\): /\1 :: /' \
+                >> "$target" || true
+            done < /tmp/changed.txt
+            sort -u -o "$target" "$target"
+          }
+          collect /tmp/head.txt /tmp/head-errors.txt
+          collect /tmp/base.txt /tmp/base-errors.txt
+          NEW="$(comm -13 /tmp/base-errors.txt /tmp/head-errors.txt || true)"
           if [ -n "$NEW" ]; then
             echo "::error::New type errors in changed files"
             printf '%s\n' "$NEW"
             exit 1
           fi
           echo "No new type errors in changed files."
-          if [ -s /tmp/head-sorted.txt ]; then
+          if [ -s /tmp/head-errors.txt ]; then
             echo "Pre-existing errors in changed files (already on the base commit, not failing this job):"
-            sed 's/^/  /' /tmp/head-sorted.txt
+            sed 's/^/  /' /tmp/head-errors.txt
           fi
