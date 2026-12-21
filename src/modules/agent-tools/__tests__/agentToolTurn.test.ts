@@ -6,6 +6,7 @@ import {
 } from '../turn';
 import { executeAgentTool, type AgentToolCallResult } from '../execute';
 import type { AgentToolGateResult } from '../permissionGate';
+import type { AgentEscalation } from '../escalation';
 import type { AgentToolRouteModule } from '../types';
 
 const caller = { userId: 7, tenantId: 'tenant-1', branchId: 3 };
@@ -179,6 +180,7 @@ describe('runAgentToolTurn', () => {
       enabled: () => true,
       authenticate: async () => authed,
       newTurnId: () => 'turn-2',
+      escalate: () => {},
       execute: (name, input, callCtx) =>
         executeAgentTool(name, input, callCtx, {
           enabled: () => true,
@@ -199,14 +201,18 @@ describe('runAgentToolTurn', () => {
     }
   });
 
-  it('returns a tool denial as a result, not as a failed turn', async () => {
+  it('returns a tool denial as a result and raises one escalation for the turn', async () => {
+    const escalations: AgentEscalation[] = [];
     const result = await runAgentToolTurn(
       body([{ name: 'admin_attendance_list', input: { date: '2026-12-21' } }]),
-      ctx,
+      { ...ctx, requested: 'اعرض لي حضور اليوم', screen: '/api/agent/tools/turn' },
       {
         enabled: () => true,
         authenticate: async () => authed,
         newTurnId: () => 'turn-3',
+        escalate: (record) => {
+          escalations.push(record);
+        },
         execute: (name, input, callCtx) =>
           executeAgentTool(name, input, callCtx, {
             enabled: () => true,
@@ -224,5 +230,63 @@ describe('runAgentToolTurn', () => {
       expect(first.code).toBe('BRANCH_OPERATION_FORBIDDEN');
       expect(first.status).toBe(403);
     }
+    expect(escalations).toHaveLength(1);
+    expect(escalations[0]).toMatchObject({
+      reason: 'permission_denied',
+      requested: 'اعرض لي حضور اليوم',
+      screen: '/api/agent/tools/turn',
+      turnId: 'turn-3',
+      ticketRef: null,
+    });
+    expect(escalations[0].tag).toBe('permission_denied:admin_attendance_list');
+    expect(escalations[0].session).toEqual(caller);
+    expect(result.body.escalationId).toBe(escalations[0].escalationId);
+  });
+
+  it('raises no escalation when every call succeeds', async () => {
+    let raised = 0;
+    const result = await runAgentToolTurn(body([{ name: 'admin_branches_list' }]), ctx, {
+      enabled: () => true,
+      authenticate: async () => authed,
+      escalate: () => {
+        raised += 1;
+      },
+      execute: (name, input, callCtx) =>
+        executeAgentTool(name, input, callCtx, {
+          enabled: () => true,
+          checkAccess: async () => allowed,
+          loadRoute: async () => fakeRoute(),
+          audit: () => {},
+        }),
+    });
+    expect(result.status).toBe(200);
+    if (result.body.ok !== true) throw new Error('expected an envelope');
+    expect(raised).toBe(0);
+    expect(result.body.escalationId).toBeNull();
+  });
+
+  it('escalates a turn that ran out of budget as turn_limit', async () => {
+    const escalations: AgentEscalation[] = [];
+    const calls = Array.from({ length: 4 }, () => ({ name: 'admin_branches_list' }));
+    const result = await runAgentToolTurn(body(calls), ctx, {
+      enabled: () => true,
+      authenticate: async () => authed,
+      newTurnId: () => 'turn-4',
+      escalate: (record) => {
+        escalations.push(record);
+      },
+      execute: (name, input, callCtx) =>
+        executeAgentTool(name, input, callCtx, {
+          enabled: () => true,
+          checkAccess: async () => allowed,
+          loadRoute: async () => fakeRoute(),
+          audit: () => {},
+        }),
+    });
+    expect(result.status).toBe(200);
+    if (result.body.ok !== true) throw new Error('expected an envelope');
+    expect(escalations).toHaveLength(1);
+    expect(escalations[0].reason).toBe('turn_limit');
+    expect(escalations[0].attempted).toHaveLength(4);
   });
 });

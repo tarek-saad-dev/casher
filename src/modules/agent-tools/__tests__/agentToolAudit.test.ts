@@ -44,7 +44,9 @@ describe('agent tool audit line', () => {
     expect(entry.auditId).toMatch(/^[0-9a-f-]{36}$/);
     const serialised = JSON.stringify(entry);
     expect(serialised).not.toContain('"empId"');
-    expect(serialised).not.toContain('41');
+    // Not a substring check: the audit id is a random UUID, so a digit pair can appear by chance.
+    expect(Object.values(entry)).not.toContain(41);
+    expect(Object.values(entry)).not.toContain('41');
   });
 
   it('never reports a negative duration', () => {

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireTenantSession } from '@/lib/api-auth';
 import { executeAgentTool } from '@/modules/agent-tools/execute';
+import { MAX_ESCALATION_REQUEST_CHARS } from '@/modules/agent-tools/escalation';
 import { isAgentToolsP1Enabled } from '@/modules/agent-tools/featureFlag';
 import { runAgentToolTurn, type AgentToolTurnCaller } from '@/modules/agent-tools/turn';
 
@@ -37,12 +38,17 @@ export async function POST(request: NextRequest) {
     branchId: session.ActiveBranchID ?? null,
   };
 
+  const body = await readJsonBody(request);
+  const meta = readTurnMetadata(body);
+
   const result = await runAgentToolTurn(
-    await readJsonBody(request),
+    body,
     {
       origin: request.nextUrl.origin,
       headers: request.headers,
       requestId: request.headers.get('x-request-id'),
+      requested: meta.requested,
+      screen: meta.screen,
     },
     {
       authenticate: async () => ({ ok: true, caller }),
@@ -51,6 +57,22 @@ export async function POST(request: NextRequest) {
   );
 
   return NextResponse.json(result.body, { status: result.status });
+}
+
+/**
+ * Optional context the caller may attach for the escalation record: what was asked, and which
+ * screen it came from. Both are bounded strings; anything else is ignored rather than rejected, so
+ * a missing field never fails a turn that would otherwise run.
+ */
+function readTurnMetadata(body: unknown): { requested: string | null; screen: string | null } {
+  if (typeof body !== 'object' || body === null) return { requested: null, screen: null };
+  const read = (value: unknown, max: number): string | null =>
+    typeof value === 'string' && value.trim() !== '' ? value.trim().slice(0, max) : null;
+  const record = body as { requested?: unknown; screen?: unknown };
+  return {
+    requested: read(record.requested, MAX_ESCALATION_REQUEST_CHARS),
+    screen: read(record.screen, 200),
+  };
 }
 
 async function readJsonBody(request: NextRequest): Promise<unknown> {

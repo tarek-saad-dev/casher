@@ -18,6 +18,12 @@ import {
   type AgentToolCallResult,
   type AgentToolExecuteDeps,
 } from './execute';
+import {
+  buildAgentEscalation,
+  escalationReasonForResult,
+  logAgentEscalation,
+  type AgentEscalationSink,
+} from './escalation';
 import { isAgentToolsP1Enabled } from './featureFlag';
 import type { AgentToolInput } from './inputSchema';
 import { MAX_AGENT_TOOL_CALLS_PER_TURN } from './types';
@@ -45,6 +51,8 @@ export type AgentToolTurnEnvelope = {
   readonly budget: { readonly limit: number; readonly used: number; readonly remaining: number };
   readonly requested: number;
   readonly truncated: boolean;
+  /** Set when the turn raised an escalation; null when every call the turn ran succeeded. */
+  readonly escalationId: string | null;
   readonly results: AgentToolCallResult[];
 };
 
@@ -74,6 +82,10 @@ export type AgentToolTurnRequestContext = {
   readonly origin: string;
   readonly headers: Headers | null;
   readonly requestId: string | null;
+  /** What the requester asked for, in their words. Recorded only if the turn escalates. */
+  readonly requested?: string | null;
+  /** The route or screen the request came from, for the escalation record. */
+  readonly screen?: string | null;
 };
 
 export type AgentToolTurnDeps = {
@@ -81,6 +93,7 @@ export type AgentToolTurnDeps = {
   readonly authenticate: () => Promise<AgentToolTurnAuthResult>;
   readonly enabled?: () => boolean;
   readonly execute?: AgentToolExecutor;
+  readonly escalate?: AgentEscalationSink;
   readonly newTurnId?: () => string;
 };
 
@@ -186,7 +199,9 @@ export async function runAgentToolTurn(
   }
 
   const execute = deps.execute ?? executeAgentToolDefault;
+  const escalate = deps.escalate ?? logAgentEscalation;
   const newTurnId = deps.newTurnId ?? randomUUID;
+  const turnId = newTurnId();
   const budget = new AgentToolTurnBudget(MAX_AGENT_TOOL_CALLS_PER_TURN);
   const results: AgentToolCallResult[] = [];
 
@@ -200,13 +215,15 @@ export async function runAgentToolTurn(
     );
   }
 
+  const escalationId = await raiseEscalationIfNeeded(results, ctx, auth.caller, turnId, escalate);
+
   // One budget consume per executed call, so the count is exact without reading the budget.
   const used = results.length;
   return {
     status: 200,
     body: {
       ok: true,
-      turnId: newTurnId(),
+      turnId,
       caller: auth.caller,
       budget: {
         limit: MAX_AGENT_TOOL_CALLS_PER_TURN,
@@ -215,7 +232,39 @@ export async function runAgentToolTurn(
       },
       requested: parsed.calls.length,
       truncated: parsed.calls.length > MAX_AGENT_TOOL_CALLS_PER_TURN,
+      escalationId,
       results,
     },
   };
+}
+
+/**
+ * One escalation per turn, on the first failure that means the bot could not act. The record
+ * carries every call the turn attempted, so the developer bot sees the whole turn, not just the
+ * call that failed.
+ */
+async function raiseEscalationIfNeeded(
+  results: readonly AgentToolCallResult[],
+  ctx: AgentToolTurnRequestContext,
+  caller: AgentToolTurnCaller,
+  turnId: string,
+  escalate: AgentEscalationSink,
+): Promise<string | null> {
+  const failed = results.find((result) => !result.ok);
+  if (!failed || failed.ok) return null;
+  const reason = escalationReasonForResult(failed);
+  if (!reason) return null;
+  const record = buildAgentEscalation({
+    reason,
+    requested: ctx.requested ?? null,
+    attempted: results,
+    refusal: failed.message,
+    screen: ctx.screen ?? null,
+    session: { userId: caller.userId, tenantId: caller.tenantId, branchId: caller.branchId },
+    turnId,
+    requestId: ctx.requestId,
+    tool: failed.tool,
+  });
+  await escalate(record);
+  return record.escalationId;
 }
