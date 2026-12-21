@@ -213,6 +213,35 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
             SET Status='cancelled', CancelReason=@reason, CancelledAt=GETDATE(), UpdatedAt=GETDATE()
             WHERE BookingID=@id
           `);
+        // A cancelled booking must not leave a live ticket behind. Cancel the queue ticket this
+        // booking created, but only while it is still waiting/called/arrived: a ticket already in
+        // service or done belongs to the barber's own flow and is left alone.
+        try {
+          await db.request()
+            .input("id", sql.Int, bookingId)
+            .query(`
+              IF COL_LENGTH('dbo.QueueTickets', 'CancelledAt') IS NOT NULL
+                UPDATE qt
+                SET Status = 'cancelled', CancelledAt = GETDATE()
+                FROM [dbo].[QueueTickets] qt
+                WHERE qt.QueueTicketID IN (
+                  SELECT b.QueueTicketID FROM [dbo].[Bookings] b
+                  WHERE b.BookingID = @id AND b.QueueTicketID IS NOT NULL
+                )
+                AND qt.Status IN ('waiting', 'called', 'arrived')
+              ELSE
+                UPDATE qt
+                SET Status = 'cancelled'
+                FROM [dbo].[QueueTickets] qt
+                WHERE qt.QueueTicketID IN (
+                  SELECT b.QueueTicketID FROM [dbo].[Bookings] b
+                  WHERE b.BookingID = @id AND b.QueueTicketID IS NOT NULL
+                )
+                AND qt.Status IN ('waiting', 'called', 'arrived')
+            `);
+        } catch {
+          /* best-effort; the booking itself is cancelled */
+        }
         try {
           const { scheduleCancelWhatsAppAfterCommit } = await import(
             '@/lib/booking/bookingEventWhatsApp'

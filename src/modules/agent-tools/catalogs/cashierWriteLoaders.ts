@@ -33,4 +33,11 @@ export const CASHIER_WRITE_ROUTE_LOADERS: Readonly<
         mod.POST(request, { params: Promise.resolve({ id: params.id ?? '' }) }),
     };
   },
+  queue_cancel: async () => {
+    const mod = await import('@/app/api/queue/[id]/route');
+    return {
+      PATCH: (request, params) =>
+        mod.PATCH(request, { params: Promise.resolve({ id: params.id ?? '' }) }),
+    };
+  },
 };

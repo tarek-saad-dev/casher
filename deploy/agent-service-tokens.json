@@ -54,7 +54,8 @@
         "booking_arrive",
         "booking_create",
         "booking_cancel",
-        "booking_confirm"
+        "booking_confirm",
+        "queue_cancel"
       ],
       "expiresAt": "2027-06-30T00:00:00.000Z",
       "revoked": false,

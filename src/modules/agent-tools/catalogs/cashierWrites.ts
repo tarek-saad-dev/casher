@@ -128,4 +128,29 @@ export const CASHIER_WRITE_TOOL_CATALOG: readonly AgentToolDefinition[] = [
     requiresApproval: false,
     useCase: 'تسجيل وصول عميل وحجزه في الطابور',
   },
+  {
+    name: 'queue_cancel',
+    title: 'إلغاء تذكرة طابور',
+    description:
+      'Cancel a queue ticket so it stops appearing in the branch queue. Only a ticket still waiting, called or arrived can be cancelled.',
+    method: 'PATCH',
+    routePath: '/api/queue/[id]',
+    routeModule: '@/app/api/queue/[id]/route',
+    pathParams: [
+      { name: 'id', type: 'integer', required: true, minimum: 1, description: 'Queue ticket id' },
+    ],
+    query: [],
+    body: [
+      { name: 'notes', type: 'string', required: false, maxLength: 200, description: 'Why it was cancelled' },
+    ],
+    bodyMap: (values) => ({
+      action: 'cancelled',
+      ...(values.notes ? { notes: values.notes } : {}),
+    }),
+    checks: [{ kind: 'branch_operation' }],
+    scope: 'branch',
+    risk: 'write',
+    requiresApproval: false,
+    useCase: 'إلغاء تذكرة في الطابور',
+  },
 ];
