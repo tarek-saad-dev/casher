@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/treasury-tip-beneficiary-disposable.yml'
       - 'src/lib/treasury/scopedTipProof.ts'
+      - 'src/lib/treasury/scopedSettlementProof.ts'
+      - 'src/lib/treasury/professionalCashInProofSql.ts'
       - 'scripts/test-fixtures/treasury-tip-beneficiary.ts'
 permissions:
   contents: read
