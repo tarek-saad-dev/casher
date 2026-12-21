@@ -317,6 +317,7 @@ describe('deleteLedgerEntriesLinkedToCashMove', () => {
 
   it('does not filter IsVoided so voided rows that block FK are also removed', async () => {
     const harness = makeTx(async (sqlText) => {
+      if (sqlText.includes('TreasuryDeductionOffsetLeg')) return { recordset:[] };
       expect(sqlText).toContain('DELETE FROM dbo.TblEmpLedgerEntry');
       expect(sqlText).toContain('WHERE CashMoveID = @cashMoveId');
       expect(sqlText).not.toMatch(/IsVoided/i);
