@@ -27,9 +27,11 @@ POST /api/agent/tools/turn
 
 - **Inert when the flag is off.** A plain `404`; nothing authenticates and no tool is read. The
   route does not advertise itself.
-- **Session first.** The handler authenticates through `requireTenantSession` and maps the session
-  to a caller. It makes no authorization decision: each tool re-runs the caller's own checks in the
-  gate, and the wrapped route runs them again.
+- **Session first.** The handler calls `requireTenantSession` itself and maps the session to a
+  caller, then hands that caller to the turn. It makes no authorization decision: each tool
+  re-runs the caller's own checks in the gate, and the wrapped route runs them again. The gate is
+  called in the handler itself, not behind a helper reference, so the DRVO-013 route-auth guard
+  sees it.
 - **One budget per turn.** `runAgentToolTurn` creates the only `AgentToolTurnBudget`. Calls past
   the cap come back as `TOOL_CALL_LIMIT` results in the same envelope, so a caller can see what was
   refused rather than guessing.
