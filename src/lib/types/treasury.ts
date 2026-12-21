@@ -23,6 +23,7 @@ export interface PaymentMethodBreakdown {
   percentageOfTotal: number;
   salesInflow: number;
   incomeInflow: number;
+  inflowCount?: number;
 }
 
 export interface TreasuryFilters {

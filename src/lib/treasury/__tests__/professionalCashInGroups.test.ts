@@ -31,7 +31,9 @@ it('keeps refund-like negative rows with the original group and rejects inconsis
   expect(groupTreasuryCashInSources([{ ...b, amount: NaN }], 0)).toBeNull();
 });
 
-it('keeps the redacted month-to-date case at its exact total without promoting unresolved inflows', () => {
+it('keeps a synthetic proof-ready cash input at the redacted month-to-date total', () => {
+  // Classification keys here are deliberately supplied as synthetic proof flags.
+  // This only verifies display arithmetic, not the source rows' economic intent or SQL proof.
   const sections = groupTreasuryCashInSources([
     { key: 'services', label: 'خدمات', amount: 112678.62 },
     { key: 'products', label: 'منتجات', amount: 3251.38 },

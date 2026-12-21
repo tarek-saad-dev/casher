@@ -134,6 +134,7 @@ export async function GET(request: NextRequest) {
         SUM(CASE WHEN cm.inOut = N'in' THEN cm.GrandTolal ELSE 0 END) -
         SUM(CASE WHEN cm.inOut = N'out' THEN cm.GrandTolal ELSE 0 END) AS Net,
         COUNT(cm.ID) AS TransactionCount,
+        SUM(CASE WHEN cm.inOut = N'in' THEN 1 ELSE 0 END) AS InflowCount,
         SUM(CASE WHEN cm.inOut = N'in' AND cm.invType = N'مبيعات' THEN cm.GrandTolal ELSE 0 END) AS SalesInflow,
         SUM(CASE
           WHEN cm.inOut = N'in'
@@ -206,7 +207,8 @@ export async function GET(request: NextRequest) {
         transactionCount: count,
         percentageOfTotal: 0, // Will calculate after
         salesInflow: row.SalesInflow || 0,
-        incomeInflow: row.IncomeInflow || 0
+        incomeInflow: row.IncomeInflow || 0,
+        inflowCount: row.InflowCount || 0
       };
     });
     
