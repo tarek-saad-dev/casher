@@ -1,10 +1,12 @@
+import type { ReactNode } from 'react';
 import type { DailyTreasuryData } from '@/lib/types/treasury';
 
 const money = new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-export default function TreasuryDailyIncomeSources({ sources, total }: {
+export default function TreasuryDailyIncomeSources({ sources, total, children }: {
   sources: DailyTreasuryData['incomeSources'];
   total: number;
+  children?: ReactNode;
 }) {
   if (sources === undefined) return null;
 
@@ -28,6 +30,7 @@ export default function TreasuryDailyIncomeSources({ sources, total }: {
               <dt>إجمالي الوارد (ج.م)</dt><dd className="tabular-nums" dir="ltr">{money.format(total)}</dd>
             </div>
           </dl>
+          {children}
         </>
       )}
       <p className="mt-2 text-xs text-muted-foreground">

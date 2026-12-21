@@ -14,6 +14,7 @@ import PageHeader from '@/components/shared/PageHeader';
 import TreasuryFiltersBar from '@/components/treasury/TreasuryFiltersBar';
 import TreasuryKpiCards from '@/components/treasury/TreasuryKpiCards';
 import TreasuryDailyIncomeSources from '@/components/treasury/TreasuryDailyIncomeSources';
+import TreasuryUntypedInvoiceEvidence from '@/components/treasury/TreasuryUntypedInvoiceEvidence';
 import TreasuryHoldBreakdown from '@/components/treasury/TreasuryHoldBreakdown';
 import PaymentMethodBreakdownTable from '@/components/treasury/PaymentMethodBreakdownTable';
 import TreasuryMovementsTable from '@/components/treasury/TreasuryMovementsTable';
@@ -21,6 +22,7 @@ import TreasuryClosePanel from '@/components/treasury/TreasuryClosePanel';
 import ShiftCloseReconPanel from '@/components/treasury/ShiftCloseReconPanel';
 import FinancialClassificationPanel from '@/components/reports/FinancialClassificationPanel';
 import { useSession } from '@/hooks/useSession';
+import { isTreasuryInvoiceEvidenceRole } from '@/lib/treasury/incomeBreakdown';
 import PaymentMethodDetailsModal from '@/components/treasury/PaymentMethodDetailsModal';
 import PaymentTransferModal from '@/components/treasury/PaymentTransferModal';
 import PastDateTransferModal from '@/components/treasury/PastDateTransferModal';
@@ -56,10 +58,11 @@ export default function TreasuryDailyView(props: TreasuryDailyViewProps) {
   const { viewBranch, activeBranch } = useSession();
   const branchId = viewBranch?.branchId ?? activeBranch?.branchId;
   if (branchId == null) return null;
-  return <TreasuryDailyBranchView key={branchId} {...props} />;
+  return <TreasuryDailyBranchView key={branchId} {...props} branchId={branchId} />;
 }
 
 function TreasuryDailyBranchView({
+  branchId,
   canCloseDay       = true,
   canCloseShift     = false,
   defaultShiftMoveId = null,
@@ -70,15 +73,16 @@ function TreasuryDailyBranchView({
   pageTitle         = 'قفل اليوم / الخزنة اليومية',
   pageSubtitle      = 'متابعة الحركات المالية وقفل اليوم',
   onShiftClosed,
-}: TreasuryDailyViewProps) {
+}: TreasuryDailyViewProps & { branchId: number }) {
   const searchParams = useSearchParams();
   const managerClosingDate =
     searchParams.get('managerClosing') === '1' &&
     /^\d{4}-\d{2}-\d{2}$/.test(searchParams.get('date') || '')
       ? searchParams.get('date')
       : null;
-  const { shift, refresh } = useSession();
+  const { shift, refresh, access } = useSession();
   const [treasuryData,    setTreasuryData]    = useState<DailyTreasuryData | null>(null);
+  const [loadedSummaryQuery, setLoadedSummaryQuery] = useState<string | null>(null);
   const [movementsData,   setMovementsData]   = useState<TreasuryMovementsResponse | null>(null);
   const [currentDayShift, setCurrentDayShift] = useState<CurrentDayShift | null>(null);
   const [loading,         setLoading]         = useState(false);
@@ -157,7 +161,10 @@ function TreasuryDailyBranchView({
         throw new Error(err.error || 'فشل تحميل بيانات الخزنة');
       }
       const data = await res.json();
-      if (!request.signal.aborted) setTreasuryData(data);
+      if (!request.signal.aborted) {
+        setTreasuryData(data);
+        setLoadedSummaryQuery(params.toString());
+      }
     } catch (err) {
       if (!request.signal.aborted) setError(err instanceof Error ? err.message : 'حدث خطأ غير متوقع');
     } finally {
@@ -233,6 +240,10 @@ function TreasuryDailyBranchView({
     loadMovements(movementsPage);
     setHoldReloadSignal((s) => s + 1);
   };
+
+  const untypedAmount = treasuryData?.incomeSources?.find(source => source.key === 'assigned-untyped')?.amount;
+  const canShowInvoiceEvidence = canCloseDay && access && !access.isPartnerOnly &&
+    isTreasuryInvoiceEvidenceRole(access) && (access.isSuperAdmin || access.allowedPagePaths.includes('/treasury/daily'));
 
   const hasAdminActions =
     (canCloseDay || canTransfer || canAddPastRevenue || canAddPastExpense) &&
@@ -394,7 +405,12 @@ function TreasuryDailyBranchView({
             <TreasuryHoldBreakdown filters={filters} reloadSignal={holdReloadSignal} />
 
             <TreasuryKpiCards summary={treasuryData.summary} loading={loading} />
-            <TreasuryDailyIncomeSources sources={treasuryData.incomeSources} total={treasuryData.summary.totalInflow} />
+            <TreasuryDailyIncomeSources sources={treasuryData.incomeSources} total={treasuryData.summary.totalInflow}>
+              {canShowInvoiceEvidence && loadedSummaryQuery && untypedAmount != null && untypedAmount !== 0 && (
+                <TreasuryUntypedInvoiceEvidence key={`${loadedSummaryQuery}:${untypedAmount}`}
+                  query={loadedSummaryQuery} branchId={branchId} amount={untypedAmount} />
+              )}
+            </TreasuryDailyIncomeSources>
 
             <FinancialClassificationPanel
               payload={treasuryData}
