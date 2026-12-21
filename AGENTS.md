@@ -79,7 +79,7 @@ Required rules:
 - every migration declares risk, kind, lock profile, backup requirement and rollback strategy;
 - a read-only production PLAN is required before APPLY;
 - APPLY is bound to the exact open PR head SHA, exact manifest digest and exact pending migration list;
-- backup-required migrations must have a backup reference;
+- a backup before APPLY is recommended but no longer required: the owner decided on 2026-12-21 to accept the risk of applying production migrations without a verified backup;
 - only the trusted migration executor may access production DB credentials;
 - migration approval authorizes only the exact migration; routine PR merge follows its own verification gates;
 - the authorized delivery agent may merge and deploy after migration-specific and technical gates pass.
@@ -92,6 +92,6 @@ Migration-aware lifecycle:
 
 - Authorized operators consult the private `tarek-saad-dev/drvo-infrastructure` repository, its `AGENTS.md`, `DATABASE_ACCESS.md` and `projects/registry.json` for verified project mapping and approved operations. Stop if access or mapping is missing.
 - Owner policy: routine task-scoped review, merge and deployment are authorized without separate human approval when technical gates pass. Follow the current central `AGENTS.md`; older human-only routine merge/deploy rules are superseded. Preserve migration, data safety, review, rollback and credential boundaries. Never give untrusted jobs production credentials.
-- Do not copy passwords, connection strings, host credentials, private registry contents or production data into this repository, issues or logs. Use approved private operations and bounded project-scoped diagnostics; prefer read-only database grants. Require explicit approval and verified recovery for destructive data actions and schema migrations.
+- Do not copy passwords, connection strings, host credentials, private registry contents or production data into this repository, issues or logs. Use approved private operations and bounded project-scoped diagnostics; prefer read-only database grants. Require explicit approval and verified recovery for destructive data actions. Schema migrations require explicit approval; a verified backup is not required for them (owner decision, 2026-12-21).
 
 Policy-only updates to the explicit files listed in `deploy-vps.yml` do not trigger a production rebuild/restart. All runtime changes retain the existing deployment workflow. A manual workflow run, when technically necessary, remains a distinct operation. Do not use a policy-only change to trigger an unrelated deployment or to bypass technical or migration gates.
