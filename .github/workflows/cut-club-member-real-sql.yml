@@ -4,6 +4,7 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - 'src/app/api/admin/store/mystery-boxes/**'
       - 'src/lib/cut-club/memberOtp.ts'
       - 'src/lib/cut-club/memberWalletRead.ts'
       - 'src/lib/__tests__/cutClubMemberRealSql.test.ts'
@@ -58,3 +59,6 @@ jobs:
         run: node scripts/cut-club/ci/seed-member-ephemeral-sql.cjs
       - name: Exercise DRVO OTP verification workflow over real SQL (provider mocked ONLY)
         run: npx vitest run src/lib/__tests__/cutClubMemberRealSql.test.ts
+
+      - name: Exercise mystery box handler transactions on disposable SQL
+        run: npx vitest run src/app/api/admin/store/mystery-boxes/__tests__/realSql.test.ts

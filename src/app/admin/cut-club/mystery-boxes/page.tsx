@@ -1,8 +1,8 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
-  Package, Gift, Plus, Edit, Percent, Coins, AlertCircle, Loader2, Trash2
+  Package, Gift, Plus, Percent, Coins, AlertCircle, Loader2, Trash2
 } from 'lucide-react';
 import PageHeader from '@/components/cut-club/PageHeader';
 import PremiumCard from '@/components/cut-club/PremiumCard';
@@ -35,6 +35,8 @@ interface MysteryBox {
   nameEn: string;
   priceCoins: number;
   totalOpened: number;
+  stockQuantity: number | null;
+  unlimitedStock: boolean;
   isActive: boolean;
   rewards: ApiReward[];
 }
@@ -45,26 +47,47 @@ export default function MysteryBoxesPage() {
   const [saving, setSaving] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [error, setError] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const mutationLock = useRef(false);
+  const readSequence = useRef(0);
+  const beginMutation = () => {
+    if (mutationLock.current || loading || loadError) return false;
+    mutationLock.current = true;
+    setBusy(true);
+    return true;
+  };
+  const finishMutation = () => { mutationLock.current = false; setBusy(false); };
 
   const [formData, setFormData] = useState({
     code: '',
     nameAr: '',
     nameEn: '',
     priceCoins: 0,
-    isActive: true,
+    stockQuantity: 0,
+    unlimitedStock: false,
+    isActive: false,
     rewards: [] as { nameAr: string; nameEn: string; probabilityWeight: number; rewardValue: number }[],
   });
 
   const fetchBoxes = async () => {
+    const sequence = ++readSequence.current;
     setLoading(true);
+    setLoadError('');
     try {
       const res = await fetch('/api/admin/store/mystery-boxes');
       const data = await res.json();
-      if (data.ok) setBoxes(data.boxes || []);
-    } catch (error) {
-      console.error('Failed to fetch mystery boxes:', error);
+      if (!res.ok || data?.ok !== true || !Array.isArray(data.boxes) ||
+          !data.boxes.every((box: MysteryBox) => box && Number.isInteger(box.itemId) &&
+            typeof box.isActive === 'boolean' && Array.isArray(box.rewards))) throw Error('UNCONFIRMED');
+      if (sequence === readSequence.current) setBoxes(data.boxes);
+    } catch {
+      if (sequence === readSequence.current) {
+        setBoxes([]);
+        setLoadError('تعذر تحميل الصناديق. حدّث القائمة قبل إجراء أي تغيير.');
+      }
     } finally {
-      setLoading(false);
+      if (sequence === readSequence.current) setLoading(false);
     }
   };
 
@@ -91,12 +114,15 @@ export default function MysteryBoxesPage() {
   ];
 
   const openNewModal = () => {
+    if (loading || loadError || mutationLock.current) return;
     setFormData({
       code: '',
       nameAr: '',
       nameEn: '',
       priceCoins: 0,
-      isActive: true,
+      stockQuantity: 0,
+      unlimitedStock: false,
+      isActive: false,
       rewards: [
         { nameAr: '50 نقطة', nameEn: '50 Coins', probabilityWeight: 40, rewardValue: 50 },
         { nameAr: '100 نقطة', nameEn: '100 Coins', probabilityWeight: 30, rewardValue: 100 },
@@ -109,51 +135,60 @@ export default function MysteryBoxesPage() {
   };
 
   const handleSave = async () => {
+    if (!isFormValid || !beginMutation()) return;
     setSaving(true);
     setError('');
     try {
       const res = await fetch('/api/admin/store/mystery-boxes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData),
+        body: JSON.stringify({...formData,rewards:formData.rewards.map(r=>({...r,nameEn:r.nameEn.trim() || r.nameAr}))}),
       });
       const data = await res.json();
-      if (data.ok) {
-        setModalOpen(false);
-        fetchBoxes();
-      } else {
-        setError(data.error || 'فشل الإنشاء');
+      if (!res.ok || data?.ok !== true || !Number.isInteger(data.itemId) || data.itemId <= 0) {
+        if (res.status === 400 || res.status === 404 || res.status === 409) {
+          setError('تعذر إنشاء الصندوق. راجع البيانات والمخزون والتصنيف.');
+          return;
+        }
+        throw Error('UNCONFIRMED');
       }
+      setModalOpen(false);
+      await fetchBoxes();
     } catch {
-      setError('Network error');
+      setError('لم يتم تأكيد حفظ الصندوق. أغلق النافذة وحدّث القائمة قبل إعادة المحاولة.');
+      setLoadError('نتيجة الحفظ غير مؤكدة. حدّث القائمة أولًا.');
     } finally {
       setSaving(false);
+      finishMutation();
     }
   };
 
   const toggleActive = async (box: MysteryBox) => {
+    if ((!box.isActive && !box.unlimitedStock && !(Number(box.stockQuantity) > 0)) || !beginMutation()) return;
     try {
       const res = await fetch(`/api/admin/store/mystery-boxes/${box.itemId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ isActive: !box.isActive }),
       });
       const data = await res.json();
-      if (data.ok) fetchBoxes();
-    } catch (e) {
-      console.error(e);
-    }
+      if (!res.ok || data?.ok !== true) throw Error('UNCONFIRMED');
+      await fetchBoxes();
+    } catch {
+      setLoadError('لم يتم تأكيد تغيير حالة الصندوق. حدّث القائمة أولًا.');
+    } finally { finishMutation(); }
   };
 
   const handleDelete = async (box: MysteryBox) => {
-    if (!confirm('هل أنت متأكد من حذف هذا الصندوق؟')) return;
+    if (mutationLock.current || loading || loadError || !box.isActive ||
+        !confirm('هل أنت متأكد من إلغاء تنشيط هذا الصندوق؟') || !beginMutation()) return;
     try {
       const res = await fetch(`/api/admin/store/mystery-boxes/${box.itemId}`, { method: 'DELETE' });
       const data = await res.json();
-      if (data.ok) fetchBoxes();
-    } catch (e) {
-      console.error(e);
-    }
+      if (!res.ok || data?.ok !== true) throw Error('UNCONFIRMED');
+      await fetchBoxes();
+    } catch {
+      setLoadError('لم يتم تأكيد إلغاء التنشيط. حدّث القائمة أولًا.');
+    } finally { finishMutation(); }
   };
 
   const updateReward = (index: number, field: string, value: string | number) => {
@@ -177,7 +212,16 @@ export default function MysteryBoxesPage() {
   };
 
   const totalFormProb = formData.rewards.reduce((s, r) => s + (Number(r.probabilityWeight) || 0), 0);
-  const isFormProbValid = totalFormProb === 100;
+  const isFormProbValid = totalFormProb === 100 && formData.rewards.every(r=>Number.isInteger(r.probabilityWeight) && r.probabilityWeight>0 && r.probabilityWeight<=100);
+  const isStockValid = Number.isInteger(formData.stockQuantity) && formData.stockQuantity>=0 && formData.stockQuantity<=2147483647 &&
+    (formData.unlimitedStock ? formData.stockQuantity===0 : !formData.isActive || formData.stockQuantity>0);
+
+  const validText = (v: string, max: number) => v.trim().length>0 && v.length<=max;
+  const validMoney = (v: number) => Number.isFinite(v) && v>=0 && v<=99999999.99 && Math.abs(v*100-Math.round(v*100))<0.00001;
+  const isFormValid = isFormProbValid && isStockValid && validText(formData.code,50) &&
+    validText(formData.nameAr,200) && validText(formData.nameEn,200) && validMoney(formData.priceCoins) &&
+    formData.rewards.length<=100 && formData.rewards.every(r=>validText(r.nameAr,200) &&
+      validText(r.nameEn.trim()||r.nameAr,200) && validMoney(r.rewardValue));
 
   return (
     <div className="min-h-screen bg-[#0a0a0a] text-white">
@@ -187,10 +231,13 @@ export default function MysteryBoxesPage() {
         description="إدارة الصناديق واحتمالات المكافآت"
         gradient="from-pink-500/20 to-purple-600/20"
         actions={
-          <Button onClick={openNewModal} className="bg-yellow-500 hover:bg-yellow-600 text-black font-semibold">
-            <Plus className="w-4 h-4 ml-2" />
-            صندوق جديد
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" disabled={busy || loading || modalOpen} onClick={()=>{if(!mutationLock.current)void fetchBoxes();}}>تحديث الصناديق</Button>
+            <Button disabled={busy || loading || !!loadError} onClick={openNewModal} className="bg-yellow-500 hover:bg-yellow-600 text-black font-semibold">
+              <Plus className="w-4 h-4 ml-2" />
+              صندوق جديد
+            </Button>
+          </div>
         }
       />
 
@@ -201,6 +248,8 @@ export default function MysteryBoxesPage() {
               <CardSkeleton key={i} />
             ))}
           </div>
+        ) : loadError ? (
+          <p role="alert" className="rounded-lg border border-red-500/30 p-4 text-red-400">{loadError}</p>
         ) : boxes.length === 0 ? (
           <EmptyState
             icon={Gift}
@@ -236,13 +285,8 @@ export default function MysteryBoxesPage() {
                         <Button
                           variant="ghost"
                           size="sm"
-                          className="text-yellow-400 hover:bg-yellow-400/10"
-                        >
-                          <Edit className="w-4 h-4" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
+                          disabled={busy || !box.isActive}
+                          aria-label={'إلغاء تنشيط '+box.nameAr}
                           onClick={() => handleDelete(box)}
                           className="text-red-400 hover:bg-red-400/10"
                         >
@@ -337,10 +381,13 @@ export default function MysteryBoxesPage() {
                       <div>
                         <Label className="text-sm">الحالة</Label>
                         <p className="text-xs text-zinc-400">
-                          {box.isActive ? 'متاح للشراء' : 'غير نشط'}
+                          {box.isActive ? 'نشط' : 'غير نشط'}
                         </p>
+                        <p className="text-xs text-zinc-400">المخزون: {box.unlimitedStock ? 'غير محدود' : formatNumber(box.stockQuantity ?? 0)}</p>
                       </div>
-                      <Switch checked={box.isActive} onCheckedChange={() => toggleActive(box)} />
+                      <Switch aria-label={'حالة '+box.nameAr} checked={box.isActive}
+                        disabled={busy || (!box.isActive && !box.unlimitedStock && !(Number(box.stockQuantity)>0))}
+                        onCheckedChange={() => toggleActive(box)} />
                     </div>
                   </div>
                 </PremiumCard>
@@ -350,7 +397,7 @@ export default function MysteryBoxesPage() {
         )}
       </div>
 
-      <Dialog open={modalOpen} onOpenChange={setModalOpen}>
+      <Dialog open={modalOpen} onOpenChange={open=>{if(!mutationLock.current)setModalOpen(open);}}>
         <DialogContent className="bg-zinc-900 border-zinc-800 text-white max-w-xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-xl font-bold">صندوق غموض جديد</DialogTitle>
@@ -385,6 +432,20 @@ export default function MysteryBoxesPage() {
                 <Label>الاسم بالإنجليزية</Label>
                 <Input value={formData.nameEn} onChange={(e) => setFormData({ ...formData, nameEn: e.target.value })} placeholder="Starter Box" className="bg-zinc-800 border-zinc-700" />
               </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <Label>مخزون غير محدود</Label>
+                <Switch aria-label="مخزون غير محدود" checked={formData.unlimitedStock} onCheckedChange={(v)=>setFormData({...formData,unlimitedStock:v,stockQuantity:0})} />
+              </div>
+              {!formData.unlimitedStock && <>
+                <Label htmlFor="box-stock-quantity">الكمية المتاحة</Label>
+                <Input id="box-stock-quantity" type="number" min={0} max={2147483647} step={1} value={formData.stockQuantity}
+                  onChange={e=>setFormData({...formData,stockQuantity:Number(e.target.value)})} className="bg-zinc-800 border-zinc-700" />
+              </>}
+              {!isStockValid && <p role="alert" className="text-sm text-red-400">حدد كمية صحيحة أكبر من صفر لتفعيل الصندوق المحدود، أو احفظه غير نشط.</p>}
+              <p className="text-xs text-zinc-400">الصندوق الجديد غير نشط افتراضيًا. اختر المخزون غير المحدود فقط إذا كان مقصودًا.</p>
             </div>
 
             <div className="space-y-2">
@@ -423,15 +484,15 @@ export default function MysteryBoxesPage() {
                 <Label>نشط</Label>
                 <p className="text-xs text-zinc-400">متاح للشراء</p>
               </div>
-              <Switch checked={formData.isActive} onCheckedChange={(v) => setFormData({ ...formData, isActive: v })} />
+              <Switch aria-label="تفعيل الصندوق الجديد" checked={formData.isActive} onCheckedChange={(v) => setFormData({ ...formData, isActive: v })} />
             </div>
 
             <div className="flex gap-3 pt-2">
-              <Button onClick={handleSave} disabled={saving || !isFormProbValid} className="flex-1 bg-yellow-500 hover:bg-yellow-600 text-black font-semibold">
+              <Button onClick={handleSave} disabled={busy || loading || !!loadError || !isFormValid} className="flex-1 bg-yellow-500 hover:bg-yellow-600 text-black font-semibold">
                 {saving ? <Loader2 className="w-4 h-4 animate-spin ml-2" /> : null}
                 إنشاء الصندوق
               </Button>
-              <Button variant="outline" className="flex-1 border-zinc-700 hover:bg-zinc-800" onClick={() => setModalOpen(false)}>
+              <Button variant="outline" className="flex-1 border-zinc-700 hover:bg-zinc-800" disabled={busy} onClick={() => setModalOpen(false)}>
                 إلغاء
               </Button>
             </div>
