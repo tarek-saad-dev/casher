@@ -5,6 +5,7 @@ import { Calendar, CalendarRange, Clock, RefreshCw, ChevronDown, SlidersHorizont
 import type { ShiftOption, UserOption } from '@/lib/types/treasury';
 
 interface TreasuryFiltersBarProps {
+  initialBusinessDay?: string | null;
   onFilterChange: (filters: {
     newDay: string | null;
     dateFrom: string | null;
@@ -23,12 +24,13 @@ function cairoToday(): string {
 }
 
 export default function TreasuryFiltersBar({
+  initialBusinessDay,
   onFilterChange,
   currentDay,
   currentShift,
 }: TreasuryFiltersBarProps) {
-  const [mode, setMode] = useState<PeriodMode>('today');
-  const [specificDay, setSpecificDay] = useState<string>('');
+  const [mode, setMode] = useState<PeriodMode>(initialBusinessDay ? 'custom' : 'today');
+  const [specificDay, setSpecificDay] = useState<string>(initialBusinessDay ?? '');
   const [dateFrom, setDateFrom] = useState<string>('');
   const [dateTo, setDateTo] = useState<string>('');
   const [selectedShiftMoveId, setSelectedShiftMoveId] = useState<number | null>(null);

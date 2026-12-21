@@ -6,7 +6,7 @@ import { applyInternalPaymentTransferSql, unverifiedInternalTransferCandidateSql
 import { professionalCashInProofSql } from './professionalCashInProofSql';
 
 export const RETROSPECTIVE_RECEIPT_LIMIT = 5000;
-export type ReceiptAuditCapabilities = { hasLedger: boolean; hasSettlement: boolean; hasPayrollMirror?: boolean };
+export type ReceiptAuditCapabilities = { hasLedger: boolean; hasSettlement: boolean; hasPayrollMirror?: boolean; includeSettlementOrigin?: boolean };
 
 export const PAYROLL_MIRROR_SCHEMA_SQL = `SELECT CASE WHEN
   ${['ID','BranchID','EmpID','WorkDate','DailyWage','Status','CashMoveID','EmployeeIncomeCashMoveID'].map(column =>
@@ -48,8 +48,9 @@ export function retrospectiveReceiptAuditSql(scope: string, options: ReceiptAudi
       verified.kind AS proofKind, internalTransfer.PeerCashMoveId AS transferPeerId,
       ${options.hasLedger ? 'ledgerProof.LedgerId' : 'NULL'} AS ledgerId,
       ${options.hasLedger && options.hasSettlement ? 'settlementProof.SettlementId' : 'NULL'} AS settlementId,
+      ${options.hasSettlement && (trace || options.includeSettlementOrigin) ? 'headerOrigin.SettlementHeaderId,' : ''}
       ${trace ? `registry.OriginCount AS registryCount, registry.OriginId AS registryId,
-        registry.OriginKind AS registryKind, ${options.hasSettlement ? 'headerOrigin.SettlementHeaderId,' : ''} ${options.hasLedger ? 'traceLedger.LedgerCount AS ledgerCount, traceLedger.LedgerId AS exactLedgerId, traceLedger.LedgerKind AS exactLedgerKind,' : ''}
+        registry.OriginKind AS registryKind, ${options.hasLedger ? 'traceLedger.LedgerCount AS ledgerCount, traceLedger.LedgerId AS exactLedgerId, traceLedger.LedgerKind AS exactLedgerKind,' : ''}
         ${options.hasPayrollMirror ? 'payrollProof.PayrollId, payrollProof.PayrollPeerId,' : ''}
         CASE WHEN cat.CatName IN (N'معادلة', N'تبس', N'تمويل من موظف', N'رد سلفة', N'إيراد آخر للمحل', N'تحصيل غير ربحي', N'تحويل بين طرق الدفع')
           THEN cat.CatName ELSE NULL END AS canonicalCategory,` : ''}
@@ -97,7 +98,7 @@ export function retrospectiveReceiptAuditSql(scope: string, options: ReceiptAudi
         AND l.EntryDate = CONVERT(date, cm.invDate) AND l.RefType = N'TblCashMove' AND l.RefID = cm.ID
         AND l.EntryReason IN (N'tip',N'advance_repayment',N'employee_funding')
     ) traceLedger` : ''}` : ''}
-    ${trace && options.hasSettlement ? settlementHeaderOriginSql : ''}
+    ${(trace || options.includeSettlementOrigin) && options.hasSettlement ? settlementHeaderOriginSql : ''}
     ${trace && options.hasPayrollMirror ? `OUTER APPLY (
       SELECT TOP (1) payroll.ID AS PayrollId, outCash.ID AS PayrollPeerId
       FROM dbo.TblEmpDailyPayroll payroll

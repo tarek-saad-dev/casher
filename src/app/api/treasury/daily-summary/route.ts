@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { rejectUnexpectedTreasuryBranch } from '@/lib/treasury/expectedBranchResponse';
 import { getPool } from '@/lib/db';
 import sql from 'mssql';
 import { isActiveBranchContext, requireActiveBranchContext } from '@/lib/branch';
@@ -6,9 +7,60 @@ import { EMPLOYEE_FUNDING_CATEGORY_NAME } from '@/lib/services/employeeLedgerFun
 import type { DailyTreasuryData, TreasurySummary, PaymentMethodBreakdown, TreasuryFilters } from '@/lib/types/treasury';
 import { isFinancialReportClassificationEnabled } from '@/lib/accounting/financialReportFlags';
 import { maybeBuildClassificationPayloadForDateRange } from '@/lib/accounting/financialReportClassificationService';
+import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
 import { appendTreasuryCashMoveFilters } from '@/lib/services/treasuryCashMoveFilters';
-import { buildTreasuryIncomeBreakdown } from '@/lib/treasury/incomeBreakdown';
 import { tenantIdForBranchContext } from '@/platform/masterData/tenantScope';
+import { dailyTreasuryIncomeGroupsSql, dailyTreasuryIncomeSql } from '@/lib/treasury/dailyIncomeSql';
+import { PROFESSIONAL_CASH_IN_SCHEMA_SQL, professionalCashInProofSql } from '@/lib/treasury/professionalCashInProofSql';
+import { sameProfessionalCashInSnapshot } from '@/lib/treasury/professionalCashInSnapshot';
+import { verifiedEmployeeTipSql } from '@/lib/accounting/verifiedEmployeeTipsSql';
+import { buildDailyTreasuryIncomeSources, buildUntypedTreasuryInvoiceBreakdown, isTreasuryInvoiceEvidenceRole, type TreasuryIncomeGroup, type TreasurySaleLine } from '@/lib/treasury/incomeBreakdown';
+
+const DAY_MS = 86_400_000;
+const MAX_EVIDENCE_DAYS = 62;
+
+function evidenceDate(value: string | null): number | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const time = Date.parse(value + 'T00:00:00Z');
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value ? time : null;
+}
+
+function validEvidenceScope(params: URLSearchParams): boolean {
+  const day = params.get('newDay');
+  const start = params.get('dateFrom');
+  const end = params.get('dateTo');
+  const shift = params.get('shiftMoveId');
+  const cashier = params.get('userId');
+  if (day !== null && evidenceDate(day) === null) return false;
+  if (start !== null || end !== null) {
+    const from = evidenceDate(start);
+    const to = evidenceDate(end);
+    if (from === null || to === null || to < from || (to - from) / DAY_MS >= MAX_EVIDENCE_DAYS) return false;
+  }
+  return (day !== null || shift !== null || start !== null)
+    && [shift, cashier].every(value => value === null || (/^[1-9]\d{0,9}$/.test(value) && Number(value) <= 2147483647));
+}
+
+const OPTIONAL_PROOF_LIMIT_MS = 1200;
+
+async function boundedProofQuery(request: Pick<sql.Request, 'query' | 'cancel'>, statement: string, deadline: number) {
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) throw new Error('Professional treasury proof deadline exceeded');
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      request.query(statement),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error('Professional treasury proof deadline exceeded'));
+          try { request.cancel?.(); } catch { /* the ordinary breakdown is independent */ }
+        }, remaining);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
 
 /**
  * GET /api/treasury/daily-summary
@@ -23,14 +75,14 @@ import { tenantIdForBranchContext } from '@/platform/masterData/tenantScope';
  */
 export async function GET(request: NextRequest) {
   let db;
+  const evidenceRequested = request.nextUrl.searchParams.get('includeUntypedInvoiceEvidence') === '1';
+  const privateHeaders = { 'Cache-Control': 'private, no-store' };
   
   try {
     // PHASE1D: never trust browser branchId — always filter by the session's active branch
     const branch = await requireActiveBranchContext();
     if (!isActiveBranchContext(branch)) return branch;
 
-    db = await getPool();
-    
     const searchParams = request.nextUrl.searchParams;
     const newDay = searchParams.get('newDay') || null;
     const dateFrom = searchParams.get('dateFrom');
@@ -38,6 +90,25 @@ export async function GET(request: NextRequest) {
     const shiftMoveId = searchParams.get('shiftMoveId') ? parseInt(searchParams.get('shiftMoveId')!) : null;
     const userId = searchParams.get('userId') ? parseInt(searchParams.get('userId')!) : null;
     
+    if (evidenceRequested) {
+      const access = await requirePageAccess('/treasury/daily');
+      if (!isAuthResult(access)) return access;
+      if (!branch.canViewReports || !isTreasuryInvoiceEvidenceRole(access)) {
+        return NextResponse.json({ error: 'غير مصرح بعرض تفاصيل تقارير هذا الفرع' }, { status: 403, headers: privateHeaders });
+      }
+      if (Number(searchParams.get('expectedBranchId')) !== branch.branchId) {
+        return NextResponse.json({ error: 'الفرع اتغير. حدّث التقرير الأول.' }, { status: 409, headers: privateHeaders });
+      }
+      if (!validEvidenceScope(searchParams)) {
+        return NextResponse.json({ error: 'اختار يوم عمل أو وردية صالحة، أو فترة لا تزيد عن ٦٢ يوم.' }, { status: 400, headers: privateHeaders });
+      }
+    }
+
+    const branchMismatch = rejectUnexpectedTreasuryBranch(request.nextUrl.searchParams, branch.branchId);
+    if (branchMismatch) return branchMismatch;
+
+    // getPool initializes the treasury reversal-column capability before constructing predicates.
+    db = await getPool();
     // Build WHERE clause dynamically
     const whereConditions: string[] = ['cm.BranchID = @branchId'];
     const params: Record<string, string | number> = {};
@@ -49,7 +120,6 @@ export async function GET(request: NextRequest) {
       shiftMoveId,
       userId,
     });
-    
     const whereClause = whereConditions.join(' AND ');
     
     // Get payment method breakdown
@@ -114,9 +184,7 @@ export async function GET(request: NextRequest) {
       grandNet += net;
       transactionCount += count;
       
-      // Track cash net — cash method is named «كاش» in production, not «نقدي»,
-      // so match all cash spellings and accumulate (was: includes('نقد') only,
-      // leaving cashNet = 0 while inflow-outflow was non-zero).
+      // Track cash net
       if (row.PaymentMethod && /نقد|كاش|cash/i.test(row.PaymentMethod)) {
         cashNet += net;
       }
@@ -149,78 +217,6 @@ export async function GET(request: NextRequest) {
       pm.percentageOfTotal = grandNet !== 0 ? (pm.net / grandNet) * 100 : 0;
     });
     
-    // تفصيل إجمالي الوارد — exact original computation (same as period-summary):
-    // sales receipts allocated to invoice lines (services/products/untyped),
-    // every other inflow keeps its real category name.
-    const tenantId = await tenantIdForBranchContext(branch, db);
-    const inflowRequest = db.request();
-    inflowRequest.input('branchId', sql.Int, branch.branchId);
-    inflowRequest.input('tenantId', sql.UniqueIdentifier, tenantId);
-    Object.keys(params).forEach(key => {
-      if (key === 'shiftMoveId' || key === 'userId') inflowRequest.input(key, sql.Int, params[key]);
-      else inflowRequest.input(key, sql.Date, params[key]);
-    });
-    const inflowResult = await inflowRequest.query(`
-      SELECT
-        SUM(CASE WHEN cm.inOut = N'in' THEN cm.GrandTolal ELSE 0 END) AS Inflow,
-        cm.invType AS InvoiceType,
-        CASE WHEN cm.inOut = N'in' AND (cm.invType IN (N'مبيعات', N'مبيعات بالكارت') OR cat.ExpINID IS NULL) THEN cm.invID END AS InvoiceId,
-        cm.ExpINID AS CategoryId,
-        cat.CatName AS CategoryName,
-        cm.IsEmployeePayrollIncome AS PayrollIncome,
-        employeeMap.TxnKind AS EmployeeTxnKind,
-        employee.EmpID AS EmployeeId,
-        employee.EmpName AS EmployeeName,
-        CASE WHEN cm.inOut = N'in' AND NULLIF(LTRIM(RTRIM(cat.CatName)), N'') IS NULL
-          AND (cm.invType NOT IN (N'مبيعات', N'مبيعات بالكارت') OR cm.invType IS NULL OR cm.invID IS NULL) THEN cm.ID END AS UnnamedMoveId
-      FROM dbo.TblCashMove cm
-      LEFT JOIN dbo.TblShiftMove sm ON cm.ShiftMoveID = sm.ID
-      LEFT JOIN dbo.TblExpINCat cat ON cat.ExpINID = cm.ExpINID
-        AND cat.TenantId = @tenantId
-      OUTER APPLY (
-        SELECT TOP (1) m.TxnKind, m.EmpID
-        FROM dbo.TblExpCatEmpMap m
-        INNER JOIN dbo.TblEmp e ON e.EmpID = m.EmpID
-          AND e.TenantId = @tenantId
-        WHERE cm.inOut = N'in' AND m.ExpINID = cat.ExpINID AND m.IsActive = 1
-        ORDER BY m.ID DESC
-      ) employeeMap
-      LEFT JOIN dbo.TblEmp employee ON employee.EmpID = COALESCE(NULLIF(cm.EmpID, 0), employeeMap.EmpID)
-        AND employee.TenantId = @tenantId
-      WHERE ${whereClause}
-      GROUP BY cm.invType,
-        CASE WHEN cm.inOut = N'in' AND (cm.invType IN (N'مبيعات', N'مبيعات بالكارت') OR cat.ExpINID IS NULL) THEN cm.invID END,
-        cm.ExpINID, cat.CatName, cm.IsEmployeePayrollIncome, employeeMap.TxnKind, employee.EmpID, employee.EmpName,
-        CASE WHEN cm.inOut = N'in' AND NULLIF(LTRIM(RTRIM(cat.CatName)), N'') IS NULL
-          AND (cm.invType NOT IN (N'مبيعات', N'مبيعات بالكارت') OR cm.invType IS NULL OR cm.invID IS NULL) THEN cm.ID END;
-
-      SELECT h.invType AS InvoiceType, h.invID AS InvoiceId,
-        d.ID AS DetailId, d.ProID AS ProductId, p.ProName AS ProductName,
-        COALESCE(NULLIF(LTRIM(RTRIM(d.ProType)), N''), p.ProType) AS ProductType,
-        d.EmpID AS EmployeeId, e.EmpName AS EmployeeName,
-        CASE WHEN ISNULL(d.SValue, 0) > 0 THEN ISNULL(d.SValue, 0) - ISNULL(d.DisVal, 0)
-             ELSE ISNULL(d.Qty, 1) * ISNULL(d.SPrice, 0) - ISNULL(d.DisVal, 0) END AS LineNet
-      FROM dbo.TblinvServHead h
-      INNER JOIN dbo.TblinvServDetail d ON d.invID = h.invID AND d.invType = h.invType
-      LEFT JOIN dbo.TblPro p ON p.ProID = d.ProID
-        AND p.TenantId = @tenantId
-      LEFT JOIN dbo.TblEmp e ON e.EmpID = d.EmpID
-        AND e.TenantId = @tenantId
-      WHERE h.BranchID = @branchId
-        AND h.invType IN (N'مبيعات', N'مبيعات بالكارت')
-        AND EXISTS (
-          SELECT 1 FROM dbo.TblCashMove cm
-          LEFT JOIN dbo.TblShiftMove sm ON cm.ShiftMoveID = sm.ID
-          WHERE ${whereClause} AND cm.inOut = N'in' AND cm.invID = h.invID AND cm.invType = h.invType
-        )
-      ORDER BY h.invType, h.invID, d.ID;
-    `);
-    const inflowSets = inflowResult.recordsets as unknown as [
-      import('@/lib/treasury/incomeBreakdown').TreasuryIncomeGroup[],
-      import('@/lib/treasury/incomeBreakdown').TreasurySaleLine[],
-    ];
-    const incomeBreakdown = buildTreasuryIncomeBreakdown(inflowSets[0], inflowSets[1]);
-
     const summary: TreasurySummary = {
       totalInflow,
       totalOutflow,
@@ -287,22 +283,83 @@ export async function GET(request: NextRequest) {
       }
     }
     
+    let incomeSources: DailyTreasuryData['incomeSources'];
+    let professionalIncomeSources: DailyTreasuryData['professionalIncomeSources'];
+    if (evidenceRequested || (searchParams.get('includeIncomeSources') === '1' && (params.newDay || params.dateFrom || params.dateTo || params.shiftMoveId))) {
+      try {
+        const tenantId = await tenantIdForBranchContext(branch, db);
+        const connection = db;
+        const branchId = branch.branchId;
+        const incomeRequest = () => {
+          const req = connection.request().input('branchId', sql.Int, branchId).input('tenantId', sql.UniqueIdentifier, tenantId);
+          for (const [key, value] of Object.entries(params)) {
+            req.input(key, key === 'shiftMoveId' || key === 'userId' ? sql.Int : sql.Date, value);
+          }
+          return req;
+        };
+        const ordinary = await incomeRequest().query(dailyTreasuryIncomeSql(whereClause, evidenceRequested));
+        const [rows, lines] = ordinary.recordsets as unknown as [TreasuryIncomeGroup[], TreasurySaleLine[]];
+        if (evidenceRequested) {
+          const evidence = buildUntypedTreasuryInvoiceBreakdown(rows, lines, totalInflow, branch.branchId);
+          if (!evidence) {
+            return NextResponse.json({ error: 'تعذر مطابقة تفاصيل الفواتير. جرّب فترة أقصر أو حدّث التقرير.' }, { status: 409, headers: privateHeaders });
+          }
+          return NextResponse.json(evidence, { headers: privateHeaders });
+        }
+        incomeSources = buildDailyTreasuryIncomeSources(rows, lines, totalInflow);
+        if (incomeSources && searchParams.get('includeProfessionalIncomeGroups') === '1'
+          && branch.canViewReports && String(branchId) === searchParams.get('expectedBranchId')
+          && validEvidenceScope(searchParams)) {
+          try {
+            const access = await requirePageAccess('/treasury/daily');
+            if (isAuthResult(access) && isTreasuryInvoiceEvidenceRole(access)) {
+              const deadline = Date.now() + OPTIONAL_PROOF_LIMIT_MS;
+              const probe = await boundedProofQuery(connection.request(), PROFESSIONAL_CASH_IN_SCHEMA_SQL, deadline);
+              const { hasLedger, hasSettlement } = probe.recordset[0] ?? {};
+              if (Number(hasLedger) === 1 && Number(hasSettlement) === 1) {
+                const proof = professionalCashInProofSql({
+                  hasLedger: true, hasSettlement: true,
+                  verifiedTipSql: verifiedEmployeeTipSql('cm', 'cat'),
+                });
+                const enhanced = await boundedProofQuery(incomeRequest(), dailyTreasuryIncomeGroupsSql(whereClause, proof), deadline);
+                const groupedRows = Array.isArray(enhanced.recordsets)
+                  ? enhanced.recordsets[0] as TreasuryIncomeGroup[] | undefined : undefined;
+                if (groupedRows && sameProfessionalCashInSnapshot(rows, groupedRows)) {
+                  professionalIncomeSources = buildDailyTreasuryIncomeSources(groupedRows, lines, totalInflow, undefined, true) ?? undefined;
+                }
+              }
+            }
+          } catch {
+            // Unsupported, slow or failing proof must not delay or disable the original closing detail.
+          }
+        }
+      } catch {
+        // A failed analytical read must not prevent reconciliation or changing shifts.
+        if (evidenceRequested) {
+          return NextResponse.json({ error: 'تعذر تحميل تفاصيل الفواتير' }, { status: 500, headers: privateHeaders });
+        }
+        incomeSources = null;
+      }
+    }
+
     const response: DailyTreasuryData = {
       summary,
       paymentMethods,
-      incomeBreakdown,
-      filters: filterInfo
+      filters: filterInfo,
+      incomeSources,
+      professionalIncomeSources,
     };
 
+    const responseOptions = professionalIncomeSources ? { headers: privateHeaders } : undefined;
     if (!isFinancialReportClassificationEnabled()) {
-      return NextResponse.json(response);
+      return NextResponse.json(response, responseOptions);
     }
 
     const treasuryStart = dateFrom ?? filterInfo.dayDate ?? dateTo;
     const treasuryEnd = dateTo ?? filterInfo.dayDate ?? dateFrom;
 
     if (!treasuryStart || !treasuryEnd) {
-      return NextResponse.json(response);
+      return NextResponse.json(response, responseOptions);
     }
 
     const classification = await maybeBuildClassificationPayloadForDateRange({
@@ -319,10 +376,13 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       ...response,
       ...classification,
-    });
+    }, responseOptions);
     
   } catch (error) {
     console.error('[api/treasury/daily-summary] GET error:', error);
+    if (evidenceRequested) {
+      return NextResponse.json({ error: 'تعذر تحميل تفاصيل الفواتير' }, { status: 500, headers: privateHeaders });
+    }
     return NextResponse.json(
       { 
         error: 'فشل تحميل ملخص الخزنة اليومي',
