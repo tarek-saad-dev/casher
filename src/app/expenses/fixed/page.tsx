@@ -2,22 +2,13 @@
 
 import PageHeader from '@/components/shared/PageHeader';
 import EmptyState from '@/components/shared/EmptyState';
-import { FileMinus, Plus } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { FileMinus } from 'lucide-react';
 
+// Stub page: no dead actions or placeholder KPI cards until the feature ships.
 export default function FixedExpensesPage() {
   return (
     <div className="p-3 sm:p-6 max-w-7xl mx-auto">
-      <PageHeader
-        title="المصروفات الثابتة"
-        description="إدارة المصروفات الدورية مثل الإيجار والكهرباء والإنترنت"
-      >
-        <Button className="gap-2 bg-amber-600 hover:bg-amber-700">
-          <Plus className="w-4 h-4" />
-          إضافة مصروف
-        </Button>
-      </PageHeader>
-
+      <PageHeader title="المصروفات الثابتة" description="إدارة المصروفات الدورية مثل الإيجار والكهرباء والإنترنت" />
       <EmptyState
         title="قريباً"
         description="هذه الصفحة مخصصة لإدارة المصروفات الثابتة والدورية. سيتم تفعيلها قريباً."

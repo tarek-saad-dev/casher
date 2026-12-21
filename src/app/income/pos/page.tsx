@@ -1130,9 +1130,9 @@ export default function PosPage() {
     <>
       <div className="flex items-center gap-1 rounded-lg border border-border bg-muted p-1" dir="rtl" role="tablist" aria-label="الكتالوج" data-drvo-tour="pos-catalog">
         {([
-          { key: 'services', label: 'الخدمات', sub: 'Services' },
-          { key: 'packages', label: 'الباقات', sub: 'Packages' },
-          { key: 'products', label: 'منتجات', sub: 'Products' },
+          { key: 'services', label: 'الخدمات' },
+          { key: 'packages', label: 'الباقات' },
+          { key: 'products', label: 'منتجات' },
         ] as const).map((tab) => (
           <button
             key={tab.key}
@@ -1149,7 +1149,6 @@ export default function PosPage() {
             )}
           >
             {tab.label}
-            <span className="ms-1.5 text-[0.6875rem] font-medium opacity-60 max-lg:hidden">{tab.sub}</span>
           </button>
         ))}
       </div>
@@ -1258,7 +1257,7 @@ export default function PosPage() {
           )}
         </div>
 
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-3 pb-4 pt-3 scrollbar-luxury-v">
+        <div data-scroll-restore="pos-main" className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-3 pb-4 pt-3 scrollbar-luxury-v">
           <QuickActionsBar onAction={handleQuickAction} />
           <BarberCarousel
             loading={catalogLoading}
@@ -1337,11 +1336,7 @@ export default function PosPage() {
             </>
           )}
 
-          <Separator />
-          <div className="text-xs text-muted-foreground space-y-1">
-            <p><kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[0.6875rem]">F9</kbd> حفظ الفاتورة</p>
-            <p><kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[0.6875rem]">+</kbd> حفظ (ضغطة) / حفظ وطباعة (ضغطتين)</p>
-          </div>
+          {/* Declutter (Worker E): keyboard hints live once, in PosInvoicePanel. */}
         </aside>
 
         {/* ═══════ CENTER PANEL: Barbers + Services ═══════ */}

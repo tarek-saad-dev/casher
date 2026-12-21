@@ -82,6 +82,11 @@ export default async function EmployeePortalPage({
               </div>
             ))}
           </div>
+          <details className="rounded-2xl border border-zinc-800 bg-zinc-900 px-4 py-2">
+            <summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold text-zinc-300">
+              السلف والخصومات والترحيلات: {money(advances + deductions)}
+            </summary>
+            <div className="space-y-3 pb-3 pt-1">
           <div className="grid grid-cols-2 gap-2 md:gap-3">
             {[
               ['السلف', advances],
@@ -98,6 +103,8 @@ export default async function EmployeePortalPage({
               <p className="text-xs text-zinc-400">{label}</p><p className="mt-2 text-xl font-bold tabular-nums">{money(Number(value))}</p>
             </div>)}
           </div>}
+            </div>
+          </details>
           <div className="rounded-3xl border border-amber-500/40 bg-gradient-to-bl from-amber-500/15 via-zinc-900 to-zinc-900 p-6 md:p-9">
             <p className="text-sm font-semibold text-amber-300">الرصيد الحالي للشهر</p>
             <p className="mt-3 text-4xl font-extrabold tracking-tight text-white md:text-5xl" dir="auto">{money(ledger.balance)}</p>

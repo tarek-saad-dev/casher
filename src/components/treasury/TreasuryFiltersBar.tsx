@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Calendar, Users, Clock, RefreshCw } from 'lucide-react';
+import { Calendar, Clock, RefreshCw, ChevronDown, SlidersHorizontal } from 'lucide-react';
 import type { DayOption, ShiftOption, UserOption } from '@/lib/types/treasury';
 
 interface TreasuryFiltersBarProps {
@@ -34,6 +34,8 @@ export default function TreasuryFiltersBar({
   const [loadingDays, setLoadingDays] = useState(false);
   const [loadingShifts, setLoadingShifts] = useState(false);
   const [loadingUsers, setLoadingUsers] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const advancedActiveCount = [dateFrom, dateTo, selectedShiftMoveId, selectedUserId].filter(Boolean).length;
 
   // Load days on mount
   useEffect(() => {
@@ -153,6 +155,19 @@ export default function TreasuryFiltersBar({
           <Calendar className="h-5 w-5 text-warning" />
         </div>
         <h3 className="text-lg font-bold text-foreground">فلاتر الخزنة</h3>
+        <button
+          type="button"
+          onClick={() => setShowAdvanced((v) => !v)}
+          aria-expanded={showAdvanced}
+          className="ms-auto flex min-h-11 items-center gap-1.5 rounded-xl border border-border bg-muted px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground lg:hidden"
+        >
+          <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden />
+          فلاتر إضافية
+          {advancedActiveCount > 0 && (
+            <span className="rounded-full bg-primary/15 px-1.5 text-[10px] font-bold text-primary">{advancedActiveCount}</span>
+          )}
+          <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showAdvanced ? 'rotate-180' : ''}`} aria-hidden />
+        </button>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -177,7 +192,7 @@ export default function TreasuryFiltersBar({
         </div>
 
         {/* Date From */}
-        <div>
+        <div className={`${showAdvanced ? '' : 'hidden'} lg:block`}>
           <label className="block text-xs text-muted-foreground font-medium mb-2">
             من تاريخ
           </label>
@@ -190,7 +205,7 @@ export default function TreasuryFiltersBar({
         </div>
 
         {/* Date To */}
-        <div>
+        <div className={`${showAdvanced ? '' : 'hidden'} lg:block`}>
           <label className="block text-xs text-muted-foreground font-medium mb-2">
             إلى تاريخ
           </label>
@@ -203,7 +218,7 @@ export default function TreasuryFiltersBar({
         </div>
 
         {/* Shift Selector */}
-        <div>
+        <div className={`${showAdvanced ? '' : 'hidden'} lg:block`}>
           <label className="block text-xs text-muted-foreground font-medium mb-2">
             الوردية
           </label>
@@ -223,7 +238,7 @@ export default function TreasuryFiltersBar({
         </div>
 
         {/* User Selector */}
-        <div>
+        <div className={`${showAdvanced ? '' : 'hidden'} lg:block`}>
           <label className="block text-xs text-muted-foreground font-medium mb-2">
             المستخدم
           </label>
@@ -256,7 +271,7 @@ export default function TreasuryFiltersBar({
           <button
             onClick={handleCurrentShift}
             disabled={!currentShift}
-            className="flex items-center gap-2 px-4 py-2 bg-warning-soft text-warning border border-warning/20 rounded-xl text-sm font-medium hover:bg-warning/15 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className={`${showAdvanced ? 'flex' : 'hidden'} lg:flex items-center gap-2 px-4 py-2 bg-warning-soft text-warning border border-warning/20 rounded-xl text-sm font-medium hover:bg-warning/15 transition-colors disabled:opacity-50 disabled:cursor-not-allowed`}
           >
             <Clock className="h-4 w-4" />
             الوردية الحالية

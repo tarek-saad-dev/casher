@@ -125,6 +125,74 @@ describe('mobile drawer scroll stability (regression: tap reset scroll to top)',
   });
 });
 
+describe('follow-finger drawer drag', () => {
+  it('tracks the finger (panel transform + backdrop opacity) and closes past the distance threshold', async () => {
+    setup();
+    const { dialog } = await openDrawer();
+    const panel = dialog.firstElementChild as HTMLElement;
+    // RTL: drawer anchors right, dragging right follows the finger.
+    fireEvent.touchStart(panel, { touches: [{ clientX: 100, clientY: 200 }] });
+    fireEvent.touchMove(panel, { touches: [{ clientX: 220, clientY: 205 }] });
+    expect(panel.style.transform).toBe('translate3d(120px, 0, 0)');
+    // happy-dom reports width 0, so the 320px fallback drives interpolation.
+    expect(dialog.style.opacity).toBe('0.625');
+    fireEvent.touchEnd(panel, { changedTouches: [{ clientX: 260, clientY: 205 }] });
+    await waitFor(() => expect(dialog.getAttribute('aria-hidden')).toBe('true'));
+    // Inline drag styles are cleared so the class transition owns the snap.
+    expect(panel.style.transform).toBe('');
+    expect(dialog.style.opacity).toBe('');
+  });
+
+  it('snaps back open on a short drag released back toward open, and suppresses the release click', async () => {
+    setup();
+    const { dialog } = await openDrawer();
+    const panel = dialog.firstElementChild as HTMLElement;
+    fireEvent.touchStart(panel, { touches: [{ clientX: 100, clientY: 200 }] });
+    fireEvent.touchMove(panel, { touches: [{ clientX: 150, clientY: 202 }] });
+    expect(panel.style.transform).toBe('translate3d(50px, 0, 0)');
+    fireEvent.touchMove(panel, { touches: [{ clientX: 108, clientY: 202 }] });
+    fireEvent.touchEnd(panel, { changedTouches: [{ clientX: 108, clientY: 202 }] });
+    expect(dialog.getAttribute('aria-hidden')).toBe('false');
+    expect(panel.style.transform).toBe('');
+    // The click synthesized from that touch must not activate a nav link.
+    const link = within(dialog).getByRole('link', { name: /لوحة التشغيل/ });
+    fireEvent.click(link);
+    expect(dialog.getAttribute('aria-hidden')).toBe('false');
+  });
+
+  it('direction-locks to vertical scrolling: no transform, drawer stays open', async () => {
+    setup();
+    const { dialog } = await openDrawer();
+    const panel = dialog.firstElementChild as HTMLElement;
+    const scroller = panel.querySelector('.scrollbar-luxury-v') as HTMLElement;
+    scroller.scrollTop = 140;
+    fireEvent.touchStart(panel, { touches: [{ clientX: 100, clientY: 400 }] });
+    fireEvent.touchMove(panel, { touches: [{ clientX: 118, clientY: 300 }] });
+    fireEvent.touchMove(panel, { touches: [{ clientX: 190, clientY: 180 }] });
+    expect(panel.style.transform).toBe('');
+    fireEvent.touchEnd(panel, { changedTouches: [{ clientX: 190, clientY: 180 }] });
+    expect(dialog.getAttribute('aria-hidden')).toBe('false');
+    expect(scroller.scrollTop).toBe(140);
+  });
+
+  it('prefers-reduced-motion: no follow-finger, threshold close on release', async () => {
+    vi.stubGlobal('matchMedia', vi.fn(() => ({
+      matches: true,
+      media: '(prefers-reduced-motion: reduce)',
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })));
+    setup();
+    const { dialog } = await openDrawer();
+    const panel = dialog.firstElementChild as HTMLElement;
+    fireEvent.touchStart(panel, { touches: [{ clientX: 100, clientY: 200 }] });
+    fireEvent.touchMove(panel, { touches: [{ clientX: 220, clientY: 205 }] });
+    expect(panel.style.transform).toBe('');
+    fireEvent.touchEnd(panel, { changedTouches: [{ clientX: 260, clientY: 205 }] });
+    await waitFor(() => expect(dialog.getAttribute('aria-hidden')).toBe('true'));
+  });
+});
+
 describe('same-route navigation', () => {
   it('tapping the current page closes the drawer without navigating', async () => {
     setup();

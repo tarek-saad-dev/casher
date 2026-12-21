@@ -451,7 +451,7 @@ export default function BookingsCalendarPage() {
 
       {/* Status legend — inline-end padding (left in RTL) reserves room for
           the fixed WhatsApp FAB (bottom-left) so it never covers the legend. */}
-      <div className="ps-3 pe-3 sm:ps-6 sm:pe-6 md:pe-[calc(6rem+var(--app-safe-area-left,0px))] py-2.5 border-t border-border flex flex-wrap gap-x-3 gap-y-1.5 shrink-0">
+      <div className="ps-3 pe-3 sm:ps-6 sm:pe-6 md:pe-[calc(6rem+var(--app-safe-area-left,0px))] py-2.5 border-t border-border hidden flex-wrap gap-x-3 gap-y-1.5 shrink-0 md:flex">
         {Object.entries(STATUS_CONFIG).filter(([k]) => !['cancelled', 'no_show', 'rescheduled'].includes(k)).map(([k, v]) => (
           <span key={k} className="flex items-center gap-1.5 text-[11px]">
             <span className="w-2.5 h-2.5 rounded-full" style={{ background: v.color }} />

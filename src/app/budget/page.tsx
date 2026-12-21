@@ -104,14 +104,14 @@ export default function BudgetListPage() {
             <p className="text-xl font-black">{budgets.length}</p>
             <p className="text-xs text-muted-foreground">{activeBudgets} نشطة</p>
           </div>
-          <div className="rounded-lg border border-border p-3 bg-card">
+          <div className="hidden rounded-lg border border-border p-3 bg-card lg:block">
             <div className="flex items-center gap-2 text-muted-foreground mb-1">
               <Target className="w-4 h-4" />
               <span className="text-xs font-medium">هدف صافي الربح</span>
             </div>
             <p className="text-xl font-bold">{totalTargetNP.toLocaleString('ar-EG')} ج.م</p>
           </div>
-          <div className="rounded-lg border border-border p-3 bg-card">
+          <div className="hidden rounded-lg border border-border p-3 bg-card lg:block">
             <div className="flex items-center gap-2 text-muted-foreground mb-1">
               <DollarSign className="w-4 h-4" />
               <span className="text-xs font-medium">صافي الربح التقريبي</span>
@@ -271,7 +271,7 @@ export default function BudgetListPage() {
                     <p className="text-[10px] text-muted-foreground mb-0.5">صافي الربح</p>
                     <p className="text-sm font-bold">{approxNet.toLocaleString('ar-EG')}</p>
                   </div>
-                  <div className="text-left">
+                  <div className="hidden text-left sm:block">
                     <p className="text-[10px] text-muted-foreground mb-0.5">الإيراد</p>
                     <p className="text-sm font-bold">{actualRev.toLocaleString('ar-EG')}</p>
                   </div>

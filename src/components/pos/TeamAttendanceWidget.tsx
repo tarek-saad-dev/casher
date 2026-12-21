@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { CalendarCheck, ChevronLeft, RefreshCw, Users } from 'lucide-react';
-import { deriveAttendanceDisplay, type TeamAttendanceMember } from '@/lib/teamAttendance';
+import type { TeamAttendanceMember } from '@/lib/teamAttendance';
 import AttendancePanelModal from '@/components/pos/AttendancePanelModal';
 import { cn } from '@/lib/utils';
 
@@ -48,33 +48,14 @@ export default function TeamAttendanceWidget({
               )}
             </div>
 
-            {(loading || error || team.length === 0) && <span className="text-[10px] text-muted-foreground md:hidden">{loading ? 'جاري التحميل...' : error ? 'تعذر تحميل الحضور' : 'لا يوجد موظفون'}</span>}
-            <div className="hidden items-center gap-2 overflow-x-auto pb-0.5 scrollbar-none md:flex">
-              {loading && team.length === 0 ? (
-                <span className="text-[11px] text-muted-foreground">جاري التحميل...</span>
-              ) : error && team.length === 0 ? (
-                <span className="text-[11px] text-rose-400">{error}</span>
-              ) : team.length === 0 ? (
-                <span className="text-[11px] text-muted-foreground">لا يوجد موظفون</span>
-              ) : (
-                team.map(member => {
-                  const display = deriveAttendanceDisplay(member);
-                  return (
-                    <span
-                      key={member.employeeId}
-                      className={cn(
-                        'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px]',
-                        display.chipClassName,
-                      )}
-                    >
-                      <span className="max-w-[72px] truncate font-medium">{member.employeeName}</span>
-                      <span className="opacity-80">·</span>
-                      <span className="whitespace-nowrap opacity-90">{display.chipLabel}</span>
-                    </span>
-                  );
-                })
-              )}
-            </div>
+            {/* Declutter (Worker E): per-employee chips duplicated the barber
+                carousel attendance + the «متابعة الحضور» modal; the strip now
+                shows counts only, detail lives in that modal. */}
+            {(loading || error || team.length === 0) && (
+              <span className="text-[10px] text-muted-foreground">
+                {loading ? 'جاري التحميل...' : error ? 'تعذر تحميل الحضور' : 'لا يوجد موظفون'}
+              </span>
+            )}
           </div>
 
           <div className="flex shrink-0 items-center gap-1">

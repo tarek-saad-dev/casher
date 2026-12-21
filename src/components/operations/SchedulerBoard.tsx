@@ -25,6 +25,7 @@ import type { Booking } from '@/lib/operationsTypes';
 import type { MobileBarberSelection } from './BarberMobileSelector';
 import { notifyBookingV2CancelFromTimeline } from '@/lib/operations/bookingV2/mutationSync';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { cn } from '@/lib/utils';
 
 interface Barber {
@@ -117,6 +118,7 @@ export function SchedulerBoard({
   const mobileScrollRef = useRef<HTMLDivElement>(null);
   const undoActionRef = useRef<(() => void) | null>(null);
   const [timeAdjustItem, setTimeAdjustItem] = useState<TimelineItem | null>(null);
+  const [editUnavailableOpen, setEditUnavailableOpen] = useState(false);
   const [rescheduleToast, setRescheduleToast] = useState<{
     message: string;
     ok: boolean;
@@ -285,7 +287,7 @@ export function SchedulerBoard({
   );
 
   const handleEditBooking = useCallback((_booking: Booking) => {
-    alert('ميزة التعديل سيتم تفعيلها بعد ربط endpoint التعديل الكامل');
+    setEditUnavailableOpen(true);
   }, []);
 
   const laneProps = {
@@ -563,6 +565,17 @@ export function SchedulerBoard({
           addToast={addToast}
         />
       )}
+
+      {/* Alert replacement: both buttons dismiss. ConfirmDialog needs a
+          hideCancel/alert mode to show a single acknowledgement button. */}
+      <ConfirmDialog
+        open={editUnavailableOpen}
+        title="ميزة التعديل سيتم تفعيلها بعد ربط endpoint التعديل الكامل"
+        confirmLabel="حسنًا"
+        cancelLabel="إغلاق"
+        onConfirm={() => setEditUnavailableOpen(false)}
+        onCancel={() => setEditUnavailableOpen(false)}
+      />
     </section>
   );
 }

@@ -863,14 +863,14 @@ export default function OperationsPage() {
               <button
                 type="button"
                 onClick={handleQuickQueueReprint}
-                className="rounded-md bg-primary px-2 py-0.5 text-[10px] font-semibold text-primary-foreground transition-colors hover:bg-primary/90 md:rounded-lg md:px-3 md:py-1.5 md:text-sm"
+                className="inline-flex min-h-10 items-center rounded-md bg-primary px-2 py-0.5 text-[10px] font-semibold md:min-h-0 text-primary-foreground transition-colors hover:bg-primary/90 md:rounded-lg md:px-3 md:py-1.5 md:text-sm"
               >
                 إعادة الطباعة
               </button>
               <button
                 type="button"
                 onClick={() => setQuickQueueReprintTicket(null)}
-                className="rounded-md px-2 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:bg-surface-muted md:rounded-lg md:px-3 md:py-1.5 md:text-sm"
+                className="inline-flex min-h-10 items-center rounded-md px-2 py-0.5 text-[10px] font-medium text-muted-foreground md:min-h-0 transition-colors hover:bg-surface-muted md:rounded-lg md:px-3 md:py-1.5 md:text-sm"
               >
                 إغلاق
               </button>

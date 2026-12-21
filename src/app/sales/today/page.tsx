@@ -81,15 +81,7 @@ function TodaySalesPageInner() {
     return () => requestRef.current?.abort();
   }, [loadSalesData]);
 
-  const setQuickDate = (type: 'today' | 'yesterday') => {
-    if (type === 'today') {
-      setSelectedDate('');
-      return;
-    }
-    const date = new Date();
-    date.setDate(date.getDate() - 1);
-    setSelectedDate(`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`);
-  };
+  const setToday = () => setSelectedDate('');
 
   return (
     <div className="min-h-full min-w-0 bg-background" dir="rtl">
@@ -106,14 +98,12 @@ function TodaySalesPageInner() {
                 <Button
                   variant={!selectedDate ? 'default' : 'outline'}
                   size="sm"
-                  onClick={() => setQuickDate('today')}
+                  onClick={setToday}
                 >
                   <Calendar className="ms-2 size-4" aria-hidden />
                   اليوم
                 </Button>
-                <Button variant="outline" size="sm" onClick={() => setQuickDate('yesterday')}>
-                  أمس
-                </Button>
+                {/* أمس is covered by the date picker beside اليوم — one date control, not two paths. */}
                 <input
                   type="date"
                   value={selectedDate}
@@ -124,9 +114,8 @@ function TodaySalesPageInner() {
               </>
             }
             actions={
-              <Button variant="outline" size="sm" onClick={loadSalesData} disabled={loading}>
-                <RotateCcw className={`ms-2 size-4 ${loading ? 'animate-spin' : ''}`} aria-hidden />
-                تحديث
+              <Button variant="ghost" size="sm" onClick={loadSalesData} disabled={loading} aria-label="تحديث المبيعات" title="تحديث">
+                <RotateCcw className={`size-4 ${loading ? 'animate-spin' : ''}`} aria-hidden />
               </Button>
             }
           />

@@ -192,7 +192,7 @@ export default function CartPanel({
                             <button
                               key={b.EmpID}
                               onClick={() => setPickedBarber(b)}
-                              className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-all ${
+                              className={`inline-flex min-h-10 items-center px-2.5 py-1 rounded-md text-xs font-medium border transition-all md:min-h-0 ${
                                 pickedBarber?.EmpID === b.EmpID
                                   ? 'bg-primary text-primary-foreground border-primary'
                                   : 'border-border hover:bg-accent'
@@ -207,7 +207,7 @@ export default function CartPanel({
                           <button
                             type="button"
                             onClick={() => setDiscountMode('value')}
-                            className={`px-2 py-1 rounded text-[11px] border ${
+                            className={`inline-flex min-h-10 items-center px-2 py-1 rounded text-[11px] border md:min-h-0 ${
                               discountMode === 'value'
                                 ? 'bg-primary text-primary-foreground border-primary'
                                 : 'border-border'
@@ -218,7 +218,7 @@ export default function CartPanel({
                           <button
                             type="button"
                             onClick={() => setDiscountMode('percent')}
-                            className={`px-2 py-1 rounded text-[11px] border ${
+                            className={`inline-flex min-h-10 items-center px-2 py-1 rounded text-[11px] border md:min-h-0 ${
                               discountMode === 'percent'
                                 ? 'bg-primary text-primary-foreground border-primary'
                                 : 'border-border'
@@ -232,7 +232,7 @@ export default function CartPanel({
                             step="0.01"
                             value={discountDraft}
                             onChange={(e) => setDiscountDraft(e.target.value)}
-                            className="h-7 text-xs w-24 text-center"
+                            className="h-7 text-xs w-24 text-center max-md:h-11 max-md:text-base"
                             dir="ltr"
                             placeholder={discountMode === 'percent' ? '%' : 'ج.م'}
                           />
@@ -377,7 +377,7 @@ export default function CartPanel({
                         <button
                           key={b.EmpID}
                           onClick={() => setPickedBarber(b)}
-                          className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-all ${
+                          className={`inline-flex min-h-10 items-center px-2.5 py-1 rounded-md text-xs font-medium border transition-all md:min-h-0 ${
                             pickedBarber?.EmpID === b.EmpID
                               ? 'bg-primary text-primary-foreground border-primary'
                               : 'border-border hover:bg-accent'
@@ -393,7 +393,7 @@ export default function CartPanel({
                       <button
                         type="button"
                         onClick={() => setDiscountMode('value')}
-                        className={`px-2 py-1 rounded text-[11px] border ${
+                        className={`inline-flex min-h-10 items-center px-2 py-1 rounded text-[11px] border md:min-h-0 ${
                           discountMode === 'value'
                             ? 'bg-primary text-primary-foreground border-primary'
                             : 'border-border'
@@ -404,7 +404,7 @@ export default function CartPanel({
                       <button
                         type="button"
                         onClick={() => setDiscountMode('percent')}
-                        className={`px-2 py-1 rounded text-[11px] border ${
+                        className={`inline-flex min-h-10 items-center px-2 py-1 rounded text-[11px] border md:min-h-0 ${
                           discountMode === 'percent'
                             ? 'bg-primary text-primary-foreground border-primary'
                             : 'border-border'
@@ -418,7 +418,7 @@ export default function CartPanel({
                         step="0.01"
                         value={discountDraft}
                         onChange={(e) => setDiscountDraft(e.target.value)}
-                        className="h-7 text-xs w-24 text-center"
+                        className="h-7 text-xs w-24 text-center max-md:h-11 max-md:text-base"
                         dir="ltr"
                         placeholder={discountMode === 'percent' ? '%' : 'ج.م'}
                       />

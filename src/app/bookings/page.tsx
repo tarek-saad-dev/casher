@@ -4,11 +4,11 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   Plus, Search, RefreshCw, CalendarDays,
   Phone, User, Clock, AlertCircle,
-  Loader2, Pencil, Trash2, X, CheckCircle2,
+  Loader2, Trash2, X, CheckCircle2,
   RotateCcw,
 } from 'lucide-react';
 import CreateBookingModal from '@/components/bookings/CreateBookingModal';
-import { fetchWithTimeout, isTimeoutError } from '@/lib/fetchWithTimeout';
+import { FETCH_TIMEOUT_MS, fetchWithTimeout, isTimeoutError } from '@/lib/fetchWithTimeout';
 
 type BookingStatus =
   | 'pending' | 'confirmed' | 'arrived' | 'queued'
@@ -212,8 +212,7 @@ function BookingCard({
         </div>
 
         {/* Separator */}
-        <div className="shrink-0 mt-1 flex flex-col items-center gap-1">
-          <div className="w-2 h-2 rounded-full" style={{ background: cfg.color }} />
+        <div className="shrink-0 mt-1 flex flex-col items-center" aria-hidden>
           <div className="w-px flex-1 bg-muted min-h-[28px]" />
         </div>
 
@@ -257,22 +256,17 @@ function BookingCard({
               <span className="text-warning">{booking.TotalPrice} ج.م</span>
             )}
             {booking.BookingCode && (
-              <span className="text-muted-foreground font-mono">{booking.BookingCode}</span>
+              <span className="hidden text-muted-foreground font-mono sm:inline">{booking.BookingCode}</span>
             )}
           </div>
         </div>
 
         {/* Action buttons */}
+        {/* Declutter (Worker E): removed the permanently-disabled «تعديل»
+            pencil (no capability behind it — edit lives in the booking
+            detail/operations flows); only real actions remain. */}
         <div className="flex items-center gap-1 shrink-0">
-          <button
-            type="button"
-            title="تعديل الحجز سيتم تفعيله قريبًا"
-            disabled
-            className="grid min-h-11 min-w-11 place-items-center rounded-lg text-muted-foreground cursor-not-allowed opacity-40"
-          >
-            <Pencil size={14} />
-          </button>
-          
+
           {/* Restore button - only for cancelled bookings */}
           {isCancelled && (
             <button
@@ -318,6 +312,7 @@ export default function BookingsPage() {
   const [restoreTarget, setRestoreTarget] = useState<Booking | null>(null);
   const [restoreLoading, setRestoreLoading] = useState(false);
   const toastIdRef = useRef(0);
+  const fetchGenRef = useRef(0);
 
   const addToast = useCallback((type: Toast['type'], message: string) => {
     const id = ++toastIdRef.current;
@@ -335,22 +330,36 @@ export default function BookingsPage() {
   }, []);
 
   const fetchData = useCallback(async () => {
+    // Generation guard + watchdog: the header loading state must clear
+    // even if the request promise never settles (stalled body, service
+    // worker, deploy-window hang — PR #639) and a stale request must
+    // not clear a newer request's loading state.
+    const gen = ++fetchGenRef.current;
     setLoading(true);
     setError(null);
+    const watchdog = setTimeout(() => {
+      if (fetchGenRef.current !== gen) return;
+      setLoading(false);
+      setError(prev => prev ?? 'انتهت مهلة الاتصال — لم يتم تحديث الحجوزات، تحقق من الشبكة وحاول مجدداً.');
+    }, FETCH_TIMEOUT_MS + 5000);
     try {
       const params = new URLSearchParams({ dateFrom, dateTo });
       const res = await fetchWithTimeout(`/api/bookings?${params}`);
       if (!res.ok) throw new Error('فشل الاتصال');
       const data = await res.json();
+      if (fetchGenRef.current !== gen) return;
       setBookings(data.bookings || []);
       setHasLoaded(true);
+      setError(null);
     } catch (err) {
+      if (fetchGenRef.current !== gen) return;
       // Keep previous bookings on screen; only the banner reports failure.
       setError(isTimeoutError(err)
         ? 'انتهت مهلة الاتصال — لم يتم تحديث الحجوزات، تحقق من الشبكة وحاول مجدداً.'
         : 'فشل تحميل الحجوزات. تحقق من الاتصال وحاول مجدداً.');
     } finally {
-      setLoading(false);
+      clearTimeout(watchdog);
+      if (fetchGenRef.current === gen) setLoading(false);
     }
   }, [dateFrom, dateTo]);
 
@@ -446,7 +455,13 @@ export default function BookingsPage() {
           <h1 className="text-lg font-black text-foreground tracking-tight">إدارة الحجوزات</h1>
           <p className="text-xs text-muted-foreground mt-0.5">
             حجوزات الـ 7 أيام القادمة
-            {hasLoaded && ` · ${totalFiltered} حجز`}
+            {hasLoaded
+              ? ` · ${totalFiltered} حجز`
+              : loading
+                ? ' · جاري التحميل...'
+                : error
+                  ? ' · تعذر التحميل'
+                  : ''}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -489,7 +504,7 @@ export default function BookingsPage() {
       </div>
 
       {/* ── Body ────────────────────────────────────────────────────── */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 sm:px-6 py-5 space-y-6 scrollbar-luxury-v">
+      <div data-scroll-restore="bookings-list" className="min-h-0 flex-1 overflow-y-auto px-3 sm:px-6 py-5 space-y-6 scrollbar-luxury-v">
 
         {loading && !hasLoaded ? (
           <>{[1,2,3].map(i => <SkeletonGroup key={i} />)}</>
@@ -538,9 +553,7 @@ export default function BookingsPage() {
 
               {/* Bookings or empty */}
               {items.length === 0 ? (
-                <div className="border border-border border-dashed rounded-xl py-4 px-4 text-center">
-                  <p className="text-xs text-muted-foreground">لا توجد حجوزات في هذا اليوم</p>
-                </div>
+                <p className="px-1 text-xs text-muted-foreground/70">لا توجد حجوزات في هذا اليوم</p>
               ) : (
                 <div className="space-y-2">
                   {items.map(b => (

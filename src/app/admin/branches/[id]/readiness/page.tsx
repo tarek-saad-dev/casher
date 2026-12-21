@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import PageHeader from '@/components/shared/PageHeader';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 
 type Readiness = {
   branchId: number;
@@ -29,6 +30,16 @@ export default function BranchReadinessPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [transitionMsg, setTransitionMsg] = useState<string | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    description?: string;
+    confirmLabel?: string;
+    destructive?: boolean;
+    reasonLabel?: string;
+    onCancel?: () => void;
+    run: (reason: string) => void | Promise<void>;
+  } | null>(null);
+  const [confirmingAction, setConfirmingAction] = useState(false);
 
   const load = useCallback(async () => {
     setBusy(true);
@@ -69,8 +80,12 @@ export default function BranchReadinessPage() {
     }
   }
 
-  async function transition(targetStatus: string) {
-    const reason = window.prompt('سبب التحويل (مطلوب):', '');
+  function transition(targetStatus: string) {
+    setPendingConfirm({
+      title: `التحويل إلى ${targetStatus}`,
+      reasonLabel: 'سبب التحويل (مطلوب):',
+      onCancel: () => setTransitionMsg('التحويل أُلغي — السبب مطلوب'),
+      run: async (reason) => {
     if (!reason || reason.trim().length < 5) {
       setTransitionMsg('التحويل أُلغي — السبب مطلوب');
       return;
@@ -93,10 +108,34 @@ export default function BranchReadinessPage() {
     } finally {
       setBusy(false);
     }
+      },
+    });
   }
 
   return (
     <div className="mx-auto max-w-5xl p-3 sm:p-6" dir="rtl">
+      <ConfirmDialog
+        open={!!pendingConfirm}
+        title={pendingConfirm?.title ?? ''}
+        description={pendingConfirm?.description}
+        confirmLabel={pendingConfirm?.confirmLabel}
+        destructive={pendingConfirm?.destructive}
+        reasonLabel={pendingConfirm?.reasonLabel}
+        confirming={confirmingAction}
+        onCancel={() => { pendingConfirm?.onCancel?.(); setPendingConfirm(null); }}
+        onConfirm={(reason) => {
+          if (!pendingConfirm || confirmingAction) return;
+          const action = pendingConfirm;
+          setConfirmingAction(true);
+          void (async () => {
+            try { await action.run(reason); }
+            finally {
+              setConfirmingAction(false);
+              setPendingConfirm((cur) => (cur === action ? null : cur));
+            }
+          })();
+        }}
+      />
       <PageHeader
         title="جاهزية الفرع"
         description="التفعيل يعتمد على الموانع (blockers) وليس النسبة فقط — لا يوجد تجاوز من الواجهة"

@@ -7,6 +7,7 @@ import { calculateMonthlyFinancialEquations } from '@/lib/reports/monthlyFinanci
 import MonthlyFinancialEquations from '@/components/reports/MonthlyFinancialEquations';
 import FinancialClassificationPanel from '@/components/reports/FinancialClassificationPanel';
 import { generateMonthlyReportPDF, downloadPDF } from '@/lib/services/MonthlyReportPDFService';
+import { useOperationalToast } from '@/components/session/OperationalToast';
 
 const ARABIC_MONTHS = [
   'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
@@ -25,6 +26,7 @@ const formatCurrency = (amount: number): string => {
 };
 
 export default function MonthlyBusinessReportPage() {
+  const { showErrorToast } = useOperationalToast();
   const now = new Date();
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);
@@ -89,7 +91,7 @@ export default function MonthlyBusinessReportPage() {
       downloadPDF(blob, fileName);
     } catch (err) {
       console.error('[MonthlyBusinessReport] PDF Export Error:', err);
-      alert('حدث خطأ أثناء تصدير PDF. يرجى المحاولة مرة أخرى.');
+      showErrorToast('حدث خطأ أثناء تصدير PDF. يرجى المحاولة مرة أخرى.');
     } finally {
       setPdfLoading(false);
     }

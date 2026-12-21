@@ -90,7 +90,7 @@ export function BookingPhoneStatus({
           <button
             type="button"
             onClick={() => onSelectClient(lookup.customer)}
-            className="min-h-9 rounded-lg border border-emerald-400/35 px-3 text-xs font-bold text-emerald-200 focus-visible:outline-2 focus-visible:outline-emerald-400"
+            className="min-h-9 max-md:min-h-11 rounded-lg border border-emerald-400/35 px-3 text-xs font-bold text-emerald-200 focus-visible:outline-2 focus-visible:outline-emerald-400"
           >
             استخدام بياناته
           </button>

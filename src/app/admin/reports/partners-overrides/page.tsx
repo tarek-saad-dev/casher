@@ -5,6 +5,7 @@ import { useSearchParams, useRouter, usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { AlertCircle, Loader2, Plus, RotateCcw, Save, ExternalLink } from 'lucide-react';
 import PageHeader from '@/components/shared/PageHeader';
+import { AdminTableSkeleton } from '@/components/shared/AdminPageSkeleton';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { usePermissions } from '@/components/providers/PermissionsProvider';
 import { Input } from '@/components/ui/input';
@@ -470,9 +471,9 @@ function PartnersOverridesPageContent() {
         ))}
       </div>
 
-      {loading ? (
-        <div className="flex justify-center py-16">
-          <Loader2 className="w-8 h-8 animate-spin text-[#D6A84F]" />
+      {loading && !snapshot ? (
+        <div className="overflow-hidden rounded-xl border border-zinc-800/50 bg-zinc-900/50">
+          <AdminTableSkeleton rows={7} label="جاري تحميل تقرير الشركاء…" />
         </div>
       ) : (
         <div className="bg-zinc-900/50 border border-zinc-800/50 rounded-xl overflow-hidden">

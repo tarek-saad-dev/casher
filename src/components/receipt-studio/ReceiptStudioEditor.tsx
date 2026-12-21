@@ -26,6 +26,7 @@ import { prepareThermalImage } from './prepareImage';
 import { renderStudioReceiptHtml, type StudioInvoiceModel } from '@/lib/receipt-studio/render';
 import { createPrintRequestId, printHtmlViaLocalService, type PrintErrorCode } from '@/lib/localPrintClient';
 import LocalPrintConnectionHelp, { isLocalAgentConnectionError } from '@/components/printing/LocalPrintConnectionHelp';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 
 const LABELS: Record<ReceiptBlockKind, string> = {
   brand: 'الشعار والهوية',
@@ -116,6 +117,10 @@ export default function ReceiptStudioEditor() {
   const [printFailureCode, setPrintFailureCode] = useState<PrintErrorCode | null>(null);
   const [proofMode, setProofMode] = useState(false);
   const [rollbackTarget, setRollbackTarget] = useState<number | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    action: () => void;
+  } | null>(null);
 
   const template = history.current;
   const selected = selectedId ? findReceiptNode(template.blocks, selectedId) : null;
@@ -212,8 +217,15 @@ export default function ReceiptStudioEditor() {
     } catch (error) { setMessage(error instanceof Error ? error.message : 'فشل اعتماد التصميم'); }
     finally { busyRef.current = false; setBusy(false); }
   }
-  async function rollback() {
-    if (!dbReady || rollbackTarget == null || busyRef.current || !window.confirm('تأكيد استعادة الإصدار السابق لكل فواتير هذا النطاق؟')) return;
+  function rollback() {
+    if (!dbReady || rollbackTarget == null || busyRef.current) return;
+    setPendingConfirm({
+      title: 'تأكيد استعادة الإصدار السابق لكل فواتير هذا النطاق؟',
+      action: () => void performRollback(),
+    });
+  }
+  async function performRollback() {
+    if (!dbReady || rollbackTarget == null || busyRef.current) return;
     busyRef.current = true; setBusy(true);
     try {
       const result = await requestJson('/api/admin/receipt-studio/rollback','POST',{ scope, version: rollbackTarget });
@@ -427,8 +439,17 @@ export default function ReceiptStudioEditor() {
   }
 
   function reset() {
+    if (dirty) {
+      setPendingConfirm({
+        title: 'هتستبدل التعديلات الحالية بنسخة التصميم الأصلية. نكمل؟',
+        action: performReset,
+      });
+      return;
+    }
+    performReset();
+  }
+  function performReset() {
     const preserved = template.layoutVariant === 'classic' ? newCutClassicEditableCopy() : freshTemplate();
-    if (dirty && !window.confirm('هتستبدل التعديلات الحالية بنسخة التصميم الأصلية. نكمل؟')) return;
     commit(preserved, 'التصميم مطابق بالفعل للنسخة الأصلية.');
     const firstId = preserved.blocks[0]?.id ?? null;
     setSelectedId(firstId);
@@ -436,7 +457,16 @@ export default function ReceiptStudioEditor() {
   }
 
   function loadClassicPreset() {
-    if (dirty && !window.confirm('فيه تغييرات في المسودة لسه ما اتحفظتش. نبدأ نسخة قابلة للتعديل من CUT Classic؟')) return;
+    if (dirty) {
+      setPendingConfirm({
+        title: 'فيه تغييرات في المسودة لسه ما اتحفظتش. نبدأ نسخة قابلة للتعديل من CUT Classic؟',
+        action: performLoadClassicPreset,
+      });
+      return;
+    }
+    performLoadClassicPreset();
+  }
+  function performLoadClassicPreset() {
     const preset = newCutClassicEditableCopy();
     commit(preset, 'أنت بالفعل على نسخة CUT Classic الأصلية.');
     setSelectedId('classic_brand');
@@ -493,7 +523,14 @@ export default function ReceiptStudioEditor() {
             <select aria-label="نطاق التصميم" value={scope} disabled={busy}
               onChange={(event) => {
                 const next = event.target.value as Scope;
-                if (dirty && !window.confirm('هتخرج من المسودة غير المحفوظة. تكمل؟')) return;
+                if (dirty) {
+                  // Controlled select keeps showing the old scope until confirmed.
+                  setPendingConfirm({
+                    title: 'هتخرج من المسودة غير المحفوظة. تكمل؟',
+                    action: () => setScope(next),
+                  });
+                  return;
+                }
                 setScope(next);
               }}
               className="h-8 rounded-lg border border-border bg-background px-2 text-xs">
@@ -852,6 +889,17 @@ export default function ReceiptStudioEditor() {
         </div>
       )}
       <p className="text-center text-xs text-muted-foreground">Receipt Studio · SQL Drafts · Versioned Publishing · Safe XP-80 Print · No Chrome print dialog</p>
+      <ConfirmDialog
+        open={!!pendingConfirm}
+        title={pendingConfirm?.title ?? ''}
+        destructive
+        onConfirm={() => {
+          const action = pendingConfirm?.action;
+          setPendingConfirm(null);
+          action?.();
+        }}
+        onCancel={() => setPendingConfirm(null)}
+      />
     </div>
   );
 }

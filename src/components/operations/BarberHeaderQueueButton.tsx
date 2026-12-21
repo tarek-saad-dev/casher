@@ -30,7 +30,7 @@ export function BarberHeaderQueueButton({
       aria-label={tooltip}
       className={cn(
         'relative flex shrink-0 items-center justify-center gap-1 rounded-lg border font-semibold transition-all',
-        'h-6 min-h-0 min-w-6 px-1 text-[10px]',
+        'h-6 min-h-0 min-w-6 px-1 text-[10px] after:absolute after:-inset-y-2 after:-inset-x-1 after:content-[""] md:after:hidden',
         'md:h-8 md:min-h-[32px] md:min-w-[32px] md:px-2.5 md:text-xs',
         enabled && !loading
           ? 'border-primary/50 bg-primary/10 text-primary hover:bg-primary/20 hover:border-primary active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40'

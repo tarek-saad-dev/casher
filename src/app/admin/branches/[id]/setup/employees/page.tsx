@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
 import PageHeader from '@/components/shared/PageHeader';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -56,6 +57,16 @@ export default function SetupEmployeesPage() {
   const [wizardEmp, setWizardEmp] = useState<RosterEmp | null>(null);
   const [step, setStep] = useState(1);
   const [saving, setSaving] = useState(false);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    description?: string;
+    confirmLabel?: string;
+    destructive?: boolean;
+    reasonLabel?: string;
+    onCancel?: () => void;
+    run: (reason: string) => void | Promise<void>;
+  } | null>(null);
+  const [confirmingAction, setConfirmingAction] = useState(false);
 
   // Wizard state
   const [effectiveFrom, setEffectiveFrom] = useState('2026-07-27');
@@ -197,8 +208,12 @@ export default function SetupEmployeesPage() {
     }
   };
 
-  const removeEmp = async (emp: RosterEmp) => {
-    if (!confirm(`إزالة ${emp.empName} من فريق افتتاح كامب شيزار؟`)) return;
+  const removeEmp = (emp: RosterEmp) => {
+    setPendingConfirm({
+      title: `إزالة ${emp.empName} من فريق افتتاح كامب شيزار؟`,
+      confirmLabel: 'إزالة',
+      destructive: true,
+      run: async () => {
     setSaving(true);
     setError(null);
     try {
@@ -216,10 +231,34 @@ export default function SetupEmployeesPage() {
     } finally {
       setSaving(false);
     }
+      },
+    });
   };
 
   return (
     <div className="mx-auto max-w-6xl p-4 sm:p-6" dir="rtl">
+      <ConfirmDialog
+        open={!!pendingConfirm}
+        title={pendingConfirm?.title ?? ''}
+        description={pendingConfirm?.description}
+        confirmLabel={pendingConfirm?.confirmLabel}
+        destructive={pendingConfirm?.destructive}
+        reasonLabel={pendingConfirm?.reasonLabel}
+        confirming={confirmingAction}
+        onCancel={() => { pendingConfirm?.onCancel?.(); setPendingConfirm(null); }}
+        onConfirm={(reason) => {
+          if (!pendingConfirm || confirmingAction) return;
+          const action = pendingConfirm;
+          setConfirmingAction(true);
+          void (async () => {
+            try { await action.run(reason); }
+            finally {
+              setConfirmingAction(false);
+              setPendingConfirm((cur) => (cur === action ? null : cur));
+            }
+          })();
+        }}
+      />
       <Link href={`/admin/branches/${branchId}/setup`} className="text-sm text-muted-foreground">
         ← معالج الإعداد
       </Link>

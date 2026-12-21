@@ -81,7 +81,7 @@ export default function MobilePosHeader({
             <button
               type="button"
               onClick={() => setSheetOpen(true)}
-              className={`truncate rounded-md px-1.5 py-0.5 text-[10px] ${
+              className={`relative truncate rounded-md px-1.5 py-0.5 text-[10px] after:absolute after:-inset-y-2.5 after:inset-x-0 after:content-[""] ${
                 hasOpenShift && operationalBranch
                   ? viewMatchesOperational
                     ? 'bg-success/10 text-success'
@@ -96,7 +96,7 @@ export default function MobilePosHeader({
             </button>
             <OperationalHandoffControl
               label="نقل"
-              className="shrink-0 rounded-md bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary"
+              className="relative shrink-0 rounded-md bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary after:absolute after:-inset-y-2.5 after:inset-x-0 after:content-['']"
             />
           </div>
         </div>
