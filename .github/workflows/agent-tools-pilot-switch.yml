@@ -1,0 +1,175 @@
+name: Agent Tools Pilot Switch
+
+# One switch, one purpose: set the four Phase 1 agent-tools variables in the production app
+# environment, restart the app, and prove the running process picked them up.
+#
+# It touches exactly one file (/home/casher/app/.env.local), exactly four keys, and nothing else.
+# A backup of that file is written before the change. The values it sets are printed in the job log,
+# and the last step reads the running process's own environment so the log shows what the app is
+# actually using, not just what the file says.
+#
+# Rollback is the same workflow with action=disable: AGENT_TOOLS_P1=false, restart, verify.
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'enable = switch the pilot on, disable = switch it off'
+        required: true
+        type: choice
+        options:
+          - enable
+          - disable
+      branch_ids:
+        description: 'Comma-separated branch ids allowed in the pilot (Gleem = 1, Camp Caesar = 3). Ignored when disabling.'
+        required: false
+        default: '1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-tools-pilot-switch
+  cancel-in-progress: false
+
+jobs:
+  switch:
+    name: Agent tools pilot ${{ inputs.action }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Validate inputs
+        env:
+          ACTION: ${{ inputs.action }}
+          BRANCH_IDS: ${{ inputs.branch_ids }}
+        run: |
+          set -euo pipefail
+          if [[ "$ACTION" != "enable" && "$ACTION" != "disable" ]]; then
+            echo "action must be enable or disable" >&2
+            exit 1
+          fi
+          if [[ "$ACTION" == "enable" ]]; then
+            if [[ ! "$BRANCH_IDS" =~ ^[0-9]+(,[0-9]+)*$ ]]; then
+              echo "branch_ids must be a comma-separated list of positive integers" >&2
+              exit 1
+            fi
+          fi
+          echo "action=$ACTION"
+          echo "branch_ids=${BRANCH_IDS:-'(ignored)'}"
+
+      - name: Configure SSH
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Set the pilot environment
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          ACTION: ${{ inputs.action }}
+          BRANCH_IDS: ${{ inputs.branch_ids }}
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" \
+            "ACTION='$ACTION' BRANCH_IDS='$BRANCH_IDS' bash -s" <<'REMOTE'
+          set -euo pipefail
+
+          ENV_FILE=/home/casher/app/.env.local
+          KEYS='^(AGENT_TOOLS_P1|AGENT_TOOL_PILOT_BRANCH_IDS|AGENT_TOOL_AUDIT_SINK|AGENT_TOOL_ESCALATION_SINK)='
+
+          echo "Environment file: $ENV_FILE"
+          echo "Unit environment (for the record):"
+          sudo systemctl cat casher | grep -E 'EnvironmentFile|WorkingDirectory|ExecStart' || true
+
+          if [[ -f "$ENV_FILE" ]]; then
+            BACKUP="$ENV_FILE.bak-$(date -u +%Y%m%dT%H%M%SZ)"
+            sudo cp -a "$ENV_FILE" "$BACKUP"
+            echo "Backup written: $BACKUP"
+          else
+            echo "No existing $ENV_FILE; it will be created."
+            sudo touch "$ENV_FILE"
+          fi
+
+          tmp="$(mktemp)"
+          sudo grep -vE "$KEYS" "$ENV_FILE" > "$tmp" || true
+
+          if [[ "$ACTION" == "enable" ]]; then
+            {
+              echo "AGENT_TOOLS_P1=true"
+              echo "AGENT_TOOL_PILOT_BRANCH_IDS=$BRANCH_IDS"
+              echo "AGENT_TOOL_AUDIT_SINK=sql"
+              echo "AGENT_TOOL_ESCALATION_SINK=sql"
+            } >> "$tmp"
+          else
+            echo "AGENT_TOOLS_P1=false" >> "$tmp"
+          fi
+
+          sudo install -m 600 -o casher -g casher "$tmp" "$ENV_FILE"
+          rm -f "$tmp"
+
+          echo "Lines now set in $ENV_FILE:"
+          sudo grep -E "$KEYS" "$ENV_FILE" | sort
+
+          echo "Restarting casher..."
+          sudo systemctl restart casher
+          REMOTE
+
+      - name: Verify the running process and health
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          ACTION: ${{ inputs.action }}
+          BRANCH_IDS: ${{ inputs.branch_ids }}
+        run: |
+          set -euo pipefail
+
+          echo "Waiting for production readiness..."
+          for attempt in $(seq 1 30); do
+            code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 https://ops.cutsaloon.com/api/health/ready || true)"
+            if [[ "$code" == "200" ]]; then break; fi
+            sleep 4
+          done
+          if [[ "${code:-}" != "200" ]]; then
+            echo "ERROR: production readiness never returned 200 (last: ${code:-none})" >&2
+            exit 1
+          fi
+          echo "Production health: OK"
+
+          echo "Environment of the running casher process:"
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" \
+            "sudo bash -s" <<'REMOTE' | tee /tmp/effective-env.txt
+          set -euo pipefail
+          pid="$(systemctl show -p MainPID --value casher)"
+          if [[ -z "$pid" || "$pid" == "0" ]]; then
+            echo "ERROR: casher has no main PID" >&2
+            exit 1
+          fi
+          tr '\0' '\n' < "/proc/$pid/environ" \
+            | grep -E '^(AGENT_TOOLS_P1|AGENT_TOOL_PILOT_BRANCH_IDS|AGENT_TOOL_AUDIT_SINK|AGENT_TOOL_ESCALATION_SINK)=' \
+            | sort || true
+          REMOTE
+
+          echo "Asserting the values the app is actually running with:"
+          if [[ "$ACTION" == "enable" ]]; then
+            grep -qx 'AGENT_TOOLS_P1=true' /tmp/effective-env.txt \
+              || { echo "ERROR: the running process does not have AGENT_TOOLS_P1=true" >&2; exit 1; }
+            grep -qx "AGENT_TOOL_PILOT_BRANCH_IDS=$BRANCH_IDS" /tmp/effective-env.txt \
+              || { echo "ERROR: the running process does not have the pilot branch ids" >&2; exit 1; }
+            grep -qx 'AGENT_TOOL_AUDIT_SINK=sql' /tmp/effective-env.txt \
+              || { echo "ERROR: the running process does not have the SQL audit sink" >&2; exit 1; }
+            grep -qx 'AGENT_TOOL_ESCALATION_SINK=sql' /tmp/effective-env.txt \
+              || { echo "ERROR: the running process does not have the SQL escalation sink" >&2; exit 1; }
+            echo "Pilot is ON for branch ids: $BRANCH_IDS"
+          else
+            grep -qx 'AGENT_TOOLS_P1=false' /tmp/effective-env.txt \
+              || { echo "ERROR: the running process does not have AGENT_TOOLS_P1=false" >&2; exit 1; }
+            echo "Pilot is OFF; the endpoint answers 404 again."
+          fi
