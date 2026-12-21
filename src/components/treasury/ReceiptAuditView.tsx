@@ -40,6 +40,7 @@ export function BranchReceiptAudit({ branchId, branchName, query }: {branchId: n
   });
   const [result, setResult] = useState<Report | null>(null);
   const [error, setError] = useState('');
+  const [traceSelection, setTraceSelection] = useState('');
   const [traceIds, setTraceIds] = useState<number[] | null>(null);
   const [trace, setTrace] = useState<ReturnType<typeof buildProvenance> | null>(null);
   const [traceError, setTraceError] = useState('');
@@ -81,9 +82,9 @@ export function BranchReceiptAudit({ branchId, branchName, query }: {branchId: n
     const rows = items.map(item => [
       branchId, applied.get('dateFrom'), applied.get('dateTo'), applied.get('newDay'),
       item.id, item.available, item.canonicalCategory, item.registryCount, item.registryId, item.registryKind,
-      item.ledgerCount, item.ledgerId, item.ledgerKind, item.deductionCandidate?.count, item.deductionCandidate?.reciprocalCandidateId,
+      item.ledgerCount, item.ledgerId, item.ledgerKind, item.deductionCandidate?.count, item.deductionCandidate?.reciprocalCandidateId, item.payrollMirror?.referenceId, item.payrollMirror?.outgoingId, item.payrollProbed,
     ].map(quote).join(','));
-    const csv = '\uFEFFالفرع,من,إلى,يوم العمل,الحركة,متاحة,التصنيف,عدد قيود المصدر,معرف قيد المصدر,إشارة المصدر,عدد قيود الدفتر,معرف قيد الدفتر,نوع قيد الدفتر,عدد مرشحي المعادلة غير المثبتين,رقم مرشح غير مثبت\r\n' + rows.join('\r\n');
+    const csv = '\uFEFFالفرع,من,إلى,يوم العمل,الحركة,متاحة,التصنيف,عدد قيود المصدر,معرف قيد المصدر,إشارة المصدر,عدد قيود الدفتر,معرف قيد الدفتر,نوع قيد الدفتر,عدد مرشحي المعادلة غير المثبتين,رقم مرشح غير مثبت,معرف قيد اليومية,طرف اليومية المقابل,تم فحص اليومية\r\n' + rows.join('\r\n');
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = url; link.download = 'treasury-receipt-provenance.csv';
@@ -113,7 +114,7 @@ export function BranchReceiptAudit({ branchId, branchName, query }: {branchId: n
     <form className="flex flex-wrap items-end gap-3" onSubmit={event => {
       event.preventDefault();
       const next = new URLSearchParams({ dateFrom: from, dateTo: to, expectedBranchId: String(branchId) }).toString();
-      if (next !== params) { setOffset(0); setResult(null); setError(''); setTraceIds(null); setTrace(null); setTraceError(''); setParams(next); }
+      if (next !== params) { setOffset(0); setResult(null); setError(''); setTraceSelection(''); setTraceIds(null); setTrace(null); setTraceError(''); setParams(next); }
     }}>
       <label>من <input type="date" required value={from} onChange={event => setFrom(event.target.value)} /></label>
       <label>إلى <input type="date" required value={to} onChange={event => setTo(event.target.value)} /></label>
@@ -135,7 +136,21 @@ export function BranchReceiptAudit({ branchId, branchName, query }: {branchId: n
           setTrace(null); setTraceError(''); setTraceIds(result.rows.filter(row => row.status === 'review').map(row => row.id));
         }}>تتبّع كل حركات المراجعة ({result.totals.review.count})</button>
       )}
-      {result.totals.review.count > 20 && <p>لتتبّع كل الحركات، اختار فترة أقصر فيها ٢٠ حركة مراجعة أو أقل.</p>}
+      {result.totals.review.count > 20 && <form onSubmit={event => {
+        event.preventDefault();
+        const tokens = traceSelection.trim().split(/[\s,،]+/u);
+        const ids = tokens.map(Number);
+        const inScope = new Set(result.rows.filter(row => row.status === 'review').map(row => row.id));
+        if (tokens.some(token => !/^[1-9]\d{0,9}$/.test(token)) || ids.length > 20
+          || new Set(ids).size !== ids.length || ids.some(id => !inScope.has(id))) {
+          setTraceError('ادخل من ١ إلى ٢٠ رقم حركة مختلفة من حركات المراجعة في النطاق الحالي.'); return;
+        }
+        setTrace(null); setTraceError(''); setTraceIds(ids);
+      }}>
+        <label>أرقام حركات المراجعة (حتى ٢٠، مفصولة بفاصلة)
+          <input className="m-2 rounded border p-2" value={traceSelection} onChange={event => setTraceSelection(event.target.value)} />
+        </label><button type="submit" className="rounded border px-3 py-2">تتبّع الحركات المحددة</button>
+      </form>}
       {traceError && <p role="alert">{traceError}</p>}
       {traceIds && !trace && !traceError && <p role="status">جاري تتبّع المصادر…</p>}
       {trace && <section className="space-y-2 rounded border p-3">
@@ -145,6 +160,8 @@ export function BranchReceiptAudit({ branchId, branchName, query }: {branchId: n
           item.canonicalCategory,
           item.registryId ? 'سجل مصدر #' + item.registryId + ' (' + item.registryKind + ')' : item.registryCount > 1 ? 'سجلات مصدر متعددة' : null,
           item.ledgerId ? 'قيد دفتر مطابق #' + item.ledgerId + ' (' + item.ledgerKind + ')' : item.ledgerCount > 1 ? 'أكثر من قيد مطابق' : null,
+          item.payrollMirror ? 'قيد يومية مزدوج #' + item.payrollMirror.referenceId + ' · طرف الصادر #' + item.payrollMirror.outgoingId
+            : item.payrollProbed === false ? 'فحص قيد اليومية غير متاح' : null,
           item.deductionCandidate ? 'عدد مرشحي المعادلة: ' + item.deductionCandidate.count
             + (item.deductionCandidate.reciprocalCandidateId ? ' · مرشّح غير مثبت #' + item.deductionCandidate.reciprocalCandidateId : '') : null,
         ].filter(Boolean).join(' · ') || 'لا يوجد دليل مصدر معروض' : 'غير متاحة في النطاق الحالي'}</li>)}</ul>

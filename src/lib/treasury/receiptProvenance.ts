@@ -8,7 +8,7 @@ export function parseTraceIds(raw: string | null): number[] | null | false {
   const ids = raw.split(',').map(Number);
   return ids.length === new Set(ids).size && ids.every(x => x <= 2147483647) ? ids : false;
 }
-export function buildProvenance(ids: number[], input: Array<{ id: number }>, candidates: Record<string,unknown>[] = []) {
+export function buildProvenance(ids: number[], input: Array<{ id: number }>, candidates: Record<string,unknown>[] = [], payrollProbed = false) {
   const list = new Map(input.map(row => [row.id, row as Record<string,unknown>]));
   const candidateMap = new Map(candidates.map(row => [Number(row.movementId), row]));
   return ids.map(id => {
@@ -22,6 +22,10 @@ export function buildProvenance(ids: number[], input: Array<{ id: number }>, can
       registryKind: registryCount === 1 && registryKinds.includes(String(row.registryKind)) ? String(row.registryKind) : null,
       ledgerCount, ledgerId: ledgerCount === 1 ? positiveInt(row.exactLedgerId) : null,
       ledgerKind: ledgerCount === 1 && ledgerKinds.includes(String(row.exactLedgerKind)) ? String(row.exactLedgerKind) : null,
+      payrollMirror: payrollProbed && positiveInt(row.PayrollId) && positiveInt(row.PayrollPeerId)
+        ? { kind: 'legacy-payroll-mirror' as const, referenceId: positiveInt(row.PayrollId), outgoingId: positiveInt(row.PayrollPeerId) }
+        : null,
+      payrollProbed,
       deductionCandidate: c ? { count: Number(c.candidateCount) || 0,
         reciprocalCandidateId: positiveInt(c.reciprocalCandidateId), proven: false as const } : null,
     };

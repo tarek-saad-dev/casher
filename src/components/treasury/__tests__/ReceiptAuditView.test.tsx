@@ -45,3 +45,29 @@ it('requests all displayed review rows in one exact trace batch', async () => {
   expect(await screen.findByText(/مرشّح غير مثبت #12/)).toBeTruthy();
   expect(fetcher.mock.calls[1][0]).toContain('traceIds=19');
 });
+
+it('lets a manager trace a scope-bound subset when there are over 20 review rows', async () => {
+  const fetcher = vi.fn(async (url: string) => Response.json(url.includes('traceIds=') ? {
+    branchId: 7, provenance: [{ id: 3, available: true }, { id: 5, available: true }],
+  } : {
+    branchId: 7, snapshotTime: '2026-12-22T00:00:00Z', policy: 'retrospective-v1', count: 21, totalCents: 2100,
+    classifiedProfitEnabled: false, capabilities: { hasLedger: true, hasSettlement: true },
+    totals: { verified: { cents: 0, count: 0 }, unchanged: { cents: 0, count: 0 }, review: { cents: 2100, count: 21 } },
+    rows: Array.from({ length: 21 }, (_, i) => ({ id: i + 1, date: '2026-12-21', categoryId: 3,
+      recordedBucket: 'coded-category', treatment: 'deduction-offset-review', status: 'review', amountCents: 100, evidence: null })),
+  }));
+  vi.stubGlobal('fetch', fetcher);
+  render(<BranchReceiptAudit branchId={7} branchName="Gleem" query="dateFrom=2026-12-01&dateTo=2026-12-21" />);
+  const input = await screen.findByLabelText(/أرقام حركات المراجعة/);
+  fireEvent.change(input, { target: { value: '3, 99' } });
+  fireEvent.click(screen.getByRole('button', { name: 'تتبّع الحركات المحددة' }));
+  expect(await screen.findByRole('alert')).toBeTruthy();
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  fireEvent.change(input, { target: { value: '3، 5' } });
+  fireEvent.click(screen.getByRole('button', { name: 'تتبّع الحركات المحددة' }));
+  await screen.findByRole('heading', { name: 'مراجع المصدر' });
+  const scope = new URL(fetcher.mock.calls[1][0], 'http://localhost').searchParams;
+  expect(scope.get('traceIds')).toBe('3,5');
+  expect(scope.get('dateFrom')).toBe('2026-12-01');
+  expect(scope.get('dateTo')).toBe('2026-12-21');
+});

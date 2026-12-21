@@ -7,7 +7,7 @@ import { appendTreasuryCashMoveFilters } from '@/lib/services/treasuryCashMoveFi
 import { isTreasuryInvoiceEvidenceRole } from '@/lib/treasury/incomeBreakdown';
 import { PROFESSIONAL_CASH_IN_SCHEMA_SQL } from '@/lib/treasury/professionalCashInProofSql';
 import { buildReceiptAudit, RECEIPT_AUDIT_POLICY, type ReceiptAuditInput } from '@/lib/treasury/retrospectiveReceiptAudit';
-import { retrospectiveReceiptAuditSql, RETROSPECTIVE_RECEIPT_LIMIT } from '@/lib/treasury/retrospectiveReceiptAuditSql';
+import { retrospectiveReceiptAuditSql, RETROSPECTIVE_RECEIPT_LIMIT, PAYROLL_MIRROR_SCHEMA_SQL } from '@/lib/treasury/retrospectiveReceiptAuditSql';
 import { tenantIdForBranchContext } from '@/platform/masterData/tenantScope';
 
 import { deductionOffsetReviewSql } from '@/lib/treasury/deductionOffsetReviewSql';
@@ -60,7 +60,9 @@ export async function GET(request: NextRequest) {
       if (!scoped.recordset.length) return json({ error: 'طريقة الدفع غير متاحة في نطاق الفرع.' }, 400);
     }
     const schema = await pool.request().query(PROFESSIONAL_CASH_IN_SCHEMA_SQL);
-    const capabilities = { hasLedger: Number(schema.recordset[0]?.hasLedger) === 1,
+    const payrollSchema = trace ? await pool.request().query(PAYROLL_MIRROR_SCHEMA_SQL) : null;
+    const capabilities = { hasPayrollMirror: Number(payrollSchema?.recordset[0]?.hasPayrollMirror) === 1,
+      hasLedger: Number(schema.recordset[0]?.hasLedger) === 1,
       hasSettlement: Number(schema.recordset[0]?.hasSettlement) === 1 };
     const where = ['cm.BranchID = @branchId'];
     const filters: Record<string, string | number> = {};
@@ -80,7 +82,7 @@ export async function GET(request: NextRequest) {
     if (!audit) return json({ error: 'تفاصيل الوارد لم تتطابق. أعد تحميل التقرير.' }, 409);
     return json({
       branchId: branch.branchId, scope: { dateFrom, dateTo, newDay, shiftMoveId, cashierFilterApplied: userId !== null, method },
-      ...audit, ...(trace ? { provenance: buildProvenance(trace, result.recordset, offsets ? (result.recordsets as unknown as Array<Record<string, unknown>[]>)[1] : []) } : {}), snapshotTime: audit.snapshotTime ?? new Date().toISOString(),
+      ...audit, ...(trace ? { provenance: buildProvenance(trace, result.recordset, offsets ? (result.recordsets as unknown as Array<Record<string, unknown>[]>)[1] : [], capabilities.hasPayrollMirror) } : {}), snapshotTime: audit.snapshotTime ?? new Date().toISOString(),
       policy: RECEIPT_AUDIT_POLICY, capabilities,
       classifiedProfitEnabled: isFinancialReportClassificationEnabled(),
     });
