@@ -290,7 +290,7 @@ export default function ServiceCatalog({ services, selectedBarber, onAddItem, lo
               className={cn(
                 'group relative overflow-hidden rounded-xl border border-border bg-surface transition-all duration-300',
                 !isDisabled && 'hover:border-primary/40 hover:shadow-md',
-                isDisabled && 'cursor-not-allowed opacity-60'
+                isDisabled && 'cursor-not-allowed'
               )}
             >
               {/* Hot Badge */}
@@ -304,7 +304,7 @@ export default function ServiceCatalog({ services, selectedBarber, onAddItem, lo
 
               {/* Service Image: themed placeholder behind the photo so a
                   slow/broken image never shows a blank charcoal band. */}
-              <div className="relative flex h-16 items-center justify-center overflow-hidden bg-gradient-to-br from-primary/15 via-surface-muted to-surface sm:h-[4.5rem]">
+              <div className="relative flex h-14 items-center justify-center overflow-hidden bg-primary-soft sm:h-[4.5rem]">
                 <LayoutGrid className="h-6 w-6 text-primary/40" aria-hidden />
                 <img loading="lazy" decoding="async"
                   src={imageUrl}
@@ -315,9 +315,9 @@ export default function ServiceCatalog({ services, selectedBarber, onAddItem, lo
                     if (!img.src.endsWith(fallback)) img.src = fallback;
                     else img.style.display = 'none';
                   }}
-                  className="absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                  className="absolute inset-0 h-full w-full object-cover object-[50%_35%] transition-transform duration-300 group-hover:scale-105"
                 />
-                <div className="absolute inset-0 bg-gradient-to-t from-[var(--surface)] via-transparent to-transparent" />
+                
               </div>
 
               {/* Service Info */}
@@ -353,7 +353,7 @@ export default function ServiceCatalog({ services, selectedBarber, onAddItem, lo
                   className={cn(
                     'flex min-h-10 w-full items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition-all',
                     isDisabled
-                      ? 'cursor-not-allowed bg-surface-muted text-muted-foreground/50'
+                      ? 'cursor-not-allowed border border-border bg-muted text-muted-foreground'
                       : 'border border-primary/30 bg-primary/10 text-primary hover:bg-primary hover:text-primary-foreground active:scale-95'
                   )}
                 >

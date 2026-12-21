@@ -19,7 +19,7 @@ export default function PageHeader({
   gradient = 'from-warning/20 to-warning/10',
 }: PageHeaderProps) {
   return (
-    <div className="border-b border-border force-dark bg-background/80 backdrop-blur sticky top-0 z-10">
+    <div className="border-b border-border bg-background/80 backdrop-blur sticky top-0 z-10">
       <div className="px-3 sm:px-6 py-4 sm:py-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-4">
