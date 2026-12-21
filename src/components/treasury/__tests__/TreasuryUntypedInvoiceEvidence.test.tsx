@@ -9,7 +9,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 it('opens only on demand for the exact branch, business day, shift and cashier, and shows invoice evidence', async () => {
   const fetcher = vi.fn(async () => Response.json({
     branchId: 4, amount: 10.01, lines: [{
-      invoiceId: 901, invoiceType: 'مبيعات', lineId: 501, productId: 101, amount: 10.01,
+      invoiceId: 901, invoiceType: 'مبيعات', lineId: 501, productId: 101, productName: 'صنف تجريبي', amount: 10.01,
       recordedLineType: 'legacy', catalogType: null, categoryType: null,
     }],
   }));
@@ -19,6 +19,7 @@ it('opens only on demand for the exact branch, business day, shift and cashier, 
   fireEvent.click(screen.getByRole('button', { name: 'عرض فواتير البنود غير المصنفة' }));
   expect(await screen.findByText(/#901/)).toBeTruthy();
   expect(screen.getByText(/legacy/)).toBeTruthy();
+  expect(screen.getByText(/صنف تجريبي/)).toBeTruthy();
   expect(fetcher).toHaveBeenCalledWith(
     '/api/treasury/daily-summary?newDay=2026-12-21&shiftMoveId=7&userId=2&includeUntypedInvoiceEvidence=1&expectedBranchId=4',
     expect.objectContaining({ cache: 'no-store' }),

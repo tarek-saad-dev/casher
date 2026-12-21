@@ -63,7 +63,7 @@ export function dailyTreasuryIncomeSql(whereClause: string, includeInvoiceEviden
              EmployeeTxnKind, OperationalSettlement;
 
     SELECT h.invType AS InvoiceType, h.invID AS InvoiceId, d.ID AS DetailId,
-      d.ProID AS ProductId, NULL AS ProductName,
+      d.ProID AS ProductId, ${includeInvoiceEvidence ? 'p.ProName' : 'NULL'} AS ProductName,
       ${dailySaleProductTypeSql()} AS ProductType,
       ${includeInvoiceEvidence ? 'd.ProType AS RecordedLineType, p.ProType AS CatalogType, cat.CatType AS CategoryType,' : ''}
       d.EmpID AS EmployeeId, NULL AS EmployeeName,

@@ -11,7 +11,7 @@ type Scope = { day?: string; shift?: ShiftSample; businessDay?: string };
 
 const context = vi.hoisted(() => ({
   pool: null as import('mssql').ConnectionPool | null,
-  branch: null as { branchId: number; tenantId: string } | null,
+  branch: null as { branchId: number; tenantId: string; canViewReports: boolean } | null,
 }));
 
 vi.mock('server-only', () => ({}));
@@ -21,6 +21,10 @@ vi.mock('@/lib/db', async () => ({
     if (!context.pool) throw new Error('Staging pool not initialized');
     return context.pool;
   },
+}));
+vi.mock('@/lib/api-auth', () => ({
+  requirePageAccess: async (p: string) => ({ ok: p === '/treasury/daily', roles: ['admin'], isSuperAdmin: false }),
+  isAuthResult: (value: { ok?: boolean }) => value.ok === true,
 }));
 vi.mock('@/lib/branch', () => ({
   requireActiveBranchContext: async () => context.branch,
@@ -112,7 +116,7 @@ describe.runIf(process.env.DAILY_TREASURY_INCOME_STAGING === '1')('daily treasur
 
     let dates = 0, shifts = 0, businessDays = 0;
     for (const sample of samples.recordset) {
-      context.branch = { branchId: sample.branchId, tenantId: String(sample.tenantId) };
+      context.branch = { branchId: sample.branchId, tenantId: String(sample.tenantId), canViewReports: true };
       const options = await pool.request().input('branch', sql.Int, sample.branchId).input('date', sql.Date, sample.day).query(`
         SELECT TOP (1) sm.ID AS shiftId, sm.UserID AS userId
         FROM dbo.TblCashMove cm
@@ -172,6 +176,21 @@ describe.runIf(process.env.DAILY_TREASURY_INCOME_STAGING === '1')('daily treasur
         expect(summary.transactionCount === Number(expected.rows), 'existing transaction count').toBe(true);
         expect(Array.isArray(incomeSources) && incomeSources.length > 0, 'real staged sources').toBe(true);
         expect(incomeSources.reduce((sum: number, row: { amount: number }) => sum + cents(row.amount), 0) === cents(expected.incoming), 'reconciled sources').toBe(true);
+        const summaryUntyped = (incomeSources as Array<{ key: string; amount: number }>)
+          .find(row => row.key === 'assigned-untyped')?.amount ?? 0;
+        params.set('includeUntypedInvoiceEvidence', '1');
+        params.set('expectedBranchId', String(sample.branchId));
+        const evidenceResponse = await GET(new NextRequest('http://localhost/api/treasury/daily-summary?' + params));
+        expect(evidenceResponse.status, 'authorized evidence on the same staging scope').toBe(200);
+        const detail = await evidenceResponse.json();
+        // Do not emit invoice IDs, item names, amounts or raw staging records in CI output.
+        expect(
+          detail.branchId === sample.branchId
+          && cents(detail.amount) === cents(summaryUntyped)
+          && Array.isArray(detail.lines)
+          && detail.lines.reduce((sum: number, row: { amount: number }) => sum + cents(row.amount), 0) === cents(summaryUntyped),
+          'evidence matches exact assigned-untyped source and line cents',
+        ).toBe(true);
         if (scope.shift) shifts++;
         else if (scope.businessDay) businessDays++;
         else dates++;

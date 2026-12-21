@@ -17,9 +17,9 @@ it('reports selected untyped lines only, allocated once across split receipts an
     line(9, 14, null, null), line(9, 15, null, 2)];
   expect(buildUntypedTreasuryInvoiceBreakdown(rows, lines, 38.01, 2)).toEqual({
     branchId: 2, amount: 14.01, lines: [
-      { invoiceId: 8, invoiceType: 'مبيعات', lineId: 11, productId: 11, amount: 10.01,
+      { invoiceId: 8, invoiceType: 'مبيعات', lineId: 11, productId: 11, productName: null, amount: 10.01,
         recordedLineType: 'legacy', catalogType: 'pro', categoryType: null },
-      { invoiceId: 9, invoiceType: 'مبيعات', lineId: 15, productId: 15, amount: 4,
+      { invoiceId: 9, invoiceType: 'مبيعات', lineId: 15, productId: 15, productName: null, amount: 4,
         recordedLineType: null, catalogType: 'pro', categoryType: null },
     ],
   });

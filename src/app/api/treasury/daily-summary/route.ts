@@ -12,6 +12,31 @@ import { tenantIdForBranchContext } from '@/platform/masterData/tenantScope';
 import { dailyTreasuryIncomeSql } from '@/lib/treasury/dailyIncomeSql';
 import { buildDailyTreasuryIncomeSources, buildUntypedTreasuryInvoiceBreakdown, isTreasuryInvoiceEvidenceRole, type TreasuryIncomeGroup, type TreasurySaleLine } from '@/lib/treasury/incomeBreakdown';
 
+const DAY_MS = 86_400_000;
+const MAX_EVIDENCE_DAYS = 62;
+
+function evidenceDate(value: string | null): number | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const time = Date.parse(value + 'T00:00:00Z');
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value ? time : null;
+}
+
+function validEvidenceScope(params: URLSearchParams): boolean {
+  const day = params.get('newDay');
+  const start = params.get('dateFrom');
+  const end = params.get('dateTo');
+  const shift = params.get('shiftMoveId');
+  const cashier = params.get('userId');
+  if (day !== null && evidenceDate(day) === null) return false;
+  if (start !== null || end !== null) {
+    const from = evidenceDate(start);
+    const to = evidenceDate(end);
+    if (from === null || to === null || to < from || (to - from) / DAY_MS >= MAX_EVIDENCE_DAYS) return false;
+  }
+  return (day !== null || shift !== null || start !== null)
+    && [shift, cashier].every(value => value === null || (/^[1-9]\d{0,9}$/.test(value) && Number(value) <= 2147483647));
+}
+
 /**
  * GET /api/treasury/daily-summary
  * Get daily treasury summary with payment method breakdown
@@ -49,8 +74,8 @@ export async function GET(request: NextRequest) {
       if (Number(searchParams.get('expectedBranchId')) !== branch.branchId) {
         return NextResponse.json({ error: 'الفرع اتغير. حدّث التقرير الأول.' }, { status: 409, headers: privateHeaders });
       }
-      if (!newDay && !(shiftMoveId != null && Number.isFinite(shiftMoveId) && shiftMoveId > 0) && !(dateFrom && dateTo)) {
-        return NextResponse.json({ error: 'اختار يوم عمل أو وردية أو فترة محددة' }, { status: 400, headers: privateHeaders });
+      if (!validEvidenceScope(searchParams)) {
+        return NextResponse.json({ error: 'اختار يوم عمل أو وردية صالحة، أو فترة لا تزيد عن ٦٢ يوم.' }, { status: 400, headers: privateHeaders });
       }
     }
 

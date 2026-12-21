@@ -44,6 +44,7 @@ export interface UntypedTreasuryInvoiceLine {
   invoiceType: string;
   lineId: number;
   productId: number | null;
+  productName: string | null;
   amount: number;
   recordedLineType: string | null;
   catalogType: string | null;
@@ -216,6 +217,7 @@ export function buildUntypedTreasuryInvoiceBreakdown(
       invoiceType: line.InvoiceType,
       lineId: line.DetailId,
       productId: line.ProductId,
+      productName: cleanName(line.ProductName) || null,
       amount: amount / 100,
       recordedLineType: cleanName(line.RecordedLineType ?? null) || null,
       catalogType: cleanName(line.CatalogType ?? null) || null,

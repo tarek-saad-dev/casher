@@ -41,7 +41,7 @@ vi.mock('@/lib/db', () => ({
             if (fixture.failDetail) throw Error('optional analytical read failed');
             return {
               recordsets: [[{ Inflow: 30, InvoiceType: 'مبيعات', InvoiceId: 12 }],
-                [{ InvoiceType: 'مبيعات', InvoiceId: 12, DetailId: 1, ProductId: 8, EmployeeId: 2, ProductType: fixture.unknownLine ? 'legacy' : 'pro', RecordedLineType: 'legacy', CatalogType: 'pro', CategoryType: null, LineNet: 30 }]],
+                [{ InvoiceType: 'مبيعات', InvoiceId: 12, DetailId: 1, ProductId: 8, ProductName: 'صنف', EmployeeId: 2, ProductType: fixture.unknownLine ? 'legacy' : 'pro', RecordedLineType: 'legacy', CatalogType: 'pro', CategoryType: null, LineNet: 30 }]],
             };
           }
           if (query.includes('AS Net')) return { recordset: [{
@@ -137,14 +137,29 @@ describe('daily treasury source read', () => {
     expect(response.status).toBe(200);
     expect(response.headers.get('cache-control')).toBe('private, no-store');
     expect(await response.json()).toEqual({ branchId: 4, amount: 30, lines: [{
-      invoiceId: 12, invoiceType: 'مبيعات', lineId: 1, productId: 8, amount: 30,
+      invoiceId: 12, invoiceType: 'مبيعات', lineId: 1, productId: 8, productName: 'صنف', amount: 30,
       recordedLineType: 'legacy', catalogType: 'pro', categoryType: null,
     }] });
     expect(fixture.requirePage).toHaveBeenCalledWith('/treasury/daily');
     const detail = fixture.requests.find(r => r.query.includes('WITH Incoming'))!;
     expect(detail.bindings).toMatchObject({ branchId: 4, newDay: '2026-12-21', shiftMoveId: 7, userId: 9 });
     expect(detail.query).toContain('d.ProType AS RecordedLineType');
+    expect(detail.query).toContain('p.ProName AS ProductName');
+    expect(detail.query).toContain('p.TenantId = @tenantId');
     expect(detail.query).not.toContain('ClientID');
+  });
+
+  it('strictly bounds evidence without changing existing daily summary range behavior', async () => {
+    const flag = 'includeUntypedInvoiceEvidence=1&expectedBranchId=4&';
+    for (const query of [
+      'newDay=2026-02-30', 'dateFrom=2020-01-01&dateTo=2026-12-31',
+      'dateFrom=2026-12-31&dateTo=2026-12-01', 'dateFrom=2026-12-01',
+      'newDay=2026-12-21&shiftMoveId=7abc', 'newDay=2026-12-21&userId=0',
+      'dateFrom=2026-12-01&dateTo=2027-02-01',
+    ]) expect((await GET(request(flag + query))).status).toBe(400);
+    expect(fixture.requests).toEqual([]);
+    expect((await GET(request(flag + 'dateFrom=2026-12-01&dateTo=2027-01-31'))).status).toBe(200);
+    expect((await GET(request('dateFrom=2020-01-01&dateTo=2026-12-31'))).status).toBe(200);
   });
 
 });

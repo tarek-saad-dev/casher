@@ -70,7 +70,7 @@ export default function TreasuryUntypedInvoiceEvidence({ query, branchId, amount
               <tbody>{data.lines.map(line => (
                 <tr key={JSON.stringify([line.invoiceType, line.invoiceId, line.lineId])} className="border-t">
                   <td className="p-2">#{line.invoiceId} · {line.invoiceType}</td>
-                  <td className="p-2">#{line.lineId} / {line.productId == null ? '—' : `#${line.productId}`}</td>
+                  <td className="p-2">#{line.lineId} / {line.productId == null ? '—' : `#${line.productId}`}{line.productName ? ` · ${line.productName}` : ''}</td>
                   <td className="p-2"><bdi>{line.recordedLineType ?? '—'} / {line.catalogType ?? '—'} / {line.categoryType ?? '—'}</bdi></td>
                   <td className="p-2 tabular-nums"><bdi>{money.format(line.amount)}</bdi></td>
                 </tr>
