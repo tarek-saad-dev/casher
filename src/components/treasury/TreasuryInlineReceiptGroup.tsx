@@ -64,7 +64,7 @@ export default function TreasuryInlineReceiptGroup({ group, scope, branchId, all
         <p>الأرقام دي جزء من مجموع البند، مش مبالغ إضافية.</p>
         {group === 'cash' && page.hasReviewSettlements === true && reviewGroupId && (
           <a className="inline-block py-2 font-semibold underline" href={'#' + reviewGroupId}>
-            تسويات قيد المراجعة، خارج الإجمالي ده
+            تفاصيل التسويات المرتبطة بالمراجعة
           </a>
         )}
         {page.rows.length === 0 ? <p className="py-2">مفيش حركات مؤكدة معروضة في النطاق ده.</p> :

@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 
 const f = vi.hoisted(() => ({ cashier: false, hr: true, grants: true, proofRows: 1, caps: true, treatment: 'employee-tips', fullSettlement: true, sourceGrant: true, originOnly: false, bookedLedger: false,
   reads: [] as { sql: string; bindings: Record<string, unknown> }[],
-  tenantId: '00000000-0000-4000-8000-000000000001' }));
+  tenantId: 'abc00000-0000-4000-8000-000000000001', employeeTenantMismatch: false }));
 vi.mock('@/lib/api-auth', () => ({
   isAuthResult: (x: { ok?: boolean }) => x.ok === true,
   requirePageAccess: async (path: string) => path === '/admin/hr' && !f.hr ? new NextResponse(null, { status: 403 })
@@ -23,14 +23,14 @@ vi.mock('@/lib/db', () => ({ sql: { UniqueIdentifier: 'uuid', Int: 'int', BigInt
           : sql.includes('AS hasLedger') ? [{ hasLedger: 1, hasSettlement: 1 }]
           : sql.includes('AS scopeCount') ? [{ id: 123, receiptDate: '2026-12-21', amount: 75.5,
             scopeCount: 1, scopeTotal: 75.5, proofKind: f.treatment, recordedInvoiceType: 'ايرادات',
-            ledgerId: 9, settlementId: 55, scopedCategory: true,
+            ledgerId: 9, settlementId: '55', scopedCategory: true,
             ...(f.originOnly ? { proofKind: null, possibleOperationalSettlement: true, SettlementHeaderId: 55 } : {}) }]
           : sql.includes('outgoing.ID AS sourceLedgerId') ? f.bookedLedger ? [{ employeeId: 8, settlementId: 55, sourceBranchId: 2, sourceLedgerId: 60, destLedgerId: 61 }] : []
-          : sql.includes('AS destLedgerId') ? f.fullSettlement ? [{ employeeId: 8, settlementId: 55, sourceBranchId: 2,
+          : sql.includes('AS destLedgerId') ? f.fullSettlement ? [{ employeeId: 8, settlementId: '55', sourceBranchId: 2,
             sourceCashId: 40, sourceLedgerId: 60, destLedgerId: 61 }] : []
           : sql.includes('AS sourceBranchId') ? [{ sourceBranchId: 2 }]
           : sql.includes('AS ledgerId') ? Array.from({ length: f.proofRows }, (_, i) => ({ employeeId: 8, ledgerId: 9 + i }))
-          : [{ employeeId: 8, tenantId: f.tenantId, displayName: 'مستفيد تجريبي' }];
+          : [{ employeeId: 8, tenantId: f.employeeTenantMismatch ? 'abd00000-0000-4000-8000-000000000001' : f.tenantId.toUpperCase(), displayName: 'مستفيد تجريبي' }];
         return { recordset };
       } };
     return cmd;
@@ -39,7 +39,7 @@ import { GET } from './route';
 import { GET as readInlineGroup } from '../receipt-audit/route';
 const request = (branch = '4', more = '') => new NextRequest('http://local/api/treasury/receipt-party?expectedBranchId=' + branch
   + '&receiptId=123&paymentMethodKey=7&dateFrom=2026-12-01&dateTo=2026-12-21' + more);
-beforeEach(() => { f.cashier = false; f.hr = true; f.grants = true; f.proofRows = 1; f.caps = true; f.treatment = 'employee-tips'; f.fullSettlement = true; f.sourceGrant = true; f.originOnly = false; f.bookedLedger = false; f.reads.length = 0; });
+beforeEach(() => { f.cashier = false; f.hr = true; f.grants = true; f.proofRows = 1; f.caps = true; f.treatment = 'employee-tips'; f.fullSettlement = true; f.sourceGrant = true; f.originOnly = false; f.bookedLedger = false; f.employeeTenantMismatch = false; f.reads.length = 0; });
 
 it('discloses only exact authorized beneficiary, not identity IDs or cacheable data', async () => {
   const r = await GET(request());
@@ -139,4 +139,11 @@ it('serves a bounded name-free review group and confirms it for the cash navigat
   f.cashier = true;
   expect((await readInlineGroup(new NextRequest(query + 'review'))).status).toBe(403);
   expect(f.reads).toHaveLength(0);
+});
+
+
+it('never projects a name from a different valid database UUID', async () => {
+  f.employeeTenantMismatch = true;
+  const res = await GET(request());
+  expect(await res.json()).toEqual({ kind: 'unproved' });
 });
