@@ -10,6 +10,7 @@
  * bridge refuses those unless the token names them in `approvedWrites`, so enabling one is a config
  * change a person makes, not a side effect of shipping a tool.
  */
+import { randomUUID } from 'crypto';
 import { computeInvoiceItemsTotals } from '@/lib/sales/service-line-totals';
 import type { AgentToolDefinition } from '../types';
 import { resolveClientForBooking } from '../service/clientResolver';
@@ -224,6 +225,9 @@ export const CASHIER_WRITE_TOOL_CATALOG: readonly AgentToolDefinition[] = [
         payCash: Number(values.payCash ?? 0),
         payVisa: Number(values.payVisa ?? 0),
         notes: values.notes ?? '',
+        // With POS sale idempotency on, /api/sales refuses a sale without a request id, and with it
+        // off it refuses one that carries an id. Each agent call is a new sale, so it gets a new id.
+        ...(process.env.POS_SALE_IDEMPOTENCY_ENABLED === 'true' ? { requestId: randomUUID() } : {}),
       };
     },
     checks: [{ kind: 'branch_operation' }],
