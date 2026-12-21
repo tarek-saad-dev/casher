@@ -17,16 +17,17 @@ describe.runIf(process.env.RETROSPECTIVE_RECEIPT_AUDIT_STAGING === '1')('receipt
       setCashMoveReversalColumnsCacheForTests(true);
       const commandSql = retrospectiveReceiptAuditSql(
         'cm.BranchID = @branchId AND cm.invDate >= @dateFrom AND cm.invDate <= @dateTo AND (sm.ID IS NULL OR sm.BranchID = @branchId) AND cm.IsReversed = 0',
-        { hasLedger: true, hasSettlement: false, hasPayrollMirror: true }, true,
+        { hasLedger: true, hasSettlement: false, hasPayrollMirror: true }, 8,
       ).replace(/dbo\.(TreasuryMovementRegistry|TblCashMove|TblShiftMove|TblNewDay|TblPaymentMethods|TblExpINCat|TblExpCatEmpMap|TblEmpLedgerEntry|TblEmpDailyPayroll|TblEmp|TblSettingValues|Location)\b/g, 'Fixture$1');
       // Query-scoped CTEs only; the production expression and joins are unchanged apart from substituting table names.
       const tx = new sql.Transaction(pool);
       await tx.begin();
       try {
-        const result = await new sql.Request(tx).input('branchId', sql.Int, 1)
+        const request = new sql.Request(tx).input('branchId', sql.Int, 1)
           .input('tenantId', sql.UniqueIdentifier, '00000000-0000-0000-0000-000000000001')
-          .input('traceIds', sql.NVarChar(240), '2,3,4,5,6,7,9,10').input('dateFrom', sql.Date, '2026-12-01').input('dateTo', sql.Date, '2026-12-21')
-          .query<ReceiptAuditInput>(`
+          .input('dateFrom', sql.Date, '2026-12-01').input('dateTo', sql.Date, '2026-12-21');
+        [2,3,4,5,6,7,9,10].forEach((id, index) => request.input('traceId' + index, sql.Int, id));
+        const result = await request.query<ReceiptAuditInput>(`
             WITH FixtureTblCashMove AS (
               SELECT ID, BranchID, ExpINID, PaymentMethodID, invType, inOut, EmpID, IsReversed,
                 CONVERT(decimal(10,2), amount) AS GrandTolal, CONVERT(date, '20261221',112) AS invDate,

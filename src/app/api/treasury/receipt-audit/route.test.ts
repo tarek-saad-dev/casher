@@ -96,6 +96,7 @@ it('retries same scoped receipt read once without the optional payroll proof, th
   const attempts = cx.calls.filter(call => call.text.includes('scopeCount'));
   expect(attempts).toHaveLength(2);
   expect(attempts[0].input).toEqual(attempts[1].input);
+  expect(attempts[0].input).toMatchObject({ traceId0: 21, branchId: 7 });
   expect(attempts[0].text).toContain('payrollProof');
   expect(attempts[1].text).not.toContain('payrollProof');
   cx.calls = []; cx.baseFailure = true;

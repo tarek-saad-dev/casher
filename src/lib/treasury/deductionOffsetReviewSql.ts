@@ -1,9 +1,10 @@
+import { receiptTraceSqlParams } from './receiptTraceSqlParams';
 import { liveCashMovePredicate } from './liveCashMoveSql';
 
 /** Review evidence only: matching dimensions never turn an old offset into a proven relationship. */
-export function deductionOffsetReviewSql(scope: string, exactCandidates = false): string {
+export function deductionOffsetReviewSql(scope: string, exactCandidates = 0): string {
   return `
-    WITH ${exactCandidates ? 'ExactTraceIds AS (SELECT TRY_CONVERT(int, value) AS id FROM STRING_SPLIT(@traceIds, N\',\')), ' : ''}LegacyDeductionReceipts AS (
+    WITH LegacyDeductionReceipts AS (
       SELECT cm.ID, cm.BranchID, cm.invDate, cm.invTime, cm.BusinessDayID, cm.ShiftMoveID, cm.PaymentMethodID, cm.GrandTolal
       FROM dbo.TblCashMove cm
       LEFT JOIN dbo.TblShiftMove sm ON sm.ID = cm.ShiftMoveID
@@ -43,7 +44,7 @@ export function deductionOffsetReviewSql(scope: string, exactCandidates = false)
       FROM LegacyDeductionReceipts incoming
       LEFT JOIN Counts counts ON counts.incomingId = incoming.ID
       LEFT JOIN ReciprocalCandidates excl ON excl.incomingId = incoming.ID
-      WHERE incoming.ID IN (SELECT id FROM ExactTraceIds);` : `SELECT COUNT(*) AS reviewCount, COALESCE(SUM(incoming.GrandTolal), 0) AS reviewAmount,
+      WHERE incoming.ID IN (${receiptTraceSqlParams(exactCandidates)});` : `SELECT COUNT(*) AS reviewCount, COALESCE(SUM(incoming.GrandTolal), 0) AS reviewAmount,
       COUNT(excl.incomingId) AS uniqueCandidateCount,
       COUNT(counts.incomingId) - COUNT(excl.incomingId) AS ambiguousCount,
       COUNT(*) - COUNT(counts.incomingId) AS withoutCandidateCount

@@ -82,7 +82,9 @@ export async function GET(request: NextRequest) {
     if (trace) {
       try {
         const probe = pool.request();
-        const payrollSchema = await beforePayrollDeadline(() => probe.query(PAYROLL_MIRROR_SCHEMA_SQL), () => probe.cancel(), deadline);
+        const payrollSchema = await beforePayrollDeadline<sql.IResult<{ hasPayrollMirror: number }>>(
+          () => probe.query<{ hasPayrollMirror: number }>(PAYROLL_MIRROR_SCHEMA_SQL), () => probe.cancel(), deadline,
+        );
         capabilities.hasPayrollMirror = Number(payrollSchema.recordset[0]?.hasPayrollMirror) === 1;
       } catch { /* leave optional legacy evidence unavailable */ }
     }
@@ -92,15 +94,15 @@ export async function GET(request: NextRequest) {
     if (method === 'unassigned') where.push('cm.PaymentMethodID IS NULL');
     else if (typeof method === 'number') { filters.methodId = method; where.push('cm.PaymentMethodID = @methodId'); }
     const scoped = where.join(' AND ');
-    const offsets = trace && capabilities.hasLedger ? deductionOffsetReviewSql(scoped, true) : '';
+    const offsets = trace && capabilities.hasLedger ? deductionOffsetReviewSql(scoped, trace.length) : '';
     const run = (optional: boolean) => {
       const command = pool.request().input('tenantId', sql.UniqueIdentifier, tenantId).input('branchId', sql.Int, branch.branchId);
       for (const [name, value] of Object.entries(filters)) {
         command.input(name, name === 'shiftMoveId' || name === 'userId' || name === 'methodId' ? sql.Int : sql.Date, value);
       }
-      if (trace) command.input('traceIds', sql.NVarChar(240), trace.join(','));
+      trace?.forEach((value, index) => command.input('traceId' + index, sql.Int, value));
       const read = () => command.query<ReceiptAuditInput>(
-        retrospectiveReceiptAuditSql(scoped, { ...capabilities, hasPayrollMirror: optional }, Boolean(trace)) + (offsets ? ';\n' + offsets : ''),
+        retrospectiveReceiptAuditSql(scoped, { ...capabilities, hasPayrollMirror: optional }, trace?.length ?? 0) + (offsets ? ';\n' + offsets : ''),
       );
       return optional ? beforePayrollDeadline(read, () => command.cancel(), deadline) : read();
     };

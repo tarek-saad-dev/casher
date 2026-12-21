@@ -1,3 +1,4 @@
+import { receiptTraceSqlParams } from './receiptTraceSqlParams';
 import { liveCashMovePredicate } from './liveCashMoveSql';
 import { verifiedEmployeeTipSql } from '@/lib/accounting/verifiedEmployeeTipsSql';
 import { operationalSettlementSql } from './dailyIncomeSql';
@@ -15,7 +16,7 @@ export const PAYROLL_MIRROR_SCHEMA_SQL = `SELECT CASE WHEN
   THEN 1 ELSE 0 END AS hasPayrollMirror;`;
 
 /** Typed evidence only. Names/notes can participate in existing proofs, but never leave SQL as payload. */
-export function retrospectiveReceiptAuditSql(scope: string, options: ReceiptAuditCapabilities, trace = false) {
+export function retrospectiveReceiptAuditSql(scope: string, options: ReceiptAuditCapabilities, trace = 0) {
   const tip = options.hasLedger ? verifiedEmployeeTipSql('cm', 'cat') : '1 = 0';
   const proof = professionalCashInProofSql({ ...options, verifiedTipSql: tip });
   return `
@@ -99,7 +100,7 @@ export function retrospectiveReceiptAuditSql(scope: string, options: ReceiptAudi
         AND 1 = (SELECT COUNT(*) FROM dbo.TblEmpDailyPayroll pOut WHERE pOut.CashMoveID = outCash.ID)
     ) payrollProof` : ''}
     WHERE ${scope} AND cm.inOut = N'in'
-      ${trace ? "AND cm.ID IN (SELECT TRY_CONVERT(int,value) FROM STRING_SPLIT(@traceIds, N','))" : ''}
+      ${trace ? `AND cm.ID IN (${receiptTraceSqlParams(trace)})` : ''}
     ORDER BY cm.invDate DESC, cm.ID DESC;
   `;
 }
