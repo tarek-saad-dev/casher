@@ -29,7 +29,7 @@ export async function requireOwnOpenShift(input: {
       message: 'No open shift for this identity on this branch; a write needs one',
     };
   }
-  if (Number(shift.ID) !== input.shiftMoveId) {
+  if (Number(shift.id) !== input.shiftMoveId) {
     return {
       ok: false,
       code: 'SHIFT_NOT_OWNED',
