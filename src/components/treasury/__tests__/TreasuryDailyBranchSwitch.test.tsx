@@ -11,7 +11,9 @@ vi.mock('@/hooks/useSession', () => ({ useSession: () => ({
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams() }));
 vi.mock('@/components/shared/PageHeader', () => ({ default: ({ children }: { children: React.ReactNode }) => <header>{children}</header> }));
 vi.mock('@/components/treasury/TreasuryKpiCards', () => ({ default: ({ summary }: { summary: { totalInflow: number } }) => <p>Inflow {summary.totalInflow}</p> }));
-vi.mock('@/components/treasury/TreasuryFiltersBar', () => ({ default: () => null }));
+vi.mock('@/components/treasury/TreasuryFiltersBar', () => ({ default: ({ onFilterChange }: { onFilterChange: (filters: object) => void }) => (
+  <button onClick={() => onFilterChange({ newDay: null, dateFrom: '2026-12-01', dateTo: '2026-12-21', shiftMoveId: null, userId: null })}>change scope</button>
+) }));
 vi.mock('@/components/treasury/TreasuryHoldBreakdown', () => ({ default: () => null }));
 vi.mock('@/components/treasury/PaymentMethodBreakdownTable', () => ({ default: () => null }));
 vi.mock('@/components/treasury/TreasuryMovementsTable', () => ({ default: () => null }));
@@ -45,7 +47,7 @@ it('immediately clears a previously loaded treasury and close panel after a soft
   let oldMovementsSignal: AbortSignal | null = null;
   vi.stubGlobal('fetch', vi.fn((url: string, options?: RequestInit) => {
     const old = session.branch === 1;
-    if (url === '/api/treasury/current') return Promise.resolve(response({ currentDay: { newDay: '2026-12-21' } }));
+    if (url.startsWith('/api/treasury/current?')) return Promise.resolve(response({ currentDay: { newDay: '2026-12-21' } }));
     if (url.includes('/movements') && old) {
       oldMovementsSignal = options?.signal ?? null;
       return new Promise(resolve => { finishOldMovements = resolve; });
@@ -82,7 +84,7 @@ it('requests a compact period summary only when a permitted viewer expands the a
   session.branch = 4;
   session.manager = true;
   const fetchMock = vi.fn((url: string) => {
-    if (url === '/api/treasury/current') return Promise.resolve(response({ currentDay: { newDay: '2026-12-21' } }));
+    if (url.startsWith('/api/treasury/current?')) return Promise.resolve(response({ currentDay: { newDay: '2026-12-21' } }));
     if (url.includes('/movements')) return Promise.resolve(response({ movements: [], pagination: {} }));
     if (url.includes('/invoice-reconciliation')) return Promise.resolve(response({
       branchId: 4,
@@ -125,7 +127,7 @@ it('restores audited manager routes and exact closing breakdown without replacin
   session.branch = 4;
   session.manager = true;
   const fetchMock = vi.fn((url: string) => {
-    if (url === '/api/treasury/current') return Promise.resolve(response({ currentDay: { newDay: '2026-12-21' } }));
+    if (url.startsWith('/api/treasury/current?')) return Promise.resolve(response({ currentDay: { newDay: '2026-12-21' } }));
     if (url.includes('/movements')) return Promise.resolve(response({ movements: [], pagination: {} }));
     return Promise.resolve(response(data(120)));
   });
@@ -145,7 +147,7 @@ it('restores audited manager routes and exact closing breakdown without replacin
 it('restores ordinary cash-in groups for cashier without issuing any privileged drilldown scope', async () => {
   session.branch = 4;
   const fetchMock = vi.fn((url: string) => {
-    if (url === '/api/treasury/current') return Promise.resolve(response({ currentDay: { newDay: '2026-12-21' }, currentShift: { shiftMoveId: 6 } }));
+    if (url.startsWith('/api/treasury/current?')) return Promise.resolve(response({ currentDay: { newDay: '2026-12-21' }, currentShift: { shiftMoveId: 6 } }));
     if (url.includes('/movements')) return Promise.resolve(response({ movements: [], pagination: {} }));
     return Promise.resolve(response(data(120)));
   });
@@ -157,4 +159,53 @@ it('restores ordinary cash-in groups for cashier without issuing any privileged 
   const urls = fetchMock.mock.calls.map(([url]) => url);
   expect(urls.some(url => url.includes('includeIncomeSources=1') && url.includes('shiftMoveId=6'))).toBe(true);
   expect(urls.some(url => url.includes('includeProfessionalIncomeGroups=1') || url.includes('/invoice-reconciliation'))).toBe(false);
+});
+
+const mismatch = { ok: false, status: 409, json: async () => ({ code: 'TREASURY_BRANCH_MISMATCH' }) };
+
+it('does not expose totals or the close action while the signed cashier scope mismatches the view', async () => {
+  session.branch = 4;
+  const fetchMock = vi.fn(async (_url: string) => mismatch);
+  vi.stubGlobal('fetch', fetchMock);
+  render(<TreasuryDailyView canCloseDay={false} canCloseShift defaultShiftMoveId={6}
+    canTransfer={false} canAddPastRevenue={false} canAddPastExpense={false} />);
+  expect(await screen.findByText(/الفرع المعروض لا يطابق جلسة الخزنة/)).toBeDefined();
+  expect(screen.queryByText(/Inflow/)).toBeNull();
+  expect(screen.queryByRole('button', { name: 'قفل الوردية' })).toBeNull();
+  expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/treasury/current?expectedBranchId=4',
+    expect.objectContaining({ cache: 'no-store' }));
+});
+
+it('invalidates visible financial data if the independently scoped movements response rejects', async () => {
+  session.branch = 4;
+  session.manager = true;
+  let rejectMovements!: () => void;
+  vi.stubGlobal('fetch', vi.fn((url: string) => {
+    expect(url).toContain('expectedBranchId=4');
+    if (url.includes('/current')) return Promise.resolve(response({ currentDay: { newDay: '2026-12-21' } }));
+    if (url.includes('/movements')) return new Promise(resolve => { rejectMovements = () => resolve(mismatch); });
+    return Promise.resolve(response(data(120)));
+  }));
+  render(<TreasuryDailyView />);
+  expect(await screen.findByText('Inflow 120')).toBeDefined();
+  await act(async () => rejectMovements());
+  expect(screen.getByText(/الفرع المعروض لا يطابق جلسة الخزنة/)).toBeDefined();
+  expect(screen.queryByText('Inflow 120')).toBeNull();
+  expect(screen.queryByRole('link', { name: 'مراجعة إيصالات الخزنة' })).toBeNull();
+});
+
+it('hides links until the new filter has its own successful summary', async () => {
+  session.branch = 4;
+  session.manager = true;
+  vi.stubGlobal('fetch', vi.fn((url: string) => {
+    if (url.includes('/current')) return Promise.resolve(response({ currentDay: { newDay: '2026-12-21' } }));
+    if (url.includes('/movements')) return Promise.resolve(response({ movements: [], pagination: {} }));
+    if (url.includes('dateFrom=')) return new Promise(() => {});
+    return Promise.resolve(response(data(120)));
+  }));
+  render(<TreasuryDailyView />);
+  expect(await screen.findByRole('link', { name: 'مراجعة إيصالات الخزنة' })).toBeDefined();
+  fireEvent.click(screen.getByRole('button', { name: 'change scope' }));
+  expect(screen.queryByRole('link', { name: 'مراجعة إيصالات الخزنة' })).toBeNull();
+  expect(screen.queryByRole('link', { name: 'مطابقة الفواتير والخزنة' })).toBeNull();
 });

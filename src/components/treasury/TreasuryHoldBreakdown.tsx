@@ -24,9 +24,13 @@ export interface TreasuryHoldBreakdownFilters {
 export default function TreasuryHoldBreakdown({
   filters,
   reloadSignal = 0,
+  expectedBranchId,
+  onBranchMismatch,
 }: {
   filters: TreasuryHoldBreakdownFilters;
   reloadSignal?: number;
+  expectedBranchId?: number;
+  onBranchMismatch?: () => void;
 }) {
   const [data, setData] = useState<HoldBreakdown | null>(null);
   const [loading, setLoading] = useState(true);
@@ -38,6 +42,7 @@ export default function TreasuryHoldBreakdown({
   if (filters.dateTo) params.append('dateTo', filters.dateTo);
   if (filters.shiftMoveId !== null) params.append('shiftMoveId', String(filters.shiftMoveId));
   if (filters.userId !== null) params.append('userId', String(filters.userId));
+  if (expectedBranchId != null) params.set('expectedBranchId', String(expectedBranchId));
   const queryStr = params.toString();
 
   useEffect(() => {
@@ -45,7 +50,8 @@ export default function TreasuryHoldBreakdown({
     setLoading(true);
     (async () => {
       try {
-        const res = await fetch(`/api/treasury/hold-breakdown?${queryStr}`);
+        const res = await fetch(`/api/treasury/hold-breakdown?${queryStr}`, { cache: 'no-store' });
+        if (active && res.status === 409) onBranchMismatch?.();
         const json = await res.json();
         if (!res.ok) throw new Error(json.error || 'فشل تحميل توزيع رصيد الخزنة');
         if (active) {
@@ -61,7 +67,7 @@ export default function TreasuryHoldBreakdown({
     return () => {
       active = false;
     };
-  }, [queryStr, reloadSignal]);
+  }, [queryStr, reloadSignal, onBranchMismatch]);
 
   return (
     <div className="rounded-xl sm:rounded-2xl border border-border bg-card p-3 sm:p-5">

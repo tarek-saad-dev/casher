@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { Lock, X, AlertTriangle, CheckCircle, Loader2 } from 'lucide-react';
+import { TREASURY_BRANCH_MISMATCH } from '@/lib/treasury/expectedBranch';
 import TreasuryDailyIncomeSources from '@/components/treasury/TreasuryDailyIncomeSources';
 import type {
   DailyTreasuryData,
@@ -14,24 +15,33 @@ export interface ShiftCloseReconPanelProps {
   /** Optional preloaded breakdown; panel still refreshes for the shift. */
   paymentMethods?: PaymentMethodBreakdown[];
   shiftMoveId: number;
+  expectedBranchId?: number;
+  onBranchMismatch?: () => void;
   shiftName?: string;
   onClose: () => void;
   onClosed: () => void;
 }
 
 const VARIANCE_THRESHOLD = 50;
+const EMPTY_METHODS: PaymentMethodBreakdown[] = [];
 
 export default function ShiftCloseReconPanel({
   paymentMethods: initialMethods,
   shiftMoveId,
+  expectedBranchId,
+  onBranchMismatch,
   shiftName,
   onClose,
   onClosed,
 }: ShiftCloseReconPanelProps) {
-  const [paymentMethods, setPaymentMethods] = useState<PaymentMethodBreakdown[]>(
+  const [loadedMethods, setPaymentMethods] = useState<PaymentMethodBreakdown[]>(
     initialMethods?.filter((pm) => pm.paymentMethodId != null) ?? [],
   );
   const [loadingSummary, setLoadingSummary] = useState(true);
+  const [scopeReady, setScopeReady] = useState<string | null>(null);
+  const scope = `${expectedBranchId ?? ''}:${shiftMoveId}`;
+  const paymentMethods = expectedBranchId == null || scopeReady === scope ? loadedMethods : undefined;
+  const visibleMethods = paymentMethods ?? EMPTY_METHODS;
   const [income, setIncome] = useState<{ sources: DailyTreasuryData['incomeSources']; total: number } | null>(null);
   const [countedAmounts, setCountedAmounts] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
@@ -44,13 +54,17 @@ export default function ShiftCloseReconPanel({
     (async () => {
       setLoadingSummary(true);
       setIncome(null);
+      setScopeReady(null);
       setError(null);
       try {
         const res = await fetch(
-          `/api/treasury/daily-summary?shiftMoveId=${encodeURIComponent(String(shiftMoveId))}&includeIncomeSources=1`,
+          `/api/treasury/daily-summary?shiftMoveId=${encodeURIComponent(String(shiftMoveId))}&includeIncomeSources=1${expectedBranchId == null ? '' : `&expectedBranchId=${expectedBranchId}`}`,
+          { cache: 'no-store' },
         );
+        if (cancelled) return;
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
+          if (!cancelled && res.status === 409 && err.code === TREASURY_BRANCH_MISMATCH) onBranchMismatch?.();
           throw new Error(err.error || 'فشل تحميل ملخص الوردية');
         }
         const data: DailyTreasuryData = await res.json();
@@ -63,6 +77,7 @@ export default function ShiftCloseReconPanel({
           initial[pm.paymentMethodKey] = pm.net.toFixed(2);
         });
         setCountedAmounts(initial);
+        setScopeReady(scope);
       } catch (err) {
         if (!cancelled) {
           setError(err instanceof Error ? err.message : 'فشل تحميل ملخص الوردية');
@@ -74,16 +89,16 @@ export default function ShiftCloseReconPanel({
     return () => {
       cancelled = true;
     };
-  }, [shiftMoveId]);
+  }, [shiftMoveId, expectedBranchId, onBranchMismatch, scope]);
 
   useEffect(() => {
     const next: Record<string, number> = {};
-    paymentMethods.forEach((pm) => {
+    visibleMethods.forEach((pm) => {
       const counted = parseFloat(countedAmounts[pm.paymentMethodKey] || '0');
       next[pm.paymentMethodKey] = counted - pm.net;
     });
     setVariances(next);
-  }, [countedAmounts, paymentMethods]);
+  }, [countedAmounts, visibleMethods]);
 
   const formatCurrency = (amount: number) =>
     new Intl.NumberFormat('ar-EG', {
@@ -127,10 +142,11 @@ export default function ShiftCloseReconPanel({
   };
 
   async function submitClose() {
+    if (expectedBranchId != null && scopeReady !== scope) return;
     setSaving(true);
     setError(null);
     try {
-      const reconciliations: ReconciliationInput[] = paymentMethods.map((pm) => ({
+      const reconciliations: ReconciliationInput[] = visibleMethods.map((pm) => ({
         paymentMethodId: pm.paymentMethodId,
         systemAmount: pm.net,
         countedAmount: parseFloat(countedAmounts[pm.paymentMethodKey] || '0'),
@@ -156,13 +172,13 @@ export default function ShiftCloseReconPanel({
     }
   }
 
-  const totalSystemAmount = paymentMethods.reduce((sum, pm) => sum + pm.net, 0);
-  const totalCountedAmount = paymentMethods.reduce(
+  const totalSystemAmount = visibleMethods.reduce((sum, pm) => sum + pm.net, 0);
+  const totalCountedAmount = visibleMethods.reduce(
     (sum, pm) => sum + parseFloat(countedAmounts[pm.paymentMethodKey] || '0'),
     0,
   );
   const totalVariance = totalCountedAmount - totalSystemAmount;
-  const busy = saving || loadingSummary;
+  const busy = saving || loadingSummary || (expectedBranchId != null && scopeReady !== scope);
 
   return (
     <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
@@ -197,20 +213,20 @@ export default function ShiftCloseReconPanel({
             </div>
           )}
 
-          {!loadingSummary && income && <div className="mb-4"><TreasuryDailyIncomeSources {...income} /></div>}
+          {!loadingSummary && scopeReady === scope && income && <div className="mb-4"><TreasuryDailyIncomeSources {...income} /></div>}
 
           {loadingSummary ? (
             <div className="flex flex-col items-center justify-center gap-3 py-12 text-muted-foreground">
               <Loader2 className="h-8 w-8 animate-spin text-warning" />
               جاري تحميل ملخص الوردية...
             </div>
-          ) : paymentMethods.length === 0 ? (
+          ) : visibleMethods.length === 0 ? (
             <div className="p-4 bg-muted border border-border rounded-xl text-foreground text-sm">
               لا توجد حركات مالية في هذه الوردية. يمكنك تقفيلها مباشرة.
             </div>
           ) : (
             <div className="space-y-4">
-              {paymentMethods.map((pm) => {
+              {visibleMethods.map((pm) => {
                 const variance = variances[pm.paymentMethodKey] || 0;
                 return (
                   <div
@@ -296,7 +312,7 @@ export default function ShiftCloseReconPanel({
             </div>
           )}
 
-          {!loadingSummary && paymentMethods.length > 0 && (
+          {!loadingSummary && visibleMethods.length > 0 && (
             <div className="mt-6 bg-muted border border-border rounded-xl p-4">
               <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-3 sm:gap-4">
                 <div>

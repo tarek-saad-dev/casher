@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
+import { TREASURY_BRANCH_MISMATCH, TREASURY_BRANCH_MISMATCH_MESSAGE } from '@/lib/treasury/expectedBranch';
 import { afterEach, expect, it, vi } from 'vitest';
 import TreasuryClosePanel from '../TreasuryClosePanel';
 import ShiftCloseReconPanel from '../ShiftCloseReconPanel';
@@ -33,5 +34,26 @@ it('loads only the matching shift income detail and keeps the cash count based o
   expect(await screen.findByText('تفصيل إجمالي الوارد')).toBeDefined();
   expect(screen.getByText('خدمات الصنايعية')).toBeDefined();
   expect(screen.getByDisplayValue('95.00')).toBeDefined();
-  expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/treasury/daily-summary?shiftMoveId=9&includeIncomeSources=1');
+  expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/treasury/daily-summary?shiftMoveId=9&includeIncomeSources=1', { cache: 'no-store' });
+});
+
+it('does not retain income or count inputs when the newly requested close shift fails scope validation', async () => {
+  let rejectNext!: () => void;
+  const fetch = vi.fn((url: string) => url.includes('shiftMoveId=9') ? Promise.resolve({
+    ok: true, json: async () => ({ paymentMethods: [method], incomeSources: sources, summary: { totalInflow: 120 } }),
+  }) : new Promise(resolve => { rejectNext = () => resolve({
+    ok: false, status: 409, json: async () => ({ code: TREASURY_BRANCH_MISMATCH, error: TREASURY_BRANCH_MISMATCH_MESSAGE }),
+  }); }));
+  vi.stubGlobal('fetch', fetch);
+  const props = { onClose: vi.fn(), onClosed: vi.fn(), onBranchMismatch: vi.fn(), expectedBranchId: 4 };
+  const view = render(<ShiftCloseReconPanel shiftMoveId={9} {...props} />);
+  expect(await screen.findByText('تفصيل إجمالي الوارد')).toBeDefined();
+  view.rerender(<ShiftCloseReconPanel shiftMoveId={10} {...props} />);
+  expect(screen.queryByText('تفصيل إجمالي الوارد')).toBeNull();
+  expect(screen.queryByDisplayValue('95.00')).toBeNull();
+  await act(async () => rejectNext());
+  expect(screen.getByText(TREASURY_BRANCH_MISMATCH_MESSAGE)).toBeDefined();
+  expect(props.onBranchMismatch).toHaveBeenCalledOnce();
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([9, 10].map(id =>
+    `/api/treasury/daily-summary?shiftMoveId=${id}&includeIncomeSources=1&expectedBranchId=4`));
 });

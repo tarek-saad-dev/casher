@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { rejectUnexpectedTreasuryBranch } from '@/lib/treasury/expectedBranchResponse';
 import { getPool } from '@/lib/db';
 import sql from 'mssql';
 import { isActiveBranchContext, requireActiveBranchContext } from '@/lib/branch';
@@ -102,6 +103,9 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ error: 'اختار يوم عمل أو وردية صالحة، أو فترة لا تزيد عن ٦٢ يوم.' }, { status: 400, headers: privateHeaders });
       }
     }
+
+    const branchMismatch = rejectUnexpectedTreasuryBranch(request.nextUrl.searchParams, branch.branchId);
+    if (branchMismatch) return branchMismatch;
 
     // getPool initializes the treasury reversal-column capability before constructing predicates.
     db = await getPool();
