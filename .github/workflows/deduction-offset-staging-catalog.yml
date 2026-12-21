@@ -7,6 +7,9 @@ on:
     paths:
       - '.github/workflows/deduction-offset-staging-catalog.yml'
       - 'scripts/test-fixtures/check-deduction-staging-catalog.cjs'
+      - 'scripts/test-fixtures/deduction-route-seed.sql'
+      - 'src/lib/__tests__/deductionOffsetRealSql.test.ts'
+      - 'src/app/api/deductions/route.ts'
 
 permissions:
   contents: read
@@ -115,7 +118,9 @@ jobs:
           exit 12
 
 
-      - name: Check bounded catalog only and print assertion totals
+      - name: Check bounded catalog only and prepare a private synthetic schema
+        env:
+          ROUTE_FIXTURE_PATH: ${{ runner.temp }}/casher-route-fixture.sql
         run: node scripts/test-fixtures/check-deduction-staging-catalog.cjs
 
       - name: Close staging tunnel
@@ -123,3 +128,31 @@ jobs:
         run: |
           if [[ -f /tmp/drvo-staging-tunnel.pid ]]; then kill "$(cat /tmp/drvo-staging-tunnel.pid)" || true; fi
           rm -f ~/.ssh/drvo_staging /tmp/drvo-staging-tunnel.pid
+
+      - name: Exercise canonical route against isolated real SQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          image='mcr.microsoft.com/mssql/server@sha256:45a1a9d13ca5574cf8e0fe4ae73ab77248b66d9c3132ac9658fb6c16dd72a8af'
+          name="deduction-route-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true; rm -f "$RUNNER_TEMP/casher-route-fixture.sql"' EXIT
+          unset DRVO_STAGING_SSH_HOST DRVO_STAGING_SSH_KEY DRVO_STAGING_DB_PASSWORD DB_PASSWORD CLOUD_DB_PASSWORD LOCAL_DB_PASSWORD
+          export MSSQL_SA_PASSWORD="QaA!$(openssl rand -hex 24)"
+          echo "::add-mask::$MSSQL_SA_PASSWORD"
+          docker pull "$image"
+          docker run -d --name "$name" --publish 127.0.0.1::1433 -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD "$image" >/dev/null
+          port=$(docker port "$name" 1433/tcp | sed -n 's/^127\.0\.0\.1://p')
+          [[ "$port" =~ ^[0-9]+$ && "$port" != 14330 ]]
+          cmd() { docker exec -i "$name" /opt/mssql-tools18/bin/sqlcmd -S 127.0.0.1 -U sa -P "$MSSQL_SA_PASSWORD" -C -b -f 65001 "$@"; }
+          ready=0
+          for attempt in $(seq 1 45); do
+            if cmd -l 2 -Q 'SELECT 1' >/dev/null 2>&1; then ready=1; break; fi
+            sleep 2
+          done
+          test "$ready" -eq 1
+          cmd -d master -Q 'CREATE DATABASE CasherDeductionRouteSmoke'
+          cmd -d CasherDeductionRouteSmoke < "$RUNNER_TEMP/casher-route-fixture.sql"
+          cmd -d CasherDeductionRouteSmoke < scripts/test-fixtures/deduction-route-seed.sql
+          cmd -d CasherDeductionRouteSmoke < db/migrations/proposed-forward-deduction-offset-link.sql
+          env -i PATH="$PATH" HOME="$HOME" CI=true DEDUCTION_ROUTE_FIXTURE=1 DEDUCTION_FIXTURE_PORT="$port" DEDUCTION_FIXTURE_PASSWORD="$MSSQL_SA_PASSWORD" \
+            node node_modules/vitest/vitest.mjs run src/lib/__tests__/deductionOffsetRealSql.test.ts
