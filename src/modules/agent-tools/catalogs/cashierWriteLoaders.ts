@@ -137,4 +137,12 @@ export const CASHIER_WRITE_ROUTE_LOADERS: Readonly<
         mod.DELETE(request, { params: Promise.resolve({ id: params.id ?? '' }) }),
     };
   },
+  day_close: async () => {
+    const mod = await import('@/app/api/day/close/route');
+    return { POST: (request) => mod.POST(request) };
+  },
+  payroll_close: async () => {
+    const mod = await import('@/app/api/admin/hr/daily-payroll/close/route');
+    return { POST: (request) => mod.POST(request) };
+  },
 };
