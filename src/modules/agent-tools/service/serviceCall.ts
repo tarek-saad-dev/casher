@@ -32,6 +32,7 @@ import { isAgentToolsP1Enabled } from '../featureFlag';
 import { loadServiceTokenRegistry, type ServiceRegistryLoad } from './registry';
 import { verifyServiceBearer, type AgentServiceTokenEntry } from './serviceToken';
 import { mintServiceSessionCookie, resolveServiceIdentity, type ServiceIdentityResult } from './identity';
+import { requireOwnOpenShift } from './shiftGuard';
 import {
   invokeRouteOverLoopback,
   type LoopbackRequest,
@@ -130,6 +131,20 @@ function defaultToolsForToken(token: AgentServiceTokenEntry): readonly AgentTool
   return token.tools
     .map((name) => findAnyAgentTool(name))
     .filter((definition): definition is AgentToolDefinition => definition !== null);
+}
+
+/** Body fields arrive validated as canonical strings; the route expects its own JSON types. */
+function typedBody(
+  definition: AgentToolDefinition,
+  values: Readonly<Record<string, string>>,
+): Record<string, unknown> {
+  const body: Record<string, unknown> = {};
+  for (const field of definition.body ?? []) {
+    const value = values[field.name];
+    if (value === undefined) continue;
+    body[field.name] = field.type === 'integer' ? Number(value) : value;
+  }
+  return body;
 }
 
 export type ServiceToolGrantResult =
@@ -299,14 +314,25 @@ export async function runServiceToolCall(
     });
   }
 
-  if (definition.risk !== 'read') {
-    return refuse({
-      status: 403,
-      code: 'WRITE_TOOL_REFUSED',
-      message: 'This route is read-only; write tools are never exposed here',
-      tool: definition.name,
-      args: parsed.input,
-    });
+  if (definition.risk === 'write') {
+    if (!token.writes) {
+      return refuse({
+        status: 403,
+        code: 'WRITES_NOT_ENABLED',
+        message: 'This token may read but not write',
+        tool: definition.name,
+        args: parsed.input,
+      });
+    }
+    if (definition.requiresApproval && !token.approvedWrites.includes(definition.name)) {
+      return refuse({
+        status: 403,
+        code: 'APPROVAL_REQUIRED',
+        message: 'This write needs the owner explicit approval before it can run',
+        tool: definition.name,
+        args: parsed.input,
+      });
+    }
   }
 
   const allowedNames = new Set(toolsForToken(token).map((tool) => tool.name));
@@ -331,7 +357,45 @@ export async function runServiceToolCall(
     });
   }
 
-  const validation = validateAgentToolInput(definition, parsed.input);
+  // The shift is the bridge's field, not the route's: it is validated here and never forwarded.
+  let shiftMoveId: number | null = null;
+  let routeInput = parsed.input;
+  if (definition.risk === 'write') {
+    const rawShift = parsed.input.shiftMoveId;
+    const numeric = typeof rawShift === 'number' ? rawShift : Number(String(rawShift ?? ''));
+    if (!Number.isSafeInteger(numeric) || numeric <= 0) {
+      return refuse({
+        status: 400,
+        code: 'SHIFT_REQUIRED',
+        message: 'A write must name the open shift it runs under (shiftMoveId)',
+        tool: definition.name,
+        args: parsed.input,
+        branchId,
+        auditStatus: 'invalid_input',
+      });
+    }
+    shiftMoveId = numeric;
+    const { shiftMoveId: _ignored, ...rest } = parsed.input as Record<string, unknown>;
+    routeInput = rest as typeof parsed.input;
+
+    const shift = await requireOwnOpenShift({
+      userId: token.runAsUserId,
+      branchId,
+      shiftMoveId,
+    });
+    if (!shift.ok) {
+      return refuse({
+        status: 403,
+        code: shift.code,
+        message: shift.message,
+        tool: definition.name,
+        args: parsed.input,
+        branchId,
+      });
+    }
+  }
+
+  const validation = validateAgentToolInput(definition, routeInput);
   if (!validation.ok) {
     return refuse({
       status: 400,
@@ -378,6 +442,8 @@ export async function runServiceToolCall(
       cookie,
       requestId: ctx.requestId,
       caller: token.name,
+      method: definition.method,
+      body: definition.method === 'POST' ? typedBody(definition, validation.body) : undefined,
     });
   } catch (error) {
     return refuse({

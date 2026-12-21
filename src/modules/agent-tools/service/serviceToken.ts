@@ -33,6 +33,10 @@ export type AgentServiceTokenEntry = {
   readonly tools: readonly string[] | null;
   readonly expiresAt: string | null;
   readonly revoked: boolean;
+  /** Whether this token may call write tools at all. Defaults to false. */
+  readonly writes: boolean;
+  /** Write tools the owner has explicitly approved. Anything else that needs approval is refused. */
+  readonly approvedWrites: readonly string[];
 };
 
 export type AgentServiceTokenRegistry = {
@@ -167,6 +171,21 @@ export function parseServiceTokenRegistry(raw: string | null | undefined): Regis
       expiresAt = new Date(parsedDate).toISOString();
     }
 
+    let approvedWrites: string[] = [];
+    if (entry.approvedWrites !== null && entry.approvedWrites !== undefined) {
+      if (!Array.isArray(entry.approvedWrites)) {
+        return { ok: false, reason: `token ${id} approvedWrites must be an array` };
+      }
+      approvedWrites = [];
+      for (const value of entry.approvedWrites) {
+        if (typeof value !== 'string' || value.trim() === '') {
+          return { ok: false, reason: `token ${id} has an invalid approved write name` };
+        }
+        const tool = value.trim();
+        if (!approvedWrites.includes(tool)) approvedWrites.push(tool);
+      }
+    }
+
     tokens.push({
       id,
       name,
@@ -177,6 +196,8 @@ export function parseServiceTokenRegistry(raw: string | null | undefined): Regis
       tools,
       expiresAt,
       revoked: entry.revoked === true,
+      writes: entry.writes === true,
+      approvedWrites,
     });
   }
 

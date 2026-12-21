@@ -9,8 +9,8 @@
  * surface is additive and inert until AGENT_TOOLS_P1 is switched on.
  */
 
-/** HTTP methods a tool may wrap. Phase 1 is read-only. */
-export type AgentToolMethod = 'GET';
+/** HTTP methods a tool may wrap. `POST` is a write and needs a shift and the token's write grant. */
+export type AgentToolMethod = 'GET' | 'POST';
 
 /**
  * One permission check, mirroring the check the wrapped route performs in its own handler.
@@ -65,6 +65,13 @@ export type AgentToolDefinition = {
   readonly pathParams: readonly AgentToolInputField[];
   /** Query parameters the tool accepts. Anything else is rejected. */
   readonly query: readonly AgentToolInputField[];
+  /** JSON body fields a `POST` tool accepts. Absent on reads. */
+  readonly body?: readonly AgentToolInputField[];
+  /**
+   * A write that must not run until the owner says so in writing: money, price, permission or
+   * delete. The bridge refuses it unless the token names it in `approvedWrites`.
+   */
+  readonly requiresApproval?: boolean;
   /** Checks applied in order before the route handler runs. */
   readonly checks: readonly AgentToolCheck[];
   readonly scope: AgentToolScope;
@@ -82,7 +89,10 @@ export type AgentToolRouteInvoker = (
   params: Readonly<Record<string, string>>,
 ) => Promise<Response>;
 
-export type AgentToolRouteModule = { readonly GET: AgentToolRouteInvoker };
+export type AgentToolRouteModule = {
+  readonly GET?: AgentToolRouteInvoker;
+  readonly POST?: AgentToolRouteInvoker;
+};
 
 export const AGENT_TOOL_CATALOG_VERSION = 1;
 
