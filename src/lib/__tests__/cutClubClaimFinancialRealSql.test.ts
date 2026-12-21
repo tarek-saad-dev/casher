@@ -82,8 +82,11 @@ vi.mock('@/lib/branch',()=>({
   validateUserBranchAccess:async()=>({canOperate:true}),
   loadAndAuthorizeFinancialMutation:async(_user:number,entity:{id:number})=>{
     if(!auth.mutationAllowed)return {ok:false,response:NextResponse.json({error:'denied'},{status:403})};
-    const r=await pool.request().input('id',sql.Int,entity.id).query("SELECT BranchID FROM dbo.TblinvServHead WHERE invID=@id AND invType=N'مبيعات'");
-    return r.recordset.length?{ok:true,ownership:{branchId:r.recordset[0].BranchID,businessDate:'2026-12-07'}}:
+    // Carry the same day and shift the real loader reads, so the route's
+    // ownership-unchanged check (invoice branch transfer) compares like with like.
+    const r=await pool.request().input('id',sql.Int,entity.id).query("SELECT BranchID,BusinessDayID,ShiftMoveID FROM dbo.TblinvServHead WHERE invID=@id AND invType=N'مبيعات'");
+    return r.recordset.length?{ok:true,ownership:{branchId:r.recordset[0].BranchID,businessDayId:r.recordset[0].BusinessDayID??null,
+      shiftMoveId:r.recordset[0].ShiftMoveID??null,businessDate:'2026-12-07'}}:
       {ok:false,response:NextResponse.json({error:'missing'},{status:404})};
   },
 }));

@@ -40,6 +40,9 @@ if(coinAwardPilot&&!creditAwardPilot)throw Error('COIN_AWARD_REQUIRES_PRIOR_CRED
 if(creditSpendPilot&&!creditAwardPilot)throw Error('CREDIT_SPEND_REQUIRES_AWARD_PILOT');
 if(creditAwardPilot&&!voucherPilot)throw Error('CREDIT_AWARD_REQUIRES_SYNTHETIC_VOUCHER_PILOT_SCOPE');
 
+// Typed as string so the defensive production check survives the staging contract's narrowing.
+const PRODUCTION_DB: string = 'last132';
+
 function check(value: unknown, label: string): asserts value {
   if (!value) throw new Error('CUT-248-HTTP E2E FAILED: ' + label);
   console.log('PASS: ' + label);
@@ -67,8 +70,8 @@ function setStagingEnv() {
     'alternate trusted SQL authentication refused');
   const secret = process.env.DRVO_STAGING_DB_PASSWORD;
   check(secret, 'protected staging secret configured');
-  check(process.env.DB_DATABASE !== 'last132' &&
-    process.env.CLOUD_DB_NAME !== 'last132', 'production env refused');
+  check(process.env.DB_DATABASE !== PRODUCTION_DB &&
+    process.env.CLOUD_DB_NAME !== PRODUCTION_DB, 'production env refused');
   Object.assign(process.env, {
     DB_SERVER: '127.0.0.1', DB_PORT: '14330', DB_DATABASE: DB,
     DB_USER: LOGIN, DB_PASSWORD: secret,
@@ -1126,12 +1129,12 @@ async function main(): Promise<void> {
             JOIN dbo.TblClient c ON c.ClientID=l.ClientID
             WHERE c.TenantId=@tenant;`);
           check(loyalty.recordsets.length===2,'exact synthetic loyalty cleanup scope');
-          for(const row of loyalty.recordsets[0]){
+          for(const row of (loyalty.recordsets as mssql.IRecordSet<any>[])[0]){
             const id=Number(row.ClientLoyaltyID);
             check(Number.isSafeInteger(id)&&id>0&&id<=2147483647,'valid synthetic wallet identity');
             smokeLoyaltyIds.add(id);
           }
-          for(const row of loyalty.recordsets[1]){
+          for(const row of (loyalty.recordsets as mssql.IRecordSet<any>[])[1]){
             const id=Number(row.LedgerID);
             check(Number.isSafeInteger(id)&&id>0,'valid synthetic loyalty movement identity');
             smokeLoyaltyLedgerIds.add(id);

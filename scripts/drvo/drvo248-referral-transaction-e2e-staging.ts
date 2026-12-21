@@ -22,6 +22,9 @@ loader._load = function testingServerOnly(name, parent, isMain) {
   return original.call(loader, name, parent, isMain);
 };
 
+// Typed as string so the defensive production check survives the staging contract's narrowing.
+const PRODUCTION_DB: string = 'last132';
+
 function check(ok: unknown, label: string): asserts ok {
   if (!ok) throw new Error('CUT-248-TRANSACTION-E2E: ' + label);
   console.log('PASS: ' + label);
@@ -31,8 +34,8 @@ async function main(): Promise<void> {
   if(process.env.DRVO_REFERRAL_ROLLBACK_TEST!=='1'||process.env.DB_SERVER!=='127.0.0.1'||process.env.DB_PORT!=='14330'||process.env.DB_DATABASE!=='last132_agent'||process.env.DB_USER!=='drvo_agent'||process.env.CLOUD_DB_SERVER!=='127.0.0.1'||process.env.CLOUD_DB_PORT!=='14330'||process.env.CLOUD_DB_NAME!=='last132_agent'||process.env.CLOUD_DB_USER!=='drvo_agent')throw Error('REFERRAL_STAGING_CONTRACT_REQUIRED');
   const password = process.env.DRVO_STAGING_DB_PASSWORD;
   check(password, 'dedicated staging credentials supplied');
-  check(process.env.DB_DATABASE !== 'last132' &&
-    process.env.CLOUD_DB_NAME !== 'last132', 'production environment refused');
+  check(process.env.DB_DATABASE !== PRODUCTION_DB &&
+    process.env.CLOUD_DB_NAME !== PRODUCTION_DB, 'production environment refused');
   Object.assign(process.env, {
     DB_SERVER: '127.0.0.1', DB_PORT: '14330',
     DB_DATABASE: 'last132_agent', DB_USER: 'drvo_agent', DB_PASSWORD: password,

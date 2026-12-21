@@ -5,7 +5,10 @@ import sql from 'mssql';
  * Reversed sources can be absent; earned allocations are immutable.
  * Do not infer available coin balance from referral awards. */
 export async function auditDynamicReferralLedger(executor:ConnectionPool|Transaction){
- const result=await new sql.Request(executor).query(`
+ // mssql's Request has one overload per executor kind, not one for the union;
+ // both kinds are accepted at runtime.
+ const request=new sql.Request(executor as ConnectionPool);
+ const result=await request.query(`
  SELECT
  (SELECT COUNT_BIG(*) FROM dbo.ReferralProgramAllocation a
  JOIN dbo.TblReferralVisitClaim c ON c.TenantId=a.TenantId AND c.ClaimID=a.ClaimID

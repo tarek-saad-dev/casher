@@ -20,17 +20,19 @@ const props={
   onPaymentMethodSelect:vi.fn(),onPaymentAllocationsChange:vi.fn(),onSave:vi.fn(),setSplitPaymentActive:vi.fn(),
 } as unknown as ComponentProps<typeof PosInvoicePanel>;
 afterEach(cleanup);
+// The full control also carries preview state; these cases only exercise the shared input.
+const ctl=(c:{value:string;disabled:boolean;onChange:(value:string)=>void})=>({applied:false,busy:false,canPreview:false,onPreview:vi.fn(),...c});
 describe('shared staging reward voucher on desktop and mobile invoice',()=>{
   it('does not expose the input without approved server-controlled props or selected customer',()=>{
     const {rerender}=render(<PosInvoicePanel {...props}/>);
     expect(screen.queryByLabelText(label)).not.toBeInTheDocument();
-    rerender(<PosInvoicePanel {...props} state={{...props.state,customer:null}} stagingRewardVoucher={{value:'',disabled:false,onChange:vi.fn()}}/>);
+    rerender(<PosInvoicePanel {...props} state={{...props.state,customer:null}} stagingRewardVoucher={ctl({value:'',disabled:false,onChange:vi.fn()})}/>);
     expect(screen.queryByLabelText(label)).not.toBeInTheDocument();
   });
   it('passes one controlled value through both layouts with separate accessible IDs',()=>{
     function Fixture(){
       const [value,setValue]=useState('');
-      const shared={...props,stagingRewardVoucher:{value,disabled:false,onChange:setValue}};
+      const shared={...props,stagingRewardVoucher:ctl({value,disabled:false,onChange:setValue})};
       return <><PosInvoicePanel {...shared}/><MobileInvoiceSheet {...shared} open onClose={()=>{}}/></>;
     }
     render(<Fixture/>);
@@ -45,7 +47,7 @@ describe('shared staging reward voucher on desktop and mobile invoice',()=>{
     for(const lock of screen.getAllByTestId('discount-lock'))expect(lock).toHaveTextContent('false');
   });
   it('locks the control during save or conflicting offer',()=>{
-    const control={value:'',disabled:true,onChange:vi.fn()};
+    const control=ctl({value:'',disabled:true,onChange:vi.fn()});
     const {rerender}=render(<MobileInvoiceSheet {...props} open onClose={()=>{}} stagingRewardVoucher={control}/>);
     expect(screen.getByLabelText(label)).toBeDisabled();
     rerender(<MobileInvoiceSheet {...props} saving open onClose={()=>{}} stagingRewardVoucher={{...control,disabled:false}}/>);

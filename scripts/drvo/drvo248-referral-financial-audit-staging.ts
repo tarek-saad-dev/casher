@@ -7,6 +7,9 @@
 import sql from 'mssql';
 import {auditDynamicReferralLedger} from './referral-dynamic-audit';
 
+// Typed as string so the defensive production check survives the staging contract's narrowing.
+const PRODUCTION_DB: string = 'last132';
+
 function requireSafe(value: unknown, message: string): asserts value {
   if (!value) throw new Error('CUT-REFERRAL-248 FINANCIAL AUDIT: ' + message);
 }
@@ -16,8 +19,8 @@ async function main(): Promise<void> {
   const password = process.env.DRVO_STAGING_DB_PASSWORD;
   requireSafe(password, 'dedicated staging credentials missing');
   // Hardcoded local-only tunnel: never trust DATABASE from arbitrary env files.
-  requireSafe(process.env.DB_DATABASE !== 'last132' &&
-    process.env.CLOUD_DB_NAME !== 'last132', 'production environment was detected');
+  requireSafe(process.env.DB_DATABASE !== PRODUCTION_DB &&
+    process.env.CLOUD_DB_NAME !== PRODUCTION_DB, 'production environment was detected');
   const db = new sql.ConnectionPool({
     server: '127.0.0.1', port: 14330, database: 'last132_agent',
     user: 'drvo_agent', password,

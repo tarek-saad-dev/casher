@@ -134,7 +134,7 @@ async function main(): Promise<void> {
         }
       }
       console.log('REFERRAL_FINANCIAL_SCHEMA',JSON.stringify({status:financialChecks.every(m=>seen.has(m.id))?'METADATA_READY_FOR_REVIEW':'PENDING_MIGRATIONS',pending:financialChecks.filter(m=>!seen.has(m.id)).map(m=>m.id),activationAuthorized:false}));
-      if(action==='cut-club-financial-ready'&&[32,33,34,35,36,37,38].some(id=>!seen.has(id)))throw Error('REFERRAL_FINANCIAL_STAGING_SCHEMA_NOT_READY');
+      if(action==='cut-club-financial-ready'&&[42,43,44,45,46,47,48].some(id=>!seen.has(id)))throw Error('REFERRAL_FINANCIAL_STAGING_SCHEMA_NOT_READY');
       console.log('CUT CLUB migration identity preflight PASS: 030/031 preserved; 032 '+(seen.has(32)?'already applied':'pending')+'; 033 '+(seen.has(33)?'already applied':'pending')+'; 034 '+(seen.has(34)?'already applied':'pending'));
       return;
     }

@@ -104,8 +104,8 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
  afterAll(async()=>{vi.unstubAllEnvs();await pool?.close();pool=null;});
  it('verifies all four immutable financial migration definitions against the actual disposable schema',async()=>{
   const {DRVO_MIGRATIONS}=await import('../../../scripts/drvo/migrations');
-  const financial=DRVO_MIGRATIONS.filter(m=>m.migrationId>=35&&m.migrationId<=38);
-  expect(financial.map(m=>m.migrationId)).toEqual([35,36,37,38]);
+  const financial=DRVO_MIGRATIONS.filter(m=>m.migrationId>=45&&m.migrationId<=48);
+  expect(financial.map(m=>m.migrationId)).toEqual([45,46,47,48]);
   for(const migration of financial){
    const result=await migration.verify({pool:pool!,database:'last132_agent',appCommitSha:null});
    expect(result,'financial schema '+migration.migrationId).toEqual({ok:true,failures:[]});
@@ -115,9 +115,9 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    const {tenantId,programId,version,enabled,...rules}=permanentReferralPreset(tenant);
    const input={programId:null,expectedVersion:0,name:'Monthly draft',rules:{...rules,branchIds:[1],serviceIds:[9]}};
    const scope=await listReferralDraftScope(tenant);
-   expect(scope.branches.map(r=>r.id)).toEqual([1,2]);
-   expect(scope.services.map(r=>r.id)).toContain(9);
-   expect(scope.services.map(r=>r.id)).not.toContain(199);
+   expect(scope.branches.map((r:{id:number})=>r.id)).toEqual([1,2]);
+   expect(scope.services.map((r:{id:number})=>r.id)).toContain(9);
+   expect(scope.services.map((r:{id:number})=>r.id)).not.toContain(199);
    await expect(saveReferralDraft(tenant,1,{...input,rules:{...input.rules,branchIds:[99]}})).rejects.toMatchObject({code:'INVALID_SCOPE'});
    await expect(saveReferralDraft(tenant,1,{...input,rules:{...input.rules,serviceIds:[199]}})).rejects.toMatchObject({code:'INVALID_SCOPE'});
    const saved=await saveReferralDraft(tenant,1,input);

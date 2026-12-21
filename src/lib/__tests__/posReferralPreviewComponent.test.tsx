@@ -95,7 +95,7 @@ describe('POS customer referral preview UI', () => {
       [{ state: 'not_found' } as const, 'غير موجود'],
       [{ state: 'unauthorized' } as const, 'سجّل الدخول'],
       [{ state: 'error' } as const, 'تعذر فحص الكود'],
-    ];
+    ] as const;
     const { unmount } = render(<PosReferralPreview clientId={23} />);
     for (const [outcome, message] of scenarios) {
       mockedFetch.mockResolvedValueOnce(outcome);
