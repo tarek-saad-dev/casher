@@ -9,7 +9,10 @@ import { maybeBuildClassificationPayloadForDateRange } from '@/lib/accounting/fi
 import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
 import { appendTreasuryCashMoveFilters } from '@/lib/services/treasuryCashMoveFilters';
 import { tenantIdForBranchContext } from '@/platform/masterData/tenantScope';
-import { dailyTreasuryIncomeSql } from '@/lib/treasury/dailyIncomeSql';
+import { dailyTreasuryIncomeGroupsSql, dailyTreasuryIncomeSql } from '@/lib/treasury/dailyIncomeSql';
+import { PROFESSIONAL_CASH_IN_SCHEMA_SQL, professionalCashInProofSql } from '@/lib/treasury/professionalCashInProofSql';
+import { sameProfessionalCashInSnapshot } from '@/lib/treasury/professionalCashInSnapshot';
+import { verifiedEmployeeTipSql } from '@/lib/accounting/verifiedEmployeeTipsSql';
 import { buildDailyTreasuryIncomeSources, buildUntypedTreasuryInvoiceBreakdown, isTreasuryInvoiceEvidenceRole, type TreasuryIncomeGroup, type TreasurySaleLine } from '@/lib/treasury/incomeBreakdown';
 
 const DAY_MS = 86_400_000;
@@ -35,6 +38,27 @@ function validEvidenceScope(params: URLSearchParams): boolean {
   }
   return (day !== null || shift !== null || start !== null)
     && [shift, cashier].every(value => value === null || (/^[1-9]\d{0,9}$/.test(value) && Number(value) <= 2147483647));
+}
+
+const OPTIONAL_PROOF_LIMIT_MS = 1200;
+
+async function boundedProofQuery(request: Pick<sql.Request, 'query' | 'cancel'>, statement: string, deadline: number) {
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) throw new Error('Professional treasury proof deadline exceeded');
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      request.query(statement),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error('Professional treasury proof deadline exceeded'));
+          try { request.cancel?.(); } catch { /* the ordinary breakdown is independent */ }
+        }, remaining);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
 }
 
 /**
@@ -254,15 +278,21 @@ export async function GET(request: NextRequest) {
     }
     
     let incomeSources: DailyTreasuryData['incomeSources'];
+    let professionalIncomeSources: DailyTreasuryData['professionalIncomeSources'];
     if (evidenceRequested || (searchParams.get('includeIncomeSources') === '1' && (params.newDay || params.dateFrom || params.dateTo || params.shiftMoveId))) {
       try {
         const tenantId = await tenantIdForBranchContext(branch, db);
-        const req = db.request().input('branchId', sql.Int, branch.branchId).input('tenantId', sql.UniqueIdentifier, tenantId);
-        for (const [key, value] of Object.entries(params)) {
-          req.input(key, key === 'shiftMoveId' || key === 'userId' ? sql.Int : sql.Date, value);
-        }
-        const result = await req.query(dailyTreasuryIncomeSql(whereClause, evidenceRequested));
-        const [rows, lines] = result.recordsets as unknown as [TreasuryIncomeGroup[], TreasurySaleLine[]];
+        const connection = db;
+        const branchId = branch.branchId;
+        const incomeRequest = () => {
+          const req = connection.request().input('branchId', sql.Int, branchId).input('tenantId', sql.UniqueIdentifier, tenantId);
+          for (const [key, value] of Object.entries(params)) {
+            req.input(key, key === 'shiftMoveId' || key === 'userId' ? sql.Int : sql.Date, value);
+          }
+          return req;
+        };
+        const ordinary = await incomeRequest().query(dailyTreasuryIncomeSql(whereClause, evidenceRequested));
+        const [rows, lines] = ordinary.recordsets as unknown as [TreasuryIncomeGroup[], TreasurySaleLine[]];
         if (evidenceRequested) {
           const evidence = buildUntypedTreasuryInvoiceBreakdown(rows, lines, totalInflow, branch.branchId);
           if (!evidence) {
@@ -271,6 +301,31 @@ export async function GET(request: NextRequest) {
           return NextResponse.json(evidence, { headers: privateHeaders });
         }
         incomeSources = buildDailyTreasuryIncomeSources(rows, lines, totalInflow);
+        if (incomeSources && searchParams.get('includeProfessionalIncomeGroups') === '1'
+          && branch.canViewReports && String(branchId) === searchParams.get('expectedBranchId')
+          && validEvidenceScope(searchParams)) {
+          try {
+            const access = await requirePageAccess('/treasury/daily');
+            if (isAuthResult(access) && isTreasuryInvoiceEvidenceRole(access)) {
+              const deadline = Date.now() + OPTIONAL_PROOF_LIMIT_MS;
+              const probe = await boundedProofQuery(connection.request(), PROFESSIONAL_CASH_IN_SCHEMA_SQL, deadline);
+              const { hasLedger, hasSettlement } = probe.recordset[0] ?? {};
+              if (Number(hasLedger) === 1 && Number(hasSettlement) === 1) {
+                const proof = professionalCashInProofSql({
+                  hasLedger: true, hasSettlement: true,
+                  verifiedTipSql: verifiedEmployeeTipSql('cm', 'cat'),
+                });
+                const enhanced = await boundedProofQuery(incomeRequest(), dailyTreasuryIncomeGroupsSql(whereClause, proof), deadline);
+                const groupedRows = enhanced.recordset as TreasuryIncomeGroup[];
+                if (sameProfessionalCashInSnapshot(rows, groupedRows)) {
+                  professionalIncomeSources = buildDailyTreasuryIncomeSources(groupedRows, lines, totalInflow, undefined, true) ?? undefined;
+                }
+              }
+            }
+          } catch {
+            // Unsupported, slow or failing proof must not delay or disable the original closing detail.
+          }
+        }
       } catch {
         // A failed analytical read must not prevent reconciliation or changing shifts.
         if (evidenceRequested) {
@@ -285,17 +340,19 @@ export async function GET(request: NextRequest) {
       paymentMethods,
       filters: filterInfo,
       incomeSources,
+      professionalIncomeSources,
     };
 
+    const responseOptions = professionalIncomeSources ? { headers: privateHeaders } : undefined;
     if (!isFinancialReportClassificationEnabled()) {
-      return NextResponse.json(response);
+      return NextResponse.json(response, responseOptions);
     }
 
     const treasuryStart = dateFrom ?? filterInfo.dayDate ?? dateTo;
     const treasuryEnd = dateTo ?? filterInfo.dayDate ?? dateFrom;
 
     if (!treasuryStart || !treasuryEnd) {
-      return NextResponse.json(response);
+      return NextResponse.json(response, responseOptions);
     }
 
     const classification = await maybeBuildClassificationPayloadForDateRange({
@@ -312,7 +369,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       ...response,
       ...classification,
-    });
+    }, responseOptions);
     
   } catch (error) {
     console.error('[api/treasury/daily-summary] GET error:', error);

@@ -82,6 +82,9 @@ function TreasuryDailyBranchView({
       ? searchParams.get('date')
       : null;
   const { shift, refresh, access } = useSession();
+  const canShowInvoiceEvidence = canCloseDay && access && !access.isPartnerOnly &&
+    isTreasuryInvoiceEvidenceRole(access) && (access.isSuperAdmin || access.allowedPagePaths.includes('/treasury/daily'));
+  const canShowProfessionalGroups = Boolean(canShowInvoiceEvidence);
   const [treasuryData,    setTreasuryData]    = useState<DailyTreasuryData | null>(null);
   const [loadedSummaryQuery, setLoadedSummaryQuery] = useState<string | null>(null);
   const [summaryRevision, setSummaryRevision] = useState(0);
@@ -157,6 +160,10 @@ function TreasuryDailyBranchView({
       if (filters.userId       !== null) params.append('userId',      filters.userId.toString());
 
       params.set('includeIncomeSources', '1');
+      if (canShowProfessionalGroups) {
+        params.set('includeProfessionalIncomeGroups', '1');
+        params.set('expectedBranchId', String(branchId));
+      }
       const res = await fetch(`/api/treasury/daily-summary?${params}`, { signal: request.signal, cache: 'no-store' });
       if (!res.ok) {
         const err = await res.json();
@@ -173,7 +180,7 @@ function TreasuryDailyBranchView({
     } finally {
       if (!request.signal.aborted) setLoading(false);
     }
-  }, [filters]);
+  }, [filters, branchId, canShowProfessionalGroups]);
 
   const loadMovements = useCallback(async (page: number) => {
     movementsRequest.current?.abort();
@@ -246,13 +253,13 @@ function TreasuryDailyBranchView({
   };
 
   const untypedAmount = treasuryData?.incomeSources?.find(source => source.key === 'assigned-untyped')?.amount;
-  const canShowInvoiceEvidence = canCloseDay && access && !access.isPartnerOnly &&
-    isTreasuryInvoiceEvidenceRole(access) && (access.isSuperAdmin || access.allowedPagePaths.includes('/treasury/daily'));
   const canCompareInvoices = canShowInvoiceEvidence
     && (access?.isSuperAdmin || access?.allowedPagePaths.includes('/admin/reports/employee-services'));
   const reconciliationQuery = canCompareInvoices && loadedSummaryQuery ? (() => {
     const params = new URLSearchParams(loadedSummaryQuery);
     params.delete('includeIncomeSources');
+    params.delete('includeProfessionalIncomeGroups');
+    params.delete('expectedBranchId');
     const from = params.get('dateFrom');
     const to = params.get('dateTo');
     const day = params.get('newDay');
@@ -432,6 +439,7 @@ function TreasuryDailyBranchView({
 
             <TreasuryKpiCards summary={treasuryData.summary} loading={loading} />
             <TreasuryDailyIncomeSources sources={treasuryData.incomeSources} total={treasuryData.summary.totalInflow}
+              professionalSources={canShowProfessionalGroups ? treasuryData.professionalIncomeSources : undefined}
               periodRequest={reconciliationQuery ? { query: reconciliationQuery, branchId, revision: summaryRevision } : undefined}>
               {canShowInvoiceEvidence && loadedSummaryQuery && untypedAmount != null && untypedAmount !== 0 && (
                 <TreasuryUntypedInvoiceEvidence key={`${loadedSummaryQuery}:${untypedAmount}`}
