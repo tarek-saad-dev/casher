@@ -1,4 +1,5 @@
 import 'server-only';
+import { verifiedEmployeeTipSql } from '@/lib/accounting/verifiedEmployeeTipsSql';
 import { companyCashMovePredicate } from '@/lib/reports/companyInvoiceScope';
 import { INTERNAL_PAYMENT_TRANSFER_START, isInternalPaymentTransferSql } from '@/lib/treasury/internalPaymentTransferSql';
 
@@ -49,6 +50,7 @@ interface DbCashMoveRow {
   empId: number | null;
   paymentTransferPolicyActive: number;
   internalPaymentTransfer: number;
+  verifiedEmployeeTip: number;
 }
 
 function cashMoveClassificationQuery(companyReport: boolean) {
@@ -63,6 +65,7 @@ function cashMoveClassificationQuery(companyReport: boolean) {
     cm.EmpID AS empId,
     map.TxnKind AS txnKind,
     map.EmpID AS empIdFromMap,
+    CASE WHEN ${verifiedEmployeeTipSql('cm', 'cat')} THEN 1 ELSE 0 END AS verifiedEmployeeTip,
     CASE WHEN cm.invDate >= CONVERT(date, '${INTERNAL_PAYMENT_TRANSFER_START}', 112) THEN 1 ELSE 0 END AS paymentTransferPolicyActive,
     ${companyReport ? '0' : `CASE WHEN ${isInternalPaymentTransferSql()} THEN 1 ELSE 0 END`} AS internalPaymentTransfer
   FROM dbo.TblCashMove cm
@@ -88,6 +91,7 @@ function mapDbRow(row: DbCashMoveRow): CashMoveForReportInput {
     txnKind: row.txnKind,
     empIdFromMap: row.empIdFromMap,
     empId: row.empId,
+    verifiedEmployeeTip: Boolean(row.verifiedEmployeeTip),
     paymentTransferPolicyActive: Boolean(row.paymentTransferPolicyActive),
     internalPaymentTransfer: Boolean(row.internalPaymentTransfer),
   };

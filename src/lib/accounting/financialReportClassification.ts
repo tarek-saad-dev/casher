@@ -50,6 +50,7 @@ export interface CashMoveForReportInput extends CashMoveAuditInput {
   amount: number;
   internalPaymentTransfer?: boolean;
   paymentTransferPolicyActive?: boolean;
+  verifiedEmployeeTip?: boolean;
 }
 
 export interface CategoryForReportInput extends CategoryAuditInput {}
@@ -63,6 +64,13 @@ export function classifyCategoryForReport(
 export function classifyCashMoveForReport(
   input: CashMoveForReportInput,
 ): CashMoveAuditResult {
+  if (input.verifiedEmployeeTip && input.inOut === 'in' && input.invType === 'ايرادات') {
+    return {
+      revenueClass: 'non_revenue_cash_in', expenseClass: null, ledgerCashClass: 'none',
+      isEmployeeLedgerRelated: true, countsAsRealRevenue: false, countsAsOperatingExpense: false,
+      classificationGuess: 'verified_employee_tip',
+    };
+  }
   const audit = classifyCashMoveForFinancialAudit(input);
   // A genuine, explicitly named fee must not disappear via the legacy "تحويل" substring.
   if (input.paymentTransferPolicyActive && audit.classificationGuess === 'internal_transfer'
