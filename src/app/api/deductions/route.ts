@@ -1,3 +1,4 @@
+import { deductionCommandHash, parseDeductionRequestKey } from '@/lib/treasury/deductionReplay';
 import { NextRequest, NextResponse } from 'next/server';
 import { liveCashMovePredicate } from '@/lib/treasury/liveCashMoveSql';
 import { getPool, sql, allocateInvID } from '@/lib/db';
@@ -197,6 +198,17 @@ export async function POST(req: NextRequest) {
     // ──── Prepare values ────
     const captureTypedOffset = process.env.TREASURY_DEDUCTION_OFFSET_CAPTURE_ENABLED === 'true';
     const amount = Math.max(0, body.amount);
+    const requestKey = captureTypedOffset ? parseDeductionRequestKey(req.headers.get('Idempotency-Key')) : null;
+    const amountCents = Math.round(amount * 100);
+    if (captureTypedOffset && (!requestKey || !Number.isSafeInteger(amountCents) || amountCents / 100 !== amount
+      || amountCents <= 0 || amountCents > 9999999999)) {
+      return NextResponse.json({ error: 'مرجع الطلب أو قيمة الخصم غير صالحة.' }, { status: 400 });
+    }
+    const commandHash = requestKey ? deductionCommandHash({
+      branchId: gated.branch.branchId, businessDayId: gated.day.id, shiftId: shiftMoveID,
+      date: invDate, employeeId: Number(employee.EmpID), amountCents,
+      methodId: Number(body.paymentMethodId), notes: typeof body.notes === 'string' ? body.notes : '',
+    }) : null;
     const invTime = getCairoInvTimeDotStr();
     const notesText = body.notes || `خصم من راتب ${employee.EmpName}`;
 
@@ -212,6 +224,28 @@ export async function POST(req: NextRequest) {
         shiftSessionId: shiftMoveID,
         requireShift: true,
       });
+      if (requestKey) {
+        const previous = await new sql.Request(transaction)
+          .input('tenantId', sql.UniqueIdentifier, tenantId)
+          .input('requestKey', sql.UniqueIdentifier, requestKey)
+          .query<{ CommandHash: string; BranchId: number; OutCashMoveId: number; ExpenseInvId: number; IncomeInvId: number }>(`
+            SELECT l.CommandHash, l.BranchId, l.OutCashMoveId, o.invID AS ExpenseInvId, i.invID AS IncomeInvId
+            FROM dbo.TreasuryDeductionOffsetLink l WITH (UPDLOCK,HOLDLOCK)
+            JOIN dbo.TblCashMove o ON o.ID=l.OutCashMoveId AND o.BranchID=l.BranchId
+            JOIN dbo.TblCashMove i ON i.ID=l.InCashMoveId AND i.BranchID=l.BranchId
+            WHERE l.TenantId=@tenantId AND l.RequestKey=@requestKey;`);
+        const found = previous.recordset[0];
+        if (found) {
+          if (found.BranchId !== gated.branch.branchId || found.CommandHash !== commandHash) {
+            await transaction.rollback();
+            return NextResponse.json({ error: 'مرجع الطلب مستخدم لتفاصيل خصم مختلفة.' }, { status: 409 });
+          }
+          await transaction.commit();
+          return NextResponse.json({ deductionInvID: found.ExpenseInvId, deductionCashMoveId: found.OutCashMoveId,
+            incomeInvID: found.IncomeInvId, employeeName: employee.EmpName, categoryName: employee.AdvanceCatName,
+            amount, ledgerDualWrite: true, ledgerSync: null, replayed: true });
+        }
+      }
       // Allocate invID safely (no TABLOCKX)
       const deductionInvID = await allocateInvID(transaction, 'TblCashMove', 'مصروفات', 5000);
 
@@ -295,8 +329,10 @@ export async function POST(req: NextRequest) {
           .input('outId', sql.Int, deductionCashMoveId)
           .input('inId', sql.Int, receiptId)
           .input('actorId', sql.Int, userID)
-          .query(`INSERT dbo.TreasuryDeductionOffsetLink(TenantId, BranchId, OutCashMoveId, InCashMoveId, CreatedByUserId)
-            VALUES (@tenantId, @branchId, @outId, @inId, @actorId);`);
+          .input('requestKey', sql.UniqueIdentifier, requestKey)
+          .input('commandHash', sql.Char(64), commandHash)
+          .query(`INSERT dbo.TreasuryDeductionOffsetLink(TenantId, BranchId, OutCashMoveId, InCashMoveId, CreatedByUserId, RequestKey, CommandHash)
+            VALUES (@tenantId, @branchId, @outId, @inId, @actorId, @requestKey, @commandHash);`);
       }
       await transaction.commit();
       console.log(`[deductions]   ✅ COMMITTED — deductionInvID=${deductionInvID}, incomeInvID=${incomeInvID}`);

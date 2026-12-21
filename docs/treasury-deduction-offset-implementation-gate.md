@@ -36,16 +36,17 @@ voided or missing ledger, transaction rollback after linking, one-leg edits
 blocked with 409, exact cash/net/payable parity and no effects on ordinary income
 or old rows. Rollback disables capture; don't drop populated link audit tables.
 
-### Prerequisite: durable replay and complete mutation inventory
+### Implemented replay draft; mutation inventory still required
 
 The pair membership uniqueness protects cash references, not the business
-command from producing two distinct pairs after HTTP retries. Capture remains
-off until the UI retains an idempotency key per action, and the server resolves
-a unique tenant-scoped request key on the same SERIALIZABLE transaction
-**before** any ID allocation or ledger write. Compare saved, structured request
-details (branch, employee, period, amount in cents, method), reject mismatches
-with 409, and return the original response on exact replay. Do not generate a
-fresh server key per retry. Check all legacy cash amount/category/method/branch
+command from producing two distinct pairs after HTTP retries. The draft UI retains a UUID per unchanged in-page submission until success, and
+the server locks the tenant-scoped request key in the existing SERIALIZABLE
+transaction before allocating any movement or writing a ledger debit. Its
+structured fingerprint includes scope, employee, amount in cents, method and
+notes. An exact replay returns committed document IDs; conflicting reuse returns
+409. Flag-off callers still need no replay key. Page-loss/browser restart is
+not a safe automatic retry: reconcile the existing deductions before submitting
+again if the result was unknown. Capture remains off pending concurrent SQL tests. Check all legacy cash amount/category/method/branch
 mutation paths, including hard delete and low-level reversals. A future paired
 correction must be audited, atomically reverse both legs and the employee debit,
 and record an immutable replacement rather than modify this link.
@@ -72,3 +73,5 @@ and record an immutable replacement rather than modify this link.
    counterpart changes the classified profit, exact archived/legacy categories
    and manual overrides retain baseline behavior. Remove disposable database
    after recording counts/assertions only.
+
+Known guard gap: the historical best-effort edit/delete matcher can identify a linked *second* movement even if the requested expense itself is unlinked. Protect the chosen candidate before any updates or deletes; do not enable capture while either path can mutate it.

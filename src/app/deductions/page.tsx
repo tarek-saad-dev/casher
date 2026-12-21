@@ -74,6 +74,7 @@ export default function DeductionsPage() {
 
   // ──── Toast ────
   const [toasts, setToasts] = useState<{ id: number; type: 'success' | 'error' | 'info'; message: string }[]>([]);
+  const deductionAttempt = useRef<{ payload: string; key: string } | null>(null);
   const toastIdRef = useRef(0);
   const addToast = useCallback((type: 'success' | 'error' | 'info', message: string) => {
     const id = ++toastIdRef.current;
@@ -267,15 +268,15 @@ export default function DeductionsPage() {
 
     setSaving(true);
     try {
+      const payload = JSON.stringify({ employeeId: selectedEmployeeId, amount: amountNum, paymentMethodId, notes });
+      if (deductionAttempt.current?.payload !== payload && typeof globalThis.crypto?.randomUUID === 'function') {
+        deductionAttempt.current = { payload, key: globalThis.crypto.randomUUID() };
+      }
+      const currentAttempt = deductionAttempt.current?.payload === payload ? deductionAttempt.current : null;
       const res = await fetch('/api/deductions', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          employeeId: selectedEmployeeId,
-          amount: amountNum,
-          paymentMethodId,
-          notes,
-        }),
+        headers: { 'Content-Type': 'application/json', ...(currentAttempt ? { 'Idempotency-Key': currentAttempt.key } : {}) },
+        body: payload,
       });
 
       if (!res.ok) {
@@ -285,6 +286,7 @@ export default function DeductionsPage() {
       }
 
       const result = await res.json();
+      if (deductionAttempt.current === currentAttempt) deductionAttempt.current = null;
       let successMsg = `✅ تم تسجيل الخصم بنجاح — #${result.deductionInvID} (${result.employeeName}: ${result.amount} ج.م)`;
       if (result.ledgerDualWrite) {
         successMsg += ' — تم تسجيل السلفة في دفتر الموظف';
