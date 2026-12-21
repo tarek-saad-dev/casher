@@ -57,7 +57,7 @@ describe.runIf(process.env.DEDUCTION_ROUTE_FIXTURE==='1')('canonical deduction r
       const key='da1bbe10-94ab-42b3-88bf-76dd0905b501';
       const pair=await Promise.all([POST(req(key)),POST(req(key))]);
       const replies=await Promise.all(pair.map(async response=>({status:response.status,body:await response.json()})));
-      expect(replies.map(reply=>reply.status).sort()).toEqual([200,201]);
+      expect(replies.map(reply=>reply.status).sort(), JSON.stringify(replies.map(({status,body})=>({status,code:body.code,error:body.error})))).toEqual([200,201]);
       const initial=replies.find(reply=>reply.status===201)?.body;
       expect(replies.find(reply=>reply.status===200)?.body).toMatchObject({
         replayed:true,deductionInvID:initial.deductionInvID,deductionCashMoveId:initial.deductionCashMoveId,incomeInvID:initial.incomeInvID,
