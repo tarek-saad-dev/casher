@@ -472,9 +472,9 @@ function TreasuryDailyBranchView({
                       </div>
                       <div>
                         <p className={`text-xs font-semibold tracking-wide ${totalNet >= 0 ? 'text-success' : 'text-destructive'}`}>
-                          إجمالي المبلغ في الخزنة
+                          صافي حركة الخزنة للفترة
                         </p>
-                        <p className="text-[10px] sm:text-xs text-muted-foreground mt-0.5">جمع صافي كل طرق الدفع للفترة المحددة</p>
+                        <p className="text-[10px] sm:text-xs text-muted-foreground mt-0.5">الوارد ناقص الصادر عبر كل طرق الدفع. الرقم من غير رصيد أول الفترة، ومش ربح محاسبي.</p>
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center justify-center sm:justify-end gap-3 sm:gap-5">

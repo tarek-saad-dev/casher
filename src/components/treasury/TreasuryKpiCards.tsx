@@ -22,9 +22,9 @@ export default function TreasuryKpiCards({ summary, loading }: TreasuryKpiCardsP
   const kpis = [
     { label: 'إجمالي الوارد', value: formatCurrency(summary.totalInflow), icon: TrendingUp, variant: 'success' as const },
     { label: 'إجمالي الصادر', value: formatCurrency(summary.totalOutflow), icon: TrendingDown, variant: 'danger' as const },
-    // Secondary on mobile: صافي الخزنة duplicates the total banner directly above this row.
-    { label: 'صافي الخزنة', value: formatCurrency(summary.grandNet), icon: Wallet, variant: summary.grandNet >= 0 ? 'success' as const : 'danger' as const, secondary: true },
-    { label: 'صافي النقدي', value: formatCurrency(summary.cashNet), icon: Banknote, variant: summary.cashNet >= 0 ? 'warning' as const : 'danger' as const },
+    // Secondary on mobile: صافي حركة الخزنة duplicates the total banner directly above this row.
+    { label: 'صافي حركة الخزنة', value: formatCurrency(summary.grandNet), icon: Wallet, variant: summary.grandNet >= 0 ? 'success' as const : 'danger' as const, secondary: true },
+    { label: 'صافي الحركة النقدية', value: formatCurrency(summary.cashNet), icon: Banknote, variant: summary.cashNet >= 0 ? 'warning' as const : 'danger' as const },
     { label: 'أعلى طريقة دفع', value: summary.topPaymentMethod || 'لا يوجد', icon: Award, variant: 'primary' as const, secondary: true },
     { label: 'عدد المعاملات', value: summary.transactionCount, icon: Activity, variant: 'default' as const, secondary: true },
   ];
