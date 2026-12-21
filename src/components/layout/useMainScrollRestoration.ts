@@ -54,7 +54,14 @@ const STORAGE_KEY = 'pos-main-scroll-positions';
 const HISTORY_KEY = '__drvoScrollKey';
 const MAX_ENTRIES = 50;
 const MAX_SIGS_PER_ENTRY = 12;
-const RESTORE_TIMEOUT_MS = 4000;
+const RESTORE_TIMEOUT_MS = 6000;
+// After reaching the saved offset, keep guarding: Next's
+// InnerScrollAndFocusHandler runs scrollIntoView()+focus() when the
+// async segment reveals, which can yank the inner scroller back to
+// the top *after* a restore that finished early (live PR #640:
+// back/forward still landed at top on POS/bookings). Re-apply on
+// drift during this window unless the user actually scrolls.
+const RESTORE_GUARD_MS = 2500;
 const USER_INPUT_WINDOW_MS = 1000;
 
 type Pos = { top: number; left: number };
@@ -308,6 +315,33 @@ function onScrollCapture(event: Event) {
   persist();
 }
 
+/**
+ * Snapshot every scrolled element under <main> into the current
+ * entry/path. Called right before push/pop switches identity, so a
+ * position is saved even if its scroll events were missed (inertia
+ * after last event, programmatic scroll, capture listener installed
+ * after the scroll happened).
+ */
+function snapshotCurrentScrollers() {
+  if (!mainEl || !currentPathKey || suppressSaves) return;
+  const entry = currentEntryKey ? touchLru(byEntry, currentEntryKey) : null;
+  const path = touchLru(byPath, currentPathKey);
+  const visit = (el: Element) => {
+    if (isInOverlay(el)) return;
+    const top = el.scrollTop;
+    const left = el.scrollLeft;
+    if (top <= 0 && left === 0) return;
+    const sig = signatureOf(el);
+    if (!sig) return;
+    const pos = { top, left };
+    if (entry) setPos(entry, sig, pos);
+    setPos(path, sig, pos);
+  };
+  visit(mainEl);
+  mainEl.querySelectorAll('*').forEach(visit);
+  flushPersist();
+}
+
 /* ------------------------------------------------------------------ */
 /* Restoring                                                           */
 /* ------------------------------------------------------------------ */
@@ -333,6 +367,7 @@ function startRestore(entryKey: string | null, pathKey: string, pathname: string
 
   suppressSaves = true;
   const startedAt = Date.now();
+  let reachedAt = 0;
   let done = false;
   const touched = new Map<HTMLElement, string>();
   let mutationObserver: MutationObserver | null = null;
@@ -400,7 +435,17 @@ function startRestore(entryKey: string | null, pathKey: string, pathname: string
       if (Math.abs(el.scrollLeft - pos.left) > 2) el.scrollLeft = pos.left;
       if (Math.abs(el.scrollTop - pos.top) > 2) allReached = false;
     }
-    if (allReached || Date.now() - startedAt > RESTORE_TIMEOUT_MS) finish();
+    const now = Date.now();
+    if (allReached) {
+      if (!reachedAt) reachedAt = now;
+      // Guard window: an external reset (Next scrollIntoView/focus on
+      // segment reveal, skeleton swap) re-triggers apply via the
+      // observers/interval and gets corrected until stable.
+      if (now - reachedAt > RESTORE_GUARD_MS) finish();
+    } else {
+      reachedAt = 0;
+    }
+    if (now - startedAt > RESTORE_TIMEOUT_MS) finish();
   };
 
   const schedule = () => {
@@ -455,6 +500,7 @@ function installHistoryPatch() {
   const slot = window as unknown as Record<symbol, HistoryHandler | undefined>;
   slot[HANDLER] = {
     onPush(data, url) {
+      snapshotCurrentScrollers();
       // Every push is a new entry with its own scroll identity. Next
       // drops custom state on push, so stamp here, inside the call.
       currentEntryKey = genEntryKey();
@@ -492,6 +538,10 @@ function installHistoryPatch() {
 const SCROLL_KEYS = new Set(['PageDown', 'PageUp', 'Home', 'End', 'ArrowDown', 'ArrowUp', ' ']);
 
 function onUserInput(event: Event) {
+  // Only genuine scroll gestures cancel a restore. A tap
+  // (pointerdown/touchstart) must not: it killed retries before async
+  // content grew, leaving back/forward at the top.
+  if (event.type === 'pointermove' && !(event as PointerEvent).buttons) return;
   if (event.type === 'keydown') {
     const keyEvent = event as KeyboardEvent;
     if (!SCROLL_KEYS.has(keyEvent.key)) return;
@@ -504,6 +554,8 @@ function onUserInput(event: Event) {
 }
 
 function onPopState(event: PopStateEvent) {
+  // Outgoing page is still mounted: capture its exact offsets first.
+  snapshotCurrentScrollers();
   const state = event.state as Record<string, unknown> | null;
   const key = state && typeof state[HISTORY_KEY] === 'string' ? (state[HISTORY_KEY] as string) : null;
   currentEntryKey = key ?? genEntryKey();
@@ -552,7 +604,7 @@ function bootstrap() {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') flushPersist();
   });
-  for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const) {
+  for (const type of ['wheel', 'touchmove', 'pointermove', 'keydown'] as const) {
     document.addEventListener(type, onUserInput, { capture: true, passive: true });
   }
 }
@@ -632,10 +684,12 @@ export function useMainScrollRestoration(pathname: string | null) {
 
     // Intentional top. Inner scrollers remount with the page at 0;
     // <main> persists across pages, so reset it explicitly. Clear the
-    // new entry's saved positions (clamp pollution from the swap, or
-    // a stale pathname fallback) so a later forward-restore is exact.
+    // new entry's saved positions (clamp pollution from the swap).
+    // Keep the pathname fallback: if an entry key is ever lost, the
+    // last position for that path is still the best restore target —
+    // clearing it made back/forward land at top whenever stamping
+    // missed an entry.
     if (currentEntryKey) byEntry.set(currentEntryKey, new Map());
-    byPath.set(pathKey, new Map());
     if (mainEl && mainEl.scrollTop !== 0) mainEl.scrollTop = 0;
     if (mainEl && mainEl.scrollLeft !== 0) mainEl.scrollLeft = 0;
     persist();

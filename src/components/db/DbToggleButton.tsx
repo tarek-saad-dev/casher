@@ -4,7 +4,23 @@ import { useDbToggle } from "@/hooks/useDbToggle";
 import { Database, Cloud, Server, Loader2 } from "lucide-react";
 
 export function DbToggleButton() {
-  const { currentTarget, isLoading, toggle, dbInfo } = useDbToggle();
+  const { currentTarget, isLoading, toggle, dbInfo, error, refresh } = useDbToggle();
+
+  if (currentTarget === null && error) {
+    // Status fetch failed/timed out: never leave a disabled
+    // «جاري التحميل...» spinner in the header forever — offer retry.
+    return (
+      <button
+        type="button"
+        onClick={() => void refresh()}
+        title={error}
+        className="flex h-8 max-md:h-11 items-center gap-1.5 rounded-lg border border-border bg-muted px-2.5 text-xs text-muted-foreground"
+      >
+        <Database className="size-3.5" />
+        <span>إعادة محاولة الاتصال</span>
+      </button>
+    );
+  }
 
   if (currentTarget === null) {
     return (

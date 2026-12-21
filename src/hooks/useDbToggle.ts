@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import { fetchWithTimeout } from "@/lib/fetchWithTimeout";
 
 type DbTarget = "local" | "cloud";
 
@@ -34,7 +35,7 @@ export function useDbToggle(): UseDbToggleReturn {
 
   const fetchStatus = useCallback(async () => {
     try {
-      const response = await fetch("/api/db/toggle");
+      const response = await fetchWithTimeout("/api/db/toggle", {}, 8000);
       const data = await response.json();
 
       if (data.success) {
@@ -58,7 +59,7 @@ export function useDbToggle(): UseDbToggleReturn {
     setError(null);
 
     try {
-      const response = await fetch("/api/db/toggle", {
+      const response = await fetchWithTimeout("/api/db/toggle", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
       });
@@ -84,7 +85,7 @@ export function useDbToggle(): UseDbToggleReturn {
     setError(null);
 
     try {
-      const response = await fetch("/api/db/toggle", {
+      const response = await fetchWithTimeout("/api/db/toggle", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ target }),
