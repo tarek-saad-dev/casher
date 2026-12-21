@@ -36,7 +36,7 @@ export function TimeWindowEditor({
       {windows.map((w, index) => (
         <div
           key={index}
-          className="rounded-lg border border-zinc-700/70 bg-zinc-950/40 p-3 space-y-2"
+          className="rounded-lg border border-border/70 bg-background/40 p-3 space-y-2"
         >
           <div className="grid grid-cols-2 gap-2">
             <div>
@@ -60,10 +60,10 @@ export function TimeWindowEditor({
               />
             </div>
           </div>
-          <label className="flex items-center gap-2 text-xs text-zinc-300">
+          <label className="flex items-center gap-2 text-xs text-foreground">
             <input
               type="checkbox"
-              className="rounded border-zinc-600"
+              className="rounded border-border"
               checked={w.endDayOffset === 1}
               disabled={disabled}
               onChange={(e) =>
@@ -72,7 +72,7 @@ export function TimeWindowEditor({
             />
             ينتهي في اليوم التالي
           </label>
-          <p className="text-xs text-zinc-400">
+          <p className="text-xs text-muted-foreground">
             معاينة: {formatHhmmPreview(w.start || '—', w.end || '—', w.endDayOffset)}
           </p>
           <Button

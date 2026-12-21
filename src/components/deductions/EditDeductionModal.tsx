@@ -157,7 +157,7 @@ export default function EditDeductionModal({
               تاريخ التسجيل الأصلي:{' '}
               <span className="font-bold text-foreground">{formatDate(deduction.invDate)}</span>
             </p>
-            <p className="text-xs text-amber-600 mt-1">
+            <p className="text-xs text-warning mt-1">
               ⓘ سيتم الاحتفاظ بتاريخ التسجيل الأصلي وإضافة تاريخ التعديل للسجل
             </p>
           </div>

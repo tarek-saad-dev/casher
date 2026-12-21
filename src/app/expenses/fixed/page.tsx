@@ -12,7 +12,7 @@ export default function FixedExpensesPage() {
       <EmptyState
         title="قريباً"
         description="هذه الصفحة مخصصة لإدارة المصروفات الثابتة والدورية. سيتم تفعيلها قريباً."
-        icon={<FileMinus className="w-8 h-8 text-amber-500" />}
+        icon={<FileMinus className="w-8 h-8 text-warning" />}
       />
     </div>
   );

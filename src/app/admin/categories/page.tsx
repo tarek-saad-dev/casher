@@ -279,8 +279,8 @@ export default function CategoriesPage() {
                       variant="ghost" size="sm"
                       className={`min-h-11 md:h-7 md:min-h-0 px-2 text-xs gap-1 ${
                         isActive
-                          ? 'text-muted-foreground hover:text-warning hover:bg-warning-soft'
-                          : 'text-muted-foreground hover:text-success hover:bg-success-soft'
+                          ? 'text-muted-foreground hover:text-warning hover:bg-warning/20'
+                          : 'text-muted-foreground hover:text-success hover:bg-success/20'
                       }`}
                       onClick={() => setPendingAction({ kind: 'toggle', cat })}
                       disabled={toggling === cat.ExpINID}

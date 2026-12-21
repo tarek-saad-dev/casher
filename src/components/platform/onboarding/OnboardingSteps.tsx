@@ -90,7 +90,7 @@ export function BusinessStep({ draft, update, issues, packs }: StepProps & { pac
           />
           <div className="space-y-1 text-sm">
             <span className="text-muted-foreground">
-              نوع النشاط <span className="text-rose-500">*</span>
+              نوع النشاط <span className="text-destructive">*</span>
             </span>
             <div className="flex flex-wrap gap-2">
               {packs.map((p) => (
@@ -109,7 +109,7 @@ export function BusinessStep({ draft, update, issues, packs }: StepProps & { pac
                 </button>
               ))}
             </div>
-            {err('industryPackCode') && <span className="block text-xs text-rose-500">{err('industryPackCode')}</span>}
+            {err('industryPackCode') && <span className="block text-xs text-destructive">{err('industryPackCode')}</span>}
           </div>
           <Field label="هاتف المنشأة" dir="ltr" value={b.businessPhone ?? ''} onChange={(v) => setBiz({ businessPhone: opt(v) })} />
           <Field label="تذييل الإيصال" value={b.receiptFooter ?? ''} onChange={(v) => setBiz({ receiptFooter: opt(v) })} />
@@ -280,14 +280,14 @@ function PasswordField({
   return (
     <div className="space-y-1 text-sm">
       <span className="text-muted-foreground">
-        {label} <span className="text-rose-500">*</span>
+        {label} <span className="text-destructive">*</span>
       </span>
       <div className="flex gap-1">
         <input
           type={visible ? 'text' : 'password'}
           dir="ltr"
           autoComplete="new-password"
-          className={`${inputClass} ${error ? 'border-rose-500' : ''}`}
+          className={`${inputClass} ${error ? 'border-destructive' : ''}`}
           value={value}
           onChange={(e) => onChange(e.target.value)}
         />
@@ -308,7 +308,7 @@ function PasswordField({
         </SmallButton>
       </div>
       {error ? (
-        <span className="block text-xs text-rose-500">{error}</span>
+        <span className="block text-xs text-destructive">{error}</span>
       ) : (
         <span className="block text-xs text-muted-foreground">{MIN_PASSWORD_LENGTH} أحرف على الأقل</span>
       )}
@@ -385,7 +385,7 @@ export function AppsStep({ update, issues, pack, apps, appNames }: StepProps) {
       {section('موصى به', groups.recommended, false)}
       {section('اختياري', groups.optional, false)}
       {issues.filter((i) => i.severity === 'error').map((i, n) => (
-        <p key={n} className="text-xs text-rose-500">{i.message}</p>
+        <p key={n} className="text-xs text-destructive">{i.message}</p>
       ))}
       <p className="text-xs text-muted-foreground">التطبيقات المرتبطة تُضاف تلقائياً عند الحاجة. الإجمالي: {apps.length}</p>
     </div>
@@ -434,7 +434,7 @@ export function PlanStep({ draft, update, issues, plans }: StepProps & { plans: 
             </button>
           ))}
         </div>
-        {fieldError(issues, 'planCode') && <p className="text-xs text-rose-500">{fieldError(issues, 'planCode')}</p>}
+        {fieldError(issues, 'planCode') && <p className="text-xs text-destructive">{fieldError(issues, 'planCode')}</p>}
       </Card>
       <Card title="حالة الاشتراك">
         <div className="flex flex-wrap gap-4">
@@ -479,7 +479,7 @@ export function BookingStep({ draft, update, issues }: StepProps) {
               </div>
             </div>
             {(err(`booking.${i}`) || err(`booking.${i}.allow`)) && (
-              <p className="text-xs text-rose-500">{err(`booking.${i}`) ?? err(`booking.${i}.allow`)}</p>
+              <p className="text-xs text-destructive">{err(`booking.${i}`) ?? err(`booking.${i}.allow`)}</p>
             )}
           </Card>
         );
@@ -519,7 +519,7 @@ export function AiStep({ draft, update, issues, apps, pack }: StepProps) {
               value={draft.ai.assistantPersona ?? ''}
               onChange={(e) => setAi({ assistantPersona: opt(e.target.value) })}
             />
-            {err('ai.assistantPersona') && <span className="block text-xs text-rose-500">{err('ai.assistantPersona')}</span>}
+            {err('ai.assistantPersona') && <span className="block text-xs text-destructive">{err('ai.assistantPersona')}</span>}
           </label>
           <div className="space-y-2">
             <div className="flex items-center justify-between">

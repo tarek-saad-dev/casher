@@ -65,7 +65,7 @@ export default function PayrollTargetsSetupPage() {
       </div>
 
       {error && (
-        <div className="mt-4 rounded-xl border border-rose-500/40 bg-rose-950/30 p-3 text-sm text-rose-200">
+        <div className="mt-4 rounded-xl border border-destructive/40 bg-destructive-soft p-3 text-sm text-destructive">
           {error}
         </div>
       )}
@@ -106,7 +106,7 @@ export default function PayrollTargetsSetupPage() {
                   <td className="px-3 py-2">
                     <span
                       className={
-                        r.finalStatus === 'ready' ? 'text-emerald-300' : 'text-amber-200'
+                        r.finalStatus === 'ready' ? 'text-success' : 'text-warning'
                       }
                     >
                       {r.finalStatus === 'ready' ? 'جاهز' : r.blockers.join(' · ')}

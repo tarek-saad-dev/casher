@@ -725,7 +725,7 @@ export default function PrintInvoiceModal({ open, invID, onClose }: PrintInvoice
               </div>
             )}
             {printSuccess && (
-              <p role="status" className="text-sm text-green-700 mt-2">تم إرسال الفاتورة إلى قائمة انتظار الطابعة.</p>
+              <p role="status" className="text-sm text-success mt-2">تم إرسال الفاتورة إلى قائمة انتظار الطابعة.</p>
             )}
             {/* Action buttons */}
             <div className="flex gap-2 justify-end mt-3">

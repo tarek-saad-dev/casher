@@ -663,7 +663,7 @@ export default function ReceiptStudioEditor() {
           </div>
           <div
             className="min-h-[650px] overflow-auto px-4 py-8 sm:px-6"
-            style={{ backgroundImage: 'radial-gradient(circle at 1px 1px, rgba(140,140,140,0.24) 1px, transparent 0)', backgroundSize: '18px 18px' }}
+            style={{ backgroundImage: 'radial-gradient(circle at 1px 1px, color-mix(in oklab, var(--muted-foreground) 24%, transparent) 1px, transparent 0)', backgroundSize: '18px 18px' }}
           >
             <div className="flex min-w-max flex-col items-center">
               <div className="mb-3 text-[11px] font-semibold tracking-wider text-muted-foreground">THERMAL PAPER · XP-80</div>
@@ -737,7 +737,7 @@ export default function ReceiptStudioEditor() {
                   onCheckedChange={(checked) => changeBlock({ enabled: checked })}/>
               </label>
               {selected.locked && (
-                <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs">
+                <p className="rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs">
                   الطبقة مقفولة. فك القفل لتعديل محتواها.
                 </p>
               )}
@@ -883,7 +883,7 @@ export default function ReceiptStudioEditor() {
         <LocalPrintConnectionHelp errorCode={printFailureCode} />
       )}
       {message && (
-        <div role="status" className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm">
+        <div role="status" className="flex items-center gap-2 rounded-xl border border-warning/30 bg-warning/10 px-4 py-3 text-sm">
           <Info className="size-4"/>{message}
           <button type="button" className="mr-auto text-xs underline" onClick={() => setMessage(null)}>إغلاق</button>
         </div>

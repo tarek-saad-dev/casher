@@ -12,7 +12,7 @@ export default function TodayRevenuePage() {
       <EmptyState
         title="قريباً"
         description="هذه الصفحة مخصصة لإيرادات اليوم غير المرتبطة بفواتير البيع المباشرة. سيتم تفعيلها قريباً."
-        icon={<Coins className="w-8 h-8 text-amber-500" />}
+        icon={<Coins className="w-8 h-8 text-warning" />}
       />
     </div>
   );

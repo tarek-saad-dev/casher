@@ -52,31 +52,31 @@ export function AvailabilityLayerEffect({
   if (!showSnapshot && !effectAr) return null;
 
   return (
-    <div className="mt-2 rounded border border-zinc-800/80 bg-zinc-950/60 px-2 py-1.5 text-[11px] space-y-1">
+    <div className="mt-2 rounded border border-border/80 bg-background/60 px-2 py-1.5 text-[11px] space-y-1">
       {showSnapshot && snapshot && (
         <>
-          <div className="flex gap-2 text-zinc-500">
+          <div className="flex gap-2 text-muted-foreground">
             <span className="shrink-0">قبل:</span>
-            <span className="text-zinc-300">
+            <span className="text-foreground">
               {formatWins(snapshot.beforeWindows, 'before')}
             </span>
           </div>
-          <div className="flex gap-2 text-zinc-500">
+          <div className="flex gap-2 text-muted-foreground">
             <span className="shrink-0">تأثير:</span>
-            <span className="text-amber-200/90">
+            <span className="text-warning">
               {effectAr || formatEffectCode(snapshot.effectCode)}
             </span>
           </div>
-          <div className="flex gap-2 text-zinc-500">
+          <div className="flex gap-2 text-muted-foreground">
             <span className="shrink-0">بعد:</span>
-            <span className="text-zinc-200">
+            <span className="text-foreground">
               {formatWins(snapshot.afterWindows, 'after')}
             </span>
           </div>
         </>
       )}
       {!showSnapshot && effectAr && (
-        <p className="text-zinc-300 whitespace-pre-line">{effectAr}</p>
+        <p className="text-foreground whitespace-pre-line">{effectAr}</p>
       )}
     </div>
   );

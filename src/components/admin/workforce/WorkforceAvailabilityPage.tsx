@@ -352,7 +352,7 @@ export function WorkforceAvailabilityPage() {
           {Array.from({ length: 6 }).map((_, i) => (
             <div
               key={i}
-              className="h-40 animate-pulse rounded-xl border border-zinc-800 bg-zinc-900/50"
+              className="h-40 animate-pulse rounded-xl border border-border bg-card/50"
             />
           ))}
         </div>
@@ -360,19 +360,19 @@ export function WorkforceAvailabilityPage() {
 
       {!loading && error && (
         <div
-          className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-6 text-center space-y-3"
+          className="rounded-xl border border-destructive/40 bg-destructive-soft p-6 text-center space-y-3"
           role="alert"
         >
-          <p className="text-sm text-rose-200">{error}</p>
+          <p className="text-sm text-destructive">{error}</p>
           {errorCode && (
-            <details className="text-[11px] text-rose-300/80">
+            <details className="text-[11px] text-destructive">
               <summary className="cursor-pointer">تفاصيل تقنية</summary>
               <code>{errorCode}</code>
             </details>
           )}
           <button
             type="button"
-            className="text-sm underline text-rose-100"
+            className="text-sm underline text-destructive"
             onClick={() => void loadDay(selectedDate)}
           >
             إعادة المحاولة
@@ -516,7 +516,7 @@ export function WorkforceAvailabilityPage() {
 
       {toast && (
         <div
-          className="fixed bottom-4 left-1/2 z-[60] max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-lg text-center bg-zinc-100 px-4 py-2 text-sm text-zinc-900 shadow-lg"
+          className="fixed bottom-4 left-1/2 z-[60] max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-lg text-center bg-muted px-4 py-2 text-sm text-foreground shadow-lg"
           role="status"
           aria-live="polite"
         >

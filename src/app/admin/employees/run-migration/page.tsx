@@ -25,8 +25,8 @@ export default function RunMigrationPage() {
     <div className="p-3 sm:p-6 max-w-2xl mx-auto" dir="rtl">
       <h1 className="text-2xl font-bold mb-6">تشغيل Migration للموظفين</h1>
       
-      <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 mb-6">
-        <p className="text-sm text-yellow-800">
+      <div className="bg-warning-soft border border-warning/30 rounded-lg p-4 mb-6">
+        <p className="text-sm text-warning">
           هذه الصفحة لإصلاح مشكلة الأعمدة المفقودة في جدول الموظفين.
           اضغط على الزر أدناه لتشغيل الـ migration.
         </p>
@@ -35,14 +35,14 @@ export default function RunMigrationPage() {
       <button
         onClick={runMigration}
         disabled={loading}
-        className="bg-blue-600 text-white px-6 py-3 rounded-lg hover:bg-blue-700 disabled:opacity-50"
+        className="bg-info text-info-foreground px-6 py-3 rounded-lg hover:bg-info/90 disabled:opacity-50"
       >
         {loading ? 'جاري التشغيل...' : 'تشغيل Migration'}
       </button>
 
       {result && (
         <div className={`mt-6 p-4 rounded-lg ${
-          result.success ? 'bg-green-50 border border-green-200' : 'bg-red-50 border border-red-200'
+          result.success ? 'bg-success-soft border border-success/30' : 'bg-destructive-soft border border-destructive/30'
         }`}>
           <h3 className="font-bold mb-2">
             {result.success ? '✅ نجح' : '❌ فشل'}

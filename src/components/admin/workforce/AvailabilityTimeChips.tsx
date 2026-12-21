@@ -19,7 +19,7 @@ export function AvailabilityTimeChips({
   className?: string;
 }) {
   if (!windows.length) {
-    return <span className="text-xs text-zinc-500">{emptyLabel}</span>;
+    return <span className="text-xs text-muted-foreground">{emptyLabel}</span>;
   }
   return (
     <div className={cn('flex flex-wrap gap-1.5', className)}>
@@ -28,11 +28,11 @@ export function AvailabilityTimeChips({
         return (
           <span
             key={`${w.start}-${w.end}-${offset}-${i}`}
-            className="inline-flex items-center gap-1 rounded-md border border-zinc-700/80 bg-zinc-900/60 px-2 py-0.5 text-xs text-zinc-100"
+            className="inline-flex items-center gap-1 rounded-md border border-border/80 bg-card/60 px-2 py-0.5 text-xs text-foreground"
           >
             {formatHhmmPreview(w.start, w.end, offset)}
             {offset === 1 && (
-              <span className="text-[10px] text-amber-300" title="ينتهي في اليوم التالي">
+              <span className="text-[10px] text-warning" title="ينتهي في اليوم التالي">
                 ليلة
               </span>
             )}

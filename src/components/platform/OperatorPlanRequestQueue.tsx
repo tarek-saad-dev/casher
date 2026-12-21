@@ -38,7 +38,7 @@ export default function OperatorPlanRequestQueue() {
       <h2 className="text-2xl font-bold">طلبات الاشتراك</h2>
       <p className="text-sm text-muted-foreground">طلبات للتواصل اليدوي فقط — التواصل أو الرفض لا يساوي الدفع أو التفعيل.</p>
     </div>
-    {error && <div role="alert" className="rounded-xl border border-rose-500/30 p-3 text-sm text-rose-500">{error}</div>}
+    {error && <div role="alert" className="rounded-xl border border-destructive/30 p-3 text-sm text-destructive">{error}</div>}
     {loading ? <div className="flex gap-2 text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> جاري التحميل…</div> :
       requests.length === 0 ? <div className="rounded-2xl border border-border p-6 text-sm text-muted-foreground">لا توجد طلبات قيد المراجعة.</div> :
       <div className="space-y-3">

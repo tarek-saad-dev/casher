@@ -381,8 +381,8 @@ export default function ExpenseReceiptPopup({ open, expense, onClose }: ExpenseR
         {/* Header */}
         <div className="flex items-center justify-between mb-2">
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-full bg-green-500/10 flex items-center justify-center">
-              <CheckCircle2 className="w-4 h-4 text-green-500" />
+            <div className="w-8 h-8 rounded-full bg-success-soft flex items-center justify-center">
+              <CheckCircle2 className="w-4 h-4 text-success" />
             </div>
             <div>
               <p className="text-sm font-bold">تم تسجيل المصروف</p>
@@ -398,7 +398,7 @@ export default function ExpenseReceiptPopup({ open, expense, onClose }: ExpenseR
         </div>
 
         {expense.ledgerNote ? (
-          <p className="text-xs text-green-600 mb-2">{expense.ledgerNote}</p>
+          <p className="text-xs text-success mb-2">{expense.ledgerNote}</p>
         ) : null}
 
         {/* Receipt Mini Preview */}
@@ -430,14 +430,14 @@ export default function ExpenseReceiptPopup({ open, expense, onClose }: ExpenseR
         </div>
 
         {printSuccess && (
-          <p className="text-xs text-green-600 mb-2 flex items-center gap-1">
+          <p className="text-xs text-success mb-2 flex items-center gap-1">
             <CheckCircle2 className="w-3 h-3" />
             {printSuccess}
           </p>
         )}
 
         {printError && (
-          <div className="mb-2 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-200 space-y-1">
+          <div className="mb-2 rounded border border-warning/40 bg-warning-soft p-2 text-xs text-warning space-y-1">
             <div className="flex items-start gap-1.5">
               <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
               <p>{printError.userMessage}</p>

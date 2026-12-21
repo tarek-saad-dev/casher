@@ -66,13 +66,13 @@ export function EmployeeAvailabilityCard({
 
   return (
     <article
-      className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-4 space-y-3"
+      className="rounded-xl border border-border bg-background/60 p-4 space-y-3"
       aria-label={`توافر ${employee.employeeName}`}
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h3 className="text-base font-semibold text-white">{employee.employeeName}</h3>
-          {employee.job && <p className="text-xs text-zinc-500">{employee.job}</p>}
+          <h3 className="text-base font-semibold text-foreground">{employee.employeeName}</h3>
+          {employee.job && <p className="text-xs text-muted-foreground">{employee.job}</p>}
         </div>
         <AvailabilityStatusBadge
           statusKey={employee.uiStatus.key}
@@ -82,32 +82,32 @@ export function EmployeeAvailabilityCard({
 
       {decision && (
         <div
-          className="rounded-lg border border-amber-500/30 bg-amber-950/20 px-3 py-2 space-y-1.5"
+          className="rounded-lg border border-warning/30 bg-warning-soft px-3 py-2 space-y-1.5"
           role="status"
         >
-          <p className="text-[11px] font-medium text-amber-100">{decision.summaryAr}</p>
+          <p className="text-[11px] font-medium text-warning">{decision.summaryAr}</p>
           {decision.decidingLayerTitleAr && (
-            <p className="text-[11px] text-zinc-300">
+            <p className="text-[11px] text-foreground">
               مصدر القرار:{' '}
-              <span className="text-amber-50">
+              <span className="text-warning">
                 الطبقة {decision.decidingLayerOrder} · {decision.decidingLayerTitleAr}
               </span>
             </p>
           )}
           {decision.whyAr[0] && (
-            <p className="text-[11px] text-zinc-400 leading-relaxed">{decision.whyAr[0]}</p>
+            <p className="text-[11px] text-muted-foreground leading-relaxed">{decision.whyAr[0]}</p>
           )}
           {decision.whyAr[1] && (
-            <p className="text-[11px] text-zinc-400 leading-relaxed">{decision.whyAr[1]}</p>
+            <p className="text-[11px] text-muted-foreground leading-relaxed">{decision.whyAr[1]}</p>
           )}
           {decision.howToChangeAr[0] && (
-            <p className="text-[11px] text-emerald-200/90 leading-relaxed">
+            <p className="text-[11px] text-success leading-relaxed">
               تحكم: {decision.howToChangeAr[0]}
             </p>
           )}
           <button
             type="button"
-            className="text-[11px] text-sky-300 underline-offset-2 hover:underline"
+            className="text-[11px] text-info underline-offset-2 hover:underline"
             onClick={onExplain}
           >
             عرض الطبقات بالترتيب
@@ -117,31 +117,31 @@ export function EmployeeAvailabilityCard({
 
       <dl className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
         <div>
-          <dt className="text-zinc-500">مصدر الجدول</dt>
-          <dd className="text-zinc-200">
+          <dt className="text-muted-foreground">مصدر الجدول</dt>
+          <dd className="text-foreground">
             {BASE_SCHEDULE_SOURCE_AR[employee.dayPlan.baseScheduleSource] ??
               employee.dayPlan.baseScheduleSource}
           </dd>
         </div>
         <div>
-          <dt className="text-zinc-500">الجدول الأساسي</dt>
-          <dd className="text-zinc-200 font-mono">{weeklyLabel}</dd>
+          <dt className="text-muted-foreground">الجدول الأساسي</dt>
+          <dd className="text-foreground font-mono">{weeklyLabel}</dd>
         </div>
         <div className="sm:col-span-2">
-          <dt className="text-zinc-500 mb-1">النوافذ الفعلية</dt>
+          <dt className="text-muted-foreground mb-1">النوافذ الفعلية</dt>
           <dd>
             <AvailabilityTimeChips windows={employee.dayPlan.effectiveWindows} />
           </dd>
         </div>
         <div>
-          <dt className="text-zinc-500">الحضور</dt>
-          <dd className="text-zinc-200">
+          <dt className="text-muted-foreground">الحضور</dt>
+          <dd className="text-foreground">
             {employee.dayPlan.attendanceState?.status ?? '—'}
           </dd>
         </div>
         <div>
-          <dt className="text-zinc-500">حالة التعديل</dt>
-          <dd className="text-zinc-200">
+          <dt className="text-muted-foreground">حالة التعديل</dt>
+          <dd className="text-foreground">
             {DAILY_ADJUSTMENT_STATE_AR[employee.dayPlan.dailyAdjustmentState] ??
               employee.dayPlan.dailyAdjustmentState}
           </dd>
@@ -149,22 +149,22 @@ export function EmployeeAvailabilityCard({
       </dl>
 
       {employee.dayPlan.blockedIntervals.length > 0 && (
-        <p className="text-xs text-amber-200/90">
+        <p className="text-xs text-warning">
           فترات محظورة: {employee.dayPlan.blockedIntervals.length}
         </p>
       )}
 
       {employee.dayPlan.isOvernight && (
-        <Badge variant="outline" className="text-amber-200 border-amber-500/40">
+        <Badge variant="outline" className="text-warning border-warning/40">
           ليلة / ينتهي اليوم التالي
         </Badge>
       )}
 
       {!decision && (employee.reasonLabelAr || employee.dayPlan.denyReasonCode) && (
-        <p className="text-xs text-zinc-400">
+        <p className="text-xs text-muted-foreground">
           {employee.reasonLabelAr}
           {employee.dayPlan.denyReasonCode ? (
-            <span className="font-mono text-zinc-600 ms-2">
+            <span className="font-mono text-muted-foreground ms-2">
               {employee.dayPlan.denyReasonCode}
             </span>
           ) : null}

@@ -17,7 +17,7 @@ const ROLE_COLORS: Record<string, string> = {
   manager:     'bg-info-soft text-info border-info/30',
   cashier:     'bg-success-soft text-success border-success/30',
   accountant:  'bg-info-soft text-info border-info/30',
-  receptionist:'bg-pink-500/20 text-pink-300 border-pink-500/30',
+  receptionist:'bg-brand-soft text-brand border-brand/30',
   partner:     'bg-warning-soft text-warning border-warning/30',
   viewer:      'bg-muted text-foreground border-border',
 };
@@ -272,7 +272,7 @@ export default function UsersPermissionsPage() {
                               type="checkbox"
                               checked={active}
                               onChange={() => toggleRole(user.userID, role.RoleKey)}
-                              className="w-4 h-4 accent-purple-500"
+                              className="w-4 h-4 accent-brand"
                             />
                             <div>
                               <p className="text-xs font-medium text-foreground">{role.RoleName}</p>
@@ -286,7 +286,7 @@ export default function UsersPermissionsPage() {
                       <button
                         onClick={() => save(user.userID)}
                         disabled={saving === user.userID}
-                        className="flex items-center gap-2 px-4 py-2 bg-brand-soft hover:bg-brand-soft text-brand border border-brand/30 rounded-xl text-sm font-medium transition-colors disabled:opacity-50"
+                        className="flex items-center gap-2 px-4 py-2 bg-brand-soft hover:bg-brand/20 text-brand border border-brand/30 rounded-xl text-sm font-medium transition-colors disabled:opacity-50"
                       >
                         {saving === user.userID ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />

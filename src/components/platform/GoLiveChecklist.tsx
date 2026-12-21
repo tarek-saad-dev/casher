@@ -5,9 +5,9 @@ import { platformFetch } from '@/components/platform/platformFetch';
 import type { TenantGoLiveReport } from '@/platform/onboarding/goLiveTypes';
 
 function milestoneTone(status: string): string {
-  if (status === 'done') return 'border-emerald-500/30 bg-emerald-500/5';
+  if (status === 'done') return 'border-success/30 bg-success-soft';
   if (status === 'not_applicable') return 'border-border bg-muted/20';
-  return 'border-amber-500/30 bg-amber-500/5';
+  return 'border-warning/30 bg-warning-soft';
 }
 
 function milestoneIcon(status: string): string {
@@ -69,7 +69,7 @@ export default function GoLiveChecklist({ tenantId }: { tenantId: string }) {
         </div>
       </div>
 
-      {error && <p className="text-sm text-rose-500">{error}</p>}
+      {error && <p className="text-sm text-destructive">{error}</p>}
       {!report && !error && <p className="text-sm text-muted-foreground">جاري تحميل قائمة التشغيل…</p>}
 
       {report && (
@@ -77,7 +77,7 @@ export default function GoLiveChecklist({ tenantId }: { tenantId: string }) {
           <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-center">
             <div>
               <div className="mb-1 flex items-center justify-between gap-3 text-xs">
-                <span className={report.status === 'READY_FOR_HANDOFF' ? 'text-emerald-600' : 'text-amber-600'}>
+                <span className={report.status === 'READY_FOR_HANDOFF' ? 'text-success' : 'text-warning'}>
                   {report.status === 'READY_FOR_HANDOFF' ? 'جاهز للتسليم والتشغيل' : 'جاري استكمال التشغيل'}
                 </span>
                 <span className="font-mono text-muted-foreground">
@@ -115,10 +115,10 @@ export default function GoLiveChecklist({ tenantId }: { tenantId: string }) {
                   <span
                     className={
                       m.status === 'done'
-                        ? 'text-emerald-600'
+                        ? 'text-success'
                         : m.status === 'not_applicable'
                           ? 'text-muted-foreground'
-                          : 'text-amber-600'
+                          : 'text-warning'
                     }
                   >
                     {milestoneIcon(m.status)}
@@ -134,7 +134,7 @@ export default function GoLiveChecklist({ tenantId }: { tenantId: string }) {
                     </div>
                     <p className="mt-1 text-xs text-muted-foreground">{m.detail}</p>
                     {m.status === 'pending' && (
-                      <p className="mt-2 text-xs font-medium text-amber-700 dark:text-amber-400">
+                      <p className="mt-2 text-xs font-medium text-warning">
                         التالي: {m.action}
                       </p>
                     )}
@@ -144,7 +144,7 @@ export default function GoLiveChecklist({ tenantId }: { tenantId: string }) {
             ))}
           </div>
 
-          <div className="rounded-lg border border-sky-500/20 bg-sky-500/5 p-3 text-xs">
+          <div className="rounded-lg border border-info/20 bg-info-soft p-3 text-xs">
             <b>ترتيب التنفيذ المقترح:</b>{' '}
             سجّل دخول العميل → ابدأ يوم التشغيل → افتح وردية → نفّذ أول فاتورة → راجع الخزنة والتقرير
             {report.bookingInstalled ? ' → أنشئ أول حجز' : ''}. تفعيل الحجز العام وربط WhatsApp يظلان خطوتين منفصلتين بعد ثبات التشغيل الداخلي.

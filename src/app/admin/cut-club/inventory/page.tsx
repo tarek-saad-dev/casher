@@ -40,22 +40,22 @@ interface InventoryItem {
 const statusConfig = {
   ACTIVE: {
     label: 'نشط',
-    color: 'bg-green-500/10 text-green-400 border-green-500/30',
+    color: 'bg-success-soft text-success border-success/30',
     icon: CheckCircle2,
   },
   USED: {
     label: 'مستخدم',
-    color: 'bg-blue-500/10 text-blue-400 border-blue-500/30',
+    color: 'bg-info-soft text-info border-info/30',
     icon: CheckCircle2,
   },
   EXPIRED: {
     label: 'منتهي',
-    color: 'bg-red-500/10 text-red-400 border-red-500/30',
+    color: 'bg-destructive-soft text-destructive border-destructive/30',
     icon: XCircle,
   },
   CANCELLED: {
     label: 'ملغي',
-    color: 'bg-zinc-500/10 text-zinc-400 border-zinc-500/30',
+    color: 'bg-muted-foreground/10 text-muted-foreground border-border/30',
     icon: Ban,
   },
 };
@@ -107,31 +107,31 @@ export default function InventoryPage() {
   };
 
   return (
-    <div className="min-h-full force-dark bg-[#0a0a0a] text-white">
+    <div className="min-h-full bg-background text-foreground">
       <PageHeader
         icon={Package}
         title="مخزون العملاء"
         description="عرض جميع المكافآت المشتراة وحالتها"
-        gradient="from-purple-500/20 to-pink-600/20"
+        gradient="from-brand-soft to-primary-soft"
       />
 
       <div className="px-4 sm:px-6 py-6 space-y-6">
         <PremiumCard>
           <div className="flex flex-col md:flex-row gap-4">
             <div className="flex-1 relative">
-              <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" />
+              <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
               <Input
                 placeholder="بحث بالعميل أو رمز القسيمة..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="pr-10 bg-zinc-800 border-zinc-700"
+                className="pr-10 bg-muted border-border"
               />
             </div>
             <Select value={selectedStatus || '_all'} onValueChange={(v) => setSelectedStatus(v === '_all' ? '' : v)}>
-              <SelectTrigger className="w-full md:w-40 bg-zinc-800 border-zinc-700">
+              <SelectTrigger className="w-full md:w-40 bg-muted border-border">
                 <SelectValue placeholder="الحالة" />
               </SelectTrigger>
-              <SelectContent className="bg-zinc-800 border-zinc-700">
+              <SelectContent className="bg-muted border-border">
                 <SelectItem value="_all">الكل</SelectItem>
                 <SelectItem value="ACTIVE">نشط</SelectItem>
                 <SelectItem value="USED">مستخدم</SelectItem>
@@ -156,67 +156,67 @@ export default function InventoryPage() {
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full">
-                <thead className="bg-zinc-800/50 border-b border-zinc-800">
+                <thead className="bg-muted/50 border-b border-border">
                   <tr>
-                    <th className="px-6 py-4 text-right text-sm font-semibold text-zinc-400">
+                    <th className="px-6 py-4 text-right text-sm font-semibold text-muted-foreground">
                       العميل
                     </th>
-                    <th className="px-6 py-4 text-right text-sm font-semibold text-zinc-400">
+                    <th className="px-6 py-4 text-right text-sm font-semibold text-muted-foreground">
                       المنتج
                     </th>
-                    <th className="px-6 py-4 text-right text-sm font-semibold text-zinc-400">
+                    <th className="px-6 py-4 text-right text-sm font-semibold text-muted-foreground">
                       رمز القسيمة
                     </th>
-                    <th className="px-6 py-4 text-right text-sm font-semibold text-zinc-400">
+                    <th className="px-6 py-4 text-right text-sm font-semibold text-muted-foreground">
                       تاريخ الشراء
                     </th>
-                    <th className="px-6 py-4 text-right text-sm font-semibold text-zinc-400">
+                    <th className="px-6 py-4 text-right text-sm font-semibold text-muted-foreground">
                       تاريخ الانتهاء
                     </th>
-                    <th className="px-6 py-4 text-right text-sm font-semibold text-zinc-400">
+                    <th className="px-6 py-4 text-right text-sm font-semibold text-muted-foreground">
                       الحالة
                     </th>
-                    <th className="px-6 py-4 text-center text-sm font-semibold text-zinc-400">
+                    <th className="px-6 py-4 text-center text-sm font-semibold text-muted-foreground">
                       إجراءات
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-zinc-800">
+                <tbody className="divide-y divide-border">
                   {filteredItems.map((item) => {
                     const StatusIcon = statusConfig[item.status].icon;
                     return (
                       <tr
                         key={item.inventoryId}
-                        className="hover:bg-zinc-800/30 transition-colors"
+                        className="hover:bg-muted/30 transition-colors"
                       >
                         <td className="px-6 py-4">
                           <div>
-                            <p className="font-medium text-white">{item.clientName}</p>
-                            <p className="text-xs text-zinc-500">{item.clientPhone}</p>
+                            <p className="font-medium text-foreground">{item.clientName}</p>
+                            <p className="text-xs text-muted-foreground">{item.clientPhone}</p>
                           </div>
                         </td>
                         <td className="px-6 py-4">
                           <div>
-                            <p className="text-sm font-medium text-white">
+                            <p className="text-sm font-medium text-foreground">
                               {item.itemNameAr}
                             </p>
-                            <p className="text-xs text-zinc-400">{item.itemNameEn}</p>
+                            <p className="text-xs text-muted-foreground">{item.itemNameEn}</p>
                           </div>
                         </td>
                         <td className="px-6 py-4">
-                          <code className="text-sm font-mono text-yellow-400 bg-yellow-500/10 px-2 py-1 rounded">
+                          <code className="text-sm font-mono text-warning bg-warning-soft px-2 py-1 rounded">
                             {item.voucherCode}
                           </code>
                         </td>
                         <td className="px-6 py-4">
-                          <div className="flex items-center gap-2 text-sm text-zinc-300">
-                            <Calendar className="h-4 w-4 text-zinc-500" />
+                          <div className="flex items-center gap-2 text-sm text-foreground">
+                            <Calendar className="h-4 w-4 text-muted-foreground" />
                             {formatDate(item.purchaseDate)}
                           </div>
                         </td>
                         <td className="px-6 py-4">
-                          <div className="flex items-center gap-2 text-sm text-zinc-300">
-                            <Clock className="h-4 w-4 text-zinc-500" />
+                          <div className="flex items-center gap-2 text-sm text-foreground">
+                            <Clock className="h-4 w-4 text-muted-foreground" />
                             {item.expiryDate ? formatDate(item.expiryDate) : '—'}
                           </div>
                         </td>
@@ -233,7 +233,7 @@ export default function InventoryPage() {
                             <Button
                               variant="ghost"
                               size="sm"
-                              disabled aria-label="عرض العنصر (غير متاح حاليًا)" className="min-h-11 min-w-11 text-blue-400 hover:text-blue-300 hover:bg-blue-400/10 md:min-h-0 md:min-w-0"
+                              disabled aria-label="عرض العنصر (غير متاح حاليًا)" className="min-h-11 min-w-11 text-info hover:text-info hover:bg-info/20 md:min-h-0 md:min-w-0"
                             >
                               <Eye className="w-4 h-4" />
                             </Button>
@@ -242,14 +242,14 @@ export default function InventoryPage() {
                                 <Button
                                   variant="ghost"
                                   size="sm"
-                                  disabled aria-label="تأكيد استخدام العنصر (غير متاح حاليًا)" className="min-h-11 min-w-11 text-green-400 hover:text-green-300 hover:bg-green-400/10 md:min-h-0 md:min-w-0"
+                                  disabled aria-label="تأكيد استخدام العنصر (غير متاح حاليًا)" className="min-h-11 min-w-11 text-success hover:text-success hover:bg-success/20 md:min-h-0 md:min-w-0"
                                 >
                                   <CheckCircle2 className="w-4 h-4" />
                                 </Button>
                                 <Button
                                   variant="ghost"
                                   size="sm"
-                                  disabled aria-label="إلغاء العنصر (غير متاح حاليًا)" className="min-h-11 min-w-11 text-red-400 hover:text-red-300 hover:bg-red-400/10 md:min-h-0 md:min-w-0"
+                                  disabled aria-label="إلغاء العنصر (غير متاح حاليًا)" className="min-h-11 min-w-11 text-destructive hover:text-destructive hover:bg-destructive/20 md:min-h-0 md:min-w-0"
                                 >
                                   <Ban className="w-4 h-4" />
                                 </Button>

@@ -132,7 +132,7 @@ export default function MonthlyBusinessReportPage() {
           <button
             onClick={handleExportPDF}
             disabled={!report || pdfLoading}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-success text-foreground rounded-lg hover:bg-success transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className="inline-flex items-center gap-2 px-4 py-2 bg-success text-success-foreground rounded-lg hover:bg-success/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             title="تصدير التقرير PDF للطباعة أو المشاركة"
           >
             {pdfLoading ? (

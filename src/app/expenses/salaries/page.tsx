@@ -41,7 +41,7 @@ export default function SalariesPage() {
       />
 
       {/* ── Tabs ── */}
-      <div role="tablist" aria-label="أقسام المرتبات" className="flex max-w-full gap-1 overflow-x-auto p-1 bg-zinc-900/60 border border-zinc-800/60 rounded-xl w-fit">
+      <div role="tablist" aria-label="أقسام المرتبات" className="flex max-w-full gap-1 overflow-x-auto p-1 bg-muted border border-border rounded-xl w-fit">
         {TABS.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
@@ -51,8 +51,8 @@ export default function SalariesPage() {
             onClick={() => selectTab(id)}
             className={`flex min-h-11 shrink-0 items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all md:min-h-0 ${
               activeTab === id
-                ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
-                : 'text-zinc-400 hover:text-white hover:bg-zinc-800/60'
+                ? 'bg-warning-soft text-warning border border-warning/30'
+                : 'text-muted-foreground hover:text-foreground hover:bg-muted'
             }`}
           >
             <Icon className="w-4 h-4" />

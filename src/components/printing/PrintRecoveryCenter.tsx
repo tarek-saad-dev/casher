@@ -51,7 +51,7 @@ export default function PrintRecoveryCenter(props: Props) {
   return (
     <section dir="rtl" data-testid="print-recovery-center" className="rounded-2xl border border-border bg-surface p-5 sm:p-6">
       <div className="flex items-center gap-2">
-        {ok ? <CheckCircle2 className="h-5 w-5 text-emerald-500" /> : <ShieldAlert className="h-5 w-5 text-amber-600" />}
+        {ok ? <CheckCircle2 className="h-5 w-5 text-success" /> : <ShieldAlert className="h-5 w-5 text-warning" />}
         <h2 className="text-base font-bold">مركز إصلاح الطباعة</h2>
       </div>
       <p className="mt-2 text-xs text-muted-foreground">
@@ -114,7 +114,7 @@ export default function PrintRecoveryCenter(props: Props) {
         </div>
       </div>
       {step.kind === 'queue' && (
-        <p className="mt-3 flex items-start gap-2 text-xs text-amber-700 dark:text-amber-300">
+        <p className="mt-3 flex items-start gap-2 text-xs text-warning">
           <AlertCircle className="h-4 w-4 shrink-0" />
           ما تمسحش قائمة الانتظار أو تضغط طباعة مرة تانية قبل ما تتأكد إن الورقة ما خرجتش.
         </p>

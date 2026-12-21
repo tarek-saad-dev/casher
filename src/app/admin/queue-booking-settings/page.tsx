@@ -85,7 +85,7 @@ function Toggle({
         style={{ background: checked ? 'var(--primary)' : 'var(--muted-foreground)' }}
       >
         <span
-          className="absolute top-1 max-md:top-3 w-4 h-4 rounded-full bg-white shadow transition-all"
+          className="absolute top-1 max-md:top-3 w-4 h-4 rounded-full bg-card shadow transition-all"
           style={{ right: checked ? 4 : 'auto', left: checked ? 'auto' : 4 }}
         />
       </button>

@@ -9,15 +9,15 @@ import type { TenantWorkspaceSnapshot, WorkspaceAppStatus } from '@/platform/ten
 const STATUS: Record<Exclude<WorkspaceAppStatus, 'not_installed'>, { label: string; className: string }> = {
   needs_setup: {
     label: 'محتاج إعداد',
-    className: 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300',
+    className: 'border-warning/30 bg-warning-soft text-warning',
   },
   basics_present: {
     label: 'الأساسيات موجودة',
-    className: 'border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300',
+    className: 'border-info/30 bg-info-soft text-info',
   },
   in_use: {
     label: 'فيه تشغيل مسجل',
-    className: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+    className: 'border-success/30 bg-success-soft text-success',
   },
   installed_unverified: {
     label: 'مثبت',
@@ -87,7 +87,7 @@ export default function WorkspaceReadinessPanel() {
 
       {loading && <p role="status" className="text-sm text-muted-foreground">جاري فحص الأساسيات…</p>}
       {error && (
-        <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-rose-600">
+        <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-destructive">
           <span>{error}</span>
           <button
             type="button"

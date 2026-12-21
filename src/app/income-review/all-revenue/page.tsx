@@ -673,7 +673,7 @@ export default function AllRevenuePage() {
                           e.stopPropagation();
                           setDeletingCat({ ExpINID: cat.ExpINID, name: cat.CategoryName, count: cat.Count });
                         }}
-                        className="gap-1.5 text-xs text-destructive border-destructive/30 hover:text-destructive hover:bg-destructive-soft"
+                        className="gap-1.5 text-xs text-destructive border-destructive/30 hover:text-destructive hover:bg-destructive/10"
                       >
                         <Trash2 className="h-3 w-3" />
                         مسح الكل
@@ -748,7 +748,7 @@ export default function AllRevenuePage() {
                                     variant="ghost"
                                     size="icon-xs"
                                     onClick={() => handleEditClick(item)}
-                                    className="text-warning hover:text-warning hover:bg-warning-soft"
+                                    className="text-warning hover:text-warning hover:bg-warning/10"
                                     title="تعديل"
                                   >
                                     <Pencil className="h-3 w-3" />
@@ -757,7 +757,7 @@ export default function AllRevenuePage() {
                                     variant="ghost"
                                     size="icon-xs"
                                     onClick={() => setDeletingId({ ID: item.ID, invID: item.invID })}
-                                    className="text-destructive hover:text-destructive hover:bg-destructive-soft"
+                                    className="text-destructive hover:text-destructive hover:bg-destructive/10"
                                     title="حذف"
                                   >
                                     <Trash2 className="h-3 w-3" />
@@ -984,9 +984,9 @@ export default function AllRevenuePage() {
         <div
           className="fixed bottom-5 right-1/2 translate-x-1/2 z-[60] px-5 py-3 rounded-xl text-sm font-semibold shadow-2xl border transition-all"
           style={{
-            background: toastState.ok ? '#141418' : 'rgba(239,68,68,0.15)',
-            color: toastState.ok ? '#F7F1E5' : '#EF4444',
-            borderColor: toastState.ok ? '#2A2A35' : 'rgba(239,68,68,0.35)',
+            background: toastState.ok ? 'var(--card)' : 'var(--destructive-soft)',
+            color: toastState.ok ? 'var(--card-foreground)' : 'var(--destructive)',
+            borderColor: toastState.ok ? 'var(--border)' : 'color-mix(in srgb, var(--destructive) 35%, transparent)',
           }}>
           {toastState.msg}
         </div>

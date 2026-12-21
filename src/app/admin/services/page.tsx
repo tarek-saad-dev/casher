@@ -1169,7 +1169,7 @@ export default function ServicesManagementPage() {
                         type="button"
                         variant="outline"
                         onClick={() => openRestoreConfirm(service)}
-                        className="min-h-11 gap-1.5 border-border text-success hover:bg-success-soft"
+                        className="min-h-11 gap-1.5 border-border text-success hover:bg-success/20"
                       >
                         <RotateCcw className="h-4 w-4" />
                         استعادة
@@ -1179,7 +1179,7 @@ export default function ServicesManagementPage() {
                         type="button"
                         variant="outline"
                         onClick={() => deleteService(service.ProID)}
-                        className="min-h-11 gap-1.5 border-border text-destructive hover:bg-destructive-soft"
+                        className="min-h-11 gap-1.5 border-border text-destructive hover:bg-destructive/20"
                       >
                         <Trash2 className="h-4 w-4" />
                         حذف
@@ -1189,7 +1189,7 @@ export default function ServicesManagementPage() {
                       type="button"
                       variant="outline"
                       onClick={() => openBarberDurModal(service)}
-                      className="col-span-2 min-h-11 gap-1.5 border-border text-warning hover:bg-warning-soft"
+                      className="col-span-2 min-h-11 gap-1.5 border-border text-warning hover:bg-warning/20"
                     >
                       <Clock className="h-4 w-4" />
                       تخصيص مدة الصنايعية
@@ -1334,7 +1334,7 @@ export default function ServicesManagementPage() {
                         </DropdownMenuItem>
                         <DropdownMenuItem
                           onClick={() => openBarberDurModal(service)}
-                          className="text-warning hover:bg-warning-soft"
+                          className="text-warning hover:bg-warning/20"
                         >
                           <Clock className="w-4 h-4 ml-2" />
                           تخصيص مدة الصنايعية
@@ -1342,7 +1342,7 @@ export default function ServicesManagementPage() {
                         {isServiceSoftDeleted(service) ? (
                           <DropdownMenuItem
                             onClick={() => openRestoreConfirm(service)}
-                            className="text-success hover:bg-success-soft"
+                            className="text-success hover:bg-success/20"
                           >
                             <RotateCcw className="w-4 h-4 ml-2" />
                             استعادة
@@ -1350,7 +1350,7 @@ export default function ServicesManagementPage() {
                         ) : (
                           <DropdownMenuItem
                             onClick={() => deleteService(service.ProID)}
-                            className="text-destructive hover:bg-destructive-soft"
+                            className="text-destructive hover:bg-destructive/20"
                           >
                             <Trash2 className="w-4 h-4 ml-2" />
                             حذف
@@ -1493,7 +1493,7 @@ export default function ServicesManagementPage() {
                         </DropdownMenuItem>
                         <DropdownMenuItem
                           onClick={() => deleteCategory(category.CatID)}
-                          className="text-destructive hover:bg-destructive-soft"
+                          className="text-destructive hover:bg-destructive/20"
                         >
                           <Trash2 className="w-4 h-4 ml-2" />
                           حذف
@@ -1598,7 +1598,7 @@ export default function ServicesManagementPage() {
                     variant="ghost"
                     size="sm"
                     onClick={() => setServiceFormData({ ...serviceFormData, ImageUrl: '' })}
-                    className="min-h-11 px-2 text-xs text-muted-foreground hover:text-destructive hover:bg-destructive-soft md:min-h-7"
+                    className="min-h-11 px-2 text-xs text-muted-foreground hover:text-destructive hover:bg-destructive/20 md:min-h-7"
                   >
                     <X className="w-3.5 h-3.5 ml-1" />
                     مسح الصورة
@@ -1799,7 +1799,7 @@ export default function ServicesManagementPage() {
                             variant="ghost"
                             size="sm"
                             onClick={() => removeExecutionStep(step.key)}
-                            className="min-h-11 min-w-11 p-0 text-destructive hover:text-destructive hover:bg-destructive-soft md:min-h-7 md:min-w-7"
+                            className="min-h-11 min-w-11 p-0 text-destructive hover:text-destructive hover:bg-destructive/20 md:min-h-7 md:min-w-7"
                             title="حذف المرحلة"
                           >
                             <Trash2 className="w-3.5 h-3.5" />

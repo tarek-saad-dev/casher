@@ -12,7 +12,7 @@ export default function ExpensesReportPage() {
       <EmptyState
         title="قريباً"
         description="هذه الصفحة مخصصة لتقرير المصروفات الشامل. سيتم تفعيلها قريباً."
-        icon={<PieChart className="w-8 h-8 text-amber-500" />}
+        icon={<PieChart className="w-8 h-8 text-warning" />}
       />
     </div>
   );

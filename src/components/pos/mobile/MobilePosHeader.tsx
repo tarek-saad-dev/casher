@@ -85,7 +85,7 @@ export default function MobilePosHeader({
                 hasOpenShift && operationalBranch
                   ? viewMatchesOperational
                     ? 'bg-success/10 text-success'
-                    : 'bg-amber-500/10 text-amber-700 dark:text-amber-400'
+                    : 'bg-warning-soft text-warning'
                   : 'bg-muted text-muted-foreground'
               }`}
               aria-label="الحالة التشغيلية"

@@ -35,13 +35,13 @@ const LINE_TYPE_LABELS: Record<BudgetLineType, string> = {
 };
 
 const LINE_TYPE_COLORS: Record<BudgetLineType, string> = {
-  expense_category: 'bg-blue-500/10 text-blue-500 border-blue-500/30',
-  payroll: 'bg-purple-500/10 text-purple-500 border-purple-500/30',
-  utility: 'bg-amber-500/10 text-amber-500 border-amber-500/30',
-  subscription: 'bg-cyan-500/10 text-cyan-500 border-cyan-500/30',
-  advance: 'bg-orange-500/10 text-orange-500 border-orange-500/30',
-  non_operating: 'bg-slate-500/10 text-slate-500 border-slate-500/30',
-  target: 'bg-emerald-500/10 text-emerald-500 border-emerald-500/30',
+  expense_category: 'bg-info-soft text-info border-info/30',
+  payroll: 'bg-brand-soft text-brand border-brand/30',
+  utility: 'bg-warning-soft text-warning border-warning/30',
+  subscription: 'bg-primary-soft text-primary border-primary/30',
+  advance: 'bg-destructive-soft text-destructive border-destructive/30',
+  non_operating: 'bg-muted text-muted-foreground border-border',
+  target: 'bg-success-soft text-success border-success/30',
   other: 'bg-muted text-muted-foreground border-border',
 };
 
@@ -288,9 +288,9 @@ export default function BudgetDetailPage() {
               ميزانية {MONTH_NAMES[data.Month]} {data.Year}
             </h2>
             <Badge variant="outline" className={`text-[10px] ${
-              data.Status === 'active' ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/30' :
+              data.Status === 'active' ? 'bg-success-soft text-success border-success/30' :
               data.Status === 'closed' ? 'bg-muted text-muted-foreground' :
-              'bg-yellow-500/10 text-yellow-500 border-yellow-500/30'
+              'bg-warning-soft text-warning border-warning/30'
             }`}>
               {STATUS_OPTIONS.find(s => s.value === data.Status)?.label}
             </Badge>
@@ -306,7 +306,7 @@ export default function BudgetDetailPage() {
             </div>
             <div className="rounded-lg border p-2 bg-card">
               <p className="text-[10px] text-muted-foreground">فعلي</p>
-              <p className={`text-sm font-bold ${summary.totalActual > summary.totalPlanned ? 'text-destructive' : 'text-emerald-500'}`}>
+              <p className={`text-sm font-bold ${summary.totalActual > summary.totalPlanned ? 'text-destructive' : 'text-success'}`}>
                 {summary.totalActual.toLocaleString('ar-EG')} ج.م
               </p>
             </div>
@@ -321,7 +321,7 @@ export default function BudgetDetailPage() {
               <p className="text-sm font-bold">
                 <span className="text-destructive">{summary.overCount}</span>
                 {' / '}
-                <span className="text-yellow-500">{summary.warningCount}</span>
+                <span className="text-warning">{summary.warningCount}</span>
               </p>
             </div>
             {data.TargetRevenue != null && data.TargetRevenue > 0 && (
@@ -333,7 +333,7 @@ export default function BudgetDetailPage() {
             {data.TargetNetProfit != null && data.TargetNetProfit > 0 && (
               <div className="rounded-lg border p-2 bg-card col-span-1">
                 <p className="text-[10px] text-muted-foreground">ربح مستهدف</p>
-                <p className="text-sm font-bold text-emerald-500">{data.TargetNetProfit.toLocaleString('ar-EG')} ج.م</p>
+                <p className="text-sm font-bold text-success">{data.TargetNetProfit.toLocaleString('ar-EG')} ج.م</p>
               </div>
             )}
           </div>
@@ -539,14 +539,14 @@ export default function BudgetDetailPage() {
                 <div
                   className={`h-full rounded-full ${
                     summary.totalActual >= summary.totalPlanned ? 'bg-destructive' :
-                    summary.totalActual >= summary.totalPlanned * 0.8 ? 'bg-yellow-500' : 'bg-emerald-500'
+                    summary.totalActual >= summary.totalPlanned * 0.8 ? 'bg-warning' : 'bg-success'
                   }`}
                   style={{ width: `${Math.min(Math.round((summary.totalActual / summary.totalPlanned) * 100), 100)}%` }}
                 />
               </div>
               <span className={`text-xs font-bold ${
                 summary.totalActual >= summary.totalPlanned ? 'text-destructive' :
-                summary.totalActual >= summary.totalPlanned * 0.8 ? 'text-yellow-500' : 'text-emerald-500'
+                summary.totalActual >= summary.totalPlanned * 0.8 ? 'text-warning' : 'text-success'
               }`}>
                 {Math.round((summary.totalActual / summary.totalPlanned) * 100)}%
               </span>
@@ -572,8 +572,8 @@ export default function BudgetDetailPage() {
               const burnPct = line.BurnPct || 0;
               const ws = line.WarningState || 'ok';
 
-              const barColor = ws === 'over' ? 'bg-destructive' : ws === 'warning' ? 'bg-yellow-500' : 'bg-emerald-500';
-              const textColor = ws === 'over' ? 'text-destructive' : ws === 'warning' ? 'text-yellow-500' : 'text-emerald-500';
+              const barColor = ws === 'over' ? 'bg-destructive' : ws === 'warning' ? 'bg-warning' : 'bg-success';
+              const textColor = ws === 'over' ? 'text-destructive' : ws === 'warning' ? 'text-warning' : 'text-success';
               const typeColor = LINE_TYPE_COLORS[line.LineType as BudgetLineType] || LINE_TYPE_COLORS.other;
 
               return (
@@ -630,7 +630,7 @@ export default function BudgetDetailPage() {
                     </div>
                     <div>
                       <p className="text-[10px] text-muted-foreground">متبقي</p>
-                      <p className={`text-sm font-bold ${remaining < 0 ? 'text-destructive' : 'text-emerald-500'}`}>
+                      <p className={`text-sm font-bold ${remaining < 0 ? 'text-destructive' : 'text-success'}`}>
                         {remaining.toLocaleString('ar-EG')}
                       </p>
                     </div>

@@ -294,14 +294,14 @@ export function OperationsControlPanel({
                 onClick={onAffectedBookings}
                 className={cn(
                   toolbarAdminBtn,
-                  'border-orange-500/35 bg-orange-500/10 text-orange-100 hover:bg-orange-500/15',
+                  'border-warning/35 bg-warning-soft text-warning hover:bg-warning/10',
                 )}
                 title="الحجوزات التي تحتاج إجراء بسبب غياب أو تعديل جدول"
               >
                 <AlertTriangle />
                 <span className="hidden min-[1100px]:inline">حجوزات تحتاج إجراء</span>
                 <span className="min-[1100px]:hidden">حجوزات</span>
-                <span className="rounded-full bg-orange-500/30 px-1 text-[9px] font-bold">
+                <span className="rounded-full bg-warning px-1 text-[9px] font-bold text-warning-foreground">
                   {affectedBookingsCount}
                 </span>
               </Button>

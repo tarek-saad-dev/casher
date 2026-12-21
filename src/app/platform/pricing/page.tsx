@@ -79,7 +79,7 @@ export default async function PlatformPricingPage() {
               </dl>
 
               {!plan && (
-                <p className="mt-3 rounded-lg bg-rose-500/10 p-2 text-xs text-rose-500">
+                <p className="mt-3 rounded-lg bg-destructive-soft p-2 text-xs text-destructive">
                   تحذير: الخطة غير موجودة أو غير مفعلة في قاعدة البيانات.
                 </p>
               )}
@@ -103,7 +103,7 @@ export default async function PlatformPricingPage() {
             <article key={addon.code} className="rounded-xl border border-border p-4">
               <div className="flex items-start justify-between gap-3">
                 <h4 className="font-semibold">{addon.nameAr}</h4>
-                <span className={`rounded-full px-2 py-0.5 text-[11px] ${addon.availability === 'available' ? 'bg-emerald-500/10 text-emerald-500' : 'bg-amber-500/10 text-amber-500'}`}>
+                <span className={`rounded-full px-2 py-0.5 text-[11px] ${addon.availability === 'available' ? 'bg-success-soft text-success' : 'bg-warning-soft text-warning'}`}>
                   {addon.availability === 'available' ? 'متاح' : 'قريباً'}
                 </span>
               </div>

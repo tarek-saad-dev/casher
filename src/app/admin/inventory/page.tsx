@@ -868,15 +868,15 @@ function TransfersPanel({
                         </span>
                       )}
                       {canPost && (
-                        <Button variant="outline" className="min-h-11 flex-1 border-border text-warning hover:bg-warning-soft"
+                        <Button variant="outline" className="min-h-11 flex-1 border-border text-warning hover:bg-warning/20"
                           disabled={actionBusy === t.transferId} onClick={() => act(t, 'post')}>إرسال</Button>
                       )}
                       {canReceive && (
-                        <Button variant="outline" className="min-h-11 flex-1 border-border text-success hover:bg-success-soft"
+                        <Button variant="outline" className="min-h-11 flex-1 border-border text-success hover:bg-success/20"
                           disabled={actionBusy === t.transferId} onClick={() => act(t, 'receive')}>استلام</Button>
                       )}
                       {canCancel && (
-                        <Button variant="outline" className="min-h-11 flex-1 border-border text-destructive hover:bg-destructive-soft"
+                        <Button variant="outline" className="min-h-11 flex-1 border-border text-destructive hover:bg-destructive/20"
                           disabled={actionBusy === t.transferId} onClick={() => act(t, 'cancel')}>إلغاء</Button>
                       )}
                     </div>
@@ -917,15 +917,15 @@ function TransfersPanel({
                       <div className="flex items-center gap-1">
                         {actionBusy === t.transferId && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
                         {canPost && (
-                          <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-warning hover:bg-warning-soft"
+                          <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-warning hover:bg-warning/20"
                             disabled={actionBusy === t.transferId} onClick={() => act(t, 'post')}>إرسال</Button>
                         )}
                         {canReceive && (
-                          <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-success hover:bg-success-soft"
+                          <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-success hover:bg-success/20"
                             disabled={actionBusy === t.transferId} onClick={() => act(t, 'receive')}>استلام</Button>
                         )}
                         {canCancel && (
-                          <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-destructive hover:bg-destructive-soft"
+                          <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-destructive hover:bg-destructive/20"
                             disabled={actionBusy === t.transferId} onClick={() => act(t, 'cancel')}>إلغاء</Button>
                         )}
                       </div>
@@ -968,7 +968,7 @@ function TransfersPanel({
               <Input value={notes} onChange={(e) => setNotes(e.target.value)} className="bg-muted border-border text-foreground mt-1" />
             </div>
             <label className="flex min-h-11 items-center gap-2 text-sm text-foreground cursor-pointer md:min-h-0">
-              <input type="checkbox" className="accent-amber-500 w-4 h-4" checked={sendNow} onChange={(e) => setSendNow(e.target.checked)} />
+              <input type="checkbox" className="accent-warning w-4 h-4" checked={sendNow} onChange={(e) => setSendNow(e.target.checked)} />
               إرسال فورًا (خصم الكميات من مخزون هذا الفرع)
             </label>
             {formError && <p className="text-sm text-destructive flex items-center gap-1"><X className="w-3.5 h-3.5" />{formError}</p>}
@@ -1161,7 +1161,7 @@ function PurchasesPanel({
                 className="bg-muted border-border text-foreground mt-1" placeholder="مثال: توريد شهر نوفمبر" />
             </div>
             <label className="flex min-h-11 items-center gap-2 text-sm text-foreground cursor-pointer md:min-h-0">
-              <input type="checkbox" className="accent-amber-500 w-4 h-4" checked={post} onChange={(e) => setPost(e.target.checked)} />
+              <input type="checkbox" className="accent-warning w-4 h-4" checked={post} onChange={(e) => setPost(e.target.checked)} />
               ترحيل فورًا وإضافة الكميات للمخزون
             </label>
             {formError && <p className="text-sm text-destructive flex items-center gap-1"><X className="w-3.5 h-3.5" />{formError}</p>}
@@ -1406,7 +1406,7 @@ function PolicyRow({
     <label className={`p-4 flex min-h-11 items-start gap-3 md:min-h-0 ${disabled ? 'opacity-60' : 'cursor-pointer'}`}>
       <input
         type="checkbox"
-        className="accent-amber-500 w-4 h-4 mt-1"
+        className="accent-warning w-4 h-4 mt-1"
         checked={checked}
         disabled={disabled}
         onChange={onToggle}

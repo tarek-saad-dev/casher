@@ -108,7 +108,7 @@ export function ReviewStep({
                 {stepIssues.length > 0 && (
                   <ul className="space-y-0.5 text-xs">
                     {stepIssues.map((i, n) => (
-                      <li key={n} className={i.severity === 'error' ? 'text-rose-500' : 'text-amber-600'}>
+                      <li key={n} className={i.severity === 'error' ? 'text-destructive' : 'text-warning'}>
                         {i.message}
                       </li>
                     ))}
@@ -156,9 +156,9 @@ export function SuccessView({
   return (
     <div className="space-y-4">
       <section
-        className={`rounded-xl border p-5 ${result.complete ? 'border-emerald-500/40 bg-emerald-500/5' : 'border-amber-500/40 bg-amber-500/5'}`}
+        className={`rounded-xl border p-5 ${result.complete ? 'border-success/40 bg-success-soft' : 'border-warning/40 bg-warning-soft'}`}
       >
-        <h2 className={`text-xl font-semibold ${result.complete ? 'text-emerald-600' : 'text-amber-600'}`}>
+        <h2 className={`text-xl font-semibold ${result.complete ? 'text-success' : 'text-warning'}`}>
           {result.complete ? 'المنشأة جاهزة' : 'تم إنشاء المنشأة — الإعداد يحتاج متابعة'}
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
@@ -205,7 +205,7 @@ export function SuccessView({
             .filter((s) => s.status !== 'skipped')
             .map((s) => (
               <li key={s.stage} className="flex flex-wrap items-center gap-2">
-                <span className={s.status === 'done' ? 'text-emerald-600' : 'text-rose-500'}>
+                <span className={s.status === 'done' ? 'text-success' : 'text-destructive'}>
                   {s.status === 'done' ? '✓' : '✕'}
                 </span>
                 <span>{STAGE_LABELS[s.stage]}</span>
@@ -215,7 +215,7 @@ export function SuccessView({
                   </span>
                 )}
                 {s.status === 'blocked' && <span className="text-xs text-muted-foreground">بانتظار الفروع</span>}
-                {s.status === 'failed' && s.message && <span className="text-xs text-rose-500">{s.message}</span>}
+                {s.status === 'failed' && s.message && <span className="text-xs text-destructive">{s.message}</span>}
               </li>
             ))}
           {applied.length === 0 && failed.length === 0 && <li className="text-muted-foreground">لا توجد مراحل إضافية.</li>}
@@ -228,7 +228,7 @@ export function SuccessView({
             <span className="text-xs text-muted-foreground">لن يتم إنشاء منشأة جديدة — تُستكمل المراحل الناقصة فقط.</span>
           </div>
         )}
-        {retryError && <p className="text-xs text-rose-500">{retryError}</p>}
+        {retryError && <p className="text-xs text-destructive">{retryError}</p>}
       </Card>
 
       <div className="flex flex-wrap gap-2">

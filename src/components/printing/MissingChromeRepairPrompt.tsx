@@ -22,11 +22,11 @@ export default function MissingChromeRepairPrompt({
     <div
       role="alert"
       data-testid="missing-chrome-print-repair"
-      className="mt-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm"
+      className="mt-3 rounded-xl border border-warning/40 bg-warning/10 p-4 text-sm"
       dir="rtl"
     >
       <div className="flex items-start gap-2">
-        <Wrench className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" aria-hidden="true" />
+        <Wrench className="mt-0.5 h-5 w-5 shrink-0 text-warning" aria-hidden="true" />
         <div className="min-w-0">
           <p className="font-bold">تم تحديد المشكلة: Chrome الخاص بطباعة الفواتير غير موجود.</p>
           <p className="mt-1 leading-relaxed">

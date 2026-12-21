@@ -510,7 +510,7 @@ export default function FullDayReportPage() {
               disabled={!report || waBusy || loading || (report?.whatsapp.readyToSend ?? 0) === 0}
               variant="outline"
               onClick={openEmployeePick}
-              className="border-success/50 text-success hover:bg-success-soft min-w-0 sm:min-w-[140px]"
+              className="border-success/50 text-success hover:bg-success/20 min-w-0 sm:min-w-[140px]"
               title="إرسال تقرير اليوم لموظف واحد فقط"
             >
               <Users className="h-4 w-4 ml-1" />
@@ -520,7 +520,7 @@ export default function FullDayReportPage() {
               disabled={waBusy}
               variant="outline"
               onClick={() => void openRecipients()}
-              className="border-info/40 text-info hover:bg-info-soft"
+              className="border-info/40 text-info hover:bg-info/20"
               title="مين بيستلم التقرير ودوره في النظام"
             >
               <UserCog className="h-4 w-4 ml-1" />
@@ -831,7 +831,7 @@ export default function FullDayReportPage() {
                                 variant="ghost"
                                 disabled={waBusy || loading}
                                 onClick={() => void sendWhatsAppToEmployee(e.empId, e.empName)}
-                                className="h-7 px-2 text-[11px] text-success hover:text-success hover:bg-success-soft"
+                                className="h-7 px-2 text-[11px] text-success hover:text-success hover:bg-success/20"
                                 title={`إرسال التقرير إلى ${e.empName}`}
                               >
                                 <MessageCircle className="h-3 w-3 ml-0.5" />

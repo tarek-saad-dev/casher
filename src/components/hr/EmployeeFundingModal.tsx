@@ -167,8 +167,8 @@ export default function EmployeeFundingModal({
         </DialogHeader>
 
         {!dualWriteEnabled ? (
-          <div className="p-3 rounded-lg border border-amber-500/30 bg-amber-500/5 text-amber-300 text-sm">
-            ميزة تمويل الموظف تتطلب تفعيل <code className="text-amber-200">EMP_LEDGER_DUAL_WRITE_ENABLED=true</code>
+          <div className="p-3 rounded-lg border border-warning/30 bg-warning-soft text-warning text-sm">
+            ميزة تمويل الموظف تتطلب تفعيل <code className="text-warning">EMP_LEDGER_DUAL_WRITE_ENABLED=true</code>
           </div>
         ) : null}
 
@@ -203,7 +203,7 @@ export default function EmployeeFundingModal({
               {loadingBalance ? (
                 <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />
               ) : (
-                <span className="font-mono font-bold text-amber-400">
+                <span className="font-mono font-bold text-warning">
                   {fmt(allTimeBalance ?? 0)} ج.م
                 </span>
               )}

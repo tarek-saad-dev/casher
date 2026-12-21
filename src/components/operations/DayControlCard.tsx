@@ -160,7 +160,7 @@ export default function DayControlCard({ day, daySummary, allOpenShifts, canOpen
           {!day && canOpen && (
             <Button
               onClick={() => { setModal('open-confirm'); setError(''); }}
-              className="w-full bg-success hover:bg-success/90 text-foreground gap-2"
+              className="w-full bg-success hover:bg-success/90 text-success-foreground gap-2"
             >
               <Unlock className="w-4 h-4" />
               فتح يوم عمل جديد
@@ -213,7 +213,7 @@ export default function DayControlCard({ day, daySummary, allOpenShifts, canOpen
             {error && <ErrorBox message={error} />}
 
             <div className="flex gap-3">
-              <Button onClick={handleOpenDay} disabled={loading} className="flex-1 bg-success hover:bg-success/90 gap-2">
+              <Button onClick={handleOpenDay} disabled={loading} className="flex-1 bg-success text-success-foreground hover:bg-success/90 gap-2">
                 {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
                 تأكيد الفتح
               </Button>
@@ -368,7 +368,7 @@ export default function DayControlCard({ day, daySummary, allOpenShifts, canOpen
                 </div>
                 {error && <ErrorBox message={error} />}
                 <div className="flex gap-3 pt-2">
-                  <Button onClick={handleCloseDay} disabled={loading} className="flex-1 bg-destructive hover:bg-destructive/90 gap-2">
+                  <Button onClick={handleCloseDay} disabled={loading} className="flex-1 bg-destructive text-destructive-foreground hover:bg-destructive/90 gap-2">
                     {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Lock className="w-4 h-4" />}
                     تأكيد قفل اليوم
                   </Button>

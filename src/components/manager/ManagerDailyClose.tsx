@@ -51,12 +51,12 @@ export default function ManagerDailyClose({ workDate, blocked, onClosed, onBusyC
   }
 
   return (
-    <section className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-5 space-y-3" aria-label="قفل اليوم">
+    <section className="rounded-2xl border border-warning/30 bg-warning-soft p-5 space-y-3" aria-label="قفل اليوم">
       <h2 className="text-lg font-bold">قفل اليوم التلقائي · {workDate}</h2>
-      <p className="text-sm text-zinc-400">بعد مراجعة وحفظ الحضور، شغّل قفل اليوم لكل الفروع النشطة. نفس عملية القفل الحالية، بدون رسائل واتساب.</p>
-      {blocked && <p className="text-sm text-amber-300">انتظر تحميل الحضور واحفظ التعديلات وعالج أي خطأ قبل القفل.</p>}
-      {error && <p role="alert" className="text-sm text-rose-400">{error}</p>}
-      {done && <p role="status" className="text-emerald-400">تم تنفيذ قفل اليوم {workDate} بنجاح</p>}
+      <p className="text-sm text-muted-foreground">بعد مراجعة وحفظ الحضور، شغّل قفل اليوم لكل الفروع النشطة. نفس عملية القفل الحالية، بدون رسائل واتساب.</p>
+      {blocked && <p className="text-sm text-warning">انتظر تحميل الحضور واحفظ التعديلات وعالج أي خطأ قبل القفل.</p>}
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {done && <p role="status" className="text-success">تم تنفيذ قفل اليوم {workDate} بنجاح</p>}
       <Button disabled={blocked || busy || done} onClick={requestCloseDay} className="min-h-11">
         {busy ? 'جاري قفل اليوم...' : done ? 'تم القفل' : 'مراجعة وقفل اليوم'}
       </Button>

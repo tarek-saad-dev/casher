@@ -12,7 +12,7 @@ export default function TreasurySummaryPage() {
       <EmptyState
         title="قريباً"
         description="هذه الصفحة مخصصة لتلخيص حركات الخزنة حسب طرق الدفع. سيتم تفعيلها قريباً."
-        icon={<BarChart3 className="w-8 h-8 text-amber-500" />}
+        icon={<BarChart3 className="w-8 h-8 text-warning" />}
       />
     </div>
   );
