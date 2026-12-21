@@ -26,7 +26,7 @@ const req = (query = 'year=2026&month=12') =>
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.authorize.mockResolvedValue({ userId: 10 });
-  mocks.branch.mockResolvedValue({ mode: 'single', branchId: 4 });
+  mocks.branch.mockResolvedValue({ mode: 'single', branchId: 4, branchName: 'Gleem' });
   const request = { input: mocks.input, query: mocks.query };
   mocks.input.mockReturnValue(request);
   mocks.pool.mockResolvedValue({ request: () => request });
@@ -58,6 +58,10 @@ describe('monthly product invoices API', () => {
     expect(mocks.query.mock.calls[0][0]).toContain(separatedProductInvoiceSql());
     expect(mocks.query.mock.calls[0][0]).toContain('DATEADD(day, 1, @endDate)');
     expect(await response.json()).toMatchObject({ invoiceCount: 2, total: 1000, page: 2, pageSize: 50 });
+  });
+  it('does not return stale branch data when session and page disagree', async () => {
+    expect((await GET(req('year=2026&month=12&expectedBranchId=5'))).status).toBe(409);
+    expect(mocks.pool).not.toHaveBeenCalled();
   });
   it('rejects invalid periods before running SQL', async () => {
     expect((await GET(req('year=2026&month=13'))).status).toBe(400);

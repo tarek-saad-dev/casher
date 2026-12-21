@@ -24,6 +24,10 @@ export async function GET(req: NextRequest) {
     }
 
     const params = req.nextUrl.searchParams;
+    const expectedBranchId = params.get('expectedBranchId');
+    if (expectedBranchId !== null && Number(expectedBranchId) !== scope.branchId) {
+      return NextResponse.json({ error: 'الفرع اتغير. افتح التقرير من جديد.' }, { status: 409, headers });
+    }
     const { year, month } = parseMonthYearParams(params.get('year'), params.get('month'));
     const page = Number(params.get('page') ?? '1');
     const invalid = validateMonthYear(year, month);
@@ -46,6 +50,7 @@ export async function GET(req: NextRequest) {
       { invoiceId: number; invoiceDate: string; amount: number }[],
     ];
     return NextResponse.json({
+      branchId: scope.branchId, branchName: scope.branchName,
       invoiceCount: summary[0].invoiceCount, total: summary[0].total, invoices, page, pageSize: PAGE_SIZE,
     }, { headers });
   } catch (error) {
