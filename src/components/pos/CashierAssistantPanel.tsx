@@ -7,8 +7,12 @@
  * `/api/agent/assistant/turn`, which runs the model and the read tools as this signed-in user, and
  * renders the answer, the tools that were used, and an Arabic line whenever something was refused.
  *
- * It renders nothing at all unless the server says the assistant is available, so a flag-off
- * deployment shows no button, no dead panel and no error.
+ * The launcher is always rendered. An earlier version hid it until a status request came back
+ * `available: true`, and a single failed request (a deploy rebuilding the app, a cold start, a
+ * dropped connection) made the assistant vanish from the screen with no explanation. Now the status
+ * request only decides what the panel *says*: if the server reports the assistant is off or the
+ * session is gone, the panel opens and says so, and the send path reports the same thing if the
+ * status request itself never answered.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Loader2, Send, Sparkles, X } from 'lucide-react';
@@ -30,6 +34,8 @@ type AssistantReply = {
   message?: string;
 };
 
+type StatusReply = { available?: boolean; reason?: string };
+
 type ChatMessage =
   | { id: string; role: 'user'; text: string }
   | {
@@ -43,26 +49,60 @@ type ChatMessage =
 let counter = 0;
 const nextId = () => `m${(counter += 1)}`;
 
+/** Arabic for the three reasons the status route can give, plus "no answer yet". */
+function statusNotice(reason: string | undefined): AssistantNotice | null {
+  switch (reason) {
+    case 'flag_off':
+      return { title: 'المساعد متوقف حاليًا', detail: 'الميزة غير مفعّلة على هذا الخادم الآن.' };
+    case 'no_session':
+      return { title: 'انتهت الجلسة', detail: 'سجّل الدخول من جديد ثم افتح المساعد.' };
+    case 'no_tools':
+      return { title: 'لا توجد أدوات متاحة', detail: 'لم تُفعَّل أي أداة قراءة لحسابك بعد.' };
+    default:
+      return null;
+  }
+}
+
 export default function CashierAssistantPanel() {
-  const [available, setAvailable] = useState(false);
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [unavailable, setUnavailable] = useState<AssistantNotice | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/agent/assistant/status', { cache: 'no-store' })
-      .then((response) => response.json())
-      .then((data: { available?: boolean }) => {
-        if (!cancelled) setAvailable(Boolean(data?.available));
-      })
-      .catch(() => {
-        if (!cancelled) setAvailable(false);
-      });
+
+    // One check, retried a few times. A failure is not "unavailable": it just means we do not know,
+    // and the send path will report the truth.
+    const checkAvailability = async (): Promise<void> => {
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        if (cancelled) return;
+        try {
+          const response = await fetch('/api/agent/assistant/status', { cache: 'no-store' });
+          if (response.ok) {
+            const data = (await response.json()) as StatusReply;
+            if (!cancelled) {
+              setUnavailable(data.available === false ? statusNotice(data.reason) : null);
+            }
+            return;
+          }
+        } catch {
+          // fall through to the retry
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1200));
+      }
+    };
+
+    void checkAvailability();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void checkAvailability();
+    };
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       cancelled = true;
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, []);
 
@@ -113,8 +153,6 @@ export default function CashierAssistantPanel() {
     }
   }, [busy, draft]);
 
-  if (!available) return null;
-
   if (!open) {
     return (
       <button
@@ -150,7 +188,17 @@ export default function CashierAssistantPanel() {
       </div>
 
       <div ref={listRef} className="flex-1 space-y-3 overflow-y-auto px-3 py-3">
-        {messages.length === 0 && (
+        {unavailable && (
+          <div className="flex items-start gap-2 rounded-xl border border-amber-300/60 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <div>
+              <div className="font-semibold">{unavailable.title}</div>
+              <div className="leading-relaxed">{unavailable.detail}</div>
+            </div>
+          </div>
+        )}
+
+        {messages.length === 0 && !unavailable && (
           <div className="rounded-xl bg-muted/40 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
             اسأل عن حضور اليوم، مبيعات الفرع، أو حركة الخزنة. المساعد يقرأ فقط، ولا يعدّل أي بيانات.
           </div>
