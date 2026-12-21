@@ -9,6 +9,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
+import Link from 'next/link';
 import { Loader2, Lock, Calculator, ArrowRightLeft, TrendingUp, TrendingDown } from 'lucide-react';
 import PageHeader from '@/components/shared/PageHeader';
 import TreasuryFiltersBar from '@/components/treasury/TreasuryFiltersBar';
@@ -340,6 +341,20 @@ function TreasuryDailyBranchView({
           currentDay={currentDayShift?.currentDay || null}
           currentShift={currentDayShift?.currentShift || null}
         />
+
+        {canShowInvoiceEvidence && (access?.isSuperAdmin || access?.allowedPagePaths.includes('/admin/reports/employee-services')) && ((filters.dateFrom && filters.dateTo) || (filters.newDay && !filters.dateFrom && !filters.dateTo)) && (
+          <Link className="inline-block text-sm text-primary underline" href={'/treasury/daily/invoice-reconciliation?' +
+            new URLSearchParams({
+              dateFrom: filters.dateFrom ?? filters.newDay!,
+              dateTo: filters.dateTo ?? filters.newDay!,
+              ...(!filters.dateFrom ? { cashDateBasis: 'business-day' } : {}),
+              ...(filters.newDay ? { newDay: filters.newDay } : {}),
+              ...(filters.shiftMoveId != null ? { shiftMoveId: String(filters.shiftMoveId) } : {}),
+              ...(filters.userId != null ? { userId: String(filters.userId) } : {}),
+            })}>
+            مطابقة الفواتير والخزنة
+          </Link>
+        )}
 
         {/* ── Error ── */}
         {error && (
