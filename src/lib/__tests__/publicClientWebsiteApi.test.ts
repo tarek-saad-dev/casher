@@ -247,62 +247,17 @@ describe('POST /api/public/client/loyalty/rewards/[rewardId]/redeem', () => {
     vi.resetModules();
   });
 
-  function makeFakeDb(results: { recordset: unknown[] }[]) {
-    let idx = 0;
-    return {
-      request: vi.fn(() => ({
-        input: vi.fn().mockReturnThis(),
-        query: vi.fn(async () => results[idx++] ?? { recordset: [] }),
-      })),
-    };
-  }
-
-  it('requires confirm: true', async () => {
-    vi.doMock('@/lib/db', () => ({
-      getPool: vi.fn(async () => makeFakeDb([])),
-      sql: {
-        Int: () => ({}),
-        Decimal: () => ({}),
-        NVarChar: () => ({}),
-        Transaction: class {
-          async begin() {}
-          async commit() {}
-          async rollback() {}
-        },
-        Request: class {
-          input() {
-            return this;
-          }
-          async query() {
-            return { recordset: [] };
-          }
-        },
-        ISOLATION_LEVEL: { READ_COMMITTED: 0 },
-      },
-    }));
+  it('is retired: refuses any caller with 403 and never opens the database', async () => {
+    const getPool = vi.fn();
+    vi.doMock('@/lib/db', () => ({ getPool, sql: {} }));
 
     const { POST } = await import(
       '@/app/api/public/client/loyalty/rewards/[rewardId]/redeem/route'
     );
-    const res = await POST(
-      new NextRequest(
-        'http://localhost/api/public/client/loyalty/rewards/1/redeem?clientId=1',
-        {
-          method: 'POST',
-          body: JSON.stringify({ confirm: false }),
-        },
-      ),
-      { params: Promise.resolve({ rewardId: '1' }) },
-    );
-    expect(res.status).toBe(400);
+    const res = await POST();
+    expect(res.status).toBe(403);
     const body = await res.json();
-    expect(body.ok).toBe(false);
-    expect(body.error).toContain('Confirmation required');
-  });
-
-  it('is reachable without staff session via public prefix', () => {
-    expect(classifyProxyAuth('/api/public/client/loyalty/rewards/5/redeem').kind).toBe(
-      'anonymous_public',
-    );
+    expect(body).toEqual({ ok: false, code: 'CUT_CLUB_VERIFIED_SESSION_REQUIRED' });
+    expect(getPool).not.toHaveBeenCalled();
   });
 });
