@@ -296,7 +296,7 @@ async function main(): Promise<void> {
         LEFT JOIN dbo.TblCat c ON c.CatID=p.CatID
         WHERE p.TenantId=@tenant AND ISNULL(p.isDeleted,0)=0 AND p.SPrice1>0
           AND LOWER(LTRIM(RTRIM(ISNULL(c.CatType, N''))))<>N'pro'
-          AND LOWER(LTRIM(RTRIM(ISNULL(p.ProType, N'')))) NOT IN (N'pro',N'product')
+          AND LOWER(LTRIM(RTRIM(ISNULL(p.ProType, N'')))) IN (N'serv',N'service')
         ORDER BY p.ProID;
       `);
     check(serviceR.recordset.length === 1, 'tenant has active, priced barber service');

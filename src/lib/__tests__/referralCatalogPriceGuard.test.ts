@@ -43,7 +43,7 @@ describe('tenant catalog pricing in the atomic referral sale', () => {
 
   it('requires service catalog rows for dynamic campaign selection without changing legacy eligibility', async () => {
     await assertReferralCheckoutCatalogPrices(db, tenantId, [item], {servicesOnly:true});
-    expect(mocks.query).toContain("AND ProType = N'serv'");
+    expect(mocks.query).toContain("IN (N'serv', N'service')");
     await assertReferralCheckoutCatalogPrices(db, tenantId, [item]);
     expect(mocks.query).not.toContain('ProType');
     mocks.recordset = [];

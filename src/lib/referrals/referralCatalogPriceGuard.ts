@@ -49,7 +49,7 @@ export async function assertReferralCheckoutCatalogPrices(
     SELECT ProID, SPrice1, Bonus, isDeleted
     FROM dbo.TblPro
     WHERE TenantId = @tenantId AND ProID IN (${bind.join(',')})
-      ${options.servicesOnly ? "AND ProType = N'serv'" : ''};
+      ${options.servicesOnly ? "AND LOWER(LTRIM(RTRIM(ISNULL(ProType, N'')))) IN (N'serv', N'service')" : ''};
   `);
   const prices = new Map(
     (found.recordset as CatalogRow[]).map((r) => [Number(r.ProID), r]),
