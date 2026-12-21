@@ -69,7 +69,7 @@ export function companyCashMovePredicate(): string {
                 OR (cm.invType = N'مصروفات' AND cm.inOut = N'out' AND splitSetting.Name = N'SplitExpenseCatID'))
           )
           AND (
-            (CAST(cm.invDate AS date) = CAST(productHead.invDate AS date)
+            (CAST(cm.invDate AS date) >= CAST(productHead.invDate AS date)
               AND cm.Notes LIKE CONCAT(N'تسوية فاتورة ', productHead.invID, N' - حساب التسوية إلى %'))
             OR cm.Notes = CONCAT(N'إلغاء فاتورة ', productHead.invID, N' - عكس تسوية الدفع المختلط')
           )
