@@ -98,7 +98,7 @@ export async function DELETE(
       const isValidation = err.message.includes('تتطلب سبباً') || err.message.includes('مطلوب');
       return NextResponse.json(
         { success: false, error: err.message, auditId: err.failedAuditId },
-        { status: isValidation ? 400 : 500 }
+        { status: err.statusCode === 409 ? 409 : isValidation ? 400 : 500 }
       );
     }
     const message = err instanceof Error ? err.message : 'Unknown error';

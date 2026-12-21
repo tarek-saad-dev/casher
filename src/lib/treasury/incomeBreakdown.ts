@@ -22,6 +22,7 @@ export interface TreasuryIncomeGroup {
   EmployeeTxnKind: string | null;
   UnnamedMoveId: number | null;
   OperationalSettlement?: boolean | number;
+  InternalPaymentTransfer?: boolean | number;
 }
 
 export interface TreasurySaleLine {
@@ -161,6 +162,11 @@ export function buildTreasuryIncomeBreakdown(rows: TreasuryIncomeGroup[], lines:
       ? cleanName(row.EmployeeName) || 'موظف #' + row.EmployeeId : '';
     const type = cleanName(row.InvoiceType) || 'نوع حركة غير مسجل';
     const payroll = row.PayrollIncome || row.EmployeeTxnKind === 'revenue';
+    if (operationalSummary && row.InternalPaymentTransfer) {
+      const label = 'تحويلات داخلية بين طرق الدفع (ليست إيرادًا)';
+      add('internal-payment-transfers', label, 'transfer', label, cents);
+      continue;
+    }
     if (operationalSummary && row.OperationalSettlement) {
       const label = 'تسويات وتحويلات واردة للخزنة';
       add('treasury-settlements', label, 'settlement', category || label, cents);

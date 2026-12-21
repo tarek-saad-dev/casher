@@ -1,3 +1,5 @@
+import { isInternalPaymentTransferSql } from '@/lib/treasury/internalPaymentTransferSql';
+
 /**
  * Company reporting phase 1. The original sale type, payment and inventory
  * records remain untouched. Only proven all-product invoices are excluded.
@@ -56,7 +58,7 @@ export function separatedProductInvoiceSql(h: HeaderAlias = 'h'): string {
 
 /** Only for company reports, never for the operational treasury or cash drawer. */
 export function companyCashMovePredicate(): string {
-  return `NOT EXISTS (
+  return `(NOT ${isInternalPaymentTransferSql()} AND NOT EXISTS (
     SELECT 1 FROM dbo.TblinvServHead productHead
     WHERE productHead.BranchID = cm.BranchID
       AND ${separatedProductInvoiceSql('productHead')}
@@ -80,5 +82,5 @@ export function companyCashMovePredicate(): string {
           )
         )
       )
-  )`;
+  ))`;
 }

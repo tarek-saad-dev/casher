@@ -3,6 +3,7 @@
 // Bulk update income items category + sync employee_funding
 // ============================================
 
+import { assertSingleMovementCanChange, LinkedPaymentTransferChangeError } from '@/apps/treasury/internal/assertSingleMovementCanChange';
 import { NextRequest, NextResponse } from 'next/server';
 import { getPool, sql } from '@/lib/db';
 import {
@@ -108,6 +109,10 @@ export async function PATCH(req: NextRequest): Promise<NextResponse> {
         );
       }
 
+      for (const cashMoveId of [...body.itemIds].sort((a, b) => a - b)) {
+        await assertSingleMovementCanChange(transaction, cashMoveId);
+      }
+
       const updateResult = await new sql.Request(transaction)
         .input('expInId', sql.Int, body.expInId)
         .query(`
@@ -142,6 +147,9 @@ export async function PATCH(req: NextRequest): Promise<NextResponse> {
       throw inner;
     }
   } catch (err: unknown) {
+    if (err instanceof LinkedPaymentTransferChangeError) {
+      return NextResponse.json({ error: err.message }, { status: 409 });
+    }
     if (err instanceof EmployeeLedgerDualWriteError) {
       return NextResponse.json({ error: err.message }, { status: 400 });
     }

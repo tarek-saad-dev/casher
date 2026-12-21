@@ -4,6 +4,7 @@ import sql from 'mssql';
 import { isActiveBranchContext, requireActiveBranchContext } from '@/lib/branch';
 import type { TreasuryMovementsResponse, TreasuryMovement } from '@/lib/types/treasury';
 import { appendTreasuryCashMoveFilters } from '@/lib/services/treasuryCashMoveFilters';
+import { applyInternalPaymentTransferSql, unverifiedInternalTransferCandidateSql } from '@/lib/treasury/internalPaymentTransferSql';
 
 /**
  * GET /api/treasury/movements
@@ -69,6 +70,10 @@ export async function GET(request: NextRequest) {
       }
     }
     
+    // Payment-method drilldowns keep raw legs: collapse only the daily overview.
+    const groupTransfers = !hasPaymentFilter && searchParams.get('groupInternalTransfers') === '1';
+    const pairApply = groupTransfers ? applyInternalPaymentTransferSql() : '';
+    if (groupTransfers) whereConditions.push("(internalTransfer.PeerCashMoveId IS NULL OR cm.inOut = N'out')");
     const whereClause = whereConditions.join(' AND ');
     
     // Get total count
@@ -76,6 +81,7 @@ export async function GET(request: NextRequest) {
       SELECT COUNT(*) AS Total
       FROM [dbo].[TblCashMove] cm
       LEFT JOIN [dbo].[TblShiftMove] sm ON cm.ShiftMoveID = sm.ID
+      ${pairApply}
       WHERE ${whereClause}
     `;
     
@@ -113,12 +119,20 @@ export async function GET(request: NextRequest) {
         u.UserName,
         cm.Notes,
         cat.CatName
+        ${groupTransfers ? `, internalTransfer.PeerCashMoveId, internalTransfer.PeerPaymentMethodId,
+          transferDestination.PaymentMethod AS DestinationMethodName,
+          CASE WHEN internalTransfer.PeerCashMoveId IS NULL AND ${unverifiedInternalTransferCandidateSql()}
+               THEN 1 ELSE 0 END AS UnverifiedInternalTransfer` : ''}
       FROM [dbo].[TblCashMove] cm
       LEFT JOIN [dbo].[TblPaymentMethods] pm ON cm.PaymentMethodID = pm.PaymentID
       LEFT JOIN [dbo].[TblShiftMove] sm ON cm.ShiftMoveID = sm.ID
       LEFT JOIN [dbo].[TblShift] s ON sm.ShiftID = s.ShiftID
       LEFT JOIN [dbo].[TblUser] u ON sm.UserID = u.UserID
       LEFT JOIN [dbo].[TblExpINCat] cat ON cm.ExpINID = cat.ExpINID
+      ${pairApply}
+      ${groupTransfers ? `LEFT JOIN dbo.TblPaymentMethods transferDestination
+        ON transferDestination.PaymentID = internalTransfer.PeerPaymentMethodId
+        AND transferDestination.TenantId = internalTransfer.PairTenantId` : ''}
       WHERE ${whereClause}
       ORDER BY cm.invDate DESC, cm.ID DESC
       OFFSET @offset ROWS
@@ -155,6 +169,14 @@ export async function GET(request: NextRequest) {
       userName: row.UserName,
       notes: row.Notes,
       catName: row.CatName ?? null,
+      ...(row.PeerCashMoveId != null ? { internalTransfer: {
+        reference: row.ID,
+        outgoingMovementId: row.ID,
+        incomingMovementId: row.PeerCashMoveId,
+        sourcePaymentMethodName: row.PaymentMethod ?? '#' + row.PaymentMethodID,
+        destinationPaymentMethodName: row.DestinationMethodName ?? '#' + row.PeerPaymentMethodId,
+      } } : {}),
+      ...(row.UnverifiedInternalTransfer ? { unverifiedInternalTransfer: true } : {}),
     }));
     
     const response: TreasuryMovementsResponse = {

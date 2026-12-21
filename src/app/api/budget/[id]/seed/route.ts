@@ -1,3 +1,4 @@
+import { isInternalPaymentTransferSql } from '@/lib/treasury/internalPaymentTransferSql';
 import { liveCashMovePredicate } from '@/lib/treasury/liveCashMoveSql';
 import { NextRequest, NextResponse } from 'next/server';
 import { getPool, sql } from '@/lib/db';
@@ -39,9 +40,10 @@ export async function POST(
           ExpINID,
           YEAR(invDate) * 100 + MONTH(invDate) AS yr_mo,
           SUM(GrandTolal) AS monthly_total
-        FROM [dbo].[TblCashMove]
+        FROM [dbo].[TblCashMove] cm
         WHERE invType = N'مصروفات' AND inOut = N'out'
-          AND ${liveCashMovePredicate()}
+          AND ${liveCashMovePredicate('cm')}
+          AND NOT ${isInternalPaymentTransferSql()}
           AND invDate >= DATEADD(month, -6, GETDATE())
           AND invDate < CAST(GETDATE() AS DATE)
           AND ExpINID IS NOT NULL

@@ -187,6 +187,7 @@ function TreasuryDailyBranchView({
       if (filters.userId       !== null) params.append('userId',      filters.userId.toString());
       params.append('page',     page.toString());
       params.append('pageSize', '50');
+      params.set('groupInternalTransfers', '1');
 
       const res = await fetch(`/api/treasury/movements?${params}`, { signal: request.signal, cache: 'no-store' });
       if (res.ok) {

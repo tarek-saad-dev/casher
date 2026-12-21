@@ -60,6 +60,14 @@ export interface TreasuryMovement {
   userName: string | null;
   notes: string | null;
   catName?: string | null;
+  internalTransfer?: {
+    reference: number;
+    outgoingMovementId: number;
+    incomingMovementId: number;
+    sourcePaymentMethodName: string;
+    destinationPaymentMethodName: string;
+  };
+  unverifiedInternalTransfer?: boolean;
 }
 
 export interface TreasuryMovementsResponse {

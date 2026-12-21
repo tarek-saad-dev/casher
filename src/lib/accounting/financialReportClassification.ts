@@ -48,6 +48,8 @@ export const NON_REVENUE_TREASURY_LABEL =
 export interface CashMoveForReportInput extends CashMoveAuditInput {
   inOut: string;
   amount: number;
+  internalPaymentTransfer?: boolean;
+  paymentTransferPolicyActive?: boolean;
 }
 
 export interface CategoryForReportInput extends CategoryAuditInput {}
@@ -61,7 +63,18 @@ export function classifyCategoryForReport(
 export function classifyCashMoveForReport(
   input: CashMoveForReportInput,
 ): CashMoveAuditResult {
-  return classifyCashMoveForFinancialAudit(input);
+  const audit = classifyCashMoveForFinancialAudit(input);
+  // A genuine, explicitly named fee must not disappear via the legacy "تحويل" substring.
+  if (input.paymentTransferPolicyActive && audit.classificationGuess === 'internal_transfer'
+    && /(?:رسوم|عمول[ةه]|مصاريف بنكي[ةه])/.test(input.categoryName ?? '')) {
+    if (input.inOut === 'out') return {
+      ...audit, expenseClass: 'operating_expense', countsAsOperatingExpense: true, classificationGuess: 'transfer_fee',
+    };
+    if (input.inOut === 'in') return {
+      ...audit, revenueClass: 'other_business_income', countsAsRealRevenue: true, classificationGuess: 'transfer_fee',
+    };
+  }
+  return audit;
 }
 
 export function getCashMoveClassificationBucket(
@@ -106,7 +119,13 @@ export function isEmployeeLedgerRelated(row: CashMoveAuditResult): boolean {
 
 export function buildCashMoveReportClassification(
   input: CashMoveForReportInput,
-): CashMoveReportClassification {
+): CashMoveReportClassification & { bucket: ReportClassificationBucket } {
+  if (input.internalPaymentTransfer) return {
+    bucket: 'internalTransfers', label: REPORT_BUCKET_LABELS.internalTransfers,
+    isRealRevenue: false, isProfitExpense: false, isEmployeeLedgerRelated: false,
+    isNonRevenueCashIn: input.inOut === 'in',
+    treasuryLabel: input.inOut === 'in' ? NON_REVENUE_TREASURY_LABEL : undefined,
+  };
   const audit = classifyCashMoveForReport(input);
   const bucket = getCashMoveClassificationBucket(audit, input.inOut);
   const isNonRevenueCashIn =
@@ -194,12 +213,13 @@ export function aggregateClassifiedCashMoves(
   >();
 
   for (const row of rows) {
-    const audit = classifyCashMoveForReport(row);
-    const bucket = getCashMoveClassificationBucket(audit, row.inOut);
+    const bucket = buildCashMoveReportClassification(row).bucket;
     const amount = Number(row.amount) || 0;
 
     if (row.inOut === 'in') totals.cashInTotal += amount;
     if (row.inOut === 'out') totals.cashOutTotal += amount;
+    // Keep the gross totals intact, but count the operation only once.
+    if (row.internalPaymentTransfer && row.inOut === 'in') continue;
 
     totals[bucket] += amount;
 

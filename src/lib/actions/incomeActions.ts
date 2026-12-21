@@ -2,6 +2,7 @@
  * Income / revenue domain actions — single execution path.
  */
 
+import { assertSingleMovementCanChange } from '@/apps/treasury/internal/assertSingleMovementCanChange';
 import { sql } from '@/lib/db';
 import {
   deleteCashMoveWithLinkedLedgerEntries,
@@ -82,6 +83,7 @@ export async function updateIncome(
   ) {
     throw new Error('غير موجود');
   }
+  await assertSingleMovementCanChange(transaction, id);
 
   const parsedDate = new Date(input.invDate);
   if (isNaN(parsedDate.getTime())) throw new Error(`تاريخ غير صالح: ${input.invDate}`);
@@ -150,6 +152,7 @@ export async function deleteIncome(
   ) {
     throw new Error('غير موجود');
   }
+  await assertSingleMovementCanChange(transaction, id);
 
   const actor = await buildStaffActorContext(options.userId, options.tenantId);
   const tenantId = requireActorTenantId(actor, 'deleteIncome');
