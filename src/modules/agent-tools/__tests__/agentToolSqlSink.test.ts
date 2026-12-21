@@ -219,9 +219,11 @@ describe('sql escalation sink', () => {
 });
 
 describe('sink selection', () => {
-  const on: NodeJS.ProcessEnv = { AGENT_TOOLS_P1: 'true' };
-  const auditSqlOnly: NodeJS.ProcessEnv = { [AGENT_TOOL_AUDIT_SINK_ENV]: 'sql' };
-  const escalationSqlOnly: NodeJS.ProcessEnv = { [AGENT_TOOL_ESCALATION_SINK_ENV]: 'sql' };
+  /** The repo's ProcessEnv type requires NODE_ENV, so every fixture carries it. */
+  const env = (values: Record<string, string>): NodeJS.ProcessEnv => ({ NODE_ENV: 'test', ...values });
+  const on = env({ AGENT_TOOLS_P1: 'true' });
+  const auditSqlOnly = env({ [AGENT_TOOL_AUDIT_SINK_ENV]: 'sql' });
+  const escalationSqlOnly = env({ [AGENT_TOOL_ESCALATION_SINK_ENV]: 'sql' });
 
   it('treats anything but sql as the log sink', () => {
     expect(agentToolSinkKind(undefined)).toBe('log');
@@ -236,8 +238,10 @@ describe('sink selection', () => {
   });
 
   it('selects the SQL sink only with the flag on and the variable set to sql', () => {
-    const audit = selectAgentToolAuditSink({ ...on, [AGENT_TOOL_AUDIT_SINK_ENV]: 'sql' });
-    const escalation = selectAgentToolEscalationSink({ ...on, [AGENT_TOOL_ESCALATION_SINK_ENV]: 'sql' });
+    const audit = selectAgentToolAuditSink(env({ AGENT_TOOLS_P1: 'true', [AGENT_TOOL_AUDIT_SINK_ENV]: 'sql' }));
+    const escalation = selectAgentToolEscalationSink(
+      env({ AGENT_TOOLS_P1: 'true', [AGENT_TOOL_ESCALATION_SINK_ENV]: 'sql' }),
+    );
     expect(audit).not.toBe(logAgentToolAudit);
     expect(escalation).not.toBe(logAgentEscalation);
     expect(selectAgentToolAuditSink(on)).toBe(logAgentToolAudit);
@@ -245,11 +249,9 @@ describe('sink selection', () => {
   });
 
   it('lets audit and escalation move to SQL independently', () => {
-    const audit = selectAgentToolAuditSink({ ...on, [AGENT_TOOL_AUDIT_SINK_ENV]: 'sql' });
-    expect(audit).not.toBe(logAgentToolAudit);
-    expect(selectAgentToolEscalationSink({ ...on, [AGENT_TOOL_AUDIT_SINK_ENV]: 'sql' })).toBe(
-      logAgentEscalation,
-    );
+    const auditOnly = env({ AGENT_TOOLS_P1: 'true', [AGENT_TOOL_AUDIT_SINK_ENV]: 'sql' });
+    expect(selectAgentToolAuditSink(auditOnly)).not.toBe(logAgentToolAudit);
+    expect(selectAgentToolEscalationSink(auditOnly)).toBe(logAgentEscalation);
   });
 });
 
