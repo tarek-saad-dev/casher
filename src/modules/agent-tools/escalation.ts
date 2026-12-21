@@ -91,7 +91,10 @@ export function escalationReasonForResult(
 ): AgentEscalationReason | null {
   if (result.ok) return null;
   const code = result.code;
+  // Configuration states, not requests the bot failed to serve: the tool surface is off, or this
+  // branch is outside the pilot. Escalating them would ask a developer to fix a decision.
   if (code === 'AGENT_TOOLS_DISABLED') return null;
+  if (code === 'BRANCH_NOT_IN_PILOT') return null;
   if (code === 'TOOL_CALL_LIMIT') return 'turn_limit';
   if (code === 'UNKNOWN_TOOL') return 'no_tool';
   if (code === 'INVALID_INPUT') return 'invalid_input';

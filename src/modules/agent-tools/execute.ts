@@ -24,6 +24,11 @@ import { resolveAgentToolPath, validateAgentToolInput, type AgentToolInput } fro
 import { checkAgentToolAccess, type AgentToolCaller, type AgentToolGateResult } from './permissionGate';
 import { buildAuditEntry, type AgentToolAuditEntry, type AgentToolAuditSink, type AgentToolAuditStatus } from './audit';
 import { selectAgentToolAuditSink } from './sinkConfig';
+import {
+  AGENT_TOOL_PILOT_BRANCHES_ENV,
+  isBranchInPilotScope,
+  parsePilotBranchIds,
+} from './pilotScope';
 import { createLogger } from '@/lib/observability/logger';
 import {
   MAX_AGENT_TOOL_CALLS_PER_TURN,
@@ -170,6 +175,8 @@ export type AgentToolExecuteDeps = {
   readonly loadRoute?: (definition: AgentToolDefinition) => Promise<AgentToolRouteModule>;
   readonly audit?: AgentToolAuditSink;
   readonly now?: () => number;
+  /** Branch allowlist for a pilot. Defaults to `AGENT_TOOL_PILOT_BRANCH_IDS`; `null` means no fence. */
+  readonly pilotBranches?: () => ReadonlySet<number> | null;
 };
 
 /** Mirrors the messaging read-tool registry: a fixed number of tool calls per turn. */
@@ -239,6 +246,8 @@ export async function executeAgentTool(
     loadAnyAgentToolRoute(definition.name));
   const audit = deps.audit ?? selectAgentToolAuditSink();
   const now = deps.now ?? (() => Date.now());
+  const pilotBranches =
+    deps.pilotBranches ?? (() => parsePilotBranchIds(process.env[AGENT_TOOL_PILOT_BRANCHES_ENV]));
   const started = now();
 
   const finish = async (
@@ -293,6 +302,19 @@ export async function executeAgentTool(
   const gate = await checkAccess(definition);
   if (!gate.ok) {
     return finish(ANONYMOUS_CALLER, 'denied', gate.status, gate.code, gate.message, null);
+  }
+
+  // The pilot fence sits after the gate because the gate is what resolves the caller's active
+  // branch, and before the route because a call outside the pilot must never touch data.
+  if (!isBranchInPilotScope(gate.caller.branchId, pilotBranches())) {
+    return finish(
+      gate.caller,
+      'denied',
+      403,
+      'BRANCH_NOT_IN_PILOT',
+      'This tool is not available for your branch during the pilot',
+      null,
+    );
   }
 
   try {
