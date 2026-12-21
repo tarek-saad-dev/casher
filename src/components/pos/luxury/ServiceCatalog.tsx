@@ -5,6 +5,7 @@ import { Plus, Flame, Clock, LayoutGrid } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { Service, Barber, CartItem } from '@/lib/types';
 import { getCategoryTheme } from '@/lib/categoryTheme';
+import { useHistoryEntryState } from '@/lib/useHistoryEntryState';
 import { searchServices, resolveVisibleServices } from '@/lib/serviceSearch';
 import ServiceSearchInput from '@/components/pos/ServiceSearchInput';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -52,8 +53,8 @@ const getServiceDuration = (serviceName: string): number => {
 };
 
 export default function ServiceCatalog({ services, selectedBarber, onAddItem, loading = false }: ServiceCatalogProps) {
-  const [activeTab, setActiveTab] = useState<string>('hot');
-  const [serviceSearchQuery, setServiceSearchQuery] = useState('');
+  const [activeTab, setActiveTab] = useHistoryEntryState<string>('pos-service-category', 'hot', (v): v is string => typeof v === 'string');
+  const [serviceSearchQuery, setServiceSearchQuery] = useHistoryEntryState<string>('pos-service-search', '', (v): v is string => typeof v === 'string');
   const deferredSearchQuery = useDeferredValue(serviceSearchQuery);
   const searchInputRef = useRef<HTMLInputElement>(null);
 

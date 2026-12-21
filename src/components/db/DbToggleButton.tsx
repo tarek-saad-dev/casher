@@ -4,7 +4,10 @@ import { useDbToggle } from "@/hooks/useDbToggle";
 import { Database, Cloud, Server, Loader2 } from "lucide-react";
 
 export function DbToggleButton() {
-  const { currentTarget, isLoading, toggle, dbInfo, error, refresh } = useDbToggle();
+  const { currentTarget, isLoading, toggle, dbInfo, error, refresh, unavailable } = useDbToggle();
+
+  // Dev-only feature: /api/db/toggle 404s in production by design.
+  if (unavailable) return null;
 
   if (currentTarget === null && error) {
     // Status fetch failed/timed out: never leave a disabled
