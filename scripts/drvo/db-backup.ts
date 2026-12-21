@@ -8,6 +8,7 @@
  *
  * The connected database is DB_NAME() of the configured pool; production needs --allow-production.
  */
+import fs from 'fs';
 import path from 'path';
 import Module from 'module';
 import dotenv from 'dotenv';
@@ -24,6 +25,23 @@ moduleWithLoad._load = function patchedLoad(request: string, ...rest: unknown[])
   if (request === 'server-only') return {};
   return originalModuleLoad.call(moduleWithLoad, request, ...rest);
 };
+
+/** Free bytes on the filesystem that holds `dir`, walking up to the nearest readable parent. */
+function freeBytesNear(dir: string): number | null {
+  let current = path.resolve(dir);
+  for (;;) {
+    try {
+      const st = fs.statfsSync(current);
+      return Number(st.bavail) * Number(st.bsize);
+    } catch {
+      const parent = path.dirname(current);
+      if (parent === current) return null;
+      current = parent;
+    }
+  }
+}
+
+const MIN_FREE_MARGIN_BYTES = 1024 ** 3;
 
 function arg(name: string): string | undefined {
   const prefix = `--${name}=`;
@@ -67,6 +85,24 @@ async function main() {
     if (!execute) {
       console.log('-- dry run: pass --execute to run the backup and verification.');
       return;
+    }
+    if (process.argv.includes('--require-disk-check')) {
+      const used = Number(
+        (
+          await pool
+            .request()
+            .query(
+              "SELECT SUM(CAST(FILEPROPERTY(name, 'SpaceUsed') AS bigint)) * 8192 AS bytes FROM sys.database_files WHERE type = 0",
+            )
+        ).recordset[0]?.bytes ?? 0,
+      );
+      const free = freeBytesNear(arg('backup-dir') ?? '');
+      const needed = Math.ceil(used * 1.2) + MIN_FREE_MARGIN_BYTES;
+      const gib = (n: number) => (n / 1024 ** 3).toFixed(2);
+      console.log(`-- data used: ${gib(used)} GiB; free near backup dir: ${free === null ? 'unknown' : gib(free)} GiB; needed: ${gib(needed)} GiB`);
+      if (!(used > 0) || free === null || free < needed) {
+        throw new Error('STOP: not enough measured free disk space for a safe backup. Nothing was written.');
+      }
     }
     await pool.request().batch(plan.backupSql);
     await pool.request().batch(plan.verifySql);

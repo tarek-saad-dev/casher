@@ -68,17 +68,19 @@ export default function TreasuryMovementsTable({
   onPageChange,
 }: TreasuryMovementsTableProps) {
   const [searchTerm, setSearchTerm] = useState('');
+  const [direction, setDirection] = useState<'all' | 'in' | 'out'>('all');
 
   const filteredMovements = movements.filter(
     (m) =>
-      searchTerm === '' ||
+      (direction === 'all' || m.inOut === direction) &&
+      (searchTerm === '' ||
       getMovementTypeSearchText(m).includes(searchTerm.toLowerCase()) ||
       m.paymentMethodName?.includes(searchTerm) ||
       m.notes?.includes(searchTerm) ||
       m.userName?.includes(searchTerm) ||
       m.catName?.includes(searchTerm) ||
       m.shiftName?.includes(searchTerm) ||
-      String(m.invId ?? '').includes(searchTerm),
+      String(m.invId ?? '').includes(searchTerm)),
   );
 
   if (loading) {
@@ -98,6 +100,18 @@ export default function TreasuryMovementsTable({
       {/* Header */}
       <div className="flex flex-col gap-3 mb-5 sm:flex-row sm:items-center sm:justify-between">
         <h3 className="text-xl font-bold text-foreground tracking-tight">تفاصيل الحركات</h3>
+        <div className="flex items-center gap-1" role="group" aria-label="فلتر الاتجاه">
+          {([['all', 'الكل'], ['in', 'وارد'], ['out', 'صادر']] as const).map(([d, label]) => (
+            <button key={d} type="button" onClick={() => setDirection(d)} aria-pressed={direction === d}
+              className={`min-h-11 px-3 rounded-xl border text-sm font-medium transition-colors ${direction === d
+                ? d === 'in' ? 'bg-success-soft border-success/40 text-success'
+                  : d === 'out' ? 'bg-destructive-soft border-destructive/40 text-destructive'
+                  : 'bg-muted border-border text-foreground'
+                : 'border-border text-muted-foreground hover:text-foreground'}`}>
+              {label}
+            </button>
+          ))}
+        </div>
         <div className="relative w-full sm:w-64">
           <Search className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" aria-hidden />
           <input
