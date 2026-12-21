@@ -8,6 +8,7 @@ import {
   BarChart3, FileSpreadsheet, Filter,
 } from 'lucide-react';
 import PageHeader from '@/components/shared/PageHeader';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import KpiCard from '@/components/shared/KpiCard';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -71,6 +72,16 @@ export default function UnspecifiedPaymentMethodsPage() {
   const [showDiagnostic, setShowDiagnostic] = useState(false);
   const [diagnosticData, setDiagnosticData] = useState<any>(null);
   const [loadingDiagnostic, setLoadingDiagnostic] = useState(false);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    description?: string;
+    confirmLabel?: string;
+    destructive?: boolean;
+    reasonLabel?: string;
+    onCancel?: () => void;
+    run: (reason: string) => void | Promise<void>;
+  } | null>(null);
+  const [confirmingAction, setConfirmingAction] = useState(false);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -156,11 +167,12 @@ export default function UnspecifiedPaymentMethodsPage() {
   };
 
   // Fix ALL unspecified to Cash
-  const handleFixAllToCash = async () => {
-    if (!confirm(`سيتم تحديث جميع المعاملات غير المحددة (${summary?.totalCount || 0}) إلى طريقة الدفع "كاش".\nهل أنت متأكد؟`)) {
-      return;
-    }
-    
+  const handleFixAllToCash = () => {
+    setPendingConfirm({
+      title: 'هل أنت متأكد؟',
+      description: `سيتم تحديث جميع المعاملات غير المحددة (${summary?.totalCount || 0}) إلى طريقة الدفع "كاش".`,
+      run: async () => {
+
     setUpdating(true);
     setUpdateSuccess(null);
     setError(null);
@@ -188,6 +200,8 @@ export default function UnspecifiedPaymentMethodsPage() {
     } finally {
       setUpdating(false);
     }
+      },
+    });
   };
 
   const handleSingleUpdate = async (id: number, paymentMethodId: number) => {
@@ -237,6 +251,28 @@ export default function UnspecifiedPaymentMethodsPage() {
 
   return (
     <div className="min-h-full force-dark bg-[#050505] p-4 md:p-6" dir="rtl">
+      <ConfirmDialog
+        open={!!pendingConfirm}
+        title={pendingConfirm?.title ?? ''}
+        description={pendingConfirm?.description}
+        confirmLabel={pendingConfirm?.confirmLabel}
+        destructive={pendingConfirm?.destructive}
+        reasonLabel={pendingConfirm?.reasonLabel}
+        confirming={confirmingAction}
+        onCancel={() => { pendingConfirm?.onCancel?.(); setPendingConfirm(null); }}
+        onConfirm={(reason) => {
+          if (!pendingConfirm || confirmingAction) return;
+          const action = pendingConfirm;
+          setConfirmingAction(true);
+          void (async () => {
+            try { await action.run(reason); }
+            finally {
+              setConfirmingAction(false);
+              setPendingConfirm((cur) => (cur === action ? null : cur));
+            }
+          })();
+        }}
+      />
       <PageHeader title="طرق الدفع غير المحددة" description="تدقيق وتصحيح المعاملات بدون طريقة دفع">
         <div className="flex items-center gap-2">
           {summary && summary.totalCount > 0 && (

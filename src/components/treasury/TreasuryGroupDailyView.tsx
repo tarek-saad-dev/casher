@@ -149,25 +149,21 @@ export default function TreasuryGroupDailyView() {
             <MetaCard label="صافي النقدي" value={formatMoney(summary.cashNet)} />
           </div>
 
-          <div className="flex flex-wrap gap-2 text-xs">
-            <span className="rounded-full border border-border px-3 py-1 text-muted-foreground">
-              فروع: {summary.branchCount}
-            </span>
-            <span className="rounded-full border border-success/30 bg-success-soft px-3 py-1 text-success">
-              أيام مفتوحة: {summary.openDayCount}
-            </span>
-            <span className="rounded-full border border-border bg-muted px-3 py-1 text-foreground">
-              أيام مقفولة: {summary.closedDayCount}
-            </span>
-            <span className="rounded-full border border-warning/30 bg-warning-soft px-3 py-1 text-warning">
-              بدون يوم: {summary.missingDayCount}
-            </span>
-            {summary.topPaymentMethod ? (
-              <span className="rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-primary">
-                أعلى طريقة دفع: {summary.topPaymentMethod}
-              </span>
-            ) : null}
-          </div>
+          {/* Only actionable states get chips; branch/closed/top-method detail lives in the branch cards below. */}
+          {(summary.openDayCount > 0 || summary.missingDayCount > 0) && (
+            <div className="flex flex-wrap gap-2 text-xs">
+              {summary.openDayCount > 0 && (
+                <span className="rounded-full border border-success/30 bg-success-soft px-3 py-1 text-success">
+                  أيام مفتوحة: {summary.openDayCount}
+                </span>
+              )}
+              {summary.missingDayCount > 0 && (
+                <span className="rounded-full border border-warning/30 bg-warning-soft px-3 py-1 text-warning">
+                  بدون يوم: {summary.missingDayCount}
+                </span>
+              )}
+            </div>
+          )}
 
           {(data?.alerts.length ?? 0) > 0 && (
             <div className="space-y-2 rounded-xl border border-warning/30 bg-warning-soft p-4">

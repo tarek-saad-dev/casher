@@ -242,7 +242,7 @@ export default function ManagerClosingPage() {
                       <Icon className="h-4 w-4 text-primary" />
                       <h2 className="font-semibold">{step.title}</h2>
                     </div>
-                    <p className="mt-1 text-xs leading-5 text-muted-foreground">{step.subtitle}</p>
+                    <p className="mt-1 hidden text-xs leading-5 text-muted-foreground sm:block">{step.subtitle}</p>
                   </div>
                 );
               })}
@@ -351,11 +351,16 @@ export default function ManagerClosingPage() {
                   </p>
                   {!data.steps.attendance.complete && (
                     <div className="mt-2 flex flex-wrap gap-1.5">
-                      {data.branches.flatMap((b) => b.attendance.pending).slice(0, 8).map((item, i) => (
+                      {data.branches.flatMap((b) => b.attendance.pending).slice(0, 3).map((item, i) => (
                         <span key={`${item.empId}-${i}`} className="rounded-full border border-amber-500/20 bg-amber-500/5 px-2 py-1 text-xs text-amber-300">
                           {item.empName || 'موظف'}
                         </span>
                       ))}
+                      {data.steps.attendance.pendingCount > 3 && (
+                        <span className="rounded-full border border-border px-2 py-1 text-xs text-muted-foreground">
+                          +{data.steps.attendance.pendingCount - 3} آخرين
+                        </span>
+                      )}
                     </div>
                   )}
                 </div>

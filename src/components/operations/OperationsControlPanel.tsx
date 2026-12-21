@@ -12,13 +12,22 @@ import {
   Building2,
   Users,
   ArrowLeftRight,
+  MoreHorizontal,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { Switch } from '@/components/ui/switch';
 import { DateNavigator } from './DateNavigator';
 import { EnvironmentControls } from './EnvironmentControls';
 import { SalonMusicPanel } from './SalonMusicPanel';
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 
 export type OpsBranchScope = 'active' | 'all' | number;
 export type OpsPresenceFilter = 'present' | 'all';
@@ -132,11 +141,14 @@ export function OperationsControlPanel({
       >
         {/* Filters + date */}
         <div className="flex min-w-0 flex-wrap items-center gap-1 md:shrink-0 md:gap-1.5">
-          <label className="inline-flex min-w-0 flex-1 items-center gap-1 sm:flex-none">
+          <label className="inline-flex min-w-0 flex-[1_1_100%] items-center gap-1 sm:flex-none">
             <Building2 className="size-3 shrink-0 text-muted-foreground" aria-hidden />
             <span className="sr-only">الفرع</span>
             <select
-              className={cn(selectClass, 'w-full min-w-0 max-w-[140px]')}
+              className={cn(
+                selectClass,
+                'w-full min-w-0 ps-3 pe-10 sm:max-w-[160px] md:max-w-[140px] md:ps-2 md:pe-2',
+              )}
               value={branchSelectValue}
               onChange={(e) => {
                 const v = e.target.value;
@@ -158,11 +170,18 @@ export function OperationsControlPanel({
             </select>
           </label>
 
-          <label className="inline-flex min-w-0 flex-[1_1_172px] items-center gap-1 sm:flex-none">
+          {/* Full-width row on mobile: at the forced 16px select font the
+              "الحاضرين اليوم فقط" label cannot fit a capped half-row select
+              and clipped at the chevron. pe-10 reserves chevron room at the
+              inline-end (left in RTL). */}
+          <label className="inline-flex min-w-0 flex-[1_1_100%] items-center gap-1 sm:flex-none">
             <Users className="size-3 shrink-0 text-muted-foreground" aria-hidden />
             <span className="sr-only">الصنايعية</span>
             <select
-              className={cn(selectClass, 'w-full min-w-[158px] max-w-[178px] sm:min-w-0')}
+              className={cn(
+                selectClass,
+                'w-full min-w-0 ps-3 pe-10 sm:min-w-[232px] md:min-w-0 md:max-w-[178px] md:ps-2 md:pe-2',
+              )}
               value={presenceFilter}
               onChange={(e) =>
                 onPresenceFilterChange(e.target.value === 'all' ? 'all' : 'present')
@@ -209,7 +228,7 @@ export function OperationsControlPanel({
               title="حلاقة شعر 30 دقيقة مع أقرب حلاق متاح وطباعة فورية"
               className={cn(
                 toolbarBtn,
-                'border border-accent/45 bg-accent/15 font-bold text-accent-foreground hover:bg-accent/25',
+                'border border-border/70 bg-background/40 font-semibold text-foreground hover:bg-surface-muted/60',
               )}
             >
               {quickQueueLoading ? (
@@ -226,7 +245,7 @@ export function OperationsControlPanel({
             onClick={onCreateQueue}
             className={cn(
               toolbarBtn,
-              'bg-primary font-bold text-primary-foreground hover:bg-primary/90',
+              'hidden bg-primary font-bold text-primary-foreground hover:bg-primary/90 md:inline-flex',
             )}
           >
             <Plus className="shrink-0" />
@@ -239,7 +258,7 @@ export function OperationsControlPanel({
               onClick={onFindNearestQueue}
               className={cn(
                 toolbarBtn,
-                'border border-success/40 bg-success/15 font-bold text-success hover:bg-success/25',
+                'border border-border/70 bg-background/40 font-semibold text-foreground hover:bg-surface-muted/60',
               )}
             >
               <Zap className="shrink-0" />
@@ -252,114 +271,128 @@ export function OperationsControlPanel({
             onClick={onCreateBooking}
             className={cn(
               toolbarBtn,
-              'border border-primary/35 bg-card font-bold text-foreground hover:bg-surface-muted',
+              'hidden md:inline-flex',
+              'border border-border/70 bg-background/40 font-semibold text-foreground hover:bg-surface-muted/60',
             )}
           >
             <CalendarPlus className="shrink-0" />
             إنشاء حجز
           </Button>
 
-          <span className={cn(toolbarDivider, 'mx-0.5')} aria-hidden />
-
-          <label
-            className={cn(
-              'inline-flex h-7 min-h-0 shrink-0 items-center gap-1.5 rounded-md border px-2 text-[11px] font-medium transition-colors',
-              publicBookingEnabled
-                ? 'border-success/30 bg-success/10 text-success'
-                : 'border-destructive/25 bg-destructive/10 text-destructive',
-              publicBookingToggleLoading && 'opacity-70',
-            )}
-            title={
-              publicBookingEnabled
-                ? 'حجز الموقع مفعّل — يظهر للحلاقين في الموقع'
-                : 'حجز الموقع متوقف — الموقع يخفي الحلاقين ويعرض رسالة الواتساب'
-            }
-          >
-            <Globe className="size-3 shrink-0" aria-hidden />
-            <span className="whitespace-nowrap hidden min-[900px]:inline">
-              {publicBookingEnabled ? 'حجز الموقع' : 'الحجز متوقف'}
-            </span>
-            <Switch
-              checked={publicBookingEnabled}
-              disabled={publicBookingToggleLoading}
-              onCheckedChange={() => onTogglePublicBooking()}
-              aria-label={
-                publicBookingEnabled
-                  ? 'إيقاف الحجز من الموقع'
-                  : 'تفعيل الحجز من الموقع'
-              }
-              className="h-3.5 w-6 [&>span]:h-3 [&>span]:w-3 [&>span]:data-[state=checked]:translate-x-2.5 data-[state=checked]:bg-success data-[state=unchecked]:bg-destructive/60"
-            />
-          </label>
-
-          {onScheduleControl && (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={onScheduleControl}
-              className={cn(
-                toolbarAdminBtn,
-                'border-border/70 bg-background/40 hover:bg-surface-muted/60',
-              )}
-            >
-              <CalendarClock />
-              إدارة مواعيد اليوم
-            </Button>
-          )}
-
-          {onTemporaryTransfer && (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={onTemporaryTransfer}
-              className={cn(
-                toolbarAdminBtn,
-                'border-amber-500/30 bg-amber-500/10 text-amber-200 hover:bg-amber-500/15',
-              )}
-              title="نقل موظف ليوم واحد لفرع آخر بدون تعديل الجدول الأسبوعي"
-            >
-              <ArrowLeftRight />
-              نقل موظف اليوم
-            </Button>
-          )}
-
-          {onAffectedBookings && (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={onAffectedBookings}
-              className={cn(
-                toolbarAdminBtn,
-                'border-orange-500/35 bg-orange-500/10 text-orange-100 hover:bg-orange-500/15',
-              )}
-              title="الحجوزات التي تحتاج إجراء بسبب غياب أو تعديل جدول"
-            >
-              <AlertTriangle />
-              <span className="hidden min-[1100px]:inline">حجوزات تحتاج إجراء</span>
-              <span className="min-[1100px]:hidden">حجوزات</span>
-              {typeof affectedBookingsCount === 'number' && affectedBookingsCount > 0 ? (
+          {/* Declutter (Worker E): day-admin actions (public-booking toggle,
+              schedule control, transfer, affected bookings, settle-expired)
+              moved from 5 competing toolbar buttons into one «إدارة اليوم»
+              overflow menu. Affected-bookings stays visible ONLY when its
+              count > 0 (it then drives a decision); settle-expired is the
+              destructive item, separated at the menu bottom. */}
+          {onAffectedBookings &&
+            typeof affectedBookingsCount === 'number' &&
+            affectedBookingsCount > 0 && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={onAffectedBookings}
+                className={cn(
+                  toolbarAdminBtn,
+                  'border-orange-500/35 bg-orange-500/10 text-orange-100 hover:bg-orange-500/15',
+                )}
+                title="الحجوزات التي تحتاج إجراء بسبب غياب أو تعديل جدول"
+              >
+                <AlertTriangle />
+                <span className="hidden min-[1100px]:inline">حجوزات تحتاج إجراء</span>
+                <span className="min-[1100px]:hidden">حجوزات</span>
                 <span className="rounded-full bg-orange-500/30 px-1 text-[9px] font-bold">
                   {affectedBookingsCount}
                 </span>
-              ) : null}
-            </Button>
-          )}
+              </Button>
+            )}
 
-          {onSettleExpired && (
-            <Button
-              type="button"
-              variant="destructive"
-              onClick={onSettleExpired}
-              disabled={loading || settlingExpired}
-              className={cn(
-                toolbarAdminBtn,
-                'border-destructive/25 bg-destructive/10 hover:bg-destructive/15',
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                aria-label="إدارة اليوم — إجراءات إضافية"
+                className={cn(
+                  toolbarAdminBtn,
+                  'border-border/70 bg-background/40 hover:bg-surface-muted/60',
+                )}
+              >
+                <MoreHorizontal />
+                إدارة اليوم
+                {!publicBookingEnabled && (
+                  <span
+                    className="size-1.5 rounded-full bg-destructive"
+                    title="حجز الموقع متوقف"
+                    aria-label="حجز الموقع متوقف"
+                  />
+                )}
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-64">
+              <DropdownMenuLabel className="text-xs text-muted-foreground">
+                إدارة اليوم
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              <DropdownMenuCheckboxItem
+                checked={publicBookingEnabled}
+                disabled={publicBookingToggleLoading}
+                onSelect={(e) => {
+                  e.preventDefault();
+                  onTogglePublicBooking();
+                }}
+                className="min-h-11 gap-2"
+                title={
+                  publicBookingEnabled
+                    ? 'حجز الموقع مفعّل — يظهر للحلاقين في الموقع'
+                    : 'حجز الموقع متوقف — الموقع يخفي الحلاقين ويعرض رسالة الواتساب'
+                }
+              >
+                <Globe className="size-4 shrink-0" aria-hidden />
+                {publicBookingEnabled ? 'حجز الموقع مفعّل' : 'حجز الموقع متوقف'}
+              </DropdownMenuCheckboxItem>
+              {onScheduleControl && (
+                <DropdownMenuItem onSelect={onScheduleControl} className="min-h-11 gap-2">
+                  <CalendarClock className="size-4 shrink-0" aria-hidden />
+                  إدارة مواعيد اليوم
+                </DropdownMenuItem>
               )}
-            >
-              <AlertTriangle />
-              {settlingExpired ? 'جاري...' : 'تسوية المنتهية'}
-            </Button>
-          )}
+              {onTemporaryTransfer && (
+                <DropdownMenuItem
+                  onSelect={onTemporaryTransfer}
+                  className="min-h-11 gap-2"
+                  title="نقل موظف ليوم واحد لفرع آخر بدون تعديل الجدول الأسبوعي"
+                >
+                  <ArrowLeftRight className="size-4 shrink-0" aria-hidden />
+                  نقل موظف اليوم
+                </DropdownMenuItem>
+              )}
+              {onAffectedBookings &&
+                !(typeof affectedBookingsCount === 'number' && affectedBookingsCount > 0) && (
+                  <DropdownMenuItem
+                    onSelect={onAffectedBookings}
+                    className="min-h-11 gap-2"
+                    title="الحجوزات التي تحتاج إجراء بسبب غياب أو تعديل جدول"
+                  >
+                    <AlertTriangle className="size-4 shrink-0" aria-hidden />
+                    حجوزات تحتاج إجراء
+                  </DropdownMenuItem>
+                )}
+              {onSettleExpired && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onSelect={onSettleExpired}
+                    disabled={loading || settlingExpired}
+                    className="min-h-11 gap-2 text-destructive focus:text-destructive"
+                  >
+                    <AlertTriangle className="size-4 shrink-0" aria-hidden />
+                    {settlingExpired ? 'جاري التسوية...' : 'تسوية المنتهية'}
+                  </DropdownMenuItem>
+                </>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
 
           <EnvironmentControls
             voiceEnabled={voiceEnabled}

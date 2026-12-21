@@ -7,15 +7,13 @@
  * Scope can be tightened to current user/shift if needed by passing userId filter.
  */
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
-import Link from 'next/link';
-import { Loader2, Lock, Calculator, ArrowRightLeft, TrendingUp, TrendingDown } from 'lucide-react';
+import { Loader2, Lock, Calculator, ArrowRightLeft, TrendingUp, TrendingDown, ChevronDown } from 'lucide-react';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import PageHeader from '@/components/shared/PageHeader';
 import TreasuryFiltersBar from '@/components/treasury/TreasuryFiltersBar';
 import TreasuryKpiCards from '@/components/treasury/TreasuryKpiCards';
-import TreasuryDailyIncomeSources from '@/components/treasury/TreasuryDailyIncomeSources';
-import TreasuryUntypedInvoiceEvidence from '@/components/treasury/TreasuryUntypedInvoiceEvidence';
 import TreasuryHoldBreakdown from '@/components/treasury/TreasuryHoldBreakdown';
 import PaymentMethodBreakdownTable from '@/components/treasury/PaymentMethodBreakdownTable';
 import TreasuryMovementsTable from '@/components/treasury/TreasuryMovementsTable';
@@ -23,7 +21,6 @@ import TreasuryClosePanel from '@/components/treasury/TreasuryClosePanel';
 import ShiftCloseReconPanel from '@/components/treasury/ShiftCloseReconPanel';
 import FinancialClassificationPanel from '@/components/reports/FinancialClassificationPanel';
 import { useSession } from '@/hooks/useSession';
-import { isTreasuryInvoiceEvidenceRole } from '@/lib/treasury/incomeBreakdown';
 import PaymentMethodDetailsModal from '@/components/treasury/PaymentMethodDetailsModal';
 import PaymentTransferModal from '@/components/treasury/PaymentTransferModal';
 import PastDateTransferModal from '@/components/treasury/PastDateTransferModal';
@@ -54,16 +51,7 @@ export interface TreasuryDailyViewProps {
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-/** A soft branch switch must discard financial figures and any open close panel. */
-export default function TreasuryDailyView(props: TreasuryDailyViewProps) {
-  const { viewBranch, activeBranch } = useSession();
-  const branchId = viewBranch?.branchId ?? activeBranch?.branchId;
-  if (branchId == null) return null;
-  return <TreasuryDailyBranchView key={branchId} {...props} branchId={branchId} />;
-}
-
-function TreasuryDailyBranchView({
-  branchId,
+export default function TreasuryDailyView({
   canCloseDay       = true,
   canCloseShift     = false,
   defaultShiftMoveId = null,
@@ -74,20 +62,15 @@ function TreasuryDailyBranchView({
   pageTitle         = 'قفل اليوم / الخزنة اليومية',
   pageSubtitle      = 'متابعة الحركات المالية وقفل اليوم',
   onShiftClosed,
-}: TreasuryDailyViewProps & { branchId: number }) {
+}: TreasuryDailyViewProps) {
   const searchParams = useSearchParams();
   const managerClosingDate =
     searchParams.get('managerClosing') === '1' &&
     /^\d{4}-\d{2}-\d{2}$/.test(searchParams.get('date') || '')
       ? searchParams.get('date')
       : null;
-  const { shift, refresh, access } = useSession();
-  const canShowInvoiceEvidence = canCloseDay && access && !access.isPartnerOnly &&
-    isTreasuryInvoiceEvidenceRole(access) && (access.isSuperAdmin || access.allowedPagePaths.includes('/treasury/daily'));
-  const canShowProfessionalGroups = Boolean(canShowInvoiceEvidence);
+  const { shift, refresh } = useSession();
   const [treasuryData,    setTreasuryData]    = useState<DailyTreasuryData | null>(null);
-  const [loadedSummaryQuery, setLoadedSummaryQuery] = useState<string | null>(null);
-  const [summaryRevision, setSummaryRevision] = useState(0);
   const [movementsData,   setMovementsData]   = useState<TreasuryMovementsResponse | null>(null);
   const [currentDayShift, setCurrentDayShift] = useState<CurrentDayShift | null>(null);
   const [loading,         setLoading]         = useState(false);
@@ -115,17 +98,13 @@ function TreasuryDailyBranchView({
     userId: number | null;
   }>({ newDay: null, dateFrom: null, dateTo: null, shiftMoveId: null, userId: null });
 
-  const summaryRequest = useRef<AbortController | null>(null);
-  const movementsRequest = useRef<AbortController | null>(null);
-
   // ── Data loading ────────────────────────────────────────────────────────────
 
-  const loadCurrentDayShift = async (signal: AbortSignal) => {
+  const loadCurrentDayShift = async () => {
     try {
-      const res = await fetch('/api/treasury/current', { signal, cache: 'no-store' });
+      const res = await fetch('/api/treasury/current');
       if (res.ok) {
         const data: CurrentDayShift = await res.json();
-        if (signal.aborted) return;
         setCurrentDayShift(data);
         const preferredShiftId =
           defaultShiftMoveId ??
@@ -141,14 +120,11 @@ function TreasuryDailyBranchView({
         }));
       }
     } catch (err) {
-      if (!signal.aborted) console.error('Failed to load current day/shift:', err);
+      console.error('Failed to load current day/shift:', err);
     }
   };
 
   const loadTreasuryData = useCallback(async () => {
-    summaryRequest.current?.abort();
-    const request = new AbortController();
-    summaryRequest.current = request;
     setLoading(true);
     setError(null);
     try {
@@ -159,33 +135,20 @@ function TreasuryDailyBranchView({
       if (filters.shiftMoveId  !== null) params.append('shiftMoveId', filters.shiftMoveId.toString());
       if (filters.userId       !== null) params.append('userId',      filters.userId.toString());
 
-      params.set('includeIncomeSources', '1');
-      if (canShowProfessionalGroups) {
-        params.set('includeProfessionalIncomeGroups', '1');
-        params.set('expectedBranchId', String(branchId));
-      }
-      const res = await fetch(`/api/treasury/daily-summary?${params}`, { signal: request.signal, cache: 'no-store' });
+      const res = await fetch(`/api/treasury/daily-summary?${params}`);
       if (!res.ok) {
         const err = await res.json();
         throw new Error(err.error || 'فشل تحميل بيانات الخزنة');
       }
-      const data = await res.json();
-      if (!request.signal.aborted) {
-        setTreasuryData(data);
-        setLoadedSummaryQuery(params.toString());
-        setSummaryRevision(revision => revision + 1);
-      }
+      setTreasuryData(await res.json());
     } catch (err) {
-      if (!request.signal.aborted) setError(err instanceof Error ? err.message : 'حدث خطأ غير متوقع');
+      setError(err instanceof Error ? err.message : 'حدث خطأ غير متوقع');
     } finally {
-      if (!request.signal.aborted) setLoading(false);
+      setLoading(false);
     }
-  }, [filters, branchId, canShowProfessionalGroups]);
+  }, [filters]);
 
   const loadMovements = useCallback(async (page: number) => {
-    movementsRequest.current?.abort();
-    const request = new AbortController();
-    movementsRequest.current = request;
     setMovementsLoading(true);
     try {
       const params = new URLSearchParams();
@@ -196,52 +159,34 @@ function TreasuryDailyBranchView({
       if (filters.userId       !== null) params.append('userId',      filters.userId.toString());
       params.append('page',     page.toString());
       params.append('pageSize', '50');
-      params.set('groupInternalTransfers', '1');
 
-      const res = await fetch(`/api/treasury/movements?${params}`, { signal: request.signal, cache: 'no-store' });
-      if (res.ok) {
-        const data = await res.json();
-        if (!request.signal.aborted) setMovementsData(data);
-      }
+      const res = await fetch(`/api/treasury/movements?${params}`);
+      if (res.ok) setMovementsData(await res.json());
     } catch (err) {
-      if (!request.signal.aborted) console.error('Failed to load movements:', err);
+      console.error('Failed to load movements:', err);
     } finally {
-      if (!request.signal.aborted) setMovementsLoading(false);
+      setMovementsLoading(false);
     }
   }, [filters]);
 
-  useEffect(() => {
-    const request = new AbortController();
-    void loadCurrentDayShift(request.signal);
-    return () => request.abort();
-    // Branch-scoped remount resets the initialization and closes stale dialogs.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  useEffect(() => { loadCurrentDayShift(); }, []);
 
   useEffect(() => {
     if (filters.newDay !== null || filters.dateFrom !== null) {
-      void loadTreasuryData();
+      loadTreasuryData();
+      loadMovements(1);
     }
-    return () => summaryRequest.current?.abort();
-  }, [filters, loadTreasuryData]);
+  }, [filters, loadTreasuryData, loadMovements]);
 
   useEffect(() => {
     if (filters.newDay !== null || filters.dateFrom !== null) {
-      void loadMovements(movementsPage);
+      loadMovements(movementsPage);
     }
-    return () => movementsRequest.current?.abort();
   }, [movementsPage, filters.newDay, filters.dateFrom, loadMovements]);
 
   // ── Handlers ────────────────────────────────────────────────────────────────
 
   const handleFilterChange = (newFilters: typeof filters) => {
-    if (Object.keys(filters).every(key => newFilters[key as keyof typeof filters] === filters[key as keyof typeof filters])) return;
-    summaryRequest.current?.abort();
-    movementsRequest.current?.abort();
-    setTreasuryData(null);
-    setMovementsData(null);
-    setShowClosePanel(false);
-    setDetailsModal(null);
     setFilters(newFilters);
     setMovementsPage(1);
   };
@@ -252,29 +197,9 @@ function TreasuryDailyBranchView({
     setHoldReloadSignal((s) => s + 1);
   };
 
-  const untypedAmount = treasuryData?.incomeSources?.find(source => source.key === 'assigned-untyped')?.amount;
-  const canCompareInvoices = canShowInvoiceEvidence
-    && (access?.isSuperAdmin || access?.allowedPagePaths.includes('/admin/reports/employee-services'));
-  const reconciliationQuery = canCompareInvoices && loadedSummaryQuery ? (() => {
-    const params = new URLSearchParams(loadedSummaryQuery);
-    params.delete('includeIncomeSources');
-    params.delete('includeProfessionalIncomeGroups');
-    params.delete('expectedBranchId');
-    const from = params.get('dateFrom');
-    const to = params.get('dateTo');
-    const day = params.get('newDay');
-    if (!from && !to && day) {
-      params.set('dateFrom', day);
-      params.set('dateTo', day);
-      params.set('cashDateBasis', 'business-day');
-    } else if (!from || !to) return null;
-    return params.toString();
-  })() : null;
-
-
   const hasAdminActions =
     (canCloseDay || canTransfer || canAddPastRevenue || canAddPastExpense) &&
-    !loading && !error && treasuryData &&
+    treasuryData &&
     treasuryData.paymentMethods.length > 0;
 
   const activeShiftMoveId = canCloseShift
@@ -307,54 +232,58 @@ function TreasuryDailyBranchView({
 
           {(hasAdminActions || canShowShiftClose) && (
             <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-              {canAddPastRevenue && (
-                <button
-                  onClick={() => setShowPastIncomeModal(true)}
-                  className="flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 bg-success-soft text-success border border-success/30 rounded-xl text-xs sm:text-sm font-medium hover:bg-success/15 transition-colors"
-                >
-                  <TrendingUp className="h-3.5 sm:h-4 w-3.5 sm:w-4" />
-                  <span className="hidden sm:inline">اضافه ايراد في يوم سابق</span>
-                  <span className="sm:hidden">اضافه ايراد</span>
-                </button>
-              )}
-              {canAddPastExpense && (
-                <button
-                  data-drvo-tour="treasury-expense" onClick={() => setShowPastExpenseModal(true)}
-                  className="flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 bg-destructive-soft text-destructive border border-destructive/30 rounded-xl text-xs sm:text-sm font-medium hover:bg-destructive/15 transition-colors"
-                >
-                  <TrendingDown className="h-3.5 sm:h-4 w-3.5 sm:w-4" />
-                  <span className="hidden sm:inline">اضافه مصروف في يوم سابق</span>
-                  <span className="sm:hidden">اضافه مصروف</span>
-                </button>
-              )}
-              {canTransfer && (
-                <button
-                  onClick={() => setShowTransferModal(true)}
-                  className="flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 bg-info-soft text-info border border-info/30 rounded-xl text-xs sm:text-sm font-medium hover:bg-info/15 transition-colors"
-                >
-                  <ArrowRightLeft className="h-3.5 sm:h-4 w-3.5 sm:w-4" />
-                  <span className="hidden sm:inline">تحويل في يوم سابق</span>
-                  <span className="sm:hidden">تحويل</span>
-                </button>
+              {/* Rare past-date entries demoted to one overflow menu; closing stays the sole primary. */}
+              {(canAddPastRevenue || canAddPastExpense || canTransfer) && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      data-drvo-tour="treasury-expense"
+                      className="flex min-h-11 items-center gap-1.5 rounded-xl border border-border bg-muted px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground sm:min-h-0 sm:px-4 sm:text-sm"
+                      aria-haspopup="menu"
+                    >
+                      <span className="hidden sm:inline">حركة بتاريخ سابق</span>
+                      <span className="sm:hidden">حركة سابقة</span>
+                      <ChevronDown className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="min-w-[220px]">
+                    {canAddPastRevenue && (
+                      <DropdownMenuItem onClick={() => setShowPastIncomeModal(true)}>
+                        <TrendingUp className="ms-2 h-4 w-4 text-success" aria-hidden />
+                        اضافه ايراد في يوم سابق
+                      </DropdownMenuItem>
+                    )}
+                    {canAddPastExpense && (
+                      <DropdownMenuItem onClick={() => setShowPastExpenseModal(true)}>
+                        <TrendingDown className="ms-2 h-4 w-4 text-destructive" aria-hidden />
+                        اضافه مصروف في يوم سابق
+                      </DropdownMenuItem>
+                    )}
+                    {canTransfer && (
+                      <DropdownMenuItem onClick={() => setShowTransferModal(true)}>
+                        <ArrowRightLeft className="ms-2 h-4 w-4 text-info" aria-hidden />
+                        تحويل في يوم سابق
+                      </DropdownMenuItem>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
               )}
               {canCloseDay && (
                 <button
                   onClick={() => setShowClosePanel(true)}
-                  className="flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 bg-warning-soft text-warning border border-warning/30 rounded-xl text-xs sm:text-sm font-medium hover:bg-warning/15 transition-colors"
+                  className="flex min-h-11 items-center gap-1.5 rounded-xl border border-warning/40 bg-warning px-4 py-2 text-xs font-bold text-warning-foreground shadow-sm transition-colors hover:bg-warning/90 sm:min-h-0 sm:gap-2 sm:text-sm"
                 >
-                  <Lock className="h-3.5 sm:h-4 w-3.5 sm:w-4" />
-                  <span className="hidden sm:inline">قفل اليوم</span>
-                  <span className="sm:hidden">قفل</span>
+                  <Lock className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden />
+                  قفل اليوم
                 </button>
               )}
               {canShowShiftClose && (
                 <button
                   onClick={() => setShowShiftClosePanel(true)}
-                  className="flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 bg-warning-soft text-warning border border-warning/30 rounded-xl text-xs sm:text-sm font-medium hover:bg-warning/15 transition-colors"
+                  className="flex min-h-11 items-center gap-1.5 rounded-xl border border-warning/40 bg-warning px-4 py-2 text-xs font-bold text-warning-foreground shadow-sm transition-colors hover:bg-warning/90 sm:min-h-0 sm:gap-2 sm:text-sm"
                 >
-                  <Lock className="h-3.5 sm:h-4 w-3.5 sm:w-4" />
-                  <span className="hidden sm:inline">تقفيل الوردية</span>
-                  <span className="sm:hidden">تقفيل</span>
+                  <Lock className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden />
+                  تقفيل الوردية
                 </button>
               )}
             </div>
@@ -367,12 +296,6 @@ function TreasuryDailyBranchView({
           currentDay={currentDayShift?.currentDay || null}
           currentShift={currentDayShift?.currentShift || null}
         />
-
-        {reconciliationQuery && (
-          <Link className="inline-block text-sm text-primary underline" href={'/treasury/daily/invoice-reconciliation?' + reconciliationQuery}>
-            مطابقة الفواتير والخزنة
-          </Link>
-        )}
 
         {/* ── Error ── */}
         {error && (
@@ -392,7 +315,7 @@ function TreasuryDailyBranchView({
         )}
 
         {/* ── Content ── */}
-        {!loading && !error && treasuryData && (
+        {!loading && treasuryData && (
           <>
             {/* Total Money Banner */}
             {(() => {
@@ -438,14 +361,6 @@ function TreasuryDailyBranchView({
             <TreasuryHoldBreakdown filters={filters} reloadSignal={holdReloadSignal} />
 
             <TreasuryKpiCards summary={treasuryData.summary} loading={loading} />
-            <TreasuryDailyIncomeSources sources={treasuryData.incomeSources} total={treasuryData.summary.totalInflow}
-              professionalSources={canShowProfessionalGroups ? treasuryData.professionalIncomeSources : undefined}
-              periodRequest={reconciliationQuery ? { query: reconciliationQuery, branchId, revision: summaryRevision } : undefined}>
-              {canShowInvoiceEvidence && loadedSummaryQuery && untypedAmount != null && untypedAmount !== 0 && (
-                <TreasuryUntypedInvoiceEvidence key={`${loadedSummaryQuery}:${untypedAmount}`}
-                  query={loadedSummaryQuery} branchId={branchId} amount={untypedAmount} />
-              )}
-            </TreasuryDailyIncomeSources>
 
             <FinancialClassificationPanel
               payload={treasuryData}
@@ -531,8 +446,6 @@ function TreasuryDailyBranchView({
 
       {canCloseDay && showClosePanel && treasuryData && (
         <TreasuryClosePanel
-          incomeSources={treasuryData.incomeSources}
-          totalInflow={treasuryData.summary.totalInflow}
           paymentMethods={treasuryData.paymentMethods}
           newDay={filters.newDay!}
           shiftMoveId={filters.shiftMoveId || undefined}

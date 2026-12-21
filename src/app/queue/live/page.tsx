@@ -5,9 +5,17 @@ import { useRouter } from 'next/navigation';
 import {
   Play, CheckCircle2, SkipForward, XCircle, PhoneCall,
   ArrowLeftRight, Clock, User, RefreshCw, Plus, CalendarDays,
-  AlertCircle, Loader2, Volume2, Inbox,
+  AlertCircle, Loader2, Volume2, Inbox, MoreHorizontal,
 } from 'lucide-react';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { speakQueueTicket, stopQueueSpeech } from '@/lib/queueVoice';
+import { fetchWithTimeout, isTimeoutError } from '@/lib/fetchWithTimeout';
 import type { QueueVoiceOptions } from '@/lib/queueVoice';
 
 // ─── Business date helper (shared logic with server) ─────────────────────────
@@ -25,20 +33,6 @@ function getCairoBusinessDate(): string {
   return now.toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
 }
 
-// ─── Fetch with timeout (loading must always clear) ───────────────────────────
-const FETCH_TIMEOUT_MS = 15000;
-async function fetchWithTimeout(input: string, init: RequestInit = {}): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-  try {
-    return await fetch(input, { ...init, signal: controller.signal });
-  } finally {
-    clearTimeout(timer);
-  }
-}
-function isTimeoutError(err: unknown): boolean {
-  return err instanceof DOMException && err.name === 'AbortError';
-}
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 type TicketStatus = 'waiting' | 'called' | 'arrived' | 'in_service' | 'done' | 'skipped' | 'cancelled' | 'no_show';
@@ -273,21 +267,15 @@ function TicketCard({
           </div>
         )}
 
-        {/* Actions */}
+        {/* Actions — Declutter (Worker E): only the status-progression
+            actions stay on the card; نقل حلاق / نداء صوتي / إلغاء live in
+            the overflow menu (إلغاء separated as destructive). This also
+            removes the duplicate «نداء» label (status call vs voice call). */}
         {!isDone && (
-          <div className="px-3 pb-3 flex flex-wrap gap-1.5">
-            {actions.map(act => (
-              act.action === 'transfer' ? (
-                <button
-                  key={act.action}
-                  onClick={() => setShowTransfer(true)}
-                  disabled={loading}
-                  className="flex min-h-10 items-center gap-1 px-3 py-1 rounded-lg text-xs sm:min-h-0 sm:px-2 sm:text-[11px] font-medium border transition-all disabled:opacity-40"
-                  style={{ color: act.color, borderColor: `color-mix(in srgb, ${act.color} 30%, transparent)`, background: `color-mix(in srgb, ${act.color} 10%, transparent)` }}
-                >
-                  {act.icon}{act.label}
-                </button>
-              ) : (
+          <div className="px-3 pb-3 flex flex-wrap items-center gap-1.5">
+            {actions
+              .filter(act => act.action !== 'transfer' && act.action !== 'cancelled')
+              .map(act => (
                 <button
                   key={act.action}
                   onClick={() => onAction(ticket.QueueTicketID, act.action)}
@@ -297,27 +285,57 @@ function TicketCard({
                 >
                   {act.icon}{act.label}
                 </button>
-              )
-            ))}
+              ))}
 
-            {/* Voice announcement button — never changes ticket status */}
-            <button
-              onClick={handleVoice}
-              disabled={loading}
-              title={speaking ? 'إيقاف النداء' : 'نداء صوتي'}
-              className="flex min-h-10 items-center gap-1 px-3 py-1 rounded-lg text-xs sm:min-h-0 sm:px-2 sm:text-[11px] font-medium border transition-all disabled:opacity-40"
-              style={speaking
-                ? { color: 'var(--destructive)', borderColor: 'color-mix(in srgb, var(--destructive) 40%, transparent)', background: 'color-mix(in srgb, var(--destructive) 10%, transparent)' }
-                : { color: 'var(--brand)', borderColor: 'color-mix(in srgb, var(--brand) 35%, transparent)', background: 'color-mix(in srgb, var(--brand) 8%, transparent)' }
-              }
-            >
-              {speaking
-                ? <><Loader2 size={11} className="animate-spin" /> جاري النداء...</>
-                : <><Volume2 size={12} /> نداء</>
-              }
-            </button>
+            {speaking && (
+              <button
+                onClick={handleVoice}
+                title="إيقاف النداء"
+                className="flex min-h-10 items-center gap-1 px-3 py-1 rounded-lg text-xs sm:min-h-0 sm:px-2 sm:text-[11px] font-medium border transition-all"
+                style={{ color: 'var(--destructive)', borderColor: 'color-mix(in srgb, var(--destructive) 40%, transparent)', background: 'color-mix(in srgb, var(--destructive) 10%, transparent)' }}
+              >
+                <Loader2 size={11} className="animate-spin" /> جاري النداء... إيقاف
+              </button>
+            )}
 
-            {/* Inline voice error */}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  disabled={loading}
+                  aria-label="المزيد من إجراءات التذكرة"
+                  title="المزيد"
+                  className="ms-auto flex min-h-10 min-w-10 items-center justify-center rounded-lg border border-border text-muted-foreground transition-all hover:text-foreground disabled:opacity-40 sm:min-h-0 sm:min-w-0 sm:px-2 sm:py-1"
+                >
+                  <MoreHorizontal size={14} />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-52">
+                <DropdownMenuItem
+                  onSelect={() => setShowTransfer(true)}
+                  disabled={loading}
+                  className="min-h-11 gap-2"
+                >
+                  <ArrowLeftRight size={14} aria-hidden /> نقل حلاق
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={() => void handleVoice()}
+                  disabled={loading}
+                  className="min-h-11 gap-2"
+                >
+                  <Volume2 size={14} aria-hidden /> {speaking ? 'إيقاف النداء الصوتي' : 'نداء صوتي'}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onSelect={() => onAction(ticket.QueueTicketID, 'cancelled')}
+                  disabled={loading}
+                  className="min-h-11 gap-2 text-destructive focus:text-destructive"
+                >
+                  <XCircle size={14} aria-hidden /> إلغاء التذكرة
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+
             {voiceError && (
               <span className="text-[10px] text-destructive w-full mt-0.5">{voiceError}</span>
             )}
@@ -509,6 +527,7 @@ export default function QueueLivePage() {
 
   const handleAction = async (id: number, action: string, extra: Record<string, unknown> = {}) => {
     setLoadingId(id);
+    setError(null);
     try {
       const res = await fetchWithTimeout(`/api/queue/${id}`, {
         method: 'PATCH',
@@ -517,12 +536,12 @@ export default function QueueLivePage() {
       });
       if (!res.ok) {
         const d = await res.json();
-        alert(d.error || 'فشل تحديث الحالة');
+        setError(d.error || 'فشل تحديث الحالة');
         return;
       }
       await fetchData();
     } catch (err) {
-      alert(isTimeoutError(err)
+      setError(isTimeoutError(err)
         ? 'انتهت مهلة الاتصال — لم يتم تأكيد تحديث الحالة، تحقق من الشبكة وأعد المحاولة'
         : 'فشل تحديث الحالة — تحقق من الاتصال وأعد المحاولة');
     } finally {
@@ -576,9 +595,11 @@ export default function QueueLivePage() {
             <Plus size={15} />
             تذكرة جديدة
           </button>
+          {/* Declutter (Worker E): one primary (تذكرة جديدة); booking is a
+              quiet secondary — it also lives in nav + the empty state. */}
           <button
             onClick={() => router.push('/bookings/new')}
-            className="flex min-h-11 items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold border border-info/40 text-info hover:bg-info-soft transition-all"
+            className="flex min-h-11 items-center gap-2 px-3 py-2 rounded-xl text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-all"
           >
             <CalendarDays size={15} />
             حجز جديد
@@ -590,8 +611,8 @@ export default function QueueLivePage() {
       <div className="overflow-x-auto scrollbar-none scroll-fade-x sm:overflow-visible border-b border-border shrink-0">
       <div className="flex w-max items-center gap-2 ps-3 pe-8 sm:w-auto sm:flex-wrap sm:px-6 py-3">
         {[
-          { key: 'active', label: 'النشطون' },
-          { key: 'done',   label: 'المنجزون' },
+          { key: 'active', label: `النشطون · ${waitingCount + inServiceCount}` },
+          { key: 'done',   label: `المنجزون · ${doneCount}` },
           { key: 'all',    label: 'الكل'     },
         ].map(tab => (
           <button
@@ -604,16 +625,6 @@ export default function QueueLivePage() {
             }
           >{tab.label}</button>
         ))}
-        <span aria-hidden className="mx-1 h-6 w-px shrink-0 bg-border" />
-        <span className="shrink-0 whitespace-nowrap text-xs px-3 py-1.5 rounded-full bg-warning-soft text-warning border border-warning/25 font-semibold">
-          <bdi className="tabular-nums">{waitingCount}</bdi> ينتظر
-        </span>
-        <span className="shrink-0 whitespace-nowrap text-xs px-3 py-1.5 rounded-full bg-brand-soft text-brand border border-brand/25 font-semibold">
-          <bdi className="tabular-nums">{inServiceCount}</bdi> في الخدمة
-        </span>
-        <span className="shrink-0 whitespace-nowrap text-xs px-3 py-1.5 rounded-full bg-success-soft text-success border border-success/25 font-semibold">
-          <bdi className="tabular-nums">{doneCount}</bdi> انتهى
-        </span>
       </div>
       </div>
 

@@ -45,9 +45,6 @@ export default function TreasuryMovementsTable({
     searchTerm === '' ||
     getMovementTypeSearchText(m).includes(searchTerm.toLowerCase()) ||
     m.paymentMethodName?.includes(searchTerm) ||
-    (m.internalTransfer != null && ['تحويل داخلي', m.internalTransfer.reference.toString(),
-      m.internalTransfer.sourcePaymentMethodName, m.internalTransfer.destinationPaymentMethodName]
-      .some(value => value.toLowerCase().includes(searchTerm.toLowerCase()))) ||
     m.notes?.includes(searchTerm) ||
     m.userName?.includes(searchTerm)
   );
@@ -113,14 +110,11 @@ export default function TreasuryMovementsTable({
                   className="border-b border-border/60 hover:bg-muted/50 transition-colors"
                 >
                   <td className="py-3 px-4 text-sm text-muted-foreground">
-                    {movement.internalTransfer ? `تحويل #${movement.internalTransfer.reference}` : `#${movement.invId}`}
+                    #{movement.invId}
                   </td>
                   <td className="py-3 px-4">
                     <span className="text-sm text-foreground font-medium">
-                      {movement.internalTransfer ? 'تحويل داخلي بين طرق الدفع' : getMovementTypeLabel(movement)}
-                      {movement.unverifiedInternalTransfer && (
-                        <span className="mt-1 block text-xs text-muted-foreground">تحويل محتمل يحتاج مطابقة</span>
-                      )}
+                      {getMovementTypeLabel(movement)}
                     </span>
                   </td>
                   <td className="py-3 px-4 text-sm text-muted-foreground">
@@ -131,15 +125,11 @@ export default function TreasuryMovementsTable({
                   </td>
                   <td className="py-3 px-4">
                     <span className="text-sm text-foreground">
-                      {movement.internalTransfer
-                        ? `من ${movement.internalTransfer.sourcePaymentMethodName} إلى ${movement.internalTransfer.destinationPaymentMethodName}`
-                        : movement.paymentMethodName}
+                      {movement.paymentMethodName}
                     </span>
                   </td>
                   <td className="py-3 px-4">
-                    {movement.internalTransfer ? (
-                      <span className="text-xs text-muted-foreground">تحويل، مش إيراد أو مصروف</span>
-                    ) : movement.inOut === 'in' ? (
+                    {movement.inOut === 'in' ? (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-success/10 text-success border border-success/20 rounded-full text-xs font-medium">
                         <ArrowUpRight className="h-3 w-3" />
                         وارد
@@ -153,7 +143,7 @@ export default function TreasuryMovementsTable({
                   </td>
                   <td className="py-3 px-4">
                     <span className={`text-sm font-bold ${
-                      movement.internalTransfer ? 'text-foreground' : movement.inOut === 'in' ? 'text-success' : 'text-destructive'
+                      movement.inOut === 'in' ? 'text-success' : 'text-destructive'
                     }`}>
                       {formatCurrency(movement.amount)}
                     </span>
@@ -162,13 +152,7 @@ export default function TreasuryMovementsTable({
                     {movement.userName || '—'}
                   </td>
                   <td className="py-3 px-4 text-sm text-muted-foreground max-w-xs truncate">
-                    {movement.internalTransfer ? (
-                      <details>
-                        <summary className="cursor-pointer text-primary">الحركتان المرتبطتان</summary>
-                        <p>صادر من المصدر: #{movement.internalTransfer.outgoingMovementId}</p>
-                        <p>وارد للوجهة: #{movement.internalTransfer.incomingMovementId}</p>
-                      </details>
-                    ) : movement.notes || '—'}
+                    {movement.notes || '—'}
                   </td>
                 </tr>
               ))
@@ -188,7 +172,7 @@ export default function TreasuryMovementsTable({
             <button
               onClick={() => onPageChange(pagination.page - 1)}
               disabled={pagination.page === 1}
-              className="p-2 bg-muted border border-border rounded-lg text-muted-foreground hover:bg-muted/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              className="inline-flex min-h-10 min-w-10 items-center justify-center p-2 bg-muted border border-border rounded-lg md:min-h-0 md:min-w-0 text-muted-foreground hover:bg-muted/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <ChevronRight className="h-4 w-4" />
             </button>
@@ -200,7 +184,7 @@ export default function TreasuryMovementsTable({
                   <button
                     key={pageNum}
                     onClick={() => onPageChange(pageNum)}
-                    className={`px-3 py-1 rounded-lg text-sm font-medium transition-colors ${
+                    className={`inline-flex min-h-10 min-w-10 items-center justify-center px-3 py-1 rounded-lg text-sm font-medium transition-colors md:min-h-0 md:min-w-0 ${
                       pagination.page === pageNum
                         ? 'bg-primary/20 text-primary border border-primary/30'
                         : 'bg-muted text-muted-foreground border border-border hover:bg-muted/80'
@@ -215,7 +199,7 @@ export default function TreasuryMovementsTable({
             <button
               onClick={() => onPageChange(pagination.page + 1)}
               disabled={pagination.page === pagination.totalPages}
-              className="p-2 bg-muted border border-border rounded-lg text-muted-foreground hover:bg-muted/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              className="inline-flex min-h-10 min-w-10 items-center justify-center p-2 bg-muted border border-border rounded-lg md:min-h-0 md:min-w-0 text-muted-foreground hover:bg-muted/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>

@@ -535,7 +535,7 @@ export default function CreateBookingModal({ open, onClose, onSuccess }: Props) 
               <div>
                 <label className="block text-gray-300 text-xs mb-1.5">رقم الهاتف *</label>
                 <input
-                  type="tel"
+                  type="tel" inputMode="tel" autoComplete="tel"
                   value={customerPhone}
                   onChange={e => setCustomerPhone(e.target.value)}
                   placeholder="01xxxxxxxxx"

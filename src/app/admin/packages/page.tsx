@@ -6,7 +6,9 @@ import {
   RotateCcw, X, Check, Scissors,
 } from 'lucide-react';
 import PageHeader from '@/components/shared/PageHeader';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
@@ -100,6 +102,16 @@ export default function PackagesManagementPage() {
   const [modalError, setModalError] = useState('');
   const [serviceSearch, setServiceSearch] = useState('');
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    description?: string;
+    confirmLabel?: string;
+    destructive?: boolean;
+    reasonLabel?: string;
+    onCancel?: () => void;
+    run: (reason: string) => void | Promise<void>;
+  } | null>(null);
+  const [confirmingAction, setConfirmingAction] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -258,8 +270,12 @@ export default function PackagesManagementPage() {
     }
   };
 
-  const handleDelete = async (pkg: ServicePackageRow) => {
-    if (!confirm(`هل تريد إيقاف الباكدج «${displayName(pkg)}»؟`)) return;
+  const handleDelete = (pkg: ServicePackageRow) => {
+    setPendingConfirm({
+      title: `هل تريد إيقاف الباكدج «${displayName(pkg)}»؟`,
+      confirmLabel: 'إيقاف',
+      destructive: true,
+      run: async () => {
     setDeletingId(pkg.PackageID);
     setError('');
     try {
@@ -272,6 +288,8 @@ export default function PackagesManagementPage() {
     } finally {
       setDeletingId(null);
     }
+      },
+    });
   };
 
   const handleRestore = async (pkg: ServicePackageRow) => {
@@ -319,6 +337,28 @@ export default function PackagesManagementPage() {
 
   return (
     <div className="min-w-0 p-3 sm:p-6 max-w-6xl mx-auto space-y-6" dir="rtl">
+      <ConfirmDialog
+        open={!!pendingConfirm}
+        title={pendingConfirm?.title ?? ''}
+        description={pendingConfirm?.description}
+        confirmLabel={pendingConfirm?.confirmLabel}
+        destructive={pendingConfirm?.destructive}
+        reasonLabel={pendingConfirm?.reasonLabel}
+        confirming={confirmingAction}
+        onCancel={() => { pendingConfirm?.onCancel?.(); setPendingConfirm(null); }}
+        onConfirm={(reason) => {
+          if (!pendingConfirm || confirmingAction) return;
+          const action = pendingConfirm;
+          setConfirmingAction(true);
+          void (async () => {
+            try { await action.run(reason); }
+            finally {
+              setConfirmingAction(false);
+              setPendingConfirm((cur) => (cur === action ? null : cur));
+            }
+          })();
+        }}
+      />
       <PageHeader
         title="إدارة الباكدجات"
         description="باكدج عادية وباكدج عريس — إنشاء وتعديل الخدمات المضمّنة"
@@ -400,10 +440,9 @@ export default function PackagesManagementPage() {
         </div>
       )}
 
-      {loading ? (
-        <div className="flex items-center justify-center py-16 text-muted-foreground gap-3">
-          <Loader2 className="w-6 h-6 animate-spin" />
-          جاري التحميل...
+      {loading && displayed.length === 0 ? (
+        <div aria-busy="true" aria-label="جاري التحميل" className="space-y-2">
+          {[1, 2, 3, 4, 5].map((i) => <Skeleton key={i} className="h-16 w-full rounded-xl" />)}
         </div>
       ) : displayed.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
@@ -586,7 +625,7 @@ export default function PackagesManagementPage() {
               <div className="space-y-1.5">
                 <Label>سعر الباكدج *</Label>
                 <Input
-                  type="number"
+                  type="number" inputMode="decimal"
                   min={0}
                   value={form.PackagePrice}
                   onChange={(e) => setForm((p) => ({ ...p, PackagePrice: Number(e.target.value) }))}
@@ -596,7 +635,7 @@ export default function PackagesManagementPage() {
               <div className="space-y-1.5">
                 <Label>السعر الأصلي (قبل الخصم)</Label>
                 <Input
-                  type="number"
+                  type="number" inputMode="decimal"
                   min={0}
                   value={form.OriginalPrice}
                   onChange={(e) => setForm((p) => ({ ...p, OriginalPrice: e.target.value }))}
@@ -607,7 +646,7 @@ export default function PackagesManagementPage() {
               <div className="space-y-1.5">
                 <Label>مدة الحجز (دقيقة) *</Label>
                 <Input
-                  type="number"
+                  type="number" inputMode="decimal"
                   min={1}
                   value={form.DurationMinutes}
                   onChange={(e) => setForm((p) => ({ ...p, DurationMinutes: e.target.value }))}
@@ -621,7 +660,7 @@ export default function PackagesManagementPage() {
               <div className="space-y-1.5">
                 <Label>بونص الصنايعي</Label>
                 <Input
-                  type="number"
+                  type="number" inputMode="decimal"
                   min={0}
                   value={form.Bonus}
                   onChange={(e) => setForm((p) => ({ ...p, Bonus: Number(e.target.value) }))}
@@ -654,7 +693,7 @@ export default function PackagesManagementPage() {
                   <div className="space-y-1.5">
                     <Label>مبلغ العربون</Label>
                     <Input
-                      type="number"
+                      type="number" inputMode="decimal"
                       min={0}
                       value={form.DepositAmount}
                       onChange={(e) => setForm((p) => ({ ...p, DepositAmount: e.target.value }))}
@@ -664,7 +703,7 @@ export default function PackagesManagementPage() {
                   <div className="space-y-1.5">
                     <Label>عدد الجلسات</Label>
                     <Input
-                      type="number"
+                      type="number" inputMode="decimal"
                       min={0}
                       value={form.SessionCount}
                       onChange={(e) => setForm((p) => ({ ...p, SessionCount: e.target.value }))}
@@ -735,7 +774,7 @@ export default function PackagesManagementPage() {
                         اختياري
                       </label>
                       <Input
-                        type="number"
+                        type="number" inputMode="decimal"
                         min={1}
                         step={1}
                         value={it.Qty}

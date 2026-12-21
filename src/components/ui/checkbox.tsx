@@ -31,10 +31,10 @@ const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
     return (
       <label
         className={cn(
-          "peer relative flex h-4 w-4 after:absolute after:-inset-3.5 after:content-[''] shrink-0 cursor-pointer items-center justify-center rounded border border-input bg-card transition-colors",
+          "peer relative flex h-4 w-4 after:absolute after:-inset-3.5 after:content-[''] shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded border border-input bg-card transition-[color,background-color,border-color,box-shadow,transform] duration-100 ease-out active:scale-95 motion-reduce:active:scale-100",
           "hover:border-muted-foreground",
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-          "disabled:cursor-not-allowed disabled:opacity-50",
+          "has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50 has-[:focus-visible]:border-ring",
+          "has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[:disabled]:active:scale-100",
           isChecked && "border-primary bg-primary",
           isIndeterminate && "border-primary bg-primary",
           className

@@ -21,6 +21,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { readFetchErrorMessage } from '@/lib/readFetchErrorMessage';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 
 type GroupEventKey =
   | 'booking.created'
@@ -72,6 +73,8 @@ export default function AdminWhatsAppGroupsPanel({ onToast }: Props) {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState<GroupFormState>(EMPTY_FORM);
+  const [deleteTargetId, setDeleteTargetId] = useState<number | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const eventLabelMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -151,7 +154,7 @@ export default function AdminWhatsAppGroupsPanel({ onToast }: Props) {
   };
 
   const deleteGroup = async (id: number) => {
-    if (!window.confirm('هل تريد حذف هذا الجروب؟')) return;
+    setDeleting(true);
     try {
       const res = await fetch(`/api/admin/whatsapp/groups/${id}`, { method: 'DELETE' });
       if (!res.ok) throw new Error(await readFetchErrorMessage(res));
@@ -159,6 +162,9 @@ export default function AdminWhatsAppGroupsPanel({ onToast }: Props) {
       await loadGroups();
     } catch (err) {
       onToast('error', err instanceof Error ? err.message : 'تعذّر حذف الجروب');
+    } finally {
+      setDeleting(false);
+      setDeleteTargetId(null);
     }
   };
 
@@ -265,7 +271,7 @@ export default function AdminWhatsAppGroupsPanel({ onToast }: Props) {
                   type="button"
                   size="sm"
                   variant="outline"
-                  onClick={() => void deleteGroup(group.id)}
+                  onClick={() => setDeleteTargetId(group.id)}
                   className="text-rose-400 hover:text-rose-300"
                 >
                   <Trash2 className="h-4 w-4" />
@@ -350,6 +356,18 @@ export default function AdminWhatsAppGroupsPanel({ onToast }: Props) {
           </div>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={deleteTargetId != null}
+        title="هل تريد حذف هذا الجروب؟"
+        confirmLabel="حذف"
+        destructive
+        confirming={deleting}
+        onConfirm={() => {
+          if (deleteTargetId != null) void deleteGroup(deleteTargetId);
+        }}
+        onCancel={() => setDeleteTargetId(null)}
+      />
     </section>
   );
 }

@@ -124,7 +124,7 @@ export default function AdminWhatsAppPage() {
           <Button
             type="button"
             size="sm"
-            variant="outline"
+            variant="ghost"
             onClick={() => void loadStatus()}
             disabled={statusLoading}
             className="gap-2"
@@ -157,28 +157,30 @@ export default function AdminWhatsAppPage() {
             >
               {statusHeadline}
             </p>
+            {fullyConnected ? (
+              <details>
+                <summary className="min-h-11 cursor-pointer py-2 text-sm text-zinc-400">
+                  تفاصيل الاتصال (الخدمة وChrome وواتساب)
+                </summary>
+                <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-2 lg:grid-cols-4">
+                  <StatusTiles
+                    serviceOk={serviceOk}
+                    chromeConnected={chromeConnected}
+                    whatsappReady={whatsappReady}
+                    whatsappTabFound={whatsappTabFound}
+                  />
+                </div>
+              </details>
+            ) : (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <StatusTile
-                ok={serviceOk}
-                label={serviceOk ? 'الخدمة متاحة' : 'الخدمة غير متاحة'}
-                hint="حالة الخدمة"
-              />
-              <StatusTile
-                ok={chromeConnected}
-                label={chromeConnected ? 'Chrome متصل' : 'Chrome غير متصل'}
-                hint="Chrome Connected"
-              />
-              <StatusTile
-                ok={whatsappReady}
-                label={whatsappReady ? 'جاهز' : 'غير جاهز'}
-                hint="WhatsApp Ready"
-              />
-              <StatusTile
-                ok={whatsappTabFound}
-                label={whatsappTabFound ? 'تاب واتساب موجود' : 'تاب واتساب غير موجود'}
-                hint="WhatsApp Tab"
+              <StatusTiles
+                serviceOk={serviceOk}
+                chromeConnected={chromeConnected}
+                whatsappReady={whatsappReady}
+                whatsappTabFound={whatsappTabFound}
               />
             </div>
+            )}
           </div>
         )}
       </section>
@@ -247,6 +249,43 @@ export default function AdminWhatsAppPage() {
         ))}
       </div>
     </div>
+  );
+}
+
+function StatusTiles({
+  serviceOk,
+  chromeConnected,
+  whatsappReady,
+  whatsappTabFound,
+}: {
+  serviceOk: boolean;
+  chromeConnected: boolean;
+  whatsappReady: boolean;
+  whatsappTabFound: boolean;
+}) {
+  return (
+    <>
+              <StatusTile
+                ok={serviceOk}
+                label={serviceOk ? 'الخدمة متاحة' : 'الخدمة غير متاحة'}
+                hint="حالة الخدمة"
+              />
+              <StatusTile
+                ok={chromeConnected}
+                label={chromeConnected ? 'Chrome متصل' : 'Chrome غير متصل'}
+                hint="Chrome Connected"
+              />
+              <StatusTile
+                ok={whatsappReady}
+                label={whatsappReady ? 'جاهز' : 'غير جاهز'}
+                hint="WhatsApp Ready"
+              />
+              <StatusTile
+                ok={whatsappTabFound}
+                label={whatsappTabFound ? 'تاب واتساب موجود' : 'تاب واتساب غير موجود'}
+                hint="WhatsApp Tab"
+              />
+    </>
   );
 }
 

@@ -6,6 +6,7 @@ import {
   Plus, X, Search, ChevronDown, ChevronUp, Info, AlertTriangle,
 } from 'lucide-react';
 import { readFetchErrorMessage } from '@/lib/readFetchErrorMessage';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -240,7 +241,7 @@ function AddPageModal({
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-muted-foreground">ترتيب العرض</label>
               <input
-                type="number"
+                type="number" inputMode="decimal"
                 value={form.sortOrder}
                 onChange={e => setForm(f => ({ ...f, sortOrder: parseInt(e.target.value) || 999 }))}
                 className="w-32 bg-muted border border-border rounded-xl px-3.5 py-2.5 text-sm text-foreground focus:outline-none focus:border-success/50 focus:ring-1 focus:ring-success/20 transition-colors"
@@ -340,6 +341,16 @@ export default function PagesPermissionsPage() {
   const [saving, setSaving]   = useState<string | null>(null);
   const [editMap, setEditMap] = useState<Record<string, { accessMode: string; roles: string[] }>>({});
   const [msg, setMsg]         = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    description?: string;
+    confirmLabel?: string;
+    destructive?: boolean;
+    reasonLabel?: string;
+    onCancel?: () => void;
+    run: (reason: string) => void | Promise<void>;
+  } | null>(null);
+  const [confirmingAction, setConfirmingAction] = useState(false);
   const [search, setSearch]   = useState('');
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [showAdd, setShowAdd] = useState(false);
@@ -395,9 +406,12 @@ export default function PagesPermissionsPage() {
       return { ...prev, [key]: { ...prev[key], roles: cur.includes(role) ? cur.filter(r => r !== role) : [...cur, role] } };
     });
 
-  const save = async (pageKey: string) => {
-    const reason = window.prompt('سبب تعديل صلاحيات الصفحة (مطلوب):');
-    if (reason === null) return;
+  const save = (pageKey: string) => {
+    setPendingConfirm({
+      title: 'تعديل صلاحيات الصفحة',
+      reasonLabel: 'سبب تعديل صلاحيات الصفحة (مطلوب):',
+      confirmLabel: 'حفظ',
+      run: async (reason) => {
     if (!reason.trim()) {
       showMsg('err', 'يجب إدخال سبب لتعديل صلاحيات الصفحة');
       return;
@@ -418,6 +432,8 @@ export default function PagesPermissionsPage() {
     } catch (e: unknown) {
       showMsg('err', e instanceof Error ? e.message : 'فشل الحفظ');
     } finally { setSaving(null); }
+      },
+    });
   };
 
   const toggleSection = (sec: string) =>
@@ -440,6 +456,28 @@ export default function PagesPermissionsPage() {
 
   return (
     <>
+      <ConfirmDialog
+        open={!!pendingConfirm}
+        title={pendingConfirm?.title ?? ''}
+        description={pendingConfirm?.description}
+        confirmLabel={pendingConfirm?.confirmLabel}
+        destructive={pendingConfirm?.destructive}
+        reasonLabel={pendingConfirm?.reasonLabel}
+        confirming={confirmingAction}
+        onCancel={() => { pendingConfirm?.onCancel?.(); setPendingConfirm(null); }}
+        onConfirm={(reason) => {
+          if (!pendingConfirm || confirmingAction) return;
+          const action = pendingConfirm;
+          setConfirmingAction(true);
+          void (async () => {
+            try { await action.run(reason); }
+            finally {
+              setConfirmingAction(false);
+              setPendingConfirm((cur) => (cur === action ? null : cur));
+            }
+          })();
+        }}
+      />
       {/* ── Sensitive page confirmation modal ── */}
       {sensitiveConfirm && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center p-4" dir="rtl">

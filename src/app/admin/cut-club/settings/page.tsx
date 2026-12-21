@@ -66,7 +66,7 @@ export default function SettingsPage() {
               <div className="space-y-2">
                 <Label>النقاط لكل جنيه</Label>
                 <Input
-                  type="number"
+                  type="number" inputMode="decimal"
                   value={coinSettings.pointsPerCurrency}
                   onChange={(e) =>
                     setCoinSettings({
@@ -84,7 +84,7 @@ export default function SettingsPage() {
               <div className="space-y-2">
                 <Label>مضاعف النقاط الأساسي</Label>
                 <Input
-                  type="number"
+                  type="number" inputMode="decimal"
                   step="0.1"
                   value={coinSettings.coinMultiplier}
                   onChange={(e) =>
@@ -123,7 +123,7 @@ export default function SettingsPage() {
                 <div className="space-y-2 pr-4">
                   <Label>مدة الصلاحية (أيام)</Label>
                   <Input
-                    type="number"
+                    type="number" inputMode="decimal"
                     value={coinSettings.expiryDays}
                     onChange={(e) =>
                       setCoinSettings({
@@ -168,7 +168,7 @@ export default function SettingsPage() {
                 <div className="space-y-2">
                   <Label>الحد الأدنى للفترة بين المشتريات (دقائق)</Label>
                   <Input
-                    type="number"
+                    type="number" inputMode="decimal"
                     value={storeSettings.minPurchaseInterval}
                     onChange={(e) =>
                       setStoreSettings({
@@ -184,7 +184,7 @@ export default function SettingsPage() {
                 <div className="space-y-2">
                   <Label>الحد الأقصى للمشتريات يومياً</Label>
                   <Input
-                    type="number"
+                    type="number" inputMode="decimal"
                     value={storeSettings.maxPurchasesPerDay}
                     onChange={(e) =>
                       setStoreSettings({
@@ -231,7 +231,7 @@ export default function SettingsPage() {
                   <div className="space-y-2">
                     <Label>مكافأة الإحالة (نقاط)</Label>
                     <Input
-                      type="number"
+                      type="number" inputMode="decimal"
                       value={referralSettings.rewardCoins}
                       onChange={(e) =>
                         setReferralSettings({
@@ -293,7 +293,7 @@ export default function SettingsPage() {
                 <div className="space-y-2">
                   <Label>الحد اليومي للصناديق</Label>
                   <Input
-                    type="number"
+                    type="number" inputMode="decimal"
                     value={mysteryBoxSettings.dailyLimit}
                     onChange={(e) =>
                       setMysteryBoxSettings({
@@ -353,13 +353,14 @@ export default function SettingsPage() {
           </div>
         </PremiumCard>
 
-        <PremiumCard className="border-red-500/20">
-          <div className="flex items-center gap-3 mb-6">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-red-500/10 border border-red-500/30">
+        <details className="rounded-2xl border border-red-500/20 p-4 sm:p-6">
+          <summary className="flex min-h-11 cursor-pointer items-center gap-3 py-1">
+            <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-red-500/10 border border-red-500/30">
               <AlertTriangle className="h-5 w-5 text-red-500" />
-            </div>
-            <h2 className="text-lg font-bold text-red-400">منطقة الخطر</h2>
-          </div>
+            </span>
+            <span className="text-lg font-bold text-red-400">منطقة الخطر (إجراءات نادرة وخطيرة)</span>
+          </summary>
+          <div className="pt-4">
 
           <div className="space-y-3">
             <div className="flex items-center justify-between p-4 rounded-lg bg-red-500/5 border border-red-500/20">
@@ -426,7 +427,8 @@ export default function SettingsPage() {
               </Button>
             </div>
           </div>
-        </PremiumCard>
+          </div>
+        </details>
 
         <div className="flex justify-end gap-3">
           <Button

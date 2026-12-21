@@ -119,12 +119,12 @@ export default function SplitPaymentInput({
 
               <div className="flex items-center gap-2">
                 <Input
-                  type="number"
+                  type="number" inputMode="decimal"
                   min="0"
                   step="0.01"
                   value={amount || ''}
                   onChange={(e) => handleAmountChange(method.ID, e.target.value)}
-                  className="w-24 text-right h-8 text-sm"
+                  className="w-24 text-right h-8 text-sm max-md:h-11 max-md:text-base"
                   placeholder="0.00"
                 />
                 <Button

@@ -3,9 +3,11 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { format } from 'date-fns';
+import { fetchWithTimeout } from '@/lib/fetchWithTimeout';
+import { Skeleton } from '@/components/ui/skeleton';
 import {
-  ChevronRight, ChevronLeft, Plus, RefreshCw, Filter,
-  Clock, User, AlertCircle, Loader2, CalendarDays,
+  ChevronRight, ChevronLeft, Plus, RefreshCw,
+  Clock, User, AlertCircle, CalendarDays,
 } from 'lucide-react';
 
 type BookingStatus =
@@ -207,6 +209,7 @@ export default function BookingsCalendarPage() {
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [barbers, setBarbers] = useState<Barber[]>([]);
   const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [viewDate, setViewDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [filterEmpId, setFilterEmpId] = useState<string>('all');
@@ -232,12 +235,13 @@ export default function BookingsCalendarPage() {
         url = `/api/bookings?dateFrom=${format(mon, 'yyyy-MM-dd')}&dateTo=${format(sun, 'yyyy-MM-dd')}`;
       }
       const [bkRes, empRes] = await Promise.all([
-        fetch(url), fetch('/api/employees'),
+        fetchWithTimeout(url), fetchWithTimeout('/api/employees'),
       ]);
       const bkData = await bkRes.json();
       const empData = await empRes.json();
       setBookings(bkData.bookings || []);
       setBarbers(Array.isArray(empData) ? empData.filter((e: Barber & { isActive?: number }) => e.isActive !== 0) : []);
+      setHasLoaded(true);
     } catch {
       setError('فشل تحميل البيانات');
     } finally {
@@ -287,7 +291,7 @@ export default function BookingsCalendarPage() {
           <p className="text-xs text-muted-foreground mt-0.5">{dateLabel}</p>
         </div>
         <div className="flex items-center gap-2">
-          <button onClick={fetchData} className="flex size-11 items-center justify-center rounded-xl border border-border text-muted-foreground hover:text-foreground transition-all">
+          <button onClick={fetchData} aria-label="تحديث التقويم" className="flex size-11 items-center justify-center rounded-xl border border-border text-muted-foreground hover:text-foreground transition-all">
             <RefreshCw size={15} />
           </button>
           {/* View toggle */}
@@ -342,11 +346,18 @@ export default function BookingsCalendarPage() {
       </div>
 
       {/* Calendar grid */}
-      {loading ? (
-        <div className="flex-1 flex items-center justify-center">
-          <Loader2 className="animate-spin text-warning" size={28} />
+      {loading && !hasLoaded ? (
+        <div aria-busy="true" aria-label="جاري تحميل التقويم" className="flex flex-1 gap-2 overflow-hidden p-3">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="min-w-36 flex-1 space-y-2">
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-24 w-full" />
+              <Skeleton className="h-24 w-full" />
+              <Skeleton className="h-24 w-2/3" />
+            </div>
+          ))}
         </div>
-      ) : error ? (
+      ) : error && !hasLoaded ? (
         <div className="flex-1 flex items-center justify-center">
           <div className="text-center">
             <AlertCircle className="text-destructive mx-auto mb-2" size={28} />
@@ -354,7 +365,7 @@ export default function BookingsCalendarPage() {
           </div>
         </div>
       ) : (
-        <div className="min-w-0 flex-1 overflow-x-auto overflow-y-auto overscroll-x-contain scrollbar-luxury">
+        <div aria-busy={loading} className={`min-w-0 flex-1 overflow-x-auto overflow-y-auto overscroll-x-contain scrollbar-luxury transition-opacity ${loading ? 'opacity-60' : ''}`}>
           {/* w-max + min-w-full: with many barbers the board grows past the
               viewport and scrolls horizontally instead of clipping columns;
               with few barbers it still fills the available width. */}
@@ -440,7 +451,7 @@ export default function BookingsCalendarPage() {
 
       {/* Status legend — inline-end padding (left in RTL) reserves room for
           the fixed WhatsApp FAB (bottom-left) so it never covers the legend. */}
-      <div className="ps-3 pe-3 sm:ps-6 sm:pe-6 md:pe-[calc(6rem+var(--app-safe-area-left,0px))] py-2.5 border-t border-border flex flex-wrap gap-x-3 gap-y-1.5 shrink-0">
+      <div className="ps-3 pe-3 sm:ps-6 sm:pe-6 md:pe-[calc(6rem+var(--app-safe-area-left,0px))] py-2.5 border-t border-border hidden flex-wrap gap-x-3 gap-y-1.5 shrink-0 md:flex">
         {Object.entries(STATUS_CONFIG).filter(([k]) => !['cancelled', 'no_show', 'rescheduled'].includes(k)).map(([k, v]) => (
           <span key={k} className="flex items-center gap-1.5 text-[11px]">
             <span className="w-2.5 h-2.5 rounded-full" style={{ background: v.color }} />

@@ -13,7 +13,9 @@ import {
   isRetailProductClassification,
 } from '@/lib/booking/publicBookingServicePolicy';
 import PageHeader from '@/components/shared/PageHeader';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import KpiCard from '@/components/shared/KpiCard';
+import { AdminTableSkeleton } from '@/components/shared/AdminPageSkeleton';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -202,6 +204,16 @@ export default function ServicesManagementPage() {
   const [restoreTarget, setRestoreTarget] = useState<Service | null>(null);
   const [restoreConfirmOpen, setRestoreConfirmOpen] = useState(false);
   const [restoreSaving, setRestoreSaving] = useState(false);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    description?: string;
+    confirmLabel?: string;
+    destructive?: boolean;
+    reasonLabel?: string;
+    onCancel?: () => void;
+    run: (reason: string) => void | Promise<void>;
+  } | null>(null);
+  const [confirmingAction, setConfirmingAction] = useState(false);
   const [toasts, setToasts] = useState<{ id: number; type: 'success' | 'error'; message: string }[]>([]);
   const toastIdRef = useRef(0);
 
@@ -515,9 +527,12 @@ export default function ServicesManagementPage() {
     }
   };
 
-  const deleteService = async (serviceId: number) => {
-    if (!confirm('هل أنت متأكد من حذف هذه الخدمة؟')) return;
-
+  const deleteService = (serviceId: number) => {
+    setPendingConfirm({
+      title: 'هل أنت متأكد من حذف هذه الخدمة؟',
+      confirmLabel: 'حذف',
+      destructive: true,
+      run: async () => {
     try {
       const response = await fetch(`/api/services/${serviceId}`, {
         method: 'DELETE',
@@ -535,6 +550,8 @@ export default function ServicesManagementPage() {
       setError(e.message);
       addToast('error', e.message || 'فشل حذف الخدمة');
     }
+      },
+    });
   };
 
   const openRestoreConfirm = (service: Service) => {
@@ -624,9 +641,13 @@ export default function ServicesManagementPage() {
     }
   };
 
-  const deleteCategory = async (categoryId: number) => {
-    if (!confirm('هل أنت متأكد من حذف هذه الفئة؟ التصنيف لازم يكون فاضي، ومش هيتم تعديل أو حذف أي خدمة أو موظف مربوط بيه.')) return;
-
+  const deleteCategory = (categoryId: number) => {
+    setPendingConfirm({
+      title: 'هل أنت متأكد من حذف هذه الفئة؟',
+      description: 'التصنيف لازم يكون فاضي، ومش هيتم تعديل أو حذف أي خدمة أو موظف مربوط بيه.',
+      confirmLabel: 'حذف',
+      destructive: true,
+      run: async () => {
     try {
       const response = await fetch(`/api/services/categories/${categoryId}`, {
         method: 'DELETE',
@@ -642,6 +663,8 @@ export default function ServicesManagementPage() {
     } catch (e: any) {
       setError(e.message);
     }
+      },
+    });
   };
 
   /** Persist full category display order (first id = shown first). */
@@ -731,6 +754,28 @@ export default function ServicesManagementPage() {
 
   return (
     <div className="min-w-0 p-3 sm:p-6 max-w-7xl mx-auto space-y-6" dir="rtl">
+      <ConfirmDialog
+        open={!!pendingConfirm}
+        title={pendingConfirm?.title ?? ''}
+        description={pendingConfirm?.description}
+        confirmLabel={pendingConfirm?.confirmLabel}
+        destructive={pendingConfirm?.destructive}
+        reasonLabel={pendingConfirm?.reasonLabel}
+        confirming={confirmingAction}
+        onCancel={() => { pendingConfirm?.onCancel?.(); setPendingConfirm(null); }}
+        onConfirm={(reason) => {
+          if (!pendingConfirm || confirmingAction) return;
+          const action = pendingConfirm;
+          setConfirmingAction(true);
+          void (async () => {
+            try { await action.run(reason); }
+            finally {
+              setConfirmingAction(false);
+              setPendingConfirm((cur) => (cur === action ? null : cur));
+            }
+          })();
+        }}
+      />
       {/* Barber Duration Modal */}
       <Dialog open={barberDurModal} onOpenChange={setBarberDurModal}>
         <DialogContent className="bg-card border-border text-foreground sm:max-w-2xl">
@@ -824,7 +869,7 @@ export default function ServicesManagementPage() {
                         <TableCell>
                           <div className="flex items-center gap-1">
                             <Input
-                              type="number"
+                              type="number" inputMode="decimal"
                               min={5} max={240}
                               placeholder="—"
                               value={b.pendingValue}
@@ -967,11 +1012,8 @@ export default function ServicesManagementPage() {
           <h3 className="text-sm font-semibold text-foreground">قائمة الخدمات</h3>
         </div>
 
-        {loading ? (
-          <div className="p-12 text-center text-muted-foreground">
-            <Loader2 className="w-8 h-8 mx-auto mb-3 animate-spin" />
-            <p className="text-sm">جاري التحميل...</p>
-          </div>
+        {loading && services.length === 0 ? (
+          <AdminTableSkeleton rows={7} label="جاري تحميل الخدمات…" />
         ) : filteredServices.length === 0 ? (
           <div className="p-12 text-center text-muted-foreground">
             <Scissors className="w-10 h-10 mx-auto mb-3 opacity-30" />
@@ -996,7 +1038,7 @@ export default function ServicesManagementPage() {
                     {service.ImageUrl ? (
                       <div className="h-14 w-14 shrink-0 overflow-hidden rounded-md border border-border bg-muted">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={service.ImageUrl} alt={service.ProName} className="h-full w-full object-cover" />
+                        <img loading="lazy" decoding="async" src={service.ImageUrl} alt={service.ProName} className="h-full w-full object-cover" />
                       </div>
                     ) : (
                       <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md border border-dashed border-border bg-muted">
@@ -1189,7 +1231,7 @@ export default function ServicesManagementPage() {
                   <TableCell>
                     {service.ImageUrl ? (
                       <div className="h-10 w-10 rounded-md overflow-hidden border border-border bg-muted">
-                        <img
+                        <img loading="lazy" decoding="async"
                           src={service.ImageUrl}
                           alt={service.ProName}
                           className="h-full w-full object-cover"
@@ -1209,7 +1251,7 @@ export default function ServicesManagementPage() {
                   <TableCell>
                     <div className="flex items-center gap-1.5">
                       <Input
-                        type="number"
+                        type="number" inputMode="decimal"
                         min={5} max={240}
                         placeholder="افتراضي"
                         value={durationEdits[service.ProID] ?? (service.DurationMinutes !== null && service.DurationMinutes !== undefined ? String(service.DurationMinutes) : '')}
@@ -1278,7 +1320,7 @@ export default function ServicesManagementPage() {
                   <TableCell>
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="sm" className="h-8 w-8 p-0">
+                        <Button variant="ghost" size="sm" aria-label={`إجراءات خدمة ${service.ProName}`} className="min-h-11 min-w-11 p-0 md:h-8 md:w-8 md:min-h-0 md:min-w-0">
                           <MoreVertical className="h-4 w-4" />
                         </Button>
                       </DropdownMenuTrigger>
@@ -1397,7 +1439,7 @@ export default function ServicesManagementPage() {
                       <div className="flex flex-col items-center gap-0.5 shrink-0">
                         <span className="text-[10px] text-muted-foreground">ترتيب</span>
                         <Input
-                          type="number"
+                          type="number" inputMode="decimal"
                           min={1}
                           max={sorted.length}
                           disabled={reorderSaving}
@@ -1437,7 +1479,7 @@ export default function ServicesManagementPage() {
                     </div>
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="sm" className="min-h-11 min-w-11 p-0 opacity-50 hover:opacity-100 shrink-0 md:min-h-8 md:min-w-8">
+                        <Button variant="ghost" size="sm" aria-label={`إجراءات تصنيف ${category.CatName}`} className="min-h-11 min-w-11 p-0 opacity-50 hover:opacity-100 shrink-0 md:min-h-8 md:min-w-8">
                           <MoreVertical className="h-4 w-4" />
                         </Button>
                       </DropdownMenuTrigger>
@@ -1500,7 +1542,7 @@ export default function ServicesManagementPage() {
                 <Label htmlFor="price">السعر *</Label>
                 <Input
                   id="price"
-                  type="number"
+                  type="number" inputMode="decimal"
                   value={serviceFormData.SPrice1}
                   onChange={(e) => setServiceFormData({...serviceFormData, SPrice1: parseFloat(e.target.value) || 0})}
                   className="bg-muted border-border text-foreground"
@@ -1511,7 +1553,7 @@ export default function ServicesManagementPage() {
                 <Label htmlFor="bonus">العمولة</Label>
                 <Input
                   id="bonus"
-                  type="number"
+                  type="number" inputMode="decimal"
                   value={serviceFormData.Bonus}
                   onChange={(e) => setServiceFormData({...serviceFormData, Bonus: parseFloat(e.target.value) || 0})}
                   className="bg-muted border-border text-foreground"
@@ -1613,7 +1655,7 @@ export default function ServicesManagementPage() {
                   <div className="px-3 py-2 border-b border-border text-xs text-muted-foreground">معاينة الصورة</div>
                   <div className="relative h-36 bg-card">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
+                    <img loading="lazy" decoding="async"
                       src={serviceFormData.ImageUrl.trim()}
                       alt="معاينة صورة الخدمة"
                       className="h-full w-full object-cover"
@@ -1654,7 +1696,7 @@ export default function ServicesManagementPage() {
                       >
                         <div className="aspect-4/3 bg-muted">
                           {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
+                          <img loading="lazy" decoding="async"
                             src={preset.path}
                             alt={preset.label}
                             className="h-full w-full object-cover"
@@ -1812,7 +1854,7 @@ export default function ServicesManagementPage() {
                           مدة تقديرية (د)
                         </Label>
                         <Input
-                          type="number"
+                          type="number" inputMode="decimal"
                           min={1}
                           max={1440}
                           value={step.DurationMinutes}

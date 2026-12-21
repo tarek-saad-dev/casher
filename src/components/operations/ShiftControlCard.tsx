@@ -436,7 +436,7 @@ export default function ShiftControlCard({
                   <div className="space-y-1.5">
                     <label className="text-xs text-muted-foreground">الكاش الفعلي في الصندوق</label>
                     <input
-                      type="number"
+                      type="number" inputMode="decimal"
                       value={actualCash}
                       onChange={e => setActualCash(e.target.value)}
                       placeholder="0"

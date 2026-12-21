@@ -383,7 +383,7 @@ export default function NewQueuePage() {
                   <div>
                     <label className="text-xs text-muted-foreground mb-1 block">رقم الجوال (اختياري)</label>
                     <input
-                      type="tel"
+                      type="tel" inputMode="tel" autoComplete="tel"
                       value={newClientMobile}
                       onChange={e => setNewClientMobile(e.target.value)}
                       placeholder="05XXXXXXXX"

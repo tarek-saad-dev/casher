@@ -96,7 +96,7 @@ export default function CutClubMemberReviewPage(){
       </fieldset>}
       {selected&&!candidatesLoading&&(manualEntry
         ?<label className="block text-sm font-semibold">ClientID من Casher (إدخال يدوي)
-          <input type="number" min="1" step="1" value={clientId} onChange={e=>setClientId(e.target.value)}
+          <input type="number" inputMode="decimal" min="1" step="1" value={clientId} onChange={e=>setClientId(e.target.value)}
             className="mt-2 block h-12 w-full rounded-lg border px-4" required placeholder="رقم سجل العميل الصحيح"/>
           {candidates===null&&<span className="mt-1 block text-xs font-normal text-slate-500">البحث التلقائي غير متاح حاليًا؛ ادخل الرقم يدويًا.</span>}
         </label>

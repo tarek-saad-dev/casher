@@ -161,8 +161,8 @@ export default function DeductionsMonthlyReportPage() {
               <Button
                 onClick={exportToCSV}
                 disabled={!data || filteredEmployees.length === 0}
-                variant="outline"
-                className="border-border text-foreground"
+                variant="ghost"
+                className="text-muted-foreground"
               >
                 <Download className="w-4 h-4 ml-1" />
                 تصدير
@@ -197,6 +197,7 @@ export default function DeductionsMonthlyReportPage() {
             value={`${fmt(data.summary.GrandTotalDeductions / Math.max(data.summary.TotalDeductionCount, 1))} ج.م`}
             icon={<TrendingDown className="w-5 h-5" />}
             variant="info"
+            className="hidden lg:block"
           />
         </div>
       )}

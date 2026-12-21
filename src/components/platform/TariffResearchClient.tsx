@@ -148,12 +148,12 @@ export default function TariffResearchClient({actorUserId}:{actorUserId:number})
               className="w-full rounded-xl border border-border bg-background p-3"/>
           </label>
           <label className="block space-y-1 text-sm"><span>الفروع المشمولة في البحث</span>
-            <input type="number" min="1" max="20" value={branches} disabled={busy!==null}
+            <input type="number" inputMode="decimal" min="1" max="20" value={branches} disabled={busy!==null}
               onChange={e=>setBranches(e.target.value)}
               className="w-full rounded-xl border border-border bg-background p-3"/>
           </label>
           <label className="block space-y-1 text-sm"><span>عدد الشهور التي يُفترض تحصيلها سنويًا</span>
-            <input type="number" min="1" max="12" value={annual} disabled={busy!==null}
+            <input type="number" inputMode="decimal" min="1" max="12" value={annual} disabled={busy!==null}
               onChange={e=>setAnnual(e.target.value)} placeholder="من 1 لـ12"
               className="w-full rounded-xl border border-border bg-background p-3"/>
           </label>

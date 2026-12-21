@@ -7,6 +7,7 @@ import {
   Loader2, Trash2, UserX, Coffee, ArrowRight, Settings, UserCheck,
 } from 'lucide-react';
 import { TemporaryBranchTransferModal } from '@/components/operations/TemporaryBranchTransferModal';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -119,6 +120,7 @@ export function ScheduleControlModal({ open, onClose, initialDate, onApplied }: 
   // Shared «نقل موظف اليوم» modal (all employees + job filter)
   const [transferEmpId, setTransferEmpId] = useState<number | null>(null);
   const [transferBusy, setTransferBusy] = useState(false);
+  const [cancelTransferEmpId, setCancelTransferEmpId] = useState<number | null>(null);
   const [restoringEmpId, setRestoringEmpId] = useState<number | null>(null);
 
   // Per-barber action panel state
@@ -169,9 +171,12 @@ export function ScheduleControlModal({ open, onClose, initialDate, onApplied }: 
     setTransferEmpId(empId);
   };
 
-  const cancelTransfer = async (empId: number) => {
-    const reason = window.prompt('سبب إلغاء النقل الطارئ');
-    if (!reason?.trim()) return;
+  const cancelTransfer = (empId: number) => {
+    setCancelTransferEmpId(empId);
+  };
+
+  const performCancelTransfer = async (empId: number, reason: string) => {
+    if (!reason.trim()) return;
     setTransferBusy(true);
     try {
       const res = await fetch(`/api/operations/employees/${empId}/temporary-transfer`, {
@@ -790,7 +795,7 @@ export function ScheduleControlModal({ open, onClose, initialDate, onApplied }: 
                           b.isTransferred ? (
                             <button
                               type="button"
-                              onClick={() => void cancelTransfer(b.empId)}
+                              onClick={() => cancelTransfer(b.empId)}
                               className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium"
                               style={{
                                 color: 'var(--destructive)',
@@ -1027,6 +1032,20 @@ export function ScheduleControlModal({ open, onClose, initialDate, onApplied }: 
           </button>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={cancelTransferEmpId != null}
+        title="سبب إلغاء النقل الطارئ"
+        reasonLabel="سبب إلغاء النقل الطارئ"
+        destructive
+        confirming={transferBusy}
+        onConfirm={(reason) => {
+          const empId = cancelTransferEmpId;
+          setCancelTransferEmpId(null);
+          if (empId != null) void performCancelTransfer(empId, reason);
+        }}
+        onCancel={() => setCancelTransferEmpId(null)}
+      />
 
       <TemporaryBranchTransferModal
         open={transferEmpId != null}

@@ -2,10 +2,11 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import {
-  ShieldCheck, Loader2, RefreshCw, Eye, Calendar, User, FileText,
+  ShieldCheck, RefreshCw, Eye, Calendar, User, FileText,
   AlertTriangle, CheckCircle2, XCircle, Search, Filter, ChevronDown,
   Activity,
 } from 'lucide-react';
+import { AdminTableSkeleton } from '@/components/shared/AdminPageSkeleton';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -231,10 +232,8 @@ export default function AuditLogPage() {
 
         {/* Table */}
         <div className="bg-card border border-border rounded-2xl overflow-hidden">
-          {loading ? (
-            <div className="flex items-center justify-center py-20">
-              <Loader2 className="h-8 w-8 animate-spin text-brand" />
-            </div>
+          {loading && items.length === 0 ? (
+            <AdminTableSkeleton rows={8} label="جاري تحميل سجلات الموافقات…" />
           ) : items.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-16 gap-3 text-muted-foreground">
               <Activity className="h-10 w-10 opacity-30" />

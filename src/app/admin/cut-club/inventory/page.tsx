@@ -233,7 +233,7 @@ export default function InventoryPage() {
                             <Button
                               variant="ghost"
                               size="sm"
-                              className="text-blue-400 hover:text-blue-300 hover:bg-blue-400/10"
+                              disabled aria-label="عرض العنصر (غير متاح حاليًا)" className="min-h-11 min-w-11 text-blue-400 hover:text-blue-300 hover:bg-blue-400/10 md:min-h-0 md:min-w-0"
                             >
                               <Eye className="w-4 h-4" />
                             </Button>
@@ -242,14 +242,14 @@ export default function InventoryPage() {
                                 <Button
                                   variant="ghost"
                                   size="sm"
-                                  className="text-green-400 hover:text-green-300 hover:bg-green-400/10"
+                                  disabled aria-label="تأكيد استخدام العنصر (غير متاح حاليًا)" className="min-h-11 min-w-11 text-green-400 hover:text-green-300 hover:bg-green-400/10 md:min-h-0 md:min-w-0"
                                 >
                                   <CheckCircle2 className="w-4 h-4" />
                                 </Button>
                                 <Button
                                   variant="ghost"
                                   size="sm"
-                                  className="text-red-400 hover:text-red-300 hover:bg-red-400/10"
+                                  disabled aria-label="إلغاء العنصر (غير متاح حاليًا)" className="min-h-11 min-w-11 text-red-400 hover:text-red-300 hover:bg-red-400/10 md:min-h-0 md:min-w-0"
                                 >
                                   <Ban className="w-4 h-4" />
                                 </Button>

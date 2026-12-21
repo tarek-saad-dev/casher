@@ -1,6 +1,7 @@
 'use client';
 
-import { Receipt } from 'lucide-react';
+import { useState } from 'react';
+import { ChevronDown, Receipt } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
 import type { SaleTotals } from '@/lib/types';
@@ -24,6 +25,13 @@ export default function InvoiceSummary({
 }: InvoiceSummaryProps) {
   const lineDiscount = totals.lineDiscountValue ?? 0;
   const headerDiscount = totals.headerDiscountValue ?? discountValue;
+  /* Declutter (Worker E): discount inputs are progressive disclosure —
+     collapsed behind «إضافة خصم» until used; auto-open when a discount
+     exists or is locked by the December offer. Values/submission unchanged. */
+  const [discountOpen, setDiscountOpen] = useState(false);
+  const showDiscountInputs =
+    discountOpen || discountLocked || discountPercent > 0 || discountValue > 0;
+  const hasAnyDiscount = lineDiscount > 0 || headerDiscount > 0;
 
   return (
     <div className="rounded-lg border border-border bg-card p-4">
@@ -33,10 +41,12 @@ export default function InvoiceSummary({
       </div>
 
       <div className="space-y-2 text-sm">
-        <div className="flex justify-between">
-          <span className="text-muted-foreground">المجموع</span>
-          <span className="num font-medium">{totals.subTotal.toFixed(2)} ج.م</span>
-        </div>
+        {hasAnyDiscount && (
+          <div className="flex justify-between">
+            <span className="text-muted-foreground">المجموع</span>
+            <span className="num font-medium">{totals.subTotal.toFixed(2)} ج.م</span>
+          </div>
+        )}
 
         {lineDiscount > 0 && (
           <div className="flex justify-between text-destructive">
@@ -47,10 +57,22 @@ export default function InvoiceSummary({
 
         {/* Header / invoice discount controls */}
         {discountLocked&&<p className="text-xs font-medium">خصم ديسمبر معتمد من السيرفر — ألغِه من العرض لتعديله.</p>}
+        {!showDiscountInputs && (
+          <button
+            type="button"
+            onClick={() => setDiscountOpen(true)}
+            aria-expanded={false}
+            className="flex min-h-11 w-full items-center justify-between rounded-lg px-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground md:min-h-0 md:py-1"
+          >
+            <span>إضافة خصم على الفاتورة</span>
+            <ChevronDown className="h-3.5 w-3.5" aria-hidden />
+          </button>
+        )}
+        {showDiscountInputs && (
         <div className="flex items-center gap-2">
           <span className="text-muted-foreground text-xs shrink-0">خصم فاتورة %</span>
           <Input
-            type="number"
+            type="number" inputMode="decimal"
             disabled={discountLocked}
             min={0}
             max={100}
@@ -65,7 +87,7 @@ export default function InvoiceSummary({
           />
           <span className="text-muted-foreground text-xs shrink-0">أو قيمة</span>
           <Input
-            type="number"
+            type="number" inputMode="decimal"
             disabled={discountLocked}
             min={0}
             step="1"
@@ -78,6 +100,7 @@ export default function InvoiceSummary({
             dir="ltr"
           />
         </div>
+        )}
 
         {headerDiscount > 0 && (
           <div className="flex justify-between text-destructive">

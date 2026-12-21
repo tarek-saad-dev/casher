@@ -41,6 +41,14 @@ describe('desktop top navigation',()=>{
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
     expect(document.activeElement).toBe(trigger);
   });
+  it('tapping the already-active destination closes the panel without navigating',()=>{
+    setup();
+    fireEvent.click(screen.getByRole('button',{name:'الإدارة والموارد'}));
+    // pathname /admin/hr + ?tab=attendance is the active destination.
+    const notPrevented=fireEvent.click(screen.getByRole('link',{name:/متابعة الحضور/}));
+    expect(notPrevented).toBe(false);
+    expect(screen.queryByRole('link',{name:/متابعة الحضور/})).toBeNull();
+  });
   it('searches only supplied permitted destinations and includes shortcuts',()=>{
     setup();
     fireEvent.click(screen.getByRole('button',{name:'بحث في الصفحات'}));

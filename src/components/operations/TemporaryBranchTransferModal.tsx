@@ -1,8 +1,17 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, useId } from 'react';
 import { ArrowLeftRight, CheckCircle2, Loader2, MapPin, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { getOperationalDate } from '@/lib/businessDate';
 import { cn } from '@/lib/utils';
 
@@ -162,6 +171,12 @@ export function TemporaryBranchTransferModal({
   const [previewing, setPreviewing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Shared ConfirmDialog renders at z-50, below this modal's z-[100]; keep a
+  // local reason dialog on the same primitives until ConfirmDialog gains a
+  // z-index / overlay-className extension.
+  const [cancelReasonOpen, setCancelReasonOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
+  const cancelReasonId = useId();
 
   const isFutureDate = workDate > getOperationalDate();
 
@@ -577,10 +592,15 @@ export function TemporaryBranchTransferModal({
     }
   };
 
-  const cancelActiveTransfer = async () => {
+  const cancelActiveTransfer = () => {
     if (!empId || !selectedEmployee?.isTransferred) return;
-    const cancelReason = window.prompt('سبب إلغاء النقل الطارئ');
-    if (!cancelReason?.trim()) return;
+    setCancelReason('');
+    setCancelReasonOpen(true);
+  };
+
+  const performCancelActiveTransfer = async (cancelReason: string) => {
+    if (!empId || !selectedEmployee?.isTransferred) return;
+    if (!cancelReason.trim()) return;
 
     setBusy(true);
     setError(null);
@@ -806,7 +826,7 @@ export function TemporaryBranchTransferModal({
                     size="sm"
                     className="mt-2 border-amber-500/40 text-amber-100"
                     disabled={busy}
-                    onClick={() => void cancelActiveTransfer()}
+                    onClick={cancelActiveTransfer}
                   >
                     إلغاء النقل الطارئ
                   </Button>
@@ -1073,6 +1093,60 @@ export function TemporaryBranchTransferModal({
           </Button>
         </div>
       </div>
+      {cancelReasonOpen ? (
+        <div
+          className="fixed inset-0 z-[105] bg-black/40"
+          aria-hidden="true"
+          onClick={() => !busy && setCancelReasonOpen(false)}
+        />
+      ) : null}
+      <Dialog
+        open={cancelReasonOpen}
+        onOpenChange={(v) => !v && !busy && setCancelReasonOpen(false)}
+      >
+        <DialogContent className="z-[110] sm:max-w-sm" dir="rtl">
+          <DialogHeader>
+            <DialogTitle>سبب إلغاء النقل الطارئ</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-1.5">
+            <Label htmlFor={cancelReasonId}>سبب إلغاء النقل الطارئ</Label>
+            <Input
+              id={cancelReasonId}
+              value={cancelReason}
+              onChange={(e) => setCancelReason(e.target.value)}
+              disabled={busy}
+              autoComplete="off"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && cancelReason.trim() && !busy) {
+                  setCancelReasonOpen(false);
+                  void performCancelActiveTransfer(cancelReason);
+                }
+              }}
+            />
+          </div>
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => setCancelReasonOpen(false)}
+            >
+              إلغاء
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={busy || !cancelReason.trim()}
+              onClick={() => {
+                setCancelReasonOpen(false);
+                void performCancelActiveTransfer(cancelReason);
+              }}
+            >
+              تأكيد
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

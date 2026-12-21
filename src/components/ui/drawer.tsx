@@ -49,12 +49,12 @@ function DrawerContent({
     <DialogPrimitive.Portal>
       <DialogPrimitive.Backdrop
         data-slot="drawer-overlay"
-        className="fixed inset-0 isolate z-50 bg-foreground/25 duration-150 supports-backdrop-filter:backdrop-blur-xs data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0"
+        className="fixed inset-0 isolate z-50 bg-foreground/25 duration-200 ease-out supports-backdrop-filter:backdrop-blur-xs data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 data-closed:duration-150"
       />
       <DialogPrimitive.Popup
         data-slot="drawer-content"
         className={cn(
-          "fixed z-50 flex h-dvh min-h-0 w-full flex-col pt-[var(--app-safe-area-top)] pb-[var(--app-safe-area-bottom)] pl-[var(--app-safe-area-left)] pr-[var(--app-safe-area-right)] bg-card text-sm text-foreground shadow-xl outline-none duration-200 data-open:animate-in data-closed:animate-out",
+          "fixed z-50 flex h-dvh min-h-0 w-full flex-col pt-[var(--app-safe-area-top)] pb-[var(--app-safe-area-bottom)] pl-[var(--app-safe-area-left)] pr-[var(--app-safe-area-right)] bg-card text-sm text-foreground shadow-xl outline-none duration-250 ease-out data-open:animate-in data-closed:animate-out data-closed:duration-200",
           width,
           SIDE_CLASS[side],
           className,
@@ -87,7 +87,7 @@ function DrawerHeader({ className, ...props }: React.ComponentProps<"div">) {
 }
 
 function DrawerBody({ className, ...props }: React.ComponentProps<"div">) {
-  return <div data-slot="drawer-body" className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 md:px-5 py-4", className)} {...props} />
+  return <div data-slot="drawer-body" className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch] px-3 md:px-5 py-4", className)} {...props} />
 }
 
 function DrawerFooter({ className, ...props }: React.ComponentProps<"div">) {

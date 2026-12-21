@@ -38,7 +38,7 @@ export default function Toolbar({ search, filters, actions, chips, onClearAll, c
             <span className="sr-only">{search.placeholder ?? 'بحث'}</span>
             <Search className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
             <input
-              type="search"
+              type="search" inputMode="search" autoComplete="off"
               value={search.value}
               onChange={(e) => search.onChange(e.target.value)}
               placeholder={search.placeholder ?? 'بحث'}

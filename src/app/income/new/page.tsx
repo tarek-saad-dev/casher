@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import PageHeader from '@/components/shared/PageHeader';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import KpiCard from '@/components/shared/KpiCard';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -67,39 +68,6 @@ function ToastList({ toasts, dismiss }: { toasts: Toast[]; dismiss: (id: number)
           <button onClick={() => dismiss(t.id)} className="opacity-60 hover:opacity-100"><X className="w-3.5 h-3.5" /></button>
         </div>
       ))}
-    </div>
-  );
-}
-
-// ─── Delete Confirm Modal ─────────────────────────────────────────────────────
-
-function DeleteModal({ item, onConfirm, onCancel, deleting }: {
-  item: IncomeItem; onConfirm: () => void; onCancel: () => void; deleting: boolean;
-}) {
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm" dir="rtl">
-      <div className="bg-zinc-900 border border-zinc-700 rounded-2xl p-6 w-full max-w-sm shadow-2xl">
-        <div className="flex items-center gap-3 mb-4">
-          <div className="p-2.5 rounded-xl bg-rose-500/15">
-            <Trash2 className="w-5 h-5 text-rose-400" />
-          </div>
-          <h3 className="text-base font-bold">تأكيد الحذف</h3>
-        </div>
-        <p className="text-sm text-zinc-400 mb-1">سيتم حذف الإيراد التالي نهائياً ولا يمكن التراجع:</p>
-        <div className="my-3 p-3 rounded-lg bg-zinc-800/50 text-sm space-y-1">
-          <p><span className="text-zinc-500">المبلغ:</span> <span className="font-bold text-white">{fmt(item.Amount)} ج.م</span></p>
-          <p><span className="text-zinc-500">التصنيف:</span> {item.CategoryName}</p>
-          <p><span className="text-zinc-500">التاريخ:</span> {item.invDate}</p>
-          {item.Notes && <p><span className="text-zinc-500">البيان:</span> {item.Notes}</p>}
-        </div>
-        <div className="flex gap-2 justify-end mt-5" dir="ltr">
-          <Button variant="outline" onClick={onCancel} disabled={deleting} className="border-zinc-700">إلغاء</Button>
-          <Button onClick={onConfirm} disabled={deleting} className="bg-rose-600 hover:bg-rose-700 gap-2">
-            {deleting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
-            {deleting ? 'جاري الحذف...' : 'حذف'}
-          </Button>
-        </div>
-      </div>
     </div>
   );
 }
@@ -272,10 +240,8 @@ export default function NewRevenuePage() {
   };
 
   // Delete
-  const handleDelete = async () => {
+  const handleDelete = async (reason: string) => {
     if (!deleteTarget) return;
-    const reason = window.prompt('سبب حذف الإيراد (مطلوب):');
-    if (reason === null) return;
     if (!reason.trim()) {
       addToast('error', 'يجب إدخال سبب للحذف');
       return;
@@ -314,14 +280,19 @@ export default function NewRevenuePage() {
   return (
     <div className="p-4 md:p-6 max-w-7xl mx-auto" dir="rtl">
       <ToastList toasts={toasts} dismiss={dismissToast} />
-      {deleteTarget && (
-        <DeleteModal
-          item={deleteTarget}
-          onConfirm={handleDelete}
-          onCancel={() => setDeleteTarget(null)}
-          deleting={deleting}
-        />
-      )}
+      <ConfirmDialog
+        open={!!deleteTarget}
+        title="تأكيد الحذف"
+        description={deleteTarget
+          ? `سيتم حذف الإيراد التالي نهائياً ولا يمكن التراجع: المبلغ: ${fmt(deleteTarget.Amount)} ج.م · التصنيف: ${deleteTarget.CategoryName} · التاريخ: ${deleteTarget.invDate}${deleteTarget.Notes ? ` · البيان: ${deleteTarget.Notes}` : ''}`
+          : undefined}
+        confirmLabel="حذف"
+        destructive
+        confirming={deleting}
+        reasonLabel="سبب حذف الإيراد (مطلوب):"
+        onConfirm={(reason) => void handleDelete(reason)}
+        onCancel={() => setDeleteTarget(null)}
+      />
 
       <PageHeader
         title="إدارة الإيرادات"
@@ -442,7 +413,7 @@ export default function NewRevenuePage() {
           {/* Amount */}
           <div className="space-y-1.5">
             <Label htmlFor="form-amount" className="text-xs text-zinc-400">القيمة (ج.م) *</Label>
-            <Input id="form-amount" type="number" min="0.01" step="0.01"
+            <Input id="form-amount" type="number" inputMode="decimal" min="0.01" step="0.01"
               placeholder="0.00" value={formAmount}
               onChange={e => setFormAmount(e.target.value)}
               className="bg-zinc-950 border-zinc-700 text-white" dir="ltr" />

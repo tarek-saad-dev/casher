@@ -137,7 +137,7 @@ export default function CustomerSearch({
         {hasMissingData && onCompleteData && (
           <button
             onClick={() => onCompleteData(effectiveSelected)}
-            className="mt-2.5 w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md border border-warning/30 bg-warning/5 text-warning text-xs font-medium hover:bg-warning/10 transition-colors"
+            className="mt-2.5 w-full flex items-center gap-2 px-2.5 py-1.5 max-md:min-h-10 rounded-md border border-warning/30 bg-warning/5 text-warning text-xs font-medium hover:bg-warning/10 transition-colors"
           >
             <AlertCircle className="w-3.5 h-3.5 shrink-0" />
             <span>
@@ -157,7 +157,7 @@ export default function CustomerSearch({
         {onEditCustomer && (
           <button
             onClick={() => onEditCustomer(effectiveSelected)}
-            className="mt-2 w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md border border-info/30 bg-info/5 text-info text-xs font-medium hover:bg-info/10 transition-colors"
+            className="mt-2 w-full flex items-center gap-2 px-2.5 py-1.5 max-md:min-h-10 rounded-md border border-info/30 bg-info/5 text-info text-xs font-medium hover:bg-info/10 transition-colors"
           >
             <Pencil className="w-3.5 h-3.5 shrink-0" />
             <span>تعديل بيانات العميل</span>

@@ -162,20 +162,22 @@ export default function CartPanel({
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="h-7 w-7 opacity-100 focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100 text-muted-foreground hover:text-foreground transition-opacity"
+                          className="min-h-11 min-w-11 md:h-7 md:w-7 md:min-h-0 md:min-w-0 opacity-100 focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100 text-muted-foreground hover:text-foreground transition-opacity"
                           onClick={() =>
                             editingId === row.anchor.id ? cancelEdit() : openEdit(row.anchor)
                           }
                           title="تعديل الحلاق / الخصم"
+                          aria-label="تعديل الحلاق / الخصم"
                         >
                           <Pencil className="w-3.5 h-3.5" />
                         </Button>
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="h-7 w-7 opacity-100 focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100 text-destructive hover:text-destructive transition-opacity"
+                          className="min-h-11 min-w-11 md:h-7 md:w-7 md:min-h-0 md:min-w-0 opacity-100 focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100 text-destructive hover:text-destructive transition-opacity"
                           onClick={() => removePackageGroup(row.allIds)}
                           title="حذف الباقة"
+                          aria-label="حذف الباقة"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </Button>
@@ -190,7 +192,7 @@ export default function CartPanel({
                             <button
                               key={b.EmpID}
                               onClick={() => setPickedBarber(b)}
-                              className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-all ${
+                              className={`inline-flex min-h-10 items-center px-2.5 py-1 rounded-md text-xs font-medium border transition-all md:min-h-0 ${
                                 pickedBarber?.EmpID === b.EmpID
                                   ? 'bg-primary text-primary-foreground border-primary'
                                   : 'border-border hover:bg-accent'
@@ -205,7 +207,7 @@ export default function CartPanel({
                           <button
                             type="button"
                             onClick={() => setDiscountMode('value')}
-                            className={`px-2 py-1 rounded text-[11px] border ${
+                            className={`inline-flex min-h-10 items-center px-2 py-1 rounded text-[11px] border md:min-h-0 ${
                               discountMode === 'value'
                                 ? 'bg-primary text-primary-foreground border-primary'
                                 : 'border-border'
@@ -216,7 +218,7 @@ export default function CartPanel({
                           <button
                             type="button"
                             onClick={() => setDiscountMode('percent')}
-                            className={`px-2 py-1 rounded text-[11px] border ${
+                            className={`inline-flex min-h-10 items-center px-2 py-1 rounded text-[11px] border md:min-h-0 ${
                               discountMode === 'percent'
                                 ? 'bg-primary text-primary-foreground border-primary'
                                 : 'border-border'
@@ -225,12 +227,12 @@ export default function CartPanel({
                             نسبة %
                           </button>
                           <Input
-                            type="number"
+                            type="number" inputMode="decimal"
                             min={0}
                             step="0.01"
                             value={discountDraft}
                             onChange={(e) => setDiscountDraft(e.target.value)}
-                            className="h-7 text-xs w-24 text-center"
+                            className="h-7 text-xs w-24 text-center max-md:h-11 max-md:text-base"
                             dir="ltr"
                             placeholder={discountMode === 'percent' ? '%' : 'ج.م'}
                           />
@@ -282,9 +284,10 @@ export default function CartPanel({
                             <Button
                               variant="ghost"
                               size="icon"
-                              className="h-7 w-7 opacity-100 focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100 text-destructive hover:text-destructive transition-opacity"
+                              className="min-h-11 min-w-11 md:h-7 md:w-7 md:min-h-0 md:min-w-0 opacity-100 focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100 text-destructive hover:text-destructive transition-opacity"
                               onClick={() => onRemove(addon.id)}
                               title="حذف الإضافة"
+                          aria-label="حذف الإضافة"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </Button>
@@ -346,18 +349,20 @@ export default function CartPanel({
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="h-7 w-7 opacity-100 focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100 text-muted-foreground hover:text-foreground transition-opacity"
+                      className="min-h-11 min-w-11 md:h-7 md:w-7 md:min-h-0 md:min-w-0 opacity-100 focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100 text-muted-foreground hover:text-foreground transition-opacity"
                       onClick={() => (editingId === item.id ? cancelEdit() : openEdit(item))}
                       title="تعديل الحلاق / الخصم"
+                          aria-label="تعديل الحلاق / الخصم"
                     >
                       <Pencil className="w-3.5 h-3.5" />
                     </Button>
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="h-7 w-7 opacity-100 focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100 text-destructive hover:text-destructive transition-opacity"
+                      className="min-h-11 min-w-11 md:h-7 md:w-7 md:min-h-0 md:min-w-0 opacity-100 focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100 text-destructive hover:text-destructive transition-opacity"
                       onClick={() => onRemove(item.id)}
                       title="حذف"
+                          aria-label="حذف"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </Button>
@@ -372,7 +377,7 @@ export default function CartPanel({
                         <button
                           key={b.EmpID}
                           onClick={() => setPickedBarber(b)}
-                          className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-all ${
+                          className={`inline-flex min-h-10 items-center px-2.5 py-1 rounded-md text-xs font-medium border transition-all md:min-h-0 ${
                             pickedBarber?.EmpID === b.EmpID
                               ? 'bg-primary text-primary-foreground border-primary'
                               : 'border-border hover:bg-accent'
@@ -388,7 +393,7 @@ export default function CartPanel({
                       <button
                         type="button"
                         onClick={() => setDiscountMode('value')}
-                        className={`px-2 py-1 rounded text-[11px] border ${
+                        className={`inline-flex min-h-10 items-center px-2 py-1 rounded text-[11px] border md:min-h-0 ${
                           discountMode === 'value'
                             ? 'bg-primary text-primary-foreground border-primary'
                             : 'border-border'
@@ -399,7 +404,7 @@ export default function CartPanel({
                       <button
                         type="button"
                         onClick={() => setDiscountMode('percent')}
-                        className={`px-2 py-1 rounded text-[11px] border ${
+                        className={`inline-flex min-h-10 items-center px-2 py-1 rounded text-[11px] border md:min-h-0 ${
                           discountMode === 'percent'
                             ? 'bg-primary text-primary-foreground border-primary'
                             : 'border-border'
@@ -408,12 +413,12 @@ export default function CartPanel({
                         نسبة %
                       </button>
                       <Input
-                        type="number"
+                        type="number" inputMode="decimal"
                         min={0}
                         step="0.01"
                         value={discountDraft}
                         onChange={(e) => setDiscountDraft(e.target.value)}
-                        className="h-7 text-xs w-24 text-center"
+                        className="h-7 text-xs w-24 text-center max-md:h-11 max-md:text-base"
                         dir="ltr"
                         placeholder={discountMode === 'percent' ? '%' : 'ج.م'}
                       />

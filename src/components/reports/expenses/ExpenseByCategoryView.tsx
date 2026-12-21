@@ -13,6 +13,7 @@ import {
   toArabicDigits,
 } from '@/lib/formatArabicNumbers';
 import { cashMoveDeleteToastMessage, notifyEmployeeLedgerRefresh } from '@/lib/cashMoveDeleteClient';
+import { useOperationalToast } from '@/components/session/OperationalToast';
 
 interface CategoryExpenses {
   CatName: string;
@@ -34,6 +35,7 @@ export default function ExpenseByCategoryView({
   onRefresh,
 }: ExpenseByCategoryViewProps) {
   const [expandedCategory, setExpandedCategory] = useState<number | null>(null);
+  const { showToast } = useOperationalToast();
   const [editingExpense, setEditingExpense] = useState<{ id: number; category: string } | null>(null);
   const [deletingExpense, setDeletingExpense] = useState<{ id: number; invID: number } | null>(null);
   const [deletingCategory, setDeletingCategory] = useState<{ ExpINID: number; CatName: string; Count: number } | null>(null);
@@ -148,7 +150,7 @@ export default function ExpenseByCategoryView({
 
       if (typeof data.ledgerDeletedCount === 'number' && data.ledgerDeletedCount > 0) {
         notifyEmployeeLedgerRefresh();
-        alert(cashMoveDeleteToastMessage(data, 'تم حذف الحركة وحذف تأثيرها من دفتر الموظفين.'));
+        showToast(cashMoveDeleteToastMessage(data, 'تم حذف الحركة وحذف تأثيرها من دفتر الموظفين.'));
       }
 
       setDeletingExpense(null);
@@ -194,7 +196,7 @@ export default function ExpenseByCategoryView({
 
       if (anyLedgerDeleted) {
         notifyEmployeeLedgerRefresh();
-        alert('تم حذف الحركة وحذف تأثيرها من دفتر الموظفين.');
+        showToast('تم حذف الحركة وحذف تأثيرها من دفتر الموظفين.');
       }
 
       setDeletingCategory(null);

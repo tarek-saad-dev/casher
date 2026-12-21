@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Skeleton } from '@/components/ui/skeleton';
 
 type Tab =
   | 'overview'
@@ -99,6 +100,7 @@ export function SalonConciergeAdmin() {
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('overview');
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [previewIn, setPreviewIn] = useState('فاتحين؟');
   const [previewOut, setPreviewOut] = useState('');
 
@@ -121,6 +123,8 @@ export function SalonConciergeAdmin() {
   }, [load]);
 
   async function mutate(entity: string, payload: Record<string, unknown>, action = 'upsert') {
+    if (savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     setError(null);
     try {
@@ -138,11 +142,14 @@ export function SalonConciergeAdmin() {
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
 
   async function preview() {
+    if (savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     try {
       const res = await fetch('/api/admin/salon-concierge/preview', {
@@ -153,6 +160,7 @@ export function SalonConciergeAdmin() {
       const json = await res.json();
       setPreviewOut(json.replyText || (json.passToPhase2 ? '(يتحول لأدوات الحجز الحية)' : json.error || '—'));
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
@@ -172,19 +180,25 @@ export function SalonConciergeAdmin() {
             key={id}
             type="button"
             onClick={() => setTab(id)}
-            className={`rounded px-3 py-1.5 text-sm ${tab === id ? 'bg-foreground text-background' : 'bg-muted'}`}
+            className={`min-h-11 rounded px-3 py-1.5 text-sm md:min-h-0 ${tab === id ? 'bg-foreground text-background' : 'bg-muted'}`}
           >
             {label}
           </button>
         ))}
-        <button type="button" onClick={() => void load()} className="rounded bg-muted px-3 py-1.5 text-sm">
+        <button type="button" onClick={() => void load()} className="min-h-11 rounded bg-muted px-3 py-1.5 text-sm md:min-h-0">
           تحديث
         </button>
       </div>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
-      {!data && !error && <p className="text-sm">جاري التحميل…</p>}
-      {saving && <p className="text-sm text-muted-foreground">جاري الحفظ…</p>}
+      {error && <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive-soft px-3 py-2 text-sm text-destructive">{error}</p>}
+      {!data && !error && (
+        <div className="space-y-2" aria-busy="true" aria-label="جاري التحميل">
+          <Skeleton className="h-24 w-full" />
+          <Skeleton className="h-24 w-full" />
+          <Skeleton className="h-24 w-2/3" />
+        </div>
+      )}
+      {saving && <p role="status" className="text-sm text-muted-foreground">جاري الحفظ…</p>}
 
       {data && tab === 'overview' && (
         <Section title="Overview">
@@ -196,15 +210,15 @@ export function SalonConciergeAdmin() {
 
       {data && tab === 'knowledge' && (
         <Section title="Knowledge">
-          <KnowledgeForm onSave={(p) => void mutate('knowledge', p)} />
+          <KnowledgeForm saving={saving} onSave={(p) => void mutate('knowledge', p)} />
           {data.knowledge.map((k) => (
             <Row key={k.key} title={`${k.title} (${k.category})`} meta={`${k.status} · ${k.branchCode ?? 'عام'}`}>
               {k.answerText}
               <div className="mt-1 flex gap-2">
-                <button type="button" className="text-xs underline" onClick={() => void mutate('knowledge', { key: k.key, status: 'inactive' }, 'status')}>
+                <button type="button" disabled={saving} className="inline-flex min-h-11 items-center text-xs underline disabled:opacity-50 md:min-h-0" onClick={() => void mutate('knowledge', { key: k.key, status: 'inactive' }, 'status')}>
                   إيقاف
                 </button>
-                <button type="button" className="text-xs underline" onClick={() => void mutate('knowledge', { key: k.key, status: 'active' }, 'status')}>
+                <button type="button" disabled={saving} className="inline-flex min-h-11 items-center text-xs underline disabled:opacity-50 md:min-h-0" onClick={() => void mutate('knowledge', { key: k.key, status: 'active' }, 'status')}>
                   تفعيل
                 </button>
               </div>
@@ -215,7 +229,7 @@ export function SalonConciergeAdmin() {
 
       {data && tab === 'capabilities' && (
         <Section title="Capabilities">
-          <CapabilityForm onSave={(p) => void mutate('capability', p)} />
+          <CapabilityForm saving={saving} onSave={(p) => void mutate('capability', p)} />
           {data.capabilities.map((c) => (
             <Row key={c.key} title={c.displayNameAr} meta={c.aliases.join(' · ')}>
               {c.descriptionAr || c.status}
@@ -226,7 +240,7 @@ export function SalonConciergeAdmin() {
 
       {data && tab === 'links' && (
         <Section title="Links">
-          <LinkForm onSave={(p) => void mutate('link', p)} />
+          <LinkForm saving={saving} onSave={(p) => void mutate('link', p)} />
           {data.links.map((l) => (
             <Row key={l.key} title={`${l.labelAr} · ${l.linkType}`} meta={l.branchCode ?? 'عام'}>
               <a href={l.url} className="underline" target="_blank" rel="noreferrer">
@@ -239,7 +253,7 @@ export function SalonConciergeAdmin() {
 
       {data && tab === 'offers' && (
         <Section title="Offers">
-          <OfferForm onSave={(p) => void mutate('offer', p)} />
+          <OfferForm saving={saving} onSave={(p) => void mutate('offer', p)} />
           {data.offers.map((o) => (
             <Row key={o.key} title={o.titleAr} meta={o.status}>
               {o.descriptionAr}
@@ -251,6 +265,7 @@ export function SalonConciergeAdmin() {
       {data && tab === 'voice' && (
         <Section title="Brand Voice Studio">
           <VoiceForm
+            saving={saving}
             voice={data.brandVoice}
             onSave={(p) => void mutate('voice', p)}
             previewIn={previewIn}
@@ -263,7 +278,7 @@ export function SalonConciergeAdmin() {
 
       {data && tab === 'examples' && (
         <Section title="Voice examples">
-          <ExampleForm onSave={(p) => void mutate('example', p)} />
+          <ExampleForm saving={saving} onSave={(p) => void mutate('example', p)} />
           {data.examples.map((e) => (
             <Row key={e.id} title={`${e.category} · ${e.scenarioKey}`} meta={e.isActive ? 'نشط' : 'متوقف'}>
               <p>عميل: {e.customerMessage}</p>
@@ -283,7 +298,7 @@ export function SalonConciergeAdmin() {
       {data && tab === 'sources' && (
         <Section title="Knowledge sources">
           <p className="text-sm text-muted-foreground">التسجيل فقط — لا يتم سحب المحتوى تلقائيًا حتى المراجعة.</p>
-          <SourceForm onSave={(p) => void mutate('source', p)} />
+          <SourceForm saving={saving} onSave={(p) => void mutate('source', p)} />
           {data.sources.map((s) => (
             <Row key={s.id} title={`${s.name} · ${s.sourceType}`} meta={s.active ? 'نشط' : 'متوقف'}>
               {s.urlOrRef ?? '—'}
@@ -349,7 +364,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 
 const inputClass = 'min-h-11 w-full rounded border bg-background px-3 py-2 text-base sm:min-h-0 sm:px-2 sm:py-1 sm:text-sm';
 
-function KnowledgeForm({ onSave }: { onSave: (p: Record<string, unknown>) => void }) {
+function KnowledgeForm({ onSave, saving }: { onSave: (p: Record<string, unknown>) => void; saving: boolean }) {
   const [key, setKey] = useState('');
   const [title, setTitle] = useState('');
   const [subject, setSubject] = useState('');
@@ -372,12 +387,12 @@ function KnowledgeForm({ onSave }: { onSave: (p: Record<string, unknown>) => voi
       <Field label="أسماء بديلة"><input className={inputClass} value={aliases} onChange={(e) => setAliases(e.target.value)} placeholder="كيرلي, curly" /></Field>
       <Field label="التصنيف"><input className={inputClass} value={category} onChange={(e) => setCategory(e.target.value)} /></Field>
       <Field label="الفرع (اختياري)"><input className={inputClass} value={branchCode} onChange={(e) => setBranchCode(e.target.value)} placeholder="GLEEM" /></Field>
-      <button type="submit" className="rounded bg-foreground px-3 py-1.5 text-sm text-background">حفظ معرفة</button>
+      <button type="submit" disabled={saving} className="min-h-11 rounded bg-foreground px-3 py-1.5 text-sm text-background disabled:opacity-50 md:min-h-0">حفظ معرفة</button>
     </form>
   );
 }
 
-function CapabilityForm({ onSave }: { onSave: (p: Record<string, unknown>) => void }) {
+function CapabilityForm({ onSave, saving }: { onSave: (p: Record<string, unknown>) => void; saving: boolean }) {
   const [key, setKey] = useState('');
   const [displayNameAr, setDisplayNameAr] = useState('');
   const [aliases, setAliases] = useState('');
@@ -398,12 +413,12 @@ function CapabilityForm({ onSave }: { onSave: (p: Record<string, unknown>) => vo
       <Field label="الوصف"><textarea className={inputClass} value={descriptionAr} onChange={(e) => setDescriptionAr(e.target.value)} /></Field>
       <Field label="الحلاقون (أسماء)"><input className={inputClass} value={employeeNames} onChange={(e) => setEmployeeNames(e.target.value)} /></Field>
       <Field label="الفروع"><input className={inputClass} value={branchCodes} onChange={(e) => setBranchCodes(e.target.value)} placeholder="GLEEM,CAMP_CAESAR" /></Field>
-      <button type="submit" className="rounded bg-foreground px-3 py-1.5 text-sm text-background">حفظ خبرة</button>
+      <button type="submit" disabled={saving} className="min-h-11 rounded bg-foreground px-3 py-1.5 text-sm text-background disabled:opacity-50 md:min-h-0">حفظ خبرة</button>
     </form>
   );
 }
 
-function LinkForm({ onSave }: { onSave: (p: Record<string, unknown>) => void }) {
+function LinkForm({ onSave, saving }: { onSave: (p: Record<string, unknown>) => void; saving: boolean }) {
   const [key, setKey] = useState('');
   const [linkType, setLinkType] = useState('GOOGLE_MAPS');
   const [labelAr, setLabelAr] = useState('');
@@ -426,14 +441,14 @@ function LinkForm({ onSave }: { onSave: (p: Record<string, unknown>) => void }) 
         </select>
       </Field>
       <Field label="الاسم"><input className={inputClass} value={labelAr} onChange={(e) => setLabelAr(e.target.value)} required /></Field>
-      <Field label="الرابط"><input className={inputClass} value={url} onChange={(e) => setUrl(e.target.value)} required /></Field>
+      <Field label="الرابط"><input className={inputClass} type="url" inputMode="url" autoComplete="url" dir="ltr" value={url} onChange={(e) => setUrl(e.target.value)} required /></Field>
       <Field label="الفرع"><input className={inputClass} value={branchCode} onChange={(e) => setBranchCode(e.target.value)} /></Field>
-      <button type="submit" className="rounded bg-foreground px-3 py-1.5 text-sm text-background">حفظ رابط</button>
+      <button type="submit" disabled={saving} className="min-h-11 rounded bg-foreground px-3 py-1.5 text-sm text-background disabled:opacity-50 md:min-h-0">حفظ رابط</button>
     </form>
   );
 }
 
-function OfferForm({ onSave }: { onSave: (p: Record<string, unknown>) => void }) {
+function OfferForm({ onSave, saving }: { onSave: (p: Record<string, unknown>) => void; saving: boolean }) {
   const [key, setKey] = useState('');
   const [titleAr, setTitleAr] = useState('');
   const [descriptionAr, setDescriptionAr] = useState('');
@@ -452,12 +467,13 @@ function OfferForm({ onSave }: { onSave: (p: Record<string, unknown>) => void })
       <Field label="الوصف"><textarea className={inputClass} value={descriptionAr} onChange={(e) => setDescriptionAr(e.target.value)} required /></Field>
       <Field label="من"><input className={inputClass} type="date" value={validFrom} onChange={(e) => setValidFrom(e.target.value)} /></Field>
       <Field label="إلى"><input className={inputClass} type="date" value={validTo} onChange={(e) => setValidTo(e.target.value)} /></Field>
-      <button type="submit" className="rounded bg-foreground px-3 py-1.5 text-sm text-background">حفظ عرض</button>
+      <button type="submit" disabled={saving} className="min-h-11 rounded bg-foreground px-3 py-1.5 text-sm text-background disabled:opacity-50 md:min-h-0">حفظ عرض</button>
     </form>
   );
 }
 
 function VoiceForm({
+  saving,
   voice,
   onSave,
   previewIn,
@@ -465,6 +481,7 @@ function VoiceForm({
   onPreviewIn,
   onPreview,
 }: {
+  saving: boolean;
   voice: Snapshot['brandVoice'];
   onSave: (p: Record<string, unknown>) => void;
   previewIn: string;
@@ -496,7 +513,7 @@ function VoiceForm({
       <Field label="قواعد السلوك">
         <input className={inputClass} value={form.behaviorRules.join(', ')} onChange={(e) => set('behaviorRules', e.target.value.split(',').map((s) => s.trim()).filter(Boolean))} />
       </Field>
-      <button type="button" className="rounded bg-foreground px-3 py-1.5 text-sm text-background" onClick={() => onSave(form as unknown as Record<string, unknown>)}>
+      <button type="button" disabled={saving} className="min-h-11 rounded bg-foreground px-3 py-1.5 text-sm text-background disabled:opacity-50 md:min-h-0" onClick={() => onSave(form as unknown as Record<string, unknown>)}>
         حفظ النبرة
       </button>
       <div className="rounded border p-2">
@@ -504,7 +521,7 @@ function VoiceForm({
         <Field label="رسالة العميل">
           <input className={inputClass} value={previewIn} onChange={(e) => onPreviewIn(e.target.value)} />
         </Field>
-        <button type="button" className="mt-2 rounded bg-muted px-3 py-1.5 text-sm" onClick={onPreview}>
+        <button type="button" disabled={saving} className="mt-2 min-h-11 rounded bg-muted px-3 py-1.5 text-sm disabled:opacity-50 md:min-h-0" onClick={onPreview}>
           توليد معاينة
         </button>
         <p className="mt-2 whitespace-pre-wrap text-sm">{previewOut || '—'}</p>
@@ -513,7 +530,7 @@ function VoiceForm({
   );
 }
 
-function ExampleForm({ onSave }: { onSave: (p: Record<string, unknown>) => void }) {
+function ExampleForm({ onSave, saving }: { onSave: (p: Record<string, unknown>) => void; saving: boolean }) {
   const [scenarioKey, setScenarioKey] = useState('price');
   const [category, setCategory] = useState('PRICE');
   const [customerMessage, setCustomerMessage] = useState('');
@@ -531,13 +548,13 @@ function ExampleForm({ onSave }: { onSave: (p: Record<string, unknown>) => void 
       <Field label="التصنيف"><input className={inputClass} value={category} onChange={(e) => setCategory(e.target.value)} /></Field>
       <Field label="رسالة العميل"><input className={inputClass} value={customerMessage} onChange={(e) => setCustomerMessage(e.target.value)} required /></Field>
       <Field label="الرد المفضّل"><textarea className={inputClass} value={preferredResponse} onChange={(e) => setPreferredResponse(e.target.value)} required /></Field>
-      <Field label="الأولوية"><input className={inputClass} value={priority} onChange={(e) => setPriority(e.target.value)} /></Field>
-      <button type="submit" className="rounded bg-foreground px-3 py-1.5 text-sm text-background">حفظ مثال</button>
+      <Field label="الأولوية"><input className={inputClass} type="number" inputMode="numeric" value={priority} onChange={(e) => setPriority(e.target.value)} /></Field>
+      <button type="submit" disabled={saving} className="min-h-11 rounded bg-foreground px-3 py-1.5 text-sm text-background disabled:opacity-50 md:min-h-0">حفظ مثال</button>
     </form>
   );
 }
 
-function SourceForm({ onSave }: { onSave: (p: Record<string, unknown>) => void }) {
+function SourceForm({ onSave, saving }: { onSave: (p: Record<string, unknown>) => void; saving: boolean }) {
   const [name, setName] = useState('');
   const [sourceType, setSourceType] = useState('WEBSITE');
   const [urlOrRef, setUrlOrRef] = useState('');
@@ -558,7 +575,7 @@ function SourceForm({ onSave }: { onSave: (p: Record<string, unknown>) => void }
         </select>
       </Field>
       <Field label="الرابط / المرجع"><input className={inputClass} value={urlOrRef} onChange={(e) => setUrlOrRef(e.target.value)} /></Field>
-      <button type="submit" className="rounded bg-foreground px-3 py-1.5 text-sm text-background">حفظ مصدر</button>
+      <button type="submit" disabled={saving} className="min-h-11 rounded bg-foreground px-3 py-1.5 text-sm text-background disabled:opacity-50 md:min-h-0">حفظ مصدر</button>
     </form>
   );
 }

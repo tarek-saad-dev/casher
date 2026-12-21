@@ -315,7 +315,7 @@ export default function EmployeeInterBranchSettlementModal({
                   </label>
                   <div className="flex gap-2">
                     <Input
-                      type="number"
+                      type="number" inputMode="decimal"
                       min={0}
                       step="0.01"
                       value={amount}

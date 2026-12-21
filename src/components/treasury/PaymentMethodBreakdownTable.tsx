@@ -122,7 +122,7 @@ export default function PaymentMethodBreakdownTable({
                 {onViewDetails && (
                   <button
                     onClick={() => onViewDetails(pm.paymentMethodKey, pm.paymentMethodName ?? 'طريقة دفع غير محددة')}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-muted hover:bg-muted text-foreground hover:text-foreground text-xs font-medium transition-colors"
+                    className="flex min-h-10 items-center gap-1.5 px-3 py-1.5 rounded-lg md:min-h-0 border border-border bg-muted hover:bg-muted text-foreground hover:text-foreground text-xs font-medium transition-colors"
                   >
                     <List className="h-3.5 w-3.5" />
                     عرض التفاصيل

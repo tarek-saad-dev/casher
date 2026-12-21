@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import PageHeader from '@/components/shared/PageHeader';
 import KpiCard from '@/components/shared/KpiCard';
+import { AdminKpiTableSkeleton } from '@/components/shared/AdminPageSkeleton';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -507,9 +508,7 @@ export default function ClassificationLabPage() {
       </div>
 
       {loading && !summary ? (
-        <div className="flex justify-center py-20 text-zinc-400">
-          <Loader2 className="ml-2 h-6 w-6 animate-spin" />جاري التحميل...
-        </div>
+        <AdminKpiTableSkeleton kpis={8} rows={6} label="جاري تحميل تحليل التصنيف…" />
       ) : summary && readiness && kpis ? (
         <div className="space-y-6">
           {/* Readiness */}

@@ -401,7 +401,8 @@ export default function AdminWhatsAppTemplatesPanel({ branchId, onToast }: Props
               {hasActiveBranchOverride(selected) && (
                 <Button
                   type="button"
-                  variant="destructive"
+                  variant="ghost"
+                  className="ms-auto text-destructive hover:bg-destructive/10 hover:text-destructive"
                   onClick={() => setRestoreOpen(true)}
                   disabled={restoreLoading || saveLoading}
                 >

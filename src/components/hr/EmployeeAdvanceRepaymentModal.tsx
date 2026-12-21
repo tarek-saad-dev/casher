@@ -211,7 +211,7 @@ export default function EmployeeAdvanceRepaymentModal({
               <label className="text-xs text-zinc-400">المبلغ المستلم</label>
               <div className="flex gap-2">
                 <Input
-                  type="number"
+                  type="number" inputMode="decimal"
                   min={0}
                   step="0.01"
                   value={amount}

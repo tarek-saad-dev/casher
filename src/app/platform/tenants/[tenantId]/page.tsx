@@ -2,6 +2,7 @@
 
 import { use, useCallback, useEffect, useRef, useState } from 'react';
 import BrandProfileForm from '@/components/tenant/BrandProfileForm';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { platformFetch, SUBSCRIPTION_STATUS_LABELS } from '@/components/platform/platformFetch';
 import GoLiveChecklist from '@/components/platform/GoLiveChecklist';
 import type { TenantBrandProfile } from '@/platform/branding/brandProfile';
@@ -88,6 +89,16 @@ function TenantDetailWorkspace({ tenantId }: { tenantId: string }) {
   const mutation = useRef(false);
   const [planCode, setPlanCode] = useState('');
   const [applyPackCode, setApplyPackCode] = useState('');
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    description?: string;
+    confirmLabel?: string;
+    destructive?: boolean;
+    reasonLabel?: string;
+    onCancel?: () => void;
+    run: (reason: string) => void | Promise<void>;
+  } | null>(null);
+  const [confirmingAction, setConfirmingAction] = useState(false);
 
   const reload = useCallback(async (signal?: AbortSignal) => {
     const [d, r] = await Promise.all([
@@ -172,6 +183,28 @@ function TenantDetailWorkspace({ tenantId }: { tenantId: string }) {
 
   return (
     <div className="space-y-4">
+      <ConfirmDialog
+        open={!!pendingConfirm}
+        title={pendingConfirm?.title ?? ''}
+        description={pendingConfirm?.description}
+        confirmLabel={pendingConfirm?.confirmLabel}
+        destructive={pendingConfirm?.destructive}
+        reasonLabel={pendingConfirm?.reasonLabel}
+        confirming={confirmingAction}
+        onCancel={() => { pendingConfirm?.onCancel?.(); setPendingConfirm(null); }}
+        onConfirm={(reason) => {
+          if (!pendingConfirm || confirmingAction) return;
+          const action = pendingConfirm;
+          setConfirmingAction(true);
+          void (async () => {
+            try { await action.run(reason); }
+            finally {
+              setConfirmingAction(false);
+              setPendingConfirm((cur) => (cur === action ? null : cur));
+            }
+          })();
+        }}
+      />
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
           <h2 className="text-lg font-bold">
@@ -222,8 +255,11 @@ function TenantDetailWorkspace({ tenantId }: { tenantId: string }) {
                 disabled={busy || stale || isBoot || !recordedStatus || !nextSubscriptionStatus(recordedStatus, a.action)}
                 onClick={() => {
                   if (isBoot || !recordedStatus || !nextSubscriptionStatus(recordedStatus, a.action)) return;
-                  if (!window.confirm(`تأكيد "${a.label}" لاشتراك المنشأة ${detail.tenant.name} (${detail.tenant.code})؟ هذا الإجراء يغير حالة الاشتراك وليس إثبات دفع.`)) return;
-                  void run(a.label, () => patchSubscription({ action: a.action }));
+                  setPendingConfirm({
+                    title: `تأكيد "${a.label}" لاشتراك المنشأة ${detail.tenant.name} (${detail.tenant.code})؟`,
+                    description: 'هذا الإجراء يغير حالة الاشتراك وليس إثبات دفع.',
+                    run: () => run(a.label, () => patchSubscription({ action: a.action })),
+                  });
                 }}
                 className={`min-h-10 rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-40 ${a.tone}`}
               >
@@ -249,8 +285,11 @@ function TenantDetailWorkspace({ tenantId }: { tenantId: string }) {
               disabled={busy || stale || isBoot || !sub || !planCode || planCode === sub?.planCode}
               onClick={() => {
                 if (isBoot || !sub || !planCode || planCode === sub.planCode) return;
-                if (!window.confirm(`تأكيد تغيير الخطة التشغيلية للمنشأة ${detail.tenant.code} إلى ${planCode}؟ لا يمثل هذا الإجراء تسعيراً معتمداً أو دفعاً.`)) return;
-                void run('تغيير الخطة', () => patchSubscription({ planCode }));
+                setPendingConfirm({
+                  title: `تأكيد تغيير الخطة التشغيلية للمنشأة ${detail.tenant.code} إلى ${planCode}؟`,
+                  description: 'لا يمثل هذا الإجراء تسعيراً معتمداً أو دفعاً.',
+                  run: () => run('تغيير الخطة', () => patchSubscription({ planCode })),
+                });
               }}
               className="rounded-lg border border-border px-3 py-1.5 text-xs disabled:opacity-40"
             >
@@ -321,13 +360,16 @@ function TenantDetailWorkspace({ tenantId }: { tenantId: string }) {
           <button
             disabled={busy || stale || isBoot || !applyPackCode}
             onClick={() => {
-              if (!window.confirm('تطبيق الحزمة يعيد ضبط التطبيقات المثبتة إلى افتراضيات الحزمة. متابعة؟')) return;
-              void run('تطبيق الحزمة', () =>
-                platformFetch(`${base}/apps/apply-pack`, {
-                  method: 'POST',
-                  body: JSON.stringify({ industryPackCode: applyPackCode, appCustomizations: {} }),
-                }),
-              );
+              setPendingConfirm({
+                title: 'متابعة؟',
+                description: 'تطبيق الحزمة يعيد ضبط التطبيقات المثبتة إلى افتراضيات الحزمة.',
+                run: () => run('تطبيق الحزمة', () =>
+                  platformFetch(`${base}/apps/apply-pack`, {
+                    method: 'POST',
+                    body: JSON.stringify({ industryPackCode: applyPackCode, appCustomizations: {} }),
+                  }),
+                ),
+              });
             }}
             className="rounded-lg border border-border px-3 py-1.5 text-xs disabled:opacity-40"
           >

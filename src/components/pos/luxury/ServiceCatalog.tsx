@@ -7,9 +7,11 @@ import type { Service, Barber, CartItem } from '@/lib/types';
 import { getCategoryTheme } from '@/lib/categoryTheme';
 import { searchServices, resolveVisibleServices } from '@/lib/serviceSearch';
 import ServiceSearchInput from '@/components/pos/ServiceSearchInput';
+import { Skeleton } from '@/components/ui/skeleton';
 
 interface ServiceCatalogProps {
   services: Service[];
+  loading?: boolean;
   selectedBarber: Barber | null;
   onAddItem: (item: CartItem) => void;
 }
@@ -49,7 +51,7 @@ const getServiceDuration = (serviceName: string): number => {
   return durations[serviceName] || 30;
 };
 
-export default function ServiceCatalog({ services, selectedBarber, onAddItem }: ServiceCatalogProps) {
+export default function ServiceCatalog({ services, selectedBarber, onAddItem, loading = false }: ServiceCatalogProps) {
   const [activeTab, setActiveTab] = useState<string>('hot');
   const [serviceSearchQuery, setServiceSearchQuery] = useState('');
   const deferredSearchQuery = useDeferredValue(serviceSearchQuery);
@@ -209,6 +211,26 @@ export default function ServiceCatalog({ services, selectedBarber, onAddItem }: 
         </div>
       </div>
 
+      {loading && services.length === 0 ? (
+        <div aria-busy="true" aria-label="جاري تحميل الخدمات">
+          <div className="mb-4 flex gap-2 overflow-hidden">
+            {[1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-11 w-28 shrink-0 rounded-lg md:h-9" />)}
+          </div>
+          <div className="grid min-w-0 grid-cols-2 gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(180px,1fr))] sm:gap-3">
+            {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
+              <div key={i} className="overflow-hidden rounded-xl border border-border bg-surface">
+                <Skeleton className="h-16 rounded-none sm:h-[4.5rem]" />
+                <div className="space-y-2 p-2.5">
+                  <Skeleton className="h-4 w-3/4" />
+                  <Skeleton className="h-4 w-1/2" />
+                  <Skeleton className="h-10 w-full rounded-lg" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : (
+      <>
       {/* Category Tabs */}
       <div className="scroll-fade-x scrollbar-none md:scrollbar-luxury -mx-1 mb-4 flex items-center gap-2 overflow-x-auto ps-1 pe-5 pb-2">
         {categoryTabs.map((tab) => {
@@ -234,7 +256,7 @@ export default function ServiceCatalog({ services, selectedBarber, onAddItem }: 
               type="button"
               onClick={() => setActiveTab(tab.id)}
               style={isActive ? activeStyle : inactiveStyle}
-              className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-[0.8125rem] font-semibold transition-colors"
+              className="flex h-9 max-md:h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-[0.8125rem] font-semibold transition-colors"
             >
               {tab.icon}
               <span>{tab.name}</span>
@@ -278,7 +300,7 @@ export default function ServiceCatalog({ services, selectedBarber, onAddItem }: 
 
               {/* Service Image */}
               <div className="relative h-16 overflow-hidden sm:h-[4.5rem]">
-                <img
+                <img loading="lazy" decoding="async"
                   src={imageUrl}
                   alt={svc.ProName}
                   className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
@@ -333,7 +355,7 @@ export default function ServiceCatalog({ services, selectedBarber, onAddItem }: 
       </div>
 
       {/* No Services Message */}
-      {filteredServices.length === 0 && (
+      {!loading && filteredServices.length === 0 && (
         <div className="py-12 text-center">
           {isSearchActive ? (
             <div className="mx-auto max-w-sm space-y-4">
@@ -366,6 +388,8 @@ export default function ServiceCatalog({ services, selectedBarber, onAddItem }: 
             <p className="text-sm text-muted-foreground">لا توجد خدمات في هذا القسم</p>
           )}
         </div>
+      )}
+      </>
       )}
     </div>
   );

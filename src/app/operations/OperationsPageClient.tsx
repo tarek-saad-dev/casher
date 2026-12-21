@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef, useMemo, useDeferredValue } from 'react';
 import dynamic from 'next/dynamic';
 import { BottomSummaryStrip } from '@/components/operations/BottomSummaryStrip';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { OperationsControlPanel } from '@/components/operations/OperationsControlPanel';
 import type {
   OpsBranchOption,
@@ -208,6 +209,7 @@ export default function OperationsPage() {
   const [showFindNearestDrawer, setShowFindNearestDrawer] = useState(false);
   const [showBookingDrawer, setShowBookingDrawer] = useState(false);
   const [settlingExpired, setSettlingExpired] = useState(false);
+  const [settleConfirmOpen, setSettleConfirmOpen] = useState(false);
   const [showScheduleModal, setShowScheduleModal] = useState(false);
   const [showTemporaryTransferModal, setShowTemporaryTransferModal] = useState(false);
   const [showAffectedBookings, setShowAffectedBookings] = useState(false);
@@ -665,13 +667,6 @@ export default function OperationsPage() {
 
   const handleSettleExpired = useCallback(async () => {
     if (settlingExpired) return;
-
-    const confirmed = window.confirm(
-      'هل تريد تسوية الأدوار المنتهية لهذا اليوم؟\n\nسيتم التعامل فقط مع الأدوار التي انتهى وقتها وتحتاج إجراء.',
-    );
-
-    if (!confirmed) return;
-
     setSettlingExpired(true);
 
     try {
@@ -697,6 +692,7 @@ export default function OperationsPage() {
       showToast(err instanceof Error ? err.message : 'فشل تسوية الأدوار المنتهية', false);
     } finally {
       setSettlingExpired(false);
+      setSettleConfirmOpen(false);
     }
   }, [settlingExpired, selectedDate, fetchFlowBoard, showToast]);
 
@@ -851,7 +847,7 @@ export default function OperationsPage() {
           onTemporaryTransfer={() => setShowTemporaryTransferModal(true)}
           onAffectedBookings={() => setShowAffectedBookings(true)}
           affectedBookingsCount={affectedBookingsCount}
-          onSettleExpired={handleSettleExpired}
+          onSettleExpired={() => setSettleConfirmOpen(true)}
           onEnableVoice={handleEnableVoice}
           onDisableVoice={handleDisableVoice}
           onToggleMusic={() => setMusicPlayerExpanded((prev) => !prev)}
@@ -867,14 +863,14 @@ export default function OperationsPage() {
               <button
                 type="button"
                 onClick={handleQuickQueueReprint}
-                className="rounded-md bg-primary px-2 py-0.5 text-[10px] font-semibold text-primary-foreground transition-colors hover:bg-primary/90 md:rounded-lg md:px-3 md:py-1.5 md:text-sm"
+                className="inline-flex min-h-10 items-center rounded-md bg-primary px-2 py-0.5 text-[10px] font-semibold md:min-h-0 text-primary-foreground transition-colors hover:bg-primary/90 md:rounded-lg md:px-3 md:py-1.5 md:text-sm"
               >
                 إعادة الطباعة
               </button>
               <button
                 type="button"
                 onClick={() => setQuickQueueReprintTicket(null)}
-                className="rounded-md px-2 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:bg-surface-muted md:rounded-lg md:px-3 md:py-1.5 md:text-sm"
+                className="inline-flex min-h-10 items-center rounded-md px-2 py-0.5 text-[10px] font-medium text-muted-foreground md:min-h-0 transition-colors hover:bg-surface-muted md:rounded-lg md:px-3 md:py-1.5 md:text-sm"
               >
                 إغلاق
               </button>
@@ -1092,7 +1088,7 @@ export default function OperationsPage() {
       {jumpToBookingDate && (
         <button
           type="button"
-          className="fixed bottom-24 left-1/2 z-[60] -translate-x-1/2 rounded-lg border px-3 py-1.5 text-[11px] font-semibold shadow-2xl md:bottom-16 md:rounded-xl md:px-5 md:py-3 md:text-sm"
+          className="fixed bottom-24 left-1/2 z-[60] min-h-11 -translate-x-1/2 rounded-lg border px-3 py-1.5 text-[11px] font-semibold shadow-2xl md:bottom-16 md:min-h-0 md:rounded-xl md:px-5 md:py-3 md:text-sm"
           style={{
             background: 'var(--card)',
             color: 'var(--foreground)',
@@ -1107,6 +1103,16 @@ export default function OperationsPage() {
           عرض يوم الحجز ({jumpToBookingDate})
         </button>
       )}
+
+      <ConfirmDialog
+        open={settleConfirmOpen}
+        title="تسوية الأدوار المنتهية لهذا اليوم؟"
+        description="سيتم التعامل فقط مع الأدوار التي انتهى وقتها وتحتاج إجراء."
+        confirmLabel="تسوية"
+        confirming={settlingExpired}
+        onConfirm={() => void handleSettleExpired()}
+        onCancel={() => setSettleConfirmOpen(false)}
+      />
 
       {toast && (
         <div
