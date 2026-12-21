@@ -12,7 +12,7 @@ vi.mock('@/lib/session', () => ({getSession:async()=>({UserID:1})}));
 vi.mock('@/lib/businessDate', () => ({getCairoInvTimeDotStr:()=> '12:00'}));
 vi.mock('@/lib/treasury/liveCashMoveSql', () => ({liveCashMovePredicate:()=> '1=1'}));
 vi.mock('@/platform/masterData/tenantScope', () => ({tenantIdForBranchContext:async()=> '11111111-1111-4111-8111-111111111111'}));
-vi.mock('@/platform/masterData/financeCategories', () => ({ensureTenantFinanceCategory:async()=>5}));
+vi.mock('@/platform/masterData/financeCategories', () => ({ensureTenantFinanceCategory:async()=>{cx.events.push('category');cx.pending.push('category');return 5;}}));
 vi.mock('@/lib/branch', () => ({requireActiveBranchContext:vi.fn(),isActiveBranchContext:vi.fn()}));
 vi.mock('@/lib/branch/operationalGates', () => ({
   resolveBranchDayAndShiftForWrite:async()=>({ok:true,branch:{branchId:7,branchCode:'fixture'},day:{id:8},shift:{userId:1}}),
@@ -78,8 +78,8 @@ describe('canonical deduction POST with mocked operational identity and database
   it('commits the complete pair once, replays exact refs without allocating, and returns 409 on changed data',async()=>{
     const original=await POST(request());
     expect(original.status).toBe(201);
-    expect(cx.rows).toEqual(['cash-out','debit','cash-in','link']);
-    expect(cx.events).toEqual(['serializable','locked-day','read-key','allocate','cash-out','debit','allocate','cash-in','link-attempt','commit']);
+    expect(cx.rows).toEqual(['category','cash-out','debit','cash-in','link']);
+    expect(cx.events).toEqual(['serializable','locked-day','read-key','category','allocate','cash-out','debit','allocate','cash-in','link-attempt','commit']);
     cx.events=[];
     const retry=await POST(request());
     expect(retry.status).toBe(200);
@@ -89,11 +89,12 @@ describe('canonical deduction POST with mocked operational identity and database
     const conflict=await POST(request(26));
     expect(conflict.status).toBe(409);
     expect(cx.events).toEqual(['serializable','locked-day','read-key','rollback']);
-    expect(cx.rows).toHaveLength(4);
+    expect(cx.rows).toHaveLength(5);
   });
   it('rolls back both cash legs and the debit if exact linkage fails',async()=>{
     cx.failLink=true;
     expect((await POST(request())).status).toBe(500);
+    expect(cx.events).toContain('category');
     expect(cx.events.slice(-4)).toEqual(['allocate','cash-in','link-attempt','rollback']);
     expect(cx.rows).toEqual([]);
     expect(cx.pending).toEqual([]);

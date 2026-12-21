@@ -189,15 +189,12 @@ export async function POST(req: NextRequest) {
 
     // ──── Get or create "معادلة" income category ────
     const settlementCatName = 'معادلة';
-    const settlementExpINID = await ensureTenantFinanceCategory(
-      db,
-      tenantId,
-      settlementCatName,
-      'ايرادات',
-    );
+    const captureTypedOffset = process.env.TREASURY_DEDUCTION_OFFSET_CAPTURE_ENABLED === 'true';
+    // Preserve legacy setup; a typed request must not write even category metadata before replay resolution.
+    const legacySettlementExpINID = captureTypedOffset ? null
+      : await ensureTenantFinanceCategory(db, tenantId, settlementCatName, 'ايرادات');
 
     // ──── Prepare values ────
-    const captureTypedOffset = process.env.TREASURY_DEDUCTION_OFFSET_CAPTURE_ENABLED === 'true';
     const amount = Math.max(0, body.amount);
     const requestKey = captureTypedOffset ? parseDeductionRequestKey(req.headers.get('Idempotency-Key')) : null;
     const amountCents = Math.round(amount * 100);
@@ -243,6 +240,9 @@ export async function POST(req: NextRequest) {
         }
       }
       // Allocate invID safely (no TABLOCKX)
+      const settlementExpINID = legacySettlementExpINID
+        ?? await ensureTenantFinanceCategory(transaction, tenantId, settlementCatName, 'ايرادات');
+
       const deductionInvID = await allocateInvID(transaction, 'TblCashMove', 'مصروفات', 5000);
 
       // Insert deduction (employee loan)
