@@ -69,14 +69,12 @@ interface Props {
 }
 
 export const BARBER_COLORS = [
-  { bg: 'color-mix(in srgb, #10B981 12%, var(--card))', border: 'color-mix(in srgb, #10B981 45%, var(--border))', text: 'var(--foreground)', dot: '#10B981', label: 'green' },
-  { bg: 'color-mix(in srgb, #3B82F6 12%, var(--card))', border: 'color-mix(in srgb, #3B82F6 45%, var(--border))', text: 'var(--foreground)', dot: '#3B82F6', label: 'blue' },
-  { bg: 'color-mix(in srgb, #A855F7 12%, var(--card))', border: 'color-mix(in srgb, #A855F7 45%, var(--border))', text: 'var(--foreground)', dot: '#A855F7', label: 'purple' },
-  { bg: 'color-mix(in srgb, #F59E0B 12%, var(--card))', border: 'color-mix(in srgb, #F59E0B 45%, var(--border))', text: 'var(--foreground)', dot: '#F59E0B', label: 'amber' },
-  { bg: 'color-mix(in srgb, #EC4899 12%, var(--card))', border: 'color-mix(in srgb, #EC4899 45%, var(--border))', text: 'var(--foreground)', dot: '#EC4899', label: 'pink' },
-  { bg: 'color-mix(in srgb, #14B8A6 12%, var(--card))', border: 'color-mix(in srgb, #14B8A6 45%, var(--border))', text: 'var(--foreground)', dot: '#14B8A6', label: 'teal' },
-  { bg: 'color-mix(in srgb, #EF4444 12%, var(--card))', border: 'color-mix(in srgb, #EF4444 45%, var(--border))', text: 'var(--foreground)', dot: '#EF4444', label: 'red' },
-  { bg: 'color-mix(in srgb, #6366F1 12%, var(--card))', border: 'color-mix(in srgb, #6366F1 45%, var(--border))', text: 'var(--foreground)', dot: '#6366F1', label: 'indigo' },
+  { bg: 'color-mix(in srgb, var(--chart-1) 12%, var(--card))', border: 'color-mix(in srgb, var(--chart-1) 45%, var(--border))', text: 'var(--foreground)', dot: 'var(--chart-1)', label: 'teal' },
+  { bg: 'color-mix(in srgb, var(--chart-2) 12%, var(--card))', border: 'color-mix(in srgb, var(--chart-2) 45%, var(--border))', text: 'var(--foreground)', dot: 'var(--chart-2)', label: 'plum' },
+  { bg: 'color-mix(in srgb, var(--chart-3) 12%, var(--card))', border: 'color-mix(in srgb, var(--chart-3) 45%, var(--border))', text: 'var(--foreground)', dot: 'var(--chart-3)', label: 'gold' },
+  { bg: 'color-mix(in srgb, var(--chart-4) 12%, var(--card))', border: 'color-mix(in srgb, var(--chart-4) 45%, var(--border))', text: 'var(--foreground)', dot: 'var(--chart-4)', label: 'info' },
+  { bg: 'color-mix(in srgb, var(--chart-5) 12%, var(--card))', border: 'color-mix(in srgb, var(--chart-5) 45%, var(--border))', text: 'var(--foreground)', dot: 'var(--chart-5)', label: 'success' },
+  { bg: 'color-mix(in srgb, var(--chart-6) 12%, var(--card))', border: 'color-mix(in srgb, var(--chart-6) 45%, var(--border))', text: 'var(--foreground)', dot: 'var(--chart-6)', label: 'destructive' },
 ] as const;
 
 export type BarberColor = (typeof BARBER_COLORS)[number];
