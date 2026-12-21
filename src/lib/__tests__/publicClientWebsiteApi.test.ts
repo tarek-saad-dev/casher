@@ -118,12 +118,28 @@ describe('GET /api/client/lookup', () => {
       client: {
         id: 123,
         name: 'Test User',
-        mobile: '01012345678',
-        phone: '0221234567',
-        address: 'Cairo',
-        email: 'test@example.com',
+        mobile: '\u2022\u2022\u2022\u20225678',
+        phone: '\u2022\u2022\u2022\u20224567',
+        address: '\u2022\u2022\u2022\u2022Ca\u2022\u2022',
+        email: 't\u2022\u2022\u2022@example.com',
+        masked: true,
+        hasAddress: true,
+        hasEmail: true,
       },
     });
+  });
+
+  it('refuses to save a masked value back over the record', async () => {
+    const mod = await import('@/app/api/client/update/route');
+    const res = await mod.PATCH(
+      new NextRequest('http://localhost/api/client/update', {
+        method: 'PATCH',
+        body: JSON.stringify({ clientId: 123, address: '\u2022\u2022\u2022\u2022Ca\u2022\u2022' }),
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    expect(res.status).toBe(400);
+    await expect(res.json()).resolves.toEqual({ ok: false, message: 'Masked values cannot be saved' });
   });
 
   it('returns not-found contract', async () => {

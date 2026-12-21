@@ -20,17 +20,53 @@ async function hasEmailColumn(db: Awaited<ReturnType<typeof getPool>>): Promise<
   return tblClientHasEmailColumn;
 }
 
+/**
+ * The public lookup answers a phone number with a record. Until the caller can prove they hold
+ * that phone, the record comes back masked: enough for "welcome back, <name>", nothing a stranger
+ * can harvest by typing numbers. Field names and shapes stay the same so the site keeps rendering.
+ *
+ * A masked value is never a value: the update route refuses anything containing the mask character,
+ * so a pre-filled form cannot write the mask back over a real address.
+ */
+export const PUBLIC_PROFILE_MASK = '\u2022';
+
+function maskTail(value: string, keep = 4): string {
+  const trimmed = value.trim();
+  if (trimmed === '') return '';
+  const tail = trimmed.slice(Math.max(0, trimmed.length - keep));
+  return `${PUBLIC_PROFILE_MASK.repeat(4)}${tail}`;
+}
+
+function maskEmail(value: string): string {
+  const trimmed = value.trim();
+  const at = trimmed.indexOf('@');
+  if (at <= 0) return maskTail(trimmed, 0);
+  const domain = trimmed.slice(at + 1);
+  return `${trimmed.slice(0, 1)}${PUBLIC_PROFILE_MASK.repeat(3)}@${domain}`;
+}
+
+function maskAddress(value: string): string {
+  const trimmed = value.trim();
+  if (trimmed === '') return '';
+  return `${PUBLIC_PROFILE_MASK.repeat(4)}${trimmed.slice(0, 2)}${PUBLIC_PROFILE_MASK.repeat(2)}`;
+}
+
 function mapProfileRow(
   row: Record<string, unknown>,
   includeEmail: boolean,
 ): PublicClientWebsiteProfile {
+  const address = row.address != null ? String(row.address) : null;
+  const email = includeEmail && row.email != null ? String(row.email) : null;
   return {
     id: Number(row.id),
     name: row.name != null ? String(row.name) : null,
-    mobile: row.mobile != null ? String(row.mobile) : null,
-    phone: row.phone != null ? String(row.phone) : null,
-    address: row.address != null ? String(row.address) : null,
-    email: includeEmail && row.email != null ? String(row.email) : null,
+    mobile: row.mobile != null ? maskTail(String(row.mobile)) : null,
+    phone: row.phone != null ? maskTail(String(row.phone)) : null,
+    address: address !== null && address.trim() !== '' ? maskAddress(address) : null,
+    email: email !== null && email.trim() !== '' ? maskEmail(email) : null,
+    masked: true,
+    hasAddress: address !== null && address.trim() !== '',
+    hasEmail: email !== null && email.trim() !== '',
   };
 }
 
