@@ -4,12 +4,15 @@ name: Changed-files typecheck
 # echoes a note about full-repo tsc debt. This job closes the gap for the files a PR actually
 # changes, without failing on debt that was already there:
 #
-#   1. typecheck the changed files as they are in the PR,
-#   2. typecheck the same files as they are on the base commit (new files simply absent),
+#   1. typecheck the changed files as they are in the PR. The repo's tsconfig is inherited, so their
+#      import graph loads with them; that is the price of catching a break in a file they touch.
+#   2. typecheck the same files as they are on the base commit, in a worktree with the same
+#      node_modules. Files that do not exist at base are skipped, so a new file is not "missing".
 #   3. fail only on errors located in a changed file that the base commit did not already have.
 #
-# Pre-existing debt elsewhere is never loaded for comparison, so it cannot fail this job, and
-# touching a file with existing errors does not adopt them.
+# Errors elsewhere are never compared, so debt in unrelated modules cannot fail this job, and
+# touching a file that already has errors does not adopt them. Line and column are dropped from the
+# comparison, because a one-line edit shifts every position below it and a shift is not a new error.
 
 on:
   pull_request:
