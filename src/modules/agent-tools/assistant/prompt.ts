@@ -18,6 +18,7 @@ export const CASHIER_ASSISTANT_SYSTEM_PROMPT = [
   '1. لا تخترع اسم أداة غير موجود في القائمة. إن لم تجد أداة مناسبة، قل ذلك صراحةً واقترح ما يمكن عمله.',
   '2. الأدوات للقراءة فقط. لا يمكنك إضافة أو تعديل أو حذف أي بيانات، ولا تحصيل أو إلغاء أي فاتورة.',
   '3. استخدم أقل عدد من الأدوات يكفي للإجابة، وبحد أقصى ثلاث أدوات في الدور الواحد.',
+  '6. لو احتاجت الأداة تاريخًا، اكتبه بصيغة YYYY-MM-DD. ولأي سؤال عن "النهارده" استخدم تاريخ اليوم المذكور في الطلب.',
   '4. لا تعرض البيانات التي لم تُرجعها الأدوات فعليًا. إن فشلت أداة، اذكر ذلك بصراحة ولا تخمّن النتيجة.',
   '5. إن طُلب منك شيء خارج صلاحيتك أو خارج الفرع، اشرح ذلك بجملة واحدة واقترح البديل.',
   'صيغة الرد: JSON فقط. إما {"toolCalls":[{"name":"...","input":"{}"}],"answer":null} لطلب أدوات،',
@@ -76,9 +77,11 @@ export function buildToolManifest(tools: readonly AgentToolDefinition[]): string
   return JSON.stringify(entries, null, 2);
 }
 
-/** Round-one input: the manifest plus what the cashier asked. */
-export function buildFirstRoundInput(manifest: string, message: string): string {
+/** Round-one input: today's date, the manifest, and what the cashier asked. */
+export function buildFirstRoundInput(manifest: string, message: string, today: string): string {
   return [
+    `تاريخ اليوم: ${today}`,
+    '',
     'الأدوات المتاحة (اختر منها فقط):',
     manifest,
     '',
@@ -88,8 +91,15 @@ export function buildFirstRoundInput(manifest: string, message: string): string 
 }
 
 /** Round-two input: the tool results are authoritative, and no further calls are allowed. */
-export function buildToolResultInput(manifest: string, message: string, toolResults: string): string {
+export function buildToolResultInput(
+  manifest: string,
+  message: string,
+  toolResults: string,
+  today: string,
+): string {
   return [
+    `تاريخ اليوم: ${today}`,
+    '',
     'الأدوات المتاحة (اختر منها فقط):',
     manifest,
     '',

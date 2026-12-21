@@ -84,9 +84,14 @@ export default function CashierAssistantPanel() {
         body: JSON.stringify({ message: text, screen: '/income/pos' }),
       });
       const data = (await response.json()) as AssistantReply;
+      // A tool that failed with 400 means the request was missing something (a date, an id), not
+      // that the system broke. Say so, instead of showing the generic read failure.
+      const rejectedForInput = (data.toolsUsed ?? []).some((tool) => !tool.ok && tool.status === 400);
       const notice = data.ok
         ? assistantReasonNotice(data.reason ?? 'answered') ??
-          (data.refused ? assistantNotice(data.refusalCodes?.[0] ?? null) : null)
+          (data.refused
+            ? assistantNotice(rejectedForInput ? 'INVALID_INPUT' : (data.refusalCodes?.[0] ?? null))
+            : null)
         : assistantNotice(data.code ?? null);
       setMessages((current) => [
         ...current,

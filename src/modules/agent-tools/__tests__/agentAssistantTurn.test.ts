@@ -51,6 +51,7 @@ function harness(script: string[], overrides: Partial<CashierAssistantDeps> = {}
     transport,
     runTools,
     env: ENV,
+    today: '2026-12-21',
     ...overrides,
   };
   return { deps, transport, runTools, calls };
@@ -248,6 +249,7 @@ describe('runCashierAssistantTurn', () => {
     await runCashierAssistantTurn(request, deps);
     const manifest = calls[0].rawInput;
     expect(manifest).toContain('الأدوات المتاحة');
+    expect(manifest).toContain('تاريخ اليوم');
     expect(manifest).toContain('"name"');
     expect(calls[0].systemPrompt).toContain('للقراءة فقط');
     expect(calls[0].schema).toBeTypeOf('object');

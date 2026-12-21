@@ -80,7 +80,14 @@ export const CASHIER_AGENT_TOOL_CATALOG: readonly AgentToolDefinition[] = [
     routeModule: '@/app/api/pos/team-attendance/route',
     pathParams: [],
     query: [
-      { name: 'date', type: 'date', required: false, description: 'Date (YYYY-MM-DD); defaults to today' },
+      {
+        // The route refuses without a date (400), so this is required here. Declaring it optional
+        // with an implied "today" was wrong and cost the first real pilot call.
+        name: 'date',
+        type: 'date',
+        required: true,
+        description: "Date as YYYY-MM-DD. Use today's date for questions about today.",
+      },
     ],
     checks: [{ kind: 'session' }, { kind: 'branch_operation' }],
     scope: 'branch',

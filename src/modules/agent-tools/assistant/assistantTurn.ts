@@ -20,6 +20,7 @@
 import 'server-only';
 import { randomUUID } from 'crypto';
 import { getAiConfig } from '@/modules/messaging/ai/config';
+import { getCairoBusinessDate } from '@/lib/businessDate';
 import { agentToolsForScope } from '../catalogs';
 import { MAX_TOOL_CALLS_PER_REQUEST, type AgentToolTurnResult } from '../turn';
 import type { AgentToolDefinition } from '../types';
@@ -103,6 +104,8 @@ export type CashierAssistantDeps = {
   readonly maxRounds?: number;
   readonly turnTimeoutMs?: number;
   readonly now?: () => number;
+  /** Today in the business timezone, YYYY-MM-DD. Injected in tests. */
+  readonly today?: string;
 };
 
 export type CashierAssistantRequest = {
@@ -226,6 +229,8 @@ export async function runCashierAssistantTurn(
   const maxRounds = deps.maxRounds ?? MAX_MODEL_ROUNDS;
   const turnTimeoutMs = deps.turnTimeoutMs ?? ASSISTANT_TURN_TIMEOUT_MS;
   const turnId = randomUUID();
+  // The business runs on Cairo time, and tools with a required date need a real one.
+  const today = deps.today ?? getCairoBusinessDate();
 
   const work = (async (): Promise<CashierAssistantEnvelope> => {
     let toolResultsJson: string | null = null;
@@ -237,8 +242,8 @@ export async function runCashierAssistantTurn(
       const lastRound = round === maxRounds;
       const rawInput =
         toolResultsJson === null
-          ? buildFirstRoundInput(manifest, request.message)
-          : buildToolResultInput(manifest, request.message, toolResultsJson);
+          ? buildFirstRoundInput(manifest, request.message, today)
+          : buildToolResultInput(manifest, request.message, toolResultsJson, today);
 
       let text: string;
       try {
