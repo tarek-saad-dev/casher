@@ -21,6 +21,8 @@ interface UseDbToggleReturn {
   currentTarget: DbTarget | null;
   isLoading: boolean;
   error: string | null;
+  /** True when the toggle endpoint is unavailable (production 404 by design). */
+  unavailable: boolean;
   toggle: () => Promise<void>;
   setTarget: (target: DbTarget) => Promise<void>;
   refresh: () => Promise<void>;
@@ -32,10 +34,20 @@ export function useDbToggle(): UseDbToggleReturn {
   const [dbInfo, setDbInfo] = useState<DbInfo | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [unavailable, setUnavailable] = useState(
+    () => process.env.NODE_ENV === "production",
+  );
 
   const fetchStatus = useCallback(async () => {
     try {
       const response = await fetchWithTimeout("/api/db/toggle", {}, 8000);
+      if (response.status === 404) {
+        // requireDevelopmentAdmin 404s in production by design — the
+        // feature simply does not exist there; hide, don't error.
+        setUnavailable(true);
+        setError(null);
+        return;
+      }
       const data = await response.json();
 
       if (data.success) {
@@ -108,13 +120,14 @@ export function useDbToggle(): UseDbToggleReturn {
   }, []);
 
   useEffect(() => {
-    fetchStatus();
+    if (process.env.NODE_ENV !== "production") fetchStatus();
   }, [fetchStatus]);
 
   return {
     currentTarget,
     isLoading,
     error,
+    unavailable,
     toggle,
     setTarget,
     refresh: fetchStatus,

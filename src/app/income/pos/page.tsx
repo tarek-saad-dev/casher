@@ -4,7 +4,6 @@ import { useEffect, useState, useCallback, useRef } from 'react';
 import { AlertTriangle, CheckCircle, X } from 'lucide-react';
 import { Separator } from '@/components/ui/separator';
 import RecentInvoicesDrawer from '@/components/pos/RecentInvoicesDrawer';
-import CashierAssistantPanel from '@/components/pos/CashierAssistantPanel';
 import { invalidateRecentInvoicesCache } from '@/lib/recentInvoicesCache';
 import QuickActionsBar, { type QuickActionId } from '@/components/pos/QuickActionsBar';
 import PaymentTransferModal from '@/components/pos/PaymentTransferModal';
@@ -22,6 +21,7 @@ import PackagesSection from '@/components/pos/luxury/PackagesSection';
 import ProductCatalog, { type CatalogProduct } from '@/components/pos/luxury/ProductCatalog';
 import { cn } from '@/lib/utils';
 import { fetchWithTimeout } from '@/lib/fetchWithTimeout';
+import { useHistoryEntryState } from '@/lib/useHistoryEntryState';
 import PosInvoicePanel, { PosInvoiceSaveActions } from '@/components/pos/PosInvoicePanel';
 import MobilePosHeader from '@/components/pos/mobile/MobilePosHeader';
 import MobileInvoiceBar from '@/components/pos/mobile/MobileInvoiceBar';
@@ -142,7 +142,7 @@ export default function PosPage() {
   const [hydratePackageId, setHydratePackageId] = useState<number | null>(null);
   const [hydrateAddonProIds, setHydrateAddonProIds] = useState<number[]>([]);
   const bookingHydrateDoneRef = useRef(false);
-  const [catalogTab, setCatalogTab] = useState<'services' | 'packages' | 'products'>('services');
+  const [catalogTab, setCatalogTab] = useHistoryEntryState<'services' | 'packages' | 'products'>('pos-catalog-tab', 'services', (v): v is 'services' | 'packages' | 'products' => v === 'services' || v === 'packages' || v === 'products');
   const [retailProducts, setRetailProducts] = useState<CatalogProduct[]>([]);
   const [retailProductsLoading, setRetailProductsLoading] = useState(false);
 
@@ -1502,9 +1502,6 @@ export default function PosPage() {
       />
 
       {/* ═══════ Toast Notifications ═══════ */}
-      {/* Cashier assistant: renders nothing unless the server enables it. */}
-      <CashierAssistantPanel />
-
       <ToastList toasts={toasts} dismiss={dismissToast} />
     </div>
   );
