@@ -9,9 +9,11 @@ async function main() {
   const name = async () => { reads++; return { tenantId: 'a', employeeId: 1, displayName: 'Synthetic' }; };
   assert.deepEqual(await readScopedTipBeneficiary(actor, receipt, async () => [{ employeeId: 1, ledgerId: 42 }], name),
     { kind: 'employee-tips', displayName: 'Synthetic' });
+  let deniedProofReads = 0;
   assert.equal(await readScopedTipBeneficiary({ ...actor, hrPageAllowed: false }, receipt, async () => {
-    assert.fail('proof lookup should not run after grant denial');
+    deniedProofReads++; return [{ employeeId: 1, ledgerId: 42 }];
   }, name), null);
+  assert.equal(deniedProofReads, 0);
   assert.equal(await readScopedTipBeneficiary(actor, receipt, async () => [], name), null);
   assert.equal(await readScopedTipBeneficiary(actor, receipt, async () => [{ employeeId: 1, ledgerId: 42 }, { employeeId: 1, ledgerId: 43 }], name), null);
   assert.equal(await readScopedTipBeneficiary(actor, receipt, async () => { throw Error('schema unavailable'); }, name), null);
