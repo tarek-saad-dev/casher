@@ -4,7 +4,11 @@
  * The workflow owns the SSH tunnel. This code never reads production env files.
  * Never use prod credentials; refuses any DB/login other than last132_agent/drvo_agent.
  *
- * Usage: npx tsx scripts/drvo/staging-gate-preflight.ts identity|migration9|cleanup|cut-club-ledger
+ * Usage: npx tsx scripts/drvo/staging-gate-preflight.ts identity|migration9|cleanup|cut-club-ledger|referral-ledger-renumber
+ *
+ * referral-ledger-renumber is the one staging ledger write here: it moves the unified referral
+ * set's ledger rows from 030-038 to 040-048 (the ids production now leaves free), only when
+ * every row matches the manifest key and checksum, inside one serializable transaction.
  */
 import sql from 'mssql';
 import path from 'node:path';
@@ -15,8 +19,8 @@ const DB_NAME = 'last132_agent';
 const DB_LOGIN = 'drvo_agent';
 const MIGRATION_9_SHA = 'a711f08b6e4ff2954611145120ed6d26634e55d0c67a9ecbc35bc3b792f96427';
 
-type Action = 'identity' | 'migration9' | 'cleanup' | 'cut-club-ledger' | 'cut-club-financial-ready';
-const accepted = ['identity', 'migration9', 'cleanup', 'cut-club-ledger', 'cut-club-financial-ready'] as const;
+type Action = 'identity' | 'migration9' | 'cleanup' | 'cut-club-ledger' | 'cut-club-financial-ready' | 'referral-ledger-renumber';
+const accepted = ['identity', 'migration9', 'cleanup', 'cut-club-ledger', 'cut-club-financial-ready', 'referral-ledger-renumber'] as const;
 
 async function main(): Promise<void> {
   const action = process.argv[2] as Action;
@@ -44,6 +48,56 @@ async function main(): Promise<void> {
     }
     console.log('DB identity:', row.db, '/', row.login);
     if (action === 'identity') return;
+
+    if (action === 'referral-ledger-renumber') {
+      // Staging metadata only: no schema, customer, balance or invoice row is touched.
+      const moved = DRVO_MIGRATIONS.filter(m => m.migrationId >= 40 && m.migrationId <= 48);
+      if (moved.length !== 9 || moved.some((m, i) => m.migrationId !== 40 + i))
+        throw Error('REFERRAL_RENUMBER_MANIFEST_UNEXPECTED');
+      const tx = new sql.Transaction(pool);
+      await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+      try {
+        const read = async () => (await new sql.Request(tx).query(`SELECT MigrationId,MigrationKey,Checksum
+          FROM dbo.DrvoSchemaMigration WITH (UPDLOCK,HOLDLOCK) WHERE MigrationId BETWEEN 30 AND 48`))
+          .recordset as {MigrationId:number;MigrationKey:string;Checksum:string}[];
+        const before = await read();
+        for (const row of before) console.log('LEDGER_BEFORE', JSON.stringify({id: row.MigrationId, key: row.MigrationKey}));
+        const at = (id: number) => before.filter(r => Number(r.MigrationId) === id);
+        const alreadyMoved = moved.every(m => at(m.migrationId).length === 1 && at(m.migrationId)[0].MigrationKey === m.migrationKey &&
+          String(at(m.migrationId)[0].Checksum).toLowerCase() === m.checksum.toLowerCase());
+        if (alreadyMoved && !before.some(r => Number(r.MigrationId) <= 38 && moved.some(m => m.migrationKey === r.MigrationKey))) {
+          await tx.commit();
+          console.log('REFERRAL_LEDGER_RENUMBER: already at 040-048, nothing changed');
+          return;
+        }
+        for (const m of moved) {
+          const old = at(m.migrationId - 10);
+          if (old.length !== 1 || old[0].MigrationKey !== m.migrationKey ||
+              String(old[0].Checksum).toLowerCase() !== m.checksum.toLowerCase() || at(m.migrationId).length !== 0)
+            throw Error('REFERRAL_RENUMBER_LEDGER_UNEXPECTED:' + m.migrationKey);
+        }
+        let changed = 0;
+        for (const m of moved) {
+          const r = await new sql.Request(tx).input('oldId', sql.Int, m.migrationId - 10).input('newId', sql.Int, m.migrationId)
+            .input('key', sql.NVarChar(150), m.migrationKey)
+            .query('UPDATE dbo.DrvoSchemaMigration SET MigrationId=@newId WHERE MigrationId=@oldId AND MigrationKey=@key');
+          changed += r.rowsAffected[0] ?? 0;
+        }
+        if (changed !== 9) throw Error('REFERRAL_RENUMBER_ROWCOUNT:' + changed);
+        const after = await read();
+        for (const m of moved) {
+          const rows = after.filter(r => r.MigrationKey === m.migrationKey);
+          if (rows.length !== 1 || Number(rows[0].MigrationId) !== m.migrationId) throw Error('REFERRAL_RENUMBER_VERIFY:' + m.migrationKey);
+        }
+        await tx.commit();
+        for (const row of after) console.log('LEDGER_AFTER', JSON.stringify({id: row.MigrationId, key: row.MigrationKey}));
+        console.log('REFERRAL_LEDGER_RENUMBER: moved 9 rows from 030-038 to 040-048');
+        return;
+      } catch (error) {
+        await tx.rollback().catch(() => undefined);
+        throw error;
+      }
+    }
 
     if (action === 'cut-club-ledger'||action==='cut-club-financial-ready') {
       // Read only. No schema, customer, balance, credentials or transaction data.

@@ -30,6 +30,11 @@ on:
         type: boolean
         required: false
         default: false
+      referral_ledger_renumber:
+        description: 'Move the unified referral ledger rows on staging from 030-038 to 040-048 before the readiness check (unified candidate only)'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -268,6 +273,12 @@ jobs:
       - name: CUT CLUB read-only migration identity reconciliation
         if: github.event_name == 'workflow_dispatch' && github.ref_name == 'integration/cut-club-v1-20261207'
         run: npx tsx scripts/drvo/staging-gate-preflight.ts cut-club-ledger
+
+      - name: Unified QA staging ledger renumber 030-038 to 040-048 (exact reviewed SHA)
+        if: github.event_name == 'workflow_dispatch' && github.ref_name == 'qa/cut-club-unified-isolated-20261210' && inputs.referral_ledger_renumber == true
+        run: |
+          test "$(git rev-parse HEAD)" = "$DEPLOY_COMMIT_SHA"
+          npx tsx scripts/drvo/staging-gate-preflight.ts referral-ledger-renumber
 
       - name: Unified QA financial schema readiness (read only, exact reviewed SHA)
         if: github.event_name == 'workflow_dispatch' && github.ref_name == 'qa/cut-club-unified-isolated-20261210'
