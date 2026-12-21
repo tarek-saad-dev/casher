@@ -158,11 +158,11 @@ export function OperationsControlPanel({
             </select>
           </label>
 
-          <label className="inline-flex min-w-0 flex-1 items-center gap-1 sm:flex-none">
+          <label className="inline-flex min-w-0 flex-[1_1_172px] items-center gap-1 sm:flex-none">
             <Users className="size-3 shrink-0 text-muted-foreground" aria-hidden />
             <span className="sr-only">الصنايعية</span>
             <select
-              className={cn(selectClass, 'w-full min-w-0 max-w-[150px]')}
+              className={cn(selectClass, 'w-full min-w-[158px] max-w-[178px] sm:min-w-0')}
               value={presenceFilter}
               onChange={(e) =>
                 onPresenceFilterChange(e.target.value === 'all' ? 'all' : 'present')
@@ -195,7 +195,7 @@ export function OperationsControlPanel({
         {/* All actions in one compact scrollable strip */}
         <div
           className={cn(
-            'scroll-fade-x flex min-w-0 flex-1 items-center gap-1 overflow-x-auto',
+            'scroll-fade-x flex min-w-0 flex-1 items-center gap-1 overflow-x-auto pe-4',
             '[-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
           )}
         >
