@@ -53,18 +53,44 @@ export default function CashierAssistantPanel() {
 
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/agent/assistant/status', { cache: 'no-store' })
-      .then((response) => response.json())
-      .then((data: { available?: boolean }) => {
-        if (!cancelled) setAvailable(Boolean(data?.available));
-      })
-      .catch(() => {
-        if (!cancelled) setAvailable(false);
-      });
+
+    /**
+     * The status call is the only thing standing between the cashier and the launcher, so a single
+     * failed request must not decide it. A deploy rebuilds `.next` under the running server for a
+     * couple of minutes, and a reload in that window used to hide the assistant until the next
+     * reload. Retry a few times, and re-check whenever the tab comes back to the foreground.
+     */
+    const checkAvailability = async (): Promise<void> => {
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        if (cancelled) return;
+        try {
+          const response = await fetch('/api/agent/assistant/status', { cache: 'no-store' });
+          if (response.ok) {
+            const data = (await response.json()) as { available?: boolean };
+            if (!cancelled) setAvailable(Boolean(data?.available));
+            // A 200 is the server's answer, whether it says yes or no.
+            return;
+          }
+        } catch {
+          // Network or parse failure: fall through to the retry.
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+      }
+      if (!cancelled) setAvailable(false);
+    };
+
+    void checkAvailability();
+
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && !available) void checkAvailability();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+
     return () => {
       cancelled = true;
+      document.removeEventListener('visibilitychange', onVisible);
     };
-  }, []);
+  }, [available]);
 
   useEffect(() => {
     if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
