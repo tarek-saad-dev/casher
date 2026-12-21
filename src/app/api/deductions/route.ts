@@ -11,7 +11,7 @@ import {
   syncAdvanceLedgerForDeductionCashMove,
 } from '@/lib/services/employeeLedgerDualWrite';
 import { getCairoInvTimeDotStr } from '@/lib/businessDate';
-import { branchErrorResponse } from '@/lib/branch/operationalGates';
+import { branchErrorResponse, resolveBranchDayAndShiftForWrite, lockOperationalWrite } from '@/lib/branch/operationalGates';
 import { ensureTenantFinanceCategory } from '@/platform/masterData/financeCategories';
 import { tenantIdForBranchContext } from '@/platform/masterData/tenantScope';
 
@@ -122,9 +122,6 @@ export async function POST(req: NextRequest) {
     console.log(`[deductions] ──── SAVE DEDUCTION START ──── UserID=${userID}, EmployeeID=${body.employeeId}`);
 
     // ──── Enforce active branch business day + user shift (Phase 1C) ────
-    const { resolveBranchDayAndShiftForWrite, lockOperationalWrite } = await import(
-      '@/lib/branch/operationalGates'
-    );
     const gated = await resolveBranchDayAndShiftForWrite(userID);
     if (!gated.ok) return gated.response;
     const { finalizeCurrentFinancialWrite } = await import('@/lib/branch/financialOwnershipPolicy');
