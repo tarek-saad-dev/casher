@@ -37,7 +37,7 @@ it('keeps a synthetic proof-ready cash input at the redacted month-to-date total
   const sections = groupTreasuryCashInSources([
     { key: 'services', label: 'خدمات', amount: 112678.62 },
     { key: 'products', label: 'منتجات', amount: 3251.38 },
-    { key: 'other-business-income', label: 'إيراد مثبت', amount: 30 },
+    { key: 'other-business-income', label: 'مسجل كإيراد في المدخل التجريبي', amount: 30 },
     { key: 'internal-payment-transfers', label: 'تحويل داخلي مؤكد', amount: 2040 },
     // The 100 receipt is already included in the employee-ledger credit total.
     { key: 'employee-funding', label: 'قيد دائن للموظف', amount: 1357 },

@@ -97,6 +97,8 @@ it('renders RTL subtotals above same-color child categories and keeps scoped aud
   expect(manager).toMatch(/data-cash-in-section="review"[^>]*text-foreground/);
   expect(manager.indexOf('٢٬١٤٧٫٠٠')).toBeLessThan(manager.indexOf('تمويل من موظف'));
   expect(manager).toContain('إجمالي الوارد المسجل للمطابقة');
+  expect(manager).toContain('مبالغ تخص الموظفين، مش ربح للمحل.');
+  expect(manager).toContain('حركات للمطابقة، مش إيراد للمحل.');
   expect(manager.match(/٤٬٨٣٢٫٠٠/g)).toHaveLength(1);
   expect(manager).toContain('dateFrom=2026-12-01&amp;dateTo=2026-12-21');
   expect(ordinary).not.toContain('receipt-audit');

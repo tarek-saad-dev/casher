@@ -131,6 +131,11 @@ export default function TreasuryDailyIncomeSources({ sources, total, children, p
                 </dt>
                 <dd className="mt-1 border-s border-current/25 ps-3">
                   <dl className="divide-y divide-current/15">{group.items.map(item => renderSource(item, true))}</dl>
+                  {(group.key === 'employee' || group.key === 'cash') && (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {group.key === 'employee' ? 'مبالغ تخص الموظفين، مش ربح للمحل.' : 'حركات للمطابقة، مش إيراد للمحل.'}
+                    </p>
+                  )}
                   {group.key === 'review' && (
                     <p className="mt-1 text-xs text-muted-foreground">
                       دي مبالغ دخلت الخزنة، لكن نوعها المحاسبي مش مؤكد. مش معروضة كإيراد للمحل.
