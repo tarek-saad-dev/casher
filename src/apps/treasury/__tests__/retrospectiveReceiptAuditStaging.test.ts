@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { setCashMoveReversalColumnsCacheForTests } from '@/lib/treasury/liveCashMoveSql';
 import { buildProvenance } from '@/lib/treasury/receiptProvenance';
 import { buildReceiptAudit, type ReceiptAuditInput } from '@/lib/treasury/retrospectiveReceiptAudit';
-import { retrospectiveReceiptAuditSql } from '@/lib/treasury/retrospectiveReceiptAuditSql';
+import { retrospectiveReceiptAuditSql, settlementHeaderOriginSql } from '@/lib/treasury/retrospectiveReceiptAuditSql';
 
 describe.runIf(process.env.RETROSPECTIVE_RECEIPT_AUDIT_STAGING === '1')('receipt audit SQL Server synthetic-only', () => {
   it('reads redacted rows without a write and counts only the selected branch incoming legs', async () => {
@@ -100,4 +100,36 @@ describe.runIf(process.env.RETROSPECTIVE_RECEIPT_AUDIT_STAGING === '1')('receipt
       } finally { await tx.rollback(); }
     } finally { setCashMoveReversalColumnsCacheForTests(null); await pool.close(); }
   }, 30000);
+  it('accepts the exact active header origin only, not same-amount, wrong tenant, reversal, or duplicate links', async () => {
+    const password = process.env.DRVO_STAGING_DB_PASSWORD;
+    if (!password) throw new Error('Missing staging credential');
+    const pool = await new sql.ConnectionPool({ server:'127.0.0.1', port:14330, database:'last132_agent',
+      user:'drvo_agent', password, options:{ encrypt:false, trustServerCertificate:true } }).connect();
+    try {
+      const db = (await pool.request().query('SELECT DB_NAME() db, SUSER_SNAME() login')).recordset[0];
+      if (db?.db !== 'last132_agent' || String(db?.login).toLowerCase() !== 'drvo_agent') throw new Error('Not staging');
+      const origin = settlementHeaderOriginSql.replaceAll('dbo.TblEmpBranchSettlement', 'Headers')
+        .replaceAll('dbo.TblEmp', 'Employees').replaceAll('dbo.Location', 'Locations');
+      const {recordset} = await pool.request().input('branchId',sql.Int,4).input('tenantId',sql.Int,1).query(`
+        WITH Cash AS (
+          SELECT id, 1 AS EmpID, N'ايرادات' AS invType, N'in' AS inOut, 50 AS GrandTolal,
+            DATEFROMPARTS(2026,12,21) AS invDate FROM (VALUES (1),(2),(3),(4),(5)) v(id)
+        ), Employees AS (SELECT 1 AS EmpID, 1 AS TenantId),
+        Locations AS (SELECT 5 AS LegacyBranchId, 1 AS TenantId),
+        Headers AS (
+          SELECT v.*, 4 AS DestBranchID, 1 AS EmpID, N'cash_transfer' AS SettlementType, 50 AS Amount,
+            DATEFROMPARTS(2026,12,21) AS SettlementDate FROM
+            (VALUES (11,1,5,0,NULL),(12,9,5,0,NULL),(13,3,8,0,NULL),
+                    (14,4,5,0,12),(15,5,5,0,NULL),(16,5,5,0,NULL))
+              v(SettlementID,DestCashMoveID,SourceBranchID,IsVoided,ReversalOfSettlementID)
+        )
+        SELECT cm.id, headerOrigin.SettlementHeaderId FROM Cash cm ${origin} ORDER BY cm.id;
+      `);
+      expect(recordset.map(row=>row.SettlementHeaderId)).toEqual([11,null,null,null,null]);
+      expect(buildProvenance([1], recordset)[0]).toMatchObject({
+        settlementHeader: {kind:'employee-settlement-header', referenceId:11, scope:'origin-only'},
+      });
+    } finally { await pool.close(); }
+  },30000);
+
 });

@@ -15,6 +15,21 @@ export const PAYROLL_MIRROR_SCHEMA_SQL = `SELECT CASE WHEN
   AND COL_LENGTH(N'dbo.TblCashMove', N'IsPayrollDeduction') IS NOT NULL
   THEN 1 ELSE 0 END AS hasPayrollMirror;`;
 
+/** Header provenance is not full ledger/cash proof. Return no source cash, employee or branch ID. */
+export const settlementHeaderOriginSql = `
+  OUTER APPLY (
+    SELECT TOP (1) s.SettlementID AS SettlementHeaderId
+    FROM dbo.TblEmpBranchSettlement s
+    WHERE s.DestCashMoveID = cm.ID AND s.DestBranchID = @branchId AND s.SourceBranchID <> s.DestBranchID
+        AND s.SettlementType = N'cash_transfer' AND s.IsVoided = 0 AND s.ReversalOfSettlementID IS NULL
+        AND s.EmpID = cm.EmpID AND cm.invType = N'ايرادات' AND cm.inOut = N'in'
+        AND cm.GrandTolal > 0 AND s.Amount = cm.GrandTolal
+        AND s.SettlementDate = CONVERT(date, cm.invDate)
+        AND EXISTS (SELECT 1 FROM dbo.TblEmp e WHERE e.EmpID = s.EmpID AND e.TenantId = @tenantId)
+        AND EXISTS (SELECT 1 FROM dbo.Location loc WHERE loc.LegacyBranchId = s.SourceBranchID AND loc.TenantId = @tenantId)
+        AND 1 = (SELECT COUNT(*) FROM dbo.TblEmpBranchSettlement existing WHERE existing.DestCashMoveID = cm.ID)
+  ) headerOrigin`;
+
 /** Typed evidence only. Names/notes can participate in existing proofs, but never leave SQL as payload. */
 export function retrospectiveReceiptAuditSql(scope: string, options: ReceiptAuditCapabilities, trace = 0) {
   const tip = options.hasLedger ? verifiedEmployeeTipSql('cm', 'cat') : '1 = 0';
@@ -34,7 +49,7 @@ export function retrospectiveReceiptAuditSql(scope: string, options: ReceiptAudi
       ${options.hasLedger ? 'ledgerProof.LedgerId' : 'NULL'} AS ledgerId,
       ${options.hasLedger && options.hasSettlement ? 'settlementProof.SettlementId' : 'NULL'} AS settlementId,
       ${trace ? `registry.OriginCount AS registryCount, registry.OriginId AS registryId,
-        registry.OriginKind AS registryKind, ${options.hasLedger ? 'traceLedger.LedgerCount AS ledgerCount, traceLedger.LedgerId AS exactLedgerId, traceLedger.LedgerKind AS exactLedgerKind,' : ''}
+        registry.OriginKind AS registryKind, ${options.hasSettlement ? 'headerOrigin.SettlementHeaderId,' : ''} ${options.hasLedger ? 'traceLedger.LedgerCount AS ledgerCount, traceLedger.LedgerId AS exactLedgerId, traceLedger.LedgerKind AS exactLedgerKind,' : ''}
         ${options.hasPayrollMirror ? 'payrollProof.PayrollId, payrollProof.PayrollPeerId,' : ''}
         CASE WHEN cat.CatName IN (N'معادلة', N'تبس', N'تمويل من موظف', N'رد سلفة', N'إيراد آخر للمحل', N'تحصيل غير ربحي', N'تحويل بين طرق الدفع')
           THEN cat.CatName ELSE NULL END AS canonicalCategory,` : ''}
@@ -82,6 +97,7 @@ export function retrospectiveReceiptAuditSql(scope: string, options: ReceiptAudi
         AND l.EntryDate = CONVERT(date, cm.invDate) AND l.RefType = N'TblCashMove' AND l.RefID = cm.ID
         AND l.EntryReason IN (N'tip',N'advance_repayment',N'employee_funding')
     ) traceLedger` : ''}` : ''}
+    ${trace && options.hasSettlement ? settlementHeaderOriginSql : ''}
     ${trace && options.hasPayrollMirror ? `OUTER APPLY (
       SELECT TOP (1) payroll.ID AS PayrollId, outCash.ID AS PayrollPeerId
       FROM dbo.TblEmpDailyPayroll payroll
