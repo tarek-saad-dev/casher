@@ -197,9 +197,13 @@
   background: color-mix(in oklab, var(--muted-foreground) 55%, transparent);
 }
 
-/* Hide scrollbar while keeping scroll (mobile horizontal rows) */
+/* Horizontal scroll rows (mobile): NO mask/overlay. A mask-image fade here
+ * rendered as solid black bands hiding row contents on production mobile
+ * (POS/operations/queue, 2026-12-21 hotfix). Keep this class as a plain
+ * marker; affordance comes from partially-visible next items. */
 .scroll-fade-x {
-  mask-image: linear-gradient(to left, transparent, black 24px, black calc(100% - 24px), transparent);
+  mask-image: none;
+  -webkit-mask-image: none;
 }
 .scrollbar-none {
   scrollbar-width: none;

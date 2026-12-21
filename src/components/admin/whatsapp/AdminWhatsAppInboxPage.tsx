@@ -524,7 +524,7 @@ export default function AdminWhatsAppInboxPage() {
                   aria-pressed={filter === f.id}
                   className={`min-h-10 shrink-0 rounded-full px-3 py-1 text-xs transition-colors ${
                     filter === f.id
-                      ? 'bg-emerald-700/40 text-emerald-100'
+                      ? 'bg-emerald-600 font-semibold text-white'
                       : 'bg-[#202c33] text-zinc-400 hover:text-zinc-200'
                   }`}
                 >

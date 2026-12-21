@@ -75,12 +75,14 @@ function BookingBlock({ booking, onClick }: { booking: Booking; onClick: () => v
 
   return (
     <button
+      type="button"
+      title={`${booking.ClientName || 'عميل غير محدد'} — ${formatTime(booking.StartTime)} — ${cfg.label}`}
       onClick={onClick}
       className="absolute inset-x-1 rounded-lg border text-right overflow-hidden transition-all hover:z-20 hover:scale-[1.02]"
       style={{
         top: `${top}%`,
         height: `${Math.max(height, 4)}%`,
-        minHeight: 36,
+        minHeight: 44,
         background: cfg.bg,
         borderColor: cfg.border,
         zIndex: 10,
