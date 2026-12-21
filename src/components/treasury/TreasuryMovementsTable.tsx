@@ -45,6 +45,9 @@ export default function TreasuryMovementsTable({
     searchTerm === '' ||
     getMovementTypeSearchText(m).includes(searchTerm.toLowerCase()) ||
     m.paymentMethodName?.includes(searchTerm) ||
+    (m.internalTransfer != null && ['تحويل داخلي', m.internalTransfer.reference.toString(),
+      m.internalTransfer.sourcePaymentMethodName, m.internalTransfer.destinationPaymentMethodName]
+      .some(value => value.toLowerCase().includes(searchTerm.toLowerCase()))) ||
     m.notes?.includes(searchTerm) ||
     m.userName?.includes(searchTerm)
   );
@@ -110,11 +113,14 @@ export default function TreasuryMovementsTable({
                   className="border-b border-border/60 hover:bg-muted/50 transition-colors"
                 >
                   <td className="py-3 px-4 text-sm text-muted-foreground">
-                    #{movement.invId}
+                    {movement.internalTransfer ? `تحويل #${movement.internalTransfer.reference}` : `#${movement.invId}`}
                   </td>
                   <td className="py-3 px-4">
                     <span className="text-sm text-foreground font-medium">
-                      {getMovementTypeLabel(movement)}
+                      {movement.internalTransfer ? 'تحويل داخلي بين طرق الدفع' : getMovementTypeLabel(movement)}
+                      {movement.unverifiedInternalTransfer && (
+                        <span className="mt-1 block text-xs text-muted-foreground">تحويل محتمل يحتاج مطابقة</span>
+                      )}
                     </span>
                   </td>
                   <td className="py-3 px-4 text-sm text-muted-foreground">
@@ -125,11 +131,15 @@ export default function TreasuryMovementsTable({
                   </td>
                   <td className="py-3 px-4">
                     <span className="text-sm text-foreground">
-                      {movement.paymentMethodName}
+                      {movement.internalTransfer
+                        ? `من ${movement.internalTransfer.sourcePaymentMethodName} إلى ${movement.internalTransfer.destinationPaymentMethodName}`
+                        : movement.paymentMethodName}
                     </span>
                   </td>
                   <td className="py-3 px-4">
-                    {movement.inOut === 'in' ? (
+                    {movement.internalTransfer ? (
+                      <span className="text-xs text-muted-foreground">تحويل، مش إيراد أو مصروف</span>
+                    ) : movement.inOut === 'in' ? (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-success/10 text-success border border-success/20 rounded-full text-xs font-medium">
                         <ArrowUpRight className="h-3 w-3" />
                         وارد
@@ -143,7 +153,7 @@ export default function TreasuryMovementsTable({
                   </td>
                   <td className="py-3 px-4">
                     <span className={`text-sm font-bold ${
-                      movement.inOut === 'in' ? 'text-success' : 'text-destructive'
+                      movement.internalTransfer ? 'text-foreground' : movement.inOut === 'in' ? 'text-success' : 'text-destructive'
                     }`}>
                       {formatCurrency(movement.amount)}
                     </span>
@@ -152,7 +162,13 @@ export default function TreasuryMovementsTable({
                     {movement.userName || '—'}
                   </td>
                   <td className="py-3 px-4 text-sm text-muted-foreground max-w-xs truncate">
-                    {movement.notes || '—'}
+                    {movement.internalTransfer ? (
+                      <details>
+                        <summary className="cursor-pointer text-primary">الحركتان المرتبطتان</summary>
+                        <p>صادر من المصدر: #{movement.internalTransfer.outgoingMovementId}</p>
+                        <p>وارد للوجهة: #{movement.internalTransfer.incomingMovementId}</p>
+                      </details>
+                    ) : movement.notes || '—'}
                   </td>
                 </tr>
               ))

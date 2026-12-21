@@ -29,6 +29,8 @@ describe('company-only invoice partition', () => {
         CREATE TABLE Location (LegacyBranchId int, TenantId int);
         CREATE TABLE TblCashMove (invID int, invType text, BranchID int, amount int, ExpINID int, inOut text, Notes text, invDate text);
         CREATE TABLE TblSettingValues (Name text, Value int);
+        CREATE TABLE TreasuryMovementRegistry (Id int, TenantId int, CashMoveId int, TransferGroupKey text,
+          IdempotencyKey text, Kind text, SourceRef text);
         INSERT INTO TblSettingValues VALUES ('SplitIncomeCatID',11),('SplitExpenseCatID',12);
         INSERT INTO Location VALUES (1,1),(2,2);
         INSERT INTO TblCat VALUES (1,'serv',1),(2,'pro',1),(2,'serv',2);
@@ -57,6 +59,11 @@ describe('company-only invoice partition', () => {
           (22,'مصروفات',1,-100,12,'out','تسوية فاتورة 2 - حساب التسوية إلى نقدي','2026-12-03'),
           (23,'ايرادات',1,7,11,'in','تسوية فاتورة 3 - حساب التسوية إلى نقدي','2026-12-02'),
           (24,'ايرادات',1,9,99,'in','تسوية فاتورة 2 - حساب التسوية إلى نقدي','2026-12-01');
+        ALTER TABLE TblCashMove ADD COLUMN ID int;
+        ALTER TABLE TblCashMove ADD COLUMN BusinessDayID int;
+        ALTER TABLE TblCashMove ADD COLUMN ShiftMoveID int;
+        ALTER TABLE TblCashMove ADD COLUMN PaymentMethodID int;
+        ALTER TABLE TblCashMove ADD COLUMN GrandTolal int;
       `);
       const ids = (predicate: string) => db.prepare(sqlite(
         `SELECT invID FROM TblinvServHead h WHERE ${predicate} ORDER BY invID`

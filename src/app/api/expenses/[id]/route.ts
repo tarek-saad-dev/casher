@@ -186,7 +186,7 @@ export async function DELETE(
 
   } catch (err: unknown) {
     if (isAuditedActionError(err)) {
-      return NextResponse.json({ error: err.message, auditId: err.failedAuditId }, { status: 500 });
+      return NextResponse.json({ error: err.message, auditId: err.failedAuditId }, { status: err.statusCode === 409 ? 409 : 500 });
     }
     const message = err instanceof Error ? err.message : 'Unknown error';
     console.error('[api/expenses/[id]] DELETE error:', message);
