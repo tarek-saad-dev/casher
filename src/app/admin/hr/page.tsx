@@ -296,6 +296,10 @@ function EmployeesPanel() {
     const employee = employees.find((e) => e.EmpID === empId);
     const current = employee?.WhatsApp ?? employee?.Mobile ?? '';
     if (draft === undefined || draft.trim() === String(current).trim()) return;
+    if (!window.confirm(`تغيير رقم واتساب الموظف من "${current || '—'}" إلى "${draft.trim() || '—'}"?`)) {
+      setWhatsappDrafts((prev) => { const next = { ...prev }; delete next[empId]; return next; });
+      return;
+    }
 
     setSavingWhatsAppId(empId);
     try {
@@ -579,12 +583,12 @@ function EmployeesPanel() {
   return (
     <div className="space-y-6">
       {/* ── Action Bar ── */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <UsersRound className="w-4 h-4 text-primary" />
           <span>إدارة بيانات وملفات الموظفين</span>
         </div>
-        <div className="flex gap-2">
+        <div className="flex w-full flex-wrap gap-2 sm:w-auto">
           <Button variant="outline" className="gap-2 border-border hover:bg-surface-muted" onClick={openInactiveModal}>
             <UserX className="w-4 h-4" />
             غير النشطين
@@ -634,9 +638,9 @@ function EmployeesPanel() {
       )}
 
       {/* ── Table ── */}
-      <div className="overflow-x-auto rounded-xl border border-border">
+      <div className="overflow-hidden rounded-xl border border-border">
         <div className="px-4 py-3 border-b border-border bg-surface/40">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-semibold text-foreground">قائمة الموظفين</h3>
             <div className="flex items-center gap-3">
               <div className="flex items-center gap-2">
@@ -645,7 +649,7 @@ function EmployeesPanel() {
                     value={jobTypeFilter}
                     onValueChange={setJobTypeFilter}
                   >
-                    <SelectTrigger className="w-40 h-8 text-xs bg-surface-muted border-border text-foreground">
+                    <SelectTrigger className="h-11 w-40 text-base sm:h-8 sm:text-xs bg-surface-muted border-border text-foreground">
                       <SelectValue placeholder="الكل" />
                     </SelectTrigger>
                     <SelectContent className="bg-surface-muted border-border">
@@ -681,7 +685,8 @@ function EmployeesPanel() {
         )}
 
         {filteredEmployees.length > 0 && (
-          <table className="w-full min-w-[48rem] text-sm">
+          <div className="overflow-x-auto overscroll-x-contain">
+          <table className="w-full min-w-[72rem] text-sm">
             <thead>
               <tr className="border-b border-border text-muted-foreground/70 text-xs uppercase tracking-wider">
                 <th className="px-4 py-3 text-right font-medium">#</th>
@@ -773,7 +778,7 @@ function EmployeesPanel() {
                           }
                         }}
                         placeholder="01xxxxxxxxx"
-                        className="h-8 text-xs font-mono"
+                        className="h-11 text-base font-mono sm:h-8 sm:text-xs" inputMode="tel"
                         dir="ltr"
                         disabled={savingWhatsAppId === emp.EmpID}
                       />
@@ -892,6 +897,7 @@ function EmployeesPanel() {
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </div>
 
@@ -1007,7 +1013,7 @@ function EmployeesPanel() {
                 {autoMappingResult?.previewMappings && (
                   <div>
                     <h3 className="text-sm font-semibold text-foreground mb-3">معاينة الربط المقترح:</h3>
-                    <div className="max-h-60 overflow-y-auto rounded-lg border border-border">
+                    <div className="max-h-60 overflow-auto rounded-lg border border-border">
                       <table className="w-full text-sm">
                         <thead className="bg-surface/50 sticky top-0">
                           <tr className="text-muted-foreground/70 text-xs uppercase tracking-wider">
@@ -1207,7 +1213,7 @@ function EmployeesPanel() {
                       )}
                     </Button>
                   </div>
-                  <div className="rounded-lg border border-border overflow-hidden">
+                  <div className="rounded-lg border border-border overflow-x-auto overscroll-x-contain">
                   <table className="w-full min-w-[36rem] text-sm">
                     <thead className="sticky top-0 z-10 bg-surface/95 backdrop-blur-sm">
                       <tr className="border-b border-border text-muted-foreground/70 text-xs tracking-wider">
@@ -1312,7 +1318,7 @@ function EmployeesPanel() {
                 <p className="text-sm text-muted-foreground/70">لا يوجد موظفون نشطون</p>
               </div>
             ) : (
-              <div className="rounded-lg border border-border">
+              <div className="rounded-lg border border-border overflow-x-auto overscroll-x-contain">
                 <table className="w-full min-w-[32rem] text-sm">
                   <thead className="sticky top-0 z-10 bg-surface/95 backdrop-blur-sm">
                     <tr className="border-b border-border text-muted-foreground/70 text-xs tracking-wider">

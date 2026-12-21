@@ -434,7 +434,7 @@ export default function CashMoveClassificationAuditPage() {
     : '';
 
   return (
-    <div className="min-h-screen bg-[#050505] p-4 md:p-6" dir="rtl">
+    <div className="min-h-full force-dark bg-[#050505] p-4 md:p-6" dir="rtl">
       <PageHeader
         title="تدقيق تصنيف حركات الخزنة"
         description="مراجعة قراءة فقط لتصنيف TblCashMove — لا يتم تعديل أي بيانات"

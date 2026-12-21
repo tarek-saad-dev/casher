@@ -96,7 +96,7 @@ export default function BranchReadinessPage() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl p-6" dir="rtl">
+    <div className="mx-auto max-w-5xl p-3 sm:p-6" dir="rtl">
       <PageHeader
         title="جاهزية الفرع"
         description="التفعيل يعتمد على الموانع (blockers) وليس النسبة فقط — لا يوجد تجاوز من الواجهة"

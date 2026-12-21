@@ -905,7 +905,7 @@ export default function EmployeeTargetSettingsModal({
                         الناتج = الجزء اللي دخل كل شريحة × نسبتها. مثال: ٤٥٬٠٠٠ جوه ٤٠→٥٠ = ٥٬٠٠٠ × ٣٠٪ = ١٬٥٠٠
                         (٣٬٠٠٠ لو وصل ٥٠٬٠٠٠ كامل).
                       </p>
-                      <div className="rounded-lg border border-border overflow-hidden">
+                      <div className="rounded-lg border border-border overflow-x-auto overscroll-x-contain">
                         <table className="w-full text-[11px]">
                           <thead className="bg-surface-muted/40 text-muted-foreground">
                             <tr>

@@ -21,7 +21,7 @@ export default function PremiumCard({
         relative overflow-hidden rounded-xl border border-zinc-800/50 
         bg-gradient-to-br from-zinc-900/90 to-zinc-900/50 backdrop-blur-sm
         ${hover ? 'transition-all hover:border-zinc-700/50 hover:shadow-lg hover:shadow-yellow-500/5' : ''}
-        ${noPadding ? '' : 'p-6'}
+        ${noPadding ? '' : 'p-4 sm:p-6'}
         ${className}
       `}
     >

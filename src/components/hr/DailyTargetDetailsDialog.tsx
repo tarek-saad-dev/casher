@@ -54,7 +54,7 @@ export default function DailyTargetDetailsDialog({ open, onClose, workDate, targ
 
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
-      <DialogContent className="bg-zinc-900 border-zinc-700 text-white max-w-lg max-h-[90vh] overflow-y-auto" dir="rtl">
+      <DialogContent className="bg-zinc-900 border-zinc-700 text-white sm:max-w-lg max-h-[90vh] overflow-y-auto" dir="rtl">
         <DialogHeader>
           <DialogTitle>تفاصيل التارجت — {target.empName}</DialogTitle>
         </DialogHeader>

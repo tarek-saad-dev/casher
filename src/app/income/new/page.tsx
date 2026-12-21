@@ -548,21 +548,21 @@ export default function NewRevenuePage() {
         {/* Filter Panel */}
         {showFilters && (
           <div className="px-5 py-4 border-b border-zinc-800/40 bg-zinc-950/30">
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
+            <div className="grid grid-cols-1 min-[420px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
               <div className="space-y-1">
                 <label className="text-[11px] text-zinc-500">من تاريخ</label>
                 <Input type="date" value={fromDate} onChange={e => setFromDate(e.target.value)}
-                  className="h-8 text-xs bg-zinc-950 border-zinc-700" dir="ltr" />
+                  className="h-11 text-base sm:h-8 sm:text-xs bg-zinc-950 border-zinc-700" dir="ltr" />
               </div>
               <div className="space-y-1">
                 <label className="text-[11px] text-zinc-500">إلى تاريخ</label>
                 <Input type="date" value={toDate} onChange={e => setToDate(e.target.value)}
-                  className="h-8 text-xs bg-zinc-950 border-zinc-700" dir="ltr" />
+                  className="h-11 text-base sm:h-8 sm:text-xs bg-zinc-950 border-zinc-700" dir="ltr" />
               </div>
               <div className="space-y-1">
                 <label className="text-[11px] text-zinc-500">التصنيف</label>
                 <select value={filterCat} onChange={e => setFilterCat(e.target.value)}
-                  className="w-full h-8 rounded-md border border-zinc-700 bg-zinc-950 text-white px-2 text-xs appearance-none focus:outline-none">
+                  className="h-11 w-full rounded-md sm:h-8 border border-zinc-700 bg-zinc-950 text-white px-2 text-xs appearance-none focus:outline-none">
                   <option value="">الكل</option>
                   {categories.map(c => <option key={c.ExpINID} value={c.ExpINID}>{c.CatName}</option>)}
                 </select>
@@ -570,7 +570,7 @@ export default function NewRevenuePage() {
               <div className="space-y-1">
                 <label className="text-[11px] text-zinc-500">طريقة الدفع</label>
                 <select value={filterPm} onChange={e => setFilterPm(e.target.value)}
-                  className="w-full h-8 rounded-md border border-zinc-700 bg-zinc-950 text-white px-2 text-xs appearance-none focus:outline-none">
+                  className="h-11 w-full rounded-md sm:h-8 border border-zinc-700 bg-zinc-950 text-white px-2 text-xs appearance-none focus:outline-none">
                   <option value="">الكل</option>
                   {payMethods.map(p => <option key={p.PaymentID} value={p.PaymentID}>{p.PaymentMethod}</option>)}
                 </select>
@@ -580,7 +580,7 @@ export default function NewRevenuePage() {
                 <div className="relative">
                   <Search className="absolute right-2 top-1/2 -translate-y-1/2 w-3 h-3 text-zinc-500" />
                   <Input value={filterSearch} onChange={e => setFilterSearch(e.target.value)}
-                    placeholder="بحث..." className="h-8 text-xs bg-zinc-950 border-zinc-700 pr-7" />
+                    placeholder="بحث..." className="h-11 text-base sm:h-8 sm:text-xs bg-zinc-950 border-zinc-700 pr-7" />
                 </div>
               </div>
             </div>
@@ -632,11 +632,11 @@ export default function NewRevenuePage() {
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-center gap-1.5">
                         <button onClick={() => startEdit(item)}
-                          className="p-1.5 rounded-lg border border-zinc-700 text-zinc-400 hover:border-amber-500/40 hover:text-amber-400 transition-colors">
+                          className="inline-flex min-h-11 min-w-11 items-center justify-center md:min-h-0 md:min-w-0 p-1.5 rounded-lg border border-zinc-700 text-zinc-400 hover:border-amber-500/40 hover:text-amber-400 transition-colors">
                           <Pencil className="w-3.5 h-3.5" />
                         </button>
                         <button onClick={() => setDeleteTarget(item)}
-                          className="p-1.5 rounded-lg border border-zinc-700 text-zinc-400 hover:border-rose-500/40 hover:text-rose-400 transition-colors">
+                          className="inline-flex min-h-11 min-w-11 items-center justify-center md:min-h-0 md:min-w-0 p-1.5 rounded-lg border border-zinc-700 text-zinc-400 hover:border-rose-500/40 hover:text-rose-400 transition-colors">
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>

@@ -92,7 +92,7 @@ export default function TodaySalesTransactionsTable({
         key: 'invTime',
         header: 'الوقت',
         sortValue: (row) => row.invTime || '',
-        cell: (txn) => <span className="tabular-nums text-muted-foreground">{txn.invTime || '—'}</span>,
+        cell: (txn) => <span dir="ltr" className="tabular-nums text-muted-foreground">{txn.invTime ? txn.invTime.replace('.', ':').slice(0, 5) : '—'}</span>,
       },
       {
         key: 'client',

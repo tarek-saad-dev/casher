@@ -14,7 +14,7 @@ interface Props {
 }
 
 const iconBtnBase =
-  'relative inline-flex size-6 min-h-0 min-w-0 shrink-0 items-center justify-center rounded-md border transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 md:size-11 md:min-h-[44px] md:min-w-[44px] md:rounded-lg';
+  'relative inline-flex size-10 min-h-10 min-w-10 shrink-0 items-center justify-center rounded-md border transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 md:size-11 md:min-h-[44px] md:min-w-[44px] md:rounded-lg';
 
 export function EnvironmentControls({
   voiceEnabled,

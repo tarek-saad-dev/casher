@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 
 export default function TodayRevenuePage() {
   return (
-    <div className="p-6 max-w-7xl mx-auto">
+    <div className="p-3 sm:p-6 max-w-7xl mx-auto">
       <PageHeader
         title="إيرادات اليوم"
         description="الإيرادات غير المرتبطة بفواتير البيع المباشرة"

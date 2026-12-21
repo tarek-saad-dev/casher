@@ -21,7 +21,7 @@ export default function SalariesPage() {
   const [activeTab, setActiveTab] = useState<TabId>('summary');
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-5" dir="rtl">
+    <div className="p-3 sm:p-6 max-w-7xl mx-auto space-y-5" dir="rtl">
       <PageHeader
         title="مرتبات العاملين"
         description="إدارة الرواتب والتارجت والحضور والسلف للموظفين"

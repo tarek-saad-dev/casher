@@ -741,7 +741,7 @@ export default function AdminProductsPage() {
 
       {/* ───────── Add / Edit dialog ───────── */}
       <Dialog open={formOpen} onOpenChange={setFormOpen}>
-        <DialogContent className="bg-card border-border text-foreground max-w-xl max-h-[90vh] overflow-y-auto" dir="rtl">
+        <DialogContent className="bg-card border-border text-foreground sm:max-w-xl max-h-[90vh] overflow-y-auto" dir="rtl">
           <DialogHeader>
             <DialogTitle>{editing ? 'تعديل المنتج' : 'منتج جديد'}</DialogTitle>
           </DialogHeader>
@@ -913,7 +913,7 @@ export default function AdminProductsPage() {
 
       {/* ───────── Detail dialog ───────── */}
       <Dialog open={detailOpen} onOpenChange={setDetailOpen}>
-        <DialogContent className="bg-card border-border text-foreground max-w-3xl max-h-[90vh] overflow-y-auto" dir="rtl">
+        <DialogContent className="bg-card border-border text-foreground sm:max-w-3xl max-h-[90vh] overflow-y-auto" dir="rtl">
           <DialogHeader>
             <DialogTitle>{detail?.product.nameAr ?? 'تفاصيل المنتج'}</DialogTitle>
           </DialogHeader>
@@ -1009,7 +1009,7 @@ export default function AdminProductsPage() {
 
       {/* ───────── Import dialog ───────── */}
       <Dialog open={importOpen} onOpenChange={setImportOpen}>
-        <DialogContent className="bg-card border-border text-foreground max-w-3xl max-h-[90vh] overflow-y-auto" dir="rtl">
+        <DialogContent className="bg-card border-border text-foreground sm:max-w-3xl max-h-[90vh] overflow-y-auto" dir="rtl">
           <DialogHeader>
             <DialogTitle>استيراد كتالوج المنتجات</DialogTitle>
           </DialogHeader>

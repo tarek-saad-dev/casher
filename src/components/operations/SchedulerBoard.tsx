@@ -400,7 +400,7 @@ export function SchedulerBoard({
             type="button"
             size="sm"
             onClick={() => scrollToCurrentTime('smooth')}
-            className="pointer-events-auto h-7 gap-1 rounded-full border border-success/30 bg-card/95 px-2.5 text-[11px] text-success shadow-lg backdrop-blur-sm hover:bg-success/10 md:h-10 md:gap-1.5 md:px-4 md:text-sm"
+            className="pointer-events-auto min-h-11 gap-1 md:min-h-0 rounded-full border border-success/30 bg-card/95 px-2.5 text-[11px] text-success shadow-lg backdrop-blur-sm hover:bg-success/10 md:h-10 md:gap-1.5 md:px-4 md:text-sm"
             aria-label="العودة للوقت الحالي"
             title="العودة للوقت الحالي"
           >

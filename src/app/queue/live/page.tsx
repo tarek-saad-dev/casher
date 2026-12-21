@@ -267,7 +267,7 @@ function TicketCard({
                   key={act.action}
                   onClick={() => setShowTransfer(true)}
                   disabled={loading}
-                  className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium border transition-all disabled:opacity-40"
+                  className="flex min-h-10 items-center gap-1 px-3 py-1 rounded-lg text-xs sm:min-h-0 sm:px-2 sm:text-[11px] font-medium border transition-all disabled:opacity-40"
                   style={{ color: act.color, borderColor: `color-mix(in srgb, ${act.color} 30%, transparent)`, background: `color-mix(in srgb, ${act.color} 10%, transparent)` }}
                 >
                   {act.icon}{act.label}
@@ -277,7 +277,7 @@ function TicketCard({
                   key={act.action}
                   onClick={() => onAction(ticket.QueueTicketID, act.action)}
                   disabled={loading}
-                  className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium border transition-all disabled:opacity-40"
+                  className="flex min-h-10 items-center gap-1 px-3 py-1 rounded-lg text-xs sm:min-h-0 sm:px-2 sm:text-[11px] font-medium border transition-all disabled:opacity-40"
                   style={{ color: act.color, borderColor: `color-mix(in srgb, ${act.color} 30%, transparent)`, background: `color-mix(in srgb, ${act.color} 10%, transparent)` }}
                 >
                   {act.icon}{act.label}
@@ -290,7 +290,7 @@ function TicketCard({
               onClick={handleVoice}
               disabled={loading}
               title={speaking ? 'إيقاف النداء' : 'نداء صوتي'}
-              className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium border transition-all disabled:opacity-40"
+              className="flex min-h-10 items-center gap-1 px-3 py-1 rounded-lg text-xs sm:min-h-0 sm:px-2 sm:text-[11px] font-medium border transition-all disabled:opacity-40"
               style={speaking
                 ? { color: 'var(--destructive)', borderColor: 'color-mix(in srgb, var(--destructive) 40%, transparent)', background: 'color-mix(in srgb, var(--destructive) 10%, transparent)' }
                 : { color: 'var(--brand)', borderColor: 'color-mix(in srgb, var(--brand) 35%, transparent)', background: 'color-mix(in srgb, var(--brand) 8%, transparent)' }
@@ -519,7 +519,7 @@ export default function QueueLivePage() {
         <div>
           <h1 className="text-lg font-black text-foreground tracking-tight">لوحة الانتظار المباشرة</h1>
           <p className="text-xs text-muted-foreground mt-0.5">
-            آخر تحديث: {lastRefresh.toLocaleTimeString('ar-EG')} — {today}
+            آخر تحديث: <bdi>{lastRefresh.toLocaleTimeString('ar-EG')}</bdi> — <bdi>{today}</bdi>
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -537,7 +537,7 @@ export default function QueueLivePage() {
           </div>
           <button
             onClick={fetchData}
-            className="p-2 rounded-xl border border-border text-muted-foreground hover:text-foreground hover:border-border transition-all"
+            className="grid size-11 place-items-center rounded-xl border border-border text-muted-foreground hover:text-foreground hover:border-border transition-all"
             title="تحديث"
           >
             <RefreshCw size={15} />
@@ -570,7 +570,7 @@ export default function QueueLivePage() {
           <button
             key={tab.key}
             onClick={() => setFilterStatus(tab.key)}
-            className="px-4 py-1.5 rounded-xl text-xs font-semibold border transition-all"
+            className="min-h-11 px-4 py-1.5 rounded-xl text-xs font-semibold border transition-all"
             style={filterStatus === tab.key
               ? { background: 'color-mix(in srgb, var(--primary) 15%, transparent)', color: 'var(--primary)', borderColor: 'color-mix(in srgb, var(--primary) 40%, transparent)' }
               : { background: 'transparent', color: 'var(--muted-foreground)', borderColor: 'var(--border)' }
@@ -594,7 +594,7 @@ export default function QueueLivePage() {
         </div>
       ) : (
         <div className="flex-1 overflow-auto scrollbar-luxury">
-          <div className="flex gap-4 p-6 h-full" style={{ minWidth: 'max-content', alignItems: 'flex-start' }}>
+          <div className="flex gap-4 p-3 sm:p-6 h-full" style={{ minWidth: 'max-content', alignItems: 'flex-start' }}>
             {/* Unassigned */}
             <UnassignedColumn
               tickets={grouped.get(null) || []}

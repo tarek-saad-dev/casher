@@ -95,7 +95,7 @@ export default function WhatsAppDiagnosticsPage() {
   }
 
   return (
-    <div className="p-6 max-w-3xl mx-auto space-y-8" dir="rtl">
+    <div className="p-3 sm:p-6 max-w-3xl mx-auto space-y-8" dir="rtl">
       <PageHeader
         title="تشخيص تكامل واتساب"
         description="أداة تطوير فقط — لا تظهر في الإنتاج"
@@ -111,7 +111,7 @@ export default function WhatsAppDiagnosticsPage() {
       </div>
 
       {/* Connection status */}
-      <section className="rounded-lg border bg-card p-6 space-y-4">
+      <section className="rounded-lg border bg-card p-3 sm:p-6 space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-base font-semibold">حالة الاتصال</h2>
           <Button
@@ -160,7 +160,7 @@ export default function WhatsAppDiagnosticsPage() {
       </section>
 
       {/* Manual test form */}
-      <section className="rounded-lg border bg-card p-6 space-y-4">
+      <section className="rounded-lg border bg-card p-3 sm:p-6 space-y-4">
         <h2 className="text-base font-semibold">اختبار يدوي</h2>
         <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded p-2">
           تحذير: هذا إرسال حقيقي عبر واتساب وليس اختباراً وهمياً.

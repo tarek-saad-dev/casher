@@ -177,7 +177,7 @@ export default function EmployeeAdditionalTargetModal({
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
-      <DialogContent className="bg-surface border-border text-foreground max-w-md" dir="rtl">
+      <DialogContent className="bg-surface border-border text-foreground sm:max-w-md" dir="rtl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-lg">
             <Gift className="w-5 h-5 text-primary" />

@@ -26,7 +26,7 @@ export default function StatCard({
 }: StatCardProps) {
   return (
     <div
-      className={`relative overflow-hidden rounded-xl border border-zinc-800/50 bg-gradient-to-br from-zinc-900/90 to-zinc-900/50 p-6 backdrop-blur-sm transition-all hover:border-zinc-700/50 hover:shadow-lg hover:shadow-yellow-500/5 ${className}`}
+      className={`relative overflow-hidden rounded-xl border border-zinc-800/50 bg-gradient-to-br from-zinc-900/90 to-zinc-900/50 p-4 sm:p-6 backdrop-blur-sm transition-all hover:border-zinc-700/50 hover:shadow-lg hover:shadow-yellow-500/5 ${className}`}
     >
       <div className="flex items-start justify-between">
         <div className="flex-1">

@@ -444,7 +444,7 @@ export default function PagesPermissionsPage() {
       {sensitiveConfirm && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center p-4" dir="rtl">
           <div className="absolute inset-0 bg-black/75 backdrop-blur-sm" onClick={() => setSensitiveConfirm(null)} />
-          <div className="relative w-full max-w-sm bg-card border border-destructive/30 rounded-2xl shadow-2xl p-6 space-y-4">
+          <div className="relative w-full max-w-sm bg-card border border-destructive/30 rounded-2xl shadow-2xl p-3 sm:p-6 space-y-4">
             <div className="flex items-start gap-3">
               <div className="p-2 rounded-xl bg-destructive-soft border border-destructive/25 flex-shrink-0">
                 <AlertTriangle className="w-5 h-5 text-destructive" />

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { format } from 'date-fns';
 import {
@@ -43,17 +43,26 @@ const STATUS_CONFIG: Record<BookingStatus, { label: string; color: string; bg: s
 
 const HOURS = Array.from({ length: 14 }, (_, i) => i + 7); // 7am – 8pm
 
-function formatTime(t: string) { return String(t).slice(0, 5); }
+function parseTimeParts(t: string): [number, number] {
+  // StartTime may arrive as "HH:MM[:SS]" or an ISO datetime on 1970-01-01;
+  // slicing the raw string rendered "-1970" artefacts on cards.
+  const m = String(t).match(/(\d{1,2}):(\d{2})/);
+  return m ? [Number(m[1]), Number(m[2])] : [7, 0];
+}
+function formatTime(t: string) {
+  const [h, m] = parseTimeParts(t);
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
 
 function timeToPercent(time: string): number {
-  const [h, m] = String(time).split(':').map(Number);
+  const [h, m] = parseTimeParts(time);
   return ((h - 7) * 60 + m) / (14 * 60) * 100;
 }
 
 function durationToPercent(start: string, end: string | null): number {
   if (!end) return (30 / (14 * 60)) * 100;
-  const [sh, sm] = String(start).split(':').map(Number);
-  const [eh, em] = String(end).split(':').map(Number);
+  const [sh, sm] = parseTimeParts(start);
+  const [eh, em] = parseTimeParts(end);
   const mins = (eh * 60 + em) - (sh * 60 + sm);
   return Math.max((30 / (14 * 60)) * 100, (mins / (14 * 60)) * 100);
 }
@@ -151,7 +160,7 @@ function BookingDrawer({ booking, onClose, onNavigate }: {
           <span className="text-xs px-2.5 py-1 rounded-full font-semibold" style={{ color: cfg.color, background: cfg.bg, border: `1px solid ${cfg.border}` }}>
             {cfg.label}
           </span>
-          <button onClick={onClose} className="p-1 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground text-xs">✕</button>
+          <button onClick={onClose} className="grid min-h-11 min-w-11 place-items-center md:min-h-0 md:min-w-0 p-1 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground text-xs">✕</button>
         </div>
 
         <h3 className="text-base font-black text-foreground mb-4">حجز #{booking.BookingID}</h3>
@@ -236,6 +245,15 @@ export default function BookingsCalendarPage() {
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
+  // Phones cannot show 13 barber columns: default to a single barber
+  // (the filter still lets the user switch back to all).
+  const mobileDefaultApplied = useRef(false);
+  useEffect(() => {
+    if (mobileDefaultApplied.current || barbers.length === 0) return;
+    mobileDefaultApplied.current = true;
+    if (window.innerWidth < 768) setFilterEmpId(String(barbers[0].EmpID));
+  }, [barbers]);
+
   const navigate = (dir: 1 | -1) => {
     const d = new Date(viewDate);
     d.setDate(d.getDate() + (viewMode === 'day' ? dir : dir * 7));
@@ -267,14 +285,14 @@ export default function BookingsCalendarPage() {
           <p className="text-xs text-muted-foreground mt-0.5">{dateLabel}</p>
         </div>
         <div className="flex items-center gap-2">
-          <button onClick={fetchData} className="p-2 rounded-xl border border-border text-muted-foreground hover:text-foreground transition-all">
+          <button onClick={fetchData} className="flex size-11 items-center justify-center rounded-xl border border-border text-muted-foreground hover:text-foreground transition-all">
             <RefreshCw size={15} />
           </button>
           {/* View toggle */}
           <div className="flex rounded-xl border border-border overflow-hidden">
             {(['day', 'week'] as const).map(m => (
               <button key={m} onClick={() => setViewMode(m)}
-                className="px-3 py-1.5 text-xs font-semibold transition-all"
+                className="min-h-11 px-3 py-1.5 text-xs font-semibold transition-all"
                 style={viewMode === m ? { background: 'color-mix(in srgb, var(--primary) 15%, transparent)', color: 'var(--primary)' } : { background: 'transparent', color: 'var(--muted-foreground)' }}>
                 {m === 'day' ? 'يوم' : 'أسبوع'}
               </button>
@@ -284,14 +302,14 @@ export default function BookingsCalendarPage() {
           <select
             value={filterEmpId}
             onChange={e => setFilterEmpId(e.target.value)}
-            className="bg-card border border-border rounded-xl px-3 py-1.5 text-xs text-foreground focus:outline-none focus:border-ring focus-visible:ring-2 focus-visible:ring-ring"
+            className="min-h-11 max-w-[9rem] bg-card border border-border rounded-xl px-3 py-1.5 text-xs text-foreground focus:outline-none focus:border-ring focus-visible:ring-2 focus-visible:ring-ring"
           >
             <option value="all">كل الحلاقين</option>
             {barbers.map(b => <option key={b.EmpID} value={b.EmpID}>{b.EmpName}</option>)}
           </select>
           <button
             onClick={() => router.push('/bookings/new')}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-all"
+            className="flex min-h-11 items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-all"
             style={{ background: 'var(--primary)', color: 'var(--primary-foreground)' }}
           >
             <Plus size={15} /> حجز جديد
@@ -301,13 +319,13 @@ export default function BookingsCalendarPage() {
 
       {/* Date navigation */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-6 py-2.5 border-b border-border shrink-0">
-        <button onClick={() => navigate(-1)} className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-all">
+        <button onClick={() => navigate(-1)} className="flex size-11 items-center justify-center rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-all">
           <ChevronRight size={16} />
         </button>
         <div className="flex items-center gap-3">
           <button
             onClick={() => setViewDate(format(new Date(), 'yyyy-MM-dd'))}
-            className="text-xs px-3 py-1 rounded-full border border-border text-muted-foreground hover:text-foreground hover:border-border transition-all"
+            className="min-h-11 text-xs px-3 py-1 rounded-full border border-border text-muted-foreground hover:text-foreground hover:border-border transition-all"
           >اليوم</button>
           <input
             type="date"
@@ -316,7 +334,7 @@ export default function BookingsCalendarPage() {
             className="bg-transparent border border-border rounded-lg px-3 py-1 text-xs text-foreground focus:outline-none focus:border-ring focus-visible:ring-2 focus-visible:ring-ring"
           />
         </div>
-        <button onClick={() => navigate(1)} className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-all">
+        <button onClick={() => navigate(1)} className="flex size-11 items-center justify-center rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-all">
           <ChevronLeft size={16} />
         </button>
       </div>
@@ -411,7 +429,7 @@ export default function BookingsCalendarPage() {
       )}
 
       {/* Status legend */}
-      <div className="px-6 py-2.5 border-t border-border flex flex-wrap gap-3 shrink-0">
+      <div className="px-3 sm:px-6 py-2.5 border-t border-border flex flex-wrap gap-x-3 gap-y-1.5 shrink-0">
         {Object.entries(STATUS_CONFIG).filter(([k]) => !['cancelled', 'no_show', 'rescheduled'].includes(k)).map(([k, v]) => (
           <span key={k} className="flex items-center gap-1.5 text-[11px]">
             <span className="w-2.5 h-2.5 rounded-full" style={{ background: v.color }} />

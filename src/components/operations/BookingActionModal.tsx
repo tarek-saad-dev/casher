@@ -39,7 +39,7 @@ export function BookingActionModal({ booking, onClose, onAction }: Props) {
             <span className="px-2 py-0.5 rounded-full text-xs font-bold"
               style={{ background: color + '22', color, border: `1px solid ${color}44` }}>{label}</span>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg text-zinc-500 hover:text-white hover:bg-zinc-800 transition-all">
+          <button onClick={onClose} className="grid min-h-11 min-w-11 place-items-center md:min-h-0 md:min-w-0 p-1.5 rounded-lg text-zinc-500 hover:text-white hover:bg-zinc-800 transition-all">
             <X size={15} />
           </button>
         </div>

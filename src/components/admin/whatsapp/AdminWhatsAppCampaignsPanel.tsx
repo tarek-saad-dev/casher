@@ -487,7 +487,7 @@ export default function AdminWhatsAppCampaignsPanel({ branchId, onToast }: Props
             </Button>
           </div>
           {messagePreview && (
-            <div className="mt-3 rounded-xl border border-border bg-[#0b141a] p-3 text-sm whitespace-pre-wrap text-[#d9fdd3]">{messagePreview}</div>
+            <div className="mt-3 rounded-xl border border-border force-dark bg-[#0b141a] p-3 text-sm whitespace-pre-wrap text-[#d9fdd3]">{messagePreview}</div>
           )}
         </div>
 
@@ -511,7 +511,7 @@ export default function AdminWhatsAppCampaignsPanel({ branchId, onToast }: Props
         </div>
 
         <Dialog open={confirmStartOpen} onOpenChange={setConfirmStartOpen}>
-          <DialogContent className="bg-zinc-900 border-zinc-700 text-white max-w-md">
+          <DialogContent className="bg-zinc-900 border-zinc-700 text-white sm:max-w-md">
             <DialogHeader>
               <DialogTitle>تأكيد بدء الحملة</DialogTitle>
               <DialogDescription className="text-zinc-400">
@@ -526,7 +526,7 @@ export default function AdminWhatsAppCampaignsPanel({ branchId, onToast }: Props
               )}
             </div>
             {messagePreview && (
-              <div className="rounded-xl border border-border bg-[#0b141a] p-3 text-sm whitespace-pre-wrap text-[#d9fdd3]">{messagePreview}</div>
+              <div className="rounded-xl border border-border force-dark bg-[#0b141a] p-3 text-sm whitespace-pre-wrap text-[#d9fdd3]">{messagePreview}</div>
             )}
             <div className="mt-4 flex justify-end gap-2">
               <Button variant="outline" onClick={() => setConfirmStartOpen(false)} disabled={startLoading}>إلغاء</Button>

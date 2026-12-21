@@ -33,7 +33,7 @@ export default function BarberGrid({ barbers, selected, onSelect }: BarberGridPr
               key={b.EmpID}
               onClick={() => onSelect(b)}
               className={`
-                flex flex-col items-center gap-1.5 p-3 rounded-lg border transition-all
+                flex min-w-0 flex-col items-center gap-1.5 p-2 sm:p-3 rounded-lg border transition-all
                 ${isSelected
                   ? 'border-primary bg-primary/10 ring-2 ring-primary/40 scale-[1.02]'
                   : `border-border hover:border-muted-foreground/30 hover:bg-accent ${colorClass}`
@@ -50,7 +50,7 @@ export default function BarberGrid({ barbers, selected, onSelect }: BarberGridPr
                   <span className="text-xs font-bold">{initials}</span>
                 )}
               </div>
-              <span className={`text-xs font-medium ${isSelected ? 'text-primary' : ''}`}>
+              <span className={`max-w-full break-words text-center text-xs font-medium leading-tight ${isSelected ? 'text-primary' : ''}`}>
                 {b.EmpName}
               </span>
             </button>

@@ -35,7 +35,7 @@ export default function MonthlyBusinessReportPage() {
 
   // Set page title
   useEffect(() => {
-    document.title = 'تقرير الأرباح الشهرية | نظام Hawai POS';
+    document.title = 'تقرير الأرباح الشهرية | نظام نقاط البيع';
   }, []);
 
   const fetchReport = async () => {
@@ -82,7 +82,7 @@ export default function MonthlyBusinessReportPage() {
         month,
         year,
         report,
-        generatedBy: 'Hawai POS System',
+        generatedBy: 'نظام نقاط البيع',
       });
       
       const fileName = `Monthly-Report-${year}-${String(month).padStart(2, '0')}.pdf`;

@@ -23,26 +23,26 @@ export default async function PlatformLayout({ children }: { children: React.Rea
           <p className="text-xs text-muted-foreground">DRVOERP — إدارة المنشآت والاشتراكات والتطبيقات</p>
         </div>
         <nav className="flex flex-wrap gap-2 text-sm">
-          <Link href="/platform" className="rounded-lg border border-border px-3 py-1.5 hover:bg-muted">
+          <Link href="/platform" className="rounded-lg border border-border px-3 py-1.5 max-md:inline-flex max-md:min-h-11 max-md:items-center hover:bg-muted">
             المنشآت
           </Link>
-          <Link href="/platform/billing-requests" className="rounded-lg border border-border px-3 py-1.5 hover:bg-muted">
+          <Link href="/platform/billing-requests" className="rounded-lg border border-border px-3 py-1.5 max-md:inline-flex max-md:min-h-11 max-md:items-center hover:bg-muted">
             طلبات الاشتراك
           </Link>
-          <Link href="/platform/modular-quote-inquiries" className="rounded-lg border border-border px-3 py-1.5 hover:bg-muted">
+          <Link href="/platform/modular-quote-inquiries" className="rounded-lg border border-border px-3 py-1.5 max-md:inline-flex max-md:min-h-11 max-md:items-center hover:bg-muted">
             مراجعة طلبات التطبيقات
           </Link>
-          <Link href="/platform/tariff-research" className="rounded-lg border border-border px-3 py-1.5 hover:bg-muted">
+          <Link href="/platform/tariff-research" className="rounded-lg border border-border px-3 py-1.5 max-md:inline-flex max-md:min-h-11 max-md:items-center hover:bg-muted">
             بحث أسعار التطبيقات
           </Link>
-          <Link href="/platform/authentication" className="rounded-lg border border-border px-3 py-1.5 hover:bg-muted">التحقق والأمان</Link>
-          <Link href="/platform/onboarding-analytics" className="rounded-lg border border-border px-3 py-1.5 hover:bg-muted">تحليلات التسجيل</Link>
-          <Link href="/platform/pricing" className="rounded-lg border border-border px-3 py-1.5 hover:bg-muted">
+          <Link href="/platform/authentication" className="rounded-lg border border-border px-3 py-1.5 max-md:inline-flex max-md:min-h-11 max-md:items-center hover:bg-muted">التحقق والأمان</Link>
+          <Link href="/platform/onboarding-analytics" className="rounded-lg border border-border px-3 py-1.5 max-md:inline-flex max-md:min-h-11 max-md:items-center hover:bg-muted">تحليلات التسجيل</Link>
+          <Link href="/platform/pricing" className="rounded-lg border border-border px-3 py-1.5 max-md:inline-flex max-md:min-h-11 max-md:items-center hover:bg-muted">
             الأسعار والباقات
           </Link>
           <Link
             href="/platform/tenants/new"
-            className="rounded-lg bg-primary px-3 py-1.5 text-primary-foreground hover:opacity-90"
+            className="rounded-lg bg-primary px-3 py-1.5 max-md:inline-flex max-md:min-h-11 max-md:items-center text-primary-foreground hover:opacity-90"
           >
             منشأة جديدة
           </Link>

@@ -79,7 +79,7 @@ export default function QuickActionsBar({ onAction, className }: QuickActionsBar
       )}
       dir="rtl"
     >
-      <div className="scrollbar-none flex items-stretch gap-2 overflow-x-auto pb-0.5">
+      <div className="scroll-fade-x scrollbar-none flex items-stretch gap-2 overflow-x-auto pb-0.5">
         {QUICK_ACTIONS.map((action) => {
           const Icon = action.icon;
           return (

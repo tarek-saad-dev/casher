@@ -475,7 +475,7 @@ export default function AllRevenuePage() {
   };
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
+    <div className="p-3 sm:p-6 max-w-7xl mx-auto space-y-6">
       {/* Header */}
       <PageHeader title="كل الإيرادات" description="مراجعة جميع الإيرادات حسب الفئة مع فلاتر متقدمة" />
 

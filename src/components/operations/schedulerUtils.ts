@@ -231,12 +231,12 @@ export function formatOperationalHour(hour: number): string {
   if (hour >= 24) {
     // Next day hours (12 AM - 4 AM)
     const displayHour = hour - 24;
-    return `${displayHour === 0 ? 12 : displayHour} AM`;
+    return `${displayHour === 0 ? 12 : displayHour} ص`;
   }
 
-  if (hour === 12) return "12 PM";
-  if (hour > 12) return `${hour - 12} PM`;
-  return `${hour} AM`;
+  if (hour === 12) return "12 م";
+  if (hour > 12) return `${hour - 12} م`;
+  return `${hour} ص`;
 }
 
 /**

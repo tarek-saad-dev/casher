@@ -97,7 +97,7 @@ export function LayerControlModal({
       }}
     >
       <DialogContent
-        className="max-w-2xl max-h-[90vh] overflow-y-auto border-zinc-800 bg-zinc-950 text-zinc-100"
+        className="sm:max-w-2xl max-h-[90dvh] overflow-y-auto border-zinc-800 bg-zinc-950 text-zinc-100"
         dir="rtl"
       >
         <DialogHeader>

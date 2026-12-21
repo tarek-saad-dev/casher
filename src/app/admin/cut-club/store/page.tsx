@@ -382,7 +382,7 @@ export default function StorePage() {
   const formatNumber = (num: number) => new Intl.NumberFormat('ar-EG').format(num);
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a] text-white">
+    <div className="min-h-full force-dark bg-[#0a0a0a] text-white">
       <PageHeader
         icon={Store}
         title="متجر CUT CLUB"
@@ -599,7 +599,7 @@ export default function StorePage() {
       </div>
 
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>
-        <DialogContent className="bg-zinc-900 border-zinc-800 text-white max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="bg-zinc-900 border-zinc-800 text-white sm:max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-xl font-bold">
               {editingItem ? 'تعديل منتج' : 'منتج جديد'}
@@ -711,7 +711,7 @@ export default function StorePage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-4">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
               <div className="space-y-2">
                 <Label>الحد الأدنى للمستوى</Label>
                 <Select value={formData.minTierCode || 'BRONZE'} onValueChange={(v) => setFormData({ ...formData, minTierCode: v })}>
@@ -835,7 +835,7 @@ export default function StorePage() {
       </Dialog>
 
       <Dialog open={catModalOpen} onOpenChange={setCatModalOpen}>
-        <DialogContent className="bg-zinc-900 border-zinc-800 text-white max-w-lg max-h-[90vh] overflow-y-auto">
+        <DialogContent className="bg-zinc-900 border-zinc-800 text-white sm:max-w-lg max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-xl font-bold">
               {editingCategory ? 'تعديل التصنيف' : 'تصنيف جديد'}

@@ -239,9 +239,9 @@ export default function BudgetDetailPage() {
   }
 
   return (
-    <div className="flex h-full overflow-hidden" dir="rtl">
+    <div className="flex h-full flex-col overflow-y-auto lg:flex-row lg:overflow-hidden" dir="rtl">
       {/* ═══════ LEFT: Summary + Header + Line Form ═══════ */}
-      <aside className="w-[400px] border-l border-border flex flex-col shrink-0 overflow-y-auto">
+      <aside className="w-full lg:w-[400px] border-b lg:border-b-0 lg:border-l border-border flex flex-col shrink-0 lg:overflow-y-auto">
         {/* Month Title */}
         <div className="p-4 border-b border-border bg-muted/20">
           <div className="flex items-center justify-between">
@@ -313,19 +313,19 @@ export default function BudgetDetailPage() {
             <div className="space-y-2">
               <div>
                 <label className="text-[10px] text-muted-foreground">هدف صافي الربح (ج.م)</label>
-                <Input type="number" value={hProfit} onChange={e => setHProfit(e.target.value)} className="h-8 text-xs" dir="ltr" placeholder="مثال: 20000" />
+                <Input type="number" value={hProfit} onChange={e => setHProfit(e.target.value)} className="h-11 lg:h-8 text-xs" dir="ltr" placeholder="مثال: 20000" />
                 <p className="text-[9px] text-muted-foreground mt-0.5">سيتم حساب الإيراد المطلوب تلقائيًا</p>
               </div>
               <div>
                 <label className="text-[10px] text-muted-foreground">الحالة</label>
                 <select value={hStatus} onChange={e => setHStatus(e.target.value as BudgetStatus)}
-                  className="w-full h-8 rounded-md border border-border bg-background text-xs px-2">
+                  className="w-full h-11 lg:h-8 rounded-md border border-border bg-background text-xs px-2">
                   {STATUS_OPTIONS.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
                 </select>
               </div>
               <div>
                 <label className="text-[10px] text-muted-foreground">ملاحظات</label>
-                <Input value={hNotes} onChange={e => setHNotes(e.target.value)} className="h-8 text-xs" />
+                <Input value={hNotes} onChange={e => setHNotes(e.target.value)} className="h-11 lg:h-8 text-xs" />
               </div>
               <div className="flex gap-2">
                 <Button size="sm" className="h-7 text-xs" onClick={saveHeader} disabled={savingHeader}>
@@ -358,7 +358,7 @@ export default function BudgetDetailPage() {
                 <Input
                   value={lineForm.lineName}
                   onChange={e => setLineForm(f => ({ ...f, lineName: e.target.value }))}
-                  className="h-8 text-xs" placeholder="مثال: إيجار، كهرباء..."
+                  className="h-11 lg:h-8 text-xs" placeholder="مثال: إيجار، كهرباء..."
                 />
               </div>
 
@@ -368,7 +368,7 @@ export default function BudgetDetailPage() {
                   <select
                     value={lineForm.lineType}
                     onChange={e => setLineForm(f => ({ ...f, lineType: e.target.value as BudgetLineType }))}
-                    className="w-full h-8 rounded-md border border-border bg-background text-xs px-2"
+                    className="w-full h-11 lg:h-8 rounded-md border border-border bg-background text-xs px-2"
                   >
                     {Object.entries(LINE_TYPE_LABELS).map(([k, v]) => (
                       <option key={k} value={k}>{v}</option>
@@ -381,7 +381,7 @@ export default function BudgetDetailPage() {
                     type="number" min="0"
                     value={lineForm.plannedAmount || ''}
                     onChange={e => setLineForm(f => ({ ...f, plannedAmount: parseFloat(e.target.value) || 0 }))}
-                    className="h-8 text-xs" dir="ltr"
+                    className="h-11 lg:h-8 text-xs" dir="ltr"
                   />
                 </div>
               </div>
@@ -392,7 +392,7 @@ export default function BudgetDetailPage() {
                   <select
                     value={lineForm.expINID || ''}
                     onChange={e => setLineForm(f => ({ ...f, expINID: parseInt(e.target.value) || null }))}
-                    className="w-full h-8 rounded-md border border-border bg-background text-xs px-2"
+                    className="w-full h-11 lg:h-8 rounded-md border border-border bg-background text-xs px-2"
                   >
                     <option value="">— بدون ربط —</option>
                     {categories.map(c => (
@@ -405,7 +405,7 @@ export default function BudgetDetailPage() {
                   <select
                     value={lineForm.empID || ''}
                     onChange={e => setLineForm(f => ({ ...f, empID: parseInt(e.target.value) || null }))}
-                    className="w-full h-8 rounded-md border border-border bg-background text-xs px-2"
+                    className="w-full h-11 lg:h-8 rounded-md border border-border bg-background text-xs px-2"
                   >
                     <option value="">— بدون ربط —</option>
                     {employees.map(e => (
@@ -422,7 +422,7 @@ export default function BudgetDetailPage() {
                     type="number" min="0" max="100"
                     value={lineForm.warningThresholdPct ?? ''}
                     onChange={e => setLineForm(f => ({ ...f, warningThresholdPct: parseFloat(e.target.value) || null }))}
-                    className="h-8 text-xs" dir="ltr"
+                    className="h-11 lg:h-8 text-xs" dir="ltr"
                   />
                 </div>
                 <div>
@@ -431,7 +431,7 @@ export default function BudgetDetailPage() {
                     type="number" min="0"
                     value={lineForm.hardCapAmount ?? ''}
                     onChange={e => setLineForm(f => ({ ...f, hardCapAmount: parseFloat(e.target.value) || null }))}
-                    className="h-8 text-xs" dir="ltr"
+                    className="h-11 lg:h-8 text-xs" dir="ltr"
                   />
                 </div>
               </div>
@@ -441,7 +441,7 @@ export default function BudgetDetailPage() {
                 <Input
                   value={lineForm.notes}
                   onChange={e => setLineForm(f => ({ ...f, notes: e.target.value }))}
-                  className="h-8 text-xs" placeholder="اختياري"
+                  className="h-11 lg:h-8 text-xs" placeholder="اختياري"
                 />
               </div>
 
@@ -485,7 +485,7 @@ export default function BudgetDetailPage() {
       </aside>
 
       {/* ═══════ RIGHT: Actual vs Budget Lines View ═══════ */}
-      <div className="flex-1 flex flex-col overflow-hidden">
+      <div className="flex min-h-[70dvh] flex-1 flex-col overflow-hidden lg:min-h-0">
         {/* Header */}
         <div className="px-4 py-3 border-b border-border flex items-center justify-between bg-muted/10">
           <div className="flex items-center gap-2">
@@ -564,13 +564,13 @@ export default function BudgetDetailPage() {
                     <div className="flex items-center gap-1 shrink-0">
                       <button
                         onClick={() => openEditLine(line)}
-                        className="p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground transition-colors"
+                        className="flex size-10 items-center justify-center rounded hover:bg-accent lg:size-auto lg:p-1 text-muted-foreground hover:text-foreground transition-colors"
                       >
                         <Pencil className="w-3.5 h-3.5" />
                       </button>
                       <button
                         onClick={() => deleteLine(line.ID)}
-                        className="p-1 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors"
+                        className="flex size-10 items-center justify-center rounded hover:bg-destructive/10 lg:size-auto lg:p-1 text-muted-foreground hover:text-destructive transition-colors"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -578,7 +578,7 @@ export default function BudgetDetailPage() {
                   </div>
 
                   {/* Numbers row */}
-                  <div className="grid grid-cols-4 gap-3 mb-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-2">
                     <div>
                       <p className="text-[10px] text-muted-foreground">مخطط</p>
                       <p className="text-sm font-bold">{planned.toLocaleString('ar-EG')}</p>

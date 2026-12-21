@@ -279,7 +279,7 @@ export default function NewQueuePage() {
 
       {/* Form body */}
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="max-w-lg mx-auto p-6">
+        <div className="max-w-lg mx-auto p-3 sm:p-6">
 
           {/* Step indicator */}
           {step < 4 && (

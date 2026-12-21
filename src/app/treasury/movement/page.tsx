@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input';
 
 export default function TreasuryMovementsPage() {
   return (
-    <div className="p-6 max-w-7xl mx-auto">
+    <div className="p-3 sm:p-6 max-w-7xl mx-auto">
       <PageHeader
         title="حركة الخزنة"
         description="عرض كل حركات الخزنة (داخل وخارج)"

@@ -114,7 +114,7 @@ export default function SmartAttendanceFixDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="bg-zinc-900 border-zinc-700 text-white max-w-md" dir="rtl">
+      <DialogContent className="bg-zinc-900 border-zinc-700 text-white sm:max-w-md" dir="rtl">
         <DialogHeader>
           <DialogTitle>تعديل حضور — {empName}</DialogTitle>
           <DialogDescription className="text-zinc-400 text-sm">

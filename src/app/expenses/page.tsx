@@ -680,7 +680,7 @@ export default function ExpensesPage() {
                       <div className="flex items-center gap-1.5 shrink-0 mr-2">
                         <button
                           onClick={() => setEditingExpense(exp)}
-                          className="p-1.5 hover:bg-accent rounded-lg transition-colors"
+                          className="inline-flex min-h-11 min-w-11 items-center justify-center md:min-h-0 md:min-w-0 p-1.5 hover:bg-accent rounded-lg transition-colors"
                           title="تعديل"
                         >
                           <Edit2 className="w-3.5 h-3.5 text-muted-foreground hover:text-foreground" />
@@ -837,7 +837,7 @@ export default function ExpensesPage() {
             {/* Payment Method */}
             <div>
               <h3 className="text-sm font-semibold text-muted-foreground mb-2">طريقة الدفع</h3>
-              <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-thin scrollbar-thumb-border scrollbar-track-transparent">
+              <div className="flex flex-wrap gap-2 pb-1 sm:flex-nowrap sm:overflow-x-auto scrollbar-thin scrollbar-thumb-border scrollbar-track-transparent">
                 {paymentMethods.map((m) => {
                   const isSelected = paymentMethodId === m.ID;
                   const icon = PAYMENT_ICONS[m.Name] || <Wallet className="w-4 h-4" />;

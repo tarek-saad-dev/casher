@@ -234,7 +234,7 @@ export default function EmployeeInterBranchSettlementModal({
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
-      <DialogContent className="bg-surface border-border text-foreground max-w-lg max-h-[90vh] overflow-y-auto" dir="rtl">
+      <DialogContent className="bg-surface border-border text-foreground sm:max-w-lg max-h-[90vh] overflow-y-auto" dir="rtl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-lg">
             <ArrowLeftRight className="w-5 h-5 text-primary" />

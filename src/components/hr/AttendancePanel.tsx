@@ -961,8 +961,8 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
         </div>
       )}
 
-      <div className="bg-card border border-border rounded-xl overflow-hidden">
-        <table className="w-full table-fixed border-collapse text-sm">
+      <div className="bg-card border border-border rounded-xl overflow-x-auto overscroll-x-contain">
+        <table className="w-full min-w-[640px] table-fixed border-collapse text-sm">
           <colgroup>
             <col className="w-[22%]" />
             <col className="w-[12%]" />
@@ -1234,7 +1234,7 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
       )}
 
       <Dialog open={freelanceOpen} onOpenChange={setFreelanceOpen}>
-        <DialogContent className="bg-card border-border text-foreground max-w-md" dir="rtl">
+        <DialogContent className="bg-card border-border text-foreground sm:max-w-md" dir="rtl">
           <DialogHeader>
             <DialogTitle>إضافة فري لانس للحضور</DialogTitle>
           </DialogHeader>
@@ -1339,7 +1339,7 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
       </Dialog>
 
       <Dialog open={dayOffWorkOpen} onOpenChange={setDayOffWorkOpen}>
-        <DialogContent className="bg-card border-border text-foreground max-w-md" dir="rtl">
+        <DialogContent className="bg-card border-border text-foreground sm:max-w-md" dir="rtl">
           <DialogHeader>
             <DialogTitle>إضافة موظف أجازته اليوم</DialogTitle>
           </DialogHeader>

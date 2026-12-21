@@ -199,7 +199,7 @@ export default function PastDateTransferModal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
       dir="rtl"
     >
-      <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-border bg-surface shadow-2xl">
+      <div className="w-full max-w-lg flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-2xl">
         <div className="flex items-center justify-between border-b border-border px-5 py-4">
           <div className="flex min-w-0 items-center gap-3">
             <div className="rounded-xl bg-amber-500/15 p-2.5">
@@ -221,7 +221,7 @@ export default function PastDateTransferModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 p-5">
+        <form onSubmit={handleSubmit} className="space-y-4 p-5 min-h-0 flex-1 overflow-y-auto overscroll-contain">
           {/* Amount */}
           <div>
             <label className="mb-2 block text-sm font-medium text-foreground/80">

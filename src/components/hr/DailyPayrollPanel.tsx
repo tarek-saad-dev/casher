@@ -2947,7 +2947,7 @@ export default function DailyPayrollPanel() {
 
       {/* ── Confirm Post Dialog ─────────────────────────────────────────────── */}
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <DialogContent className="bg-card border-border text-foreground max-w-md" dir="rtl">
+        <DialogContent className="bg-card border-border text-foreground sm:max-w-md" dir="rtl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-foreground">
               <Send className="w-5 h-5 text-success" />
@@ -3014,7 +3014,7 @@ export default function DailyPayrollPanel() {
       </Dialog>
 
       <Dialog open={closeConfirmOpen} onOpenChange={setCloseConfirmOpen}>
-        <DialogContent className="bg-card border-border text-foreground max-w-md" dir="rtl">
+        <DialogContent className="bg-card border-border text-foreground sm:max-w-md" dir="rtl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-foreground">
               <Lock className="w-5 h-5 text-success" />
@@ -3048,7 +3048,7 @@ export default function DailyPayrollPanel() {
           if (!bulkRangeClosing) setBulkRangeConfirmOpen(open);
         }}
       >
-        <DialogContent className="bg-card border-border text-foreground max-w-md" dir="rtl">
+        <DialogContent className="bg-card border-border text-foreground sm:max-w-md" dir="rtl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-foreground">
               <CalendarDays className="w-5 h-5 text-warning" />
@@ -3096,7 +3096,7 @@ export default function DailyPayrollPanel() {
       </Dialog>
 
       <Dialog open={reopenConfirmOpen} onOpenChange={setReopenConfirmOpen}>
-        <DialogContent className="bg-card border-border text-foreground max-w-md" dir="rtl">
+        <DialogContent className="bg-card border-border text-foreground sm:max-w-md" dir="rtl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-foreground">
               <Unlock className="w-5 h-5 text-warning" />

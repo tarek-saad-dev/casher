@@ -262,7 +262,7 @@ export default function HostedBookingFlow({ data }: { data: HostedBookingPageDat
                   key={d}
                   type="button"
                   onClick={() => setDate(d)}
-                  className="shrink-0 rounded-lg border px-3 py-2 text-sm"
+                  className="shrink-0 rounded-lg border px-3 min-h-11 py-2.5 text-sm"
                   style={d === date ? { borderColor: accent, color: accent } : undefined}
                 >
                   {formatDateAr(d)}
@@ -279,7 +279,7 @@ export default function HostedBookingFlow({ data }: { data: HostedBookingPageDat
                     key={`${s.dayOffset}-${s.time}`}
                     type="button"
                     onClick={() => setSlot(s)}
-                    className="rounded-md border bg-white py-2 text-sm"
+                    className="rounded-md border bg-white min-h-11 py-2.5 text-sm"
                     style={on ? { backgroundColor: accent, color: '#fff', borderColor: accent } : undefined}
                   >
                     {s.time}

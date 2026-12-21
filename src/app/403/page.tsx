@@ -5,7 +5,7 @@ import { ShieldOff } from 'lucide-react';
 
 export default function ForbiddenPage() {
   return (
-    <div className="min-h-screen bg-zinc-950 flex items-center justify-center p-6">
+    <div className="min-h-full bg-zinc-950 flex items-center justify-center p-3 sm:p-6">
       <div className="text-center space-y-6 max-w-md">
         <div className="mx-auto w-20 h-20 rounded-full bg-rose-500/10 border border-rose-500/20 flex items-center justify-center">
           <ShieldOff className="w-10 h-10 text-rose-400" />

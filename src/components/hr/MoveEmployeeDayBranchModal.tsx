@@ -180,7 +180,7 @@ export default function MoveEmployeeDayBranchModal({
         if (!v) onClose();
       }}
     >
-      <DialogContent className="bg-zinc-900 border-zinc-700 text-white max-w-md" dir="rtl">
+      <DialogContent className="bg-zinc-900 border-zinc-700 text-white sm:max-w-md" dir="rtl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-white">
             <ArrowLeftRight className="w-5 h-5 text-violet-400" />

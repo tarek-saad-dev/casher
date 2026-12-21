@@ -96,7 +96,7 @@ const money = (n: number | null | undefined) =>
 function formatDate(iso: string | null | undefined): string {
   if (!iso) return '—';
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short' });
+  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString('ar-EG', { year: 'numeric', month: '2-digit', day: '2-digit' });
 }
 
 async function readJson(res: Response) {
@@ -418,7 +418,7 @@ function StockPanel({
                   </TableCell>
                   <TableCell className={`text-sm font-bold ${i.inventory.qtyOnHand <= 0 ? 'text-destructive' : 'text-foreground'}`}>
                     {i.inventory.qtyOnHand}
-                    {i.stockUnit && <span className="text-[10px] font-normal text-muted-foreground mr-1">{i.stockUnit}</span>}
+                    {i.stockUnit && <span className="text-[10px] font-normal text-muted-foreground mr-1">{{ piece: 'قطعة', pcs: 'قطعة', pc: 'قطعة', unit: 'وحدة', box: 'علبة', kg: 'كجم', liter: 'لتر', litre: 'لتر' }[i.stockUnit.toLowerCase()] ?? i.stockUnit}</span>}
                   </TableCell>
                   <TableCell className="text-sm text-muted-foreground">{i.inventory.reorderLevel ?? '—'}</TableCell>
                   <TableCell className="text-sm text-muted-foreground">
@@ -429,7 +429,7 @@ function StockPanel({
                       {STATUS_LABEL[i.stockStatus]}
                     </Badge>
                   </TableCell>
-                  <TableCell className="text-xs text-muted-foreground">{formatDate(i.inventory.lastMovementAt)}</TableCell>
+                  <TableCell className="whitespace-nowrap text-xs text-muted-foreground"><bdi>{formatDate(i.inventory.lastMovementAt)}</bdi></TableCell>
                   <TableCell>
                     <div className="flex items-center gap-1">
                       <Button variant="ghost" size="sm" className="h-7 px-2 text-xs gap-1 text-muted-foreground hover:text-warning"
@@ -450,7 +450,7 @@ function StockPanel({
       )}
 
       <Dialog open={dialog != null} onOpenChange={(o) => { if (!o) setDialog(null); }}>
-        <DialogContent className="bg-card border-border text-foreground max-w-sm" dir="rtl">
+        <DialogContent className="bg-card border-border text-foreground sm:max-w-sm" dir="rtl">
           <DialogHeader>
             <DialogTitle>{dialog?.mode === 'adjust' ? 'تسوية يدوية للرصيد' : 'جرد فعلي'}</DialogTitle>
           </DialogHeader>
@@ -743,7 +743,7 @@ function TransfersPanel({
                     <TableCell className="text-sm">{t.fromBranchName ?? t.fromBranchId}</TableCell>
                     <TableCell className="text-sm">{t.toBranchName ?? t.toBranchId}</TableCell>
                     <TableCell><Badge variant="outline" className={`text-[10px] ${st.cls}`}>{st.label}</Badge></TableCell>
-                    <TableCell className="text-xs text-muted-foreground">{formatDate(t.receivedAt ?? t.postedAt ?? t.createdAt)}</TableCell>
+                    <TableCell className="whitespace-nowrap text-xs text-muted-foreground"><bdi>{formatDate(t.receivedAt ?? t.postedAt ?? t.createdAt)}</bdi></TableCell>
                     <TableCell className="text-xs text-muted-foreground max-w-48 truncate">{t.notes ?? '—'}</TableCell>
                     <TableCell>
                       <div className="flex items-center gap-1">
@@ -771,7 +771,7 @@ function TransfersPanel({
       )}
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="bg-card border-border text-foreground max-w-xl max-h-[90vh] overflow-y-auto" dir="rtl">
+        <DialogContent className="bg-card border-border text-foreground sm:max-w-xl max-h-[90vh] overflow-y-auto" dir="rtl">
           <DialogHeader><DialogTitle>تحويل مخزون جديد</DialogTitle></DialogHeader>
           <div className="space-y-4 pt-2">
             <div>
@@ -925,7 +925,7 @@ function PurchasesPanel({
               {purchases.map((p) => (
                 <TableRow key={p.invID} className="border-border">
                   <TableCell className="text-sm">#{p.invID}</TableCell>
-                  <TableCell className="text-xs text-muted-foreground">{formatDate(p.invDate)}</TableCell>
+                  <TableCell className="whitespace-nowrap text-xs text-muted-foreground"><bdi>{formatDate(p.invDate)}</bdi></TableCell>
                   <TableCell className="text-sm font-semibold text-warning">{money(p.GrandTotal)}</TableCell>
                   <TableCell>
                     <Badge variant="outline" className={`text-[10px] ${
@@ -944,7 +944,7 @@ function PurchasesPanel({
       )}
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="bg-card border-border text-foreground max-w-2xl max-h-[90vh] overflow-y-auto" dir="rtl">
+        <DialogContent className="bg-card border-border text-foreground sm:max-w-2xl max-h-[90vh] overflow-y-auto" dir="rtl">
           <DialogHeader><DialogTitle>فاتورة مشتريات جديدة</DialogTitle></DialogHeader>
           <div className="space-y-4 pt-2">
             <div>

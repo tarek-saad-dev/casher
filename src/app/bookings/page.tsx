@@ -267,7 +267,7 @@ function BookingCard({
             type="button"
             title="تعديل الحجز سيتم تفعيله قريبًا"
             disabled
-            className="p-1.5 rounded-lg text-muted-foreground cursor-not-allowed opacity-40"
+            className="grid min-h-11 min-w-11 place-items-center rounded-lg text-muted-foreground cursor-not-allowed opacity-40"
           >
             <Pencil size={14} />
           </button>
@@ -279,7 +279,7 @@ function BookingCard({
               onClick={() => onRestoreClick(booking)}
               disabled={restoreLoading}
               title="إرجاع الحجز إلى الحجوزات المؤكدة"
-              className="p-1.5 rounded-lg text-warning hover:text-warning hover:bg-warning-soft border border-warning/30 transition-colors disabled:opacity-40"
+              className="grid min-h-11 min-w-11 place-items-center rounded-lg text-warning hover:text-warning hover:bg-warning-soft border border-warning/30 transition-colors disabled:opacity-40"
             >
               {restoreLoading ? <Loader2 size={14} className="animate-spin" /> : <RotateCcw size={14} />}
             </button>
@@ -292,7 +292,7 @@ function BookingCard({
               onClick={() => onCancelClick(booking)}
               disabled={cancelLoading}
               title="إلغاء الحجز"
-              className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive-soft transition-colors disabled:opacity-40"
+              className="grid min-h-11 min-w-11 place-items-center rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive-soft transition-colors disabled:opacity-40"
             >
               {cancelLoading ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
             </button>

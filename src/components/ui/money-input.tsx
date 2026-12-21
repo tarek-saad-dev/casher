@@ -57,7 +57,7 @@ const MoneyInput = React.forwardRef<HTMLInputElement, MoneyInputProps>(
     return (
       <div
         className={cn(
-          "flex h-9 w-full items-center rounded-md border border-input bg-background text-sm focus-within:ring-2 focus-within:ring-ring",
+          "flex h-11 lg:h-9 w-full min-w-0 items-center rounded-md border border-input bg-background text-base lg:text-sm focus-within:ring-2 focus-within:ring-ring",
           invalid && "border-destructive focus-within:ring-destructive/40",
           props.disabled && "cursor-not-allowed opacity-50",
           className,

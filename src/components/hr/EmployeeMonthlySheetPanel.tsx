@@ -868,7 +868,7 @@ export default function EmployeeMonthlySheetPanel() {
       )}
 
       <Dialog open={Boolean(completePreview)} onOpenChange={(o) => !o && setCompletePreview(null)}>
-        <DialogContent className="bg-card border-border text-foreground max-w-md" dir="rtl">
+        <DialogContent className="bg-card border-border text-foreground sm:max-w-md" dir="rtl">
           <DialogHeader>
             <DialogTitle>تأكيد إكمال الحضور</DialogTitle>
             <DialogDescription className="text-muted-foreground text-sm">

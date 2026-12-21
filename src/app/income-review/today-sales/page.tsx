@@ -43,7 +43,7 @@ export default function TodaySalesPage() {
   const bestBarber = 'خالد'; // Calculate from actual data
 
   return (
-    <div className="p-6 max-w-7xl mx-auto">
+    <div className="p-3 sm:p-6 max-w-7xl mx-auto">
       <PageHeader
         title="مبيعات اليوم"
         description="مراجعة وتحليل مبيعات اليوم بشكل مفصل"

@@ -417,7 +417,7 @@ export default function AdminWhatsAppTemplatesPanel({ branchId, onToast }: Props
             )}
 
             {(previewLoading || previewText) && (
-              <div className="mt-4 rounded-2xl border border-border bg-[#0b141a] p-4">
+              <div className="mt-4 rounded-2xl border border-border force-dark bg-[#0b141a] p-4">
                 <p className="mb-3 text-xs text-zinc-400">معاينة الرسالة</p>
                 {previewLoading ? (
                   <div className="h-24 animate-pulse rounded-2xl bg-white/10" />
@@ -439,7 +439,7 @@ export default function AdminWhatsAppTemplatesPanel({ branchId, onToast }: Props
           setRestoreOpen(open);
         }}
       >
-        <DialogContent className="bg-zinc-900 border-zinc-700 text-white max-w-md">
+        <DialogContent className="bg-zinc-900 border-zinc-700 text-white sm:max-w-md">
           <DialogHeader>
             <DialogTitle>استخدام الرسالة العامة</DialogTitle>
             <DialogDescription className="text-zinc-400">

@@ -723,7 +723,7 @@ export default function ServicesManagementPage() {
     <div className="min-w-0 p-3 sm:p-6 max-w-7xl mx-auto space-y-6" dir="rtl">
       {/* Barber Duration Modal */}
       <Dialog open={barberDurModal} onOpenChange={setBarberDurModal}>
-        <DialogContent className="bg-card border-border text-foreground max-w-2xl">
+        <DialogContent className="bg-card border-border text-foreground sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle className="text-xl flex items-center gap-2">
               <Users className="w-5 h-5 text-warning" />
@@ -974,14 +974,14 @@ export default function ServicesManagementPage() {
                         placeholder="افتراضي"
                         value={durationEdits[service.ProID] ?? (service.DurationMinutes !== null && service.DurationMinutes !== undefined ? String(service.DurationMinutes) : '')}
                         onChange={e => setDurationEdits(prev => ({ ...prev, [service.ProID]: e.target.value }))}
-                        className="w-20 h-7 text-xs bg-muted border-border text-foreground text-center"
+                        className="h-11 w-24 text-base sm:h-7 sm:w-20 sm:text-xs bg-muted border-border text-foreground text-center"
                       />
                       <span className="text-xs text-muted-foreground">د</span>
                       {durationEdits[service.ProID] !== undefined && durationEdits[service.ProID] !== String(service.DurationMinutes ?? '') && (
                         <button
                           onClick={() => saveDurationMinutes(service)}
                           disabled={!!durationSaving[service.ProID]}
-                          className="text-xs text-warning hover:text-warning disabled:opacity-50"
+                          className="grid min-h-11 min-w-11 place-items-center text-base text-warning hover:text-warning disabled:opacity-50 sm:min-h-0 sm:min-w-0 sm:text-xs"
                         >
                           {durationSaving[service.ProID] ? <Loader2 className="w-3 h-3 animate-spin" /> : '✓'}
                         </button>
@@ -1226,7 +1226,7 @@ export default function ServicesManagementPage() {
 
       {/* Service Modal */}
       <Dialog open={serviceModalOpen} onOpenChange={setServiceModalOpen}>
-        <DialogContent className="bg-card border-border text-foreground max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="bg-card border-border text-foreground sm:max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-xl">
               {editingService ? 'تعديل الخدمة' : 'خدمة جديدة'}
@@ -1624,7 +1624,7 @@ export default function ServicesManagementPage() {
 
       {/* Execution steps preview */}
       <Dialog open={stepsPreviewOpen} onOpenChange={setStepsPreviewOpen}>
-        <DialogContent className="bg-card border-border text-foreground max-w-lg max-h-[85vh] overflow-y-auto">
+        <DialogContent className="bg-card border-border text-foreground sm:max-w-lg max-h-[85vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-xl flex items-center gap-2">
               <ListOrdered className="w-5 h-5 text-warning" />
@@ -1686,7 +1686,7 @@ export default function ServicesManagementPage() {
 
       {/* Category Modal */}
       <Dialog open={categoryModalOpen} onOpenChange={setCategoryModalOpen}>
-        <DialogContent className="bg-card border-border text-foreground max-w-md">
+        <DialogContent className="bg-card border-border text-foreground sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="text-xl">
               {editingCategory ? 'تعديل الفئة' : 'فئة جديدة'}
@@ -1758,7 +1758,7 @@ export default function ServicesManagementPage() {
           if (!open) setRestoreTarget(null);
         }}
       >
-        <DialogContent className="bg-card border-border text-foreground max-w-md">
+        <DialogContent className="bg-card border-border text-foreground sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="text-xl">استعادة الخدمة</DialogTitle>
           </DialogHeader>

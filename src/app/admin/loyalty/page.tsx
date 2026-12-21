@@ -461,9 +461,9 @@ export default function LoyaltyPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a] text-white" dir="rtl">
+    <div className="min-h-full force-dark bg-[#0a0a0a] text-white" dir="rtl">
       {/* Header */}
-      <div className="border-b border-zinc-800 bg-[#0a0a0a]/80 backdrop-blur sticky top-0 z-10">
+      <div className="border-b border-zinc-800 force-dark bg-[#0a0a0a]/80 backdrop-blur sticky top-0 z-10">
         <div className="px-4 sm:px-6 py-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
@@ -1101,7 +1101,7 @@ export default function LoyaltyPage() {
 
       {/* Client Detail Drawer */}
       <Dialog open={detailDrawerOpen} onOpenChange={setDetailDrawerOpen}>
-        <DialogContent className="bg-zinc-900 border-zinc-800 text-white max-w-2xl" dir="rtl">
+        <DialogContent className="bg-zinc-900 border-zinc-800 text-white sm:max-w-2xl" dir="rtl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <UserDetailsIcon className="w-5 h-5 text-blue-400" />
@@ -1133,7 +1133,7 @@ export default function LoyaltyPage() {
                     {getTierBadge(clientDetail.loyalty.TierCode)}
                   </div>
                   
-                  <div className="grid grid-cols-3 gap-4">
+                  <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-3 sm:gap-4">
                     <div>
                       <div className="text-sm text-gray-400">رصيد النقاط</div>
                       <div className="text-2xl font-bold text-yellow-400">
@@ -1154,7 +1154,7 @@ export default function LoyaltyPage() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-4 mt-4 pt-4 border-t border-zinc-700/50">
+                  <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-3 sm:gap-4 mt-4 pt-4 border-t border-zinc-700/50">
                     <div>
                       <div className="text-sm text-gray-400">عدد الزيارات</div>
                       <div className="font-medium">{clientDetail.loyalty.TotalVisits}</div>
@@ -1184,8 +1184,8 @@ export default function LoyaltyPage() {
               {clientDetail.recentLedger.length > 0 && (
                 <div>
                   <h4 className="text-sm font-medium text-gray-400 mb-3">آخر الحركات</h4>
-                  <div className="bg-zinc-800/30 rounded-lg overflow-hidden">
-                    <table className="w-full text-sm">
+                  <div className="bg-zinc-800/30 rounded-lg overflow-x-auto overscroll-x-contain">
+                    <table className="w-full min-w-[420px] text-sm">
                       <thead className="bg-zinc-800/50">
                         <tr>
                           <th className="px-3 py-2 text-right text-xs text-gray-500">النوع</th>

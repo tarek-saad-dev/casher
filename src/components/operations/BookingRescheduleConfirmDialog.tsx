@@ -28,7 +28,7 @@ export function BookingRescheduleConfirmDialog({
 }: Props) {
   return (
     <Dialog open={open} onOpenChange={(v) => !v && !confirming && onCancel()}>
-      <DialogContent className="max-w-sm">
+      <DialogContent className="sm:max-w-sm">
         <DialogHeader>
           <DialogTitle>تأكيد نقل الموعد</DialogTitle>
           <DialogDescription>
