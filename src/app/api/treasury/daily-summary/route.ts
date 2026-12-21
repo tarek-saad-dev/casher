@@ -316,7 +316,7 @@ export async function GET(request: NextRequest) {
                   verifiedTipSql: verifiedEmployeeTipSql('cm', 'cat'),
                 });
                 const enhanced = await boundedProofQuery(incomeRequest(), dailyTreasuryIncomeGroupsSql(whereClause, proof), deadline);
-                const groupedRows = enhanced.recordset as TreasuryIncomeGroup[];
+                const groupedRows = enhanced.recordsets[0] as TreasuryIncomeGroup[];
                 if (sameProfessionalCashInSnapshot(rows, groupedRows)) {
                   professionalIncomeSources = buildDailyTreasuryIncomeSources(groupedRows, lines, totalInflow, undefined, true) ?? undefined;
                 }
