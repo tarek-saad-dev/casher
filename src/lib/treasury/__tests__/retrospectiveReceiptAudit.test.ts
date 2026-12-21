@@ -57,7 +57,7 @@ it('uses real Tedious BIGINT wire parsing for exact settlement IDs, not broad co
     buffer: Buffer, offset: number, metadata: { type: { name: string } }, options: object,
   ): { value: unknown } };
   const wire = Buffer.alloc(8);
-  wire.writeBigInt64LE(15n);
+  wire.writeBigInt64LE(BigInt("15"));
   const decoded = readValue(wire, 0, { type: { name: 'BigInt' } }, {}).value;
   expect(decoded).toBe('15');
   const settlementId = decoded as string;
