@@ -14,6 +14,9 @@ import {
 } from './session-types';
 
 const COOKIE_NAME = 'pos_session';
+
+/** Exported so the service bridge can mint the same cookie the browser gets. */
+export const SESSION_COOKIE_NAME = COOKIE_NAME;
 const MAX_AGE = 24 * 60 * 60; // 24 hours in seconds
 
 export class SessionConfigError extends Error {
