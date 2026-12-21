@@ -1,4 +1,5 @@
 import 'server-only';
+import { positiveDriverId } from './positiveDriverId';
 import type { BeneficiaryViewer, ScopedBeneficiaryReceipt } from './beneficiaryDisclosure';
 
 /**
@@ -53,7 +54,7 @@ export function scopedRecordedSettlementSql(where: string): string {
 }
 
 type Origin = { settlementId: number; sourceBranchId: number };
-type Proof = Origin & { employeeId: number; sourceLedgerId: number; destLedgerId: number };
+type Proof = Omit<Origin, 'settlementId'> & { settlementId: number | string; employeeId: number; sourceLedgerId: number; destLedgerId: number };
 type ReadEmployee = (selected: { tenantId: string; employeeId: number }) => Promise<
   { tenantId: string; employeeId: number; displayName: string } | null>;
 const id = (n: number) => Number.isSafeInteger(n) && n > 0;
@@ -77,7 +78,7 @@ export async function readRecordedSettlementBeneficiary(
   try {
     const rows = await readProof(receipt, origin);
     const row = rows[0];
-    if (rows.length !== 1 || !row || row.settlementId !== origin.settlementId || row.sourceBranchId !== origin.sourceBranchId
+    if (rows.length !== 1 || !row || positiveDriverId(row.settlementId) !== origin.settlementId || row.sourceBranchId !== origin.sourceBranchId
         || ![row.employeeId, row.sourceLedgerId, row.destLedgerId].every(id) || row.sourceLedgerId === row.destLedgerId) return null;
     const employee = await readEmployee({ tenantId: receipt.tenantId, employeeId: row.employeeId });
     if (!employee || employee.tenantId !== receipt.tenantId || employee.employeeId !== row.employeeId) return null;
