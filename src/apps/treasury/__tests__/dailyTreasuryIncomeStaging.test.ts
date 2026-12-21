@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import sql from 'mssql';
 import { NextRequest } from 'next/server';
-import { dailySaleProductTypeSql, operationalSettlementSql } from '@/lib/treasury/dailyIncomeSql';
+import { dailySaleProductTypeSql, dailySaleProductTypeWithVerifiedCutServicesSql, operationalSettlementSql } from '@/lib/treasury/dailyIncomeSql';
+import { buildDailyTreasuryIncomeSources } from '@/lib/treasury/incomeBreakdown';
 import { liveCashMovePredicate, primeCashMoveReversalColumnsCache } from '@/lib/treasury/liveCashMoveSql';
 
 type Sample = { branchId: number; tenantId: string; day: string };
@@ -85,6 +86,50 @@ describe.runIf(process.env.DAILY_TREASURY_INCOME_STAGING === '1')('daily treasur
     expect(types.map(row => row.kind)).toEqual(['pro','serv','pro',null]);
     expect(settlements.map(row => row.settlement)).toEqual([1,0,0,0,0,0,1]);
     console.log('Daily treasury SQL Server synthetic classification fixtures: PASS');
+  });
+
+  it('uses the audited CUT booking types only on positively matched uncategorized catalog rows', async () => {
+    const fixtures = await context.pool!.request().query<{ kind: string | null }>(`
+      SELECT ${dailySaleProductTypeWithVerifiedCutServicesSql()} AS kind
+      FROM (VALUES
+        (1,N'CASHER_BOOT',1047,N'Fade Cut',N'',NULL,NULL,'20261201'),
+        (2,N'CASHER_BOOT',1049,N'Advanced Cut',NULL,N'unknown',NULL,'20261221'),
+        (3,N'CASHER_BOOT',1050,N'Wavy Styling',NULL,NULL,NULL,'20261221'),
+        (4,N'CASHER_BOOT',1077,N'Onix Argan Medium Hair Protein',NULL,NULL,NULL,'20261221'),
+        (5,N'CASHER_BOOT',1078,N'Styling',NULL,NULL,NULL,'20261221'),
+        (6,N'OTHER',1078,N'Styling',NULL,NULL,NULL,'20261221'),
+        (7,N'CASHER_BOOT',1078,N'Styling',N'product',NULL,NULL,'20261221'),
+        (8,N'CASHER_BOOT',1078,N'Styling',NULL,N'pro',NULL,'20261221'),
+        (9,N'CASHER_BOOT',1078,N'Styling',NULL,NULL,N'pro','20261221'),
+        (10,NULL,NULL,NULL,NULL,NULL,NULL,'20261221'),
+        (11,N'CASHER_BOOT',1078,N'Other',NULL,NULL,NULL,'20261221'),
+        (12,N'CASHER_BOOT',1078,N'Styling',NULL,NULL,NULL,'20261130'),
+        (13,N'CASHER_BOOT',3000,N'Styling',NULL,NULL,NULL,'20261221'),
+        (14,N'CASHER_BOOT',1078,N'Styling',N'serv',NULL,NULL,'20261221'),
+        (15,N'CASHER_BOOT',1078,N'Styling',N'unknown',N'pro',NULL,'20261221')
+      ) fixture(id, tenantCode, productId, productName, detailType, catalogType, categoryType, invoiceDate)
+      CROSS APPLY (SELECT fixture.detailType AS ProType) d
+      CROSS APPLY (SELECT fixture.productId AS ProID, fixture.productName AS ProName, fixture.catalogType AS ProType) p
+      CROSS APPLY (SELECT fixture.categoryType AS CatType) cat
+      CROSS APPLY (SELECT fixture.tenantCode AS Code) tenant
+      CROSS APPLY (SELECT CONVERT(date, fixture.invoiceDate, 112) AS invDate) h
+      ORDER BY fixture.id;
+    `);
+    expect(fixtures.recordset.map(row => row.kind)).toEqual([
+      'serv','serv','serv','serv','serv',null,'product','pro','pro',null,null,null,null,'serv','unknown',
+    ]);
+    const amounts = [180, 4470, 100, 900, 25];
+    const rows = amounts.map((amount, index) => ({
+      InvoiceId: index + 1, InvoiceType: 'مبيعات', Inflow: amount, CategoryId: null, CategoryName: null,
+      EmployeeId: null, EmployeeName: null, PayrollIncome: null, EmployeeTxnKind: null, UnnamedMoveId: null,
+    }));
+    const lines = amounts.map((amount, index) => ({
+      InvoiceId: index + 1, InvoiceType: 'مبيعات', DetailId: index + 1, ProductId: null, ProductName: null,
+      ProductType: fixtures.recordset[index].kind, EmployeeId: 1, EmployeeName: null, LineNet: amount,
+    }));
+    expect(buildDailyTreasuryIncomeSources(rows, lines, 5675)).toEqual([
+      { key: 'services', label: 'خدمات الصنايعية', amount: 5675 },
+    ]);
   });
 
   it('reconciles the actual endpoint and existing totals on nonempty staged incoming movements', async () => {
