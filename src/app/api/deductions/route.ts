@@ -195,6 +195,7 @@ export async function POST(req: NextRequest) {
     );
 
     // ──── Prepare values ────
+    const captureTypedOffset = process.env.TREASURY_DEDUCTION_OFFSET_CAPTURE_ENABLED === 'true';
     const amount = Math.max(0, body.amount);
     const invTime = getCairoInvTimeDotStr();
     const notesText = body.notes || `خصم من راتب ${employee.EmpName}`;
@@ -274,17 +275,29 @@ export async function POST(req: NextRequest) {
         .input('BranchID',        sql.Int,              gated.branch.branchId)
         .input('BusinessDayID',   sql.Int,              gated.day.id);
 
-      await incomeReq.query(`
+      const incomeResult = await incomeReq.query<{ ID: number }>(`
         INSERT INTO [dbo].[TblCashMove] (
           invID, invType, invDate, invTime, ClientID,
           ExpINID, GrandTolal, inOut, Notes, ShiftMoveID, PaymentMethodID, BranchID, BusinessDayID
-        ) VALUES (
+        ) ${captureTypedOffset ? 'OUTPUT INSERTED.ID' : ''} VALUES (
           @invID, @invType, @invDate, @invTime, @ClientID,
           @ExpINID, @GrandTolal, @inOut, @Notes, @ShiftMoveID, @PaymentMethodID, @BranchID, @BusinessDayID
         )
       `);
       console.log(`[deductions]   ✅ Settlement income inserted: invID=${incomeInvID}, Amount=${amount}`);
 
+      if (captureTypedOffset) {
+        const receiptId = incomeResult.recordset[0]?.ID;
+        if (!ledgerResult.ledgerDualWrite || !receiptId) throw new Error('Deduction linkage requires a recorded employee debit and receipt');
+        await new sql.Request(transaction)
+          .input('tenantId', sql.UniqueIdentifier, tenantId)
+          .input('branchId', sql.Int, gated.branch.branchId)
+          .input('outId', sql.Int, deductionCashMoveId)
+          .input('inId', sql.Int, receiptId)
+          .input('actorId', sql.Int, userID)
+          .query(`INSERT dbo.TreasuryDeductionOffsetLink(TenantId, BranchId, OutCashMoveId, InCashMoveId, CreatedByUserId)
+            VALUES (@tenantId, @branchId, @outId, @inId, @actorId);`);
+      }
       await transaction.commit();
       console.log(`[deductions]   ✅ COMMITTED — deductionInvID=${deductionInvID}, incomeInvID=${incomeInvID}`);
       console.log(`[deductions] ──── SAVE DEDUCTION COMPLETE ────`);

@@ -25,12 +25,21 @@ export async function assertSingleMovementCanChange(
 ): Promise<void> {
   const found = await new sql.Request(tx)
     .input('cashMoveId', sql.Int, cashMoveId)
-    .query<{ LinkedTransfer: number }>(`
+    .query<{ LinkedTransfer: number; LinkedDeduction: number }>(`
       SELECT TOP (1) 1 AS LinkedTransfer
       FROM dbo.TreasuryMovementRegistry WITH (UPDLOCK, HOLDLOCK)
       WHERE CashMoveId = @cashMoveId
         AND Kind IN (N'transfer_in', N'transfer_out')
-        AND TransferGroupKey LIKE N'treasury.transfer:%'
+        AND TransferGroupKey LIKE N'treasury.transfer:%';
+      IF OBJECT_ID(N'dbo.TreasuryDeductionOffsetLeg',N'U') IS NOT NULL
+        EXEC sys.sp_executesql N'SELECT TOP (1) 1 AS LinkedDeduction FROM dbo.TreasuryDeductionOffsetLeg WITH (UPDLOCK, HOLDLOCK)
+          WHERE CashMoveId = @id', N'@id int', @id=@cashMoveId;
     `);
+  const sets = found.recordsets as unknown as Array<Array<{ LinkedDeduction?: number }>> | undefined;
+  if (sets?.[1]?.[0]?.LinkedDeduction === 1) {
+    const error = new Error('لا يمكن تعديل طرف واحد من تسوية خصم مرتبطة.') as Error & { statusCode: number };
+    error.statusCode = 409;
+    throw error;
+  }
   if (found.recordset[0]?.LinkedTransfer === 1) throw new LinkedPaymentTransferChangeError();
 }
