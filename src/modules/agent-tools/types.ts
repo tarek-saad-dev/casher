@@ -47,6 +47,10 @@ export type AgentToolInputField = {
   readonly maxLength?: number;
 };
 
+/** How a tool changes the world. Phase 1 ships reads only; `write` exists so the audit policy has a
+ * place to stand when the first mutating tool is added. */
+export type AgentToolRisk = 'read' | 'write';
+
 export type AgentToolDefinition = {
   /** Stable snake_case name the bot calls. Never renamed once shipped. */
   readonly name: string;
@@ -64,7 +68,7 @@ export type AgentToolDefinition = {
   /** Checks applied in order before the route handler runs. */
   readonly checks: readonly AgentToolCheck[];
   readonly scope: AgentToolScope;
-  readonly risk: 'read';
+  readonly risk: AgentToolRisk;
   /** Why the bot has this tool. */
   readonly useCase: string;
 };

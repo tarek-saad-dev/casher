@@ -9,6 +9,8 @@ export * from './featureFlag';
 export * from './inputSchema';
 export * from './catalog';
 export * from './audit';
+export * from './sqlSinks';
+export * from './sinkConfig';
 export * from './permissionGate';
 export * from './execute';
 export { AGENT_TOOL_ROUTE_LOADERS, loadAgentToolRoute } from './routeLoaders';

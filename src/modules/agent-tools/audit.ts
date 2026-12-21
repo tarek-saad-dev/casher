@@ -6,9 +6,9 @@
  * to prove two calls were identical, and keeps customer names, phone numbers and amounts out of
  * log sinks.
  *
- * The sink is pluggable. Phase 1 writes a structured log line through the existing logger, so this
- * change needs no migration and no new table. A SQL sink can be added later behind the same
- * interface without touching call sites.
+ * The sink is pluggable: the structured log line is the default in every environment, and
+ * `createSqlAuditSink` writes the same fields to `dbo.TblAgentToolAudit` when configuration selects
+ * it. Call sites do not change when the sink does.
  */
 import 'server-only';
 import { createHash, randomUUID } from 'crypto';
@@ -24,8 +24,11 @@ export type AgentToolAuditStatus =
   | 'disabled'
   | 'rate_limited';
 
+export const AGENT_TOOL_AUDIT_CONTRACT_VERSION = 1;
+
 export type AgentToolAuditEntry = {
   readonly auditId: string;
+  readonly contractVersion: number;
   /** ISO-8601 timestamp, UTC. */
   readonly at: string;
   readonly tool: string;
@@ -86,6 +89,7 @@ export function buildAuditEntry(input: {
 }): AgentToolAuditEntry {
   return {
     auditId: newAuditId(),
+    contractVersion: AGENT_TOOL_AUDIT_CONTRACT_VERSION,
     at: input.at ?? new Date().toISOString(),
     tool: input.tool,
     catalogVersion: AGENT_TOOL_CATALOG_VERSION,

@@ -12,6 +12,9 @@
  *
  * Steps 5 and 6 both run: the gate fails fast and says which check failed, and the route still
  * enforces its own checks. Nothing here bypasses a check because the caller is a bot.
+ *
+ * If the audit sink itself fails the tool result is not thrown away with it: see
+ * `finalizeAgentToolCall` for the read/write policy.
  */
 import 'server-only';
 import { NextRequest } from 'next/server';
@@ -19,12 +22,17 @@ import { isAgentToolsP1Enabled } from './featureFlag';
 import { findAnyAgentTool, loadAnyAgentToolRoute } from './catalogs';
 import { resolveAgentToolPath, validateAgentToolInput, type AgentToolInput } from './inputSchema';
 import { checkAgentToolAccess, type AgentToolCaller, type AgentToolGateResult } from './permissionGate';
-import { buildAuditEntry, logAgentToolAudit, type AgentToolAuditSink } from './audit';
+import { buildAuditEntry, type AgentToolAuditEntry, type AgentToolAuditSink, type AgentToolAuditStatus } from './audit';
+import { selectAgentToolAuditSink } from './sinkConfig';
+import { createLogger } from '@/lib/observability/logger';
 import {
   MAX_AGENT_TOOL_CALLS_PER_TURN,
   type AgentToolDefinition,
+  type AgentToolRisk,
   type AgentToolRouteModule,
 } from './types';
+
+const auditFailureLogger = createLogger({ scope: 'agent-tools' });
 
 const ANONYMOUS_CALLER: AgentToolCaller = {
   userId: null,
@@ -61,6 +69,100 @@ export type AgentToolCallResult =
       readonly message: string;
       readonly durationMs: number;
     };
+
+/**
+ * Turn one call into its result, and write the audit line for it.
+ *
+ * Audit is written once per call, success or refusal, exactly as before. What changed is what
+ * happens when that write fails:
+ *
+ * - a **read** keeps its result. Losing a list of branches because a log sink hiccuped would be a
+ *   worse outcome than a missing audit row, and the call changed nothing.
+ * - a **write** is refused to the caller with `AUDIT_UNAVAILABLE`. An unrecorded mutation cannot be
+ *   proven afterwards, so the caller must not be told it succeeded.
+ *
+ * Both cases emit one `agent_tool_audit_failed` line carrying the tool, status and audit id, so the
+ * gap is visible in the log instead of silent.
+ *
+ * Phase 1 has no write tools, so the write branch is policy, not a live path. When the first write
+ * tool arrives, note the ordering: the route has already run by the time this runs, so refusing the
+ * result does not undo the mutation. A genuinely fail-closed write needs the audit record written
+ * *before* the route, with a completion update after, which is a change to this order of
+ * operations and not something to fake here.
+ */
+export async function finalizeAgentToolCall(input: {
+  readonly tool: string;
+  readonly caller: AgentToolCaller;
+  readonly args: unknown;
+  readonly status: AgentToolAuditStatus;
+  readonly httpStatus: number | null;
+  readonly code: string | null;
+  readonly message: string;
+  readonly data: unknown;
+  readonly durationMs: number;
+  readonly requestId: string | null;
+  readonly risk: AgentToolRisk;
+  readonly audit: AgentToolAuditSink;
+}): Promise<AgentToolCallResult> {
+  const entry: AgentToolAuditEntry = buildAuditEntry({
+    tool: input.tool,
+    caller: input.caller,
+    args: input.args,
+    status: input.status,
+    httpStatus: input.httpStatus,
+    errorCode: input.code,
+    durationMs: input.durationMs,
+    requestId: input.requestId,
+  });
+
+  let auditError: string | null = null;
+  try {
+    await input.audit(entry);
+  } catch (error) {
+    auditError = error instanceof Error ? error.message : 'audit sink failed';
+  }
+
+  if (auditError !== null) {
+    auditFailureLogger.error('agent_tool_audit_failed', {
+      tool: input.tool,
+      status: input.status,
+      auditId: entry.auditId,
+      risk: input.risk,
+      error: auditError,
+    });
+    if (input.risk === 'write') {
+      return {
+        ok: false,
+        tool: input.tool,
+        auditId: entry.auditId,
+        status: 503,
+        code: 'AUDIT_UNAVAILABLE',
+        message: 'Tool call refused: its audit record could not be written',
+        durationMs: input.durationMs,
+      };
+    }
+  }
+
+  if (input.status === 'success') {
+    return {
+      ok: true,
+      tool: input.tool,
+      auditId: entry.auditId,
+      status: input.httpStatus ?? 200,
+      data: input.data,
+      durationMs: input.durationMs,
+    };
+  }
+  return {
+    ok: false,
+    tool: input.tool,
+    auditId: entry.auditId,
+    status: input.httpStatus ?? 500,
+    code: input.code ?? 'ERROR',
+    message: input.message,
+    durationMs: input.durationMs,
+  };
+}
 
 export type AgentToolExecuteDeps = {
   readonly enabled?: () => boolean;
@@ -135,50 +237,33 @@ export async function executeAgentTool(
   const checkAccess = deps.checkAccess ?? checkAgentToolAccess;
   const loadRoute = deps.loadRoute ?? ((definition: AgentToolDefinition) =>
     loadAnyAgentToolRoute(definition.name));
-  const audit = deps.audit ?? logAgentToolAudit;
+  const audit = deps.audit ?? selectAgentToolAuditSink();
   const now = deps.now ?? (() => Date.now());
   const started = now();
 
   const finish = async (
     caller: AgentToolCaller,
-    status: 'success' | 'denied' | 'error' | 'invalid_input' | 'unknown_tool' | 'disabled' | 'rate_limited',
+    status: AgentToolAuditStatus,
     httpStatus: number | null,
     code: string | null,
     message: string,
     data: unknown,
-  ): Promise<AgentToolCallResult> => {
-    const durationMs = Math.max(0, now() - started);
-    const entry = buildAuditEntry({
+    risk: AgentToolRisk = 'read',
+  ): Promise<AgentToolCallResult> =>
+    finalizeAgentToolCall({
       tool: toolName,
       caller,
       args: input,
       status,
       httpStatus,
-      errorCode: code,
-      durationMs,
-      requestId: ctx.requestId ?? null,
-    });
-    await audit(entry);
-    if (status === 'success') {
-      return {
-        ok: true,
-        tool: toolName,
-        auditId: entry.auditId,
-        status: httpStatus ?? 200,
-        data,
-        durationMs,
-      };
-    }
-    return {
-      ok: false,
-      tool: toolName,
-      auditId: entry.auditId,
-      status: httpStatus ?? 500,
-      code: code ?? 'ERROR',
+      code,
       message,
-      durationMs,
-    };
-  };
+      data,
+      durationMs: Math.max(0, now() - started),
+      requestId: ctx.requestId ?? null,
+      risk,
+      audit,
+    });
 
   if (!enabled()) {
     return finish(ANONYMOUS_CALLER, 'disabled', 503, 'AGENT_TOOLS_DISABLED', 'Agent tools are disabled', null);
@@ -219,7 +304,7 @@ export async function executeAgentTool(
     const data = await readResponseBody(response);
     const status = statusToAuditStatus(httpStatus);
     if (status === 'success') {
-      return finish(gate.caller, 'success', httpStatus, null, 'ok', data);
+      return finish(gate.caller, 'success', httpStatus, null, 'ok', data, definition.risk);
     }
     return finish(
       gate.caller,
@@ -228,9 +313,10 @@ export async function executeAgentTool(
       status === 'denied' ? 'ROUTE_DENIED' : 'ROUTE_ERROR',
       `Route returned HTTP ${httpStatus}`,
       data,
+      definition.risk,
     );
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Tool execution failed';
-    return finish(gate.caller, 'error', 500, 'TOOL_EXECUTION_FAILED', message, null);
+    return finish(gate.caller, 'error', 500, 'TOOL_EXECUTION_FAILED', message, null, definition.risk);
   }
 }
