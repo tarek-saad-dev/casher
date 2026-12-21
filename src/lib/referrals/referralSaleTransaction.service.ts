@@ -257,6 +257,10 @@ export async function finalizeReferralSaleTransaction(
     `);
   const row = paid.recordset[0] as { GrandTotal: number; Dis: number; DisVal: number } | undefined;
   if (!row) {
+    // A plain customer sale carries no referral discount or reward, and the sales route
+    // allows its payments to differ from the total by up to 0.01. Such a sale must still
+    // save; it only skips permanent code activation, which needs an exactly paid invoice.
+    if (!prep.reservation && !prep.voucherReservation) return;
     throw new ReferralCheckoutError('REFERRAL_INVOICE_NOT_PAID', 'لم يكتمل سداد فاتورة الإحالة');
   }
 

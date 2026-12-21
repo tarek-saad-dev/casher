@@ -159,7 +159,10 @@ async function bindVerifiedPhone(tenantId: string, phone: string): Promise<Verif
     // to historical balances is a SEPARATE opt-in and only for one unique
     // same-tenant matching Casher customer. Shared/recycled numbers remain
     // reviewable; the flag defaults OFF until production acceptance.
-    const maybeClientId=process.env.CUT_CLUB_AUTO_LINK_UNIQUE_PHONE_ENABLED==='true' && rows.length===1
+    // Only a brand-new account may auto-link. An existing UNLINKED or
+    // REVIEW_REQUIRED account may be one that staff unlinked (for example a
+    // recycled phone number), so it waits for staff review instead.
+    const maybeClientId=process.env.CUT_CLUB_AUTO_LINK_UNIQUE_PHONE_ENABLED==='true' && !current && rows.length===1
       ? rows[0].ClientID : null;
     let autoClientId:number|null=null;
     if (maybeClientId) {

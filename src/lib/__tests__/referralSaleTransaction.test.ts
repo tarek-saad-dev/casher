@@ -200,6 +200,15 @@ describe('single-transaction referral accounting (#227)', () => {
     expect(mocks.calls.some(c => c.sql.includes('INSERT INTO dbo.TblReferralCustomerCode'))).toBe(false);
   });
 
+  it('still saves a plain customer sale whose payments differ from the total by 0.01', async () => {
+    const prep = { tenantId, clientId: 99, reservation: null };
+    // The strict paid-in-full lookup finds no row (payments 100.00, total 99.99).
+    mocks.results = [{ recordset: [] }];
+    await expect(finalizeReferralSaleTransaction(tx, prep, invoice)).resolves.toBeUndefined();
+    expect(mocks.calls).toHaveLength(1);
+    expect(mocks.calls.some(c => c.sql.includes('TblReferralCustomerCode'))).toBe(false);
+  });
+
   it('keeps existing permanent code stable across additional paid visits', async () => {
     const prep = { tenantId, clientId: 99, reservation: null };
     mocks.results = [

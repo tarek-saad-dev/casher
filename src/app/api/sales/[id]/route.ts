@@ -195,6 +195,10 @@ export async function PUT(
       }
     }
 
+    if (body.paymentAllocations != null && !Array.isArray(body.paymentAllocations)) {
+      return NextResponse.json({ error: 'بيانات طرق الدفع غير صالحة' }, { status: 400 });
+    }
+
     const db = await getPool();
     const existingSnap = await db.request()
       .input('id', sql.Int, invID)

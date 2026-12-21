@@ -69,6 +69,11 @@ class FakeSql {
       const a:Account={AccountID:randomUUID(),TenantId:p.tenant,PhoneNormalized:p.phone,LegacyClientID:p.clientId??null,LinkStatus:p.desired,AccessStatus:'ENABLED'};
       this.accounts.push(a);return ok([{AccountID:a.AccountID}]);
     }
+    if(q.includes('UPDATE dbo.CutClubMemberAccount')&&q.includes("LinkProofType=CASE")){
+      const a=this.accounts.find(x=>x.PhoneNormalized===p.phone&&['UNLINKED','REVIEW_REQUIRED'].includes(x.LinkStatus)&&(x.AccessStatus??'ENABLED')==='ENABLED');
+      if(!a)return ok([], [0]);
+      a.LinkStatus=p.desired;a.LegacyClientID=p.clientId??null;return ok([{AccountID:a.AccountID}]);
+    }
     if(q.includes('UPDATE dbo.CutClubMemberAccount'))return ok([]);
     if(q.includes('INSERT dbo.CutClubCustomerSession')){
       this.sessions.push({digest:p.digest,account:p.account,revoked:false});return ok();
@@ -292,6 +297,18 @@ describe('CUT CLUB OTP → binding → owned wallet state with isolated SQL adap
     const shared=await verifyCutClubOtp((await startCutClubOtp(phone,'LOGIN')).pendingToken,'123456');
     expect(shared.status).toBe('REVIEW_REQUIRED');
     expect(fake.db.accounts[0].LegacyClientID).toBeNull();
+  });
+  it('auto-link never re-attaches an account that staff unlinked or left for review',async()=>{
+    process.env.CUT_CLUB_AUTO_LINK_UNIQUE_PHONE_ENABLED='true';
+    fake.db.matches=[{ClientID:7}];
+    // Staff UNLINK leaves the account REVIEW_REQUIRED with no legacy record.
+    fake.db.accounts.push({AccountID:randomUUID(),TenantId:tenant,PhoneNormalized:phone,
+      LegacyClientID:null,LinkStatus:'REVIEW_REQUIRED',AccessStatus:'ENABLED'});
+    const member=await verifyCutClubOtp((await startCutClubOtp(phone,'LOGIN')).pendingToken,'123456');
+    expect(member.status).toBe('REVIEW_REQUIRED');
+    expect(fake.db.accounts).toHaveLength(1);
+    expect(fake.db.accounts[0]).toMatchObject({LinkStatus:'REVIEW_REQUIRED',LegacyClientID:null});
+    expect((await getCutClubSession(member.sessionToken))?.legacyClientId).toBeNull();
   });
   it('suspended member keeps status-only authenticated session; wallet remains private',async()=>{
     fake.db.matches=[{ClientID:7}];
