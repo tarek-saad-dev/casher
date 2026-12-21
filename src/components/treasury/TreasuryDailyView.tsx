@@ -255,6 +255,12 @@ function TreasuryDailyBranchView({
   const untypedAmount = treasuryData?.incomeSources?.find(source => source.key === 'assigned-untyped')?.amount;
   const canCompareInvoices = canShowInvoiceEvidence
     && (access?.isSuperAdmin || access?.allowedPagePaths.includes('/admin/reports/employee-services'));
+  const receiptAuditQuery = canShowInvoiceEvidence && loadedSummaryQuery ? (() => {
+    const params = new URLSearchParams(loadedSummaryQuery);
+    for (const key of ['includeIncomeSources', 'includeProfessionalIncomeGroups', 'expectedBranchId']) params.delete(key);
+    if (!(params.has('dateFrom') && params.has('dateTo')) && !params.has('newDay')) return null;
+    return params.toString();
+  })() : null;
   const reconciliationQuery = canCompareInvoices && loadedSummaryQuery ? (() => {
     const params = new URLSearchParams(loadedSummaryQuery);
     params.delete('includeIncomeSources');
@@ -367,6 +373,12 @@ function TreasuryDailyBranchView({
           currentDay={currentDayShift?.currentDay || null}
           currentShift={currentDayShift?.currentShift || null}
         />
+
+        {receiptAuditQuery && (
+          <Link className="inline-block text-sm text-primary underline" href={'/treasury/daily/receipt-audit?' + receiptAuditQuery}>
+            مراجعة إيصالات الخزنة
+          </Link>
+        )}
 
         {reconciliationQuery && (
           <Link className="inline-block text-sm text-primary underline" href={'/treasury/daily/invoice-reconciliation?' + reconciliationQuery}>

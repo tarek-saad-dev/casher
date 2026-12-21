@@ -1,0 +1,30 @@
+// @vitest-environment happy-dom
+import React from 'react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { BranchReceiptAudit } from '../ReceiptAuditView';
+
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+it('loads the linked day only, then clears its filters before an explicit date search', async () => {
+  const fetcher = vi.fn(async (_url: string) => Response.json({
+    branchId: 7, snapshotTime: '2026-12-22T00:00:00Z', policy: 'retrospective-v1',
+    count: 1, totalCents: 100, classifiedProfitEnabled: false, capabilities: { hasLedger: true, hasSettlement: true },
+    totals: { verified: { cents: 0, count: 0 }, unchanged: { cents: 0, count: 0 }, review: { cents: 100, count: 1 } },
+    rows: [{ id: 19, date: '2026-12-21', categoryId: 3, recordedBucket: 'coded-category', treatment: 'deduction-offset-review',
+      status: 'review', amountCents: 100, evidence: null }],
+  }));
+  vi.stubGlobal('fetch', fetcher);
+  render(<BranchReceiptAudit branchId={7} branchName="Gleem" query="newDay=2026-12-21&shiftMoveId=9" />);
+  expect(await screen.findByText(/معادلة تحتاج مراجعة/)).toBeTruthy();
+  const first = new URL(fetcher.mock.calls[0][0], 'https://example.com').searchParams;
+  expect(first.get('newDay')).toBe('2026-12-21');
+  expect(first.get('dateTo')).toBeNull();
+  fireEvent.change(screen.getByLabelText('من'), { target: { value: '2026-12-01' } });
+  fireEvent.click(screen.getByRole('button', { name: 'عرض الفترة' }));
+  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+  const second = new URL(fetcher.mock.calls[1][0], 'https://example.com').searchParams;
+  expect(second.get('dateFrom')).toBe('2026-12-01');
+  expect(second.get('dateTo')).toBe('2026-12-21');
+  expect(second.get('newDay')).toBeNull();
+  expect(second.get('shiftMoveId')).toBeNull();
+});
