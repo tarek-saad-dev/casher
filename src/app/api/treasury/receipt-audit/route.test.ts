@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { GET } from './route';
 
 const cx = vi.hoisted(() => ({ role: 'manager', canRead: true, calls: [] as Array<{ text: string; input: Record<string, unknown> }>,
-  open: vi.fn(), methodExists: true, shiftExists: true }));
+  open: vi.fn(), methodExists: true, shiftExists: true, probeFailure: false, payrollReadFailure: false, baseFailure: false }));
 vi.mock('@/lib/api-auth', () => ({ requirePageAccess: async () => ({ ok: true, roles: [cx.role], isSuperAdmin: false }),
   isAuthResult: (auth: {ok?: boolean}) => Boolean(auth.ok) }));
 vi.mock('@/lib/branch', () => ({ requireActiveBranchContext: async () => ({ branchId: 7, canViewReports: cx.canRead }),
@@ -21,14 +21,20 @@ vi.mock('@/lib/db', () => ({
           cx.calls.push({ text, input });
           if (text.includes('ID = @shiftMoveId AND BranchID')) return { recordset: cx.shiftExists ? [{ ID: 4 }] : [] };
           if (text.includes('PaymentID = @methodId AND TenantId')) return { recordset: cx.methodExists ? [{ PaymentID: 8 }] : [] };
+          if (text.includes('AS hasPayrollMirror')) {
+            if (cx.probeFailure) throw new Error('optional metadata denied');
+            return { recordset: [{ hasPayrollMirror: 1 }] };
+          }
           if (text.includes('AS hasLedger')) return { recordset: [{ hasLedger: 0, hasSettlement: 0 }] };
+          if (text.includes('payrollProof') && cx.payrollReadFailure) throw new Error('optional payroll denied');
+          if (!text.includes('payrollProof') && cx.baseFailure) throw new Error('base read failed');
           return { recordset: [] };
         },
       }; return req;
     } };
   },
 }));
-beforeEach(() => { cx.role = 'manager'; cx.canRead = true; cx.methodExists = true; cx.shiftExists = true; cx.calls = []; cx.open.mockClear(); });
+beforeEach(() => { cx.role = 'manager'; cx.canRead = true; cx.methodExists = true; cx.shiftExists = true; cx.calls = []; cx.probeFailure = false; cx.payrollReadFailure = false; cx.baseFailure = false; cx.open.mockClear(); });
 const request = (params: string) => new NextRequest('http://localhost/api/treasury/receipt-audit?' + params);
 const valid = 'expectedBranchId=7&dateFrom=2026-12-01&dateTo=2026-12-21';
 
@@ -73,4 +79,27 @@ it('rejects malformed or duplicate trace IDs before opening SQL', async () => {
   expect((await GET(request(valid + '&traceIds=4,4'))).status).toBe(400);
   expect((await GET(request(valid + '&traceIds=1,2a'))).status).toBe(400);
   expect(cx.open).not.toHaveBeenCalled();
+});
+
+it('keeps base trace and flags missing proof if optional payroll metadata throws', async () => {
+  cx.probeFailure = true;
+  const response = await GET(request(valid + '&traceIds=21'));
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ capabilities: { hasPayrollMirror: false } });
+  expect(cx.calls.filter(call => call.text.includes('scopeCount'))).toHaveLength(1);
+});
+it('retries same scoped receipt read once without the optional payroll proof, then fails closed if base errors', async () => {
+  cx.payrollReadFailure = true;
+  let response = await GET(request(valid + '&traceIds=21'));
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ capabilities: { hasPayrollMirror: false } });
+  const attempts = cx.calls.filter(call => call.text.includes('scopeCount'));
+  expect(attempts).toHaveLength(2);
+  expect(attempts[0].input).toEqual(attempts[1].input);
+  expect(attempts[0].text).toContain('payrollProof');
+  expect(attempts[1].text).not.toContain('payrollProof');
+  cx.calls = []; cx.baseFailure = true;
+  response = await GET(request(valid + '&traceIds=21'));
+  expect(response.status).toBe(500);
+  expect(cx.calls.filter(call => call.text.includes('scopeCount'))).toHaveLength(2);
 });

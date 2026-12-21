@@ -24,6 +24,21 @@ const date = (value: string | null): value is string => {
 const id = (value: string | null) => value === null ? null
   : /^[1-9]\d{0,9}$/.test(value) && Number(value) <= 2147483647 ? Number(value) : NaN;
 
+const PAYROLL_OPTIONAL_MS = 3500;
+async function beforePayrollDeadline<T>(read: () => Promise<T>, cancel: () => void, deadline: number): Promise<T> {
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) throw new Error('Optional payroll proof deadline');
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([read(), new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        reject(new Error('Optional payroll proof deadline'));
+        try { cancel(); } catch { /* cancellation never prevents the base query */ }
+      }, remaining);
+    })]);
+  } finally { if (timer !== undefined) clearTimeout(timer); }
+}
+
 export async function GET(request: NextRequest) {
   try {
     const access = await requirePageAccess('/treasury/daily');
@@ -60,23 +75,43 @@ export async function GET(request: NextRequest) {
       if (!scoped.recordset.length) return json({ error: 'طريقة الدفع غير متاحة في نطاق الفرع.' }, 400);
     }
     const schema = await pool.request().query(PROFESSIONAL_CASH_IN_SCHEMA_SQL);
-    const payrollSchema = trace ? await pool.request().query(PAYROLL_MIRROR_SCHEMA_SQL) : null;
-    const capabilities = { hasPayrollMirror: Number(payrollSchema?.recordset[0]?.hasPayrollMirror) === 1,
+    const deadline = Date.now() + PAYROLL_OPTIONAL_MS;
+    const capabilities = { hasPayrollMirror: false,
       hasLedger: Number(schema.recordset[0]?.hasLedger) === 1,
       hasSettlement: Number(schema.recordset[0]?.hasSettlement) === 1 };
+    if (trace) {
+      try {
+        const probe = pool.request();
+        const payrollSchema = await beforePayrollDeadline(() => probe.query(PAYROLL_MIRROR_SCHEMA_SQL), () => probe.cancel(), deadline);
+        capabilities.hasPayrollMirror = Number(payrollSchema.recordset[0]?.hasPayrollMirror) === 1;
+      } catch { /* leave optional legacy evidence unavailable */ }
+    }
     const where = ['cm.BranchID = @branchId'];
     const filters: Record<string, string | number> = {};
     appendTreasuryCashMoveFilters(where, filters, { dateFrom, dateTo, newDay, shiftMoveId, userId });
     if (method === 'unassigned') where.push('cm.PaymentMethodID IS NULL');
     else if (typeof method === 'number') { filters.methodId = method; where.push('cm.PaymentMethodID = @methodId'); }
-    const command = pool.request().input('tenantId', sql.UniqueIdentifier, tenantId).input('branchId', sql.Int, branch.branchId);
-    for (const [name, value] of Object.entries(filters)) {
-      command.input(name, name === 'shiftMoveId' || name === 'userId' || name === 'methodId' ? sql.Int : sql.Date, value);
-    }
     const scoped = where.join(' AND ');
-    if (trace) command.input('traceIds', sql.NVarChar(240), trace.join(','));
     const offsets = trace && capabilities.hasLedger ? deductionOffsetReviewSql(scoped, true) : '';
-    const result = await command.query<ReceiptAuditInput>(retrospectiveReceiptAuditSql(scoped, capabilities, Boolean(trace)) + (offsets ? ';\n' + offsets : ''));
+    const run = (optional: boolean) => {
+      const command = pool.request().input('tenantId', sql.UniqueIdentifier, tenantId).input('branchId', sql.Int, branch.branchId);
+      for (const [name, value] of Object.entries(filters)) {
+        command.input(name, name === 'shiftMoveId' || name === 'userId' || name === 'methodId' ? sql.Int : sql.Date, value);
+      }
+      if (trace) command.input('traceIds', sql.NVarChar(240), trace.join(','));
+      const read = () => command.query<ReceiptAuditInput>(
+        retrospectiveReceiptAuditSql(scoped, { ...capabilities, hasPayrollMirror: optional }, Boolean(trace)) + (offsets ? ';\n' + offsets : ''),
+      );
+      return optional ? beforePayrollDeadline(read, () => command.cancel(), deadline) : read();
+    };
+    let result;
+    if (capabilities.hasPayrollMirror) {
+      try { result = await run(true); }
+      catch {
+        capabilities.hasPayrollMirror = false;
+        result = await run(false);
+      }
+    } else result = await run(false);
     if (result.recordset.length > RETROSPECTIVE_RECEIPT_LIMIT) return json({ error: 'النتائج كثيرة. اختار فترة أقصر.' }, 413);
     const audit = buildReceiptAudit(result.recordset);
     if (!audit) return json({ error: 'تفاصيل الوارد لم تتطابق. أعد تحميل التقرير.' }, 409);
