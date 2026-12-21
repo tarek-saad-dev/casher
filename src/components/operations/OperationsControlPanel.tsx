@@ -132,11 +132,14 @@ export function OperationsControlPanel({
       >
         {/* Filters + date */}
         <div className="flex min-w-0 flex-wrap items-center gap-1 md:shrink-0 md:gap-1.5">
-          <label className="inline-flex min-w-0 flex-1 items-center gap-1 sm:flex-none">
+          <label className="inline-flex min-w-0 flex-[1_1_100%] items-center gap-1 sm:flex-none">
             <Building2 className="size-3 shrink-0 text-muted-foreground" aria-hidden />
             <span className="sr-only">الفرع</span>
             <select
-              className={cn(selectClass, 'w-full min-w-0 max-w-[140px]')}
+              className={cn(
+                selectClass,
+                'w-full min-w-0 ps-3 pe-10 sm:max-w-[160px] md:max-w-[140px] md:ps-2 md:pe-2',
+              )}
               value={branchSelectValue}
               onChange={(e) => {
                 const v = e.target.value;
@@ -158,11 +161,18 @@ export function OperationsControlPanel({
             </select>
           </label>
 
-          <label className="inline-flex min-w-0 flex-[1_1_172px] items-center gap-1 sm:flex-none">
+          {/* Full-width row on mobile: at the forced 16px select font the
+              "الحاضرين اليوم فقط" label cannot fit a capped half-row select
+              and clipped at the chevron. pe-10 reserves chevron room at the
+              inline-end (left in RTL). */}
+          <label className="inline-flex min-w-0 flex-[1_1_100%] items-center gap-1 sm:flex-none">
             <Users className="size-3 shrink-0 text-muted-foreground" aria-hidden />
             <span className="sr-only">الصنايعية</span>
             <select
-              className={cn(selectClass, 'w-full min-w-[158px] max-w-[178px] sm:min-w-0')}
+              className={cn(
+                selectClass,
+                'w-full min-w-0 ps-3 pe-10 sm:min-w-[232px] md:min-w-0 md:max-w-[178px] md:ps-2 md:pe-2',
+              )}
               value={presenceFilter}
               onChange={(e) =>
                 onPresenceFilterChange(e.target.value === 'all' ? 'all' : 'present')
