@@ -3,7 +3,7 @@ import type {Transaction} from 'mssql';
 import {sql} from '@/lib/db';
 import {ReferralCheckoutError} from './referralCheckoutPolicy';
 import {assertDisposableReferralTransaction} from './programAllocationFixtureGuard';
-import {stagingVoucherPilotScopeEnabled,stagingCreditSpendPilotEnabled,type ReferralPilotScope} from './programStagingVoucherPilotPolicy';
+import {stagingCreditSpendPilotEnabled,dynamicLiveMode,type ReferralPilotScope} from './programStagingVoucherPilotPolicy';
 const allowed=new WeakSet<Transaction>();
 const disposableAwards=new WeakSet<Transaction>();
 const disposableVoucherSpends=new WeakSet<Transaction>();
@@ -61,20 +61,30 @@ export async function enrollDisposableDynamicCreditTransaction(tx:Transaction){
  await assertDisposableDynamicCheckoutTransaction(tx);
  disposableCreditSpends.add(tx);
 }
-/** Verify the staging SQL identity and the exclusive synthetic tenant branch
- * in the same transaction, not only a caller-controlled environment flag. */
+/** Verify the database identity and tenant/branch ownership in the same
+ * transaction, not only a caller-controlled environment flag.
+ * Staging: the staging SQL identity and the exclusive synthetic tenant branch.
+ * Production: the configured production database and an active tenant that
+ * alone owns the allow-listed branch. */
 async function assertStagingVoucherPilot(tx:Transaction,scope:ReferralPilotScope){
- if(!stagingVoucherPilotScopeEnabled(scope))throw denied();
+ const mode=dynamicLiveMode(scope);
+ if(!mode)throw denied();
  const identity=await new sql.Request(tx).query("SELECT DB_NAME() db,SUSER_SNAME() login,XACT_STATE() xs,@@TRANCOUNT tc;");
  const g=identity.recordset[0];
- if(identity.recordset.length!==1||g?.db!=='last132_agent'||String(g?.login).toLowerCase()!=='drvo_agent'||Number(g?.xs)!==1||Number(g?.tc)!==1)throw denied();
+ if(identity.recordset.length!==1||Number(g?.xs)!==1||Number(g?.tc)!==1)throw denied();
+ if(mode==='staging'){
+  if(g?.db!=='last132_agent'||String(g?.login).toLowerCase()!=='drvo_agent')throw denied();
+ }else if(String(g?.db)!==process.env.REFERRAL_DYNAMIC_PRODUCTION_DB||g?.db==='last132_agent')throw denied();
  const own=await new sql.Request(tx).input('tenant',sql.UniqueIdentifier,scope.tenantId).input('branch',sql.Int,scope.branchId).query(`
  SELECT t.Code,t.Name FROM dbo.Tenant t WITH(HOLDLOCK)
  JOIN dbo.Location l WITH(HOLDLOCK) ON l.TenantId=t.TenantId AND l.LegacyBranchId=@branch
  WHERE t.TenantId=@tenant AND t.Status=N'active' AND l.Status=N'active'
  AND NOT EXISTS(SELECT 1 FROM dbo.Location x WITH(HOLDLOCK) WHERE x.LegacyBranchId=@branch AND x.TenantId<>@tenant);`);
  const row=own.recordset[0];
- if(own.recordset.length!==1||!/^DRVO_[A-F0-9]{10}$/.test(String(row?.Code))||!/^CUT248-HTTP-[A-F0-9]{12}$/.test(String(row?.Name)))throw denied();
+ if(own.recordset.length!==1)throw denied();
+ if(mode==='staging'&&(!/^DRVO_[A-F0-9]{10}$/.test(String(row?.Code))||!/^CUT248-HTTP-[A-F0-9]{12}$/.test(String(row?.Name))))throw denied();
+ // A synthetic staging tenant must never be admitted as a production scope.
+ if(mode==='production'&&/^CUT248-HTTP-/.test(String(row?.Name)))throw denied();
 }
 export async function enrollStagingVoucherPilotTransaction(tx:Transaction,scope:ReferralPilotScope,operation:'award'|'spend'|'credit'){
  if(stagingVoucherPilot.has(tx)||!['award','spend','credit'].includes(operation)||

@@ -4,7 +4,7 @@ vi.mock('server-only', () => ({}));
 const mocks = vi.hoisted(() => ({
   sqlCalls: [] as Array<{ query: string; params: Record<string, unknown> }>,
   responses: [] as Array<{ recordset: Record<string, unknown>[]; rowsAffected?: number[] }>,
-  failContaining: '',guard:vi.fn(),restore:vi.fn(),creditEnabled:vi.fn(),enrollCredit:vi.fn(),stageEnabled:vi.fn(),enrollStage:vi.fn(),
+  failContaining: '',guard:vi.fn(),restore:vi.fn(),creditEnabled:vi.fn(),enrollCredit:vi.fn(),stageEnabled:vi.fn(),enrollStage:vi.fn(),liveScope:vi.fn(),unitAllowed:vi.fn(),coinsEnabled:vi.fn(),enrollAward:vi.fn(),reverseCoins:vi.fn(),
 }));
 vi.mock('@/lib/db', () => ({
   sql: {
@@ -25,8 +25,9 @@ vi.mock('@/lib/db', () => ({
     },
   },
 }));
-vi.mock('@/lib/referrals/programWriterRollbackGuard',()=>({assertRollbackReferralWriterTransaction:mocks.guard,disposableDynamicCreditEnabled:mocks.creditEnabled,enrollDisposableDynamicCreditTransaction:mocks.enrollCredit,enrollStagingVoucherPilotTransaction:mocks.enrollStage}));
-vi.mock('@/lib/referrals/programStagingVoucherPilotPolicy',()=>({stagingCreditSpendPilotEnabled:mocks.stageEnabled}));
+vi.mock('@/lib/referrals/programWriterRollbackGuard',()=>({assertRollbackReferralWriterTransaction:mocks.guard,disposableDynamicCreditEnabled:mocks.creditEnabled,disposableDynamicCoinsEnabled:mocks.coinsEnabled,enrollDisposableDynamicCreditTransaction:mocks.enrollCredit,enrollDisposableDynamicAwardTransaction:mocks.enrollAward,enrollStagingVoucherPilotTransaction:mocks.enrollStage}));
+vi.mock('@/lib/referrals/programStagingVoucherPilotPolicy',()=>({stagingCreditSpendPilotEnabled:mocks.stageEnabled,stagingVoucherPilotScopeEnabled:mocks.liveScope,stagingAwardUnitAllowed:mocks.unitAllowed}));
+vi.mock('@/lib/referrals/programCoinFixtureLedger',()=>({reverseReferralCoinsOnSourceRefund:mocks.reverseCoins}));
 vi.mock('@/lib/referrals/programCreditFixtureLedger',()=>({restoreRollbackReferralCredit:mocks.restore}));
 import {
   referralRefundEnabled,
@@ -55,6 +56,8 @@ beforeEach(() => {
   mocks.restore.mockReset();
   mocks.creditEnabled.mockReset().mockReturnValue(false);
   mocks.stageEnabled.mockReset().mockReturnValue(false);
+  mocks.liveScope.mockReset().mockReturnValue(false);mocks.unitAllowed.mockReset().mockReturnValue(false);
+  mocks.coinsEnabled.mockReset().mockReturnValue(false);mocks.enrollAward.mockReset();mocks.reverseCoins.mockReset();
   mocks.enrollStage.mockReset().mockResolvedValue(undefined);
   mocks.enrollCredit.mockReset().mockRejectedValue(Object.assign(Error('not enrolled'),{code:'REFERRALS_DISABLED',status:503}));
 });
@@ -290,6 +293,38 @@ describe('FULL SALE refund / reversal, reward always honored (#235)', () => {
     mocks.responses=[creditReady,none,none,credit];
     await expect(reverseReferralInvoiceOnFullRefund(tx,input)).rejects.toMatchObject({status:409});
     expect(mocks.restore).not.toHaveBeenCalled();
+  });
+  it('takes back unspent referral coins on a live-scope source refund, after the claim reversal',async()=>{
+    process.env.POS_REFERRAL_REVERSAL_ENABLED='true';
+    mocks.guard.mockResolvedValue(undefined);mocks.liveScope.mockReturnValue(true);mocks.unitAllowed.mockReturnValue(true);
+    mocks.reverseCoins.mockResolvedValue({takenMinor:1500,ledgerId:91});
+    const coins={recordset:[{ProgramId:input.tenantId,ProgramVersion:1,RewardUnit:'COINS',AwardUnits:20,InvoiceID:1005}]};
+    mocks.responses=[creditReady,appliedClaim,none,none,owner,coins,{recordset:[],rowsAffected:[1]}];
+    expect(await reverseReferralInvoiceOnFullRefund(tx,{...input,actorUserId:3,branchId:7})).toEqual({claimId:22,voucherId:null,rewardPreserved:false,voucherRestored:false,coinsTakenBackMinor:1500});
+    expect(mocks.unitAllowed).toHaveBeenCalledWith('COINS',expect.objectContaining({branchId:7}));
+    expect(mocks.enrollStage).toHaveBeenCalledWith(tx,expect.objectContaining({branchId:7}),'award');
+    expect(mocks.guard).toHaveBeenCalledWith(tx,true,false,false,expect.objectContaining({branchId:7}));
+    expect(mocks.reverseCoins).toHaveBeenCalledWith(tx,{tenantId:input.tenantId,claimId:22,invoiceId:1005,branchId:7});
+    expect(mocks.sqlCalls.findIndex(c=>c.query.includes("Status = N'REVERSED'"))).toBeGreaterThan(-1);
+  });
+  it('refuses a coin source refund when coins are not admitted, without touching the claim',async()=>{
+    process.env.POS_REFERRAL_REVERSAL_ENABLED='true';
+    const coins={recordset:[{ProgramId:input.tenantId,ProgramVersion:1,RewardUnit:'COINS',AwardUnits:20,InvoiceID:1005}]};
+    mocks.responses=[creditReady,appliedClaim,none,none,owner,coins];
+    await expect(reverseReferralInvoiceOnFullRefund(tx,{...input,branchId:7})).rejects.toMatchObject({status:409});
+    mocks.liveScope.mockReturnValue(true);mocks.unitAllowed.mockReturnValue(false);
+    mocks.responses=[creditReady,appliedClaim,none,none,owner,coins];
+    await expect(reverseReferralInvoiceOnFullRefund(tx,{...input,branchId:7})).rejects.toMatchObject({status:409});
+    expect(mocks.reverseCoins).not.toHaveBeenCalled();
+    expect(mocks.sqlCalls.some(c=>c.query.includes("Status = N'REVERSED'"))).toBe(false);
+  });
+  it('keeps the earned credit on a live-scope source refund and only reverses the claim',async()=>{
+    process.env.POS_REFERRAL_REVERSAL_ENABLED='true';
+    mocks.guard.mockResolvedValue(undefined);mocks.liveScope.mockReturnValue(true);mocks.unitAllowed.mockReturnValue(true);
+    const credit2={recordset:[{ProgramId:input.tenantId,ProgramVersion:1,RewardUnit:'CREDIT_MINOR',AwardUnits:2500,InvoiceID:1005}]};
+    mocks.responses=[creditReady,appliedClaim,none,none,owner,credit2,{recordset:[],rowsAffected:[1]}];
+    expect(await reverseReferralInvoiceOnFullRefund(tx,{...input,branchId:7})).toEqual({claimId:22,voucherId:null,rewardPreserved:true,voucherRestored:false});
+    expect(mocks.reverseCoins).not.toHaveBeenCalled();
   });
   it('audits non-voucher credit earning without inventing a voucher',async()=>{
     mocks.responses=[creditReady,appliedClaim,none,none,{recordset:[{ProgramId:input.tenantId,ProgramVersion:1,RewardUnit:'CREDIT_MINOR',AwardUnits:2000,InvoiceID:1005}]},none];
