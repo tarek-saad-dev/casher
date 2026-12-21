@@ -5,7 +5,10 @@ file; nothing needs a deploy of new code.
 
 ## 1. Before the first call
 
-Set these in the app environment on the VPS (`/home/casher/app/.env`), then restart the app:
+The switch is the **Agent Tools Pilot Switch** workflow (`.github/workflows/agent-tools-pilot-switch.yml`),
+run manually from Actions with `action=enable` and `branch_ids=<the pilot branch id>`. It sets these
+four keys in `/home/casher/app/.env.local`, restarts `casher`, and asserts that the running process
+picked them up:
 
 ```
 AGENT_TOOLS_P1=true
@@ -13,6 +16,12 @@ AGENT_TOOL_AUDIT_SINK=sql
 AGENT_TOOL_ESCALATION_SINK=sql
 AGENT_TOOL_PILOT_BRANCH_IDS=<the pilot branch id>
 ```
+
+It writes a timestamped backup of the file first, touches no other key and no other file, and prints
+the values in the job log. `action=disable` is the rollback: it removes the four keys and sets
+`AGENT_TOOLS_P1=false`.
+
+Branch ids in production: **1 = GLEEM (جليم – سابا باشا)**, **3 = CAMP_CAESAR (كامب شيزار)**.
 
 - `AGENT_TOOL_PILOT_BRANCH_IDS` is the fence: the caller's own active branch must be in the list or
   the call is refused with `BRANCH_NOT_IN_PILOT` before any data is read. Unset means no fence, so do
@@ -54,9 +63,9 @@ each call adds one insert to the same pool the POS uses.
 
 ## 4. Rollback
 
-Set `AGENT_TOOLS_P1=false` and restart. The endpoint returns a plain 404 again, no schema change is
-needed, and rows already written stay in both tables. Leaving `AGENT_TOOL_PILOT_BRANCH_IDS` set while
-the flag is off changes nothing.
+Run the same workflow with `action=disable`. It removes the four keys, sets `AGENT_TOOLS_P1=false`,
+restarts, and verifies. The endpoint returns a plain 404 again, no schema change is needed, and rows
+already written stay in both tables.
 
 ## The panel, once the flag is on
 
