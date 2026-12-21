@@ -99,8 +99,10 @@ async function main(){
         (22,'413d433e-f36b-1410-8820-009ec495c7e1',0,200),
         (9901,'00000000-0000-4000-8000-000000000001',0,200),
         (9902,'413d433e-f36b-1410-8820-009ec495c7e1',1,200);
-      ALTER TABLE dbo.TblPro ADD PPrice DECIMAL(10,2) NULL,ProType NVARCHAR(50) NULL,Bonus DECIMAL(10,2) NOT NULL DEFAULT 0;
+      ALTER TABLE dbo.TblPro ADD PPrice DECIMAL(10,2) NULL,ProType NVARCHAR(50) NULL,Bonus DECIMAL(10,2) NOT NULL DEFAULT 0,CatID INT NULL;
       UPDATE dbo.TblPro SET ProType=N'serv';
+      -- Production keeps the catalog category on TblCat; the campaign service guard reads its CatType.
+      CREATE TABLE dbo.TblCat(CatID INT NOT NULL PRIMARY KEY,TenantId UNIQUEIDENTIFIER NULL,CatType NVARCHAR(16) NULL);
       ALTER TABLE dbo.TblinvServDetail ADD EmpID INT NULL,Dis DECIMAL(8,2) NULL,
         DisVal DECIMAL(8,2) NULL,SValue DECIMAL(10,2) NULL,PPrice DECIMAL(10,2) NULL,
         PValue DECIMAL(10,2) NULL,ProType NVARCHAR(50) NULL,Notes NVARCHAR(50) NULL,
