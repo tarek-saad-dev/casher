@@ -96,11 +96,14 @@ jobs:
         run: |
           set -euo pipefail
           echo "Triggering the deploy workflow, which owns the restart of casher."
+          since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           gh workflow run deploy-vps.yml --repo "$REPO" --ref main
+          # Only a run created after this dispatch counts; an older dispatch run must never be watched instead.
           run_id=""
-          for attempt in $(seq 1 20); do
+          for attempt in $(seq 1 30); do
             run_id="$(gh run list --repo "$REPO" --workflow deploy-vps.yml --event workflow_dispatch \
-              --limit 1 --json databaseId --jq '.[0].databaseId' 2>/dev/null || true)"
+              --limit 5 --json databaseId,createdAt \
+              --jq "[.[] | select(.createdAt >= \"$since\")] | sort_by(.createdAt) | .[0].databaseId // empty" 2>/dev/null || true)"
             if [[ -n "$run_id" ]]; then break; fi
             sleep 6
           done
