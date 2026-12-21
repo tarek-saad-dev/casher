@@ -119,6 +119,20 @@ describe('runAgentToolTurn', () => {
     if (result.body.ok === false) expect(result.body.code).toBe('INVALID_TURN_REQUEST');
   });
 
+  it('refuses a nested object in a tool input', async () => {
+    const result = await runAgentToolTurn(
+      body([{ name: 'admin_branches_list', input: { filter: { branch: 1 } } }]),
+      ctx,
+      {
+        enabled: () => true,
+        authenticate: async () => authed,
+        execute: async (name) => okResult(name),
+      },
+    );
+    expect(result.status).toBe(400);
+    if (result.body.ok === false) expect(result.body.code).toBe('INVALID_TURN_REQUEST');
+  });
+
   it('runs one tool with the caller context and one turn budget', async () => {
     const seen: Record<string, unknown> = {};
     const result = await runAgentToolTurn(body([{ name: 'admin_branches_list' }]), ctx, {

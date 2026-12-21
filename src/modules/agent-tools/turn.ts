@@ -35,7 +35,7 @@ export type AgentToolTurnCaller = {
 
 export type AgentToolTurnCall = {
   readonly name: string;
-  readonly input: Record<string, unknown>;
+  readonly input: AgentToolInput;
 };
 
 export type AgentToolTurnEnvelope = {
@@ -84,6 +84,36 @@ export type AgentToolTurnDeps = {
   readonly newTurnId?: () => string;
 };
 
+/**
+ * Tool inputs are flat primitives: a nested object or an array is refused here rather than being
+ * stringified somewhere downstream.
+ */
+function parseToolInput(
+  rawInput: unknown,
+  index: number,
+): { readonly ok: true; readonly input: AgentToolInput } | { readonly ok: false; readonly message: string } {
+  if (rawInput === undefined) return { ok: true, input: {} };
+  if (typeof rawInput !== 'object' || rawInput === null || Array.isArray(rawInput)) {
+    return { ok: false, message: `toolCalls[${index}].input must be an object` };
+  }
+  const input: Record<string, string | number | boolean | null> = {};
+  for (const [key, value] of Object.entries(rawInput as Record<string, unknown>)) {
+    if (value === null) {
+      input[key] = null;
+      continue;
+    }
+    const type = typeof value;
+    if (type !== 'string' && type !== 'number' && type !== 'boolean') {
+      return {
+        ok: false,
+        message: `toolCalls[${index}].input.${key} must be a string, number, boolean or null`,
+      };
+    }
+    input[key] = value as string | number | boolean;
+  }
+  return { ok: true, input };
+}
+
 type ParsedBody =
   | { readonly ok: true; readonly calls: AgentToolTurnCall[] }
   | { readonly ok: false; readonly code: string; readonly message: string };
@@ -125,21 +155,11 @@ function parseTurnBody(raw: unknown): ParsedBody {
         message: `toolCalls[${index}].name must be a tool name`,
       };
     }
-    const rawInput = (entry as { input?: unknown }).input;
-    if (
-      rawInput !== undefined &&
-      (typeof rawInput !== 'object' || rawInput === null || Array.isArray(rawInput))
-    ) {
-      return {
-        ok: false,
-        code: 'INVALID_TURN_REQUEST',
-        message: `toolCalls[${index}].input must be an object`,
-      };
+    const parsedInput = parseToolInput((entry as { input?: unknown }).input, index);
+    if (!parsedInput.ok) {
+      return { ok: false, code: 'INVALID_TURN_REQUEST', message: parsedInput.message };
     }
-    calls.push({
-      name,
-      input: (rawInput ?? {}) as Record<string, unknown>,
-    });
+    calls.push({ name, input: parsedInput.input });
   }
   return { ok: true, calls };
 }
