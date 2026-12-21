@@ -588,7 +588,7 @@ export default function QueueLivePage() {
 
       {/* Filter tabs + stats chips: horizontal scroll with edge fade on mobile, wraps on larger screens */}
       <div className="overflow-x-auto scrollbar-none scroll-fade-x sm:overflow-visible border-b border-border shrink-0">
-      <div className="flex w-max items-center gap-2 px-3 sm:w-auto sm:flex-wrap sm:px-6 py-3">
+      <div className="flex w-max items-center gap-2 ps-3 pe-8 sm:w-auto sm:flex-wrap sm:px-6 py-3">
         {[
           { key: 'active', label: 'النشطون' },
           { key: 'done',   label: 'المنجزون' },

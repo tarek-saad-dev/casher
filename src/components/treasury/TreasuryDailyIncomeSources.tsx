@@ -2,6 +2,8 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import type { TreasuryInvoicePeriodSummary } from '@/lib/reports/treasuryInvoiceReconciliation';
+import { groupTreasuryCashInSources } from '@/lib/treasury/professionalCashInGroups';
+import type { TreasuryIncomeItem } from '@/lib/treasury/incomeBreakdown';
 import type { DailyTreasuryData } from '@/lib/types/treasury';
 
 const money = new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -9,12 +11,13 @@ const cents = (n: number) => Math.round(n * 100);
 
 type PeriodRequest = { query: string; branchId: number; revision: number };
 
-export default function TreasuryDailyIncomeSources({ sources, total, children, periodSummary, periodRequest }: {
+export default function TreasuryDailyIncomeSources({ sources, total, children, periodSummary, periodRequest, professionalSources }: {
   sources: DailyTreasuryData['incomeSources'];
   total: number;
   children?: ReactNode;
   periodSummary?: TreasuryInvoicePeriodSummary;
   periodRequest?: PeriodRequest;
+  professionalSources?: DailyTreasuryData['professionalIncomeSources'];
 }) {
   const [open, setOpen] = useState(false);
   const [result, setResult] = useState<{ key: string; summary?: TreasuryInvoicePeriodSummary } | null>(null);
@@ -61,6 +64,25 @@ export default function TreasuryDailyIncomeSources({ sources, total, children, p
     ['تحصيل خدمات فواتير بدون تاريخ مؤكد', summary.undatedInvoiceServiceCash],
   ] as const : null;
 
+  const groups = professionalSources ? groupTreasuryCashInSources(professionalSources, total) : null;
+  const renderSource = ({ key, label, amount }: TreasuryIncomeItem) => (
+    <div key={key} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 py-2">
+      <dt>{timingRows && key === 'services' ? 'تحصيل خدمات الصنايعية' : label}</dt>
+      <dd className="tabular-nums" dir="ltr">{money.format(amount)}</dd>
+      {key === 'services' && timingRows && (
+        <dd className="col-span-full ms-2 mt-1 border-s border-border ps-2 text-xs">
+          <dl className="space-y-1">
+            {timingRows.filter(([, value], index) => index === 0 || value !== 0).map(([name, value]) => (
+              <div key={name} className="flex flex-wrap justify-between gap-2">
+                <dt>{name}</dt><dd className="tabular-nums" dir="ltr">{money.format(value)}</dd>
+              </div>
+            ))}
+          </dl>
+        </dd>
+      )}
+    </div>
+  );
+
   return (
     <details dir="rtl" onToggle={event => {
       const nextOpen = event.currentTarget.open;
@@ -93,23 +115,19 @@ export default function TreasuryDailyIncomeSources({ sources, total, children, p
           )}
           {sources.length === 0 && <p className="mt-3 text-sm text-muted-foreground">لا توجد حركات واردة في الفترة المحددة.</p>}
           <dl className="mt-3 divide-y divide-border text-sm">
-            {sources.map(({ key, label, amount }) => (
-              <div key={key} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 py-2">
-                <dt>{timingRows && key === 'services' ? 'تحصيل خدمات الصنايعية' : label}</dt>
-                <dd className="tabular-nums" dir="ltr">{money.format(amount)}</dd>
-                {key === 'services' && timingRows && (
-                  <dd className="col-span-full ms-2 mt-1 border-s border-border ps-2 text-xs">
-                    <dl className="space-y-1">
-                      {timingRows.filter(([, value], index) => index === 0 || value !== 0).map(([name, value]) => (
-                        <div key={name} className="flex flex-wrap justify-between gap-2">
-                          <dt>{name}</dt><dd className="tabular-nums" dir="ltr">{money.format(value)}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                  </dd>
-                )}
+            {groups ? groups.map(group => (
+              <div key={group.key} className="py-3">
+                <dt className="text-sm font-semibold">{group.label}</dt>
+                <dd className="mt-1 border-s border-border ps-3">
+                  <dl className="divide-y divide-border/60">{group.items.map(renderSource)}</dl>
+                  {group.key === 'review' && (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      دي مبالغ دخلت الخزنة، لكن نوعها المحاسبي مش مؤكد. مش معروضة كإيراد للمحل.
+                    </p>
+                  )}
+                </dd>
               </div>
-            ))}
+            )) : sources.map(renderSource)}
             <div className="flex flex-wrap justify-between gap-2 py-2 font-semibold">
               <dt>إجمالي الوارد (ج.م)</dt><dd className="tabular-nums" dir="ltr">{money.format(total)}</dd>
             </div>

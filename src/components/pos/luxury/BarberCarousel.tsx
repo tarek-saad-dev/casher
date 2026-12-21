@@ -156,7 +156,7 @@ export default function BarberCarousel({
       {/* Horizontal Scrollable Barbers */}
       <div
         ref={scrollRef}
-        className="scroll-fade-x scrollbar-none md:scrollbar-luxury flex gap-2 overflow-x-auto pb-2 md:gap-3 md:pb-3"
+        className="scroll-fade-x scrollbar-none md:scrollbar-luxury flex gap-2 overflow-x-auto pb-2 pe-4 md:gap-3 md:pb-3"
         dir="rtl"
       >
         {barbers.map((barber, idx) => {

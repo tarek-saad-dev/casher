@@ -210,7 +210,7 @@ export default function ServiceCatalog({ services, selectedBarber, onAddItem }: 
       </div>
 
       {/* Category Tabs */}
-      <div className="scroll-fade-x scrollbar-none md:scrollbar-luxury -mx-1 mb-4 flex items-center gap-2 overflow-x-auto px-1 pb-2">
+      <div className="scroll-fade-x scrollbar-none md:scrollbar-luxury -mx-1 mb-4 flex items-center gap-2 overflow-x-auto ps-1 pe-5 pb-2">
         {categoryTabs.map((tab) => {
           const isActive = activeTab === tab.id;
           // DRVO: one consistent selected state (Plum = navigation context).

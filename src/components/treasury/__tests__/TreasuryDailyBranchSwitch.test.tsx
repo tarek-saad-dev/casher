@@ -113,5 +113,5 @@ it('requests a compact period summary only when a permitted viewer expands the a
   session.manager = false;
   view.rerender(<TreasuryDailyView />);
   expect(screen.queryByText('صافي خدمات فواتير الفترة')).toBeNull();
-  expect(screen.getByText('مبيعات المنتجات')).toBeDefined();
+  expect(await screen.findByText('مبيعات المنتجات')).toBeDefined();
 });
