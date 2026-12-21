@@ -516,7 +516,7 @@ export function WorkforceAvailabilityPage() {
 
       {toast && (
         <div
-          className="fixed bottom-4 left-1/2 z-[60] -translate-x-1/2 rounded-lg bg-zinc-100 px-4 py-2 text-sm text-zinc-900 shadow-lg"
+          className="fixed bottom-4 left-1/2 z-[60] max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-lg text-center bg-zinc-100 px-4 py-2 text-sm text-zinc-900 shadow-lg"
           role="status"
           aria-live="polite"
         >

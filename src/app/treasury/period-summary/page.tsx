@@ -323,9 +323,9 @@ export default function TreasuryPeriodSummaryPage() {
       onClick={() => toggleSort(sKey)}
       className={`px-3 py-3 text-right text-xs font-semibold whitespace-nowrap cursor-pointer select-none
         hover:bg-muted transition-colors
-        ${sticky ? 'sticky bg-card z-10' : ''}
+        ${sticky ? (sKey === 'date' ? 'sticky bg-card z-10' : 'lg:sticky lg:left-0 bg-card z-10') : ''}
         ${colorClass}`}
-      style={sticky ? (sKey === 'date' ? { right: 0 } : { left: 0 }) : undefined}
+      style={sticky && sKey === 'date' ? { right: 0 } : undefined}
     >
       <span className="flex items-center gap-1 justify-end">
         {label}
@@ -564,8 +564,7 @@ export default function TreasuryPeriodSummaryPage() {
                               </td>
                               {/* Net — sticky left */}
                               <td
-                                className={`px-4 py-3.5 text-right whitespace-nowrap tabular-nums text-base font-bold sticky z-10 border-r border-border ${stickyBg} ${net.cls}`}
-                                style={{ left: 0 }}
+                                className={`px-4 py-3.5 text-right whitespace-nowrap tabular-nums text-base font-bold lg:sticky lg:left-0 z-10 border-r border-border ${stickyBg} ${net.cls}`}
                               >
                                 {net.text}
                               </td>
@@ -622,7 +621,7 @@ export default function TreasuryPeriodSummaryPage() {
                                   <button
                                     onClick={() => openModal('income', day.date)}
                                     title={`إضافة إيراد ليوم ${day.date}`}
-                                    className="p-1.5 rounded-lg bg-success-soft text-success border border-success/20 hover:bg-success/15 transition-colors"
+                                    className="inline-flex min-h-11 min-w-11 items-center justify-center md:min-h-0 md:min-w-0 p-1.5 rounded-lg bg-success-soft text-success border border-success/20 hover:bg-success/15 transition-colors"
                                   >
                                     <TrendingUp className="h-3.5 w-3.5" />
                                   </button>
@@ -630,7 +629,7 @@ export default function TreasuryPeriodSummaryPage() {
                                   <button
                                     onClick={() => openModal('expense', day.date)}
                                     title={`إضافة مصروف ليوم ${day.date}`}
-                                    className="p-1.5 rounded-lg bg-destructive-soft text-destructive border border-destructive/20 hover:bg-destructive-soft transition-colors"
+                                    className="inline-flex min-h-11 min-w-11 items-center justify-center md:min-h-0 md:min-w-0 p-1.5 rounded-lg bg-destructive-soft text-destructive border border-destructive/20 hover:bg-destructive-soft transition-colors"
                                   >
                                     <TrendingDown className="h-3.5 w-3.5" />
                                   </button>
@@ -638,7 +637,7 @@ export default function TreasuryPeriodSummaryPage() {
                                   <button
                                     onClick={() => openModal('transfer', day.date)}
                                     title={`تحويل ليوم ${day.date}`}
-                                    className="p-1.5 rounded-lg bg-info-soft text-info border border-info/20 hover:bg-info-soft transition-colors"
+                                    className="inline-flex min-h-11 min-w-11 items-center justify-center md:min-h-0 md:min-w-0 p-1.5 rounded-lg bg-info-soft text-info border border-info/20 hover:bg-info-soft transition-colors"
                                   >
                                     <ArrowRightLeft className="h-3.5 w-3.5" />
                                   </button>
@@ -672,8 +671,7 @@ export default function TreasuryPeriodSummaryPage() {
                               </td>
                               {/* MTD Net — sticky left */}
                               <td
-                                className={`px-4 py-2 text-right whitespace-nowrap tabular-nums text-sm font-semibold sticky z-10 border-r border-border ${mtdBg} ${mtdNet.cls} opacity-75`}
-                                style={{ left: 0 }}
+                                className={`px-4 py-2 text-right whitespace-nowrap tabular-nums text-sm font-semibold lg:sticky lg:left-0 z-10 border-r border-border ${mtdBg} ${mtdNet.cls} opacity-75`}
                               >
                                 {mtdNet.text}
                               </td>
@@ -705,9 +703,8 @@ export default function TreasuryPeriodSummaryPage() {
                         <td className="px-3 py-3 text-right tabular-nums text-success">{fmt(data.summary.totalIncome)}</td>
                         <td className="px-3 py-3 text-right tabular-nums text-destructive">{fmt(data.summary.totalExpense)}</td>
                         <td
-                          className={`px-3 py-3 text-right tabular-nums sticky z-10 border-r border-border bg-muted
+                          className={`px-3 py-3 text-right tabular-nums lg:sticky lg:left-0 z-10 border-r border-border bg-muted
                             ${data.summary.netTotal >= 0 ? 'text-success' : 'text-destructive'}`}
-                          style={{ left: 0 }}
                         >
                           {fmt(data.summary.netTotal)}
                         </td>

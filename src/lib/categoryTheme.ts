@@ -34,7 +34,7 @@ const palettes: [string, string, string][] = [
   // hex,      name,        emoji
   ['59,130,246',  'blue',     '✂️'],   // 0 · blue-500
   ['16,185,129',  'emerald',  '🪒'],   // 1 · emerald-500
-  ['168,85,247',  'purple',   '�'],   // 2 · purple-500
+  ['168,85,247',  'purple',   '🧴'],   // 2 · purple-500
   ['249,115,22',  'orange',   '🎁'],   // 3 · orange-500
   ['6,182,212',   'cyan',     '👦'],   // 4 · cyan-500
   ['245,158,11',  'amber',    '👑'],   // 5 · amber-500

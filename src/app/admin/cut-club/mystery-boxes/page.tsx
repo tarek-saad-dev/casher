@@ -180,7 +180,7 @@ export default function MysteryBoxesPage() {
   const isFormProbValid = totalFormProb === 100;
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a] text-white">
+    <div className="min-h-full force-dark bg-[#0a0a0a] text-white">
       <PageHeader
         icon={Package}
         title="صناديق الغموض"
@@ -351,7 +351,7 @@ export default function MysteryBoxesPage() {
       </div>
 
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>
-        <DialogContent className="bg-zinc-900 border-zinc-800 text-white max-w-xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="bg-zinc-900 border-zinc-800 text-white sm:max-w-xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-xl font-bold">صندوق غموض جديد</DialogTitle>
             <DialogDescription className="text-zinc-400">
@@ -396,7 +396,7 @@ export default function MysteryBoxesPage() {
               </div>
               <div className="space-y-2">
                 {formData.rewards.map((reward, idx) => (
-                  <div key={idx} className="grid grid-cols-5 gap-2 items-end">
+                  <div key={idx} className="grid grid-cols-3 gap-2 sm:grid-cols-5 items-end">
                     <div className="col-span-2">
                       <Input value={reward.nameAr} onChange={(e) => updateReward(idx, 'nameAr', e.target.value)} placeholder="الاسم" className="bg-zinc-800 border-zinc-700 text-sm" />
                     </div>

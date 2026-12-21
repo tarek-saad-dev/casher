@@ -404,7 +404,7 @@ export default function DailyPayrollSmartFixModal({
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent
-          className="bg-zinc-900 border-zinc-700 text-white max-w-lg max-h-[85vh] overflow-y-auto"
+          className="bg-zinc-900 border-zinc-700 text-white sm:max-w-lg max-h-[85dvh] overflow-y-auto"
           dir="rtl"
         >
           <DialogHeader>

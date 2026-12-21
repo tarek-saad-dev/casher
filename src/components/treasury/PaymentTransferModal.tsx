@@ -144,7 +144,7 @@ export default function PaymentTransferModal({ isOpen, onClose, onSuccess }: Pay
       />
 
       {/* Modal */}
-      <div className="relative w-full max-w-md bg-zinc-900 border border-zinc-700 rounded-2xl shadow-2xl overflow-hidden">
+      <div className="relative w-full max-w-md bg-zinc-900 border border-zinc-700 rounded-2xl shadow-2xl flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between p-5 border-b border-zinc-800 bg-gradient-to-r from-amber-500/10 to-transparent">
           <div className="flex items-center gap-3">
@@ -162,7 +162,7 @@ export default function PaymentTransferModal({ isOpen, onClose, onSuccess }: Pay
         </div>
 
         {/* Content */}
-        <form onSubmit={handleSubmit} className="p-5 space-y-4">
+        <form onSubmit={handleSubmit} className="p-5 space-y-4 min-h-0 flex-1 overflow-y-auto overscroll-contain">
           {/* Error Message */}
           {error && (
             <div className="bg-rose-950/30 border border-rose-500/30 rounded-xl p-3">

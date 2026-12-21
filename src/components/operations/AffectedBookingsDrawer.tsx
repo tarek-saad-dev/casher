@@ -530,7 +530,7 @@ export function AffectedBookingsDrawer({
                     <div className="flex flex-wrap gap-1">
                       <button
                         type="button"
-                        className="rounded-md border border-border px-2 py-1 text-[11px] hover:bg-background"
+                        className="min-h-10 rounded-md border border-border px-3 py-1 text-xs sm:min-h-0 sm:px-2 sm:text-[11px] hover:bg-background"
                         onClick={() => void loadAlternatives(row.bookingId)}
                         disabled={altsLoading === row.bookingId}
                       >
@@ -538,7 +538,7 @@ export function AffectedBookingsDrawer({
                       </button>
                       <button
                         type="button"
-                        className="rounded-md border border-border px-2 py-1 text-[11px] hover:bg-background"
+                        className="min-h-10 rounded-md border border-border px-3 py-1 text-xs sm:min-h-0 sm:px-2 sm:text-[11px] hover:bg-background"
                         disabled={busyId === row.bookingId}
                         onClick={() => void leavePending(row.bookingId)}
                       >
@@ -546,7 +546,7 @@ export function AffectedBookingsDrawer({
                       </button>
                       <button
                         type="button"
-                        className="rounded-md border border-border px-2 py-1 text-[11px] hover:bg-background"
+                        className="min-h-10 rounded-md border border-border px-3 py-1 text-xs sm:min-h-0 sm:px-2 sm:text-[11px] hover:bg-background"
                         disabled={busyId === row.bookingId}
                         onClick={() => void markCall(row.bookingId, 'pending_call')}
                       >
@@ -554,7 +554,7 @@ export function AffectedBookingsDrawer({
                       </button>
                       <button
                         type="button"
-                        className="rounded-md border border-border px-2 py-1 text-[11px] hover:bg-background"
+                        className="min-h-10 rounded-md border border-border px-3 py-1 text-xs sm:min-h-0 sm:px-2 sm:text-[11px] hover:bg-background"
                         disabled={busyId === row.bookingId}
                         onClick={() => void markCall(row.bookingId, 'called')}
                       >
@@ -563,7 +563,7 @@ export function AffectedBookingsDrawer({
                       {row.whatsappStatus === 'failed' && (
                         <button
                           type="button"
-                          className="rounded-md border border-amber-500/40 px-2 py-1 text-[11px] text-amber-800 hover:bg-amber-50 dark:text-amber-200"
+                          className="min-h-10 rounded-md border border-amber-500/40 px-3 py-1 text-xs sm:min-h-0 sm:px-2 sm:text-[11px] text-amber-800 hover:bg-amber-50 dark:text-amber-200"
                           disabled={busyId === row.bookingId}
                           onClick={() => void retryWa(row.bookingId)}
                         >
@@ -572,7 +572,7 @@ export function AffectedBookingsDrawer({
                       )}
                       <button
                         type="button"
-                        className="rounded-md border border-destructive/40 px-2 py-1 text-[11px] text-destructive hover:bg-destructive/10"
+                        className="min-h-10 rounded-md border border-destructive/40 px-3 py-1 text-xs sm:min-h-0 sm:px-2 sm:text-[11px] text-destructive hover:bg-destructive/10"
                         disabled={busyId === row.bookingId}
                         onClick={() => void cancelExplicit(row)}
                       >

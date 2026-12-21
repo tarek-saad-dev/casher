@@ -146,8 +146,8 @@ export default function AuditLogPage() {
       <div className="max-w-7xl mx-auto space-y-6">
 
         {/* Header */}
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
             <div className="p-3 bg-brand-soft rounded-xl border border-brand/20">
               <ShieldCheck className="h-7 w-7 text-brand" />
             </div>

@@ -347,7 +347,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
-const inputClass = 'w-full rounded border bg-background px-2 py-1 text-sm';
+const inputClass = 'min-h-11 w-full rounded border bg-background px-3 py-2 text-base sm:min-h-0 sm:px-2 sm:py-1 sm:text-sm';
 
 function KnowledgeForm({ onSave }: { onSave: (p: Record<string, unknown>) => void }) {
   const [key, setKey] = useState('');

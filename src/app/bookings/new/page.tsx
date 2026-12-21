@@ -236,7 +236,7 @@ export default function NewBookingPage() {
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto scrollbar-luxury-v">
-        <div className="max-w-2xl mx-auto p-6 space-y-6">
+        <div className="max-w-2xl mx-auto p-3 sm:p-6 space-y-6">
 
           {/* Client */}
           <Section title="العميل" icon={<User size={14} />}>

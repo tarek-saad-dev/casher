@@ -58,7 +58,7 @@ export default function CutClubMemberReviewPage(){
     }
     finally{setSaving(false);}
   };
-  return <main dir="rtl" lang="ar" className="mx-auto max-w-5xl space-y-6 p-5">
+  return <main dir="rtl" lang="ar" className="mx-auto max-w-5xl space-y-6 p-3 sm:p-5">
     <div className="flex flex-wrap items-center justify-between gap-4">
       <div><p className="text-sm font-bold text-amber-700">CUT CLUB / STAFF ONLY</p><h1 className="mt-2 text-3xl font-black">مراجعة ربط عضوية العملاء</h1>
         <p className="mt-3 text-sm text-slate-500">إثبات ملكية الرقم بـOTP لا يكفي وحده لصرف أرصدة العميل القديمة. راجع الهوية داخل الفرع قبل الربط.</p></div>

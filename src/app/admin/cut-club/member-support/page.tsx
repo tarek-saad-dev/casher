@@ -43,7 +43,7 @@ export default function CutClubMemberSupportPage(){
     finally{setBusy(false);}
   };
 
-  return <main dir="rtl" lang="ar" className="mx-auto max-w-3xl space-y-6 p-5">
+  return <main dir="rtl" lang="ar" className="mx-auto max-w-3xl space-y-6 p-3 sm:p-5">
     <div><p className="text-sm font-bold text-amber-700">CUT CLUB / STAFF ONLY</p>
       <h1 className="mt-2 text-3xl font-black">دعم عضويات العملاء</h1>
       <p className="mt-3 text-sm text-slate-500">ابحث برقم الموبايل الموثّق. تقدر تخرج العميل من كل الأجهزة أو تفك ربط محفظته. النقاط والقسائم مش بتتأثر.</p></div>

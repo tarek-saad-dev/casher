@@ -44,7 +44,7 @@ export default function SettingsPage() {
   });
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a] text-white">
+    <div className="min-h-full force-dark bg-[#0a0a0a] text-white">
       <PageHeader
         icon={SettingsIcon}
         title="إعدادات CUT CLUB"

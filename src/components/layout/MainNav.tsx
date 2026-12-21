@@ -196,7 +196,7 @@ export default function MainNav({ suppressMobileChrome = false }: MainNavProps) 
   // ── Shared item link ───────────────────────────────────────────────────────
   const itemClass = (active: boolean) =>
     cn(
-      'group relative flex min-h-9 items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[0.8125rem] transition-colors',
+      'group relative flex min-h-11 items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[0.8125rem] transition-colors',
       'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40',
       active
         ? 'bg-sidebar-active font-semibold text-sidebar-active-foreground before:absolute before:inset-y-1.5 before:start-0 before:w-[3px] before:rounded-full before:bg-brand'
@@ -245,7 +245,7 @@ export default function MainNav({ suppressMobileChrome = false }: MainNavProps) 
           aria-expanded={isExpanded}
           aria-controls={panelId}
           className={cn(
-            'flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-xs font-semibold transition-colors',
+            'flex min-h-11 w-full items-center gap-2 rounded-md px-2.5 text-xs font-semibold transition-colors',
             hasActive ? 'text-brand' : 'text-muted-foreground hover:bg-sidebar-hover hover:text-foreground',
           )}
         >
@@ -323,7 +323,7 @@ export default function MainNav({ suppressMobileChrome = false }: MainNavProps) 
   };
 
   const MobileNavContent = () => (
-    <div className="flex-1 overflow-y-auto px-3 py-3 scrollbar-luxury-v">
+    <div className="flex-1 overflow-y-auto overscroll-contain px-3 py-3 scrollbar-luxury-v">
       {permLoading ? (
         <NavSkeleton />
       ) : isAuthenticated && access ? (
@@ -377,7 +377,7 @@ export default function MainNav({ suppressMobileChrome = false }: MainNavProps) 
           aria-expanded={mobileMenuOpen}
           className={cn(
             'flex shrink-0 items-center justify-center rounded-lg border border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground',
-            isOperationsRoute ? 'size-8' : 'size-11',
+            'size-11',
           )}
         >
           {mobileMenuOpen ? <X className="size-5" aria-hidden /> : <Menu className="size-5" aria-hidden />}
@@ -407,7 +407,7 @@ export default function MainNav({ suppressMobileChrome = false }: MainNavProps) 
                   </div>
                 </div>
                 {currentPageLabel && (
-                  <div className="mt-3 truncate rounded-lg bg-brand-soft px-3 py-2 text-xs text-muted-foreground">
+                  <div className="mt-3 break-words rounded-lg bg-brand-soft px-3 py-2 text-xs text-muted-foreground">
                     <span className="font-semibold text-brand">الصفحة الحالية: </span>
                     {activeCategoryTitle && <span>{activeCategoryTitle} › </span>}
                     {currentSectionLabel && <span>{currentSectionLabel} › </span>}
@@ -419,7 +419,7 @@ export default function MainNav({ suppressMobileChrome = false }: MainNavProps) 
                 type="button"
                 onClick={() => closeMobileMenu()}
                 aria-label="إغلاق القائمة"
-                className="flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted"
+                className="flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted"
               >
                 <X className="size-5" aria-hidden />
               </button>

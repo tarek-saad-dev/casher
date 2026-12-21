@@ -242,7 +242,7 @@ export default function PaymentMethodDetailsModal({
 
         {/* ── Summary strip ── */}
         {!loading && !error && (
-          <div className="grid grid-cols-4 gap-3 px-5 py-3 border-b border-zinc-800 bg-zinc-950/40">
+          <div className="grid grid-cols-2 gap-3 px-4 sm:grid-cols-4 sm:px-5 py-3 border-b border-zinc-800 bg-zinc-950/40">
             <div className="text-center">
               <p className="text-[11px] text-zinc-500 mb-0.5">إجمالي الوارد</p>
               <p className="text-sm font-bold text-emerald-400">{fmt(totalIn)} ج.م</p>

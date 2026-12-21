@@ -185,7 +185,7 @@ export default function ClassificationSettingsPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#050505] p-4 md:p-6" dir="rtl">
+    <div className="min-h-full force-dark bg-[#050505] p-4 md:p-6" dir="rtl">
       <PageHeader
         title="إعدادات التصنيف المحاسبي"
         description="تحكم إداري في قواعد التصنيف — لا يعدّل حركات الخزنة"

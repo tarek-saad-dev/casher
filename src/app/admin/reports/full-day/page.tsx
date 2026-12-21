@@ -429,7 +429,7 @@ export default function FullDayReportPage() {
       />
 
       {/* Sticky action bar */}
-      <div className="sticky top-2 z-20 rounded-2xl border border-brand/30 bg-background backdrop-blur p-4 shadow-lg shadow-black/20 space-y-3">
+      <div className="static sm:sticky sm:top-2 z-20 rounded-2xl border border-brand/30 bg-background backdrop-blur p-4 shadow-lg shadow-black/20 space-y-3">
         <div className="flex flex-wrap items-end gap-3 justify-between">
           <div className="flex flex-wrap items-end gap-2">
             <div className="space-y-1">
@@ -464,7 +464,7 @@ export default function FullDayReportPage() {
             <Button
               disabled={!report || waBusy || loading}
               onClick={() => void sendWhatsAppSequential()}
-              className="bg-success hover:bg-success/85 text-success-foreground min-w-[180px]"
+              className="bg-success hover:bg-success/85 text-success-foreground min-w-0 sm:min-w-[180px]"
               title="إرسال تقرير اليوم لكل الموظفين الجاهزين"
             >
               {waBusy ? (
@@ -479,7 +479,7 @@ export default function FullDayReportPage() {
               disabled={!report || waBusy || loading || (report?.whatsapp.readyToSend ?? 0) === 0}
               variant="outline"
               onClick={openEmployeePick}
-              className="border-success/50 text-success hover:bg-success-soft min-w-[140px]"
+              className="border-success/50 text-success hover:bg-success-soft min-w-0 sm:min-w-[140px]"
               title="إرسال تقرير اليوم لموظف واحد فقط"
             >
               <Users className="h-4 w-4 ml-1" />
@@ -506,7 +506,7 @@ export default function FullDayReportPage() {
             <Button
               disabled={!report || waBusy || loading}
               onClick={() => void sendOwnerWhatsApp()}
-              className="bg-primary hover:bg-primary-hover text-primary-foreground min-w-[160px]"
+              className="bg-primary hover:bg-primary-hover text-primary-foreground min-w-0 sm:min-w-[160px]"
             >
               {waBusy ? (
                 <Loader2 className="h-4 w-4 animate-spin ml-1" />
@@ -527,8 +527,8 @@ export default function FullDayReportPage() {
             </Button>
             <Button
               disabled={waBusy || loading}
-              onClick={() => void runNightlyCloseNow(false)}
-              className="bg-brand hover:bg-brand/85 text-brand-foreground min-w-[150px]"
+              onClick={() => { if (window.confirm('قفل اليوم الآن تنفيذ كامل وفوري. متأكد؟')) void runNightlyCloseNow(false); }}
+              className="bg-destructive hover:bg-destructive/85 text-destructive-foreground min-w-0 sm:min-w-[150px] max-md:w-full max-md:mt-2"
               title="يشغّل سكربت قفل اليوم فور الضغط — من غير انتظار الكرون 02:40"
             >
               {waBusy ? (
@@ -1113,7 +1113,7 @@ export default function FullDayReportPage() {
               if (!open) setTargetDetailsEmpId(null);
             }}
           >
-            <DialogContent className="max-w-md bg-background border-border" dir="rtl">
+            <DialogContent className="sm:max-w-md bg-background border-border" dir="rtl">
               <DialogHeader>
                 <DialogTitle className="text-foreground flex items-center gap-2">
                   <Target className="h-4 w-4 text-success" />
@@ -1192,7 +1192,7 @@ export default function FullDayReportPage() {
       })()}
 
       <Dialog open={employeePickOpen} onOpenChange={setEmployeePickOpen}>
-        <DialogContent className="max-w-md bg-background border-border" dir="rtl">
+        <DialogContent className="sm:max-w-md bg-background border-border" dir="rtl">
           <DialogHeader>
             <DialogTitle className="text-foreground">إرسال التقرير لموظف معيّن</DialogTitle>
           </DialogHeader>
@@ -1244,7 +1244,7 @@ export default function FullDayReportPage() {
       </Dialog>
 
       <Dialog open={ownerPreviewOpen} onOpenChange={setOwnerPreviewOpen}>
-        <DialogContent className="max-w-lg bg-background border-border" dir="rtl">
+        <DialogContent className="sm:max-w-lg bg-background border-border" dir="rtl">
           <DialogHeader>
             <DialogTitle className="text-foreground">
               معاينة تقرير المالك
@@ -1272,7 +1272,7 @@ export default function FullDayReportPage() {
       </Dialog>
 
       <Dialog open={recipientsOpen} onOpenChange={setRecipientsOpen}>
-        <DialogContent className="max-w-md bg-background border-border" dir="rtl">
+        <DialogContent className="sm:max-w-md bg-background border-border" dir="rtl">
           <DialogHeader>
             <DialogTitle className="text-foreground flex items-center gap-2">
               <UserCog className="h-4 w-4 text-info" />

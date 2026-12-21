@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 
 export default function PaymentsPage() {
   return (
-    <div className="p-6 max-w-7xl mx-auto">
+    <div className="p-3 sm:p-6 max-w-7xl mx-auto">
       <PageHeader
         title="المدفوعات والتحصيلات"
         description="إدارة المدفوعات الجزئية والتحصيلات والتسويات"

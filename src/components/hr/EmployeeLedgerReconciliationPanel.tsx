@@ -664,7 +664,7 @@ export default function EmployeeLedgerReconciliationPanel() {
       </p>
 
       <Dialog open={mappingOpen} onOpenChange={setMappingOpen}>
-        <DialogContent className="bg-surface border-border text-foreground max-w-lg" dir="rtl">
+        <DialogContent className="bg-surface border-border text-foreground sm:max-w-lg" dir="rtl">
           <DialogHeader>
             <DialogTitle>ربط التصنيف بموظف</DialogTitle>
             <DialogDescription className="text-muted-foreground">
@@ -717,7 +717,7 @@ export default function EmployeeLedgerReconciliationPanel() {
       </Dialog>
 
       <Dialog open={voidOpen} onOpenChange={setVoidOpen}>
-        <DialogContent className="bg-surface border-border text-foreground max-w-lg" dir="rtl">
+        <DialogContent className="bg-surface border-border text-foreground sm:max-w-lg" dir="rtl">
           <DialogHeader>
             <DialogTitle>إلغاء قيد الدفتر</DialogTitle>
             <DialogDescription className="text-warning">
@@ -756,7 +756,7 @@ export default function EmployeeLedgerReconciliationPanel() {
       </Dialog>
 
       <Dialog open={syncOpen} onOpenChange={setSyncOpen}>
-        <DialogContent className="bg-surface border-border text-foreground max-w-xl" dir="rtl">
+        <DialogContent className="bg-surface border-border text-foreground sm:max-w-xl" dir="rtl">
           <DialogHeader>
             <DialogTitle>مزامنة دفتر الموظفين</DialogTitle>
             <DialogDescription className="text-warning">
@@ -827,7 +827,7 @@ export default function EmployeeLedgerReconciliationPanel() {
       </Dialog>
 
       <Dialog open={auditOpen} onOpenChange={setAuditOpen}>
-        <DialogContent className="bg-surface border-border text-foreground max-w-5xl max-h-[85vh] overflow-y-auto" dir="rtl">
+        <DialogContent className="bg-surface border-border text-foreground sm:max-w-5xl max-h-[85vh] overflow-y-auto" dir="rtl">
           <DialogHeader>
             <DialogTitle>فحص مصدر اليوميات — {month}</DialogTitle>
             <DialogDescription className="text-muted-foreground">

@@ -213,7 +213,7 @@ export default function BookingDetailPage({ params }: { params: Promise<{ id: st
       </div>
 
       <div className="flex-1 overflow-y-auto scrollbar-luxury-v">
-        <div className="max-w-2xl mx-auto p-6 space-y-5">
+        <div className="max-w-2xl mx-auto p-3 sm:p-6 space-y-5">
 
           {/* Actions */}
           {!isTerminal && (

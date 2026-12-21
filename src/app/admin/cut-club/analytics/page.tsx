@@ -96,7 +96,7 @@ export default function AnalyticsPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a] text-white">
+    <div className="min-h-full force-dark bg-[#0a0a0a] text-white">
       <PageHeader
         icon={BarChart3}
         title="تحليلات الاقتصاد"
@@ -213,7 +213,7 @@ export default function AnalyticsPage() {
                             className="w-full bg-gradient-to-t from-cyan-500 to-blue-500 rounded-t-lg transition-all hover:from-cyan-400 hover:to-blue-400"
                             style={{ height: `${height * 2}px` }}
                           />
-                          <div className="absolute -top-8 left-1/2 -translate-x-1/2 opacity-0 group-hover:opacity-100 transition-opacity bg-zinc-800 px-2 py-1 rounded text-xs whitespace-nowrap">
+                          <div className="absolute -top-8 left-1/2 -translate-x-1/2 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity bg-zinc-800 px-2 py-1 rounded text-xs whitespace-nowrap">
                             {formatCurrency(month.revenue)}
                           </div>
                         </div>
@@ -283,7 +283,7 @@ export default function AnalyticsPage() {
                             <span className="font-medium text-white">{reward.name}</span>
                           </div>
                         </div>
-                        <div className="grid grid-cols-3 gap-4 text-sm">
+                        <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-3 sm:gap-4 text-sm">
                           <div>
                             <p className="text-zinc-400 text-xs">المشتريات</p>
                             <p className="font-bold text-white">{formatNumber(reward.purchases)}</p>

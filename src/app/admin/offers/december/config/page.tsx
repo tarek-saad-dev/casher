@@ -15,7 +15,7 @@ export default function DecemberConfig(){
  async function changeState(e:React.FormEvent){e.preventDefault();if(busy||!confirmed||!action||reason.trim().length<5)return;setBusy(true);setError('');setSaved(false);
  try{const r=await fetch('/api/admin/offers/december/lifecycle',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,reason,confirm:true})});const d=await r.json();if(!r.ok||d.ok!==true)throw Error(d.code);setStatus(d.status);setAction('');setReason('');setConfirmed(false);}
  catch{setError('تعذر تغيير حالة الحملة. راجع جاهزية التشغيل والمدة المحددة.');}finally{setBusy(false);}}
- return <main dir="rtl" className="mx-auto max-w-3xl p-5 space-y-5">
+ return <main dir="rtl" className="mx-auto max-w-3xl p-3 sm:p-5 space-y-5">
  <header><p className="text-red-600 font-bold text-sm">CUT / DECEMBER EXAM</p><h1 className="text-3xl font-black">إعدادات الخصومات</h1><p className="text-muted-foreground mt-2">1–31 ديسمبر 2026 · توقيت القاهرة. حفظ المسودة لا ينشر الحملة أو يفعل الخصومات.</p></header>
  <a href="/admin/offers/december/analytics" className="underline text-sm ml-4">نتائج الحملة</a><a href="/admin/offers/december" className="underline text-sm">مراجعة المشاركين</a>
  <p>الحالة: {status||'غير متاحة'}</p>

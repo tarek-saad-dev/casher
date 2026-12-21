@@ -210,7 +210,7 @@ export default function ServiceCatalog({ services, selectedBarber, onAddItem }: 
       </div>
 
       {/* Category Tabs */}
-      <div className="scrollbar-none md:scrollbar-luxury -mx-1 mb-4 flex items-center gap-2 overflow-x-auto px-1 pb-2">
+      <div className="scroll-fade-x scrollbar-none md:scrollbar-luxury -mx-1 mb-4 flex items-center gap-2 overflow-x-auto px-1 pb-2">
         {categoryTabs.map((tab) => {
           const isActive = activeTab === tab.id;
           // DRVO: one consistent selected state (Plum = navigation context).
@@ -251,7 +251,7 @@ export default function ServiceCatalog({ services, selectedBarber, onAddItem }: 
       </div>
 
       {/* Services Grid */}
-      <div className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-2.5 sm:gap-3">
+      <div className="grid min-w-0 grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-2.5 sm:gap-3">
         {filteredServices.map((svc) => {
           const isHot = svc.SalesCount >= hotThreshold && svc.SalesCount > 0;
           const duration = getServiceDuration(svc.ProName);

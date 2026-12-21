@@ -127,7 +127,7 @@ export default function ProductCatalog({ products, onAddItem, onToast, loading }
           </p>
         </div>
       ) : (
-        <div className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-2.5 sm:gap-3">
+        <div className="grid min-w-0 grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-2.5 sm:gap-3">
           {filtered.map((p) => {
             const isOut = p.stockStatus === 'out';
             const status = STATUS_META[p.stockStatus];

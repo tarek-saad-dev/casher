@@ -343,7 +343,7 @@ export function BookingDetailsModal({ item, onClose, onDelete, onEdit, onCancel,
             </div>
             <span className="text-lg font-bold text-foreground">BK-{item.sourceId}</span>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg text-muted-foreground/70 hover:text-foreground hover:bg-surface-muted transition-all">
+          <button onClick={onClose} className="grid min-h-11 min-w-11 place-items-center md:min-h-0 md:min-w-0 p-1.5 rounded-lg text-muted-foreground/70 hover:text-foreground hover:bg-surface-muted transition-all">
             <X size={18} />
           </button>
         </div>

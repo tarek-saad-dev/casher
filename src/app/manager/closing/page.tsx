@@ -177,7 +177,7 @@ export default function ManagerClosingPage() {
   }, [data]);
 
   return (
-    <div className="min-h-screen bg-background p-4 md:p-6" dir="rtl">
+    <div className="min-h-full bg-background p-4 md:p-6" dir="rtl">
       <div className="mx-auto max-w-6xl space-y-5">
         <div className="flex flex-col gap-4 rounded-2xl border border-border bg-surface/60 p-5 md:flex-row md:items-center md:justify-between">
           <div>

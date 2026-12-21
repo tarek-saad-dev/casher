@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Package, Plus, Edit2, Loader2, Search, X, Check, Eye, EyeOff, Upload, Download,
   ImageIcon, ChevronDown, ChevronUp, FileSpreadsheet, RotateCcw, AlertTriangle,
@@ -99,6 +99,16 @@ const IMPORT_STATUS_BADGE: Record<ImportRow['status'], string> = {
 };
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
+
+/** Labelled field inside a mobile card (the desktop table keeps its columns). */
+function MobileField({ label, children, className = '' }: { label: string; children: ReactNode; className?: string }) {
+  return (
+    <div className={`min-w-0 ${className}`}>
+      <dt className="text-[11px] text-muted-foreground">{label}</dt>
+      <dd className="mt-0.5 min-w-0 break-words text-sm text-foreground">{children}</dd>
+    </div>
+  );
+}
 
 const money = (n: number | null | undefined) =>
   n == null ? '—' : `${Number(n).toLocaleString('ar-EG', { maximumFractionDigits: 2 })} ج.م`;
@@ -554,12 +564,12 @@ export default function AdminProductsPage() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="بحث بالاسم أو الكود أو الباركود..."
-            className="bg-card border-border text-foreground pr-9"
+            className="min-h-11 bg-card border-border text-base text-foreground pr-9 md:min-h-0 md:text-sm"
           />
         </div>
 
         <Select value={catFilter} onValueChange={setCatFilter}>
-          <SelectTrigger className="w-40 bg-card border-border text-foreground"><SelectValue placeholder="التصنيف" /></SelectTrigger>
+          <SelectTrigger className="min-h-11 w-40 bg-card border-border text-foreground md:min-h-0"><SelectValue placeholder="التصنيف" /></SelectTrigger>
           <SelectContent className="bg-muted border-border">
             <SelectItem value="all">كل التصنيفات</SelectItem>
             {categoryOptions.map((c) => (
@@ -569,7 +579,7 @@ export default function AdminProductsPage() {
         </Select>
 
         <Select value={brandFilter} onValueChange={setBrandFilter}>
-          <SelectTrigger className="w-40 bg-card border-border text-foreground"><SelectValue placeholder="العلامة" /></SelectTrigger>
+          <SelectTrigger className="min-h-11 w-40 bg-card border-border text-foreground md:min-h-0"><SelectValue placeholder="العلامة" /></SelectTrigger>
           <SelectContent className="bg-muted border-border">
             <SelectItem value="all">كل العلامات</SelectItem>
             {brandOptions.map((b) => (<SelectItem key={b} value={b}>{b}</SelectItem>))}
@@ -577,7 +587,7 @@ export default function AdminProductsPage() {
         </Select>
 
         <Select value={stockFilter} onValueChange={(v) => setStockFilter(v as 'all' | StockStatus)}>
-          <SelectTrigger className="w-40 bg-card border-border text-foreground"><SelectValue placeholder="المخزون" /></SelectTrigger>
+          <SelectTrigger className="min-h-11 w-40 bg-card border-border text-foreground md:min-h-0"><SelectValue placeholder="المخزون" /></SelectTrigger>
           <SelectContent className="bg-muted border-border">
             <SelectItem value="all">كل حالات المخزون</SelectItem>
             <SelectItem value="ok">متوفر</SelectItem>
@@ -592,7 +602,7 @@ export default function AdminProductsPage() {
               key={f}
               type="button"
               onClick={() => setStatusFilter(f)}
-              className={`px-3 py-1.5 rounded-lg border transition-colors font-medium ${
+              className={`inline-flex min-h-11 items-center px-3 py-1.5 rounded-lg border transition-colors font-medium md:min-h-0 ${
                 statusFilter === f
                   ? f === 'active'
                     ? 'bg-success-soft border-success/40 text-success'
@@ -615,7 +625,7 @@ export default function AdminProductsPage() {
         <div className="flex items-center gap-3 p-3 rounded-lg border border-destructive/30 bg-destructive-soft text-destructive text-sm">
           <X className="w-4 h-4 shrink-0" />
           {error}
-          <button type="button" onClick={() => setError('')} className="mr-auto opacity-60 hover:opacity-100">×</button>
+          <button type="button" onClick={() => setError('')} aria-label="إغلاق" className="mr-auto grid min-h-11 min-w-11 shrink-0 place-items-center opacity-60 hover:opacity-100 md:min-h-0 md:min-w-0">×</button>
         </div>
       )}
 
@@ -628,13 +638,111 @@ export default function AdminProductsPage() {
         <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
           <Package className="w-10 h-10 mb-3 opacity-30" />
           <p className="text-sm">لا توجد منتجات مطابقة</p>
-          <Button size="sm" className="mt-4 bg-primary hover:bg-primary/85 text-primary-foreground" onClick={openCreate}>
+          <Button size="sm" className="mt-4 min-h-11 bg-primary hover:bg-primary/85 text-primary-foreground md:min-h-0" onClick={openCreate}>
             <Plus className="w-4 h-4 ml-1" />
             إضافة منتج
           </Button>
         </div>
       ) : (
         <div className="rounded-xl border border-border bg-card overflow-hidden">
+          {/* Mobile cards (<md): same data/actions as the table below. */}
+          <div className="space-y-3 p-3 md:hidden">
+            {displayed.map((p) => {
+              const s = stock[p.productId];
+              return (
+                <article key={p.productId} className={`space-y-3 rounded-xl border border-border bg-card p-3 ${p.isActive ? '' : 'opacity-60'}`}>
+                  <div className="flex items-start gap-3">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={p.imageUrl || FALLBACK_IMAGE}
+                      alt={p.nameAr}
+                      loading="lazy"
+                      onError={(e) => {
+                        if (!e.currentTarget.src.endsWith(FALLBACK_IMAGE)) e.currentTarget.src = FALLBACK_IMAGE;
+                      }}
+                      className="h-14 w-14 shrink-0 rounded-lg border border-border bg-muted object-cover"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <h3 className="break-words text-sm font-medium text-foreground">{p.nameAr}</h3>
+                      {p.brand && <div className="mt-0.5 break-words text-[11px] text-muted-foreground">{p.brand}</div>}
+                      <div className="mt-1 break-all text-right font-mono text-xs text-foreground" dir="ltr">
+                        <bdi>{p.productCode ?? '—'}</bdi>
+                        {p.barcode && <div className="text-[10px] text-muted-foreground"><bdi>{p.barcode}</bdi></div>}
+                      </div>
+                    </div>
+                    <span className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+                      p.isActive
+                        ? 'bg-success-soft border-success/30 text-success'
+                        : 'bg-muted border-border text-muted-foreground'
+                    }`}>
+                      <span className={`h-1.5 w-1.5 rounded-full ${p.isActive ? 'bg-success' : 'bg-muted-foreground/40'}`} />
+                      {p.isActive ? 'نشط' : 'متوقف'}
+                    </span>
+                  </div>
+
+                  <dl className="grid grid-cols-2 gap-x-3 gap-y-2">
+                    <MobileField label="التصنيف">{p.catName ?? '—'}</MobileField>
+                    <MobileField label="المخزون">
+                      {s ? (
+                        <span className="flex flex-wrap items-center gap-2">
+                          <bdi>{s.qty}</bdi>
+                          <Badge variant="outline" className={`text-[10px] ${STOCK_BADGE[s.status]}`}>
+                            {STOCK_LABEL[s.status]}
+                          </Badge>
+                        </span>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      )}
+                    </MobileField>
+                    <MobileField label="سعر البيع">
+                      <bdi className="font-semibold text-warning">{money(p.sellingPrice)}</bdi>
+                    </MobileField>
+                    <MobileField label="سعر الشراء">
+                      <bdi className="text-muted-foreground">{money(p.purchaseCost)}</bdi>
+                    </MobileField>
+                  </dl>
+
+                  <div className="grid grid-cols-3 gap-2">
+                    <Button
+                      variant="outline"
+                      className="min-h-11 gap-1.5 border-border px-2 text-muted-foreground hover:text-info"
+                      title="التفاصيل والحركات" onClick={() => openDetail(p)}
+                    >
+                      <Eye className="h-4 w-4" />
+                      التفاصيل
+                    </Button>
+                    <Button
+                      variant="outline"
+                      className="min-h-11 gap-1.5 border-border px-2 text-muted-foreground hover:text-warning"
+                      title="تعديل" onClick={() => openEdit(p)}
+                    >
+                      <Edit2 className="h-4 w-4" />
+                      تعديل
+                    </Button>
+                    <Button
+                      variant="outline"
+                      className={`min-h-11 gap-1.5 border-border px-2 ${p.isActive
+                        ? 'text-muted-foreground hover:text-destructive hover:bg-destructive-soft'
+                        : 'text-muted-foreground hover:text-success hover:bg-success-soft'}`}
+                      onClick={() => handleToggle(p)}
+                      disabled={toggling === p.productId}
+                      title={p.isActive ? 'إيقاف المنتج' : 'إعادة تفعيل المنتج'}
+                    >
+                      {toggling === p.productId ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : p.isActive ? (
+                        <><EyeOff className="h-4 w-4" />إيقاف</>
+                      ) : (
+                        <><RotateCcw className="h-4 w-4" />تفعيل</>
+                      )}
+                    </Button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+
+          <div className="hidden md:block">
           <Table>
             <TableHeader>
               <TableRow className="border-border hover:bg-transparent">
@@ -675,8 +783,8 @@ export default function AdminProductsPage() {
                       {p.barcode && <div className="text-right text-[10px] text-muted-foreground">{p.barcode}</div>}
                     </TableCell>
                     <TableCell className="text-sm text-foreground">{p.catName ?? '—'}</TableCell>
-                    <TableCell className="text-sm font-semibold text-warning">{money(p.sellingPrice)}</TableCell>
-                    <TableCell className="text-sm text-muted-foreground">{money(p.purchaseCost)}</TableCell>
+                    <TableCell className="text-sm font-semibold text-warning"><bdi>{money(p.sellingPrice)}</bdi></TableCell>
+                    <TableCell className="text-sm text-muted-foreground"><bdi>{money(p.purchaseCost)}</bdi></TableCell>
                     <TableCell>
                       {s ? (
                         <div className="flex items-center gap-2">
@@ -733,6 +841,7 @@ export default function AdminProductsPage() {
               })}
             </TableBody>
           </Table>
+          </div>
           <div className="px-4 py-2 text-xs text-muted-foreground border-t border-border">
             عرض {displayed.length} من {products.length} منتج — النشط: {activeCount}
           </div>
@@ -741,7 +850,7 @@ export default function AdminProductsPage() {
 
       {/* ───────── Add / Edit dialog ───────── */}
       <Dialog open={formOpen} onOpenChange={setFormOpen}>
-        <DialogContent className="bg-card border-border text-foreground max-w-xl max-h-[90vh] overflow-y-auto" dir="rtl">
+        <DialogContent className="bg-card border-border text-foreground sm:max-w-xl max-h-[90vh] overflow-y-auto" dir="rtl">
           <DialogHeader>
             <DialogTitle>{editing ? 'تعديل المنتج' : 'منتج جديد'}</DialogTitle>
           </DialogHeader>
@@ -789,7 +898,7 @@ export default function AdminProductsPage() {
             <button
               type="button"
               onClick={() => setShowAdvanced((v) => !v)}
-              className="flex items-center gap-1.5 text-xs font-medium text-warning hover:text-warning"
+              className="flex min-h-11 items-center gap-1.5 text-xs font-medium text-warning hover:text-warning md:min-h-0"
             >
               {showAdvanced ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
               {showAdvanced ? 'إخفاء الخيارات المتقدمة' : 'خيارات متقدمة (باركود، علامة، صورة، حد إعادة الطلب...)'}
@@ -871,7 +980,7 @@ export default function AdminProductsPage() {
                         className="hidden"
                         onChange={(e) => handleUpload(e.target.files?.[0])}
                       />
-                      <Button type="button" variant="outline" size="sm" className="border-border gap-1.5"
+                      <Button type="button" variant="outline" size="sm" className="min-h-11 border-border gap-1.5 md:min-h-0"
                         onClick={() => fileRef.current?.click()} disabled={uploading}>
                         {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
                         {uploading ? 'جاري الرفع...' : 'رفع صورة'}
@@ -913,7 +1022,7 @@ export default function AdminProductsPage() {
 
       {/* ───────── Detail dialog ───────── */}
       <Dialog open={detailOpen} onOpenChange={setDetailOpen}>
-        <DialogContent className="bg-card border-border text-foreground max-w-3xl max-h-[90vh] overflow-y-auto" dir="rtl">
+        <DialogContent className="bg-card border-border text-foreground sm:max-w-3xl max-h-[90vh] overflow-y-auto" dir="rtl">
           <DialogHeader>
             <DialogTitle>{detail?.product.nameAr ?? 'تفاصيل المنتج'}</DialogTitle>
           </DialogHeader>
@@ -926,7 +1035,7 @@ export default function AdminProductsPage() {
             <p className="text-sm text-destructive">{detailError}</p>
           ) : detail ? (
             <div className="space-y-5 pt-2">
-              <div className="flex gap-4">
+              <div className="flex flex-col gap-4 sm:flex-row">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={detail.product.imageUrl || FALLBACK_IMAGE} alt={detail.product.nameAr}
                   className="w-24 h-24 rounded-xl object-cover border border-border bg-muted" />
@@ -946,6 +1055,26 @@ export default function AdminProductsPage() {
               <section>
                 <h3 className="text-sm font-semibold text-foreground mb-2">المخزون حسب الفرع</h3>
                 <div className="rounded-lg border border-border overflow-hidden">
+                  <div className="divide-y divide-border md:hidden">
+                    {detail.stockByBranch.length === 0 ? (
+                      <p className="p-3 text-center text-sm text-muted-foreground">لا توجد فروع</p>
+                    ) : detail.stockByBranch.map((b) => (
+                      <div key={b.branchId} className="space-y-2 p-3">
+                        <div className="break-words text-sm font-medium text-foreground">{b.branchName}</div>
+                        <dl className="grid grid-cols-2 gap-x-3 gap-y-2">
+                          <MobileField label="الكمية">
+                            <bdi className={`font-semibold ${Number(b.qtyOnHand) <= 0 ? 'text-destructive' : 'text-foreground'}`}>
+                              {Number(b.qtyOnHand)}
+                            </bdi>
+                          </MobileField>
+                          <MobileField label="حد إعادة الطلب">
+                            <bdi className="text-muted-foreground">{b.reorderLevel ?? '—'}</bdi>
+                          </MobileField>
+                        </dl>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="hidden md:block">
                   <Table>
                     <TableHeader>
                       <TableRow className="border-border hover:bg-transparent">
@@ -968,12 +1097,39 @@ export default function AdminProductsPage() {
                       ))}
                     </TableBody>
                   </Table>
+                  </div>
                 </div>
               </section>
 
               <section>
                 <h3 className="text-sm font-semibold text-foreground mb-2">آخر حركات المخزون</h3>
                 <div className="rounded-lg border border-border overflow-hidden max-h-72 overflow-y-auto">
+                  <div className="divide-y divide-border md:hidden">
+                    {detail.movements.length === 0 ? (
+                      <p className="p-3 text-center text-sm text-muted-foreground">لا توجد حركات</p>
+                    ) : detail.movements.map((m) => (
+                      <div key={m.movementId} className="space-y-2 p-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="min-w-0 break-words text-sm text-foreground">{movementTypeLabel(m.movementType)}</span>
+                          <bdi dir="ltr" className={`shrink-0 text-sm font-semibold ${Number(m.quantityDelta) < 0 ? 'text-destructive' : 'text-success'}`}>
+                            {Number(m.quantityDelta) > 0 ? '+' : ''}{Number(m.quantityDelta)}
+                          </bdi>
+                        </div>
+                        <dl className="grid grid-cols-2 gap-x-3 gap-y-2">
+                          <MobileField label="التاريخ">
+                            <bdi className="text-xs text-muted-foreground">{formatDate(m.createdAt)}</bdi>
+                          </MobileField>
+                          <MobileField label="الرصيد بعد">
+                            <bdi>{m.quantityAfter ?? '—'}</bdi>
+                          </MobileField>
+                          <MobileField label="السبب" className="col-span-2">
+                            <span className="text-xs text-muted-foreground">{m.reason ?? '—'}</span>
+                          </MobileField>
+                        </dl>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="hidden md:block">
                   <Table>
                     <TableHeader>
                       <TableRow className="border-border hover:bg-transparent">
@@ -989,7 +1145,7 @@ export default function AdminProductsPage() {
                         <TableRow><TableCell colSpan={5} className="text-center text-muted-foreground text-sm">لا توجد حركات</TableCell></TableRow>
                       ) : detail.movements.map((m) => (
                         <TableRow key={m.movementId} className="border-border">
-                          <TableCell className="py-2 text-xs text-muted-foreground">{formatDate(m.createdAt)}</TableCell>
+                          <TableCell className="py-2 text-xs text-muted-foreground"><bdi>{formatDate(m.createdAt)}</bdi></TableCell>
                           <TableCell className="py-2 text-xs">{movementTypeLabel(m.movementType)}</TableCell>
                           <TableCell className={`py-2 text-sm font-semibold ${Number(m.quantityDelta) < 0 ? 'text-destructive' : 'text-success'}`} dir="ltr">
                             <span className="block text-right">{Number(m.quantityDelta) > 0 ? '+' : ''}{Number(m.quantityDelta)}</span>
@@ -1000,6 +1156,7 @@ export default function AdminProductsPage() {
                       ))}
                     </TableBody>
                   </Table>
+                  </div>
                 </div>
               </section>
             </div>
@@ -1009,7 +1166,7 @@ export default function AdminProductsPage() {
 
       {/* ───────── Import dialog ───────── */}
       <Dialog open={importOpen} onOpenChange={setImportOpen}>
-        <DialogContent className="bg-card border-border text-foreground max-w-3xl max-h-[90vh] overflow-y-auto" dir="rtl">
+        <DialogContent className="bg-card border-border text-foreground sm:max-w-3xl max-h-[90vh] overflow-y-auto" dir="rtl">
           <DialogHeader>
             <DialogTitle>استيراد كتالوج المنتجات</DialogTitle>
           </DialogHeader>
@@ -1020,7 +1177,7 @@ export default function AdminProductsPage() {
               <span>ابدأ بالمعاينة أولًا. لا يتم تعديل أي بيانات إلا بعد الضغط على «تأكيد الاستيراد». الاستيراد لا يسجّل أرصدة مخزون.</span>
             </div>
 
-            <label className="flex items-center gap-2 text-sm text-foreground cursor-pointer">
+            <label className="flex min-h-11 items-center gap-2 text-sm text-foreground cursor-pointer md:min-h-0">
               <input type="checkbox" className="accent-amber-500 w-4 h-4" checked={importUseReference}
                 onChange={(e) => { setImportUseReference(e.target.checked); setImportPreview(null); setImportSummary(null); }} />
               استخدام كتالوج المورد المرجعي (19 صنفًا)
@@ -1065,7 +1222,7 @@ export default function AdminProductsPage() {
               </div>
             )}
 
-            <label className="flex items-center gap-2 text-sm text-foreground cursor-pointer">
+            <label className="flex min-h-11 items-center gap-2 text-sm text-foreground cursor-pointer md:min-h-0">
               <input type="checkbox" className="accent-amber-500 w-4 h-4" checked={importUpdateExisting}
                 onChange={(e) => setImportUpdateExisting(e.target.checked)} />
               تحديث الأسعار للمنتجات الموجودة
@@ -1093,6 +1250,29 @@ export default function AdminProductsPage() {
 
             {importPreview && (
               <div className="rounded-lg border border-border overflow-hidden max-h-72 overflow-y-auto">
+                <div className="divide-y divide-border md:hidden">
+                  {importPreview.map((r, i) => (
+                    <div key={`${r.code}-${i}`} className="space-y-2 p-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="break-words text-sm text-foreground">{r.nameAr}</div>
+                          <div className="mt-0.5 break-all text-right font-mono text-xs text-muted-foreground" dir="ltr">
+                            <bdi>{r.code}</bdi>
+                          </div>
+                        </div>
+                        <Badge variant="outline" className={`shrink-0 text-[10px] ${IMPORT_STATUS_BADGE[r.status]}`}>
+                          {IMPORT_STATUS_LABEL[r.status]}
+                        </Badge>
+                      </div>
+                      {r.message && <div className="break-words text-[10px] text-muted-foreground">{r.message}</div>}
+                      <dl className="grid grid-cols-2 gap-x-3 gap-y-2">
+                        <MobileField label="سعر البيع"><bdi>{money(r.consumerPrice)}</bdi></MobileField>
+                        <MobileField label="التكلفة"><bdi className="text-muted-foreground">{money(r.netSupplierCost)}</bdi></MobileField>
+                      </dl>
+                    </div>
+                  ))}
+                </div>
+                <div className="hidden md:block">
                 <Table>
                   <TableHeader>
                     <TableRow className="border-border hover:bg-transparent">
@@ -1108,8 +1288,8 @@ export default function AdminProductsPage() {
                       <TableRow key={`${r.code}-${i}`} className="border-border">
                         <TableCell className="py-2 font-mono text-xs" dir="ltr"><span className="block text-right">{r.code}</span></TableCell>
                         <TableCell className="py-2 text-sm">{r.nameAr}</TableCell>
-                        <TableCell className="py-2 text-sm">{money(r.consumerPrice)}</TableCell>
-                        <TableCell className="py-2 text-sm text-muted-foreground">{money(r.netSupplierCost)}</TableCell>
+                        <TableCell className="py-2 text-sm"><bdi>{money(r.consumerPrice)}</bdi></TableCell>
+                        <TableCell className="py-2 text-sm text-muted-foreground"><bdi>{money(r.netSupplierCost)}</bdi></TableCell>
                         <TableCell className="py-2">
                           <Badge variant="outline" className={`text-[10px] ${IMPORT_STATUS_BADGE[r.status]}`}>
                             {IMPORT_STATUS_LABEL[r.status]}
@@ -1120,11 +1300,12 @@ export default function AdminProductsPage() {
                     ))}
                   </TableBody>
                 </Table>
+                </div>
               </div>
             )}
           </div>
 
-          <div className="flex justify-end gap-2 pt-4">
+          <div className="flex flex-wrap justify-end gap-2 pt-4">
             <Button variant="outline" className="border-border" onClick={() => setImportOpen(false)} disabled={importBusy !== null}>
               إغلاق
             </Button>
@@ -1154,7 +1335,7 @@ function Info({ label, value, mono }: { label: string; value: string | number | 
     <div className="min-w-0">
       <div className="text-[11px] text-muted-foreground">{label}</div>
       <div className={`text-sm text-foreground truncate ${mono ? 'font-mono' : ''}`} dir={mono ? 'ltr' : undefined}>
-        {value == null || value === '' ? '—' : value}
+        <bdi>{value == null || value === '' ? '—' : value}</bdi>
       </div>
     </div>
   );

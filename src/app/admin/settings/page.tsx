@@ -27,7 +27,7 @@ export default function SettingsPage() {
             <h2 className="text-base font-semibold text-foreground">إدارة الطباعة</h2>
           </div>
           <p className="text-sm text-muted-foreground">تشغيل وإيقاف الإيصالات، القص التلقائي، وفحص الطابعة على الجهاز الحالي.</p>
-          <span className="mt-4 inline-flex items-center gap-2 text-xs text-primary">فتح الإعدادات <ArrowLeft className="h-3.5 w-3.5" /></span>
+          <span className="mt-2 inline-flex min-h-11 items-center gap-2 text-sm font-medium text-primary">فتح الإعدادات <ArrowLeft className="h-3.5 w-3.5" /></span>
         </Link>
       </div>
     </div>

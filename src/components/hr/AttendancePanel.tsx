@@ -807,13 +807,13 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
           <CalendarDays className="w-4 h-4 text-warning" />
           <span>تسجيل حضور وتأخيرات الموظفين يوميًا</span>
         </div>
-        <div className="flex items-center gap-2 mr-auto">
+        <div className="flex flex-wrap items-center gap-2 mr-auto">
           <Button
             type="button"
             variant="outline"
             onClick={() => setDate(shiftCalendarDate(date, -1))}
             disabled={loading}
-            className="border-border text-foreground hover:bg-surface-muted h-9 w-9 p-0"
+            className="border-border text-foreground hover:bg-surface-muted h-11 w-11 p-0 md:h-9 md:w-9"
             aria-label="اليوم السابق"
             data-testid="attendance-prev-day"
             title="اليوم السابق"
@@ -824,14 +824,14 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
             type="date"
             value={date}
             onChange={(e) => setDate(e.target.value)}
-            className="bg-card border-border text-foreground w-44 h-9 text-sm"
+            className="bg-card border-border text-foreground w-40 h-11 text-base md:w-44 md:h-9 md:text-sm"
           />
           <Button
             type="button"
             variant="outline"
             onClick={() => setDate(shiftCalendarDate(date, 1))}
             disabled={loading}
-            className="border-border text-foreground hover:bg-surface-muted h-9 w-9 p-0"
+            className="border-border text-foreground hover:bg-surface-muted h-11 w-11 p-0 md:h-9 md:w-9"
             aria-label="اليوم التالي"
             data-testid="attendance-next-day"
             title="اليوم التالي"
@@ -839,15 +839,15 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
             <ChevronLeft className="w-4 h-4" />
           </Button>
           <Button variant="outline" onClick={() => setDate(getOperationalDate())}
-            className="border-border text-foreground hover:bg-surface-muted h-9 text-xs gap-1">
+            className="border-border text-foreground hover:bg-surface-muted min-h-11 md:min-h-0 md:h-9 text-xs gap-1">
             <CalendarDays className="w-3.5 h-3.5" />اليوم
           </Button>
           <Button variant="outline" onClick={() => fetchAttendance(date)} disabled={loading}
-            className="border-border text-foreground hover:bg-surface-muted h-9 w-9 p-0">
+            className="border-border text-foreground hover:bg-surface-muted h-11 w-11 p-0 md:h-9 md:w-9">
             {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
           </Button>
           <Button onClick={openFreelanceModal} data-testid="add-freelance-attendance"
-            className="h-9 text-xs gap-1 bg-info-soft text-info border border-info/30 hover:bg-info-soft">
+            className="min-h-11 md:min-h-0 md:h-9 text-xs gap-1 bg-info-soft text-info border border-info/30 hover:bg-info-soft">
             <UserPlus className="w-3.5 h-3.5" />
             إضافة فري لانس للحضور
           </Button>
@@ -856,7 +856,7 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
             onClick={openDayOffWorkModal}
             data-testid="add-day-off-work-attendance"
             title="إضافة موظف أجازته اليوم ونزل يشتغل"
-            className="h-9 text-xs gap-1 bg-brand-soft text-brand border border-brand/30 hover:bg-brand-soft"
+            className="min-h-11 md:min-h-0 md:h-9 text-xs gap-1 bg-brand-soft text-brand border border-brand/30 hover:bg-brand-soft"
           >
             <CalendarOff className="w-3.5 h-3.5" />
             إضافة موظف أجازته اليوم
@@ -870,7 +870,7 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
             }}
             data-testid="attendance-temporary-transfer"
             title="نقل موظف ليوم واحد لفرع آخر بدون تعديل الجدول الأسبوعي"
-            className="h-9 text-xs gap-1 border-warning/35 bg-warning-soft text-warning hover:bg-warning-soft"
+            className="min-h-11 md:min-h-0 md:h-9 text-xs gap-1 border-warning/35 bg-warning-soft text-warning hover:bg-warning-soft"
           >
             <ArrowLeftRight className="w-3.5 h-3.5" />
             نقل موظف اليوم
@@ -906,7 +906,7 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
 
       <div className="text-xs text-muted-foreground flex flex-wrap items-center gap-2">
         <span>
-          {DAY_NAMES[new Date(date + 'T12:00:00Z').getDay()]} — {date}
+          {DAY_NAMES[new Date(date + 'T12:00:00Z').getDay()]} — <bdi className="tabular-nums">{date}</bdi>
           {branchLabel ? (
             <span className="mr-2 text-success">· عرض: {branchLabel}</span>
           ) : null}
@@ -927,8 +927,8 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
             variant={employeeScope === opt.id ? 'default' : 'outline'}
             className={
               employeeScope === opt.id
-                ? 'h-7 text-[11px] bg-primary text-primary-foreground hover:bg-primary-hover'
-                : 'h-7 text-[11px] border-border text-foreground'
+                ? 'min-h-11 px-3 md:min-h-0 md:h-7 text-[11px] bg-primary text-primary-foreground hover:bg-primary-hover'
+                : 'min-h-11 px-3 md:min-h-0 md:h-7 text-[11px] border-border text-foreground'
             }
             disabled={loading || switchingBranch}
             onClick={() => handleEmployeeScopeChange(opt.id)}
@@ -961,8 +961,259 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
         </div>
       )}
 
-      <div className="bg-card border border-border rounded-xl overflow-hidden">
-        <table className="w-full table-fixed border-collapse text-sm">
+            {/* Mobile cards (<md): same rows/handlers as the table below. Inputs bind
+          the same row state via updateRow; testids are -mobile suffixed so the
+          desktop ids stay unique in the DOM. */}
+      <div className="space-y-3 md:hidden" aria-label="قائمة الحضور">
+        {loading ? (
+          <div className="rounded-xl border border-border bg-card p-12 text-center">
+            <Loader2 className="mx-auto h-8 w-8 animate-spin text-muted-foreground" />
+            <p className="mt-2 text-sm text-muted-foreground">جاري تحميل البيانات...</p>
+          </div>
+        ) : managerClosingAttendance.length === 0 ? (
+          <div className="rounded-xl border border-border bg-card p-12 text-center text-muted-foreground">
+            {managerClosingMode ? 'تم تقفيل كل حالات الحضور لهذا اليوم ✓' : 'لا يوجد موظفون متوقع حضورهم اليوم'}
+          </div>
+        ) : managerClosingAttendance.map((row) => {
+          const rowBranchId = row.BranchID ?? null;
+          const key = attendanceRowKey(row.EmpID, rowBranchId);
+          const statusCfg = getStatusConfig(row.Status);
+          const isDirty = dirty.has(key);
+          const isSaving = savingKey === key;
+          const hourly = isHourlyRow(row);
+          const breaks = rowBreaks(row);
+          const breakMins = row.BreakMinutesTotal ?? sumBreakMinutes(breaks);
+          const breakTimes = rowBreakTimes(row);
+          const breakTimeMins = row.BreakTimeMinutesTotal ?? sumBreakMinutes(breakTimes);
+          const netHours = hourly
+            ? computeNetWorkedHours(row.CheckInTime, row.CheckOutTime, breaks, breakMins)
+            : null;
+          const periodChk = periodCheckFor(row);
+          const periodWarned = periodChk.mismatch && !periodConfirmed.has(key);
+          const isCancellingTransfer = cancellingTransferKey === key;
+          const hasSummary =
+            (hourly && netHours != null) || row.LateMinutes > 0 || row.EarlyLeaveMinutes > 0 ||
+            (hourly && breakMins > 0) || (hourly && breakTimeMins > 0);
+          return (
+            <article
+              key={key}
+              className={`space-y-3 rounded-xl border border-border bg-card p-4 ${isDirty ? 'bg-warning-soft' : ''}`}
+            >
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-semibold text-foreground">{row.EmpName}</span>
+                  {employeeScope === 'all' ? branchBadge(row, scopeCodes) : null}
+                  <TodayBranchBadge transfer={row.transfer} branchCodes={scopeCodes} />
+                  {isDirty && (
+                    <span className="rounded-full border border-warning/40 bg-warning-soft px-2 py-0.5 text-[10px] font-medium text-warning">
+                      تعديل غير محفوظ
+                    </span>
+                  )}
+                </div>
+                <div className={`mt-0.5 text-[11px] ${row.scheduleWarning ? 'text-warning' : row.transfer?.isTransferredToday ? 'text-warning' : 'text-muted-foreground'}`}>
+                  {row.displayReason || (row.isScheduledWorkingDay ? 'يوم عمل' : 'إجازة') || row.scheduleWarning}
+                  {(row.ScheduledStartTime || row.ScheduledEndTime) ? (
+                    <span className="text-muted-foreground">
+                      {' · '}
+                      <bdi dir="ltr" className="tabular-nums">
+                        {row.ScheduledStartTime || '--:--'}–{row.ScheduledEndTime || '--:--'}
+                      </bdi>
+                    </span>
+                  ) : null}
+                </div>
+                <EmploymentBadges row={row} />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label htmlFor={`attendance-checkin-mobile-input-${row.EmpID}`} className="mb-1 block text-[11px] text-muted-foreground">حضور</label>
+                  <Input
+                    id={`attendance-checkin-mobile-input-${row.EmpID}`}
+                    type="time"
+                    dir="ltr"
+                    value={sqlTimeForInput(row.CheckInTime)}
+                    onChange={(e) => updateRow(row.EmpID, rowBranchId, 'CheckInTime', e.target.value || null)}
+                    data-testid={`attendance-checkin-mobile-${row.EmpID}`}
+                    aria-invalid={periodWarned}
+                    className={`h-11 w-full bg-muted px-2 text-center text-base tabular-nums text-foreground ${
+                      periodWarned
+                        ? 'border-warning/30 ring-1 ring-warning/40 focus-visible:ring-warning/30'
+                        : 'border-border'
+                    }`}
+                  />
+                </div>
+                <div>
+                  <label htmlFor={`attendance-checkout-mobile-input-${row.EmpID}`} className="mb-1 block text-[11px] text-muted-foreground">انصراف</label>
+                  <Input
+                    id={`attendance-checkout-mobile-input-${row.EmpID}`}
+                    type="time"
+                    dir="ltr"
+                    value={sqlTimeForInput(row.CheckOutTime)}
+                    onChange={(e) => updateRow(row.EmpID, rowBranchId, 'CheckOutTime', e.target.value || null)}
+                    data-testid={`attendance-checkout-mobile-${row.EmpID}`}
+                    className="h-11 w-full border-border bg-muted px-2 text-center text-base tabular-nums text-foreground"
+                  />
+                </div>
+              </div>
+
+              {periodWarned && (
+                <div
+                  data-testid={`attendance-period-warning-mobile-${row.EmpID}`}
+                  className="rounded-lg border border-warning/40 bg-warning-soft p-2 text-xs text-warning"
+                >
+                  <div className="flex items-center gap-1.5 font-semibold">
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                    <span>ميعاده مساءً (<bdi>{formatClockAr(periodChk.reference)}</bdi>) — متأكد إنه صباحًا؟</span>
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {periodChk.suggested && (
+                      <button
+                        type="button"
+                        onClick={() => fixCheckInPeriod(row.EmpID, rowBranchId, periodChk.suggested!)}
+                        data-testid={`attendance-period-fix-mobile-${row.EmpID}`}
+                        className="min-h-11 flex-1 rounded-md bg-warning px-3 font-bold text-black hover:bg-warning"
+                      >
+                        صحّح لـ <bdi>{formatClockAr(periodChk.suggested)}</bdi>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => confirmMorningCheckIn(row.EmpID, rowBranchId)}
+                      data-testid={`attendance-period-confirm-mobile-${row.EmpID}`}
+                      className="min-h-11 flex-1 rounded-md border border-warning/40 px-3 text-warning hover:bg-warning-soft"
+                    >
+                      صباحًا فعلاً
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 items-start gap-2">
+                <div>
+                  <span className="mb-1 block text-[11px] text-muted-foreground">الحالة</span>
+                  <Select value={row.Status} onValueChange={(val) => updateRow(row.EmpID, rowBranchId, 'Status', val)}>
+                    <SelectTrigger
+                      data-testid={`attendance-status-mobile-${row.EmpID}`}
+                      className={`h-11 w-full rounded-lg border px-2 text-sm ${statusCfg.color}`}
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent className="border-border bg-card">
+                      {STATUS_OPTIONS.filter(o => !['FreelanceAvailable', 'NotRequired'].includes(o.value)).map(opt => (
+                        <SelectItem key={opt.value} value={opt.value} className="min-h-11 text-sm text-foreground">{opt.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <span className="mb-1 block text-[11px] text-muted-foreground">ملخص</span>
+                  <div className="flex min-h-11 flex-wrap items-center gap-x-2 gap-y-0.5 rounded-lg border border-border bg-muted/40 px-2 py-1.5 text-[11px] text-muted-foreground">
+                    {hourly && netHours != null ? (
+                      <span className="font-semibold text-info" data-testid={`net-hours-mobile-${row.EmpID}`}>
+                        <bdi className="tabular-nums">{netHours.toFixed(2)}</bdi> س
+                      </span>
+                    ) : null}
+                    {row.LateMinutes > 0 ? <span className="text-warning">تأخير <bdi className="tabular-nums">{row.LateMinutes}</bdi>د</span> : null}
+                    {row.EarlyLeaveMinutes > 0 ? <span className="text-warning">مبكر <bdi className="tabular-nums">{row.EarlyLeaveMinutes}</bdi>د</span> : null}
+                    {hourly && breakMins > 0 ? <span className="text-warning">مستقطع {formatBreakMinutesLabel(breakMins)}</span> : null}
+                    {hourly && breakTimeMins > 0 ? <span className="text-success">بريك {formatBreakMinutesLabel(breakTimeMins)}</span> : null}
+                    {!hasSummary ? <span>—</span> : null}
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor={`attendance-notes-mobile-input-${row.EmpID}`} className="mb-1 block text-[11px] text-muted-foreground">ملاحظات</label>
+                <Input
+                  id={`attendance-notes-mobile-input-${row.EmpID}`}
+                  value={row.Notes || ''}
+                  onChange={(e) => updateRow(row.EmpID, rowBranchId, 'Notes', e.target.value)}
+                  placeholder="…"
+                  data-testid={`attendance-notes-mobile-${row.EmpID}`}
+                  className="h-11 w-full min-w-0 border-border bg-muted text-base text-foreground placeholder:text-muted-foreground"
+                />
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button" size="sm" variant="outline"
+                  onClick={() => autoFillDefaultTimes(row.EmpID, rowBranchId)}
+                  data-testid={`attendance-fill-default-mobile-${row.EmpID}`}
+                  disabled={!row.DefaultCheckInTime && !row.DefaultCheckOutTime}
+                  className="min-h-11 flex-1 gap-1 text-xs text-info"
+                >
+                  <span className="font-bold">D</span> افتراضي
+                </Button>
+                <Button
+                  type="button" size="sm" variant="outline"
+                  onClick={() => fillNowTimes(row.EmpID, rowBranchId)}
+                  data-testid={`attendance-fill-now-mobile-${row.EmpID}`}
+                  disabled={!!row.CheckInTime && !!row.CheckOutTime}
+                  className="min-h-11 flex-1 gap-1 text-xs text-brand"
+                >
+                  <span className="font-bold">N</span> الآن
+                </Button>
+                {hourly && (
+                  <Button
+                    type="button" size="sm" variant="outline"
+                    onClick={() => { setBreaksEmpId(row.EmpID); setBreaksBranchId(rowBranchId); }}
+                    data-testid={`attendance-breaks-mobile-${row.EmpID}`}
+                    className={`min-h-11 flex-1 gap-1 text-xs ${breakMins > 0 ? 'text-warning' : 'text-muted-foreground'}`}
+                  >
+                    <PauseCircle className="h-3.5 w-3.5" /> مستقطع
+                  </Button>
+                )}
+                {hourly && (
+                  <Button
+                    type="button" size="sm" variant="outline"
+                    onClick={() => { setBreakTimesEmpId(row.EmpID); setBreakTimesBranchId(rowBranchId); }}
+                    data-testid={`attendance-break-times-mobile-${row.EmpID}`}
+                    className={`min-h-11 flex-1 gap-1 text-xs ${breakTimeMins > 0 ? 'text-success' : 'text-muted-foreground'}`}
+                  >
+                    <Coffee className="h-3.5 w-3.5" /> بريك
+                  </Button>
+                )}
+                <Button
+                  type="button" size="sm" variant="outline"
+                  onClick={() => { setTransferEmpId(row.EmpID); setTransferOpen(true); }}
+                  data-testid={`attendance-transfer-mobile-${row.EmpID}`}
+                  className="min-h-11 flex-1 gap-1 text-xs text-warning"
+                >
+                  <ArrowLeftRight className="h-3.5 w-3.5" /> نقل اليوم
+                </Button>
+                {row.transfer?.isTransferredToday && row.transfer.transferId ? (
+                  <Button
+                    type="button" size="sm" variant="outline"
+                    onClick={() => void cancelTransfer(row)}
+                    disabled={isCancellingTransfer || switchingBranch}
+                    data-testid={`attendance-cancel-transfer-mobile-${row.EmpID}`}
+                    className="min-h-11 flex-1 gap-1 text-xs text-destructive"
+                  >
+                    {isCancellingTransfer
+                      ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      : <UserX className="h-3.5 w-3.5" />}
+                    إلغاء النقل
+                  </Button>
+                ) : null}
+                <Button
+                  type="button" size="sm"
+                  onClick={() => void saveSingle(row.EmpID, rowBranchId)}
+                  disabled={isSaving || !isDirty || switchingBranch}
+                  data-testid={`attendance-save-mobile-${row.EmpID}`}
+                  className="min-h-11 w-full gap-1 text-sm"
+                >
+                  {isSaving
+                    ? <Loader2 className="h-4 w-4 animate-spin" />
+                    : <Save className="h-4 w-4" />}
+                  حفظ
+                </Button>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+      <div className="hidden bg-card border border-border rounded-xl overflow-x-auto overscroll-x-contain md:block">
+        <table className="w-full min-w-[640px] table-fixed border-collapse text-sm">
           <colgroup>
             <col className="w-[22%]" />
             <col className="w-[12%]" />
@@ -1234,7 +1485,7 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
       )}
 
       <Dialog open={freelanceOpen} onOpenChange={setFreelanceOpen}>
-        <DialogContent className="bg-card border-border text-foreground max-w-md" dir="rtl">
+        <DialogContent className="bg-card border-border text-foreground sm:max-w-md" dir="rtl">
           <DialogHeader>
             <DialogTitle>إضافة فري لانس للحضور</DialogTitle>
           </DialogHeader>
@@ -1339,7 +1590,7 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
       </Dialog>
 
       <Dialog open={dayOffWorkOpen} onOpenChange={setDayOffWorkOpen}>
-        <DialogContent className="bg-card border-border text-foreground max-w-md" dir="rtl">
+        <DialogContent className="bg-card border-border text-foreground sm:max-w-md" dir="rtl">
           <DialogHeader>
             <DialogTitle>إضافة موظف أجازته اليوم</DialogTitle>
           </DialogHeader>

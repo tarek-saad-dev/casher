@@ -316,7 +316,7 @@ export default function CategoriesPage() {
 
       {/* Create / Edit Modal */}
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>
-        <DialogContent className="bg-card border-border text-foreground max-w-sm" dir="rtl">
+        <DialogContent className="bg-card border-border text-foreground sm:max-w-sm" dir="rtl">
           <DialogHeader>
             <DialogTitle>{editing ? 'تعديل الفئة' : 'فئة جديدة'}</DialogTitle>
           </DialogHeader>

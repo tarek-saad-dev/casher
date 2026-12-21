@@ -186,7 +186,7 @@ export default function MonthlyClosingPage() {
   const allTasksCompleted = closingChecks.every(t => t.checked);
 
   return (
-    <div className="p-6 max-w-7xl mx-auto" dir="rtl">
+    <div className="p-3 sm:p-6 max-w-7xl mx-auto" dir="rtl">
       <PageHeader
         title="تقفيل الشهر"
         description="دليل شامل لإجراءات تقفيل الشهر المحاسبي"

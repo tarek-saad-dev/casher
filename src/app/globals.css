@@ -198,6 +198,9 @@
 }
 
 /* Hide scrollbar while keeping scroll (mobile horizontal rows) */
+.scroll-fade-x {
+  mask-image: linear-gradient(to left, transparent, black 24px, black calc(100% - 24px), transparent);
+}
 .scrollbar-none {
   scrollbar-width: none;
   -ms-overflow-style: none;
@@ -216,10 +219,10 @@
 
 /* One viewport owner for in-flow routes; fixed overlays handle their own insets. */
 :root {
-  --app-safe-area-top: 0px;
-  --app-safe-area-bottom: 0px;
-  --app-safe-area-left: 0px;
-  --app-safe-area-right: 0px;
+  --app-safe-area-top: env(safe-area-inset-top, 0px);
+  --app-safe-area-bottom: env(safe-area-inset-bottom, 0px);
+  --app-safe-area-left: env(safe-area-inset-left, 0px);
+  --app-safe-area-right: env(safe-area-inset-right, 0px);
 }
 @media (display-mode: standalone) {
   :root {
@@ -246,3 +249,58 @@
   height: var(--safe-topbar-base-height, var(--app-topbar-height));
   flex-shrink: 0;
 }
+
+/* ───────────────── Mobile UI/UX foundation (≤767px) ─────────────────
+ * Desktop is untouched: every rule below is scoped to small screens.
+ * Print pages opt out via their own print styles / fixed paper widths. */
+@media (max-width: 767px) {
+  html, body {
+    overflow-x: clip;
+    max-width: 100%;
+  }
+  /* Media never forces the page wider than the viewport. */
+  img, video, canvas, svg {
+    max-width: 100%;
+  }
+  /* iOS Safari zooms focused fields under 16px; raw inputs across the app
+   * use text-xs/text-sm. Force 16px on touch-width screens only. */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+  /* Dialogs: callers pass max-w-2xl/4xl/7xl etc. which would otherwise
+   * override the mobile cap in DialogContent and overflow 360px screens. */
+  [data-slot="dialog-content"] {
+    max-width: calc(100vw - 1rem) !important;
+    max-height: calc(100dvh - 1rem) !important;
+  }
+  /* Long unbroken strings (phones, ids, urls) wrap instead of overflowing. */
+  p, span, td, th, li, label, h1, h2, h3, h4 {
+    overflow-wrap: break-word;
+  }
+  /* Remove the grey tap flash; keep :focus-visible rings for keyboards. */
+  * {
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+/* Intentionally-dark surfaces (WhatsApp inbox, CUT CLUB, audit labs):
+ * the legacy bridge remaps zinc/text-white to light-mode foregrounds, which
+ * made text invisible on these arbitrary dark backgrounds. Restore the
+ * dark ramp inside .force-dark scopes only. */
+.force-dark {
+  --color-zinc-50: #fafafa;
+  --color-zinc-100: #f4f4f5;
+  --color-zinc-200: #e4e4e7;
+  --color-zinc-300: #d4d4d8;
+  --color-zinc-400: #a1a1aa;
+  --color-zinc-500: #71717a;
+  --color-zinc-600: #52525b;
+  --color-zinc-700: #3f3f46;
+  --color-zinc-800: #27272a;
+  --color-zinc-900: #18181b;
+  --color-zinc-950: #09090b;
+  color: #f4f4f5;
+}
+.force-dark .text-white { color: #fff; }

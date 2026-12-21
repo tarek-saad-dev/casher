@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, type ReactNode } from 'react';
 import {
   Scissors, Plus, Edit2, Trash2, Loader2, FolderOpen,
   FolderPlus, Settings, Search, Clock, MoreVertical, Users,
@@ -34,6 +34,16 @@ import {
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
+
+/** Labelled field inside a mobile card (the desktop table keeps its columns). */
+function MobileField({ label, children, className = '' }: { label: string; children: ReactNode; className?: string }) {
+  return (
+    <div className={`min-w-0 ${className}`}>
+      <dt className="text-[11px] text-muted-foreground">{label}</dt>
+      <dd className="mt-0.5 min-w-0 break-words text-sm text-foreground">{children}</dd>
+    </div>
+  );
+}
 
 function isServiceSoftDeleted(service: { isDeleted?: boolean | number | null }): boolean {
   return Number(service.isDeleted) === 1 || service.isDeleted === true;
@@ -723,7 +733,7 @@ export default function ServicesManagementPage() {
     <div className="min-w-0 p-3 sm:p-6 max-w-7xl mx-auto space-y-6" dir="rtl">
       {/* Barber Duration Modal */}
       <Dialog open={barberDurModal} onOpenChange={setBarberDurModal}>
-        <DialogContent className="bg-card border-border text-foreground max-w-2xl">
+        <DialogContent className="bg-card border-border text-foreground sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle className="text-xl flex items-center gap-2">
               <Users className="w-5 h-5 text-warning" />
@@ -740,6 +750,56 @@ export default function ServicesManagementPage() {
             </div>
           ) : (
             <div className="max-h-96 overflow-y-auto">
+              {/* Mobile cards (<md): same inputs/state as the table below. */}
+              <div className="space-y-3 md:hidden">
+                {barberDurItems.map((b, i) => {
+                  const pendingNum = b.pendingValue === '' ? null : parseInt(b.pendingValue);
+                  const effective = pendingNum !== null && !isNaN(pendingNum)
+                    ? pendingNum
+                    : b.effectiveDurationMinutes;
+                  const src = pendingNum !== null && !isNaN(pendingNum) ? 'مخصصة' :
+                    b.durationSource === 'EMP_SERVICE_OVERRIDE' ? 'مخصصة' :
+                    b.durationSource === 'SERVICE_DEFAULT' ? 'الافتراضية' : 'النظام';
+                  return (
+                    <div key={b.empId} className="space-y-2 rounded-xl border border-border bg-card p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="min-w-0 break-words font-medium text-foreground">{b.empName}</span>
+                        <Badge
+                          variant={src === 'مخصصة' ? 'default' : 'secondary'}
+                          className={`shrink-0 text-xs ${src === 'مخصصة' ? 'bg-warning-soft text-warning border-warning/30' : 'bg-muted text-muted-foreground'}`}
+                        >
+                          {src}
+                        </Badge>
+                      </div>
+                      <label htmlFor={`barber-duration-${b.empId}`} className="block text-[11px] text-muted-foreground">
+                        مدة مخصصة (دقيقة)
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <Input
+                          id={`barber-duration-${b.empId}`}
+                          type="number"
+                          inputMode="numeric"
+                          dir="ltr"
+                          min={5} max={240}
+                          placeholder="—"
+                          value={b.pendingValue}
+                          onChange={e => {
+                            const updated = [...barberDurItems];
+                            updated[i] = { ...updated[i], pendingValue: e.target.value };
+                            setBarberDurItems(updated);
+                          }}
+                          className="min-h-11 min-w-0 flex-1 bg-muted border-border text-center text-base text-foreground"
+                        />
+                        <span className="shrink-0 text-xs text-muted-foreground">دقيقة</span>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        المدة الفعلية: <bdi className="text-sm text-foreground">{effective} دقيقة</bdi>
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="hidden md:block">
               <Table>
                 <TableHeader>
                   <TableRow className="border-border">
@@ -792,6 +852,7 @@ export default function ServicesManagementPage() {
                   })}
                 </TableBody>
               </Table>
+              </div>
             </div>
           )}
           <p className="text-xs text-muted-foreground">
@@ -841,7 +902,7 @@ export default function ServicesManagementPage() {
       {error && (
         <div className="flex items-start gap-3 p-4 rounded-xl border border-destructive/30 bg-destructive-soft">
           <span className="text-sm text-destructive">{error}</span>
-          <button onClick={() => setError('')} className="text-destructive hover:text-destructive">
+          <button onClick={() => setError('')} aria-label="إغلاق" className="grid min-h-11 min-w-11 shrink-0 place-items-center text-destructive hover:text-destructive md:min-h-0 md:min-w-0">
             ×
           </button>
         </div>
@@ -855,14 +916,14 @@ export default function ServicesManagementPage() {
             placeholder="البحث عن خدمة..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="pr-10 bg-muted border-border text-foreground placeholder:text-muted-foreground"
+            className="min-h-11 pr-10 bg-muted border-border text-base text-foreground placeholder:text-muted-foreground md:min-h-0 md:text-sm"
           />
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <label className="text-sm text-muted-foreground">الفئة:</label>
           {isClient ? (
             <Select value={selectedCategory} onValueChange={setSelectedCategory}>
-              <SelectTrigger className="w-48 bg-muted border-border text-foreground">
+              <SelectTrigger className="min-h-11 w-48 bg-muted border-border text-foreground md:min-h-0">
                 <SelectValue placeholder="جميع الفئات" />
               </SelectTrigger>
               <SelectContent className="bg-muted border-border">
@@ -884,7 +945,7 @@ export default function ServicesManagementPage() {
             variant="outline"
             size="sm"
             onClick={() => setShowDeleted((v) => !v)}
-            className={`gap-1.5 border-border ${
+            className={`min-h-11 gap-1.5 border-border md:min-h-0 ${
               showDeleted
                 ? 'bg-muted text-foreground border-border'
                 : 'bg-muted text-muted-foreground hover:text-foreground'
@@ -919,6 +980,185 @@ export default function ServicesManagementPage() {
             </p>
           </div>
         ) : (
+          <>
+          {/* Mobile cards (<md): same data/actions as the 10-column table below. */}
+          <div className="space-y-3 p-3 md:hidden">
+            {filteredServices.map((service) => {
+              const q = serviceDataQuality(service);
+              const durationValue = durationEdits[service.ProID] ?? (service.DurationMinutes !== null && service.DurationMinutes !== undefined ? String(service.DurationMinutes) : '');
+              const durationDirty = durationEdits[service.ProID] !== undefined && durationEdits[service.ProID] !== String(service.DurationMinutes ?? '');
+              const parsedDuration = durationValue.trim() === '' ? null : parseInt(durationValue);
+              const durationInvalid = durationDirty && parsedDuration !== null && (isNaN(parsedDuration) || parsedDuration < 5 || parsedDuration > 240);
+              const deleted = isServiceSoftDeleted(service);
+              return (
+                <article key={service.ProID} className="space-y-3 rounded-xl border border-border bg-card p-3">
+                  <div className="flex items-start gap-3">
+                    {service.ImageUrl ? (
+                      <div className="h-14 w-14 shrink-0 overflow-hidden rounded-md border border-border bg-muted">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={service.ImageUrl} alt={service.ProName} className="h-full w-full object-cover" />
+                      </div>
+                    ) : (
+                      <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md border border-dashed border-border bg-muted">
+                        <ImageIcon className="h-5 w-5 text-muted-foreground" />
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <h4 className="break-words font-medium text-foreground">{service.ProName}</h4>
+                      {service.ProNameAr && (
+                        <div className="mt-0.5 break-words text-sm text-muted-foreground">{service.ProNameAr}</div>
+                      )}
+                      <div className="mt-1 font-mono text-xs text-muted-foreground">
+                        #<bdi>{service.ProID}</bdi>
+                      </div>
+                    </div>
+                    <Badge variant={deleted ? 'destructive' : 'default'} className="shrink-0 text-xs">
+                      {deleted ? 'محذوفة' : 'نشطة'}
+                    </Badge>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1">
+                    {q.isProduct ? (
+                      <Badge variant="outline" className="text-[10px] border-info/30 text-info">منتج</Badge>
+                    ) : (
+                      <Badge variant="outline" className="text-[10px] border-border text-foreground">خدمة</Badge>
+                    )}
+                    {q.missingDuration && (
+                      <Badge variant="outline" className="text-[10px] border-warning/30 text-warning">بلا مدة</Badge>
+                    )}
+                    {q.invalidPrice && (
+                      <Badge variant="outline" className="text-[10px] border-destructive/30 text-destructive">سعر غير صالح</Badge>
+                    )}
+                    <Badge
+                      variant="outline"
+                      className={q.publicBookable
+                        ? 'text-[10px] border-success/30 text-success'
+                        : 'text-[10px] border-border text-muted-foreground'}
+                    >
+                      {q.publicBookable ? 'حجز عام' : 'غير عام'}
+                    </Badge>
+                  </div>
+
+                  <dl className="grid grid-cols-2 gap-x-3 gap-y-2">
+                    <MobileField label="الفئة">
+                      <CategoryBadge name={service.CatName} size="sm" />
+                    </MobileField>
+                    <MobileField label="المبيعات">
+                      <bdi>{service.SalesCount}</bdi>
+                    </MobileField>
+                    <MobileField label="السعر">
+                      <bdi>{service.SPrice1} جنيه</bdi>
+                    </MobileField>
+                    <MobileField label="العمولة">
+                      <bdi>{service.Bonus} جنيه</bdi>
+                    </MobileField>
+                  </dl>
+
+                  {/* Inline duration edit — same state/save as the desktop cell. */}
+                  <div>
+                    <label htmlFor={`service-duration-${service.ProID}`} className="text-[11px] text-muted-foreground">
+                      مدة الخدمة (دقيقة)
+                    </label>
+                    <div className="mt-1 flex items-stretch gap-2">
+                      <Input
+                        id={`service-duration-${service.ProID}`}
+                        type="number"
+                        inputMode="numeric"
+                        dir="ltr"
+                        min={5} max={240}
+                        placeholder="افتراضي"
+                        value={durationValue}
+                        onChange={e => setDurationEdits(prev => ({ ...prev, [service.ProID]: e.target.value }))}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter' && durationDirty && !durationInvalid) {
+                            e.preventDefault();
+                            void saveDurationMinutes(service);
+                          }
+                        }}
+                        aria-invalid={durationInvalid || undefined}
+                        className="min-h-11 min-w-0 flex-1 bg-muted border-border text-center text-base text-foreground"
+                      />
+                      {durationDirty && (
+                        <>
+                          <Button
+                            type="button"
+                            onClick={() => void saveDurationMinutes(service)}
+                            disabled={!!durationSaving[service.ProID] || durationInvalid}
+                            className="min-h-11 shrink-0 gap-1.5 px-4"
+                          >
+                            {durationSaving[service.ProID]
+                              ? <Loader2 className="h-4 w-4 animate-spin" />
+                              : <CheckCircle2 className="h-4 w-4" />}
+                            حفظ المدة
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            aria-label="إلغاء تعديل المدة"
+                            title="إلغاء تعديل المدة"
+                            disabled={!!durationSaving[service.ProID]}
+                            onClick={() => setDurationEdits(prev => { const n = { ...prev }; delete n[service.ProID]; return n; })}
+                            className="min-h-11 min-w-11 shrink-0 border-border p-0"
+                          >
+                            <X className="h-4 w-4" />
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                    <p className={`mt-1 text-xs ${durationInvalid ? 'text-destructive' : 'text-muted-foreground'}`}>
+                      {durationInvalid
+                        ? 'مدة الخدمة يجب أن تكون بين 5 و 240 دقيقة'
+                        : 'اتركها فارغة لاستخدام المدة الافتراضية (5–240 دقيقة).'}
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => openServiceModal(service)}
+                      className="min-h-11 gap-1.5 border-border"
+                    >
+                      <Edit2 className="h-4 w-4" />
+                      تعديل
+                    </Button>
+                    {deleted ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => openRestoreConfirm(service)}
+                        className="min-h-11 gap-1.5 border-border text-success hover:bg-success-soft"
+                      >
+                        <RotateCcw className="h-4 w-4" />
+                        استعادة
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => deleteService(service.ProID)}
+                        className="min-h-11 gap-1.5 border-border text-destructive hover:bg-destructive-soft"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                        حذف
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => openBarberDurModal(service)}
+                      className="col-span-2 min-h-11 gap-1.5 border-border text-warning hover:bg-warning-soft"
+                    >
+                      <Clock className="h-4 w-4" />
+                      تخصيص مدة الصنايعية
+                    </Button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+
+          <div className="hidden md:block">
           <Table>
             <TableHeader>
               <TableRow className="border-border">
@@ -964,8 +1204,8 @@ export default function ServicesManagementPage() {
                   <TableCell>
                     <CategoryBadge name={service.CatName} size="sm" />
                   </TableCell>
-                  <TableCell className="text-foreground">{service.SPrice1} جنيه</TableCell>
-                  <TableCell className="text-foreground">{service.Bonus} جنيه</TableCell>
+                  <TableCell className="text-foreground"><bdi>{service.SPrice1} جنيه</bdi></TableCell>
+                  <TableCell className="text-foreground"><bdi>{service.Bonus} جنيه</bdi></TableCell>
                   <TableCell>
                     <div className="flex items-center gap-1.5">
                       <Input
@@ -974,21 +1214,21 @@ export default function ServicesManagementPage() {
                         placeholder="افتراضي"
                         value={durationEdits[service.ProID] ?? (service.DurationMinutes !== null && service.DurationMinutes !== undefined ? String(service.DurationMinutes) : '')}
                         onChange={e => setDurationEdits(prev => ({ ...prev, [service.ProID]: e.target.value }))}
-                        className="w-20 h-7 text-xs bg-muted border-border text-foreground text-center"
+                        className="h-11 w-24 text-base sm:h-7 sm:w-20 sm:text-xs bg-muted border-border text-foreground text-center"
                       />
                       <span className="text-xs text-muted-foreground">د</span>
                       {durationEdits[service.ProID] !== undefined && durationEdits[service.ProID] !== String(service.DurationMinutes ?? '') && (
                         <button
                           onClick={() => saveDurationMinutes(service)}
                           disabled={!!durationSaving[service.ProID]}
-                          className="text-xs text-warning hover:text-warning disabled:opacity-50"
+                          className="grid min-h-11 min-w-11 place-items-center text-base text-warning hover:text-warning disabled:opacity-50 sm:min-h-0 sm:min-w-0 sm:text-xs"
                         >
                           {durationSaving[service.ProID] ? <Loader2 className="w-3 h-3 animate-spin" /> : '✓'}
                         </button>
                       )}
                     </div>
                   </TableCell>
-                  <TableCell className="text-foreground">{service.SalesCount}</TableCell>
+                  <TableCell className="text-foreground"><bdi>{service.SalesCount}</bdi></TableCell>
                   <TableCell>
                     <div className="flex flex-wrap gap-1 items-center">
                       <Badge 
@@ -1081,6 +1321,8 @@ export default function ServicesManagementPage() {
               ))}
             </TableBody>
           </Table>
+          </div>
+          </>
         )}
       </div>
 
@@ -1097,7 +1339,7 @@ export default function ServicesManagementPage() {
           <Button
             variant="outline"
             size="sm"
-            className="gap-2 border-border hover:bg-surface-muted shrink-0"
+            className="min-h-11 gap-2 border-border hover:bg-surface-muted shrink-0 md:min-h-0"
             onClick={() => openCategoryModal()}
           >
             <FolderPlus className="w-4 h-4" />
@@ -1135,7 +1377,7 @@ export default function ServicesManagementPage() {
                           size="sm"
                           disabled={isFirst || reorderSaving}
                           onClick={() => moveCategory(category.CatID, 'up')}
-                          className="h-7 w-7 p-0 text-foreground hover:bg-surface-muted disabled:opacity-30"
+                          className="min-h-11 min-w-11 p-0 text-foreground hover:bg-surface-muted disabled:opacity-30 md:min-h-7 md:min-w-7"
                           title="تحريك لأعلى (يعرض أولاً)"
                         >
                           <ChevronUp className="h-4 w-4" />
@@ -1146,7 +1388,7 @@ export default function ServicesManagementPage() {
                           size="sm"
                           disabled={isLast || reorderSaving}
                           onClick={() => moveCategory(category.CatID, 'down')}
-                          className="h-7 w-7 p-0 text-foreground hover:bg-surface-muted disabled:opacity-30"
+                          className="min-h-11 min-w-11 p-0 text-foreground hover:bg-surface-muted disabled:opacity-30 md:min-h-7 md:min-w-7"
                           title="تحريك لأسفل"
                         >
                           <ChevronDown className="h-4 w-4" />
@@ -1172,7 +1414,7 @@ export default function ServicesManagementPage() {
                               e.currentTarget.blur();
                             }
                           }}
-                          className="w-14 h-8 text-center bg-muted border-border text-foreground text-sm font-mono px-1"
+                          className="min-h-11 w-16 text-center bg-muted border-border text-foreground text-base font-mono px-1 md:min-h-8 md:w-14 md:text-sm"
                           title={`اكتب رقم من 1 إلى ${sorted.length}`}
                           aria-label={`ترتيب ظهور ${category.CatName}`}
                         />
@@ -1195,7 +1437,7 @@ export default function ServicesManagementPage() {
                     </div>
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="sm" className="h-8 w-8 p-0 opacity-50 hover:opacity-100 shrink-0">
+                        <Button variant="ghost" size="sm" className="min-h-11 min-w-11 p-0 opacity-50 hover:opacity-100 shrink-0 md:min-h-8 md:min-w-8">
                           <MoreVertical className="h-4 w-4" />
                         </Button>
                       </DropdownMenuTrigger>
@@ -1226,7 +1468,7 @@ export default function ServicesManagementPage() {
 
       {/* Service Modal */}
       <Dialog open={serviceModalOpen} onOpenChange={setServiceModalOpen}>
-        <DialogContent className="bg-card border-border text-foreground max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="bg-card border-border text-foreground sm:max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-xl">
               {editingService ? 'تعديل الخدمة' : 'خدمة جديدة'}
@@ -1314,7 +1556,7 @@ export default function ServicesManagementPage() {
                     variant="ghost"
                     size="sm"
                     onClick={() => setServiceFormData({ ...serviceFormData, ImageUrl: '' })}
-                    className="h-7 px-2 text-xs text-muted-foreground hover:text-destructive hover:bg-destructive-soft"
+                    className="min-h-11 px-2 text-xs text-muted-foreground hover:text-destructive hover:bg-destructive-soft md:min-h-7"
                   >
                     <X className="w-3.5 h-3.5 ml-1" />
                     مسح الصورة
@@ -1333,7 +1575,7 @@ export default function ServicesManagementPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <Label
                   htmlFor="serviceImageFile"
-                  className={`inline-flex items-center gap-2 rounded-md border border-border px-3 py-2 text-xs cursor-pointer hover:bg-surface-muted ${
+                  className={`inline-flex min-h-11 items-center gap-2 rounded-md border border-border px-3 py-2 text-xs cursor-pointer hover:bg-surface-muted md:min-h-0 ${
                     uploadingServiceImage || serviceSaving ? 'opacity-60 pointer-events-none' : ''
                   }`}
                 >
@@ -1445,7 +1687,7 @@ export default function ServicesManagementPage() {
                     size="sm"
                     disabled={executionSteps.length === 0 || stepsLoading}
                     onClick={() => setStepsPreviewOpen(true)}
-                    className="h-8 px-2 text-xs text-foreground hover:text-foreground hover:bg-surface-muted"
+                    className="min-h-11 px-2 text-xs text-foreground hover:text-foreground hover:bg-surface-muted md:min-h-8"
                   >
                     <Eye className="w-3.5 h-3.5 ml-1" />
                     استعراض
@@ -1456,7 +1698,7 @@ export default function ServicesManagementPage() {
                     size="sm"
                     disabled={stepsLoading || serviceSaving}
                     onClick={() => setExecutionSteps((prev) => [...prev, emptyExecutionStep()])}
-                    className="h-8 border-border text-xs hover:bg-surface-muted"
+                    className="min-h-11 border-border text-xs hover:bg-surface-muted md:min-h-8"
                   >
                     <Plus className="w-3.5 h-3.5 ml-1" />
                     إضافة مرحلة
@@ -1494,7 +1736,7 @@ export default function ServicesManagementPage() {
                             size="sm"
                             disabled={index === 0}
                             onClick={() => moveExecutionStep(index, -1)}
-                            className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
+                            className="min-h-11 min-w-11 p-0 text-muted-foreground hover:text-foreground md:min-h-7 md:min-w-7"
                             title="تحريك لأعلى"
                           >
                             <ChevronUp className="w-3.5 h-3.5" />
@@ -1505,7 +1747,7 @@ export default function ServicesManagementPage() {
                             size="sm"
                             disabled={index === executionSteps.length - 1}
                             onClick={() => moveExecutionStep(index, 1)}
-                            className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
+                            className="min-h-11 min-w-11 p-0 text-muted-foreground hover:text-foreground md:min-h-7 md:min-w-7"
                             title="تحريك لأسفل"
                           >
                             <ChevronDown className="w-3.5 h-3.5" />
@@ -1515,7 +1757,7 @@ export default function ServicesManagementPage() {
                             variant="ghost"
                             size="sm"
                             onClick={() => removeExecutionStep(step.key)}
-                            className="h-7 w-7 p-0 text-destructive hover:text-destructive hover:bg-destructive-soft"
+                            className="min-h-11 min-w-11 p-0 text-destructive hover:text-destructive hover:bg-destructive-soft md:min-h-7 md:min-w-7"
                             title="حذف المرحلة"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -1528,7 +1770,7 @@ export default function ServicesManagementPage() {
                           <Input
                             value={step.TitleAr}
                             onChange={(e) => updateExecutionStep(step.key, { TitleAr: e.target.value })}
-                            className="bg-muted border-border text-foreground h-8 text-sm"
+                            className="min-h-11 bg-muted border-border text-foreground text-base md:min-h-8 md:text-sm"
                             placeholder="مثال: غسيل الشعر"
                           />
                         </div>
@@ -1537,7 +1779,7 @@ export default function ServicesManagementPage() {
                           <Input
                             value={step.TitleEn}
                             onChange={(e) => updateExecutionStep(step.key, { TitleEn: e.target.value })}
-                            className="bg-muted border-border text-foreground h-8 text-sm"
+                            className="min-h-11 bg-muted border-border text-foreground text-base md:min-h-8 md:text-sm"
                             placeholder="e.g. Hair wash"
                             dir="ltr"
                           />
@@ -1577,7 +1819,7 @@ export default function ServicesManagementPage() {
                           onChange={(e) =>
                             updateExecutionStep(step.key, { DurationMinutes: e.target.value })
                           }
-                          className="bg-muted border-border text-foreground h-8 text-sm"
+                          className="min-h-11 bg-muted border-border text-foreground text-base md:min-h-8 md:text-sm"
                           placeholder="اختياري"
                         />
                       </div>
@@ -1624,7 +1866,7 @@ export default function ServicesManagementPage() {
 
       {/* Execution steps preview */}
       <Dialog open={stepsPreviewOpen} onOpenChange={setStepsPreviewOpen}>
-        <DialogContent className="bg-card border-border text-foreground max-w-lg max-h-[85vh] overflow-y-auto">
+        <DialogContent className="bg-card border-border text-foreground sm:max-w-lg max-h-[85vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-xl flex items-center gap-2">
               <ListOrdered className="w-5 h-5 text-warning" />
@@ -1686,7 +1928,7 @@ export default function ServicesManagementPage() {
 
       {/* Category Modal */}
       <Dialog open={categoryModalOpen} onOpenChange={setCategoryModalOpen}>
-        <DialogContent className="bg-card border-border text-foreground max-w-md">
+        <DialogContent className="bg-card border-border text-foreground sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="text-xl">
               {editingCategory ? 'تعديل الفئة' : 'فئة جديدة'}
@@ -1758,7 +2000,7 @@ export default function ServicesManagementPage() {
           if (!open) setRestoreTarget(null);
         }}
       >
-        <DialogContent className="bg-card border-border text-foreground max-w-md">
+        <DialogContent className="bg-card border-border text-foreground sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="text-xl">استعادة الخدمة</DialogTitle>
           </DialogHeader>

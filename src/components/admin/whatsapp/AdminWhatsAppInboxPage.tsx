@@ -453,7 +453,7 @@ export default function AdminWhatsAppInboxPage() {
   const chatOpen = selectedId != null;
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[#0b141a] text-zinc-100" dir="rtl">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden force-dark bg-[#0b141a] text-zinc-100" dir="rtl">
       <div className={`shrink-0 items-center justify-between gap-3 border-b border-white/5 bg-[#202c33] px-3 py-2 sm:px-4 ${chatOpen ? 'hidden lg:flex' : 'flex'}`}>
         <div className="min-w-0">
           <h1 className="truncate text-sm font-semibold sm:text-base">صندوق وارد واتساب</h1>
@@ -611,7 +611,7 @@ export default function AdminWhatsAppInboxPage() {
 
         {/* LEFT / main — selected chat (independent scroll) */}
         <section
-          className={`flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[#0b141a] ${
+          className={`flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden force-dark bg-[#0b141a] ${
             chatOpen ? 'flex' : 'hidden lg:flex'
           }`}
         >

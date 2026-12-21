@@ -42,7 +42,7 @@ export default function EmptyState({ title, description, icon, kind = 'empty', a
   return (
     <div
       role={kind === 'error' ? 'alert' : undefined}
-      className={cn('flex flex-col items-center justify-center px-4 py-12 text-center', className)}
+      className={cn('flex flex-col items-center justify-center px-4 py-8 sm:py-12 text-center', className)}
     >
       <div className={cn('mb-3 flex size-12 items-center justify-center rounded-xl', KIND_TONE[kind])}>
         {icon || KIND_ICON[kind]}

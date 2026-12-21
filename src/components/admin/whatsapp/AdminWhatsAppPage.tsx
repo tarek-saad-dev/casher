@@ -183,11 +183,11 @@ export default function AdminWhatsAppPage() {
         )}
       </section>
 
-      <div className="mb-6 flex gap-2 border-b border-border pb-1">
+      <div className="scrollbar-none mb-6 flex gap-2 overflow-x-auto border-b border-border pb-1">
         <button
           type="button"
           onClick={() => setTab('templates')}
-          className={`rounded-t-lg px-4 py-2 text-sm font-medium transition-colors ${
+          className={`min-h-11 shrink-0 whitespace-nowrap rounded-t-lg px-4 py-2 text-sm font-medium transition-colors ${
             tab === 'templates'
               ? 'bg-primary/15 text-primary border-b-2 border-primary'
               : 'text-zinc-400 hover:text-foreground'
@@ -198,7 +198,7 @@ export default function AdminWhatsAppPage() {
         <button
           type="button"
           onClick={() => setTab('campaigns')}
-          className={`rounded-t-lg px-4 py-2 text-sm font-medium transition-colors ${
+          className={`min-h-11 shrink-0 whitespace-nowrap rounded-t-lg px-4 py-2 text-sm font-medium transition-colors ${
             tab === 'campaigns'
               ? 'bg-primary/15 text-primary border-b-2 border-primary'
               : 'text-zinc-400 hover:text-foreground'
@@ -209,7 +209,7 @@ export default function AdminWhatsAppPage() {
         <button
           type="button"
           onClick={() => setTab('groups')}
-          className={`rounded-t-lg px-4 py-2 text-sm font-medium transition-colors ${
+          className={`min-h-11 shrink-0 whitespace-nowrap rounded-t-lg px-4 py-2 text-sm font-medium transition-colors ${
             tab === 'groups'
               ? 'bg-primary/15 text-primary border-b-2 border-primary'
               : 'text-zinc-400 hover:text-foreground'
@@ -227,7 +227,7 @@ export default function AdminWhatsAppPage() {
         <AdminWhatsAppGroupsPanel onToast={addToast} />
       )}
 
-      <div className="fixed bottom-4 left-4 z-[100] flex max-w-sm flex-col gap-2">
+      <div className="fixed bottom-4 left-4 right-4 sm:right-auto z-[100] flex max-w-sm flex-col gap-2">
         {toasts.map((toast) => (
           <div
             key={toast.id}

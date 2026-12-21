@@ -174,7 +174,7 @@ export default function TransactionsPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a] text-white">
+    <div className="min-h-full force-dark bg-[#0a0a0a] text-white">
       <PageHeader
         icon={Receipt}
         title="سجل المعاملات"

@@ -277,7 +277,7 @@ export default function AdminWhatsAppGroupsPanel({ onToast }: Props) {
       )}
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-w-lg" dir="rtl">
+        <DialogContent className="sm:max-w-lg" dir="rtl">
           <DialogHeader>
             <DialogTitle>{editingId ? 'تعديل الجروب' : 'إضافة جروب واتساب'}</DialogTitle>
             <DialogDescription>

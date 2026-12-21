@@ -57,7 +57,7 @@ export default function KpiCard({
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <p className="text-xs font-semibold text-muted-foreground">{title}</p>
-          <p className="num mt-1.5 truncate text-2xl font-bold text-foreground">{value}</p>
+          <p className="num mt-1.5 truncate text-xl sm:text-2xl font-bold text-foreground">{value}</p>
           {subtitle && <p className="mt-0.5 text-xs text-muted-foreground">{subtitle}</p>}
           {trend && trendValue && (
             <div

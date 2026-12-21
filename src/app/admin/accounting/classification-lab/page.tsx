@@ -188,7 +188,7 @@ function DetailDrawer({
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
       <DialogContent
-        className="fixed inset-y-0 left-0 right-auto h-full w-full max-w-md translate-x-0 translate-y-0 rounded-none sm:max-w-md data-open:slide-in-from-left"
+        className="fixed inset-y-0 left-0 right-auto h-full w-full max-w-md translate-x-0 translate-y-0 rounded-none max-h-none sm:max-w-md data-open:slide-in-from-left"
         showCloseButton
       >
         <DialogHeader>
@@ -440,7 +440,7 @@ export default function ClassificationLabPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#050505] p-4 md:p-6" dir="rtl">
+    <div className="min-h-full force-dark bg-[#050505] p-4 md:p-6" dir="rtl">
       <PageHeader
         title="معمل التصنيف المحاسبي"
         description="مراجعة آمنة لحركات الخزنة قبل تطبيق الهيكلة الجديدة"

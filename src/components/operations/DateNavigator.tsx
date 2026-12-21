@@ -61,9 +61,9 @@ export function DateNavigator({
   };
 
   const toolbarBtn =
-    'inline-flex h-7 min-h-0 shrink-0 items-center justify-center border-0 bg-transparent px-2 text-xs font-medium transition-colors hover:bg-surface-muted/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset disabled:pointer-events-none disabled:opacity-50';
+    'inline-flex h-10 min-h-10 md:h-7 md:min-h-0 shrink-0 items-center justify-center border-0 bg-transparent px-2 text-xs font-medium transition-colors hover:bg-surface-muted/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset disabled:pointer-events-none disabled:opacity-50';
   const toolbarIconBtn =
-    'inline-flex size-7 min-h-0 min-w-0 shrink-0 items-center justify-center border-0 bg-transparent transition-colors hover:bg-surface-muted/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset';
+    'inline-flex size-10 min-h-10 min-w-10 md:size-7 md:min-h-0 md:min-w-0 shrink-0 items-center justify-center border-0 bg-transparent transition-colors hover:bg-surface-muted/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset';
 
   return (
     <div

@@ -170,12 +170,12 @@ export default function LocalPrintConnectionHelp({ onReconnect, errorCode, compa
           {checkState === 'checking' ? 'بنفحص الاتصال...' : 'فحص الاتصال'}
         </Button>
         <a href={`${PRINT_SERVICE_URL}/health`} target="_blank" rel="noopener noreferrer"
-          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-3 text-xs font-semibold hover:bg-muted">
+          className="inline-flex h-8 max-md:h-11 items-center gap-1.5 rounded-lg border border-border bg-background px-3 text-xs font-semibold hover:bg-muted">
           <ExternalLink className="size-3.5" aria-hidden/> فتح رابط فحص الخدمة
         </a>
         </>)}
         <Link href="/admin/settings/printing"
-          className="inline-flex h-8 items-center rounded-lg border border-border bg-background px-3 text-xs font-semibold hover:bg-muted">
+          className="inline-flex h-8 max-md:h-11 items-center rounded-lg border border-border bg-background px-3 text-xs font-semibold hover:bg-muted">
           إعدادات الطباعة
         </Link>
       </div>

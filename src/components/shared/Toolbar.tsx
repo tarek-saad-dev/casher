@@ -42,7 +42,7 @@ export default function Toolbar({ search, filters, actions, chips, onClearAll, c
               value={search.value}
               onChange={(e) => search.onChange(e.target.value)}
               placeholder={search.placeholder ?? 'بحث'}
-              className="h-9 w-full rounded-md border border-input bg-background ps-8 pe-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-11 md:h-9 w-full rounded-md border border-input bg-background ps-8 pe-3 text-base md:text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
             />
           </label>
         ) : null}
@@ -69,7 +69,7 @@ export function FilterChip({ label, onRemove }: { label: ReactNode; onRemove: ()
   return (
     <span className="inline-flex items-center gap-1 rounded-full border border-primary/25 bg-primary-soft px-2.5 py-0.5 text-xs text-foreground">
       {label}
-      <button type="button" onClick={onRemove} className="inline-flex min-h-6 min-w-6 items-center justify-center rounded-full hover:bg-primary/15">
+      <button type="button" onClick={onRemove} className="inline-flex min-h-11 min-w-11 md:min-h-6 md:min-w-6 items-center justify-center rounded-full hover:bg-primary/15">
         <X className="size-3" aria-hidden />
         <span className="sr-only">إزالة الفلتر</span>
       </button>

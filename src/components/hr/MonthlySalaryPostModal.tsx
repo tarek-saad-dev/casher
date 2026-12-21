@@ -188,7 +188,7 @@ export default function MonthlySalaryPostModal({
 
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
-      <DialogContent className="bg-zinc-900 border-zinc-700 text-white max-w-2xl max-h-[90vh] overflow-y-auto" dir="rtl">
+      <DialogContent className="bg-zinc-900 border-zinc-700 text-white sm:max-w-2xl max-h-[90vh] overflow-y-auto" dir="rtl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-white">
             <CalendarDays className="w-5 h-5 text-sky-400" />
@@ -272,7 +272,7 @@ export default function MonthlySalaryPostModal({
               <span>· تحديث: {preview.counts.updated}</span>
               <span>· موجود: {preview.counts.alreadyPosted}</span>
             </div>
-            <div className="rounded-lg border border-zinc-700 overflow-hidden max-h-48 overflow-y-auto">
+            <div className="rounded-lg border border-zinc-700 overflow-x-auto overscroll-x-contain max-h-48 overflow-y-auto">
               <table className="w-full text-xs">
                 <thead className="bg-zinc-800/80 text-zinc-500">
                   <tr>

@@ -221,7 +221,7 @@ export default function ShiftCloseReconPanel({
                       {getVarianceBadge(variance, pm.net)}
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-1 gap-3 min-[480px]:grid-cols-3 sm:gap-4 mb-4">
                       <div>
                         <label className="block text-xs text-zinc-400 font-medium mb-2">
                           المبلغ المتوقع (النظام)
@@ -297,7 +297,7 @@ export default function ShiftCloseReconPanel({
 
           {!loadingSummary && paymentMethods.length > 0 && (
             <div className="mt-6 bg-zinc-800/60 border border-zinc-700/30 rounded-xl p-4">
-              <div className="grid grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-3 sm:gap-4">
                 <div>
                   <span className="text-xs text-zinc-400 block mb-1">إجمالي النظام</span>
                   <span className="text-lg font-bold text-white">

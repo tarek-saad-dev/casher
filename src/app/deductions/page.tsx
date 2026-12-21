@@ -366,7 +366,7 @@ export default function DeductionsPage() {
   };
 
   return (
-    <div className="flex flex-col lg:flex-row h-screen overflow-hidden relative" dir="rtl">
+    <div className="flex flex-col lg:flex-row h-full overflow-hidden relative" dir="rtl">
 
       {/* ═══════════ LEFT PANEL: History + Summary ═══════════ */}
       <div className="flex-1 flex flex-col overflow-hidden bg-background order-1 lg:order-1 min-h-0">
@@ -645,14 +645,14 @@ export default function DeductionsPage() {
                       <div className="flex items-center gap-1.5 shrink-0 mr-2">
                         <button
                           onClick={() => setEditingDeduction(deduction)}
-                          className="p-1.5 hover:bg-accent rounded-lg transition-colors"
+                          className="inline-flex min-h-11 min-w-11 items-center justify-center md:min-h-0 md:min-w-0 p-1.5 hover:bg-accent rounded-lg transition-colors"
                           title="تعديل"
                         >
                           <Edit2 className="w-3.5 h-3.5 text-muted-foreground hover:text-foreground" />
                         </button>
                         <button
                           onClick={() => handleDelete(deduction.ID, deduction.invID)}
-                          className="p-1.5 hover:bg-red-100 rounded-lg transition-colors"
+                          className="inline-flex min-h-11 min-w-11 items-center justify-center md:min-h-0 md:min-w-0 p-1.5 hover:bg-red-100 rounded-lg transition-colors"
                           title="حذف"
                         >
                           <Trash2 className="w-3.5 h-3.5 text-red-500 hover:text-red-600" />

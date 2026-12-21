@@ -99,7 +99,7 @@ export default function AuthenticatedAppShell({
             <ProductTourBar />
           <main
             className={cn(
-              'flex-1 w-full min-h-0 min-w-0 bg-background',
+              'flex-1 w-full min-h-0 min-w-0 overflow-x-hidden overscroll-y-contain bg-background',
               lockMainToViewport
                 ? 'flex flex-col overflow-hidden'
                 : isPosPage

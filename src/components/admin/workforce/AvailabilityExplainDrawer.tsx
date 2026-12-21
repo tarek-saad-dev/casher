@@ -213,7 +213,7 @@ export function AvailabilityExplainDrawer({
             type="button"
             role="tab"
             aria-selected={tab === 'layers'}
-            className={`px-3 py-1.5 text-xs rounded-t ${
+            className={`min-h-11 px-3 py-1.5 text-xs rounded-t ${
               tab === 'layers' ? 'bg-zinc-800 text-white' : 'text-zinc-500'
             }`}
             onClick={() => setTab('layers')}
@@ -224,7 +224,7 @@ export function AvailabilityExplainDrawer({
             type="button"
             role="tab"
             aria-selected={tab === 'history'}
-            className={`px-3 py-1.5 text-xs rounded-t ${
+            className={`min-h-11 px-3 py-1.5 text-xs rounded-t ${
               tab === 'history' ? 'bg-zinc-800 text-white' : 'text-zinc-500'
             }`}
             onClick={() => setTab('history')}

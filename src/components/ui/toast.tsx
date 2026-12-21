@@ -85,7 +85,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         aria-live="polite"
         role="status"
         dir="rtl"
-        className="pointer-events-none fixed bottom-4 start-4 z-[13000] flex w-[min(24rem,calc(100vw-2rem))] flex-col gap-2"
+        className="pointer-events-none fixed bottom-[calc(1rem+var(--app-safe-area-bottom))] start-[calc(1rem+var(--app-safe-area-left))] z-[13000] flex w-[min(24rem,calc(100vw-2rem))] flex-col gap-2"
       >
         {items.map((t) => (
           <div
@@ -103,7 +103,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={() => dismiss(t.id)}
-              className="rounded-md p-1 text-muted-foreground hover:bg-surface-muted hover:text-foreground"
+              className="flex size-10 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-surface-muted hover:text-foreground"
             >
               <XIcon className="size-4" aria-hidden />
               <span className="sr-only">إغلاق</span>

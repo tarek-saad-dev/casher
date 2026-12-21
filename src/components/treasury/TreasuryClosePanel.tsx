@@ -204,7 +204,7 @@ export default function TreasuryClosePanel({
                   </div>
 
                   {/* Amounts Grid */}
-                  <div className="grid grid-cols-3 gap-4 mb-4">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4 mb-4">
                     {/* System Amount */}
                     <div>
                       <label className="block text-xs text-zinc-400 font-medium mb-2">
@@ -285,7 +285,7 @@ export default function TreasuryClosePanel({
 
           {/* Total Summary */}
           <div className="mt-6 bg-zinc-800/60 border border-zinc-700/30 rounded-xl p-4">
-            <div className="grid grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-3 sm:gap-4">
               <div>
                 <span className="text-xs text-zinc-400 block mb-1">إجمالي النظام</span>
                 <span className="text-lg font-bold text-white">{formatCurrency(totalSystemAmount)}</span>

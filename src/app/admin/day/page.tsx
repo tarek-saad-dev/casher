@@ -152,7 +152,7 @@ export default function DayControlPage() {
       {showSummary && summary && (
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-5 space-y-4">
           <h3 className="text-lg font-bold">ملخص اليوم قبل الإغلاق</h3>
-          <div className="grid grid-cols-3 gap-4 text-center">
+          <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-3 sm:gap-4 text-center">
             <div className="rounded-lg bg-muted/40 p-3">
               <p className="text-2xl font-bold">{summary.salesCount}</p>
               <p className="text-xs text-muted-foreground">عدد الفواتير</p>
@@ -215,8 +215,8 @@ export default function DayControlPage() {
         {loading ? (
           <div className="flex justify-center py-8"><Loader2 className="w-6 h-6 animate-spin text-muted-foreground" /></div>
         ) : (
-          <div className="rounded-lg border overflow-hidden">
-            <table className="w-full text-sm">
+          <div className="rounded-lg border overflow-x-auto overscroll-x-contain">
+            <table className="w-full min-w-[560px] text-sm">
               <thead>
                 <tr className="bg-muted/50 text-muted-foreground">
                   <th className="p-3 text-right">ID</th>

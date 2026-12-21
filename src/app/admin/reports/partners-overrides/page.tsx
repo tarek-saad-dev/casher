@@ -359,7 +359,7 @@ function PartnersOverridesPageContent() {
   ).length;
 
   return (
-    <div className="p-6 space-y-6 max-w-[1500px] mx-auto" dir="rtl">
+    <div className="p-3 sm:p-6 space-y-6 max-w-[1500px] mx-auto" dir="rtl">
       <PageHeader
         title="تعديل"
         description="طبقة وسط بين أرقام النظام وتقرير الشركاء — ثبّت الرقم أو خصم/أضف نسبة أو مبلغ، والحسابات هناك تتبع النتيجة"

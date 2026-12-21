@@ -27,11 +27,12 @@ export function formatCurrencyByScript(
   maxFractionDigits = 2
 ): string {
   return (
+    '\u2066' +
     formatNumberByScript(amount, script, {
       style: 'decimal',
       minimumFractionDigits: minFractionDigits,
       maximumFractionDigits: maxFractionDigits,
-    }) + ' ج.م'
+    }) + ' ج.م\u2069'
   );
 }
 
@@ -42,10 +43,11 @@ export function formatPercentByScript(
 ): string {
   const safe = Number.isFinite(value) ? value : 0;
   return (
+    '\u2066' +
     formatNumberByScript(safe, script, {
       minimumFractionDigits: decimals,
       maximumFractionDigits: decimals,
-    }) + '%'
+    }) + '%\u2069'
   );
 }
 
@@ -78,21 +80,23 @@ export function formatArabicCurrency(
   maxFractionDigits = 2
 ): string {
   return (
+    '\u2066' +
     formatArabicNumber(amount, {
       style: 'decimal',
       minimumFractionDigits: minFractionDigits,
       maximumFractionDigits: maxFractionDigits,
-    }) + ' ج.م'
+    }) + ' ج.م\u2069'
   );
 }
 
 export function formatArabicPercent(value: number, decimals = 1): string {
   const safe = Number.isFinite(value) ? value : 0;
   return (
+    '\u2066' +
     formatArabicNumber(safe, {
       minimumFractionDigits: decimals,
       maximumFractionDigits: decimals,
-    }) + '%'
+    }) + '%\u2069'
   );
 }
 

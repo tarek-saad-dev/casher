@@ -162,7 +162,7 @@ export default function CartPanel({
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="h-7 w-7 opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-foreground transition-opacity"
+                          className="h-7 w-7 opacity-100 focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100 text-muted-foreground hover:text-foreground transition-opacity"
                           onClick={() =>
                             editingId === row.anchor.id ? cancelEdit() : openEdit(row.anchor)
                           }
@@ -173,7 +173,7 @@ export default function CartPanel({
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="h-7 w-7 opacity-0 group-hover:opacity-100 text-destructive hover:text-destructive transition-opacity"
+                          className="h-7 w-7 opacity-100 focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100 text-destructive hover:text-destructive transition-opacity"
                           onClick={() => removePackageGroup(row.allIds)}
                           title="حذف الباقة"
                         >
@@ -282,7 +282,7 @@ export default function CartPanel({
                             <Button
                               variant="ghost"
                               size="icon"
-                              className="h-7 w-7 opacity-0 group-hover:opacity-100 text-destructive hover:text-destructive transition-opacity"
+                              className="h-7 w-7 opacity-100 focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100 text-destructive hover:text-destructive transition-opacity"
                               onClick={() => onRemove(addon.id)}
                               title="حذف الإضافة"
                             >
@@ -346,7 +346,7 @@ export default function CartPanel({
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="h-7 w-7 opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-foreground transition-opacity"
+                      className="h-7 w-7 opacity-100 focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100 text-muted-foreground hover:text-foreground transition-opacity"
                       onClick={() => (editingId === item.id ? cancelEdit() : openEdit(item))}
                       title="تعديل الحلاق / الخصم"
                     >
@@ -355,7 +355,7 @@ export default function CartPanel({
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="h-7 w-7 opacity-0 group-hover:opacity-100 text-destructive hover:text-destructive transition-opacity"
+                      className="h-7 w-7 opacity-100 focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100 text-destructive hover:text-destructive transition-opacity"
                       onClick={() => onRemove(item.id)}
                       title="حذف"
                     >

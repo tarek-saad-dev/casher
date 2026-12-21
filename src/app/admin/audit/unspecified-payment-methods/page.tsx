@@ -236,7 +236,7 @@ export default function UnspecifiedPaymentMethodsPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#050505] p-4 md:p-6" dir="rtl">
+    <div className="min-h-full force-dark bg-[#050505] p-4 md:p-6" dir="rtl">
       <PageHeader title="طرق الدفع غير المحددة" description="تدقيق وتصحيح المعاملات بدون طريقة دفع">
         <div className="flex items-center gap-2">
           {summary && summary.totalCount > 0 && (
@@ -398,7 +398,7 @@ export default function UnspecifiedPaymentMethodsPage() {
 
       {/* Diagnostic Report Modal */}
       <Dialog open={showDiagnostic} onOpenChange={setShowDiagnostic}>
-        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto bg-zinc-900 border-zinc-700" dir="rtl">
+        <DialogContent className="sm:max-w-4xl max-h-[90vh] overflow-y-auto bg-zinc-900 border-zinc-700" dir="rtl">
           <DialogHeader>
             <DialogTitle className="text-white flex items-center gap-2">
               <BarChart3 className="w-5 h-5 text-amber-400" />

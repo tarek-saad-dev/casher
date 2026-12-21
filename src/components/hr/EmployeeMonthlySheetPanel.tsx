@@ -787,7 +787,7 @@ export default function EmployeeMonthlySheetPanel() {
                               <DropdownMenuTrigger asChild>
                                 <button
                                   type="button"
-                                  className="h-8 min-w-[2.5rem] rounded-full border border-border bg-card text-foreground hover:bg-surface-muted text-sm font-bold tracking-widest disabled:opacity-50"
+                                  className="h-8 max-md:h-11 min-w-[2.5rem] rounded-full border border-border bg-card text-foreground hover:bg-surface-muted text-sm font-bold tracking-widest disabled:opacity-50"
                                   title={editDisabledReason ?? 'إجراءات إضافية'}
                                   disabled={Boolean(editDisabledReason)}
                                   aria-label="إجراءات إضافية"
@@ -868,7 +868,7 @@ export default function EmployeeMonthlySheetPanel() {
       )}
 
       <Dialog open={Boolean(completePreview)} onOpenChange={(o) => !o && setCompletePreview(null)}>
-        <DialogContent className="bg-card border-border text-foreground max-w-md" dir="rtl">
+        <DialogContent className="bg-card border-border text-foreground sm:max-w-md" dir="rtl">
           <DialogHeader>
             <DialogTitle>تأكيد إكمال الحضور</DialogTitle>
             <DialogDescription className="text-muted-foreground text-sm">

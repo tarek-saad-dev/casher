@@ -68,15 +68,15 @@ interface Props {
 }
 
 const toolbarBtn =
-  'h-7 min-h-0 gap-1 whitespace-nowrap rounded-md px-2 text-[11px] font-semibold transition-all duration-150 focus-visible:ring-2 active:scale-[0.99] [&_svg]:size-3';
+  'h-10 min-h-10 md:h-7 md:min-h-0 gap-1 whitespace-nowrap rounded-md px-2 text-[11px] font-semibold transition-all duration-150 focus-visible:ring-2 active:scale-[0.99] [&_svg]:size-3';
 
 const toolbarAdminBtn =
-  'h-7 min-h-0 gap-1 rounded-md px-2 text-[11px] font-medium whitespace-nowrap transition-all duration-150 [&_svg]:size-3';
+  'h-10 min-h-10 md:h-7 md:min-h-0 gap-1 rounded-md px-2 text-[11px] font-medium whitespace-nowrap transition-all duration-150 [&_svg]:size-3';
 
 const toolbarDivider = 'h-5 w-px shrink-0 bg-border/50';
 
 const selectClass =
-  'h-7 min-h-0 rounded-md border border-border/60 bg-background/60 px-2 text-[11px] font-medium text-foreground outline-none transition-colors hover:bg-surface-muted/50 focus-visible:ring-2 focus-visible:ring-primary/30';
+  'h-10 min-h-10 md:h-7 md:min-h-0 rounded-md border border-border/60 bg-background/60 px-2 text-[11px] font-medium text-foreground outline-none transition-colors hover:bg-surface-muted/50 focus-visible:ring-2 focus-visible:ring-primary/30';
 
 export function OperationsControlPanel({
   date,
@@ -195,7 +195,7 @@ export function OperationsControlPanel({
         {/* All actions in one compact scrollable strip */}
         <div
           className={cn(
-            'flex min-w-0 flex-1 items-center gap-1 overflow-x-auto',
+            'scroll-fade-x flex min-w-0 flex-1 items-center gap-1 overflow-x-auto',
             '[-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
           )}
         >

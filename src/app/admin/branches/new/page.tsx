@@ -64,7 +64,7 @@ export default function NewBranchPage() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl p-6" dir="rtl">
+    <div className="mx-auto max-w-3xl p-3 sm:p-6" dir="rtl">
       <PageHeader
         title="إنشاء فرع جديد"
         description="يُنشأ الفرع في وضع الإعداد (SETUP) فقط — بدون تفعيل تشغيلي أو حجز عام"

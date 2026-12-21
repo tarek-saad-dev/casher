@@ -88,7 +88,7 @@ function TodaySalesPageInner() {
     }
     const date = new Date();
     date.setDate(date.getDate() - 1);
-    setSelectedDate(date.toISOString().split('T')[0]);
+    setSelectedDate(`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`);
   };
 
   return (
@@ -119,7 +119,7 @@ function TodaySalesPageInner() {
                   value={selectedDate}
                   onChange={(e) => setSelectedDate(e.target.value)}
                   aria-label="اختيار تاريخ المبيعات"
-                  className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="h-11 rounded-md border border-input bg-background px-3 text-base sm:h-9 sm:text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 />
               </>
             }
@@ -185,7 +185,7 @@ function TodaySalesPageInner() {
                       role="tab"
                       aria-selected={selected}
                       onClick={() => setAnalysisMode(mode.key)}
-                      className={`flex-1 rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors sm:min-w-[6.5rem] ${
+                      className={`min-h-11 flex-1 rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors sm:min-w-[6.5rem] ${
                         selected
                           ? 'bg-brand-soft text-brand border border-brand/20'
                           : 'text-muted-foreground hover:bg-surface-muted hover:text-foreground'

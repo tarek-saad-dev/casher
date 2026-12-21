@@ -151,7 +151,7 @@ export default function ClientVouchersModal({
           </div>
           <button
             onClick={onClose}
-            className="w-7 h-7 rounded-lg bg-surface-muted hover:bg-surface-muted/80 flex items-center justify-center transition-colors"
+            className="grid min-h-11 min-w-11 place-items-center md:min-h-0 md:min-w-0 md:h-7 md:w-7 rounded-lg bg-surface-muted hover:bg-surface-muted/80 flex items-center justify-center transition-colors"
           >
             <X className="w-3.5 h-3.5 text-muted-foreground" />
           </button>
