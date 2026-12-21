@@ -803,14 +803,7 @@ export default function PosPage() {
       });
 
       if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        // A definite 4xx rejection rolled the sale back, so nothing can be pending under this
-        // request ID. Keep it only for request-ID conflicts, which may hide a committed sale.
-        if (POS_SALE_IDEMPOTENCY_UI_ENABLED && !isEditing && res.status >= 400 && res.status < 500 &&
-            !String(data?.code ?? '').startsWith('IDEMPOTENCY')) {
-          saleRequestIdRef.current = null;
-          clearPendingSaleRequestId();
-        }
+        const data = await res.json();
         setSaveError(typeof data.error==='string'&&data.error.startsWith('DECEMBER_')?decemberErrorMessage(data.error):data.error || 'خطأ في حفظ الفاتورة');
         return;
       }
