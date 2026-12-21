@@ -1,6 +1,9 @@
 {
-  "action": "PLAN",
+  "action": "APPLY",
   "requested_by": "tarek-saad-dev",
   "pr_number": 666,
-  "target_sha": "b533a62c27015fb7b63d8141e874ff65f0389150"
+  "target_sha": "b533a62c27015fb7b63d8141e874ff65f0389150",
+  "manifest_digest": "065ac943de7910c32b208e51d3c9f95d4b0b45e4bfbeafcfde69e3cadc21d077",
+  "migrations": ["agent-tool-actor"],
+  "approval": "TAREK_APPROVED_PRODUCTION_MIGRATION"
 }
