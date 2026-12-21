@@ -11,7 +11,9 @@
  * On the box, from the app directory:
  *   npx tsx scripts/agent-tools/pilot-check.ts --rows=20
  */
+import fs from 'fs';
 import path from 'path';
+import { execFileSync } from 'child_process';
 import dotenv from 'dotenv';
 
 const appDir = path.join(__dirname, '..', '..');
@@ -28,7 +30,56 @@ function argValue(name: string, fallback: number): number {
 
 const rows = Math.min(100, Math.max(1, Math.floor(argValue('rows', 20))));
 
+/** What the box is actually running: commit, build id, and whether the assistant is in the build. */
+function printBuildState(): void {
+  const appDirResolved = path.join(__dirname, '..', '..');
+  const read = (relative: string): string => {
+    try {
+      return fs.readFileSync(path.join(appDirResolved, relative), 'utf8').trim().slice(0, 200);
+    } catch {
+      return '<missing>';
+    }
+  };
+  const exists = (relative: string): string =>
+    fs.existsSync(path.join(appDirResolved, relative)) ? 'yes' : 'no';
+
+  let head = '<unknown>';
+  try {
+    head = execFileSync('git', ['-C', appDirResolved, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  } catch {
+    head = '<git unavailable>';
+  }
+
+  console.log('\nBuild on the box:');
+  console.log(`  git HEAD: ${head}`);
+  console.log(`  .next/BUILD_ID: ${read('.next/BUILD_ID')}`);
+  console.log(`  route build present: ${exists('.next/server/app/api/agent/assistant/status/route.js')}`);
+  console.log(`  pos page build present: ${exists('.next/server/app/income/pos/page.js')}`);
+
+  // The launcher label lives in the client bundle; if this is missing the browser has no button.
+  let launcherChunks = 0;
+  try {
+    const staticDir = path.join(appDirResolved, '.next', 'static');
+    const walk = (dir: string): void => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (entry.name.endsWith('.js')) {
+          const content = fs.readFileSync(full, 'utf8');
+          if (content.includes('مساعد الكاشير')) launcherChunks += 1;
+        }
+      }
+    };
+    if (fs.existsSync(staticDir)) walk(staticDir);
+  } catch {
+    launcherChunks = -1;
+  }
+  console.log(`  client chunks containing the launcher label: ${launcherChunks}`);
+}
+
 async function main(): Promise<void> {
+  printBuildState();
+
   const { getPool, closePool } = await import('../../src/lib/db');
   const pool = await getPool();
   try {
