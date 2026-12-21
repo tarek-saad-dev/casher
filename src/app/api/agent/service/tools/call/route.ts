@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { runServiceToolCall } from '@/modules/agent-tools/service/serviceCall';
+import { requireServiceToolGrant, runServiceToolCall } from '@/modules/agent-tools/service/serviceCall';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -12,13 +12,17 @@ export const dynamic = 'force-dynamic';
  * Body: { "tool": "cashier_sales_today", "input": { "date": "2026-12-21" }, "branchId": 1 }
  * Auth: `Authorization: Bearer csh_<id>_<secret>`
  *
- * The handler decides nothing about permissions. `runServiceToolCall` checks the token's grant, then
- * calls the wrapped route over loopback as the token's staff identity, so the route's own checks are
- * what allow or refuse the read. The in-POS assistant and its session model are untouched.
+ * `requireServiceToolGrant` decides whether the caller holds a live token; it is the only auth this
+ * handler does. The tool then runs through the route that owns it, as the token's staff identity, so
+ * that route's own tenant, branch and page checks are what allow or refuse the read. The in-POS
+ * assistant and its session model are untouched.
  *
  * Inert while AGENT_TOOLS_P1 is off or no token is configured: a plain 404, before anything is read.
  */
 export async function POST(request: NextRequest) {
+  const grant = requireServiceToolGrant(request.headers.get('authorization'));
+  if (!grant.ok) return NextResponse.json(grant.body, { status: grant.status });
+
   let body: unknown = null;
   try {
     body = await request.json();

@@ -86,6 +86,7 @@ const SPECIAL_GATES = [
   'requireSystemJobAuth', // cron bearer or admin session; tenant work fans out per tenant
   'requireWhatsAppInboxWebhookAuth', // WhatsApp gateway bearer (DRVO-018 owns messaging tenancy)
   'switchActiveBranch', // re-verifies session + membership; limited to the session tenant
+  'requireServiceToolGrant', // read bridge: scoped service token, then the wrapped route's own tenant gate runs as that identity
 ];
 
 const APPROVED = new Set([...CORE_TENANT_HELPERS, ...INDIRECT_TENANT_HELPERS, ...SPECIAL_GATES]);

@@ -116,6 +116,53 @@ export function serviceLoopbackOrigin(env: NodeJS.ProcessEnv = process.env): str
   return configured !== '' ? configured : 'http://127.0.0.1:3000';
 }
 
+export type ServiceToolGrantResult =
+  | { readonly ok: true; readonly token: AgentServiceTokenEntry; readonly source: string }
+  | { readonly ok: false; readonly status: number; readonly body: Record<string, unknown> };
+
+/**
+ * The bridge's gate, as its own function so the route reads like every other route in the app:
+ * authenticate first, then do the work.
+ *
+ * It is a non-tenant gate on purpose. The token resolves to a staff identity, and the route that
+ * the call reaches then runs the full tenant gate (membership, active location, subscription, app
+ * entitlement, branch and page permissions) as that identity. This function only decides whether
+ * the caller holds a live, unrevoked, in-scope token at all.
+ */
+export function requireServiceToolGrant(
+  authorization: string | null,
+  deps: { readonly enabled?: () => boolean; readonly loadRegistry?: () => ServiceRegistryLoad; readonly now?: () => number } = {},
+): ServiceToolGrantResult {
+  const enabled = deps.enabled ?? (() => isAgentToolsP1Enabled());
+  const loadRegistry = deps.loadRegistry ?? (() => loadServiceTokenRegistry());
+  const now = deps.now ?? (() => Date.now());
+
+  if (!enabled()) return { ok: false, status: 404, body: { ok: false, code: 'NOT_FOUND', message: 'Not found' } };
+
+  const loaded = loadRegistry();
+  if (!loaded.ok) {
+    if (loaded.code === 'SERVICE_NOT_CONFIGURED') {
+      return { ok: false, status: 404, body: { ok: false, code: 'NOT_FOUND', message: 'Not found' } };
+    }
+    serviceLogger.error('agent_service_registry_invalid', { message: loaded.message });
+    return {
+      ok: false,
+      status: 503,
+      body: { ok: false, code: 'SERVICE_REGISTRY_INVALID', message: 'Service bridge is misconfigured' },
+    };
+  }
+
+  const verified = verifyServiceBearer(authorization, loaded.registry, now());
+  if (!verified.ok) {
+    return {
+      ok: false,
+      status: verified.status,
+      body: { ok: false, code: verified.code, message: verified.message },
+    };
+  }
+  return { ok: true, token: verified.token, source: loaded.source };
+}
+
 export async function runServiceToolCall(
   rawBody: unknown,
   ctx: ServiceCallContext,

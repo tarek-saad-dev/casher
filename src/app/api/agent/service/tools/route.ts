@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { listServiceTools } from '@/modules/agent-tools/service/serviceCall';
+import { listServiceTools, requireServiceToolGrant } from '@/modules/agent-tools/service/serviceCall';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -11,6 +11,9 @@ export const dynamic = 'force-dynamic';
  * the same 404 the call route gives when the bridge is off or unconfigured.
  */
 export async function GET(request: NextRequest) {
+  const grant = requireServiceToolGrant(request.headers.get('authorization'));
+  if (!grant.ok) return NextResponse.json(grant.body, { status: grant.status });
+
   const result = await listServiceTools({
     authorization: request.headers.get('authorization'),
     requestId: request.headers.get('x-request-id'),
