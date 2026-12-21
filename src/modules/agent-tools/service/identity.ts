@@ -11,6 +11,7 @@
  */
 import 'server-only';
 import { getBranchById, getUserActiveStatus } from '@/lib/branch/repository';
+import { resolveStaffTenantContextForRequest } from '@/platform/tenant/tenantContext';
 import { SESSION_COOKIE_NAME, encodeSessionPayload } from '@/lib/session';
 import { BRANCH_SESSION_VERSION, type SessionPayload } from '@/lib/session-types';
 
@@ -26,6 +27,8 @@ export type ServiceIdentityResult =
       readonly identity: ServiceIdentity;
       readonly branchId: number;
       readonly branchCode: string;
+      readonly tenantId: string;
+      readonly membershipId: string;
     }
   | {
       readonly ok: false;
@@ -37,6 +40,7 @@ export type ServiceIdentityResult =
 export async function resolveServiceIdentity(input: {
   readonly runAsUserId: number;
   readonly branchId: number;
+  readonly tenantId: string;
 }): Promise<ServiceIdentityResult> {
   const { runAsUserId, branchId } = input;
   const user = await getUserActiveStatus(runAsUserId);
@@ -60,11 +64,41 @@ export async function resolveServiceIdentity(input: {
     return { ok: false, status: 503, code: 'BRANCH_CODE_MISSING', message: 'Branch has no code' };
   }
   const userLevel = String(user.userLevel ?? '').trim().toLowerCase() === 'admin' ? 'admin' : 'user';
+
+  // A session is only meaningful with an authoritative tenant membership: the routes re-verify it,
+  // so the bridge refuses here rather than minting a cookie that would be rejected three calls later.
+  let membership: { tenantId: string; membershipId: string };
+  try {
+    const tenant = await resolveStaffTenantContextForRequest({
+      userId: runAsUserId,
+      activeBranchId: branchId,
+      preferredTenantId: input.tenantId,
+    });
+    membership = { tenantId: tenant.tenantId, membershipId: tenant.membershipId };
+  } catch {
+    return {
+      ok: false,
+      status: 403,
+      code: 'SERVICE_IDENTITY_UNAVAILABLE',
+      message: 'The service identity has no active membership for this tenant and branch',
+    };
+  }
+  if (membership.tenantId.toLowerCase() !== input.tenantId.toLowerCase()) {
+    return {
+      ok: false,
+      status: 403,
+      code: 'SERVICE_IDENTITY_UNAVAILABLE',
+      message: 'The service identity is not a member of the token tenant',
+    };
+  }
+
   return {
     ok: true,
     identity: { userId: runAsUserId, userName: String(user.userName), userLevel },
     branchId,
     branchCode,
+    tenantId: membership.tenantId,
+    membershipId: membership.membershipId,
   };
 }
 
@@ -72,6 +106,7 @@ export async function resolveServiceIdentity(input: {
 export function mintServiceSessionCookie(input: {
   readonly identity: ServiceIdentity;
   readonly tenantId: string;
+  readonly membershipId: string;
   readonly branchId: number;
   readonly branchCode: string;
   readonly nowMs?: number;
@@ -84,6 +119,7 @@ export function mintServiceSessionCookie(input: {
     ActiveBranchCode: input.branchCode,
     BranchSessionVersion: BRANCH_SESSION_VERSION,
     TenantId: input.tenantId,
+    MembershipId: input.membershipId,
     iat: Math.floor((input.nowMs ?? Date.now()) / 1000),
   };
   return `${SESSION_COOKIE_NAME}=${encodeSessionPayload(payload)}`;

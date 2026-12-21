@@ -27,6 +27,7 @@ import { cutClubMemberWalletMigration } from './026-cut-club-member-wallet';
 import { customerEducationOccupationProfileMigration } from './025-customer-education-occupation-profile';
 import { cutOfferOperationsMigration } from './029-cut-offer-operations';
 import { agentToolStorageMigration } from './030-agent-tool-storage';
+import { agentToolActorMigration } from './031-agent-tool-actor';
 import { cutEducationCatalogMigration } from './028-cut-education-catalog';
 import { cutOfferCampaignMigration } from './027-cut-offer-campaign';
 import { referralCreditRestorationMigration } from './048-referral-credit-restoration';
@@ -72,6 +73,7 @@ export const DRVO_MIGRATIONS: DrvoMigrationDefinition[] = [
   cutEducationCatalogMigration,
   cutOfferOperationsMigration,
   agentToolStorageMigration,
+  agentToolActorMigration,
   partnersOverridesMigration,
   posSaleInvoiceHistoryMigration,
   cutClubMemberModerationMigration,
@@ -116,16 +118,16 @@ export function assertDrvoMigrationManifestValid(): void {
       }
     }
   }
-  // Production applied 030 as agent-tool-storage, so the unified referral set moved to 040-048.
-  // 031-039 stay reserved: 031 for the held agent tool actor migration, 039 for booking marketing
-  // attribution (#606), and 032-038 retired with the old referral numbering. Any other gap fails.
-  const reservedMigrationIds = new Set([31, 32, 33, 34, 35, 36, 37, 38, 39]);
+  // Production applied 030 (agent-tool-storage) and 031 (agent-tool-actor), so the unified
+  // referral set moved to 040-048. 032-039 stay reserved: 039 for booking marketing attribution
+  // (#606), and 032-038 retired with the old referral numbering. Any other gap fails.
+  const reservedMigrationIds = new Set([32, 33, 34, 35, 36, 37, 38, 39]);
   let expected = 1;
   for (let i = 0; i < DRVO_MIGRATIONS.length; i++) {
     const actual = DRVO_MIGRATIONS[i]!.migrationId;
     while (expected < actual && reservedMigrationIds.has(expected)) expected++;
     if (actual !== expected) {
-      throw new Error(`DRVO migration ids must be contiguous except reserved IDs 31-39 (gap at index ${i})`);
+      throw new Error(`DRVO migration ids must be contiguous except reserved IDs 32-39 (gap at index ${i})`);
     }
     expected++;
   }

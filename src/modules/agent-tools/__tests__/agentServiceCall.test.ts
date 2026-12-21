@@ -6,6 +6,8 @@ vi.mock('../service/identity', () => ({
     identity: { userId: 13, userName: 'owner', userLevel: 'admin' },
     branchId,
     branchCode: 'GLM',
+    tenantId: '413d433e-f36b-1410-8820-009ec495c7e1',
+    membershipId: 'membership-1',
   })),
   mintServiceSessionCookie: vi.fn(() => 'pos_session=minted'),
 }));

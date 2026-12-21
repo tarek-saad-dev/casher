@@ -3,7 +3,7 @@ import { DRVO_MIGRATIONS, assertDrvoMigrationManifestValid } from '../migrations
 import { isAcceptedChecksum } from '../checksum';
 import { STAGING_LEDGER_001_038 } from './fixtures/stagingLedger001038';
 
-// Production applied 030 as agent-tool-storage (#613), so the unified referral set that staging
+// Production applied 030 as agent-tool-storage (#613) and 031 as agent-tool-actor (#666), so the unified referral set that staging
 // recorded as 030-038 now carries 040-048. The SQL is unchanged, so every checksum must still match;
 // only the identity moves. Staging's ledger rows 030-038 need the same +10 remap before the gate runs.
 const MOVED_BY_TEN = new Set([
@@ -21,7 +21,7 @@ const MOVED_BY_TEN = new Set([
 describe('canonical migration reconciliation (captured staging metadata only)', () => {
   it('keeps every staged identity and checksum, with the referral set moved from 030-038 to 040-048', () => {
     assertDrvoMigrationManifestValid();
-    expect(DRVO_MIGRATIONS).toHaveLength(39);
+    expect(DRVO_MIGRATIONS).toHaveLength(40);
     expect(STAGING_LEDGER_001_038).toHaveLength(38);
     for (const row of STAGING_LEDGER_001_038) {
       const definition = DRVO_MIGRATIONS.find((m) => m.migrationKey === row.key);
@@ -31,7 +31,8 @@ describe('canonical migration reconciliation (captured staging metadata only)', 
     }
     expect([...MOVED_BY_TEN].every((key) => STAGING_LEDGER_001_038.some((row) => row.key === key))).toBe(true);
     expect(DRVO_MIGRATIONS.find((m) => m.migrationId === 30)?.migrationKey).toBe('agent-tool-storage');
-    for (const reserved of [31, 32, 33, 34, 35, 36, 37, 38, 39]) {
+    expect(DRVO_MIGRATIONS.find((m) => m.migrationId === 31)?.migrationKey).toBe('agent-tool-actor');
+    for (const reserved of [32, 33, 34, 35, 36, 37, 38, 39]) {
       expect(DRVO_MIGRATIONS.some((m) => m.migrationId === reserved)).toBe(false);
     }
   });

@@ -59,6 +59,7 @@ export type ServiceCallDeps = {
   readonly resolveIdentity?: (input: {
     runAsUserId: number;
     branchId: number;
+    tenantId: string;
   }) => Promise<ServiceIdentityResult>;
   readonly invoke?: (request: LoopbackRequest) => Promise<LoopbackResponse>;
   readonly audit?: AgentToolAuditSink;
@@ -328,7 +329,11 @@ export async function runServiceToolCall(
     });
   }
 
-  const identity = await resolveIdentity({ runAsUserId: token.runAsUserId, branchId });
+  const identity = await resolveIdentity({
+    runAsUserId: token.runAsUserId,
+    branchId,
+    tenantId: token.tenantId,
+  });
   if (!identity.ok) {
     return refuse({
       status: identity.status,
@@ -342,7 +347,8 @@ export async function runServiceToolCall(
 
   const cookie = mintServiceSessionCookie({
     identity: identity.identity,
-    tenantId: token.tenantId,
+    tenantId: identity.tenantId,
+    membershipId: identity.membershipId,
     branchId: identity.branchId,
     branchCode: identity.branchCode,
     nowMs: now(),
