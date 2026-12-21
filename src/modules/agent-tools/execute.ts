@@ -16,11 +16,10 @@
 import 'server-only';
 import { NextRequest } from 'next/server';
 import { isAgentToolsP1Enabled } from './featureFlag';
-import { findAgentTool } from './catalog';
+import { findAnyAgentTool, loadAnyAgentToolRoute } from './catalogs';
 import { resolveAgentToolPath, validateAgentToolInput, type AgentToolInput } from './inputSchema';
 import { checkAgentToolAccess, type AgentToolCaller, type AgentToolGateResult } from './permissionGate';
 import { buildAuditEntry, logAgentToolAudit, type AgentToolAuditSink } from './audit';
-import { loadAgentToolRoute } from './routeLoaders';
 import {
   MAX_AGENT_TOOL_CALLS_PER_TURN,
   type AgentToolDefinition,
@@ -135,7 +134,7 @@ export async function executeAgentTool(
   const enabled = deps.enabled ?? (() => isAgentToolsP1Enabled());
   const checkAccess = deps.checkAccess ?? checkAgentToolAccess;
   const loadRoute = deps.loadRoute ?? ((definition: AgentToolDefinition) =>
-    loadAgentToolRoute(definition.name));
+    loadAnyAgentToolRoute(definition.name));
   const audit = deps.audit ?? logAgentToolAudit;
   const now = deps.now ?? (() => Date.now());
   const started = now();
@@ -189,7 +188,7 @@ export async function executeAgentTool(
     return finish(ANONYMOUS_CALLER, 'rate_limited', 429, 'TOOL_CALL_LIMIT', 'Tool call limit reached for this turn', null);
   }
 
-  const definition = findAgentTool(toolName);
+  const definition = findAnyAgentTool(toolName);
   if (!definition) {
     return finish(ANONYMOUS_CALLER, 'unknown_tool', 404, 'UNKNOWN_TOOL', `Unknown tool: ${toolName}`, null);
   }
