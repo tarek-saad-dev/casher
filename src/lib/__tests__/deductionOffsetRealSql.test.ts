@@ -3,7 +3,7 @@ import { NextRequest } from 'next/server';
 import genuineSql from 'mssql';
 
 const scope = vi.hoisted(() => ({
-  tenant:'da1bbe10-94ab-42b3-88bf-76dd0905b201', pool:null as import('mssql').ConnectionPool | null,
+  tenant:'da1bbe10-94ab-42b3-88bf-76dd0905b201', pool:null as import('mssql').ConnectionPool | null, identityCalls:0,
 }));
 vi.mock('@/lib/db', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/db')>(),
@@ -12,11 +12,14 @@ vi.mock('@/lib/db', async importOriginal => ({
 vi.mock('@/lib/session', () => ({getSession:async()=>({UserID:1})}));
 vi.mock('@/lib/branch/operationalGates', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/branch/operationalGates')>(),
-  resolveBranchDayAndShiftForWrite:async()=>({
+  resolveBranchDayAndShiftForWrite:async()=>{
+    scope.identityCalls++;
+    return {
     ok:true,branch:{branchId:7,branchCode:'fixture',tenantId:scope.tenant},
     day:{id:8,branchId:7,newDay:'2026-12-21',status:true},
     shift:{id:9,branchId:7,businessDayId:8,userId:1,status:true},
-  }),
+    };
+  },
 }));
 
 describe.runIf(process.env.DEDUCTION_ROUTE_FIXTURE==='1')('canonical deduction route with genuine disposable mssql',()=>{
@@ -55,7 +58,9 @@ describe.runIf(process.env.DEDUCTION_ROUTE_FIXTURE==='1')('canonical deduction r
       expect(await counts()).toEqual(empty);
       await pool.request().query('DROP TRIGGER dbo.RouteSmokeForcedFailure;');
       const key='da1bbe10-94ab-42b3-88bf-76dd0905b501';
+      const callsBefore = scope.identityCalls;
       const pair=await Promise.all([POST(req(key)),POST(req(key))]);
+      expect(scope.identityCalls-callsBefore).toBe(2);
       const replies=await Promise.all(pair.map(async response=>({status:response.status,body:await response.json()})));
       expect(replies.map(reply=>reply.status).sort(), JSON.stringify(replies.map(({status,body})=>({status,code:body.code,error:body.error})))).toEqual([200,201]);
       const initial=replies.find(reply=>reply.status===201)?.body;
@@ -64,6 +69,9 @@ describe.runIf(process.env.DEDUCTION_ROUTE_FIXTURE==='1')('canonical deduction r
       });
       expect((await POST(req(key,26))).status).toBe(409);
       expect(await counts()).toEqual({cash:2,debit:1,advances:0,links:1,legs:2,settlementCategory:1});
+      vi.stubEnv('TREASURY_DEDUCTION_OFFSET_CAPTURE_ENABLED','false');
+      expect((await POST(req('ignored-with-flag-off'))).status).toBe(201);
+      expect(await counts()).toEqual({cash:4,debit:2,advances:0,links:1,legs:2,settlementCategory:1});
     } finally {
       scope.pool=null;
       vi.unstubAllEnvs();
