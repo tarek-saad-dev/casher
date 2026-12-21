@@ -58,3 +58,24 @@ it('does not replace cash figures with invoice net, or turn mismatched snapshots
   expect(stale).not.toContain('صافي خدمات فواتير الفترة');
   expect(stale).toContain('١١٠٬٧٢٨٫٦٢');
 });
+
+it('organizes proved gross cash exactly once and puts unproved معادلة in review', () => {
+  const html = renderToStaticMarkup(<TreasuryDailyIncomeSources
+    total={122307.38} sources={liveSources} periodSummary={periodSummary}
+    professionalSources={[
+      ...liveSources.slice(0, 3),
+      { key: 'employee-tips', label: 'إكراميات مستحقة للموظفين', amount: 25.25 },
+      { key: 'employee-funding', label: 'تمويل من موظف', amount: 44.25 },
+      { key: 'legacy-offset', label: 'معادلة', amount: 6317.88 },
+    ]}
+  />);
+  expect(html).toContain('المبيعات وإيراد المحل');
+  expect(html).toContain('حركات خزنة ليست إيرادًا');
+  expect(html).toContain('مبالغ تخص الموظفين');
+  expect(html).toContain('حركات تحتاج مراجعة');
+  expect(html.indexOf('معادلة')).toBeGreaterThan(html.indexOf('حركات تحتاج مراجعة'));
+  expect(html.match(/معادلة/g)).toHaveLength(1);
+  expect(html.match(/١٬٩٤٠٫٠٠/g)).toHaveLength(1);
+  expect(html.match(/١٢٢٬٣٠٧٫٣٨/g)).toHaveLength(1);
+  expect(html).toContain('تحصيل فواتير خدمات من فترات سابقة');
+});

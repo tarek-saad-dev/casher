@@ -1,3 +1,5 @@
+import { PROVEN_CASH_IN_SOURCE_LABELS, type ProvenCashInKind } from './professionalCashInGroups';
+
 export interface TreasuryIncomeItem {
   key: string;
   label: string;
@@ -23,6 +25,7 @@ export interface TreasuryIncomeGroup {
   UnnamedMoveId: number | null;
   OperationalSettlement?: boolean | number;
   InternalPaymentTransfer?: boolean | number;
+  ProfessionalCashInKind?: ProvenCashInKind | null;
 }
 
 export interface TreasurySaleLine {
@@ -92,7 +95,7 @@ export function allocateReceiptCents(amount: number, weights: number[]): number[
   return shares.map(s => s.cents * Math.sign(amount));
 }
 
-export function buildTreasuryIncomeBreakdown(rows: TreasuryIncomeGroup[], lines: TreasurySaleLine[] = [], operationalSummary = false, observeAllocation?: SaleAllocationObserver): TreasuryIncomeBreakdown {
+export function buildTreasuryIncomeBreakdown(rows: TreasuryIncomeGroup[], lines: TreasurySaleLine[] = [], operationalSummary = false, observeAllocation?: SaleAllocationObserver, professionalDisplay = false): TreasuryIncomeBreakdown {
   const sources = new Map<string, { label: string; cents: number; items: Map<string, { label: string; cents: number }> }>();
   const lineMap = new Map<string, TreasurySaleLine[]>();
   for (const line of lines) {
@@ -167,13 +170,20 @@ export function buildTreasuryIncomeBreakdown(rows: TreasuryIncomeGroup[], lines:
       add('internal-payment-transfers', label, 'transfer', label, cents);
       continue;
     }
+    if (operationalSummary && professionalDisplay && row.ProfessionalCashInKind &&
+      Object.prototype.hasOwnProperty.call(PROVEN_CASH_IN_SOURCE_LABELS, row.ProfessionalCashInKind)) {
+      const source = row.ProfessionalCashInKind;
+      const label = PROVEN_CASH_IN_SOURCE_LABELS[source];
+      add(source, label, source, label, cents);
+      continue;
+    }
     if (operationalSummary && row.OperationalSettlement) {
-      const label = 'تسويات وتحويلات واردة للخزنة';
+      const label = professionalDisplay ? 'تسويات وتحويلات لم تُصنَّف بعد' : 'تسويات وتحويلات واردة للخزنة';
       add('treasury-settlements', label, 'settlement', category || label, cents);
       continue;
     }
     if (operationalSummary && payroll) {
-      const label = 'إيرادات الموظفين';
+      const label = professionalDisplay ? 'حركات موظفين غير مفصّلة' : 'إيرادات الموظفين';
       add('employee-income', label, 'employee', category || label, cents);
       continue;
     }
@@ -196,8 +206,9 @@ export function buildDailyTreasuryIncomeSources(
   lines: TreasurySaleLine[],
   totalInflow: number,
   observeAllocation?: SaleAllocationObserver,
+  professionalDisplay = false,
 ): TreasuryIncomeItem[] | null {
-  const sources = buildTreasuryIncomeBreakdown(rows, lines, true, observeAllocation).map(({ key, label, amount }) => ({ key, label, amount }));
+  const sources = buildTreasuryIncomeBreakdown(rows, lines, true, observeAllocation, professionalDisplay).map(({ key, label, amount }) => ({ key, label, amount }));
   return sources.reduce((sum, source) => sum + moneyCents(source.amount), 0) === moneyCents(totalInflow)
     ? sources : null;
 }
