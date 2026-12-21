@@ -23,6 +23,8 @@ function entry(overrides: Partial<AgentServiceTokenEntry> = {}): AgentServiceTok
     tools: null,
     expiresAt: null,
     revoked: false,
+    writes: false,
+    approvedWrites: [],
     ...overrides,
   };
 }

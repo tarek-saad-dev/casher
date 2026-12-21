@@ -50,10 +50,13 @@
         "admin_approvals_list",
         "admin_inventory_dashboard",
         "admin_hr_late_deduction_cases",
-        "admin_store_stats"
+        "admin_store_stats",
+        "booking_arrive"
       ],
       "expiresAt": "2027-06-30T00:00:00.000Z",
-      "revoked": false
+      "revoked": false,
+      "writes": true,
+      "approvedWrites": []
     }
   ]
 }

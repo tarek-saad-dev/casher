@@ -1,5 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 
+vi.mock('../service/shiftGuard', () => ({
+  requireOwnOpenShift: vi.fn(async ({ shiftMoveId }: { shiftMoveId: number }) =>
+    shiftMoveId === 14434
+      ? { ok: true, shiftMoveId }
+      : { ok: false, code: 'SHIFT_NOT_OWNED', message: 'not this identity shift' },
+  ),
+}));
+
 vi.mock('../service/identity', () => ({
   resolveServiceIdentity: vi.fn(async ({ branchId }: { runAsUserId: number; branchId: number }) => ({
     ok: true,
@@ -38,7 +46,24 @@ const salesToday: AgentToolDefinition = {
   useCase: 'مبيعات اليوم',
 };
 
-const writeTool: AgentToolDefinition = { ...salesToday, name: 'cashier_close_day', risk: 'write' };
+const writeTool: AgentToolDefinition = {
+  ...salesToday,
+  name: 'booking_arrive',
+  title: 'تسجيل وصول حجز',
+  method: 'POST',
+  routePath: '/api/operations/bookings/[id]/arrive',
+  pathParams: [{ name: 'id', type: 'integer', required: true, minimum: 1, description: 'Booking id' }],
+  query: [],
+  body: [{ name: 'priority', type: 'integer', required: false, minimum: 0, maximum: 2, description: 'Queue priority' }],
+  risk: 'write',
+  requiresApproval: false,
+};
+
+const approvalWriteTool: AgentToolDefinition = {
+  ...writeTool,
+  name: 'cashier_day_close',
+  requiresApproval: true,
+};
 
 const loaded = (): ServiceRegistryLoad => ({
   ok: true,
@@ -56,6 +81,8 @@ const loaded = (): ServiceRegistryLoad => ({
         tools: null,
         expiresAt: null,
         revoked: false,
+        writes: true,
+        approvedWrites: [],
       },
     ],
   },
@@ -71,8 +98,15 @@ function harness(overrides: Partial<ServiceCallDeps> = {}) {
   const deps: ServiceCallDeps = {
     enabled: () => true,
     loadRegistry: loaded,
-    findTool: (name) => (name === writeTool.name ? writeTool : name === salesToday.name ? salesToday : null),
-    toolsForToken: () => [salesToday, writeTool],
+    findTool: (name) =>
+      name === writeTool.name
+        ? writeTool
+        : name === approvalWriteTool.name
+          ? approvalWriteTool
+          : name === salesToday.name
+            ? salesToday
+            : null,
+    toolsForToken: () => [salesToday, writeTool, approvalWriteTool],
     invoke,
     audit: async (entry) => {
       auditEntries.push(entry);
@@ -85,6 +119,24 @@ function harness(overrides: Partial<ServiceCallDeps> = {}) {
     ...overrides,
   };
   return { deps, auditEntries, invocations, invoke };
+}
+
+function writeRegistry(overrides: { writes: boolean; approvedWrites?: string[] }): ServiceRegistryLoad {
+  const base = loaded();
+  if (!base.ok) return base;
+  return {
+    ...base,
+    registry: {
+      version: 1,
+      tokens: [
+        {
+          ...base.registry.tokens[0]!,
+          writes: overrides.writes,
+          approvedWrites: overrides.approvedWrites ?? [],
+        },
+      ],
+    },
+  };
 }
 
 const ctx = { authorization: `Bearer ${TOKEN}`, requestId: 'req-9', origin: 'https://ops.cutsaloon.com' };
@@ -132,13 +184,70 @@ describe('service read bridge', () => {
     expect(auditEntries[0]).toMatchObject({ status: 'denied', errorCode: 'BRANCH_NOT_ALLOWED', actor: 'instinct' });
   });
 
-  it('refuses a write tool even when it is in the catalog', async () => {
-    const { deps, invoke } = harness();
-    const result = await runServiceToolCall({ tool: 'cashier_close_day' }, ctx, deps);
+  it('refuses a write when the token has no write grant', async () => {
+    const { deps, invoke } = harness({ loadRegistry: () => writeRegistry({ writes: false }) });
+    const result = await runServiceToolCall(
+      { tool: 'booking_arrive', input: { id: 12, shiftMoveId: 14434 } },
+      ctx,
+      deps,
+    );
 
     expect(result.status).toBe(403);
-    expect(result.body.code).toBe('WRITE_TOOL_REFUSED');
+    expect(result.body.code).toBe('WRITES_NOT_ENABLED');
     expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it('refuses a write that needs approval until the token names it', async () => {
+    const { deps, invoke } = harness();
+    const result = await runServiceToolCall(
+      { tool: 'cashier_day_close', input: { id: 12, shiftMoveId: 14434 } },
+      ctx,
+      deps,
+    );
+
+    expect(result.status).toBe(403);
+    expect(result.body.code).toBe('APPROVAL_REQUIRED');
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it('refuses a write with no shift', async () => {
+    const { deps, invoke } = harness();
+    const result = await runServiceToolCall({ tool: 'booking_arrive', input: { id: 12 } }, ctx, deps);
+
+    expect(result.status).toBe(400);
+    expect(result.body.code).toBe('SHIFT_REQUIRED');
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it('refuses a shift that is not the identity open shift', async () => {
+    const { deps, invoke } = harness();
+    const result = await runServiceToolCall(
+      { tool: 'booking_arrive', input: { id: 12, shiftMoveId: 999 } },
+      ctx,
+      deps,
+    );
+
+    expect(result.status).toBe(403);
+    expect(result.body.code).toBe('SHIFT_NOT_OWNED');
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it('runs a write as a POST with its own shift, and audits it', async () => {
+    const { deps, auditEntries, invocations } = harness();
+    const result = await runServiceToolCall(
+      { tool: 'booking_arrive', input: { id: 12, priority: 1, shiftMoveId: 14434 } },
+      ctx,
+      deps,
+    );
+
+    expect(result.status).toBe(200);
+    expect(invocations[0]).toMatchObject({
+      method: 'POST',
+      path: '/api/operations/bookings/12/arrive',
+      body: { priority: 1 },
+    });
+    expect(invocations[0]!.body).not.toHaveProperty('shiftMoveId');
+    expect(auditEntries[0]).toMatchObject({ tool: 'booking_arrive', status: 'success', actor: 'instinct' });
   });
 
   it('refuses a tool the token does not name', async () => {
