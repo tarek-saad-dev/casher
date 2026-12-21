@@ -6,10 +6,36 @@ import { EMPLOYEE_FUNDING_CATEGORY_NAME } from '@/lib/services/employeeLedgerFun
 import type { DailyTreasuryData, TreasurySummary, PaymentMethodBreakdown, TreasuryFilters } from '@/lib/types/treasury';
 import { isFinancialReportClassificationEnabled } from '@/lib/accounting/financialReportFlags';
 import { maybeBuildClassificationPayloadForDateRange } from '@/lib/accounting/financialReportClassificationService';
+import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
 import { appendTreasuryCashMoveFilters } from '@/lib/services/treasuryCashMoveFilters';
 import { tenantIdForBranchContext } from '@/platform/masterData/tenantScope';
 import { dailyTreasuryIncomeSql } from '@/lib/treasury/dailyIncomeSql';
-import { buildDailyTreasuryIncomeSources, type TreasuryIncomeGroup, type TreasurySaleLine } from '@/lib/treasury/incomeBreakdown';
+import { buildDailyTreasuryIncomeSources, buildUntypedTreasuryInvoiceBreakdown, isTreasuryInvoiceEvidenceRole, type TreasuryIncomeGroup, type TreasurySaleLine } from '@/lib/treasury/incomeBreakdown';
+
+const DAY_MS = 86_400_000;
+const MAX_EVIDENCE_DAYS = 62;
+
+function evidenceDate(value: string | null): number | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const time = Date.parse(value + 'T00:00:00Z');
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value ? time : null;
+}
+
+function validEvidenceScope(params: URLSearchParams): boolean {
+  const day = params.get('newDay');
+  const start = params.get('dateFrom');
+  const end = params.get('dateTo');
+  const shift = params.get('shiftMoveId');
+  const cashier = params.get('userId');
+  if (day !== null && evidenceDate(day) === null) return false;
+  if (start !== null || end !== null) {
+    const from = evidenceDate(start);
+    const to = evidenceDate(end);
+    if (from === null || to === null || to < from || (to - from) / DAY_MS >= MAX_EVIDENCE_DAYS) return false;
+  }
+  return (day !== null || shift !== null || start !== null)
+    && [shift, cashier].every(value => value === null || (/^[1-9]\d{0,9}$/.test(value) && Number(value) <= 2147483647));
+}
 
 /**
  * GET /api/treasury/daily-summary
@@ -24,14 +50,14 @@ import { buildDailyTreasuryIncomeSources, type TreasuryIncomeGroup, type Treasur
  */
 export async function GET(request: NextRequest) {
   let db;
+  const evidenceRequested = request.nextUrl.searchParams.get('includeUntypedInvoiceEvidence') === '1';
+  const privateHeaders = { 'Cache-Control': 'private, no-store' };
   
   try {
     // PHASE1D: never trust browser branchId — always filter by the session's active branch
     const branch = await requireActiveBranchContext();
     if (!isActiveBranchContext(branch)) return branch;
 
-    db = await getPool();
-    
     const searchParams = request.nextUrl.searchParams;
     const newDay = searchParams.get('newDay') || null;
     const dateFrom = searchParams.get('dateFrom');
@@ -39,6 +65,22 @@ export async function GET(request: NextRequest) {
     const shiftMoveId = searchParams.get('shiftMoveId') ? parseInt(searchParams.get('shiftMoveId')!) : null;
     const userId = searchParams.get('userId') ? parseInt(searchParams.get('userId')!) : null;
     
+    if (evidenceRequested) {
+      const access = await requirePageAccess('/treasury/daily');
+      if (!isAuthResult(access)) return access;
+      if (!branch.canViewReports || !isTreasuryInvoiceEvidenceRole(access)) {
+        return NextResponse.json({ error: 'غير مصرح بعرض تفاصيل تقارير هذا الفرع' }, { status: 403, headers: privateHeaders });
+      }
+      if (Number(searchParams.get('expectedBranchId')) !== branch.branchId) {
+        return NextResponse.json({ error: 'الفرع اتغير. حدّث التقرير الأول.' }, { status: 409, headers: privateHeaders });
+      }
+      if (!validEvidenceScope(searchParams)) {
+        return NextResponse.json({ error: 'اختار يوم عمل أو وردية صالحة، أو فترة لا تزيد عن ٦٢ يوم.' }, { status: 400, headers: privateHeaders });
+      }
+    }
+
+    // getPool initializes the treasury reversal-column capability before constructing predicates.
+    db = await getPool();
     // Build WHERE clause dynamically
     const whereConditions: string[] = ['cm.BranchID = @branchId'];
     const params: Record<string, string | number> = {};
@@ -50,7 +92,6 @@ export async function GET(request: NextRequest) {
       shiftMoveId,
       userId,
     });
-    
     const whereClause = whereConditions.join(' AND ');
     
     // Get payment method breakdown
@@ -213,18 +254,28 @@ export async function GET(request: NextRequest) {
     }
     
     let incomeSources: DailyTreasuryData['incomeSources'];
-    if (searchParams.get('includeIncomeSources') === '1' && (params.newDay || params.dateFrom || params.dateTo || params.shiftMoveId)) {
+    if (evidenceRequested || (searchParams.get('includeIncomeSources') === '1' && (params.newDay || params.dateFrom || params.dateTo || params.shiftMoveId))) {
       try {
         const tenantId = await tenantIdForBranchContext(branch, db);
         const req = db.request().input('branchId', sql.Int, branch.branchId).input('tenantId', sql.UniqueIdentifier, tenantId);
         for (const [key, value] of Object.entries(params)) {
           req.input(key, key === 'shiftMoveId' || key === 'userId' ? sql.Int : sql.Date, value);
         }
-        const result = await req.query(dailyTreasuryIncomeSql(whereClause));
+        const result = await req.query(dailyTreasuryIncomeSql(whereClause, evidenceRequested));
         const [rows, lines] = result.recordsets as unknown as [TreasuryIncomeGroup[], TreasurySaleLine[]];
+        if (evidenceRequested) {
+          const evidence = buildUntypedTreasuryInvoiceBreakdown(rows, lines, totalInflow, branch.branchId);
+          if (!evidence) {
+            return NextResponse.json({ error: 'تعذر مطابقة تفاصيل الفواتير. جرّب فترة أقصر أو حدّث التقرير.' }, { status: 409, headers: privateHeaders });
+          }
+          return NextResponse.json(evidence, { headers: privateHeaders });
+        }
         incomeSources = buildDailyTreasuryIncomeSources(rows, lines, totalInflow);
       } catch {
         // A failed analytical read must not prevent reconciliation or changing shifts.
+        if (evidenceRequested) {
+          return NextResponse.json({ error: 'تعذر تحميل تفاصيل الفواتير' }, { status: 500, headers: privateHeaders });
+        }
         incomeSources = null;
       }
     }
@@ -265,6 +316,9 @@ export async function GET(request: NextRequest) {
     
   } catch (error) {
     console.error('[api/treasury/daily-summary] GET error:', error);
+    if (evidenceRequested) {
+      return NextResponse.json({ error: 'تعذر تحميل تفاصيل الفواتير' }, { status: 500, headers: privateHeaders });
+    }
     return NextResponse.json(
       { 
         error: 'فشل تحميل ملخص الخزنة اليومي',

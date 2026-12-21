@@ -35,7 +35,7 @@ export function operationalSettlementSql(): string {
  * Expects the same internal WHERE/filter bindings as the daily treasury total.
  * Return aggregate category data only: no customer or employee names or notes.
  */
-export function dailyTreasuryIncomeSql(whereClause: string): string {
+export function dailyTreasuryIncomeSql(whereClause: string, includeInvoiceEvidence = false): string {
   return `
     WITH Incoming AS (
       SELECT cm.GrandTolal AS Inflow, cm.invType AS InvoiceType,
@@ -63,8 +63,9 @@ export function dailyTreasuryIncomeSql(whereClause: string): string {
              EmployeeTxnKind, OperationalSettlement;
 
     SELECT h.invType AS InvoiceType, h.invID AS InvoiceId, d.ID AS DetailId,
-      d.ProID AS ProductId, NULL AS ProductName,
+      d.ProID AS ProductId, ${includeInvoiceEvidence ? 'p.ProName' : 'NULL'} AS ProductName,
       ${dailySaleProductTypeSql()} AS ProductType,
+      ${includeInvoiceEvidence ? 'd.ProType AS RecordedLineType, p.ProType AS CatalogType, cat.CatType AS CategoryType,' : ''}
       d.EmpID AS EmployeeId, NULL AS EmployeeName,
       CASE WHEN ISNULL(d.SValue, 0) > 0 THEN ISNULL(d.SValue, 0) - ISNULL(d.DisVal, 0)
            ELSE ISNULL(d.Qty, 1) * ISNULL(d.SPrice, 0) - ISNULL(d.DisVal, 0) END AS LineNet

@@ -4,10 +4,16 @@ import { NextRequest, NextResponse } from 'next/server';
 const fixture = vi.hoisted(() => ({
   requireBranch: vi.fn(),
   tenantForBranch: vi.fn(),
+  requirePage: vi.fn(),
   requests: [] as { query: string; bindings: Record<string, string | number> }[],
   failDetail: false,
+  unknownLine: false,
 }));
 
+vi.mock('@/lib/api-auth', () => ({
+  requirePageAccess: fixture.requirePage,
+  isAuthResult: (value: { ok?: boolean }) => value.ok === true,
+}));
 vi.mock('@/lib/branch', () => ({
   requireActiveBranchContext: fixture.requireBranch,
   isActiveBranchContext: (value: { branchId?: number }) => value.branchId != null,
@@ -19,7 +25,9 @@ vi.mock('@/lib/accounting/financialReportFlags', () => ({ isFinancialReportClass
 vi.mock('@/lib/accounting/financialReportClassificationService', () => ({ maybeBuildClassificationPayloadForDateRange: vi.fn() }));
 vi.mock('@/lib/services/employeeLedgerFundingService', () => ({ EMPLOYEE_FUNDING_CATEGORY_NAME: 'تمويل' }));
 vi.mock('@/lib/db', () => ({
-  getPool: async () => ({
+  getPool: async () => {
+    setCashMoveReversalColumnsCacheForTests(true);
+    return {
     request() {
       const bindings: Record<string, string | number> = {};
       return {
@@ -33,7 +41,7 @@ vi.mock('@/lib/db', () => ({
             if (fixture.failDetail) throw Error('optional analytical read failed');
             return {
               recordsets: [[{ Inflow: 30, InvoiceType: 'مبيعات', InvoiceId: 12 }],
-                [{ InvoiceType: 'مبيعات', InvoiceId: 12, DetailId: 1, ProductType: 'pro', LineNet: 30 }]],
+                [{ InvoiceType: 'مبيعات', InvoiceId: 12, DetailId: 1, ProductId: 8, ProductName: 'صنف', EmployeeId: 2, ProductType: fixture.unknownLine ? 'legacy' : 'pro', RecordedLineType: 'legacy', CatalogType: 'pro', CategoryType: null, LineNet: 30 }]],
             };
           }
           if (query.includes('AS Net')) return { recordset: [{
@@ -44,19 +52,24 @@ vi.mock('@/lib/db', () => ({
         },
       };
     },
-  }),
+  };
+  },
 }));
 
 import { GET } from '@/app/api/treasury/daily-summary/route';
+import { setCashMoveReversalColumnsCacheForTests } from '@/lib/treasury/liveCashMoveSql';
 
 const request = (query: string) => new NextRequest('http://localhost/api/treasury/daily-summary?' + query);
 
 describe('daily treasury source read', () => {
   beforeEach(() => {
-    fixture.requireBranch.mockResolvedValue({ branchId: 4 });
+    fixture.requireBranch.mockResolvedValue({ branchId: 4, canViewReports: true });
+    fixture.requirePage.mockResolvedValue({ ok: true, roles: ['manager'] });
     fixture.tenantForBranch.mockResolvedValue('41afdb6a-0000-4000-8000-111111111111');
     fixture.requests.length = 0;
     fixture.failDetail = false;
+    fixture.unknownLine = false;
+    setCashMoveReversalColumnsCacheForTests(null);
   });
 
   it('requires active branch and never queries for an unauthorized request', async () => {
@@ -77,7 +90,7 @@ describe('daily treasury source read', () => {
     const scoped = { branchId: 4, newDay: '2026-12-21', dateFrom: '2026-12-21', dateTo: '2026-12-21', shiftMoveId: 8, userId: 6 };
     expect(original.bindings).toMatchObject(scoped);
     expect(detail.bindings).toMatchObject(scoped);
-    for (const clause of ['cm.BranchID = @branchId', 'd.NewDay = @newDay', 'cm.invDate >= @dateFrom AND cm.invDate <= @dateTo', 'sm.ID = @shiftMoveId', 'sm.UserID = @userId']) {
+    for (const clause of ['cm.BranchID = @branchId', 'd.NewDay = @newDay', 'cm.invDate >= @dateFrom AND cm.invDate <= @dateTo', 'sm.ID = @shiftMoveId', 'sm.UserID = @userId', 'cm.ReversalOfCashMoveId IS NULL']) {
       expect(original.query).toContain(clause);
       expect(detail.query).toContain(clause);
     }
@@ -100,4 +113,53 @@ describe('daily treasury source read', () => {
     }
     expect(fixture.requests.some(r => r.query.includes('WITH Incoming'))).toBe(false);
   });
+
+  it('denies invoice evidence without manager role, page, or active-branch report access', async () => {
+    const q = 'includeUntypedInvoiceEvidence=1&expectedBranchId=4&newDay=2026-12-21';
+    fixture.requirePage.mockResolvedValueOnce(NextResponse.json({}, { status: 403 }));
+    expect((await GET(request(q))).status).toBe(403);
+    fixture.requirePage.mockResolvedValueOnce({ ok: true, roles: ['cashier'] });
+    expect((await GET(request(q))).status).toBe(403);
+    fixture.requireBranch.mockResolvedValueOnce({ branchId: 4, canViewReports: false });
+    expect((await GET(request(q))).status).toBe(403);
+    expect(fixture.requests).toEqual([]);
+  });
+
+  it('rejects stale branch and unbounded evidence before financial SQL', async () => {
+    expect((await GET(request('includeUntypedInvoiceEvidence=1&expectedBranchId=5&newDay=2026-12-21'))).status).toBe(409);
+    expect((await GET(request('includeUntypedInvoiceEvidence=1&expectedBranchId=4&userId=8'))).status).toBe(400);
+    expect(fixture.requests).toEqual([]);
+  });
+
+  it('returns only reconciled allocated invoice lines and raw type evidence using exact scope', async () => {
+    fixture.unknownLine = true;
+    const response = await GET(request('includeUntypedInvoiceEvidence=1&expectedBranchId=4&newDay=2026-12-21&shiftMoveId=7&userId=9&branchId=99'));
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+    expect(await response.json()).toEqual({ branchId: 4, amount: 30, lines: [{
+      invoiceId: 12, invoiceType: 'مبيعات', lineId: 1, productId: 8, productName: 'صنف', amount: 30,
+      recordedLineType: 'legacy', catalogType: 'pro', categoryType: null,
+    }] });
+    expect(fixture.requirePage).toHaveBeenCalledWith('/treasury/daily');
+    const detail = fixture.requests.find(r => r.query.includes('WITH Incoming'))!;
+    expect(detail.bindings).toMatchObject({ branchId: 4, newDay: '2026-12-21', shiftMoveId: 7, userId: 9 });
+    expect(detail.query).toContain('d.ProType AS RecordedLineType');
+    expect(detail.query).toContain('p.ProName AS ProductName');
+    expect(detail.query).toContain('p.TenantId = @tenantId');
+    expect(detail.query).not.toContain('ClientID');
+  });
+
+  it('strictly bounds evidence without changing existing daily summary range behavior', async () => {
+    const flag = 'includeUntypedInvoiceEvidence=1&expectedBranchId=4&';
+    for (const query of [
+      'newDay=2026-02-30', 'dateFrom=2020-01-01&dateTo=2026-12-31',
+      'dateFrom=2026-12-31&dateTo=2026-12-01', 'dateFrom=2026-12-01',
+      'newDay=2026-12-21&shiftMoveId=7abc', 'newDay=2026-12-21&userId=0',
+      'dateFrom=2026-12-01&dateTo=2027-02-01',
+    ]) expect((await GET(request(flag + query))).status).toBe(400);
+    expect(fixture.requests).toEqual([]);
+    expect((await GET(request(flag + 'dateFrom=2026-12-01&dateTo=2027-01-31'))).status).toBe(200);
+    expect((await GET(request('dateFrom=2020-01-01&dateTo=2026-12-31'))).status).toBe(200);
+  });
+
 });
