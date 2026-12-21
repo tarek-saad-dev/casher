@@ -16,8 +16,8 @@ it('puts each checked cash receipt into one section, and no unknown classes into
   ], 112874.80);
   expect(groups?.map(({ key, items, total }) => ({ key, ids: items.map(x => x.key), total }))).toEqual([
     { key: 'shop', ids: ['services', 'products', 'other-business-income'], total: 110851.1 },
-    { key: 'cash', ids: ['internal-payment-transfers', 'employee-funding', 'store-non-revenue-cash-in'], total: 1983.2 },
-    { key: 'employee', ids: ['employee-tips', 'employee-cash-settlements'], total: 8.5 },
+    { key: 'cash', ids: ['internal-payment-transfers', 'store-non-revenue-cash-in', 'employee-cash-settlements'], total: 1953.25 },
+    { key: 'employee', ids: ['employee-funding', 'employee-tips'], total: 38.45 },
     { key: 'review', ids: ['opaque-legacy', 'employee-income'], total: 32 },
   ]);
 });
@@ -37,7 +37,7 @@ it('keeps a synthetic proof-ready cash input at the redacted month-to-date total
   const sections = groupTreasuryCashInSources([
     { key: 'services', label: 'خدمات', amount: 112678.62 },
     { key: 'products', label: 'منتجات', amount: 3251.38 },
-    { key: 'other-business-income', label: 'إيراد مثبت', amount: 30 },
+    { key: 'other-business-income', label: 'مسجل كإيراد في المدخل التجريبي', amount: 30 },
     { key: 'internal-payment-transfers', label: 'تحويل داخلي مؤكد', amount: 2040 },
     // The 100 receipt is already included in the employee-ledger credit total.
     { key: 'employee-funding', label: 'قيد دائن للموظف', amount: 1357 },
@@ -47,6 +47,6 @@ it('keeps a synthetic proof-ready cash input at the redacted month-to-date total
     { key: 'offset-unclassified', label: 'معادلة', amount: 645 },
   ], 125357.38);
   expect(sections?.map(({ key, total }) => [key, total])).toEqual([
-    ['shop', 115960], ['cash', 3397], ['employee', 790], ['review', 5210.38],
+    ['shop', 115960], ['cash', 2040], ['employee', 2147], ['review', 5210.38],
   ]);
 });

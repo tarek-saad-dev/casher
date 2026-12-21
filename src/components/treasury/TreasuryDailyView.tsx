@@ -512,6 +512,7 @@ function TreasuryDailyBranchView({
             )}
             <TreasuryDailyIncomeSources sources={treasuryData.incomeSources} total={treasuryData.summary.totalInflow}
               professionalSources={canShowProfessionalGroups ? treasuryData.professionalIncomeSources : undefined}
+              receiptAuditHref={receiptAuditQuery ? '/treasury/daily/receipt-audit?' + receiptAuditQuery : undefined}
               periodRequest={reconciliationQuery ? { query: reconciliationQuery, branchId, revision: summaryRevision } : undefined}>
               {canShowInvoiceEvidence && loadedSummaryQuery && untypedAmount != null && untypedAmount !== 0 && (
                 <TreasuryUntypedInvoiceEvidence key={`${loadedSummaryQuery}:${untypedAmount}`}
