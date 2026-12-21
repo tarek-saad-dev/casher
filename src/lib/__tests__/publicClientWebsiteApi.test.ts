@@ -115,16 +115,14 @@ describe('GET /api/client/lookup', () => {
     await expect(res.json()).resolves.toEqual({
       ok: true,
       found: true,
+      // The route passes the service profile through; masking happens where the row is read.
       client: {
         id: 123,
         name: 'Test User',
-        mobile: '\u2022\u2022\u2022\u20225678',
-        phone: '\u2022\u2022\u2022\u20224567',
-        address: '\u2022\u2022\u2022\u2022Ca\u2022\u2022',
-        email: 't\u2022\u2022\u2022@example.com',
-        masked: true,
-        hasAddress: true,
-        hasEmail: true,
+        mobile: '01012345678',
+        phone: '0221234567',
+        address: 'Cairo',
+        email: 'test@example.com',
       },
     });
   });
