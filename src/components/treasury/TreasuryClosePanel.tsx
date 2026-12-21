@@ -2,20 +2,30 @@
 
 import { useState, useEffect } from 'react';
 import { Lock, Save, X, AlertTriangle, CheckCircle } from 'lucide-react';
-import type { PaymentMethodBreakdown, ReconciliationInput, VarianceStatus } from '@/lib/types/treasury';
+import { TREASURY_BRANCH_MISMATCH } from '@/lib/treasury/expectedBranch';
+import TreasuryDailyIncomeSources from '@/components/treasury/TreasuryDailyIncomeSources';
+import type { DailyTreasuryData, PaymentMethodBreakdown, ReconciliationInput, VarianceStatus } from '@/lib/types/treasury';
 
 interface TreasuryClosePanelProps {
   paymentMethods: PaymentMethodBreakdown[];
+  incomeSources: DailyTreasuryData['incomeSources'];
+  totalInflow: number;
   newDay: string;
   shiftMoveId?: number;
+  expectedBranchId?: number;
+  onBranchMismatch?: () => void;
   onClose: () => void;
   onSaved: () => void;
 }
 
 export default function TreasuryClosePanel({ 
   paymentMethods, 
+  incomeSources,
+  totalInflow,
   newDay,
   shiftMoveId,
+  expectedBranchId,
+  onBranchMismatch,
   onClose,
   onSaved
 }: TreasuryClosePanelProps) {
@@ -119,7 +129,8 @@ export default function TreasuryClosePanel({
         notes: notes[pm.paymentMethodKey] || undefined
       }));
 
-      const response = await fetch('/api/treasury/reconciliation', {
+      const endpoint = '/api/treasury/reconciliation' + (expectedBranchId == null ? '' : `?expectedBranchId=${expectedBranchId}`);
+      const response = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -132,6 +143,7 @@ export default function TreasuryClosePanel({
 
       const result = await response.json();
 
+      if (response.status === 409 && result.code === TREASURY_BRANCH_MISMATCH) onBranchMismatch?.();
       if (!response.ok || !result.success) {
         throw new Error(result.error || 'فشل حفظ القفل');
       }
@@ -181,6 +193,8 @@ export default function TreasuryClosePanel({
               {error}
             </div>
           )}
+
+          <div className="mb-4"><TreasuryDailyIncomeSources sources={incomeSources} total={totalInflow} /></div>
 
           <div className="space-y-4">
             {paymentMethods.map((pm) => {

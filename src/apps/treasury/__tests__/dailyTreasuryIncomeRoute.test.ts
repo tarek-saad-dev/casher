@@ -233,12 +233,16 @@ describe('opt-in professional treasury sections', () => {
 
   it('never queries role-sensitive proof for a cashier, stale branch, or invalid date scope', async () => {
     fixture.requirePage.mockResolvedValueOnce({ ok: true, roles: ['cashier'] });
-    for (const q of [query, query.replace('expectedBranchId=4', 'expectedBranchId=7'), query.replace('&newDay=2026-12-21', '&dateFrom=2026-10-01&dateTo=2026-12-31')]) {
+    for (const q of [query, query.replace('&newDay=2026-12-21', '&dateFrom=2026-10-01&dateTo=2026-12-31')]) {
       const result = await GET(request(q));
       expect(result.status).toBe(200);
       expect(await result.json()).not.toHaveProperty('professionalIncomeSources');
     }
-    expect(fixture.requests.some(x => x.query.includes('AS hasLedger') || x.query.includes('AS ProfessionalCashInKind'))).toBe(false);
+    fixture.requests.length = 0;
+    const stale = await GET(request(query.replace('expectedBranchId=4', 'expectedBranchId=7')));
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toMatchObject({ code: 'TREASURY_BRANCH_MISMATCH' });
+    expect(fixture.requests).toEqual([]);
   });
 
   it('falls back to plain reconciled sources if even one optional proof table/column is missing', async () => {

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { rejectUnexpectedTreasuryBranch } from '@/lib/treasury/expectedBranchResponse';
 import { getPool } from '@/lib/db';
 import sql from 'mssql';
 import { isActiveBranchContext, requireActiveBranchContext } from '@/lib/branch';
@@ -26,6 +27,9 @@ export async function GET(request: NextRequest) {
     // PHASE1D: never trust browser branchId — always filter by the session's active branch
     const branch = await requireActiveBranchContext();
     if (!isActiveBranchContext(branch)) return branch;
+
+    const branchMismatch = rejectUnexpectedTreasuryBranch(request.nextUrl.searchParams, branch.branchId);
+    if (branchMismatch) return branchMismatch;
 
     db = await getPool();
     
