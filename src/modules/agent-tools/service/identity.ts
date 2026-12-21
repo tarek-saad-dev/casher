@@ -34,10 +34,11 @@ export type ServiceIdentityResult =
       readonly message: string;
     };
 
-export async function resolveServiceIdentity(
-  runAsUserId: number,
-  branchId: number,
-): Promise<ServiceIdentityResult> {
+export async function resolveServiceIdentity(input: {
+  readonly runAsUserId: number;
+  readonly branchId: number;
+}): Promise<ServiceIdentityResult> {
+  const { runAsUserId, branchId } = input;
   const user = await getUserActiveStatus(runAsUserId);
   if (!user.exists || user.isDeleted || !user.userName) {
     return {
