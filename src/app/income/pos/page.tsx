@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback, useRef } from 'react';
 import { AlertTriangle, CheckCircle, X } from 'lucide-react';
 import { Separator } from '@/components/ui/separator';
 import RecentInvoicesDrawer from '@/components/pos/RecentInvoicesDrawer';
+import CashierAssistantPanel from '@/components/pos/CashierAssistantPanel';
 import { invalidateRecentInvoicesCache } from '@/lib/recentInvoicesCache';
 import QuickActionsBar, { type QuickActionId } from '@/components/pos/QuickActionsBar';
 import PaymentTransferModal from '@/components/pos/PaymentTransferModal';
@@ -1502,6 +1503,9 @@ export default function PosPage() {
       />
 
       {/* ═══════ Toast Notifications ═══════ */}
+      {/* Cashier assistant launcher. Always rendered; the panel reports its own state. */}
+      <CashierAssistantPanel />
+
       <ToastList toasts={toasts} dismiss={dismissToast} />
     </div>
   );
