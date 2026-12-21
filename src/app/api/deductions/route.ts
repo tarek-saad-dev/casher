@@ -1,3 +1,4 @@
+import { DEDUCTION_REPLAY_SQL } from '@/lib/treasury/deductionReplaySql';
 import { deductionCommandHash, parseDeductionRequestKey } from '@/lib/treasury/deductionReplay';
 import { NextRequest, NextResponse } from 'next/server';
 import { liveCashMovePredicate } from '@/lib/treasury/liveCashMoveSql';
@@ -228,12 +229,7 @@ export async function POST(req: NextRequest) {
         const previous = await new sql.Request(transaction)
           .input('tenantId', sql.UniqueIdentifier, tenantId)
           .input('requestKey', sql.UniqueIdentifier, requestKey)
-          .query<{ CommandHash: string; BranchId: number; OutCashMoveId: number; ExpenseInvId: number; IncomeInvId: number }>(`
-            SELECT l.CommandHash, l.BranchId, l.OutCashMoveId, o.invID AS ExpenseInvId, i.invID AS IncomeInvId
-            FROM dbo.TreasuryDeductionOffsetLink l WITH (UPDLOCK,HOLDLOCK)
-            JOIN dbo.TblCashMove o ON o.ID=l.OutCashMoveId AND o.BranchID=l.BranchId
-            JOIN dbo.TblCashMove i ON i.ID=l.InCashMoveId AND i.BranchID=l.BranchId
-            WHERE l.TenantId=@tenantId AND l.RequestKey=@requestKey;`);
+          .query<{ CommandHash: string; BranchId: number; OutCashMoveId: number; ExpenseInvId: number; IncomeInvId: number }>(DEDUCTION_REPLAY_SQL);
         const found = previous.recordset[0];
         if (found) {
           if (found.BranchId !== gated.branch.branchId || found.CommandHash !== commandHash) {

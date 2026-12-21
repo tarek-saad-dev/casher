@@ -6,7 +6,9 @@ on:
     paths:
       - '.github/workflows/deduction-offset-disposable-ddl.yml'
       - 'db/migrations/proposed-forward-deduction-offset-link.sql'
-      - 'scripts/test-fixtures/deduction-offset-ddl-*.sql'
+      - 'scripts/test-fixtures/deduction-offset-ddl-*'
+      - 'src/lib/treasury/deductionReplaySql.ts'
+      - 'src/app/api/deductions/route.ts'
 permissions:
   contents: read
 jobs:
@@ -43,3 +45,17 @@ jobs:
             cmd -d CasherDeductionDdlSmoke < db/migrations/proposed-forward-deduction-offset-link.sql
           done
           cmd -d CasherDeductionDdlSmoke < scripts/test-fixtures/deduction-offset-ddl-assert.sql
+          scratch=$(mktemp -d)
+          python3 scripts/test-fixtures/deduction-offset-ddl-concurrency.py "$scratch"
+          cmd -d CasherDeductionDdlSmoke < "$scratch/writer.sql" > "$scratch/writer.log" 2>&1 &
+          writer=$!
+          started=0
+          for attempt in $(seq 1 40); do
+            if grep -q replay-writer-lock-held "$scratch/writer.log"; then started=1; break; fi
+            if ! kill -0 "$writer" 2>/dev/null; then break; fi
+            sleep 0.25
+          done
+          if [[ "$started" != 1 ]]; then cat "$scratch/writer.log"; exit 20; fi
+          cmd -d CasherDeductionDdlSmoke < "$scratch/retry.sql"
+          wait "$writer"
+          cmd -d CasherDeductionDdlSmoke < "$scratch/rollback.sql"
