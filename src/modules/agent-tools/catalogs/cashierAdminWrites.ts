@@ -574,4 +574,30 @@ export const CASHIER_ADMIN_WRITE_TOOL_CATALOG: readonly AgentToolDefinition[] = 
     requiresApproval: false,
     useCase: 'يولّد تارجت اليوم للموظفين',
   },
+  {
+    name: 'hr_nightly_close',
+    title: 'قفل اليوم التلقائي',
+    description:
+      'The nightly pipeline: fills incomplete attendance with the system default, generates the daily payroll and the day targets for a work date. Pass skipWhatsApp to keep it silent.',
+    method: 'POST',
+    routePath: '/api/admin/hr/nightly-close',
+    routeModule: '@/app/api/admin/hr/nightly-close/route',
+    pathParams: [],
+    query: [],
+    body: [
+      { name: 'workDate', type: 'date', required: true, description: 'Work date (YYYY-MM-DD)' },
+      { name: 'skipWhatsApp', type: 'enum', required: false, enumValues: ['true', 'false'] as const, description: 'Do not send the HR WhatsApp reports' },
+      { name: 'dryRun', type: 'enum', required: false, enumValues: ['true', 'false'] as const, description: 'Preview only' },
+    ],
+    bodyMap: (values) => ({
+      workDate: values.workDate,
+      skipWhatsApp: values.skipWhatsApp === 'true',
+      dryRun: values.dryRun === 'true',
+    }),
+    checks: [{ kind: 'page', pagePath: '/admin/hr' }],
+    scope: 'branch',
+    risk: 'write',
+    requiresApproval: false,
+    useCase: 'يقفل اليوم التلقائي بملء الحضور الناقص وتوليد اليوميات والتارجت',
+  },
 ];

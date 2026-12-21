@@ -107,4 +107,8 @@ export const CASHIER_ADMIN_WRITE_ROUTE_LOADERS: Readonly<
     const mod = await import('@/app/api/payroll/daily/targets/generate/route');
     return { POST: async (request) => (await mod.POST(request)) as unknown as Response };
   },
+  hr_nightly_close: async () => {
+    const mod = await import('@/app/api/admin/hr/nightly-close/route');
+    return { POST: async (request) => (await mod.POST(request)) as unknown as Response };
+  },
 };
