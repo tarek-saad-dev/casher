@@ -7,14 +7,16 @@
  * Scope can be tightened to current user/shift if needed by passing userId filter.
  */
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
+import Link from 'next/link';
 import { Loader2, Lock, Calculator, ArrowRightLeft, TrendingUp, TrendingDown, ChevronDown } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import PageHeader from '@/components/shared/PageHeader';
 import TreasuryFiltersBar from '@/components/treasury/TreasuryFiltersBar';
 import TreasuryKpiCards from '@/components/treasury/TreasuryKpiCards';
-import TreasuryInflowDetails from '@/components/treasury/TreasuryInflowDetails';
+import TreasuryDailyIncomeSources from '@/components/treasury/TreasuryDailyIncomeSources';
+import TreasuryUntypedInvoiceEvidence from '@/components/treasury/TreasuryUntypedInvoiceEvidence';
 import TreasuryHoldBreakdown from '@/components/treasury/TreasuryHoldBreakdown';
 import PaymentMethodBreakdownTable from '@/components/treasury/PaymentMethodBreakdownTable';
 import TreasuryMovementsTable from '@/components/treasury/TreasuryMovementsTable';
@@ -22,6 +24,8 @@ import TreasuryClosePanel from '@/components/treasury/TreasuryClosePanel';
 import ShiftCloseReconPanel from '@/components/treasury/ShiftCloseReconPanel';
 import FinancialClassificationPanel from '@/components/reports/FinancialClassificationPanel';
 import { useSession } from '@/hooks/useSession';
+import { TREASURY_BRANCH_MISMATCH, TREASURY_BRANCH_MISMATCH_MESSAGE } from '@/lib/treasury/expectedBranch';
+import { isTreasuryInvoiceEvidenceRole } from '@/lib/treasury/incomeBreakdown';
 import PaymentMethodDetailsModal from '@/components/treasury/PaymentMethodDetailsModal';
 import PaymentTransferModal from '@/components/treasury/PaymentTransferModal';
 import PastDateTransferModal from '@/components/treasury/PastDateTransferModal';
@@ -52,7 +56,16 @@ export interface TreasuryDailyViewProps {
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-export default function TreasuryDailyView({
+/** A soft branch switch must discard financial figures and any open close panel. */
+export default function TreasuryDailyView(props: TreasuryDailyViewProps) {
+  const { viewBranch, activeBranch } = useSession();
+  const branchId = viewBranch?.branchId ?? activeBranch?.branchId;
+  if (branchId == null) return null;
+  return <TreasuryDailyBranchView key={branchId} {...props} branchId={branchId} />;
+}
+
+function TreasuryDailyBranchView({
+  branchId,
   canCloseDay       = true,
   canCloseShift     = false,
   defaultShiftMoveId = null,
@@ -63,15 +76,20 @@ export default function TreasuryDailyView({
   pageTitle         = 'قفل اليوم / الخزنة اليومية',
   pageSubtitle      = 'متابعة الحركات المالية وقفل اليوم',
   onShiftClosed,
-}: TreasuryDailyViewProps) {
+}: TreasuryDailyViewProps & { branchId: number }) {
   const searchParams = useSearchParams();
   const managerClosingDate =
     searchParams.get('managerClosing') === '1' &&
     /^\d{4}-\d{2}-\d{2}$/.test(searchParams.get('date') || '')
       ? searchParams.get('date')
       : null;
-  const { shift, refresh } = useSession();
+  const { shift, refresh, access, operationalBranch } = useSession();
+  const canShowInvoiceEvidence = canCloseDay && access && !access.isPartnerOnly &&
+    isTreasuryInvoiceEvidenceRole(access) && (access.isSuperAdmin || access.allowedPagePaths.includes('/treasury/daily'));
+  const canShowProfessionalGroups = Boolean(canShowInvoiceEvidence);
   const [treasuryData,    setTreasuryData]    = useState<DailyTreasuryData | null>(null);
+  const [loadedSummaryQuery, setLoadedSummaryQuery] = useState<string | null>(null);
+  const [summaryRevision, setSummaryRevision] = useState(0);
   const [movementsData,   setMovementsData]   = useState<TreasuryMovementsResponse | null>(null);
   const [currentDayShift, setCurrentDayShift] = useState<CurrentDayShift | null>(null);
   const [loading,         setLoading]         = useState(false);
@@ -99,13 +117,39 @@ export default function TreasuryDailyView({
     userId: number | null;
   }>({ newDay: null, dateFrom: null, dateTo: null, shiftMoveId: null, userId: null });
 
+  const summaryRequest = useRef<AbortController | null>(null);
+  const movementsRequest = useRef<AbortController | null>(null);
+
+  const rejectedBranch = useRef(false);
+  const rejectBranch = useCallback(() => {
+    rejectedBranch.current = true;
+    summaryRequest.current?.abort();
+    movementsRequest.current?.abort();
+    setTreasuryData(null);
+    setLoadedSummaryQuery(null);
+    setMovementsData(null);
+    setCurrentDayShift(null);
+    setLoading(false);
+    setMovementsLoading(false);
+    setShowClosePanel(false);
+    setShowShiftClosePanel(false);
+    setShowTransferModal(false);
+    setShowPastIncomeModal(false);
+    setShowPastExpenseModal(false);
+    setDetailsModal(null);
+    setError(TREASURY_BRANCH_MISMATCH_MESSAGE);
+  }, []);
+
   // ── Data loading ────────────────────────────────────────────────────────────
 
-  const loadCurrentDayShift = async () => {
+  const loadCurrentDayShift = async (signal: AbortSignal) => {
     try {
-      const res = await fetch('/api/treasury/current');
+      const res = await fetch(`/api/treasury/current?expectedBranchId=${branchId}`, { signal, cache: 'no-store' });
+      if (signal.aborted || rejectedBranch.current) return;
+      if (res.status === 409) { rejectBranch(); return; }
       if (res.ok) {
         const data: CurrentDayShift = await res.json();
+        if (signal.aborted) return;
         setCurrentDayShift(data);
         const preferredShiftId =
           defaultShiftMoveId ??
@@ -114,18 +158,22 @@ export default function TreasuryDailyView({
           null;
         setFilters((prev) => ({
           ...prev,
-          newDay: managerClosingDate ?? data.currentDay?.newDay ?? prev.newDay,
+          newDay: prev.dateFrom || prev.dateTo ? null : prev.newDay ?? managerClosingDate ?? data.currentDay?.newDay ?? null,
           ...(canCloseShift && preferredShiftId != null
             ? { shiftMoveId: preferredShiftId }
             : {}),
         }));
       }
     } catch (err) {
-      console.error('Failed to load current day/shift:', err);
+      if (!signal.aborted) console.error('Failed to load current day/shift:', err);
     }
   };
 
   const loadTreasuryData = useCallback(async () => {
+    if (rejectedBranch.current) return;
+    summaryRequest.current?.abort();
+    const request = new AbortController();
+    summaryRequest.current = request;
     setLoading(true);
     setError(null);
     try {
@@ -136,20 +184,38 @@ export default function TreasuryDailyView({
       if (filters.shiftMoveId  !== null) params.append('shiftMoveId', filters.shiftMoveId.toString());
       if (filters.userId       !== null) params.append('userId',      filters.userId.toString());
 
-      const res = await fetch(`/api/treasury/daily-summary?${params}`);
+      params.set('includeIncomeSources', '1');
+      params.set('expectedBranchId', String(branchId));
+      if (canShowProfessionalGroups) {
+        params.set('includeProfessionalIncomeGroups', '1');
+      }
+      const res = await fetch(`/api/treasury/daily-summary?${params}`, { signal: request.signal, cache: 'no-store' });
+      if (request.signal.aborted) return;
       if (!res.ok) {
         const err = await res.json();
+        if (!request.signal.aborted && res.status === 409 && err.code === TREASURY_BRANCH_MISMATCH) {
+          rejectBranch(); return;
+        }
         throw new Error(err.error || 'فشل تحميل بيانات الخزنة');
       }
-      setTreasuryData(await res.json());
+      const data = await res.json();
+      if (!request.signal.aborted) {
+        setTreasuryData(data);
+        setLoadedSummaryQuery(params.toString());
+        setSummaryRevision(revision => revision + 1);
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'حدث خطأ غير متوقع');
+      if (!request.signal.aborted) setError(err instanceof Error ? err.message : 'حدث خطأ غير متوقع');
     } finally {
-      setLoading(false);
+      if (!request.signal.aborted) setLoading(false);
     }
-  }, [filters]);
+  }, [filters, branchId, canShowProfessionalGroups, rejectBranch]);
 
   const loadMovements = useCallback(async (page: number) => {
+    if (rejectedBranch.current) return;
+    movementsRequest.current?.abort();
+    const request = new AbortController();
+    movementsRequest.current = request;
     setMovementsLoading(true);
     try {
       const params = new URLSearchParams();
@@ -160,34 +226,56 @@ export default function TreasuryDailyView({
       if (filters.userId       !== null) params.append('userId',      filters.userId.toString());
       params.append('page',     page.toString());
       params.append('pageSize', '50');
+      params.set('groupInternalTransfers', '1');
+      params.set('expectedBranchId', String(branchId));
 
-      const res = await fetch(`/api/treasury/movements?${params}`);
-      if (res.ok) setMovementsData(await res.json());
+      const res = await fetch(`/api/treasury/movements?${params}`, { signal: request.signal, cache: 'no-store' });
+      if (request.signal.aborted) return;
+      if (res.status === 409) { rejectBranch(); return; }
+      if (res.ok) {
+        const data = await res.json();
+        if (!request.signal.aborted) setMovementsData(data);
+      }
     } catch (err) {
-      console.error('Failed to load movements:', err);
+      if (!request.signal.aborted) console.error('Failed to load movements:', err);
     } finally {
-      setMovementsLoading(false);
+      if (!request.signal.aborted) setMovementsLoading(false);
     }
-  }, [filters]);
-
-  useEffect(() => { loadCurrentDayShift(); }, []);
+  }, [filters, branchId, rejectBranch]);
 
   useEffect(() => {
-    if (filters.newDay !== null || filters.dateFrom !== null) {
-      loadTreasuryData();
-      loadMovements(1);
-    }
-  }, [filters, loadTreasuryData, loadMovements]);
+    const request = new AbortController();
+    void loadCurrentDayShift(request.signal);
+    return () => request.abort();
+    // Branch-scoped remount resets the initialization and closes stale dialogs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
-    if (filters.newDay !== null || filters.dateFrom !== null) {
-      loadMovements(movementsPage);
+    if (filters.newDay !== null || filters.dateFrom !== null || filters.dateTo !== null) {
+      void loadTreasuryData();
     }
-  }, [movementsPage, filters.newDay, filters.dateFrom, loadMovements]);
+    return () => summaryRequest.current?.abort();
+  }, [filters, loadTreasuryData]);
+
+  useEffect(() => {
+    if (filters.newDay !== null || filters.dateFrom !== null || filters.dateTo !== null) {
+      void loadMovements(movementsPage);
+    }
+    return () => movementsRequest.current?.abort();
+  }, [movementsPage, filters.newDay, filters.dateFrom, filters.dateTo, loadMovements]);
 
   // ── Handlers ────────────────────────────────────────────────────────────────
 
   const handleFilterChange = (newFilters: typeof filters) => {
+    if (Object.keys(filters).every(key => newFilters[key as keyof typeof filters] === filters[key as keyof typeof filters])) return;
+    summaryRequest.current?.abort();
+    movementsRequest.current?.abort();
+    setTreasuryData(null);
+    setLoadedSummaryQuery(null);
+    setMovementsData(null);
+    setShowClosePanel(false);
+    setDetailsModal(null);
     setFilters(newFilters);
     setMovementsPage(1);
   };
@@ -198,9 +286,35 @@ export default function TreasuryDailyView({
     setHoldReloadSignal((s) => s + 1);
   };
 
+  const untypedAmount = treasuryData?.incomeSources?.find(source => source.key === 'assigned-untyped')?.amount;
+  const canCompareInvoices = canShowInvoiceEvidence
+    && (access?.isSuperAdmin || access?.allowedPagePaths.includes('/admin/reports/employee-services'));
+  const receiptAuditQuery = canShowInvoiceEvidence && loadedSummaryQuery ? (() => {
+    const params = new URLSearchParams(loadedSummaryQuery);
+    for (const key of ['includeIncomeSources', 'includeProfessionalIncomeGroups', 'expectedBranchId']) params.delete(key);
+    if (!(params.has('dateFrom') && params.has('dateTo')) && !params.has('newDay')) return null;
+    return params.toString();
+  })() : null;
+  const reconciliationQuery = canCompareInvoices && loadedSummaryQuery ? (() => {
+    const params = new URLSearchParams(loadedSummaryQuery);
+    params.delete('includeIncomeSources');
+    params.delete('includeProfessionalIncomeGroups');
+    params.delete('expectedBranchId');
+    const from = params.get('dateFrom');
+    const to = params.get('dateTo');
+    const day = params.get('newDay');
+    if (!from && !to && day) {
+      params.set('dateFrom', day);
+      params.set('dateTo', day);
+      params.set('cashDateBasis', 'business-day');
+    } else if (!from || !to) return null;
+    return params.toString();
+  })() : null;
+
+
   const hasAdminActions =
     (canCloseDay || canTransfer || canAddPastRevenue || canAddPastExpense) &&
-    treasuryData &&
+    !loading && !error && treasuryData &&
     treasuryData.paymentMethods.length > 0;
 
   const activeShiftMoveId = canCloseShift
@@ -211,7 +325,13 @@ export default function TreasuryDailyView({
       currentDayShift?.currentShift?.shiftMoveId ??
       null);
 
-  const canShowShiftClose = canCloseShift && activeShiftMoveId != null;
+  const canShowShiftClose = canCloseShift && currentDayShift != null && !error && activeShiftMoveId != null &&
+    (operationalBranch != null
+      ? operationalBranch.branchId === branchId
+      : currentDayShift.currentShift?.shiftMoveId === activeShiftMoveId);
+  const exactDayCloseScope = Boolean(filters.newDay) && !filters.dateFrom && !filters.dateTo &&
+    filters.shiftMoveId == null && filters.userId == null;
+  const canOpenDayClose = exactDayCloseScope && Boolean(loadedSummaryQuery) && !loading && !error;
 
   const handleShiftClosed = async () => {
     await refresh();
@@ -272,6 +392,8 @@ export default function TreasuryDailyView({
               {canCloseDay && (
                 <button
                   onClick={() => setShowClosePanel(true)}
+                  disabled={!canOpenDayClose}
+                  aria-describedby={!exactDayCloseScope ? 'treasury-day-close-scope-help' : undefined}
                   className="flex min-h-11 items-center gap-1.5 rounded-xl border border-warning/40 bg-warning px-4 py-2 text-xs font-bold text-warning-foreground shadow-sm transition-colors hover:bg-warning/90 sm:min-h-0 sm:gap-2 sm:text-sm"
                 >
                   <Lock className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden />
@@ -293,10 +415,29 @@ export default function TreasuryDailyView({
 
         {/* ── Filters ── */}
         <TreasuryFiltersBar
+          initialBusinessDay={managerClosingDate}
           onFilterChange={handleFilterChange}
           currentDay={currentDayShift?.currentDay || null}
           currentShift={currentDayShift?.currentShift || null}
         />
+
+        {canCloseDay && treasuryData && !exactDayCloseScope && (
+          <p id="treasury-day-close-scope-help" className="text-sm text-muted-foreground">
+            لقفل اليوم اختار يوم عمل واحد، وشيل فلاتر الفترة والوردية والمستخدم علشان تظهر كل حركات الفرع في اليوم ده.
+          </p>
+        )}
+
+        {receiptAuditQuery && (
+          <Link className="inline-block text-sm text-primary underline" href={'/treasury/daily/receipt-audit?' + receiptAuditQuery}>
+            مراجعة إيصالات الخزنة
+          </Link>
+        )}
+
+        {reconciliationQuery && (
+          <Link className="inline-block text-sm text-primary underline" href={'/treasury/daily/invoice-reconciliation?' + reconciliationQuery}>
+            مطابقة الفواتير والخزنة
+          </Link>
+        )}
 
         {/* ── Error ── */}
         {error && (
@@ -316,7 +457,7 @@ export default function TreasuryDailyView({
         )}
 
         {/* ── Content ── */}
-        {!loading && treasuryData && (
+        {!loading && !error && treasuryData && (
           <>
             {/* Total Money Banner */}
             {(() => {
@@ -332,9 +473,9 @@ export default function TreasuryDailyView({
                       </div>
                       <div>
                         <p className={`text-xs font-semibold tracking-wide ${totalNet >= 0 ? 'text-success' : 'text-destructive'}`}>
-                          إجمالي المبلغ في الخزنة
+                          صافي حركة الخزنة للفترة
                         </p>
-                        <p className="text-[10px] sm:text-xs text-muted-foreground mt-0.5">جمع صافي كل طرق الدفع للفترة المحددة</p>
+                        <p className="text-[10px] sm:text-xs text-muted-foreground mt-0.5">الوارد ناقص الصادر عبر كل طرق الدفع. الرقم من غير رصيد أول الفترة، ومش ربح محاسبي.</p>
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center justify-center sm:justify-end gap-3 sm:gap-5">
@@ -359,9 +500,25 @@ export default function TreasuryDailyView({
               );
             })()}
 
-            <TreasuryHoldBreakdown filters={filters} reloadSignal={holdReloadSignal} />
+            <TreasuryHoldBreakdown filters={filters} reloadSignal={holdReloadSignal}
+              expectedBranchId={branchId} onBranchMismatch={rejectBranch} />
 
             <TreasuryKpiCards summary={treasuryData.summary} loading={loading} />
+
+            {canShowProfessionalGroups && treasuryData.incomeSources && !treasuryData.professionalIncomeSources && (
+              <p className="text-sm text-muted-foreground">
+                التصنيف التفصيلي الموثّق مش متاح للفترة دي. المعروض حركة الوارد، ومش كل بند فيها إيراد للمحل.
+              </p>
+            )}
+            <TreasuryDailyIncomeSources sources={treasuryData.incomeSources} total={treasuryData.summary.totalInflow}
+              professionalSources={canShowProfessionalGroups ? treasuryData.professionalIncomeSources : undefined}
+              receiptAuditHref={receiptAuditQuery ? '/treasury/daily/receipt-audit?' + receiptAuditQuery : undefined}
+              periodRequest={reconciliationQuery ? { query: reconciliationQuery, branchId, revision: summaryRevision } : undefined}>
+              {canShowInvoiceEvidence && loadedSummaryQuery && untypedAmount != null && untypedAmount !== 0 && (
+                <TreasuryUntypedInvoiceEvidence key={`${loadedSummaryQuery}:${untypedAmount}`}
+                  query={loadedSummaryQuery} branchId={branchId} amount={untypedAmount} />
+              )}
+            </TreasuryDailyIncomeSources>
 
             <FinancialClassificationPanel
               payload={treasuryData}
@@ -369,13 +526,6 @@ export default function TreasuryDailyView({
               variant="treasury"
               showCleanNetProfit={false}
             />
-
-            {treasuryData.incomeBreakdown && (
-              <TreasuryInflowDetails
-                breakdown={treasuryData.incomeBreakdown}
-                totalInflow={treasuryData.summary.totalInflow}
-              />
-            )}
 
             <PaymentMethodBreakdownTable
               paymentMethods={treasuryData.paymentMethods}
@@ -395,7 +545,7 @@ export default function TreasuryDailyView({
         )}
 
         {/* ── Empty state ── */}
-        {!loading && !error && !treasuryData && filters.newDay === null && filters.dateFrom === null && (
+        {!loading && !error && !treasuryData && filters.newDay === null && filters.dateFrom === null && filters.dateTo === null && (
           <div className="bg-card border border-border rounded-2xl p-12">
             <div className="flex flex-col items-center justify-center gap-4">
               <div className="p-4 bg-muted rounded-full">
@@ -419,6 +569,8 @@ export default function TreasuryDailyView({
           filters={filters}
           onClose={() => setDetailsModal(null)}
           canDelete={canDeleteMove}
+          expectedBranchId={branchId}
+          onBranchMismatch={rejectBranch}
         />
       )}
 
@@ -452,19 +604,25 @@ export default function TreasuryDailyView({
         />
       )}
 
-      {canCloseDay && showClosePanel && treasuryData && (filters.newDay ?? currentDayShift?.currentDay?.newDay) && (
+      {canCloseDay && showClosePanel && canOpenDayClose && treasuryData && (
         <TreasuryClosePanel
+          incomeSources={treasuryData.incomeSources}
+          totalInflow={treasuryData.summary.totalInflow}
           paymentMethods={treasuryData.paymentMethods}
-          newDay={(filters.newDay ?? currentDayShift?.currentDay?.newDay)!}
-          shiftMoveId={filters.shiftMoveId || undefined}
+          newDay={filters.newDay!}
+          expectedBranchId={branchId}
+          onBranchMismatch={rejectBranch}
           onClose={() => setShowClosePanel(false)}
           onSaved={handleReload}
         />
       )}
 
-      {canCloseShift && showShiftClosePanel && activeShiftMoveId != null && (
+      {canShowShiftClose && showShiftClosePanel && activeShiftMoveId != null && (
         <ShiftCloseReconPanel
+          key={activeShiftMoveId}
           shiftMoveId={activeShiftMoveId}
+          expectedBranchId={branchId}
+          onBranchMismatch={rejectBranch}
           shiftName={shift?.ShiftName || currentDayShift?.currentShift?.shiftName}
           onClose={() => setShowShiftClosePanel(false)}
           onClosed={() => void handleShiftClosed()}

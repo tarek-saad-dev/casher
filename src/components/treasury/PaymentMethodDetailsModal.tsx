@@ -22,6 +22,8 @@ interface Props {
     userId: number | null;
   };
   onClose: () => void;
+  expectedBranchId?: number;
+  onBranchMismatch?: () => void;
   canDelete?: boolean; // default true — set false for cashier view
 }
 
@@ -59,6 +61,8 @@ export default function PaymentMethodDetailsModal({
   filters,
   onClose,
   canDelete = true,
+  expectedBranchId,
+  onBranchMismatch,
 }: Props) {
   const [movements, setMovements] = useState<TreasuryMovement[]>([]);
   const [loading, setLoading]     = useState(true);
@@ -86,7 +90,9 @@ export default function PaymentMethodDetailsModal({
       if (filters.shiftMoveId !== null) p.set('shiftMoveId', filters.shiftMoveId.toString());
       if (filters.userId !== null)     p.set('userId',       filters.userId.toString());
 
-      const res  = await fetch(`/api/treasury/movements?${p}`);
+      if (expectedBranchId != null) p.set('expectedBranchId', String(expectedBranchId));
+      const res = await fetch(`/api/treasury/movements?${p}`, { cache: 'no-store' });
+      if (res.status === 409) onBranchMismatch?.();
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'فشل التحميل');
       setMovements(data.movements ?? []);
@@ -95,7 +101,7 @@ export default function PaymentMethodDetailsModal({
     } finally {
       setLoading(false);
     }
-  }, [paymentMethodKey, filters]);
+  }, [paymentMethodKey, filters, expectedBranchId, onBranchMismatch]);
 
   useEffect(() => { load(); }, [load]);
 
