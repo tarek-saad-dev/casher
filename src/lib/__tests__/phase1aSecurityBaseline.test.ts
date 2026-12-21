@@ -61,6 +61,14 @@ describe('proxy public allowlist (Phase 1A)', () => {
     expect(classifyProxyAuth('/api/payroll/daily/auto-generate').kind).toBe('cron_bearer');
   });
 
+  it('classifies the service bridge separately and keeps it out of the public surface', () => {
+    expect(classifyProxyAuth('/api/agent/service/tools/call').kind).toBe('service_token');
+    expect(classifyProxyAuth('/api/agent/service/tools').kind).toBe('service_token');
+    expect(isAnonymousPublicPath('/api/agent/service/tools/call')).toBe(false);
+    expect(isCronBearerPath('/api/agent/service/tools/call')).toBe(false);
+    expect(classifyProxyAuth('/api/agent/assistant/turn').kind).toBe('session_required');
+  });
+
   it('classifies WhatsApp inbox webhook separately from cron bearer', () => {
     expect(isWhatsAppInboxWebhookPath('/api/internal/messaging/inbox/whatsapp')).toBe(true);
     expect(classifyProxyAuth('/api/internal/messaging/inbox/whatsapp').kind).toBe(
