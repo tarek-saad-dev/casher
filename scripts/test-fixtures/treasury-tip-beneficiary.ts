@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readScopedSettlementBeneficiary, scopedSettlementProofSql } from '../../src/lib/treasury/scopedSettlementProof';
 import { readScopedTipBeneficiary, scopedTipProofSql, readScopedFundingPayer, scopedFundingProofSql } from '../../src/lib/treasury/scopedTipProof';
 
 async function main() {
@@ -73,5 +74,47 @@ DELETE FROM @r;
   ]) {
     console.log(`${change} INSERT @r ${funding} IF EXISTS (SELECT 1 FROM @r) THROW 50004, '${label}', 1; ${reset}`);
   }
+  const grants = { ...actor, reportGrantBranchIds: [1, 2] };
+  const titles = new Map([[1, 'Synthetic source'], [2, 'Synthetic destination']]);
+  const settlementProof = { employeeId: 1, sourceBranchId: 1, settlementId: 60, sourceCashId: 11, sourceLedgerId: 45, destLedgerId: 46 };
+  let settlementReads = 0;
+  const readSettlement = async () => { settlementReads++; return [settlementProof]; };
+  assert.equal(await readScopedSettlementBeneficiary(actor, receipt, 1, titles, readSettlement, name), null);
+  assert.equal(settlementReads, 0);
+  assert.deepEqual(await readScopedSettlementBeneficiary(grants, receipt, 1, titles, readSettlement, name),
+    { role:'beneficiary', displayName: 'Synthetic', from:'Synthetic source', to:'Synthetic destination' });
+  assert.equal(await readScopedSettlementBeneficiary(grants, receipt, 1, titles, async () => [], name), null);
+  assert.equal(await readScopedSettlementBeneficiary(grants, receipt, 1, titles, async () => [
+    { ...settlementProof, sourceBranchId: 3 },
+  ], name), null);
+
+  const settlement = scopedSettlementProofSql(where);
+  console.log(`
+DELETE dbo.TblEmpLedgerEntry;
+INSERT dbo.Location VALUES (1,'a');
+INSERT dbo.TblCashMove VALUES (11,1,1,N'مصروفات',N'out',50,'20261221',7,0,NULL,NULL,9,0);
+CREATE TABLE dbo.TblEmpBranchSettlement(SettlementID int, EmpID int, SourceBranchID int, DestBranchID int,
+  Amount decimal(19,2), SettlementType nvarchar(20), SettlementDate date, IsVoided bit,
+  ReversalOfSettlementID int, SourceCashMoveID int, DestCashMoveID int, SourceLedgerEntryID int, DestLedgerEntryID int);
+INSERT dbo.TblEmpBranchSettlement VALUES (60,1,1,2,50,N'cash_transfer','20261221',0,NULL,11,10,45,46);
+INSERT dbo.TblEmpLedgerEntry VALUES (45,11,N'settlement',0,N'EmpBranchSettlement',60,N'debit',1,1,50,'20261221'),
+  (46,10,N'settlement',0,N'EmpBranchSettlement',60,N'credit',1,2,50,'20261221');
+DECLARE @sourceBranchId int=1;
+DECLARE @s TABLE (employeeId int, settlementId int, sourceBranchId int, sourceCashId int, sourceLedgerId int, destLedgerId int);
+INSERT @s ${settlement}
+IF (SELECT COUNT(*) FROM @s WHERE employeeId=1 AND settlementId=60 AND sourceBranchId=1 AND sourceCashId=11
+    AND sourceLedgerId=45 AND destLedgerId=46) <> 1 THROW 50005, 'Expected exact settlement', 1;
+DELETE FROM @s;
+`);
+  for (const [change, reset, label] of [
+    ['SET @sourceBranchId=3;', 'SET @sourceBranchId=1;', 'wrong authorized source'],
+    ["UPDATE dbo.Location SET TenantId='b' WHERE LegacyBranchId=1;", "UPDATE dbo.Location SET TenantId='a' WHERE LegacyBranchId=1;", 'wrong source tenant'],
+    ['UPDATE dbo.TblCashMove SET IsReversed=1 WHERE ID=11;', 'UPDATE dbo.TblCashMove SET IsReversed=0 WHERE ID=11;', 'source reversed'],
+    ['UPDATE dbo.TblCashMove SET ReversalOfCashMoveId=20 WHERE ID=10;', 'UPDATE dbo.TblCashMove SET ReversalOfCashMoveId=NULL WHERE ID=10;', 'destination reversal'],
+    ['UPDATE dbo.TblEmpBranchSettlement SET IsVoided=1;', 'UPDATE dbo.TblEmpBranchSettlement SET IsVoided=0;', 'voided header'],
+    ['UPDATE dbo.TblEmpLedgerEntry SET RefID=61 WHERE ID=46;', 'UPDATE dbo.TblEmpLedgerEntry SET RefID=60 WHERE ID=46;', 'bad destination ledger reference'],
+    ['UPDATE dbo.TblEmpLedgerEntry SET Amount=49 WHERE ID=45;', 'UPDATE dbo.TblEmpLedgerEntry SET Amount=50 WHERE ID=45;', 'source ledger amount differs'],
+    ['UPDATE dbo.TblEmpBranchSettlement SET SourceCashMoveID=NULL, SourceLedgerEntryID=NULL;', '', 'origin-only header'],
+  ]) console.log(`${change} INSERT @s ${settlement} IF EXISTS (SELECT 1 FROM @s) THROW 50006, '${label}', 1; ${reset}`);
 }
 main().catch(error => { console.error(error); process.exit(1); });
