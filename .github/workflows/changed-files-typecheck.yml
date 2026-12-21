@@ -1,0 +1,101 @@
+name: Changed-files typecheck
+
+# The repo skips typechecking entirely: next.config.ts sets typescript.ignoreBuildErrors and CI only
+# echoes a note about full-repo tsc debt. This job closes the gap for the files a PR actually
+# changes, without failing on debt that was already there:
+#
+#   1. typecheck the changed files as they are in the PR,
+#   2. typecheck the same files as they are on the base commit (new files simply absent),
+#   3. fail only on errors located in a changed file that the base commit did not already have.
+#
+# Pre-existing debt elsewhere is never loaded for comparison, so it cannot fail this job, and
+# touching a file with existing errors does not adopt them.
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tsc-changed-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  changed-files-typecheck:
+    name: Typecheck changed files
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Select changed TypeScript files
+        id: select
+        run: |
+          set -euo pipefail
+          BASE="${{ github.event.pull_request.base.sha }}"
+          git diff --name-only --diff-filter=ACMR "$BASE" HEAD -- '*.ts' '*.tsx' | sort -u > /tmp/changed.txt
+          COUNT="$(grep -c . /tmp/changed.txt || true)"
+          echo "count=$COUNT" >> "$GITHUB_OUTPUT"
+          echo "Changed TypeScript files: $COUNT"
+          sed 's/^/  /' /tmp/changed.txt
+
+      - name: Typecheck the PR's version of the changed files
+        if: steps.select.outputs.count != '0'
+        run: |
+          set -euo pipefail
+          node scripts/ci/changed-files-tsconfig.mjs /tmp/changed.txt tsconfig.changed.json "$PWD"
+          # tsc exits non-zero on any error, including ones we are about to cancel against the base.
+          npx tsc -p tsconfig.changed.json --pretty false > /tmp/head.txt 2>&1 || true
+          echo "errors reported at head: $(grep -c 'error TS' /tmp/head.txt || true)"
+
+      - name: Typecheck the base commit's version of the same files
+        if: steps.select.outputs.count != '0'
+        run: |
+          set -euo pipefail
+          BASE="${{ github.event.pull_request.base.sha }}"
+          git worktree add --detach /tmp/base "$BASE"
+          ln -s "$PWD/node_modules" /tmp/base/node_modules
+          node scripts/ci/changed-files-tsconfig.mjs /tmp/changed.txt /tmp/base/tsconfig.changed.json /tmp/base
+          cd /tmp/base
+          npx tsc -p tsconfig.changed.json --pretty false > /tmp/base.txt 2>&1 || true
+          echo "errors reported at base: $(grep -c 'error TS' /tmp/base.txt || true)"
+
+      - name: Fail only on new errors in changed files
+        if: steps.select.outputs.count != '0'
+        run: |
+          set -euo pipefail
+          : > /tmp/head-changed.txt
+          : > /tmp/base-changed.txt
+          while IFS= read -r file; do
+            [ -n "$file" ] || continue
+            grep -F "$file(" /tmp/head.txt >> /tmp/head-changed.txt || true
+            grep -F "$file(" /tmp/base.txt >> /tmp/base-changed.txt || true
+          done < /tmp/changed.txt
+          sort -u /tmp/head-changed.txt > /tmp/head-sorted.txt
+          sort -u /tmp/base-changed.txt > /tmp/base-sorted.txt
+          NEW="$(comm -13 /tmp/base-sorted.txt /tmp/head-sorted.txt || true)"
+          if [ -n "$NEW" ]; then
+            echo "::error::New type errors in changed files"
+            printf '%s\n' "$NEW"
+            exit 1
+          fi
+          echo "No new type errors in changed files."
+          if [ -s /tmp/head-sorted.txt ]; then
+            echo "Pre-existing errors in changed files (already on the base commit, not failing this job):"
+            sed 's/^/  /' /tmp/head-sorted.txt
+          fi
