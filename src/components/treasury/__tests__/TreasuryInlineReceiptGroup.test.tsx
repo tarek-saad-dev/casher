@@ -58,7 +58,7 @@ it('shows cross-reference only for confirmed review rows in same scope, not a du
   fireEvent(details, new Event('toggle'));
   const cash = within(container.querySelector('[data-cash-in-section="cash"]') as HTMLElement);
   fireEvent.click(cash.getByRole('button', { name: 'عرض تفاصيل الحركات' }));
-  const link = await cash.findByRole('link', { name: 'تسويات قيد المراجعة، خارج الإجمالي ده' });
+  const link = await cash.findByRole('link', { name: 'تفاصيل التسويات المرتبطة بالمراجعة' });
   expect(link.getAttribute('href')).toBe('#' + container.querySelector('[data-cash-in-section="review"]')?.id);
   expect(cash.queryByRole('button', { name: 'عرض الطرف المثبت' })).toBeNull();
   expect(cash.queryByText('٣٬٦٤٥٫٣٨')).toBeNull();

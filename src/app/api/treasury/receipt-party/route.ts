@@ -10,6 +10,7 @@ import { readScopedFundingPayer, readScopedTipBeneficiary, scopedFundingProofSql
 import { readRecordedSettlementBeneficiary, scopedRecordedSettlementSql } from '@/lib/treasury/scopedRecordedSettlementSql';
 import { readScopedSettlementBeneficiary, scopedSettlementProofSql } from '@/lib/treasury/scopedSettlementProof';
 import type { BeneficiaryViewer } from '@/lib/treasury/beneficiaryDisclosure';
+import { positiveDriverId } from '@/lib/treasury/positiveDriverId';
 import { buildReceiptAudit, type ReceiptAuditInput } from '@/lib/treasury/retrospectiveReceiptAudit';
 import { retrospectiveReceiptAuditSql } from '@/lib/treasury/retrospectiveReceiptAuditSql';
 import { tenantIdForBranchContext } from '@/platform/masterData/tenantScope';
@@ -17,6 +18,11 @@ import { tenantIdForBranchContext } from '@/platform/masterData/tenantScope';
 const json = (data: object, status = 200) => NextResponse.json(data, { status, headers: {
   'Cache-Control': 'private, no-store', Vary: 'Cookie',
 } });
+// SQL UNIQUEIDENTIFIER can cross the driver boundary in upper case while
+// authenticated tenant keys are canonical lower case. No other coercion.
+const databaseUuid = (value: unknown): string | null =>
+  typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value) ? value.toLowerCase() : null;
+
 const denied = () => json({ kind: 'denied' }, 403);
 const unproved = () => json({ kind: 'unproved' });
 const id = (s: string | null) => s && /^[1-9]\d{0,9}$/.test(s) && Number(s) <= 2147483647 ? Number(s) : null;
@@ -84,8 +90,8 @@ export async function GET(request: NextRequest) {
       scoped + ' AND cm.ID = @receiptId', { hasLedger: true, hasSettlement, includeSettlementOrigin: true },
     ));
     const row = buildReceiptAudit(candidate.recordset)?.rows[0];
-    const originId = Number(candidate.recordset[0]?.SettlementHeaderId);
-    const recordedSettlement = hasSettlement && row?.status === 'review' && Number.isSafeInteger(originId) && originId > 0;
+    const originId = positiveDriverId(candidate.recordset[0]?.SettlementHeaderId);
+    const recordedSettlement = hasSettlement && row?.status === 'review' && originId !== null;
     if (candidate.recordset.length !== 1 || !row || row.id !== receiptId || (row.status !== 'verified' && !recordedSettlement)
         || !Number.isSafeInteger(row.amountCents) || row.amountCents <= 0) return unproved();
     const amountCents = row.amountCents;
@@ -99,12 +105,18 @@ export async function GET(request: NextRequest) {
         .query<{ employeeId: number; tenantId: string; displayName: string }>(`
           SELECT TOP (2) EmpID AS employeeId, TenantId AS tenantId, EmpName AS displayName
           FROM dbo.TblEmp WHERE TenantId = @tenantId AND EmpID = @employeeId;`);
-      return employee.recordset.length === 1 ? employee.recordset[0] : null;
+      const returned = employee.recordset[0];
+      const tenantKey = databaseUuid(employeeTenant);
+      if (employee.recordset.length !== 1 || !tenantKey || databaseUuid(returned?.tenantId) !== tenantKey
+          || positiveDriverId(returned.employeeId) !== employeeId) return null;
+      return { tenantId: employeeTenant, employeeId, displayName: returned.displayName };
     };
     const moneyRequest = () => scopedRequest().input('receiptCents', sql.BigInt, amountCents);
     const ledger = async (statement: string) => {
-      const rows = (await moneyRequest().query<{ employeeId: number; ledgerId: number }>(statement)).recordset;
-      return rows.length === 1 && rows[0].ledgerId === row.evidence?.id ? rows : [];
+      const rows = (await moneyRequest().query<{ employeeId: unknown; ledgerId: unknown }>(statement)).recordset;
+      const employeeId = positiveDriverId(rows[0]?.employeeId), ledgerId = positiveDriverId(rows[0]?.ledgerId);
+      return rows.length === 1 && employeeId !== null && ledgerId !== null && ledgerId === row.evidence?.id
+        ? [{ employeeId, ledgerId }] : [];
     };
     let proof: { role: 'payer' | 'beneficiary'; displayName: string } | null = null;
     let route: { from: string; to: string } | undefined;
@@ -127,8 +139,8 @@ export async function GET(request: NextRequest) {
             AND s.IsVoided = 0 AND s.ReversalOfSettlementID IS NULL
             AND EXISTS (SELECT 1 FROM dbo.Location loc WHERE loc.LegacyBranchId = s.SourceBranchID AND loc.TenantId = @tenantId);`);
       if (source.recordset.length !== 1) return unproved();
-      const sourceBranchId = source.recordset[0].sourceBranchId;
-      if (reportGrants.filter(g => g.branchId === sourceBranchId).length !== 1
+      const sourceBranchId = positiveDriverId(source.recordset[0].sourceBranchId);
+      if (sourceBranchId === null || reportGrants.filter(g => g.branchId === sourceBranchId).length !== 1
         || reportGrants.filter(g => g.branchId === branch.branchId).length !== 1) return unproved();
       const titles = new Map(reportGrants.map(g => [g.branchId, g.branchName]));
       if (recordedSettlement) {
@@ -150,7 +162,13 @@ export async function GET(request: NextRequest) {
             employeeId: number; sourceBranchId: number; settlementId: number; sourceCashId: number;
             sourceLedgerId: number; destLedgerId: number;
           }>(scopedSettlementProofSql(scoped))).recordset;
-          return rows.length === 1 && rows[0].settlementId === row.evidence?.id ? rows : [];
+          const settlementId = positiveDriverId(rows[0]?.settlementId);
+          const employeeId = positiveDriverId(rows[0]?.employeeId), sourceBranchId = positiveDriverId(rows[0]?.sourceBranchId);
+          const sourceCashId = positiveDriverId(rows[0]?.sourceCashId), sourceLedgerId = positiveDriverId(rows[0]?.sourceLedgerId);
+          const destLedgerId = positiveDriverId(rows[0]?.destLedgerId);
+          return rows.length === 1 && settlementId !== null && settlementId === row.evidence?.id && employeeId !== null
+            && sourceBranchId !== null && sourceCashId !== null && sourceLedgerId !== null && destLedgerId !== null
+            ? [{ settlementId, employeeId, sourceBranchId, sourceCashId, sourceLedgerId, destLedgerId }] : [];
         }, readEmployee);
       if (settlement) {
         proof = { role: settlement.role, displayName: settlement.displayName };
