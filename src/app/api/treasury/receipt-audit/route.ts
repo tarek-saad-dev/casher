@@ -1,3 +1,4 @@
+import type { IResult } from 'mssql';
 import { NextRequest, NextResponse } from 'next/server';
 import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
 import { isActiveBranchContext, requireActiveBranchContext } from '@/lib/branch';
@@ -82,7 +83,7 @@ export async function GET(request: NextRequest) {
     if (trace) {
       try {
         const probe = pool.request();
-        const payrollSchema = await beforePayrollDeadline<sql.IResult<{ hasPayrollMirror: number }>>(
+        const payrollSchema = await beforePayrollDeadline<IResult<{ hasPayrollMirror: number }>>(
           () => probe.query<{ hasPayrollMirror: number }>(PAYROLL_MIRROR_SCHEMA_SQL), () => probe.cancel(), deadline,
         );
         capabilities.hasPayrollMirror = Number(payrollSchema.recordset[0]?.hasPayrollMirror) === 1;
