@@ -1,5 +1,5 @@
 'use client';
-import TreasuryTipDetailButton from './TreasuryTipDetailButton';
+import TreasuryReceiptPartyButton from './TreasuryReceiptPartyButton';
 import { isTreasuryInvoiceEvidenceRole } from '@/lib/treasury/incomeBreakdown';
 
 import { useEffect, useState } from 'react';
@@ -174,8 +174,10 @@ export function BranchReceiptAudit({ branchId, branchName, query, showTipDetail 
             <td className="p-2">{AUDIT_TREATMENT_LABELS[row.treatment]} · {labels[row.status]}</td>
             <td className="p-2"><bdi>{money(row.amountCents)}</bdi></td>
             <td className="p-2">{row.evidence ? evidence[row.evidence.kind] + ' #' + row.evidence.id : '—'}
-              {showTipDetail && row.status === 'verified' && row.evidence?.kind === 'ledger-credit' && row.treatment === 'employee-tips' && (
-                <TreasuryTipDetailButton key={branchId + ':' + applied.toString() + ':' + row.id}
+              {showTipDetail && row.status === 'verified' && ((row.evidence?.kind === 'ledger-credit'
+                  && (row.treatment === 'employee-tips' || row.treatment === 'employee-funding'))
+                  || (row.evidence?.kind === 'settlement' && row.treatment === 'employee-cash-settlements')) && (
+                <TreasuryReceiptPartyButton key={branchId + ':' + applied.toString() + ':' + row.id}
                   scope={applied.toString()} branchId={branchId} receiptId={row.id} methodId={row.methodId} />
               )}
             </td>

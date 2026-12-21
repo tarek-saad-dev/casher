@@ -87,7 +87,7 @@ it('appends only the authorized settlement header reference and origin-only scop
 });
 
 it('only an allowed audit screen shows a click-only lookup on a proved tip', async () => {
-  const request = vi.fn(async (url: string) => Response.json(url.includes('tip-detail') ? {
+  const request = vi.fn(async (url: string) => Response.json(url.includes('receipt-party') ? {
     kind: 'proven', branchId: 7, receiptId: 19,
     rows: [{ reference: '#19', amount: 1, party: { role: 'beneficiary', displayName: 'مستفيد تجريبي' } }],
   } : {
@@ -101,10 +101,10 @@ it('only an allowed audit screen shows a click-only lookup on a proved tip', asy
   const props = { branchId: 7, branchName: 'اختبار', query: 'dateFrom=2026-12-01&dateTo=2026-12-21' };
   const view = render(<BranchReceiptAudit {...props} />);
   await screen.findByText('#19 · 2026-12-21');
-  expect(screen.queryByRole('button', { name: 'عرض المستفيد المثبت' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'عرض الطرف المثبت' })).toBeNull();
   view.rerender(<BranchReceiptAudit {...props} showTipDetail />);
   expect(request).toHaveBeenCalledTimes(1);
-  fireEvent.click(screen.getByRole('button', { name: 'عرض المستفيد المثبت' }));
+  fireEvent.click(screen.getByRole('button', { name: 'عرض الطرف المثبت' }));
   expect(await screen.findByText('مستفيد تجريبي')).toBeDefined();
   expect(request.mock.calls[1][0]).toContain('receiptId=19');
 });

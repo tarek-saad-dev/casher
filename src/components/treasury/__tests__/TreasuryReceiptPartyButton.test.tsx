@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import TreasuryTipDetailButton from '../TreasuryTipDetailButton';
+import TreasuryReceiptPartyButton from '../TreasuryReceiptPartyButton';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const props = { scope: 'dateFrom=2026-12-01&dateTo=2026-12-21', branchId: 4, receiptId: 13, methodId: 2 };
@@ -12,7 +12,7 @@ it('only fetches on deliberate click, with exact receipt, branch, range and meth
       party: { role: 'beneficiary', displayName: 'مستفيد تجريبي' } }],
   }) }));
   vi.stubGlobal('fetch', fetch);
-  render(<TreasuryTipDetailButton {...props} />);
+  render(<TreasuryReceiptPartyButton {...props} />);
   expect(fetch).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button'));
   expect(await screen.findByText('مستفيد تجريبي')).toBeDefined();
@@ -28,7 +28,7 @@ it('does not render identity from a wrong branch response', async () => {
     kind: 'proven', branchId: 5, receiptId: 13, rows: [{ reference: '#13', amount: 3,
       party: { role: 'beneficiary', displayName: 'مستفيد تجريبي' } }],
   }) })));
-  render(<TreasuryTipDetailButton {...props} />);
+  render(<TreasuryReceiptPartyButton {...props} />);
   fireEvent.click(screen.getByRole('button'));
   await screen.findByRole('status');
   expect(screen.queryByText('مستفيد تجريبي')).toBeNull();
