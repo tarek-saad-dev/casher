@@ -51,6 +51,7 @@ export interface CashMoveForReportInput extends CashMoveAuditInput {
   internalPaymentTransfer?: boolean;
   paymentTransferPolicyActive?: boolean;
   verifiedEmployeeTip?: boolean;
+  verifiedDeductionOffset?: boolean;
 }
 
 export interface CategoryForReportInput extends CategoryAuditInput {}
@@ -64,6 +65,13 @@ export function classifyCategoryForReport(
 export function classifyCashMoveForReport(
   input: CashMoveForReportInput,
 ): CashMoveAuditResult {
+  if (input.verifiedDeductionOffset && input.inOut === 'in' && input.invType === 'ايرادات') {
+    return {
+      revenueClass: 'non_revenue_cash_in', expenseClass: null, ledgerCashClass: 'none',
+      isEmployeeLedgerRelated: true, countsAsRealRevenue: false, countsAsOperatingExpense: false,
+      classificationGuess: 'verified_deduction_offset',
+    };
+  }
   if (input.verifiedEmployeeTip && input.inOut === 'in' && input.invType === 'ايرادات') {
     return {
       revenueClass: 'non_revenue_cash_in', expenseClass: null, ledgerCashClass: 'none',

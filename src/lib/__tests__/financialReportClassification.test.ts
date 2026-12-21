@@ -249,3 +249,16 @@ it('keeps verified tips separate from verified payment transfers and retains bot
     nonRevenueCashIn: 25, otherBusinessIncome: 200, cleanNetProfit: 200,
   });
 });
+
+it('linked deduction offsets do not affect assessed profit but remain in gross cash', () => {
+  const receipt = { invType: 'ايرادات', inOut: 'in', amount: 20, categoryName: 'معادلة',
+    isPayrollDeduction: false, isEmployeePayrollIncome: false, txnKind: null, empIdFromMap: null, empId: null };
+  const { classifiedTotals } = aggregateClassifiedCashMoves([
+    { ...receipt, verifiedDeductionOffset: true },
+    receipt,
+    { ...receipt, amount: 100, categoryName: 'إيراد آخر للمحل' },
+  ]);
+  expect(classifiedTotals).toMatchObject({
+    cashInTotal: 140, nonRevenueCashIn: 20, otherBusinessIncome: 120, cleanNetProfit: 120,
+  });
+});

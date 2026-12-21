@@ -1,4 +1,5 @@
 import 'server-only';
+import { verifiedDeductionOffsetSql } from '@/lib/treasury/verifiedDeductionOffsetSql';
 import { verifiedEmployeeTipSql } from '@/lib/accounting/verifiedEmployeeTipsSql';
 import { companyCashMovePredicate } from '@/lib/reports/companyInvoiceScope';
 import { INTERNAL_PAYMENT_TRANSFER_START, isInternalPaymentTransferSql } from '@/lib/treasury/internalPaymentTransferSql';
@@ -51,9 +52,10 @@ interface DbCashMoveRow {
   paymentTransferPolicyActive: number;
   internalPaymentTransfer: number;
   verifiedEmployeeTip: number;
+  verifiedDeductionOffset: number;
 }
 
-function cashMoveClassificationQuery(companyReport: boolean) {
+function cashMoveClassificationQuery(companyReport: boolean, typedOffsets: boolean) {
   return `
   SELECT
     cm.invType,
@@ -65,6 +67,7 @@ function cashMoveClassificationQuery(companyReport: boolean) {
     cm.EmpID AS empId,
     map.TxnKind AS txnKind,
     map.EmpID AS empIdFromMap,
+    ${verifiedDeductionOffsetSql(typedOffsets)} AS verifiedDeductionOffset,
     CASE WHEN ${verifiedEmployeeTipSql('cm', 'cat')} THEN 1 ELSE 0 END AS verifiedEmployeeTip,
     CASE WHEN cm.invDate >= CONVERT(date, '${INTERNAL_PAYMENT_TRANSFER_START}', 112) THEN 1 ELSE 0 END AS paymentTransferPolicyActive,
     ${companyReport ? '0' : `CASE WHEN ${isInternalPaymentTransferSql()} THEN 1 ELSE 0 END`} AS internalPaymentTransfer
@@ -92,6 +95,7 @@ function mapDbRow(row: DbCashMoveRow): CashMoveForReportInput {
     empIdFromMap: row.empIdFromMap,
     empId: row.empId,
     verifiedEmployeeTip: Boolean(row.verifiedEmployeeTip),
+    verifiedDeductionOffset: Boolean(row.verifiedDeductionOffset),
     paymentTransferPolicyActive: Boolean(row.paymentTransferPolicyActive),
     internalPaymentTransfer: Boolean(row.internalPaymentTransfer),
   };
@@ -117,6 +121,7 @@ export async function fetchCashMovesForClassification(
   companyReport = false,
 ): Promise<CashMoveForReportInput[]> {
   const db = await getPool();
+  const typedOffsets = process.env.TREASURY_DEDUCTION_OFFSET_CLASSIFICATION_ENABLED === 'true';
   const request = db
     .request()
     .input('startDate', sql.Date, startDate)
@@ -127,7 +132,7 @@ export async function fetchCashMovesForClassification(
     request.input('branchId', sql.Int, branchId);
   }
   const result = await request.query(`
-${cashMoveClassificationQuery(companyReport)}
+${cashMoveClassificationQuery(companyReport, typedOffsets)}
 ${branchClause}
 ${companyReport ? 'AND ' + companyCashMovePredicate() : ''}
 `);
