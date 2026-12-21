@@ -35,6 +35,16 @@ async function run() {
     const keys = Object.entries(required).flatMap(([table,cols])=>cols.map(col=>(table+':'+col).toLowerCase()));
     const matching=keys.filter(key=>seen.has(key)).length;
     console.log('Dedicated staging identity verified; bounded catalog fields present: '+matching+'/'+keys.length);
+    const checks = await pool.request().query(`SELECT cc.definition,cc.is_disabled,cc.is_not_trusted
+      FROM sys.check_constraints cc WHERE cc.parent_object_id=OBJECT_ID(N'dbo.TblEmpLedgerEntry',N'U')
+      AND CHARINDEX(N'EntryReason',cc.definition)>0;`);
+    const reasonChecks = checks.recordset.filter(check=>!check.is_disabled);
+    const explicitSupport=reasonChecks.length === 1 && !reasonChecks[0].is_not_trusted
+      && /N?'deduction'/i.test(reasonChecks[0].definition)
+      && /N?'advance'/i.test(reasonChecks[0].definition)
+      && !/<>|NOT\s+IN|!=/i.test(reasonChecks[0].definition);
+    console.log('Active trusted ledger reason CHECK explicitly lists deduction: '+(explicitSupport?'yes':'no'));
+    if (!explicitSupport) throw new Error('Typed deduction reason not verified in staging catalog');
     if (matching!==keys.length) throw new Error('Required staging catalog shape incomplete; no fixture promotion');
   } finally {await pool.close();}
 }
