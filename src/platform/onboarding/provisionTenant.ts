@@ -2,6 +2,8 @@ import 'server-only';
 import type { Transaction } from 'mssql';
 import { getPool, sql } from '@/lib/db';
 import { hashPassword } from '@/lib/auth/passwordHash';
+import { staffEpochStagingRequested, assertStaffEpochStagingDatabase } from '@/lib/auth/staffEpochStaging';
+import { recordProvisionedOwnerInTransaction } from '@/lib/auth/staffOwnerIdentity';
 import { assertBranchIdentityAvailable } from '@/lib/branch/bootstrap';
 import { resolveTenantComposition } from '@/platform/apps/compositionResolver';
 import { applyCompositionInTransaction } from '@/platform/apps/tenantApps';
@@ -320,6 +322,8 @@ export async function provisionTenant(
   });
 
   const pool = await getPool();
+  const stageOwnerIdentity = staffEpochStagingRequested();
+  if (stageOwnerIdentity) await assertStaffEpochStagingDatabase(pool);
 
   if (actor.actorUserId > 0) {
     const actorRow = await pool
@@ -430,6 +434,10 @@ export async function provisionTenant(
     const membershipId = String(
       (membershipInsert.recordset[0] as { membershipId: string }).membershipId,
     );
+
+    // Record only the authoritative newly created owner, before committing.
+    // No historical backfill or verified contact inference.
+    if (stageOwnerIdentity) await recordProvisionedOwnerInTransaction(tx, {tenantId,membershipId,userId:ownerUserId});
 
     await ensureLegacyIdMapInTransaction(tx, {
       tenantId,

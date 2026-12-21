@@ -129,6 +129,8 @@ export interface SessionPayload {
   ActiveBranchCode: string;
   BranchSessionVersion: typeof BRANCH_SESSION_VERSION;
   iat: number; // issued at (epoch seconds)
+  /** Account-scoped credential version, signed; absent on pre-rollout cookies. */
+  CredentialEpoch?: number;
   TenantId?: string;
   MembershipId?: string;
 }

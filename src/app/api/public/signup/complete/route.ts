@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { getPool, sql } from '@/lib/db';
 import { createSession } from '@/lib/session';
+import { assertStaffEpochStagingDatabase, staffEpochProof, staffEpochStagingRequested } from '@/lib/auth/staffEpochStaging';
+import type { SessionUser } from '@/lib/session-types';
 import { BRANCH_SESSION_VERSION } from '@/lib/session-types';
 import { signupOtpRequired, enforceSignupOtpRate, verifySignupOtp, SignupOtpError } from '@/platform/publicSignup/otp';
 import {
@@ -36,6 +38,10 @@ export async function POST(req: Request) {
       const input = parsePublicSignupInput(body);
       await verifySignupOtp(input.phone, (body as Record<string, unknown>).otp);
     }
+    const stageEpoch = staffEpochStagingRequested();
+    // Verify before provisioning writes; test switch cannot authorize a production DB.
+    if (stageEpoch) await assertStaffEpochStagingDatabase(await getPool());
+    const proofIssuedAt = Math.floor(Date.now() / 1000);
     const result = await provisionPublicSignup(body, { ip: requestIp(req) });
 
     const pool = await getPool();
@@ -78,7 +84,7 @@ export async function POST(req: Request) {
       );
     }
 
-    await createSession({
+    const sessionUser: SessionUser = {
       UserID: Number(row.UserID),
       UserName: String(row.UserName),
       UserLevel: row.UserLevel === 'admin' ? 'admin' : 'user',
@@ -87,7 +93,11 @@ export async function POST(req: Request) {
       BranchSessionVersion: BRANCH_SESSION_VERSION,
       TenantId: result.tenantId,
       MembershipId: String(row.MembershipId),
-    });
+    };
+    // Provisioning creates a new credential at epoch zero. A concurrent reset or
+    // reused account ID must fail issuance; never adopt a freshly read epoch.
+    if (stageEpoch) await createSession(sessionUser, staffEpochProof(0, proofIssuedAt));
+    else await createSession(sessionUser);
 
     return NextResponse.json(
       {
