@@ -88,4 +88,24 @@ export const CASHIER_AGENT_TOOL_ROUTE_LOADERS: Readonly<
     const mod = await import('@/app/api/shift/summary/route');
     return { GET: (request) => mod.GET(request) };
   },
+  cashier_barber_availability: async () => {
+    const mod = await import('@/app/api/bookings/estimate/route');
+    return { POST: (request) => mod.POST(request) };
+  },
+  cashier_customer_search: async () => {
+    const mod = await import('@/app/api/customers/route');
+    return { GET: (request) => mod.GET(request) };
+  },
+  cashier_payment_methods: async () => {
+    const mod = await import('@/app/api/payment-methods/route');
+    return { GET: () => mod.GET() };
+  },
+  cashier_expense_categories: async () => {
+    const mod = await import('@/app/api/expenses/categories/route');
+    return { GET: () => mod.GET() };
+  },
+  cashier_employees: async () => {
+    const mod = await import('@/app/api/employees/route');
+    return { GET: (request) => mod.GET(request) };
+  },
 };
