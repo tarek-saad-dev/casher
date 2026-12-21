@@ -40,6 +40,22 @@ export async function GET(request: NextRequest) {
     const shiftMoveId = searchParams.get('shiftMoveId') ? parseInt(searchParams.get('shiftMoveId')!) : null;
     const userId = searchParams.get('userId') ? parseInt(searchParams.get('userId')!) : null;
     
+    if (evidenceRequested) {
+      const access = await requirePageAccess('/treasury/daily');
+      if (!isAuthResult(access)) return access;
+      if (!branch.canViewReports || !isTreasuryInvoiceEvidenceRole(access)) {
+        return NextResponse.json({ error: 'غير مصرح بعرض تفاصيل تقارير هذا الفرع' }, { status: 403, headers: privateHeaders });
+      }
+      if (Number(searchParams.get('expectedBranchId')) !== branch.branchId) {
+        return NextResponse.json({ error: 'الفرع اتغير. حدّث التقرير الأول.' }, { status: 409, headers: privateHeaders });
+      }
+      if (!newDay && !(shiftMoveId != null && Number.isFinite(shiftMoveId) && shiftMoveId > 0) && !(dateFrom && dateTo)) {
+        return NextResponse.json({ error: 'اختار يوم عمل أو وردية أو فترة محددة' }, { status: 400, headers: privateHeaders });
+      }
+    }
+
+    // getPool initializes the treasury reversal-column capability before constructing predicates.
+    db = await getPool();
     // Build WHERE clause dynamically
     const whereConditions: string[] = ['cm.BranchID = @branchId'];
     const params: Record<string, string | number> = {};
@@ -51,22 +67,6 @@ export async function GET(request: NextRequest) {
       shiftMoveId,
       userId,
     });
-    
-    if (evidenceRequested) {
-      const access = await requirePageAccess('/treasury/daily');
-      if (!isAuthResult(access)) return access;
-      if (!branch.canViewReports || !isTreasuryInvoiceEvidenceRole(access)) {
-        return NextResponse.json({ error: 'غير مصرح بعرض تفاصيل تقارير هذا الفرع' }, { status: 403, headers: privateHeaders });
-      }
-      if (Number(searchParams.get('expectedBranchId')) !== branch.branchId) {
-        return NextResponse.json({ error: 'الفرع اتغير. حدّث التقرير الأول.' }, { status: 409, headers: privateHeaders });
-      }
-      if (!params.newDay && !params.shiftMoveId && !(params.dateFrom && params.dateTo)) {
-        return NextResponse.json({ error: 'اختار يوم عمل أو وردية أو فترة محددة' }, { status: 400, headers: privateHeaders });
-      }
-    }
-
-    db = await getPool();
     const whereClause = whereConditions.join(' AND ');
     
     // Get payment method breakdown

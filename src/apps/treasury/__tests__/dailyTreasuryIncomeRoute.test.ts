@@ -25,7 +25,9 @@ vi.mock('@/lib/accounting/financialReportFlags', () => ({ isFinancialReportClass
 vi.mock('@/lib/accounting/financialReportClassificationService', () => ({ maybeBuildClassificationPayloadForDateRange: vi.fn() }));
 vi.mock('@/lib/services/employeeLedgerFundingService', () => ({ EMPLOYEE_FUNDING_CATEGORY_NAME: 'تمويل' }));
 vi.mock('@/lib/db', () => ({
-  getPool: async () => ({
+  getPool: async () => {
+    setCashMoveReversalColumnsCacheForTests(true);
+    return {
     request() {
       const bindings: Record<string, string | number> = {};
       return {
@@ -50,10 +52,12 @@ vi.mock('@/lib/db', () => ({
         },
       };
     },
-  }),
+  };
+  },
 }));
 
 import { GET } from '@/app/api/treasury/daily-summary/route';
+import { setCashMoveReversalColumnsCacheForTests } from '@/lib/treasury/liveCashMoveSql';
 
 const request = (query: string) => new NextRequest('http://localhost/api/treasury/daily-summary?' + query);
 
@@ -65,6 +69,7 @@ describe('daily treasury source read', () => {
     fixture.requests.length = 0;
     fixture.failDetail = false;
     fixture.unknownLine = false;
+    setCashMoveReversalColumnsCacheForTests(null);
   });
 
   it('requires active branch and never queries for an unauthorized request', async () => {
@@ -85,7 +90,7 @@ describe('daily treasury source read', () => {
     const scoped = { branchId: 4, newDay: '2026-12-21', dateFrom: '2026-12-21', dateTo: '2026-12-21', shiftMoveId: 8, userId: 6 };
     expect(original.bindings).toMatchObject(scoped);
     expect(detail.bindings).toMatchObject(scoped);
-    for (const clause of ['cm.BranchID = @branchId', 'd.NewDay = @newDay', 'cm.invDate >= @dateFrom AND cm.invDate <= @dateTo', 'sm.ID = @shiftMoveId', 'sm.UserID = @userId']) {
+    for (const clause of ['cm.BranchID = @branchId', 'd.NewDay = @newDay', 'cm.invDate >= @dateFrom AND cm.invDate <= @dateTo', 'sm.ID = @shiftMoveId', 'sm.UserID = @userId', 'cm.ReversalOfCashMoveId IS NULL']) {
       expect(original.query).toContain(clause);
       expect(detail.query).toContain(clause);
     }
