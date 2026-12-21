@@ -117,6 +117,21 @@ export function serviceLoopbackOrigin(env: NodeJS.ProcessEnv = process.env): str
   return configured !== '' ? configured : 'http://127.0.0.1:3000';
 }
 
+/**
+ * What a token may call.
+ *
+ * A token that names its tools gets exactly those, resolved across both catalogs, so a manager tool
+ * is reachable when the registry names it and never otherwise. A token that names none falls back to
+ * the cashier scope, which is the branch-bound surface. The registry is the list that decides; this
+ * function only resolves names to definitions.
+ */
+function defaultToolsForToken(token: AgentServiceTokenEntry): readonly AgentToolDefinition[] {
+  if (token.tools === null) return agentToolsForScope(AGENT_SERVICE_SCOPE);
+  return token.tools
+    .map((name) => findAnyAgentTool(name))
+    .filter((definition): definition is AgentToolDefinition => definition !== null);
+}
+
 export type ServiceToolGrantResult =
   | { readonly ok: true; readonly token: AgentServiceTokenEntry; readonly source: string }
   | { readonly ok: false; readonly status: number; readonly body: Record<string, unknown> };
@@ -175,7 +190,7 @@ export async function runServiceToolCall(
   const audit = deps.audit ?? selectAgentToolAuditSink();
   const loadRegistry = deps.loadRegistry ?? (() => loadServiceTokenRegistry());
   const findTool = deps.findTool ?? findAnyAgentTool;
-  const toolsForToken = deps.toolsForToken ?? (() => agentToolsForScope(AGENT_SERVICE_SCOPE));
+  const toolsForToken = deps.toolsForToken ?? defaultToolsForToken;
   const resolveIdentity = deps.resolveIdentity ?? resolveServiceIdentity;
   const invoke = deps.invoke ?? invokeRouteOverLoopback;
   const loopbackOrigin = deps.loopbackOrigin ?? (() => serviceLoopbackOrigin());
@@ -424,7 +439,7 @@ export async function listServiceTools(
 ): Promise<ServiceCallOutcome> {
   const enabled = deps.enabled ?? (() => isAgentToolsP1Enabled());
   const loadRegistry = deps.loadRegistry ?? (() => loadServiceTokenRegistry());
-  const toolsForToken = deps.toolsForToken ?? (() => agentToolsForScope(AGENT_SERVICE_SCOPE));
+  const toolsForToken = deps.toolsForToken ?? defaultToolsForToken;
   const now = deps.now ?? (() => Date.now());
 
   if (!enabled()) return notFound();
