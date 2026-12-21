@@ -64,6 +64,36 @@ VALUES
   (@auditId, @contractVersion, @catalogVersion, @createdAtUtc, @toolName, @status, @httpStatus,
    @errorCode, @argsHash, @durationMs, @userId, @tenantId, @branchId, @requestId)`;
 
+/**
+ * Same row plus the caller columns from migration 031. Used only once the columns exist, so a
+ * deployment that lands before the migration keeps writing rows instead of failing every insert.
+ */
+const AUDIT_INSERT_WITH_ACTOR = `
+INSERT INTO dbo.TblAgentToolAudit
+  (AuditId, ContractVersion, CatalogVersion, CreatedAtUtc, ToolName, Status, HttpStatus,
+   ErrorCode, ArgsHash, DurationMs, UserId, TenantId, BranchId, RequestId, Actor, ActorRef)
+VALUES
+  (@auditId, @contractVersion, @catalogVersion, @createdAtUtc, @toolName, @status, @httpStatus,
+   @errorCode, @argsHash, @durationMs, @userId, @tenantId, @branchId, @requestId, @actor, @actorRef)`;
+
+const ACTOR_COLUMN_PROBE = `
+SELECT 1 AS present
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = 'dbo' AND TABLE_NAME = 'TblAgentToolAudit' AND COLUMN_NAME = 'Actor'`;
+
+/**
+ * Until the caller columns exist, a service call still must not read as a staff call. The row keeps
+ * `UserId` as the identity the route ran as, and the request id carries the actor prefix so the
+ * trail says who asked. Once migration 031 is applied the prefix disappears on its own.
+ */
+function auditRequestId(entry: AgentToolAuditEntry, withActorColumns: boolean): string | null {
+  const base = clip(entry.requestId, 128);
+  const actor = entry.actor ?? 'staff';
+  if (withActorColumns || actor === 'staff') return base;
+  const marker = `instinct:${entry.actorRef ?? 'unknown'}`;
+  return clip(base ? `${marker}:${base}` : marker, 128);
+}
+
 const ESCALATION_INSERT = `
 INSERT INTO dbo.TblBotEscalation
   (EscalationId, ContractVersion, CreatedAtUtc, Reason, Tag, Requested, Refusal, Screen,
@@ -79,9 +109,31 @@ function defaultPool(): Promise<AgentToolSqlPool> {
 /** One row per tool call in `dbo.TblAgentToolAudit`. */
 export function createSqlAuditSink(deps: AgentToolSqlSinkDeps = {}): AgentToolAuditSink {
   const pool = deps.pool ?? defaultPool;
+  /** Resolved once per sink: whether migration 031's caller columns are present. */
+  let actorColumns: boolean | null = null;
+
+  const hasActorColumns = async (connection: AgentToolSqlPool): Promise<boolean> => {
+    if (actorColumns !== null) return actorColumns;
+    try {
+      const result = (await connection.request().query(ACTOR_COLUMN_PROBE)) as {
+        recordset?: Array<Record<string, unknown>>;
+      };
+      actorColumns = Array.isArray(result?.recordset) && result.recordset.length > 0;
+    } catch {
+      actorColumns = false;
+    }
+    if (!actorColumns) {
+      console.warn(
+        'agent_tool_audit_actor_columns_missing: apply migration 031-agent-tool-actor to record the caller',
+      );
+    }
+    return actorColumns;
+  };
+
   return async (entry: AgentToolAuditEntry) => {
     const connection = await pool();
-    await connection
+    const withActorColumns = await hasActorColumns(connection);
+    const request = connection
       .request()
       .input('auditId', sql.UniqueIdentifier, entry.auditId)
       .input('contractVersion', sql.Int, entry.contractVersion)
@@ -96,8 +148,16 @@ export function createSqlAuditSink(deps: AgentToolSqlSinkDeps = {}): AgentToolAu
       .input('userId', sql.Int, entry.userId)
       .input('tenantId', sql.UniqueIdentifier, entry.tenantId === null ? null : requireUuid(entry.tenantId, 'tenantId'))
       .input('branchId', sql.Int, entry.branchId)
-      .input('requestId', sql.VarChar(128), clip(entry.requestId, 128))
-      .query(AUDIT_INSERT);
+      .input('requestId', sql.VarChar(128), auditRequestId(entry, withActorColumns));
+
+    if (withActorColumns) {
+      request
+        .input('actor', sql.VarChar(16), requireText(entry.actor ?? 'staff', 16, 'actor'))
+        .input('actorRef', sql.VarChar(64), clip(entry.actorRef ?? null, 64))
+        .query(AUDIT_INSERT_WITH_ACTOR);
+      return;
+    }
+    request.query(AUDIT_INSERT);
   };
 }
 

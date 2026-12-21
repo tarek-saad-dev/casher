@@ -37,7 +37,7 @@ const TENANT = '8f14e45f-ceea-467a-9a3c-1b2f0b7e5d11';
 
 type Recorded = { statement: string; params: Record<string, unknown> };
 
-function recordingPool() {
+function recordingPool(options: { actorColumns?: boolean } = {}) {
   const queries: Recorded[] = [];
   const pool = {
     request() {
@@ -48,6 +48,10 @@ function recordingPool() {
           return request;
         },
         async query(statement: string) {
+          // The sink asks once whether migration 031's caller columns are present.
+          if (statement.includes('INFORMATION_SCHEMA.COLUMNS')) {
+            return { recordset: options.actorColumns === false ? [] : [{ present: 1 }] };
+          }
           queries.push({ statement, params: { ...params } });
           return { rowsAffected: [1] };
         },
@@ -92,6 +96,36 @@ function escalationRecord(overrides: Partial<AgentEscalation> = {}): AgentEscala
     ...overrides,
   };
 }
+
+describe('sql audit caller columns', () => {
+  it('writes the actor and token label when the columns exist', async () => {
+    const { pool, queries } = recordingPool();
+    const sink = createSqlAuditSink({ pool: async () => pool });
+    await sink(auditEntry({ actor: 'instinct', actorRef: 'Instinct Telegram' }));
+
+    expect(queries).toHaveLength(1);
+    expect(queries[0]!.statement).toContain('Actor, ActorRef');
+    expect(queries[0]!.params).toMatchObject({ actor: 'instinct', actorRef: 'Instinct Telegram', requestId: 'req-1' });
+  });
+
+  it('marks the request id as instinct while the columns are missing, so the row is not read as staff', async () => {
+    const { pool, queries } = recordingPool({ actorColumns: false });
+    const sink = createSqlAuditSink({ pool: async () => pool });
+    await sink(auditEntry({ actor: 'instinct', actorRef: 'Instinct Telegram' }));
+
+    expect(queries).toHaveLength(1);
+    expect(queries[0]!.statement).not.toContain('Actor, ActorRef');
+    expect(queries[0]!.params.requestId).toBe('instinct:Instinct Telegram:req-1');
+  });
+
+  it('leaves a staff row untouched', async () => {
+    const { pool, queries } = recordingPool({ actorColumns: false });
+    const sink = createSqlAuditSink({ pool: async () => pool });
+    await sink(auditEntry());
+
+    expect(queries[0]!.params.requestId).toBe('req-1');
+  });
+});
 
 describe('sql audit sink', () => {
   it('writes one row per tool call into TblAgentToolAudit with the contract fields', async () => {

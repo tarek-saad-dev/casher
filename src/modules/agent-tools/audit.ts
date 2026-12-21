@@ -26,6 +26,13 @@ export type AgentToolAuditStatus =
 
 export const AGENT_TOOL_AUDIT_CONTRACT_VERSION = 1;
 
+/**
+ * Who asked. A staff member asking through the in-POS assistant is `staff`; Instinct asking over the
+ * read bridge is `instinct`, and `actorRef` carries the service token's label. Defaults keep every
+ * existing call site honest without touching it.
+ */
+export type AgentToolActor = 'staff' | 'instinct';
+
 export type AgentToolAuditEntry = {
   readonly auditId: string;
   readonly contractVersion: number;
@@ -43,6 +50,10 @@ export type AgentToolAuditEntry = {
   readonly errorCode: string | null;
   readonly durationMs: number;
   readonly requestId: string | null;
+  /** Defaults to `staff` when absent, so older call sites keep their meaning. */
+  readonly actor?: AgentToolActor;
+  /** Service token label when `actor` is `instinct`; null otherwise. */
+  readonly actorRef?: string | null;
 };
 
 export type AgentToolAuditSink = (entry: AgentToolAuditEntry) => void | Promise<void>;
@@ -85,6 +96,8 @@ export function buildAuditEntry(input: {
   errorCode?: string | null;
   durationMs: number;
   requestId?: string | null;
+  actor?: AgentToolActor;
+  actorRef?: string | null;
   at?: string;
 }): AgentToolAuditEntry {
   return {
@@ -102,5 +115,7 @@ export function buildAuditEntry(input: {
     errorCode: input.errorCode ?? null,
     durationMs: Math.max(0, Math.round(input.durationMs)),
     requestId: input.requestId ?? null,
+    actor: input.actor ?? 'staff',
+    actorRef: input.actorRef ?? null,
   };
 }
