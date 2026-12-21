@@ -8,6 +8,7 @@ BEGIN
     LinkId BIGINT IDENTITY PRIMARY KEY,
     TenantId UNIQUEIDENTIFIER NOT NULL, BranchId INT NOT NULL,
     OutCashMoveId INT NOT NULL UNIQUE, InCashMoveId INT NOT NULL UNIQUE,
+    AdvanceLedgerEntryId INT NOT NULL UNIQUE REFERENCES dbo.TblEmpLedgerEntry(ID),
     CreatedByUserId INT NOT NULL,
     RequestKey UNIQUEIDENTIFIER NOT NULL,
     CommandHash CHAR(64) NOT NULL,
@@ -47,10 +48,14 @@ BEGIN
         AND expense.GrandTolal=receipt.GrandTolal AND receipt.GrandTolal>0
         AND expense.IsReversed=0 AND receipt.IsReversed=0
         AND expense.ReversalOfCashMoveId IS NULL AND receipt.ReversalOfCashMoveId IS NULL
+        AND EXISTS (SELECT 1 FROM dbo.TblEmpLedgerEntry pin WHERE pin.ID=l.AdvanceLedgerEntryId
+          AND pin.CashMoveID=expense.ID AND pin.BranchID=l.BranchId AND pin.EntryReason=N''advance''
+          AND pin.EntryDirection=N''debit'' AND pin.IsVoided=0 AND pin.Amount=expense.GrandTolal
+          AND pin.RefType=N''TblCashMove'' AND pin.RefID=expense.ID AND pin.EntryDate=CONVERT(date,expense.invDate))
         AND 1=(SELECT COUNT(*) FROM dbo.TblEmpLedgerEntry ledger
           JOIN dbo.TblEmp e ON e.EmpID=ledger.EmpID AND e.TenantId=l.TenantId
           JOIN dbo.TblExpCatEmpMap m ON m.EmpID=e.EmpID AND m.ExpINID=catOut.ExpINID AND m.IsActive=1 AND m.TxnKind=N''advance''
-          WHERE ledger.CashMoveID=expense.ID AND ledger.BranchID=l.BranchId
+          WHERE ledger.ID=l.AdvanceLedgerEntryId AND ledger.CashMoveID=expense.ID AND ledger.BranchID=l.BranchId
             AND ledger.RefID=expense.ID AND ledger.RefType=N''TblCashMove''
             AND ledger.EntryDate=CONVERT(date,expense.invDate) AND ledger.Amount=expense.GrandTolal
             AND ledger.EntryReason=N''advance'' AND ledger.EntryDirection=N''debit'' AND ledger.IsVoided=0)

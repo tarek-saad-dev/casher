@@ -75,3 +75,5 @@ and record an immutable replacement rather than modify this link.
    after recording counts/assertions only.
 
 Known guard gap: the historical best-effort edit/delete matcher can identify a linked *second* movement even if the requested expense itself is unlinked. Protect the chosen candidate before any updates or deletes; do not enable capture while either path can mutate it.
+
+The link now pins the exact active advance ledger row ID with an immutable unique FK; deletion is restricted and the classified reader rechecks that exact debit, amount, date, tenant and branch. Still block capture and classification until other ledger-update/void paths are guarded: currently a direct void can invalidate reporting proof even where the ledger FK exists.

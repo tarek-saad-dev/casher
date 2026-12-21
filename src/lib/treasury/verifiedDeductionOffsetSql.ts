@@ -11,6 +11,13 @@ export function verifiedDeductionOffsetSql(enabled: boolean) {
       JOIN dbo.TreasuryDeductionOffsetLeg paired ON paired.LinkId=link.LinkId AND paired.CashMoveId=link.OutCashMoveId AND paired.Leg=N'out'
       JOIN dbo.Location loc ON loc.TenantId=link.TenantId AND loc.LegacyBranchId=link.BranchId
       JOIN dbo.TblCashMove expense ON expense.ID=paired.CashMoveId AND expense.BranchID=link.BranchId
+      JOIN dbo.TblEmpLedgerEntry advanceDebit ON advanceDebit.ID=link.AdvanceLedgerEntryId
+        AND advanceDebit.CashMoveID=expense.ID AND advanceDebit.BranchID=link.BranchId
+        AND advanceDebit.RefType=N'TblCashMove' AND advanceDebit.RefID=expense.ID
+        AND advanceDebit.EntryReason=N'advance' AND advanceDebit.EntryDirection=N'debit'
+        AND advanceDebit.IsVoided=0 AND advanceDebit.Amount=expense.GrandTolal
+        AND advanceDebit.EntryDate=CONVERT(date,expense.invDate)
+      JOIN dbo.TblEmp owner ON owner.EmpID=advanceDebit.EmpID AND owner.TenantId=link.TenantId
       WHERE link.InCashMoveId=cm.ID AND link.BranchId=cm.BranchID AND cat.TenantId=link.TenantId
         AND cat.CatName=N'معادلة' AND cat.ExpINType=N'ايرادات'
         AND expense.invType=N'مصروفات' AND expense.inOut=N'out' AND ${liveCashMovePredicate('expense')}
