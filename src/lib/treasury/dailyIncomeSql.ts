@@ -11,13 +11,14 @@ export function dailySaleProductTypeSql(): string {
  * Report-only exception for CUT booking services audited Dec 21, 2026.
  * The public service IDs and exact tenant catalog names were matched to the
  * Gleem evidence report. Do not infer a sale kind from a name alone, or replace
- * any product evidence. Keep historic invoices before the audited month unchanged.
+ * any product evidence. Scope the cutoff to selected incoming receipt dates,
+ * not invoice dates. The canonical allocator combines receipts per invoice.
  */
 export function dailySaleProductTypeWithVerifiedCutServicesSql(): string {
   const recorded = dailySaleProductTypeSql();
   return `CASE WHEN
     UPPER(LTRIM(RTRIM(ISNULL(tenant.Code, N'')))) = N'CASHER_BOOT'
-    AND h.invDate >= CONVERT(date, '20261201', 112)
+    AND scopedReceipt.LatestReceiptDate >= CONVERT(date, '20261201', 112)
     AND LOWER(LTRIM(RTRIM(ISNULL(d.ProType, N'')))) NOT IN (N'serv', N'service', N'services', N'pro', N'product', N'products')
     AND LOWER(LTRIM(RTRIM(ISNULL(p.ProType, N'')))) NOT IN (N'pro', N'product', N'products')
     AND LOWER(LTRIM(RTRIM(ISNULL(cat.CatType, N'')))) NOT IN (N'pro', N'product', N'products')
@@ -98,12 +99,14 @@ export function dailyTreasuryIncomeSql(whereClause: string, includeInvoiceEviden
     LEFT JOIN dbo.TblPro p ON p.ProID = d.ProID AND p.TenantId = @tenantId
     LEFT JOIN dbo.TblCat cat ON cat.CatID = p.CatID AND cat.TenantId = p.TenantId
     LEFT JOIN dbo.Tenant tenant ON tenant.TenantId = p.TenantId
+    CROSS APPLY (
+      SELECT TOP (1) cm.invDate AS LatestReceiptDate
+      FROM dbo.TblCashMove cm
+      LEFT JOIN dbo.TblShiftMove sm ON cm.ShiftMoveID = sm.ID
+      WHERE ${whereClause} AND cm.inOut = N'in' AND cm.invID = h.invID AND cm.invType = h.invType
+      ORDER BY cm.invDate DESC
+    ) scopedReceipt
     WHERE h.BranchID = @branchId AND h.invType IN (N'مبيعات', N'مبيعات بالكارت')
-      AND EXISTS (
-        SELECT 1 FROM dbo.TblCashMove cm
-        LEFT JOIN dbo.TblShiftMove sm ON cm.ShiftMoveID = sm.ID
-        WHERE ${whereClause} AND cm.inOut = N'in' AND cm.invID = h.invID AND cm.invType = h.invType
-      )
     ORDER BY h.invType, h.invID, d.ID;
   `;
 }

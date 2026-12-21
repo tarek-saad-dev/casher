@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import sql from 'mssql';
 import { NextRequest } from 'next/server';
-import { dailySaleProductTypeSql, dailySaleProductTypeWithVerifiedCutServicesSql, operationalSettlementSql } from '@/lib/treasury/dailyIncomeSql';
+import { dailySaleProductTypeSql, dailySaleProductTypeWithVerifiedCutServicesSql, dailyTreasuryIncomeSql, operationalSettlementSql } from '@/lib/treasury/dailyIncomeSql';
 import { buildDailyTreasuryIncomeSources } from '@/lib/treasury/incomeBreakdown';
 import { liveCashMovePredicate, primeCashMoveReversalColumnsCache } from '@/lib/treasury/liveCashMoveSql';
 
@@ -106,18 +106,31 @@ describe.runIf(process.env.DAILY_TREASURY_INCOME_STAGING === '1')('daily treasur
         (12,N'CASHER_BOOT',1078,N'Styling',NULL,NULL,NULL,'20261130'),
         (13,N'CASHER_BOOT',3000,N'Styling',NULL,NULL,NULL,'20261221'),
         (14,N'CASHER_BOOT',1078,N'Styling',N'serv',NULL,NULL,'20261221'),
-        (15,N'CASHER_BOOT',1078,N'Styling',N'unknown',N'pro',NULL,'20261221')
-      ) fixture(id, tenantCode, productId, productName, detailType, catalogType, categoryType, invoiceDate)
+        (15,N'CASHER_BOOT',1078,N'Styling',N'unknown',N'pro',NULL,'20261221'),
+        (16,N'CASHER_BOOT',1078,N'Styling',NULL,NULL,NULL,'20261201'),
+        (17,N'CASHER_BOOT',1078,N'Styling',NULL,NULL,NULL,'20261130')
+      ) fixture(id, tenantCode, productId, productName, detailType, catalogType, categoryType, receiptDate)
       CROSS APPLY (SELECT fixture.detailType AS ProType) d
       CROSS APPLY (SELECT fixture.productId AS ProID, fixture.productName AS ProName, fixture.catalogType AS ProType) p
       CROSS APPLY (SELECT fixture.categoryType AS CatType) cat
       CROSS APPLY (SELECT fixture.tenantCode AS Code) tenant
-      CROSS APPLY (SELECT CONVERT(date, fixture.invoiceDate, 112) AS invDate) h
+      CROSS APPLY (SELECT CONVERT(date, '20261120', 112) AS invDate) h
+      CROSS APPLY (
+        SELECT TOP (1) receipts.invDate AS LatestReceiptDate
+        FROM (VALUES (h.invDate, 0), (CONVERT(date, fixture.receiptDate, 112), 1)) receipts(invDate, inSelectedScope)
+        WHERE receipts.inSelectedScope = 1
+        ORDER BY receipts.invDate DESC
+      ) scopedReceipt
       ORDER BY fixture.id;
     `);
     expect(fixtures.recordset.map(row => row.kind)).toEqual([
-      'serv','serv','serv','serv','serv',null,'product','pro','pro',null,null,null,null,'serv','unknown',
+      'serv','serv','serv','serv','serv',null,'product','pro','pro',null,null,null,null,'serv','unknown','serv',null,
     ]);
+    const scope = 'cm.BranchID = @branchId AND cm.invDate >= @dateFrom AND sm.ID = @shiftMoveId';
+    const scopedSql = dailyTreasuryIncomeSql(scope);
+    expect(scopedSql.split('SELECT TOP (1) cm.invDate AS LatestReceiptDate')[1]).toContain(
+      "WHERE " + scope + " AND cm.inOut = N'in' AND cm.invID = h.invID AND cm.invType = h.invType",
+    );
     const amounts = [180, 4470, 100, 900, 25];
     const rows = amounts.map((amount, index) => ({
       InvoiceId: index + 1, InvoiceType: 'مبيعات', Inflow: amount, CategoryId: null, CategoryName: null,
