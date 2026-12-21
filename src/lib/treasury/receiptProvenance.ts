@@ -26,6 +26,8 @@ export function buildProvenance(ids: number[], input: Array<{ id: number }>, can
         ? { kind: 'legacy-payroll-mirror' as const, referenceId: positiveInt(row.PayrollId), outgoingId: positiveInt(row.PayrollPeerId) }
         : null,
       payrollProbed,
+      settlementHeader: positiveInt(row.SettlementHeaderId) ? { kind: 'employee-settlement-header' as const,
+        referenceId: positiveInt(row.SettlementHeaderId), scope: 'origin-only' as const } : null,
       deductionCandidate: c ? { count: Number(c.candidateCount) || 0,
         reciprocalCandidateId: positiveInt(c.reciprocalCandidateId), proven: false as const } : null,
     };
