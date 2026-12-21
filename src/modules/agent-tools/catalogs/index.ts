@@ -11,6 +11,8 @@ import { AGENT_TOOL_ROUTE_LOADERS } from '../routeLoaders';
 import type { AgentToolDefinition, AgentToolRouteModule } from '../types';
 import { CASHIER_AGENT_TOOL_CATALOG } from './cashier';
 import { CASHIER_AGENT_TOOL_ROUTE_LOADERS } from './cashierLoaders';
+import { CASHIER_ADMIN_WRITE_TOOL_CATALOG } from './cashierAdminWrites';
+import { CASHIER_ADMIN_WRITE_ROUTE_LOADERS } from './cashierAdminWriteLoaders';
 import { CASHIER_REPORT_TOOL_CATALOG } from './cashierReports';
 import { CASHIER_REPORT_ROUTE_LOADERS } from './cashierReportLoaders';
 import { CASHIER_WRITE_TOOL_CATALOG } from './cashierWrites';
@@ -22,7 +24,7 @@ export type AgentToolScopeName = (typeof AGENT_TOOL_SCOPE_NAMES)[number];
 export const AGENT_TOOL_SCOPES: Readonly<Record<AgentToolScopeName, readonly AgentToolDefinition[]>> = {
   manager: AGENT_TOOL_CATALOG,
   cashier: [...CASHIER_AGENT_TOOL_CATALOG, ...CASHIER_REPORT_TOOL_CATALOG],
-  cashier_write: CASHIER_WRITE_TOOL_CATALOG,
+  cashier_write: [...CASHIER_WRITE_TOOL_CATALOG, ...CASHIER_ADMIN_WRITE_TOOL_CATALOG],
 };
 
 const SCOPE_BY_TOOL_NAME: ReadonlyMap<string, AgentToolScopeName> = new Map(
@@ -42,6 +44,7 @@ const ALL_LOADERS: Readonly<Record<string, () => Promise<AgentToolRouteModule>>>
   ...CASHIER_AGENT_TOOL_ROUTE_LOADERS,
   ...CASHIER_REPORT_ROUTE_LOADERS,
   ...CASHIER_WRITE_ROUTE_LOADERS,
+  ...CASHIER_ADMIN_WRITE_ROUTE_LOADERS,
 };
 
 /** Scope a tool belongs to, or null when the name is in no catalog. */
