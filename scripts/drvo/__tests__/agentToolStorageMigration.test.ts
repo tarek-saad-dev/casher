@@ -94,7 +94,7 @@ describe('DRVO migration 030 agent-tool-storage', () => {
     expect(maxRequested).toBeGreaterThan(0);
     // The record appends an ellipsis to a bounded string, so the column must hold one more.
     expect(sqlNoComments).toMatch(new RegExp(`Requested\\s+NVARCHAR\\(${maxRequested + 12}\\)`));
-    expect(escalationSrc).toContain("reason: 'unsupported_write'");
+    expect(escalationSrc).toContain("| 'unsupported_write'");
     expect(sqlNoComments).toContain("'unsupported_write'");
   });
 });
