@@ -18,6 +18,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
 import { getCairoCalendarDate } from '@/lib/businessDate';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 
 type EmployeeOpt = { empId: number; empName: string; job: string | null };
 type DestinationOpt = {
@@ -127,6 +128,7 @@ export function BranchTransferPage() {
   const [history, setHistory] = useState<HistoryRow[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<HistoryRow | null>(null);
 
   const filteredEmployees = useMemo(() => {
     const q = empFilter.trim();
@@ -316,12 +318,13 @@ export function BranchTransferPage() {
     }
   };
 
-  const cancelTransfer = async (row: HistoryRow) => {
+  const cancelTransfer = (row: HistoryRow) => {
     if (!row.isActive) return;
-    const ok = window.confirm(
-      `إلغاء نقل ${row.empName} بتاريخ ${row.workDate}؟`,
-    );
-    if (!ok) return;
+    setCancelTarget(row);
+  };
+
+  const performCancelTransfer = async (row: HistoryRow) => {
+    if (!row.isActive) return;
     setSaving(true);
     setError(null);
     try {
@@ -778,7 +781,7 @@ export function BranchTransferPage() {
                           size="sm"
                           className="text-red-300 hover:text-red-200"
                           disabled={saving}
-                          onClick={() => void cancelTransfer(row)}
+                          onClick={() => cancelTransfer(row)}
                         >
                           إلغاء
                         </Button>
@@ -791,6 +794,21 @@ export function BranchTransferPage() {
           </table>
         </div>
       </section>
+      <ConfirmDialog
+        open={!!cancelTarget}
+        title={
+          cancelTarget
+            ? `إلغاء نقل ${cancelTarget.empName} بتاريخ ${cancelTarget.workDate}؟`
+            : ''
+        }
+        destructive
+        onConfirm={() => {
+          const row = cancelTarget;
+          setCancelTarget(null);
+          if (row) void performCancelTransfer(row);
+        }}
+        onCancel={() => setCancelTarget(null)}
+      />
     </div>
   );
 }

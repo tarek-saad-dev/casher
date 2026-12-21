@@ -139,7 +139,7 @@ export default function HostedBookingFlow({ data }: { data: HostedBookingPageDat
   const totalMinutes = chosen.reduce((sum, s) => sum + s.durationMinutes, 0);
   const detailsValid = name.trim().length >= 2 && /^[0-9+\s-]{8,20}$/.test(phone.trim());
 
-  async function confirm() {
+  async function confirmBooking() {
     if (!slot) return;
     setLoading(true);
     setError(null);
@@ -359,7 +359,7 @@ export default function HostedBookingFlow({ data }: { data: HostedBookingPageDat
               <button
                 type="button"
                 disabled={loading}
-                onClick={() => void confirm()}
+                onClick={() => void confirmBooking()}
                 className="flex-1 rounded-lg py-3 font-semibold"
                 style={button(!loading)}
               >

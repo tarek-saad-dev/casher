@@ -156,7 +156,7 @@ export default function ShiftControlPage() {
                 <p className="text-sm text-muted-foreground">
                   {shift.ShiftName || `وردية #${shift.ShiftID}`} — {shift.UserName || user?.UserName}
                   <span className="mr-2">من {shift.StartTime?.trim()}</span>
-                  <span className="mr-2 text-xs opacity-60">ID: {shift.ID}</span>
+                  <span className="sr-only">رقم الوردية {shift.ID}</span>
                 </p>
               )}
             </div>
@@ -246,9 +246,9 @@ export default function ShiftControlPage() {
           </div>
 
           {summary.paymentBreakdown.length > 0 && (
-            <div>
-              <h4 className="text-sm font-semibold mb-2">تفصيل طرق الدفع</h4>
-              <div className="space-y-1">
+            <details>
+              <summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold">تفصيل طرق الدفع</summary>
+              <div className="space-y-1 pt-1">
                 {summary.paymentBreakdown.map((p, i) => (
                   <div key={i} className="flex justify-between text-sm bg-muted/30 rounded px-3 py-1.5">
                     <span>{p.method}</span>
@@ -256,7 +256,7 @@ export default function ShiftControlPage() {
                   </div>
                 ))}
               </div>
-            </div>
+            </details>
           )}
 
           <div className="flex gap-2 pt-2">
@@ -276,10 +276,9 @@ export default function ShiftControlPage() {
           <div className="flex justify-center py-8"><Loader2 className="w-6 h-6 animate-spin text-muted-foreground" /></div>
         ) : (
           <div className="overflow-x-auto rounded-lg border border-border">
-            <table className="w-full min-w-[36rem] text-sm">
+            <table className="w-full min-w-[32rem] text-sm">
               <thead>
                 <tr className="bg-muted/50 text-muted-foreground">
-                  <th className="p-3 text-right">ID</th>
                   <th className="p-3 text-right">التاريخ</th>
                   <th className="p-3 text-right">المستخدم</th>
                   <th className="p-3 text-right">الوردية</th>
@@ -292,8 +291,7 @@ export default function ShiftControlPage() {
               </thead>
               <tbody>
                 {history.map((s) => (
-                  <tr key={s.ID} className="border-t border-border hover:bg-surface-muted/20">
-                    <td className="p-3 font-mono text-xs">{s.ID}</td>
+                  <tr key={s.ID} title={`رقم الوردية ${s.ID}`} className="border-t border-border hover:bg-surface-muted/20">
                     <td className="p-3 text-xs">{new Date(s.NewDay).toLocaleDateString('ar-EG', { month: 'short', day: 'numeric' })}</td>
                     <td className="p-3">{s.UserName}</td>
                     <td className="p-3">{s.ShiftName}</td>

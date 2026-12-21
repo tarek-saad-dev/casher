@@ -98,7 +98,8 @@ function NavModeToggle({ mode, onChange }: { mode: NavMode; onChange: (mode: Nav
             onClick={() => onChange(opt.id)}
             aria-pressed={active}
             className={cn(
-              'h-6 rounded px-2 text-[0.6875rem] font-semibold transition-colors',
+              'h-6 rounded px-2 text-[0.6875rem] font-semibold transition-colors max-lg:min-h-10 max-lg:px-3',
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 active:bg-muted',
               active ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground',
             )}
           >
@@ -137,6 +138,22 @@ function storeList(key: string, value: string[]) {
 }
 
 const DRAWER_TRANSITION_MS = 250;
+
+interface DrawerDragState {
+  id: number;
+  startX: number;
+  startY: number;
+  lastTowardClose: number;
+  lastT: number;
+  /** px/ms toward close, EMA-smoothed; negative = flicking back open. */
+  velocity: number;
+  lock: 'undecided' | 'horizontal' | 'vertical';
+  rtl: boolean;
+  width: number;
+  reducedMotion: boolean;
+  offset: number;
+  maxOffset: number;
+}
 
 function prefersReducedMotion() {
   return typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -220,6 +237,7 @@ export default function MainNav({ suppressMobileChrome = false }: MainNavProps) 
   }
   const openerRef = useRef<HTMLButtonElement>(null);
   const drawerRef = useRef<HTMLDivElement>(null);
+  const backdropRef = useRef<HTMLDivElement>(null);
   const drawerScrollRef = useRef<HTMLDivElement>(null);
   const wasOpenRef = useRef(false);
 
@@ -345,29 +363,169 @@ export default function MainNav({ suppressMobileChrome = false }: MainNavProps) 
     return null;
   };
 
-  // Swipe toward the anchored edge closes the drawer (threshold on
-  // touchend, so vertical list scrolling is never hijacked).
-  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
-  const onDrawerTouchStart = (e: ReactTouchEvent) => {
-    const t = e.touches[0];
-    touchStartRef.current = t ? { x: t.clientX, y: t.clientY } : null;
-  };
-  const onDrawerTouchEnd = (e: ReactTouchEvent) => {
-    const start = touchStartRef.current;
-    touchStartRef.current = null;
-    const t = e.changedTouches[0];
-    if (!start || !t) return;
-    const dx = t.clientX - start.x;
-    const dy = t.clientY - start.y;
-    // Drawer anchors at inline-start: right in RTL (close = swipe right),
-    // left in LTR (close = swipe left).
-    const rtl = document.documentElement.dir
+  // ── Follow-finger drawer drag ──────────────────────────────────────────────
+  // Dragging toward the anchored edge tracks the finger 1:1 (panel transform
+  // + backdrop opacity interpolated), then snaps open/closed by distance or
+  // flick velocity. Styles are mutated directly on the DOM nodes — no React
+  // re-render per touchmove, so the drawer scroll container, its scrollTop
+  // and expanded state are never disturbed (phase-1 scroll preservation).
+  // Direction lock: the gesture is undecided for the first 10px; a
+  // vertical-dominant move hands the gesture to list scrolling and cancels
+  // the drag, a horizontal-dominant move toward the anchored edge locks it.
+  // `touch-pan-y` on the panel lets the browser own vertical scrolling while
+  // horizontal moves keep streaming to JS (no preventDefault needed).
+  // prefers-reduced-motion: no follow-finger, threshold-close on release
+  // only, and the snap has no transition (motion-safe classes).
+  const drawerDragRef = useRef<DrawerDragState | null>(null);
+  const suppressClickRef = useRef(false);
+  const snapCleanupTimerRef = useRef<number | null>(null);
+
+  const isRtl = () =>
+    document.documentElement.dir
       ? document.documentElement.dir === 'rtl'
       : drawerRef.current
         ? getComputedStyle(drawerRef.current).direction === 'rtl'
         : true;
-    const towardClose = rtl ? dx : -dx;
-    if (towardClose > 72 && Math.abs(dx) > Math.abs(dy) * 1.5) closeMobileMenu();
+
+  const applyDragStyles = (drag: DrawerDragState) => {
+    const panel = drawerRef.current;
+    const backdrop = backdropRef.current;
+    if (!panel) return;
+    const sign = drag.rtl ? 1 : -1;
+    panel.style.transition = 'none';
+    panel.style.transform = `translate3d(${sign * drag.offset}px, 0, 0)`;
+    if (backdrop) {
+      backdrop.style.transition = 'none';
+      backdrop.style.opacity = String(Math.max(0, 1 - drag.offset / drag.width));
+    }
+  };
+
+  const clearDragStyles = () => {
+    const panel = drawerRef.current;
+    const backdrop = backdropRef.current;
+    if (panel) {
+      panel.style.transition = '';
+      panel.style.transform = '';
+    }
+    if (backdrop) {
+      backdrop.style.transition = '';
+      backdrop.style.opacity = '';
+    }
+  };
+
+  /** Snap duration proportional to the remaining travel (120–250ms). */
+  const armSnapDuration = (remainingPx: number, width: number) => {
+    if (prefersReducedMotion()) return;
+    const ms = Math.round(Math.min(DRAWER_TRANSITION_MS, Math.max(120, (remainingPx / width) * DRAWER_TRANSITION_MS)));
+    if (drawerRef.current) drawerRef.current.style.transitionDuration = `${ms}ms`;
+    if (backdropRef.current) backdropRef.current.style.transitionDuration = `${ms}ms`;
+    if (snapCleanupTimerRef.current) window.clearTimeout(snapCleanupTimerRef.current);
+    snapCleanupTimerRef.current = window.setTimeout(() => {
+      if (drawerRef.current) drawerRef.current.style.transitionDuration = '';
+      if (backdropRef.current) backdropRef.current.style.transitionDuration = '';
+      snapCleanupTimerRef.current = null;
+    }, ms + 60);
+  };
+
+  const onDrawerTouchStart = (e: ReactTouchEvent) => {
+    if (e.touches.length !== 1) {
+      // Second finger: abandon any drag in progress, snap back.
+      if (drawerDragRef.current?.lock === 'horizontal') {
+        armSnapDuration(drawerDragRef.current.offset, drawerDragRef.current.width);
+        clearDragStyles();
+      }
+      drawerDragRef.current = null;
+      return;
+    }
+    const t = e.touches[0];
+    if (snapCleanupTimerRef.current) {
+      window.clearTimeout(snapCleanupTimerRef.current);
+      snapCleanupTimerRef.current = null;
+      if (drawerRef.current) drawerRef.current.style.transitionDuration = '';
+      if (backdropRef.current) backdropRef.current.style.transitionDuration = '';
+    }
+    drawerDragRef.current = {
+      id: t.identifier,
+      startX: t.clientX,
+      startY: t.clientY,
+      lastTowardClose: 0,
+      lastT: performance.now(),
+      velocity: 0,
+      lock: 'undecided',
+      rtl: isRtl(),
+      width: drawerRef.current?.getBoundingClientRect().width || 320,
+      reducedMotion: prefersReducedMotion(),
+      offset: 0,
+      maxOffset: 0,
+    };
+  };
+
+  const updateDrag = (drag: DrawerDragState, clientX: number, clientY: number): boolean => {
+    const dx = clientX - drag.startX;
+    const dy = clientY - drag.startY;
+    // Drawer anchors at inline-start: right in RTL (close = swipe right),
+    // left in LTR (close = swipe left).
+    const towardClose = drag.rtl ? dx : -dx;
+    if (drag.lock === 'undecided') {
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return false;
+      // Vertical-dominant (or horizontal away from the edge) = list scroll.
+      drag.lock = towardClose > 0 && Math.abs(dx) > Math.abs(dy) * 1.2 ? 'horizontal' : 'vertical';
+      if (drag.lock === 'vertical') return false;
+    }
+    if (drag.lock !== 'horizontal') return false;
+    const now = performance.now();
+    const dt = now - drag.lastT;
+    if (dt > 0) {
+      const instant = (towardClose - drag.lastTowardClose) / dt;
+      drag.velocity = drag.velocity * 0.7 + instant * 0.3;
+    }
+    drag.lastTowardClose = towardClose;
+    drag.lastT = now;
+    drag.offset = Math.min(drag.width, Math.max(0, towardClose));
+    drag.maxOffset = Math.max(drag.maxOffset, drag.offset);
+    if (!drag.reducedMotion) applyDragStyles(drag);
+    return true;
+  };
+
+  const onDrawerTouchMove = (e: ReactTouchEvent) => {
+    const drag = drawerDragRef.current;
+    if (!drag) return;
+    const t = Array.from(e.touches).find(touch => touch.identifier === drag.id);
+    if (t) updateDrag(drag, t.clientX, t.clientY);
+  };
+
+  const endDrawerDrag = (e: ReactTouchEvent, cancelled: boolean) => {
+    const drag = drawerDragRef.current;
+    drawerDragRef.current = null;
+    if (!drag) return;
+    const t = Array.from(e.changedTouches).find(touch => touch.identifier === drag.id);
+    // Held still before release = no flick, however fast the drag began.
+    const heldStill = performance.now() - drag.lastT > 80;
+    if (!cancelled && t) updateDrag(drag, t.clientX, t.clientY);
+    if (heldStill) drag.velocity = 0;
+    if (drag.lock !== 'horizontal') return;
+    // A real drag must not turn into a tap on the link/button under the
+    // finger (or a backdrop click) when the touch is released.
+    if (drag.maxOffset > 10) {
+      suppressClickRef.current = true;
+      window.setTimeout(() => { suppressClickRef.current = false; }, 400);
+    }
+    const flickClose = drag.velocity >= 0.45 && drag.offset > 24;
+    const flickOpen = drag.velocity <= -0.45;
+    const shouldClose = !cancelled && (flickClose || (!flickOpen && drag.offset > drag.width * 0.35));
+    armSnapDuration(shouldClose ? drag.width - drag.offset : drag.offset, drag.width);
+    // Clearing the inline styles in the same frame as the close state
+    // change lets the class transition animate from the dragged position
+    // to fully closed (or back to open) instead of jumping.
+    clearDragStyles();
+    if (shouldClose) closeMobileMenu();
+  };
+
+  const onDrawerClickCapture = (e: ReactMouseEvent) => {
+    if (!suppressClickRef.current) return;
+    suppressClickRef.current = false;
+    e.preventDefault();
+    e.stopPropagation();
   };
 
   // ── Shared item link ───────────────────────────────────────────────────────
@@ -430,6 +588,7 @@ export default function MainNav({ suppressMobileChrome = false }: MainNavProps) 
           aria-controls={panelId}
           className={cn(
             'flex min-h-11 w-full items-center gap-2 rounded-md px-2.5 text-xs font-semibold transition-colors',
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 active:bg-sidebar-hover',
             hasActive ? 'text-brand' : 'text-muted-foreground hover:bg-sidebar-hover hover:text-foreground',
           )}
         >
@@ -456,7 +615,7 @@ export default function MainNav({ suppressMobileChrome = false }: MainNavProps) 
           type="button"
           onClick={() => toggleMobileCategory(category.title)}
           aria-expanded={isExpanded}
-          className="flex w-full items-center gap-3 px-3 py-3 text-start"
+          className="flex min-h-11 w-full items-center gap-3 rounded-t-xl px-3 py-3 text-start transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/40 active:bg-muted"
         >
           <div className="min-w-0 flex-1">
             <p className={cn('text-sm font-bold', hasActiveSection ? 'text-brand' : 'text-foreground')}>{category.title}</p>
@@ -508,7 +667,8 @@ export default function MainNav({ suppressMobileChrome = false }: MainNavProps) 
           aria-label={mobileMenuOpen ? 'إغلاق القائمة' : 'فتح القائمة'}
           aria-expanded={mobileMenuOpen}
           className={cn(
-            'flex shrink-0 items-center justify-center rounded-lg border border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground',
+            'flex shrink-0 items-center justify-center rounded-lg border border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground active:bg-muted',
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40',
             'size-11',
           )}
         >
@@ -523,7 +683,9 @@ export default function MainNav({ suppressMobileChrome = false }: MainNavProps) 
             'fixed inset-0 z-50 bg-foreground/30 motion-safe:transition-opacity motion-safe:duration-250 lg:hidden',
             drawerShown ? 'opacity-100' : 'pointer-events-none opacity-0',
           )}
+          ref={backdropRef}
           onClick={() => closeMobileMenu()}
+          onClickCapture={onDrawerClickCapture}
           role="dialog"
           aria-modal="true"
           aria-hidden={!drawerShown}
@@ -534,9 +696,11 @@ export default function MainNav({ suppressMobileChrome = false }: MainNavProps) 
             tabIndex={-1}
             inert={!drawerShown}
             onTouchStart={onDrawerTouchStart}
-            onTouchEnd={onDrawerTouchEnd}
+            onTouchMove={onDrawerTouchMove}
+            onTouchEnd={e => endDrawerDrag(e, false)}
+            onTouchCancel={e => endDrawerDrag(e, true)}
             className={cn(
-              'app-safe-drawer absolute inset-y-0 start-0 flex w-[min(92vw,360px)] flex-col border-e border-border bg-background shadow-lg outline-none',
+              'app-safe-drawer absolute inset-y-0 start-0 flex w-[min(92vw,360px)] touch-pan-y flex-col border-e border-border bg-background shadow-lg outline-none will-change-transform',
               'motion-safe:transition-transform motion-safe:duration-250 motion-safe:ease-out',
               // Anchored at inline-start: hidden state slides toward that
               // edge (right in RTL, left in LTR).
@@ -566,7 +730,7 @@ export default function MainNav({ suppressMobileChrome = false }: MainNavProps) 
                 type="button"
                 onClick={() => closeMobileMenu()}
                 aria-label="إغلاق القائمة"
-                className="flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted"
+                className="flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted active:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
               >
                 <X className="size-5" aria-hidden />
               </button>

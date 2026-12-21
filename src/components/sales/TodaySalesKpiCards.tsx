@@ -62,10 +62,10 @@ export default function TodaySalesKpiCards({ kpi, loading }: TodaySalesKpiCardsP
         icon={<Users />}
         variant="primary"
       />
-      <KpiCard title="أفضل وردية" value={kpi.topShift || '—'} icon={<Clock />} />
-      <KpiCard title="أكثر طريقة دفع" value={kpi.topPaymentMethod || '—'} icon={<CreditCard />} />
-      <KpiCard title="أفضل حلاق" value={kpi.topBarber || '—'} icon={<User />} />
-      <KpiCard title="أكثر خدمة مبيعاً" value={kpi.topService || '—'} icon={<Package />} />
+      <KpiCard title="أفضل وردية" value={kpi.topShift || '—'} icon={<Clock className="hidden md:block" />} />
+      <KpiCard title="أكثر طريقة دفع" value={kpi.topPaymentMethod || '—'} icon={<CreditCard className="hidden md:block" />} />
+      <KpiCard title="أفضل حلاق" value={kpi.topBarber || '—'} icon={<User className="hidden md:block" />} />
+      <KpiCard title="أكثر خدمة مبيعاً" value={kpi.topService || '—'} icon={<Package className="hidden md:block" />} />
     </div>
   );
 }

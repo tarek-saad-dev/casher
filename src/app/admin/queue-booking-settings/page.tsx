@@ -367,10 +367,6 @@ export default function QueueBookingSettingsPage() {
                 {previewCode}
               </p>
             </div>
-            <div className="text-right">
-              <p className="text-xs text-muted-foreground">البادئة: <span className="text-foreground font-bold">{settings.QueuePrefix}</span></p>
-              <p className="text-xs text-muted-foreground mt-1">يبدأ من: <span className="text-foreground font-bold">{settings.QueueStartNumber}</span></p>
-            </div>
           </div>
 
           {/* Active branch identity, hours and public launch path */}
@@ -384,7 +380,11 @@ export default function QueueBookingSettingsPage() {
                   {bookingBranch.defaultCloseTime?.slice(0, 5) || 'غير محدد'}
                 </p>
               </div>
-              <div className="flex flex-wrap gap-2 text-xs">
+              <details>
+                <summary className="min-h-11 cursor-pointer py-2 text-xs font-semibold text-muted-foreground">
+                  روابط إعداد الفرع والحجز العام
+                </summary>
+              <div className="flex flex-wrap gap-2 pt-1 text-xs">
                 <Link
                   href={`/admin/branches/${bookingBranch.branchId}`}
                   className="rounded-lg border border-border px-3 py-2 text-foreground hover:border-warning/30"
@@ -404,6 +404,7 @@ export default function QueueBookingSettingsPage() {
                   إدارة الموظفين
                 </Link>
               </div>
+              </details>
               {bookingSettings.bookingEnabled &&
                 bookingBranch.publicBookingEnabled &&
                 bookingBranch.lifecycleStatus === 'PUBLIC_LIVE' ? (
@@ -697,7 +698,12 @@ export default function QueueBookingSettingsPage() {
             </div>
           </Section>
 
-          {/* Voice test */}
+          {/* Rare/dev tools behind one disclosure */}
+          <details className="rounded-2xl border border-border bg-card p-4">
+            <summary className="min-h-11 cursor-pointer py-2 text-sm font-bold">
+              أدوات متقدمة (اختبار النداء الصوتي وجداول قاعدة البيانات)
+            </summary>
+            <div className="space-y-5 pt-3">
           <Section title="اختبار النداء الصوتي" icon={<Volume2 size={14} />}>
             <p className="text-xs text-muted-foreground leading-relaxed">
               يُشغَّل النداء باستخدام Azure Speech (ar-EG-SalmaNeural) عبر الخادم.
@@ -756,6 +762,9 @@ export default function QueueBookingSettingsPage() {
               )}
             </div>
           </Section>
+
+            </div>
+          </details>
 
           {/* Info box */}
           <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border)', background: 'var(--card)' }}>

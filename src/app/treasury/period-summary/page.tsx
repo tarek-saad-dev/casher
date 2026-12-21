@@ -80,11 +80,12 @@ interface KpiCardProps {
   borderClass: string;
   isCount?: boolean;
   onClick?: () => void;
+  className?: string;
 }
 
-function KpiCard({ label, value, icon, colorClass, bgClass, borderClass, isCount, onClick }: KpiCardProps) {
+function KpiCard({ label, value, icon, colorClass, bgClass, borderClass, isCount, onClick, className = '' }: KpiCardProps) {
   return (
-    <div className={`relative rounded-xl border p-4 ${bgClass} ${borderClass} ${onClick ? 'hover:border-success/60 focus-within:ring-2 focus-within:ring-success/50' : ''}`}>
+    <div className={`relative rounded-xl border p-4 ${className} ${bgClass} ${borderClass} ${onClick ? 'hover:border-success/60 focus-within:ring-2 focus-within:ring-success/50' : ''}`}>
       <div className="flex items-center gap-2 mb-2">
         <div className={`p-1.5 rounded-lg ${bgClass}`}>{icon}</div>
         <p className="text-xs text-muted-foreground">{label}</p>
@@ -344,14 +345,7 @@ export default function TreasuryPeriodSummaryPage() {
         {/* ── Header ──────────────────────────────────────────────────────── */}
         <PageHeader title="ملخص الخزنة الدوري" description="جدول تجميعي لحركات الخزنة يومياً خلال الفترة المحددة" icon={<CalendarDays />} eyebrow="الإدارة المالية">
           <div className="flex items-center gap-2">
-            <button
-              onClick={handleRefresh}
-              disabled={loading}
-              className="flex items-center gap-2 px-3 py-2 bg-muted text-foreground border border-border rounded-xl text-sm hover:bg-muted transition-colors disabled:opacity-50"
-            >
-              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-              تحديث
-            </button>
+            {/* Refresh lives once, as عرض in the filter bar below (same handler). */}
             <button
               onClick={exportCSV}
               disabled={!data || loading}
@@ -468,6 +462,7 @@ export default function TreasuryPeriodSummaryPage() {
                   colorClass="text-warning"
                   bgClass="bg-warning-soft"
                   borderClass="border-warning/15"
+                  className="hidden sm:block"
                 />
               ))}
               <KpiCard
@@ -477,6 +472,7 @@ export default function TreasuryPeriodSummaryPage() {
                 colorClass="text-foreground"
                 bgClass="bg-muted"
                 borderClass="border-border"
+                className="hidden sm:block"
                 isCount
               />
             </div>

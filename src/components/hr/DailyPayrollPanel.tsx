@@ -39,6 +39,7 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription,
 } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { usePermissions } from '@/components/providers/PermissionsProvider';
 import { useSession } from '@/hooks/useSession';
 import type {
@@ -326,6 +327,11 @@ export default function DailyPayrollPanel() {
   const [closingDay, setClosingDay] = useState(false);
   const [reopeningDay, setReopeningDay] = useState(false);
   const [nightlyClosing, setNightlyClosing] = useState(false);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    description?: string;
+    action: () => void;
+  } | null>(null);
   const [bulkRangeClosing, setBulkRangeClosing] = useState(false);
   const [bulkRangeFrom, setBulkRangeFrom] = useState(() => getBusinessDateStr());
   const [bulkRangeTo, setBulkRangeTo] = useState(() => getBusinessDateStr());
@@ -804,18 +810,21 @@ export default function DailyPayrollPanel() {
   };
 
   /** Same pipeline as the 02:40 Cairo cron — without WhatsApp. */
-  const handleAutoNightlyClose = async () => {
+  const handleAutoNightlyClose = () => {
     if (nightlyClosing) return;
     const workDate = date;
-    if (
-      !window.confirm(
-        `قفل اليوم التلقائي\nيوم العمل: ${workDate}\n\n` +
-          'نفس سكربت الساعة 2:40: يكمل الحضور (Default) → يوميات → تارجت لكل الفروع النشطة.\n' +
-          'بدون إرسال واتساب للموظفين أو المدير.',
-      )
-    ) {
-      return;
-    }
+    setPendingConfirm({
+      title: 'قفل اليوم التلقائي',
+      description:
+        `يوم العمل: ${workDate}. ` +
+        'نفس سكربت الساعة 2:40: يكمل الحضور (Default) → يوميات → تارجت لكل الفروع النشطة. ' +
+        'بدون إرسال واتساب للموظفين أو المدير.',
+      action: () => void performAutoNightlyClose(workDate),
+    });
+  };
+
+  const performAutoNightlyClose = async (workDate: string) => {
+    if (nightlyClosing) return;
     setNightlyClosing(true);
     setError('');
     try {
@@ -1557,7 +1566,7 @@ export default function DailyPayrollPanel() {
   };
 
   /** Bulk: close every branch that is readyToClose on this date. */
-  const handleBulkCloseReadyBranches = async () => {
+  const handleBulkCloseReadyBranches = () => {
     if (bulkRunning) return;
     const targets = dateBranchCards.filter(
       (b) => b.readyToClose && b.persistedState !== 'CLOSED',
@@ -1566,13 +1575,16 @@ export default function DailyPayrollPanel() {
       flash('لا يوجد فرع جاهز للإقفال في هذا اليوم');
       return;
     }
-    if (
-      !window.confirm(
-        `إقفال ${targets.length} فرع جاهز ليوم ${formatWorkDateAr(workspaceDate)}؟`,
-      )
-    ) {
-      return;
-    }
+    setPendingConfirm({
+      title: `إقفال ${targets.length} فرع جاهز ليوم ${formatWorkDateAr(workspaceDate)}؟`,
+      action: () => void performBulkCloseReadyBranches(targets),
+    });
+  };
+
+  const performBulkCloseReadyBranches = async (
+    targets: typeof dateBranchCards,
+  ) => {
+    if (bulkRunning) return;
     setBulkRunning(true);
     setError('');
     const notes: string[] = [];
@@ -1777,7 +1789,7 @@ export default function DailyPayrollPanel() {
           </Button>
           <Button
             type="button"
-            onClick={() => void handleBulkCloseReadyBranches()}
+            onClick={handleBulkCloseReadyBranches}
             disabled={busy || bulkRunning || dateHubSummary.readyCount === 0}
             className="bg-success hover:bg-success/85 text-success-foreground gap-2 min-h-11 md:min-h-0 md:h-10"
           >
@@ -2052,7 +2064,7 @@ export default function DailyPayrollPanel() {
           {canReopenPayrollDay && (
             <Button
               type="button"
-              onClick={() => void handleAutoNightlyClose()}
+              onClick={handleAutoNightlyClose}
               disabled={busy || nightlyClosing || bulkRangeClosing}
               className="bg-brand hover:bg-brand/85 text-brand-foreground gap-2 min-h-11 md:min-h-0 md:h-10"
               title="مثل سكربت الساعة 2:40 — حضور Default + يوميات + تارجت لكل الفروع، بدون واتساب"
@@ -3434,6 +3446,17 @@ export default function DailyPayrollPanel() {
         />
       )}
 
+      <ConfirmDialog
+        open={!!pendingConfirm}
+        title={pendingConfirm?.title ?? ''}
+        description={pendingConfirm?.description}
+        onConfirm={() => {
+          const action = pendingConfirm?.action;
+          setPendingConfirm(null);
+          action?.();
+        }}
+        onCancel={() => setPendingConfirm(null)}
+      />
     </div>
   );
 }

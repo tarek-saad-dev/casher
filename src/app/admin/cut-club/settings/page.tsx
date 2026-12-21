@@ -353,13 +353,14 @@ export default function SettingsPage() {
           </div>
         </PremiumCard>
 
-        <PremiumCard className="border-red-500/20">
-          <div className="flex items-center gap-3 mb-6">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-red-500/10 border border-red-500/30">
+        <details className="rounded-2xl border border-red-500/20 p-4 sm:p-6">
+          <summary className="flex min-h-11 cursor-pointer items-center gap-3 py-1">
+            <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-red-500/10 border border-red-500/30">
               <AlertTriangle className="h-5 w-5 text-red-500" />
-            </div>
-            <h2 className="text-lg font-bold text-red-400">منطقة الخطر</h2>
-          </div>
+            </span>
+            <span className="text-lg font-bold text-red-400">منطقة الخطر (إجراءات نادرة وخطيرة)</span>
+          </summary>
+          <div className="pt-4">
 
           <div className="space-y-3">
             <div className="flex items-center justify-between p-4 rounded-lg bg-red-500/5 border border-red-500/20">
@@ -426,7 +427,8 @@ export default function SettingsPage() {
               </Button>
             </div>
           </div>
-        </PremiumCard>
+          </div>
+        </details>
 
         <div className="flex justify-end gap-3">
           <Button

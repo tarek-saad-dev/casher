@@ -38,7 +38,7 @@ function ActiveSessionBar() {
     closeMyShift,
     refresh,
   } = useSession();
-  const { showToast } = useOperationalToast();
+  const { showToast, showErrorToast } = useOperationalToast();
   const [mounted, setMounted] = useState(false);
   const [now, setNow] = useState(() => new Date());
   const [showLogoutModal, setShowLogoutModal] = useState(false);
@@ -101,7 +101,7 @@ function ActiveSessionBar() {
       try {
         await closeMyShift(shift.ID);
       } catch (err) {
-        showToast(mapOperationalError(err, 'فشل إغلاق الوردية — لم يتم تسجيل الخروج'));
+        showErrorToast(mapOperationalError(err, 'فشل إغلاق الوردية — لم يتم تسجيل الخروج'));
         return;
       }
     }
@@ -128,7 +128,7 @@ function ActiveSessionBar() {
 
       if (!closeRes.ok) {
         const data = await closeRes.json().catch(() => ({}));
-        showToast(mapOperationalError(
+        showErrorToast(mapOperationalError(
           new Error(data.error || 'فشل إغلاق الوردية'),
           'فشل إغلاق الوردية — لم يتم تسجيل الخروج',
         ));
@@ -168,7 +168,7 @@ function ActiveSessionBar() {
       setCloseShiftOpen(false);
       showToast(`تم إنهاء وردية ${opLabel}`);
     } catch (err) {
-      showToast(mapOperationalError(err, 'فشل إنهاء الوردية'));
+      showErrorToast(mapOperationalError(err, 'فشل إنهاء الوردية'));
     } finally {
       setBusyClose(false);
     }

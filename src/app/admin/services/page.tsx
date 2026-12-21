@@ -13,7 +13,9 @@ import {
   isRetailProductClassification,
 } from '@/lib/booking/publicBookingServicePolicy';
 import PageHeader from '@/components/shared/PageHeader';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import KpiCard from '@/components/shared/KpiCard';
+import { AdminTableSkeleton } from '@/components/shared/AdminPageSkeleton';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -202,6 +204,16 @@ export default function ServicesManagementPage() {
   const [restoreTarget, setRestoreTarget] = useState<Service | null>(null);
   const [restoreConfirmOpen, setRestoreConfirmOpen] = useState(false);
   const [restoreSaving, setRestoreSaving] = useState(false);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    description?: string;
+    confirmLabel?: string;
+    destructive?: boolean;
+    reasonLabel?: string;
+    onCancel?: () => void;
+    run: (reason: string) => void | Promise<void>;
+  } | null>(null);
+  const [confirmingAction, setConfirmingAction] = useState(false);
   const [toasts, setToasts] = useState<{ id: number; type: 'success' | 'error'; message: string }[]>([]);
   const toastIdRef = useRef(0);
 
@@ -515,9 +527,12 @@ export default function ServicesManagementPage() {
     }
   };
 
-  const deleteService = async (serviceId: number) => {
-    if (!confirm('هل أنت متأكد من حذف هذه الخدمة؟')) return;
-
+  const deleteService = (serviceId: number) => {
+    setPendingConfirm({
+      title: 'هل أنت متأكد من حذف هذه الخدمة؟',
+      confirmLabel: 'حذف',
+      destructive: true,
+      run: async () => {
     try {
       const response = await fetch(`/api/services/${serviceId}`, {
         method: 'DELETE',
@@ -535,6 +550,8 @@ export default function ServicesManagementPage() {
       setError(e.message);
       addToast('error', e.message || 'فشل حذف الخدمة');
     }
+      },
+    });
   };
 
   const openRestoreConfirm = (service: Service) => {
@@ -624,9 +641,13 @@ export default function ServicesManagementPage() {
     }
   };
 
-  const deleteCategory = async (categoryId: number) => {
-    if (!confirm('هل أنت متأكد من حذف هذه الفئة؟ التصنيف لازم يكون فاضي، ومش هيتم تعديل أو حذف أي خدمة أو موظف مربوط بيه.')) return;
-
+  const deleteCategory = (categoryId: number) => {
+    setPendingConfirm({
+      title: 'هل أنت متأكد من حذف هذه الفئة؟',
+      description: 'التصنيف لازم يكون فاضي، ومش هيتم تعديل أو حذف أي خدمة أو موظف مربوط بيه.',
+      confirmLabel: 'حذف',
+      destructive: true,
+      run: async () => {
     try {
       const response = await fetch(`/api/services/categories/${categoryId}`, {
         method: 'DELETE',
@@ -642,6 +663,8 @@ export default function ServicesManagementPage() {
     } catch (e: any) {
       setError(e.message);
     }
+      },
+    });
   };
 
   /** Persist full category display order (first id = shown first). */
@@ -731,6 +754,28 @@ export default function ServicesManagementPage() {
 
   return (
     <div className="min-w-0 p-3 sm:p-6 max-w-7xl mx-auto space-y-6" dir="rtl">
+      <ConfirmDialog
+        open={!!pendingConfirm}
+        title={pendingConfirm?.title ?? ''}
+        description={pendingConfirm?.description}
+        confirmLabel={pendingConfirm?.confirmLabel}
+        destructive={pendingConfirm?.destructive}
+        reasonLabel={pendingConfirm?.reasonLabel}
+        confirming={confirmingAction}
+        onCancel={() => { pendingConfirm?.onCancel?.(); setPendingConfirm(null); }}
+        onConfirm={(reason) => {
+          if (!pendingConfirm || confirmingAction) return;
+          const action = pendingConfirm;
+          setConfirmingAction(true);
+          void (async () => {
+            try { await action.run(reason); }
+            finally {
+              setConfirmingAction(false);
+              setPendingConfirm((cur) => (cur === action ? null : cur));
+            }
+          })();
+        }}
+      />
       {/* Barber Duration Modal */}
       <Dialog open={barberDurModal} onOpenChange={setBarberDurModal}>
         <DialogContent className="bg-card border-border text-foreground sm:max-w-2xl">
@@ -967,11 +1012,8 @@ export default function ServicesManagementPage() {
           <h3 className="text-sm font-semibold text-foreground">قائمة الخدمات</h3>
         </div>
 
-        {loading ? (
-          <div className="p-12 text-center text-muted-foreground">
-            <Loader2 className="w-8 h-8 mx-auto mb-3 animate-spin" />
-            <p className="text-sm">جاري التحميل...</p>
-          </div>
+        {loading && services.length === 0 ? (
+          <AdminTableSkeleton rows={7} label="جاري تحميل الخدمات…" />
         ) : filteredServices.length === 0 ? (
           <div className="p-12 text-center text-muted-foreground">
             <Scissors className="w-10 h-10 mx-auto mb-3 opacity-30" />

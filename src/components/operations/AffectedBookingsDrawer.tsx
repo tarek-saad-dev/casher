@@ -6,6 +6,14 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { notifyBookingV2CancelSuccess } from '@/lib/operations/bookingV2/mutationSync';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import {
   X,
   Loader2,
@@ -122,6 +130,14 @@ export function AffectedBookingsDrawer({
   const [bulkReport, setBulkReport] = useState<
     Array<{ bookingId: number; ok: boolean; error?: string }> | null
   >(null);
+  // Shared ConfirmDialog renders at z-50, below this drawer's z-[80]; keep a
+  // local dialog on the same primitives until ConfirmDialog gains a z-index /
+  // overlay-className extension.
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    destructive?: boolean;
+    action: () => void;
+  } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -239,10 +255,15 @@ export function AffectedBookingsDrawer({
     }
   };
 
-  const cancelExplicit = async (row: AffectedRow) => {
-    if (!window.confirm('إلغاء صريح لهذا الحجز؟ لن يتم الإلغاء بصمت — سيتم إشعار العميل إن أمكن.')) {
-      return;
-    }
+  const cancelExplicit = (row: AffectedRow) => {
+    setPendingConfirm({
+      title: 'إلغاء صريح لهذا الحجز؟ لن يتم الإلغاء بصمت — سيتم إشعار العميل إن أمكن.',
+      destructive: true,
+      action: () => void performCancelExplicit(row),
+    });
+  };
+
+  const performCancelExplicit = async (row: AffectedRow) => {
     setBusyId(row.bookingId);
     try {
       const res = await fetch('/api/operations/affected-bookings', {
@@ -322,10 +343,16 @@ export function AffectedBookingsDrawer({
     });
   };
 
-  const runBulkMove = async () => {
+  const runBulkMove = () => {
     const items = Object.values(selected).filter(Boolean) as BulkItem[];
     if (!items.length) return;
-    if (!window.confirm(`مراجعة ونقل ${items.length} حجز(ات)؟`)) return;
+    setPendingConfirm({
+      title: `مراجعة ونقل ${items.length} حجز(ات)؟`,
+      action: () => void performBulkMove(items),
+    });
+  };
+
+  const performBulkMove = async (items: BulkItem[]) => {
     setBulkBusy(true);
     setBulkReport(null);
     try {
@@ -440,7 +467,7 @@ export function AffectedBookingsDrawer({
             <button
               type="button"
               disabled={bulkBusy}
-              onClick={() => void runBulkMove()}
+              onClick={runBulkMove}
               className="rounded-lg bg-primary px-3 py-1.5 text-sm font-semibold text-primary-foreground disabled:opacity-50"
             >
               {bulkBusy ? 'جارٍ النقل…' : 'مراجعة ونقل المحدد'}
@@ -574,7 +601,7 @@ export function AffectedBookingsDrawer({
                         type="button"
                         className="min-h-10 rounded-md border border-destructive/40 px-3 py-1 text-xs sm:min-h-0 sm:px-2 sm:text-[11px] text-destructive hover:bg-destructive/10"
                         disabled={busyId === row.bookingId}
-                        onClick={() => void cancelExplicit(row)}
+                        onClick={() => cancelExplicit(row)}
                       >
                         إلغاء صريح
                       </button>
@@ -626,6 +653,39 @@ export function AffectedBookingsDrawer({
           )}
         </div>
       </aside>
+      {pendingConfirm ? (
+        <div
+          className="fixed inset-0 z-[85] bg-black/40"
+          aria-hidden="true"
+          onClick={() => setPendingConfirm(null)}
+        />
+      ) : null}
+      <Dialog
+        open={!!pendingConfirm}
+        onOpenChange={(v) => !v && setPendingConfirm(null)}
+      >
+        <DialogContent className="z-[90] sm:max-w-sm" dir="rtl">
+          <DialogHeader>
+            <DialogTitle>{pendingConfirm?.title ?? ''}</DialogTitle>
+          </DialogHeader>
+          <DialogFooter className="gap-2">
+            <Button type="button" variant="outline" onClick={() => setPendingConfirm(null)}>
+              إلغاء
+            </Button>
+            <Button
+              type="button"
+              variant={pendingConfirm?.destructive ? 'destructive' : 'default'}
+              onClick={() => {
+                const action = pendingConfirm?.action;
+                setPendingConfirm(null);
+                action?.();
+              }}
+            >
+              تأكيد
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

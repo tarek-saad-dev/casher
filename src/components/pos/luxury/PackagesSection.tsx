@@ -358,7 +358,7 @@ export default function PackagesSection({
                 type="button"
                 onClick={() => setKindFilter(k)}
                 className={cn(
-                  'rounded-lg px-3 py-1.5 font-medium transition-colors',
+                  'inline-flex min-h-10 items-center rounded-lg px-3 py-1.5 font-medium transition-colors md:min-h-0',
                   kindFilter === k
                     ? 'bg-primary text-primary-foreground'
                     : 'text-muted-foreground hover:text-foreground',
@@ -617,7 +617,7 @@ export default function PackagesSection({
                         type="button"
                         onClick={() => onSelectBarber(b)}
                         className={cn(
-                          'rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors',
+                          'inline-flex min-h-10 items-center rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors md:min-h-0',
                           selectedBarber?.EmpID === b.EmpID
                             ? 'border-primary bg-primary text-primary-foreground'
                             : 'border-border bg-background hover:bg-muted',

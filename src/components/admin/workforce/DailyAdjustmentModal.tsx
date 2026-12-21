@@ -14,6 +14,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { TimeWindowEditor } from '@/components/admin/workforce/TimeWindowEditor';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import type { DailyAdjustmentType } from '@/lib/availability/dailyAdjustments';
 import { DAILY_ADJUSTMENT_TYPE_AR } from '@/lib/availability/workforceUiLabels';
 import {
@@ -60,6 +61,7 @@ export function DailyAdjustmentModal({
   ]);
   const [localError, setLocalError] = useState<string | null>(null);
   const [overlapWarning, setOverlapWarning] = useState(false);
+  const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -67,6 +69,7 @@ export function DailyAdjustmentModal({
     setReasonCode('');
     setLocalError(null);
     setOverlapWarning(false);
+    setDiscardConfirmOpen(false);
     setWindows([{ start: '10:00', end: '18:00', endDayOffset: 0 }]);
   }, [open, adjustmentType]);
 
@@ -81,7 +84,8 @@ export function DailyAdjustmentModal({
 
   const handleClose = () => {
     if (saving) return;
-    if (isDirty && !window.confirm('هناك تغييرات غير محفوظة. هل تريد الإغلاق؟')) {
+    if (isDirty) {
+      setDiscardConfirmOpen(true);
       return;
     }
     onClose();
@@ -108,6 +112,7 @@ export function DailyAdjustmentModal({
   };
 
   return (
+    <>
     <Dialog open={open} onOpenChange={(v) => !v && handleClose()}>
       <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto" dir="rtl">
         <DialogHeader>
@@ -170,5 +175,18 @@ export function DailyAdjustmentModal({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+    {/* Nested above the adjustment Dialog (same z-50, portal mounts later);
+        Base UI keeps scroll-lock/focus on the topmost dialog. */}
+    <ConfirmDialog
+      open={discardConfirmOpen}
+      title="هناك تغييرات غير محفوظة. هل تريد الإغلاق؟"
+      destructive
+      onConfirm={() => {
+        setDiscardConfirmOpen(false);
+        onClose();
+      }}
+      onCancel={() => setDiscardConfirmOpen(false)}
+    />
+    </>
   );
 }

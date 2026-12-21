@@ -180,11 +180,11 @@ export default function PrinterControlPage() {
             href="/cut-compact-receipt.html"
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center justify-center rounded-md border border-border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted"
+            className="inline-flex min-h-11 items-center justify-center px-2 py-2 text-sm font-medium text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
           >
             معاينة الفاتورة المختصرة
           </Link>
-          {connected && <Button variant="outline" onClick={checkAgain} disabled={loading || saving || testing}>
+          {connected && <Button variant="ghost" size="sm" onClick={checkAgain} disabled={loading || saving || testing}>
             <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
             تحديث الحالة
           </Button>}
@@ -298,8 +298,10 @@ export default function PrinterControlPage() {
         </div>
       </div>
 
-      <section className="rounded-2xl border border-border bg-surface p-5 sm:p-6">
-        <h2 className="text-base font-bold text-foreground">تشخيص سريع</h2>
+      <details className="rounded-2xl border border-border bg-surface p-5 sm:p-6">
+        <summary className="min-h-11 cursor-pointer py-2 text-base font-bold text-foreground">
+          تشخيص سريع (عند وجود مشكلة)
+        </summary>
         <div className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
           <div className="rounded-xl border border-border bg-muted/20 p-3">
             <div className="flex items-center gap-2 text-xs text-muted-foreground"><Monitor className="h-4 w-4" /> مكان التحكم</div>
@@ -326,7 +328,7 @@ export default function PrinterControlPage() {
           <ShieldCheck className="h-4 w-4 shrink-0" />
           الاتصال بالخدمة لا يضمن أن الورق خرج فعليًا. حالة الطابعة الميكانيكية وقائمة مهام Windows تحتاج فحص من الجهاز.
         </p>
-      </section>
+      </details>
     </div>
   );
 }

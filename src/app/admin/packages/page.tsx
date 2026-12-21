@@ -6,6 +6,7 @@ import {
   RotateCcw, X, Check, Scissors,
 } from 'lucide-react';
 import PageHeader from '@/components/shared/PageHeader';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Input } from '@/components/ui/input';
@@ -101,6 +102,16 @@ export default function PackagesManagementPage() {
   const [modalError, setModalError] = useState('');
   const [serviceSearch, setServiceSearch] = useState('');
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    description?: string;
+    confirmLabel?: string;
+    destructive?: boolean;
+    reasonLabel?: string;
+    onCancel?: () => void;
+    run: (reason: string) => void | Promise<void>;
+  } | null>(null);
+  const [confirmingAction, setConfirmingAction] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -259,8 +270,12 @@ export default function PackagesManagementPage() {
     }
   };
 
-  const handleDelete = async (pkg: ServicePackageRow) => {
-    if (!confirm(`هل تريد إيقاف الباكدج «${displayName(pkg)}»؟`)) return;
+  const handleDelete = (pkg: ServicePackageRow) => {
+    setPendingConfirm({
+      title: `هل تريد إيقاف الباكدج «${displayName(pkg)}»؟`,
+      confirmLabel: 'إيقاف',
+      destructive: true,
+      run: async () => {
     setDeletingId(pkg.PackageID);
     setError('');
     try {
@@ -273,6 +288,8 @@ export default function PackagesManagementPage() {
     } finally {
       setDeletingId(null);
     }
+      },
+    });
   };
 
   const handleRestore = async (pkg: ServicePackageRow) => {
@@ -320,6 +337,28 @@ export default function PackagesManagementPage() {
 
   return (
     <div className="min-w-0 p-3 sm:p-6 max-w-6xl mx-auto space-y-6" dir="rtl">
+      <ConfirmDialog
+        open={!!pendingConfirm}
+        title={pendingConfirm?.title ?? ''}
+        description={pendingConfirm?.description}
+        confirmLabel={pendingConfirm?.confirmLabel}
+        destructive={pendingConfirm?.destructive}
+        reasonLabel={pendingConfirm?.reasonLabel}
+        confirming={confirmingAction}
+        onCancel={() => { pendingConfirm?.onCancel?.(); setPendingConfirm(null); }}
+        onConfirm={(reason) => {
+          if (!pendingConfirm || confirmingAction) return;
+          const action = pendingConfirm;
+          setConfirmingAction(true);
+          void (async () => {
+            try { await action.run(reason); }
+            finally {
+              setConfirmingAction(false);
+              setPendingConfirm((cur) => (cur === action ? null : cur));
+            }
+          })();
+        }}
+      />
       <PageHeader
         title="إدارة الباكدجات"
         description="باكدج عادية وباكدج عريس — إنشاء وتعديل الخدمات المضمّنة"

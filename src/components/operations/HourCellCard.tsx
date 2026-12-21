@@ -166,7 +166,7 @@ export const HourCellCard = memo(function HourCellCard({
             <button
               type="button"
               className={cn(
-                'flex size-6 shrink-0 items-center justify-center rounded-md border border-transparent text-muted-foreground/70 transition-colors',
+                'relative flex size-6 shrink-0 items-center justify-center rounded-md border border-transparent text-muted-foreground/70 transition-colors after:absolute after:-inset-2 after:content-[""] md:after:hidden',
                 'hover:border-primary/40 hover:bg-primary/10 hover:text-primary',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60',
                 'md:size-8',
@@ -343,7 +343,7 @@ export const HourCellCard = memo(function HourCellCard({
                 <button
                   type="button"
                   onClick={handleReannounce}
-                  className="flex items-center gap-0.5 rounded-md bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary transition-colors hover:bg-primary/20"
+                  className="flex min-h-10 items-center gap-0.5 rounded-md bg-primary/10 px-1.5 py-0.5 text-[10px] md:min-h-0 font-medium text-primary transition-colors hover:bg-primary/20"
                   title="إعادة النداء"
                 >
                   <Volume2 size={10} />

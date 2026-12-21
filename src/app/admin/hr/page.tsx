@@ -10,6 +10,7 @@ import {
   FileSpreadsheet, CalendarRange, MoreHorizontal, ClipboardList, Trash2,
 } from 'lucide-react';
 import PageHeader from '@/components/shared/PageHeader';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { parseTimeToMinutes } from '@/lib/timeUtils';
 import KpiCard from '@/components/shared/KpiCard';
 import EmployeeHrFormModal from '@/components/hr/EmployeeHrFormModal';
@@ -270,6 +271,16 @@ function EmployeesPanel() {
   const [statusTab, setStatusTab] = useState<'inactive' | 'active'>('inactive');
   const [savingWhatsAppId, setSavingWhatsAppId] = useState<number | null>(null);
   const [whatsappDrafts, setWhatsappDrafts] = useState<Record<number, string>>({});
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    description?: string;
+    confirmLabel?: string;
+    destructive?: boolean;
+    reasonLabel?: string;
+    onCancel?: () => void;
+    run: (reason: string) => void | Promise<void>;
+  } | null>(null);
+  const [confirmingAction, setConfirmingAction] = useState(false);
   const [targetModalOpen, setTargetModalOpen] = useState(false);
   const [targetEmployee, setTargetEmployee] = useState<Employee | null>(null);
 
@@ -291,16 +302,17 @@ function EmployeesPanel() {
     return emp.Job === jobTypeFilter;
   });
 
-  const saveEmployeeWhatsApp = async (empId: number) => {
+  const saveEmployeeWhatsApp = (empId: number) => {
     const draft = whatsappDrafts[empId];
     const employee = employees.find((e) => e.EmpID === empId);
     const current = employee?.WhatsApp ?? employee?.Mobile ?? '';
     if (draft === undefined || draft.trim() === String(current).trim()) return;
-    if (!window.confirm(`تغيير رقم واتساب الموظف من "${current || '—'}" إلى "${draft.trim() || '—'}"?`)) {
-      setWhatsappDrafts((prev) => { const next = { ...prev }; delete next[empId]; return next; });
-      return;
-    }
-
+    setPendingConfirm({
+      title: `تغيير رقم واتساب الموظف من "${current || '—'}" إلى "${draft.trim() || '—'}"?`,
+      onCancel: () => {
+        setWhatsappDrafts((prev) => { const next = { ...prev }; delete next[empId]; return next; });
+      },
+      run: async () => {
     setSavingWhatsAppId(empId);
     try {
       const res = await fetch(`/api/employees/${empId}`, {
@@ -325,6 +337,8 @@ function EmployeesPanel() {
     } finally {
       setSavingWhatsAppId(null);
     }
+      },
+    });
   };
 
   const loadFinanceCategories = useCallback(async () => {
@@ -436,12 +450,13 @@ function EmployeesPanel() {
     finally { setDeactivatingId(null); }
   };
 
-  const hardDeleteEmployee = async (employee: Employee) => {
-    const confirmed = window.confirm(
-      `إزالة "${employee.EmpName}" نهائيًا من الإدارة؟\n\nإذا لم يكن له تاريخ مرتبط سيتم حذفه فعليًا. وإذا كان له فواتير أو حضور أو رواتب فسيتم أرشفته وإخفاؤه من واجهات إدارة الموظفين مع الاحتفاظ بالسجلات القديمة.`,
-    );
-    if (!confirmed) return;
-
+  const hardDeleteEmployee = (employee: Employee) => {
+    setPendingConfirm({
+      title: `إزالة "${employee.EmpName}" نهائيًا من الإدارة؟`,
+      description: 'إذا لم يكن له تاريخ مرتبط سيتم حذفه فعليًا. وإذا كان له فواتير أو حضور أو رواتب فسيتم أرشفته وإخفاؤه من واجهات إدارة الموظفين مع الاحتفاظ بالسجلات القديمة.',
+      confirmLabel: 'إزالة',
+      destructive: true,
+      run: async () => {
     setDeletingId(employee.EmpID);
     setDeleteError('');
     try {
@@ -455,6 +470,8 @@ function EmployeesPanel() {
     } finally {
       setDeletingId(null);
     }
+      },
+    });
   };
 
   const toggleInactiveSelection = (empId: number) => {
@@ -469,14 +486,15 @@ function EmployeesPanel() {
     );
   };
 
-  const bulkDeleteInactiveEmployees = async () => {
+  const bulkDeleteInactiveEmployees = () => {
     if (selectedInactiveIds.length === 0) return;
 
-    const confirmed = window.confirm(
-      `إزالة ${selectedInactiveIds.length} موظف/موظفين من الإدارة؟\n\nمن يمكن حذفه سيتم حذفه نهائيًا، ومن لديه سجلات تاريخية سيتم أرشفته وإخفاؤه مع الاحتفاظ بتاريخه.`,
-    );
-    if (!confirmed) return;
-
+    setPendingConfirm({
+      title: `إزالة ${selectedInactiveIds.length} موظف/موظفين من الإدارة؟`,
+      description: 'من يمكن حذفه سيتم حذفه نهائيًا، ومن لديه سجلات تاريخية سيتم أرشفته وإخفاؤه مع الاحتفاظ بتاريخه.',
+      confirmLabel: 'إزالة',
+      destructive: true,
+      run: async () => {
     setBulkDeleting(true);
     setDeleteError('');
     const succeeded: number[] = [];
@@ -507,6 +525,8 @@ function EmployeesPanel() {
     } finally {
       setBulkDeleting(false);
     }
+      },
+    });
   };
 
   const handleWorkHoursSave = async () => {
@@ -582,6 +602,28 @@ function EmployeesPanel() {
 
   return (
     <div className="space-y-6">
+      <ConfirmDialog
+        open={!!pendingConfirm}
+        title={pendingConfirm?.title ?? ''}
+        description={pendingConfirm?.description}
+        confirmLabel={pendingConfirm?.confirmLabel}
+        destructive={pendingConfirm?.destructive}
+        reasonLabel={pendingConfirm?.reasonLabel}
+        confirming={confirmingAction}
+        onCancel={() => { pendingConfirm?.onCancel?.(); setPendingConfirm(null); }}
+        onConfirm={(reason) => {
+          if (!pendingConfirm || confirmingAction) return;
+          const action = pendingConfirm;
+          setConfirmingAction(true);
+          void (async () => {
+            try { await action.run(reason); }
+            finally {
+              setConfirmingAction(false);
+              setPendingConfirm((cur) => (cur === action ? null : cur));
+            }
+          })();
+        }}
+      />
       {/* ── Action Bar ── */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-sm text-muted-foreground">

@@ -6,7 +6,9 @@ import {
   ShieldCheck, ShoppingCart, Plus, Trash2, RefreshCw, AlertTriangle, PackageX, TrendingUp, Wallet,
 } from 'lucide-react';
 import PageHeader from '@/components/shared/PageHeader';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import KpiCard from '@/components/shared/KpiCard';
+import { AdminTableSkeleton } from '@/components/shared/AdminPageSkeleton';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -401,9 +403,9 @@ function StockPanel({
         </div>
       </div>
 
-      {loading ? (
-        <div className="flex items-center justify-center py-16 text-muted-foreground gap-3">
-          <Loader2 className="w-6 h-6 animate-spin" />جاري التحميل...
+      {loading && items.length === 0 ? (
+        <div className="overflow-hidden rounded-xl border border-border bg-card">
+          <AdminTableSkeleton rows={7} label="جاري تحميل المخزون…" />
         </div>
       ) : filtered.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
@@ -676,6 +678,16 @@ function TransfersPanel({
   const [branches, setBranches] = useState<Branch[]>([]);
   const [loading, setLoading] = useState(true);
   const [actionBusy, setActionBusy] = useState<number | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    description?: string;
+    confirmLabel?: string;
+    destructive?: boolean;
+    reasonLabel?: string;
+    onCancel?: () => void;
+    run: (reason: string) => void | Promise<void>;
+  } | null>(null);
+  const [confirmingAction, setConfirmingAction] = useState(false);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [toBranch, setToBranch] = useState('');
@@ -752,13 +764,16 @@ function TransfersPanel({
     }
   };
 
-  const act = async (t: Transfer, action: 'post' | 'receive' | 'cancel') => {
+  const act = (t: Transfer, action: 'post' | 'receive' | 'cancel') => {
     const msg = {
       post: `سيتم خصم الكميات من مخزون هذا الفرع وإرسالها إلى ${t.toBranchName ?? 'الفرع المستلم'}. متابعة؟`,
       receive: 'سيتم إضافة الكميات إلى مخزون هذا الفرع. متابعة؟',
       cancel: 'سيتم إلغاء مسودة التحويل. متابعة؟',
     }[action];
-    if (!confirm(msg)) return;
+    setPendingConfirm({
+      title: msg,
+      destructive: action === 'cancel',
+      run: async () => {
     setActionBusy(t.transferId);
     try {
       const res = await fetch('/api/inventory/transfers', {
@@ -775,10 +790,34 @@ function TransfersPanel({
     } finally {
       setActionBusy(null);
     }
+      },
+    });
   };
 
   return (
     <div className="space-y-4">
+      <ConfirmDialog
+        open={!!pendingConfirm}
+        title={pendingConfirm?.title ?? ''}
+        description={pendingConfirm?.description}
+        confirmLabel={pendingConfirm?.confirmLabel}
+        destructive={pendingConfirm?.destructive}
+        reasonLabel={pendingConfirm?.reasonLabel}
+        confirming={confirmingAction}
+        onCancel={() => { pendingConfirm?.onCancel?.(); setPendingConfirm(null); }}
+        onConfirm={(reason) => {
+          if (!pendingConfirm || confirmingAction) return;
+          const action = pendingConfirm;
+          setConfirmingAction(true);
+          void (async () => {
+            try { await action.run(reason); }
+            finally {
+              setConfirmingAction(false);
+              setPendingConfirm((cur) => (cur === action ? null : cur));
+            }
+          })();
+        }}
+      />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">تحويلات المخزون الصادرة من والواردة إلى الفرع النشط.</p>
         <Button className="gap-2 bg-primary hover:bg-primary/85 text-primary-foreground" onClick={openCreate}>
@@ -786,9 +825,9 @@ function TransfersPanel({
         </Button>
       </div>
 
-      {loading ? (
-        <div className="flex items-center justify-center py-12 text-muted-foreground gap-3">
-          <Loader2 className="w-5 h-5 animate-spin" />جاري التحميل...
+      {loading && transfers.length === 0 ? (
+        <div className="overflow-hidden rounded-xl border border-border bg-card">
+          <AdminTableSkeleton rows={5} label="جاري تحميل التحويلات…" />
         </div>
       ) : transfers.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
@@ -1147,6 +1186,16 @@ function PolicyPanel({ onChanged }: { onChanged: (msg: string) => Promise<void> 
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    description?: string;
+    confirmLabel?: string;
+    destructive?: boolean;
+    reasonLabel?: string;
+    onCancel?: () => void;
+    run: (reason: string) => void | Promise<void>;
+  } | null>(null);
+  const [confirmingAction, setConfirmingAction] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -1166,8 +1215,8 @@ function PolicyPanel({ onChanged }: { onChanged: (msg: string) => Promise<void> 
 
   useEffect(() => { void load(); }, [load]);
 
-  const post = async (body: Record<string, unknown>, successMsg: string, confirmMsg?: string) => {
-    if (confirmMsg && !confirm(confirmMsg)) return;
+  const post = (body: Record<string, unknown>, successMsg: string, confirmMsg?: string) => {
+    const execute = async () => {
     setBusy(true);
     setError('');
     try {
@@ -1186,6 +1235,12 @@ function PolicyPanel({ onChanged }: { onChanged: (msg: string) => Promise<void> 
     } finally {
       setBusy(false);
     }
+    };
+    if (confirmMsg) {
+      setPendingConfirm({ title: confirmMsg, run: execute });
+    } else {
+      void execute();
+    }
   };
 
   if (loading) {
@@ -1200,6 +1255,28 @@ function PolicyPanel({ onChanged }: { onChanged: (msg: string) => Promise<void> 
 
   return (
     <div className="space-y-4 max-w-3xl">
+      <ConfirmDialog
+        open={!!pendingConfirm}
+        title={pendingConfirm?.title ?? ''}
+        description={pendingConfirm?.description}
+        confirmLabel={pendingConfirm?.confirmLabel}
+        destructive={pendingConfirm?.destructive}
+        reasonLabel={pendingConfirm?.reasonLabel}
+        confirming={confirmingAction}
+        onCancel={() => { pendingConfirm?.onCancel?.(); setPendingConfirm(null); }}
+        onConfirm={(reason) => {
+          if (!pendingConfirm || confirmingAction) return;
+          const action = pendingConfirm;
+          setConfirmingAction(true);
+          void (async () => {
+            try { await action.run(reason); }
+            finally {
+              setConfirmingAction(false);
+              setPendingConfirm((cur) => (cur === action ? null : cur));
+            }
+          })();
+        }}
+      />
       {error && (
         <div className="flex items-center gap-2 p-3 rounded-lg border border-destructive/30 bg-destructive-soft text-destructive text-sm">
           <X className="w-4 h-4 shrink-0" />{error}

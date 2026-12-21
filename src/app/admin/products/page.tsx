@@ -6,6 +6,7 @@ import {
   ImageIcon, ChevronDown, ChevronUp, FileSpreadsheet, RotateCcw, AlertTriangle,
 } from 'lucide-react';
 import PageHeader from '@/components/shared/PageHeader';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { movementTypeLabel } from '@/lib/inventory/movementLabels';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -186,6 +187,16 @@ export default function AdminProductsPage() {
 
   // Toggle
   const [toggling, setToggling] = useState<number | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    description?: string;
+    confirmLabel?: string;
+    destructive?: boolean;
+    reasonLabel?: string;
+    onCancel?: () => void;
+    run: (reason: string) => void | Promise<void>;
+  } | null>(null);
+  const [confirmingAction, setConfirmingAction] = useState(false);
 
   // Detail dialog
   const [detailOpen, setDetailOpen] = useState(false);
@@ -407,12 +418,17 @@ export default function AdminProductsPage() {
 
   // ── Disable / reactivate ───────────────────────────────────────────────────
 
-  const handleToggle = async (p: Product) => {
+  const handleToggle = (p: Product) => {
     const next = !p.isActive;
     const msg = next
       ? `سيتم تفعيل المنتج "${p.nameAr}" وإعادة ظهوره في نقطة البيع. هل تريد المتابعة؟`
       : `سيتم إيقاف المنتج "${p.nameAr}" وإخفاؤه من نقطة البيع، مع بقاء سجل المخزون والحركات. هل تريد المتابعة؟`;
-    if (!confirm(msg)) return;
+    setPendingConfirm({
+      title: next ? `تفعيل المنتج "${p.nameAr}"؟` : `إيقاف المنتج "${p.nameAr}"؟`,
+      description: msg,
+      confirmLabel: next ? 'تفعيل' : 'إيقاف',
+      destructive: !next,
+      run: async () => {
     setToggling(p.productId);
     setError('');
     try {
@@ -430,6 +446,8 @@ export default function AdminProductsPage() {
     } finally {
       setToggling(null);
     }
+      },
+    });
   };
 
   // ── Details ────────────────────────────────────────────────────────────────
@@ -539,6 +557,28 @@ export default function AdminProductsPage() {
 
   return (
     <div className="min-w-0 p-3 sm:p-6 max-w-7xl mx-auto space-y-6" dir="rtl">
+      <ConfirmDialog
+        open={!!pendingConfirm}
+        title={pendingConfirm?.title ?? ''}
+        description={pendingConfirm?.description}
+        confirmLabel={pendingConfirm?.confirmLabel}
+        destructive={pendingConfirm?.destructive}
+        reasonLabel={pendingConfirm?.reasonLabel}
+        confirming={confirmingAction}
+        onCancel={() => { pendingConfirm?.onCancel?.(); setPendingConfirm(null); }}
+        onConfirm={(reason) => {
+          if (!pendingConfirm || confirmingAction) return;
+          const action = pendingConfirm;
+          setConfirmingAction(true);
+          void (async () => {
+            try { await action.run(reason); }
+            finally {
+              setConfirmingAction(false);
+              setPendingConfirm((cur) => (cur === action ? null : cur));
+            }
+          })();
+        }}
+      />
       <PageHeader
         title="المنتجات"
         description="كتالوج منتجات التجزئة — الأسعار، الصور، والمخزون"
@@ -1316,7 +1356,12 @@ export default function AdminProductsPage() {
             <Button
               className="bg-success hover:bg-success/85 text-success-foreground gap-1.5"
               onClick={() => {
-                if (confirm(`سيتم استيراد ${importableCount} صنف. هل تريد التأكيد؟`)) void runImport('commit');
+                setPendingConfirm({
+                  title: 'هل تريد التأكيد؟',
+                  description: `سيتم استيراد ${importableCount} صنف.`,
+                  confirmLabel: 'تأكيد الاستيراد',
+                  run: () => runImport('commit'),
+                });
               }}
               disabled={importBusy !== null || !importPreview || importableCount === 0}
             >

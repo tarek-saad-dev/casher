@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Crown, Users, Coins, TrendingUp, TrendingDown, RefreshCw,
   Search, Filter, Plus, Minus, RotateCcw, Eye, Loader2,
@@ -22,18 +22,10 @@ import {
 } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
+import { useOperationalToast } from '@/components/session/OperationalToast';
+import LoyaltyClientCards from '@/components/admin/loyalty/LoyaltyClientCards';
 
-// Simple toast implementation
-const toast = {
-  success: (message: string) => {
-    console.log('[Toast Success]', message);
-    alert(message);
-  },
-  error: (message: string) => {
-    console.error('[Toast Error]', message);
-    alert(message);
-  }
-};
+// Toasts go through the app shell's operational toast (success/error variants).
 
 // Types
 interface LoyaltyTier {
@@ -141,6 +133,8 @@ const movementTypeLabels: Record<string, { label: string; color: string }> = {
 };
 
 export default function LoyaltyPage() {
+  const { showToast, showErrorToast } = useOperationalToast();
+  const toast = useMemo(() => ({ success: showToast, error: showErrorToast }), [showToast, showErrorToast]);
   // State
   const [stats, setStats] = useState<LoyaltyStats | null>(null);
   const [clients, setClients] = useState<LoyaltyClient[]>([]);
@@ -249,7 +243,7 @@ export default function LoyaltyPage() {
     } finally {
       setLoading(false);
     }
-  }, [searchQuery, selectedTier, hasPointsOnly, currentPage]);
+  }, [searchQuery, selectedTier, hasPointsOnly, currentPage, toast]);
 
   // Fetch global ledger
   const fetchGlobalLedger = useCallback(async () => {
@@ -286,7 +280,7 @@ export default function LoyaltyPage() {
       console.error('Failed to fetch client detail:', err);
       toast.error('فشل في تحميل تفاصيل العميل');
     }
-  }, []);
+  }, [toast]);
 
   // Initial load
   useEffect(() => {
@@ -657,9 +651,20 @@ export default function LoyaltyPage() {
               </div>
             </div>
 
-            {/* Clients Table */}
+            {/* Clients: mobile cards + desktop table (same data/actions). */}
             <div className="bg-zinc-900/50 border border-zinc-800 rounded-lg overflow-hidden">
-              <div className="overflow-x-auto">
+              <LoyaltyClientCards
+                clients={clients}
+                loading={loading}
+                formatPoints={formatPoints}
+                formatCurrency={formatCurrency}
+                formatDate={formatDate}
+                renderTierBadge={getTierBadge}
+                onView={openDetailDrawer}
+                onAddPoints={(client) => openAdjustModal(client, 'add')}
+                onSubtractPoints={(client) => openAdjustModal(client, 'subtract')}
+              />
+              <div className="hidden overflow-x-auto md:block">
                 <table className="w-full">
                   <thead className="bg-zinc-800/50">
                     <tr>

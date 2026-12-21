@@ -104,9 +104,16 @@ export default function BookingDetailPage({ params }: { params: Promise<{ id: st
 
   useEffect(() => {
     fetchData();
-    fetchWithTimeout('/api/payment-methods').then(r => r.json()).then(d => {
-      setPaymentMethods(Array.isArray(d) ? d : d.methods || []);
-    });
+    fetchWithTimeout('/api/payment-methods', {
+      reportErrorToast: 'تعذر تحميل طرق الدفع — تحقق من الاتصال',
+    })
+      .then(r => r.json())
+      .then(d => {
+        setPaymentMethods(Array.isArray(d) ? d : d.methods || []);
+      })
+      .catch(() => {
+        // Already reported via the error toast; keep the list empty.
+      });
   }, [id]);
 
   const doAction = async (action: string, extra: Record<string, unknown> = {}) => {
@@ -117,10 +124,13 @@ export default function BookingDetailPage({ params }: { params: Promise<{ id: st
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action, ...extra }),
+        reportErrorToast: 'تعذر تنفيذ الإجراء — تحقق من الاتصال وحاول مجددًا',
       });
       const data = await res.json();
       if (!res.ok) { setActionError(data.error || 'فشل تنفيذ الإجراء'); return; }
       fetchData();
+    } catch {
+      // Network/timeout failure already reported via the error toast.
     } finally {
       setActLoading(false);
     }
@@ -134,11 +144,14 @@ export default function BookingDetailPage({ params }: { params: Promise<{ id: st
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ paymentMethodId: selectedPM }),
+        reportErrorToast: 'تعذر تحويل الحجز — تحقق من الاتصال وحاول مجددًا',
       });
       const data = await res.json();
       if (!res.ok) { setActionError(data.error || 'فشل التحويل'); return; }
       setShowConvert(false);
       fetchData();
+    } catch {
+      // Network/timeout failure already reported via the error toast.
     } finally {
       setConverting(false);
     }

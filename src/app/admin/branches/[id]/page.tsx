@@ -232,13 +232,11 @@ export default function AdminBranchDetailPage() {
           {LIFECYCLE_LABEL[branch.lifecycleStatus] ?? branch.lifecycleStatus}
         </Badge>
         <Badge variant="outline">{branch.isActive ? 'نشط تشغيلياً' : 'غير نشط'}</Badge>
-        <Badge variant="outline">
-          حجز عام: {branch.publicBookingEnabled ? 'مفعّل' : 'مغلق'}
-        </Badge>
-        <Badge variant="outline">
-          إشعارات خارجية: {branch.externalNotificationsEnabled ? 'مفعّلة' : 'مغلقة'}
-        </Badge>
       </div>
+      <p className="mt-2 text-xs text-muted-foreground">
+        حجز عام: {branch.publicBookingEnabled ? 'مفعّل' : 'مغلق'} · إشعارات خارجية:{' '}
+        {branch.externalNotificationsEnabled ? 'مفعّلة' : 'مغلقة'}
+      </p>
 
       {error && (
         <div className="mt-4 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
@@ -277,16 +275,6 @@ export default function AdminBranchDetailPage() {
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="tz">المنطقة الزمنية</Label>
-            <Input
-              id="tz"
-              value={form.timeZone}
-              onChange={(e) => setForm((f) => ({ ...f, timeZone: e.target.value }))}
-              dir="ltr"
-              className="text-left"
-            />
-          </div>
-          <div className="space-y-1.5">
             <Label htmlFor="open">فتح</Label>
             <Input
               id="open"
@@ -304,6 +292,23 @@ export default function AdminBranchDetailPage() {
               onChange={(e) => setForm((f) => ({ ...f, defaultCloseTime: e.target.value }))}
             />
           </div>
+        </div>
+
+        <details>
+          <summary className="min-h-11 cursor-pointer py-2 text-sm font-medium text-muted-foreground">
+            إعدادات متقدمة (المنطقة الزمنية وقطع يوم العمل)
+          </summary>
+          <div className="grid gap-4 pt-1 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="tz">المنطقة الزمنية</Label>
+            <Input
+              id="tz"
+              value={form.timeZone}
+              onChange={(e) => setForm((f) => ({ ...f, timeZone: e.target.value }))}
+              dir="ltr"
+              className="text-left"
+            />
+          </div>
           <div className="space-y-1.5">
             <Label htmlFor="cutoff">قطع يوم العمل</Label>
             <Input
@@ -315,7 +320,8 @@ export default function AdminBranchDetailPage() {
               }
             />
           </div>
-        </div>
+          </div>
+        </details>
 
         <Button type="submit" disabled={saving}>
           {saving ? (
@@ -340,19 +346,26 @@ export default function AdminBranchDetailPage() {
         >
           الجاهزية والتحويل
         </Link>
-        <Link
-          href={`/admin/branches/${branch.branchId}/setup/employees`}
-          className={cn(buttonVariants({ variant: 'outline' }))}
-        >
-          الموظفون والتعيينات
-        </Link>
-        <Link
-          href={`/admin/branches/${branch.branchId}/setup/opening-inventory`}
-          className={cn(buttonVariants({ variant: 'outline' }))}
-        >
-          المخزون الافتتاحي
-        </Link>
       </div>
+      <details className="mt-3">
+        <summary className="min-h-11 cursor-pointer py-2 text-sm font-medium text-muted-foreground">
+          خطوات إعداد محددة (موجودة أيضاً داخل معالج الإعداد)
+        </summary>
+        <div className="grid gap-2 pt-1 sm:grid-cols-2">
+          <Link
+            href={`/admin/branches/${branch.branchId}/setup/employees`}
+            className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'justify-start')}
+          >
+            الموظفون والتعيينات
+          </Link>
+          <Link
+            href={`/admin/branches/${branch.branchId}/setup/opening-inventory`}
+            className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'justify-start')}
+          >
+            المخزون الافتتاحي
+          </Link>
+        </div>
+      </details>
     </div>
   );
 }

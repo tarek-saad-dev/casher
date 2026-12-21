@@ -90,19 +90,32 @@ export default function TenantSettingsPage() {
             </Link>
           </div>
           <div className="flex flex-wrap gap-2">
-            {APP_REGISTRY_CODES.map((code) => (
+            {APP_REGISTRY_CODES.filter((code) => installed.has(code)).map((code) => (
               <span
                 key={code}
-                className={
-                  installed.has(code)
-                    ? 'rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-0.5 text-xs text-emerald-600 dark:text-emerald-300'
-                    : 'rounded-full border border-border px-2.5 py-0.5 text-xs text-muted-foreground line-through'
-                }
+                className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-0.5 text-xs text-emerald-600 dark:text-emerald-300"
               >
                 {code}
               </span>
             ))}
+            {installed.size === 0 && (
+              <span className="text-xs text-muted-foreground">لا توجد تطبيقات مثبتة بعد.</span>
+            )}
           </div>
+          {APP_REGISTRY_CODES.some((code) => !installed.has(code)) && (
+            <details className="text-xs text-muted-foreground">
+              <summary className="min-h-11 cursor-pointer py-2 font-medium">
+                غير المثبتة ({APP_REGISTRY_CODES.filter((code) => !installed.has(code)).length})
+              </summary>
+              <div className="flex flex-wrap gap-2 pb-1">
+                {APP_REGISTRY_CODES.filter((code) => !installed.has(code)).map((code) => (
+                  <span key={code} className="rounded-full border border-border px-2.5 py-0.5">
+                    {code}
+                  </span>
+                ))}
+              </div>
+            </details>
+          )}
           <p className="text-xs text-muted-foreground">
             {snapshot?.tenant.code === 'CASHER_BOOT'
               ? 'التطبيقات في الحساب الأساسي تحت إدارة المنصة.'

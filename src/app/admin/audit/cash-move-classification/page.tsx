@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import PageHeader from '@/components/shared/PageHeader';
 import KpiCard from '@/components/shared/KpiCard';
+import { AdminKpiTableSkeleton } from '@/components/shared/AdminPageSkeleton';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -555,10 +556,7 @@ export default function CashMoveClassificationAuditPage() {
       </div>
 
       {loading && !audit ? (
-        <div className="flex items-center justify-center py-24 text-zinc-400">
-          <Loader2 className="ml-2 h-6 w-6 animate-spin" />
-          جاري تحميل التدقيق...
-        </div>
+        <AdminKpiTableSkeleton kpis={4} rows={6} label="جاري تحميل التدقيق…" />
       ) : audit && globalStats ? (
         <>
           <div className="mb-2 flex items-center gap-2">

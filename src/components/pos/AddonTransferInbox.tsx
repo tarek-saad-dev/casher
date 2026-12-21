@@ -143,7 +143,7 @@ export default function AddonTransferInbox({ enabled }: { enabled: boolean }) {
                   type="button"
                   disabled={loadingId != null || approving}
                   onClick={() => void openRequest(item)}
-                  className="mt-2 min-h-9 rounded-lg border border-amber-500/40 px-3 text-xs font-bold text-amber-700 disabled:opacity-50 dark:text-amber-200"
+                  className="mt-2 min-h-9 max-md:min-h-11 rounded-lg border border-amber-500/40 px-3 text-xs font-bold text-amber-700 disabled:opacity-50 dark:text-amber-200"
                 >
                   {loadingId === item.requestId ? <><Loader2 className="inline h-3 w-3 animate-spin" /> جاري الفحص…</> : 'اختيار موظف بديل'}
                 </button>
@@ -157,7 +157,7 @@ export default function AddonTransferInbox({ enabled }: { enabled: boolean }) {
                             type="button"
                             disabled={approving}
                             onClick={() => void assign(employee)}
-                            className="min-h-9 shrink-0 rounded-lg bg-amber-400 px-2 text-xs font-bold text-zinc-950 disabled:opacity-50"
+                            className="min-h-9 max-md:min-h-11 shrink-0 rounded-lg bg-amber-400 px-2 text-xs font-bold text-zinc-950 disabled:opacity-50"
                           >
                             {approving ? 'جاري الحجز…' : 'تأكيد الحجز'}
                           </button>

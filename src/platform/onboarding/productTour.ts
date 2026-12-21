@@ -10,7 +10,7 @@ export const PRODUCT_TOURS: readonly ProductTour[] = [
     {target:'booking-new',title:'ابدأ حجز جديد',instruction:'اضغط حجز جديد بنفسك، وحدد بيانات العميل والخدمة والموعد المتاح. راجع التفاصيل قبل التأكيد.'},
   ]},
   { path:'/treasury/daily', apps:['treasury'], title:'تسجيل مصروف',steps:[
-    {target:'treasury-expense',title:'حدد المصروف وتاريخه',instruction:'الزر ده يفتح تسجيل مصروف في يوم سابق. راجع اليوم والتصنيف والمبلغ وطريقة الدفع قبل الحفظ. لا تسجل مصروفًا وهميًا للتجربة.'},
+    {target:'treasury-expense',title:'حدد المصروف وتاريخه',instruction:'افتح قائمة «حركة بتاريخ سابق» واختار مصروف لتسجيل مصروف في يوم سابق. راجع اليوم والتصنيف والمبلغ وطريقة الدفع قبل الحفظ. لا تسجل مصروفًا وهميًا للتجربة.'},
   ]},
   { path:'/admin/hr', apps:['attendance','payroll'], title:'إضافة موظف',steps:[
     {target:'hr-new',title:'افتح بيانات الموظف',instruction:'اختار موظف جديد، واملأ البيانات الحقيقية. راجع الوظيفة والفرع والاتفاق قبل الحفظ.'},

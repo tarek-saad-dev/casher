@@ -3,11 +3,10 @@
 import { useState, useEffect } from 'react';
 import {
   Crown, ShoppingBag, Package, Tag, AlertTriangle, Users,
-  RefreshCw, ArrowUpRight, Store, Gift, Settings, BarChart3
+  RefreshCw, Store, Gift, Settings
 } from 'lucide-react';
 import PageHeader from '@/components/cut-club/PageHeader';
 import StatCard from '@/components/cut-club/StatCard';
-import PremiumCard from '@/components/cut-club/PremiumCard';
 import { CardSkeleton } from '@/components/cut-club/LoadingSkeleton';
 import { Button } from '@/components/ui/button';
 import Link from 'next/link';
@@ -93,27 +92,13 @@ export default function CutClubOverviewPage() {
           </div>
         ) : (
           <>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              <StatCard
-                title="إجمالي المنتجات"
-                value={formatNumber(stats?.totalItems || 0)}
-                icon={Package}
-                iconColor="text-blue-400"
-                iconBgColor="bg-blue-500/10"
-              />
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <StatCard
                 title="المنتجات النشطة"
                 value={formatNumber(stats?.activeItems || 0)}
                 icon={Tag}
                 iconColor="text-green-400"
                 iconBgColor="bg-green-500/10"
-              />
-              <StatCard
-                title="المنتجات المميزة"
-                value={formatNumber(stats?.featuredItems || 0)}
-                icon={Crown}
-                iconColor="text-yellow-400"
-                iconBgColor="bg-yellow-500/10"
               />
               <StatCard
                 title="نفذ من المخزون"
@@ -129,6 +114,24 @@ export default function CutClubOverviewPage() {
                 iconColor="text-cyan-400"
                 iconBgColor="bg-cyan-500/10"
               />
+            </div>
+            <details>
+              <summary className="min-h-11 cursor-pointer py-2 text-sm font-medium text-zinc-400">إحصاءات إضافية (الإجمالي والمميزة وعناصر المخزون)</summary>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-1">
+              <StatCard
+                title="إجمالي المنتجات"
+                value={formatNumber(stats?.totalItems || 0)}
+                icon={Package}
+                iconColor="text-blue-400"
+                iconBgColor="bg-blue-500/10"
+              />
+              <StatCard
+                title="المنتجات المميزة"
+                value={formatNumber(stats?.featuredItems || 0)}
+                icon={Crown}
+                iconColor="text-yellow-400"
+                iconBgColor="bg-yellow-500/10"
+              />
               <StatCard
                 title="العناصر في المخزون"
                 value={formatNumber(stats?.totalInventoryItems || 0)}
@@ -136,25 +139,21 @@ export default function CutClubOverviewPage() {
                 iconColor="text-purple-400"
                 iconBgColor="bg-purple-500/10"
               />
-            </div>
-
-            <PremiumCard>
-              <h2 className="text-lg font-bold text-white mb-4 flex items-center gap-2">
-                <BarChart3 className="h-5 w-5 text-yellow-500" />
-                الوصول السريع
-              </h2>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                {quickLinks.map((link) => (
-                  <Link key={link.href} href={link.href} className="group">
-                    <div className="p-4 rounded-lg bg-zinc-800/50 border border-zinc-700 hover:border-yellow-500/50 hover:bg-zinc-800 transition-all">
-                      <link.icon className={`h-6 w-6 mb-2 ${link.color}`} />
-                      <p className="font-medium text-white group-hover:text-yellow-400 transition-colors">{link.label}</p>
-                      <ArrowUpRight className="h-4 w-4 text-zinc-500 group-hover:text-yellow-400 transition-colors mt-2" />
-                    </div>
-                  </Link>
-                ))}
               </div>
-            </PremiumCard>
+            </details>
+
+            <nav aria-label="الوصول السريع" className="flex flex-wrap gap-2">
+              {quickLinks.map((link) => (
+                <Link
+                  key={link.href}
+                  href={link.href}
+                  className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-800/50 px-3 py-2 text-sm font-medium text-white transition-colors hover:border-yellow-500/50 hover:text-yellow-400"
+                >
+                  <link.icon className={`h-4 w-4 ${link.color}`} />
+                  {link.label}
+                </Link>
+              ))}
+            </nav>
           </>
         )}
       </div>

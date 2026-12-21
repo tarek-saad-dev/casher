@@ -8,6 +8,7 @@ import {
   ArrowRight, BarChart3, ChevronDown, ChevronUp,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
@@ -88,6 +89,16 @@ export default function BudgetDetailPage() {
   const [editingLineId, setEditingLineId] = useState<number | null>(null);
   const [lineForm, setLineForm] = useState<SaveBudgetLinePayload>({ ...EMPTY_LINE });
   const [savingLine, setSavingLine] = useState(false);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    description?: string;
+    confirmLabel?: string;
+    destructive?: boolean;
+    reasonLabel?: string;
+    onCancel?: () => void;
+    run: (reason: string) => void | Promise<void>;
+  } | null>(null);
+  const [confirmingAction, setConfirmingAction] = useState(false);
   const [lineError, setLineError] = useState('');
 
   // ──── Load lookups ────
@@ -197,12 +208,18 @@ export default function BudgetDetailPage() {
   };
 
   // ──── Delete line ────
-  const deleteLine = async (lineId: number) => {
-    if (!confirm('هل تريد حذف هذا البند؟')) return;
-    try {
-      await fetch(`/api/budget/${budgetMonthID}/lines/${lineId}`, { method: 'DELETE' });
-      loadData();
-    } catch {}
+  const deleteLine = (lineId: number) => {
+    setPendingConfirm({
+      title: 'هل تريد حذف هذا البند؟',
+      confirmLabel: 'حذف',
+      destructive: true,
+      run: async () => {
+        try {
+          await fetch(`/api/budget/${budgetMonthID}/lines/${lineId}`, { method: 'DELETE' });
+          loadData();
+        } catch {}
+      },
+    });
   };
 
   // ──── Computed summary ────
@@ -240,6 +257,28 @@ export default function BudgetDetailPage() {
 
   return (
     <div className="flex h-full flex-col overflow-y-auto lg:flex-row lg:overflow-hidden" dir="rtl">
+      <ConfirmDialog
+        open={!!pendingConfirm}
+        title={pendingConfirm?.title ?? ''}
+        description={pendingConfirm?.description}
+        confirmLabel={pendingConfirm?.confirmLabel}
+        destructive={pendingConfirm?.destructive}
+        reasonLabel={pendingConfirm?.reasonLabel}
+        confirming={confirmingAction}
+        onCancel={() => { pendingConfirm?.onCancel?.(); setPendingConfirm(null); }}
+        onConfirm={(reason) => {
+          if (!pendingConfirm || confirmingAction) return;
+          const action = pendingConfirm;
+          setConfirmingAction(true);
+          void (async () => {
+            try { await action.run(reason); }
+            finally {
+              setConfirmingAction(false);
+              setPendingConfirm((cur) => (cur === action ? null : cur));
+            }
+          })();
+        }}
+      />
       {/* ═══════ LEFT: Summary + Header + Line Form ═══════ */}
       <aside className="w-full lg:w-[400px] border-b lg:border-b-0 lg:border-l border-border flex flex-col shrink-0 lg:overflow-y-auto">
         {/* Month Title */}

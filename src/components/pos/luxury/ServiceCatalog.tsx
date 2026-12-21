@@ -256,7 +256,7 @@ export default function ServiceCatalog({ services, selectedBarber, onAddItem, lo
               type="button"
               onClick={() => setActiveTab(tab.id)}
               style={isActive ? activeStyle : inactiveStyle}
-              className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-[0.8125rem] font-semibold transition-colors"
+              className="flex h-9 max-md:h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-[0.8125rem] font-semibold transition-colors"
             >
               {tab.icon}
               <span>{tab.name}</span>
