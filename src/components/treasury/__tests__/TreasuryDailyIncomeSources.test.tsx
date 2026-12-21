@@ -70,12 +70,35 @@ it('organizes proved gross cash exactly once and puts unproved معادلة in r
     ]}
   />);
   expect(html).toContain('المبيعات وإيراد المحل');
-  expect(html).toContain('حركات خزنة ليست إيرادًا');
-  expect(html).toContain('مبالغ تخص الموظفين');
+  expect(html).toContain('تحويلات وتسويات وحركات غير إيرادية');
+  expect(html).toContain('مبالغ واردة تخص الموظفين');
   expect(html).toContain('حركات تحتاج مراجعة');
   expect(html.indexOf('معادلة')).toBeGreaterThan(html.indexOf('حركات تحتاج مراجعة'));
   expect(html.match(/معادلة/g)).toHaveLength(1);
-  expect(html.match(/١٬٩٤٠٫٠٠/g)).toHaveLength(1);
+  expect(html.match(/١٬٩٤٠٫٠٠/g)).toHaveLength(2);
   expect(html.match(/١٢٢٬٣٠٧٫٣٨/g)).toHaveLength(1);
   expect(html).toContain('تحصيل فواتير خدمات من فترات سابقة');
+});
+
+it('renders RTL subtotals above same-color child categories and keeps scoped audit out of ordinary output', () => {
+  const breakdown = [
+    { key: 'employee-funding', label: 'تمويل من موظف', amount: 1357 },
+    { key: 'employee-tips', label: 'إكراميات', amount: 790 },
+    { key: 'internal-payment-transfers', label: 'تحويل داخلي', amount: 2040 },
+    { key: 'unknown', label: 'معادلة', amount: 645 },
+  ];
+  const scopedAudit = '/treasury/daily/receipt-audit?dateFrom=2026-12-01&dateTo=2026-12-21';
+  const manager = renderToStaticMarkup(<TreasuryDailyIncomeSources total={4832} sources={breakdown}
+    professionalSources={breakdown} receiptAuditHref={scopedAudit} />);
+  const ordinary = renderToStaticMarkup(<TreasuryDailyIncomeSources total={4832} sources={breakdown} />);
+  expect(manager).toContain('dir="rtl"');
+  expect(manager).toMatch(/data-cash-in-section="cash"[^>]*text-primary/);
+  expect(manager).toMatch(/data-cash-in-section="employee"[^>]*text-info/);
+  expect(manager).toMatch(/data-cash-in-section="review"[^>]*text-foreground/);
+  expect(manager.indexOf('٢٬١٤٧٫٠٠')).toBeLessThan(manager.indexOf('تمويل من موظف'));
+  expect(manager).toContain('إجمالي الوارد المسجل للمطابقة');
+  expect(manager.match(/٤٬٨٣٢٫٠٠/g)).toHaveLength(1);
+  expect(manager).toContain('dateFrom=2026-12-01&amp;dateTo=2026-12-21');
+  expect(ordinary).not.toContain('receipt-audit');
+  expect(ordinary).not.toContain('data-cash-in-section');
 });

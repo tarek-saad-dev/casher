@@ -2,8 +2,8 @@ import type { TreasuryIncomeItem } from './incomeBreakdown';
 
 const SECTION_LABELS = {
   shop: 'المبيعات وإيراد المحل',
-  cash: 'حركات خزنة ليست إيرادًا',
-  employee: 'مبالغ تخص الموظفين',
+  cash: 'تحويلات وتسويات وحركات غير إيرادية',
+  employee: 'مبالغ واردة تخص الموظفين',
   review: 'حركات تحتاج مراجعة',
 } as const;
 type SectionKey = keyof typeof SECTION_LABELS;
@@ -22,10 +22,10 @@ const EXACT_PROOF_KEYS: ReadonlyMap<string, SectionKey> = new Map([
   ['products', 'shop'],
   ['other-business-income', 'shop'],
   ['internal-payment-transfers', 'cash'],
-  ['employee-funding', 'cash'],
+  ['employee-funding', 'employee'],
   ['store-non-revenue-cash-in', 'cash'],
   ['employee-tips', 'employee'],
-  ['employee-cash-settlements', 'employee'],
+  ['employee-cash-settlements', 'cash'],
 ]);
 
 export type TreasuryCashInSection = {
