@@ -512,7 +512,7 @@ export default function AdminWhatsAppInboxPage() {
                 onChange={(e) => setSearchInput(e.target.value)}
                 aria-label="بحث بالاسم أو الهاتف"
                 placeholder="بحث بالاسم أو الهاتف"
-                className="min-h-11 w-full rounded-lg border-0 bg-muted py-2 pe-3 ps-9 text-base lg:text-sm text-foreground placeholder:text-muted-foreground outline-none ring-0 focus:ring-1 focus:ring-success/60"
+                className="min-h-11 w-full rounded-lg border-0 border border-border bg-surface-muted py-2 pe-3 ps-9 text-base lg:text-sm text-foreground placeholder:text-foreground/60 outline-none ring-0 focus:ring-1 focus:ring-success/60"
               />
             </div>
             <div className="flex gap-1 overflow-x-auto pb-0.5 scrollbar-none">
@@ -525,7 +525,7 @@ export default function AdminWhatsAppInboxPage() {
                   className={`min-h-10 shrink-0 rounded-full px-3 py-1 text-xs transition-colors ${
                     filter === f.id
                       ? 'bg-success font-semibold text-success-foreground'
-                      : 'bg-muted text-muted-foreground hover:text-foreground'
+                      : 'bg-muted text-foreground/75 hover:text-foreground'
                   }`}
                 >
                   {f.label}
@@ -829,7 +829,7 @@ export default function AdminWhatsAppInboxPage() {
                       composerEnabled ? 'اكتب رسالة…' : 'الاستلام مطلوب قبل الإرسال'
                     }
                     rows={1}
-                    className="max-h-32 min-h-11 min-w-0 flex-1 resize-none rounded-xl border-0 bg-muted px-3 py-2.5 text-base lg:text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-success/50 disabled:opacity-50"
+                    className="max-h-32 min-h-11 min-w-0 flex-1 resize-none rounded-xl border-0 border border-border bg-surface-muted px-3 py-2.5 text-base lg:text-sm text-foreground placeholder:text-foreground/60 outline-none focus:ring-1 focus:ring-success/50 disabled:opacity-50"
                   />
                   <Button
                     type="button"
