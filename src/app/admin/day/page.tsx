@@ -159,7 +159,7 @@ export default function DayControlPage() {
             </div>
             <div className="rounded-lg bg-muted/40 p-3">
               <p className="text-2xl font-bold">{summary.totalRevenue.toLocaleString('ar-EG')}</p>
-              <p className="text-xs text-muted-foreground">إجمالي الإيرادات</p>
+              <p className="text-xs text-muted-foreground">إجمالي قيمة فواتير المبيعات</p>
             </div>
             <div className="rounded-lg bg-muted/40 p-3">
               <p className="text-2xl font-bold">{summary.shiftsCount}</p>

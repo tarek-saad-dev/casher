@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allocateReceiptCents, buildTreasuryIncomeBreakdown, type TreasuryIncomeGroup, type TreasurySaleLine } from '@/lib/treasury/incomeBreakdown';
+import { allocateReceiptCents, buildTreasuryIncomeBreakdown, buildDailyTreasuryIncomeSources, type TreasuryIncomeGroup, type TreasurySaleLine } from '@/lib/treasury/incomeBreakdown';
 
 const row = (patch: Partial<TreasuryIncomeGroup> = {}): TreasuryIncomeGroup => ({
   Inflow: 100, InvoiceType: 'ايرادات', InvoiceId: null, CategoryId: null,
@@ -111,5 +111,29 @@ describe('allocation and category edge cases', () => {
     const sources = buildTreasuryIncomeBreakdown([row({ EmployeeId: 7, EmployeeName: 'محمد', UnnamedMoveId: 456 })]);
     expect(sources[0].items[0].label).toContain('حركة #456');
     expect(sources[0].items[0].label).toContain('محمد');
+  });
+});
+
+describe('daily treasury source totals', () => {
+  it('explains the existing total without moving mixed receipts or guessing historical carryover', () => {
+    const source = buildDailyTreasuryIncomeSources([
+      sale(90), sale(30),
+      row({ PayrollIncome: true, Inflow: 30 }),
+      row({ OperationalSettlement: true, PayrollIncome: true, Inflow: 25 }),
+      row({ CategoryName: 'ترحيل راتب', Inflow: 20 }),
+      row({ Inflow: 5 }),
+    ], [line(), line({ DetailId: 2, ProductType: 'product', LineNet: 50 })], 200);
+    expect(source).toEqual(expect.arrayContaining([
+      {key:'services', label:'خدمات الصنايعية', amount:90},
+      {key:'products', label:'مبيعات المنتجات', amount:30},
+      {key:'employee-income', label:'إيرادات الموظفين', amount:30},
+      {key:'treasury-settlements', label:'تسويات وتحويلات واردة للخزنة', amount:25},
+    ]));
+    expect(source?.find(item => item.label === 'ترحيل راتب')?.amount).toBe(20);
+    expect(source?.reduce((sum, item) => sum + item.amount, 0)).toBe(200);
+  });
+  it('withholds a snapshot that does not reconcile rather than inventing an adjustment', () => {
+    expect(buildDailyTreasuryIncomeSources([row({ Inflow: 10 })], [], 11)).toBeNull();
+    expect(buildDailyTreasuryIncomeSources([], [], 0)).toEqual([]);
   });
 });

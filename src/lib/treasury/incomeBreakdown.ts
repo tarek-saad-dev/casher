@@ -21,6 +21,7 @@ export interface TreasuryIncomeGroup {
   PayrollIncome: boolean | number | null;
   EmployeeTxnKind: string | null;
   UnnamedMoveId: number | null;
+  OperationalSettlement?: boolean | number;
 }
 
 export interface TreasurySaleLine {
@@ -61,7 +62,7 @@ export function allocateReceiptCents(amount: number, weights: number[]): number[
   return shares.map(s => s.cents * Math.sign(amount));
 }
 
-export function buildTreasuryIncomeBreakdown(rows: TreasuryIncomeGroup[], lines: TreasurySaleLine[] = []): TreasuryIncomeBreakdown {
+export function buildTreasuryIncomeBreakdown(rows: TreasuryIncomeGroup[], lines: TreasurySaleLine[] = [], operationalSummary = false): TreasuryIncomeBreakdown {
   const sources = new Map<string, { label: string; cents: number; items: Map<string, { label: string; cents: number }> }>();
   const lineMap = new Map<string, TreasurySaleLine[]>();
   for (const line of lines) {
@@ -114,7 +115,8 @@ export function buildTreasuryIncomeBreakdown(rows: TreasuryIncomeGroup[], lines:
         const product = cleanName(line.ProductName) || (line.ProductId != null ? 'صنف #' + line.ProductId : 'بند #' + line.DetailId);
         const assigned = line.EmployeeId != null && line.EmployeeId > 0;
         const employee = assigned ? cleanName(line.EmployeeName) || 'موظف #' + line.EmployeeId : 'بدون موظف مسجل';
-        const type = cleanName(line.ProductType).toLowerCase();
+        const rawType = cleanName(line.ProductType).toLowerCase();
+        const type = rawType === 'product' ? 'pro' : rawType;
         const sourceKey = type === 'pro' ? 'products' : type === 'serv' ? (assigned ? 'services' : 'unassigned-services') : assigned ? 'assigned-untyped' : 'untyped';
         const sourceLabel = type === 'pro' ? 'مبيعات المنتجات' : type === 'serv' ? (assigned ? 'خدمات الصنايعية' : 'خدمات بدون صنايعي مسجل') : assigned ? 'بنود مرتبطة بصنايعي — نوع الصنف غير مسجل' : 'بنود مبيعات — نوع الصنف غير مسجل';
         add(sourceKey, sourceLabel, JSON.stringify([line.ProductId ?? 'line:' + line.DetailId, line.EmployeeId]), type === 'pro' && !assigned ? product : product + ' — ' + employee, allocations[index]);
@@ -129,6 +131,16 @@ export function buildTreasuryIncomeBreakdown(rows: TreasuryIncomeGroup[], lines:
       ? cleanName(row.EmployeeName) || 'موظف #' + row.EmployeeId : '';
     const type = cleanName(row.InvoiceType) || 'نوع حركة غير مسجل';
     const payroll = row.PayrollIncome || row.EmployeeTxnKind === 'revenue';
+    if (operationalSummary && row.OperationalSettlement) {
+      const label = 'تسويات وتحويلات واردة للخزنة';
+      add('treasury-settlements', label, 'settlement', category || label, cents);
+      continue;
+    }
+    if (operationalSummary && payroll) {
+      const label = 'إيرادات الموظفين';
+      add('employee-income', label, 'employee', category || label, cents);
+      continue;
+    }
     const label = category || (payroll ? 'إيراد موظف بدون فئة مسجلة' : row.CategoryId != null ? 'فئة #' + row.CategoryId : type + ' — بدون فئة مسجلة');
     const key = JSON.stringify(['category', row.CategoryId, label]);
     const reference = row.UnnamedMoveId != null ? 'حركة #' + row.UnnamedMoveId + (row.InvoiceId != null ? ' — فاتورة #' + row.InvoiceId : '') : '';
@@ -140,4 +152,15 @@ export function buildTreasuryIncomeBreakdown(rows: TreasuryIncomeGroup[], lines:
     items: [...source.items.entries()].map(([itemKey, item]) => ({ key: itemKey, label: item.label, amount: item.cents / 100 }))
       .sort((a, b) => b.amount - a.amount || a.label.localeCompare(b.label, 'ar')),
   })).sort((a, b) => b.amount - a.amount || a.label.localeCompare(b.label, 'ar'));
+}
+
+/** The operational card total stays authoritative. Never fill a mismatch with invented revenue. */
+export function buildDailyTreasuryIncomeSources(
+  rows: TreasuryIncomeGroup[],
+  lines: TreasurySaleLine[],
+  totalInflow: number,
+): TreasuryIncomeItem[] | null {
+  const sources = buildTreasuryIncomeBreakdown(rows, lines, true).map(({ key, label, amount }) => ({ key, label, amount }));
+  return sources.reduce((sum, source) => sum + moneyCents(source.amount), 0) === moneyCents(totalInflow)
+    ? sources : null;
 }
