@@ -7,6 +7,31 @@ export function dailySaleProductTypeSql(): string {
   )`;
 }
 
+/**
+ * Report-only exception for CUT booking services audited Dec 21, 2026.
+ * The public service IDs and exact tenant catalog names were matched to the
+ * Gleem evidence report. Do not infer a sale kind from a name alone, or replace
+ * any product evidence. Scope the cutoff to selected incoming receipt dates,
+ * not invoice dates. The canonical allocator combines receipts per invoice.
+ */
+export function dailySaleProductTypeWithVerifiedCutServicesSql(): string {
+  const recorded = dailySaleProductTypeSql();
+  return `CASE WHEN
+    UPPER(LTRIM(RTRIM(ISNULL(tenant.Code, N'')))) = N'CASHER_BOOT'
+    AND scopedReceipt.LatestReceiptDate >= CONVERT(date, '20261201', 112)
+    AND LOWER(LTRIM(RTRIM(ISNULL(d.ProType, N'')))) NOT IN (N'serv', N'service', N'services', N'pro', N'product', N'products')
+    AND LOWER(LTRIM(RTRIM(ISNULL(p.ProType, N'')))) NOT IN (N'pro', N'product', N'products')
+    AND LOWER(LTRIM(RTRIM(ISNULL(cat.CatType, N'')))) NOT IN (N'pro', N'product', N'products')
+    AND EXISTS (
+      SELECT 1 FROM (VALUES
+        (1047, N'Fade Cut'), (1049, N'Advanced Cut'), (1050, N'Wavy Styling'),
+        (1077, N'Onix Argan Medium Hair Protein'), (1078, N'Styling')
+      ) verified(ProID, ProName)
+      WHERE verified.ProID = p.ProID
+        AND verified.ProName COLLATE Latin1_General_100_BIN2 = LTRIM(RTRIM(p.ProName)) COLLATE Latin1_General_100_BIN2
+    ) THEN N'serv' ELSE ${recorded} END`;
+}
+
 /** Incoming only; accept split rows only with the configured category and a generated receipt note. */
 export function operationalSettlementSql(): string {
   const reversalPrefix = 'إلغاء فاتورة ';
@@ -64,7 +89,7 @@ export function dailyTreasuryIncomeSql(whereClause: string, includeInvoiceEviden
 
     SELECT h.invType AS InvoiceType, h.invID AS InvoiceId, d.ID AS DetailId,
       d.ProID AS ProductId, ${includeInvoiceEvidence ? 'p.ProName' : 'NULL'} AS ProductName,
-      ${dailySaleProductTypeSql()} AS ProductType,
+      ${dailySaleProductTypeWithVerifiedCutServicesSql()} AS ProductType,
       ${includeInvoiceEvidence ? 'd.ProType AS RecordedLineType, p.ProType AS CatalogType, cat.CatType AS CategoryType,' : ''}
       d.EmpID AS EmployeeId, NULL AS EmployeeName,
       CASE WHEN ISNULL(d.SValue, 0) > 0 THEN ISNULL(d.SValue, 0) - ISNULL(d.DisVal, 0)
@@ -73,12 +98,15 @@ export function dailyTreasuryIncomeSql(whereClause: string, includeInvoiceEviden
     INNER JOIN dbo.TblinvServDetail d ON d.invID = h.invID AND d.invType = h.invType
     LEFT JOIN dbo.TblPro p ON p.ProID = d.ProID AND p.TenantId = @tenantId
     LEFT JOIN dbo.TblCat cat ON cat.CatID = p.CatID AND cat.TenantId = p.TenantId
+    LEFT JOIN dbo.Tenant tenant ON tenant.TenantId = p.TenantId
+    CROSS APPLY (
+      SELECT TOP (1) cm.invDate AS LatestReceiptDate
+      FROM dbo.TblCashMove cm
+      LEFT JOIN dbo.TblShiftMove sm ON cm.ShiftMoveID = sm.ID
+      WHERE ${whereClause} AND cm.inOut = N'in' AND cm.invID = h.invID AND cm.invType = h.invType
+      ORDER BY cm.invDate DESC
+    ) scopedReceipt
     WHERE h.BranchID = @branchId AND h.invType IN (N'مبيعات', N'مبيعات بالكارت')
-      AND EXISTS (
-        SELECT 1 FROM dbo.TblCashMove cm
-        LEFT JOIN dbo.TblShiftMove sm ON cm.ShiftMoveID = sm.ID
-        WHERE ${whereClause} AND cm.inOut = N'in' AND cm.invID = h.invID AND cm.invType = h.invType
-      )
     ORDER BY h.invType, h.invID, d.ID;
   `;
 }
