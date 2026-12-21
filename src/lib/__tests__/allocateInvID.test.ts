@@ -29,6 +29,7 @@ vi.mock('mssql', () => ({
 }));
 
 import { allocateInvID } from '@/lib/db';
+import {InvoiceAllocatorBusyError} from '../sales/sqlDeadlockRetry';
 
 describe('allocateInvID', () => {
   beforeEach(() => {
@@ -58,7 +59,9 @@ describe('allocateInvID', () => {
       caught = err;
     }
 
-    expect(caught).toBeInstanceOf(Error);
+    expect(caught).toBeInstanceOf(InvoiceAllocatorBusyError);
+    expect(caught).toMatchObject({lockResult:-1,canRetry:false});
+    expect(mockRequestQuery).toHaveBeenCalledTimes(1);
     expect((caught as any).code).toBe('TREASURY_BUSY');
     expect((caught as any).statusCode).toBe(503);
   });

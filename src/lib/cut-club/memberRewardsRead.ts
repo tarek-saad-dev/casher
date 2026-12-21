@@ -1,6 +1,10 @@
 import 'server-only';
 import {getPool,sql} from '@/lib/db';
 import {getCutClubSession} from './memberOtp';
+import {approvedStageRewardScope,verifyStageRewardOwnerBranch} from './stagingRewardScope';
+import {readStageRewardProjection} from './stagingRewardSqlPort';
+import {isCutClubCashierBranchApproved} from './cashierProductionBranchPolicy';
+import type {ConnectionPool,Transaction} from 'mssql';
 
 /**
  * Read-only member storefront projection. No clientId/phone query parameters,
@@ -19,25 +23,24 @@ export type CutClubReward={
   priceCoins:number;serviceId:number|null;
   stockState:'available'|'out_of_stock';
   expiresAfterDays:number|null;canAfford:boolean|null;
-  serviceMappingReady:boolean;purchaseAvailable:false;
+  serviceMappingReady:boolean;purchaseAvailable:boolean;
 };
 export type CutClubCatalog={
-  balance:number|null;purchaseEnabled:false;items:CutClubReward[];
+  balance:number|null;purchaseEnabled:boolean;items:CutClubReward[];
 };
 
 function safeCoins(v:unknown):number|null{
   if(v===null||v===undefined)return null;
   const n=Number(v);
-  return Number.isFinite(n)&&n>=0&&n<=Number.MAX_SAFE_INTEGER&&Math.round(n*100)/100===n?n:null;
+  return Number.isFinite(n)&&n>=0&&Number.isSafeInteger(Math.round(n*100))&&Math.round(n*100)/100===n?n:null;
 }
 
-export async function loadMemberRewardCatalog(token:unknown):Promise<CutClubCatalog|null>{
-  const member=await getCutClubSession(token);
+async function readCatalogSnapshot(tx:Transaction,token:unknown){
+  const member=await getCutClubSession(token,tx);
   if(!member||!['ACTIVE','UNLINKED','REVIEW_REQUIRED'].includes(member.linkStatus))return null;
   let balance:number|null=null;
-  const db=await getPool();
   if(member.linkStatus==='ACTIVE'&&member.legacyClientId){
-    const b=await db.request()
+    const b=await new sql.Request(tx)
       .input('tenant',sql.UniqueIdentifier,member.tenantId)
       .input('clientId',sql.Int,member.legacyClientId)
       .query<{PointsBalance:number|null}>(`
@@ -48,7 +51,7 @@ export async function loadMemberRewardCatalog(token:unknown):Promise<CutClubCata
       `);
     if(b.recordset.length===1)balance=safeCoins(b.recordset[0].PointsBalance);
   }
-  const found=await db.request().input('tenant',sql.UniqueIdentifier,member.tenantId).query<{
+  const found=await new sql.Request(tx).input('tenant',sql.UniqueIdentifier,member.tenantId).query<{
     ItemID:number;NameAr:string|null;NameEn:string|null;DescriptionAr:string|null;
     PriceCoins:number;ServiceID:number|null;StockQuantity:number|null;
     UnlimitedStock:boolean;ExpiresAfterDays:number|null;ActiveTenantServiceCount:number;
@@ -56,7 +59,7 @@ export async function loadMemberRewardCatalog(token:unknown):Promise<CutClubCata
     SELECT TOP(4) s.ItemID,s.NameAr,s.NameEn,s.DescriptionAr,s.PriceCoins,s.ServiceID,
       s.StockQuantity,s.UnlimitedStock,s.ExpiresAfterDays,
       (SELECT COUNT(*) FROM dbo.TblPro p
-       WHERE p.TenantId=@tenant AND p.ProID=s.ServiceID AND p.isDeleted=0) AS ActiveTenantServiceCount
+       WHERE p.TenantId=@tenant AND p.ProID=s.ServiceID AND p.isDeleted=0 AND p.ProType=N'serv') AS ActiveTenantServiceCount
     FROM dbo.TblLoyaltyStoreItem s
     WHERE s.ItemID IN (15,16,17,18)
       AND s.SalonID IS NULL AND s.IsActive=1 AND s.ItemType='FREE_SERVICE'
@@ -86,5 +89,56 @@ export async function loadMemberRewardCatalog(token:unknown):Promise<CutClubCata
       purchaseAvailable:false as const,
     }];
   });
-  return {balance,purchaseEnabled:false,items};
+  return {member,catalog:{balance,purchaseEnabled:false,items} satisfies CutClubCatalog};
+}
+
+async function readOnlySnapshot(db:ConnectionPool,token:unknown){
+  const tx=new sql.Transaction(db);
+  await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+  try{
+    const snapshot=await readCatalogSnapshot(tx,token);
+    await tx.commit();return snapshot;
+  }catch(e){await tx.rollback().catch(()=>null);throw e;}
+}
+
+export function stageRewardCatalogEnabled():boolean{
+  return process.env.CUT_CLUB_STAGING_REWARD_PURCHASE_ENABLED==='true'&&
+    process.env.CUT_CLUB_STAGING_REWARD_INTENT_ENABLED==='true'&&
+    process.env.CUT_CLUB_STAGING_CLAIM_WRITE_ENABLED==='true'&&
+    process.env.POS_SALE_IDEMPOTENCY_ENABLED==='true';
+}
+
+export async function loadMemberRewardCatalog(token:unknown):Promise<CutClubCatalog|null>{
+  const db=await getPool();
+  const snapshot=await readOnlySnapshot(db,token);
+  if(!snapshot)return null;
+  const {member,catalog}=snapshot;
+  if(!stageRewardCatalogEnabled()||member.linkStatus!=='ACTIVE'||
+    !member.legacyClientId||!member.accountId)return catalog;
+  const scope=approvedStageRewardScope();
+  if(!scope||member.tenantId.toLowerCase()!==scope.tenant||!isCutClubCashierBranchApproved({
+    trustedTenantId:scope.tenant,trustedBranchId:scope.branchId,
+    allowlistJson:process.env.CUT_CLUB_STAGING_APPROVED_BRANCHES_JSON||'',
+  }))return catalog;
+  const owner={tenantId:scope.tenant,customerId:member.legacyClientId,branchId:scope.branchId,accountId:member.accountId};
+  // The first read transaction has already committed. The staging adapter
+  // acquires its existing owner lock BEFORE the fresh catalog/session reads.
+  // No nested transaction or independent pool request holds conflicting locks.
+  try{
+    const projected=await readStageRewardProjection(db,owner,token,async(tx,eligible)=>{
+      if(!stageRewardCatalogEnabled()||!await verifyStageRewardOwnerBranch(db,owner,tx))return null;
+      const fresh=await readCatalogSnapshot(tx,token);
+      if(!fresh||fresh.member.linkStatus!=='ACTIVE'||fresh.member.tenantId.toLowerCase()!==owner.tenantId||
+        fresh.member.accountId.toLowerCase()!==owner.accountId.toLowerCase()||
+        fresh.member.legacyClientId!==owner.customerId||fresh.catalog.balance===null||
+        fresh.catalog.balance!==eligible.balance)return null;
+      return {balance:eligible.balance,purchaseEnabled:true,items:fresh.catalog.items.map(item=>({...item,
+        purchaseAvailable:eligible.eligibleItems.some(ready=>ready.id===item.id&&ready.priceCoins===item.priceCoins)&&
+          item.serviceMappingReady&&item.stockState==='available'&&item.priceCoins>0&&eligible.balance>=item.priceCoins,
+      }))} satisfies CutClubCatalog;
+    });
+    if(projected&&stageRewardCatalogEnabled())return projected;
+  }catch{/* Staging readiness failure never unlocks checkout. */}
+  // Revalidate rather than return a snapshot from before a failed authorization.
+  return (await readOnlySnapshot(db,token))?.catalog??null;
 }

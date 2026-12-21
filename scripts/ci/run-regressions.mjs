@@ -76,7 +76,10 @@ export const REGRESSIONS = Object.freeze({
     "src/components/printing/__tests__/LocalPrintConnectionHelp.test.tsx"
   ],
   "pos": [
-    "src/apps/pos/__tests__"
+    "src/apps/pos/__tests__",
+    "src/lib/__tests__/cutClubVoucherPreviewHook.test.tsx",
+    "src/lib/__tests__/cutClubStagingCashierIntegration.test.ts",
+    "src/components/pos/__tests__/cutClubVoucherCashier.test.tsx"
   ],
   "treasury": [
     "src/apps/treasury/__tests__/deployMigration.test.ts",
