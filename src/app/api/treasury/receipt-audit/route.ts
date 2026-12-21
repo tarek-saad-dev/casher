@@ -66,7 +66,7 @@ export async function GET(request: NextRequest) {
     const audit = buildReceiptAudit(result.recordset);
     if (!audit) return json({ error: 'تفاصيل الوارد لم تتطابق. أعد تحميل التقرير.' }, 409);
     return json({
-      branchId: branch.branchId, scope: { dateFrom, dateTo, newDay, shiftMoveId, userId, method },
+      branchId: branch.branchId, scope: { dateFrom, dateTo, newDay, shiftMoveId, cashierFilterApplied: userId !== null, method },
       ...audit, snapshotTime: audit.snapshotTime ?? new Date().toISOString(),
       policy: RECEIPT_AUDIT_POLICY, capabilities,
       classifiedProfitEnabled: isFinancialReportClassificationEnabled(),

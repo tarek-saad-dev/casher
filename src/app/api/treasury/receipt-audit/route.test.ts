@@ -48,7 +48,10 @@ describe('retrospective receipt audit access and scopes', () => {
     expect(input).toEqual({ branchId: 7, tenantId: 'signed-tenant', newDay: '2026-12-21', shiftMoveId: 4, userId: 3, methodId: 8 });
     expect(text).toContain("cm.inOut = N'in'");
     expect(text).not.toContain('>= @dateFrom');
-    expect(await response.json()).toMatchObject({ branchId: 7, rows: [], totalCents: 0, count: 0 });
+    const report = await response.json();
+    expect(report).toMatchObject({ branchId: 7, rows: [], totalCents: 0, count: 0,
+      scope: { shiftMoveId: 4, cashierFilterApplied: true, method: 8 } });
+    expect(report.scope).not.toHaveProperty('userId');
   });
   it('does not run an audit for a payment method outside the authorized tenant', async () => {
     cx.methodExists = false;

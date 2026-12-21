@@ -3,7 +3,7 @@ import { AUDIT_TREATMENT_LABELS, type ReceiptAuditRow } from './retrospectiveRec
 const quoted = (input: string) => '"' + (/^[\s\uFEFF]*[=+@-]|^[\t\r\n]/u.test(input) ? "'" + input : input).replaceAll('"', '""') + '"';
 type Snapshot = {
   rows: ReceiptAuditRow[]; branchId: number; policy: string; snapshotTime: string; classifiedProfitEnabled: boolean;
-  scope: { dateFrom: string | null; dateTo: string | null; newDay: string | null; userId: number | null;
+  scope: { dateFrom: string | null; dateTo: string | null; newDay: string | null; cashierFilterApplied: boolean;
     shiftMoveId: number | null; method: number | 'unassigned' | null };
 };
 export function receiptAuditCsv(snapshot: Snapshot) {
@@ -15,7 +15,7 @@ export function receiptAuditCsv(snapshot: Snapshot) {
       .map(quoted).join(','),
     ...snapshot.rows.map(row => [
       snapshot.branchId, quoted(scope.dateFrom ?? ''), quoted(scope.dateTo ?? ''), quoted(scope.newDay ?? ''),
-      scope.shiftMoveId ?? '', scope.userId ?? '', typeof scope.method === 'string' ? quoted(scope.method) : scope.method ?? '',
+      scope.shiftMoveId ?? '', quoted(scope.cashierFilterApplied ? 'مفعّل' : 'غير مفعّل'), typeof scope.method === 'string' ? quoted(scope.method) : scope.method ?? '',
       quoted(snapshot.snapshotTime), quoted(snapshot.policy), quoted(String(snapshot.classifiedProfitEnabled)),
       row.id, quoted(row.date), quoted(row.businessDate ?? ''), row.categoryId ?? '', row.methodId ?? '',
       (row.amountCents / 100).toFixed(2), quoted(row.recordedCode), quoted(row.recordedBucket),

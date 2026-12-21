@@ -33,10 +33,17 @@ it('without a durable ledger ID cannot verify the tip; export uses only redacted
   expect(report.rows[0]).toMatchObject({ status: 'review', treatment: 'unresolved-review' });
   const csv = receiptAuditCsv({
     branchId: 7, policy: '=injection', classifiedProfitEnabled: false, snapshotTime: '2026-12-22T00:00:00Z',
-    scope: { dateFrom: '2026-12-01', dateTo: '2026-12-21', newDay: null, userId: null, shiftMoveId: null, method: null },
+    scope: { dateFrom: '2026-12-01', dateTo: '2026-12-21', newDay: null, cashierFilterApplied: true, shiftMoveId: null, method: null },
     rows: report.rows,
   });
   expect(csv.startsWith('\uFEFF')).toBe(true);
   expect(csv).toContain('"\'=injection"');
+  expect(csv).toContain('مفعّل');
   expect(csv).not.toContain('Do Not Export');
+  const leaked = receiptAuditCsv({
+    branchId: 7, policy: 'v1', classifiedProfitEnabled: false, snapshotTime: '2026-12-22T00:00:00Z',
+    scope: { ...({ userId: 872145 } as object), dateFrom: null, dateTo: null, newDay: '2026-12-21',
+      cashierFilterApplied: true, shiftMoveId: null, method: null }, rows: report.rows,
+  });
+  expect(leaked).not.toContain('872145');
 });
