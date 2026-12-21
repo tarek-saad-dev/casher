@@ -115,6 +115,7 @@ describe('GET /api/client/lookup', () => {
     await expect(res.json()).resolves.toEqual({
       ok: true,
       found: true,
+      // The route passes the service profile through; masking happens where the row is read.
       client: {
         id: 123,
         name: 'Test User',
@@ -124,6 +125,19 @@ describe('GET /api/client/lookup', () => {
         email: 'test@example.com',
       },
     });
+  });
+
+  it('refuses to save a masked value back over the record', async () => {
+    const mod = await import('@/app/api/client/update/route');
+    const res = await mod.PATCH(
+      new NextRequest('http://localhost/api/client/update', {
+        method: 'PATCH',
+        body: JSON.stringify({ clientId: 123, address: '\u2022\u2022\u2022\u2022Ca\u2022\u2022' }),
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    expect(res.status).toBe(400);
+    await expect(res.json()).resolves.toEqual({ ok: false, message: 'Masked values cannot be saved' });
   });
 
   it('returns not-found contract', async () => {

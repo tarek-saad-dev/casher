@@ -49,6 +49,14 @@ export async function PATCH(req: NextRequest) {
   }
 
   const { fields, hasEditableField } = pickEditableClientUpdateFields(body);
+  // A masked record can be read but never written back: a pre-filled form that saves what it was
+  // shown would overwrite a real address with bullets.
+  if (Object.values(fields).some((value) => typeof value === 'string' && value.includes('\u2022'))) {
+    return NextResponse.json(
+      { ok: false, message: 'Masked values cannot be saved' },
+      { status: 400 },
+    );
+  }
   if (!hasEditableField) {
     return NextResponse.json(
       { ok: false, message: 'No fields to update' },

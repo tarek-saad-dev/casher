@@ -165,7 +165,7 @@ export async function loadGroupDailyTreasury(day: string): Promise<GroupDailyTre
     b.salesInflow += sales;
     b.incomeInflow += income;
     b.expenseOutflow += expense;
-    if (name.includes('نقد')) b.cashNet += net;
+    if (/نقد|كاش|cash/i.test(name)) b.cashNet += net;
 
     const bpm = b.pm.get(key) ?? {
       paymentMethodId: pmId,

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
-import { getPool } from '@/lib/db';
-import { isAuthResult, requireAdmin } from '@/lib/api-auth';
+import { getPool, sql } from '@/lib/db';
+import { isAuthResult, logSecurityEvent, requirePlatformOperator } from '@/lib/api-auth';
+import { resolveLegacyBootstrapTenantId } from '@/platform/tenant/legacyBootstrapSeam';
 import { ensureWorkforceAvailabilityGrants } from '@/lib/permissions/workforceAvailabilityPermissions';
 
 export const runtime = 'nodejs';
@@ -191,8 +192,13 @@ const ROLE_ACCESS: { role: string; pages: string[]; canEdit?: boolean; canDelete
   },
 ];
 
+/**
+ * Roles and pages are platform data, not tenant data: the same tables are read by every tenant and
+ * the super_admin role exists for the platform owner. A tenant admin must not be able to re-run it,
+ * so the gate is the platform operator, not the tenant admin.
+ */
 export async function POST() {
-  const auth = await requireAdmin();
+  const auth = await requirePlatformOperator();
   if (!isAuthResult(auth)) return auth;
 
   try {
@@ -251,17 +257,31 @@ export async function POST() {
     // Phase 3B.1 — focused idempotent ensure for workforce availability page
     await ensureWorkforceAvailabilityGrants(db);
 
-    // ── Seed UserRoles — Tarek = super_admin + admin, others by UserLevel ─────
-    const usersRes = await db.request().query(`
-      SELECT UserID, UserName, loginName, UserLevel, isDeleted FROM dbo.TblUser
-    `);
+    // ── Seed UserRoles — the caller tenant only, never by name ────────────────
+    //
+    // TblUser is a legacy global table: the same row can belong to more than one tenant, and a
+    // name is not an identity. Reading every user and granting by `loginName === 'Tarek'` reached
+    // users of other tenants and handed them super_admin. This reads only the members of the
+    // caller's tenant, and super_admin is granted to the platform operator alone, never by name.
+    // Roles and pages are platform data. The user rows this seeds are the platform tenant's own
+    // members: the caller is a platform operator, so that is the only tenant it can speak for.
+    const platformTenantId = await resolveLegacyBootstrapTenantId('platform-operator-tenant');
+    const usersRes = await db
+      .request()
+      .input('tenantId', sql.UniqueIdentifier, platformTenantId)
+      .query(`
+        SELECT u.UserID, u.UserName, u.loginName, u.UserLevel, u.isDeleted
+        FROM dbo.TblUser u
+        INNER JOIN dbo.TenantMembership m
+          ON m.LegacyUserId = u.UserID AND m.TenantId = @tenantId
+      `);
 
     for (const user of usersRes.recordset) {
       if (user.isDeleted) continue;
 
       const rolesToAssign: string[] = [];
 
-      if (user.loginName === 'Tarek' || user.UserName === 'Tarek') {
+      if (user.UserID === auth.userId) {
         rolesToAssign.push('super_admin', 'admin');
       } else if (user.UserLevel === 'admin') {
         rolesToAssign.push('admin');
@@ -270,6 +290,12 @@ export async function POST() {
       }
 
       for (const roleKey of rolesToAssign) {
+        logSecurityEvent('permissions_seed_grant', {
+          tenantId: platformTenantId,
+          callerUserId: auth.userId,
+          targetUserId: user.UserID,
+          roleKey,
+        });
         await db.request()
           .input('uid',     user.UserID)
           .input('roleKey', roleKey)
