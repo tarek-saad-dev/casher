@@ -1,0 +1,21 @@
+name: Gleem deduction pilot contract
+on:
+  pull_request:
+    branches: [feat/forward-deduction-offset-link]
+permissions:
+  contents: read
+jobs:
+  contract:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'docs/gleem-deduction-offset-pilot'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npx vitest run src/lib/treasury/__tests__/gleemDeductionPilotCapability.test.ts
