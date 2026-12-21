@@ -101,7 +101,7 @@ export const CASHIER_REPORT_ROUTE_LOADERS: Readonly<
   },
   loyalty_client_read: async () => {
     const mod = await import('@/app/api/loyalty/client/[clientId]/route');
-    return { GET: async (request, params) => (await mod.GET(request, { params: Promise.resolve({ id: params.id ?? '' }) })) as unknown as Response };
+    return { GET: async (request, params) => (await mod.GET(request, { params: Promise.resolve({ clientId: params.clientId ?? '' }) })) as unknown as Response };
   },
   inventory_branch: async () => {
     const mod = await import('@/app/api/inventory/branch/route');
