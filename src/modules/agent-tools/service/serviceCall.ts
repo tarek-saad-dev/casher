@@ -138,6 +138,7 @@ function typedBody(
   definition: AgentToolDefinition,
   values: Readonly<Record<string, string>>,
 ): Record<string, unknown> {
+  if (definition.bodyMap) return definition.bodyMap(values);
   const body: Record<string, unknown> = {};
   for (const field of definition.body ?? []) {
     const value = values[field.name];
@@ -443,7 +444,7 @@ export async function runServiceToolCall(
       requestId: ctx.requestId,
       caller: token.name,
       method: definition.method,
-      body: definition.method === 'POST' ? typedBody(definition, validation.body) : undefined,
+      body: definition.method === 'GET' ? undefined : typedBody(definition, validation.body),
     });
   } catch (error) {
     return refuse({
