@@ -15,9 +15,13 @@ The existing shared single-movement guard checks all protected edit/delete/rever
 paths that use it before touching either linked leg; confirm inventory coverage
 before enabling capture. Hard delete is additionally blocked by cash FKs.
 
-Current patch deliberately does not enable consumption for P&L and does not
-change any displayed or archived profit result. Before release, complete and
-review the separate profit-only reader for exact linked incoming counterparts.
+The classified-profit reader is independently default-off
+(`TREASURY_DEDUCTION_OFFSET_CLASSIFICATION_ENABLED`). It never names the proposed
+tables with the flag off. With it enabled, it only reclassifies exact linked
+incoming offsets, never filters them out of gross cash. Do not enable either
+flag before schema, guarded write inventory, command replay, and the isolated
+acceptance below are approved. If reads are enabled they must remain enabled
+for already-linked data even if capture is paused.
 Physical payment balances, gross cash-in/out, payable and controlled overrides
 must remain invariant. No old record can enter authorized forward-only capture.
 No automatic historical classification, including the seven December candidates.
@@ -31,3 +35,40 @@ reused legs (including opposite role), wrong tenant/branch/day/method/amount and
 voided or missing ledger, transaction rollback after linking, one-leg edits
 blocked with 409, exact cash/net/payable parity and no effects on ordinary income
 or old rows. Rollback disables capture; don't drop populated link audit tables.
+
+### Prerequisite: durable replay and complete mutation inventory
+
+The pair membership uniqueness protects cash references, not the business
+command from producing two distinct pairs after HTTP retries. Capture remains
+off until the UI retains an idempotency key per action, and the server resolves
+a unique tenant-scoped request key on the same SERIALIZABLE transaction
+**before** any ID allocation or ledger write. Compare saved, structured request
+details (branch, employee, period, amount in cents, method), reject mismatches
+with 409, and return the original response on exact replay. Do not generate a
+fresh server key per retry. Check all legacy cash amount/category/method/branch
+mutation paths, including hard delete and low-level reversals. A future paired
+correction must be audited, atomically reverse both legs and the employee debit,
+and record an immutable replacement rather than modify this link.
+
+### Disposable SQL Server protocol
+
+1. Obtain an isolated SQL Server database cloned from a **schema-only** export
+   of the tested version with ephemeral credentials, not a shared staging
+   environment or production data; apply baseline migrations there before
+   loading synthetic fixtures. Verify distinct host/database, then apply the
+   proposed SQL file twice and compare tables, constraints and triggers.
+2. Run with both flags off: compare deductions API JSON and cash/payable/report
+   totals against baseline. Then enable capture in the disposable app only.
+   Seed two tenants, branches, shifts, methods, mapped employees and one normal
+   store receipt. Post one real deductions request with a controlled fault
+   immediately before commit to prove that both rows, debit and link roll back.
+3. Submit concurrent retries and changed payload for one test request key; prove
+   exactly one creation and exact replay, a 409 for changes, and no extra
+   CashMove/ledger rows. Test cross-tenant/branch, swapped/reused IDs, unequal
+   amounts, wrong method, mismatched date/day/shift, and missing/voided ledger.
+4. Check one-leg edit/delete/reverse across API paths returns 409. With the
+   profit reader enabled, compare gross payments, actual cash net, closing
+   snapshot and employee payable before/after. Verify only the typed incoming
+   counterpart changes the classified profit, exact archived/legacy categories
+   and manual overrides retain baseline behavior. Remove disposable database
+   after recording counts/assertions only.
