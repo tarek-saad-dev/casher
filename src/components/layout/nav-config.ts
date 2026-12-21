@@ -146,6 +146,7 @@ export const NAV_SECTIONS: NavSection[] = [
     items: [
       { href: '/admin/reports/full-day', label: 'تقرير اليوم كامل', icon: Sun       },
       { href: '/reports/monthly',        label: 'التقرير الشهري',   icon: BarChart3 },
+      { href: '/reports/monthly/products', label: 'تقارير المنتجات', icon: BarChart3 },
     ],
   },
   {

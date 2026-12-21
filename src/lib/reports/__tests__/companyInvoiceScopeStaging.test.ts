@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import sql from 'mssql';
-import { companyCashMovePredicate, companyInvoicePredicate, productOnlyInvoiceSql } from '../companyInvoiceScope';
+import { companyCashMovePredicate, companyInvoicePredicate, separatedProductInvoiceSql } from '../companyInvoiceScope';
+import { PRODUCT_REPORT_SQL } from '../productInvoiceReport';
 
 describe.runIf(process.env.COMPANY_INVOICE_STAGING === '1')('company invoice partition: guarded SQL Server staging', () => {
   it('executes the predicates against the actual staging schema and reconciles the partition', async () => {
@@ -47,13 +48,38 @@ describe.runIf(process.env.COMPANY_INVOICE_STAGING === '1')('company invoice par
         SELECT COUNT(*) total FROM dbo.TblinvServHead h WHERE ${invoiceScope};
         SELECT COUNT(*) total FROM dbo.TblinvServHead h WHERE ${invoiceScope} AND ${companyInvoicePredicate()};
         SELECT COUNT(*) total FROM dbo.TblinvServHead h WHERE ${invoiceScope}
-          AND h.invDate >= CONVERT(date,'20261201',112) AND ${productOnlyInvoiceSql()};
+          AND ${separatedProductInvoiceSql()};
         SELECT COUNT(*) total FROM dbo.TblCashMove cm WHERE ${cashScope};
         SELECT COUNT(*) total FROM dbo.TblCashMove cm WHERE ${cashScope} AND ${companyCashMovePredicate()};
       `);
       const sets = result.recordsets as unknown as Array<Array<{total:number}>>;
       expect(Number(sets[1][0].total) + Number(sets[2][0].total) === Number(sets[0][0].total)).toBe(true);
       expect(Number(sets[4][0].total) <= Number(sets[3][0].total)).toBe(true);
+
+      const candidate = (await pool.request().query(`
+        SELECT TOP 1 h.BranchID FROM dbo.TblinvServHead h
+        WHERE h.BranchID IS NOT NULL AND h.invType=N'مبيعات' ORDER BY h.invDate DESC
+      `)).recordset[0];
+      if (!candidate) throw new Error('Staging contains no invoice branch to verify');
+      const bind = () => pool.request()
+        .input('branchId', sql.Int, candidate.BranchID)
+        .input('startDate', sql.Date, '2026-12-01')
+        .input('endDate', sql.Date, '2026-12-31');
+      const output = await bind().input('offset', sql.Int, 0).input('pageSize', sql.Int, 50).query(PRODUCT_REPORT_SQL);
+      const [summary, invoices] = output.recordsets as unknown as [
+        { invoiceCount: number; total: number }[],
+        { invoiceDate: string; amount: number }[],
+      ];
+      const expected = (await bind().query(`
+        SELECT COUNT(*) AS invoiceCount, ISNULL(SUM(CAST(ISNULL(h.GrandTotal, 0) AS decimal(19,2))),0) AS total
+        FROM dbo.TblinvServHead h
+        WHERE h.BranchID=@branchId AND h.invType=N'مبيعات'
+          AND h.invDate>=@startDate AND h.invDate<DATEADD(day,1,@endDate)
+          AND NOT ${companyInvoicePredicate()};
+      `)).recordset[0];
+      expect(summary[0]).toEqual(expected);
+      expect(invoices).toHaveLength(Math.min(summary[0].invoiceCount, 50));
+      expect(invoices.every(row => row.invoiceDate >= '2026-12-01' && row.invoiceDate <= '2026-12-31')).toBe(true);
     } finally { await pool.close(); }
   }, 120000);
 });

@@ -49,12 +49,17 @@ export function companyInvoicePredicate(h: HeaderAlias = 'h'): string {
     OR NOT ${productOnlyInvoiceSql(h)})`;
 }
 
+/** Same December-and-later cohort excluded by companyInvoicePredicate. */
+export function separatedProductInvoiceSql(h: HeaderAlias = 'h'): string {
+  return `NOT ${companyInvoicePredicate(h)}`;
+}
+
 /** Only for company reports, never for the operational treasury or cash drawer. */
 export function companyCashMovePredicate(): string {
   return `NOT EXISTS (
     SELECT 1 FROM dbo.TblinvServHead productHead
     WHERE productHead.BranchID = cm.BranchID
-      AND NOT ${companyInvoicePredicate('productHead')}
+      AND ${separatedProductInvoiceSql('productHead')}
       AND (
         (productHead.invID = cm.invID AND productHead.invType = cm.invType
           AND cm.invType IN (N'مبيعات', N'مبيعات بالكارت'))

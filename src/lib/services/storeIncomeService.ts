@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { getPool, sql } from '@/lib/db';
+import { companyCashMovePredicate } from '@/lib/reports/companyInvoiceScope';
 import { getMonthDateRange, roundMoney } from '@/lib/reportMonthUtils';
 import {
   STORE_OTHER_BUSINESS_INCOME_CATEGORY,
@@ -222,6 +223,7 @@ export async function sumStoreOtherBusinessIncomeForMonth(
         AND cm.EmpID IS NULL
         AND cat.CatName = @catName
         AND ISNULL(cm.IsEmployeePayrollIncome, 0) = 0
+        AND ${companyCashMovePredicate()}
     `);
 
   return roundMoney(Number(result.recordset[0]?.Total) || 0);
@@ -260,6 +262,7 @@ export async function listStoreOtherBusinessIncomeForMonth(
         AND cm.EmpID IS NULL
         AND cat.CatName = @catName
         AND ISNULL(cm.IsEmployeePayrollIncome, 0) = 0
+        AND ${companyCashMovePredicate()}
       ORDER BY cm.invDate DESC, cm.invTime DESC, cm.ID DESC
     `);
 
