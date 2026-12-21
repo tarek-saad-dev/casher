@@ -386,6 +386,8 @@ function PartnersReportPageContent({
             />
 
             <PartnersEmployeeFlowSection
+              year={year}
+              month={month}
               totals={
                 report?.employeeSummaryTotals ?? {
                   totalShopRevenue: 0,
