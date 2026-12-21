@@ -10,7 +10,7 @@ import ExpenseByCategoryView from '@/components/reports/expenses/ExpenseByCatego
 import ExpenseTransactionsTable from '@/components/reports/expenses/ExpenseTransactionsTable';
 import FinancialClassificationPanel from '@/components/reports/FinancialClassificationPanel';
 import type { MonthlyExpensesReport } from '@/lib/types';
-import { formatArabicNumber } from '@/lib/formatArabicNumbers';
+import { formatExpenseNumber } from '@/components/reports/expenses/expenseFormat';
 
 const ARABIC_MONTHS = [
   'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
@@ -71,16 +71,16 @@ export default function MonthlyExpensesReportPage() {
 
   return (
     <div className="min-h-full bg-background p-3 sm:p-6">
-      <div className="max-w-7xl mx-auto space-y-6">
+      <div className="max-w-7xl mx-auto space-y-4 sm:space-y-6">
         {/* Header */}
         <div className="flex items-center gap-3">
-          <div className="p-3 bg-primary/10 rounded-lg">
+          <div className="shrink-0 p-2.5 sm:p-3 bg-primary/10 rounded-lg">
             <FileText className="h-6 w-6 text-primary" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold">تقرير المصروفات الشهرية</h1>
+            <h1 className="text-xl sm:text-2xl font-bold">تقرير المصروفات الشهرية</h1>
             <p className="text-sm text-muted-foreground">
-              {ARABIC_MONTHS[month - 1]} {formatArabicNumber(year)}
+              {ARABIC_MONTHS[month - 1]} {formatExpenseNumber(year)}
               {isCurrentMonth && ' (الشهر الحالي)'}
             </p>
           </div>
@@ -115,10 +115,10 @@ export default function MonthlyExpensesReportPage() {
         {/* Tab Navigation */}
         {report && (
           <div className="bg-card border border-border rounded-lg p-2">
-            <div className="flex flex-wrap gap-2">
+            <div className="flex gap-2 overflow-x-auto">
               <button
                 onClick={() => setActiveTab('summary')}
-                className={`flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium transition-colors whitespace-nowrap ${
+                className={`flex min-h-11 shrink-0 items-center gap-2 px-4 py-2 rounded-md text-sm font-medium transition-colors whitespace-nowrap sm:min-h-9 ${
                   activeTab === 'summary'
                     ? 'bg-primary text-primary-foreground'
                     : 'hover:bg-surface-muted'
@@ -129,7 +129,7 @@ export default function MonthlyExpensesReportPage() {
               </button>
               <button
                 onClick={() => setActiveTab('category-breakdown')}
-                className={`flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium transition-colors whitespace-nowrap ${
+                className={`flex min-h-11 shrink-0 items-center gap-2 px-4 py-2 rounded-md text-sm font-medium transition-colors whitespace-nowrap sm:min-h-9 ${
                   activeTab === 'category-breakdown'
                     ? 'bg-primary text-primary-foreground'
                     : 'hover:bg-surface-muted'
@@ -140,7 +140,7 @@ export default function MonthlyExpensesReportPage() {
               </button>
               <button
                 onClick={() => setActiveTab('daily-trend')}
-                className={`flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium transition-colors whitespace-nowrap ${
+                className={`flex min-h-11 shrink-0 items-center gap-2 px-4 py-2 rounded-md text-sm font-medium transition-colors whitespace-nowrap sm:min-h-9 ${
                   activeTab === 'daily-trend'
                     ? 'bg-primary text-primary-foreground'
                     : 'hover:bg-surface-muted'
@@ -151,7 +151,7 @@ export default function MonthlyExpensesReportPage() {
               </button>
               <button
                 onClick={() => setActiveTab('transactions')}
-                className={`flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium transition-colors whitespace-nowrap ${
+                className={`flex min-h-11 shrink-0 items-center gap-2 px-4 py-2 rounded-md text-sm font-medium transition-colors whitespace-nowrap sm:min-h-9 ${
                   activeTab === 'transactions'
                     ? 'bg-primary text-primary-foreground'
                     : 'hover:bg-surface-muted'
@@ -210,7 +210,7 @@ export default function MonthlyExpensesReportPage() {
 
         {/* Empty State - No Report Yet */}
         {!report && !loading && !error && (
-          <div className="bg-card border border-border rounded-lg p-12 text-center">
+          <div className="bg-card border border-border rounded-lg p-8 sm:p-12 text-center">
             <FileText className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
             <p className="text-lg text-muted-foreground">
               اختر الشهر والسنة ثم اضغط "تحديث" لعرض التقرير
