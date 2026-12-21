@@ -1,5 +1,6 @@
 'use client';
 
+import IncomeEntryGuidance from '@/components/treasury/IncomeEntryGuidance';
 import {
   useCallback,
   useEffect,
@@ -492,6 +493,7 @@ export default function PastDateIncomeModal({
 
             <section aria-label="نوع الإيراد" className="space-y-3">
               <p className="text-sm font-semibold text-foreground">نوع التسجيل</p>
+              <IncomeEntryGuidance pastDate={!attachToOpenDay} />
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
