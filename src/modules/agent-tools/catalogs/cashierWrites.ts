@@ -10,7 +10,6 @@
  * bridge refuses those unless the token names them in `approvedWrites`, so enabling one is a config
  * change a person makes, not a side effect of shipping a tool.
  */
-import { randomUUID } from 'crypto';
 import { computeInvoiceItemsTotals } from '@/lib/sales/service-line-totals';
 import type { AgentToolDefinition } from '../types';
 import { resolveClientForBooking } from '../service/clientResolver';
@@ -225,9 +224,6 @@ export const CASHIER_WRITE_TOOL_CATALOG: readonly AgentToolDefinition[] = [
         payCash: Number(values.payCash ?? 0),
         payVisa: Number(values.payVisa ?? 0),
         notes: values.notes ?? '',
-        // With POS sale idempotency on, /api/sales refuses a sale without a request id, and with it
-        // off it refuses one that carries an id. Each agent call is a new sale, so it gets a new id.
-        ...(process.env.POS_SALE_IDEMPOTENCY_ENABLED === 'true' ? { requestId: randomUUID() } : {}),
       };
     },
     checks: [{ kind: 'branch_operation' }],
@@ -806,5 +802,49 @@ export const CASHIER_WRITE_TOOL_CATALOG: readonly AgentToolDefinition[] = [
     risk: 'write',
     requiresApproval: false,
     useCase: 'يمسح فاتورة مبيعات غلط',
+  },
+  {
+    name: 'day_close',
+    title: 'قفل اليوم',
+    description:
+      'Close the branch business day. Refuses while any shift is still open unless forceCloseShifts is sent, and forcing ends those shifts, so it is only for a day that is genuinely finished.',
+    method: 'POST',
+    routePath: '/api/day/close',
+    routeModule: '@/app/api/day/close/route',
+    pathParams: [],
+    query: [],
+    body: [
+      { name: 'forceCloseShifts', type: 'enum', required: false, enumValues: ['true', 'false'] as const, description: 'Close open shifts as part of the day close' },
+    ],
+    bodyMap: (values) => ({ forceCloseShifts: values.forceCloseShifts === 'true' }),
+    checks: [{ kind: 'branch_operation' }],
+    scope: 'branch',
+    risk: 'write',
+    requiresApproval: false,
+    useCase: 'يقفل يوم العمل بعد ما الشيفتات تخلص',
+  },
+  {
+    name: 'payroll_close',
+    title: 'قفل يوم الموظفين',
+    description:
+      'The قفل اليوم button on the daily-payroll page: closes the employee work day for a date after its readiness check. Refuses until every employee on that day has attendance closed.',
+    method: 'POST',
+    routePath: '/api/admin/hr/daily-payroll/close',
+    routeModule: '@/app/api/admin/hr/daily-payroll/close/route',
+    pathParams: [],
+    query: [],
+    body: [
+      { name: 'workDate', type: 'date', required: true, description: 'Work date (YYYY-MM-DD)' },
+      { name: 'branchId', type: 'integer', required: false, minimum: 1, description: 'Branch id, defaults to the session branch' },
+    ],
+    bodyMap: (values) => ({
+      workDate: values.workDate,
+      ...(values.branchId ? { branchId: Number(values.branchId) } : {}),
+    }),
+    checks: [{ kind: 'page', pagePath: '/admin/hr' }, { kind: 'branch_operation' }],
+    scope: 'branch',
+    risk: 'write',
+    requiresApproval: false,
+    useCase: 'يقفل يوم الموظفين بعد ما الحضور يخلص',
   },
 ];

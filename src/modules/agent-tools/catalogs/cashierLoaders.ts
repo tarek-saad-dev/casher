@@ -108,4 +108,16 @@ export const CASHIER_AGENT_TOOL_ROUTE_LOADERS: Readonly<
     const mod = await import('@/app/api/employees/route');
     return { GET: (request) => mod.GET(request) };
   },
+  employee_ledger_read: async () => {
+    const mod = await import('@/app/api/admin/hr/employee-ledger/route');
+    return { GET: (request) => mod.GET(request) };
+  },
+  employee_ledger_summary: async () => {
+    const mod = await import('@/app/api/admin/hr/employee-ledger/summary/route');
+    return { GET: (request) => mod.GET(request) };
+  },
+  payroll_readiness: async () => {
+    const mod = await import('@/app/api/admin/hr/daily-payroll/readiness/route');
+    return { GET: (request) => mod.GET(request) };
+  },
 };
