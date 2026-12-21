@@ -8,6 +8,8 @@ const fixture = vi.hoisted(() => ({
   requests: [] as { query: string; bindings: Record<string, string | number> }[],
   failDetail: false,
   unknownLine: false,
+  professionalFixture: false,
+  failEnrichment: false,
 }));
 
 vi.mock('@/lib/api-auth', () => ({
@@ -37,7 +39,17 @@ vi.mock('@/lib/db', () => ({
         },
         async query(query: string) {
           fixture.requests.push({ query, bindings });
+          if (query.includes('AS hasLedger')) return { recordset: [{ hasLedger: 1, hasSettlement: 1 }] };
           if (query.includes('WITH Incoming')) {
+            if (fixture.failEnrichment && query.includes('AS ProfessionalCashInKind')) throw Error('proven schema unavailable');
+            if (fixture.professionalFixture) return {
+              recordsets: [[
+                { Inflow: 20, InvoiceType: 'مبيعات', InvoiceId: 12 },
+                { Inflow: 5, InvoiceType: 'ايرادات', CategoryName: 'تبس', CategoryId: 8, ProfessionalCashInKind: 'employee-tips' },
+                { Inflow: 3, InvoiceType: 'ايرادات', CategoryName: 'معادلة', CategoryId: 9 },
+                { Inflow: 2, InvoiceType: 'ايرادات', CategoryName: 'تحويل', CategoryId: 10, InternalPaymentTransfer: 1 },
+              ], [{ InvoiceType: 'مبيعات', InvoiceId: 12, DetailId: 1, ProductId: 1, ProductType: 'pro', LineNet: 20 }]],
+            };
             if (fixture.failDetail) throw Error('optional analytical read failed');
             return {
               recordsets: [[{ Inflow: 30, InvoiceType: 'مبيعات', InvoiceId: 12 }],
@@ -69,6 +81,9 @@ describe('daily treasury source read', () => {
     fixture.requests.length = 0;
     fixture.failDetail = false;
     fixture.unknownLine = false;
+    fixture.professionalFixture = false;
+    fixture.failEnrichment = false;
+    fixture.requirePage.mockClear();
     setCashMoveReversalColumnsCacheForTests(null);
   });
 
@@ -162,4 +177,58 @@ describe('daily treasury source read', () => {
     expect((await GET(request('dateFrom=2020-01-01&dateTo=2026-12-31'))).status).toBe(200);
   });
 
+});
+
+
+describe('opt-in professional treasury sections', () => {
+  const query = 'includeIncomeSources=1&includeProfessionalIncomeGroups=1&expectedBranchId=4&newDay=2026-12-21';
+
+  beforeEach(() => {
+    fixture.requireBranch.mockResolvedValue({ branchId: 4, canViewReports: true });
+    fixture.requirePage.mockClear();
+    fixture.requirePage.mockResolvedValue({ ok: true, roles: ['manager'] });
+    fixture.requests.length = 0;
+    fixture.failDetail = false;
+    fixture.professionalFixture = true;
+    fixture.failEnrichment = false;
+  });
+
+  it('adds manager-only proof sections without changing any old closing sum or route payload field', async () => {
+    const result = await GET(request(query));
+    const payload = await result.json();
+    expect(payload.summary).toMatchObject({ totalInflow: 30, totalOutflow: 5, grandNet: 25 });
+    expect(payload.incomeSources.map((row: { label: string }) => row.label)).toContain('تبس');
+    expect(payload.professionalIncomeSources).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: 'employee-tips', amount: 5 }),
+      expect.objectContaining({ key: 'internal-payment-transfers', amount: 2 }),
+      expect.objectContaining({ label: 'معادلة', amount: 3 }),
+    ]));
+    expect(result.headers.get('cache-control')).toBe('private, no-store');
+    expect(fixture.requirePage).toHaveBeenCalledWith('/treasury/daily');
+    const read = fixture.requests.find(x => x.query.includes('AS ProfessionalCashInKind'))!;
+    expect(read.bindings).toMatchObject({ branchId: 4, newDay: '2026-12-21' });
+    expect(read.query).toContain('cm.BranchID = @branchId');
+    expect(read.query).not.toMatch(/\b(?:INSERT|UPDATE|DELETE|MERGE)\b/i);
+  });
+
+  it('never queries role-sensitive proof for a cashier, stale branch, or invalid date scope', async () => {
+    fixture.requirePage.mockResolvedValueOnce({ ok: true, roles: ['cashier'] });
+    for (const q of [query, query.replace('expectedBranchId=4', 'expectedBranchId=7'), query.replace('&newDay=2026-12-21', '&dateFrom=2026-10-01&dateTo=2026-12-31')]) {
+      const result = await GET(request(q));
+      expect(result.status).toBe(200);
+      expect(await result.json()).not.toHaveProperty('professionalIncomeSources');
+    }
+    expect(fixture.requests.some(x => x.query.includes('AS hasLedger') || x.query.includes('AS ProfessionalCashInKind'))).toBe(false);
+  });
+
+  it('continues returning the old reconciled cash source data if optional proof fails', async () => {
+    fixture.failEnrichment = true;
+    const result = await GET(request(query));
+    expect(result.status).toBe(200);
+    const payload = await result.json();
+    expect(payload).not.toHaveProperty('professionalIncomeSources');
+    expect(payload.incomeSources).toEqual(expect.arrayContaining([expect.objectContaining({ key: 'products', amount: 20 })]));
+    expect(payload.summary.totalInflow).toBe(30);
+    expect(fixture.requests.filter(x => x.query.includes('WITH Incoming'))).toHaveLength(2);
+  });
 });

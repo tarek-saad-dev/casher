@@ -10,6 +10,8 @@ import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
 import { appendTreasuryCashMoveFilters } from '@/lib/services/treasuryCashMoveFilters';
 import { tenantIdForBranchContext } from '@/platform/masterData/tenantScope';
 import { dailyTreasuryIncomeSql } from '@/lib/treasury/dailyIncomeSql';
+import { PROFESSIONAL_CASH_IN_SCHEMA_SQL, professionalCashInProofSql } from '@/lib/treasury/professionalCashInProofSql';
+import { verifiedEmployeeTipSql } from '@/lib/accounting/verifiedEmployeeTipsSql';
 import { buildDailyTreasuryIncomeSources, buildUntypedTreasuryInvoiceBreakdown, isTreasuryInvoiceEvidenceRole, type TreasuryIncomeGroup, type TreasurySaleLine } from '@/lib/treasury/incomeBreakdown';
 
 const DAY_MS = 86_400_000;
@@ -254,15 +256,40 @@ export async function GET(request: NextRequest) {
     }
     
     let incomeSources: DailyTreasuryData['incomeSources'];
+    let professionalIncomeSources: DailyTreasuryData['professionalIncomeSources'];
     if (evidenceRequested || (searchParams.get('includeIncomeSources') === '1' && (params.newDay || params.dateFrom || params.dateTo || params.shiftMoveId))) {
       try {
         const tenantId = await tenantIdForBranchContext(branch, db);
-        const req = db.request().input('branchId', sql.Int, branch.branchId).input('tenantId', sql.UniqueIdentifier, tenantId);
-        for (const [key, value] of Object.entries(params)) {
-          req.input(key, key === 'shiftMoveId' || key === 'userId' ? sql.Int : sql.Date, value);
+        const connection = db;
+        const branchId = branch.branchId;
+        async function readIncome(proof?: string) {
+          const req = connection.request().input('branchId', sql.Int, branchId).input('tenantId', sql.UniqueIdentifier, tenantId);
+          for (const [key, value] of Object.entries(params)) {
+            req.input(key, key === 'shiftMoveId' || key === 'userId' ? sql.Int : sql.Date, value);
+          }
+          const result = await req.query(dailyTreasuryIncomeSql(whereClause, evidenceRequested, proof));
+          return result.recordsets as unknown as [TreasuryIncomeGroup[], TreasurySaleLine[]];
         }
-        const result = await req.query(dailyTreasuryIncomeSql(whereClause, evidenceRequested));
-        const [rows, lines] = result.recordsets as unknown as [TreasuryIncomeGroup[], TreasurySaleLine[]];
+        let enhanced: [TreasuryIncomeGroup[], TreasurySaleLine[]] | undefined;
+        if (!evidenceRequested && searchParams.get('includeProfessionalIncomeGroups') === '1'
+          && branch.canViewReports && String(branch.branchId) === searchParams.get('expectedBranchId')
+          && validEvidenceScope(searchParams)) {
+          try {
+            const access = await requirePageAccess('/treasury/daily');
+            if (isAuthResult(access) && isTreasuryInvoiceEvidenceRole(access)) {
+              const probe = await connection.request().query(PROFESSIONAL_CASH_IN_SCHEMA_SQL);
+              const { hasLedger, hasSettlement } = probe.recordset[0] ?? {};
+              const proof = professionalCashInProofSql({
+                hasLedger: Number(hasLedger) === 1, hasSettlement: Number(hasSettlement) === 1,
+                verifiedTipSql: verifiedEmployeeTipSql('cm', 'cat'),
+              });
+              enhanced = await readIncome(proof);
+            }
+          } catch {
+            // An optional grouping must not disable the already-reconciled closing detail.
+          }
+        }
+        const [rows, lines] = enhanced ?? await readIncome();
         if (evidenceRequested) {
           const evidence = buildUntypedTreasuryInvoiceBreakdown(rows, lines, totalInflow, branch.branchId);
           if (!evidence) {
@@ -271,6 +298,9 @@ export async function GET(request: NextRequest) {
           return NextResponse.json(evidence, { headers: privateHeaders });
         }
         incomeSources = buildDailyTreasuryIncomeSources(rows, lines, totalInflow);
+        if (enhanced && incomeSources) {
+          professionalIncomeSources = buildDailyTreasuryIncomeSources(rows, lines, totalInflow, undefined, true) ?? undefined;
+        }
       } catch {
         // A failed analytical read must not prevent reconciliation or changing shifts.
         if (evidenceRequested) {
@@ -285,17 +315,19 @@ export async function GET(request: NextRequest) {
       paymentMethods,
       filters: filterInfo,
       incomeSources,
+      professionalIncomeSources,
     };
 
+    const responseOptions = professionalIncomeSources ? { headers: privateHeaders } : undefined;
     if (!isFinancialReportClassificationEnabled()) {
-      return NextResponse.json(response);
+      return NextResponse.json(response, responseOptions);
     }
 
     const treasuryStart = dateFrom ?? filterInfo.dayDate ?? dateTo;
     const treasuryEnd = dateTo ?? filterInfo.dayDate ?? dateFrom;
 
     if (!treasuryStart || !treasuryEnd) {
-      return NextResponse.json(response);
+      return NextResponse.json(response, responseOptions);
     }
 
     const classification = await maybeBuildClassificationPayloadForDateRange({
@@ -312,7 +344,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       ...response,
       ...classification,
-    });
+    }, responseOptions);
     
   } catch (error) {
     console.error('[api/treasury/daily-summary] GET error:', error);

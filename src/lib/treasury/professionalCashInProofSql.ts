@@ -1,0 +1,86 @@
+import { STORE_NON_REVENUE_CASH_IN_CATEGORY, STORE_OTHER_BUSINESS_INCOME_CATEGORY } from '@/lib/accounting/storeIncome';
+import { liveCashMovePredicate } from '@/lib/treasury/liveCashMoveSql';
+
+type Options = {
+  hasLedger: boolean;
+  hasSettlement: boolean;
+  /** Existing compile-time SQL fragment, never a client parameter. */
+  verifiedTipSql?: string;
+};
+
+/** Optional schema probe is separate so pre-migration SQL never names missing tables. */
+export const PROFESSIONAL_CASH_IN_SCHEMA_SQL = `
+  SELECT CASE WHEN OBJECT_ID(N'dbo.TblEmpLedgerEntry', N'U') IS NOT NULL
+      AND COL_LENGTH(N'dbo.TblEmpLedgerEntry', N'BranchID') IS NOT NULL
+      AND COL_LENGTH(N'dbo.TblEmpLedgerEntry', N'CashMoveID') IS NOT NULL
+      AND COL_LENGTH(N'dbo.TblEmpLedgerEntry', N'IsVoided') IS NOT NULL
+    THEN 1 ELSE 0 END AS hasLedger,
+    CASE WHEN OBJECT_ID(N'dbo.TblEmpBranchSettlement', N'U') IS NOT NULL
+      AND COL_LENGTH(N'dbo.TblEmpBranchSettlement', N'DestLedgerEntryID') IS NOT NULL
+      AND COL_LENGTH(N'dbo.TblEmpBranchSettlement', N'DestCashMoveID') IS NOT NULL
+      AND COL_LENGTH(N'dbo.TblEmpBranchSettlement', N'SourceCashMoveID') IS NOT NULL
+    THEN 1 ELSE 0 END AS hasSettlement;`;
+
+const fundingCredit = `
+  ISNULL(cm.IsEmployeePayrollIncome, 0) = 0
+  AND EXISTS (
+    SELECT 1 FROM dbo.TblEmpLedgerEntry fund
+    INNER JOIN dbo.TblEmp fp ON fp.EmpID = fund.EmpID AND fp.TenantId = @tenantId
+    WHERE fund.CashMoveID = cm.ID AND fund.RefType = N'TblCashMove' AND fund.RefID = cm.ID
+      AND fund.BranchID = cm.BranchID AND fund.EntryDate = CONVERT(date, cm.invDate)
+      AND fund.EntryReason = N'employee_funding' AND fund.EntryDirection = N'credit'
+      AND ISNULL(fund.IsVoided, 0) = 0 AND fund.Amount = cm.GrandTolal
+      AND (
+        cm.EmpID = fund.EmpID
+        OR (cm.EmpID IS NULL
+          AND EXISTS (SELECT 1 FROM dbo.TblExpCatEmpMap fm
+            WHERE fm.IsActive = 1 AND fm.TxnKind = N'revenue'
+              AND fm.ExpINID = cat.ExpINID AND fm.EmpID = fund.EmpID))
+      )
+  )`;
+
+const employeeCashSettlement = `
+  EXISTS (
+    SELECT 1 FROM dbo.TblEmpBranchSettlement s
+    INNER JOIN dbo.TblEmp sp ON sp.EmpID = s.EmpID AND sp.TenantId = @tenantId
+    INNER JOIN dbo.Location srcLocation ON srcLocation.LegacyBranchId = s.SourceBranchID AND srcLocation.TenantId = @tenantId
+    INNER JOIN dbo.TblCashMove outCash ON outCash.ID = s.SourceCashMoveID AND outCash.BranchID = s.SourceBranchID
+    INNER JOIN dbo.TblEmpLedgerEntry incomingLedger ON s.DestLedgerEntryID = incomingLedger.ID
+      AND incomingLedger.CashMoveID = cm.ID AND incomingLedger.RefID = s.SettlementID
+      AND incomingLedger.RefType = N'EmpBranchSettlement' AND incomingLedger.EntryReason = N'settlement'
+      AND incomingLedger.BranchID = cm.BranchID AND incomingLedger.EmpID = s.EmpID
+      AND incomingLedger.EntryDirection = N'credit' AND incomingLedger.Amount = s.Amount
+    WHERE s.DestCashMoveID = cm.ID AND s.DestBranchID = cm.BranchID AND s.SourceBranchID <> cm.BranchID
+      AND s.SettlementType = N'cash_transfer' AND s.Amount = cm.GrandTolal
+      AND s.SettlementDate = CONVERT(date, cm.invDate) AND s.EmpID = cm.EmpID
+      AND outCash.ID <> cm.ID AND outCash.invType = N'مصروفات' AND outCash.inOut = N'out'
+      AND outCash.EmpID = s.EmpID AND outCash.GrandTolal = s.Amount
+      AND CONVERT(date, outCash.invDate) = s.SettlementDate
+      AND outCash.PaymentMethodID = cm.PaymentMethodID AND ${liveCashMovePredicate('outCash')}
+  )
+  AND 1 = (SELECT COUNT(*) FROM dbo.TblEmpBranchSettlement exactSettlement
+    WHERE exactSettlement.DestCashMoveID = cm.ID)`;
+
+/**
+ * Treasury presentation proof only. Cash-row amounts are never replaced by ledger amounts.
+ * "معادلة" and unproved historical rows remain unnamed by this classifier.
+ */
+export function professionalCashInProofSql({ hasLedger, hasSettlement, verifiedTipSql }: Options): string {
+  return `CASE WHEN cm.invType = N'ايرادات' AND cm.inOut = N'in' AND cm.GrandTolal > 0
+      AND ${liveCashMovePredicate('cm')} AND cat.ExpINType = N'ايرادات' AND cat.TenantId = @tenantId
+    THEN CASE
+      ${hasLedger ? `WHEN 1 < (
+        SELECT COUNT(*) FROM dbo.TblEmpLedgerEntry attached WHERE attached.CashMoveID = cm.ID
+          AND attached.EntryReason IN (N'employee_funding', N'tip', N'settlement', N'advance_repayment')
+          AND ISNULL(attached.IsVoided, 0) = 0
+      ) THEN NULL` : ''}
+      ${hasLedger && verifiedTipSql ? `WHEN (${verifiedTipSql}) THEN N'employee-tips'` : ''}
+      ${hasLedger ? `WHEN (${fundingCredit}) THEN N'employee-funding'` : ''}
+      ${hasLedger && hasSettlement ? `WHEN (${employeeCashSettlement}) THEN N'employee-cash-settlements'` : ''}
+      WHEN cm.EmpID IS NULL AND ISNULL(cm.IsEmployeePayrollIncome, 0) = 0 AND employeeMap.TxnKind IS NULL
+        AND cat.CatName = N'${STORE_OTHER_BUSINESS_INCOME_CATEGORY}' THEN N'other-business-income'
+      WHEN cm.EmpID IS NULL AND ISNULL(cm.IsEmployeePayrollIncome, 0) = 0 AND employeeMap.TxnKind IS NULL
+        AND cat.CatName = N'${STORE_NON_REVENUE_CASH_IN_CATEGORY}' THEN N'store-non-revenue-cash-in'
+      ELSE NULL END
+    ELSE NULL END`;
+}

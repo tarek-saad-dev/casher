@@ -62,7 +62,11 @@ export function operationalSettlementSql(): string {
  * Expects the same internal WHERE/filter bindings as the daily treasury total.
  * Return aggregate category data only: no customer or employee names or notes.
  */
-export function dailyTreasuryIncomeSql(whereClause: string, includeInvoiceEvidence = false): string {
+export function dailyTreasuryIncomeSql(
+  whereClause: string,
+  includeInvoiceEvidence = false,
+  professionalProof?: string,
+): string {
   return `
     WITH Incoming AS (
       SELECT cm.GrandTolal AS Inflow, cm.invType AS InvoiceType,
@@ -71,6 +75,7 @@ export function dailyTreasuryIncomeSql(whereClause: string, includeInvoiceEviden
         cm.IsEmployeePayrollIncome AS PayrollIncome, employeeMap.TxnKind AS EmployeeTxnKind,
         ${operationalSettlementSql()} AS OperationalSettlement,
         CASE WHEN ${isInternalPaymentTransferSql()} THEN 1 ELSE 0 END AS InternalPaymentTransfer
+        ${professionalProof ? ', (' + professionalProof + ') AS ProfessionalCashInKind' : ''}
       FROM dbo.TblCashMove cm
       LEFT JOIN dbo.TblShiftMove sm ON cm.ShiftMoveID = sm.ID
       LEFT JOIN dbo.TblExpINCat cat ON cat.ExpINID = cm.ExpINID AND cat.TenantId = @tenantId
@@ -85,10 +90,11 @@ export function dailyTreasuryIncomeSql(whereClause: string, includeInvoiceEviden
     )
     SELECT SUM(Inflow) AS Inflow, InvoiceType, InvoiceId, CategoryId, CategoryName,
       PayrollIncome, EmployeeTxnKind, OperationalSettlement, InternalPaymentTransfer,
+      ${professionalProof ? 'ProfessionalCashInKind,' : ''}
       NULL AS EmployeeId, NULL AS EmployeeName, NULL AS UnnamedMoveId
     FROM Incoming
     GROUP BY InvoiceType, InvoiceId, CategoryId, CategoryName, PayrollIncome,
-             EmployeeTxnKind, OperationalSettlement, InternalPaymentTransfer;
+             EmployeeTxnKind, OperationalSettlement, InternalPaymentTransfer${professionalProof ? ', ProfessionalCashInKind' : ''};
 
     SELECT h.invType AS InvoiceType, h.invID AS InvoiceId, d.ID AS DetailId,
       d.ProID AS ProductId, ${includeInvoiceEvidence ? 'p.ProName' : 'NULL'} AS ProductName,
