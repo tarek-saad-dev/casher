@@ -533,16 +533,17 @@ export async function listServiceTools(
       token: token.name,
       branches: token.branchIds,
       expiresAt: token.expiresAt,
-      tools: allowed
-        .filter((tool) => tool.risk === 'read')
-        .map((tool) => ({
-          name: tool.name,
-          title: tool.title,
-          description: tool.description,
-          scope: tool.scope,
-          pathParams: tool.pathParams,
-          query: tool.query,
-        })),
+      tools: allowed.map((tool) => ({
+        name: tool.name,
+        title: tool.title,
+        description: tool.description,
+        scope: tool.scope,
+        risk: tool.risk,
+        requiresApproval: tool.requiresApproval === true,
+        pathParams: tool.pathParams,
+        query: tool.query,
+        body: tool.body ?? [],
+      })),
     },
   };
 }
