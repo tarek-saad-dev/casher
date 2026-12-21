@@ -57,7 +57,8 @@ const fundingCredit = `
       )
   )`;
 
-const employeeCashSettlement = `
+/** Full header, two live cash legs and two typed ledger entries; no identity projection. */
+export const employeeCashSettlement = `
   EXISTS (
     SELECT 1 FROM dbo.TblEmpBranchSettlement s
     INNER JOIN dbo.TblEmp sp ON sp.EmpID = s.EmpID AND sp.TenantId = @tenantId
