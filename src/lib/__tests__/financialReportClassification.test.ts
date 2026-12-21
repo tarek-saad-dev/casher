@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   aggregateClassifiedCashMoves,
+  buildCashMoveReportClassification,
   classifyCashMoveForReport,
   computeCleanNetProfit,
   createEmptyClassifiedTotals,
@@ -212,5 +213,39 @@ describe('financialReportClassification', () => {
       empId: 2,
     });
     expect(isEmployeeLedgerRelated(audit)).toBe(true);
+  });
+});
+
+
+it('keeps a proven employee tip in gross cash but out of shop profit; does not infer tips or offsets from names', () => {
+  const base = { invType: 'ايرادات', inOut: 'in', amount: 50, categoryName: 'تبس',
+    isPayrollDeduction: false, isEmployeePayrollIncome: false, txnKind: null, empIdFromMap: null, empId: 12 };
+  expect(buildCashMoveReportClassification({ ...base, verifiedEmployeeTip: true })).toMatchObject({
+    bucket: 'nonRevenueCashIn', isRealRevenue: false, isEmployeeLedgerRelated: true, isNonRevenueCashIn: true,
+  });
+  expect(buildCashMoveReportClassification(base).bucket).toBe('otherBusinessIncome');
+  const exactStoreIncome = { ...base, categoryName: 'إيراد آخر للمحل', amount: 100, empId: null };
+  const historicalOffset = { ...base, categoryName: 'معادلة', amount: 25, empId: null };
+  const { classifiedTotals } = aggregateClassifiedCashMoves([
+    { ...base, verifiedEmployeeTip: true }, exactStoreIncome, historicalOffset,
+  ]);
+  expect(classifiedTotals).toMatchObject({
+    cashInTotal: 175, nonRevenueCashIn: 50, otherBusinessIncome: 125, cleanNetProfit: 125,
+  });
+});
+
+it('keeps verified tips separate from verified payment transfers and retains both gross legs', () => {
+  const generic = { invType: 'ايرادات', inOut: 'in', amount: 25, categoryName: 'تبس',
+    isPayrollDeduction: false, isEmployeePayrollIncome: false, txnKind: null, empIdFromMap: null, empId: null };
+  const { classifiedTotals } = aggregateClassifiedCashMoves([
+    { ...generic, verifiedEmployeeTip: true },
+    { ...generic, amount: 100, categoryName: 'تحويل بين طرق الدفع', internalPaymentTransfer: true },
+    { ...generic, amount: 100, invType: 'مصروفات', inOut: 'out',
+      categoryName: 'تحويل بين طرق الدفع', internalPaymentTransfer: true },
+    { ...generic, amount: 200, categoryName: 'إيراد آخر للمحل' },
+  ]);
+  expect(classifiedTotals).toMatchObject({
+    cashInTotal: 325, cashOutTotal: 100, internalTransfers: 100,
+    nonRevenueCashIn: 25, otherBusinessIncome: 200, cleanNetProfit: 200,
   });
 });
