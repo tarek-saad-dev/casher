@@ -103,4 +103,8 @@ export const CASHIER_ADMIN_WRITE_ROUTE_LOADERS: Readonly<
     const mod = await import('@/app/api/admin/whatsapp/campaigns/[id]/cancel/route');
     return { POST: async (request, params) => (await mod.POST(request, { params: Promise.resolve({ id: params.id ?? '' }) })) as unknown as Response };
   },
+  payroll_targets_generate: async () => {
+    const mod = await import('@/app/api/payroll/daily/targets/generate/route');
+    return { POST: async (request) => (await mod.POST(request)) as unknown as Response };
+  },
 };

@@ -544,4 +544,34 @@ export const CASHIER_ADMIN_WRITE_TOOL_CATALOG: readonly AgentToolDefinition[] = 
     requiresApproval: false,
     useCase: 'يلغي حملة واتساب',
   },
+  {
+    name: 'payroll_targets_generate',
+    title: 'توليد تارجت اليوم',
+    description: 'Generate the employee day targets for a work date, for everyone or a named set.',
+    method: 'POST',
+    routePath: '/api/payroll/daily/targets/generate',
+    routeModule: '@/app/api/payroll/daily/targets/generate/route',
+    pathParams: [],
+    query: [],
+    body: [
+      { name: 'workDate', type: 'date', required: true, description: 'Work date (YYYY-MM-DD)' },
+      { name: 'empIds', type: 'string', required: false, maxLength: 300, description: 'Comma-separated employee ids; omit for all' },
+    ],
+    bodyMap: (values) => ({
+      workDate: values.workDate,
+      ...(values.empIds
+        ? {
+            empIds: values.empIds
+              .split(',')
+              .map((part) => Number(part.trim()))
+              .filter((n) => Number.isSafeInteger(n) && n > 0),
+          }
+        : {}),
+    }),
+    checks: [{ kind: 'page', pagePath: '/admin/hr' }, { kind: 'branch_operation' }],
+    scope: 'branch',
+    risk: 'write',
+    requiresApproval: false,
+    useCase: 'يولّد تارجت اليوم للموظفين',
+  },
 ];
