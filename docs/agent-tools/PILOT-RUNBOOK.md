@@ -57,3 +57,19 @@ each call adds one insert to the same pool the POS uses.
 Set `AGENT_TOOLS_P1=false` and restart. The endpoint returns a plain 404 again, no schema change is
 needed, and rows already written stay in both tables. Leaving `AGENT_TOOL_PILOT_BRANCH_IDS` set while
 the flag is off changes nothing.
+
+## The panel, once the flag is on
+
+The assistant sits inside the POS screen (`/income/pos`) as a floating button in the corner. It
+renders nothing at all while the flag is off or the caller has no session, so a pilot that is
+switched off leaves no trace on the screen.
+
+A first real question looks like this: the cashier taps the button, types something like "اعرض لي
+حضور اليوم" or "مبيعات الفرع النهارده", and gets a short Arabic answer with a strip of chips naming
+the read tools that ran. If a tool was refused, the answer still arrives with an amber box saying why
+in Arabic, and the chip for that tool is red.
+
+Under the hood: the model proposes at most a few read tools, the turn endpoint executes them as the
+signed-in cashier (same gate, same pilot fence, same audit row as any other tool call), and the model
+answers from their results. Two model rounds maximum, twenty seconds for the whole turn, three tool
+calls per turn.

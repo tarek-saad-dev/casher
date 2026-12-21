@@ -1,0 +1,234 @@
+'use client';
+
+/**
+ * The cashier assistant panel.
+ *
+ * A small chat surface inside the POS screen. It sends the cashier's question to
+ * `/api/agent/assistant/turn`, which runs the model and the read tools as this signed-in user, and
+ * renders the answer, the tools that were used, and an Arabic line whenever something was refused.
+ *
+ * It renders nothing at all unless the server says the assistant is available, so a flag-off
+ * deployment shows no button, no dead panel and no error.
+ */
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AlertTriangle, CheckCircle2, Loader2, Send, Sparkles, X } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { cn } from '@/lib/utils';
+import { assistantNotice, assistantReasonNotice, type AssistantNotice } from './assistantMessages';
+
+type ToolUse = { name: string; ok: boolean; status: number; durationMs: number; code: string | null };
+
+type AssistantReply = {
+  ok: boolean;
+  answer?: string;
+  toolsUsed?: ToolUse[];
+  refused?: boolean;
+  refusalCodes?: string[];
+  reason?: 'answered' | 'rounds_exceeded' | 'no_answer';
+  code?: string;
+  message?: string;
+};
+
+type ChatMessage =
+  | { id: string; role: 'user'; text: string }
+  | {
+      id: string;
+      role: 'assistant';
+      text: string;
+      tools: ToolUse[];
+      notice: AssistantNotice | null;
+    };
+
+let counter = 0;
+const nextId = () => `m${(counter += 1)}`;
+
+export default function CashierAssistantPanel() {
+  const [available, setAvailable] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const listRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/agent/assistant/status', { cache: 'no-store' })
+      .then((response) => response.json())
+      .then((data: { available?: boolean }) => {
+        if (!cancelled) setAvailable(Boolean(data?.available));
+      })
+      .catch(() => {
+        if (!cancelled) setAvailable(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
+  }, [messages, busy]);
+
+  const send = useCallback(async () => {
+    const text = draft.trim();
+    if (text === '' || busy) return;
+    setDraft('');
+    setBusy(true);
+    setMessages((current) => [...current, { id: nextId(), role: 'user', text }]);
+
+    try {
+      const response = await fetch('/api/agent/assistant/turn', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: text, screen: '/income/pos' }),
+      });
+      const data = (await response.json()) as AssistantReply;
+      const notice = data.ok
+        ? assistantReasonNotice(data.reason ?? 'answered') ??
+          (data.refused ? assistantNotice(data.refusalCodes?.[0] ?? null) : null)
+        : assistantNotice(data.code ?? null);
+      setMessages((current) => [
+        ...current,
+        {
+          id: nextId(),
+          role: 'assistant',
+          text: data.ok ? (data.answer ?? '').trim() : '',
+          tools: data.toolsUsed ?? [],
+          notice,
+        },
+      ]);
+    } catch {
+      setMessages((current) => [
+        ...current,
+        { id: nextId(), role: 'assistant', text: '', tools: [], notice: assistantNotice('ROUTE_ERROR') },
+      ]);
+    } finally {
+      setBusy(false);
+    }
+  }, [busy, draft]);
+
+  if (!available) return null;
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="fixed bottom-24 left-4 z-40 flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm font-medium shadow-lg transition hover:bg-accent"
+        dir="rtl"
+      >
+        <Sparkles className="h-4 w-4" />
+        مساعد الكاشير
+      </button>
+    );
+  }
+
+  return (
+    <div
+      dir="rtl"
+      className="fixed bottom-24 left-4 z-40 flex h-[520px] w-[360px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl"
+    >
+      <div className="flex items-center justify-between border-b border-border px-4 py-3">
+        <div className="flex items-center gap-2">
+          <Sparkles className="h-4 w-4" />
+          <div className="text-sm font-semibold">مساعد الكاشير</div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setOpen(false)}
+          className="rounded-md p-1 text-muted-foreground hover:bg-accent"
+          aria-label="إغلاق"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+
+      <div ref={listRef} className="flex-1 space-y-3 overflow-y-auto px-3 py-3">
+        {messages.length === 0 && (
+          <div className="rounded-xl bg-muted/40 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+            اسأل عن حضور اليوم، مبيعات الفرع، أو حركة الخزنة. المساعد يقرأ فقط، ولا يعدّل أي بيانات.
+          </div>
+        )}
+
+        {messages.map((message) =>
+          message.role === 'user' ? (
+            <div key={message.id} className="flex justify-start">
+              <div className="max-w-[85%] rounded-2xl bg-primary px-3 py-2 text-sm text-primary-foreground">
+                {message.text}
+              </div>
+            </div>
+          ) : (
+            <div key={message.id} className="flex justify-end">
+              <div className="max-w-[90%] space-y-2">
+                {message.text !== '' && (
+                  <div className="whitespace-pre-wrap rounded-2xl bg-muted px-3 py-2 text-sm leading-relaxed">
+                    {message.text}
+                  </div>
+                )}
+                {message.notice && (
+                  <div className="flex items-start gap-2 rounded-xl border border-amber-300/60 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    <div>
+                      <div className="font-semibold">{message.notice.title}</div>
+                      <div className="leading-relaxed">{message.notice.detail}</div>
+                    </div>
+                  </div>
+                )}
+                {message.tools.length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {message.tools.map((tool, index) => (
+                      <span
+                        key={`${message.id}-${tool.name}-${index}`}
+                        className={cn(
+                          'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]',
+                          tool.ok
+                            ? 'border-emerald-300/60 bg-emerald-50 text-emerald-800'
+                            : 'border-rose-300/60 bg-rose-50 text-rose-800',
+                        )}
+                        title={tool.code ?? undefined}
+                      >
+                        {tool.ok ? (
+                          <CheckCircle2 className="h-3 w-3" />
+                        ) : (
+                          <AlertTriangle className="h-3 w-3" />
+                        )}
+                        {tool.name}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          ),
+        )}
+
+        {busy && (
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            جاري القراءة من الأدوات…
+          </div>
+        )}
+      </div>
+
+      <form
+        className="flex items-center gap-2 border-t border-border px-3 py-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void send();
+        }}
+      >
+        <Input
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          placeholder="اكتب سؤالك…"
+          disabled={busy}
+          className="h-9 text-sm"
+        />
+        <Button type="submit" size="icon" disabled={busy || draft.trim() === ''} aria-label="إرسال">
+          <Send className="h-4 w-4" />
+        </Button>
+      </form>
+    </div>
+  );
+}
