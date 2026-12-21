@@ -82,3 +82,12 @@ describe('cashier agent tool catalog', () => {
     expect(agentToolScopeOf('does_not_exist')).toBeNull();
   });
 });
+
+describe('cashier catalog matches the routes it wraps', () => {
+  it('declares the attendance date as required, because the route refuses without it', () => {
+    const attendance = CASHIER_AGENT_TOOL_CATALOG.find((tool) => tool.name === 'cashier_team_attendance');
+    expect(attendance).toBeDefined();
+    const date = attendance?.query.find((field) => field.name === 'date');
+    expect(date?.required).toBe(true);
+  });
+});
