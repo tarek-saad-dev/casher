@@ -150,13 +150,13 @@ export async function assertNoCutClubInternalPayment(
   const ids=[...new Set([headerId,...allocations.map(a=>a.paymentMethodId)]
     .map(Number).filter(id=>Number.isSafeInteger(id)&&id>0&&id<=2147483647))];
   if(ids.length===0)return;
-  const r=await new sql.Request(tx)
-    .input("ids",sql.NVarChar(sql.MAX),JSON.stringify(ids))
-    .input("label",sql.NVarChar(50),CUT_CLUB_ZERO_PAYMENT_LABEL)
-    .query<{blocked:number}>(`
+  // One bound parameter per id: OPENJSON needs database compatibility level 130,
+  // which the staging copy of last132 does not have.
+  const req=new sql.Request(tx).input("label",sql.NVarChar(50),CUT_CLUB_ZERO_PAYMENT_LABEL);
+  ids.forEach((id,i)=>req.input("id"+i,sql.Int,id));
+  const r=await req.query<{blocked:number}>(`
       SELECT TOP (1) 1 AS blocked FROM dbo.TblPaymentMethods WITH (HOLDLOCK)
-      WHERE PaymentMethod=@label AND PaymentID IN
-        (SELECT TRY_CONVERT(int,[value]) FROM OPENJSON(@ids))
+      WHERE PaymentMethod=@label AND PaymentID IN (${ids.map((_,i)=>"@id"+i).join(",")})
     `);
   if(r.recordset.length)throw Error("CUT_CLUB_RESERVED_PAYMENT_METHOD");
 }
