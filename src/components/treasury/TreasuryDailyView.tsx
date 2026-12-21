@@ -84,6 +84,7 @@ function TreasuryDailyBranchView({
   const { shift, refresh, access } = useSession();
   const [treasuryData,    setTreasuryData]    = useState<DailyTreasuryData | null>(null);
   const [loadedSummaryQuery, setLoadedSummaryQuery] = useState<string | null>(null);
+  const [summaryRevision, setSummaryRevision] = useState(0);
   const [movementsData,   setMovementsData]   = useState<TreasuryMovementsResponse | null>(null);
   const [currentDayShift, setCurrentDayShift] = useState<CurrentDayShift | null>(null);
   const [loading,         setLoading]         = useState(false);
@@ -165,6 +166,7 @@ function TreasuryDailyBranchView({
       if (!request.signal.aborted) {
         setTreasuryData(data);
         setLoadedSummaryQuery(params.toString());
+        setSummaryRevision(revision => revision + 1);
       }
     } catch (err) {
       if (!request.signal.aborted) setError(err instanceof Error ? err.message : 'حدث خطأ غير متوقع');
@@ -246,6 +248,22 @@ function TreasuryDailyBranchView({
   const untypedAmount = treasuryData?.incomeSources?.find(source => source.key === 'assigned-untyped')?.amount;
   const canShowInvoiceEvidence = canCloseDay && access && !access.isPartnerOnly &&
     isTreasuryInvoiceEvidenceRole(access) && (access.isSuperAdmin || access.allowedPagePaths.includes('/treasury/daily'));
+  const canCompareInvoices = canShowInvoiceEvidence
+    && (access?.isSuperAdmin || access?.allowedPagePaths.includes('/admin/reports/employee-services'));
+  const reconciliationQuery = canCompareInvoices && loadedSummaryQuery ? (() => {
+    const params = new URLSearchParams(loadedSummaryQuery);
+    params.delete('includeIncomeSources');
+    const from = params.get('dateFrom');
+    const to = params.get('dateTo');
+    const day = params.get('newDay');
+    if (!from && !to && day) {
+      params.set('dateFrom', day);
+      params.set('dateTo', day);
+      params.set('cashDateBasis', 'business-day');
+    } else if (!from || !to) return null;
+    return params.toString();
+  })() : null;
+
 
   const hasAdminActions =
     (canCloseDay || canTransfer || canAddPastRevenue || canAddPastExpense) &&
@@ -343,16 +361,8 @@ function TreasuryDailyBranchView({
           currentShift={currentDayShift?.currentShift || null}
         />
 
-        {canShowInvoiceEvidence && (access?.isSuperAdmin || access?.allowedPagePaths.includes('/admin/reports/employee-services')) && ((filters.dateFrom && filters.dateTo) || (filters.newDay && !filters.dateFrom && !filters.dateTo)) && (
-          <Link className="inline-block text-sm text-primary underline" href={'/treasury/daily/invoice-reconciliation?' +
-            new URLSearchParams({
-              dateFrom: filters.dateFrom ?? filters.newDay!,
-              dateTo: filters.dateTo ?? filters.newDay!,
-              ...(!filters.dateFrom ? { cashDateBasis: 'business-day' } : {}),
-              ...(filters.newDay ? { newDay: filters.newDay } : {}),
-              ...(filters.shiftMoveId != null ? { shiftMoveId: String(filters.shiftMoveId) } : {}),
-              ...(filters.userId != null ? { userId: String(filters.userId) } : {}),
-            })}>
+        {reconciliationQuery && (
+          <Link className="inline-block text-sm text-primary underline" href={'/treasury/daily/invoice-reconciliation?' + reconciliationQuery}>
             مطابقة الفواتير والخزنة
           </Link>
         )}
@@ -421,7 +431,8 @@ function TreasuryDailyBranchView({
             <TreasuryHoldBreakdown filters={filters} reloadSignal={holdReloadSignal} />
 
             <TreasuryKpiCards summary={treasuryData.summary} loading={loading} />
-            <TreasuryDailyIncomeSources sources={treasuryData.incomeSources} total={treasuryData.summary.totalInflow}>
+            <TreasuryDailyIncomeSources sources={treasuryData.incomeSources} total={treasuryData.summary.totalInflow}
+              periodRequest={reconciliationQuery ? { query: reconciliationQuery, branchId, revision: summaryRevision } : undefined}>
               {canShowInvoiceEvidence && loadedSummaryQuery && untypedAmount != null && untypedAmount !== 0 && (
                 <TreasuryUntypedInvoiceEvidence key={`${loadedSummaryQuery}:${untypedAmount}`}
                   query={loadedSummaryQuery} branchId={branchId} amount={untypedAmount} />

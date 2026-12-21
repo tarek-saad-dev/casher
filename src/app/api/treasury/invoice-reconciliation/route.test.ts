@@ -77,3 +77,47 @@ it('binds posted cashier and shift filters and the signed branch while retaining
   expect(sql).toContain('CAST(h.invDate AS date) >= @dateFrom');
   expect(sql).not.toContain('cm.invDate >= @dateFrom');
 });
+
+it('returns aggregate-only invoice period figures through the same access and SQL path', async () => {
+  const makeGroup = (InvoiceId: number, Inflow: number) => ({
+    InvoiceType: 'مبيعات', InvoiceId, Inflow,
+  });
+  const makeLine = (InvoiceId: number, IsProduct: number, LineNet: number) => ({
+    InvoiceType: 'مبيعات', InvoiceId, DetailId: InvoiceId * 10 + IsProduct,
+    EmployeeId: IsProduct ? null : 1, ProductType: IsProduct ? 'pro' : 'serv', LineNet,
+  });
+  const makeHeader = (invID: number, invoiceDate: string | null, grandTotal: number, employeeCohort: number) => ({
+    invID, invType: 'مبيعات', invoiceDate, grandTotal, subTotal: grandTotal,
+    disVal: 0, employeeCohort, productOnlyExcluded: 0,
+  });
+  const cmd = {
+    input() { return this; },
+    query: vi.fn(async () => ({ recordsets: [
+      [makeHeader(1, '2026-12-01', 120, 1), makeHeader(2, '2026-11-30', 50, 0),
+       makeHeader(3, '2026-12-22', 20, 0), makeHeader(4, null, 10, 0),
+       makeHeader(5, '2026-12-02', 75, 1)],
+      [{ detailId: 1, invID: 1, invType: 'مبيعات', empId: 1, proId: 101, lineTotal: 120 },
+       { detailId: 5, invID: 5, invType: 'مبيعات', empId: 1, proId: 101, lineTotal: 75 }],
+      [{ treasuryTotal: 180 }],
+      [makeGroup(1, 100), makeGroup(2, 50), makeGroup(3, 20), makeGroup(4, 10)],
+      [makeLine(1, 0, 80), makeLine(1, 1, 20), makeLine(2, 0, 50),
+       makeLine(3, 0, 20), makeLine(4, 0, 10)],
+    ] })),
+  };
+  mocks.pool.mockResolvedValue({ request: () => cmd });
+  const r = await GET(req('expectedBranchId=4&view=period-summary'));
+  expect(r.status).toBe(200);
+  expect(r.headers.get('cache-control')).toBe('private, no-store');
+  const body = await r.json();
+  expect(body.rows).toBeUndefined();
+  expect(body.periodSummary).toEqual({
+    employeeInvoiceNet: 195,
+    priorInvoiceServiceCash: 50,
+    selectedPeriodServiceCash: 80,
+    laterInvoiceServiceCash: 20,
+    undatedInvoiceServiceCash: 10,
+    serviceCash: 160,
+    productCash: 20,
+    totalCash: 180,
+  });
+});
