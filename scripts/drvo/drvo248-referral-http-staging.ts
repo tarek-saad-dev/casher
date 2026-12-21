@@ -888,7 +888,7 @@ async function main(): Promise<void> {
             FROM dbo.ReferralProgramAllocation a
             JOIN dbo.TblReferralVisitClaim c ON c.TenantId=a.TenantId AND c.ClaimID=a.ClaimID
             JOIN dbo.TblLoyaltyPointLedger l
-              ON l.IdempotencyKey=CONCAT(N'REFERRAL-ALLOC-REV-',LOWER(CONVERT(nvarchar(36),a.TenantId)),N'-',a.ClaimID)
+              ON l.IdempotencyKey=CONCAT(N'REFERRAL-REV-ALLOC-',LOWER(CONVERT(nvarchar(36),a.TenantId)),N'-',a.ClaimID)
             WHERE a.TenantId=@tenant AND a.InvoiceID=@invoice AND a.ReferrerClientID=@owner AND l.ClientID=@owner
               AND l.MovementType=N'REFERRAL_BONUS_REVERSAL';`);
           const back=taken.recordset[0];

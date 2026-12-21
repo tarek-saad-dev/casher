@@ -99,7 +99,7 @@ export async function reverseReferralCoinsOnSourceRefund(tx:Transaction,input:{t
  if(allocation.recordset.length!==1||!Number.isSafeInteger(award)||award<0||award>1000000000||!validId(owner)||Number(a?.InvoiceID)!==input.invoiceId)
   reject('COIN_ALLOCATION_INVALID');
  if(award===0)return {takenMinor:0,ledgerId:null as number|null};
- const awardKey='REFERRAL-ALLOC-'+tenant+'-'+input.claimId,reverseKey='REFERRAL-ALLOC-REV-'+tenant+'-'+input.claimId;
+ const awardKey='REFERRAL-ALLOC-'+tenant+'-'+input.claimId,reverseKey='REFERRAL-REV-ALLOC-'+tenant+'-'+input.claimId;
  const rows=await q().input('award',sql.NVarChar(100),awardKey).input('reverse',sql.NVarChar(100),reverseKey).query(`
   SELECT l.LedgerID,l.IdempotencyKey,l.ClientID,l.ClientLoyaltyID,l.PointsDelta,l.MovementType
   FROM dbo.TblLoyaltyPointLedger l WITH(UPDLOCK,HOLDLOCK)
