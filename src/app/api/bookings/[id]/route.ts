@@ -224,19 +224,13 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
                 UPDATE qt
                 SET Status = 'cancelled', CancelledAt = GETDATE()
                 FROM [dbo].[QueueTickets] qt
-                WHERE qt.QueueTicketID IN (
-                  SELECT b.QueueTicketID FROM [dbo].[Bookings] b
-                  WHERE b.BookingID = @id AND b.QueueTicketID IS NOT NULL
-                )
+                WHERE qt.BookingID = @id
                 AND qt.Status IN ('waiting', 'called', 'arrived')
               ELSE
                 UPDATE qt
                 SET Status = 'cancelled'
                 FROM [dbo].[QueueTickets] qt
-                WHERE qt.QueueTicketID IN (
-                  SELECT b.QueueTicketID FROM [dbo].[Bookings] b
-                  WHERE b.BookingID = @id AND b.QueueTicketID IS NOT NULL
-                )
+                WHERE qt.BookingID = @id
                 AND qt.Status IN ('waiting', 'called', 'arrived')
             `);
         } catch {
