@@ -1,0 +1,108 @@
+name: CUT CLUB financial regression and exact-head build
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/lib/referrals/**'
+      - 'scripts/drvo/referral-dynamic-audit.ts'
+      - 'scripts/drvo/staging-gate-preflight.ts'
+      - '.github/workflows/qa-cut-club-financial-final.yml'
+      - 'src/lib/cut-club/rewardRequestJson.ts'
+      - '.github/workflows/december-exam-real-sql.yml'
+      - 'src/lib/referrals/referralRewardWallet.service.ts'
+      - 'src/lib/referrals/referralSaleTransaction.service.ts'
+      - 'src/lib/referrals/programWriterRollbackGuard.ts'
+      - 'src/lib/referrals/programCreditFixtureLedger.ts'
+      - 'src/lib/referrals/programVoucherFixtureRedemption.ts'
+      - 'src/lib/referrals/referralInvoiceRefund.service.ts'
+      - 'src/lib/__tests__/cutClubClaimFinancialRealSql.test.ts'
+      - 'src/lib/referrals/programAllocationRepository.ts'
+      - 'src/lib/referrals/posReferralTransaction.ts'
+      - 'src/app/api/sales/route.ts'
+      - 'src/apps/pos/application/createSale.ts'
+      - 'src/lib/sales/legacyRouteSaleCreate.ts'
+      - 'src/lib/__tests__/referralReward*.test.ts'
+      - 'src/lib/__tests__/referralInvoiceRefund.test.ts'
+      - 'src/lib/__tests__/referralSaleTransaction.test.ts'
+      - 'src/lib/referrals/dynamicPosPreviewContract.ts'
+      - 'src/lib/referrals/dynamicPosPreviewService.ts'
+      - 'src/app/income/pos/page.tsx'
+      - 'src/components/pos/PermanentReferralControls.tsx'
+      - 'src/components/pos/PosReferralPreview.tsx'
+      - 'src/components/pos/PosReferralRewardWallet.tsx'
+      - 'src/app/api/pos/referrals/wallet/route.ts'
+      - 'src/lib/referrals/posUnifiedWallet*.ts'
+      - 'src/lib/referrals/posReferralDraft.ts'
+      - 'src/lib/referrals/permanentPosWiring.test.ts'
+      - 'src/lib/referrals/programSaleFixtureTransaction.ts'
+      - 'src/lib/referrals/programWriterRollbackTransaction.ts'
+      - 'src/app/api/pos/referrals/dynamic-preview/route.test.ts'
+      - 'src/app/api/public/cut-club/rewards/**/route.ts'
+      - 'src/lib/__tests__/cutClubStagingReward*Route.test.ts'
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      INCLUDE_DB_INTEGRATION_TESTS: '0'
+      EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Refuse external database configuration
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          for file in .env .env.local .env.test .env.test.local .env.production .env.production.local; do
+            test ! -e "$file"
+          done
+          for name in DB_SERVER DB_PASSWORD CLOUD_DB_SERVER CLOUD_DB_PASSWORD LOCAL_DB_SERVER LOCAL_DB_PASSWORD DRVO_STAGING_DB_PASSWORD CUT_CLUB_EPHEMERAL_SQL CUT_CLUB_REWARD_EPHEMERAL_SQL DECEMBER_EPHEMERAL_SQL; do
+            test -z "${!name:-}"
+          done
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+      - run: npm ci --no-audit --no-fund
+      - name: Affected offline regression suites
+        run: >-
+          npx --no-install vitest run
+          src/lib/__tests__/programUnifiedRewardsRead.test.ts
+          src/lib/referrals/posUnifiedWallet.test.ts
+          src/lib/__tests__/cutClubMemberDynamicRewards.test.ts
+          src/lib/__tests__/cutClubRewardCatalog.test.ts
+          src/lib/__tests__/cutClubStagingRewardSettlement.test.ts
+          src/lib/__tests__/cutClubStagingRewardPurchaseRoute.test.ts
+          src/lib/__tests__/cutClubStagingRewardIntentRoute.test.ts
+          src/lib/__tests__/cutClubStagingRewardHistoryRoute.test.ts
+          src/lib/__tests__/cutClubStagingRewardVoucherRoute.test.ts
+          src/lib/__tests__/cutClubStagingCashierIntegration.test.ts
+          src/lib/__tests__/cutClubStagingAtomicInvoice.test.ts
+          src/app/api/pos/referrals/dynamic-preview/route.test.ts
+          src/lib/__tests__/cutClubMemberOtp.test.ts
+          src/lib/__tests__/cutClubMemberFlowIsolated.test.ts
+          src/lib/__tests__/referralPreviewService.test.ts
+          src/lib/__tests__/referralRewardWallet.test.ts
+          src/lib/__tests__/referralRewardRedemption.test.ts
+          src/lib/__tests__/referralSaleTransaction.test.ts
+          src/lib/referrals/posReferralTransaction.test.ts
+          src/lib/referrals/programStagingVoucherPilotPolicy.test.ts
+          src/lib/referrals/permanentPosWiring.test.ts
+          src/lib/referrals/referralFinancialWiring.test.ts
+          src/lib/__tests__/referralProgramDraftContract.test.ts
+          src/app/api/admin/cut-club/referrals/programs/route.test.ts
+          src/lib/__tests__/saleRequestIdempotency.test.ts
+          src/lib/__tests__/referralInvoiceMutationGuard.test.ts
+          src/lib/__tests__/referralInvoiceRefund.test.ts
+          scripts/drvo/__tests__/migrationManifest.test.ts
+          scripts/drvo/__tests__/migrationReconciliation.test.ts
+      - name: Production build
+        run: npm run build

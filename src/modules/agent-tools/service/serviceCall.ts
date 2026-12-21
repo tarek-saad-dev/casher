@@ -138,6 +138,7 @@ function typedBody(
   definition: AgentToolDefinition,
   values: Readonly<Record<string, string>>,
 ): Record<string, unknown> {
+  if (definition.bodyMap) return definition.bodyMap(values);
   const body: Record<string, unknown> = {};
   for (const field of definition.body ?? []) {
     const value = values[field.name];
@@ -433,6 +434,44 @@ export async function runServiceToolCall(
     nowMs: now(),
   });
 
+  // A tool may need to resolve a name or a phone number into the id its route wants. That step runs
+  // under the same minted session, so it sees exactly what the route call sees, and its own internal
+  // calls are the same loopback hop as the final one.
+  let bodyValues: Readonly<Record<string, string>> = validation.body;
+  if (definition.prepare) {
+    const prepare = definition.prepare;
+    try {
+      bodyValues = await prepare(validation.body, {
+        tenantId: token.tenantId,
+        branchId,
+        userId: token.runAsUserId,
+        call: async (input) => {
+          const prepared = await invoke({
+            origin: loopbackOrigin(),
+            path: input.path,
+            query: input.query ?? {},
+            cookie,
+            requestId: ctx.requestId,
+            caller: token.name,
+            method: input.method ?? 'GET',
+            body: (input.method ?? 'GET') === 'GET' ? undefined : (input.body ?? {}),
+          });
+          return { status: prepared.status, data: prepared.data };
+        },
+      });
+    } catch (error) {
+      return refuse({
+        status: 400,
+        code: 'PREPARE_FAILED',
+        message: error instanceof Error ? error.message : 'Could not resolve the request',
+        tool: definition.name,
+        args: parsed.input,
+        branchId,
+        auditStatus: 'invalid_input',
+      });
+    }
+  }
+
   let response: LoopbackResponse;
   try {
     response = await invoke({
@@ -443,7 +482,7 @@ export async function runServiceToolCall(
       requestId: ctx.requestId,
       caller: token.name,
       method: definition.method,
-      body: definition.method === 'POST' ? typedBody(definition, validation.body) : undefined,
+      body: definition.method === 'GET' ? undefined : typedBody(definition, bodyValues),
     });
   } catch (error) {
     return refuse({
@@ -533,16 +572,17 @@ export async function listServiceTools(
       token: token.name,
       branches: token.branchIds,
       expiresAt: token.expiresAt,
-      tools: allowed
-        .filter((tool) => tool.risk === 'read')
-        .map((tool) => ({
-          name: tool.name,
-          title: tool.title,
-          description: tool.description,
-          scope: tool.scope,
-          pathParams: tool.pathParams,
-          query: tool.query,
-        })),
+      tools: allowed.map((tool) => ({
+        name: tool.name,
+        title: tool.title,
+        description: tool.description,
+        scope: tool.scope,
+        risk: tool.risk,
+        requiresApproval: tool.requiresApproval === true,
+        pathParams: tool.pathParams,
+        query: tool.query,
+        body: tool.body ?? [],
+      })),
     },
   };
 }

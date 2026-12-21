@@ -67,6 +67,10 @@ export type PublicClientWebsiteProfile = {
   phone: string | null;
   address: string | null;
   email: string | null;
+  /** True when the record came back masked because the caller has not proven the phone. */
+  masked?: boolean;
+  hasAddress?: boolean;
+  hasEmail?: boolean;
 };
 
 export type PublicClientWebsiteUpdateInput = {
