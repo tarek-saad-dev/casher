@@ -781,4 +781,26 @@ export const CASHIER_WRITE_TOOL_CATALOG: readonly AgentToolDefinition[] = [
     requiresApproval: false,
     useCase: 'يحذف صنف من متجر النقاط',
   },
+  {
+    name: 'sale_delete',
+    title: 'مسح فاتورة مبيعات',
+    description:
+      'Delete a sales invoice with a reason. The route reverses the cash movement and keeps its own audit of the action.',
+    method: 'DELETE',
+    routePath: '/api/sales/[id]',
+    routeModule: '@/app/api/sales/[id]/route',
+    pathParams: [
+      { name: 'id', type: 'integer', required: true, minimum: 1, description: 'Invoice id' },
+    ],
+    query: [],
+    body: [
+      { name: 'reason', type: 'string', required: true, maxLength: 200, description: 'Why the invoice is being deleted' },
+    ],
+    bodyMap: (values) => ({ reason: values.reason }),
+    checks: [{ kind: 'branch_operation' }],
+    scope: 'branch',
+    risk: 'write',
+    requiresApproval: false,
+    useCase: 'يمسح فاتورة مبيعات غلط',
+  },
 ];

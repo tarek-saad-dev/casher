@@ -130,4 +130,11 @@ export const CASHIER_WRITE_ROUTE_LOADERS: Readonly<
         mod.DELETE(request, { params: Promise.resolve({ id: params.id ?? '' }) }),
     };
   },
+  sale_delete: async () => {
+    const mod = await import('@/app/api/sales/[id]/route');
+    return {
+      DELETE: (request, params) =>
+        mod.DELETE(request, { params: Promise.resolve({ id: params.id ?? '' }) }),
+    };
+  },
 };
