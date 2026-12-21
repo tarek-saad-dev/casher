@@ -3,7 +3,14 @@ import { describe, expect, it } from 'vitest';
 import { dailySaleProductTypeSql, operationalSettlementSql } from '@/lib/treasury/dailyIncomeSql';
 
 // Execute the same expressions locally with only syntax/function substitutions.
-const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite');
+const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as {
+  DatabaseSync: new (path: string) => {
+    exec(sql: string): void;
+    prepare(sql: string): { all(): Array<Record<string, unknown>> };
+    function(name: string, implementation: (input: unknown) => bigint | null): void;
+    close(): void;
+  };
+};
 const portable = (source: string) => source.replaceAll('dbo.', '')
   .replace(/\bN'/g, "'").replace(/\bISNULL\(/g, 'IFNULL(').replaceAll('TRY_CONVERT(int, ', 'tryInt(');
 
@@ -28,7 +35,7 @@ describe('daily treasury classification expressions', () => {
   it('accepts only the exact incoming split reversal, with configured category and clearing method', () => {
     const db = new DatabaseSync(':memory:');
     try {
-      db.function('tryInt', input => {
+      db.function('tryInt', (input: unknown) => {
         const value = String(input ?? '');
         return /^\d+$/.test(value) && Number(value) <= 2147483647 ? BigInt(value) : null;
       });
