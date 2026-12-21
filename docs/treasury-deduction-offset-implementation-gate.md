@@ -81,3 +81,5 @@ The link now pins the exact active advance ledger row ID with an immutable uniqu
 ### Additional mutation coverage
 
 The legacy secondary cash edit and low-level hard-delete/ledger cleanup now hold the forward leg lock before changing a linked target. Admin advance void and historical advance sync also check the leg in their write transactions. **Still not rollout-ready:** these app hooks do not certify every direct SQL/maintenance path. Do not add enabled hot-table triggers without checking action-specific `OUTPUT` compatibility in disposable SQL Server. Capture and profit classification stay off until the remaining inventory and isolation tests pass.
+
+The NEW link pins the canonical employee ledger debit reason `deduction`. The existing advance category mapping selects the expense category but does not change ledger semantics. A legacy `advance` debit never qualifies as the pin and is never converted by this proposal.

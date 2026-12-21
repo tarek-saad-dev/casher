@@ -19,5 +19,7 @@ SELECT id,9000+id,7,CASE WHEN id%2=1 THEN 4 ELSE 5 END,CASE WHEN id%2=1 THEN N'Ù
  CASE WHEN id%2=1 THEN N'out' ELSE N'in' END,8,9,'20261221',3,25.75,0,NULL
 FROM (VALUES(101),(102),(103),(104),(105),(106),(107),(108)) ids(id);
 INSERT INTO dbo.TblEmpLedgerEntry
-SELECT ledger,2,cash,7,N'advance',N'debit',voided,25.75,N'TblCashMove',cash,'20261221'
+SELECT ledger,2,cash,7,N'deduction',N'debit',voided,25.75,N'TblCashMove',cash,'20261221'
 FROM (VALUES(201,101,0),(202,103,1),(203,105,0),(204,107,0)) fixture(ledger,cash,voided);
+
+INSERT dbo.TblEmpLedgerEntry VALUES(205,2,107,7,N'advance',N'debit',0,25.75,N'TblCashMove',107,'20261221');

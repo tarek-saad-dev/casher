@@ -28,9 +28,9 @@ INSERT dbo.TblCashMove OUTPUT INSERTED.ID VALUES
  ({cash},{9000+cash},7,4,N'مصروفات',N'out',8,9,'20261221',3,25.75,0,NULL),
  ({cash+1},{9001+cash},7,5,N'ايرادات',N'in',8,9,'20261221',3,25.75,0,NULL);
 INSERT dbo.TblEmpLedgerEntry OUTPUT INSERTED.ID
- VALUES({debit},2,{cash},7,N'advance',N'debit',0,25.75,N'TblCashMove',{cash},'20261221');
+ VALUES({debit},2,{cash},7,N'deduction',N'debit',0,25.75,N'TblCashMove',{cash},'20261221');
 INSERT dbo.TreasuryDeductionOffsetLink
- (TenantId,BranchId,OutCashMoveId,InCashMoveId,AdvanceLedgerEntryId,CreatedByUserId,RequestKey,CommandHash)
+ (TenantId,BranchId,OutCashMoveId,InCashMoveId,DeductionLedgerEntryId,CreatedByUserId,RequestKey,CommandHash)
  VALUES(@tenantId,7,{cash},{cash+1},{debit},1,@requestKey,@hash);
 """
 

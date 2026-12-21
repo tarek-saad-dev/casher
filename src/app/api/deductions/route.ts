@@ -327,12 +327,12 @@ export async function POST(req: NextRequest) {
           .input('actorId', sql.Int, userID)
           .input('requestKey', sql.UniqueIdentifier, requestKey)
           .input('commandHash', sql.Char(64), commandHash)
-          .query(`INSERT dbo.TreasuryDeductionOffsetLink(TenantId, BranchId, OutCashMoveId, InCashMoveId, AdvanceLedgerEntryId, CreatedByUserId, RequestKey, CommandHash)
+          .query(`INSERT dbo.TreasuryDeductionOffsetLink(TenantId, BranchId, OutCashMoveId, InCashMoveId, DeductionLedgerEntryId, CreatedByUserId, RequestKey, CommandHash)
             SELECT @tenantId, @branchId, @outId, @inId, ledger.ID, @actorId, @requestKey, @commandHash
             FROM dbo.TblEmpLedgerEntry ledger
             WHERE ledger.CashMoveID=@outId AND ledger.BranchID=@branchId AND ledger.RefID=@outId
-              AND ledger.RefType=N'TblCashMove' AND ledger.EntryReason=N'advance' AND ledger.EntryDirection=N'debit' AND ledger.IsVoided=0;
-            IF @@ROWCOUNT <> 1 THROW 51022, 'No unique advance debit to pin', 1;`);
+              AND ledger.RefType=N'TblCashMove' AND ledger.EntryReason=N'deduction' AND ledger.EntryDirection=N'debit' AND ledger.IsVoided=0;
+            IF @@ROWCOUNT <> 1 THROW 51022, 'No unique canonical deduction debit to pin', 1;`);
       }
       await transaction.commit();
       console.log(`[deductions]   ✅ COMMITTED — deductionInvID=${deductionInvID}, incomeInvID=${incomeInvID}`);
