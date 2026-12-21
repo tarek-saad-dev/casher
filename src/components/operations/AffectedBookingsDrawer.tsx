@@ -480,7 +480,7 @@ export function AffectedBookingsDrawer({
             <p className="mb-1 font-semibold">نتيجة النقل الجماعي:</p>
             <ul className="max-h-24 space-y-0.5 overflow-y-auto">
               {bulkReport.map((r) => (
-                <li key={r.bookingId} className={r.ok ? 'text-emerald-700' : 'text-destructive'}>
+                <li key={r.bookingId} className={r.ok ? 'text-success' : 'text-destructive'}>
                   #{r.bookingId}: {r.ok ? 'تم' : r.error || 'فشل'}
                 </li>
               ))}
@@ -532,7 +532,7 @@ export function AffectedBookingsDrawer({
                         {row.servicesSummary || '—'}
                       </p>
                       <p className="mt-1 text-xs">
-                        <span className="font-medium text-amber-800 dark:text-amber-200">
+                        <span className="font-medium text-warning">
                           {row.sourceLabelAr}
                         </span>{' '}
                         <span className="text-muted-foreground">({row.reasonCode})</span>
@@ -590,7 +590,7 @@ export function AffectedBookingsDrawer({
                       {row.whatsappStatus === 'failed' && (
                         <button
                           type="button"
-                          className="min-h-10 rounded-md border border-amber-500/40 px-3 py-1 text-xs sm:min-h-0 sm:px-2 sm:text-[11px] text-amber-800 hover:bg-amber-50 dark:text-amber-200"
+                          className="min-h-10 rounded-md border border-warning/40 px-3 py-1 text-xs sm:min-h-0 sm:px-2 sm:text-[11px] text-warning hover:bg-warning/10"
                           disabled={busyId === row.bookingId}
                           onClick={() => void retryWa(row.bookingId)}
                         >

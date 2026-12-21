@@ -12,7 +12,7 @@ export default function TreasuryMovementsPage() {
       <EmptyState
         title="قريباً"
         description="هذه الصفحة مخصصة لعرض كل حركات الخزنة. سيتم تفعيلها قريباً."
-        icon={<ArrowLeftRight className="w-8 h-8 text-amber-500" />}
+        icon={<ArrowLeftRight className="w-8 h-8 text-warning" />}
       />
     </div>
   );

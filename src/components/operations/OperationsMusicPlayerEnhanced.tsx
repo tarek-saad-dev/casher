@@ -445,7 +445,7 @@ export function OperationsMusicPlayerEnhanced({ isExpanded = false, onToggleExpa
       {!embedded && (
         <div
           className="flex cursor-pointer items-center justify-between px-4 py-3"
-          style={{ background: 'linear-gradient(135deg, color-mix(in srgb, var(--primary) 70%, #6366F1), color-mix(in srgb, var(--primary) 45%, #4F46E5))' }}
+          style={{ background: 'linear-gradient(135deg, var(--primary), var(--brand))' }}
           onClick={onToggleExpand}
         >
           <div className="flex items-center gap-2">
@@ -479,17 +479,17 @@ export function OperationsMusicPlayerEnhanced({ isExpanded = false, onToggleExpa
         <div className="space-y-4 p-4">
           {/* Current Playing Info */}
           {currentItem && (
-            <div className="flex items-start gap-3 p-3 rounded-lg" style={{ background: 'rgba(139, 92, 246, 0.1)', border: '1px solid rgba(139, 92, 246, 0.3)' }}>
+            <div className="flex items-start gap-3 p-3 rounded-lg" style={{ background: 'var(--brand-soft)', border: '1px solid color-mix(in srgb, var(--brand) 30%, transparent)' }}>
               {currentItem.thumbnailUrl ? (
                 <img loading="lazy" decoding="async" src={currentItem.thumbnailUrl} alt="" className="w-16 h-12 object-cover rounded" />
               ) : (
-                <div className="w-16 h-12 rounded flex items-center justify-center" style={{ background: 'rgba(255,255,255,0.1)' }}>
-                  <Youtube className="w-6 h-6 text-gray-500" />
+                <div className="w-16 h-12 rounded flex items-center justify-center" style={{ background: 'var(--muted)' }}>
+                  <Youtube className="w-6 h-6 text-muted-foreground" />
                 </div>
               )}
               <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium text-white truncate">{currentItem.title}</p>
-                <p className="text-xs text-gray-400">{currentItem.channelTitle}</p>
+                <p className="text-sm font-medium text-foreground truncate">{currentItem.title}</p>
+                <p className="text-xs text-muted-foreground">{currentItem.channelTitle}</p>
               </div>
             </div>
           )}
@@ -500,12 +500,12 @@ export function OperationsMusicPlayerEnhanced({ isExpanded = false, onToggleExpa
               onClick={handleTogglePlay}
               disabled={!currentItem}
               aria-label={isPlaying ? 'إيقاف مؤقت' : 'تشغيل'} className="flex items-center justify-center w-11 h-11 md:w-10 md:h-10 rounded-full transition-colors disabled:opacity-50"
-              style={{ background: currentItem ? '#8B5CF6' : '#4b5563' }}
+              style={{ background: currentItem ? 'var(--brand)' : 'var(--muted-foreground)' }}
             >
               {isPlaying ? (
-                <Pause className="w-5 h-5 text-white" />
+                <Pause className="w-5 h-5 text-brand-foreground" />
               ) : (
-                <Play className="w-5 h-5 text-white ml-0.5" />
+                <Play className="w-5 h-5 text-brand-foreground ml-0.5" />
               )}
             </button>
 
@@ -513,9 +513,9 @@ export function OperationsMusicPlayerEnhanced({ isExpanded = false, onToggleExpa
               onClick={handleStop}
               disabled={!currentItem}
               className="flex items-center justify-center w-8 h-8 rounded-full transition-colors disabled:opacity-50"
-              style={{ background: '#374151' }}
+              style={{ background: 'var(--muted)' }}
             >
-              <X className="w-4 h-4 text-gray-400" />
+              <X className="w-4 h-4 text-muted-foreground" />
             </button>
 
             {/* Next Button - only show if there are more items in queue */}
@@ -523,14 +523,14 @@ export function OperationsMusicPlayerEnhanced({ isExpanded = false, onToggleExpa
               onClick={playNext}
               disabled={!currentItem || playlistQueue.length === 0 || currentIndex >= playlistQueue.length - 1}
               className="flex items-center justify-center w-8 h-8 rounded-full transition-colors disabled:opacity-30"
-              style={{ background: currentIndex < playlistQueue.length - 1 ? 'rgba(139,92,246,0.3)' : '#374151' }}
+              style={{ background: currentIndex < playlistQueue.length - 1 ? 'var(--brand-soft)' : 'var(--muted)' }}
               title={currentIndex < playlistQueue.length - 1 ? `التالي: ${playlistQueue[currentIndex + 1]?.title?.slice(0, 15)}...` : 'لا يوجد تالي'}
             >
-              <SkipForward className="w-4 h-4 text-purple-400" />
+              <SkipForward className="w-4 h-4 text-brand" />
             </button>
 
             <div className="flex items-center gap-2 flex-1">
-              {React.createElement(volumeIcon, { className: 'w-4 h-4 text-gray-400' })}
+              {React.createElement(volumeIcon, { className: 'w-4 h-4 text-muted-foreground' })}
               <input
                 type="range"
                 min="0"
@@ -538,9 +538,9 @@ export function OperationsMusicPlayerEnhanced({ isExpanded = false, onToggleExpa
                 value={volume}
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) => handleVolumeChange(parseInt(e.target.value))}
                 className="flex-1 h-1.5 rounded-lg appearance-none cursor-pointer"
-                style={{ background: '#374151', accentColor: '#8B5CF6' }}
+                style={{ background: 'var(--muted)', accentColor: 'var(--brand)' }}
               />
-              <span className="text-xs text-gray-400 w-8">{volume}%</span>
+              <span className="text-xs text-muted-foreground w-8">{volume}%</span>
             </div>
           </div>
 
@@ -548,7 +548,7 @@ export function OperationsMusicPlayerEnhanced({ isExpanded = false, onToggleExpa
           <div className="space-y-2">
             <button
               onClick={() => setShowUrlInput(!showUrlInput)}
-              className="flex items-center gap-2 text-xs text-gray-400 hover:text-white transition-colors"
+              className="flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground transition-colors"
             >
               <LinkIcon className="w-3.5 h-3.5" />
               {showUrlInput ? 'إخفاء' : 'أو الصق رابط YouTube مباشرة'}
@@ -562,13 +562,13 @@ export function OperationsMusicPlayerEnhanced({ isExpanded = false, onToggleExpa
                   value={urlInput}
                   onChange={(e) => setUrlInput(e.target.value)}
                   className="flex-1 px-3 py-2 text-sm rounded-lg border text-right"
-                  style={{ background: '#141418', borderColor: 'rgba(212,175,55,0.3)', color: '#fff' }}
+                  style={{ background: 'var(--background)', borderColor: 'color-mix(in srgb, var(--warning) 30%, transparent)', color: 'var(--foreground)' }}
                   onKeyDown={(e) => e.key === 'Enter' && handleUrlSubmit()}
                 />
                 <button
                   onClick={handleUrlSubmit}
                   className="px-3 py-2 rounded-lg text-sm font-medium transition-colors"
-                  style={{ background: '#8B5CF6', color: '#fff' }}
+                  style={{ background: 'var(--brand)', color: 'var(--brand-foreground)' }}
                 >
                   تشغيل
                 </button>
@@ -577,19 +577,19 @@ export function OperationsMusicPlayerEnhanced({ isExpanded = false, onToggleExpa
           </div>
 
           {/* Tabs */}
-          <div className="flex gap-2 border-b" style={{ borderColor: 'rgba(255,255,255,0.1)' }}>
+          <div className="flex gap-2 border-b" style={{ borderColor: 'var(--border)' }}>
             <button
               onClick={() => setActiveTab('recent')}
               className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium transition-colors"
               style={{
-                color: activeTab === 'recent' ? '#8B5CF6' : '#9CA3AF',
-                borderBottom: activeTab === 'recent' ? '2px solid #8B5CF6' : 'none'
+                color: activeTab === 'recent' ? 'var(--brand)' : 'var(--muted-foreground)',
+                borderBottom: activeTab === 'recent' ? '2px solid var(--brand)' : 'none'
               }}
             >
               <History className="w-3.5 h-3.5" />
               آخر تشغيل
               {recentItems.length > 0 && (
-                <span className="px-1.5 py-0.5 text-[10px] rounded-full" style={{ background: 'rgba(139,92,246,0.2)', color: '#8B5CF6' }}>
+                <span className="px-1.5 py-0.5 text-[10px] rounded-full" style={{ background: 'var(--brand-soft)', color: 'var(--brand)' }}>
                   {recentItems.length}
                 </span>
               )}
@@ -598,8 +598,8 @@ export function OperationsMusicPlayerEnhanced({ isExpanded = false, onToggleExpa
               onClick={() => setActiveTab('search')}
               className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium transition-colors"
               style={{
-                color: activeTab === 'search' ? '#8B5CF6' : '#9CA3AF',
-                borderBottom: activeTab === 'search' ? '2px solid #8B5CF6' : 'none'
+                color: activeTab === 'search' ? 'var(--brand)' : 'var(--muted-foreground)',
+                borderBottom: activeTab === 'search' ? '2px solid var(--brand)' : 'none'
               }}
             >
               <Search className="w-3.5 h-3.5" />
@@ -611,14 +611,14 @@ export function OperationsMusicPlayerEnhanced({ isExpanded = false, onToggleExpa
           {activeTab === 'recent' && (
             <div className="space-y-2 max-h-48 overflow-y-auto scrollbar-thin">
               {recentItems.length === 0 ? (
-                <div className="text-center py-4 text-sm text-gray-500">
+                <div className="text-center py-4 text-sm text-muted-foreground">
                   لا يوجد عناصر سابقة
                 </div>
               ) : (
                 <>
                   {/* Queue indicator */}
                   {playlistQueue.length > 0 && currentIndex >= 0 && (
-                    <div className="flex items-center gap-2 px-2 py-1.5 rounded text-xs" style={{ background: 'rgba(139,92,246,0.15)', color: '#8B5CF6' }}>
+                    <div className="flex items-center gap-2 px-2 py-1.5 rounded text-xs" style={{ background: 'var(--brand-soft)', color: 'var(--brand)' }}>
                       <span>قائمة التشغيل:</span>
                       <span className="font-medium">{currentIndex + 1} / {playlistQueue.length}</span>
                       {currentIndex < playlistQueue.length - 1 && (
@@ -632,25 +632,25 @@ export function OperationsMusicPlayerEnhanced({ isExpanded = false, onToggleExpa
                       className="flex items-center gap-3 p-2 rounded-lg transition-colors cursor-pointer group"
                       style={{
                         background: currentItem?.videoId === item.videoId
-                          ? 'rgba(139, 92, 246, 0.2)'
-                          : 'rgba(255,255,255,0.05)',
-                        border: currentItem?.videoId === item.videoId ? '1px solid rgba(139, 92, 246, 0.5)' : 'none'
+                          ? 'var(--brand-soft)'
+                          : 'color-mix(in srgb, var(--muted) 60%, transparent)',
+                        border: currentItem?.videoId === item.videoId ? '1px solid color-mix(in srgb, var(--brand) 50%, transparent)' : 'none'
                       }}
                       onClick={() => playFromQueue(recentItems, index)}
                     >
                       {/* Index number */}
-                      <span className="text-xs text-gray-500 w-4 text-center">{index + 1}</span>
+                      <span className="text-xs text-muted-foreground w-4 text-center">{index + 1}</span>
 
                       {item.thumbnailUrl ? (
                         <img loading="lazy" decoding="async" src={item.thumbnailUrl} alt="" className="w-12 h-9 object-cover rounded" />
                       ) : (
-                        <div className="w-12 h-9 rounded flex items-center justify-center" style={{ background: 'rgba(255,255,255,0.1)' }}>
-                          <Youtube className="w-5 h-5 text-gray-500" />
+                        <div className="w-12 h-9 rounded flex items-center justify-center" style={{ background: 'var(--muted)' }}>
+                          <Youtube className="w-5 h-5 text-muted-foreground" />
                         </div>
                       )}
                       <div className="flex-1 min-w-0">
-                        <p className="text-xs font-medium text-white truncate">{item.title}</p>
-                        <p className="text-[10px] text-gray-500">
+                        <p className="text-xs font-medium text-foreground truncate">{item.title}</p>
+                        <p className="text-[10px] text-muted-foreground">
                           {new Date(item.playedAt).toLocaleDateString('ar-EG')}
                         </p>
                       </div>
@@ -658,9 +658,9 @@ export function OperationsMusicPlayerEnhanced({ isExpanded = false, onToggleExpa
                       {/* Playing indicator */}
                       {currentItem?.videoId === item.videoId && isPlaying && (
                         <div className="flex items-center gap-0.5">
-                          <span className="w-1 h-3 bg-purple-500 animate-pulse rounded-full" style={{ animationDelay: '0ms' }} />
-                          <span className="w-1 h-3 bg-purple-500 animate-pulse rounded-full" style={{ animationDelay: '150ms' }} />
-                          <span className="w-1 h-3 bg-purple-500 animate-pulse rounded-full" style={{ animationDelay: '300ms' }} />
+                          <span className="w-1 h-3 bg-brand animate-pulse rounded-full" style={{ animationDelay: '0ms' }} />
+                          <span className="w-1 h-3 bg-brand animate-pulse rounded-full" style={{ animationDelay: '150ms' }} />
+                          <span className="w-1 h-3 bg-brand animate-pulse rounded-full" style={{ animationDelay: '300ms' }} />
                         </div>
                       )}
 
@@ -668,16 +668,16 @@ export function OperationsMusicPlayerEnhanced({ isExpanded = false, onToggleExpa
                         <button
                           onClick={(e) => { e.stopPropagation(); playFromQueue(recentItems, index); }}
                           className="p-1.5 rounded min-h-10 min-w-10 md:min-h-0 md:min-w-0 grid place-items-center"
-                          style={{ background: 'rgba(139,92,246,0.2)' }}
+                          style={{ background: 'var(--brand-soft)' }}
                         >
-                          <Play className="w-3 h-3" style={{ color: '#8B5CF6' }} />
+                          <Play className="w-3 h-3" style={{ color: 'var(--brand)' }} />
                         </button>
                         <button
                           onClick={(e) => { e.stopPropagation(); removeFromRecent(item.videoId); }}
                           className="p-1.5 rounded min-h-10 min-w-10 md:min-h-0 md:min-w-0 grid place-items-center"
-                          style={{ background: 'rgba(239,68,68,0.2)' }}
+                          style={{ background: 'var(--destructive-soft)' }}
                         >
-                          <X className="w-3 h-3 text-red-400" />
+                          <X className="w-3 h-3 text-destructive" />
                         </button>
                       </div>
                     </div>
@@ -698,14 +698,14 @@ export function OperationsMusicPlayerEnhanced({ isExpanded = false, onToggleExpa
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className="flex-1 px-3 py-2 text-sm rounded-lg border text-right"
-                  style={{ background: '#141418', borderColor: 'rgba(212,175,55,0.3)', color: '#fff' }}
+                  style={{ background: 'var(--background)', borderColor: 'color-mix(in srgb, var(--warning) 30%, transparent)', color: 'var(--foreground)' }}
                   onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
                 />
                 <button
                   onClick={handleSearch}
                   disabled={isSearching || !searchQuery.trim()}
                   className="px-3 py-2 rounded-lg text-sm font-medium transition-colors disabled:opacity-50"
-                  style={{ background: '#8B5CF6', color: '#fff' }}
+                  style={{ background: 'var(--brand)', color: 'var(--brand-foreground)' }}
                 >
                   {isSearching ? 'جاري البحث...' : 'بحث'}
                 </button>
@@ -713,7 +713,7 @@ export function OperationsMusicPlayerEnhanced({ isExpanded = false, onToggleExpa
 
               {/* Search Error */}
               {searchError && (
-                <div className="flex items-center gap-2 p-3 rounded-lg text-xs" style={{ background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.3)', color: '#EF4444' }}>
+                <div className="flex items-center gap-2 p-3 rounded-lg text-xs" style={{ background: 'var(--destructive-soft)', border: '1px solid color-mix(in srgb, var(--destructive) 30%, transparent)', color: 'var(--destructive)' }}>
                   <AlertCircle className="w-4 h-4 shrink-0" />
                   {searchError}
                 </div>
@@ -724,21 +724,21 @@ export function OperationsMusicPlayerEnhanced({ isExpanded = false, onToggleExpa
                 {searchResults.map((result) => (
                   <div
                     key={result.videoId}
-                    className="flex items-start gap-3 p-2 rounded-lg transition-colors cursor-pointer hover:bg-white/5"
+                    className="flex items-start gap-3 p-2 rounded-lg transition-colors cursor-pointer hover:bg-muted"
                     onClick={() => playVideo(result.videoId, result.title, result.thumbnailUrl, result.channelTitle)}
                   >
                     <img loading="lazy" decoding="async" src={result.thumbnailUrl} alt="" className="w-20 h-14 object-cover rounded" />
                     <div className="flex-1 min-w-0">
-                      <p className="text-xs font-medium text-white line-clamp-2">{result.title}</p>
-                      <p className="text-[10px] text-gray-400 mt-0.5">{result.channelTitle}</p>
+                      <p className="text-xs font-medium text-foreground line-clamp-2">{result.title}</p>
+                      <p className="text-[10px] text-muted-foreground mt-0.5">{result.channelTitle}</p>
                     </div>
                     <button
                       type="button"
                       aria-label={`تشغيل ${result.title}`}
                       className="flex min-h-11 min-w-11 items-center justify-center rounded p-1.5 self-center md:min-h-0 md:min-w-0"
-                      style={{ background: 'rgba(139,92,246,0.2)' }}
+                      style={{ background: 'var(--brand-soft)' }}
                     >
-                      <Play className="w-3 h-3" style={{ color: '#8B5CF6' }} />
+                      <Play className="w-3 h-3" style={{ color: 'var(--brand)' }} />
                     </button>
                   </div>
                 ))}
@@ -748,12 +748,12 @@ export function OperationsMusicPlayerEnhanced({ isExpanded = false, onToggleExpa
 
           {/* Error */}
           {error && (
-            <p className="text-xs text-red-500 text-center">{error}</p>
+            <p className="text-xs text-destructive text-center">{error}</p>
           )}
 
           {/* Loading */}
           {isLoading && (
-            <p className="text-xs text-gray-500 text-center">جاري التحميل...</p>
+            <p className="text-xs text-muted-foreground text-center">جاري التحميل...</p>
           )}
         </div>
       )}

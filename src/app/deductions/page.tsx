@@ -405,10 +405,10 @@ export default function DeductionsPage() {
         />
 
         {/* ═══ Filters Bar ═══ */}
-        <div className="px-2 sm:px-3 pt-2 sm:pt-2.5 pb-2 border-b border-border bg-zinc-900/60 space-y-2 shrink-0">
+        <div className="px-2 sm:px-3 pt-2 sm:pt-2.5 pb-2 border-b border-border bg-muted space-y-2 shrink-0">
           {/* Row 1: Preset buttons + employee */}
           <div className="flex items-center gap-1 sm:gap-1.5 flex-wrap">
-            <Filter className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-zinc-500 shrink-0" />
+            <Filter className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-muted-foreground shrink-0" />
 
             {([
               { key: 'today', label: 'اليوم', fullLabel: 'اليوم' },
@@ -422,7 +422,7 @@ export default function DeductionsPage() {
                 onClick={() => applyPreset(key)}
                 className={`text-[10px] sm:text-[11px] px-2 sm:px-2.5 py-1 rounded-md border font-semibold transition-all ${activeDatePreset === key
                   ? 'border-primary bg-primary/15 text-primary shadow-sm shadow-primary/20'
-                  : 'border-border text-muted-foreground hover:border-zinc-500 hover:text-foreground hover:bg-accent'
+                  : 'border-border text-muted-foreground hover:border-muted-foreground/50 hover:text-foreground hover:bg-accent'
                   }`}
                 title={fullLabel}
               >
@@ -434,8 +434,8 @@ export default function DeductionsPage() {
             <button
               onClick={() => { setShowCustomRange(v => !v); if (activeDatePreset !== 'custom') setActiveDatePreset('custom'); }}
               className={`text-[10px] sm:text-[11px] px-2 sm:px-2.5 py-1 rounded-md border font-semibold transition-all flex items-center gap-1 ${activeDatePreset === 'custom'
-                ? 'border-amber-500/60 bg-amber-500/10 text-amber-400'
-                : 'border-border text-muted-foreground hover:border-zinc-500 hover:text-foreground hover:bg-accent'
+                ? 'border-warning/60 bg-warning-soft text-warning'
+                : 'border-border text-muted-foreground hover:border-muted-foreground/50 hover:text-foreground hover:bg-accent'
                 }`}
             >
               <span className="hidden sm:inline">فترة مخصصة</span>
@@ -449,7 +449,7 @@ export default function DeductionsPage() {
             <select
               value={filterEmployeeId}
               onChange={(e) => setFilterEmployeeId(e.target.value)}
-              className="text-[10px] sm:text-[11px] px-1.5 sm:px-2 py-1 rounded-md border border-border bg-zinc-800/60 text-foreground max-w-[120px] sm:max-w-[160px] truncate"
+              className="text-[10px] sm:text-[11px] px-1.5 sm:px-2 py-1 rounded-md border border-border bg-muted text-foreground max-w-[120px] sm:max-w-[160px] truncate"
             >
               <option value="">كل الموظفين</option>
               {employees.map(emp => (
@@ -461,7 +461,7 @@ export default function DeductionsPage() {
             <select
               value={filterPaymentMethodId}
               onChange={(e) => setFilterPaymentMethodId(e.target.value)}
-              className="text-[11px] px-2 py-1 rounded-md border border-border bg-zinc-800/60 text-foreground max-w-[140px] truncate"
+              className="text-[11px] px-2 py-1 rounded-md border border-border bg-muted text-foreground max-w-[140px] truncate"
             >
               <option value="">كل وسائل الدفع</option>
               {paymentMethods.map(pm => (
@@ -483,19 +483,19 @@ export default function DeductionsPage() {
           {/* Row 2: Custom date range (collapsible) */}
           {showCustomRange && (
             <div className="flex items-center gap-2 flex-wrap pt-0.5">
-              <span className="text-[10px] sm:text-[11px] text-zinc-500">من</span>
+              <span className="text-[10px] sm:text-[11px] text-muted-foreground">من</span>
               <input
                 type="date"
                 value={dateFrom}
                 onChange={(e) => handleCustomFrom(e.target.value)}
-                className="text-[10px] sm:text-[11px] px-1.5 sm:px-2 py-1 rounded-md border border-border bg-zinc-800/60 text-foreground"
+                className="text-[10px] sm:text-[11px] px-1.5 sm:px-2 py-1 rounded-md border border-border bg-muted text-foreground"
               />
-              <span className="text-[10px] sm:text-[11px] text-zinc-500">إلى</span>
+              <span className="text-[10px] sm:text-[11px] text-muted-foreground">إلى</span>
               <input
                 type="date"
                 value={dateTo}
                 onChange={(e) => handleCustomTo(e.target.value)}
-                className="text-[10px] sm:text-[11px] px-1.5 sm:px-2 py-1 rounded-md border border-border bg-zinc-800/60 text-foreground"
+                className="text-[10px] sm:text-[11px] px-1.5 sm:px-2 py-1 rounded-md border border-border bg-muted text-foreground"
               />
               {dateError && (
                 <span className="text-[9px] sm:text-[10px] text-destructive flex items-center gap-1">
@@ -507,16 +507,16 @@ export default function DeductionsPage() {
 
           {/* Period label */}
           <div className="flex items-center justify-between">
-            <p className="text-[10px] text-zinc-500">
-              <span className="text-zinc-400 font-medium">{periodLabel}</span>
+            <p className="text-[10px] text-muted-foreground">
+              <span className="text-muted-foreground font-medium">{periodLabel}</span>
               {deductions.length > 0 && !loadingHistory && (
-                <span className="mr-1.5 text-zinc-600">— {deductions.length} عملية</span>
+                <span className="mr-1.5 text-muted-foreground">— {deductions.length} عملية</span>
               )}
             </p>
             <button
               onClick={loadDeductions}
               disabled={!!dateError}
-              className="text-[10px] text-zinc-500 hover:text-zinc-300 flex items-center gap-1 transition-colors disabled:opacity-40"
+              className="text-[10px] text-muted-foreground hover:text-foreground flex items-center gap-1 transition-colors disabled:opacity-40"
             >
               <RotateCcw className="w-3 h-3" />
               تحديث
@@ -567,8 +567,8 @@ export default function DeductionsPage() {
                 <button
                   onClick={() => setSortByAmountDesc(!sortByAmountDesc)}
                   className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] font-medium transition-all ${sortByAmountDesc
-                      ? 'bg-amber-500/10 border-amber-500/50 text-amber-400'
-                      : 'bg-zinc-800/50 border-zinc-700 text-zinc-400 hover:text-zinc-300'
+                      ? 'bg-warning-soft border-warning/50 text-warning'
+                      : 'bg-muted border-border text-muted-foreground hover:text-foreground'
                     }`}
                 >
                   <TrendingDown className="w-3.5 h-3.5" />
@@ -589,9 +589,9 @@ export default function DeductionsPage() {
                       style={{ scrollMarginTop: '10px' }}
                     >
                       <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                        <div className={`flex items-center justify-center w-10 h-10 rounded-full shrink-0 ${rank === 1 ? 'bg-amber-500 text-amber-950' :
-                            rank === 2 ? 'bg-zinc-300 text-zinc-900' :
-                              rank === 3 ? 'bg-orange-500 text-orange-950' :
+                        <div className={`flex items-center justify-center w-10 h-10 rounded-full shrink-0 ${rank === 1 ? 'bg-warning text-warning-foreground' :
+                            rank === 2 ? 'bg-muted text-foreground' :
+                              rank === 3 ? 'bg-brand-soft text-brand-deep' :
                                 'bg-destructive/10 text-destructive'
                           }`}>
                           {rank && rank <= 3 ? (
@@ -609,9 +609,9 @@ export default function DeductionsPage() {
                             {sortByAmountDesc && rank && rank <= 3 && (
                               <Badge
                                 variant="outline"
-                                className={`text-[10px] h-5 px-2 font-bold ${rank === 1 ? 'bg-amber-500/20 border-amber-500 text-amber-400' :
-                                    rank === 2 ? 'bg-zinc-400/20 border-zinc-400 text-zinc-300' :
-                                      'bg-orange-500/20 border-orange-500 text-orange-400'
+                                className={`text-[10px] h-5 px-2 font-bold ${rank === 1 ? 'bg-warning-soft border-warning text-warning' :
+                                    rank === 2 ? 'bg-muted border-border text-foreground' :
+                                      'bg-brand-soft border-brand/40 text-brand-deep'
                                   }`}
                               >
                                 {rank === 1 ? '🥇 الأعلى' : rank === 2 ? '🥈' : '🥉'}
@@ -655,10 +655,10 @@ export default function DeductionsPage() {
                           onClick={() => setDeleteTarget({ id: deduction.ID, invID: deduction.invID })}
                           disabled={deleting}
                           aria-label={`حذف الخصم #${deduction.invID}`}
-                          className="inline-flex min-h-11 min-w-11 items-center justify-center md:min-h-0 md:min-w-0 p-1.5 hover:bg-red-100 rounded-lg transition-colors"
+                          className="inline-flex min-h-11 min-w-11 items-center justify-center md:min-h-0 md:min-w-0 p-1.5 hover:bg-destructive/15 rounded-lg transition-colors"
                           title="حذف"
                         >
-                          <Trash2 className="w-3.5 h-3.5 text-red-500 hover:text-red-600" />
+                          <Trash2 className="w-3.5 h-3.5 text-destructive hover:text-destructive" />
                         </button>
                         <span className="text-sm font-black text-destructive">
                           {deduction.GrandTolal?.toLocaleString('ar-EG')} ج.م
@@ -760,7 +760,7 @@ export default function DeductionsPage() {
 
             {/* Save Success */}
             {saveSuccess && (
-              <div className="flex items-center gap-2 text-sm text-emerald-600 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+              <div className="flex items-center gap-2 text-sm text-success bg-success-soft border border-success/30 rounded-lg px-3 py-2">
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
                 {saveSuccess}
               </div>
@@ -793,9 +793,9 @@ export default function DeductionsPage() {
         <div
           key={toast.id}
           className={`fixed bottom-4 left-4 z-50 flex items-center gap-3 px-4 py-3 rounded-xl border shadow-xl text-sm font-medium transition-all ${
-            toast.type === 'success' ? 'bg-emerald-950/90 border-emerald-500/40 text-emerald-300' :
-            toast.type === 'error' ? 'bg-rose-950/90 border-rose-500/40 text-rose-300' :
-            'bg-zinc-900/90 border-zinc-700/40 text-zinc-300'
+            toast.type === 'success' ? 'bg-success-soft border-success/40 text-success' :
+            toast.type === 'error' ? 'bg-destructive-soft border-destructive/40 text-destructive' :
+            'bg-card border-border text-foreground'
           }`}
         >
           {toast.type === 'success' && <CheckCircle2 className="w-4 h-4 shrink-0" />}

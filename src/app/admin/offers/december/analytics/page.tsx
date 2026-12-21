@@ -7,7 +7,7 @@ export default function DecemberAnalytics(){
  const load=useCallback(async()=>{setBusy(true);setError('');try{const r=await fetch('/api/admin/offers/december/analytics',{cache:'no-store'});const d=await r.json();if(!r.ok||d.ok!==true)throw Error();setData(d);}catch{setData(null);setError('تعذر تحميل تقارير الحملة.');}finally{setBusy(false);}},[]);
  useEffect(()=>{void load();},[load]);
  return <main dir="rtl" className="mx-auto max-w-6xl p-3 sm:p-5 space-y-6">
- <header className="flex flex-wrap justify-between gap-3"><div><p className="text-red-600 font-bold text-sm">CUT / DECEMBER EXAM</p><h1 className="text-3xl font-black">نتائج الحملة</h1><p className="text-muted-foreground">بيانات فعلية من سجلات الحملة والفواتير غير الملغاة.</p></div><button onClick={()=>void load()} disabled={busy} className="border rounded px-4 py-2">تحديث</button></header>
+ <header className="flex flex-wrap justify-between gap-3"><div><p className="text-destructive font-bold text-sm">CUT / DECEMBER EXAM</p><h1 className="text-3xl font-black">نتائج الحملة</h1><p className="text-muted-foreground">بيانات فعلية من سجلات الحملة والفواتير غير الملغاة.</p></div><button onClick={()=>void load()} disabled={busy} className="border rounded px-4 py-2">تحديث</button></header>
  <nav className="flex gap-4 text-sm"><a className="underline" href="/admin/offers/december">المشاركون</a><a className="underline" href="/admin/offers/december/config">الإعدادات</a></nav>
  {busy&&<p role="status">جاري التحميل…</p>}{error&&<p role="alert">{error}</p>}
  {data&&<><p>الحالة: {data.status}</p><div className="grid grid-cols-2 lg:grid-cols-4 gap-3">

@@ -896,7 +896,7 @@ export default function EmployeeServicesReportPage() {
                                               <td className="px-3 py-2 text-center">
                                                 <button
                                                   onClick={() => openReassignModal(d)}
-                                                  className="p-1.5 rounded-lg hover:bg-brand-soft text-muted-foreground hover:text-brand transition-colors" 
+                                                  className="p-1.5 rounded-lg hover:bg-brand/20 text-muted-foreground hover:text-brand transition-colors" 
                                                   title="نقل لموظف آخر"
                                                 >
                                                   <Edit2 className="w-3.5 h-3.5" />

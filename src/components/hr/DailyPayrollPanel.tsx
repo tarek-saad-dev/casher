@@ -1765,7 +1765,7 @@ export default function DailyPayrollPanel() {
             variant="outline"
             onClick={() => void handleBulkValidateAllBranches()}
             disabled={busy || bulkRunning || validating}
-            className="border-info/40 text-info hover:bg-info-soft gap-2 min-h-11 md:min-h-0 md:h-10"
+            className="border-info/40 text-info hover:bg-info/20 gap-2 min-h-11 md:min-h-0 md:h-10"
           >
             {bulkRunning || validating ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -2055,7 +2055,7 @@ export default function DailyPayrollPanel() {
                 setReopenConfirmOpen(true);
               }}
               disabled={busy || reopeningDay}
-              className="border-warning/40 text-warning hover:bg-warning-soft gap-2 min-h-11 md:min-h-0 md:h-10"
+              className="border-warning/40 text-warning hover:bg-warning/20 gap-2 min-h-11 md:min-h-0 md:h-10"
             >
               <Unlock className="w-4 h-4" />
               إعادة فتح اليوم
@@ -2357,7 +2357,7 @@ export default function DailyPayrollPanel() {
           <>
         <Button onClick={handleValidate} disabled={validating || busy}
           variant="outline"
-          className="border-info/40 text-info hover:bg-info-soft gap-2 h-11 px-5">
+          className="border-info/40 text-info hover:bg-info/20 gap-2 h-11 px-5">
           {validating
             ? <><Loader2 className="w-4 h-4 animate-spin" />جاري الفحص...</>
             : <><ClipboardList className="w-4 h-4" />فحص الحضور</>}
@@ -2374,7 +2374,7 @@ export default function DailyPayrollPanel() {
           onClick={handleRecalculateTargets}
           disabled={generating || regeneratingTarget || busy}
           variant="outline"
-          className="border-brand/40 text-brand hover:bg-brand-soft gap-2 h-11 px-5"
+          className="border-brand/40 text-brand hover:bg-brand/20 gap-2 h-11 px-5"
         >
           {regeneratingTarget
             ? <><Loader2 className="w-4 h-4 animate-spin" />جاري إعادة حساب التارجت...</>

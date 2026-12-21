@@ -57,36 +57,36 @@ export default function LoyaltyClientCards<T extends LoyaltyClientCardData>({
             جاري تحميل عملاء الولاء…
           </span>
           {Array.from({ length: 4 }).map((_, i) => (
-            <div key={i} className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3">
+            <div key={i} className="rounded-xl border border-border bg-card/60 p-3">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0 flex-1 space-y-2">
-                  <Skeleton className="h-4 w-2/5 bg-zinc-800" />
-                  <Skeleton className="h-3 w-3/5 bg-zinc-800" />
+                  <Skeleton className="h-4 w-2/5 bg-muted" />
+                  <Skeleton className="h-3 w-3/5 bg-muted" />
                 </div>
-                <Skeleton className="h-6 w-16 shrink-0 rounded-full bg-zinc-800" />
+                <Skeleton className="h-6 w-16 shrink-0 rounded-full bg-muted" />
               </div>
               <div className="mt-3 grid grid-cols-2 gap-3">
-                <Skeleton className="h-10 w-full bg-zinc-800" />
-                <Skeleton className="h-10 w-full bg-zinc-800" />
-                <Skeleton className="h-10 w-full bg-zinc-800" />
-                <Skeleton className="h-10 w-full bg-zinc-800" />
+                <Skeleton className="h-10 w-full bg-muted" />
+                <Skeleton className="h-10 w-full bg-muted" />
+                <Skeleton className="h-10 w-full bg-muted" />
+                <Skeleton className="h-10 w-full bg-muted" />
               </div>
-              <Skeleton className="mt-3 h-11 w-full bg-zinc-800" />
+              <Skeleton className="mt-3 h-11 w-full bg-muted" />
             </div>
           ))}
         </div>
       ) : clients.length === 0 ? (
-        <div className="px-4 py-8 text-center text-gray-500">لا يوجد عملاء مطابقين للبحث</div>
+        <div className="px-4 py-8 text-center text-muted-foreground">لا يوجد عملاء مطابقين للبحث</div>
       ) : (
         clients.map((client) => (
           <article
             key={client.ClientID}
-            className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3"
+            className="rounded-xl border border-border bg-card/60 p-3"
           >
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="min-w-0">
-                <div className="break-words font-medium text-white">{client.ClientName}</div>
-                <div className="mt-0.5 text-xs text-gray-500">
+                <div className="break-words font-medium text-foreground">{client.ClientName}</div>
+                <div className="mt-0.5 text-xs text-muted-foreground">
                   <bdi dir="ltr" className="tabular-nums">
                     #{client.ClientID}
                   </bdi>
@@ -102,8 +102,8 @@ export default function LoyaltyClientCards<T extends LoyaltyClientCardData>({
                 <div className="mt-2">{renderTierBadge(client.TierCode)}</div>
               </div>
               <div className="text-end">
-                <div className="text-xs text-gray-500">رصيد النقاط</div>
-                <div className="mt-0.5 text-lg font-bold text-yellow-400">
+                <div className="text-xs text-muted-foreground">رصيد النقاط</div>
+                <div className="mt-0.5 text-lg font-bold text-warning">
                   <bdi className="tabular-nums">{formatPoints(client.PointsBalance)}</bdi>
                 </div>
               </div>
@@ -111,32 +111,32 @@ export default function LoyaltyClientCards<T extends LoyaltyClientCardData>({
 
             <dl className="mt-3 grid grid-cols-2 gap-3 text-sm">
               <div className="min-w-0">
-                <dt className="text-xs text-gray-500">النقاط المكتسبة</dt>
-                <dd className="mt-1 text-emerald-400">
+                <dt className="text-xs text-muted-foreground">النقاط المكتسبة</dt>
+                <dd className="mt-1 text-success">
                   <bdi className="tabular-nums">{formatPoints(client.LifetimeEarnedPoints)}</bdi>
                 </dd>
               </div>
               <div className="min-w-0">
-                <dt className="text-xs text-gray-500">التعديلات</dt>
-                <dd className="mt-1 text-orange-400">
+                <dt className="text-xs text-muted-foreground">التعديلات</dt>
+                <dd className="mt-1 text-warning">
                   <bdi className="tabular-nums">{formatPoints(client.LifetimeAdjustedPoints)}</bdi>
                 </dd>
               </div>
               <div className="min-w-0">
-                <dt className="text-xs text-gray-500">الزيارات</dt>
-                <dd className="mt-1 text-gray-300">
+                <dt className="text-xs text-muted-foreground">الزيارات</dt>
+                <dd className="mt-1 text-foreground">
                   <bdi className="tabular-nums">{client.TotalVisits}</bdi>
                 </dd>
               </div>
               <div className="min-w-0">
-                <dt className="text-xs text-gray-500">الإنفاق</dt>
-                <dd className="mt-1 break-words text-gray-300">
+                <dt className="text-xs text-muted-foreground">الإنفاق</dt>
+                <dd className="mt-1 break-words text-foreground">
                   <bdi>{formatCurrency(client.TotalSpend)}</bdi>
                 </dd>
               </div>
               <div className="col-span-2 min-w-0">
-                <dt className="text-xs text-gray-500">آخر زيارة</dt>
-                <dd className="mt-1 text-gray-400">
+                <dt className="text-xs text-muted-foreground">آخر زيارة</dt>
+                <dd className="mt-1 text-muted-foreground">
                   <bdi>{formatDate(client.LastVisitDate)}</bdi>
                 </dd>
               </div>
@@ -148,7 +148,7 @@ export default function LoyaltyClientCards<T extends LoyaltyClientCardData>({
                 variant="ghost"
                 onClick={() => onView(client)}
                 aria-label={`عرض تفاصيل ${client.ClientName}`}
-                className="min-h-11 flex-1 touch-manipulation text-blue-400 hover:bg-blue-400/10 hover:text-blue-300"
+                className="min-h-11 flex-1 touch-manipulation text-info hover:bg-info/20 hover:text-info"
               >
                 <Eye className="ms-1.5 h-4 w-4" aria-hidden />
                 عرض
@@ -158,7 +158,7 @@ export default function LoyaltyClientCards<T extends LoyaltyClientCardData>({
                 variant="ghost"
                 onClick={() => onAddPoints(client)}
                 aria-label={`إضافة نقاط إلى ${client.ClientName}`}
-                className="min-h-11 flex-1 touch-manipulation text-emerald-400 hover:bg-emerald-400/10 hover:text-emerald-300"
+                className="min-h-11 flex-1 touch-manipulation text-success hover:bg-success/20 hover:text-success"
               >
                 <Plus className="ms-1.5 h-4 w-4" aria-hidden />
                 إضافة
@@ -169,7 +169,7 @@ export default function LoyaltyClientCards<T extends LoyaltyClientCardData>({
                 onClick={() => onSubtractPoints(client)}
                 disabled={client.PointsBalance <= 0}
                 aria-label={`خصم نقاط من ${client.ClientName}`}
-                className="min-h-11 flex-1 touch-manipulation text-red-400 hover:bg-red-400/10 hover:text-red-300"
+                className="min-h-11 flex-1 touch-manipulation text-destructive hover:bg-destructive/20 hover:text-destructive"
               >
                 <Minus className="ms-1.5 h-4 w-4" aria-hidden />
                 خصم

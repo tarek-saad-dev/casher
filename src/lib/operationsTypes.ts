@@ -209,14 +209,15 @@ export const QUEUE_STATUS_LABELS: Record<QueueStatus, string> = {
   cancelled: "ملغي",
 };
 
+// CSS var() token references (consumed as CSS colours; auto dark).
 export const QUEUE_STATUS_COLORS: Record<QueueStatus, string> = {
-  waiting: "#F59E0B",
-  called: "#3B82F6",
-  arrived: "#8B5CF6",
-  in_service: "#10B981",
-  done: "#6B7280",
-  skipped: "#EF4444",
-  cancelled: "#374151",
+  waiting: "var(--warning)",
+  called: "var(--info)",
+  arrived: "var(--brand)",
+  in_service: "var(--success)",
+  done: "var(--muted-foreground)",
+  skipped: "var(--chart-3)",
+  cancelled: "var(--destructive)",
 };
 
 export const BOOKING_STATUS_LABELS: Record<BookingStatus, string> = {
@@ -232,13 +233,13 @@ export const BOOKING_STATUS_LABELS: Record<BookingStatus, string> = {
 };
 
 export const BOOKING_STATUS_COLORS: Record<BookingStatus, string> = {
-  pending: "#F59E0B",
-  confirmed: "#3B82F6",
-  arrived: "#8B5CF6",
-  queued: "#06B6D4",
-  in_service: "#10B981",
-  done: "#6B7280",
-  cancelled: "#374151",
-  no_show: "#EF4444",
-  rescheduled: "#F97316",
+  pending: "var(--warning)",
+  confirmed: "var(--info)",
+  arrived: "var(--brand)",
+  queued: "var(--primary)",
+  in_service: "var(--success)",
+  done: "var(--muted-foreground)",
+  cancelled: "var(--destructive)",
+  no_show: "var(--destructive)",
+  rescheduled: "var(--chart-3)",
 };

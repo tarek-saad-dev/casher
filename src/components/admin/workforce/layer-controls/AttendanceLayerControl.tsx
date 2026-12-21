@@ -73,32 +73,32 @@ export function AttendanceLayerControl({
 
   return (
     <div className="space-y-3" dir="rtl">
-      <p className="text-xs text-zinc-400">
-        حضور <strong className="text-zinc-200">{employeeName}</strong> لتاريخ{' '}
+      <p className="text-xs text-muted-foreground">
+        حضور <strong className="text-foreground">{employeeName}</strong> لتاريخ{' '}
         <span className="font-mono">{businessDate}</span>
       </p>
-      <p className="text-[11px] text-zinc-500">
+      <p className="text-[11px] text-muted-foreground">
         الحالة الحالية: {currentStatus || '—'}
         {checkInTime ? ` · دخول ${checkInTime}` : ''}
         {checkOutTime ? ` · خروج ${checkOutTime}` : ''}
       </p>
-      <p className="text-[11px] text-amber-200/80 rounded border border-amber-500/30 bg-amber-950/20 px-2 py-1.5">
+      <p className="text-[11px] text-warning rounded border border-warning/30 bg-warning-soft px-2 py-1.5">
         الحضور لا يفتح الحجوزات بمفرده — لازم تكون فيه نوافذ عمل من الجدول أو التعديل اليومي.
       </p>
 
       <div className="grid gap-2 sm:grid-cols-2">
         <label className="text-[11px] space-y-1">
-          <span className="text-zinc-500">وقت الدخول</span>
+          <span className="text-muted-foreground">وقت الدخول</span>
           <Input type="time" value={inTime} onChange={(e) => setInTime(e.target.value)} />
         </label>
         <label className="text-[11px] space-y-1">
-          <span className="text-zinc-500">وقت الخروج (اختياري)</span>
+          <span className="text-muted-foreground">وقت الخروج (اختياري)</span>
           <Input type="time" value={outTime} onChange={(e) => setOutTime(e.target.value)} />
         </label>
       </div>
 
-      {hint && <p className="text-[11px] text-emerald-200">{hint}</p>}
-      {error && <p className="text-[11px] text-rose-300">{error}</p>}
+      {hint && <p className="text-[11px] text-success">{hint}</p>}
+      {error && <p className="text-[11px] text-destructive">{error}</p>}
 
       <div className="flex flex-wrap gap-2">
         <Button

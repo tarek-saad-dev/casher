@@ -413,7 +413,7 @@ export default function UsersPage() {
                           <button
                             title="تغيير كلمة المرور"
                             onClick={() => openResetPwd(u)}
-                            className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-warning hover:bg-warning-soft transition-all"
+                            className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-warning hover:bg-warning/20 transition-all"
                           >
                             <Key className="w-3.5 h-3.5" />
                           </button>
@@ -422,7 +422,7 @@ export default function UsersPage() {
                           <button
                             title="حذف"
                             onClick={() => setDeleteTarget(u)}
-                            className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive-soft transition-all"
+                            className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/20 transition-all"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>

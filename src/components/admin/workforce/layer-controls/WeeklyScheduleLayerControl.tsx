@@ -201,7 +201,7 @@ export function WeeklyScheduleLayerControl({
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center gap-2 py-10 text-zinc-400">
+      <div className="flex items-center justify-center gap-2 py-10 text-muted-foreground">
         <Loader2 className="h-4 w-4 animate-spin" />
         جاري تحميل الجدول…
       </div>
@@ -210,14 +210,14 @@ export function WeeklyScheduleLayerControl({
 
   return (
     <div className="space-y-3" dir="rtl">
-      <p className="text-xs text-zinc-400">
-        تعديل الجدول الأسبوعي لـ <strong className="text-zinc-200">{employeeName}</strong>. التغيير
+      <p className="text-xs text-muted-foreground">
+        تعديل الجدول الأسبوعي لـ <strong className="text-foreground">{employeeName}</strong>. التغيير
         يؤثر على نفس اليوم من كل أسبوع.
       </p>
 
       <div className="grid gap-2 sm:grid-cols-2">
         <label className="text-xs space-y-1">
-          <span className="text-zinc-500">تاريخ بدء السريان</span>
+          <span className="text-muted-foreground">تاريخ بدء السريان</span>
           <Input
             type="date"
             value={effectiveFrom}
@@ -228,7 +228,7 @@ export function WeeklyScheduleLayerControl({
           />
         </label>
         <label className="text-xs space-y-1">
-          <span className="text-zinc-500">سبب التعديل</span>
+          <span className="text-muted-foreground">سبب التعديل</span>
           <Input value={reason} onChange={(e) => setReason(e.target.value)} />
         </label>
       </div>
@@ -241,12 +241,12 @@ export function WeeklyScheduleLayerControl({
       )}
 
       {hint && (
-        <p className="text-[11px] text-emerald-200 bg-emerald-950/30 border border-emerald-500/30 rounded px-2 py-1">
+        <p className="text-[11px] text-success bg-success-soft border border-success/30 rounded px-2 py-1">
           {hint}
         </p>
       )}
       {error && (
-        <p className="text-[11px] text-rose-300 bg-rose-950/30 border border-rose-500/30 rounded px-2 py-1">
+        <p className="text-[11px] text-destructive bg-destructive-soft border border-destructive/30 rounded px-2 py-1">
           {error}
         </p>
       )}
@@ -255,10 +255,10 @@ export function WeeklyScheduleLayerControl({
         {days.map((day) => (
           <div
             key={day.dayOfWeek}
-            className="rounded-lg border border-zinc-800 bg-zinc-950/50 p-2.5 space-y-2"
+            className="rounded-lg border border-border bg-background/50 p-2.5 space-y-2"
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="text-sm font-medium text-zinc-100">{day.dayNameAr}</span>
+              <span className="text-sm font-medium text-foreground">{day.dayNameAr}</span>
               {day.status === 'working' && (
                 <Button
                   type="button"
@@ -274,9 +274,9 @@ export function WeeklyScheduleLayerControl({
             </div>
             <div className="grid gap-2 sm:grid-cols-2">
               <label className="text-[11px] space-y-1">
-                <span className="text-zinc-500">الفرع</span>
+                <span className="text-muted-foreground">الفرع</span>
                 <select
-                  className="w-full rounded-md border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs"
+                  className="w-full rounded-md border border-border bg-card px-2 py-1.5 text-xs"
                   value={day.status === 'off' ? 'off' : String(day.branchId ?? '')}
                   onChange={(e) => {
                     const v = e.target.value;
@@ -300,9 +300,9 @@ export function WeeklyScheduleLayerControl({
                 </select>
               </label>
               <label className="text-[11px] space-y-1">
-                <span className="text-zinc-500">الساعات</span>
+                <span className="text-muted-foreground">الساعات</span>
                 <select
-                  className="w-full rounded-md border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs"
+                  className="w-full rounded-md border border-border bg-card px-2 py-1.5 text-xs"
                   disabled={day.status !== 'working'}
                   value={day.useBranchHours ? 'branch' : 'custom'}
                   onChange={(e) => {
@@ -328,7 +328,7 @@ export function WeeklyScheduleLayerControl({
               {!day.useBranchHours && day.status === 'working' && (
                 <>
                   <label className="text-[11px] space-y-1">
-                    <span className="text-zinc-500">من</span>
+                    <span className="text-muted-foreground">من</span>
                     <Input
                       type="time"
                       value={day.startTime}
@@ -338,7 +338,7 @@ export function WeeklyScheduleLayerControl({
                     />
                   </label>
                   <label className="text-[11px] space-y-1">
-                    <span className="text-zinc-500">إلى</span>
+                    <span className="text-muted-foreground">إلى</span>
                     <Input
                       type="time"
                       value={day.endTime}
@@ -354,7 +354,7 @@ export function WeeklyScheduleLayerControl({
         ))}
       </div>
 
-      <div className="flex flex-wrap gap-2 pt-1 sticky bottom-0 bg-zinc-950/95 py-2">
+      <div className="flex flex-wrap gap-2 pt-1 sticky bottom-0 bg-background/95 py-2">
         <Button type="button" disabled={saving || !dirty} onClick={() => void save()}>
           {saving ? (
             <Loader2 className="ml-1.5 h-4 w-4 animate-spin" />
@@ -363,7 +363,7 @@ export function WeeklyScheduleLayerControl({
           )}
           حفظ الجدول الأسبوعي
         </Button>
-        <Label className="text-[10px] text-zinc-500 self-center">
+        <Label className="text-[10px] text-muted-foreground self-center">
           {dirty ? 'توجد تغييرات غير محفوظة' : 'لا توجد تغييرات'}
         </Label>
       </div>

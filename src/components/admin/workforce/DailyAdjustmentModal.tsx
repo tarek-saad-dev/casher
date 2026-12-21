@@ -123,11 +123,11 @@ export function DailyAdjustmentModal({
         <div className="space-y-3 text-sm">
           <div>
             <Label>الموظف</Label>
-            <p className="mt-1 text-zinc-200">{employeeName}</p>
+            <p className="mt-1 text-foreground">{employeeName}</p>
           </div>
           <div>
             <Label>تاريخ العمل</Label>
-            <p className="mt-1 text-zinc-200 font-mono">{businessDate}</p>
+            <p className="mt-1 text-foreground font-mono">{businessDate}</p>
           </div>
           <div>
             <Label htmlFor="adj-reason-text">السبب</Label>
@@ -154,12 +154,12 @@ export function DailyAdjustmentModal({
             <TimeWindowEditor windows={windows} onChange={setWindows} disabled={saving} />
           )}
           {overlapWarning && (
-            <p className="text-xs text-amber-300" role="status">
+            <p className="text-xs text-warning" role="status">
               تنبيه: توجد نوافذ متداخلة — سيتم تطبيعها على الخادم.
             </p>
           )}
           {(localError || error) && (
-            <p className="text-sm text-rose-300" role="alert">
+            <p className="text-sm text-destructive" role="alert">
               {localError || error}
             </p>
           )}

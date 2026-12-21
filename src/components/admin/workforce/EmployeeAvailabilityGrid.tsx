@@ -18,7 +18,7 @@ export function EmployeeAvailabilityGrid({
   if (!employees.length) {
     return (
       <div
-        className="rounded-xl border border-dashed border-zinc-700 p-10 text-center text-sm text-zinc-400"
+        className="rounded-xl border border-dashed border-border p-10 text-center text-sm text-muted-foreground"
         role="status"
       >
         لا يوجد موظفون معيَّنون على هذا الفرع لهذا اليوم.

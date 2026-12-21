@@ -54,11 +54,11 @@ function msToPct(ms: number, businessDate: string, timezone: string): number {
 }
 
 const KIND_CLASS: Record<NonNullable<TimelineWindow['kind']>, string> = {
-  working: 'bg-emerald-500/50 border-emerald-400/60',
-  added: 'bg-sky-500/50 border-sky-400/60',
-  replaced: 'bg-violet-500/50 border-violet-400/60',
-  blocked: 'bg-rose-500/55 border-rose-400/70',
-  legacy: 'bg-amber-500/40 border-amber-400/60',
+  working: 'bg-success text-success-foreground border-success/60',
+  added: 'bg-info text-info-foreground border-info/60',
+  replaced: 'bg-brand text-brand-foreground border-brand/60',
+  blocked: 'bg-destructive text-destructive-foreground border-destructive/70',
+  legacy: 'bg-warning text-warning-foreground border-warning/60',
 };
 
 const KIND_LABEL: Record<NonNullable<TimelineWindow['kind']>, string> = {
@@ -111,20 +111,20 @@ export function AvailabilityDayTimeline({
 
   return (
     <div className={cn('space-y-2', className)} dir="rtl">
-      <h3 className="text-sm font-medium text-zinc-200">الجدول الزمني لليوم</h3>
+      <h3 className="text-sm font-medium text-foreground">الجدول الزمني لليوم</h3>
       {windows.length > 1 && (
-        <p className="text-[11px] text-emerald-200/90" role="status">
+        <p className="text-[11px] text-success" role="status">
           جميع فترات العمل المعروضة تُستخدم فعليًا في الحجز والطابور وإعادة الجدولة.
         </p>
       )}
       {isClosedDay && (
-        <p className="text-xs text-rose-300" role="status">
+        <p className="text-xs text-destructive" role="status">
           اليوم مغلق — لا توجد نوافذ عمل فعّالة.
         </p>
       )}
 
       <div
-        className="relative h-14 rounded-lg border border-zinc-700 bg-zinc-900/80 overflow-hidden"
+        className="relative h-14 rounded-lg border border-border bg-card/80 overflow-hidden"
         role="img"
         aria-label={`خط زمني لتاريخ ${businessDate}: ${textual.join('؛ ') || 'فارغ'}`}
       >
@@ -132,7 +132,7 @@ export function AvailabilityDayTimeline({
         {[0, 6, 12, 18, 24].map((h) => (
           <div
             key={h}
-            className="absolute top-0 bottom-0 border-s border-zinc-700/50"
+            className="absolute top-0 bottom-0 border-s border-border/50"
             style={{ right: `${(h / 48) * 100}%` }}
           />
         ))}
@@ -148,7 +148,7 @@ export function AvailabilityDayTimeline({
               key={`w-${i}`}
               title={`${KIND_LABEL[kind]} ${formatHhmmPreview(w.start, w.end, w.endDayOffset === 1 ? 1 : 0)}`}
               className={cn(
-                'absolute top-2 bottom-2 rounded border text-[9px] text-white/90 flex items-center justify-center px-0.5 overflow-hidden',
+                'absolute top-2 bottom-2 rounded border text-[9px] flex items-center justify-center px-0.5 overflow-hidden',
                 KIND_CLASS[kind],
               )}
               style={{ right: `${left}%`, width: `${width}%` }}
@@ -183,28 +183,28 @@ export function AvailabilityDayTimeline({
 
         {attendanceCheckIn && (
           <div
-            className="absolute top-0 bottom-0 w-0.5 bg-emerald-300"
+            className="absolute top-0 bottom-0 w-0.5 bg-success"
             style={{ right: `${hhmmToPct(attendanceCheckIn)}%` }}
             title={`دخول ${attendanceCheckIn}`}
           />
         )}
         {attendanceCheckOut && (
           <div
-            className="absolute top-0 bottom-0 w-0.5 bg-orange-300"
+            className="absolute top-0 bottom-0 w-0.5 bg-warning"
             style={{ right: `${hhmmToPct(attendanceCheckOut)}%` }}
             title={`خروج ${attendanceCheckOut}`}
           />
         )}
         {nowPct != null && (
           <div
-            className="absolute top-0 bottom-0 w-0.5 bg-white"
+            className="absolute top-0 bottom-0 w-0.5 bg-foreground"
             style={{ right: `${nowPct}%` }}
             title="الوقت الحالي"
           />
         )}
       </div>
 
-      <ul className="flex flex-wrap gap-2 text-[10px] text-zinc-400" aria-label="مفتاح الألوان">
+      <ul className="flex flex-wrap gap-2 text-[10px] text-muted-foreground" aria-label="مفتاح الألوان">
         {(Object.keys(KIND_LABEL) as Array<keyof typeof KIND_LABEL>).map((k) => (
           <li key={k} className="inline-flex items-center gap-1">
             <span className={cn('inline-block size-2.5 rounded-sm border', KIND_CLASS[k])} />
@@ -212,10 +212,10 @@ export function AvailabilityDayTimeline({
           </li>
         ))}
         <li className="inline-flex items-center gap-1">
-          <span className="inline-block w-0.5 h-2.5 bg-white" /> الوقت الحالي
+          <span className="inline-block w-0.5 h-2.5 bg-foreground" /> الوقت الحالي
         </li>
         <li className="inline-flex items-center gap-1">
-          <span className="inline-block w-0.5 h-2.5 bg-emerald-300" /> دخول
+          <span className="inline-block w-0.5 h-2.5 bg-success" /> دخول
         </li>
       </ul>
 

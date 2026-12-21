@@ -18,13 +18,13 @@ export default function CustomerVisitSummary({ summary }: CustomerVisitSummaryPr
   const getPatternLabel = () => {
     switch (summary.visitPattern) {
       case 'regular':
-        return { text: 'عميل منتظم', color: 'text-emerald-500' };
+        return { text: 'عميل منتظم', color: 'text-success' };
       case 'overdue':
-        return { text: 'متأخر عن موعده', color: 'text-orange-500' };
+        return { text: 'متأخر عن موعده', color: 'text-warning' };
       case 'returning':
-        return { text: 'عميل راجع بعد غياب', color: 'text-blue-500' };
+        return { text: 'عميل راجع بعد غياب', color: 'text-info' };
       case 'new':
-        return { text: 'عميل جديد', color: 'text-purple-500' };
+        return { text: 'عميل جديد', color: 'text-brand' };
       default:
         return { text: 'بيانات غير كافية', color: 'text-muted-foreground' };
     }

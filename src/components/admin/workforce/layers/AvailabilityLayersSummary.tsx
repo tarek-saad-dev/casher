@@ -18,35 +18,35 @@ export function AvailabilityLayersSummary({
 
   return (
     <div
-      className="mb-4 rounded-lg border border-zinc-800 bg-zinc-900/50 px-3 py-2.5 text-[11px] text-zinc-400 space-y-2"
+      className="mb-4 rounded-lg border border-border bg-card/50 px-3 py-2.5 text-[11px] text-muted-foreground space-y-2"
       role="status"
     >
       <div className="flex flex-wrap items-center gap-1.5 justify-center text-center">
-        <span className="text-zinc-300">الجدول الأصلي</span>
+        <span className="text-foreground">الجدول الأصلي</span>
         <span aria-hidden>→</span>
-        <span className="text-zinc-300">التغييرات المطبقة</span>
+        <span className="text-foreground">التغييرات المطبقة</span>
         <span aria-hidden>→</span>
-        <span className="text-emerald-200 font-medium">التوافر النهائي</span>
+        <span className="text-success font-medium">التوافر النهائي</span>
       </div>
 
       {resolved ? (
-        <div className="rounded-md border border-amber-500/25 bg-amber-950/25 px-2.5 py-2 space-y-1">
-          <p className="text-amber-50 font-medium text-center">{resolved.summaryAr}</p>
+        <div className="rounded-md border border-warning/25 bg-warning-soft px-2.5 py-2 space-y-1">
+          <p className="text-warning font-medium text-center">{resolved.summaryAr}</p>
           {resolved.decidingLayerTitleAr && (
-            <p className="text-center text-zinc-300">
+            <p className="text-center text-foreground">
               مصدر القرار: الطبقة {resolved.decidingLayerOrder} ·{' '}
               {resolved.decidingLayerTitleAr}
             </p>
           )}
-          <ul className="mt-1 space-y-0.5 text-zinc-400 list-disc list-inside text-right">
+          <ul className="mt-1 space-y-0.5 text-muted-foreground list-disc list-inside text-right">
             {resolved.whyAr.slice(0, 3).map((line, i) => (
               <li key={i}>{line}</li>
             ))}
           </ul>
           {resolved.howToChangeAr.length > 0 && (
-            <div className="pt-1 border-t border-zinc-800/80">
-              <p className="text-zinc-500 mb-0.5">كيف تغيّر القرار؟</p>
-              <ul className="space-y-0.5 text-zinc-400 list-disc list-inside text-right">
+            <div className="pt-1 border-t border-border/80">
+              <p className="text-muted-foreground mb-0.5">كيف تغيّر القرار؟</p>
+              <ul className="space-y-0.5 text-muted-foreground list-disc list-inside text-right">
                 {resolved.howToChangeAr.map((line, i) => (
                   <li key={i}>{line}</li>
                 ))}
@@ -55,7 +55,7 @@ export function AvailabilityLayersSummary({
           )}
         </div>
       ) : (
-        <p className="text-center text-zinc-500 line-clamp-2">
+        <p className="text-center text-muted-foreground line-clamp-2">
           {[
             layers.find((l) => l.key === 'BASE_SCHEDULE')?.summaryAr,
             layers.find((l) => l.key === 'DAILY_ADJUSTMENTS')?.summaryAr,

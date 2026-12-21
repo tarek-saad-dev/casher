@@ -102,7 +102,7 @@ export default function BrandProfileForm({
         ) : (
           <div
             className="flex h-12 w-12 items-center justify-center rounded-lg text-lg font-bold text-white"
-            style={{ background: draft.primaryColor || '#64748B' }}
+            style={{ background: draft.primaryColor || 'var(--brand)' }}
           >
             {draft.displayName.trim().charAt(0) || '؟'}
           </div>
@@ -152,7 +152,7 @@ export default function BrandProfileForm({
             {busy ? 'جاري الحفظ…' : 'حفظ الهوية'}
           </button>
           {message && (
-            <span className={message.ok ? 'text-sm text-emerald-500' : 'text-sm text-rose-500'}>
+            <span className={message.ok ? 'text-sm text-success' : 'text-sm text-destructive'}>
               {message.text}
             </span>
           )}

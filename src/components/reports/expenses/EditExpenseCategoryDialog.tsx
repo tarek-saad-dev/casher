@@ -113,7 +113,7 @@ export default function EditExpenseCategoryDialog({
             <label className="text-sm font-medium text-muted-foreground block mb-2">
               التصنيف الحالي:
             </label>
-            <div className="px-3 py-2 bg-amber-500/10 border border-amber-500/50 rounded-md text-amber-700 font-medium">
+            <div className="px-3 py-2 bg-warning-soft border border-warning/50 rounded-md text-warning font-medium">
               {currentCategory}
             </div>
           </div>
@@ -123,7 +123,7 @@ export default function EditExpenseCategoryDialog({
               <label className="text-sm font-medium text-muted-foreground block mb-2">
                 التصنيف الجديد:
               </label>
-              <div className="px-3 py-2 bg-green-500/10 border border-green-500/50 rounded-md text-green-700 font-medium">
+              <div className="px-3 py-2 bg-success-soft border border-success/50 rounded-md text-success font-medium">
                 {selectedCategoryName}
               </div>
             </div>

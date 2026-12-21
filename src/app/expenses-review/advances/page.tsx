@@ -12,7 +12,7 @@ export default function AdvancesPage() {
       <EmptyState
         title="قريباً"
         description="هذه الصفحة مخصصة لإدارة السلف والخصومات. سيتم تفعيلها قريباً."
-        icon={<Wallet className="w-8 h-8 text-amber-500" />}
+        icon={<Wallet className="w-8 h-8 text-warning" />}
       />
     </div>
   );

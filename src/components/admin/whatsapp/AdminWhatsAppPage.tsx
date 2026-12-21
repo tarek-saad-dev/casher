@@ -141,7 +141,7 @@ export default function AdminWhatsAppPage() {
             ))}
           </div>
         ) : statusUnavailable ? (
-          <p className="text-sm text-zinc-400">
+          <p className="text-sm text-muted-foreground">
             حالة واتساب غير متاحة حالياً. يمكنك متابعة إدارة الرسائل بشكل طبيعي.
           </p>
         ) : (
@@ -149,17 +149,17 @@ export default function AdminWhatsAppPage() {
             <p
               className={`text-sm font-medium ${
                 fullyConnected
-                  ? 'text-emerald-300'
+                  ? 'text-success'
                   : serviceOk || gatewayAvailable
-                    ? 'text-amber-300'
-                    : 'text-zinc-400'
+                    ? 'text-warning'
+                    : 'text-muted-foreground'
               }`}
             >
               {statusHeadline}
             </p>
             {fullyConnected ? (
               <details>
-                <summary className="min-h-11 cursor-pointer py-2 text-sm text-zinc-400">
+                <summary className="min-h-11 cursor-pointer py-2 text-sm text-muted-foreground">
                   تفاصيل الاتصال (الخدمة وChrome وواتساب)
                 </summary>
                 <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-2 lg:grid-cols-4">
@@ -192,7 +192,7 @@ export default function AdminWhatsAppPage() {
           className={`min-h-11 shrink-0 whitespace-nowrap rounded-t-lg px-4 py-2 text-sm font-medium transition-colors ${
             tab === 'templates'
               ? 'bg-primary/15 text-primary border-b-2 border-primary'
-              : 'text-zinc-400 hover:text-foreground'
+              : 'text-muted-foreground hover:text-foreground'
           }`}
         >
           القوالب
@@ -203,7 +203,7 @@ export default function AdminWhatsAppPage() {
           className={`min-h-11 shrink-0 whitespace-nowrap rounded-t-lg px-4 py-2 text-sm font-medium transition-colors ${
             tab === 'campaigns'
               ? 'bg-primary/15 text-primary border-b-2 border-primary'
-              : 'text-zinc-400 hover:text-foreground'
+              : 'text-muted-foreground hover:text-foreground'
           }`}
         >
           الحملات
@@ -214,7 +214,7 @@ export default function AdminWhatsAppPage() {
           className={`min-h-11 shrink-0 whitespace-nowrap rounded-t-lg px-4 py-2 text-sm font-medium transition-colors ${
             tab === 'groups'
               ? 'bg-primary/15 text-primary border-b-2 border-primary'
-              : 'text-zinc-400 hover:text-foreground'
+              : 'text-muted-foreground hover:text-foreground'
           }`}
         >
           الجروبات
@@ -235,8 +235,8 @@ export default function AdminWhatsAppPage() {
             key={toast.id}
             className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-sm shadow-lg ${
               toast.type === 'success'
-                ? 'bg-emerald-950/90 border-emerald-500/40 text-emerald-300'
-                : 'bg-rose-950/90 border-rose-500/40 text-rose-300'
+                ? 'bg-success-soft border-success/40 text-success'
+                : 'bg-destructive-soft border-destructive/40 text-destructive'
             }`}
           >
             {toast.type === 'success' ? (
@@ -300,14 +300,14 @@ function StatusTile({
 }) {
   return (
     <div className="rounded-xl border border-border bg-background/40 px-3 py-3">
-      <p className="text-xs text-zinc-400">{hint}</p>
+      <p className="text-xs text-muted-foreground">{hint}</p>
       <div className="mt-1.5 flex items-center gap-2">
         {ok ? (
-          <Wifi className="h-4 w-4 text-emerald-400" />
+          <Wifi className="h-4 w-4 text-success" />
         ) : (
-          <WifiOff className="h-4 w-4 text-zinc-500" />
+          <WifiOff className="h-4 w-4 text-muted-foreground" />
         )}
-        <span className={ok ? 'text-sm font-medium text-emerald-300' : 'text-sm text-zinc-300'}>
+        <span className={ok ? 'text-sm font-medium text-success' : 'text-sm text-foreground'}>
           {label}
         </span>
       </div>

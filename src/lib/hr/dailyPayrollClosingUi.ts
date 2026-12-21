@@ -63,25 +63,25 @@ export function employeeStatusFromReadiness(
 }
 
 export function employeeStatusTone(key: EmployeeStatusKey): string {
-  if (key === 'ready') return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
+  if (key === 'ready') return 'bg-success-soft text-success border-success/30';
   if (key === 'needs_review' || key === 'payroll_ledger_missing') {
-    return 'bg-amber-500/15 text-amber-300 border-amber-500/30';
+    return 'bg-warning-soft text-warning border-warning/30';
   }
-  return 'bg-rose-500/15 text-rose-300 border-rose-500/30';
+  return 'bg-destructive-soft text-destructive border-destructive/30';
 }
 
 export function recommendedStateTone(state: EmpBranchWorkDayCloseState): string {
   switch (state) {
     case 'READY_TO_CLOSE':
-      return 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300';
+      return 'border-success/40 bg-success-soft text-success';
     case 'NEEDS_REVIEW':
-      return 'border-amber-500/40 bg-amber-500/10 text-amber-300';
+      return 'border-warning/40 bg-warning-soft text-warning';
     case 'CLOSED':
-      return 'border-rose-500/50 bg-zinc-950 text-zinc-100 ring-1 ring-rose-500/30';
+      return 'border-destructive/50 bg-destructive-soft text-destructive ring-1 ring-destructive/30';
     case 'REOPENED':
-      return 'border-amber-500/50 bg-amber-500/10 text-amber-100';
+      return 'border-warning/50 bg-warning-soft text-warning';
     default:
-      return 'border-zinc-600/50 bg-zinc-900/50 text-zinc-400';
+      return 'border-border bg-muted text-muted-foreground';
   }
 }
 
@@ -133,12 +133,12 @@ export function openDayChipLabel(item: DailyPayrollOpenDayItem): string {
 
 export function openDayChipTone(item: DailyPayrollOpenDayItem): string {
   if (item.readyToClose || item.recommendedState === 'READY_TO_CLOSE') {
-    return 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200';
+    return 'border-success/40 bg-success-soft text-success';
   }
   if (item.blockerCount > 0 || item.recommendedState === 'NEEDS_REVIEW') {
-    return 'border-amber-500/40 bg-amber-500/10 text-amber-200';
+    return 'border-warning/40 bg-warning-soft text-warning';
   }
-  return 'border-zinc-600/50 bg-zinc-900/60 text-zinc-300';
+  return 'border-border bg-muted text-muted-foreground';
 }
 
 export function summarizeOpenDays(items: DailyPayrollOpenDayItem[]): {

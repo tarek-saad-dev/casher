@@ -207,7 +207,7 @@ export default function BranchReadinessPage() {
               type="button"
               disabled={busy || !readiness.isReadyForSmoke}
               onClick={() => void transition('SMOKE_TEST')}
-              className="rounded-lg bg-amber-600/90 px-3 py-2 text-sm font-medium text-white disabled:opacity-40"
+              className="rounded-lg bg-warning px-3 py-2 text-sm font-medium text-warning-foreground disabled:opacity-40"
             >
               → SMOKE_TEST
             </button>
@@ -215,7 +215,7 @@ export default function BranchReadinessPage() {
               type="button"
               disabled={busy || !readiness.isReadyForInternalLive}
               onClick={() => void transition('INTERNAL_LIVE')}
-              className="rounded-lg bg-sky-700 px-3 py-2 text-sm font-medium text-white disabled:opacity-40"
+              className="rounded-lg bg-info px-3 py-2 text-sm font-medium text-info-foreground disabled:opacity-40"
             >
               → INTERNAL_LIVE
             </button>
@@ -223,7 +223,7 @@ export default function BranchReadinessPage() {
               type="button"
               disabled={busy || !readiness.isReadyForPublicLive}
               onClick={() => void transition('PUBLIC_LIVE')}
-              className="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-medium text-white disabled:opacity-40"
+              className="rounded-lg bg-success px-3 py-2 text-sm font-medium text-success-foreground disabled:opacity-40"
               title="يتطلب جاهزية عامة + واجهة متعددة الفروع"
             >
               → PUBLIC_LIVE
@@ -254,10 +254,10 @@ export default function BranchReadinessPage() {
                     <span
                       className={
                         i.status === 'pass'
-                          ? 'text-emerald-600'
+                          ? 'text-success'
                           : i.status === 'blocker'
                             ? 'text-destructive'
-                            : 'text-amber-600'
+                            : 'text-warning'
                       }
                     >
                       [{i.status}]

@@ -847,7 +847,7 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
             {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
           </Button>
           <Button onClick={openFreelanceModal} data-testid="add-freelance-attendance"
-            className="min-h-11 md:min-h-0 md:h-9 text-xs gap-1 bg-info-soft text-info border border-info/30 hover:bg-info-soft">
+            className="min-h-11 md:min-h-0 md:h-9 text-xs gap-1 bg-info-soft text-info border border-info/30 hover:bg-info/20">
             <UserPlus className="w-3.5 h-3.5" />
             إضافة فري لانس للحضور
           </Button>
@@ -856,7 +856,7 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
             onClick={openDayOffWorkModal}
             data-testid="add-day-off-work-attendance"
             title="إضافة موظف أجازته اليوم ونزل يشتغل"
-            className="min-h-11 md:min-h-0 md:h-9 text-xs gap-1 bg-brand-soft text-brand border border-brand/30 hover:bg-brand-soft"
+            className="min-h-11 md:min-h-0 md:h-9 text-xs gap-1 bg-brand-soft text-brand border border-brand/30 hover:bg-brand/20"
           >
             <CalendarOff className="w-3.5 h-3.5" />
             إضافة موظف أجازته اليوم
@@ -870,7 +870,7 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
             }}
             data-testid="attendance-temporary-transfer"
             title="نقل موظف ليوم واحد لفرع آخر بدون تعديل الجدول الأسبوعي"
-            className="min-h-11 md:min-h-0 md:h-9 text-xs gap-1 border-warning/35 bg-warning-soft text-warning hover:bg-warning-soft"
+            className="min-h-11 md:min-h-0 md:h-9 text-xs gap-1 border-warning/35 bg-warning-soft text-warning hover:bg-warning/20"
           >
             <ArrowLeftRight className="w-3.5 h-3.5" />
             نقل موظف اليوم
@@ -1071,7 +1071,7 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
                         type="button"
                         onClick={() => fixCheckInPeriod(row.EmpID, rowBranchId, periodChk.suggested!)}
                         data-testid={`attendance-period-fix-mobile-${row.EmpID}`}
-                        className="min-h-11 flex-1 rounded-md bg-warning px-3 font-bold text-black hover:bg-warning"
+                        className="min-h-11 flex-1 rounded-md bg-warning px-3 font-bold text-warning-foreground hover:bg-warning/90"
                       >
                         صحّح لـ <bdi>{formatClockAr(periodChk.suggested)}</bdi>
                       </button>
@@ -1080,7 +1080,7 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
                       type="button"
                       onClick={() => confirmMorningCheckIn(row.EmpID, rowBranchId)}
                       data-testid={`attendance-period-confirm-mobile-${row.EmpID}`}
-                      className="min-h-11 flex-1 rounded-md border border-warning/40 px-3 text-warning hover:bg-warning-soft"
+                      className="min-h-11 flex-1 rounded-md border border-warning/40 px-3 text-warning hover:bg-warning/20"
                     >
                       صباحًا فعلاً
                     </button>
@@ -1306,7 +1306,7 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
                               type="button"
                               onClick={() => fixCheckInPeriod(row.EmpID, rowBranchId, periodChk.suggested!)}
                               data-testid={`attendance-period-fix-${row.EmpID}`}
-                              className="rounded px-1 py-0.5 bg-warning font-bold text-black hover:bg-warning"
+                              className="rounded px-1 py-0.5 bg-warning font-bold text-warning-foreground hover:bg-warning/90"
                             >
                               {formatClockAr(periodChk.suggested)}
                             </button>
@@ -1315,7 +1315,7 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
                             type="button"
                             onClick={() => confirmMorningCheckIn(row.EmpID, rowBranchId)}
                             data-testid={`attendance-period-confirm-${row.EmpID}`}
-                            className="rounded border border-warning/40 px-1 py-0.5 text-warning hover:bg-warning-soft"
+                            className="rounded border border-warning/40 px-1 py-0.5 text-warning hover:bg-warning/20"
                           >
                             صباحًا
                           </button>
@@ -1375,14 +1375,14 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
                         title="املأ بالوقت الافتراضي (D)"
                         data-testid={`attendance-fill-default-${row.EmpID}`}
                         disabled={!row.DefaultCheckInTime && !row.DefaultCheckOutTime}
-                        className={`h-7 w-7 p-0 ${(row.DefaultCheckInTime || row.DefaultCheckOutTime) ? 'text-info hover:bg-info-soft' : 'text-muted-foreground cursor-not-allowed'}`}>
+                        className={`h-7 w-7 p-0 ${(row.DefaultCheckInTime || row.DefaultCheckOutTime) ? 'text-info hover:bg-info/20' : 'text-muted-foreground cursor-not-allowed'}`}>
                         <span className="text-xs font-bold">D</span>
                       </Button>
                       <Button size="sm" variant="ghost" onClick={() => fillNowTimes(row.EmpID, rowBranchId)}
                         title="الآن — الوقت الحالي (N)"
                         data-testid={`attendance-fill-now-${row.EmpID}`}
                         disabled={!!row.CheckInTime && !!row.CheckOutTime}
-                        className={`h-7 w-7 p-0 ${(!row.CheckInTime || !row.CheckOutTime) ? 'text-brand hover:bg-brand-soft' : 'text-muted-foreground cursor-not-allowed'}`}>
+                        className={`h-7 w-7 p-0 ${(!row.CheckInTime || !row.CheckOutTime) ? 'text-brand hover:bg-brand/20' : 'text-muted-foreground cursor-not-allowed'}`}>
                         <span className="text-xs font-bold">N</span>
                       </Button>
                       {hourly && (
@@ -1395,7 +1395,7 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
                           }}
                           title="وقت مستقطع"
                           data-testid={`attendance-breaks-${row.EmpID}`}
-                          className={`h-7 w-7 p-0 ${breakMins > 0 ? 'text-warning hover:bg-warning-soft' : 'text-muted-foreground hover:bg-surface-muted'}`}
+                          className={`h-7 w-7 p-0 ${breakMins > 0 ? 'text-warning hover:bg-warning/20' : 'text-muted-foreground hover:bg-surface-muted'}`}
                         >
                           <PauseCircle className="w-3.5 h-3.5" />
                         </Button>
@@ -1410,14 +1410,14 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
                           }}
                           title="وقت البريك"
                           data-testid={`attendance-break-times-${row.EmpID}`}
-                          className={`h-7 w-7 p-0 ${breakTimeMins > 0 ? 'text-success hover:bg-success-soft' : 'text-muted-foreground hover:bg-surface-muted'}`}
+                          className={`h-7 w-7 p-0 ${breakTimeMins > 0 ? 'text-success hover:bg-success/20' : 'text-muted-foreground hover:bg-surface-muted'}`}
                         >
                           <Coffee className="w-3.5 h-3.5" />
                         </Button>
                       )}
                       <Button size="sm" variant="ghost" onClick={() => void saveSingle(row.EmpID, rowBranchId)} disabled={isSaving || !isDirty || switchingBranch} title="حفظ"
                         data-testid={`attendance-save-${row.EmpID}`}
-                        className={`h-7 w-7 p-0 ${isDirty ? 'text-warning hover:bg-warning-soft' : 'text-muted-foreground'}`}>
+                        className={`h-7 w-7 p-0 ${isDirty ? 'text-warning hover:bg-warning/20' : 'text-muted-foreground'}`}>
                         {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
                       </Button>
                       <Button
@@ -1429,7 +1429,7 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
                         }}
                         title="نقل اليوم لفرع آخر"
                         data-testid={`attendance-transfer-${row.EmpID}`}
-                        className="h-7 w-7 p-0 text-warning hover:bg-warning-soft hover:text-warning"
+                        className="h-7 w-7 p-0 text-warning hover:bg-warning/20 hover:text-warning"
                       >
                         <ArrowLeftRight className="w-3.5 h-3.5" />
                       </Button>
@@ -1441,7 +1441,7 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
                           disabled={isCancellingTransfer || switchingBranch}
                           title="إلغاء النقل"
                           data-testid={`attendance-cancel-transfer-${row.EmpID}`}
-                          className="h-7 w-7 p-0 text-destructive hover:bg-destructive-soft hover:text-destructive"
+                          className="h-7 w-7 p-0 text-destructive hover:bg-destructive/20 hover:text-destructive"
                         >
                           {isCancellingTransfer ? (
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1559,7 +1559,7 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
                             setFreelanceCheckIn(freelancePeriodChk.suggested!);
                             setFreelanceAmConfirmed(false);
                           }}
-                          className="inline-flex items-center gap-1 rounded-md bg-warning px-2 py-1 font-bold text-black hover:bg-warning"
+                          className="inline-flex items-center gap-1 rounded-md bg-warning px-2 py-1 font-bold text-warning-foreground hover:bg-warning/90"
                         >
                           <Clock className="w-3.5 h-3.5" />
                           صحّح لـ {formatClockAr(freelancePeriodChk.suggested)}
@@ -1568,7 +1568,7 @@ export default function AttendancePanel({ managerWorkspace = false }: { managerW
                       <button
                         type="button"
                         onClick={() => setFreelanceAmConfirmed(true)}
-                        className="inline-flex items-center gap-1 rounded-md border border-warning/40 px-2 py-1 text-warning hover:bg-warning-soft"
+                        className="inline-flex items-center gap-1 rounded-md border border-warning/40 px-2 py-1 text-warning hover:bg-warning/20"
                       >
                         <Sunrise className="w-3.5 h-3.5" />
                         صباحًا فعلاً

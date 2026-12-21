@@ -8,29 +8,30 @@ interface TierBadgeProps {
 }
 
 const tierConfig = {
+  // Medal tiers on semantic tokens (auto dark; text-on-soft >= 4.5:1).
   BRONZE: {
-    bg: 'bg-amber-700/20',
-    text: 'text-amber-600',
-    border: 'border-amber-700/30',
-    glow: 'shadow-amber-500/20',
+    bg: 'bg-warning-soft',
+    text: 'text-warning',
+    border: 'border-warning/30',
+    glow: 'shadow-warning/20',
   },
   SILVER: {
-    bg: 'bg-slate-400/20',
-    text: 'text-slate-400',
-    border: 'border-slate-400/30',
-    glow: 'shadow-slate-400/20',
+    bg: 'bg-muted',
+    text: 'text-muted-foreground',
+    border: 'border-border',
+    glow: 'shadow-foreground/10',
   },
   GOLD: {
-    bg: 'bg-yellow-500/20',
-    text: 'text-yellow-500',
-    border: 'border-yellow-500/30',
-    glow: 'shadow-yellow-500/20',
+    bg: 'bg-chart-3/20',
+    text: 'text-warning',
+    border: 'border-chart-3/40',
+    glow: 'shadow-chart-3/20',
   },
   VIP: {
-    bg: 'bg-purple-500/20',
-    text: 'text-purple-400',
-    border: 'border-purple-500/30',
-    glow: 'shadow-purple-500/20',
+    bg: 'bg-brand-soft',
+    text: 'text-brand',
+    border: 'border-brand/30',
+    glow: 'shadow-brand/20',
   },
 };
 

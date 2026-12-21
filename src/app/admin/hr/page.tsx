@@ -1361,7 +1361,7 @@ function EmployeesPanel() {
                 <UserX className="w-4 h-4" />
                 غير النشطين
                 {inactiveEmployees.length > 0 && (
-                  <span className="px-1.5 py-0.5 rounded-full text-xs bg-muted-foreground text-foreground">
+                  <span className="px-1.5 py-0.5 rounded-full text-xs bg-muted text-muted-foreground">
                     {inactiveEmployees.length}
                   </span>
                 )}

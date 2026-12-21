@@ -116,11 +116,11 @@ export default function TariffResearchClient({actorUserId}:{actorUserId:number})
         <strong> وليست أسعار بيع معتمدة</strong>، ولا تظهر للعميل ولا تدخل في فواتير أو اشتراكات.
       </p>
     </header>
-    {error&&<div role="alert" className="flex flex-wrap items-center gap-2 rounded-xl border border-rose-500/30 p-3 text-sm text-rose-600">
+    {error&&<div role="alert" className="flex flex-wrap items-center gap-2 rounded-xl border border-destructive/30 p-3 text-sm text-destructive">
       <AlertCircle className="h-4 w-4"/>{error}
       <button type="button" className="mr-auto underline" onClick={()=>{setError(null);void read().catch((e:Error)=>setError(e.message));}}>إعادة تحميل</button>
     </div>}
-    {message&&<p role="status" className="flex items-center gap-2 text-sm text-emerald-700"><CheckCircle2 className="h-4 w-4"/>{message}</p>}
+    {message&&<p role="status" className="flex items-center gap-2 text-sm text-success"><CheckCircle2 className="h-4 w-4"/>{message}</p>}
     {loading?<p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
       <Loader2 className="h-4 w-4 animate-spin"/> جاري التحميل…
     </p>:queue&&<>

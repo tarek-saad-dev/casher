@@ -215,7 +215,7 @@ function TenantDetailWorkspace({ tenantId }: { tenantId: string }) {
           </p>
         </div>
         {isBoot && (
-          <span className="rounded-full bg-amber-500/15 px-3 py-1 text-xs text-amber-500">
+          <span className="rounded-full bg-warning-soft px-3 py-1 text-xs text-warning">
             منشأة التشغيل الأصلية — الاشتراك والتطبيقات محمية
           </span>
         )}
@@ -233,7 +233,7 @@ function TenantDetailWorkspace({ tenantId }: { tenantId: string }) {
               <div>
                 الحالة: <b>{SUBSCRIPTION_STATUS_LABELS[sub.status] ?? sub.status}</b> — الخطة <b>{sub.planCode}</b>
               </div>
-              <div className={evalSub.allowed ? 'text-emerald-500' : 'text-rose-500'}>
+              <div className={evalSub.allowed ? 'text-success' : 'text-destructive'}>
                 الوصول: {evalSub.allowed ? 'مسموح' : 'محجوب'} ({evalSub.reason})
                 {evalSub.accessEndsAt ? ` حتى ${fmt(evalSub.accessEndsAt)}` : ''}
               </div>
@@ -301,7 +301,7 @@ function TenantDetailWorkspace({ tenantId }: { tenantId: string }) {
         <Card title={`الجاهزية — ${readiness?.overall ?? '…'}`}>
           <ul className="max-h-64 space-y-1 overflow-y-auto text-xs">
             {readiness?.checks.map((c) => (
-              <li key={c.id} className={c.pass ? 'text-emerald-500' : 'text-rose-500'}>
+              <li key={c.id} className={c.pass ? 'text-success' : 'text-destructive'}>
                 {c.pass ? '✓' : '✗'} <span className="font-mono">{c.id}</span> — {c.detail}
               </li>
             ))}
@@ -384,7 +384,7 @@ function TenantDetailWorkspace({ tenantId }: { tenantId: string }) {
             {detail.branches.map((b) => (
               <li key={b.locationId}>
                 <span className="font-mono">{b.branchCode}</span> — {b.branchName ?? '—'} —{' '}
-                <span className={b.isActive ? 'text-emerald-500' : 'text-amber-500'}>
+                <span className={b.isActive ? 'text-success' : 'text-warning'}>
                   {b.lifecycleStatus ?? '—'}
                 </span>
               </li>

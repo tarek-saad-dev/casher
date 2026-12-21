@@ -1,3 +1,5 @@
+import { DRVO_BRAND } from '@/lib/theme';
+
 export type CutPwaAppId = 'cut-system' | 'cut-staff';
 
 export type CutPwaAppConfig = {
@@ -28,8 +30,10 @@ export const CUT_SYSTEM_PWA: CutPwaAppConfig = {
   scope: '/',
   manifestUrl: '/manifests/cut-system.webmanifest',
   serviceWorkerUrl: '/sw-cut-system.js',
-  themeColor: '#553E53',
-  backgroundColor: '#F7F6F8',
+  // Web App Manifest colours must be literal hex (no CSS vars); sourced
+  // from the token definitions so they cannot drift from the theme.
+  themeColor: DRVO_BRAND.deepPlum,
+  backgroundColor: DRVO_BRAND.canvas,
   icon192: '/icons/cut-system/icon-192.png',
   icon512: '/icons/cut-system/icon-512.png',
   appleTouchIcon: '/icons/cut-system/apple-touch-icon.png',
@@ -45,6 +49,8 @@ export const CUT_STAFF_PWA: CutPwaAppConfig = {
   scope: '/employee-portal',
   manifestUrl: '/employee-portal/manifest.webmanifest',
   serviceWorkerUrl: '/employee-portal/sw.js',
+  // Staff PWA is an intentional dark shell; manifest splash colours are
+  // literal hex by spec and deliberately not the light DRVO canvas.
   themeColor: '#1A140C',
   backgroundColor: '#0D0D11',
   icon192: '/icons/cut-staff/icon-192.png',

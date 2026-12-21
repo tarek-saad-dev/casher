@@ -349,7 +349,7 @@ export default function TreasuryPeriodSummaryPage() {
             <button
               onClick={exportCSV}
               disabled={!data || loading}
-              className="flex items-center gap-2 px-3 py-2 bg-success-soft text-success border border-success/20 rounded-xl text-sm hover:bg-success/15 transition-colors disabled:opacity-50"
+              className="flex items-center gap-2 px-3 py-2 bg-success-soft text-success border border-success/20 rounded-xl text-sm hover:bg-success/10 transition-colors disabled:opacity-50"
             >
               <Download className="h-4 w-4" />
               تصدير CSV
@@ -399,7 +399,7 @@ export default function TreasuryPeriodSummaryPage() {
               <button
                 onClick={handleRefresh}
                 disabled={loading}
-                className="flex-1 flex items-center justify-center gap-2 px-4 py-2 bg-success-soft text-success border border-success/25 rounded-xl text-sm font-medium hover:bg-success/15 transition-colors disabled:opacity-50"
+                className="flex-1 flex items-center justify-center gap-2 px-4 py-2 bg-success-soft text-success border border-success/25 rounded-xl text-sm font-medium hover:bg-success/10 transition-colors disabled:opacity-50"
               >
                 {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
                 عرض
@@ -532,7 +532,7 @@ export default function TreasuryPeriodSummaryPage() {
                         // Each day pair (main row + MTD sub-row) shares the same stripe
                         const rowBg    = isEven ? 'bg-card' : 'bg-muted';
                         const mtdBg    = rowBg;
-                        const stickyBg = isEven ? 'bg-card'    : 'bg-[#1f1f27]';
+                        const stickyBg = isEven ? 'bg-card'    : 'bg-muted';
                         return (
                           <React.Fragment key={day.date}>
                             {/* ── Main day row ── */}
@@ -581,7 +581,7 @@ export default function TreasuryPeriodSummaryPage() {
                                           onClick={() => transferToInstaPay(pm, day, v)}
                                           disabled={instaBusy.has(`${day.date}:${pm.id}`)}
                                           title={`تحويل ${c.text} من ${pm.name} إلى ${instaPay.name} — ${fmtDate(day.date)}`}
-                                          className="shrink-0 p-1 rounded-md border border-brand/30 bg-brand-soft hover:bg-brand-soft text-brand hover:text-brand transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                                          className="shrink-0 p-1 rounded-md border border-brand/30 bg-brand-soft hover:bg-brand/10 text-brand hover:text-brand transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                                         >
                                           {instaBusy.has(`${day.date}:${pm.id}`)
                                             ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -596,7 +596,7 @@ export default function TreasuryPeriodSummaryPage() {
                                           date: day.date,
                                         })}
                                         title={`تفاصيل ${pm.name} — ${fmtDate(day.date)}`}
-                                        className="shrink-0 p-1 rounded-md border border-border bg-muted hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
+                                        className="shrink-0 p-1 rounded-md border border-border bg-muted hover:bg-accent text-muted-foreground hover:text-foreground transition-colors"
                                       >
                                         <List className="h-3.5 w-3.5" />
                                       </button>
@@ -617,7 +617,7 @@ export default function TreasuryPeriodSummaryPage() {
                                   <button
                                     onClick={() => openModal('income', day.date)}
                                     title={`إضافة إيراد ليوم ${day.date}`}
-                                    className="inline-flex min-h-11 min-w-11 items-center justify-center md:min-h-0 md:min-w-0 p-1.5 rounded-lg bg-success-soft text-success border border-success/20 hover:bg-success/15 transition-colors"
+                                    className="inline-flex min-h-11 min-w-11 items-center justify-center md:min-h-0 md:min-w-0 p-1.5 rounded-lg bg-success-soft text-success border border-success/20 hover:bg-success/10 transition-colors"
                                   >
                                     <TrendingUp className="h-3.5 w-3.5" />
                                   </button>
@@ -625,7 +625,7 @@ export default function TreasuryPeriodSummaryPage() {
                                   <button
                                     onClick={() => openModal('expense', day.date)}
                                     title={`إضافة مصروف ليوم ${day.date}`}
-                                    className="inline-flex min-h-11 min-w-11 items-center justify-center md:min-h-0 md:min-w-0 p-1.5 rounded-lg bg-destructive-soft text-destructive border border-destructive/20 hover:bg-destructive-soft transition-colors"
+                                    className="inline-flex min-h-11 min-w-11 items-center justify-center md:min-h-0 md:min-w-0 p-1.5 rounded-lg bg-destructive-soft text-destructive border border-destructive/20 hover:bg-destructive/10 transition-colors"
                                   >
                                     <TrendingDown className="h-3.5 w-3.5" />
                                   </button>
@@ -633,7 +633,7 @@ export default function TreasuryPeriodSummaryPage() {
                                   <button
                                     onClick={() => openModal('transfer', day.date)}
                                     title={`تحويل ليوم ${day.date}`}
-                                    className="inline-flex min-h-11 min-w-11 items-center justify-center md:min-h-0 md:min-w-0 p-1.5 rounded-lg bg-info-soft text-info border border-info/20 hover:bg-info-soft transition-colors"
+                                    className="inline-flex min-h-11 min-w-11 items-center justify-center md:min-h-0 md:min-w-0 p-1.5 rounded-lg bg-info-soft text-info border border-info/20 hover:bg-info/10 transition-colors"
                                   >
                                     <ArrowRightLeft className="h-3.5 w-3.5" />
                                   </button>

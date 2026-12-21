@@ -64,7 +64,7 @@ async function readError(res: Response): Promise<string> {
 }
 
 export default function HostedBookingFlow({ data }: { data: HostedBookingPageData }) {
-  const primary = data.brand.primaryColor ?? '#1f2937';
+  const primary = data.brand.primaryColor ?? 'var(--brand)';
   const accent = data.brand.accentColor ?? primary;
   const dates = useMemo(() => upcomingDates(data.timezone), [data.timezone]);
 
@@ -173,12 +173,12 @@ export default function HostedBookingFlow({ data }: { data: HostedBookingPageDat
   }
 
   const button = (enabled: boolean) => ({
-    backgroundColor: enabled ? primary : '#9ca3af',
+    backgroundColor: enabled ? primary : 'var(--muted-foreground)',
     color: '#fff',
   });
 
   return (
-    <div dir="rtl" lang="ar" className="min-h-[100dvh] overflow-y-auto bg-gray-50 text-gray-900">
+    <div dir="rtl" lang="ar" className="min-h-[100dvh] overflow-y-auto bg-background text-foreground">
       <header className="px-4 py-5 text-white" style={{ backgroundColor: primary }}>
         <div className="mx-auto flex max-w-xl items-center gap-3">
           {data.brand.logoUrl ? (
@@ -199,7 +199,7 @@ export default function HostedBookingFlow({ data }: { data: HostedBookingPageDat
               <li
                 key={s.key}
                 className="flex-1 border-b-4 pb-1 text-center"
-                style={{ borderColor: s.key === step ? accent : '#e5e7eb' }}
+                style={{ borderColor: s.key === step ? accent : 'var(--border)' }}
               >
                 {s.label}
               </li>
@@ -208,7 +208,7 @@ export default function HostedBookingFlow({ data }: { data: HostedBookingPageDat
         ) : null}
 
         {error ? (
-          <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-700">
+          <p role="alert" className="rounded-md bg-destructive-soft p-3 text-sm text-destructive">
             {error}
           </p>
         ) : null}
@@ -216,14 +216,14 @@ export default function HostedBookingFlow({ data }: { data: HostedBookingPageDat
         {step === 'service' ? (
           <section className="space-y-2">
             <h2 className="font-semibold">اختر الخدمة</h2>
-            {services === null ? <p className="text-sm text-gray-500">جارٍ التحميل…</p> : null}
+            {services === null ? <p className="text-sm text-muted-foreground">جارٍ التحميل…</p> : null}
             {services?.map((s) => {
               const on = selected.includes(s.serviceId);
               return (
                 <label
                   key={s.serviceId}
-                  className="flex cursor-pointer items-center justify-between rounded-lg border bg-white p-3"
-                  style={{ borderColor: on ? accent : '#e5e7eb' }}
+                  className="flex cursor-pointer items-center justify-between rounded-lg border bg-card p-3"
+                  style={{ borderColor: on ? accent : 'var(--border)' }}
                 >
                   <span className="flex items-center gap-2">
                     <input
@@ -235,7 +235,7 @@ export default function HostedBookingFlow({ data }: { data: HostedBookingPageDat
                     />
                     <span>{s.nameAr}</span>
                   </span>
-                  <span className="text-sm text-gray-600">
+                  <span className="text-sm text-muted-foreground">
                     {s.price} ج.م · {s.durationMinutes} د
                   </span>
                 </label>
@@ -269,8 +269,8 @@ export default function HostedBookingFlow({ data }: { data: HostedBookingPageDat
                 </button>
               ))}
             </div>
-            {slots === null ? <p className="text-sm text-gray-500">جارٍ التحميل…</p> : null}
-            {slots?.length === 0 && !error ? <p className="text-sm text-gray-500">لا توجد مواعيد متاحة في هذا اليوم</p> : null}
+            {slots === null ? <p className="text-sm text-muted-foreground">جارٍ التحميل…</p> : null}
+            {slots?.length === 0 && !error ? <p className="text-sm text-muted-foreground">لا توجد مواعيد متاحة في هذا اليوم</p> : null}
             <div className="grid grid-cols-4 gap-2">
               {slots?.map((s) => {
                 const on = slot?.time === s.time && slot.dayOffset === s.dayOffset;
@@ -279,7 +279,7 @@ export default function HostedBookingFlow({ data }: { data: HostedBookingPageDat
                     key={`${s.dayOffset}-${s.time}`}
                     type="button"
                     onClick={() => setSlot(s)}
-                    className="rounded-md border bg-white min-h-11 py-2.5 text-sm"
+                    className="rounded-md border bg-card min-h-11 py-2.5 text-sm"
                     style={on ? { backgroundColor: accent, color: '#fff', borderColor: accent } : undefined}
                   >
                     {s.time}
@@ -312,7 +312,7 @@ export default function HostedBookingFlow({ data }: { data: HostedBookingPageDat
               onChange={(e) => setName(e.target.value)}
               placeholder="الاسم"
               autoComplete="name"
-              className="w-full rounded-lg border bg-white p-3"
+              className="w-full rounded-lg border bg-card p-3"
             />
             <input
               value={phone}
@@ -321,7 +321,7 @@ export default function HostedBookingFlow({ data }: { data: HostedBookingPageDat
               inputMode="tel"
               autoComplete="tel"
               dir="ltr"
-              className="w-full rounded-lg border bg-white p-3 text-right"
+              className="w-full rounded-lg border bg-card p-3 text-right"
             />
             <div className="flex gap-2">
               <button type="button" onClick={() => setStep('slot')} className="flex-1 rounded-lg border py-3">
@@ -343,7 +343,7 @@ export default function HostedBookingFlow({ data }: { data: HostedBookingPageDat
         {step === 'confirm' && slot ? (
           <section className="space-y-3">
             <h2 className="font-semibold">تأكيد الحجز</h2>
-            <dl className="space-y-1 rounded-lg border bg-white p-3 text-sm">
+            <dl className="space-y-1 rounded-lg border bg-card p-3 text-sm">
               <div className="flex justify-between"><dt>الفرع</dt><dd>{data.branchName}</dd></div>
               <div className="flex justify-between"><dt>الخدمات</dt><dd>{chosen.map((s) => s.nameAr).join('، ')}</dd></div>
               <div className="flex justify-between"><dt>الموعد</dt><dd>{formatDateAr(date)} — {slot.time}</dd></div>
@@ -370,17 +370,17 @@ export default function HostedBookingFlow({ data }: { data: HostedBookingPageDat
         ) : null}
 
         {step === 'done' ? (
-          <section className="space-y-2 rounded-lg border bg-white p-4 text-center">
+          <section className="space-y-2 rounded-lg border bg-card p-4 text-center">
             <h2 className="text-lg font-bold" style={{ color: accent }}>تم تأكيد حجزك</h2>
             {bookingCode ? (
               <p>
                 رقم الحجز: <strong dir="ltr">{bookingCode}</strong>
               </p>
             ) : null}
-            <p className="text-sm text-gray-600">
+            <p className="text-sm text-muted-foreground">
               {formatDateAr(date)} — {slot?.time} · {data.branchName}
             </p>
-            {data.phone ? <p className="text-sm text-gray-600">للاستفسار: <span dir="ltr">{data.phone}</span></p> : null}
+            {data.phone ? <p className="text-sm text-muted-foreground">للاستفسار: <span dir="ltr">{data.phone}</span></p> : null}
           </section>
         ) : null}
       </main>

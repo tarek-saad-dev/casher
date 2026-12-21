@@ -180,7 +180,7 @@ const RetroPayrollAgreementReview = forwardRef<RetroReviewHandle, Props>(
           الحضور والمدفوعات والسلف وحركات الخزنة هتفضل محفوظة.
         </p>
         {!schemaReady && (
-          <p role="alert" className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs leading-relaxed text-amber-600 dark:text-amber-400">
+          <p role="alert" className="rounded-lg border border-warning/30 bg-warning-soft p-3 text-xs leading-relaxed text-warning">
             التسوية بأثر رجعي غير جاهزة على قاعدة البيانات بعد. لن يتم تنفيذ أي تعديل مالي لحين تجهيز Payroll V2.
           </p>
         )}
@@ -211,7 +211,7 @@ const RetroPayrollAgreementReview = forwardRef<RetroReviewHandle, Props>(
             <div className="flex items-center gap-2 text-sm font-semibold">
               {blocked
                 ? <AlertTriangle className="h-4 w-4 text-destructive" />
-                : <CheckCircle2 className="h-4 w-4 text-emerald-500" />}
+                : <CheckCircle2 className="h-4 w-4 text-success" />}
               {blocked ? 'تحتاج التسوية إلى مراجعة' : 'معاينة الأثر المالي جاهزة'}
             </div>
             <dl className="space-y-2 text-sm">

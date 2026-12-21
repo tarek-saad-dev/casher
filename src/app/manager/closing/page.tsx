@@ -225,7 +225,7 @@ export default function ManagerClosingPage() {
                   <div
                     key={step.no}
                     className={`rounded-xl border p-4 ${step.complete
-                      ? 'border-emerald-500/30 bg-emerald-500/5'
+                      ? 'border-success/30 bg-success-soft'
                       : 'border-border bg-surface/50'}`}
                   >
                     <div className="flex items-center justify-between">
@@ -233,7 +233,7 @@ export default function ManagerClosingPage() {
                         {step.no}
                       </div>
                       {step.complete ? (
-                        <CheckCircle2 className="h-5 w-5 text-emerald-500" />
+                        <CheckCircle2 className="h-5 w-5 text-success" />
                       ) : (
                         <Circle className="h-5 w-5 text-muted-foreground/50" />
                       )}
@@ -249,7 +249,7 @@ export default function ManagerClosingPage() {
             </div>
 
             {data.complete && (
-              <div className="flex items-center gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-emerald-400">
+              <div className="flex items-center gap-3 rounded-2xl border border-success/30 bg-success-soft p-4 text-success">
                 <CheckCircle2 className="h-6 w-6" />
                 <div>
                   <div className="font-bold">اليوم مقفول بالكامل</div>
@@ -276,9 +276,9 @@ export default function ManagerClosingPage() {
                         <div className="font-bold">{branchLabel(branch.branchCode, branch.branchName)}</div>
                       </div>
                       {branch.treasury.closed ? (
-                        <span className="rounded-full bg-emerald-500/10 px-2 py-1 text-xs text-emerald-400">مقفول ✓</span>
+                        <span className="rounded-full bg-success-soft px-2 py-1 text-xs text-success">مقفول ✓</span>
                       ) : (
-                        <span className="rounded-full bg-amber-500/10 px-2 py-1 text-xs text-amber-400">لسه</span>
+                        <span className="rounded-full bg-warning-soft px-2 py-1 text-xs text-warning">لسه</span>
                       )}
                     </div>
                     <Button
@@ -309,9 +309,9 @@ export default function ManagerClosingPage() {
                     <div className="flex items-center justify-between">
                       <div className="font-bold">{branchLabel(branch.branchCode, branch.branchName)}</div>
                       {branch.paymentReview.completed ? (
-                        <span className="rounded-full bg-emerald-500/10 px-2 py-1 text-xs text-emerald-400">تمت المراجعة ✓</span>
+                        <span className="rounded-full bg-success-soft px-2 py-1 text-xs text-success">تمت المراجعة ✓</span>
                       ) : (
-                        <span className="rounded-full bg-zinc-500/10 px-2 py-1 text-xs text-muted-foreground">غير مُراجع</span>
+                        <span className="rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground">غير مُراجع</span>
                       )}
                     </div>
                     <div className="mt-4 grid grid-cols-2 gap-2">
@@ -352,7 +352,7 @@ export default function ManagerClosingPage() {
                   {!data.steps.attendance.complete && (
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       {data.branches.flatMap((b) => b.attendance.pending).slice(0, 3).map((item, i) => (
-                        <span key={`${item.empId}-${i}`} className="rounded-full border border-amber-500/20 bg-amber-500/5 px-2 py-1 text-xs text-amber-300">
+                        <span key={`${item.empId}-${i}`} className="rounded-full border border-warning/20 bg-warning-soft px-2 py-1 text-xs text-warning">
                           {item.empName || 'موظف'}
                         </span>
                       ))}

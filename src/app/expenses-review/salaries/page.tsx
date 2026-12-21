@@ -12,7 +12,7 @@ export default function SalariesReportPage() {
       <EmptyState
         title="قريباً"
         description="هذه الصفحة مخصصة لتقرير المرتبات. سيتم تفعيلها قريباً."
-        icon={<Banknote className="w-8 h-8 text-amber-500" />}
+        icon={<Banknote className="w-8 h-8 text-warning" />}
       />
     </div>
   );

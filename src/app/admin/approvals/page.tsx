@@ -215,7 +215,7 @@ export default function AuditLogPage() {
             />
             <button
               onClick={() => { setPage(1); load(); }}
-              className="sm:col-span-2 lg:col-span-5 flex items-center justify-center gap-2 px-4 py-2 bg-brand-soft hover:bg-brand-soft text-brand border border-brand/30 rounded-xl text-sm transition-colors"
+              className="sm:col-span-2 lg:col-span-5 flex items-center justify-center gap-2 px-4 py-2 bg-brand-soft hover:bg-brand/20 text-brand border border-brand/30 rounded-xl text-sm transition-colors"
             >
               <Search className="h-4 w-4" />
               تطبيق
@@ -290,7 +290,7 @@ export default function AuditLogPage() {
                       <td className="px-4 py-3 text-center">
                         <button
                           onClick={() => setDetail(r)}
-                          className="p-1.5 hover:bg-brand-soft rounded-lg text-muted-foreground hover:text-brand transition-colors"
+                          className="p-1.5 hover:bg-brand/20 rounded-lg text-muted-foreground hover:text-brand transition-colors"
                         >
                           <Eye className="h-4 w-4" />
                         </button>

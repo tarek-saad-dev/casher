@@ -311,8 +311,8 @@ function PartnersReportPageContent({
         dir="rtl"
       >
         <div className="hidden print:block mb-4">
-          <h1 className="text-xl sm:text-2xl font-bold text-black">{title}</h1>
-          <p className="text-sm text-zinc-600">
+          <h1 className="text-xl sm:text-2xl font-bold text-foreground">{title}</h1>
+          <p className="text-sm text-muted-foreground">
             {subtitle} — {ARABIC_MONTHS[month - 1]} {year}
           </p>
         </div>

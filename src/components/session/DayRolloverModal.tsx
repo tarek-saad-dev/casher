@@ -151,7 +151,7 @@ export default function DayRolloverModal({
             </div>
             <div className="flex items-center justify-between">
               <span className="text-muted-foreground">التاريخ الفعلي:</span>
-              <span className="font-medium text-emerald-500">{formattedToday}</span>
+              <span className="font-medium text-success">{formattedToday}</span>
             </div>
           </div>
 

@@ -12,7 +12,7 @@ export default function PaymentsPage() {
       <EmptyState
         title="قريباً"
         description="هذه الصفحة مخصصة لإدارة المدفوعات والتحصيلات. سيتم تفعيلها قريباً."
-        icon={<ClipboardList className="w-8 h-8 text-amber-500" />}
+        icon={<ClipboardList className="w-8 h-8 text-warning" />}
       />
     </div>
   );

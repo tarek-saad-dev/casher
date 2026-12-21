@@ -49,8 +49,8 @@ export function deriveAttendanceDisplay(member: TeamAttendanceMember): Attendanc
       chipLabel: 'إجازة',
       badgeLabel: 'إجازة',
       statusLabel: 'إجازة',
-      chipClassName: 'bg-blue-500/15 text-blue-400 border-blue-500/30',
-      badgeClassName: 'bg-blue-500/15 text-blue-400 border-blue-500/25',
+      chipClassName: 'bg-info-soft text-info border-info/30',
+      badgeClassName: 'bg-info-soft text-info border-info/25',
     };
   }
 
@@ -60,8 +60,8 @@ export function deriveAttendanceDisplay(member: TeamAttendanceMember): Attendanc
       chipLabel: 'غائب',
       badgeLabel: 'غائب',
       statusLabel: 'غائب',
-      chipClassName: 'bg-rose-500/15 text-rose-400 border-rose-500/30',
-      badgeClassName: 'bg-rose-500/15 text-rose-400 border-rose-500/25',
+      chipClassName: 'bg-destructive-soft text-destructive border-destructive/30',
+      badgeClassName: 'bg-destructive-soft text-destructive border-destructive/25',
     };
   }
 
@@ -71,8 +71,8 @@ export function deriveAttendanceDisplay(member: TeamAttendanceMember): Attendanc
       chipLabel: 'إذن',
       badgeLabel: 'إذن',
       statusLabel: 'إذن / بعذر',
-      chipClassName: 'bg-purple-500/15 text-purple-400 border-purple-500/30',
-      badgeClassName: 'bg-purple-500/15 text-purple-400 border-purple-500/25',
+      chipClassName: 'bg-brand-soft text-brand-deep border-brand/30',
+      badgeClassName: 'bg-brand-soft text-brand-deep border-brand/25',
     };
   }
 
@@ -82,8 +82,8 @@ export function deriveAttendanceDisplay(member: TeamAttendanceMember): Attendanc
       chipLabel: `انصرف ${outFmt}`,
       badgeLabel: 'انصرف',
       statusLabel: 'انصرف',
-      chipClassName: 'bg-violet-500/15 text-violet-300 border-violet-500/30',
-      badgeClassName: 'bg-violet-500/15 text-violet-300 border-violet-500/25',
+      chipClassName: 'bg-primary-soft text-primary-active border-primary/30',
+      badgeClassName: 'bg-primary-soft text-primary-active border-primary/25',
     };
   }
 
@@ -93,8 +93,8 @@ export function deriveAttendanceDisplay(member: TeamAttendanceMember): Attendanc
       chipLabel: `حاضر منذ ${inFmt}`,
       badgeLabel: 'حاضر',
       statusLabel: 'حاضر الآن',
-      chipClassName: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
-      badgeClassName: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/25',
+      chipClassName: 'bg-success-soft text-success border-success/30',
+      badgeClassName: 'bg-success-soft text-success border-success/25',
     };
   }
 
@@ -103,8 +103,8 @@ export function deriveAttendanceDisplay(member: TeamAttendanceMember): Attendanc
     chipLabel: 'لم يحضر',
     badgeLabel: 'لم يحضر',
     statusLabel: attendanceStatus === 'Pending' ? 'لم يسجل' : 'لم يحضر',
-    chipClassName: 'bg-amber-500/10 text-amber-200/80 border-amber-500/25',
-    badgeClassName: 'bg-zinc-500/15 text-zinc-400 border-zinc-500/25',
+    chipClassName: 'bg-warning-soft text-warning border-warning/25',
+    badgeClassName: 'bg-muted text-muted-foreground border-border',
   };
 }
 

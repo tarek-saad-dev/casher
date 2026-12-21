@@ -762,8 +762,8 @@ export default function AdminProductsPage() {
                     <Button
                       variant="outline"
                       className={`min-h-11 gap-1.5 border-border px-2 ${p.isActive
-                        ? 'text-muted-foreground hover:text-destructive hover:bg-destructive-soft'
-                        : 'text-muted-foreground hover:text-success hover:bg-success-soft'}`}
+                        ? 'text-muted-foreground hover:text-destructive hover:bg-destructive/20'
+                        : 'text-muted-foreground hover:text-success hover:bg-success/20'}`}
                       onClick={() => handleToggle(p)}
                       disabled={toggling === p.productId}
                       title={p.isActive ? 'إيقاف المنتج' : 'إعادة تفعيل المنتج'}
@@ -860,8 +860,8 @@ export default function AdminProductsPage() {
                         <Button
                           variant="ghost" size="sm"
                           className={`h-7 px-2 text-xs gap-1 ${p.isActive
-                            ? 'text-muted-foreground hover:text-destructive hover:bg-destructive-soft'
-                            : 'text-muted-foreground hover:text-success hover:bg-success-soft'}`}
+                            ? 'text-muted-foreground hover:text-destructive hover:bg-destructive/20'
+                            : 'text-muted-foreground hover:text-success hover:bg-success/20'}`}
                           onClick={() => handleToggle(p)}
                           disabled={toggling === p.productId}
                           title={p.isActive ? 'إيقاف المنتج' : 'إعادة تفعيل المنتج'}
@@ -1218,7 +1218,7 @@ export default function AdminProductsPage() {
             </div>
 
             <label className="flex min-h-11 items-center gap-2 text-sm text-foreground cursor-pointer md:min-h-0">
-              <input type="checkbox" className="accent-amber-500 w-4 h-4" checked={importUseReference}
+              <input type="checkbox" className="accent-warning w-4 h-4" checked={importUseReference}
                 onChange={(e) => { setImportUseReference(e.target.checked); setImportPreview(null); setImportSummary(null); }} />
               استخدام كتالوج المورد المرجعي (19 صنفًا)
             </label>
@@ -1263,7 +1263,7 @@ export default function AdminProductsPage() {
             )}
 
             <label className="flex min-h-11 items-center gap-2 text-sm text-foreground cursor-pointer md:min-h-0">
-              <input type="checkbox" className="accent-amber-500 w-4 h-4" checked={importUpdateExisting}
+              <input type="checkbox" className="accent-warning w-4 h-4" checked={importUpdateExisting}
                 onChange={(e) => setImportUpdateExisting(e.target.checked)} />
               تحديث الأسعار للمنتجات الموجودة
             </label>

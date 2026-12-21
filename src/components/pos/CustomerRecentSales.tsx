@@ -57,11 +57,11 @@ export default function CustomerRecentSales({ sales }: CustomerRecentSalesProps)
   const getPaymentStyle = (method: string | null | undefined) => {
     if (!method) return { bg: 'bg-muted', text: 'text-muted-foreground', icon: '❓' };
     const m = method.toLowerCase();
-    if (m.includes('نقد') || m.includes('cash'))      return { bg: 'bg-emerald-500/10', text: 'text-emerald-600 dark:text-emerald-400', icon: '💵' };
-    if (m.includes('فيزا') || m.includes('visa'))    return { bg: 'bg-blue-500/10',    text: 'text-blue-600 dark:text-blue-400',    icon: '💳' };
-    if (m.includes('انستا') || m.includes('insta')) return { bg: 'bg-purple-500/10', text: 'text-purple-600 dark:text-purple-400', icon: '📱' };
-    if (m.includes('تيلدا') || m.includes('tilda')) return { bg: 'bg-orange-500/10', text: 'text-orange-600 dark:text-orange-400', icon: '📲' };
-    if (m.includes('فودافون') || m.includes('vodafone')) return { bg: 'bg-red-500/10', text: 'text-red-600 dark:text-red-400', icon: '📶' };
+    if (m.includes('نقد') || m.includes('cash'))      return { bg: 'bg-success-soft', text: 'text-success', icon: '💵' };
+    if (m.includes('فيزا') || m.includes('visa'))    return { bg: 'bg-info-soft',    text: 'text-info',    icon: '💳' };
+    if (m.includes('انستا') || m.includes('insta')) return { bg: 'bg-brand-soft', text: 'text-brand', icon: '📱' };
+    if (m.includes('تيلدا') || m.includes('tilda')) return { bg: 'bg-warning-soft', text: 'text-warning', icon: '📲' };
+    if (m.includes('فودافون') || m.includes('vodafone')) return { bg: 'bg-destructive-soft', text: 'text-destructive', icon: '📶' };
     return { bg: 'bg-muted', text: 'text-muted-foreground', icon: '💳' };
   };
 

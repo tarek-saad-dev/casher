@@ -461,7 +461,7 @@ export default function ExpensesPage() {
                 onClick={() => applyPreset(key)}
                 className={`text-[10px] sm:text-[11px] px-2 sm:px-2.5 py-1 rounded-md border font-semibold transition-all ${activeDatePreset === key
                   ? 'border-primary bg-primary/15 text-primary shadow-sm shadow-primary/20'
-                  : 'border-border text-muted-foreground hover:border-border hover:text-foreground hover:bg-accent'
+                  : 'border-border text-muted-foreground hover:border-muted-foreground/50 hover:text-foreground hover:bg-accent'
                   }`}
                 title={fullLabel}
               >
@@ -474,7 +474,7 @@ export default function ExpensesPage() {
               onClick={() => { setShowCustomRange(v => !v); if (activeDatePreset !== 'custom') setActiveDatePreset('custom'); }}
               className={`text-[10px] sm:text-[11px] px-2 sm:px-2.5 py-1 rounded-md border font-semibold transition-all flex items-center gap-1 ${activeDatePreset === 'custom'
                 ? 'border-warning/60 bg-warning-soft text-warning'
-                : 'border-border text-muted-foreground hover:border-border hover:text-foreground hover:bg-accent'
+                : 'border-border text-muted-foreground hover:border-muted-foreground/50 hover:text-foreground hover:bg-accent'
                 }`}
             >
               <span className="hidden sm:inline">فترة مخصصة</span>
@@ -628,7 +628,7 @@ export default function ExpensesPage() {
                       <div className="flex items-center gap-2.5 min-w-0 flex-1">
                         <div className={`flex items-center justify-center w-10 h-10 rounded-full shrink-0 ${rank === 1 ? 'bg-warning text-warning-foreground' :
                             rank === 2 ? 'bg-muted text-muted-foreground' :
-                              rank === 3 ? 'bg-warning text-warning-foreground' :
+                              rank === 3 ? 'bg-brand-soft text-brand-deep' :
                                 'bg-destructive/10 text-destructive'
                           }`}>
                           {rank && rank <= 3 ? (

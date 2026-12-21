@@ -83,11 +83,11 @@ export function AvailabilityLayersInspector({
   return (
     <div className="flex h-full flex-col" dir="rtl">
       {/* Sticky header */}
-      <header className="sticky top-0 z-10 border-b border-zinc-800 bg-zinc-950/95 px-4 py-3 backdrop-blur">
+      <header className="sticky top-0 z-10 border-b border-border bg-background/95 px-4 py-3 backdrop-blur">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <h2 className="text-lg font-semibold text-white truncate">{employeeName}</h2>
-            <p className="text-xs text-zinc-500">
+            <h2 className="text-lg font-semibold text-foreground truncate">{employeeName}</h2>
+            <p className="text-xs text-muted-foreground">
               {finalStatusLabel}
               {branchName ? ` · ${branchName}` : ''} · {businessDate}
             </p>
@@ -113,8 +113,8 @@ export function AvailabilityLayersInspector({
           }
         />
 
-        <details className="mb-4 rounded border border-zinc-800 p-2 text-[11px] text-zinc-400">
-          <summary className="cursor-pointer text-zinc-300">
+        <details className="mb-4 rounded border border-border p-2 text-[11px] text-muted-foreground">
+          <summary className="cursor-pointer text-foreground">
             ما الفرق بين الجدول والحضور؟
           </summary>
           <p className="mt-2 leading-relaxed">
@@ -124,7 +124,7 @@ export function AvailabilityLayersInspector({
         </details>
 
         <div className="mb-3 flex items-center justify-between gap-2">
-          <h3 className="text-sm font-medium text-zinc-200">طبقات توافر الموظف</h3>
+          <h3 className="text-sm font-medium text-foreground">طبقات توافر الموظف</h3>
           <Button type="button" size="sm" variant="ghost" className="text-[11px]" onClick={expandAll}>
             توسيع الكل
           </Button>
@@ -162,7 +162,7 @@ export function AvailabilityLayersInspector({
 
       {/* Sticky footer */}
       {footerPrimary.length > 0 && (
-        <footer className="sticky bottom-0 z-10 border-t border-zinc-800 bg-zinc-950/95 px-4 py-3 backdrop-blur">
+        <footer className="sticky bottom-0 z-10 border-t border-border bg-background/95 px-4 py-3 backdrop-blur">
           <div className="flex flex-wrap gap-1.5 justify-end">
             {footerPrimary.map((a) => (
               <Button

@@ -81,8 +81,8 @@ export function BookingPhoneStatus({
   }
   if (lookup.status === 'existing') {
     return (
-      <div role="status" className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-2.5">
-        <div className="flex items-center gap-2 text-xs text-emerald-300">
+      <div role="status" className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-success/25 bg-success-soft px-3 py-2.5">
+        <div className="flex items-center gap-2 text-xs text-success">
           <CheckCircle2 size={16} aria-hidden="true" />
           <span>عميل مسجل: <strong>{lookup.customer.Name}</strong></span>
         </div>
@@ -90,7 +90,7 @@ export function BookingPhoneStatus({
           <button
             type="button"
             onClick={() => onSelectClient(lookup.customer)}
-            className="min-h-9 max-md:min-h-11 rounded-lg border border-emerald-400/35 px-3 text-xs font-bold text-emerald-200 focus-visible:outline-2 focus-visible:outline-emerald-400"
+            className="min-h-9 max-md:min-h-11 rounded-lg border border-success/35 px-3 text-xs font-bold text-success focus-visible:outline-2 focus-visible:outline-success"
           >
             استخدام بياناته
           </button>
@@ -100,13 +100,13 @@ export function BookingPhoneStatus({
   }
   if (lookup.status === 'new') {
     return (
-      <p role="status" className="mt-2 flex items-center gap-2 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2.5 text-xs font-semibold text-amber-200">
+      <p role="status" className="mt-2 flex items-center gap-2 rounded-xl border border-warning/25 bg-warning-soft px-3 py-2.5 text-xs font-semibold text-warning">
         <UserRoundPlus size={16} aria-hidden="true" /> رقم جديد — هنُسجّل العميل تلقائيًا عند تأكيد الحجز.
       </p>
     );
   }
   return (
-    <p role="status" className={`mt-2 flex items-center gap-2 text-xs ${lookup.status === 'invalid' ? 'text-rose-400' : 'text-amber-300'}`}>
+    <p role="status" className={`mt-2 flex items-center gap-2 text-xs ${lookup.status === 'invalid' ? 'text-destructive' : 'text-warning'}`}>
       <CircleAlert size={15} aria-hidden="true" />
       {lookup.status === 'invalid'
         ? 'رقم الهاتف غير صالح. صحّحه أو سيبه فاضي لو الحجز بدون رقم.'
