@@ -2,7 +2,7 @@
 
 import { Button } from '@/components/ui/button';
 import { RefreshCw } from 'lucide-react';
-import { formatArabicNumber } from '@/lib/formatArabicNumbers';
+import { formatExpenseNumber } from './expenseFormat';
 
 interface ExpensesReportFiltersProps {
   month: number;
@@ -30,13 +30,13 @@ export default function ExpensesReportFilters({
   const years = Array.from({ length: currentYear - 2019 }, (_, i) => 2020 + i);
 
   return (
-    <div className="flex items-center gap-4 p-4 bg-card border border-border rounded-lg">
-      <div className="flex items-center gap-2">
-        <label className="text-sm font-medium">الشهر:</label>
+    <div className="grid grid-cols-2 gap-3 p-3 sm:flex sm:items-center sm:gap-4 sm:p-4 bg-card border border-border rounded-lg">
+      <div className="flex min-w-0 items-center gap-2">
+        <label className="shrink-0 text-sm font-medium">الشهر:</label>
         <select
           value={month}
           onChange={(e) => onMonthChange(parseInt(e.target.value))}
-          className="px-3 py-2 border border-border rounded-md bg-background text-sm"
+          className="min-h-11 min-w-0 flex-1 px-3 py-2 border border-border rounded-md bg-background text-sm sm:min-h-9 sm:flex-none"
           disabled={loading}
         >
           {ARABIC_MONTHS.map((monthName, index) => (
@@ -47,17 +47,17 @@ export default function ExpensesReportFilters({
         </select>
       </div>
 
-      <div className="flex items-center gap-2">
-        <label className="text-sm font-medium">السنة:</label>
+      <div className="flex min-w-0 items-center gap-2">
+        <label className="shrink-0 text-sm font-medium">السنة:</label>
         <select
           value={year}
           onChange={(e) => onYearChange(parseInt(e.target.value))}
-          className="px-3 py-2 border border-border rounded-md bg-background text-sm"
+          className="min-h-11 min-w-0 flex-1 px-3 py-2 border border-border rounded-md bg-background text-sm sm:min-h-9 sm:flex-none"
           disabled={loading}
         >
           {years.map((y) => (
             <option key={y} value={y}>
-              {formatArabicNumber(y)}
+              {formatExpenseNumber(y)}
             </option>
           ))}
         </select>
@@ -67,7 +67,7 @@ export default function ExpensesReportFilters({
         onClick={onUpdate}
         disabled={loading}
         size="sm"
-        className="gap-2"
+        className="col-span-2 min-h-11 gap-2 sm:col-span-1 sm:min-h-8"
       >
         {loading ? (
           <RefreshCw className="h-4 w-4 animate-spin" />

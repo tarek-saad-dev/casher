@@ -3,7 +3,7 @@
 import type { ComponentType } from 'react';
 import { AlertTriangle, TrendingUp, TrendingDown, Wallet, Users, Banknote } from 'lucide-react';
 import type { ClassifiedTotals, FinancialReportClassificationPayload } from '@/lib/types/financial-report-classification';
-import { formatArabicCurrency, formatArabicNumber } from '@/lib/formatArabicNumbers';
+import { formatCurrencyByScript, formatNumberByScript } from '@/lib/formatArabicNumbers';
 
 export const CLASSIFICATION_BANNER_TEXT =
   'تم تفعيل التصنيف المحاسبي: يتم فصل الإيرادات الحقيقية عن حركات الخزنة غير الربحية.';
@@ -18,7 +18,7 @@ interface FinancialClassificationPanelProps {
 }
 
 function fmt(amount: number) {
-  return formatArabicCurrency(amount);
+  return formatCurrencyByScript(amount, 'latin');
 }
 
 function ClassifiedCard({
@@ -45,7 +45,7 @@ function ClassifiedCard({
         <Icon className="h-4 w-4" />
         <span className="text-sm">{title}</span>
       </div>
-      <p className="text-xl font-bold">{fmt(amount)}</p>
+      <p className="text-lg sm:text-xl font-bold whitespace-nowrap text-right" dir="ltr">{fmt(amount)}</p>
     </div>
   );
 }
@@ -116,7 +116,7 @@ export default function FinancialClassificationPanel({
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4">
         {cards.map((card) => (
           <ClassifiedCard key={card.title} {...card} />
         ))}
@@ -148,7 +148,7 @@ export default function FinancialClassificationPanel({
               حركات تحتاج مراجعة تصنيف
             </p>
             <p className="text-sm text-warning dark:text-warning">
-              {formatArabicNumber(totals.uncategorizedCashIn + totals.uncategorizedCashOut > 0 ? 1 : 0)} فئة —
+              {formatNumberByScript(totals.uncategorizedCashIn + totals.uncategorizedCashOut > 0 ? 1 : 0, 'latin')} فئة —
               {' '}{fmt(uncategorizedTotal)} (واردة: {fmt(totals.uncategorizedCashIn)} / صادرة: {fmt(totals.uncategorizedCashOut)})
             </p>
           </div>
