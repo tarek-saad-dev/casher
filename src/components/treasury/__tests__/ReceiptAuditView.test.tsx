@@ -85,3 +85,26 @@ it('appends only the authorized settlement header reference and origin-only scop
   expect(unmatched).toMatch(/,"",""$/);
   expect(csv).not.toContain('91827');
 });
+
+it('only an allowed audit screen shows a click-only lookup on a proved tip', async () => {
+  const request = vi.fn(async (url: string) => Response.json(url.includes('tip-detail') ? {
+    kind: 'proven', branchId: 7, receiptId: 19,
+    rows: [{ reference: '#19', amount: 1, party: { role: 'beneficiary', displayName: 'مستفيد تجريبي' } }],
+  } : {
+    branchId: 7, snapshotTime: '2026-12-22T00:00:00Z', policy: 'test', count: 1, totalCents: 100,
+    capabilities: { hasLedger: true, hasSettlement: true },
+    totals: { verified: { cents: 100, count: 1 }, review: { cents: 0, count: 0 }, unchanged: { cents: 0, count: 0 } },
+    rows: [{ id: 19, date: '2026-12-21', methodId: 3, categoryId: 3, recordedBucket: 'coded-category',
+      treatment: 'employee-tips', status: 'verified', amountCents: 100, evidence: { kind: 'ledger-credit', id: 55 } }],
+  }));
+  vi.stubGlobal('fetch', request);
+  const props = { branchId: 7, branchName: 'اختبار', query: 'dateFrom=2026-12-01&dateTo=2026-12-21' };
+  const view = render(<BranchReceiptAudit {...props} />);
+  await screen.findByText('#19 · 2026-12-21');
+  expect(screen.queryByRole('button', { name: 'عرض المستفيد المثبت' })).toBeNull();
+  view.rerender(<BranchReceiptAudit {...props} showTipDetail />);
+  expect(request).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', { name: 'عرض المستفيد المثبت' }));
+  expect(await screen.findByText('مستفيد تجريبي')).toBeDefined();
+  expect(request.mock.calls[1][0]).toContain('receiptId=19');
+});

@@ -1,4 +1,7 @@
 'use client';
+import TreasuryTipDetailButton from './TreasuryTipDetailButton';
+import { isTreasuryInvoiceEvidenceRole } from '@/lib/treasury/incomeBreakdown';
+
 import { useEffect, useState } from 'react';
 import type { buildProvenance } from '@/lib/treasury/receiptProvenance';
 import Link from 'next/link';
@@ -21,12 +24,14 @@ const money = (cents: number) => format.format(cents / 100);
 
 export default function ReceiptAuditView() {
   const query = useSearchParams().toString();
-  const { viewBranch, activeBranch } = useSession();
+  const { viewBranch, activeBranch, access } = useSession();
+  const showTipDetail = Boolean(access && !access.isPartnerOnly && isTreasuryInvoiceEvidenceRole(access)
+    && (access.isSuperAdmin || access.allowedPagePaths.includes('/admin/hr')));
   const branch = viewBranch ?? activeBranch;
   return branch ? <BranchReceiptAudit key={branch.branchId + ':' + query} branchId={branch.branchId}
-    branchName={branch.branchName} query={query} /> : <p>اختار الفرع الأول.</p>;
+    branchName={branch.branchName} query={query} showTipDetail={showTipDetail} /> : <p>اختار الفرع الأول.</p>;
 }
-export function BranchReceiptAudit({ branchId, branchName, query }: {branchId: number; branchName: string; query: string}) {
+export function BranchReceiptAudit({ branchId, branchName, query, showTipDetail = false }: {branchId: number; branchName: string; query: string; showTipDetail?: boolean}) {
   const initial = new URLSearchParams(query);
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Africa/Cairo', dateStyle: 'short' }).format(new Date());
   const start = today.slice(0, 7) + '-01';
@@ -168,7 +173,12 @@ export function BranchReceiptAudit({ branchId, branchName, query }: {branchId: n
             <td className="p-2">#{row.id} · {row.date}</td><td className="p-2">{recorded[row.recordedBucket]} {row.categoryId ? '#' + row.categoryId : ''}</td>
             <td className="p-2">{AUDIT_TREATMENT_LABELS[row.treatment]} · {labels[row.status]}</td>
             <td className="p-2"><bdi>{money(row.amountCents)}</bdi></td>
-            <td className="p-2">{row.evidence ? evidence[row.evidence.kind] + ' #' + row.evidence.id : '—'}</td>
+            <td className="p-2">{row.evidence ? evidence[row.evidence.kind] + ' #' + row.evidence.id : '—'}
+              {showTipDetail && row.status === 'verified' && row.evidence?.kind === 'ledger-credit' && row.treatment === 'employee-tips' && (
+                <TreasuryTipDetailButton key={branchId + ':' + applied.toString() + ':' + row.id}
+                  scope={applied.toString()} branchId={branchId} receiptId={row.id} methodId={row.methodId} />
+              )}
+            </td>
           </tr>)}</tbody>
         </table>
       </div>
