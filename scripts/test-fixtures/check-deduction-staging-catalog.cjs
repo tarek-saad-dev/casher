@@ -51,6 +51,11 @@ async function run() {
     if (process.env.ROUTE_FIXTURE_PATH) {
       const target = path.resolve(process.env.ROUTE_FIXTURE_PATH);
       if (target !== path.join(path.resolve(process.env.RUNNER_TEMP), 'casher-route-fixture.sql')) throw Error('Not the runner-only fixture file');
+      const reversalDefault = await pool.request().query(`SELECT d.definition FROM sys.default_constraints d
+        JOIN sys.columns c ON c.object_id=d.parent_object_id AND c.column_id=d.parent_column_id
+        WHERE c.object_id=OBJECT_ID(N'dbo.TblCashMove',N'U') AND c.name=N'IsReversed';`);
+      if (reversalDefault.recordset.length!==1 || String(reversalDefault.recordset[0].definition).replace(/[()\s]/g,'')!=='0')
+        throw Error('No safe known zero default for the cash liveness field');
       const primary = {TblBranch:'BranchID',TblNewDay:'ID',TblShiftMove:'ID',TblShift:'ShiftID',TblUser:'UserID',
         TblEmp:'EmpID',TblPaymentMethods:'PaymentID',TblExpINCat:'ExpINID',TblCashMove:'ID',TblEmpLedgerEntry:'ID'};
       const fixtureIdentities = new Set(['TblExpINCat','TblCashMove','TblEmpLedgerEntry']);
@@ -74,6 +79,7 @@ async function run() {
             if (fixtureIdentities.has(table) && type!=='int') throw Error('Unexpected identity type');
             return '['+column+'] '+type+(fixtureIdentities.has(table)?' IDENTITY(4000,1)':'')+' PRIMARY KEY';
           }
+          if(table==='TblCashMove'&&column==='IsReversed') return '[IsReversed] '+type+' NOT NULL DEFAULT (0)';
           const locationKey=table==='Location'&&['TenantId','LegacyBranchId'].includes(column);
           return '['+column+'] '+type+(locationKey?' NOT NULL':' NULL');
         });
