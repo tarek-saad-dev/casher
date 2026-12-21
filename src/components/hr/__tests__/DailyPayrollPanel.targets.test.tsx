@@ -3,6 +3,10 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 
+vi.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams(),
+}));
+
 vi.mock('@/hooks/useSession', () => ({
   useSession: () => ({
     user: { UserID: 1, UserName: 'admin', UserLevel: 'admin' },
@@ -222,15 +226,15 @@ describe('DailyPayrollPanel Phase 3 target UI', () => {
     render(<DailyPayrollPanel />);
 
     await waitFor(() => {
-      expect(screen.getByText('أحمد')).toBeInTheDocument();
-      expect(screen.getByText('كريم')).toBeInTheDocument();
+      expect(screen.getAllByText('أحمد').length).toBeGreaterThan(0);
+      expect(screen.getAllByText('كريم').length).toBeGreaterThan(0);
     });
 
     expect(screen.getAllByText('كامب شيزار').length).toBeGreaterThan(0);
     expect(screen.getAllByText('جليم').length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: 'كل الموظفين' })).toBeInTheDocument();
     expect(screen.getAllByText('الأساسي اليومي').length).toBeGreaterThan(0);
-    expect(screen.getByText('تارجت حتى الآن / فرق اليوم')).toBeInTheDocument();
+    expect(screen.getAllByText('تارجت حتى الآن / فرق اليوم').length).toBeGreaterThan(0);
     expect(screen.queryByText(/إجمالي الاستحقاق|CombinedPay|الأساسي \+ التارجت/i)).not.toBeInTheDocument();
     expect(screen.getByText('فرق تارجت اليوم')).toBeInTheDocument();
     expect(screen.getAllByText('لم يتم التوليد').length).toBeGreaterThan(0);

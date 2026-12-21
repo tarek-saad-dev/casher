@@ -2,6 +2,10 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
+
+vi.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams(),
+}));
 import AttendancePanel from '@/components/hr/AttendancePanel';
 
 vi.mock('@/components/ui/dialog', () => ({

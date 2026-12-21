@@ -749,7 +749,7 @@ export default function PackagesManagementPage() {
                             ),
                           }))
                         }
-                        className="h-7 w-16 bg-card border-border text-center"
+                        className="h-7 max-md:h-11 w-16 bg-card border-border text-center"
                       />
                       <button
                         type="button"

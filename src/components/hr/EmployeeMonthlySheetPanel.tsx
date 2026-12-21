@@ -787,7 +787,7 @@ export default function EmployeeMonthlySheetPanel() {
                               <DropdownMenuTrigger asChild>
                                 <button
                                   type="button"
-                                  className="h-8 min-w-[2.5rem] rounded-full border border-border bg-card text-foreground hover:bg-surface-muted text-sm font-bold tracking-widest disabled:opacity-50"
+                                  className="h-8 max-md:h-11 min-w-[2.5rem] rounded-full border border-border bg-card text-foreground hover:bg-surface-muted text-sm font-bold tracking-widest disabled:opacity-50"
                                   title={editDisabledReason ?? 'إجراءات إضافية'}
                                   disabled={Boolean(editDisabledReason)}
                                   aria-label="إجراءات إضافية"

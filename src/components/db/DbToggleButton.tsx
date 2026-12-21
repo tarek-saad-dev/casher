@@ -10,7 +10,7 @@ export function DbToggleButton() {
     return (
       <button
         disabled
-        className="flex h-8 items-center gap-1.5 rounded-lg border border-border bg-muted px-2.5 text-xs text-muted-foreground cursor-wait"
+        className="flex h-8 max-md:h-11 items-center gap-1.5 rounded-lg border border-border bg-muted px-2.5 text-xs text-muted-foreground cursor-wait"
       >
         <Loader2 className="size-3.5 animate-spin" />
         <span>جاري التحميل...</span>
@@ -25,7 +25,7 @@ export function DbToggleButton() {
       onClick={toggle}
       disabled={isLoading}
       className={`
-        flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold
+        flex h-8 max-md:h-11 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold
         transition-colors
         ${isLocal 
           ? "bg-info-soft text-info border-info/25 hover:bg-info/15" 

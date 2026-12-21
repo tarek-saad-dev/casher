@@ -81,11 +81,11 @@ function Toggle({
       </div>
       <button
         onClick={() => onChange(!checked)}
-        className="relative w-11 h-6 rounded-full transition-colors shrink-0 mt-0.5"
+        className="relative w-11 h-6 max-md:h-10 rounded-full transition-colors shrink-0 mt-0.5"
         style={{ background: checked ? 'var(--primary)' : 'var(--muted-foreground)' }}
       >
         <span
-          className="absolute top-1 w-4 h-4 rounded-full bg-white shadow transition-all"
+          className="absolute top-1 max-md:top-3 w-4 h-4 rounded-full bg-white shadow transition-all"
           style={{ right: checked ? 4 : 'auto', left: checked ? 'auto' : 4 }}
         />
       </button>
@@ -109,12 +109,12 @@ function NumberInput({
       <div className="flex items-center gap-1.5 shrink-0">
         <button
           onClick={() => onChange(Math.max(min, value - 1))}
-          className="w-7 h-7 rounded-lg bg-muted border border-border text-foreground hover:bg-surface-muted transition-all flex items-center justify-center font-bold text-sm"
+          className="w-7 h-7 max-md:w-11 max-md:h-11 rounded-lg bg-muted border border-border text-foreground hover:bg-surface-muted transition-all flex items-center justify-center font-bold text-sm"
         >−</button>
         <span className="w-10 text-center text-sm font-bold text-foreground">{value}{suffix}</span>
         <button
           onClick={() => onChange(Math.min(max, value + 1))}
-          className="w-7 h-7 rounded-lg bg-muted border border-border text-foreground hover:bg-surface-muted transition-all flex items-center justify-center font-bold text-sm"
+          className="w-7 h-7 max-md:w-11 max-md:h-11 rounded-lg bg-muted border border-border text-foreground hover:bg-surface-muted transition-all flex items-center justify-center font-bold text-sm"
         >+</button>
       </div>
     </div>

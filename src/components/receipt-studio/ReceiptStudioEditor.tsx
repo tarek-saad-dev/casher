@@ -443,7 +443,7 @@ export default function ReceiptStudioEditor() {
     setSelectedIds(['classic_brand']);
   }
 
-  const miniButton = 'inline-flex h-8 items-center justify-center rounded-lg border border-border bg-background px-2.5 text-xs font-medium transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40';
+  const miniButton = 'inline-flex h-8 max-md:h-11 items-center justify-center rounded-lg border border-border bg-background px-2.5 text-xs font-medium transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40';
 
   return (
     <div dir="rtl" className="flex min-h-[calc(100vh-10rem)] flex-col gap-4">

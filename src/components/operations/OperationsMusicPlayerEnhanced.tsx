@@ -664,17 +664,17 @@ export function OperationsMusicPlayerEnhanced({ isExpanded = false, onToggleExpa
                         </div>
                       )}
 
-                      <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <div className="flex items-center gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                         <button
                           onClick={(e) => { e.stopPropagation(); playFromQueue(recentItems, index); }}
-                          className="p-1.5 rounded"
+                          className="p-1.5 rounded min-h-10 min-w-10 md:min-h-0 md:min-w-0 grid place-items-center"
                           style={{ background: 'rgba(139,92,246,0.2)' }}
                         >
                           <Play className="w-3 h-3" style={{ color: '#8B5CF6' }} />
                         </button>
                         <button
                           onClick={(e) => { e.stopPropagation(); removeFromRecent(item.videoId); }}
-                          className="p-1.5 rounded"
+                          className="p-1.5 rounded min-h-10 min-w-10 md:min-h-0 md:min-w-0 grid place-items-center"
                           style={{ background: 'rgba(239,68,68,0.2)' }}
                         >
                           <X className="w-3 h-3 text-red-400" />

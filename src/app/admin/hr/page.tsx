@@ -589,16 +589,16 @@ function EmployeesPanel() {
           <span>إدارة بيانات وملفات الموظفين</span>
         </div>
         <div className="flex w-full flex-wrap gap-2 sm:w-auto">
-          <Button variant="outline" className="gap-2 border-border hover:bg-surface-muted" onClick={openInactiveModal}>
+          <Button variant="outline" className="min-h-11 gap-2 border-border hover:bg-surface-muted" onClick={openInactiveModal}>
             <UserX className="w-4 h-4" />
             غير النشطين
           </Button>
           {revenueMapped < total && (
-            <Button className="gap-2 bg-info hover:bg-info/90" onClick={previewAutoMapping} disabled={autoMapping}>
+            <Button className="min-h-11 gap-2 bg-info hover:bg-info/90" onClick={previewAutoMapping} disabled={autoMapping}>
               {autoMapping ? <><Loader2 className="w-4 h-4 animate-spin" /> جاري الربط...</> : <><Zap className="w-4 h-4" /> ربط تلقائي</>}
             </Button>
           )}
-          <Button data-drvo-tour="hr-new" className="gap-2 bg-primary hover:bg-primary/90" onClick={openCreateModal}>
+          <Button data-drvo-tour="hr-new" className="min-h-11 gap-2 bg-primary hover:bg-primary/90" onClick={openCreateModal}>
             <Plus className="w-4 h-4" />
             موظف جديد
           </Button>
@@ -685,7 +685,189 @@ function EmployeesPanel() {
         )}
 
         {filteredEmployees.length > 0 && (
-          <div className="overflow-x-auto overscroll-x-contain">
+          <>
+                    {/* Mobile cards (<md): same fields/actions as the 12-col table below.
+              WhatsApp input shares whatsappDrafts + saveEmployeeWhatsApp, so the
+              confirm-before-save on blur/Enter behaves identically. */}
+          <ul className="divide-y divide-border/60 md:hidden" aria-label="قائمة الموظفين">
+            {filteredEmployees.map((emp) => {
+              const badge = formatTargetBadge(emp);
+              const badgeCls =
+                badge.tone === 'ok'
+                  ? 'bg-primary/10 text-primary border-primary/20'
+                  : badge.tone === 'warn'
+                    ? 'bg-warning-soft text-warning border-warning/20'
+                    : 'bg-surface-muted text-muted-foreground border-border';
+              return (
+                <li key={emp.EmpID} className="space-y-3 p-4">
+                  <div className="flex items-start gap-2.5">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full border border-border bg-primary/10 text-primary">
+                      {emp.ImageUrl?.trim() ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={emp.ImageUrl.trim()} alt={emp.EmpName} className="h-full w-full object-cover" />
+                      ) : (
+                        <Scissors className="h-4 w-4" />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="font-medium text-foreground">
+                        {emp.EmpName}
+                        {emp.PayrollScope === 'branch_monthly' && (
+                          <span className="mr-2 rounded-md border border-primary/25 bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary">VIP · مرتبات الفروع</span>
+                        )}
+                      </p>
+                      {(emp.EmpNameEn || emp.Job) && (
+                        <p className="text-xs text-muted-foreground/70">
+                          <bdi>{[emp.EmpNameEn, emp.Job].filter(Boolean).join(' · ')}</bdi>
+                        </p>
+                      )}
+                      <p className="mt-0.5 text-[11px] text-muted-foreground/70">
+                        #<bdi className="font-mono tabular-nums">{emp.EmpID}</bdi>
+                        {' · '}ترتيب <bdi className="font-mono tabular-nums">{emp.DisplaySortOrder ?? 999}</bdi>
+                      </p>
+                    </div>
+                    {emp.isActive ? (
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-success/20 bg-success/10 px-2 py-0.5 text-xs font-medium text-success">
+                        <span className="h-1.5 w-1.5 rounded-full bg-success" /> نشط
+                      </span>
+                    ) : (
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border bg-surface-muted/50 px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                        <span className="h-1.5 w-1.5 rounded-full bg-muted-foreground" /> غير نشط
+                      </span>
+                    )}
+                  </div>
+
+                  <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                    <div>
+                      <dt className="text-muted-foreground/70">نوع التوظيف</dt>
+                      <dd className="mt-0.5">
+                        <span className="inline-flex rounded-full border border-border bg-surface-muted px-2 py-0.5">
+                          {emp.employmentTypeLabel || labelEmploymentType(emp.EmploymentType)}
+                        </span>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground/70">المحاسبة</dt>
+                      <dd className="mt-0.5">
+                        <span className="inline-flex rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-primary">
+                          {emp.payrollMethodLabel || labelPayrollMethod(emp.PayrollMethod)}
+                        </span>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground/70">الإجازة</dt>
+                      <dd className="mt-0.5 text-muted-foreground">
+                        {emp.EmploymentType === 'full_time'
+                          ? emp.dayOffPolicyLabel || labelDayOffPolicy(emp.DayOffPolicy)
+                          : '—'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground/70">الرواتب</dt>
+                      <dd className="mt-0.5">
+                        {emp.IsPayrollEnabled !== false ? (
+                          <span className="inline-flex items-center gap-1 text-success">
+                            <span className="h-1.5 w-1.5 rounded-full bg-success" />مفعلة
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-muted-foreground">
+                            <span className="h-1.5 w-1.5 rounded-full bg-muted-foreground" />موقوفة
+                          </span>
+                        )}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground/70">التارجت</dt>
+                      <dd className="mt-0.5">
+                        <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] ${badgeCls}`}>{badge.label}</span>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground/70">الربط المالي</dt>
+                      <dd className="mt-0.5">
+                        {emp.AdvanceExpINID && emp.RevenueExpINID ? (
+                          <span className="inline-flex items-center gap-1.5 text-success"><CheckCircle2 className="h-3.5 w-3.5" />كامل</span>
+                        ) : emp.AdvanceExpINID || emp.RevenueExpINID ? (
+                          <span className="inline-flex items-center gap-1.5 text-primary"><AlertCircle className="h-3.5 w-3.5" />جزئي</span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 text-destructive"><X className="h-3.5 w-3.5" />لا يوجد</span>
+                        )}
+                        {(emp.AdvanceCatName || emp.RevenueCatName) && (
+                          <span className="mt-1 block text-[10px] text-muted-foreground/70">
+                            {[emp.AdvanceCatName, emp.RevenueCatName].filter(Boolean).join(' · ')}
+                          </span>
+                        )}
+                      </dd>
+                    </div>
+                  </dl>
+
+                  <div>
+                    <label htmlFor={`emp-whatsapp-mobile-${emp.EmpID}`} className="mb-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <MessageCircle className="h-3.5 w-3.5 text-success" /> واتساب
+                      {savingWhatsAppId === emp.EmpID && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    </label>
+                    <Input
+                      id={`emp-whatsapp-mobile-${emp.EmpID}`}
+                      value={whatsappDrafts[emp.EmpID] ?? emp.WhatsApp ?? emp.Mobile ?? ''}
+                      onChange={(e) =>
+                        setWhatsappDrafts((prev) => ({ ...prev, [emp.EmpID]: e.target.value }))
+                      }
+                      onBlur={() => { void saveEmployeeWhatsApp(emp.EmpID); }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') e.currentTarget.blur();
+                      }}
+                      placeholder="01xxxxxxxxx"
+                      className="h-11 text-base font-mono tabular-nums"
+                      inputMode="tel"
+                      autoComplete="tel"
+                      dir="ltr"
+                      disabled={savingWhatsAppId === emp.EmpID}
+                    />
+                    <p className="mt-1 text-[11px] text-muted-foreground/70">يُحفظ عند الخروج من الحقل بعد التأكيد</p>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <Link
+                      href={`/admin/hr/employees/${emp.EmpID}/branch-schedule`}
+                      className={cn(buttonVariants({ variant: 'secondary', size: 'sm' }), 'min-h-11 gap-1 text-xs')}
+                    >
+                      <CalendarRange className="h-3.5 w-3.5" /> الفروع ومواعيد العمل
+                    </Link>
+                    <Button type="button" variant="outline" size="sm" className="min-h-11 gap-1 text-xs" onClick={() => openEditModal(emp)}>
+                      <Pencil className="h-3.5 w-3.5" /> تعديل الموظف
+                    </Button>
+                    <Button
+                      type="button" variant="outline" size="sm" className="min-h-11 gap-1 text-xs"
+                      onClick={() => { setTargetEmployee(emp); setTargetModalOpen(true); }}
+                    >
+                      <Target className="h-3.5 w-3.5" /> إعداد التارجت
+                    </Button>
+                    <Button type="button" variant="outline" size="sm" className="min-h-11 gap-1 text-xs" onClick={() => openFinanceModal(emp)}>
+                      <Link2 className="h-3.5 w-3.5" /> الربط المالي
+                    </Button>
+                    {emp.isActive ? (
+                      <Button
+                        type="button" variant="outline" size="sm"
+                        className="col-span-2 min-h-11 gap-1 text-xs text-destructive"
+                        onClick={() => deactivateEmployee(emp.EmpID)}
+                      >
+                        <UserX className="h-3.5 w-3.5" /> إيقاف
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button" variant="outline" size="sm"
+                        className="col-span-2 min-h-11 gap-1 text-xs"
+                        onClick={() => activateEmployee(emp.EmpID)}
+                      >
+                        <UserCheck className="h-3.5 w-3.5" /> تفعيل
+                      </Button>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="hidden overflow-x-auto overscroll-x-contain md:block">
           <table className="w-full min-w-[72rem] text-sm">
             <thead>
               <tr className="border-b border-border text-muted-foreground/70 text-xs uppercase tracking-wider">
@@ -898,6 +1080,7 @@ function EmployeesPanel() {
             </tbody>
           </table>
           </div>
+          </>
         )}
       </div>
 

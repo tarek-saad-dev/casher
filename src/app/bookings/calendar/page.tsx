@@ -123,7 +123,7 @@ function DayColumn({
   };
 
   return (
-    <div className="relative flex-1 min-w-[160px]" style={{ height: GRID_HEIGHT }}>
+    <div className="relative min-w-[180px]" style={{ height: GRID_HEIGHT }}>
       {/* Hour grid lines */}
       {HOURS.map(h => (
         <div key={h} className="absolute w-full border-t border-border" style={{ top: `${((h - 7) / 14) * 100}%` }} />
@@ -352,26 +352,34 @@ export default function BookingsCalendarPage() {
           </div>
         </div>
       ) : (
-        <div className="flex-1 overflow-auto scrollbar-luxury">
-          <div className="flex" style={{ minWidth: 'max-content' }}>
-            {/* Time axis */}
-            <div className="shrink-0 w-14 pt-12 border-l border-border" style={{ height: GRID_HEIGHT + 48 }}>
+        <div className="min-w-0 flex-1 overflow-x-auto overflow-y-auto overscroll-x-contain scrollbar-luxury">
+          {/* w-max + min-w-full: with many barbers the board grows past the
+              viewport and scrolls horizontally instead of clipping columns;
+              with few barbers it still fills the available width. */}
+          <div className="flex w-max min-w-full">
+            {/* Time axis — sticky gutter (inline-start = right in RTL) so the
+                hour labels stay visible while barber columns scroll under it. */}
+            <div
+              className="sticky start-0 z-30 w-14 shrink-0 border-l border-border bg-background pt-12"
+              style={{ height: GRID_HEIGHT + 48 }}
+            >
               {HOURS.map(h => (
-                <div key={h} className="text-[10px] text-muted-foreground text-center" style={{ height: 60 }}>
+                <div key={h} className="text-[10px] text-muted-foreground text-center tabular-nums" dir="ltr" style={{ height: 60 }}>
                   {String(h).padStart(2, '0')}:00
                 </div>
               ))}
             </div>
 
-            {/* Columns */}
-            <div className="flex flex-1 gap-0 divide-x divide-border">
+            {/* Columns — grow (basis auto), not flex-1 (basis 0), so the
+                w-max board's intrinsic width includes every 180px column. */}
+            <div className="flex grow gap-0 divide-x divide-border">
               {displayBarbers.map(barber => {
                 const barkBookings = filteredBookings.filter(b =>
                   b.AssignedEmpID === barber.EmpID &&
                   (viewMode === 'day' ? b.BookingDate.slice(0, 10) === viewDate : true)
                 );
                 return (
-                  <div key={barber.EmpID} className="flex-1 min-w-[180px]">
+                  <div key={barber.EmpID} className="w-[180px] min-w-[180px] shrink-0 grow">
                     {/* Barber header */}
                     <div className="h-12 flex items-center justify-center gap-2 border-b border-border px-3 sticky top-0 bg-background z-10">
                       <div className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold"
@@ -401,7 +409,7 @@ export default function BookingsCalendarPage() {
                 );
                 if (!unassigned.length) return null;
                 return (
-                  <div key="unassigned" className="flex-1 min-w-[180px]">
+                  <div key="unassigned" className="w-[180px] min-w-[180px] shrink-0 grow">
                     <div className="h-12 flex items-center justify-center gap-2 border-b border-border px-3 sticky top-0 bg-background z-10">
                       <div className="w-7 h-7 rounded-full bg-muted flex items-center justify-center text-xs">—</div>
                       <span className="text-xs font-semibold text-muted-foreground">غير محدد</span>
@@ -428,8 +436,9 @@ export default function BookingsCalendarPage() {
         </div>
       )}
 
-      {/* Status legend */}
-      <div className="px-3 sm:px-6 py-2.5 border-t border-border flex flex-wrap gap-x-3 gap-y-1.5 shrink-0">
+      {/* Status legend — inline-end padding (left in RTL) reserves room for
+          the fixed WhatsApp FAB (bottom-left) so it never covers the legend. */}
+      <div className="ps-3 pe-3 sm:ps-6 sm:pe-6 md:pe-[calc(6rem+var(--app-safe-area-left,0px))] py-2.5 border-t border-border flex flex-wrap gap-x-3 gap-y-1.5 shrink-0">
         {Object.entries(STATUS_CONFIG).filter(([k]) => !['cancelled', 'no_show', 'rescheduled'].includes(k)).map(([k, v]) => (
           <span key={k} className="flex items-center gap-1.5 text-[11px]">
             <span className="w-2.5 h-2.5 rounded-full" style={{ background: v.color }} />

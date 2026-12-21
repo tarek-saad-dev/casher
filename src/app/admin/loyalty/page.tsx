@@ -787,7 +787,91 @@ export default function LoyaltyPage() {
           <TabsContent value="ledger" className="mt-0">
             {/* Global Ledger */}
             <div className="bg-zinc-900/50 border border-zinc-800 rounded-lg overflow-hidden">
-              <div className="overflow-x-auto">
+              {/* Mobile: one card per ledger entry — the 9-column table cannot fit a phone. */}
+              <div className="space-y-3 p-3 md:hidden" aria-label="سجل الحركات">
+                {ledgerLoading ? (
+                  <div className="px-4 py-8 text-center">
+                    <Loader2 className="w-6 h-6 animate-spin mx-auto text-yellow-500" />
+                  </div>
+                ) : globalLedger.length === 0 ? (
+                  <div className="px-4 py-8 text-center text-gray-500">
+                    لا يوجد حركات مسجلة
+                  </div>
+                ) : (
+                  globalLedger.map((entry) => {
+                    const typeInfo = movementTypeLabels[entry.MovementType] ||
+                      { label: entry.MovementType, color: 'text-gray-400' };
+
+                    return (
+                      <article
+                        key={entry.LedgerID}
+                        className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="break-words font-medium text-white">{entry.ClientName}</div>
+                            {entry.Phone ? (
+                              <div className="mt-0.5 text-xs text-gray-500">
+                                <bdi dir="ltr" className="tabular-nums">{entry.Phone}</bdi>
+                              </div>
+                            ) : null}
+                            <div className={`mt-1 text-sm ${typeInfo.color}`}>{typeInfo.label}</div>
+                          </div>
+                          <div className="text-end">
+                            <div className={`text-base font-bold ${entry.PointsDelta > 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                              <bdi dir="ltr" className="tabular-nums">
+                                {entry.PointsDelta > 0 ? '+' : ''}{formatPoints(entry.PointsDelta)}
+                              </bdi>
+                            </div>
+                            <div className="mt-0.5 text-xs text-gray-500">
+                              <bdi dir="ltr" className="tabular-nums">#{entry.LedgerID}</bdi>
+                            </div>
+                          </div>
+                        </div>
+
+                        <dl className="mt-3 grid grid-cols-2 gap-3 text-sm">
+                          <div className="min-w-0">
+                            <dt className="text-xs text-gray-500">قبل</dt>
+                            <dd className="mt-1 text-gray-400">
+                              <bdi dir="ltr" className="tabular-nums">{formatPoints(entry.PointsBefore)}</bdi>
+                            </dd>
+                          </div>
+                          <div className="min-w-0">
+                            <dt className="text-xs text-gray-500">بعد</dt>
+                            <dd className="mt-1 text-gray-300">
+                              <bdi dir="ltr" className="tabular-nums">{formatPoints(entry.PointsAfter)}</bdi>
+                            </dd>
+                          </div>
+                          <div className="min-w-0">
+                            <dt className="text-xs text-gray-500">الفاتورة</dt>
+                            <dd className="mt-1 break-words text-gray-400">
+                              {entry.SourceInvID ? (
+                                <>
+                                  <bdi dir="ltr" className="tabular-nums">{entry.SourceInvID}</bdi>
+                                  {entry.SourceInvType ? <> {entry.SourceInvType}</> : null}
+                                </>
+                              ) : '-'}
+                            </dd>
+                          </div>
+                          <div className="min-w-0">
+                            <dt className="text-xs text-gray-500">التاريخ</dt>
+                            <dd className="mt-1 break-words text-gray-400">
+                              <bdi>{formatDateTime(entry.CreatedAt)}</bdi>
+                            </dd>
+                          </div>
+                          <div className="col-span-2 min-w-0">
+                            <dt className="text-xs text-gray-500">الملاحظات</dt>
+                            <dd className="mt-1 break-words text-gray-400">{entry.Notes || '-'}</dd>
+                          </div>
+                        </dl>
+                      </article>
+                    );
+                  })
+                )}
+              </div>
+
+              {/* Desktop table, unchanged. */}
+              <div className="hidden overflow-x-auto md:block">
                 <table className="w-full">
                   <thead className="bg-zinc-800/50">
                     <tr>

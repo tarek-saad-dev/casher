@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   Boxes, Loader2, Search, X, Check, SlidersHorizontal, ClipboardCheck, ArrowLeftRight,
   ShieldCheck, ShoppingCart, Plus, Trash2, RefreshCw, AlertTriangle, PackageX, TrendingUp, Wallet,
@@ -89,6 +89,25 @@ const TRANSFER_STATUS: Record<string, { label: string; cls: string }> = {
   RECEIVED: { label: 'تم الاستلام', cls: 'border-success/40 text-success' },
   CANCELLED: { label: 'ملغي', cls: 'border-destructive/40 text-destructive' },
 };
+
+/** Labelled field inside a mobile card (the desktop table keeps its columns). */
+function MobileField({ label, children, className = '' }: { label: string; children: ReactNode; className?: string }) {
+  return (
+    <div className={`min-w-0 ${className}`}>
+      <dt className="text-[11px] text-muted-foreground">{label}</dt>
+      <dd className="mt-0.5 min-w-0 break-words text-sm text-foreground">{children}</dd>
+    </div>
+  );
+}
+
+const STOCK_UNIT_LABEL: Record<string, string> = {
+  piece: 'قطعة', pcs: 'قطعة', pc: 'قطعة', unit: 'وحدة', box: 'علبة', kg: 'كجم', liter: 'لتر', litre: 'لتر',
+};
+
+function stockUnitLabel(unit: string | null): string | null {
+  if (!unit) return null;
+  return STOCK_UNIT_LABEL[unit.toLowerCase()] ?? unit;
+}
 
 const money = (n: number | null | undefined) =>
   `${Number(n ?? 0).toLocaleString('ar-EG', { maximumFractionDigits: 2 })} ج.م`;
@@ -221,7 +240,7 @@ export default function AdminInventoryPage() {
         <div className="flex items-center gap-3 p-3 rounded-lg border border-destructive/30 bg-destructive-soft text-destructive text-sm">
           <X className="w-4 h-4 shrink-0" />
           {error}
-          <button type="button" onClick={() => setError('')} className="mr-auto opacity-60 hover:opacity-100">×</button>
+          <button type="button" onClick={() => setError('')} aria-label="إغلاق" className="mr-auto grid min-h-11 min-w-11 shrink-0 place-items-center opacity-60 hover:opacity-100 md:min-h-0 md:min-w-0">×</button>
         </div>
       )}
 
@@ -232,7 +251,7 @@ export default function AdminInventoryPage() {
             key={t.key}
             type="button"
             onClick={() => setTab(t.key)}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium border transition-colors ${
+            className={`flex min-h-11 items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium border transition-colors md:min-h-0 ${
               tab === t.key
                 ? 'bg-warning-soft border-warning/50 text-warning'
                 : 'border-border text-muted-foreground hover:border-border'
@@ -357,7 +376,7 @@ function StockPanel({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="بحث بالاسم أو الكود أو الباركود..."
-            className="bg-card border-border text-foreground pr-9"
+            className="min-h-11 bg-card border-border text-base text-foreground pr-9 md:min-h-0 md:text-sm"
           />
         </div>
         <div className="flex items-center gap-1.5 text-xs">
@@ -366,7 +385,7 @@ function StockPanel({
               key={f}
               type="button"
               onClick={() => setFilter(f)}
-              className={`px-3 py-1.5 rounded-lg border transition-colors font-medium ${
+              className={`inline-flex min-h-11 items-center px-3 py-1.5 rounded-lg border transition-colors font-medium md:min-h-0 ${
                 filter === f
                   ? f === 'out'
                     ? 'bg-destructive-soft border-destructive/40 text-destructive'
@@ -393,6 +412,64 @@ function StockPanel({
         </div>
       ) : (
         <div className="rounded-xl border border-border bg-card overflow-hidden">
+          {/* Mobile cards (<md): same data/actions as the 8-column table below. */}
+          <div className="space-y-3 p-3 md:hidden">
+            {filtered.map((i) => (
+              <article key={i.productId} className="space-y-3 rounded-xl border border-border bg-card p-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h3 className="break-words text-sm font-medium text-foreground">{i.name}</h3>
+                    {i.brand && <div className="mt-0.5 break-words text-[11px] text-muted-foreground">{i.brand}</div>}
+                    <div className="mt-1 break-all text-right font-mono text-xs text-foreground" dir="ltr">
+                      <bdi>{i.productCode ?? '—'}</bdi>
+                    </div>
+                  </div>
+                  <Badge variant="outline" className={`shrink-0 text-[10px] ${STATUS_BADGE[i.stockStatus]}`}>
+                    {STATUS_LABEL[i.stockStatus]}
+                  </Badge>
+                </div>
+
+                <dl className="grid grid-cols-2 gap-x-3 gap-y-2">
+                  <MobileField label="الكمية">
+                    <bdi className={`font-bold ${i.inventory.qtyOnHand <= 0 ? 'text-destructive' : 'text-foreground'}`}>
+                      {i.inventory.qtyOnHand}
+                      {stockUnitLabel(i.stockUnit) && (
+                        <span className="mr-1 text-[10px] font-normal text-muted-foreground">{stockUnitLabel(i.stockUnit)}</span>
+                      )}
+                    </bdi>
+                  </MobileField>
+                  <MobileField label="حد إعادة الطلب">
+                    <bdi className="text-muted-foreground">{i.inventory.reorderLevel ?? '—'}</bdi>
+                  </MobileField>
+                  <MobileField label="القيمة بالتكلفة">
+                    <bdi className="text-muted-foreground">{money(i.inventory.qtyOnHand * Number(i.basePrice ?? 0))}</bdi>
+                  </MobileField>
+                  <MobileField label="آخر حركة">
+                    <bdi className="text-xs text-muted-foreground">{formatDate(i.inventory.lastMovementAt)}</bdi>
+                  </MobileField>
+                </dl>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <Button
+                    variant="outline"
+                    className="min-h-11 gap-1.5 border-border text-muted-foreground hover:text-warning"
+                    onClick={() => open('adjust', i)}
+                  >
+                    <SlidersHorizontal className="h-4 w-4" />تسوية
+                  </Button>
+                  <Button
+                    variant="outline"
+                    className="min-h-11 gap-1.5 border-border text-muted-foreground hover:text-info"
+                    onClick={() => open('count', i)}
+                  >
+                    <ClipboardCheck className="h-4 w-4" />جرد
+                  </Button>
+                </div>
+              </article>
+            ))}
+          </div>
+
+          <div className="hidden md:block">
           <Table>
             <TableHeader>
               <TableRow className="border-border hover:bg-transparent">
@@ -418,11 +495,11 @@ function StockPanel({
                   </TableCell>
                   <TableCell className={`text-sm font-bold ${i.inventory.qtyOnHand <= 0 ? 'text-destructive' : 'text-foreground'}`}>
                     {i.inventory.qtyOnHand}
-                    {i.stockUnit && <span className="text-[10px] font-normal text-muted-foreground mr-1">{{ piece: 'قطعة', pcs: 'قطعة', pc: 'قطعة', unit: 'وحدة', box: 'علبة', kg: 'كجم', liter: 'لتر', litre: 'لتر' }[i.stockUnit.toLowerCase()] ?? i.stockUnit}</span>}
+                    {stockUnitLabel(i.stockUnit) && <span className="text-[10px] font-normal text-muted-foreground mr-1">{stockUnitLabel(i.stockUnit)}</span>}
                   </TableCell>
                   <TableCell className="text-sm text-muted-foreground">{i.inventory.reorderLevel ?? '—'}</TableCell>
                   <TableCell className="text-sm text-muted-foreground">
-                    {money(i.inventory.qtyOnHand * Number(i.basePrice ?? 0))}
+                    <bdi>{money(i.inventory.qtyOnHand * Number(i.basePrice ?? 0))}</bdi>
                   </TableCell>
                   <TableCell>
                     <Badge variant="outline" className={`text-[10px] ${STATUS_BADGE[i.stockStatus]}`}>
@@ -446,6 +523,7 @@ function StockPanel({
               ))}
             </TableBody>
           </Table>
+          </div>
         </div>
       )}
 
@@ -533,7 +611,7 @@ function LineEditor({
               });
             }}
           >
-            <SelectTrigger className="flex-1 bg-muted border-border text-foreground"><SelectValue placeholder="اختر المنتج" /></SelectTrigger>
+            <SelectTrigger className="min-h-11 min-w-0 flex-1 bg-muted border-border text-foreground md:min-h-0"><SelectValue placeholder="اختر المنتج" /></SelectTrigger>
             <SelectContent className="bg-muted border-border max-h-64">
               {items.map((p) => (
                 <SelectItem key={p.productId} value={String(p.productId)}>
@@ -545,24 +623,24 @@ function LineEditor({
           <Input
             type="number" min="0" step="0.01" inputMode="decimal" placeholder="الكمية"
             value={l.qty} onChange={(e) => update(idx, { qty: e.target.value })}
-            className="w-24 bg-muted border-border text-foreground"
+            className="min-h-11 w-24 bg-muted border-border text-base text-foreground md:min-h-0 md:text-sm"
           />
           {withPrice && (
             <Input
               type="number" min="0" step="0.01" inputMode="decimal" placeholder="سعر الوحدة"
               value={l.unitPrice} onChange={(e) => update(idx, { unitPrice: e.target.value })}
-              className="w-28 bg-muted border-border text-foreground"
+              className="min-h-11 w-28 bg-muted border-border text-base text-foreground md:min-h-0 md:text-sm"
             />
           )}
           <Button
-            type="button" variant="ghost" size="sm" className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
+            type="button" variant="ghost" size="sm" className="min-h-11 min-w-11 shrink-0 p-0 text-muted-foreground hover:text-destructive md:min-h-8 md:min-w-8"
             onClick={() => onChange(lines.length > 1 ? lines.filter((_, i) => i !== idx) : [emptyLine()])}
           >
             <Trash2 className="w-4 h-4" />
           </Button>
         </div>
       ))}
-      <Button type="button" variant="outline" size="sm" className="border-border gap-1.5"
+      <Button type="button" variant="outline" size="sm" className="min-h-11 border-border gap-1.5 md:min-h-0"
         onClick={() => onChange([...lines, emptyLine()])}>
         <Plus className="w-4 h-4" />إضافة بند
       </Button>
@@ -701,7 +779,7 @@ function TransfersPanel({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">تحويلات المخزون الصادرة من والواردة إلى الفرع النشط.</p>
         <Button className="gap-2 bg-primary hover:bg-primary/85 text-primary-foreground" onClick={openCreate}>
           <Plus className="w-4 h-4" />تحويل جديد
@@ -719,6 +797,57 @@ function TransfersPanel({
         </div>
       ) : (
         <div className="rounded-xl border border-border bg-card overflow-hidden">
+          {/* Mobile cards (<md): same data/actions as the table below. */}
+          <div className="space-y-3 p-3 md:hidden">
+            {transfers.map((t) => {
+              const st = TRANSFER_STATUS[t.status] ?? { label: t.status, cls: 'border-border text-foreground' };
+              const canPost = t.status === 'DRAFT' && t.fromBranchId === branchId;
+              const canCancel = canPost;
+              const canReceive = (t.status === 'IN_TRANSIT' || t.status === 'POSTED') && t.toBranchId === branchId;
+              const hasActions = canPost || canReceive || canCancel;
+              return (
+                <article key={t.transferId} className="space-y-3 rounded-xl border border-border bg-card p-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="text-sm font-medium text-foreground">#<bdi>{t.transferId}</bdi></span>
+                    <Badge variant="outline" className={`shrink-0 text-[10px] ${st.cls}`}>{st.label}</Badge>
+                  </div>
+                  <dl className="grid grid-cols-2 gap-x-3 gap-y-2">
+                    <MobileField label="من">{t.fromBranchName ?? t.fromBranchId}</MobileField>
+                    <MobileField label="إلى">{t.toBranchName ?? t.toBranchId}</MobileField>
+                    <MobileField label="التاريخ">
+                      <bdi className="text-xs text-muted-foreground">{formatDate(t.receivedAt ?? t.postedAt ?? t.createdAt)}</bdi>
+                    </MobileField>
+                    <MobileField label="ملاحظات">
+                      <span className="text-xs text-muted-foreground">{t.notes ?? '—'}</span>
+                    </MobileField>
+                  </dl>
+                  {hasActions && (
+                    <div className="flex flex-wrap gap-2">
+                      {actionBusy === t.transferId && (
+                        <span className="grid min-h-11 min-w-11 place-items-center">
+                          <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+                        </span>
+                      )}
+                      {canPost && (
+                        <Button variant="outline" className="min-h-11 flex-1 border-border text-warning hover:bg-warning-soft"
+                          disabled={actionBusy === t.transferId} onClick={() => act(t, 'post')}>إرسال</Button>
+                      )}
+                      {canReceive && (
+                        <Button variant="outline" className="min-h-11 flex-1 border-border text-success hover:bg-success-soft"
+                          disabled={actionBusy === t.transferId} onClick={() => act(t, 'receive')}>استلام</Button>
+                      )}
+                      {canCancel && (
+                        <Button variant="outline" className="min-h-11 flex-1 border-border text-destructive hover:bg-destructive-soft"
+                          disabled={actionBusy === t.transferId} onClick={() => act(t, 'cancel')}>إلغاء</Button>
+                      )}
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+
+          <div className="hidden md:block">
           <Table>
             <TableHeader>
               <TableRow className="border-border hover:bg-transparent">
@@ -767,6 +896,7 @@ function TransfersPanel({
               })}
             </TableBody>
           </Table>
+          </div>
         </div>
       )}
 
@@ -798,7 +928,7 @@ function TransfersPanel({
               <Label className="text-foreground">ملاحظات</Label>
               <Input value={notes} onChange={(e) => setNotes(e.target.value)} className="bg-muted border-border text-foreground mt-1" />
             </div>
-            <label className="flex items-center gap-2 text-sm text-foreground cursor-pointer">
+            <label className="flex min-h-11 items-center gap-2 text-sm text-foreground cursor-pointer md:min-h-0">
               <input type="checkbox" className="accent-amber-500 w-4 h-4" checked={sendNow} onChange={(e) => setSendNow(e.target.checked)} />
               إرسال فورًا (خصم الكميات من مخزون هذا الفرع)
             </label>
@@ -891,7 +1021,7 @@ function PurchasesPanel({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">فواتير مشتريات الفرع النشط. الترحيل يضيف الكميات للمخزون.</p>
         <Button className="gap-2 bg-primary hover:bg-primary/85 text-primary-foreground" onClick={openCreate}>
           <Plus className="w-4 h-4" />مشتريات جديدة
@@ -911,6 +1041,37 @@ function PurchasesPanel({
         </div>
       ) : (
         <div className="rounded-xl border border-border bg-card overflow-hidden">
+          {/* Mobile cards (<md): same data as the table below. */}
+          <div className="space-y-3 p-3 md:hidden">
+            {purchases.map((p) => (
+              <article key={p.invID} className="space-y-3 rounded-xl border border-border bg-card p-3">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="text-sm font-medium text-foreground">
+                    فاتورة #<bdi>{p.invID}</bdi>
+                  </span>
+                  <Badge variant="outline" className={`shrink-0 text-[10px] ${
+                    p.PostStatus === 'POSTED' ? 'border-success/40 text-success'
+                      : p.PostStatus === 'CANCELLED' ? 'border-destructive/40 text-destructive'
+                        : 'border-border text-foreground'}`}>
+                    {p.PostStatus === 'POSTED' ? 'مُرحّلة' : p.PostStatus === 'CANCELLED' ? 'ملغاة' : 'مسودة'}
+                  </Badge>
+                </div>
+                <dl className="grid grid-cols-2 gap-x-3 gap-y-2">
+                  <MobileField label="التاريخ">
+                    <bdi className="text-xs text-muted-foreground">{formatDate(p.invDate)}</bdi>
+                  </MobileField>
+                  <MobileField label="الإجمالي">
+                    <bdi className="font-semibold text-warning">{money(p.GrandTotal)}</bdi>
+                  </MobileField>
+                  <MobileField label="ملاحظات" className="col-span-2">
+                    <span className="text-xs text-muted-foreground">{p.Notes ?? '—'}</span>
+                  </MobileField>
+                </dl>
+              </article>
+            ))}
+          </div>
+
+          <div className="hidden md:block">
           <Table>
             <TableHeader>
               <TableRow className="border-border hover:bg-transparent">
@@ -926,7 +1087,7 @@ function PurchasesPanel({
                 <TableRow key={p.invID} className="border-border">
                   <TableCell className="text-sm">#{p.invID}</TableCell>
                   <TableCell className="whitespace-nowrap text-xs text-muted-foreground"><bdi>{formatDate(p.invDate)}</bdi></TableCell>
-                  <TableCell className="text-sm font-semibold text-warning">{money(p.GrandTotal)}</TableCell>
+                  <TableCell className="text-sm font-semibold text-warning"><bdi>{money(p.GrandTotal)}</bdi></TableCell>
                   <TableCell>
                     <Badge variant="outline" className={`text-[10px] ${
                       p.PostStatus === 'POSTED' ? 'border-success/40 text-success'
@@ -940,6 +1101,7 @@ function PurchasesPanel({
               ))}
             </TableBody>
           </Table>
+          </div>
         </div>
       )}
 
@@ -959,7 +1121,7 @@ function PurchasesPanel({
               <Input value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={100}
                 className="bg-muted border-border text-foreground mt-1" placeholder="مثال: توريد شهر نوفمبر" />
             </div>
-            <label className="flex items-center gap-2 text-sm text-foreground cursor-pointer">
+            <label className="flex min-h-11 items-center gap-2 text-sm text-foreground cursor-pointer md:min-h-0">
               <input type="checkbox" className="accent-amber-500 w-4 h-4" checked={post} onChange={(e) => setPost(e.target.checked)} />
               ترحيل فورًا وإضافة الكميات للمخزون
             </label>
@@ -1111,6 +1273,22 @@ function PolicyPanel({ onChanged }: { onChanged: (msg: string) => Promise<void> 
           <div className="px-4 py-2 text-sm font-semibold text-destructive flex items-center gap-2">
             <AlertTriangle className="w-4 h-4" />الأرصدة السالبة ({negatives.length})
           </div>
+          <div className="divide-y divide-border md:hidden">
+            {negatives.map((n) => (
+              <div key={`${n.branchId}-${n.proId}`} className="space-y-2 p-3">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="min-w-0 break-words text-sm text-foreground">{n.productName}</span>
+                  <bdi className="shrink-0 text-sm font-bold text-destructive">{n.qtyOnHand}</bdi>
+                </div>
+                <dl>
+                  <MobileField label="الفرع">
+                    <span className="text-muted-foreground">{n.branchName}</span>
+                  </MobileField>
+                </dl>
+              </div>
+            ))}
+          </div>
+          <div className="hidden md:block">
           <Table>
             <TableHeader>
               <TableRow className="border-border hover:bg-transparent">
@@ -1129,6 +1307,7 @@ function PolicyPanel({ onChanged }: { onChanged: (msg: string) => Promise<void> 
               ))}
             </TableBody>
           </Table>
+          </div>
         </div>
       )}
 
@@ -1147,7 +1326,7 @@ function PolicyRow({
   onToggle: () => void;
 }) {
   return (
-    <label className={`p-4 flex items-start gap-3 ${disabled ? 'opacity-60' : 'cursor-pointer'}`}>
+    <label className={`p-4 flex min-h-11 items-start gap-3 md:min-h-0 ${disabled ? 'opacity-60' : 'cursor-pointer'}`}>
       <input
         type="checkbox"
         className="accent-amber-500 w-4 h-4 mt-1"

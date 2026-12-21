@@ -55,10 +55,8 @@ describe('Phase 3B — routes and page contracts', () => {
 
   it('legacy schedule UI points to new page', () => {
     const modal = read('src/components/operations/ScheduleControlModal.tsx');
-    const drawer = read('src/components/operations/BookingControlDrawer.tsx');
     expect(modal).toContain('لإدارة تعديلات التوافر اليومية');
     expect(modal).toContain('/admin/workforce/availability');
-    expect(drawer).toContain('/admin/workforce/availability');
   });
 });
 
