@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { GET } from './route';
 
 const cx = vi.hoisted(() => ({ role: 'manager', canRead: true, calls: [] as Array<{ text: string; input: Record<string, unknown> }>,
-  open: vi.fn(), methodExists: true }));
+  open: vi.fn(), methodExists: true, shiftExists: true }));
 vi.mock('@/lib/api-auth', () => ({ requirePageAccess: async () => ({ ok: true, roles: [cx.role], isSuperAdmin: false }),
   isAuthResult: (auth: {ok?: boolean}) => Boolean(auth.ok) }));
 vi.mock('@/lib/branch', () => ({ requireActiveBranchContext: async () => ({ branchId: 7, canViewReports: cx.canRead }),
@@ -19,6 +19,7 @@ vi.mock('@/lib/db', () => ({
         input: (name: string, _type: unknown, value: unknown) => { input[name] = value; return req; },
         query: async (text: string) => {
           cx.calls.push({ text, input });
+          if (text.includes('ID = @shiftMoveId AND BranchID')) return { recordset: cx.shiftExists ? [{ ID: 4 }] : [] };
           if (text.includes('PaymentID = @methodId AND TenantId')) return { recordset: cx.methodExists ? [{ PaymentID: 8 }] : [] };
           if (text.includes('AS hasLedger')) return { recordset: [{ hasLedger: 0, hasSettlement: 0 }] };
           return { recordset: [] };
@@ -27,7 +28,7 @@ vi.mock('@/lib/db', () => ({
     } };
   },
 }));
-beforeEach(() => { cx.role = 'manager'; cx.canRead = true; cx.methodExists = true; cx.calls = []; cx.open.mockClear(); });
+beforeEach(() => { cx.role = 'manager'; cx.canRead = true; cx.methodExists = true; cx.shiftExists = true; cx.calls = []; cx.open.mockClear(); });
 const request = (params: string) => new NextRequest('http://localhost/api/treasury/receipt-audit?' + params);
 const valid = 'expectedBranchId=7&dateFrom=2026-12-01&dateTo=2026-12-21';
 
@@ -43,8 +44,9 @@ describe('retrospective receipt audit access and scopes', () => {
     const response = await GET(request('expectedBranchId=7&branchId=99&newDay=2026-12-21&shiftMoveId=4&userId=3&paymentMethodKey=8'));
     expect(response.status).toBe(200);
     expect(response.headers.get('cache-control')).toBe('private, no-store');
-    expect(cx.calls[0].input).toEqual({ tenantId: 'signed-tenant', methodId: 8 });
-    const { text, input } = cx.calls[2];
+    expect(cx.calls[0].input).toEqual({ branchId: 7, shiftMoveId: 4 });
+    expect(cx.calls[1].input).toEqual({ tenantId: 'signed-tenant', methodId: 8 });
+    const { text, input } = cx.calls[3];
     expect(input).toEqual({ branchId: 7, tenantId: 'signed-tenant', newDay: '2026-12-21', shiftMoveId: 4, userId: 3, methodId: 8 });
     expect(text).toContain("cm.inOut = N'in'");
     expect(text).not.toContain('>= @dateFrom');
@@ -52,6 +54,13 @@ describe('retrospective receipt audit access and scopes', () => {
     expect(report).toMatchObject({ branchId: 7, rows: [], totalCents: 0, count: 0,
       scope: { shiftMoveId: 4, cashierFilterApplied: true, method: 8 } });
     expect(report.scope).not.toHaveProperty('userId');
+  });
+  it('does not disclose or process a shift not owned by the active branch', async () => {
+    cx.shiftExists = false;
+    const response = await GET(request(valid + '&shiftMoveId=965'));
+    expect(response.status).toBe(400);
+    expect(cx.calls).toHaveLength(1);
+    expect(await response.json()).not.toHaveProperty('scope');
   });
   it('does not run an audit for a payment method outside the authorized tenant', async () => {
     cx.methodExists = false;

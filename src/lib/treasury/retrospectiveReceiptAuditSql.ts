@@ -13,8 +13,8 @@ export function retrospectiveReceiptAuditSql(scope: string, options: ReceiptAudi
   return `
     SELECT TOP (${RETROSPECTIVE_RECEIPT_LIMIT + 1})
       cm.ID AS id, CONVERT(char(10), cm.invDate, 23) AS receiptDate, CONVERT(char(10), COALESCE(workDay.NewDay, CASE WHEN cm.BusinessDayID IS NULL THEN sm.NewDay END), 23) AS businessDate,
-      cm.ExpINID AS categoryId, CASE WHEN cat.ExpINID IS NULL THEN 0 ELSE 1 END AS scopedCategory,
-      cm.PaymentMethodID AS methodId, cm.GrandTolal AS amount, cm.invType AS recordedInvoiceType,
+      cat.ExpINID AS categoryId, CASE WHEN cat.ExpINID IS NULL THEN 0 ELSE 1 END AS scopedCategory,
+      payment.PaymentID AS methodId, cm.GrandTolal AS amount, cm.invType AS recordedInvoiceType,
       CASE WHEN cat.CatName = N'معادلة' THEN 1 ELSE 0 END AS deductionOffsetCandidate,
       CASE WHEN cm.EmpID > 0 OR cat.CatName IN (N'تبس', N'تمويل من موظف', N'رد سلفة') THEN 1 ELSE 0 END AS employeeReceiptCandidate,
       ISNULL(cm.IsEmployeePayrollIncome, 0) AS legacyPayrollMirror,
@@ -31,6 +31,7 @@ export function retrospectiveReceiptAuditSql(scope: string, options: ReceiptAudi
     LEFT JOIN dbo.TblShiftMove sm ON sm.ID = cm.ShiftMoveID
     LEFT JOIN dbo.TblNewDay workDay ON workDay.ID = cm.BusinessDayID AND workDay.BranchID = @branchId
     LEFT JOIN dbo.TblExpINCat cat ON cat.ExpINID = cm.ExpINID AND cat.TenantId = @tenantId
+    LEFT JOIN dbo.TblPaymentMethods payment ON payment.PaymentID = cm.PaymentMethodID AND payment.TenantId = @tenantId
     OUTER APPLY (
       SELECT TOP (1) mapping.TxnKind
       FROM dbo.TblExpCatEmpMap mapping

@@ -79,7 +79,7 @@ export function buildReceiptAudit(input: ReceiptAuditInput[]) {
     else if (!raw.scopedCategory || amountCents <= 0) { treatment = 'unresolved-review'; status = 'review'; }
     rows.push({ id: cashId, date: raw.receiptDate,
       businessDate: /^\d{4}-\d{2}-\d{2}$/.test(raw.businessDate ?? '') ? raw.businessDate : null,
-      categoryId: id(raw.categoryId), methodId: id(raw.methodId), amountCents,
+      categoryId: raw.scopedCategory ? id(raw.categoryId) : null, methodId: id(raw.methodId), amountCents,
       recordedCode, recordedBucket, treatment, status, evidence });
   }
   if (totalCents !== expected) return null;

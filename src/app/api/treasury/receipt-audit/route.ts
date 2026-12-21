@@ -44,6 +44,11 @@ export async function GET(request: NextRequest) {
 
     const pool = await getPool();
     const tenantId = await tenantIdForBranchContext(branch, pool);
+    if (shiftMoveId !== null) {
+      const scopedShift = await pool.request().input('branchId', sql.Int, branch.branchId).input('shiftMoveId', sql.Int, shiftMoveId)
+        .query('SELECT TOP (1) ID FROM dbo.TblShiftMove WHERE ID = @shiftMoveId AND BranchID = @branchId;');
+      if (!scopedShift.recordset.length) return json({ error: 'الوردية غير متاحة في الفرع الحالي.' }, 400);
+    }
     if (typeof method === 'number') {
       const scoped = await pool.request().input('tenantId', sql.UniqueIdentifier, tenantId).input('methodId', sql.Int, method)
         .query('SELECT TOP (1) PaymentID FROM dbo.TblPaymentMethods WHERE PaymentID = @methodId AND TenantId = @tenantId;');

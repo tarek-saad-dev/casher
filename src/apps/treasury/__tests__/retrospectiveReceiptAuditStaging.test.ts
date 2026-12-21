@@ -17,7 +17,7 @@ describe.runIf(process.env.RETROSPECTIVE_RECEIPT_AUDIT_STAGING === '1')('receipt
       const commandSql = retrospectiveReceiptAuditSql(
         'cm.BranchID = @branchId AND cm.invDate >= @dateFrom AND cm.invDate <= @dateTo AND (sm.ID IS NULL OR sm.BranchID = @branchId) AND cm.IsReversed = 0',
         { hasLedger: true, hasSettlement: false },
-      ).replace(/dbo\.(TreasuryMovementRegistry|TblCashMove|TblShiftMove|TblNewDay|TblExpINCat|TblExpCatEmpMap|TblEmpLedgerEntry|TblEmp|TblSettingValues|Location)\b/g, 'Fixture$1');
+      ).replace(/dbo\.(TreasuryMovementRegistry|TblCashMove|TblShiftMove|TblNewDay|TblPaymentMethods|TblExpINCat|TblExpCatEmpMap|TblEmpLedgerEntry|TblEmp|TblSettingValues|Location)\b/g, 'Fixture$1');
       // Query-scoped CTEs only; the production expression and joins are unchanged apart from substituting table names.
       const tx = new sql.Transaction(pool);
       await tx.begin();
@@ -39,7 +39,8 @@ describe.runIf(process.env.RETROSPECTIVE_RECEIPT_AUDIT_STAGING === '1')('receipt
                 (5,1,5,1,N'ايرادات',N'in',NULL,0,25),
                 (6,2,3,1,N'ايرادات',N'in',NULL,0,300),
                 (7,1,4,1,N'ايرادات',N'in',1,0,40),
-                (8,1,3,1,N'ايرادات',N'in',NULL,1,60)
+                (8,1,3,1,N'ايرادات',N'in',NULL,1,60),
+                (9,1,99,99,N'ايرادات',N'in',NULL,0,5)
               ) items(ID,BranchID,ExpINID,PaymentMethodID,invType,inOut,EmpID,IsReversed,amount)
             ), FixtureTblShiftMove AS (
               SELECT 1 AS ID, 1 AS BranchID, CONVERT(date,'20261221',112) AS NewDay
@@ -51,6 +52,10 @@ describe.runIf(process.env.RETROSPECTIVE_RECEIPT_AUDIT_STAGING === '1')('receipt
               SELECT ExpINID, CatName, ExpINType, @tenantId AS TenantId
               FROM (VALUES (1,N'تحويل بين طرق الدفع',N'مصروفات'),(2,N'تحويل بين طرق الدفع',N'ايرادات'),
                 (3,N'إيراد آخر للمحل',N'ايرادات'),(4,N'تبس',N'ايرادات'),(5,N'معادلة',N'ايرادات')) v(ExpINID,CatName,ExpINType)
+            ), FixtureTblPaymentMethods AS (
+              SELECT PaymentID, CASE WHEN PaymentID = 99 THEN CONVERT(uniqueidentifier,'00000000-0000-0000-0000-000000000099')
+                ELSE @tenantId END AS TenantId
+              FROM (VALUES (1),(2),(99)) v(PaymentID)
             ), FixtureTblEmp AS (
               SELECT 1 AS EmpID, @tenantId AS TenantId
             ), FixtureTblExpCatEmpMap AS (
@@ -70,9 +75,10 @@ describe.runIf(process.env.RETROSPECTIVE_RECEIPT_AUDIT_STAGING === '1')('receipt
             ${commandSql}
           `);
         const audited = buildReceiptAudit(result.recordset)!;
-        expect(audited.totalCents).toBe(20000);
+        expect(audited.totalCents).toBe(20500);
+        expect(audited.rows[0]).toMatchObject({ id: 9, categoryId: null, methodId: null, amountCents: 500 });
         expect(audited.rows.map(r => [r.id, r.treatment, r.evidence?.id ?? null])).toEqual([
-          [7,'employee-mirror-review',null], [5,'deduction-offset-review',null], [4,'employee-tips',10],
+          [9,'unresolved-review',null], [7,'employee-mirror-review',null], [5,'deduction-offset-review',null], [4,'employee-tips',10],
           [3,'other-business-income',null], [2,'internal-payment-transfer',1],
         ]);
         expect(Object.keys(result.recordset[0]).some(key => /note|name/i.test(key))).toBe(false);
