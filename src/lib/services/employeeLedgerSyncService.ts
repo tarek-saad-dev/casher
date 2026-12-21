@@ -1,3 +1,4 @@
+import { assertDeductionOffsetLegCanChange } from '@/apps/treasury/internal/assertSingleMovementCanChange';
 import 'server-only';
 import { liveCashMovePredicate } from '@/lib/treasury/liveCashMoveSql';
 
@@ -225,6 +226,7 @@ export async function runEmployeeLedgerHistoricalSync(params: {
             reason: 'missing_active_entry',
           });
           if (!dryRun) {
+            await assertDeductionOffsetLegCanChange(transaction, row.cashMoveId);
             await insertAdvanceDebit(reqBase(), row, payrollMonth, params.createdByUserId ?? null);
           }
           continue;
@@ -255,7 +257,8 @@ export async function runEmployeeLedgerHistoricalSync(params: {
           reason: 'value_diff',
         });
         if (!dryRun) {
-          await updateAdvanceDebit(reqBase(), row, payrollMonth, params.createdByUserId ?? null);
+          await assertDeductionOffsetLegCanChange(transaction, row.cashMoveId);
+            await updateAdvanceDebit(reqBase(), row, payrollMonth, params.createdByUserId ?? null);
         }
       }
     }

@@ -77,3 +77,7 @@ and record an immutable replacement rather than modify this link.
 Known guard gap: the historical best-effort edit/delete matcher can identify a linked *second* movement even if the requested expense itself is unlinked. Protect the chosen candidate before any updates or deletes; do not enable capture while either path can mutate it.
 
 The link now pins the exact active advance ledger row ID with an immutable unique FK; deletion is restricted and the classified reader rechecks that exact debit, amount, date, tenant and branch. Still block capture and classification until other ledger-update/void paths are guarded: currently a direct void can invalidate reporting proof even where the ledger FK exists.
+
+### Additional mutation coverage
+
+The legacy secondary cash edit and low-level hard-delete/ledger cleanup now hold the forward leg lock before changing a linked target. Admin advance void and historical advance sync also check the leg in their write transactions. **Still not rollout-ready:** these app hooks do not certify every direct SQL/maintenance path. Do not add enabled hot-table triggers without checking action-specific `OUTPUT` compatibility in disposable SQL Server. Capture and profit classification stay off until the remaining inventory and isolation tests pass.

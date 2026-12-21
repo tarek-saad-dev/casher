@@ -43,3 +43,19 @@ export async function assertSingleMovementCanChange(
   }
   if (found.recordset[0]?.LinkedTransfer === 1) throw new LinkedPaymentTransferChangeError();
 }
+
+/** Protect the actual secondary cash target or employee proof, not just the primary command ID. */
+export class LinkedDeductionOffsetChangeError extends Error {
+  readonly statusCode = 409;
+  constructor() { super('لا يمكن تعديل حركة أو قيد مرتبط بتسوية خصم.'); }
+}
+export async function assertDeductionOffsetLegCanChange(tx: Transaction, cashMoveId: number): Promise<void> {
+  const found = await new sql.Request(tx).input('cashMoveId',sql.Int,cashMoveId).query<{ LinkedDeduction: number }>(`
+    IF OBJECT_ID(N'dbo.TreasuryDeductionOffsetLeg',N'U') IS NOT NULL
+      EXEC sys.sp_executesql N'SELECT TOP(1) 1 AS LinkedDeduction FROM dbo.TreasuryDeductionOffsetLeg
+        WITH(UPDLOCK,HOLDLOCK) WHERE CashMoveId=@id', N'@id int', @id=@cashMoveId;
+  `);
+  if (found.recordset?.[0]?.LinkedDeduction === 1) {
+    throw new LinkedDeductionOffsetChangeError();
+  }
+}

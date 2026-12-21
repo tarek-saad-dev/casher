@@ -54,6 +54,7 @@ vi.mock('@/lib/db', () => ({
         return res;
       }
     },
+    ISOLATION_LEVEL: { SERIALIZABLE: 4 },
     Transaction: class FakeTx {
       async begin() {}
       async commit() {
@@ -139,7 +140,7 @@ describe('voidReconciliationLedgerEntry', () => {
   });
 
   it('sets IsVoided instead of deleting', async () => {
-    poolQueryResults = [
+    txQueryResults = [
       {
         recordset: [{
           ID: 23,
@@ -162,7 +163,7 @@ describe('voidReconciliationLedgerEntry', () => {
   });
 
   it('rejects non-advance entries', async () => {
-    poolQueryResults = [
+    txQueryResults = [
       {
         recordset: [{
           ID: 23,
@@ -182,7 +183,7 @@ describe('voidReconciliationLedgerEntry', () => {
   });
 
   it('rejects already voided entries', async () => {
-    poolQueryResults = [
+    txQueryResults = [
       {
         recordset: [{
           ID: 23,
@@ -202,7 +203,7 @@ describe('voidReconciliationLedgerEntry', () => {
   });
 
   it('rejects entries without CashMoveID', async () => {
-    poolQueryResults = [
+    txQueryResults = [
       {
         recordset: [{
           ID: 23,
@@ -273,4 +274,14 @@ describe('reconciliation excludes voided orphan entries', () => {
     );
     expect(withOrphan.advanceDiagnosticRows).toHaveLength(1);
   });
+});
+
+it('blocks void and rolls back when the debit supports a protected deduction link', async () => {
+  resetMocks();
+  txQueryResults = [{recordset:[{ ID:23, EntryReason:'advance', RefType:'TblCashMove', CashMoveID:91, IsVoided:false }]},
+    {recordset:[{LinkedDeduction:1}]}];
+  const {voidReconciliationLedgerEntry} = await import('@/lib/services/employeeLedgerReconciliationCleanupService');
+  await expect(voidReconciliationLedgerEntry(23,'fixture',TENANT_ID)).rejects.toMatchObject({statusCode:409});
+  expect(executedSql.some(statement=>statement.includes('SET IsVoided = 1'))).toBe(false);
+  expect(fakeRollback).toHaveBeenCalled();
 });

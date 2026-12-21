@@ -9,6 +9,7 @@
  * ledger rows where CashMoveID equals the selected cash move.
  */
 
+import { assertDeductionOffsetLegCanChange } from '@/apps/treasury/internal/assertSingleMovementCanChange';
 import 'server-only';
 
 import { sql } from '@/lib/db';
@@ -68,6 +69,7 @@ export async function deleteLedgerEntriesLinkedToCashMove(
   tx: sql.Transaction,
   cashMoveId: number,
 ): Promise<number> {
+  await assertDeductionOffsetLegCanChange(tx, cashMoveId);
   try {
     const result = await new sql.Request(tx)
       .input('cashMoveId', sql.Int, cashMoveId)
@@ -91,6 +93,7 @@ export async function deleteCashMoveHard(
   tx: sql.Transaction,
   cashMoveId: number,
 ): Promise<void> {
+  await assertDeductionOffsetLegCanChange(tx, cashMoveId);
   try {
     const result = await new sql.Request(tx)
       .input('cashMoveId', sql.Int, cashMoveId)

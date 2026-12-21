@@ -1,3 +1,4 @@
+import { LinkedDeductionOffsetChangeError } from '@/apps/treasury/internal/assertSingleMovementCanChange';
 import { NextRequest, NextResponse } from 'next/server';
 import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
 import { EmployeeLedgerDualWriteError } from '@/lib/services/employeeLedgerDualWrite';
@@ -38,6 +39,7 @@ export async function POST(request: NextRequest) {
     });
     return NextResponse.json(result);
   } catch (error) {
+    if (error instanceof LinkedDeductionOffsetChangeError) return NextResponse.json({ error:error.message }, { status:409 });
     if (error instanceof EmployeeLedgerDualWriteError) {
       return NextResponse.json({ error: error.message }, { status: 503 });
     }
