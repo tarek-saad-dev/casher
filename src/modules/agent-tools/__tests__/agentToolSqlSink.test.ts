@@ -219,7 +219,9 @@ describe('sql escalation sink', () => {
 });
 
 describe('sink selection', () => {
-  const on = { AGENT_TOOLS_P1: 'true' } as NodeJS.ProcessEnv;
+  const on: NodeJS.ProcessEnv = { AGENT_TOOLS_P1: 'true' };
+  const auditSqlOnly: NodeJS.ProcessEnv = { [AGENT_TOOL_AUDIT_SINK_ENV]: 'sql' };
+  const escalationSqlOnly: NodeJS.ProcessEnv = { [AGENT_TOOL_ESCALATION_SINK_ENV]: 'sql' };
 
   it('treats anything but sql as the log sink', () => {
     expect(agentToolSinkKind(undefined)).toBe('log');
@@ -229,11 +231,8 @@ describe('sink selection', () => {
   });
 
   it('keeps the log sink when the flag is off, whatever the sink variable says', () => {
-    const env = { [AGENT_TOOL_AUDIT_SINK_ENV]: 'sql' } as NodeJS.ProcessEnv;
-    expect(selectAgentToolAuditSink(env)).toBe(logAgentToolAudit);
-    expect(selectAgentToolEscalationSink({ [AGENT_TOOL_ESCALATION_SINK_ENV]: 'sql' } as NodeJS.ProcessEnv)).toBe(
-      logAgentEscalation,
-    );
+    expect(selectAgentToolAuditSink(auditSqlOnly)).toBe(logAgentToolAudit);
+    expect(selectAgentToolEscalationSink(escalationSqlOnly)).toBe(logAgentEscalation);
   });
 
   it('selects the SQL sink only with the flag on and the variable set to sql', () => {
@@ -270,7 +269,10 @@ describe('audit failure policy', () => {
     throw new Error('sink down');
   };
 
-  function finalizeInput(risk: 'read' | 'write', audit: () => Promise<void>) {
+  function finalizeInput(
+    risk: 'read' | 'write',
+    audit: (entry: AgentToolAuditEntry) => Promise<void>,
+  ) {
     return {
       tool: 'admin_branches_list',
       caller: { userId: 12, userName: 'manager', tenantId: TENANT, branchId: 3 },
@@ -312,9 +314,11 @@ describe('audit failure policy', () => {
 
   it('returns the result untouched when the audit write succeeds', async () => {
     const written: AgentToolAuditEntry[] = [];
-    const result = await finalizeAgentToolCall(finalizeInput('read', async (entry) => {
-      written.push(entry as unknown as AgentToolAuditEntry);
-    }));
+    const result = await finalizeAgentToolCall(
+      finalizeInput('read', async (entry) => {
+        written.push(entry);
+      }),
+    );
 
     expect(result.ok).toBe(true);
     expect(written).toHaveLength(1);
