@@ -1,4 +1,5 @@
 import 'server-only';
+import { companyInvoicePredicate } from '@/lib/reports/companyInvoiceScope';
 
 import { getPool, sql } from '@/lib/db';
 import { roundMoney } from '@/lib/reportMonthUtils';
@@ -128,6 +129,7 @@ export async function getFullDayReport(
           FROM dbo.TblinvServHead h
           WHERE CAST(h.invDate AS DATE) = @d
             AND h.invType = N'مبيعات'
+            AND ${companyInvoicePredicate()}
             AND ISNULL(h.isActive, N'no') = N'no'
             AND h.BranchID = @branchId
         `),
@@ -575,6 +577,7 @@ export async function getFullDayReport(
             FROM dbo.TblinvServHead h
             WHERE CAST(h.invDate AS DATE) = @d
               AND h.invType = N'مبيعات'
+            AND ${companyInvoicePredicate()}
               AND ISNULL(h.isActive, N'no') = N'no'
               AND h.BranchID = @branchId
           ),
@@ -747,6 +750,7 @@ export async function getFullDayReport(
        FROM dbo.TblinvServHead h
        WHERE CAST(h.invDate AS DATE) BETWEEN @from AND @to
          AND h.invType = N'مبيعات'
+            AND ${companyInvoicePredicate()}
          AND ISNULL(h.isActive, N'no') = N'no'
          AND h.BranchID = @branchId`,
     ),

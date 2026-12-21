@@ -1,3 +1,4 @@
+import { productOnlyInvoiceSql } from '@/lib/reports/companyInvoiceScope';
 import { NextRequest, NextResponse } from 'next/server';
 import { getPool, sql } from '@/lib/db';
 import { isActiveBranchContext, requireActiveBranchContext } from '@/lib/branch';
@@ -55,6 +56,7 @@ const LIST_SELECT = `
   SELECT
     h.invID AS InvID,
     h.invID AS InvNo,
+    CASE WHEN ${productOnlyInvoiceSql()} THEN N'products' ELSE N'services' END AS InvoiceKind,
     h.invDate AS InvDate,
     h.invTime AS InvTime,
     ISNULL(h.GrandTotal, 0) AS TotalPrice,

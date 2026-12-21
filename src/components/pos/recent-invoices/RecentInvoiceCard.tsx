@@ -99,6 +99,7 @@ export default function RecentInvoiceCard({
                 {sale.RemainingAmount > 0 ? 'غير مكتملة' : 'مكتملة'}
               </Badge>
             </div>
+            {sale.InvoiceKind && <div className={`mb-1 text-xs ${titleClass}`}>{sale.InvoiceKind === 'products' ? 'فاتورة منتجات' : 'فاتورة خدمات'}</div>}
             <div className={`flex items-center gap-1 text-xs ${subTextClass}`}>
               <Calendar className="h-3 w-3" />
               {formatInvoiceDateTimeAr(sale.InvDate, sale.InvTime)}

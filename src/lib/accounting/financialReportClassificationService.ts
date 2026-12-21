@@ -1,4 +1,5 @@
 import 'server-only';
+import { companyCashMovePredicate } from '@/lib/reports/companyInvoiceScope';
 
 import { getPool, sql } from '@/lib/db';
 import { getMonthDateRange, roundMoney } from '@/lib/reportMonthUtils';
@@ -19,6 +20,7 @@ import type {
 export interface DateRangeClassificationParams {
   startDate: string;
   endDate: string;
+  companyReport?: boolean;
   /** Invoice-based sales revenue override for profit semantics */
   salesRevenueOverride?: number | null;
   invTypeFilter?: 'all' | 'income' | 'expense';
@@ -28,6 +30,7 @@ export interface DateRangeClassificationParams {
 export interface MonthClassificationParams {
   year: number;
   month: number;
+  companyReport?: boolean;
   salesRevenueOverride?: number | null;
   invTypeFilter?: 'all' | 'income' | 'expense';
   branchId?: number | null;
@@ -98,6 +101,7 @@ export async function fetchCashMovesForClassification(
   startDate: string,
   endDate: string,
   branchId?: number | null,
+  companyReport = false,
 ): Promise<CashMoveForReportInput[]> {
   const db = await getPool();
   const request = db
@@ -112,6 +116,7 @@ export async function fetchCashMovesForClassification(
   const result = await request.query(`
 ${CASH_MOVE_CLASSIFICATION_QUERY}
 ${branchClause}
+${companyReport ? 'AND ' + companyCashMovePredicate() : ''}
 `);
 
   return result.recordset.map((row: DbCashMoveRow) => mapDbRow(row));
@@ -128,6 +133,7 @@ export async function buildClassifiedReportForDateRange(
     params.startDate,
     params.endDate,
     params.branchId,
+    params.companyReport,
   );
   const filteredRows = filterRowsByInvType(allRows, params.invTypeFilter ?? 'all');
   const { classifiedTotals, classificationBreakdown } = aggregateClassifiedCashMoves(filteredRows);
@@ -170,6 +176,7 @@ export async function buildClassifiedReportForMonth(
   return buildClassifiedReportForDateRange({
     startDate,
     endDate,
+    companyReport: params.companyReport,
     salesRevenueOverride: params.salesRevenueOverride,
     invTypeFilter: params.invTypeFilter,
     branchId: params.branchId,

@@ -1,6 +1,7 @@
 export interface RecentInvoiceItem {
   InvID: number;
   InvNo: number;
+  InvoiceKind?: 'products' | 'services';
   InvDate: string;
   InvTime?: string | null;
   TotalPrice: number;
