@@ -7,7 +7,7 @@ const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as {
   };
 };
 import { describe, expect, it } from 'vitest';
-import { companyCashMovePredicate, companyInvoicePredicate, productOnlyInvoiceSql } from '../companyInvoiceScope';
+import { companyCashMovePredicate, companyInvoicePredicate, productOnlyInvoiceSql, separatedProductInvoiceSql } from '../companyInvoiceScope';
 
 // Execute the actual predicate with the minimal SQL Server -> SQLite syntax substitutions.
 // Live SQL Server syntax/real schema are separately verified by staging.
@@ -63,6 +63,12 @@ describe('company-only invoice partition', () => {
       )).all().map(r => r.invID);
       expect(ids(productOnlyInvoiceSql())).toEqual([2,4,8,10]);
       expect(ids(companyInvoicePredicate())).toEqual([1,3,4,5,6,7,9]);
+      const branchProductTotals = db.prepare(sqlite(`
+        SELECT COUNT(*) AS invoiceCount, SUM(h.GrandTotal) AS total
+        FROM TblinvServHead h WHERE h.BranchID = 1 AND ${separatedProductInvoiceSql()}
+      `)).get();
+      expect(branchProductTotals).toEqual({ invoiceCount: 2, total: 1000 });
+      expect(ids(separatedProductInvoiceSql())).toEqual([2,8,10]);
       expect(db.prepare(sqlite(`SELECT SUM(amount) total FROM TblCashMove cm WHERE ${companyCashMovePredicate()}`)).get()?.total).toBe(746);
       expect(db.prepare(sqlite(`SELECT invID FROM TblCashMove cm WHERE ${companyCashMovePredicate()} AND invID >= 21 ORDER BY invID`)).all().map(r => r.invID)).toEqual([23,24]);
       expect(db.prepare('SELECT SUM(amount) total FROM TblCashMove').get()?.total).toBe(946);
