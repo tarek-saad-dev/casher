@@ -3,9 +3,10 @@ import type { Transaction } from 'mssql';
 import { sql } from '@/lib/db';
 import { ReferralCheckoutError } from './referralCheckoutPolicy';
 import {creditRefundSchemaPresent,readCreditInvoiceEvidence,type CreditInvoiceEvidence} from './programCreditInvoiceEvidence';
-import {stagingCreditSpendPilotEnabled} from './programStagingVoucherPilotPolicy';
-import {assertRollbackReferralWriterTransaction,disposableDynamicCreditEnabled,enrollDisposableDynamicCreditTransaction,enrollStagingVoucherPilotTransaction} from './programWriterRollbackGuard';
+import {stagingCreditSpendPilotEnabled,stagingVoucherPilotScopeEnabled,stagingAwardUnitAllowed} from './programStagingVoucherPilotPolicy';
+import {assertRollbackReferralWriterTransaction,disposableDynamicCreditEnabled,disposableDynamicCoinsEnabled,enrollDisposableDynamicCreditTransaction,enrollDisposableDynamicAwardTransaction,enrollStagingVoucherPilotTransaction} from './programWriterRollbackGuard';
 import {restoreRollbackReferralCredit} from './programCreditFixtureLedger';
+import {reverseReferralCoinsOnSourceRefund} from './programCoinFixtureLedger';
 
 /**
  * Approved commercial policy (issue #235):
@@ -27,6 +28,8 @@ export type ReferralInvoiceRefundRecord = {
   /** The refunded purchase restores its used voucher, never duplicates it. */
   voucherRestored: boolean;
   creditRestoredMinor?:number;
+  /** Unspent referral coins taken back from the referrer on a source refund. */
+  coinsTakenBackMinor?:number;
 };
 
 export type ReferralRefundLedgerSnapshot = {
@@ -244,12 +247,21 @@ export async function reverseReferralInvoiceOnFullRefund(
 
   if (claim) {
     const allocation=schema.allocationsReady?await readAllocation(transaction,input.tenantId,claim.ClaimID,input.invoiceId):null;
+    const live=stagingVoucherPilotScopeEnabled(input);
     if(allocation&&allocation.unit!=='VOUCHER_BPS'){
-      // Gross credit preservation is provisional; do not silently apply it
-      // to real customers. Coin source reversals are not yet supported here.
-      if(allocation.unit!=='CREDIT_MINOR')throw new ReferralCheckoutError('REFERRAL_NOT_ELIGIBLE','استرجاع مكافأة النقاط يحتاج مراجعة',409);
-      if(disposableDynamicCreditEnabled())await enrollDisposableDynamicCreditTransaction(transaction);
-    await assertRollbackReferralWriterTransaction(transaction,false,false,true);
+      if(live){
+        // Live scope (staging pilot or production): the reward unit must still be admitted.
+        if(!stagingAwardUnitAllowed(allocation.unit,input))
+          throw new ReferralCheckoutError('REFERRAL_NOT_ELIGIBLE','استرجاع مكافأة الإحالة غير مفعّل لهذا الفرع',409);
+        await enrollStagingVoucherPilotTransaction(transaction,input,'award');
+        await assertRollbackReferralWriterTransaction(transaction,true,false,false,input);
+      }else if(allocation.unit==='CREDIT_MINOR'){
+        if(disposableDynamicCreditEnabled())await enrollDisposableDynamicCreditTransaction(transaction);
+        await assertRollbackReferralWriterTransaction(transaction,false,false,true);
+      }else{
+        if(!disposableDynamicCoinsEnabled())throw new ReferralCheckoutError('REFERRAL_NOT_ELIGIBLE','استرجاع مكافأة النقاط يحتاج مراجعة',409);
+        await enrollDisposableDynamicAwardTransaction(transaction);
+      }
     }
     if (claim.Status !== 'APPLIED') {
       throw new ReferralCheckoutError('REFERRAL_NOT_ELIGIBLE',
@@ -270,6 +282,11 @@ export async function reverseReferralInvoiceOnFullRefund(
     if (reversed.rowsAffected?.[0] !== 1) {
       throw new ReferralCheckoutError('REFERRAL_NOT_ELIGIBLE',
         'الاسترجاع اتنفذ قبل كده أو حالة الإحالة تغيرت', 409);
+    }
+    if(allocation?.unit==='COINS'){
+      // Approved policy: unspent referral coins are taken back, never below zero.
+      const coins=await reverseReferralCoinsOnSourceRefund(transaction,{tenantId:input.tenantId,claimId:Number(claim.ClaimID),invoiceId:input.invoiceId,...(live?{branchId:input.branchId}:{})});
+      return {claimId:Number(claim.ClaimID),voucherId:null,rewardPreserved:false,voucherRestored:false,coinsTakenBackMinor:coins.takenMinor};
     }
     return {
       claimId: Number(claim.ClaimID), voucherId: null,

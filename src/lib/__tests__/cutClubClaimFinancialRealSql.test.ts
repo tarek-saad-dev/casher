@@ -566,9 +566,6 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
         FROM dbo.TblLoyaltyPointLedger WHERE SourceInvID=@invoice AND MovementType=N'REFERRAL_BONUS'
       `)).recordset;
       expect(ledger).toEqual([{ClientID:7,PointsDelta:250,PointsBefore:500,PointsAfter:750,SourceInvType:'مبيعات'}]);
-      // Source refund stays fail-closed; no unapproved coin clawback policy.
-      expect((await refundCredit(coinInvoice)).status).toBe(409);
-      expect(await coinState()).toEqual(awarded);
       const memberRequest=(path:string,body:unknown)=>new NextRequest(
         'http://localhost/api/public/cut-club/rewards'+path,{
           method:'POST',headers:{authorization:'Bearer '+process.env.CUT_CLUB_BFF_SHARED_KEY,
@@ -581,8 +578,6 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
       expect(await bought.json()).toMatchObject({ok:true,replayed:false,receipt:{coinsCharged:200,balanceAfter:550}});
       const again=await rewardPurchasePost(memberRequest('/purchase',purchase));expect(again.status).toBe(200);
       expect(await again.json()).toMatchObject({ok:true,replayed:true,receipt:{balanceAfter:550}});
-      expect(await coinState()).toEqual({...awarded,Balance:550});
-      expect((await refundCredit(coinInvoice)).status).toBe(409);
       expect(await coinState()).toEqual({...awarded,Balance:550});
       const {auditDynamicReferralLedger}=await import('../../../scripts/drvo/referral-dynamic-audit');
       const cleanAudit={InvalidDynamicSource:0,InvalidDynamicVoucher:0,InvalidCoinEvidence:0,InvalidCreditSpend:0,UnexpectedCoinPosting:0,OverdrawnCreditOwners:0};
@@ -600,6 +595,20 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
       }finally{await auditTx.rollback();}
       expect(await auditDynamicReferralLedger(pool)).toEqual(cleanAudit);
       expect(await coinState()).toEqual({...awarded,Balance:550});
+      // Approved policy: a full source refund takes back the referrer's unspent
+      // referral coins (250 of the 550 left), never below zero, exactly once.
+      expect((await refundCredit(coinInvoice)).status).toBe(200);
+      expect(await coinState()).toEqual({Balance:300,Lifetime:500,Awards:1,Allocations:1,Invoices:0});
+      const reversal=(await pool.request().input('invoice',sql.Int,coinInvoice).query(`
+        SELECT ClientID,PointsDelta,PointsBefore,PointsAfter,SourceInvID FROM dbo.TblLoyaltyPointLedger
+        WHERE MovementType=N'REFERRAL_BONUS_REVERSAL' AND Notes=CONCAT(N'Referral reward taken back, invoice ',@invoice)`)).recordset;
+      expect(reversal).toEqual([{ClientID:7,PointsDelta:-250,PointsBefore:550,PointsAfter:300,SourceInvID:null}]);
+      // The award stays as history, detached from the deleted invoice.
+      expect((await pool.request().query(`SELECT SourceInvID,PointsDelta FROM dbo.TblLoyaltyPointLedger WHERE MovementType=N'REFERRAL_BONUS'`)).recordset)
+        .toEqual([{SourceInvID:null,PointsDelta:250}]);
+      expect((await refundCredit(coinInvoice)).status).toBe(404);
+      expect(await coinState()).toEqual({Balance:300,Lifetime:500,Awards:1,Allocations:1,Invoices:0});
+      expect(await auditDynamicReferralLedger(pool)).toEqual(cleanAudit);
 
 
 

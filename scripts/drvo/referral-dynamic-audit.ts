@@ -50,7 +50,9 @@ export async function auditDynamicReferralLedger(executor:ConnectionPool|Transac
  JOIN dbo.TblClientLoyalty w ON w.ClientLoyaltyID=p.ClientLoyaltyID AND w.ClientID=p.ClientID
  JOIN dbo.TblClient c ON c.ClientID=w.ClientID AND c.TenantId=a.TenantId
  WHERE p.IdempotencyKey=N'REFERRAL-ALLOC-'+LOWER(CONVERT(NVARCHAR(36),a.TenantId))+N'-'+CONVERT(NVARCHAR(20),a.ClaimID)
- AND p.ClientID=a.ReferrerClientID AND p.MovementType=N'REFERRAL_BONUS' AND p.SourceInvID=a.InvoiceID AND p.SourceInvType=N'مبيعات'
+ AND p.ClientID=a.ReferrerClientID AND p.MovementType=N'REFERRAL_BONUS' AND ((p.SourceInvID=a.InvoiceID AND p.SourceInvType=N'مبيعات')
+ OR (p.SourceInvID IS NULL AND p.SourceInvType IS NULL AND EXISTS(SELECT 1 FROM dbo.TblReferralVisitClaim rc
+  WHERE rc.TenantId=a.TenantId AND rc.ClaimID=a.ClaimID AND rc.Status=N'REVERSED')))
  AND p.PointsDelta=a.AwardUnits AND p.PointsAfter-p.PointsBefore=p.PointsDelta)<>CASE WHEN a.AwardUnits=0 THEN 0 ELSE 1 END) InvalidCoinEvidence,
  (SELECT COUNT_BIG(*) FROM dbo.ReferralProgramCreditSpend s WHERE NOT EXISTS(SELECT 1 FROM dbo.ReferralProgramCreditRestoration r WHERE r.TenantId=s.TenantId AND r.InvoiceID=s.InvoiceID)
  AND NOT EXISTS(SELECT 1 FROM dbo.TblinvServHead h JOIN dbo.Location l ON l.LegacyBranchId=h.BranchID AND l.TenantId=s.TenantId

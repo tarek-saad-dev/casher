@@ -879,6 +879,26 @@ async function main(): Promise<void> {
             current.promoCreditMinor===baseline.promoCreditMinor&&current.vouchers.length===baseline.vouchers.length,
             'coin award only affects existing coin balance, never credit or voucher');
           console.log('CUT248_DYNAMIC_COIN_AWARD_HTTP_STAGING_PASS');
+          // Approved source-refund policy: unspent referral coins are taken back
+          // through the audited refund route, once, never below zero.
+          await refund(coinInvoice,'dynamic coin award source');
+          const taken=await pool.request().input('tenant',mssql.UniqueIdentifier,testTenantId)
+            .input('invoice',mssql.Int,coinInvoice).input('owner',mssql.Int,referrer).query(`
+            SELECT l.PointsDelta,l.PointsBefore,l.PointsAfter,c.Status
+            FROM dbo.ReferralProgramAllocation a
+            JOIN dbo.TblReferralVisitClaim c ON c.TenantId=a.TenantId AND c.ClaimID=a.ClaimID
+            JOIN dbo.TblLoyaltyPointLedger l
+              ON l.IdempotencyKey=CONCAT(N'REFERRAL-REV-ALLOC-',LOWER(CONVERT(nvarchar(36),a.TenantId)),N'-',a.ClaimID)
+            WHERE a.TenantId=@tenant AND a.InvoiceID=@invoice AND a.ReferrerClientID=@owner AND l.ClientID=@owner
+              AND l.MovementType=N'REFERRAL_BONUS_REVERSAL';`);
+          const back=taken.recordset[0];
+          check(taken.recordset.length===1&&Number(back.PointsDelta)===-20&&back.Status==='REVERSED'&&
+            Math.round(Number(back.PointsAfter)*100)===Math.round(baseline.coins*100),
+            'source refund takes back the exact unspent referral coins once');
+          const afterRefund=parseUnifiedPosWallet(await requireStatus(await http(walletUrl,{headers:{cookie}}),200,'wallet after coin source refund'),referrer,false,true);
+          check(afterRefund&&afterRefund.coins!==null&&Math.round(afterRefund.coins*100)===Math.round(baseline.coins*100),
+            'coin balance back to its value before the award');
+          console.log('CUT248_DYNAMIC_COIN_SOURCE_REFUND_HTTP_STAGING_PASS');
         }
       }
       await refund(ownerInvoice,'dynamic referrer baseline');

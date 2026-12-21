@@ -100,3 +100,59 @@ describe('scoped staging voucher pilot',()=>{
   }finally{vi.unstubAllEnvs();}
  });
 });
+
+describe('production dynamic referral scope',()=>{
+ const prod=()=>({REFERRAL_DYNAMIC_PRODUCTION:'1',REFERRAL_DYNAMIC_PRODUCTION_DB:'last132',
+  REFERRAL_DYNAMIC_PRODUCTION_SCOPES:'99999999-9999-4999-8999-999999999999:3, '+scope.tenantId.toUpperCase()+':7',
+  DB_DATABASE:'last132',
+  REFERRAL_PROGRAM_DRAFTS_ENABLED:'true',REFERRAL_PROGRAM_LIFECYCLE_ENABLED:'true',REFERRAL_DYNAMIC_POS_PREVIEW_ENABLED:'true',
+  POS_REFERRAL_CHECKOUT_ENABLED:'true',POS_REFERRAL_REDEEM_ENABLED:'true',POS_REFERRAL_REVERSAL_ENABLED:'true',POS_SALE_IDEMPOTENCY_ENABLED:'true'});
+ const prodIdentity={recordset:[{db:'last132',login:'casher_app',xs:1,tc:1}]};
+ const realTenant={recordset:[{Code:'CUT',Name:'CUT Salon'}]};
+ beforeEach(()=>m.query.mockReset());
+ it('defaults closed and needs the switch, database name, exact allow-listed scope and every writer flag',async()=>{
+  const {productionDynamicScopeEnabled,dynamicLiveMode}=await import('./programStagingVoucherPilotPolicy');
+  const e=prod();
+  expect(productionDynamicScopeEnabled(scope,{})).toBe(false);
+  expect(productionDynamicScopeEnabled(scope,e)).toBe(true);
+  expect(dynamicLiveMode(scope,e)).toBe('production');
+  expect(productionDynamicScopeEnabled({...scope,branchId:8},e)).toBe(false);
+  for(const k of Object.keys(e).filter(k=>k!=='DB_DATABASE'))expect(productionDynamicScopeEnabled(scope,{...e,[k]:''}),k).toBe(false);
+  expect(productionDynamicScopeEnabled(scope,{...e,REFERRAL_DYNAMIC_PRODUCTION_DB:'last132_agent'})).toBe(false);
+  expect(productionDynamicScopeEnabled(scope,{...e,REFERRAL_DYNAMIC_PRODUCTION_DB:"x';--"})).toBe(false);
+  expect(productionDynamicScopeEnabled(scope,{...e,REFERRAL_STAGING_VOUCHER_PILOT:'1'})).toBe(false);
+ });
+ it('admits vouchers with the scope, and credit award, credit spend and coins each only with their own flag',()=>{
+  const e=prod();
+  expect(stagingAwardUnitAllowed('VOUCHER_BPS',scope,e)).toBe(true);
+  expect(stagingAwardUnitAllowed('CREDIT_MINOR',scope,e)).toBe(false);
+  expect(stagingAwardUnitAllowed('COINS',scope,e)).toBe(false);
+  expect(stagingAwardUnitAllowed('CREDIT_MINOR',scope,{...e,REFERRAL_STAGING_CREDIT_AWARD_PILOT:'1'})).toBe(false);
+  const credit={...e,REFERRAL_DYNAMIC_PRODUCTION_CREDIT_AWARD:'1'};
+  expect(stagingAwardUnitAllowed('CREDIT_MINOR',scope,credit)).toBe(true);
+  expect(stagingCreditSpendPilotEnabled(scope,credit)).toBe(false);
+  expect(stagingCreditSpendPilotEnabled(scope,{...credit,REFERRAL_DYNAMIC_PRODUCTION_CREDIT_SPEND:'1'})).toBe(true);
+  expect(stagingCreditSpendPilotEnabled(scope,{...e,REFERRAL_DYNAMIC_PRODUCTION_CREDIT_SPEND:'1'})).toBe(false);
+  expect(stagingAwardUnitAllowed('COINS',scope,{...e,REFERRAL_DYNAMIC_PRODUCTION_COIN_AWARD:'1'})).toBe(true);
+  expect(stagingAwardUnitAllowed('COINS',{...scope,branchId:8},{...e,REFERRAL_DYNAMIC_PRODUCTION_COIN_AWARD:'1'})).toBe(false);
+ });
+ it('re-checks the production database and a real, solely owned tenant branch inside the transaction',async()=>{
+  for(const [k,v] of Object.entries(prod()))vi.stubEnv(k,v);
+  vi.stubEnv('REFERRAL_STAGING_VOUCHER_PILOT','');
+  try{
+   m.query.mockResolvedValueOnce(prodIdentity).mockResolvedValueOnce(realTenant);
+   const t=tx();
+   await enrollStagingVoucherPilotTransaction(t,scope,'award');
+   m.query.mockResolvedValueOnce(prodIdentity).mockResolvedValueOnce(realTenant);
+   await expect(assertRollbackReferralWriterTransaction(t,true,false,false,scope)).resolves.toBeUndefined();
+   for(const bad of [{recordset:[{...prodIdentity.recordset[0],db:'last132_agent'}]},{recordset:[{...prodIdentity.recordset[0],db:'other'}]},{recordset:[{...prodIdentity.recordset[0],tc:2}]}]){
+    m.query.mockResolvedValueOnce(bad);
+    await expect(enrollStagingVoucherPilotTransaction(tx(),scope,'award')).rejects.toMatchObject({status:503});
+   }
+   m.query.mockResolvedValueOnce(prodIdentity).mockResolvedValueOnce({recordset:[]});
+   await expect(enrollStagingVoucherPilotTransaction(tx(),scope,'award')).rejects.toMatchObject({status:503});
+   m.query.mockResolvedValueOnce(prodIdentity).mockResolvedValueOnce(tenant);
+   await expect(enrollStagingVoucherPilotTransaction(tx(),scope,'award')).rejects.toMatchObject({status:503});
+  }finally{vi.unstubAllEnvs();}
+ });
+});
