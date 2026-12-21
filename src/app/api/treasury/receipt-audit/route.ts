@@ -1,3 +1,4 @@
+import type { IResult } from 'mssql';
 import { NextRequest, NextResponse } from 'next/server';
 import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
 import { isActiveBranchContext, requireActiveBranchContext } from '@/lib/branch';
@@ -7,8 +8,11 @@ import { appendTreasuryCashMoveFilters } from '@/lib/services/treasuryCashMoveFi
 import { isTreasuryInvoiceEvidenceRole } from '@/lib/treasury/incomeBreakdown';
 import { PROFESSIONAL_CASH_IN_SCHEMA_SQL } from '@/lib/treasury/professionalCashInProofSql';
 import { buildReceiptAudit, RECEIPT_AUDIT_POLICY, type ReceiptAuditInput } from '@/lib/treasury/retrospectiveReceiptAudit';
-import { retrospectiveReceiptAuditSql, RETROSPECTIVE_RECEIPT_LIMIT } from '@/lib/treasury/retrospectiveReceiptAuditSql';
+import { retrospectiveReceiptAuditSql, RETROSPECTIVE_RECEIPT_LIMIT, PAYROLL_MIRROR_SCHEMA_SQL } from '@/lib/treasury/retrospectiveReceiptAuditSql';
 import { tenantIdForBranchContext } from '@/platform/masterData/tenantScope';
+
+import { deductionOffsetReviewSql } from '@/lib/treasury/deductionOffsetReviewSql';
+import { parseTraceIds, buildProvenance } from '@/lib/treasury/receiptProvenance';
 
 const json = (data: object, status = 200) => NextResponse.json(data, {
   status, headers: { 'Cache-Control': 'private, no-store' },
@@ -21,6 +25,21 @@ const date = (value: string | null): value is string => {
 const id = (value: string | null) => value === null ? null
   : /^[1-9]\d{0,9}$/.test(value) && Number(value) <= 2147483647 ? Number(value) : NaN;
 
+const PAYROLL_OPTIONAL_MS = 3500;
+async function beforePayrollDeadline<T>(read: () => Promise<T>, cancel: () => void, deadline: number): Promise<T> {
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) throw new Error('Optional payroll proof deadline');
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([read(), new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        reject(new Error('Optional payroll proof deadline'));
+        try { cancel(); } catch { /* cancellation never prevents the base query */ }
+      }, remaining);
+    })]);
+  } finally { if (timer !== undefined) clearTimeout(timer); }
+}
+
 export async function GET(request: NextRequest) {
   try {
     const access = await requirePageAccess('/treasury/daily');
@@ -32,6 +51,8 @@ export async function GET(request: NextRequest) {
 
     const query = request.nextUrl.searchParams;
     if (id(query.get('expectedBranchId')) !== branch.branchId) return json({ error: 'الفرع اتغير. أعد فتح التقرير.' }, 409);
+    const trace = parseTraceIds(query.get('traceIds'));
+    if (trace === false) return json({ error: 'اختار من حركة واحدة إلى ٢٠ حركة مختلفة.' }, 400);
     const dateFrom = query.get('dateFrom'), dateTo = query.get('dateTo'), newDay = query.get('newDay');
     const shiftMoveId = id(query.get('shiftMoveId')), userId = id(query.get('userId'));
     const rawMethod = query.get('paymentMethodKey') ?? query.get('paymentMethodId');
@@ -55,24 +76,51 @@ export async function GET(request: NextRequest) {
       if (!scoped.recordset.length) return json({ error: 'طريقة الدفع غير متاحة في نطاق الفرع.' }, 400);
     }
     const schema = await pool.request().query(PROFESSIONAL_CASH_IN_SCHEMA_SQL);
-    const capabilities = { hasLedger: Number(schema.recordset[0]?.hasLedger) === 1,
+    const deadline = Date.now() + PAYROLL_OPTIONAL_MS;
+    const capabilities = { hasPayrollMirror: false,
+      hasLedger: Number(schema.recordset[0]?.hasLedger) === 1,
       hasSettlement: Number(schema.recordset[0]?.hasSettlement) === 1 };
+    if (trace) {
+      try {
+        const probe = pool.request();
+        const payrollSchema = await beforePayrollDeadline<IResult<{ hasPayrollMirror: number }>>(
+          () => probe.query<{ hasPayrollMirror: number }>(PAYROLL_MIRROR_SCHEMA_SQL), () => probe.cancel(), deadline,
+        );
+        capabilities.hasPayrollMirror = Number(payrollSchema.recordset[0]?.hasPayrollMirror) === 1;
+      } catch { /* leave optional legacy evidence unavailable */ }
+    }
     const where = ['cm.BranchID = @branchId'];
     const filters: Record<string, string | number> = {};
     appendTreasuryCashMoveFilters(where, filters, { dateFrom, dateTo, newDay, shiftMoveId, userId });
     if (method === 'unassigned') where.push('cm.PaymentMethodID IS NULL');
     else if (typeof method === 'number') { filters.methodId = method; where.push('cm.PaymentMethodID = @methodId'); }
-    const command = pool.request().input('tenantId', sql.UniqueIdentifier, tenantId).input('branchId', sql.Int, branch.branchId);
-    for (const [name, value] of Object.entries(filters)) {
-      command.input(name, name === 'shiftMoveId' || name === 'userId' || name === 'methodId' ? sql.Int : sql.Date, value);
-    }
-    const result = await command.query<ReceiptAuditInput>(retrospectiveReceiptAuditSql(where.join(' AND '), capabilities));
+    const scoped = where.join(' AND ');
+    const offsets = trace && capabilities.hasLedger ? deductionOffsetReviewSql(scoped, trace.length) : '';
+    const run = (optional: boolean) => {
+      const command = pool.request().input('tenantId', sql.UniqueIdentifier, tenantId).input('branchId', sql.Int, branch.branchId);
+      for (const [name, value] of Object.entries(filters)) {
+        command.input(name, name === 'shiftMoveId' || name === 'userId' || name === 'methodId' ? sql.Int : sql.Date, value);
+      }
+      trace?.forEach((value, index) => command.input('traceId' + index, sql.Int, value));
+      const read = () => command.query<ReceiptAuditInput>(
+        retrospectiveReceiptAuditSql(scoped, { ...capabilities, hasPayrollMirror: optional }, trace?.length ?? 0) + (offsets ? ';\n' + offsets : ''),
+      );
+      return optional ? beforePayrollDeadline(read, () => command.cancel(), deadline) : read();
+    };
+    let result;
+    if (capabilities.hasPayrollMirror) {
+      try { result = await run(true); }
+      catch {
+        capabilities.hasPayrollMirror = false;
+        result = await run(false);
+      }
+    } else result = await run(false);
     if (result.recordset.length > RETROSPECTIVE_RECEIPT_LIMIT) return json({ error: 'النتائج كثيرة. اختار فترة أقصر.' }, 413);
     const audit = buildReceiptAudit(result.recordset);
     if (!audit) return json({ error: 'تفاصيل الوارد لم تتطابق. أعد تحميل التقرير.' }, 409);
     return json({
       branchId: branch.branchId, scope: { dateFrom, dateTo, newDay, shiftMoveId, cashierFilterApplied: userId !== null, method },
-      ...audit, snapshotTime: audit.snapshotTime ?? new Date().toISOString(),
+      ...audit, ...(trace ? { provenance: buildProvenance(trace, result.recordset, offsets ? (result.recordsets as unknown as Array<Record<string, unknown>[]>)[1] : [], capabilities.hasPayrollMirror) } : {}), snapshotTime: audit.snapshotTime ?? new Date().toISOString(),
       policy: RECEIPT_AUDIT_POLICY, capabilities,
       classifiedProfitEnabled: isFinancialReportClassificationEnabled(),
     });
