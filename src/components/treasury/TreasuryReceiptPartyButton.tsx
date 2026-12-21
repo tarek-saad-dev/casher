@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState } from 'react';
 import TreasuryProvenReceiptRows, { type ReceiptDetailsOutcome } from './TreasuryProvenReceiptRows';
 
-export default function TreasuryReceiptPartyButton({ scope, branchId, receiptId, methodId }: {
-  scope: string; branchId: number; receiptId: number; methodId: number | null;
+export default function TreasuryReceiptPartyButton({ scope, branchId, receiptId, methodId, inheritColor = false }: {
+  scope: string; branchId: number; receiptId: number; methodId: number | null; inheritColor?: boolean;
 }) {
   const [result, setResult] = useState<ReceiptDetailsOutcome | null>(null);
   const [pending, setPending] = useState(false);
@@ -40,7 +40,7 @@ export default function TreasuryReceiptPartyButton({ scope, branchId, receiptId,
     }
   };
   if (result?.kind === 'denied') return <p className="text-xs text-muted-foreground">عرض الطرف مش متاح لصلاحياتك.</p>;
-  return <div className="mt-1 text-info">
+  return <div className={inheritColor ? 'mt-1 text-inherit' : 'mt-1 text-info'}>
     <button type="button" className="min-h-9 text-xs font-semibold underline" disabled={pending} onClick={load}>
       {pending ? 'جاري التحقق…' : 'عرض الطرف المثبت'}
     </button>

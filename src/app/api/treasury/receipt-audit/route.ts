@@ -14,6 +14,8 @@ import { tenantIdForBranchContext } from '@/platform/masterData/tenantScope';
 import { deductionOffsetReviewSql } from '@/lib/treasury/deductionOffsetReviewSql';
 import { parseTraceIds, buildProvenance } from '@/lib/treasury/receiptProvenance';
 
+import { INLINE_RECEIPT_PAGE_SIZE, projectInlineReceiptGroup } from '@/lib/treasury/inlineReceiptGroup';
+
 const json = (data: object, status = 200) => NextResponse.json(data, {
   status, headers: { 'Cache-Control': 'private, no-store' },
 });
@@ -51,6 +53,17 @@ export async function GET(request: NextRequest) {
 
     const query = request.nextUrl.searchParams;
     if (id(query.get('expectedBranchId')) !== branch.branchId) return json({ error: 'الفرع اتغير. أعد فتح التقرير.' }, 409);
+    const group = query.get('inlineGroup');
+    const rawOffset = query.get('inlineOffset');
+    const offset = Number(rawOffset ?? 0);
+    if ((group !== null && group !== 'employee' && group !== 'cash' && group !== 'review')
+        || (rawOffset !== null && (group === null || !/^\d{1,4}$/.test(rawOffset)
+          || offset > RETROSPECTIVE_RECEIPT_LIMIT || offset % INLINE_RECEIPT_PAGE_SIZE !== 0))
+        || (group && ([...query.keys()].some(key => !['inlineGroup', 'inlineOffset', 'expectedBranchId', 'dateFrom',
+          'dateTo', 'newDay', 'shiftMoveId', 'userId', 'paymentMethodKey', 'paymentMethodId'].includes(key)
+          || query.getAll(key).length !== 1) || (query.has('paymentMethodKey') && query.has('paymentMethodId'))))) {
+      return json({ error: 'صفحة تفاصيل الوارد مش متاحة.' }, 400);
+    }
     const trace = parseTraceIds(query.get('traceIds'));
     if (trace === false) return json({ error: 'اختار من حركة واحدة إلى ٢٠ حركة مختلفة.' }, 400);
     const dateFrom = query.get('dateFrom'), dateTo = query.get('dateTo'), newDay = query.get('newDay');
@@ -103,7 +116,7 @@ export async function GET(request: NextRequest) {
       }
       trace?.forEach((value, index) => command.input('traceId' + index, sql.Int, value));
       const read = () => command.query<ReceiptAuditInput>(
-        retrospectiveReceiptAuditSql(scoped, { ...capabilities, hasPayrollMirror: optional }, trace?.length ?? 0) + (offsets ? ';\n' + offsets : ''),
+        retrospectiveReceiptAuditSql(scoped, { ...capabilities, hasPayrollMirror: optional, includeSettlementOrigin: group === 'review' || group === 'cash' }, trace?.length ?? 0) + (offsets ? ';\n' + offsets : ''),
       );
       return optional ? beforePayrollDeadline(read, () => command.cancel(), deadline) : read();
     };
@@ -118,6 +131,16 @@ export async function GET(request: NextRequest) {
     if (result.recordset.length > RETROSPECTIVE_RECEIPT_LIMIT) return json({ error: 'النتائج كثيرة. اختار فترة أقصر.' }, 413);
     const audit = buildReceiptAudit(result.recordset);
     if (!audit) return json({ error: 'تفاصيل الوارد لم تتطابق. أعد تحميل التقرير.' }, 409);
+    if (group === 'employee' || group === 'cash' || group === 'review') {
+      const origins = new Map<number, number>();
+      if (group === 'review' || group === 'cash') for (const raw of result.recordset) {
+        const origin = Number((raw as ReceiptAuditInput & { SettlementHeaderId?: number }).SettlementHeaderId);
+        if (Number.isSafeInteger(origin) && origin > 0) origins.set(raw.id, origin);
+      }
+      return json({ branchId: branch.branchId, ...projectInlineReceiptGroup(audit.rows, group, offset, origins),
+        ...(group === 'cash' ? { hasReviewSettlements: audit.rows.some(row => row.status === 'review' && origins.has(row.id)) } : {}),
+      });
+    }
     return json({
       branchId: branch.branchId, scope: { dateFrom, dateTo, newDay, shiftMoveId, cashierFilterApplied: userId !== null, method },
       ...audit, ...(trace ? { provenance: buildProvenance(trace, result.recordset, offsets ? (result.recordsets as unknown as Array<Record<string, unknown>[]>)[1] : [], capabilities.hasPayrollMirror) } : {}), snapshotTime: audit.snapshotTime ?? new Date().toISOString(),

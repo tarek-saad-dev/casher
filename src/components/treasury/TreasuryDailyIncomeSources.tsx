@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState, type ReactNode } from 'react';
+import TreasuryInlineReceiptGroup from './TreasuryInlineReceiptGroup';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import type { TreasuryInvoicePeriodSummary } from '@/lib/reports/treasuryInvoiceReconciliation';
 import { groupTreasuryCashInSources } from '@/lib/treasury/professionalCashInGroups';
 import type { TreasuryIncomeItem } from '@/lib/treasury/incomeBreakdown';
@@ -19,7 +20,7 @@ const sectionTone = {
 
 type PeriodRequest = { query: string; branchId: number; revision: number };
 
-export default function TreasuryDailyIncomeSources({ sources, total, children, periodSummary, periodRequest, professionalSources, receiptAuditHref }: {
+export default function TreasuryDailyIncomeSources({ sources, total, children, periodSummary, periodRequest, professionalSources, receiptAuditHref, inlineReceipts }: {
   sources: DailyTreasuryData['incomeSources'];
   total: number;
   children?: ReactNode;
@@ -27,7 +28,9 @@ export default function TreasuryDailyIncomeSources({ sources, total, children, p
   periodRequest?: PeriodRequest;
   professionalSources?: DailyTreasuryData['professionalIncomeSources'];
   receiptAuditHref?: string;
+  inlineReceipts?: { scope: string; branchId: number; revision: number; allowParty: boolean };
 }) {
+  const reviewGroupId = useId();
   const [open, setOpen] = useState(false);
   const [result, setResult] = useState<{ key: string; summary?: TreasuryInvoicePeriodSummary } | null>(null);
   const query = periodRequest?.query;
@@ -125,7 +128,7 @@ export default function TreasuryDailyIncomeSources({ sources, total, children, p
           {sources.length === 0 && <p className="mt-3 text-sm text-muted-foreground">لا توجد حركات واردة في الفترة المحددة.</p>}
           <dl className="mt-3 divide-y divide-border text-sm">
             {groups ? groups.map(group => (
-              <div key={group.key} data-cash-in-section={group.key} className={`mb-2 rounded-lg border p-3 ${sectionTone[group.key]}`}>
+              <div key={group.key} id={group.key === 'review' ? reviewGroupId : undefined} data-cash-in-section={group.key} className={`mb-2 rounded-lg border p-3 ${sectionTone[group.key]}`}>
                 <dt className="flex flex-wrap justify-between gap-2 text-sm font-semibold">
                   <span>{group.label}</span><span aria-label="المجموع الفرعي" className="tabular-nums" dir="ltr">{money.format(group.total)}</span>
                 </dt>
@@ -140,6 +143,11 @@ export default function TreasuryDailyIncomeSources({ sources, total, children, p
                     <p className="mt-1 text-xs text-muted-foreground">
                       دي مبالغ دخلت الخزنة، لكن نوعها المحاسبي مش مؤكد. مش معروضة كإيراد للمحل.
                     </p>
+                  )}
+                  {open && inlineReceipts && (group.key === 'employee' || group.key === 'cash' || group.key === 'review') && (
+                    <TreasuryInlineReceiptGroup key={inlineReceipts.branchId + ':' + inlineReceipts.revision + ':' + inlineReceipts.scope}
+                      group={group.key} scope={inlineReceipts.scope} branchId={inlineReceipts.branchId} allowParty={inlineReceipts.allowParty}
+                      reviewGroupId={groups.some(source => source.key === 'review') ? reviewGroupId : undefined} />
                   )}
                   {(group.key === 'employee' || group.key === 'cash' || group.key === 'review') && receiptAuditHref && (
                     <p className="mt-2 text-xs text-muted-foreground">

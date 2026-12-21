@@ -43,3 +43,13 @@ it('fails closed on duplicate references or missing party proof and never shows 
     expect(html).not.toContain('دافع تجريبي');
   }
 });
+
+
+it('labels a proved ledger beneficiary as financially under review, not a fully classified settlement', () => {
+  const html = renderToStaticMarkup(<TreasuryProvenReceiptRows authorized outcome={{ kind: 'proven',
+    rows: [{ ...synthetic.rows[1], financialClassification: 'under-review' }],
+  }} />);
+  expect(html).toContain('المستفيد المسجّل في قيد التسوية');
+  expect(html).toContain('التصنيف المالي يحتاج مراجعة');
+  expect(html).toContain('مستفيد تجريبي');
+});

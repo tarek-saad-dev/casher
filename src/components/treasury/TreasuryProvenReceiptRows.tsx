@@ -7,6 +7,7 @@ type ProvenReceiptRow = {
   amount: number;
   party: { role: 'payer' | 'beneficiary'; displayName: string };
   route?: { from: string; to: string };
+  financialClassification?: 'under-review';
 };
 
 export type ReceiptDetailsOutcome =
@@ -40,9 +41,13 @@ export default function TreasuryProvenReceiptRows({ authorized, outcome }: {
         {outcome.rows.map(row => (
           <li key={row.reference} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 py-2">
             <span className="min-w-0 break-words">
-              {row.party.role === 'payer' ? 'الدافع' : 'المستفيد'}: <bdi>{row.party.displayName}</bdi>
+              {row.financialClassification === 'under-review' ? 'المستفيد المسجّل في قيد التسوية'
+                : row.party.role === 'payer' ? 'الدافع' : 'المستفيد'}: <bdi>{row.party.displayName}</bdi>
             </span>
             <span dir="ltr" className="tabular-nums">{money.format(row.amount)}</span>
+            {row.financialClassification === 'under-review' && (
+              <p className="col-span-full">التصنيف المالي يحتاج مراجعة</p>
+            )}
             {row.route && (
               <p className="col-span-full min-w-0 break-words">
                 من: <bdi>{row.route.from}</bdi> · إلى: <bdi>{row.route.to}</bdi>

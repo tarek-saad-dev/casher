@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { beforeEach, expect, it, vi } from 'vitest';
 
-const f = vi.hoisted(() => ({ cashier: false, hr: true, grants: true, proofRows: 1, caps: true, treatment: 'employee-tips', fullSettlement: true, sourceGrant: true,
+const f = vi.hoisted(() => ({ cashier: false, hr: true, grants: true, proofRows: 1, caps: true, treatment: 'employee-tips', fullSettlement: true, sourceGrant: true, originOnly: false, bookedLedger: false,
   reads: [] as { sql: string; bindings: Record<string, unknown> }[],
   tenantId: '00000000-0000-4000-8000-000000000001' }));
 vi.mock('@/lib/api-auth', () => ({
@@ -23,7 +23,9 @@ vi.mock('@/lib/db', () => ({ sql: { UniqueIdentifier: 'uuid', Int: 'int', BigInt
           : sql.includes('AS hasLedger') ? [{ hasLedger: 1, hasSettlement: 1 }]
           : sql.includes('AS scopeCount') ? [{ id: 123, receiptDate: '2026-12-21', amount: 75.5,
             scopeCount: 1, scopeTotal: 75.5, proofKind: f.treatment, recordedInvoiceType: 'ايرادات',
-            ledgerId: 9, settlementId: 55, scopedCategory: true }]
+            ledgerId: 9, settlementId: 55, scopedCategory: true,
+            ...(f.originOnly ? { proofKind: null, possibleOperationalSettlement: true, SettlementHeaderId: 55 } : {}) }]
+          : sql.includes('outgoing.ID AS sourceLedgerId') ? f.bookedLedger ? [{ employeeId: 8, settlementId: 55, sourceBranchId: 2, sourceLedgerId: 60, destLedgerId: 61 }] : []
           : sql.includes('AS destLedgerId') ? f.fullSettlement ? [{ employeeId: 8, settlementId: 55, sourceBranchId: 2,
             sourceCashId: 40, sourceLedgerId: 60, destLedgerId: 61 }] : []
           : sql.includes('AS sourceBranchId') ? [{ sourceBranchId: 2 }]
@@ -34,9 +36,10 @@ vi.mock('@/lib/db', () => ({ sql: { UniqueIdentifier: 'uuid', Int: 'int', BigInt
     return cmd;
   } }) }));
 import { GET } from './route';
+import { GET as readInlineGroup } from '../receipt-audit/route';
 const request = (branch = '4', more = '') => new NextRequest('http://local/api/treasury/receipt-party?expectedBranchId=' + branch
   + '&receiptId=123&paymentMethodKey=7&dateFrom=2026-12-01&dateTo=2026-12-21' + more);
-beforeEach(() => { f.cashier = false; f.hr = true; f.grants = true; f.proofRows = 1; f.caps = true; f.treatment = 'employee-tips'; f.fullSettlement = true; f.sourceGrant = true; f.reads.length = 0; });
+beforeEach(() => { f.cashier = false; f.hr = true; f.grants = true; f.proofRows = 1; f.caps = true; f.treatment = 'employee-tips'; f.fullSettlement = true; f.sourceGrant = true; f.originOnly = false; f.bookedLedger = false; f.reads.length = 0; });
 
 it('discloses only exact authorized beneficiary, not identity IDs or cacheable data', async () => {
   const r = await GET(request());
@@ -95,4 +98,45 @@ it('discloses settlement parties only after both signed report grants and full s
   expect(await (await GET(request())).json()).toEqual({ kind: 'unproved' });
   expect(f.reads.some(x => x.sql.includes('EmpName'))).toBe(false);
   expect((await GET(request('4', '&sourceBranchId=2'))).status).toBe(403);
+});
+
+
+it('keeps header-only anonymous and returns recorded beneficiary under review only after exact bilateral ledger proof', async () => {
+  f.originOnly = true;
+  expect(await (await GET(request())).json()).toEqual({ kind: 'unproved' });
+  expect(f.reads.some(query => query.sql.includes('EmpName'))).toBe(false);
+  f.bookedLedger = true;
+  const response = await GET(request());
+  expect((await response.json()).rows[0]).toMatchObject({
+    financialClassification: 'under-review',
+    party: { role: 'beneficiary', displayName: 'مستفيد تجريبي' },
+    route: { from: 'فرع مصدر تجريبي', to: 'فرع وجهة تجريبي' },
+  });
+  expect(f.reads.find(query => query.sql.includes('outgoing.ID AS sourceLedgerId'))?.bindings).toMatchObject({
+    settlementId: 55, receiptId: 123, sourceBranchId: 2, branchId: 4, receiptCents: 7550,
+  });
+  f.sourceGrant = false;
+  const denied = await GET(request());
+  expect(await denied.json()).toEqual({ kind: 'unproved' });
+});
+
+
+it('serves a bounded name-free review group and confirms it for the cash navigation, only in signed scope', async () => {
+  f.originOnly = true;
+  const query = 'http://local/api/treasury/receipt-audit?expectedBranchId=4&dateFrom=2026-12-01&dateTo=2026-12-21&inlineOffset=0&inlineGroup=';
+  const review = await readInlineGroup(new NextRequest(query + 'review'));
+  expect(review.headers.get('cache-control')).toBe('private, no-store');
+  expect(await review.json()).toMatchObject({ branchId: 4, count: 1, rows: [{
+    id: 123, amountCents: 7550, recordedSettlementRef: 55, canCheckParty: true,
+  }] });
+  const cash = await readInlineGroup(new NextRequest(query + 'cash'));
+  expect(await cash.json()).toMatchObject({ branchId: 4, count: 0, rows: [], hasReviewSettlements: true });
+  expect(f.reads.some(x => x.sql.includes('EmpName') || x.sql.includes('outgoing.ID AS sourceLedgerId'))).toBe(false);
+
+  f.reads.length = 0;
+  expect((await readInlineGroup(new NextRequest(query + 'review&traceIds=123'))).status).toBe(400);
+  expect((await readInlineGroup(new NextRequest(query.replace('expectedBranchId=4', 'expectedBranchId=9') + 'cash'))).status).toBe(409);
+  f.cashier = true;
+  expect((await readInlineGroup(new NextRequest(query + 'review'))).status).toBe(403);
+  expect(f.reads).toHaveLength(0);
 });

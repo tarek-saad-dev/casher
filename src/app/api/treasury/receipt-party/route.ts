@@ -7,6 +7,7 @@ import { appendTreasuryCashMoveFilters } from '@/lib/services/treasuryCashMoveFi
 import { isTreasuryInvoiceEvidenceRole } from '@/lib/treasury/incomeBreakdown';
 import { PROFESSIONAL_CASH_IN_SCHEMA_SQL } from '@/lib/treasury/professionalCashInProofSql';
 import { readScopedFundingPayer, readScopedTipBeneficiary, scopedFundingProofSql, scopedTipProofSql } from '@/lib/treasury/scopedTipProof';
+import { readRecordedSettlementBeneficiary, scopedRecordedSettlementSql } from '@/lib/treasury/scopedRecordedSettlementSql';
 import { readScopedSettlementBeneficiary, scopedSettlementProofSql } from '@/lib/treasury/scopedSettlementProof';
 import type { BeneficiaryViewer } from '@/lib/treasury/beneficiaryDisclosure';
 import { buildReceiptAudit, type ReceiptAuditInput } from '@/lib/treasury/retrospectiveReceiptAudit';
@@ -79,11 +80,13 @@ export async function GET(request: NextRequest) {
     };
     const hasSettlement = Number(schema.recordset[0]?.hasSettlement) === 1;
     // Derive treatment from the same authoritative audit; the browser cannot choose a proof kind.
-    const candidate = await scopedRequest().query<ReceiptAuditInput>(retrospectiveReceiptAuditSql(
-      scoped + ' AND cm.ID = @receiptId', { hasLedger: true, hasSettlement },
+    const candidate = await scopedRequest().query<ReceiptAuditInput & { SettlementHeaderId?: number }>(retrospectiveReceiptAuditSql(
+      scoped + ' AND cm.ID = @receiptId', { hasLedger: true, hasSettlement, includeSettlementOrigin: true },
     ));
     const row = buildReceiptAudit(candidate.recordset)?.rows[0];
-    if (candidate.recordset.length !== 1 || !row || row.id !== receiptId || row.status !== 'verified'
+    const originId = Number(candidate.recordset[0]?.SettlementHeaderId);
+    const recordedSettlement = hasSettlement && row?.status === 'review' && Number.isSafeInteger(originId) && originId > 0;
+    if (candidate.recordset.length !== 1 || !row || row.id !== receiptId || (row.status !== 'verified' && !recordedSettlement)
         || !Number.isSafeInteger(row.amountCents) || row.amountCents <= 0) return unproved();
     const amountCents = row.amountCents;
     const receipt = { tenantId, branchId: branch.branchId, receiptId, amountCents };
@@ -105,15 +108,18 @@ export async function GET(request: NextRequest) {
     };
     let proof: { role: 'payer' | 'beneficiary'; displayName: string } | null = null;
     let route: { from: string; to: string } | undefined;
+    let financialClassification: 'under-review' | undefined;
     if (row.treatment === 'employee-tips' && row.evidence?.kind === 'ledger-credit') {
       const tip = await readScopedTipBeneficiary(viewer, receipt, () => ledger(scopedTipProofSql(scoped)), readEmployee);
       if (tip) proof = { role: 'beneficiary', displayName: tip.displayName };
     } else if (row.treatment === 'employee-funding' && row.evidence?.kind === 'ledger-credit') {
       proof = await readScopedFundingPayer(viewer, receipt, () => ledger(scopedFundingProofSql(scoped)), readEmployee);
-    } else if (hasSettlement && row.treatment === 'employee-cash-settlements' && row.evidence?.kind === 'settlement') {
+    } else if (hasSettlement && (recordedSettlement
+      || (row.treatment === 'employee-cash-settlements' && row.evidence?.kind === 'settlement'))) {
+      const settlementId = recordedSettlement ? originId : row.evidence!.id;
       // This query derives only a candidate branch, never a beneficiary or title. The full
       // proof repeats receipt scope and verifies both live legs before allowing any identity.
-      const source = await moneyRequest().input('settlementId', sql.Int, row.evidence.id)
+      const source = await moneyRequest().input('settlementId', sql.BigInt, settlementId)
         .query<{ sourceBranchId: number }>(`
           SELECT TOP (2) s.SourceBranchID AS sourceBranchId
           FROM dbo.TblEmpBranchSettlement s
@@ -125,6 +131,19 @@ export async function GET(request: NextRequest) {
       if (reportGrants.filter(g => g.branchId === sourceBranchId).length !== 1
         || reportGrants.filter(g => g.branchId === branch.branchId).length !== 1) return unproved();
       const titles = new Map(reportGrants.map(g => [g.branchId, g.branchName]));
+      if (recordedSettlement) {
+        const booked = await readRecordedSettlementBeneficiary(viewer, receipt, { settlementId, sourceBranchId }, titles,
+          async (_receipt, origin) => (await moneyRequest()
+            .input('settlementId', sql.BigInt, origin.settlementId).input('sourceBranchId', sql.Int, origin.sourceBranchId)
+            .query<{ employeeId: number; settlementId: number; sourceBranchId: number; sourceLedgerId: number; destLedgerId: number }>(
+              scopedRecordedSettlementSql(scoped),
+            )).recordset, readEmployee);
+        if (booked) {
+          proof = { role: booked.role, displayName: booked.displayName };
+          route = { from: booked.from, to: booked.to };
+          financialClassification = booked.financialClassification;
+        }
+      } else {
       const settlement = await readScopedSettlementBeneficiary(viewer, receipt, sourceBranchId, titles,
         async (_receipt, signedSource) => {
           const rows = (await moneyRequest().input('sourceBranchId', sql.Int, signedSource).query<{
@@ -137,10 +156,11 @@ export async function GET(request: NextRequest) {
         proof = { role: settlement.role, displayName: settlement.displayName };
         route = { from: settlement.from, to: settlement.to };
       }
+      }
     }
     return proof ? json({ kind: 'proven', branchId: branch.branchId, receiptId, rows: [{
       reference: '#' + receiptId, amount: amountCents / 100,
-      party: proof, ...(route ? { route } : {}),
+      party: proof, ...(route ? { route } : {}), ...(financialClassification ? { financialClassification } : {}),
     }] }) : unproved();
   } catch {
     return unproved();
