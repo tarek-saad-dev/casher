@@ -191,7 +191,7 @@ jobs:
         env:
           DEDUCTION_OFFSET_REVIEW_STAGING: '1'
         timeout-minutes: 5
-        run: npx vitest run src/apps/treasury/__tests__/deductionOffsetReviewStaging.test.ts
+        run: npx vitest run src/apps/treasury/__tests__/deductionOffsetReviewStaging.test.ts src/lib/__tests__/deductionOffsetReviewSql.test.ts src/app/api/treasury/deduction-offset-review/route.test.ts src/components/treasury/__tests__/DeductionOffsetReviewView.test.tsx
 
       - name: Apply DRVO migrations to staging only
         if: github.event.pull_request.head.ref != 'feat/584-treasury-income-breakdown' && github.event.pull_request.head.ref != 'fix/615-product-invoices-company-reports' && github.event.pull_request.head.ref != 'feat/617-product-invoice-report' && github.event.pull_request.head.ref != 'feat/591-daily-treasury-income-dot-20261221' && github.event.pull_request.head.ref != 'feat/622-daily-invoice-drilldown' && github.event.pull_request.head.ref != 'fix/622-verified-cut-booking-service-types' && github.event.pull_request.head.ref != 'feat/624-employee-treasury-reconciliation' && github.event.pull_request.head.ref != 'feat/621-internal-payment-transfers' && github.event.pull_request.head.ref != 'fix/verified-employee-tips-report-classification' && github.event.pull_request.head.ref != 'feat/deduction-offset-review-only'
