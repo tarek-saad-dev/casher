@@ -31,6 +31,7 @@ export type QuickActionId =
 interface QuickActionConfig {
   id: QuickActionId;
   label: string;
+  shortLabel?: string;
   icon: LucideIcon;
   title?: string;
 }
@@ -39,9 +40,9 @@ interface QuickActionConfig {
    strip; rarer money/admin actions live in the «المزيد» overflow menu.
    Nothing is removed — every id still fires the same onAction handler. */
 const PRIMARY_ACTIONS: QuickActionConfig[] = [
-  { id: 'quick-expense', label: 'إضافة مصروف فوري', icon: CircleMinus, title: 'تسجيل مصروف سريع' },
+  { id: 'quick-expense', label: 'إضافة مصروف فوري', shortLabel: 'مصروف', icon: CircleMinus, title: 'تسجيل مصروف سريع' },
   { id: 'tips', label: 'تبس', icon: HandCoins, title: 'تسجيل تبس من فرق الدفع للحلاق' },
-  { id: 'recent-invoices', label: 'آخر الفواتير', icon: History, title: 'عرض آخر الفواتير' },
+  { id: 'recent-invoices', label: 'آخر الفواتير', shortLabel: 'الفواتير', icon: History, title: 'عرض آخر الفواتير' },
 ];
 
 const OVERFLOW_ACTIONS: QuickActionConfig[] = [
@@ -83,7 +84,7 @@ export default function QuickActionsBar({ onAction, className }: QuickActionsBar
               className={actionBtnClass}
             >
               <Icon className="h-4 w-4 shrink-0 text-primary" aria-hidden />
-              <span className="truncate">{action.label}</span>
+              <span className="truncate sm:hidden">{action.shortLabel ?? action.label}</span><span className="hidden truncate sm:inline">{action.label}</span>
             </button>
           );
         })}

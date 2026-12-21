@@ -277,7 +277,10 @@ export default function ServiceCatalog({ services, selectedBarber, onAddItem, lo
         {filteredServices.map((svc) => {
           const isHot = svc.SalesCount >= hotThreshold && svc.SalesCount > 0;
           const duration = getServiceDuration(svc.ProName);
-          const imageUrl = svc.ImageUrl || getServiceImage(svc.ProName, svc.CatName || '');
+          const rawImage = svc.ImageUrl?.trim().replace(/\\/g, '/');
+          const imageUrl = rawImage
+            ? (/^(https?:)?\/\//.test(rawImage) || rawImage.startsWith('/') ? rawImage : `/${rawImage}`)
+            : getServiceImage(svc.ProName, svc.CatName || '');
           const isDisabled = !selectedBarber;
 
           return (
@@ -298,12 +301,20 @@ export default function ServiceCatalog({ services, selectedBarber, onAddItem, lo
                 </div>
               )}
 
-              {/* Service Image */}
-              <div className="relative h-16 overflow-hidden sm:h-[4.5rem]">
+              {/* Service Image: themed placeholder behind the photo so a
+                  slow/broken image never shows a blank charcoal band. */}
+              <div className="relative flex h-16 items-center justify-center overflow-hidden bg-gradient-to-br from-primary/15 via-surface-muted to-surface sm:h-[4.5rem]">
+                <LayoutGrid className="h-6 w-6 text-primary/40" aria-hidden />
                 <img loading="lazy" decoding="async"
                   src={imageUrl}
                   alt={svc.ProName}
-                  className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                  onError={(e) => {
+                    const img = e.currentTarget;
+                    const fallback = getServiceImage(svc.ProName, svc.CatName || '');
+                    if (!img.src.endsWith(fallback)) img.src = fallback;
+                    else img.style.display = 'none';
+                  }}
+                  className="absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-[var(--surface)] via-transparent to-transparent" />
               </div>

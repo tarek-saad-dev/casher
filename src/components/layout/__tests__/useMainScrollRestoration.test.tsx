@@ -229,6 +229,54 @@ describe('useMainScrollRestoration (inner page scroller, bookings/POS shape)', (
   });
 });
 
+describe('useMainScrollRestoration (phase 3 live failures)', () => {
+  it('re-applies restore when an external reset yanks scroll to top after reaching target', async () => {
+    window.history.replaceState(null, '', '/guard-a');
+    const { rerender, getByTestId } = render(<InnerHarness pathname="/guard-a" pageKey="a" />);
+    scrollTo(getByTestId('scroller'), 640);
+    window.history.pushState({}, '', '/guard-b');
+    rerender(<InnerHarness pathname="/guard-b" pageKey="b" />);
+    await goBackTo('/guard-a');
+    rerender(<InnerHarness pathname="/guard-a" pageKey="a2" />);
+    await waitFor(() => expect(getByTestId('scroller').scrollTop).toBe(640));
+    // Next scrollIntoView/focus on segment reveal resets to top.
+    getByTestId('scroller').scrollTop = 0;
+    await waitFor(() => expect(getByTestId('scroller').scrollTop).toBe(640));
+  });
+
+  it('snapshots scroll on push even without a scroll event', async () => {
+    window.history.replaceState(null, '', '/snap-a');
+    const { rerender, getByTestId } = render(<InnerHarness pathname="/snap-a" pageKey="a" />);
+    // Programmatic/inertia position: no scroll event fired.
+    getByTestId('scroller').scrollTop = 512;
+    window.history.pushState({}, '', '/snap-b');
+    rerender(<InnerHarness pathname="/snap-b" pageKey="b" />);
+    await goBackTo('/snap-a');
+    rerender(<InnerHarness pathname="/snap-a" pageKey="a2" />);
+    await waitFor(() => expect(getByTestId('scroller').scrollTop).toBe(512));
+  });
+
+  it('a tap (pointerdown) does not cancel restore retries', async () => {
+    window.history.replaceState(null, '', '/tap-a');
+    const { rerender, getByTestId } = render(<InnerHarness pathname="/tap-a" pageKey="a" />);
+    clampScroller(getByTestId('scroller'), { max: 2000 });
+    scrollTo(getByTestId('scroller'), 800);
+    window.history.pushState({}, '', '/tap-b');
+    rerender(<InnerHarness pathname="/tap-b" pageKey="b" />);
+    await goBackTo('/tap-a');
+    rerender(<InnerHarness pathname="/tap-a" pageKey="a2" />);
+    const short = { max: 200 };
+    const scroller = getByTestId('scroller');
+    clampScroller(scroller, short);
+    await waitFor(() => expect(scroller.scrollTop).toBe(200));
+    fireEvent.pointerDown(scroller);
+    fireEvent.touchStart(scroller);
+    short.max = 2000;
+    scroller.appendChild(document.createElement('div'));
+    await waitFor(() => expect(scroller.scrollTop).toBe(800));
+  });
+});
+
 describe('scrollPreservation (drawer lock guard)', () => {
   it('restores scrolled containers reset while an overlay was open', () => {
     window.history.replaceState(null, '', '/scroll-overlay');
