@@ -247,6 +247,14 @@ jobs:
               echo
               echo "No application merge or deploy was performed by this workflow."
               echo "Inspect the Actions run for the executor failure."
+              if [[ "$ACTION" == "BACKUP" ]]; then
+                # The backup script prints only plan T-SQL and its own error message; drop any line that
+                # could carry a credential before publishing the last lines.
+                echo
+                echo "~~~text"
+                grep -viE 'password|passwd|pwd=|secret|token|key=|connection string' migration-report.txt | tail -n 15 || true
+                echo "~~~"
+              fi
             } > migration-comment.md
           fi
 
