@@ -68,3 +68,9 @@ describe('retrospective receipt audit access and scopes', () => {
     expect(cx.calls).toHaveLength(1);
   });
 });
+
+it('rejects malformed or duplicate trace IDs before opening SQL', async () => {
+  expect((await GET(request(valid + '&traceIds=4,4'))).status).toBe(400);
+  expect((await GET(request(valid + '&traceIds=1,2a'))).status).toBe(400);
+  expect(cx.open).not.toHaveBeenCalled();
+});

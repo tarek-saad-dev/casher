@@ -7,7 +7,7 @@ export const RETROSPECTIVE_RECEIPT_LIMIT = 5000;
 export type ReceiptAuditCapabilities = { hasLedger: boolean; hasSettlement: boolean };
 
 /** Typed evidence only. Names/notes can participate in existing proofs, but never leave SQL as payload. */
-export function retrospectiveReceiptAuditSql(scope: string, options: ReceiptAuditCapabilities) {
+export function retrospectiveReceiptAuditSql(scope: string, options: ReceiptAuditCapabilities, trace = false) {
   const tip = options.hasLedger ? verifiedEmployeeTipSql('cm', 'cat') : '1 = 0';
   const proof = professionalCashInProofSql({ ...options, verifiedTipSql: tip });
   return `
@@ -24,6 +24,10 @@ export function retrospectiveReceiptAuditSql(scope: string, options: ReceiptAudi
       verified.kind AS proofKind, internalTransfer.PeerCashMoveId AS transferPeerId,
       ${options.hasLedger ? 'ledgerProof.LedgerId' : 'NULL'} AS ledgerId,
       ${options.hasLedger && options.hasSettlement ? 'settlementProof.SettlementId' : 'NULL'} AS settlementId,
+      ${trace ? `registry.OriginCount AS registryCount, registry.OriginId AS registryId,
+        registry.OriginKind AS registryKind, ${options.hasLedger ? 'traceLedger.LedgerCount AS ledgerCount, traceLedger.LedgerId AS exactLedgerId, traceLedger.LedgerKind AS exactLedgerKind,' : ''}
+        CASE WHEN cat.CatName IN (N'معادلة', N'تبس', N'تمويل من موظف', N'رد سلفة', N'إيراد آخر للمحل', N'تحصيل غير ربحي', N'تحويل بين طرق الدفع')
+          THEN cat.CatName ELSE NULL END AS canonicalCategory,` : ''}
       COUNT(*) OVER () AS scopeCount,
       SUM(CONVERT(decimal(28,2), cm.GrandTolal)) OVER () AS scopeTotal,
       CONVERT(varchar(33), SYSUTCDATETIME(), 126) + 'Z' AS snapshotTime
@@ -53,7 +57,23 @@ export function retrospectiveReceiptAuditSql(scope: string, options: ReceiptAudi
       WHERE verified.kind = N'employee-cash-settlements' AND settlement.DestCashMoveID = cm.ID
         AND settlement.DestBranchID = @branchId
     ) settlementProof` : ''}
+    ${trace ? `OUTER APPLY (
+      SELECT COUNT(*) AS OriginCount, CASE WHEN COUNT(*) = 1 THEN MIN(reg.Id) END AS OriginId,
+        CASE WHEN COUNT(*) = 1 THEN MAX(CASE WHEN reg.Kind = N'post' AND reg.SourceRef LIKE N'income:%' THEN N'registered-income'
+          WHEN reg.Kind = N'transfer_in' THEN N'registered-transfer' ELSE N'other-registry' END) END AS OriginKind
+      FROM dbo.TreasuryMovementRegistry reg WHERE reg.CashMoveId = cm.ID AND reg.TenantId = @tenantId
+    ) registry
+    ${options.hasLedger ? `OUTER APPLY (
+      SELECT COUNT(*) AS LedgerCount, CASE WHEN COUNT(*) = 1 THEN MIN(l.ID) END AS LedgerId,
+        CASE WHEN COUNT(*) = 1 THEN MIN(l.EntryReason) END AS LedgerKind
+      FROM dbo.TblEmpLedgerEntry l JOIN dbo.TblEmp e ON e.EmpID = l.EmpID AND e.TenantId = @tenantId
+      WHERE l.CashMoveID = cm.ID AND l.BranchID = cm.BranchID AND l.EmpID = cm.EmpID AND l.EntryDirection = N'credit'
+        AND ISNULL(l.IsVoided,0) = 0 AND l.Amount = cm.GrandTolal AND cm.GrandTolal > 0
+        AND l.EntryDate = CONVERT(date, cm.invDate) AND l.RefType = N'TblCashMove' AND l.RefID = cm.ID
+        AND l.EntryReason IN (N'tip',N'advance_repayment',N'employee_funding')
+    ) traceLedger` : ''}` : ''}
     WHERE ${scope} AND cm.inOut = N'in'
+      ${trace ? "AND cm.ID IN (SELECT TRY_CONVERT(int,value) FROM STRING_SPLIT(@traceIds, N','))" : ''}
     ORDER BY cm.invDate DESC, cm.ID DESC;
   `;
 }

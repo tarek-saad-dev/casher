@@ -10,6 +10,9 @@ import { buildReceiptAudit, RECEIPT_AUDIT_POLICY, type ReceiptAuditInput } from 
 import { retrospectiveReceiptAuditSql, RETROSPECTIVE_RECEIPT_LIMIT } from '@/lib/treasury/retrospectiveReceiptAuditSql';
 import { tenantIdForBranchContext } from '@/platform/masterData/tenantScope';
 
+import { deductionOffsetReviewSql } from '@/lib/treasury/deductionOffsetReviewSql';
+import { parseTraceIds, buildProvenance } from '@/lib/treasury/receiptProvenance';
+
 const json = (data: object, status = 200) => NextResponse.json(data, {
   status, headers: { 'Cache-Control': 'private, no-store' },
 });
@@ -32,6 +35,8 @@ export async function GET(request: NextRequest) {
 
     const query = request.nextUrl.searchParams;
     if (id(query.get('expectedBranchId')) !== branch.branchId) return json({ error: 'الفرع اتغير. أعد فتح التقرير.' }, 409);
+    const trace = parseTraceIds(query.get('traceIds'));
+    if (trace === false) return json({ error: 'اختار من حركة واحدة إلى ٢٠ حركة مختلفة.' }, 400);
     const dateFrom = query.get('dateFrom'), dateTo = query.get('dateTo'), newDay = query.get('newDay');
     const shiftMoveId = id(query.get('shiftMoveId')), userId = id(query.get('userId'));
     const rawMethod = query.get('paymentMethodKey') ?? query.get('paymentMethodId');
@@ -66,13 +71,16 @@ export async function GET(request: NextRequest) {
     for (const [name, value] of Object.entries(filters)) {
       command.input(name, name === 'shiftMoveId' || name === 'userId' || name === 'methodId' ? sql.Int : sql.Date, value);
     }
-    const result = await command.query<ReceiptAuditInput>(retrospectiveReceiptAuditSql(where.join(' AND '), capabilities));
+    const scoped = where.join(' AND ');
+    if (trace) command.input('traceIds', sql.NVarChar(240), trace.join(','));
+    const offsets = trace && capabilities.hasLedger ? deductionOffsetReviewSql(scoped, true) : '';
+    const result = await command.query<ReceiptAuditInput>(retrospectiveReceiptAuditSql(scoped, capabilities, Boolean(trace)) + (offsets ? ';\n' + offsets : ''));
     if (result.recordset.length > RETROSPECTIVE_RECEIPT_LIMIT) return json({ error: 'النتائج كثيرة. اختار فترة أقصر.' }, 413);
     const audit = buildReceiptAudit(result.recordset);
     if (!audit) return json({ error: 'تفاصيل الوارد لم تتطابق. أعد تحميل التقرير.' }, 409);
     return json({
       branchId: branch.branchId, scope: { dateFrom, dateTo, newDay, shiftMoveId, cashierFilterApplied: userId !== null, method },
-      ...audit, snapshotTime: audit.snapshotTime ?? new Date().toISOString(),
+      ...audit, ...(trace ? { provenance: buildProvenance(trace, result.recordset, offsets ? (result.recordsets as unknown as Array<Record<string, unknown>[]>)[1] : []) } : {}), snapshotTime: audit.snapshotTime ?? new Date().toISOString(),
       policy: RECEIPT_AUDIT_POLICY, capabilities,
       classifiedProfitEnabled: isFinancialReportClassificationEnabled(),
     });

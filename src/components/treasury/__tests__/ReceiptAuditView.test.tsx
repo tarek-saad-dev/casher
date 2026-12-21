@@ -28,3 +28,20 @@ it('loads the linked day only, then clears its filters before an explicit date s
   expect(second.get('newDay')).toBeNull();
   expect(second.get('shiftMoveId')).toBeNull();
 });
+
+it('requests all displayed review rows in one exact trace batch', async () => {
+  const fetcher = vi.fn(async (url: string) => Response.json(url.includes('traceIds=') ? {
+    branchId: 7, provenance: [{ id: 19, available: true, canonicalCategory: 'معادلة', deductionCandidate: { count: 1, reciprocalCandidateId: 12 } }],
+  } : {
+    branchId: 7, snapshotTime: '2026-12-22T00:00:00Z', policy: 'retrospective-v1', count: 1, totalCents: 100,
+    classifiedProfitEnabled: false, capabilities: { hasLedger: true, hasSettlement: true },
+    totals: { verified: { cents: 0, count: 0 }, unchanged: { cents: 0, count: 0 }, review: { cents: 100, count: 1 } },
+    rows: [{ id: 19, date: '2026-12-21', categoryId: 3, recordedBucket: 'coded-category',
+      treatment: 'deduction-offset-review', status: 'review', amountCents: 100, evidence: null }],
+  }));
+  vi.stubGlobal('fetch', fetcher);
+  render(<BranchReceiptAudit branchId={7} branchName="Gleem" query="dateFrom=2026-12-01&dateTo=2026-12-21" />);
+  fireEvent.click(await screen.findByRole('button', { name: /تتبّع كل حركات المراجعة/ }));
+  expect(await screen.findByText(/مرشّح غير مثبت #12/)).toBeTruthy();
+  expect(fetcher.mock.calls[1][0]).toContain('traceIds=19');
+});

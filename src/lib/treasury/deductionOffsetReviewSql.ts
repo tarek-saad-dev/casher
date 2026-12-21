@@ -1,9 +1,9 @@
 import { liveCashMovePredicate } from './liveCashMoveSql';
 
 /** Review evidence only: matching dimensions never turn an old offset into a proven relationship. */
-export function deductionOffsetReviewSql(scope: string): string {
+export function deductionOffsetReviewSql(scope: string, exactCandidates = false): string {
   return `
-    WITH LegacyDeductionReceipts AS (
+    WITH ${exactCandidates ? 'ExactTraceIds AS (SELECT TRY_CONVERT(int, value) AS id FROM STRING_SPLIT(@traceIds, N\',\')), ' : ''}LegacyDeductionReceipts AS (
       SELECT cm.ID, cm.BranchID, cm.invDate, cm.invTime, cm.BusinessDayID, cm.ShiftMoveID, cm.PaymentMethodID, cm.GrandTolal
       FROM dbo.TblCashMove cm
       LEFT JOIN dbo.TblShiftMove sm ON sm.ID = cm.ShiftMoveID
@@ -34,16 +34,21 @@ export function deductionOffsetReviewSql(scope: string): string {
     ), Counts AS (
       SELECT incomingId, COUNT(*) AS candidateCount FROM CandidatePairs GROUP BY incomingId
     ), ReciprocalCandidates AS (
-      SELECT pairs.incomingId FROM CandidatePairs pairs
+      SELECT pairs.incomingId, pairs.outgoingId FROM CandidatePairs pairs
       INNER JOIN Counts countIncoming ON countIncoming.incomingId = pairs.incomingId AND countIncoming.candidateCount = 1
       WHERE NOT EXISTS (SELECT 1 FROM CandidatePairs other WHERE other.outgoingId = pairs.outgoingId AND other.incomingId <> pairs.incomingId)
     )
-    SELECT COUNT(*) AS reviewCount, COALESCE(SUM(incoming.GrandTolal), 0) AS reviewAmount,
+    ${exactCandidates ? `SELECT incoming.ID AS movementId, COALESCE(counts.candidateCount, 0) AS candidateCount,
+      excl.outgoingId AS reciprocalCandidateId
+      FROM LegacyDeductionReceipts incoming
+      LEFT JOIN Counts counts ON counts.incomingId = incoming.ID
+      LEFT JOIN ReciprocalCandidates excl ON excl.incomingId = incoming.ID
+      WHERE incoming.ID IN (SELECT id FROM ExactTraceIds);` : `SELECT COUNT(*) AS reviewCount, COALESCE(SUM(incoming.GrandTolal), 0) AS reviewAmount,
       COUNT(excl.incomingId) AS uniqueCandidateCount,
       COUNT(counts.incomingId) - COUNT(excl.incomingId) AS ambiguousCount,
       COUNT(*) - COUNT(counts.incomingId) AS withoutCandidateCount
     FROM LegacyDeductionReceipts incoming
     LEFT JOIN Counts counts ON counts.incomingId = incoming.ID
-    LEFT JOIN ReciprocalCandidates excl ON excl.incomingId = incoming.ID;
+    LEFT JOIN ReciprocalCandidates excl ON excl.incomingId = incoming.ID;`}
   `;
 }

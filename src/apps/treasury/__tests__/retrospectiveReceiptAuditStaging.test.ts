@@ -1,6 +1,7 @@
 import sql from 'mssql';
 import { describe, expect, it } from 'vitest';
 import { setCashMoveReversalColumnsCacheForTests } from '@/lib/treasury/liveCashMoveSql';
+import { buildProvenance } from '@/lib/treasury/receiptProvenance';
 import { buildReceiptAudit, type ReceiptAuditInput } from '@/lib/treasury/retrospectiveReceiptAudit';
 import { retrospectiveReceiptAuditSql } from '@/lib/treasury/retrospectiveReceiptAuditSql';
 
@@ -16,7 +17,7 @@ describe.runIf(process.env.RETROSPECTIVE_RECEIPT_AUDIT_STAGING === '1')('receipt
       setCashMoveReversalColumnsCacheForTests(true);
       const commandSql = retrospectiveReceiptAuditSql(
         'cm.BranchID = @branchId AND cm.invDate >= @dateFrom AND cm.invDate <= @dateTo AND (sm.ID IS NULL OR sm.BranchID = @branchId) AND cm.IsReversed = 0',
-        { hasLedger: true, hasSettlement: false },
+        { hasLedger: true, hasSettlement: false }, true,
       ).replace(/dbo\.(TreasuryMovementRegistry|TblCashMove|TblShiftMove|TblNewDay|TblPaymentMethods|TblExpINCat|TblExpCatEmpMap|TblEmpLedgerEntry|TblEmp|TblSettingValues|Location)\b/g, 'Fixture$1');
       // Query-scoped CTEs only; the production expression and joins are unchanged apart from substituting table names.
       const tx = new sql.Transaction(pool);
@@ -24,7 +25,7 @@ describe.runIf(process.env.RETROSPECTIVE_RECEIPT_AUDIT_STAGING === '1')('receipt
       try {
         const result = await new sql.Request(tx).input('branchId', sql.Int, 1)
           .input('tenantId', sql.UniqueIdentifier, '00000000-0000-0000-0000-000000000001')
-          .input('dateFrom', sql.Date, '2026-12-01').input('dateTo', sql.Date, '2026-12-21')
+          .input('traceIds', sql.NVarChar(240), '2,3,4,5,6,7,9').input('dateFrom', sql.Date, '2026-12-01').input('dateTo', sql.Date, '2026-12-21')
           .query<ReceiptAuditInput>(`
             WITH FixtureTblCashMove AS (
               SELECT ID, BranchID, ExpINID, PaymentMethodID, invType, inOut, EmpID, IsReversed,
@@ -75,6 +76,12 @@ describe.runIf(process.env.RETROSPECTIVE_RECEIPT_AUDIT_STAGING === '1')('receipt
             ${commandSql}
           `);
         const audited = buildReceiptAudit(result.recordset)!;
+        const trace = buildProvenance([2,4,6,7], result.recordset, [{ movementId: 4, candidateCount: 1, reciprocalCandidateId: 90 }]);
+        expect(trace).toMatchObject([
+          { id: 2, available: true, registryKind: 'registered-transfer' },
+          { id: 4, available: true, ledgerKind: 'tip', ledgerId: 10, deductionCandidate: { proven: false } },
+          { id: 6, available: false }, { id: 7, ledgerCount: 2, ledgerId: null },
+        ]);
         expect(audited.totalCents).toBe(20500);
         expect(audited.rows[0]).toMatchObject({ id: 9, categoryId: null, methodId: null, amountCents: 500 });
         expect(audited.rows.map(r => [r.id, r.treatment, r.evidence?.id ?? null])).toEqual([
