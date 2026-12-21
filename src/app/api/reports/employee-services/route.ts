@@ -1,3 +1,4 @@
+import { companyInvoicePredicate } from '@/lib/reports/companyInvoiceScope';
 import { NextRequest, NextResponse } from 'next/server';
 import { getPool, sql } from '@/lib/db';
 import {
@@ -132,6 +133,7 @@ export async function GET(req: NextRequest) {
         AND CAST(h.invDate AS date) <= @toDate
         AND h.invType = N'مبيعات'
         AND ${branchFilterSql}
+        AND ${companyInvoicePredicate()}
     `);
     const salesHeadsCount: number = headCountRes.recordset[0]?.SalesHeadsCount ?? 0;
 
@@ -148,6 +150,7 @@ export async function GET(req: NextRequest) {
           AND CAST(h.invDate AS date) <= @toDate
           AND h.invType = N'مبيعات'
           AND ${branchFilterSql}
+        AND ${companyInvoicePredicate()}
       `);
     const salesDetailsCount: number = detailCountRes.recordset[0]?.SalesDetailsCount ?? 0;
 
@@ -168,6 +171,7 @@ export async function GET(req: NextRequest) {
           AND CAST(h.invDate AS date) <= @toDate
           AND h.invType = N'مبيعات'
           AND ${branchFilterSql}
+        AND ${companyInvoicePredicate()}
         ORDER BY h.invDate DESC, h.invTime DESC
       `);
     const sampleRows = sampleRes.recordset;
@@ -181,6 +185,7 @@ export async function GET(req: NextRequest) {
         WHERE CAST(h.invDate AS date) >= @fromDate
           AND CAST(h.invDate AS date) <= @toDate
           AND ${branchFilterSql}
+        AND ${companyInvoicePredicate()}
         GROUP BY h.invType
         ORDER BY cnt DESC
       `);
@@ -213,6 +218,7 @@ export async function GET(req: NextRequest) {
       AND CAST(h.invDate AS date) <= @toDate
       AND h.invType = N'مبيعات'
       AND ${branchFilterSql}
+        AND ${companyInvoicePredicate()}
     `;
 
     const headersResult = await bindBranchIds(db.request()

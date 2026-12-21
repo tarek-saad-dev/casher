@@ -1,3 +1,4 @@
+import { companyCashMovePredicate } from '@/lib/reports/companyInvoiceScope';
 import { NextRequest, NextResponse } from 'next/server';
 import { getPool, sql } from '@/lib/db';
 import { liveCashMovePredicate } from '@/lib/treasury/liveCashMoveSql';
@@ -86,10 +87,11 @@ export async function GET(req: NextRequest) {
           ISNULL(SUM(GrandTolal), 0) AS TotalExpenses,
           COUNT(*) AS TransactionCount,
           ISNULL(AVG(GrandTolal), 0) AS AvgTransaction
-        FROM [dbo].[TblCashMove]
+        FROM [dbo].[TblCashMove] cm
         WHERE invType = N'مصروفات' 
           AND inOut = N'out'
-          AND ${liveCashMovePredicate()}
+          AND ${liveCashMovePredicate('cm')}
+          AND ${companyCashMovePredicate()}
           AND YEAR(invDate) = @year
           AND MONTH(invDate) = @month
           AND ${summaryQ.branchFilter}
@@ -113,6 +115,7 @@ export async function GET(req: NextRequest) {
         WHERE cm.invType = N'مصروفات' 
           AND cm.inOut = N'out'
           AND ${liveCashMovePredicate('cm')}
+          AND ${companyCashMovePredicate()}
           AND YEAR(cm.invDate) = @year
           AND MONTH(cm.invDate) = @month
           AND ${uncategorizedQ.branchFilter}
@@ -140,6 +143,7 @@ export async function GET(req: NextRequest) {
         WHERE cm.invType = N'مصروفات' 
           AND cm.inOut = N'out'
           AND ${liveCashMovePredicate('cm')}
+          AND ${companyCashMovePredicate()}
           AND YEAR(cm.invDate) = @year
           AND MONTH(cm.invDate) = @month
           AND ${topCategoryQ.branchFilter}
@@ -163,10 +167,11 @@ export async function GET(req: NextRequest) {
           invDate,
           SUM(GrandTolal) AS Amount,
           COUNT(*) AS Count
-        FROM [dbo].[TblCashMove]
+        FROM [dbo].[TblCashMove] cm
         WHERE invType = N'مصروفات' 
           AND inOut = N'out'
-          AND ${liveCashMovePredicate()}
+          AND ${liveCashMovePredicate('cm')}
+          AND ${companyCashMovePredicate()}
           AND YEAR(invDate) = @year
           AND MONTH(invDate) = @month
           AND ${highestDayQ.branchFilter}
@@ -195,6 +200,7 @@ export async function GET(req: NextRequest) {
         WHERE cm.invType = N'مصروفات' 
           AND cm.inOut = N'out'
           AND ${liveCashMovePredicate('cm')}
+          AND ${companyCashMovePredicate()}
           AND YEAR(cm.invDate) = @year
           AND MONTH(cm.invDate) = @month
           AND ${topPaymentQ.branchFilter}
@@ -225,6 +231,7 @@ export async function GET(req: NextRequest) {
         WHERE cm.invType = N'مصروفات' 
           AND cm.inOut = N'out'
           AND ${liveCashMovePredicate('cm')}
+          AND ${companyCashMovePredicate()}
           AND YEAR(cm.invDate) = @year
           AND MONTH(cm.invDate) = @month
           AND ${categoryQ.branchFilter}
@@ -248,10 +255,11 @@ export async function GET(req: NextRequest) {
           invDate,
           SUM(GrandTolal) AS Amount,
           COUNT(*) AS Count
-        FROM [dbo].[TblCashMove]
+        FROM [dbo].[TblCashMove] cm
         WHERE invType = N'مصروفات' 
           AND inOut = N'out'
-          AND ${liveCashMovePredicate()}
+          AND ${liveCashMovePredicate('cm')}
+          AND ${companyCashMovePredicate()}
           AND YEAR(invDate) = @year
           AND MONTH(invDate) = @month
           AND ${dailyQ.branchFilter}
@@ -313,6 +321,7 @@ export async function GET(req: NextRequest) {
         WHERE cm.invType = N'مصروفات' 
           AND cm.inOut = N'out'
           AND ${liveCashMovePredicate('cm')}
+          AND ${companyCashMovePredicate()}
           AND YEAR(cm.invDate) = @year
           AND MONTH(cm.invDate) = @month
           AND ${transactionsQ.branchFilter}
@@ -402,6 +411,7 @@ export async function GET(req: NextRequest) {
         year,
         month,
         branchId: scope.mode === 'single' ? scope.branchId : null,
+        companyReport: true,
         invTypeFilter: 'expense',
         legacyTotals: {
           totalExpenses,

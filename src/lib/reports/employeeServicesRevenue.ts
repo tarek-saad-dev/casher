@@ -1,4 +1,5 @@
 import 'server-only';
+import { companyInvoicePredicate } from '@/lib/reports/companyInvoiceScope';
 import { getPool, sql } from '@/lib/db';
 
 /** SQL expression for net service-line revenue — matches employee-services report. */
@@ -72,6 +73,7 @@ export async function getEmployeeRevenueByDate(
         AND CAST(h.invDate AS date) < @endDateExclusive
         AND ${EMPLOYEE_SERVICES_INVOICE_FILTER}
         AND d.EmpID = @employeeId
+        AND ${companyInvoicePredicate()}
         ${branchFilter}
       GROUP BY CAST(h.invDate AS date)
     `);
@@ -132,6 +134,7 @@ export async function getAllEmployeesRevenueTotal(
       WHERE CAST(h.invDate AS date) >= @startDate
         AND CAST(h.invDate AS date) < @endDateExclusive
         AND ${EMPLOYEE_SERVICES_INVOICE_FILTER}
+        AND ${companyInvoicePredicate()}
         ${branchId !== undefined ? 'AND h.BranchID = @branchId' : ''}
     `);
 

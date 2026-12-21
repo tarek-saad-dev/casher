@@ -113,6 +113,7 @@ export async function GET(req: NextRequest) {
         year,
         month,
         branchId: scope.branchId,
+        companyReport: true,
         salesRevenueOverride: report.totalRevenue,
         legacyTotals: {
           totalRevenue: report.totalRevenue,
