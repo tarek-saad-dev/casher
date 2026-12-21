@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { Lock, X, AlertTriangle, CheckCircle, Loader2 } from 'lucide-react';
+import TreasuryDailyIncomeSources from '@/components/treasury/TreasuryDailyIncomeSources';
 import type {
   DailyTreasuryData,
   PaymentMethodBreakdown,
@@ -31,6 +32,7 @@ export default function ShiftCloseReconPanel({
     initialMethods?.filter((pm) => pm.paymentMethodId != null) ?? [],
   );
   const [loadingSummary, setLoadingSummary] = useState(true);
+  const [income, setIncome] = useState<{ sources: DailyTreasuryData['incomeSources']; total: number } | null>(null);
   const [countedAmounts, setCountedAmounts] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [variances, setVariances] = useState<Record<string, number>>({});
@@ -41,10 +43,11 @@ export default function ShiftCloseReconPanel({
     let cancelled = false;
     (async () => {
       setLoadingSummary(true);
+      setIncome(null);
       setError(null);
       try {
         const res = await fetch(
-          `/api/treasury/daily-summary?shiftMoveId=${encodeURIComponent(String(shiftMoveId))}`,
+          `/api/treasury/daily-summary?shiftMoveId=${encodeURIComponent(String(shiftMoveId))}&includeIncomeSources=1`,
         );
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
@@ -54,6 +57,7 @@ export default function ShiftCloseReconPanel({
         if (cancelled) return;
         const methods = (data.paymentMethods || []).filter((pm) => pm.paymentMethodId != null);
         setPaymentMethods(methods);
+        setIncome({ sources: data.incomeSources, total: data.summary.totalInflow });
         const initial: Record<string, string> = {};
         methods.forEach((pm) => {
           initial[pm.paymentMethodKey] = pm.net.toFixed(2);
@@ -192,6 +196,8 @@ export default function ShiftCloseReconPanel({
               {error}
             </div>
           )}
+
+          {!loadingSummary && income && <div className="mb-4"><TreasuryDailyIncomeSources {...income} /></div>}
 
           {loadingSummary ? (
             <div className="flex flex-col items-center justify-center gap-3 py-12 text-muted-foreground">

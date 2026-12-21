@@ -15,7 +15,11 @@ vi.mock('@/components/treasury/TreasuryFiltersBar', () => ({ default: () => null
 vi.mock('@/components/treasury/TreasuryHoldBreakdown', () => ({ default: () => null }));
 vi.mock('@/components/treasury/PaymentMethodBreakdownTable', () => ({ default: () => null }));
 vi.mock('@/components/treasury/TreasuryMovementsTable', () => ({ default: () => null }));
-vi.mock('@/components/treasury/TreasuryClosePanel', () => ({ default: () => <div>Close panel</div> }));
+vi.mock('@/components/treasury/TreasuryClosePanel', () => ({ default: ({
+  incomeSources, totalInflow,
+}: { incomeSources?: { key: string }[]; totalInflow?: number }) => (
+  <div><span>Close panel</span><span>{incomeSources?.map(source => source.key).join(',')}:{totalInflow}</span></div>
+) }));
 vi.mock('@/components/treasury/ShiftCloseReconPanel', () => ({ default: () => null }));
 vi.mock('@/components/reports/FinancialClassificationPanel', () => ({ default: () => null }));
 vi.mock('@/components/treasury/PaymentMethodDetailsModal', () => ({ default: () => null }));
@@ -114,4 +118,43 @@ it('requests a compact period summary only when a permitted viewer expands the a
   view.rerender(<TreasuryDailyView />);
   expect(screen.queryByText('صافي خدمات فواتير الفترة')).toBeNull();
   expect(await screen.findByText('مبيعات المنتجات')).toBeDefined();
+});
+
+
+it('restores audited manager routes and exact closing breakdown without replacing the past-date menu', async () => {
+  session.branch = 4;
+  session.manager = true;
+  const fetchMock = vi.fn((url: string) => {
+    if (url === '/api/treasury/current') return Promise.resolve(response({ currentDay: { newDay: '2026-12-21' } }));
+    if (url.includes('/movements')) return Promise.resolve(response({ movements: [], pagination: {} }));
+    return Promise.resolve(response(data(120)));
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  render(<TreasuryDailyView />);
+  const audit = await screen.findByRole('link', { name: 'مراجعة إيصالات الخزنة' });
+  expect(audit.getAttribute('href')).toBe('/treasury/daily/receipt-audit?newDay=2026-12-21');
+  expect(screen.getByRole('link', { name: 'مطابقة الفواتير والخزنة' }).getAttribute('href')).toContain('cashDateBasis=business-day');
+  expect(screen.getByRole('button', { name: /حركة بتاريخ سابق|حركة سابقة/ })).toHaveProperty('type', 'button');
+  fireEvent.click(screen.getByRole('button', { name: 'قفل اليوم' }));
+  expect(screen.getByText('products:120')).toBeDefined();
+  const urls = fetchMock.mock.calls.map(([url]) => url);
+  expect(urls.some(url => url.includes('/movements') && url.includes('groupInternalTransfers=1'))).toBe(true);
+  expect(urls.some(url => url.includes('includeProfessionalIncomeGroups=1') && url.includes('expectedBranchId=4'))).toBe(true);
+});
+
+it('restores ordinary cash-in groups for cashier without issuing any privileged drilldown scope', async () => {
+  session.branch = 4;
+  const fetchMock = vi.fn((url: string) => {
+    if (url === '/api/treasury/current') return Promise.resolve(response({ currentDay: { newDay: '2026-12-21' }, currentShift: { shiftMoveId: 6 } }));
+    if (url.includes('/movements')) return Promise.resolve(response({ movements: [], pagination: {} }));
+    return Promise.resolve(response(data(120)));
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  render(<TreasuryDailyView canCloseDay={false} canCloseShift canTransfer={false}
+    canAddPastRevenue={false} canAddPastExpense={false} canDeleteMove={false} />);
+  expect(await screen.findByText('تفصيل إجمالي الوارد')).toBeDefined();
+  expect(screen.queryByRole('link', { name: /مراجعة إيصالات الخزنة|مطابقة الفواتير والخزنة/ })).toBeNull();
+  const urls = fetchMock.mock.calls.map(([url]) => url);
+  expect(urls.some(url => url.includes('includeIncomeSources=1') && url.includes('shiftMoveId=6'))).toBe(true);
+  expect(urls.some(url => url.includes('includeProfessionalIncomeGroups=1') || url.includes('/invoice-reconciliation'))).toBe(false);
 });

@@ -2,10 +2,13 @@
 
 import { useState, useEffect } from 'react';
 import { Lock, Save, X, AlertTriangle, CheckCircle } from 'lucide-react';
-import type { PaymentMethodBreakdown, ReconciliationInput, VarianceStatus } from '@/lib/types/treasury';
+import TreasuryDailyIncomeSources from '@/components/treasury/TreasuryDailyIncomeSources';
+import type { DailyTreasuryData, PaymentMethodBreakdown, ReconciliationInput, VarianceStatus } from '@/lib/types/treasury';
 
 interface TreasuryClosePanelProps {
   paymentMethods: PaymentMethodBreakdown[];
+  incomeSources: DailyTreasuryData['incomeSources'];
+  totalInflow: number;
   newDay: string;
   shiftMoveId?: number;
   onClose: () => void;
@@ -14,6 +17,8 @@ interface TreasuryClosePanelProps {
 
 export default function TreasuryClosePanel({ 
   paymentMethods, 
+  incomeSources,
+  totalInflow,
   newDay,
   shiftMoveId,
   onClose,
@@ -181,6 +186,8 @@ export default function TreasuryClosePanel({
               {error}
             </div>
           )}
+
+          <div className="mb-4"><TreasuryDailyIncomeSources sources={incomeSources} total={totalInflow} /></div>
 
           <div className="space-y-4">
             {paymentMethods.map((pm) => {
