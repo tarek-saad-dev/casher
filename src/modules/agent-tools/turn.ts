@@ -21,15 +21,18 @@ import {
 import {
   buildAgentEscalation,
   escalationReasonForResult,
-  logAgentEscalation,
   type AgentEscalationSink,
 } from './escalation';
+import { selectAgentToolEscalationSink } from './sinkConfig';
+import { createLogger } from '@/lib/observability/logger';
 import { isAgentToolsP1Enabled } from './featureFlag';
 import type { AgentToolInput } from './inputSchema';
 import { MAX_AGENT_TOOL_CALLS_PER_TURN } from './types';
 
 /** Hard ceiling on calls in one request, well above the turn budget, so a bad client cannot flood. */
 export const MAX_TOOL_CALLS_PER_REQUEST = 10;
+
+const turnLogger = createLogger({ scope: 'agent-tools' });
 
 const TOOL_NAME_RE = /^[a-z][a-z0-9_]{0,63}$/;
 
@@ -199,7 +202,7 @@ export async function runAgentToolTurn(
   }
 
   const execute = deps.execute ?? executeAgentToolDefault;
-  const escalate = deps.escalate ?? logAgentEscalation;
+  const escalate = deps.escalate ?? selectAgentToolEscalationSink();
   const newTurnId = deps.newTurnId ?? randomUUID;
   const turnId = newTurnId();
   const budget = new AgentToolTurnBudget(MAX_AGENT_TOOL_CALLS_PER_TURN);
@@ -265,6 +268,18 @@ async function raiseEscalationIfNeeded(
     requestId: ctx.requestId,
     tool: failed.tool,
   });
-  await escalate(record);
+  try {
+    await escalate(record);
+  } catch (error) {
+    // The turn's results are what the requester asked for; a failed escalation write must not
+    // destroy them. The record is lost, so the envelope reports no escalation id rather than one
+    // that points at nothing, and the failure is logged for the operator.
+    turnLogger.error('agent_escalation_write_failed', {
+      escalationId: record.escalationId,
+      reason: record.reason,
+      error: error instanceof Error ? error.message : 'escalation sink failed',
+    });
+    return null;
+  }
   return record.escalationId;
 }
