@@ -10,7 +10,7 @@
  */
 
 /** HTTP methods a tool may wrap. `POST` is a write and needs a shift and the token's write grant. */
-export type AgentToolMethod = 'GET' | 'POST' | 'PATCH';
+export type AgentToolMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 
 /**
  * One permission check, mirroring the check the wrapped route performs in its own handler.
@@ -71,6 +71,16 @@ export type AgentToolDefinition = {
    * cannot express (nested objects, arrays). Absent for the flat case. */
   readonly bodyMap?: (values: Readonly<Record<string, string>>) => Record<string, unknown>;
   /**
+   * Work the tool does before its route runs: resolving a name or a phone number into the id the
+   * route wants, for example. It receives the validated fields and may add to them. It runs under
+   * the same minted identity as the route call, after the shift and branch gates, so anything it
+   * looks up or creates is the same person's.
+   */
+  readonly prepare?: (
+    values: Readonly<Record<string, string>>,
+    ctx: AgentToolPrepareContext,
+  ) => Promise<Readonly<Record<string, string>>>;
+  /**
    * A write that must not run until the owner says so in writing: money, price, permission or
    * delete. The bridge refuses it unless the token names it in `approvedWrites`.
    */
@@ -96,6 +106,23 @@ export type AgentToolRouteModule = {
   readonly GET?: AgentToolRouteInvoker;
   readonly POST?: AgentToolRouteInvoker;
   readonly PATCH?: AgentToolRouteInvoker;
+  readonly PUT?: AgentToolRouteInvoker;
+  readonly DELETE?: AgentToolRouteInvoker;
+};
+
+/** One internal call a `prepare` step may make, over the same loopback and session as the tool. */
+export type AgentToolPrepareCall = (input: {
+  readonly path: string;
+  readonly method?: AgentToolMethod;
+  readonly query?: Readonly<Record<string, string>>;
+  readonly body?: unknown;
+}) => Promise<{ readonly status: number; readonly data: unknown }>;
+
+export type AgentToolPrepareContext = {
+  readonly tenantId: string;
+  readonly branchId: number;
+  readonly userId: number;
+  readonly call: AgentToolPrepareCall;
 };
 
 export const AGENT_TOOL_CATALOG_VERSION = 1;

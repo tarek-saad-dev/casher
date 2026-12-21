@@ -22,7 +22,7 @@ export type LoopbackRequest = {
   /** Token label, so the route's own logs can tell a service call from a browser one. */
   readonly caller: string;
   /** `GET` for reads, `POST` for writes. */
-  readonly method?: 'GET' | 'POST' | 'PATCH';
+  readonly method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   /** JSON body for a `POST`. */
   readonly body?: unknown;
   readonly timeoutMs?: number;
