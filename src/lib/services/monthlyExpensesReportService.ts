@@ -1,4 +1,5 @@
 import 'server-only';
+import { companyCashMovePredicate } from '@/lib/reports/companyInvoiceScope';
 
 import { getPool, sql } from '@/lib/db';
 import { roundMoney } from '@/lib/reportMonthUtils';
@@ -9,7 +10,8 @@ import { liveCashMovePredicate } from '@/lib/treasury/liveCashMoveSql';
 const EXPENSE_BASE_WHERE = `
   invType = N'مصروفات'
   AND inOut = N'out'
-  AND ${liveCashMovePredicate()}
+  AND ${liveCashMovePredicate('cm')}
+  AND ${companyCashMovePredicate()}
   AND YEAR(invDate) = @year
   AND MONTH(invDate) = @month
   AND BranchID = @branchId
@@ -38,7 +40,7 @@ export async function getMonthlyExpensesTotal(
     .input('branchId', sql.Int, branchId)
     .query(`
       SELECT ISNULL(SUM(GrandTolal), 0) AS TotalExpenses
-      FROM [dbo].[TblCashMove]
+      FROM [dbo].[TblCashMove] cm
       WHERE ${EXPENSE_BASE_WHERE}
     `);
 
@@ -72,6 +74,7 @@ export async function getMonthlyExpensesByCategory(
       WHERE cm.invType = N'مصروفات'
         AND cm.inOut = N'out'
         AND ${liveCashMovePredicate('cm')}
+        AND ${companyCashMovePredicate()}
         AND YEAR(cm.invDate) = @year
         AND MONTH(cm.invDate) = @month
         AND cm.BranchID = @branchId

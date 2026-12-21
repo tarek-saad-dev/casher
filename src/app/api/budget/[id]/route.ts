@@ -1,3 +1,4 @@
+import { companyCashMovePredicate, companyInvoicePredicate } from '@/lib/reports/companyInvoiceScope';
 import { liveCashMovePredicate } from '@/lib/treasury/liveCashMoveSql';
 import { NextRequest, NextResponse } from 'next/server';
 import { getPool, sql } from '@/lib/db';
@@ -71,9 +72,10 @@ export async function GET(
       .input('yr', sql.Int, yr).input('mo', sql.Int, mo)
       .query(`
         SELECT ExpINID, SUM(GrandTolal) AS Amt
-        FROM [dbo].[TblCashMove]
+        FROM [dbo].[TblCashMove] cm
         WHERE invType = N'مصروفات' AND inOut = N'out'
-          AND ${liveCashMovePredicate()}
+          AND ${liveCashMovePredicate('cm')}
+          AND ${companyCashMovePredicate()}
           AND YEAR(invDate) = @yr AND MONTH(invDate) = @mo
         GROUP BY ExpINID
       `);
@@ -90,8 +92,9 @@ export async function GET(
       .query(`
         SELECT ISNULL(SUM(GrandTotal), 0) AS Total,
                COUNT(*) AS Cnt
-        FROM [dbo].[TblinvServHead]
+        FROM [dbo].[TblinvServHead] h
         WHERE invType = N'مبيعات'
+          AND ${companyInvoicePredicate()}
           AND YEAR(invDate) = @yr AND MONTH(invDate) = @mo
       `);
     const actualRevenue = salesResult.recordset[0]?.Total || 0;
@@ -102,9 +105,10 @@ export async function GET(
       .input('yr', sql.Int, yr).input('mo', sql.Int, mo)
       .query(`
         SELECT ISNULL(SUM(GrandTolal), 0) AS Total
-        FROM [dbo].[TblCashMove]
+        FROM [dbo].[TblCashMove] cm
         WHERE invType = N'ايرادات' AND inOut = N'in'
-          AND ${liveCashMovePredicate()}
+          AND ${liveCashMovePredicate('cm')}
+          AND ${companyCashMovePredicate()}
           AND YEAR(invDate) = @yr AND MONTH(invDate) = @mo
       `);
     const actualOtherIncome = incResult.recordset[0]?.Total || 0;
@@ -119,8 +123,9 @@ export async function GET(
         SELECT YEAR(invDate)*100+MONTH(invDate) AS ym,
                SUM(GrandTotal) AS monthly_sales,
                COUNT(*) AS inv_count
-        FROM [dbo].[TblinvServHead]
+        FROM [dbo].[TblinvServHead] h
         WHERE invType = N'مبيعات'
+          AND ${companyInvoicePredicate()}
           AND invDate >= DATEADD(month, -6, GETDATE())
           AND invDate < CAST(GETDATE() AS DATE)
         GROUP BY YEAR(invDate)*100+MONTH(invDate)

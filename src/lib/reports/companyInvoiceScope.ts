@@ -53,10 +53,27 @@ export function companyInvoicePredicate(h: HeaderAlias = 'h'): string {
 export function companyCashMovePredicate(): string {
   return `NOT EXISTS (
     SELECT 1 FROM dbo.TblinvServHead productHead
-    WHERE productHead.invID = cm.invID
-      AND productHead.invType = cm.invType
-      AND productHead.BranchID = cm.BranchID
-      AND cm.invType IN (N'مبيعات', N'مبيعات بالكارت')
+    WHERE productHead.BranchID = cm.BranchID
       AND NOT ${companyInvoicePredicate('productHead')}
+      AND (
+        (productHead.invID = cm.invID AND productHead.invType = cm.invType
+          AND cm.invType IN (N'مبيعات', N'مبيعات بالكارت'))
+        OR (
+          -- Legacy clearing transfers have separate IDs. Require the configured
+          -- transfer category and exact generated note, not arbitrary note text.
+          productHead.invType = N'مبيعات'
+          AND EXISTS (
+            SELECT 1 FROM dbo.TblSettingValues splitSetting
+            WHERE splitSetting.Value = cm.ExpINID
+              AND ((cm.invType = N'ايرادات' AND cm.inOut = N'in' AND splitSetting.Name = N'SplitIncomeCatID')
+                OR (cm.invType = N'مصروفات' AND cm.inOut = N'out' AND splitSetting.Name = N'SplitExpenseCatID'))
+          )
+          AND (
+            (CAST(cm.invDate AS date) = CAST(productHead.invDate AS date)
+              AND cm.Notes LIKE CONCAT(N'تسوية فاتورة ', productHead.invID, N' - حساب التسوية إلى %'))
+            OR cm.Notes = CONCAT(N'إلغاء فاتورة ', productHead.invID, N' - عكس تسوية الدفع المختلط')
+          )
+        )
+      )
   )`;
 }

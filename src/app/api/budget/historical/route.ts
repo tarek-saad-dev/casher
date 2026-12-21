@@ -1,3 +1,4 @@
+import { companyCashMovePredicate, companyInvoicePredicate } from '@/lib/reports/companyInvoiceScope';
 import { NextResponse } from 'next/server';
 import { liveCashMovePredicate } from '@/lib/treasury/liveCashMoveSql';
 import { getPool } from '@/lib/db';
@@ -63,8 +64,9 @@ export async function GET() {
           YEAR(invDate) * 100 + MONTH(invDate) AS yr_mo,
           SUM(GrandTotal) AS monthly_total,
           COUNT(*) AS invoice_count
-        FROM [dbo].[TblinvServHead]
+        FROM [dbo].[TblinvServHead] h
         WHERE invType = N'مبيعات'
+          AND ${companyInvoicePredicate()}
           AND invDate >= DATEADD(month, -6, GETDATE())
           AND invDate < CAST(GETDATE() AS DATE)
         GROUP BY YEAR(invDate) * 100 + MONTH(invDate)
@@ -79,9 +81,10 @@ export async function GET() {
         SELECT
           YEAR(invDate) * 100 + MONTH(invDate) AS yr_mo,
           SUM(GrandTolal) AS monthly_total
-        FROM [dbo].[TblCashMove]
+        FROM [dbo].[TblCashMove] cm
         WHERE invType = N'مصروفات' AND inOut = N'out'
-          AND ${liveCashMovePredicate()}
+          AND ${liveCashMovePredicate('cm')}
+          AND ${companyCashMovePredicate()}
           AND invDate >= DATEADD(month, -6, GETDATE())
           AND invDate < CAST(GETDATE() AS DATE)
         GROUP BY YEAR(invDate) * 100 + MONTH(invDate)
@@ -96,9 +99,10 @@ export async function GET() {
         SELECT
           YEAR(invDate) * 100 + MONTH(invDate) AS yr_mo,
           SUM(GrandTolal) AS monthly_total
-        FROM [dbo].[TblCashMove]
+        FROM [dbo].[TblCashMove] cm
         WHERE invType = N'ايرادات' AND inOut = N'in'
-          AND ${liveCashMovePredicate()}
+          AND ${liveCashMovePredicate('cm')}
+          AND ${companyCashMovePredicate()}
           AND invDate >= DATEADD(month, -6, GETDATE())
           AND invDate < CAST(GETDATE() AS DATE)
         GROUP BY YEAR(invDate) * 100 + MONTH(invDate)
@@ -117,9 +121,10 @@ export async function GET() {
           ExpINID,
           YEAR(invDate) * 100 + MONTH(invDate) AS yr_mo,
           SUM(GrandTolal) AS monthly_total
-        FROM [dbo].[TblCashMove]
+        FROM [dbo].[TblCashMove] cm
         WHERE invType = N'مصروفات' AND inOut = N'out'
-          AND ${liveCashMovePredicate()}
+          AND ${liveCashMovePredicate('cm')}
+          AND ${companyCashMovePredicate()}
           AND invDate >= DATEADD(month, -6, GETDATE())
           AND invDate < CAST(GETDATE() AS DATE)
           AND ExpINID IS NOT NULL

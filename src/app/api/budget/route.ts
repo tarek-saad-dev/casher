@@ -1,3 +1,4 @@
+import { companyCashMovePredicate, companyInvoicePredicate } from '@/lib/reports/companyInvoiceScope';
 import { NextRequest, NextResponse } from 'next/server';
 import { liveCashMovePredicate } from '@/lib/treasury/liveCashMoveSql';
 import { getPool, sql } from '@/lib/db';
@@ -49,9 +50,10 @@ export async function GET() {
         .input('yr', sql.Int, yr).input('mo', sql.Int, mo)
         .query(`
           SELECT ISNULL(SUM(GrandTolal), 0) AS Total
-          FROM [dbo].[TblCashMove]
+          FROM [dbo].[TblCashMove] cm
           WHERE invType = N'مصروفات' AND inOut = N'out'
-            AND ${liveCashMovePredicate()}
+            AND ${liveCashMovePredicate('cm')}
+          AND ${companyCashMovePredicate()}
             AND YEAR(invDate) = @yr AND MONTH(invDate) = @mo
         `);
       m.TotalActualExpenses = expResult.recordset[0]?.Total || 0;
@@ -61,8 +63,9 @@ export async function GET() {
         .input('yr', sql.Int, yr).input('mo', sql.Int, mo)
         .query(`
           SELECT ISNULL(SUM(GrandTotal), 0) AS Total
-          FROM [dbo].[TblinvServHead]
+          FROM [dbo].[TblinvServHead] h
           WHERE invType = N'مبيعات'
+          AND ${companyInvoicePredicate()}
             AND YEAR(invDate) = @yr AND MONTH(invDate) = @mo
         `);
       m.ActualRevenue = salesResult.recordset[0]?.Total || 0;
@@ -72,9 +75,10 @@ export async function GET() {
         .input('yr', sql.Int, yr).input('mo', sql.Int, mo)
         .query(`
           SELECT ISNULL(SUM(GrandTolal), 0) AS Total
-          FROM [dbo].[TblCashMove]
+          FROM [dbo].[TblCashMove] cm
           WHERE invType = N'ايرادات' AND inOut = N'in'
-            AND ${liveCashMovePredicate()}
+            AND ${liveCashMovePredicate('cm')}
+          AND ${companyCashMovePredicate()}
             AND YEAR(invDate) = @yr AND MONTH(invDate) = @mo
         `);
       m.ActualOtherIncome = incResult.recordset[0]?.Total || 0;

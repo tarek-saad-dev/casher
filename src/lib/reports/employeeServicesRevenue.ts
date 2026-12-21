@@ -73,6 +73,7 @@ export async function getEmployeeRevenueByDate(
         AND CAST(h.invDate AS date) < @endDateExclusive
         AND ${EMPLOYEE_SERVICES_INVOICE_FILTER}
         AND d.EmpID = @employeeId
+        AND ${companyInvoicePredicate()}
         ${branchFilter}
       GROUP BY CAST(h.invDate AS date)
     `);

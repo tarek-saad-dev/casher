@@ -1,5 +1,5 @@
 import 'server-only';
-import { companyInvoicePredicate } from '@/lib/reports/companyInvoiceScope';
+import { companyCashMovePredicate, companyInvoicePredicate } from '@/lib/reports/companyInvoiceScope';
 
 import { getPool, sql } from '@/lib/db';
 import { roundMoney } from '@/lib/reportMonthUtils';
@@ -26,9 +26,6 @@ const SPLIT_CLEARING_METHOD = 'دفع متعدد - حساب تسوية';
 
 function liveCm(): string {
   return liveCashMovePredicate('cm');
-}
-function liveUnaliased(): string {
-  return liveCashMovePredicate();
 }
 
 function normalizeSqlDate(val: unknown): string {
@@ -154,6 +151,7 @@ export async function getFullDayReport(
         LEFT JOIN dbo.TblPaymentMethods pm ON pm.PaymentID = cm.PaymentMethodID
         WHERE CAST(cm.invDate AS DATE) = @d
           AND cm.invType = N'ايرادات'
+          AND ${companyCashMovePredicate()}
           AND ${liveCm()}
           AND cm.BranchID = @branchId
         ORDER BY cm.ID DESC
@@ -179,6 +177,7 @@ export async function getFullDayReport(
         LEFT JOIN dbo.TblPaymentMethods pm ON pm.PaymentID = cm.PaymentMethodID
         WHERE CAST(cm.invDate AS DATE) = @d
           AND cm.invType = N'مصروفات'
+          AND ${companyCashMovePredicate()}
           AND ${liveCm()}
           AND cm.inOut = N'out'
           AND cm.BranchID = @branchId
@@ -264,10 +263,11 @@ export async function getFullDayReport(
   try {
     const sumRes = await db.request().input('d', sql.Date, workDate).input('branchId', sql.Int, branchId).query(`
       SELECT ISNULL(SUM(GrandTolal), 0) AS Total, COUNT(*) AS Cnt
-      FROM dbo.TblCashMove
+      FROM dbo.TblCashMove cm
       WHERE CAST(invDate AS DATE) = @d
         AND invType = N'ايرادات'
-         AND ${liveUnaliased()}
+        AND ${companyCashMovePredicate()}
+         AND ${liveCm()}
         AND BranchID = @branchId
     `);
     incomesTotalFull = roundMoney(Number(sumRes.recordset[0]?.Total ?? incomesTotalFull));
@@ -290,6 +290,7 @@ export async function getFullDayReport(
       FROM dbo.TblCashMove cm
       WHERE CAST(cm.invDate AS DATE) = @d
         AND cm.invType = N'مصروفات'
+          AND ${companyCashMovePredicate()}
           AND ${liveCm()}
         AND cm.inOut = N'out'
         AND cm.BranchID = @branchId
@@ -518,6 +519,7 @@ export async function getFullDayReport(
         LEFT JOIN dbo.TblExpINCat cat ON cat.ExpINID = cm.ExpINID
         WHERE CAST(cm.invDate AS DATE) = @d
           AND cm.invType = N'مصروفات'
+          AND ${companyCashMovePredicate()}
           AND ${liveCm()}
           AND cm.inOut = N'out'
           AND cm.BranchID = @branchId
@@ -557,6 +559,7 @@ export async function getFullDayReport(
         INNER JOIN dbo.TblEmp e ON e.EmpID = mapped.EmpID
         WHERE CAST(cm.invDate AS DATE) = @d
           AND cm.invType = N'مصروفات'
+          AND ${companyCashMovePredicate()}
           AND ${liveCm()}
           AND cm.inOut = N'out'
           AND cm.BranchID = @branchId
@@ -625,6 +628,7 @@ export async function getFullDayReport(
           LEFT JOIN dbo.TblPaymentMethods pm ON pm.PaymentID = cm.PaymentMethodID
           WHERE CAST(cm.invDate AS DATE) = @d
             AND cm.invType = N'ايرادات'
+          AND ${companyCashMovePredicate()}
           AND ${liveCm()}
             AND cm.BranchID = @branchId
             AND ISNULL(pm.PaymentMethod, N'') <> @clearing
@@ -757,10 +761,11 @@ export async function getFullDayReport(
     sumOne(
       'mtd-incomes',
       `SELECT ISNULL(SUM(GrandTolal), 0) AS Total
-       FROM dbo.TblCashMove
+       FROM dbo.TblCashMove cm
        WHERE CAST(invDate AS DATE) BETWEEN @from AND @to
          AND invType = N'ايرادات'
-         AND ${liveUnaliased()}
+        AND ${companyCashMovePredicate()}
+         AND ${liveCm()}
          AND BranchID = @branchId`,
     ),
     sumOne(
@@ -769,6 +774,7 @@ export async function getFullDayReport(
        FROM dbo.TblCashMove cm
        WHERE CAST(cm.invDate AS DATE) BETWEEN @from AND @to
          AND cm.invType = N'مصروفات'
+          AND ${companyCashMovePredicate()}
           AND ${liveCm()}
          AND cm.inOut = N'out'
          AND cm.BranchID = @branchId
@@ -783,6 +789,7 @@ export async function getFullDayReport(
        FROM dbo.TblCashMove cm
        WHERE CAST(cm.invDate AS DATE) BETWEEN @from AND @to
          AND cm.invType = N'مصروفات'
+          AND ${companyCashMovePredicate()}
           AND ${liveCm()}
          AND cm.inOut = N'out'
          AND cm.BranchID = @branchId
