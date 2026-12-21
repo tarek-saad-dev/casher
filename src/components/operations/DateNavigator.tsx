@@ -78,7 +78,7 @@ export function DateNavigator({
         className={cn(
           'flex min-w-0 flex-1 items-center overflow-hidden rounded-md border border-border/80 bg-surface-muted/30 md:flex-none md:rounded-xl',
           compact && 'flex-1 md:flex-none',
-          toolbar && 'flex-none rounded-md',
+          toolbar && 'min-w-0 flex-1 rounded-md md:flex-none',
         )}
         role="group"
         aria-label="التنقل بين التواريخ"
@@ -111,7 +111,7 @@ export function DateNavigator({
             className={cn(
               toolbar ? toolbarBtn : segmentBtn,
               toolbar
-                ? 'h-7 w-full gap-1 px-2 font-semibold text-foreground min-w-35'
+                ? 'h-10 min-h-10 w-full min-w-0 gap-1 px-2 font-semibold text-foreground md:h-7 md:min-h-0 md:min-w-35'
                 : 'h-6 w-full min-w-0 gap-1 px-1.5 font-semibold text-foreground md:h-[42px] md:min-h-[42px] md:gap-2 md:px-3 md:min-w-[180px]',
             )}
             title="اختر تاريخ"

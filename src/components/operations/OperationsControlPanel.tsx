@@ -131,12 +131,12 @@ export function OperationsControlPanel({
         )}
       >
         {/* Filters + date */}
-        <div className="flex shrink-0 flex-wrap items-center gap-1 md:gap-1.5">
-          <label className="inline-flex items-center gap-1">
+        <div className="flex min-w-0 flex-wrap items-center gap-1 md:shrink-0 md:gap-1.5">
+          <label className="inline-flex min-w-0 flex-1 items-center gap-1 sm:flex-none">
             <Building2 className="size-3 shrink-0 text-muted-foreground" aria-hidden />
             <span className="sr-only">الفرع</span>
             <select
-              className={cn(selectClass, 'min-w-[108px] max-w-[140px]')}
+              className={cn(selectClass, 'w-full min-w-0 max-w-[140px]')}
               value={branchSelectValue}
               onChange={(e) => {
                 const v = e.target.value;
@@ -158,11 +158,11 @@ export function OperationsControlPanel({
             </select>
           </label>
 
-          <label className="inline-flex items-center gap-1">
+          <label className="inline-flex min-w-0 flex-1 items-center gap-1 sm:flex-none">
             <Users className="size-3 shrink-0 text-muted-foreground" aria-hidden />
             <span className="sr-only">الصنايعية</span>
             <select
-              className={cn(selectClass, 'min-w-[120px] max-w-[150px]')}
+              className={cn(selectClass, 'w-full min-w-0 max-w-[150px]')}
               value={presenceFilter}
               onChange={(e) =>
                 onPresenceFilterChange(e.target.value === 'all' ? 'all' : 'present')
@@ -186,7 +186,7 @@ export function OperationsControlPanel({
           onDateSelect={onDateSelect}
           onRefresh={onRefresh}
           toolbar
-          className="min-w-0 flex-1 md:flex-none"
+          className="min-w-0 flex-[1_1_100%] sm:flex-1 md:flex-none"
         />
         </div>
 
