@@ -2,6 +2,8 @@
 import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { receiptProvenanceCsv } from '@/lib/treasury/receiptProvenanceCsv';
+import { buildProvenance } from '@/lib/treasury/receiptProvenance';
 import { BranchReceiptAudit } from '../ReceiptAuditView';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -31,7 +33,7 @@ it('loads the linked day only, then clears its filters before an explicit date s
 
 it('requests all displayed review rows in one exact trace batch', async () => {
   const fetcher = vi.fn(async (url: string) => Response.json(url.includes('traceIds=') ? {
-    branchId: 7, provenance: [{ id: 19, available: true, canonicalCategory: 'معادلة', deductionCandidate: { count: 1, reciprocalCandidateId: 12 } }],
+    branchId: 7, provenance: [{ id: 19, available: true, canonicalCategory: 'معادلة', deductionCandidate: { count: 1, reciprocalCandidateId: 12 }, settlementHeader: { kind: 'employee-settlement-header', referenceId: 15, scope: 'origin-only' } }],
   } : {
     branchId: 7, snapshotTime: '2026-12-22T00:00:00Z', policy: 'retrospective-v1', count: 1, totalCents: 100,
     classifiedProfitEnabled: false, capabilities: { hasLedger: true, hasSettlement: true },
@@ -44,6 +46,7 @@ it('requests all displayed review rows in one exact trace batch', async () => {
   fireEvent.click(await screen.findByRole('button', { name: /تتبّع كل حركات المراجعة/ }));
   expect(await screen.findByText(/مرشّح غير مثبت #12/)).toBeTruthy();
   expect(fetcher.mock.calls[1][0]).toContain('traceIds=19');
+  expect(await screen.findByText(/مصدر التحويل مثبت: تسوية #15.*التصنيف المالي ما زال للمراجعة/)).toBeTruthy();
 });
 
 it('lets a manager trace a scope-bound subset when there are over 20 review rows', async () => {
@@ -70,4 +73,15 @@ it('lets a manager trace a scope-bound subset when there are over 20 review rows
   expect(scope.get('traceIds')).toBe('3,5');
   expect(scope.get('dateFrom')).toBe('2026-12-01');
   expect(scope.get('dateTo')).toBe('2026-12-21');
+});
+
+it('appends only the authorized settlement header reference and origin-only scope to the existing trace CSV columns', () => {
+  const records = [{ id: 19, SettlementHeaderId: 15 }, { id: 20 }];
+  const trace = buildProvenance([19, 20], records);
+  const csv = receiptProvenanceCsv(trace, 7, new URLSearchParams('dateFrom=2026-12-01&userId=91827'));
+  const [header, matched, unmatched] = csv.split('\r\n');
+  expect(header).toContain('تم فحص اليومية,رقم مرجع التسوية المثبت,نطاق إثبات التسوية (المصدر فقط)');
+  expect(matched).toMatch(/,"15","origin-only"$/);
+  expect(unmatched).toMatch(/,"",""$/);
+  expect(csv).not.toContain('91827');
 });
