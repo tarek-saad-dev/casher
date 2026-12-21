@@ -321,7 +321,12 @@ export async function executeAgentTool(
     const url = buildRouteUrl(definition, validation.pathParams, validation.query, ctx.origin);
     const request = new NextRequest(url, { method: definition.method, headers: forwardHeaders(ctx.headers) });
     const route = await loadRoute(definition);
-    const invoker = definition.method === 'POST' ? route.POST : route.GET;
+    const invoker =
+      definition.method === 'POST'
+        ? route.POST
+        : definition.method === 'PATCH'
+          ? route.PATCH
+          : route.GET;
     if (!invoker) {
       throw new Error(`Route for ${definition.name} does not export ${definition.method}`);
     }

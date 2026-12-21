@@ -51,7 +51,9 @@
         "admin_inventory_dashboard",
         "admin_hr_late_deduction_cases",
         "admin_store_stats",
-        "booking_arrive"
+        "booking_arrive",
+        "booking_create",
+        "booking_cancel"
       ],
       "expiresAt": "2027-06-30T00:00:00.000Z",
       "revoked": false,

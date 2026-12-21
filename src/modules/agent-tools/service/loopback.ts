@@ -22,7 +22,7 @@ export type LoopbackRequest = {
   /** Token label, so the route's own logs can tell a service call from a browser one. */
   readonly caller: string;
   /** `GET` for reads, `POST` for writes. */
-  readonly method?: 'GET' | 'POST';
+  readonly method?: 'GET' | 'POST' | 'PATCH';
   /** JSON body for a `POST`. */
   readonly body?: unknown;
   readonly timeoutMs?: number;
@@ -47,11 +47,11 @@ export async function invokeRouteOverLoopback(
   if (request.requestId) headers.set('x-request-id', request.requestId);
 
   const method = request.method ?? 'GET';
-  if (method === 'POST') headers.set('content-type', 'application/json');
+  if (method !== 'GET') headers.set('content-type', 'application/json');
   const response = await fetchImpl(url.toString(), {
     method,
     headers,
-    ...(method === 'POST' ? { body: JSON.stringify(request.body ?? {}) } : {}),
+    ...(method !== 'GET' ? { body: JSON.stringify(request.body ?? {}) } : {}),
     redirect: 'manual',
     cache: 'no-store',
     signal: AbortSignal.timeout(request.timeoutMs ?? 15000),
