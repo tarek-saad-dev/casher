@@ -184,7 +184,7 @@ export default function PaymentTransferModal({ isOpen, onClose, onSuccess }: Pay
             </label>
             <div className="relative">
               <input
-                type="number"
+                type="number" inputMode="decimal"
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 placeholder="أدخل المبلغ"

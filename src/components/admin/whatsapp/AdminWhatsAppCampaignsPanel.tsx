@@ -445,17 +445,17 @@ export default function AdminWhatsAppCampaignsPanel({ branchId, onToast }: Props
           {audienceMode === 'rules' && (
             <div className="grid gap-3 md:grid-cols-2 mb-4">
               <input className="rounded-lg border border-border bg-background px-3 py-2 text-sm" placeholder="المدينة" value={ruleCity} onChange={(e) => setRuleCity(e.target.value)} />
-              <input className="rounded-lg border border-border bg-background px-3 py-2 text-sm" placeholder="الحد الأدنى للزيارات" value={ruleMinVisits} onChange={(e) => setRuleMinVisits(e.target.value)} />
-              <input className="rounded-lg border border-border bg-background px-3 py-2 text-sm" placeholder="الحد الأدنى للإنفاق" value={ruleMinSpend} onChange={(e) => setRuleMinSpend(e.target.value)} />
+              <input className="rounded-lg border border-border bg-background px-3 py-2 text-sm" placeholder="الحد الأدنى للزيارات" inputMode="numeric" value={ruleMinVisits} onChange={(e) => setRuleMinVisits(e.target.value)} />
+              <input className="rounded-lg border border-border bg-background px-3 py-2 text-sm" placeholder="الحد الأدنى للإنفاق" inputMode="numeric" value={ruleMinSpend} onChange={(e) => setRuleMinSpend(e.target.value)} />
               <input type="date" className="rounded-lg border border-border bg-background px-3 py-2 text-sm" value={ruleLastFrom} onChange={(e) => setRuleLastFrom(e.target.value)} />
               <input type="date" className="rounded-lg border border-border bg-background px-3 py-2 text-sm" value={ruleLastTo} onChange={(e) => setRuleLastTo(e.target.value)} />
             </div>
           )}
 
           <div className="grid gap-3 md:grid-cols-3 mb-4">
-            <input className="rounded-lg border border-border bg-background px-3 py-2 text-sm" placeholder="لم يزر منذ (أيام)" value={notVisitedSinceDays} onChange={(e) => setNotVisitedSinceDays(e.target.value)} />
-            <input className="rounded-lg border border-border bg-background px-3 py-2 text-sm" placeholder="العمر من" value={minAge} onChange={(e) => setMinAge(e.target.value)} />
-            <input className="rounded-lg border border-border bg-background px-3 py-2 text-sm" placeholder="العمر إلى" value={maxAge} onChange={(e) => setMaxAge(e.target.value)} />
+            <input className="rounded-lg border border-border bg-background px-3 py-2 text-sm" placeholder="لم يزر منذ (أيام)" inputMode="numeric" value={notVisitedSinceDays} onChange={(e) => setNotVisitedSinceDays(e.target.value)} />
+            <input className="rounded-lg border border-border bg-background px-3 py-2 text-sm" placeholder="العمر من" inputMode="numeric" value={minAge} onChange={(e) => setMinAge(e.target.value)} />
+            <input className="rounded-lg border border-border bg-background px-3 py-2 text-sm" placeholder="العمر إلى" inputMode="numeric" value={maxAge} onChange={(e) => setMaxAge(e.target.value)} />
           </div>
 
           <Button type="button" variant="outline" size="sm" onClick={() => void previewAudienceCount()} disabled={audiencePreviewLoading}>

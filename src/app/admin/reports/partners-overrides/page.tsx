@@ -632,7 +632,7 @@ function FieldAdjustCell({
 
         {state.mode !== 'live' && (
           <Input
-            type="number"
+            type="number" inputMode="decimal"
             step="0.01"
             min="0"
             value={state.value}

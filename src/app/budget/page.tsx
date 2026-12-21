@@ -150,7 +150,7 @@ export default function BudgetListPage() {
             <div>
               <label className="text-xs font-semibold text-muted-foreground mb-1 block">السنة</label>
               <Input
-                type="number" min="2024" max="2030" value={newYear}
+                type="number" inputMode="decimal" min="2024" max="2030" value={newYear}
                 onChange={(e) => setNewYear(parseInt(e.target.value))}
                 className="h-9 text-sm" dir="ltr"
               />
@@ -170,7 +170,7 @@ export default function BudgetListPage() {
             <div className="col-span-2">
               <label className="text-xs font-semibold text-muted-foreground mb-1 block">هدف صافي الربح (ج.م) *</label>
               <Input
-                type="number" min="0" placeholder="مثال: 20000" value={newTargetNetProfit}
+                type="number" inputMode="decimal" min="0" placeholder="مثال: 20000" value={newTargetNetProfit}
                 onChange={(e) => setNewTargetNetProfit(e.target.value)}
                 className="h-9 text-sm" dir="ltr"
               />

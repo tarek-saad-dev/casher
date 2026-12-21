@@ -50,7 +50,7 @@ export default function InvoiceSummary({
         <div className="flex items-center gap-2">
           <span className="text-muted-foreground text-xs shrink-0">خصم فاتورة %</span>
           <Input
-            type="number"
+            type="number" inputMode="decimal"
             disabled={discountLocked}
             min={0}
             max={100}
@@ -65,7 +65,7 @@ export default function InvoiceSummary({
           />
           <span className="text-muted-foreground text-xs shrink-0">أو قيمة</span>
           <Input
-            type="number"
+            type="number" inputMode="decimal"
             disabled={discountLocked}
             min={0}
             step="1"

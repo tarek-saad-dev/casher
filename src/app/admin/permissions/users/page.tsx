@@ -129,7 +129,7 @@ export default function UsersPermissionsPage() {
           </div>
           <button
             onClick={load}
-            className="p-2 rounded-lg bg-muted hover:bg-surface-muted text-muted-foreground hover:text-foreground transition-colors"
+            aria-label="تحديث" className="flex min-h-11 min-w-11 items-center justify-center p-2 rounded-lg bg-muted hover:bg-surface-muted text-muted-foreground hover:text-foreground transition-colors md:min-h-0 md:min-w-0"
           >
             <RefreshCw className="w-4 h-4" />
           </button>

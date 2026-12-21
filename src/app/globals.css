@@ -127,6 +127,19 @@
   --control-h-lg: 48px;
   --row-h-compact: 36px;
   --row-h-comfortable: 44px;
+  /* Toasts float above this much bottom chrome (mobile action bars / FAB
+   * zone); the toast components add the safe-area + keyboard insets. */
+  --app-bottom-bar-height: 0px;
+  --app-keyboard-inset: 0px;
+}
+@media (max-width: 767px) {
+  :root { --app-bottom-bar-height: 4.75rem; }
+}
+/* Chrome Android virtual-keyboard API (needs interactive-widget meta to
+ * report non-zero; harmless where unsupported — dvh shrinks there anyway,
+ * and the toast components also track visualViewport for iOS). */
+@supports (bottom: env(keyboard-inset-height)) {
+  :root { --app-keyboard-inset: env(keyboard-inset-height, 0px); }
 }
 
 @layer base {
@@ -136,14 +149,54 @@
   html {
     @apply font-sans;
     -webkit-text-size-adjust: 100%;
+    /* Anchor jumps land below the sticky topbar instead of under it. */
+    scroll-padding-top: calc(var(--app-topbar-height) + 0.5rem);
   }
+  /* No global scroll-behavior:smooth — it animates Next.js scroll
+   * restoration on route change. Smooth is scoped to scroll strips. */
   body {
     @apply bg-background text-foreground;
     font-feature-settings: "kern";
     text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    /* POS shell: no pull-to-refresh / scroll chaining to the page behind. */
+    overscroll-behavior-y: none;
+  }
+  /* No grey tap flash anywhere (touch laptops included); keyboard users
+   * still get :focus-visible rings below. */
+  * { -webkit-tap-highlight-color: transparent; }
+  /* Kill double-tap-zoom delay on controls; pinch zoom stays available. */
+  button, [role="button"], a, input, select, textarea, label, summary {
+    touch-action: manipulation;
+  }
+  /* Rapid POS tapping must not select button text. */
+  button, [role="button"] {
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  :disabled { cursor: not-allowed; }
+  input, textarea, select { caret-color: var(--primary); }
+  /* scrollIntoView()/anchor targets clear sticky headers. */
+  [id] { scroll-margin-top: calc(var(--app-topbar-height) + 0.5rem); }
+  /* Quiet thin scrollbars for every internal scroll container. In @layer
+   * base so .scrollbar-none and friends (utilities/unlayered) still win. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklab, var(--muted-foreground) 32%, transparent) transparent;
+  }
+  *::-webkit-scrollbar { width: 8px; height: 8px; }
+  *::-webkit-scrollbar-track { background: transparent; }
+  *::-webkit-scrollbar-thumb {
+    background: color-mix(in oklab, var(--muted-foreground) 32%, transparent);
+    border-radius: 100px;
+  }
+  *::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in oklab, var(--muted-foreground) 52%, transparent);
   }
   ::selection {
-    background: color-mix(in oklab, var(--primary) 22%, transparent);
+    background: color-mix(in oklab, var(--primary) 26%, transparent);
+    color: inherit;
+    text-shadow: none;
   }
   :focus-visible {
     outline: 2px solid var(--ring);
@@ -204,6 +257,11 @@
 .scroll-fade-x {
   mask-image: none;
   -webkit-mask-image: none;
+  /* Momentum + no scroll chaining into the page; affordance stays the
+   * partially-visible next item — never a fade/mask overlay. */
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  scroll-behavior: smooth;
 }
 .scrollbar-none {
   scrollbar-width: none;
@@ -283,10 +341,9 @@
   p, span, td, th, li, label, h1, h2, h3, h4 {
     overflow-wrap: break-word;
   }
-  /* Remove the grey tap flash; keep :focus-visible rings for keyboards. */
-  * {
-    -webkit-tap-highlight-color: transparent;
-  }
+  /* Scroll rows: no visible scrollbar track stealing height on touch. */
+  .scroll-fade-x { scrollbar-width: none; }
+  .scroll-fade-x::-webkit-scrollbar { display: none; }
 }
 
 /* Intentionally-dark surfaces (WhatsApp inbox, CUT CLUB, audit labs):

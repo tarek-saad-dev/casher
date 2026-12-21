@@ -106,7 +106,7 @@ export default function EmployeeMonthCarryoverModal({open,onClose,onSuccess,defa
             <Button type="button" variant={mode==='full'?'default':'outline'} onClick={()=>{invalidate();setMode('full');}}>كل الرصيد</Button>
             <Button type="button" variant={mode==='partial'?'default':'outline'} onClick={()=>{invalidate();setMode('partial');}}>مبلغ محدد</Button>
           </div>
-          {mode==='partial'&&<Input aria-label="مبلغ الترحيل" type="number" min="0.01" step="0.01" value={amount} placeholder="المبلغ بالجنيه" onChange={e=>{invalidate();setAmount(e.target.value);}}/>}
+          {mode==='partial'&&<Input aria-label="مبلغ الترحيل" type="number" inputMode="decimal" min="0.01" step="0.01" value={amount} placeholder="المبلغ بالجنيه" onChange={e=>{invalidate();setAmount(e.target.value);}}/>}
         </div>
         </fieldset>
         {error&&<p role="alert" className="rounded-lg bg-destructive-soft p-3 text-sm text-destructive">{error}</p>}

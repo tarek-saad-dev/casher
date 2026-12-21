@@ -442,7 +442,7 @@ export default function NewRevenuePage() {
           {/* Amount */}
           <div className="space-y-1.5">
             <Label htmlFor="form-amount" className="text-xs text-zinc-400">القيمة (ج.م) *</Label>
-            <Input id="form-amount" type="number" min="0.01" step="0.01"
+            <Input id="form-amount" type="number" inputMode="decimal" min="0.01" step="0.01"
               placeholder="0.00" value={formAmount}
               onChange={e => setFormAmount(e.target.value)}
               className="bg-zinc-950 border-zinc-700 text-white" dir="ltr" />

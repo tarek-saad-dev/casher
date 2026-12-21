@@ -824,7 +824,7 @@ export default function ServicesManagementPage() {
                         <TableCell>
                           <div className="flex items-center gap-1">
                             <Input
-                              type="number"
+                              type="number" inputMode="decimal"
                               min={5} max={240}
                               placeholder="—"
                               value={b.pendingValue}
@@ -996,7 +996,7 @@ export default function ServicesManagementPage() {
                     {service.ImageUrl ? (
                       <div className="h-14 w-14 shrink-0 overflow-hidden rounded-md border border-border bg-muted">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={service.ImageUrl} alt={service.ProName} className="h-full w-full object-cover" />
+                        <img loading="lazy" decoding="async" src={service.ImageUrl} alt={service.ProName} className="h-full w-full object-cover" />
                       </div>
                     ) : (
                       <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md border border-dashed border-border bg-muted">
@@ -1189,7 +1189,7 @@ export default function ServicesManagementPage() {
                   <TableCell>
                     {service.ImageUrl ? (
                       <div className="h-10 w-10 rounded-md overflow-hidden border border-border bg-muted">
-                        <img
+                        <img loading="lazy" decoding="async"
                           src={service.ImageUrl}
                           alt={service.ProName}
                           className="h-full w-full object-cover"
@@ -1209,7 +1209,7 @@ export default function ServicesManagementPage() {
                   <TableCell>
                     <div className="flex items-center gap-1.5">
                       <Input
-                        type="number"
+                        type="number" inputMode="decimal"
                         min={5} max={240}
                         placeholder="افتراضي"
                         value={durationEdits[service.ProID] ?? (service.DurationMinutes !== null && service.DurationMinutes !== undefined ? String(service.DurationMinutes) : '')}
@@ -1278,7 +1278,7 @@ export default function ServicesManagementPage() {
                   <TableCell>
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="sm" className="h-8 w-8 p-0">
+                        <Button variant="ghost" size="sm" aria-label={`إجراءات خدمة ${service.ProName}`} className="min-h-11 min-w-11 p-0 md:h-8 md:w-8 md:min-h-0 md:min-w-0">
                           <MoreVertical className="h-4 w-4" />
                         </Button>
                       </DropdownMenuTrigger>
@@ -1397,7 +1397,7 @@ export default function ServicesManagementPage() {
                       <div className="flex flex-col items-center gap-0.5 shrink-0">
                         <span className="text-[10px] text-muted-foreground">ترتيب</span>
                         <Input
-                          type="number"
+                          type="number" inputMode="decimal"
                           min={1}
                           max={sorted.length}
                           disabled={reorderSaving}
@@ -1437,7 +1437,7 @@ export default function ServicesManagementPage() {
                     </div>
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="sm" className="min-h-11 min-w-11 p-0 opacity-50 hover:opacity-100 shrink-0 md:min-h-8 md:min-w-8">
+                        <Button variant="ghost" size="sm" aria-label={`إجراءات تصنيف ${category.CatName}`} className="min-h-11 min-w-11 p-0 opacity-50 hover:opacity-100 shrink-0 md:min-h-8 md:min-w-8">
                           <MoreVertical className="h-4 w-4" />
                         </Button>
                       </DropdownMenuTrigger>
@@ -1500,7 +1500,7 @@ export default function ServicesManagementPage() {
                 <Label htmlFor="price">السعر *</Label>
                 <Input
                   id="price"
-                  type="number"
+                  type="number" inputMode="decimal"
                   value={serviceFormData.SPrice1}
                   onChange={(e) => setServiceFormData({...serviceFormData, SPrice1: parseFloat(e.target.value) || 0})}
                   className="bg-muted border-border text-foreground"
@@ -1511,7 +1511,7 @@ export default function ServicesManagementPage() {
                 <Label htmlFor="bonus">العمولة</Label>
                 <Input
                   id="bonus"
-                  type="number"
+                  type="number" inputMode="decimal"
                   value={serviceFormData.Bonus}
                   onChange={(e) => setServiceFormData({...serviceFormData, Bonus: parseFloat(e.target.value) || 0})}
                   className="bg-muted border-border text-foreground"
@@ -1613,7 +1613,7 @@ export default function ServicesManagementPage() {
                   <div className="px-3 py-2 border-b border-border text-xs text-muted-foreground">معاينة الصورة</div>
                   <div className="relative h-36 bg-card">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
+                    <img loading="lazy" decoding="async"
                       src={serviceFormData.ImageUrl.trim()}
                       alt="معاينة صورة الخدمة"
                       className="h-full w-full object-cover"
@@ -1654,7 +1654,7 @@ export default function ServicesManagementPage() {
                       >
                         <div className="aspect-4/3 bg-muted">
                           {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
+                          <img loading="lazy" decoding="async"
                             src={preset.path}
                             alt={preset.label}
                             className="h-full w-full object-cover"
@@ -1812,7 +1812,7 @@ export default function ServicesManagementPage() {
                           مدة تقديرية (د)
                         </Label>
                         <Input
-                          type="number"
+                          type="number" inputMode="decimal"
                           min={1}
                           max={1440}
                           value={step.DurationMinutes}

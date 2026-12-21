@@ -279,7 +279,7 @@ export default function NewBookingPage() {
                 <div><label className="text-xs text-muted-foreground mb-1 block">الاسم *</label>
                   <input value={newClientName} onChange={e => setNewClientName(e.target.value)} placeholder="الاسم الكامل" className="w-full bg-card border border-border rounded-xl px-4 py-2.5 text-sm text-foreground focus:outline-none focus:border-ring focus-visible:ring-2 focus-visible:ring-ring" /></div>
                 <div><label className="text-xs text-muted-foreground mb-1 block">الجوال</label>
-                  <input value={newClientMobile} onChange={e => setNewClientMobile(e.target.value)} placeholder="05XXXXXXXX" dir="ltr" className="w-full bg-card border border-border rounded-xl px-4 py-2.5 text-sm text-foreground focus:outline-none focus:border-ring focus-visible:ring-2 focus-visible:ring-ring" /></div>
+                  <input type="tel" inputMode="tel" autoComplete="tel" value={newClientMobile} onChange={e => setNewClientMobile(e.target.value)} placeholder="05XXXXXXXX" dir="ltr" className="w-full bg-card border border-border rounded-xl px-4 py-2.5 text-sm text-foreground focus:outline-none focus:border-ring focus-visible:ring-2 focus-visible:ring-ring" /></div>
                 <button onClick={() => { setShowNewClient(false); setNewClientName(''); setNewClientMobile(''); }} className="text-xs text-muted-foreground hover:text-foreground">← العودة للبحث</button>
               </div>
             )}

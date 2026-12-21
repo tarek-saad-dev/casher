@@ -39,7 +39,7 @@ export default function DecemberParticipants(){
   {selected&&<form onSubmit={verify} className="border rounded-xl p-5 space-y-4">
    <h2 className="font-bold text-lg">{selected.DisplayName}</h2><p>{selected.Institution} {selected.FacultyOrSpecialization} {selected.AcademicYear}</p>
    <p className="text-sm">لو عميل جديد، أنشئ سجل العميل بالطريقة المعتادة في Casher أولًا. تأكد من الهوية والرقم وعدم تكرار السجل قبل الربط.</p>
-   <label className="block">Client ID<input required type="number" min={1} step={1} disabled={selected.ClientId!==null} value={client} onChange={e=>setClient(e.target.value)} className="block border rounded-md p-3 bg-background w-full"/></label>
+   <label className="block">Client ID<input required type="number" inputMode="decimal" min={1} step={1} disabled={selected.ClientId!==null} value={client} onChange={e=>setClient(e.target.value)} className="block border rounded-md p-3 bg-background w-full"/></label>
    <label className="flex gap-2"><input type="checkbox" checked={identity} onChange={e=>setIdentity(e.target.checked)}/> راجعت هوية العميل حضوريًا وتأكدت من السجل الصحيح.</label>
    {selected.IsStudent&&<label className="flex gap-2"><input type="checkbox" checked={card} onChange={e=>setCard(e.target.checked)}/> راجعت كارنيه الطالب الساري وتطابق المؤسسة والكلية.</label>}
    <button disabled={busy||!identity||!client} className="rounded-md bg-[#CF252B] text-white px-6 py-3 disabled:opacity-50">اعتماد</button>

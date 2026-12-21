@@ -13,6 +13,7 @@ import { Badge } from '@/components/ui/badge';
 import PageHeader from '@/components/shared/PageHeader';
 import { useShiftOperationalGate } from '@/components/session/ShiftOperationalGateProvider';
 import EditExpenseModal from '@/components/expenses/EditExpenseModal';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import ExpenseReceiptPopup from '@/components/expenses/ExpenseReceiptPopup';
 import { useSession } from '@/hooks/useSession';
 import type { ExpenseCategory, ExpenseRecord, PaymentMethod } from '@/lib/types';
@@ -134,6 +135,8 @@ export default function ExpensesPage() {
 
   // ──── Edit state ────
   const [editingExpense, setEditingExpense] = useState<ExpenseRecord | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{ id: number; invID: number } | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   // ──── Receipt state ────
   const [receiptExpense, setReceiptExpense] = useState<{
@@ -344,14 +347,8 @@ export default function ExpensesPage() {
   }, [selectedCatId, amount, paymentMethodId, notes, paymentMethods, resetForm, loadExpenses, ensureShiftWrite]);
 
   // ──── Delete expense ────
-  const handleDelete = useCallback(async (id: number, invID: number) => {
-    if (!confirm(`هل أنت متأكد من حذف المصروف #${invID}؟`)) return;
-    const reason = window.prompt('سبب حذف المصروف (مطلوب):');
-    if (reason === null) return;
-    if (!reason.trim()) {
-      addToast('error', 'يجب إدخال سبب للحذف');
-      return;
-    }
+  const handleDelete = useCallback(async (id: number, reason: string) => {
+    setDeleting(true);
     try {
       const res = await fetch(`/api/expenses/${id}`, {
         method: 'DELETE',
@@ -368,6 +365,9 @@ export default function ExpensesPage() {
       }
     } catch {
       addToast('error', 'خطأ في الاتصال بالخادم');
+    } finally {
+      setDeleting(false);
+      setDeleteTarget(null);
     }
   }, [loadExpenses, addToast]);
 
@@ -682,11 +682,14 @@ export default function ExpensesPage() {
                           onClick={() => setEditingExpense(exp)}
                           className="inline-flex min-h-11 min-w-11 items-center justify-center md:min-h-0 md:min-w-0 p-1.5 hover:bg-accent rounded-lg transition-colors"
                           title="تعديل"
+                          aria-label="تعديل المصروف"
                         >
                           <Edit2 className="w-3.5 h-3.5 text-muted-foreground hover:text-foreground" />
                         </button>
                         <button
-                          onClick={() => handleDelete(exp.ID, exp.invID)}
+                          onClick={() => setDeleteTarget({ id: exp.ID, invID: exp.invID })}
+                          disabled={deleting}
+                          aria-label={`حذف المصروف #${exp.invID}`}
                           className="inline-flex min-h-11 min-w-11 items-center justify-center md:min-h-0 md:min-w-0 p-1.5 hover:bg-destructive-soft rounded-lg transition-colors"
                           title="حذف"
                         >
@@ -821,7 +824,7 @@ export default function ExpensesPage() {
             <div>
               <h3 className="text-sm font-semibold text-muted-foreground mb-2">المبلغ (ج.م)</h3>
               <Input
-                type="number"
+                type="number" inputMode="decimal"
                 min="0"
                 step="0.01"
                 placeholder="أدخل المبلغ"
@@ -924,6 +927,18 @@ export default function ExpensesPage() {
         </div>
       </aside>
       </div>
+
+      <ConfirmDialog
+        open={!!deleteTarget}
+        title={deleteTarget ? `حذف المصروف #${deleteTarget.invID}؟` : ''}
+        description="سيتم حذف المصروف وتأثيره من الحسابات. هذا الإجراء لا يمكن التراجع عنه."
+        confirmLabel="حذف"
+        destructive
+        confirming={deleting}
+        reasonLabel="سبب حذف المصروف (مطلوب)"
+        onConfirm={(reason) => deleteTarget && void handleDelete(deleteTarget.id, reason)}
+        onCancel={() => setDeleteTarget(null)}
+      />
 
       {/* Edit Modal */}
       {editingExpense && (

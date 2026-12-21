@@ -704,7 +704,7 @@ function EmployeesPanel() {
                     <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full border border-border bg-primary/10 text-primary">
                       {emp.ImageUrl?.trim() ? (
                         // eslint-disable-next-line @next/next/no-img-element
-                        <img src={emp.ImageUrl.trim()} alt={emp.EmpName} className="h-full w-full object-cover" />
+                        <img loading="lazy" decoding="async" src={emp.ImageUrl.trim()} alt={emp.EmpName} className="h-full w-full object-cover" />
                       ) : (
                         <Scissors className="h-4 w-4" />
                       )}
@@ -897,7 +897,7 @@ function EmployeesPanel() {
                       <div className="flex items-center justify-center w-9 h-9 rounded-full bg-primary/10 text-primary shrink-0 overflow-hidden border border-border">
                         {emp.ImageUrl?.trim() ? (
                           // eslint-disable-next-line @next/next/no-img-element
-                          <img
+                          <img loading="lazy" decoding="async"
                             src={emp.ImageUrl.trim()}
                             alt={emp.EmpName}
                             className="w-full h-full object-cover"

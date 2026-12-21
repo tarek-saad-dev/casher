@@ -162,20 +162,22 @@ export default function CartPanel({
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="h-7 w-7 opacity-100 focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100 text-muted-foreground hover:text-foreground transition-opacity"
+                          className="min-h-11 min-w-11 md:h-7 md:w-7 md:min-h-0 md:min-w-0 opacity-100 focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100 text-muted-foreground hover:text-foreground transition-opacity"
                           onClick={() =>
                             editingId === row.anchor.id ? cancelEdit() : openEdit(row.anchor)
                           }
                           title="تعديل الحلاق / الخصم"
+                          aria-label="تعديل الحلاق / الخصم"
                         >
                           <Pencil className="w-3.5 h-3.5" />
                         </Button>
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="h-7 w-7 opacity-100 focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100 text-destructive hover:text-destructive transition-opacity"
+                          className="min-h-11 min-w-11 md:h-7 md:w-7 md:min-h-0 md:min-w-0 opacity-100 focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100 text-destructive hover:text-destructive transition-opacity"
                           onClick={() => removePackageGroup(row.allIds)}
                           title="حذف الباقة"
+                          aria-label="حذف الباقة"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </Button>
@@ -225,7 +227,7 @@ export default function CartPanel({
                             نسبة %
                           </button>
                           <Input
-                            type="number"
+                            type="number" inputMode="decimal"
                             min={0}
                             step="0.01"
                             value={discountDraft}
@@ -282,9 +284,10 @@ export default function CartPanel({
                             <Button
                               variant="ghost"
                               size="icon"
-                              className="h-7 w-7 opacity-100 focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100 text-destructive hover:text-destructive transition-opacity"
+                              className="min-h-11 min-w-11 md:h-7 md:w-7 md:min-h-0 md:min-w-0 opacity-100 focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100 text-destructive hover:text-destructive transition-opacity"
                               onClick={() => onRemove(addon.id)}
                               title="حذف الإضافة"
+                          aria-label="حذف الإضافة"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </Button>
@@ -346,18 +349,20 @@ export default function CartPanel({
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="h-7 w-7 opacity-100 focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100 text-muted-foreground hover:text-foreground transition-opacity"
+                      className="min-h-11 min-w-11 md:h-7 md:w-7 md:min-h-0 md:min-w-0 opacity-100 focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100 text-muted-foreground hover:text-foreground transition-opacity"
                       onClick={() => (editingId === item.id ? cancelEdit() : openEdit(item))}
                       title="تعديل الحلاق / الخصم"
+                          aria-label="تعديل الحلاق / الخصم"
                     >
                       <Pencil className="w-3.5 h-3.5" />
                     </Button>
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="h-7 w-7 opacity-100 focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100 text-destructive hover:text-destructive transition-opacity"
+                      className="min-h-11 min-w-11 md:h-7 md:w-7 md:min-h-0 md:min-w-0 opacity-100 focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100 text-destructive hover:text-destructive transition-opacity"
                       onClick={() => onRemove(item.id)}
                       title="حذف"
+                          aria-label="حذف"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </Button>
@@ -408,7 +413,7 @@ export default function CartPanel({
                         نسبة %
                       </button>
                       <Input
-                        type="number"
+                        type="number" inputMode="decimal"
                         min={0}
                         step="0.01"
                         value={discountDraft}

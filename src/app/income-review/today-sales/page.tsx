@@ -167,13 +167,13 @@ export default function TodaySalesPage() {
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-1">
-                      <Button variant="ghost" size="icon" className="w-8 h-8 hover:bg-zinc-800">
+                      <Button variant="ghost" size="icon" aria-label="عرض الفاتورة" className="min-h-11 min-w-11 hover:bg-zinc-800 md:h-8 md:w-8 md:min-h-0 md:min-w-0">
                         <Eye className="w-4 h-4 text-zinc-400" />
                       </Button>
-                      <Button variant="ghost" size="icon" className="w-8 h-8 hover:bg-zinc-800">
+                      <Button variant="ghost" size="icon" aria-label="تعديل الفاتورة" className="min-h-11 min-w-11 hover:bg-zinc-800 md:h-8 md:w-8 md:min-h-0 md:min-w-0">
                         <Edit3 className="w-4 h-4 text-zinc-400" />
                       </Button>
-                      <Button variant="ghost" size="icon" className="w-8 h-8 hover:bg-zinc-800">
+                      <Button variant="ghost" size="icon" aria-label="حذف الفاتورة" className="min-h-11 min-w-11 hover:bg-zinc-800 md:h-8 md:w-8 md:min-h-0 md:min-w-0">
                         <Trash2 className="w-4 h-4 text-rose-400" />
                       </Button>
                     </div>

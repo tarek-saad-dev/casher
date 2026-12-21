@@ -857,7 +857,7 @@ export default function AllRevenuePage() {
               <div className="space-y-1">
                 <label className="text-sm text-muted-foreground">المبلغ <span className="text-destructive">*</span></label>
                 <input
-                  type="number"
+                  type="number" inputMode="decimal"
                   step="0.01"
                   value={editForm.amount}
                   onChange={(e) => setEditForm({ ...editForm, amount: e.target.value })}

@@ -20,7 +20,7 @@ export default function DecemberConfig(){
  <a href="/admin/offers/december/analytics" className="underline text-sm ml-4">نتائج الحملة</a><a href="/admin/offers/december" className="underline text-sm">مراجعة المشاركين</a>
  <p>الحالة: {status||'غير متاحة'}</p>
  <form onSubmit={save} className="rounded-xl border p-5 space-y-4">
- {fields.map(([k,label])=><label key={k} className="flex items-center justify-between gap-4">{label}<span className="flex gap-2 items-center"><input required type="number" min={0} max={100} step={1} disabled={busy||status!=='DRAFT'} value={values[k]??''} onChange={e=>{setValues(v=>({...v,[k]:e.target.value}));setSaved(false);}} className="border bg-background p-2 rounded w-24"/>%</span></label>)}
+ {fields.map(([k,label])=><label key={k} className="flex items-center justify-between gap-4">{label}<span className="flex gap-2 items-center"><input required type="number" inputMode="decimal" min={0} max={100} step={1} disabled={busy||status!=='DRAFT'} value={values[k]??''} onChange={e=>{setValues(v=>({...v,[k]:e.target.value}));setSaved(false);}} className="border bg-background p-2 rounded w-24"/>%</span></label>)}
  <button disabled={busy||status!=='DRAFT'} className="bg-[#CF252B] text-white rounded p-3 disabled:opacity-50">حفظ المسودة</button>
  {saved&&<p role="status" className="text-green-600">تم حفظ المسودة. الحملة غير مفعلة.</p>}{error&&<p role="alert" className="text-red-600">{error}</p>}
  </form>

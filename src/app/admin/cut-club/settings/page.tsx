@@ -66,7 +66,7 @@ export default function SettingsPage() {
               <div className="space-y-2">
                 <Label>النقاط لكل جنيه</Label>
                 <Input
-                  type="number"
+                  type="number" inputMode="decimal"
                   value={coinSettings.pointsPerCurrency}
                   onChange={(e) =>
                     setCoinSettings({
@@ -84,7 +84,7 @@ export default function SettingsPage() {
               <div className="space-y-2">
                 <Label>مضاعف النقاط الأساسي</Label>
                 <Input
-                  type="number"
+                  type="number" inputMode="decimal"
                   step="0.1"
                   value={coinSettings.coinMultiplier}
                   onChange={(e) =>
@@ -123,7 +123,7 @@ export default function SettingsPage() {
                 <div className="space-y-2 pr-4">
                   <Label>مدة الصلاحية (أيام)</Label>
                   <Input
-                    type="number"
+                    type="number" inputMode="decimal"
                     value={coinSettings.expiryDays}
                     onChange={(e) =>
                       setCoinSettings({
@@ -168,7 +168,7 @@ export default function SettingsPage() {
                 <div className="space-y-2">
                   <Label>الحد الأدنى للفترة بين المشتريات (دقائق)</Label>
                   <Input
-                    type="number"
+                    type="number" inputMode="decimal"
                     value={storeSettings.minPurchaseInterval}
                     onChange={(e) =>
                       setStoreSettings({
@@ -184,7 +184,7 @@ export default function SettingsPage() {
                 <div className="space-y-2">
                   <Label>الحد الأقصى للمشتريات يومياً</Label>
                   <Input
-                    type="number"
+                    type="number" inputMode="decimal"
                     value={storeSettings.maxPurchasesPerDay}
                     onChange={(e) =>
                       setStoreSettings({
@@ -231,7 +231,7 @@ export default function SettingsPage() {
                   <div className="space-y-2">
                     <Label>مكافأة الإحالة (نقاط)</Label>
                     <Input
-                      type="number"
+                      type="number" inputMode="decimal"
                       value={referralSettings.rewardCoins}
                       onChange={(e) =>
                         setReferralSettings({
@@ -293,7 +293,7 @@ export default function SettingsPage() {
                 <div className="space-y-2">
                   <Label>الحد اليومي للصناديق</Label>
                   <Input
-                    type="number"
+                    type="number" inputMode="decimal"
                     value={mysteryBoxSettings.dailyLimit}
                     onChange={(e) =>
                       setMysteryBoxSettings({

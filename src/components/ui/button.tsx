@@ -17,25 +17,25 @@ import { cn } from "@/lib/utils"
  * submit that writes data so rapid clicks cannot double-submit.
  */
 const buttonVariants = cva(
-  "group/button relative inline-flex shrink-0 items-center justify-center rounded-lg border border-transparent bg-clip-padding text-sm font-semibold whitespace-nowrap transition-colors outline-none select-none focus-visible:ring-3 focus-visible:ring-ring/35 disabled:pointer-events-none disabled:opacity-50 aria-busy:cursor-progress aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/button relative inline-flex shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-lg border border-transparent bg-clip-padding text-sm font-semibold whitespace-nowrap transition-[color,background-color,border-color,box-shadow,transform] duration-100 ease-out outline-none select-none [-webkit-tap-highlight-color:transparent] focus-visible:ring-3 focus-visible:ring-ring/35 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 aria-busy:cursor-progress motion-reduce:transition-none motion-reduce:active:scale-100 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
         default:
           "bg-primary text-primary-foreground shadow-xs hover:bg-primary-hover active:bg-primary-active",
         brand:
-          "bg-brand text-brand-foreground shadow-xs hover:bg-brand-deep",
+          "bg-brand text-brand-foreground shadow-xs hover:bg-brand-deep active:bg-brand-deep",
         outline:
-          "border-border bg-card text-foreground hover:bg-muted aria-expanded:bg-muted",
+          "border-border bg-card text-foreground hover:bg-muted active:bg-muted aria-expanded:bg-muted",
         secondary:
-          "bg-secondary text-secondary-foreground hover:bg-secondary-hover aria-expanded:bg-secondary-hover",
+          "bg-secondary text-secondary-foreground hover:bg-secondary-hover active:bg-secondary-hover aria-expanded:bg-secondary-hover",
         ghost:
-          "text-foreground hover:bg-muted aria-expanded:bg-muted",
+          "text-foreground hover:bg-muted active:bg-muted aria-expanded:bg-muted",
         danger:
-          "bg-destructive text-destructive-foreground shadow-xs hover:bg-destructive/90 focus-visible:ring-destructive/30",
+          "bg-destructive text-destructive-foreground shadow-xs hover:bg-destructive/90 active:bg-destructive/80 focus-visible:ring-destructive/30",
         destructive:
-          "bg-destructive-soft text-destructive hover:bg-destructive/15 focus-visible:ring-destructive/25",
-        link: "text-primary underline-offset-4 hover:underline",
+          "bg-destructive-soft text-destructive hover:bg-destructive/15 active:bg-destructive/20 focus-visible:ring-destructive/25",
+        link: "text-primary underline-offset-4 hover:underline active:scale-100",
       },
       size: {
         default:
@@ -80,8 +80,20 @@ function Button({
       aria-busy={loading || undefined}
       {...props}
     >
-      {loading ? <Loader2 className="animate-spin" aria-hidden /> : null}
-      {children}
+      {loading ? (
+        <Loader2
+          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 animate-spin motion-reduce:animate-none"
+          aria-hidden
+        />
+      ) : null}
+      <span
+        className={cn(
+          "inline-flex min-w-0 items-center justify-center gap-[inherit]",
+          loading && "invisible",
+        )}
+      >
+        {children}
+      </span>
     </ButtonPrimitive>
   )
 }

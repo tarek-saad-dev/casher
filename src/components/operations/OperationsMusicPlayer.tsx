@@ -351,7 +351,7 @@ export function OperationsMusicPlayer({ isExpanded = false, onToggleExpand }: Op
             <button
               onClick={handleTogglePlay}
               disabled={!videoId}
-              className="flex items-center justify-center w-10 h-10 bg-purple-600 hover:bg-purple-700 disabled:bg-gray-300 text-white rounded-full transition-colors"
+              aria-label={isPlaying ? 'إيقاف مؤقت' : 'تشغيل'} className="flex items-center justify-center w-11 h-11 md:w-10 md:h-10 bg-purple-600 hover:bg-purple-700 disabled:bg-gray-300 text-white rounded-full transition-colors"
             >
               {isPlaying ? (
                 <Pause className="w-5 h-5" />

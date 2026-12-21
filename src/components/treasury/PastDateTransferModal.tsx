@@ -229,7 +229,7 @@ export default function PastDateTransferModal({
             </label>
             <div className="relative">
               <Input
-                type="number"
+                type="number" inputMode="decimal"
                 step="0.01"
                 min="0.01"
                 value={amount}

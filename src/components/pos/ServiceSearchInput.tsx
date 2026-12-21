@@ -47,7 +47,7 @@ const ServiceSearchInput = forwardRef<HTMLInputElement, ServiceSearchInputProps>
           />
           <input
             ref={setRefs}
-            type="search"
+            type="search" inputMode="search" autoComplete="off"
             value={value}
             onChange={(event) => onChange(event.target.value)}
             onKeyDown={handleKeyDown}

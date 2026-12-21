@@ -109,7 +109,7 @@ export default function IncomeCategoryPicker({
       <div className="relative">
         <Search className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
         <input
-          type="search"
+          type="search" inputMode="search" autoComplete="off"
           value={searchQuery}
           onChange={(event) => setSearchQuery(event.target.value)}
           placeholder="ابحث عن تصنيف..."

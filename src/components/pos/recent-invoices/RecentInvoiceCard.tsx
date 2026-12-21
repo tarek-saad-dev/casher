@@ -99,7 +99,6 @@ export default function RecentInvoiceCard({
                 {sale.RemainingAmount > 0 ? 'غير مكتملة' : 'مكتملة'}
               </Badge>
             </div>
-            {sale.InvoiceKind && <div className={`mb-1 text-xs ${titleClass}`}>{sale.InvoiceKind === 'products' ? 'فاتورة منتجات' : 'فاتورة خدمات'}</div>}
             <div className={`flex items-center gap-1 text-xs ${subTextClass}`}>
               <Calendar className="h-3 w-3" />
               {formatInvoiceDateTimeAr(sale.InvDate, sale.InvTime)}
@@ -108,7 +107,7 @@ export default function RecentInvoiceCard({
 
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="sm" className="h-6 w-6 p-0">
+              <Button variant="ghost" size="sm" aria-label={`إجراءات الفاتورة ${sale.InvID}`} className="min-h-11 min-w-11 p-0 md:h-6 md:w-6 md:min-h-0 md:min-w-0">
                 <MoreVertical className="h-4 w-4" />
               </Button>
             </DropdownMenuTrigger>

@@ -8,6 +8,7 @@ import {
   AlertCircle, Loader2, Volume2, Inbox,
 } from 'lucide-react';
 import { speakQueueTicket, stopQueueSpeech } from '@/lib/queueVoice';
+import { fetchWithTimeout, isTimeoutError } from '@/lib/fetchWithTimeout';
 import type { QueueVoiceOptions } from '@/lib/queueVoice';
 
 // ─── Business date helper (shared logic with server) ─────────────────────────
@@ -25,20 +26,6 @@ function getCairoBusinessDate(): string {
   return now.toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
 }
 
-// ─── Fetch with timeout (loading must always clear) ───────────────────────────
-const FETCH_TIMEOUT_MS = 15000;
-async function fetchWithTimeout(input: string, init: RequestInit = {}): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-  try {
-    return await fetch(input, { ...init, signal: controller.signal });
-  } finally {
-    clearTimeout(timer);
-  }
-}
-function isTimeoutError(err: unknown): boolean {
-  return err instanceof DOMException && err.name === 'AbortError';
-}
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 type TicketStatus = 'waiting' | 'called' | 'arrived' | 'in_service' | 'done' | 'skipped' | 'cancelled' | 'no_show';
@@ -509,6 +496,7 @@ export default function QueueLivePage() {
 
   const handleAction = async (id: number, action: string, extra: Record<string, unknown> = {}) => {
     setLoadingId(id);
+    setError(null);
     try {
       const res = await fetchWithTimeout(`/api/queue/${id}`, {
         method: 'PATCH',
@@ -517,12 +505,12 @@ export default function QueueLivePage() {
       });
       if (!res.ok) {
         const d = await res.json();
-        alert(d.error || 'فشل تحديث الحالة');
+        setError(d.error || 'فشل تحديث الحالة');
         return;
       }
       await fetchData();
     } catch (err) {
-      alert(isTimeoutError(err)
+      setError(isTimeoutError(err)
         ? 'انتهت مهلة الاتصال — لم يتم تأكيد تحديث الحالة، تحقق من الشبكة وأعد المحاولة'
         : 'فشل تحديث الحالة — تحقق من الاتصال وأعد المحاولة');
     } finally {

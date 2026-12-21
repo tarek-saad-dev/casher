@@ -48,7 +48,7 @@ export default function CutClubMemberSupportPage(){
       <h1 className="mt-2 text-3xl font-black">دعم عضويات العملاء</h1>
       <p className="mt-3 text-sm text-slate-500">ابحث برقم الموبايل الموثّق. تقدر تخرج العميل من كل الأجهزة أو تفك ربط محفظته. النقاط والقسائم مش بتتأثر.</p></div>
     <form onSubmit={search} className="flex gap-2">
-      <input dir="ltr" inputMode="tel" value={phone} onChange={e=>setPhone(e.target.value)} placeholder="01xxxxxxxxx"
+      <input type="tel" dir="ltr" inputMode="tel" autoComplete="tel" value={phone} onChange={e=>setPhone(e.target.value)} placeholder="01xxxxxxxxx"
         className="h-12 flex-1 rounded-lg border px-4" required/>
       <button disabled={busy} className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-5 text-sm font-bold text-white disabled:opacity-50"><Search className="h-4 w-4"/> بحث</button>
     </form>

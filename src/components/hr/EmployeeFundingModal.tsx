@@ -213,7 +213,7 @@ export default function EmployeeFundingModal({
           <div>
             <label className="block text-sm font-medium mb-2">المبلغ</label>
             <Input
-              type="number"
+              type="number" inputMode="decimal"
               min="0.01"
               step="0.01"
               value={amount}

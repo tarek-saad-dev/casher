@@ -527,7 +527,7 @@ export function SimpleCreateQueueDrawer({ isOpen, onClose, onCreated, barbers }:
                             <label className="block text-xs font-medium text-muted-foreground mb-1.5">رقم الهاتف</label>
                             <div className="relative">
                               <input
-                                type="tel"
+                                type="tel" inputMode="tel" autoComplete="tel"
                                 placeholder="01xxxxxxxxx"
                                 value={customerPhone}
                                 onChange={(e) => handlePhoneChange(e.target.value)}
