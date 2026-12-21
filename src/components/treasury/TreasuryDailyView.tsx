@@ -14,6 +14,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import PageHeader from '@/components/shared/PageHeader';
 import TreasuryFiltersBar from '@/components/treasury/TreasuryFiltersBar';
 import TreasuryKpiCards from '@/components/treasury/TreasuryKpiCards';
+import TreasuryInflowDetails from '@/components/treasury/TreasuryInflowDetails';
 import TreasuryHoldBreakdown from '@/components/treasury/TreasuryHoldBreakdown';
 import PaymentMethodBreakdownTable from '@/components/treasury/PaymentMethodBreakdownTable';
 import TreasuryMovementsTable from '@/components/treasury/TreasuryMovementsTable';
@@ -368,6 +369,13 @@ export default function TreasuryDailyView({
               variant="treasury"
               showCleanNetProfit={false}
             />
+
+            {treasuryData.incomeBreakdown && (
+              <TreasuryInflowDetails
+                breakdown={treasuryData.incomeBreakdown}
+                totalInflow={treasuryData.summary.totalInflow}
+              />
+            )}
 
             <PaymentMethodBreakdownTable
               paymentMethods={treasuryData.paymentMethods}
