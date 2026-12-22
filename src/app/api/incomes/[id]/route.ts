@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPool, sql } from "@/lib/db";
 import { executeAuditedAction, isAuditedActionError } from '@/lib/sensitiveActionAudit';
-import { getIncomeSnapshot, updateIncome, deleteIncome } from '@/lib/actions/incomeActions';
+import { getIncomeSnapshot, updateIncome, deleteIncome, validateIncomeUpdate } from '@/lib/actions/incomeActions';
 import { liveCashMovePredicate } from '@/lib/treasury/liveCashMoveSql';
 import { cashMoveHardDeleteSuccessMessage } from '@/lib/services/cashMoveHardDeleteService';
 import { requireTenantSession } from '@/lib/api-auth';
@@ -82,6 +82,8 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
     const body = await req.json();
     const { invDate, amount, expInId, paymentMethodId, notes } =
       body;
+    // The bridge's preview: same validation, before/after returned, nothing written.
+    const dryRun = body?.dryRun === true || body?.dryRun === 'true';
 
     if (!invDate)
       return NextResponse.json({ error: "التاريخ مطلوب" }, { status: 400 });
@@ -111,6 +113,44 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
     );
     if (!loaded.ok) return loaded.response;
 
+    // A dry run commits nothing: it runs the same validation as the edit and returns the row as it
+    // is and as it would become. No UPDATE, no audit row, no ledger sync. The bridge lets a dry run
+    // past the approval and open-shift gates for that reason, so a correction can be previewed
+    // against production before the owner approves the real one.
+    if (dryRun) {
+      const db = await getPool();
+      const transaction = new sql.Transaction(db);
+      await transaction.begin();
+      try {
+        const projection = await validateIncomeUpdate(
+          transaction,
+          incomeId,
+          {
+            invDate,
+            amount: Number(amount),
+            expInId,
+            paymentMethodId,
+            notes,
+            createdByUserId: session.UserID,
+          },
+          loaded.ownership.branchId,
+        );
+        return NextResponse.json({
+          ok: true,
+          dryRun: true,
+          action: 'edit_income',
+          incomeId,
+          branchId: loaded.ownership.branchId,
+          before: projection.before,
+          after: projection.after,
+        });
+      } finally {
+        await transaction.rollback().catch(() => undefined);
+      }
+    }
+
+    // The row as it was, captured inside the audited transaction, so the response carries the pair.
+    let before: Record<string, unknown> | null = null;
     const auditResult = await executeAuditedAction({
       actionType: 'edit_income',
       user: session,
@@ -122,7 +162,8 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
       loadOldData: async (transaction) => {
         const snap = await getIncomeSnapshot(transaction, incomeId);
         if (!snap || Number(snap.BranchID) !== Number(loaded.ownership.branchId)) return null;
-        return snap as unknown as Record<string, unknown>;
+        before = snap as unknown as Record<string, unknown>;
+        return before;
       },
       execute: async (transaction) =>
         updateIncome(
@@ -146,10 +187,13 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
 
     return NextResponse.json({
       success: true,
+      dryRun: false,
       message: auditResult.data.fundingSync.ledgerDualWrite
         ? 'تم تحديث الإيراد ومزامنة دفتر الموظفين'
         : 'تم تحديث الإيراد',
       auditId: auditResult.auditId,
+      before,
+      after: auditResult.data.snapshot,
       data: auditResult.data.snapshot,
       ledgerDualWrite: auditResult.data.fundingSync.ledgerDualWrite,
       ledgerSync: auditResult.data.fundingSync.outcome,
