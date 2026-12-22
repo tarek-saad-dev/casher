@@ -434,6 +434,19 @@ export async function runServiceToolCall(
     });
   }
 
+  // Admin-only tools are refused on the minted identity, not on the tool list: a token that runs as
+  // branch staff reaches nothing here even if someone adds the name to its registry entry.
+  if (definition.serviceAdminOnly && identity.identity.userLevel !== 'admin') {
+    return refuse({
+      status: 403,
+      code: 'ADMIN_REQUIRED',
+      message: 'This tool is admin only',
+      tool: definition.name,
+      args: parsed.input,
+      branchId,
+    });
+  }
+
   const cookie = mintServiceSessionCookie({
     identity: identity.identity,
     tenantId: identity.tenantId,
