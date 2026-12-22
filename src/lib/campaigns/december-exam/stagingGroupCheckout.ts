@@ -1,3 +1,4 @@
+import { findCampaignReferralBetweenClients } from '@/lib/referrals/campaignReferrals';
 import 'server-only';
 import type {Transaction} from 'mssql';
 import {sql} from '@/lib/db';
@@ -15,16 +16,8 @@ export async function executeStagingDecemberGroup(tx:Transaction,input:GroupInpu
  if(friends.length<1||friends.length>10||new Set(all.map(x=>x.clientId)).size!==all.length||all.some(x=>!x.clientId||!Number.isSafeInteger(x.clientId)||x.clientId<=0||x.branchId!==owner.branchId||x.businessDayId!==owner.businessDayId||x.shiftMoveID!==owner.shiftMoveID||x.userID!==owner.userID||!x.decemberClaim||x.decemberClaim.tenantId!==tenantId))deny('DECEMBER_GROUP_INVALID');
  const guard=await new sql.Request(tx).input('tenant',sql.UniqueIdentifier,tenantId).query("SELECT CASE WHEN DB_NAME()=N'last132_agent' AND SUSER_SNAME()=N'drvo_agent' AND EXISTS(SELECT 1 FROM dbo.Tenant WHERE TenantId=@tenant AND Code=N'CASHER_BOOT' AND Status=N'active') THEN 1 ELSE 0 END ok");
  if(guard.recordset[0]?.ok!==1)deny('DECEMBER_STAGING_ONLY');
- const relation=async(friend:number,status:string)=>{
-  const r=await new sql.Request(tx).input('tenant',sql.UniqueIdentifier,tenantId).input('code',sql.VarChar(48),DECEMBER_CAMPAIGN_CODE).input('owner',sql.Int,owner.clientId).input('friend',sql.Int,friend).input('status',sql.VarChar(12),status).query(`
-   SELECT r.InvoiceId FROM dbo.CutOfferReferral r WITH(UPDLOCK,HOLDLOCK)
-   JOIN dbo.CutOfferCampaign c WITH(HOLDLOCK) ON c.TenantId=r.TenantId AND c.CampaignId=r.CampaignId
-   JOIN dbo.CutOfferParticipant p WITH(UPDLOCK,HOLDLOCK) ON p.TenantId=r.TenantId AND p.CampaignId=r.CampaignId AND p.ParticipantId=r.InviterId
-   JOIN dbo.CutOfferParticipant i WITH(UPDLOCK,HOLDLOCK) ON i.TenantId=r.TenantId AND i.CampaignId=r.CampaignId AND i.ParticipantId=r.InviteeId
-   WHERE r.TenantId=@tenant AND c.Code=@code AND c.Status='ACTIVE' AND c.StartsAtUtc<=SYSUTCDATETIME() AND c.EndsAtUtc>SYSUTCDATETIME()
-   AND p.ClientId=@owner AND i.ClientId=@friend AND p.IdentityVerifiedAtUtc IS NOT NULL AND i.IdentityVerifiedAtUtc IS NOT NULL AND r.Status=@status
-  `);return r.recordset;
- };
+ const relation=(friend:number,status:'PENDING'|'CONFIRMED')=>
+  findCampaignReferralBetweenClients(tx,tenantId,DECEMBER_CAMPAIGN_CODE,owner.clientId!,friend,status);
  // Validate all links before the first write. The owner quote is recomputed
  // AFTER friends' invoices are confirmed in the very same transaction.
  for(const friend of friends)if((await relation(friend.clientId!,'PENDING')).length!==1)deny('DECEMBER_GROUP_LINK_REQUIRED');

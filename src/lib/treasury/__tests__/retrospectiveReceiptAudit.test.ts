@@ -1,3 +1,6 @@
+import { createRequire } from 'node:module';
+import { positiveDriverId } from '../positiveDriverId';
+import { readRecordedSettlementBeneficiary } from '../scopedRecordedSettlementSql';
 import { expect, it } from 'vitest';
 import { buildReceiptAudit, type ReceiptAuditInput } from '../retrospectiveReceiptAudit';
 import { receiptAuditCsv } from '../retrospectiveReceiptAuditCsv';
@@ -46,4 +49,32 @@ it('without a durable ledger ID cannot verify the tip; export uses only redacted
       cashierFilterApplied: true, shiftMoveId: null, method: null }, rows: report.rows,
   });
   expect(leaked).not.toContain('872145');
+});
+
+it('uses real Tedious BIGINT wire parsing for exact settlement IDs, not broad coercion', async () => {
+  const require = createRequire(import.meta.url);
+  const { readValue } = require('tedious/lib/value-parser') as { readValue(
+    buffer: Buffer, offset: number, metadata: { type: { name: string } }, options: object,
+  ): { value: unknown } };
+  const wire = Buffer.alloc(8);
+  wire.writeBigInt64LE(BigInt("15"));
+  const decoded = readValue(wire, 0, { type: { name: 'BigInt' } }, {}).value;
+  expect(decoded).toBe('15');
+  const settlementId = decoded as string;
+  const report = buildReceiptAudit([{ ...baseline, scopeCount: 1, scopeTotal: 10,
+    proofKind: 'employee-cash-settlements', settlementId }]);
+  expect(report?.rows[0]).toMatchObject({ status: 'verified', evidence: { kind: 'settlement', id: 15 } });
+  expect(report?.totalCents).toBe(1000);
+  for (const rejected of [' 15', '15\n', '015', '+15', '-15', '15.0', '1e2', '9007199254740992', '', 15.5, true, 0, null]) {
+    expect(positiveDriverId(rejected)).toBeNull();
+  }
+  const scope = { tenantId: 'a', receiptId: 50, branchId: 2, amountCents: 1000 };
+  const viewer = { tenantId: 'a', activeBranchId: 2, expectedBranchId: 2,
+    treasuryReportAllowed: true, treasuryEvidenceAllowed: true, hrPageAllowed: true, reportGrantBranchIds: [1, 2] };
+  const origin = { settlementId: 15, sourceBranchId: 1 };
+  const names = new Map([[1, 'Synthetic source'], [2, 'Synthetic destination']]);
+  const readProof = async () => [{ ...origin, settlementId, employeeId: 5, sourceLedgerId: 44, destLedgerId: 45 }];
+  const readEmployee = async () => ({ tenantId: 'a', employeeId: 5, displayName: 'Synthetic employee' });
+  const proof = await readRecordedSettlementBeneficiary(viewer, scope, origin, names, readProof, readEmployee);
+  expect(proof?.financialClassification).toBe('under-review');
 });

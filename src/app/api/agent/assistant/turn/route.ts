@@ -1,8 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireTenantSession } from '@/lib/api-auth';
 import { executeAgentTool } from '@/modules/agent-tools/execute';
-import { isAgentToolsP1Enabled } from '@/modules/agent-tools/featureFlag';
-import { runCashierAssistantTurn, type AssistantTransport } from '@/modules/agent-tools/assistant/assistantTurn';
+import { isAgentToolsP1Enabled, isAssistantWritesEnabled } from '@/modules/agent-tools/featureFlag';
+import {
+  MAX_TOOL_CALLS_WITH_WRITES,
+  MAX_TOOL_CALLS_WITHOUT_WRITES,
+  runCashierAssistantConfirm,
+  runCashierAssistantTurn,
+  type AssistantTransport,
+} from '@/modules/agent-tools/assistant/assistantTurn';
 import { runAgentToolTurn, type AgentToolTurnCaller } from '@/modules/agent-tools/turn';
 import { defaultGeminiTransport } from '@/modules/ai-control-plane/application/geminiLearningInterpreter';
 
@@ -12,14 +18,19 @@ export const dynamic = 'force-dynamic';
 /**
  * POST /api/agent/assistant/turn
  *
- * One cashier question, answered with read tools.
+ * One cashier question, answered with the tools this server offers. Body:
  *
- * Body: { "message": "...", "screen": "/income/pos" }
+ *   { "message": "...", "screen": "/income/pos" }        ask
+ *   { "confirm": "<token>" }                             run the action the cashier just approved
  *
  * The route authenticates with the caller's own session and nothing else. The model proposes tool
- * calls; `runAgentToolTurn` executes them as that caller, which is where the 3-call budget, the
+ * calls; `runAgentToolTurn` executes them as that caller, which is where the per-turn budget, the
  * per-call permission gate, the pilot fence, the audit row and the escalation live. The model never
  * executes anything and never sees a credential.
+ *
+ * Writes are a second switch (`AGENT_ASSISTANT_WRITES`): with it off this is the read-only assistant
+ * it has always been. A confirmation-required action never runs on the request that proposed it —
+ * only on the second one carrying the token, and the token is bound to this user and this branch.
  *
  * Inert while AGENT_TOOLS_P1 is off: a plain 404, before any session is read.
  */
@@ -42,7 +53,39 @@ export async function POST(request: NextRequest) {
     branchId: session.ActiveBranchID ?? null,
   };
 
+  const writesEnabled = isAssistantWritesEnabled();
+  const runTools = (
+    turnBody: Parameters<typeof runAgentToolTurn>[0],
+    ctx: Parameters<typeof runAgentToolTurn>[1],
+  ) =>
+    runAgentToolTurn(turnBody, ctx, {
+      authenticate: async () => ({ ok: true, caller }),
+      execute: executeAgentTool,
+      maxToolCalls: writesEnabled ? MAX_TOOL_CALLS_WITH_WRITES : MAX_TOOL_CALLS_WITHOUT_WRITES,
+    });
+
   const body = await readJsonBody(request);
+  const requestId = request.headers.get('x-request-id');
+  const screen = readScreen(body);
+
+  // The approval path: the cashier tapped confirm on an action this server proposed a moment ago.
+  const confirmToken = readConfirmToken(body);
+  if (confirmToken !== null) {
+    const envelope = await runCashierAssistantConfirm(
+      {
+        token: confirmToken,
+        userId: session.UserID,
+        branchId: session.ActiveBranchID ?? null,
+        origin: request.nextUrl.origin,
+        headers: request.headers,
+        requestId,
+        screen,
+      },
+      { runTools, writesEnabled },
+    );
+    return NextResponse.json(envelope, { status: envelope.ok ? 200 : 400 });
+  }
+
   const message = readMessage(body);
   if (message === null) {
     return NextResponse.json(
@@ -50,7 +93,6 @@ export async function POST(request: NextRequest) {
       { status: 400 },
     );
   }
-  const screen = readScreen(body);
 
   const envelope = await runCashierAssistantTurn(
     {
@@ -58,16 +100,13 @@ export async function POST(request: NextRequest) {
       screen,
       origin: request.nextUrl.origin,
       headers: request.headers,
-      requestId: request.headers.get('x-request-id'),
+      requestId,
     },
     {
       transport: defaultTransport,
-      runTools: (turnBody, ctx) =>
-        runAgentToolTurn(
-          turnBody,
-          ctx,
-          { authenticate: async () => ({ ok: true, caller }), execute: executeAgentTool },
-        ),
+      runTools,
+      writesEnabled,
+      caller: { userId: session.UserID, branchId: session.ActiveBranchID ?? null },
     },
   );
 
@@ -89,6 +128,7 @@ const defaultTransport: AssistantTransport = (input) =>
   });
 
 const MAX_MESSAGE_CHARS = 1000;
+const MAX_CONFIRM_TOKEN_CHARS = 2048;
 
 function readMessage(body: unknown): string | null {
   if (typeof body !== 'object' || body === null) return null;
@@ -97,6 +137,15 @@ function readMessage(body: unknown): string | null {
   const trimmed = value.trim();
   if (trimmed === '') return null;
   return trimmed.slice(0, MAX_MESSAGE_CHARS);
+}
+
+function readConfirmToken(body: unknown): string | null {
+  if (typeof body !== 'object' || body === null) return null;
+  const value = (body as { confirm?: unknown }).confirm;
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (trimmed === '') return null;
+  return trimmed.slice(0, MAX_CONFIRM_TOKEN_CHARS);
 }
 
 function readScreen(body: unknown): string | null {

@@ -1,3 +1,4 @@
+import {retrySqlDeadlock} from '@/lib/sales/sqlDeadlockRetry';
 /**
  * Sensitive Action Audit Engine
  *
@@ -58,6 +59,8 @@ export interface AuditedActionResult<T = unknown> {
 }
 
 export interface AuditExecutionOptions<T = unknown> {
+  /** Opt-in only for audited invoice refund; retry confirmed rolled-back SQL victims. */
+  retryConfirmedDeadlocks?: boolean;
   actionType: string;
   user: SessionUser;
   entityType?: string;
@@ -280,6 +283,8 @@ export async function executeAuditedAction<T>(options: AuditExecutionOptions<T>)
   const meta = requestMeta(options.request);
   const requestId = options.requestId || randomUUID();
 
+  try {
+    return await retrySqlDeadlock(async markCommitStarted=>{
   const db = await getPool();
   const transaction = new sql.Transaction(db);
   let transactionStarted = false;
@@ -352,6 +357,7 @@ export async function executeAuditedAction<T>(options: AuditExecutionOptions<T>)
 
     // 8. Commit
     console.info(`[executeAuditedAction:${requestId}]`, { step: 'commit:start' });
+    markCommitStarted();
     await transaction.commit();
     transactionCompleted = true;
     console.info(`[executeAuditedAction:${requestId}]`, { step: 'commit:complete' });
@@ -368,7 +374,10 @@ export async function executeAuditedAction<T>(options: AuditExecutionOptions<T>)
         console.error(`[executeAuditedAction:${requestId}] rollback failed`, { rollbackError });
       }
     }
-
+    throw error;
+  }
+    },{enabled:options.retryConfirmedDeadlocks===true});
+  } catch(error) {
     // Record failed attempt separately after rollback (detailed error is safe for audit log)
     let failedAuditId: number;
     try {

@@ -1,6 +1,12 @@
 name: CUT CLUB Shared Staging SQL Read-only Preflight
 
 on:
+  workflow_dispatch:
+    inputs:
+      reviewed_sha:
+        description: 'Full reviewed commit SHA (must match selected branch HEAD)'
+        required: true
+        type: string
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened]
@@ -14,6 +20,7 @@ permissions:
 jobs:
   inspect:
     if: >-
+      github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.head.ref == 'feat/cut-club-verified-wallet-read-20261119'
     runs-on: ubuntu-latest
@@ -82,3 +89,81 @@ jobs:
           if [[ -f /tmp/cut-club-stage-tunnel.pid ]]; then
             kill "$(cat /tmp/cut-club-stage-tunnel.pid)" || true
           fi
+
+  # Review-only candidate: never access shared staging from a PR event.
+  readiness:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'tarek-saad-dev/casher' &&
+      github.ref == 'refs/heads/fix/316-cut-club-claim-exact-basket' &&
+      inputs.reviewed_sha == github.sha
+    runs-on: ubuntu-latest
+    environment: drvo-staging
+    timeout-minutes: 10
+    concurrency:
+      group: drvo-staging-cut-club
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify reviewed checkout and refuse local environment files
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          for file in .env .env.local .env.production .env.production.local; do
+            test ! -e "$file" || { echo "Refusing checked-in $file"; exit 43; }
+          done
+          test -f scripts/cut-club/staging-readiness.cjs
+          test -f docs/cut-club/sql/staging-readiness-report.sql
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install locked dependencies without lifecycle scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Open dedicated staging tunnel with pinned host identity
+        shell: bash
+        env:
+          STAGING_SSH_HOST: ${{ secrets.DRVO_STAGING_SSH_HOST || secrets.STAGING_HOST }}
+          STAGING_SSH_KEY: ${{ secrets.DRVO_STAGING_SSH_KEY }}
+          STAGING_KNOWN_HOSTS: ${{ secrets.STAGING_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$STAGING_SSH_HOST" && test -n "$STAGING_SSH_KEY" && test -n "$STAGING_KNOWN_HOSTS"
+          dir="$RUNNER_TEMP/cut-club-readiness"
+          mkdir -m 700 "$dir"
+          printf '%s\n' "$STAGING_SSH_KEY" > "$dir/key"
+          printf '%s\n' "$STAGING_KNOWN_HOSTS" > "$dir/known_hosts"
+          if nc -z 127.0.0.1 14330; then
+            echo 'Refusing existing listener on staging tunnel port'; exit 44
+          fi
+          ssh -fN -M -S "$dir/control" -i "$dir/key" \
+            -o IdentitiesOnly=yes -o BatchMode=yes -o ExitOnForwardFailure=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/known_hosts" \
+            -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=10 \
+            -o ServerAliveInterval=15 -o ServerAliveCountMax=2 \
+            -L 127.0.0.1:14330:127.0.0.1:1433 "drvo-tunnel@$STAGING_SSH_HOST"
+          ssh -S "$dir/control" -O check "drvo-tunnel@$STAGING_SSH_HOST"
+          rm -f "$dir/key"
+          nc -z 127.0.0.1 14330
+      - name: Run CUT CLUB read-only readiness report
+        env:
+          CUT_CLUB_STAGING_READINESS: 'true'
+          DRVO_STAGING_DB_PASSWORD: ${{ secrets.DRVO_STAGING_DB_PASSWORD }}
+        run: node scripts/cut-club/staging-readiness.cjs
+      - name: Close tunnel and remove temporary credentials
+        if: always()
+        shell: bash
+        env:
+          STAGING_SSH_HOST: ${{ secrets.DRVO_STAGING_SSH_HOST || secrets.STAGING_HOST }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/cut-club-readiness"
+          if [[ -S "$dir/control" ]]; then
+            ssh -S "$dir/control" -O exit "drvo-tunnel@$STAGING_SSH_HOST"
+          fi
+          rm -f "$dir/key" "$dir/known_hosts" "$dir/control"
+          if [[ -d "$dir" ]]; then rmdir "$dir"; fi

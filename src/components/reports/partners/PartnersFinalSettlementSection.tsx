@@ -20,6 +20,8 @@ interface PartnersFinalSettlementSectionProps {
   loading: boolean;
   classifiedOperatingNet?: number | null;
   legacyOperatingNet?: number | null;
+  /** Fee resolved by the API for this period; the rule answers when it is absent. */
+  managementFeePercent?: number;
 }
 
 export default function PartnersFinalSettlementSection({
@@ -31,6 +33,7 @@ export default function PartnersFinalSettlementSection({
   storeOtherBusinessIncome = 0,
   loading,
   classifiedOperatingNet,
+  managementFeePercent,
 }: PartnersFinalSettlementSectionProps) {
   const remainingAfterEmployees = calcRemainingAfterEmployees(
     totals.totalShopRevenue,
@@ -52,16 +55,17 @@ export default function PartnersFinalSettlementSection({
             partners,
             baseAmountAlreadyNetOfEmployees: classifiedOperatingNet == null,
             baseAmountAlreadyNetOfOperatingExpenses: classifiedOperatingNet != null,
+            managementFeePercent,
           })
         : null,
-    [year, month, baseAmount, classifiedOperatingNet, partners]
+    [year, month, baseAmount, classifiedOperatingNet, partners, managementFeePercent]
   );
 
   if (!result) {
     return null;
   }
 
-  const feePercent = getPartnersManagementFeePercent(year, month);
+  const feePercent = managementFeePercent ?? getPartnersManagementFeePercent(year, month);
 
   return (
     <MonthlyFinancialEquations

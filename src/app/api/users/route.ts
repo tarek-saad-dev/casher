@@ -7,6 +7,8 @@ import { validateUserBranchAccess } from "@/lib/branch/access";
 import { BranchDomainError } from "@/lib/branch/types";
 import { branchErrorResponse } from "@/lib/branch/operationalGates";
 import { createTenantStaffUser } from "@/lib/tenant/tenantStaffUsers";
+import { readUserView } from "@/lib/users/userView";
+import { auditUserChange } from "@/lib/users/userAudit";
 import { CommercialError } from "@/platform/commercial/errors";
 import {
   assertLegacyBranchInTenant,
@@ -67,6 +69,7 @@ export async function POST(req: NextRequest) {
 
     const body = await req.json();
     const { UserName, loginName, Password, UserLevel, ShiftID, BranchID } = body;
+    const dryRun = body.dryRun === true || body.dryRun === 'true';
 
     if (!UserName || !loginName || !Password) {
       return NextResponse.json(
@@ -93,6 +96,35 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "الفرع غير موجود" }, { status: 404 });
       }
       throw err;
+    }
+
+    // A dry run answers what the write would do and writes nothing: the projected row plus the one
+    // conflict a read can see from here (a login name already in use).
+    if (dryRun) {
+      const db = await getPool();
+      const taken = await db
+        .request()
+        .input("loginName", sql.NVarChar(50), loginName)
+        .query(
+          `SELECT UserID FROM dbo.TblUser WHERE loginName = @loginName AND ISNULL(isDeleted, 0) = 0;`,
+        );
+      return NextResponse.json({
+        ok: true,
+        dryRun: true,
+        action: "create",
+        before: null,
+        after: {
+          UserID: null,
+          UserName,
+          loginName,
+          UserLevel: UserLevel || "user",
+          ShiftID: ShiftID || 1,
+          DefaultBranchID: branchId,
+          DefaultBranchCode: null,
+          DefaultBranchName: null,
+        },
+        conflict: taken.recordset.length > 0 ? "LOGIN_NAME_TAKEN" : null,
+      });
     }
 
     const createdResult = await createTenantStaffUser({
@@ -130,6 +162,15 @@ export async function POST(req: NextRequest) {
     console.log(
       `[users] Created user: ${created.UserName} (start=${loginBranch.branchCode}, branches=${loginBranch.grantedBranchIds.length}) by ${sessionUser.UserName}`,
     );
+    const after = await readUserView(Number(created.UserID));
+    await auditUserChange({
+      actionType: 'create_user',
+      sessionUser,
+      entityId: Number(created.UserID),
+      before: null,
+      after,
+      request: req,
+    });
     return NextResponse.json(
       {
         ...created,
@@ -137,6 +178,8 @@ export async function POST(req: NextRequest) {
         DefaultBranchCode: loginBranch.branchCode,
         DefaultBranchName: loginBranch.branchName,
         GrantedBranchIds: loginBranch.grantedBranchIds,
+        before: null,
+        after,
       },
       { status: 201 },
     );

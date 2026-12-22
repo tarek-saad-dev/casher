@@ -1,14 +1,18 @@
 'use client';
 
+import { useId } from 'react';
 import { Save, Loader2, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import DecemberReception, {type DecemberCheckoutControls,type DecemberGroupControls} from '@/components/pos/DecemberReception';
+import PermanentReferralControls, {type PermanentReferralControlProps} from '@/components/pos/PermanentReferralControls';
 import CartPanel from '@/components/pos/CartPanel';
 import InvoiceSummary from '@/components/pos/InvoiceSummary';
 import PaymentMethodSelect from '@/components/pos/PaymentMethodSelect';
 import SplitPaymentInput from '@/components/pos/SplitPaymentInput';
 import type { Barber, CartItem, PaymentMethod, SaleState, SaleTotals } from '@/lib/types';
+
+export type StagingRewardVoucherControl = {value:string;disabled:boolean;onChange:(value:string)=>void;applied:boolean;busy:boolean;canPreview:boolean;error?:string;onPreview:()=>void};
 
 interface PosInvoicePanelProps {
   state: SaleState;
@@ -27,6 +31,8 @@ interface PosInvoicePanelProps {
   onPaymentMethodSelect: (id: number) => void;
   onPaymentAllocationsChange: (allocations: SaleState['paymentAllocations']) => void;
   onSave: (forcePrint?: boolean, source?: string) => void;
+  permanentReferral?: PermanentReferralControlProps;
+  stagingRewardVoucher?: StagingRewardVoucherControl;
   decemberCheckout?: DecemberCheckoutControls;
   decemberSaleVersion?: number;
   decemberGroup?: DecemberGroupControls;
@@ -50,11 +56,14 @@ export default function PosInvoicePanel({
   onPaymentMethodSelect,
   onPaymentAllocationsChange,
   onSave: _onSave,
+  permanentReferral,
+  stagingRewardVoucher,
   decemberCheckout,
   decemberSaleVersion,
   decemberGroup,
   showKeyboardHints = true,
 }: PosInvoicePanelProps) {
+  const voucherInputId=useId();
   const hasSplitAllocations = state.paymentAllocations.some(
     (pa) => pa.amount > 0 && pa.amount !== totals.grandTotal,
   );
@@ -62,12 +71,33 @@ export default function PosInvoicePanel({
   return (
     <div className="flex flex-col gap-3 lg:gap-4">
       {(process.env.NEXT_PUBLIC_DECEMBER_EXAM_POS_PREVIEW_ENABLED === 'true'||decemberCheckout) && <DecemberReception customer={state.customer} items={state.items} checkout={decemberCheckout} saving={_saving} saleVersion={decemberSaleVersion} groupControls={decemberGroup}/>}
+      {permanentReferral && <PermanentReferralControls {...permanentReferral} clientId={state.customer?.ClientID??null} saving={_saving}/>}
+      {stagingRewardVoucher&&state.customer&&(
+        <div className="rounded-xl border border-dashed border-amber-500/50 bg-amber-500/5 p-3 space-y-2">
+          <label htmlFor={voucherInputId} className="block text-sm font-semibold">كود قسيمة CUT CLUB للتجربة</label>
+          <input id={voucherInputId} dir="ltr" autoComplete="off" spellCheck={false} type="text" maxLength={100}
+            value={stagingRewardVoucher.value} disabled={_saving||stagingRewardVoucher.disabled||!!permanentReferral?.active||!!decemberCheckout?.active}
+            onChange={e=>stagingRewardVoucher.onChange(e.target.value)}
+            placeholder="CUT-…" className="min-h-11 w-full rounded-lg border border-border bg-background px-3 py-2 text-base"/>
+          <p className="text-xs text-muted-foreground">Staging فقط — اختار العميل وخدمة واحدة بالسعر الأصلي ثم تحقق من القسيمة.</p>
+          <div className="flex gap-2">
+            <button type="button" className="min-h-10 rounded-lg bg-primary px-3 text-sm font-semibold text-primary-foreground disabled:opacity-50"
+              disabled={_saving||stagingRewardVoucher.disabled||stagingRewardVoucher.busy||!stagingRewardVoucher.canPreview||stagingRewardVoucher.applied}
+              onClick={stagingRewardVoucher.onPreview}>{stagingRewardVoucher.busy?'جاري التحقق…':stagingRewardVoucher.applied?'تم التحقق':'تحقق من القسيمة'}</button>
+            {!!stagingRewardVoucher.value&&<button type="button" className="min-h-10 rounded-lg border px-3 text-sm" disabled={_saving} onClick={()=>stagingRewardVoucher.onChange('')}>إلغاء</button>}
+          </div>
+          {!!stagingRewardVoucher.value&&!stagingRewardVoucher.busy&&!stagingRewardVoucher.applied&&!stagingRewardVoucher.canPreview&&<p role="status" className="text-xs text-muted-foreground">اختار العميل وخدمة واحدة بدون خصم آخر، أو ألغِ القسيمة للمتابعة.</p>}
+          {stagingRewardVoucher.error&&<p role="alert" className="text-sm text-destructive">{stagingRewardVoucher.error}</p>}
+          {stagingRewardVoucher.applied&&<p role="status" className="text-sm font-semibold">الخدمة مستحقة — المطلوب صفر جنيه. يتم استهلاك القسيمة عند حفظ الفاتورة فقط.</p>}
+        </div>
+      )}
       <CartPanel
         items={state.items}
         barbers={barbers}
         onRemove={onRemove}
         onRemoveMany={onRemoveMany}
         onUpdateItem={onUpdateItem}
+        editLocked={!!stagingRewardVoucher?.applied}
       />
       <Separator />
       <InvoiceSummary
@@ -76,11 +106,13 @@ export default function PosInvoicePanel({
         discountValue={state.discountValue}
         onDiscountPercentChange={onDiscountPercentChange}
         onDiscountValueChange={onDiscountValueChange}
-        discountLocked={!!decemberCheckout?.active}
+        discountLocked={!!decemberCheckout?.active||!!permanentReferral?.active||!!stagingRewardVoucher?.value}
+        discountLockKind={stagingRewardVoucher?.value?'cutClub':permanentReferral?.active?'referral':'december'}
       />
       <Separator />
       {decemberCheckout?.active&&totals.grandTotal===0&&<p className="rounded-lg border p-3 text-sm font-bold">عرض ديسمبر — لا يوجد مبلغ للتحصيل</p>}
-      {paymentMethods.length > 0 && !(decemberCheckout?.active&&totals.grandTotal===0) && (
+      {stagingRewardVoucher?.applied&&<p className="rounded-lg border p-3 text-sm font-bold">CUT CLUB — لا يوجد مبلغ للتحصيل</p>}
+      {paymentMethods.length > 0 && !stagingRewardVoucher?.applied && !(decemberCheckout?.active&&totals.grandTotal===0) && (
         <>
           {!hasSplitAllocations ? (
             <PaymentMethodSelect

@@ -12,7 +12,8 @@ describe('December staged invoice integration source guards (not a SQL E2E test)
  });
  it('defaults off and enforces isolated DB/login, tenant, branch and payment checks',()=>{
   const s=read('src/lib/campaigns/december-exam/stagingInvoiceReferral.ts');
-  for(const marker of ["DECEMBER_EXAM_STAGING_REFERRAL_ENABLED!=='true'","DB_NAME()=N'last132_agent'","SUSER_SNAME()=N'drvo_agent'","Code=N'CASHER_BOOT'","LegacyBranchId=@branch","IdentityVerifiedAtUtc IS NOT NULL","h.GrandTotal>0","h.PayDue=0","invID<>@invoice","Status='PENDING'"])expect(s).toContain(marker);
+  const referral=read('src/lib/referrals/campaignReferrals.ts');
+  for(const marker of ["DECEMBER_EXAM_STAGING_REFERRAL_ENABLED!=='true'","DB_NAME()=N'last132_agent'","SUSER_SNAME()=N'drvo_agent'","Code=N'CASHER_BOOT'","LegacyBranchId=@branch","IdentityVerifiedAtUtc IS NOT NULL","h.GrandTotal>0","h.PayDue=0","invID<>@invoice","Status='PENDING'"])expect(s+referral).toContain(marker);
  });
  it('guards audited edits and voids unredeemed referrals inside deletion',()=>{
   const s=read('src/app/api/sales/[id]/route.ts');

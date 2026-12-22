@@ -111,7 +111,9 @@ export async function loadFlowBoardForBranch(opts: {
           WHERE b.BookingDate = @bdate
             AND b.BranchID = @branchId
             AND b.AssignedEmpID IN (SELECT EmpID FROM [dbo].[TblEmp] WHERE isActive = 1 AND Job = N'حلاق')
-            AND b.Status IN ('confirmed', 'arrived', 'in_progress', 'queued', 'in_service')
+            -- 'pending' is included on purpose: POST /api/bookings writes a booking as pending, and a
+            -- booking the front desk cannot see is worse than one that is not confirmed yet.
+            AND b.Status IN ('pending', 'confirmed', 'arrived', 'in_progress', 'queued', 'in_service')
         `),
 
       db
@@ -147,7 +149,9 @@ export async function loadFlowBoardForBranch(opts: {
           WHERE b.BookingDate = @bdate
             AND b.BranchID = @branchId
             AND b.AssignedEmpID IN (SELECT EmpID FROM [dbo].[TblEmp] WHERE isActive = 1 AND Job = N'حلاق')
-            AND b.Status IN ('confirmed', 'arrived', 'in_progress', 'queued', 'in_service')
+            -- 'pending' is included on purpose: POST /api/bookings writes a booking as pending, and a
+            -- booking the front desk cannot see is worse than one that is not confirmed yet.
+            AND b.Status IN ('pending', 'confirmed', 'arrived', 'in_progress', 'queued', 'in_service')
         `),
 
       db

@@ -2,7 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { getPool, sql } from "@/lib/db";
 import { getSession } from "@/lib/session";
 import { checkBarberAvailableForBooking } from "@/lib/queueEstimateEngine";
-import { normalizeBookingTimes } from "@/lib/bookingDateTime";
+import { addMinutesToHhmm, normalizeBookingTimes } from "@/lib/bookingDateTime";
+import {
+  EmpServiceDurationError,
+  resolveEmpServiceDurationPlan,
+} from "@/lib/empServiceDuration";
 import { requireActiveBranchContext, isActiveBranchContext } from "@/lib/branch/context";
 import { isEmployeeEligibleForBranchBookings } from "@/lib/branch/bookingQueueOwnership";
 import { getPublicSettings } from "@/lib/publicBookingHelpers";
@@ -140,6 +144,11 @@ export async function POST(req: NextRequest) {
       source = "phone", notes, services = [],
     } = body;
 
+    // A booking may be created already confirmed: the public path writes 'confirmed', and a caller
+    // that knows the booking is real (the admin bridge) should not leave it pending where the
+    // operations board does not show it. Anything else keeps the old default.
+    const createdStatus = body.status === 'confirmed' ? 'confirmed' : 'pending';
+
     const canonicalCreateEligible = isCanonicalCreateEligibleShape({
       empId,
       bookingDate,
@@ -244,6 +253,90 @@ export async function POST(req: NextRequest) {
     // Branch-scoped settings (cached) — used below for default service duration fallback.
     const settings = await getPublicSettings(branch.branchId);
 
+    // ── Service lines: price and duration come from the catalog ──────────────
+    // A caller that sends only proIds — every bot booking — used to get `Price 0` and the branch
+    // default duration, so a 90-minute protein plus a 30-minute cut was stored as two 30-minute
+    // lines at 0 EGP. The end time the conflict check reads was then wrong as well, and the
+    // availability engine (which reads SUM(BookingServices.DurationMinutes)) showed the barber
+    // free while the service was still running. Resolve both from the same source the public
+    // booking path uses — barber override, then TblPro.DurationMinutes, then the system default,
+    // with the catalog price — but only for the fields the caller left out, so an explicit caller
+    // keeps full control.
+    const serviceInputs: Array<Record<string, unknown>> = Array.isArray(services)
+      ? (services as Array<Record<string, unknown>>)
+      : [];
+    const hasProId = (svc: Record<string, unknown>) => {
+      const id = Number(svc?.proId);
+      return Number.isSafeInteger(id) && id > 0;
+    };
+    const needsResolution = serviceInputs.some(
+      (svc) => hasProId(svc) && (svc.price == null || svc.durationMinutes == null),
+    );
+
+    let resolvedByProId = new Map<number, { price: number; durationMinutes: number }>();
+    if (needsResolution) {
+      const serviceIds = serviceInputs.filter(hasProId).map((svc) => Number(svc.proId));
+      try {
+        const plan = await resolveEmpServiceDurationPlan({
+          serviceIds,
+          empId: empId ? Number(empId) : null,
+          systemDefaultMinutes: settings.defaultServiceDurationMinutes,
+        });
+        resolvedByProId = new Map(
+          plan.services.map((line) => [
+            line.serviceId,
+            { price: line.price, durationMinutes: line.durationMinutes },
+          ]),
+        );
+      } catch (err) {
+        const message =
+          err instanceof EmpServiceDurationError
+            ? err.message
+            : err instanceof Error
+              ? err.message
+              : 'إحدى الخدمات المختارة غير متاحة';
+        logLegacyBookingCreate({
+          path: '/api/bookings',
+          callerSource,
+          branchId: branch.branchId,
+          empId: empId != null ? Number(empId) : null,
+          bookingDate: bookingDate ?? null,
+          startTime: startTime ?? null,
+          userId: userID || null,
+          requestId,
+          outcome: 'failure',
+          errorCode: 'SERVICE_NOT_AVAILABLE',
+          canonicalCreateEligible,
+        });
+        return NextResponse.json({ error: message }, { status: 400 });
+      }
+    }
+
+    const serviceLines = serviceInputs.map((svc) => {
+      const resolved = hasProId(svc) ? resolvedByProId.get(Number(svc.proId)) : undefined;
+      return {
+        proId: hasProId(svc) ? Number(svc.proId) : null,
+        empId: svc.empId ?? empId ?? null,
+        qty: svc.qty ?? 1,
+        price: svc.price != null ? svc.price : (resolved?.price ?? 0),
+        durationMinutes:
+          svc.durationMinutes != null
+            ? svc.durationMinutes
+            : (resolved?.durationMinutes ?? settings.defaultServiceDurationMinutes ?? null),
+        notes: svc.notes ?? null,
+      };
+    });
+
+    const totalServiceMinutes = serviceLines.reduce(
+      (sum, line) => sum + (Number(line.durationMinutes) || 0),
+      0,
+    );
+    // Derive the end time when the caller did not send one, so the double-booking check below
+    // always has a window to compare. Wrapping past midnight matches the canonical booking path.
+    const effectiveEndTime =
+      endTime ||
+      (totalServiceMinutes > 0 ? addMinutesToHhmm(String(startTime), totalServiceMinutes) : null);
+
     // Check double booking setting (legacy — kept for settings that allow double booking)
     const settingsRes = await db.request()
       .input("branchId", sql.Int, branch.branchId)
@@ -252,12 +345,12 @@ export async function POST(req: NextRequest) {
       );
     const allowDouble = settingsRes.recordset[0]?.AllowDoubleBooking ?? 0;
 
-    if (!allowDouble && empId && endTime) {
+    if (!allowDouble && empId && effectiveEndTime) {
       const conflict = await db.request()
         .input("empId",  sql.Int,     empId)
         .input("bDate",  sql.Date,    bookingDate)
         .input("sTime",  sql.VarChar, startTime)
-        .input("eTime",  sql.VarChar, endTime)
+        .input("eTime",  sql.VarChar, effectiveEndTime)
         .query(`
           SELECT COUNT(*) AS cnt
           FROM [dbo].[Bookings]
@@ -292,10 +385,11 @@ export async function POST(req: NextRequest) {
       .input("empId",     sql.Int,      empId    || null)
       .input("bDate",     sql.Date,     bookingDate)
       .input("sTime",     sql.VarChar,  startTime)
-      .input("eTime",     sql.VarChar,  endTime   || null)
+      .input("eTime",     sql.VarChar,  effectiveEndTime   || null)
       .input("source",    sql.NVarChar, source)
       .input("notes",     sql.NVarChar, notes     || null)
       .input("userID",    sql.Int,      userID)
+      .input("status",    sql.NVarChar, createdStatus)
       .input("branchId",  sql.Int,      branch.branchId)
       .query(`
         INSERT INTO [dbo].[Bookings]
@@ -304,21 +398,22 @@ export async function POST(req: NextRequest) {
         OUTPUT INSERTED.BookingID
         VALUES
           (@clientId, @empId, @bDate, @sTime, @eTime,
-           'pending', @source, @notes, @userID, @branchId)
+           @status, @source, @notes, @userID, @branchId)
       `);
 
     const bookingId = insertRes.recordset[0].BookingID;
 
-    // Insert services
-    for (const svc of services) {
+    // Insert services — the lines resolved above, so a bot booking carries the real price,
+    // the real duration and an end time that matches what the barber actually spends.
+    for (const svc of serviceLines) {
       await db.request()
         .input("bId",    sql.Int,         bookingId)
-        .input("proId",  sql.Int,         svc.proId  || null)
-        .input("eId",    sql.Int,         svc.empId  || empId || null)
-        .input("qty",    sql.Decimal,     svc.qty    || 1)
-        .input("price",  sql.Decimal,     svc.price  || 0)
-        .input("mins",   sql.Int,         svc.durationMinutes || settings.defaultServiceDurationMinutes || null)
-        .input("notes",  sql.NVarChar,    svc.notes  || null)
+        .input("proId",  sql.Int,         svc.proId)
+        .input("eId",    sql.Int,         svc.empId)
+        .input("qty",    sql.Decimal,     svc.qty)
+        .input("price",  sql.Decimal,     svc.price)
+        .input("mins",   sql.Int,         svc.durationMinutes)
+        .input("notes",  sql.NVarChar,    svc.notes)
         .query(`
           INSERT INTO [dbo].[BookingServices]
             (BookingID, ProID, EmpID, Qty, Price, DurationMinutes, Notes)

@@ -54,6 +54,11 @@ export type AgentToolAuditEntry = {
   readonly actor?: AgentToolActor;
   /** Service token label when `actor` is `instinct`; null otherwise. */
   readonly actorRef?: string | null;
+  /**
+   * The name behind `userId`, when the gate resolved one. The row already carries the id; this is the
+   * readable half, so a staff write reads as the employee who typed it and not as the bot.
+   */
+  readonly actorName?: string | null;
 };
 
 export type AgentToolAuditSink = (entry: AgentToolAuditEntry) => void | Promise<void>;
@@ -79,6 +84,41 @@ export function canonicalJson(value: unknown): string {
   return JSON.stringify(value) ?? 'null';
 }
 
+/** The marker a secret field becomes before anything is hashed or logged. */
+export const REDACTED_ARG_VALUE = '***REDACTED***';
+
+/**
+ * Key names that are secret whatever a tool declares, as a second line of defence: a tool that
+ * forgets `secretFields` must still not put a password into the trail.
+ */
+const SECRET_KEY_PATTERN = /pass(word)?|pwd|secret|token|api[-_]?key|authorization|cookie/i;
+
+/**
+ * The arguments as they may be hashed: every declared secret field, and every field whose name
+ * looks like one, is replaced with a fixed marker first.
+ *
+ * This is not cosmetic. A hash of a password is still a password fingerprint: a short password
+ * falls to an offline dictionary over 64 hex characters, and two calls that carried the same one
+ * produce the same hash, which is an equality oracle for anyone who can read the table. So the
+ * value never reaches the hash at all, and the trail keeps only what it needs - that the same
+ * non-secret arguments were sent.
+ */
+export function redactAgentToolArgs(
+  args: unknown,
+  secretFields: readonly string[] = [],
+): unknown {
+  if (args === null || args === undefined || typeof args !== 'object' || Array.isArray(args)) {
+    return args;
+  }
+  const declared = new Set(secretFields.map((field) => field.toLowerCase()));
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(args as Record<string, unknown>)) {
+    const lower = key.toLowerCase();
+    out[key] = declared.has(lower) || SECRET_KEY_PATTERN.test(lower) ? REDACTED_ARG_VALUE : value;
+  }
+  return out;
+}
+
 export function hashAgentToolArgs(args: unknown): string {
   return createHash('sha256').update(canonicalJson(args)).digest('hex');
 }
@@ -98,6 +138,7 @@ export function buildAuditEntry(input: {
   requestId?: string | null;
   actor?: AgentToolActor;
   actorRef?: string | null;
+  actorName?: string | null;
   at?: string;
 }): AgentToolAuditEntry {
   return {
@@ -117,5 +158,6 @@ export function buildAuditEntry(input: {
     requestId: input.requestId ?? null,
     actor: input.actor ?? 'staff',
     actorRef: input.actorRef ?? null,
+    actorName: input.actorName ?? null,
   };
 }

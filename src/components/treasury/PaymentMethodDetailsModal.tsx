@@ -273,7 +273,7 @@ export default function PaymentMethodDetailsModal({
         )}
 
         {/* ── Toolbar ── */}
-        <div className="flex items-center gap-3 px-5 py-3 border-b border-border">
+        <div className="flex flex-wrap items-center gap-3 px-4 sm:px-5 py-3 border-b border-border">
           {/* Search */}
           <div className="relative flex-1">
             <Search className="absolute right-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
@@ -334,7 +334,46 @@ export default function PaymentMethodDetailsModal({
           )}
 
           {!loading && !error && filtered.length > 0 && (
-            <div className="overflow-x-auto">
+            <>
+            {/* Mobile cards — table clipped amount/actions off-screen */}
+            <ul className="space-y-2 p-3 md:hidden">
+              {filtered.map((m) => {
+                const isIn = m.inOut === 'in';
+                return (
+                  <li key={m.id} className="rounded-xl border border-border bg-surface-muted/40 p-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border ${isIn ? 'bg-success-soft border-success/30 text-success' : 'bg-destructive-soft border-destructive/30 text-destructive'}`}>
+                          {isIn ? <ArrowUpRight className="h-3 w-3" /> : <ArrowDownRight className="h-3 w-3" />}
+                          {getMovementTypeLabel(m)} · {isIn ? 'وارد' : 'صادر'}
+                        </span>
+                        <p className="mt-1 text-xs text-muted-foreground whitespace-nowrap">
+                          {fmtDate(m.invDate)} · {m.invTime ?? '—'} · <span dir="ltr">#{m.invId ?? m.id}</span>
+                        </p>
+                      </div>
+                      <span className={`shrink-0 text-base font-bold whitespace-nowrap ${isIn ? 'text-success' : 'text-destructive'}`} dir="ltr">
+                        {isIn ? '+' : '−'}{fmt(m.amount)} ج.م
+                      </span>
+                    </div>
+                    <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
+                      {m.catName && <div className="flex gap-1 min-w-0"><dt className="text-muted-foreground shrink-0">التصنيف:</dt><dd className="truncate">{m.catName}</dd></div>}
+                      <div className="flex gap-1 min-w-0"><dt className="text-muted-foreground shrink-0">المستخدم:</dt><dd className="truncate">{m.userName ?? m.shiftName ?? '—'}</dd></div>
+                    </dl>
+                    {m.notes && <p className="mt-1.5 text-xs text-muted-foreground break-words">{m.notes}</p>}
+                    {canDelete && (
+                      <div className="mt-2 flex justify-end">
+                        <button type="button" onClick={() => handleDelete(m)}
+                          disabled={deletingId === m.id || (m.invId != null && deletingId === m.invId)}
+                          className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-destructive/30 bg-destructive-soft px-3 text-xs font-medium text-destructive disabled:opacity-50">
+                          <Trash2 className="h-3.5 w-3.5" /> مسح
+                        </button>
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+            <div className="hidden overflow-x-auto md:block">
               <table className="w-full text-xs">
                 <thead>
                   <tr className="bg-muted border-b border-border text-muted-foreground">
@@ -453,6 +492,7 @@ export default function PaymentMethodDetailsModal({
                 </tfoot>
               </table>
             </div>
+            </>
           )}
         </div>
       </div>

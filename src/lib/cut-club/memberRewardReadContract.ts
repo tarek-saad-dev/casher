@@ -1,0 +1,74 @@
+/** Portable read-only BFF contract. No SQL, session secrets or purchase capability. */
+const invalid=():never=>{throw Error('INVALID_MEMBER_REWARD_RESPONSE');};
+const obj=(x:unknown):Record<string,unknown>=>{
+ if(!x||typeof x!=='object'||Array.isArray(x))return invalid();
+ return x as Record<string,unknown>;
+};
+const integer=(x:unknown,min=0,max=Number.MAX_SAFE_INTEGER):x is number=>
+ typeof x==='number'&&Number.isSafeInteger(x)&&x>=min&&x<=max;
+const coins=(x:unknown):x is number=>typeof x==='number'&&integer(Math.round(x*100))&&Math.round(x*100)/100===x;
+const text=(x:unknown,max:number):x is string=>typeof x==='string'&&x.length<=max;
+const approved:Readonly<Record<number,number>>=Object.freeze({15:39,16:22,17:11,18:9});
+export function parseMemberRewardCatalogResponse(input:unknown){
+ const r=obj(input);
+ if(r.ok!==true||r.purchaseEnabled!==false||(r.balance!==null&&!coins(r.balance))||
+ !Array.isArray(r.items)||r.items.length>4)return invalid();
+ const balance=r.balance as number|null,seen=new Set<number>();
+ const items=r.items.map((raw:unknown)=>{
+  const i=obj(raw);
+  if(!integer(i.id,15,18)||seen.has(i.id)||!text(i.nameAr,100)||!text(i.nameEn,100)||
+   !text(i.description,350)||!coins(i.priceCoins)||i.purchaseAvailable!==false||
+   (i.stockState!=='available'&&i.stockState!=='out_of_stock')||
+   (i.expiresAfterDays!==null&&!integer(i.expiresAfterDays,1))||
+   typeof i.serviceMappingReady!=='boolean'||
+   i.serviceId!==(i.serviceMappingReady?approved[i.id]:null)||
+   i.canAfford!==(balance===null?null:balance>=i.priceCoins))return invalid();
+  seen.add(i.id);
+  return {id:i.id,nameAr:i.nameAr,nameEn:i.nameEn,description:i.description,priceCoins:i.priceCoins,
+   serviceId:i.serviceId as number|null,stockState:i.stockState,
+   expiresAfterDays:i.expiresAfterDays as number|null,canAfford:i.canAfford as boolean|null,
+   serviceMappingReady:i.serviceMappingReady,purchaseAvailable:false as const};
+ });
+ return {ok:true as const,balance,purchaseEnabled:false as const,items};
+}
+/** Separate staging projection; never relax the ordinary read-only decoder. */
+export function parseStageMemberRewardCatalogResponse(input:unknown){
+ const root=obj(input);
+ if(root.ok!==true||root.purchaseEnabled!==true||root.balance===null||!Array.isArray(root.items))return invalid();
+ const flags=root.items.map(raw=>{
+  const item=obj(raw);if(typeof item.purchaseAvailable!=='boolean')return invalid();
+  return item.purchaseAvailable;
+ });
+ const read=parseMemberRewardCatalogResponse({...root,purchaseEnabled:false,
+  items:root.items.map(raw=>({...obj(raw),purchaseAvailable:false}))});
+ const items=read.items.map((item,index)=>{
+  const available=flags[index];
+  if(available&&(!item.serviceMappingReady||item.serviceId===null||item.stockState!=='available'||
+   item.canAfford!==true||item.priceCoins<=0))return invalid();
+  return {...item,purchaseAvailable:available};
+ });
+ return {...read,purchaseEnabled:true as const,items};
+}
+export function parseMemberDynamicRewardsResponse(input:unknown){
+ const root=obj(input);
+ if(root.ok!==true)return invalid();
+ if(root.status==='LINK_REQUIRED'&&root.rewards===null)return {ok:true as const,status:'LINK_REQUIRED' as const,rewards:null};
+ if(root.status!=='ACTIVE')return invalid();
+ const r=obj(root.rewards);
+ if(r.financiallyEnabled!==false||(r.coins!==null&&(!coins(r.coins)||r.coins>99999999.99))||
+  !integer(r.promoCreditMinor)||!integer(r.creditEarnedMinor)||!integer(r.creditSpentMinor)||
+  r.creditSpentMinor>r.creditEarnedMinor||r.promoCreditMinor!==r.creditEarnedMinor-r.creditSpentMinor||
+  !Array.isArray(r.vouchers)||r.vouchers.length>100)return invalid();
+ const seen=new Set<number>();
+ const vouchers=r.vouchers.map((raw:unknown)=>{
+  const v=obj(raw);
+  if(!integer(v.voucherId,1)||seen.has(v.voucherId)||!integer(v.discountBps,1,9999)||
+   (v.source!=='LEGACY'&&v.source!=='PROGRAM')||(v.source==='LEGACY'&&v.discountBps!==2000)||
+   v.redemptionEnabled!==false)return invalid();
+  seen.add(v.voucherId);
+  return {voucherId:v.voucherId,discountBps:v.discountBps,source:v.source,redemptionEnabled:false as const};
+ });
+ return {ok:true as const,status:'ACTIVE' as const,rewards:{
+  coins:r.coins as number|null,promoCreditMinor:r.promoCreditMinor,creditEarnedMinor:r.creditEarnedMinor,
+  creditSpentMinor:r.creditSpentMinor,vouchers,financiallyEnabled:false as const}};
+}

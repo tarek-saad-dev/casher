@@ -5,6 +5,7 @@ import { Calendar, CalendarRange, Clock, RefreshCw, ChevronDown, SlidersHorizont
 import type { ShiftOption, UserOption } from '@/lib/types/treasury';
 
 interface TreasuryFiltersBarProps {
+  initialBusinessDay?: string | null;
   onFilterChange: (filters: {
     newDay: string | null;
     dateFrom: string | null;
@@ -23,12 +24,13 @@ function cairoToday(): string {
 }
 
 export default function TreasuryFiltersBar({
+  initialBusinessDay,
   onFilterChange,
   currentDay,
   currentShift,
 }: TreasuryFiltersBarProps) {
-  const [mode, setMode] = useState<PeriodMode>('today');
-  const [specificDay, setSpecificDay] = useState<string>('');
+  const [mode, setMode] = useState<PeriodMode>(initialBusinessDay ? 'custom' : 'today');
+  const [specificDay, setSpecificDay] = useState<string>(initialBusinessDay ?? '');
   const [dateFrom, setDateFrom] = useState<string>('');
   const [dateTo, setDateTo] = useState<string>('');
   const [selectedShiftMoveId, setSelectedShiftMoveId] = useState<number | null>(null);
@@ -213,7 +215,13 @@ export default function TreasuryFiltersBar({
           ? <>عرض الحركات من <span dir="ltr" className="font-medium text-foreground">{monthStart}</span> إلى <span dir="ltr" className="font-medium text-foreground">{businessToday}</span></>
           : mode === 'custom' && specificDay
             ? <>عرض يوم <span dir="ltr" className="font-medium text-foreground">{specificDay}</span></>
-            : <>عرض اليوم الحالي <span dir="ltr" className="font-medium text-foreground">{businessToday}</span></>}
+            : mode === 'custom' && dateFrom && dateTo
+              ? <>عرض الحركات من <span dir="ltr" className="font-medium text-foreground">{dateFrom}</span> إلى <span dir="ltr" className="font-medium text-foreground">{dateTo}</span></>
+              : mode === 'custom' && dateFrom
+                ? <>عرض الحركات من <span dir="ltr" className="font-medium text-foreground">{dateFrom}</span></>
+                : mode === 'custom' && dateTo
+                  ? <>عرض الحركات حتى <span dir="ltr" className="font-medium text-foreground">{dateTo}</span></>
+                  : <>عرض اليوم الحالي <span dir="ltr" className="font-medium text-foreground">{businessToday}</span></>}
       </p>
 
       <div className="mt-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">

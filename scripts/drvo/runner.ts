@@ -16,6 +16,7 @@ import type {
 } from './types';
 import { PRODUCTION_DB, STAGING_DB } from './types';
 import { isAcceptedChecksum } from './checksum';
+import { getDrvoMigrationIdentityConflicts } from './migration-control';
 
 export type RunDrvoMigrationsOptions = {
   allowProduction: boolean;
@@ -89,6 +90,9 @@ export async function runDrvoMigrationsCore(args: {
 
   const appliedRows = await registry.list();
   const appliedByKey = new Map(appliedRows.map((r) => [r.MigrationKey, r]));
+  // The same identity checks run in read-only PLAN and before candidate DDL.
+  const identityConflicts = getDrvoMigrationIdentityConflicts(migrations, appliedRows);
+  if (identityConflicts.length) throw new Error(identityConflicts.join('; '));
 
   const report: DrvoMigrationRunReport = {
     database,

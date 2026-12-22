@@ -1,3 +1,5 @@
+import { liveCashMovePredicate } from '@/lib/treasury/liveCashMoveSql';
+import { netTreasuryMovementTotals, scopedInternalTransferTotalsSql } from '@/lib/treasury/dailyPresentedTransfers';
 import { NextRequest, NextResponse } from 'next/server';
 import { rejectUnexpectedTreasuryBranch } from '@/lib/treasury/expectedBranchResponse';
 import { getPool } from '@/lib/db';
@@ -134,6 +136,7 @@ export async function GET(request: NextRequest) {
         SUM(CASE WHEN cm.inOut = N'in' THEN cm.GrandTolal ELSE 0 END) -
         SUM(CASE WHEN cm.inOut = N'out' THEN cm.GrandTolal ELSE 0 END) AS Net,
         COUNT(cm.ID) AS TransactionCount,
+        SUM(CASE WHEN cm.inOut = N'in' THEN 1 ELSE 0 END) AS InflowCount,
         SUM(CASE WHEN cm.inOut = N'in' AND cm.invType = N'مبيعات' THEN cm.GrandTolal ELSE 0 END) AS SalesInflow,
         SUM(CASE
           WHEN cm.inOut = N'in'
@@ -184,8 +187,8 @@ export async function GET(request: NextRequest) {
       transactionCount += count;
       
       // Track cash net
-      if (row.PaymentMethod && row.PaymentMethod.includes('نقد')) {
-        cashNet = net;
+      if (row.PaymentMethod && /نقد|كاش|cash/i.test(row.PaymentMethod)) {
+        cashNet += net;
       }
       
       // Track top payment method
@@ -206,7 +209,8 @@ export async function GET(request: NextRequest) {
         transactionCount: count,
         percentageOfTotal: 0, // Will calculate after
         salesInflow: row.SalesInflow || 0,
-        incomeInflow: row.IncomeInflow || 0
+        incomeInflow: row.IncomeInflow || 0,
+        inflowCount: row.InflowCount || 0
       };
     });
     
@@ -340,8 +344,23 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    // Only the daily presentation uses this pair offset. Keep raw cash, the
+    // existing accounting payload, evidence reconciliation and close unchanged.
+    let movementTotals: DailyTreasuryData['movementTotals'];
+    if (searchParams.get('includeMovementTotals') === '1' && liveCashMovePredicate('cm') !== '1=1') {
+      try {
+        const request = db.request().input('branchId', sql.Int, branch.branchId);
+        for (const [key, value] of Object.entries(params)) {
+          request.input(key, key === 'shiftMoveId' || key === 'userId' ? sql.Int : sql.Date, value);
+        }
+        const pairs = await request.query(scopedInternalTransferTotalsSql(whereClause));
+        movementTotals = netTreasuryMovementTotals(summary, pairs.recordset[0]);
+      } catch { /* Missing proof/capability: retain raw movement figures and labels. */ }
+    }
+
     const response: DailyTreasuryData = {
       summary,
+      ...(movementTotals ? { movementTotals } : {}),
       paymentMethods,
       filters: filterInfo,
       incomeSources,

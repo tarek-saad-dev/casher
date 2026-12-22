@@ -23,6 +23,7 @@ import { resolveAgentToolPath, validateAgentToolInput, type AgentToolInput } fro
 import type { AgentToolDefinition } from '../types';
 import {
   buildAuditEntry,
+  redactAgentToolArgs,
   type AgentToolAuditEntry,
   type AgentToolAuditSink,
   type AgentToolAuditStatus,
@@ -32,6 +33,7 @@ import { isAgentToolsP1Enabled } from '../featureFlag';
 import { loadServiceTokenRegistry, type ServiceRegistryLoad } from './registry';
 import { verifyServiceBearer, type AgentServiceTokenEntry } from './serviceToken';
 import { mintServiceSessionCookie, resolveServiceIdentity, type ServiceIdentityResult } from './identity';
+import { requireOwnOpenShift } from './shiftGuard';
 import {
   invokeRouteOverLoopback,
   type LoopbackRequest,
@@ -117,6 +119,36 @@ export function serviceLoopbackOrigin(env: NodeJS.ProcessEnv = process.env): str
   return configured !== '' ? configured : 'http://127.0.0.1:3000';
 }
 
+/**
+ * What a token may call.
+ *
+ * A token that names its tools gets exactly those, resolved across both catalogs, so a manager tool
+ * is reachable when the registry names it and never otherwise. A token that names none falls back to
+ * the cashier scope, which is the branch-bound surface. The registry is the list that decides; this
+ * function only resolves names to definitions.
+ */
+function defaultToolsForToken(token: AgentServiceTokenEntry): readonly AgentToolDefinition[] {
+  if (token.tools === null) return agentToolsForScope(AGENT_SERVICE_SCOPE);
+  return token.tools
+    .map((name) => findAnyAgentTool(name))
+    .filter((definition): definition is AgentToolDefinition => definition !== null);
+}
+
+/** Body fields arrive validated as canonical strings; the route expects its own JSON types. */
+function typedBody(
+  definition: AgentToolDefinition,
+  values: Readonly<Record<string, string>>,
+): Record<string, unknown> {
+  if (definition.bodyMap) return definition.bodyMap(values);
+  const body: Record<string, unknown> = {};
+  for (const field of definition.body ?? []) {
+    const value = values[field.name];
+    if (value === undefined) continue;
+    body[field.name] = field.type === 'integer' ? Number(value) : value;
+  }
+  return body;
+}
+
 export type ServiceToolGrantResult =
   | { readonly ok: true; readonly token: AgentServiceTokenEntry; readonly source: string }
   | { readonly ok: false; readonly status: number; readonly body: Record<string, unknown> };
@@ -175,7 +207,7 @@ export async function runServiceToolCall(
   const audit = deps.audit ?? selectAgentToolAuditSink();
   const loadRegistry = deps.loadRegistry ?? (() => loadServiceTokenRegistry());
   const findTool = deps.findTool ?? findAnyAgentTool;
-  const toolsForToken = deps.toolsForToken ?? (() => agentToolsForScope(AGENT_SERVICE_SCOPE));
+  const toolsForToken = deps.toolsForToken ?? defaultToolsForToken;
   const resolveIdentity = deps.resolveIdentity ?? resolveServiceIdentity;
   const invoke = deps.invoke ?? invokeRouteOverLoopback;
   const loopbackOrigin = deps.loopbackOrigin ?? (() => serviceLoopbackOrigin());
@@ -198,6 +230,10 @@ export async function runServiceToolCall(
   }
   const token = verified.token;
 
+  // Fields the resolved tool marked as secret. Empty until the tool is known, and the redaction
+  // helper still masks anything that looks like a secret on its own.
+  let secretFields: readonly string[] = [];
+
   const writeAudit = async (input: {
     readonly tool: string;
     readonly args: unknown;
@@ -209,7 +245,7 @@ export async function runServiceToolCall(
     const entry: AgentToolAuditEntry = buildAuditEntry({
       tool: input.tool,
       caller: { userId: token.runAsUserId, tenantId: token.tenantId, branchId: input.branchId },
-      args: input.args,
+      args: redactAgentToolArgs(input.args, secretFields),
       status: input.status,
       httpStatus: input.httpStatus,
       errorCode: input.code,
@@ -273,6 +309,7 @@ export async function runServiceToolCall(
   }
 
   const definition = findTool(parsed.tool);
+  if (definition) secretFields = definition.secretFields ?? [];
   if (!definition) {
     return refuse({
       status: 404,
@@ -284,14 +321,32 @@ export async function runServiceToolCall(
     });
   }
 
-  if (definition.risk !== 'read') {
-    return refuse({
-      status: 403,
-      code: 'WRITE_TOOL_REFUSED',
-      message: 'This route is read-only; write tools are never exposed here',
-      tool: definition.name,
-      args: parsed.input,
-    });
+  if (definition.risk === 'write') {
+    // A dry run commits nothing: it reaches the route's own validation and returns the before/after
+    // it would produce. It needs no approval and no open shift, so a write can be previewed against
+    // production before the owner approves the real one.
+    const dryRun =
+      definition.dryRunSupported === true &&
+      (parsed.input.dryRun === true || parsed.input.dryRun === 'true');
+
+    if (!token.writes) {
+      return refuse({
+        status: 403,
+        code: 'WRITES_NOT_ENABLED',
+        message: 'This token may read but not write',
+        tool: definition.name,
+        args: parsed.input,
+      });
+    }
+    if (definition.requiresApproval && !dryRun && !token.approvedWrites.includes(definition.name)) {
+      return refuse({
+        status: 403,
+        code: 'APPROVAL_REQUIRED',
+        message: 'This write needs the owner explicit approval before it can run',
+        tool: definition.name,
+        args: parsed.input,
+      });
+    }
   }
 
   const allowedNames = new Set(toolsForToken(token).map((tool) => tool.name));
@@ -316,7 +371,67 @@ export async function runServiceToolCall(
     });
   }
 
-  const validation = validateAgentToolInput(definition, parsed.input);
+  // The shift is the bridge's field, not the route's: it is validated here and never forwarded.
+  let shiftMoveId: number | null = null;
+  let routeInput = parsed.input;
+  if (definition.risk === 'write') {
+    const { shiftMoveId: _ignored, ...rest } = parsed.input as Record<string, unknown>;
+    routeInput = rest as typeof parsed.input;
+
+    // A dry run commits nothing: the route validates and returns the before/after it would
+    // produce. It spends no shift and needs no approval, so a write can be previewed against
+    // production before the owner approves the real one. The audit row is written either way.
+    const isDryRunCall =
+      definition.dryRunSupported === true &&
+      (parsed.input.dryRun === true || parsed.input.dryRun === 'true');
+
+    // A tool whose route has no shift gate may run without one. It is still a write: the minted
+    // identity, the branch fence and the audit row are unchanged. Only a schedule entry uses this
+    // (a booking, which the POS itself creates without a shift and which moves no money).
+    if (!isDryRunCall && definition.shiftRequired !== false) {
+      const rawShift = parsed.input.shiftMoveId;
+      const numeric = typeof rawShift === 'number' ? rawShift : Number(String(rawShift ?? ''));
+      if (!Number.isSafeInteger(numeric) || numeric <= 0) {
+        return refuse({
+          status: 400,
+          code: 'SHIFT_REQUIRED',
+          message: 'A write must name the open shift it runs under (shiftMoveId)',
+          tool: definition.name,
+          args: parsed.input,
+          branchId,
+          auditStatus: 'invalid_input',
+        });
+      }
+      shiftMoveId = numeric;
+
+      const shift = await requireOwnOpenShift({
+        userId: token.runAsUserId,
+        branchId,
+        shiftMoveId,
+      });
+      if (!shift.ok) {
+        return refuse({
+          status: 403,
+          code: shift.code,
+          message: shift.message,
+          tool: definition.name,
+          args: parsed.input,
+          branchId,
+        });
+      }
+    }
+  }
+
+  const validation = validateAgentToolInput(definition, routeInput);
+  // The token's branch is the fence. A route may accept its own branch parameter and honour it for
+  // an admin, which would let one branch read or write another while the audit row recorded the
+  // token's branch. Any branch parameter is dropped here, so the minted branch is the only one a
+  // tool can reach.
+  const fenceQuery = Object.fromEntries(
+    Object.entries(validation.ok ? validation.query : {}).filter(
+      ([key]) => !/^branch_?id$/i.test(key),
+    ),
+  );
   if (!validation.ok) {
     return refuse({
       status: 400,
@@ -345,6 +460,19 @@ export async function runServiceToolCall(
     });
   }
 
+  // Admin-only tools are refused on the minted identity, not on the tool list: a token that runs as
+  // branch staff reaches nothing here even if someone adds the name to its registry entry.
+  if (definition.serviceAdminOnly && identity.identity.userLevel !== 'admin') {
+    return refuse({
+      status: 403,
+      code: 'ADMIN_REQUIRED',
+      message: 'This tool is admin only',
+      tool: definition.name,
+      args: parsed.input,
+      branchId,
+    });
+  }
+
   const cookie = mintServiceSessionCookie({
     identity: identity.identity,
     tenantId: identity.tenantId,
@@ -354,15 +482,58 @@ export async function runServiceToolCall(
     nowMs: now(),
   });
 
+  // A tool may need to resolve a name or a phone number into the id its route wants. That step runs
+  // under the same minted session, so it sees exactly what the route call sees, and its own internal
+  // calls are the same loopback hop as the final one.
+  let bodyValues: Readonly<Record<string, string>> = Object.fromEntries(
+    Object.entries(validation.body).filter(([key]) => !/^branch_?id$/i.test(key)),
+  );
+  if (definition.prepare) {
+    const prepare = definition.prepare;
+    try {
+      bodyValues = await prepare(validation.body, {
+        tenantId: token.tenantId,
+        branchId,
+        userId: token.runAsUserId,
+        pathParams: validation.pathParams,
+        call: async (input) => {
+          const prepared = await invoke({
+            origin: loopbackOrigin(),
+            path: input.path,
+            query: input.query ?? {},
+            cookie,
+            requestId: ctx.requestId,
+            caller: token.name,
+            method: input.method ?? 'GET',
+            body: (input.method ?? 'GET') === 'GET' ? undefined : (input.body ?? {}),
+          });
+          return { status: prepared.status, data: prepared.data };
+        },
+      });
+    } catch (error) {
+      return refuse({
+        status: 400,
+        code: 'PREPARE_FAILED',
+        message: error instanceof Error ? error.message : 'Could not resolve the request',
+        tool: definition.name,
+        args: parsed.input,
+        branchId,
+        auditStatus: 'invalid_input',
+      });
+    }
+  }
+
   let response: LoopbackResponse;
   try {
     response = await invoke({
       origin: loopbackOrigin(),
       path: resolveAgentToolPath(definition, validation.pathParams),
-      query: validation.query,
+      query: fenceQuery,
       cookie,
       requestId: ctx.requestId,
       caller: token.name,
+      method: definition.method,
+      body: definition.method === 'GET' ? undefined : typedBody(definition, bodyValues),
     });
   } catch (error) {
     return refuse({
@@ -424,7 +595,7 @@ export async function listServiceTools(
 ): Promise<ServiceCallOutcome> {
   const enabled = deps.enabled ?? (() => isAgentToolsP1Enabled());
   const loadRegistry = deps.loadRegistry ?? (() => loadServiceTokenRegistry());
-  const toolsForToken = deps.toolsForToken ?? (() => agentToolsForScope(AGENT_SERVICE_SCOPE));
+  const toolsForToken = deps.toolsForToken ?? defaultToolsForToken;
   const now = deps.now ?? (() => Date.now());
 
   if (!enabled()) return notFound();
@@ -452,16 +623,17 @@ export async function listServiceTools(
       token: token.name,
       branches: token.branchIds,
       expiresAt: token.expiresAt,
-      tools: allowed
-        .filter((tool) => tool.risk === 'read')
-        .map((tool) => ({
-          name: tool.name,
-          title: tool.title,
-          description: tool.description,
-          scope: tool.scope,
-          pathParams: tool.pathParams,
-          query: tool.query,
-        })),
+      tools: allowed.map((tool) => ({
+        name: tool.name,
+        title: tool.title,
+        description: tool.description,
+        scope: tool.scope,
+        risk: tool.risk,
+        requiresApproval: tool.requiresApproval === true,
+        pathParams: tool.pathParams,
+        query: tool.query,
+        body: tool.body ?? [],
+      })),
     },
   };
 }

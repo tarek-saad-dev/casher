@@ -20,15 +20,16 @@ import 'server-only';
 import { NextRequest } from 'next/server';
 import { isAgentToolsP1Enabled } from './featureFlag';
 import { findAnyAgentTool, loadAnyAgentToolRoute } from './catalogs';
-import { resolveAgentToolPath, validateAgentToolInput, type AgentToolInput } from './inputSchema';
+import { buildAgentToolBody, resolveAgentToolPath, validateAgentToolInput, type AgentToolInput } from './inputSchema';
 import { checkAgentToolAccess, type AgentToolCaller, type AgentToolGateResult } from './permissionGate';
-import { buildAuditEntry, type AgentToolAuditEntry, type AgentToolAuditSink, type AgentToolAuditStatus } from './audit';
+import { buildAuditEntry, type AgentToolActor, type AgentToolAuditEntry, type AgentToolAuditSink, type AgentToolAuditStatus } from './audit';
 import { selectAgentToolAuditSink } from './sinkConfig';
 import {
   AGENT_TOOL_PILOT_BRANCHES_ENV,
   isBranchInPilotScope,
   parsePilotBranchIds,
 } from './pilotScope';
+import { invokeRouteOverLoopback } from './service/loopback';
 import { createLogger } from '@/lib/observability/logger';
 import {
   MAX_AGENT_TOOL_CALLS_PER_TURN,
@@ -108,6 +109,8 @@ export async function finalizeAgentToolCall(input: {
   readonly requestId: string | null;
   readonly risk: AgentToolRisk;
   readonly audit: AgentToolAuditSink;
+  /** Who asked: `staff` for the in-POS assistant, `instinct` for the bridge. Defaults to staff. */
+  readonly actor?: AgentToolActor;
 }): Promise<AgentToolCallResult> {
   const entry: AgentToolAuditEntry = buildAuditEntry({
     tool: input.tool,
@@ -118,6 +121,8 @@ export async function finalizeAgentToolCall(input: {
     errorCode: input.code,
     durationMs: input.durationMs,
     requestId: input.requestId,
+    actor: input.actor,
+    actorName: input.caller.userName,
   });
 
   let auditError: string | null = null;
@@ -184,6 +189,11 @@ export class AgentToolTurnBudget {
   private used = 0;
 
   constructor(private readonly max: number = MAX_AGENT_TOOL_CALLS_PER_TURN) {}
+
+  /** The ceiling this turn was created with. */
+  get limit(): number {
+    return this.max;
+  }
 
   get remaining(): number {
     return Math.max(0, this.max - this.used);
@@ -318,10 +328,74 @@ export async function executeAgentTool(
   }
 
   try {
-    const url = buildRouteUrl(definition, validation.pathParams, validation.query, ctx.origin);
-    const request = new NextRequest(url, { method: definition.method, headers: forwardHeaders(ctx.headers) });
+    // The caller's own branch is the fence, exactly as it is on the bridge: a branch parameter the
+    // model invents is dropped, so a tool can only reach the branch the session is signed into.
+    const fencedQuery = Object.fromEntries(
+      Object.entries(validation.query).filter(([key]) => !/^branch_?id$/i.test(key)),
+    );
+    let bodyValues: Readonly<Record<string, string>> = Object.fromEntries(
+      Object.entries(validation.body).filter(([key]) => !/^branch_?id$/i.test(key)),
+    );
+
+    // A tool may need to resolve a name or a phone number into the id its route wants. That step
+    // runs as the same signed-in user, over the same session cookie the route call uses.
+    if (definition.prepare) {
+      try {
+        bodyValues = await definition.prepare(validation.body, {
+          tenantId: gate.caller.tenantId ?? '',
+          branchId: gate.caller.branchId ?? 0,
+          userId: gate.caller.userId ?? 0,
+          pathParams: validation.pathParams,
+          call: async (prepareCall) => {
+            const prepared = await invokeRouteOverLoopback({
+              origin: ctx.origin,
+              path: prepareCall.path,
+              query: prepareCall.query ?? {},
+              cookie: ctx.headers?.get('cookie') ?? '',
+              requestId: ctx.requestId ?? null,
+              caller: 'pos-assistant',
+              method: prepareCall.method ?? 'GET',
+              body: prepareCall.body,
+            });
+            return { status: prepared.status, data: prepared.data };
+          },
+        });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Could not resolve the request';
+        return finish(gate.caller, 'invalid_input', 400, 'INVALID_INPUT', message, null, definition.risk);
+      }
+    }
+
+    const url = buildRouteUrl(definition, validation.pathParams, fencedQuery, ctx.origin);
+    const headers = forwardHeaders(ctx.headers);
+    // A write route reads its JSON body from the request. Reads never carry one, so the request
+    // shape they have always used is unchanged.
+    let body: string | undefined;
+    if (definition.method !== 'GET' && (definition.body !== undefined || definition.bodyMap !== undefined)) {
+      try {
+        body = JSON.stringify(buildAgentToolBody(definition, bodyValues));
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'body could not be built';
+        return finish(gate.caller, 'invalid_input', 400, 'INVALID_INPUT', message, null, definition.risk);
+      }
+      headers.set('content-type', 'application/json');
+    }
+    const request = new NextRequest(url, {
+      method: definition.method,
+      headers,
+      ...(body === undefined ? {} : { body }),
+    });
     const route = await loadRoute(definition);
-    const response = await route.GET(request, validation.pathParams);
+    const invoker =
+      definition.method === 'POST'
+        ? route.POST
+        : definition.method === 'PATCH'
+          ? route.PATCH
+          : route.GET;
+    if (!invoker) {
+      throw new Error(`Route for ${definition.name} does not export ${definition.method}`);
+    }
+    const response = await invoker(request, validation.pathParams);
     const httpStatus = response.status;
     const data = await readResponseBody(response);
     const status = statusToAuditStatus(httpStatus);

@@ -386,7 +386,7 @@ if [[ -f "$LATE_ALERT_TIMER_DST" ]]; then
   systemctl enable --now late-deduction-alerts.timer || true
 fi
 
-# The agent tools pilot is switched by environment. Print the four values the app is about to run
+# The agent tools pilot is switched by environment. Print the values the app is about to run
 # with, from the same files and the same precedence dotenv uses above, so the deploy log is the
 # audit trail for a pilot switch. These are flags, not secrets.
 agent_tools_env_summary() {
@@ -395,7 +395,7 @@ agent_tools_env_summary() {
     node -e \"
       require('dotenv').config({ path: '.env' });
       require('dotenv').config({ path: '.env.local', override: true });
-      const keys = ['AGENT_TOOLS_P1','AGENT_TOOL_PILOT_BRANCH_IDS','AGENT_TOOL_AUDIT_SINK','AGENT_TOOL_ESCALATION_SINK'];
+      const keys = ['AGENT_TOOLS_P1','AGENT_TOOL_PILOT_BRANCH_IDS','AGENT_TOOL_AUDIT_SINK','AGENT_TOOL_ESCALATION_SINK','AGENT_ASSISTANT_WRITES'];
       const parts = keys.map((k) => k + '=' + (process.env[k] === undefined ? '<unset>' : process.env[k]));
       console.log('Agent tools env: ' + parts.join(' '));
     \"

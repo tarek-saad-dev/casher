@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   assertApprovedDrvoProductionPlan,
+  assertProductionMigrationLocalTarget,
   buildDrvoProductionMigrationPlan,
   computeDrvoMigrationManifestDigest,
 } from '../migration-control';
@@ -50,6 +51,13 @@ function applied(
 }
 
 describe('production migration control', () => {
+  it('refuses cloud or unknown production control targets before connecting', () => {
+    expect(() => assertProductionMigrationLocalTarget('local')).not.toThrow();
+    for (const target of ['cloud', '', 'unknown']) {
+      expect(() => assertProductionMigrationLocalTarget(target)).toThrow(/requires the configured local database target/);
+    }
+  });
+
   it('binds migration control metadata into the manifest digest', () => {
     const a = [migration(1, 'one', 'a'.repeat(64))];
     const b = [
@@ -93,6 +101,36 @@ describe('production migration control', () => {
 
     expect(plan.ok).toBe(false);
     expect(plan.checksumMismatches).toEqual(['one']);
+  });
+
+  it('reports a reserved live ID collision during PLAN and refuses APPLY approval', () => {
+    const migrations = [migration(30, 'pos-sale-invoice-history', 'a'.repeat(64))];
+    const plan = buildDrvoProductionMigrationPlan({
+      migrations,
+      appliedRows: [applied(30, 'cut-club-member-moderation', 'b'.repeat(64))],
+    });
+    expect(plan.ok).toBe(false);
+    expect(plan.identityConflicts).toEqual([
+      'DRVO migration ID collision: 30 belongs to cut-club-member-moderation, not pos-sale-invoice-history.',
+    ]);
+    expect(() => assertApprovedDrvoProductionPlan({
+      plan, approvedManifestDigest: plan.manifestDigest,
+      approvedMigrationKeys: ['pos-sale-invoice-history'], backupReference: 'test-backup',
+    })).toThrow(/identity conflicts.*ID collision/);
+  });
+
+  it('refuses renumbering an already applied key even with an identical checksum', () => {
+    const plan = buildDrvoProductionMigrationPlan({
+      migrations: [migration(31, 'pos-sale-invoice-history', 'a'.repeat(64))],
+      appliedRows: [applied(30, 'pos-sale-invoice-history', 'a'.repeat(64))],
+    });
+    expect(plan.checksumMismatches).toEqual([]);
+    expect(plan.unknownApplied).toEqual([]);
+    expect(plan.pending).toEqual([]);
+    expect(plan.identityConflicts).toEqual([
+      'DRVO migration ID mismatch for pos-sale-invoice-history: applied=30 current=31.',
+    ]);
+    expect(plan.ok).toBe(false);
   });
 
   it('refuses a changed approved migration set or manifest digest', () => {

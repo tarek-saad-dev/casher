@@ -1,0 +1,21 @@
+import {NextRequest,NextResponse} from 'next/server';
+import {beforeEach,describe,it,expect,vi} from 'vitest';
+import {GET} from './route';
+import {DraftError} from '@/lib/referrals/programDraftContract';
+const mock=vi.hoisted(()=>({auth:vi.fn(),enabled:vi.fn(),read:vi.fn()}));
+vi.mock('@/lib/api-auth',()=>({requireAdmin:mock.auth,isAuthResult:(v:unknown)=>!(v instanceof Response)}));
+vi.mock('@/lib/referrals/programReviewAdmin',()=>({programReviewEnabled:mock.enabled,readAdminReferralReview:mock.read}));
+const id='12345678-1234-1234-1234-123456789abc';
+const q='programId='+id+'&month=2026-12&minimumClaims=2&reversalRateBps=4000&dailyBurstClaims=3';
+const req=(query=q)=>new NextRequest('https://ops.test/api/admin/cut-club/referrals/programs/review?'+query);
+beforeEach(()=>{vi.resetAllMocks();mock.auth.mockResolvedValue({tenantId:'tenant',userId:7});mock.enabled.mockReturnValue(true);});
+describe('review-only admin route',()=>{
+ it('fails closed before reading when unauthorized or disabled',async()=>{mock.auth.mockResolvedValueOnce(NextResponse.json({}, {status:403}));expect((await GET(req())).status).toBe(403);
+  mock.enabled.mockReturnValue(false);expect((await GET(req())).status).toBe(503);expect(mock.read).not.toHaveBeenCalled();});
+ it('uses session tenant and explicit thresholds, private no-store',async()=>{mock.read.mockResolvedValue({reviewOnly:true,financiallyEnabled:false});
+  const r=await GET(req());expect(r.status).toBe(200);expect(r.headers.get('cache-control')).toBe('private, no-store');
+  expect(mock.read).toHaveBeenCalledWith({tenantId:'tenant',programId:id,monthKey:'2026-12',thresholds:{minimumClaims:2,reversalRateBps:4000,dailyBurstClaims:3}});});
+ it.each([q+'&tenantId=foreign',q+'&month=2026-11',q.replace('minimumClaims=2','minimumClaims=1'),q.replace('4000','10001'),q.replace('2026-12','2026-13')])('rejects invalid input %s',async(query)=>{expect((await GET(req(query))).status).toBe(400);expect(mock.read).not.toHaveBeenCalled();});
+ it('hides SQL details and respects foreign program denial',async()=>{mock.read.mockRejectedValueOnce(new DraftError('REVIEW_PROGRAM_NOT_FOUND',404));expect((await GET(req())).status).toBe(404);
+  mock.read.mockRejectedValueOnce(Error('internal SQL'));expect(await (await GET(req())).json()).toEqual({ok:false,code:'REVIEW_UNAVAILABLE'});});
+});

@@ -201,9 +201,10 @@ export async function deleteInvoice(
   await new sql.Request(transaction)
     .input('id', sql.Int, invID)
     .query(`DELETE FROM dbo.TblCashMove WHERE InvID = @id`);
+  // Referral program coin awards and their take-backs belong to the referrer and must outlive the friend's invoice.
   await new sql.Request(transaction)
     .input('id', sql.Int, invID)
-    .query(`DELETE FROM dbo.TblLoyaltyPointLedger WHERE SourceInvID = @id`);
+    .query(`DELETE FROM dbo.TblLoyaltyPointLedger WHERE SourceInvID = @id AND ISNULL(IdempotencyKey, N'') NOT LIKE N'REFERRAL-ALLOC-%' AND ISNULL(IdempotencyKey, N'') NOT LIKE N'REFERRAL-REV-ALLOC-%'`);
   await new sql.Request(transaction)
     .input('id', sql.Int, invID)
     .query(`DELETE FROM dbo.TblinvServDetail WHERE invID = @id AND invType = N'مبيعات'`);
@@ -283,9 +284,10 @@ export async function updateInvoice(
   await new sql.Request(transaction)
     .input('invID', sql.Int, invID)
     .query(`DELETE FROM dbo.TblinvServPayment WHERE invID = @invID AND invType = N'مبيعات'`);
+  // Referral program coin awards and their take-backs belong to the referrer and must outlive the friend's invoice.
   await new sql.Request(transaction)
     .input('invID', sql.Int, invID)
-    .query(`DELETE FROM dbo.TblLoyaltyPointLedger WHERE SourceInvID = @invID`);
+    .query(`DELETE FROM dbo.TblLoyaltyPointLedger WHERE SourceInvID = @invID AND ISNULL(IdempotencyKey, N'') NOT LIKE N'REFERRAL-ALLOC-%' AND ISNULL(IdempotencyKey, N'') NOT LIKE N'REFERRAL-REV-ALLOC-%'`);
   await new sql.Request(transaction)
     .input('invID', sql.Int, invID)
     .query(`DELETE FROM dbo.TblCashMove WHERE invID = @invID`);

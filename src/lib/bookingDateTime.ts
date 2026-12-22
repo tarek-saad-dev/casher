@@ -288,3 +288,21 @@ export function createBookingInterval(
     end: new Date(normalized.endDateTimeCairo),
   };
 }
+
+/**
+ * Add minutes to an HH:MM clock time and return HH:MM.
+ *
+ * Used to derive a booking's end time from the duration its services resolve to, so the stored
+ * window matches what the barber actually spends. Wraps past midnight the same way the canonical
+ * booking path does: 23:30 plus 90 minutes is 01:00.
+ */
+export function addMinutesToHhmm(hhmm: string, minutes: number): string {
+  const match = /^(\d{1,2}):(\d{2})/.exec(String(hhmm ?? "").trim());
+  const hours = match ? Number(match[1]) : 0;
+  const mins = match ? Number(match[2]) : 0;
+  const base = (hours * 60 + mins) % 1440;
+  const total = (((base + Math.round(minutes)) % 1440) + 1440) % 1440;
+  const h = String(Math.floor(total / 60)).padStart(2, "0");
+  const m = String(total % 60).padStart(2, "0");
+  return `${h}:${m}`;
+}

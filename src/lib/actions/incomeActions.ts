@@ -69,17 +69,31 @@ export interface UpdateIncomeResult {
   fundingSync: EmployeeFundingSyncResult;
 }
 
-export async function updateIncome(
+/** The row as it is, the row the update would leave behind, and the date the write would store. */
+export interface IncomeUpdateProjection {
+  before: IncomeSnapshot;
+  after: IncomeSnapshot;
+  invDate: Date;
+}
+
+/**
+ * Everything an income edit checks, without the edit: the row exists and belongs to the branch, the
+ * movement may still change, the date parses, and the category and payment method exist in the
+ * row's tenant. Returns the row before and the row it would become, so a dry run can show both
+ * while running the same gates the real edit runs. updateIncome calls this too, so there is one
+ * copy of the rules.
+ */
+export async function validateIncomeUpdate(
   transaction: sql.Transaction,
   id: number,
   input: UpdateIncomeInput,
   activeBranchId?: number,
-): Promise<UpdateIncomeResult> {
-  const exists = await getIncomeSnapshot(transaction, id);
-  if (!exists) throw new Error('الإيراد غير موجود');
+): Promise<IncomeUpdateProjection> {
+  const before = await getIncomeSnapshot(transaction, id);
+  if (!before) throw new Error('الإيراد غير موجود');
   if (
     activeBranchId != null &&
-    Number(exists.BranchID) !== Number(activeBranchId)
+    Number(before.BranchID) !== Number(activeBranchId)
   ) {
     throw new Error('غير موجود');
   }
@@ -88,7 +102,7 @@ export async function updateIncome(
   const parsedDate = new Date(input.invDate);
   if (isNaN(parsedDate.getTime())) throw new Error(`تاريخ غير صالح: ${input.invDate}`);
 
-  const rowTenantId = await resolveLegacyBranchTenantId(Number(exists.BranchID), transaction);
+  const rowTenantId = await resolveLegacyBranchTenantId(Number(before.BranchID), transaction);
 
   // Validate category
   const catRes = await new sql.Request(transaction)
@@ -103,6 +117,26 @@ export async function updateIncome(
     .input('tenantId', sql.UniqueIdentifier, rowTenantId)
     .query(`SELECT 1 FROM dbo.TblPaymentMethods WHERE PaymentID = @pmId AND TenantId = @tenantId`);
   if (pmRes.recordset.length === 0) throw new Error('طريقة الدفع غير موجودة');
+
+  const after: IncomeSnapshot = {
+    ...before,
+    invDate: parsedDate.toISOString().slice(0, 10),
+    ExpINID: input.expInId,
+    GrandTolal: input.amount,
+    PaymentMethodID: input.paymentMethodId,
+    Notes: input.notes?.trim() || null,
+  };
+
+  return { before, after, invDate: parsedDate };
+}
+
+export async function updateIncome(
+  transaction: sql.Transaction,
+  id: number,
+  input: UpdateIncomeInput,
+  activeBranchId?: number,
+): Promise<UpdateIncomeResult> {
+  const { invDate: parsedDate } = await validateIncomeUpdate(transaction, id, input, activeBranchId);
 
   await new sql.Request(transaction)
     .input('id', sql.Int, id)

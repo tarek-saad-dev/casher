@@ -94,7 +94,7 @@ async function main(): Promise<void> {
     const audit = await pool.request().query(`
       SELECT TOP (${rows})
         AuditId, CreatedAtUtc, ToolName, Status, HttpStatus, ErrorCode, DurationMs,
-        UserId, TenantId, BranchId, RequestId
+        UserId, TenantId, BranchId, RequestId, Actor, ActorRef
       FROM dbo.TblAgentToolAudit
       ORDER BY CreatedAtUtc DESC;`);
 
@@ -112,6 +112,8 @@ async function main(): Promise<void> {
           tenantId: row.TenantId,
           branchId: row.BranchId,
           requestId: row.RequestId,
+          actor: row.Actor ?? null,
+          actorRef: row.ActorRef ?? null,
           auditId: row.AuditId,
         }),
       );

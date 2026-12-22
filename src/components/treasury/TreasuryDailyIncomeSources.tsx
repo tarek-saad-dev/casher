@@ -1,6 +1,8 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import Link from 'next/link';
+import TreasuryInlineReceiptGroup from './TreasuryInlineReceiptGroup';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import type { TreasuryInvoicePeriodSummary } from '@/lib/reports/treasuryInvoiceReconciliation';
 import { groupTreasuryCashInSources } from '@/lib/treasury/professionalCashInGroups';
 import type { TreasuryIncomeItem } from '@/lib/treasury/incomeBreakdown';
@@ -9,16 +11,27 @@ import type { DailyTreasuryData } from '@/lib/types/treasury';
 const money = new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const cents = (n: number) => Math.round(n * 100);
 
+const sectionTone = {
+  shop: 'border-success/25 bg-success-soft text-success',
+  employee: 'border-info/25 bg-info-soft text-info',
+  cash: 'border-primary/25 bg-primary/5 text-primary',
+  review: 'border-warning/25 bg-warning-soft text-foreground',
+} as const;
+
 type PeriodRequest = { query: string; branchId: number; revision: number };
 
-export default function TreasuryDailyIncomeSources({ sources, total, children, periodSummary, periodRequest, professionalSources }: {
+export default function TreasuryDailyIncomeSources({ sources, total, rawTotalForPeriod, children, periodSummary, periodRequest, professionalSources, receiptAuditHref, inlineReceipts }: {
   sources: DailyTreasuryData['incomeSources'];
   total: number;
+  rawTotalForPeriod?: number;
   children?: ReactNode;
   periodSummary?: TreasuryInvoicePeriodSummary;
   periodRequest?: PeriodRequest;
   professionalSources?: DailyTreasuryData['professionalIncomeSources'];
+  receiptAuditHref?: string;
+  inlineReceipts?: { scope: string; branchId: number; revision: number; allowParty: boolean; excludeInternalPairs?: boolean };
 }) {
+  const reviewGroupId = useId();
   const [open, setOpen] = useState(false);
   const [result, setResult] = useState<{ key: string; summary?: TreasuryInvoicePeriodSummary } | null>(null);
   const query = periodRequest?.query;
@@ -52,7 +65,7 @@ export default function TreasuryDailyIncomeSources({ sources, total, children, p
   const summary = periodSummary ?? displayedResult?.summary;
   const hasTotals = summary && Array.isArray(sources)
     && Object.values(summary).every(Number.isFinite)
-    && cents(summary.totalCash) === cents(total)
+    && cents(summary.totalCash) === cents(rawTotalForPeriod ?? total)
     && cents(summary.serviceCash) === cents(sources.find(source => source.key === 'services')?.amount ?? 0)
     && cents(summary.productCash) === cents(sources.find(source => source.key === 'products')?.amount ?? 0)
     && cents(summary.priorInvoiceServiceCash) + cents(summary.selectedPeriodServiceCash)
@@ -65,8 +78,8 @@ export default function TreasuryDailyIncomeSources({ sources, total, children, p
   ] as const : null;
 
   const groups = professionalSources ? groupTreasuryCashInSources(professionalSources, total) : null;
-  const renderSource = ({ key, label, amount }: TreasuryIncomeItem) => (
-    <div key={key} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 py-2">
+  const renderSource = ({ key, label, amount }: TreasuryIncomeItem, nested = false) => (
+    <div key={key} className={`grid grid-cols-[minmax(0,1fr)_auto] gap-2 py-2 ${nested ? 'text-xs' : ''}`}>
       <dt>{timingRows && key === 'services' ? 'تحصيل خدمات الصنايعية' : label}</dt>
       <dd className="tabular-nums" dir="ltr">{money.format(amount)}</dd>
       {key === 'services' && timingRows && (
@@ -116,20 +129,49 @@ export default function TreasuryDailyIncomeSources({ sources, total, children, p
           {sources.length === 0 && <p className="mt-3 text-sm text-muted-foreground">لا توجد حركات واردة في الفترة المحددة.</p>}
           <dl className="mt-3 divide-y divide-border text-sm">
             {groups ? groups.map(group => (
-              <div key={group.key} className="py-3">
-                <dt className="text-sm font-semibold">{group.label}</dt>
-                <dd className="mt-1 border-s border-border ps-3">
-                  <dl className="divide-y divide-border/60">{group.items.map(renderSource)}</dl>
+              <div key={group.key} id={group.key === 'review' ? reviewGroupId : undefined} data-cash-in-section={group.key} className={`mb-2 rounded-lg border p-3 ${sectionTone[group.key]}`}>
+                <dt className="flex flex-wrap justify-between gap-2 text-sm font-semibold">
+                  <span>{group.label}</span><span aria-label="المجموع الفرعي" className="tabular-nums" dir="ltr">{money.format(group.total)}</span>
+                </dt>
+                <dd className="mt-1 border-s border-current/25 ps-3">
+                  <dl className="divide-y divide-current/15">{group.items.filter(item => item.key !== 'employee-cash-settlements').map(item => renderSource(item, true))}</dl>
+                  {group.items.filter(item => item.key === 'employee-cash-settlements').map(item => (
+                    <section key={item.key} aria-label="تسويات مستحقات الموظفين" className="mt-2 rounded border border-current/25 p-2">
+                      <dl>{renderSource({ ...item, label: 'تسويات مستحقات الموظفين' }, true)}</dl>
+                      <p className="text-xs">مبالغ من ضمن المجموعة دي، مش إيراد للمحل.</p>
+                      {open && inlineReceipts && (
+                        <TreasuryInlineReceiptGroup key={'settlement:' + inlineReceipts.branchId + ':' + inlineReceipts.revision + ':' + inlineReceipts.scope}
+                          group="settlement" scope={inlineReceipts.scope} branchId={inlineReceipts.branchId} allowParty={inlineReceipts.allowParty} />
+                      )}
+                    </section>
+                  ))}
+                  {(group.key === 'employee' || group.key === 'cash') && (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {group.key === 'employee' ? 'مبالغ تخص الموظفين، مش ربح للمحل.' : 'حركات للمطابقة، مش إيراد للمحل.'}
+                    </p>
+                  )}
                   {group.key === 'review' && (
                     <p className="mt-1 text-xs text-muted-foreground">
                       دي مبالغ دخلت الخزنة، لكن نوعها المحاسبي مش مؤكد. مش معروضة كإيراد للمحل.
                     </p>
                   )}
+                  {open && inlineReceipts && (group.key === 'employee' || group.key === 'cash' || group.key === 'review') && (
+                    <TreasuryInlineReceiptGroup key={inlineReceipts.branchId + ':' + inlineReceipts.revision + ':' + inlineReceipts.scope}
+                      group={group.key} scope={inlineReceipts.scope} branchId={inlineReceipts.branchId} allowParty={inlineReceipts.allowParty}
+                      excludeInternalPairs={inlineReceipts.excludeInternalPairs}
+                       reviewGroupId={groups.some(source => source.key === 'review') ? reviewGroupId : undefined} />
+                  )}
+                  {(group.key === 'employee' || group.key === 'cash' || group.key === 'review') && receiptAuditHref && (
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      الأسماء والأطراف مش جزء من الإجمالي ده.
+                      {' '}<Link className="font-semibold underline" href={receiptAuditHref}>مراجعة الحركات المسجلة</Link>
+                    </p>
+                  )}
                 </dd>
               </div>
-            )) : sources.map(renderSource)}
+            )) : sources.map(item => renderSource(item))}
             <div className="flex flex-wrap justify-between gap-2 py-2 font-semibold">
-              <dt>إجمالي الوارد (ج.م)</dt><dd className="tabular-nums" dir="ltr">{money.format(total)}</dd>
+              <dt>{groups ? 'إجمالي الوارد المسجل للمطابقة (ج.م)' : 'إجمالي الوارد (ج.م)'}</dt><dd className="tabular-nums" dir="ltr">{money.format(total)}</dd>
             </div>
           </dl>
           {children}

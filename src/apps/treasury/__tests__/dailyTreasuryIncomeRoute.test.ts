@@ -7,6 +7,7 @@ const fixture = vi.hoisted(() => ({
   requirePage: vi.fn(),
   requests: [] as { query: string; bindings: Record<string, string | number> }[],
   failDetail: false,
+  pairOut: 2,
   unknownLine: false,
   professionalFixture: false,
   failEnrichment: false,
@@ -66,6 +67,7 @@ vi.mock('@/lib/db', () => ({
                 [{ InvoiceType: 'مبيعات', InvoiceId: 12, DetailId: 1, ProductId: 8, ProductName: 'صنف', EmployeeId: 2, ProductType: fixture.unknownLine ? 'legacy' : 'pro', RecordedLineType: 'legacy', CatalogType: 'pro', CategoryType: null, LineNet: 30 }]],
             };
           }
+          if (query.includes('WITH scoped AS')) return { recordset: [{ transferIn: 2, transferOut: fixture.pairOut }] };
           if (query.includes('AS Net')) return { recordset: [{
             PaymentID: 3, PaymentMethod: 'نقدي', Inflow: 30, Outflow: 5, Net: 25,
             SalesInflow: 30, IncomeInflow: 0, TransactionCount: 2,
@@ -90,6 +92,7 @@ describe('daily treasury source read', () => {
     fixture.tenantForBranch.mockResolvedValue('41afdb6a-0000-4000-8000-111111111111');
     fixture.requests.length = 0;
     fixture.failDetail = false;
+    fixture.pairOut = 2;
     fixture.unknownLine = false;
     fixture.professionalFixture = false;
     fixture.failEnrichment = false;
@@ -231,6 +234,16 @@ describe('opt-in professional treasury sections', () => {
     expect(read.query).not.toMatch(/\b(?:INSERT|UPDATE|DELETE|MERGE)\b/i);
   });
 
+  it('groups a month-to-date cash date-range without narrowing to the open business day', async () => {
+    const result = await GET(request(query.replace('newDay=2026-12-21', 'dateFrom=2026-12-01&dateTo=2026-12-21')));
+    const body = await result.json();
+    expect(body.summary).toMatchObject({ totalInflow: 30, totalOutflow: 5, grandNet: 25 });
+    expect(body.professionalIncomeSources.reduce((sum: number, source: { amount: number }) => sum + source.amount, 0)).toBe(30);
+    const proofRead = fixture.requests.find(x => x.query.includes('AS ProfessionalCashInKind'))!;
+    expect(proofRead.bindings).toMatchObject({ branchId: 4, dateFrom: '2026-12-01', dateTo: '2026-12-21' });
+    expect(proofRead.bindings).not.toHaveProperty('newDay');
+  });
+
   it('never queries role-sensitive proof for a cashier, stale branch, or invalid date scope', async () => {
     fixture.requirePage.mockResolvedValueOnce({ ok: true, roles: ['cashier'] });
     for (const q of [query, query.replace('&newDay=2026-12-21', '&dateFrom=2026-10-01&dateTo=2026-12-31')]) {
@@ -304,4 +317,21 @@ describe('opt-in professional treasury sections', () => {
     expect(payload.summary.totalInflow).toBe(30);
     expect(fixture.requests.filter(x => x.query.includes('WITH Incoming'))).toHaveLength(2);
   });
+});
+
+it('returns pair-excluded display only alongside the original amount for raw cash and close', async () => {
+  fixture.requireBranch.mockResolvedValue({ branchId: 4, canViewReports: true });
+  fixture.pairOut = 2;
+  const query = 'newDay=2026-12-21&shiftMoveId=8&userId=6';
+  const raw = await (await GET(request(query))).json();
+  const adjusted = await (await GET(request(query + '&includeMovementTotals=1'))).json();
+  expect(adjusted.movementTotals).toEqual({ totalInflow: 28, totalOutflow: 3, internalTransferAmount: 2 });
+  expect(adjusted.summary).toEqual(raw.summary);
+  expect(adjusted.paymentMethods).toEqual(raw.paymentMethods);
+  expect(raw.movementTotals).toBeUndefined();
+  const pairs = fixture.requests.find(r => r.query.includes('WITH scoped AS'))!;
+  expect(pairs.bindings).toMatchObject({ branchId: 4, newDay: '2026-12-21', shiftMoveId: 8, userId: 6 });
+  fixture.pairOut = 1;
+  const unbalanced = await (await GET(request(query + '&includeMovementTotals=1'))).json();
+  expect(unbalanced.movementTotals).toBeUndefined();
 });

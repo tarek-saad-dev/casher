@@ -361,6 +361,41 @@ describe('runDrvoMigrationsCore', () => {
     expect(registry.rows).toHaveLength(0);
   });
 
+  it('refuses an occupied migration ID before applying any candidate DDL', async () => {
+    const registry = memoryRegistry();
+    await registry.record({ migrationId: 30, migrationKey: 'cut-club-member-moderation', name: 'moderation', checksum: 'original', appCommitSha: null, executionMs: 1 });
+    let applyCount = 0;
+    await expect(runDrvoMigrationsCore({
+      pool: fakePool(), databaseName: 'last132_agent', registry,
+      opts: { allowProduction: false },
+      migrations: [
+        def({ migrationId: 29, migrationKey: 'earlier', apply: async () => { applyCount++; } }),
+        def({ migrationId: 30, migrationKey: 'pos-sale-invoice-history', apply: async () => { applyCount++; } }),
+      ],
+    })).rejects.toThrow(/ID collision: 30/);
+    expect(applyCount).toBe(0);
+    expect(registry.rows).toHaveLength(1);
+    expect(registry.rows[0]?.Checksum).toBe('original');
+    const report = await runDrvoMigrationsCore({
+      pool: fakePool(), databaseName: 'last132_agent', registry,
+      opts: { allowProduction: false },
+      migrations: [def({ migrationId: 31, migrationKey: 'pos-sale-invoice-history' })],
+    });
+    expect(report.applied).toEqual(['pos-sale-invoice-history']);
+    expect(registry.rows.map(r=>r.MigrationId)).toEqual([30,31]);
+  });
+
+  it('refuses a previously applied key with a different ID', async () => {
+    const registry = memoryRegistry();
+    await registry.record({ migrationId: 30, migrationKey: 'same-key', name: 'same', checksum: 'sum-same-key', appCommitSha: null, executionMs: 1 });
+    await expect(runDrvoMigrationsCore({
+      pool: fakePool(), databaseName: 'last132_agent', registry,
+      opts: { allowProduction: false },
+      migrations: [def({ migrationId: 31, migrationKey: 'same-key' })],
+    })).rejects.toThrow(/ID mismatch/);
+    expect(registry.rows).toHaveLength(1);
+  });
+
   it('refuses production without allowProduction', async () => {
     await expect(
       runDrvoMigrationsCore({

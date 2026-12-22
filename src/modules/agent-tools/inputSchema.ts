@@ -16,6 +16,7 @@ export type AgentToolValidation =
       readonly ok: true;
       readonly query: Record<string, string>;
       readonly pathParams: Record<string, string>;
+      readonly body: Record<string, string>;
     }
   | { readonly ok: false; readonly errors: readonly string[] };
 
@@ -40,6 +41,12 @@ type FieldResult = { readonly ok: true; readonly value: string } | { readonly ok
 
 function validateField(field: AgentToolInputField, raw: unknown): FieldResult {
   const label = field.name;
+  if (field.type === 'boolean') {
+    if (raw === true || raw === 'true') return { ok: true, value: 'true' };
+    if (raw === false || raw === 'false') return { ok: true, value: 'false' };
+    return { ok: false, error: `${label} must be true or false` };
+  }
+
   if (field.type === 'integer') {
     const text = typeof raw === 'number' ? String(raw) : String(raw).trim();
     if (!INTEGER_RE.test(text)) return { ok: false, error: `${label} must be an integer` };
@@ -108,6 +115,7 @@ export function validateAgentToolInput(
   const known = new Set<string>([
     ...definition.pathParams.map((field) => field.name),
     ...definition.query.map((field) => field.name),
+    ...(definition.body ?? []).map((field) => field.name),
   ]);
   const unknown = Object.keys(input).filter((key) => !known.has(key));
   if (unknown.length > 0) {
@@ -117,8 +125,9 @@ export function validateAgentToolInput(
   const errors: string[] = [];
   const query = validateGroup(definition.query, input, errors);
   const pathParams = validateGroup(definition.pathParams, input, errors);
+  const body = validateGroup(definition.body ?? [], input, errors);
   if (errors.length > 0) return { ok: false, errors };
-  return { ok: true, query, pathParams };
+  return { ok: true, query, pathParams, body };
 }
 
 /** Fills the declared path parameters into the route path. */
@@ -131,4 +140,26 @@ export function resolveAgentToolPath(
       path.replace(`[${field.name}]`, encodeURIComponent(pathParams[field.name] ?? '')),
     definition.routePath,
   );
+}
+
+/**
+ * The JSON body a write route expects, from the validated field strings. A tool with a `bodyMap`
+ * builds its own shape (arrays, nested objects); everything else is the flat case, with integers
+ * typed back to numbers the way the route's own client would send them.
+ *
+ * Throws when a `bodyMap` rejects the values it was given — a malformed JSON list, for instance —
+ * and the caller turns that into an INVALID_INPUT refusal rather than an empty body.
+ */
+export function buildAgentToolBody(
+  definition: AgentToolDefinition,
+  values: Readonly<Record<string, string>>,
+): Record<string, unknown> {
+  if (definition.bodyMap) return definition.bodyMap(values);
+  const body: Record<string, unknown> = {};
+  for (const field of definition.body ?? []) {
+    const value = values[field.name];
+    if (value === undefined) continue;
+    body[field.name] = field.type === 'integer' ? Number(value) : value;
+  }
+  return body;
 }

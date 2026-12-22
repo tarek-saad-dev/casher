@@ -17,6 +17,11 @@ vi.mock('mssql', () => ({
         if (query.includes('sp_getapplock')) {
           return { recordset: [{ lockResult: state.lockResult }] };
         }
+        if (query.includes("OBJECT_ID(N'dbo.TblPosSaleRequest'")) {
+          const exists=state.db.prepare("SELECT COUNT(*) n FROM dbo.sqlite_master WHERE type='table' AND name='TblPosSaleRequest'").get().n;
+          if(!exists)return {recordset:[{historicalMax:0}]};
+          return {recordset:state.db.prepare("SELECT COALESCE(MAX(InvID),0) AS historicalMax FROM dbo.TblPosSaleRequest WHERE InvID IS NOT NULL").all()};
+        }
         const portableQuery = query
           .replace(/WITH\s*\([^)]*\)/gi, '')
           .replace(/ISNULL\(/gi, 'COALESCE(');
@@ -82,6 +87,16 @@ describe('sale invoice allocation after Treasury reversal', () => {
     expect(await allocate()).toBe(1);
   });
 
+  it('never reuses the committed request invoice even after all associated financial rows were removed',async()=>{
+    state.db.exec(`
+      CREATE TABLE dbo.TblPosSaleRequest (InvID INTEGER);
+      INSERT INTO dbo.TblPosSaleRequest VALUES (10000),(NULL);
+      DELETE FROM dbo.TblinvServHead; DELETE FROM dbo.TblCashMove;
+    `);
+    expect(await allocate()).toBe(10001);
+    state.db.exec("INSERT INTO dbo.TblinvServHead VALUES(10001,'مبيعات')");
+    expect(await allocate()).toBe(10002);
+  });
   it('refuses allocation when the transaction lock cannot be acquired', async () => {
     state.lockResult = -1;
     await expect(allocate()).rejects.toMatchObject({ code: 'TREASURY_BUSY' });

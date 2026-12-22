@@ -359,6 +359,9 @@ export interface EmpPayrollTxn {
 // ───────────────────────── API Payloads ─────────────────────────
 
 export interface CreateSalePayload {
+  requestId?: string;
+  referralCode?: string|null;
+  referralVoucherId?: number|null;
   clientId: number | null;
   items: {
     proId: number;
