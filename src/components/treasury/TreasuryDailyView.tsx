@@ -15,6 +15,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import PageHeader from '@/components/shared/PageHeader';
 import TreasuryFiltersBar from '@/components/treasury/TreasuryFiltersBar';
 import TreasuryKpiCards from '@/components/treasury/TreasuryKpiCards';
+import { omitPairedTransferSource } from '@/lib/treasury/dailyPresentedTransfers';
 import TreasuryDailyIncomeSources from '@/components/treasury/TreasuryDailyIncomeSources';
 import TreasuryUntypedInvoiceEvidence from '@/components/treasury/TreasuryUntypedInvoiceEvidence';
 import TreasuryHoldBreakdown from '@/components/treasury/TreasuryHoldBreakdown';
@@ -185,6 +186,7 @@ function TreasuryDailyBranchView({
       if (filters.userId       !== null) params.append('userId',      filters.userId.toString());
 
       params.set('includeIncomeSources', '1');
+      params.set('includeMovementTotals', '1');
       params.set('expectedBranchId', String(branchId));
       if (canShowProfessionalGroups) {
         params.set('includeProfessionalIncomeGroups', '1');
@@ -291,13 +293,14 @@ function TreasuryDailyBranchView({
     && (access?.isSuperAdmin || access?.allowedPagePaths.includes('/admin/reports/employee-services'));
   const receiptAuditQuery = canShowInvoiceEvidence && loadedSummaryQuery ? (() => {
     const params = new URLSearchParams(loadedSummaryQuery);
-    for (const key of ['includeIncomeSources', 'includeProfessionalIncomeGroups', 'expectedBranchId']) params.delete(key);
+    for (const key of ['includeIncomeSources', 'includeMovementTotals', 'includeProfessionalIncomeGroups', 'expectedBranchId']) params.delete(key);
     if (!(params.has('dateFrom') && params.has('dateTo')) && !params.has('newDay')) return null;
     return params.toString();
   })() : null;
   const reconciliationQuery = canCompareInvoices && loadedSummaryQuery ? (() => {
     const params = new URLSearchParams(loadedSummaryQuery);
     params.delete('includeIncomeSources');
+    params.delete('includeMovementTotals');
     params.delete('includeProfessionalIncomeGroups');
     params.delete('expectedBranchId');
     const from = params.get('dateFrom');
@@ -503,15 +506,27 @@ function TreasuryDailyBranchView({
             <TreasuryHoldBreakdown filters={filters} reloadSignal={holdReloadSignal}
               expectedBranchId={branchId} onBranchMismatch={rejectBranch} />
 
-            <TreasuryKpiCards summary={treasuryData.summary} loading={loading} />
+            <TreasuryKpiCards summary={treasuryData.movementTotals ? {
+              ...treasuryData.summary, totalInflow: treasuryData.movementTotals.totalInflow,
+              totalOutflow: treasuryData.movementTotals.totalOutflow,
+            } : treasuryData.summary} loading={loading} />
+            {treasuryData.movementTotals && <p className="text-xs text-muted-foreground">
+              الوارد والصادر هنا من غير التحويلات المثبتة بين طرق الدفع. أرصدة طرق الدفع وقفل اليوم زي ما هي.
+            </p>}
 
             {canShowProfessionalGroups && treasuryData.incomeSources && !treasuryData.professionalIncomeSources && (
               <p className="text-sm text-muted-foreground">
                 التصنيف التفصيلي الموثّق مش متاح للفترة دي. المعروض حركة الوارد، ومش كل بند فيها إيراد للمحل.
               </p>
             )}
-            <TreasuryDailyIncomeSources sources={treasuryData.incomeSources} total={treasuryData.summary.totalInflow}
-              professionalSources={canShowProfessionalGroups ? treasuryData.professionalIncomeSources : undefined}
+            <TreasuryDailyIncomeSources sources={treasuryData.movementTotals && treasuryData.incomeSources
+                ? omitPairedTransferSource(treasuryData.incomeSources, treasuryData.movementTotals.internalTransferAmount) ?? null
+                : treasuryData.incomeSources}
+              total={treasuryData.movementTotals?.totalInflow ?? treasuryData.summary.totalInflow}
+              professionalSources={canShowProfessionalGroups && treasuryData.professionalIncomeSources
+                ? treasuryData.movementTotals ? omitPairedTransferSource(treasuryData.professionalIncomeSources, treasuryData.movementTotals.internalTransferAmount)
+                  : treasuryData.professionalIncomeSources
+                : undefined}
               receiptAuditHref={receiptAuditQuery ? '/treasury/daily/receipt-audit?' + receiptAuditQuery : undefined}
               inlineReceipts={receiptAuditQuery ? { scope: receiptAuditQuery, branchId, revision: summaryRevision,
                 allowParty: Boolean(access && (access.isSuperAdmin || access.allowedPagePaths.includes('/admin/hr'))) } : undefined}
