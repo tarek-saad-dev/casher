@@ -116,6 +116,16 @@ vi.mock('@/hooks/useTeamAttendance', () => ({
   }),
 }));
 
+vi.mock('@/hooks/useCutClubVoucherPreview', () => ({
+  useCutClubVoucherPreview: () => ({
+    quote: null,
+    busy: false,
+    error: null,
+    preview: async () => {},
+    cancel: () => {},
+  }),
+}));
+
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: () => {}, replace: () => {}, refresh: () => {}, back: () => {} }),
   usePathname: () => '/income/pos',
@@ -123,8 +133,9 @@ vi.mock('next/navigation', () => ({
 }));
 
 beforeEach(() => {
-  // The page reads a few endpoints on mount; empty payloads keep it inert.
-  vi.stubGlobal('fetch', vi.fn(async () => Response.json({})));
+  // The page reads a few endpoints on mount. Nothing ever answers, so no response can drive a
+  // re-render loop; the launcher renders before its status check returns.
+  vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})));
 });
 
 afterEach(() => {
