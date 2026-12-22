@@ -3,6 +3,7 @@ import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
 import { parseMonthYearParams, validateMonthYear } from '@/lib/reportMonthUtils';
 import { validatePartnersReportMinimumPeriod, getPartnersReportCurrentMonth, getPartnersReportMaximum, isAfterPartnersReportMaximum, restrictPartnersReportPeriod, PARTNERS_REPORT_UNPUBLISHED_ERROR } from '@/lib/reports/partnersReportPeriod';
 import { buildPartnersMonthlyReport } from '@/lib/services/partnersReportService';
+import { resolvePartnersManagementFee } from '@/lib/branch/partnerManagementFee';
 import {
   isReportBranchScope,
   parseReportScopeQuery,
@@ -90,14 +91,26 @@ export async function GET(req: NextRequest) {
     if (!isReportBranchScope(scope)) return scope;
 
     if (scope.mode === 'single') {
-      const report = await buildPartnersMonthlyReport(year, month, scope.branchId);
-      return NextResponse.json({ ...report, scope: reportScopeMetadata(scope) }, { headers: { 'Cache-Control': 'private, no-store' } });
+      const [report, fee] = await Promise.all([
+        buildPartnersMonthlyReport(year, month, scope.branchId),
+        resolvePartnersManagementFee(scope.branchId, year, month),
+      ]);
+      return NextResponse.json(
+        {
+          ...report,
+          scope: reportScopeMetadata(scope),
+          managementFeePercent: fee.feePercent,
+          managementFeeSource: fee.source,
+        },
+        { headers: { 'Cache-Control': 'private, no-store' } },
+      );
     }
 
     const perBranch = await Promise.all(
       scope.branches.map(async (b) => ({
         branch: b,
         report: await buildPartnersMonthlyReport(year, month, b.branchId),
+        fee: await resolvePartnersManagementFee(b.branchId, year, month),
       })),
     );
 
@@ -108,7 +121,11 @@ export async function GET(req: NextRequest) {
         branchCode: b.branch.branchCode,
         branchName: b.branch.branchName,
         shortName: b.branch.shortName,
-        report: b.report,
+        report: {
+          ...b.report,
+          managementFeePercent: b.fee.feePercent,
+          managementFeeSource: b.fee.source,
+        },
       })),
       consolidated: consolidatePartnerEntitlements(perBranch),
     }, { headers: { 'Cache-Control': 'private, no-store' } });

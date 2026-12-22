@@ -93,6 +93,21 @@ describe('calculateMonthlyFinancialEquations', () => {
     expect(Math.abs(result.totalPartnerShares - 95000)).toBeLessThanOrEqual(0.01);
   });
 
+  it('deducts the fee the caller resolved instead of the built-in rule', () => {
+    const result = calculateMonthlyFinancialEquations({
+      year: 2026,
+      month: 6,
+      baseAmount: 100000,
+      mode: 'partners',
+      partners: PARTNERS,
+      managementFeePercent: 7.5,
+    });
+
+    expect(result.managementFeePercent).toBe(7.5);
+    expect(result.managementFeeAmount).toBe(7500);
+    expect(result.finalDistributableAmount).toBe(92500);
+  });
+
   it('handles negative operating months as loss without management fee', () => {
     const result = calculateMonthlyFinancialEquations({
       year: 2026,

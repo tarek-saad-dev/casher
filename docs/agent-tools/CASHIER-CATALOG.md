@@ -126,3 +126,20 @@ A real write is refused until the token names it in `approvedWrites`, and still 
 for the identity it runs as (`shiftMoveId`). A write that would leave the branch's share set short
 of 100% is refused with `409` unless the caller sends `acknowledgeInvalidTotal: true`, which is how
 a rebalance that takes more than one call is allowed to land.
+
+### Management fee
+
+`partner_fee_get` and `partner_fee_set` read and change the fee the settlement deducts before the
+split. It is stored in `dbo.TblBranchPartnerManagementFee`
+(`db/migrations/add-branch-partner-management-fee.sql`): a row per period, `BranchID` NULL for every
+branch that has none, the newest row covering the report date winning. With no row, or with the table
+not migrated yet, `resolvePartnersManagementFee` answers with the rule the code shipped with (5%, and
+10% from December 2026) and says so in `note`; that is why the code can ship before the migration.
+
+`partner_fee_set` opens a period and, unless `closePrevious` is false, ends the open period the day
+before, so "10% from March" is one call and never leaves two periods overlapping. It takes `dryRun`
+like every other partner write.
+
+The partners report response carries `managementFeePercent` and `managementFeeSource` for the period,
+and the settlement screen uses that value instead of the rule, so a configured fee and the screen can
+never disagree.
