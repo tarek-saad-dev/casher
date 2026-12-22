@@ -23,6 +23,7 @@ import { resolveAgentToolPath, validateAgentToolInput, type AgentToolInput } fro
 import type { AgentToolDefinition } from '../types';
 import {
   buildAuditEntry,
+  redactAgentToolArgs,
   type AgentToolAuditEntry,
   type AgentToolAuditSink,
   type AgentToolAuditStatus,
@@ -229,6 +230,10 @@ export async function runServiceToolCall(
   }
   const token = verified.token;
 
+  // Fields the resolved tool marked as secret. Empty until the tool is known, and the redaction
+  // helper still masks anything that looks like a secret on its own.
+  let secretFields: readonly string[] = [];
+
   const writeAudit = async (input: {
     readonly tool: string;
     readonly args: unknown;
@@ -240,7 +245,7 @@ export async function runServiceToolCall(
     const entry: AgentToolAuditEntry = buildAuditEntry({
       tool: input.tool,
       caller: { userId: token.runAsUserId, tenantId: token.tenantId, branchId: input.branchId },
-      args: input.args,
+      args: redactAgentToolArgs(input.args, secretFields),
       status: input.status,
       httpStatus: input.httpStatus,
       errorCode: input.code,
@@ -304,6 +309,7 @@ export async function runServiceToolCall(
   }
 
   const definition = findTool(parsed.tool);
+  if (definition) secretFields = definition.secretFields ?? [];
   if (!definition) {
     return refuse({
       status: 404,

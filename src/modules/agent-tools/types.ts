@@ -104,6 +104,15 @@ export type AgentToolDefinition = {
    * shift gate, because a dry run commits nothing; the audit row records it either way.
    */
   readonly dryRunSupported?: boolean;
+  /**
+   * Fields whose value must never reach an audit row or a log line: a password, a token, a key.
+   *
+   * The bridge replaces each of them with `***REDACTED***` before it hashes the arguments, so the
+   * audit trail can still prove two calls carried the same non-secret input without keeping a
+   * crackable fingerprint of the secret. A tool that sets this must also be the only thing that
+   * sees the value: it is passed to the route and to nothing else.
+   */
+  readonly secretFields?: readonly string[];
   /** Checks applied in order before the route handler runs. */
   readonly checks: readonly AgentToolCheck[];
   readonly scope: AgentToolScope;
