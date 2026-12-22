@@ -13,7 +13,7 @@ import PosPage from './page';
  * because several of them poll on their own timers). The launcher itself stays real.
  */
 
-const stub = () => ({ default: () => null });
+const stub = vi.hoisted(() => () => ({ default: () => null }));
 
 vi.mock('@/components/pos/RecentInvoicesDrawer', stub);
 vi.mock('@/components/pos/QuickActionsBar', stub);
