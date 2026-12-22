@@ -24,6 +24,11 @@ export interface MonthlyFinancialEquationsInput {
   partners: readonly Partner[];
   baseAmountAlreadyNetOfEmployees?: boolean;
   baseAmountAlreadyNetOfOperatingExpenses?: boolean;
+  /**
+   * The fee to deduct, when the caller resolved it from the effective-dated store. Absent, the
+   * built-in rule answers, which is what every caller did before the fee had a table.
+   */
+  managementFeePercent?: number;
 }
 
 export interface MonthlyFinancialEquationsResult {
@@ -80,7 +85,10 @@ export function calculateMonthlyFinancialEquations(
 
   const fee =
     input.mode === 'partners'
-      ? calculatePartnersManagementFee(baseAmount, getPartnersManagementFeePercent(input.year, input.month))
+      ? calculatePartnersManagementFee(
+          baseAmount,
+          input.managementFeePercent ?? getPartnersManagementFeePercent(input.year, input.month),
+        )
       : { feePercent: 0, feeAmount: 0, afterFee: baseAmount };
 
   const finalDistributableAmount = fee.afterFee;

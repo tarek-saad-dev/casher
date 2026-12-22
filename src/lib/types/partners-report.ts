@@ -111,4 +111,11 @@ export type PartnersMonthlyReportResponse = PartnersMonthlyReportCore &
       legacyOperatingNet: number;
       explanation: string;
     };
+    /**
+     * Management fee resolved for this period: a configured, effective-dated period when one covers
+     * the month, otherwise the rule the code ships with. The settlement screen must use this and not
+     * the rule, so the fee it deducts is the fee the report was built with.
+     */
+    managementFeePercent?: number;
+    managementFeeSource?: 'configured' | 'rule';
   };

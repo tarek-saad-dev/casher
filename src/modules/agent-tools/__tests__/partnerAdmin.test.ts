@@ -44,9 +44,11 @@ function moduleToFile(routeModule: string): string {
 }
 
 describe('partner administration catalog', () => {
-  it('exposes the five partner tools with unique names', () => {
+  it('exposes the partner tools with unique names', () => {
     expect(PARTNER_ADMIN_TOOL_CATALOG.map((tool) => tool.name).sort()).toEqual([
       'admin_partners_overrides_save',
+      'partner_fee_get',
+      'partner_fee_set',
       'partner_share_create',
       'partner_share_end',
       'partner_share_update',

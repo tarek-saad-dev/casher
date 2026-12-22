@@ -439,6 +439,7 @@ function PartnersReportPageContent({
                   : report?.classifiedPartnerSplit?.cleanNetProfit
               }
               legacyOperatingNet={report?.classifiedPartnerSplit?.legacyOperatingNet}
+              managementFeePercent={report?.managementFeePercent}
             />
           </>
         )}

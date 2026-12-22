@@ -28,4 +28,12 @@ export const PARTNER_ADMIN_ROUTE_LOADERS: Readonly<
     const mod = await import('@/app/api/admin/reports/partners-overrides/route');
     return { PUT: (request) => mod.PUT(request) };
   },
+  partner_fee_get: async () => {
+    const mod = await import('@/app/api/admin/partners/fee/route');
+    return { GET: (request) => mod.GET(request) };
+  },
+  partner_fee_set: async () => {
+    const mod = await import('@/app/api/admin/partners/fee/route');
+    return { POST: (request) => mod.POST(request) };
+  },
 };
