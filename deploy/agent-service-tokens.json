@@ -194,7 +194,8 @@
         "cashier_treasury_daily_summary",
         "cashier_day_status",
         "report_expenses_monthly",
-        "expense_update"
+        "expense_update",
+        "expense_delete"
       ],
       "expiresAt": "2026-12-23T20:00:00.000Z",
       "revoked": false,
