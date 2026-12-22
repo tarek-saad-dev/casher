@@ -1,0 +1,100 @@
+name: Referral Credit Program (production admin API)
+
+# Creates and approves the owner-approved referral credit program through the app's own admin API,
+# as a real admin user, on the VPS. Values are fixed in scripts/referrals/credit-program-admin.ts.
+# list-admins is read only. apply is idempotent by program name. No flags are changed here.
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'list-admins (read only) or apply'
+        required: true
+        type: choice
+        options:
+          - list-admins
+          - apply
+      run_as_user_id:
+        description: 'Admin UserID to act as (apply only)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: referral-credit-program
+  cancel-in-progress: false
+
+jobs:
+  run:
+    name: Referral credit program ${{ inputs.action }}
+    if: github.actor == 'tarek-saad-dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout trusted main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Validate inputs
+        env:
+          ACTION: ${{ inputs.action }}
+          RUN_AS: ${{ inputs.run_as_user_id }}
+        run: |
+          set -euo pipefail
+          [[ "$ACTION" == "list-admins" || "$ACTION" == "apply" ]] || { echo "invalid action" >&2; exit 1; }
+          if [[ "$ACTION" == "apply" ]]; then [[ "$RUN_AS" =~ ^[1-9][0-9]{0,9}$ ]] || { echo "run_as_user_id required" >&2; exit 1; }; fi
+
+      - name: Configure SSH
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Stage trusted source on VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          remote_dir="/home/casher/migration-runs/program-$RUN_KEY"
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "rm -rf '$remote_dir' && mkdir -p '$remote_dir'"
+          rsync -az --exclude '.git' --exclude '.env' --exclude '.env.local' --exclude '.env.production' \
+            --exclude '.env.production.local' --exclude 'node_modules' --exclude '.next' \
+            -e "ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes" ./ "$VPS_USER@$VPS_HOST:$remote_dir/"
+
+      - name: Run
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
+          ACTION: ${{ inputs.action }}
+          RUN_AS: ${{ inputs.run_as_user_id }}
+        run: |
+          set -euo pipefail
+          remote_dir="/home/casher/migration-runs/program-$RUN_KEY"
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" \
+            "ACTION='$ACTION' RUN_AS='$RUN_AS' REMOTE_DIR='$remote_dir' bash -s" <<'REMOTE'
+          set -euo pipefail
+          trap 'rm -rf "$REMOTE_DIR"' EXIT
+          cd "$REMOTE_DIR"
+          [[ -f /home/casher/app/.env ]] && { cp /home/casher/app/.env .env; chmod 600 .env; }
+          [[ -f /home/casher/app/.env.local ]] && { cp /home/casher/app/.env.local .env.local; chmod 600 .env.local; }
+          npm ci --no-audit --no-fund > .program-npm-install.log 2>&1 || { echo "Dependency installation failed." >&2; exit 20; }
+          if [[ "$ACTION" == "apply" ]]; then
+            npx tsx scripts/referrals/credit-program-admin.ts --mode=apply --run-as="$RUN_AS"
+          else
+            npx tsx scripts/referrals/credit-program-admin.ts --mode=list-admins
+          fi
+          REMOTE
