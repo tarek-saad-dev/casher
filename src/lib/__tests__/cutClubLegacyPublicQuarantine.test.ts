@@ -25,11 +25,23 @@ describe('CUT CLUB old public clientId routes fail closed once member wallets ar
     ['balance',balance],['activity',activity],['rewards',rewards],
     ['inventory',inventory],['store',store],['referral',referral],
     ['phone-profile',profile],['coins-buy',buy],['open-box',mystery],['legacy-redeem',redeem],
-    ['inventory-item',inventoryItem],['store-item',storeItem],
   ])('%s cannot read/mutate by guessing a customer id or phone',async(_name,handler)=>{
     // There must be no database connection, auth bypass or runtime side effect.
     // The retired route ignores all untrusted input and returns 403 immediately.
     const response=await (handler as unknown as ()=>Promise<Response>)();
+    expect(response.status).toBe(403);
+    expect(response.headers.get('cache-control')).toContain('no-store');
+    expect(response.headers.get('access-control-allow-origin')).toBeNull();
+    expect(await response.json()).toEqual({ok:false,code:'CUT_CLUB_VERIFIED_SESSION_REQUIRED'});
+  });
+
+  // Dynamic-segment routes destructure `params` in their signature, so they are invoked with a
+  // minimal context instead of no arguments.
+  it.each([
+    ['inventory-item', () => inventoryItem({} as never, { params: Promise.resolve({ inventoryId: '1' }) })],
+    ['store-item', () => storeItem({} as never, { params: Promise.resolve({ itemId: '1' }) })],
+  ])('%s cannot read by guessing a customer id', async (_name, call) => {
+    const response = await call();
     expect(response.status).toBe(403);
     expect(response.headers.get('cache-control')).toContain('no-store');
     expect(response.headers.get('access-control-allow-origin')).toBeNull();
