@@ -72,6 +72,7 @@ called, and the refusal is audited like any other call.
 | Tool | Route | What it does |
 |------|-------|--------------|
 | `booking_create_anonymous` | `POST /api/bookings` | Books a barber for a name with no client: no phone, no customer created. The name is written to `Bookings.Notes` as `الاسم: <name>`; `ClientID` stays NULL. |
+| `booking_cancel_anonymous` | `PATCH /api/bookings/[id]` | Cancels one of those bookings. Reads the booking first and refuses when it carries a client, so it can never touch a customer booking. |
 
 `booking_create_anonymous` accepts `empId`, `proId`, `bookingDate`, `startTime` and `displayName`
 only; the branch comes from the call envelope. Any client field (`clientId`, `clientPhone`,

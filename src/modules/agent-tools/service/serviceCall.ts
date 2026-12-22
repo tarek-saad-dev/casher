@@ -475,6 +475,7 @@ export async function runServiceToolCall(
         tenantId: token.tenantId,
         branchId,
         userId: token.runAsUserId,
+        pathParams: validation.pathParams,
         call: async (input) => {
           const prepared = await invoke({
             origin: loopbackOrigin(),

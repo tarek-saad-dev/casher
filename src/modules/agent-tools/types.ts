@@ -135,6 +135,8 @@ export type AgentToolPrepareContext = {
   readonly tenantId: string;
   readonly branchId: number;
   readonly userId: number;
+  /** The validated path parameters, so a prepare step can look up the record it is about. */
+  readonly pathParams: Readonly<Record<string, string>>;
   readonly call: AgentToolPrepareCall;
 };
 
