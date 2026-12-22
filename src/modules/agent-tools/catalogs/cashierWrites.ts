@@ -64,6 +64,12 @@ export const CASHIER_WRITE_TOOL_CATALOG: readonly AgentToolDefinition[] = [
     scope: 'branch',
     risk: 'write',
     requiresApproval: false,
+    // A booking moves no money and the POS itself books without a shift, so the bridge does not
+    // demand one either — same reasoning as the anonymous pair. Without this, a phone booking from
+    // the bot fails unless the owner happens to be clocked in at that exact branch, and a real
+    // booking that lands is worth more than a shift row that proves nothing. The minted identity,
+    // the branch fence and the audit row are unchanged; money writes keep their shift gate.
+    shiftRequired: false,
     useCase: 'حجز موعد لعميل',
   },
   {
@@ -107,6 +113,9 @@ export const CASHIER_WRITE_TOOL_CATALOG: readonly AgentToolDefinition[] = [
     scope: 'branch',
     risk: 'write',
     requiresApproval: false,
+    // The pair of booking_create: cancelling a booking moves no money either, so it must work when
+    // the owner is not clocked in at the branch. Same fence and audit row as every bridge write.
+    shiftRequired: false,
     useCase: 'إلغاء حجز',
   },
   {
