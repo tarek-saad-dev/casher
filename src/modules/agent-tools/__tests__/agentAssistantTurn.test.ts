@@ -31,7 +31,7 @@ function turnEnvelope(overrides: Partial<{ results: unknown[]; escalationId: str
       truncated: false,
       escalationId: overrides.escalationId ?? null,
       results: (overrides.results ?? [
-        { ok: true, tool: 'cashier_attendance_today', auditId: 'a-1', status: 200, data: { rows: 3 }, durationMs: 8 },
+        { ok: true, tool: 'cashier_day_status', auditId: 'a-1', status: 200, data: { rows: 3 }, durationMs: 8 },
       ]) as never,
     },
   };
@@ -59,7 +59,7 @@ function harness(script: string[], overrides: Partial<CashierAssistantDeps> = {}
 
 const answerOnly = JSON.stringify({ toolCalls: [], answer: 'الحضور 3 موظفين اليوم.' });
 const askOneTool = JSON.stringify({
-  toolCalls: [{ name: 'cashier_attendance_today', input: '{}' }],
+  toolCalls: [{ name: 'cashier_day_status', input: '{}' }],
   answer: '',
 });
 
@@ -76,12 +76,12 @@ describe('assistant output parsing', () => {
   it('reads tool calls and parses their JSON-string arguments', () => {
     const parsed = parseAssistantOutput(
       JSON.stringify({
-        toolCalls: [{ name: 'cashier_sales_report', input: '{"date":"2026-12-21"}' }],
+        toolCalls: [{ name: 'cashier_day_status', input: '{"date":"2026-12-21"}' }],
         answer: '',
       }),
     );
     expect(parsed.ok).toBe(true);
-    if (parsed.ok) expect(parsed.toolCalls).toEqual([{ name: 'cashier_sales_report', input: { date: '2026-12-21' } }]);
+    if (parsed.ok) expect(parsed.toolCalls).toEqual([{ name: 'cashier_day_status', input: { date: '2026-12-21' } }]);
   });
 
   it('drops tool names that are not shaped like tool names', () => {
@@ -94,7 +94,7 @@ describe('assistant output parsing', () => {
 
   it('treats unparseable arguments as empty instead of failing the call', () => {
     const parsed = parseAssistantOutput(
-      JSON.stringify({ toolCalls: [{ name: 'cashier_x', input: 'not json' }], answer: '' }),
+      JSON.stringify({ toolCalls: [{ name: 'cashier_day_status', input: 'not json' }], answer: '' }),
     );
     expect(parsed.ok).toBe(true);
     if (parsed.ok) expect(parsed.toolCalls[0].input).toEqual({});
@@ -135,7 +135,7 @@ describe('runCashierAssistantTurn', () => {
 
     expect(runTools).toHaveBeenCalledTimes(1);
     const [body, ctx] = runTools.mock.calls[0] as unknown as [ { toolCalls: { name: string }[] }, { requested: string; screen: string } ];
-    expect(body.toolCalls.map((call) => call.name)).toEqual(['cashier_attendance_today']);
+    expect(body.toolCalls.map((call) => call.name)).toEqual(['cashier_day_status']);
     expect(ctx.requested).toBe('اعرض لي حضور اليوم');
     expect(ctx.screen).toBe('/income/pos');
 
@@ -144,7 +144,7 @@ describe('runCashierAssistantTurn', () => {
 
     expect(result.ok).toBe(true);
     if (result.ok) {
-      expect(result.toolsUsed.map((tool) => tool.name)).toEqual(['cashier_attendance_today']);
+      expect(result.toolsUsed.map((tool) => tool.name)).toEqual(['cashier_day_status']);
       expect(result.reason).toBe('answered');
     }
   });
@@ -164,7 +164,7 @@ describe('runCashierAssistantTurn', () => {
       results: [
         {
           ok: false,
-          tool: 'cashier_sales_report',
+          tool: 'cashier_day_status',
           auditId: 'a-2',
           status: 403,
           code: 'BRANCH_NOT_IN_PILOT',
@@ -189,7 +189,7 @@ describe('runCashierAssistantTurn', () => {
   it('surfaces an escalation id from the turn', async () => {
     const escalated = turnEnvelope({
       results: [
-        { ok: false, tool: 'cashier_x', auditId: 'a-3', status: 403, code: 'PAGE_FORBIDDEN', message: 'no', durationMs: 2 },
+        { ok: false, tool: 'cashier_day_status', auditId: 'a-3', status: 403, code: 'PAGE_FORBIDDEN', message: 'no', durationMs: 2 },
       ],
       escalationId: 'esc-9',
     });

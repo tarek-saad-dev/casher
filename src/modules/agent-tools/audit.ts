@@ -54,6 +54,11 @@ export type AgentToolAuditEntry = {
   readonly actor?: AgentToolActor;
   /** Service token label when `actor` is `instinct`; null otherwise. */
   readonly actorRef?: string | null;
+  /**
+   * The name behind `userId`, when the gate resolved one. The row already carries the id; this is the
+   * readable half, so a staff write reads as the employee who typed it and not as the bot.
+   */
+  readonly actorName?: string | null;
 };
 
 export type AgentToolAuditSink = (entry: AgentToolAuditEntry) => void | Promise<void>;
@@ -133,6 +138,7 @@ export function buildAuditEntry(input: {
   requestId?: string | null;
   actor?: AgentToolActor;
   actorRef?: string | null;
+  actorName?: string | null;
   at?: string;
 }): AgentToolAuditEntry {
   return {
@@ -152,5 +158,6 @@ export function buildAuditEntry(input: {
     requestId: input.requestId ?? null,
     actor: input.actor ?? 'staff',
     actorRef: input.actorRef ?? null,
+    actorName: input.actorName ?? null,
   };
 }
