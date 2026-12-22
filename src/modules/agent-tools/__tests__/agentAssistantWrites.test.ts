@@ -71,7 +71,8 @@ function harness(script: string[], overrides: Partial<CashierAssistantDeps> = {}
     index += 1;
     return { text, model: input.model };
   });
-  const runTools: CashierAssistantDeps['runTools'] = vi.fn(async (body) => {
+  type RunToolsBody = Parameters<CashierAssistantDeps['runTools']>[0];
+  const runTools: CashierAssistantDeps['runTools'] = vi.fn(async (body: RunToolsBody) => {
     toolBodies.push({ toolCalls: body.toolCalls.map((call) => ({ name: call.name, input: call.input })) });
     return turnEnvelope(body.toolCalls.map((call) => okResult(call.name)));
   });
