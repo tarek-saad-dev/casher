@@ -247,12 +247,16 @@ export async function verifyPlatformBootstrap(
 
     for (const membership of memberships) {
       const userId = Number(membership.LegacyUserId);
+      // The row must exist; whether it is soft-deleted does not matter here. DELETE /api/users/[id]
+      // sets isDeleted = 1 and keeps the membership on purpose (that is how a removed employee's
+      // history stays readable), so filtering on isDeleted read a legitimately removed staff member
+      // as a missing one, and failed the deploy that followed the deletion.
       const user = await pool
         .request()
         .input('userId', sql.Int, userId)
         .query(`
           SELECT UserID FROM dbo.TblUser WITH (NOLOCK)
-          WHERE UserID = @userId AND ISNULL(isDeleted, 0) = 0;
+          WHERE UserID = @userId;
         `);
       if (!user.recordset.length) {
         failures.push(`Missing legacy user for CASHER_BOOT membership UserID ${userId}`);
