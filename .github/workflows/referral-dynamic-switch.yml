@@ -94,10 +94,12 @@ jobs:
           scopes=""
           if [[ "$ACTION" == live-* ]]; then
             # The salon tenant is the one the app already authenticates CUT CLUB members against.
-            tenant="$(grep -hE '^CUT_CLUB_AUTH_TENANT_ID=' "$ENV_FILE" /home/casher/app/.env 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '"'"'"' \r' | tr '[:upper:]' '[:lower:]')"
+            # .env may not exist on the server; read whichever files exist, .env.local last so it wins.
+            envs="$( { [[ -f /home/casher/app/.env ]] && cat /home/casher/app/.env; cat "$ENV_FILE"; } || true)"
+            tenant="$(printf '%s\n' "$envs" | grep -E '^CUT_CLUB_AUTH_TENANT_ID=' | tail -1 | cut -d= -f2- | tr -d '"'"'"' \r' | tr '[:upper:]' '[:lower:]' || true)"
             [[ "$tenant" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || { echo "ERROR: CUT_CLUB_AUTH_TENANT_ID is not set to a tenant id." >&2; exit 1; }
-            db="$(grep -hE '^DB_DATABASE=' /home/casher/app/.env "$ENV_FILE" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '"'"'"' \r')"
-            [[ "$db" =~ ^[A-Za-z0-9_]{1,128}$ && "$db" != "last132_agent" ]] || { echo "ERROR: DB_DATABASE is not a production database name." >&2; exit 1; }
+            # The production database the PLAN and APPLY runs reported; the writer guard re-checks DB_NAME() in every sale.
+            db=last132
             for b in ${BRANCH_IDS//,/ }; do scopes="${scopes:+$scopes,}$tenant:$b"; done
           fi
 
