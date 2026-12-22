@@ -10,8 +10,12 @@ import PosPage from './page';
  * the page the way the other page tests do and fails if the launcher is no longer on it.
  */
 
+const branch = { branchId: 4, branchCode: 'GLEEM', branchName: 'جليم', shortName: 'جليم' };
+
 vi.mock('@/hooks/useSession', () => ({
   useSession: () => ({
+    user: null,
+    day: null,
     shift: {
       ID: 1,
       UserID: 1,
@@ -20,12 +24,32 @@ vi.mock('@/hooks/useSession', () => ({
       ShiftName: 'Morning',
       StartTime: '2026-12-22T09:00:00',
     },
-    viewBranch: { branchId: 4, branchCode: 'GLEEM', branchName: 'جليم', shortName: 'جليم' },
-    revision: 1,
-    loading: false,
-    isAuthenticated: true,
     permissions: [],
-    refresh: () => {},
+    loading: false,
+    error: null,
+    isAuthenticated: true,
+    hasActiveDay: true,
+    hasActiveShift: true,
+    hasOpenShift: true,
+    viewMatchesOperational: true,
+    defaultShiftId: 1,
+    activeBranch: branch,
+    viewBranch: branch,
+    operationalBranch: branch,
+    branches: [],
+    access: null,
+    revision: '1',
+    stale: false,
+    needsRollover: false,
+    expectedBusinessDate: null,
+    reconciliationError: null,
+    operational: null,
+    refresh: async () => null,
+    logout: async () => {},
+    setUser: () => {},
+    openMyShift: async () => {},
+    closeMyShift: async () => {},
+    handoffMyShift: async () => {},
   }),
 }));
 
