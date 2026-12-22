@@ -15,6 +15,19 @@ import type { AgentToolDefinition } from '../types';
 /** Prefix the anonymous booking puts in front of the name in `Bookings.Notes`. */
 export const ANONYMOUS_BOOKING_NOTE_PREFIX = 'الاسم: ';
 
+/** The service ids a booking tool call carries: `serviceIds` when present, else the single `proId`. */
+function bookingServiceIds(values: Readonly<Record<string, string>>): number[] {
+  const raw = (values.serviceIds ?? '').trim();
+  if (raw !== '') {
+    return raw
+      .split(',')
+      .map((part) => Number(part.trim()))
+      .filter((id) => Number.isSafeInteger(id) && id > 0);
+  }
+  const single = Number(values.proId ?? '');
+  return Number.isSafeInteger(single) && single > 0 ? [single] : [];
+}
+
 export const SERVICE_ADMIN_TOOL_CATALOG: readonly AgentToolDefinition[] = [
   {
     name: 'booking_create_anonymous',
@@ -28,7 +41,8 @@ export const SERVICE_ADMIN_TOOL_CATALOG: readonly AgentToolDefinition[] = [
     query: [],
     body: [
       { name: 'empId', type: 'integer', required: true, minimum: 1, description: 'Barber (employee) id' },
-      { name: 'proId', type: 'integer', required: true, minimum: 1, description: 'Service id, recorded on the booking' },
+      { name: 'proId', type: 'integer', required: false, minimum: 1, description: 'One service id, when the booking has a single service' },
+      { name: 'serviceIds', type: 'string', required: false, maxLength: 200, description: 'Comma-separated service ids, when the booking has more than one' },
       { name: 'bookingDate', type: 'date', required: true, description: 'Booking date (YYYY-MM-DD)' },
       { name: 'startTime', type: 'string', required: true, maxLength: 8, description: 'Start time HH:MM' },
       { name: 'displayName', type: 'string', required: false, maxLength: 100, description: 'Name to show on the booking. Omitted when nobody named the client.' },
@@ -40,7 +54,7 @@ export const SERVICE_ADMIN_TOOL_CATALOG: readonly AgentToolDefinition[] = [
       bookingDate: values.bookingDate,
       startTime: values.startTime,
       source: 'admin',
-      services: [{ proId: Number(values.proId) }],
+      services: bookingServiceIds(values).map((proId) => ({ proId })),
       ...(values.displayName
         ? { notes: `${ANONYMOUS_BOOKING_NOTE_PREFIX}${values.displayName}` }
         : {}),
@@ -49,6 +63,12 @@ export const SERVICE_ADMIN_TOOL_CATALOG: readonly AgentToolDefinition[] = [
     scope: 'branch',
     risk: 'write',
     requiresApproval: false,
+    prepare: async (values) => {
+      if (bookingServiceIds(values).length === 0) {
+        throw new Error('serviceIds or proId is required');
+      }
+      return values;
+    },
     // The route has no shift gate, a booking moves no money, and the POS books without a shift. The
     // bridge cannot open a shift for itself (that is a write too), so requiring one here would make
     // "book زياد at nine" fail whenever the owner is not already clocked in at the POS.

@@ -102,14 +102,29 @@ describe('booking_create_anonymous input', () => {
     }
   });
 
-  it('takes no name when nobody named the client, and still needs the service', () => {
+  it('takes no name when nobody named the client, and still needs a service', async () => {
     const noName = validateAgentToolInput(anonymous, { ...ok, displayName: '' });
     const noService = validateAgentToolInput(anonymous, { ...ok, proId: undefined });
     expect(noName.ok).toBe(true);
-    expect(noService.ok).toBe(false);
+    expect(noService.ok).toBe(true);
+    await expect(
+      anonymous.prepare!({ bookingDate: '2026-12-31', startTime: '21:30', empId: '12' }, {} as never),
+    ).rejects.toThrow();
     const body = anonymous.bodyMap!({ ...ok, displayName: '' } as unknown as Record<string, string>);
     expect(body.notes).toBeUndefined();
     expect(body.clientId).toBeUndefined();
+  });
+
+  it('carries more than one service when asked', () => {
+    const body = anonymous.bodyMap!({
+      empId: '12',
+      serviceIds: '16, 9',
+      bookingDate: '2026-12-22',
+      startTime: '21:00',
+      displayName: '',
+    } as unknown as Record<string, string>);
+    expect(body.services).toEqual([{ proId: 16 }, { proId: 9 }]);
+    expect(body.notes).toBeUndefined();
   });
 
   it('sends no client field at all, and keeps the name on the booking', () => {
