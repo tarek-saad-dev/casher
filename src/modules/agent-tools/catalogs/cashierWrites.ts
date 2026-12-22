@@ -43,6 +43,7 @@ export const CASHIER_WRITE_TOOL_CATALOG: readonly AgentToolDefinition[] = [
       { name: 'serviceIds', type: 'string', required: false, maxLength: 200, description: 'Comma-separated service ids, when the booking has more than one' },
       { name: 'serviceNames', type: 'string', required: false, maxLength: 200, description: 'Comma-separated service names, resolved to serviceIds when no ids are sent' },
       { name: 'notes', type: 'string', required: false, maxLength: 200, description: 'Notes' },
+      { name: 'status', type: 'enum', required: false, enumValues: ['pending', 'confirmed'] as const, description: 'Booking status. A booking taken on purpose lands confirmed, the way the public path writes it.' },
     ],
     prepare: async (values, ctx) =>
       resolveServicesForBooking(await resolveEmployeeForBooking(await resolveClientForBooking(values, ctx), ctx), ctx),
@@ -53,6 +54,11 @@ export const CASHIER_WRITE_TOOL_CATALOG: readonly AgentToolDefinition[] = [
         bookingDate: values.bookingDate,
         startTime: values.startTime,
         source: 'phone',
+        // #733 made a bot booking land confirmed rather than pending, because a booking taken on
+        // purpose is not a request waiting on someone. The same applies to a booking with a client:
+        // pending leaves it out of the flow the barber reads. A caller that wants a request can say
+        // status=pending.
+        status: values.status === 'pending' ? 'pending' : 'confirmed',
       };
       if (values.endTime) body.endTime = values.endTime;
       if (values.notes) body.notes = values.notes;
