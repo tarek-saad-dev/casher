@@ -12,4 +12,11 @@ export const SERVICE_ADMIN_ROUTE_LOADERS: Readonly<
     const mod = await import('@/app/api/bookings/route');
     return { POST: (request) => mod.POST(request) };
   },
+  booking_cancel_anonymous: async () => {
+    const mod = await import('@/app/api/bookings/[id]/route');
+    return {
+      PATCH: (request, params) =>
+        mod.PATCH(request, { params: Promise.resolve({ id: params.id ?? '' }) }),
+    };
+  },
 };

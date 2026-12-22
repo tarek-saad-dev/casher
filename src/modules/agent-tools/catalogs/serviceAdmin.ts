@@ -54,4 +54,41 @@ export const SERVICE_ADMIN_TOOL_CATALOG: readonly AgentToolDefinition[] = [
     serviceAdminOnly: true,
     useCase: 'حجز موعد باسم فقط، بدون رقم هاتف وبدون إنشاء عميل',
   },
+  {
+    name: 'booking_cancel_anonymous',
+    title: 'إلغاء حجز بالاسم',
+    description:
+      'Cancel a booking that has no client, the kind booking_create_anonymous makes. Refuses a booking that belongs to a client, so it can never touch a customer record. Admin only.',
+    method: 'PATCH',
+    routePath: '/api/bookings/[id]',
+    routeModule: '@/app/api/bookings/[id]/route',
+    pathParams: [
+      { name: 'id', type: 'integer', required: true, minimum: 1, description: 'Booking id' },
+    ],
+    query: [],
+    body: [],
+    bodyMap: () => ({ action: 'cancel' }),
+    // The pair of booking_create_anonymous: it may only undo what that tool made, so the booking is
+    // read first and refused when it carries a client.
+    prepare: async (_values, ctx) => {
+      const id = Number(ctx.pathParams.id);
+      const res = await ctx.call({ path: `/api/bookings/${id}`, method: 'GET' });
+      const booking =
+        res.status === 200 && res.data && typeof res.data === 'object'
+          ? (res.data as { booking?: { ClientID?: number | null } }).booking
+          : undefined;
+      if (!booking) throw new Error('الحجز غير موجود');
+      if (booking.ClientID !== null && booking.ClientID !== undefined) {
+        throw new Error('هذا الحجز مربوط بعميل؛ ألغِه من شاشة الحجوزات');
+      }
+      return {};
+    },
+    checks: [{ kind: 'active_branch' }],
+    scope: 'branch',
+    risk: 'write',
+    requiresApproval: false,
+    shiftRequired: false,
+    serviceAdminOnly: true,
+    useCase: 'إلغاء حجز بالاسم فقط، بدون عميل',
+  },
 ];
