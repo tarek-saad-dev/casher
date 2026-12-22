@@ -25,3 +25,22 @@ it('includes origin-linked items in review only and not verified cash or employe
     { recordedSettlementRef: 14, canCheckParty: true, amountCents: 100 },
   ]);
 });
+
+it('separates only verified settlements into their own lazy list, without changing cash totals', () => {
+  const row = { ...employee, treatment: 'employee-cash-settlements', evidence: { kind: 'settlement', id: 55 } } satisfies ReceiptAuditRow;
+  expect(projectInlineReceiptGroup([row], 'settlement', 0).rows).toMatchObject([{ id: 1, amountCents: 100, canCheckParty: true }]);
+  expect(projectInlineReceiptGroup([row], 'cash', 0).rows).toHaveLength(0);
+  expect(projectInlineReceiptGroup([{ ...row, status: 'review' }], 'settlement', 0).rows).toHaveLength(0);
+});
+
+it('keeps settled employees separate whether proved internal tender pairs are excluded or retained', () => {
+  const rows: ReceiptAuditRow[] = [
+    { ...employee, id: 1, treatment: 'employee-cash-settlements', evidence: { kind: 'settlement', id: 55 } },
+    { ...employee, id: 2, treatment: 'internal-payment-transfer', evidence: { kind: 'cash-peer', id: 9 } },
+    { ...employee, id: 3, treatment: 'store-non-revenue-cash-in', evidence: null },
+  ];
+  const origins = new Map<number, number>();
+  expect(projectInlineReceiptGroup(rows, 'cash', 0, origins).rows.map(row => row.id)).toEqual([2, 3]);
+  expect(projectInlineReceiptGroup(rows, 'cash', 0, origins, true).rows.map(row => row.id)).toEqual([3]);
+  expect(projectInlineReceiptGroup(rows, 'settlement', 0, origins, true).rows.map(row => row.id)).toEqual([1]);
+});

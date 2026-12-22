@@ -134,7 +134,17 @@ export default function TreasuryDailyIncomeSources({ sources, total, rawTotalFor
                   <span>{group.label}</span><span aria-label="المجموع الفرعي" className="tabular-nums" dir="ltr">{money.format(group.total)}</span>
                 </dt>
                 <dd className="mt-1 border-s border-current/25 ps-3">
-                  <dl className="divide-y divide-current/15">{group.items.map(item => renderSource(item, true))}</dl>
+                  <dl className="divide-y divide-current/15">{group.items.filter(item => item.key !== 'employee-cash-settlements').map(item => renderSource(item, true))}</dl>
+                  {group.items.filter(item => item.key === 'employee-cash-settlements').map(item => (
+                    <section key={item.key} aria-label="تسويات مستحقات الموظفين" className="mt-2 rounded border border-current/25 p-2">
+                      <dl>{renderSource({ ...item, label: 'تسويات مستحقات الموظفين' }, true)}</dl>
+                      <p className="text-xs">مبالغ من ضمن المجموعة دي، مش إيراد للمحل.</p>
+                      {open && inlineReceipts && (
+                        <TreasuryInlineReceiptGroup key={'settlement:' + inlineReceipts.branchId + ':' + inlineReceipts.revision + ':' + inlineReceipts.scope}
+                          group="settlement" scope={inlineReceipts.scope} branchId={inlineReceipts.branchId} allowParty={inlineReceipts.allowParty} />
+                      )}
+                    </section>
+                  ))}
                   {(group.key === 'employee' || group.key === 'cash') && (
                     <p className="mt-1 text-xs text-muted-foreground">
                       {group.key === 'employee' ? 'مبالغ تخص الموظفين، مش ربح للمحل.' : 'حركات للمطابقة، مش إيراد للمحل.'}

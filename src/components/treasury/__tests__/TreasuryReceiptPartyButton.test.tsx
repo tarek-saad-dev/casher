@@ -33,3 +33,13 @@ it('does not render identity from a wrong branch response', async () => {
   await screen.findByRole('status');
   expect(screen.queryByText('مستفيد تجريبي')).toBeNull();
 });
+
+it('withholds a settlement name when the proof amount changed since the list snapshot', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+    kind: 'proven', branchId: 4, receiptId: 13, rows: [{ reference: '#13', amount: 9,
+      party: { role: 'beneficiary', displayName: 'مستفيد تجريبي' } }],
+  })));
+  render(<TreasuryReceiptPartyButton {...props} autoLoad expectedAmountCents={300} />);
+  await screen.findByText(/أطراف الحركة مش مؤكدة/);
+  expect(screen.queryByText('مستفيد تجريبي')).toBeNull();
+});

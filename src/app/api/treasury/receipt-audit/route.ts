@@ -59,7 +59,7 @@ export async function GET(request: NextRequest) {
     const offset = Number(rawOffset ?? 0);
     if ((excludePairs !== null && (group !== 'cash' || excludePairs !== '1'
           || query.has('paymentMethodKey') || query.has('paymentMethodId')))
-        || (group !== null && group !== 'employee' && group !== 'cash' && group !== 'review')
+        || (group !== null && group !== 'employee' && group !== 'cash' && group !== 'review' && group !== 'settlement')
         || (rawOffset !== null && (group === null || !/^\d{1,4}$/.test(rawOffset)
           || offset > RETROSPECTIVE_RECEIPT_LIMIT || offset % INLINE_RECEIPT_PAGE_SIZE !== 0))
         || (group && ([...query.keys()].some(key => !['inlineGroup', 'inlineOffset', 'expectedBranchId', 'dateFrom',
@@ -134,7 +134,7 @@ export async function GET(request: NextRequest) {
     if (result.recordset.length > RETROSPECTIVE_RECEIPT_LIMIT) return json({ error: 'النتائج كثيرة. اختار فترة أقصر.' }, 413);
     const audit = buildReceiptAudit(result.recordset);
     if (!audit) return json({ error: 'تفاصيل الوارد لم تتطابق. أعد تحميل التقرير.' }, 409);
-    if (group === 'employee' || group === 'cash' || group === 'review') {
+    if (group === 'employee' || group === 'cash' || group === 'review' || group === 'settlement') {
       const origins = new Map<number, number>();
       if (group === 'review' || group === 'cash') for (const raw of result.recordset) {
         const origin = Number((raw as ReceiptAuditInput & { SettlementHeaderId?: number }).SettlementHeaderId);
