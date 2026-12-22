@@ -108,11 +108,37 @@ describe('booking_create_anonymous input', () => {
     expect(noName.ok).toBe(true);
     expect(noService.ok).toBe(true);
     await expect(
-      anonymous.prepare!({ bookingDate: '2026-12-31', startTime: '21:30', empId: '12' }, {} as never),
+      anonymous.prepare!(
+        { bookingDate: '2026-12-31', startTime: '21:30', empId: '12' },
+        { call: async () => ({ status: 200, data: { services: [] } }) } as never,
+      ),
     ).rejects.toThrow();
     const body = anonymous.bodyMap!({ ...ok, displayName: '' } as unknown as Record<string, string>);
     expect(body.notes).toBeUndefined();
     expect(body.clientId).toBeUndefined();
+  });
+
+  it('carries the catalog price and duration of every service', async () => {
+    const ctx = {
+      call: async () => ({
+        status: 200,
+        data: {
+          services: [
+            { ProID: 16, SPrice: 1500, DurationMinutes: 90 },
+            { ProID: 9, SPrice: 200, DurationMinutes: 30 },
+          ],
+        },
+      }),
+    } as never;
+    const prepared = await anonymous.prepare!(
+      { empId: '12', serviceIds: '16,9', bookingDate: '2026-12-22', startTime: '21:00' },
+      ctx,
+    );
+    const body = anonymous.bodyMap!(prepared as Record<string, string>);
+    expect(body.services).toEqual([
+      { proId: 16, price: 1500, durationMinutes: 90 },
+      { proId: 9, price: 200, durationMinutes: 30 },
+    ]);
   });
 
   it('carries more than one service when asked', () => {
@@ -166,6 +192,12 @@ function harness(input: {
   const invocations: LoopbackRequest[] = [];
   const invoke = vi.fn(async (request: LoopbackRequest): Promise<LoopbackResponse> => {
     invocations.push(request);
+    if (request.method === 'GET' && request.path === '/api/services') {
+      return {
+        status: 200,
+        data: { services: [{ ProID: 3, SPrice: 200, DurationMinutes: 30 }] },
+      };
+    }
     return { status: 201, data: { bookingId: 9001 } };
   });
   const entry = input.entry ?? tokenEntry();
@@ -227,14 +259,14 @@ describe('booking_create_anonymous over the bridge', () => {
 
     expect(result.status).toBe(201);
     expect(result.body).toMatchObject({ ok: true, tool: TOOL, branchId: 1, data: { bookingId: 9001 } });
-    expect(invocations).toHaveLength(1);
-    expect(invocations[0]).toMatchObject({
+    expect(invocations).toHaveLength(2);
+    expect(invocations[1]).toMatchObject({
       path: '/api/bookings',
       method: 'POST',
       cookie: 'pos_session=minted',
       caller: 'Instinct proof (temporary)',
     });
-    const body = invocations[0]!.body as Record<string, unknown>;
+    const body = invocations[1]!.body as Record<string, unknown>;
     expect(body.clientId).toBeUndefined();
     expect(body.notes).toBe('الاسم: زياد');
     // No shift is named or looked up: the route has no shift gate and a booking is not money.

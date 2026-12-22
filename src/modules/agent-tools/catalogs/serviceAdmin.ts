@@ -15,6 +15,22 @@ import type { AgentToolDefinition } from '../types';
 /** Prefix the anonymous booking puts in front of the name in `Bookings.Notes`. */
 export const ANONYMOUS_BOOKING_NOTE_PREFIX = 'الاسم: ';
 
+/** What the booking sends for its services: the prepared plan, or the bare ids when none was made. */
+function bookingServicePlan(
+  values: Readonly<Record<string, string>>,
+): Array<{ proId: number; price?: number; durationMinutes?: number | null }> {
+  const raw = values.servicePlan;
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw) as Array<{ proId: number; price?: number; durationMinutes?: number | null }>;
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    } catch {
+      /* fall through to the ids */
+    }
+  }
+  return bookingServiceIds(values).map((proId) => ({ proId }));
+}
+
 /** The service ids a booking tool call carries: `serviceIds` when present, else the single `proId`. */
 function bookingServiceIds(values: Readonly<Record<string, string>>): number[] {
   const raw = (values.serviceIds ?? '').trim();
@@ -54,7 +70,7 @@ export const SERVICE_ADMIN_TOOL_CATALOG: readonly AgentToolDefinition[] = [
       bookingDate: values.bookingDate,
       startTime: values.startTime,
       source: 'admin',
-      services: bookingServiceIds(values).map((proId) => ({ proId })),
+      services: bookingServicePlan(values),
       ...(values.displayName
         ? { notes: `${ANONYMOUS_BOOKING_NOTE_PREFIX}${values.displayName}` }
         : {}),
@@ -63,11 +79,28 @@ export const SERVICE_ADMIN_TOOL_CATALOG: readonly AgentToolDefinition[] = [
     scope: 'branch',
     risk: 'write',
     requiresApproval: false,
-    prepare: async (values) => {
-      if (bookingServiceIds(values).length === 0) {
-        throw new Error('serviceIds or proId is required');
-      }
-      return values;
+    // The route records the price and the duration from what it is given; with only a proId it falls
+    // back to a branch default, so a 90-minute protein plus a haircut was stored as two 30-minute
+    // lines and the booking showed the wrong end time. Read the catalog and carry both.
+    prepare: async (values, ctx) => {
+      const ids = bookingServiceIds(values);
+      if (ids.length === 0) throw new Error('serviceIds or proId is required');
+      const res = await ctx.call({ path: '/api/services', method: 'GET' });
+      const catalog =
+        res.status === 200 && res.data && typeof res.data === 'object'
+          ? ((res.data as { services?: Array<{ ProID?: number; SPrice?: number; DurationMinutes?: number | null }> })
+              .services ?? [])
+          : [];
+      const plan = ids.map((proId) => {
+        const service = catalog.find((row) => Number(row.ProID) === proId);
+        if (!service) throw new Error(`service ${proId} is not in the catalog`);
+        return {
+          proId,
+          price: Number(service.SPrice ?? 0),
+          durationMinutes: Number(service.DurationMinutes ?? 0) || null,
+        };
+      });
+      return { ...values, servicePlan: JSON.stringify(plan) };
     },
     // The route has no shift gate, a booking moves no money, and the POS books without a shift. The
     // bridge cannot open a shift for itself (that is a write too), so requiring one here would make
