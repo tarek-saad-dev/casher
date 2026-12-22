@@ -74,6 +74,11 @@ called, and the refusal is audited like any other call.
 | `booking_create_anonymous` | `POST /api/bookings` | Books a barber for a name with no client: no phone, no customer created. The name is written to `Bookings.Notes` as `الاسم: <name>`; `ClientID` stays NULL. |
 
 `booking_create_anonymous` accepts `empId`, `proId`, `bookingDate`, `startTime` and `displayName`
-only; the branch comes from the call envelope and the shift from `shiftMoveId`, as with every other
-write. Any client field (`clientId`, `clientPhone`, `clientName`) is rejected as unknown input, so
-the anonymous path cannot quietly become a client path.
+only; the branch comes from the call envelope. Any client field (`clientId`, `clientPhone`,
+`clientName`) is rejected as unknown input, so the anonymous path cannot quietly become a client
+path.
+
+It is the one write that sets `shiftRequired: false`. The route it wraps has no shift gate, a booking
+moves no money, the POS books without a shift, and the bridge cannot open a shift for itself
+(`shift_open` is a write too). Requiring one would make "book زياد at nine" fail whenever the owner
+is not already clocked in. Every other write still requires `shiftMoveId`.
