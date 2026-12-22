@@ -11,37 +11,16 @@
  * Nothing here is surfaced in the UI. The catalog is the backend surface, not a screen.
  */
 import type { AgentToolDefinition } from '../types';
+import { bookingServiceIds } from '../service/bookingResolver';
 
 /** Prefix the anonymous booking puts in front of the name in `Bookings.Notes`. */
 export const ANONYMOUS_BOOKING_NOTE_PREFIX = 'الاسم: ';
 
-/** What the booking sends for its services: the prepared plan, or the bare ids when none was made. */
+/** What the booking sends for its services: the ids, and nothing the route already knows. */
 function bookingServicePlan(
   values: Readonly<Record<string, string>>,
-): Array<{ proId: number; price?: number; durationMinutes?: number | null }> {
-  const raw = values.servicePlan;
-  if (raw) {
-    try {
-      const parsed = JSON.parse(raw) as Array<{ proId: number; price?: number; durationMinutes?: number | null }>;
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-    } catch {
-      /* fall through to the ids */
-    }
-  }
+): Array<{ proId: number }> {
   return bookingServiceIds(values).map((proId) => ({ proId }));
-}
-
-/** The service ids a booking tool call carries: `serviceIds` when present, else the single `proId`. */
-function bookingServiceIds(values: Readonly<Record<string, string>>): number[] {
-  const raw = (values.serviceIds ?? '').trim();
-  if (raw !== '') {
-    return raw
-      .split(',')
-      .map((part) => Number(part.trim()))
-      .filter((id) => Number.isSafeInteger(id) && id > 0);
-  }
-  const single = Number(values.proId ?? '');
-  return Number.isSafeInteger(single) && single > 0 ? [single] : [];
 }
 
 export const SERVICE_ADMIN_TOOL_CATALOG: readonly AgentToolDefinition[] = [
@@ -82,37 +61,15 @@ export const SERVICE_ADMIN_TOOL_CATALOG: readonly AgentToolDefinition[] = [
     scope: 'branch',
     risk: 'write',
     requiresApproval: false,
-    // The route records the price and the duration from what it is given; with only a proId it falls
-    // back to a branch default, so a 90-minute protein plus a haircut was stored as two 30-minute
-    // lines and the booking showed the wrong end time. Read the catalog and carry both.
-    prepare: async (values, ctx) => {
-      const ids = bookingServiceIds(values);
-      if (ids.length === 0) throw new Error('serviceIds or proId is required');
-      // The route answers `{ services }` when it is given a filter and a bare array when it is not,
-      // so both shapes are read here.
-      const res = await ctx.call({
-        path: '/api/services',
-        method: 'GET',
-        query: { active: 'true' },
-      });
-      const rows = res.status === 200 ? res.data : null;
-      const catalog: Array<{ ProID?: number; SPrice?: number; DurationMinutes?: number | null }> =
-        Array.isArray(rows)
-          ? (rows as Array<{ ProID?: number; SPrice?: number; DurationMinutes?: number | null }>)
-          : rows && typeof rows === 'object'
-            ? ((rows as { services?: Array<{ ProID?: number; SPrice?: number; DurationMinutes?: number | null }> })
-                .services ?? [])
-            : [];
-      const plan = ids.map((proId) => {
-        const service = catalog.find((row) => Number(row.ProID) === proId);
-        if (!service) throw new Error(`service ${proId} is not in the catalog`);
-        return {
-          proId,
-          price: Number(service.SPrice ?? 0),
-          durationMinutes: Number(service.DurationMinutes ?? 0) || null,
-        };
-      });
-      return { ...values, servicePlan: JSON.stringify(plan) };
+    // Price and duration are not sent: the route resolves both from the catalog and the barber's
+    // own override, which is the only place that knows them. Sending them from here would pin the
+    // booking to the catalog default and ignore an override the barber actually works to. A
+    // booking with no service at all is still refused here, before the route runs.
+    prepare: async (values) => {
+      if (bookingServiceIds(values).length === 0) {
+        throw new Error('serviceIds or proId is required');
+      }
+      return values;
     },
     // The route has no shift gate, a booking moves no money, and the POS books without a shift. The
     // bridge cannot open a shift for itself (that is a write too), so requiring one here would make

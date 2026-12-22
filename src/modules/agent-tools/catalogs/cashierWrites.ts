@@ -13,6 +13,11 @@
 import { computeInvoiceItemsTotals } from '@/lib/sales/service-line-totals';
 import type { AgentToolDefinition } from '../types';
 import { resolveClientForBooking } from '../service/clientResolver';
+import {
+  bookingServiceIds,
+  resolveEmployeeForBooking,
+  resolveServicesForBooking,
+} from '../service/bookingResolver';
 
 export const CASHIER_WRITE_TOOL_CATALOG: readonly AgentToolDefinition[] = [
   {
@@ -29,14 +34,18 @@ export const CASHIER_WRITE_TOOL_CATALOG: readonly AgentToolDefinition[] = [
       { name: 'clientId', type: 'integer', required: false, minimum: 1, description: 'Client id, when it is already known' },
       { name: 'clientPhone', type: 'string', required: false, maxLength: 32, description: 'Client phone, so the client can be found or created' },
       { name: 'clientName', type: 'string', required: false, maxLength: 100, description: 'Client name, used when the phone is not on file yet' },
-      { name: 'empId', type: 'integer', required: true, minimum: 1, description: 'Barber (employee) id' },
+      { name: 'empId', type: 'integer', required: false, minimum: 1, description: 'Barber (employee) id, when it is already known' },
+      { name: 'empName', type: 'string', required: false, maxLength: 100, description: 'Barber name, resolved to empId when empId is not sent' },
       { name: 'bookingDate', type: 'date', required: true, description: 'Booking date (YYYY-MM-DD)' },
       { name: 'startTime', type: 'string', required: true, maxLength: 8, description: 'Start time HH:MM' },
       { name: 'endTime', type: 'string', required: false, maxLength: 8, description: 'End time HH:MM' },
       { name: 'proId', type: 'integer', required: false, minimum: 1, description: 'Service id, recorded on the booking' },
+      { name: 'serviceIds', type: 'string', required: false, maxLength: 200, description: 'Comma-separated service ids, when the booking has more than one' },
+      { name: 'serviceNames', type: 'string', required: false, maxLength: 200, description: 'Comma-separated service names, resolved to serviceIds when no ids are sent' },
       { name: 'notes', type: 'string', required: false, maxLength: 200, description: 'Notes' },
     ],
-    prepare: resolveClientForBooking,
+    prepare: async (values, ctx) =>
+      resolveServicesForBooking(await resolveEmployeeForBooking(await resolveClientForBooking(values, ctx), ctx), ctx),
     bodyMap: (values) => {
       const body: Record<string, unknown> = {
         clientId: Number(values.clientId),
@@ -47,7 +56,8 @@ export const CASHIER_WRITE_TOOL_CATALOG: readonly AgentToolDefinition[] = [
       };
       if (values.endTime) body.endTime = values.endTime;
       if (values.notes) body.notes = values.notes;
-      if (values.proId) body.services = [{ proId: Number(values.proId) }];
+      const serviceIds = bookingServiceIds(values);
+      if (serviceIds.length > 0) body.services = serviceIds.map((proId) => ({ proId }));
       return body;
     },
     checks: [{ kind: 'active_branch' }],
