@@ -19,6 +19,13 @@ export const USER_ADMIN_ROUTE_LOADERS: Readonly<
         mod.PUT(request, { params: Promise.resolve({ id: params.id ?? '' }) }),
     };
   },
+  user_restore: async () => {
+    const mod = await import('@/app/api/users/[id]/restore/route');
+    return {
+      POST: (request, params) =>
+        mod.POST(request, { params: Promise.resolve({ id: params.id ?? '' }) }),
+    };
+  },
   user_delete: async () => {
     const mod = await import('@/app/api/users/[id]/route');
     return {

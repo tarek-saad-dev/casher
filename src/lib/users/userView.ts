@@ -53,3 +53,32 @@ export function changedUserFields(before: UserView | null, after: UserView | nul
     )
     .sort();
 }
+
+export type UserViewWithDeleted = UserView & { isDeleted: boolean };
+
+/**
+ * The user row whether or not it is soft-deleted. Restoring needs to see the row a delete hid, and
+ * this is the only place that reads `isDeleted`; the password column is still never selected.
+ */
+export async function readUserViewIncludingDeleted(
+  userId: number,
+): Promise<UserViewWithDeleted | null> {
+  const db = await getPool();
+  const result = await db
+    .request()
+    .input('id', sql.Int, userId)
+    .query(`
+      SELECT u.UserID, u.UserName, u.UserLevel, u.loginName, u.ShiftID, u.CardNO,
+             CAST(ISNULL(u.isDeleted, 0) AS BIT) AS isDeleted,
+             def.BranchID AS DefaultBranchID,
+             b.BranchCode AS DefaultBranchCode,
+             b.BranchName AS DefaultBranchName
+      FROM [dbo].[TblUser] u
+      LEFT JOIN [dbo].[TblUserBranchAccess] def
+        ON def.UserID = u.UserID AND def.IsDefault = 1 AND def.IsActive = 1
+      LEFT JOIN [dbo].[TblBranch] b ON b.BranchID = def.BranchID
+      WHERE u.UserID = @id
+    `);
+  const row = result.recordset[0] as UserViewWithDeleted | undefined;
+  return row ?? null;
+}

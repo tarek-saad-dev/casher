@@ -116,10 +116,35 @@ export const USER_ADMIN_TOOL_CATALOG: readonly AgentToolDefinition[] = [
     useCase: 'تعديل بيانات أو صلاحية أو باسورد مستخدم',
   },
   {
+    name: 'user_restore',
+    title: 'استعادة مستخدم',
+    description:
+      'Bring back a staff login that was removed. Delete is a soft delete and this is the way back: the row keeps its login name, level and branch access, so a restore needs no other call. Restoring a login that is still active is a no-op that says so. dryRun returns the before/after without writing. Admin only.',
+    method: 'POST',
+    routePath: '/api/users/[id]/restore',
+    routeModule: '@/app/api/users/[id]/restore/route',
+    pathParams: [
+      { name: 'id', type: 'integer', required: true, minimum: 1, description: 'User id' },
+    ],
+    query: [],
+    body: [
+      { name: 'dryRun', type: 'boolean', required: false, description: 'true = return the before/after, write nothing' },
+    ],
+    bodyMap: (values) => (values.dryRun ? { dryRun: values.dryRun === 'true' } : {}),
+    checks: [{ kind: 'tenant_session' }, { kind: 'admin' }],
+    scope: 'tenant',
+    risk: 'write',
+    requiresApproval: true,
+    serviceAdminOnly: true,
+    dryRunSupported: true,
+    shiftRequired: false,
+    useCase: 'استعادة مستخدم محذوف بالغلط',
+  },
+  {
     name: 'user_delete',
     title: 'حذف مستخدم',
     description:
-      'Remove a staff login. The row is soft-deleted (isDeleted = 1), never dropped, and a user cannot remove the account the call runs as. dryRun returns the row it would remove without writing. Admin only.',
+      'Remove a staff login. The row is soft-deleted (isDeleted = 1), never dropped, and user_restore brings it back. Refused for the account the call runs as, and for the last admin in the tenant. dryRun returns the row it would remove without writing. Admin only.',
     method: 'DELETE',
     routePath: '/api/users/[id]',
     routeModule: '@/app/api/users/[id]/route',

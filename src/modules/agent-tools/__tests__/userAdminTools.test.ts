@@ -34,10 +34,11 @@ const PASSWORD = 'Sh0rt-and-crackable';
 const createTool = USER_ADMIN_TOOL_CATALOG.find((tool) => tool.name === 'user_create')!;
 const updateTool = USER_ADMIN_TOOL_CATALOG.find((tool) => tool.name === 'user_update')!;
 const deleteTool = USER_ADMIN_TOOL_CATALOG.find((tool) => tool.name === 'user_delete')!;
+const restoreTool = USER_ADMIN_TOOL_CATALOG.find((tool) => tool.name === 'user_restore')!;
 
 describe('staff-user tools: catalog placement', () => {
   it('registers all three in the service-only scope and nowhere else', () => {
-    for (const tool of [createTool, updateTool, deleteTool]) {
+    for (const tool of [createTool, updateTool, deleteTool, restoreTool]) {
       expect(findAnyAgentTool(tool.name)).toBe(tool);
       expect(AGENT_TOOL_SCOPES.service_admin).toContain(tool);
       for (const scope of ['cashier', 'cashier_write', 'manager'] as const) {
@@ -47,7 +48,7 @@ describe('staff-user tools: catalog placement', () => {
   });
 
   it('declares every one a gated, admin-only write with a dry run and no shift', () => {
-    for (const tool of [createTool, updateTool, deleteTool]) {
+    for (const tool of [createTool, updateTool, deleteTool, restoreTool]) {
       expect(tool.risk).toBe('write');
       expect(tool.requiresApproval).toBe(true);
       expect(tool.serviceAdminOnly).toBe(true);
@@ -61,6 +62,7 @@ describe('staff-user tools: catalog placement', () => {
     expect(createTool.secretFields).toEqual(['password']);
     expect(updateTool.secretFields).toEqual(['password']);
     expect(deleteTool.secretFields).toBeUndefined();
+    expect(restoreTool.secretFields).toBeUndefined();
   });
 });
 
@@ -86,6 +88,7 @@ describe('staff-user tools: what reaches the route', () => {
 
     expect(deleteTool.bodyMap!({})).toEqual({});
     expect(deleteTool.bodyMap!({ dryRun: 'true' })).toEqual({ dryRun: true });
+    expect(restoreTool.bodyMap!({})).toEqual({});
   });
 
   it('refuses a level the users screen does not offer, and an undeclared field', () => {
@@ -232,7 +235,7 @@ describe('staff-user tools over the bridge', () => {
 
   it('updates and removes through the same id path', async () => {
     const { deps, invocations } = harness({
-      approvedWrites: ['user_update', 'user_delete'],
+      approvedWrites: ['user_update', 'user_delete', 'user_restore'],
     });
     const update = await runServiceToolCall(
       { tool: 'user_update', branchId: 1, input: { id: 4242, userName: 'جديد' } },
@@ -249,6 +252,15 @@ describe('staff-user tools over the bridge', () => {
     );
     expect(remove.status).toBe(200);
     expect(invocations[1]).toMatchObject({ path: '/api/users/4242', method: 'DELETE' });
+
+    // Delete is reversible from the same surface: the restore tool is the way back.
+    const restore = await runServiceToolCall(
+      { tool: 'user_restore', branchId: 1, input: { id: 4242 } },
+      ctx,
+      deps,
+    );
+    expect(restore.status).toBe(200);
+    expect(invocations[2]).toMatchObject({ path: '/api/users/4242/restore', method: 'POST' });
   });
 });
 
@@ -259,7 +271,7 @@ const tokenEntry = (overrides: Partial<AgentServiceTokenEntry> = {}): AgentServi
   tenantId: TENANT,
   runAsUserId: 13,
   branchIds: [1],
-  tools: ['user_create', 'user_update', 'user_delete'],
+  tools: ['user_create', 'user_update', 'user_delete', 'user_restore'],
   expiresAt: null,
   revoked: false,
   writes: true,
@@ -284,6 +296,9 @@ function harness(
   const invoke = vi.fn(async (request: LoopbackRequest): Promise<LoopbackResponse> => {
     invocations.push(request);
     if (request.method === 'DELETE') return { status: 200, data: { ok: true, before: {}, after: null } };
+    if (request.path.endsWith('/restore')) {
+      return { status: 200, data: { ok: true, action: 'restore', before: {}, after: {} } };
+    }
     if ((request.body as Record<string, unknown> | undefined)?.dryRun) {
       return { status: 200, data: { ok: true, dryRun: true, before: null, after: {} } };
     }

@@ -5,6 +5,7 @@ import { hashPassword } from '@/lib/auth/passwordHash';
 import { hasPermission } from '@/lib/permissions';
 import { changedUserFields, readUserView, type UserView } from '@/lib/users/userView';
 import { auditUserChange } from '@/lib/users/userAudit';
+import { isLastTenantAdmin } from '@/lib/users/userGuards';
 import { grantStaffAccessToAllActiveBranches } from '@/lib/branch/userLoginBranch';
 import { validateUserBranchAccess } from '@/lib/branch/access';
 import { BranchDomainError } from '@/lib/branch/types';
@@ -252,6 +253,19 @@ export async function DELETE(
 
     const before = await readUserView(userID);
     if (!before) return NextResponse.json(USER_NOT_FOUND, { status: 404 });
+
+    // A tenant must keep one admin: deleting the last one leaves nobody who can add users back,
+    // and the restore route would be unreachable.
+    if (await isLastTenantAdmin(sessionUser.TenantId, userID)) {
+      return NextResponse.json(
+        {
+          ok: false,
+          code: 'LAST_ADMIN',
+          error: 'لا يمكن حذف آخر مدير في الحساب — ضيف مدير تاني الأول',
+        },
+        { status: 409 },
+      );
+    }
 
     const body = await req.json().catch(() => null);
     const dryRun = body?.dryRun === true || body?.dryRun === 'true';

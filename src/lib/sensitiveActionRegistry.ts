@@ -162,6 +162,14 @@ export const SENSITIVE_ACTIONS: Record<string, SensitiveActionMetadata> = {
     requiresReason: false,
     sensitiveFields: ['password', 'Password', 'newPassword', 'pwd'],
   },
+  restore_user: {
+    actionType: 'restore_user',
+    label: 'استعادة مستخدم',
+    entityType: 'TblUser',
+    riskLevel: 'high',
+    requiresReason: false,
+    sensitiveFields: ['password', 'Password', 'newPassword', 'pwd'],
+  },
   delete_user: {
     actionType: 'delete_user',
     label: 'حذف مستخدم',

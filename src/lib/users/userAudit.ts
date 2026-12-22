@@ -13,12 +13,13 @@ import { writeSensitiveAuditEvent } from '@/lib/sensitiveActionAudit';
 import type { SessionUser } from '@/lib/session-types';
 import { changedUserFields, type UserView } from '@/lib/users/userView';
 
-export type UserAuditAction = 'create_user' | 'update_user' | 'delete_user';
+export type UserAuditAction = 'create_user' | 'update_user' | 'delete_user' | 'restore_user';
 
 const METHOD: Readonly<Record<UserAuditAction, 'POST' | 'PUT' | 'DELETE'>> = {
   create_user: 'POST',
   update_user: 'PUT',
   delete_user: 'DELETE',
+  restore_user: 'POST',
 };
 
 export async function auditUserChange(input: {
@@ -36,7 +37,11 @@ export async function auditUserChange(input: {
       request: input.request,
       actionMethod: METHOD[input.actionType],
       endpointPath:
-        input.actionType === 'create_user' ? '/api/users' : `/api/users/${input.entityId}`,
+        input.actionType === 'create_user'
+          ? '/api/users'
+          : input.actionType === 'restore_user'
+            ? `/api/users/${input.entityId}/restore`
+            : `/api/users/${input.entityId}`,
       entityType: 'TblUser',
       entityId: input.entityId,
       executionStatus: 'success',

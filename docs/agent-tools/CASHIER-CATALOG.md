@@ -156,13 +156,24 @@ branch-staff identity, and a real write runs only when the token names it in `ap
 | `user_create` | `POST /api/users` | write, approval |
 | `user_update` | `PUT /api/users/[id]` | write, approval |
 | `user_delete` | `DELETE /api/users/[id]` | write, approval |
+| `user_restore` | `POST /api/users/[id]/restore` | write, approval |
 
 The routes are the users screen's own routes, unchanged in what they accept: the tools map their
 fields onto the names that screen sends (`UserName`, `loginName`, `Password`, `UserLevel`,
 `ShiftID`), and the branch is the call envelope, never an input. Every tool takes `dryRun`, which
 runs the same validation and returns the before/after pair, writing nothing; `user_create` also
-reports `conflict: LOGIN_NAME_TAKEN` when the login name is already in use. `user_delete` is a soft
-delete (`isDeleted = 1`), and it refuses the account the call runs as.
+reports `conflict: LOGIN_NAME_TAKEN` when the login name is already in use.
+
+### Delete is reversible, and it cannot strand a tenant
+
+`user_delete` is a soft delete (`isDeleted = 1`). The row keeps its login name, level and branch
+access, and `user_restore` (`POST /api/users/[id]/restore`, the same `users.edit` permission) sets
+the flag back, so whoever can see the delete in the trail can undo it. The users screen still has no
+restore control - that is a UI change nobody asked for - so the way back is this route.
+
+Two deletes are refused before anything is written: the account the call runs as, and the last
+remaining admin in the tenant. The second keeps the restore route reachable: with no admin left
+there is nobody who could sign in to call it.
 
 ### The password never reaches the trail
 
