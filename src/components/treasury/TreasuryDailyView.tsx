@@ -15,7 +15,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import PageHeader from '@/components/shared/PageHeader';
 import TreasuryFiltersBar from '@/components/treasury/TreasuryFiltersBar';
 import TreasuryKpiCards from '@/components/treasury/TreasuryKpiCards';
-import { omitPairedTransferSource } from '@/lib/treasury/dailyPresentedTransfers';
+import { resolveAdjustedTreasuryPresentation } from '@/lib/treasury/dailyPresentedTransfers';
 import TreasuryDailyIncomeSources from '@/components/treasury/TreasuryDailyIncomeSources';
 import TreasuryUntypedInvoiceEvidence from '@/components/treasury/TreasuryUntypedInvoiceEvidence';
 import TreasuryHoldBreakdown from '@/components/treasury/TreasuryHoldBreakdown';
@@ -342,6 +342,8 @@ function TreasuryDailyBranchView({
     onShiftClosed?.();
   };
 
+  const adjustedPresentation = resolveAdjustedTreasuryPresentation(treasuryData?.movementTotals,
+    treasuryData?.incomeSources, canShowProfessionalGroups ? treasuryData?.professionalIncomeSources : undefined);
   const fmt = (n: number) =>
     new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
 
@@ -506,12 +508,13 @@ function TreasuryDailyBranchView({
             <TreasuryHoldBreakdown filters={filters} reloadSignal={holdReloadSignal}
               expectedBranchId={branchId} onBranchMismatch={rejectBranch} />
 
-            <TreasuryKpiCards summary={treasuryData.movementTotals ? {
-              ...treasuryData.summary, totalInflow: treasuryData.movementTotals.totalInflow,
-              totalOutflow: treasuryData.movementTotals.totalOutflow,
-            } : treasuryData.summary} loading={loading} />
-            {treasuryData.movementTotals && <p className="text-xs text-muted-foreground">
-              الوارد والصادر هنا من غير التحويلات المثبتة بين طرق الدفع. أرصدة طرق الدفع وقفل اليوم زي ما هي.
+            <TreasuryKpiCards summary={adjustedPresentation ? {
+              ...treasuryData.summary, totalInflow: adjustedPresentation.totals.totalInflow,
+              totalOutflow: adjustedPresentation.totals.totalOutflow,
+            } : treasuryData.summary} loading={loading}
+              internalTransferAmount={adjustedPresentation?.totals.internalTransferAmount} />
+            {treasuryData.movementTotals && !adjustedPresentation && <p className="text-xs text-muted-foreground">
+              تعذر مطابقة التحويلات مع تفاصيل الفترة. المعروض الإجماليات الخام زي ما هي.
             </p>}
 
             {canShowProfessionalGroups && treasuryData.incomeSources && !treasuryData.professionalIncomeSources && (
@@ -519,18 +522,14 @@ function TreasuryDailyBranchView({
                 التصنيف التفصيلي الموثّق مش متاح للفترة دي. المعروض حركة الوارد، ومش كل بند فيها إيراد للمحل.
               </p>
             )}
-            <TreasuryDailyIncomeSources sources={treasuryData.movementTotals && treasuryData.incomeSources
-                ? omitPairedTransferSource(treasuryData.incomeSources, treasuryData.movementTotals.internalTransferAmount) ?? null
-                : treasuryData.incomeSources}
-              total={treasuryData.movementTotals?.totalInflow ?? treasuryData.summary.totalInflow}
+            <TreasuryDailyIncomeSources sources={adjustedPresentation?.sources ?? treasuryData.incomeSources}
+              total={adjustedPresentation?.totals.totalInflow ?? treasuryData.summary.totalInflow}
               rawTotalForPeriod={treasuryData.summary.totalInflow}
-              professionalSources={canShowProfessionalGroups && treasuryData.professionalIncomeSources
-                ? treasuryData.movementTotals ? omitPairedTransferSource(treasuryData.professionalIncomeSources, treasuryData.movementTotals.internalTransferAmount)
-                  : treasuryData.professionalIncomeSources
-                : undefined}
+              professionalSources={adjustedPresentation?.professionalSources
+                ?? (canShowProfessionalGroups ? treasuryData.professionalIncomeSources : undefined)}
               receiptAuditHref={receiptAuditQuery ? '/treasury/daily/receipt-audit?' + receiptAuditQuery : undefined}
               inlineReceipts={receiptAuditQuery ? { scope: receiptAuditQuery, branchId, revision: summaryRevision,
-                excludeInternalPairs: Boolean(treasuryData.movementTotals),
+                excludeInternalPairs: Boolean(adjustedPresentation),
                 allowParty: Boolean(access && (access.isSuperAdmin || access.allowedPagePaths.includes('/admin/hr'))) } : undefined}
               periodRequest={reconciliationQuery ? { query: reconciliationQuery, branchId, revision: summaryRevision } : undefined}>
               {canShowInvoiceEvidence && loadedSummaryQuery && untypedAmount != null && untypedAmount !== 0 && (
