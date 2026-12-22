@@ -3,11 +3,11 @@
 import { TrendingUp, Receipt, DollarSign, Calendar, Tag, AlertCircle, CreditCard } from 'lucide-react';
 import type { MonthlyExpensesSummary } from '@/lib/types';
 import {
-  formatArabicCurrency,
-  formatArabicDate,
-  formatArabicNumber,
-  formatArabicPercent,
-} from '@/lib/formatArabicNumbers';
+  formatExpenseCurrency,
+  formatExpenseDate,
+  formatExpenseNumber,
+  formatExpensePercent,
+} from './expenseFormat';
 
 interface ExpensesKpiCardsProps {
   summary: MonthlyExpensesSummary;
@@ -17,9 +17,9 @@ interface ExpensesKpiCardsProps {
 export default function ExpensesKpiCards({ summary, loading }: ExpensesKpiCardsProps) {
   if (loading) {
     return (
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         {[...Array(7)].map((_, i) => (
-          <div key={i} className="p-4 bg-card border border-border rounded-lg animate-pulse">
+          <div key={i} className="p-3 sm:p-4 bg-card border border-border rounded-lg animate-pulse">
             <div className="h-4 bg-muted rounded w-24 mb-2"></div>
             <div className="h-8 bg-muted rounded w-32"></div>
           </div>
@@ -28,9 +28,9 @@ export default function ExpensesKpiCards({ summary, loading }: ExpensesKpiCardsP
     );
   }
 
-  const formatCurrency = (amount: number) => formatArabicCurrency(amount);
+  const formatCurrency = formatExpenseCurrency;
 
-  const formatPercentage = (percentage: number) => formatArabicPercent(percentage);
+  const formatPercentage = formatExpensePercent;
 
   return (
     <div className="space-y-4">
@@ -44,7 +44,7 @@ export default function ExpensesKpiCards({ summary, loading }: ExpensesKpiCardsP
                 ⚠️ تحذير: مصروفات تحتاج تصنيف
               </h3>
               <p className="text-sm text-warning mb-2">
-                يوجد <span className="font-bold">{formatArabicNumber(summary.uncategorizedCount)}</span> معاملة غير مصنفة بشكل واضح
+                يوجد <span className="font-bold">{formatExpenseNumber(summary.uncategorizedCount)}</span> معاملة غير مصنفة بشكل واضح
                 بإجمالي <span className="font-bold">{formatCurrency(summary.uncategorizedAmount)}</span>
               </p>
               <p className="text-xs text-warning">
@@ -55,57 +55,57 @@ export default function ExpensesKpiCards({ summary, loading }: ExpensesKpiCardsP
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
       {/* Total Expenses */}
-      <div className="p-4 bg-card border border-border rounded-lg hover:shadow-md transition-shadow">
+      <div className="p-3 sm:p-4 bg-card border border-border rounded-lg hover:shadow-md transition-shadow">
         <div className="flex items-center gap-2 mb-2">
           <DollarSign className="h-5 w-5 text-destructive" />
           <span className="text-sm text-muted-foreground">إجمالي المصروفات</span>
         </div>
-        <div className="text-2xl font-bold text-destructive">
+        <div className="text-xl sm:text-2xl font-bold text-destructive whitespace-nowrap text-right" dir="ltr">
           {formatCurrency(summary.totalExpenses)}
         </div>
       </div>
 
       {/* Transaction Count */}
-      <div className="p-4 bg-card border border-border rounded-lg hover:shadow-md transition-shadow">
+      <div className="p-3 sm:p-4 bg-card border border-border rounded-lg hover:shadow-md transition-shadow">
         <div className="flex items-center gap-2 mb-2">
           <Receipt className="h-5 w-5 text-info" />
           <span className="text-sm text-muted-foreground">عدد المعاملات</span>
         </div>
-        <div className="text-2xl font-bold">
-          {formatArabicNumber(summary.transactionCount)}
+        <div className="text-xl sm:text-2xl font-bold whitespace-nowrap text-right" dir="ltr">
+          {formatExpenseNumber(summary.transactionCount)}
         </div>
         <div className="text-xs text-muted-foreground mt-1">معاملة</div>
       </div>
 
       {/* Average Transaction */}
-      <div className="p-4 bg-card border border-border rounded-lg hover:shadow-md transition-shadow">
+      <div className="p-3 sm:p-4 bg-card border border-border rounded-lg hover:shadow-md transition-shadow">
         <div className="flex items-center gap-2 mb-2">
           <TrendingUp className="h-5 w-5 text-brand" />
           <span className="text-sm text-muted-foreground">متوسط المعاملة</span>
         </div>
-        <div className="text-2xl font-bold">
+        <div className="text-xl sm:text-2xl font-bold whitespace-nowrap text-right" dir="ltr">
           {formatCurrency(summary.averageTransaction)}
         </div>
       </div>
 
       {/* Average Daily Expense */}
-      <div className="p-4 bg-card border border-border rounded-lg hover:shadow-md transition-shadow">
+      <div className="p-3 sm:p-4 bg-card border border-border rounded-lg hover:shadow-md transition-shadow">
         <div className="flex items-center gap-2 mb-2">
           <Calendar className="h-5 w-5 text-warning" />
           <span className="text-sm text-muted-foreground">متوسط يومي</span>
         </div>
-        <div className="text-2xl font-bold">
+        <div className="text-xl sm:text-2xl font-bold whitespace-nowrap text-right" dir="ltr">
           {formatCurrency(summary.avgDailyExpense)}
         </div>
         <div className="text-xs text-muted-foreground mt-1">
-          {formatArabicNumber(summary.daysInMonth)} يوم
+          {formatExpenseNumber(summary.daysInMonth)} يوم
         </div>
       </div>
 
       {/* Top Category */}
-      <div className="p-4 bg-card border border-border rounded-lg hover:shadow-md transition-shadow">
+      <div className="p-3 sm:p-4 bg-card border border-border rounded-lg hover:shadow-md transition-shadow">
         <div className="flex items-center gap-2 mb-2">
           <Tag className="h-5 w-5 text-success" />
           <span className="text-sm text-muted-foreground">أكبر فئة</span>
@@ -128,7 +128,7 @@ export default function ExpensesKpiCards({ summary, loading }: ExpensesKpiCardsP
       </div>
 
       {/* Highest Spend Day */}
-      <div className="p-4 bg-card border border-border rounded-lg hover:shadow-md transition-shadow">
+      <div className="p-3 sm:p-4 bg-card border border-border rounded-lg hover:shadow-md transition-shadow">
         <div className="flex items-center gap-2 mb-2">
           <AlertCircle className="h-5 w-5 text-warning" />
           <span className="text-sm text-muted-foreground">أكثر يوم صرفاً</span>
@@ -136,16 +136,13 @@ export default function ExpensesKpiCards({ summary, loading }: ExpensesKpiCardsP
         {summary.highestSpendDay ? (
           <>
             <div className="text-lg font-bold">
-              {formatArabicDate(summary.highestSpendDay.invDate, {
-                day: 'numeric',
-                month: 'short',
-              })}
+              {formatExpenseDate(summary.highestSpendDay.invDate)}
             </div>
             <div className="text-sm text-muted-foreground">
               {formatCurrency(summary.highestSpendDay.Amount)}
             </div>
             <div className="text-xs text-muted-foreground mt-1">
-              {formatArabicNumber(summary.highestSpendDay.Count)} معاملة
+              {formatExpenseNumber(summary.highestSpendDay.Count)} معاملة
             </div>
           </>
         ) : (
@@ -154,7 +151,7 @@ export default function ExpensesKpiCards({ summary, loading }: ExpensesKpiCardsP
       </div>
 
       {/* Top Payment Method */}
-      <div className="p-4 bg-card border border-border rounded-lg hover:shadow-md transition-shadow col-span-1 md:col-span-2 lg:col-span-2">
+      <div className="p-3 sm:p-4 bg-card border border-border rounded-lg hover:shadow-md transition-shadow col-span-2 xl:col-span-1">
         <div className="flex items-center gap-2 mb-2">
           <CreditCard className="h-5 w-5 text-info" />
           <span className="text-sm text-muted-foreground">طريقة الدفع الأكثر</span>

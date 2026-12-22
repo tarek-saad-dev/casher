@@ -1,3 +1,4 @@
+import { legacyCutClubPublicDenied } from "@/lib/cut-club/legacyPublicQuarantine";
 // ============================================
 // GET /api/public/client/store/items/[itemId]
 // CUT CLUB Store - Get Store Item Details
@@ -39,6 +40,10 @@ export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ itemId: string }> },
 ): Promise<NextResponse<StoreItemResponse | StoreErrorResponse>> {
+  // Old clientId API: fail closed once verified member wallets are enabled,
+  // same shim the sibling /api/public/client routes already return.
+  if (process.env.CUT_CLUB_MEMBER_WALLET_ENABLED === 'true')
+    return legacyCutClubPublicDenied() as any;
   try {
     const { itemId: itemIdStr } = await params;
     const itemId = parseInt(itemIdStr, 10);

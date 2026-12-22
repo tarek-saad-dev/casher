@@ -40,8 +40,10 @@ export interface TreasuryFilters {
 export type DailyTreasuryData = {
   summary: TreasurySummary;
   paymentMethods: PaymentMethodBreakdown[];
-  incomeBreakdown?: import('@/lib/treasury/incomeBreakdown').TreasuryIncomeBreakdown;
   filters: TreasuryFilters;
+  /** Undefined: not requested. Null: details could not reconcile to the existing card. */
+  incomeSources?: import('@/lib/treasury/incomeBreakdown').TreasuryIncomeItem[] | null;
+  professionalIncomeSources?: import('@/lib/treasury/incomeBreakdown').TreasuryIncomeItem[];
 } & Partial<import('@/lib/types/financial-report-classification').FinancialReportClassificationPayload>;
 
 export interface TreasuryMovement {
@@ -60,6 +62,14 @@ export interface TreasuryMovement {
   userName: string | null;
   notes: string | null;
   catName?: string | null;
+  internalTransfer?: {
+    reference: number;
+    outgoingMovementId: number;
+    incomingMovementId: number;
+    sourcePaymentMethodName: string;
+    destinationPaymentMethodName: string;
+  };
+  unverifiedInternalTransfer?: boolean;
 }
 
 export interface TreasuryMovementsResponse {

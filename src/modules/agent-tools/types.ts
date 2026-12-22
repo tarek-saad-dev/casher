@@ -85,6 +85,12 @@ export type AgentToolDefinition = {
    * delete. The bridge refuses it unless the token names it in `approvedWrites`.
    */
   readonly requiresApproval?: boolean;
+  /**
+   * Admin only. The bridge refuses the call unless the identity it mints for the token is an admin,
+   * so a token that runs as branch staff cannot reach it however its tool list is edited. These
+   * tools also sit in a scope no assistant turn is offered, so they stay out of the UI.
+   */
+  readonly serviceAdminOnly?: boolean;
   /** Checks applied in order before the route handler runs. */
   readonly checks: readonly AgentToolCheck[];
   readonly scope: AgentToolScope;

@@ -231,6 +231,16 @@ describe('opt-in professional treasury sections', () => {
     expect(read.query).not.toMatch(/\b(?:INSERT|UPDATE|DELETE|MERGE)\b/i);
   });
 
+  it('groups a month-to-date cash date-range without narrowing to the open business day', async () => {
+    const result = await GET(request(query.replace('newDay=2026-12-21', 'dateFrom=2026-12-01&dateTo=2026-12-21')));
+    const body = await result.json();
+    expect(body.summary).toMatchObject({ totalInflow: 30, totalOutflow: 5, grandNet: 25 });
+    expect(body.professionalIncomeSources.reduce((sum: number, source: { amount: number }) => sum + source.amount, 0)).toBe(30);
+    const proofRead = fixture.requests.find(x => x.query.includes('AS ProfessionalCashInKind'))!;
+    expect(proofRead.bindings).toMatchObject({ branchId: 4, dateFrom: '2026-12-01', dateTo: '2026-12-21' });
+    expect(proofRead.bindings).not.toHaveProperty('newDay');
+  });
+
   it('never queries role-sensitive proof for a cashier, stale branch, or invalid date scope', async () => {
     fixture.requirePage.mockResolvedValueOnce({ ok: true, roles: ['cashier'] });
     for (const q of [query, query.replace('&newDay=2026-12-21', '&dateFrom=2026-10-01&dateTo=2026-12-31')]) {

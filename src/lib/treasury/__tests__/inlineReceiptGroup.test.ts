@@ -1,0 +1,27 @@
+import { expect, it } from 'vitest';
+import type { ReceiptAuditRow } from '../retrospectiveReceiptAudit';
+import { projectInlineReceiptGroup } from '../inlineReceiptGroup';
+
+const employee: ReceiptAuditRow = {
+  id: 1, date: '2026-12-21', businessDate: '2026-12-21', categoryId: 5, methodId: 2,
+  amountCents: 100, recordedBucket: 'coded-category', recordedCode: 'income', treatment: 'employee-funding',
+  status: 'verified', evidence: { kind: 'ledger-credit', id: 23 },
+};
+
+it('projects one page with no names, unrelated categories or raw ledger metadata', () => {
+  const rows = Array.from({ length: 25 }, (_, i) => ({ ...employee, id: i + 1, name: 'never serialize', ledgerId: 22 }));
+  const page = projectInlineReceiptGroup(rows, 'employee', 10);
+  expect(page.rows.map(row => row.id)).toEqual([11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+  expect(page.count).toBe(25);
+  expect(JSON.stringify(page)).not.toMatch(/never serialize|ledgerId/);
+});
+
+it('includes origin-linked items in review only and not verified cash or employee', () => {
+  const row = { ...employee, treatment: 'transfer-review', status: 'review', evidence: null } satisfies ReceiptAuditRow;
+  const origins = new Map([[1, 14]]);
+  expect(projectInlineReceiptGroup([row], 'cash', 0, origins).count).toBe(0);
+  expect(projectInlineReceiptGroup([row], 'employee', 0, origins).count).toBe(0);
+  expect(projectInlineReceiptGroup([row], 'review', 0, origins).rows).toMatchObject([
+    { recordedSettlementRef: 14, canCheckParty: true, amountCents: 100 },
+  ]);
+});

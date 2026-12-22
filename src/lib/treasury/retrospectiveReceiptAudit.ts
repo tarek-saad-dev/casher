@@ -1,3 +1,4 @@
+import { positiveDriverId } from './positiveDriverId';
 import { PROVEN_CASH_IN_SOURCE_LABELS, type ProvenCashInKind } from './professionalCashInGroups';
 
 export const RECEIPT_AUDIT_POLICY = 'retrospective-v1';
@@ -25,7 +26,7 @@ export type ReceiptAuditInput = {
   deductionOffsetCandidate: number | boolean; legacyPayrollMirror: number | boolean; mappedEmployeeReceipt: number | boolean;
   employeeReceiptCandidate: number | boolean;
   possibleOperationalSettlement: number | boolean; possiblePaymentTransfer: number | boolean;
-  proofKind: string | null; transferPeerId: number | null; ledgerId: number | null; settlementId: number | null;
+  proofKind: string | null; transferPeerId: number | null; ledgerId: number | null; settlementId: number | string | null;
   scopeCount: number; scopeTotal: unknown; snapshotTime: string;
 };
 const id = (n: number | null) => Number.isSafeInteger(n) && Number(n) > 0 ? Number(n) : null;
@@ -57,7 +58,7 @@ export function buildReceiptAudit(input: ReceiptAuditInput[]) {
       : raw.scopedCategory ? 'coded-category' : 'unclassified';
     const proof = raw.proofKind && Object.hasOwn(PROVEN_CASH_IN_SOURCE_LABELS, raw.proofKind)
       ? raw.proofKind as ProvenCashInKind : null;
-    const peer = id(raw.transferPeerId), linkedLedger = id(raw.ledgerId), linkedSettlement = id(raw.settlementId);
+    const peer = id(raw.transferPeerId), linkedLedger = id(raw.ledgerId), linkedSettlement = positiveDriverId(raw.settlementId);
     let treatment: AuditTreatment = 'recorded-unchanged', status: ReceiptAuditRow['status'] = 'unchanged';
     let evidence: AuditEvidence | null = null;
     if (invoice) treatment = 'sale-unchanged';
