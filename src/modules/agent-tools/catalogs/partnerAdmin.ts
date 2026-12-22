@@ -144,7 +144,7 @@ export const PARTNER_ADMIN_TOOL_CATALOG: readonly AgentToolDefinition[] = [
     name: 'admin_partners_overrides_save',
     title: 'حفظ تعديلات تقرير الشركاء',
     description:
-      'Save the manual employee adjustments the partner report applies for a month. Read the current revision first with admin_partners_overrides_list; the save is refused when the revision has moved. dryRun returns the before/after without writing.',
+      'Save the manual employee adjustments the partner report applies for a month. The entries replace the month whole set, so read admin_partners_overrides_list first and send every entry that must survive, not just the one being changed. The save is refused when the revision has moved. dryRun returns the before/after without writing.',
     method: 'PUT',
     routePath: '/api/admin/reports/partners-overrides',
     routeModule: '@/app/api/admin/reports/partners-overrides/route',

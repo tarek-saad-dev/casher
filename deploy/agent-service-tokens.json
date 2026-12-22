@@ -163,34 +163,6 @@
       "approvedWrites": []
     },
     {
-      "id": "inst-proof-02",
-      "name": "Instinct partner proof (temporary)",
-      "secretSha256": "f74b83ccf9367bc552ee7f8df0e0fc3b5c4393640d8c8f6708d9709cf8a1a46b",
-      "tenantId": "413D433E-F36B-1410-8820-009EC495C7E1",
-      "runAsUserId": 13,
-      "branchIds": [
-        1,
-        3
-      ],
-      "tools": [
-        "report_partners",
-        "report_partner_expense_details",
-        "report_partner_store_income",
-        "admin_partners_real_report",
-        "admin_partners_overrides_list",
-        "admin_audit_log_list",
-        "partner_shares_list",
-        "partner_share_create",
-        "partner_share_update",
-        "partner_share_end",
-        "admin_partners_overrides_save"
-      ],
-      "expiresAt": "2026-12-24T00:00:00.000Z",
-      "revoked": false,
-      "writes": true,
-      "approvedWrites": []
-    },
-    {
       "id": "inst-book-01",
       "name": "Instinct booking (temporary)",
       "secretSha256": "24039527e016c56067636bccbc14a8a6379debe0750eca7c3bf6d344160a77db",
