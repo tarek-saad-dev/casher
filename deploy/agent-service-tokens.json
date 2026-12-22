@@ -165,7 +165,7 @@
     {
       "id": "inst-book-01",
       "name": "Instinct booking (temporary)",
-      "secretSha256": "24039527e016c56067636bccbc14a8a6379debe0750eca7c3bf6d344160a77db",
+      "secretSha256": "a262eb811768712640f7bb525523bd7c727453c3b5ccc1f0ca96c265edd675a9",
       "tenantId": "413D433E-F36B-1410-8820-009EC495C7E1",
       "runAsUserId": 13,
       "branchIds": [
