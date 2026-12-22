@@ -232,7 +232,7 @@
         "admin_audit_log_list"
       ],
       "expiresAt": "2026-12-23T20:00:00.000Z",
-      "revoked": false,
+      "revoked": true,
       "writes": true,
       "approvedWrites": [
         "user_create",
