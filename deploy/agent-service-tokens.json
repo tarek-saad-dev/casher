@@ -162,33 +162,6 @@
       "approvedWrites": []
     },
     {
-      "id": "inst-proof-01",
-      "name": "Instinct proof (temporary)",
-      "secretSha256": "e2d6c4a9adc41907d09fda5607cd8e4d9db5475434b313f84dfebefadb1cab4a",
-      "tenantId": "413D433E-F36B-1410-8820-009EC495C7E1",
-      "runAsUserId": 13,
-      "branchIds": [
-        1
-      ],
-      "tools": [
-        "cashier_branch_active",
-        "cashier_current_shift",
-        "cashier_employees",
-        "cashier_services",
-        "cashier_barber_availability",
-        "cashier_bookings",
-        "admin_audit_log_list",
-        "cashier_day_status",
-        "booking_create_anonymous",
-        "booking_cancel",
-        "booking_cancel_anonymous"
-      ],
-      "expiresAt": "2026-12-24T00:00:00.000Z",
-      "revoked": false,
-      "writes": true,
-      "approvedWrites": []
-    },
-    {
       "id": "inst-proof-02",
       "name": "Instinct partner proof (temporary)",
       "secretSha256": "f74b83ccf9367bc552ee7f8df0e0fc3b5c4393640d8c8f6708d9709cf8a1a46b",
