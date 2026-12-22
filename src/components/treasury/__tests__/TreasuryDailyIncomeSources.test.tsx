@@ -104,3 +104,12 @@ it('renders RTL subtotals above same-color child categories and keeps scoped aud
   expect(ordinary).not.toContain('receipt-audit');
   expect(ordinary).not.toContain('data-cash-in-section');
 });
+
+it('keeps raw period invoice reconciliation while showing only adjusted treasury incoming', () => {
+  const html = renderToStaticMarkup(<TreasuryDailyIncomeSources total={120367.38}
+    rawTotalForPeriod={122307.38} sources={liveSources.filter(row => row.key !== 'internal-payment-transfers')}
+    periodSummary={periodSummary} />);
+  expect(html).toContain('صافي خدمات فواتير الفترة');
+  expect(html).toContain('١٢٠٬٣٦٧٫٣٨');
+  expect(html).not.toContain('تحويلات داخلية بين طرق الدفع');
+});

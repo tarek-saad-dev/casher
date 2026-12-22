@@ -21,11 +21,14 @@ async function main(){
  ALTER TABLE dbo.Location ADD BranchCode NVARCHAR(64) NULL;
  CREATE TABLE dbo.TblPaymentMethods(PaymentID INT PRIMARY KEY,TenantId UNIQUEIDENTIFIER NOT NULL);
  ALTER TABLE dbo.TblClientLoyalty ADD LifetimeEarnedPoints DECIMAL(18,2) NOT NULL DEFAULT(0), UpdatedAt DATETIME2 NULL;
+ ALTER TABLE dbo.TblLoyaltyTier ADD MinLifetimePoints INT NOT NULL DEFAULT(0), IsActive BIT NOT NULL DEFAULT(1);
  ALTER TABLE dbo.TblLoyaltyPointLedger ADD PointsBefore DECIMAL(18,2) NULL, PointsAfter DECIMAL(18,2) NULL,
    SourceInvID INT NULL, SourceInvType NVARCHAR(20) NULL, Notes NVARCHAR(500) NULL, IdempotencyKey NVARCHAR(100) NULL;
  CREATE SEQUENCE dbo.ReferralFixtureLedgerId AS INT START WITH 100000 INCREMENT BY 1;
+ CREATE SEQUENCE dbo.ReferralFixtureWalletId AS INT START WITH 900000 INCREMENT BY 1;
  `);
  await pool.request().query(`ALTER TABLE dbo.TblLoyaltyPointLedger ADD CONSTRAINT DF_ReferralFixtureLedgerId DEFAULT(NEXT VALUE FOR dbo.ReferralFixtureLedgerId) FOR LedgerID;`);
+ await pool.request().query(`ALTER TABLE dbo.TblClientLoyalty ADD CONSTRAINT DF_ReferralFixtureWalletId DEFAULT(NEXT VALUE FOR dbo.ReferralFixtureWalletId) FOR ClientLoyaltyID;`);
  await pool.request().query(`CREATE UNIQUE INDEX UX_ReferralFixturePointKey ON dbo.TblLoyaltyPointLedger(IdempotencyKey) WHERE IdempotencyKey IS NOT NULL;`);
  await pool.request().query(`
  DECLARE @t UNIQUEIDENTIFIER='413d433e-f36b-1410-8820-009ec495c7e1',@f UNIQUEIDENTIFIER='513d433e-f36b-1410-8820-009ec495c7e2';

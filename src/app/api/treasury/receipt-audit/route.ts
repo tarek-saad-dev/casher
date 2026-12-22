@@ -55,12 +55,15 @@ export async function GET(request: NextRequest) {
     if (id(query.get('expectedBranchId')) !== branch.branchId) return json({ error: 'الفرع اتغير. أعد فتح التقرير.' }, 409);
     const group = query.get('inlineGroup');
     const rawOffset = query.get('inlineOffset');
+    const excludePairs = query.get('excludeInternalPairs');
     const offset = Number(rawOffset ?? 0);
-    if ((group !== null && group !== 'employee' && group !== 'cash' && group !== 'review' && group !== 'settlement')
+    if ((excludePairs !== null && (group !== 'cash' || excludePairs !== '1'
+          || query.has('paymentMethodKey') || query.has('paymentMethodId')))
+        || (group !== null && group !== 'employee' && group !== 'cash' && group !== 'review' && group !== 'settlement')
         || (rawOffset !== null && (group === null || !/^\d{1,4}$/.test(rawOffset)
           || offset > RETROSPECTIVE_RECEIPT_LIMIT || offset % INLINE_RECEIPT_PAGE_SIZE !== 0))
         || (group && ([...query.keys()].some(key => !['inlineGroup', 'inlineOffset', 'expectedBranchId', 'dateFrom',
-          'dateTo', 'newDay', 'shiftMoveId', 'userId', 'paymentMethodKey', 'paymentMethodId'].includes(key)
+          'dateTo', 'newDay', 'shiftMoveId', 'userId', 'paymentMethodKey', 'paymentMethodId', 'excludeInternalPairs'].includes(key)
           || query.getAll(key).length !== 1) || (query.has('paymentMethodKey') && query.has('paymentMethodId'))))) {
       return json({ error: 'صفحة تفاصيل الوارد مش متاحة.' }, 400);
     }
@@ -137,7 +140,7 @@ export async function GET(request: NextRequest) {
         const origin = Number((raw as ReceiptAuditInput & { SettlementHeaderId?: number }).SettlementHeaderId);
         if (Number.isSafeInteger(origin) && origin > 0) origins.set(raw.id, origin);
       }
-      return json({ branchId: branch.branchId, ...projectInlineReceiptGroup(audit.rows, group, offset, origins),
+      return json({ branchId: branch.branchId, ...projectInlineReceiptGroup(audit.rows, group, offset, origins, excludePairs === '1'),
         ...(group === 'cash' ? { hasReviewSettlements: audit.rows.some(row => row.status === 'review' && origins.has(row.id)) } : {}),
       });
     }

@@ -40,8 +40,9 @@ anything. Its check is the session read the handler itself does.
 `src/modules/agent-tools/catalogs/index.ts` holds the scopes:
 
 ```ts
-agentToolsForScope('cashier')   // the 20 tools above
-agentToolsForScope('manager')   // the 20 manager tools
+agentToolsForScope('cashier')        // the 20 tools above
+agentToolsForScope('manager')        // the 20 manager tools
+agentToolsForScope('service_admin')  // service-token-only tools, offered to no assistant turn
 agentToolScopeOf(name)          // which scope a tool name belongs to
 findAnyAgentTool(name)          // scope-agnostic lookup, used by the executor
 ```
@@ -56,3 +57,72 @@ The turn does not yet take a scope: `runAgentToolTurn` accepts any catalogued na
 supplies the names. Scope selection belongs with the bot entrypoint that decides which set to offer
 a given caller - the manager scope for a manager, the cashier scope for branch staff - and it should
 land with the first bot behaviour, not before.
+
+
+## Service-token-only tools (`service_admin`)
+
+A tool that exists for the bridge and for nothing else goes in
+`src/modules/agent-tools/catalogs/serviceAdmin.ts`. That catalog is its own scope, so no assistant
+turn is offered it (`agentToolsForScope('cashier')` and `('cashier_write')` never contain it), and
+the bridge reaches it only when a token names it in `deploy/agent-service-tokens.json`. Every
+definition there also sets `serviceAdminOnly: true`, which `runServiceToolCall` enforces on the
+identity it mints: a token that runs as branch staff gets `403 ADMIN_REQUIRED` before the route is
+called, and the refusal is audited like any other call.
+
+| Tool | Route | What it does |
+|------|-------|--------------|
+| `booking_create_anonymous` | `POST /api/bookings` | Books a barber for a name with no client: no phone, no customer created. The name is written to `Bookings.Notes` as `الاسم: <name>`; `ClientID` stays NULL. |
+| `booking_cancel_anonymous` | `PATCH /api/bookings/[id]` | Cancels one of those bookings. Reads the booking first and refuses when it carries a client, so it can never touch a customer booking. |
+
+`booking_create_anonymous` accepts `empId`, `proId`, `bookingDate`, `startTime` and `displayName`
+only; the branch comes from the call envelope. Any client field (`clientId`, `clientPhone`,
+`clientName`) is rejected as unknown input, so the anonymous path cannot quietly become a client
+path.
+
+It is the one write that sets `shiftRequired: false`. The route it wraps has no shift gate, a booking
+moves no money, the POS books without a shift, and the bridge cannot open a shift for itself
+(`shift_open` is a write too). Requiring one would make "book زياد at nine" fail whenever the owner
+is not already clocked in. Every other write still requires `shiftMoveId`.
+
+
+## Partner administration (`partnerAdmin`)
+
+`src/modules/agent-tools/catalogs/partnerAdmin.ts` holds the tools that read and change what a
+partner sees: the share rows a branch splits its net by, and the manual employee adjustments the
+report applies before a partner sees it. They register into the `service_admin` scope, so no
+assistant turn is offered one, and the writes also set `serviceAdminOnly`, which the bridge enforces
+against the minted identity.
+
+| Tool | Route | Risk |
+|------|-------|------|
+| `partner_shares_list` | `GET /api/admin/partners/shares` | read |
+| `partner_share_create` | `POST /api/admin/partners/shares` | write, approval |
+| `partner_share_update` | `PATCH /api/admin/partners/shares` | write, approval |
+| `partner_share_end` | `DELETE /api/admin/partners/shares` | write, approval |
+| `admin_partners_overrides_save` | `PUT /api/admin/reports/partners-overrides` | write, approval |
+
+The report reads already existed and are unchanged except for their page check: `report_partners`,
+`report_partner_expense_details` and `report_partner_store_income` now check
+`/admin/reports/partners`, the page a partner can actually open, instead of the generic
+`/admin/reports`.
+
+### The branch is the call envelope, not an input
+
+The three report tools and `partner_shares_list` take no branch parameter, and adding one would not
+work: `runServiceToolCall` drops any `branchId` (or `branch_id`) from a tool's query and body before
+the route runs, so one branch can never read or write another while the audit row records the
+token's branch. The branch a call reaches is the one in the call envelope, `{"tool":...,
+"branchId":1,...}`, which must be a branch the token holds. The routes resolve the active branch
+from the minted session, so the envelope is what selects it.
+
+### `dryRun`: prove a write without writing
+
+Every partner write accepts `dryRun: true`. The route runs the same validation the real write runs
+and returns the before/after pair it would produce, touching no row. For a tool with
+`dryRunSupported: true`, the bridge lets a dry run past the approval gate and the shift gate, because
+a dry run commits nothing; the call is still audited with actor `instinct`.
+
+A real write is refused until the token names it in `approvedWrites`, and still needs an open shift
+for the identity it runs as (`shiftMoveId`). A write that would leave the branch's share set short
+of 100% is refused with `409` unless the caller sends `acknowledgeInvalidTotal: true`, which is how
+a rebalance that takes more than one call is allowed to land.

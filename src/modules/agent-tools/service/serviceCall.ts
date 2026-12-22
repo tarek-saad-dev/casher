@@ -316,6 +316,13 @@ export async function runServiceToolCall(
   }
 
   if (definition.risk === 'write') {
+    // A dry run commits nothing: it reaches the route's own validation and returns the before/after
+    // it would produce. It needs no approval and no open shift, so a write can be previewed against
+    // production before the owner approves the real one.
+    const dryRun =
+      definition.dryRunSupported === true &&
+      (parsed.input.dryRun === true || parsed.input.dryRun === 'true');
+
     if (!token.writes) {
       return refuse({
         status: 403,
@@ -325,7 +332,7 @@ export async function runServiceToolCall(
         args: parsed.input,
       });
     }
-    if (definition.requiresApproval && !token.approvedWrites.includes(definition.name)) {
+    if (definition.requiresApproval && !dryRun && !token.approvedWrites.includes(definition.name)) {
       return refuse({
         status: 403,
         code: 'APPROVAL_REQUIRED',
@@ -362,41 +369,63 @@ export async function runServiceToolCall(
   let shiftMoveId: number | null = null;
   let routeInput = parsed.input;
   if (definition.risk === 'write') {
-    const rawShift = parsed.input.shiftMoveId;
-    const numeric = typeof rawShift === 'number' ? rawShift : Number(String(rawShift ?? ''));
-    if (!Number.isSafeInteger(numeric) || numeric <= 0) {
-      return refuse({
-        status: 400,
-        code: 'SHIFT_REQUIRED',
-        message: 'A write must name the open shift it runs under (shiftMoveId)',
-        tool: definition.name,
-        args: parsed.input,
-        branchId,
-        auditStatus: 'invalid_input',
-      });
-    }
-    shiftMoveId = numeric;
     const { shiftMoveId: _ignored, ...rest } = parsed.input as Record<string, unknown>;
     routeInput = rest as typeof parsed.input;
 
-    const shift = await requireOwnOpenShift({
-      userId: token.runAsUserId,
-      branchId,
-      shiftMoveId,
-    });
-    if (!shift.ok) {
-      return refuse({
-        status: 403,
-        code: shift.code,
-        message: shift.message,
-        tool: definition.name,
-        args: parsed.input,
+    // A dry run commits nothing: the route validates and returns the before/after it would
+    // produce. It spends no shift and needs no approval, so a write can be previewed against
+    // production before the owner approves the real one. The audit row is written either way.
+    const isDryRunCall =
+      definition.dryRunSupported === true &&
+      (parsed.input.dryRun === true || parsed.input.dryRun === 'true');
+
+    // A tool whose route has no shift gate may run without one. It is still a write: the minted
+    // identity, the branch fence and the audit row are unchanged. Only a schedule entry uses this
+    // (a booking, which the POS itself creates without a shift and which moves no money).
+    if (!isDryRunCall && definition.shiftRequired !== false) {
+      const rawShift = parsed.input.shiftMoveId;
+      const numeric = typeof rawShift === 'number' ? rawShift : Number(String(rawShift ?? ''));
+      if (!Number.isSafeInteger(numeric) || numeric <= 0) {
+        return refuse({
+          status: 400,
+          code: 'SHIFT_REQUIRED',
+          message: 'A write must name the open shift it runs under (shiftMoveId)',
+          tool: definition.name,
+          args: parsed.input,
+          branchId,
+          auditStatus: 'invalid_input',
+        });
+      }
+      shiftMoveId = numeric;
+
+      const shift = await requireOwnOpenShift({
+        userId: token.runAsUserId,
         branchId,
+        shiftMoveId,
       });
+      if (!shift.ok) {
+        return refuse({
+          status: 403,
+          code: shift.code,
+          message: shift.message,
+          tool: definition.name,
+          args: parsed.input,
+          branchId,
+        });
+      }
     }
   }
 
   const validation = validateAgentToolInput(definition, routeInput);
+  // The token's branch is the fence. A route may accept its own branch parameter and honour it for
+  // an admin, which would let one branch read or write another while the audit row recorded the
+  // token's branch. Any branch parameter is dropped here, so the minted branch is the only one a
+  // tool can reach.
+  const fenceQuery = Object.fromEntries(
+    Object.entries(validation.ok ? validation.query : {}).filter(
+      ([key]) => !/^branch_?id$/i.test(key),
+    ),
+  );
   if (!validation.ok) {
     return refuse({
       status: 400,
@@ -425,6 +454,19 @@ export async function runServiceToolCall(
     });
   }
 
+  // Admin-only tools are refused on the minted identity, not on the tool list: a token that runs as
+  // branch staff reaches nothing here even if someone adds the name to its registry entry.
+  if (definition.serviceAdminOnly && identity.identity.userLevel !== 'admin') {
+    return refuse({
+      status: 403,
+      code: 'ADMIN_REQUIRED',
+      message: 'This tool is admin only',
+      tool: definition.name,
+      args: parsed.input,
+      branchId,
+    });
+  }
+
   const cookie = mintServiceSessionCookie({
     identity: identity.identity,
     tenantId: identity.tenantId,
@@ -437,7 +479,9 @@ export async function runServiceToolCall(
   // A tool may need to resolve a name or a phone number into the id its route wants. That step runs
   // under the same minted session, so it sees exactly what the route call sees, and its own internal
   // calls are the same loopback hop as the final one.
-  let bodyValues: Readonly<Record<string, string>> = validation.body;
+  let bodyValues: Readonly<Record<string, string>> = Object.fromEntries(
+    Object.entries(validation.body).filter(([key]) => !/^branch_?id$/i.test(key)),
+  );
   if (definition.prepare) {
     const prepare = definition.prepare;
     try {
@@ -445,6 +489,7 @@ export async function runServiceToolCall(
         tenantId: token.tenantId,
         branchId,
         userId: token.runAsUserId,
+        pathParams: validation.pathParams,
         call: async (input) => {
           const prepared = await invoke({
             origin: loopbackOrigin(),
@@ -477,7 +522,7 @@ export async function runServiceToolCall(
     response = await invoke({
       origin: loopbackOrigin(),
       path: resolveAgentToolPath(definition, validation.pathParams),
-      query: validation.query,
+      query: fenceQuery,
       cookie,
       requestId: ctx.requestId,
       caller: token.name,

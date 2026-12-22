@@ -117,10 +117,10 @@ async function main(){
       CREATE TABLE dbo.CutClubCustomerSession(TokenDigest CHAR(64) PRIMARY KEY,TenantId UNIQUEIDENTIFIER NOT NULL,AccountID UNIQUEIDENTIFIER NOT NULL,RevokedAtUtc DATETIME2 NULL,ExpiresAtUtc DATETIME2 NOT NULL);
       INSERT dbo.CutClubMemberAccount VALUES('11111111-1111-4111-8111-111111111111','413d433e-f36b-1410-8820-009ec495c7e1',7,'201000000000','ACTIVE','ENABLED');
       INSERT dbo.CutClubCustomerSession VALUES('${sessionDigest}','413d433e-f36b-1410-8820-009ec495c7e1','11111111-1111-4111-8111-111111111111',NULL,DATEADD(MINUTE,30,SYSUTCDATETIME()));
-      CREATE TABLE dbo.TblLoyaltyTier(TierID INT PRIMARY KEY,SortOrder INT NOT NULL,IsActive BIT NOT NULL);
-      INSERT dbo.TblLoyaltyTier VALUES(1,1,1);
-      CREATE TABLE dbo.TblClientLoyalty(ClientLoyaltyID INT PRIMARY KEY,ClientID INT NOT NULL,PointsBalance DECIMAL(18,2) NOT NULL,LifetimeEarnedPoints DECIMAL(18,2) NOT NULL DEFAULT 500,TierID INT NOT NULL,IsActive BIT NOT NULL,UpdatedAt DATETIME NOT NULL DEFAULT GETDATE());
-      INSERT dbo.TblClientLoyalty(ClientLoyaltyID,ClientID,PointsBalance,TierID,IsActive) VALUES(100,7,500,1,1);
+      CREATE TABLE dbo.TblLoyaltyTier(TierID INT PRIMARY KEY,SortOrder INT NOT NULL,IsActive BIT NOT NULL,MinLifetimePoints INT NOT NULL DEFAULT 0);
+      INSERT dbo.TblLoyaltyTier(TierID,SortOrder,IsActive) VALUES(1,1,1);
+      CREATE TABLE dbo.TblClientLoyalty(ClientLoyaltyID INT IDENTITY(100,1) PRIMARY KEY,ClientID INT NOT NULL,PointsBalance DECIMAL(18,2) NOT NULL,LifetimeEarnedPoints DECIMAL(18,2) NOT NULL DEFAULT 500,TierID INT NOT NULL,IsActive BIT NOT NULL,UpdatedAt DATETIME NOT NULL DEFAULT GETDATE());
+      INSERT dbo.TblClientLoyalty(ClientID,PointsBalance,TierID,IsActive) VALUES(7,500,1,1);
       CREATE TABLE dbo.TblLoyaltyPointLedger(SourceInvID INT NULL,LedgerID INT IDENTITY(1,1) PRIMARY KEY,
         ClientID INT NULL,ClientLoyaltyID INT NULL,MovementType NVARCHAR(40) NULL,PointsDelta DECIMAL(18,2) NULL,
         PointsBefore DECIMAL(18,2) NULL,PointsAfter DECIMAL(18,2) NULL,IdempotencyKey NVARCHAR(100) NULL,CreatedAt DATETIME NULL,SourceInvType NVARCHAR(20) NULL,Notes NVARCHAR(200) NULL);

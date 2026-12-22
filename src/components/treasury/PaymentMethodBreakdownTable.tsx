@@ -102,7 +102,7 @@ export default function PaymentMethodBreakdownTable({
                     <p className="text-xs text-muted-foreground mt-0.5">
                       {pm.salesInflow > 0 && `مبيعات: ${formatCurrency(pm.salesInflow)}`}
                       {pm.salesInflow > 0 && pm.incomeInflow > 0 && ' • '}
-                      {pm.incomeInflow > 0 && `إيرادات: ${formatCurrency(pm.incomeInflow)}`}
+                      {pm.incomeInflow > 0 && `وارد في قيود الإيراد: ${formatCurrency(pm.incomeInflow)}`}
                     </p>
                   )}
                 </div>
@@ -148,7 +148,7 @@ export default function PaymentMethodBreakdownTable({
                       <div>مبيعات: {formatCurrency(pm.salesInflow)}</div>
                     )}
                     {pm.incomeInflow > 0 && (
-                      <div>إيرادات: {formatCurrency(pm.incomeInflow)}</div>
+                      <div>وارد في قيود الإيراد: {formatCurrency(pm.incomeInflow)}</div>
                     )}
                   </div>
                 )}

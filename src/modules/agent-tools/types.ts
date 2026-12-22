@@ -32,7 +32,7 @@ export type AgentToolCheck =
 /** How far a tool's data reaches. Used for the audit line and for future scoping decisions. */
 export type AgentToolScope = 'session' | 'tenant' | 'branch';
 
-export type AgentToolInputType = 'string' | 'integer' | 'date' | 'enum';
+export type AgentToolInputType = 'string' | 'integer' | 'date' | 'enum' | 'boolean';
 
 export type AgentToolInputField = {
   readonly name: string;
@@ -85,6 +85,25 @@ export type AgentToolDefinition = {
    * delete. The bridge refuses it unless the token names it in `approvedWrites`.
    */
   readonly requiresApproval?: boolean;
+  /**
+   * Whether the write must name an open shift. Defaults to true. Only a tool whose route has no
+   * shift gate at all may set false, and only for something that is not money: the POS itself
+   * creates bookings without a shift, and the bridge cannot open one for itself (opening a shift is
+   * itself a write), so requiring one would make "book from the phone" impossible outside a shift.
+   */
+  readonly shiftRequired?: boolean;
+  /**
+   * Admin only. The bridge refuses the call unless the identity it mints for the token is an admin,
+   * so a token that runs as branch staff cannot reach it however its tool list is edited. These
+   * tools also sit in a scope no assistant turn is offered, so they stay out of the UI.
+   */
+  readonly serviceAdminOnly?: boolean;
+  /**
+   * The tool's route honours a `dryRun: true` body field: it validates, computes the before/after it
+   * would produce, and writes nothing. The bridge lets a dry run past the approval gate and the open
+   * shift gate, because a dry run commits nothing; the audit row records it either way.
+   */
+  readonly dryRunSupported?: boolean;
   /** Checks applied in order before the route handler runs. */
   readonly checks: readonly AgentToolCheck[];
   readonly scope: AgentToolScope;
@@ -122,6 +141,8 @@ export type AgentToolPrepareContext = {
   readonly tenantId: string;
   readonly branchId: number;
   readonly userId: number;
+  /** The validated path parameters, so a prepare step can look up the record it is about. */
+  readonly pathParams: Readonly<Record<string, string>>;
   readonly call: AgentToolPrepareCall;
 };
 

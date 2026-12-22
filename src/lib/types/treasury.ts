@@ -39,6 +39,8 @@ export interface TreasuryFilters {
 
 export type DailyTreasuryData = {
   summary: TreasurySummary;
+  /** Daily display only; complete paired tender transfers omitted from both sides. */
+  movementTotals?: { totalInflow: number; totalOutflow: number; internalTransferAmount: number };
   paymentMethods: PaymentMethodBreakdown[];
   filters: TreasuryFilters;
   /** Undefined: not requested. Null: details could not reconcile to the existing card. */
