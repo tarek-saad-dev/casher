@@ -347,7 +347,9 @@ export async function readEffectiveBranchPartnerShares(
       ORDER BY PartnerCode
     `);
 
-  const shares = result.recordset.map((r) => mapShare(r as Record<string, unknown>));
+  const shares: BranchPartnerShareRecord[] = result.recordset.map((r) =>
+    mapShare(r as Record<string, unknown>),
+  );
   const total = shares.reduce((sum, row) => sum + row.sharePercent, 0);
 
   if (shares.length === 0) {
