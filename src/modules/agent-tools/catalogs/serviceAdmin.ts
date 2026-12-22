@@ -31,7 +31,7 @@ export const SERVICE_ADMIN_TOOL_CATALOG: readonly AgentToolDefinition[] = [
       { name: 'proId', type: 'integer', required: true, minimum: 1, description: 'Service id, recorded on the booking' },
       { name: 'bookingDate', type: 'date', required: true, description: 'Booking date (YYYY-MM-DD)' },
       { name: 'startTime', type: 'string', required: true, maxLength: 8, description: 'Start time HH:MM' },
-      { name: 'displayName', type: 'string', required: true, maxLength: 100, description: 'Name to show on the booking' },
+      { name: 'displayName', type: 'string', required: false, maxLength: 100, description: 'Name to show on the booking. Omitted when nobody named the client.' },
     ],
     // No clientId, clientPhone or clientName is ever sent: the route inserts ClientID NULL and the
     // name lives in Notes. Unknown keys are rejected by the validator, so a caller cannot add one.
@@ -41,7 +41,9 @@ export const SERVICE_ADMIN_TOOL_CATALOG: readonly AgentToolDefinition[] = [
       startTime: values.startTime,
       source: 'admin',
       services: [{ proId: Number(values.proId) }],
-      notes: `${ANONYMOUS_BOOKING_NOTE_PREFIX}${values.displayName}`,
+      ...(values.displayName
+        ? { notes: `${ANONYMOUS_BOOKING_NOTE_PREFIX}${values.displayName}` }
+        : {}),
     }),
     checks: [{ kind: 'active_branch' }],
     scope: 'branch',

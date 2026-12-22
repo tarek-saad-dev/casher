@@ -102,11 +102,14 @@ describe('booking_create_anonymous input', () => {
     }
   });
 
-  it('requires the name and the service', () => {
+  it('takes no name when nobody named the client, and still needs the service', () => {
     const noName = validateAgentToolInput(anonymous, { ...ok, displayName: '' });
     const noService = validateAgentToolInput(anonymous, { ...ok, proId: undefined });
-    expect(noName.ok).toBe(false);
+    expect(noName.ok).toBe(true);
     expect(noService.ok).toBe(false);
+    const body = anonymous.bodyMap!({ ...ok, displayName: '' } as unknown as Record<string, string>);
+    expect(body.notes).toBeUndefined();
+    expect(body.clientId).toBeUndefined();
   });
 
   it('sends no client field at all, and keeps the name on the booking', () => {
