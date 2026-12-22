@@ -57,7 +57,8 @@ export async function GET(request: NextRequest) {
     const rawOffset = query.get('inlineOffset');
     const excludePairs = query.get('excludeInternalPairs');
     const offset = Number(rawOffset ?? 0);
-    if ((excludePairs !== null && (group !== 'cash' || excludePairs !== '1'))
+    if ((excludePairs !== null && (group !== 'cash' || excludePairs !== '1'
+          || query.has('paymentMethodKey') || query.has('paymentMethodId')))
         || (group !== null && group !== 'employee' && group !== 'cash' && group !== 'review')
         || (rawOffset !== null && (group === null || !/^\d{1,4}$/.test(rawOffset)
           || offset > RETROSPECTIVE_RECEIPT_LIMIT || offset % INLINE_RECEIPT_PAGE_SIZE !== 0))
