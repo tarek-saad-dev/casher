@@ -47,6 +47,10 @@ export const CASHIER_ADMIN_WRITE_ROUTE_LOADERS: Readonly<
     const mod = await import('@/app/api/incomes/[id]/route');
     return { DELETE: async (request, params) => (await mod.DELETE(request, { params: Promise.resolve({ id: params.id ?? '' }) })) as unknown as Response };
   },
+  income_update: async () => {
+    const mod = await import('@/app/api/incomes/[id]/route');
+    return { PATCH: async (request, params) => (await mod.PATCH(request, { params: Promise.resolve({ id: params.id ?? '' }) })) as unknown as Response };
+  },
   booking_reschedule: async () => {
     const mod = await import('@/app/api/operations/bookings/[id]/reschedule/route');
     return { PATCH: async (request, params) => (await mod.PATCH(request, { params: Promise.resolve({ id: params.id ?? '' }) })) as unknown as Response };

@@ -221,6 +221,88 @@ export const CASHIER_ADMIN_WRITE_TOOL_CATALOG: readonly AgentToolDefinition[] = 
     useCase: 'يمسح إيراد غلط',
   },
   {
+    name: 'income_update',
+    title: 'تعديل إيراد',
+    description:
+      'Correct a recorded income in place: date, amount, category, payment method or note. Send only what changes; a field left out keeps the value the row already has. dryRun returns the row before and after without writing.',
+    method: 'PATCH',
+    routePath: '/api/incomes/[id]',
+    routeModule: '@/app/api/incomes/[id]/route',
+    pathParams: [{ name: 'id', type: 'integer', required: true, minimum: 1, description: 'Income (cash move) id' }],
+    query: [],
+    body: [
+      { name: 'invDate', type: 'date', required: false, description: 'New date (YYYY-MM-DD)' },
+      { name: 'amount', type: 'string', required: false, maxLength: 12, description: 'New amount in pounds' },
+      { name: 'expInId', type: 'integer', required: false, minimum: 1, description: 'New income category id' },
+      { name: 'paymentMethodId', type: 'integer', required: false, minimum: 1, description: 'New payment method id' },
+      { name: 'notes', type: 'string', required: false, maxLength: 200, description: 'New note; empty clears it' },
+      { name: 'dryRun', type: 'boolean', required: false, description: 'true = validate and return before/after, write nothing' },
+    ],
+    // The route wants the whole row, and a correction names only what is wrong. The fields the
+    // caller left out are read back from the row itself, under the same minted session, so the edit
+    // keeps the category, payment method and date it already had.
+    prepare: async (values, ctx) => {
+      const given = (name: string): boolean => {
+        const value = values[name];
+        return value !== undefined && String(value).trim() !== '';
+      };
+      const touchesAnything =
+        given('invDate') ||
+        given('amount') ||
+        given('expInId') ||
+        given('paymentMethodId') ||
+        values.notes !== undefined;
+      if (!touchesAnything) {
+        throw new Error('Nothing to change: send at least one of invDate, amount, expInId, paymentMethodId, notes');
+      }
+      if (given('invDate') && given('amount') && given('expInId') && given('paymentMethodId')) {
+        return values;
+      }
+
+      const id = ctx.pathParams.id ?? '';
+      const current = await ctx.call({ path: `/api/incomes/${id}` });
+      if (current.status !== 200) {
+        throw new Error(`Could not read income ${id} (HTTP ${current.status})`);
+      }
+      const row = (current.data ?? {}) as Record<string, unknown>;
+      const datePart = (value: unknown): string => {
+        if (value instanceof Date) return value.toISOString().slice(0, 10);
+        return String(value ?? '').slice(0, 10);
+      };
+
+      const resolved = {
+        invDate: given('invDate') ? values.invDate : datePart(row.invDate),
+        amount: given('amount') ? values.amount : String(row.Amount ?? ''),
+        expInId: given('expInId') ? values.expInId : String(row.ExpINID ?? ''),
+        paymentMethodId: given('paymentMethodId') ? values.paymentMethodId : String(row.PaymentMethodID ?? ''),
+      };
+      for (const [field, value] of Object.entries(resolved)) {
+        if (String(value).trim() === '') {
+          throw new Error(`The row has no ${field} to keep; send it explicitly`);
+        }
+      }
+      return {
+        ...resolved,
+        ...(values.notes !== undefined ? { notes: values.notes } : {}),
+        ...(values.dryRun ? { dryRun: values.dryRun } : {}),
+      };
+    },
+    bodyMap: (values) => ({
+      invDate: values.invDate,
+      amount: Number(values.amount),
+      expInId: Number(values.expInId),
+      paymentMethodId: Number(values.paymentMethodId),
+      ...(values.notes !== undefined ? { notes: values.notes } : {}),
+      ...(values.dryRun ? { dryRun: values.dryRun === 'true' } : {}),
+    }),
+    checks: [{ kind: 'branch_operation' }],
+    scope: 'branch',
+    risk: 'write',
+    requiresApproval: true,
+    dryRunSupported: true,
+    useCase: 'يصلّح إيراد اتسجل غلط — مبلغ أو تاريخ أو تصنيف أو طريقة دفع — من غير ما يتمسح ويتسجل تاني',
+  },
+  {
     name: 'booking_reschedule',
     title: 'إعادة جدولة حجز',
     description: 'Move a booking to a new start time, optionally to another barber.',
