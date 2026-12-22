@@ -140,6 +140,11 @@ export async function POST(req: NextRequest) {
       source = "phone", notes, services = [],
     } = body;
 
+    // A booking may be created already confirmed: the public path writes 'confirmed', and a caller
+    // that knows the booking is real (the admin bridge) should not leave it pending where the
+    // operations board does not show it. Anything else keeps the old default.
+    const createdStatus = body.status === 'confirmed' ? 'confirmed' : 'pending';
+
     const canonicalCreateEligible = isCanonicalCreateEligibleShape({
       empId,
       bookingDate,
@@ -296,6 +301,7 @@ export async function POST(req: NextRequest) {
       .input("source",    sql.NVarChar, source)
       .input("notes",     sql.NVarChar, notes     || null)
       .input("userID",    sql.Int,      userID)
+      .input("status",    sql.NVarChar, createdStatus)
       .input("branchId",  sql.Int,      branch.branchId)
       .query(`
         INSERT INTO [dbo].[Bookings]
@@ -304,7 +310,7 @@ export async function POST(req: NextRequest) {
         OUTPUT INSERTED.BookingID
         VALUES
           (@clientId, @empId, @bDate, @sTime, @eTime,
-           'pending', @source, @notes, @userID, @branchId)
+           @status, @source, @notes, @userID, @branchId)
       `);
 
     const bookingId = insertRes.recordset[0].BookingID;

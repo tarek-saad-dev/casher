@@ -155,7 +155,8 @@ describe('booking_create_anonymous input', () => {
 
   it('sends no client field at all, and keeps the name on the booking', () => {
     const body = anonymous.bodyMap!(ok as unknown as Record<string, string>);
-    expect(Object.keys(body).sort()).toEqual(['bookingDate', 'empId', 'notes', 'services', 'source', 'startTime']);
+    expect(Object.keys(body).sort()).toEqual(['bookingDate', 'empId', 'notes', 'services', 'source', 'startTime', 'status']);
+    expect(body.status).toBe('confirmed');
     expect(body.clientId).toBeUndefined();
     expect(body.notes).toBe('الاسم: زياد');
     expect(body.services).toEqual([{ proId: 3 }]);

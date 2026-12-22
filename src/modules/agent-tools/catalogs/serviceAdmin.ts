@@ -70,6 +70,9 @@ export const SERVICE_ADMIN_TOOL_CATALOG: readonly AgentToolDefinition[] = [
       bookingDate: values.bookingDate,
       startTime: values.startTime,
       source: 'admin',
+      // Confirmed from the start: the owner books these for real, and a pending booking is not on
+      // the operations board his staff work from.
+      status: 'confirmed',
       services: bookingServicePlan(values),
       ...(values.displayName
         ? { notes: `${ANONYMOUS_BOOKING_NOTE_PREFIX}${values.displayName}` }
