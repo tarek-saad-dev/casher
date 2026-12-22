@@ -186,7 +186,10 @@
         "booking_create_anonymous",
         "booking_cancel_anonymous",
         "cashier_flow_board",
-        "booking_confirm"
+        "booking_confirm",
+        "cashier_payment_methods",
+        "cashier_expense_categories",
+        "expense_create"
       ],
       "expiresAt": "2026-12-23T20:00:00.000Z",
       "revoked": false,
