@@ -38,3 +38,16 @@ export function omitPairedTransferSource<T extends { key: string; amount: number
   if (transfers.length !== 1 || cents(transfers[0].amount) !== cents(amount)) return undefined;
   return rows.filter(row => row.key !== 'internal-payment-transfers');
 }
+
+/** Do not mix adjusted cards with stale or differently classified detail rows. */
+export function resolveAdjustedTreasuryPresentation<T extends { key: string; amount: number }>(
+  totals: ReturnType<typeof netTreasuryMovementTotals>,
+  sources: readonly T[] | null | undefined,
+  professionalSources?: readonly T[],
+) {
+  if (!totals || !sources) return undefined;
+  const adjusted = omitPairedTransferSource(sources, totals.internalTransferAmount);
+  const adjustedProfessional = professionalSources && omitPairedTransferSource(professionalSources, totals.internalTransferAmount);
+  if (!adjusted || (professionalSources && !adjustedProfessional)) return undefined;
+  return { totals, sources: adjusted, professionalSources: adjustedProfessional };
+}
