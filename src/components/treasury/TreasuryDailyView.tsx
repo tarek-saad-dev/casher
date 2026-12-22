@@ -523,6 +523,7 @@ function TreasuryDailyBranchView({
                 ? omitPairedTransferSource(treasuryData.incomeSources, treasuryData.movementTotals.internalTransferAmount) ?? null
                 : treasuryData.incomeSources}
               total={treasuryData.movementTotals?.totalInflow ?? treasuryData.summary.totalInflow}
+              rawTotalForPeriod={treasuryData.summary.totalInflow}
               professionalSources={canShowProfessionalGroups && treasuryData.professionalIncomeSources
                 ? treasuryData.movementTotals ? omitPairedTransferSource(treasuryData.professionalIncomeSources, treasuryData.movementTotals.internalTransferAmount)
                   : treasuryData.professionalIncomeSources
