@@ -529,6 +529,7 @@ function TreasuryDailyBranchView({
                 : undefined}
               receiptAuditHref={receiptAuditQuery ? '/treasury/daily/receipt-audit?' + receiptAuditQuery : undefined}
               inlineReceipts={receiptAuditQuery ? { scope: receiptAuditQuery, branchId, revision: summaryRevision,
+                excludeInternalPairs: Boolean(treasuryData.movementTotals),
                 allowParty: Boolean(access && (access.isSuperAdmin || access.allowedPagePaths.includes('/admin/hr'))) } : undefined}
               periodRequest={reconciliationQuery ? { query: reconciliationQuery, branchId, revision: summaryRevision } : undefined}>
               {canShowInvoiceEvidence && loadedSummaryQuery && untypedAmount != null && untypedAmount !== 0 && (
