@@ -40,8 +40,9 @@ anything. Its check is the session read the handler itself does.
 `src/modules/agent-tools/catalogs/index.ts` holds the scopes:
 
 ```ts
-agentToolsForScope('cashier')   // the 20 tools above
-agentToolsForScope('manager')   // the 20 manager tools
+agentToolsForScope('cashier')        // the 20 tools above
+agentToolsForScope('manager')        // the 20 manager tools
+agentToolsForScope('service_admin')  // service-token-only tools, offered to no assistant turn
 agentToolScopeOf(name)          // which scope a tool name belongs to
 findAnyAgentTool(name)          // scope-agnostic lookup, used by the executor
 ```
@@ -56,3 +57,28 @@ The turn does not yet take a scope: `runAgentToolTurn` accepts any catalogued na
 supplies the names. Scope selection belongs with the bot entrypoint that decides which set to offer
 a given caller - the manager scope for a manager, the cashier scope for branch staff - and it should
 land with the first bot behaviour, not before.
+
+
+## Service-token-only tools (`service_admin`)
+
+A tool that exists for the bridge and for nothing else goes in
+`src/modules/agent-tools/catalogs/serviceAdmin.ts`. That catalog is its own scope, so no assistant
+turn is offered it (`agentToolsForScope('cashier')` and `('cashier_write')` never contain it), and
+the bridge reaches it only when a token names it in `deploy/agent-service-tokens.json`. Every
+definition there also sets `serviceAdminOnly: true`, which `runServiceToolCall` enforces on the
+identity it mints: a token that runs as branch staff gets `403 ADMIN_REQUIRED` before the route is
+called, and the refusal is audited like any other call.
+
+| Tool | Route | What it does |
+|------|-------|--------------|
+| `booking_create_anonymous` | `POST /api/bookings` | Books a barber for a name with no client: no phone, no customer created. The name is written to `Bookings.Notes` as `الاسم: <name>`; `ClientID` stays NULL. |
+
+`booking_create_anonymous` accepts `empId`, `proId`, `bookingDate`, `startTime` and `displayName`
+only; the branch comes from the call envelope. Any client field (`clientId`, `clientPhone`,
+`clientName`) is rejected as unknown input, so the anonymous path cannot quietly become a client
+path.
+
+It is the one write that sets `shiftRequired: false`. The route it wraps has no shift gate, a booking
+moves no money, the POS books without a shift, and the bridge cannot open a shift for itself
+(`shift_open` is a write too). Requiring one would make "book زياد at nine" fail whenever the owner
+is not already clocked in. Every other write still requires `shiftMoveId`.

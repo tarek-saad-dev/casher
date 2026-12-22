@@ -85,6 +85,19 @@ export type AgentToolDefinition = {
    * delete. The bridge refuses it unless the token names it in `approvedWrites`.
    */
   readonly requiresApproval?: boolean;
+  /**
+   * Whether the write must name an open shift. Defaults to true. Only a tool whose route has no
+   * shift gate at all may set false, and only for something that is not money: the POS itself
+   * creates bookings without a shift, and the bridge cannot open one for itself (opening a shift is
+   * itself a write), so requiring one would make "book from the phone" impossible outside a shift.
+   */
+  readonly shiftRequired?: boolean;
+  /**
+   * Admin only. The bridge refuses the call unless the identity it mints for the token is an admin,
+   * so a token that runs as branch staff cannot reach it however its tool list is edited. These
+   * tools also sit in a scope no assistant turn is offered, so they stay out of the UI.
+   */
+  readonly serviceAdminOnly?: boolean;
   /** Checks applied in order before the route handler runs. */
   readonly checks: readonly AgentToolCheck[];
   readonly scope: AgentToolScope;

@@ -362,37 +362,43 @@ export async function runServiceToolCall(
   let shiftMoveId: number | null = null;
   let routeInput = parsed.input;
   if (definition.risk === 'write') {
-    const rawShift = parsed.input.shiftMoveId;
-    const numeric = typeof rawShift === 'number' ? rawShift : Number(String(rawShift ?? ''));
-    if (!Number.isSafeInteger(numeric) || numeric <= 0) {
-      return refuse({
-        status: 400,
-        code: 'SHIFT_REQUIRED',
-        message: 'A write must name the open shift it runs under (shiftMoveId)',
-        tool: definition.name,
-        args: parsed.input,
-        branchId,
-        auditStatus: 'invalid_input',
-      });
-    }
-    shiftMoveId = numeric;
     const { shiftMoveId: _ignored, ...rest } = parsed.input as Record<string, unknown>;
     routeInput = rest as typeof parsed.input;
 
-    const shift = await requireOwnOpenShift({
-      userId: token.runAsUserId,
-      branchId,
-      shiftMoveId,
-    });
-    if (!shift.ok) {
-      return refuse({
-        status: 403,
-        code: shift.code,
-        message: shift.message,
-        tool: definition.name,
-        args: parsed.input,
+    // A tool whose route has no shift gate may run without one. It is still a write: the minted
+    // identity, the branch fence and the audit row are unchanged. Only a schedule entry uses this
+    // (a booking, which the POS itself creates without a shift and which moves no money).
+    if (definition.shiftRequired !== false) {
+      const rawShift = parsed.input.shiftMoveId;
+      const numeric = typeof rawShift === 'number' ? rawShift : Number(String(rawShift ?? ''));
+      if (!Number.isSafeInteger(numeric) || numeric <= 0) {
+        return refuse({
+          status: 400,
+          code: 'SHIFT_REQUIRED',
+          message: 'A write must name the open shift it runs under (shiftMoveId)',
+          tool: definition.name,
+          args: parsed.input,
+          branchId,
+          auditStatus: 'invalid_input',
+        });
+      }
+      shiftMoveId = numeric;
+
+      const shift = await requireOwnOpenShift({
+        userId: token.runAsUserId,
         branchId,
+        shiftMoveId,
       });
+      if (!shift.ok) {
+        return refuse({
+          status: 403,
+          code: shift.code,
+          message: shift.message,
+          tool: definition.name,
+          args: parsed.input,
+          branchId,
+        });
+      }
     }
   }
 
@@ -428,6 +434,19 @@ export async function runServiceToolCall(
       status: identity.status,
       code: identity.code,
       message: identity.message,
+      tool: definition.name,
+      args: parsed.input,
+      branchId,
+    });
+  }
+
+  // Admin-only tools are refused on the minted identity, not on the tool list: a token that runs as
+  // branch staff reaches nothing here even if someone adds the name to its registry entry.
+  if (definition.serviceAdminOnly && identity.identity.userLevel !== 'admin') {
+    return refuse({
+      status: 403,
+      code: 'ADMIN_REQUIRED',
+      message: 'This tool is admin only',
       tool: definition.name,
       args: parsed.input,
       branchId,

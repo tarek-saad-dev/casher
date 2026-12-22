@@ -17,14 +17,18 @@ import { CASHIER_REPORT_TOOL_CATALOG } from './cashierReports';
 import { CASHIER_REPORT_ROUTE_LOADERS } from './cashierReportLoaders';
 import { CASHIER_WRITE_TOOL_CATALOG } from './cashierWrites';
 import { CASHIER_WRITE_ROUTE_LOADERS } from './cashierWriteLoaders';
+import { SERVICE_ADMIN_TOOL_CATALOG } from './serviceAdmin';
+import { SERVICE_ADMIN_ROUTE_LOADERS } from './serviceAdminLoaders';
 
-export const AGENT_TOOL_SCOPE_NAMES = ['manager', 'cashier', 'cashier_write'] as const;
+export const AGENT_TOOL_SCOPE_NAMES = ['manager', 'cashier', 'cashier_write', 'service_admin'] as const;
 export type AgentToolScopeName = (typeof AGENT_TOOL_SCOPE_NAMES)[number];
 
 export const AGENT_TOOL_SCOPES: Readonly<Record<AgentToolScopeName, readonly AgentToolDefinition[]>> = {
   manager: AGENT_TOOL_CATALOG,
   cashier: [...CASHIER_AGENT_TOOL_CATALOG, ...CASHIER_REPORT_TOOL_CATALOG],
   cashier_write: [...CASHIER_WRITE_TOOL_CATALOG, ...CASHIER_ADMIN_WRITE_TOOL_CATALOG],
+  // Never offered to an assistant turn: the bridge reaches these only when a token names them.
+  service_admin: SERVICE_ADMIN_TOOL_CATALOG,
 };
 
 const SCOPE_BY_TOOL_NAME: ReadonlyMap<string, AgentToolScopeName> = new Map(
@@ -45,6 +49,7 @@ const ALL_LOADERS: Readonly<Record<string, () => Promise<AgentToolRouteModule>>>
   ...CASHIER_REPORT_ROUTE_LOADERS,
   ...CASHIER_WRITE_ROUTE_LOADERS,
   ...CASHIER_ADMIN_WRITE_ROUTE_LOADERS,
+  ...SERVICE_ADMIN_ROUTE_LOADERS,
 };
 
 /** Scope a tool belongs to, or null when the name is in no catalog. */
