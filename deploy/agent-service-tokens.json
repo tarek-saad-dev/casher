@@ -55,6 +55,7 @@
         "booking_arrive",
         "booking_create",
         "booking_create_anonymous",
+        "booking_cancel_anonymous",
         "booking_cancel",
         "booking_confirm",
         "queue_cancel",
