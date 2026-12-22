@@ -83,3 +83,46 @@ It is the one write that sets `shiftRequired: false`. The route it wraps has no 
 moves no money, the POS books without a shift, and the bridge cannot open a shift for itself
 (`shift_open` is a write too). Requiring one would make "book زياد at nine" fail whenever the owner
 is not already clocked in. Every other write still requires `shiftMoveId`.
+
+
+## Partner administration (`partnerAdmin`)
+
+`src/modules/agent-tools/catalogs/partnerAdmin.ts` holds the tools that read and change what a
+partner sees: the share rows a branch splits its net by, and the manual employee adjustments the
+report applies before a partner sees it. They register into the `service_admin` scope, so no
+assistant turn is offered one, and the writes also set `serviceAdminOnly`, which the bridge enforces
+against the minted identity.
+
+| Tool | Route | Risk |
+|------|-------|------|
+| `partner_shares_list` | `GET /api/admin/partners/shares` | read |
+| `partner_share_create` | `POST /api/admin/partners/shares` | write, approval |
+| `partner_share_update` | `PATCH /api/admin/partners/shares` | write, approval |
+| `partner_share_end` | `DELETE /api/admin/partners/shares` | write, approval |
+| `admin_partners_overrides_save` | `PUT /api/admin/reports/partners-overrides` | write, approval |
+
+The report reads already existed and are unchanged except for their page check: `report_partners`,
+`report_partner_expense_details` and `report_partner_store_income` now check
+`/admin/reports/partners`, the page a partner can actually open, instead of the generic
+`/admin/reports`.
+
+### The branch is the call envelope, not an input
+
+The three report tools and `partner_shares_list` take no branch parameter, and adding one would not
+work: `runServiceToolCall` drops any `branchId` (or `branch_id`) from a tool's query and body before
+the route runs, so one branch can never read or write another while the audit row records the
+token's branch. The branch a call reaches is the one in the call envelope, `{"tool":...,
+"branchId":1,...}`, which must be a branch the token holds. The routes resolve the active branch
+from the minted session, so the envelope is what selects it.
+
+### `dryRun`: prove a write without writing
+
+Every partner write accepts `dryRun: true`. The route runs the same validation the real write runs
+and returns the before/after pair it would produce, touching no row. For a tool with
+`dryRunSupported: true`, the bridge lets a dry run past the approval gate and the shift gate, because
+a dry run commits nothing; the call is still audited with actor `instinct`.
+
+A real write is refused until the token names it in `approvedWrites`, and still needs an open shift
+for the identity it runs as (`shiftMoveId`). A write that would leave the branch's share set short
+of 100% is refused with `409` unless the caller sends `acknowledgeInvalidTotal: true`, which is how
+a rebalance that takes more than one call is allowed to land.
