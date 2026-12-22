@@ -152,6 +152,44 @@ async function main(): Promise<void> {
       );
     }
 
+    // Which branches exist, whether they are active, and whether anyone can operate them. The pilot
+    // fence is a list of branch ids, and "all branches" has to mean the real rows, not a guess.
+    const branches = await pool.request().query(`
+      SELECT
+        b.BranchID,
+        b.BranchCode,
+        b.BranchName,
+        b.IsActive,
+        ISNULL(b.LifecycleStatus, N'SETUP') AS LifecycleStatus,
+        (
+          SELECT COUNT(*) FROM dbo.TblUserBranchAccess a
+          INNER JOIN dbo.TblUser u ON u.UserID = a.UserID
+          WHERE a.BranchID = b.BranchID AND a.IsActive = 1 AND ISNULL(u.isDeleted, 0) = 0
+        ) AS StaffWithAccess,
+        (
+          SELECT COUNT(*) FROM dbo.TblUserBranchAccess a
+          INNER JOIN dbo.TblUser u ON u.UserID = a.UserID
+          WHERE a.BranchID = b.BranchID AND a.IsActive = 1 AND ISNULL(u.isDeleted, 0) = 0
+            AND a.CanOperate = 1
+        ) AS OperatingStaff
+      FROM dbo.TblBranch b
+      ORDER BY b.BranchID;`);
+
+    console.log(`\nBranches (${branches.recordset.length} row(s)):`);
+    for (const row of branches.recordset) {
+      console.log(
+        JSON.stringify({
+          branchId: row.BranchID,
+          code: row.BranchCode,
+          name: row.BranchName,
+          isActive: Number(row.IsActive) === 1,
+          lifecycle: row.LifecycleStatus,
+          staffWithAccess: Number(row.StaffWithAccess),
+          operatingStaff: Number(row.OperatingStaff),
+        }),
+      );
+    }
+
     const escalations = await pool.request().query(`
       SELECT TOP (${rows})
         EscalationId, CreatedAtUtc, Reason, Tag, Status, UserId, TenantId, BranchId, TurnId, RequestId,
