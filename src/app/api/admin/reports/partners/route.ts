@@ -3,7 +3,7 @@ import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
 import { parseMonthYearParams, validateMonthYear } from '@/lib/reportMonthUtils';
 import { validatePartnersReportMinimumPeriod, getPartnersReportCurrentMonth, getPartnersReportMaximum, isAfterPartnersReportMaximum, restrictPartnersReportPeriod, PARTNERS_REPORT_UNPUBLISHED_ERROR } from '@/lib/reports/partnersReportPeriod';
 import { buildPartnersMonthlyReport } from '@/lib/services/partnersReportService';
-import { resolvePartnersManagementFee } from '@/lib/branch/partnerManagementFee';
+import { resolvePartnersManagementFeeOrRule } from '@/lib/branch/partnerManagementFee';
 import {
   isReportBranchScope,
   parseReportScopeQuery,
@@ -93,7 +93,7 @@ export async function GET(req: NextRequest) {
     if (scope.mode === 'single') {
       const [report, fee] = await Promise.all([
         buildPartnersMonthlyReport(year, month, scope.branchId),
-        resolvePartnersManagementFee(scope.branchId, year, month),
+        resolvePartnersManagementFeeOrRule(scope.branchId, year, month),
       ]);
       return NextResponse.json(
         {
@@ -110,7 +110,7 @@ export async function GET(req: NextRequest) {
       scope.branches.map(async (b) => ({
         branch: b,
         report: await buildPartnersMonthlyReport(year, month, b.branchId),
-        fee: await resolvePartnersManagementFee(b.branchId, year, month),
+        fee: await resolvePartnersManagementFeeOrRule(b.branchId, year, month),
       })),
     );
 

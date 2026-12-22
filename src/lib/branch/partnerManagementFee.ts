@@ -137,6 +137,36 @@ export async function resolvePartnersManagementFee(
   }
 }
 
+/**
+ * The fee for a report, and never a reason for the report to fail.
+ *
+ * The report is money a partner reads; a failed lookup of the fee table must not turn it into a 500.
+ * The rule answers instead, with a note saying the lookup failed, and the fee endpoint (which exists to
+ * show the fee itself) keeps the strict version so a real database problem is visible there.
+ */
+export async function resolvePartnersManagementFeeOrRule(
+  branchId: number,
+  year: number,
+  month: number,
+): Promise<PartnersManagementFeeResolution> {
+  try {
+    return await resolvePartnersManagementFee(branchId, year, month);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'unknown error';
+    console.error('[partnerManagementFee] falling back to the rule:', message);
+    return {
+      year,
+      month,
+      on: feeResolutionDate(year, month),
+      feePercent: getPartnersManagementFeePercent(year, month),
+      source: 'rule',
+      periodId: null,
+      branchId: null,
+      note: 'تعذر قراءة جدول رسوم الإدارة — تم استخدام القاعدة المكتوبة في الكود',
+    };
+  }
+}
+
 /** Every period for a branch plus the global ones, newest first. Used by the read tool. */
 export async function listPartnersManagementFeePeriods(
   branchId: number,

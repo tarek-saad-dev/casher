@@ -27,6 +27,7 @@ vi.mock('@/lib/db', () => ({
 import {
   feeResolutionDate,
   resolvePartnersManagementFee,
+  resolvePartnersManagementFeeOrRule,
 } from '@/lib/branch/partnerManagementFee';
 
 beforeEach(() => {
@@ -87,5 +88,13 @@ describe('management fee resolution', () => {
   it('does not swallow a real database error', async () => {
     mockQuery.mockRejectedValueOnce(new Error('Login failed for user'));
     await expect(resolvePartnersManagementFee(1, 2026, 6)).rejects.toThrow('Login failed');
+  });
+
+  it('keeps the report alive when the fee lookup fails, and says the rule answered', async () => {
+    mockQuery.mockRejectedValueOnce(new Error('Login failed for user'));
+    const result = await resolvePartnersManagementFeeOrRule(1, 2026, 6);
+    expect(result.source).toBe('rule');
+    expect(result.feePercent).toBe(5);
+    expect(result.note).toContain('تعذر قراءة جدول رسوم الإدارة');
   });
 });
