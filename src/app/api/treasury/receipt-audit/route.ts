@@ -1,3 +1,4 @@
+import { splitReceiptDiagnosticSql } from '@/lib/treasury/splitReceiptDiagnostic';
 import type { IResult } from 'mssql';
 import { NextRequest, NextResponse } from 'next/server';
 import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
@@ -68,6 +69,10 @@ export async function GET(request: NextRequest) {
       return json({ error: 'صفحة تفاصيل الوارد مش متاحة.' }, 400);
     }
     const trace = parseTraceIds(query.get('traceIds'));
+    const splitPreview = query.get('splitPreview');
+    if (splitPreview !== null && (splitPreview !== '1' || !trace || group !== null || query.getAll('splitPreview').length !== 1)) {
+      return json({ error: 'اختار حركات محددة لمراجعة تسوية الدفع.' }, 400);
+    }
     if (trace === false) return json({ error: 'اختار من حركة واحدة إلى ٢٠ حركة مختلفة.' }, 400);
     const dateFrom = query.get('dateFrom'), dateTo = query.get('dateTo'), newDay = query.get('newDay');
     const shiftMoveId = id(query.get('shiftMoveId')), userId = id(query.get('userId'));
@@ -144,9 +149,26 @@ export async function GET(request: NextRequest) {
         ...(group === 'cash' ? { hasReviewSettlements: audit.rows.some(row => row.status === 'review' && origins.has(row.id)) } : {}),
       });
     }
+    let splitDiagnostic: { status: string; rows: Record<string, unknown>[]; automaticExclusion: false } | undefined;
+    if (splitPreview === '1' && trace) {
+      // Only exact receipt IDs returned by the existing authorized scoped trace.
+      const selected = audit.rows.filter(row => row.status === 'review').map(row => row.id);
+      splitDiagnostic = { status: 'unavailable', rows: [], automaticExclusion: false };
+      if (selected.length > 0) {
+        const diagnostic = pool.request().input('tenantId', sql.UniqueIdentifier, tenantId).input('branchId', sql.Int, branch.branchId);
+        selected.forEach((value, index) => diagnostic.input('receipt' + index, sql.Int, value));
+        try {
+          const details = await beforePayrollDeadline<IResult<Record<string, unknown>>>(
+            () => diagnostic.query(splitReceiptDiagnosticSql(selected.length)), () => diagnostic.cancel(), Date.now() + PAYROLL_OPTIONAL_MS,
+          );
+          splitDiagnostic = { status: 'candidate-only', rows: details.recordset, automaticExclusion: false };
+        } catch { /* older schema or bounded read failure: no candidate proof */ }
+      }
+    }
     return json({
       branchId: branch.branchId, scope: { dateFrom, dateTo, newDay, shiftMoveId, cashierFilterApplied: userId !== null, method },
       ...audit, ...(trace ? { provenance: buildProvenance(trace, result.recordset, offsets ? (result.recordsets as unknown as Array<Record<string, unknown>[]>)[1] : [], capabilities.hasPayrollMirror) } : {}), snapshotTime: audit.snapshotTime ?? new Date().toISOString(),
+      ...(splitDiagnostic ? { splitDiagnostic } : {}),
       policy: RECEIPT_AUDIT_POLICY, capabilities,
       classifiedProfitEnabled: isFinancialReportClassificationEnabled(),
     });
