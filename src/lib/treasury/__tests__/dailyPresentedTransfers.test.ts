@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { netTreasuryMovementTotals, omitPairedTransferSource, scopedInternalTransferTotalsSql } from '../dailyPresentedTransfers';
+import { netTreasuryMovementTotals, omitPairedTransferSource, resolveAdjustedTreasuryPresentation, scopedInternalTransferTotalsSql } from '../dailyPresentedTransfers';
 
 it('removes balanced proof from the displayed movements, preserves net and never mutates close data', () => {
   const summary = { totalInflow: 270.91, totalOutflow: 100.90, grandNet: 170.01, cashNet: 15, transactionCount: 6, topPaymentMethod: 'cash' };
@@ -24,4 +24,17 @@ it('limits both legs to the same branch/date/cashier/day/shift set and uses cano
   expect(query).toContain('FROM scoped peer WHERE peer.ID = internalTransfer.PeerCashMoveId');
   expect(query).toContain('linked.CashMoveId IN (cm.ID, transferPeer.ID)');
   expect(query).toContain('extra.TransferGroupKey');
+});
+
+it('falls back as one unit whenever raw or professional groups disagree with the matched proof', () => {
+  const totals = { totalInflow: 100, totalOutflow: 10, internalTransferAmount: 50 };
+  const raw = [{ key:'sales', amount:100 }, { key:'internal-payment-transfers', amount:50 }];
+  const disagree = [{ key:'employee-funding', amount:1 }, { key:'internal-payment-transfers', amount:49 }];
+  expect(resolveAdjustedTreasuryPresentation(totals, disagree)).toBeUndefined();
+  expect(resolveAdjustedTreasuryPresentation(totals, raw, disagree)).toBeUndefined();
+  expect(resolveAdjustedTreasuryPresentation(totals, raw, raw)).toEqual({
+    totals, sources: raw.slice(0,1), professionalSources: raw.slice(0,1),
+  });
+  expect(raw).toHaveLength(2);
+  expect(disagree).toHaveLength(2);
 });
