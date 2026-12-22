@@ -175,6 +175,7 @@
         3
       ],
       "tools": [
+        "cashier_current_shift",
         "cashier_branch_active",
         "cashier_services",
         "cashier_employees",
