@@ -189,7 +189,10 @@
         "booking_confirm",
         "cashier_payment_methods",
         "cashier_expense_categories",
-        "expense_create"
+        "expense_create",
+        "cashier_sales_today",
+        "cashier_treasury_daily_summary",
+        "cashier_day_status"
       ],
       "expiresAt": "2026-12-23T20:00:00.000Z",
       "revoked": false,
