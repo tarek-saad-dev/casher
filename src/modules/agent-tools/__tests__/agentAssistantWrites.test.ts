@@ -24,7 +24,7 @@ const ENV = {
   GEMINI_MODEL: 'gemini-2.0-flash',
   AGENT_ASSISTANT_WRITES: 'true',
   SESSION_SECRET: 'test-session-secret',
-} as NodeJS.ProcessEnv;
+} as unknown as NodeJS.ProcessEnv;
 
 const request = {
   message: 'احجز لزياد بكرة ٣ العصر بروفين',
@@ -71,8 +71,8 @@ function harness(script: string[], overrides: Partial<CashierAssistantDeps> = {}
     index += 1;
     return { text, model: input.model };
   });
-  const runTools = vi.fn(async (body: { toolCalls: { name: string; input: Record<string, unknown> }[] }) => {
-    toolBodies.push(body);
+  const runTools: CashierAssistantDeps['runTools'] = vi.fn(async (body) => {
+    toolBodies.push({ toolCalls: body.toolCalls.map((call) => ({ name: call.name, input: call.input })) });
     return turnEnvelope(body.toolCalls.map((call) => okResult(call.name)));
   });
   const deps: CashierAssistantDeps = {
@@ -214,7 +214,7 @@ describe('writes on', () => {
 
   it('refuses a confirmation action when the server has no key to sign one', async () => {
     const { deps, runTools } = harness([askCancel, answerOnly], {
-      env: { ...ENV, SESSION_SECRET: '' } as NodeJS.ProcessEnv,
+      env: { ...ENV, SESSION_SECRET: '' } as unknown as NodeJS.ProcessEnv,
     });
     const result = await runCashierAssistantTurn(request, deps);
 
@@ -262,9 +262,9 @@ describe('the confirmation token', () => {
   });
 
   it('prefers a dedicated key and falls back to the session secret', () => {
-    expect(resolveConfirmSecret({ AGENT_ASSISTANT_CONFIRM_SECRET: 'k1', SESSION_SECRET: 'k2' } as NodeJS.ProcessEnv)).toBe('k1');
-    expect(resolveConfirmSecret({ SESSION_SECRET: 'k2' } as NodeJS.ProcessEnv)).toBe('k2');
-    expect(resolveConfirmSecret({} as NodeJS.ProcessEnv)).toBeNull();
+    expect(resolveConfirmSecret({ AGENT_ASSISTANT_CONFIRM_SECRET: 'k1', SESSION_SECRET: 'k2' } as unknown as NodeJS.ProcessEnv)).toBe('k1');
+    expect(resolveConfirmSecret({ SESSION_SECRET: 'k2' } as unknown as NodeJS.ProcessEnv)).toBe('k2');
+    expect(resolveConfirmSecret({} as unknown as NodeJS.ProcessEnv)).toBeNull();
   });
 });
 
