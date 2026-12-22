@@ -10,7 +10,7 @@ import {
   PARTNERS_OVERRIDE_PRESET_EMPLOYEES,
   type EmployeeMonthlyOverride,
 } from '@/lib/reports/partnersEmployeeOverrides';
-import { PartnersOverridesConflictError, partnersOverridesRevision, savePartnersEmployeeOverridesForMonth } from '@/lib/reports/partnersEmployeeOverridesStore';
+import { PartnersOverridesConflictError, partnersOverridesRevision, savePartnersEmployeeOverridesForMonth, loadPartnersEmployeeOverridesForBranch, getOverridesForMonth } from '@/lib/reports/partnersEmployeeOverridesStore';
 import { isActiveBranchContext, requireActiveBranchContext } from '@/lib/branch';
 import { buildPartnersEmployeeControlSheet } from '@/lib/services/partnersReportService';
 
@@ -133,7 +133,11 @@ export async function PUT(req: NextRequest) {
       return NextResponse.json({ error: 'صيغة البيانات غير صحيحة' }, { status: 400 });
     }
 
-    if (body.branchId !== access.branch.branchId || typeof body.revision !== 'string') {
+    const bodyBranchId =
+      body.branchId === undefined || body.branchId === null
+        ? access.branch.branchId
+        : Number(body.branchId);
+    if (bodyBranchId !== access.branch.branchId || typeof body.revision !== 'string') {
       return NextResponse.json({ error: 'الفرع أو نسخة التعديلات اتغيرت — حدّث الصفحة قبل الحفظ' }, { status: 409 });
     }
     const monthKey = getPartnersMonthKey(year, month);
@@ -153,6 +157,37 @@ export async function PUT(req: NextRequest) {
       }
       const saved = overrideForSave(entry);
       if (saved) monthOverrides[employeeId] = saved;
+    }
+
+    const dryRun = body.dryRun === true || body.dryRun === 'true';
+    if (dryRun) {
+      // Same validation as the save, and the same revision guard, but nothing is written: the caller
+      // gets the overrides as they stand and the ones it would save.
+      const current = await loadPartnersEmployeeOverridesForBranch(
+        access.branch.branchId,
+        access.branch.branchCode
+      );
+      if (partnersOverridesRevision(current, monthKey) !== body.revision) {
+        return NextResponse.json(
+          { error: 'النسخة اتغيرت — حدّث قبل الحفظ', code: 'REVISION_MISMATCH' },
+          { status: 409 }
+        );
+      }
+      return NextResponse.json(
+        {
+          ok: true,
+          dryRun: true,
+          year,
+          month,
+          monthKey,
+          branchId: access.branch.branchId,
+          branchCode: access.branch.branchCode,
+          before: getOverridesForMonth(current, monthKey),
+          after: monthOverrides,
+          revision: body.revision,
+        },
+        { headers: { 'Cache-Control': 'private, no-store' } }
+      );
     }
 
     const committed = await savePartnersEmployeeOverridesForMonth(

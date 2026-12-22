@@ -601,6 +601,16 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    expect((await atomic(tx=>allocate(tx,232))).awardUnits).toBe(25);
    expect((await atomic(tx=>allocate(tx,233))).awardUnits).toBe(30);
    expect(await atomic(tx=>allocate(tx,234))).toMatchObject({awardUnits:0,coinLedgerId:null});
+   // A referrer with no points wallet gets an empty first-tier wallet with the award (owner decision 2026-12-22).
+   await expect(atomic(async tx=>{
+    expect((await allocate(tx,236,237)).awardUnits).toBe(20);
+    const w=await new mssql.Request(tx).query('SELECT PointsBalance balance,TierID tier,IsActive active FROM dbo.TblClientLoyalty WHERE ClientID=237');
+    expect(w.recordset).toEqual([{balance:20,tier:1,active:true}]);
+    throw Error('WALLET_ROLLBACK');
+   })).rejects.toThrow('WALLET_ROLLBACK');
+   expect(await row('SELECT COUNT(*) n FROM dbo.TblClientLoyalty WHERE ClientID=237')).toEqual({n:0});
+   // A wallet that exists but was switched off still refuses the award.
+   await pool!.request().query('INSERT dbo.TblClientLoyalty(ClientLoyaltyID,ClientID,PointsBalance,TierID,TotalVisits,LifetimeEarnedPoints,IsActive) VALUES(1237,237,0,1,0,0,0)');
    await expect(atomic(tx=>allocate(tx,236,237))).rejects.toMatchObject({code:'COIN_WALLET_UNAVAILABLE'});
    expect(await row('SELECT COUNT(*) n FROM dbo.TblReferralVisitClaim WHERE ReferredClientID=236')).toEqual({n:0});
    expect(await row('SELECT PointsBalance balance,LifetimeEarnedPoints earned FROM dbo.TblClientLoyalty WHERE ClientID=230')).toEqual({balance:85.25,earned:125});

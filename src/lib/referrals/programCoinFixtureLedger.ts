@@ -54,7 +54,17 @@ async function postReferralCoins(tx:Transaction,input:CoinPosting){
   return Number(old.LedgerID);
  }
  if(input.replay)reject('COIN_LEDGER_MISSING');
+ // Approved (owner, 2026-12-22): a referrer with no points wallet at all gets an empty wallet in
+ // the lowest active tier, so the friend's sale never fails for it. A wallet that exists but was
+ // switched off is left as it is and still refuses the award.
  const wallet=await q().input('owner',sql.Int,owner).query(`
+  IF EXISTS(SELECT 1 FROM dbo.TblClient WITH(UPDLOCK,HOLDLOCK) WHERE TenantId=@tenant AND ClientID=@owner)
+   AND NOT EXISTS(SELECT 1 FROM dbo.TblClientLoyalty WITH(UPDLOCK,HOLDLOCK) WHERE ClientID=@owner)
+  BEGIN
+   DECLARE @tier INT=(SELECT TOP(1) TierID FROM dbo.TblLoyaltyTier WHERE IsActive=1 ORDER BY MinLifetimePoints,TierID);
+   IF @tier IS NOT NULL
+    INSERT dbo.TblClientLoyalty(ClientID,TierID,PointsBalance,LifetimeEarnedPoints,IsActive) VALUES(@owner,@tier,0,0,1);
+  END;
   SELECT cl.ClientLoyaltyID,cl.PointsBalance,cl.LifetimeEarnedPoints
   FROM dbo.TblClient c WITH(UPDLOCK,HOLDLOCK)
   JOIN dbo.TblClientLoyalty cl WITH(UPDLOCK,HOLDLOCK) ON cl.ClientID=c.ClientID AND cl.IsActive=1

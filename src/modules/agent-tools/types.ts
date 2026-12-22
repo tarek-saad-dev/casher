@@ -32,7 +32,7 @@ export type AgentToolCheck =
 /** How far a tool's data reaches. Used for the audit line and for future scoping decisions. */
 export type AgentToolScope = 'session' | 'tenant' | 'branch';
 
-export type AgentToolInputType = 'string' | 'integer' | 'date' | 'enum';
+export type AgentToolInputType = 'string' | 'integer' | 'date' | 'enum' | 'boolean';
 
 export type AgentToolInputField = {
   readonly name: string;
@@ -98,6 +98,12 @@ export type AgentToolDefinition = {
    * tools also sit in a scope no assistant turn is offered, so they stay out of the UI.
    */
   readonly serviceAdminOnly?: boolean;
+  /**
+   * The tool's route honours a `dryRun: true` body field: it validates, computes the before/after it
+   * would produce, and writes nothing. The bridge lets a dry run past the approval gate and the open
+   * shift gate, because a dry run commits nothing; the audit row records it either way.
+   */
+  readonly dryRunSupported?: boolean;
   /** Checks applied in order before the route handler runs. */
   readonly checks: readonly AgentToolCheck[];
   readonly scope: AgentToolScope;
@@ -135,6 +141,8 @@ export type AgentToolPrepareContext = {
   readonly tenantId: string;
   readonly branchId: number;
   readonly userId: number;
+  /** The validated path parameters, so a prepare step can look up the record it is about. */
+  readonly pathParams: Readonly<Record<string, string>>;
   readonly call: AgentToolPrepareCall;
 };
 

@@ -34,6 +34,8 @@ const TOKEN = buildServiceToken('inst-proof-01', SECRET);
 const TOOL = 'booking_create_anonymous';
 
 const anonymous = SERVICE_ADMIN_TOOL_CATALOG.find((tool) => tool.name === TOOL)!;
+const CANCEL = 'booking_cancel_anonymous';
+const cancelTool = SERVICE_ADMIN_TOOL_CATALOG.find((tool) => tool.name === CANCEL)!;
 
 describe('booking_create_anonymous catalog placement', () => {
   it('is reachable by name and sits in the service_admin scope only', () => {
@@ -50,6 +52,31 @@ describe('booking_create_anonymous catalog placement', () => {
     expect(anonymous.risk).toBe('write');
     expect(anonymous.method).toBe('POST');
     expect(anonymous.routePath).toBe('/api/bookings');
+  });
+});
+
+describe('booking_cancel_anonymous', () => {
+  it('is admin only, shift free and paired with the create tool', () => {
+    expect(cancelTool.serviceAdminOnly).toBe(true);
+    expect(cancelTool.shiftRequired).toBe(false);
+    expect(findAnyAgentTool(CANCEL)).toBe(cancelTool);
+    expect(agentToolsForScope('cashier').some((tool) => tool.name === CANCEL)).toBe(false);
+    expect(agentToolsForScope('cashier_write').some((tool) => tool.name === CANCEL)).toBe(false);
+  });
+
+  it('cancels only a booking with no client', async () => {
+    const ctxFor = (clientId: number | null, status = 200) =>
+      ({
+        tenantId: TENANT,
+        branchId: 1,
+        userId: 13,
+        pathParams: { id: '9001' },
+        call: async () => ({ status, data: { booking: { BookingID: 9001, ClientID: clientId } } }),
+      }) as never;
+
+    await expect(cancelTool.prepare!({}, ctxFor(null))).resolves.toEqual({});
+    await expect(cancelTool.prepare!({}, ctxFor(41))).rejects.toThrow();
+    await expect(cancelTool.prepare!({}, ctxFor(null, 404))).rejects.toThrow();
   });
 });
 

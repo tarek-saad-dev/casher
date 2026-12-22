@@ -47,7 +47,7 @@ async function run(){
       CREATE TABLE dbo.CutClubCustomerSession(TokenDigest CHAR(64) NOT NULL PRIMARY KEY,TenantId UNIQUEIDENTIFIER NOT NULL,AccountID UNIQUEIDENTIFIER NOT NULL,RevokedAtUtc DATETIME2 NULL,ExpiresAtUtc DATETIME2 NOT NULL);
       CREATE TABLE dbo.TblBranch(BranchID INT NOT NULL PRIMARY KEY,BranchName NVARCHAR(100) NOT NULL);
       CREATE TABLE dbo.TblPro(ProID INT NOT NULL PRIMARY KEY,TenantId UNIQUEIDENTIFIER NOT NULL,isDeleted BIT NOT NULL DEFAULT(0),ProType NVARCHAR(50) NOT NULL);
-      CREATE TABLE dbo.TblLoyaltyTier(TierID INT NOT NULL PRIMARY KEY,SortOrder INT NOT NULL,IsActive BIT NOT NULL);
+      CREATE TABLE dbo.TblLoyaltyTier(TierID INT NOT NULL PRIMARY KEY,SortOrder INT NOT NULL,IsActive BIT NOT NULL,MinLifetimePoints INT NOT NULL DEFAULT 0);
       CREATE TABLE dbo.TblClientLoyalty(
         ClientLoyaltyID INT NOT NULL PRIMARY KEY,ClientID INT NOT NULL,PointsBalance DECIMAL(18,2) NOT NULL,
         TierID INT NOT NULL,IsActive BIT NOT NULL,UpdatedAt DATETIME NOT NULL DEFAULT GETDATE());
@@ -84,7 +84,7 @@ async function run(){
       INSERT dbo.CutClubCustomerSession VALUES('${sessionDigest}','413d433e-f36b-1410-8820-009ec495c7e1','11111111-1111-4111-8111-111111111111',NULL,DATEADD(MINUTE,10,SYSUTCDATETIME()));
       INSERT dbo.TblBranch VALUES(1,N'جليم – سابا باشا');
       INSERT dbo.TblPro VALUES(39,'413d433e-f36b-1410-8820-009ec495c7e1',0,N'serv');
-      INSERT dbo.TblLoyaltyTier VALUES(1,1,1);
+      INSERT dbo.TblLoyaltyTier(TierID,SortOrder,IsActive) VALUES(1,1,1);
       INSERT dbo.TblClientLoyalty(ClientLoyaltyID,ClientID,PointsBalance,TierID,IsActive)
         VALUES(100,7,500,1,1);
       INSERT dbo.TblLoyaltyStoreItem(ItemID,SalonID,ServiceID,ItemType,PriceCoins,

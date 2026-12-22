@@ -316,6 +316,13 @@ export async function runServiceToolCall(
   }
 
   if (definition.risk === 'write') {
+    // A dry run commits nothing: it reaches the route's own validation and returns the before/after
+    // it would produce. It needs no approval and no open shift, so a write can be previewed against
+    // production before the owner approves the real one.
+    const dryRun =
+      definition.dryRunSupported === true &&
+      (parsed.input.dryRun === true || parsed.input.dryRun === 'true');
+
     if (!token.writes) {
       return refuse({
         status: 403,
@@ -325,7 +332,7 @@ export async function runServiceToolCall(
         args: parsed.input,
       });
     }
-    if (definition.requiresApproval && !token.approvedWrites.includes(definition.name)) {
+    if (definition.requiresApproval && !dryRun && !token.approvedWrites.includes(definition.name)) {
       return refuse({
         status: 403,
         code: 'APPROVAL_REQUIRED',
@@ -365,10 +372,17 @@ export async function runServiceToolCall(
     const { shiftMoveId: _ignored, ...rest } = parsed.input as Record<string, unknown>;
     routeInput = rest as typeof parsed.input;
 
+    // A dry run commits nothing: the route validates and returns the before/after it would
+    // produce. It spends no shift and needs no approval, so a write can be previewed against
+    // production before the owner approves the real one. The audit row is written either way.
+    const isDryRunCall =
+      definition.dryRunSupported === true &&
+      (parsed.input.dryRun === true || parsed.input.dryRun === 'true');
+
     // A tool whose route has no shift gate may run without one. It is still a write: the minted
     // identity, the branch fence and the audit row are unchanged. Only a schedule entry uses this
     // (a booking, which the POS itself creates without a shift and which moves no money).
-    if (definition.shiftRequired !== false) {
+    if (!isDryRunCall && definition.shiftRequired !== false) {
       const rawShift = parsed.input.shiftMoveId;
       const numeric = typeof rawShift === 'number' ? rawShift : Number(String(rawShift ?? ''));
       if (!Number.isSafeInteger(numeric) || numeric <= 0) {
@@ -475,6 +489,7 @@ export async function runServiceToolCall(
         tenantId: token.tenantId,
         branchId,
         userId: token.runAsUserId,
+        pathParams: validation.pathParams,
         call: async (input) => {
           const prepared = await invoke({
             origin: loopbackOrigin(),

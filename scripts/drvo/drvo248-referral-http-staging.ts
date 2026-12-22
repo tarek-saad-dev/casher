@@ -811,21 +811,10 @@ async function main(): Promise<void> {
                 WHERE TenantId=@tenant AND ClientID=@owner
                   AND Name=@marker+N'-REFERRER' AND Notes=N'CUT248-HTTP-SYNTHETIC')
                 THROW 51000,'Unexpected coin fixture owner',1;
-              IF NOT EXISTS(SELECT 1 FROM dbo.TblClientLoyalty WITH(UPDLOCK,HOLDLOCK)
-                WHERE ClientID=@owner)
-              BEGIN
-                DECLARE @tier INT=(SELECT TOP(1) TierID FROM dbo.TblLoyaltyTier
-                  WHERE IsActive=1 ORDER BY MinLifetimePoints,TierID);
-                IF @tier IS NULL THROW 51000,'No active loyalty tier for staging fixture',1;
-                INSERT dbo.TblClientLoyalty(ClientID,TierID,PointsBalance,LifetimeEarnedPoints,IsActive)
-                  VALUES(@owner,@tier,0,0,1);
-              END;
-              SELECT ClientLoyaltyID FROM dbo.TblClientLoyalty WITH(HOLDLOCK)
-                WHERE ClientID=@owner AND IsActive=1;`);
-            const walletId=Number(seed.recordset[0]?.ClientLoyaltyID);
-            check(seed.recordset.length===1&&Number.isSafeInteger(walletId)&&walletId>0&&walletId<=2147483647,
-              'exactly one existing-schema synthetic wallet available');
-            smokeLoyaltyIds.add(walletId);
+              IF EXISTS(SELECT 1 FROM dbo.TblClientLoyalty WITH(UPDLOCK,HOLDLOCK) WHERE ClientID=@owner)
+                THROW 51000,'Synthetic referrer must start without a points wallet',1;
+              SELECT 1 AS Ready;`);
+            check(seed.recordset.length===1,'synthetic referrer starts without a points wallet');
             await walletSetup.commit();
           } catch(error) {
             try { await walletSetup.rollback(); }
@@ -834,7 +823,9 @@ async function main(): Promise<void> {
           }
           const beforeCoins=await requireStatus(await http(walletUrl,{headers:{cookie}}),200,'wallet before coins');
           const baseline=parseUnifiedPosWallet(beforeCoins,referrer,false,true);
-          check(baseline&&baseline.coins!==null,'synthetic referrer has initialized loyalty wallet');
+          check(baseline&&baseline.coins===null,'synthetic referrer has no points wallet before the award');
+          // Approved: the award creates an empty wallet for a referrer who has none.
+          const baseCoins=0;
           const coinSaved=await requireStatus(await http(admin,sameOrigin({
             programId:null,expectedVersion:0,name:MARKER+'-COINS',
             rules:{priority:100,startsAtUtc:null,endsAtUtc:new Date(Date.now()+3600000).toISOString(),
@@ -870,12 +861,12 @@ async function main(): Promise<void> {
           const movement=posted.recordset[0];
           check(posted.recordset.length===1&&Number(movement.AwardUnits)===20&&Number(movement.PointsDelta)===20&&
             Number(movement.SourceInvID)===coinInvoice&&movement.SourceInvType==='مبيعات'&&
-            Math.round(Number(movement.PointsBefore)*100)===Math.round(baseline.coins*100)&&
-            Math.round(Number(movement.PointsAfter)*100)===Math.round(baseline.coins*100)+2000,
+            Math.round(Number(movement.PointsBefore)*100)===Math.round(baseCoins*100)&&
+            Math.round(Number(movement.PointsAfter)*100)===Math.round(baseCoins*100)+2000,
             'one immutable coin allocation and one exact loyalty ledger movement');
           const afterCoins=await requireStatus(await http(walletUrl,{headers:{cookie}}),200,'wallet after coin award');
           const current=parseUnifiedPosWallet(afterCoins,referrer,false,true);
-          check(current&&current.coins!==null&&Math.round(current.coins*100)===Math.round(baseline.coins*100)+2000&&
+          check(current&&current.coins!==null&&Math.round(current.coins*100)===Math.round(baseCoins*100)+2000&&
             current.promoCreditMinor===baseline.promoCreditMinor&&current.vouchers.length===baseline.vouchers.length,
             'coin award only affects existing coin balance, never credit or voucher');
           console.log('CUT248_DYNAMIC_COIN_AWARD_HTTP_STAGING_PASS');
@@ -893,10 +884,10 @@ async function main(): Promise<void> {
               AND l.MovementType=N'REFERRAL_BONUS_REVERSAL';`);
           const back=taken.recordset[0];
           check(taken.recordset.length===1&&Number(back.PointsDelta)===-20&&back.Status==='REVERSED'&&
-            Math.round(Number(back.PointsAfter)*100)===Math.round(baseline.coins*100),
+            Math.round(Number(back.PointsAfter)*100)===Math.round(baseCoins*100),
             'source refund takes back the exact unspent referral coins once');
           const afterRefund=parseUnifiedPosWallet(await requireStatus(await http(walletUrl,{headers:{cookie}}),200,'wallet after coin source refund'),referrer,false,true);
-          check(afterRefund&&afterRefund.coins!==null&&Math.round(afterRefund.coins*100)===Math.round(baseline.coins*100),
+          check(afterRefund&&afterRefund.coins!==null&&Math.round(afterRefund.coins*100)===Math.round(baseCoins*100),
             'coin balance back to its value before the award');
           console.log('CUT248_DYNAMIC_COIN_SOURCE_REFUND_HTTP_STAGING_PASS');
         }
