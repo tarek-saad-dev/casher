@@ -7,8 +7,43 @@ import PosPage from './page';
 /**
  * The cashier assistant launcher disappeared from the POS screen once already, and nothing failed:
  * the page had simply stopped mounting <CashierAssistantPanel />, so no test noticed. This renders
- * the page the way the other page tests do and fails if the launcher is no longer on it.
+ * the page and fails if the launcher is no longer on it.
+ *
+ * The widgets the page composes are stubbed so the test is about the page's own composition (and
+ * because several of them poll on their own timers). The launcher itself stays real.
  */
+
+const stub = () => ({ default: () => null });
+
+vi.mock('@/components/pos/RecentInvoicesDrawer', stub);
+vi.mock('@/components/pos/QuickActionsBar', stub);
+vi.mock('@/components/pos/PaymentTransferModal', stub);
+vi.mock('@/components/pos/QuickExpenseModal', stub);
+vi.mock('@/components/pos/QuickIncomeModal', stub);
+vi.mock('@/components/pos/QuickWhatsAppModal', stub);
+vi.mock('@/components/pos/TipsModal', stub);
+vi.mock('@/components/pos/CustomerSearch', stub);
+vi.mock('@/components/pos/CustomerHistoryPanel', stub);
+vi.mock('@/components/pos/QuickCustomerModal', stub);
+vi.mock('@/components/pos/CompleteCustomerModal', stub);
+vi.mock('@/components/pos/luxury/BarberCarousel', stub);
+vi.mock('@/components/pos/luxury/ServiceCatalog', stub);
+vi.mock('@/components/pos/luxury/PackagesSection', stub);
+vi.mock('@/components/pos/luxury/ProductCatalog', stub);
+vi.mock('@/components/pos/mobile/MobilePosHeader', stub);
+vi.mock('@/components/pos/mobile/MobileInvoiceBar', stub);
+vi.mock('@/components/pos/mobile/MobileInvoiceSheet', stub);
+vi.mock('@/components/pos/PrintInvoiceModal', stub);
+vi.mock('@/components/pos/ClientVouchersModal', stub);
+vi.mock('@/components/pos/TeamAttendanceWidget', stub);
+vi.mock('@/components/pos/BarberHandoffInbox', stub);
+vi.mock('@/components/pos/AddonTransferInbox', stub);
+vi.mock('@/components/session/DayRolloverModal', stub);
+vi.mock('@/components/session/CloseDayModal', stub);
+vi.mock('@/components/pos/PosInvoicePanel', () => ({
+  default: () => null,
+  PosInvoiceSaveActions: () => null,
+}));
 
 const branch = { branchId: 4, branchCode: 'GLEEM', branchName: 'جليم', shortName: 'جليم' };
 
@@ -88,7 +123,7 @@ vi.mock('next/navigation', () => ({
 }));
 
 beforeEach(() => {
-  // The page and its widgets read a handful of endpoints on mount; empty payloads keep it inert.
+  // The page reads a few endpoints on mount; empty payloads keep it inert.
   vi.stubGlobal('fetch', vi.fn(async () => Response.json({})));
 });
 
