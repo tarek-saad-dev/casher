@@ -56,7 +56,8 @@ export default function TreasuryInlineReceiptGroup({ group, scope, branchId, all
       onClick={() => {
         if (open) { active.current?.abort(); setPage(null); setPending(false); setOpen(false); }
         else { setOpen(true); void load(0); }
-      }}>{open ? 'إخفاء تفاصيل الحركات' : 'عرض تفاصيل الحركات'}</button>
+      }}>{group === 'settlement' ? (open ? 'إخفاء تفاصيل التسويات' : allowParty ? 'عرض المستفيدين من التسويات' : 'عرض تفاصيل التسويات')
+        : open ? 'إخفاء تفاصيل الحركات' : 'عرض تفاصيل الحركات'}</button>
     {open && <section id={region} ref={panel} tabIndex={-1} aria-label="تفاصيل الحركات في البند" aria-busy={pending} className="border-s border-current/25 ps-2">
       {pending && <p role="status">جاري تحميل تفاصيل البند…</p>}
       {error && <p role="status">تعذر عرض تفاصيل البند في النطاق الحالي.</p>}
@@ -77,7 +78,7 @@ export default function TreasuryInlineReceiptGroup({ group, scope, branchId, all
               {row.recordedSettlementRef && <p>تسوية مرتبطة <bdi>#{row.recordedSettlementRef}</bdi> · التصنيف المالي يحتاج مراجعة</p>}
               {row.pairedReceiptId && <p>الحركة المقابلة <bdi>#{row.pairedReceiptId}</bdi></p>}
               {allowParty && row.canCheckParty && <TreasuryReceiptPartyButton scope={scope} branchId={branchId}
-                receiptId={row.id} methodId={row.methodId} inheritColor />}
+                receiptId={row.id} methodId={row.methodId} inheritColor autoLoad={group === 'settlement'} expectedAmountCents={group === 'settlement' ? row.amountCents : undefined} />}
             </li>)}
           </ul>}
         {(page.offset > 0 || page.offset + page.rows.length < page.count) &&

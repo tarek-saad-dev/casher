@@ -16,9 +16,9 @@ export type ReceiptDetailsOutcome =
 
 /** Presentation contract only. The caller must obtain both authorization and proof server-side.
  * This component is not a source of identities, settlement routes or authoritative totals. */
-export default function TreasuryProvenReceiptRows({ authorized, outcome }: {
+export default function TreasuryProvenReceiptRows({ authorized, outcome, showAmount = true }: {
   authorized: boolean;
-  outcome: ReceiptDetailsOutcome;
+  outcome: ReceiptDetailsOutcome; showAmount?: boolean;
 }) {
   if (!authorized || outcome.kind === 'denied') return null;
 
@@ -44,7 +44,7 @@ export default function TreasuryProvenReceiptRows({ authorized, outcome }: {
               {row.financialClassification === 'under-review' ? 'المستفيد المسجّل في قيد التسوية'
                 : row.party.role === 'payer' ? 'الدافع' : 'المستفيد'}: <bdi>{row.party.displayName}</bdi>
             </span>
-            <span dir="ltr" className="tabular-nums">{money.format(row.amount)}</span>
+            {showAmount && <span dir="ltr" className="tabular-nums">{money.format(row.amount)}</span>}
             {row.financialClassification === 'under-review' && (
               <p className="col-span-full">التصنيف المالي يحتاج مراجعة</p>
             )}

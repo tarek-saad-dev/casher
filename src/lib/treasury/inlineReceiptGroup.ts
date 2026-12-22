@@ -1,6 +1,6 @@
 import type { ReceiptAuditRow } from './retrospectiveReceiptAudit';
 
-export type InlineReceiptGroup = 'employee' | 'cash' | 'review';
+export type InlineReceiptGroup = 'employee' | 'cash' | 'review' | 'settlement';
 export const INLINE_RECEIPT_PAGE_SIZE = 10;
 export type InlineReceiptRow = Pick<ReceiptAuditRow, 'id' | 'date' | 'methodId' | 'amountCents' | 'treatment'> & {
   canCheckParty: boolean;
@@ -15,8 +15,9 @@ export function projectInlineReceiptGroup(rows: readonly ReceiptAuditRow[], grou
   const selected = rows.filter(row => group === 'employee'
     ? row.status === 'verified' && (row.treatment === 'employee-tips' || row.treatment === 'employee-funding')
     : group === 'review' ? row.status === 'review' && reviewOrigins.has(row.id)
+    : group === 'settlement' ? row.status === 'verified' && row.treatment === 'employee-cash-settlements'
     : (row.status === 'verified' && (row.treatment === 'internal-payment-transfer'
-      || row.treatment === 'employee-cash-settlements' || row.treatment === 'store-non-revenue-cash-in')));
+      || row.treatment === 'store-non-revenue-cash-in')));
   return {
     group, offset, count: selected.length,
     rows: selected.slice(offset, offset + INLINE_RECEIPT_PAGE_SIZE).map((row): InlineReceiptRow => ({

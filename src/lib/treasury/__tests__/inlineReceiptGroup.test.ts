@@ -25,3 +25,10 @@ it('includes origin-linked items in review only and not verified cash or employe
     { recordedSettlementRef: 14, canCheckParty: true, amountCents: 100 },
   ]);
 });
+
+it('separates only verified settlements into their own lazy list, without changing cash totals', () => {
+  const row = { ...employee, treatment: 'employee-cash-settlements', evidence: { kind: 'settlement', id: 55 } } satisfies ReceiptAuditRow;
+  expect(projectInlineReceiptGroup([row], 'settlement', 0).rows).toMatchObject([{ id: 1, amountCents: 100, canCheckParty: true }]);
+  expect(projectInlineReceiptGroup([row], 'cash', 0).rows).toHaveLength(0);
+  expect(projectInlineReceiptGroup([{ ...row, status: 'review' }], 'settlement', 0).rows).toHaveLength(0);
+});
