@@ -88,12 +88,21 @@ export const SERVICE_ADMIN_TOOL_CATALOG: readonly AgentToolDefinition[] = [
     prepare: async (values, ctx) => {
       const ids = bookingServiceIds(values);
       if (ids.length === 0) throw new Error('serviceIds or proId is required');
-      const res = await ctx.call({ path: '/api/services', method: 'GET' });
-      const catalog =
-        res.status === 200 && res.data && typeof res.data === 'object'
-          ? ((res.data as { services?: Array<{ ProID?: number; SPrice?: number; DurationMinutes?: number | null }> })
-              .services ?? [])
-          : [];
+      // The route answers `{ services }` when it is given a filter and a bare array when it is not,
+      // so both shapes are read here.
+      const res = await ctx.call({
+        path: '/api/services',
+        method: 'GET',
+        query: { active: 'true' },
+      });
+      const rows = res.status === 200 ? res.data : null;
+      const catalog: Array<{ ProID?: number; SPrice?: number; DurationMinutes?: number | null }> =
+        Array.isArray(rows)
+          ? (rows as Array<{ ProID?: number; SPrice?: number; DurationMinutes?: number | null }>)
+          : rows && typeof rows === 'object'
+            ? ((rows as { services?: Array<{ ProID?: number; SPrice?: number; DurationMinutes?: number | null }> })
+                .services ?? [])
+            : [];
       const plan = ids.map((proId) => {
         const service = catalog.find((row) => Number(row.ProID) === proId);
         if (!service) throw new Error(`service ${proId} is not in the catalog`);
