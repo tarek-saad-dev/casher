@@ -151,7 +151,8 @@
         "whatsapp_campaign_start",
         "whatsapp_campaign_cancel",
         "payroll_targets_generate",
-        "hr_nightly_close"
+        "hr_nightly_close",
+        "payroll_bulk_close_range"
       ],
       "expiresAt": "2027-06-30T00:00:00.000Z",
       "revoked": false,

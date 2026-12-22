@@ -600,4 +600,25 @@ export const CASHIER_ADMIN_WRITE_TOOL_CATALOG: readonly AgentToolDefinition[] = 
     requiresApproval: false,
     useCase: 'يقفل اليوم التلقائي بملء الحضور الناقص وتوليد اليوميات والتارجت',
   },
+  {
+    name: 'payroll_bulk_close_range',
+    title: 'قفل مدة زمنية',
+    description:
+      'Close a date range of payroll days in one run (up to 31 days), the same nightly close applied day by day, for every active branch of the tenant. Days that are not ready are reported, not forced.',
+    method: 'POST',
+    routePath: '/api/admin/hr/daily-payroll/bulk-close-range',
+    routeModule: '@/app/api/admin/hr/daily-payroll/bulk-close-range/route',
+    pathParams: [],
+    query: [],
+    body: [
+      { name: 'fromDate', type: 'date', required: true, description: 'First date (YYYY-MM-DD)' },
+      { name: 'toDate', type: 'date', required: true, description: 'Last date (YYYY-MM-DD)' },
+    ],
+    bodyMap: (values) => ({ fromDate: values.fromDate, toDate: values.toDate }),
+    checks: [{ kind: 'page', pagePath: '/admin/hr' }, { kind: 'branch_operation' }],
+    scope: 'tenant',
+    risk: 'write',
+    requiresApproval: false,
+    useCase: 'يقفل مدة زمنية كاملة مرة واحدة',
+  },
 ];
