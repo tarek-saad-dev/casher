@@ -1,14 +1,18 @@
 name: Agent Tools Pilot Switch
 
-# One switch, one purpose: set the four Phase 1 agent-tools variables in the production app
-# environment and get the app restarted so they take effect.
+# One switch, one purpose: set the Phase 1 agent-tools variables in the production app environment
+# and get the app restarted so they take effect.
+#
+# `writes` is the in-POS assistant's own switch: on, the cashier panel may act as the signed-in user;
+# off, it is the read-only assistant again while the rest of the pilot keeps running. Turning the
+# pilot off turns writes off with it.
 #
 # How it does it without SSH from a person and without root on the box:
-#   1. writes exactly four keys to /home/casher/app/.env.local, the file the deploy script loads last
+#   1. writes exactly these keys to /home/casher/app/.env.local, the file the deploy script loads last
 #      (dotenv: .env then .env.local with override), taking a timestamped backup first;
 #   2. triggers the existing, sanctioned deploy workflow, which is the only thing allowed to restart
 #      `casher` on that box, and waits for it to finish;
-#   3. the deploy script now prints the four values it is about to run with, so the effective
+#   3. the deploy script now prints the values it is about to run with, so the effective
 #      environment is in the deploy run's own log.
 #
 # It touches one file, four keys, no other service and no other file. Rollback is the same workflow
@@ -28,6 +32,14 @@ on:
         description: 'Comma-separated branch ids allowed in the pilot (Gleem = 1, Camp Caesar = 3). Ignored when disabling.'
         required: false
         default: '1'
+      writes:
+        description: 'enable only: on = the cashier panel may act, off = read-only panel'
+        required: false
+        type: choice
+        options:
+          - 'on'
+          - 'off'
+        default: 'on'
 
 permissions:
   contents: read
@@ -47,10 +59,15 @@ jobs:
         env:
           ACTION: ${{ inputs.action }}
           BRANCH_IDS: ${{ inputs.branch_ids }}
+          WRITES: ${{ inputs.writes }}
         run: |
           set -euo pipefail
           if [[ "$ACTION" != "enable" && "$ACTION" != "disable" ]]; then
             echo "action must be enable or disable" >&2
+            exit 1
+          fi
+          if [[ "$WRITES" != "on" && "$WRITES" != "off" ]]; then
+            echo "writes must be on or off" >&2
             exit 1
           fi
           if [[ "$ACTION" == "enable" && ! "$BRANCH_IDS" =~ ^[0-9]+(,[0-9]+)*$ ]]; then
@@ -59,6 +76,7 @@ jobs:
           fi
           echo "action=$ACTION"
           echo "branch_ids=${BRANCH_IDS:-'(ignored)'}"
+          echo "writes=${WRITES:-on}"
 
       - name: Configure SSH
         env:
@@ -79,14 +97,15 @@ jobs:
           VPS_USER: ${{ secrets.VPS_USER }}
           ACTION: ${{ inputs.action }}
           BRANCH_IDS: ${{ inputs.branch_ids }}
+          WRITES: ${{ inputs.writes }}
         run: |
           set -euo pipefail
           ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" \
-            "ACTION='$ACTION' BRANCH_IDS='$BRANCH_IDS' bash -s" <<'REMOTE'
+            "ACTION='$ACTION' BRANCH_IDS='$BRANCH_IDS' WRITES='${WRITES:-on}' bash -s" <<'REMOTE'
           set -euo pipefail
 
           ENV_FILE=/home/casher/app/.env.local
-          KEYS='^(AGENT_TOOLS_P1|AGENT_TOOL_PILOT_BRANCH_IDS|AGENT_TOOL_AUDIT_SINK|AGENT_TOOL_ESCALATION_SINK)='
+          KEYS='^(AGENT_TOOLS_P1|AGENT_TOOL_PILOT_BRANCH_IDS|AGENT_TOOL_AUDIT_SINK|AGENT_TOOL_ESCALATION_SINK|AGENT_ASSISTANT_WRITES)='
 
           echo "Running as: $(id -un)"
           echo "Environment file: $ENV_FILE"
@@ -113,14 +132,21 @@ jobs:
           grep -vE "$KEYS" "$ENV_FILE" > "$tmp" || true
 
           if [[ "$ACTION" == "enable" ]]; then
+            if [[ "$WRITES" == "on" ]]; then
+              WRITES_VALUE=true
+            else
+              WRITES_VALUE=false
+            fi
             {
               echo "AGENT_TOOLS_P1=true"
               echo "AGENT_TOOL_PILOT_BRANCH_IDS=$BRANCH_IDS"
               echo "AGENT_TOOL_AUDIT_SINK=sql"
               echo "AGENT_TOOL_ESCALATION_SINK=sql"
+              echo "AGENT_ASSISTANT_WRITES=$WRITES_VALUE"
             } >> "$tmp"
           else
             echo "AGENT_TOOLS_P1=false" >> "$tmp"
+            echo "AGENT_ASSISTANT_WRITES=false" >> "$tmp"
           fi
 
           install -m 600 "$tmp" "$ENV_FILE"

@@ -4,8 +4,14 @@
  * The cashier assistant panel.
  *
  * A small chat surface inside the POS screen. It sends the cashier's question to
- * `/api/agent/assistant/turn`, which runs the model and the read tools as this signed-in user, and
+ * `/api/agent/assistant/turn`, which runs the model and the tools as this signed-in user, and
  * renders the answer, the tools that were used, and an Arabic line whenever something was refused.
+ *
+ * When the server allows it, the assistant also acts: bookings, the queue, invoices, expenses, the
+ * day and the shift, attendance, the client record. An action that cannot be undone does not run
+ * when the model proposes it — the server hands back a pending action, this panel shows what would
+ * happen, and nothing runs until the cashier taps تنفيذ. The approval is a token the server signed,
+ * so the button cannot be used to run anything else.
  *
  * The launcher is always rendered. An earlier version hid it until a status request came back
  * `available: true`, and a single failed request (a deploy rebuilding the app, a cold start, a
@@ -15,13 +21,15 @@
  * status request itself never answered.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Loader2, Send, Sparkles, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Loader2, Send, ShieldQuestion, Sparkles, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { assistantNotice, assistantReasonNotice, type AssistantNotice } from './assistantMessages';
 
 type ToolUse = { name: string; ok: boolean; status: number; durationMs: number; code: string | null };
+
+type PendingConfirmation = { token: string; tool: string; title: string; summary: string };
 
 type AssistantReply = {
   ok: boolean;
@@ -30,11 +38,13 @@ type AssistantReply = {
   refused?: boolean;
   refusalCodes?: string[];
   reason?: 'answered' | 'rounds_exceeded' | 'no_answer';
+  writesEnabled?: boolean;
+  pendingConfirmation?: PendingConfirmation | null;
   code?: string;
   message?: string;
 };
 
-type StatusReply = { available?: boolean; reason?: string };
+type StatusReply = { available?: boolean; reason?: string; writes?: boolean };
 
 type ChatMessage =
   | { id: string; role: 'user'; text: string }
@@ -44,6 +54,10 @@ type ChatMessage =
       text: string;
       tools: ToolUse[];
       notice: AssistantNotice | null;
+      /** Set while the cashier still has to approve this action. */
+      pending: PendingConfirmation | null;
+      /** Set once the cashier answered the card, so the buttons disappear. */
+      settled: boolean;
     };
 
 let counter = 0;
@@ -67,6 +81,8 @@ export default function CashierAssistantPanel() {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
+  const [busyLabel, setBusyLabel] = useState('جاري القراءة من الأدوات…');
+  const [writes, setWrites] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [unavailable, setUnavailable] = useState<AssistantNotice | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -85,6 +101,7 @@ export default function CashierAssistantPanel() {
             const data = (await response.json()) as StatusReply;
             if (!cancelled) {
               setUnavailable(data.available === false ? statusNotice(data.reason) : null);
+              setWrites(data.available === true && data.writes === true);
             }
             return;
           }
@@ -110,48 +127,127 @@ export default function CashierAssistantPanel() {
     if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
   }, [messages, busy]);
 
+  /** Turn one server envelope into the assistant bubble it deserves. */
+  const appendReply = useCallback((data: AssistantReply) => {
+    // A tool that failed with 400 means the request was missing something (a date, an id), not
+    // that the system broke. Say so, instead of showing the generic failure.
+    const rejectedForInput = (data.toolsUsed ?? []).some((tool) => !tool.ok && tool.status === 400);
+    const notice = data.ok
+      ? assistantReasonNotice(data.reason ?? 'answered') ??
+        (data.refused
+          ? assistantNotice(rejectedForInput ? 'INVALID_INPUT' : (data.refusalCodes?.[0] ?? null))
+          : null)
+      : assistantNotice(data.code ?? null);
+    setMessages((current) => [
+      ...current,
+      {
+        id: nextId(),
+        role: 'assistant',
+        text: data.ok ? (data.answer ?? '').trim() : '',
+        tools: data.toolsUsed ?? [],
+        notice,
+        pending: data.ok ? (data.pendingConfirmation ?? null) : null,
+        settled: false,
+      },
+    ]);
+  }, []);
+
+  const post = useCallback(async (body: Record<string, unknown>): Promise<AssistantReply> => {
+    const response = await fetch('/api/agent/assistant/turn', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    return (await response.json()) as AssistantReply;
+  }, []);
+
   const send = useCallback(async () => {
     const text = draft.trim();
     if (text === '' || busy) return;
     setDraft('');
     setBusy(true);
+    setBusyLabel('جاري القراءة من الأدوات…');
     setMessages((current) => [...current, { id: nextId(), role: 'user', text }]);
 
     try {
-      const response = await fetch('/api/agent/assistant/turn', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: text, screen: '/income/pos' }),
-      });
-      const data = (await response.json()) as AssistantReply;
-      // A tool that failed with 400 means the request was missing something (a date, an id), not
-      // that the system broke. Say so, instead of showing the generic read failure.
-      const rejectedForInput = (data.toolsUsed ?? []).some((tool) => !tool.ok && tool.status === 400);
-      const notice = data.ok
-        ? assistantReasonNotice(data.reason ?? 'answered') ??
-          (data.refused
-            ? assistantNotice(rejectedForInput ? 'INVALID_INPUT' : (data.refusalCodes?.[0] ?? null))
-            : null)
-        : assistantNotice(data.code ?? null);
+      const data = await post({ message: text, screen: '/income/pos' });
+      appendReply(data);
+    } catch {
       setMessages((current) => [
         ...current,
         {
           id: nextId(),
           role: 'assistant',
-          text: data.ok ? (data.answer ?? '').trim() : '',
-          tools: data.toolsUsed ?? [],
-          notice,
+          text: '',
+          tools: [],
+          notice: assistantNotice('ROUTE_ERROR'),
+          pending: null,
+          settled: true,
         },
-      ]);
-    } catch {
-      setMessages((current) => [
-        ...current,
-        { id: nextId(), role: 'assistant', text: '', tools: [], notice: assistantNotice('ROUTE_ERROR') },
       ]);
     } finally {
       setBusy(false);
     }
-  }, [busy, draft]);
+  }, [appendReply, busy, draft, post]);
+
+  /** The cashier approved the action on the card: run it, and settle that card either way. */
+  const confirm = useCallback(
+    async (messageId: string, pending: PendingConfirmation) => {
+      if (busy) return;
+      setBusy(true);
+      setBusyLabel('جاري التنفيذ…');
+      setMessages((current) =>
+        current.map((message) =>
+          message.id === messageId && message.role === 'assistant'
+            ? { ...message, settled: true }
+            : message,
+        ),
+      );
+      try {
+        const data = await post({ confirm: pending.token, screen: '/income/pos' });
+        appendReply(data);
+      } catch {
+        setMessages((current) => [
+          ...current,
+          {
+            id: nextId(),
+            role: 'assistant',
+            text: '',
+            tools: [],
+            notice: assistantNotice('ROUTE_ERROR'),
+            pending: null,
+            settled: true,
+          },
+        ]);
+      } finally {
+        setBusy(false);
+      }
+    },
+    [appendReply, busy, post],
+  );
+
+  /** The cashier declined: nothing was sent to the server, so nothing can have run. */
+  const dismiss = useCallback((messageId: string) => {
+    setMessages((current) =>
+      current.map((message) =>
+        message.id === messageId && message.role === 'assistant'
+          ? { ...message, settled: true }
+          : message,
+      ),
+    );
+    setMessages((current) => [
+      ...current,
+      {
+        id: nextId(),
+        role: 'assistant',
+        text: 'تمام، ما اتنفذش حاجة.',
+        tools: [],
+        notice: null,
+        pending: null,
+        settled: true,
+      },
+    ]);
+  }, []);
 
   if (!open) {
     return (
@@ -200,7 +296,9 @@ export default function CashierAssistantPanel() {
 
         {messages.length === 0 && !unavailable && (
           <div className="rounded-xl bg-muted/40 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
-            اسأل عن حضور اليوم، مبيعات الفرع، أو حركة الخزنة. المساعد يقرأ فقط، ولا يعدّل أي بيانات.
+            {writes
+              ? 'اسأل عن حضور اليوم أو مبيعات الفرع، أو اطلب حجز أو تذكرة طابور أو فاتورة. أي عملية تتنفذ باسمك وصلاحياتك، والإلغاء وقفل اليوم بيسألوك تأكيد قبل التنفيذ.'
+              : 'اسأل عن حضور اليوم، مبيعات الفرع، أو حركة الخزنة. المساعد يقرأ فقط، ولا يعدّل أي بيانات.'}
           </div>
         )}
 
@@ -225,6 +323,38 @@ export default function CashierAssistantPanel() {
                     <div>
                       <div className="font-semibold">{message.notice.title}</div>
                       <div className="leading-relaxed">{message.notice.detail}</div>
+                    </div>
+                  </div>
+                )}
+                {message.pending && !message.settled && (
+                  <div className="space-y-2 rounded-xl border border-sky-300/60 bg-sky-50 px-3 py-2 text-xs text-sky-900">
+                    <div className="flex items-start gap-2">
+                      <ShieldQuestion className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      <div>
+                        <div className="font-semibold">{message.pending.title}</div>
+                        <div className="leading-relaxed">{message.pending.summary}</div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="h-7 px-3 text-xs"
+                        disabled={busy}
+                        onClick={() => void confirm(message.id, message.pending as PendingConfirmation)}
+                      >
+                        تنفيذ
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-7 px-3 text-xs"
+                        disabled={busy}
+                        onClick={() => dismiss(message.id)}
+                      >
+                        إلغاء
+                      </Button>
                     </div>
                   </div>
                 )}
@@ -259,7 +389,7 @@ export default function CashierAssistantPanel() {
         {busy && (
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            جاري القراءة من الأدوات…
+            {busyLabel}
           </div>
         )}
       </div>
@@ -274,7 +404,7 @@ export default function CashierAssistantPanel() {
         <Input
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
-          placeholder="اكتب سؤالك…"
+          placeholder={writes ? 'اكتب طلبك…' : 'اكتب سؤالك…'}
           disabled={busy}
           className="h-9 text-sm"
         />

@@ -141,3 +141,25 @@ export function resolveAgentToolPath(
     definition.routePath,
   );
 }
+
+/**
+ * The JSON body a write route expects, from the validated field strings. A tool with a `bodyMap`
+ * builds its own shape (arrays, nested objects); everything else is the flat case, with integers
+ * typed back to numbers the way the route's own client would send them.
+ *
+ * Throws when a `bodyMap` rejects the values it was given — a malformed JSON list, for instance —
+ * and the caller turns that into an INVALID_INPUT refusal rather than an empty body.
+ */
+export function buildAgentToolBody(
+  definition: AgentToolDefinition,
+  values: Readonly<Record<string, string>>,
+): Record<string, unknown> {
+  if (definition.bodyMap) return definition.bodyMap(values);
+  const body: Record<string, unknown> = {};
+  for (const field of definition.body ?? []) {
+    const value = values[field.name];
+    if (value === undefined) continue;
+    body[field.name] = field.type === 'integer' ? Number(value) : value;
+  }
+  return body;
+}

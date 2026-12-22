@@ -98,6 +98,12 @@ export type AgentToolTurnDeps = {
   readonly execute?: AgentToolExecutor;
   readonly escalate?: AgentEscalationSink;
   readonly newTurnId?: () => string;
+  /**
+   * Calls allowed in this turn. Defaults to the messaging registry's three. A surface that offers
+   * more tools per turn (the cashier panel with writes on) says so here; the ceiling below still
+   * bounds any single request.
+   */
+  readonly maxToolCalls?: number;
 };
 
 /**
@@ -205,7 +211,7 @@ export async function runAgentToolTurn(
   const escalate = deps.escalate ?? selectAgentToolEscalationSink();
   const newTurnId = deps.newTurnId ?? randomUUID;
   const turnId = newTurnId();
-  const budget = new AgentToolTurnBudget(MAX_AGENT_TOOL_CALLS_PER_TURN);
+  const budget = new AgentToolTurnBudget(deps.maxToolCalls ?? MAX_AGENT_TOOL_CALLS_PER_TURN);
   const results: AgentToolCallResult[] = [];
 
   for (const call of parsed.calls) {
@@ -229,9 +235,9 @@ export async function runAgentToolTurn(
       turnId,
       caller: auth.caller,
       budget: {
-        limit: MAX_AGENT_TOOL_CALLS_PER_TURN,
+        limit: budget.limit,
         used,
-        remaining: Math.max(0, MAX_AGENT_TOOL_CALLS_PER_TURN - used),
+        remaining: Math.max(0, budget.limit - used),
       },
       requested: parsed.calls.length,
       truncated: parsed.calls.length > MAX_AGENT_TOOL_CALLS_PER_TURN,

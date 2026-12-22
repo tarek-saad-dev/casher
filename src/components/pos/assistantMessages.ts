@@ -21,7 +21,7 @@ const NOTICES: Readonly<Record<string, AssistantNotice>> = {
   },
   TOOL_CALL_LIMIT: {
     title: 'الطلب أكبر من المسموح',
-    detail: 'المساعد يستطيع قراءة ثلاث أدوات في المرة الواحدة. جرّب سؤالًا أقصر أو أضيق.',
+    detail: 'المساعد ينفّذ عددًا محدودًا من الخطوات في المرة الواحدة. جرّب طلبًا أقصر أو أضيق.',
   },
   UNKNOWN_TOOL: {
     title: 'طلب غير مفهوم',
@@ -33,11 +33,35 @@ const NOTICES: Readonly<Record<string, AssistantNotice>> = {
   },
   ROUTE_DENIED: {
     title: 'غير مصرح',
-    detail: 'صلاحياتك لا تسمح بقراءة هذه البيانات.',
+    detail: 'صلاحياتك لا تسمح بهذا الطلب.',
   },
   ROUTE_ERROR: {
-    title: 'تعذر تنفيذ القراءة',
-    detail: 'حدث خطأ أثناء جلب البيانات. أعد المحاولة بعد لحظات.',
+    title: 'تعذر تنفيذ الطلب',
+    detail: 'حدث خطأ أثناء التنفيذ. أعد المحاولة بعد لحظات.',
+  },
+  WRITES_DISABLED: {
+    title: 'المساعد للقراءة فقط',
+    detail: 'التنفيذ متوقف على هذا الخادم الآن. تقدر تسأل وتقرأ، لكن مش هينفّذ عمليات.',
+  },
+  CONFIRM_UNAVAILABLE: {
+    title: 'التأكيد غير متاح',
+    detail: 'العملية دي محتاجة تأكيد، والخادم مش قادر يوقّعه الآن. اعملها من الشاشة.',
+  },
+  CONFIRM_TOKEN_INVALID: {
+    title: 'التأكيد مش صالح',
+    detail: 'اطلب العملية من جديد وأكدها من الكارت الجديد.',
+  },
+  CONFIRM_TOKEN_EXPIRED: {
+    title: 'انتهت مدة التأكيد',
+    detail: 'التأكيد صالح عشر دقايق بس. اطلب العملية من جديد.',
+  },
+  CONFIRM_TOKEN_MISMATCH: {
+    title: 'التأكيد مش بتاعك',
+    detail: 'التأكيد اتعمل على حساب أو فرع تاني. اطلب العملية من جديد بنفسك.',
+  },
+  ONE_WRITE_PER_TURN: {
+    title: 'عملية واحدة في المرة',
+    detail: 'نفّذ عملية واحدة، وبعدها اطلب اللي بعدها في رسالة تانية.',
   },
   AUDIT_UNAVAILABLE: {
     title: 'لم يتم تسجيل العملية',
@@ -100,7 +124,7 @@ export function assistantReasonNotice(reason: 'answered' | 'rounds_exceeded' | '
   if (reason === 'rounds_exceeded') {
     return {
       title: 'الطلب احتاج خطوات أكثر',
-      detail: 'المساعد يستطيع استخدام أداتين على الأكثر لكل إجابة. جرّب سؤالًا أضيق.',
+      detail: 'المساعد ينفّذ خطوات محدودة لكل إجابة. جرّب طلبًا أضيق.',
     };
   }
   if (reason === 'no_answer') {
