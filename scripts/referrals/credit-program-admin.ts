@@ -20,9 +20,9 @@ dotenv.config({ path: path.join(__dirname, '..', '..', '.env') });
 dotenv.config({ path: path.join(__dirname, '..', '..', '.env.local'), override: true });
 const moduleWithLoad = Module as unknown as { _load: (request: string, parent: unknown, isMain: boolean) => unknown };
 const originalModuleLoad = moduleWithLoad._load;
-moduleWithLoad._load = function patchedLoad(request: string, ...rest: unknown[]) {
+moduleWithLoad._load = function patchedLoad(request: string, parent: unknown, isMain: boolean) {
   if (request === 'server-only') return {};
-  return originalModuleLoad.call(moduleWithLoad, request, ...rest);
+  return originalModuleLoad.call(moduleWithLoad, request, parent, isMain);
 };
 
 export const PROGRAM_NAME = 'CUT CLUB referral credit 50 EGP';
