@@ -1,3 +1,5 @@
+import { liveCashMovePredicate } from '@/lib/treasury/liveCashMoveSql';
+import { netTreasuryMovementTotals, scopedInternalTransferTotalsSql } from '@/lib/treasury/dailyPresentedTransfers';
 import { NextRequest, NextResponse } from 'next/server';
 import { rejectUnexpectedTreasuryBranch } from '@/lib/treasury/expectedBranchResponse';
 import { getPool } from '@/lib/db';
@@ -342,8 +344,23 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    // Only the daily presentation uses this pair offset. Keep raw cash, the
+    // existing accounting payload, evidence reconciliation and close unchanged.
+    let movementTotals: DailyTreasuryData['movementTotals'];
+    if (searchParams.get('includeMovementTotals') === '1' && liveCashMovePredicate('cm') !== '1=1') {
+      try {
+        const request = db.request().input('branchId', sql.Int, branch.branchId);
+        for (const [key, value] of Object.entries(params)) {
+          request.input(key, key === 'shiftMoveId' || key === 'userId' ? sql.Int : sql.Date, value);
+        }
+        const pairs = await request.query(scopedInternalTransferTotalsSql(whereClause));
+        movementTotals = netTreasuryMovementTotals(summary, pairs.recordset[0]);
+      } catch { /* Missing proof/capability: retain raw movement figures and labels. */ }
+    }
+
     const response: DailyTreasuryData = {
       summary,
+      ...(movementTotals ? { movementTotals } : {}),
       paymentMethods,
       filters: filterInfo,
       incomeSources,

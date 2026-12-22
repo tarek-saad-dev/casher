@@ -11,11 +11,11 @@ export type InlineReceiptRow = Pick<ReceiptAuditRow, 'id' | 'date' | 'methodId' 
 /** A name-free bounded projection of one already-authorized, reconciled audit scope.
  * These rows explain existing amounts; they are never added to group or drawer totals.
  */
-export function projectInlineReceiptGroup(rows: readonly ReceiptAuditRow[], group: InlineReceiptGroup, offset: number, reviewOrigins: ReadonlyMap<number, number> = new Map()) {
+export function projectInlineReceiptGroup(rows: readonly ReceiptAuditRow[], group: InlineReceiptGroup, offset: number, reviewOrigins: ReadonlyMap<number, number> = new Map(), excludeInternalPairs = false) {
   const selected = rows.filter(row => group === 'employee'
     ? row.status === 'verified' && (row.treatment === 'employee-tips' || row.treatment === 'employee-funding')
     : group === 'review' ? row.status === 'review' && reviewOrigins.has(row.id)
-    : (row.status === 'verified' && (row.treatment === 'internal-payment-transfer'
+    : (row.status === 'verified' && ((row.treatment === 'internal-payment-transfer' && !excludeInternalPairs)
       || row.treatment === 'employee-cash-settlements' || row.treatment === 'store-non-revenue-cash-in')));
   return {
     group, offset, count: selected.length,
