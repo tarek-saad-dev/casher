@@ -7,8 +7,8 @@ import TreasuryReceiptPartyButton from './TreasuryReceiptPartyButton';
 
 const currency = new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-export default function TreasuryInlineReceiptGroup({ group, scope, branchId, allowParty, reviewGroupId }: {
-  group: InlineReceiptGroup; scope: string; branchId: number; allowParty: boolean; reviewGroupId?: string;
+export default function TreasuryInlineReceiptGroup({ group, scope, branchId, allowParty, reviewGroupId, excludeInternalPairs }: {
+  group: InlineReceiptGroup; scope: string; branchId: number; allowParty: boolean; reviewGroupId?: string; excludeInternalPairs?: boolean;
 }) {
   const region = useId();
   const panel = useRef<HTMLElement | null>(null);
@@ -30,6 +30,7 @@ export default function TreasuryInlineReceiptGroup({ group, scope, branchId, all
       q.set('expectedBranchId', String(branchId));
       q.set('inlineGroup', group);
       q.set('inlineOffset', String(offset));
+      if (group === 'cash' && excludeInternalPairs) q.set('excludeInternalPairs', '1');
       const response = await fetch('/api/treasury/receipt-audit?' + q, {
         signal: request.signal, cache: 'no-store', credentials: 'same-origin',
       });
