@@ -20,9 +20,10 @@ const sectionTone = {
 
 type PeriodRequest = { query: string; branchId: number; revision: number };
 
-export default function TreasuryDailyIncomeSources({ sources, total, children, periodSummary, periodRequest, professionalSources, receiptAuditHref, inlineReceipts }: {
+export default function TreasuryDailyIncomeSources({ sources, total, rawTotalForPeriod, children, periodSummary, periodRequest, professionalSources, receiptAuditHref, inlineReceipts }: {
   sources: DailyTreasuryData['incomeSources'];
   total: number;
+  rawTotalForPeriod?: number;
   children?: ReactNode;
   periodSummary?: TreasuryInvoicePeriodSummary;
   periodRequest?: PeriodRequest;
@@ -64,7 +65,7 @@ export default function TreasuryDailyIncomeSources({ sources, total, children, p
   const summary = periodSummary ?? displayedResult?.summary;
   const hasTotals = summary && Array.isArray(sources)
     && Object.values(summary).every(Number.isFinite)
-    && cents(summary.totalCash) === cents(total)
+    && cents(summary.totalCash) === cents(rawTotalForPeriod ?? total)
     && cents(summary.serviceCash) === cents(sources.find(source => source.key === 'services')?.amount ?? 0)
     && cents(summary.productCash) === cents(sources.find(source => source.key === 'products')?.amount ?? 0)
     && cents(summary.priorInvoiceServiceCash) + cents(summary.selectedPeriodServiceCash)
