@@ -298,7 +298,10 @@ export const CASHIER_ADMIN_WRITE_TOOL_CATALOG: readonly AgentToolDefinition[] = 
     checks: [{ kind: 'branch_operation' }],
     scope: 'branch',
     risk: 'write',
-    requiresApproval: true,
+    // The less destructive half of the pair: income_delete runs without an approval gate, so the
+    // correction does too. The branch fence, the minted identity and the Instinct audit row are
+    // unchanged, and a dry run still shows the before/after first.
+    requiresApproval: false,
     dryRunSupported: true,
     useCase: 'يصلّح إيراد اتسجل غلط — مبلغ أو تاريخ أو تصنيف أو طريقة دفع — من غير ما يتمسح ويتسجل تاني',
   },

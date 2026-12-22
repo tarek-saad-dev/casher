@@ -3,11 +3,11 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 vi.mock('../service/shiftGuard', () => ({
-  requireOwnOpenShift: vi.fn(async () => ({
-    ok: false,
-    code: 'SHIFT_NOT_OPEN',
-    message: 'no open shift for this identity',
-  })),
+  requireOwnOpenShift: vi.fn(
+    async (_input: { userId: number; branchId: number; shiftMoveId: number }): Promise<
+      { ok: true; shiftMoveId: number } | { ok: false; code: string; message: string }
+    > => ({ ok: false, code: 'SHIFT_NOT_OPEN', message: 'no open shift for this identity' }),
+  ),
 }));
 
 vi.mock('../service/identity', () => ({
@@ -51,7 +51,7 @@ describe('income_update catalog entry', () => {
     expect(tool.method).toBe('PATCH');
     expect(tool.routePath).toBe('/api/incomes/[id]');
     expect(tool.risk).toBe('write');
-    expect(tool.requiresApproval).toBe(true);
+    expect(tool.requiresApproval).toBe(false);
     expect(tool.dryRunSupported).toBe(true);
     expect(tool.pathParams.map((param) => param.name)).toEqual(['id']);
   });
@@ -230,25 +230,34 @@ describe('income_update over the bridge', () => {
     expect(auditEntries[0]).toMatchObject({ tool: TOOL, status: 'success', actor: 'instinct' });
   });
 
-  it('refuses the real edit until the owner approves it', async () => {
-    const { deps, invoke } = harness();
+  it('runs the real edit with a shift and answers with the before/after pair', async () => {
+    const { requireOwnOpenShift } = await import('../service/shiftGuard');
+    vi.mocked(requireOwnOpenShift).mockResolvedValueOnce({ ok: true, shiftMoveId: 14434 });
+    const { deps, invocations, auditEntries } = harness();
     const result = await runServiceToolCall(
       { tool: TOOL, branchId: 3, input: { id: 9001, amount: '600', shiftMoveId: 14434 } },
       ctx,
       deps,
     );
 
-    expect(result.status).toBe(403);
-    expect(result.body.code).toBe('APPROVAL_REQUIRED');
-    expect(invoke).not.toHaveBeenCalled();
+    expect(result.status).toBe(200);
+    expect(invocations.map((call) => `${call.method} ${call.path}`)).toEqual([
+      'GET /api/incomes/9001',
+      'PATCH /api/incomes/9001',
+    ]);
+    expect((invocations[1]!.body as Record<string, unknown>).shiftMoveId).toBeUndefined();
+    const data = (result.body as { data: Record<string, unknown> }).data;
+    expect(data.before).toMatchObject({ Amount: 500 });
+    expect(data.after).toMatchObject({ Amount: 600 });
+    expect(auditEntries).toHaveLength(1);
   });
 
-  it('refuses an approved edit with no open shift', async () => {
+  it('refuses an edit with no open shift', async () => {
     const { deps, invoke } = harness();
     const result = await runServiceToolCall(
       { tool: TOOL, branchId: 3, input: { id: 9001, amount: '600', shiftMoveId: 14434 } },
       ctx,
-      { ...deps, loadRegistry: () => registry({ approvedWrites: [TOOL] }) },
+      deps,
     );
 
     expect(result.status).toBe(403);
