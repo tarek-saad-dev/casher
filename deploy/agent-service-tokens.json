@@ -179,7 +179,9 @@
         "cashier_barber_availability",
         "cashier_bookings",
         "booking_create_anonymous",
-        "booking_cancel_anonymous"
+        "booking_cancel_anonymous",
+        "cashier_flow_board",
+        "booking_confirm"
       ],
       "expiresAt": "2026-12-23T20:00:00.000Z",
       "revoked": false,
