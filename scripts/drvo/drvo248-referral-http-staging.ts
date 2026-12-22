@@ -884,10 +884,10 @@ async function main(): Promise<void> {
               AND l.MovementType=N'REFERRAL_BONUS_REVERSAL';`);
           const back=taken.recordset[0];
           check(taken.recordset.length===1&&Number(back.PointsDelta)===-20&&back.Status==='REVERSED'&&
-            Math.round(Number(back.PointsAfter)*100)===Math.round(baseline.coins*100),
+            Math.round(Number(back.PointsAfter)*100)===Math.round(baseCoins*100),
             'source refund takes back the exact unspent referral coins once');
           const afterRefund=parseUnifiedPosWallet(await requireStatus(await http(walletUrl,{headers:{cookie}}),200,'wallet after coin source refund'),referrer,false,true);
-          check(afterRefund&&afterRefund.coins!==null&&Math.round(afterRefund.coins*100)===Math.round(baseline.coins*100),
+          check(afterRefund&&afterRefund.coins!==null&&Math.round(afterRefund.coins*100)===Math.round(baseCoins*100),
             'coin balance back to its value before the award');
           console.log('CUT248_DYNAMIC_COIN_SOURCE_REFUND_HTTP_STAGING_PASS');
         }
