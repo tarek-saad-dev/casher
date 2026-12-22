@@ -397,6 +397,15 @@ export async function runServiceToolCall(
   }
 
   const validation = validateAgentToolInput(definition, routeInput);
+  // The token's branch is the fence. A route may accept its own branch parameter and honour it for
+  // an admin, which would let one branch read or write another while the audit row recorded the
+  // token's branch. Any branch parameter is dropped here, so the minted branch is the only one a
+  // tool can reach.
+  const fenceQuery = Object.fromEntries(
+    Object.entries(validation.ok ? validation.query : {}).filter(
+      ([key]) => !/^branch_?id$/i.test(key),
+    ),
+  );
   if (!validation.ok) {
     return refuse({
       status: 400,
@@ -437,7 +446,9 @@ export async function runServiceToolCall(
   // A tool may need to resolve a name or a phone number into the id its route wants. That step runs
   // under the same minted session, so it sees exactly what the route call sees, and its own internal
   // calls are the same loopback hop as the final one.
-  let bodyValues: Readonly<Record<string, string>> = validation.body;
+  let bodyValues: Readonly<Record<string, string>> = Object.fromEntries(
+    Object.entries(validation.body).filter(([key]) => !/^branch_?id$/i.test(key)),
+  );
   if (definition.prepare) {
     const prepare = definition.prepare;
     try {
@@ -477,7 +488,7 @@ export async function runServiceToolCall(
     response = await invoke({
       origin: loopbackOrigin(),
       path: resolveAgentToolPath(definition, validation.pathParams),
-      query: validation.query,
+      query: fenceQuery,
       cookie,
       requestId: ctx.requestId,
       caller: token.name,
