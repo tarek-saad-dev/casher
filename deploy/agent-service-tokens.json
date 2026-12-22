@@ -180,7 +180,10 @@
         "admin_audit_log_list",
         "cashier_day_status",
         "booking_create_anonymous",
-        "booking_cancel"
+        "booking_cancel",
+        "cashier_shift_definitions",
+        "shift_open",
+        "shift_close"
       ],
       "expiresAt": "2026-12-24T00:00:00.000Z",
       "revoked": false,
