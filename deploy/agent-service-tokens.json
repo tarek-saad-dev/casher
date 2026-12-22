@@ -192,7 +192,8 @@
         "expense_create",
         "cashier_sales_today",
         "cashier_treasury_daily_summary",
-        "cashier_day_status"
+        "cashier_day_status",
+        "report_expenses_monthly"
       ],
       "expiresAt": "2026-12-23T20:00:00.000Z",
       "revoked": false,
