@@ -143,16 +143,17 @@ export type CreatePartnerShareInput = {
   notes?: string | null;
 };
 
-export async function createBranchPartnerSharePeriod(
-  input: CreatePartnerShareInput,
-): Promise<BranchPartnerShareRecord> {
+/**
+ * Every rule a new share period must satisfy: a percent inside (0, 100], a period that ends after it
+ * starts, and no overlap with an active period for the same partner.
+ *
+ * Split out of the insert so a dry run validates exactly what the write validates.
+ */
+export async function validatePartnerShareCreate(input: CreatePartnerShareInput): Promise<void> {
   if (!(input.sharePercent > 0 && input.sharePercent <= 100)) {
     throw new PartnerShareConfigError('PARTNER_SHARE_PERCENT_INVALID', 'نسبة غير صالحة');
   }
-  if (
-    input.effectiveTo &&
-    input.effectiveTo < input.effectiveFrom
-  ) {
+  if (input.effectiveTo && input.effectiveTo < input.effectiveFrom) {
     throw new PartnerShareConfigError('PARTNER_SHARE_DATES_INVALID', 'تاريخ الانتهاء قبل البداية');
   }
 
@@ -175,6 +176,12 @@ export async function createBranchPartnerSharePeriod(
       );
     }
   }
+}
+
+export async function createBranchPartnerSharePeriod(
+  input: CreatePartnerShareInput,
+): Promise<BranchPartnerShareRecord> {
+  await validatePartnerShareCreate(input);
 
   const db = await getPool();
   const result = await db
@@ -279,4 +286,91 @@ export function toPartnerPercentageList(
     percentage: s.sharePercent,
     partnerCode: s.partnerCode,
   }));
+}
+
+/** One share row by id, or null when it does not exist. */
+export async function getBranchPartnerSharePeriod(
+  branchPartnerShareId: number,
+): Promise<BranchPartnerShareRecord | null> {
+  const db = await getPool();
+  const result = await db
+    .request()
+    .input('id', sql.BigInt, branchPartnerShareId)
+    .query(`
+      SELECT
+        BranchPartnerShareID, BranchID, PartnerUserID, PartnerCode, PartnerName,
+        SharePercent, EffectiveFrom, EffectiveTo, IsActive, Notes
+      FROM dbo.TblBranchPartnerShare
+      WHERE BranchPartnerShareID = @id
+    `);
+  const row = result.recordset[0];
+  return row ? mapShare(row as Record<string, unknown>) : null;
+}
+
+export type EffectivePartnerShareSet = {
+  readonly branchId: number;
+  readonly on: string;
+  readonly shares: readonly BranchPartnerShareRecord[];
+  readonly total: number;
+  /** True only when the set is non-empty and totals 100% (within tolerance). */
+  readonly valid: boolean;
+  readonly code: string | null;
+  readonly message: string | null;
+};
+
+/**
+ * Tolerant read of the effective share set on a date.
+ *
+ * The report path keeps using getEffectiveBranchPartnerShares, which throws on a missing or
+ * non-100% set so a broken configuration can never be shown as a partner's money. An editor needs
+ * the opposite: the rows and the total as they stand, plus why they are invalid, so the fix can be
+ * planned. Same query, same tolerance, no throw.
+ */
+export async function readEffectiveBranchPartnerShares(
+  branchId: number,
+  on: string,
+): Promise<EffectivePartnerShareSet> {
+  const db = await getPool();
+  const result = await db
+    .request()
+    .input('branchId', sql.Int, branchId)
+    .input('reportDate', sql.Date, on)
+    .query(`
+      SELECT
+        BranchPartnerShareID, BranchID, PartnerUserID, PartnerCode, PartnerName,
+        SharePercent, EffectiveFrom, EffectiveTo, IsActive, Notes
+      FROM dbo.TblBranchPartnerShare
+      WHERE BranchID = @branchId
+        AND IsActive = 1
+        AND EffectiveFrom <= @reportDate
+        AND (EffectiveTo IS NULL OR EffectiveTo >= @reportDate)
+      ORDER BY PartnerCode
+    `);
+
+  const shares = result.recordset.map((r) => mapShare(r as Record<string, unknown>));
+  const total = shares.reduce((sum, row) => sum + row.sharePercent, 0);
+
+  if (shares.length === 0) {
+    return {
+      branchId,
+      on,
+      shares,
+      total,
+      valid: false,
+      code: 'PARTNER_SHARE_MISSING',
+      message: `لا توجد نسب شركاء مفعّلة لهذا الفرع في تاريخ ${on}`,
+    };
+  }
+  if (Math.abs(total - 100) > PARTNER_SHARE_SUM_TOLERANCE) {
+    return {
+      branchId,
+      on,
+      shares,
+      total,
+      valid: false,
+      code: 'PARTNER_SHARE_TOTAL_INVALID',
+      message: `مجموع نسب الشركاء يجب أن يساوي 100% (الحالي ${total.toFixed(6)}%)`,
+    };
+  }
+  return { branchId, on, shares, total, valid: true, code: null, message: null };
 }

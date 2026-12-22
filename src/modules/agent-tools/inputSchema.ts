@@ -41,6 +41,12 @@ type FieldResult = { readonly ok: true; readonly value: string } | { readonly ok
 
 function validateField(field: AgentToolInputField, raw: unknown): FieldResult {
   const label = field.name;
+  if (field.type === 'boolean') {
+    if (raw === true || raw === 'true') return { ok: true, value: 'true' };
+    if (raw === false || raw === 'false') return { ok: true, value: 'false' };
+    return { ok: false, error: `${label} must be true or false` };
+  }
+
   if (field.type === 'integer') {
     const text = typeof raw === 'number' ? String(raw) : String(raw).trim();
     if (!INTEGER_RE.test(text)) return { ok: false, error: `${label} must be an integer` };
