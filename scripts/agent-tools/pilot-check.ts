@@ -162,6 +162,11 @@ async function main(): Promise<void> {
         b.IsActive,
         ISNULL(b.LifecycleStatus, N'SETUP') AS LifecycleStatus,
         (
+          SELECT TOP (1) CAST(l.TenantId AS NVARCHAR(64))
+          FROM dbo.Location l
+          WHERE l.LegacyBranchId = b.BranchID
+        ) AS TenantId,
+        (
           SELECT COUNT(*) FROM dbo.TblUserBranchAccess a
           INNER JOIN dbo.TblUser u ON u.UserID = a.UserID
           WHERE a.BranchID = b.BranchID AND a.IsActive = 1 AND ISNULL(u.isDeleted, 0) = 0
@@ -184,6 +189,7 @@ async function main(): Promise<void> {
           name: row.BranchName,
           isActive: Number(row.IsActive) === 1,
           lifecycle: row.LifecycleStatus,
+          tenantId: row.TenantId ?? null,
           staffWithAccess: Number(row.StaffWithAccess),
           operatingStaff: Number(row.OperatingStaff),
         }),
