@@ -362,37 +362,43 @@ export async function runServiceToolCall(
   let shiftMoveId: number | null = null;
   let routeInput = parsed.input;
   if (definition.risk === 'write') {
-    const rawShift = parsed.input.shiftMoveId;
-    const numeric = typeof rawShift === 'number' ? rawShift : Number(String(rawShift ?? ''));
-    if (!Number.isSafeInteger(numeric) || numeric <= 0) {
-      return refuse({
-        status: 400,
-        code: 'SHIFT_REQUIRED',
-        message: 'A write must name the open shift it runs under (shiftMoveId)',
-        tool: definition.name,
-        args: parsed.input,
-        branchId,
-        auditStatus: 'invalid_input',
-      });
-    }
-    shiftMoveId = numeric;
     const { shiftMoveId: _ignored, ...rest } = parsed.input as Record<string, unknown>;
     routeInput = rest as typeof parsed.input;
 
-    const shift = await requireOwnOpenShift({
-      userId: token.runAsUserId,
-      branchId,
-      shiftMoveId,
-    });
-    if (!shift.ok) {
-      return refuse({
-        status: 403,
-        code: shift.code,
-        message: shift.message,
-        tool: definition.name,
-        args: parsed.input,
+    // A tool whose route has no shift gate may run without one. It is still a write: the minted
+    // identity, the branch fence and the audit row are unchanged. Only a schedule entry uses this
+    // (a booking, which the POS itself creates without a shift and which moves no money).
+    if (definition.shiftRequired !== false) {
+      const rawShift = parsed.input.shiftMoveId;
+      const numeric = typeof rawShift === 'number' ? rawShift : Number(String(rawShift ?? ''));
+      if (!Number.isSafeInteger(numeric) || numeric <= 0) {
+        return refuse({
+          status: 400,
+          code: 'SHIFT_REQUIRED',
+          message: 'A write must name the open shift it runs under (shiftMoveId)',
+          tool: definition.name,
+          args: parsed.input,
+          branchId,
+          auditStatus: 'invalid_input',
+        });
+      }
+      shiftMoveId = numeric;
+
+      const shift = await requireOwnOpenShift({
+        userId: token.runAsUserId,
         branchId,
+        shiftMoveId,
       });
+      if (!shift.ok) {
+        return refuse({
+          status: 403,
+          code: shift.code,
+          message: shift.message,
+          tool: definition.name,
+          args: parsed.input,
+          branchId,
+        });
+      }
     }
   }
 

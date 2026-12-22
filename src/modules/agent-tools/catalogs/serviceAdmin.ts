@@ -47,6 +47,10 @@ export const SERVICE_ADMIN_TOOL_CATALOG: readonly AgentToolDefinition[] = [
     scope: 'branch',
     risk: 'write',
     requiresApproval: false,
+    // The route has no shift gate, a booking moves no money, and the POS books without a shift. The
+    // bridge cannot open a shift for itself (that is a write too), so requiring one here would make
+    // "book زياد at nine" fail whenever the owner is not already clocked in at the POS.
+    shiftRequired: false,
     serviceAdminOnly: true,
     useCase: 'حجز موعد باسم فقط، بدون رقم هاتف وبدون إنشاء عميل',
   },

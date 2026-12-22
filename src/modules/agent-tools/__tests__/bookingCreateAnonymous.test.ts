@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi, beforeEach } from 'vitest';
 
 vi.mock('../service/shiftGuard', () => ({
   requireOwnOpenShift: vi.fn(async ({ shiftMoveId }: { shiftMoveId: number }) =>
@@ -13,6 +13,7 @@ vi.mock('../service/identity', () => ({
   mintServiceSessionCookie: vi.fn(() => 'pos_session=minted'),
 }));
 
+import { requireOwnOpenShift } from '../service/shiftGuard';
 import {
   AGENT_TOOL_SCOPES,
   agentToolsForScope,
@@ -43,8 +44,9 @@ describe('booking_create_anonymous catalog placement', () => {
     expect(agentToolsForScope('manager').some((tool) => tool.name === TOOL)).toBe(false);
   });
 
-  it('declares itself admin only and wraps the bookings route as a write', () => {
+  it('declares itself admin only, shift-free and a write', () => {
     expect(anonymous.serviceAdminOnly).toBe(true);
+    expect(anonymous.shiftRequired).toBe(false);
     expect(anonymous.risk).toBe('write');
     expect(anonymous.method).toBe('POST');
     expect(anonymous.routePath).toBe('/api/bookings');
@@ -166,11 +168,14 @@ const call = {
     bookingDate: '2026-12-31',
     startTime: '21:30',
     displayName: 'زياد',
-    shiftMoveId: 14434,
   },
 };
 
 describe('booking_create_anonymous over the bridge', () => {
+  beforeEach(() => {
+    vi.mocked(requireOwnOpenShift).mockClear();
+  });
+
   it('creates the booking with no client and audits the call as Instinct', async () => {
     const { deps, auditEntries, invocations } = harness();
     const result = await runServiceToolCall(call, ctx, deps);
@@ -187,6 +192,8 @@ describe('booking_create_anonymous over the bridge', () => {
     const body = invocations[0]!.body as Record<string, unknown>;
     expect(body.clientId).toBeUndefined();
     expect(body.notes).toBe('الاسم: زياد');
+    // No shift is named or looked up: the route has no shift gate and a booking is not money.
+    expect(requireOwnOpenShift).not.toHaveBeenCalled();
     expect(auditEntries).toHaveLength(1);
     expect(auditEntries[0]).toMatchObject({
       tool: TOOL,
