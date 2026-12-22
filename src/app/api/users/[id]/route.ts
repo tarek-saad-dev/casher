@@ -3,6 +3,9 @@ import { getPool, sql } from '@/lib/db';
 import { requireTenantSession } from '@/lib/api-auth';
 import { hashPassword } from '@/lib/auth/passwordHash';
 import { hasPermission } from '@/lib/permissions';
+import { changedUserFields, readUserView, type UserView } from '@/lib/users/userView';
+import { auditUserChange } from '@/lib/users/userAudit';
+import { isLastTenantAdmin } from '@/lib/users/userGuards';
 import { grantStaffAccessToAllActiveBranches } from '@/lib/branch/userLoginBranch';
 import { validateUserBranchAccess } from '@/lib/branch/access';
 import { BranchDomainError } from '@/lib/branch/types';
@@ -89,8 +92,21 @@ export async function PUT(
     if (!(await isUserInTenant(tenantId, userId))) {
       return NextResponse.json(USER_NOT_FOUND, { status: 404 });
     }
+    const before = await readUserView(userId);
+    if (!before) return NextResponse.json(USER_NOT_FOUND, { status: 404 });
+
     const body = await req.json();
     const { UserName, loginName, Password, UserLevel, ShiftID, BranchID } = body;
+    const dryRun = body.dryRun === true || body.dryRun === 'true';
+
+    // What the row would look like after this call. The password is not part of it: it is hashed
+    // into the row and never read back, so the trail says a password changed without holding it.
+    const changes: Partial<UserView> = {
+      ...(UserName ? { UserName } : {}),
+      ...(loginName ? { loginName } : {}),
+      ...(UserLevel ? { UserLevel } : {}),
+      ...(ShiftID ? { ShiftID: Number(ShiftID) } : {}),
+    };
 
     const db = await getPool();
     const r = db.request().input('id', sql.Int, userId);
@@ -138,6 +154,25 @@ export async function PUT(
       await validateUserBranchAccess(sessionUser.UserID, branchId);
     }
 
+    const projected: UserView = {
+      ...before,
+      ...changes,
+      ...(branchId != null ? { DefaultBranchID: branchId } : {}),
+    };
+
+    // A dry run runs the same validation and answers with the before/after pair, writing nothing.
+    if (dryRun) {
+      return NextResponse.json({
+        ok: true,
+        dryRun: true,
+        action: 'update',
+        before,
+        after: projected,
+        passwordChanged: Boolean(Password),
+        changedFields: changedUserFields(before, projected),
+      });
+    }
+
     if (sets.length > 0) {
       await r.query(`UPDATE [dbo].[TblUser] SET ${sets.join(', ')} WHERE UserID = @id`);
     }
@@ -156,8 +191,22 @@ export async function PUT(
 
     console.log(`[users] Updated UserID=${id} by ${sessionUser.UserName}`);
 
+    const after = await readUserView(userId);
+    await auditUserChange({
+      actionType: 'update_user',
+      sessionUser,
+      entityId: userId,
+      before,
+      after,
+      request: req,
+    });
+
     return NextResponse.json({
       ok: true,
+      before,
+      after,
+      passwordChanged: Boolean(Password),
+      changedFields: changedUserFields(before, after),
       ...(loginBranch
         ? {
             DefaultBranchID: loginBranch.branchId,
@@ -182,7 +231,7 @@ export async function PUT(
 
 // DELETE /api/users/[id] — Soft-delete user
 export async function DELETE(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
@@ -202,6 +251,36 @@ export async function DELETE(
       return NextResponse.json(USER_NOT_FOUND, { status: 404 });
     }
 
+    const before = await readUserView(userID);
+    if (!before) return NextResponse.json(USER_NOT_FOUND, { status: 404 });
+
+    // A tenant must keep one admin: deleting the last one leaves nobody who can add users back,
+    // and the restore route would be unreachable.
+    if (await isLastTenantAdmin(sessionUser.TenantId, userID)) {
+      return NextResponse.json(
+        {
+          ok: false,
+          code: 'LAST_ADMIN',
+          error: 'لا يمكن حذف آخر مدير في الحساب — ضيف مدير تاني الأول',
+        },
+        { status: 409 },
+      );
+    }
+
+    const body = await req.json().catch(() => null);
+    const dryRun = body?.dryRun === true || body?.dryRun === 'true';
+
+    // A dry run names the row it would remove and touches nothing.
+    if (dryRun) {
+      return NextResponse.json({
+        ok: true,
+        dryRun: true,
+        action: 'delete',
+        before,
+        after: null,
+      });
+    }
+
     const db = await getPool();
     await db
       .request()
@@ -209,7 +288,17 @@ export async function DELETE(
       .query(`UPDATE [dbo].[TblUser] SET isDeleted = 1 WHERE UserID = @id`);
 
     console.log(`[users] Soft-deleted UserID=${userID} by ${sessionUser.UserName}`);
-    return NextResponse.json({ ok: true });
+
+    await auditUserChange({
+      actionType: 'delete_user',
+      sessionUser,
+      entityId: userID,
+      before,
+      after: null,
+      request: req,
+    });
+
+    return NextResponse.json({ ok: true, before, after: null });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Unknown error';
     return NextResponse.json({ error: message }, { status: 500 });

@@ -214,6 +214,32 @@
       "approvedWrites": [
         "income_update"
       ]
+    },
+    {
+      "id": "inst-user-proof-01",
+      "name": "Instinct user proof (temporary)",
+      "secretSha256": "e9d7d969b385ca90b8d8831ff399e14853eef75f5e2dd5a32bd1ca3b97b1b824",
+      "tenantId": "413D433E-F36B-1410-8820-009EC495C7E1",
+      "runAsUserId": 13,
+      "branchIds": [
+        1
+      ],
+      "tools": [
+        "user_create",
+        "user_update",
+        "user_delete",
+        "user_restore",
+        "admin_audit_log_list"
+      ],
+      "expiresAt": "2026-12-23T20:00:00.000Z",
+      "revoked": false,
+      "writes": true,
+      "approvedWrites": [
+        "user_create",
+        "user_update",
+        "user_delete",
+        "user_restore"
+      ]
     }
   ]
 }

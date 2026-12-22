@@ -143,3 +143,50 @@ like every other partner write.
 The partners report response carries `managementFeePercent` and `managementFeeSource` for the period,
 and the settlement screen uses that value instead of the rule, so a configured fee and the screen can
 never disagree.
+
+## Staff-user administration (`userAdmin`)
+
+`src/modules/agent-tools/catalogs/userAdmin.ts` holds the tools that add, change and remove a staff
+login. They register into the `service_admin` scope, so no assistant turn is offered one, and all
+three set `serviceAdminOnly` and `requiresApproval`: the bridge refuses a token that mints a
+branch-staff identity, and a real write runs only when the token names it in `approvedWrites`.
+
+| Tool | Route | Risk |
+|------|-------|------|
+| `user_create` | `POST /api/users` | write, approval |
+| `user_update` | `PUT /api/users/[id]` | write, approval |
+| `user_delete` | `DELETE /api/users/[id]` | write, approval |
+| `user_restore` | `POST /api/users/[id]/restore` | write, approval |
+
+The routes are the users screen's own routes, unchanged in what they accept: the tools map their
+fields onto the names that screen sends (`UserName`, `loginName`, `Password`, `UserLevel`,
+`ShiftID`), and the branch is the call envelope, never an input. Every tool takes `dryRun`, which
+runs the same validation and returns the before/after pair, writing nothing; `user_create` also
+reports `conflict: LOGIN_NAME_TAKEN` when the login name is already in use.
+
+### Delete is reversible, and it cannot strand a tenant
+
+`user_delete` is a soft delete (`isDeleted = 1`). The row keeps its login name, level and branch
+access, and `user_restore` (`POST /api/users/[id]/restore`, the same `users.edit` permission) sets
+the flag back, so whoever can see the delete in the trail can undo it. The users screen still has no
+restore control - that is a UI change nobody asked for - so the way back is this route.
+
+Two deletes are refused before anything is written: the account the call runs as, and the last
+remaining admin in the tenant. The second keeps the restore route reachable: with no admin left
+there is nobody who could sign in to call it.
+
+### The password never reaches the trail
+
+A staff login needs a password, and a bridge call's arguments go through the audit path. The bridge
+stores no argument values - it stores a SHA-256 of the canonical argument object - but a hash of a
+password is still a password fingerprint: a short one falls to an offline dictionary, and two calls
+that carried the same one produce the same hash. So the two tools that take a password declare it
+in `secretFields`, and `redactAgentToolArgs` replaces it with `***REDACTED***` before the hash is
+taken. Anything whose key looks like a secret (password, secret, token, api key, authorization,
+cookie) is masked the same way even when a tool forgets to declare it.
+
+The value still reaches the route, which is the only place that hashes it into `TblUser.Password`.
+It never comes back: the routes answer with `readUserView`, which does not select the password
+column, so neither the response nor the before/after pair in the trail can carry it. The change
+itself is recorded in the sensitive-action trail (`create_user`, `update_user`, `delete_user` in
+`sensitiveActionRegistry`) with those same before/after views and `changedFields`.

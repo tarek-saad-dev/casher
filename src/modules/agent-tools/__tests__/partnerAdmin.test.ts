@@ -30,6 +30,7 @@ import { CASHIER_REPORT_TOOL_CATALOG } from '../catalogs/cashierReports';
 import { CASHIER_WRITE_TOOL_CATALOG } from '../catalogs/cashierWrites';
 import { CASHIER_ADMIN_WRITE_TOOL_CATALOG } from '../catalogs/cashierAdminWrites';
 import { SERVICE_ADMIN_TOOL_CATALOG } from '../catalogs/serviceAdmin';
+import { USER_ADMIN_TOOL_CATALOG } from '../catalogs/userAdmin';
 import { agentToolScopeOf, agentToolsForScope, findAnyAgentTool } from '../catalogs';
 import { buildServiceToken, hashServiceTokenSecret } from '../service/serviceToken';
 import { runServiceToolCall, type ServiceCallDeps } from '../service/serviceCall';
@@ -127,6 +128,7 @@ describe('partner administration catalog', () => {
     expect(agentToolsForScope('service_admin')).toEqual([
       ...SERVICE_ADMIN_TOOL_CATALOG,
       ...PARTNER_ADMIN_TOOL_CATALOG,
+      ...USER_ADMIN_TOOL_CATALOG,
     ]);
     const offered = new Set(
       [...agentToolsForScope('cashier'), ...agentToolsForScope('cashier_write')].map((t) => t.name),
