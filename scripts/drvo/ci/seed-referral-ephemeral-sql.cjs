@@ -21,6 +21,7 @@ async function main(){
  ALTER TABLE dbo.Location ADD BranchCode NVARCHAR(64) NULL;
  CREATE TABLE dbo.TblPaymentMethods(PaymentID INT PRIMARY KEY,TenantId UNIQUEIDENTIFIER NOT NULL);
  ALTER TABLE dbo.TblClientLoyalty ADD LifetimeEarnedPoints DECIMAL(18,2) NOT NULL DEFAULT(0), UpdatedAt DATETIME2 NULL;
+ ALTER TABLE dbo.TblLoyaltyTier ADD MinLifetimePoints INT NOT NULL DEFAULT(0);
  ALTER TABLE dbo.TblLoyaltyPointLedger ADD PointsBefore DECIMAL(18,2) NULL, PointsAfter DECIMAL(18,2) NULL,
    SourceInvID INT NULL, SourceInvType NVARCHAR(20) NULL, Notes NVARCHAR(500) NULL, IdempotencyKey NVARCHAR(100) NULL;
  CREATE SEQUENCE dbo.ReferralFixtureLedgerId AS INT START WITH 100000 INCREMENT BY 1;
