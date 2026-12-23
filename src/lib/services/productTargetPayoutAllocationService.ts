@@ -12,7 +12,7 @@ type AllocationRow={AllocationID:number;TenantID:string;BranchID:number;SellerEm
   CreditPostingID:number;PayoutLedgerEntryID:number;AmountMinor:number;Kind:AllocationKind;
   OriginalAllocationID:number|null;OperationRequestID:string;ActorUserID:number;Reason:string};
 type Payout={ID:number;EmpID:number;BranchID:number;EntryDate:string;PayrollMonth:string;AmountMinor:number;CashMoveID:number;EntryReason:'advance'|'payout'};
-export type ProductAllocationInput={creditPostingId:number;payoutLedgerEntryId:number;amountMinor:number;requestId:string;reason:string};
+export type ProductAllocationInput={creditPostingId:number;payoutLedgerEntryId:number;amountMinor:number;requestId:string;reason:string;requireExistingAllocation?:boolean};
 export type ProductAllocationReversalInput={allocationId:number;requestId:string;reason:string};
 
 const req=(tx:Transaction,scope:ProductTargetScope)=>new sql.Request(tx)
@@ -135,6 +135,7 @@ export async function allocateProductTargetPayout(tx:Transaction,scope:ProductTa
       prior.ActorUserID!==scope.actorUserId||prior.Reason!==identity.reason)return reject('Product allocation replay conflict');
     return{replayed:true,allocation:prior};
   }
+  if(input.requireExistingAllocation)return reject('Product withdrawal replay has no original allocation');
   if(await reversalExists(tx,scope,credit.PostingID))return reject('Reversed product earning cannot receive new allocation');
   const totals=await effectiveTotals(tx,scope,credit,payout);
   if(amount>payout.AmountMinor-totals.payoutAllocated||amount>credit.EarnedMinor-totals.creditAllocated)
