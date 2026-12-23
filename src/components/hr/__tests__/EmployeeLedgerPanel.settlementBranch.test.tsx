@@ -215,10 +215,11 @@ describe('employee ledger dues settlement branch gate', () => {
   try {
     render(<EmployeeLedgerPanel />);
     await waitFor(() => expect(screen.getByRole('button', { name: 'جليم' })).toBeInTheDocument());
-    expect(screen.queryByRole('link', { name: 'مصروف على موظف' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'صرف المصروف' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'جليم' }));
-    await waitFor(() => expect(screen.getByRole('link', { name: 'مصروف على موظف' })).toHaveAttribute('href','/expenses'));
+    await waitFor(() => expect(screen.getByRole('link', { name: 'صرف المصروف' })).toHaveAttribute('href','/expenses'));
     expect(screen.getByText('حالة خاصة: رصيد شهر')).toBeInTheDocument();
+    expect(screen.getByText(/مش بتختار الموظف تلقائيًا/)).toBeInTheDocument();
     expect(global.fetch).not.toHaveBeenCalledWith(expect.stringContaining('/api/expenses'), expect.anything());
   } finally {
     cleanup();
