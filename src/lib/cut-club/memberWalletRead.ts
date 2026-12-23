@@ -2,6 +2,7 @@ import 'server-only';
 import { getPool, sql } from '@/lib/db';
 import { getCutClubSession } from './memberOtp';
 import { listPublicUpcomingBookings } from '@/lib/booking/publicBookingReader';
+import { readReferralCreditTotals } from '@/lib/referrals/programCreditBalanceRead';
 
 /** Must stay exactly {service,date,branch}: the website validates it with zod .strict(). */
 export type MemberUpcomingBooking = { service: string; date: string; branch: string };
@@ -13,7 +14,7 @@ export type MemberWalletPayload = {
   memberCode: string;
   tier: string | null;
   coins: number | null;
-  promoCreditMinor: null;
+  promoCreditMinor: number | null;
   ownedVouchers: Array<{id:string;title:string;status:'active'|'used'|'expired';expiryLabel:string|null}> | null;
   movements: Array<{id:string;title:string;occurredAtLabel:string;coinsDelta:number}> | null;
   upcomingBooking: MemberUpcomingBooking | null;
@@ -100,12 +101,35 @@ export async function loadCutClubWallet(sessionToken: unknown): Promise<MemberWa
     memberCode:row.ClientLoyaltyID?'CC-'+String(row.ClientLoyaltyID).padStart(6,'0'):'عضو CUT CLUB',
     tier:row.TierNameAr||null,
     coins:nonnegative(row.PointsBalance),
-    promoCreditMinor:null, // No authoritative EGP promo-credit source in Casher yet.
+    promoCreditMinor:await loadReferralCreditMinor(verified.tenantId,verified.legacyClientId),
     ownedVouchers:v,movements:m,
     upcomingBooking:await loadUpcomingBooking(verified.tenantId,verified.accountId),
     completedVisits:nonnegative(row.TotalVisits),
     linkStatus:'ACTIVE',
   };
+}
+
+export function websiteReferralCreditEnabled():boolean{
+  return process.env.CUT_CLUB_WALLET_REFERRAL_CREDIT_ENABLED==='true';
+}
+/**
+ * Unspent referral credit (EGP minor units) from the same ledger the cashier spends from.
+ * Off by switch; null (shown as "not available") when off or when the ledger can't be read,
+ * so the wallet never fails and never shows an invented zero.
+ */
+export async function loadReferralCreditMinor(tenantId:string,clientId:number):Promise<number|null>{
+  if(!websiteReferralCreditEnabled())return null;
+  let tx:InstanceType<typeof sql.Transaction>|null=null;
+  try{
+    tx=new sql.Transaction(await getPool());
+    await tx.begin(sql.ISOLATION_LEVEL.READ_COMMITTED);
+    const {availableMinor}=await readReferralCreditTotals(tx,tenantId,clientId);
+    await tx.commit();tx=null;
+    return Number.isSafeInteger(availableMinor)&&availableMinor>=0?availableMinor:null;
+  }catch{
+    if(tx)await tx.rollback().catch(()=>null);
+    return null;
+  }
 }
 
 /**

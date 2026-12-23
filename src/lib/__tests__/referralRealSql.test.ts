@@ -39,6 +39,7 @@ import {selectReferralProgram} from '@/lib/referrals/programRules';
 import {readDisposableMonthlyChallenge} from '@/lib/referrals/programChallengeReadFixture';
 import {readDisposableReferralProgramAnalytics} from '@/lib/referrals/programAnalyticsFixture';
 import {readPosOwnReferralCode} from '@/lib/referrals/posOwnReferralCode';
+import {loadReferralCreditMinor} from '@/lib/cut-club/memberWalletRead';
 import {GET as getProgramAnalytics} from '@/app/api/admin/cut-club/referrals/programs/analytics/route';
 import {parseProgramAnalyticsResponse} from '@/lib/referrals/programAnalyticsContract';
 import {readDisposableReferralReview} from '@/lib/referrals/programReviewFixture';
@@ -399,6 +400,13 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    };
    expect(await memberRewards()).toEqual(await rewards());
    expect(await memberRewards()).toMatchObject({promoCreditMinor:7500,coins:null,financiallyEnabled:false});
+   // Website wallet: off by switch (null, never an invented zero), then the same unspent ledger figure.
+   expect(await loadReferralCreditMinor(tenant,210)).toBeNull();
+   process.env.CUT_CLUB_WALLET_REFERRAL_CREDIT_ENABLED='true';
+   try{
+    expect(await loadReferralCreditMinor(tenant,210)).toBe(7500);
+    expect(await loadReferralCreditMinor(foreign,210)).toBe(0);
+   }finally{delete process.env.CUT_CLUB_WALLET_REFERRAL_CREDIT_ENABLED;}
    expect((await postDynamicRewards()).status).toBe(403);
    expect((await optionsDynamicRewards()).status).toBe(403);
    expect(await rewards()).toEqual({coins:null,promoCreditMinor:7500,creditEarnedMinor:7500,creditSpentMinor:0,vouchers:[],financiallyEnabled:false});
@@ -461,6 +469,8 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
    expect(await balance()).toEqual({earnedMinor:7500,spentMinor:3000,availableMinor:4500});
    expect(await rewards()).toMatchObject({promoCreditMinor:4500,creditSpentMinor:3000});
    expect(await memberRewards()).toMatchObject({promoCreditMinor:4500,creditSpentMinor:3000});
+   process.env.CUT_CLUB_WALLET_REFERRAL_CREDIT_ENABLED='true';
+   try{expect(await loadReferralCreditMinor(tenant,210)).toBe(4500);}finally{delete process.env.CUT_CLUB_WALLET_REFERRAL_CREDIT_ENABLED;}
    expect(await row('SELECT COUNT(*) n FROM dbo.ReferralProgramCreditSpend WHERE ClientID=210')).toEqual({n:2});
    expect(await row('SELECT ActorUserID actor FROM dbo.ReferralProgramCreditRestoration WHERE InvoiceID=7403')).toEqual({actor:7});
    expect(await row('SELECT COUNT(*) n FROM dbo.TblinvServHead WHERE invID=7403')).toEqual({n:0});
