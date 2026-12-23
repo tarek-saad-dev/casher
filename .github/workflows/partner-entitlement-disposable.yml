@@ -1,0 +1,85 @@
+name: Partner entitlement — disposable SQL
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - '.github/workflows/partner-entitlement-disposable.yml'
+      - 'src/lib/reports/partnerEmployeeEntitlement.ts'
+permissions:
+  contents: read
+jobs:
+  isolated-partner-entitlement:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dot/integration-accounting-invoice-history'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Execute exact deduction and withdrawal evidence on disposable SQL Server
+        shell: bash
+        run: |
+          set -euo pipefail
+          image='mcr.microsoft.com/mssql/server@sha256:45a1a9d13ca5574cf8e0fe4ae73ab77248b66d9c3132ac9658fb6c16dd72a8af'
+          name="partner-entitlement-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          scratch=$(mktemp -d)
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true; rm -rf "$scratch"' EXIT
+          export MSSQL_SA_PASSWORD="QaA!$(openssl rand -hex 24)"
+          echo "::add-mask::$MSSQL_SA_PASSWORD"
+          docker pull "$image"
+          docker run -d --name "$name" --network none -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD "$image" >/dev/null
+          sql() { docker exec -i "$name" /opt/mssql-tools18/bin/sqlcmd -S 127.0.0.1 -U sa -P "$MSSQL_SA_PASSWORD" -C -b -f 65001 "$@"; }
+          ready=0
+          for attempt in $(seq 1 45); do
+            if sql -l 2 -Q 'SELECT 1' >/dev/null 2>&1; then ready=1; break; fi
+            sleep 2
+          done
+          test "$ready" -eq 1
+          sql -d master -Q 'CREATE DATABASE CasherPartnerEntitlementSmoke'
+          node --input-type=module > "$scratch/test.sql" <<'JS'
+          import fs from 'node:fs';
+          const all=fs.readFileSync('src/lib/reports/partnerEmployeeEntitlement.ts','utf8');
+          const sql=name=>{const marker='export const '+name+' = `';const start=all.indexOf(marker);if(start<0)throw Error(name);return all.slice(start+marker.length,all.indexOf('`;',start));};
+          const deduction=sql('partnerDeductionEvidenceSql'), withdrawal=sql('partnerWithdrawalEvidenceSql');
+          console.log(`
+          CREATE TABLE dbo.TblEmp (EmpID int primary key,TenantId uniqueidentifier);
+          CREATE TABLE dbo.Location(LegacyBranchId int,TenantId uniqueidentifier);
+          CREATE TABLE dbo.TblEmpLedgerEntry(ID int primary key,EmpID int,BranchID int,IsVoided bit,EntryDirection nvarchar(20),EntryReason nvarchar(30),Amount decimal(12,2),PayrollMonth nvarchar(7),EntryDate date,CashMoveID int);
+          CREATE TABLE dbo.TblCashMove(ID int primary key,BranchID int,GrandTolal decimal(12,2),invType nvarchar(30),inOut nvarchar(10),IsReversed bit,ReversalOfCashMoveId int,invDate date);
+          DECLARE @tenantId uniqueidentifier='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', @other uniqueidentifier='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+          DECLARE @branchId int=6,@payrollMonth nvarchar(7)=N'2026-12',@start date='20261201',@end date='20261231';
+          INSERT dbo.TblEmp VALUES (1,@tenantId),(2,@other);
+          INSERT dbo.Location VALUES (6,@tenantId),(7,@other);
+          INSERT dbo.TblEmpLedgerEntry VALUES
+          (1,1,6,0,N'debit',N'deduction',2000,N'2026-12','20270101',NULL),
+          (2,1,6,0,N'debit',N'adjustment',500,N'2026-12','20261201',NULL),
+          (3,1,6,0,N'debit',N'advance',3000,N'2026-12','20261201',10),
+          (4,1,6,0,N'debit',N'advance',400,N'2026-12','20261201',11),
+          (5,1,6,0,N'debit',N'advance',400,N'2026-12','20261201',11),
+          (6,2,7,0,N'debit',N'deduction',900,N'2026-12','20261201',NULL),
+          (7,1,7,0,N'debit',N'deduction',900,N'2026-12','20261201',NULL),
+          (8,1,6,1,N'debit',N'deduction',900,N'2026-12','20261201',NULL),
+          (9,1,6,0,N'debit',N'advance',700,N'2026-12','20261201',12),
+          (10,1,6,0,N'debit',N'deduction',1000,N'2026-11','20261201',NULL),
+          (11,2,6,0,N'debit',N'deduction',900,N'2026-12','20261201',NULL),
+          (12,1,6,0,N'debit',N'deduction',20,N'2026-12','20261201',13),
+          (13,1,6,0,N'debit',N'advance',15,N'2026-12','20261201',13);
+          INSERT dbo.TblCashMove VALUES
+          (10,6,3000,N'مصروفات',N'out',0,NULL,'20261201'),
+          (11,6,400,N'مصروفات',N'out',0,NULL,'20261201'),
+          (12,6,700,N'مصروفات',N'out',1,NULL,'20261201');
+          CREATE TABLE #deductions(EmpID int,amount decimal(12,2),ambiguous int);
+          CREATE TABLE #withdrawals(EmpID int,amount decimal(12,2));
+          INSERT #deductions ${deduction};
+          INSERT #withdrawals ${withdrawal};
+          IF (SELECT COUNT(*) FROM #deductions)<>1 OR NOT EXISTS(SELECT 1 FROM #deductions WHERE EmpID=1 AND amount=2000 AND ambiguous=1) THROW 51000,'Deduction evidence mismatch',1;
+          IF (SELECT COUNT(*) FROM #withdrawals)<>1 OR NOT EXISTS(SELECT 1 FROM #withdrawals WHERE EmpID=1 AND amount=3000) THROW 51000,'Withdrawal evidence mismatch',1;
+          PRINT 'Real disposable SQL: exact payroll month late deductions, tenant/branch, excluded adjustments, duplicate and reversed cash, proven 3000 withdrawal and ambiguous deduction link PASS';
+          `);
+          JS
+          sql -d CasherPartnerEntitlementSmoke < "$scratch/test.sql"

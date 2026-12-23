@@ -74,6 +74,8 @@ export interface AuditExecutionOptions<T = unknown> {
   execute: (transaction: sql.Transaction) => Promise<T>;
   loadNewData?: (transaction: sql.Transaction, result: T) => Promise<Record<string, unknown> | null>;
   /** Runs inside the same TX after loadNewData / before audit insert + commit. */
+  /** Optional read-only evidence insert bound to this exact audit ID in the same transaction. */
+  afterAuditInsert?: (ctx: { transaction: sql.Transaction; auditId: number; oldData: Record<string, unknown> | null; newData: Record<string, unknown> | null; result: T }) => Promise<void>;
   beforeCommit?: (ctx: {
     transaction: sql.Transaction;
     oldData: Record<string, unknown> | null;
@@ -353,6 +355,7 @@ export async function executeAuditedAction<T>(options: AuditExecutionOptions<T>)
     // 7. Insert audit record inside the same transaction
     console.info(`[executeAuditedAction:${requestId}]`, { step: 'audit-insert:start' });
     const auditId = await insertAuditRecord(transaction, record);
+    if(options.afterAuditInsert) await options.afterAuditInsert({transaction,auditId,oldData,newData,result});
     console.info(`[executeAuditedAction:${requestId}]`, { step: 'audit-insert:complete', auditId });
 
     // 8. Commit

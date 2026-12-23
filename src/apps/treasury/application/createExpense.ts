@@ -1,5 +1,7 @@
 import 'server-only';
 import type { Transaction } from 'mssql';
+import { authorizeEmployeeWithdrawalPurpose,type EmployeeWithdrawalPurpose } from '@/lib/services/productTargetWithdrawalPurpose';
+import { assertNoUntypedProductWithdrawal } from '@/lib/services/productPayoutCashMutationGuard';
 import { sql } from '@/lib/db';
 import type { TreasuryWritePorts } from '@/lib/treasuryComposition';
 import { findRegistryByKey } from '../internal/idempotencyStore';
@@ -13,6 +15,8 @@ export type CreateExpenseInput = {
   idempotencyKey: string;
   sourceRef?: string;
   invTime?: string | null;
+  /** Server-authorized exact employee context; never a raw public payload. */
+  employeePurpose?:{employeeId:number;branchId:number;actorUserId:number;purpose:EmployeeWithdrawalPurpose};
   historical?: {
     businessDayId: number;
     businessDate: string;
@@ -71,6 +75,11 @@ export async function createExpenseThroughTreasury(
     throw new Error('طريقة الدفع غير موجودة');
   }
 
+  if(input.employeePurpose&&!prior){
+    const p=input.employeePurpose;
+    if(p.branchId!==input.locationId||String(p.actorUserId)!==ports.actor.actorId||!businessDate) throw Object.assign(new Error('Invalid signed product withdrawal branch/date'),{statusCode:409});
+    await authorizeEmployeeWithdrawalPurpose(tx,{tenantId:ports.tenantId,branchId:p.branchId,actorUserId:p.actorUserId},p.employeeId,businessDate.slice(0,7),Math.round(input.amount*100),p.purpose);
+  }
   const sourceRef = input.sourceRef ?? `expense:${input.idempotencyKey}`;
   const cashMoveId = await ports.moneyMovement.post(tx, ports.actor, {
     tenantId: ports.tenantId,
@@ -90,6 +99,7 @@ export async function createExpenseThroughTreasury(
     idempotencyKey: input.idempotencyKey,
   });
 
+  if (!prior&&!input.employeePurpose) await assertNoUntypedProductWithdrawal(tx,ports.tenantId,cashMoveId);
   return {
     cashMoveId,
     idempotentReplay: prior != null && prior.CashMoveId === cashMoveId,

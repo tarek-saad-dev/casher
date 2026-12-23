@@ -1,6 +1,7 @@
 import {beforeAll,afterAll,beforeEach,describe,expect,it,vi} from 'vitest';
 import sql from 'mssql';
 import {readFileSync} from 'node:fs';
+import {randomUUID} from 'node:crypto';
 import {NextRequest,NextResponse} from 'next/server';
 const staff=vi.hoisted(()=>({userId:7,activeBranchId:1,tenantId:'413d433e-f36b-1410-8820-009ec495c7e1'}));
 const staffCookie=vi.hoisted(()=>({value:null as string|null}));
@@ -44,12 +45,14 @@ vi.mock('@/lib/catalog/publicPackagesCatalog',()=>({listHomeVisitProIds:async()=
 vi.mock('@/lib/inventory/inventoryMutation.service',()=>({
   InventoryDomainError:class extends Error{},
   applySaleStockDecrements:async()=>{if(auth.stockFails)throw Error('FIXTURE_LATE_STOCK_FAILURE');},
-  reverseSaleStockMovements:async()=>{if(auth.deleteFails)throw Error('FIXTURE_LATE_DELETE_FAILURE');},
+  reverseSaleStockMovements:async()=>{if(auth.deleteFails)throw Error('FIXTURE_LATE_DELETE_FAILURE');return {nextGeneration:2};},
 }));
 vi.mock('@/lib/payroll/employee-target/employee-target-invoice-sync',()=>({enqueueTargetRecalcFromInvoiceSnapshots:async()=>[]}));
 vi.mock('@/lib/posComposition',()=>({buildPosPortsForStaffUser:async()=>({tenantId:staff.tenantId,actor:{}})}));
-vi.mock('@/lib/posSaleTreasuryComposition',()=>({
+vi.mock('@/lib/posSaleTreasuryComposition',async(importOriginal)=>({
+  ...await importOriginal<typeof import('@/lib/posSaleTreasuryComposition')>(),
   buildSaleCashMovePoster:()=>treasuryPoster,buildSaleCashMoveRemover:()=>treasuryRemover,
+  buildSaleCashMoveReplacer:()=>async()=>{throw Error('UNEXPECTED_RECEIPT_REPLACEMENT_FOR_SAME_MONEY');},
 }));
 vi.mock('@/apps/pos/internal/posSaleTreasuryMutationFlag',()=>({isPosSaleTreasuryMutationEnabled:()=>true}));
 vi.mock('@/lib/permissions-server',()=>({
@@ -77,6 +80,7 @@ import {POST as rewardIntentPost} from '@/app/api/public/cut-club/rewards/intent
 import {POST as rewardPurchasePost} from '@/app/api/public/cut-club/rewards/purchase/route';
 import {GET as rewardVoucherGet} from '@/app/api/public/cut-club/rewards/voucher/route';
 import {DELETE as saleDelete, PUT as salePut} from '@/app/api/sales/[id]/route';
+import {GET as versionPreview} from '@/app/api/sales/[id]/versioned-reissue/route';
 // The API authorization, user status and tenant membership checks run for real.
 vi.mock('@/lib/branch',()=>({
   validateUserBranchAccess:async()=>({canOperate:true}),
@@ -186,6 +190,70 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
     process.env.CUT_CLUB_STAGING_ZERO_TRIGGER_SHA256=h.recordset[0].Hash;
   });
   afterAll(async()=>{await pool?.close();});
+  it('actual same-ID versioned reissue preserves receipt and ledger, replay is idempotent in both paths',async()=>{
+    auth.paid=true;
+    for(const extracted of [true,false]){
+      auth.extracted=extracted;
+      const body={requestId:randomUUID(),clientId:7,items:[{proId:39,empId:7,sPrice:200,qty:1,dis:0,disVal:0,bonus:0}],grandTotal:200,payCash:200,payVisa:0,paymentAllocations:[{paymentMethodId:1,amount:200}],paymentMethodId:1,notes:'fixture version reissue'};
+      const created=await salePost(new NextRequest('http://localhost/api/sales',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}));
+      expect(created.status).toBe(201);const id=(await created.json()).invID;
+      const params={params:Promise.resolve({id:String(id)})};
+      const snapshot=async()=>(await pool.request().input('id',sql.Int,id).query(`SELECT
+        (SELECT COUNT(*) FROM dbo.TblinvServHead WHERE invID=@id AND invType=N'مبيعات') Heads,
+        (SELECT COUNT(*) FROM dbo.TblinvServDetail WHERE invID=@id AND invType=N'مبيعات') Lines,
+        (SELECT COUNT(*) FROM dbo.TblCashMove WHERE invID=@id AND invType=N'مبيعات') CashRows,
+        (SELECT SUM(GrandTolal) FROM dbo.TblCashMove WHERE invID=@id AND invType=N'مبيعات') Cash,
+        (SELECT MIN(ID) FROM dbo.TblCashMove WHERE invID=@id AND invType=N'مبيعات') CashId,
+        (SELECT CONVERT(char(10),invDate,23) FROM dbo.TblinvServHead WHERE invID=@id AND invType=N'مبيعات') InvoiceDate`)).recordset[0];
+      const before=await snapshot();
+      const preview=await versionPreview(new NextRequest('http://localhost/api/sales/'+id+'/versioned-reissue'),params);
+      expect(preview.status).toBe(200);const p=await preview.json();
+      const reissue={...body,correctionMode:'same_money_reissue',versionRequestId:randomUUID(),expectedRevisionToken:p.revisionToken,reason:'same money exact version'};
+      const save=(v:Record<string,unknown>)=>salePut(new NextRequest('http://localhost/api/sales/'+id,{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(v)}),params);
+      // Exact reissue must not even call stock mutation handlers.
+      auth.stockFails=true;auth.deleteFails=true;
+      let first;try{first=await save(reissue);}finally{auth.stockFails=false;auth.deleteFails=false;}
+      expect(first.status).toBe(200);const result=await first.json();
+      expect(result).toMatchObject({invID:id,versionedReissue:true,revision:p.revisionAfter,ledgerStable:true});
+      expect(await snapshot()).toEqual(before);
+      const replay=await save(reissue);expect(replay.status).toBe(200);expect(await replay.json()).toMatchObject({invID:id,replayed:true,auditId:result.auditId,revision:p.revisionAfter});
+      expect((await save({...reissue,versionRequestId:randomUUID()})).status).toBe(409);
+      const events=await pool.request().input('audit',sql.BigInt,result.auditId).query(`SELECT ReasonCode,NewData FROM dbo.TblInvoiceCorrectionEvent WHERE SourceAuditId=@audit`);
+      expect(events.recordset).toHaveLength(1);expect(events.recordset[0].ReasonCode).toBe('same_money_reissue');
+      expect(JSON.parse(events.recordset[0].NewData).version).toMatchObject({revisionBefore:p.revisionBefore,revisionAfter:p.revisionAfter,noMutation:true,sameReceiptVerified:true,ledgerStable:true});
+      const nextP=await versionPreview(new NextRequest('http://localhost/api/sales/'+id+'/versioned-reissue'),params);
+      expect(nextP.status).toBe(200);const next=await nextP.json();
+      const changed=await save({...reissue,versionRequestId:randomUUID(),expectedRevisionToken:next.revisionToken,items:[{...body.items[0],proId:22}],reason:'change service same money'});
+      expect(changed.status).toBe(200);expect(await changed.json()).toMatchObject({invID:id,versionedReissue:true,revision:next.revisionAfter,ledgerStable:false});
+      expect(await snapshot()).toEqual(before);
+    }
+  });
+  it('actual normal receipt refund and explicit new-ID reentry reconcile and replay in both POS paths',async()=>{
+    auth.paid=true;
+    for(const extracted of [true,false]){
+      auth.extracted=extracted;
+      const body={requestId:randomUUID(),clientId:7,items:[{proId:39,empId:7,sPrice:200,qty:1,dis:0,disVal:0,bonus:0}],grandTotal:200,payCash:200,payVisa:0,paymentAllocations:[{paymentMethodId:1,amount:200}],paymentMethodId:1,notes:'fixture explicit re-entry'};
+      const send=(data:Record<string,unknown>)=>salePost(new NextRequest('http://localhost/api/sales',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data)}));
+      const created=await send(body);expect(created.status).toBe(201);const oldId=(await created.json()).invID;
+      const cancel=await saleDelete(new NextRequest('http://localhost/api/sales/'+oldId,{method:'DELETE',headers:{'content-type':'application/json'},body:JSON.stringify({reason:'fixture exact refund',refundConfirmed:true,refundAllocations:[{paymentMethodId:1,amount:200}]})}),{params:Promise.resolve({id:String(oldId)})});
+      expect(cancel.status).toBe(200);
+      const evt=await pool.request().input('invoice',sql.Int,oldId).input('tenant',sql.UniqueIdentifier,tenant).query(`SELECT TOP 1 CorrectionEventId FROM dbo.TblInvoiceCorrectionEvent WHERE InvoiceId=@invoice AND TenantId=@tenant AND Disposition=N'refund' ORDER BY OccurredAt DESC,SourceAuditId DESC`);
+      const event=String(evt.recordset[0].CorrectionEventId);
+      const before=(await pool.request().query(`SELECT COUNT(*) AS n FROM dbo.TblinvServHead`)).recordset[0].n;
+      const replacement={...body,requestId:randomUUID(),replacementCorrectionEventId:event};
+      expect((await send({...replacement,requestId:randomUUID(),items:[{...body.items[0],proId:22}]})).status).toBe(409);
+      expect((await pool.request().query('SELECT COUNT(*) AS n FROM dbo.TblinvServHead')).recordset[0].n).toBe(before);
+      const made=await send(replacement);expect(made.status).toBe(201);
+      const newId=(await made.json()).invID;expect(newId).not.toBe(oldId);
+      const replay=await send(replacement);expect(replay.status).toBe(200);expect(await replay.json()).toMatchObject({invID:newId,replayed:true});
+      expect((await send({...replacement,requestId:randomUUID()})).status).toBe(409);
+      const link=await pool.request().input('event',sql.UniqueIdentifier,event).query('SELECT NewInvoiceId,ReconciledCashTotal FROM dbo.TblInvoiceCorrectionReplacement WHERE CorrectionEventId=@event');
+      expect(link.recordset).toEqual([{NewInvoiceId:newId,ReconciledCashTotal:200}]);
+      const cash=await pool.request().input('oldId',sql.Int,oldId).input('newId',sql.Int,newId).query(`SELECT SUM(c.GrandTolal) AS Net FROM dbo.TblCashMove c WHERE (c.invID IN(@oldId,@newId) AND c.invType=N'مبيعات') OR c.ReversalOfCashMoveId IN(SELECT ID FROM dbo.TblCashMove WHERE invID=@oldId AND invType=N'مبيعات')`);
+      expect(cash.recordset[0].Net).toBe(200);
+    }
+  });
+
   beforeEach(async()=>{
     auth.allow=true;auth.extracted=true;auth.stockFails=false;auth.shiftOpen=true;auth.deleteFails=false;auth.mutationAllowed=true;auth.paid=false;
     staffCookie.value=fixtureStaffToken();
@@ -303,7 +371,7 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
           (SELECT COUNT(*) FROM dbo.ReferralProgramAllocation WHERE ReferrerClientID=7) Awards,
           (SELECT COUNT(*) FROM dbo.TblReferralDiscountVoucher WHERE ReferrerClientID=7) Vouchers,
           (SELECT COUNT(*) FROM dbo.TblPosSaleRequest) Requests,
-          (SELECT COUNT(*) FROM dbo.TblCashMove) CashRows,
+          (SELECT COUNT(*) FROM dbo.TblCashMove WHERE ISNULL(IsReversed,0)=0 AND ReversalOfCashMoveId IS NULL) CashRows,
           (SELECT COUNT(*) FROM dbo.TblinvServPayment) PaymentRows`)).recordset[0];
       const before=await financial();
       expect(before).toEqual({Invoices:0,Claims:0,Awards:0,Vouchers:0,Requests:0,CashRows:0,PaymentRows:1});
@@ -423,12 +491,14 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
         WHERE h.invID=@invoice`)).recordset[0];
       expect(payment).toEqual({SubTotal:200,Dis:30,DisVal:60,GrandTotal:140,PayValue:140});
       const cancel=()=>saleDelete(new NextRequest('http://localhost/api/sales/'+receipt.invID,{
-        method:'DELETE',headers:{'content-type':'application/json'},body:JSON.stringify({reason:'fixture dynamic voucher refund'})}),
+        method:'DELETE',headers:{'content-type':'application/json'},body:JSON.stringify({reason:'fixture dynamic voucher refund',refundConfirmed:true,refundAllocations:[{paymentMethodId:1,amount:140}]})}),
         {params:Promise.resolve({id:String(receipt.invID)})});
       auth.deleteFails=true;
       try{expect((await cancel()).status).toBe(500);}finally{auth.deleteFails=false;}
       expect(await voucherState()).toMatchObject({Status:'USED',UsedInvID:receipt.invID});
       const cancelled=await cancel();expect(cancelled.status).toBe(200);
+      const cashReversalProof=await pool.request().input('invoice',sql.Int,receipt.invID).query(`SELECT o.GrandTolal AS Original,r.GrandTolal AS Reversal,o.IsReversed FROM dbo.TblCashMove o JOIN dbo.TblCashMove r ON r.ReversalOfCashMoveId=o.ID WHERE o.invID=@invoice AND o.invType=N'مبيعات'`);
+      expect(cashReversalProof.recordset).toEqual([{Original:140,Reversal:-140,IsReversed:true}]);
       expect(await voucherState()).toEqual(unspent);
       expect(await financial()).toMatchObject({Invoices:1,Claims:1,Awards:1,Vouchers:1,CashRows:1,PaymentRows:2});
       expect((await cancel()).status).toBe(404);
@@ -481,7 +551,7 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
       expect((await send(useCredit)).status).toBe(200);
       expect(await creditState()).toEqual({earnedMinor:5000,spentMinor:3000,availableMinor:2000});
       const refundCredit=(id:number)=>saleDelete(new NextRequest('http://localhost/api/sales/'+id,{
-        method:'DELETE',headers:{'content-type':'application/json'},body:JSON.stringify({reason:'fixture credit refund'})}),
+        method:'DELETE',headers:{'content-type':'application/json'},body:JSON.stringify({reason:'fixture credit refund',refundConfirmed:true,refundAllocations:[{paymentMethodId:1,amount:id===creditInvoice?170:150}]})}),
         {params:Promise.resolve({id:String(id)})});
       auth.deleteFails=true;
       try{expect((await refundCredit(creditInvoice)).status).toBe(500);}finally{auth.deleteFails=false;}
@@ -846,7 +916,7 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
     expect(final.recordset[0]).toEqual({Cash:0,Payments:0,Requests:2,Cancels:2});
     const ledgers=await pool.request().query("SELECT (SELECT COUNT(*) FROM dbo.TreasuryMovementRegistry) AS Treasury,(SELECT COUNT(*) FROM dbo.TblLoyaltyPointLedger) AS Loyalty");
     expect(ledgers.recordset[0]).toEqual({Treasury:0,Loyalty:0});
-    expect(treasuryRemover).toHaveBeenCalledTimes(extracted?2:0);
+    expect(treasuryRemover).not.toHaveBeenCalled(); // zero-paid cancels must not manufacture a Treasury movement
   });
   // Real member authentication + purchase routes and both POS transaction
   // owners use the SAME disposable pool. Staff cookie/user/membership are real;
