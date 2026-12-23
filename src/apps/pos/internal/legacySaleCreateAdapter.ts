@@ -1,4 +1,5 @@
 import 'server-only';
+import { linkVerifiedInvoiceReplacement } from '@/lib/sales/invoiceCorrectionReplacement';
 import { stageVoucherOnNewSale, assertVoucherZeroCollection, assertVoucherInvoiceHasNoCollection, requireCutClubZeroPayment, assertNoCutClubInternalPayment } from '@/lib/cut-club/stagingInvoiceClaim';
 import { preparePosReferral, finalizePosReferral, type PosReferralSaleFields } from '@/lib/referrals/posReferralTransaction';
 import {hasUnsupportedDynamicQuote} from '@/lib/referrals/dynamicPosPreviewContract';
@@ -31,6 +32,7 @@ export type LegacySaleCreateItemInput = {
 
 export type LegacySaleCreateTransactionInput = PosReferralSaleFields & {
   cutClubVoucherCode?: unknown;
+  replacementCorrectionEventId?: string;
   items: LegacySaleCreateItemInput[];
   clientId: number | null;
   notes: string;
@@ -411,5 +413,9 @@ export async function executeLegacySaleCreateTransaction(
     await confirmStagingDecemberReferral(transaction, { invoiceId: newInvID, clientId, branchId });
     await finalizePosReferral(transaction, referral, { invID: newInvID, invType, expectedGrandTotal: grandTotal });
   }
+  if(input.replacementCorrectionEventId)await linkVerifiedInvoiceReplacement(transaction,{
+    correctionEventId:input.replacementCorrectionEventId,tenantId:String(input.tenantId??''),branchId,
+    newInvoiceId:newInvID,newInvoiceType:invType,businessDayId,shiftMoveId:shiftMoveID,actorUserId:userID,
+  });
   return { invID: newInvID, invType, targetRecalcScopes };
 }

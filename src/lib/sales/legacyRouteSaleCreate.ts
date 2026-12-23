@@ -1,4 +1,5 @@
 import 'server-only';
+import { linkVerifiedInvoiceReplacement } from '@/lib/sales/invoiceCorrectionReplacement';
 import {stagingVoucherPilotScopeEnabled} from '@/lib/referrals/programStagingVoucherPilotPolicy';
 import {disposableDynamicCheckoutEnabled,enrollDisposableDynamicAwardTransaction,enrollDisposableDynamicVoucherTransaction,enrollDisposableDynamicCreditTransaction,enrollStagingVoucherPilotTransaction} from '@/lib/referrals/programWriterRollbackGuard';
 import {ReferralCheckoutError} from '@/lib/referrals/referralCheckoutPolicy';
@@ -46,6 +47,7 @@ type LegacySaleCreateItemInput = {
 
 type LegacySaleCreateTransactionInput = PosReferralSaleFields & {
   cutClubVoucherCode?: unknown;
+  replacementCorrectionEventId?: string;
   items: LegacySaleCreateItemInput[];
   clientId: number | null;
   notes: string;
@@ -399,6 +401,10 @@ export async function executeInRouteSaleCreateTransaction(
     await confirmStagingDecemberReferral(transaction, { invoiceId: newInvID, clientId, branchId });
     await finalizePosReferral(transaction, referral, { invID: newInvID, invType, expectedGrandTotal: grandTotal });
   }
+  if(input.replacementCorrectionEventId)await linkVerifiedInvoiceReplacement(transaction,{
+    correctionEventId:input.replacementCorrectionEventId,tenantId:String(input.tenantId??''),branchId,
+    newInvoiceId:newInvID,newInvoiceType:invType,businessDayId,shiftMoveId:shiftMoveID,actorUserId:userID,
+  });
   return { invID: newInvID, invType, targetRecalcScopes };
 }
 
