@@ -25,6 +25,7 @@ describe('EmployeeLedgerPanel target separation', () => {
           ok: true,
           json: async () => ({
             ledgerDualWriteEnabled: true,
+            tableBranches: [{branchId:1,branchCode:'GLEEM',branchName:'جليم'},{branchId:3,branchCode:'CAMP_CAESAR',branchName:'كامب شيزار'}],
             ...(productEnabled ? { productTarget: { available:true, authorizedBranchIds:[1], netMinorByEmployeeBranch:{'12:1':3000} } } : {}),
             employees: [
               {
