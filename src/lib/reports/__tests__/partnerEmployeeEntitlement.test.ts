@@ -42,7 +42,7 @@ describe('partner employee entitlement is a display projection', () => {
     expect(ui).not.toContain('row.entitlement.deductions');
     expect(ui).not.toContain('row.entitlement.verifiedPeriodWithdrawals');
     const pdf = fs.readFileSync('src/lib/services/partnersReportPdfService.ts','utf8');
-    expect(pdf).toContain('row.entitlement.net');
+    expect(pdf).toContain('row.entitlement?.net');
     expect(pdf).not.toContain('row.salaryAndTarget');
     expect(pdf).not.toContain('row.paidSalaryAndAdvances');
   });
