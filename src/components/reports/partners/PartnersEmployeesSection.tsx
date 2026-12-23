@@ -49,7 +49,7 @@ export default function PartnersEmployeesSection({
     <section className="w-full min-w-0 bg-card border border-border rounded-xl p-3 sm:p-4 md:p-6 print:break-inside-avoid">
       <h2 className="text-base sm:text-lg font-bold text-foreground mb-1 sm:mb-2">الموظفون</h2>
       <p className="text-xs text-muted-foreground mb-3 sm:mb-4">
-        استلم راتب = استحقاق الدفتر فقط (راتب + تارجت). سلف = السحب الزائد بعد خصم الاستحقاق والتمويل والتسوية بين الفروع — التسوية لا تزيد الراتب.
+        {showSalaryBreakdown ? 'الاستحقاق الإجمالي − خصومات الموظف = صافي الاستحقاق (ليس مبلغًا مدفوعًا). المدفوع المثبت هو حركات خزنة مرتبطة. الأرقام التوضيحية لا تغيّر توزيع الأرباح الحالي.' : 'صافي المستحق حسب أرقام تقرير الشركاء، وليس مبلغًا مدفوعًا. السلف حسب الحساب الحالي.'}
       </p>
 
       {loading && rows.length === 0 ? (
@@ -71,14 +71,24 @@ export default function PartnersEmployeesSection({
                   {row.employeeName}
                 </h3>
                 <MobileValueRow
-                  label="استلم راتب (راتب + تارجت)"
+                  label={showSalaryBreakdown ? "الاستحقاق الإجمالي" : "صافي المستحق"}
                   value={
                     <span className="flex flex-col items-end gap-0.5">
-                      <span>{formatPartnersCurrency(row.salaryAndTarget)}</span>
+                      <span>{showSalaryBreakdown ? formatPartnersCurrency(row.salaryAndTarget) : row.entitlement?.net !== undefined ? formatPartnersCurrency(row.entitlement.net) : "غير متاح"}</span>
                       {showSalaryBreakdown && (
                         <span className="text-[11px] font-normal text-muted-foreground">
                           راتب {formatPartnersCurrency(row.ledgerSalary)} + تارجت{' '}
                           {formatPartnersCurrency(row.ledgerTarget)}
+                        </span>
+                      )}
+                      {showSalaryBreakdown && row.entitlement?.basis === "ledger" && (
+                        <span className="block text-xs text-muted-foreground font-normal">
+                          
+                          <span className="block">الخصومات: {formatPartnersCurrency(row.entitlement.deductions)}</span>
+                          <span className="block font-semibold text-foreground">صافي الاستحقاق: {formatPartnersCurrency(row.entitlement.net)}</span>
+                          {showSalaryBreakdown && row.entitlement.basis === 'ledger' && (
+                            <span className="block">مدفوع من الخزنة خلال الفترة (مثبت): {row.entitlement.verifiedPeriodWithdrawals == null ? 'غير مثبت' : formatPartnersCurrency(row.entitlement.verifiedPeriodWithdrawals)}</span>
+                          )}
                         </span>
                       )}
                     </span>
@@ -102,10 +112,12 @@ export default function PartnersEmployeesSection({
             <article className="w-full min-w-0 rounded-lg border border-success/30 bg-success-soft p-3 sm:p-4 space-y-3">
               <h3 className="text-base font-bold text-foreground">الإجمالي</h3>
               <MobileValueRow
-                label="إجمالي استلم راتب (راتب + تارجت)"
-                value={formatPartnersCurrency(totals.totalSalaryAndTarget ?? 0)}
+                label={showSalaryBreakdown ? "إجمالي الاستحقاق" : "إجمالي صافي المستحق"}
+                value={showSalaryBreakdown ? formatPartnersCurrency(totals.totalSalaryAndTarget ?? 0) : totals.totalNetEntitlement !== undefined ? formatPartnersCurrency(totals.totalNetEntitlement) : "غير متاح"}
                 valueClassName="text-warning"
               />
+              {showSalaryBreakdown && totals.totalEntitlementDeductions !== undefined && <MobileValueRow label="إجمالي الخصومات" value={formatPartnersCurrency(totals.totalEntitlementDeductions)} />}
+              {showSalaryBreakdown && totals.totalNetEntitlement !== undefined && <MobileValueRow label="إجمالي صافي الاستحقاق" value={formatPartnersCurrency(totals.totalNetEntitlement)} />}
               <MobileValueRow
                 label="إجمالي السلف"
                 value={formatPartnersCurrency(totals.totalAdvanceExcess ?? 0)}
@@ -120,7 +132,7 @@ export default function PartnersEmployeesSection({
               <thead>
                 <tr className="border-b border-border text-muted-foreground print:border-zinc-300 print:text-zinc-600">
                   <th className="text-right py-3 px-2 font-medium">الموظف</th>
-                  <th className="text-right py-3 px-2 font-medium">استلم راتب (راتب + تارجت)</th>
+                  <th className="text-right py-3 px-2 font-medium">{showSalaryBreakdown ? "الاستحقاق الإجمالي" : "صافي المستحق"}</th>
                   <th
                     className="text-right py-3 px-2 font-medium"
                     title="ما زاد عن الراتب + التارجت + التمويل بعد خصم التسوية بين الفروع"
@@ -140,12 +152,22 @@ export default function PartnersEmployeesSection({
                     </td>
                     <td className="py-3 px-2 tabular-nums">
                       <span className="block text-warning font-medium">
-                        {formatPartnersCurrency(row.salaryAndTarget)}
+                        {showSalaryBreakdown ? formatPartnersCurrency(row.salaryAndTarget) : row.entitlement?.net !== undefined ? formatPartnersCurrency(row.entitlement.net) : "غير متاح"}
                       </span>
                       {showSalaryBreakdown && (
                         <span className="block text-[10px] text-muted-foreground font-normal print:text-zinc-600">
                           راتب {formatPartnersCurrency(row.ledgerSalary)} + تارجت{' '}
                           {formatPartnersCurrency(row.ledgerTarget)}
+                        </span>
+                      )}
+                      {showSalaryBreakdown && row.entitlement?.basis === "ledger" && (
+                        <span className="block text-xs text-muted-foreground font-normal">
+                          
+                          <span className="block">الخصومات: {formatPartnersCurrency(row.entitlement.deductions)}</span>
+                          <span className="block font-semibold text-foreground">صافي الاستحقاق: {formatPartnersCurrency(row.entitlement.net)}</span>
+                          {showSalaryBreakdown && row.entitlement.basis === 'ledger' && (
+                            <span className="block">مدفوع من الخزنة خلال الفترة (مثبت): {row.entitlement.verifiedPeriodWithdrawals == null ? 'غير مثبت' : formatPartnersCurrency(row.entitlement.verifiedPeriodWithdrawals)}</span>
+                          )}
                         </span>
                       )}
                     </td>
@@ -164,11 +186,13 @@ export default function PartnersEmployeesSection({
                   <td className="py-3 px-2 text-foreground print:text-black">الإجمالي</td>
                   <td className="py-3 px-2 tabular-nums">
                     <span className="block text-[10px] text-muted-foreground font-normal print:text-zinc-600 mb-0.5">
-                      إجمالي استلم راتب (راتب + تارجت)
+                      {showSalaryBreakdown ? 'إجمالي الاستحقاق' : 'إجمالي صافي المستحق'}
                     </span>
                     <span className="text-warning print:text-amber-700">
-                      {formatPartnersCurrency(totals.totalSalaryAndTarget ?? 0)}
+                      {showSalaryBreakdown ? formatPartnersCurrency(totals.totalSalaryAndTarget ?? 0) : totals.totalNetEntitlement !== undefined ? formatPartnersCurrency(totals.totalNetEntitlement) : "غير متاح"}
                     </span>
+                    {showSalaryBreakdown && totals.totalEntitlementDeductions !== undefined && <span className="block text-xs">الخصومات: {formatPartnersCurrency(totals.totalEntitlementDeductions)}</span>}
+                    {showSalaryBreakdown && totals.totalNetEntitlement !== undefined && <span className="block text-xs">صافي الاستحقاق: {formatPartnersCurrency(totals.totalNetEntitlement)}</span>}
                   </td>
                   <td className="py-3 px-2 tabular-nums">
                     <span className="block text-[10px] text-muted-foreground font-normal print:text-zinc-600 mb-0.5">
