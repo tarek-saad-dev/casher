@@ -175,7 +175,10 @@ export async function GET() {
     const row = result.recordset[0] || defaults;
     const branchDetails = await getBranchById(branch.branchId);
 
-    let readiness: { isReadyForPublicLive: boolean; blockers: Array<{ title: string }> } | null = null;
+    let readiness: {
+      isReadyForPublicLive: boolean;
+      publicLiveBlockers: Array<{ title: string }>;
+    } | null = null;
     try {
       const { evaluateBranchReadiness } = await import("@/lib/branch/branchReadinessService");
       readiness = await evaluateBranchReadiness(branch.branchId);
@@ -194,7 +197,7 @@ export async function GET() {
         // One switch: it may enable booking and publish the branch, but only when the branch is
         // publishable by its own lifecycle state. The screen reads these to disable it and explain.
         readyForPublicLive: readiness?.isReadyForPublicLive ?? false,
-        publishBlockers: readiness?.blockers.slice(0, 3).map((b) => b.title) ?? [],
+        publishBlockers: readiness?.publicLiveBlockers.slice(0, 3).map((b) => b.title) ?? [],
         defaultOpenTime: branchDetails?.defaultOpenTime ?? null,
         defaultCloseTime: branchDetails?.defaultCloseTime ?? null,
       },
@@ -254,7 +257,7 @@ export async function PATCH(request: NextRequest) {
         const { evaluateBranchReadiness } = await import("@/lib/branch/branchReadinessService");
         const readiness = await evaluateBranchReadiness(branch.branchId);
         if (!readiness.isReadyForPublicLive) {
-          const first = readiness.blockers[0]?.title;
+          const first = readiness.publicLiveBlockers[0]?.title;
           return NextResponse.json(
             {
               ok: false,
@@ -262,7 +265,7 @@ export async function PATCH(request: NextRequest) {
                 ? `الفرع مش جاهز للنشر للعملاء بعد: ${first}`
                 : "الفرع مش جاهز للنشر للعملاء بعد — كمّل مراجعة جاهزية الفرع الأول",
               readyForPublicLive: false,
-              publishBlockers: readiness.blockers.slice(0, 3).map((b) => b.title),
+              publishBlockers: readiness.publicLiveBlockers.slice(0, 3).map((b) => b.title),
             },
             { status: 409 },
           );

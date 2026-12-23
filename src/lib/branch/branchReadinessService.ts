@@ -32,6 +32,12 @@ export type BranchReadinessEvaluation = {
   isReadyForInternalLive: boolean;
   isReadyForPublicLive: boolean;
   blockers: BranchReadinessItem[];
+  /**
+   * The blockers that actually stop a branch going public. `blockers` mixes every stage, so on a
+   * live branch it also lists smoke-stage conditions that a live branch can never satisfy (a
+   * disabled booking row, public booking off) — true for the stage, a lie about the branch.
+   */
+  publicLiveBlockers: BranchReadinessItem[];
   warnings: BranchReadinessItem[];
   sections: Array<{ section: string; items: BranchReadinessItem[] }>;
   evaluatedAt: string;
@@ -1051,6 +1057,7 @@ export async function evaluateBranchReadiness(
     isReadyForInternalLive: readyFor('internal_live', items),
     isReadyForPublicLive: readyFor('public_live', items),
     blockers,
+    publicLiveBlockers: blockers.filter((b) => b.requiredFor.includes('public_live')),
     warnings,
     sections: [...sectionMap.entries()].map(([section, sectionItems]) => ({
       section,
