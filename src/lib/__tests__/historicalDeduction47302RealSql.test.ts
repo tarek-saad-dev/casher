@@ -124,8 +124,12 @@ describe.runIf(process.env.HISTORICAL_CORRECTION_FIXTURE==='1')('exact historica
       expect((await GET(get())).status).toBe(409);
       await pool.request().input('h',genuineSql.NVarChar(genuineSql.MAX),sourceHistory).query('UPDATE dbo.TblCashMove SET EditHistory=@h WHERE ID=47302');
       expect(await getCounts()).toEqual(original);
+      const rePreview=await GET(get());expect(rePreview.status).toBe(200);
+      expect(await rePreview.json()).toMatchObject({expectedFingerprint:preview.expectedFingerprint,applyEnabled:true});
       await pool.request().query("EXEC(N'CREATE TRIGGER dbo.FixtureEventFailure ON dbo.HistoricalDeduction47302CorrectionEvent AFTER INSERT AS THROW 51092, ''fixture event write failed'', 1;')");
+      const log=vi.spyOn(console,'error').mockImplementation(()=>{});
       expect((await POST(request(approval))).status).toBe(500);
+      expect(log.mock.calls.flat().join(' ')).toContain('fixture event write failed');log.mockRestore();
       expect(await getCounts()).toEqual(original);
       expect(await cashRows()).toEqual(originalCash);
       await pool.request().query('DROP TRIGGER dbo.FixtureEventFailure;');
