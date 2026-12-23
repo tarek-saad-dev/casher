@@ -126,6 +126,7 @@ export default function PosPage() {
     setDiscountPercent, setDiscountValue,
     applyDiscountToLargestLine,
     applyFreeServiceLine,
+    applyServiceDiscountLine,
     setPaymentMethod,
     setPaymentAllocations,
     setNotes, setShift, clearItems, reset,
@@ -1527,10 +1528,17 @@ export default function PosPage() {
           open={vouchersOpen}
           onClose={() => setVouchersOpen(false)}
           cartServiceIds={state.items.map((i) => i.ProID)}
+          cartLines={state.items}
           onUseVoucher={(inventoryId, itemType, value, nameAr, serviceId) => {
             if (itemType === 'FREE_SERVICE' && serviceId !== null) {
               if (applyFreeServiceLine(serviceId)) addToast('success', `تم تطبيق: ${nameAr} — الخدمة بقت مجانية`);
               else addToast('error', `اتسجل استخدام ${nameAr}، بس الخدمة مش في الفاتورة. ضيفها بخصم 100%`);
+              return;
+            }
+            // Rewards v2: the discount goes on the reward's own service line only.
+            if (itemType === 'DISCOUNT_PERCENT' && serviceId !== null && value) {
+              if (applyServiceDiscountLine(serviceId, value)) addToast('success', `تم تطبيق: ${nameAr} — خصم ${value}% على الخدمة`);
+              else addToast('error', `اتسجل استخدام ${nameAr}، بس مفيش سطر للخدمة من غير خصم. اعمل خصم ${value}% على الخدمة يدوي`);
               return;
             }
             addToast('success', `تم تطبيق: ${nameAr}`);

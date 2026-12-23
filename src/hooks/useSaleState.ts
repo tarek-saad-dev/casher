@@ -7,6 +7,7 @@ import {
   computeServiceLineTotals,
 } from '@/lib/sales/service-line-totals';
 import { applyHomeVisitExclusivity } from '@/lib/catalog/groomOptionalAddons';
+import { findServiceRewardLine } from '@/lib/cut-club/serviceRewardLine';
 
 // ───────────────────────── Actions ─────────────────────────
 
@@ -305,9 +306,26 @@ export function useSaleState() {
   /** CUT CLUB free-service reward: make one undiscounted line of that service free. */
   const applyFreeServiceLine = useCallback(
     (proId: number): boolean => {
-      const target = state.items.find(i => i.ProID === proId && i.Qty === 1 && i.Dis < 100 && i.SPrice > 0);
+      const target = findServiceRewardLine(state.items, proId, 'FREE_SERVICE');
       if (!target) return false;
       const lineTotals = computeServiceLineTotals({ sPrice: target.SPrice, qty: target.Qty, discountPercent: 100 });
+      dispatch({
+        type: 'UPDATE_ITEM',
+        id: target.id,
+        patch: { Dis: lineTotals.discountPercent, DisVal: lineTotals.discountValue, SPriceAfterDis: lineTotals.netAmount },
+      });
+      return true;
+    },
+    [state.items],
+  );
+
+  /** CUT CLUB discount reward (rewards v2): the reward's percent off one line of that service with no discount yet. */
+  const applyServiceDiscountLine = useCallback(
+    (proId: number, percent: number): boolean => {
+      if (!Number.isSafeInteger(percent) || percent < 1 || percent > 99) return false;
+      const target = findServiceRewardLine(state.items, proId, 'DISCOUNT_PERCENT');
+      if (!target) return false;
+      const lineTotals = computeServiceLineTotals({ sPrice: target.SPrice, qty: target.Qty, discountPercent: percent });
       dispatch({
         type: 'UPDATE_ITEM',
         id: target.id,
@@ -322,6 +340,7 @@ export function useSaleState() {
     state,
     totals,
     applyFreeServiceLine,
+    applyServiceDiscountLine,
     setCustomer,
     setBarber,
     addItem,

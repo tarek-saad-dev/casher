@@ -30,6 +30,8 @@ export type MemberGems = {
   tierName: string;
   nextTier: { code: 'SILVER'|'GOLD'; name: string; gemsNeeded: number } | null;
   history: Array<{ id: string; title: string; occurredAt: string; gemsDelta: number }>;
+  /** Rewards v2 only: gems the customer can still spend on rewards. */
+  available?: number;
 };
 
 function nonnegative(n: unknown): number | null {
@@ -133,6 +135,8 @@ async function loadMemberGems(tenantId:string,clientId:number):Promise<{payload:
         balance:g.gems,tierCode:g.gemTier,tierName:g.gemTierName,
         nextTier:g.nextTier&&g.nextTier.code!=='GUEST'?{code:g.nextTier.code,name:g.nextTier.name,gemsNeeded:g.nextTier.gemsNeeded}:null,
         history:g.history,
+        // Rewards v2: gems the customer can still spend (balance stays gems earned, which tiers count).
+        ...(g.gemsAvailable!==undefined?{available:g.gemsAvailable}:{}),
       },
     };
   }catch{return null;}

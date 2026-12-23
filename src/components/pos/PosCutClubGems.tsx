@@ -5,7 +5,9 @@ import {Gem,Loader2} from 'lucide-react';
 
 type Tier='GUEST'|'SILVER'|'GOLD';
 export type PosGems={gems:number;gemTier:Tier;gemTierName:string;nextTier:{code:Tier;name:string;gemsNeeded:number}|null;
-  currentTierName:string|null;effectiveTierName:string|null;raisedByGems:boolean};
+  currentTierName:string|null;effectiveTierName:string|null;raisedByGems:boolean;
+  /** Rewards v2 only: gems spent on rewards and gems left to spend. */
+  gemsSpent?:number;gemsAvailable?:number};
 type State={kind:'loading'}|{kind:'hidden'}|{kind:'error'}|{kind:'ready';g:PosGems};
 const tiers:readonly Tier[]=['GUEST','SILVER','GOLD'];
 const text=(v:unknown,max=60)=>typeof v==='string'&&v.trim()&&v.length<=max?v:null;
@@ -26,8 +28,14 @@ export function parsePosGems(value:unknown,clientId:number):PosGems|null{
     nextTier={code:n.code as Tier,name,gemsNeeded:need};
   }
   if(typeof v.raisedByGems!=='boolean')return null;
+  let spend:{gemsSpent:number;gemsAvailable:number}|null=null;
+  if(v.gemsAvailable!==undefined||v.gemsSpent!==undefined){
+    const spent=Number(v.gemsSpent),available=Number(v.gemsAvailable);
+    if(!Number.isSafeInteger(spent)||spent<0||!Number.isSafeInteger(available)||available<0||available!==Math.max(0,gems-spent))return null;
+    spend={gemsSpent:spent,gemsAvailable:available};
+  }
   return {gems,gemTier:v.gemTier as Tier,gemTierName,nextTier,currentTierName:text(v.currentTierName),
-    effectiveTierName:text(v.effectiveTierName),raisedByGems:v.raisedByGems};
+    effectiveTierName:text(v.effectiveTierName),raisedByGems:v.raisedByGems,...(spend??{})};
 }
 
 /** The selected customer's gems and tier. Shows nothing when switched off. */
@@ -63,6 +71,8 @@ export default function PosCutClubGems({clientId}:{clientId:number}){
       {state.g.nextTier
         ?<p className="text-[11px] text-muted-foreground" data-testid="pos-cut-club-gems-next">فاضل {state.g.nextTier.gemsNeeded} {state.g.nextTier.gemsNeeded===1?'جوهرة':'جواهر'} على {state.g.nextTier.name}</p>
         :<p className="text-[11px] text-muted-foreground">وصل لأعلى مستوى بالجواهر</p>}
+      {state.g.gemsAvailable!==undefined&&<p className="text-[11px] text-muted-foreground" data-testid="pos-cut-club-gems-available">
+        متاح يصرف منهم على المكافآت: <span className="font-semibold tabular-nums">{state.g.gemsAvailable}</span>. الصرف مبينزلش المستوى.</p>}
       <p className="text-[11px] text-muted-foreground">العميل بياخد جوهرة مع كل صاحب جديد يجي بكوده ويدفع.</p>
     </>}
   </section>;

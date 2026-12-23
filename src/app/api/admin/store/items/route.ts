@@ -10,6 +10,7 @@ import {
   getAllStoreItemsAdmin,
   createStoreItem,
 } from "@/lib/store/store.service";
+import { rewardPricingV2Enabled, websiteRewardProblem } from "@/lib/cut-club/rewardPricingV2";
 
 export const runtime = "nodejs";
 
@@ -33,7 +34,8 @@ export async function GET(req: NextRequest) {
 
     const items = await getAllStoreItemsAdmin(filters);
 
-    return NextResponse.json({ ok: true, items });
+    // The admin form shows the gems price and the discount-on-a-service fields only while rewards v2 is on.
+    return NextResponse.json({ ok: true, items, pricingV2Enabled: rewardPricingV2Enabled() });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Unknown error";
     console.error("[admin/store/items GET] error:", message);
@@ -63,6 +65,20 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const v2 = rewardPricingV2Enabled();
+    if (body.priceGems !== undefined && !v2) {
+      return NextResponse.json({ ok: false, error: "سعر الجواهر لسه مش متفعّل" }, { status: 400 });
+    }
+    const priceGems = v2 ? (body.priceGems ?? 0) : 0;
+    if (v2) {
+      // A reward the website sells must be one the cashier can apply: a real service, a price, a whole percent.
+      const problem = websiteRewardProblem({
+        itemType: body.itemType, value: body.value ?? null, serviceId: body.serviceId ?? null,
+        priceCoins: body.priceCoins, priceGems,
+      });
+      if (problem) return NextResponse.json({ ok: false, error: problem }, { status: 400 });
+    }
+
     const item = await createStoreItem({
       categoryId: body.categoryId ?? 1,
       code: String(body.code),
@@ -72,6 +88,7 @@ export async function POST(req: NextRequest) {
       descriptionEn: body.descriptionEn ?? "",
       itemType: body.itemType,
       priceCoins: body.priceCoins,
+      priceGems,
       value: body.value ?? null,
       serviceId: body.serviceId ?? null,
       productId: body.productId ?? null,

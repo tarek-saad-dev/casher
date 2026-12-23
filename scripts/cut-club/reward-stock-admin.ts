@@ -54,6 +54,14 @@ async function main() {
       console.log(`Receipt table (migration 049): ${x?.Cmd === 1 && x?.Col === 1 ? 'present' : 'MISSING'}`);
       console.log(`Active customer vouchers: ${x?.Vouchers}`);
       console.log(`Purchase switch: ${process.env.CUT_CLUB_REWARD_PURCHASE_PRODUCTION === '1' ? 'on' : 'off'}`);
+      // Rewards v2 (discounts, gems price): needs DRVO migration 050 before it is switched on.
+      const v2 = await pool.request().query<{ Gems: number; Charged: number; Rules: number }>(`
+        SELECT CASE WHEN COL_LENGTH(N'dbo.TblLoyaltyStoreItem',N'PriceGems') IS NOT NULL THEN 1 ELSE 0 END AS Gems,
+          CASE WHEN COL_LENGTH(N'dbo.CutClubRewardCommand',N'GemsCharged') IS NOT NULL THEN 1 ELSE 0 END AS Charged,
+          CASE WHEN EXISTS(SELECT 1 FROM sys.check_constraints WHERE name=N'CK_CutClubRewardCommand_Charged') THEN 1 ELSE 0 END AS Rules`);
+      const y = v2.recordset[0];
+      console.log(`Gems columns (migration 050): ${y?.Gems === 1 && y?.Charged === 1 && y?.Rules === 1 ? 'present' : 'MISSING'}`);
+      console.log(`Rewards v2 switch: ${process.env.CUT_CLUB_REWARD_PRICING_V2_ENABLED === 'true' ? 'on' : 'off'}`);
       return;
     }
     const tx = new sql.Transaction(pool);

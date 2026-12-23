@@ -11,6 +11,9 @@ on:
       - 'src/lib/__tests__/cutClubProductionRewardPurchaseRealSql.test.ts'
       - 'scripts/cut-club/ci/seed-reward-production-ephemeral.cjs'
       - 'db/drvo-migrations/049-cut-club-reward-command/**'
+      - 'db/drvo-migrations/050-cut-club-reward-pricing-v2/**'
+      - 'src/lib/cut-club/rewardPricingV2.ts'
+      - 'src/lib/__tests__/cutClubRewardPricingV2RealSql.test.ts'
       - '.github/workflows/cut-club-reward-production-real-sql.yml'
 permissions:
   contents: read
@@ -48,7 +51,9 @@ jobs:
           test "$CUT_CLUB_REWARD_EPHEMERAL_HOST" = "127.0.0.1"
           test -z "${CLOUD_DB_SERVER:-}"
           test -z "${DB_SERVER:-}"
-      - name: Seed disposable database and apply migration 049 twice
+      - name: Seed disposable database and apply migrations 049 and 050 twice
         run: node scripts/cut-club/ci/seed-reward-production-ephemeral.cjs
       - name: Production-mode purchase, stock, replay, race and refusals
         run: npx vitest run src/lib/__tests__/cutClubProductionRewardPurchaseRealSql.test.ts
+      - name: Rewards v2 discounts, coins and gems, gem race and refusals
+        run: npx vitest run src/lib/__tests__/cutClubRewardPricingV2RealSql.test.ts

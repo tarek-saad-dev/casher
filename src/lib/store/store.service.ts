@@ -19,6 +19,10 @@ import {
   calculateExpiryDate,
 } from "./store.helpers";
 import { isValidItemId, isValidClientId } from "./store.validators";
+import { rewardPricingV2Enabled } from "@/lib/cut-club/rewardPricingV2";
+
+/** The gems price column exists only after DRVO migration 050; read it only while rewards v2 is on. */
+const priceGemsColumn = () => (rewardPricingV2Enabled() ? "si.PriceGems," : "");
 
 // ============================================
 // Get All Store Categories
@@ -234,6 +238,7 @@ export async function getStoreItemById(
       si.DescriptionEn,
       si.ItemType,
       si.PriceCoins,
+      ${priceGemsColumn()}
       si.Value,
       si.ServiceID,
       si.ProductID,
@@ -551,6 +556,7 @@ export async function getAllStoreItemsAdmin(
       si.DescriptionEn,
       si.ItemType,
       si.PriceCoins,
+      ${priceGemsColumn()}
       si.Value,
       si.ServiceID,
       si.ProductID,
@@ -606,6 +612,7 @@ export async function createStoreItem(
     .input("descriptionEn", sql.NVarChar(500), data.descriptionEn || "")
     .input("itemType", sql.NVarChar(50), data.itemType)
     .input("priceCoins", sql.Decimal(18, 2), data.priceCoins)
+    .input("priceGems", sql.Int, data.priceGems ?? 0)
     .input("value", sql.Decimal(18, 2), data.value)
     .input("serviceId", sql.Int, data.serviceId)
     .input("productId", sql.Int, data.productId)
@@ -620,14 +627,14 @@ export async function createStoreItem(
     .input("sortOrder", sql.Int, data.sortOrder).query(`
       INSERT INTO [dbo].[TblLoyaltyStoreItem] (
         CategoryID, Code, NameAr, NameEn, DescriptionAr, DescriptionEn,
-        ItemType, PriceCoins, Value, ServiceID, ProductID, MinTierID,
+        ItemType, PriceCoins, ${rewardPricingV2Enabled() ? "PriceGems, " : ""}Value, ServiceID, ProductID, MinTierID,
         StockQuantity, UnlimitedStock, ExpiresAfterDays, ImageUrl, BadgeText,
         IsFeatured, IsActive, SortOrder, CreatedAt
       )
       OUTPUT INSERTED.ItemID
       VALUES (
         @categoryId, @code, @nameAr, @nameEn, @descriptionAr, @descriptionEn,
-        @itemType, @priceCoins, @value, @serviceId, @productId, @minTierId,
+        @itemType, @priceCoins, ${rewardPricingV2Enabled() ? "@priceGems, " : ""}@value, @serviceId, @productId, @minTierId,
         @stockQuantity, @unlimitedStock, @expiresAfterDays, @imageUrl, @badgeText,
         @isFeatured, @isActive, @sortOrder, GETDATE()
       )
@@ -686,6 +693,10 @@ export async function updateStoreItem(
   if (data.priceCoins !== undefined) {
     updateFields.push("PriceCoins = @priceCoins");
     req.input("priceCoins", sql.Decimal(18, 2), data.priceCoins);
+  }
+  if (data.priceGems !== undefined && rewardPricingV2Enabled()) {
+    updateFields.push("PriceGems = @priceGems");
+    req.input("priceGems", sql.Int, data.priceGems);
   }
   if (data.value !== undefined) {
     updateFields.push("Value = @value");

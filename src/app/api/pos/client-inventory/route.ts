@@ -11,6 +11,7 @@ import type {
 import { getClientInventory } from "@/lib/store/inventory.service";
 import { getPool, sql } from "@/lib/db";
 import { authenticate, isAuthResult } from "@/lib/api-auth";
+import { rewardPricingV2Enabled } from "@/lib/cut-club/rewardPricingV2";
 
 export const runtime = "nodejs";
 
@@ -89,6 +90,7 @@ export async function GET(
       clientId,
       clientName,
       activeItems,
+      ...(rewardPricingV2Enabled() ? { serviceDiscountRewards: true } : {}),
     };
 
     return NextResponse.json(response, { headers: corsHeaders });

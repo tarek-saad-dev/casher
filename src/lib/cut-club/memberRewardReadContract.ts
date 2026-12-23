@@ -73,12 +73,18 @@ export function parseMemberDynamicRewardsResponse(input:unknown){
   creditSpentMinor:r.creditSpentMinor,vouchers,financiallyEnabled:false as const}};
 }
 /** Production website store: any active free-service reward linked to a real
- * service, up to 24, with per-item purchase availability. */
+ * service, up to 24, with per-item purchase availability.
+ * Rewards v2 (present only while switched on): gem balance, reward kind, discount
+ * percent and gems price. Either all v2 keys are present or none. */
 export function parseProductionMemberRewardCatalogResponse(input:unknown){
  const r=obj(input);
  if(r.ok!==true||typeof r.purchaseEnabled!=='boolean'||(r.balance!==null&&!coins(r.balance))||
   !Array.isArray(r.items)||r.items.length>24)return invalid();
  if(r.purchaseEnabled&&r.balance===null)return invalid();
+ const v2='gemBalance' in r;
+ if(v2&&r.gemBalance!==null&&!integer(r.gemBalance,0,1000000))return invalid();
+ if(v2&&r.purchaseEnabled&&r.gemBalance===null)return invalid();
+ const gemBalance=v2?r.gemBalance as number|null:null;
  const balance=r.balance as number|null,enabled=r.purchaseEnabled,seen=new Set<number>();
  const items=r.items.map((raw:unknown)=>{
   const i=obj(raw);
@@ -89,12 +95,23 @@ export function parseProductionMemberRewardCatalogResponse(input:unknown){
    typeof i.serviceMappingReady!=='boolean'||
    (i.serviceMappingReady?!integer(i.serviceId,1,2147483647):i.serviceId!==null)||
    i.canAfford!==(balance===null?null:balance>=i.priceCoins))return invalid();
-  if(i.purchaseAvailable&&(!enabled||!i.serviceMappingReady||i.stockState!=='available'||i.canAfford!==true||i.priceCoins<=0))return invalid();
+  if(!v2){
+   if(['kind','discountPercent','priceGems','canAffordGems'].some(k=>k in i))return invalid();
+   if(i.purchaseAvailable&&(!enabled||!i.serviceMappingReady||i.stockState!=='available'||i.canAfford!==true||i.priceCoins<=0))return invalid();
+  }else{
+   if(i.kind!=='FREE_SERVICE'&&i.kind!=='DISCOUNT_PERCENT')return invalid();
+   if(i.kind==='DISCOUNT_PERCENT'?!integer(i.discountPercent,1,99):i.discountPercent!==null)return invalid();
+   if(!integer(i.priceGems,0,1000)||((i.priceCoins as number)<=0&&(i.priceGems as number)<=0))return invalid();
+   if(i.canAffordGems!==(gemBalance===null?null:gemBalance>=(i.priceGems as number)))return invalid();
+   if(i.purchaseAvailable&&(!enabled||!i.serviceMappingReady||i.stockState!=='available'||i.canAfford!==true||i.canAffordGems!==true))return invalid();
+  }
   seen.add(i.id);
   return {id:i.id,nameAr:i.nameAr,nameEn:i.nameEn,description:i.description,priceCoins:i.priceCoins,
    serviceId:i.serviceId as number|null,stockState:i.stockState,
    expiresAfterDays:i.expiresAfterDays as number|null,canAfford:i.canAfford as boolean|null,
-   serviceMappingReady:i.serviceMappingReady,purchaseAvailable:i.purchaseAvailable};
+   serviceMappingReady:i.serviceMappingReady,purchaseAvailable:i.purchaseAvailable,
+   ...(v2?{kind:i.kind as 'FREE_SERVICE'|'DISCOUNT_PERCENT',discountPercent:i.discountPercent as number|null,
+    priceGems:i.priceGems as number,canAffordGems:i.canAffordGems as boolean|null}:{})};
  });
- return {ok:true as const,balance,purchaseEnabled:enabled,items};
+ return {ok:true as const,balance,purchaseEnabled:enabled,items,...(v2?{gemBalance}:{})};
 }

@@ -14,6 +14,7 @@ import type {
   RewardOwner, RewardPurchasePort, RewardPurchaseTransaction,
   StoredPurchaseCommand, PurchaseReceipt,
 } from "./stagingRewardSettlement";
+import { rewardPricingV2Enabled } from "./rewardPricingV2";
 
 export const STAGE_REWARD_DB='last132_agent';
 export const STAGE_REWARD_LOGIN='drvo_agent';
@@ -175,12 +176,24 @@ async function findLockedPublishedItem(transaction:sql.Transaction,owner:RewardO
           }
 
 /** Production: any active tenant-wide free-service reward whose own ServiceID
- * is an active service of this tenant. No hard-coded catalog. */
-async function findLockedProductionItem(transaction:sql.Transaction,owner:RewardOwner,itemId:number): Promise<(RewardItemForPurchase & {stockQuantity:number}) | null> {
+ * is an active service of this tenant. No hard-coded catalog.
+ * Rewards v2 adds a percentage discount on one service (whole 1..99) and a gems price. */
+async function findLockedProductionItem(transaction:sql.Transaction,owner:RewardOwner,itemId:number,pricingV2=false): Promise<(RewardItemForPurchase & {stockQuantity:number}) | null> {
   const r=await new sql.Request(transaction)
     .input('itemId',sql.Int,itemId)
     .input('tenantId',sql.UniqueIdentifier,owner.tenantId)
-    .query(`
+    .query(pricingV2?`
+      SELECT TOP (2) si.ItemID,si.PriceCoins,si.PriceGems,si.IsActive,si.UnlimitedStock,si.StockQuantity,si.ExpiresAfterDays,
+        CASE WHEN si.MinTierID IS NULL THEN 1 ELSE requiredTier.SortOrder END AS RequiredTierRank
+      FROM dbo.TblLoyaltyStoreItem si WITH (UPDLOCK,HOLDLOCK)
+      INNER JOIN dbo.TblPro p ON p.ProID=si.ServiceID
+        AND p.TenantId=@tenantId AND p.isDeleted=0 AND p.ProType=N'serv'
+      LEFT JOIN dbo.TblLoyaltyTier requiredTier ON requiredTier.TierID=si.MinTierID AND requiredTier.IsActive=1
+      WHERE si.ItemID=@itemId AND si.SalonID IS NULL AND si.IsActive=1
+        AND (si.ItemType='FREE_SERVICE' OR (si.ItemType='DISCOUNT_PERCENT'
+          AND si.Value BETWEEN 1 AND 99 AND si.Value=FLOOR(si.Value)))
+        AND (si.PriceCoins>0 OR si.PriceGems>0)
+    `:`
       SELECT TOP (2) si.ItemID,si.PriceCoins,si.IsActive,si.UnlimitedStock,si.StockQuantity,si.ExpiresAfterDays,
         CASE WHEN si.MinTierID IS NULL THEN 1 ELSE requiredTier.SortOrder END AS RequiredTierRank
       FROM dbo.TblLoyaltyStoreItem si WITH (UPDLOCK,HOLDLOCK)
@@ -192,8 +205,30 @@ async function findLockedProductionItem(transaction:sql.Transaction,owner:Reward
   if(r.recordset.length!==1)return null;
   const x=r.recordset[0];
   if(x.RequiredTierRank===null||x.RequiredTierRank===undefined)return null;
+  const priceGems=pricingV2?Number(x.PriceGems):0;
+  if(!Number.isSafeInteger(priceGems)||priceGems<0)return null;
   return {itemId:x.ItemID,priceCoins:Number(x.PriceCoins),isActive:x.IsActive===true,requiresTierRank:Number(x.RequiredTierRank),
-    unlimitedStock:x.UnlimitedStock===true,expiresAfterDays:x.ExpiresAfterDays,stockQuantity:Number(x.StockQuantity??0)};
+    unlimitedStock:x.UnlimitedStock===true,expiresAfterDays:x.ExpiresAfterDays,stockQuantity:Number(x.StockQuantity??0),priceGems};
+}
+
+/** Rewards v2: gems earned (applied referral claims) and gems spent on rewards (receipts),
+ * read with range locks on the spend transaction. The caller holds the owner spend lock.
+ * A voucher the salon cancels gives its gems back; a used or expired one does not. */
+export async function readLockedMemberGems(transaction:sql.Transaction,owner:Pick<RewardOwner,'tenantId'|'customerId'>):Promise<{earned:number;spent:number}|null>{
+  const r=await new sql.Request(transaction)
+    .input('tenant',sql.UniqueIdentifier,owner.tenantId)
+    .input('client',sql.Int,owner.customerId)
+    .query<{Earned:number|string;Spent:number|string}>(`
+      SELECT
+        (SELECT COUNT_BIG(*) FROM dbo.TblReferralVisitClaim x WITH (HOLDLOCK)
+          WHERE x.TenantId=@tenant AND x.ReferrerClientID=@client AND x.Status=N'APPLIED') AS Earned,
+        (SELECT ISNULL(SUM(CAST(c.GemsCharged AS BIGINT)),0) FROM dbo.CutClubRewardCommand c WITH (HOLDLOCK)
+          JOIN dbo.TblClientInventory i WITH (HOLDLOCK) ON i.InventoryID=c.InventoryId
+          WHERE c.TenantId=@tenant AND c.CustomerId=@client AND i.Status<>N'CANCELLED') AS Spent
+    `);
+  if(r.recordset.length!==1)return null;
+  const earned=Number(r.recordset[0].Earned),spent=Number(r.recordset[0].Spent);
+  return Number.isSafeInteger(earned)&&Number.isSafeInteger(spent)&&earned>=0&&spent>=0?{earned,spent}:null;
 }
 
 async function findLockedMemberBalance(transaction:sql.Transaction,owner:RewardOwner): Promise<MemberBalanceForPurchase | null> {
@@ -444,13 +479,17 @@ export async function revealStageRewardVoucher(
 }
 
 /** Production purchase pool preflight: the configured production database
- * (never staging) with the receipt table from DRVO migration 049. */
-export async function productionRewardPoolReady(pool:sql.ConnectionPool,db:string):Promise<boolean>{
+ * (never staging) with the receipt table from DRVO migration 049, and with
+ * rewards v2 on, the gems columns from DRVO migration 050. */
+export async function productionRewardPoolReady(pool:sql.ConnectionPool,db:string,pricingV2=rewardPricingV2Enabled()):Promise<boolean>{
   if(!db||db.toLowerCase()===STAGE_REWARD_DB)return false;
-  const r=await pool.request().query<{DbName:string;HasCommand:number}>(`
+  const r=await pool.request().input('v2',sql.Bit,pricingV2?1:0).query<{DbName:string;HasCommand:number}>(`
     SELECT DB_NAME() AS DbName,
       CASE WHEN OBJECT_ID(N'dbo.CutClubRewardCommand',N'U') IS NOT NULL
-        AND COL_LENGTH(N'dbo.CutClubRewardCommand',N'PurchaseAccountId') IS NOT NULL THEN 1 ELSE 0 END AS HasCommand
+        AND COL_LENGTH(N'dbo.CutClubRewardCommand',N'PurchaseAccountId') IS NOT NULL
+        AND (@v2=0 OR (COL_LENGTH(N'dbo.CutClubRewardCommand',N'GemsCharged') IS NOT NULL
+          AND COL_LENGTH(N'dbo.TblLoyaltyStoreItem',N'PriceGems') IS NOT NULL
+          AND OBJECT_ID(N'dbo.TblReferralVisitClaim',N'U') IS NOT NULL)) THEN 1 ELSE 0 END AS HasCommand
   `);
   return r.recordset.length===1&&r.recordset[0].DbName===db&&r.recordset[0].HasCommand===1;
 }
@@ -473,15 +512,16 @@ export async function verifyProductionRewardOwnerBranch(pool:sql.ConnectionPool,
   return found.recordset.length===1;
 }
 
-export type RewardPortMode=Readonly<{kind:'staging'}|{kind:'production';db:string}>;
+export type RewardPortMode=Readonly<{kind:'staging'}|{kind:'production';db:string;pricingV2:boolean}>;
 
 export function createStageSqlRewardPurchasePort(pool: sql.ConnectionPool): RewardPurchasePort {
   return buildRewardPurchasePort(pool,{kind:'staging'});
 }
 /** Production website purchase. Same atomic engine, no intent table, and
  * a reward is sold only from counted stock: unlimited stock is never sold. */
-export function createProductionSqlRewardPurchasePort(pool: sql.ConnectionPool, db: string): RewardPurchasePort {
-  return buildRewardPurchasePort(pool,{kind:'production',db});
+export function createProductionSqlRewardPurchasePort(pool: sql.ConnectionPool, db: string, pricingV2 = rewardPricingV2Enabled()): RewardPurchasePort {
+  // The v2 decision is taken once per port, so a flag flip can never change a purchase halfway.
+  return buildRewardPurchasePort(pool,{kind:'production',db,pricingV2});
 }
 
 function buildRewardPurchasePort(pool: sql.ConnectionPool, mode: RewardPortMode): RewardPurchasePort {
@@ -505,6 +545,7 @@ function buildRewardPurchasePort(pool: sql.ConnectionPool, mode: RewardPortMode)
           : stamp?.DbName===mode.db;
         if(ctx.recordset.length!==1||!identityOk||stamp.HasCommand!==1)
           throw Error(mode.kind==='staging'?'CUT_CLUB_STAGING_DB_CONTEXT_DENIED':'CUT_CLUB_REWARD_PRODUCTION_DB_CONTEXT_DENIED');
+        const v2=mode.kind==='production'&&mode.pricingV2;
         const tx: RewardPurchaseTransaction = {
           async lockMember(owner) {
             const r = await new sql.Request(transaction)
@@ -560,7 +601,7 @@ function buildRewardPurchasePort(pool: sql.ConnectionPool, mode: RewardPortMode)
               .input("key", sql.VarChar(64), idempotencyKey)
               .query(`
                 SELECT TOP (1) ItemId, InventoryId, CoinsCharged,
-                               BalanceAfter, VoucherCode
+                               BalanceAfter, VoucherCode${v2?', GemsCharged':''}
                 FROM dbo.CutClubRewardCommand WITH (UPDLOCK, HOLDLOCK)
                 WHERE TenantId=@tenantId AND CustomerId=@clientId
                   AND BranchId=@branchId AND IdempotencyKey=@key;
@@ -575,13 +616,14 @@ function buildRewardPurchasePort(pool: sql.ConnectionPool, mode: RewardPortMode)
                 coinsCharged: row.CoinsCharged,
                 balanceAfter: row.BalanceAfter,
                 voucherCode: row.VoucherCode,
+                ...(v2&&Number(row.GemsCharged)>0?{gemsCharged:Number(row.GemsCharged)}:{}),
               },
             };
           },
 
           async findPublishedItem(owner,itemId){
             const item=mode.kind==='production'
-              ? await findLockedProductionItem(transaction,owner,itemId)
+              ? await findLockedProductionItem(transaction,owner,itemId,v2)
               : await findLockedPublishedItem(transaction,owner,itemId);
             // Production sells only counted stock that the salon set in the cashier.
             if(mode.kind==='production'&&(!item||item.unlimitedStock||!Number.isSafeInteger(item.stockQuantity)||item.stockQuantity<1))return null;
@@ -589,6 +631,7 @@ function buildRewardPurchasePort(pool: sql.ConnectionPool, mode: RewardPortMode)
           },
 
           lockMemberBalance:owner=>findLockedMemberBalance(transaction,owner),
+          ...(v2?{lockMemberGems:(owner:RewardOwner)=>readLockedMemberGems(transaction,owner)}:{}),
 
           async reserveOneStock(owner, itemId) {
             const r = await new sql.Request(transaction)
@@ -681,7 +724,15 @@ function buildRewardPurchasePort(pool: sql.ConnectionPool, mode: RewardPortMode)
               .input("balanceAfter", sql.Decimal(18, 2), receipt.balanceAfter)
               .input("code", sql.VarChar(100), receipt.voucherCode)
               .input("account",sql.UniqueIdentifier,accountId??null)
-              .query(`
+              .input("gems",sql.Int,receipt.gemsCharged??0)
+              .query(v2?`
+                INSERT INTO dbo.CutClubRewardCommand (
+                  TenantId, CustomerId, BranchId, IdempotencyKey,
+                  ItemId, InventoryId, CoinsCharged, BalanceAfter, VoucherCode, PurchaseAccountId, GemsCharged
+                )
+                VALUES (@tenantId, @clientId, @branchId, @key,
+                        @itemId, @inventoryId, @priceCoins, @balanceAfter, @code,@account,@gems);
+              `:`
                 INSERT INTO dbo.CutClubRewardCommand (
                   TenantId, CustomerId, BranchId, IdempotencyKey,
                   ItemId, InventoryId, CoinsCharged, BalanceAfter, VoucherCode, PurchaseAccountId
