@@ -248,9 +248,9 @@ describe.runIf(process.env.PRODUCT_LEDGER_FIXTURE==='1')('product ledger and pay
       if(employee3.kind!=='credit')throw Error('missing employee3 product credit');
       await pool.request().batch(`
         ALTER TABLE dbo.TblEmp ADD EmpName nvarchar(100) NULL;
-        UPDATE dbo.TblEmp SET EmpName=N'Fixture';
+        EXEC(N'UPDATE dbo.TblEmp SET EmpName=N''Fixture''');
         ALTER TABLE dbo.TblExpINCat ADD CatName nvarchar(100) NULL;
-        UPDATE dbo.TblExpINCat SET CatName=N'Fixture expense';
+        EXEC(N'UPDATE dbo.TblExpINCat SET CatName=N''Fixture expense''');
         ALTER TABLE dbo.TblCashMove ADD invID int NULL;
         CREATE TABLE dbo.TreasuryMovementRegistry(Id int IDENTITY PRIMARY KEY,TenantId uniqueidentifier,IdempotencyKey nvarchar(256),Fingerprint nvarchar(128),Kind nvarchar(32),CashMoveId int,TransferGroupKey nvarchar(256),OriginalIdempotencyKey nvarchar(256),SourceRef nvarchar(256),UNIQUE(TenantId,IdempotencyKey));
       `);
