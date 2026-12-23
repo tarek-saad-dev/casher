@@ -1,0 +1,58 @@
+name: Product payout mutation guard — disposable SQL
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'src/lib/services/productPayoutCashMutationGuard.ts'
+      - '.github/workflows/product-payout-mutation-guard-disposable.yml'
+permissions:
+  contents: read
+jobs:
+  sql:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dot/product-payout-mutation-guard'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Exact SQL guard, no production connection
+        run: |
+          set -euo pipefail
+          image='mcr.microsoft.com/mssql/server@sha256:45a1a9d13ca5574cf8e0fe4ae73ab77248b66d9c3132ac9658fb6c16dd72a8af'
+          name="product-guard-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          scratch=$(mktemp -d)
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true; rm -rf "$scratch"' EXIT
+          export MSSQL_SA_PASSWORD="QaA!$(openssl rand -hex 24)"
+          echo "::add-mask::$MSSQL_SA_PASSWORD"
+          docker run -d --name "$name" --network none -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD "$image" >/dev/null
+          sql() { docker exec -i "$name" /opt/mssql-tools18/bin/sqlcmd -S 127.0.0.1 -U sa -P "$MSSQL_SA_PASSWORD" -C -b -f 65001 "$@"; }
+          ready=0
+          for attempt in $(seq 1 45); do
+            if sql -l 2 -Q 'SELECT 1' >/dev/null 2>&1; then ready=1; break; fi
+            sleep 2
+          done
+          test "$ready" -eq 1
+          sql -d master -Q 'CREATE DATABASE CasherProductMutationSmoke'
+          node --input-type=module > "$scratch/test.sql" <<'JS'
+          import fs from 'node:fs';
+          const text=fs.readFileSync('src/lib/services/productPayoutCashMutationGuard.ts','utf8');
+          const guard=text.match(/PRODUCT_PAYOUT_CASH_MUTATION_GUARD_SQL = \x60([\s\S]*?)\x60/)?.[1];
+          if(!guard)throw Error('Missing exact SQL');
+          const check=(id,hard,required,error=0)=>{
+            console.log("BEGIN TRANSACTION; BEGIN TRY EXEC sp_executesql N'"+guard.replaceAll("'","''")+"',N'@cashMoveId int,@hardDelete int,@schemaRequired int',@cashMoveId="+id+",@hardDelete="+hard+",@schemaRequired="+required+"; "+(error?"THROW 51999,'Expected rejection missing',1;":"COMMIT;")+" END TRY BEGIN CATCH IF @@TRANCOUNT>0 ROLLBACK; IF ERROR_NUMBER()<>"+error+" THROW; END CATCH;");
+          };
+          check(500,0,0);check(500,0,1,51460);
+          console.log("CREATE TABLE dbo.TblEmpLedgerEntry(ID int PRIMARY KEY,CashMoveID int NULL,RefType nvarchar(80),RefID int NULL); CREATE TABLE dbo.ProductTargetPayoutAllocation(AllocationID int PRIMARY KEY,PayoutLedgerEntryID int REFERENCES dbo.TblEmpLedgerEntry(ID),Kind nvarchar(20),OriginalAllocationID int NULL REFERENCES dbo.ProductTargetPayoutAllocation(AllocationID)); INSERT dbo.TblEmpLedgerEntry VALUES(1,500,N'TblCashMove',500),(2,501,N'TblCashMove',501),(3,NULL,N'TblCashMove',502),(4,503,N'TblCashMove',503); INSERT dbo.ProductTargetPayoutAllocation VALUES(11,1,N'allocate',NULL),(12,3,N'allocate',NULL);");
+          check(500,0,0,51461);check(500,1,0,51461);check(502,0,0,51461);
+          check(501,0,1);check(503,1,1);
+          console.log("INSERT dbo.ProductTargetPayoutAllocation VALUES(13,1,N'reverse',11);");
+          check(500,0,0);check(500,1,0,51461);check(502,0,0,51461);
+          console.log("IF (SELECT COUNT(*) FROM dbo.TblEmpLedgerEntry)<>4 OR (SELECT COUNT(*) FROM dbo.ProductTargetPayoutAllocation)<>3 THROW 51998,'Guard mutated rows',1; PRINT 'PASS exact active, released, hard deletion, native reference, optional schema, ordinary guard';");
+          JS
+          sql -d CasherProductMutationSmoke < "$scratch/test.sql"
