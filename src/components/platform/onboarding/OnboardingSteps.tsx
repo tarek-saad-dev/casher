@@ -5,6 +5,7 @@ import {
   BOOKING_DEFAULT_MODES,
   BOOKING_MAX_DAYS_AHEAD_RANGE,
   BOOKING_MIN_NOTICE_OPTIONS,
+  bookingMinNoticeLabel,
   BOOKING_SLOT_INTERVAL_OPTIONS,
 } from '@/lib/booking/bookingSettingsValidation';
 import { EMPLOYMENT_TYPES, PAYROLL_METHODS } from '@/lib/hr/employee-hr-model';
@@ -470,7 +471,7 @@ export function BookingStep({ draft, update, issues }: StepProps) {
             <div className="grid gap-3 sm:grid-cols-3">
               <SelectField label="طريقة الحجز الافتراضية" value={s.defaultMode} options={BOOKING_DEFAULT_MODES.map((m) => ({ value: m, label: MODE_LABELS[m] ?? m }))} onChange={(v) => setRow(i, { defaultMode: v })} />
               <SelectField label="فاصل المواعيد (دقيقة)" value={String(s.slotIntervalMinutes)} options={BOOKING_SLOT_INTERVAL_OPTIONS.map((m) => ({ value: String(m), label: String(m) }))} onChange={(v) => setRow(i, { slotIntervalMinutes: Number(v) })} />
-              <SelectField label="أقل مهلة قبل الحجز (دقيقة)" value={String(s.minNoticeMinutes)} options={BOOKING_MIN_NOTICE_OPTIONS.map((m) => ({ value: String(m), label: String(m) }))} onChange={(v) => setRow(i, { minNoticeMinutes: Number(v) })} />
+              <SelectField label="أقل مهلة قبل الحجز (دقيقة)" value={String(s.minNoticeMinutes)} options={BOOKING_MIN_NOTICE_OPTIONS.map((m) => ({ value: String(m), label: bookingMinNoticeLabel(m) }))} onChange={(v) => setRow(i, { minNoticeMinutes: Number(v) })} />
               <Field label="الحجز مقدماً حتى (يوم)" type="number" dir="ltr" min={BOOKING_MAX_DAYS_AHEAD_RANGE.min} value={shown(s.maxBookingDaysAhead)} onChange={(v) => setRow(i, { maxBookingDaysAhead: num(v) })} />
               <Field label="مدة الخدمة الافتراضية (دقيقة)" type="number" dir="ltr" min={5} value={shown(s.defaultServiceDurationMinutes)} error={err(`booking.${i}.defaultServiceDurationMinutes`)} onChange={(v) => setRow(i, { defaultServiceDurationMinutes: num(v) })} />
               <div className="space-y-2 pt-5">

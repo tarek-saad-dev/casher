@@ -8,6 +8,11 @@ import {
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { speakWithAzure } from '@/lib/queueVoice';
+import {
+  BOOKING_MIN_NOTICE_OPTIONS,
+  BOOKING_SLOT_INTERVAL_OPTIONS,
+  bookingMinNoticeLabel,
+} from '@/lib/booking/bookingSettingsValidation';
 // Settings icon from lucide-react is used in Section component
 
 interface QueueSettings {
@@ -277,21 +282,17 @@ export default function QueueBookingSettingsPage() {
   };
 
   // Select options for booking settings
-  const minNoticeOptions = [
-    { value: 0, label: '0 دقيقة' },
-    { value: 5, label: '5 دقائق' },
-    { value: 10, label: '10 دقائق' },
-    { value: 15, label: '15 دقيقة' },
-    { value: 30, label: '30 دقيقة' },
-    { value: 60, label: '60 دقيقة' },
-  ];
+  // One source for the allowed values: the same constant the settings API validates against, so the
+  // screen can never offer a value the route refuses (or hide one it accepts).
+  const minNoticeOptions = BOOKING_MIN_NOTICE_OPTIONS.map((value) => ({
+    value,
+    label: bookingMinNoticeLabel(value),
+  }));
 
-  const slotIntervalOptions = [
-    { value: 5, label: '5 دقائق' },
-    { value: 10, label: '10 دقائق' },
-    { value: 15, label: '15 دقيقة' },
-    { value: 30, label: '30 دقيقة' },
-  ];
+  const slotIntervalOptions = BOOKING_SLOT_INTERVAL_OPTIONS.map((value) => ({
+    value,
+    label: value < 60 ? `${value} دقائق` : bookingMinNoticeLabel(value),
+  }));
 
   const handleSave = async () => {
     setSaving(true);
