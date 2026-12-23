@@ -444,6 +444,8 @@ export async function summarizeAvailableDaysRange(args: {
   durationMinutes: number;
   mode: 'nearest' | 'specific';
   empId?: number | null;
+  /** Branch code, when known: lets the probe read the same public roster as available-slots. */
+  branchCode?: string | null;
 }): Promise<Map<string, DaySummaryProbe>> {
   const out = new Map<string, DaySummaryProbe>();
   const dates = args.dates;
@@ -470,17 +472,34 @@ export async function summarizeAvailableDaysRange(args: {
     );
     barberIds = eligible.has(args.empId) ? [args.empId] : [];
   } else {
-    // Bookable employees for EVERY day in the range, not just the endpoints. The endpoint-only
-    // union missed a barber who is bookable mid-range but not on the first or last day: those days
-    // then came back as «no eligible barber» with a zero count while available-slots returned 40+
-    // slots for the same day. These are cheap roster queries run in parallel; the expensive part of
-    // this module was never them, it was building a full engine per day.
-    const perDate = await Promise.all(
-      dates.map((date) =>
-        listBookableEmployeeIdsForBranch(args.branchId, date, { publicOnly: true }),
-      ),
+    // The roster comes from listPublicBookingBarbers — the very function available-slots uses to
+    // decide who is bookable — for every day in the range, in parallel and cached per (branch, date,
+    // services). Two merges went into this: the probe first read only the range's first and last day
+    // (so a mid-range barber vanished and his days looked closed), then read a wider roster than the
+    // slots endpoint (so days showed counts from barbers the customer can never book). One
+    // definition, read by both sides, is the fix; a second approximation is not.
+    const rosterByDate = await Promise.all(
+      dates.map(async (date) => {
+        if (!args.branchCode) {
+          return listBookableEmployeeIdsForBranch(args.branchId, date, { publicOnly: true });
+        }
+        try {
+          const { listPublicBookingBarbers } = await import('@/lib/booking/publicBookingBarbers');
+          const res = await listPublicBookingBarbers({
+            tenantId: args.tenantId,
+            mode: 'branch',
+            branchCode: args.branchCode,
+            date,
+            serviceIds: args.serviceIds,
+          });
+          return res.barbers.map((b) => b.empId);
+        } catch {
+          // Roster read failed for this day: fall back to the branch roster rather than drop the day.
+          return listBookableEmployeeIdsForBranch(args.branchId, date, { publicOnly: true });
+        }
+      }),
     );
-    barberIds = [...new Set(perDate.flat())];
+    barberIds = [...new Set(rosterByDate.flat())];
   }
 
   if (!barberIds.length) {

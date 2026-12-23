@@ -1091,6 +1091,7 @@ export async function getPublicAvailableDays(args: {
     durationMinutes: selected.totalDurationMinutes,
     mode: empId ? 'specific' : 'nearest',
     empId,
+    branchCode: branchCtx.branchCode,
   });
   const legacyMs = performance.now() - legacyT0;
 
