@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { X, Gift, Tag, Percent, Star, Package, Zap, Clock, CheckCircle, AlertTriangle } from 'lucide-react';
+import { serviceRewardBlockedReason, type RewardCartLine } from '@/lib/cut-club/serviceRewardLine';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 interface VoucherItem {
@@ -31,6 +32,8 @@ interface ClientVouchersModalProps {
   onUseVoucher?: (inventoryId: number, itemType: string, value: number | null, nameAr: string, serviceId: number | null) => void;
   /** Service IDs on the current invoice. A free-service voucher applies only when its service is already a line. */
   cartServiceIds?: readonly number[];
+  /** Invoice lines. When given, service rewards (free or a discount on one service) need a line they can act on. */
+  cartLines?: readonly RewardCartLine[];
 }
 
 /** A free-service reward must make an existing invoice line free, never float unused. */
@@ -87,11 +90,17 @@ export default function ClientVouchersModal({
   onClose,
   onUseVoucher,
   cartServiceIds,
+  cartLines,
 }: ClientVouchersModalProps) {
   const [vouchers, setVouchers] = useState<VoucherItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [usingId, setUsingId] = useState<number | null>(null);
   const [usedIds, setUsedIds] = useState<Set<number>>(new Set());
+  // Rewards v2: the server says whether a discount voucher that names a service acts on that service only.
+  const [serviceDiscounts, setServiceDiscounts] = useState(false);
+  const blockedReason = (v: VoucherItem) => cartLines
+    ? serviceRewardBlockedReason(v, cartLines, serviceDiscounts)
+    : freeServiceBlockedReason(v, cartServiceIds);
 
   useEffect(() => {
     if (!open || !clientId) return;
@@ -108,6 +117,7 @@ export default function ClientVouchersModal({
               'BONUS_POINTS', 'DOUBLE_POINTS'].includes(v.item.itemType)
           );
           setVouchers(posItems);
+          setServiceDiscounts(data.serviceDiscountRewards === true);
         }
       })
       .catch(() => {})
@@ -115,7 +125,7 @@ export default function ClientVouchersModal({
   }, [open, clientId]);
 
   const handleUse = async (v: VoucherItem) => {
-    if (freeServiceBlockedReason(v, cartServiceIds)) return;
+    if (blockedReason(v)) return;
     setUsingId(v.inventoryId);
     try {
       const res = await fetch('/api/pos/client-inventory/use', {
@@ -132,7 +142,9 @@ export default function ClientVouchersModal({
       setUsedIds(prev => new Set(prev).add(v.inventoryId));
       // Notify parent to apply discount / effect on invoice
       if (onUseVoucher) {
-        onUseVoucher(v.inventoryId, v.item.itemType, v.item.value, v.item.nameAr, v.item.serviceId);
+        // A discount voucher keeps its service only when service discounts are on; otherwise it stays a legacy discount.
+        const serviceId = v.item.itemType === 'DISCOUNT_PERCENT' && !serviceDiscounts ? null : v.item.serviceId;
+        onUseVoucher(v.inventoryId, v.item.itemType, v.item.value, v.item.nameAr, serviceId);
       }
     } finally {
       setUsingId(null);
@@ -184,7 +196,7 @@ export default function ClientVouchersModal({
           ) : (
             vouchers.map(v => {
               const used = usedIds.has(v.inventoryId);
-              const blocked = used ? null : freeServiceBlockedReason(v, cartServiceIds);
+              const blocked = used ? null : blockedReason(v);
               return (
                 <div
                   key={v.inventoryId}
@@ -204,6 +216,7 @@ export default function ClientVouchersModal({
                         <p className="text-sm font-medium text-foreground truncate">{v.item.nameAr}</p>
                         <p className={`text-xs font-semibold mt-0.5 ${itemTypeColor(v.item.itemType).split(' ')[0]}`}>
                           {itemTypeBadge(v.item.itemType, v.item.value)}
+                          {serviceDiscounts && v.item.itemType === 'DISCOUNT_PERCENT' && v.item.serviceId !== null && ' على خدمة واحدة'}
                         </p>
                         <div className="flex items-center gap-2 mt-1.5">
                           <code className="text-[10px] text-muted-foreground/70 bg-surface-muted px-1.5 py-0.5 rounded font-mono">

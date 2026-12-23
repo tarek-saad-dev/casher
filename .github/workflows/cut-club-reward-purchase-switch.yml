@@ -8,13 +8,16 @@ name: CUT CLUB Reward Purchase Switch
 #   on           : CUT_CLUB_REWARD_PURCHASE_PRODUCTION=1 with the production DB name, branch 1 and the
 #                  salon tenant's branches 1 and 3; restart through the deploy workflow; readiness check.
 #   off          : CUT_CLUB_REWARD_PURCHASE_PRODUCTION=0; restart; readiness check.
+#   rewards-v2-on  : CUT_CLUB_REWARD_PRICING_V2_ENABLED=true (discount rewards on one service, rewards
+#                    priced in coins, gems or both); restart; readiness check. Needs migration 050.
+#   rewards-v2-off : CUT_CLUB_REWARD_PRICING_V2_ENABLED=false; restart. Vouchers already bought stay valid.
 # Needs DRVO migration 049 (cut-club-reward-command) applied first; without it purchase stays refused.
 
 on:
   workflow_dispatch:
     inputs:
       action:
-        description: 'stock-report, retire-old-rewards, on or off'
+        description: 'stock-report, retire-old-rewards, on, off, rewards-v2-on or rewards-v2-off'
         required: true
         type: choice
         options:
@@ -22,6 +25,8 @@ on:
           - retire-old-rewards
           - 'on'
           - 'off'
+          - rewards-v2-on
+          - rewards-v2-off
 
 permissions:
   contents: read
@@ -129,8 +134,32 @@ jobs:
           echo "Values now:"; grep -E "$KEYS" "$ENV_FILE" | sort
           REMOTE
 
+      - name: Set the rewards v2 switch
+        if: inputs.action == 'rewards-v2-on' || inputs.action == 'rewards-v2-off'
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          ACTION: ${{ inputs.action }}
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "ACTION='$ACTION' bash -s" <<'REMOTE'
+          set -euo pipefail
+          ENV_FILE=/home/casher/app/.env.local
+          KEYS="^CUT_CLUB_REWARD_PRICING_V2_ENABLED="
+          [[ -e "$ENV_FILE" && -w "$ENV_FILE" ]] || { echo "ERROR: $ENV_FILE missing or not writable by $(id -un)." >&2; exit 1; }
+          echo "Value before:"; grep -E "$KEYS" "$ENV_FILE" || echo "(not set)"
+          BACKUP="$ENV_FILE.bak-$(date -u +%Y%m%dT%H%M%SZ)"
+          cp -a "$ENV_FILE" "$BACKUP"; echo "Backup written: $BACKUP"
+          tmp="$(mktemp)"
+          grep -vE "$KEYS" "$ENV_FILE" > "$tmp" || true
+          if [[ "$ACTION" == rewards-v2-on ]]; then echo "CUT_CLUB_REWARD_PRICING_V2_ENABLED=true" >> "$tmp"
+          else echo "CUT_CLUB_REWARD_PRICING_V2_ENABLED=false" >> "$tmp"; fi
+          install -m 600 "$tmp" "$ENV_FILE"; rm -f "$tmp"
+          echo "Value now:"; grep -E "$KEYS" "$ENV_FILE"
+          REMOTE
+
       - name: Restart through the deploy workflow
-        if: inputs.action == 'on' || inputs.action == 'off'
+        if: inputs.action == 'on' || inputs.action == 'off' || inputs.action == 'rewards-v2-on' || inputs.action == 'rewards-v2-off'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -151,7 +180,7 @@ jobs:
           gh run watch "$run_id" --repo "$REPO" --interval 10 --exit-status
 
       - name: Verify production readiness
-        if: inputs.action == 'on' || inputs.action == 'off'
+        if: inputs.action == 'on' || inputs.action == 'off' || inputs.action == 'rewards-v2-on' || inputs.action == 'rewards-v2-off'
         run: |
           set -euo pipefail
           for attempt in $(seq 1 20); do

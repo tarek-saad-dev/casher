@@ -12,6 +12,7 @@ import {
   updateStoreItem,
   deleteStoreItem,
 } from "@/lib/store/store.service";
+import { rewardPricingV2Enabled, websiteRewardProblem } from "@/lib/cut-club/rewardPricingV2";
 
 export const runtime = "nodejs";
 
@@ -74,6 +75,22 @@ export async function PATCH(
       if (body[field] !== undefined) {
         updateData[field] = body[field];
       }
+    }
+    const v2 = rewardPricingV2Enabled();
+    if (body.priceGems !== undefined) {
+      if (!v2) return NextResponse.json({ ok: false, error: "سعر الجواهر لسه مش متفعّل" }, { status: 400 });
+      updateData.priceGems = body.priceGems;
+    }
+    if (v2) {
+      // Check the reward as it will be after this edit, so a sold reward always stays applicable at the cashier.
+      const current = await getStoreItemById(itemId);
+      if (!current) return NextResponse.json({ ok: false, error: "Item not found" }, { status: 404 });
+      const next = { ...current, ...updateData } as Record<string, unknown>;
+      const problem = websiteRewardProblem({
+        itemType: next.itemType, value: next.value ?? null, serviceId: next.serviceId ?? null,
+        priceCoins: next.priceCoins, priceGems: next.priceGems ?? 0,
+      });
+      if (problem) return NextResponse.json({ ok: false, error: problem }, { status: 400 });
     }
 
     const item = await updateStoreItem(itemId, updateData);

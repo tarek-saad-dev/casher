@@ -8,6 +8,7 @@ import {
   productionRewardPoolReady,createProductionSqlRewardPurchasePort,verifyProductionRewardOwnerBranch,
 } from '@/lib/cut-club/stagingRewardSqlPort';
 import {productionRewardPurchaseScope} from '@/lib/cut-club/rewardPurchaseProductionPolicy';
+import {rewardPricingV2Enabled} from '@/lib/cut-club/rewardPricingV2';
 
 import {approvedStageRewardScope,verifyStageRewardOwnerBranch} from '@/lib/cut-club/stagingRewardScope';
 
@@ -24,20 +25,25 @@ const validKey=(s:unknown):s is string=>typeof s==='string'&&/^[A-Za-z0-9_-]{20,
 function configuredTenant():string|null{
   try{return cutClubTenant();}catch{return null;}
 }
-type PurchaseBody={itemId:number;idempotencyKey:string;expectedCoins:number};
-async function readPurchaseBody(req:NextRequest,anyItem=false):Promise<PurchaseBody|null>{
+type PurchaseBody={itemId:number;idempotencyKey:string;expectedCoins:number;expectedGems?:number};
+/** Rewards v2 (production only) also accepts the gems price the member agreed to; coins may then be 0. */
+async function readPurchaseBody(req:NextRequest,anyItem=false,pricingV2=false):Promise<PurchaseBody|null>{
   if(req.nextUrl.search)return null;
   let data:unknown;
   try{data=await readRewardRequestJson(req);}catch{return null;}
-  if(!data||typeof data!=='object'||Array.isArray(data)||
-     Object.keys(data).sort().join(',')!=='expectedCoins,idempotencyKey,itemId')
-    return null;
-  const {itemId,idempotencyKey,expectedCoins}=data as {itemId:unknown;idempotencyKey:unknown;expectedCoins:unknown};
+  if(!data||typeof data!=='object'||Array.isArray(data))return null;
+  const keys=Object.keys(data).sort().join(',');
+  const withGems=pricingV2&&keys==='expectedCoins,expectedGems,idempotencyKey,itemId';
+  if(keys!=='expectedCoins,idempotencyKey,itemId'&&!withGems)return null;
+  const {itemId,idempotencyKey,expectedCoins,expectedGems}=data as {itemId:unknown;idempotencyKey:unknown;expectedCoins:unknown;expectedGems?:unknown};
+  const gems=withGems?expectedGems:0;
   if(!Number.isSafeInteger(itemId)||(anyItem?((itemId as number)<1||(itemId as number)>2147483647):![15,16,17,18].includes(itemId as number))||!validKey(idempotencyKey)||
-     typeof expectedCoins!=='number'||!Number.isFinite(expectedCoins)||expectedCoins<=0||
-     expectedCoins>Number.MAX_SAFE_INTEGER/100||Number(expectedCoins.toFixed(2))!==expectedCoins)
+     typeof expectedCoins!=='number'||!Number.isFinite(expectedCoins)||expectedCoins<0||
+     expectedCoins>Number.MAX_SAFE_INTEGER/100||Number(expectedCoins.toFixed(2))!==expectedCoins||
+     typeof gems!=='number'||!Number.isSafeInteger(gems)||gems<0||gems>1000||
+     (expectedCoins<=0&&gems<=0))
     return null;
-  return {itemId:itemId as number,idempotencyKey,expectedCoins};
+  return withGems?{itemId:itemId as number,idempotencyKey,expectedCoins,expectedGems:gems}:{itemId:itemId as number,idempotencyKey,expectedCoins};
 }
 
 export async function POST(req:NextRequest){
@@ -47,7 +53,8 @@ export async function POST(req:NextRequest){
   if(production){
     // Production: the customer comes only from the verified session, the branch
     // from server config, stock must be counted, and the price must match.
-    const body=await readPurchaseBody(req,true);
+    const v2=rewardPricingV2Enabled();
+    const body=await readPurchaseBody(req,true,v2);
     if(!body)return reply({ok:false,code:'INVALID_REQUEST'},400);
     try{
       const pool=await getPool();
@@ -57,9 +64,9 @@ export async function POST(req:NextRequest){
         cookieToken:req.headers.get('x-cut-club-session'),
         nowSeconds:Math.floor(Date.now()/1000),
         ...body,
-        stageReady:()=>productionRewardPoolReady(pool,production.db),
+        stageReady:()=>productionRewardPoolReady(pool,production.db,v2),
         verifyOwnedCustomerAndBranch:owner=>verifyProductionRewardOwnerBranch(pool,owner),
-        port:createProductionSqlRewardPurchasePort(pool,production.db),
+        port:createProductionSqlRewardPurchasePort(pool,production.db,v2),
       });
       if(!result.ok)return reply({ok:false,code:'REWARD_PURCHASE_UNAVAILABLE'},409);
       return reply(result);

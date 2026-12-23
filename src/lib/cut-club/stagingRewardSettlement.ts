@@ -19,7 +19,11 @@ export type RewardItemForPurchase = Readonly<{
   requiresTierRank: number;
   unlimitedStock: boolean;
   expiresAfterDays: number | null;
+  /** Rewards v2: whole gems, 0 when the reward costs coins only. */
+  priceGems?: number;
 }>;
+/** Rewards v2: gems earned (achievements) and gems already spent on rewards, read under the spend lock. */
+export type MemberGemsForPurchase = Readonly<{ earned: number; spent: number }>;
 export type MemberBalanceForPurchase = Readonly<{
   clientLoyaltyId: number;
   balanceCoins: number;
@@ -32,6 +36,9 @@ export type PurchaseReceipt = Readonly<{
   balanceAfter: number;
   /** Only exposed to trusted authenticated server caller after commit. */
   voucherCode: string;
+  /** Rewards v2 only, present when the reward cost gems. */
+  gemsCharged?: number;
+  gemsAfter?: number;
 }>;
 export type StoredPurchaseCommand = Readonly<{
   itemId: number;
@@ -50,6 +57,8 @@ export interface RewardPurchaseTransaction {
   findCommand(owner: RewardOwner, idempotencyKey: string): Promise<StoredPurchaseCommand | null>;
   findPublishedItem(owner: RewardOwner, itemId: number): Promise<RewardItemForPurchase | null>;
   lockMemberBalance(owner: RewardOwner): Promise<MemberBalanceForPurchase | null>;
+  /** Rewards v2. Absent on ports that cannot spend gems: a reward priced in gems is then refused. */
+  lockMemberGems?(owner: RewardOwner): Promise<MemberGemsForPurchase | null>;
   reserveOneStock(owner: RewardOwner, itemId: number): Promise<boolean>;
   debitCoins(owner: RewardOwner, loyaltyId: number, amount: number): Promise<{ before: number; after: number } | null>;
   createLedger(owner: RewardOwner, input: Readonly<{
@@ -74,6 +83,7 @@ const positive = (v: unknown): v is number => typeof v === "number" && Number.is
 const uuid = (v: unknown): v is string => typeof v === "string" &&
   /^[a-f\d]{8}-[a-f\d]{4}-[1-8][a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i.test(v);
 const idem = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_-]{20,64}$/.test(v);
+const wholeGems = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0 && v <= 1000;
 const coin = (v: unknown): v is number => typeof v === "number" &&
   Number.isFinite(v) && v >= 0 && v <= Number.MAX_SAFE_INTEGER / 100 &&
   Number(v.toFixed(2)) === v;
@@ -101,16 +111,20 @@ export async function purchaseRewardWithVerifiedSession(input: Readonly<{
   idempotencyKey: string;
   /** Client consent only; the actual debit is always priced by locked SQL catalog. */
   expectedCoins: number;
+  /** Rewards v2 consent for the gems price; 0 or absent for a coins-only reward. */
+  expectedGems?: number;
   /** Confirms the SAME SQL connection is staging-only BEFORE owner verification. */
   stageReady: () => Promise<boolean>;
   verifyOwnedCustomerAndBranch: (owner: RewardOwner) => Promise<boolean>;
   port: RewardPurchasePort;
   requirePreparedIntent?: boolean;
 }>): Promise<PurchaseOutcome> {
+  const expectedGems = input.expectedGems ?? 0;
   if (input.enabled !== true || !uuid(input.trustedTenantId) ||
       !positive(input.trustedBranchId) || !positive(input.itemId) ||
       !positive(input.nowSeconds) || !idem(input.idempotencyKey) ||
-      !coin(input.expectedCoins) || input.expectedCoins <= 0) return failed();
+      !coin(input.expectedCoins) || !wholeGems(expectedGems) ||
+      (input.expectedCoins <= 0 && expectedGems <= 0)) return failed();
   // The staging flag alone is NOT sufficient: require an authoritative
   // database/login identity before accepting a transaction.
   try {
@@ -140,7 +154,8 @@ export async function purchaseRewardWithVerifiedSession(input: Readonly<{
         throw Error('CUT_INTENT_REQUIRED');
       const previous = await tx.findCommand(owner, input.idempotencyKey);
       if (previous) {
-        if (previous.itemId !== input.itemId || previous.receipt.coinsCharged !== input.expectedCoins) throw Error("CUT_IDEMPOTENCY_CONFLICT");
+        if (previous.itemId !== input.itemId || previous.receipt.coinsCharged !== input.expectedCoins ||
+            (previous.receipt.gemsCharged ?? 0) !== expectedGems) throw Error("CUT_IDEMPOTENCY_CONFLICT");
         if (!await tx.authorizeSession(owner, input.cookieToken)) throw Error("CUT_SESSION_CHANGED");
         return { ok: true, replayed: true, receipt: previous.receipt } as const;
       }
@@ -148,25 +163,43 @@ export async function purchaseRewardWithVerifiedSession(input: Readonly<{
         throw Error('CUT_INTENT_EXPIRED');
       const item = await tx.findPublishedItem(owner, input.itemId);
       const member = await tx.lockMemberBalance(owner);
+      const priceGems = item?.priceGems ?? 0;
       if (!item || !member || !item.isActive || item.itemId !== input.itemId ||
           !positive(member.clientLoyaltyId) || !positive(member.tierRank) ||
           !positive(item.requiresTierRank) ||
-          !coin(item.priceCoins) || item.priceCoins <= 0 || item.priceCoins !== input.expectedCoins ||
+          !coin(item.priceCoins) || item.priceCoins !== input.expectedCoins ||
+          !wholeGems(priceGems) || priceGems !== expectedGems ||
+          (item.priceCoins <= 0 && priceGems <= 0) ||
           !coin(member.balanceCoins) || member.balanceCoins < item.priceCoins ||
           member.tierRank < item.requiresTierRank) throw Error("CUT_NOT_ELIGIBLE");
+      // Gems are checked under the same owner lock as coins, so two purchases can never spend the same gem.
+      let gemsAfter: number | null = null;
+      if (priceGems > 0) {
+        const wallet = tx.lockMemberGems ? await tx.lockMemberGems(owner) : null;
+        if (!wallet || !Number.isSafeInteger(wallet.earned) || !Number.isSafeInteger(wallet.spent) ||
+            wallet.earned < 0 || wallet.spent < 0) throw Error("CUT_GEMS_UNAVAILABLE");
+        const available = Math.max(0, wallet.earned - wallet.spent);
+        if (available < priceGems) throw Error("CUT_NOT_ELIGIBLE");
+        gemsAfter = available - priceGems;
+      }
 
       // Reserve stock before spending. A failure MUST roll back entire transaction.
       if (!item.unlimitedStock && !await tx.reserveOneStock(owner, input.itemId))
         throw Error("CUT_STOCK_UNAVAILABLE");
-      const debit = await tx.debitCoins(owner, member.clientLoyaltyId, item.priceCoins);
-      if (!debit || !coin(debit.before) || !coin(debit.after) ||
-          debit.after !== Number((debit.before - item.priceCoins).toFixed(2)) ||
-          debit.before !== member.balanceCoins) throw Error("CUT_WALLET_CHANGED");
-      if (!await tx.createLedger(owner, {
-        clientLoyaltyId: member.clientLoyaltyId,
-        itemId: input.itemId, before: debit.before, after: debit.after,
-        priceCoins: item.priceCoins, idempotencyKey: input.idempotencyKey,
-      })) throw Error("CUT_LEDGER_FAILED");
+      // A gems-only reward moves no coins: no debit and no coins ledger row.
+      let balanceAfter = member.balanceCoins;
+      if (item.priceCoins > 0) {
+        const debit = await tx.debitCoins(owner, member.clientLoyaltyId, item.priceCoins);
+        if (!debit || !coin(debit.before) || !coin(debit.after) ||
+            debit.after !== Number((debit.before - item.priceCoins).toFixed(2)) ||
+            debit.before !== member.balanceCoins) throw Error("CUT_WALLET_CHANGED");
+        if (!await tx.createLedger(owner, {
+          clientLoyaltyId: member.clientLoyaltyId,
+          itemId: input.itemId, before: debit.before, after: debit.after,
+          priceCoins: item.priceCoins, idempotencyKey: input.idempotencyKey,
+        })) throw Error("CUT_LEDGER_FAILED");
+        balanceAfter = debit.after;
+      }
 
       // Generated server-side, never a predictable clientId-based voucher.
       const voucherCode = "CUT-" + randomBytes(20).toString("hex").toUpperCase();
@@ -177,7 +210,8 @@ export async function purchaseRewardWithVerifiedSession(input: Readonly<{
       if (!positive(inventoryId)) throw Error("CUT_VOUCHER_FAILED");
       const receipt: PurchaseReceipt = Object.freeze({
         itemId: item.itemId, inventoryId,
-        coinsCharged: item.priceCoins, balanceAfter: debit.after, voucherCode,
+        coinsCharged: item.priceCoins, balanceAfter, voucherCode,
+        ...(priceGems > 0 && gemsAfter !== null ? { gemsCharged: priceGems, gemsAfter } : {}),
       });
       // Record the purchasing account whenever the session carries one (production has no intent binding).
       const purchaseAccountId=binding?.accountId??(uuid(session.accountId)?session.accountId:undefined);

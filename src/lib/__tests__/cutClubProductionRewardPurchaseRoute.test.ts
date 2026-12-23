@@ -30,7 +30,7 @@ const production={
 };
 describe('CUT CLUB production website reward purchase',()=>{
   beforeEach(()=>{
-    for(const k of [...Object.keys(production),'CUT_CLUB_STAGING_REWARD_PURCHASE_ENABLED','CUT_CLUB_STAGING_REWARD_INTENT_ENABLED'])delete process.env[k];
+    for(const k of [...Object.keys(production),'CUT_CLUB_STAGING_REWARD_PURCHASE_ENABLED','CUT_CLUB_STAGING_REWARD_INTENT_ENABLED','CUT_CLUB_REWARD_PRICING_V2_ENABLED'])delete process.env[k];
     for(const f of Object.values(fake))f.mockClear();
     fake.purchase.mockReset();
   });
@@ -49,9 +49,9 @@ describe('CUT CLUB production website reward purchase',()=>{
     const call=fake.purchase.mock.calls[0][0];
     expect(call).toMatchObject({enabled:true,requirePreparedIntent:false,trustedTenantId:tenant,trustedBranchId:1,
       cookieToken:'S'.repeat(43),itemId:15,expectedCoins:200,idempotencyKey:valid.idempotencyKey});
-    expect(fake.prodPort).toHaveBeenCalledWith({pool:true},'last132');
+    expect(fake.prodPort).toHaveBeenCalledWith({pool:true},'last132',false);
     await call.stageReady();
-    expect(fake.prodReady).toHaveBeenCalledWith({pool:true},'last132');
+    expect(fake.prodReady).toHaveBeenCalledWith({pool:true},'last132',false);
     expect(fake.stageReady).not.toHaveBeenCalled();
   });
   it('rejects browser customer, branch or price fields before SQL',async()=>{
@@ -73,6 +73,35 @@ describe('CUT CLUB production website reward purchase',()=>{
   it('never treats the staging database as production',async()=>{
     Object.assign(process.env,production,{CUT_CLUB_REWARD_PURCHASE_PRODUCTION_DB:'last132_agent'});
     expect((await submit(valid)).status).toBe(403);
+    expect(fake.purchase).not.toHaveBeenCalled();
+  });
+  it('refuses a gems price while rewards v2 is off',async()=>{
+    Object.assign(process.env,production);
+    expect((await submit({...valid,expectedGems:1})).status).toBe(400);
+    expect(fake.purchase).not.toHaveBeenCalled();
+  });
+  it('with rewards v2 on, passes the agreed gems price through and accepts a gems-only reward',async()=>{
+    Object.assign(process.env,production,{CUT_CLUB_REWARD_PRICING_V2_ENABLED:'true'});
+    fake.pool.mockResolvedValue({pool:true});
+    fake.purchase.mockResolvedValue({ok:true,replayed:false,receipt:{itemId:15,inventoryId:7,coinsCharged:0,balanceAfter:50,
+      voucherCode:'CUT-'+'A'.repeat(40),gemsCharged:2,gemsAfter:1}});
+    const r=await submit({...valid,expectedCoins:0,expectedGems:2});
+    expect(r.status).toBe(200);
+    expect(await r.json()).toMatchObject({receipt:{gemsCharged:2,gemsAfter:1}});
+    expect(fake.purchase.mock.calls[0][0]).toMatchObject({expectedCoins:0,expectedGems:2});
+    expect(fake.prodPort).toHaveBeenCalledWith({pool:true},'last132',true);
+    await fake.purchase.mock.calls[0][0].stageReady();
+    expect(fake.prodReady).toHaveBeenCalledWith({pool:true},'last132',true);
+    // Coins-only bodies stay valid and carry no gems price.
+    await submit(valid);
+    expect(fake.purchase.mock.calls[1][0].expectedGems).toBeUndefined();
+  });
+  it('with rewards v2 on, still refuses free, fractional or oversized gems prices before SQL',async()=>{
+    Object.assign(process.env,production,{CUT_CLUB_REWARD_PRICING_V2_ENABLED:'true'});
+    for(const body of [{...valid,expectedCoins:0,expectedGems:0},{...valid,expectedGems:1.5},{...valid,expectedGems:-1},
+      {...valid,expectedGems:1001},{...valid,expectedGems:'1'},{...valid,expectedCoins:-5,expectedGems:1}]){
+      expect((await submit(body)).status).toBe(400);
+    }
     expect(fake.purchase).not.toHaveBeenCalled();
   });
 });

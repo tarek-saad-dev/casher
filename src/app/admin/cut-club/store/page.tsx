@@ -31,6 +31,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
 import TierBadge from '@/components/cut-club/TierBadge';
+import { websiteRewardProblem, discountPercentOf, rewardEffectLabel } from '@/lib/cut-club/rewardPricingV2';
 
 interface ApiStoreItem {
   itemId: number;
@@ -42,6 +43,7 @@ interface ApiStoreItem {
   descriptionEn: string;
   itemType: string;
   priceCoins: number;
+  priceGems?: number;
   value: number | null;
   serviceId: number | null;
   productId: number | null;
@@ -107,6 +109,8 @@ function getTierCode(tier: string | null): string {
 
 export default function StorePage() {
   const [items, setItems] = useState<ApiStoreItem[]>([]);
+  // Rewards v2 (gems price, discount on one service) is on only when the server says so.
+  const [pricingV2, setPricingV2] = useState(false);
   const [categories, setCategories] = useState<StoreCategory[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -146,6 +150,7 @@ export default function StorePage() {
     descriptionEn: '',
     itemType: 'DISCOUNT_AMOUNT',
     priceCoins: 0,
+    priceGems: 0,
     value: null as number | null,
     minTierCode: 'BRONZE' as string | null,
     serviceId: null as number | null,
@@ -169,7 +174,7 @@ export default function StorePage() {
       ]);
       const itemsData = await itemsRes.json();
       const catsData = await catsRes.json();
-      if (itemsData.ok) setItems(itemsData.items);
+      if (itemsData.ok) { setItems(itemsData.items); setPricingV2(itemsData.pricingV2Enabled === true); }
       if (catsData.ok) setCategories(catsData.categories);
     } catch {
       setError('فشل تحميل البيانات');
@@ -190,6 +195,10 @@ export default function StorePage() {
       .then((d) => setServices(Array.isArray(d) ? d : []))
       .catch(() => setServices([]));
   }, []);
+  const serviceName = (id: number | null) => {
+    const svc = id === null ? undefined : services.find((x) => x.ProID === id);
+    return svc ? (svc.ProNameAr || svc.ProName) : null;
+  };
 
   const filteredItems = items.filter((item) => {
     const q = searchQuery.toLowerCase();
@@ -215,6 +224,7 @@ export default function StorePage() {
       descriptionEn: '',
       itemType: 'DISCOUNT_AMOUNT',
       priceCoins: 0,
+      priceGems: 0,
       value: null,
       minTierCode: 'BRONZE',
       serviceId: null,
@@ -323,6 +333,7 @@ export default function StorePage() {
       descriptionEn: item.descriptionEn,
       itemType: item.itemType,
       priceCoins: item.priceCoins,
+      priceGems: item.priceGems ?? 0,
       value: item.value,
       minTierCode: item.minTierCode,
       serviceId: item.serviceId,
@@ -339,15 +350,23 @@ export default function StorePage() {
   };
 
   const handleSave = async () => {
-    setSaving(true);
     setError('');
+    if (pricingV2) {
+      // Same rule as the server: a reward the website sells must be one the cashier can apply.
+      const problem = websiteRewardProblem(formData);
+      if (problem) { setError(problem); return; }
+    }
+    // While rewards v2 is off the server refuses a gems price, so it is not sent.
+    const { priceGems, ...withoutGems } = formData;
+    const payload = pricingV2 ? { ...withoutGems, priceGems } : withoutGems;
+    setSaving(true);
     try {
       let ok = false;
       if (editingItem) {
         const res = await fetch(`/api/admin/store/items/${editingItem.itemId}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(formData),
+          body: JSON.stringify(payload),
         });
         const data = await res.json();
         ok = data.ok;
@@ -356,7 +375,7 @@ export default function StorePage() {
         const res = await fetch('/api/admin/store/items', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(formData),
+          body: JSON.stringify(payload),
         });
         const data = await res.json();
         ok = data.ok;
@@ -558,7 +577,9 @@ export default function StorePage() {
 
                   <div className="flex flex-wrap gap-2">
                     <Badge className={`${itemTypeColors[item.itemType] || itemTypeColors.CUSTOM} border font-medium`}>
-                      {itemTypeLabels[item.itemType] || item.itemType}
+                      {(pricingV2 && item.serviceId !== null
+                        ? rewardEffectLabel(item.itemType, discountPercentOf(item.value), serviceName(item.serviceId))
+                        : '') || itemTypeLabels[item.itemType] || item.itemType}
                     </Badge>
                     <TierBadge tier={getTierCode(item.minTierCode)} size="sm" />
                     {item.expiresAfterDays && (
@@ -577,7 +598,12 @@ export default function StorePage() {
                       <p className="text-2xl font-bold text-warning">
                         {formatNumber(item.priceCoins)}
                       </p>
-                      <p className="text-xs text-muted-foreground">نقطة</p>
+                      <p className="text-xs text-muted-foreground">{pricingV2 ? 'كوينز' : 'نقطة'}</p>
+                      {pricingV2 && (item.priceGems ?? 0) > 0 && (
+                        <p className="text-sm font-semibold text-brand mt-1" data-testid="store-item-gems">
+                          + {formatNumber(item.priceGems ?? 0)} {(item.priceGems ?? 0) === 1 ? 'جوهرة' : 'جواهر'}
+                        </p>
+                      )}
                     </div>
                     <div className="text-left">
                       <p className="text-sm font-semibold text-foreground">
@@ -677,7 +703,7 @@ export default function StorePage() {
                 />
               </div>
               <div className="space-y-2">
-                <Label>السعر (نقاط)</Label>
+                <Label>{pricingV2 ? 'السعر (كوينز)' : 'السعر (نقاط)'}</Label>
                 <Input
                   type="number" inputMode="decimal"
                   value={formData.priceCoins}
@@ -687,6 +713,23 @@ export default function StorePage() {
                 />
               </div>
             </div>
+
+            {pricingV2 && (
+              <div className="space-y-2">
+                <Label>السعر (جواهر)</Label>
+                <Input
+                  type="number" inputMode="numeric"
+                  value={formData.priceGems}
+                  onChange={(e) => setFormData({ ...formData, priceGems: parseInt(e.target.value, 10) || 0 })}
+                  placeholder="0"
+                  className="bg-muted border-border"
+                  data-testid="store-item-price-gems"
+                />
+                <p className="text-xs text-muted-foreground">
+                  سيبها 0 لو المكافأة بالكوينز بس. ممكن تبقى بالجواهر بس، أو كوينز وجواهر مع بعض. صرف الجواهر مبينزلش مستوى العميل.
+                </p>
+              </div>
+            )}
 
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
@@ -787,7 +830,7 @@ export default function StorePage() {
                 />
               </div>
               <div className="space-y-2">
-                <Label>القيمة (اختياري)</Label>
+                <Label>{pricingV2 && formData.itemType === 'DISCOUNT_PERCENT' ? 'نسبة الخصم %' : 'القيمة (اختياري)'}</Label>
                 <Input
                   type="number" inputMode="decimal"
                   value={formData.value ?? ''}
@@ -798,9 +841,9 @@ export default function StorePage() {
               </div>
             </div>
 
-            {formData.itemType === 'FREE_SERVICE' && (
+            {(formData.itemType === 'FREE_SERVICE' || (pricingV2 && formData.itemType === 'DISCOUNT_PERCENT')) && (
               <div className="space-y-2">
-                <Label>الخدمة اللي المكافأة بتديها</Label>
+                <Label>{formData.itemType === 'DISCOUNT_PERCENT' ? 'الخدمة اللي عليها الخصم' : 'الخدمة اللي المكافأة بتديها'}</Label>
                 <Select
                   value={formData.serviceId ? String(formData.serviceId) : ''}
                   onValueChange={(v) => setFormData({ ...formData, serviceId: v ? parseInt(v) : null })}
@@ -815,7 +858,9 @@ export default function StorePage() {
                   </SelectContent>
                 </Select>
                 <p className="text-xs text-muted-foreground">
-                  من غير خدمة، المكافأة مش هتتباع على الموقع. الكاشير بيطبّق القسيمة على الخدمة دي ويخليها ببلاش.
+                  {formData.itemType === 'DISCOUNT_PERCENT'
+                    ? 'الكاشير بيطبّق الخصم على الخدمة دي بس، ولازم تكون في الفاتورة.'
+                    : 'من غير خدمة، المكافأة مش هتتباع على الموقع. الكاشير بيطبّق القسيمة على الخدمة دي ويخليها ببلاش.'}
                 </p>
               </div>
             )}

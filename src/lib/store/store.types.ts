@@ -42,6 +42,8 @@ export interface StoreItem {
   descriptionEn: string;
   itemType: ItemType;
   priceCoins: number;
+  /** Rewards v2: whole gems price (0 = coins only). Always 0 while CUT_CLUB_REWARD_PRICING_V2_ENABLED is off. */
+  priceGems?: number;
   value: number | null;
   serviceId: number | null;
   productId: number | null;
@@ -225,6 +227,8 @@ export interface POSClientInventoryResponse {
   clientId: number;
   clientName: string;
   activeItems: InventoryItemWithDetails[];
+  /** Rewards v2: a DISCOUNT_PERCENT voucher that names a service applies to that service line only. */
+  serviceDiscountRewards?: boolean;
 }
 
 export interface POSUseItemResponse {
@@ -273,6 +277,7 @@ export interface RawStoreItemFromDb {
   DescriptionEn: string;
   ItemType: string;
   PriceCoins: number;
+  PriceGems?: number;
   Value: number | null;
   ServiceID: number | null;
   ProductID: number | null;

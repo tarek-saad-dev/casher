@@ -16,6 +16,7 @@ export async function GET(req:NextRequest){
   if(!g)return reply({ok:false,code:'NOT_FOUND'},404);
   return reply({ok:true,clientId,gems:g.gems,gemTier:g.gemTier,gemTierName:g.gemTierName,nextTier:g.nextTier,
    currentTierName:g.currentTierName,effectiveTierName:g.effectiveTierName,raisedByGems:g.raisedByGems,
-   history:g.history.slice(0,5)});
+   history:g.history.slice(0,5),
+   ...(g.gemsAvailable!==undefined?{gemsSpent:g.gemsSpent,gemsAvailable:g.gemsAvailable}:{})});
  }catch{return reply({ok:false,code:'GEMS_READ_FAILED'},503);}
 }

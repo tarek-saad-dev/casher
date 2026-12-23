@@ -6,6 +6,7 @@ import {readStageRewardProjection,productionRewardPoolReady} from './stagingRewa
 import {isCutClubCashierBranchApproved} from './cashierProductionBranchPolicy';
 import {productionRewardPurchaseScope} from './rewardPurchaseProductionPolicy';
 import {cutClubTenant} from './memberOtp';
+import {rewardPricingV2Enabled,discountPercentOf,availableGems,type WebsiteRewardKind} from './rewardPricingV2';
 import type {ConnectionPool,Transaction} from 'mssql';
 
 /**
@@ -26,9 +27,13 @@ export type CutClubReward={
   stockState:'available'|'out_of_stock';
   expiresAfterDays:number|null;canAfford:boolean|null;
   serviceMappingReady:boolean;purchaseAvailable:boolean;
+  /** Rewards v2 only (CUT_CLUB_REWARD_PRICING_V2_ENABLED). Absent while it is off, so the website contract is unchanged. */
+  kind?:WebsiteRewardKind;discountPercent?:number|null;priceGems?:number;canAffordGems?:boolean|null;
 };
 export type CutClubCatalog={
   balance:number|null;purchaseEnabled:boolean;items:CutClubReward[];
+  /** Rewards v2 only: gems the member can spend; null when not linked to a cashier customer. */
+  gemBalance?:number|null;
 };
 
 function safeCoins(v:unknown):number|null{
@@ -37,7 +42,7 @@ function safeCoins(v:unknown):number|null{
   return Number.isFinite(n)&&n>=0&&Number.isSafeInteger(Math.round(n*100))&&Math.round(n*100)/100===n?n:null;
 }
 
-async function readCatalogSnapshot(tx:Transaction,token:unknown,production=false){
+async function readCatalogSnapshot(tx:Transaction,token:unknown,production=false,v2=false){
   const member=await getCutClubSession(token,tx);
   if(!member||!['ACTIVE','UNLINKED','REVIEW_REQUIRED'].includes(member.linkStatus))return null;
   let balance:number|null=null;
@@ -57,7 +62,18 @@ async function readCatalogSnapshot(tx:Transaction,token:unknown,production=false
     ItemID:number;NameAr:string|null;NameEn:string|null;DescriptionAr:string|null;
     PriceCoins:number;ServiceID:number|null;StockQuantity:number|null;
     UnlimitedStock:boolean;ExpiresAfterDays:number|null;ActiveTenantServiceCount:number;
-  }>(production?`
+    ItemType?:string;Value?:number|null;PriceGems?:number;
+  }>(production&&v2?`
+    SELECT TOP(24) s.ItemID,s.NameAr,s.NameEn,s.DescriptionAr,s.PriceCoins,s.PriceGems,s.ItemType,s.Value,s.ServiceID,
+      s.StockQuantity,s.UnlimitedStock,s.ExpiresAfterDays,
+      (SELECT COUNT(*) FROM dbo.TblPro p
+       WHERE p.TenantId=@tenant AND p.ProID=s.ServiceID AND p.isDeleted=0 AND p.ProType=N'serv') AS ActiveTenantServiceCount
+    FROM dbo.TblLoyaltyStoreItem s
+    WHERE s.SalonID IS NULL AND s.IsActive=1
+      AND (s.ItemType='FREE_SERVICE' OR (s.ItemType='DISCOUNT_PERCENT' AND s.Value BETWEEN 1 AND 99 AND s.Value=FLOOR(s.Value)))
+      AND (s.PriceCoins>0 OR s.PriceGems>0)
+    ORDER BY s.SortOrder,s.ItemID
+  `:production?`
     SELECT TOP(24) s.ItemID,s.NameAr,s.NameEn,s.DescriptionAr,s.PriceCoins,s.ServiceID,
       s.StockQuantity,s.UnlimitedStock,s.ExpiresAfterDays,
       (SELECT COUNT(*) FROM dbo.TblPro p
@@ -80,6 +96,11 @@ async function readCatalogSnapshot(tx:Transaction,token:unknown,production=false
     if(!production&&!(row.ItemID in approved))return [];
     const price=safeCoins(row.PriceCoins);
     if(price===null)return [];
+    const priceGems=v2?Number(row.PriceGems):0;
+    if(!Number.isSafeInteger(priceGems)||priceGems<0)return [];
+    const kind:WebsiteRewardKind=v2&&row.ItemType==='DISCOUNT_PERCENT'?'DISCOUNT_PERCENT':'FREE_SERVICE';
+    const discountPercent=kind==='DISCOUNT_PERCENT'?discountPercentOf(row.Value):null;
+    if(kind==='DISCOUNT_PERCENT'&&discountPercent===null)return [];
     const stockState=row.UnlimitedStock||Number(row.StockQuantity)>0?'available':'out_of_stock';
     const desc=(row.DescriptionAr||'').trim().slice(0,350);
     // An approved numeric mapping alone does not prove the linked service is
@@ -99,16 +120,17 @@ async function readCatalogSnapshot(tx:Transaction,token:unknown,production=false
       canAfford:balance===null?null:balance>=price,
       serviceMappingReady,
       purchaseAvailable:false as const,
+      ...(v2?{kind,discountPercent,priceGems,canAffordGems:null}:{}),
     }];
   });
-  return {member,catalog:{balance,purchaseEnabled:false,items} satisfies CutClubCatalog};
+  return {member,catalog:{balance,purchaseEnabled:false,items,...(v2?{gemBalance:null}:{})} satisfies CutClubCatalog};
 }
 
-async function readOnlySnapshot(db:ConnectionPool,token:unknown,production=false){
+async function readOnlySnapshot(db:ConnectionPool,token:unknown,production=false,v2=false){
   const tx=new sql.Transaction(db);
   await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
   try{
-    const snapshot=await readCatalogSnapshot(tx,token,production);
+    const snapshot=await readCatalogSnapshot(tx,token,production,v2);
     await tx.commit();return snapshot;
   }catch(e){await tx.rollback().catch(()=>null);throw e;}
 }
@@ -127,8 +149,8 @@ export function productionRewardCatalogEnabled():boolean{
   return productionRewardPurchaseScope(tenant)!==null;
 }
 
-type ProductionReadiness={tierRank:number|null;items:Map<number,{requiredRank:number|null;unlimited:boolean;stock:number}>};
-async function readProductionReadiness(db:ConnectionPool,tenant:string,clientId:number):Promise<ProductionReadiness>{
+type ProductionReadiness={tierRank:number|null;gems:number|null;items:Map<number,{requiredRank:number|null;unlimited:boolean;stock:number}>};
+async function readProductionReadiness(db:ConnectionPool,tenant:string,clientId:number,v2=false):Promise<ProductionReadiness>{
   const tierRow=await db.request().input('tenant',sql.UniqueIdentifier,tenant).input('clientId',sql.Int,clientId)
     .query<{TierRank:number|null}>(`
       SELECT TOP(2) tier.SortOrder AS TierRank
@@ -143,10 +165,25 @@ async function readProductionReadiness(db:ConnectionPool,tenant:string,clientId:
       si.UnlimitedStock,si.StockQuantity
     FROM dbo.TblLoyaltyStoreItem si
     LEFT JOIN dbo.TblLoyaltyTier requiredTier ON requiredTier.TierID=si.MinTierID AND requiredTier.IsActive=1
-    WHERE si.SalonID IS NULL AND si.IsActive=1 AND si.ItemType='FREE_SERVICE'
+    WHERE si.SalonID IS NULL AND si.IsActive=1 AND si.ItemType ${v2?"IN ('FREE_SERVICE','DISCOUNT_PERCENT')":"='FREE_SERVICE'"}
   `);
   const tier=tierRow.recordset.length===1?Number(tierRow.recordset[0].TierRank):NaN;
+  // Rewards v2: spendable gems = earned (applied referral claims) - spent (receipts of vouchers not cancelled).
+  let gems:number|null=null;
+  if(v2&&clientId>0){
+    const g=await db.request().input('tenant',sql.UniqueIdentifier,tenant).input('clientId',sql.Int,clientId)
+      .query<{Earned:number|string;Spent:number|string}>(`
+        SELECT (SELECT COUNT_BIG(*) FROM dbo.TblReferralVisitClaim x
+            WHERE x.TenantId=@tenant AND x.ReferrerClientID=@clientId AND x.Status=N'APPLIED') AS Earned,
+          (SELECT ISNULL(SUM(CAST(c.GemsCharged AS BIGINT)),0) FROM dbo.CutClubRewardCommand c
+            JOIN dbo.TblClientInventory i ON i.InventoryID=c.InventoryId
+            WHERE c.TenantId=@tenant AND c.CustomerId=@clientId AND i.Status<>N'CANCELLED') AS Spent
+      `);
+    const earned=Number(g.recordset[0]?.Earned),spent=Number(g.recordset[0]?.Spent);
+    gems=availableGems(earned,spent);
+  }
   return {
+    gems,
     tierRank:Number.isSafeInteger(tier)&&tier>=1?tier:null,
     items:new Map(rows.recordset.map(r=>[r.ItemID,{
       requiredRank:Number.isSafeInteger(Number(r.RequiredTierRank))&&Number(r.RequiredTierRank)>=1?Number(r.RequiredTierRank):null,
@@ -157,28 +194,39 @@ async function readProductionReadiness(db:ConnectionPool,tenant:string,clientId:
 
 /** Production view: only counted stock is offered and every item shows
  * whether this customer can buy it now. Settlement re-checks all of it. */
-async function productionCatalog(db:ConnectionPool,member:{tenantId:string;legacyClientId:number|null;linkStatus:string},catalog:CutClubCatalog):Promise<CutClubCatalog>{
+async function productionCatalog(db:ConnectionPool,member:{tenantId:string;legacyClientId:number|null;linkStatus:string},catalog:CutClubCatalog,v2=false):Promise<CutClubCatalog>{
   const counted=(r:{unlimited:boolean;stock:number}|undefined)=>!!r&&!r.unlimited&&Number.isSafeInteger(r.stock)&&r.stock>0;
   const linked=member.linkStatus==='ACTIVE'&&!!member.legacyClientId;
-  const ready=await readProductionReadiness(db,member.tenantId,linked?member.legacyClientId!:0);
+  const ready=await readProductionReadiness(db,member.tenantId,linked?member.legacyClientId!:0,v2);
   const balance=catalog.balance;
-  if(!linked||balance===null){
+  if(!linked||balance===null||(v2&&ready.gems===null)){
     // Not linked to a cashier customer yet: show counted stock, offer no purchase.
     return {...catalog,items:catalog.items.map(i=>({...i,stockState:counted(ready.items.get(i.id))?'available' as const:'out_of_stock' as const}))};
   }
-  return {balance,purchaseEnabled:true,items:catalog.items.map(item=>{
+  const gems=ready.gems??0;
+  return {balance,purchaseEnabled:true,...(v2?{gemBalance:gems}:{}),items:catalog.items.map(item=>{
     const r=ready.items.get(item.id);
     const inStock=counted(r);
     const tierOk=ready.tierRank!==null&&!!r&&r.requiredRank!==null&&ready.tierRank>=r.requiredRank;
+    const priceGems=item.priceGems??0;
+    const priced=item.priceCoins>0||priceGems>0;
     return {...item,stockState:inStock?'available':'out_of_stock',
-      purchaseAvailable:inStock&&tierOk&&item.serviceMappingReady&&item.priceCoins>0&&balance>=item.priceCoins};
+      ...(v2?{canAffordGems:gems>=priceGems}:{}),
+      purchaseAvailable:inStock&&tierOk&&item.serviceMappingReady&&priced&&balance>=item.priceCoins&&gems>=priceGems};
   })};
 }
 
 export async function loadMemberRewardCatalog(token:unknown):Promise<CutClubCatalog|null>{
   const db=await getPool();
   const production=productionRewardCatalogEnabled();
-  const snapshot=await readOnlySnapshot(db,token,production);
+  // Rewards v2 is decided once per request, so the catalog and its readiness agree. Without the
+  // migration 050 columns the store keeps showing today's catalog instead of failing.
+  let v2=production&&rewardPricingV2Enabled();
+  if(v2){
+    const scope=productionRewardPurchaseScope(cutClubTenant());
+    v2=!!scope&&await productionRewardPoolReady(db,scope.db,true).catch(()=>false);
+  }
+  const snapshot=await readOnlySnapshot(db,token,production,v2);
   if(!snapshot)return null;
   const {member,catalog}=snapshot;
   if(production){
@@ -186,8 +234,8 @@ export async function loadMemberRewardCatalog(token:unknown):Promise<CutClubCata
     if(!scope||member.tenantId.toLowerCase()!==scope.tenant)return catalog;
     // Offer nothing unless the purchase itself would be admitted on this database.
     try{
-      if(!await productionRewardPoolReady(db,scope.db))return catalog;
-      return await productionCatalog(db,member,catalog);
+      if(!await productionRewardPoolReady(db,scope.db,v2))return catalog;
+      return await productionCatalog(db,member,catalog,v2);
     }catch{return catalog;}
   }
   if(!stageRewardCatalogEnabled()||member.linkStatus!=='ACTIVE'||

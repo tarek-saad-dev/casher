@@ -175,6 +175,7 @@ export function mapDbStoreItemToApi(
     descriptionEn: dbItem.DescriptionEn,
     itemType: dbItem.ItemType as StoreItem["itemType"],
     priceCoins: dbItem.PriceCoins,
+    priceGems: Number(dbItem.PriceGems ?? 0),
     value: dbItem.Value,
     serviceId: dbItem.ServiceID,
     productId: dbItem.ProductID,

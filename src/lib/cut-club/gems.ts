@@ -1,5 +1,6 @@
 import 'server-only';
 import {getPool,sql} from '@/lib/db';
+import {availableGems,rewardPricingV2Enabled} from './rewardPricingV2';
 
 /**
  * CUT CLUB Gems (جواهر): the rare currency, earned only by achievements (owner design, 2026-12-23).
@@ -8,7 +9,12 @@ import {getPool,sql} from '@/lib/db';
  * Today one achievement exists: a friend the customer referred pays their first invoice
  * (TblReferralVisitClaim APPLIED). A full refund of that invoice reverses the claim, so the
  * gem goes away with it. Gems are read from that record, so nothing is written and past
- * referrals count too. Spending gems is not decided yet; there is no gem spend.
+ * referrals count too.
+ *
+ * Spending (rewards v2, CUT_CLUB_REWARD_PRICING_V2_ENABLED): a website reward can cost gems.
+ * The receipt (CutClubRewardCommand.GemsCharged) is the record of gems spent. Gems available =
+ * earned - spent, never below zero. A voucher the salon cancels gives its gems back.
+ * Tiers below count gems EARNED, so spending gems never lowers a tier.
  *
  * Tiers from gems (owner, 2026-12-23): Guest, Silver at 3 gems, Gold at 10 gems.
  * Gems can only raise a customer's tier: the tier shown is the higher of the tier the
@@ -53,7 +59,11 @@ export function matchGemTiers(rows:LoyaltyTierRow[]){
 
 export type GemHistoryItem={id:string;title:string;occurredAt:string;gemsDelta:number};
 export type ClientGems={
+ /** Gems earned. Tiers count these. */
  gems:number;
+ /** Rewards v2 only: gems spent on rewards and gems the customer can still spend. */
+ gemsSpent?:number;
+ gemsAvailable?:number;
  gemTier:GemTierCode;
  gemTierName:string;
  nextTier:{code:GemTierCode;name:string;gemsNeeded:number}|null;
@@ -92,8 +102,9 @@ export function resolveTiers(rows:LoyaltyTierRow[],currentTierId:number|null,gem
  };
 }
 
-export async function readClientGems(input:{tenantId:string;clientId:number;db?:Queryable}):Promise<ClientGems|null>{
+export async function readClientGems(input:{tenantId:string;clientId:number;db?:Queryable;pricingV2?:boolean}):Promise<ClientGems|null>{
  const db=input.db??await getPool();
+ const v2=input.pricingV2??rewardPricingV2Enabled();
  const r=await db.request()
   .input('tenant',sql.UniqueIdentifier,input.tenantId).input('client',sql.Int,input.clientId)
   .input('take',sql.Int,GEM_HISTORY_MAX)
@@ -109,8 +120,18 @@ export async function readClientGems(input:{tenantId:string;clientId:number;db?:
    SELECT TOP(@take) x.ClaimID,COALESCE(x.AppliedAtUtc,x.ClaimedAtUtc) AS OccurredAt
    FROM dbo.TblReferralVisitClaim x
    WHERE x.TenantId=@tenant AND x.ReferrerClientID=@client AND x.Status=N'APPLIED'
-   ORDER BY COALESCE(x.AppliedAtUtc,x.ClaimedAtUtc) DESC,x.ClaimID DESC;`);
- const sets=r.recordsets as unknown as [Array<{ClientID:number;TierID:number|null;Gems:number|string}>,LoyaltyTierRow[],Array<{ClaimID:number|string;OccurredAt:Date}>];
+   ORDER BY COALESCE(x.AppliedAtUtc,x.ClaimedAtUtc) DESC,x.ClaimID DESC;${v2?`
+   SELECT ISNULL(SUM(CAST(c.GemsCharged AS BIGINT)),0) AS Spent
+   FROM dbo.CutClubRewardCommand c JOIN dbo.TblClientInventory i ON i.InventoryID=c.InventoryId
+   WHERE c.TenantId=@tenant AND c.CustomerId=@client AND i.Status<>N'CANCELLED';
+   SELECT TOP(@take) c.GemsCharged,c.CreatedAtUtc,s.NameAr
+   FROM dbo.CutClubRewardCommand c
+   JOIN dbo.TblClientInventory i ON i.InventoryID=c.InventoryId
+   LEFT JOIN dbo.TblLoyaltyStoreItem s ON s.ItemID=c.ItemId
+   WHERE c.TenantId=@tenant AND c.CustomerId=@client AND c.GemsCharged>0 AND i.Status<>N'CANCELLED'
+   ORDER BY c.CreatedAtUtc DESC,c.InventoryId DESC;`:''}`);
+ const sets=r.recordsets as unknown as [Array<{ClientID:number;TierID:number|null;Gems:number|string}>,LoyaltyTierRow[],Array<{ClaimID:number|string;OccurredAt:Date}>,
+  Array<{Spent:number|string}>?,Array<{GemsCharged:number;CreatedAtUtc:Date;NameAr:string|null}>?];
  const head=sets[0]??[];
  if(!head.length)return null;
  // Two active loyalty rows for one client is an inconsistent record: show nothing rather than guess.
@@ -118,10 +139,22 @@ export async function readClientGems(input:{tenantId:string;clientId:number;db?:
  const gems=Number(head[0].Gems);
  if(!Number.isSafeInteger(gems)||gems<0)throw Error('GEM_RECORD_INCONSISTENT');
  const tiers=resolveTiers(sets[1]??[],head[0].TierID==null?null:Number(head[0].TierID),gems);
- const history=(sets[2]??[]).map(h=>{
+ const earnedHistory=(sets[2]??[]).map(h=>{
   const at=new Date(h.OccurredAt);
   return {id:'REF-'+String(h.ClaimID),title:'صاحب جه بكودك ودفع أول فاتورة',
    occurredAt:Number.isFinite(at.getTime())?at.toISOString():'',gemsDelta:1};
  });
- return {gems,...tiers,history};
+ if(!v2)return {gems,...tiers,history:earnedHistory};
+ const spent=Number(sets[3]?.[0]?.Spent??NaN);
+ const available=availableGems(gems,spent);
+ const spentHistory=(sets[4]??[]).map((h,i)=>{
+  const at=new Date(h.CreatedAtUtc);
+  return {id:'SPEND-'+String(Number.isFinite(at.getTime())?at.getTime():0)+'-'+String(i+1),
+   title:('مكافأة: '+String(h.NameAr||'CUT CLUB')).slice(0,200),
+   occurredAt:Number.isFinite(at.getTime())?at.toISOString():'',gemsDelta:-Number(h.GemsCharged)};
+ });
+ const history=[...earnedHistory,...spentHistory]
+  .sort((a,b)=>(b.occurredAt||'').localeCompare(a.occurredAt||''))
+  .slice(0,GEM_HISTORY_MAX);
+ return {gems,gemsSpent:spent,gemsAvailable:available,...tiers,history};
 }
