@@ -6,6 +6,12 @@ import { getPool, sql } from '@/lib/db';
 import { canReadInvoiceCorrectionAudit, correctionAuditUtcBounds, invoiceCorrectionAuditSql, invoiceCorrectionAuditWithReplacementSql, invoiceCorrectionRisk } from '@/lib/treasury/invoiceCorrectionAudit';
 import { tenantIdForBranchContext } from '@/platform/masterData/tenantScope';
 
+type CorrectionAuditRow = {
+  eventId: string; invoiceId: number; originalBranchId:number; originalBusinessDayId:number|null; originalShiftId:number|null;
+  occurredAt:string; disposition:string; reasonCode:string|null; actorDisplayName:string|null;
+  beforeTotal:number|null; afterTotal:number|null; reversalVerified:boolean; originalCashTotal:number; resultCashTotal:number;
+  replacementInvoiceId?:number|null; replacementVerified?:boolean;
+};
 const reply = (body: object, status=200) => NextResponse.json(body, { status, headers: {
   'Cache-Control': 'private, no-store', Vary:'Cookie',
 } });
@@ -30,9 +36,9 @@ export async function GET(request: NextRequest) {
     if (!schema.recordset[0]?.id) return reply({status:'unavailable'});
     const replacementsAvailable=Boolean(schema.recordset[0]?.replacementId);
     const rows=await pool.request().input('branchId',sql.Int,branch.branchId).input('tenantId',sql.UniqueIdentifier,tenant)
-      .input('fromUtc',sql.DateTime2,bounds.from).input('toUtc',sql.DateTime2,bounds.to).query(replacementsAvailable ? invoiceCorrectionAuditWithReplacementSql : invoiceCorrectionAuditSql);
+      .input('fromUtc',sql.DateTime2,bounds.from).input('toUtc',sql.DateTime2,bounds.to).query<CorrectionAuditRow>(replacementsAvailable ? invoiceCorrectionAuditWithReplacementSql : invoiceCorrectionAuditSql);
     return reply({status:'available',date:day,branchId:branch.branchId,truncated:rows.recordset.length>200,
-      replacementLinksAvailable:replacementsAvailable, rows:rows.recordset.slice(0,200).map(r=>({
+      replacementLinksAvailable:replacementsAvailable, rows:rows.recordset.slice(0,200).map((r: CorrectionAuditRow)=>({
         eventId:r.eventId, invoiceId:r.invoiceId, risk:invoiceCorrectionRisk(r), originalBranchId:r.originalBranchId,
         originalBusinessDayId:r.originalBusinessDayId, originalShiftId:r.originalShiftId,
         occurredAt:r.occurredAt, disposition:r.disposition, reasonCode:r.reasonCode, replacementInvoiceId:r.replacementInvoiceId ?? null,
