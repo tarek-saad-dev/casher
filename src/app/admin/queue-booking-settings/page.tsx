@@ -9,6 +9,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { speakWithAzure } from '@/lib/queueVoice';
 import {
+  BOOKING_MAX_DAYS_AHEAD_RANGE,
   BOOKING_MIN_NOTICE_OPTIONS,
   BOOKING_SLOT_INTERVAL_OPTIONS,
   bookingMinNoticeLabel,
@@ -524,7 +525,7 @@ export default function QueueBookingSettingsPage() {
                 description="كم يوم يمكن للعميل الحجز مقدماً"
                 value={bookingSettings.maxBookingDaysAhead}
                 onChange={v => setBooking('maxBookingDaysAhead', v)}
-                min={1} max={60} suffix=" يوم"
+                min={BOOKING_MAX_DAYS_AHEAD_RANGE.min} max={BOOKING_MAX_DAYS_AHEAD_RANGE.max} suffix=" يوم"
               />
             </div>
 
