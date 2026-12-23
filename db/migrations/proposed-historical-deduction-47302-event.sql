@@ -19,6 +19,7 @@ BEGIN
     ActorID int NOT NULL,
     Reason nvarchar(300) NOT NULL,
     PreviewFingerprint char(64) NOT NULL,
+    PartnerReviewFingerprint char(64) NOT NULL,
     CashFingerprint char(64) NOT NULL,
     SourceEditHistoryHash char(64) NOT NULL,
     SourceEditActorID int NOT NULL,
