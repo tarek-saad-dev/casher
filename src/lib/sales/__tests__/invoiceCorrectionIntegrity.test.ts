@@ -29,7 +29,7 @@ describe('invoice correction integrity',()=>{
    expect(helper).toContain('l.TenantId=@tenant');
    expect(helper).toContain("e.IsVoided=0");
    expect(helper).toContain('refundConfirmed!==true');
-   expect(helper).toContain('Kind=N\'sale\'');
+   expect(helper).toContain("Kind!=='sale'");
  });
  it('both legacy/extracted paths preserve cash and type, and exact branch/type deletes only',()=>{
    for(const path of ['src/lib/actions/invoiceActions.ts','src/apps/pos/internal/legacySaleRepository.ts']){

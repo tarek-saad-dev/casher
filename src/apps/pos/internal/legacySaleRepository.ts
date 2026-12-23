@@ -175,7 +175,7 @@ export async function getInvoiceSnapshot(
     `);
   const loyalty = await new sql.Request(transaction)
     .input('invID', sql.Int, invID)
-    .query(`SELECT * FROM dbo.TblLoyaltyPointLedger WHERE SourceInvID = @invID`);
+    .query(`SELECT * FROM dbo.TblLoyaltyPointLedger WHERE SourceInvID = @invID AND (SourceInvType=N'مبيعات' OR SourceInvType IS NULL)`);
 
   return {
     header: head.recordset[0],
@@ -283,7 +283,7 @@ export async function deleteInvoice(
   }
   await new sql.Request(transaction)
     .input('id', sql.Int, invID)
-    .query(`DELETE FROM dbo.TblLoyaltyPointLedger WHERE SourceInvID = @id AND ISNULL(IdempotencyKey, N'') NOT LIKE N'REFERRAL-ALLOC-%' AND ISNULL(IdempotencyKey, N'') NOT LIKE N'REFERRAL-REV-ALLOC-%'`);
+    .query(`DELETE FROM dbo.TblLoyaltyPointLedger WHERE SourceInvID = @id AND (SourceInvType=N'مبيعات' OR SourceInvType IS NULL) AND ISNULL(IdempotencyKey, N'') NOT LIKE N'REFERRAL-ALLOC-%' AND ISNULL(IdempotencyKey, N'') NOT LIKE N'REFERRAL-REV-ALLOC-%'`);
   await new sql.Request(transaction)
     .input('id', sql.Int, invID)
     .query(`DELETE FROM dbo.TblinvServDetail WHERE invID = @id AND invType = N'مبيعات'`);
@@ -401,7 +401,7 @@ export async function updateInvoice(
     .query(`DELETE FROM dbo.TblinvServPayment WHERE invID = @invID AND invType = N'مبيعات'`);
   await new sql.Request(transaction)
     .input('invID', sql.Int, invID)
-    .query(`DELETE FROM dbo.TblLoyaltyPointLedger WHERE SourceInvID = @invID AND ISNULL(IdempotencyKey, N'') NOT LIKE N'REFERRAL-ALLOC-%' AND ISNULL(IdempotencyKey, N'') NOT LIKE N'REFERRAL-REV-ALLOC-%'`);
+    .query(`DELETE FROM dbo.TblLoyaltyPointLedger WHERE SourceInvID = @invID AND (SourceInvType=N'مبيعات' OR SourceInvType IS NULL) AND ISNULL(IdempotencyKey, N'') NOT LIKE N'REFERRAL-ALLOC-%' AND ISNULL(IdempotencyKey, N'') NOT LIKE N'REFERRAL-REV-ALLOC-%'`);
   let treasuryOwned = false;
   if (treasuryReplace) {
     const probe = treasuryMutation?.saleIsTreasuryOwned;

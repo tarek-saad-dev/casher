@@ -32,7 +32,7 @@ import { requireTenantSession } from '@/lib/api-auth';
 import { proveInvoiceCorrection, type CorrectionProof } from '@/lib/sales/invoiceCorrectionGuard';
 import { recordInvoiceCorrectionEvent } from '@/lib/sales/invoiceCorrectionEvent';
 import { buildPosPortsForStaffUser } from '@/lib/posComposition';
-import { removeSaleCashMove } from '@/apps/treasury/public';
+import { removeSaleCashMove, reverseLegacySaleForCorrection } from '@/apps/treasury/public';
 
 // GET /api/sales/[id] — Get sale by invID for printing
 export async function GET(
@@ -223,6 +223,7 @@ export async function PUT(
       endpointPath: `/api/sales/${invID}`,
       reason: correctionReason,
       loadOldData: async (transaction) => {
+        await denyEditOfStagingClaimedSale(transaction,invID);
         correctionProof=await proveInvoiceCorrection(transaction,{tenantId:String(sessionUser.TenantId),invoiceId:invID,ownership,action:'edit',body});
         const snapshot = isPosPortEnabled()
           ? await getSaleSnapshot(transaction, invID)
@@ -403,15 +404,22 @@ export async function DELETE(
         if(correctionProof.disposition==='refund'){
           const ports=await buildPosPortsForStaffUser(session.UserID);
           if(String(ports.tenantId).toLowerCase()!==String(session.TenantId).toLowerCase()) throw new Error('تعذر إثبات منشأة رد الدفع');
-          const reversal=await removeSaleCashMove(transaction,ports.actor,{tenantId:String(session.TenantId),saleInvId:invID,invType:'مبيعات'});
-          if(!reversal.treasuryOwned || !reversal.reversedCashMoveId) throw new Error('رد الخزنة غير مثبت');
-          const check=await new sql.Request(transaction).input('original',sql.Int,correctionProof.registryCashId).input('reverse',sql.Int,reversal.reversedCashMoveId).query(`
+          let reversalId:number;
+          if(correctionProof.registryCashId){
+            const reversal=await removeSaleCashMove(transaction,ports.actor,{tenantId:String(session.TenantId),saleInvId:invID,invType:'مبيعات'});
+            if(!reversal.treasuryOwned || !reversal.reversedCashMoveId) throw new Error('رد الخزنة غير مثبت');
+            reversalId=reversal.reversedCashMoveId;
+          }else{
+            reversalId=await reverseLegacySaleForCorrection(transaction,{tenantId:String(session.TenantId),branchId:loaded.ownership.branchId,
+              businessDayId:loaded.ownership.businessDayId!,shiftMoveId:loaded.ownership.shiftMoveId!,invoiceId:invID,cashMoveId:correctionProof.legacyCashId!});
+          }
+          const check=await new sql.Request(transaction).input('original',sql.Int,correctionProof.cashIds[0]).input('reverse',sql.Int,reversalId).query(`
             SELECT r.ID FROM dbo.TblCashMove r JOIN dbo.TblCashMove o ON o.ID=r.ReversalOfCashMoveId
             WHERE r.ID=@reverse AND o.ID=@original AND o.IsReversed=1
               AND r.BranchID=o.BranchID AND r.BusinessDayID=o.BusinessDayID
               AND r.PaymentMethodID=o.PaymentMethodID AND r.GrandTolal=-o.GrandTolal AND r.inOut=o.inOut`);
           if(check.recordset.length!==1)throw new Error('طرفا الرد المالي غير متطابقين');
-          reversalCashMoveId=reversal.reversedCashMoveId;
+          reversalCashMoveId=reversalId;
         }
         return isPosPortEnabled()
           ? deleteSale(transaction, invID, loaded.ownership.branchId, session.UserID,true)

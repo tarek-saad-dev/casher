@@ -12,7 +12,7 @@ export class InvoiceCorrectionError extends Error {
 type Allocation = { paymentMethodId: number; amount: number };
 export type CorrectionOwnership = { branchId: number; businessDayId: number | null; shiftMoveId: number | null };
 export type CorrectionProof = {
-  total: number; paymentMethodId: number; allocations: Allocation[]; cashIds: number[]; registryCashId?: number; lineKinds?: Record<number,'serv'|'pro'>;
+  total: number; paymentMethodId: number; allocations: Allocation[]; cashIds: number[]; registryCashId?: number; legacyCashId?: number; lineKinds?: Record<number,'serv'|'pro'>;
   cashTotal: number; disposition?: 'edit' | 'cancel' | 'refund';
 };
 const cents = (n: unknown) => Number.isFinite(Number(n)) ? Math.round(Number(n)*100) : NaN;
@@ -48,7 +48,7 @@ export async function proveInvoiceCorrection(tx:Transaction,args:{
   const {tenantId,invoiceId,ownership,action,body}=args;
   if (!ownership.businessDayId || !ownership.shiftMoveId)
     fail('الفاتورة غير مرتبطة بيوم ووردية مثبتين؛ تحتاج مراجعة');
-  try { await lockOperationalWrite(tx,{branchId:ownership.branchId,businessDayId:ownership.businessDayId,shiftSessionId:ownership.shiftMoveId,requireShift:true}); }
+  try { await lockOperationalWrite(tx,{branchId:ownership.branchId,businessDayId:ownership.businessDayId!,shiftSessionId:ownership.shiftMoveId!,requireShift:true}); }
   catch { fail('لا يمكن تعديل فاتورة يوم أو وردية مغلقة؛ يلزم إجراء تصحيح مستقل'); }
   await assertInvoiceOwnershipUnchanged(tx,invoiceId,ownership);
   const req=()=>new sql.Request(tx).input('tenant',sql.UniqueIdentifier,tenantId)
@@ -88,6 +88,8 @@ export async function proveInvoiceCorrection(tx:Transaction,args:{
         AND (ISNULL(c.IsReversed,0)=1 OR c.ReversalOfCashMoveId IS NOT NULL OR EXISTS(SELECT 1 FROM dbo.TblCashMove r WHERE r.ReversalOfCashMoveId=c.ID))) SET @b=1',N'@id int,@b bit OUTPUT',@invoice,@blocked OUTPUT;
     IF COL_LENGTH(N'dbo.Bookings',N'ConvertedInvID') IS NOT NULL
       EXEC sp_executesql N'IF EXISTS(SELECT 1 FROM dbo.Bookings WHERE ConvertedInvID=@id) SET @b=1',N'@id int,@b bit OUTPUT',@invoice,@blocked OUTPUT;
+    IF EXISTS(SELECT 1 FROM dbo.TblLoyaltyPointLedger l WHERE l.SourceInvID=@invoice AND l.SourceInvType IS NULL
+      AND (l.ClientID IS NULL OR NOT EXISTS(SELECT 1 FROM dbo.TblinvServHead h WHERE h.invID=@invoice AND h.invType=N'مبيعات' AND h.ClientID=l.ClientID))) SET @blocked=1;
     IF OBJECT_ID(N'dbo.TblBookingCashierHandoff',N'U') IS NOT NULL
       EXEC sp_executesql N'IF EXISTS(SELECT 1 FROM dbo.TblBookingCashierHandoff WHERE ChargedInvID=@id) SET @b=1',N'@id int,@b bit OUTPUT',@invoice,@blocked OUTPUT;
     SELECT CONVERT(int,@blocked) AS blocked;
@@ -141,7 +143,9 @@ export async function proveInvoiceCorrection(tx:Transaction,args:{
       const recorded=new Set((pSets[1]??[]).map((r:any)=>kind(r.ProType)).filter((v):v is 'serv'|'pro'=>v!==null));
       const catalog=kind(source.ProType), category=kind(source.CatType);
       if(recorded.size>1 || (catalog && category && catalog!==category)) fail('نوع الصنف متعارض ويحتاج مراجعة');
-      const prior=[...recorded][0], resolved=prior??catalog??category;
+      const prior=[...recorded][0], current=catalog??category;
+      if(prior&&current&&prior!==current) fail('نوع الصنف التاريخي لا يطابق الكتالوج الحالي؛ تحتاج مراجعة قبل حركة المخزون');
+      const resolved=prior??current;
       if(!resolved) fail('نوع الصنف غير محدد؛ يجب تحديد الخدمة أو المنتج قبل التصحيح');
       lineKinds[id]=resolved;
     }
@@ -150,12 +154,16 @@ export async function proveInvoiceCorrection(tx:Transaction,args:{
     assertUnchangedPayment(allocations,body.refundAllocations,total,total);
     if (cash.length!==1) fail('رد غير مثبت');
     const registry=await req().input('cashId',sql.Int,Number(cash[0].ID)).query(`
-      SELECT CashMoveId FROM dbo.TreasuryMovementRegistry WITH (UPDLOCK,HOLDLOCK)
-       WHERE TenantId=@tenant AND Kind=N'sale' AND CashMoveId=@cashId
-         AND SourceRef=N'pos-sale:'+CONVERT(nvarchar(20),@invoice)
+      SELECT TenantId,Kind,CashMoveId,SourceRef FROM dbo.TreasuryMovementRegistry WITH (UPDLOCK,HOLDLOCK)
+       WHERE CashMoveId=@cashId OR (TenantId=@tenant AND SourceRef=N'pos-sale:'+CONVERT(nvarchar(20),@invoice))
     `);
-    if(registry.recordset.length!==1) fail('التحصيل القديم غير مرتبط بسجل عكس موثوق؛ يحتاج مراجعة بدون تغيير');
-    return {total,paymentMethodId:Number(h.PaymentMethodID),allocations,cashIds:[Number(cash[0].ID)],registryCashId:Number(cash[0].ID),cashTotal:cashTotal/100,disposition:'refund'};
+    if(registry.recordset.length>1 || (registry.recordset.length===1 &&
+      (String(registry.recordset[0].TenantId).toLowerCase()!==tenantId.toLowerCase() || registry.recordset[0].Kind!=='sale' ||
+       Number(registry.recordset[0].CashMoveId)!==Number(cash[0].ID)||registry.recordset[0].SourceRef!=='pos-sale:'+invoiceId)))
+      fail('سجل التحصيل متعارض؛ يحتاج مراجعة بدون تغيير');
+    return {total,paymentMethodId:Number(h.PaymentMethodID),allocations,cashIds:[Number(cash[0].ID)],
+      ...(registry.recordset.length ? {registryCashId:Number(cash[0].ID)}:{legacyCashId:Number(cash[0].ID)}),
+      cashTotal:cashTotal/100,disposition:'refund'};
   } else if (cash.length || allocations.length) fail('لا يمكن إلغاء فاتورة لها حركة تحصيل غير مثبتة');
   return {total,paymentMethodId:Number(h.PaymentMethodID),allocations,cashIds:cash.map((c:any)=>Number(c.ID)),cashTotal:cashTotal/100,lineKinds,disposition:action==='edit'?'edit':'cancel'};
 }

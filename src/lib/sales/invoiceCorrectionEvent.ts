@@ -13,7 +13,7 @@ export function safeInvoiceCorrectionSnapshot(snapshot:Row|null):Row|null {
   const header=snapshot.header;
   if(typeof header!=='object'||header===null)throw new Error('Invoice evidence header missing');
   return {
-    header:take(header as Row,['invID','invType','invDate','BranchID','SubTotal','Dis','DisVal','Tax','TaxVal','GrandTotal','TotalBonus','PayCash','PayVisa','PaymentMethodID']),
+    header:take(header as Row,['invID','invType','invDate','BranchID','ClientID','SubTotal','Dis','DisVal','Tax','TaxVal','GrandTotal','TotalBonus','PayCash','PayVisa','PaymentMethodID']),
     details:rows(snapshot.details).map(r=>take(r,['ProID','EmpID','SPrice','SValue','SPriceAfterDis','Dis','DisVal','Qty','Bonus','ProType'])),
     payments:rows(snapshot.payments).map(r=>take(r,['PaymentMethodID','PayValue'])),
     cashMoves:rows(snapshot.cashMoves).map(r=>take(r,['ID','PaymentMethodID','GrandTolal','inOut'])),
