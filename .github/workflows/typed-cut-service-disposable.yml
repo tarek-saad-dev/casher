@@ -1,0 +1,79 @@
+name: Typed CUT service — disposable SQL
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - '.github/workflows/typed-cut-service-disposable.yml'
+      - 'src/lib/treasury/dailyIncomeSql.ts'
+permissions:
+  contents: read
+jobs:
+  isolated-typed-cut-service:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dot/integration-accounting-invoice-history'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Execute exact report classification on disposable SQL Server
+        shell: bash
+        run: |
+          set -euo pipefail
+          image='mcr.microsoft.com/mssql/server@sha256:45a1a9d13ca5574cf8e0fe4ae73ab77248b66d9c3132ac9658fb6c16dd72a8af'
+          name="typed-cut-service-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          scratch=$(mktemp -d)
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true; rm -rf "$scratch"' EXIT
+          export MSSQL_SA_PASSWORD="QaA!$(openssl rand -hex 24)"
+          echo "::add-mask::$MSSQL_SA_PASSWORD"
+          docker pull "$image"
+          docker run -d --name "$name" --network none -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD "$image" >/dev/null
+          sql() { docker exec -i "$name" /opt/mssql-tools18/bin/sqlcmd -S 127.0.0.1 -U sa -P "$MSSQL_SA_PASSWORD" -C -b -f 65001 "$@"; }
+          ready=0
+          for attempt in $(seq 1 45); do
+            if sql -l 2 -Q 'SELECT 1' >/dev/null 2>&1; then ready=1; break; fi
+            sleep 2
+          done
+          test "$ready" -eq 1
+          sql -d master -Q 'CREATE DATABASE CasherTypedServiceSmoke'
+          node --input-type=module > "$scratch/test.sql" <<'JS'
+          import fs from 'node:fs';
+          const all=fs.readFileSync('src/lib/treasury/dailyIncomeSql.ts','utf8');
+          const end=all.indexOf('/** Incoming only');
+          if(end<0) throw Error('Classification source boundary not found');
+          const source=all.slice(0,end).replace(/^import[^\n]*\n/gm,'').replace(/export function /g,'function ').replace(/\(\): string/g,'()');
+          const classification=new Function(source+'\nreturn dailySaleProductTypeWithVerifiedCutServicesSql')()();
+          console.log(`
+          SELECT fixture.id, fixture.expected, (${classification}) AS actual INTO #results
+          FROM (VALUES
+          (1,N'CASHER_BOOT',1057,N'Full Highlights',NULL,NULL,NULL,'20261223',N'serv'),
+          (2,N'CASHER_BOOT',9999,N'New typed',N'unknown',NULL,N'service','20261223',N'serv'),
+          (3,N'CASHER_BOOT',9999,N'New typed',NULL,N'services',NULL,'20261223',N'serv'),
+          (4,N'CASHER_BOOT',1057,N'Different item',NULL,NULL,NULL,'20261223',NULL),
+          (5,N'OTHER',1057,N'Full Highlights',NULL,NULL,NULL,'20261223',NULL),
+          (6,N'CASHER_BOOT',1057,N'Full Highlights',NULL,NULL,NULL,'20261130',NULL),
+          (7,N'CASHER_BOOT',1057,N'Full Highlights',N'product',N'serv',N'serv','20261223',N'product'),
+          (8,N'CASHER_BOOT',1057,N'Full Highlights',N'serv',N'pro',N'pro','20261223',N'serv'),
+          (9,N'CASHER_BOOT',1057,N'Full Highlights',N'unknown',N'pro',NULL,'20261223',N'unknown'),
+          (10,N'CASHER_BOOT',9999,N'Conflict',NULL,N'serv',N'pro','20261223',NULL),
+          (11,N'CASHER_BOOT',9999,N'Product',NULL,N'pro',N'pro','20261223',N'pro'),
+          (12,N'CASHER_BOOT',9999,N'Typed',N'service',NULL,NULL,'20261223',N'serv'),
+          (13,N'CASHER_BOOT',1077,N'Onix Argan Medium Hair Protein',NULL,NULL,NULL,'20261223',N'serv'),
+          (14,N'OTHER',9999,N'Other typed',NULL,NULL,N'serv','20261223',NULL)
+          ) fixture(id,tenantCode,productId,productName,detailType,catalogType,categoryType,receiptDate,expected)
+          CROSS APPLY (SELECT fixture.detailType AS ProType) d
+          CROSS APPLY (SELECT fixture.productId AS ProID, fixture.productName AS ProName, fixture.catalogType AS ProType) p
+          CROSS APPLY (SELECT fixture.categoryType AS CatType) cat
+          CROSS APPLY (SELECT fixture.tenantCode AS Code) tenant
+          CROSS APPLY (SELECT CONVERT(date,fixture.receiptDate,112) AS LatestReceiptDate) scopedReceipt;
+          IF (SELECT COUNT(*) FROM #results)<>14 OR EXISTS(SELECT 1 FROM #results WHERE ISNULL(actual,N'<null>')<>ISNULL(expected,N'<null>')) THROW 51000,'Typed service evidence mismatch',1;
+          IF (SELECT actual FROM #results WHERE id=1)<>N'serv' THROW 51001,'Full Highlights must classify service',1;
+          PRINT 'Real disposable SQL: exact typed service classification, Full Highlights, unknown/conflict, historical product, foreign tenant, cutoff PASS';
+          `);
+          JS
+          sql -d CasherTypedServiceSmoke < "$scratch/test.sql"

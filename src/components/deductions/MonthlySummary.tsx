@@ -20,6 +20,7 @@ interface MonthlySummaryData {
   month: string;
   monthName: string;
   employees: EmployeeMonthlySummary[];
+  noncashSummary?: { TotalDeductionCount: number; GrandTotalDeductions: number; UniqueEmployeesCount: number } | null;
   summary: {
     TotalDeductionCount: number;
     GrandTotalDeductions: number;
@@ -112,6 +113,13 @@ export default function MonthlySummary({ isVisible, onToggle }: MonthlySummaryPr
 
       {!loading && data && (
         <div className="space-y-3">
+          {data.noncashSummary && <div className="rounded-lg border border-success/40 bg-success-soft p-3">
+            <p className="text-xs font-semibold">خصومات دفترية مؤكدة (بدون حركة خزنة)</p>
+            <p className="text-lg font-bold">{data.noncashSummary.GrandTotalDeductions.toLocaleString('ar-EG')} ج.م</p>
+            <p className="text-[10px]">{data.noncashSummary.TotalDeductionCount} خصم · {data.noncashSummary.UniqueEmployeesCount} موظف</p>
+          </div>}
+          {data.noncashSummary == null && <p className="text-xs text-muted-foreground">إجمالي الخصومات الدفترية غير متاح</p>}
+          <p className="text-xs font-semibold text-muted-foreground">حركات خزنة قديمة — للمراجعة فقط (ليست خصومات مؤكدة)</p>
           {/* Summary Cards */}
           <div className="grid grid-cols-3 gap-2">
             <div className="bg-muted border border-border rounded-lg p-2 text-center">
@@ -142,13 +150,13 @@ export default function MonthlySummary({ isVisible, onToggle }: MonthlySummaryPr
           {/* Month Header */}
           <div className="text-center">
             <h3 className="text-sm font-bold text-foreground">{data.monthName}</h3>
-            <p className="text-xs text-muted-foreground">ملخص الخصومات الشهرية</p>
+            <p className="text-xs text-muted-foreground">ملخص حركات خزنة قديمة</p>
           </div>
 
           {/* Employees List */}
           {data.employees.length === 0 ? (
             <div className="text-center py-4 text-muted-foreground">
-              <p className="text-xs">لا توجد خصومات هذا الشهر</p>
+              <p className="text-xs">لا توجد حركات خزنة قديمة هذا الشهر</p>
             </div>
           ) : (
             <div className="space-y-2 max-h-60 overflow-y-auto">
@@ -203,7 +211,7 @@ export default function MonthlySummary({ isVisible, onToggle }: MonthlySummaryPr
                           <span>{new Date(emp.LastDeductionDate).toLocaleDateString('ar-EG')}</span>
                         </div>
                         <div className="mt-2">
-                          <div className="font-medium text-foreground mb-1">تفاصيل الخصومات:</div>
+                          <div className="font-medium text-foreground mb-1">تفاصيل الحركات القديمة:</div>
                           <div className="text-muted-foreground leading-relaxed">
                             {emp.DeductionDetails}
                           </div>

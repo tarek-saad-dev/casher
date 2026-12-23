@@ -1,3 +1,7 @@
+import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
+import { isEmployeeLedgerDualWriteEnabled } from '@/lib/employeeLedgerConfig';
+import { tenantIdForBranchContext } from '@/platform/masterData/tenantScope';
+import { isExactEmployeeWithdrawalPosted, resolveExactEmployeeWithdrawal } from '@/lib/hr/exactEmployeeWithdrawal';
 import { NextRequest, NextResponse } from 'next/server';
 import { getPool, sql } from '@/lib/db';
 import { withUnitOfWork } from '@/platform/public';
@@ -119,8 +123,21 @@ export async function POST(req: NextRequest) {
   };
 
   try {
-    const body: CreateExpensePayload = await req.json();
+    const body: CreateExpensePayload & { idempotencyKey?: unknown; employeeWithdrawal?: { employeeId?: number; expectedBranchId?: number } } = await req.json();
+    const explicit = Object.hasOwn(body, 'employeeWithdrawal');
+    const employeeScope = body.employeeWithdrawal;
+    const validId = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0 && v <= 2147483647;
+    if (explicit && (!validId(employeeScope?.employeeId) || !validId(employeeScope?.expectedBranchId))) {
+      return NextResponse.json({ error: 'اختار الموظف والفرع المطلوبين.' }, { status: 400 });
+    }
     log('request-received', { amount: body.amount, expINID: body.expINID, paymentMethodId: body.paymentMethodId });
+
+    if (explicit && (typeof body.idempotencyKey !== 'string' || body.idempotencyKey.length !== 36
+      || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.idempotencyKey)
+      || typeof body.amount !== 'number' || !Number.isSafeInteger(Math.round(body.amount * 100))
+      || Math.abs(body.amount - Math.round(body.amount * 100) / 100) > 1e-6)) {
+      return NextResponse.json({ error: 'مبلغ السحب أو معرّف المحاولة غير صالح.' }, { status: 400 });
+    }
 
     // ──── Validation (read-only, before transaction) ────
     if (!body.expINID || body.expINID <= 0) {
@@ -168,6 +185,20 @@ export async function POST(req: NextRequest) {
     log('active-day-resolved', { dayId: activeDay.ID, invDate, branchId: gated.branch.branchId });
     log('active-shift-resolved', { shiftMoveID, userID: gated.shift.userId });
 
+    let employeeTenant: string | null = null;
+    if (employeeScope && explicit) {
+      const expenses = await requirePageAccess('/expenses');
+      const hr = await requirePageAccess('/admin/hr');
+      if (!isAuthResult(expenses) || !isAuthResult(hr) || expenses.userId !== userID || hr.userId !== userID
+        || hr.tenantId !== expenses.tenantId || employeeScope.expectedBranchId !== gated.branch.branchId) {
+        return NextResponse.json({ error: 'صلاحية الموظف أو الفرع غير متاحة.' }, { status: 403 });
+      }
+      employeeTenant = await tenantIdForBranchContext(gated.branch, db);
+      if (!isEmployeeLedgerDualWriteEnabled() || employeeTenant !== expenses.tenantId) {
+        return NextResponse.json({ error: 'ربط دفتر الموظف غير متاح. لم يتم تسجيل أي مصروف.' }, { status: 409 });
+      }
+    }
+
     // ──── Validate category belongs to مصروفات ────
     log('before-category-lookup');
     const catResult = await db.request()
@@ -198,6 +229,10 @@ export async function POST(req: NextRequest) {
 
     try {
       const created = await withUnitOfWork(async ({ transaction }) => {
+        if (employeeTenant && employeeScope) {
+          const mapping = await resolveExactEmployeeWithdrawal(new sql.Request(transaction), employeeTenant, employeeScope.employeeId!, true);
+          if (!mapping || mapping.categoryId !== body.expINID) throw new Error('EMPLOYEE_WITHDRAWAL_LINK_REQUIRED');
+        }
         const result = await createExpenseThroughTreasury(transaction, treasuryPorts, {
           locationId: owned.ownership.branchId,
           amount,
@@ -208,13 +243,18 @@ export async function POST(req: NextRequest) {
           invTime,
         });
 
-        const ledgerResult = await maybeSyncAdvanceLedgerForExpenseCashMove(db, transaction, {
+        const ledgerResult = employeeTenant && result.idempotentReplay ? { ledgerDualWrite: true, outcome: undefined } : await maybeSyncAdvanceLedgerForExpenseCashMove(db, transaction, {
           cashMoveId: result.cashMoveId,
           expINID: body.expINID,
           entryDate: formatLedgerEntryDate(invDate),
           amount,
           createdByUserId: userID,
         });
+
+        if (employeeTenant && employeeScope && (!ledgerResult.ledgerDualWrite || !await isExactEmployeeWithdrawalPosted(new sql.Request(transaction), {
+          tenantId: employeeTenant, branchId: gated.branch.branchId, employeeId: employeeScope.employeeId!, amount,
+          categoryId: body.expINID, methodId: body.paymentMethodId, cashMoveId: result.cashMoveId,
+        }))) throw new Error('EMPLOYEE_WITHDRAWAL_LINK_REQUIRED');
 
         const invRes = await new sql.Request(transaction)
           .input('id', sql.Int, result.cashMoveId)
@@ -228,7 +268,7 @@ export async function POST(req: NextRequest) {
         };
       });
 
-      const advanceWa = await maybeScheduleAdvanceWhatsAppFromExpenseCategory({
+      const advanceWa = employeeTenant && created.idempotentReplay ? { scheduled: false } : await maybeScheduleAdvanceWhatsAppFromExpenseCategory({
         branchId: gated.branch.branchId,
         expINID: body.expINID,
         invID: created.invID,
@@ -248,6 +288,9 @@ export async function POST(req: NextRequest) {
         advanceWhatsApp: advanceWa.scheduled,
       }, { status: created.idempotentReplay ? 200 : 201 });
     } catch (err) {
+      if (err instanceof Error && err.message === 'EMPLOYEE_WITHDRAWAL_LINK_REQUIRED') {
+        return NextResponse.json({ error: 'تعذر إثبات ربط المصروف بهذا الموظف. لم يتم تسجيل حركة جديدة.' }, { status: 409 });
+      }
       if (err instanceof EmployeeLedgerDualWriteError) {
         log('ledger-dual-write-error', { error: err.message });
         return NextResponse.json({ error: err.message, requestId }, { status: 503 });
