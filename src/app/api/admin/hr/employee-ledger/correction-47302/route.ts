@@ -48,7 +48,7 @@ export async function POST(req:NextRequest){
     let body:Record<string,unknown>;
     try{body=await req.json();if(!body||typeof body!=='object'||Array.isArray(body))throw Error('body');}
     catch{return json({error:'بيانات غير صالحة'},400);}
-    const allowed=['expectedBranchId','expectedFingerprint','employeeId','deductionLedgerId','advanceLedgerId','confirmation','reason'];
+    const allowed=['expectedBranchId','expectedFingerprint','partnerReviewFingerprint','employeeId','deductionLedgerId','advanceLedgerId','confirmation','reason'];
     if(Object.keys(body).some(k=>!allowed.includes(k)))return denied();
     const branchId=strictId(body.expectedBranchId);if(!branchId)return denied();
     const scope=await authorized(branchId,true);if(scope instanceof NextResponse)return scope;
