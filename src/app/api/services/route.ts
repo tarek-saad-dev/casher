@@ -4,6 +4,7 @@ import { ensureTblProImageUrlColumn, tblProImageUrlSelect } from '@/lib/migratio
 import { invalidatePublicBookingServicesCache } from '@/lib/booking/publicBookingServices';
 import { authenticate, isAuthResult } from '@/lib/api-auth';
 import { isTenantCategory } from '@/lib/catalog/tenantCatalogGuards';
+import { canonicalCatalogKind, resolveCatalogWriteKind } from '@/lib/catalog/catalogItemKind';
 
 /** Product retail categories (CatType may be wrong/missing — name is the safety net). */
 const PRODUCT_CATEGORY_NAME_PATTERNS = [
@@ -72,7 +73,7 @@ type ServiceRow = {
 function isBookableSalonService(row: ServiceRow): boolean {
   if (Number(row.isDeleted) === 1) return false;
   if (!row.SPrice1 || Number(row.SPrice1) <= 0) return false;
-  if (String(row.CatType ?? '').toLowerCase() === 'pro') return false;
+  if (canonicalCatalogKind(row.ProType) === 'pro' || canonicalCatalogKind(row.CatType) === 'pro') return false;
   if (isExcludedCategoryName(row.CatName)) return false;
   if (isExcludedServiceName(row.ProName)) return false;
   return true;
@@ -164,7 +165,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const { ProName, ProNameAr, SPrice1, Bonus, CatID, isActive, ImageUrl } = body;
+    const { ProName, ProNameAr, SPrice1, Bonus, CatID, isActive, ImageUrl, ProType } = body;
 
     if (!ProName || !ProName.trim()) {
       return NextResponse.json({ error: 'اسم الخدمة مطلوب' }, { status: 400 });
@@ -189,9 +190,15 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'التصنيف غير موجود' }, { status: 404 });
     }
 
+    const selected = CatID ? await db.request().input('tenantId', sql.UniqueIdentifier, auth.tenantId)
+      .input('CatID', sql.Int, Number(CatID))
+      .query('SELECT CatType FROM dbo.TblCat WHERE CatID=@CatID AND TenantId=@tenantId') : null;
+    const resolved = resolveCatalogWriteKind({ requested: ProType, selectedCategory: selected?.recordset[0]?.CatType });
+    if ('error' in resolved) return NextResponse.json({ error: 'اختر نوع الصنف (خدمة أو منتج) بما يتوافق مع نوع الفئة' }, { status: 400 });
     const dbReq = db
       .request()
       .input('tenantId', sql.UniqueIdentifier, auth.tenantId)
+      .input('ProType', sql.NVarChar(20), resolved.kind)
       .input('ProName', ProName.trim())
       .input('ProNameAr', ProNameAr?.trim() || null)
       .input('SPrice1', SPrice1)
@@ -204,19 +211,19 @@ export async function POST(req: NextRequest) {
     }
 
     const insertCols = hasImageUrl
-      ? '(TenantId, ProName, ProNameAr, SPrice1, Bonus, CatID, isDeleted, ImageUrl)'
-      : '(TenantId, ProName, ProNameAr, SPrice1, Bonus, CatID, isDeleted)';
+      ? '(TenantId, ProType, ProName, ProNameAr, SPrice1, Bonus, CatID, isDeleted, ImageUrl)'
+      : '(TenantId, ProType, ProName, ProNameAr, SPrice1, Bonus, CatID, isDeleted)';
     const insertVals = hasImageUrl
-      ? '(@tenantId, @ProName, @ProNameAr, @SPrice1, @Bonus, @CatID, @isDeleted, @ImageUrl)'
-      : '(@tenantId, @ProName, @ProNameAr, @SPrice1, @Bonus, @CatID, @isDeleted)';
+      ? '(@tenantId, @ProType, @ProName, @ProNameAr, @SPrice1, @Bonus, @CatID, @isDeleted, @ImageUrl)'
+      : '(@tenantId, @ProType, @ProName, @ProNameAr, @SPrice1, @Bonus, @CatID, @isDeleted)';
 
     const result = await dbReq.query(`
         INSERT INTO [dbo].[TblPro] ${insertCols}
         VALUES ${insertVals};
         
         SELECT 
-          p.ProID, p.ProName, p.ProNameAr, p.SPrice1, p.Bonus, p.CatID, p.isDeleted,
-          c.CatName,
+          p.ProID, p.ProName, p.ProNameAr, p.SPrice1, p.Bonus, p.CatID, p.isDeleted, p.ProType,
+          c.CatName, c.CatType,
           0 AS SalesCount,
           ${imageUrlCol}
         FROM [dbo].[TblPro] p

@@ -77,6 +77,7 @@ function ToastList({ toasts, dismiss }: { toasts: Toast[]; dismiss: (id: number)
 export default function NewRevenuePage() {
   // Meta
   const [categories,     setCategories]     = useState<Category[]>([]);
+  const [historicalDeductionCategories,setHistoricalDeductionCategories]=useState<Category[]>([]);
   const [payMethods,     setPayMethods]      = useState<PayMethod[]>([]);
   const [openShift,      setOpenShift]       = useState<OpenShift | null>(null);
   const [metaLoaded,     setMetaLoaded]      = useState(false);
@@ -128,6 +129,7 @@ export default function NewRevenuePage() {
       .then(r => r.json())
       .then(d => {
         setCategories(d.categories ?? []);
+        setHistoricalDeductionCategories(d.historicalDeductionCategories ?? []);
         setPayMethods(d.paymentMethods ?? []);
         setOpenShift(d.openShift ?? null);
         setMetaLoaded(true);
@@ -172,6 +174,7 @@ export default function NewRevenuePage() {
 
   // Fill form for edit
   const startEdit = (item: IncomeItem) => {
+    if(item.CategoryName.trim()==='معادلة'){addToast('error','معادلة تاريخية — للمراجعة فقط');return;}
     setEditingId(item.ID);
     setFormDate(item.invDate?.split('T')[0] ?? today());
     setFormAmount(String(item.Amount));
@@ -241,7 +244,7 @@ export default function NewRevenuePage() {
 
   // Delete
   const handleDelete = async (reason: string) => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || deleteTarget.CategoryName.trim()==='معادلة') return;
     if (!reason.trim()) {
       addToast('error', 'يجب إدخال سبب للحذف');
       return;
@@ -535,7 +538,7 @@ export default function NewRevenuePage() {
                 <select value={filterCat} onChange={e => setFilterCat(e.target.value)}
                   className="h-11 w-full rounded-md sm:h-8 border border-border bg-card text-foreground px-2 text-xs appearance-none focus:outline-none">
                   <option value="">الكل</option>
-                  {categories.map(c => <option key={c.ExpINID} value={c.ExpINID}>{c.CatName}</option>)}
+                  {[...categories,...historicalDeductionCategories].map(c => <option key={c.ExpINID} value={c.ExpINID}>{c.CatName.trim()==='معادلة'?'معادلة تاريخية — للمراجعة فقط':c.CatName}</option>)}
                 </select>
               </div>
               <div className="space-y-1">
@@ -593,7 +596,7 @@ export default function NewRevenuePage() {
                     <td className="px-4 py-3 text-foreground whitespace-nowrap text-xs">{item.invDate?.split('T')[0]}</td>
                     <td className="px-4 py-3">
                       <span className="inline-block px-2 py-0.5 rounded-full text-[11px] font-medium bg-warning-soft text-warning border border-warning/20">
-                        {item.CategoryName}
+                        {item.CategoryName.trim()==='معادلة'?'معادلة تاريخية — للمراجعة فقط':item.CategoryName}
                       </span>
                     </td>
                     <td className="px-4 py-3 font-bold text-success whitespace-nowrap">{fmt(item.Amount)} <span className="text-[11px] font-normal text-muted-foreground">ج.م</span></td>
@@ -601,7 +604,7 @@ export default function NewRevenuePage() {
                     <td className="px-4 py-3 text-muted-foreground text-xs max-w-[160px] truncate">{item.Notes ?? '—'}</td>
                     <td className="px-4 py-3 text-muted-foreground text-xs whitespace-nowrap">{item.UserName ?? '—'}</td>
                     <td className="px-4 py-3">
-                      <div className="flex items-center justify-center gap-1.5">
+                      {item.CategoryName.trim()==='معادلة' ? <span className="text-xs text-muted-foreground">للمراجعة فقط</span> : <div className="flex items-center justify-center gap-1.5">
                         <button onClick={() => startEdit(item)}
                           className="inline-flex min-h-11 min-w-11 items-center justify-center md:min-h-0 md:min-w-0 p-1.5 rounded-lg border border-border text-muted-foreground hover:border-warning/40 hover:text-warning transition-colors">
                           <Pencil className="w-3.5 h-3.5" />
@@ -610,7 +613,7 @@ export default function NewRevenuePage() {
                           className="inline-flex min-h-11 min-w-11 items-center justify-center md:min-h-0 md:min-w-0 p-1.5 rounded-lg border border-border text-muted-foreground hover:border-destructive/40 hover:text-destructive transition-colors">
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
-                      </div>
+                      </div>}
                     </td>
                   </tr>
                 ))}

@@ -168,3 +168,16 @@ describe('serviceCatalog', () => {
     });
   });
 });
+
+it('excludes explicit retail items from the service view even under an untyped category',()=>{
+  const rows=[
+    row({ProID:101,ProName:'Explicit product',ProType:'product',CatType:null}),
+    row({ProID:102,ProName:'Explicit service',ProType:'serv',CatType:null}),
+    row({ProID:103,ProName:'Legacy unknown',ProType:null,CatType:null}),
+    row({ProID:104,ProName:'Conflicting type',ProType:'serv',CatType:'pro'}),
+  ];
+  const ids=(type:'serv'|'pro'|'all')=>groupServicesByCategory(rows,{type}).flatMap(c=>c.services.map(x=>x.id)).sort();
+  expect(ids('serv')).toEqual([102,103]);
+  expect(ids('pro')).toEqual([101]);
+  expect(ids('all')).toEqual([101,102,103,104]);
+});

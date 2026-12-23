@@ -108,8 +108,8 @@ export async function validateIncomeUpdate(
   const catRes = await new sql.Request(transaction)
     .input('expInId', sql.Int, input.expInId)
     .input('tenantId', sql.UniqueIdentifier, rowTenantId)
-    .query(`SELECT 1 FROM dbo.TblExpINCat WHERE ExpINID = @expInId AND TenantId = @tenantId`);
-  if (catRes.recordset.length === 0) throw new Error('تصنيف الإيراد غير موجود');
+    .query(`SELECT 1 FROM dbo.TblExpINCat WHERE ExpINID = @expInId AND TenantId = @tenantId AND ISNULL(LTRIM(RTRIM(CatName)), N'') COLLATE Latin1_General_100_BIN2 <> N'معادلة'`);
+  if (catRes.recordset.length === 0) throw new Error('تصنيف الإيراد غير موجود أو مخصص للمراجعة التاريخية');
 
   // Validate payment method
   const pmRes = await new sql.Request(transaction)

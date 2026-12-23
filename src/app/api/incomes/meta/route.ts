@@ -80,7 +80,10 @@ export async function GET() {
       }
     }
 
-    const categories = catRes.recordset as Array<{ ExpINID: number; ExpINType: string; CatName: string }>;
+    const allCategories = catRes.recordset as Array<{ ExpINID: number; ExpINType: string; CatName: string }>;
+    // Canonical deduction offsets remain available for historical filters, never for manual entry.
+    const historicalDeductionCategories = allCategories.filter(c => c.CatName.trim()==='معادلة');
+    const categories = allCategories.filter(c => c.CatName.trim()!=='معادلة');
     const storeIncomeCategories = {
       other_business_income:
         categories.find((c) => c.CatName === STORE_OTHER_BUSINESS_INCOME_CATEGORY) ?? null,
@@ -90,6 +93,7 @@ export async function GET() {
 
     return NextResponse.json({
       categories,
+      historicalDeductionCategories,
       paymentMethods: pmRes.recordset,
       openShift,
       storeIncomeCategories,

@@ -50,6 +50,22 @@ export const SENSITIVE_ACTIONS: Record<string, SensitiveActionMetadata> = {
     requiresReason: true,
     sensitiveFields: ['password', 'token', 'secret', 'cookie'],
   },
+  historical_invoice_line_type_correction: {
+    actionType: 'historical_invoice_line_type_correction',
+    label: 'تصحيح نوع بند فاتورة تاريخية بمصدر مثبت',
+    entityType: 'TblinvServDetail',
+    riskLevel: 'high',
+    requiresReason: true,
+    sensitiveFields: ['password', 'token', 'secret', 'cookie'],
+  },
+  versioned_reissue_invoice: {
+    actionType:'versioned_reissue_invoice',
+    label:'تصحيح وإعادة إصدار نسخة من نفس الفاتورة',
+    entityType:'TblinvServHead',
+    riskLevel:'high',
+    requiresReason:true,
+    sensitiveFields:['password','token','secret','cookie'],
+  },
   edit_invoice: {
     actionType: 'edit_invoice',
     label: 'تعديل فاتورة مبيعات',

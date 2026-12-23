@@ -1,0 +1,3 @@
+# Same-ID audited invoice reissue
+
+Same-money reissue preserves the original typed invoice identity and original receipt. Exact unchanged details create only an immutable audit revision; no header, stock, target, customer or cash row is changed. Changed details follow the ordinary guarded same-money invoice edit and target reconciliation, and remain medium-risk unless proof is complete. The manager report distinguishes this from an actual refund followed by a new payment/invoice. No new invoice ID without cash is enabled; that needs independent registry/trigger/report proof. Preview and commit use signed current branch/role, existing closed-day protections, a version token and request UUID. A stale version or inconsistent receipt blocks the action.

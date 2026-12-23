@@ -37,6 +37,7 @@ interface PaymentMethodOption {
 interface RecentInvoicesPanelProps {
   enabled: boolean;
   onEditSale?: (saleId: number) => void;
+  onReissueSale?: (saleId: number) => void;
   onDeleteSale?: (saleId: number) => void;
   onRefresh?: () => void;
   refreshToken?: number;
@@ -57,6 +58,7 @@ function InvoiceCardSkeleton() {
 export default function RecentInvoicesPanel({
   enabled,
   onEditSale,
+  onReissueSale,
   onDeleteSale,
   onRefresh,
   refreshToken,
@@ -504,6 +506,7 @@ export default function RecentInvoicesPanel({
                 key={sale.InvID}
                 sale={sale}
                 onEditSale={onEditSale}
+                onReissueSale={onReissueSale}
                 onTransferSale={id => { setTransferNotice(''); setTransferTarget(id); }}
                 onDeleteSale={(saleId, invNo) => setDeleteTarget({ invId: saleId, invNo })}
               />

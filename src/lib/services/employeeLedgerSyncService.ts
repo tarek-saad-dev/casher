@@ -340,13 +340,29 @@ async function fetchAdvanceRows(
   const whereEmp = empId ? 'AND m.EmpID = @empId' : '';
   const result = await req.query(`
     SELECT cm.ID AS cashMoveId, m.EmpID AS empId, cm.BranchID AS branchId, e.EmpName AS empName,
-           cm.invDate AS invDate, cm.GrandTolal AS amount
+           cm.invDate AS invDate, cm.GrandTolal AS amount,
+           deduction.TypedDeductionCount,exactDeduction.ExactDeductionCount
     FROM dbo.TblCashMove cm
     INNER JOIN dbo.TblExpCatEmpMap m
       ON m.ExpINID = cm.ExpINID
      AND m.TxnKind = N'advance'
      AND m.IsActive = 1
     INNER JOIN dbo.TblEmp e ON e.EmpID = m.EmpID AND e.TenantId = @tenantId
+    OUTER APPLY (
+      SELECT COUNT(*) AS TypedDeductionCount
+      FROM dbo.TblEmpLedgerEntry l
+      WHERE l.EntryReason=N'deduction' AND l.IsVoided=0
+        AND (l.CashMoveID=cm.ID OR (l.RefType=N'TblCashMove' AND l.RefID=cm.ID))
+    ) deduction
+    OUTER APPLY (
+      SELECT COUNT(*) AS ExactDeductionCount
+      FROM dbo.TblEmpLedgerEntry l
+      WHERE l.EntryReason=N'deduction' AND l.IsVoided=0
+        AND l.RefType=N'TblCashMove' AND l.RefID=cm.ID AND l.CashMoveID=cm.ID
+        AND l.BranchID=cm.BranchID AND l.EmpID=m.EmpID AND l.EntryDirection=N'debit'
+        AND l.EntryDate=CONVERT(date,cm.invDate) AND l.PayrollMonth=CONVERT(nvarchar(7),cm.invDate,126)
+        AND l.Amount=cm.GrandTolal
+    ) exactDeduction
     WHERE cm.invType = N'مصروفات'
       AND cm.inOut = N'out'
       AND ${liveCashMovePredicate('cm')}
@@ -355,7 +371,15 @@ async function fetchAdvanceRows(
       AND cm.GrandTolal > 0
       ${whereEmp}
   `);
-  return result.recordset.map((r: Record<string, unknown>) => ({
+  // A cash-linked typed deduction is not an employee advance. Ambiguous links
+  // must stop the sync rather than hide a potentially unrelated cash withdrawal.
+  for (const row of result.recordset) {
+    const typed=Number(row.TypedDeductionCount), exact=Number(row.ExactDeductionCount);
+    if (!Number.isInteger(typed)||!Number.isInteger(exact)||typed<0||(typed>0&&(typed!==1||exact!==1))||(typed===0&&exact!==0)) {
+      throw new EmployeeLedgerDualWriteError('typed deduction link is ambiguous — لم تتم مزامنة السلفة');
+    }
+  }
+  return result.recordset.filter((r: Record<string,unknown>) => Number(r.TypedDeductionCount)===0).map((r: Record<string, unknown>) => ({
     cashMoveId: Number(r.cashMoveId),
     empId: Number(r.empId),
     branchId: Number(r.branchId),
