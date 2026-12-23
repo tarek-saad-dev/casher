@@ -1,5 +1,7 @@
 'use client';
 
+import { canonicalCatalogKind, type CatalogItemKind } from '@/lib/catalog/catalogItemKind';
+
 import { useState, useEffect, useCallback, useRef, type ReactNode } from 'react';
 import {
   Scissors, Plus, Edit2, Trash2, Loader2, FolderOpen,
@@ -120,6 +122,7 @@ interface Category {
 }
 
 interface ServiceFormData {
+  ProType: CatalogItemKind | '';
   ProName: string;
   ProNameAr: string;
   SPrice1: number;
@@ -177,6 +180,7 @@ export default function ServicesManagementPage() {
   const [uploadingServiceImage, setUploadingServiceImage] = useState(false);
   const [serviceImageUploadError, setServiceImageUploadError] = useState('');
   const [serviceFormData, setServiceFormData] = useState<ServiceFormData>({
+    ProType: '',
     ProName: '',
     ProNameAr: '',
     SPrice1: 0,
@@ -385,6 +389,7 @@ export default function ServicesManagementPage() {
     if (service) {
       setEditingService(service);
       setServiceFormData({
+        ProType: canonicalCatalogKind(service.ProType) ?? canonicalCatalogKind(service.CatType) ?? '',
         ProName: service.ProName,
         ProNameAr: service.ProNameAr || '',
         SPrice1: service.SPrice1,
@@ -402,6 +407,7 @@ export default function ServicesManagementPage() {
     } else {
       setEditingService(null);
       setServiceFormData({
+        ProType: '',
         ProName: '',
         ProNameAr: '',
         SPrice1: 0,
@@ -471,6 +477,7 @@ export default function ServicesManagementPage() {
       return;
     }
 
+    if (!serviceFormData.ProType) { setError('اختر نوع الصنف: خدمة أو منتج'); return; }
     setServiceSaving(true);
     try {
       const url = editingService 
@@ -1560,6 +1567,17 @@ export default function ServicesManagementPage() {
                   placeholder="0"
                 />
               </div>
+            </div>
+            <div>
+              <Label htmlFor="catalogItemKind">نوع الصنف *</Label>
+              <select id="catalogItemKind" className="w-full h-10 rounded border bg-muted text-foreground px-3"
+                value={serviceFormData.ProType}
+                disabled={Boolean(editingService && (canonicalCatalogKind(editingService.ProType) || canonicalCatalogKind(editingService.CatType)))}
+                onChange={(event) => setServiceFormData({...serviceFormData, ProType: canonicalCatalogKind(event.target.value) ?? ''})}>
+                <option value="">اختر نوع الصنف</option>
+                <option value="serv">خدمة</option>
+                <option value="pro">منتج</option>
+              </select>
             </div>
             <div>
               <Label htmlFor="category">الفئة</Label>
