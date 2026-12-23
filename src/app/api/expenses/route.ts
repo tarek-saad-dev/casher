@@ -257,6 +257,10 @@ export async function POST(req: NextRequest) {
             purpose:productIntent?{kind:'product' as const,creditPostingId:employeeScope.creditPostingId as number,requestId:idempotencyKey}:{kind:'ordinary' as const}}}:{}),
         });
 
+        if(result.idempotentReplay&&!productIntent){
+          try{await assertProductPayoutCashCanMutate(transaction,result.cashMoveId,true);}
+          catch(error){if((error as {statusCode?:number}).statusCode===409)throw Object.assign(new Error('الغرض الأصلي للسحب مرتبط بتارجت المنتجات.'),{statusCode:409});throw error;}
+        }
         const ledgerResult = employeeTenant && result.idempotentReplay ? { ledgerDualWrite: true, outcome: undefined } : await maybeSyncAdvanceLedgerForExpenseCashMove(db, transaction, {
           cashMoveId: result.cashMoveId,
           expINID: body.expINID,
@@ -277,9 +281,6 @@ export async function POST(req: NextRequest) {
             creditPostingId:employeeScope.creditPostingId as number,requestId:idempotencyKey,idempotentReplay:result.idempotentReplay,
           });
           productTargetAllocatedMinor=linked.allocation.AmountMinor;
-        }else if(employeeTenant&&result.idempotentReplay){
-          try{await assertProductPayoutCashCanMutate(transaction,result.cashMoveId,true);}
-          catch(error){if((error as {statusCode?:number}).statusCode===409)throw Object.assign(new Error('الغرض الأصلي للسحب مرتبط بتارجت المنتجات.'),{statusCode:409});throw error;}
         }
 
         const invRes = await new sql.Request(transaction)
