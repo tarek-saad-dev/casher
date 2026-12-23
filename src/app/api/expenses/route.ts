@@ -123,7 +123,7 @@ export async function POST(req: NextRequest) {
   };
 
   try {
-    const body: CreateExpensePayload & { employeeWithdrawal?: { employeeId?: number; expectedBranchId?: number } } = await req.json();
+    const body: CreateExpensePayload & { idempotencyKey?: unknown; employeeWithdrawal?: { employeeId?: number; expectedBranchId?: number } } = await req.json();
     const explicit = Object.hasOwn(body, 'employeeWithdrawal');
     const employeeScope = body.employeeWithdrawal;
     const validId = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0 && v <= 2147483647;
