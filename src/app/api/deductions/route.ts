@@ -45,7 +45,7 @@ export async function GET(req: NextRequest) {
     }
 
     if (employeeId) {
-      whereClause += ' AND EXISTS (SELECT 1 FROM dbo.TblExpCatEmpMap m WHERE m.ExpINID = cm.ExpINID AND m.EmpID = @employeeId AND m.TxnKind = N\'advance\')';
+      whereClause += ' AND map.EmpID = @employeeId';
       request.input('employeeId', sql.Int, parseInt(employeeId));
     }
 
@@ -76,7 +76,7 @@ export async function GET(req: NextRequest) {
       LEFT JOIN [dbo].[TblPaymentMethods] pm ON cm.PaymentMethodID = pm.PaymentID
       LEFT JOIN [dbo].[TblShiftMove] sm ON cm.ShiftMoveID = sm.ID
       LEFT JOIN [dbo].[TblUser] u ON sm.UserID = u.UserID
-      OUTER APPLY (SELECT TOP 1 m.EmpID FROM dbo.TblExpCatEmpMap m JOIN dbo.TblEmp te ON te.EmpID=m.EmpID AND te.TenantId=@tenantId WHERE m.ExpINID=cm.ExpINID AND m.TxnKind=N'advance' ORDER BY m.IsActive DESC,m.ID DESC) map
+      OUTER APPLY (SELECT CASE WHEN COUNT(DISTINCT m.EmpID)=1 THEN MIN(m.EmpID) ELSE NULL END AS EmpID FROM dbo.TblExpCatEmpMap m JOIN dbo.TblEmp te ON te.EmpID=m.EmpID AND te.TenantId=@tenantId WHERE m.ExpINID=cm.ExpINID AND m.TxnKind=N'advance') map
       LEFT JOIN [dbo].[TblEmp] emp ON map.EmpID = emp.EmpID
         AND emp.TenantId IN (SELECT tloc.TenantId FROM dbo.Location tloc WHERE tloc.LegacyBranchId = @branchId)
       ${whereClause}
