@@ -1,0 +1,65 @@
+import 'server-only';
+import type { Transaction } from 'mssql';
+import { sql } from '@/lib/db';
+
+export const productTargetCaptureSql = `
+IF @@TRANCOUNT = 0 THROW 51331, 'Product target requires checkout transaction', 1;
+IF @invType <> N'مبيعات' OR @lineCount < 1 OR @sellerEmpId < 1
+  THROW 51332, 'Invalid product target checkout scope', 1;
+IF (SELECT COUNT_BIG(*) FROM dbo.Location WITH (HOLDLOCK)
+    WHERE LegacyBranchId = @branchId) <> 1
+  OR NOT EXISTS (SELECT 1 FROM dbo.Location WITH (HOLDLOCK)
+    WHERE LegacyBranchId = @branchId AND TenantId = @tenantId)
+  THROW 51333, 'Invalid product target tenant and branch', 1;
+IF NOT EXISTS (
+  SELECT 1 FROM dbo.TblEmpBranchAssignment a WITH (HOLDLOCK)
+  JOIN dbo.TblEmp e WITH (HOLDLOCK) ON e.EmpID = a.EmpID
+  JOIN dbo.TblBranch b WITH (HOLDLOCK) ON b.BranchID = a.BranchID
+  WHERE a.BranchID = @branchId AND a.EmpID = @sellerEmpId
+    AND a.IsActive = 1 AND b.IsActive = 1 AND e.isActive = 1
+    AND a.EffectiveFrom <= @businessDate
+    AND (a.EffectiveTo IS NULL OR a.EffectiveTo >= @businessDate)
+) THROW 51334, 'Seller is not active at the invoice branch', 1;
+-- Legacy detail has no branch key. Never consume its rows unless the entire
+-- (type, ID) header identity is globally unambiguous while locked.
+IF (SELECT COUNT_BIG(*) FROM dbo.TblinvServHead WITH (UPDLOCK,HOLDLOCK)
+    WHERE invID = @invId AND invType = @invType) <> 1
+  THROW 51335, 'Ambiguous product target invoice identity', 1;
+DECLARE @netMinor bigint;
+SELECT @netMinor=CONVERT(bigint, GrandTotal * 100)
+  FROM dbo.TblinvServHead WITH (UPDLOCK,HOLDLOCK)
+ WHERE invID=@invId AND invType=@invType AND BranchID=@branchId
+   AND UserID=@operatorUserId AND CONVERT(date,invDate)=@businessDate;
+IF @netMinor IS NULL OR @netMinor<0
+  THROW 51336, 'Product target invoice does not match checkout', 1;
+IF (SELECT COUNT_BIG(*) FROM dbo.TblinvServDetail WITH (HOLDLOCK)
+    WHERE invID=@invId AND invType=@invType) <> @lineCount
+   OR EXISTS (SELECT 1 FROM dbo.TblinvServDetail WITH (HOLDLOCK)
+    WHERE invID=@invId AND invType=@invType AND ISNULL(ProType,N'') <> N'pro')
+  THROW 51337, 'Invoice details are not proven product-only', 1;
+INSERT dbo.ProductTargetEarning
+ (TenantID,BranchID,InvType,InvID,SellerEmpID,OperatorUserID,BusinessDate,NetMinor,EarnedMinor,RequestID)
+VALUES
+ (@tenantId,@branchId,@invType,@invId,@sellerEmpId,@operatorUserId,@businessDate,@netMinor,(@netMinor+2)/5,@requestId);
+`;
+
+export type ProductTargetCapture = {
+  tenantId: string; branchId: number; invId: number; invType: string;
+  sellerEmpId: number; operatorUserId: number; businessDate: string;
+  lineCount: number; requestId: string;
+};
+
+// Invoked by an existing checkout transaction only, never a new pool request.
+export async function captureProductTargetEarning(tx: Transaction, value: ProductTargetCapture) {
+  await new sql.Request(tx)
+    .input('tenantId',sql.UniqueIdentifier,value.tenantId)
+    .input('branchId',sql.Int,value.branchId)
+    .input('invId',sql.Int,value.invId)
+    .input('invType',sql.NVarChar(20),value.invType)
+    .input('sellerEmpId',sql.Int,value.sellerEmpId)
+    .input('operatorUserId',sql.Int,value.operatorUserId)
+    .input('businessDate',sql.Date,value.businessDate)
+    .input('lineCount',sql.Int,value.lineCount)
+    .input('requestId',sql.UniqueIdentifier,value.requestId)
+    .query(productTargetCaptureSql);
+}
