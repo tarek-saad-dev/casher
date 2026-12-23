@@ -111,8 +111,12 @@ async function main(){
       CREATE UNIQUE INDEX UX_TblClient_Tenant_ClientID ON dbo.TblClient(TenantId,ClientID);
       INSERT dbo.TblPaymentMethods VALUES(1,'413d433e-f36b-1410-8820-009ec495c7e1',N'Cash');
       ALTER TABLE dbo.TblPro ADD ProName NVARCHAR(100) NULL;
-      CREATE TABLE dbo.TblEmp(EmpID INT PRIMARY KEY,EmpName NVARCHAR(100));
-      INSERT dbo.TblEmp VALUES(7,N'Fixture employee');
+      CREATE TABLE dbo.TblEmp(EmpID INT PRIMARY KEY,EmpName NVARCHAR(100),TenantId UNIQUEIDENTIFIER NOT NULL);
+      -- Combined mutation guard intentionally checks exact tenant finance categories.
+      -- This sale-only disposable fixture has no deduction or advance movements.
+      CREATE TABLE dbo.TblExpINCat(ExpINID INT PRIMARY KEY,TenantId UNIQUEIDENTIFIER NOT NULL,ExpINType NVARCHAR(30),CatName NVARCHAR(100));
+      CREATE TABLE dbo.TblExpCatEmpMap(ExpINID INT,EmpID INT,TxnKind NVARCHAR(20),IsActive BIT);
+      INSERT dbo.TblEmp(EmpID,EmpName,TenantId) VALUES(7,N'Fixture employee','413d433e-f36b-1410-8820-009ec495c7e1');
       CREATE TABLE dbo.CutClubMemberAccount(AccountID UNIQUEIDENTIFIER PRIMARY KEY,TenantId UNIQUEIDENTIFIER NOT NULL,LegacyClientID INT NULL,PhoneNormalized NVARCHAR(20) NOT NULL,LinkStatus VARCHAR(24) NOT NULL,AccessStatus VARCHAR(16) NOT NULL);
       CREATE TABLE dbo.CutClubCustomerSession(TokenDigest CHAR(64) PRIMARY KEY,TenantId UNIQUEIDENTIFIER NOT NULL,AccountID UNIQUEIDENTIFIER NOT NULL,RevokedAtUtc DATETIME2 NULL,ExpiresAtUtc DATETIME2 NOT NULL);
       INSERT dbo.CutClubMemberAccount VALUES('11111111-1111-4111-8111-111111111111','413d433e-f36b-1410-8820-009ec495c7e1',7,'201000000000','ACTIVE','ENABLED');
