@@ -34,6 +34,8 @@ beforeEach(() => {
     [{ invoiceCount: 2, total: 1000 }],
     [{ invoiceId: 11, invoiceDate: '2026-12-31', amount: 800 },
       { invoiceId: 9, invoiceDate: '2026-12-01', amount: 200 }],
+    [{ ambiguousInvoiceCount: 0, unresolvedLineCount: 0, units: 4.5 }],
+    [{ productId: 7, productName: 'Shampoo', units: 4.5, staffName: 'must not serialize' }],
   ] });
 });
 
@@ -57,11 +59,31 @@ describe('monthly product invoices API', () => {
     expect(mocks.input).toHaveBeenCalledWith('endDate', 'date', '2026-12-31');
     expect(mocks.query.mock.calls[0][0]).toContain(separatedProductInvoiceSql());
     expect(mocks.query.mock.calls[0][0]).toContain('DATEADD(day, 1, @endDate)');
-    expect(await response.json()).toMatchObject({ invoiceCount: 2, total: 1000, page: 2, pageSize: 50 });
+    const json = await response.json();
+    expect(json).toMatchObject({ invoiceCount: 2, total: 1000, page: 2, pageSize: 50 });
+    expect(json.dashboard).toEqual({
+      quantities: { status: 'verified', units: 4.5, ranking: [{ productId: 7, productName: 'Shampoo', units: 4.5 }] },
+      target: { status: 'unavailable', reason: 'immutable-evidence-not-connected' },
+    });
+    expect(JSON.stringify(json)).not.toContain('staffName');
   });
   it('does not return stale branch data when session and page disagree', async () => {
     expect((await GET(req('year=2026&month=12&expectedBranchId=5'))).status).toBe(409);
     expect(mocks.pool).not.toHaveBeenCalled();
+  });
+  it('preserves invoices without presenting duplicate, incomplete, or missing quantity evidence', async () => {
+    for (const detail of [undefined, [{ ambiguousInvoiceCount: 1, unresolvedLineCount: 0, units: 9 }],
+      [{ ambiguousInvoiceCount: 0, unresolvedLineCount: 1, units: 9 }]]) {
+      mocks.query.mockResolvedValueOnce({ recordsets: [
+        [{ invoiceCount: 1, total: 250 }], [{ invoiceId: 101, invoiceDate: '2026-12-31', amount: 250 }],
+        detail, [{ productId: 7, productName: 'do not show', units: 9 }],
+      ] });
+      const result = await (await GET(req())).json();
+      expect(result.total).toBe(250);
+      expect(result.invoices[0].invoiceId).toBe(101);
+      expect(result.dashboard.quantities).toEqual({ status: 'unavailable' });
+      expect(result.dashboard.target.status).toBe('unavailable');
+    }
   });
   it('rejects invalid periods before running SQL', async () => {
     expect((await GET(req('year=2026&month=13'))).status).toBe(400);

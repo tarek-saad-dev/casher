@@ -42,6 +42,25 @@ describe('monthly product report page', () => {
     expect(screen.queryByText('901')).toBeNull();
   });
 
+  it('shows scoped quantity ranking without inventing a seller, purchase cost, payable or profit', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+      branchId: 4, page: 1, pageSize: 50, invoiceCount: 1, total: 250,
+      invoices: [{ invoiceId: 311, invoiceDate: '2026-12-20', amount: 250 }],
+      dashboard: {
+        quantities: { status: 'verified', units: 2.5, ranking: [{ productId: 81, productName: 'شامبو', units: 2.5 }] },
+        target: { status: 'unavailable' },
+      },
+    })));
+    render(<ProductsReportPage />);
+    await screen.findByText('شامبو');
+    expect(screen.getByText(/إجمالي الوحدات المباعة/).textContent).toContain((2.5).toLocaleString('ar-EG'));
+    for (const label of ['البائع المثبت', 'تارجت البائع (٢٠٪)', 'المدفوع المثبت', 'المتبقي',
+      'تكلفة الشراء وقت البيع', 'صافي ربح المنتجات']) {
+      expect(screen.getByText(label).nextElementSibling?.textContent).toBe('غير متاح');
+    }
+    expect(screen.getByText('311')).not.toBeNull();
+  });
+
   it('resets to the first page on a month change', async () => {
     const fetcher = vi.fn(async (input: string) => {
       const p = new URL(input, 'http://localhost').searchParams;

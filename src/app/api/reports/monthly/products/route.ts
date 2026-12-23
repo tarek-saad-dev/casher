@@ -3,6 +3,7 @@ import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
 import { getPool, sql } from '@/lib/db';
 import { isReportBranchScope, resolveReportBranchScope } from '@/lib/branch';
 import { getMonthDateRange, parseMonthYearParams, validateMonthYear } from '@/lib/reportMonthUtils';
+import { buildProductDashboardAvailability, type ProductQuantityRanking } from '@/lib/reports/productDashboardAvailability';
 import { PRODUCT_REPORT_SQL } from '@/lib/reports/productInvoiceReport';
 
 const headers = { 'Cache-Control': 'private, no-store' };
@@ -45,13 +46,16 @@ export async function GET(req: NextRequest) {
       .input('offset', sql.Int, (page - 1) * PAGE_SIZE)
       .input('pageSize', sql.Int, PAGE_SIZE)
       .query(PRODUCT_REPORT_SQL);
-    const [summary, invoices] = recordsets as unknown as [
+    const [summary, invoices, detail, ranking] = recordsets as unknown as [
       { invoiceCount: number; total: number }[],
       { invoiceId: number; invoiceDate: string; amount: number }[],
+      { ambiguousInvoiceCount: number; unresolvedLineCount: number; units: number }[],
+      ProductQuantityRanking[],
     ];
     return NextResponse.json({
       branchId: scope.branchId, branchName: scope.branchName,
       invoiceCount: summary[0].invoiceCount, total: summary[0].total, invoices, page, pageSize: PAGE_SIZE,
+      dashboard: buildProductDashboardAvailability(summary[0].invoiceCount, detail?.[0], ranking),
     }, { headers });
   } catch (error) {
     console.error('[reports/monthly/products]', error);
