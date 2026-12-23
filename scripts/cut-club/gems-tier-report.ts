@@ -79,14 +79,20 @@ async function main() {
     console.log(`Customers lowered with the shipped rule (higher of current and gem tier): ${lowered}`);
     console.log(`Customers who would drop if tiers came from gems alone: ${wouldDrop}` + (wouldDrop ? ' -> from ' + [...dropFrom].map(([k, v]) => `tier ${k}=${v}`).join(', ') : ''));
     // Exercise the exact read the cashier and website use, on the referrer with the most paid referrals.
-    const top = await pool.request().query<{ TenantId: string; ReferrerClientID: number }>(`
-      SELECT TOP(1) TenantId,ReferrerClientID FROM dbo.TblReferralVisitClaim WHERE Status=N'APPLIED'
-      GROUP BY TenantId,ReferrerClientID ORDER BY COUNT_BIG(*) DESC,ReferrerClientID;`);
-    const t = top.recordset[0];
-    if (!t) console.log('Live read check: no paid referrals yet, nothing to read.');
+    // With no paid referral yet, read the highest-tier wallet instead, so the real query still runs.
+    const top = await pool.request().query<{ TenantId: string; ClientID: number; Source: string }>(`
+      SELECT TOP(1) TenantId,ReferrerClientID AS ClientID,N'top referrer' AS Source FROM dbo.TblReferralVisitClaim WHERE Status=N'APPLIED'
+      GROUP BY TenantId,ReferrerClientID ORDER BY COUNT_BIG(*) DESC,ReferrerClientID;
+      `);
+    const fallback = top.recordset[0] ? null : await pool.request().query<{ TenantId: string; ClientID: number; Source: string }>(`
+      SELECT TOP(1) c.TenantId,c.ClientID,N'highest-tier wallet' AS Source FROM dbo.TblClientLoyalty cl
+      JOIN dbo.TblClient c ON c.ClientID=cl.ClientID JOIN dbo.TblLoyaltyTier t ON t.TierID=cl.TierID
+      WHERE cl.IsActive=1 AND c.TenantId IS NOT NULL ORDER BY t.SortOrder DESC,cl.ClientLoyaltyID;`);
+    const t = top.recordset[0] ?? fallback?.recordset[0];
+    if (!t) console.log('Live read check: no customer to read.');
     else {
-      const g = await readClientGems({ tenantId: String(t.TenantId), clientId: Number(t.ReferrerClientID), db: pool });
-      console.log(`Live read check (top referrer): ${g ? `gems=${g.gems} gemTier=${g.gemTier} raisedByGems=${g.raisedByGems} history=${g.history.length}` : 'customer not found'}`);
+      const g = await readClientGems({ tenantId: String(t.TenantId), clientId: Number(t.ClientID), db: pool });
+      console.log(`Live read check (${t.Source}): ${g ? `gems=${g.gems} gemTier=${g.gemTier} currentTierFound=${g.currentTierName !== null} shownTierKept=${!g.raisedByGems && g.effectiveTierName === g.currentTierName} history=${g.history.length}` : 'customer not found'}`);
     }
   } finally { await closePool().catch(() => {}); }
 }
