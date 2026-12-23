@@ -19,7 +19,7 @@ describe.skipIf(!enabled)('employee settlement actual disposable SQL transaction
 beforeAll(async()=>{
 const password=process.env.EMP_SETTLEMENT_DISPOSABLE_PASSWORD;
 if(!password)throw Error('fixture-only password absent');
-c.pool=await new mssql.ConnectionPool({server:'127.0.0.1',port:14339,database:'CasherEmployeeSettlementSmoke',user:'sa',password,options:{encrypt:false,trustServerCertificate:true},pool:{max:6}}).connect();
+c.pool=await new mssql.ConnectionPool({server:'127.0.0.1',port:1433,database:'CasherEmployeeSettlementSmoke',user:'sa',password,options:{encrypt:false,trustServerCertificate:true},pool:{max:6}}).connect();
 const db=await c.pool.request().query('SELECT DB_NAME() AS db');if(db.recordset[0].db!=='CasherEmployeeSettlementSmoke')throw Error('wrong database');
 await c.pool.request().query(`
 CREATE TABLE dbo.Tenant(TenantId uniqueidentifier PRIMARY KEY,Status nvarchar(20));
