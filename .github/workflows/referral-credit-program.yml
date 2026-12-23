@@ -2,18 +2,20 @@ name: Referral Credit Program (production admin API)
 
 # Creates and approves the owner-approved referral credit program through the app's own admin API,
 # as a real admin user, on the VPS. Values are fixed in scripts/referrals/credit-program-admin.ts.
-# list-admins is read only. apply is idempotent by program name. No flags are changed here.
+# list-admins is read only. apply is idempotent by program name. apply-coins (owner decision 2026-12-23) approves the
+# 25-coin program and ends the credit program; run it after the live-coins switch. No flags are changed here.
 
 on:
   workflow_dispatch:
     inputs:
       action:
-        description: 'list-admins (read only) or apply'
+        description: 'list-admins (read only), apply (credit program) or apply-coins (coins program, ends credit)'
         required: true
         type: choice
         options:
           - list-admins
           - apply
+          - apply-coins
       run_as_user_id:
         description: 'Admin UserID to act as (apply only)'
         required: false
@@ -45,8 +47,8 @@ jobs:
           RUN_AS: ${{ inputs.run_as_user_id }}
         run: |
           set -euo pipefail
-          [[ "$ACTION" == "list-admins" || "$ACTION" == "apply" ]] || { echo "invalid action" >&2; exit 1; }
-          if [[ "$ACTION" == "apply" ]]; then [[ "$RUN_AS" =~ ^[1-9][0-9]{0,9}$ ]] || { echo "run_as_user_id required" >&2; exit 1; }; fi
+          [[ "$ACTION" == "list-admins" || "$ACTION" == "apply" || "$ACTION" == "apply-coins" ]] || { echo "invalid action" >&2; exit 1; }
+          if [[ "$ACTION" == apply* ]]; then [[ "$RUN_AS" =~ ^[1-9][0-9]{0,9}$ ]] || { echo "run_as_user_id required" >&2; exit 1; }; fi
 
       - name: Configure SSH
         env:
@@ -98,8 +100,8 @@ jobs:
           [[ -f /home/casher/app/.env ]] && { cp /home/casher/app/.env .env; chmod 600 .env; }
           [[ -f /home/casher/app/.env.local ]] && { cp /home/casher/app/.env.local .env.local; chmod 600 .env.local; }
           npm ci --no-audit --no-fund > .program-npm-install.log 2>&1 || { echo "Dependency installation failed." >&2; exit 20; }
-          if [[ "$ACTION" == "apply" ]]; then
-            npx tsx scripts/referrals/credit-program-admin.ts --mode=apply --run-as="$RUN_AS"
+          if [[ "$ACTION" == "apply" || "$ACTION" == "apply-coins" ]]; then
+            npx tsx scripts/referrals/credit-program-admin.ts --mode="$ACTION" --run-as="$RUN_AS"
           else
             npx tsx scripts/referrals/credit-program-admin.ts --mode=list-admins
           fi
