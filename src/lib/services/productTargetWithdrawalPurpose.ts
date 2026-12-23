@@ -36,7 +36,8 @@ export async function readProductWithdrawalPurpose(tx:Transaction,scope:ProductT
   if(!verified.available)return invalid('Product allocation proof unavailable');
   const totals=await bind().query(`SELECT COALESCE(SUM(CASE WHEN EntryDirection=N'credit' THEN Amount*100 ELSE -Amount*100 END),0) AS TotalMinor,
     SUM(CASE WHEN EntryReason IN(N'product_target',N'product_target_reversal') THEN 1 ELSE 0 END) AS ProductCount
-    FROM dbo.TblEmpLedgerEntry WITH(UPDLOCK,HOLDLOCK) WHERE BranchID=@branch AND EmpID=@emp AND PayrollMonth=@month AND IsVoided=0`);
+    FROM dbo.TblEmpLedgerEntry WITH(UPDLOCK,HOLDLOCK) WHERE BranchID=@branch AND EmpID=@emp AND IsVoided=0
+      AND (PayrollMonth=@month OR (PayrollMonth IS NULL AND EntryDate>=CONVERT(date,@month+N'-01') AND EntryDate<DATEADD(month,1,CONVERT(date,@month+N'-01'))))`);
   if(Number(totals.recordset[0]?.ProductCount??0)!==ids.recordset.length)return invalid('Product postings do not match employee ledger');
   const postings:Awaited<ReturnType<typeof readProductPostingById>>[]=[];
   for(const row of ids.recordset)postings.push(await readProductPostingById(tx,scope,row.PostingID));
