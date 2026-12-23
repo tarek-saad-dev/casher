@@ -152,6 +152,16 @@ describe.runIf(process.env.PRODUCT_LEDGER_FIXTURE==='1')('product ledger and pay
       expect(purpose.available).toBe(true);
       expect(purpose.capacity).toEqual({totalMinor:9300,ordinaryMinor:5300,outstandingMinor:4000,ordinaryCapacityMinor:5300});
       expect(purpose.options.map(v=>v.remainingMinor).sort((a,b)=>a-b)).toEqual([1000,1000,2000]);
+      vi.stubEnv('EMP_LEDGER_DUAL_WRITE_ENABLED','true');
+      const {applyEmployeeMonthCarryover,applyEmployeeMonthCarryoverReversal}=await import('@/lib/services/employeeMonthCarryoverService');
+      const rollover={tenantId:tenant,userId:1,empId:2,branchId:7,sourceMonth:'2026-12',destinationMonth:'2027-01',amount:10,expectedSourceBalance:93,expectedDestinationBalance:0,requestKey:key(470)};
+      await expect(inTx(tx=>applyEmployeeMonthCarryover(tx,rollover))).rejects.toThrow('تارجت المنتجات');
+      expect(await totals()).toEqual(afterCredit);expect(await cash()).toEqual(originalCash);
+      await expect(inTx(async tx=>{
+        await new genuineSql.Request(tx).query("INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,IsVoided) VALUES(7,2,'2026-11-30',N'credit',N'monthly_salary',20,N'2026-11',0);");
+        return applyEmployeeMonthCarryover(tx,{...rollover,sourceMonth:'2026-11',destinationMonth:'2026-12',expectedSourceBalance:10,expectedDestinationBalance:93,requestKey:key(471)});
+      })).rejects.toThrow('تارجت المنتجات');
+      expect(await totals()).toEqual(afterCredit);expect(await cash()).toEqual(originalCash);
       await inTx(tx=>authorizeEmployeeWithdrawalPurpose(tx,scope,2,'2026-12',5300,{kind:'ordinary'}));
       await expect(inTx(tx=>authorizeEmployeeWithdrawalPurpose(tx,scope,2,'2026-12',5301,{kind:'ordinary'}))).rejects.toThrow();
       await inTx(tx=>authorizeEmployeeWithdrawalPurpose(tx,scope,2,'2026-12',2000,{kind:'product',creditPostingId:c1,requestId:key(450)}));
@@ -299,6 +309,24 @@ describe.runIf(process.env.PRODUCT_LEDGER_FIXTURE==='1')('product ledger and pay
       // Ordinary advance remains possible when there is no product obligation left.
       expect((await api(464,1,false)).status).toBe(201);
       expect((await totals()).allocations).toBe(afterApi.allocations+1);
+      // Once all product liability is paid, ordinary month carryover remains usable.
+      await pool.request().query("INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,IsVoided) VALUES(7,3,'2026-12-01',N'credit',N'monthly_salary',100,N'2026-12',0);");
+      const {getEmployeeMonthlyBranchBalance}=await import('@/lib/services/employeeLedgerService');
+      const beforeRollover=await totals(),beforeRolloverCash=await cash();
+      const sourceBalance=await inTx(tx=>getEmployeeMonthlyBranchBalance(3,7,'2026-12',tx));
+      const destBalance=await inTx(tx=>getEmployeeMonthlyBranchBalance(3,7,'2027-01',tx));
+      const ordinaryRollover={...rollover,empId:3,expectedSourceBalance:sourceBalance,expectedDestinationBalance:destBalance,requestKey:key(472)};
+      const rolled=await inTx(tx=>applyEmployeeMonthCarryover(tx,ordinaryRollover));
+      expect(rolled.idempotentReplay).toBe(false);
+      expect((await inTx(tx=>applyEmployeeMonthCarryover(tx,ordinaryRollover))).idempotentReplay).toBe(true);
+      expect((await totals()).ledgerCount).toBe(beforeRollover.ledgerCount+2);
+      expect((await totals()).postings).toBe(beforeRollover.postings);expect((await totals()).allocations).toBe(beforeRollover.allocations);
+      expect(await cash()).toEqual(beforeRolloverCash);
+      const undoRollover=await inTx(tx=>applyEmployeeMonthCarryoverReversal(tx,{tenantId:tenant,userId:1,empId:3,branchId:7,reference:rolled.reference,reason:'fixture ordinary rollover reversal'}));
+      expect(undoRollover.idempotentReplay).toBe(false);
+      expect(await inTx(tx=>getEmployeeMonthlyBranchBalance(3,7,'2026-12',tx))).toBe(sourceBalance);
+      expect(await inTx(tx=>getEmployeeMonthlyBranchBalance(3,7,'2027-01',tx))).toBe(destBalance);
+      expect(await cash()).toEqual(beforeRolloverCash);
     }finally{vi.unstubAllEnvs();await pool.close();}
   },90000);
 });
