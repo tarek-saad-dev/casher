@@ -116,6 +116,15 @@ describe.runIf(process.env.HISTORICAL_CORRECTION_FIXTURE==='1')('exact historica
       ctx.operate=false;expect((await POST(request(approval))).status).toBe(403);ctx.operate=true;
       expect((await POST(request({...approval,expectedFingerprint:'a'.repeat(64)}))).status).toBe(403);
       expect((await POST(request({...approval,employeeId:3}))).status).toBe(409);
+      // Equal-net changes to unrelated employee/month ledger components must also
+      // invalidate the approved partner review instead of accepting a stale preview.
+      await pool.request().query("INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID,IsVoided,CreatedByUserID,CreatedAt) VALUES(7,2,'2026-12-20',N'credit',N'monthly_salary',10,N'2026-12',N'fixture-net-neutral',4,0,1,SYSDATETIME()),(7,2,'2026-12-20',N'debit',N'advance',10,N'2026-12',N'fixture-net-neutral',5,0,1,SYSDATETIME())");
+      const neutral=await (await GET(get())).json();
+      expect(neutral.beforeBalanceCents).toBe(preview.beforeBalanceCents);
+      expect(neutral.expectedFingerprint).not.toBe(preview.expectedFingerprint);
+      expect(neutral.applyEnabled).toBe(false);
+      expect((await POST(request(approval))).status).toBe(409);
+      await pool.request().query("DELETE dbo.TblEmpLedgerEntry WHERE RefType=N'fixture-net-neutral'");
       await pool.request().query('UPDATE dbo.TblCashMove SET GrandTolal=16 WHERE ID=47303');
       expect((await GET(get())).status).toBe(409);
       expect((await POST(request(approval))).status).toBe(409);
