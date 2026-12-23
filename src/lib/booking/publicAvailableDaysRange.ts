@@ -470,14 +470,17 @@ export async function summarizeAvailableDaysRange(args: {
     );
     barberIds = eligible.has(args.empId) ? [args.empId] : [];
   } else {
-    // Union of bookable emps at range start + end (covers mid-range transfers cheaply)
-    const [a, b] = await Promise.all([
-      listBookableEmployeeIdsForBranch(args.branchId, from, { publicOnly: true }),
-      from === to
-        ? Promise.resolve([] as number[])
-        : listBookableEmployeeIdsForBranch(args.branchId, to, { publicOnly: true }),
-    ]);
-    barberIds = [...new Set([...a, ...b])];
+    // Bookable employees for EVERY day in the range, not just the endpoints. The endpoint-only
+    // union missed a barber who is bookable mid-range but not on the first or last day: those days
+    // then came back as «no eligible barber» with a zero count while available-slots returned 40+
+    // slots for the same day. These are cheap roster queries run in parallel; the expensive part of
+    // this module was never them, it was building a full engine per day.
+    const perDate = await Promise.all(
+      dates.map((date) =>
+        listBookableEmployeeIdsForBranch(args.branchId, date, { publicOnly: true }),
+      ),
+    );
+    barberIds = [...new Set(perDate.flat())];
   }
 
   if (!barberIds.length) {

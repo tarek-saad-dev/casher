@@ -26,3 +26,11 @@ describe('available-days slot count', () => {
     expect(src).not.toContain('availableSlotCount: cell.available ? 1 : 0,');
   });
 });
+
+describe('available-days roster', () => {
+  it('asks for the bookable roster of every day in the range, not just the endpoints', () => {
+    const eng = read('src/lib/booking/publicAvailableDaysRange.ts');
+    expect(eng).toContain('dates.map((date) =>');
+    expect(eng).not.toContain('Union of bookable emps at range start + end');
+  });
+});
