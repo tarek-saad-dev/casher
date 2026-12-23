@@ -49,8 +49,10 @@ vi.mock('@/lib/inventory/inventoryMutation.service',()=>({
 }));
 vi.mock('@/lib/payroll/employee-target/employee-target-invoice-sync',()=>({enqueueTargetRecalcFromInvoiceSnapshots:async()=>[]}));
 vi.mock('@/lib/posComposition',()=>({buildPosPortsForStaffUser:async()=>({tenantId:staff.tenantId,actor:{}})}));
-vi.mock('@/lib/posSaleTreasuryComposition',()=>({
+vi.mock('@/lib/posSaleTreasuryComposition',async(importOriginal)=>({
+  ...await importOriginal<typeof import('@/lib/posSaleTreasuryComposition')>(),
   buildSaleCashMovePoster:()=>treasuryPoster,buildSaleCashMoveRemover:()=>treasuryRemover,
+  buildSaleCashMoveReplacer:()=>async()=>{throw Error('UNEXPECTED_RECEIPT_REPLACEMENT_FOR_SAME_MONEY');},
 }));
 vi.mock('@/apps/pos/internal/posSaleTreasuryMutationFlag',()=>({isPosSaleTreasuryMutationEnabled:()=>true}));
 vi.mock('@/lib/permissions-server',()=>({
