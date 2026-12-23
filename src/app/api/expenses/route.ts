@@ -132,6 +132,13 @@ export async function POST(req: NextRequest) {
     }
     log('request-received', { amount: body.amount, expINID: body.expINID, paymentMethodId: body.paymentMethodId });
 
+    if (explicit && (typeof body.idempotencyKey !== 'string' || body.idempotencyKey.length !== 36
+      || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.idempotencyKey)
+      || typeof body.amount !== 'number' || !Number.isSafeInteger(Math.round(body.amount * 100))
+      || Math.abs(body.amount - Math.round(body.amount * 100) / 100) > 1e-6)) {
+      return NextResponse.json({ error: 'مبلغ السحب أو معرّف المحاولة غير صالح.' }, { status: 400 });
+    }
+
     // ──── Validation (read-only, before transaction) ────
     if (!body.expINID || body.expINID <= 0) {
       log('validation-failed', { field: 'expINID', reason: 'missing or non-positive' });
