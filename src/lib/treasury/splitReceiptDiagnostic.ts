@@ -23,7 +23,7 @@ SELECT r.ID AS receiptId, h.invID AS candidateInvoiceId, h.invType AS invoiceTyp
        CONVERT(char(10), r.invDate, 23) AS receiptDate, r.PaymentMethodID AS methodId, r.GrandTolal AS amount,
        headers.matches AS headerCount, p.allocations AS allocationCount, p.total AS allocationTotal,
        sale.saleReceiptCount, CASE WHEN sale.saleReceiptCount=1 THEN sale.saleReceiptId END AS saleReceiptId,
-       h.GrandTotal AS invoiceTotal, p.methodCount AS selectedMethodCount, p.methodTotal AS selectedMethodTotal,
+       h.GrandTotal AS invoiceTotal, selectedAllocation.methodCount AS selectedMethodCount, selectedAllocation.methodTotal AS selectedMethodTotal,
        legs.incomingCount, legs.outgoingCount,
        CASE WHEN legs.outgoingCount=1 THEN legs.outgoingId END AS oppositeCandidateId,
        legs.reversalCount
@@ -41,24 +41,42 @@ OUTER APPLY (
     AND ISNULL(c.IsReversed,0)=0 AND c.ReversalOfCashMoveId IS NULL
 ) sale
 OUTER APPLY (
-  SELECT COUNT(*) AS allocations, SUM(p.PayValue) AS total,
-    SUM(CASE WHEN p.PaymentMethodID=r.PaymentMethodID THEN 1 ELSE 0 END) AS methodCount,
-    SUM(CASE WHEN p.PaymentMethodID=r.PaymentMethodID THEN p.PayValue END) AS methodTotal
+  SELECT COUNT(*) AS allocations, SUM(p.PayValue) AS total
   FROM dbo.TblinvServPayment p JOIN dbo.TblPaymentMethods pm
     ON pm.PaymentID=p.PaymentMethodID AND pm.TenantId=@tenantId
   WHERE p.invID=h.invID AND p.invType=h.invType
 ) p
 OUTER APPLY (
-  SELECT COUNT(CASE WHEN l.inOut=N'in' AND l.PaymentMethodID=r.PaymentMethodID
-    AND ISNULL(l.IsReversed,0)=0 AND l.ReversalOfCashMoveId IS NULL THEN 1 END) AS incomingCount,
-    COUNT(CASE WHEN l.inOut=N'out' AND l.PaymentMethodID=r.clearing
-    AND ISNULL(l.IsReversed,0)=0 AND l.ReversalOfCashMoveId IS NULL THEN 1 END) AS outgoingCount,
-    MAX(CASE WHEN l.inOut=N'out' AND l.PaymentMethodID=r.clearing
-    AND ISNULL(l.IsReversed,0)=0 AND l.ReversalOfCashMoveId IS NULL THEN l.ID END) AS outgoingId,
-    COUNT(CASE WHEN ISNULL(l.IsReversed,0)<>0 OR l.ReversalOfCashMoveId IS NOT NULL THEN 1 END) AS reversalCount
+  SELECT COUNT(*) AS methodCount, SUM(p.PayValue) AS methodTotal
+  FROM dbo.TblinvServPayment p JOIN dbo.TblPaymentMethods pm
+    ON pm.PaymentID=p.PaymentMethodID AND pm.TenantId=@tenantId
+  WHERE p.invID=h.invID AND p.invType=h.invType AND p.PaymentMethodID=r.PaymentMethodID
+) selectedAllocation
+OUTER APPLY (
+  SELECT COUNT(*) AS incomingCount
+  FROM dbo.TblCashMove l
+  WHERE l.BranchID=@branchId AND l.invDate=r.invDate AND l.invTime=r.invTime
+    AND l.BusinessDayID=r.BusinessDayID AND l.ShiftMoveID=r.ShiftMoveID
+    AND ABS(l.GrandTolal)=r.GrandTolal AND l.PaymentMethodID=r.PaymentMethodID
+    AND l.inOut=N'in' AND ISNULL(l.IsReversed,0)=0 AND l.ReversalOfCashMoveId IS NULL
+) incoming
+OUTER APPLY (
+  SELECT COUNT(*) AS outgoingCount, MAX(l.ID) AS outgoingId
+  FROM dbo.TblCashMove l
+  WHERE l.BranchID=@branchId AND l.invDate=r.invDate AND l.invTime=r.invTime
+    AND l.BusinessDayID=r.BusinessDayID AND l.ShiftMoveID=r.ShiftMoveID
+    AND ABS(l.GrandTolal)=r.GrandTolal AND l.PaymentMethodID=r.clearing
+    AND l.inOut=N'out' AND ISNULL(l.IsReversed,0)=0 AND l.ReversalOfCashMoveId IS NULL
+) outgoing
+OUTER APPLY (
+  SELECT COUNT(*) AS reversalCount
   FROM dbo.TblCashMove l
   WHERE l.BranchID=@branchId AND l.invDate=r.invDate AND l.invTime=r.invTime
     AND l.BusinessDayID=r.BusinessDayID AND l.ShiftMoveID=r.ShiftMoveID
     AND ABS(l.GrandTolal)=r.GrandTolal AND l.PaymentMethodID IN (r.clearing,r.PaymentMethodID)
+    AND (ISNULL(l.IsReversed,0)<>0 OR l.ReversalOfCashMoveId IS NOT NULL)
+) reversal
+CROSS APPLY (
+  SELECT incoming.incomingCount, outgoing.outgoingCount, outgoing.outgoingId, reversal.reversalCount
 ) legs;`;
 }
