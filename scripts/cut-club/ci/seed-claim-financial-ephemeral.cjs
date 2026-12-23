@@ -184,6 +184,9 @@ async function main(){
     for(const batch of fs.readFileSync('db/migrations/proposed-invoice-correction-event.sql','utf8').split(/^GO\s*$/mi)){
       if(batch.trim())await local.request().batch(batch);
     }
+    for(const batch of fs.readFileSync('db/migrations/proposed-invoice-correction-replacement.sql','utf8').split(/^GO\s*$/mi)){
+      if(batch.trim())await local.request().batch(batch);
+    }
     const h=await local.request().query("SELECT CONVERT(varchar(64),HASHBYTES('SHA2_256',OBJECT_DEFINITION(OBJECT_ID(N'dbo.InsCashMoveSales'))),2) AS Hash");
     const hash=h.recordset[0]?.Hash;
     if(!/^[A-F0-9]{64}$/.test(hash||''))throw Error('FIXTURE_TRIGGER_HASH_MISSING');

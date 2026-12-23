@@ -1,6 +1,7 @@
 import {beforeAll,afterAll,beforeEach,describe,expect,it,vi} from 'vitest';
 import sql from 'mssql';
 import {readFileSync} from 'node:fs';
+import {randomUUID} from 'node:crypto';
 import {NextRequest,NextResponse} from 'next/server';
 const staff=vi.hoisted(()=>({userId:7,activeBranchId:1,tenantId:'413d433e-f36b-1410-8820-009ec495c7e1'}));
 const staffCookie=vi.hoisted(()=>({value:null as string|null}));
@@ -186,6 +187,32 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
     process.env.CUT_CLUB_STAGING_ZERO_TRIGGER_SHA256=h.recordset[0].Hash;
   });
   afterAll(async()=>{await pool?.close();});
+  it('actual normal receipt refund and explicit new-ID reentry reconcile and replay in both POS paths',async()=>{
+    auth.paid=true;
+    for(const extracted of [true,false]){
+      auth.extracted=extracted;
+      const body={requestId:randomUUID(),clientId:7,items:[{proId:39,empId:7,sPrice:200,qty:1,dis:0,disVal:0,bonus:0}],grandTotal:200,payCash:200,payVisa:0,paymentAllocations:[{paymentMethodId:1,amount:200}],paymentMethodId:1,notes:'fixture explicit re-entry'};
+      const send=(data:Record<string,unknown>)=>salePost(new NextRequest('http://localhost/api/sales',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data)}));
+      const created=await send(body);expect(created.status).toBe(201);const oldId=(await created.json()).invID;
+      const cancel=await saleDelete(new NextRequest('http://localhost/api/sales/'+oldId,{method:'DELETE',headers:{'content-type':'application/json'},body:JSON.stringify({reason:'fixture exact refund',refundConfirmed:true,refundAllocations:[{paymentMethodId:1,amount:200}]})}),{params:Promise.resolve({id:String(oldId)})});
+      expect(cancel.status).toBe(200);
+      const evt=await pool.request().input('invoice',sql.Int,oldId).input('tenant',sql.UniqueIdentifier,tenant).query(`SELECT TOP 1 CorrectionEventId FROM dbo.TblInvoiceCorrectionEvent WHERE InvoiceId=@invoice AND TenantId=@tenant AND Disposition=N'refund' ORDER BY OccurredAt DESC,SourceAuditId DESC`);
+      const event=String(evt.recordset[0].CorrectionEventId);
+      const before=(await pool.request().query(`SELECT COUNT(*) AS n FROM dbo.TblinvServHead`)).recordset[0].n;
+      const replacement={...body,requestId:randomUUID(),replacementCorrectionEventId:event};
+      expect((await send({...replacement,requestId:randomUUID(),items:[{...body.items[0],proId:22}]})).status).toBe(409);
+      expect((await pool.request().query('SELECT COUNT(*) AS n FROM dbo.TblinvServHead')).recordset[0].n).toBe(before);
+      const made=await send(replacement);expect(made.status).toBe(201);
+      const newId=(await made.json()).invID;expect(newId).not.toBe(oldId);
+      const replay=await send(replacement);expect(replay.status).toBe(200);expect(await replay.json()).toMatchObject({invID:newId,replayed:true});
+      expect((await send({...replacement,requestId:randomUUID()})).status).toBe(409);
+      const link=await pool.request().input('event',sql.UniqueIdentifier,event).query('SELECT NewInvoiceId,ReconciledCashTotal FROM dbo.TblInvoiceCorrectionReplacement WHERE CorrectionEventId=@event');
+      expect(link.recordset).toEqual([{NewInvoiceId:newId,ReconciledCashTotal:200}]);
+      const cash=await pool.request().input('oldId',sql.Int,oldId).input('newId',sql.Int,newId).query(`SELECT SUM(c.GrandTolal) AS Net FROM dbo.TblCashMove c WHERE (c.invID IN(@oldId,@newId) AND c.invType=N'مبيعات') OR c.ReversalOfCashMoveId IN(SELECT ID FROM dbo.TblCashMove WHERE invID=@oldId AND invType=N'مبيعات')`);
+      expect(cash.recordset[0].Net).toBe(200);
+    }
+  });
+
   beforeEach(async()=>{
     auth.allow=true;auth.extracted=true;auth.stockFails=false;auth.shiftOpen=true;auth.deleteFails=false;auth.mutationAllowed=true;auth.paid=false;
     staffCookie.value=fixtureStaffToken();
