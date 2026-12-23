@@ -8,6 +8,9 @@ export const exactEmployeeWithdrawalMappingSql = (lock: boolean) => `
   JOIN dbo.TblExpINCat cat ON cat.ExpINID = map.ExpINID AND cat.TenantId = @tenantId AND cat.ExpINType = N'مصروفات'
   JOIN dbo.TblEmp e ON e.EmpID = map.EmpID AND e.TenantId = @tenantId
   WHERE map.EmpID = @employeeId AND map.TxnKind = N'advance' AND map.IsActive = 1
+    AND 1 = (SELECT COUNT(*) FROM dbo.TblExpCatEmpMap employeeMap ${lock ? 'WITH (UPDLOCK, HOLDLOCK)' : ''}
+      JOIN dbo.TblExpINCat choice ON choice.ExpINID = employeeMap.ExpINID AND choice.TenantId = @tenantId AND choice.ExpINType = N'مصروفات'
+      WHERE employeeMap.EmpID = @employeeId AND employeeMap.TxnKind = N'advance' AND employeeMap.IsActive = 1)
     AND 1 = (SELECT COUNT(*) FROM dbo.TblExpCatEmpMap other ${lock ? 'WITH (UPDLOCK, HOLDLOCK)' : ''}
       WHERE other.ExpINID = map.ExpINID AND other.TxnKind = N'advance' AND other.IsActive = 1);
 `;
