@@ -1,10 +1,7 @@
 {
-  "action": "APPLY",
+  "action": "BACKUP",
   "requested_by": "tarek-saad-dev",
-  "pr_number": 597,
-  "target_sha": "ecc61c9fee685177ba9798380af4b7340c43a819",
-  "manifest_digest": "10cd9864d45c38b0683592865f07adfa58b744fed52c27cd398dc33768ebb6fa",
-  "migrations": ["referral-discounts", "pos-sale-idempotency", "partners-financial-overrides", "pos-sale-invoice-history", "cut-club-member-moderation", "referral-program-drafts", "referral-program-lifecycle", "referral-program-allocation", "referral-program-vouchers", "referral-program-credit", "referral-credit-restoration"],
-  "backup_reference": "/var/opt/mssql/backup/last132_20261221T200048Z.bak",
-  "approval": "TAREK_APPROVED_PRODUCTION_MIGRATION"
+  "pr_number": 761,
+  "target_sha": "00d992d3c530c118b49ed4a2588c1c8a3878cfab",
+  "approval": "TAREK_APPROVED_PRODUCTION_BACKUP"
 }
