@@ -12,6 +12,7 @@ import {
 import { payrollMonthFromWorkDate } from '@/lib/services/employeeLedgerDualWrite';
 import {
   assertValidSettlementAmount,
+  assertCashSettlementCapacity, settlementCents,
   computeMaxSettlementAmount,
   findSettleablePairs,
   projectBalancesAfterSettlement,
@@ -20,7 +21,8 @@ import {
   type SettlementPair,
 } from '@/lib/hr/interBranchSettlementMath';
 import { listActiveBranches } from '@/lib/branch/repository';
-import { resolveLegacyBranchTenantId } from '@/platform/masterData/tenantScope';
+import { resolveLegacyBranchTenantId, requireMasterDataTenantId } from '@/platform/masterData/tenantScope';
+import { lockOpenBusinessDay } from '@/modules/operations/infra/businessDayLock';
 
 export const EMP_LEDGER_REASON_SETTLEMENT = 'settlement' as const;
 export const EMP_LEDGER_REF_TYPE_BRANCH_SETTLEMENT = 'EmpBranchSettlement' as const;
@@ -111,6 +113,7 @@ export async function loadEmployeeBranchBalanceSnapshots(
   empId: number,
   payrollMonth: string,
   transaction?: LedgerTransaction,
+  authorizedBranchIds: number[] = [],
 ): Promise<BranchBalanceSnapshot[]> {
   const monthError = validateLedgerMonth(payrollMonth);
   if (monthError) {
@@ -118,13 +121,7 @@ export async function loadEmployeeBranchBalanceSnapshots(
   }
 
   const branches = await listActiveBranches();
-  const preferred = branches.filter(
-    (b) => b.branchCode === 'GLEEM' || b.branchCode === 'CAMP_CAESAR',
-  );
-  const list =
-    preferred.length >= 2
-      ? preferred
-      : branches.filter((b) => b.lifecycleStatus !== 'SETUP').slice(0, 8);
+  const list = branches.filter(b=>authorizedBranchIds.includes(b.branchId)&&b.lifecycleStatus!=='SETUP');
 
   const out: BranchBalanceSnapshot[] = [];
   for (const b of list) {
@@ -146,6 +143,8 @@ export async function loadEmployeeBranchBalanceSnapshots(
 
 export async function previewInterBranchSettlement(params: {
   empId: number;
+  tenantId?: string;
+  authorizedBranchIds?: number[];
   payrollMonth: string;
   sourceBranchId?: number | null;
   destBranchId?: number | null;
@@ -174,10 +173,11 @@ export async function previewInterBranchSettlement(params: {
   const db = await getPool();
   const emp = await db
     .request()
-    .input('empId', sql.Int, params.empId)
+     .input('empId', sql.Int, params.empId)
+    .input('tenantId',sql.UniqueIdentifier,requireMasterDataTenantId(params.tenantId,'employee settlement preview'))
     .query(`
       SELECT EmpID, EmpName FROM dbo.TblEmp
-      WHERE EmpID = @empId AND ISNULL(isActive, 1) = 1
+      WHERE EmpID = @empId AND TenantId=@tenantId AND ISNULL(isActive, 1) = 1
     `);
   if (!emp.recordset[0]) {
     throw new EmployeeLedgerInterBranchSettlementError('الموظف غير موجود أو غير نشط');
@@ -185,7 +185,7 @@ export async function previewInterBranchSettlement(params: {
 
   const branches = await loadEmployeeBranchBalanceSnapshots(
     params.empId,
-    params.payrollMonth,
+    params.payrollMonth, undefined, params.authorizedBranchIds ?? [],
   );
   const pairs = findSettleablePairs(branches);
 
@@ -242,6 +242,8 @@ export async function previewInterBranchSettlement(params: {
 
 export async function executeInterBranchSettlement(params: {
   empId: number;
+  tenantId?:string;
+  cashConfirmed?:boolean;
   sourceBranchId: number;
   destBranchId: number;
   amount: number;
@@ -288,32 +290,45 @@ export async function executeInterBranchSettlement(params: {
   if (params.sourceBranchId === params.destBranchId) {
     throw new EmployeeLedgerInterBranchSettlementError('لا يمكن التسوية مع نفس الفرع');
   }
+  if(params.settlementType!=='cash_transfer'||params.cashConfirmed!==true) throw new EmployeeLedgerInterBranchSettlementError('يجب تأكيد النقل النقدي الفعلي');
+  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(params.idempotencyKey??'')) throw new EmployeeLedgerInterBranchSettlementError('معرف عملية صالح مطلوب');
+  if(params.settlementDate.slice(0,7)!==params.payrollMonth) throw new EmployeeLedgerInterBranchSettlementError('التسوية النقدية في شهر العمل فقط');
   if (params.settlementType === 'cash_transfer') {
-    if (!params.paymentMethodId || params.paymentMethodId <= 0) {
+    if (!Number.isSafeInteger(params.paymentMethodId) || !params.paymentMethodId || params.paymentMethodId <= 0) {
       throw new EmployeeLedgerInterBranchSettlementError(
         'تحويل النقدية يتطلب اختيار طريقة الدفع',
       );
     }
   }
 
-  const amount = roundSettlementMoney(params.amount);
+  const amount = settlementCents(params.amount)/100;
   if (!(amount > 0)) {
     throw new EmployeeLedgerInterBranchSettlementError('مبلغ التسوية يجب أن يكون أكبر من صفر');
   }
 
   const db = await getPool();
+  const tenant = requireMasterDataTenantId(params.tenantId,'employee settlement');
+  for(const branchId of [params.sourceBranchId,params.destBranchId]) if(await resolveLegacyBranchTenantId(branchId,db)!==tenant) throw new EmployeeLedgerInterBranchSettlementError('نطاق الفرع غير متاح');
+  const empCheck=await db.request().input('emp',sql.Int,params.empId).input('tenant',sql.UniqueIdentifier,tenant).query("SELECT EmpID FROM dbo.TblEmp WHERE EmpID=@emp AND TenantId=@tenant AND ISNULL(isActive,1)=1");
+  if(empCheck.recordset.length!==1) throw new EmployeeLedgerInterBranchSettlementError('الموظف غير متاح');
 
   if (params.idempotencyKey) {
     const existing = await db
       .request()
       .input('key', sql.NVarChar(80), params.idempotencyKey.trim())
       .query(`
-        SELECT TOP 1 SettlementID, Amount, SettlementType,
-               SourceBranchID, DestBranchID,
-               SourceCashMoveID, DestCashMoveID,
-               SourceLedgerEntryID, DestLedgerEntryID, IsVoided
-        FROM dbo.TblEmpBranchSettlement
-        WHERE IdempotencyKey = @key
+        SELECT TOP 1 s.SettlementID, s.Amount, s.SettlementType, s.EmpID, s.CreatedByUserID,
+               CONVERT(varchar(10),s.SettlementDate,23) AS SettlementDate,
+               s.SourceBranchID, s.DestBranchID, s.Notes,
+               s.SourceCashMoveID, s.DestCashMoveID,
+               s.SourceLedgerEntryID, s.DestLedgerEntryID, s.IsVoided,
+               src.PaymentMethodID AS SourceMethod, dst.PaymentMethodID AS DestMethod,
+               ledger.PayrollMonth AS PayrollMonth
+        FROM dbo.TblEmpBranchSettlement s
+        LEFT JOIN dbo.TblCashMove src ON src.ID=s.SourceCashMoveID AND src.BranchID=s.SourceBranchID
+        LEFT JOIN dbo.TblCashMove dst ON dst.ID=s.DestCashMoveID AND dst.BranchID=s.DestBranchID
+        LEFT JOIN dbo.TblEmpLedgerEntry ledger ON ledger.ID=s.SourceLedgerEntryID AND ledger.EmpID=s.EmpID AND ledger.BranchID=s.SourceBranchID
+        WHERE s.IdempotencyKey = @key
       `);
     const row = existing.recordset[0] as
       | {
@@ -329,6 +344,17 @@ export async function executeInterBranchSettlement(params: {
           IsVoided: boolean;
         }
       | undefined;
+    if(row) {
+      const evidence=row as unknown as Record<string,unknown>;
+      if(row.IsVoided||Number(evidence.EmpID)!==params.empId||Number(evidence.CreatedByUserID)!==params.createdByUserId||
+        Number(row.SourceBranchID)!==params.sourceBranchId||Number(row.DestBranchID)!==params.destBranchId||
+        row.SettlementType!=='cash_transfer'||Number(row.Amount)!==amount||
+        evidence.SettlementDate!==params.settlementDate||evidence.PayrollMonth!==params.payrollMonth||
+        Number(evidence.SourceMethod)!==params.paymentMethodId||Number(evidence.DestMethod)!==params.paymentMethodId||
+        String(evidence.Notes??'')!==(params.notes?.trim()??'')||
+        !row.SourceCashMoveID||!row.DestCashMoveID||!row.SourceLedgerEntryID||!row.DestLedgerEntryID)
+        throw new EmployeeLedgerInterBranchSettlementError('معرف العملية مرتبط بتسوية مختلفة أو غير مكتملة');
+    }
     if (row && !row.IsVoided) {
       const sourceAfter = await getEmployeeMonthlyBranchBalance(
         params.empId,
@@ -365,6 +391,18 @@ export async function executeInterBranchSettlement(params: {
   await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
 
   try {
+    for(const pair of [{branchId:params.sourceBranchId,businessDayId:params.sourceBusinessDayId},{branchId:params.destBranchId,businessDayId:params.destBusinessDayId}].sort((a,b)=>a.branchId-b.branchId)) {
+      if(await resolveLegacyBranchTenantId(pair.branchId,transaction)!==tenant) throw new EmployeeLedgerInterBranchSettlementError('نطاق الفرع غير متاح');
+      const day=await lockOpenBusinessDay(transaction,pair);
+      if(day.newDay!==params.settlementDate) throw new EmployeeLedgerInterBranchSettlementError('تاريخ يوم العمل غير مطابق');
+    }
+    const method=await new sql.Request(transaction).input('pm',sql.Int,params.paymentMethodId!).input('tenant',sql.UniqueIdentifier,tenant).query('SELECT PaymentID FROM dbo.TblPaymentMethods WITH (UPDLOCK,HOLDLOCK) WHERE PaymentID=@pm AND TenantId=@tenant');
+    if(method.recordset.length!==1) throw new EmployeeLedgerInterBranchSettlementError('طريقة دفع غير متاحة');
+    const liquidity=await new sql.Request(transaction).input('branch',sql.Int,params.sourceBranchId).input('method',sql.Int,params.paymentMethodId!).input('start',sql.Date,params.payrollMonth+'-01').input('end',sql.Date,params.settlementDate).query(`
+      SELECT COALESCE(SUM(CASE WHEN inOut=N'in' THEN GrandTolal WHEN inOut=N'out' THEN -GrandTolal ELSE 0 END),0) AS balance
+      FROM dbo.TblCashMove WITH (UPDLOCK,HOLDLOCK)
+      WHERE BranchID=@branch AND PaymentMethodID=@method AND invDate>=@start AND invDate<DATEADD(day,1,@end)
+    `);
     const sourceBal = await getEmployeeMonthlyBranchBalance(
       params.empId,
       params.sourceBranchId,
@@ -377,6 +415,7 @@ export async function executeInterBranchSettlement(params: {
       params.payrollMonth,
       transaction,
     );
+    assertCashSettlementCapacity(amount,sourceBal,destBal,Number(liquidity.recordset[0]?.balance??0));
     const maxAmount = computeMaxSettlementAmount(sourceBal, destBal);
     assertValidSettlementAmount({
       amount,
@@ -597,7 +636,7 @@ export async function executeInterBranchSettlement(params: {
       params.payrollMonth,
       transaction,
     );
-    if (roundMoney(sourceAfter + destAfter) !== projection.totalBefore) {
+    if (roundMoney(sourceAfter)!==projection.sourceAfter||roundMoney(destAfter)!==projection.destAfter||roundMoney(sourceAfter + destAfter) !== projection.totalBefore) {
       throw new EmployeeLedgerInterBranchSettlementError(
         'فشل التحقق: إجمالي مستحقات الموظف تغيّر بعد التسوية',
       );
@@ -652,15 +691,32 @@ export async function executeInterBranchSettlement(params: {
         .request()
         .input('key', sql.NVarChar(80), params.idempotencyKey.trim())
         .query(`
-          SELECT TOP 1 SettlementID, Amount, SettlementType,
-                 SourceBranchID, DestBranchID,
-                 SourceCashMoveID, DestCashMoveID,
-                 SourceLedgerEntryID, DestLedgerEntryID, IsVoided
-          FROM dbo.TblEmpBranchSettlement
-          WHERE IdempotencyKey = @key
+          SELECT TOP 1 s.SettlementID, s.Amount, s.SettlementType, s.EmpID, s.CreatedByUserID,
+               CONVERT(varchar(10),s.SettlementDate,23) AS SettlementDate,
+               s.SourceBranchID, s.DestBranchID, s.Notes,
+               s.SourceCashMoveID, s.DestCashMoveID,
+               s.SourceLedgerEntryID, s.DestLedgerEntryID, s.IsVoided,
+               src.PaymentMethodID AS SourceMethod, dst.PaymentMethodID AS DestMethod,
+               ledger.PayrollMonth AS PayrollMonth
+        FROM dbo.TblEmpBranchSettlement s
+        LEFT JOIN dbo.TblCashMove src ON src.ID=s.SourceCashMoveID AND src.BranchID=s.SourceBranchID
+        LEFT JOIN dbo.TblCashMove dst ON dst.ID=s.DestCashMoveID AND dst.BranchID=s.DestBranchID
+        LEFT JOIN dbo.TblEmpLedgerEntry ledger ON ledger.ID=s.SourceLedgerEntryID AND ledger.EmpID=s.EmpID AND ledger.BranchID=s.SourceBranchID
+        WHERE s.IdempotencyKey = @key
         `);
       const row = existing.recordset[0];
-      if (row && !row.IsVoided) {
+      if(row) {
+      const evidence=row as unknown as Record<string,unknown>;
+      if(row.IsVoided||Number(evidence.EmpID)!==params.empId||Number(evidence.CreatedByUserID)!==params.createdByUserId||
+        Number(row.SourceBranchID)!==params.sourceBranchId||Number(row.DestBranchID)!==params.destBranchId||
+        row.SettlementType!=='cash_transfer'||Number(row.Amount)!==amount||
+        evidence.SettlementDate!==params.settlementDate||evidence.PayrollMonth!==params.payrollMonth||
+        Number(evidence.SourceMethod)!==params.paymentMethodId||Number(evidence.DestMethod)!==params.paymentMethodId||
+        String(evidence.Notes??'')!==(params.notes?.trim()??'')||
+        !row.SourceCashMoveID||!row.DestCashMoveID||!row.SourceLedgerEntryID||!row.DestLedgerEntryID)
+        throw new EmployeeLedgerInterBranchSettlementError('معرف العملية مرتبط بتسوية مختلفة أو غير مكتملة');
+    }
+    if (row && !row.IsVoided) {
         const sourceAfter = await getEmployeeMonthlyBranchBalance(
           params.empId,
           Number(row.SourceBranchID),
@@ -697,6 +753,9 @@ export async function executeInterBranchSettlement(params: {
 
 export async function listInterBranchSettlements(params: {
   empId: number;
+  tenantId?:string;
+  authorizedBranchIds?:number[];
+  payrollMonth?:string;
   limit?: number;
 }): Promise<
   Array<{
@@ -719,11 +778,13 @@ export async function listInterBranchSettlements(params: {
 > {
   const db = await getPool();
   const limit = Math.min(Math.max(params.limit ?? 50, 1), 200);
-  const result = await db
-    .request()
-    .input('empId', sql.Int, params.empId)
-    .input('limit', sql.Int, limit)
-    .query(`
+  const ids=[...new Set(params.authorizedBranchIds??[])];
+  if(!ids.length||!params.payrollMonth||validateLedgerMonth(params.payrollMonth)) return [];
+  const req=db.request().input('empId', sql.Int, params.empId).input('limit', sql.Int, limit)
+    .input('tenantId', sql.UniqueIdentifier, requireMasterDataTenantId(params.tenantId,'employee settlement history')).input('month',sql.NVarChar(7),params.payrollMonth);
+  ids.forEach((id,i)=>req.input('branch'+i,sql.Int,id));
+  const scope=ids.map((_,i)=>'@branch'+i).join(',');
+  const result = await req.query(`
       SELECT TOP (@limit)
         s.SettlementID, s.EmpID, s.SourceBranchID, sb.BranchCode AS SourceBranchCode,
         s.DestBranchID, db.BranchCode AS DestBranchCode,
@@ -735,7 +796,9 @@ export async function listInterBranchSettlements(params: {
       FROM dbo.TblEmpBranchSettlement s
       INNER JOIN dbo.TblBranch sb ON sb.BranchID = s.SourceBranchID
       INNER JOIN dbo.TblBranch db ON db.BranchID = s.DestBranchID
-      WHERE s.EmpID = @empId
+      WHERE s.EmpID = @empId AND s.SourceBranchID IN (${scope}) AND s.DestBranchID IN (${scope})
+      AND EXISTS(SELECT 1 FROM dbo.TblEmp e WHERE e.EmpID=s.EmpID AND e.TenantId=@tenantId)
+      AND EXISTS(SELECT 1 FROM dbo.TblEmpLedgerEntry l WHERE l.ID=s.SourceLedgerEntryID AND l.PayrollMonth=@month AND l.BranchID=s.SourceBranchID AND l.EmpID=s.EmpID)
       ORDER BY s.SettlementID DESC
     `);
 

@@ -33,4 +33,12 @@ export async function assertSingleMovementCanChange(
         AND TransferGroupKey LIKE N'treasury.transfer:%'
     `);
   if (found.recordset[0]?.LinkedTransfer === 1) throw new LinkedPaymentTransferChangeError();
+  const employeeSettlement=await new sql.Request(tx).input('cashMoveId',sql.Int,cashMoveId).query(`
+    IF OBJECT_ID(N'dbo.TblEmpBranchSettlement',N'U') IS NULL SELECT 0 AS linked
+    ELSE EXEC sys.sp_executesql N'SELECT CASE WHEN EXISTS(
+      SELECT 1 FROM dbo.TblEmpBranchSettlement WITH (UPDLOCK,HOLDLOCK)
+      WHERE SourceCashMoveID=@id OR DestCashMoveID=@id) THEN 1 ELSE 0 END AS linked',
+      N'@id int',@id=@cashMoveId;
+  `);
+  if(Number(employeeSettlement.recordset[0]?.linked)!==0) throw Object.assign(new Error('لا يمكن تعديل أو حذف طرف من تسوية موظف بين الفروع'),{statusCode:409});
 }
