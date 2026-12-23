@@ -1,3 +1,4 @@
+import { serializePartnerReport } from '@/lib/reports/partnerReportAudience';
 import { NextRequest, NextResponse } from 'next/server';
 import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
 import { parseMonthYearParams, validateMonthYear } from '@/lib/reportMonthUtils';
@@ -97,7 +98,7 @@ export async function GET(req: NextRequest) {
       ]);
       return NextResponse.json(
         {
-          ...report,
+          ...serializePartnerReport(report, 'controlled', auth),
           scope: reportScopeMetadata(scope),
           managementFeePercent: fee.feePercent,
           managementFeeSource: fee.source,
@@ -122,7 +123,7 @@ export async function GET(req: NextRequest) {
         branchName: b.branch.branchName,
         shortName: b.branch.shortName,
         report: {
-          ...b.report,
+          ...serializePartnerReport(b.report, 'controlled', auth),
           managementFeePercent: b.fee.feePercent,
           managementFeeSource: b.fee.source,
         },
