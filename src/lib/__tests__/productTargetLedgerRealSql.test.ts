@@ -193,6 +193,18 @@ describe.runIf(process.env.PRODUCT_LEDGER_FIXTURE==='1')('product ledger and pay
       await expect(pool.request().query("UPDATE dbo.ProductTargetLedgerPosting SET EarnedMinor=1 WHERE PostingID="+c1)).rejects.toThrow();
       await expect(pool.request().query("DELETE dbo.ProductTargetPayoutAllocation WHERE AllocationID="+a1.allocation.AllocationID)).rejects.toThrow('immutable');
       await expect(pool.request().query("UPDATE dbo.ProductTargetEarningReversalProof SET MutationFingerprint=REPLICATE('b',64)")).rejects.toThrow('immutable');
+      // Two distinct simultaneous requests cannot both spend the same remaining target.
+      const contenders=await Promise.allSettled([
+        inTx(tx=>allocateProductTargetPayout(tx,scope,allocation(c3,1,700,220))),
+        inTx(tx=>allocateProductTargetPayout(tx,scope,allocation(c3,1,700,221))),
+      ]);
+      expect(contenders.filter(r=>r.status==='fulfilled')).toHaveLength(1);
+      expect(contenders.filter(r=>r.status==='rejected')).toHaveLength(1);
+      const winner=contenders.find(r=>r.status==='fulfilled');
+      if(!winner||winner.status!=='fulfilled')throw Error('missing allocation winner');
+      expect((await totals()).ledgerCount).toBe(13);
+      await inTx(tx=>reverseProductTargetPayoutAllocation(tx,scope,{allocationId:winner.value.allocation.AllocationID,requestId:key(222),reason:'fixture concurrent allocation cleanup'}));
+      expect(await totals()).toEqual({...afterCredit,postings:4,allocations:9,ledgerCount:13,productBalance:20});
       expect(await cash()).toEqual(originalCash);
       vi.stubEnv('PRODUCT_TARGET_LEDGER_ENABLED','false');vi.stubEnv('PRODUCT_TARGET_PAYOUT_ALLOCATION_ENABLED','false');
       expect((await inTx(tx=>readVerifiedProductAllocatedWithdrawals(tx,scope,'2026-12'))).available).toBe(true);
