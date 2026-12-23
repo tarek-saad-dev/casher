@@ -37,7 +37,17 @@ describe.runIf(process.env.NONCASH_DEDUCTION_FIXTURE==='1')('noncash deduction H
         CREATE TABLE dbo.Location(TenantId uniqueidentifier,LegacyBranchId int);
         CREATE TABLE dbo.TblEmpBranchAssignment(ID int primary key,EmpID int,BranchID int,IsActive bit,EffectiveFrom date,EffectiveTo date null);
         CREATE TABLE dbo.TblEmpBranchWorkDayClose(BranchID int,WorkDate date,State nvarchar(20),PRIMARY KEY(BranchID,WorkDate));
-        CREATE TABLE dbo.TblCashMove(ID int primary key,Amount decimal(12,2),Direction nvarchar(10));
+        CREATE TABLE dbo.TblCashMove(ID int primary key,Amount decimal(12,2),Direction nvarchar(10),
+          invID int null,invDate date null,invTime nvarchar(20) null,invType nvarchar(20) null,inOut nvarchar(10) null,
+          ExpINID int null,GrandTolal decimal(12,2) null,Notes nvarchar(500) null,PaymentMethodID int null,ShiftMoveID int null,BranchID int null,EditHistory nvarchar(max) null);
+        CREATE TABLE dbo.TblExpINCat(ExpINID int primary key,TenantId uniqueidentifier,CatName nvarchar(200),ExpINType nvarchar(20));
+        CREATE TABLE dbo.TblExpCatEmpMap(ID int primary key,EmpID int,ExpINID int,TxnKind nvarchar(20),IsActive bit);
+        CREATE TABLE dbo.TblPaymentMethods(PaymentID int primary key,TenantId uniqueidentifier,PaymentMethod nvarchar(20));
+        CREATE TABLE dbo.TblShiftMove(ID int primary key,UserID int);
+        CREATE TABLE dbo.TblUser(UserID int primary key,UserName nvarchar(100));
+        CREATE TABLE dbo.TreasuryMovementRegistry(Id int primary key,TenantId uniqueidentifier,IdempotencyKey nvarchar(256),
+          Fingerprint nvarchar(128),Kind nvarchar(32),CashMoveId int,TransferGroupKey nvarchar(256) null,
+          OriginalIdempotencyKey nvarchar(256) null,SourceRef nvarchar(256) null);
         CREATE TABLE dbo.TblEmpLedgerEntry(ID int identity primary key,BranchID int,EmpID int,EntryDate date,
           EntryDirection nvarchar(10),EntryReason nvarchar(40),Amount decimal(12,2),PayrollMonth nvarchar(7),
           RefType nvarchar(80),RefID int null,CashMoveID int null,AttendanceID int null,Notes nvarchar(500),
@@ -47,12 +57,17 @@ describe.runIf(process.env.NONCASH_DEDUCTION_FIXTURE==='1')('noncash deduction H
         INSERT dbo.TblBranch VALUES(7,1),(8,1);
         INSERT dbo.Location VALUES('${scope.tenant}',7),('da1bbe10-94ab-42b3-88bf-76dd0905b999',8);
         INSERT dbo.TblEmpBranchAssignment VALUES(1,2,7,1,'2026-01-01',NULL),(2,3,8,1,'2026-01-01',NULL);
-        INSERT dbo.TblCashMove VALUES(47302,15,N'out'),(47303,15,N'in');
+        INSERT dbo.TblCashMove(ID,Amount,Direction) VALUES(47302,15,N'out'),(47303,15,N'in');
+        INSERT dbo.TblExpINCat VALUES(4,'${scope.tenant}',N'سلف fixture',N'مصروفات'),(5,'${scope.tenant}',N'معادلة',N'ايرادات'),(6,'${scope.tenant}',N'تحويلات أخرى',N'ايرادات');
+        INSERT dbo.TblPaymentMethods VALUES(1,'${scope.tenant}',N'كاش');
+        INSERT dbo.TblExpCatEmpMap VALUES(1,2,4,N'advance',1);
+        UPDATE dbo.TblCashMove SET invID=511546,invDate='2026-12-20',invType=N'مصروفات',inOut=N'out',ExpINID=4,GrandTolal=15,PaymentMethodID=1,BranchID=7 WHERE ID=47302;
+        UPDATE dbo.TblCashMove SET invID=2708194,invDate='2026-12-20',invType=N'ايرادات',inOut=N'in',ExpINID=5,GrandTolal=15,PaymentMethodID=1,BranchID=7 WHERE ID=47303;
         INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID,CashMoveID,Notes,IsVoided,CreatedByUserID,CreatedAt)
         VALUES(7,2,'2026-12-20',N'debit',N'deduction',20,N'2026-12',N'TblCashMove',47302,47302,N'legacy',0,1,SYSDATETIME()),
               (7,2,'2026-12-20',N'debit',N'advance',15,N'2026-12',N'TblCashMove',47302,47302,N'legacy duplicate',0,1,SYSDATETIME());
       `);
-      const {POST,PUT,DELETE}=await import('@/app/api/deductions/route');
+      const {POST,PUT,DELETE,GET}=await import('@/app/api/deductions/route');
       const key=(n:number)=>'da1bbe10-94ab-42b3-88bf-76dd0905b'+String(n).padStart(3,'0');
       const base={employeeId:2,entryDate:'2026-12-20',amount:20,notes:'fixture reason'};
       const req=(method:string,n:number,body:Record<string,unknown>)=>new NextRequest('http://localhost/api/deductions',{
@@ -82,13 +97,22 @@ describe.runIf(process.env.NONCASH_DEDUCTION_FIXTURE==='1')('noncash deduction H
       const originalId=ids[0].ledgerEntryId;
       expect((await POST(req('POST',2,{...base,amount:21}))).status).toBe(409);
       expect(await counts()).toEqual({...empty,history:1,currentDebit:20});
+      const list=await GET(new NextRequest('http://localhost/api/deductions?dateFrom=2026-12-20&dateTo=2026-12-20'));
+      expect(list.status).toBe(200);
+      const rows=await list.json();
+      expect(rows).toEqual(expect.arrayContaining([
+        expect.objectContaining({source:'noncash',ID:originalId,GrandTolal:20,PaymentMethod:null,EmpID:2}),
+        expect.objectContaining({source:'legacy',ID:47302,invID:511546,GrandTolal:15,PaymentMethod:'كاش',EmpID:2}),
+      ]));
       const edited={...base,amount:15,originalId,expectedAmount:20,notes:'corrected fixture reason'};
       scope.hr=false;expect((await PUT(req('PUT',3,edited))).status).toBe(403);scope.hr=true;
       expect((await PUT(req('PUT',3,{...edited,originalId:1}))).status).toBe(409);
       expect((await PUT(req('PUT',3,{...edited,expectedAmount:19}))).status).toBe(409);
       // Fail after voiding the old row but before commit; both actions must roll back.
       await pool.request().query("EXEC(N'CREATE TRIGGER dbo.NonCashFixtureFail ON dbo.TblEmpLedgerEntry AFTER INSERT AS THROW 51092, ''fixture failure'', 1;')");
+      const log=vi.spyOn(console,'error').mockImplementation(()=>{});
       expect((await PUT(req('PUT',3,edited))).status).toBe(500);
+      expect(log.mock.calls.flat().join(' ')).toContain('fixture failure');log.mockRestore();
       expect(await counts()).toEqual({...empty,history:1,currentDebit:20});
       await pool.request().query('DROP TRIGGER dbo.NonCashFixtureFail;');
       const correction=await PUT(req('PUT',3,edited));expect(correction.status).toBe(201);
@@ -109,6 +133,21 @@ describe.runIf(process.env.NONCASH_DEDUCTION_FIXTURE==='1')('noncash deduction H
       expect((await DELETE(req('DELETE',6,voidBody))).status).toBe(409);
       expect(await counts()).toEqual({...empty,history:2,currentDebit:0});
       expect((await pool.request().query("SELECT VoidReason FROM dbo.TblEmpLedgerEntry WHERE ID="+replacement)).recordset[0].VoidReason).toContain('void:actor=1:fixture void reason');
+
+      // Central write port used by both ordinary and past-date manual income routes.
+      const {createIncomeThroughTreasury}=await import('@/apps/treasury/application/createIncome');
+      const post=vi.fn(async()=>999);
+      const ports={tenantId:scope.tenant,actor:{},calendar:{},moneyMovement:{post}} as unknown as Parameters<typeof createIncomeThroughTreasury>[1];
+      const tx=new genuineSql.Transaction(pool);await tx.begin(genuineSql.ISOLATION_LEVEL.SERIALIZABLE);
+      const income={locationId:7,amount:15,categoryId:5,paymentMethodId:1,idempotencyKey:'fixture-income',
+        historical:{businessDayId:1,businessDate:'2026-12-20',shiftInstanceId:null}};
+      try{
+        await expect(createIncomeThroughTreasury(tx,ports,income)).rejects.toThrow('مخصص للمراجعة التاريخية');
+        expect(post).not.toHaveBeenCalled();
+        await expect(createIncomeThroughTreasury(tx,ports,{...income,categoryId:6})).resolves.toMatchObject({cashMoveId:999});
+        expect(post).toHaveBeenCalledTimes(1);
+      }finally{await tx.rollback();}
+      expect(await counts()).toEqual({...empty,history:2,currentDebit:0});
     }finally{scope.pool=null;vi.unstubAllEnvs();await pool.close();}
   },60000);
 });
