@@ -11,6 +11,8 @@ getEmployeeBranchBalance:vi.fn(),validateLedgerMonth:()=>null,getEmployeeMonthly
 const request=tx?new sql.Request(tx):c.pool!.request();const result=await request.input('emp',sql.Int,emp).input('branch',sql.Int,branch).input('month',sql.NVarChar(7),month).query("SELECT COALESCE(SUM(CASE WHEN EntryDirection=N'credit' THEN Amount ELSE -Amount END),0) AS balance FROM dbo.TblEmpLedgerEntry WHERE EmpID=@emp AND BranchID=@branch AND PayrollMonth=@month AND IsVoided=0");
 return Number(result.recordset[0].balance);
 }};});
+import {assertSingleMovementCanChange} from '@/apps/treasury/internal/assertSingleMovementCanChange';
+import {deleteCashMoveWithLinkedLedgerEntries} from '@/lib/services/cashMoveHardDeleteService';
 import {executeInterBranchSettlement,voidInterBranchSettlement} from '@/lib/services/employeeLedgerInterBranchSettlementService';
 const tenant='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const fixture=()=>({empId:10,tenantId:tenant,sourceBranchId:1,destBranchId:2,amount:800,settlementDate:'2026-10-15',payrollMonth:'2026-10',settlementType:'cash_transfer' as const,cashConfirmed:true,paymentMethodId:5,sourceBusinessDayId:101,destBusinessDayId:202,createdByUserId:12,idempotencyKey:randomUUID()});
@@ -22,6 +24,7 @@ if(!password)throw Error('fixture-only password absent');
 c.pool=await new mssql.ConnectionPool({server:'127.0.0.1',port:1433,database:'CasherEmployeeSettlementSmoke',user:'sa',password,options:{encrypt:false,trustServerCertificate:true},pool:{max:6}}).connect();
 const db=await c.pool.request().query('SELECT DB_NAME() AS db');if(db.recordset[0].db!=='CasherEmployeeSettlementSmoke')throw Error('wrong database');
 await c.pool.request().query(`
+CREATE TABLE dbo.TreasuryMovementRegistry(CashMoveId int,Kind nvarchar(50),TransferGroupKey nvarchar(100));
 CREATE TABLE dbo.Tenant(TenantId uniqueidentifier PRIMARY KEY,Status nvarchar(20));
 CREATE TABLE dbo.Location(LegacyBranchId int,TenantId uniqueidentifier,Status nvarchar(20));
 CREATE TABLE dbo.TblEmp(EmpID int PRIMARY KEY,TenantId uniqueidentifier,isActive bit);
@@ -65,5 +68,9 @@ it('reverses only the complete linked cash and employee settlement and replays r
  const balance=await c.pool!.request().query("SELECT BranchID,SUM(CASE WHEN EntryDirection=N'credit' THEN Amount ELSE -Amount END) AS balance FROM dbo.TblEmpLedgerEntry GROUP BY BranchID ORDER BY BranchID");
  expect(balance.recordset).toEqual([{BranchID:1,balance:3000},{BranchID:2,balance:-800}]);expect(await voidInterBranchSettlement(command)).toEqual(undone);expect(await counts()).toEqual({headers:2,cash:5,ledger:6});
  });
+it('blocks edits/deletes of every linked cash leg, even via generic hard-delete',async()=>{const posted=await executeInterBranchSettlement(fixture());for(const id of [posted.sourceCashMoveId!,posted.destCashMoveId!]) {
+ const tx=new mssql.Transaction(c.pool!);await tx.begin();try{await expect(assertSingleMovementCanChange(tx,id)).rejects.toThrow();}finally{await tx.rollback();}
+ const hard=new mssql.Transaction(c.pool!);await hard.begin();try{await expect(deleteCashMoveWithLinkedLedgerEntries(hard,id)).rejects.toThrow();}finally{await hard.rollback();}
+ }expect(await counts()).toEqual({headers:1,cash:3,ledger:4});});
 it('rolls back all legs on a forced second ledger failure',async()=>{await c.pool!.request().query("ALTER TABLE dbo.TblEmpLedgerEntry ADD CONSTRAINT FixtureFailDest CHECK (EntryReason<>N'settlement' OR BranchID<>2)");try{await expect(executeInterBranchSettlement(fixture())).rejects.toThrow();expect(await counts()).toEqual({headers:0,cash:1,ledger:2});}finally{await c.pool!.request().query('ALTER TABLE dbo.TblEmpLedgerEntry DROP CONSTRAINT FixtureFailDest');}});
 });
