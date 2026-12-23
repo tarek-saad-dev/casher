@@ -434,7 +434,7 @@ export default function QueueBookingSettingsPage() {
             {/* Booking Enabled */}
             <Toggle
               label="الحجز متاح للعملاء"
-              description="مفتاح واحد: يفعّل الحجز وينشر صفحة الحجز للعملاء. لو الفرع مش جاهز للنشر، المفتاح بيتقفل ويقول السبب."
+              description="مفتاح واحد: يفعّل الحجز وينشر صفحة الحجز للعملاء. النشر بيتقفل لو الفرع لسه مش جاهز؛ الفرع اللي بقى منشور بيتحكم في حجزه من هنا من غير مراجعة جاهزية."
               checked={bookingSettings.bookingEnabled}
               disabled={switchDisabled}
               onChange={v => setBooking('bookingEnabled', v)}
