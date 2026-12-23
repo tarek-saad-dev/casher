@@ -5,10 +5,6 @@
 import { assertSingleMovementCanChange } from '@/apps/treasury/internal/assertSingleMovementCanChange';
 import { sql } from '@/lib/db';
 import {
-  findPairedDeductionSettlementId,
-  syncPairedDeductionSettlement,
-} from '@/lib/actions/deductionSettlementPairing';
-import {
   deleteCashMoveWithLinkedLedgerEntries,
   type DeleteCashMoveWithLedgerResult,
 } from '@/lib/services/cashMoveHardDeleteService';
@@ -132,25 +128,8 @@ export async function updateExpense(
     },
   );
 
-  // Keep paired "معادلة" income in sync so cash books stay balanced.
-  // Match against the pre-update snapshot (amount/time/shift), then write new values.
-  const empNameRes = await new sql.Request(transaction)
-    .input('expINID', sql.Int, updated.ExpINID)
-    .query(`
-      SELECT TOP 1 e.EmpName
-      FROM dbo.TblExpCatEmpMap m
-      INNER JOIN dbo.TblEmp e ON e.EmpID = m.EmpID
-      WHERE m.ExpINID = @expINID AND m.TxnKind = N'advance'
-      ORDER BY m.ModifiedDate DESC, m.ID DESC
-    `);
-  const employeeName = (empNameRes.recordset[0]?.EmpName as string | undefined) ?? null;
-
-  await syncPairedDeductionSettlement(transaction, current, {
-    grandTotal: Number(updated.GrandTolal),
-    paymentMethodId: Number(updated.PaymentMethodID),
-    employeeName,
-  });
-
+  // The common guard rejects typed deductions and legacy candidates.
+  // Matching timestamps/amounts/notes never authorize updating another movement.
   return updated;
 }
 
@@ -273,32 +252,14 @@ export async function deleteExpense(
     };
   }
 
-  // Resolve paired settlement BEFORE deleting the expense (needs amount/shift/time).
-  const settlementCashMoveId = await findPairedDeductionSettlementId(transaction, existing);
-
+  // A generic delete must never delete a second cash movement inferred by a heuristic.
   const result = await deleteCashMoveWithLinkedLedgerEntries(transaction, id);
-  if (!result.deleted) {
-    throw new Error('المصروف غير موجود أو تم حذفه');
-  }
-
-  let settlementDeleted = false;
-  let settlementLedgerDeletedCount = 0;
-  if (settlementCashMoveId != null) {
-    const settlementResult = await deleteCashMoveWithLinkedLedgerEntries(
-      transaction,
-      settlementCashMoveId,
-    );
-    if (!settlementResult.deleted) {
-      throw new Error('تم العثور على إيراد المعادلة لكن فشل حذفه — تم التراجع عن العملية');
-    }
-    settlementDeleted = true;
-    settlementLedgerDeletedCount = settlementResult.ledgerDeletedCount;
-  }
+  if (!result.deleted) throw new Error('المصروف غير موجود أو تم حذفه');
 
   return {
     ...result,
-    settlementDeleted,
-    settlementCashMoveId,
-    settlementLedgerDeletedCount,
+    settlementDeleted: false,
+    settlementCashMoveId: null,
+    settlementLedgerDeletedCount: 0,
   };
 }
