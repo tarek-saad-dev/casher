@@ -152,6 +152,13 @@ describe.runIf(process.env.PRODUCT_LEDGER_FIXTURE==='1')('product ledger and pay
       expect(purpose.available).toBe(true);
       expect(purpose.capacity).toEqual({totalMinor:9300,ordinaryMinor:5300,outstandingMinor:4000,ordinaryCapacityMinor:5300});
       expect(purpose.options.map(v=>v.remainingMinor).sort((a,b)=>a-b)).toEqual([1000,1000,2000]);
+      await expect(inTx(async tx=>{
+        await new genuineSql.Request(tx).query("INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,IsVoided) VALUES(7,2,'2026-12-23',N'debit',N'adjustment',5,NULL,0);");
+        const legacy=await readProductWithdrawalPurpose(tx,scope,2,'2026-12');
+        expect(legacy.capacity).toEqual({totalMinor:8800,ordinaryMinor:4800,outstandingMinor:4000,ordinaryCapacityMinor:4800});
+        throw Error('rollback legacy month fixture');
+      })).rejects.toThrow('rollback legacy month fixture');
+      expect(await totals()).toEqual(afterCredit);
       vi.stubEnv('EMP_LEDGER_DUAL_WRITE_ENABLED','true');
       const {applyEmployeeMonthCarryover,applyEmployeeMonthCarryoverReversal}=await import('@/lib/services/employeeMonthCarryoverService');
       const rollover={tenantId:tenant,userId:1,empId:2,branchId:7,sourceMonth:'2026-12',destinationMonth:'2027-01',amount:10,expectedSourceBalance:93,expectedDestinationBalance:0,requestKey:key(470)};
