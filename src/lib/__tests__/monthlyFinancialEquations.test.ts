@@ -15,16 +15,16 @@ describe('calculatePartnerProfitShares', () => {
     const shares = calculatePartnerProfitShares(100000, PARTNERS);
     expect(shares).toHaveLength(3);
     expect(shares[0].name).toBe('زياد');
-    expect(shares[0].profitShare).toBeCloseTo(36666.66666666667, 2);
-    expect(shares[1].profitShare).toBeCloseTo(31666.66666666667, 2);
-    expect(shares[2].profitShare).toBeCloseTo(31666.66666666667, 2);
+    // Each share is already a rounded currency amount and the sum is exact.
+    expect(shares.map((share) => share.profitShare)).toEqual([36666.66, 31666.67, 31666.67]);
+    expect(shares.reduce((sum, share) => sum + Math.round(share.profitShare * 100), 0)).toBe(10000000);
   });
 
-  it('keeps partner shares within 0.01 of distributable amount', () => {
+  it('keeps partner shares at exactly the distributable cents', () => {
     const amount = 67101.55;
     const shares = calculatePartnerProfitShares(amount, PARTNERS);
-    const total = shares.reduce((sum, partner) => sum + partner.profitShare, 0);
-    expect(Math.abs(total - amount)).toBeLessThanOrEqual(0.01);
+    const total = shares.reduce((sum, partner) => sum + Math.round(partner.profitShare * 100), 0);
+    expect(total).toBe(Math.round(amount * 100));
   });
 
   it('throws when no partner shares are provided', () => {
