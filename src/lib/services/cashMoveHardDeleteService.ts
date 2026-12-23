@@ -12,6 +12,7 @@
 import 'server-only';
 
 import { sql } from '@/lib/db';
+import { assertProductPayoutCashCanMutate } from '@/lib/services/productPayoutCashMutationGuard';
 import { EMPLOYEE_SETTLEMENT_SINGLE_LEG_GUARD_SQL } from '@/apps/treasury/internal/assertSingleMovementCanChange';
 
 export interface CashMoveForDelete {
@@ -69,6 +70,7 @@ export async function deleteLedgerEntriesLinkedToCashMove(
   tx: sql.Transaction,
   cashMoveId: number,
 ): Promise<number> {
+  await assertProductPayoutCashCanMutate(tx,cashMoveId,true);
   try {
     const result = await new sql.Request(tx)
       .input('cashMoveId', sql.Int, cashMoveId)
@@ -93,6 +95,7 @@ export async function deleteCashMoveHard(
   tx: sql.Transaction,
   cashMoveId: number,
 ): Promise<void> {
+  await assertProductPayoutCashCanMutate(tx,cashMoveId,true);
   try {
     const result = await new sql.Request(tx)
       .input('cashMoveId', sql.Int, cashMoveId)
