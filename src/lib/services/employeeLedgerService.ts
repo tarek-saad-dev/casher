@@ -1,3 +1,4 @@
+import type { Request as SqlRequest, Transaction as SqlTransaction } from 'mssql';
 import 'server-only';
 
 import { getPool, sql } from '@/lib/db';
@@ -186,7 +187,7 @@ export async function getEmployeeLedgerEntries(params: {
 
   const whereClause = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
 
-  const bindFilters = (req: sql.Request) => {
+  const bindFilters = (req: SqlRequest) => {
     req.input('tenantId', sql.UniqueIdentifier, tenantId);
     if (params.branchId != null && params.branchId > 0) {
       req.input('branchId', sql.Int, params.branchId);
@@ -437,7 +438,7 @@ export async function getEmployeeLedgerBranchFinancialSummary(args: {
     ORDER BY b.BranchName
   `);
 
-  const branches = result.recordset.map((row: Record<string, unknown>) =>
+  const branches: EmpLedgerBranchFinancialRow[] = result.recordset.map((row: Record<string, unknown>) =>
     mapBranchFinancialRow(row),
   );
 
@@ -842,7 +843,7 @@ export async function getEmployeeLedgerSummary(
 
 export async function getEmployeeAllTimeBalance(
   empId: number,
-  transaction?: sql.Transaction,
+  transaction?: SqlTransaction,
 ): Promise<number> {
   const db = await getPool();
   const req = transaction ? new sql.Request(transaction) : db.request();
@@ -861,7 +862,7 @@ export async function getEmployeeAllTimeBalance(
 export async function getEmployeeBranchBalance(
   empId: number,
   branchId: number,
-  transaction?: sql.Transaction,
+  transaction?: SqlTransaction,
 ): Promise<number> {
   const db = await getPool();
   const req = transaction ? new sql.Request(transaction) : db.request();
@@ -886,7 +887,7 @@ export async function getEmployeeMonthlyBranchBalance(
   empId: number,
   branchId: number,
   month: string,
-  transaction?: sql.Transaction,
+  transaction?: SqlTransaction,
 ): Promise<number> {
   const monthError = validateLedgerMonth(month);
   if (monthError) {
