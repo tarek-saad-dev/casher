@@ -45,7 +45,7 @@ vi.mock('@/lib/catalog/publicPackagesCatalog',()=>({listHomeVisitProIds:async()=
 vi.mock('@/lib/inventory/inventoryMutation.service',()=>({
   InventoryDomainError:class extends Error{},
   applySaleStockDecrements:async()=>{if(auth.stockFails)throw Error('FIXTURE_LATE_STOCK_FAILURE');},
-  reverseSaleStockMovements:async()=>{if(auth.deleteFails)throw Error('FIXTURE_LATE_DELETE_FAILURE');},
+  reverseSaleStockMovements:async()=>{if(auth.deleteFails)throw Error('FIXTURE_LATE_DELETE_FAILURE');return {nextGeneration:2};},
 }));
 vi.mock('@/lib/payroll/employee-target/employee-target-invoice-sync',()=>({enqueueTargetRecalcFromInvoiceSnapshots:async()=>[]}));
 vi.mock('@/lib/posComposition',()=>({buildPosPortsForStaffUser:async()=>({tenantId:staff.tenantId,actor:{}})}));
