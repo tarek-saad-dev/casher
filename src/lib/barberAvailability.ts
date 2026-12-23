@@ -15,6 +15,7 @@ import { getPool, sql } from '@/lib/db';
 import { applyOverrides } from '@/lib/scheduleOverrides';
 import { loadBookingOverridesForDate } from '@/lib/hr/attendance-shift-schedule-sync';
 import { loadFreelanceBookingUnlocks } from '@/lib/hr/freelanceBookingUnlock';
+import { resolveEmployeeDayPlansBatch } from '@/lib/availability/resolveEmployeeDayPlan';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -83,6 +84,41 @@ function cairoHHMM(dt: Date): string {
 /** Extract "YYYY-MM-DD" for Africa/Cairo from a Date */
 function cairoDateString(dt: Date): string {
   return dt.toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+}
+
+/**
+ * Answer from an already-resolved day plan, using the same rules as the single-employee path:
+ * branch-weekly (or transferred) plans decide the day; blocked intervals and the effective windows
+ * decide the moment. Extracted so the batch caller and the single caller cannot drift apart.
+ */
+export function availabilityFromBranchDayPlan(
+  day: {
+    isWorking: boolean;
+    effectiveWindows: Array<{ start: string; end: string; startMs: number; endMs: number }>;
+    effSched: { blockedIntervals?: Array<{ startMs: number; endMs: number }> } | null;
+    denyReasonCode?: string | null;
+  },
+  dt: Date,
+): { available: boolean; reason: string; startTime: string | null; endTime: string | null } {
+  if (day.denyReasonCode === 'EMPLOYEE_ABSENT') {
+    return { available: false, reason: 'غائب', startTime: null, endTime: null };
+  }
+  if (!day.isWorking || !day.effectiveWindows.length) {
+    return { available: false, reason: 'لا توجد ساعات عمل متاحة لهذا اليوم', startTime: null, endTime: null };
+  }
+  const first = day.effectiveWindows[0]!;
+  const last = day.effectiveWindows[day.effectiveWindows.length - 1]!;
+  const blocked = (day.effSched?.blockedIntervals ?? [])
+    .some((b) => dt.getTime() >= b.startMs && dt.getTime() < b.endMs);
+  const within = day.effectiveWindows.some(
+    (w) => dt.getTime() >= w.startMs && dt.getTime() < w.endMs,
+  );
+  return {
+    available: within && !blocked,
+    reason: blocked ? 'النطاق الزمني محجوب' : within ? 'متاح' : 'خارج ساعات العمل',
+    startTime: first.start,
+    endTime: last.end,
+  };
 }
 
 export async function getBarberAvailabilityReason(
@@ -306,9 +342,30 @@ export async function getAvailableBarbers(dt: Date, opts?: { branchId?: number |
     ORDER BY EmpName
   `);
 
+  // Branch-scoped callers: resolve every barber's day plan in ONE batch instead of one lookup per
+  // barber. Branch-less (CUT-compatible) callers keep the historical per-barber path below.
+  const empIds = empRes.recordset.map((e: { EmpID: number }) => Number(e.EmpID));
+  const batchPlans =
+    opts?.branchId != null && empIds.length
+      ? await resolveEmployeeDayPlansBatch({
+          branchId: opts.branchId,
+          empIds,
+          businessDate: cairoDateString(dt),
+          source: 'operations',
+        })
+      : null;
+
   const results: BarberAvailability[] = [];
   for (const emp of empRes.recordset) {
-    const avail = await getBarberAvailabilityReason(emp.EmpID, dt, opts);
+    const day = batchPlans?.get(Number(emp.EmpID));
+    const fromPlan =
+      day &&
+      (day.weeklyWindows?.source === 'BRANCH_WEEKLY' ||
+        day.baseScheduleSource === 'BRANCH_WEEKLY' ||
+        day.baseScheduleSource === 'TEMPORARY_TRANSFER')
+        ? availabilityFromBranchDayPlan(day, dt)
+        : null;
+    const avail = fromPlan ?? (await getBarberAvailabilityReason(emp.EmpID, dt, opts));
     results.push({
       EmpID:              emp.EmpID,
       EmpName:            emp.EmpName,
