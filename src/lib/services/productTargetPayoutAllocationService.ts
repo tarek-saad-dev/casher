@@ -221,8 +221,8 @@ export type VerifiedProductWithdrawalTotals={
  * can hide already recorded history. The caller supplies signed scope and a
  * short read transaction; use after separate integration review.
  */
-export async function readVerifiedProductAllocatedWithdrawals(tx:Transaction,scope:ProductTargetScope,month:string){
-  if(!uuid(scope.tenantId)||!positiveId(scope.branchId)||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))return reject('Invalid product allocation report scope');
+export async function readVerifiedProductAllocatedWithdrawals(tx:Transaction,scope:ProductTargetScope,month:string,employeeId?:number){
+  if(!uuid(scope.tenantId)||!positiveId(scope.branchId)||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||(employeeId!==undefined&&!positiveId(employeeId)))return reject('Invalid product allocation report scope');
   const capability=await new sql.Request(tx).query(`
     SELECT CASE WHEN OBJECT_ID(N'dbo.ProductTargetPayoutAllocation',N'U') IS NOT NULL
       AND OBJECT_ID(N'dbo.ProductTargetLedgerPosting',N'U') IS NOT NULL AND OBJECT_ID(N'dbo.ProductTargetEarning',N'U') IS NOT NULL
@@ -237,10 +237,10 @@ export async function readVerifiedProductAllocatedWithdrawals(tx:Transaction,sco
       OR NOT EXISTS(SELECT 1 FROM dbo.Location WITH(HOLDLOCK) WHERE LegacyBranchId=@branchId AND TenantId=@tenantId)
       THROW 51437,'Invalid product report branch',1;
   `);
-  const result=await req(tx,scope).input('month',sql.NVarChar(7),month).query(`
+  const result=await req(tx,scope).input('month',sql.NVarChar(7),month).input('employee',sql.Int,employeeId??null).query(`
     SELECT TOP(5001) ${ALLOCATION_COLUMNS}
     FROM dbo.ProductTargetPayoutAllocation a WITH(HOLDLOCK)
-    WHERE a.TenantID=@tenantId AND a.BranchID=@branchId AND a.PayrollMonth=@month AND a.Kind=N'allocate'
+    WHERE a.TenantID=@tenantId AND a.BranchID=@branchId AND a.PayrollMonth=@month AND a.Kind=N'allocate' AND (@employee IS NULL OR a.SellerEmpID=@employee)
       AND NOT EXISTS(SELECT 1 FROM dbo.ProductTargetPayoutAllocation rev WITH(HOLDLOCK) WHERE rev.OriginalAllocationID=a.AllocationID AND rev.Kind=N'reverse')
     ORDER BY a.AllocationID;
   `);
