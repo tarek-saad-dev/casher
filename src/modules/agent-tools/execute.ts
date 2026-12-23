@@ -47,6 +47,16 @@ const ANONYMOUS_CALLER: AgentToolCaller = {
   branchId: null,
 };
 
+/**
+ * Where a tool's `prepare` step reaches the app from. Loopback by default, the same origin the
+ * service bridge uses: on the box the app cannot always reach its own public hostname, and the
+ * bridge's own hop proves this one works. `AGENT_SERVICE_ORIGIN` overrides both.
+ */
+function prepareLoopbackOrigin(env: NodeJS.ProcessEnv = process.env): string {
+  const configured = String(env.AGENT_SERVICE_ORIGIN ?? '').trim();
+  return configured !== '' ? configured : 'http://127.0.0.1:3000';
+}
+
 export type AgentToolCallContext = {
   /** Absolute origin used to build the in-process request URL, e.g. https://casher.example */
   readonly origin: string;
@@ -348,7 +358,7 @@ export async function executeAgentTool(
           pathParams: validation.pathParams,
           call: async (prepareCall) => {
             const prepared = await invokeRouteOverLoopback({
-              origin: ctx.origin,
+              origin: prepareLoopbackOrigin(),
               path: prepareCall.path,
               query: prepareCall.query ?? {},
               cookie: ctx.headers?.get('cookie') ?? '',
