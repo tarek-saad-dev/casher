@@ -1143,7 +1143,7 @@ export async function getPublicAvailableDays(args: {
       date,
       status: (p.available ? 'available' : 'fully_booked') as PublicDayStatus,
       isAvailable: p.available,
-      availableSlotCount: p.available ? 1 : 0,
+      availableSlotCount: p.availableSlotCount,
       firstAvailableTime: p.firstAvailableTime,
       firstAvailableDayOffset: p.firstAvailableDayOffset,
       ...(empId
