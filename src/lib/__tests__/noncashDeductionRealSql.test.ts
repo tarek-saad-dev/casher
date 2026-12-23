@@ -32,7 +32,7 @@ describe.runIf(process.env.NONCASH_DEDUCTION_FIXTURE==='1')('noncash deduction H
       scope.pool=pool;vi.stubEnv('EMP_LEDGER_DUAL_WRITE_ENABLED','true');
       vi.stubEnv('TREASURY_DEDUCTION_OFFSET_CAPTURE_ENABLED','true');
       await pool.request().batch(`
-        CREATE TABLE dbo.TblEmp(EmpID int primary key,TenantId uniqueidentifier,isActive bit);
+        CREATE TABLE dbo.TblEmp(EmpID int primary key,TenantId uniqueidentifier,isActive bit,EmpName nvarchar(100));
         CREATE TABLE dbo.TblBranch(BranchID int primary key,IsActive bit);
         CREATE TABLE dbo.Location(TenantId uniqueidentifier,LegacyBranchId int);
         CREATE TABLE dbo.TblEmpBranchAssignment(ID int primary key,EmpID int,BranchID int,IsActive bit,EffectiveFrom date,EffectiveTo date null);
@@ -53,7 +53,7 @@ describe.runIf(process.env.NONCASH_DEDUCTION_FIXTURE==='1')('noncash deduction H
           RefType nvarchar(80),RefID int null,CashMoveID int null,AttendanceID int null,Notes nvarchar(500),
           IsVoided bit,VoidReason nvarchar(500) null,CreatedByUserID int,CreatedAt datetime2,UpdatedAt datetime2 null);
         CREATE INDEX IX_FixtureDeductionRef ON dbo.TblEmpLedgerEntry(RefType,RefID);
-        INSERT dbo.TblEmp VALUES(2,'${scope.tenant}',1),(3,'da1bbe10-94ab-42b3-88bf-76dd0905b999',1);
+        INSERT dbo.TblEmp VALUES(2,'${scope.tenant}',1,N'fixture employee'),(3,'da1bbe10-94ab-42b3-88bf-76dd0905b999',1,N'foreign fixture');
         INSERT dbo.TblBranch VALUES(7,1),(8,1);
         INSERT dbo.Location VALUES('${scope.tenant}',7),('da1bbe10-94ab-42b3-88bf-76dd0905b999',8);
         INSERT dbo.TblEmpBranchAssignment VALUES(1,2,7,1,'2026-01-01',NULL),(2,3,8,1,'2026-01-01',NULL);
