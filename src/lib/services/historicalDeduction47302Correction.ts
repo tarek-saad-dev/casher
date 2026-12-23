@@ -137,7 +137,7 @@ function beforeProof(rows:LedgerRow[],scope:CorrectionScope,employeeId:number){
   if(!deduction||!advance||deduction.ID===advance.ID)throw conflict();
   return{deduction,advance};
 }
-async function balanceCents(tx:Transaction,scope:CorrectionScope,empId:number){
+async function employeeMonthSnapshot(tx:Transaction,scope:CorrectionScope,empId:number){
   const result=await scoped(tx,scope).input('emp',sql.Int,empId).input('month',sql.NVarChar(7),MONTH).query(`
     SELECT CAST(ISNULL(SUM(CASE WHEN l.EntryDirection=N'credit' THEN l.Amount ELSE -l.Amount END),0)*100 AS bigint) AS Cents
     FROM dbo.TblEmpLedgerEntry l WITH (HOLDLOCK)
@@ -146,9 +146,20 @@ async function balanceCents(tx:Transaction,scope:CorrectionScope,empId:number){
   `);
   const cents=Number(result.recordset[0]?.Cents);
   if(!Number.isSafeInteger(cents))throw conflict();
-  return cents;
+  // Bind the exact active employee/month composition as well as its net. Equal
+  // credit/debit changes can leave the net unchanged while changing partner metrics.
+  const snapshot=await scoped(tx,scope).input('emp',sql.Int,empId).input('month',sql.NVarChar(7),MONTH).query(`
+    SELECT TOP(5001) l.ID,l.EntryDate,l.EntryDirection,l.EntryReason,l.Amount,l.PayrollMonth,
+      l.RefType,l.RefID,l.CashMoveID,l.CreatedByUserID,l.CreatedAt,l.UpdatedAt
+    FROM dbo.TblEmpLedgerEntry l WITH (HOLDLOCK)
+    JOIN dbo.TblEmp e ON e.EmpID=l.EmpID AND e.TenantId=@tenant
+    WHERE l.BranchID=@branch AND l.EmpID=@emp AND l.PayrollMonth=@month AND l.IsVoided=0
+    ORDER BY l.ID;
+  `);
+  if(snapshot.recordset.length>5000)throw conflict();
+  return {cents,fingerprint:hash(snapshot.recordset)};
 }
-function previewFingerprint(scope:CorrectionScope,cashFingerprint:string,rows:LedgerRow[],balance:number){
+function previewFingerprint(scope:CorrectionScope,cashFingerprint:string,rows:LedgerRow[],balance:{cents:number;fingerprint:string}){
   // Bind to signed tenant/branch, the exact old ledger entries and full local
   // month balance; any intervening mutation invalidates approval.
   return hash({tenant:scope.tenantId.toLowerCase(),branch:scope.branchId,cashFingerprint,
@@ -196,13 +207,13 @@ export async function previewHistoricalDeduction47302(scope:CorrectionScope){
     }
     const employeeId=cash.out.MappedEmployeeId!;
     const {deduction,advance}=beforeProof(rows,scope,employeeId);
-    const balance=await balanceCents(tx,scope,employeeId);
+    const balance=await employeeMonthSnapshot(tx,scope,employeeId);
     const fingerprint=previewFingerprint(scope,cash.fingerprint,rows,balance);
     return{status:'preview' as const,branchId:scope.branchId,employeeId,deductionLedgerId:deduction.ID,advanceLedgerId:advance.ID,
       sourceCashMoveId:SOURCE_ID,sourceDocumentId:SOURCE_DOC,offsetCashMoveId:OFFSET_ID,offsetDocumentId:OFFSET_DOC,
       payrollMonth:MONTH,entryDate:ENTRY_DATE,provenEdit:{oldAmountCents:2000,newAmountCents:1500},
       originalDebitsCents:[2000,1500],correctedDebitCents:1500,employeeBalanceIncreaseCents:2000,
-      beforeBalanceCents:balance,afterBalanceCents:balance+2000,treasuryOutgoingCents:1500,treasuryIncomingCents:1500,
+      beforeBalanceCents:balance.cents,afterBalanceCents:balance.cents+2000,treasuryOutgoingCents:1500,treasuryIncomingCents:1500,
       expectedFingerprint:fingerprint,
       requiresPartnerReview:true,
       applyEnabled:configuredApproval()?.preview===fingerprint};
@@ -233,7 +244,7 @@ export async function applyHistoricalDeduction47302(scope:CorrectionScope,approv
     }
     const employeeId=cash.out.MappedEmployeeId!;
     const {deduction,advance}=beforeProof(rows,scope,employeeId);
-    const beforeBalance=await balanceCents(tx,scope,employeeId);
+    const beforeBalance=await employeeMonthSnapshot(tx,scope,employeeId);
     if(employeeId!==approval.employeeId||deduction.ID!==approval.deductionLedgerId||advance.ID!==approval.advanceLedgerId||
       previewFingerprint(scope,cash.fingerprint,rows,beforeBalance)!==approval.expectedFingerprint)throw conflict();
 
@@ -263,8 +274,8 @@ export async function applyHistoricalDeduction47302(scope:CorrectionScope,approv
     if(!id(replacementId))throw conflict();
     const cashAfter=await readCash(tx,scope,true);
     const rowsAfter=await readLedger(tx,scope,true);
-    const afterBalance=await balanceCents(tx,scope,employeeId);
-    if(cashAfter.fingerprint!==cash.fingerprint||afterBalance-beforeBalance!==2000)throw conflict();
+    const afterBalance=await employeeMonthSnapshot(tx,scope,employeeId);
+    if(cashAfter.fingerprint!==cash.fingerprint||afterBalance.cents-beforeBalance.cents!==2000)throw conflict();
     if(requireApprovedWindow(approval).expiry!==approved.expiry)throw conflict();
     const eventInsert=await scoped(tx,scope).input('employee',sql.Int,employeeId).input('deductionId',sql.Int,deduction.ID)
       .input('advanceId',sql.Int,advance.ID).input('replacementId',sql.Int,replacementId).input('actor',sql.Int,scope.actorId)
@@ -272,7 +283,7 @@ export async function applyHistoricalDeduction47302(scope:CorrectionScope,approv
       .input('approvalExpiry',sql.DateTime2,new Date(approved.expiry))
       .input('previewFingerprint',sql.Char(64),approval.expectedFingerprint).input('partnerReviewFingerprint',sql.Char(64),approval.partnerReviewFingerprint).input('cashFingerprint',sql.Char(64),cash.fingerprint)
       .input('sourceEditHash',sql.Char(64),cash.out.EditHistoryDigest).input('editActor',sql.Int,cash.out.EditActor)
-      .input('editAt',sql.NVarChar(50),cash.out.EditAt).input('beforeBalance',sql.BigInt,beforeBalance).input('afterBalance',sql.BigInt,afterBalance).query(`
+      .input('editAt',sql.NVarChar(50),cash.out.EditAt).input('beforeBalance',sql.BigInt,beforeBalance.cents).input('afterBalance',sql.BigInt,afterBalance.cents).query(`
       DECLARE @eventRows TABLE(ID int NOT NULL);
       INSERT dbo.HistoricalDeduction47302CorrectionEvent(TenantId,BranchID,EmployeeID,SourceCashMoveID,SourceDocumentID,
         OffsetCashMoveID,OffsetDocumentID,DeductionLedgerID,AdvanceLedgerID,ReplacementLedgerID,
