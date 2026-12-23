@@ -1,5 +1,7 @@
 'use client';
 
+import { useSession } from '@/hooks/useSession';
+
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   BookOpen, Loader2, AlertCircle, RefreshCw, TrendingUp, TrendingDown, Scale, Wallet, HandCoins, CalendarDays, Gift, ArrowLeftRight, Banknote,
@@ -827,9 +829,7 @@ export default function EmployeeLedgerPanel() {
                         <div className="flex flex-wrap gap-1">
                           {offerOrdinaryExpense && br.branchId === operatingBranch?.branchId ? (
                             <>
-                              <Button asChild size="sm" variant="outline" className="h-8 gap-1 text-xs">
-                                <Link href="/expenses" onClick={e => e.stopPropagation()}>صرف المصروف</Link>
-                              </Button>
+                                <Link className="inline-flex h-8 items-center rounded-md border border-border px-3 text-xs" href="/expenses" onClick={e => e.stopPropagation()}>صرف المصروف</Link>
                               <p className="basis-full text-xs text-muted-foreground">صفحة المصروفات مش بتختار الموظف تلقائيًا. اختار فئته المربوطة من غير تخمين؛ لو مش واضحة، ما تسجّلش العملية دي كمصروف عادي.</p>
                               <details onClick={e => e.stopPropagation()} className="text-xs">
                                 <summary className="cursor-pointer text-muted-foreground">حالة خاصة: رصيد شهر</summary>
