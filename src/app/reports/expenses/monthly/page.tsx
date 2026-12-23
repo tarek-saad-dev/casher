@@ -10,7 +10,7 @@ import ExpenseByCategoryView from '@/components/reports/expenses/ExpenseByCatego
 import ExpenseTransactionsTable from '@/components/reports/expenses/ExpenseTransactionsTable';
 import FinancialClassificationPanel from '@/components/reports/FinancialClassificationPanel';
 import type { MonthlyExpensesReport } from '@/lib/types';
-import { formatExpenseNumber } from '@/components/reports/expenses/expenseFormat';
+import { formatExpenseYear } from '@/components/reports/expenses/expenseFormat';
 
 const ARABIC_MONTHS = [
   'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
@@ -80,7 +80,7 @@ export default function MonthlyExpensesReportPage() {
           <div>
             <h1 className="text-xl sm:text-2xl font-bold">تقرير المصروفات الشهرية</h1>
             <p className="text-sm text-muted-foreground">
-              {ARABIC_MONTHS[month - 1]} {formatExpenseNumber(year)}
+              {`${ARABIC_MONTHS[month - 1]} ${formatExpenseYear(year)}`}
               {isCurrentMonth && ' (الشهر الحالي)'}
             </p>
           </div>

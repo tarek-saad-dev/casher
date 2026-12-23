@@ -37,6 +37,11 @@ export function formatExpenseNumber(value: number): string {
   return intFmt.format(value);
 }
 
+/** Year without thousands grouping, e.g. 2026 (never 2,026). */
+export function formatExpenseYear(year: number): string {
+  return String(year);
+}
+
 export function formatExpensePercent(value: number): string {
   return `⁦${percentFmt.format(value)}%⁩`;
 }
