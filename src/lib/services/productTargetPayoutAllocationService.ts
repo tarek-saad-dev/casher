@@ -11,7 +11,7 @@ type AllocationKind='allocate'|'reverse';
 type AllocationRow={AllocationID:number;TenantID:string;BranchID:number;SellerEmpID:number;PayrollMonth:string;
   CreditPostingID:number;PayoutLedgerEntryID:number;AmountMinor:number;Kind:AllocationKind;
   OriginalAllocationID:number|null;OperationRequestID:string;ActorUserID:number;Reason:string};
-type Payout={ID:number;EmpID:number;BranchID:number;EntryDate:string;PayrollMonth:string;AmountMinor:number;CashMoveID:number};
+type Payout={ID:number;EmpID:number;BranchID:number;EntryDate:string;PayrollMonth:string;AmountMinor:number;CashMoveID:number;EntryReason:'advance'|'payout'};
 export type ProductAllocationInput={creditPostingId:number;payoutLedgerEntryId:number;amountMinor:number;requestId:string;reason:string};
 export type ProductAllocationReversalInput={allocationId:number;requestId:string;reason:string};
 
@@ -48,7 +48,7 @@ async function readPayout(tx:Transaction,scope:ProductTargetScope,ledgerId:numbe
   if(!positiveId(ledgerId))return reject('Invalid employee withdrawal ID');
   const result=await req(tx,scope).input('ledgerId',sql.Int,ledgerId).query(`
     SELECT TOP(2) l.ID,l.EmpID,l.BranchID,CONVERT(nvarchar(10),l.EntryDate,23) AS EntryDate,
-      l.PayrollMonth,CONVERT(bigint,l.Amount*100) AS AmountMinor,l.CashMoveID
+      l.PayrollMonth,l.EntryReason,CONVERT(bigint,l.Amount*100) AS AmountMinor,l.CashMoveID
     FROM dbo.TblEmpLedgerEntry l WITH (UPDLOCK,HOLDLOCK)
     JOIN dbo.TblEmp e WITH (HOLDLOCK) ON e.EmpID=l.EmpID AND e.TenantId=@tenantId
     JOIN dbo.TblCashMove cm WITH (UPDLOCK,HOLDLOCK) ON cm.ID=l.CashMoveID AND cm.BranchID=l.BranchID
@@ -188,7 +188,19 @@ export async function reverseProductTargetPayoutAllocation(tx:Transaction,scope:
  */
 export async function assertProductPayoutAllocationCanMutate(tx:Transaction,scope:ProductTargetScope,payoutLedgerEntryId:number){
   if(!positiveId(payoutLedgerEntryId))return reject('Invalid employee payout ID');
+  if(!uuid(scope.tenantId)||!positiveId(scope.branchId))return reject('Invalid signed product payout scope');
   // Do not bypass linked-row protection when capture/allocate flags are off.
+  // Before schema migration, no allocation exists; an enabled-but-missing schema is unsafe.
+  const capability=await new sql.Request(tx).query("SELECT CASE WHEN OBJECT_ID(N'dbo.ProductTargetPayoutAllocation',N'U') IS NULL THEN 0 ELSE 1 END AS present");
+  if(Number(capability.recordset[0]?.present)!==1){
+    if(process.env.PRODUCT_TARGET_LEDGER_ENABLED==='true'||process.env.PRODUCT_TARGET_PAYOUT_ALLOCATION_ENABLED==='true')return reject('Product allocation schema missing');
+    return;
+  }
+  await req(tx,scope).input('resource',sql.NVarChar(255),'ProductTargetLedger:'+scope.tenantId.toLowerCase()+':'+scope.branchId).query(`
+    IF @@TRANCOUNT=0 OR XACT_STATE()<>1 THROW 51433,'Payout guard requires caller transaction',1;
+    DECLARE @result int; EXEC @result=sys.sp_getapplock @Resource=@resource,@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=10000;
+    IF @result<0 THROW 51434,'Product payout guard lock unavailable',1;
+  `);
   const r=await req(tx,scope).input('payout',sql.Int,payoutLedgerEntryId).query(`
     SELECT CASE WHEN EXISTS(SELECT 1 FROM dbo.ProductTargetPayoutAllocation a WITH(UPDLOCK,HOLDLOCK)
       WHERE a.PayoutLedgerEntryID=@payout AND a.Kind=N'allocate'
@@ -196,4 +208,93 @@ export async function assertProductPayoutAllocationCanMutate(tx:Transaction,scop
       THEN 1 ELSE 0 END AS Blocked;
   `);
   if(Number(r.recordset[0]?.Blocked)!==0)return reject('Explicit product payout allocation must be reversed before withdrawal mutation');
+}
+
+
+export type VerifiedProductWithdrawalTotals={
+  employeeId:number;allocatedAdvanceMinor:number;allocatedPayoutMinor:number;reversedEarningAllocatedMinor:number;
+};
+
+/** Read-only contract for the partner/employee projections. A broken link is
+ * unavailable, not a zero allocation or permission to guess. No writer flag
+ * can hide already recorded history. The caller supplies signed scope and a
+ * short read transaction; use after separate integration review.
+ */
+export async function readVerifiedProductAllocatedWithdrawals(tx:Transaction,scope:ProductTargetScope,month:string){
+  if(!uuid(scope.tenantId)||!positiveId(scope.branchId)||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))return reject('Invalid product allocation report scope');
+  const capability=await new sql.Request(tx).query(`
+    SELECT CASE WHEN OBJECT_ID(N'dbo.ProductTargetPayoutAllocation',N'U') IS NOT NULL
+      AND OBJECT_ID(N'dbo.ProductTargetLedgerPosting',N'U') IS NOT NULL AND OBJECT_ID(N'dbo.ProductTargetEarning',N'U') IS NOT NULL
+      THEN 1 ELSE 0 END AS present;
+  `);
+  if(Number(capability.recordset[0]?.present)!==1)return {available:false as const,rows:[] as VerifiedProductWithdrawalTotals[]};
+  await req(tx,scope).input('resource',sql.NVarChar(255),'ProductTargetLedger:'+scope.tenantId.toLowerCase()+':'+scope.branchId).query(`
+    IF @@TRANCOUNT=0 OR XACT_STATE()<>1 THROW 51435,'Product allocation report requires read transaction',1;
+    DECLARE @result int; EXEC @result=sys.sp_getapplock @Resource=@resource,@LockMode='Shared',@LockOwner='Transaction',@LockTimeout=10000;
+    IF @result<0 THROW 51436,'Product allocation report lock unavailable',1;
+    IF (SELECT COUNT(*) FROM dbo.Location WITH(HOLDLOCK) WHERE LegacyBranchId=@branchId)<>1
+      OR NOT EXISTS(SELECT 1 FROM dbo.Location WITH(HOLDLOCK) WHERE LegacyBranchId=@branchId AND TenantId=@tenantId)
+      THROW 51437,'Invalid product report branch',1;
+  `);
+  const result=await req(tx,scope).input('month',sql.NVarChar(7),month).query(`
+    SELECT TOP(5001) ${ALLOCATION_COLUMNS}
+    FROM dbo.ProductTargetPayoutAllocation a WITH(HOLDLOCK)
+    WHERE a.TenantID=@tenantId AND a.BranchID=@branchId AND a.PayrollMonth=@month AND a.Kind=N'allocate'
+      AND NOT EXISTS(SELECT 1 FROM dbo.ProductTargetPayoutAllocation rev WITH(HOLDLOCK) WHERE rev.OriginalAllocationID=a.AllocationID AND rev.Kind=N'reverse')
+    ORDER BY a.AllocationID;
+  `);
+  if(result.recordset.length>5000)return reject('Product allocation report exceeds bounded proof limit');
+  const credits=new Map<number,ProductPosting>(), payouts=new Map<number,Payout>();
+  const rows=new Map<number,VerifiedProductWithdrawalTotals>();
+  const checked=new Set<string>(), reversed=new Map<number,boolean>();
+  for(const source of result.recordset){
+    const a=normalize(source);
+    let credit=credits.get(a.CreditPostingID);
+    if(!credit){credit=await readProductPostingById(tx,scope,a.CreditPostingID);credits.set(a.CreditPostingID,credit);}
+    let payout=payouts.get(a.PayoutLedgerEntryID);
+    if(!payout){payout=await readPayout(tx,scope,a.PayoutLedgerEntryID);payouts.set(a.PayoutLedgerEntryID,payout);}
+    matchCreditAndPayout(credit,payout);
+    if(a.SellerEmpID!==credit.SellerEmpID||a.PayrollMonth!==credit.PayrollMonth)return reject('Product allocation report identity mismatch');
+    const combination=credit.PostingID+':'+payout.ID;
+    if(!checked.has(combination)){
+      const totals=await effectiveTotals(tx,scope,credit,payout);
+      if(totals.payoutAllocated>payout.AmountMinor||totals.creditAllocated>credit.EarnedMinor)return reject('Product allocation totals exceed exact source');
+      checked.add(combination);
+    }
+    let wasReversed=reversed.get(credit.PostingID);
+    if(wasReversed==null){
+      const r=await req(tx,scope).input('credit',sql.Int,credit.PostingID).query(`
+        SELECT TOP(2) PostingID FROM dbo.ProductTargetLedgerPosting WITH(HOLDLOCK)
+        WHERE OriginalPostingID=@credit AND Kind=N'reversal';
+      `);
+      if(r.recordset.length>1)return reject('Ambiguous product credit reversal');
+      wasReversed=r.recordset.length===1;
+      if(wasReversed){
+        const undo=await readProductPostingById(tx,scope,r.recordset[0].PostingID);
+        if(undo.Kind!=='reversal'||undo.OriginalPostingID!==credit.PostingID||undo.EarnedMinor!==credit.EarnedMinor||undo.SellerEmpID!==credit.SellerEmpID||
+          undo.SourceRequestID!==credit.SourceRequestID||undo.InvID!==credit.InvID||undo.InvType!==credit.InvType||undo.PayrollMonth!==credit.PayrollMonth)
+          return reject('Unproved product credit reversal');
+      }
+      reversed.set(credit.PostingID,wasReversed);
+    }
+    const row=rows.get(a.SellerEmpID)??{employeeId:a.SellerEmpID,allocatedAdvanceMinor:0,allocatedPayoutMinor:0,reversedEarningAllocatedMinor:0};
+    if(payout.EntryReason==='advance')row.allocatedAdvanceMinor=minorUnits(row.allocatedAdvanceMinor+a.AmountMinor);
+    else row.allocatedPayoutMinor=minorUnits(row.allocatedPayoutMinor+a.AmountMinor);
+    if(wasReversed)row.reversedEarningAllocatedMinor=minorUnits(row.reversedEarningAllocatedMinor+a.AmountMinor);
+    rows.set(a.SellerEmpID,row);
+  }
+  return {available:true as const,rows:[...rows.values()]};
+}
+
+/** Only the proved allocated slice is removed from the company partner
+ * advance-excess calculation. Actual withdrawals and employee balance remain
+ * untouched. Unproved or excessive input must fail, not be clipped.
+ */
+export function ordinaryPartnerWithdrawalsAfterProductAllocation(raw:{
+  advanceDebits:number;payoutDebits:number;allocatedAdvanceMinor:number;allocatedPayoutMinor:number;
+}){
+  const advanceMinor=minorUnits(Math.round(raw.advanceDebits*100)),payoutMinor=minorUnits(Math.round(raw.payoutDebits*100));
+  const productAdvance=minorUnits(raw.allocatedAdvanceMinor),productPayout=minorUnits(raw.allocatedPayoutMinor);
+  if(productAdvance>advanceMinor||productPayout>payoutMinor)return reject('Verified product allocation exceeds employee withdrawal buckets');
+  return{advanceDebits:(advanceMinor-productAdvance)/100,payoutDebits:(payoutMinor-productPayout)/100};
 }
