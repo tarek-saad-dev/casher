@@ -28,6 +28,8 @@ interface BookingBranchInfo {
   branchName: string;
   lifecycleStatus: string;
   publicBookingEnabled: boolean;
+  readyForPublicLive?: boolean;
+  publishBlockers?: string[];
   defaultOpenTime: string | null;
   defaultCloseTime: string | null;
 }
@@ -67,8 +69,14 @@ const DEFAULT_BOOKING_SETTINGS: BookingSettings = {
 };
 
 function Toggle({
-  checked, onChange, label, description,
-}: { checked: boolean; onChange: (v: boolean) => void; label: string; description?: string }) {
+  checked, onChange, label, description, disabled,
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  label: string;
+  description?: string;
+  disabled?: boolean;
+}) {
   return (
     <div className="flex items-start justify-between gap-4">
       <div className="flex-1">
@@ -77,7 +85,9 @@ function Toggle({
       </div>
       <button
         onClick={() => onChange(!checked)}
-        className="relative w-11 h-6 max-md:h-10 rounded-full transition-colors shrink-0 mt-0.5"
+        disabled={disabled}
+        aria-disabled={disabled}
+        className="relative w-11 h-6 max-md:h-10 rounded-full transition-colors shrink-0 mt-0.5 disabled:opacity-50 disabled:cursor-not-allowed"
         style={{ background: checked ? 'var(--primary)' : 'var(--muted-foreground)' }}
       >
         <span
@@ -297,6 +307,16 @@ export default function QueueBookingSettingsPage() {
     }
   };
 
+  // One switch: on = booking enabled and the branch published. It is only offered when the branch
+  // is already publishable by its own lifecycle state, so flipping it cannot expose a branch that
+  // was not cleared to be public.
+  const publishBlockers = bookingBranch?.publishBlockers ?? [];
+  const branchAlreadyPublic = bookingBranch?.lifecycleStatus === 'PUBLIC_LIVE';
+  const switchDisabled =
+    !bookingSettings.bookingEnabled &&
+    !branchAlreadyPublic &&
+    bookingBranch?.readyForPublicLive !== true;
+
   const previewCode = `${settings.QueuePrefix}${settings.QueueStartNumber}`;
 
   if (loading) return (
@@ -413,11 +433,19 @@ export default function QueueBookingSettingsPage() {
 
             {/* Booking Enabled */}
             <Toggle
-              label="السماح باستقبال الحجوزات"
-              description="يعمل بعد تفعيل الفرع للحجز العام؛ هذا الزر وحده لا ينشر صفحة الحجز"
+              label="الحجز متاح للعملاء"
+              description="مفتاح واحد: يفعّل الحجز وينشر صفحة الحجز للعملاء. لو الفرع مش جاهز للنشر، المفتاح بيتقفل ويقول السبب."
               checked={bookingSettings.bookingEnabled}
+              disabled={switchDisabled}
               onChange={v => setBooking('bookingEnabled', v)}
             />
+            {switchDisabled && (
+              <p className="mt-2 text-xs font-bold text-warning">
+                {publishBlockers.length
+                  ? `مش هينفع ننشر الفرع للعملاء دلوقتي: ${publishBlockers[0]}`
+                  : 'مش هينفع ننشر الفرع للعملاء دلوقتي — كمّل مراجعة جاهزية الفرع الأول.'}
+              </p>
+            )}
 
             {/* Booking Modes */}
             <div className="border-t border-border pt-4 mt-4">
