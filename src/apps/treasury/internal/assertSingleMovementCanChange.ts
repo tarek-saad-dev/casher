@@ -1,6 +1,7 @@
 import 'server-only';
 import type { Transaction } from 'mssql';
 import { sql } from '@/lib/db';
+import { assertProductPayoutCashCanMutate } from '@/lib/services/productPayoutCashMutationGuard';
 import { liveCashMovePredicate } from '@/lib/treasury/liveCashMoveSql';
 
 /** Same command guard for even generic cash/ledger deletion paths. */
@@ -121,6 +122,7 @@ export async function assertSingleMovementCanChange(
     `);
   if (found.recordset[0]?.LinkedTransfer === 1) throw new LinkedPaymentTransferChangeError();
   if (found.recordset[0]?.ProtectedDeduction === 1) throw new DeductionSingleMovementChangeError();
+  await assertProductPayoutCashCanMutate(tx,cashMoveId);
   try { await new sql.Request(tx).input('cashMoveId',sql.Int,cashMoveId).query(EMPLOYEE_SETTLEMENT_SINGLE_LEG_GUARD_SQL); }
   catch(err){if(Number((err as {number?:number})?.number)===51007) throw Object.assign(new Error('لا يمكن تعديل أو حذف طرف من تسوية موظف بين الفروع'),{statusCode:409});throw err;}
 }
