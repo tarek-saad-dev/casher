@@ -175,6 +175,14 @@ export async function GET() {
     const row = result.recordset[0] || defaults;
     const branchDetails = await getBranchById(branch.branchId);
 
+    let readiness: { isReadyForPublicLive: boolean; blockers: Array<{ title: string }> } | null = null;
+    try {
+      const { evaluateBranchReadiness } = await import("@/lib/branch/branchReadinessService");
+      readiness = await evaluateBranchReadiness(branch.branchId);
+    } catch (err) {
+      console.warn("[admin/booking-settings GET] readiness unavailable", err);
+    }
+
     return NextResponse.json({
       ok: true,
       branch: {
@@ -183,6 +191,10 @@ export async function GET() {
         branchName: branch.branchName,
         lifecycleStatus: branchDetails?.lifecycleStatus ?? 'SETUP',
         publicBookingEnabled: branchDetails?.publicBookingEnabled ?? false,
+        // One switch: it may enable booking and publish the branch, but only when the branch is
+        // publishable by its own lifecycle state. The screen reads these to disable it and explain.
+        readyForPublicLive: readiness?.isReadyForPublicLive ?? false,
+        publishBlockers: readiness?.blockers.slice(0, 3).map((b) => b.title) ?? [],
         defaultOpenTime: branchDetails?.defaultOpenTime ?? null,
         defaultCloseTime: branchDetails?.defaultCloseTime ?? null,
       },
@@ -231,6 +243,40 @@ export async function PATCH(request: NextRequest) {
     const db = await getPool();
     await ensureTableAndColumns(db);
     await ensureBranchSettingsRow(db, branch);
+
+    // One switch for the owner: «الحجز متاح للعملاء» both enables booking and publishes the branch.
+    // Publishing goes through the lifecycle transition, so readiness still gates it — the switch
+    // cannot put a branch in front of customers that its own lifecycle has not cleared.
+    if (body.bookingEnabled === true) {
+      const { getBranchById } = await import("@/lib/branch/repository");
+      const current = await getBranchById(branch.branchId);
+      if (current && current.lifecycleStatus !== "PUBLIC_LIVE") {
+        const { evaluateBranchReadiness } = await import("@/lib/branch/branchReadinessService");
+        const readiness = await evaluateBranchReadiness(branch.branchId);
+        if (!readiness.isReadyForPublicLive) {
+          const first = readiness.blockers[0]?.title;
+          return NextResponse.json(
+            {
+              ok: false,
+              error: first
+                ? `الفرع مش جاهز للنشر للعملاء بعد: ${first}`
+                : "الفرع مش جاهز للنشر للعملاء بعد — كمّل مراجعة جاهزية الفرع الأول",
+              readyForPublicLive: false,
+              publishBlockers: readiness.blockers.slice(0, 3).map((b) => b.title),
+            },
+            { status: 409 },
+          );
+        }
+        const { transitionBranchLifecycle } = await import("@/lib/branch/branchLifecycleTransition");
+        const session = await import("@/lib/session").then((m) => m.getSession());
+        await transitionBranchLifecycle({
+          branchId: branch.branchId,
+          targetStatus: "PUBLIC_LIVE",
+          actorUserId: session?.UserID ?? 0,
+          reason: "تفعيل الحجز للعملاء من شاشة إعدادات الحجز",
+        });
+      }
+    }
 
     const validationError = branchBookingSettingsValidationError(body);
     if (validationError) {
