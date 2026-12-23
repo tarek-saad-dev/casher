@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getExpenseSubmissionAttempt, canOfferOrdinaryEmployeeExpense, projectRecordedEmployeeWithdrawals as project } from '@/lib/hr/employee-withdrawal-display';
+import { netEmployeeMonthDues, getExpenseSubmissionAttempt, canOfferOrdinaryEmployeeExpense, projectRecordedEmployeeWithdrawals as project } from '@/lib/hr/employee-withdrawal-display';
 describe('recorded employee withdrawals display only', () => {
   it('includes normal mapped expense even when it is coded advance',()=>expect(project({advanceDebits:600,payoutDebits:0})).toEqual({advance:600,payout:0,total:600}));
   it('adds each reason once',()=>expect(project({advanceDebits:100,payoutDebits:50})).toEqual({advance:100,payout:50,total:150}));
@@ -26,4 +26,11 @@ it('reuses the original expense token after an uncertain same-scope retry but no
   expect(getExpenseSubmissionAttempt(first, [7, 9, { amount: 10 }], make).key).not.toBe(first.key);
   expect(getExpenseSubmissionAttempt(first, [7, 8, { amount: 11 }], make).key).not.toBe(first.key);
   expect(getExpenseSubmissionAttempt(null, [7, 8, { amount: 10 }], make).key).not.toBe(first.key);
+});
+
+it('shows only salary plus exact target less actual deduction, keeping missing proof distinct from zero', () => {
+  expect(netEmployeeMonthDues(1500.01, 100.02, 20.03)).toBe(1580);
+  expect(netEmployeeMonthDues(0, 0, 10.01)).toBe(-10.01);
+  expect(netEmployeeMonthDues(1500, 100, undefined)).toBeNull();
+  expect(netEmployeeMonthDues(1500, undefined, 0)).toBeNull();
 });

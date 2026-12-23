@@ -28,3 +28,11 @@ export function getExpenseSubmissionAttempt(previous: ExpenseSubmissionAttempt |
   const signature = JSON.stringify(scopeAndPayload);
   return previous?.signature === signature ? previous : { signature, key: makeKey() };
 }
+
+/** Net payroll only: not all account credits or the employee's actual balance. */
+export function netEmployeeMonthDues(salary: number, exactTarget?: number, exactDeduction?: number): number | null {
+  const credits = typeof exactTarget === 'number' && projectRecordedEmployeeWithdrawals({ advanceDebits: salary, payoutDebits: exactTarget });
+  const debit = typeof exactDeduction === 'number' && projectRecordedEmployeeWithdrawals({ advanceDebits: exactDeduction, payoutDebits: 0 });
+  if (!credits || !debit) return null;
+  return (Math.round(credits.total * 100) - Math.round(debit.total * 100)) / 100;
+}

@@ -341,6 +341,8 @@ const LEDGER_BUCKET_SELECT = `
      AND l.EntryDirection = N'credit'
      AND l.EntryReason IN (N'target', N'commission', N'bonus')
     THEN l.Amount ELSE 0 END), 0) AS TargetCredits,
+  ISNULL(SUM(CASE WHEN l.EntryDirection = N'credit' AND l.EntryReason = N'target' THEN l.Amount ELSE 0 END),0) AS ExactTargetCredits,
+  ISNULL(SUM(CASE WHEN l.EntryDirection = N'debit' AND l.EntryReason = N'deduction' THEN l.Amount ELSE 0 END),0) AS ActualDeductionDebits,
   ISNULL(SUM(CASE
     WHEN l.ID IS NOT NULL
      AND l.EntryDirection = N'credit'
@@ -549,6 +551,8 @@ function mapEmployeeBranchBreakdown(row: Record<string, unknown>): EmpLedgerEmpl
     branchId: Number(row.BranchID),
     branchCode: String(row.BranchCode ?? ''),
     branchName: String(row.BranchName ?? ''),
+    exactTargetCredits: row.ExactTargetCredits == null ? undefined : roundMoney(Number(row.ExactTargetCredits)),
+    actualDeductionDebits: row.ActualDeductionDebits == null ? undefined : roundMoney(Number(row.ActualDeductionDebits)),
     salary,
     target,
     funding,
