@@ -148,6 +148,7 @@ export default function StorePage() {
     priceCoins: 0,
     value: null as number | null,
     minTierCode: 'BRONZE' as string | null,
+    serviceId: null as number | null,
     stockQuantity: null as number | null,
     unlimitedStock: false,
     expiresAfterDays: null as number | null,
@@ -181,6 +182,15 @@ export default function StorePage() {
     fetchItems();
   }, [fetchItems]);
 
+  // Services a free-service reward can point to: the cashier honors the voucher on that service.
+  const [services, setServices] = useState<{ ProID: number; ProName: string; ProNameAr?: string | null }[]>([]);
+  useEffect(() => {
+    fetch('/api/services')
+      .then((r) => r.json())
+      .then((d) => setServices(Array.isArray(d) ? d : []))
+      .catch(() => setServices([]));
+  }, []);
+
   const filteredItems = items.filter((item) => {
     const q = searchQuery.toLowerCase();
     if (searchQuery && !item.nameAr.includes(searchQuery) && !item.nameEn.toLowerCase().includes(q) && !item.code.toLowerCase().includes(q)) {
@@ -207,6 +217,7 @@ export default function StorePage() {
       priceCoins: 0,
       value: null,
       minTierCode: 'BRONZE',
+      serviceId: null,
       stockQuantity: null,
       unlimitedStock: false,
       expiresAfterDays: null,
@@ -314,6 +325,7 @@ export default function StorePage() {
       priceCoins: item.priceCoins,
       value: item.value,
       minTierCode: item.minTierCode,
+      serviceId: item.serviceId,
       stockQuantity: item.stockQuantity,
       unlimitedStock: item.unlimitedStock,
       expiresAfterDays: item.expiresAfterDays,
@@ -786,6 +798,28 @@ export default function StorePage() {
               </div>
             </div>
 
+            {formData.itemType === 'FREE_SERVICE' && (
+              <div className="space-y-2">
+                <Label>الخدمة اللي المكافأة بتديها</Label>
+                <Select
+                  value={formData.serviceId ? String(formData.serviceId) : ''}
+                  onValueChange={(v) => setFormData({ ...formData, serviceId: v ? parseInt(v) : null })}
+                >
+                  <SelectTrigger className="bg-muted border-border">
+                    <SelectValue placeholder="اختار الخدمة" />
+                  </SelectTrigger>
+                  <SelectContent className="bg-muted border-border max-h-72">
+                    {services.map((svc) => (
+                      <SelectItem key={svc.ProID} value={String(svc.ProID)}>{svc.ProNameAr || svc.ProName}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">
+                  من غير خدمة، المكافأة مش هتتباع على الموقع. الكاشير بيطبّق القسيمة على الخدمة دي ويخليها ببلاش.
+                </p>
+              </div>
+            )}
+
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>المخزون</Label>
@@ -821,7 +855,7 @@ export default function StorePage() {
             <div className="flex items-center justify-between p-4 rounded-lg bg-muted/50 border border-border">
               <div>
                 <Label>مخزون غير محدود</Label>
-                <p className="text-xs text-muted-foreground">لا يوجد حد للمخزون</p>
+                <p className="text-xs text-muted-foreground">لا يوجد حد للمخزون. مكافآت CUT CLUB مبتتباعش على الموقع غير بمخزون محدد.</p>
               </div>
               <Switch
                 checked={formData.unlimitedStock}

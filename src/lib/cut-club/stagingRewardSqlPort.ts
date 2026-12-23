@@ -174,6 +174,28 @@ async function findLockedPublishedItem(transaction:sql.Transaction,owner:RewardO
               unlimitedStock:x.UnlimitedStock===true,expiresAfterDays:x.ExpiresAfterDays,stockQuantity:Number(x.StockQuantity??0)};
           }
 
+/** Production: any active tenant-wide free-service reward whose own ServiceID
+ * is an active service of this tenant. No hard-coded catalog. */
+async function findLockedProductionItem(transaction:sql.Transaction,owner:RewardOwner,itemId:number): Promise<(RewardItemForPurchase & {stockQuantity:number}) | null> {
+  const r=await new sql.Request(transaction)
+    .input('itemId',sql.Int,itemId)
+    .input('tenantId',sql.UniqueIdentifier,owner.tenantId)
+    .query(`
+      SELECT TOP (2) si.ItemID,si.PriceCoins,si.IsActive,si.UnlimitedStock,si.StockQuantity,si.ExpiresAfterDays,
+        CASE WHEN si.MinTierID IS NULL THEN 1 ELSE requiredTier.SortOrder END AS RequiredTierRank
+      FROM dbo.TblLoyaltyStoreItem si WITH (UPDLOCK,HOLDLOCK)
+      INNER JOIN dbo.TblPro p ON p.ProID=si.ServiceID
+        AND p.TenantId=@tenantId AND p.isDeleted=0 AND p.ProType=N'serv'
+      LEFT JOIN dbo.TblLoyaltyTier requiredTier ON requiredTier.TierID=si.MinTierID AND requiredTier.IsActive=1
+      WHERE si.ItemID=@itemId AND si.SalonID IS NULL AND si.IsActive=1 AND si.ItemType='FREE_SERVICE'
+    `);
+  if(r.recordset.length!==1)return null;
+  const x=r.recordset[0];
+  if(x.RequiredTierRank===null||x.RequiredTierRank===undefined)return null;
+  return {itemId:x.ItemID,priceCoins:Number(x.PriceCoins),isActive:x.IsActive===true,requiresTierRank:Number(x.RequiredTierRank),
+    unlimitedStock:x.UnlimitedStock===true,expiresAfterDays:x.ExpiresAfterDays,stockQuantity:Number(x.StockQuantity??0)};
+}
+
 async function findLockedMemberBalance(transaction:sql.Transaction,owner:RewardOwner): Promise<MemberBalanceForPurchase | null> {
             const r=await new sql.Request(transaction)
               .input('tenantId',sql.UniqueIdentifier,owner.tenantId)
@@ -421,22 +443,68 @@ export async function revealStageRewardVoucher(
   }catch(error){await tx.rollback().catch(()=>{});throw error;}
 }
 
+/** Production purchase pool preflight: the configured production database
+ * (never staging) with the receipt table from DRVO migration 049. */
+export async function productionRewardPoolReady(pool:sql.ConnectionPool,db:string):Promise<boolean>{
+  if(!db||db.toLowerCase()===STAGE_REWARD_DB)return false;
+  const r=await pool.request().query<{DbName:string;HasCommand:number}>(`
+    SELECT DB_NAME() AS DbName,
+      CASE WHEN OBJECT_ID(N'dbo.CutClubRewardCommand',N'U') IS NOT NULL
+        AND COL_LENGTH(N'dbo.CutClubRewardCommand',N'PurchaseAccountId') IS NOT NULL THEN 1 ELSE 0 END AS HasCommand
+  `);
+  return r.recordset.length===1&&r.recordset[0].DbName===db&&r.recordset[0].HasCommand===1;
+}
+
+/** The customer's tenant must be active and must alone own the configured
+ * branch (DRVO Location mapping), checked on the same database as the spend. */
+export async function verifyProductionRewardOwnerBranch(pool:sql.ConnectionPool,owner:RewardOwner,transaction?:sql.Transaction):Promise<boolean>{
+  const found=await (transaction?new sql.Request(transaction):pool.request())
+    .input('tenant',sql.UniqueIdentifier,owner.tenantId)
+    .input('clientId',sql.Int,owner.customerId)
+    .input('branchId',sql.Int,owner.branchId)
+    .query<{ClientID:number}>(`
+      SELECT TOP (2) c.ClientID
+      FROM dbo.TblClient c
+      INNER JOIN dbo.Tenant t ON t.TenantId=c.TenantId AND t.Status=N'active'
+      INNER JOIN dbo.Location l ON l.TenantId=t.TenantId AND l.LegacyBranchId=@branchId AND l.Status=N'active'
+      WHERE c.ClientID=@clientId AND c.TenantId=@tenant
+        AND NOT EXISTS(SELECT 1 FROM dbo.Location x WHERE x.LegacyBranchId=@branchId AND x.TenantId<>@tenant)
+    `);
+  return found.recordset.length===1;
+}
+
+export type RewardPortMode=Readonly<{kind:'staging'}|{kind:'production';db:string}>;
+
 export function createStageSqlRewardPurchasePort(pool: sql.ConnectionPool): RewardPurchasePort {
+  return buildRewardPurchasePort(pool,{kind:'staging'});
+}
+/** Production website purchase. Same atomic engine, no intent table, and
+ * a reward is sold only from counted stock: unlimited stock is never sold. */
+export function createProductionSqlRewardPurchasePort(pool: sql.ConnectionPool, db: string): RewardPurchasePort {
+  return buildRewardPurchasePort(pool,{kind:'production',db});
+}
+
+function buildRewardPurchasePort(pool: sql.ConnectionPool, mode: RewardPortMode): RewardPurchasePort {
   return {
     async serializable<T>(work: (tx: RewardPurchaseTransaction) => Promise<T>): Promise<T> {
       const transaction = new sql.Transaction(pool);
       await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
       try {
-        if(process.env.CUT_CLUB_STAGING_REWARD_PURCHASE_ENABLED!=='true')
+        if(mode.kind==='staging'&&process.env.CUT_CLUB_STAGING_REWARD_PURCHASE_ENABLED!=='true')
           throw Error('CUT_CLUB_STAGING_REWARD_WRITES_DISABLED');
+        if(mode.kind==='production'&&(process.env.CUT_CLUB_REWARD_PURCHASE_PRODUCTION!=='1'||
+           !mode.db||mode.db.toLowerCase()===STAGE_REWARD_DB))
+          throw Error('CUT_CLUB_REWARD_PRODUCTION_WRITES_DISABLED');
         const ctx=await new sql.Request(transaction).query<{DbName:string;LoginName:string;HasCommand:number}>(`
           SELECT DB_NAME() AS DbName,SUSER_SNAME() AS LoginName,
             CASE WHEN OBJECT_ID(N'dbo.CutClubRewardCommand',N'U') IS NOT NULL THEN 1 ELSE 0 END AS HasCommand
         `);
         const stamp=ctx.recordset[0];
-        if(ctx.recordset.length!==1||stamp.DbName!==STAGE_REWARD_DB||
-           stamp.LoginName!==STAGE_REWARD_LOGIN||stamp.HasCommand!==1)
-          throw Error('CUT_CLUB_STAGING_DB_CONTEXT_DENIED');
+        const identityOk=mode.kind==='staging'
+          ? stamp?.DbName===STAGE_REWARD_DB&&stamp?.LoginName===STAGE_REWARD_LOGIN
+          : stamp?.DbName===mode.db;
+        if(ctx.recordset.length!==1||!identityOk||stamp.HasCommand!==1)
+          throw Error(mode.kind==='staging'?'CUT_CLUB_STAGING_DB_CONTEXT_DENIED':'CUT_CLUB_REWARD_PRODUCTION_DB_CONTEXT_DENIED');
         const tx: RewardPurchaseTransaction = {
           async lockMember(owner) {
             const r = await new sql.Request(transaction)
@@ -454,7 +522,8 @@ export function createStageSqlRewardPurchasePort(pool: sql.ConnectionPool): Rewa
           authorizeSession: (owner, token) => authorizeStageRewardSession(transaction, owner, token),
 
           async authorizeIntent(owner,token,binding,allowCommittedReplay) {
-            if(process.env.CUT_CLUB_STAGING_REWARD_INTENT_ENABLED!=='true'||
+            // Production has no intent table; the production route never asks for one.
+            if(mode.kind!=='staging'||process.env.CUT_CLUB_STAGING_REWARD_INTENT_ENABLED!=='true'||
                !await authorizeStageRewardSession(transaction,owner,token,binding.accountId))return false;
             const result=await new sql.Request(transaction)
               .input('tenant',sql.UniqueIdentifier,owner.tenantId)
@@ -510,7 +579,14 @@ export function createStageSqlRewardPurchasePort(pool: sql.ConnectionPool): Rewa
             };
           },
 
-          findPublishedItem:(owner,itemId)=>findLockedPublishedItem(transaction,owner,itemId),
+          async findPublishedItem(owner,itemId){
+            const item=mode.kind==='production'
+              ? await findLockedProductionItem(transaction,owner,itemId)
+              : await findLockedPublishedItem(transaction,owner,itemId);
+            // Production sells only counted stock that the salon set in the cashier.
+            if(mode.kind==='production'&&(!item||item.unlimitedStock||!Number.isSafeInteger(item.stockQuantity)||item.stockQuantity<1))return null;
+            return item;
+          },
 
           lockMemberBalance:owner=>findLockedMemberBalance(transaction,owner),
 
@@ -518,10 +594,11 @@ export function createStageSqlRewardPurchasePort(pool: sql.ConnectionPool): Rewa
             const r = await new sql.Request(transaction)
               .input("branchId", sql.Int, owner.branchId)
               .input("itemId", sql.Int, itemId)
+              .input("production", sql.Bit, mode.kind==='production'?1:0)
               .query(`
                 UPDATE dbo.TblLoyaltyStoreItem
                 SET StockQuantity=StockQuantity-1, UpdatedAt=GETDATE()
-                WHERE ItemID=@itemId AND ItemID IN (15,16,17,18)
+                WHERE ItemID=@itemId AND (@production=1 OR ItemID IN (15,16,17,18))
                   AND SalonID IS NULL AND IsActive=1
                   AND UnlimitedStock=0 AND StockQuantity > 0;
               `);

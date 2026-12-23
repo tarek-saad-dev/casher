@@ -302,9 +302,26 @@ export function useSaleState() {
     [state.items],
   );
 
+  /** CUT CLUB free-service reward: make one undiscounted line of that service free. */
+  const applyFreeServiceLine = useCallback(
+    (proId: number): boolean => {
+      const target = state.items.find(i => i.ProID === proId && i.Qty === 1 && i.Dis < 100 && i.SPrice > 0);
+      if (!target) return false;
+      const lineTotals = computeServiceLineTotals({ sPrice: target.SPrice, qty: target.Qty, discountPercent: 100 });
+      dispatch({
+        type: 'UPDATE_ITEM',
+        id: target.id,
+        patch: { Dis: lineTotals.discountPercent, DisVal: lineTotals.discountValue, SPriceAfterDis: lineTotals.netAmount },
+      });
+      return true;
+    },
+    [state.items],
+  );
+
   return {
     state,
     totals,
+    applyFreeServiceLine,
     setCustomer,
     setBarber,
     addItem,

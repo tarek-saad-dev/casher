@@ -28,7 +28,16 @@ interface ClientVouchersModalProps {
   clientName: string;
   open: boolean;
   onClose: () => void;
-  onUseVoucher?: (inventoryId: number, itemType: string, value: number | null, nameAr: string) => void;
+  onUseVoucher?: (inventoryId: number, itemType: string, value: number | null, nameAr: string, serviceId: number | null) => void;
+  /** Service IDs on the current invoice. A free-service voucher applies only when its service is already a line. */
+  cartServiceIds?: readonly number[];
+}
+
+/** A free-service reward must make an existing invoice line free, never float unused. */
+export function freeServiceBlockedReason(v: { item: { itemType: string; serviceId: number | null } }, cartServiceIds?: readonly number[]): string | null {
+  if (v.item.itemType !== 'FREE_SERVICE' || !cartServiceIds) return null;
+  if (v.item.serviceId === null) return 'المكافأة دي مش مربوطة بخدمة في الكاشير';
+  return cartServiceIds.includes(v.item.serviceId) ? null : 'ضيف الخدمة دي للفاتورة الأول وبعدين طبّق المكافأة';
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -77,6 +86,7 @@ export default function ClientVouchersModal({
   open,
   onClose,
   onUseVoucher,
+  cartServiceIds,
 }: ClientVouchersModalProps) {
   const [vouchers, setVouchers] = useState<VoucherItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -105,6 +115,7 @@ export default function ClientVouchersModal({
   }, [open, clientId]);
 
   const handleUse = async (v: VoucherItem) => {
+    if (freeServiceBlockedReason(v, cartServiceIds)) return;
     setUsingId(v.inventoryId);
     try {
       const res = await fetch('/api/pos/client-inventory/use', {
@@ -121,7 +132,7 @@ export default function ClientVouchersModal({
       setUsedIds(prev => new Set(prev).add(v.inventoryId));
       // Notify parent to apply discount / effect on invoice
       if (onUseVoucher) {
-        onUseVoucher(v.inventoryId, v.item.itemType, v.item.value, v.item.nameAr);
+        onUseVoucher(v.inventoryId, v.item.itemType, v.item.value, v.item.nameAr, v.item.serviceId);
       }
     } finally {
       setUsingId(null);
@@ -173,6 +184,7 @@ export default function ClientVouchersModal({
           ) : (
             vouchers.map(v => {
               const used = usedIds.has(v.inventoryId);
+              const blocked = used ? null : freeServiceBlockedReason(v, cartServiceIds);
               return (
                 <div
                   key={v.inventoryId}
@@ -218,13 +230,21 @@ export default function ClientVouchersModal({
                     ) : onUseVoucher ? (
                       <button
                         onClick={() => handleUse(v)}
-                        disabled={usingId === v.inventoryId}
+                        disabled={usingId === v.inventoryId || blocked !== null}
+                        title={blocked ?? undefined}
                         className="shrink-0 mt-1 px-3 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-bold transition-colors disabled:opacity-50"
                       >
                         تطبيق
                       </button>
                     ) : null}
                   </div>
+
+                  {blocked && (
+                    <div className="mt-2 flex items-center gap-1.5 text-[10px] text-warning bg-warning/10 rounded-lg px-2.5 py-1.5">
+                      <AlertTriangle className="w-3 h-3 shrink-0" />
+                      {blocked}
+                    </div>
+                  )}
 
                   {/* Expiry warning */}
                   {v.isExpiringSoon && !used && (

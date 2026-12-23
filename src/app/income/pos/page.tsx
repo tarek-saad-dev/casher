@@ -125,6 +125,7 @@ export default function PosPage() {
     setCustomer: setCustomerBase, setBarber, addItem, addItems, removeItem, removeItems, updateItem,
     setDiscountPercent, setDiscountValue,
     applyDiscountToLargestLine,
+    applyFreeServiceLine,
     setPaymentMethod,
     setPaymentAllocations,
     setNotes, setShift, clearItems, reset,
@@ -1525,7 +1526,13 @@ export default function PosPage() {
           clientName={state.customer.Name}
           open={vouchersOpen}
           onClose={() => setVouchersOpen(false)}
-          onUseVoucher={(inventoryId, itemType, value, nameAr) => {
+          cartServiceIds={state.items.map((i) => i.ProID)}
+          onUseVoucher={(inventoryId, itemType, value, nameAr, serviceId) => {
+            if (itemType === 'FREE_SERVICE' && serviceId !== null) {
+              if (applyFreeServiceLine(serviceId)) addToast('success', `تم تطبيق: ${nameAr} — الخدمة بقت مجانية`);
+              else addToast('error', `اتسجل استخدام ${nameAr}، بس الخدمة مش في الفاتورة. ضيفها بخصم 100%`);
+              return;
+            }
             addToast('success', `تم تطبيق: ${nameAr}`);
             if (itemType === 'DISCOUNT_AMOUNT' && value) {
               applyDiscountToLargestLine('value', value);
