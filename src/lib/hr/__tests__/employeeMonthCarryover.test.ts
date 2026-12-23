@@ -32,3 +32,27 @@ describe('employee month carryover projection',()=>{
     expect(planEmployeeMonthCarryover({...example,sourceMonth:'2028-02',destinationMonth:'2028-03'}).sourceDate).toBe('2028-02-29');
   });
 });
+
+
+// A branch-wide calendar month starts with the verified carry-in, once. This
+// is cash available under the monthly funding policy, not new shop earnings.
+it('includes verified retained employee funding once, without manufacturing a receipt', async () => {
+  const module = await import('../employeeMonthCarryover');
+  const project = (module as unknown as Record<string, unknown>).projectEmployeeFundingOpening;
+  expect(typeof project).toBe('function');
+  const ref = 'MonthCarryover:0c88ced1-1111-4111-8111-111111111111';
+  const rows = [
+    {id:1, empId:11, branchId:7, refType:ref, payrollMonth:'2026-11', entryDate:'2026-11-30', entryDirection:'debit', entryReason:'settlement', amount:5000, cashMoveId:null, isVoided:false},
+    {id:2, empId:11, branchId:7, refType:ref, payrollMonth:'2026-12', entryDate:'2026-12-01', entryDirection:'credit', entryReason:'settlement', amount:5000, cashMoveId:null, isVoided:false},
+  ];
+  const calculate = project as (input:unknown)=>unknown;
+  const input = {month:'2026-12',branchId:7,rows, actualInflow:1200, actualOutflow:600};
+  expect(calculate(input)).toMatchObject({status:'verified',openingEmployeeFunding:5000,actualInflow:1200,actualOutflow:600,availableInflow:6200,availableBalance:5600});
+  expect(calculate({...input, rows:[rows[1]]})).toMatchObject({status:'review',openingEmployeeFunding:0});
+  expect(calculate({...input, rows:[...rows,{...rows[0],id:3}]})).toMatchObject({status:'review',openingEmployeeFunding:0});
+  expect(calculate({...input, rows:[{...rows[0],branchId:8},rows[1]]})).toMatchObject({status:'review',openingEmployeeFunding:0});
+  expect(calculate({...input, rows:[...rows,
+    {...rows[0],id:3,refType:ref+':reverse',entryDirection:'credit'},
+    {...rows[1],id:4,refType:ref+':reverse',entryDirection:'debit'}
+  ]})).toMatchObject({status:'verified',openingEmployeeFunding:0,availableInflow:1200,availableBalance:600});
+});
