@@ -1,13 +1,24 @@
 name: Referral Own Code Switch
 
-# Shows (on) or hides (off) the selected customer's own referral code on the cashier screen, with copy and WhatsApp.
-# Writes only POS_REFERRAL_OWN_CODE_ENABLED to /home/casher/app/.env.local (backup first), rebuilds and restarts
-# through the deploy workflow, checks readiness. The code also needs CUT_CLUB_PERMANENT_REFERRALS_ENABLED, which the
-# voucher switch already turned on.
+# Turns one customer-facing referral display on or off:
+#   own-code       : the selected customer's own referral code on the cashier screen (POS_REFERRAL_OWN_CODE_ENABLED).
+#                    Also needs CUT_CLUB_PERMANENT_REFERRALS_ENABLED, which the voucher switch already turned on.
+#   website-credit : the member's unspent referral credit in the CUT CLUB website wallet
+#                    (CUT_CLUB_WALLET_REFERRAL_CREDIT_ENABLED).
+# Writes only that one key to /home/casher/app/.env.local (backup first), rebuilds and restarts through the deploy
+# workflow, checks readiness.
 
 on:
   workflow_dispatch:
     inputs:
+      feature:
+        description: 'own-code or website-credit'
+        required: true
+        default: own-code
+        type: choice
+        options:
+          - own-code
+          - website-credit
       action:
         description: 'on or off'
         required: true
@@ -26,7 +37,7 @@ concurrency:
 
 jobs:
   switch:
-    name: Referral own code ${{ inputs.action }}
+    name: Referral ${{ inputs.feature }} ${{ inputs.action }}
     if: github.actor == 'tarek-saad-dev'
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -50,18 +61,19 @@ jobs:
           [[ -s ~/.ssh/known_hosts ]] || { echo "Could not read the VPS host key." >&2; exit 1; }
           chmod 600 ~/.ssh/known_hosts
 
-      - name: Set the own-code key
+      - name: Set the feature key
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
           ACTION: ${{ inputs.action }}
+          FEATURE: ${{ inputs.feature }}
         run: |
           set -euo pipefail
           case "$ACTION" in on) value=true ;; off) value=false ;; *) echo "invalid action" >&2; exit 1;; esac
-          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "VALUE='$value' bash -s" <<'REMOTE'
+          case "$FEATURE" in own-code) name=POS_REFERRAL_OWN_CODE_ENABLED ;; website-credit) name=CUT_CLUB_WALLET_REFERRAL_CREDIT_ENABLED ;; *) echo "invalid feature" >&2; exit 1;; esac
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "VALUE='$value' NAME='$name' bash -s" <<'REMOTE'
           set -euo pipefail
           ENV_FILE=/home/casher/app/.env.local
-          NAME=POS_REFERRAL_OWN_CODE_ENABLED
           [[ -e "$ENV_FILE" && -w "$ENV_FILE" ]] || { echo "ERROR: $ENV_FILE missing or not writable by $(id -un)." >&2; exit 1; }
           echo "Value before:"; grep -E "^$NAME=" "$ENV_FILE" || echo "(not set)"
           BACKUP="$ENV_FILE.bak-$(date -u +%Y%m%dT%H%M%SZ)"
