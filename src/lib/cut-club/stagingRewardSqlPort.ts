@@ -174,6 +174,28 @@ async function findLockedPublishedItem(transaction:sql.Transaction,owner:RewardO
               unlimitedStock:x.UnlimitedStock===true,expiresAfterDays:x.ExpiresAfterDays,stockQuantity:Number(x.StockQuantity??0)};
           }
 
+/** Production: any active tenant-wide free-service reward whose own ServiceID
+ * is an active service of this tenant. No hard-coded catalog. */
+async function findLockedProductionItem(transaction:sql.Transaction,owner:RewardOwner,itemId:number): Promise<(RewardItemForPurchase & {stockQuantity:number}) | null> {
+  const r=await new sql.Request(transaction)
+    .input('itemId',sql.Int,itemId)
+    .input('tenantId',sql.UniqueIdentifier,owner.tenantId)
+    .query(`
+      SELECT TOP (2) si.ItemID,si.PriceCoins,si.IsActive,si.UnlimitedStock,si.StockQuantity,si.ExpiresAfterDays,
+        CASE WHEN si.MinTierID IS NULL THEN 1 ELSE requiredTier.SortOrder END AS RequiredTierRank
+      FROM dbo.TblLoyaltyStoreItem si WITH (UPDLOCK,HOLDLOCK)
+      INNER JOIN dbo.TblPro p ON p.ProID=si.ServiceID
+        AND p.TenantId=@tenantId AND p.isDeleted=0 AND p.ProType=N'serv'
+      LEFT JOIN dbo.TblLoyaltyTier requiredTier ON requiredTier.TierID=si.MinTierID AND requiredTier.IsActive=1
+      WHERE si.ItemID=@itemId AND si.SalonID IS NULL AND si.IsActive=1 AND si.ItemType='FREE_SERVICE'
+    `);
+  if(r.recordset.length!==1)return null;
+  const x=r.recordset[0];
+  if(x.RequiredTierRank===null||x.RequiredTierRank===undefined)return null;
+  return {itemId:x.ItemID,priceCoins:Number(x.PriceCoins),isActive:x.IsActive===true,requiresTierRank:Number(x.RequiredTierRank),
+    unlimitedStock:x.UnlimitedStock===true,expiresAfterDays:x.ExpiresAfterDays,stockQuantity:Number(x.StockQuantity??0)};
+}
+
 async function findLockedMemberBalance(transaction:sql.Transaction,owner:RewardOwner): Promise<MemberBalanceForPurchase | null> {
             const r=await new sql.Request(transaction)
               .input('tenantId',sql.UniqueIdentifier,owner.tenantId)
@@ -558,7 +580,9 @@ function buildRewardPurchasePort(pool: sql.ConnectionPool, mode: RewardPortMode)
           },
 
           async findPublishedItem(owner,itemId){
-            const item=await findLockedPublishedItem(transaction,owner,itemId);
+            const item=mode.kind==='production'
+              ? await findLockedProductionItem(transaction,owner,itemId)
+              : await findLockedPublishedItem(transaction,owner,itemId);
             // Production sells only counted stock that the salon set in the cashier.
             if(mode.kind==='production'&&(!item||item.unlimitedStock||!Number.isSafeInteger(item.stockQuantity)||item.stockQuantity<1))return null;
             return item;
@@ -570,10 +594,11 @@ function buildRewardPurchasePort(pool: sql.ConnectionPool, mode: RewardPortMode)
             const r = await new sql.Request(transaction)
               .input("branchId", sql.Int, owner.branchId)
               .input("itemId", sql.Int, itemId)
+              .input("production", sql.Bit, mode.kind==='production'?1:0)
               .query(`
                 UPDATE dbo.TblLoyaltyStoreItem
                 SET StockQuantity=StockQuantity-1, UpdatedAt=GETDATE()
-                WHERE ItemID=@itemId AND ItemID IN (15,16,17,18)
+                WHERE ItemID=@itemId AND (@production=1 OR ItemID IN (15,16,17,18))
                   AND SalonID IS NULL AND IsActive=1
                   AND UnlimitedStock=0 AND StockQuantity > 0;
               `);

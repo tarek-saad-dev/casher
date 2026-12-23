@@ -87,6 +87,16 @@ describe.skipIf(!enabled)('CUT CLUB production reward purchase in disposable SQL
     process.env.CUT_CLUB_REWARD_PURCHASE_PRODUCTION='1';
     expect(await state()).toMatchObject({coins:before.coins,vouchers:before.vouchers,commands:before.commands,stock:5});
   });
+  it('sells a newly created reward linked to a real service, and refuses unlinked or archived ones',async()=>{
+    const before=await state();
+    expect(await buy('PROD-PURCHASE-KEY-0000000102',{itemId:102,expectedCoins:40})).toEqual({ok:false,reason:'unavailable'});
+    expect(await buy('PROD-PURCHASE-KEY-0000000103',{itemId:103,expectedCoins:40})).toEqual({ok:false,reason:'unavailable'});
+    const r=await buy('PROD-PURCHASE-KEY-0000000101',{itemId:101,expectedCoins:40});
+    expect(r).toMatchObject({ok:true,replayed:false,receipt:{itemId:101,coinsCharged:40,balanceAfter:before.coins-40}});
+    const stock=await pool.request().query(`SELECT StockQuantity S FROM dbo.TblLoyaltyStoreItem WHERE ItemID=101`);
+    expect(stock.recordset[0].S).toBe(0);
+    expect(await buy('PROD-PURCHASE-KEY-0000000104',{itemId:101,expectedCoins:40})).toEqual({ok:false,reason:'unavailable'});
+  });
   it('refuses when the balance is lower than the price',async()=>{
     await pool.request().query(`UPDATE dbo.TblClientLoyalty SET PointsBalance=99 WHERE ClientID=7`);
     expect(await buy('PROD-PURCHASE-KEY-0000000007')).toEqual({ok:false,reason:'unavailable'});

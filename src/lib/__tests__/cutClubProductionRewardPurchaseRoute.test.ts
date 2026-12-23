@@ -56,7 +56,7 @@ describe('CUT CLUB production website reward purchase',()=>{
   });
   it('rejects browser customer, branch or price fields before SQL',async()=>{
     Object.assign(process.env,production);
-    for(const body of [{...valid,clientId:9},{...valid,branchId:3},{...valid,priceCoins:1},{...valid,itemId:99},{...valid,expectedCoins:0},{...valid,idempotencyKey:'x'}]){
+    for(const body of [{...valid,clientId:9},{...valid,branchId:3},{...valid,priceCoins:1},{...valid,itemId:0},{...valid,itemId:'15'},{...valid,expectedCoins:0},{...valid,idempotencyKey:'x'}]){
       expect((await submit(body)).status).toBe(400);
     }
     expect(fake.pool).not.toHaveBeenCalled();

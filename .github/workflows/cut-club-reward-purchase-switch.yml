@@ -1,9 +1,10 @@
 name: CUT CLUB Reward Purchase Switch
 
 # Website reward purchase in production, owner-approved steps only:
-#   stock-report : read only, every reward with its stock.
-#   stock-reset  : every reward to StockQuantity=0 and UnlimitedStock=0 (owner request 2026-12-23),
-#                  printing every row before and after. Only stock columns change.
+#   stock-report : read only, every reward with its stock, receipt table and switch state.
+#   retire-old-rewards : owner request 2026-12-23: archive every existing reward (IsActive=0, stock 0) so
+#                  new rewards are created from scratch. Never deletes: bought vouchers stay valid.
+#                  Prints every row before and after.
 #   on           : CUT_CLUB_REWARD_PURCHASE_PRODUCTION=1 with the production DB name, branch 1 and the
 #                  salon tenant's branches 1 and 3; restart through the deploy workflow; readiness check.
 #   off          : CUT_CLUB_REWARD_PURCHASE_PRODUCTION=0; restart; readiness check.
@@ -13,12 +14,12 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: 'stock-report, stock-reset, on or off'
+        description: 'stock-report, retire-old-rewards, on or off'
         required: true
         type: choice
         options:
           - stock-report
-          - stock-reset
+          - retire-old-rewards
           - 'on'
           - 'off'
 
@@ -61,8 +62,8 @@ jobs:
           [[ -s ~/.ssh/known_hosts ]] || { echo "Could not read the VPS host key." >&2; exit 1; }
           chmod 600 ~/.ssh/known_hosts
 
-      - name: Stock report or reset
-        if: inputs.action == 'stock-report' || inputs.action == 'stock-reset'
+      - name: Stock report or retire old rewards
+        if: inputs.action == 'stock-report' || inputs.action == 'retire-old-rewards'
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
@@ -70,7 +71,7 @@ jobs:
           ACTION: ${{ inputs.action }}
         run: |
           set -euo pipefail
-          case "$ACTION" in stock-report) mode=report ;; stock-reset) mode=reset ;; *) exit 1 ;; esac
+          case "$ACTION" in stock-report) mode=report ;; retire-old-rewards) mode=retire ;; *) exit 1 ;; esac
           remote_dir="/home/casher/migration-runs/reward-stock-$RUN_KEY"
           ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "rm -rf '$remote_dir' && mkdir -p '$remote_dir'"
           rsync -az --exclude '.git' --exclude '.env' --exclude '.env.local' --exclude '.env.production' \

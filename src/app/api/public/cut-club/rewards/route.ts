@@ -1,5 +1,5 @@
 import {NextRequest,NextResponse} from 'next/server';
-import {parseMemberRewardCatalogResponse,parseStageMemberRewardCatalogResponse} from '@/lib/cut-club/memberRewardReadContract';
+import {parseMemberRewardCatalogResponse,parseStageMemberRewardCatalogResponse,parseProductionMemberRewardCatalogResponse} from '@/lib/cut-club/memberRewardReadContract';
 import {secureBffKey,ClubAuthError} from '@/lib/cut-club/memberOtp';
 import {loadMemberRewardCatalog,stageRewardCatalogEnabled,productionRewardCatalogEnabled} from '@/lib/cut-club/memberRewardsRead';
 export const runtime='nodejs';
@@ -14,8 +14,9 @@ export async function GET(req:NextRequest){
   try{
     const items=await loadMemberRewardCatalog(req.headers.get('x-cut-club-session'));
     if(!items)return respond({ok:false,code:'SESSION_REQUIRED'},401);
+    if(productionRewardCatalogEnabled())return respond(parseProductionMemberRewardCatalogResponse({ok:true,...items}));
     if(items.purchaseEnabled){
-      if(!stageRewardCatalogEnabled()&&!productionRewardCatalogEnabled())return respond({ok:false,code:'CUT_CLUB_UNAVAILABLE'},503);
+      if(!stageRewardCatalogEnabled())return respond({ok:false,code:'CUT_CLUB_UNAVAILABLE'},503);
       return respond(parseStageMemberRewardCatalogResponse({ok:true,...items}));
     }
     return respond(parseMemberRewardCatalogResponse({ok:true,...items}));

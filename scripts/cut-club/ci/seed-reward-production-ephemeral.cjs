@@ -64,7 +64,8 @@ async function run(){
       INSERT dbo.TblLoyaltyTier VALUES(1,1,1);
       INSERT dbo.TblClientLoyalty(ClientLoyaltyID,ClientID,PointsBalance,TierID,IsActive) VALUES(100,7,500,1,1);
       INSERT dbo.TblLoyaltyStoreItem(ItemID,SalonID,ServiceID,ItemType,PriceCoins,MinTierID,IsActive,UnlimitedStock,StockQuantity,ExpiresAfterDays)
-        VALUES(15,NULL,39,'FREE_SERVICE',100,1,1,0,2,30),(16,NULL,22,'FREE_SERVICE',50,1,1,1,NULL,30);
+        VALUES(15,NULL,39,'FREE_SERVICE',100,1,1,0,2,30),(16,NULL,22,'FREE_SERVICE',50,1,1,1,NULL,30),
+          (101,NULL,22,'FREE_SERVICE',40,1,1,0,1,NULL),(102,NULL,999,'FREE_SERVICE',40,1,1,0,5,NULL),(103,NULL,22,'FREE_SERVICE',40,1,0,0,5,NULL);
     `);
     // DRVO migration 049, twice: it must be re-runnable.
     const schema=fs.readFileSync('db/drvo-migrations/049-cut-club-reward-command/schema.sql','utf8');

@@ -25,7 +25,7 @@ function configuredTenant():string|null{
   try{return cutClubTenant();}catch{return null;}
 }
 type PurchaseBody={itemId:number;idempotencyKey:string;expectedCoins:number};
-async function readPurchaseBody(req:NextRequest):Promise<PurchaseBody|null>{
+async function readPurchaseBody(req:NextRequest,anyItem=false):Promise<PurchaseBody|null>{
   if(req.nextUrl.search)return null;
   let data:unknown;
   try{data=await readRewardRequestJson(req);}catch{return null;}
@@ -33,7 +33,7 @@ async function readPurchaseBody(req:NextRequest):Promise<PurchaseBody|null>{
      Object.keys(data).sort().join(',')!=='expectedCoins,idempotencyKey,itemId')
     return null;
   const {itemId,idempotencyKey,expectedCoins}=data as {itemId:unknown;idempotencyKey:unknown;expectedCoins:unknown};
-  if(!Number.isSafeInteger(itemId)||![15,16,17,18].includes(itemId as number)||!validKey(idempotencyKey)||
+  if(!Number.isSafeInteger(itemId)||(anyItem?((itemId as number)<1||(itemId as number)>2147483647):![15,16,17,18].includes(itemId as number))||!validKey(idempotencyKey)||
      typeof expectedCoins!=='number'||!Number.isFinite(expectedCoins)||expectedCoins<=0||
      expectedCoins>Number.MAX_SAFE_INTEGER/100||Number(expectedCoins.toFixed(2))!==expectedCoins)
     return null;
@@ -47,7 +47,7 @@ export async function POST(req:NextRequest){
   if(production){
     // Production: the customer comes only from the verified session, the branch
     // from server config, stock must be counted, and the price must match.
-    const body=await readPurchaseBody(req);
+    const body=await readPurchaseBody(req,true);
     if(!body)return reply({ok:false,code:'INVALID_REQUEST'},400);
     try{
       const pool=await getPool();

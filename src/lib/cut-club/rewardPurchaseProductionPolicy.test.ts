@@ -25,3 +25,20 @@ describe('productionRewardPurchaseScope',()=>{
     expect(productionRewardPurchaseScope(tenant,{...on,CUT_CLUB_STAGING_REWARD_PURCHASE_ENABLED:'true'})).toBeNull();
   });
 });
+
+import {parseProductionMemberRewardCatalogResponse} from './memberRewardReadContract';
+describe('production catalog contract',()=>{
+  const item={id:101,nameAr:'حلاقة',nameEn:'Cut',description:'',priceCoins:40,serviceId:22,stockState:'available',
+    expiresAfterDays:null,canAfford:true,serviceMappingReady:true,purchaseAvailable:true};
+  it('accepts new reward ids and per-item availability',()=>{
+    const r=parseProductionMemberRewardCatalogResponse({ok:true,balance:100,purchaseEnabled:true,items:[item,{...item,id:102,stockState:'out_of_stock',purchaseAvailable:false}]});
+    expect(r.items.map(i=>i.purchaseAvailable)).toEqual([true,false]);
+  });
+  it('never offers an item that is out of stock, unaffordable, unlinked or while purchase is off',()=>{
+    for(const bad of [{...item,stockState:'out_of_stock'},{...item,priceCoins:500,canAfford:false},{...item,serviceMappingReady:false,serviceId:null}]){
+      expect(()=>parseProductionMemberRewardCatalogResponse({ok:true,balance:100,purchaseEnabled:true,items:[bad]})).toThrow();
+    }
+    expect(()=>parseProductionMemberRewardCatalogResponse({ok:true,balance:100,purchaseEnabled:false,items:[item]})).toThrow();
+    expect(()=>parseProductionMemberRewardCatalogResponse({ok:true,balance:null,purchaseEnabled:true,items:[]})).toThrow();
+  });
+});
