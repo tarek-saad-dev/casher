@@ -98,8 +98,12 @@ export const productPostingProjectionSql=`
     p.PayrollMonth,p.NetMinor,p.EarnedMinor,p.Kind,p.OriginalPostingID,p.ReversalProofID,p.LedgerEntryID,p.OperationRequestID,p.ActorUserID,
     CASE WHEN l.ID=p.LedgerEntryID AND l.EmpID=p.SellerEmpID AND l.BranchID=p.BranchID AND l.EntryDate=p.PostingDate AND l.PayrollMonth=p.PayrollMonth
       AND l.Amount*100=p.EarnedMinor AND l.RefType=N'ProductTargetLedgerPosting' AND l.RefID=p.PostingID AND l.CashMoveID IS NULL AND l.IsVoided=0
-      AND ((p.Kind=N'credit' AND l.EntryReason=N'product_target' AND l.EntryDirection=N'credit')
-        OR (p.Kind=N'reversal' AND l.EntryReason=N'product_target_reversal' AND l.EntryDirection=N'debit'))
+      AND ((p.Kind=N'credit' AND l.EntryReason=N'product_target' AND l.EntryDirection=N'credit' AND p.OriginalPostingID IS NULL AND p.ReversalProofID IS NULL)
+        OR (p.Kind=N'reversal' AND l.EntryReason=N'product_target_reversal' AND l.EntryDirection=N'debit'
+          AND proof.ProofID=p.ReversalProofID AND proof.OriginalPostingID=p.OriginalPostingID
+          AND proof.TenantID=p.TenantID AND proof.BranchID=p.BranchID AND proof.InvType=p.InvType AND proof.InvID=p.InvID
+          AND proof.SourceRequestID=p.SourceRequestID AND proof.SourceVersion=p.SourceVersion AND proof.ReversalRequestID=p.OperationRequestID
+          AND proof.ActorUserID=p.ActorUserID AND proof.ReversalBusinessDate=p.PostingDate AND proof.EarnedMinor=p.EarnedMinor))
       THEN 1 ELSE 0 END AS LedgerMatches
   FROM dbo.ProductTargetLedgerPosting p WITH (UPDLOCK,HOLDLOCK)
   JOIN dbo.TblEmp e WITH (HOLDLOCK) ON e.EmpID=p.SellerEmpID AND e.TenantId=p.TenantID
@@ -107,6 +111,7 @@ export const productPostingProjectionSql=`
     AND src.RequestID=p.SourceRequestID AND src.SellerEmpID=p.SellerEmpID AND src.OperatorUserID=p.OperatorUserID
     AND src.BusinessDate=p.BusinessDate AND src.NetMinor=p.NetMinor AND src.EarnedMinor=p.EarnedMinor
   LEFT JOIN dbo.TblEmpLedgerEntry l WITH (UPDLOCK,HOLDLOCK) ON l.ID=p.LedgerEntryID
+  LEFT JOIN dbo.ProductTargetEarningReversalProof proof WITH (HOLDLOCK) ON proof.ProofID=p.ReversalProofID
 `;
 function normalizePosting(row:any):ProductPosting{
   if(Number(row.LedgerMatches)!==1||!positiveId(row.PostingID)||!positiveId(row.LedgerEntryID)||!positiveId(row.SellerEmpID)||
