@@ -5,6 +5,7 @@ import type {DynamicReferralFinancialQuote} from '@/lib/referrals/dynamicPosPrev
 import {Button} from '@/components/ui/button';
 import PosReferralPreview from './PosReferralPreview';
 import PosReferralRewardWallet from './PosReferralRewardWallet';
+import PosOwnReferralCode from './PosOwnReferralCode';
 export type PermanentReferralControlProps={
   active:boolean;stale:boolean;canApply:boolean;code:string|null;voucherId:number|null;walletEnabled:boolean;
   creditMinor?:number;unified?:{readOnly?:boolean;stagingPilot?:boolean;subtotalMinor:number;onVoucher:(voucher:UnifiedPosVoucher,clientId:number)=>void;onCredit:(minor:number,clientId:number)=>void};
@@ -22,6 +23,7 @@ export default function PermanentReferralControls(p:PermanentReferralControlProp
   return <section dir="rtl" className="space-y-2">
     <Button type="button" variant="outline" className="w-full" disabled={p.saving} onClick={()=>setOpen(v=>!v)} aria-expanded={open}>إحالات ومكافآت CUT CLUB</Button>
     {open&&<div className="space-y-2" key={p.dynamic?.key??p.clientId}>
+      <PosOwnReferralCode clientId={p.clientId}/>
       <PosReferralPreview clientId={p.clientId} canApply={p.canApply&&!p.saving} onApply={p.dynamic?undefined:p.onCode} dynamic={p.dynamic}/>
       {p.walletEnabled&&<PosReferralRewardWallet clientId={p.clientId} canApply={p.canApply&&!p.saving} onApply={p.onVoucher} onRemove={p.onClear} unified={p.unified}/>}
     </div>}
