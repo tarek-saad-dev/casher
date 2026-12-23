@@ -681,6 +681,8 @@ export default function PosPage() {
       return;
     }
 
+    const correctionReason=editingSaleId!==null ? window.prompt('سبب تعديل الفاتورة (لا يغيّر مبلغ التحصيل أو طريقة الدفع)')?.trim() : undefined;
+    if(editingSaleId!==null && !correctionReason){setSaveError('سبب تعديل الفاتورة مطلوب');return;}
     saveLockRef.current = true;
     setSaving(true);
     setSaveError('');
@@ -760,6 +762,7 @@ export default function PosPage() {
         ? `مبيعات / ${state.customer.Name}`
         : 'مبيعات';
       const payload = {
+        ...(editingSaleId!==null ? {reason:correctionReason} : {}),
         clientId: state.customer?.ClientID || null,
         items: state.items.map(i => ({
           proId: i.ProID,
