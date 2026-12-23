@@ -38,6 +38,7 @@ import {executeDisposableDynamicReferralSale,disposableReferralQuote} from '@/li
 import {selectReferralProgram} from '@/lib/referrals/programRules';
 import {readDisposableMonthlyChallenge} from '@/lib/referrals/programChallengeReadFixture';
 import {readDisposableReferralProgramAnalytics} from '@/lib/referrals/programAnalyticsFixture';
+import {readPosOwnReferralCode} from '@/lib/referrals/posOwnReferralCode';
 import {GET as getProgramAnalytics} from '@/app/api/admin/cut-club/referrals/programs/analytics/route';
 import {parseProgramAnalyticsResponse} from '@/lib/referrals/programAnalyticsContract';
 import {readDisposableReferralReview} from '@/lib/referrals/programReviewFixture';
@@ -579,6 +580,10 @@ describe.skipIf(!enabled)('permanent referrals real SQL shared services / dispos
      OUTPUT INSERTED.ReferralCodeID,INSERTED.ReferrerClientID VALUES(@tenant,230,N'CUT-2123456789ABCDEF01234567','2026-12-01T10:00:00'),
        (@tenant,237,N'CUT-3123456789ABCDEF01234567','2026-12-01T10:00:00');`);
    const codes=new Map<number,number>(f.recordset.map(r=>[Number(r.ReferrerClientID),Number(r.ReferralCodeID)]));
+   // The cashier's own-code read: tenant-scoped, activated code only, mobile in wa.me form.
+   expect(await readPosOwnReferralCode({tenantId:tenant,clientId:230})).toEqual({status:'ACTIVE',code:'CUT-2123456789ABCDEF01234567',successfulReferrals:0,whatsappTo:'201000000230'});
+   expect(await readPosOwnReferralCode({tenantId:tenant,clientId:231})).toEqual({status:'NOT_YET',code:null,successfulReferrals:0,whatsappTo:'201000000231'});
+   expect(await readPosOwnReferralCode({tenantId:randomUUID(),clientId:230})).toBeNull();
    const allocate=async(tx:mssql.Transaction,client:number,owner=230)=>{
     const id=7600+client;
     const r=await new mssql.Request(tx).input('tenant',mssql.UniqueIdentifier,tenant).input('code',mssql.BigInt,codes.get(owner))
