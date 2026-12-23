@@ -13,12 +13,7 @@ import { speakWithAzure } from '@/lib/queueVoice';
 interface QueueSettings {
   QueuePrefix: string;
   QueueStartNumber: number;
-  ResetQueueDaily: boolean;
   DefaultServiceMinutes: number;
-  BookingGracePeriod: number;
-  AutoNoShowAfterMin: number;
-  AllowDoubleBooking: boolean;
-  BookingPriorityMode: string;
 }
 
 interface BookingBranchInfo {
@@ -48,12 +43,7 @@ interface BookingSettings {
 const DEFAULT_SETTINGS: QueueSettings = {
   QueuePrefix: 'A',
   QueueStartNumber: 1,
-  ResetQueueDaily: true,
   DefaultServiceMinutes: 30,
-  BookingGracePeriod: 15,
-  AutoNoShowAfterMin: 30,
-  AllowDoubleBooking: false,
-  BookingPriorityMode: 'fifo',
 };
 
 const DEFAULT_BOOKING_SETTINGS: BookingSettings = {
@@ -197,12 +187,7 @@ export default function QueueBookingSettingsPage() {
           setSettings({
             QueuePrefix: queueData.settings.QueuePrefix ?? 'A',
             QueueStartNumber: queueData.settings.QueueStartNumber ?? 1,
-            ResetQueueDaily: !!queueData.settings.ResetQueueDaily,
             DefaultServiceMinutes: queueData.settings.DefaultServiceMinutes ?? 30,
-            BookingGracePeriod: queueData.settings.BookingGracePeriod ?? 15,
-            AutoNoShowAfterMin: queueData.settings.AutoNoShowAfterMin ?? 30,
-            AllowDoubleBooking: !!queueData.settings.AllowDoubleBooking,
-            BookingPriorityMode: queueData.settings.BookingPriorityMode ?? 'fifo',
           });
         }
         if (bookingData.ok && bookingData.settings) {
@@ -632,13 +617,6 @@ export default function QueueBookingSettingsPage() {
               onChange={v => set('QueueStartNumber', v)}
               min={0} max={100}
             />
-
-            <Toggle
-              label="إعادة ترقيم يومياً"
-              description="يُعاد الترقيم من البداية كل يوم"
-              checked={settings.ResetQueueDaily}
-              onChange={v => set('ResetQueueDaily', v)}
-            />
           </Section>
 
           {/* Timing */}
@@ -650,52 +628,6 @@ export default function QueueBookingSettingsPage() {
               onChange={v => set('DefaultServiceMinutes', v)}
               min={5} max={240} suffix=" د"
             />
-            <NumberInput
-              label="مهلة الحجز (تأخر مسموح)"
-              description="كم دقيقة يُسمح للعميل بالتأخر قبل اعتباره لم يحضر"
-              value={settings.BookingGracePeriod}
-              onChange={v => set('BookingGracePeriod', v)}
-              min={0} max={60} suffix=" د"
-            />
-            <NumberInput
-              label="تحديد الغياب تلقائياً بعد"
-              description="تحويل الحجز لـ«لم يحضر» بعد هذه المدة من وقت الحجز"
-              value={settings.AutoNoShowAfterMin}
-              onChange={v => set('AutoNoShowAfterMin', v)}
-              min={0} max={120} suffix=" د"
-            />
-          </Section>
-
-          {/* Booking rules */}
-          <Section title="قواعد الحجز" icon={<CalendarDays size={14} />}>
-            <Toggle
-              label="السماح بحجز مزدوج"
-              description="السماح بحجزين متعارضين لنفس الحلاق في نفس الوقت"
-              checked={settings.AllowDoubleBooking}
-              onChange={v => set('AllowDoubleBooking', v)}
-            />
-
-            <div>
-              <p className="text-sm font-medium text-foreground mb-1">نظام الأولوية</p>
-              <p className="text-xs text-muted-foreground mb-2">كيف يُرتّب الطابور عند تساوي الوقت</p>
-              <div className="flex gap-2">
-                {[
-                  { value: 'fifo', label: 'الأول يُخدَّم أولاً' },
-                  { value: 'priority', label: 'حسب الأولوية' },
-                  { value: 'booking', label: 'الحجوزات أولاً' },
-                ].map(opt => (
-                  <button
-                    key={opt.value}
-                    onClick={() => set('BookingPriorityMode', opt.value)}
-                    className="flex-1 py-2 rounded-xl border text-xs font-medium transition-all"
-                    style={settings.BookingPriorityMode === opt.value
-                      ? { borderColor: 'color-mix(in srgb, var(--brand) 50%, transparent)', background: 'color-mix(in srgb, var(--brand) 12%, transparent)', color: 'var(--brand)' }
-                      : { borderColor: 'var(--border)', background: 'transparent', color: 'var(--muted-foreground)' }
-                    }
-                  >{opt.label}</button>
-                ))}
-              </div>
-            </div>
           </Section>
 
           {/* Rare/dev tools behind one disclosure */}
