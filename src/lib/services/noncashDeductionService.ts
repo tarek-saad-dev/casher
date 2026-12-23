@@ -56,9 +56,10 @@ export const NONCASH_DEDUCTION_MUTATION_SQL = `
 
   -- A create/edit request is represented by the immutable new row. A void request is represented
   -- by its immutable VoidReason marker on the old row. Both retain the initiating actor.
-  DECLARE @ReplayId int;
-  SELECT @ReplayId=ID FROM dbo.TblEmpLedgerEntry WITH (UPDLOCK,HOLDLOCK)
+  DECLARE @ReplayId int, @ReplayCount int;
+  SELECT @ReplayId=MAX(ID), @ReplayCount=COUNT(*) FROM dbo.TblEmpLedgerEntry WITH (UPDLOCK,HOLDLOCK)
     WHERE RefType=@RefType AND EntryReason=N'deduction' AND CashMoveID IS NULL;
+  IF @ReplayCount>1 BEGIN SELECT N'CONFLICT' AS Outcome; RETURN; END;
   IF @ReplayId IS NOT NULL BEGIN
     IF @Action IN (N'create',N'edit') AND EXISTS (
       SELECT 1 FROM dbo.TblEmpLedgerEntry d
@@ -76,9 +77,10 @@ export const NONCASH_DEDUCTION_MUTATION_SQL = `
     RETURN;
   END;
 
-  DECLARE @VoidReplayId int;
-  SELECT @VoidReplayId=ID FROM dbo.TblEmpLedgerEntry WITH (UPDLOCK,HOLDLOCK)
+  DECLARE @VoidReplayId int, @VoidReplayCount int;
+  SELECT @VoidReplayId=MAX(ID), @VoidReplayCount=COUNT(*) FROM dbo.TblEmpLedgerEntry WITH (UPDLOCK,HOLDLOCK)
     WHERE VoidReason LIKE @VoidPrefix + N'%' AND EntryReason=N'deduction' AND CashMoveID IS NULL;
+  IF @VoidReplayCount>1 BEGIN SELECT N'CONFLICT' AS Outcome; RETURN; END;
   IF @VoidReplayId IS NOT NULL BEGIN
     IF @Action=N'void' AND @VoidReplayId=@OriginalID AND EXISTS (
       SELECT 1 FROM dbo.TblEmpLedgerEntry d WHERE d.ID=@VoidReplayId AND d.BranchID=@Branch AND d.EmpID=@EmpID
@@ -106,12 +108,14 @@ export const NONCASH_DEDUCTION_MUTATION_SQL = `
     IF @Action=N'void' BEGIN SELECT N'VOIDED' AS Outcome, @OriginalID AS LedgerEntryId; RETURN; END;
   END;
 
+  DECLARE @InsertedIds TABLE (ID int NOT NULL);
   INSERT dbo.TblEmpLedgerEntry
     (BranchID, EmpID, EntryDate, EntryDirection, EntryReason, Amount, PayrollMonth,
       RefType, RefID, CashMoveID, AttendanceID, Notes, IsVoided, CreatedByUserID, CreatedAt)
-    OUTPUT N'CREATED' AS Outcome, INSERTED.ID AS LedgerEntryId
+    OUTPUT INSERTED.ID INTO @InsertedIds(ID)
     VALUES (@Branch,@EmpID,@EntryDate,N'debit',N'deduction',@Amount,@Month,
       @RefType,@OriginalID,NULL,NULL,@Notes,0,@Actor,SYSDATETIME());
+  SELECT N'CREATED' AS Outcome,ID AS LedgerEntryId FROM @InsertedIds;
 `;
 
 export async function mutateNoncashDeduction(command: DeductionCommand, scope: {
