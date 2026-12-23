@@ -183,20 +183,17 @@ export default function QueueBookingSettingsPage() {
   };
 
   useEffect(() => {
-    // Fetch both queue and booking settings
-    Promise.all([
-      fetch('/api/queue/settings').then(r => r.json()),
-      fetch('/api/admin/booking-settings').then(r => r.json()),
-    ])
-      .then(([queueData, bookingData]) => {
-        if (queueData.settings) {
-          setSettings({
-            QueuePrefix: queueData.settings.QueuePrefix ?? 'A',
-            QueueStartNumber: queueData.settings.QueueStartNumber ?? 1,
-            DefaultServiceMinutes: queueData.settings.DefaultServiceMinutes ?? 30,
-          });
-        }
+    // One endpoint for both groups: /api/queue/settings used to carry the queue columns and
+    // /api/admin/booking-settings the booking ones, from the same table, with different rules.
+    fetch('/api/admin/booking-settings')
+      .then(r => r.json())
+      .then((bookingData) => {
         if (bookingData.ok && bookingData.settings) {
+          setSettings({
+            QueuePrefix: bookingData.settings.queuePrefix ?? 'A',
+            QueueStartNumber: bookingData.settings.queueStartNumber ?? 1,
+            DefaultServiceMinutes: bookingData.settings.defaultServiceMinutes ?? 30,
+          });
           if (bookingData.branch) setBookingBranch(bookingData.branch as BookingBranchInfo);
           setBookingSettings({
             salonName: bookingData.settings.salonName ?? DEFAULT_BOOKING_SETTINGS.salonName,
@@ -284,7 +281,7 @@ export default function QueueBookingSettingsPage() {
     setSaving(true);
     setError(null);
     try {
-      const res = await fetch('/api/queue/settings', {
+      const res = await fetch('/api/admin/booking-settings', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(settings),
