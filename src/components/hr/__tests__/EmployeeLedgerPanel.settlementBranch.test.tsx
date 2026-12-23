@@ -5,6 +5,12 @@ import '@testing-library/jest-dom/vitest';
 import EmployeeLedgerPanel from '@/components/hr/EmployeeLedgerPanel';
 import EmployeePayoutModal from '@/components/hr/EmployeePayoutModal';
 
+const session = vi.hoisted(() => ({ allowed: false, shift: 0 }));
+vi.mock('@/hooks/useSession', () => ({
+  useSession: () => ({ access: { isSuperAdmin: false, allowedPagePaths: session.allowed ? ['/expenses'] : [] },
+    shift: session.shift ? { ID: session.shift } : null }),
+}));
+
 vi.mock('@/components/ui/dialog', () => ({
   Dialog: ({ children, open }: { children: React.ReactNode; open: boolean }) =>
     open ? <div data-testid="dialog">{children}</div> : null,
@@ -136,7 +142,7 @@ function summaryPayload() {
 }
 
 function payoutButtons() {
-  return screen.getAllByRole('button', { name: /صرف مستحقات/ });
+  return screen.getAllByRole('button', { name: /تسوية رصيد الشهر/ });
 }
 
 describe('employee ledger dues settlement branch gate', () => {
@@ -201,6 +207,24 @@ describe('employee ledger dues settlement branch gate', () => {
     expect(screen.getByText('الفرع التشغيلي النشط')).toBeInTheDocument();
     expect(screen.getByText(/على الفرع التشغيلي النشط \(جليم\) فقط/)).toBeInTheDocument();
     expect(screen.queryByText(/صرف هذا الصف متاح فقط/)).not.toBeInTheDocument();
+  });
+
+  it('prefers ordinary expense for an eligible active shift and preserves the exceptional month route', async () => {
+  session.allowed = true;
+  session.shift = 10;
+  try {
+    render(<EmployeeLedgerPanel />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'جليم' })).toBeInTheDocument());
+    expect(screen.queryByRole('link', { name: 'مصروف على موظف' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'جليم' }));
+    await waitFor(() => expect(screen.getByRole('link', { name: 'مصروف على موظف' })).toHaveAttribute('href','/expenses'));
+    expect(screen.getByText('حالة خاصة: رصيد شهر')).toBeInTheDocument();
+    expect(global.fetch).not.toHaveBeenCalledWith(expect.stringContaining('/api/expenses'), expect.anything());
+  } finally {
+    cleanup();
+    session.allowed = false;
+    session.shift = 0;
+  }
   });
 });
 
