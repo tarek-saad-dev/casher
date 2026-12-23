@@ -16,7 +16,7 @@ IF NOT EXISTS (
   JOIN dbo.TblEmp e WITH (HOLDLOCK) ON e.EmpID = a.EmpID
   JOIN dbo.TblBranch b WITH (HOLDLOCK) ON b.BranchID = a.BranchID
   WHERE a.BranchID = @branchId AND a.EmpID = @sellerEmpId
-    AND a.IsActive = 1 AND b.IsActive = 1 AND e.isActive = 1
+    AND a.IsActive = 1 AND b.IsActive = 1 AND e.isActive = 1 AND e.TenantId=@tenantId
     AND a.EffectiveFrom <= @businessDate
     AND (a.EffectiveTo IS NULL OR a.EffectiveTo >= @businessDate)
 ) THROW 51334, 'Seller is not active at the invoice branch', 1;
@@ -62,4 +62,29 @@ export async function captureProductTargetEarning(tx: Transaction, value: Produc
     .input('lineCount',sql.Int,value.lineCount)
     .input('requestId',sql.UniqueIdentifier,value.requestId)
     .query(productTargetCaptureSql);
+}
+
+export const PRODUCT_TARGET_CAPTURE_AVAILABLE: boolean = false;
+export type PendingProductTarget = { sellerEmpId: number };
+
+/** Intentionally fixed off until corrections and ledger settlement are ready. */
+export async function completeProductTargetCapture(
+  tx: Transaction,
+  input: {
+    productTarget?: PendingProductTarget;
+    idempotency?: { tenantId: string; requestId: string; branchId: number; userId: number } | null;
+    branchId: number; userID: number; invDate: string; items: readonly unknown[];
+  },
+  invoice: { invID: number; invType: string },
+) {
+  if (!input.productTarget) return;
+  const key = input.idempotency;
+  if (!PRODUCT_TARGET_CAPTURE_AVAILABLE || !key ||
+      key.branchId !== input.branchId || key.userId !== input.userID)
+    throw new Error('Product target capture is not available for this checkout');
+  await captureProductTargetEarning(tx, {
+    tenantId: key.tenantId, requestId: key.requestId, invId: invoice.invID, invType: invoice.invType,
+    sellerEmpId: input.productTarget.sellerEmpId, operatorUserId: input.userID,
+    branchId: input.branchId, businessDate: input.invDate, lineCount: input.items.length,
+  });
 }
