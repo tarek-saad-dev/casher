@@ -42,6 +42,8 @@ export type DaySummaryProbe = {
   available: boolean;
   firstAvailableTime: string | null;
   firstAvailableDayOffset: 0 | 1 | null;
+  /** How many distinct start times on this day can actually take the selection. */
+  availableSlotCount: number;
   eligibleBarberCount: number;
   availableBarberCount: number;
 };
@@ -485,6 +487,7 @@ export async function summarizeAvailableDaysRange(args: {
         available: false,
         firstAvailableTime: null,
         firstAvailableDayOffset: null,
+        availableSlotCount: 0,
         eligibleBarberCount: 0,
         availableBarberCount: 0,
       });
@@ -548,6 +551,7 @@ export async function summarizeAvailableDaysRange(args: {
         available: false,
         firstAvailableTime: null,
         firstAvailableDayOffset: null,
+        availableSlotCount: 0,
         eligibleBarberCount: 0,
         availableBarberCount: 0,
       });
@@ -678,6 +682,7 @@ export async function summarizeAvailableDaysRange(args: {
 
     let firstTime: string | null = null;
     let firstOffset: 0 | 1 | null = null;
+    let availableSlotCount = 0;
     const availableBarbers = new Set<number>();
 
     // Build unique slot times across ALL windows (Phase 3C)
@@ -698,7 +703,11 @@ export async function summarizeAvailableDaysRange(args: {
       aD !== bD ? aD - bD : aT.localeCompare(bT),
     );
 
-    outer: for (const [time, dayOffset] of sorted) {
+    // The calendar used to stop at the first free start time and the wire then reported
+    // `availableSlotCount: 1` for any day with availability — a customer could see "1 slot" on a day
+    // with 43. Counting every free start time is cheap here: the day's contexts and busy intervals are
+    // already loaded, so this is CPU over a list we have.
+    for (const [time, dayOffset] of sorted) {
       const slotDate = dayOffset === 1 ? nextDate(date) : date;
       const slotStartMs = salonDateTimeToMs(slotDate, time, timezone);
       for (const ctx of contexts) {
@@ -715,12 +724,12 @@ export async function summarizeAvailableDaysRange(args: {
         });
         if (r.available) {
           availableBarbers.add(ctx.empId);
+          availableSlotCount += 1;
           if (firstTime == null) {
             firstTime = time;
             firstOffset = dayOffset;
-            // For calendar we only need first free time — stop once found.
-            break outer;
           }
+          break;
         }
       }
     }
@@ -730,6 +739,7 @@ export async function summarizeAvailableDaysRange(args: {
       available: firstTime != null,
       firstAvailableTime: firstTime,
       firstAvailableDayOffset: firstOffset,
+      availableSlotCount,
       eligibleBarberCount: contexts.length,
       availableBarberCount: availableBarbers.size || (firstTime ? 1 : 0),
     });
