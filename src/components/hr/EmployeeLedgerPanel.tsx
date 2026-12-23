@@ -829,8 +829,8 @@ export default function EmployeeLedgerPanel() {
                         <div className="flex flex-wrap gap-1">
                           {offerOrdinaryExpense && br.branchId === operatingBranch?.branchId ? (
                             <>
-                                <Link className="inline-flex h-8 items-center rounded-md border border-border px-3 text-xs" href="/expenses" onClick={e => e.stopPropagation()}>صرف المصروف</Link>
-                              <p className="basis-full text-xs text-muted-foreground">صفحة المصروفات مش بتختار الموظف تلقائيًا. اختار فئته المربوطة من غير تخمين؛ لو مش واضحة، ما تسجّلش العملية دي كمصروف عادي.</p>
+                                <Link className="inline-flex h-8 items-center rounded-md border border-border px-3 text-xs" href={`/expenses?withdrawEmployeeId=${row.empId}&expectedBranchId=${br.branchId}`} onClick={e => e.stopPropagation()}>صرف المصروف</Link>
+                              <p className="basis-full text-xs text-muted-foreground">النظام يختار فئة الموظف بعد التحقق من الربط. لو الربط مش واضح، العملية مش هتتسجل.</p>
                               <details onClick={e => e.stopPropagation()} className="text-xs">
                                 <summary className="cursor-pointer text-muted-foreground">حالة خاصة: رصيد شهر</summary>
                           <Button
