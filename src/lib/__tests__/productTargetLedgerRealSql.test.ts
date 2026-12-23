@@ -148,6 +148,7 @@ describe.runIf(process.env.PRODUCT_LEDGER_FIXTURE==='1')('product ledger and pay
       const a1=await inTx(tx=>allocateProductTargetPayout(tx,scope,allocation(c1,1,1500,201)));
       const ar=await inTx(tx=>allocateProductTargetPayout(tx,scope,allocation(c1,1,1500,201)));
       expect(ar.replayed).toBe(true);expect(a1.allocation.AllocationID).toBe(ar.allocation.AllocationID);
+      await expect(pool.request().input('id',genuineSql.Int,a1.allocation.AllocationID).input('request',genuineSql.UniqueIdentifier,key(299)).query("INSERT dbo.ProductTargetPayoutAllocation(TenantID,BranchID,SellerEmpID,PayrollMonth,CreditPostingID,PayoutLedgerEntryID,AmountMinor,Kind,OriginalAllocationID,OperationRequestID,ActorUserID,Reason) SELECT TenantID,BranchID,SellerEmpID,PayrollMonth,CreditPostingID,PayoutLedgerEntryID,AmountMinor-1,N'reverse',AllocationID,@request,ActorUserID,N'invalid partial reverse' FROM dbo.ProductTargetPayoutAllocation WHERE AllocationID=@id")).rejects.toThrow();
       await expect(inTx(tx=>allocateProductTargetPayout(tx,scope,allocation(c1,1,600,203)))).rejects.toThrow('exceeds');
       await inTx(tx=>allocateProductTargetPayout(tx,scope,allocation(c1,1,500,204)));
       await inTx(tx=>allocateProductTargetPayout(tx,scope,allocation(c2,1,1000,205)));
