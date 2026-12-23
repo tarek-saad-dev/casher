@@ -1,3 +1,6 @@
+import { allocateExistingProductWithdrawal } from '@/lib/services/productTargetWithdrawalPurpose';
+import { assertProductPayoutCashCanMutate } from '@/lib/services/productPayoutCashMutationGuard';
+import { ProductTargetLedgerError } from '@/lib/services/productTargetLedgerService';
 import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
 import { isEmployeeLedgerDualWriteEnabled } from '@/lib/employeeLedgerConfig';
 import { tenantIdForBranchContext } from '@/platform/masterData/tenantScope';
@@ -123,12 +126,21 @@ export async function POST(req: NextRequest) {
   };
 
   try {
-    const body: CreateExpensePayload & { idempotencyKey?: unknown; employeeWithdrawal?: { employeeId?: number; expectedBranchId?: number } } = await req.json();
+    const body: CreateExpensePayload & { idempotencyKey?: unknown; employeeWithdrawal?: { employeeId?: number; expectedBranchId?: number; purpose?: unknown; creditPostingId?: unknown } } = await req.json();
     const explicit = Object.hasOwn(body, 'employeeWithdrawal');
     const employeeScope = body.employeeWithdrawal;
     const validId = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0 && v <= 2147483647;
     if (explicit && (!validId(employeeScope?.employeeId) || !validId(employeeScope?.expectedBranchId))) {
       return NextResponse.json({ error: 'اختار الموظف والفرع المطلوبين.' }, { status: 400 });
+    }
+    const productIntent=employeeScope?.purpose==='product';
+    if(employeeScope&&(employeeScope.purpose!==undefined&&employeeScope.purpose!=='ordinary'&&!productIntent
+      || productIntent&&!validId(employeeScope.creditPostingId)
+      || !productIntent&&employeeScope.creditPostingId!==undefined)){
+      return NextResponse.json({error:'الغرض من سحب الموظف غير صالح.'},{status:400});
+    }
+    if(productIntent&&(process.env.PRODUCT_TARGET_LEDGER_ENABLED!=='true'||process.env.PRODUCT_TARGET_PAYOUT_ALLOCATION_ENABLED!=='true')){
+      return NextResponse.json({error:'صرف تارجت المنتجات غير مفعل.'},{status:409});
     }
     log('request-received', { amount: body.amount, expINID: body.expINID, paymentMethodId: body.paymentMethodId });
 
@@ -241,6 +253,8 @@ export async function POST(req: NextRequest) {
           notes: notesText,
           idempotencyKey,
           invTime,
+          ...(employeeTenant&&employeeScope?{employeePurpose:{employeeId:employeeScope.employeeId!,branchId:gated.branch.branchId,actorUserId:userID,
+            purpose:productIntent?{kind:'product' as const,creditPostingId:employeeScope.creditPostingId as number,requestId:idempotencyKey}:{kind:'ordinary' as const}}}:{}),
         });
 
         const ledgerResult = employeeTenant && result.idempotentReplay ? { ledgerDualWrite: true, outcome: undefined } : await maybeSyncAdvanceLedgerForExpenseCashMove(db, transaction, {
@@ -256,6 +270,18 @@ export async function POST(req: NextRequest) {
           categoryId: body.expINID, methodId: body.paymentMethodId, cashMoveId: result.cashMoveId,
         }))) throw new Error('EMPLOYEE_WITHDRAWAL_LINK_REQUIRED');
 
+        let productTargetAllocatedMinor=0;
+        if(employeeTenant&&employeeScope&&productIntent){
+          const linked=await allocateExistingProductWithdrawal(transaction,{tenantId:employeeTenant,branchId:gated.branch.branchId,actorUserId:userID},{
+            employeeId:employeeScope.employeeId!,payrollMonth:invDate.slice(0,7),cashMoveId:result.cashMoveId,amountMinor:Math.round(amount*100),
+            creditPostingId:employeeScope.creditPostingId as number,requestId:idempotencyKey,idempotentReplay:result.idempotentReplay,
+          });
+          productTargetAllocatedMinor=linked.allocation.AmountMinor;
+        }else if(employeeTenant&&result.idempotentReplay){
+          try{await assertProductPayoutCashCanMutate(transaction,result.cashMoveId,true);}
+          catch(error){if((error as {statusCode?:number}).statusCode===409)throw Object.assign(new Error('الغرض الأصلي للسحب مرتبط بتارجت المنتجات.'),{statusCode:409});throw error;}
+        }
+
         const invRes = await new sql.Request(transaction)
           .input('id', sql.Int, result.cashMoveId)
           .query(`SELECT invID FROM dbo.TblCashMove WHERE ID = @id`);
@@ -265,10 +291,11 @@ export async function POST(req: NextRequest) {
           invID: invRes.recordset[0]?.invID as number,
           ledgerResult,
           idempotentReplay: result.idempotentReplay,
+          productTargetAllocatedMinor,
         };
       });
 
-      const advanceWa = employeeTenant && created.idempotentReplay ? { scheduled: false } : await maybeScheduleAdvanceWhatsAppFromExpenseCategory({
+      const advanceWa = productIntent || employeeTenant && created.idempotentReplay ? { scheduled: false } : await maybeScheduleAdvanceWhatsAppFromExpenseCategory({
         branchId: gated.branch.branchId,
         expINID: body.expINID,
         invID: created.invID,
@@ -284,12 +311,16 @@ export async function POST(req: NextRequest) {
         amount,
         duplicate: created.idempotentReplay,
         ledgerDualWrite: created.ledgerResult.ledgerDualWrite,
+        productTargetAllocatedMinor:created.productTargetAllocatedMinor,
         ledgerSync: created.ledgerResult.outcome ?? null,
         advanceWhatsApp: advanceWa.scheduled,
       }, { status: created.idempotentReplay ? 200 : 201 });
     } catch (err) {
       if (err instanceof Error && err.message === 'EMPLOYEE_WITHDRAWAL_LINK_REQUIRED') {
         return NextResponse.json({ error: 'تعذر إثبات ربط المصروف بهذا الموظف. لم يتم تسجيل حركة جديدة.' }, { status: 409 });
+      }
+      if(err instanceof ProductTargetLedgerError||(err as {statusCode?:number})?.statusCode===409){
+        return NextResponse.json({error:err instanceof Error?err.message:'تعذر إثبات الغرض من السحب.'},{status:409});
       }
       if (err instanceof EmployeeLedgerDualWriteError) {
         log('ledger-dual-write-error', { error: err.message });
