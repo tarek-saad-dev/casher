@@ -79,10 +79,8 @@ describe('Phase E — dead code decisions', () => {
     expect(modal).not.toContain('BookingStepReview');
   });
 
-  it('CreateQueueDrawer retained as documented orphan', () => {
-    const orphan = read('src/components/operations/CreateQueueDrawer.tsx');
-    expect(orphan).toContain('LEGACY / ORPHAN');
-    expect(orphan).toContain('export function CreateQueueDrawer');
+  it('CreateQueueDrawer is deleted, not kept as an orphan', () => {
+    expect(existsSync(join(root, 'src/components/operations/CreateQueueDrawer.tsx'))).toBe(false);
     const page = read('src/app/operations/OperationsPageClient.tsx');
     expect(page).not.toContain('operations/CreateQueueDrawer');
   });

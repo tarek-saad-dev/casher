@@ -15,7 +15,6 @@ export const ROUTE_APP_FAMILIES: ReadonlyArray<{ prefix: string; app: AppRegistr
   { prefix: '/api/operations/booking-packages', app: 'booking' },
   { prefix: '/api/operations/affected-bookings', app: 'booking' },
   { prefix: '/api/admin/booking', app: 'booking' },
-  { prefix: '/api/admin/booking-control', app: 'booking' },
   { prefix: '/api/admin/booking-debug', app: 'booking' },
   { prefix: '/api/admin/booking-settings', app: 'booking' },
 
