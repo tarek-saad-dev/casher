@@ -901,6 +901,10 @@ async function buildAvailableDayWire(args: {
     }
   }
 
+  // The slot engine tells us WHY a specific barber has no slots — off, or working at another
+  // branch. That reason used to be swallowed here and every case came back as «barber_day_off»,
+  // so the calendar said «الحلاق في إجازة» for a barber who was actually working at another branch.
+  let noSlotsCode: string | null = null;
   const slots = await listSlotsForPreloadedContext({
     branchCtx,
     selected,
@@ -908,19 +912,35 @@ async function buildAvailableDayWire(args: {
     empId,
     summaryOnly: true,
   }).catch((err) => {
-    if (err instanceof PublicBookingAvailabilityError && err.code === 'NO_ELIGIBLE_BARBER') {
-      return null;
-    }
-    if (
-      err instanceof PublicBookingAvailabilityError &&
-      (err.code === 'BARBER_DAY_OFF' || err.code === 'BARBER_AVAILABLE_AT_DIFFERENT_BRANCH')
-    ) {
-      return null;
+    if (err instanceof PublicBookingAvailabilityError) {
+      if (
+        err.code === 'NO_ELIGIBLE_BARBER' ||
+        err.code === 'BARBER_DAY_OFF' ||
+        err.code === 'BARBER_AVAILABLE_AT_DIFFERENT_BRANCH'
+      ) {
+        noSlotsCode = err.code;
+        return null;
+      }
     }
     throw err;
   });
 
   if (!slots) {
+    if (empId && noSlotsCode === 'BARBER_AVAILABLE_AT_DIFFERENT_BRANCH') {
+      const g = await resolveEmployeeGlobalSchedule({ empId, workDate: date, publicOnly: true });
+      const other = g.branches.find((b) => b.isWorking && b.branchId !== branchCtx.branchId);
+      return {
+        date,
+        status: 'barber_at_different_branch',
+        isAvailable: false,
+        availableSlotCount: 0,
+        firstAvailableTime: null,
+        firstAvailableDayOffset: null,
+        ...(other
+          ? { otherBranch: { branchCode: other.branchCode, branchName: other.branchName } }
+          : {}),
+      };
+    }
     return {
       date,
       status: empId ? 'barber_day_off' : 'no_eligible_barber',
