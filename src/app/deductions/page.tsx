@@ -562,7 +562,7 @@ export default function DeductionsPage() {
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5 mb-0.5">
-                            <span className="text-sm font-bold truncate">{deduction.EmpName}</span>
+                            <span className="text-sm font-bold truncate">{deduction.EmpName || 'مستفيد غير مثبت'}</span>
                             <Badge variant="outline" className="text-[9px] h-4 px-1">
                               #{deduction.invID}
                             </Badge>
