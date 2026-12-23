@@ -32,7 +32,7 @@ export async function readProductWithdrawalPurpose(tx:Transaction,scope:ProductT
   if(ids.recordset.length>500)return invalid('Employee product proof exceeds bounded limit');
   // Exact posting proof + ledger count detects orphan/invalid entries. No
   // product amount is inferred from an untyped payroll or cash label.
-  const verified=await readVerifiedProductAllocatedWithdrawals(tx,scope,month);
+  const verified=await readVerifiedProductAllocatedWithdrawals(tx,scope,month,employeeId);
   if(!verified.available)return invalid('Product allocation proof unavailable');
   const totals=await bind().query(`SELECT COALESCE(SUM(CASE WHEN EntryDirection=N'credit' THEN Amount*100 ELSE -Amount*100 END),0) AS TotalMinor,
     SUM(CASE WHEN EntryReason IN(N'product_target',N'product_target_reversal') THEN 1 ELSE 0 END) AS ProductCount
