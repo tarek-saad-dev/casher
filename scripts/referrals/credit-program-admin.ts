@@ -7,6 +7,12 @@
  *
  *   --mode=list-admins                 read only: active admin users (id and user name)
  *   --mode=apply --run-as=<UserID>     create the draft and approve it, idempotent by name
+ *   --mode=apply-coins --run-as=<UserID>
+ *                                      owner decision 2026-12-23: the code owner gets 25 CUT Coins per referred
+ *                                      friend's first paid invoice instead of 50 EGP credit. Approves the coins
+ *                                      program (higher priority, so it is the one the cashier picks), then ends
+ *                                      the credit program. Credit already earned stays spendable. Idempotent.
+ *                                      Run it only after the live-coins switch, so coin awards are allowed.
  *
  * The program values are fixed here (owner approval, 2026-12-22): friend 50% off the first visit,
  * 50 EGP credit to the code owner per referred friend's first paid invoice, all branches and
@@ -32,6 +38,12 @@ export const PROGRAM_RULES = {
   branchIds: [], serviceIds: [], minimumInvoiceMinor: 1, friendDiscountBps: 5000,
   reward: { kind: 'PER_REFERRAL', unit: 'CREDIT_MINOR', amount: 5000 },
 } as const;
+export const COINS_PROGRAM_NAME = 'CUT CLUB referral coins 25';
+export const COINS_PROGRAM_RULES = {
+  ...PROGRAM_RULES,
+  priority: 110,
+  reward: { kind: 'PER_REFERRAL', unit: 'COINS', amount: 25 },
+} as const;
 const ORIGIN = 'http://localhost:3000';
 
 function arg(name: string) {
@@ -55,7 +67,9 @@ async function main() {
       for (const row of r.recordset) console.log(`ADMIN ${row.UserID} ${row.UserName}`);
       return;
     }
-    if (mode !== 'apply') fail('mode must be list-admins or apply');
+    if (mode !== 'apply' && mode !== 'apply-coins') fail('mode must be list-admins, apply or apply-coins');
+    if (mode === 'apply-coins' && process.env.REFERRAL_DYNAMIC_PRODUCTION_COIN_AWARD !== '1')
+      fail('coin awards are off in this environment; run the live-coins switch first');
     const runAs = Number(arg('run-as'));
     if (!Number.isSafeInteger(runAs) || runAs < 1) fail('run-as must be a user id');
     const tenantId = String(process.env.CUT_CLUB_AUTH_TENANT_ID ?? '').trim();
@@ -88,23 +102,46 @@ async function main() {
     if (list.status !== 200) fail(`list drafts returned ${list.status} ${JSON.stringify(list.data)}`);
     const drafts = (list.data?.rows ?? []) as Array<{ programId: string; name: string; version: number }>;
     if (list.data?.hasMore) fail('more than 100 drafts; check by hand');
-    let programId = drafts.find((d) => d.name === PROGRAM_NAME)?.programId;
-    if (!programId) {
-      const saved = await call('POST', base, { programId: null, expectedVersion: 0, name: PROGRAM_NAME, rules: PROGRAM_RULES });
-      if (saved.status !== 201) fail(`save draft returned ${saved.status} ${JSON.stringify(saved.data)}`);
-      programId = String((saved.data?.draft as { programId: string }).programId);
-      console.log(`DRAFT_SAVED ${programId}`);
-    } else console.log(`DRAFT_EXISTS ${programId}`);
-    const state = await call('GET', `${base}/lifecycle?programId=${programId}`);
-    if (state.status !== 200) fail(`read lifecycle returned ${state.status} ${JSON.stringify(state.data)}`);
-    if (!state.data?.event) {
-      const approved = await call('POST', `${base}/lifecycle`, { programId, expectedRevision: 0, programVersion: 1, action: 'APPROVE' });
-      if (approved.status !== 201) fail(`approve returned ${approved.status} ${JSON.stringify(approved.data)}`);
-      console.log(`APPROVED phase=${approved.data?.phase}`);
-    } else console.log(`ALREADY_DECIDED state=${(state.data.event as { state: string }).state} phase=${state.data.phase}`);
-    const final = await call('GET', `${base}/lifecycle?programId=${programId}`);
-    console.log(`PROGRAM ${programId} phase=${final.data?.phase}`);
-    if (final.data?.phase !== 'IN_WINDOW') fail('program is not in window after approval');
+    const lifecycle = async (programId: string) => {
+      const state = await call('GET', `${base}/lifecycle?programId=${programId}`);
+      if (state.status !== 200) fail(`read lifecycle returned ${state.status} ${JSON.stringify(state.data)}`);
+      return state.data as { event: { state: string; revision: number; programVersion: number } | null; phase: string } | null;
+    };
+    const approve = async (name: string, rules: unknown) => {
+      let programId = drafts.find((d) => d.name === name)?.programId;
+      if (!programId) {
+        const saved = await call('POST', base, { programId: null, expectedVersion: 0, name, rules });
+        if (saved.status !== 201) fail(`save draft returned ${saved.status} ${JSON.stringify(saved.data)}`);
+        programId = String((saved.data?.draft as { programId: string }).programId);
+        console.log(`DRAFT_SAVED ${programId} ${name}`);
+      } else console.log(`DRAFT_EXISTS ${programId} ${name}`);
+      const state = await lifecycle(programId);
+      if (!state?.event) {
+        const approved = await call('POST', `${base}/lifecycle`, { programId, expectedRevision: 0, programVersion: 1, action: 'APPROVE' });
+        if (approved.status !== 201) fail(`approve returned ${approved.status} ${JSON.stringify(approved.data)}`);
+        console.log(`APPROVED phase=${approved.data?.phase}`);
+      } else console.log(`ALREADY_DECIDED state=${state.event.state} phase=${state.phase}`);
+      const final = await lifecycle(programId);
+      console.log(`PROGRAM ${programId} phase=${final?.phase}`);
+      if (final?.phase !== 'IN_WINDOW') fail(`${name} is not in window after approval`);
+      return programId;
+    };
+    if (mode === 'apply') {
+      await approve(PROGRAM_NAME, PROGRAM_RULES);
+      return;
+    }
+    // apply-coins: coins program first, so a referral always finds an approved program, then end credit.
+    await approve(COINS_PROGRAM_NAME, COINS_PROGRAM_RULES);
+    const creditId = drafts.find((d) => d.name === PROGRAM_NAME)?.programId;
+    if (!creditId) { console.log('CREDIT_PROGRAM_NOT_FOUND nothing to end'); return; }
+    const credit = await lifecycle(creditId);
+    if (!credit?.event) { console.log(`CREDIT_PROGRAM ${creditId} was never approved; nothing to end`); return; }
+    if (credit.event.state === 'ENDED') { console.log(`CREDIT_PROGRAM ${creditId} already ended`); return; }
+    const ended = await call('POST', `${base}/lifecycle`, { programId: creditId, expectedRevision: credit.event.revision, programVersion: credit.event.programVersion, action: 'END' });
+    if (ended.status !== 201) fail(`end credit program returned ${ended.status} ${JSON.stringify(ended.data)}`);
+    const after = await lifecycle(creditId);
+    console.log(`CREDIT_PROGRAM ${creditId} phase=${after?.phase}`);
+    if (after?.phase !== 'ENDED') fail('credit program did not end');
   } finally {
     await closePool();
   }
