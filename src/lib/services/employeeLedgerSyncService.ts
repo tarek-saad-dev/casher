@@ -351,7 +351,9 @@ async function fetchAdvanceRows(
     OUTER APPLY (
       SELECT COUNT(*) AS TypedDeductionCount,
         ISNULL(SUM(CASE WHEN l.RefType=N'TblCashMove' AND l.RefID=cm.ID AND l.CashMoveID=cm.ID
-          AND l.BranchID=cm.BranchID AND l.EmpID=m.EmpID AND l.EntryDirection=N'debit' THEN 1 ELSE 0 END),0) AS ExactDeductionCount
+          AND l.BranchID=cm.BranchID AND l.EmpID=m.EmpID AND l.EntryDirection=N'debit'
+          AND l.EntryDate=CONVERT(date,cm.invDate) AND l.PayrollMonth=CONVERT(nvarchar(7),cm.invDate,126)
+          AND l.Amount=cm.GrandTolal THEN 1 ELSE 0 END),0) AS ExactDeductionCount
       FROM dbo.TblEmpLedgerEntry l
       WHERE l.EntryReason=N'deduction' AND l.IsVoided=0
         AND (l.CashMoveID=cm.ID OR (l.RefType=N'TblCashMove' AND l.RefID=cm.ID))
