@@ -1,6 +1,10 @@
 {
-  "action": "PLAN",
+  "action": "APPLY",
   "requested_by": "tarek-saad-dev",
   "pr_number": 805,
-  "target_sha": "23aefed5df3522115a123ef99b9c0e06524b4ae0"
+  "target_sha": "23aefed5df3522115a123ef99b9c0e06524b4ae0",
+  "manifest_digest": "2257b65993f08a5d27a1c570fbdb25d57ccbbf377a9204a9e19dae1c046e21b2",
+  "migrations": ["cut-club-reward-pricing-v2"],
+  "backup_reference": "/var/opt/mssql/backup/last132_20261223T173152Z.bak",
+  "approval": "TAREK_APPROVED_PRODUCTION_MIGRATION"
 }
