@@ -99,8 +99,8 @@ export interface PartnersMonthlyReportCore {
     totalShopRevenue: number;
     totalPaidSalaryAndAdvances: number;
     totalSalaryAndTarget?: number;
-    totalEntitlementDeductions?: number;
-    totalNetEntitlement?: number;
+    totalEntitlementDeductions?: number | null;
+    totalNetEntitlement?: number | null;
     totalAdvanceExcess?: number;
   };
 

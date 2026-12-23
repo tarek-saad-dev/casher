@@ -173,8 +173,8 @@ export async function buildPartnersMonthlyReport(
   }));
 
   const employeeSummaryTotals = {
-    ...(numbersMode === 'live' ? { totalEntitlementDeductions: roundMoney(employeeSummary.reduce((sum, row) => sum + (row.entitlement.basis === 'ledger' ? row.entitlement.deductions : 0), 0)) } : {}),
-    totalNetEntitlement: roundMoney(employeeSummary.reduce((sum, row) => sum + row.entitlement.net, 0)),
+    ...(numbersMode === 'live' ? { totalEntitlementDeductions: employeeSummary.some(row => row.entitlement.net === null) ? null : roundMoney(employeeSummary.reduce((sum, row) => sum + (row.entitlement.basis === 'ledger' ? (row.entitlement.deductions ?? 0) : 0), 0)) } : {}),
+    totalNetEntitlement: employeeSummary.some(row => row.entitlement.net === null) ? null : roundMoney(employeeSummary.reduce((sum, row) => sum + (row.entitlement.net ?? 0), 0)),
     totalShopRevenue: roundMoney(
       employeeSummary.reduce((sum, row) => sum + (row.shopRevenue ?? 0), 0)
     ),

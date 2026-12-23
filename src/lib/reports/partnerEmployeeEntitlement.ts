@@ -1,9 +1,9 @@
 import { roundMoney } from '@/lib/reportMonthUtils';
 
-export type PartnerEntitlementEvidence = { deductions: number; verifiedPeriodWithdrawals: number | null };
+export type PartnerEntitlementEvidence = { deductions: number; ambiguousDeductions?: boolean; verifiedPeriodWithdrawals: number | null };
 export type PartnerEmployeeEntitlement =
-  | { net: number; basis: 'controlled' }
-  | { gross: number; deductions: number; net: number; basis: 'ledger'; verifiedPeriodWithdrawals: number | null };
+  | { net: number | null; basis: 'controlled' }
+  | { gross: number; deductions: number | null; net: number | null; basis: 'ledger'; verifiedPeriodWithdrawals: number | null };
 
 /** A separate display projection only; never a P&L or cash-balance formula. */
 export function projectPartnerEntitlement(args: {
@@ -12,17 +12,20 @@ export function projectPartnerEntitlement(args: {
 }): PartnerEmployeeEntitlement {
   const gross = roundMoney(args.gross);
   const deductions = roundMoney(args.evidence.deductions);
-  const net = roundMoney(gross - deductions);
+  const net = args.evidence.ambiguousDeductions ? null : roundMoney(gross - deductions);
   return args.basis === 'controlled' ? { net, basis: 'controlled' } : {
-    gross, deductions, net, basis: 'ledger', verifiedPeriodWithdrawals: args.evidence.verifiedPeriodWithdrawals,
+    gross, deductions: args.evidence.ambiguousDeductions ? null : deductions, net, basis: 'ledger', verifiedPeriodWithdrawals: args.evidence.verifiedPeriodWithdrawals,
   };
 }
 
 /** Exact ledger reason, not generic adjustments. Explicit payroll month wins over posting date. */
 export const partnerDeductionEvidenceSql = `
-  SELECT l.EmpID, SUM(l.Amount) AS amount
+  SELECT l.EmpID, SUM(CASE WHEN link.peerCount <= 1 THEN l.Amount ELSE 0 END) AS amount,
+    MAX(CASE WHEN link.peerCount > 1 THEN 1 ELSE 0 END) AS ambiguous
   FROM dbo.TblEmpLedgerEntry l
   INNER JOIN dbo.TblEmp e ON e.EmpID=l.EmpID AND e.TenantId=@tenantId
+  OUTER APPLY (SELECT COUNT_BIG(*) AS peerCount FROM dbo.TblEmpLedgerEntry other
+    WHERE other.CashMoveID=l.CashMoveID AND other.IsVoided=0) link
   WHERE l.BranchID=@branchId AND l.IsVoided=0 AND l.EntryDirection=N'debit'
     AND l.EntryReason=N'deduction'
     AND (l.PayrollMonth=@payrollMonth OR (l.PayrollMonth IS NULL

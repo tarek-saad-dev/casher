@@ -463,7 +463,7 @@ export async function generatePartnersReportPDF(input: PartnersReportPdfInput): 
               <td class="num emerald">${
                 row.shopRevenue == null ? '—' : formatCurrency(row.shopRevenue)
               }</td>
-              <td class="num">${row.entitlement?.net === undefined ? "غير متاح" : formatCurrency(row.entitlement.net)}</td>
+              <td class="num">${row.entitlement?.net == null ? "يحتاج مراجعة" : formatCurrency(row.entitlement.net)}</td>
               <td class="num">${formatCurrency(row.advanceExcess)}</td>
               
             </tr>`
@@ -475,7 +475,7 @@ export async function generatePartnersReportPDF(input: PartnersReportPdfInput): 
       ? `<tr class="total">
           <td>الإجمالي</td>
           <td class="num emerald">${formatCurrency(shopRevenue)}</td>
-          <td class="num">${report.employeeSummaryTotals.totalNetEntitlement === undefined ? "غير متاح" : formatCurrency(report.employeeSummaryTotals.totalNetEntitlement)}</td>
+          <td class="num">${report.employeeSummaryTotals.totalNetEntitlement == null ? "يحتاج مراجعة" : formatCurrency(report.employeeSummaryTotals.totalNetEntitlement)}</td>
           <td class="num">${formatCurrency(report.employeeSummaryTotals.totalAdvanceExcess ?? 0)}</td>
           
         </tr>`

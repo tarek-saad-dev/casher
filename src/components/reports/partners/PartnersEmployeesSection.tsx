@@ -73,7 +73,7 @@ export default function PartnersEmployeesSection({
                   label="صافي المستحق"
                   value={
                     <span className="flex flex-col items-end gap-0.5">
-                      <span>{row.entitlement?.net !== undefined ? formatPartnersCurrency(row.entitlement.net) : "غير متاح"}</span>
+                      <span>{row.entitlement?.net != null ? formatPartnersCurrency(row.entitlement.net) : "يحتاج مراجعة"}</span>
                     </span>
                   }
                   valueClassName="text-warning"
@@ -96,7 +96,7 @@ export default function PartnersEmployeesSection({
               <h3 className="text-base font-bold text-foreground">الإجمالي</h3>
               <MobileValueRow
                 label="إجمالي صافي المستحق"
-                value={totals.totalNetEntitlement !== undefined ? formatPartnersCurrency(totals.totalNetEntitlement) : "غير متاح"}
+                value={totals.totalNetEntitlement != null ? formatPartnersCurrency(totals.totalNetEntitlement) : "يحتاج مراجعة"}
                 valueClassName="text-warning"
               />
               <MobileValueRow
@@ -133,7 +133,7 @@ export default function PartnersEmployeesSection({
                     </td>
                     <td className="py-3 px-2 tabular-nums">
                       <span className="block text-warning font-medium">
-                        {row.entitlement?.net !== undefined ? formatPartnersCurrency(row.entitlement.net) : "غير متاح"}
+                        {row.entitlement?.net != null ? formatPartnersCurrency(row.entitlement.net) : "يحتاج مراجعة"}
                       </span>
                     </td>
                     <td className="py-3 px-2 tabular-nums">
@@ -154,7 +154,7 @@ export default function PartnersEmployeesSection({
                       إجمالي صافي المستحق
                     </span>
                     <span className="text-warning print:text-amber-700">
-                      {totals.totalNetEntitlement !== undefined ? formatPartnersCurrency(totals.totalNetEntitlement) : "غير متاح"}
+                      {totals.totalNetEntitlement != null ? formatPartnersCurrency(totals.totalNetEntitlement) : "يحتاج مراجعة"}
                     </span>
                   </td>
                   <td className="py-3 px-2 tabular-nums">

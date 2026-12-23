@@ -12,6 +12,10 @@ describe('partner employee entitlement is a display projection', () => {
       .toEqual({gross:7000,deductions:2000,net:5000,basis:'ledger',verifiedPeriodWithdrawals:3000});
     expect(projectPartnerEntitlement({gross:7000,evidence:{deductions:2000,verifiedPeriodWithdrawals:null},basis:'ledger'})).toMatchObject({verifiedPeriodWithdrawals:null});
   });
+  it('withholds net if a cash link is ambiguous rather than guessing a deduction', () => {
+    expect(projectPartnerEntitlement({gross:7000,evidence:{deductions:2000,ambiguousDeductions:true,verifiedPeriodWithdrawals:3000},basis:'controlled'})).toEqual({net:null,basis:'controlled'});
+    expect(partnerDeductionEvidenceSql).toContain('link.peerCount > 1');
+  });
   it('uses explicit payroll month even for late posting and excludes unrelated adjustments', () => {
     expect(partnerDeductionEvidenceSql).toContain("l.EntryReason=N'deduction'");
     expect(partnerDeductionEvidenceSql).not.toContain('adjustment');

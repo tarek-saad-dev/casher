@@ -66,18 +66,20 @@ jobs:
           (8,1,6,1,N'debit',N'deduction',900,N'2026-12','20261201',NULL),
           (9,1,6,0,N'debit',N'advance',700,N'2026-12','20261201',12),
           (10,1,6,0,N'debit',N'deduction',1000,N'2026-11','20261201',NULL),
-          (11,2,6,0,N'debit',N'deduction',900,N'2026-12','20261201',NULL);
+          (11,2,6,0,N'debit',N'deduction',900,N'2026-12','20261201',NULL),
+          (12,1,6,0,N'debit',N'deduction',20,N'2026-12','20261201',13),
+          (13,1,6,0,N'debit',N'advance',15,N'2026-12','20261201',13);
           INSERT dbo.TblCashMove VALUES
           (10,6,3000,N'مصروفات',N'out',0,NULL,'20261201'),
           (11,6,400,N'مصروفات',N'out',0,NULL,'20261201'),
           (12,6,700,N'مصروفات',N'out',1,NULL,'20261201');
-          CREATE TABLE #deductions(EmpID int,amount decimal(12,2));
+          CREATE TABLE #deductions(EmpID int,amount decimal(12,2),ambiguous int);
           CREATE TABLE #withdrawals(EmpID int,amount decimal(12,2));
           INSERT #deductions ${deduction};
           INSERT #withdrawals ${withdrawal};
-          IF (SELECT COUNT(*) FROM #deductions)<>1 OR NOT EXISTS(SELECT 1 FROM #deductions WHERE EmpID=1 AND amount=2000) THROW 51000,'Deduction evidence mismatch',1;
+          IF (SELECT COUNT(*) FROM #deductions)<>1 OR NOT EXISTS(SELECT 1 FROM #deductions WHERE EmpID=1 AND amount=2000 AND ambiguous=1) THROW 51000,'Deduction evidence mismatch',1;
           IF (SELECT COUNT(*) FROM #withdrawals)<>1 OR NOT EXISTS(SELECT 1 FROM #withdrawals WHERE EmpID=1 AND amount=3000) THROW 51000,'Withdrawal evidence mismatch',1;
-          PRINT 'Real disposable SQL: exact payroll month late deductions, tenant/branch, excluded adjustments, duplicate and reversed cash, proven 3000 withdrawal PASS';
+          PRINT 'Real disposable SQL: exact payroll month late deductions, tenant/branch, excluded adjustments, duplicate and reversed cash, proven 3000 withdrawal and ambiguous deduction link PASS';
           `);
           JS
           sql -d CasherPartnerEntitlementSmoke < "$scratch/test.sql"

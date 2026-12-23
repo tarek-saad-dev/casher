@@ -17,13 +17,13 @@ export async function getPartnerEntitlementEvidence(args: {
     .query(statement);
   const deductions = await query(partnerDeductionEvidenceSql);
   const result = new Map<number, PartnerEntitlementEvidence>();
-  for (const row of deductions.recordset) result.set(Number(row.EmpID), { deductions: roundMoney(Number(row.amount)), verifiedPeriodWithdrawals: null });
+  for (const row of deductions.recordset) result.set(Number(row.EmpID), { deductions: roundMoney(Number(row.amount)), ambiguousDeductions: Number(row.ambiguous) > 0, verifiedPeriodWithdrawals: null });
   // Old schema without reversal evidence cannot certify a live cash payment.
   if (args.includeCash && await cashMoveHasReversalColumns(db)) {
     const cash = await query(partnerWithdrawalEvidenceSql);
     for (const row of cash.recordset) {
       const id = Number(row.EmpID);
-      result.set(id, { deductions: result.get(id)?.deductions ?? 0, verifiedPeriodWithdrawals: roundMoney(Number(row.amount)) });
+      result.set(id, { deductions: result.get(id)?.deductions ?? 0, ambiguousDeductions: result.get(id)?.ambiguousDeductions, verifiedPeriodWithdrawals: roundMoney(Number(row.amount)) });
     }
   }
   return result;
