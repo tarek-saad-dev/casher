@@ -1,8 +1,10 @@
 import {describe,expect,it,vi} from 'vitest';
 import {readFileSync} from 'node:fs';
 import genuineSql from 'mssql';
-import type { Transaction } from 'mssql';
-vi.mock('@/lib/db',()=>({sql:genuineSql}));
+import type { Transaction, ConnectionPool } from 'mssql';
+import {NextRequest} from 'next/server';
+let apiPool:ConnectionPool;
+vi.mock('@/lib/db',()=>({sql:genuineSql,getPool:async()=>apiPool}));
 
 describe.runIf(process.env.PRODUCT_LEDGER_FIXTURE==='1')('product ledger and payout allocation on real disposable SQL Server',()=>{
   it('posts exact noncash target once, rejects wrong source, caps explicit allocations, reverses only proven events, preserves cash/ordinary cost',async()=>{
@@ -11,6 +13,7 @@ describe.runIf(process.env.PRODUCT_LEDGER_FIXTURE==='1')('product ledger and pay
     if(process.env.DRVO_STAGING_DB_PASSWORD||process.env.DB_PASSWORD||process.env.CLOUD_DB_PASSWORD)throw Error('Refusing ambient DB credentials');
     const pool=await new genuineSql.ConnectionPool({server:'127.0.0.1',port,user:'sa',password,database:'CasherProductLedgerSmoke',
       options:{encrypt:false,trustServerCertificate:true},requestTimeout:20000}).connect();
+    apiPool=pool;
     try{
       const marker=await pool.request().query("SELECT CASE WHEN DB_NAME()=N'CasherProductLedgerSmoke' AND EXISTS(SELECT 1 FROM dbo.CasherRouteFixtureMarker WHERE ID=918) THEN 1 ELSE 0 END AS ok");
       if(marker.recordset[0]?.ok!==1)throw Error('Missing disposable fixture marker');
@@ -237,6 +240,65 @@ describe.runIf(process.env.PRODUCT_LEDGER_FIXTURE==='1')('product ledger and pay
       expect(await cash()).toEqual(originalCash);
       vi.stubEnv('PRODUCT_TARGET_LEDGER_ENABLED','false');vi.stubEnv('PRODUCT_TARGET_PAYOUT_ALLOCATION_ENABLED','false');
       expect((await inTx(tx=>readVerifiedProductAllocatedWithdrawals(tx,scope,'2026-12'))).available).toBe(true);
+      // Execute real HTTP handler + real canonical expense application + real
+      // ledger dual write + real allocation against disposable SQL. Authentication,
+      // signed calendar and posting adapter are fixture ports, not live tenant access.
+      vi.stubEnv('PRODUCT_TARGET_LEDGER_ENABLED','true');vi.stubEnv('PRODUCT_TARGET_PAYOUT_ALLOCATION_ENABLED','true');
+      const employee3=await inTx(tx=>postProductTargetCredit(tx,scope,source(105),3));
+      if(employee3.kind!=='credit')throw Error('missing employee3 product credit');
+      await pool.request().batch(`
+        ALTER TABLE dbo.TblEmp ADD EmpName nvarchar(100) NULL;
+        UPDATE dbo.TblEmp SET EmpName=N'Fixture';
+        ALTER TABLE dbo.TblExpINCat ADD CatName nvarchar(100) NULL;
+        UPDATE dbo.TblExpINCat SET CatName=N'Fixture expense';
+        ALTER TABLE dbo.TblCashMove ADD invID int NULL;
+        CREATE TABLE dbo.TreasuryMovementRegistry(Id int IDENTITY PRIMARY KEY,TenantId uniqueidentifier,IdempotencyKey nvarchar(256),Fingerprint nvarchar(128),Kind nvarchar(32),CashMoveId int,TransferGroupKey nvarchar(256),OriginalIdempotencyKey nvarchar(256),SourceRef nvarchar(256),UNIQUE(TenantId,IdempotencyKey));
+      `);
+      const writeAdapter=async(tx:Transaction,_actor:unknown,command:any)=>{
+        const existing=await new genuineSql.Request(tx).input('key',genuineSql.NVarChar(256),command.idempotencyKey).query("SELECT CashMoveId FROM dbo.TreasuryMovementRegistry WHERE IdempotencyKey=@key");
+        if(existing.recordset.length)return Number(existing.recordset[0].CashMoveId);
+        const req=new genuineSql.Request(tx).input('tenant',genuineSql.UniqueIdentifier,tenant).input('key',genuineSql.NVarChar(256),command.idempotencyKey)
+          .input('category',genuineSql.Int,command.categoryId).input('amount',genuineSql.Decimal(12,2),command.amount).input('pm',genuineSql.Int,command.paymentMethodId);
+        const out=await req.query(`DECLARE @id int=(SELECT MAX(ID)+1 FROM dbo.TblCashMove WITH(UPDLOCK,HOLDLOCK));
+          INSERT dbo.TblCashMove(ID,invType,inOut,BranchID,invDate,ExpINID,PaymentMethodID,GrandTolal,IsReversed,ReversalOfCashMoveId,invID) VALUES(@id,N'مصروفات',N'out',7,'2026-12-23',@category,@pm,@amount,0,NULL,@id+1000);
+          INSERT dbo.TreasuryMovementRegistry(TenantId,IdempotencyKey,Fingerprint,Kind,CashMoveId) VALUES(@tenant,@key,N'fixture',N'expense',@id); SELECT @id AS ID;`);
+        return Number(out.recordset[0].ID);
+      };
+      vi.doMock('@/lib/api-auth',()=>({requirePageAccess:async()=>({ok:true,userId:1,tenantId:tenant,activeBranchId:7}),isAuthResult:(v:any)=>v.ok===true}));
+      vi.doMock('@/lib/employeeLedgerConfig',()=>({isEmployeeLedgerDualWriteEnabled:()=>true}));
+      vi.doMock('@/platform/masterData/tenantScope',()=>({tenantIdForBranchContext:async()=>tenant}));
+      vi.doMock('@/platform/public',()=>({withUnitOfWork:(fn:any)=>inTx(tx=>fn({transaction:tx}))}));
+      vi.doMock('@/lib/bookingSchedulingComposition',()=>({buildStaffActorContext:async()=>({actorId:'1'})}));
+      vi.doMock('@/lib/treasuryComposition',()=>({buildTreasuryWritePorts:async()=>({tenantId:tenant,actor:{actorId:'1'},calendar:{resolveFinancialWriteContext:async()=>({scope:'SHIFT',businessDayId:6,businessDate:'2026-12-23',shiftInstanceId:11})},moneyMovement:{post:writeAdapter}})}));
+      vi.doMock('@/lib/session',()=>({getSession:async()=>({UserID:1,TenantId:tenant})}));
+      vi.doMock('@/lib/services/employeeAdvanceWhatsAppNotify',()=>({maybeScheduleAdvanceWhatsAppFromExpenseCategory:async()=>({scheduled:false})}));
+      vi.doMock('@/lib/branch/operationalGates',()=>({branchErrorResponse:()=>null,resolveBranchDayAndShiftForWrite:async()=>({ok:true,branch:{branchId:7},shift:{userId:1}})}));
+      vi.doMock('@/lib/branch/financialOwnershipPolicy',()=>({finalizeCurrentFinancialWrite:()=>({ok:true,ownership:{branchId:7,businessDayId:6,shiftMoveId:11,businessDate:'2026-12-23'}})}));
+      const {setCashMoveReversalColumnsCacheForTests}=await import('@/lib/treasury/liveCashMoveSql');
+      setCashMoveReversalColumnsCacheForTests(true);
+      const {POST}=await import('@/app/api/expenses/route');
+      const api=(n:number,amount:number,product=true)=>POST(new NextRequest('http://localhost/api/expenses',{method:'POST',body:JSON.stringify({expINID:5,paymentMethodId:1,amount,idempotencyKey:key(n),
+        employeeWithdrawal:{employeeId:3,expectedBranchId:7,...(product?{purpose:'product',creditPostingId:employee3.posting.PostingID}:{})}})}));
+      const beforeApi=await totals(),beforeApiCash=(await cash()).length;
+      expect((await api(460,1,false)).status).toBe(409);
+      expect(await totals()).toEqual(beforeApi);expect((await cash()).length).toBe(beforeApiCash);
+      const response=await api(461,5);expect(response.status).toBe(201);
+      const body=await response.json();expect(body.productTargetAllocatedMinor).toBe(500);
+      const afterApi=await totals();expect(afterApi.ledgerCount).toBe(beforeApi.ledgerCount+1);expect(afterApi.allocations).toBe(beforeApi.allocations+1);
+      expect((await cash()).length).toBe(beforeApiCash+1);
+      expect((await api(461,5)).status).toBe(200);expect(await totals()).toEqual(afterApi);
+      expect((await api(461,5,false)).status).toBe(409);expect(await totals()).toEqual(afterApi);
+      expect((await api(462,6)).status).toBe(409);expect(await totals()).toEqual(afterApi);
+      await pool.request().query("EXEC(N'CREATE TRIGGER dbo.FixtureAllocationFailure ON dbo.ProductTargetPayoutAllocation AFTER INSERT AS THROW 51999, ''fixture HTTP allocation rollback'', 1;')");
+      expect((await api(463,5)).status).not.toBe(201);
+      expect(await totals()).toEqual(afterApi);expect((await cash()).length).toBe(beforeApiCash+1);
+      await pool.request().query('DROP TRIGGER dbo.FixtureAllocationFailure;');
+      expect((await api(463,5)).status).toBe(201);
+      const fullyPaid=await inTx(tx=>readProductWithdrawalPurpose(tx,scope,3,'2026-12'));
+      expect(fullyPaid.capacity?.outstandingMinor).toBe(0);
+      // Ordinary advance remains possible when there is no product obligation left.
+      expect((await api(464,1,false)).status).toBe(201);
+      expect((await totals()).allocations).toBe(afterApi.allocations+1);
     }finally{vi.unstubAllEnvs();await pool.close();}
   },90000);
 });
