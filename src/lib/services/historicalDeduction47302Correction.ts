@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { createHash } from 'crypto';
+import type { Transaction } from 'mssql';
 import { getPool, sql } from '@/lib/db';
 
 const SOURCE_ID=47302, SOURCE_DOC=511546, OFFSET_ID=47303, OFFSET_DOC=2708194;
@@ -58,12 +59,12 @@ type EventRow={
   RequestKey:string;ActorID:number;Reason:string;PreviewFingerprint:string;PartnerReviewFingerprint:string;CashFingerprint:string;BeforeBalanceCents:number|string;AfterBalanceCents:number|string;
 };
 
-function scoped(tx:sql.Transaction,scope:CorrectionScope){
+function scoped(tx:Transaction,scope:CorrectionScope){
   return new sql.Request(tx).input('tenant',sql.UniqueIdentifier,scope.tenantId).input('branch',sql.Int,scope.branchId)
     .input('source',sql.Int,SOURCE_ID).input('offset',sql.Int,OFFSET_ID);
 }
 
-async function readCash(tx:sql.Transaction,scope:CorrectionScope,apply:boolean){
+async function readCash(tx:Transaction,scope:CorrectionScope,apply:boolean){
   const lock=apply?'WITH (UPDLOCK,HOLDLOCK)':'WITH (HOLDLOCK)';
   const result=await scoped(tx,scope).query<CashRow>(`
     SELECT cm.ID,cm.invID,CONVERT(nvarchar(10),cm.invDate,23) AS EntryDate,cm.invTime,cm.BranchID,
@@ -108,7 +109,7 @@ async function readCash(tx:sql.Transaction,scope:CorrectionScope,apply:boolean){
   return {out,income,fingerprint:hash(result.recordset)};
 }
 
-async function readLedger(tx:sql.Transaction,scope:CorrectionScope,apply:boolean){
+async function readLedger(tx:Transaction,scope:CorrectionScope,apply:boolean){
   const lock=apply?'WITH (UPDLOCK,HOLDLOCK)':'WITH (HOLDLOCK)';
   const request=scoped(tx,scope);
   const result=await request.query<LedgerRow>(`
@@ -136,7 +137,7 @@ function beforeProof(rows:LedgerRow[],scope:CorrectionScope,employeeId:number){
   if(!deduction||!advance||deduction.ID===advance.ID)throw conflict();
   return{deduction,advance};
 }
-async function balanceCents(tx:sql.Transaction,scope:CorrectionScope,empId:number){
+async function balanceCents(tx:Transaction,scope:CorrectionScope,empId:number){
   const result=await scoped(tx,scope).input('emp',sql.Int,empId).input('month',sql.NVarChar(7),MONTH).query(`
     SELECT CAST(ISNULL(SUM(CASE WHEN l.EntryDirection=N'credit' THEN l.Amount ELSE -l.Amount END),0)*100 AS bigint) AS Cents
     FROM dbo.TblEmpLedgerEntry l WITH (HOLDLOCK)
@@ -153,11 +154,11 @@ function previewFingerprint(scope:CorrectionScope,cashFingerprint:string,rows:Le
   return hash({tenant:scope.tenantId.toLowerCase(),branch:scope.branchId,cashFingerprint,
     ledger:rows.map(({VoidReason,...row})=>row),balance});
 }
-async function eventTableExists(tx:sql.Transaction){
+async function eventTableExists(tx:Transaction){
   const result=await new sql.Request(tx).query("SELECT CASE WHEN OBJECT_ID(N'dbo.HistoricalDeduction47302CorrectionEvent',N'U') IS NULL THEN 0 ELSE 1 END AS present");
   return Number(result.recordset[0]?.present)===1;
 }
-async function readEvent(tx:sql.Transaction,scope:CorrectionScope){
+async function readEvent(tx:Transaction,scope:CorrectionScope){
   const result=await scoped(tx,scope).query<EventRow>(`
     SELECT TOP(2) EventID,TenantId,BranchID,EmployeeID,DeductionLedgerID,AdvanceLedgerID,ReplacementLedgerID,
       RequestKey,ActorID,Reason,PreviewFingerprint,PartnerReviewFingerprint,CashFingerprint,BeforeBalanceCents,AfterBalanceCents
@@ -180,7 +181,7 @@ function verifyCorrectedRows(rows:LedgerRow[],scope:CorrectionScope,event:EventR
 const eventResult=(event:EventRow,replayed:boolean)=>({status:'corrected' as const,replayed,eventId:event.EventID,
   replacementLedgerId:event.ReplacementLedgerID,beforeBalanceCents:Number(event.BeforeBalanceCents),afterBalanceCents:Number(event.AfterBalanceCents),
   employeeBalanceIncreaseCents:2000,treasuryOutgoingCents:1500,treasuryIncomingCents:1500});
-async function withTransaction<T>(fn:(tx:sql.Transaction)=>Promise<T>):Promise<T>{
+async function withTransaction<T>(fn:(tx:Transaction)=>Promise<T>):Promise<T>{
   const db=await getPool();const tx=new sql.Transaction(db);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
   try{const result=await fn(tx);await tx.commit();return result;}
   catch(error){try{await tx.rollback();}catch{/* already rolled back */}throw error;}
