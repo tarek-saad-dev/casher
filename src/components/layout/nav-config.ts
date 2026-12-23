@@ -127,9 +127,7 @@ export const NAV_SECTIONS: NavSection[] = [
     items: [
       { href: '/sales/today',                 label: 'مبيعات اليوم',  icon: TrendingUp },
       { href: '/income-review/all-sales',     label: 'كل المبيعات',   icon: History    },
-      { href: '/income-review/today-revenue', label: 'إيرادات اليوم', icon: Wallet     },
       { href: '/income-review/all-revenue',   label: 'كل الإيرادات',  icon: History    },
-      { href: '/income-review/payments',      label: 'المدفوعات',     icon: CreditCard },
     ],
   },
   {
@@ -172,9 +170,6 @@ export const NAV_SECTIONS: NavSection[] = [
       { href: '/treasury/daily',          label: 'قفل اليوم',           icon: Lock          },
       { href: '/treasury/group-daily',    label: 'خزنة كل الفروع',      icon: Building2     },
       { href: '/treasury/period-summary', label: 'ملخص الخزنة الدوري',  icon: Calendar      },
-      { href: '/treasury/movement',       label: 'حركة الخزنة',         icon: ArrowLeftRight },
-      { href: '/treasury/summary',        label: 'ملخص حسب الدفع',      icon: BarChart3     },
-      { href: '/treasury/shift-close',    label: 'تقفيل الوردية',        icon: Clock         },
       { href: '/admin/monthly-closing',   label: 'تقفيل الشهر',          icon: Lock          },
     ],
   },
@@ -189,7 +184,6 @@ export const NAV_SECTIONS: NavSection[] = [
     title: 'الطابور',
     icon: Ticket,
     items: [
-      { href: '/queue/live', label: 'لوحة الانتظار', icon: LayoutGrid  },
       { href: '/queue/new',  label: 'تذكرة جديدة',  icon: PlusCircle  },
     ],
   },
@@ -240,7 +234,6 @@ export const NAV_SECTIONS: NavSection[] = [
       { href: '/admin/products',                  label: 'المنتجات',               icon: Package    },
       { href: '/admin/inventory',                 label: 'المخزون',                icon: Boxes      },
       { href: '/admin/packages',                  label: 'الباكدجات',              icon: Package    },
-      { href: '/admin/payment-methods',           label: 'طرق الدفع',             icon: CreditCard },
       { href: '/admin/categories',                label: 'التصنيفات',              icon: Tags       },
       { href: '/admin/loyalty',                   label: 'إدارة النقاط',          icon: Star       },
       { href: '/admin/shift',                     label: 'الورديات',               icon: Clock      },
