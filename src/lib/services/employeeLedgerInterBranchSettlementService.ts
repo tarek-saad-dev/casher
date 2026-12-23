@@ -1,4 +1,5 @@
 import 'server-only';
+import { assertNoUntypedProductObligation } from '@/lib/services/productPayoutCashMutationGuard';
 
 import { getPool, sql, allocateInvID } from '@/lib/db';
 import { isEmployeeLedgerDualWriteEnabled } from '@/lib/employeeLedgerConfig';
@@ -403,6 +404,7 @@ export async function executeInterBranchSettlement(params: {
       FROM dbo.TblCashMove WITH (UPDLOCK,HOLDLOCK)
       WHERE BranchID=@branch AND PaymentMethodID=@method AND invDate>=@start AND invDate<DATEADD(day,1,@end)
     `);
+    for (const branchId of [params.sourceBranchId,params.destBranchId].sort((a,b)=>a-b)) await assertNoUntypedProductObligation(transaction,{tenantId:tenant,branchId,employeeId:params.empId,payrollMonth:params.payrollMonth});
     const sourceBal = await getEmployeeMonthlyBranchBalance(
       params.empId,
       params.sourceBranchId,
