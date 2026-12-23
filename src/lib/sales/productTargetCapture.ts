@@ -45,7 +45,7 @@ VALUES
 
 export type ProductTargetCapture = {
   tenantId: string; branchId: number; invId: number; invType: string;
-  sellerEmpId: number; operatorUserId: number; businessDate: string;
+  sellerEmpId: number; operatorUserId: number; businessDate: string | Date;
   lineCount: number; requestId: string;
 };
 
@@ -73,7 +73,7 @@ export async function completeProductTargetCapture(
   input: {
     productTarget?: PendingProductTarget;
     idempotency?: { tenantId: string; requestId: string; branchId: number; userId: number } | null;
-    branchId: number; userID: number; invDate: string; items: readonly unknown[];
+    branchId: number; userID: number; invDate: string | Date; items: readonly unknown[];
   },
   invoice: { invID: number; invType: string },
 ) {
