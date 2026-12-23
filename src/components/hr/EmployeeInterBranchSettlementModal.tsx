@@ -355,7 +355,7 @@ export default function EmployeeInterBranchSettlementModal({
                   <Input
                     type="date"
                     value={settlementDate}
-                    onChange={(e) => setSettlementDate(e.target.value)}
+                    readOnly
                     disabled={submitting}
                     className="bg-surface-muted border-border"
                   />
