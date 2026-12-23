@@ -22,3 +22,19 @@ describe('deductions route no longer manufactures treasury transactions', () => 
     expect(ui).toContain('بدون حركة خزنة');
   });
 });
+
+describe('canonical offset is historical-only, not selectable for manual income',()=>{
+  it('denies new income and edits into the reserved canonical offset category',()=>{
+    const create=readFileSync('src/apps/treasury/application/createIncome.ts','utf8');
+    const update=readFileSync('src/lib/actions/incomeActions.ts','utf8');
+    expect(create).toContain("N'معادلة'");
+    expect(update).toContain("N'معادلة'");
+  });
+  it('keeps historical category filter separate from manual selection',()=>{
+    const meta=readFileSync('src/app/api/incomes/meta/route.ts','utf8');
+    const userPage=readFileSync('src/app/income/new/page.tsx','utf8');
+    expect(meta).toContain('historicalDeductionCategories');
+    expect(userPage).toContain('historicalDeductionCategories');
+    expect(userPage).toContain('معادلة تاريخية — للمراجعة فقط');
+  });
+});
