@@ -1,4 +1,5 @@
 import 'server-only';
+import { completeProductTargetCapture, type PendingProductTarget } from '@/lib/sales/productTargetCapture';
 import { resolveCatalogSnapshotKind } from '@/lib/catalog/catalogItemKind';
 import {stagingVoucherPilotScopeEnabled} from '@/lib/referrals/programStagingVoucherPilotPolicy';
 import {disposableDynamicCheckoutEnabled,enrollDisposableDynamicAwardTransaction,enrollDisposableDynamicVoucherTransaction,enrollDisposableDynamicCreditTransaction,enrollStagingVoucherPilotTransaction} from '@/lib/referrals/programWriterRollbackGuard';
@@ -414,6 +415,7 @@ export async function executeInRouteSaleCreateTransaction(
 }
 
 export type LegacyRouteSaleCreateInput = LegacySaleCreateTransactionInput & {
+  productTarget?: PendingProductTarget;
   branchName: string;
   idempotency?: SaleIdempotencyIntent | null;
 };
@@ -457,6 +459,7 @@ async function createSaleAttempt(input: LegacyRouteSaleCreateInput,markCommitSta
       transaction,
       txInput,
     );
+    await completeProductTargetCapture(transaction, input, { invID, invType });
     await completeSaleRequest(transaction, reservation, { invID, invType });
     markCommitStarted();
     await transaction.commit();
