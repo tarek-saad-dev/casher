@@ -1,7 +1,7 @@
 name: Employee withdrawal — stacked verification
 on:
   pull_request:
-    branches: [dot/employee-withdrawal-exact-expense]
+    branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - '.github/workflows/employee-withdrawal-stack-verification.yml'

@@ -1,7 +1,7 @@
 name: Exact employee withdrawal — disposable SQL proof
 on:
   pull_request:
-    branches: [dot/employee-withdrawal-ordinary-expense]
+    branches: [main]
     types: [opened, synchronize, reopened]
     paths:
       - '.github/workflows/exact-employee-withdrawal-disposable.yml'
