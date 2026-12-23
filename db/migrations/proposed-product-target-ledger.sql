@@ -93,7 +93,9 @@ BEGIN TRY
       CreatedAt datetime2(3) NOT NULL DEFAULT SYSUTCDATETIME(),
       CONSTRAINT FK_ProductTargetAllocation_Posting FOREIGN KEY(CreditPostingID) REFERENCES dbo.ProductTargetLedgerPosting(PostingID),
       CONSTRAINT FK_ProductTargetAllocation_Payout FOREIGN KEY(PayoutLedgerEntryID) REFERENCES dbo.TblEmpLedgerEntry(ID),
-      CONSTRAINT FK_ProductTargetAllocation_Original FOREIGN KEY(OriginalAllocationID) REFERENCES dbo.ProductTargetPayoutAllocation(AllocationID),
+      CONSTRAINT UQ_ProductTargetAllocation_Identity UNIQUE(AllocationID,TenantID,BranchID,SellerEmpID,PayrollMonth,CreditPostingID,PayoutLedgerEntryID,AmountMinor),
+      CONSTRAINT FK_ProductTargetAllocation_Original FOREIGN KEY(OriginalAllocationID,TenantID,BranchID,SellerEmpID,PayrollMonth,CreditPostingID,PayoutLedgerEntryID,AmountMinor)
+        REFERENCES dbo.ProductTargetPayoutAllocation(AllocationID,TenantID,BranchID,SellerEmpID,PayrollMonth,CreditPostingID,PayoutLedgerEntryID,AmountMinor),
       CONSTRAINT UQ_ProductTargetAllocation_Request UNIQUE(TenantID,OperationRequestID),
       CONSTRAINT CK_ProductTargetAllocation_Amount CHECK(AmountMinor>0 AND AmountMinor<=999999999999),
       CONSTRAINT CK_ProductTargetAllocation_Kind CHECK((Kind=N'allocate' AND OriginalAllocationID IS NULL) OR (Kind=N'reverse' AND OriginalAllocationID IS NOT NULL))
