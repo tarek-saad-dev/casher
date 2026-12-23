@@ -78,6 +78,7 @@ import {POST as rewardIntentPost} from '@/app/api/public/cut-club/rewards/intent
 import {POST as rewardPurchasePost} from '@/app/api/public/cut-club/rewards/purchase/route';
 import {GET as rewardVoucherGet} from '@/app/api/public/cut-club/rewards/voucher/route';
 import {DELETE as saleDelete, PUT as salePut} from '@/app/api/sales/[id]/route';
+import {GET as versionPreview} from '@/app/api/sales/[id]/versioned-reissue/route';
 // The API authorization, user status and tenant membership checks run for real.
 vi.mock('@/lib/branch',()=>({
   validateUserBranchAccess:async()=>({canOperate:true}),
@@ -187,6 +188,44 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
     process.env.CUT_CLUB_STAGING_ZERO_TRIGGER_SHA256=h.recordset[0].Hash;
   });
   afterAll(async()=>{await pool?.close();});
+  it('actual same-ID versioned reissue preserves receipt and ledger, replay is idempotent in both paths',async()=>{
+    auth.paid=true;
+    for(const extracted of [true,false]){
+      auth.extracted=extracted;
+      const body={requestId:randomUUID(),clientId:7,items:[{proId:39,empId:7,sPrice:200,qty:1,dis:0,disVal:0,bonus:0}],grandTotal:200,payCash:200,payVisa:0,paymentAllocations:[{paymentMethodId:1,amount:200}],paymentMethodId:1,notes:'fixture version reissue'};
+      const created=await salePost(new NextRequest('http://localhost/api/sales',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}));
+      expect(created.status).toBe(201);const id=(await created.json()).invID;
+      const params={params:Promise.resolve({id:String(id)})};
+      const snapshot=async()=>(await pool.request().input('id',sql.Int,id).query(`SELECT
+        (SELECT COUNT(*) FROM dbo.TblinvServHead WHERE invID=@id AND invType=N'مبيعات') Heads,
+        (SELECT COUNT(*) FROM dbo.TblinvServDetail WHERE invID=@id AND invType=N'مبيعات') Lines,
+        (SELECT COUNT(*) FROM dbo.TblCashMove WHERE invID=@id AND invType=N'مبيعات') CashRows,
+        (SELECT SUM(GrandTolal) FROM dbo.TblCashMove WHERE invID=@id AND invType=N'مبيعات') Cash,
+        (SELECT MIN(ID) FROM dbo.TblCashMove WHERE invID=@id AND invType=N'مبيعات') CashId,
+        (SELECT CONVERT(char(10),invDate,23) FROM dbo.TblinvServHead WHERE invID=@id AND invType=N'مبيعات') InvoiceDate`)).recordset[0];
+      const before=await snapshot();
+      const preview=await versionPreview(new NextRequest('http://localhost/api/sales/'+id+'/versioned-reissue'),params);
+      expect(preview.status).toBe(200);const p=await preview.json();
+      const reissue={...body,correctionMode:'same_money_reissue',versionRequestId:randomUUID(),expectedRevisionToken:p.revisionToken,reason:'same money exact version'};
+      const save=(v:Record<string,unknown>)=>salePut(new NextRequest('http://localhost/api/sales/'+id,{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(v)}),params);
+      // Exact reissue must not even call stock mutation handlers.
+      auth.stockFails=true;auth.deleteFails=true;
+      let first;try{first=await save(reissue);}finally{auth.stockFails=false;auth.deleteFails=false;}
+      expect(first.status).toBe(200);const result=await first.json();
+      expect(result).toMatchObject({invID:id,versionedReissue:true,revision:p.revisionAfter,ledgerStable:true});
+      expect(await snapshot()).toEqual(before);
+      const replay=await save(reissue);expect(replay.status).toBe(200);expect(await replay.json()).toMatchObject({invID:id,replayed:true,auditId:result.auditId,revision:p.revisionAfter});
+      expect((await save({...reissue,versionRequestId:randomUUID()})).status).toBe(409);
+      const events=await pool.request().input('audit',sql.BigInt,result.auditId).query(`SELECT ReasonCode,NewData FROM dbo.TblInvoiceCorrectionEvent WHERE SourceAuditId=@audit`);
+      expect(events.recordset).toHaveLength(1);expect(events.recordset[0].ReasonCode).toBe('same_money_reissue');
+      expect(JSON.parse(events.recordset[0].NewData).version).toMatchObject({revisionBefore:p.revisionBefore,revisionAfter:p.revisionAfter,noMutation:true,sameReceiptVerified:true,ledgerStable:true});
+      const nextP=await versionPreview(new NextRequest('http://localhost/api/sales/'+id+'/versioned-reissue'),params);
+      expect(nextP.status).toBe(200);const next=await nextP.json();
+      const changed=await save({...reissue,versionRequestId:randomUUID(),expectedRevisionToken:next.revisionToken,items:[{...body.items[0],proId:22}],reason:'change service same money'});
+      expect(changed.status).toBe(200);expect(await changed.json()).toMatchObject({invID:id,versionedReissue:true,revision:next.revisionAfter,ledgerStable:false});
+      expect(await snapshot()).toEqual(before);
+    }
+  });
   it('actual normal receipt refund and explicit new-ID reentry reconcile and replay in both POS paths',async()=>{
     auth.paid=true;
     for(const extracted of [true,false]){

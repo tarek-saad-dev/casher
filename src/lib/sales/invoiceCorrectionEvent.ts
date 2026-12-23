@@ -2,6 +2,7 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import type { Transaction } from 'mssql';
 import { sql } from '@/lib/db';
+import type { VersionEvidence } from './invoiceVersionedReissue';
 import type { CorrectionOwnership, CorrectionProof } from './invoiceCorrectionGuard';
 
 type Row = Record<string, unknown>;
@@ -22,12 +23,16 @@ export function safeInvoiceCorrectionSnapshot(snapshot:Row|null):Row|null {
 
 export async function recordInvoiceCorrectionEvent(tx:Transaction,args:{
   tenantId:string;invoiceId:number;ownership:CorrectionOwnership;actorUserId:number;actorDisplayName:string;
-  reason:string;proof:CorrectionProof;oldData:Row|null;newData:Row|null;auditId:number;reversalCashMoveId?:number;
+  reason:string;proof:CorrectionProof;oldData:Row|null;newData:Row|null;auditId:number;reversalCashMoveId?:number;versionEvidence?:VersionEvidence;
 }):Promise<void>{
   const {proof,oldData,newData,ownership}=args;
   const old=safeInvoiceCorrectionSnapshot(oldData),next=safeInvoiceCorrectionSnapshot(newData);
   if(!old||!proof.disposition)throw new Error('Invoice correction evidence incomplete');
   const disposition=proof.disposition;
+  if(args.versionEvidence){
+    if(disposition!=='edit'||!next||!args.versionEvidence.sameReceiptVerified)throw new Error('Version proof incomplete');
+    next.version=args.versionEvidence;
+  }
   if(Math.round(Number((old.header as Row).GrandTotal)*100)!==Math.round(proof.total*100)) throw new Error('Before total mismatch');
   if(disposition==='edit' && (!next || Math.round(Number((next.header as Row).GrandTotal)*100)!==Math.round(proof.total*100))) throw new Error('After total mismatch');
   const resultCashTotal=disposition==='edit'?proof.cashTotal:0;
@@ -41,7 +46,7 @@ export async function recordInvoiceCorrectionEvent(tx:Transaction,args:{
     .input('day',sql.Int,ownership.businessDayId).input('shift',sql.Int,ownership.shiftMoveId)
     .input('actor',sql.Int,args.actorUserId).input('actorName',sql.NVarChar(160),args.actorDisplayName.slice(0,160))
     .input('disposition',sql.NVarChar(20),disposition)
-    .input('reasonCode',sql.NVarChar(40),disposition==='edit'?'user_correction':disposition==='refund'?'refund_confirmed':'unpaid_cancel')
+    .input('reasonCode',sql.NVarChar(40),args.versionEvidence?'same_money_reissue':disposition==='edit'?'user_correction':disposition==='refund'?'refund_confirmed':'unpaid_cancel')
     .input('reason',sql.NVarChar(500),args.reason.slice(0,500))
     .input('before',sql.Decimal(18,2),proof.total).input('after',sql.Decimal(18,2),disposition==='edit'?proof.total:null)
     .input('oldCash',sql.Decimal(18,2),proof.cashTotal).input('newCash',sql.Decimal(18,2),resultCashTotal)

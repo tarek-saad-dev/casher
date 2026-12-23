@@ -11,7 +11,7 @@ permissions:
   contents: read
 jobs:
   disposable:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dot/integration-accounting-invoice-history'
+    if: github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'dot/integration-accounting-invoice-history' || github.event.pull_request.head.ref == 'dot/same-id-versioned-reissue')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

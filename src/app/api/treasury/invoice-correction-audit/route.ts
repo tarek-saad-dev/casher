@@ -11,6 +11,7 @@ type CorrectionAuditRow = {
   occurredAt:string; disposition:string; reasonCode:string|null; actorDisplayName:string|null;
   beforeTotal:number|null; afterTotal:number|null; reversalVerified:boolean; originalCashTotal:number; resultCashTotal:number;
   replacementInvoiceId?:number|null; replacementVerified?:boolean;
+  versionBefore?:number|null;versionAfter?:number|null;versionKnown?:boolean;sameReceiptVerified?:boolean;versionLedgerStable?:boolean;versionNoMutation?:boolean;
 };
 const reply = (body: object, status=200) => NextResponse.json(body, { status, headers: {
   'Cache-Control': 'private, no-store', Vary:'Cookie',
@@ -43,6 +44,7 @@ export async function GET(request: NextRequest) {
         originalBusinessDayId:r.originalBusinessDayId, originalShiftId:r.originalShiftId,
         occurredAt:r.occurredAt, disposition:r.disposition, reasonCode:r.reasonCode, replacementInvoiceId:r.replacementInvoiceId ?? null,
         replacementVerified:r.replacementVerified === true,
+        ...(r.disposition==='reissue'?{versionBefore:r.versionBefore??null,versionAfter:r.versionAfter??null,versionLedgerStable:r.versionLedgerStable===true,versionNoMutation:r.versionNoMutation===true}:{}),
         replacementEligible:replacementsAvailable && r.replacementInvoiceId==null && r.disposition==='refund' &&
           r.reversalVerified===true && r.resultCashTotal===0 && Number(r.originalCashTotal)>0,
         actorDisplayName:r.actorDisplayName, beforeTotal:r.beforeTotal, afterTotal:r.afterTotal,

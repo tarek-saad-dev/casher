@@ -6,10 +6,11 @@ type AuditRow = {
   occurredAt: string; disposition: string; reasonCode: string|null; actorDisplayName: string|null;
   replacementInvoiceId?:number; replacementVerified?:boolean; replacementEligible?:boolean;
   beforeTotal: number|null; afterTotal: number|null;
+  versionBefore?:number|null;versionAfter?:number|null;versionLedgerStable?:boolean;versionNoMutation?:boolean;
 };
 type Result = {status:string; rows?:AuditRow[]; truncated?:boolean; replacementLinksAvailable?:boolean};
-const actions: Record<string,string>={edit:'تعديل',cancel:'إلغاء',refund:'رد مبلغ'};
-const reasons: Record<string,string>={user_correction:'تصحيح فاتورة',unpaid_cancel:'إلغاء فاتورة غير مدفوعة',refund_confirmed:'رد مبلغ مؤكد'};
+const actions: Record<string,string>={edit:'تعديل',cancel:'إلغاء',refund:'رد مبلغ',reissue:'إعادة إصدار نسخة من نفس'};
+const reasons: Record<string,string>={user_correction:'تصحيح فاتورة',unpaid_cancel:'إلغاء فاتورة غير مدفوعة',refund_confirmed:'رد مبلغ مؤكد',same_money_reissue:'تصحيح وإعادة إصدار بنفس التحصيل'};
 const currency=new Intl.NumberFormat('ar-EG',{minimumFractionDigits:2,maximumFractionDigits:2});
 const dates=new Intl.DateTimeFormat('ar-EG',{timeZone:'Africa/Cairo',dateStyle:'short',timeStyle:'short'});
 export default function TreasuryInvoiceCorrectionReport({branchId}:{branchId:number}) {
@@ -50,7 +51,9 @@ export default function TreasuryInvoiceCorrectionReport({branchId}:{branchId:num
         <strong>{actions[row.disposition]} فاتورة <bdi>#{row.invoiceId}</bdi></strong>
         <div>{dates.format(new Date(row.occurredAt))} · الفرع <bdi>#{row.originalBranchId}</bdi>
           {row.originalBusinessDayId!=null && <> · يوم العمل الأصلي <bdi>#{row.originalBusinessDayId}</bdi></>}</div>
-        <div>{row.risk==='SAFE'?(row.replacementVerified?'إعادة إدخال مرتبطة بتحصيل مثبت':'رد مبلغ موثّق'):row.risk==='DANGER'?'يحتاج مراجعة عاجلة، مش اتهام':'الأدلة لسه مش كاملة'}</div>
+        <div>{row.risk==='SAFE'?(row.disposition==='reissue'?'إعادة إصدار موثقة بنفس رقم الفاتورة والتحصيل والدفتر وقت التنفيذ':row.replacementVerified?'إعادة إدخال مرتبطة بتحصيل مثبت':'رد مبلغ موثّق'):row.risk==='DANGER'?'يحتاج مراجعة عاجلة، مش اتهام':'الأدلة لسه مش كاملة'}</div>
+        {row.disposition==='reissue' && <div>النسخة: <bdi>{row.versionBefore ?? '—'} → {row.versionAfter ?? '—'}</bdi> · نفس رقم الفاتورة
+          {row.versionNoMutation?' · لا تعديل للبيانات أو التحصيل':row.versionLedgerStable?' · تصحيح مع دفتر ثابت':' · تغييرات تحتاج مطابقة المستحقات'}</div>}
         {row.replacementInvoiceId!=null && <div>الفاتورة البديلة: <bdi>#{row.replacementInvoiceId}</bdi>{!row.replacementVerified && ' · التحصيل الحالي غير مثبت'}</div>}
         {row.replacementEligible && <a className="underline" href={'/income/pos?replacementCorrectionEventId='+encodeURIComponent(row.eventId)}>فتح إعادة الإدخال الموثّقة</a>}
         <div>المنفّذ: {row.actorDisplayName || 'غير مسجّل'} · السبب: {reasons[row.reasonCode||''] || 'غير متاح'}</div>

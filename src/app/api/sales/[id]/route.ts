@@ -28,8 +28,9 @@ import {
   loadInvoiceOwnership,
   requireActiveBranchContext,
 } from '@/lib/branch';
-import { requireTenantSession } from '@/lib/api-auth';
-import { proveInvoiceCorrection, type CorrectionProof } from '@/lib/sales/invoiceCorrectionGuard';
+import { requireTenantSession,requirePageAccess,isAuthResult } from '@/lib/api-auth';
+import { createVersionIntent,findVersionReplay,readInvoiceVersion,versionToken,isExactReissuePayload,proveVersionedReissue,type VersionState,type VersionEvidence } from '@/lib/sales/invoiceVersionedReissue';
+import { proveInvoiceCorrection, InvoiceCorrectionError,type CorrectionProof } from '@/lib/sales/invoiceCorrectionGuard';
 import { recordInvoiceCorrectionEvent } from '@/lib/sales/invoiceCorrectionEvent';
 import { buildPosPortsForStaffUser } from '@/lib/posComposition';
 import { removeSaleCashMove, reverseLegacySaleForCorrection } from '@/apps/treasury/public';
@@ -167,6 +168,18 @@ export async function PUT(
     if (!loaded.ok) return loaded.response;
     const ownership = loaded.ownership;
     let correctionProof:CorrectionProof;
+    if(body.correctionMode!=null&&body.correctionMode!=='same_money_reissue')
+      return NextResponse.json({error:'نوع تصحيح غير صالح'},{status:400});
+    const versionIntent=body.correctionMode==='same_money_reissue'?createVersionIntent(body):null;
+    const versionScope={tenantId:String(sessionUser.TenantId),branchId:ownership.branchId,invoiceId:invID};
+    let versionState:VersionState|undefined,versionResult:VersionEvidence|undefined,noMutation=false;
+    if(versionIntent){
+      const posAuth=await requirePageAccess('/income/pos');if(!isAuthResult(posAuth))return posAuth;
+      if(posAuth.userId!==userID||posAuth.tenantId.toLowerCase()!==versionScope.tenantId.toLowerCase()||posAuth.activeBranchId!==ownership.branchId)return NextResponse.json({error:'جلسة الفرع غير صالحة'},{status:403});
+      if(sessionUser.ActiveBranchID!==ownership.branchId)return NextResponse.json({error:'الفاتورة خارج الفرع الحالي'},{status:404});
+      const replay=await findVersionReplay(versionScope,versionIntent,userID);
+      if(replay)return NextResponse.json(replay);
+    }
 
     if (!body.items || body.items.length === 0)
       return NextResponse.json({ error: 'يجب إضافة خدمة واحدة على الأقل' }, { status: 400 });
@@ -215,7 +228,7 @@ export async function PUT(
     let targetRecalcScopes: import('@/lib/payroll/employee-target/employee-target-recalc-scope').TargetRecalcScope[] = [];
 
     const auditResult = await executeAuditedAction({
-      actionType: 'edit_invoice',
+      actionType: versionIntent?'versioned_reissue_invoice':'edit_invoice',
       user: sessionUser,
       entityId: invID,
       request: req,
@@ -228,12 +241,23 @@ export async function PUT(
         const snapshot = isPosPortEnabled()
           ? await getSaleSnapshot(transaction, invID)
           : await getInvoiceSnapshot(transaction, invID);
+        if(versionIntent){
+          if(!snapshot)throw new InvoiceCorrectionError('تعذر إثبات أصل الفاتورة');
+          if(correctionProof.cashTotal<=0||correctionProof.cashTotal!==correctionProof.total)throw new InvoiceCorrectionError('إعادة الإصدار بنفس المال تحتاج تحصيلًا كاملاً مثبتًا');
+          versionState=await readInvoiceVersion(transaction,versionScope);
+          const plain=snapshot as unknown as Record<string,unknown>;
+          if(versionToken(plain,versionState)!==versionIntent.expectedRevisionToken)throw new InvoiceCorrectionError('تغيرت نسخة الفاتورة؛ أعد تحميل المعاينة');
+          noMutation=isExactReissuePayload(plain,body);
+        }
         return snapshot as unknown as Record<string, unknown> | null;
       },
       execute: async (transaction) => {
         await guardDecemberInvoiceMutation(transaction, invID);
         await assertReferralInvoiceNotMutated(transaction, String(sessionUser.TenantId), invID);
         await denyEditOfStagingClaimedSale(transaction, invID);
+        // Exact same-data reissue is a new audit revision, not a financial mutation.
+        // Ordinary or modified reissue always follows the existing update/target pipeline.
+        if(versionIntent&&noMutation)return {invID,invType:'مبيعات',updated:true,paymentMethodId:correctionProof.paymentMethodId,isSplitPayment:false};
         // Both legacy update paths default a missing/zero header to method 1.
         await assertNoCutClubInternalPayment(transaction, Number(body.paymentMethodId || 1), body.paymentAllocations ?? []);
         const updateInput = {
@@ -276,8 +300,16 @@ export async function PUT(
           : await getInvoiceSnapshot(transaction, invID);
         return snapshot as unknown as Record<string, unknown> | null;
       },
-      afterAuditInsert: async ({transaction,auditId,oldData,newData}) => recordInvoiceCorrectionEvent(transaction,{tenantId:String(sessionUser.TenantId),invoiceId:invID,ownership,actorUserId:userID,actorDisplayName:sessionUser.UserName,reason:correctionReason,proof:correctionProof,oldData,newData,auditId}),
+      afterAuditInsert: async ({transaction,auditId,oldData,newData}) => {
+        if(versionIntent){
+          if(!versionState||!oldData||!newData)throw new InvoiceCorrectionError('دليل النسخ غير مكتمل');
+          versionResult=proveVersionedReissue({intent:versionIntent,state:versionState,before:oldData,after:newData,proof:correctionProof,
+            pendingTargetScopes:targetRecalcScopes.length,willRecalculateLoyalty:!noMutation&&Boolean(body.clientId),noMutation});
+        }
+        await recordInvoiceCorrectionEvent(transaction,{tenantId:String(sessionUser.TenantId),invoiceId:invID,ownership,actorUserId:userID,actorDisplayName:sessionUser.UserName,reason:correctionReason,proof:correctionProof,oldData,newData,auditId,versionEvidence:versionResult});
+      },
       beforeCommit: async ({ transaction, oldData, newData }) => {
+        if(versionIntent&&noMutation)return; // no invoice edit occurred; no target effect to reverse/repost
         const { enqueueTargetRecalcFromInvoiceSnapshots } = await import(
           '@/lib/payroll/employee-target/employee-target-invoice-sync'
         );
@@ -293,7 +325,7 @@ export async function PUT(
     });
 
     // Recalculate loyalty points after the audited transaction commits
-    if (body.clientId) {
+    if (body.clientId && !(versionIntent&&noMutation)) {
       try {
         await db.request()
           .input('invID', sql.Int, invID)
@@ -326,8 +358,10 @@ export async function PUT(
       updated: true,
       auditId: auditResult.auditId,
       data: auditResult.data,
+      ...(versionResult?{versionedReissue:true,revision:versionResult.revisionAfter,ledgerStable:versionResult.ledgerStable}:{}),
     });
   } catch (err: unknown) {
+    if(err instanceof InvoiceCorrectionError)return NextResponse.json({error:err.message},{status:err.statusCode});
     if (isAuditedActionError(err)) {
       return NextResponse.json({ error: err.message, auditId: err.failedAuditId }, { status: err.statusCode || 500 });
     }

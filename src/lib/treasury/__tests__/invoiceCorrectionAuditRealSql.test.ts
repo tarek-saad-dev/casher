@@ -13,7 +13,7 @@ it.skipIf(!password)('scopes events, redacts snapshots and requires live replace
     CREATE TABLE dbo.TblInvoiceCorrectionEvent(CorrectionEventId uniqueidentifier, TenantId uniqueidentifier, BranchId int, InvoiceId int,
       InvoiceType nvarchar(20), OriginalBusinessDayId int, OriginalShiftId int, OccurredAt datetime2(3), Disposition nvarchar(20), ReasonCode nvarchar(40),
       ActorDisplayName nvarchar(160), BeforeTotal decimal(18,2), AfterTotal decimal(18,2), ReversalVerified bit, OriginalCashTotal decimal(18,2),
-      ResultCashTotal decimal(18,2), Reason nvarchar(500), OldData nvarchar(max), NewData nvarchar(max));
+      ResultCashTotal decimal(18,2), Reason nvarchar(500), OldData nvarchar(max), NewData nvarchar(max),SourceAuditId bigint IDENTITY(1,1));
     CREATE TABLE dbo.TblInvoiceCorrectionReplacement(CorrectionEventId uniqueidentifier, TenantId uniqueidentifier, BranchId int,
       NewInvoiceId int, NewInvoiceType nvarchar(20), ReconciledCashTotal decimal(18,2), EvidenceJson nvarchar(max));
     CREATE TABLE dbo.TblCashMove(ID int,invID int,invType nvarchar(20),BranchID int,inOut nvarchar(3),GrandTolal decimal(18,2),IsReversed bit,ReversalOfCashMoveId int NULL);
@@ -38,5 +38,16 @@ it.skipIf(!password)('scopes events, redacts snapshots and requires live replace
     const stale=await query(invoiceCorrectionAuditWithReplacementSql);
     expect(stale[0]).toMatchObject({replacementInvoiceId:200,replacementVerified:false});
     expect(invoiceCorrectionRisk(stale[0])).toBe('DANGER');
+    const v1='abc00000-0000-4000-8000-000000000011',v2='abc00000-0000-4000-8000-000000000012';
+    const proof=(before:number,after:number,prior:string|null,stable:boolean)=>JSON.stringify({version:{requestId:'abc00000-0000-4000-8000-000000000099',revisionBefore:before,revisionAfter:after,priorEventId:prior,beforeFingerprint:'a'.repeat(64),afterFingerprint:'a'.repeat(64),sameReceiptVerified:true,ledgerStable:stable,noMutation:true}});
+    await pool.request().input('v1',sql.UniqueIdentifier,v1).input('v2',sql.UniqueIdentifier,v2).input('tenant',sql.UniqueIdentifier,tenant).input('p1',sql.NVarChar(sql.MAX),proof(0,1,null,true)).input('p2',sql.NVarChar(sql.MAX),proof(1,2,v1,false)).query(`INSERT dbo.TblInvoiceCorrectionEvent VALUES
+      (@v1,@tenant,4,501,N'مبيعات',5,6,'2026-12-23T03:00:00',N'edit',N'same_money_reissue',N'Fixture',800,800,1,800,800,'PRIVATE','PRIVATE',@p1),
+      (@v2,@tenant,4,501,N'مبيعات',5,6,'2026-12-23T03:01:00',N'edit',N'same_money_reissue',N'Fixture',800,800,1,800,800,'PRIVATE','PRIVATE',@p2)`);
+    const versioned=(await query(invoiceCorrectionAuditWithReplacementSql)).filter(r=>r.invoiceId===501);
+    expect(versioned).toHaveLength(2);
+    expect(versioned.find(r=>r.versionAfter===1)).toMatchObject({disposition:'reissue',versionKnown:true,sameReceiptVerified:true,versionLedgerStable:true});
+    expect(invoiceCorrectionRisk(versioned.find(r=>r.versionAfter===1)!)).toBe('SAFE');
+    expect(invoiceCorrectionRisk(versioned.find(r=>r.versionAfter===2)!)).toBe('MEDIUM');
+    expect(JSON.stringify(versioned)).not.toContain('PRIVATE');
   }finally{await pool.close();}
 },30000);

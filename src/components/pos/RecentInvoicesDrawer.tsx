@@ -10,6 +10,7 @@ interface RecentInvoicesDrawerProps {
   open: boolean;
   onClose: () => void;
   onEditSale?: (saleId: number) => void;
+  onReissueSale?: (saleId: number) => void;
   onDeleteSale?: (saleId: number) => void;
   onRefresh?: () => void;
 }
@@ -18,6 +19,7 @@ export default function RecentInvoicesDrawer({
   open,
   onClose,
   onEditSale,
+  onReissueSale,
   onDeleteSale,
   onRefresh,
 }: RecentInvoicesDrawerProps) {
@@ -115,6 +117,7 @@ export default function RecentInvoicesDrawer({
               onEditSale?.(saleId);
               onClose();
             }}
+            onReissueSale={onReissueSale ? saleId=>{onReissueSale(saleId);onClose();}:undefined}
             onDeleteSale={onDeleteSale}
             onRefresh={onRefresh}
           />
