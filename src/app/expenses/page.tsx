@@ -92,6 +92,8 @@ export default function ExpensesPage() {
   const { shift, activeBranch } = useSession();
   const expenseAttempt = useRef<ExpenseSubmissionAttempt | null>(null);
   const expenseSubmissionBusy = useRef(false);
+  const [withdrawalMode, setWithdrawalMode] = useState<'loading' | 'ordinary' | 'blocked' | 'verified'>('loading');
+  const [withdrawal, setWithdrawal] = useState<{ employeeId: number; branchId: number; categoryId: number; employeeName: string } | null>(null);
   const { ensureShiftWrite } = useShiftOperationalGate();
 
   // ──── Lookup data ────
@@ -281,9 +283,39 @@ export default function ExpensesPage() {
     setSaveSuccess('');
   }, []);
 
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    if (!q.has('withdrawEmployeeId') && !q.has('expectedBranchId')) { setWithdrawalMode('ordinary'); return; }
+    const controller = new AbortController();
+    setWithdrawal(null);
+    setWithdrawalMode('loading');
+    const employeeId = q.get('withdrawEmployeeId'), expectedBranchId = q.get('expectedBranchId');
+    if (!employeeId || !expectedBranchId || q.getAll('withdrawEmployeeId').length !== 1
+      || q.getAll('expectedBranchId').length !== 1) {
+      setWithdrawalMode('blocked'); return;
+    }
+    const query = new URLSearchParams({ employeeId, expectedBranchId });
+    fetch('/api/expenses/employee-withdrawal?' + query, { cache:'no-store', signal:controller.signal })
+      .then(res => res.ok ? res.json() : null).then(data => {
+        if (controller.signal.aborted) return;
+        if (data?.employeeId !== Number(employeeId) || data?.branchId !== Number(expectedBranchId)
+          || !Number.isSafeInteger(data?.categoryId) || data.categoryId <= 0) {
+          setWithdrawalMode('blocked'); return;
+        }
+        setSelectedCatId(data.categoryId);
+        setWithdrawal(data);
+        setWithdrawalMode('verified');
+      }).catch(() => { if (!controller.signal.aborted) setWithdrawalMode('blocked'); });
+    return () => controller.abort();
+  }, [activeBranch?.branchId]);
+
   // ──── Save expense ────
   const handleSave = useCallback(async () => {
     if (expenseSubmissionBusy.current) return;
+    if (withdrawalMode === 'loading' || withdrawalMode === 'blocked'
+      || (withdrawal && (withdrawal.categoryId !== selectedCatId || withdrawal.branchId !== activeBranch?.branchId))) {
+      setSaveError('تعذر تحديد فئة الموظف والفرع. لم يتم تسجيل مصروف.'); return;
+    }
     setSaveError('');
     setSaveSuccess('');
 
@@ -295,7 +327,8 @@ export default function ExpensesPage() {
     setSaving(true);
     try {
       if (!(await ensureShiftWrite())) return;
-      const payload = { expINID: selectedCatId, amount: amountNum, paymentMethodId, notes };
+      const payload = { expINID: selectedCatId, amount: amountNum, paymentMethodId, notes,
+        ...(withdrawal ? { employeeWithdrawal: { employeeId: withdrawal.employeeId, expectedBranchId: withdrawal.branchId } } : {}) };
       const attempt = getExpenseSubmissionAttempt(expenseAttempt.current, [activeBranch?.branchId, shift?.ID, payload], () => crypto.randomUUID());
       expenseAttempt.current = attempt;
       const res = await fetch('/api/expenses', {
@@ -339,6 +372,7 @@ export default function ExpensesPage() {
       });
 
       resetForm();
+      if (withdrawal) setSelectedCatId(withdrawal.categoryId);
       setPaymentMethodId(null);
       loadExpenses();
 
@@ -350,7 +384,7 @@ export default function ExpensesPage() {
       expenseSubmissionBusy.current = false;
       setSaving(false);
     }
-  }, [selectedCatId, amount, paymentMethodId, notes, paymentMethods, resetForm, loadExpenses, ensureShiftWrite, activeBranch?.branchId, shift?.ID]);
+  }, [selectedCatId, amount, paymentMethodId, notes, paymentMethods, resetForm, loadExpenses, ensureShiftWrite, activeBranch?.branchId, shift?.ID, withdrawal, withdrawalMode]);
 
   // ──── Delete expense ────
   const handleDelete = useCallback(async (id: number, reason: string) => {
@@ -413,6 +447,8 @@ export default function ExpensesPage() {
 
   return (
     <div className="min-h-full min-w-0 bg-background p-3 sm:p-5" dir="rtl">
+      {withdrawalMode === 'blocked' && <p role="alert" className="mb-3 text-sm text-destructive">مش قادرين نثبت فئة الموظف في الفرع الحالي. تسجيل المصروف متوقف.</p>}
+      {withdrawal && <p className="mb-3 text-sm">صرف مصروف على الموظف: <bdi>{withdrawal.employeeName}</bdi>. فئته محددة من الربط المالي.</p>}
       <PageHeader title="المصروفات" description="تسجيل مصروف جديد ومراجعة الحركات المسجلة" icon={<Receipt />} eyebrow="التشغيل اليومي" />
       <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(340px,400px)] xl:items-start">
 
