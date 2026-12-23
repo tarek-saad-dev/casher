@@ -27,6 +27,7 @@ jobs:
       - name: Prepare synthetic query fixture
         run: |
           npm ci --ignore-scripts
+          npm test -- src/app/api/reports/monthly/products/route.test.ts src/app/reports/monthly/products/page.test.tsx src/lib/reports/__tests__/companyInvoiceScope.test.ts
           node --conditions=react-server --import tsx scripts/test-fixtures/product-dashboard.ts > "$RUNNER_TEMP/product-dashboard.sql"
       - name: Execute exact query in isolated SQL Server
         shell: bash
@@ -69,6 +70,9 @@ jobs:
           2|25000
           Exact seller|1|10025|2005
           1|1000
+          2|25000
+          Exact seller|1|10025|2005
+          0|600
           2|25000
           1|NULL
           EXPECTED

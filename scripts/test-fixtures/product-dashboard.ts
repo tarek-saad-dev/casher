@@ -37,6 +37,8 @@ console.log(`
 GO
 SET NOCOUNT ON;
 ALTER TABLE dbo.TblinvServHead ADD UserID int;
+GO
+SET NOCOUNT ON;
 UPDATE dbo.TblinvServHead SET UserID=11;
 DELETE dbo.TblinvServHead WHERE invID=101 AND BranchID=2;
 CREATE TABLE dbo.ProductTargetEarning(TenantID int,BranchID int,InvType nvarchar(20),InvID int,SellerEmpID int,
@@ -76,6 +78,11 @@ ${productTargetDashboardReadSql(true)}
 GO
 INSERT dbo.ProductTargetPayoutAllocation VALUES
  (2,101,1,4,'2026-12',1,52,400,N'allocate',NULL,'00000000-0000-0000-0000-000000000005');
+${targetBind()}
+${productTargetDashboardReadSql(true)}
+GO
+INSERT dbo.ProductTargetPayoutAllocation VALUES
+ (3,101,1,4,'2026-12',1,52,400,N'reverse',2,'00000000-0000-0000-0000-000000000006');
 ${targetBind()}
 ${productTargetDashboardReadSql(true)}
 GO
