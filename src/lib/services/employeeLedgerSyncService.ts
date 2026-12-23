@@ -341,7 +341,7 @@ async function fetchAdvanceRows(
   const result = await req.query(`
     SELECT cm.ID AS cashMoveId, m.EmpID AS empId, cm.BranchID AS branchId, e.EmpName AS empName,
            cm.invDate AS invDate, cm.GrandTolal AS amount,
-           deduction.TypedDeductionCount,deduction.ExactDeductionCount
+           deduction.TypedDeductionCount,exactDeduction.ExactDeductionCount
     FROM dbo.TblCashMove cm
     INNER JOIN dbo.TblExpCatEmpMap m
       ON m.ExpINID = cm.ExpINID
@@ -349,15 +349,20 @@ async function fetchAdvanceRows(
      AND m.IsActive = 1
     INNER JOIN dbo.TblEmp e ON e.EmpID = m.EmpID AND e.TenantId = @tenantId
     OUTER APPLY (
-      SELECT COUNT(*) AS TypedDeductionCount,
-        ISNULL(SUM(CASE WHEN l.RefType=N'TblCashMove' AND l.RefID=cm.ID AND l.CashMoveID=cm.ID
-          AND l.BranchID=cm.BranchID AND l.EmpID=m.EmpID AND l.EntryDirection=N'debit'
-          AND l.EntryDate=CONVERT(date,cm.invDate) AND l.PayrollMonth=CONVERT(nvarchar(7),cm.invDate,126)
-          AND l.Amount=cm.GrandTolal THEN 1 ELSE 0 END),0) AS ExactDeductionCount
+      SELECT COUNT(*) AS TypedDeductionCount
       FROM dbo.TblEmpLedgerEntry l
       WHERE l.EntryReason=N'deduction' AND l.IsVoided=0
         AND (l.CashMoveID=cm.ID OR (l.RefType=N'TblCashMove' AND l.RefID=cm.ID))
     ) deduction
+    OUTER APPLY (
+      SELECT COUNT(*) AS ExactDeductionCount
+      FROM dbo.TblEmpLedgerEntry l
+      WHERE l.EntryReason=N'deduction' AND l.IsVoided=0
+        AND l.RefType=N'TblCashMove' AND l.RefID=cm.ID AND l.CashMoveID=cm.ID
+        AND l.BranchID=cm.BranchID AND l.EmpID=m.EmpID AND l.EntryDirection=N'debit'
+        AND l.EntryDate=CONVERT(date,cm.invDate) AND l.PayrollMonth=CONVERT(nvarchar(7),cm.invDate,126)
+        AND l.Amount=cm.GrandTolal
+    ) exactDeduction
     WHERE cm.invType = N'مصروفات'
       AND cm.inOut = N'out'
       AND ${liveCashMovePredicate('cm')}
