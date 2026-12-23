@@ -42,3 +42,49 @@ export async function assertProductPayoutCashCanMutate(tx:Transaction,cashMoveId
     throw error;
   }
 }
+
+/** This is a conservative gate while purpose-aware payroll/payout endpoints are
+ * not integrated. Any product-target activity in the exact month requires an
+ * explicit typed route; generic payroll paths may not infer an allocation from
+ * the combined ledger balance. No money is reclassified or moved. */
+export const UNTYPED_PRODUCT_OBLIGATION_GUARD_SQL = `
+IF OBJECT_ID(N'dbo.ProductTargetLedgerPosting',N'U') IS NOT NULL
+  EXEC sys.sp_executesql N'
+    IF EXISTS(SELECT 1 FROM dbo.ProductTargetLedgerPosting p WITH(UPDLOCK,HOLDLOCK)
+      WHERE p.TenantID=@tenant AND p.BranchID=@branch AND p.SellerEmpID=@employee AND p.PayrollMonth=@month)
+      THROW 51463,''Explicit product purpose required'',1;',
+    N'@tenant uniqueidentifier,@branch int,@employee int,@month nvarchar(7)',
+    @tenant=@tenantId,@branch=@branchId,@employee=@employeeId,@month=@payrollMonth;`;
+export async function assertNoUntypedProductObligation(tx:Transaction,scope:{tenantId:string;branchId:number;employeeId:number;payrollMonth:string}){
+  try {
+    await new sql.Request(tx).input('tenantId',sql.UniqueIdentifier,scope.tenantId).input('branchId',sql.Int,scope.branchId)
+      .input('employeeId',sql.Int,scope.employeeId).input('payrollMonth',sql.NVarChar(7),scope.payrollMonth)
+      .query(UNTYPED_PRODUCT_OBLIGATION_GUARD_SQL);
+  }catch(error){
+    if(Number((error as {number?:number})?.number)===51463)throw Object.assign(new Error('حساب الموظف يتضمن تارجت منتجات؛ يلزم تحديد الغرض قبل صرف المستحقات أو التسوية.'),{statusCode:409});
+    throw error;
+  }
+}
+
+export const UNTYPED_PRODUCT_CASH_CREATION_GUARD_SQL = `
+IF OBJECT_ID(N'dbo.ProductTargetLedgerPosting',N'U') IS NOT NULL
+  EXEC sys.sp_executesql N'
+    IF EXISTS(SELECT 1 FROM dbo.TblCashMove c WITH(UPDLOCK,HOLDLOCK)
+      JOIN dbo.TblExpINCat cat ON cat.ExpINID=c.ExpINID AND cat.TenantId=@tenant
+      JOIN dbo.TblExpCatEmpMap m WITH(UPDLOCK,HOLDLOCK) ON m.ExpINID=c.ExpINID AND m.IsActive=1 AND m.TxnKind=N''advance''
+      JOIN dbo.TblEmp e ON e.EmpID=m.EmpID AND e.TenantId=@tenant
+      JOIN dbo.ProductTargetLedgerPosting p WITH(UPDLOCK,HOLDLOCK) ON p.TenantID=@tenant AND p.BranchID=c.BranchID
+       AND p.SellerEmpID=m.EmpID AND p.PayrollMonth=CONVERT(nvarchar(7),c.invDate,120)
+      WHERE c.ID=@cashId AND c.invType=N''مصروفات'' AND c.inOut=N''out''
+        AND EXISTS(SELECT 1 FROM dbo.Location loc WHERE loc.LegacyBranchId=c.BranchID AND loc.TenantID=@tenant))
+      THROW 51463,''Explicit product withdrawal purpose required'',1;',
+      N'@cashId int,@tenant uniqueidentifier',@cashId=@cashMoveId,@tenant=@tenantId;`;
+export async function assertNoUntypedProductWithdrawal(tx:Transaction,tenantId:string,cashMoveId:number){
+  try {
+    await new sql.Request(tx).input('tenantId',sql.UniqueIdentifier,tenantId).input('cashMoveId',sql.Int,cashMoveId)
+      .query(UNTYPED_PRODUCT_CASH_CREATION_GUARD_SQL);
+  }catch(error){
+    if(Number((error as {number?:number})?.number)===51463)throw Object.assign(new Error('يلزم تحديد الغرض من السحب المرتبط بتارجت المنتجات؛ لم يتم تسجيل المصروف.'),{statusCode:409});
+    throw error;
+  }
+}
