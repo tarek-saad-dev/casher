@@ -92,6 +92,12 @@ describe.runIf(process.env.HISTORICAL_CORRECTION_FIXTURE==='1')('exact historica
         correctedDebitCents:1500,employeeBalanceIncreaseCents:2000,beforeBalanceCents:96500,afterBalanceCents:98500,applyEnabled:false});
       expect(JSON.stringify(preview)).not.toContain('PRIVATE_FIXTURE');
       expect(await getCounts()).toEqual(original);
+      const {runEmployeeLedgerHistoricalSync}=await import('@/lib/services/employeeLedgerSyncService');
+      // A linked deduction whose amount disagrees with its cash source is unresolved;
+      // both preview and APPLY sync must stop, not import or silently hide an advance.
+      await expect(runEmployeeLedgerHistoricalSync({tenantId:ctx.tenant,month:'2026-12',dryRun:true,syncPayrollCredits:false,createdByUserId:1})).rejects.toThrow('typed deduction link is ambiguous');
+      await expect(runEmployeeLedgerHistoricalSync({tenantId:ctx.tenant,month:'2026-12',dryRun:false,syncPayrollCredits:false,createdByUserId:1})).rejects.toThrow('typed deduction link is ambiguous');
+      expect(await getCounts()).toEqual(original);
       const approval={expectedBranchId:7,expectedFingerprint:preview.expectedFingerprint,employeeId:preview.employeeId,
         deductionLedgerId:preview.deductionLedgerId,advanceLedgerId:preview.advanceLedgerId,reason:'fixture approved reason',confirmation:'APPLY_47302_DEBIT_35_TO_15'};
       expect((await POST(request(approval))).status).toBe(403);
@@ -129,7 +135,6 @@ describe.runIf(process.env.HISTORICAL_CORRECTION_FIXTURE==='1')('exact historica
       expect(audit).toHaveLength(1);expect(audit[0]).toMatchObject({EmployeeID:2,DeductionLedgerID:1,AdvanceLedgerID:2,SourceCashMoveID:47302,OffsetCashMoveID:47303,ActorID:1});
       await expect(pool.request().query("UPDATE dbo.HistoricalDeduction47302CorrectionEvent SET Reason=N'change'")).rejects.toThrow('immutable');
       await expect(pool.request().query('DELETE dbo.HistoricalDeduction47302CorrectionEvent')).rejects.toThrow('immutable');
-      const {runEmployeeLedgerHistoricalSync}=await import('@/lib/services/employeeLedgerSyncService');
       const sync=await runEmployeeLedgerHistoricalSync({tenantId:ctx.tenant,month:'2026-12',dryRun:false,syncPayrollCredits:false,createdByUserId:1});
       expect(sync.counts.advanceDebitsToInsert).toBe(1);
       expect(sync.previewRows.map(r=>r.refId)).toEqual([50000]);
