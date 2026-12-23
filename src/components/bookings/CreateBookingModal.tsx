@@ -65,6 +65,19 @@ function fmt12(hhmm: string): string {
   return `${h12}:${String(m).padStart(2, '0')} ${suffix}`;
 }
 
+/** The public booking routes answer with `{ error: { code, message } }` or `{ error: string }`. */
+function bookingErrorMessage(data: unknown, fallback: string): string {
+  const raw = (data as { error?: unknown } | null)?.error;
+  if (typeof raw === 'string' && raw.trim()) return raw;
+  if (raw && typeof raw === 'object') {
+    const msg = (raw as { message?: unknown }).message;
+    if (typeof msg === 'string' && msg.trim()) return msg;
+  }
+  const top = (data as { message?: unknown } | null)?.message;
+  if (typeof top === 'string' && top.trim()) return top;
+  return fallback;
+}
+
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export default function CreateBookingModal({ open, onClose, onSuccess }: Props) {
@@ -272,24 +285,25 @@ export default function CreateBookingModal({ open, onClose, onSuccess }: Props) 
     };
 
     try {
-      const res = await fetch('/api/public/booking/plan', {
+      // Same create path as /bookings/new. `source: 'admin'` makes the route resolve the write
+      // branch from the session and stamp the staff identity; /plan only returned a quote, which is
+      // why this modal used to report a booking that was never written.
+      const res = await fetch('/api/public/booking/create', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
       const data = await res.json();
 
-      if (res.ok && data.ok) {
-        const code = data.bookingCodes?.[0];
+      if (res.ok && data?.ok !== false) {
+        const code = typeof data?.booking?.code === 'string' ? data.booking.code : undefined;
         onSuccess(code);
         onClose();
       } else if (res.status === 409) {
-        setError(data.error ?? 'المعاد لم يعد متاحًا، اختر ميعادًا آخر');
-        console.log('[CreateBookingModal] 409 response:', data);
+        setError(bookingErrorMessage(data, 'المعاد لم يعد متاحًا، اختر ميعادًا آخر'));
         submitGuard.current = false;
       } else {
-        setError(data.error ?? 'فشل إنشاء الحجز');
-        console.log('[CreateBookingModal] error response:', data);
+        setError(bookingErrorMessage(data, 'فشل إنشاء الحجز'));
         submitGuard.current = false;
       }
     } catch {
