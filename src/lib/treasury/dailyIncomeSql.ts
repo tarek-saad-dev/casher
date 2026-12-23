@@ -10,28 +10,38 @@ export function dailySaleProductTypeSql(): string {
 }
 
 /**
- * Report-only exception for CUT booking services audited Dec 21, 2026.
- * The public service IDs and exact tenant catalog names were matched to the
- * Gleem evidence report. Do not infer a sale kind from a name alone, or replace
- * any product evidence. Scope the cutoff to selected incoming receipt dates,
- * not invoice dates. The canonical allocator combines receipts per invoice.
+ * Report-only CUT service evidence. Persisted line types remain authoritative;
+ * an unknown line can use positive, tenant-owned catalog typing or audited CUT
+ * legacy IDs after the selected receipt cutoff. No name-only inference.
  */
 export function dailySaleProductTypeWithVerifiedCutServicesSql(): string {
   const recorded = dailySaleProductTypeSql();
+  const detail = "LOWER(LTRIM(RTRIM(ISNULL(d.ProType, N''))))";
+  const item = "LOWER(LTRIM(RTRIM(ISNULL(p.ProType, N''))))";
+  const category = "LOWER(LTRIM(RTRIM(ISNULL(cat.CatType, N''))))";
+  const serv = "(N'serv', N'service', N'services')";
+  const pro = "(N'pro', N'product', N'products')";
   return `CASE WHEN
     UPPER(LTRIM(RTRIM(ISNULL(tenant.Code, N'')))) = N'CASHER_BOOT'
     AND scopedReceipt.LatestReceiptDate >= CONVERT(date, '20261201', 112)
-    AND LOWER(LTRIM(RTRIM(ISNULL(d.ProType, N'')))) NOT IN (N'serv', N'service', N'services', N'pro', N'product', N'products')
-    AND LOWER(LTRIM(RTRIM(ISNULL(p.ProType, N'')))) NOT IN (N'pro', N'product', N'products')
-    AND LOWER(LTRIM(RTRIM(ISNULL(cat.CatType, N'')))) NOT IN (N'pro', N'product', N'products')
-    AND EXISTS (
-      SELECT 1 FROM (VALUES
-        (1047, N'Fade Cut'), (1049, N'Advanced Cut'), (1050, N'Wavy Styling'),
-        (1077, N'Onix Argan Medium Hair Protein'), (1078, N'Styling')
-      ) verified(ProID, ProName)
-      WHERE verified.ProID = p.ProID
-        AND verified.ProName COLLATE Latin1_General_100_BIN2 = LTRIM(RTRIM(p.ProName)) COLLATE Latin1_General_100_BIN2
-    ) THEN N'serv' ELSE ${recorded} END`;
+    THEN CASE
+      WHEN ${detail} IN ${serv} THEN N'serv'
+      WHEN ${detail} IN (N'pro', N'product') THEN ${detail}
+      WHEN ${detail} = N'products' THEN N'pro'
+      WHEN (${item} IN ${pro} OR ${category} IN ${pro})
+        AND (${item} IN ${serv} OR ${category} IN ${serv}) THEN NULL
+      WHEN ${item} IN ${pro} OR ${category} IN ${pro} THEN ${recorded}
+      WHEN ${item} IN ${serv} OR ${category} IN ${serv} THEN N'serv'
+      WHEN EXISTS (
+        SELECT 1 FROM (VALUES
+          (1047, N'Fade Cut'), (1049, N'Advanced Cut'), (1050, N'Wavy Styling'),
+          (1057, N'Full Highlights'), (1077, N'Onix Argan Medium Hair Protein'), (1078, N'Styling')
+        ) verified(ProID, ProName)
+        WHERE verified.ProID = p.ProID
+          AND verified.ProName COLLATE Latin1_General_100_BIN2 = LTRIM(RTRIM(p.ProName)) COLLATE Latin1_General_100_BIN2
+      ) THEN N'serv'
+      ELSE ${recorded} END
+    ELSE ${recorded} END`;
 }
 
 /** Incoming only; accept split rows only with the configured category and a generated receipt note. */
