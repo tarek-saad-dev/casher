@@ -1115,6 +1115,44 @@ export async function getPublicAvailableDays(args: {
   });
   const legacyMs = performance.now() - legacyT0;
 
+  // A specific barber with no slots gets the engine's real reason. The range probe short-circuits
+  // days where the barber is not on this branch's roster, so without this every such day came back
+  // as «barber_day_off» — including the days he was working at another branch.
+  const specificReasonByDate = new Map<
+    string,
+    { status: PublicDayStatus; otherBranch?: { branchCode: string; branchName: string } }
+  >();
+  if (empId) {
+    await Promise.all(
+      dateRange.map(async (date) => {
+        const probe = probes.get(date);
+        if (!probe || probe.available) return;
+        const pre = await classifySpecificBarberDay({
+          empId,
+          branchCtx,
+          date,
+          horizonEnd,
+        }).catch(() => null);
+        if (pre === 'barber_at_different_branch') {
+          const g = await resolveEmployeeGlobalSchedule({
+            empId,
+            workDate: date,
+            publicOnly: true,
+          }).catch(() => null);
+          const other = g?.branches.find(
+            (b) => b.isWorking && b.branchId !== branchCtx.branchId,
+          );
+          specificReasonByDate.set(date, {
+            status: 'barber_at_different_branch',
+            ...(other
+              ? { otherBranch: { branchCode: other.branchCode, branchName: other.branchName } }
+              : {}),
+          });
+        }
+      }),
+    );
+  }
+
   const days: PublicAvailableDayWire[] = dateRange.map((date) => {
     if (isOutsideBookingHorizon(date, horizonEnd)) {
       return {
@@ -1151,13 +1189,15 @@ export async function getPublicAvailableDays(args: {
       };
     }
     if (empId && p.eligibleBarberCount === 0) {
+      const specific = specificReasonByDate.get(date);
       return {
         date,
-        status: 'barber_day_off' as const,
+        status: (specific?.status ?? 'barber_day_off') as PublicDayStatus,
         isAvailable: false,
         availableSlotCount: 0,
         firstAvailableTime: null,
         firstAvailableDayOffset: null,
+        ...(specific?.otherBranch ? { otherBranch: specific.otherBranch } : {}),
       };
     }
     return {

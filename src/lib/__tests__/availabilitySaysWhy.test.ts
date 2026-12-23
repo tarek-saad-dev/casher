@@ -19,3 +19,11 @@ describe('available-days says why a barber has no slots', () => {
     expect(src()).toContain('otherBranch: { branchCode: other.branchCode, branchName: other.branchName }');
   });
 });
+
+describe('available-days names the other branch on empty days', () => {
+  it('classifies empty specific-barber days from the engine instead of defaulting to day off', () => {
+    const s = src();
+    expect(s).toContain('specificReasonByDate');
+    expect(s).toContain("status: (specific?.status ?? 'barber_day_off') as PublicDayStatus,");
+  });
+});
