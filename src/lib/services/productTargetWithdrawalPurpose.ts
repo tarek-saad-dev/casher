@@ -12,9 +12,9 @@ export function productWithdrawalCapacity(totalMinor:number,earnedMinor:number,a
   return {totalMinor,ordinaryMinor,outstandingMinor,ordinaryCapacityMinor:Math.max(0,Math.min(totalMinor,ordinaryMinor))};
 }
 function signedMinor(v:unknown){const n=Number(v);if(!Number.isSafeInteger(n))return invalid('Invalid signed balance');return n;}
-export async function readProductWithdrawalPurpose(tx:Transaction,scope:ProductTargetScope,employeeId:number,month:string){
+export async function readProductWithdrawalPurpose(tx:Transaction,scope:ProductTargetScope,employeeId:number,month:string,allowInactiveEmployee=false){
   if(!uuid(scope.tenantId)||!positiveId(scope.branchId)||!positiveId(scope.actorUserId)||!positiveId(employeeId)||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))return invalid('Invalid employee product scope');
-  const bind=()=>new sql.Request(tx).input('tenant',sql.UniqueIdentifier,scope.tenantId).input('branch',sql.Int,scope.branchId).input('emp',sql.Int,employeeId).input('month',sql.NVarChar(7),month);
+  const bind=()=>new sql.Request(tx).input('tenant',sql.UniqueIdentifier,scope.tenantId).input('branch',sql.Int,scope.branchId).input('emp',sql.Int,employeeId).input('month',sql.NVarChar(7),month).input('allowInactive',sql.Bit,allowInactiveEmployee);
   const capability=await new sql.Request(tx).query(`SELECT CASE WHEN OBJECT_ID(N'dbo.ProductTargetLedgerPosting',N'U') IS NULL THEN 0 WHEN OBJECT_ID(N'dbo.ProductTargetPayoutAllocation',N'U') IS NULL OR OBJECT_ID(N'dbo.ProductTargetEarning',N'U') IS NULL OR OBJECT_ID(N'dbo.ProductTargetEarningReversalProof',N'U') IS NULL THEN -1 ELSE 1 END AS state`);
   const state=Number(capability.recordset[0]?.state);
   if(state===0){
@@ -26,7 +26,7 @@ export async function readProductWithdrawalPurpose(tx:Transaction,scope:ProductT
     IF @@TRANCOUNT=0 OR XACT_STATE()<>1 THROW 51464,'Withdrawal purpose requires transaction',1;
     DECLARE @result int; EXEC @result=sys.sp_getapplock @Resource=@resource,@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=10000;
     IF @result<0 THROW 51465,'Withdrawal purpose lock unavailable',1;
-    IF (SELECT COUNT(*) FROM dbo.Location WITH(HOLDLOCK) WHERE LegacyBranchId=@branch)<>1 OR NOT EXISTS(SELECT 1 FROM dbo.Location WITH(HOLDLOCK) WHERE LegacyBranchId=@branch AND TenantId=@tenant) OR NOT EXISTS(SELECT 1 FROM dbo.TblEmp WITH(HOLDLOCK) WHERE EmpID=@emp AND TenantId=@tenant AND ISNULL(isActive,1)=1) THROW 51466,'Invalid employee branch scope',1;
+    IF (SELECT COUNT(*) FROM dbo.Location WITH(HOLDLOCK) WHERE LegacyBranchId=@branch)<>1 OR NOT EXISTS(SELECT 1 FROM dbo.Location WITH(HOLDLOCK) WHERE LegacyBranchId=@branch AND TenantId=@tenant) OR NOT EXISTS(SELECT 1 FROM dbo.TblEmp WITH(HOLDLOCK) WHERE EmpID=@emp AND TenantId=@tenant AND (@allowInactive=1 OR ISNULL(isActive,1)=1)) THROW 51466,'Invalid employee branch scope',1;
   `);
   const ids=await bind().query(`SELECT TOP(501) PostingID FROM dbo.ProductTargetLedgerPosting WITH(UPDLOCK,HOLDLOCK) WHERE TenantID=@tenant AND BranchID=@branch AND SellerEmpID=@emp AND PayrollMonth=@month ORDER BY PostingID`);
   if(ids.recordset.length>500)return invalid('Employee product proof exceeds bounded limit');
