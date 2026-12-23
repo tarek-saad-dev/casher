@@ -22,7 +22,10 @@ export function bookingMinNoticeLabel(minutes: number): string {
   return `${hours} ساعة`;
 }
 export const BOOKING_SLOT_INTERVAL_OPTIONS = [5, 10, 15, 30] as const;
-export const BOOKING_MAX_DAYS_AHEAD_RANGE = { min: 1, max: 60 } as const;
+// How far ahead a customer may book, in days. The ceiling used to be 60 while branches already
+// stored 365, so the settings screen refused to save its own loaded value — every press of
+// «حفظ إعدادات الحجز» came back with "MaxBookingDaysAhead يجب أن تكون بين 1 و 60".
+export const BOOKING_MAX_DAYS_AHEAD_RANGE = { min: 1, max: 365 } as const;
 export const BOOKING_DEFAULT_DURATION_RANGE = { min: 5, max: 240 } as const;
 
 /** Runtime defaults of a freshly seeded QueueBookingSettings row. */
@@ -64,7 +67,7 @@ export function bookingSettingsValidationError(values: BookingSettingsValues): s
       (values.maxBookingDaysAhead as number) < BOOKING_MAX_DAYS_AHEAD_RANGE.min ||
       (values.maxBookingDaysAhead as number) > BOOKING_MAX_DAYS_AHEAD_RANGE.max)
   ) {
-    return 'قيمة MaxBookingDaysAhead يجب أن تكون عدد أيام صحيح بين 1 و 60';
+    return `قيمة MaxBookingDaysAhead يجب أن تكون عدد أيام صحيح بين ${BOOKING_MAX_DAYS_AHEAD_RANGE.min} و ${BOOKING_MAX_DAYS_AHEAD_RANGE.max}`;
   }
   if (
     values.defaultServiceDurationMinutes !== undefined &&
