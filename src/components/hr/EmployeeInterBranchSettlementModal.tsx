@@ -175,6 +175,7 @@ export default function EmployeeInterBranchSettlementModal({
     void loadPreview(employee.empId, Number(sourceBranchId), Number(destBranchId));
   }, [sourceBranchId, destBranchId, payrollMonth]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(()=>setCashConfirmed(false),[amount,paymentMethodId,sourceBranchId,destBranchId,settlementDate]);
   const parsedAmount = amount.trim() === '' ? null : Number(amount);
   const amountValid =
     parsedAmount != null && Number.isFinite(parsedAmount) && parsedAmount > 0 && parsedAmount <= maxAmount + 0.00001 && Math.abs(parsedAmount * 100 - Math.round(parsedAmount * 100)) < 1e-6;
@@ -389,7 +390,7 @@ export default function EmployeeInterBranchSettlementModal({
                       </SelectContent>
                     </Select>
                   )}
-                  <p className="text-xs text-muted-foreground">تُسجل حركة نقدية فعلية مرة واحدة. لا يُسمح بالترحيل الدفتري فقط من هذا الزر.</p>
+                  <p className="text-xs text-muted-foreground">تُسجل حركة نقدية فعلية مرة واحدة. يتحقق النظام من السيولة الفعلية المتاحة لطريقة الدفع قبل الحفظ؛ الأرصدة غير الموزعة لا تكفي لإثبات السيولة.</p>
                 </div>
 
                 <div>

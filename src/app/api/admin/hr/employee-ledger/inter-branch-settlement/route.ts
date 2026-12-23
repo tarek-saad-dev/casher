@@ -110,8 +110,8 @@ export async function POST(request: NextRequest) {
     const amount = Number(body.amount);
     const settlementDate = String(body.date ?? body.settlementDate ?? '').trim();
     const payrollMonth = String(body.month ?? body.payrollMonth ?? '').trim();
-    if (!payrollMonth) {
-      throw new EmployeeLedgerInterBranchSettlementError('شهر التسوية مطلوب');
+    if (!payrollMonth || settlementDate!==getCairoMonthCloseAwareDate() || settlementDate.slice(0,7)!==payrollMonth || !Number.isFinite(amount) || amount<=0 || Math.abs(amount*100-Math.round(amount*100))>1e-6 || !Number.isSafeInteger(body.paymentMethodId) || body.paymentMethodId<=0) {
+      throw new EmployeeLedgerInterBranchSettlementError('راجع تاريخ اليوم وطريقة الدفع والمبلغ بالقرش');
     }
     const settlementType = String(body.settlementType ?? '') as SettlementType;
     if (settlementType !== 'cash_transfer' || body.cashConfirmed!==true) {

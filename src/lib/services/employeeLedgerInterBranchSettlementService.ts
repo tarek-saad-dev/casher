@@ -310,9 +310,11 @@ export async function executeInterBranchSettlement(params: {
   const empCheck=await db.request().input('emp',sql.Int,params.empId).input('tenant',sql.UniqueIdentifier,tenant).query("SELECT EmpID FROM dbo.TblEmp WHERE EmpID=@emp AND TenantId=@tenant AND ISNULL(isActive,1)=1");
   if(empCheck.recordset.length!==1) throw new EmployeeLedgerInterBranchSettlementError('الموظف غير متاح');
 
+  const transaction = new sql.Transaction(db);
+  await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+  try {
   if (params.idempotencyKey) {
-    const existing = await db
-      .request()
+    const existing = await new sql.Request(transaction)
       .input('key', sql.NVarChar(80), params.idempotencyKey.trim())
       .query(`
         SELECT TOP 1 s.SettlementID, s.Amount, s.SettlementType, s.EmpID, s.CreatedByUserID,
@@ -322,7 +324,7 @@ export async function executeInterBranchSettlement(params: {
                s.SourceLedgerEntryID, s.DestLedgerEntryID, s.IsVoided,
                src.PaymentMethodID AS SourceMethod, dst.PaymentMethodID AS DestMethod,
                ledger.PayrollMonth AS PayrollMonth
-        FROM dbo.TblEmpBranchSettlement s
+        FROM dbo.TblEmpBranchSettlement s WITH (UPDLOCK,HOLDLOCK)
         LEFT JOIN dbo.TblCashMove src ON src.ID=s.SourceCashMoveID AND src.BranchID=s.SourceBranchID
         LEFT JOIN dbo.TblCashMove dst ON dst.ID=s.DestCashMoveID AND dst.BranchID=s.DestBranchID
         LEFT JOIN dbo.TblEmpLedgerEntry ledger ON ledger.ID=s.SourceLedgerEntryID AND ledger.EmpID=s.EmpID AND ledger.BranchID=s.SourceBranchID
@@ -357,13 +359,14 @@ export async function executeInterBranchSettlement(params: {
       const sourceAfter = await getEmployeeMonthlyBranchBalance(
         params.empId,
         row.SourceBranchID,
-        params.payrollMonth,
+        params.payrollMonth, transaction,
       );
       const destAfter = await getEmployeeMonthlyBranchBalance(
         params.empId,
         row.DestBranchID,
-        params.payrollMonth,
+        params.payrollMonth, transaction,
       );
+      await transaction.commit();
       return {
         success: true,
         settlementId: Number(row.SettlementID),
@@ -385,16 +388,15 @@ export async function executeInterBranchSettlement(params: {
     }
   }
 
-  const transaction = new sql.Transaction(db);
-  await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
-
-  try {
     for(const pair of [{branchId:params.sourceBranchId,businessDayId:params.sourceBusinessDayId},{branchId:params.destBranchId,businessDayId:params.destBusinessDayId}].sort((a,b)=>a.branchId-b.branchId)) {
       if(await resolveLegacyBranchTenantId(pair.branchId,transaction)!==tenant) throw new EmployeeLedgerInterBranchSettlementError('نطاق الفرع غير متاح');
       const day=await lockOpenBusinessDay(transaction,pair);
       if(day.newDay!==params.settlementDate) throw new EmployeeLedgerInterBranchSettlementError('تاريخ يوم العمل غير مطابق');
     }
-    const method=await new sql.Request(transaction).input('pm',sql.Int,params.paymentMethodId!).input('tenant',sql.UniqueIdentifier,tenant).query('SELECT PaymentID FROM dbo.TblPaymentMethods WITH (UPDLOCK,HOLDLOCK) WHERE PaymentID=@pm AND TenantId=@tenant');
+    const employee=await new sql.Request(transaction).input('emp',sql.Int,params.empId).input('tenant',sql.UniqueIdentifier,tenant).query('SELECT EmpID FROM dbo.TblEmp WITH (UPDLOCK,HOLDLOCK) WHERE EmpID=@emp AND TenantId=@tenant AND ISNULL(isActive,1)=1');
+    if(employee.recordset.length!==1) throw new EmployeeLedgerInterBranchSettlementError('الموظف غير متاح');
+    const method=await new sql.Request(transaction).input('pm',sql.Int,params.paymentMethodId!).input('tenant',sql.UniqueIdentifier,tenant).query(`SELECT PaymentID FROM dbo.TblPaymentMethods WITH (UPDLOCK,HOLDLOCK) WHERE PaymentID=@pm AND TenantId=@tenant
+    AND NOT EXISTS(SELECT 1 FROM dbo.TblSettingValues WHERE Name=N'SplitClearingMethodID' AND (TRY_CONVERT(int,Value)=@pm OR TRY_CONVERT(int,Value) IS NULL))`);
     if(method.recordset.length!==1) throw new EmployeeLedgerInterBranchSettlementError('طريقة دفع غير متاحة');
     const liquidity=await new sql.Request(transaction).input('branch',sql.Int,params.sourceBranchId).input('method',sql.Int,params.paymentMethodId!).input('start',sql.Date,params.payrollMonth+'-01').input('end',sql.Date,params.settlementDate).query(`
       SELECT COALESCE(SUM(CASE WHEN inOut=N'in' THEN GrandTolal WHEN inOut=N'out' THEN -GrandTolal ELSE 0 END),0) AS balance
@@ -878,7 +880,7 @@ export async function voidInterBranchSettlement(params: {
       FROM dbo.TblEmpBranchSettlement h
       INNER JOIN dbo.TblCashMove a ON a.ID=h.SourceCashMoveID AND a.BranchID=h.SourceBranchID AND a.EmpID=h.EmpID AND a.inOut=N'out' AND a.GrandTolal=h.Amount
       INNER JOIN dbo.TblCashMove b ON b.ID=h.DestCashMoveID AND b.BranchID=h.DestBranchID AND b.EmpID=h.EmpID AND b.inOut=N'in' AND b.GrandTolal=h.Amount AND a.PaymentMethodID=b.PaymentMethodID
-      INNER JOIN dbo.TblPaymentMethods p ON p.PaymentID=a.PaymentMethodID AND p.TenantId=@tenant
+      INNER JOIN dbo.TblPaymentMethods p ON p.PaymentID=a.PaymentMethodID AND p.TenantId=@tenant AND NOT EXISTS(SELECT 1 FROM dbo.TblSettingValues WHERE Name=N'SplitClearingMethodID' AND (TRY_CONVERT(int,Value)=a.PaymentMethodID OR TRY_CONVERT(int,Value) IS NULL))
       INNER JOIN dbo.TblEmpLedgerEntry l ON l.ID=h.SourceLedgerEntryID AND l.EmpID=h.EmpID AND l.BranchID=h.SourceBranchID AND l.CashMoveID=a.ID AND l.RefID=h.SettlementID AND l.RefType=N'EmpBranchSettlement' AND l.EntryReason=N'settlement' AND l.EntryDirection=N'debit' AND l.Amount=h.Amount AND l.IsVoided=0
       INNER JOIN dbo.TblEmpLedgerEntry r ON r.ID=h.DestLedgerEntryID AND r.EmpID=h.EmpID AND r.BranchID=h.DestBranchID AND r.CashMoveID=b.ID AND r.RefID=h.SettlementID AND r.RefType=N'EmpBranchSettlement' AND r.EntryReason=N'settlement' AND r.EntryDirection=N'credit' AND r.Amount=h.Amount AND r.IsVoided=0 AND r.PayrollMonth=l.PayrollMonth
       WHERE h.SettlementID=@id AND h.IsVoided=0
