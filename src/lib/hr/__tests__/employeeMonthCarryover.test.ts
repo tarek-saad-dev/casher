@@ -56,3 +56,27 @@ it('includes verified retained employee funding once, without manufacturing a re
     {...rows[1],id:4,refType:ref+':reverse',entryDirection:'debit'}
   ]})).toMatchObject({status:'verified',openingEmployeeFunding:0,availableInflow:1200,availableBalance:600});
 });
+
+
+it('only projects a branch-wide month-to-date range, not partial, multi-month or cashier filters', async () => {
+  const { employeeFundingMonthForScope: scope } = await import('../employeeMonthCarryover');
+  expect(scope(new URLSearchParams('dateFrom=2026-12-01&dateTo=2026-12-23'))).toBe('2026-12');
+  for (const query of ['dateFrom=2026-12-02&dateTo=2026-12-23','dateFrom=2026-12-01&dateTo=2027-01-01',
+    'dateFrom=2026-12-01&dateTo=2026-12-23&shiftMoveId=1','dateFrom=2026-12-01&dateTo=2026-12-23&userId=5',
+    'dateFrom=2026-12-01&dateTo=2026-12-23&newDay=2026-12-01','dateFrom=2026-12-01&dateTo=2026-12-23&paymentMethodId=1',
+    'dateFrom=2026-02-01&dateTo=2026-02-29','dateFrom=2026-12-01&dateFrom=2026-12-01&dateTo=2026-12-23']) {
+    expect(scope(new URLSearchParams(query))).toBeNull();
+  }
+});
+
+it.each([[1, 11608.71], [2, 6342.03], [7, 5000]])('keeps branch %i opening %f separate from cash', async (branchId, opening) => {
+  const { projectEmployeeFundingOpening } = await import('../employeeMonthCarryover');
+  const refType = 'MonthCarryover:0c88ced1-1111-4111-8111-111111111111';
+  const common = { empId: 11, branchId, refType, entryReason: 'settlement', amount: opening, cashMoveId: null, isVoided: false };
+  const rows = [
+    { ...common, id: 1, payrollMonth: '2026-11', entryDate: '2026-11-30', entryDirection: 'debit' },
+    { ...common, id: 2, payrollMonth: '2026-12', entryDate: '2026-12-01', entryDirection: 'credit' },
+  ];
+  expect(projectEmployeeFundingOpening({ month:'2026-12', branchId, rows, actualInflow:0, actualOutflow:4400 }))
+    .toMatchObject({ status:'verified', openingEmployeeFunding:opening, actualInflow:0, actualOutflow:4400, availableBalance: Math.round((opening-4400)*100)/100 });
+});

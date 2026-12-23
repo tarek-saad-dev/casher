@@ -1,3 +1,5 @@
+import { employeeFundingMonthForScope, projectEmployeeFundingOpening, type FundingOpeningRow } from '@/lib/hr/employeeMonthCarryover';
+import { employeeFundingOpeningSql } from '@/lib/treasury/employeeFundingOpeningSql';
 import { liveCashMovePredicate } from '@/lib/treasury/liveCashMoveSql';
 import { netTreasuryMovementTotals, scopedInternalTransferTotalsSql } from '@/lib/treasury/dailyPresentedTransfers';
 import { NextRequest, NextResponse } from 'next/server';
@@ -358,16 +360,49 @@ export async function GET(request: NextRequest) {
       } catch { /* Missing proof/capability: retain raw movement figures and labels. */ }
     }
 
+    // Opening employee funding is not a cash receipt; expose only as an
+    // optional authorized month-start projection. Raw summary remains intact.
+    let monthlyEmployeeFundingOpening: DailyTreasuryData['monthlyEmployeeFundingOpening'];
+    const openingMonth = searchParams.get('includeEmployeeFundingOpening') === '1'
+      ? employeeFundingMonthForScope(searchParams) : null;
+    if (openingMonth && branch.canViewReports && searchParams.get('expectedBranchId') === String(branch.branchId)) {
+      try {
+        const access = await requirePageAccess('/treasury/daily');
+        if (isAuthResult(access) && isTreasuryInvoiceEvidenceRole(access) &&
+            !access.isPartnerOnly && (access.isSuperAdmin || access.allowedPagePaths.includes('/admin/hr'))) {
+          monthlyEmployeeFundingOpening = null;
+          const tenantId = await tenantIdForBranchContext(branch, db);
+          const cmd = db.request().input('tenantId', sql.UniqueIdentifier, tenantId)
+            .input('branchId', sql.Int, branch.branchId).input('month', sql.NVarChar(7), openingMonth);
+          const evidence = await boundedProofQuery(cmd, employeeFundingOpeningSql, Date.now() + OPTIONAL_PROOF_LIMIT_MS);
+          const rows: FundingOpeningRow[] = evidence.recordset.map(row => ({
+            id: Number(row.id), empId: Number(row.empId), branchId: Number(row.branchId),
+            refType: row.refType, payrollMonth: row.payrollMonth, entryDate: row.entryDate,
+            entryDirection: row.entryDirection, entryReason: row.entryReason,
+            amount: typeof row.amount === 'number' ? row.amount : NaN,
+            cashMoveId: row.cashMoveId === null ? null : Number(row.cashMoveId),
+            // Treat null or any unknown status as unverified.
+            isVoided: row.isVoided !== false && row.isVoided !== 0,
+          }));
+          monthlyEmployeeFundingOpening = projectEmployeeFundingOpening({
+            month: openingMonth, branchId: branch.branchId, rows,
+            actualInflow: summary.totalInflow, actualOutflow: summary.totalOutflow,
+          });
+        }
+      } catch { /* no change to ordinary treasury on missing or failed optional evidence */ }
+    }
+
     const response: DailyTreasuryData = {
       summary,
       ...(movementTotals ? { movementTotals } : {}),
+      ...(monthlyEmployeeFundingOpening !== undefined ? { monthlyEmployeeFundingOpening } : {}),
       paymentMethods,
       filters: filterInfo,
       incomeSources,
       professionalIncomeSources,
     };
 
-    const responseOptions = professionalIncomeSources ? { headers: privateHeaders } : undefined;
+    const responseOptions = (professionalIncomeSources || monthlyEmployeeFundingOpening !== undefined) ? { headers: privateHeaders } : undefined;
     if (!isFinancialReportClassificationEnabled()) {
       return NextResponse.json(response, responseOptions);
     }
