@@ -6,7 +6,7 @@ import { getPool, sql } from '@/lib/db';
 const SOURCE_ID=47302, SOURCE_DOC=511546, OFFSET_ID=47303, OFFSET_DOC=2708194;
 const ENTRY_DATE='2026-12-20', MONTH='2026-12';
 export type CorrectionScope={tenantId:string;branchId:number;actorId:number};
-export type CorrectionApproval={expectedFingerprint:string;employeeId:number;deductionLedgerId:number;advanceLedgerId:number;key:string;reason:string};
+export type CorrectionApproval={expectedFingerprint:string;partnerReviewFingerprint:string;employeeId:number;deductionLedgerId:number;advanceLedgerId:number;key:string;reason:string};
 export class HistoricalCorrectionError extends Error {
   constructor(public status:number, message:string){super(message);}
 }
@@ -17,10 +17,11 @@ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]
 
 export function parseHistoricalCorrectionApproval(body:Record<string,unknown>,requestKey:string|null):CorrectionApproval{
   if(!requestKey||!uuid.test(requestKey)||typeof body.expectedFingerprint!=='string'||!/^[0-9a-f]{64}$/.test(body.expectedFingerprint)||
+    typeof body.partnerReviewFingerprint!=='string'||!/^[0-9a-f]{64}$/.test(body.partnerReviewFingerprint)||
     !id(body.employeeId)||!id(body.deductionLedgerId)||!id(body.advanceLedgerId)||body.deductionLedgerId===body.advanceLedgerId||
     body.confirmation!=='APPLY_47302_DEBIT_35_TO_15'||
     typeof body.reason!=='string'||!body.reason.trim()||body.reason.trim().length>300)throw new HistoricalCorrectionError(400,'موافقة التصحيح وبيانات المعاينة الأصلية مطلوبة');
-  return{expectedFingerprint:body.expectedFingerprint,employeeId:body.employeeId as number,deductionLedgerId:body.deductionLedgerId as number,
+  return{expectedFingerprint:body.expectedFingerprint,partnerReviewFingerprint:body.partnerReviewFingerprint,employeeId:body.employeeId as number,deductionLedgerId:body.deductionLedgerId as number,
     advanceLedgerId:body.advanceLedgerId as number,key:requestKey.toLowerCase(),reason:body.reason.trim()};
 }
 
@@ -37,7 +38,7 @@ type LedgerRow={
 };
 type EventRow={
   EventID:number;TenantId:string;BranchID:number;EmployeeID:number;DeductionLedgerID:number;AdvanceLedgerID:number;ReplacementLedgerID:number;
-  RequestKey:string;ActorID:number;Reason:string;PreviewFingerprint:string;CashFingerprint:string;BeforeBalanceCents:number|string;AfterBalanceCents:number|string;
+  RequestKey:string;ActorID:number;Reason:string;PreviewFingerprint:string;PartnerReviewFingerprint:string;CashFingerprint:string;BeforeBalanceCents:number|string;AfterBalanceCents:number|string;
 };
 
 function scoped(tx:sql.Transaction,scope:CorrectionScope){
@@ -142,7 +143,7 @@ async function eventTableExists(tx:sql.Transaction){
 async function readEvent(tx:sql.Transaction,scope:CorrectionScope){
   const result=await scoped(tx,scope).query<EventRow>(`
     SELECT TOP(2) EventID,TenantId,BranchID,EmployeeID,DeductionLedgerID,AdvanceLedgerID,ReplacementLedgerID,
-      RequestKey,ActorID,Reason,PreviewFingerprint,CashFingerprint,BeforeBalanceCents,AfterBalanceCents
+      RequestKey,ActorID,Reason,PreviewFingerprint,PartnerReviewFingerprint,CashFingerprint,BeforeBalanceCents,AfterBalanceCents
     FROM dbo.HistoricalDeduction47302CorrectionEvent WITH (HOLDLOCK)
     WHERE TenantId=@tenant AND BranchID=@branch AND SourceCashMoveID=@source AND OffsetCashMoveID=@offset;
   `);
@@ -184,13 +185,18 @@ export async function previewHistoricalDeduction47302(scope:CorrectionScope){
       originalDebitsCents:[2000,1500],correctedDebitCents:1500,employeeBalanceIncreaseCents:2000,
       beforeBalanceCents:balance,afterBalanceCents:balance+2000,treasuryOutgoingCents:1500,treasuryIncomingCents:1500,
       expectedFingerprint:previewFingerprint(scope,cash.fingerprint,rows,balance),
-      applyEnabled:process.env.HISTORICAL_DEDUCTION_47302_APPLY_ENABLED==='true'};
+      requiresPartnerReview:true,
+      applyEnabled:process.env.HISTORICAL_DEDUCTION_47302_APPLY_ENABLED==='true'&&/^[0-9a-f]{64}$/.test(process.env.HISTORICAL_DEDUCTION_47302_PARTNER_REVIEW_SHA256??'')};
   });
 }
 
 /** This code path must remain disabled until a separately authorized historical APPLY. */
 export async function applyHistoricalDeduction47302(scope:CorrectionScope,approval:CorrectionApproval){
   if(process.env.HISTORICAL_DEDUCTION_47302_APPLY_ENABLED!=='true')throw new HistoricalCorrectionError(403,'التصحيح التاريخي غير مفعل؛ المعاينة فقط');
+  // This digest must be set only after the owner has reviewed the exact before/after
+  // employee/month partner report and controlled aggregation; merely enabling APPLY is insufficient.
+  const reviewed=process.env.HISTORICAL_DEDUCTION_47302_PARTNER_REVIEW_SHA256;
+  if(!reviewed||!/^[0-9a-f]{64}$/.test(reviewed)||reviewed!==approval.partnerReviewFingerprint)throw new HistoricalCorrectionError(403,'مراجعة أثر التصحيح على تقرير الشركاء مطلوبة قبل التطبيق');
   return withTransaction(async tx=>{
     const lock=await new sql.Request(tx).input('resource',sql.NVarChar(255),'HistoricalDeduction47302:'+scope.tenantId.toLowerCase()).query(`
       DECLARE @result int; EXEC @result=sys.sp_getapplock @Resource=@resource,@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=10000;
@@ -203,7 +209,7 @@ export async function applyHistoricalDeduction47302(scope:CorrectionScope,approv
     const prior=await readEvent(tx,scope);
     if(prior){
       if(prior.RequestKey.toLowerCase()!==approval.key||prior.ActorID!==scope.actorId||prior.Reason!==approval.reason||
-        prior.PreviewFingerprint!==approval.expectedFingerprint||prior.EmployeeID!==approval.employeeId||
+        prior.PreviewFingerprint!==approval.expectedFingerprint||prior.PartnerReviewFingerprint!==approval.partnerReviewFingerprint||prior.EmployeeID!==approval.employeeId||
         prior.DeductionLedgerID!==approval.deductionLedgerId||prior.AdvanceLedgerID!==approval.advanceLedgerId)throw conflict();
       verifyCorrectedRows(rows,scope,prior,cash.fingerprint);return eventResult(prior,true);
     }
@@ -240,15 +246,15 @@ export async function applyHistoricalDeduction47302(scope:CorrectionScope,approv
     const eventInsert=await scoped(tx,scope).input('employee',sql.Int,employeeId).input('deductionId',sql.Int,deduction.ID)
       .input('advanceId',sql.Int,advance.ID).input('replacementId',sql.Int,replacementId).input('actor',sql.Int,scope.actorId)
       .input('approvalKey',sql.UniqueIdentifier,approval.key).input('reason',sql.NVarChar(300),approval.reason)
-      .input('previewFingerprint',sql.Char(64),approval.expectedFingerprint).input('cashFingerprint',sql.Char(64),cash.fingerprint)
+      .input('previewFingerprint',sql.Char(64),approval.expectedFingerprint).input('partnerReviewFingerprint',sql.Char(64),approval.partnerReviewFingerprint).input('cashFingerprint',sql.Char(64),cash.fingerprint)
       .input('sourceEditHash',sql.Char(64),cash.out.EditHistoryDigest).input('editActor',sql.Int,cash.out.EditActor)
       .input('editAt',sql.NVarChar(50),cash.out.EditAt).input('beforeBalance',sql.BigInt,beforeBalance).input('afterBalance',sql.BigInt,afterBalance).query(`
       INSERT dbo.HistoricalDeduction47302CorrectionEvent(TenantId,BranchID,EmployeeID,SourceCashMoveID,SourceDocumentID,
         OffsetCashMoveID,OffsetDocumentID,DeductionLedgerID,AdvanceLedgerID,ReplacementLedgerID,
-        RequestKey,ActorID,Reason,PreviewFingerprint,CashFingerprint,SourceEditHistoryHash,SourceEditActorID,SourceEditAt,
+        RequestKey,ActorID,Reason,PreviewFingerprint,PartnerReviewFingerprint,CashFingerprint,SourceEditHistoryHash,SourceEditActorID,SourceEditAt,
         BeforeBalanceCents,AfterBalanceCents)
       VALUES(@tenant,@branch,@employee,@source,511546,@offset,2708194,@deductionId,@advanceId,@replacementId,
-        @approvalKey,@actor,@reason,@previewFingerprint,@cashFingerprint,@sourceEditHash,@editActor,@editAt,@beforeBalance,@afterBalance);
+        @approvalKey,@actor,@reason,@previewFingerprint,@partnerReviewFingerprint,@cashFingerprint,@sourceEditHash,@editActor,@editAt,@beforeBalance,@afterBalance);
     `);
     if(eventInsert.rowsAffected[0]!==1)throw conflict();
     const event=await readEvent(tx,scope);
