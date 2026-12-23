@@ -285,7 +285,7 @@ export default function ExpensesPage() {
 
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
-    if (!q.has('withdrawEmployeeId') && !q.has('expectedBranchId')) { setWithdrawalMode('ordinary'); return; }
+    if (!q.has('withdrawEmployeeId')) { setWithdrawalMode('ordinary'); return; }
     const controller = new AbortController();
     setWithdrawal(null);
     setWithdrawalMode('loading');
@@ -413,6 +413,7 @@ export default function ExpensesPage() {
 
   // ──── Filtered categories by group + search ────
   const filteredCategories = useMemo(() => {
+    if (withdrawal) return categories.filter(c => c.ExpINID === withdrawal.categoryId);
     let filtered = categories;
 
     if (activeGroup !== 'all') {
@@ -425,14 +426,15 @@ export default function ExpensesPage() {
     }
 
     return filtered;
-  }, [categories, activeGroup, catSearch]);
+  }, [categories, activeGroup, catSearch, withdrawal]);
 
   // ──── Quick pick categories (resolved from loaded data) ────
   const quickPicks = useMemo(() => {
+    if (withdrawal) return [];
     return QUICK_PICK_NAMES
       .map(name => categories.find(c => c.CatName.trim() === name))
       .filter((c): c is ExpenseCategory => !!c);
-  }, [categories]);
+  }, [categories, withdrawal]);
 
   // ──── Payment method icons ────
   const PAYMENT_ICONS: Record<string, React.ReactNode> = {
@@ -947,7 +949,7 @@ export default function ExpensesPage() {
               size="lg"
               className="w-full text-base font-bold min-h-12"
               onClick={handleSave}
-              disabled={saving}
+              disabled={saving || withdrawalMode === 'loading' || withdrawalMode === 'blocked'}
             >
               {saving ? (
                 <>
