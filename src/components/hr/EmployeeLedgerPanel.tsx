@@ -41,7 +41,7 @@ import Link from 'next/link';
 import { EMPLOYEE_LEDGER_REFRESH_EVENT } from '@/lib/cashMoveDeleteClient';
 import { attachRunningBalances } from '@/lib/hr/employee-ledger-running-balance';
 import { calculateBranchLedgerLiquidity } from '@/lib/hr/employee-ledger-liquidity';
-import { canOfferOrdinaryEmployeeExpense, projectRecordedEmployeeWithdrawals } from '@/lib/hr/employee-withdrawal-display';
+import { canOfferOrdinaryEmployeeExpense, netEmployeeMonthDues, projectRecordedEmployeeWithdrawals } from '@/lib/hr/employee-withdrawal-display';
 import {
   getCairoMonthCloseAwareMonth,
   isInMonthCloseGraceWindow,
@@ -734,6 +734,7 @@ export default function EmployeeLedgerPanel() {
                 <th className="px-4 py-3 text-right font-medium">إكراميات وتمويل</th>
                 <th className="px-4 py-3 text-right font-medium" title="سلفة + صرف حسب قيود الدفتر؛ والتفصيل من نفس المجموع">مسحوبات الخزنة (حسب الدفتر)</th>
                 <th className="px-4 py-3 text-right font-medium">خصومات</th>
+                <th className="px-4 py-3 text-right font-medium" title="الراتب + التارجت المسجّل − الخصم الفعلي؛ من غير تسويات أو مسحوبات أو أرصدة مرحلة">صافي مستحق الشهر</th>
                 <th className="px-4 py-3 text-right font-medium" title="صافي التسويات والترحيل بين الشهور أو الفروع">تسويات / ترحيل</th>
                 <th className="px-4 py-3 text-right font-medium">رصيد الفرع</th>
                 <th className="px-4 py-3 text-right font-medium">الرصيد الإجمالي</th>
@@ -743,7 +744,7 @@ export default function EmployeeLedgerPanel() {
             <tbody>
               {summaryRows.length === 0 && !loadingSummary && (
                 <tr>
-                  <td colSpan={11} className="px-4 py-8 text-center text-muted-foreground text-sm">
+                  <td colSpan={12} className="px-4 py-8 text-center text-muted-foreground text-sm">
                     لا توجد قيود في هذا الشهر — الدفتر جاهز لاستقبال البيانات في المراحل القادمة
                   </td>
                 </tr>
@@ -776,8 +777,11 @@ export default function EmployeeLedgerPanel() {
                     payoutDebits: 0,
                     deductionDebits: 0,
                     settlementDebits: 0,
+                    exactTargetCredits: undefined,
+                    actualDeductionDebits: undefined,
                   };
                   const withdrawals = projectRecordedEmployeeWithdrawals(br);
+                  const monthDues = netEmployeeMonthDues(br.salaryCredits, br.exactTargetCredits, br.actualDeductionDebits);
                   return (
                     <tr
                       key={`${row.empId}-${code}`}
@@ -810,6 +814,7 @@ export default function EmployeeLedgerPanel() {
                         </div> : <span className="text-[10px] text-warning">قيم القيود غير صالحة</span>}
                       </td>
                       <td className="px-4 py-2.5 font-mono text-destructive">{fmt(br.deductions)}</td>
+                      <td className="px-4 py-2.5 font-mono font-semibold">{monthDues === null ? '—' : fmt(monthDues)}</td>
                       <td className={cn("px-4 py-2.5 font-mono",balanceTone(br.settlementNet))}>{fmt(br.settlementNet)}</td>
                       <td className={cn('px-4 py-2.5 font-mono font-bold', balanceTone(br.balance))}>
                         {fmt(br.balance)}
