@@ -2,8 +2,10 @@ import 'server-only';
 import {getPool,sql} from '@/lib/db';
 import {getCutClubSession} from './memberOtp';
 import {approvedStageRewardScope,verifyStageRewardOwnerBranch} from './stagingRewardScope';
-import {readStageRewardProjection} from './stagingRewardSqlPort';
+import {readStageRewardProjection,productionRewardPoolReady} from './stagingRewardSqlPort';
 import {isCutClubCashierBranchApproved} from './cashierProductionBranchPolicy';
+import {productionRewardPurchaseScope} from './rewardPurchaseProductionPolicy';
+import {cutClubTenant} from './memberOtp';
 import type {ConnectionPool,Transaction} from 'mssql';
 
 /**
@@ -108,11 +110,75 @@ export function stageRewardCatalogEnabled():boolean{
     process.env.POS_SALE_IDEMPOTENCY_ENABLED==='true';
 }
 
+/** Production website purchase admission (same gate as the purchase route). */
+export function productionRewardCatalogEnabled():boolean{
+  let tenant:string|null=null;
+  try{tenant=cutClubTenant();}catch{tenant=null;}
+  return productionRewardPurchaseScope(tenant)!==null;
+}
+
+type ProductionReadiness={tierRank:number|null;items:Map<number,{requiredRank:number|null;unlimited:boolean;stock:number}>};
+async function readProductionReadiness(db:ConnectionPool,tenant:string,clientId:number):Promise<ProductionReadiness>{
+  const tierRow=await db.request().input('tenant',sql.UniqueIdentifier,tenant).input('clientId',sql.Int,clientId)
+    .query<{TierRank:number|null}>(`
+      SELECT TOP(2) tier.SortOrder AS TierRank
+      FROM dbo.TblClient c
+      JOIN dbo.TblClientLoyalty l ON l.ClientID=c.ClientID AND l.IsActive=1
+      JOIN dbo.TblLoyaltyTier tier ON tier.TierID=l.TierID AND tier.IsActive=1
+      WHERE c.ClientID=@clientId AND c.TenantId=@tenant
+    `);
+  const rows=await db.request().query<{ItemID:number;RequiredTierRank:number|null;UnlimitedStock:boolean;StockQuantity:number|null}>(`
+    SELECT si.ItemID,
+      CASE WHEN si.MinTierID IS NULL THEN 1 ELSE requiredTier.SortOrder END AS RequiredTierRank,
+      si.UnlimitedStock,si.StockQuantity
+    FROM dbo.TblLoyaltyStoreItem si
+    LEFT JOIN dbo.TblLoyaltyTier requiredTier ON requiredTier.TierID=si.MinTierID AND requiredTier.IsActive=1
+    WHERE si.ItemID IN (15,16,17,18)
+  `);
+  const tier=tierRow.recordset.length===1?Number(tierRow.recordset[0].TierRank):NaN;
+  return {
+    tierRank:Number.isSafeInteger(tier)&&tier>=1?tier:null,
+    items:new Map(rows.recordset.map(r=>[r.ItemID,{
+      requiredRank:Number.isSafeInteger(Number(r.RequiredTierRank))&&Number(r.RequiredTierRank)>=1?Number(r.RequiredTierRank):null,
+      unlimited:r.UnlimitedStock===true,stock:Number(r.StockQuantity??0),
+    }])),
+  };
+}
+
+/** Production view: only counted stock is offered and every item shows
+ * whether this customer can buy it now. Settlement re-checks all of it. */
+async function productionCatalog(db:ConnectionPool,member:{tenantId:string;legacyClientId:number|null;linkStatus:string},catalog:CutClubCatalog):Promise<CutClubCatalog>{
+  const counted=(r:{unlimited:boolean;stock:number}|undefined)=>!!r&&!r.unlimited&&Number.isSafeInteger(r.stock)&&r.stock>0;
+  const linked=member.linkStatus==='ACTIVE'&&!!member.legacyClientId;
+  const ready=await readProductionReadiness(db,member.tenantId,linked?member.legacyClientId!:0);
+  const balance=catalog.balance;
+  if(!linked||balance===null){
+    // Not linked to a cashier customer yet: show counted stock, offer no purchase.
+    return {...catalog,items:catalog.items.map(i=>({...i,stockState:counted(ready.items.get(i.id))?'available' as const:'out_of_stock' as const}))};
+  }
+  return {balance,purchaseEnabled:true,items:catalog.items.map(item=>{
+    const r=ready.items.get(item.id);
+    const inStock=counted(r);
+    const tierOk=ready.tierRank!==null&&!!r&&r.requiredRank!==null&&ready.tierRank>=r.requiredRank;
+    return {...item,stockState:inStock?'available':'out_of_stock',
+      purchaseAvailable:inStock&&tierOk&&item.serviceMappingReady&&item.priceCoins>0&&balance>=item.priceCoins};
+  })};
+}
+
 export async function loadMemberRewardCatalog(token:unknown):Promise<CutClubCatalog|null>{
   const db=await getPool();
   const snapshot=await readOnlySnapshot(db,token);
   if(!snapshot)return null;
   const {member,catalog}=snapshot;
+  if(productionRewardCatalogEnabled()){
+    const scope=productionRewardPurchaseScope(cutClubTenant());
+    if(!scope||member.tenantId.toLowerCase()!==scope.tenant)return catalog;
+    // Offer nothing unless the purchase itself would be admitted on this database.
+    try{
+      if(!await productionRewardPoolReady(db,scope.db))return catalog;
+      return await productionCatalog(db,member,catalog);
+    }catch{return catalog;}
+  }
   if(!stageRewardCatalogEnabled()||member.linkStatus!=='ACTIVE'||
     !member.legacyClientId||!member.accountId)return catalog;
   const scope=approvedStageRewardScope();
