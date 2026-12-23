@@ -7,6 +7,7 @@ on:
       - '.github/workflows/exact-employee-withdrawal-disposable.yml'
       - 'src/lib/hr/exactEmployeeWithdrawalSql.ts'
       - 'src/app/api/expenses/route.ts'
+      - 'src/lib/__tests__/exactEmployeeWithdrawalRoute.test.ts'
       - 'scripts/test-fixtures/exact-employee-withdrawal-sql.ts'
 permissions:
   contents: read
@@ -44,3 +45,5 @@ jobs:
           test "$ready" -eq 1
           cmd -d master -Q 'CREATE DATABASE CasherEmployeeWithdrawalSmoke'
           cmd -d CasherEmployeeWithdrawalSmoke < "$RUNNER_TEMP/employee-withdrawal.sql"
+      - name: Exercise exact POST orchestration with isolated dependencies
+        run: npx vitest run src/lib/__tests__/exactEmployeeWithdrawalRoute.test.ts
