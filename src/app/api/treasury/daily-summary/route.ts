@@ -1,3 +1,4 @@
+import { listUserValidBranchAccess } from '@/lib/branch/repository';
 import { employeeFundingMonthForScope, projectEmployeeFundingOpening, type FundingOpeningRow } from '@/lib/hr/employeeMonthCarryover';
 import { employeeFundingOpeningSql } from '@/lib/treasury/employeeFundingOpeningSql';
 import { liveCashMovePredicate } from '@/lib/treasury/liveCashMoveSql';
@@ -368,10 +369,14 @@ export async function GET(request: NextRequest) {
     if (openingMonth && branch.canViewReports && searchParams.get('expectedBranchId') === String(branch.branchId)) {
       try {
         const access = await requirePageAccess('/treasury/daily');
-        if (isAuthResult(access) && isTreasuryInvoiceEvidenceRole(access) &&
-            !access.isPartnerOnly && (access.isSuperAdmin || access.allowedPagePaths.includes('/admin/hr'))) {
-          monthlyEmployeeFundingOpening = null;
+        const hr = await requirePageAccess('/admin/hr');
+        if (isAuthResult(access) && isAuthResult(hr) && isTreasuryInvoiceEvidenceRole(access) &&
+            access.userId === hr.userId && access.tenantId.toLowerCase() === hr.tenantId.toLowerCase() &&
+            access.activeBranchId === branch.branchId && hr.activeBranchId === branch.branchId &&
+            (await listUserValidBranchAccess(access.userId)).some(g => g.branchId === branch.branchId && g.canViewReports)) {
           const tenantId = await tenantIdForBranchContext(branch, db);
+          if (tenantId.toLowerCase() !== access.tenantId.toLowerCase()) throw new Error('Opening funding tenant mismatch');
+          monthlyEmployeeFundingOpening = null;
           const cmd = db.request().input('tenantId', sql.UniqueIdentifier, tenantId)
             .input('branchId', sql.Int, branch.branchId).input('month', sql.NVarChar(7), openingMonth);
           const evidence = await boundedProofQuery(cmd, employeeFundingOpeningSql, Date.now() + OPTIONAL_PROOF_LIMIT_MS);
