@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { projectPartnerEntitlement, partnerDeductionEvidenceSql, partnerWithdrawalEvidenceSql } from '../partnerEmployeeEntitlement';
 
@@ -28,5 +29,17 @@ describe('partner employee entitlement is a display projection', () => {
     expect(partnerWithdrawalEvidenceSql).toContain('cm.ReversalOfCashMoveId IS NULL');
     expect(partnerWithdrawalEvidenceSql).toContain("l.EntryReason IN (N'advance',N'payout')");
     expect(partnerWithdrawalEvidenceSql).not.toContain('PayrollMonth');
+  });
+  it('both report variants display only net entitlement on employee rows and PDF', () => {
+    const ui = fs.readFileSync('src/components/reports/partners/PartnersEmployeesSection.tsx','utf8');
+    expect(ui).toContain('صافي المستحق');
+    expect(ui).not.toContain('row.ledgerSalary');
+    expect(ui).not.toContain('row.salaryAndTarget');
+    expect(ui).not.toContain('row.entitlement.deductions');
+    expect(ui).not.toContain('row.entitlement.verifiedPeriodWithdrawals');
+    const pdf = fs.readFileSync('src/lib/services/partnersReportPdfService.ts','utf8');
+    expect(pdf).toContain('row.entitlement.net');
+    expect(pdf).not.toContain('row.salaryAndTarget');
+    expect(pdf).not.toContain('row.paidSalaryAndAdvances');
   });
 });

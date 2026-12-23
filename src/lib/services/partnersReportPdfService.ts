@@ -452,7 +452,7 @@ export async function generatePartnersReportPDF(input: PartnersReportPdfInput): 
   const employeeInners = employeeChunks.map((chunk, chunkIndex) => {
     const rows =
       chunk.length === 0
-        ? `<tr><td colspan="5" style="text-align:center;color:#6b7280;padding:24px;">لا توجد بيانات موظفين</td></tr>`
+        ? `<tr><td colspan="4" style="text-align:center;color:#6b7280;padding:24px;">لا توجد بيانات موظفين</td></tr>`
         : chunk
             .map(
               (row) => `
@@ -463,9 +463,9 @@ export async function generatePartnersReportPDF(input: PartnersReportPdfInput): 
               <td class="num emerald">${
                 row.shopRevenue == null ? '—' : formatCurrency(row.shopRevenue)
               }</td>
-              <td class="num">${row.entitlement?.basis === 'controlled' ? formatCurrency(row.entitlement.net) : row.entitlement?.basis === 'ledger' ? formatCurrency(row.salaryAndTarget) : 'غير متاح'}${row.entitlement?.basis === 'ledger' ? `<br/>خصومات ${formatCurrency(row.entitlement.deductions)}<br/>صافي ${formatCurrency(row.entitlement.net)}<br/>مدفوع مثبت ${row.entitlement.verifiedPeriodWithdrawals == null ? 'غير مثبت' : formatCurrency(row.entitlement.verifiedPeriodWithdrawals)}` : ''}</td>
+              <td class="num">${row.entitlement?.net === undefined ? "غير متاح" : formatCurrency(row.entitlement.net)}</td>
               <td class="num">${formatCurrency(row.advanceExcess)}</td>
-              <td class="num amber">${row.entitlement?.basis === 'ledger' ? formatCurrency(row.paidSalaryAndAdvances) : '—'}</td>
+              
             </tr>`
             )
             .join('');
@@ -475,9 +475,9 @@ export async function generatePartnersReportPDF(input: PartnersReportPdfInput): 
       ? `<tr class="total">
           <td>الإجمالي</td>
           <td class="num emerald">${formatCurrency(shopRevenue)}</td>
-          <td class="num">${report.employeeSummaryTotals.totalEntitlementDeductions === undefined ? report.employeeSummaryTotals.totalNetEntitlement === undefined ? "غير متاح" : formatCurrency(report.employeeSummaryTotals.totalNetEntitlement) : formatCurrency(report.employeeSummaryTotals.totalSalaryAndTarget ?? 0)}${report.employeeSummaryTotals.totalEntitlementDeductions !== undefined ? `<br/>خصومات ${formatCurrency(report.employeeSummaryTotals.totalEntitlementDeductions)}<br/>صافي ${formatCurrency(report.employeeSummaryTotals.totalNetEntitlement ?? 0)}` : ''}</td>
+          <td class="num">${report.employeeSummaryTotals.totalNetEntitlement === undefined ? "غير متاح" : formatCurrency(report.employeeSummaryTotals.totalNetEntitlement)}</td>
           <td class="num">${formatCurrency(report.employeeSummaryTotals.totalAdvanceExcess ?? 0)}</td>
-          <td class="num amber">${formatCurrency(paidEmployees)}</td>
+          
         </tr>`
       : '';
 
@@ -489,22 +489,21 @@ export async function generatePartnersReportPDF(input: PartnersReportPdfInput): 
     return `
         ${headerHtml(brandName, title, periodLabel)}
         <h2 class="section-title">${partLabel}</h2>
-        <p class="section-note">${report.employeeSummaryTotals.totalEntitlementDeductions === undefined ? "صافي المستحق حسب أرقام تقرير الشركاء، وليس مبلغًا مدفوعًا." : "إجمالي الاستحقاق − الخصومات = صافي الاستحقاق، لا يعني دفعًا فعليًا. الأرقام التوضيحية لا تغيّر توزيع الأرباح."}</p>
+        <p class="section-note">صافي المستحق حسب أرقام هذا التقرير، وليس مبلغًا مدفوعًا. لا يغيّر هذا العرض حساب توزيع الأرباح.</p>
         <table class="data">
           <colgroup>
-            <col style="width:28%" />
-            <col style="width:18%" />
-            <col style="width:18%" />
-            <col style="width:18%" />
-            <col style="width:18%" />
+            <col style="width:40%" />
+            <col style="width:20%" />
+            <col style="width:20%" />
+            <col style="width:20%" />
           </colgroup>
           <thead>
             <tr>
               <th>الموظف</th>
               <th>دخل للمحل</th>
-              <th>${report.employeeSummaryTotals.totalEntitlementDeductions === undefined ? "صافي المستحق" : "الاستحقاق"}</th>
+              <th>صافي المستحق</th>
               <th>سلف</th>
-              <th>إجمالي حساب التقرير</th>
+
             </tr>
           </thead>
           <tbody>
