@@ -16,6 +16,8 @@ describe('exact historical deduction correction',()=>{
     expect(source).toContain('HistoricalDeduction47302CorrectionEvent');
     expect(source).toContain('sp_getapplock');
     expect(source).toContain('SERIALIZABLE');
+    expect(source).toContain('HISTORICAL_DEDUCTION_47302_APPROVED_PREVIEW_SHA256');
+    expect(source).toContain('HISTORICAL_DEDUCTION_47302_APPROVAL_EXPIRES_AT');
     expect(source).not.toMatch(/(?:INSERT(?:\s+INTO)?|UPDATE|DELETE(?:\s+FROM)?)\s+(?:\[?dbo\]?\.)?\[?TblCashMove\]?/i);
   });
   it('prevents advance sync from resurrecting a verified typed deduction or guessing an ambiguous one',()=>{
