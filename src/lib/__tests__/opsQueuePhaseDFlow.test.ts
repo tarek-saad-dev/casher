@@ -2,7 +2,7 @@
  * Phase D — Queue UX orchestration / catalog reuse tests.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   fetchOpsQueueServicesFallback,
@@ -224,10 +224,9 @@ describe('Phase D — queue UX orchestration (source)', () => {
     expect(page).toContain('/api/operations/queue/quick');
   });
 
-  it('CreateQueueDrawer remains unused orphan (not deleted)', () => {
+  it('CreateQueueDrawer is deleted, not kept as an orphan', () => {
     const page = read('src/app/operations/OperationsPageClient.tsx');
     expect(page).not.toContain("operations/CreateQueueDrawer");
-    const orphan = read('src/components/operations/CreateQueueDrawer.tsx');
-    expect(orphan).toContain('export function CreateQueueDrawer');
+    expect(existsSync(join(root, 'src/components/operations/CreateQueueDrawer.tsx'))).toBe(false);
   });
 });

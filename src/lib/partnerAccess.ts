@@ -18,12 +18,30 @@ export function isDailyManager(roles: string[]): boolean {
   return roles.includes('manager') && roles.some(role => role === 'admin' || role === 'super_admin');
 }
 
-export function getDefaultLandingPath(access: Pick<UserAccess, 'roles' | 'isSuperAdmin'>): string {
+/**
+ * Where a user lands after login.
+ *
+ * The POS is the cashier's screen, so it stays the default only for people who may open it. When the
+ * caller passes the pages the user can actually see, anyone else (viewer, accountant, a partner with
+ * a staff role) lands on the first screen they are allowed to open instead of bouncing off the POS.
+ */
+export function getDefaultLandingPath(
+  access: Pick<UserAccess, 'roles' | 'isSuperAdmin'> & { allowedPagePaths?: string[] },
+): string {
   if (isDailyManager(access.roles)) return '/manager';
   if (isPartnerOnlyUser(access.roles)) {
     return PARTNERS_REPORT_PAGE_PATH;
   }
-  return '/income/pos';
+  const allowed = access.allowedPagePaths;
+  if (!allowed || allowed.length === 0) return '/income/pos';
+  const normalized = new Set(allowed.map(normalizePagePath));
+  if (normalized.has('/income/pos')) return '/income/pos';
+  const preferred = ['/sales/today', '/operations', '/reports/monthly', '/admin/reports/partners'];
+  for (const path of preferred) {
+    if (normalized.has(path)) return path;
+  }
+  const first = allowed.find((path) => path.startsWith('/') && !path.includes('?'));
+  return first ? normalizePagePath(first) : '/income/pos';
 }
 
 export function shouldSkipShiftPrompt(roles: string[]): boolean {

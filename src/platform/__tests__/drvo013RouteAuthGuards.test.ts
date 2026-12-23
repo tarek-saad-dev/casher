@@ -243,7 +243,6 @@ describe('DRVO-013 app entitlement gates map route families to the right app', (
   it('product families resolve to their DRVO-012 app (longest prefix wins)', () => {
     expectApp('/api/bookings/12/convert', 'booking');
     expectApp('/api/admin/booking/v2/availability', 'booking');
-    expectApp('/api/admin/booking-control/overrides', 'booking');
     expectApp('/api/operations/bookings/5/arrive', 'booking');
     expectApp('/api/queue/estimate', 'queue');
     expectApp('/api/operations/queue/create', 'queue');

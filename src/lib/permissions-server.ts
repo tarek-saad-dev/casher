@@ -91,7 +91,7 @@ export async function getUserAccess(userID: number, userName: string, userLevel:
       roles,
       isSuperAdmin,
       isPartnerOnly: partnerOnly,
-      defaultLandingPath: getDefaultLandingPath({ roles, isSuperAdmin }),
+      defaultLandingPath: getDefaultLandingPath({ roles, isSuperAdmin, allowedPagePaths }),
       allowedPagePaths,
       allowedPageKeys,
     };
