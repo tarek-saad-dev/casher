@@ -28,9 +28,15 @@ describe('available-days slot count', () => {
 });
 
 describe('available-days roster', () => {
-  it('asks for the bookable roster of every day in the range, not just the endpoints', () => {
+  it('reads the roster from the same function the slots endpoint uses, for every day', () => {
     const eng = read('src/lib/booking/publicAvailableDaysRange.ts');
-    expect(eng).toContain('dates.map((date) =>');
+    expect(eng).toContain('dates.map(async (date) =>');
+    expect(eng).toContain('listPublicBookingBarbers');
     expect(eng).not.toContain('Union of bookable emps at range start + end');
+  });
+
+  it('the caller hands the probe the branch code so it can read that roster', () => {
+    const src = read('src/lib/booking/publicBookingAvailability.ts');
+    expect(src).toContain('branchCode: branchCtx.branchCode,');
   });
 });
