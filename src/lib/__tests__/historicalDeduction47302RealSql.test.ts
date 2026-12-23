@@ -105,12 +105,16 @@ describe.runIf(process.env.HISTORICAL_CORRECTION_FIXTURE==='1')('exact historica
       vi.stubEnv('HISTORICAL_DEDUCTION_47302_PARTNER_REVIEW_SHA256','');
       expect((await POST(request(approval))).status).toBe(403);
       vi.stubEnv('HISTORICAL_DEDUCTION_47302_PARTNER_REVIEW_SHA256','b'.repeat(64));
+      vi.stubEnv('HISTORICAL_DEDUCTION_47302_APPROVED_PREVIEW_SHA256',preview.expectedFingerprint);
+      vi.stubEnv('HISTORICAL_DEDUCTION_47302_APPROVAL_EXPIRES_AT',new Date(Date.now()-1000).toISOString());
+      expect((await POST(request(approval))).status).toBe(403);
+      vi.stubEnv('HISTORICAL_DEDUCTION_47302_APPROVAL_EXPIRES_AT',new Date(Date.now()+3600000).toISOString());
       expect((await POST(request({...approval,partnerReviewFingerprint:'a'.repeat(64)}))).status).toBe(403);
       expect((await POST(request(approval))).status).toBe(503);
       await migrate('db/migrations/proposed-historical-deduction-47302-event.sql');
       await migrate('db/migrations/proposed-historical-deduction-47302-event.sql');
       ctx.operate=false;expect((await POST(request(approval))).status).toBe(403);ctx.operate=true;
-      expect((await POST(request({...approval,expectedFingerprint:'a'.repeat(64)}))).status).toBe(409);
+      expect((await POST(request({...approval,expectedFingerprint:'a'.repeat(64)}))).status).toBe(403);
       expect((await POST(request({...approval,employeeId:3}))).status).toBe(409);
       await pool.request().query('UPDATE dbo.TblCashMove SET GrandTolal=16 WHERE ID=47303');
       expect((await GET(get())).status).toBe(409);
