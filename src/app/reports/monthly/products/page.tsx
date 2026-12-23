@@ -110,6 +110,7 @@ function BranchProductsReport({ branchId, branchName }: { branchId: number; bran
 
 function ProductDashboard({ dashboard }: { dashboard?: ProductDashboardAvailability }) {
   const quantities = dashboard?.quantities;
+  const targets = dashboard?.target.status === 'verified' ? dashboard.target : undefined;
   return (
     <section className="space-y-4 rounded-xl border bg-card p-4" aria-label="لوحة مبيعات المنتجات">
       <h2 className="text-lg font-bold">لوحة مبيعات المنتجات</h2>
@@ -132,8 +133,23 @@ function ProductDashboard({ dashboard }: { dashboard?: ProductDashboardAvailabil
           )}
         </>
       ) : <p>الكميات والترتيب غير متاحين من تفاصيل الفواتير المتحقَّق منها.</p>}
+      {targets && (
+        <section className="space-y-2">
+          <h3 className="font-medium">البائعون والتارجت المثبت (٢٠٪)</h3>
+          <p>{targets.completeEarnedCoverage ? 'إجمالي التارجت المثبت' : 'التارجت المثبت لجزء من الفواتير فقط'}: {currency.format(targets.earnedMinor / 100)} ({targets.verifiedInvoiceCount.toLocaleString('ar-EG')} فاتورة)</p>
+          {!targets.completeEarnedCoverage && <p>إجمالي التارجت للشهر غير متاح.</p>}
+          <ul>{targets.sellers.map((seller, index) => (
+            <li className="flex justify-between gap-4 border-t py-1" key={index}>
+              <span>{seller.sellerName}</span><span>{currency.format(seller.earnedMinor / 100)}</span>
+            </li>
+          ))}</ul>
+          {targets.paid.status === 'verified' && <p>المدفوع بالتخصيص الموثَّق: {currency.format(targets.paid.paidMinor / 100)}. ده مش تأكيد إن كل الصرف متربط.</p>}
+          {targets.paid.status === 'review' && <p>تخصيصات الصرف محتاجة مراجعة؛ المدفوع والمتبقي غير متاحين.</p>}
+        </section>
+      )}
       <dl className="grid gap-3 text-sm sm:grid-cols-2">
-        {['البائع المثبت', 'تارجت البائع (٢٠٪)', 'المدفوع المثبت', 'المتبقي', 'تكلفة الشراء وقت البيع', 'صافي ربح المنتجات'].map(label => (
+        {[...(targets ? [] : ['البائع المثبت', 'تارجت البائع (٢٠٪)']),
+          ...(!targets || targets.paid.status === 'unavailable' ? ['المدفوع المثبت'] : []), 'المتبقي', 'تكلفة الشراء وقت البيع', 'صافي ربح المنتجات'].map(label => (
           <div key={label}><dt>{label}</dt><dd className="text-muted-foreground">غير متاح</dd></div>
         ))}
       </dl>

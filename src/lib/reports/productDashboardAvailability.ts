@@ -2,7 +2,7 @@ export type ProductQuantityRanking = Readonly<{ productId: number; productName: 
 export type ProductDashboardAvailability = Readonly<{
   quantities: { status: 'verified'; units: number; ranking: readonly ProductQuantityRanking[] } |
     { status: 'unavailable' };
-  target: { status: 'unavailable'; reason: 'immutable-evidence-not-connected' };
+  target: VerifiedProductTargets | { status: 'unavailable'; reason: 'immutable-evidence-not-connected' };
 }>;
 
 export function buildProductDashboardAvailability(
@@ -26,4 +26,45 @@ export function buildProductDashboardAvailability(
     // legacy default-zero cost snapshots, or today's payroll payouts as evidence.
     target: { status: 'unavailable', reason: 'immutable-evidence-not-connected' },
   };
+}
+
+type SellerRow = { sellerName: unknown; invoiceCount: unknown; netMinor: unknown; earnedMinor: unknown };
+type AllocationRow = { underReview: unknown; paidMinor: unknown };
+export type VerifiedProductTargets = Readonly<{
+  status: 'verified'; verifiedInvoiceCount: number; completeEarnedCoverage: boolean; earnedMinor: number;
+  sellers: readonly { sellerName: string; earnedMinor: number }[];
+  paid: { status: 'verified'; paidMinor: number } | { status: 'unavailable' | 'review' };
+}>;
+const minor = (v: unknown) => {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && /^(0|[1-9][0-9]*)$/.test(v) ? Number(v) : NaN;
+  return Number.isSafeInteger(n) && n >= 0 ? n : null;
+};
+export function buildVerifiedProductTargets(
+  summary: { invoiceCount: number; total: number },
+  cohort: { cohortCount: number; cohortNetMinor: unknown } | undefined,
+  rows: readonly SellerRow[] | undefined, allocation?: AllocationRow,
+): VerifiedProductTargets | undefined {
+  const cohortNet = minor(cohort?.cohortNetMinor);
+  if (!cohort || !rows?.length || rows.length > 300 || cohortNet === null
+    || cohort.cohortCount !== summary.invoiceCount || cohortNet !== Math.round(summary.total * 100)) return;
+  let invoiceSum = 0, earnedSum = 0, netSum = 0;
+  const sellers: { sellerName: string; earnedMinor: number }[] = [];
+  for (const row of rows) {
+    const count = minor(row.invoiceCount), earned = minor(row.earnedMinor), net = minor(row.netMinor);
+    const sellerName = typeof row.sellerName === 'string' ? row.sellerName.trim() : '';
+    if (!sellerName || sellerName.length > 255 || !count || !earned || !net
+      || Math.abs(earned * 5 - net) > count * 2) return;
+    invoiceSum += count;
+    earnedSum += earned;
+    netSum += net;
+    sellers.push({ sellerName, earnedMinor: earned });
+  }
+  if (![invoiceSum, earnedSum, netSum].every(Number.isSafeInteger) || invoiceSum > summary.invoiceCount
+    || (invoiceSum === summary.invoiceCount && netSum !== cohortNet)) return;
+  const paidMinor = minor(allocation?.paidMinor);
+  const paid: VerifiedProductTargets['paid'] = allocation?.underReview === 1 || (paidMinor !== null && paidMinor > earnedSum)
+    ? { status: 'review' } : allocation?.underReview === 0 && paidMinor && paidMinor > 0
+      ? { status: 'verified', paidMinor } : { status: 'unavailable' };
+  return { status: 'verified', earnedMinor: earnedSum, verifiedInvoiceCount: invoiceSum,
+    completeEarnedCoverage: invoiceSum === summary.invoiceCount, sellers, paid };
 }

@@ -76,3 +76,19 @@ describe('monthly product report page', () => {
     await waitFor(() => expect(fetcher.mock.calls.at(-1)?.[0]).toContain('year=2027&month=01&page=1'));
   });
 });
+
+it('labels verified earnings as partial and preserves unknown outstanding and profit', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+    branchId: 4, page: 1, pageSize: 50, invoiceCount: 2, total: 500, invoices: [],
+    dashboard: { quantities: { status: 'unavailable' }, target: {
+      status: 'verified', verifiedInvoiceCount: 1, completeEarnedCoverage: false, earnedMinor: 5000,
+      sellers: [{ sellerName: 'بائع تجريبي', earnedMinor: 5000 }], paid: { status: 'review' },
+    } },
+  })));
+  render(<ProductsReportPage />);
+  await screen.findByText('بائع تجريبي');
+  expect(screen.getByText(/إجمالي التارجت للشهر غير متاح/)).not.toBeNull();
+  expect(screen.getByText(/تخصيصات الصرف محتاجة مراجعة/)).not.toBeNull();
+  expect(screen.getByText('المتبقي').nextElementSibling?.textContent).toBe('غير متاح');
+  expect(screen.getByText('صافي ربح المنتجات').nextElementSibling?.textContent).toBe('غير متاح');
+});

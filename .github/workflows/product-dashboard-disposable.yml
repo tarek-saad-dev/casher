@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/product-dashboard-disposable.yml'
       - 'src/lib/reports/productInvoiceReport.ts'
+      - 'src/lib/reports/productTargetDashboardReadSql.ts'
       - 'src/lib/reports/companyInvoiceScope.ts'
       - 'scripts/test-fixtures/product-dashboard.ts'
 permissions:
@@ -62,6 +63,14 @@ jobs:
           1|2.500|Local shampoo
           0|0.00
           0|0|0.000
+          2|25000
+          Exact seller|1|10025|2005
+          0|600
+          2|25000
+          Exact seller|1|10025|2005
+          1|1000
+          2|25000
+          1|NULL
           EXPECTED
           grep -v '^$' "$RUNNER_TEMP/product-dashboard.out" | sed -E 's/(^|\|)\./\10./g' > "$RUNNER_TEMP/product-dashboard.actual"
           diff -u "$expected" "$RUNNER_TEMP/product-dashboard.actual"
