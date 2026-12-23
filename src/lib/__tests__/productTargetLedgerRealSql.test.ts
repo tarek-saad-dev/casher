@@ -98,6 +98,7 @@ describe.runIf(process.env.PRODUCT_LEDGER_FIXTURE==='1')('product ledger and pay
       const {postProductTargetCredit,postProductTargetReversal}=await import('@/lib/services/productTargetLedgerService');
       const {allocateProductTargetPayout,reverseProductTargetPayoutAllocation,assertProductPayoutAllocationCanMutate,
         readVerifiedProductAllocatedWithdrawals,ordinaryPartnerWithdrawalsAfterProductAllocation}=await import('@/lib/services/productTargetPayoutAllocationService');
+      const {readProductWithdrawalPurpose,authorizeEmployeeWithdrawalPurpose,allocateExistingProductWithdrawal}=await import('@/lib/services/productTargetWithdrawalPurpose');
       const {computePartnersAdvanceExcess}=await import('@/lib/hr/employee-withdrawal-buckets');
       async function inTx<T>(fn:(tx:Transaction)=>Promise<T>){
         const tx=new genuineSql.Transaction(pool);await tx.begin(genuineSql.ISOLATION_LEVEL.SERIALIZABLE);
@@ -144,6 +145,27 @@ describe.runIf(process.env.PRODUCT_LEDGER_FIXTURE==='1')('product ledger and pay
       });
       await expect(inTx(tx=>allocateProductTargetPayout(tx,scope,allocation(c1,1,1500,201)))).rejects.toThrow('disabled');
       vi.stubEnv('PRODUCT_TARGET_PAYOUT_ALLOCATION_ENABLED','true');
+      const purpose=await inTx(tx=>readProductWithdrawalPurpose(tx,scope,2,'2026-12'));
+      expect(purpose.available).toBe(true);
+      expect(purpose.capacity).toEqual({totalMinor:9300,ordinaryMinor:5300,outstandingMinor:4000,ordinaryCapacityMinor:5300});
+      expect(purpose.options.map(v=>v.remainingMinor).sort((a,b)=>a-b)).toEqual([1000,1000,2000]);
+      await inTx(tx=>authorizeEmployeeWithdrawalPurpose(tx,scope,2,'2026-12',5300,{kind:'ordinary'}));
+      await expect(inTx(tx=>authorizeEmployeeWithdrawalPurpose(tx,scope,2,'2026-12',5301,{kind:'ordinary'}))).rejects.toThrow();
+      await inTx(tx=>authorizeEmployeeWithdrawalPurpose(tx,scope,2,'2026-12',2000,{kind:'product',creditPostingId:c1,requestId:key(450)}));
+      await expect(inTx(tx=>authorizeEmployeeWithdrawalPurpose(tx,scope,2,'2026-12',2001,{kind:'product',creditPostingId:c1,requestId:key(450)}))).rejects.toThrow();
+      await expect(inTx(tx=>allocateExistingProductWithdrawal(tx,scope,{employeeId:2,payrollMonth:'2026-12',cashMoveId:501,amountMinor:1000,creditPostingId:c1,requestId:key(451),idempotentReplay:true}))).rejects.toThrow('no original allocation');
+      // Same transaction as an actual cash and ledger debit, never a second cash/debit.
+      // Roll back synthetic mutation to preserve the remaining shared fixture assertions.
+      await expect(inTx(async tx=>{
+        await new genuineSql.Request(tx).query("INSERT dbo.TblCashMove VALUES(506,N'مصروفات',N'out',7,'2026-12-22',4,1,5,0,NULL); INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID,CashMoveID,IsVoided,CreatedByUserID) VALUES(7,2,'2026-12-22',N'debit',N'advance',5,N'2026-12',N'TblCashMove',506,506,0,1);");
+        const one=await allocateExistingProductWithdrawal(tx,scope,{employeeId:2,payrollMonth:'2026-12',cashMoveId:506,amountMinor:500,creditPostingId:c1,requestId:key(452),idempotentReplay:false});
+        const retry=await allocateExistingProductWithdrawal(tx,scope,{employeeId:2,payrollMonth:'2026-12',cashMoveId:506,amountMinor:500,creditPostingId:c1,requestId:key(452),idempotentReplay:true});
+        expect(retry.allocation.AllocationID).toBe(one.allocation.AllocationID);
+        const next=await readProductWithdrawalPurpose(tx,scope,2,'2026-12');
+        expect(next.capacity).toEqual({totalMinor:8800,ordinaryMinor:5300,outstandingMinor:3500,ordinaryCapacityMinor:5300});
+        throw Error('rollback synthetic exact withdrawal');
+      })).rejects.toThrow('rollback synthetic exact withdrawal');
+      expect(await totals()).toEqual(afterCredit);expect(await cash()).toEqual(originalCash);
       for(const id of [3,4,6])await expect(inTx(tx=>allocateProductTargetPayout(tx,scope,allocation(c1,id,100,202)))).rejects.toThrow();
       const a1=await inTx(tx=>allocateProductTargetPayout(tx,scope,allocation(c1,1,1500,201)));
       const ar=await inTx(tx=>allocateProductTargetPayout(tx,scope,allocation(c1,1,1500,201)));
@@ -162,6 +184,8 @@ describe.runIf(process.env.PRODUCT_LEDGER_FIXTURE==='1')('product ledger and pay
       expect(await totals()).toEqual({...afterCredit,allocations:6});
       const report=await inTx(tx=>readVerifiedProductAllocatedWithdrawals(tx,scope,'2026-12'));
       expect(report).toEqual({available:true,rows:[{employeeId:2,allocatedAdvanceMinor:2500,allocatedPayoutMinor:500,reversedEarningAllocatedMinor:0}]});
+      const afterAllocated=await inTx(tx=>readProductWithdrawalPurpose(tx,scope,2,'2026-12'));
+      expect(afterAllocated.capacity).toEqual({totalMinor:9300,ordinaryMinor:8300,outstandingMinor:1000,ordinaryCapacityMinor:8300});
       const ordinary=ordinaryPartnerWithdrawalsAfterProductAllocation({advanceDebits:40,payoutDebits:10,allocatedAdvanceMinor:2500,allocatedPayoutMinor:500});
       expect(ordinary).toEqual({advanceDebits:15,payoutDebits:5});
       expect(computePartnersAdvanceExcess({...ordinary,salaryAndTarget:0,fundingCredits:0})).toBe(20);
@@ -185,6 +209,8 @@ describe.runIf(process.env.PRODUCT_LEDGER_FIXTURE==='1')('product ledger and pay
       expect(await totals()).toEqual({...afterCredit,postings:4,allocations:6,ledgerCount:13,productBalance:20});
       const afterReversal=await inTx(tx=>readVerifiedProductAllocatedWithdrawals(tx,scope,'2026-12'));
       expect(afterReversal).toEqual({available:true,rows:[{employeeId:2,allocatedAdvanceMinor:2500,allocatedPayoutMinor:500,reversedEarningAllocatedMinor:2000}]});
+      const afterProductReversal=await inTx(tx=>readProductWithdrawalPurpose(tx,scope,2,'2026-12'));
+      expect(afterProductReversal.capacity).toEqual({totalMinor:7300,ordinaryMinor:8300,outstandingMinor:-1000,ordinaryCapacityMinor:7300});
       // Reviewed allocation correction releases the attribution, not the payout or earning.
       const misplaced=(await pool.request().query("SELECT AllocationID FROM dbo.ProductTargetPayoutAllocation WHERE PayoutLedgerEntryID=2 AND Kind=N'allocate'")).recordset[0].AllocationID;
       await inTx(tx=>reverseProductTargetPayoutAllocation(tx,scope,{allocationId:misplaced,requestId:key(211),reason:'fixture release payout attribution'}));
