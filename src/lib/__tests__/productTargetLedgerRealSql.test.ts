@@ -1,0 +1,216 @@
+import {describe,expect,it,vi} from 'vitest';
+import {readFileSync} from 'node:fs';
+import genuineSql from 'mssql';
+import type { Transaction } from 'mssql';
+vi.mock('@/lib/db',()=>({sql:genuineSql}));
+
+describe.runIf(process.env.PRODUCT_LEDGER_FIXTURE==='1')('product ledger and payout allocation on real disposable SQL Server',()=>{
+  it('posts exact noncash target once, rejects wrong source, caps explicit allocations, reverses only proven events, preserves cash/ordinary cost',async()=>{
+    const port=Number(process.env.PRODUCT_LEDGER_FIXTURE_PORT),password=process.env.PRODUCT_LEDGER_FIXTURE_PASSWORD;
+    if(!password||!Number.isInteger(port)||port<1024||port===1433||port===14330)throw Error('Not disposable SQL');
+    if(process.env.DRVO_STAGING_DB_PASSWORD||process.env.DB_PASSWORD||process.env.CLOUD_DB_PASSWORD)throw Error('Refusing ambient DB credentials');
+    const pool=await new genuineSql.ConnectionPool({server:'127.0.0.1',port,user:'sa',password,database:'CasherProductLedgerSmoke',
+      options:{encrypt:false,trustServerCertificate:true},requestTimeout:20000}).connect();
+    try{
+      const marker=await pool.request().query("SELECT CASE WHEN DB_NAME()=N'CasherProductLedgerSmoke' AND EXISTS(SELECT 1 FROM dbo.CasherRouteFixtureMarker WHERE ID=918) THEN 1 ELSE 0 END AS ok");
+      if(marker.recordset[0]?.ok!==1)throw Error('Missing disposable fixture marker');
+      const tenant='da1bbe10-94ab-42b3-88bf-76dd0905b201',other='da1bbe10-94ab-42b3-88bf-76dd0905b999';
+      const scope={tenantId:tenant,branchId:7,actorUserId:1};
+      const key=(n:number)=>'da1bbe10-94ab-42b3-88bf-76dd0905b'+String(n).padStart(3,'0');
+      const source=(invId:number)=>({invType:'مبيعات' as const,invId,sourceRequestId:key(invId),sourceVersion:1 as const});
+      await pool.request().batch(`
+        CREATE TABLE dbo.TblEmp(EmpID int primary key,TenantId uniqueidentifier,isActive bit);
+        CREATE TABLE dbo.TblBranch(BranchID int primary key,IsActive bit);
+        CREATE TABLE dbo.Location(TenantId uniqueidentifier,LegacyBranchId int);
+        CREATE TABLE dbo.TblEmpBranchAssignment(ID int primary key,EmpID int,BranchID int,IsActive bit,EffectiveFrom date,EffectiveTo date null);
+        CREATE TABLE dbo.TblExpINCat(ExpINID int primary key,TenantId uniqueidentifier,ExpINType nvarchar(20));
+        CREATE TABLE dbo.TblPaymentMethods(PaymentID int primary key,TenantId uniqueidentifier);
+        CREATE TABLE dbo.TblExpCatEmpMap(ID int primary key,EmpID int,ExpINID int,TxnKind nvarchar(20),IsActive bit);
+        CREATE TABLE dbo.TblCashMove(ID int primary key,invType nvarchar(20),inOut nvarchar(10),BranchID int,invDate date,
+          ExpINID int,PaymentMethodID int,GrandTolal decimal(10,2),IsReversed bit,ReversalOfCashMoveId int null);
+        CREATE TABLE dbo.TblinvServHead(invID int,invType nvarchar(20),BranchID int,UserID int,GrandTotal decimal(10,2),invDate date);
+        CREATE TABLE dbo.TblinvServDetail(invID int,invType nvarchar(20),ProType nvarchar(20));
+        CREATE TABLE dbo.ProductTargetEarning(
+          TenantID uniqueidentifier NOT NULL,BranchID int NOT NULL,InvType nvarchar(20) NOT NULL,InvID int NOT NULL,
+          SellerEmpID int NOT NULL,OperatorUserID int NOT NULL,BusinessDate date NOT NULL,
+          NetMinor bigint NOT NULL,EarnedMinor bigint NOT NULL,RequestID uniqueidentifier NOT NULL,
+          PRIMARY KEY(TenantID,BranchID,InvType,InvID),UNIQUE(TenantID,RequestID));
+        INSERT dbo.TblEmp VALUES(2,'${tenant}',1),(3,'${tenant}',1),(4,'${other}',1);
+        INSERT dbo.TblBranch VALUES(7,1),(8,1);
+        INSERT dbo.Location VALUES('${tenant}',7),('${other}',8);
+        INSERT dbo.TblEmpBranchAssignment VALUES(1,2,7,1,'2026-01-01',NULL),(2,3,7,1,'2026-01-01',NULL),(3,4,8,1,'2026-01-01',NULL);
+        INSERT dbo.TblExpINCat VALUES(4,'${tenant}',N'مصروفات'),(5,'${tenant}',N'مصروفات');
+        INSERT dbo.TblPaymentMethods VALUES(1,'${tenant}');
+        INSERT dbo.TblExpCatEmpMap VALUES(1,2,4,N'advance',1),(2,3,5,N'advance',1);
+        INSERT dbo.TblCashMove VALUES
+          (500,N'مصروفات',N'out',7,'2026-12-21',4,1,30,0,NULL),
+          (501,N'مصروفات',N'out',7,'2026-12-21',4,1,10,0,NULL),
+          (502,N'مصروفات',N'out',7,'2026-12-21',5,1,20,0,NULL),
+          (503,N'مصروفات',N'out',7,'2026-11-30',4,1,10,0,NULL),
+          (504,N'مصروفات',N'out',7,'2026-12-22',4,1,10,0,NULL),
+          (505,N'مصروفات',N'out',7,'2026-12-22',4,1,5,1,NULL);
+        INSERT dbo.TblinvServHead VALUES
+          (100,N'مبيعات',7,1,100,'2026-12-20'),
+          (101,N'مبيعات',7,1,50,'2026-12-20'),
+          (102,N'مبيعات',7,1,0,'2026-12-20'),
+          (103,N'مبيعات',7,1,50,'2026-12-20'),
+          (104,N'مبيعات',8,1,50,'2026-12-20'),
+          (105,N'مبيعات',7,1,50,'2026-12-20'),
+          (106,N'مبيعات',7,1,50,'2026-12-20'),
+          (107,N'مبيعات',7,1,50,'2026-12-20'),
+          (108,N'مبيعات',7,1,50,'2026-12-20'),(108,N'مبيعات',8,1,50,'2026-12-20'),
+          (109,N'مبيعات',7,1,50,'2026-12-20');
+        INSERT dbo.TblinvServDetail VALUES
+          (100,N'مبيعات',N'pro'),(100,N'مبيعات',N'pro'),(101,N'مبيعات',N'pro'),
+          (102,N'مبيعات',N'pro'),(103,N'مبيعات',N'pro'),(103,N'مبيعات',N'serv'),
+          (104,N'مبيعات',N'pro'),(105,N'مبيعات',N'pro'),(106,N'مبيعات',N'pro'),(107,N'مبيعات',N'pro'),
+          (108,N'مبيعات',N'pro'),(109,N'مبيعات',N'pro');
+      `);
+      for(const [inv,branch,seller,net,earned] of [[100,7,2,10000,2000],[101,7,2,5000,1000],[102,7,2,0,0],[103,7,2,5000,1000],
+        [104,8,4,5000,1000],[105,7,3,5000,1000],[106,7,2,4900,980],[107,7,2,5000,1001],[108,7,2,5000,1000],[109,7,2,5000,1000]]){
+        await pool.request().input('tenant',genuineSql.UniqueIdentifier,branch===8?other:tenant).input('branch',genuineSql.Int,branch)
+          .input('id',genuineSql.Int,inv).input('seller',genuineSql.Int,seller).input('net',genuineSql.BigInt,net).input('earned',genuineSql.BigInt,earned)
+          .input('request',genuineSql.UniqueIdentifier,key(inv)).query("INSERT dbo.ProductTargetEarning VALUES(@tenant,@branch,N'مبيعات',@id,@seller,1,'2026-12-20',@net,@earned,@request)");
+      }
+      async function migrate(path:string){
+        for(const batch of readFileSync(path,'utf8').split(/^GO\s*$/im).filter(b=>b.trim()))await pool.request().batch(batch);
+      }
+      await migrate('db/migrations/create-tbl-emp-ledger-entry.sql');
+      await pool.request().query('ALTER TABLE dbo.TblEmpLedgerEntry ADD BranchID int NOT NULL DEFAULT(7)');
+      await migrate('db/migrations/add-employee-ledger-advance-repayment-reason.sql');
+      await migrate('db/migrations/add-emp-ledger-entry-active-ref-unique.sql');
+      await pool.request().batch(`
+        INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID,CashMoveID,IsVoided,CreatedByUserID)
+        VALUES(7,2,'2026-12-21',N'debit',N'advance',30,N'2026-12',N'TblCashMove',500,500,0,1),
+          (7,2,'2026-12-21',N'debit',N'advance',10,N'2026-12',N'TblCashMove',501,501,0,1),
+          (7,3,'2026-12-21',N'debit',N'advance',20,N'2026-12',N'TblCashMove',502,502,0,1),
+          (7,2,'2026-11-30',N'debit',N'advance',10,N'2026-11',N'TblCashMove',503,503,0,1),
+          (7,2,'2026-12-22',N'debit',N'payout',10,N'2026-12',N'TblCashMove',504,504,0,1),
+          (7,2,'2026-12-22',N'debit',N'advance',5,N'2026-12',N'TblCashMove',505,505,0,1),
+          (7,2,'2026-12-20',N'credit',N'target',7,N'2026-12',N'fixture',1,NULL,0,1),
+          (7,2,'2026-12-01',N'credit',N'monthly_salary',100,N'2026-12',N'fixture',2,NULL,0,1);
+      `);
+      await migrate('db/migrations/proposed-product-target-ledger.sql');
+      await migrate('db/migrations/proposed-product-target-ledger.sql');
+      // Existing reason was preserved, and new reasons cannot be misbound to cash.
+      await pool.request().query("INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,IsVoided) VALUES(7,2,'2026-12-20',N'credit',N'advance_repayment',1,N'2026-12',0)");
+      await expect(pool.request().query("INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID,CashMoveID,IsVoided) VALUES(7,2,'2026-12-20',N'debit',N'product_target',1,N'2026-12',N'TblCashMove',500,500,0)")).rejects.toThrow();
+      const {postProductTargetCredit,postProductTargetReversal}=await import('@/lib/services/productTargetLedgerService');
+      const {allocateProductTargetPayout,reverseProductTargetPayoutAllocation,assertProductPayoutAllocationCanMutate,
+        readVerifiedProductAllocatedWithdrawals,ordinaryPartnerWithdrawalsAfterProductAllocation}=await import('@/lib/services/productTargetPayoutAllocationService');
+      const {computePartnersAdvanceExcess}=await import('@/lib/hr/employee-withdrawal-buckets');
+      async function inTx<T>(fn:(tx:Transaction)=>Promise<T>){
+        const tx=new genuineSql.Transaction(pool);await tx.begin(genuineSql.ISOLATION_LEVEL.SERIALIZABLE);
+        try{const result=await fn(tx);await tx.commit();return result;}catch(error){try{await tx.rollback();}catch{/* already rolled back */}throw error;}
+      }
+      const cash=async()=> (await pool.request().query('SELECT * FROM dbo.TblCashMove ORDER BY ID')).recordset;
+      const originalCash=await cash();
+      const totals=async()=> (await pool.request().query(`SELECT
+        (SELECT COUNT(*) FROM dbo.ProductTargetLedgerPosting) AS postings,
+        (SELECT COUNT(*) FROM dbo.ProductTargetPayoutAllocation) AS allocations,
+        (SELECT COUNT(*) FROM dbo.TblEmpLedgerEntry) AS ledgerCount,
+        (SELECT ISNULL(SUM(CASE WHEN EntryDirection=N'credit' THEN Amount ELSE -Amount END),0) FROM dbo.TblEmpLedgerEntry WHERE EntryReason IN(N'product_target',N'product_target_reversal') AND IsVoided=0) AS productBalance,
+        (SELECT SUM(Amount) FROM dbo.TblEmpLedgerEntry WHERE EntryReason IN(N'target',N'commission',N'bonus') AND EntryDirection=N'credit' AND IsVoided=0) AS ordinaryTarget,
+        (SELECT SUM(Amount) FROM dbo.TblEmpLedgerEntry WHERE EntryReason IN(N'hourly_wage',N'monthly_salary') AND EntryDirection=N'credit' AND IsVoided=0) AS ordinarySalary`)).recordset[0];
+      const baseline={postings:0,allocations:0,ledgerCount:9,productBalance:0,ordinaryTarget:7,ordinarySalary:100};
+      vi.stubEnv('PRODUCT_TARGET_LEDGER_ENABLED','false');vi.stubEnv('PRODUCT_TARGET_PAYOUT_ALLOCATION_ENABLED','false');
+      await expect(inTx(tx=>postProductTargetCredit(tx,scope,source(100),2))).rejects.toThrow('disabled');
+      expect(await totals()).toEqual(baseline);
+      vi.stubEnv('PRODUCT_TARGET_LEDGER_ENABLED','true');
+      for(const [inv,seller] of [[103,2],[104,4],[106,2],[107,2],[108,2]])await expect(inTx(tx=>postProductTargetCredit(tx,scope,source(inv),seller))).rejects.toThrow();
+      await expect(inTx(tx=>postProductTargetCredit(tx,{...scope,tenantId:other},source(100),2))).rejects.toThrow();
+      await expect(inTx(tx=>postProductTargetCredit(tx,{...scope,actorUserId:9},source(100),2))).rejects.toThrow();
+      await expect(inTx(tx=>postProductTargetCredit(tx,scope,source(100),3))).rejects.toThrow();
+      expect(await totals()).toEqual(baseline);
+      const zero=await inTx(tx=>postProductTargetCredit(tx,scope,source(102),2));expect(zero.kind).toBe('zero');
+      const [one,retry]=await Promise.all([inTx(tx=>postProductTargetCredit(tx,scope,source(100),2)),inTx(tx=>postProductTargetCredit(tx,scope,source(100),2))]);
+      if(one.kind!=='credit'||retry.kind!=='credit')throw Error('expected credit');
+      expect([one.replayed,retry.replayed].sort()).toEqual([false,true]);
+      expect(one.posting.PostingID).toBe(retry.posting.PostingID);
+      expect(one.posting).toMatchObject({Kind:'credit',SellerEmpID:2,OperatorUserID:1,EarnedMinor:2000,PayrollMonth:'2026-12'});
+      const c1=one.posting.PostingID;
+      await pool.request().query("EXEC(N'CREATE TRIGGER dbo.FixturePostingFailure ON dbo.ProductTargetLedgerPosting AFTER INSERT AS THROW 51999, ''fixture posting rollback'', 1;')");
+      await expect(inTx(tx=>postProductTargetCredit(tx,scope,source(101),2))).rejects.toThrow('fixture posting rollback');
+      expect(await totals()).toEqual({...baseline,postings:1,ledgerCount:10,productBalance:20});
+      await pool.request().query('DROP TRIGGER dbo.FixturePostingFailure;');
+      const two=await inTx(tx=>postProductTargetCredit(tx,scope,source(101),2));
+      const three=await inTx(tx=>postProductTargetCredit(tx,scope,source(109),2));
+      if(two.kind!=='credit'||three.kind!=='credit')throw Error('expected credit');
+      const c2=two.posting.PostingID,c3=three.posting.PostingID;
+      const afterCredit={...baseline,postings:3,ledgerCount:12,productBalance:40};
+      expect(await totals()).toEqual(afterCredit);expect(await cash()).toEqual(originalCash);
+      const allocation=(creditPostingId:number,payoutLedgerEntryId:number,amountMinor:number,n:number)=>({
+        creditPostingId,payoutLedgerEntryId,amountMinor,requestId:key(n),reason:'fixture explicit product selection',
+      });
+      await expect(inTx(tx=>allocateProductTargetPayout(tx,scope,allocation(c1,1,1500,201)))).rejects.toThrow('disabled');
+      vi.stubEnv('PRODUCT_TARGET_PAYOUT_ALLOCATION_ENABLED','true');
+      for(const id of [3,4,6])await expect(inTx(tx=>allocateProductTargetPayout(tx,scope,allocation(c1,id,100,202)))).rejects.toThrow();
+      const a1=await inTx(tx=>allocateProductTargetPayout(tx,scope,allocation(c1,1,1500,201)));
+      const ar=await inTx(tx=>allocateProductTargetPayout(tx,scope,allocation(c1,1,1500,201)));
+      expect(ar.replayed).toBe(true);expect(a1.allocation.AllocationID).toBe(ar.allocation.AllocationID);
+      await expect(pool.request().input('id',genuineSql.Int,a1.allocation.AllocationID).input('request',genuineSql.UniqueIdentifier,key(299)).query("INSERT dbo.ProductTargetPayoutAllocation(TenantID,BranchID,SellerEmpID,PayrollMonth,CreditPostingID,PayoutLedgerEntryID,AmountMinor,Kind,OriginalAllocationID,OperationRequestID,ActorUserID,Reason) SELECT TenantID,BranchID,SellerEmpID,PayrollMonth,CreditPostingID,PayoutLedgerEntryID,AmountMinor-1,N'reverse',AllocationID,@request,ActorUserID,N'invalid partial reverse' FROM dbo.ProductTargetPayoutAllocation WHERE AllocationID=@id")).rejects.toThrow();
+      await expect(inTx(tx=>allocateProductTargetPayout(tx,scope,allocation(c1,1,600,203)))).rejects.toThrow('exceeds');
+      await inTx(tx=>allocateProductTargetPayout(tx,scope,allocation(c1,1,500,204)));
+      await inTx(tx=>allocateProductTargetPayout(tx,scope,allocation(c2,1,1000,205)));
+      await expect(inTx(tx=>allocateProductTargetPayout(tx,scope,allocation(c3,1,1,206)))).rejects.toThrow('exceeds');
+      await expect(inTx(tx=>assertProductPayoutAllocationCanMutate(tx,scope,1))).rejects.toThrow('reversed before withdrawal mutation');
+      const reversalInput={allocationId:a1.allocation.AllocationID,requestId:key(207),reason:'fixture allocation correction'};
+      const aReverse=await inTx(tx=>reverseProductTargetPayoutAllocation(tx,scope,reversalInput));
+      expect((await inTx(tx=>reverseProductTargetPayoutAllocation(tx,scope,reversalInput))).allocation.AllocationID).toBe(aReverse.allocation.AllocationID);
+      await inTx(tx=>allocateProductTargetPayout(tx,scope,allocation(c1,2,1000,208)));
+      await inTx(tx=>allocateProductTargetPayout(tx,scope,allocation(c1,5,500,209)));
+      expect(await totals()).toEqual({...afterCredit,allocations:6});
+      const report=await inTx(tx=>readVerifiedProductAllocatedWithdrawals(tx,scope,'2026-12'));
+      expect(report).toEqual({available:true,rows:[{employeeId:2,allocatedAdvanceMinor:2500,allocatedPayoutMinor:500,reversedEarningAllocatedMinor:0}]});
+      const ordinary=ordinaryPartnerWithdrawalsAfterProductAllocation({advanceDebits:40,payoutDebits:10,allocatedAdvanceMinor:2500,allocatedPayoutMinor:500});
+      expect(ordinary).toEqual({advanceDebits:15,payoutDebits:5});
+      expect(computePartnersAdvanceExcess({...ordinary,salaryAndTarget:0,fundingCredits:0})).toBe(20);
+      expect(computePartnersAdvanceExcess({advanceDebits:40,payoutDebits:10,salaryAndTarget:0,fundingCredits:0})).toBe(50);
+      expect(()=>ordinaryPartnerWithdrawalsAfterProductAllocation({advanceDebits:1,payoutDebits:1,allocatedAdvanceMinor:200,allocatedPayoutMinor:0})).toThrow();
+      const undo={requestId:key(301),mutationFingerprint:'a'.repeat(64)};
+      await expect(inTx(tx=>postProductTargetReversal(tx,scope,source(100),undo))).rejects.toThrow('no exact immutable');
+      // Synthetic sale mutation transaction: future real POS path must supply the
+      // same durable proof after its actual full reversal and before commit.
+      const reversed=await inTx(async tx=>{
+        await new genuineSql.Request(tx).query("DELETE dbo.TblinvServDetail WHERE invID=100 AND invType=N'مبيعات'; DELETE dbo.TblinvServHead WHERE invID=100 AND invType=N'مبيعات';");
+        await new genuineSql.Request(tx).input('tenant',genuineSql.UniqueIdentifier,tenant).input('source',genuineSql.UniqueIdentifier,key(100))
+          .input('original',genuineSql.Int,c1).input('request',genuineSql.UniqueIdentifier,undo.requestId).input('fingerprint',genuineSql.Char(64),undo.mutationFingerprint)
+          .query("INSERT dbo.ProductTargetEarningReversalProof(TenantID,BranchID,InvType,InvID,SourceRequestID,SourceVersion,OriginalPostingID,ReversalRequestID,ReversalKind,ReversalBusinessDate,EarnedMinor,ActorUserID,MutationFingerprint) VALUES(@tenant,7,N'مبيعات',100,@source,1,@original,@request,N'full_void','2026-12-23',2000,1,@fingerprint)");
+        return postProductTargetReversal(tx,scope,source(100),undo);
+      });
+      expect(reversed.posting.Kind).toBe('reversal');expect(reversed.posting.OriginalPostingID).toBe(c1);
+      expect((await inTx(tx=>postProductTargetReversal(tx,scope,source(100),undo))).posting.PostingID).toBe(reversed.posting.PostingID);
+      await expect(inTx(tx=>postProductTargetReversal(tx,scope,source(100),{...undo,mutationFingerprint:'b'.repeat(64)}))).rejects.toThrow();
+      await expect(inTx(tx=>allocateProductTargetPayout(tx,scope,allocation(c1,1,1,210)))).rejects.toThrow('Reversed');
+      expect(await totals()).toEqual({...afterCredit,postings:4,allocations:6,ledgerCount:13,productBalance:20});
+      const afterReversal=await inTx(tx=>readVerifiedProductAllocatedWithdrawals(tx,scope,'2026-12'));
+      expect(afterReversal).toEqual({available:true,rows:[{employeeId:2,allocatedAdvanceMinor:2500,allocatedPayoutMinor:500,reversedEarningAllocatedMinor:2000}]});
+      // Reviewed allocation correction releases the attribution, not the payout or earning.
+      const misplaced=(await pool.request().query("SELECT AllocationID FROM dbo.ProductTargetPayoutAllocation WHERE PayoutLedgerEntryID=2 AND Kind=N'allocate'")).recordset[0].AllocationID;
+      await inTx(tx=>reverseProductTargetPayoutAllocation(tx,scope,{allocationId:misplaced,requestId:key(211),reason:'fixture release payout attribution'}));
+      await inTx(tx=>assertProductPayoutAllocationCanMutate(tx,scope,2));
+      expect(await totals()).toEqual({...afterCredit,postings:4,allocations:7,ledgerCount:13,productBalance:20});
+      await expect(pool.request().query("UPDATE dbo.ProductTargetLedgerPosting SET EarnedMinor=1 WHERE PostingID="+c1)).rejects.toThrow();
+      // Original event is also protected by the exact self FK; the reversal itself
+      // is protected by the immutability trigger.
+      await expect(pool.request().query("DELETE dbo.ProductTargetPayoutAllocation WHERE AllocationID="+a1.allocation.AllocationID)).rejects.toThrow('FK_ProductTargetAllocation_Original');
+      await expect(pool.request().query("DELETE dbo.ProductTargetPayoutAllocation WHERE AllocationID="+aReverse.allocation.AllocationID)).rejects.toThrow('immutable');
+      await expect(pool.request().query("UPDATE dbo.ProductTargetEarningReversalProof SET MutationFingerprint=REPLICATE('b',64)")).rejects.toThrow('immutable');
+      // Two distinct simultaneous requests cannot both spend the same remaining target.
+      const contenders=await Promise.allSettled([
+        inTx(tx=>allocateProductTargetPayout(tx,scope,allocation(c3,1,700,220))),
+        inTx(tx=>allocateProductTargetPayout(tx,scope,allocation(c3,1,700,221))),
+      ]);
+      expect(contenders.filter(r=>r.status==='fulfilled')).toHaveLength(1);
+      expect(contenders.filter(r=>r.status==='rejected')).toHaveLength(1);
+      const winner=contenders.find(r=>r.status==='fulfilled');
+      if(!winner||winner.status!=='fulfilled')throw Error('missing allocation winner');
+      expect((await totals()).ledgerCount).toBe(13);
+      await inTx(tx=>reverseProductTargetPayoutAllocation(tx,scope,{allocationId:winner.value.allocation.AllocationID,requestId:key(222),reason:'fixture concurrent allocation cleanup'}));
+      expect(await totals()).toEqual({...afterCredit,postings:4,allocations:9,ledgerCount:13,productBalance:20});
+      expect(await cash()).toEqual(originalCash);
+      vi.stubEnv('PRODUCT_TARGET_LEDGER_ENABLED','false');vi.stubEnv('PRODUCT_TARGET_PAYOUT_ALLOCATION_ENABLED','false');
+      expect((await inTx(tx=>readVerifiedProductAllocatedWithdrawals(tx,scope,'2026-12'))).available).toBe(true);
+    }finally{vi.unstubAllEnvs();await pool.close();}
+  },90000);
+});
