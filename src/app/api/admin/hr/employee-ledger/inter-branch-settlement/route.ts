@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { isAuthResult, requireAdmin, requirePageAccess } from '@/lib/api-auth';
 import { requireBranchOperationAccess, isActiveBranchContext } from '@/lib/branch/context';
 import { listUserValidBranchAccess, listActiveBranches } from '@/lib/branch/repository';
+import { getCairoMonthCloseAwareDate } from '@/lib/businessDate';
 import { resolveLegacyBranchTenantId, requireMasterDataTenantId } from '@/platform/masterData/tenantScope';
 import { resolveBranchDayForDate } from '@/lib/branch/operationalGates';
 import {
@@ -9,6 +10,7 @@ import {
   executeInterBranchSettlement,
   listInterBranchSettlements,
   previewInterBranchSettlement,
+  voidInterBranchSettlement,
   type SettlementType,
 } from '@/lib/services/employeeLedgerInterBranchSettlementService';
 
@@ -167,6 +169,26 @@ export async function DELETE(request: NextRequest) {
   const page = await requirePageAccess('/admin/hr');
   if (!isAuthResult(page)) return page;
 
-  // Draft admission guard: full linked reversal workflow requires separate acceptance.
-  return NextResponse.json({error:'عكس التسوية يحتاج مراجعة الحركات الأربع المرتبطة. لا يمكن حذف طرف واحد.'},{status:409});
+  try {
+    const session=await requireBranchOperationAccess();if(!isActiveBranchContext(session))return session;
+    const tenantId=requireMasterDataTenantId(auth.tenantId,'employee settlement reversal');
+    if(session.tenantId?.toLowerCase()!==tenantId) return NextResponse.json({error:'نطاق الفرع غير متاح'},{status:403});
+    const authorizedBranchIds=await resolveAccessibleBranchIds(session.userId,tenantId);
+    const body=await request.json();
+    if(body.cashConfirmed!==true||body.paymentMethodId!=null||body.date!=null)return NextResponse.json({error:'أكد التحويل النقدي العكسي دون تغيير التاريخ أو طريقة الدفع'},{status:400});
+    const settlementId=parsePositiveInt(body.settlementId,'رقم التسوية');
+    const voidReason=String(body.voidReason??'').trim();if(voidReason.length<3||voidReason.length>200)return NextResponse.json({error:'سبب العكس مطلوب'},{status:400});
+    if(!authorizedBranchIds.length)return NextResponse.json({error:'نطاق الفرع غير متاح'},{status:403});
+    const {getPool,sql}=await import('@/lib/db');
+    const db=await getPool();const req=db.request().input('id',sql.BigInt,settlementId).input('tenant',sql.UniqueIdentifier,tenantId);
+    authorizedBranchIds.forEach((v,i)=>req.input('b'+i,sql.Int,v));const scope=authorizedBranchIds.map((_,i)=>'@b'+i).join(',');
+    const selection=await req.query(`SELECT s.SourceBranchID,s.DestBranchID FROM dbo.TblEmpBranchSettlement s JOIN dbo.TblEmp e ON e.EmpID=s.EmpID AND e.TenantId=@tenant WHERE s.SettlementID=@id AND s.SourceBranchID IN (${scope}) AND s.DestBranchID IN (${scope}) AND s.SettlementType=N'cash_transfer'`);
+    if(selection.recordset.length!==1)return NextResponse.json({error:'التسوية النقدية غير متاحة'},{status:404});
+    const date=getCairoMonthCloseAwareDate();const row=selection.recordset[0];
+    const source=await resolveBranchDayForDate(Number(row.SourceBranchID),date);if(!source.ok)return source.response;
+    const dest=await resolveBranchDayForDate(Number(row.DestBranchID),date);if(!dest.ok)return dest.response;
+    return NextResponse.json(await voidInterBranchSettlement({settlementId,tenantId,authorizedBranchIds,cashConfirmed:true,settlementDate:date,voidReason,voidedByUserId:auth.userId,sourceBusinessDayId:source.day.id,destBusinessDayId:dest.day.id}));
+  }catch(error){
+    return NextResponse.json({error:error instanceof EmployeeLedgerInterBranchSettlementError?error.message:'تعذر عكس التسوية'},{status:400});
+  }
 }

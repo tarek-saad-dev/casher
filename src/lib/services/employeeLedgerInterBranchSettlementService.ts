@@ -9,7 +9,6 @@ import {
   getEmployeeMonthlyBranchBalance,
   validateLedgerMonth,
 } from '@/lib/services/employeeLedgerService';
-import { payrollMonthFromWorkDate } from '@/lib/services/employeeLedgerDualWrite';
 import {
   assertValidSettlementAmount,
   assertCashSettlementCapacity, settlementCents,
@@ -826,6 +825,10 @@ export async function listInterBranchSettlements(params: {
  */
 export async function voidInterBranchSettlement(params: {
   settlementId: number;
+  tenantId?:string;
+  authorizedBranchIds?:number[];
+  cashConfirmed?:boolean;
+  settlementDate?:string;
   voidReason: string;
   voidedByUserId: number;
   sourceBusinessDayId: number;
@@ -841,98 +844,66 @@ export async function voidInterBranchSettlement(params: {
     );
   }
 
-  const db = await getPool();
-  const found = await db
-    .request()
-    .input('id', sql.BigInt, params.settlementId)
-    .query(`
-      SELECT SettlementID, EmpID, SourceBranchID, DestBranchID, Amount, SettlementType,
-             SettlementDate, IsVoided, SourceCashMoveID, DestCashMoveID
-      FROM dbo.TblEmpBranchSettlement
-      WHERE SettlementID = @id
-    `);
-  const row = found.recordset[0] as
-    | {
-        SettlementID: number;
-        EmpID: number;
-        SourceBranchID: number;
-        DestBranchID: number;
-        Amount: number;
-        SettlementType: SettlementType;
-        SettlementDate: Date | string;
-        IsVoided: boolean;
-        SourceCashMoveID: number | null;
-        DestCashMoveID: number | null;
-      }
-    | undefined;
-  if (!row) throw new EmployeeLedgerInterBranchSettlementError('التسوية غير موجودة');
-  if (row.IsVoided) throw new EmployeeLedgerInterBranchSettlementError('التسوية ملغاة مسبقًا');
-
-  const settlementDate =
-    row.SettlementDate instanceof Date
-      ? row.SettlementDate.toISOString().slice(0, 10)
-      : String(row.SettlementDate).slice(0, 10);
-  const amount = roundMoney(Number(row.Amount));
-  const empId = Number(row.EmpID);
-  const originalSourceId = Number(row.SourceBranchID);
-  const originalDestId = Number(row.DestBranchID);
-  const idemKey = `void:${params.settlementId}`;
-
-  const monthFromLedger = await db
-    .request()
-    .input('refType', sql.NVarChar(80), EMP_LEDGER_REF_TYPE_BRANCH_SETTLEMENT)
-    .input('refId', sql.Int, params.settlementId)
-    .query(`
-      SELECT TOP 1 PayrollMonth
-      FROM dbo.TblEmpLedgerEntry
-      WHERE RefType = @refType AND RefID = @refId AND IsVoided = 0
-      ORDER BY ID
-    `);
-  const payrollMonth =
-    String(monthFromLedger.recordset[0]?.PayrollMonth ?? '').trim() ||
-    payrollMonthFromWorkDate(settlementDate);
-
-  const existingRev = await db
-    .request()
-    .input('key', sql.NVarChar(80), idemKey)
-    .query(`
-      SELECT TOP 1 SettlementID FROM dbo.TblEmpBranchSettlement WHERE IdempotencyKey = @key
-    `);
-  if (existingRev.recordset[0]) {
-    return {
-      success: true,
-      reversalSettlementId: Number(existingRev.recordset[0].SettlementID),
-    };
-  }
-
-  let paymentMethodId = params.paymentMethodId ?? null;
-  if (row.SettlementType === 'cash_transfer' && !paymentMethodId && row.SourceCashMoveID) {
-    const cash = await db
-      .request()
-      .input('cmId', sql.Int, row.SourceCashMoveID)
-      .query(`SELECT PaymentMethodID FROM dbo.TblCashMove WHERE ID = @cmId`);
-    paymentMethodId =
-      cash.recordset[0]?.PaymentMethodID != null
-        ? Number(cash.recordset[0].PaymentMethodID)
-        : null;
-  }
-  if (row.SettlementType === 'cash_transfer' && (!paymentMethodId || paymentMethodId <= 0)) {
-    throw new EmployeeLedgerInterBranchSettlementError(
-      'إلغاء التحويل النقدي يتطلب طريقة دفع',
-    );
-  }
-
-  const branches = await listActiveBranches();
-  const sourceMeta = branches.find((b) => b.branchId === originalSourceId);
-  const destMeta = branches.find((b) => b.branchId === originalDestId);
-  if (!sourceMeta || !destMeta) {
-    throw new EmployeeLedgerInterBranchSettlementError('فرع غير موجود');
-  }
-
-  const transaction = new sql.Transaction(db);
+  const tenant=requireMasterDataTenantId(params.tenantId,'employee settlement reversal');
+  if(params.cashConfirmed!==true||!params.settlementDate||!DATE_RE.test(params.settlementDate)||params.paymentMethodId!=null) throw new EmployeeLedgerInterBranchSettlementError('أكد التحويل النقدي العكسي دون تغيير طريقة الدفع');
+  const db=await getPool();
+  const transaction=new sql.Transaction(db);
   await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
-
   try {
+    const found=await new sql.Request(transaction).input('id',sql.BigInt,params.settlementId).query(`
+      SELECT s.*, CONVERT(varchar(10),s.SettlementDate,23) AS originalDate
+      FROM dbo.TblEmpBranchSettlement s WITH (UPDLOCK,HOLDLOCK)
+      WHERE s.SettlementID=@id
+    `);
+    const row=found.recordset[0];
+    if(!row||row.SettlementType!=='cash_transfer') throw new EmployeeLedgerInterBranchSettlementError('التسوية النقدية غير متاحة');
+    const originalSourceId=Number(row.SourceBranchID),originalDestId=Number(row.DestBranchID),empId=Number(row.EmpID);
+    for(const branchId of [originalSourceId,originalDestId]) if(!params.authorizedBranchIds?.includes(branchId)||await resolveLegacyBranchTenantId(branchId,transaction)!==tenant) throw new EmployeeLedgerInterBranchSettlementError('نطاق الفرع غير متاح');
+    const employee=await new sql.Request(transaction).input('emp',sql.Int,empId).input('tenant',sql.UniqueIdentifier,tenant).query('SELECT EmpID FROM dbo.TblEmp WHERE EmpID=@emp AND TenantId=@tenant');
+    if(employee.recordset.length!==1) throw new EmployeeLedgerInterBranchSettlementError('الموظف غير متاح');
+    const amount=settlementCents(Number(row.Amount))/100;
+    if(row.IsVoided) {
+      const replay=await new sql.Request(transaction).input('id',sql.BigInt,params.settlementId).input('peer',sql.BigInt,row.ReversalOfSettlementID).query(`
+        SELECT SettlementID FROM dbo.TblEmpBranchSettlement
+        WHERE SettlementID=@peer AND ReversalOfSettlementID=@id AND IsVoided=0
+          AND SourceCashMoveID IS NOT NULL AND DestCashMoveID IS NOT NULL AND SourceLedgerEntryID IS NOT NULL AND DestLedgerEntryID IS NOT NULL
+      `);
+      if(replay.recordset.length!==1) throw new EmployeeLedgerInterBranchSettlementError('مرجع العكس غير مكتمل');
+      await transaction.commit();return {success:true,reversalSettlementId:Number(replay.recordset[0].SettlementID)};
+    }
+    if(row.ReversalOfSettlementID!=null||amount<=0) throw new EmployeeLedgerInterBranchSettlementError('لا يمكن عكس قيد عكسي');
+    const settlementDate=params.settlementDate;
+    const proof=await new sql.Request(transaction).input('id',sql.BigInt,params.settlementId).input('tenant',sql.UniqueIdentifier,tenant).query(`
+      SELECT l.PayrollMonth, a.PaymentMethodID
+      FROM dbo.TblEmpBranchSettlement h
+      INNER JOIN dbo.TblCashMove a ON a.ID=h.SourceCashMoveID AND a.BranchID=h.SourceBranchID AND a.EmpID=h.EmpID AND a.inOut=N'out' AND a.GrandTolal=h.Amount
+      INNER JOIN dbo.TblCashMove b ON b.ID=h.DestCashMoveID AND b.BranchID=h.DestBranchID AND b.EmpID=h.EmpID AND b.inOut=N'in' AND b.GrandTolal=h.Amount AND a.PaymentMethodID=b.PaymentMethodID
+      INNER JOIN dbo.TblPaymentMethods p ON p.PaymentID=a.PaymentMethodID AND p.TenantId=@tenant
+      INNER JOIN dbo.TblEmpLedgerEntry l ON l.ID=h.SourceLedgerEntryID AND l.EmpID=h.EmpID AND l.BranchID=h.SourceBranchID AND l.CashMoveID=a.ID AND l.RefID=h.SettlementID AND l.RefType=N'EmpBranchSettlement' AND l.EntryReason=N'settlement' AND l.EntryDirection=N'debit' AND l.Amount=h.Amount AND l.IsVoided=0
+      INNER JOIN dbo.TblEmpLedgerEntry r ON r.ID=h.DestLedgerEntryID AND r.EmpID=h.EmpID AND r.BranchID=h.DestBranchID AND r.CashMoveID=b.ID AND r.RefID=h.SettlementID AND r.RefType=N'EmpBranchSettlement' AND r.EntryReason=N'settlement' AND r.EntryDirection=N'credit' AND r.Amount=h.Amount AND r.IsVoided=0 AND r.PayrollMonth=l.PayrollMonth
+      WHERE h.SettlementID=@id AND h.IsVoided=0
+        AND ISNULL(a.IsReversed,0)=0 AND ISNULL(b.IsReversed,0)=0 AND a.ReversalOfCashMoveId IS NULL AND b.ReversalOfCashMoveId IS NULL
+        AND CONVERT(date,a.invDate)=h.SettlementDate AND CONVERT(date,b.invDate)=h.SettlementDate
+        AND l.EntryDate=h.SettlementDate AND r.EntryDate=h.SettlementDate
+    `);
+    if(proof.recordset.length!==1) throw new EmployeeLedgerInterBranchSettlementError('الحركات الأربع غير مثبتة');
+    const paymentMethodId=Number(proof.recordset[0].PaymentMethodID),payrollMonth=String(proof.recordset[0].PayrollMonth);
+    if(validateLedgerMonth(payrollMonth)||settlementDate.slice(0,7)!==payrollMonth) throw new EmployeeLedgerInterBranchSettlementError('عكس التسوية خلال نفس شهر العمل فقط');
+    for(const pair of [{branchId:originalSourceId,businessDayId:params.sourceBusinessDayId},{branchId:originalDestId,businessDayId:params.destBusinessDayId}].sort((a,b)=>a.branchId-b.branchId)){
+      const day=await lockOpenBusinessDay(transaction,pair);if(day.newDay!==settlementDate) throw new EmployeeLedgerInterBranchSettlementError('تاريخ يوم العمل غير مطابق');
+    }
+    const liquidity=await new sql.Request(transaction).input('branch',sql.Int,originalDestId).input('method',sql.Int,paymentMethodId).input('start',sql.Date,payrollMonth+'-01').input('end',sql.Date,settlementDate).query(`
+      SELECT COALESCE(SUM(CASE WHEN inOut=N'in' THEN GrandTolal WHEN inOut=N'out' THEN -GrandTolal ELSE 0 END),0) AS balance
+      FROM dbo.TblCashMove WITH (UPDLOCK,HOLDLOCK)
+      WHERE BranchID=@branch AND PaymentMethodID=@method AND invDate>=@start AND invDate<DATEADD(day,1,@end)
+    `);
+    if(settlementCents(Number(liquidity.recordset[0]?.balance??0))<settlementCents(amount)) throw new EmployeeLedgerInterBranchSettlementError('لا توجد سيولة مثبتة للعكس');
+    const beforeSource=await getEmployeeMonthlyBranchBalance(empId,originalSourceId,payrollMonth,transaction);
+    const beforeDest=await getEmployeeMonthlyBranchBalance(empId,originalDestId,payrollMonth,transaction);
+    const branches=await listActiveBranches();
+    const sourceMeta=branches.find(b=>b.branchId===originalSourceId),destMeta=branches.find(b=>b.branchId===originalDestId);
+    if(!sourceMeta||!destMeta) throw new EmployeeLedgerInterBranchSettlementError('فرع غير متاح');
+    const idemKey=`void:${params.settlementId}`;
     // Reversal header: cash/ledger flow is opposite (dest → source of original)
     const header = await new sql.Request(transaction)
       .input('EmpID', sql.Int, empId)
@@ -1126,6 +1097,9 @@ export async function voidInterBranchSettlement(params: {
         WHERE SettlementID = @id AND IsVoided = 0
       `);
 
+    const afterSource=await getEmployeeMonthlyBranchBalance(empId,originalSourceId,payrollMonth,transaction);
+    const afterDest=await getEmployeeMonthlyBranchBalance(empId,originalDestId,payrollMonth,transaction);
+    if(settlementCents(afterSource)!==settlementCents(beforeSource)+settlementCents(amount)||settlementCents(afterDest)!==settlementCents(beforeDest)-settlementCents(amount)) throw new EmployeeLedgerInterBranchSettlementError('فشل مطابقة أرصدة العكس');
     await transaction.commit();
     return { success: true, reversalSettlementId };
   } catch (err) {
