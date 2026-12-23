@@ -84,7 +84,7 @@ export async function GET(req: NextRequest) {
     `);
 
     // Legacy cash-linked rows are displayed for review, never modified by this route.
-    const legacy = result.recordset.map(row=>({...row,source:'legacy'}));
+    const legacy = result.recordset.map((row:Record<string,unknown>)=>({...row,source:'legacy'}));
     if(paymentMethodId && paymentMethodId!=='all') return NextResponse.json(legacy);
     const ledgerRequest=db.request().input('branchId',sql.Int,branch.branchId)
       .input('tenantId',sql.UniqueIdentifier,auth.tenantId);
