@@ -72,3 +72,29 @@ export function parseMemberDynamicRewardsResponse(input:unknown){
   coins:r.coins as number|null,promoCreditMinor:r.promoCreditMinor,creditEarnedMinor:r.creditEarnedMinor,
   creditSpentMinor:r.creditSpentMinor,vouchers,financiallyEnabled:false as const}};
 }
+/** Production website store: any active free-service reward linked to a real
+ * service, up to 24, with per-item purchase availability. */
+export function parseProductionMemberRewardCatalogResponse(input:unknown){
+ const r=obj(input);
+ if(r.ok!==true||typeof r.purchaseEnabled!=='boolean'||(r.balance!==null&&!coins(r.balance))||
+  !Array.isArray(r.items)||r.items.length>24)return invalid();
+ if(r.purchaseEnabled&&r.balance===null)return invalid();
+ const balance=r.balance as number|null,enabled=r.purchaseEnabled,seen=new Set<number>();
+ const items=r.items.map((raw:unknown)=>{
+  const i=obj(raw);
+  if(!integer(i.id,1,2147483647)||seen.has(i.id)||!text(i.nameAr,100)||!text(i.nameEn,100)||
+   !text(i.description,350)||!coins(i.priceCoins)||typeof i.purchaseAvailable!=='boolean'||
+   (i.stockState!=='available'&&i.stockState!=='out_of_stock')||
+   (i.expiresAfterDays!==null&&!integer(i.expiresAfterDays,1))||
+   typeof i.serviceMappingReady!=='boolean'||
+   (i.serviceMappingReady?!integer(i.serviceId,1,2147483647):i.serviceId!==null)||
+   i.canAfford!==(balance===null?null:balance>=i.priceCoins))return invalid();
+  if(i.purchaseAvailable&&(!enabled||!i.serviceMappingReady||i.stockState!=='available'||i.canAfford!==true||i.priceCoins<=0))return invalid();
+  seen.add(i.id);
+  return {id:i.id,nameAr:i.nameAr,nameEn:i.nameEn,description:i.description,priceCoins:i.priceCoins,
+   serviceId:i.serviceId as number|null,stockState:i.stockState,
+   expiresAfterDays:i.expiresAfterDays as number|null,canAfford:i.canAfford as boolean|null,
+   serviceMappingReady:i.serviceMappingReady,purchaseAvailable:i.purchaseAvailable};
+ });
+ return {ok:true as const,balance,purchaseEnabled:enabled,items};
+}
