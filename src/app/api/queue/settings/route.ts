@@ -1,23 +1,25 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPool, sql } from "@/lib/db";
-import { getSession } from "@/lib/session";
 import {
   requireActiveBranchContext,
   requireBranchOperationAccess,
   isActiveBranchContext,
 } from "@/lib/branch/context";
+import {
+  branchBookingSettingsValidationError,
+  updateBranchBookingSettings,
+} from "@/lib/booking/branchBookingSettingsWrite";
 
 export const runtime = "nodejs";
 
+// Only fields something actually reads. ResetQueueDaily, BookingGracePeriod,
+// AutoNoShowAfterMin, AllowDoubleBooking and BookingPriorityMode were saved and shown for
+// months while nothing consumed them; they are gone from the payload until something does.
+// The columns stay in [dbo].[QueueBookingSettings] until a migration drops them.
 const DEFAULT_SETTINGS = {
   QueuePrefix: "A",
   QueueStartNumber: 1,
-  ResetQueueDaily: true,
   DefaultServiceMinutes: 30,
-  BookingGracePeriod: 15,
-  AutoNoShowAfterMin: 30,
-  AllowDoubleBooking: false,
-  BookingPriorityMode: "fifo",
 };
 
 /**
@@ -65,8 +67,6 @@ export async function PATCH(req: NextRequest) {
     const branch = await requireBranchOperationAccess();
     if (!isActiveBranchContext(branch)) return branch;
 
-    const session = await getSession();
-    const userID = session?.UserID ?? 0;
     const body = await req.json();
 
     const db = await getPool();
@@ -81,33 +81,16 @@ export async function PATCH(req: NextRequest) {
       );
     }
 
-    await db
-      .request()
-      .input("prefix", sql.NVarChar, body.QueuePrefix ?? "A")
-      .input("startNum", sql.Int, body.QueueStartNumber ?? 1)
-      .input("resetDaily", sql.Bit, body.ResetQueueDaily ?? 1)
-      .input("defMins", sql.Int, body.DefaultServiceMinutes ?? 30)
-      .input("grace", sql.Int, body.BookingGracePeriod ?? 15)
-      .input("noShow", sql.Int, body.AutoNoShowAfterMin ?? 30)
-      .input("doubleBook", sql.Bit, body.AllowDoubleBooking ?? 0)
-      .input("prioMode", sql.NVarChar, body.BookingPriorityMode ?? "fifo")
-      .input("userID", sql.Int, userID)
-      .input("branchId", sql.Int, branch.branchId)
-      .query(`
-        UPDATE [dbo].[QueueBookingSettings]
-        SET
-          QueuePrefix           = @prefix,
-          QueueStartNumber      = @startNum,
-          ResetQueueDaily       = @resetDaily,
-          DefaultServiceMinutes = @defMins,
-          BookingGracePeriod    = @grace,
-          AutoNoShowAfterMin    = @noShow,
-          AllowDoubleBooking    = @doubleBook,
-          BookingPriorityMode   = @prioMode,
-          UpdatedAt             = GETDATE(),
-          UpdatedByUserID       = @userID
-        WHERE BranchID = @branchId
-      `);
+    const validationError = branchBookingSettingsValidationError(body);
+    if (validationError) {
+      return NextResponse.json({ error: validationError }, { status: 400 });
+    }
+
+    // Same writer as /api/admin/booking-settings: one column map, one set of rules, one table.
+    const written = await updateBranchBookingSettings(db, branch.branchId, body);
+    if (written.length === 0) {
+      return NextResponse.json({ error: "لا يوجد إعدادات للتحديث" }, { status: 400 });
+    }
 
     const { invalidatePublicSettingsCache } = await import("@/lib/publicBookingHelpers");
     invalidatePublicSettingsCache(branch.branchId);

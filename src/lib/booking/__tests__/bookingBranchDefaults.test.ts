@@ -33,7 +33,7 @@ describe('Salon Pack — per-branch booking setup', () => {
       maxBookingDaysAhead: 21,
       defaultServiceDurationMinutes: 45,
     })).toBeNull();
-    for (const value of [NaN, 1.5, 0, 61, '14', null]) {
+    for (const value of [NaN, 1.5, 0, 366, '14', null]) {
       expect(bookingSettingsValidationError({ maxBookingDaysAhead: value })).not.toBeNull();
     }
     for (const value of [NaN, 0, -10, 4, 241, '30', null]) {

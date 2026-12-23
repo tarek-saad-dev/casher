@@ -26,6 +26,9 @@ describe('bookingAvailableDaysBatchPerformance', () => {
     expect(eng).toContain('export async function summarizeAvailableDaysRange');
     expect(eng).toContain('BookingDate BETWEEN');
     expect(eng).toContain('loadAttendanceExpandOverridesRange');
-    expect(eng).toContain('break outer');
+    // The calendar used to stop at the first free start ('break outer') and report
+    // availableSlotCount: 1 for every available day. It now counts every free start.
+    expect(eng).not.toContain('break outer');
+    expect(eng).toContain('availableSlotCount += 1');
   });
 });

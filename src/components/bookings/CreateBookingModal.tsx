@@ -46,6 +46,8 @@ interface Props {
   open: boolean;
   onClose: () => void;
   onSuccess: (bookingCode?: string) => void;
+  /** The session's active branch. The public booking reads require it; without one the modal cannot load services or slots. */
+  branchCode?: string | null;
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -80,7 +82,7 @@ function bookingErrorMessage(data: unknown, fallback: string): string {
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-export default function CreateBookingModal({ open, onClose, onSuccess }: Props) {
+export default function CreateBookingModal({ open, onClose, onSuccess, branchCode }: Props) {
   const [step, setStep] = useState<Step>(1);
 
   // selections
@@ -144,7 +146,9 @@ export default function CreateBookingModal({ open, onClose, onSuccess }: Props) 
     setLoadingServices(true);
     setError(null);
     try {
-      const res = await fetch('/api/public/booking/services?limit=50');
+      const params = new URLSearchParams({ limit: '50' });
+      if (branchCode) params.set('branchCode', branchCode);
+      const res = await fetch(`/api/public/booking/services?${params}`);
       const data = await res.json();
       setServices(data.services ?? []);
     } catch {
@@ -152,7 +156,7 @@ export default function CreateBookingModal({ open, onClose, onSuccess }: Props) 
     } finally {
       setLoadingServices(false);
     }
-  }, [services.length]);
+  }, [services.length, branchCode]);
 
   // ── Fetch available days (step 4) ─────────────────────────────────────────
   const fetchDays = useCallback(async (
@@ -167,17 +171,29 @@ export default function CreateBookingModal({ open, onClose, onSuccess }: Props) 
     setSelectedSlot(null);
     try {
       const params = new URLSearchParams({ mode: currentMode });
+      if (branchCode) params.set('branchCode', branchCode);
       if (currentMode === 'specific' && empId) params.set('empId', String(empId));
       if (serviceId) params.set('serviceIds', String(serviceId));
       const res = await fetch(`/api/public/booking/available-days?${params}`);
       const data = await res.json();
-      setDays((data.days ?? []).filter((d: DayOption) => d.available));
+      // The route answers { date, isAvailable, status, firstAvailableTime, ... }; the modal renders
+      // label + date. Map it here so the step shows the days the API actually offers.
+      const rows = (data.days ?? []) as Array<{
+        date: string;
+        available?: boolean;
+        isAvailable?: boolean;
+      }>;
+      setDays(
+        rows
+          .filter((d) => (d.available ?? d.isAvailable) === true)
+          .map((d) => ({ date: d.date, label: formatDateAr(d.date), available: true })),
+      );
     } catch {
       setError('فشل تحميل الأيام المتاحة');
     } finally {
       setLoadingDays(false);
     }
-  }, []);
+  }, [branchCode]);
 
   // ── Fetch slots (step 5) ───────────────────────────────────────────────────
   const fetchSlots = useCallback(async (
@@ -192,17 +208,43 @@ export default function CreateBookingModal({ open, onClose, onSuccess }: Props) 
     setSelectedSlot(null);
     try {
       const params = new URLSearchParams({ date, mode: currentMode });
+      if (branchCode) params.set('branchCode', branchCode);
       if (currentMode === 'specific' && empId) params.set('empId', String(empId));
       if (serviceId) params.set('serviceIds', String(serviceId));
       const res = await fetch(`/api/public/booking/available-slots?${params}`);
       const data = await res.json();
-      setSlots((data.slots ?? []).filter((s: Slot) => s.available));
+      // The route answers { time, dayOffset, startDateTime, endDateTime, barbers: [{ empId, nameAr }] }
+      // and only lists bookable slots, so a returned slot is available and the barber comes from
+      // barbers[0]. Map that onto the shape this step renders.
+      const rows = (data.slots ?? []) as Array<{
+        time: string;
+        available?: boolean;
+        dayOffset?: number;
+        empId?: number;
+        barberName?: string;
+        barbers?: Array<{ empId?: number; nameAr?: string; name?: string }>;
+      }>;
+      setSlots(
+        rows
+          .filter((s) => s.available !== false)
+          .map((s) => {
+            const barber = (s.barbers ?? [])[0];
+            return {
+              time: s.time,
+              label: s.time,
+              available: true,
+              dayOffset: s.dayOffset ?? 0,
+              empId: s.empId ?? barber?.empId,
+              barberName: s.barberName ?? barber?.nameAr ?? barber?.name,
+            };
+          }),
+      );
     } catch {
       setError('فشل تحميل المواعيد');
     } finally {
       setLoadingSlots(false);
     }
-  }, []);
+  }, [branchCode]);
 
   // ── Navigation ────────────────────────────────────────────────────────────
   const goTo = useCallback((next: Step) => {
@@ -212,6 +254,10 @@ export default function CreateBookingModal({ open, onClose, onSuccess }: Props) 
 
   // Step 1 → Step 2 (or 3 if nearest)
   const handleModeConfirm = () => {
+    if (!branchCode) {
+      setError('لا يوجد فرع نشط في الجلسة — اختر فرعًا من الأعلى ثم أعد المحاولة');
+      return;
+    }
     if (mode === 'specific') {
       fetchBarbers();
       goTo(2);

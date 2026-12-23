@@ -8,6 +8,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import CreateBookingModal from '@/components/bookings/CreateBookingModal';
+import { useSession } from '@/hooks/useSession';
 import { FETCH_TIMEOUT_MS, fetchWithTimeout, isTimeoutError } from '@/lib/fetchWithTimeout';
 
 type BookingStatus =
@@ -300,6 +301,9 @@ function BookingCard({
 
 // ─── Main page ────────────────────────────────────────────────────────────────
 export default function BookingsPage() {
+  // The booking modal reads the public booking endpoints, which require the branch code.
+  const { user } = useSession();
+  const activeBranchCode = user?.ActiveBranchCode ?? null;
   const [bookings, setBookings]       = useState<Booking[]>([]);
   const [loading, setLoading]         = useState(true);
   const [hasLoaded, setHasLoaded]     = useState(false);
@@ -597,6 +601,7 @@ export default function BookingsPage() {
       {/* ── Create booking modal ────────────────────────────────────── */}
       <CreateBookingModal
         open={createModalOpen}
+        branchCode={activeBranchCode}
         onClose={() => setCreateModalOpen(false)}
         onSuccess={(code) => {
           setCreateModalOpen(false);

@@ -42,6 +42,8 @@ export type DaySummaryProbe = {
   available: boolean;
   firstAvailableTime: string | null;
   firstAvailableDayOffset: 0 | 1 | null;
+  /** How many distinct start times on this day can actually take the selection. */
+  availableSlotCount: number;
   eligibleBarberCount: number;
   availableBarberCount: number;
 };
@@ -442,6 +444,8 @@ export async function summarizeAvailableDaysRange(args: {
   durationMinutes: number;
   mode: 'nearest' | 'specific';
   empId?: number | null;
+  /** Branch code, when known: lets the probe read the same public roster as available-slots. */
+  branchCode?: string | null;
 }): Promise<Map<string, DaySummaryProbe>> {
   const out = new Map<string, DaySummaryProbe>();
   const dates = args.dates;
@@ -468,14 +472,34 @@ export async function summarizeAvailableDaysRange(args: {
     );
     barberIds = eligible.has(args.empId) ? [args.empId] : [];
   } else {
-    // Union of bookable emps at range start + end (covers mid-range transfers cheaply)
-    const [a, b] = await Promise.all([
-      listBookableEmployeeIdsForBranch(args.branchId, from, { publicOnly: true }),
-      from === to
-        ? Promise.resolve([] as number[])
-        : listBookableEmployeeIdsForBranch(args.branchId, to, { publicOnly: true }),
-    ]);
-    barberIds = [...new Set([...a, ...b])];
+    // The roster comes from listPublicBookingBarbers — the very function available-slots uses to
+    // decide who is bookable — for every day in the range, in parallel and cached per (branch, date,
+    // services). Two merges went into this: the probe first read only the range's first and last day
+    // (so a mid-range barber vanished and his days looked closed), then read a wider roster than the
+    // slots endpoint (so days showed counts from barbers the customer can never book). One
+    // definition, read by both sides, is the fix; a second approximation is not.
+    const rosterByDate = await Promise.all(
+      dates.map(async (date) => {
+        if (!args.branchCode) {
+          return listBookableEmployeeIdsForBranch(args.branchId, date, { publicOnly: true });
+        }
+        try {
+          const { listPublicBookingBarbers } = await import('@/lib/booking/publicBookingBarbers');
+          const res = await listPublicBookingBarbers({
+            tenantId: args.tenantId,
+            mode: 'branch',
+            branchCode: args.branchCode,
+            date,
+            serviceIds: args.serviceIds,
+          });
+          return res.barbers.map((b) => b.empId);
+        } catch {
+          // Roster read failed for this day: fall back to the branch roster rather than drop the day.
+          return listBookableEmployeeIdsForBranch(args.branchId, date, { publicOnly: true });
+        }
+      }),
+    );
+    barberIds = [...new Set(rosterByDate.flat())];
   }
 
   if (!barberIds.length) {
@@ -485,6 +509,7 @@ export async function summarizeAvailableDaysRange(args: {
         available: false,
         firstAvailableTime: null,
         firstAvailableDayOffset: null,
+        availableSlotCount: 0,
         eligibleBarberCount: 0,
         availableBarberCount: 0,
       });
@@ -548,6 +573,7 @@ export async function summarizeAvailableDaysRange(args: {
         available: false,
         firstAvailableTime: null,
         firstAvailableDayOffset: null,
+        availableSlotCount: 0,
         eligibleBarberCount: 0,
         availableBarberCount: 0,
       });
@@ -678,6 +704,7 @@ export async function summarizeAvailableDaysRange(args: {
 
     let firstTime: string | null = null;
     let firstOffset: 0 | 1 | null = null;
+    let availableSlotCount = 0;
     const availableBarbers = new Set<number>();
 
     // Build unique slot times across ALL windows (Phase 3C)
@@ -698,7 +725,11 @@ export async function summarizeAvailableDaysRange(args: {
       aD !== bD ? aD - bD : aT.localeCompare(bT),
     );
 
-    outer: for (const [time, dayOffset] of sorted) {
+    // The calendar used to stop at the first free start time and the wire then reported
+    // `availableSlotCount: 1` for any day with availability — a customer could see "1 slot" on a day
+    // with 43. Counting every free start time is cheap here: the day's contexts and busy intervals are
+    // already loaded, so this is CPU over a list we have.
+    for (const [time, dayOffset] of sorted) {
       const slotDate = dayOffset === 1 ? nextDate(date) : date;
       const slotStartMs = salonDateTimeToMs(slotDate, time, timezone);
       for (const ctx of contexts) {
@@ -715,12 +746,12 @@ export async function summarizeAvailableDaysRange(args: {
         });
         if (r.available) {
           availableBarbers.add(ctx.empId);
+          availableSlotCount += 1;
           if (firstTime == null) {
             firstTime = time;
             firstOffset = dayOffset;
-            // For calendar we only need first free time — stop once found.
-            break outer;
           }
+          break;
         }
       }
     }
@@ -730,6 +761,7 @@ export async function summarizeAvailableDaysRange(args: {
       available: firstTime != null,
       firstAvailableTime: firstTime,
       firstAvailableDayOffset: firstOffset,
+      availableSlotCount,
       eligibleBarberCount: contexts.length,
       availableBarberCount: availableBarbers.size || (firstTime ? 1 : 0),
     });

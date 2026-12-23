@@ -337,15 +337,12 @@ export async function POST(req: NextRequest) {
       endTime ||
       (totalServiceMinutes > 0 ? addMinutesToHhmm(String(startTime), totalServiceMinutes) : null);
 
-    // Check double booking setting (legacy — kept for settings that allow double booking)
-    const settingsRes = await db.request()
-      .input("branchId", sql.Int, branch.branchId)
-      .query(
-        `SELECT TOP 1 AllowDoubleBooking FROM [dbo].[QueueBookingSettings] WHERE BranchID = @branchId`
-      );
-    const allowDouble = settingsRes.recordset[0]?.AllowDoubleBooking ?? 0;
-
-    if (!allowDouble && empId && effectiveEndTime) {
+    // Overlapping bookings for the same employee are always refused. This used to be gated by
+    // QueueBookingSettings.AllowDoubleBooking, but the public path blocks overlaps unconditionally
+    // (busy intervals in the availability engine, hold conflicts and slot claims in
+    // createPublicBooking), so the switch only ever relaxed this legacy route — a half-truth on the
+    // settings screen. Exact slots are the rule now: no booking into the middle of another one.
+    if (empId && effectiveEndTime) {
       const conflict = await db.request()
         .input("empId",  sql.Int,     empId)
         .input("bDate",  sql.Date,    bookingDate)

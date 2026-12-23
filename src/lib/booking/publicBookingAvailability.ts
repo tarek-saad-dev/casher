@@ -1091,6 +1091,7 @@ export async function getPublicAvailableDays(args: {
     durationMinutes: selected.totalDurationMinutes,
     mode: empId ? 'specific' : 'nearest',
     empId,
+    branchCode: branchCtx.branchCode,
   });
   const legacyMs = performance.now() - legacyT0;
 
@@ -1143,7 +1144,7 @@ export async function getPublicAvailableDays(args: {
       date,
       status: (p.available ? 'available' : 'fully_booked') as PublicDayStatus,
       isAvailable: p.available,
-      availableSlotCount: p.available ? 1 : 0,
+      availableSlotCount: p.availableSlotCount,
       firstAvailableTime: p.firstAvailableTime,
       firstAvailableDayOffset: p.firstAvailableDayOffset,
       ...(empId

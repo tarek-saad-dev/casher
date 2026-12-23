@@ -179,7 +179,9 @@ export async function purchaseRewardWithVerifiedSession(input: Readonly<{
         itemId: item.itemId, inventoryId,
         coinsCharged: item.priceCoins, balanceAfter: debit.after, voucherCode,
       });
-      if (!await tx.recordCommand(owner, input.idempotencyKey, receipt,binding?.accountId))
+      // Record the purchasing account whenever the session carries one (production has no intent binding).
+      const purchaseAccountId=binding?.accountId??(uuid(session.accountId)?session.accountId:undefined);
+      if (!await tx.recordCommand(owner, input.idempotencyKey, receipt,purchaseAccountId))
         throw Error("CUT_SETTLEMENT_NOT_RECORDED");
       // Fresh spend must still have valid explicit consent at commit, even if the command was inserted.
       if(binding&&(!tx.authorizeIntent||!await tx.authorizeIntent(owner,input.cookieToken,binding,false)))

@@ -5,7 +5,10 @@ import {
   requireBranchOperationAccess,
   isActiveBranchContext,
 } from "@/lib/branch/context";
-import { bookingSettingsValidationError } from "@/lib/booking/bookingSettingsValidation";
+import {
+  branchBookingSettingsValidationError,
+  updateBranchBookingSettings,
+} from "@/lib/booking/branchBookingSettingsWrite";
 import { bookingDefaultsForBranch } from "@/lib/booking/bookingBranchDefaults";
 import { getBranchById } from "@/lib/branch/repository";
 
@@ -203,6 +206,10 @@ export async function GET() {
           row.DefaultServiceDurationMinutes ??
           row.DefaultServiceMinutes ??
           defaults.DefaultServiceDurationMinutes,
+        queuePrefix: row.QueuePrefix || "A",
+        queueStartNumber: row.QueueStartNumber ?? 1,
+        defaultServiceMinutes:
+          row.DefaultServiceMinutes ?? defaults.DefaultServiceDurationMinutes,
       },
     });
   } catch (err) {
@@ -225,95 +232,18 @@ export async function PATCH(request: NextRequest) {
     await ensureTableAndColumns(db);
     await ensureBranchSettingsRow(db, branch);
 
-    const validationError = bookingSettingsValidationError(body);
+    const validationError = branchBookingSettingsValidationError(body);
     if (validationError) {
       return NextResponse.json({ ok: false, error: validationError }, { status: 400 });
     }
 
-    // Build update query dynamically — scoped to the caller's active branch
-    const updates: string[] = [];
-    const req = db.request().input("branchId", sql.Int, branch.branchId);
-
-    if (body.salonName !== undefined) {
-      updates.push("SalonName = @salonName");
-      req.input(
-        "salonName",
-        sql.NVarChar,
-        String(body.salonName).slice(0, 200),
-      );
-    }
-
-    if (body.timezone !== undefined) {
-      updates.push("Timezone = @timezone");
-      req.input("timezone", sql.NVarChar, String(body.timezone).slice(0, 100));
-    }
-
-    if (body.currency !== undefined) {
-      updates.push("Currency = @currency");
-      req.input("currency", sql.NVarChar, String(body.currency).slice(0, 10));
-    }
-
-    if (body.bookingEnabled !== undefined) {
-      updates.push("BookingEnabled = @bookingEnabled");
-      req.input("bookingEnabled", sql.Bit, !!body.bookingEnabled);
-    }
-
-    if (body.allowSpecificBarber !== undefined) {
-      updates.push("AllowSpecificBarber = @allowSpecificBarber");
-      req.input("allowSpecificBarber", sql.Bit, !!body.allowSpecificBarber);
-    }
-
-    if (body.allowNearestBarber !== undefined) {
-      updates.push("AllowNearestBarber = @allowNearestBarber");
-      req.input("allowNearestBarber", sql.Bit, !!body.allowNearestBarber);
-    }
-
-    if (body.defaultMode !== undefined) {
-      updates.push("DefaultMode = @defaultMode");
-      req.input("defaultMode", sql.NVarChar(20), body.defaultMode);
-    }
-
-    if (body.slotIntervalMinutes !== undefined) {
-      updates.push("SlotIntervalMinutes = @slotIntervalMinutes");
-      req.input("slotIntervalMinutes", sql.Int, body.slotIntervalMinutes);
-    }
-
-    if (body.minNoticeMinutes !== undefined) {
-      updates.push("MinNoticeMinutes = @minNoticeMinutes");
-      req.input("minNoticeMinutes", sql.Int, body.minNoticeMinutes);
-    }
-
-    if (body.maxBookingDaysAhead !== undefined) {
-      updates.push("MaxBookingDaysAhead = @maxBookingDaysAhead");
-      req.input("maxBookingDaysAhead", sql.Int, body.maxBookingDaysAhead);
-    }
-
-    if (body.defaultServiceDurationMinutes !== undefined) {
-      updates.push(
-        "DefaultServiceDurationMinutes = @defaultServiceDurationMinutes",
-      );
-      req.input(
-        "defaultServiceDurationMinutes",
-        sql.Int,
-        body.defaultServiceDurationMinutes,
-      );
-    }
-
-    if (updates.length === 0) {
+    const written = await updateBranchBookingSettings(db, branch.branchId, body);
+    if (written.length === 0) {
       return NextResponse.json(
         { ok: false, error: "لا يوجد إعدادات للتحديث" },
         { status: 400 },
       );
     }
-
-    // Add UpdatedAt
-    updates.push("UpdatedAt = GETDATE()");
-
-    await req.query(`
-      UPDATE [dbo].[QueueBookingSettings]
-      SET ${updates.join(", ")}
-      WHERE BranchID = @branchId
-    `);
 
     const { invalidatePublicSettingsCache } = await import("@/lib/publicBookingHelpers");
     invalidatePublicSettingsCache(branch.branchId);

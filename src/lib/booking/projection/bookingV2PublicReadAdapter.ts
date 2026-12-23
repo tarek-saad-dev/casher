@@ -205,10 +205,12 @@ export async function resolveV2PublicAvailableDays(args: {
       available: boolean;
       first: { time: string; dayOffset: 0 | 1 } | null;
       empSet: Set<number>;
+      /** Distinct start times across employees — the same number available-slots returns. */
+      starts: Set<string>;
     }
   >();
   for (const d of probeDates) {
-    byDate.set(d, { available: false, first: null, empSet: new Set() });
+    byDate.set(d, { available: false, first: null, empSet: new Set(), starts: new Set() });
   }
   for (const day of v2Days) {
     const cell = byDate.get(day.businessDate);
@@ -216,6 +218,9 @@ export async function resolveV2PublicAvailableDays(args: {
     if (!day.availableStarts.length) continue;
     cell.available = true;
     cell.empSet.add(day.employeeId);
+    for (const start of day.availableStarts) {
+      cell.starts.add(`${start.dayOffset}|${start.time}`);
+    }
     const first = day.availableStarts[0]!;
     if (
       !cell.first ||
@@ -266,7 +271,7 @@ export async function resolveV2PublicAvailableDays(args: {
       date,
       status: (cell.available ? 'available' : 'fully_booked') as PublicDayStatus,
       isAvailable: cell.available,
-      availableSlotCount: cell.available ? 1 : 0,
+      availableSlotCount: cell.starts.size,
       firstAvailableTime: cell.first?.time ?? null,
       firstAvailableDayOffset: cell.first?.dayOffset ?? null,
       ...(args.empId
