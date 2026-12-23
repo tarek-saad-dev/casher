@@ -697,15 +697,32 @@ export async function evaluateBranchReadiness(
       details: 'Global TblPro catalog shared — parity mismatches=0 by model',
     },
   ];
+  // Opening-only decisions belong on the internal go-live checklist (was the opening float
+  // decided before the branch started trading?), not on the customer switch. A branch that has
+  // already gone public cannot decide them retroactively, so keeping them on the public gate
+  // left every trading branch permanently "not ready" for something that no longer applies.
+  // They stay required for INTERNAL_LIVE; on an already-public branch an undecided one is a
+  // warning that names itself as opening-only, never a blocker.
+  const OPENING_ONLY_KEYS = new Set(['biz.opening_cash']);
+  const branchAlreadyPublic = branch.lifecycleStatus === 'PUBLIC_LIVE';
   for (const b of bizChecks) {
+    const openingOnly = OPENING_ONLY_KEYS.has(b.key);
+    const status: ReadinessItemStatus = b.ok
+      ? 'pass'
+      : openingOnly && branchAlreadyPublic
+        ? 'warning'
+        : 'blocker';
     items.push(
       item({
         key: b.key,
         section: 'business_decisions',
         title: b.title,
-        status: b.ok ? 'pass' : 'blocker',
-        requiredFor: ['internal_live', 'public_live'],
-        details: b.details,
+        status,
+        requiredFor: openingOnly ? ['internal_live'] : ['internal_live', 'public_live'],
+        details:
+          openingOnly && !b.ok
+            ? `${b.details} — opening-only decision: the branch is already public, so this no longer blocks the customer switch`
+            : b.details,
       }),
     );
   }
