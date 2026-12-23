@@ -89,7 +89,7 @@ describe.runIf(process.env.HISTORICAL_CORRECTION_FIXTURE==='1')('exact historica
       const initial=await GET(get());expect(initial.status).toBe(200);
       const preview=await initial.json();
       expect(preview).toMatchObject({status:'preview',employeeId:2,deductionLedgerId:1,advanceLedgerId:2,originalDebitsCents:[2000,1500],
-        correctedDebitCents:1500,employeeBalanceIncreaseCents:2000,beforeBalanceCents:96500,afterBalanceCents:98500,applyEnabled:false});
+        correctedDebitCents:1500,employeeBalanceIncreaseCents:2000,beforeBalanceCents:96500,afterBalanceCents:98500,requiresPartnerReview:true,applyEnabled:false});
       expect(JSON.stringify(preview)).not.toContain('PRIVATE_FIXTURE');
       expect(await getCounts()).toEqual(original);
       const {runEmployeeLedgerHistoricalSync}=await import('@/lib/services/employeeLedgerSyncService');
@@ -98,10 +98,14 @@ describe.runIf(process.env.HISTORICAL_CORRECTION_FIXTURE==='1')('exact historica
       await expect(runEmployeeLedgerHistoricalSync({tenantId:ctx.tenant,month:'2026-12',dryRun:true,syncPayrollCredits:false,createdByUserId:1})).rejects.toThrow('typed deduction link is ambiguous');
       await expect(runEmployeeLedgerHistoricalSync({tenantId:ctx.tenant,month:'2026-12',dryRun:false,syncPayrollCredits:false,createdByUserId:1})).rejects.toThrow('typed deduction link is ambiguous');
       expect(await getCounts()).toEqual(original);
-      const approval={expectedBranchId:7,expectedFingerprint:preview.expectedFingerprint,employeeId:preview.employeeId,
+      const approval={expectedBranchId:7,expectedFingerprint:preview.expectedFingerprint,partnerReviewFingerprint:'b'.repeat(64),employeeId:preview.employeeId,
         deductionLedgerId:preview.deductionLedgerId,advanceLedgerId:preview.advanceLedgerId,reason:'fixture approved reason',confirmation:'APPLY_47302_DEBIT_35_TO_15'};
       expect((await POST(request(approval))).status).toBe(403);
       vi.stubEnv('HISTORICAL_DEDUCTION_47302_APPLY_ENABLED','true');
+      vi.stubEnv('HISTORICAL_DEDUCTION_47302_PARTNER_REVIEW_SHA256','');
+      expect((await POST(request(approval))).status).toBe(403);
+      vi.stubEnv('HISTORICAL_DEDUCTION_47302_PARTNER_REVIEW_SHA256','b'.repeat(64));
+      expect((await POST(request({...approval,partnerReviewFingerprint:'a'.repeat(64)}))).status).toBe(403);
       expect((await POST(request(approval))).status).toBe(503);
       await migrate('db/migrations/proposed-historical-deduction-47302-event.sql');
       await migrate('db/migrations/proposed-historical-deduction-47302-event.sql');
@@ -132,7 +136,7 @@ describe.runIf(process.env.HISTORICAL_CORRECTION_FIXTURE==='1')('exact historica
       expect((await POST(request(approval,'da1bbe10-94ab-42b3-88bf-76dd0905b302'))).status).toBe(409);
       expect((await (await GET(get())).json()).status).toBe('corrected');
       const audit=(await pool.request().query('SELECT * FROM dbo.HistoricalDeduction47302CorrectionEvent')).recordset;
-      expect(audit).toHaveLength(1);expect(audit[0]).toMatchObject({EmployeeID:2,DeductionLedgerID:1,AdvanceLedgerID:2,SourceCashMoveID:47302,OffsetCashMoveID:47303,ActorID:1});
+      expect(audit).toHaveLength(1);expect(audit[0]).toMatchObject({EmployeeID:2,DeductionLedgerID:1,AdvanceLedgerID:2,SourceCashMoveID:47302,OffsetCashMoveID:47303,ActorID:1,PartnerReviewFingerprint:'b'.repeat(64)});
       await expect(pool.request().query("UPDATE dbo.HistoricalDeduction47302CorrectionEvent SET Reason=N'change'")).rejects.toThrow('immutable');
       await expect(pool.request().query('DELETE dbo.HistoricalDeduction47302CorrectionEvent')).rejects.toThrow('immutable');
       const sync=await runEmployeeLedgerHistoricalSync({tenantId:ctx.tenant,month:'2026-12',dryRun:false,syncPayrollCredits:false,createdByUserId:1});
