@@ -176,7 +176,18 @@ export default function CreateBookingModal({ open, onClose, onSuccess, branchCod
       if (serviceId) params.set('serviceIds', String(serviceId));
       const res = await fetch(`/api/public/booking/available-days?${params}`);
       const data = await res.json();
-      setDays((data.days ?? []).filter((d: DayOption) => d.available));
+      // The route answers { date, isAvailable, status, firstAvailableTime, ... }; the modal renders
+      // label + date. Map it here so the step shows the days the API actually offers.
+      const rows = (data.days ?? []) as Array<{
+        date: string;
+        available?: boolean;
+        isAvailable?: boolean;
+      }>;
+      setDays(
+        rows
+          .filter((d) => (d.available ?? d.isAvailable) === true)
+          .map((d) => ({ date: d.date, label: formatDateAr(d.date), available: true })),
+      );
     } catch {
       setError('فشل تحميل الأيام المتاحة');
     } finally {
@@ -202,7 +213,32 @@ export default function CreateBookingModal({ open, onClose, onSuccess, branchCod
       if (serviceId) params.set('serviceIds', String(serviceId));
       const res = await fetch(`/api/public/booking/available-slots?${params}`);
       const data = await res.json();
-      setSlots((data.slots ?? []).filter((s: Slot) => s.available));
+      // The route answers { time, dayOffset, startDateTime, endDateTime, barbers: [{ empId, nameAr }] }
+      // and only lists bookable slots, so a returned slot is available and the barber comes from
+      // barbers[0]. Map that onto the shape this step renders.
+      const rows = (data.slots ?? []) as Array<{
+        time: string;
+        available?: boolean;
+        dayOffset?: number;
+        empId?: number;
+        barberName?: string;
+        barbers?: Array<{ empId?: number; nameAr?: string; name?: string }>;
+      }>;
+      setSlots(
+        rows
+          .filter((s) => s.available !== false)
+          .map((s) => {
+            const barber = (s.barbers ?? [])[0];
+            return {
+              time: s.time,
+              label: s.time,
+              available: true,
+              dayOffset: s.dayOffset ?? 0,
+              empId: s.empId ?? barber?.empId,
+              barberName: s.barberName ?? barber?.nameAr ?? barber?.name,
+            };
+          }),
+      );
     } catch {
       setError('فشل تحميل المواعيد');
     } finally {
