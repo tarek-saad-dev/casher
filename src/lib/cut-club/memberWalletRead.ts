@@ -3,6 +3,7 @@ import { getPool, sql } from '@/lib/db';
 import { getCutClubSession } from './memberOtp';
 import { listPublicUpcomingBookings } from '@/lib/booking/publicBookingReader';
 import { readReferralCreditTotals } from '@/lib/referrals/programCreditBalanceRead';
+import { cutClubGemsEnabled, readClientGems } from './gems';
 
 /** Must stay exactly {service,date,branch}: the website validates it with zod .strict(). */
 export type MemberUpcomingBooking = { service: string; date: string; branch: string };
@@ -20,6 +21,15 @@ export type MemberWalletPayload = {
   upcomingBooking: MemberUpcomingBooking | null;
   completedVisits: number | null;
   linkStatus: 'ACTIVE'|'UNLINKED'|'REVIEW_REQUIRED'|'SUSPENDED';
+  /** Only present while CUT_CLUB_GEMS_ENABLED is on, so the website contract is unchanged when off. */
+  gems?: MemberGems;
+};
+export type MemberGems = {
+  balance: number;
+  tierCode: 'GUEST'|'SILVER'|'GOLD';
+  tierName: string;
+  nextTier: { code: 'SILVER'|'GOLD'; name: string; gemsNeeded: number } | null;
+  history: Array<{ id: string; title: string; occurredAt: string; gemsDelta: number }>;
 };
 
 function nonnegative(n: unknown): number | null {
@@ -96,17 +106,36 @@ export async function loadCutClubWallet(sessionToken: unknown): Promise<MemberWa
     occurredAtLabel:moneyLabel(i.CreatedAt)||'',coinsDelta:Number(i.PointsDelta),
   }));
   if(m.some(i=>!Number.isFinite(i.coinsDelta) || Math.abs(i.coinsDelta)>Number.MAX_SAFE_INTEGER || Math.round(i.coinsDelta*100)/100 !== i.coinsDelta)) return null;
+  const gems=await loadMemberGems(verified.tenantId,verified.legacyClientId);
   return {
     displayName:String(row.ClientName||'عضو CUT CLUB').slice(0,100),
     memberCode:row.ClientLoyaltyID?'CC-'+String(row.ClientLoyaltyID).padStart(6,'0'):'عضو CUT CLUB',
-    tier:row.TierNameAr||null,
+    tier:(gems?.effectiveTierName??row.TierNameAr)||null,
     coins:nonnegative(row.PointsBalance),
     promoCreditMinor:await loadReferralCreditMinor(verified.tenantId,verified.legacyClientId),
     ownedVouchers:v,movements:m,
     upcomingBooking:await loadUpcomingBooking(verified.tenantId,verified.accountId),
     completedVisits:nonnegative(row.TotalVisits),
     linkStatus:'ACTIVE',
+    ...(gems?{gems:gems.payload}:{}),
   };
+}
+
+/** Gems and the tier they reach. Off by switch; on any read problem the wallet shows without gems. */
+async function loadMemberGems(tenantId:string,clientId:number):Promise<{payload:MemberGems;effectiveTierName:string|null}|null>{
+  if(!cutClubGemsEnabled())return null;
+  try{
+    const g=await readClientGems({tenantId,clientId});
+    if(!g)return null;
+    return {
+      effectiveTierName:g.effectiveTierName,
+      payload:{
+        balance:g.gems,tierCode:g.gemTier,tierName:g.gemTierName,
+        nextTier:g.nextTier&&g.nextTier.code!=='GUEST'?{code:g.nextTier.code,name:g.nextTier.name,gemsNeeded:g.nextTier.gemsNeeded}:null,
+        history:g.history,
+      },
+    };
+  }catch{return null;}
 }
 
 export function websiteReferralCreditEnabled():boolean{
