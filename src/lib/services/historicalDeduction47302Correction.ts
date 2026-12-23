@@ -14,6 +14,23 @@ const conflict=()=>new HistoricalCorrectionError(409,'تعذر إثبات الت
 const id=(v:unknown)=>typeof v==='number'&&Number.isSafeInteger(v)&&v>0&&v<=2147483647;
 const hash=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+function configuredApproval(){
+  const review=process.env.HISTORICAL_DEDUCTION_47302_PARTNER_REVIEW_SHA256;
+  const preview=process.env.HISTORICAL_DEDUCTION_47302_APPROVED_PREVIEW_SHA256;
+  const rawExpiry=process.env.HISTORICAL_DEDUCTION_47302_APPROVAL_EXPIRES_AT;
+  const expiry=rawExpiry?Date.parse(rawExpiry):NaN;
+  const remaining=expiry-Date.now();
+  if(process.env.HISTORICAL_DEDUCTION_47302_APPLY_ENABLED!=='true'||!review||!preview||
+    !/^[0-9a-f]{64}$/.test(review)||!/^[0-9a-f]{64}$/.test(preview)||
+    !Number.isFinite(expiry)||new Date(expiry).toISOString()!==rawExpiry||remaining<=0||remaining>24*60*60*1000)return null;
+  return{review,preview,expiry};
+}
+function requireApprovedWindow(approval:CorrectionApproval){
+  const configured=configuredApproval();
+  if(!configured||configured.review!==approval.partnerReviewFingerprint||configured.preview!==approval.expectedFingerprint)
+    throw new HistoricalCorrectionError(403,'مراجعة الشركاء والمعاينة المعتمدة غير صالحة أو منتهية؛ لا تطبيق');
+  return configured;
+}
 
 export function parseHistoricalCorrectionApproval(body:Record<string,unknown>,requestKey:string|null):CorrectionApproval{
   if(!requestKey||!uuid.test(requestKey)||typeof body.expectedFingerprint!=='string'||!/^[0-9a-f]{64}$/.test(body.expectedFingerprint)||
@@ -179,24 +196,24 @@ export async function previewHistoricalDeduction47302(scope:CorrectionScope){
     const employeeId=cash.out.MappedEmployeeId!;
     const {deduction,advance}=beforeProof(rows,scope,employeeId);
     const balance=await balanceCents(tx,scope,employeeId);
+    const fingerprint=previewFingerprint(scope,cash.fingerprint,rows,balance);
     return{status:'preview' as const,branchId:scope.branchId,employeeId,deductionLedgerId:deduction.ID,advanceLedgerId:advance.ID,
       sourceCashMoveId:SOURCE_ID,sourceDocumentId:SOURCE_DOC,offsetCashMoveId:OFFSET_ID,offsetDocumentId:OFFSET_DOC,
       payrollMonth:MONTH,entryDate:ENTRY_DATE,provenEdit:{oldAmountCents:2000,newAmountCents:1500},
       originalDebitsCents:[2000,1500],correctedDebitCents:1500,employeeBalanceIncreaseCents:2000,
       beforeBalanceCents:balance,afterBalanceCents:balance+2000,treasuryOutgoingCents:1500,treasuryIncomingCents:1500,
-      expectedFingerprint:previewFingerprint(scope,cash.fingerprint,rows,balance),
+      expectedFingerprint:fingerprint,
       requiresPartnerReview:true,
-      applyEnabled:process.env.HISTORICAL_DEDUCTION_47302_APPLY_ENABLED==='true'&&/^[0-9a-f]{64}$/.test(process.env.HISTORICAL_DEDUCTION_47302_PARTNER_REVIEW_SHA256??'')};
+      applyEnabled:configuredApproval()?.preview===fingerprint};
   });
 }
 
 /** This code path must remain disabled until a separately authorized historical APPLY. */
 export async function applyHistoricalDeduction47302(scope:CorrectionScope,approval:CorrectionApproval){
   if(process.env.HISTORICAL_DEDUCTION_47302_APPLY_ENABLED!=='true')throw new HistoricalCorrectionError(403,'التصحيح التاريخي غير مفعل؛ المعاينة فقط');
-  // This digest must be set only after the owner has reviewed the exact before/after
-  // employee/month partner report and controlled aggregation; merely enabling APPLY is insufficient.
-  const reviewed=process.env.HISTORICAL_DEDUCTION_47302_PARTNER_REVIEW_SHA256;
-  if(!reviewed||!/^[0-9a-f]{64}$/.test(reviewed)||reviewed!==approval.partnerReviewFingerprint)throw new HistoricalCorrectionError(403,'مراجعة أثر التصحيح على تقرير الشركاء مطلوبة قبل التطبيق');
+  // Both hashes must be set only after the owner has reviewed this exact before/after
+  // employee/month partner report and controlled aggregation, with a short expiry.
+  const approved=requireApprovedWindow(approval);
   return withTransaction(async tx=>{
     const lock=await new sql.Request(tx).input('resource',sql.NVarChar(255),'HistoricalDeduction47302:'+scope.tenantId.toLowerCase()).query(`
       DECLARE @result int; EXEC @result=sys.sp_getapplock @Resource=@resource,@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=10000;
@@ -219,15 +236,19 @@ export async function applyHistoricalDeduction47302(scope:CorrectionScope,approv
     if(employeeId!==approval.employeeId||deduction.ID!==approval.deductionLedgerId||advance.ID!==approval.advanceLedgerId||
       previewFingerprint(scope,cash.fingerprint,rows,beforeBalance)!==approval.expectedFingerprint)throw conflict();
 
+    if(requireApprovedWindow(approval).expiry!==approved.expiry)throw conflict();
     const marker='HistoricalDeduction47302Correction:'+approval.key+':actor='+scope.actorId+':'+approval.reason;
     const voided=await scoped(tx,scope).input('employee',sql.Int,employeeId)
       .input('deductionId',sql.Int,deduction.ID).input('advanceId',sql.Int,advance.ID).input('marker',sql.NVarChar(500),marker).query(`
+      DECLARE @voidedRows TABLE(ID int NOT NULL);
       UPDATE dbo.TblEmpLedgerEntry SET IsVoided=1,VoidReason=@marker,UpdatedAt=SYSDATETIME()
+      OUTPUT INSERTED.ID INTO @voidedRows(ID)
       WHERE BranchID=@branch AND EmpID=@employee AND CashMoveID=@source AND RefType=N'TblCashMove' AND RefID=@source
         AND EntryDate='2026-12-20' AND PayrollMonth=N'2026-12' AND EntryDirection=N'debit' AND IsVoided=0
         AND ((ID=@deductionId AND EntryReason=N'deduction' AND Amount=20) OR (ID=@advanceId AND EntryReason=N'advance' AND Amount=15));
+      SELECT COUNT(*) AS Changed FROM @voidedRows;
     `);
-    if(voided.rowsAffected[0]!==2)throw conflict();
+    if(Number(voided.recordset[0]?.Changed)!==2)throw conflict();
     const inserted=await scoped(tx,scope).input('employee',sql.Int,employeeId).input('actor',sql.Int,scope.actorId)
       .input('note',sql.NVarChar(500),'تصحيح خصم موثق #47302 — '+approval.reason).query(`
       DECLARE @newRows TABLE (ID int);
@@ -243,23 +264,29 @@ export async function applyHistoricalDeduction47302(scope:CorrectionScope,approv
     const rowsAfter=await readLedger(tx,scope,true);
     const afterBalance=await balanceCents(tx,scope,employeeId);
     if(cashAfter.fingerprint!==cash.fingerprint||afterBalance-beforeBalance!==2000)throw conflict();
+    if(requireApprovedWindow(approval).expiry!==approved.expiry)throw conflict();
     const eventInsert=await scoped(tx,scope).input('employee',sql.Int,employeeId).input('deductionId',sql.Int,deduction.ID)
       .input('advanceId',sql.Int,advance.ID).input('replacementId',sql.Int,replacementId).input('actor',sql.Int,scope.actorId)
       .input('approvalKey',sql.UniqueIdentifier,approval.key).input('reason',sql.NVarChar(300),approval.reason)
+      .input('approvalExpiry',sql.DateTime2,new Date(approved.expiry))
       .input('previewFingerprint',sql.Char(64),approval.expectedFingerprint).input('partnerReviewFingerprint',sql.Char(64),approval.partnerReviewFingerprint).input('cashFingerprint',sql.Char(64),cash.fingerprint)
       .input('sourceEditHash',sql.Char(64),cash.out.EditHistoryDigest).input('editActor',sql.Int,cash.out.EditActor)
       .input('editAt',sql.NVarChar(50),cash.out.EditAt).input('beforeBalance',sql.BigInt,beforeBalance).input('afterBalance',sql.BigInt,afterBalance).query(`
+      DECLARE @eventRows TABLE(ID int NOT NULL);
       INSERT dbo.HistoricalDeduction47302CorrectionEvent(TenantId,BranchID,EmployeeID,SourceCashMoveID,SourceDocumentID,
         OffsetCashMoveID,OffsetDocumentID,DeductionLedgerID,AdvanceLedgerID,ReplacementLedgerID,
         RequestKey,ActorID,Reason,PreviewFingerprint,PartnerReviewFingerprint,CashFingerprint,SourceEditHistoryHash,SourceEditActorID,SourceEditAt,
-        BeforeBalanceCents,AfterBalanceCents)
+        BeforeBalanceCents,AfterBalanceCents,ApprovalExpiresAt)
+      OUTPUT INSERTED.EventID INTO @eventRows(ID)
       VALUES(@tenant,@branch,@employee,@source,511546,@offset,2708194,@deductionId,@advanceId,@replacementId,
-        @approvalKey,@actor,@reason,@previewFingerprint,@partnerReviewFingerprint,@cashFingerprint,@sourceEditHash,@editActor,@editAt,@beforeBalance,@afterBalance);
+        @approvalKey,@actor,@reason,@previewFingerprint,@partnerReviewFingerprint,@cashFingerprint,@sourceEditHash,@editActor,@editAt,@beforeBalance,@afterBalance,@approvalExpiry);
+      SELECT COUNT(*) AS Changed FROM @eventRows;
     `);
-    if(eventInsert.rowsAffected[0]!==1)throw conflict();
+    if(Number(eventInsert.recordset[0]?.Changed)!==1)throw conflict();
     const event=await readEvent(tx,scope);
     if(!event)throw conflict();
     verifyCorrectedRows(rowsAfter,scope,event,cashAfter.fingerprint);
+    if(requireApprovedWindow(approval).expiry!==approved.expiry)throw conflict();
     return eventResult(event,false);
   });
 }
