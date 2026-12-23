@@ -1,5 +1,6 @@
 import 'server-only';
 import type { Transaction } from 'mssql';
+import { assertNoUntypedProductWithdrawal } from '@/lib/services/productPayoutCashMutationGuard';
 import { sql } from '@/lib/db';
 import type { TreasuryWritePorts } from '@/lib/treasuryComposition';
 import { findRegistryByKey } from '../internal/idempotencyStore';
@@ -90,6 +91,7 @@ export async function createExpenseThroughTreasury(
     idempotencyKey: input.idempotencyKey,
   });
 
+  if (!prior) await assertNoUntypedProductWithdrawal(tx,ports.tenantId,cashMoveId);
   return {
     cashMoveId,
     idempotentReplay: prior != null && prior.CashMoveId === cashMoveId,
