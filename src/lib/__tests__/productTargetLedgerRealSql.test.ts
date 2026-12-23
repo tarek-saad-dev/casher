@@ -191,7 +191,10 @@ describe.runIf(process.env.PRODUCT_LEDGER_FIXTURE==='1')('product ledger and pay
       await inTx(tx=>assertProductPayoutAllocationCanMutate(tx,scope,2));
       expect(await totals()).toEqual({...afterCredit,postings:4,allocations:7,ledgerCount:13,productBalance:20});
       await expect(pool.request().query("UPDATE dbo.ProductTargetLedgerPosting SET EarnedMinor=1 WHERE PostingID="+c1)).rejects.toThrow();
-      await expect(pool.request().query("DELETE dbo.ProductTargetPayoutAllocation WHERE AllocationID="+a1.allocation.AllocationID)).rejects.toThrow('immutable');
+      // Original event is also protected by the exact self FK; the reversal itself
+      // is protected by the immutability trigger.
+      await expect(pool.request().query("DELETE dbo.ProductTargetPayoutAllocation WHERE AllocationID="+a1.allocation.AllocationID)).rejects.toThrow('FK_ProductTargetAllocation_Original');
+      await expect(pool.request().query("DELETE dbo.ProductTargetPayoutAllocation WHERE AllocationID="+aReverse.allocation.AllocationID)).rejects.toThrow('immutable');
       await expect(pool.request().query("UPDATE dbo.ProductTargetEarningReversalProof SET MutationFingerprint=REPLICATE('b',64)")).rejects.toThrow('immutable');
       // Two distinct simultaneous requests cannot both spend the same remaining target.
       const contenders=await Promise.allSettled([
