@@ -146,7 +146,6 @@ describe('DRVO Light V1 theme tokens (ADR-024 / ADR-041)', () => {
 
   it('resolves inline queue and booking theme tokens in both modes', () => {
     const paths = [
-      'src/app/queue/live/page.tsx',
       'src/app/queue/new/page.tsx',
       'src/app/bookings/page.tsx',
       'src/app/bookings/new/page.tsx',

@@ -264,7 +264,7 @@ export default function NewQueuePage() {
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-6 py-3 sm:py-4 border-b border-border shrink-0">
         <div className="flex items-center gap-3">
-          <button onClick={() => router.push('/queue/live')} className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-all">
+          <button onClick={() => router.push('/operations')} className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-all">
             <ArrowRight size={16} />
           </button>
           <div>
@@ -606,7 +606,7 @@ export default function NewQueuePage() {
       <QueueTicketCreatedModal
         data={modalData}
         onNewTicket={() => { resetForm(); }}
-        onClose={() => { setModalData(null); router.push('/queue/live'); }}
+        onClose={() => { setModalData(null); router.push('/operations'); }}
       />
     )}
     </>

@@ -6,7 +6,6 @@
  *   This matches salon operations where shifts can extend past midnight.
  *
  * Used by:
- *   - /queue/live (client)
  *   - /operations (client)
  *   - GET /api/queue
  *   - POST /api/queue

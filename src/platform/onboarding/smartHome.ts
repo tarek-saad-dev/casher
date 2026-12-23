@@ -5,7 +5,7 @@ export type HomeAction = { title: string; description: string; href: string };
 export const HOME_APPS = [
   { code: 'pos', title: 'الكاشير', description: 'سجل مبيعاتك وفواتيرك', href: '/income/pos' },
   { code: 'booking', title: 'الحجوزات', description: 'راجع مواعيد العملاء', href: '/bookings' },
-  { code: 'queue', title: 'طابور العملاء', description: 'تابع الانتظار والخدمة', href: '/queue/live' },
+  { code: 'queue', title: 'طابور العملاء', description: 'تابع الانتظار والخدمة', href: '/operations' },
   { code: 'attendance', title: 'الحضور', description: 'تابع حضور فريقك', href: '/admin/hr' },
   { code: 'payroll', title: 'المرتبات', description: 'إدارة مستحقات الفريق', href: '/admin/hr' },
   { code: 'treasury', title: 'الخزنة', description: 'تابع حركة الخزنة', href: '/treasury/daily' },

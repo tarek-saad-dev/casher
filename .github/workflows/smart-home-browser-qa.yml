@@ -47,7 +47,7 @@ jobs:
             useEffect(()=>setMode(new URLSearchParams(location.search).get('view')||'ready'),[]);
             if(!mode)return null;
             const branch={branchId:11,branchCode:'QA_MAIN',branchName:'QA Branch',shortName:null};
-            const fixture={user:{UserID:1,TenantId:'qa-tenant',UserName:'QA',UserLevel:'admin',ActiveBranchID:11,ActiveBranchCode:'QA_MAIN',BranchSessionVersion:1},activeBranch:branch,loading:false,error:null,isAuthenticated:true,stale:mode==='stale',needsRollover:false,hasActiveDay:true,hasActiveShift:mode!=='closed',access:{userID:1,userName:'QA',userLevel:'admin',roles:['admin'],isSuperAdmin:false,isPartnerOnly:false,defaultLandingPath:'/income/pos',allowedPagePaths:mode==='restricted'?['/bookings']:['/income/pos','/bookings','/queue/live','/admin/inventory'],allowedPageKeys:[]},refresh:async()=>null} as React.ContextType<typeof SessionContext>;
+            const fixture={user:{UserID:1,TenantId:'qa-tenant',UserName:'QA',UserLevel:'admin',ActiveBranchID:11,ActiveBranchCode:'QA_MAIN',BranchSessionVersion:1},activeBranch:branch,loading:false,error:null,isAuthenticated:true,stale:mode==='stale',needsRollover:false,hasActiveDay:true,hasActiveShift:mode!=='closed',access:{userID:1,userName:'QA',userLevel:'admin',roles:['admin'],isSuperAdmin:false,isPartnerOnly:false,defaultLandingPath:'/income/pos',allowedPagePaths:mode==='restricted'?['/bookings']:['/income/pos','/bookings','/operations','/admin/inventory'],allowedPageKeys:[]},refresh:async()=>null} as React.ContextType<typeof SessionContext>;
             return <SessionContext.Provider value={fixture}><PermissionsProvider><SmartHome/></PermissionsProvider></SessionContext.Provider>;
           }
           TSX
