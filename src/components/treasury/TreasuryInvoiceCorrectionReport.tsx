@@ -4,9 +4,10 @@ import { useEffect, useRef, useState } from 'react';
 type AuditRow = {
   risk: 'SAFE'|'MEDIUM'|'DANGER'; eventId: string; invoiceId: number; originalBranchId: number; originalBusinessDayId: number|null;
   occurredAt: string; disposition: string; reasonCode: string|null; actorDisplayName: string|null;
+  replacementInvoiceId?:number; replacementVerified?:boolean; replacementEligible?:boolean;
   beforeTotal: number|null; afterTotal: number|null;
 };
-type Result = {status:string; rows?:AuditRow[]; truncated?:boolean};
+type Result = {status:string; rows?:AuditRow[]; truncated?:boolean; replacementLinksAvailable?:boolean};
 const actions: Record<string,string>={edit:'تعديل',cancel:'إلغاء',refund:'رد مبلغ'};
 const reasons: Record<string,string>={user_correction:'تصحيح فاتورة',unpaid_cancel:'إلغاء فاتورة غير مدفوعة',refund_confirmed:'رد مبلغ مؤكد'};
 const currency=new Intl.NumberFormat('ar-EG',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -41,6 +42,7 @@ export default function TreasuryInvoiceCorrectionReport({branchId}:{branchId:num
     {result?.status==='unavailable' && <p role="status">سجل المراجعة الموثّق مش متاح للنطاق ده.</p>}
     {result?.status==='available' && <div role="status" className="mt-3">
       <p className="text-xs">التقرير بيعرض الإجراءات الموثّقة بعد تشغيل سجل المراجعة فقط. مش تقرير لكل التعديلات القديمة.</p>
+      {!result.replacementLinksAvailable && <p>ربط الفواتير البديلة مش متاح في النسخة الحالية.</p>}
       {result.truncated && <p>معروض أحدث ٢٠٠ حركة في اليوم.</p>}
       {!!result.rows?.length && <p>المعروض: {result.rows.length} · مؤكد {result.rows.filter(r=>r.risk==='SAFE').length} · للمراجعة {result.rows.filter(r=>r.risk==='MEDIUM').length} · يحتاج تدخل {result.rows.filter(r=>r.risk==='DANGER').length}</p>}
       {!result.rows?.length && <p>مفيش إجراءات موثّقة لليوم ده.</p>}
@@ -48,7 +50,9 @@ export default function TreasuryInvoiceCorrectionReport({branchId}:{branchId:num
         <strong>{actions[row.disposition]} فاتورة <bdi>#{row.invoiceId}</bdi></strong>
         <div>{dates.format(new Date(row.occurredAt))} · الفرع <bdi>#{row.originalBranchId}</bdi>
           {row.originalBusinessDayId!=null && <> · يوم العمل الأصلي <bdi>#{row.originalBusinessDayId}</bdi></>}</div>
-        <div>{row.risk==='SAFE'?'رد مبلغ موثّق':row.risk==='DANGER'?'يحتاج مراجعة عاجلة، مش اتهام':'الأدلة لسه مش كاملة'}</div>
+        <div>{row.risk==='SAFE'?(row.replacementVerified?'إعادة إدخال مرتبطة بتحصيل مثبت':'رد مبلغ موثّق'):row.risk==='DANGER'?'يحتاج مراجعة عاجلة، مش اتهام':'الأدلة لسه مش كاملة'}</div>
+        {row.replacementInvoiceId!=null && <div>الفاتورة البديلة: <bdi>#{row.replacementInvoiceId}</bdi>{!row.replacementVerified && ' · التحصيل الحالي غير مثبت'}</div>}
+        {row.replacementEligible && <a className="underline" href={'/income/pos?replacementCorrectionEventId='+encodeURIComponent(row.eventId)}>فتح إعادة الإدخال الموثّقة</a>}
         <div>المنفّذ: {row.actorDisplayName || 'غير مسجّل'} · السبب: {reasons[row.reasonCode||''] || 'غير متاح'}</div>
         <div>قبل: {row.beforeTotal==null?'غير متاح':currency.format(row.beforeTotal)+' ج.م'} · بعد: {row.afterTotal==null?'غير متاح':currency.format(row.afterTotal)+' ج.م'}</div>
       </li>)}</ul>

@@ -42,8 +42,11 @@ export function canReadInvoiceCorrectionAudit(access: {isSuperAdmin:boolean; isP
 type AuditRiskInput = {
   disposition: string; reasonCode?: string|null; reversalVerified?: boolean;
   originalCashTotal?: number|null; resultCashTotal?: number|null;
+  replacementInvoiceId?: number|null; replacementVerified?: boolean;
 };
 export function invoiceCorrectionRisk(row: AuditRiskInput) {
+  // A stale linked replacement must not fall through to the original refund classification.
+  if (row.replacementInvoiceId) return row.replacementVerified === true ? 'SAFE' as const : 'DANGER' as const;
   // No SAFE replacement without a separately verified typed, reconciled event.
   if (row.disposition==='refund' && row.reasonCode==='refund_confirmed' && row.reversalVerified===true &&
       typeof row.originalCashTotal==='number' && Number.isFinite(row.originalCashTotal) && row.originalCashTotal>0 &&
@@ -53,3 +56,34 @@ export function invoiceCorrectionRisk(row: AuditRiskInput) {
       (typeof row.resultCashTotal==='number' && row.resultCashTotal!==0))) return 'DANGER' as const;
   return 'MEDIUM' as const;
 }
+
+/** A durable link is not enough if the exact replacement receipt is no longer live. */
+export const invoiceCorrectionAuditWithReplacementSql = invoiceCorrectionAuditSql
+  .replace('ReversalVerified AS reversalVerified, OriginalCashTotal AS originalCashTotal, ResultCashTotal AS resultCashTotal',
+    `e.ReversalVerified AS reversalVerified, e.OriginalCashTotal AS originalCashTotal, e.ResultCashTotal AS resultCashTotal,
+      priorLink.NewInvoiceId AS replacementInvoiceId, CONVERT(bit,CASE WHEN proof.ID IS NOT NULL THEN 1 ELSE 0 END) AS replacementVerified`)
+  .replace('FROM dbo.TblInvoiceCorrectionEvent\nWHERE TenantId=@tenantId AND BranchId=@branchId AND InvoiceType=N\'مبيعات\'',
+    `FROM dbo.TblInvoiceCorrectionEvent e
+    OUTER APPLY (
+      SELECT l.NewInvoiceId, l.NewInvoiceType, l.ReconciledCashTotal, l.EvidenceJson
+      FROM dbo.TblInvoiceCorrectionReplacement l
+      WHERE l.CorrectionEventId=e.CorrectionEventId AND l.TenantId=e.TenantId AND l.BranchId=e.BranchId
+    ) priorLink
+    OUTER APPLY (
+      SELECT TOP (1) cash.ID
+      FROM dbo.TblCashMove cash
+      JOIN dbo.TblinvServHead h ON h.invID=cash.invID AND h.invType=cash.invType AND h.BranchID=cash.BranchID
+      WHERE cash.ID=TRY_CONVERT(int, JSON_VALUE(CASE WHEN ISJSON(priorLink.EvidenceJson)=1 THEN priorLink.EvidenceJson END,'$.newCashMoveId'))
+        AND cash.invID=priorLink.NewInvoiceId AND cash.invType=priorLink.NewInvoiceType AND cash.BranchID=e.BranchId
+        AND cash.inOut=N'in' AND cash.GrandTolal>0 AND cash.GrandTolal=priorLink.ReconciledCashTotal
+        AND h.GrandTotal=priorLink.ReconciledCashTotal AND priorLink.ReconciledCashTotal=e.OriginalCashTotal
+        AND ISNULL(cash.IsReversed,0)=0 AND cash.ReversalOfCashMoveId IS NULL
+        AND e.Disposition=N'refund' AND e.ReversalVerified=1 AND e.ResultCashTotal=0
+        AND 1=(SELECT COUNT(*) FROM dbo.TblCashMove allLegs WHERE allLegs.invID=cash.invID AND allLegs.invType=cash.invType)
+        AND NOT EXISTS (
+          SELECT 1 FROM dbo.TblInvoiceCorrectionEvent newer
+          WHERE newer.TenantId=e.TenantId AND newer.BranchId=e.BranchId
+            AND newer.InvoiceId=priorLink.NewInvoiceId AND newer.InvoiceType=priorLink.NewInvoiceType
+        )
+    ) proof
+    WHERE e.TenantId=@tenantId AND e.BranchId=@branchId AND e.InvoiceType=N'مبيعات'`);

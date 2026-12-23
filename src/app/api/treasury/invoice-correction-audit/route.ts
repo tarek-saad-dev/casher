@@ -3,7 +3,7 @@ import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
 import { isActiveBranchContext, requireActiveBranchContext } from '@/lib/branch';
 import { listUserValidBranchAccess } from '@/lib/branch/repository';
 import { getPool, sql } from '@/lib/db';
-import { canReadInvoiceCorrectionAudit, correctionAuditUtcBounds, invoiceCorrectionAuditSql, invoiceCorrectionRisk } from '@/lib/treasury/invoiceCorrectionAudit';
+import { canReadInvoiceCorrectionAudit, correctionAuditUtcBounds, invoiceCorrectionAuditSql, invoiceCorrectionAuditWithReplacementSql, invoiceCorrectionRisk } from '@/lib/treasury/invoiceCorrectionAudit';
 import { tenantIdForBranchContext } from '@/platform/masterData/tenantScope';
 
 const reply = (body: object, status=200) => NextResponse.json(body, { status, headers: {
@@ -26,15 +26,19 @@ export async function GET(request: NextRequest) {
     const pool=await getPool();
     const tenant=await tenantIdForBranchContext(branch,pool);
     if (!access.tenantId || tenant.toLowerCase()!==access.tenantId.toLowerCase()) return denied();
-    const schema=await pool.request().query("SELECT OBJECT_ID(N'dbo.TblInvoiceCorrectionEvent',N'U') AS id;");
+    const schema=await pool.request().query("SELECT OBJECT_ID(N'dbo.TblInvoiceCorrectionEvent',N'U') AS id, OBJECT_ID(N'dbo.TblInvoiceCorrectionReplacement',N'U') AS replacementId;");
     if (!schema.recordset[0]?.id) return reply({status:'unavailable'});
+    const replacementsAvailable=Boolean(schema.recordset[0]?.replacementId);
     const rows=await pool.request().input('branchId',sql.Int,branch.branchId).input('tenantId',sql.UniqueIdentifier,tenant)
-      .input('fromUtc',sql.DateTime2,bounds.from).input('toUtc',sql.DateTime2,bounds.to).query(invoiceCorrectionAuditSql);
+      .input('fromUtc',sql.DateTime2,bounds.from).input('toUtc',sql.DateTime2,bounds.to).query(replacementsAvailable ? invoiceCorrectionAuditWithReplacementSql : invoiceCorrectionAuditSql);
     return reply({status:'available',date:day,branchId:branch.branchId,truncated:rows.recordset.length>200,
-      rows:rows.recordset.slice(0,200).map(r=>({
+      replacementLinksAvailable:replacementsAvailable, rows:rows.recordset.slice(0,200).map(r=>({
         eventId:r.eventId, invoiceId:r.invoiceId, risk:invoiceCorrectionRisk(r), originalBranchId:r.originalBranchId,
         originalBusinessDayId:r.originalBusinessDayId, originalShiftId:r.originalShiftId,
-        occurredAt:r.occurredAt, disposition:r.disposition, reasonCode:r.reasonCode,
+        occurredAt:r.occurredAt, disposition:r.disposition, reasonCode:r.reasonCode, replacementInvoiceId:r.replacementInvoiceId ?? null,
+        replacementVerified:r.replacementVerified === true,
+        replacementEligible:replacementsAvailable && r.replacementInvoiceId==null && r.disposition==='refund' &&
+          r.reversalVerified===true && r.resultCashTotal===0 && Number(r.originalCashTotal)>0,
         actorDisplayName:r.actorDisplayName, beforeTotal:r.beforeTotal, afterTotal:r.afterTotal,
       }))});
   } catch { return reply({status:'unavailable'},503); }
