@@ -2,7 +2,25 @@
 export const BOOKING_DEFAULT_MODES = ['nearest', 'specific'] as const;
 export type BookingDefaultMode = (typeof BOOKING_DEFAULT_MODES)[number];
 
-export const BOOKING_MIN_NOTICE_OPTIONS = [0, 5, 10, 15, 30, 60] as const;
+/**
+ * Minimum lead time before a booking can start, in minutes.
+ * 0 – 24h. The longer values exist because a salon can require booking a day ahead; the list is the
+ * single source for the API validation, the settings screen and onboarding.
+ */
+export const BOOKING_MIN_NOTICE_OPTIONS = [
+  0, 5, 10, 15, 30, 60, 120, 180, 240, 480, 720, 1440,
+] as const;
+
+/** Human label for a lead-time value, e.g. 30 → «٣٠ دقيقة», 120 → «ساعتان». */
+export function bookingMinNoticeLabel(minutes: number): string {
+  if (minutes <= 0) return 'بدون مهلة';
+  if (minutes < 60) return `${minutes} دقيقة`;
+  const hours = minutes / 60;
+  if (hours === 1) return 'ساعة';
+  if (hours === 2) return 'ساعتان';
+  if (hours <= 10) return `${hours} ساعات`;
+  return `${hours} ساعة`;
+}
 export const BOOKING_SLOT_INTERVAL_OPTIONS = [5, 10, 15, 30] as const;
 export const BOOKING_MAX_DAYS_AHEAD_RANGE = { min: 1, max: 60 } as const;
 export const BOOKING_DEFAULT_DURATION_RANGE = { min: 5, max: 240 } as const;
@@ -32,7 +50,7 @@ export function bookingSettingsValidationError(values: BookingSettingsValues): s
     values.minNoticeMinutes !== undefined &&
     !(BOOKING_MIN_NOTICE_OPTIONS as readonly unknown[]).includes(values.minNoticeMinutes)
   ) {
-    return 'قيمة MinNoticeMinutes غير صالحة. القيم المسموحة: 0, 5, 10, 15, 30, 60';
+    return `قيمة MinNoticeMinutes غير صالحة. القيم المسموحة: ${BOOKING_MIN_NOTICE_OPTIONS.join(', ')}`;
   }
   if (
     values.slotIntervalMinutes !== undefined &&
