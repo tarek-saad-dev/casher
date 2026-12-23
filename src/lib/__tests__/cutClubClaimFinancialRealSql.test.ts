@@ -429,8 +429,8 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
       try{expect((await cancel()).status).toBe(500);}finally{auth.deleteFails=false;}
       expect(await voucherState()).toMatchObject({Status:'USED',UsedInvID:receipt.invID});
       const cancelled=await cancel();expect(cancelled.status).toBe(200);
-      const reversal=await pool.request().input('invoice',sql.Int,receipt.invID).query(`SELECT o.GrandTolal AS Original,r.GrandTolal AS Reversal,o.IsReversed FROM dbo.TblCashMove o JOIN dbo.TblCashMove r ON r.ReversalOfCashMoveId=o.ID WHERE o.invID=@invoice AND o.invType=N'مبيعات'`);
-      expect(reversal.recordset).toEqual([{Original:140,Reversal:-140,IsReversed:true}]);
+      const cashReversalProof=await pool.request().input('invoice',sql.Int,receipt.invID).query(`SELECT o.GrandTolal AS Original,r.GrandTolal AS Reversal,o.IsReversed FROM dbo.TblCashMove o JOIN dbo.TblCashMove r ON r.ReversalOfCashMoveId=o.ID WHERE o.invID=@invoice AND o.invType=N'مبيعات'`);
+      expect(cashReversalProof.recordset).toEqual([{Original:140,Reversal:-140,IsReversed:true}]);
       expect(await voucherState()).toEqual(unspent);
       expect(await financial()).toMatchObject({Invoices:1,Claims:1,Awards:1,Vouchers:1,CashRows:1,PaymentRows:2});
       expect((await cancel()).status).toBe(404);
