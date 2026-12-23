@@ -56,12 +56,48 @@ export function calculatePartnerProfitShares(
   if (!partners || partners.length === 0) {
     throw new Error('partner shares must be provided');
   }
+  // The effective branch configuration is DECIMAL(9,6), ordered by PartnerCode.
+  // Mirror its existing 100% tolerance: normalize only a valid rounding residual,
+  // never a missing or invalid percentage configuration.
+  const rawTotal = partners.reduce((sum, partner) => sum + partner.percentage, 0);
+  if (
+    !Number.isFinite(rawTotal) ||
+    partners.some((partner) => !Number.isFinite(partner.percentage) ||
+      partner.percentage <= 0 || partner.percentage > 100) ||
+    Math.abs(rawTotal - 100) > 0.0001
+  ) {
+    throw new Error('partner percentages must be positive and total 100%');
+  }
+  const weights = partners.map((partner) => BigInt(Math.round(partner.percentage * 1_000_000)));
+  const zero = BigInt(0);
+  const one = BigInt(1);
+  if (weights.some((weight) => weight <= zero)) {
+    throw new Error('partner percentages must be positive at configured precision');
+  }
+  const denominator = weights.reduce((sum, weight) => sum + weight, zero);
   const base = Number.isFinite(distributableAmount) ? distributableAmount : 0;
-
-  return partners.map((partner) => ({
-    ...partner,
-    profitShare: base * (partner.percentage / 100),
-  }));
+  // Same headline rounding convention as roundMoney; all allocation is then exact cents.
+  const signedTotal = Math.round(base * 100);
+  if (!Number.isSafeInteger(signedTotal)) throw new Error('distributable amount exceeds safe currency precision');
+  const total = BigInt(Math.abs(signedTotal));
+  const rows = weights.map((weight, index) => {
+    const numerator = total * weight;
+    return { index, cents: numerator / denominator, remainder: numerator % denominator };
+  });
+  const residual = Number(total - rows.reduce((sum, row) => sum + row.cents, zero));
+  // Largest fractional remainder gets the next cent. Equal remainders keep the
+  // original partner-code order (effective shares are selected ORDER BY PartnerCode).
+  const ranked = [...rows].sort((a, b) =>
+    a.remainder === b.remainder ? a.index - b.index : a.remainder > b.remainder ? -1 : 1
+  );
+  for (let index = 0; index < residual; index++) ranked[index].cents += one;
+  const sign = signedTotal < 0 ? -1 : 1;
+  return rows.map((row) => {
+    const cents = row.cents === zero ? 0 : sign * Number(row.cents);
+    const profitShare = cents / 100;
+    if (Math.round(profitShare * 100) !== cents) throw new Error('partner share exceeds safe currency precision');
+    return { ...partners[row.index], profitShare };
+  });
 }
 
 export function calculatePartnersManagementFee(
@@ -93,9 +129,9 @@ export function calculateMonthlyFinancialEquations(
 
   const finalDistributableAmount = fee.afterFee;
   const partnerShares = calculatePartnerProfitShares(finalDistributableAmount, input.partners);
-  const totalPartnerShares = roundMoney(
-    partnerShares.reduce((sum, partner) => sum + partner.profitShare, 0)
-  );
+  const totalPartnerShares = partnerShares.reduce(
+    (sum, partner) => sum + Math.round(partner.profitShare * 100), 0,
+  ) / 100;
 
   return {
     year: input.year,

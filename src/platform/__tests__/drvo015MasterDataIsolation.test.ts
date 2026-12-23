@@ -72,7 +72,7 @@ async function seedTwoTenants() {
     const c = await (await customers.POST(req('/api/customers', 'POST', { name: 'Ahmed Ali', mobile: '01012345678' }))).json();
     const cat = await (await categories.POST(req('/api/services/categories', 'POST', { CatName: 'Hair' }))).json();
     const pro = await (
-      await services.POST(req('/api/services', 'POST', { ProName: 'Haircut', SPrice1: t === A ? 100 : 250, CatID: cat.CatID, isActive: true }))
+      await services.POST(req('/api/services', 'POST', { ProName: 'Haircut', SPrice1: t === A ? 100 : 250, CatID: cat.CatID, ProType: 'serv', isActive: true }))
     ).json();
     out[t] = { clientId: c.ClientID, catId: cat.CatID, proId: pro.ProID };
   }
@@ -98,6 +98,7 @@ describe('DRVO-015 two-tenant master-data isolation', () => {
     expect(tenantsOf('TblClient', 'Name', 'Ahmed Ali').sort()).toEqual([A, B]);
     expect(tenantsOf('TblCat', 'CatName', 'Hair').sort()).toEqual([A, B]);
     expect(tenantsOf('TblPro', 'ProName', 'Haircut').sort()).toEqual([A, B]);
+    expect(fake().rows('TblPro').filter(r => r.ProName === 'Haircut').map(r => r.ProType)).toEqual(['serv', 'serv']);
   });
 
   it('customer search returns only the caller tenant row', async () => {
@@ -150,7 +151,7 @@ describe('DRVO-015 two-tenant master-data isolation', () => {
     const ids = await seedTwoTenants();
     const { POST } = await import('@/app/api/services/route');
     as(A);
-    const res = await POST(req('/api/services', 'POST', { ProName: 'Shave', SPrice1: 50, CatID: ids[B].catId, isActive: true }));
+    const res = await POST(req('/api/services', 'POST', { ProName: 'Shave', SPrice1: 50, CatID: ids[B].catId, ProType: 'serv', isActive: true }));
     expect(res.status).toBe(404);
     expect(fake().rows('TblPro').some((r) => r.ProName === 'Shave')).toBe(false);
   });

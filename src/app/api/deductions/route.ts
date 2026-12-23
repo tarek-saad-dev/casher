@@ -1,24 +1,21 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { liveCashMovePredicate } from '@/lib/treasury/liveCashMoveSql';
-import { getPool, sql, allocateInvID } from '@/lib/db';
-import { getSession } from '@/lib/session';
-import { isActiveBranchContext, requireActiveBranchContext } from '@/lib/branch';
-import {
-  EmployeeLedgerDualWriteError,
-  formatLedgerEntryDate,
-  syncAdvanceLedgerForDeductionCashMove,
-} from '@/lib/services/employeeLedgerDualWrite';
-import { getCairoInvTimeDotStr } from '@/lib/businessDate';
+import { getPool, sql } from '@/lib/db';
+import { requireBranchOperationAccess, isActiveBranchContext } from '@/lib/branch/context';
+import { getBranchBusinessDate } from '@/lib/branch/businessDay';
 import { branchErrorResponse } from '@/lib/branch/operationalGates';
-import { ensureTenantFinanceCategory } from '@/platform/masterData/financeCategories';
-import { tenantIdForBranchContext } from '@/platform/masterData/tenantScope';
+import { requirePageAccess, isAuthResult } from '@/lib/api-auth';
+import { parseNoncashDeduction, mutateNoncashDeduction, NoncashDeductionError } from '@/lib/services/noncashDeductionService';
 
 // GET /api/deductions — List employee deductions with optional filters
 export async function GET(req: NextRequest) {
   try {
     // PHASE1D: never trust browser branchId — always filter by the session's active branch
-    const branch = await requireActiveBranchContext();
+    const auth = await requirePageAccess('/deductions');
+    if (!isAuthResult(auth)) return auth;
+    const branch = await requireBranchOperationAccess();
     if (!isActiveBranchContext(branch)) return branch;
+    if (auth.activeBranchId !== branch.branchId || auth.userId !== branch.userId) return NextResponse.json({ error: 'سياق الفرع غير صالح' }, { status: 403 });
 
     const db = await getPool();
     const url = new URL(req.url);
@@ -28,9 +25,10 @@ export async function GET(req: NextRequest) {
     const today = url.searchParams.get('today'); // "1" = today only
     const paymentMethodId = url.searchParams.get('paymentMethodId');
 
-    let whereClause = `WHERE cm.invType = N'مصروفات' AND cm.inOut = N'out' AND ${liveCashMovePredicate('cm')} AND cat.CatName LIKE N'%سلف%' AND cm.BranchID = @branchId`;
+    let whereClause = `WHERE cm.invType = N'مصروفات' AND cm.inOut = N'out' AND ${liveCashMovePredicate('cm')} AND cat.CatName LIKE N'%سلف%' AND cm.BranchID = @branchId AND cat.TenantId = @tenantId`;
     const request = db.request();
     request.input('branchId', sql.Int, branch.branchId);
+    request.input('tenantId', sql.UniqueIdentifier, auth.tenantId);
 
     if (today === '1') {
       // Use the current open business day date for the active branch
@@ -47,7 +45,7 @@ export async function GET(req: NextRequest) {
     }
 
     if (employeeId) {
-      whereClause += ' AND EXISTS (SELECT 1 FROM dbo.TblExpCatEmpMap m WHERE m.ExpINID = cm.ExpINID AND m.EmpID = @employeeId AND m.TxnKind = N\'advance\')';
+      whereClause += ' AND map.EmpID = @employeeId';
       request.input('employeeId', sql.Int, parseInt(employeeId));
     }
 
@@ -60,7 +58,7 @@ export async function GET(req: NextRequest) {
       SELECT
         cm.ID,
         cm.invID,
-        cm.invDate,
+        CONVERT(nvarchar(10),cm.invDate,23) AS invDate,
         cm.invTime,
         cm.ExpINID,
         ISNULL(cat.CatName, N'—') AS CatName,
@@ -78,251 +76,69 @@ export async function GET(req: NextRequest) {
       LEFT JOIN [dbo].[TblPaymentMethods] pm ON cm.PaymentMethodID = pm.PaymentID
       LEFT JOIN [dbo].[TblShiftMove] sm ON cm.ShiftMoveID = sm.ID
       LEFT JOIN [dbo].[TblUser] u ON sm.UserID = u.UserID
-      LEFT JOIN [dbo].[TblExpCatEmpMap] map ON cm.ExpINID = map.ExpINID AND map.TxnKind = N'advance'
+      OUTER APPLY (SELECT CASE WHEN COUNT(DISTINCT m.EmpID)=1 THEN MIN(m.EmpID) ELSE NULL END AS EmpID FROM dbo.TblExpCatEmpMap m JOIN dbo.TblEmp te ON te.EmpID=m.EmpID AND te.TenantId=@tenantId WHERE m.ExpINID=cm.ExpINID AND m.TxnKind=N'advance') map
       LEFT JOIN [dbo].[TblEmp] emp ON map.EmpID = emp.EmpID
         AND emp.TenantId IN (SELECT tloc.TenantId FROM dbo.Location tloc WHERE tloc.LegacyBranchId = @branchId)
       ${whereClause}
       ORDER BY cm.ID DESC
     `);
 
-    return NextResponse.json(result.recordset);
+    // Legacy cash-linked rows are displayed for review, never modified by this route.
+    const legacy = result.recordset.map((row:Record<string,unknown>)=>({...row,source:'legacy'}));
+    if(paymentMethodId && paymentMethodId!=='all') return NextResponse.json(legacy);
+    const ledgerRequest=db.request().input('branchId',sql.Int,branch.branchId)
+      .input('tenantId',sql.UniqueIdentifier,auth.tenantId);
+    let ledgerWhere="WHERE l.BranchID=@branchId AND e.TenantId=@tenantId AND l.CashMoveID IS NULL AND l.IsVoided=0 AND l.EntryReason=N'deduction' AND l.EntryDirection=N'debit' AND l.RefType LIKE N'NoncashDeduction:%'";
+    if(today==='1'){
+      ledgerWhere+=' AND l.EntryDate=@currentDate';
+      ledgerRequest.input('currentDate',sql.Date,getBranchBusinessDate(branch));
+    }else{
+      if(dateFrom){ledgerWhere+=' AND l.EntryDate>=@dateFrom';ledgerRequest.input('dateFrom',sql.Date,dateFrom);}
+      if(dateTo){ledgerWhere+=' AND l.EntryDate<=@dateTo';ledgerRequest.input('dateTo',sql.Date,dateTo);}
+    }
+    if(employeeId){ledgerWhere+=' AND l.EmpID=@employeeId';ledgerRequest.input('employeeId',sql.Int,parseInt(employeeId,10));}
+    const ledger=await ledgerRequest.query(`
+      SELECT l.ID,l.ID AS invID,CONVERT(nvarchar(10),l.EntryDate,23) AS invDate,
+        N'' AS invTime, N'خصم دفتري (بدون حركة خزنة)' AS CatName,l.Amount AS GrandTolal,
+        l.Notes,l.EmpID,e.EmpName, NULL AS PaymentMethod, N'noncash' AS source,
+        NULL AS UserName, NULL AS EditHistory
+      FROM dbo.TblEmpLedgerEntry l JOIN dbo.TblEmp e ON e.EmpID=l.EmpID
+      ${ledgerWhere}
+      ORDER BY l.ID DESC
+    `);
+    return NextResponse.json([...ledger.recordset,...legacy].sort((a,b)=>String(b.invDate).localeCompare(String(a.invDate)) || Number(b.ID)-Number(a.ID)));
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Unknown error';
     console.error('[api/deductions] GET error:', message);
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: 'تعذر تحميل الخصومات' }, { status: 500 });
   }
 }
 
-// POST /api/deductions — Create a new deduction (employee loan + corresponding income)
-export async function POST(req: NextRequest) {
+async function mutate(req:NextRequest, action:'create'|'edit'|'void') {
   try {
-    const body = await req.json();
-
-    // ──── Validation ────
-    if (!body.employeeId || body.employeeId <= 0) {
-      return NextResponse.json({ error: 'يجب اختيار الموظف' }, { status: 400 });
+    const auth=await requirePageAccess('/deductions');
+    if(!isAuthResult(auth)) return auth;
+    if(action!=='create'){
+      const hr=await requirePageAccess('/admin/hr');
+      if(!isAuthResult(hr)) return hr;
+      if(hr.tenantId!==auth.tenantId||hr.userId!==auth.userId||hr.activeBranchId!==auth.activeBranchId) return NextResponse.json({error:'سياق المستخدم غير صالح'},{status:403});
     }
-    if (!body.amount || body.amount <= 0) {
-      return NextResponse.json({ error: 'يجب إدخال مبلغ صحيح أكبر من صفر' }, { status: 400 });
-    }
-    if (!body.paymentMethodId) {
-      return NextResponse.json({ error: 'يجب اختيار طريقة الدفع' }, { status: 400 });
-    }
-
-    // ──── Session enforcement ────
-    const sessionUser = await getSession();
-    if (!sessionUser) {
-      return NextResponse.json({ error: 'يجب تسجيل الدخول أولاً' }, { status: 401 });
-    }
-    const userID = sessionUser.UserID;
-
-    const db = await getPool();
-    console.log(`[deductions] ──── SAVE DEDUCTION START ──── UserID=${userID}, EmployeeID=${body.employeeId}`);
-
-    // ──── Enforce active branch business day + user shift (Phase 1C) ────
-    const { resolveBranchDayAndShiftForWrite, lockOperationalWrite } = await import(
-      '@/lib/branch/operationalGates'
-    );
-    const gated = await resolveBranchDayAndShiftForWrite(userID);
-    if (!gated.ok) return gated.response;
-    const { finalizeCurrentFinancialWrite } = await import('@/lib/branch/financialOwnershipPolicy');
-    const owned = finalizeCurrentFinancialWrite('deduction.create', gated, body);
-    if (!owned.ok) return owned.response;
-    if (!gated.shift || owned.ownership.shiftMoveId == null) {
-      console.error(`[deductions]   ❌ REJECTED: no active shift for UserID=${userID}`);
-      return NextResponse.json({ error: 'لا يوجد وردية مفتوحة لهذا المستخدم — لا يمكن تسجيل خصم' }, { status: 400 });
-    }
-    const activeDay = { ID: owned.ownership.businessDayId!, NewDay: owned.ownership.businessDate! };
-    const invDate = owned.ownership.businessDate!;
-    const shiftMoveID = owned.ownership.shiftMoveId;
-    console.log(`[deductions]   Active Day: ID=${activeDay.ID}, NewDay=${invDate}, Branch=${gated.branch.branchCode}`);
-    console.log(`[deductions]   Active Shift: ID=${shiftMoveID}, UserID=${gated.shift.userId}`);
-
-    {
-      const { isEmployeeEligibleForBranchBookings } = await import(
-        '@/lib/branch/bookingQueueOwnership'
-      );
-      const assigned = await isEmployeeEligibleForBranchBookings({
-        empId: Number(body.employeeId),
-        branchId: gated.branch.branchId,
-        operationalDate: invDate,
-        requireCanReceiveBookings: false,
-      });
-      if (!assigned) {
-        return NextResponse.json(
-          { error: `الموظف غير معيَّن على فرع ${gated.branch.branchCode}` },
-          { status: 400 },
-        );
-      }
-    }
-
-    // ──── Get employee info and advance category ────
-    const tenantId = await tenantIdForBranchContext(gated.branch);
-    const empResult = await db.request()
-      .input('employeeId', sql.Int, body.employeeId)
-      .input('tenantId', sql.UniqueIdentifier, tenantId)
-      .query(`
-        SELECT e.EmpID, e.EmpName, 
-               adv.ExpINID AS AdvanceExpINID, adv.CatName AS AdvanceCatName
-        FROM dbo.TblEmp e
-        OUTER APPLY (
-          SELECT TOP 1 m.ExpINID, cat.CatName
-          FROM dbo.TblExpCatEmpMap m
-          JOIN dbo.TblExpINCat cat ON cat.ExpINID = m.ExpINID AND cat.TenantId = e.TenantId
-          WHERE m.EmpID = e.EmpID AND m.TxnKind = N\'advance\' AND m.IsActive = 1
-            AND cat.ExpINType = N'مصروفات'
-          ORDER BY m.ModifiedDate DESC, m.ID DESC
-        ) adv
-        WHERE e.EmpID = @employeeId AND e.TenantId = @tenantId AND ISNULL(e.isActive, 1) = 1
-      `);
-
-    if (empResult.recordset.length === 0) {
-      return NextResponse.json({ error: 'الموظف غير موجود أو غير نشط' }, { status: 400 });
-    }
-
-    const employee = empResult.recordset[0];
-    if (!employee.AdvanceExpINID) {
-      return NextResponse.json({ error: 'لم يتم العثور على تصنيف سلف للموظف' }, { status: 400 });
-    }
-
-    // ──── Get or create "معادلة" income category ────
-    const settlementCatName = 'معادلة';
-    const settlementExpINID = await ensureTenantFinanceCategory(
-      db,
-      tenantId,
-      settlementCatName,
-      'ايرادات',
-    );
-
-    // ──── Prepare values ────
-    const amount = Math.max(0, body.amount);
-    const invTime = getCairoInvTimeDotStr();
-    const notesText = body.notes || `خصم من راتب ${employee.EmpName}`;
-
-    // ──── Transaction ────
-    const transaction = new sql.Transaction(db);
-    await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
-    console.log(`[deductions]   Transaction started (SERIALIZABLE)`);
-
-    try {
-      await lockOperationalWrite(transaction, {
-        branchId: gated.branch.branchId,
-        businessDayId: gated.day.id,
-        shiftSessionId: shiftMoveID,
-        requireShift: true,
-      });
-      // Allocate invID safely (no TABLOCKX)
-      const deductionInvID = await allocateInvID(transaction, 'TblCashMove', 'مصروفات', 5000);
-
-      // Insert deduction (employee loan)
-      const deductionReq = new sql.Request(transaction);
-      deductionReq
-        .input('invID',           sql.Int,              deductionInvID)
-        .input('invType',         sql.NVarChar(20),     N('مصروفات'))
-        .input('invDate',         sql.Date,             invDate)
-        .input('invTime',         sql.NVarChar(50),     invTime)
-        .input('ClientID',        sql.Int,              null)
-        .input('ExpINID',         sql.Int,              employee.AdvanceExpINID)
-        .input('GrandTolal',      sql.Decimal(10, 2),   amount)
-        .input('inOut',           sql.NVarChar(5),      N('out'))
-        .input('Notes',           sql.NVarChar(sql.MAX), notesText)
-        .input('ShiftMoveID',     sql.Int,              shiftMoveID)
-        .input('PaymentMethodID', sql.Int,              body.paymentMethodId)
-        .input('BranchID',        sql.Int,              gated.branch.branchId)
-        .input('BusinessDayID',   sql.Int,              gated.day.id);
-
-      const deductionResult = await deductionReq.query(`
-        INSERT INTO [dbo].[TblCashMove] (
-          invID, invType, invDate, invTime, ClientID,
-          ExpINID, GrandTolal, inOut, Notes, ShiftMoveID, PaymentMethodID, BranchID, BusinessDayID
-        )
-        OUTPUT INSERTED.ID
-        VALUES (
-          @invID, @invType, @invDate, @invTime, @ClientID,
-          @ExpINID, @GrandTolal, @inOut, @Notes, @ShiftMoveID, @PaymentMethodID, @BranchID, @BusinessDayID
-        )
-      `);
-      const deductionCashMoveId = deductionResult.recordset[0].ID as number;
-      console.log(`[deductions]   ✅ Deduction inserted: invID=${deductionInvID}, cashMoveId=${deductionCashMoveId}, Employee=${employee.EmpName}, Amount=${amount}`);
-
-      const ledgerResult = await syncAdvanceLedgerForDeductionCashMove(db, transaction, {
-        empId: employee.EmpID,
-        cashMoveId: deductionCashMoveId,
-        entryDate: formatLedgerEntryDate(invDate),
-        amount,
-        createdByUserId: userID,
-        notes: notesText,
-      });
-
-      // Allocate income invID safely (no TABLOCKX)
-      const incomeInvID = await allocateInvID(transaction, 'TblCashMove', 'ايرادات', 5000);
-
-      // Insert corresponding income (معادلة)
-      const incomeReq = new sql.Request(transaction);
-      incomeReq
-        .input('invID',           sql.Int,              incomeInvID)
-        .input('invType',         sql.NVarChar(20),     N('ايرادات'))
-        .input('invDate',         sql.Date,             invDate)
-        .input('invTime',         sql.NVarChar(50),     invTime)
-        .input('ClientID',        sql.Int,              null)
-        .input('ExpINID',         sql.Int,              settlementExpINID)
-        .input('GrandTolal',      sql.Decimal(10, 2),   amount)
-        .input('inOut',           sql.NVarChar(5),      N('in'))
-        .input('Notes',           sql.NVarChar(sql.MAX), `معادلة خصم ${employee.EmpName}`)
-        .input('ShiftMoveID',     sql.Int,              shiftMoveID)
-        .input('PaymentMethodID', sql.Int,              body.paymentMethodId)
-        .input('BranchID',        sql.Int,              gated.branch.branchId)
-        .input('BusinessDayID',   sql.Int,              gated.day.id);
-
-      await incomeReq.query(`
-        INSERT INTO [dbo].[TblCashMove] (
-          invID, invType, invDate, invTime, ClientID,
-          ExpINID, GrandTolal, inOut, Notes, ShiftMoveID, PaymentMethodID, BranchID, BusinessDayID
-        ) VALUES (
-          @invID, @invType, @invDate, @invTime, @ClientID,
-          @ExpINID, @GrandTolal, @inOut, @Notes, @ShiftMoveID, @PaymentMethodID, @BranchID, @BusinessDayID
-        )
-      `);
-      console.log(`[deductions]   ✅ Settlement income inserted: invID=${incomeInvID}, Amount=${amount}`);
-
-      await transaction.commit();
-      console.log(`[deductions]   ✅ COMMITTED — deductionInvID=${deductionInvID}, incomeInvID=${incomeInvID}`);
-      console.log(`[deductions] ──── SAVE DEDUCTION COMPLETE ────`);
-
-      return NextResponse.json({
-        deductionInvID,
-        deductionCashMoveId,
-        incomeInvID,
-        employeeName: employee.EmpName,
-        categoryName: employee.AdvanceCatName,
-        amount,
-        ledgerDualWrite: ledgerResult.ledgerDualWrite,
-        ledgerSync: ledgerResult.outcome ?? null,
-      }, { status: 201 });
-    } catch (err) {
-      if (err instanceof EmployeeLedgerDualWriteError) {
-        const rollbackReason = err.message;
-        console.error(`[deductions]   ❌ ROLLING BACK — ledger error: ${rollbackReason}`);
-        try { await transaction.rollback(); } catch (rbErr) {
-          console.error(`[deductions]   Rollback also failed: ${rbErr instanceof Error ? rbErr.message : rbErr}`);
-        }
-        return NextResponse.json({ error: err.message }, { status: 503 });
-      }
-      const rollbackReason = err instanceof Error ? err.message : String(err);
-      console.error(`[deductions]   ❌ ROLLING BACK — reason: ${rollbackReason}`);
-      try { await transaction.rollback(); } catch (rbErr) {
-        console.error(`[deductions]   Rollback also failed: ${rbErr instanceof Error ? rbErr.message : rbErr}`);
-      }
-      throw err;
-    }
-  } catch (err: unknown) {
-    const mapped = branchErrorResponse(err);
-    if (mapped) return mapped;
-    const message = err instanceof Error ? err.message : 'Unknown error';
-    console.error(`[deductions] ❌ POST /api/deductions FAILED: ${message}`);
-    return NextResponse.json({ error: message }, { status: 500 });
+    const branch=await requireBranchOperationAccess();
+    if(!isActiveBranchContext(branch)) return branch;
+    if(branch.branchId!==auth.activeBranchId||branch.userId!==auth.userId) return NextResponse.json({error:'سياق الفرع غير صالح'},{status:403});
+    let body:Record<string,unknown>;
+    try{body=await req.json();if(!body||typeof body!=='object'||Array.isArray(body))throw Error('invalid body');}
+    catch{return NextResponse.json({error:'بيانات غير صالحة'},{status:400});}
+    const command=parseNoncashDeduction(action,req.headers.get('idempotency-key'),body);
+    const result=await mutateNoncashDeduction(command,{tenantId:auth.tenantId,branchId:branch.branchId,actorId:auth.userId,currentDate:getBranchBusinessDate(branch)});
+    return NextResponse.json(result,{status:result.replayed||action==='void'?200:201});
+  }catch(error){
+    if(error instanceof NoncashDeductionError)return NextResponse.json({error:error.message},{status:error.status});
+    const mapped=branchErrorResponse(error);if(mapped)return mapped;
+    console.error('[api/deductions] noncash mutation failed',error instanceof Error?error.message:'unknown');
+    return NextResponse.json({error:'تعذر تسجيل الخصم الدفتري — لم يتم تأكيد العملية'},{status:500});
   }
 }
-
-// Helper: N() is just identity but clarifies intent for NVarChar literals
-function N(s: string) { return s; }
+export async function POST(req:NextRequest){return mutate(req,'create');}
+export async function PUT(req:NextRequest){return mutate(req,'edit');}
+export async function DELETE(req:NextRequest){return mutate(req,'void');}
