@@ -79,4 +79,9 @@ it.each([[1, 11608.71], [2, 6342.03], [7, 5000]])('keeps branch %i opening %f se
   ];
   expect(projectEmployeeFundingOpening({ month:'2026-12', branchId, rows, actualInflow:0, actualOutflow:4400 }))
     .toMatchObject({ status:'verified', openingEmployeeFunding:opening, actualInflow:0, actualOutflow:4400, availableBalance: Math.round((opening-4400)*100)/100 });
+  if (opening === 5000) {
+    expect(projectEmployeeFundingOpening({ month:'2026-12', branchId, rows, actualInflow:0, actualOutflow:600 }))
+      .toMatchObject({ openingEmployeeFunding:5000, actualInflow:0, actualOutflow:600, availableInflow:5000, availableBalance:4400 });
+  }
+
 });
