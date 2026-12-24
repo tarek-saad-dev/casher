@@ -74,7 +74,7 @@ describe.runIf(process.env.PRODUCT_CAPTURE_FIXTURE==='1')('product earning captu
         for(const batch of readFileSync(path,'utf8').split(/^GO\s*$/im).filter(b=>b.trim()))await pool.request().batch(batch);
       }
       await pool.request().batch(`
-        CREATE TABLE dbo.TblCashMove(ID int primary key,BranchID int,PaymentMethodID int,GrandTolal decimal(10,2),inOut nvarchar(10),IsReversed bit,ReversalOfCashMoveId int null);
+        CREATE TABLE dbo.TblCashMove(ID int primary key,BranchID int,PaymentMethodID int,GrandTolal decimal(10,2),inOut nvarchar(10),IsReversed bit,ReversalOfCashMoveId int null,ExpINID int null,invDate date null,invType nvarchar(20) null);
       `);
       await migrate('db/migrations/create-tbl-emp-ledger-entry.sql');
       await pool.request().query('ALTER TABLE dbo.TblEmpLedgerEntry ADD BranchID int NOT NULL DEFAULT(7)');
@@ -124,7 +124,7 @@ describe.runIf(process.env.PRODUCT_CAPTURE_FIXTURE==='1')('product earning captu
         details:[{ProID:11,ProType:'pro',Qty:qty}],payments:paid?[{PaymentMethodID:1,PayValue:total}]:[],
         cashMoves:paid?[{ID:510,PaymentMethodID:1,GrandTolal:total,inOut:'in'}]:[],
       });
-      await pool.request().query("INSERT dbo.TblCashMove VALUES(510,7,1,100.03,N'in',0,NULL)");
+      await pool.request().query("INSERT dbo.TblCashMove(ID,BranchID,PaymentMethodID,GrandTolal,inOut,IsReversed,ReversalOfCashMoveId) VALUES(510,7,1,100.03,N'in',0,NULL)");
       let audit=1;
       const correction=async(t:genuineSql.Transaction,id:number,oldData:ReturnType<typeof originalSnapshot>,newData:ReturnType<typeof originalSnapshot>|null,disposition:'edit'|'refund'|'cancel',reverseId?:number)=>{
         const paid=oldData.cashMoves.length>0,total=oldData.header.GrandTotal;
@@ -143,7 +143,7 @@ describe.runIf(process.env.PRODUCT_CAPTURE_FIXTURE==='1')('product earning captu
       expect(await links()).toEqual([[2,'unchanged_credit',9900],[3,'unchanged_credit',null]]);
       expect(await ledgerRows()).toHaveLength(1);
       const refund=async(t:genuineSql.Transaction)=>{
-        await new genuineSql.Request(t).query("UPDATE dbo.TblCashMove SET IsReversed=1 WHERE ID=510; INSERT dbo.TblCashMove VALUES(511,7,1,-100.03,N'in',0,510); DELETE dbo.TblinvServDetail WHERE invID=110; DELETE dbo.TblinvServHead WHERE invID=110;");
+        await new genuineSql.Request(t).query("UPDATE dbo.TblCashMove SET IsReversed=1 WHERE ID=510; INSERT dbo.TblCashMove(ID,BranchID,PaymentMethodID,GrandTolal,inOut,IsReversed,ReversalOfCashMoveId) VALUES(511,7,1,-100.03,N'in',0,510); DELETE dbo.TblinvServDetail WHERE invID=110; DELETE dbo.TblinvServHead WHERE invID=110;");
         await correction(t,110,changed,null,'refund',511);
       };
       await pool.request().query("EXEC(N'CREATE TRIGGER dbo.CorrectionPostingFailure ON dbo.ProductTargetLedgerPosting AFTER INSERT AS THROW 51999, ''fixture reversal rollback'', 1;')");
@@ -162,6 +162,41 @@ describe.runIf(process.env.PRODUCT_CAPTURE_FIXTURE==='1')('product earning captu
       });
       expect(await ledgerRows()).toHaveLength(2);
       expect((await pool.request().query("SELECT Kind FROM dbo.ProductTargetCorrectionLink WHERE InvID=112")).recordset).toEqual([{Kind:'full_void'}]);
+      // Actual product allocation exclusion: partly product and wholly product
+      // cash withdrawals remain intact in treasury; only proved amounts are removed from company view.
+      await pool.request().batch(`
+        CREATE TABLE dbo.TblExpINCat(ExpINID int primary key,TenantId uniqueidentifier,ExpINType nvarchar(20));
+        CREATE TABLE dbo.TblPaymentMethods(PaymentID int primary key,TenantId uniqueidentifier);
+        CREATE TABLE dbo.TblExpCatEmpMap(EmpID int,ExpINID int,TxnKind nvarchar(20),IsActive bit);
+        INSERT dbo.TblExpINCat VALUES(21,'${tenant}',N'مصروفات');
+        INSERT dbo.TblPaymentMethods VALUES(1,'${tenant}');
+        INSERT dbo.TblExpCatEmpMap VALUES(2,21,N'advance',1);
+        INSERT dbo.TblinvServHead VALUES (113,N'مبيعات',7,1,100,'${date}');
+        INSERT dbo.TblinvServDetail VALUES (113,N'مبيعات',N'pro',11,99,99,1);
+        INSERT dbo.TblCashMove VALUES(520,7,1,30,N'out',0,NULL,21,'2026-12-21',N'مصروفات'),(521,7,1,5,N'out',0,NULL,21,'2026-12-21',N'مصروفات');
+        INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID,CashMoveID,IsVoided,CreatedByUserID)
+        VALUES(7,2,'2026-12-21',N'debit',N'advance',30,N'2026-12',N'TblCashMove',520,520,0,1),
+        (7,2,'2026-12-21',N'debit',N'advance',5,N'2026-12',N'TblCashMove',521,521,0,1);
+      `);
+      await tx(t=>captureAndPostProductTarget(t,input(113)));
+      const {allocateProductTargetPayout}=await import('@/lib/services/productTargetPayoutAllocationService');
+      const {readPartnerProductAllocationEvidenceInTransaction}=await import('@/lib/services/partnerProductAllocationEvidence');
+      const posting=(await pool.request().query('SELECT PostingID FROM dbo.ProductTargetLedgerPosting WHERE InvID=113')).recordset[0].PostingID;
+      const payouts=(await pool.request().query('SELECT ID,CashMoveID FROM dbo.TblEmpLedgerEntry WHERE CashMoveID IN(520,521) ORDER BY CashMoveID')).recordset;
+      vi.stubEnv('PRODUCT_TARGET_PAYOUT_ALLOCATION_ENABLED','true');
+      await tx(async t=>{
+        for(const [index,amount] of [1500,500].entries()){
+          await allocateProductTargetPayout(t,correctionScope,{creditPostingId:posting,payoutLedgerEntryId:payouts[index].ID,amountMinor:amount,requestId:'da1bbe10-94ab-42b3-88bf-76dd0905b'+String(120+index),reason:'fixture product payment'});
+        }
+      });
+      await tx(async t=>{
+        const evidence=await readPartnerProductAllocationEvidenceInTransaction(t,correctionScope,'2026-12');
+        expect(evidence.employees).toMatchObject([{employeeId:2,allocatedAdvanceMinor:2000,allocatedPayoutMinor:0}]);
+        expect(evidence.cashSlices.sort((a,b)=>a.cashMoveId-b.cashMoveId)).toEqual([
+          {cashMoveId:520,categoryId:21,employeeId:2,allocatedMinor:1500,cashAmountMinor:3000},
+          {cashMoveId:521,categoryId:21,employeeId:2,allocatedMinor:500,cashAmountMinor:500}]);
+      });
+      expect((await pool.request().query('SELECT SUM(GrandTolal) AS total FROM dbo.TblCashMove WHERE ID IN(520,521)')).recordset[0].total).toBe(35);
       vi.unstubAllEnvs();
     } finally {await pool.close();}
   },90000);
