@@ -50,7 +50,7 @@ async function run(){
       CREATE TABLE dbo.TblLoyaltyTier(TierID INT NOT NULL PRIMARY KEY,SortOrder INT NOT NULL,IsActive BIT NOT NULL);
       CREATE TABLE dbo.TblClientLoyalty(ClientLoyaltyID INT NOT NULL PRIMARY KEY,ClientID INT NOT NULL,PointsBalance DECIMAL(18,2) NOT NULL,
         TierID INT NOT NULL,IsActive BIT NOT NULL,UpdatedAt DATETIME NOT NULL DEFAULT GETDATE());
-      CREATE TABLE dbo.TblLoyaltyStoreItem(ItemID INT NOT NULL PRIMARY KEY,SalonID INT NULL,ServiceID INT NULL,ItemType NVARCHAR(50) NOT NULL,
+      CREATE TABLE dbo.TblLoyaltyStoreItem(ItemID INT IDENTITY(1,1) NOT NULL PRIMARY KEY,SalonID INT NULL,ServiceID INT NULL,ItemType NVARCHAR(50) NOT NULL,
         PriceCoins DECIMAL(18,2) NOT NULL,Value DECIMAL(18,2) NULL,MinTierID INT NULL,IsActive BIT NOT NULL,UnlimitedStock BIT NOT NULL,StockQuantity INT NULL,
         ExpiresAfterDays INT NULL,UpdatedAt DATETIME NOT NULL DEFAULT GETDATE());
       CREATE TABLE dbo.TblClientInventory(InventoryID INT IDENTITY(1,1) NOT NULL PRIMARY KEY,ClientID INT NOT NULL,ItemID INT NOT NULL,
@@ -70,9 +70,11 @@ async function run(){
       INSERT dbo.TblPro VALUES(39,'${T}',0,N'serv'),(22,'${T}',0,N'serv');
       INSERT dbo.TblLoyaltyTier VALUES(1,1,1);
       INSERT dbo.TblClientLoyalty(ClientLoyaltyID,ClientID,PointsBalance,TierID,IsActive) VALUES(100,7,500,1,1);
+      SET IDENTITY_INSERT dbo.TblLoyaltyStoreItem ON;
       INSERT dbo.TblLoyaltyStoreItem(ItemID,SalonID,ServiceID,ItemType,PriceCoins,MinTierID,IsActive,UnlimitedStock,StockQuantity,ExpiresAfterDays)
         VALUES(15,NULL,39,'FREE_SERVICE',100,1,1,0,2,30),(16,NULL,22,'FREE_SERVICE',50,1,1,1,NULL,30),
           (101,NULL,22,'FREE_SERVICE',40,1,1,0,1,NULL),(102,NULL,999,'FREE_SERVICE',40,1,1,0,5,NULL),(103,NULL,22,'FREE_SERVICE',40,1,0,0,5,NULL);
+      SET IDENTITY_INSERT dbo.TblLoyaltyStoreItem OFF;
     `);
     // DRVO migration 049, twice: it must be re-runnable.
     const schema=fs.readFileSync('db/drvo-migrations/049-cut-club-reward-command/schema.sql','utf8');
@@ -95,6 +97,7 @@ async function run(){
       INSERT dbo.CutClubCustomerSession VALUES('${gemSessionDigest}','${T}','33333333-3333-4333-8333-333333333333',NULL,DATEADD(HOUR,1,SYSUTCDATETIME()));
       INSERT dbo.TblClientLoyalty(ClientLoyaltyID,ClientID,PointsBalance,TierID,IsActive) VALUES(101,8,300,1,1);
       INSERT dbo.TblReferralVisitClaim(TenantId,ReferrerClientID,Status) VALUES('${T}',8,N'APPLIED'),('${T}',8,N'APPLIED'),('${T}',8,N'APPLIED'),('${T}',8,N'REVERSED'),('${T}',7,N'APPLIED');
+      SET IDENTITY_INSERT dbo.TblLoyaltyStoreItem ON;
       INSERT dbo.TblLoyaltyStoreItem(ItemID,SalonID,ServiceID,ItemType,PriceCoins,Value,PriceGems,MinTierID,IsActive,UnlimitedStock,StockQuantity,ExpiresAfterDays)
         VALUES(201,NULL,22,'DISCOUNT_PERCENT',90,50,0,1,1,0,3,30),
               (202,NULL,39,'FREE_SERVICE',200,NULL,1,1,1,0,3,30),
@@ -102,6 +105,7 @@ async function run(){
               (204,NULL,22,'DISCOUNT_PERCENT',40,150,0,1,1,0,5,NULL),
               (205,NULL,22,'DISCOUNT_PERCENT',0,50,0,1,1,0,5,NULL),
               (206,NULL,22,'DISCOUNT_PERCENT',40,12.5,0,1,1,0,5,NULL);
+      SET IDENTITY_INSERT dbo.TblLoyaltyStoreItem OFF;
     `);
     // DRVO migration 051 (mystery box), twice. The legacy store columns the admin box page writes are added first.
     await db.request().query(`
@@ -124,6 +128,7 @@ async function run(){
       INSERT dbo.CutClubMemberAccount VALUES('44444444-4444-4444-8444-444444444444','${T}',9,'201000000000','ACTIVE','ENABLED');
       INSERT dbo.CutClubCustomerSession VALUES('${boxSessionDigest}','${T}','44444444-4444-4444-8444-444444444444',NULL,DATEADD(HOUR,1,SYSUTCDATETIME()));
       INSERT dbo.TblClientLoyalty(ClientLoyaltyID,ClientID,PointsBalance,TierID,IsActive) VALUES(102,9,300,1,1);
+      SET IDENTITY_INSERT dbo.TblLoyaltyStoreItem ON;
       INSERT dbo.TblLoyaltyStoreItem(ItemID,SalonID,ServiceID,ItemType,PriceCoins,Value,PriceGems,MinTierID,IsActive,UnlimitedStock,StockQuantity,ExpiresAfterDays,NameAr,NameEn)
         VALUES(301,NULL,NULL,'MYSTERY_BOX',60,NULL,0,1,1,0,4,14,N'صندوق المفاجأة',N'Mystery box'),
               (302,NULL,NULL,'MYSTERY_BOX',60,NULL,1,1,1,0,4,14,N'صندوق بجواهر',N'Gems box'),
@@ -133,6 +138,7 @@ async function run(){
               (313,NULL,39,'FREE_SERVICE',0,NULL,0,1,1,0,1,30,N'بروتين مجانًا',N'Free protein'),
               (314,NULL,22,'FREE_SERVICE',0,NULL,0,1,0,0,5,30,N'مكافأة مقفولة',N'Inactive'),
               (315,NULL,999,'FREE_SERVICE',0,NULL,0,1,1,0,5,30,N'خدمة مش بتاعتنا',N'Other service');
+      SET IDENTITY_INSERT dbo.TblLoyaltyStoreItem OFF;
       INSERT dbo.TblMysteryBoxReward(BoxItemID,SalonID,RewardType,RewardValue,RewardItemID,ProbabilityWeight,NameAr,NameEn,IsActive)
         VALUES(301,NULL,N'STORE_ITEM',0,311,60,N'20%',N'20%',1),(301,NULL,N'STORE_ITEM',0,312,30,N'50%',N'50%',1),
               (301,NULL,N'STORE_ITEM',0,313,10,N'protein',N'protein',1),(301,NULL,N'STORE_ITEM',0,314,50,N'inactive',N'inactive',1),
