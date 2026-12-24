@@ -14,7 +14,8 @@ import type {
   RewardOwner, RewardPurchasePort, RewardPurchaseTransaction,
   StoredPurchaseCommand, PurchaseReceipt,
 } from "./stagingRewardSettlement";
-import { rewardPricingV2Enabled } from "./rewardPricingV2";
+import { rewardPricingV2Enabled, discountPercentOf } from "./rewardPricingV2";
+import { mysteryBoxEnabled, MAX_BOX_PRIZES, type BoxPrize } from "./mysteryBox";
 
 export const STAGE_REWARD_DB='last132_agent';
 export const STAGE_REWARD_LOGIN='drvo_agent';
@@ -229,6 +230,54 @@ export async function readLockedMemberGems(transaction:sql.Transaction,owner:Pic
   if(r.recordset.length!==1)return null;
   const earned=Number(r.recordset[0].Earned),spent=Number(r.recordset[0].Spent);
   return Number.isSafeInteger(earned)&&Number.isSafeInteger(spent)&&earned>=0&&spent>=0?{earned,spent}:null;
+}
+
+/** Mystery box (production, box flag on): an active tenant-wide box paid in coins only, from counted stock. */
+async function findLockedProductionBox(transaction:sql.Transaction,owner:RewardOwner,itemId:number):Promise<(RewardItemForPurchase & {stockQuantity:number})|null>{
+  const r=await new sql.Request(transaction).input('itemId',sql.Int,itemId).query(`
+    SELECT TOP (2) si.ItemID,si.PriceCoins,si.PriceGems,si.IsActive,si.UnlimitedStock,si.StockQuantity,si.ExpiresAfterDays,
+      CASE WHEN si.MinTierID IS NULL THEN 1 ELSE requiredTier.SortOrder END AS RequiredTierRank
+    FROM dbo.TblLoyaltyStoreItem si WITH (UPDLOCK,HOLDLOCK)
+    LEFT JOIN dbo.TblLoyaltyTier requiredTier ON requiredTier.TierID=si.MinTierID AND requiredTier.IsActive=1
+    WHERE si.ItemID=@itemId AND si.SalonID IS NULL AND si.IsActive=1 AND si.ItemType='MYSTERY_BOX'
+      AND si.PriceCoins>0 AND si.PriceGems=0 AND si.UnlimitedStock=0
+  `);
+  if(r.recordset.length!==1)return null;
+  const x=r.recordset[0];
+  if(x.RequiredTierRank===null||x.RequiredTierRank===undefined)return null;
+  return {itemId:x.ItemID,priceCoins:Number(x.PriceCoins),isActive:x.IsActive===true,requiresTierRank:Number(x.RequiredTierRank),
+    unlimitedStock:false,expiresAfterDays:x.ExpiresAfterDays,stockQuantity:Number(x.StockQuantity??0),priceGems:0,isMysteryBox:true};
+}
+
+/** Mystery box prizes that can be drawn right now, locked for the purchase transaction: an active
+ * STORE_ITEM prize row whose reward is an active free service or whole % discount on an active
+ * service of this tenant, with counted stock above zero. Prize rows of other types are never drawn online. */
+export async function lockProductionBoxPrizes(transaction:sql.Transaction,owner:Pick<RewardOwner,'tenantId'>,boxItemId:number):Promise<BoxPrize[]|null>{
+  const r=await new sql.Request(transaction)
+    .input('box',sql.Int,boxItemId)
+    .input('tenant',sql.UniqueIdentifier,owner.tenantId)
+    .input('limit',sql.Int,MAX_BOX_PRIZES+1)
+    .query<{RewardID:number;RewardItemID:number;ProbabilityWeight:number;ExpiresAfterDays:number|null;NameAr:string|null;ItemType:string;Value:number|null}>(`
+      SELECT TOP (@limit) r.RewardID,r.RewardItemID,r.ProbabilityWeight,p.ExpiresAfterDays,p.NameAr,p.ItemType,p.Value
+      FROM dbo.TblMysteryBoxReward r WITH (UPDLOCK,HOLDLOCK)
+      JOIN dbo.TblLoyaltyStoreItem p WITH (UPDLOCK,HOLDLOCK) ON p.ItemID=r.RewardItemID
+      JOIN dbo.TblPro s ON s.ProID=p.ServiceID AND s.TenantId=@tenant AND s.isDeleted=0 AND s.ProType=N'serv'
+      WHERE r.BoxItemID=@box AND r.IsActive=1 AND r.RewardType=N'STORE_ITEM' AND r.SalonID IS NULL
+        AND p.ItemID<>@box AND p.SalonID IS NULL AND p.IsActive=1 AND p.UnlimitedStock=0 AND p.StockQuantity>0
+        AND (p.ItemType='FREE_SERVICE' OR (p.ItemType='DISCOUNT_PERCENT' AND p.Value BETWEEN 1 AND 99 AND p.Value=FLOOR(p.Value)))
+      ORDER BY r.RewardID
+    `);
+  if(r.recordset.length>MAX_BOX_PRIZES)return null;
+  const prizes:BoxPrize[]=[];
+  for(const x of r.recordset){
+    const kind=x.ItemType==='DISCOUNT_PERCENT'?'DISCOUNT_PERCENT' as const:'FREE_SERVICE' as const;
+    const discountPercent=kind==='DISCOUNT_PERCENT'?discountPercentOf(Number(x.Value)):null;
+    if(kind==='DISCOUNT_PERCENT'&&discountPercent===null)return null;
+    prizes.push({rewardId:x.RewardID,prizeItemId:x.RewardItemID,weight:Number(x.ProbabilityWeight),
+      expiresAfterDays:Number.isSafeInteger(x.ExpiresAfterDays)&&Number(x.ExpiresAfterDays)>0?Number(x.ExpiresAfterDays):null,
+      nameAr:String(x.NameAr||'جايزة CUT CLUB').slice(0,100),kind,discountPercent});
+  }
+  return prizes;
 }
 
 async function findLockedMemberBalance(transaction:sql.Transaction,owner:RewardOwner): Promise<MemberBalanceForPurchase | null> {
@@ -481,15 +530,20 @@ export async function revealStageRewardVoucher(
 /** Production purchase pool preflight: the configured production database
  * (never staging) with the receipt table from DRVO migration 049, and with
  * rewards v2 on, the gems columns from DRVO migration 050. */
-export async function productionRewardPoolReady(pool:sql.ConnectionPool,db:string,pricingV2=rewardPricingV2Enabled()):Promise<boolean>{
+export async function productionRewardPoolReady(pool:sql.ConnectionPool,db:string,pricingV2=rewardPricingV2Enabled(),mysteryBox=false):Promise<boolean>{
   if(!db||db.toLowerCase()===STAGE_REWARD_DB)return false;
-  const r=await pool.request().input('v2',sql.Bit,pricingV2?1:0).query<{DbName:string;HasCommand:number}>(`
+  if(mysteryBox&&!pricingV2)return false;
+  const r=await pool.request().input('v2',sql.Bit,pricingV2?1:0).input('box',sql.Bit,mysteryBox?1:0).query<{DbName:string;HasCommand:number}>(`
     SELECT DB_NAME() AS DbName,
       CASE WHEN OBJECT_ID(N'dbo.CutClubRewardCommand',N'U') IS NOT NULL
         AND COL_LENGTH(N'dbo.CutClubRewardCommand',N'PurchaseAccountId') IS NOT NULL
         AND (@v2=0 OR (COL_LENGTH(N'dbo.CutClubRewardCommand',N'GemsCharged') IS NOT NULL
           AND COL_LENGTH(N'dbo.TblLoyaltyStoreItem',N'PriceGems') IS NOT NULL
-          AND OBJECT_ID(N'dbo.TblReferralVisitClaim',N'U') IS NOT NULL)) THEN 1 ELSE 0 END AS HasCommand
+          AND OBJECT_ID(N'dbo.TblReferralVisitClaim',N'U') IS NOT NULL))
+        AND (@box=0 OR (OBJECT_ID(N'dbo.TblMysteryBoxReward',N'U') IS NOT NULL
+          AND COL_LENGTH(N'dbo.TblMysteryBoxReward',N'RewardItemID') IS NOT NULL
+          AND COL_LENGTH(N'dbo.TblMysteryBoxReward',N'ProbabilityWeight') IS NOT NULL
+          AND EXISTS(SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID(N'dbo.TblMysteryBoxReward') AND name=N'IX_MysteryBoxReward_Box_Active'))) THEN 1 ELSE 0 END AS HasCommand
   `);
   return r.recordset.length===1&&r.recordset[0].DbName===db&&r.recordset[0].HasCommand===1;
 }
@@ -512,16 +566,16 @@ export async function verifyProductionRewardOwnerBranch(pool:sql.ConnectionPool,
   return found.recordset.length===1;
 }
 
-export type RewardPortMode=Readonly<{kind:'staging'}|{kind:'production';db:string;pricingV2:boolean}>;
+export type RewardPortMode=Readonly<{kind:'staging'}|{kind:'production';db:string;pricingV2:boolean;mysteryBox?:boolean}>;
 
 export function createStageSqlRewardPurchasePort(pool: sql.ConnectionPool): RewardPurchasePort {
   return buildRewardPurchasePort(pool,{kind:'staging'});
 }
 /** Production website purchase. Same atomic engine, no intent table, and
  * a reward is sold only from counted stock: unlimited stock is never sold. */
-export function createProductionSqlRewardPurchasePort(pool: sql.ConnectionPool, db: string, pricingV2 = rewardPricingV2Enabled()): RewardPurchasePort {
-  // The v2 decision is taken once per port, so a flag flip can never change a purchase halfway.
-  return buildRewardPurchasePort(pool,{kind:'production',db,pricingV2});
+export function createProductionSqlRewardPurchasePort(pool: sql.ConnectionPool, db: string, pricingV2 = rewardPricingV2Enabled(), mysteryBox = pricingV2 && mysteryBoxEnabled()): RewardPurchasePort {
+  // The v2 and box decisions are taken once per port, so a flag flip can never change a purchase halfway.
+  return buildRewardPurchasePort(pool,{kind:'production',db,pricingV2,mysteryBox:pricingV2&&mysteryBox});
 }
 
 function buildRewardPurchasePort(pool: sql.ConnectionPool, mode: RewardPortMode): RewardPurchasePort {
@@ -546,6 +600,7 @@ function buildRewardPurchasePort(pool: sql.ConnectionPool, mode: RewardPortMode)
         if(ctx.recordset.length!==1||!identityOk||stamp.HasCommand!==1)
           throw Error(mode.kind==='staging'?'CUT_CLUB_STAGING_DB_CONTEXT_DENIED':'CUT_CLUB_REWARD_PRODUCTION_DB_CONTEXT_DENIED');
         const v2=mode.kind==='production'&&mode.pricingV2;
+        const box=v2&&mode.kind==='production'&&mode.mysteryBox===true;
         const tx: RewardPurchaseTransaction = {
           async lockMember(owner) {
             const r = await new sql.Request(transaction)
@@ -599,7 +654,15 @@ function buildRewardPurchasePort(pool: sql.ConnectionPool, mode: RewardPortMode)
               .input("clientId", sql.Int, owner.customerId)
               .input("branchId", sql.Int, owner.branchId)
               .input("key", sql.VarChar(64), idempotencyKey)
-              .query(`
+              .query(box?`
+                SELECT TOP (1) c.ItemId, c.InventoryId, c.CoinsCharged, c.BalanceAfter, c.VoucherCode, c.GemsCharged,
+                  i.ItemID AS VoucherItemId, p.NameAr AS PrizeNameAr, p.ItemType AS PrizeType, p.Value AS PrizeValue
+                FROM dbo.CutClubRewardCommand c WITH (UPDLOCK, HOLDLOCK)
+                LEFT JOIN dbo.TblClientInventory i ON i.InventoryID=c.InventoryId AND i.ClientID=c.CustomerId
+                LEFT JOIN dbo.TblLoyaltyStoreItem p ON p.ItemID=i.ItemID
+                WHERE c.TenantId=@tenantId AND c.CustomerId=@clientId
+                  AND c.BranchId=@branchId AND c.IdempotencyKey=@key;
+              `:`
                 SELECT TOP (1) ItemId, InventoryId, CoinsCharged,
                                BalanceAfter, VoucherCode${v2?', GemsCharged':''}
                 FROM dbo.CutClubRewardCommand WITH (UPDLOCK, HOLDLOCK)
@@ -608,6 +671,11 @@ function buildRewardPurchasePort(pool: sql.ConnectionPool, mode: RewardPortMode)
               `);
             if (r.recordset.length === 0) return null;
             const row = r.recordset[0];
+            // A box receipt keeps the box as its item; its voucher is for the prize that came out.
+            const prizeKind=row.PrizeType==='DISCOUNT_PERCENT'?'DISCOUNT_PERCENT' as const:'FREE_SERVICE' as const;
+            const prize=box&&Number.isSafeInteger(row.VoucherItemId)&&row.VoucherItemId!==row.ItemId?{
+              itemId:Number(row.VoucherItemId),nameAr:String(row.PrizeNameAr||'جايزة CUT CLUB').slice(0,100),kind:prizeKind,
+              discountPercent:prizeKind==='DISCOUNT_PERCENT'?discountPercentOf(Number(row.PrizeValue)):null}:null;
             return {
               itemId: row.ItemId,
               receipt: {
@@ -617,13 +685,14 @@ function buildRewardPurchasePort(pool: sql.ConnectionPool, mode: RewardPortMode)
                 balanceAfter: row.BalanceAfter,
                 voucherCode: row.VoucherCode,
                 ...(v2&&Number(row.GemsCharged)>0?{gemsCharged:Number(row.GemsCharged)}:{}),
+                ...(prize?{prize}:{}),
               },
             };
           },
 
           async findPublishedItem(owner,itemId){
             const item=mode.kind==='production'
-              ? await findLockedProductionItem(transaction,owner,itemId,v2)
+              ? (await findLockedProductionItem(transaction,owner,itemId,v2))??(box?await findLockedProductionBox(transaction,owner,itemId):null)
               : await findLockedPublishedItem(transaction,owner,itemId);
             // Production sells only counted stock that the salon set in the cashier.
             if(mode.kind==='production'&&(!item||item.unlimitedStock||!Number.isSafeInteger(item.stockQuantity)||item.stockQuantity<1))return null;
@@ -632,6 +701,7 @@ function buildRewardPurchasePort(pool: sql.ConnectionPool, mode: RewardPortMode)
 
           lockMemberBalance:owner=>findLockedMemberBalance(transaction,owner),
           ...(v2?{lockMemberGems:(owner:RewardOwner)=>readLockedMemberGems(transaction,owner)}:{}),
+          ...(box?{lockBoxPrizes:(owner:RewardOwner,boxItemId:number)=>lockProductionBoxPrizes(transaction,owner,boxItemId)}:{}),
 
           async reserveOneStock(owner, itemId) {
             const r = await new sql.Request(transaction)

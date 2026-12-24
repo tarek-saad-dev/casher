@@ -229,6 +229,8 @@ export interface POSClientInventoryResponse {
   activeItems: InventoryItemWithDetails[];
   /** Rewards v2: a DISCOUNT_PERCENT voucher that names a service applies to that service line only. */
   serviceDiscountRewards?: boolean;
+  /** Mystery box on: the inventory ids of vouchers that came out of a CUT CLUB mystery box. */
+  mysteryBoxInventoryIds?: number[];
 }
 
 export interface POSUseItemResponse {

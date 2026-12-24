@@ -3,7 +3,8 @@
  * Only a disposable localhost SQL 2022 container on GitHub Actions; never a VPS.
  * The database is NOT named last132_agent, so the production port (which refuses
  * the staging name) can be exercised. Applies DRVO migration 049 twice, then
- * rewards v2 (migration 050) twice, with a second customer who has gems.
+ * rewards v2 (migration 050) twice, with a second customer who has gems, then the mystery box
+ * (migration 051) twice, with a third customer and boxes.
  */
 const fs=require('node:fs');
 const {createHash}=require('node:crypto');
@@ -11,6 +12,7 @@ const sql=require('mssql');
 const digestOf=t=>createHash('sha256').update('cutclub-member-session-v1:').update(t).digest('hex');
 const sessionDigest=digestOf('A'.repeat(43));
 const gemSessionDigest=digestOf('B'.repeat(43));
+const boxSessionDigest=digestOf('C'.repeat(43));
 const host='127.0.0.1';
 const DB='cutclub_prod_disposable';
 const saPass=process.env.CUT_CLUB_REWARD_EPHEMERAL_SA_PASSWORD;
@@ -101,7 +103,44 @@ async function run(){
               (205,NULL,22,'DISCOUNT_PERCENT',0,50,0,1,1,0,5,NULL),
               (206,NULL,22,'DISCOUNT_PERCENT',40,12.5,0,1,1,0,5,NULL);
     `);
-    console.log('CUT CLUB production reward fixture PASS (migrations 049 and 050 applied twice)');
+    // DRVO migration 051 (mystery box), twice. The legacy store columns the admin box page writes are added first.
+    await db.request().query(`
+      ALTER TABLE dbo.TblLoyaltyStoreItem ADD CategoryID INT NULL,Code NVARCHAR(50) NULL,NameAr NVARCHAR(100) NULL,NameEn NVARCHAR(100) NULL,
+        DescriptionAr NVARCHAR(500) NULL,DescriptionEn NVARCHAR(500) NULL,ProductID INT NULL,IsFeatured BIT NOT NULL DEFAULT(0),
+        SortOrder INT NOT NULL DEFAULT(0),CreatedAt DATETIME NULL;
+      CREATE TABLE dbo.TblLoyaltyStoreCategory(CategoryID INT IDENTITY(1,1) PRIMARY KEY,Code NVARCHAR(50) NOT NULL);
+      INSERT dbo.TblLoyaltyStoreCategory(Code) VALUES(N'SERVICES'),(N'MYSTERY');
+    `);
+    const box=fs.readFileSync('db/drvo-migrations/051-cut-club-mystery-box/schema.sql','utf8');
+    for(let pass=0;pass<2;pass++)for(const b of box.split(/^\s*GO\s*$/m).map(b=>b.trim()).filter(Boolean))await db.request().batch(b);
+    const boxOk=await db.request().query(`SELECT OBJECT_ID(N'dbo.TblMysteryBoxReward',N'U') T,
+      (SELECT COUNT(*) FROM sys.indexes WHERE object_id=OBJECT_ID(N'dbo.TblMysteryBoxReward') AND name=N'IX_MysteryBoxReward_Box_Active') I`);
+    if(!boxOk.recordset[0].T||boxOk.recordset[0].I!==1)throw Error('MIGRATION_051_NOT_APPLIED');
+    // Customer 9: 300 coins. Box 301 (60 coins) has three drawable prizes and three that must never come out:
+    // an inactive reward, a reward on another tenant's service and a legacy COINS row. Box 302 has a gems
+    // price and box 303 has no prize, so neither may ever be sold.
+    await db.request().query(`
+      INSERT dbo.TblClient(ClientID,TenantId) VALUES(9,'${T}');
+      INSERT dbo.CutClubMemberAccount VALUES('44444444-4444-4444-8444-444444444444','${T}',9,'201000000000','ACTIVE','ENABLED');
+      INSERT dbo.CutClubCustomerSession VALUES('${boxSessionDigest}','${T}','44444444-4444-4444-8444-444444444444',NULL,DATEADD(HOUR,1,SYSUTCDATETIME()));
+      INSERT dbo.TblClientLoyalty(ClientLoyaltyID,ClientID,PointsBalance,TierID,IsActive) VALUES(102,9,300,1,1);
+      INSERT dbo.TblLoyaltyStoreItem(ItemID,SalonID,ServiceID,ItemType,PriceCoins,Value,PriceGems,MinTierID,IsActive,UnlimitedStock,StockQuantity,ExpiresAfterDays,NameAr,NameEn)
+        VALUES(301,NULL,NULL,'MYSTERY_BOX',60,NULL,0,1,1,0,4,14,N'صندوق المفاجأة',N'Mystery box'),
+              (302,NULL,NULL,'MYSTERY_BOX',60,NULL,1,1,1,0,4,14,N'صندوق بجواهر',N'Gems box'),
+              (303,NULL,NULL,'MYSTERY_BOX',60,NULL,0,1,1,0,4,14,N'صندوق فاضي',N'Empty box'),
+              (311,NULL,22,'DISCOUNT_PERCENT',0,20,0,1,1,0,5,30,N'خصم 20% على الفيد',N'20% off'),
+              (312,NULL,22,'DISCOUNT_PERCENT',0,50,0,1,1,0,2,NULL,N'خصم 50% على الفيد',N'50% off'),
+              (313,NULL,39,'FREE_SERVICE',0,NULL,0,1,1,0,1,30,N'بروتين مجانًا',N'Free protein'),
+              (314,NULL,22,'FREE_SERVICE',0,NULL,0,1,0,0,5,30,N'مكافأة مقفولة',N'Inactive'),
+              (315,NULL,999,'FREE_SERVICE',0,NULL,0,1,1,0,5,30,N'خدمة مش بتاعتنا',N'Other service');
+      INSERT dbo.TblMysteryBoxReward(BoxItemID,SalonID,RewardType,RewardValue,RewardItemID,ProbabilityWeight,NameAr,NameEn,IsActive)
+        VALUES(301,NULL,N'STORE_ITEM',0,311,60,N'20%',N'20%',1),(301,NULL,N'STORE_ITEM',0,312,30,N'50%',N'50%',1),
+              (301,NULL,N'STORE_ITEM',0,313,10,N'protein',N'protein',1),(301,NULL,N'STORE_ITEM',0,314,50,N'inactive',N'inactive',1),
+              (301,NULL,N'STORE_ITEM',0,315,50,N'other',N'other',1),(301,NULL,N'COINS',500,NULL,50,N'coins',N'coins',1),
+              (301,NULL,N'STORE_ITEM',0,311,50,N'old row',N'old row',0),
+              (302,NULL,N'STORE_ITEM',0,311,1,N'20%',N'20%',1);
+    `);
+    console.log('CUT CLUB production reward fixture PASS (migrations 049, 050 and 051 applied twice)');
   }finally{await db.close();}
 }
 run().catch(e=>{console.error('Ephemeral CUT CLUB production reward fixture failed:',e.message);process.exitCode=1;});

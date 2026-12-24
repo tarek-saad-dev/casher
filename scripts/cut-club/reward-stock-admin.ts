@@ -62,6 +62,15 @@ async function main() {
       const y = v2.recordset[0];
       console.log(`Gems columns (migration 050): ${y?.Gems === 1 && y?.Charged === 1 && y?.Rules === 1 ? 'present' : 'MISSING'}`);
       console.log(`Rewards v2 switch: ${process.env.CUT_CLUB_REWARD_PRICING_V2_ENABLED === 'true' ? 'on' : 'off'}`);
+      // Mystery box: needs DRVO migration 051 (prize table and index) and rewards v2 on.
+      const box = await pool.request().query<{ Tbl: number; Idx: number; Boxes: number }>(`
+        SELECT CASE WHEN OBJECT_ID(N'dbo.TblMysteryBoxReward',N'U') IS NOT NULL THEN 1 ELSE 0 END AS Tbl,
+          CASE WHEN EXISTS(SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID(N'dbo.TblMysteryBoxReward') AND name=N'IX_MysteryBoxReward_Box_Active') THEN 1 ELSE 0 END AS Idx,
+          (SELECT COUNT(*) FROM dbo.TblLoyaltyStoreItem WHERE ItemType=N'MYSTERY_BOX') AS Boxes`);
+      const z = box.recordset[0];
+      console.log(`Mystery box prize table (migration 051): ${z?.Tbl === 1 && z?.Idx === 1 ? 'present' : z?.Tbl === 1 ? 'table present, index MISSING' : 'MISSING'}`);
+      console.log(`Mystery box store items: ${z?.Boxes}`);
+      console.log(`Mystery box switch: ${process.env.CUT_CLUB_MYSTERY_BOX_ENABLED === 'true' ? 'on' : 'off'}`);
       return;
     }
     const tx = new sql.Transaction(pool);

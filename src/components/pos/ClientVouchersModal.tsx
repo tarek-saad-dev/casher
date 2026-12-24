@@ -93,6 +93,8 @@ export default function ClientVouchersModal({
   cartLines,
 }: ClientVouchersModalProps) {
   const [vouchers, setVouchers] = useState<VoucherItem[]>([]);
+  // Vouchers that came out of a CUT CLUB mystery box get a small label; they apply like any other reward.
+  const [fromBox, setFromBox] = useState<ReadonlySet<number>>(new Set());
   const [loading, setLoading] = useState(false);
   const [usingId, setUsingId] = useState<number | null>(null);
   const [usedIds, setUsedIds] = useState<Set<number>>(new Set());
@@ -118,6 +120,7 @@ export default function ClientVouchersModal({
           );
           setVouchers(posItems);
           setServiceDiscounts(data.serviceDiscountRewards === true);
+          setFromBox(new Set(Array.isArray(data.mysteryBoxInventoryIds) ? data.mysteryBoxInventoryIds : []));
         }
       })
       .catch(() => {})
@@ -214,6 +217,9 @@ export default function ClientVouchersModal({
                       </div>
                       <div className="min-w-0">
                         <p className="text-sm font-medium text-foreground truncate">{v.item.nameAr}</p>
+                        {fromBox.has(v.inventoryId) && (
+                          <p className="text-[10px] font-semibold text-brand" data-testid="pos-voucher-from-box">من صندوق المفاجأة</p>
+                        )}
                         <p className={`text-xs font-semibold mt-0.5 ${itemTypeColor(v.item.itemType).split(' ')[0]}`}>
                           {itemTypeBadge(v.item.itemType, v.item.value)}
                           {serviceDiscounts && v.item.itemType === 'DISCOUNT_PERCENT' && v.item.serviceId !== null && ' على خدمة واحدة'}

@@ -113,5 +113,39 @@ export function parseProductionMemberRewardCatalogResponse(input:unknown){
    ...(v2?{kind:i.kind as 'FREE_SERVICE'|'DISCOUNT_PERCENT',discountPercent:i.discountPercent as number|null,
     priceGems:i.priceGems as number,canAffordGems:i.canAffordGems as boolean|null}:{})};
  });
- return {ok:true as const,balance,purchaseEnabled:enabled,items,...(v2?{gemBalance}:{})};
+ // Mystery boxes: present only while the box is switched on, which needs rewards v2.
+ let boxes:ReturnType<typeof parseBox>[]|undefined;
+ if('boxes' in r){
+  if(!v2||!Array.isArray(r.boxes)||r.boxes.length>6)return invalid();
+  const ids=new Set<number>(seen);
+  boxes=r.boxes.map(raw=>{const box=parseBox(raw,balance,enabled);if(ids.has(box.id))return invalid();ids.add(box.id);return box;});
+ }
+ return {ok:true as const,balance,purchaseEnabled:enabled,items,...(v2?{gemBalance}:{}),...(boxes?{boxes}:{})};
+}
+function parseBox(raw:unknown,balance:number|null,enabled:boolean){
+ const b=obj(raw);
+ const keys=Object.keys(b).sort().join(',');
+ if(keys!=='canAfford,description,expiresAfterDays,id,nameAr,nameEn,priceCoins,prizes,purchaseAvailable,stockState')return invalid();
+ if(!integer(b.id,1,2147483647)||!text(b.nameAr,100)||!text(b.nameEn,100)||!text(b.description,350)||
+  !coins(b.priceCoins)||(b.priceCoins as number)<=0||typeof b.purchaseAvailable!=='boolean'||
+  (b.stockState!=='available'&&b.stockState!=='out_of_stock')||
+  (b.expiresAfterDays!==null&&!integer(b.expiresAfterDays,1))||
+  b.canAfford!==(balance===null?null:balance>=(b.priceCoins as number))||
+  !Array.isArray(b.prizes)||b.prizes.length>12)return invalid();
+ const prizes=b.prizes.map((rawPrize:unknown)=>{
+  const p=obj(rawPrize);
+  if(Object.keys(p).sort().join(',')!=='chancePercent,discountPercent,kind,nameAr'||!text(p.nameAr,100)||
+   (p.kind!=='FREE_SERVICE'&&p.kind!=='DISCOUNT_PERCENT')||
+   (p.kind==='DISCOUNT_PERCENT'?!integer(p.discountPercent,1,99):p.discountPercent!==null)||
+   typeof p.chancePercent!=='number'||!Number.isFinite(p.chancePercent)||p.chancePercent<0||p.chancePercent>100)return invalid();
+  return {nameAr:p.nameAr as string,kind:p.kind as 'FREE_SERVICE'|'DISCOUNT_PERCENT',
+   discountPercent:p.discountPercent as number|null,chancePercent:p.chancePercent as number};
+ });
+ // Every opening wins: a box with nothing to draw is never offered.
+ if(b.stockState==='available'&&prizes.length===0)return invalid();
+ if(b.purchaseAvailable&&(!enabled||b.stockState!=='available'||b.canAfford!==true))return invalid();
+ return {id:b.id as number,nameAr:b.nameAr as string,nameEn:b.nameEn as string,description:b.description as string,
+  priceCoins:b.priceCoins as number,stockState:b.stockState as 'available'|'out_of_stock',
+  expiresAfterDays:b.expiresAfterDays as number|null,canAfford:b.canAfford as boolean|null,
+  purchaseAvailable:b.purchaseAvailable as boolean,prizes};
 }

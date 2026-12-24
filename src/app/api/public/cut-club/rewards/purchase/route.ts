@@ -9,6 +9,7 @@ import {
 } from '@/lib/cut-club/stagingRewardSqlPort';
 import {productionRewardPurchaseScope} from '@/lib/cut-club/rewardPurchaseProductionPolicy';
 import {rewardPricingV2Enabled} from '@/lib/cut-club/rewardPricingV2';
+import {mysteryBoxEnabled} from '@/lib/cut-club/mysteryBox';
 
 import {approvedStageRewardScope,verifyStageRewardOwnerBranch} from '@/lib/cut-club/stagingRewardScope';
 
@@ -54,6 +55,8 @@ export async function POST(req:NextRequest){
     // Production: the customer comes only from the verified session, the branch
     // from server config, stock must be counted, and the price must match.
     const v2=rewardPricingV2Enabled();
+    // A mystery box is bought like a reward (coins only); the prize is drawn inside the same transaction.
+    const box=v2&&mysteryBoxEnabled();
     const body=await readPurchaseBody(req,true,v2);
     if(!body)return reply({ok:false,code:'INVALID_REQUEST'},400);
     try{
@@ -64,9 +67,9 @@ export async function POST(req:NextRequest){
         cookieToken:req.headers.get('x-cut-club-session'),
         nowSeconds:Math.floor(Date.now()/1000),
         ...body,
-        stageReady:()=>productionRewardPoolReady(pool,production.db,v2),
+        stageReady:()=>productionRewardPoolReady(pool,production.db,v2,box),
         verifyOwnedCustomerAndBranch:owner=>verifyProductionRewardOwnerBranch(pool,owner),
-        port:createProductionSqlRewardPurchasePort(pool,production.db,v2),
+        port:createProductionSqlRewardPurchasePort(pool,production.db,v2,box),
       });
       if(!result.ok)return reply({ok:false,code:'REWARD_PURCHASE_UNAVAILABLE'},409);
       return reply(result);
