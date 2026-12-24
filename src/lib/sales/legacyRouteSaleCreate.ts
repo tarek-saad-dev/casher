@@ -1,4 +1,6 @@
 import 'server-only';
+import { completeProductTargetCapture, type PendingProductTarget } from '@/lib/sales/productTargetCapture';
+import { resolveCatalogSnapshotKind } from '@/lib/catalog/catalogItemKind';
 import {stagingVoucherPilotScopeEnabled} from '@/lib/referrals/programStagingVoucherPilotPolicy';
 import {disposableDynamicCheckoutEnabled,enrollDisposableDynamicAwardTransaction,enrollDisposableDynamicVoucherTransaction,enrollDisposableDynamicCreditTransaction,enrollStagingVoucherPilotTransaction} from '@/lib/referrals/programWriterRollbackGuard';
 import {ReferralCheckoutError} from '@/lib/referrals/referralCheckoutPolicy';
@@ -214,8 +216,17 @@ export async function executeInRouteSaleCreateTransaction(
     const retailEmp = item.empId == null || Number(item.empId) <= 0;
     const costRes = await new sql.Request(transaction)
       .input('ProID', sql.Int, item.proId)
-      .query(`SELECT ISNULL(PPrice, 0) AS unitCost FROM dbo.TblPro WHERE ProID = @ProID`);
+      .input('branchId', sql.Int, branchId)
+      .input('tenantId', sql.UniqueIdentifier, input.tenantId || null)
+      .query(`
+        SELECT ISNULL(p.PPrice, 0) AS unitCost, p.ProType, c.CatType
+        FROM dbo.TblPro p LEFT JOIN dbo.TblCat c ON c.CatID=p.CatID AND c.TenantId=p.TenantId
+        WHERE p.ProID=@ProID AND (@tenantId IS NULL OR p.TenantId=@tenantId)
+          AND EXISTS (SELECT 1 FROM dbo.Location l WHERE l.LegacyBranchId=@branchId AND l.TenantId=p.TenantId)
+      `);
     const unitCost = Number(costRes.recordset[0]?.unitCost ?? 0);
+    const itemKind = costRes.recordset.length === 1
+      ? resolveCatalogSnapshotKind(costRes.recordset[0]?.ProType, costRes.recordset[0]?.CatType) : null;
 
     await new sql.Request(transaction)
       .input('invID', sql.Int, newInvID)
@@ -230,6 +241,7 @@ export async function executeInRouteSaleCreateTransaction(
       .input('PPrice', sql.Decimal(10, 2), unitCost)
       .input('PValue', sql.Decimal(10, 2), unitCost * qty)
       .input('Qty', sql.Decimal(8, 2), qty)
+      .input('ProType', sql.NVarChar(20), itemKind)
       .input('Notes', sql.NVarChar(50), (item.notes || '').substring(0, 50))
       .input('Bonus', sql.Decimal(8, 2), decemberQuote || retailEmp ? 0 : item.bonus)
       .input('ReservDate', sql.Date, null)
@@ -242,7 +254,7 @@ export async function executeInRouteSaleCreateTransaction(
         ) VALUES (
           @invID, @invType, @EmpID, @ProID,
           @Dis, @DisVal, @SPrice, @SValue, @SPriceAfterDis,
-          @PPrice, @PValue, @Qty, NULL, @Notes, @Bonus, @ReservDate
+          @PPrice, @PValue, @Qty, @ProType, @Notes, @Bonus, @ReservDate
         );
 
         IF COL_LENGTH(N'dbo.TblinvServDetail', N'UnitCostSnapshot') IS NOT NULL
@@ -403,6 +415,7 @@ export async function executeInRouteSaleCreateTransaction(
 }
 
 export type LegacyRouteSaleCreateInput = LegacySaleCreateTransactionInput & {
+  productTarget?: PendingProductTarget;
   branchName: string;
   idempotency?: SaleIdempotencyIntent | null;
 };
@@ -446,6 +459,7 @@ async function createSaleAttempt(input: LegacyRouteSaleCreateInput,markCommitSta
       transaction,
       txInput,
     );
+    await completeProductTargetCapture(transaction, input, { invID, invType });
     await completeSaleRequest(transaction, reservation, { invID, invType });
     markCommitStarted();
     await transaction.commit();
