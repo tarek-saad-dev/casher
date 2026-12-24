@@ -1,6 +1,7 @@
 import 'server-only';
 import {getPool,sql} from '@/lib/db';
 import {availableGems,rewardPricingV2Enabled} from './rewardPricingV2';
+import {referralTreeEnabled} from '@/lib/referrals/tree/treeSettings';
 
 /**
  * CUT CLUB Gems (جواهر): the rare currency, earned only by achievements (owner design, 2026-12-23).
@@ -102,16 +103,20 @@ export function resolveTiers(rows:LoyaltyTierRow[],currentTierId:number|null,gem
  };
 }
 
-export async function readClientGems(input:{tenantId:string;clientId:number;db?:Queryable;pricingV2?:boolean}):Promise<ClientGems|null>{
+export async function readClientGems(input:{tenantId:string;clientId:number;db?:Queryable;pricingV2?:boolean;tree?:boolean}):Promise<ClientGems|null>{
  const db=input.db??await getPool();
  const v2=input.pricingV2??rewardPricingV2Enabled();
+ // Referral tree milestones can award gems too (CUT_CLUB_REFERRAL_TREE_ENABLED, migration 052).
+ const tree=input.tree??referralTreeEnabled();
  const r=await db.request()
   .input('tenant',sql.UniqueIdentifier,input.tenantId).input('client',sql.Int,input.clientId)
   .input('take',sql.Int,GEM_HISTORY_MAX)
   .query(`
    SELECT TOP(2) c.ClientID,cl.TierID,
     (SELECT COUNT_BIG(*) FROM dbo.TblReferralVisitClaim x
-      WHERE x.TenantId=c.TenantId AND x.ReferrerClientID=c.ClientID AND x.Status=N'APPLIED') AS Gems
+      WHERE x.TenantId=c.TenantId AND x.ReferrerClientID=c.ClientID AND x.Status=N'APPLIED')${tree?`
+    +(SELECT ISNULL(SUM(CAST(t.Gems AS BIGINT)),0) FROM dbo.CutClubReferralTreeAward t
+      WHERE t.TenantId=c.TenantId AND t.BeneficiaryClientID=c.ClientID AND t.Status=N'ACTIVE')`:''} AS Gems
    FROM dbo.TblClient c
    LEFT JOIN dbo.TblClientLoyalty cl ON cl.ClientID=c.ClientID AND cl.IsActive=1
    WHERE c.TenantId=@tenant AND c.ClientID=@client;
@@ -120,7 +125,10 @@ export async function readClientGems(input:{tenantId:string;clientId:number;db?:
    SELECT TOP(@take) x.ClaimID,COALESCE(x.AppliedAtUtc,x.ClaimedAtUtc) AS OccurredAt
    FROM dbo.TblReferralVisitClaim x
    WHERE x.TenantId=@tenant AND x.ReferrerClientID=@client AND x.Status=N'APPLIED'
-   ORDER BY COALESCE(x.AppliedAtUtc,x.ClaimedAtUtc) DESC,x.ClaimID DESC;${v2?`
+   ORDER BY COALESCE(x.AppliedAtUtc,x.ClaimedAtUtc) DESC,x.ClaimID DESC;${tree?`
+   SELECT TOP(@take) t.AwardID,t.Gems,t.CreatedAtUtc,t.MilestoneSize FROM dbo.CutClubReferralTreeAward t
+   WHERE t.TenantId=@tenant AND t.BeneficiaryClientID=@client AND t.Status=N'ACTIVE' AND t.Gems>0
+   ORDER BY t.CreatedAtUtc DESC,t.AwardID DESC;`:''}${v2?`
    SELECT ISNULL(SUM(CAST(c.GemsCharged AS BIGINT)),0) AS Spent
    FROM dbo.CutClubRewardCommand c JOIN dbo.TblClientInventory i ON i.InventoryID=c.InventoryId
    WHERE c.TenantId=@tenant AND c.CustomerId=@client AND i.Status<>N'CANCELLED';
@@ -130,7 +138,10 @@ export async function readClientGems(input:{tenantId:string;clientId:number;db?:
    LEFT JOIN dbo.TblLoyaltyStoreItem s ON s.ItemID=c.ItemId
    WHERE c.TenantId=@tenant AND c.CustomerId=@client AND c.GemsCharged>0 AND i.Status<>N'CANCELLED'
    ORDER BY c.CreatedAtUtc DESC,c.InventoryId DESC;`:''}`);
- const sets=r.recordsets as unknown as [Array<{ClientID:number;TierID:number|null;Gems:number|string}>,LoyaltyTierRow[],Array<{ClaimID:number|string;OccurredAt:Date}>,
+ const all=r.recordsets as unknown as unknown[][];
+ // With the tree on, its gem history is the 4th result; rewards v2 results follow it.
+ const treeSet=(tree?all[3]:[]) as Array<{AwardID:number|string;Gems:number;CreatedAtUtc:Date;MilestoneSize:number|null}>;
+ const sets=(tree?[all[0],all[1],all[2],all[4],all[5]]:all) as unknown as [Array<{ClientID:number;TierID:number|null;Gems:number|string}>,LoyaltyTierRow[],Array<{ClaimID:number|string;OccurredAt:Date}>,
   Array<{Spent:number|string}>?,Array<{GemsCharged:number;CreatedAtUtc:Date;NameAr:string|null}>?];
  const head=sets[0]??[];
  if(!head.length)return null;
@@ -139,11 +150,15 @@ export async function readClientGems(input:{tenantId:string;clientId:number;db?:
  const gems=Number(head[0].Gems);
  if(!Number.isSafeInteger(gems)||gems<0)throw Error('GEM_RECORD_INCONSISTENT');
  const tiers=resolveTiers(sets[1]??[],head[0].TierID==null?null:Number(head[0].TierID),gems);
- const earnedHistory=(sets[2]??[]).map(h=>{
+ const earnedHistory=[...(sets[2]??[]).map(h=>{
   const at=new Date(h.OccurredAt);
   return {id:'REF-'+String(h.ClaimID),title:'صاحب جه بكودك ودفع أول فاتورة',
    occurredAt:Number.isFinite(at.getTime())?at.toISOString():'',gemsDelta:1};
- });
+ }),...treeSet.map(h=>{
+  const at=new Date(h.CreatedAtUtc);
+  return {id:'TREE-'+String(h.AwardID),title:('شجرتك وصلت '+String(h.MilestoneSize??'')+' شخص').trim(),
+   occurredAt:Number.isFinite(at.getTime())?at.toISOString():'',gemsDelta:Number(h.Gems)};
+ })].sort((a,b)=>(b.occurredAt||'').localeCompare(a.occurredAt||'')).slice(0,GEM_HISTORY_MAX);
  if(!v2)return {gems,...tiers,history:earnedHistory};
  const spent=Number(sets[3]?.[0]?.Spent??NaN);
  const available=availableGems(gems,spent);

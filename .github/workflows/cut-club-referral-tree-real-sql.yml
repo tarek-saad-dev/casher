@@ -1,0 +1,54 @@
+name: CUT CLUB Referral Tree Real SQL — Disposable
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/lib/referrals/tree/**'
+      - 'src/lib/cut-club/gems.ts'
+      - 'src/lib/__tests__/cutClubReferralTreeRealSql.test.ts'
+      - 'scripts/cut-club/ci/seed-referral-tree-ephemeral.cjs'
+      - 'db/drvo-migrations/052-cut-club-referral-tree/**'
+      - '.github/workflows/cut-club-referral-tree-real-sql.yml'
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  referral-tree-sql:
+    name: Disposable SQL Server 2022 / referral tree payouts
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        ports:
+          - 1433:1433
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: "Disposable-SQL-Tree-2026-Only!"
+    env:
+      CI: "true"
+      CUT_CLUB_TREE_EPHEMERAL_SQL: "1"
+      CUT_CLUB_TREE_EPHEMERAL_HOST: "127.0.0.1"
+      CUT_CLUB_TREE_EPHEMERAL_SA_PASSWORD: "Disposable-SQL-Tree-2026-Only!"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Require ephemeral localhost and no production DB credentials
+        run: |
+          test "$CI" = "true"
+          test "$CUT_CLUB_TREE_EPHEMERAL_HOST" = "127.0.0.1"
+          test -z "${CLOUD_DB_SERVER:-}"
+          test -z "${DB_SERVER:-}"
+      - name: Seed disposable database and apply migration 052 twice
+        run: node scripts/cut-club/ci/seed-referral-tree-ephemeral.cjs
+      - name: Tree payouts, guards, refunds, milestones, races and reconcile
+        run: npx vitest run src/lib/__tests__/cutClubReferralTreeRealSql.test.ts
+      - name: Tree rules
+        run: npx vitest run src/lib/referrals/tree/
