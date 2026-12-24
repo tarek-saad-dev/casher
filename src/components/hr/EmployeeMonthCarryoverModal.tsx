@@ -92,23 +92,23 @@ export default function EmployeeMonthCarryoverModal({open,onClose,onSuccess,defa
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="space-y-1 text-sm"><span className="font-semibold">1. من شهر</span>
             <Input type="month" aria-label="شهر المصدر" max={getCairoCalendarDate().slice(0,7)} value={source}
-              onChange={e=>{invalidate();setSource(e.target.value);if(/^\d{4}-\d{2}$/.test(e.target.value))try{setDestination(nextCarryoverMonth(e.target.value));}catch{setDestination('');}}}/>
+              onChange={e=>{invalidate();setPosting('');setSource(e.target.value);if(/^\d{4}-\d{2}$/.test(e.target.value))try{setDestination(nextCarryoverMonth(e.target.value));}catch{setDestination('');}}}/>
           </label>
           <div className="space-y-1 text-sm"><label className="font-semibold">2. الموظف</label>
-            <Select disabled={submitting} value={employee} onValueChange={v=>{invalidate();setEmployee(v);}}>
+            <Select disabled={submitting} value={employee} onValueChange={v=>{invalidate();setPosting('');setEmployee(v);}}>
               <SelectTrigger aria-label="اختيار الموظف"><SelectValue placeholder="اختر الموظف"/></SelectTrigger>
               <SelectContent>{employees.map(e=><SelectItem key={e.EmpID} value={String(e.EmpID)}>{e.EmpName}</SelectItem>)}</SelectContent>
             </Select>
           </div>
           <div className="space-y-1 text-sm"><label className="font-semibold">3. فرع الرصيد</label>
-            <Select disabled={submitting} value={branch} onValueChange={v=>{invalidate();setBranch(v);}}>
+            <Select disabled={submitting} value={branch} onValueChange={v=>{invalidate();setPosting('');setBranch(v);}}>
               <SelectTrigger aria-label="اختيار الفرع"><SelectValue placeholder="اختر الفرع"/></SelectTrigger>
               <SelectContent>{branches.map(b=><SelectItem key={b.branchId} value={String(b.branchId)}>{b.branchName}</SelectItem>)}</SelectContent>
             </Select>
           </div>
           <label className="space-y-1 text-sm"><span className="font-semibold">4. إلى شهر</span>
             <Input type="month" aria-label="شهر الوجهة" value={destination}
-              onChange={e=>{invalidate();setDestination(e.target.value);}}/>
+              onChange={e=>{invalidate();setPosting('');setDestination(e.target.value);}}/>
           </label>
         </div>
         <div className="grid grid-cols-2 gap-2"><Button type="button" variant={purpose==='ordinary'?'default':'outline'} onClick={()=>{invalidate();setPurpose('ordinary');setPosting('');}}>الرصيد العادي</Button><Button type="button" variant={purpose==='product'?'default':'outline'} onClick={()=>{invalidate();setPurpose('product');setPosting('');}}>تارجت منتجات</Button></div>

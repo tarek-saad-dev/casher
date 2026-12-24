@@ -1,6 +1,6 @@
 import { listUserValidBranchAccess } from '@/lib/branch/repository';
-import { employeeFundingMonthForScope, projectEmployeeFundingOpening, type FundingOpeningRow } from '@/lib/hr/employeeMonthCarryover';
-import { employeeFundingOpeningSql } from '@/lib/treasury/employeeFundingOpeningSql';
+import { addProductClaimFundingOpening, employeeFundingMonthForScope, projectEmployeeFundingOpening, type FundingOpeningRow, type ProductClaimOpeningRow } from '@/lib/hr/employeeMonthCarryover';
+import { employeeFundingOpeningSql, productClaimFundingOpeningSql } from '@/lib/treasury/employeeFundingOpeningSql';
 import { liveCashMovePredicate } from '@/lib/treasury/liveCashMoveSql';
 import { netTreasuryMovementTotals, scopedInternalTransferTotalsSql } from '@/lib/treasury/dailyPresentedTransfers';
 import { NextRequest, NextResponse } from 'next/server';
@@ -393,6 +393,12 @@ export async function GET(request: NextRequest) {
             month: openingMonth, branchId: branch.branchId, rows,
             actualInflow: summary.totalInflow, actualOutflow: summary.totalOutflow,
           });
+          try{
+            const productCmd=db.request().input('tenantId',sql.UniqueIdentifier,tenantId).input('branchId',sql.Int,branch.branchId).input('month',sql.NVarChar(7),openingMonth);
+            const typed=await boundedProofQuery(productCmd,productClaimFundingOpeningSql,Date.now()+OPTIONAL_PROOF_LIMIT_MS);
+            const resultSets=typed.recordsets as unknown as [ProductClaimOpeningRow[],{present:number;typedCount:number}[]];
+            monthlyEmployeeFundingOpening=addProductClaimFundingOpening(monthlyEmployeeFundingOpening,{tenantId,branchId:branch.branchId,month:openingMonth,rows:resultSets[0]??[],typedCount:Number(resultSets[1]?.[0]?.typedCount),present:resultSets[1]?.[0]?.present===1});
+          }catch{monthlyEmployeeFundingOpening={...monthlyEmployeeFundingOpening,openingProductTargetFunding:0,productOpeningStatus:'review'};}
         }
       } catch { /* no change to ordinary treasury on missing or failed optional evidence */ }
     }

@@ -389,6 +389,19 @@ describe.runIf(process.env.PRODUCT_LEDGER_FIXTURE==='1')('product ledger and pay
       expect((await inTx(async tx=>readProductClaimBalances(tx,scope,await readProductPostingById(tx,scope,claimId)))).remaining.get('2026-12')).toBe(1400);
       expect((await totals()).productBalance).toBe(beforeClaim.productBalance);
       expect((await totals()).ordinarySalary).toBe(beforeClaim.ordinarySalary);
+
+      const {productClaimFundingOpeningSql}=await import('@/lib/treasury/employeeFundingOpeningSql');
+      const {addProductClaimFundingOpening}=await import('@/lib/hr/employeeMonthCarryover');
+      const typedOpening=async(branchId:number,month:string)=>{
+        const r=await pool.request().input('tenantId',genuineSql.UniqueIdentifier,tenant).input('branchId',genuineSql.Int,branchId).input('month',genuineSql.NVarChar(7),month).query(productClaimFundingOpeningSql);
+        const sets=r.recordsets as unknown as [any[],{present:number;typedCount:number}[]];
+        return addProductClaimFundingOpening({status:'verified',openingEmployeeFunding:100,actualInflow:20,actualOutflow:2,availableInflow:120,availableBalance:118},{tenantId:tenant,branchId,month,rows:sets[0],typedCount:sets[1][0].typedCount,present:sets[1][0].present===1});
+      };
+      expect(await typedOpening(7,'2027-01')).toMatchObject({openingEmployeeFunding:100,openingProductTargetFunding:6,productOpeningStatus:'verified',availableInflow:126,availableBalance:124});
+      expect(await typedOpening(7,'2026-12')).toMatchObject({openingProductTargetFunding:0,productOpeningStatus:'verified'});
+      expect(await typedOpening(8,'2027-01')).toMatchObject({openingProductTargetFunding:0,productOpeningStatus:'verified'});
+      await pool.request().query("INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID,IsVoided) VALUES(7,3,'2027-01-01',N'credit',N'settlement',1,N'2027-01',N'ProductTargetClaimRollover:destination',999999,0)");
+      expect(await typedOpening(7,'2027-01')).toMatchObject({openingEmployeeFunding:100,openingProductTargetFunding:0,productOpeningStatus:'review',availableInflow:120,availableBalance:118});
     }finally{vi.unstubAllEnvs();await pool.close();}
   },90000);
 });
