@@ -12,6 +12,8 @@ it('uses Cairo action day, including DST, and omits raw snapshots and free-text'
   const dst=correctionAuditUtcBounds('2026-04-24')!;
   expect(+dst.to-+dst.from).toBe(23*3600000);
   expect(invoiceCorrectionAuditSql).toContain('e.TenantId=@tenantId AND e.BranchId=@branchId');
+  expect(invoiceCorrectionAuditSql).toContain("e.InvoiceType=N'مبيعات'");
+  expect(invoiceCorrectionAuditSql).toContain('COUNT_BIG(*) OVER () AS recordedCount');
   expect(invoiceCorrectionAuditSql).not.toMatch(/OldData|\bReason\b|ClientID|\bNotes\b|(?:SELECT|,)\s*(?:e\.)?NewData\s*(?:,|AS|FROM)/i);
 });
 it('does not infer a safe replacement or refund from similar figures',()=>{

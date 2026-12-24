@@ -1,6 +1,7 @@
 // No raw snapshot, user-entered reason, or inferred replacement in this projection.
 export const invoiceCorrectionAuditSql = `
-SELECT TOP (201) CorrectionEventId AS eventId, InvoiceId AS invoiceId,
+SELECT TOP (201) CorrectionEventId AS eventId, InvoiceId AS invoiceId, InvoiceType AS invoiceType,
+  COUNT_BIG(*) OVER () AS recordedCount,
   BranchId AS originalBranchId, OriginalBusinessDayId AS originalBusinessDayId,
   OriginalShiftId AS originalShiftId,
   CONVERT(varchar(24),OccurredAt,126) + 'Z' AS occurredAt,
