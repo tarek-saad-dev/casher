@@ -39,6 +39,8 @@ export interface TreasuryFilters {
 
 export type DailyTreasuryData = {
   summary: TreasurySummary;
+  /** Month-start resource projection only; never modifies cash or revenue. */
+  monthlyEmployeeFundingOpening?: import('@/lib/hr/employeeMonthCarryover').EmployeeFundingOpening | null;
   /** Daily display only; complete paired tender transfers omitted from both sides. */
   movementTotals?: { totalInflow: number; totalOutflow: number; internalTransferAmount: number };
   paymentMethods: PaymentMethodBreakdown[];

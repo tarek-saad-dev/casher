@@ -14,14 +14,15 @@ export async function deleteSale(
   invID: number,
   activeBranchId: number,
   userID: number,
+  preserveCash = false,
 ): Promise<void> {
   let treasuryMutation = null;
-  if (isPosSaleTreasuryMutationEnabled()) {
+  if (!preserveCash && isPosSaleTreasuryMutationEnabled()) {
     const ports = await buildPosPortsForStaffUser(userID);
     treasuryMutation = {
       removeSaleCashMove: buildSaleCashMoveRemover(ports.tenantId, ports.actor),
     };
   }
 
-  return deleteInvoice(transaction, invID, activeBranchId, treasuryMutation);
+  return deleteInvoice(transaction, invID, activeBranchId, treasuryMutation,preserveCash);
 }

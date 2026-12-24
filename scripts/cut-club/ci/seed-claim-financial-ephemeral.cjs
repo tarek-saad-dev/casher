@@ -111,8 +111,12 @@ async function main(){
       CREATE UNIQUE INDEX UX_TblClient_Tenant_ClientID ON dbo.TblClient(TenantId,ClientID);
       INSERT dbo.TblPaymentMethods VALUES(1,'413d433e-f36b-1410-8820-009ec495c7e1',N'Cash');
       ALTER TABLE dbo.TblPro ADD ProName NVARCHAR(100) NULL;
-      CREATE TABLE dbo.TblEmp(EmpID INT PRIMARY KEY,EmpName NVARCHAR(100));
-      INSERT dbo.TblEmp VALUES(7,N'Fixture employee');
+      CREATE TABLE dbo.TblEmp(EmpID INT PRIMARY KEY,EmpName NVARCHAR(100),TenantId UNIQUEIDENTIFIER NOT NULL);
+      -- Combined mutation guard intentionally checks exact tenant finance categories.
+      -- This sale-only disposable fixture has no deduction or advance movements.
+      CREATE TABLE dbo.TblExpINCat(ExpINID INT PRIMARY KEY,TenantId UNIQUEIDENTIFIER NOT NULL,ExpINType NVARCHAR(30),CatName NVARCHAR(100));
+      CREATE TABLE dbo.TblExpCatEmpMap(ExpINID INT,EmpID INT,TxnKind NVARCHAR(20),IsActive BIT);
+      INSERT dbo.TblEmp(EmpID,EmpName,TenantId) VALUES(7,N'Fixture employee','413d433e-f36b-1410-8820-009ec495c7e1');
       CREATE TABLE dbo.CutClubMemberAccount(AccountID UNIQUEIDENTIFIER PRIMARY KEY,TenantId UNIQUEIDENTIFIER NOT NULL,LegacyClientID INT NULL,PhoneNormalized NVARCHAR(20) NOT NULL,LinkStatus VARCHAR(24) NOT NULL,AccessStatus VARCHAR(16) NOT NULL);
       CREATE TABLE dbo.CutClubCustomerSession(TokenDigest CHAR(64) PRIMARY KEY,TenantId UNIQUEIDENTIFIER NOT NULL,AccountID UNIQUEIDENTIFIER NOT NULL,RevokedAtUtc DATETIME2 NULL,ExpiresAtUtc DATETIME2 NOT NULL);
       INSERT dbo.CutClubMemberAccount VALUES('11111111-1111-4111-8111-111111111111','413d433e-f36b-1410-8820-009ec495c7e1',7,'201000000000','ACTIVE','ENABLED');
@@ -134,7 +138,8 @@ async function main(){
 
       ALTER TABLE dbo.TblCashMove ADD ID INT IDENTITY(1,1),PaymentMethodID INT NULL,
         GrandTolal DECIMAL(10,2) NULL,inOut NVARCHAR(10) NULL,Notes NVARCHAR(100) NULL,
-        IsReversed BIT NULL,ReversalOfCashMoveId INT NULL;
+        IsReversed BIT NULL,ReversalOfCashMoveId INT NULL,BranchID INT NULL,BusinessDayID INT NULL,ShiftMoveID INT NULL,
+        invDate DATE NULL,invTime NVARCHAR(50) NULL,ClientID INT NULL,ExpINID INT NULL;
       ALTER TABLE dbo.TblinvServPayment ADD PaymentMethodID INT NULL,PayValue DECIMAL(10,2) NULL,
         PayDate DATE NULL,PayTime NVARCHAR(50) NULL,Notes NVARCHAR(100) NULL,ShiftMoveID INT NULL;
       CREATE TABLE dbo.TblSensitiveActionAuditLog(
@@ -156,8 +161,8 @@ async function main(){
       BEGIN
         SET NOCOUNT ON;
         -- TreasuryMovementRegistry fixture; existing December guard retained.
-        INSERT dbo.TblCashMove(invID,invType)
-          SELECT i.invID,i.invType FROM inserted i
+        INSERT dbo.TblCashMove(invID,invType,BranchID,BusinessDayID,ShiftMoveID,invDate,invTime,PaymentMethodID,GrandTolal,inOut,IsReversed)
+          SELECT i.invID,i.invType,i.BranchID,i.BusinessDayID,i.ShiftMoveID,i.invDate,i.invTime,i.PaymentMethodID,i.GrandTotal,N'in',0 FROM inserted i
           WHERE i.invType = N'مبيعات'
           AND i.BranchID IS NOT NULL AND i.PaymentMethodID IS NOT NULL
           -- DECEMBER_ZERO_PAYMENT_STAGING_GUARD
@@ -179,6 +184,12 @@ async function main(){
       for(const batch of fs.readFileSync('db/drvo-migrations/'+name+'/schema.sql','utf8').split(/^GO\s*$/mi)){
         if(batch.trim())await local.request().batch(batch);
       }
+    }
+    for(const batch of fs.readFileSync('db/migrations/proposed-invoice-correction-event.sql','utf8').split(/^GO\s*$/mi)){
+      if(batch.trim())await local.request().batch(batch);
+    }
+    for(const batch of fs.readFileSync('db/migrations/proposed-invoice-correction-replacement.sql','utf8').split(/^GO\s*$/mi)){
+      if(batch.trim())await local.request().batch(batch);
     }
     const h=await local.request().query("SELECT CONVERT(varchar(64),HASHBYTES('SHA2_256',OBJECT_DEFINITION(OBJECT_ID(N'dbo.InsCashMoveSales'))),2) AS Hash");
     const hash=h.recordset[0]?.Hash;

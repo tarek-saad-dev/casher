@@ -21,6 +21,8 @@ function setQueries(overrides: Record<string, unknown[]> = {}) {
   query.mockImplementation((text: string) => {
     const key = text.includes('COUNT(DISTINCT b.BranchID)') ? 'grants'
       : text.includes('SELECT BranchID, BusinessDayID, ShiftMoveID') ? 'ownership'
+      : text.includes("OBJECT_ID(N'dbo.ProductTargetEarning'") ? 'productSchema'
+      : text.includes('FROM dbo.ProductTargetEarning WITH') ? 'productSource'
       : text.includes('SELECT BusinessDayID FROM') ? 'target'
       : text.includes('DECLARE @blocked') ? 'blocked'
       : text.includes('SELECT DISTINCT EmpID') ? 'employees'
@@ -28,7 +30,7 @@ function setQueries(overrides: Record<string, unknown[]> = {}) {
     if (key === 'ownership' && query.mock.calls.some(([q]) => q.includes('UPDATE dbo.TblinvServHead'))) return rows(overrides.after ?? [next]);
     if (key === 'update') return { rowsAffected: [1,1,1] };
     return rows(overrides[key] ?? ({ grants: [{ branches: 2, sourceGrants: 1 }], ownership: [old],
-      target: [{ BusinessDayID: 30 }], blocked: [{ blocked: 0 }], employees: [{ EmpID: 9 }], mismatch: [{ mismatch: 0 }], registry: []
+      productSchema:[{ready:0}],productSource:[],target: [{ BusinessDayID: 30 }], blocked: [{ blocked: 0 }], employees: [{ EmpID: 9 }], mismatch: [{ mismatch: 0 }], registry: []
     } as Record<string, unknown[]>)[key]);
   });
 }
@@ -63,6 +65,12 @@ describe('invoice branch transfer', () => {
     setQueries({ [key]: data });
     await expect(transferInvoiceBranch(tx,args)).rejects.toThrow();
     expect(query.mock.calls.some(([q]) => q.includes('UPDATE dbo.TblinvServHead'))).toBe(false);
+  });
+  it('refuses transferring an invoice with a recorded product earning before any shift or cash movement',async()=>{
+    setQueries({productSchema:[{ready:1}],productSource:[{InvID:1}]});
+    await expect(transferInvoiceBranch(tx,args)).rejects.toThrow('فاتورة المنتجات المرتبطة بتارجت');
+    expect(lockDay).not.toHaveBeenCalled();
+    expect(query.mock.calls.some(([q])=>q.includes('UPDATE dbo.TblinvServHead'))).toBe(false);
   });
   it('reposts treasury-owned sales through the existing reversal/replacement service', async () => {
     setQueries({ registry: [{ TenantId: 'tenant', Kind: 'sale', invID: 1, invType: 'مبيعات',

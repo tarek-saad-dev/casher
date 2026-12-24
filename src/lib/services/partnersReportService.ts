@@ -14,7 +14,12 @@ import {
   getMonthlyEmployeeAdvances,
   getMonthlyExpensesByCategory,
 } from '@/lib/services/monthlyExpensesReportService';
+import { getPartnerProductAllocationEvidence,type PartnerProductEvidence } from '@/lib/services/partnerProductAllocationEvidence';
+import { removePartnerProductCash } from '@/lib/reports/partnerProductProjection';
+import { ordinaryPartnerWithdrawalsAfterProductAllocation } from '@/lib/services/productTargetPayoutAllocationService';
 import { getEmployeeLedgerSummary } from '@/lib/services/employeeLedgerService';
+import { getPartnerEntitlementEvidence } from '@/lib/services/partnerEntitlementEvidenceService';
+import { projectPartnerEntitlement } from '@/lib/reports/partnerEmployeeEntitlement';
 import {
   computeEmployeeWithdrawalBuckets,
   computePartnersAdvanceExcess,
@@ -86,10 +91,11 @@ export async function buildPartnersMonthlyReport(
     employeeJobs,
     employeeNames,
     expensesData,
-    advanceRows,
+    rawAdvanceRows,
     partnerOverrides,
     ledgerSummary,
     partnerShares,
+    productEvidence,
   ] = await Promise.all([
     getEmployeeServicesRevenue(year, month, branchId),
     getEmployeeServicesRevenueByEmployee(year, month, branchId),
@@ -103,25 +109,23 @@ export async function buildPartnersMonthlyReport(
       : Promise.resolve({} as PartnersOverridesMap),
     getEmployeeLedgerSummary(ledgerMonth, branchId, { tenantId }),
     getEffectiveBranchPartnerShares(branchId, period.endDate),
+    getPartnerProductAllocationEvidence(tenantId,branchId,ledgerMonth),
   ]);
 
-  const { totalExpenses, categories } = expensesData;
-  const rawTotalEmployeeAdvances = roundMoney(
-    advanceRows.reduce((sum, row) => sum + row.totalAdvance, 0)
-  );
-
-  const rawExpenseCategories = categories.map((cat) => ({
+  const rawExpenseCategories = expensesData.categories.map((cat) => ({
     categoryId: cat.ExpINID ?? null,
     categoryName: cat.CatName,
     transactionCount: cat.Count,
     totalAmount: roundMoney(cat.Amount),
   }));
 
+  const {totalExpenses,categories:companyCategories,advances:advanceRows}=removePartnerProductCash(expensesData.totalExpenses,rawExpenseCategories,rawAdvanceRows,productEvidence);
+  const companyTotalEmployeeAdvances=roundMoney(advanceRows.reduce((sum,row)=>sum+row.totalAdvance,0));
   const {
     operatingCategories,
     operatingExpenses,
     excludedEmployeeSettlementExpenses,
-  } = filterOperatingExpenseCategories(rawExpenseCategories, totalExpenses);
+  } = filterOperatingExpenseCategories(companyCategories, totalExpenses);
 
   const expensesByCategory = operatingCategories;
 
@@ -140,12 +144,12 @@ export async function buildPartnersMonthlyReport(
     employeeName: row.employeeName,
     transactionCount: row.transactionCount,
     totalAdvance: row.totalAdvance,
-    percentage: rawTotalEmployeeAdvances > 0
-      ? roundMoney((row.totalAdvance / rawTotalEmployeeAdvances) * 100)
+    percentage: companyTotalEmployeeAdvances > 0
+      ? roundMoney((row.totalAdvance / companyTotalEmployeeAdvances) * 100)
       : 0,
   }));
 
-  const { employeeSummary } = mapPartnersEmployeeRows({
+  const { employeeSummary: legacyEmployeeSummary } = mapPartnersEmployeeRows({
     year,
     month,
     actualRevenueByEmployee,
@@ -154,10 +158,26 @@ export async function buildPartnersMonthlyReport(
     employeeNames,
     ledgerSummaryEmployees: ledgerSummary.employees,
     partnerOverrides,
+    productEvidence,
     numbersMode,
   });
 
+  const entitlementEvidence = await getPartnerEntitlementEvidence({
+    tenantId, branchId, payrollMonth: ledgerMonth, start: period.startDate, end: period.endDate,
+    includeCash: numbersMode === 'live',
+  });
+  const employeeSummary = legacyEmployeeSummary.map(row => ({
+    ...row,
+    entitlement: projectPartnerEntitlement({
+      gross: row.salaryAndTarget,
+      evidence: entitlementEvidence.get(row.employeeId) ?? { deductions: 0, verifiedPeriodWithdrawals: null },
+      basis: numbersMode === 'live' ? 'ledger' : 'controlled',
+    }),
+  }));
+
   const employeeSummaryTotals = {
+    ...(numbersMode === 'live' ? { totalEntitlementDeductions: employeeSummary.some(row => row.entitlement.net === null) ? null : roundMoney(employeeSummary.reduce((sum, row) => sum + (row.entitlement.basis === 'ledger' ? (row.entitlement.deductions ?? 0) : 0), 0)) } : {}),
+    totalNetEntitlement: employeeSummary.some(row => row.entitlement.net === null) ? null : roundMoney(employeeSummary.reduce((sum, row) => sum + (row.entitlement.net ?? 0), 0)),
     totalShopRevenue: roundMoney(
       employeeSummary.reduce((sum, row) => sum + (row.shopRevenue ?? 0), 0)
     ),
@@ -228,6 +248,7 @@ export async function buildPartnersMonthlyReport(
     branchId,
     // Invoice shop revenue only — store otherBusinessIncome comes from CashMove classification.
     companyReport: true,
+    productCashSlices:productEvidence?.cashSlices,
     salesRevenueOverride: partnersShopRevenue,
     legacyTotals: {
       totalRevenue: legacyTotalRevenue,
@@ -277,6 +298,7 @@ export async function buildPartnersEmployeeControlSheet(
     advanceRows,
     partnerOverrides,
     ledgerSummary,
+    productEvidence,
   ] = await Promise.all([
     getEmployeeActualInvoiceRevenueByEmployee(year, month, branchId),
     getEmployeeJobById(branchId),
@@ -284,6 +306,7 @@ export async function buildPartnersEmployeeControlSheet(
     getMonthlyEmployeeAdvances(year, month, branchId),
     loadPartnersEmployeeOverridesForBranch(branch.branchId, branch.branchCode),
     getEmployeeLedgerSummary(ledgerMonth, branchId, { tenantId }),
+    getPartnerProductAllocationEvidence(tenantId,branchId,ledgerMonth),
   ]);
 
   const { controlRows } = mapPartnersEmployeeRows({
@@ -295,6 +318,7 @@ export async function buildPartnersEmployeeControlSheet(
     employeeNames,
     ledgerSummaryEmployees: ledgerSummary.employees,
     partnerOverrides,
+    productEvidence,
     numbersMode: 'controlled',
   });
 
@@ -329,8 +353,11 @@ export function mapPartnersEmployeeRows(input: {
     fundingCredits: number;
     settlementCredits?: number;
     settlementDebits?: number;
+    productClaimSettlementCredits?:number;
+    productClaimSettlementDebits?:number;
   }>;
   partnerOverrides: PartnersOverridesMap;
+  productEvidence?:PartnerProductEvidence;
   numbersMode?: PartnersReportNumbersMode;
 }) {
   const {
@@ -342,6 +369,7 @@ export function mapPartnersEmployeeRows(input: {
     employeeNames,
     ledgerSummaryEmployees,
     partnerOverrides,
+    productEvidence,
     numbersMode = 'controlled',
   } = input;
   const useLiveNumbers = numbersMode === 'live';
@@ -351,6 +379,8 @@ export function mapPartnersEmployeeRows(input: {
   );
   const advancesById = new Map(advanceRows.map((row) => [row.employeeId, row]));
   const ledgerById = new Map(ledgerSummaryEmployees.map((row) => [row.empId, row]));
+  const productByEmployee=new Map(productEvidence?.employees.map(row=>[row.employeeId,row])??[]);
+  const productSettlements=new Map(productEvidence?.settlements?.map(row=>[row.employeeId,row])??[]);
   const ledgerActiveEmployeeIds = ledgerSummaryEmployees
     .filter(
       (row) =>
@@ -386,21 +416,30 @@ export function mapPartnersEmployeeRows(input: {
     const ledgerTarget = roundMoney(ledger?.targetCredits ?? 0);
     const liveSalaryAndTarget = roundMoney(ledgerSalary + ledgerTarget);
     const fundingCredits = roundMoney(ledger?.fundingCredits ?? 0);
+    const allocation=productByEmployee.get(employeeId);
+    const ordinary=allocation?ordinaryPartnerWithdrawalsAfterProductAllocation({advanceDebits:ledger?.advanceDebits??0,payoutDebits:ledger?.payoutDebits??0,allocatedAdvanceMinor:allocation.allocatedAdvanceMinor,allocatedPayoutMinor:allocation.allocatedPayoutMinor}):{advanceDebits:ledger?.advanceDebits??0,payoutDebits:ledger?.payoutDebits??0};
     const { moneyTaken } = computeEmployeeWithdrawalBuckets({
-      advanceDebits: ledger?.advanceDebits ?? 0,
-      payoutDebits: ledger?.payoutDebits ?? 0,
+      ...ordinary,
       salaryAndTarget: liveSalaryAndTarget,
       revenue: fundingCredits,
     });
+    const typedSettlement=productSettlements.get(employeeId);
+    const productSettlementCredits=typedSettlement?.productClaimSettlementCredits??0;
+    const productSettlementDebits=typedSettlement?.productClaimSettlementDebits??0;
+    if(roundMoney(ledger?.productClaimSettlementCredits??0)!==productSettlementCredits||
+       roundMoney(ledger?.productClaimSettlementDebits??0)!==productSettlementDebits)
+      throw Error('Product claim settlement evidence does not match company ledger totals');
+    const ordinarySettlementCredits=roundMoney((ledger?.settlementCredits??0)-productSettlementCredits);
+    const ordinarySettlementDebits=roundMoney((ledger?.settlementDebits??0)-productSettlementDebits);
+    if(ordinarySettlementCredits<0||ordinarySettlementDebits<0)throw Error('Product rollover exceeds total employee settlements');
     const liveAdvanceExcess = computePartnersAdvanceExcess({
-      advanceDebits: ledger?.advanceDebits ?? 0,
-      payoutDebits: ledger?.payoutDebits ?? 0,
+      ...ordinary,
       salaryAndTarget: liveSalaryAndTarget,
       fundingCredits,
       // Settlement includes incoming prior-month carryover, inter-branch credit,
       // and their reversals. Net coverage is not a new salary or shop expense.
-      settlementCredits: ledger?.settlementCredits ?? 0,
-      settlementDebits: ledger?.settlementDebits ?? 0,
+      settlementCredits: ordinarySettlementCredits,
+      settlementDebits: ordinarySettlementDebits,
     });
 
     const override = useLiveNumbers

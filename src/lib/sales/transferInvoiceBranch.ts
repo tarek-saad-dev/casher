@@ -1,3 +1,4 @@
+import { assertNoUncoordinatedProductMutation } from '@/lib/services/productTargetCorrectionService';
 import 'server-only';
 import { sql } from '@/lib/db';
 import type { Transaction } from 'mssql';
@@ -89,6 +90,8 @@ export async function transferInvoiceBranch(tx: Transaction, args: {
 }) {
   await assertTransferAccess(tx, args);
   const old = await readTransferOwnership(tx, args.invoiceId, args.sourceBranchId);
+  try{await assertNoUncoordinatedProductMutation(tx,{tenantId:args.tenantId,branchId:args.sourceBranchId,actorUserId:args.userId},args.invoiceId);}
+  catch{throw new InvoiceTransferError('فاتورة المنتجات المرتبطة بتارجت تحتاج تسوية موثقة قبل نقلها لفرع آخر');}
   if (!positiveSqlId(old.BusinessDayID)) throw new InvoiceTransferError('الفاتورة غير مرتبطة بيوم عمل صالح');
   const targetResult = await new sql.Request(tx)
     .input('shift', sql.Int, args.targetShiftId).input('target', sql.Int, args.targetBranchId)
