@@ -4,6 +4,7 @@ import { ensureTblProImageUrlColumn, tblProImageUrlSelect } from '@/lib/migratio
 import { invalidatePublicBookingServicesCache } from '@/lib/booking/publicBookingServices';
 import { authenticate, isAuthResult } from '@/lib/api-auth';
 import { isTenantCategory } from '@/lib/catalog/tenantCatalogGuards';
+import { canonicalCatalogKind, resolveCatalogWriteKind } from '@/lib/catalog/catalogItemKind';
 
 // PUT /api/services/[id] — update a service
 export async function PUT(
@@ -22,7 +23,7 @@ export async function PUT(
     }
 
     const body = await req.json();
-    const { ProName, ProNameAr, SPrice1, Bonus, CatID, isActive, ImageUrl } = body;
+    const { ProName, ProNameAr, SPrice1, Bonus, CatID, isActive, ImageUrl, ProType } = body;
 
     if (!ProName || !ProName.trim()) {
       return NextResponse.json({ error: 'اسم الخدمة مطلوب' }, { status: 400 });
@@ -47,9 +48,26 @@ export async function PUT(
       return NextResponse.json({ error: 'التصنيف غير موجود' }, { status: 404 });
     }
 
+    const existing = await db.request().input('tenantId', sql.UniqueIdentifier, auth.tenantId)
+      .input('ProID', sql.Int, serviceId).query(`
+        SELECT p.ProType, c.CatType
+        FROM dbo.TblPro p LEFT JOIN dbo.TblCat c ON c.CatID=p.CatID AND c.TenantId=p.TenantId
+        WHERE p.ProID=@ProID AND p.TenantId=@tenantId
+      `);
+    const current = existing.recordset[0];
+    if (!current) return NextResponse.json({ error: 'الخدمة غير موجودة' }, {status:404});
+    const selected = CatID ? await db.request().input('tenantId', sql.UniqueIdentifier, auth.tenantId)
+      .input('CatID', sql.Int, Number(CatID))
+      .query('SELECT CatType FROM dbo.TblCat WHERE CatID=@CatID AND TenantId=@tenantId') : null;
+    const resolved = resolveCatalogWriteKind({ requested: ProType, existingItem: current.ProType,
+      existingCategory: current.CatType, selectedCategory: selected?.recordset[0]?.CatType });
+    if ('error' in resolved) return NextResponse.json({ error: 'راجع نوع الصنف والفئة؛ لا يمكن تغيير نوع مسجل متعارض' }, { status: 400 });
+    const savedKind = canonicalCatalogKind(current.ProType) ? current.ProType : resolved.kind;
     const dbReq = db.request()
       .input('tenantId', sql.UniqueIdentifier, auth.tenantId)
       .input('ProID', serviceId)
+      .input('ProType', sql.NVarChar(20), savedKind)
+      .input('ExpectedProType', sql.NVarChar(20), current.ProType ?? '')
       .input('ProName', ProName.trim())
       .input('ProNameAr', ProNameAr?.trim() || null)
       .input('SPrice1', SPrice1)
@@ -65,17 +83,17 @@ export async function PUT(
 
     const result = await dbReq.query(`
         UPDATE [dbo].[TblPro]
-        SET ProName = @ProName, 
+        SET ProType = @ProType, ProName = @ProName, 
             ProNameAr = @ProNameAr,
             SPrice1 = @SPrice1, 
             Bonus = @Bonus, 
             CatID = @CatID, 
             isDeleted = @isDeleted${imageUrlSet}
-        WHERE ProID = @ProID AND TenantId = @tenantId;
+        WHERE ProID = @ProID AND TenantId = @tenantId AND ISNULL(ProType, N'') = @ExpectedProType;
         
         SELECT 
-          p.ProID, p.ProName, p.ProNameAr, p.SPrice1, p.Bonus, p.CatID, p.isDeleted,
-          c.CatName,
+          p.ProID, p.ProName, p.ProNameAr, p.SPrice1, p.Bonus, p.CatID, p.isDeleted, p.ProType,
+          c.CatName, c.CatType,
           ISNULL(pop.SalesCount, 0) AS SalesCount,
           ${imageUrlCol}
         FROM [dbo].[TblPro] p
@@ -92,6 +110,7 @@ export async function PUT(
       return NextResponse.json({ error: 'الخدمة غير موجودة' }, { status: 404 });
     }
 
+    if ((result.rowsAffected[0] ?? 0) !== 1) return NextResponse.json({ error: 'بيانات الصنف تغيرت، أعد فتح الصفحة' }, {status:409});
     const updatedService = result.recordset[0];
     invalidatePublicBookingServicesCache();
     return NextResponse.json(updatedService);

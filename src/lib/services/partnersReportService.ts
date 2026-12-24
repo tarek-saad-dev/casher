@@ -15,6 +15,8 @@ import {
   getMonthlyExpensesByCategory,
 } from '@/lib/services/monthlyExpensesReportService';
 import { getEmployeeLedgerSummary } from '@/lib/services/employeeLedgerService';
+import { getPartnerEntitlementEvidence } from '@/lib/services/partnerEntitlementEvidenceService';
+import { projectPartnerEntitlement } from '@/lib/reports/partnerEmployeeEntitlement';
 import {
   computeEmployeeWithdrawalBuckets,
   computePartnersAdvanceExcess,
@@ -145,7 +147,7 @@ export async function buildPartnersMonthlyReport(
       : 0,
   }));
 
-  const { employeeSummary } = mapPartnersEmployeeRows({
+  const { employeeSummary: legacyEmployeeSummary } = mapPartnersEmployeeRows({
     year,
     month,
     actualRevenueByEmployee,
@@ -157,7 +159,22 @@ export async function buildPartnersMonthlyReport(
     numbersMode,
   });
 
+  const entitlementEvidence = await getPartnerEntitlementEvidence({
+    tenantId, branchId, payrollMonth: ledgerMonth, start: period.startDate, end: period.endDate,
+    includeCash: numbersMode === 'live',
+  });
+  const employeeSummary = legacyEmployeeSummary.map(row => ({
+    ...row,
+    entitlement: projectPartnerEntitlement({
+      gross: row.salaryAndTarget,
+      evidence: entitlementEvidence.get(row.employeeId) ?? { deductions: 0, verifiedPeriodWithdrawals: null },
+      basis: numbersMode === 'live' ? 'ledger' : 'controlled',
+    }),
+  }));
+
   const employeeSummaryTotals = {
+    ...(numbersMode === 'live' ? { totalEntitlementDeductions: employeeSummary.some(row => row.entitlement.net === null) ? null : roundMoney(employeeSummary.reduce((sum, row) => sum + (row.entitlement.basis === 'ledger' ? (row.entitlement.deductions ?? 0) : 0), 0)) } : {}),
+    totalNetEntitlement: employeeSummary.some(row => row.entitlement.net === null) ? null : roundMoney(employeeSummary.reduce((sum, row) => sum + (row.entitlement.net ?? 0), 0)),
     totalShopRevenue: roundMoney(
       employeeSummary.reduce((sum, row) => sum + (row.shopRevenue ?? 0), 0)
     ),

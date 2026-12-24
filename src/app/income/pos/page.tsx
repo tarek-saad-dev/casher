@@ -188,6 +188,9 @@ export default function PosPage() {
   const [printOpen, setPrintOpen] = useState(false);
   const [splitPaymentActive, setSplitPaymentActive] = useState(false);
   const [editingSaleId, setEditingSaleId] = useState<number | null>(null);
+  const [replacementCorrectionEventId,setReplacementCorrectionEventId]=useState<string|null>(null);
+  const [replacementOriginalInvoiceId,setReplacementOriginalInvoiceId]=useState<number|null>(null);
+  const replacementHydrated=useRef(false);
   const [decemberQuote, setDecemberQuote] = useState<(DecemberOffer&{key:string})|null>(null);
   const [decemberProposal,setDecemberProposal]=useState<(DecemberOffer&{key:string})|null>(null);
   const [decemberSaleVersion,setDecemberSaleVersion]=useState(0);
@@ -631,7 +634,7 @@ export default function PosPage() {
     if (sessionLoading || viewBranch?.branchId == null) return;
     reset();
     setCutClubVoucherCode('');
-    setEditingSaleId(null);
+    setEditingSaleId(null); setReplacementCorrectionEventId(null); setReplacementOriginalInvoiceId(null);
     setSplitPaymentActive(false);
     setSaveError('');
     setVouchersOpen(false);
@@ -682,6 +685,9 @@ export default function PosPage() {
       return;
     }
 
+    if(replacementCorrectionEventId && !window.confirm('هل تم تحصيل المبلغ الجديد فعليًا مرة أخرى بنفس طريقة الدفع؟'))return;
+    const correctionReason=editingSaleId!==null ? window.prompt('سبب تعديل الفاتورة (لا يغيّر مبلغ التحصيل أو طريقة الدفع)')?.trim() : undefined;
+    if(editingSaleId!==null && !correctionReason){setSaveError('سبب تعديل الفاتورة مطلوب');return;}
     saveLockRef.current = true;
     setSaving(true);
     setSaveError('');
@@ -761,6 +767,8 @@ export default function PosPage() {
         ? `مبيعات / ${state.customer.Name}`
         : 'مبيعات';
       const payload = {
+        ...(editingSaleId!==null ? {reason:correctionReason} : {}),
+        ...(replacementCorrectionEventId ? {replacementCorrectionEventId} : {}),
         clientId: state.customer?.ClientID || null,
         items: state.items.map(i => ({
           proId: i.ProID,
@@ -831,7 +839,7 @@ export default function PosPage() {
       setDecemberSaleVersion(v=>v+1);
       setActiveHandoffId(null);
       setHandoffBanner(null);
-      setEditingSaleId(null);
+      setEditingSaleId(null); setReplacementCorrectionEventId(null); setReplacementOriginalInvoiceId(null);
       setSplitPaymentActive(false);
       setSaveError('');
 
@@ -943,7 +951,7 @@ export default function PosPage() {
       setSaving(false);
       console.log('[POS SAVE] END', { requestId });
     }
-  }, [state, totals, reset, addToast, paymentMethods, editingSaleId, saveLockRef, ensureShiftWrite, loadRetailProducts, decemberQuote, decemberProposal, decemberKey, decemberBusy, decemberMember, permanentReferral, referralStale, activeHandoffId, cutClubStagingEnabled, cutClubVoucherCode, cutClubApplied, cutClubBusy]);
+  }, [state, totals, reset, addToast, paymentMethods, editingSaleId, replacementCorrectionEventId, saveLockRef, ensureShiftWrite, loadRetailProducts, decemberQuote, decemberProposal, decemberKey, decemberBusy, decemberMember, permanentReferral, referralStale, activeHandoffId, cutClubStagingEnabled, cutClubVoucherCode, cutClubApplied, cutClubBusy]);
 
   // ───────────────── Keyboard shortcuts ─────────────────
   useEffect(() => {
@@ -982,7 +990,7 @@ export default function PosPage() {
     setPermanentReferral(null);setDecemberQuote(null);setDecemberProposal(null);setDecemberError(null);setDecemberMember(null);
     setActiveHandoffId(null);
     setHandoffBanner(null);
-    setEditingSaleId(null);
+    setEditingSaleId(null); setReplacementCorrectionEventId(null); setReplacementOriginalInvoiceId(null);
     setSplitPaymentActive(false);
     setSaveError('');
   }, [reset, setSplitPaymentActive]);
@@ -1027,9 +1035,9 @@ export default function PosPage() {
   }, [findStaffById, setBarber, clearItems, addItem, setPaymentMethod]);
 
   // ───────────────── Edit sale functionality ─────────────────
-  const handleEditSale = useCallback(async (saleId: number) => {
+  const handleEditSale = useCallback(async (saleId: number, replacementId?:string) => {
     try {
-      const response = await fetch(`/api/sales/${saleId}`);
+      const response = await fetch(replacementId ? `/api/sales/corrections/${encodeURIComponent(replacementId)}/reentry` : `/api/sales/${saleId}`);
       const data = await response.json();
 
       if (!response.ok) {
@@ -1052,6 +1060,8 @@ export default function PosPage() {
         };
         setCustomer(customer);
       }
+
+      if(replacementId&&!data.ClientID)setCustomer(null);
 
       // 2. Load header discount into editable invoice discount fields
       const headerDis = Number(data.Dis || 0);
@@ -1112,15 +1122,25 @@ export default function PosPage() {
       }
 
       // 5. Set editing mode
-      setEditingSaleId(saleId);
+      setEditingSaleId(replacementId?null:saleId);
+      setReplacementCorrectionEventId(replacementId??null);
+      setReplacementOriginalInvoiceId(replacementId?Number(data.originalInvoiceId):null);
 
       // 6. Show success message
-      addToast('info', 'تم تحميل بيانات الفاتورة للتعديل');
+      addToast('info', replacementId?'تم تحميل الفاتورة الأصلية لإعادة تسجيلها كفاتورة جديدة؛ أكد التحصيل الفعلي قبل الحفظ':'تم تحميل بيانات الفاتورة للتعديل');
 
     } catch (e: any) {
       addToast('error', e.message || 'فشل تحميل بيانات الفاتورة');
     }
   }, [findStaffById, setCustomer, clearItems, addItem, setDiscountPercent, setDiscountValue, setPaymentMethod, setPaymentAllocations, paymentMethods, addToast]);
+
+  useEffect(()=>{
+    if(replacementHydrated.current||paymentMethods.length===0)return;
+    const id=new URLSearchParams(window.location.search).get('replacementCorrectionEventId');
+    if(!id)return;
+    replacementHydrated.current=true;
+    void handleEditSale(0,id);
+  },[paymentMethods.length,handleEditSale]);
 
   const handlePaymentMethodSelect = useCallback((id: number) => {
     setPaymentMethod(id);
@@ -1249,7 +1269,7 @@ export default function PosPage() {
     } : undefined,
   };
 
-  const invoiceLabel = editingSaleId
+  const invoiceLabel = replacementOriginalInvoiceId ? `إعادة تسجيل #${replacementOriginalInvoiceId}` : editingSaleId
     ? `تعديل #${editingSaleId}`
     : state.items.length > 0
       ? `مسودة — ${state.items.length} خدمات`

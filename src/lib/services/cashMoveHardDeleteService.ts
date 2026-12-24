@@ -12,6 +12,7 @@
 import 'server-only';
 
 import { sql } from '@/lib/db';
+import { EMPLOYEE_SETTLEMENT_SINGLE_LEG_GUARD_SQL } from '@/apps/treasury/internal/assertSingleMovementCanChange';
 
 export interface CashMoveForDelete {
   ID: number;
@@ -72,6 +73,7 @@ export async function deleteLedgerEntriesLinkedToCashMove(
     const result = await new sql.Request(tx)
       .input('cashMoveId', sql.Int, cashMoveId)
       .query(`
+        ${EMPLOYEE_SETTLEMENT_SINGLE_LEG_GUARD_SQL}
         DELETE FROM dbo.TblEmpLedgerEntry
         WHERE CashMoveID = @cashMoveId
       `);
@@ -95,6 +97,7 @@ export async function deleteCashMoveHard(
     const result = await new sql.Request(tx)
       .input('cashMoveId', sql.Int, cashMoveId)
       .query(`
+        ${EMPLOYEE_SETTLEMENT_SINGLE_LEG_GUARD_SQL}
         DELETE FROM dbo.TblCashMove
         WHERE ID = @cashMoveId
       `);

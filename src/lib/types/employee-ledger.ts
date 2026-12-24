@@ -87,6 +87,9 @@ export interface EmpLedgerTableBranch {
  * (= ledger credits − debits; payout/revenueWithdrawal/advance are withdrawal-bucket slices).
  */
 export interface EmpLedgerEmployeeBranchBreakdown {
+  /** Exact typed payroll components for the net month comparison; unrelated account math is unchanged. */
+  exactTargetCredits?: number;
+  actualDeductionDebits?: number;
   branchId: number;
   branchCode: EmpLedgerTableBranchCode;
   branchName: string;

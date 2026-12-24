@@ -1,7 +1,6 @@
 import { denyEditOfStagingClaimedSale, reverseStagingClaimBeforeSaleDeletion, assertNoCutClubInternalPayment, getStagingClaimAuditSnapshot } from '@/lib/cut-club/stagingInvoiceClaim';
 import { assertReferralInvoiceNotMutated } from '@/lib/referrals/referralInvoiceMutationGuard';
 import { getReferralRefundAuditSnapshot, reverseReferralInvoiceOnFullRefund } from '@/lib/referrals/referralInvoiceRefund.service';
-import { assertInvoiceOwnershipUnchanged } from '@/lib/sales/transferInvoiceBranch';
 import { guardDecemberInvoiceMutation } from '@/lib/campaigns/december-exam/stagingInvoiceReferral';
 import { NextRequest, NextResponse } from "next/server";
 import { getPool, sql } from "@/lib/db";
@@ -31,6 +30,10 @@ import {
   requireActiveBranchContext,
 } from '@/lib/branch';
 import { requireTenantSession } from '@/lib/api-auth';
+import { proveInvoiceCorrection, type CorrectionProof } from '@/lib/sales/invoiceCorrectionGuard';
+import { recordInvoiceCorrectionEvent } from '@/lib/sales/invoiceCorrectionEvent';
+import { buildPosPortsForStaffUser } from '@/lib/posComposition';
+import { removeSaleCashMove, reverseLegacySaleForCorrection } from '@/apps/treasury/public';
 
 // GET /api/sales/[id] — Get sale by invID for printing
 export async function GET(
@@ -152,6 +155,8 @@ export async function PUT(
     const userID = sessionUser.UserID;
 
     const body = await req.json();
+    const correctionReason = typeof body.reason === "string" ? body.reason.trim() : "";
+    if(!correctionReason || correctionReason.length>500) return NextResponse.json({error:"سبب تعديل الفاتورة مطلوب (حتى 500 حرف)"},{status:400});
     if(body.cutClubVoucherCode!=null&&body.cutClubVoucherCode!=='')
       return NextResponse.json({error:'استبدال قسيمة CUT CLUB يتطلب فاتورة جديدة'},{status:409});
 
@@ -162,6 +167,7 @@ export async function PUT(
     );
     if (!loaded.ok) return loaded.response;
     const ownership = loaded.ownership;
+    let correctionProof:CorrectionProof;
 
     if (!body.items || body.items.length === 0)
       return NextResponse.json({ error: 'يجب إضافة خدمة واحدة على الأقل' }, { status: 400 });
@@ -216,9 +222,10 @@ export async function PUT(
       request: req,
       actionMethod: 'PUT',
       endpointPath: `/api/sales/${invID}`,
-      reason: body.reason || body.notes || null,
+      reason: correctionReason,
       loadOldData: async (transaction) => {
-        await assertInvoiceOwnershipUnchanged(transaction, invID, ownership);
+        await denyEditOfStagingClaimedSale(transaction,invID);
+        correctionProof=await proveInvoiceCorrection(transaction,{tenantId:String(sessionUser.TenantId),invoiceId:invID,ownership,action:'edit',body});
         const snapshot = isPosPortEnabled()
           ? await getSaleSnapshot(transaction, invID)
           : await getInvoiceSnapshot(transaction, invID);
@@ -231,6 +238,8 @@ export async function PUT(
         // Both legacy update paths default a missing/zero header to method 1.
         await assertNoCutClubInternalPayment(transaction, Number(body.paymentMethodId || 1), body.paymentAllocations ?? []);
         const updateInput = {
+        preserveCash:true,
+        lineKinds:correctionProof.lineKinds,
         clientId: body.clientId,
         subTotal: body.subTotal,
         dis: body.dis,
@@ -239,7 +248,7 @@ export async function PUT(
         totalBonus: body.totalBonus,
         payCash: body.payCash,
         payVisa: body.payVisa,
-        paymentMethodId: body.paymentMethodId,
+        paymentMethodId: correctionProof.paymentMethodId,
         notes: body.notes,
         items: body.items.map((item: InvoiceItemInput) => ({
           proId: item.proId,
@@ -268,6 +277,7 @@ export async function PUT(
           : await getInvoiceSnapshot(transaction, invID);
         return snapshot as unknown as Record<string, unknown> | null;
       },
+      afterAuditInsert: async ({transaction,auditId,oldData,newData}) => recordInvoiceCorrectionEvent(transaction,{tenantId:String(sessionUser.TenantId),invoiceId:invID,ownership,actorUserId:userID,actorDisplayName:sessionUser.UserName,reason:correctionReason,proof:correctionProof,oldData,newData,auditId}),
       beforeCommit: async ({ transaction, oldData, newData }) => {
         const { enqueueTargetRecalcFromInvoiceSnapshots } = await import(
           '@/lib/payroll/employee-target/employee-target-invoice-sync'
@@ -347,7 +357,7 @@ export async function DELETE(
     const body = await req.json().catch(() => ({}));
     const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
 
-    if (!reason) {
+    if (!reason || reason.length>500) {
       return NextResponse.json(
         { success: false, error: 'سبب مسح فاتورة المبيعات مطلوب' },
         { status: 400 },
@@ -363,6 +373,8 @@ export async function DELETE(
 
     let targetRecalcScopes: import('@/lib/payroll/employee-target/employee-target-recalc-scope').TargetRecalcScope[] = [];
 
+    let correctionProof:CorrectionProof;
+    let reversalCashMoveId:number|undefined;
     const auditResult = await executeAuditedAction({
       actionType: 'delete_invoice',
       retryConfirmedDeadlocks: true,
@@ -373,7 +385,7 @@ export async function DELETE(
       endpointPath: `/api/sales/${invID}`,
       reason,
       loadOldData: async (transaction) => {
-        await assertInvoiceOwnershipUnchanged(transaction, invID, loaded.ownership);
+        correctionProof=await proveInvoiceCorrection(transaction,{tenantId:String(session.TenantId),invoiceId:invID,ownership:loaded.ownership,action:'cancel',body});
         const snapshot = isPosPortEnabled()
           ? await getSaleSnapshot(transaction, invID)
           : await getInvoiceSnapshot(transaction, invID);
@@ -393,11 +405,32 @@ export async function DELETE(
           trustedBranchId:loaded.ownership.branchId,
           invoiceId:invID,
         });
+        if(correctionProof.disposition==='refund'){
+          const ports=await buildPosPortsForStaffUser(session.UserID);
+          if(String(ports.tenantId).toLowerCase()!==String(session.TenantId).toLowerCase()) throw new Error('تعذر إثبات منشأة رد الدفع');
+          let reversalId:number;
+          if(correctionProof.registryCashId){
+            const reversal=await removeSaleCashMove(transaction,ports.actor,{tenantId:String(session.TenantId),saleInvId:invID,invType:'مبيعات'});
+            if(!reversal.treasuryOwned || !reversal.reversedCashMoveId) throw new Error('رد الخزنة غير مثبت');
+            reversalId=reversal.reversedCashMoveId;
+          }else{
+            reversalId=await reverseLegacySaleForCorrection(transaction,{tenantId:String(session.TenantId),branchId:loaded.ownership.branchId,
+              businessDayId:loaded.ownership.businessDayId!,shiftMoveId:loaded.ownership.shiftMoveId!,invoiceId:invID,cashMoveId:correctionProof.legacyCashId!});
+          }
+          const check=await new sql.Request(transaction).input('original',sql.Int,correctionProof.cashIds[0]).input('reverse',sql.Int,reversalId).query(`
+            SELECT r.ID FROM dbo.TblCashMove r JOIN dbo.TblCashMove o ON o.ID=r.ReversalOfCashMoveId
+            WHERE r.ID=@reverse AND o.ID=@original AND o.IsReversed=1
+              AND r.BranchID=o.BranchID AND r.BusinessDayID=o.BusinessDayID
+              AND r.PaymentMethodID=o.PaymentMethodID AND r.GrandTolal=-o.GrandTolal AND r.inOut=o.inOut`);
+          if(check.recordset.length!==1)throw new Error('طرفا الرد المالي غير متطابقين');
+          reversalCashMoveId=reversalId;
+        }
         return isPosPortEnabled()
-          ? deleteSale(transaction, invID, loaded.ownership.branchId, session.UserID)
-          : deleteInvoice(transaction, invID, loaded.ownership.branchId);
+          ? deleteSale(transaction, invID, loaded.ownership.branchId, session.UserID,true)
+          : deleteInvoice(transaction, invID, loaded.ownership.branchId,true);
       },
       loadNewData: async () => null,
+      afterAuditInsert: async ({transaction,auditId,oldData,newData}) => recordInvoiceCorrectionEvent(transaction,{tenantId:String(session.TenantId),invoiceId:invID,ownership:loaded.ownership,actorUserId:session.UserID,actorDisplayName:session.UserName,reason,proof:correctionProof,oldData,newData,auditId,reversalCashMoveId}),
       beforeCommit: async ({ transaction, oldData }) => {
         const { enqueueTargetRecalcFromInvoiceSnapshots } = await import(
           '@/lib/payroll/employee-target/employee-target-invoice-sync'
