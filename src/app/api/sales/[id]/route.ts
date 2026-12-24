@@ -6,6 +6,7 @@ import { guardDecemberInvoiceMutation } from '@/lib/campaigns/december-exam/stag
 import { NextRequest, NextResponse } from "next/server";
 import { getPool, sql } from "@/lib/db";
 import { executeAuditedAction, isAuditedActionError } from '@/lib/sensitiveActionAudit';
+import { queueReferralTreeSync } from '@/lib/referrals/tree/treeEngine';
 import type { InvoiceItemInput } from '@/lib/actions/invoiceActions';
 import { parseGroomPackageMetadataNote } from '@/lib/booking/groomPackageBooking';
 import { loadPackageDisplayInfo } from '@/lib/catalog/packageDisplayInfo';
@@ -282,6 +283,9 @@ export async function PUT(
       },
     });
 
+    // CUT CLUB referral tree (off unless switched on): an edit can change whether the invoice counts.
+    queueReferralTreeSync(invID, 'sale');
+
     // Recalculate loyalty points after the audited transaction commits
     if (body.clientId) {
       try {
@@ -418,6 +422,10 @@ export async function DELETE(
         actorUserId: session.UserID,
       });
     }
+
+    // CUT CLUB referral tree (off unless CUT_CLUB_REFERRAL_TREE_ENABLED): take back rewards that rested on
+    // this invoice, in its own transaction after the delete committed.
+    queueReferralTreeSync(invID, 'refund');
 
     return NextResponse.json({
       success: true,

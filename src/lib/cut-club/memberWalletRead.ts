@@ -46,6 +46,7 @@ const movementLabels: Record<string,string> = {
   ADJUST_SUBTRACT:'خصم نقاط', REVERSAL:'عكس فاتورة',
   REDEEM:'استبدال مكافأة', STORE_PURCHASE:'شراء مكافأة',
   REFERRAL_BONUS:'مكافأة إحالة',
+  REFERRAL_TREE_BONUS:'مكافأة شجرة الإحالة', REFERRAL_TREE_REVERSAL:'سحب مكافأة شجرة',
 };
 
 export async function loadCutClubWallet(sessionToken: unknown): Promise<MemberWalletPayload | null> {

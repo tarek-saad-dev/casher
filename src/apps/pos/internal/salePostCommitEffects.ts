@@ -15,6 +15,7 @@ import {
 } from '@/lib/sales/employee-sale-whatsapp';
 import type { TargetRecalcScope } from '@/lib/payroll/employee-target/employee-target-recalc-scope';
 import type { InvoicePaymentAllocationInput } from './legacySaleRepository';
+import { queueReferralTreeSync } from '@/lib/referrals/tree/treeEngine';
 
 export type SalePostCommitEffectsInput = {
   invID: number;
@@ -46,6 +47,9 @@ export function runSalePostCommitEffects(input: SalePostCommitEffectsInput): voi
     branchName,
     targetRecalcScopes,
   } = input;
+
+  // CUT CLUB referral tree (off unless CUT_CLUB_REFERRAL_TREE_ENABLED): own transaction, never undoes the sale.
+  if (clientId && !input.cutClubVoucherRedeemed) queueReferralTreeSync(invID, 'sale');
 
   if (targetRecalcScopes.length > 0) {
     void import('@/lib/payroll/employee-target/employee-target-invoice-sync').then(
