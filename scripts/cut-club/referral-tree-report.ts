@@ -43,7 +43,7 @@ async function main() {
       if (!s.recordset.length) console.log('Saved settings: none (no payouts until the owner saves them in admin CUT CLUB)');
       const a = await pool.request().query<{ Kind: string; Status: string; N: number; Coins: number; Gems: number }>(
         'SELECT Kind,Status,COUNT_BIG(*) AS N,ISNULL(SUM(CAST(Coins AS BIGINT)),0) AS Coins,ISNULL(SUM(Gems),0) AS Gems FROM dbo.CutClubReferralTreeAward GROUP BY Kind,Status ORDER BY Kind,Status');
-      console.log(`Tree rewards so far: ${a.recordset.length ? a.recordset.map(r => `${r.Kind}/${r.Status}=${r.N} (${r.Coins} coins, ${r.Gems} gems)`).join(', ') : 'none'}`);
+      console.log(`Tree rewards so far: ${a.recordset.length ? a.recordset.map((r: { Kind: string; Status: string; N: number; Coins: number; Gems: number }) => `${r.Kind}/${r.Status}=${r.N} (${r.Coins} coins, ${r.Gems} gems)`).join(', ') : 'none'}`);
     }
     const sizes = await pool.request().query<{ Direct: number; Level2: number }>(`
       SELECT COUNT_BIG(DISTINCT c1.ReferredClientID) AS Direct,COUNT_BIG(DISTINCT c2.ReferredClientID) AS Level2
@@ -52,13 +52,13 @@ async function main() {
         AND c2.Status=N'APPLIED' AND c2.ReferredClientID<>c1.ReferrerClientID
       WHERE c1.Status=N'APPLIED' GROUP BY c1.TenantId,c1.ReferrerClientID`);
     const depth = settings.milestones.depth;
-    const treeSizes = sizes.recordset.map(r => Number(r.Direct) + (depth === 2 ? Number(r.Level2) : 0));
+    const treeSizes = sizes.recordset.map((r: { Direct: number; Level2: number }) => Number(r.Direct) + (depth === 2 ? Number(r.Level2) : 0));
     console.log(`Customers with a tree (at least one friend who paid): ${treeSizes.length}`);
-    console.log(`Friends who paid a first visit with a code: ${sizes.recordset.reduce((n, r) => n + Number(r.Direct), 0)}`);
-    console.log(`Customers with level-2 people: ${sizes.recordset.filter(r => Number(r.Level2) > 0).length}`);
+    console.log(`Friends who paid a first visit with a code: ${sizes.recordset.reduce((n: number, r: { Direct: number; Level2: number }) => n + Number(r.Direct), 0)}`);
+    console.log(`Customers with level-2 people: ${sizes.recordset.filter((r: { Direct: number; Level2: number }) => Number(r.Level2) > 0).length}`);
     console.log(`Biggest tree (people within ${depth} level(s)): ${treeSizes.length ? Math.max(...treeSizes) : 0}`);
     for (const step of settings.milestones.steps)
-      console.log(`Would reach the ${step.size}-people milestone at switch-on: ${treeSizes.filter(n => n >= step.size).length}`);
+      console.log(`Would reach the ${step.size}-people milestone at switch-on: ${treeSizes.filter((n: number) => n >= step.size).length}`);
   } finally {
     await closePool?.();
   }

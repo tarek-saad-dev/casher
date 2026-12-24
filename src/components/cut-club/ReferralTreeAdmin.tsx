@@ -48,7 +48,7 @@ function SettingsPanel(){
     if(!b?.ok){setData('error');return;}
     setData(b);setDraft(JSON.parse(JSON.stringify(b.settings)));
   },[]);
-  useEffect(()=>{let live=true;void Promise.resolve().then(()=>live&&load());return ()=>{live=false;};},[load]);
+  useEffect(()=>{let live=true;void Promise.resolve().then(()=>{if(live)void load();});return ()=>{live=false;};},[load]);
   if(data==='off')return <p className="text-sm text-muted-foreground">شجرة الإحالات لسه مقفولة على السيستم.</p>;
   if(data==='error')return <div role="alert" className="flex items-center gap-3"><p>تعذر تحميل إعدادات الشجرة.</p><Button variant="outline" onClick={()=>{setData(null);void load();}}>إعادة المحاولة</Button></div>;
   if(!data||!draft)return <p role="status">جاري التحميل…</p>;
