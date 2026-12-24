@@ -108,7 +108,13 @@ describe.runIf(process.env.DAILY_TREASURY_INCOME_STAGING === '1')('daily treasur
         (14,N'CASHER_BOOT',1078,N'Styling',N'serv',NULL,NULL,'20261221'),
         (15,N'CASHER_BOOT',1078,N'Styling',N'unknown',N'pro',NULL,'20261221'),
         (16,N'CASHER_BOOT',1078,N'Styling',NULL,NULL,NULL,'20261201'),
-        (17,N'CASHER_BOOT',1078,N'Styling',NULL,NULL,NULL,'20261130')
+        (17,N'CASHER_BOOT',1078,N'Styling',NULL,NULL,NULL,'20261130'),
+        (18,N'CASHER_BOOT',1057,N'Full Highlights',NULL,NULL,NULL,'20261223'),
+        (19,N'CASHER_BOOT',9999,N'New typed service',NULL,NULL,N'service','20261223'),
+        (20,N'CASHER_BOOT',9999,N'New typed service',NULL,N'services',NULL,'20261223'),
+        (21,N'CASHER_BOOT',9999,N'Conflict',NULL,N'serv',N'pro','20261223'),
+        (22,N'CASHER_BOOT',1057,N'Full Highlights',N'pro',N'serv',N'serv','20261223'),
+        (23,N'OTHER',9999,N'Other typed',NULL,NULL,N'serv','20261223')
       ) fixture(id, tenantCode, productId, productName, detailType, catalogType, categoryType, receiptDate)
       CROSS APPLY (SELECT fixture.detailType AS ProType) d
       CROSS APPLY (SELECT fixture.productId AS ProID, fixture.productName AS ProName, fixture.catalogType AS ProType) p
@@ -125,6 +131,7 @@ describe.runIf(process.env.DAILY_TREASURY_INCOME_STAGING === '1')('daily treasur
     `);
     expect(fixtures.recordset.map(row => row.kind)).toEqual([
       'serv','serv','serv','serv','serv',null,'product','pro','pro',null,null,null,null,'serv','unknown','serv',null,
+      'serv','serv','serv',null,'pro',null,
     ]);
     const scope = 'cm.BranchID = @branchId AND cm.invDate >= @dateFrom AND sm.ID = @shiftMoveId';
     const scopedSql = dailyTreasuryIncomeSql(scope);
