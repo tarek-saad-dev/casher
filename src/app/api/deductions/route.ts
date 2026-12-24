@@ -1,3 +1,6 @@
+import { isFinancialReportClassificationEnabled } from '@/lib/accounting/financialReportFlags';
+import { DEDUCTION_REPLAY_SQL } from '@/lib/treasury/deductionReplaySql';
+import { deductionCommandHash, parseDeductionRequestKey } from '@/lib/treasury/deductionReplay';
 import { NextRequest, NextResponse } from 'next/server';
 import { liveCashMovePredicate } from '@/lib/treasury/liveCashMoveSql';
 import { getPool, sql, allocateInvID } from '@/lib/db';
@@ -9,7 +12,7 @@ import {
   syncAdvanceLedgerForDeductionCashMove,
 } from '@/lib/services/employeeLedgerDualWrite';
 import { getCairoInvTimeDotStr } from '@/lib/businessDate';
-import { branchErrorResponse } from '@/lib/branch/operationalGates';
+import { branchErrorResponse, resolveBranchDayAndShiftForWrite, lockOperationalWrite } from '@/lib/branch/operationalGates';
 import { ensureTenantFinanceCategory } from '@/platform/masterData/financeCategories';
 import { tenantIdForBranchContext } from '@/platform/masterData/tenantScope';
 
@@ -116,13 +119,16 @@ export async function POST(req: NextRequest) {
     }
     const userID = sessionUser.UserID;
 
+    const captureTypedOffset = process.env.TREASURY_DEDUCTION_OFFSET_CAPTURE_ENABLED === 'true';
+    if (captureTypedOffset && (!isFinancialReportClassificationEnabled() ||
+      process.env.TREASURY_DEDUCTION_OFFSET_CLASSIFICATION_ENABLED !== 'true')) {
+      return NextResponse.json({ error:'التقاط تسويات الخصم متوقف لحد ما يبقى قارئ الإثبات جاهز.',
+        code:'DEDUCTION_CAPTURE_READER_DISABLED' }, { status:503 });
+    }
     const db = await getPool();
     console.log(`[deductions] ──── SAVE DEDUCTION START ──── UserID=${userID}, EmployeeID=${body.employeeId}`);
 
     // ──── Enforce active branch business day + user shift (Phase 1C) ────
-    const { resolveBranchDayAndShiftForWrite, lockOperationalWrite } = await import(
-      '@/lib/branch/operationalGates'
-    );
     const gated = await resolveBranchDayAndShiftForWrite(userID);
     if (!gated.ok) return gated.response;
     const { finalizeCurrentFinancialWrite } = await import('@/lib/branch/financialOwnershipPolicy');
@@ -187,15 +193,23 @@ export async function POST(req: NextRequest) {
 
     // ──── Get or create "معادلة" income category ────
     const settlementCatName = 'معادلة';
-    const settlementExpINID = await ensureTenantFinanceCategory(
-      db,
-      tenantId,
-      settlementCatName,
-      'ايرادات',
-    );
+    // Preserve legacy setup; a typed request must not write even category metadata before replay resolution.
+    const legacySettlementExpINID = captureTypedOffset ? null
+      : await ensureTenantFinanceCategory(db, tenantId, settlementCatName, 'ايرادات');
 
     // ──── Prepare values ────
     const amount = Math.max(0, body.amount);
+    const requestKey = captureTypedOffset ? parseDeductionRequestKey(req.headers.get('Idempotency-Key')) : null;
+    const amountCents = Math.round(amount * 100);
+    if (captureTypedOffset && (!requestKey || !Number.isSafeInteger(amountCents) || amountCents / 100 !== amount
+      || amountCents <= 0 || amountCents > 9999999999)) {
+      return NextResponse.json({ error: 'مرجع الطلب أو قيمة الخصم غير صالحة.' }, { status: 400 });
+    }
+    const commandHash = requestKey ? deductionCommandHash({
+      branchId: gated.branch.branchId, businessDayId: gated.day.id, shiftId: shiftMoveID,
+      date: invDate, employeeId: Number(employee.EmpID), amountCents,
+      methodId: Number(body.paymentMethodId), notes: typeof body.notes === 'string' ? body.notes : '',
+    }) : null;
     const invTime = getCairoInvTimeDotStr();
     const notesText = body.notes || `خصم من راتب ${employee.EmpName}`;
 
@@ -211,7 +225,27 @@ export async function POST(req: NextRequest) {
         shiftSessionId: shiftMoveID,
         requireShift: true,
       });
+      if (requestKey) {
+        const previous = await new sql.Request(transaction)
+          .input('tenantId', sql.UniqueIdentifier, tenantId)
+          .input('requestKey', sql.UniqueIdentifier, requestKey)
+          .query<{ CommandHash: string; BranchId: number; OutCashMoveId: number; ExpenseInvId: number; IncomeInvId: number; ReceiptDate: string; ReceiptTime: string }>(DEDUCTION_REPLAY_SQL);
+        const found = previous.recordset[0];
+        if (found) {
+          if (found.BranchId !== gated.branch.branchId || found.CommandHash !== commandHash) {
+            await transaction.rollback();
+            return NextResponse.json({ error: 'مرجع الطلب مستخدم لتفاصيل خصم مختلفة.' }, { status: 409 });
+          }
+          await transaction.commit();
+          return NextResponse.json({ deductionInvID: found.ExpenseInvId, deductionCashMoveId: found.OutCashMoveId,
+            incomeInvID: found.IncomeInvId, employeeName: employee.EmpName, categoryName: employee.AdvanceCatName,
+            amount, ledgerDualWrite: true, ledgerSync: null, replayed: true, receiptDate: found.ReceiptDate, receiptTime: found.ReceiptTime });
+        }
+      }
       // Allocate invID safely (no TABLOCKX)
+      const settlementExpINID = legacySettlementExpINID
+        ?? await ensureTenantFinanceCategory(transaction, tenantId, settlementCatName, 'ايرادات');
+
       const deductionInvID = await allocateInvID(transaction, 'TblCashMove', 'مصروفات', 5000);
 
       // Insert deduction (employee loan)
@@ -274,17 +308,35 @@ export async function POST(req: NextRequest) {
         .input('BranchID',        sql.Int,              gated.branch.branchId)
         .input('BusinessDayID',   sql.Int,              gated.day.id);
 
-      await incomeReq.query(`
+      const incomeResult = await incomeReq.query<{ ID: number; ReceiptDate: string; ReceiptTime: string }>(`
         INSERT INTO [dbo].[TblCashMove] (
           invID, invType, invDate, invTime, ClientID,
           ExpINID, GrandTolal, inOut, Notes, ShiftMoveID, PaymentMethodID, BranchID, BusinessDayID
-        ) VALUES (
+        ) ${captureTypedOffset ? 'OUTPUT INSERTED.ID, CONVERT(char(10), INSERTED.invDate, 23) AS ReceiptDate, INSERTED.invTime AS ReceiptTime' : ''} VALUES (
           @invID, @invType, @invDate, @invTime, @ClientID,
           @ExpINID, @GrandTolal, @inOut, @Notes, @ShiftMoveID, @PaymentMethodID, @BranchID, @BusinessDayID
         )
       `);
       console.log(`[deductions]   ✅ Settlement income inserted: invID=${incomeInvID}, Amount=${amount}`);
 
+      if (captureTypedOffset) {
+        const receiptId = incomeResult.recordset[0]?.ID;
+        if (!ledgerResult.ledgerDualWrite || !receiptId) throw new Error('Deduction linkage requires a recorded employee debit and receipt');
+        await new sql.Request(transaction)
+          .input('tenantId', sql.UniqueIdentifier, tenantId)
+          .input('branchId', sql.Int, gated.branch.branchId)
+          .input('outId', sql.Int, deductionCashMoveId)
+          .input('inId', sql.Int, receiptId)
+          .input('actorId', sql.Int, userID)
+          .input('requestKey', sql.UniqueIdentifier, requestKey)
+          .input('commandHash', sql.Char(64), commandHash)
+          .query(`INSERT dbo.TreasuryDeductionOffsetLink(TenantId, BranchId, OutCashMoveId, InCashMoveId, DeductionLedgerEntryId, CreatedByUserId, RequestKey, CommandHash)
+            SELECT @tenantId, @branchId, @outId, @inId, ledger.ID, @actorId, @requestKey, @commandHash
+            FROM dbo.TblEmpLedgerEntry ledger
+            WHERE ledger.CashMoveID=@outId AND ledger.BranchID=@branchId AND ledger.RefID=@outId
+              AND ledger.RefType=N'TblCashMove' AND ledger.EntryReason=N'deduction' AND ledger.EntryDirection=N'debit' AND ledger.IsVoided=0;
+            IF @@ROWCOUNT <> 1 THROW 51022, 'No unique canonical deduction debit to pin', 1;`);
+      }
       await transaction.commit();
       console.log(`[deductions]   ✅ COMMITTED — deductionInvID=${deductionInvID}, incomeInvID=${incomeInvID}`);
       console.log(`[deductions] ──── SAVE DEDUCTION COMPLETE ────`);
@@ -298,6 +350,8 @@ export async function POST(req: NextRequest) {
         amount,
         ledgerDualWrite: ledgerResult.ledgerDualWrite,
         ledgerSync: ledgerResult.outcome ?? null,
+        ...(captureTypedOffset && incomeResult.recordset?.[0] ? {receiptDate:incomeResult.recordset[0].ReceiptDate,
+          receiptTime:incomeResult.recordset[0].ReceiptTime} : {}),
       }, { status: 201 });
     } catch (err) {
       if (err instanceof EmployeeLedgerDualWriteError) {

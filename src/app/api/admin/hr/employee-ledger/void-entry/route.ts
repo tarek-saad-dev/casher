@@ -1,3 +1,4 @@
+import { LinkedDeductionOffsetChangeError } from '@/apps/treasury/internal/assertSingleMovementCanChange';
 import { NextRequest, NextResponse } from 'next/server';
 import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
 import {
@@ -28,6 +29,7 @@ export async function POST(request: NextRequest) {
     const result = await voidReconciliationLedgerEntry(ledgerEntryId, reason, auth.tenantId);
     return NextResponse.json(result);
   } catch (error) {
+    if (error instanceof LinkedDeductionOffsetChangeError) return NextResponse.json({ error:error.message }, { status:409 });
     if (error instanceof EmployeeLedgerCleanupError) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }

@@ -1,3 +1,4 @@
+import { assertDeductionOffsetLegCanChange } from '@/apps/treasury/internal/assertSingleMovementCanChange';
 import 'server-only';
 
 import { getPool, sql } from '@/lib/db';
@@ -224,7 +225,10 @@ export async function voidReconciliationLedgerEntry(
   }
 
   const db = await getPool();
-  const entryResult = await db.request()
+  const tx = new sql.Transaction(db);
+  await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+  try {
+  const entryResult = await new sql.Request(tx)
     .input('ledgerEntryId', sql.Int, ledgerEntryId)
     .input('tenantId', sql.UniqueIdentifier, requireHrTenantId(tenantId, 'voidReconciliationLedgerEntry'))
     .query(`
@@ -234,7 +238,7 @@ export async function voidReconciliationLedgerEntry(
         l.RefType,
         l.CashMoveID,
         l.IsVoided
-      FROM dbo.TblEmpLedgerEntry l
+      FROM dbo.TblEmpLedgerEntry l WITH(UPDLOCK,HOLDLOCK)
       INNER JOIN dbo.TblEmp e ON e.EmpID = l.EmpID AND e.TenantId = @tenantId
       WHERE l.ID = @ledgerEntryId
     `);
@@ -257,7 +261,8 @@ export async function voidReconciliationLedgerEntry(
     throw new EmployeeLedgerCleanupError('قيد الدفتر لا يحتوي CashMoveID — لا يمكن إلغاؤه من التنظيف الآمن');
   }
 
-  await db.request()
+  await assertDeductionOffsetLegCanChange(tx, Number(entry.CashMoveID));
+  await new sql.Request(tx)
     .input('ledgerEntryId', sql.Int, ledgerEntryId)
     .input('voidReason', sql.NVarChar(500), trimmedReason.slice(0, 500))
     .query(`
@@ -269,9 +274,14 @@ export async function voidReconciliationLedgerEntry(
         AND IsVoided = 0
     `);
 
+  await tx.commit();
   return {
     success: true,
     ledgerEntryId,
     voidReason: trimmedReason,
   };
+  } catch (error) {
+    try { await tx.rollback(); } catch { /* preserve original error */ }
+    throw error;
+  }
 }

@@ -3,6 +3,7 @@
  * Deduction POST inserts expense then a matching ايرادات/معادلة cash move.
  */
 
+import { assertDeductionOffsetLegCanChange } from '@/apps/treasury/internal/assertSingleMovementCanChange';
 import { sql } from '@/lib/db';
 import { liveCashMovePredicate } from '@/lib/treasury/liveCashMoveSql';
 
@@ -117,6 +118,7 @@ export async function syncPairedDeductionSettlement(
       ? `معادلة خصم ${updates.employeeName.trim()}`
       : null;
 
+  await assertDeductionOffsetLegCanChange(transaction, settlementId);
   const req = new sql.Request(transaction)
     .input('id', sql.Int, settlementId)
     .input('grandTotal', sql.Decimal(10, 2), updates.grandTotal)

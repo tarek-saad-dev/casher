@@ -317,6 +317,7 @@ describe('deleteLedgerEntriesLinkedToCashMove', () => {
 
   it('does not filter IsVoided so voided rows that block FK are also removed', async () => {
     const harness = makeTx(async (sqlText) => {
+      if (sqlText.includes('TreasuryDeductionOffsetLeg')) return { recordset:[] };
       expect(sqlText).toContain('DELETE FROM dbo.TblEmpLedgerEntry');
       expect(sqlText).toContain('WHERE CashMoveID = @cashMoveId');
       expect(sqlText).not.toMatch(/IsVoided/i);
@@ -330,4 +331,15 @@ describe('deleteLedgerEntriesLinkedToCashMove', () => {
     const count = await deleteLedgerEntriesLinkedToCashMove(harness.tx, 42);
     expect(count).toBe(3);
   });
+});
+
+it('rejects the protected cash target before deleting its employee ledger rows', async () => {
+  vi.resetModules();
+  const harness = makeTx(async statement => ({
+    recordset: statement.includes('TreasuryDeductionOffsetLeg') ? [{LinkedDeduction:1}] : [{ID:91}],
+  }));
+  harness.install();
+  const helper = await import('@/lib/services/cashMoveHardDeleteService');
+  await expect(helper.deleteLedgerEntriesLinkedToCashMove(harness.tx,91)).rejects.toMatchObject({statusCode:409});
+  expect(harness.executed.some(entry=>entry.sql.includes('DELETE FROM'))).toBe(false);
 });
