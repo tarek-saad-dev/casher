@@ -1,5 +1,6 @@
 #!/usr/bin/env npx tsx
 import path from 'path';
+import {createHash} from 'node:crypto';
 import Module from 'module';
 import dotenv from 'dotenv';
 
@@ -126,7 +127,8 @@ async function main() {
       const {validateBundleApproval}=await import('./casher-accounting-bundle-core');
       validateBundleApproval(bundle,accountingBundleApproval);
       const {requireTrustedAccountingRecovery}=await import('./accounting-recovery-receipt');
-      requireTrustedAccountingRecovery(accountingBundleApproval);
+      const registeredRowsDigest=createHash('sha256').update(JSON.stringify([...appliedRows].sort((a,b)=>a.MigrationId-b.MigrationId).map(({MigrationId,MigrationKey,Checksum})=>({MigrationId,MigrationKey,Checksum}))),'utf8').digest('hex');
+      requireTrustedAccountingRecovery(accountingBundleApproval,{registryManifestDigest:approvedManifestDigest.toLowerCase(),registeredRowsDigest});
       if(accountingPlan.status==='blocked'||(accountingPlan.status==='ready-to-apply'&&accountingPlan.planDigest!==accountingBundleApproval.approvedPlanDigest))
         throw Error('Exact accounting PLAN changed or blocked');
     }
