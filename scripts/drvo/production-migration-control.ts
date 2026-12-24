@@ -125,6 +125,8 @@ async function main() {
       };
       const {validateBundleApproval}=await import('./casher-accounting-bundle-core');
       validateBundleApproval(bundle,accountingBundleApproval);
+      const {requireTrustedAccountingRecovery}=await import('./accounting-recovery-receipt');
+      requireTrustedAccountingRecovery(accountingBundleApproval);
       if(accountingPlan.status==='blocked'||(accountingPlan.status==='ready-to-apply'&&accountingPlan.planDigest!==accountingBundleApproval.approvedPlanDigest))
         throw Error('Exact accounting PLAN changed or blocked');
     }

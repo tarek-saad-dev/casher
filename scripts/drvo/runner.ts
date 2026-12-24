@@ -87,8 +87,6 @@ export async function runDrvoMigrationsCore(args: {
 }): Promise<DrvoMigrationRunReport> {
   const { pool, migrations, registry, opts } = args;
   const database = args.databaseName ?? (await assertDatabaseAllowed(pool, opts));
-  await registry.ensure();
-
   const appliedRows = await registry.list();
   const appliedByKey = new Map(appliedRows.map((r) => [r.MigrationKey, r]));
   // The same identity checks run in read-only PLAN and before candidate DDL.
@@ -98,6 +96,7 @@ export async function runDrvoMigrationsCore(args: {
   const pendingManual=migrations.find(m=>m.control.requiresManualApproval&&!appliedByKey.has(m.migrationKey));
   if(pendingManual&&(!opts.accountingBundleApproval||!opts.approvalRef||!opts.backupRef))
     throw Error('Pending manual migration requires approved production migration control: '+pendingManual.migrationKey);
+  await registry.ensure();
   const report: DrvoMigrationRunReport = {
     database,
     applied: [],

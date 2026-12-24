@@ -6,9 +6,9 @@ import type {ConnectionPool} from 'mssql';
 describe('accounting registered migration release guard',()=>{
  it('registers one exact high-risk manual migration after 52',()=>{assertDrvoMigrationManifestValid();expect(DRVO_MIGRATIONS.at(-1)).toBe(casherAccountingAdditiveMigration);expect(casherAccountingAdditiveMigration).toMatchObject({migrationId:53,control:{requiresManualApproval:true,requiresBackup:true,risk:'HIGH'}})});
  it('ordinary rollout refuses pending manual schema before any migration execution or record',async()=>{
-  const apply=vi.fn(),record=vi.fn();const migration={...casherAccountingAdditiveMigration,dependencies:[],apply};
-  await expect(runDrvoMigrationsCore({pool:{} as ConnectionPool,migrations:[migration],registry:{ensure:async()=>{},list:async()=>[],record},opts:{allowProduction:true},databaseName:'last132'})).rejects.toThrow('Pending manual migration');
-  expect(apply).not.toHaveBeenCalled();expect(record).not.toHaveBeenCalled();
+  const apply=vi.fn(),record=vi.fn(),ensure=vi.fn(async()=>{});const migration={...casherAccountingAdditiveMigration,dependencies:[],apply};
+  await expect(runDrvoMigrationsCore({pool:{} as ConnectionPool,migrations:[migration],registry:{ensure,list:async()=>[],record},opts:{allowProduction:true},databaseName:'last132'})).rejects.toThrow('Pending manual migration');
+  expect(ensure).not.toHaveBeenCalled();expect(apply).not.toHaveBeenCalled();expect(record).not.toHaveBeenCalled();
  });
  it('ordinary rollout verifies registered schema before skipping and fails if proof missing',async()=>{
   const verify=vi.fn(async()=>({ok:false,failures:['missing receipt']})),apply=vi.fn(),record=vi.fn();

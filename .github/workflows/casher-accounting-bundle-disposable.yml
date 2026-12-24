@@ -9,6 +9,8 @@ on:
       - 'scripts/drvo/migrations/053-casher-accounting-additive.ts'
       - 'scripts/drvo/runner.ts'
       - 'scripts/drvo/production-migration-control.ts'
+      - 'scripts/drvo/accounting-recovery-receipt.ts'
+      - 'src/lib/__tests__/accountingRecoveryReceipt.test.ts'
       - 'src/lib/__tests__/casherAccountingRegistryGuard.test.ts'
       - 'src/lib/__tests__/casherAccountingBundleRealSql.test.ts'
       - 'db/migrations/proposed-invoice-correction*.sql'
@@ -59,4 +61,4 @@ jobs:
           cmd -d master -Q 'CREATE DATABASE CasherAccountingBundleSmoke'
           cmd -d CasherAccountingBundleSmoke -Q 'CREATE TABLE dbo.CasherAccountingBundleFixtureMarker(ID int PRIMARY KEY); INSERT dbo.CasherAccountingBundleFixtureMarker VALUES(818);'
           env -i PATH="$PATH" HOME="$HOME" CI=true CASHER_ACCOUNTING_BUNDLE_FIXTURE=1 CASHER_ACCOUNTING_BUNDLE_FIXTURE_PORT="$port" CASHER_ACCOUNTING_BUNDLE_FIXTURE_PASSWORD="$MSSQL_SA_PASSWORD" \
-            node node_modules/vitest/vitest.mjs run src/lib/__tests__/casherAccountingBundleRealSql.test.ts src/lib/__tests__/casherAccountingRegistryGuard.test.ts
+            node node_modules/vitest/vitest.mjs run src/lib/__tests__/casherAccountingBundleRealSql.test.ts src/lib/__tests__/casherAccountingRegistryGuard.test.ts src/lib/__tests__/accountingRecoveryReceipt.test.ts
