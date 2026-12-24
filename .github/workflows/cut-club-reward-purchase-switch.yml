@@ -14,6 +14,10 @@ name: CUT CLUB Reward Purchase Switch
 #   mystery-box-on  : CUT_CLUB_MYSTERY_BOX_ENABLED=true (coins-only mystery box on the website, admin box page
 #                     can save); restart; readiness check. Needs migration 051 and rewards v2 on.
 #   mystery-box-off : CUT_CLUB_MYSTERY_BOX_ENABLED=false; restart. Prize vouchers already won stay valid.
+#   mystery-box-plan  : read only: active services, box prize rewards and boxes.
+#   mystery-box-setup : owner request 2026-12-24: creates (or updates) the five approved prize rewards and the
+#                       approved box through the admin API as the given admin user, with the given service ids.
+#                       Numbers are fixed in scripts/cut-club/mystery-box-setup-admin.ts. Idempotent.
 # Needs DRVO migration 049 (cut-club-reward-command) applied first; without it purchase stays refused.
 
 on:
@@ -32,6 +36,21 @@ on:
           - rewards-v2-off
           - mystery-box-on
           - mystery-box-off
+          - mystery-box-plan
+          - mystery-box-setup
+      run_as_user_id:
+        description: 'Admin user id for mystery-box-setup'
+        required: false
+        default: '13'
+      fade_service_id:
+        description: 'Service id of the fade (mystery-box-setup)'
+        required: false
+      hair_beard_service_id:
+        description: 'Service id of hair and beard (mystery-box-setup)'
+        required: false
+      protein_service_id:
+        description: 'Service id of the protein (mystery-box-setup)'
+        required: false
 
 permissions:
   contents: read
@@ -71,6 +90,44 @@ jobs:
           done
           [[ -s ~/.ssh/known_hosts ]] || { echo "Could not read the VPS host key." >&2; exit 1; }
           chmod 600 ~/.ssh/known_hosts
+
+      - name: Mystery box plan or setup
+        if: inputs.action == 'mystery-box-plan' || inputs.action == 'mystery-box-setup'
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
+          ACTION: ${{ inputs.action }}
+          RUN_AS: ${{ inputs.run_as_user_id }}
+          FADE: ${{ inputs.fade_service_id }}
+          HAIR_BEARD: ${{ inputs.hair_beard_service_id }}
+          PROTEIN: ${{ inputs.protein_service_id }}
+        run: |
+          set -euo pipefail
+          if [[ "$ACTION" == mystery-box-setup ]]; then
+            for v in "$RUN_AS" "$FADE" "$HAIR_BEARD" "$PROTEIN"; do
+              [[ "$v" =~ ^[1-9][0-9]{0,8}$ ]] || { echo "run_as_user_id and the three service ids must be ids" >&2; exit 1; }
+            done
+          fi
+          remote_dir="/home/casher/migration-runs/mystery-box-$RUN_KEY"
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "rm -rf '$remote_dir' && mkdir -p '$remote_dir'"
+          rsync -az --exclude '.git' --exclude '.env' --exclude '.env.local' --exclude '.env.production' \
+            --exclude '.env.production.local' --exclude 'node_modules' --exclude '.next' \
+            -e "ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes" ./ "$VPS_USER@$VPS_HOST:$remote_dir/"
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" \
+            "ACTION='$ACTION' RUN_AS='$RUN_AS' FADE='$FADE' HAIR_BEARD='$HAIR_BEARD' PROTEIN='$PROTEIN' REMOTE_DIR='$remote_dir' bash -s" <<'REMOTE'
+          set -euo pipefail
+          trap 'rm -rf "$REMOTE_DIR"' EXIT
+          cd "$REMOTE_DIR"
+          [[ -f /home/casher/app/.env ]] && { cp /home/casher/app/.env .env; chmod 600 .env; }
+          [[ -f /home/casher/app/.env.local ]] && { cp /home/casher/app/.env.local .env.local; chmod 600 .env.local; }
+          npm ci --no-audit --no-fund > .box-npm-install.log 2>&1 || { echo "Dependency installation failed." >&2; exit 20; }
+          if [[ "$ACTION" == mystery-box-plan ]]; then
+            npx tsx scripts/cut-club/mystery-box-setup-admin.ts --mode=plan
+          else
+            npx tsx scripts/cut-club/mystery-box-setup-admin.ts --mode=apply --run-as="$RUN_AS" --fade="$FADE" --hair-beard="$HAIR_BEARD" --protein="$PROTEIN"
+          fi
+          REMOTE
 
       - name: Stock report or retire old rewards
         if: inputs.action == 'stock-report' || inputs.action == 'retire-old-rewards'
