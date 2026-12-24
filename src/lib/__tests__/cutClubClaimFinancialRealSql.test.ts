@@ -303,7 +303,7 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
           (SELECT COUNT(*) FROM dbo.ReferralProgramAllocation WHERE ReferrerClientID=7) Awards,
           (SELECT COUNT(*) FROM dbo.TblReferralDiscountVoucher WHERE ReferrerClientID=7) Vouchers,
           (SELECT COUNT(*) FROM dbo.TblPosSaleRequest) Requests,
-          (SELECT COUNT(*) FROM dbo.TblCashMove) CashRows,
+          (SELECT COUNT(*) FROM dbo.TblCashMove WHERE ISNULL(IsReversed,0)=0 AND ReversalOfCashMoveId IS NULL) CashRows,
           (SELECT COUNT(*) FROM dbo.TblinvServPayment) PaymentRows`)).recordset[0];
       const before=await financial();
       expect(before).toEqual({Invoices:0,Claims:0,Awards:0,Vouchers:0,Requests:0,CashRows:0,PaymentRows:1});
@@ -423,12 +423,14 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
         WHERE h.invID=@invoice`)).recordset[0];
       expect(payment).toEqual({SubTotal:200,Dis:30,DisVal:60,GrandTotal:140,PayValue:140});
       const cancel=()=>saleDelete(new NextRequest('http://localhost/api/sales/'+receipt.invID,{
-        method:'DELETE',headers:{'content-type':'application/json'},body:JSON.stringify({reason:'fixture dynamic voucher refund'})}),
+        method:'DELETE',headers:{'content-type':'application/json'},body:JSON.stringify({reason:'fixture dynamic voucher refund',refundConfirmed:true,refundAllocations:[{paymentMethodId:1,amount:140}]})}),
         {params:Promise.resolve({id:String(receipt.invID)})});
       auth.deleteFails=true;
       try{expect((await cancel()).status).toBe(500);}finally{auth.deleteFails=false;}
       expect(await voucherState()).toMatchObject({Status:'USED',UsedInvID:receipt.invID});
       const cancelled=await cancel();expect(cancelled.status).toBe(200);
+      const cashReversalProof=await pool.request().input('invoice',sql.Int,receipt.invID).query(`SELECT o.GrandTolal AS Original,r.GrandTolal AS Reversal,o.IsReversed FROM dbo.TblCashMove o JOIN dbo.TblCashMove r ON r.ReversalOfCashMoveId=o.ID WHERE o.invID=@invoice AND o.invType=N'مبيعات'`);
+      expect(cashReversalProof.recordset).toEqual([{Original:140,Reversal:-140,IsReversed:true}]);
       expect(await voucherState()).toEqual(unspent);
       expect(await financial()).toMatchObject({Invoices:1,Claims:1,Awards:1,Vouchers:1,CashRows:1,PaymentRows:2});
       expect((await cancel()).status).toBe(404);
@@ -481,7 +483,7 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
       expect((await send(useCredit)).status).toBe(200);
       expect(await creditState()).toEqual({earnedMinor:5000,spentMinor:3000,availableMinor:2000});
       const refundCredit=(id:number)=>saleDelete(new NextRequest('http://localhost/api/sales/'+id,{
-        method:'DELETE',headers:{'content-type':'application/json'},body:JSON.stringify({reason:'fixture credit refund'})}),
+        method:'DELETE',headers:{'content-type':'application/json'},body:JSON.stringify({reason:'fixture credit refund',refundConfirmed:true,refundAllocations:[{paymentMethodId:1,amount:id===creditInvoice?170:150}]})}),
         {params:Promise.resolve({id:String(id)})});
       auth.deleteFails=true;
       try{expect((await refundCredit(creditInvoice)).status).toBe(500);}finally{auth.deleteFails=false;}
@@ -846,7 +848,7 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
     expect(final.recordset[0]).toEqual({Cash:0,Payments:0,Requests:2,Cancels:2});
     const ledgers=await pool.request().query("SELECT (SELECT COUNT(*) FROM dbo.TreasuryMovementRegistry) AS Treasury,(SELECT COUNT(*) FROM dbo.TblLoyaltyPointLedger) AS Loyalty");
     expect(ledgers.recordset[0]).toEqual({Treasury:0,Loyalty:0});
-    expect(treasuryRemover).toHaveBeenCalledTimes(extracted?2:0);
+    expect(treasuryRemover).not.toHaveBeenCalled(); // zero-paid cancels must not manufacture a Treasury movement
   });
   // Real member authentication + purchase routes and both POS transaction
   // owners use the SAME disposable pool. Staff cookie/user/membership are real;

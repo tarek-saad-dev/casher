@@ -134,7 +134,8 @@ async function main(){
 
       ALTER TABLE dbo.TblCashMove ADD ID INT IDENTITY(1,1),PaymentMethodID INT NULL,
         GrandTolal DECIMAL(10,2) NULL,inOut NVARCHAR(10) NULL,Notes NVARCHAR(100) NULL,
-        IsReversed BIT NULL,ReversalOfCashMoveId INT NULL;
+        IsReversed BIT NULL,ReversalOfCashMoveId INT NULL,BranchID INT NULL,BusinessDayID INT NULL,ShiftMoveID INT NULL,
+        invDate DATE NULL,invTime NVARCHAR(50) NULL,ClientID INT NULL,ExpINID INT NULL;
       ALTER TABLE dbo.TblinvServPayment ADD PaymentMethodID INT NULL,PayValue DECIMAL(10,2) NULL,
         PayDate DATE NULL,PayTime NVARCHAR(50) NULL,Notes NVARCHAR(100) NULL,ShiftMoveID INT NULL;
       CREATE TABLE dbo.TblSensitiveActionAuditLog(
@@ -156,8 +157,8 @@ async function main(){
       BEGIN
         SET NOCOUNT ON;
         -- TreasuryMovementRegistry fixture; existing December guard retained.
-        INSERT dbo.TblCashMove(invID,invType)
-          SELECT i.invID,i.invType FROM inserted i
+        INSERT dbo.TblCashMove(invID,invType,BranchID,BusinessDayID,ShiftMoveID,invDate,invTime,PaymentMethodID,GrandTolal,inOut,IsReversed)
+          SELECT i.invID,i.invType,i.BranchID,i.BusinessDayID,i.ShiftMoveID,i.invDate,i.invTime,i.PaymentMethodID,i.GrandTotal,N'in',0 FROM inserted i
           WHERE i.invType = N'مبيعات'
           AND i.BranchID IS NOT NULL AND i.PaymentMethodID IS NOT NULL
           -- DECEMBER_ZERO_PAYMENT_STAGING_GUARD
@@ -179,6 +180,9 @@ async function main(){
       for(const batch of fs.readFileSync('db/drvo-migrations/'+name+'/schema.sql','utf8').split(/^GO\s*$/mi)){
         if(batch.trim())await local.request().batch(batch);
       }
+    }
+    for(const batch of fs.readFileSync('db/migrations/proposed-invoice-correction-event.sql','utf8').split(/^GO\s*$/mi)){
+      if(batch.trim())await local.request().batch(batch);
     }
     const h=await local.request().query("SELECT CONVERT(varchar(64),HASHBYTES('SHA2_256',OBJECT_DEFINITION(OBJECT_ID(N'dbo.InsCashMoveSales'))),2) AS Hash");
     const hash=h.recordset[0]?.Hash;
