@@ -1,10 +1,10 @@
 // GET  /api/admin/cut-club/mystery-box  boxes, prizes with live chances, rewards that can be prizes, recent openings
-// POST /api/admin/cut-club/mystery-box  create a box with its prizes (only while the box switch is on)
+// POST /api/admin/cut-club/mystery-box  create a box with its prizes (admin can set up boxes before customers see them)
 import {NextRequest,NextResponse} from 'next/server';
 import {isAuthResult,requirePageAccess} from '@/lib/api-auth';
 import {getPool} from '@/lib/db';
 import {cutClubTenant} from '@/lib/cut-club/memberOtp';
-import {mysteryBoxEnabled} from '@/lib/cut-club/mysteryBox';
+import {mysteryBoxEnabled,mysteryBoxAdminEnabled} from '@/lib/cut-club/mysteryBox';
 import {readMysteryBoxAdmin,saveMysteryBox} from '@/lib/cut-club/mysteryBoxAdmin';
 
 export const runtime='nodejs';
@@ -19,7 +19,7 @@ export async function GET(){
   if(!t)return json({ok:false,error:'CUT CLUB مش متظبط على الفرع ده'},503);
   try{
     const view=await readMysteryBoxAdmin(await getPool(),t);
-    return json({ok:true,enabled:mysteryBoxEnabled(),...view});
+    return json({ok:true,enabled:mysteryBoxEnabled(),adminEnabled:mysteryBoxAdminEnabled(),...view});
   }catch(err){
     console.error('[admin/cut-club/mystery-box GET]',err instanceof Error?err.message:err);
     return json({ok:false,error:'مقدرناش نقرا صناديق المفاجأة'},500);
@@ -29,7 +29,7 @@ export async function GET(){
 export async function POST(req:NextRequest){
   const auth=await requirePageAccess('/admin/cut-club');
   if(!isAuthResult(auth))return auth;
-  if(!mysteryBoxEnabled())return json({ok:false,error:'صندوق المفاجأة لسه مقفول'},403);
+  if(!mysteryBoxAdminEnabled())return json({ok:false,error:'تجهيز صندوق المفاجأة محتاج نظام المكافآت الجديد يبقى شغال'},403);
   const t=tenant();
   if(!t)return json({ok:false,error:'CUT CLUB مش متظبط على الفرع ده'},503);
   let body:Record<string,unknown>;

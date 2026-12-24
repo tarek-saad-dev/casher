@@ -18,7 +18,7 @@ type Eligible = { itemId: number; nameAr: string; kind: 'FREE_SERVICE' | 'DISCOU
   priceCoins: number; priceGems: number; stockQuantity: number };
 type Opening = { boxId: number; boxNameAr: string; prizeItemId: number; prizeNameAr: string; coinsCharged: number;
   voucherStatus: string; openedAtUtc: string };
-type View = { ok: boolean; enabled: boolean; schemaReady: boolean; boxes: Box[]; eligiblePrizes: Eligible[]; openings: Opening[]; error?: string };
+type View = { ok: boolean; enabled: boolean; adminEnabled: boolean; schemaReady: boolean; boxes: Box[]; eligiblePrizes: Eligible[]; openings: Opening[]; error?: string };
 
 type FormPrize = { rewardItemId: number; weight: number };
 type Form = { id?: number; nameAr: string; nameEn: string; descriptionAr: string; priceCoins: number; stockQuantity: number;
@@ -68,7 +68,8 @@ export default function MysteryBoxAdminPage() {
   };
 
   const unused = (view?.eligiblePrizes ?? []).filter(e => !form?.prizes.some(p => p.rewardItemId === e.itemId));
-  const canWrite = view?.enabled === true && view.schemaReady;
+  // The admin sets up boxes and prizes before customers can see them; customers see boxes only with the switch on.
+  const canWrite = view?.adminEnabled === true && view.schemaReady;
 
   return (
     <div className="space-y-6" dir="rtl">
@@ -82,7 +83,10 @@ export default function MysteryBoxAdminPage() {
       {loading && <Loader2 className="w-6 h-6 animate-spin" aria-label="جاري التحميل" />}
       {view && !view.schemaReady && <p className="text-warning" data-testid="box-schema-missing">جدول جوايز الصندوق لسه مش متركّب على قاعدة البيانات.</p>}
       {view && view.schemaReady && !view.enabled && (
-        <p className="text-muted-foreground" data-testid="box-switch-off">صندوق المفاجأة مقفول دلوقتي، فالعرض هنا للقراءة بس ومش ظاهر للعملاء.</p>
+        <p className="text-muted-foreground" data-testid="box-switch-off">صندوق المفاجأة لسه مش ظاهر للعملاء. تقدر تجهّز الصناديق والجوايز من هنا، وبيظهر لما يتشغّل.</p>
+      )}
+      {view && view.schemaReady && view.enabled && (
+        <p className="text-success" data-testid="box-switch-on">صندوق المفاجأة ظاهر للعملاء. الصندوق المخفي من هنا مبيظهرش.</p>
       )}
 
       {form && (
@@ -103,7 +107,7 @@ export default function MysteryBoxAdminPage() {
 
           <div className="space-y-2">
             <p className="font-semibold">الجوايز ({form.prizes.length} من {MAX_BOX_PRIZES})</p>
-            <p className="text-xs text-muted-foreground">الوزن رقم صحيح، والفرصة = وزن الجايزة على مجموع أوزان الجوايز اللي ليها عدد. الجايزة اللي خلص عددها مبتطلعش لحد ما تزوّدها.</p>
+            <p className="text-xs text-muted-foreground">الوزن رقم صحيح، والفرصة = وزن الجايزة على مجموع أوزان الجوايز اللي ليها عدد. الجايزة اللي خلص عددها مبتطلعش لحد ما تزوّد عددها من <a className="underline" href="/admin/cut-club/store">المتجر</a>.</p>
             {form.prizes.map((p, i) => {
               const e = eligibleById.get(p.rewardItemId);
               return (

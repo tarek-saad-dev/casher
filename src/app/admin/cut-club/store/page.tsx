@@ -111,7 +111,7 @@ export default function StorePage() {
   const [items, setItems] = useState<ApiStoreItem[]>([]);
   // Rewards v2 (gems price, discount on one service) is on only when the server says so.
   const [pricingV2, setPricingV2] = useState(false);
-  // With the mystery box on, a reward with no price is a box prize only.
+  // While box set-up is allowed, a reward with no price is a box prize only (never sold on its own).
   const [mysteryBox, setMysteryBox] = useState(false);
   const [categories, setCategories] = useState<StoreCategory[]>([]);
   const [loading, setLoading] = useState(true);
@@ -176,7 +176,7 @@ export default function StorePage() {
       ]);
       const itemsData = await itemsRes.json();
       const catsData = await catsRes.json();
-      if (itemsData.ok) { setItems(itemsData.items); setPricingV2(itemsData.pricingV2Enabled === true); setMysteryBox(itemsData.mysteryBoxEnabled === true); }
+      if (itemsData.ok) { setItems(itemsData.items); setPricingV2(itemsData.pricingV2Enabled === true); setMysteryBox(itemsData.prizeOnlyRewardsEnabled === true); }
       if (catsData.ok) setCategories(catsData.categories);
     } catch {
       setError('فشل تحميل البيانات');

@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {mysteryBoxEnabled,pickPrize,chancesOf,boxProblem,prizesProblem,MAX_BOX_PRIZES} from './mysteryBox';
+import {mysteryBoxEnabled,mysteryBoxAdminEnabled,pickPrize,chancesOf,boxProblem,prizesProblem,MAX_BOX_PRIZES} from './mysteryBox';
 
 describe('mystery box switch',()=>{
   it('is on only with its own flag and rewards v2 both on',()=>{
@@ -8,6 +8,11 @@ describe('mystery box switch',()=>{
     expect(mysteryBoxEnabled({CUT_CLUB_REWARD_PRICING_V2_ENABLED:'true'})).toBe(false);
     expect(mysteryBoxEnabled({CUT_CLUB_REWARD_PRICING_V2_ENABLED:'true',CUT_CLUB_MYSTERY_BOX_ENABLED:'1'})).toBe(false);
     expect(mysteryBoxEnabled({CUT_CLUB_REWARD_PRICING_V2_ENABLED:'true',CUT_CLUB_MYSTERY_BOX_ENABLED:'true'})).toBe(true);
+  });
+  it('lets the admin set up boxes with rewards v2 on, before customers can see them',()=>{
+    expect(mysteryBoxAdminEnabled({})).toBe(false);
+    expect(mysteryBoxAdminEnabled({CUT_CLUB_MYSTERY_BOX_ENABLED:'true'})).toBe(false);
+    expect(mysteryBoxAdminEnabled({CUT_CLUB_REWARD_PRICING_V2_ENABLED:'true'})).toBe(true);
   });
 });
 

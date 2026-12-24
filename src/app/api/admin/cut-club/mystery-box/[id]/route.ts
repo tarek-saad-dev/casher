@@ -1,9 +1,9 @@
-// PATCH /api/admin/cut-club/mystery-box/:id  update a box and replace its prize list (only while the box switch is on)
+// PATCH /api/admin/cut-club/mystery-box/:id  update a box and replace its prize list (admin can set up boxes before customers see them)
 import {NextRequest,NextResponse} from 'next/server';
 import {isAuthResult,requirePageAccess} from '@/lib/api-auth';
 import {getPool} from '@/lib/db';
 import {cutClubTenant} from '@/lib/cut-club/memberOtp';
-import {mysteryBoxEnabled} from '@/lib/cut-club/mysteryBox';
+import {mysteryBoxAdminEnabled} from '@/lib/cut-club/mysteryBox';
 import {saveMysteryBox} from '@/lib/cut-club/mysteryBoxAdmin';
 
 export const runtime='nodejs';
@@ -13,7 +13,7 @@ const json=(b:unknown,status=200)=>NextResponse.json(b,{status,headers:{'Cache-C
 export async function PATCH(req:NextRequest,{params}:{params:Promise<{id:string}>}){
   const auth=await requirePageAccess('/admin/cut-club');
   if(!isAuthResult(auth))return auth;
-  if(!mysteryBoxEnabled())return json({ok:false,error:'صندوق المفاجأة لسه مقفول'},403);
+  if(!mysteryBoxAdminEnabled())return json({ok:false,error:'تجهيز صندوق المفاجأة محتاج نظام المكافآت الجديد يبقى شغال'},403);
   const {id}=await params;
   const boxId=/^\d{1,10}$/.test(id)?Number(id):NaN;
   if(!Number.isSafeInteger(boxId)||boxId<1||boxId>2147483647)return json({ok:false,error:'رقم الصندوق غلط'},400);

@@ -16,6 +16,15 @@ export function mysteryBoxEnabled(e:Env=process.env):boolean{
   return rewardPricingV2Enabled(e)&&e.CUT_CLUB_MYSTERY_BOX_ENABLED==='true';
 }
 
+/**
+ * The admin can set up boxes and prizes while customers cannot see them yet (owner, 2026-12-24:
+ * "keep admin control"). Saving needs only rewards v2; customers see and open boxes only with
+ * CUT_CLUB_MYSTERY_BOX_ENABLED on.
+ */
+export function mysteryBoxAdminEnabled(e:Env=process.env):boolean{
+  return rewardPricingV2Enabled(e);
+}
+
 export const MAX_BOX_PRIZES=12;
 export const MAX_PRIZE_WEIGHT=10000;
 
