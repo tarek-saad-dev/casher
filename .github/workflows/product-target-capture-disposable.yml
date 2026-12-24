@@ -10,6 +10,10 @@ on:
       - 'src/lib/sales/productTargetCapture.ts'
       - 'src/lib/services/productTargetCorrectionService.ts'
       - 'src/lib/services/partnerProductAllocationEvidence.ts'
+      - 'src/lib/services/historicalProductPayoutPreview.ts'
+      - 'src/lib/__tests__/historicalProductPayoutPreview.test.ts'
+      - 'src/app/api/admin/hr/employee-ledger/historical-product-payouts/route.ts'
+      - 'src/app/api/admin/hr/employee-ledger/historical-product-payouts/route.test.ts'
       - 'src/lib/services/partnersReportService.ts'
       - 'src/lib/reports/partnerProductProjection.ts'
       - 'src/lib/reports/__tests__/partnerProductProjection.test.ts'
@@ -67,4 +71,4 @@ jobs:
           cmd -d master -Q 'CREATE DATABASE CasherProductCaptureSmoke'
           cmd -d CasherProductCaptureSmoke -Q 'CREATE TABLE dbo.CaptureFixtureMarker(ID int primary key); INSERT dbo.CaptureFixtureMarker VALUES(921);'
           env -i PATH="$PATH" HOME="$HOME" CI=true PRODUCT_CAPTURE_FIXTURE=1 PRODUCT_CAPTURE_PORT="$port" PRODUCT_CAPTURE_PASSWORD="$MSSQL_SA_PASSWORD" \
-            node node_modules/vitest/vitest.mjs run src/lib/__tests__/productTargetCaptureRealSql.test.ts src/lib/__tests__/productTargetSaleRoute.test.ts src/components/pos/__tests__/ProductSellerSelect.test.tsx src/lib/reports/__tests__/partnerProductProjection.test.ts
+            node node_modules/vitest/vitest.mjs run src/lib/__tests__/productTargetCaptureRealSql.test.ts src/lib/__tests__/productTargetSaleRoute.test.ts src/components/pos/__tests__/ProductSellerSelect.test.tsx src/lib/reports/__tests__/partnerProductProjection.test.ts src/lib/__tests__/historicalProductPayoutPreview.test.ts src/app/api/admin/hr/employee-ledger/historical-product-payouts/route.test.ts

@@ -1198,8 +1198,14 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
   it('positive product checkout, exact seller, atomic target and refund through both actual signed POS routes',async()=>{
     // This is the existing disposable signed-cookie fixture, never a live DB.
     // The private policy mock exists only within the test file; source policy stays fixed off.
+    // Use a separate disposable migration connection. DDL scripts set
+    // NOCOUNT ON, and pooled checkout connections must retain normal
+    // rowsAffected semantics for request reservation.
+    const migrationPool=await new sql.ConnectionPool({server:'127.0.0.1',port:1433,database:'last132_agent',
+      user:'drvo_agent',password:process.env.CUT_CLUB_CLAIM_EPHEMERAL_AGENT_PASSWORD!,
+      options:{encrypt:false,trustServerCertificate:true}}).connect();
     const migrate=async(path:string)=>{
-      for(const batch of readFileSync(path,'utf8').split(/^GO\s*$/im).filter(b=>b.trim()))await pool.request().batch(batch);
+      for(const batch of readFileSync(path,'utf8').split(/^GO\s*$/im).filter(b=>b.trim()))await migrationPool.request().batch(batch);
     };
     await pool.request().batch(`
       CREATE UNIQUE INDEX UX_Fixture_ProductCash_ID ON dbo.TblCashMove(ID);
@@ -1210,6 +1216,7 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
       INSERT dbo.TblEmpBranchAssignment VALUES(8,1,1,'20260101',NULL);
       INSERT dbo.TblPro(ProID,TenantId,isDeleted,SPrice1,PPrice,ProType,ProName) VALUES(45,'${tenant}',0,500,250,N'pro',N'Fixture retail product');
     `);
+    try{
     await migrate('docs/product-target-draft/apply-product-target-earning.sql');
     await migrate('db/migrations/create-tbl-emp-ledger-entry.sql');
     await pool.request().query('ALTER TABLE dbo.TblEmpLedgerEntry ADD BranchID int NOT NULL DEFAULT(1)');
@@ -1217,6 +1224,7 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
     await migrate('db/migrations/add-emp-ledger-entry-active-ref-unique.sql');
     await migrate('db/migrations/proposed-product-target-ledger.sql');
     await migrate('db/migrations/proposed-product-target-correction-link.sql');
+    }finally{await migrationPool.close();}
     auth.paid=true;auth.productTarget=true;vi.stubEnv('PRODUCT_TARGET_LEDGER_ENABLED','true');
     const send=(body:Record<string,unknown>)=>salePost(new NextRequest('http://localhost/api/sales',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}));
     const counts=async()=>(await pool.request().query(`SELECT

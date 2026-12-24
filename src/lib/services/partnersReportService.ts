@@ -353,6 +353,8 @@ export function mapPartnersEmployeeRows(input: {
     fundingCredits: number;
     settlementCredits?: number;
     settlementDebits?: number;
+    productClaimSettlementCredits?:number;
+    productClaimSettlementDebits?:number;
   }>;
   partnerOverrides: PartnersOverridesMap;
   productEvidence?:PartnerProductEvidence;
@@ -420,14 +422,17 @@ export function mapPartnersEmployeeRows(input: {
       salaryAndTarget: liveSalaryAndTarget,
       revenue: fundingCredits,
     });
+    const ordinarySettlementCredits=roundMoney((ledger?.settlementCredits??0)-(ledger?.productClaimSettlementCredits??0));
+    const ordinarySettlementDebits=roundMoney((ledger?.settlementDebits??0)-(ledger?.productClaimSettlementDebits??0));
+    if(ordinarySettlementCredits<0||ordinarySettlementDebits<0)throw Error('Product rollover exceeds total employee settlements');
     const liveAdvanceExcess = computePartnersAdvanceExcess({
       ...ordinary,
       salaryAndTarget: liveSalaryAndTarget,
       fundingCredits,
       // Settlement includes incoming prior-month carryover, inter-branch credit,
       // and their reversals. Net coverage is not a new salary or shop expense.
-      settlementCredits: ledger?.settlementCredits ?? 0,
-      settlementDebits: ledger?.settlementDebits ?? 0,
+      settlementCredits: ordinarySettlementCredits,
+      settlementDebits: ordinarySettlementDebits,
     });
 
     const override = useLiveNumbers

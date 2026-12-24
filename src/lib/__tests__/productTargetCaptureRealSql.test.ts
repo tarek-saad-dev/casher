@@ -197,6 +197,29 @@ describe.runIf(process.env.PRODUCT_CAPTURE_FIXTURE==='1')('product earning captu
           {cashMoveId:521,categoryId:21,employeeId:2,allocatedMinor:500,cashAmountMinor:500}]);
       });
       expect((await pool.request().query('SELECT SUM(GrandTolal) AS total FROM dbo.TblCashMove WHERE ID IN(520,521)')).recordset[0].total).toBe(35);
+      // Archived 100/150 product payout documents: preview only, no retroactive allocation.
+      await pool.request().batch(`
+        ALTER TABLE dbo.TblCashMove ADD invID int null,EmpID int null,Notes nvarchar(100) null;
+        ALTER TABLE dbo.TblBranch ADD BranchCode nvarchar(20) null;
+        UPDATE dbo.TblBranch SET BranchCode=N'GLEEM' WHERE BranchID=7;
+        ALTER TABLE dbo.Location ADD BranchCode nvarchar(20) null,Status nvarchar(20) null;
+        UPDATE dbo.Location SET BranchCode=N'GLEEM',Status=N'active' WHERE LegacyBranchId=7;
+        CREATE TABLE dbo.Tenant(TenantId uniqueidentifier primary key,Code nvarchar(30),Status nvarchar(20));
+        INSERT dbo.Tenant VALUES('${tenant}',N'CASHER_BOOT',N'active');
+        INSERT dbo.TblCashMove(ID,BranchID,PaymentMethodID,GrandTolal,inOut,IsReversed,ReversalOfCashMoveId,ExpINID,invDate,invType,invID,EmpID,Notes)
+        VALUES(530,7,1,100,N'out',0,NULL,21,'2026-12-20',N'مصروفات',511550,2,N'محمد شعبان'),(531,7,1,150,N'out',0,NULL,21,'2026-12-20',N'مصروفات',511551,NULL,N'محمد شعبان');
+        INSERT dbo.TblinvServHead VALUES(120,N'مبيعات',7,1,500,'2026-12-19'),(121,N'مبيعات',7,1,750,'2026-12-18'),(122,N'مبيعات',7,1,500,'2026-12-19');
+        INSERT dbo.TblinvServDetail VALUES(120,N'مبيعات',N'pro',11,7.03,7.03,1),(121,N'مبيعات',N'pro',11,7.03,7.03,1),(122,N'مبيعات',N'serv',11,7.03,7.03,1);
+      `);
+      const {readHistoricalProductPayoutPreviewFromTransaction}=await import('@/lib/services/historicalProductPayoutPreview');
+      await tx(async t=>{
+        const review=await readHistoricalProductPayoutPreviewFromTransaction(t,{tenantId:tenant,branchId:7});
+        expect(review.movements).toMatchObject([
+         {documentId:511550,sourceStatus:'verified',cashMoveId:530,recipientEmployeeId:2,ledgerLinkCount:0,linkedDebitMinor:null,candidates:[{invoiceId:120,linkStatus:'candidate_only'}]},
+         {documentId:511551,sourceStatus:'verified',cashMoveId:531,recipientEmployeeId:2,ledgerLinkCount:0,linkedDebitMinor:null,candidates:[{invoiceId:121,linkStatus:'candidate_only'}]}]);
+        expect(review.applyEnabled).toBe(false);
+      });
+      expect((await pool.request().query('SELECT COUNT(*) AS n FROM dbo.TblEmpLedgerEntry WHERE CashMoveID IN(530,531)')).recordset[0].n).toBe(0);
       vi.unstubAllEnvs();
     } finally {await pool.close();}
   },90000);
