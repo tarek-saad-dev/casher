@@ -15,6 +15,8 @@ export const EMP_LEDGER_ENTRY_REASONS = [
   'employee_funding',
   'tip',
   'advance_repayment',
+  'product_target',
+  'product_target_reversal',
 ] as const;
 export type EmpLedgerEntryReason = (typeof EMP_LEDGER_ENTRY_REASONS)[number];
 
@@ -305,6 +307,8 @@ export const EMP_LEDGER_REASON_LABELS: Record<EmpLedgerEntryReason, string> = {
   employee_funding: 'تمويل للمحل',
   tip: 'تبس',
   advance_repayment: 'رد سلفة',
+  product_target: 'تارجت منتجات',
+  product_target_reversal: 'إلغاء تارجت منتجات',
 };
 
 export interface EmpLedgerTipResponse {
