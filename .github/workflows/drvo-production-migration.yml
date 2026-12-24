@@ -74,6 +74,7 @@ jobs:
           gh api "repos/$REPO/pulls/$pr_number" > /tmp/pr.json
           head_repo="$(jq -r '.head.repo.full_name' /tmp/pr.json)"
           head_sha="$(jq -r '.head.sha' /tmp/pr.json | tr '[:upper:]' '[:lower:]')"
+          head_ref="$(jq -r '.head.ref' /tmp/pr.json)"
           base_ref="$(jq -r '.base.ref' /tmp/pr.json)"
           state="$(jq -r '.state' /tmp/pr.json)"
 
@@ -81,6 +82,11 @@ jobs:
           [[ "$base_ref" == "main" ]] || { echo "PR base must be main" >&2; exit 1; }
           [[ "$state" == "open" ]] || { echo "PR must be open" >&2; exit 1; }
           [[ "$head_sha" == "$target_sha" ]] || { echo "PR head changed after command creation" >&2; exit 1; }
+
+          if [[ "$action" == "PLAN" && ( -n "$accounting_manifest_digest" || "$head_ref" == 'dot/accounting-product-lifecycle-integration' || "$head_ref" == 'dot/accounting-registered-migration-control' ) ]]; then
+            echo "Accounting PLAN must use dedicated metadata-only infrastructure operator; privileged app route disallowed" >&2
+            exit 1
+          fi
 
           if [[ "$action" == "BACKUP" ]]; then
             [[ "$approval" == "TAREK_APPROVED_PRODUCTION_BACKUP" ]] || {

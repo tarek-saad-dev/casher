@@ -15,7 +15,7 @@ export function validateRecoveryReceipt(raw:Buffer,approval:BundleApproval,now=D
   v.copyOnly!==true||v.checksumVerified!==true||v.restoreVerified!==true||v.integrityVerified!==true||
   typeof v.infraSha!=='string'||!SHA.test(v.infraSha)||v.accountingSourceSha!==approval.approvedSha||
   v.accountingManifestDigest!==approval.approvedManifestDigest||v.accountingPlanDigest!==approval.approvedPlanDigest||
-  v.sourceEngineMajor!==17||v.restoreEngineMajor!==17||
+  v.sourceEngineMajor!==17||v.restoreEngineMajor!==17||v.restoreDatabase!=='casher_accounting_recovery'||
   typeof v.approvalRef!=='string'||!v.approvalRef||typeof v.planApprovalRef!=='string'||!v.planApprovalRef||typeof v.verifiedAtUtc!=='string')return fail();
 
  const verified=Date.parse(v.verifiedAtUtc);

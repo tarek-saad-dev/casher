@@ -74,10 +74,10 @@ async function main() {
     });
 
     const accountingPending=plan.pending.some(m=>m.migrationKey==='casher-accounting-additive-v1');
+    if(mode==='plan'&&accountingPending)throw Error('Accounting PLAN requires the dedicated metadata-only infrastructure operator; privileged app route disallowed');
     const {loadAccountingBundle,planAccountingBundle}=await import('./casher-accounting-bundle-core');
     const bundle=accountingPending?loadAccountingBundle(path.resolve(__dirname,'../..'),approvedSha):null;
     const accountingPlan=bundle?await planAccountingBundle(pool,bundle,'production'):null;
-    if(mode==='plan' && accountingPlan?.status==='blocked')throw Error('Accounting bundle PLAN blocked');
     if (mode === 'plan') {
       console.log(JSON.stringify({
         mode,
