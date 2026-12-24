@@ -1,4 +1,5 @@
 import 'server-only';
+import { completeProductTargetCapture, type PendingProductTarget } from '@/lib/sales/productTargetCapture';
 import {hasUnsupportedDynamicQuote} from '@/lib/referrals/dynamicPosPreviewContract';
 import {stagingVoucherPilotScopeEnabled} from '@/lib/referrals/programStagingVoucherPilotPolicy';
 import {disposableDynamicCheckoutEnabled,enrollDisposableDynamicAwardTransaction,enrollDisposableDynamicVoucherTransaction,enrollDisposableDynamicCreditTransaction,enrollStagingVoucherPilotTransaction} from '@/lib/referrals/programWriterRollbackGuard';
@@ -19,6 +20,7 @@ import { isPosSaleTreasuryPostingEnabled } from '../internal/posSaleTreasuryFlag
 import { runSalePostCommitEffects } from '../internal/salePostCommitEffects';
 
 export type CreateSaleInput = LegacySaleCreateTransactionInput & {
+  productTarget?: PendingProductTarget;
   branchName: string;
   idempotency?: SaleIdempotencyIntent | null;
 };
@@ -67,6 +69,7 @@ async function createSaleAttempt(input: CreateSaleInput,markCommitStarted:()=>vo
       { ...txInput, postSaleCashMove },
     );
 
+    await completeProductTargetCapture(transaction, input, { invID, invType });
     await completeSaleRequest(transaction, reservation, { invID, invType });
     markCommitStarted();
     await transaction.commit();

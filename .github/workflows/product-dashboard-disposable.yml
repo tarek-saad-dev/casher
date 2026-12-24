@@ -1,0 +1,81 @@
+name: Product dashboard — disposable SQL proof
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+    paths:
+      - '.github/workflows/product-dashboard-disposable.yml'
+      - 'src/lib/reports/productInvoiceReport.ts'
+      - 'src/lib/reports/productTargetDashboardReadSql.ts'
+      - 'src/lib/reports/companyInvoiceScope.ts'
+      - 'scripts/test-fixtures/product-dashboard.ts'
+permissions:
+  contents: read
+jobs:
+  monthly-products:
+    if: github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'dot/product-monthly-dashboard' || github.event.pull_request.head.ref == 'dot/accounting-product-lifecycle-integration')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - name: Prepare synthetic query fixture
+        run: |
+          npm ci --ignore-scripts
+          npm test -- src/app/api/reports/monthly/products/route.test.ts src/app/reports/monthly/products/page.test.tsx src/lib/reports/__tests__/companyInvoiceScope.test.ts
+          node --conditions=react-server --import tsx scripts/test-fixtures/product-dashboard.ts > "$RUNNER_TEMP/product-dashboard.sql"
+      - name: Execute exact query in isolated SQL Server
+        shell: bash
+        run: |
+          set -euo pipefail
+          image='mcr.microsoft.com/mssql/server@sha256:45a1a9d13ca5574cf8e0fe4ae73ab77248b66d9c3132ac9658fb6c16dd72a8af'
+          name="product-dashboard-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+          export MSSQL_SA_PASSWORD="QaA!$(openssl rand -hex 24)"
+          echo "::add-mask::$MSSQL_SA_PASSWORD"
+          docker pull "$image"
+          docker run -d --name "$name" --network none -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD "$image" >/dev/null
+          cmd() { docker exec -i "$name" /opt/mssql-tools18/bin/sqlcmd -S 127.0.0.1 -U sa -P "$MSSQL_SA_PASSWORD" -C -b -f 65001 "$@"; }
+          ready=0
+          for attempt in $(seq 1 45); do
+            if cmd -l 2 -Q 'SELECT 1' >/dev/null 2>&1; then ready=1; break; fi
+            sleep 2
+          done
+          test "$ready" -eq 1
+          cmd -d master -Q 'CREATE DATABASE CasherProductDashboardSmoke'
+          cmd -d CasherProductDashboardSmoke -h -1 -W -s '|' -w 1024 < "$RUNNER_TEMP/product-dashboard.sql" | tr -d '\r' > "$RUNNER_TEMP/product-dashboard.out"
+          expected="$RUNNER_TEMP/product-dashboard.expected"
+          cat > "$expected" <<'EXPECTED'
+          2|250.00
+          102|2026-12-31|149.75
+          101|2026-12-01|100.25
+          0|0|3.500
+          1|2.500|Local shampoo
+          2|1.000|Local conditioner
+          2|250.00
+          102|2026-12-31|149.75
+          101|2026-12-01|100.25
+          1|1|2.500
+          1|2.500|Local shampoo
+          0|0.00
+          0|0|0.000
+          2|25000
+          Exact seller|1|10025|2005
+          0|600
+          2|25000
+          Exact seller|1|10025|2005
+          1|1000
+          2|25000
+          Exact seller|1|10025|2005
+          0|600
+          2|25000
+          1|NULL
+          EXPECTED
+          grep -v '^$' "$RUNNER_TEMP/product-dashboard.out" | sed -E 's/(^|\|)\./\10./g' > "$RUNNER_TEMP/product-dashboard.actual"
+          diff -u "$expected" "$RUNNER_TEMP/product-dashboard.actual"
+

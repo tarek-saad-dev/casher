@@ -1,3 +1,4 @@
+import { withUnitOfWork } from '@/platform/public';
 import { NextRequest, NextResponse } from 'next/server';
 import { isAuthResult, requireAdmin, requirePageAccess } from '@/lib/api-auth';
 import { isActiveBranchContext, requireBranchOperationAccess, branchAdminTenantScopeResponse } from '@/lib/branch/context';
@@ -7,7 +8,7 @@ import { getEmployeeMonthlyBranchBalance, validateLedgerMonth } from '@/lib/serv
 import { planEmployeeMonthCarryover } from '@/lib/hr/employeeMonthCarryover';
 import { getCairoCalendarDate } from '@/lib/businessDate';
 import { isEmployeeLedgerDualWriteEnabled } from '@/lib/employeeLedgerConfig';
-import { executeEmployeeMonthCarryover, reverseEmployeeMonthCarryover, MonthCarryoverError } from '@/lib/services/employeeMonthCarryoverService';
+import { executeEmployeeMonthCarryover, reverseEmployeeMonthCarryover, MonthCarryoverError, assertProductCarryoverPurposeClear } from '@/lib/services/employeeMonthCarryoverService';
 
 async function authorize() {
   const auth=await requireAdmin();
@@ -52,6 +53,7 @@ export async function GET(request: NextRequest) {
     const employee=await db.request().input('emp',sql.Int,empId).input('tenant',sql.UniqueIdentifier,auth.tenantId)
       .query('SELECT EmpID,EmpName FROM dbo.TblEmp WHERE EmpID=@emp AND TenantId=@tenant');
     if(!employee.recordset[0]) return NextResponse.json({error:'الموظف غير موجود'}, {status:404});
+    await withUnitOfWork(({transaction})=>assertProductCarryoverPurposeClear(transaction,{tenantId:auth.tenantId,userId:auth.userId,empId,branchId,months:[sourceMonth,destinationMonth]}));
     const [sourceBalance,destinationBalance]=await Promise.all([
       getEmployeeMonthlyBranchBalance(empId,branchId,sourceMonth),
       getEmployeeMonthlyBranchBalance(empId,branchId,destinationMonth),
@@ -65,6 +67,7 @@ export async function GET(request: NextRequest) {
       sourceMonth,destinationMonth,sourceBalance,destinationBalance,projection,executionEnabled:isEmployeeLedgerDualWriteEnabled()},
       {headers:{'Cache-Control':'private, no-store'}});
   } catch(error) {
+    if(error instanceof MonthCarryoverError)return NextResponse.json({error:error.message},{status:409,headers:{'Cache-Control':'private, no-store'}});
     console.error('[employee-month-carryover preview]',error instanceof Error?error.message:'unknown');
     return NextResponse.json({error:'تعذر معاينة الترحيل — راجع الرصيد والشهور المحددة'}, {status:400});
   }

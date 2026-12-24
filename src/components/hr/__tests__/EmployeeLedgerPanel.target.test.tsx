@@ -10,10 +10,12 @@ vi.mock('@/components/ui/dialog', () => ({
   DialogContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   DialogHeader: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   DialogTitle: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2>,
+  DialogDescription: ({ children }: { children: React.ReactNode }) => <p>{children}</p>,
   DialogFooter: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
 
 describe('EmployeeLedgerPanel target separation', () => {
+  let productEnabled = false;
   beforeEach(() => {
     vi.restoreAllMocks();
     global.fetch = vi.fn(async (url: RequestInfo | URL) => {
@@ -23,6 +25,8 @@ describe('EmployeeLedgerPanel target separation', () => {
           ok: true,
           json: async () => ({
             ledgerDualWriteEnabled: true,
+            tableBranches: [{branchId:1,branchCode:'GLEEM',branchName:'جليم'},{branchId:3,branchCode:'CAMP_CAESAR',branchName:'كامب شيزار'}],
+            ...(productEnabled ? { productTarget: { available:true, authorizedBranchIds:[1], netMinorByEmployeeBranch:{'12:1':3000} } } : {}),
             employees: [
               {
                 empId: 12,
@@ -181,7 +185,15 @@ describe('EmployeeLedgerPanel target separation', () => {
     }) as unknown as typeof fetch;
   });
 
-  afterEach(() => cleanup());
+  afterEach(() => { cleanup(); productEnabled=false; });
+
+  it('shows a distinct authorized product target without changing ordinary target labels', async () => {
+    productEnabled=true;
+    render(<EmployeeLedgerPanel />);
+    expect(await screen.findByRole('columnheader',{name:'تارجت منتجات'})).toBeInTheDocument();
+    expect(screen.getByText(/بعد تارجت المنتجات:/)).toBeInTheDocument();
+    expect(screen.getAllByText('تارجت').length).toBeGreaterThanOrEqual(2);
+  });
 
   it('shows salary and target as separate cards and columns', async () => {
     render(<EmployeeLedgerPanel />);
