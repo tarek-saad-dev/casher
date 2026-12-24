@@ -40,7 +40,7 @@ describe.runIf(process.env.PRODUCT_CAPTURE_FIXTURE==='1')('product earning captu
       `);
       const ddl=readFileSync('docs/product-target-draft/apply-product-target-earning.sql','utf8');
       await pool.request().batch(ddl);await pool.request().batch(ddl);
-      const {captureProductTargetEarning,completeProductTargetCapture,PRODUCT_TARGET_CAPTURE_AVAILABLE}=await import('@/lib/sales/productTargetCapture');
+      const {captureProductTargetEarning,completeProductTargetCapture,assertProductSellerSelection,PRODUCT_TARGET_CAPTURE_AVAILABLE}=await import('@/lib/sales/productTargetCapture');
       expect(PRODUCT_TARGET_CAPTURE_AVAILABLE).toBe(false);
       const input=(id:number)=>({tenantId:tenant,branchId:7,invId:id,invType:'مبيعات',sellerEmpId:2,operatorUserId:1,businessDate:date,lineCount:[100,109].includes(id)?2:1,requestId:'da1bbe10-94ab-42b3-88bf-76dd0905b'+String(id).padStart(3,'0')});
       const tx=async(fn:(t:genuineSql.Transaction)=>Promise<unknown>)=>{
@@ -49,6 +49,12 @@ describe.runIf(process.env.PRODUCT_CAPTURE_FIXTURE==='1')('product earning captu
       };
       const rows=async()=> (await pool.request().query('SELECT InvID,NetMinor,EarnedMinor,ProvenCogsMinor FROM dbo.ProductTargetEarning ORDER BY InvID')).recordset.map(r=>[r.InvID,Number(r.NetMinor),Number(r.EarnedMinor),r.ProvenCogsMinor===null?null:Number(r.ProvenCogsMinor)]);
       await expect(tx(t=>completeProductTargetCapture(t,{productTarget:{sellerEmpId:2},idempotency:{tenantId:tenant,requestId:input(100).requestId,branchId:7,userId:1},branchId:7,userID:1,invDate:date,items:[{}]},{invID:100,invType:'مبيعات'}))).rejects.toThrow('not available');
+      const proof=(id:number,sellerEmpId?:number)=>({tenantId:tenant,branchId:7,operatorUserId:1,businessDate:date,invID:id,invType:'مبيعات',lineCount:input(id).lineCount,sellerEmpId});
+      await expect(tx(t=>assertProductSellerSelection(t,proof(100)))).rejects.toThrow('explicit seller');
+      await tx(async t=>expect(await assertProductSellerSelection(t,proof(100,2))).toBe(true));
+      await tx(async t=>expect(await assertProductSellerSelection(t,proof(102))).toBe(false));
+      await expect(tx(t=>assertProductSellerSelection(t,proof(102,2)))).rejects.toThrow('proven product-only');
+      await expect(tx(t=>assertProductSellerSelection(t,proof(104,2)))).rejects.toThrow('Ambiguous');
       await tx(t=>captureProductTargetEarning(t,input(100)));
       await tx(t=>captureProductTargetEarning(t,input(101)));
       for(const id of [106,107,108,109]) await tx(t=>captureProductTargetEarning(t,input(id)));

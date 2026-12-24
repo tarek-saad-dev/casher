@@ -86,21 +86,66 @@ export async function captureProductTargetEarning(tx: Transaction, value: Produc
 export const PRODUCT_TARGET_CAPTURE_AVAILABLE: boolean = false;
 export type PendingProductTarget = { sellerEmpId: number };
 
+/** A classified sale must never bypass the explicit seller choice when enabled.
+ * The proof uses the same transaction and persisted invoice lines, not client
+ * categories or an employee selected for service commission.
+ */
+export async function assertProductSellerSelection(tx: Transaction,input:{
+  tenantId:string;branchId:number;operatorUserId:number;businessDate:string|Date;invID:number;invType:string;lineCount:number;
+  sellerEmpId?:number;
+}):Promise<boolean>{
+  const r=await new sql.Request(tx)
+    .input('tenantId',sql.UniqueIdentifier,input.tenantId)
+    .input('branchId',sql.Int,input.branchId)
+    .input('operatorUserId',sql.Int,input.operatorUserId)
+    .input('businessDate',sql.Date,input.businessDate)
+    .input('invId',sql.Int,input.invID)
+    .input('invType',sql.NVarChar(20),input.invType)
+    .input('lineCount',sql.Int,input.lineCount)
+    .query<{productOnly:number}>(`
+      IF @@TRANCOUNT=0 THROW 51331,'Product seller proof requires checkout transaction',1;
+      IF (SELECT COUNT_BIG(*) FROM dbo.Location WITH (HOLDLOCK) WHERE LegacyBranchId=@branchId)<>1
+         OR NOT EXISTS(SELECT 1 FROM dbo.Location WITH (HOLDLOCK) WHERE LegacyBranchId=@branchId AND TenantId=@tenantId)
+         OR (SELECT COUNT_BIG(*) FROM dbo.TblinvServHead WITH (HOLDLOCK) WHERE invID=@invId AND invType=@invType)<>1
+         OR NOT EXISTS(SELECT 1 FROM dbo.TblinvServHead WITH (HOLDLOCK) WHERE invID=@invId AND invType=@invType
+           AND BranchID=@branchId AND UserID=@operatorUserId AND CONVERT(date,invDate)=@businessDate)
+         OR @lineCount<1 OR (SELECT COUNT_BIG(*) FROM dbo.TblinvServDetail WITH (HOLDLOCK) WHERE invID=@invId AND invType=@invType)<>@lineCount
+        THROW 51335,'Ambiguous product seller proof',1;
+      SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM dbo.TblinvServDetail WITH (HOLDLOCK) WHERE invID=@invId AND invType=@invType
+        AND ISNULL(ProType,N'')<>N'pro') THEN 1 ELSE 0 END AS productOnly;
+    `);
+  const productOnly=r.recordset.length===1&&r.recordset[0]?.productOnly===1;
+  if(productOnly&&(!Number.isSafeInteger(input.sellerEmpId)||Number(input.sellerEmpId)<1||Number(input.sellerEmpId)>2147483647))
+    throw new Error('Product-only invoice requires an explicit seller');
+  if(!productOnly&&input.sellerEmpId!==undefined)
+    throw new Error('Product seller requires a proven product-only invoice');
+  return productOnly;
+}
+
 /** Intentionally fixed off until corrections and ledger settlement are ready. */
 export async function completeProductTargetCapture(
   tx: Transaction,
   input: {
     productTarget?: PendingProductTarget;
+    tenantId?: string;
     idempotency?: { tenantId: string; requestId: string; branchId: number; userId: number } | null;
     branchId: number; userID: number; invDate: string | Date; items: readonly unknown[];
   },
   invoice: { invID: number; invType: string },
 ) {
-  if (!input.productTarget) return;
+  if (!PRODUCT_TARGET_CAPTURE_AVAILABLE) {
+    if (input.productTarget) throw new Error('Product target capture is not available for this checkout');
+    return;
+  }
   const key = input.idempotency;
-  if (!PRODUCT_TARGET_CAPTURE_AVAILABLE || !key ||
-      key.branchId !== input.branchId || key.userId !== input.userID)
-    throw new Error('Product target capture is not available for this checkout');
+  const tenantId=input.tenantId||key?.tenantId;
+  if (!tenantId || (key && key.tenantId.toLowerCase()!==tenantId.toLowerCase()))
+    throw new Error('Product target tenant scope is not available');
+  const productOnly=await assertProductSellerSelection(tx,{tenantId,branchId:input.branchId,operatorUserId:input.userID,
+    businessDate:input.invDate,invID:invoice.invID,invType:invoice.invType,lineCount:input.items.length,sellerEmpId:input.productTarget?.sellerEmpId});
+  if(!productOnly)return;
+  if (!input.productTarget || !key || key.branchId !== input.branchId || key.userId !== input.userID)
+    throw new Error('Product target capture requires a scoped idempotent checkout');
   await captureProductTargetEarning(tx, {
     tenantId: key.tenantId, requestId: key.requestId, invId: invoice.invID, invType: invoice.invType,
     sellerEmpId: input.productTarget.sellerEmpId, operatorUserId: input.userID,
