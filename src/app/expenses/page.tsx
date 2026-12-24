@@ -17,6 +17,7 @@ import EditExpenseModal from '@/components/expenses/EditExpenseModal';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import ExpenseReceiptPopup from '@/components/expenses/ExpenseReceiptPopup';
 import { useSession } from '@/hooks/useSession';
+import { getExpenseSubmissionAttempt, type ExpenseSubmissionAttempt } from '@/lib/hr/employee-withdrawal-display';
 import type { ExpenseCategory, ExpenseRecord, PaymentMethod } from '@/lib/types';
 import { cashMoveDeleteToastMessage, notifyEmployeeLedgerRefresh } from '@/lib/cashMoveDeleteClient';
 
@@ -88,7 +89,9 @@ function getCatGroupKey(catName: string): string {
 }
 
 export default function ExpensesPage() {
-  const { shift } = useSession();
+  const { shift, activeBranch } = useSession();
+  const expenseAttempt = useRef<ExpenseSubmissionAttempt | null>(null);
+  const expenseSubmissionBusy = useRef(false);
   const { ensureShiftWrite } = useShiftOperationalGate();
 
   // ──── Lookup data ────
@@ -280,6 +283,7 @@ export default function ExpensesPage() {
 
   // ──── Save expense ────
   const handleSave = useCallback(async () => {
+    if (expenseSubmissionBusy.current) return;
     setSaveError('');
     setSaveSuccess('');
 
@@ -287,19 +291,17 @@ export default function ExpensesPage() {
     const amountNum = parseFloat(amount);
     if (!amountNum || amountNum <= 0) { setSaveError('يجب إدخال مبلغ صحيح أكبر من صفر'); return; }
     if (!paymentMethodId) { setSaveError('يجب اختيار طريقة الدفع'); return; }
-    if (!(await ensureShiftWrite())) return;
-
+    expenseSubmissionBusy.current = true;
     setSaving(true);
     try {
+      if (!(await ensureShiftWrite())) return;
+      const payload = { expINID: selectedCatId, amount: amountNum, paymentMethodId, notes };
+      const attempt = getExpenseSubmissionAttempt(expenseAttempt.current, [activeBranch?.branchId, shift?.ID, payload], () => crypto.randomUUID());
+      expenseAttempt.current = attempt;
       const res = await fetch('/api/expenses', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          expINID: selectedCatId,
-          amount: amountNum,
-          paymentMethodId,
-          notes,
-        }),
+        body: JSON.stringify({ ...payload, idempotencyKey: attempt.key }),
       });
 
       if (!res.ok) {
@@ -309,9 +311,10 @@ export default function ExpensesPage() {
       }
 
       const result = await res.json();
+      expenseAttempt.current = null;
       let successMsg = `✅ تم تسجيل المصروف بنجاح — #${result.invID} (${result.catName}: ${result.amount} ج.م)`;
       if (result.ledgerDualWrite) {
-        successMsg += ' — تم تسجيل السلفة في دفتر الموظف';
+        successMsg += ' — اتسجل المسحوب في دفتر الموظف';
       }
       setSaveSuccess(successMsg);
 
@@ -344,9 +347,10 @@ export default function ExpensesPage() {
     } catch {
       setSaveError('خطأ في الاتصال بالخادم');
     } finally {
+      expenseSubmissionBusy.current = false;
       setSaving(false);
     }
-  }, [selectedCatId, amount, paymentMethodId, notes, paymentMethods, resetForm, loadExpenses, ensureShiftWrite]);
+  }, [selectedCatId, amount, paymentMethodId, notes, paymentMethods, resetForm, loadExpenses, ensureShiftWrite, activeBranch?.branchId, shift?.ID]);
 
   // ──── Delete expense ────
   const handleDelete = useCallback(async (id: number, reason: string) => {
