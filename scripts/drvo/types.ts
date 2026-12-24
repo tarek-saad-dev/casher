@@ -11,6 +11,7 @@ export type DrvoMigrationControlMetadata = {
   kind: DrvoMigrationKind;
   risk: DrvoMigrationRisk;
   requiresBackup: boolean;
+  requiresManualApproval?: true;
   lockProfile: DrvoMigrationLockProfile;
   rollbackStrategy: string;
 };
@@ -19,6 +20,7 @@ export type DrvoMigrationContext = {
   pool: ConnectionPool;
   database: string;
   appCommitSha: string | null;
+  accountingBundleApproval?: import('./casher-accounting-bundle-core').BundleApproval;
 };
 
 export type DrvoMigrationVerifyResult = {

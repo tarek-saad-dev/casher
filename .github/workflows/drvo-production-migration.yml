@@ -22,6 +22,9 @@ jobs:
       migrations: ${{ steps.auth.outputs.migrations }}
       backup_reference: ${{ steps.auth.outputs.backup_reference }}
       approval_ref: ${{ steps.auth.outputs.approval_ref }}
+      accounting_manifest_digest: ${{ steps.auth.outputs.accounting_manifest_digest }}
+      accounting_plan_digest: ${{ steps.auth.outputs.accounting_plan_digest }}
+      restore_verified_reference: ${{ steps.auth.outputs.restore_verified_reference }}
     steps:
       - name: Checkout trusted main
         uses: actions/checkout@v4
@@ -54,6 +57,9 @@ jobs:
           migrations="$(jq -r '(.migrations // []) | join(",")' /tmp/migration-command.json)"
           backup_reference="$(jq -r '.backup_reference // ""' /tmp/migration-command.json)"
           approval="$(jq -r '.approval // ""' /tmp/migration-command.json)"
+          accounting_manifest_digest="$(jq -r '.accounting_manifest_digest // ""' /tmp/migration-command.json)"
+          accounting_plan_digest="$(jq -r '.accounting_plan_digest // ""' /tmp/migration-command.json)"
+          restore_verified_reference="$(jq -r '.restore_verified_reference // ""' /tmp/migration-command.json)"
 
           [[ "$requested_by" == "tarek-saad-dev" ]] || { echo "Invalid requested_by" >&2; exit 1; }
           [[ "$action" == "PLAN" || "$action" == "APPLY" || "$action" == "BACKUP" ]] || { echo "Invalid action" >&2; exit 1; }
@@ -62,6 +68,9 @@ jobs:
           [[ "$migrations" =~ ^$|^[a-z0-9-]+(,[a-z0-9-]+)*$ ]] || { echo "Invalid migrations list" >&2; exit 1; }
           [[ "$backup_reference" =~ ^$|^[A-Za-z0-9._:/-]{1,200}$ ]] || { echo "Invalid backup reference" >&2; exit 1; }
 
+          [[ "$accounting_manifest_digest" =~ ^$|^[a-f0-9]{64}$ ]] || exit 1
+          [[ "$accounting_plan_digest" =~ ^$|^[a-f0-9]{64}$ ]] || exit 1
+          [[ "$restore_verified_reference" =~ ^$|^[A-Za-z0-9._:/-]{1,200}$ ]] || exit 1
           gh api "repos/$REPO/pulls/$pr_number" > /tmp/pr.json
           head_repo="$(jq -r '.head.repo.full_name' /tmp/pr.json)"
           head_sha="$(jq -r '.head.sha' /tmp/pr.json | tr '[:upper:]' '[:lower:]')"
@@ -95,6 +104,9 @@ jobs:
             }
           fi
 
+          if [[ "$action" == "APPLY" && "$migrations" == *casher-accounting-additive-v1* ]]; then
+            [[ "$migrations" == "casher-accounting-additive-v1" && -n "$accounting_manifest_digest" && -n "$accounting_plan_digest" && -n "$restore_verified_reference" && -n "$backup_reference" ]] || { echo "Accounting APPLY requires exact single migration, bundle digests and verified recovery evidence" >&2; exit 1; }
+          fi
           approval_ref="github-pr-$pr_number:$target_sha"
 
           {
@@ -105,6 +117,9 @@ jobs:
             echo "migrations=$migrations"
             echo "backup_reference=$backup_reference"
             echo "approval_ref=$approval_ref"
+            echo "accounting_manifest_digest=$accounting_manifest_digest"
+            echo "accounting_plan_digest=$accounting_plan_digest"
+            echo "restore_verified_reference=$restore_verified_reference"
           } >> "$GITHUB_OUTPUT"
 
   migrate:
@@ -157,11 +172,14 @@ jobs:
           MIGRATIONS: ${{ needs.authorize.outputs.migrations }}
           BACKUP_REFERENCE: ${{ needs.authorize.outputs.backup_reference }}
           APPROVAL_REF: ${{ needs.authorize.outputs.approval_ref }}
+          ACCOUNTING_MANIFEST_DIGEST: ${{ needs.authorize.outputs.accounting_manifest_digest }}
+          ACCOUNTING_PLAN_DIGEST: ${{ needs.authorize.outputs.accounting_plan_digest }}
+          RESTORE_VERIFIED_REFERENCE: ${{ needs.authorize.outputs.restore_verified_reference }}
         run: |
           set +e
           remote_dir="/home/casher/migration-runs/$RUN_KEY"
 
-          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST"             "ACTION='$ACTION' TARGET_SHA='$TARGET_SHA' MANIFEST_DIGEST='$MANIFEST_DIGEST' MIGRATIONS='$MIGRATIONS' BACKUP_REFERENCE='$BACKUP_REFERENCE' APPROVAL_REF='$APPROVAL_REF' REMOTE_DIR='$remote_dir' bash -s"             > migration-report.txt 2>&1 <<'REMOTE'
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST"             "ACTION='$ACTION' TARGET_SHA='$TARGET_SHA' MANIFEST_DIGEST='$MANIFEST_DIGEST' MIGRATIONS='$MIGRATIONS' BACKUP_REFERENCE='$BACKUP_REFERENCE' APPROVAL_REF='$APPROVAL_REF' ACCOUNTING_MANIFEST_DIGEST='$ACCOUNTING_MANIFEST_DIGEST' ACCOUNTING_PLAN_DIGEST='$ACCOUNTING_PLAN_DIGEST' RESTORE_VERIFIED_REFERENCE='$RESTORE_VERIFIED_REFERENCE' REMOTE_DIR='$remote_dir' bash -s"             > migration-report.txt 2>&1 <<'REMOTE'
           set -euo pipefail
           trap 'rm -rf "$REMOTE_DIR"' EXIT
           cd "$REMOTE_DIR"
@@ -202,6 +220,9 @@ jobs:
               "--approved-migrations=$MIGRATIONS"
               "--approval-ref=$APPROVAL_REF"
             )
+            if [[ "$MIGRATIONS" == "casher-accounting-additive-v1" ]]; then
+              args+=("--accounting-manifest-digest=$ACCOUNTING_MANIFEST_DIGEST" "--accounting-plan-digest=$ACCOUNTING_PLAN_DIGEST" "--restore-verified-reference=$RESTORE_VERIFIED_REFERENCE")
+            fi
             if [[ -n "$BACKUP_REFERENCE" ]]; then
               args+=("--backup-reference=$BACKUP_REFERENCE")
             fi

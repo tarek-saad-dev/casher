@@ -25,7 +25,7 @@ export type AccountingBundle={key:string;sourceSha:string;files:FileEntry[];mani
 export type BundleTarget='production'|'disposable';
 type SqlScope=ConnectionPool|Transaction;
 type Receipt={BundleKey:string;ReceiptID:string;DatabaseName:string;SourceSha:string;ManifestDigest:string;PlanDigest:string;ApprovalRef:string;BackupRef:string;RestoreVerifiedRef:string;AppliedAtUtc:Date};
-type BundleApproval={approvedSha:string;approvedManifestDigest:string;approvedPlanDigest:string;approvalRef:string;backupRef:string;restoreVerifiedRef:string};
+export type BundleApproval={approvedSha:string;approvedManifestDigest:string;approvedPlanDigest:string;approvalRef:string;backupRef:string;restoreVerifiedRef:string};
 type Plan={status:'ready-to-apply'|'already-applied'|'blocked';database:string;sourceSha:string;manifestDigest:string;planDigest:string;files:{path:string;kind:string;sha256:string}[];reason?:string;receipt?:Receipt};
 
 function fixedEntries(){return [...ACCOUNTING_DDL_PATHS.map(path=>({path,kind:'ddl' as const})),...ACCOUNTING_CHECK_PATHS.map(path=>({path,kind:'verify' as const}))];}

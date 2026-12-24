@@ -6,6 +6,10 @@ on:
     paths:
       - '.github/workflows/casher-accounting-bundle-disposable.yml'
       - 'scripts/drvo/casher-accounting-bundle*.ts'
+      - 'scripts/drvo/migrations/053-casher-accounting-additive.ts'
+      - 'scripts/drvo/runner.ts'
+      - 'scripts/drvo/production-migration-control.ts'
+      - 'src/lib/__tests__/casherAccountingRegistryGuard.test.ts'
       - 'src/lib/__tests__/casherAccountingBundleRealSql.test.ts'
       - 'db/migrations/proposed-invoice-correction*.sql'
       - 'db/migrations/proposed-product-target*.sql'
@@ -19,7 +23,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   proof:
-    if: github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'dot/casher-accounting-manual-bundle' || github.event.pull_request.head.ref == 'dot/accounting-product-lifecycle-integration')
+    if: github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'dot/casher-accounting-manual-bundle' || github.event.pull_request.head.ref == 'dot/accounting-product-lifecycle-integration' || github.event.pull_request.head.ref == 'dot/accounting-registered-migration-control')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -55,4 +59,4 @@ jobs:
           cmd -d master -Q 'CREATE DATABASE CasherAccountingBundleSmoke'
           cmd -d CasherAccountingBundleSmoke -Q 'CREATE TABLE dbo.CasherAccountingBundleFixtureMarker(ID int PRIMARY KEY); INSERT dbo.CasherAccountingBundleFixtureMarker VALUES(818);'
           env -i PATH="$PATH" HOME="$HOME" CI=true CASHER_ACCOUNTING_BUNDLE_FIXTURE=1 CASHER_ACCOUNTING_BUNDLE_FIXTURE_PORT="$port" CASHER_ACCOUNTING_BUNDLE_FIXTURE_PASSWORD="$MSSQL_SA_PASSWORD" \
-            node node_modules/vitest/vitest.mjs run src/lib/__tests__/casherAccountingBundleRealSql.test.ts
+            node node_modules/vitest/vitest.mjs run src/lib/__tests__/casherAccountingBundleRealSql.test.ts src/lib/__tests__/casherAccountingRegistryGuard.test.ts
