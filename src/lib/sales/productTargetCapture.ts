@@ -1,6 +1,7 @@
 import 'server-only';
 import type { Transaction } from 'mssql';
 import { sql } from '@/lib/db';
+import { lockProductTargetTransaction,postProductTargetCredit } from '@/lib/services/productTargetLedgerService';
 import { PRODUCT_TARGET_CAPTURE_AVAILABLE } from './productTargetReleasePolicy';
 export { PRODUCT_TARGET_CAPTURE_AVAILABLE } from './productTargetReleasePolicy';
 
@@ -85,6 +86,17 @@ export async function captureProductTargetEarning(tx: Transaction, value: Produc
     .query(productTargetCaptureSql);
 }
 
+/** Immutable earning and typed employee credit belong to the same checkout
+ * transaction. The existing checkout owner controls commit/replay/rollback.
+ * Zero-net proven invoice records source only (ledger service returns zero).
+ */
+export async function captureAndPostProductTarget(tx:Transaction,value:ProductTargetCapture){
+  if(value.invType!=='مبيعات')throw new Error('Invalid product checkout invoice type');
+  const scope={tenantId:value.tenantId,branchId:value.branchId,actorUserId:value.operatorUserId};
+  await lockProductTargetTransaction(tx,scope);
+  await captureProductTargetEarning(tx,value);
+  return postProductTargetCredit(tx,scope,{invType:value.invType,invId:value.invId,sourceRequestId:value.requestId,sourceVersion:1},value.sellerEmpId);
+}
 export type PendingProductTarget = { sellerEmpId: number };
 
 /** A classified sale must never bypass the explicit seller choice when enabled.
@@ -147,7 +159,7 @@ export async function completeProductTargetCapture(
   if(!productOnly)return;
   if (!input.productTarget || !key || key.branchId !== input.branchId || key.userId !== input.userID)
     throw new Error('Product target capture requires a scoped idempotent checkout');
-  await captureProductTargetEarning(tx, {
+  await captureAndPostProductTarget(tx, {
     tenantId: key.tenantId, requestId: key.requestId, invId: invoice.invID, invType: invoice.invType,
     sellerEmpId: input.productTarget.sellerEmpId, operatorUserId: input.userID,
     branchId: input.branchId, businessDate: input.invDate, lineCount: input.items.length,

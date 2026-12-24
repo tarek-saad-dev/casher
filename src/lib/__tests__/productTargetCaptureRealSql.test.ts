@@ -68,6 +68,40 @@ describe.runIf(process.env.PRODUCT_CAPTURE_FIXTURE==='1')('product earning captu
       await pool.request().query("UPDATE dbo.TblPro SET PPrice=99 WHERE ProID=11");
       await expect(pool.request().query("DELETE dbo.ProductTargetEarning WHERE InvID=100")).rejects.toThrow('immutable');
       expect(await rows()).toEqual([[100,10003,2001,2461],[101,0,0,null],[106,1000,200,null],[107,1000,200,null],[108,1000,200,null],[109,1000,200,null]]);
+      // Now exercise the actual combined earning+ledger port in the same
+      // transaction with the reviewed disposable migration. Never touch cash.
+      async function migrate(path:string){
+        for(const batch of readFileSync(path,'utf8').split(/^GO\s*$/im).filter(b=>b.trim()))await pool.request().batch(batch);
+      }
+      await migrate('db/migrations/create-tbl-emp-ledger-entry.sql');
+      await pool.request().query('ALTER TABLE dbo.TblEmpLedgerEntry ADD BranchID int NOT NULL DEFAULT(7)');
+      await migrate('db/migrations/add-employee-ledger-advance-repayment-reason.sql');
+      await migrate('db/migrations/add-emp-ledger-entry-active-ref-unique.sql');
+      await migrate('db/migrations/proposed-product-target-ledger.sql');
+      await pool.request().batch(`
+        INSERT dbo.TblinvServHead VALUES (110,N'مبيعات',7,1,100.03,'${date}'),(111,N'مبيعات',7,1,50,'${date}'),(112,N'مبيعات',7,1,0,'${date}');
+        INSERT dbo.TblinvServDetail VALUES (110,N'مبيعات',N'pro',11,99,99,1),(111,N'مبيعات',N'pro',11,99,99,1),(112,N'مبيعات',N'pro',11,99,99,1);
+      `);
+      const {captureAndPostProductTarget}=await import('@/lib/sales/productTargetCapture');
+      const ledgerRows=async()=> (await pool.request().query("SELECT EntryReason,EntryDirection,Amount,EmpID,BranchID,CashMoveID FROM dbo.TblEmpLedgerEntry ORDER BY ID")).recordset;
+      vi.stubEnv('PRODUCT_TARGET_LEDGER_ENABLED','false');
+      await expect(tx(t=>captureAndPostProductTarget(t,input(110)))).rejects.toThrow('disabled');
+      expect((await rows()).some(r=>r[0]===110)).toBe(false);
+      vi.stubEnv('PRODUCT_TARGET_LEDGER_ENABLED','true');
+      await tx(async t=>{
+        const result=await captureAndPostProductTarget(t,input(110));
+        expect(result.kind).toBe('credit');
+      });
+      expect((await rows()).find(r=>r[0]===110)).toEqual([110,10003,2001,9900]);
+      expect(await ledgerRows()).toEqual([{EntryReason:'product_target',EntryDirection:'credit',Amount:20.01,EmpID:2,BranchID:7,CashMoveID:null}]);
+      await tx(async t=>expect((await captureAndPostProductTarget(t,input(112))).kind).toBe('zero'));
+      expect((await rows()).find(r=>r[0]===112)).toEqual([112,0,0,9900]);
+      expect(await ledgerRows()).toHaveLength(1);
+      await pool.request().query("EXEC(N'CREATE TRIGGER dbo.CapturePostingFailure ON dbo.ProductTargetLedgerPosting AFTER INSERT AS THROW 51999, ''fixture posting rollback'', 1;')");
+      await expect(tx(t=>captureAndPostProductTarget(t,input(111)))).rejects.toThrow('fixture posting rollback');
+      expect((await rows()).some(r=>r[0]===111)).toBe(false);
+      expect(await ledgerRows()).toHaveLength(1);
+      vi.unstubAllEnvs();
     } finally {await pool.close();}
   },90000);
 });
