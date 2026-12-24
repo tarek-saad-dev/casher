@@ -12,6 +12,7 @@ import { getClientInventory } from "@/lib/store/inventory.service";
 import { getPool, sql } from "@/lib/db";
 import { authenticate, isAuthResult } from "@/lib/api-auth";
 import { rewardPricingV2Enabled } from "@/lib/cut-club/rewardPricingV2";
+import { mysteryBoxEnabled } from "@/lib/cut-club/mysteryBox";
 
 export const runtime = "nodejs";
 
@@ -85,12 +86,29 @@ export async function GET(
     // Get active inventory items only
     const activeItems = await getClientInventory(clientId, "ACTIVE");
 
+    // A prize voucher is an ordinary reward voucher; the cashier only gets a label saying it came from the box.
+    let mysteryBoxInventoryIds: number[] | undefined;
+    if (mysteryBoxEnabled() && activeItems.length > 0) {
+      const fromBox = await db.request()
+        .input("clientId", sql.Int, clientId)
+        .input("tenantId", sql.UniqueIdentifier, auth.tenantId)
+        .query<{ InventoryId: number }>(`
+          SELECT c.InventoryId
+          FROM dbo.CutClubRewardCommand c
+          JOIN dbo.TblLoyaltyStoreItem b ON b.ItemID = c.ItemId AND b.ItemType = N'MYSTERY_BOX'
+          JOIN dbo.TblClientInventory i ON i.InventoryID = c.InventoryId AND i.ClientID = c.CustomerId AND i.Status = N'ACTIVE'
+          WHERE c.CustomerId = @clientId AND c.TenantId = @tenantId
+        `);
+      mysteryBoxInventoryIds = fromBox.recordset.map((r: { InventoryId: number }) => Number(r.InventoryId));
+    }
+
     const response: POSClientInventoryResponse = {
       ok: true,
       clientId,
       clientName,
       activeItems,
       ...(rewardPricingV2Enabled() ? { serviceDiscountRewards: true } : {}),
+      ...(mysteryBoxInventoryIds ? { mysteryBoxInventoryIds } : {}),
     };
 
     return NextResponse.json(response, { headers: corsHeaders });

@@ -33,6 +33,7 @@ import { cutOfferCampaignMigration } from './027-cut-offer-campaign';
 import { referralCreditRestorationMigration } from './048-referral-credit-restoration';
 import { cutClubRewardCommandMigration } from './049-cut-club-reward-command';
 import { cutClubRewardPricingV2Migration } from './050-cut-club-reward-pricing-v2';
+import { cutClubMysteryBoxMigration } from './051-cut-club-mystery-box';
 import { cutClubReferralTreeMigration } from './052-cut-club-referral-tree';
 import { referralProgramCreditMigration } from './047-referral-program-credit';
 import { referralProgramVoucherMigration } from './046-referral-program-vouchers';
@@ -88,6 +89,7 @@ export const DRVO_MIGRATIONS: DrvoMigrationDefinition[] = [
   referralCreditRestorationMigration,
   cutClubRewardCommandMigration,
   cutClubRewardPricingV2Migration,
+  cutClubMysteryBoxMigration,
   cutClubReferralTreeMigration,
 ];
 
@@ -126,16 +128,14 @@ export function assertDrvoMigrationManifestValid(): void {
   }
   // Production applied 030 (agent-tool-storage) and 031 (agent-tool-actor), so the unified
   // referral set moved to 040-048. 032-039 stay reserved: 039 for booking marketing attribution
-  // (#606), and 032-038 retired with the old referral numbering. 051 is held for the CUT CLUB
-  // mystery box, built in parallel with 052 (referral tree); drop it from this set when 051 lands.
-  // Any other gap fails.
-  const reservedMigrationIds = new Set([32, 33, 34, 35, 36, 37, 38, 39, 51]);
+  // (#606), and 032-038 retired with the old referral numbering. Any other gap fails.
+  const reservedMigrationIds = new Set([32, 33, 34, 35, 36, 37, 38, 39]);
   let expected = 1;
   for (let i = 0; i < DRVO_MIGRATIONS.length; i++) {
     const actual = DRVO_MIGRATIONS[i]!.migrationId;
     while (expected < actual && reservedMigrationIds.has(expected)) expected++;
     if (actual !== expected) {
-      throw new Error(`DRVO migration ids must be contiguous except reserved IDs 32-39 and 51 (gap at index ${i})`);
+      throw new Error(`DRVO migration ids must be contiguous except reserved IDs 32-39 (gap at index ${i})`);
     }
     expected++;
   }

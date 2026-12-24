@@ -14,6 +14,10 @@ on:
       - 'db/drvo-migrations/050-cut-club-reward-pricing-v2/**'
       - 'src/lib/cut-club/rewardPricingV2.ts'
       - 'src/lib/__tests__/cutClubRewardPricingV2RealSql.test.ts'
+      - 'src/lib/__tests__/cutClubMysteryBoxRealSql.test.ts'
+      - 'db/drvo-migrations/051-cut-club-mystery-box/**'
+      - 'src/lib/cut-club/mysteryBox*.ts'
+      - 'src/lib/cut-club/memberRewardsRead.ts'
       - '.github/workflows/cut-club-reward-production-real-sql.yml'
 permissions:
   contents: read
@@ -57,3 +61,5 @@ jobs:
         run: npx vitest run src/lib/__tests__/cutClubProductionRewardPurchaseRealSql.test.ts
       - name: Rewards v2 discounts, coins and gems, gem race and refusals
         run: npx vitest run src/lib/__tests__/cutClubRewardPricingV2RealSql.test.ts
+      - name: Mystery box draw, prize stock race, refusals and admin save
+        run: npx vitest run src/lib/__tests__/cutClubMysteryBoxRealSql.test.ts
