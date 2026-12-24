@@ -1,4 +1,4 @@
-import { PRODUCT_TARGET_CAPTURE_AVAILABLE } from '@/lib/sales/productTargetCapture';
+import { PRODUCT_TARGET_CAPTURE_AVAILABLE,ProductTargetCaptureError } from '@/lib/sales/productTargetCapture';
 import { NextRequest, NextResponse } from "next/server";
 import { getPool } from "@/lib/db";
 import {InvoiceAllocatorBusyError} from '@/lib/sales/sqlDeadlockRetry';
@@ -471,6 +471,12 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ invID: result.invID, invType: result.invType, handoffSync }, { status: 201 });
   } catch (err: unknown) {
+    if(err instanceof ProductTargetCaptureError){
+      const error=err.code==='PRODUCT_SELLER_REQUIRED'?'اختار الموظف بائع المنتجات قبل الحفظ':err.code==='PRODUCT_SELLER_NOT_APPLICABLE'?'تارجت المنتجات لفاتورة المنتجات فقط':'تعذر إثبات بيانات بائع المنتجات';
+      return NextResponse.json({error,code:err.code},{status:err.status});
+    }
+    if(typeof err==='object'&&err!==null&&'number' in err&&[51332,51333,51334,51335,51336,51337].includes(Number(err.number)))
+      return NextResponse.json({error:'تعذر إثبات البائع أو الفرع أو تفاصيل فاتورة المنتجات',code:'PRODUCT_TARGET_SCOPE_INVALID'},{status:409});
     if(err instanceof InvoiceCorrectionError)return NextResponse.json({error:err.message},{status:409});
     if(err instanceof InvoiceAllocatorBusyError){
       return NextResponse.json({error:'الخزينة مشغولة مؤقتًا. أعد المحاولة بنفس طلب الفاتورة.',code:err.code},

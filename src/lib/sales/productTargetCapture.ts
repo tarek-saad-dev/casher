@@ -98,6 +98,10 @@ export async function captureAndPostProductTarget(tx:Transaction,value:ProductTa
   return postProductTargetCredit(tx,scope,{invType:value.invType,invId:value.invId,sourceRequestId:value.requestId,sourceVersion:1},value.sellerEmpId);
 }
 export type PendingProductTarget = { sellerEmpId: number };
+export class ProductTargetCaptureError extends Error {
+  readonly status=409;
+  constructor(public readonly code:'PRODUCT_SELLER_REQUIRED'|'PRODUCT_SELLER_NOT_APPLICABLE'|'PRODUCT_TARGET_SCOPE_INVALID',message:string){super(message);}
+}
 
 /** A classified sale must never bypass the explicit seller choice when enabled.
  * The proof uses the same transaction and persisted invoice lines, not client
@@ -129,9 +133,9 @@ export async function assertProductSellerSelection(tx: Transaction,input:{
     `);
   const productOnly=r.recordset.length===1&&r.recordset[0]?.productOnly===1;
   if(productOnly&&(!Number.isSafeInteger(input.sellerEmpId)||Number(input.sellerEmpId)<1||Number(input.sellerEmpId)>2147483647))
-    throw new Error('Product-only invoice requires an explicit seller');
+    throw new ProductTargetCaptureError('PRODUCT_SELLER_REQUIRED','Product-only invoice requires an explicit seller');
   if(!productOnly&&input.sellerEmpId!==undefined)
-    throw new Error('Product seller requires a proven product-only invoice');
+    throw new ProductTargetCaptureError('PRODUCT_SELLER_NOT_APPLICABLE','Product seller requires a proven product-only invoice');
   return productOnly;
 }
 

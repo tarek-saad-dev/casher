@@ -5,7 +5,7 @@ import {randomUUID} from 'node:crypto';
 import {NextRequest,NextResponse} from 'next/server';
 const staff=vi.hoisted(()=>({userId:7,activeBranchId:1,tenantId:'413d433e-f36b-1410-8820-009ec495c7e1'}));
 const staffCookie=vi.hoisted(()=>({value:null as string|null}));
-const auth=vi.hoisted(()=>({allow:true,extracted:true,stockFails:false,shiftOpen:true,deleteFails:false,mutationAllowed:true,paid:false}));
+const auth=vi.hoisted(()=>({allow:true,extracted:true,stockFails:false,shiftOpen:true,deleteFails:false,mutationAllowed:true,paid:false,productTarget:false}));
 const treasuryPoster=vi.hoisted(()=>vi.fn(async()=>{throw Error('UNEXPECTED_TREASURY_POST_FOR_VOUCHER');}));
 const postCommit=vi.hoisted(()=>vi.fn());
 const treasuryRemover=vi.hoisted(()=>vi.fn(async(tx:sql.Transaction,input:{saleInvId:number;invType:'مبيعات'})=>{
@@ -13,6 +13,7 @@ const treasuryRemover=vi.hoisted(()=>vi.fn(async(tx:sql.Transaction,input:{saleI
   return removeSaleCashMove(tx,{} as import('@/platform/public').ActorContext,{tenantId:staff.tenantId,...input});
 }));
 
+vi.mock('@/lib/sales/productTargetReleasePolicy',()=>({get PRODUCT_TARGET_CAPTURE_AVAILABLE(){return auth.productTarget;}}));
 vi.mock('@/lib/db',async()=>{
   const actual=await vi.importActual<typeof import('@/lib/db')>('@/lib/db');
   return {...actual,getPool:async()=>pool};
@@ -1194,4 +1195,80 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
       Voucher:'USED',UsedInvID:508,Claims:1,Applied:1,Logs:1,Invoices:1,
     });
   });
+  it('positive product checkout, exact seller, atomic target and refund through both actual signed POS routes',async()=>{
+    // This is the existing disposable signed-cookie fixture, never a live DB.
+    // The private policy mock exists only within the test file; source policy stays fixed off.
+    const migrate=async(path:string)=>{
+      for(const batch of readFileSync(path,'utf8').split(/^GO\s*$/im).filter(b=>b.trim()))await pool.request().batch(batch);
+    };
+    await pool.request().batch(`
+      CREATE UNIQUE INDEX UX_Fixture_ProductCash_ID ON dbo.TblCashMove(ID);
+      ALTER TABLE dbo.TblBranch ADD IsActive bit NOT NULL DEFAULT(1);
+      ALTER TABLE dbo.TblEmp ADD isActive bit NOT NULL DEFAULT(1);
+      CREATE TABLE dbo.TblEmpBranchAssignment(EmpID int,BranchID int,IsActive bit,EffectiveFrom date,EffectiveTo date null);
+      INSERT dbo.TblEmp(EmpID,EmpName,TenantId) VALUES(8,N'Explicit product seller','${tenant}');
+      INSERT dbo.TblEmpBranchAssignment VALUES(8,1,1,'20260101',NULL);
+      INSERT dbo.TblPro(ProID,TenantId,isDeleted,SPrice1,PPrice,ProType,ProName) VALUES(45,'${tenant}',0,500,250,N'pro',N'Fixture retail product');
+    `);
+    await migrate('docs/product-target-draft/apply-product-target-earning.sql');
+    await migrate('db/migrations/create-tbl-emp-ledger-entry.sql');
+    await pool.request().query('ALTER TABLE dbo.TblEmpLedgerEntry ADD BranchID int NOT NULL DEFAULT(1)');
+    await migrate('db/migrations/add-employee-ledger-advance-repayment-reason.sql');
+    await migrate('db/migrations/add-emp-ledger-entry-active-ref-unique.sql');
+    await migrate('db/migrations/proposed-product-target-ledger.sql');
+    await migrate('db/migrations/proposed-product-target-correction-link.sql');
+    auth.paid=true;auth.productTarget=true;vi.stubEnv('PRODUCT_TARGET_LEDGER_ENABLED','true');
+    const send=(body:Record<string,unknown>)=>salePost(new NextRequest('http://localhost/api/sales',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}));
+    const counts=async()=>(await pool.request().query(`SELECT
+      (SELECT COUNT(*) FROM dbo.TblinvServHead) AS heads,
+      (SELECT COUNT(*) FROM dbo.TblCashMove) AS cash,
+      (SELECT COUNT(*) FROM dbo.ProductTargetEarning) AS sources,
+      (SELECT COUNT(*) FROM dbo.TblEmpLedgerEntry) AS ledger`)).recordset[0];
+    try{
+      for(const extracted of [true,false]){
+        auth.extracted=extracted;
+        const item={proId:45,empId:0,sPrice:500,qty:1,dis:10,disVal:50,bonus:0};
+        const body={clientId:7,requestId:randomUUID(),productSellerEmpId:8,items:[item],grandTotal:450,payCash:450,payVisa:0,paymentAllocations:[{paymentMethodId:1,amount:450}],paymentMethodId:1,notes:'fixture product discount'};
+        const before=await counts();
+        const {productSellerEmpId:unused,...noSeller}=body;
+        const missing=await send(noSeller);expect(missing.status).toBe(409);expect((await missing.json()).code).toBe('PRODUCT_SELLER_REQUIRED');
+        expect(await counts()).toEqual(before);
+        const mixed=await send({...body,requestId:randomUUID(),items:[item,{proId:39,empId:7,sPrice:200,qty:1,dis:0,disVal:0,bonus:0}],grandTotal:650,payCash:650,paymentAllocations:[{paymentMethodId:1,amount:650}]});
+        expect(mixed.status).toBe(409);expect((await mixed.json()).code).toBe('PRODUCT_SELLER_NOT_APPLICABLE');
+        expect(await counts()).toEqual(before);
+        const wrong=await send({...body,requestId:randomUUID(),productSellerEmpId:7});
+        expect(wrong.status).toBe(409);expect(await counts()).toEqual(before);
+        await pool.request().query("EXEC(N'CREATE TRIGGER dbo.FixtureProductPostingFailure ON dbo.ProductTargetLedgerPosting AFTER INSERT AS THROW 51999, ''fixture product posting rollback'', 1;')");
+        try{expect((await send({...body,requestId:randomUUID()})).status).toBe(500);expect(await counts()).toEqual(before);}
+        finally{await pool.request().query('DROP TRIGGER dbo.FixtureProductPostingFailure');}
+        const created=await send(body);expect(created.status).toBe(201);
+        const id=(await created.json()).invID, params={params:Promise.resolve({id:String(id)})};
+        const earning=(await pool.request().input('id',sql.Int,id).query(`SELECT e.SellerEmpID,e.OperatorUserID,e.NetMinor,e.EarnedMinor,e.ProvenCogsMinor,
+          l.EntryReason,l.EntryDirection,l.Amount,l.CashMoveID,
+          (SELECT SUM(GrandTolal) FROM dbo.TblCashMove WHERE invID=@id AND invType=N'مبيعات') AS Cash
+          FROM dbo.ProductTargetEarning e JOIN dbo.ProductTargetLedgerPosting p ON p.InvID=e.InvID
+          JOIN dbo.TblEmpLedgerEntry l ON l.ID=p.LedgerEntryID WHERE e.InvID=@id AND p.Kind=N'credit'`)).recordset[0];
+        expect(earning).toMatchObject({SellerEmpID:8,OperatorUserID:7,EntryReason:'product_target',EntryDirection:'credit',Amount:90,CashMoveID:null,Cash:450});
+        expect([Number(earning.NetMinor),Number(earning.EarnedMinor),Number(earning.ProvenCogsMinor)]).toEqual([45000,9000,25000]);
+        const after=await counts(),retry=await send(body);
+        expect(retry.status).toBe(200);expect(await retry.json()).toMatchObject({invID:id,replayed:true});expect(await counts()).toEqual(after);
+        const conflict=await send({...body,productSellerEmpId:7});expect(conflict.status).toBe(409);expect(await counts()).toEqual(after);
+        const pre=await versionPreview(new NextRequest('http://localhost/api/sales/'+id+'/versioned-reissue'),params);expect(pre.status).toBe(200);
+        const preview=await pre.json();
+        const reissue={...noSeller,correctionMode:'same_money_reissue',versionRequestId:randomUUID(),expectedRevisionToken:preview.revisionToken,reason:'same receipt product reissue'};
+        const edited=await salePut(new NextRequest('http://localhost/api/sales/'+id,{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(reissue)}),params);
+        expect(edited.status).toBe(200);expect(await counts()).toEqual(after);
+        const link=(await pool.request().input('id',sql.Int,id).query("SELECT Kind,EffectiveCogsMinor FROM dbo.ProductTargetCorrectionLink WHERE InvID=@id")).recordset;
+        expect(link).toHaveLength(1);expect(link[0].Kind).toBe('unchanged_credit');expect(Number(link[0].EffectiveCogsMinor)).toBe(25000);
+        const cancelled=await saleDelete(new NextRequest('http://localhost/api/sales/'+id,{method:'DELETE',headers:{'content-type':'application/json'},body:JSON.stringify({reason:'fixture product refund',refundConfirmed:true,refundAllocations:[{paymentMethodId:1,amount:450}]})}),params);
+        expect(cancelled.status).toBe(200);
+        const final=(await pool.request().input('id',sql.Int,id).query(`SELECT p.Kind,l.EntryDirection,l.Amount,l.CashMoveID FROM dbo.ProductTargetLedgerPosting p JOIN dbo.TblEmpLedgerEntry l ON l.ID=p.LedgerEntryID WHERE p.InvID=@id ORDER BY p.PostingID`)).recordset;
+        expect(final).toEqual([{Kind:'credit',EntryDirection:'credit',Amount:90,CashMoveID:null},{Kind:'reversal',EntryDirection:'debit',Amount:90,CashMoveID:null}]);
+        const refundCash=(await pool.request().input('id',sql.Int,id).query(`SELECT SUM(c.GrandTolal) AS Net FROM dbo.TblCashMove c WHERE c.invID=@id AND c.invType=N'مبيعات'
+          OR c.ReversalOfCashMoveId IN(SELECT ID FROM dbo.TblCashMove WHERE invID=@id AND invType=N'مبيعات')`)).recordset[0].Net;
+        expect(refundCash).toBe(0);
+      }
+    } finally {auth.productTarget=false;auth.paid=false;vi.unstubAllEnvs();}
+  });
+
 });
