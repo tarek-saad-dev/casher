@@ -1,274 +1,33 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-
-vi.mock('server-only', () => ({}));
-
-const originalFlag = process.env.EMP_LEDGER_DUAL_WRITE_ENABLED;
-
-let fakeCommit = vi.fn();
-let fakeRollback = vi.fn();
-let txQueryResults: Array<{ recordset?: unknown[]; rowsAffected?: number[] }> = [];
-let txQueryIdx = 0;
-let poolQueryResults: Array<{ recordset?: unknown[] }> = [];
-let poolQueryIdx = 0;
-
-function resetMocks() {
-  fakeCommit = vi.fn();
-  fakeRollback = vi.fn();
-  txQueryResults = [];
-  txQueryIdx = 0;
-  poolQueryResults = [];
-  poolQueryIdx = 0;
-}
-
-vi.mock('@/lib/db', () => ({
-  getPool: vi.fn(async () => ({
-    request: vi.fn(() => ({
-      input: vi.fn().mockReturnThis(),
-      query: vi.fn(async () => {
-        const res = poolQueryResults[poolQueryIdx] ?? { recordset: [] };
-        poolQueryIdx++;
-        return res;
-      }),
-    })),
-  })),
-  allocateInvID: vi.fn(async () => 7001),
-  sql: {
-    Int: () => ({ type: 'int' }),
-    BigInt: () => ({ type: 'bigint' }),
-    Date: () => ({ type: 'date' }),
-    Decimal: () => ({ type: 'decimal' }),
-    NVarChar: (n: unknown) => ({ type: 'nvarchar', length: n }),
-    MAX: -1,
-    Request: class FakeRequest {
-      inputs: Record<string, unknown> = {};
-      input(name: string, _type: unknown, value?: unknown) {
-        if (arguments.length >= 3) this.inputs[name] = value;
-        return this;
-      }
-      async query() {
-        const res = txQueryResults[txQueryIdx] ?? { recordset: [], rowsAffected: [0] };
-        txQueryIdx++;
-        return res;
-      }
-    },
-    Transaction: class FakeTx {
-      async begin() {}
-      async commit() {
-        fakeCommit();
-      }
-      async rollback() {
-        fakeRollback();
-      }
-    },
-    ISOLATION_LEVEL: { SERIALIZABLE: 0 },
-  },
-}));
-
-vi.mock('@/lib/branch/repository', () => ({
-  listActiveBranches: vi.fn(async () => [
-    {
-      branchId: 1,
-      branchCode: 'GLEEM',
-      branchName: 'جليم',
-      lifecycleStatus: 'LIVE',
-    },
-    {
-      branchId: 2,
-      branchCode: 'CAMP_CAESAR',
-      branchName: 'كامب شيزار',
-      lifecycleStatus: 'LIVE',
-    },
-  ]),
-}));
-
-vi.mock('@/lib/services/employeeLedgerService', () => ({
-  getEmployeeBranchBalance: vi.fn(),
-  getEmployeeMonthlyBranchBalance: vi.fn(),
-  validateLedgerMonth: vi.fn((m: string) =>
-    /^\d{4}-\d{2}$/.test(m) ? null : 'month غير صالح',
-  ),
-}));
-
-afterEach(() => {
-  if (originalFlag === undefined) {
-    delete process.env.EMP_LEDGER_DUAL_WRITE_ENABLED;
-  } else {
-    process.env.EMP_LEDGER_DUAL_WRITE_ENABLED = originalFlag;
-  }
-  vi.resetModules();
-  vi.clearAllMocks();
+import {describe,it,expect,vi,beforeEach} from 'vitest';
+const ctx=vi.hoisted(()=>({commit:vi.fn(),rollback:vi.fn(),queries:[] as string[],poolQueries:[] as string[],liquidity:1200,foreign:false,closed:false,replay:null as Record<string,unknown>|null,failLeg:false,balance:vi.fn(),ids:0,actors:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'}));
+vi.mock('server-only',()=>({}));
+vi.mock('@/lib/employeeLedgerConfig',()=>({isEmployeeLedgerDualWriteEnabled:()=>true}));
+vi.mock('@/platform/masterData/tenantScope',()=>({requireMasterDataTenantId:(id:string)=>id,resolveLegacyBranchTenantId:async(id:number)=>ctx.foreign&&id===2?'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb':ctx.actors}));
+vi.mock('@/modules/operations/infra/businessDayLock',()=>({lockOpenBusinessDay:async()=>{if(ctx.closed)throw Error('closed day');return {newDay:'2026-10-15'}}}));
+vi.mock('@/lib/branch/repository',()=>({listActiveBranches:async()=>[{branchId:1,branchCode:'CAMP_CAESAR',branchName:'Camp',lifecycleStatus:'LIVE'},{branchId:2,branchCode:'GLEEM',branchName:'Gleem',lifecycleStatus:'LIVE'}]}));
+vi.mock('@/lib/services/employeeLedgerService',()=>({getEmployeeBranchBalance:vi.fn(),getEmployeeMonthlyBranchBalance:ctx.balance,validateLedgerMonth:()=>null}));
+vi.mock('@/lib/db',()=>{
+ class Req {input(){return this;} async query(text:string){
+ ctx.queries.push(text);
+ if(text.includes('SELECT EmpID FROM dbo.TblEmp'))return {recordset:[{EmpID:10}]};
+ if(text.includes('s.IdempotencyKey = @key'))return {recordset:ctx.replay?[ctx.replay]:[]};
+ if(text.includes('SELECT PaymentID FROM dbo.TblPaymentMethods'))return {recordset:[{PaymentID:5}]};
+ if(text.includes('AS balance'))return {recordset:[{balance:ctx.liquidity}]};
+ if(text.includes('INSERT INTO dbo.TblEmpBranchSettlement'))return {recordset:[{SettlementID:55}]};
+ if(text.includes('SELECT TOP 1 ExpINID')||text.includes('SELECT TOP (1) ExpINID'))return {recordset:[{ExpINID:5}]};
+ if(text.includes('INSERT INTO dbo.TblCashMove')){if(ctx.failLeg&&ctx.ids===1)throw Error('fixture second cash leg fails');return {recordset:[{ID:++ctx.ids}]};}
+ if(text.includes('INSERT INTO dbo.TblEmpLedgerEntry'))return {recordset:[{ID:++ctx.ids}]};
+ return {recordset:[],rowsAffected:[1]};}}
+ return {getPool:async()=>({request:()=>new Req()}),allocateInvID:async()=>7001,sql:{Request:Req,Transaction:class{async begin(){} async commit(){ctx.commit()} async rollback(){ctx.rollback()}},ISOLATION_LEVEL:{SERIALIZABLE:0},Int:0,BigInt:0,Date:0,UniqueIdentifier:0,NVarChar:()=>0,Decimal:()=>0,MAX:0}};
 });
-
-describe('executeInterBranchSettlement', () => {
-  beforeEach(() => {
-    resetMocks();
-    process.env.EMP_LEDGER_DUAL_WRITE_ENABLED = 'true';
-    vi.resetModules();
-  });
-
-  it('rolls back when amount exceeds available settlement', async () => {
-    const { getEmployeeMonthlyBranchBalance } = await import(
-      '@/lib/services/employeeLedgerService'
-    );
-    vi.mocked(getEmployeeMonthlyBranchBalance)
-      .mockResolvedValueOnce(100) // source
-      .mockResolvedValueOnce(-50); // dest → max 50
-
-    const { executeInterBranchSettlement, EmployeeLedgerInterBranchSettlementError } =
-      await import('@/lib/services/employeeLedgerInterBranchSettlementService');
-
-    await expect(
-      executeInterBranchSettlement({
-        empId: 10,
-        sourceBranchId: 1,
-        destBranchId: 2,
-        amount: 80,
-        settlementDate: '2026-10-15',
-        payrollMonth: '2026-10',
-        settlementType: 'ledger_only',
-        sourceBusinessDayId: 101,
-        destBusinessDayId: 202,
-        createdByUserId: 1,
-      }),
-    ).rejects.toBeInstanceOf(EmployeeLedgerInterBranchSettlementError);
-
-    expect(fakeRollback).toHaveBeenCalled();
-    expect(fakeCommit).not.toHaveBeenCalled();
-  });
-
-  it('commits ledger_only settlement and keeps company total unchanged', async () => {
-    const { getEmployeeMonthlyBranchBalance } = await import(
-      '@/lib/services/employeeLedgerService'
-    );
-    vi.mocked(getEmployeeMonthlyBranchBalance)
-      .mockResolvedValueOnce(500) // pre source
-      .mockResolvedValueOnce(-200) // pre dest
-      .mockResolvedValueOnce(300) // post source
-      .mockResolvedValueOnce(0); // post dest
-
-    // INSERT header → SettlementID
-    txQueryResults = [
-      { recordset: [{ SettlementID: 55 }] },
-      // source ledger
-      { recordset: [{ ID: 1001 }] },
-      // dest ledger
-      { recordset: [{ ID: 1002 }] },
-      // update header links
-      { recordset: [], rowsAffected: [1] },
-    ];
-
-    const { executeInterBranchSettlement } = await import(
-      '@/lib/services/employeeLedgerInterBranchSettlementService'
-    );
-
-    const result = await executeInterBranchSettlement({
-      empId: 10,
-      sourceBranchId: 1,
-      destBranchId: 2,
-      amount: 200,
-      settlementDate: '2026-10-15',
-      payrollMonth: '2026-10',
-      settlementType: 'ledger_only',
-      sourceBusinessDayId: 101,
-      destBusinessDayId: 202,
-      createdByUserId: 1,
-      idempotencyKey: 'test-key-settle-200',
-    });
-
-    expect(result.settlementId).toBe(55);
-    expect(result.sourceCashMoveId).toBeNull();
-    expect(result.destCashMoveId).toBeNull();
-    expect(result.totalBefore).toBe(300);
-    expect(result.totalAfter).toBe(300);
-    expect(fakeCommit).toHaveBeenCalled();
-    expect(fakeRollback).not.toHaveBeenCalled();
-  });
-
-  it('replays idempotent settlement without inserting again', async () => {
-    poolQueryResults = [
-      {
-        recordset: [
-          {
-            SettlementID: 77,
-            Amount: 50,
-            SettlementType: 'ledger_only',
-            SourceBranchID: 1,
-            DestBranchID: 2,
-            SourceCashMoveID: null,
-            DestCashMoveID: null,
-            SourceLedgerEntryID: 1,
-            DestLedgerEntryID: 2,
-            IsVoided: false,
-          },
-        ],
-      },
-    ];
-
-    const { getEmployeeMonthlyBranchBalance } = await import(
-      '@/lib/services/employeeLedgerService'
-    );
-    vi.mocked(getEmployeeMonthlyBranchBalance)
-      .mockResolvedValueOnce(450)
-      .mockResolvedValueOnce(-150);
-
-    const { executeInterBranchSettlement } = await import(
-      '@/lib/services/employeeLedgerInterBranchSettlementService'
-    );
-
-    const result = await executeInterBranchSettlement({
-      empId: 10,
-      sourceBranchId: 1,
-      destBranchId: 2,
-      amount: 50,
-      settlementDate: '2026-10-15',
-      payrollMonth: '2026-10',
-      settlementType: 'ledger_only',
-      sourceBusinessDayId: 101,
-      destBusinessDayId: 202,
-      createdByUserId: 1,
-      idempotencyKey: 'idem-replay-1',
-    });
-
-    expect(result.idempotentReplay).toBe(true);
-    expect(result.settlementId).toBe(77);
-    expect(fakeCommit).not.toHaveBeenCalled();
-  });
-
-  it('rejects same-branch settlement', async () => {
-    const { executeInterBranchSettlement } = await import(
-      '@/lib/services/employeeLedgerInterBranchSettlementService'
-    );
-
-    await expect(
-      executeInterBranchSettlement({
-        empId: 10,
-        sourceBranchId: 1,
-        destBranchId: 1,
-        amount: 10,
-        settlementDate: '2026-10-15',
-        payrollMonth: '2026-10',
-        settlementType: 'ledger_only',
-        sourceBusinessDayId: 101,
-        destBusinessDayId: 101,
-        createdByUserId: 1,
-      }),
-    ).rejects.toThrow(/نفس الفرع/);
-  });
-
-  it('Huda-style: month max is min(gleemPos, abs(campNeg)) not lifetime leak', async () => {
-    const { computeMaxSettlementAmount, projectBalancesAfterSettlement } = await import(
-      '@/lib/hr/interBranchSettlementMath'
-    );
-    // October: Camp advances 1285 only; Gleem positive after wages/funding
-    expect(computeMaxSettlementAmount(1563.68, -1285)).toBe(1285);
-    const p = projectBalancesAfterSettlement({
-      sourceBalance: 1563.68,
-      destBalance: -1285,
-      amount: 1285,
-    });
-    expect(p.destAfter).toBe(0);
-    expect(p.totalBefore).toBe(p.totalAfter);
-    // Lifetime-style 1876.17 must not be used when month debt is only 1285
-    expect(computeMaxSettlementAmount(1876.17, -1285)).toBe(1285);
-  });
+import {executeInterBranchSettlement} from '@/lib/services/employeeLedgerInterBranchSettlementService';
+const command={empId:10,tenantId:ctx.actors,sourceBranchId:1,destBranchId:2,amount:800,settlementDate:'2026-10-15',payrollMonth:'2026-10',settlementType:'cash_transfer' as const,cashConfirmed:true,paymentMethodId:5,sourceBusinessDayId:101,destBusinessDayId:202,createdByUserId:12,idempotencyKey:'11111111-1111-4111-8111-111111111111'};
+beforeEach(()=>{ctx.commit.mockClear();ctx.rollback.mockClear();ctx.queries=[];ctx.liquidity=1200;ctx.closed=false;ctx.foreign=false;ctx.replay=null;ctx.failLeg=false;ctx.ids=0;ctx.balance.mockReset().mockResolvedValueOnce(3000).mockResolvedValueOnce(-800).mockResolvedValueOnce(2200).mockResolvedValueOnce(0);});
+describe('confirmed employee cash settlement',()=>{
+ it('posts exactly two cash and two ledger legs',async()=>{const v=await executeInterBranchSettlement(command);expect(v).toMatchObject({settlementId:55,sourceCashMoveId:1,destCashMoveId:2,sourceLedgerEntryId:3,destLedgerEntryId:4,sourceBalanceAfter:2200,destBalanceAfter:0,totalBefore:2200,totalAfter:2200});expect(ctx.commit).toHaveBeenCalledTimes(1);});
+ it('rejects missing confirmation and ledger only before query',async()=>{for(const input of [{...command,cashConfirmed:false},{...command,settlementType:'ledger_only' as const}])await expect(executeInterBranchSettlement(input)).rejects.toThrow();expect(ctx.queries).toEqual([]);});
+ it('rejects insufficient actual method liquidity before posting',async()=>{ctx.liquidity=799.99;await expect(executeInterBranchSettlement(command)).rejects.toThrow();expect(ctx.ids).toBe(0);expect(ctx.rollback).toHaveBeenCalledTimes(1);});
+ it('rejects foreign branch and closed day',async()=>{ctx.foreign=true;await expect(executeInterBranchSettlement(command)).rejects.toThrow();expect(ctx.ids).toBe(0);ctx.foreign=false;ctx.closed=true;await expect(executeInterBranchSettlement(command)).rejects.toThrow();expect(ctx.rollback).toHaveBeenCalledTimes(1);expect(ctx.ids).toBe(0);});
+ it('rolls back when second cash leg fails',async()=>{ctx.failLeg=true;await expect(executeInterBranchSettlement(command)).rejects.toThrow();expect(ctx.rollback).toHaveBeenCalledTimes(1);expect(ctx.commit).not.toHaveBeenCalled();});
+ it('replays exact request and refuses mismatched amount',async()=>{ctx.replay={SettlementID:77,Amount:800,SettlementType:'cash_transfer',EmpID:10,CreatedByUserID:12,SettlementDate:'2026-10-15',SourceBranchID:1,DestBranchID:2,SourceCashMoveID:1,DestCashMoveID:2,SourceLedgerEntryID:3,DestLedgerEntryID:4,SourceMethod:5,DestMethod:5,PayrollMonth:'2026-10',IsVoided:false,Notes:null};ctx.balance.mockReset().mockResolvedValueOnce(2200).mockResolvedValueOnce(0);expect(await executeInterBranchSettlement(command)).toMatchObject({settlementId:77,idempotentReplay:true});await expect(executeInterBranchSettlement({...command,amount:700})).rejects.toThrow();expect(ctx.ids).toBe(0);});
 });

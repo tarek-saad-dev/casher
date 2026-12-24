@@ -1,0 +1,76 @@
+name: Noncash monthly deductions — disposable aggregate proof
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - '.github/workflows/monthly-noncash-disposable.yml'
+      - 'src/app/api/deductions/monthly-summary/route.ts'
+permissions:
+  contents: read
+jobs:
+  proof:
+    if: github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'dot/integration-accounting-invoice-history' || github.event.pull_request.head.ref == 'dot/accounting-product-lifecycle-integration')
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute exact scoped aggregate SQL against isolated fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          image='mcr.microsoft.com/mssql/server@sha256:45a1a9d13ca5574cf8e0fe4ae73ab77248b66d9c3132ac9658fb6c16dd72a8af'
+          name="monthly-noncash-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+          export MSSQL_SA_PASSWORD="QaA!$(openssl rand -hex 24)"
+          echo "::add-mask::$MSSQL_SA_PASSWORD"
+          docker pull "$image"
+          docker run -d --name "$name" --network none -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD "$image" >/dev/null
+          cmd() { docker exec -i "$name" /opt/mssql-tools18/bin/sqlcmd -S 127.0.0.1 -U sa -P "$MSSQL_SA_PASSWORD" -C -b -f 65001 "$@"; }
+          ready=0
+          for attempt in $(seq 1 45); do
+            if cmd -l 2 -Q 'SELECT 1' >/dev/null 2>&1; then ready=1; break; fi
+            sleep 2
+          done
+          test "$ready" -eq 1
+          cmd -d master -Q 'CREATE DATABASE CasherNoncashMonthlyFixture'
+          python3 - <<'PY' > "$RUNNER_TEMP/monthly-noncash.sql"
+          import re
+          from pathlib import Path
+          source=Path('src/app/api/deductions/monthly-summary/route.ts').read_text()
+          template=re.search(r'const noncashResult=await noncashRequest\.query\(' + chr(96) + r'([\s\S]*?)' + chr(96) + r'\);', source).group(1)
+          print("""
+          SET NOCOUNT ON;
+          CREATE TABLE dbo.TblEmp(EmpID int primary key,TenantId uniqueidentifier);
+          CREATE TABLE dbo.Location(LegacyBranchId int,TenantId uniqueidentifier);
+          CREATE TABLE dbo.TblEmpLedgerEntry(ID int identity,EmpID int,BranchID int,EntryReason nvarchar(40),EntryDirection nvarchar(10),IsVoided bit,CashMoveID int null,RefType nvarchar(80),PayrollMonth nvarchar(7),Amount decimal(12,2));
+          DECLARE @tenantId uniqueidentifier='da1bbe10-94ab-42b3-88bf-76dd0905b201',@other uniqueidentifier='da1bbe10-94ab-42b3-88bf-76dd0905b999',
+            @targetMonth nvarchar(7)=N'2026-12',@branchId0 int=7,@branchId1 int=8,@employeeId int=2;
+          INSERT dbo.TblEmp VALUES(2,@tenantId),(3,@other),(4,@tenantId);
+          INSERT dbo.Location VALUES(7,@tenantId),(8,@tenantId),(9,@other),(10,@tenantId);
+          INSERT dbo.TblEmpLedgerEntry(EmpID,BranchID,EntryReason,EntryDirection,IsVoided,CashMoveID,RefType,PayrollMonth,Amount)
+          VALUES (2,7,N'deduction',N'debit',0,NULL,N'NoncashDeduction:one',N'2026-12',15),
+                 (2,7,N'deduction',N'debit',0,NULL,N'NoncashDeduction:two',N'2026-12',10),
+                 (4,8,N'deduction',N'debit',0,NULL,N'NoncashDeduction:three',N'2026-12',25),
+                 (2,7,N'deduction',N'debit',1,NULL,N'NoncashDeduction:old',N'2026-12',20),
+                 (2,7,N'deduction',N'debit',0,47302,N'TblCashMove',N'2026-12',35),
+                 (2,7,N'deduction',N'debit',0,NULL,N'LateDeduction',N'2026-12',60),
+                 (2,7,N'deduction',N'debit',0,NULL,N'NoncashDeduction:last-month',N'2026-11',50),
+                 (2,7,N'deduction',N'credit',0,NULL,N'NoncashDeduction:wrong-direction',N'2026-12',30),
+                 (2,7,N'advance',N'debit',0,NULL,N'NoncashDeduction:wrong-reason',N'2026-12',100),
+                 (3,7,N'deduction',N'debit',0,NULL,N'NoncashDeduction:foreign-employee',N'2026-12',999),
+                 (2,9,N'deduction',N'debit',0,NULL,N'NoncashDeduction:foreign-location',N'2026-12',999),
+                 (2,10,N'deduction',N'debit',0,NULL,N'NoncashDeduction:other-branch',N'2026-12',97);
+          DECLARE @actual TABLE(TotalDeductionCount int,GrandTotalDeductions decimal(12,2),UniqueEmployeesCount int);
+          """)
+          for branches,emp,total,num,unique in [('@branchId0',False,25,2,1),('@branchId0,@branchId1',False,50,3,2),('@branchId0,@branchId1',True,25,2,1),('@branchId0,@branchId1,9',False,50,3,2)]:
+              query=template.replace('${branchPlaceholders}',branches).replace("${employeeId ? 'AND l.EmpID = @employeeId' : ''}",'AND l.EmpID = @employeeId' if emp else '')
+              assert '${' not in query
+              print('INSERT @actual '+query+';')
+              print(f"IF NOT EXISTS(SELECT 1 FROM @actual WHERE GrandTotalDeductions={total} AND TotalDeductionCount={num} AND UniqueEmployeesCount={unique}) OR (SELECT COUNT(*) FROM @actual)<>1 THROW 51000,'Unexpected monthly total',1; DELETE @actual;")
+          print("PRINT 'Monthly noncash aggregate exact branch, tenant, month, employee, void, cash-link, reason and direction PASS';")
+          PY
+          cmd -d CasherNoncashMonthlyFixture < "$RUNNER_TEMP/monthly-noncash.sql"

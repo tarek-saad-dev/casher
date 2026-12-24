@@ -2,6 +2,7 @@ import 'server-only';
 import type { Transaction } from 'mssql';
 import type { TreasuryWritePorts } from '@/lib/treasuryComposition';
 import { sql } from '@/lib/db';
+import { assertProductPayoutCashCanMutate } from '@/lib/services/productPayoutCashMutationGuard';
 import { reverseMoneyMovementByCashMoveId } from '../internal/reverseMovement';
 
 export type ReverseTreasuryOwnedResult = {
@@ -41,6 +42,7 @@ export async function reverseTreasuryOwnedMovement(
     cleanupLedger?: boolean;
   },
 ): Promise<ReverseTreasuryOwnedResult> {
+  await assertProductPayoutCashCanMutate(tx,input.cashMoveId);
   const reversalCashMoveId = await reverseMoneyMovementByCashMoveId(tx, ports.actor, {
     tenantId: ports.tenantId,
     cashMoveId: input.cashMoveId,

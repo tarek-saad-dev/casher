@@ -1,4 +1,5 @@
 import 'server-only';
+import type {ProductCashSlice} from '@/lib/services/partnerProductAllocationEvidence';
 import { verifiedEmployeeTipSql } from '@/lib/accounting/verifiedEmployeeTipsSql';
 import { companyCashMovePredicate } from '@/lib/reports/companyInvoiceScope';
 import { INTERNAL_PAYMENT_TRANSFER_START, isInternalPaymentTransferSql } from '@/lib/treasury/internalPaymentTransferSql';
@@ -23,6 +24,7 @@ export interface DateRangeClassificationParams {
   startDate: string;
   endDate: string;
   companyReport?: boolean;
+  productCashSlices?:readonly ProductCashSlice[];
   /** Invoice-based sales revenue override for profit semantics */
   salesRevenueOverride?: number | null;
   invTypeFilter?: 'all' | 'income' | 'expense';
@@ -33,12 +35,14 @@ export interface MonthClassificationParams {
   year: number;
   month: number;
   companyReport?: boolean;
+  productCashSlices?:readonly ProductCashSlice[];
   salesRevenueOverride?: number | null;
   invTypeFilter?: 'all' | 'income' | 'expense';
   branchId?: number | null;
 }
 
 interface DbCashMoveRow {
+  cashMoveId:number;
   invType: string;
   inOut: string;
   amount: number;
@@ -56,6 +60,7 @@ interface DbCashMoveRow {
 function cashMoveClassificationQuery(companyReport: boolean) {
   return `
   SELECT
+    cm.ID AS cashMoveId,
     cm.invType,
     cm.inOut,
     cm.GrandTolal AS amount,
@@ -115,6 +120,7 @@ export async function fetchCashMovesForClassification(
   endDate: string,
   branchId?: number | null,
   companyReport = false,
+  productCashSlices?:readonly ProductCashSlice[],
 ): Promise<CashMoveForReportInput[]> {
   const db = await getPool();
   const request = db
@@ -132,7 +138,26 @@ ${branchClause}
 ${companyReport ? 'AND ' + companyCashMovePredicate() : ''}
 `);
 
-  return result.recordset.map((row: DbCashMoveRow) => mapDbRow(row));
+  const rows=result.recordset as DbCashMoveRow[];
+  return (productCashSlices&&companyReport?removeProductSlicesFromClassifiedRows(rows,productCashSlices):rows).map(mapDbRow);
+}
+
+/** Preserve the ordinary remainder of a partially allocated cash movement. */
+export function removeProductSlicesFromClassifiedRows<T extends {cashMoveId:number;invType:string;inOut:string;amount:number}>(rows:readonly T[],slices:readonly ProductCashSlice[]):T[]{
+ const byId=new Map(slices.map(s=>[s.cashMoveId,s])),seen=new Set<number>();
+ if(byId.size!==slices.length)throw Error('Duplicate product cash slice');
+ const result:T[]=[];
+ for(const row of rows){
+   const slice=byId.get(row.cashMoveId);
+   if(!slice){result.push(row);continue;}
+   const raw=Math.round(Number(row.amount)*100);
+   if(seen.has(row.cashMoveId)||row.invType!=='مصروفات'||row.inOut!=='out'||raw!==slice.cashAmountMinor||slice.allocatedMinor<=0||slice.allocatedMinor>raw)
+     throw Error('Product cash slice does not match classified expense');
+   seen.add(row.cashMoveId);
+   if(raw>slice.allocatedMinor)result.push({...row,amount:(raw-slice.allocatedMinor)/100});
+ }
+ if(seen.size!==byId.size)throw Error('Product cash slice missing from classified expense report');
+ return result;
 }
 
 export async function buildClassifiedReportForDateRange(
@@ -147,6 +172,7 @@ export async function buildClassifiedReportForDateRange(
     params.endDate,
     params.branchId,
     params.companyReport,
+    params.productCashSlices,
   );
   const filteredRows = filterRowsByInvType(allRows, params.invTypeFilter ?? 'all');
   const { classifiedTotals, classificationBreakdown } = aggregateClassifiedCashMoves(filteredRows);
@@ -190,6 +216,7 @@ export async function buildClassifiedReportForMonth(
     startDate,
     endDate,
     companyReport: params.companyReport,
+    productCashSlices:params.productCashSlices,
     salesRevenueOverride: params.salesRevenueOverride,
     invTypeFilter: params.invTypeFilter,
     branchId: params.branchId,

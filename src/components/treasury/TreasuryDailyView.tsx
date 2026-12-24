@@ -1,4 +1,7 @@
 'use client';
+import TreasuryInvoiceCorrectionReport from './TreasuryInvoiceCorrectionReport';
+import { canReadInvoiceCorrectionAudit } from '@/lib/treasury/invoiceCorrectionAudit';
+
 
 /**
  * TreasuryDailyView — shared view for /treasury/daily (admin) and /cashier/treasury/daily (cashier).
@@ -88,6 +91,8 @@ function TreasuryDailyBranchView({
   const canShowInvoiceEvidence = canCloseDay && access && !access.isPartnerOnly &&
     isTreasuryInvoiceEvidenceRole(access) && (access.isSuperAdmin || access.allowedPagePaths.includes('/treasury/daily'));
   const canShowProfessionalGroups = Boolean(canShowInvoiceEvidence);
+  const canShowEmployeeOpening = Boolean(canShowProfessionalGroups && access &&
+    (access.isSuperAdmin || access.allowedPagePaths.includes('/admin/hr')));
   const [treasuryData,    setTreasuryData]    = useState<DailyTreasuryData | null>(null);
   const [loadedSummaryQuery, setLoadedSummaryQuery] = useState<string | null>(null);
   const [summaryRevision, setSummaryRevision] = useState(0);
@@ -188,6 +193,7 @@ function TreasuryDailyBranchView({
       params.set('includeIncomeSources', '1');
       params.set('includeMovementTotals', '1');
       params.set('expectedBranchId', String(branchId));
+      if (canShowEmployeeOpening) params.set('includeEmployeeFundingOpening', '1');
       if (canShowProfessionalGroups) {
         params.set('includeProfessionalIncomeGroups', '1');
       }
@@ -211,7 +217,7 @@ function TreasuryDailyBranchView({
     } finally {
       if (!request.signal.aborted) setLoading(false);
     }
-  }, [filters, branchId, canShowProfessionalGroups, rejectBranch]);
+  }, [filters, branchId, canShowProfessionalGroups, canShowEmployeeOpening, rejectBranch]);
 
   const loadMovements = useCallback(async (page: number) => {
     if (rejectedBranch.current) return;
@@ -432,6 +438,10 @@ function TreasuryDailyBranchView({
           </p>
         )}
 
+        {canCloseDay && access && canReadInvoiceCorrectionAudit(access) && (
+          <TreasuryInvoiceCorrectionReport key={branchId} branchId={branchId} />
+        )}
+
         {receiptAuditQuery && (
           <Link className="inline-block text-sm text-primary underline" href={'/treasury/daily/receipt-audit?' + receiptAuditQuery}>
             مراجعة إيصالات الخزنة
@@ -507,6 +517,31 @@ function TreasuryDailyBranchView({
 
             <TreasuryHoldBreakdown filters={filters} reloadSignal={holdReloadSignal}
               expectedBranchId={branchId} onBranchMismatch={rejectBranch} />
+
+            {canShowEmployeeOpening && loadedSummaryQuery && !loading && !error && treasuryData.monthlyEmployeeFundingOpening !== undefined && (() => {
+              const opening = treasuryData.monthlyEmployeeFundingOpening;
+              const toCents = (amount: number) => Math.round(amount * 100);
+              if (!opening || opening.status !== 'verified' ||
+                  toCents(opening.actualInflow) !== toCents(treasuryData.summary.totalInflow) ||
+                  toCents(opening.actualOutflow) !== toCents(treasuryData.summary.totalOutflow)) {
+                return <p className="text-sm text-muted-foreground">تعذر توثيق تمويل الموظفين المرحّل؛ أرقام الحركات لم تتغير.</p>;
+              }
+              const actualIncoming = adjustedPresentation?.totals.totalInflow ?? treasuryData.summary.totalInflow;
+              const actualOutgoing = adjustedPresentation?.totals.totalOutflow ?? treasuryData.summary.totalOutflow;
+              return <section aria-label="تمويل الموظفين المرحّل" className="rounded-xl border border-info/30 bg-info-soft p-3 sm:p-4">
+                <h2 className="font-semibold text-info">تمويل الموظفين المرحّل</h2>
+                <dl className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2 text-sm">
+                  <dt>تمويل موظفين مرحّل (رصيد أول الشهر)</dt><dd className="font-semibold tabular-nums">{fmt(opening.openingEmployeeFunding)} ج.م</dd>
+                  {opening.productOpeningStatus==='verified'&&<><dt>مستحق تارجت منتجات مرحّل</dt><dd className="font-semibold tabular-nums">{fmt(opening.openingProductTargetFunding??0)} ج.م</dd></>}
+                  {opening.productOpeningStatus==='review'&&<><dt>مستحق تارجت منتجات مرحّل</dt><dd className="text-warning">يحتاج مراجعة؛ الموارد المعروضة لا تشمل المبلغ غير المثبت</dd></>}
+                  <dt>وارد حركات الفترة</dt><dd className="tabular-nums">{fmt(actualIncoming)} ج.م</dd>
+                  <dt className="font-semibold">إجمالي موارد الشهر قبل الصرف</dt><dd className="font-bold tabular-nums">{fmt((toCents(opening.openingEmployeeFunding)+toCents(opening.openingProductTargetFunding??0)+toCents(actualIncoming))/100)} ج.م</dd>
+                  <dt>صادر حركات الفترة</dt><dd className="tabular-nums">{fmt(actualOutgoing)} ج.م</dd>
+                  <dt className="font-semibold">المتبقي في عرض الموارد بعد الصرف</dt><dd className="font-bold tabular-nums">{fmt((toCents(opening.openingEmployeeFunding)+toCents(opening.openingProductTargetFunding??0)+toCents(actualIncoming)-toCents(actualOutgoing))/100)} ج.م</dd>
+                </dl>
+                <p className="mt-2 text-xs text-muted-foreground">التمويل المرحّل من دفتر الموظفين وليس إيراد الشركة أو حركة نقدية جديدة؛ لا يُضاف إلى طرق الدفع ولا إلى قفل اليوم. <Link href="/admin/hr?tab=employee-ledger" className="underline">دفتر الموظفين</Link></p>
+              </section>;
+            })()}
 
             <TreasuryKpiCards summary={adjustedPresentation ? {
               ...treasuryData.summary, totalInflow: adjustedPresentation.totals.totalInflow,

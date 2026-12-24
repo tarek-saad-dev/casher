@@ -50,6 +50,7 @@ function normalizeMigration(m: DrvoMigrationDefinition) {
       kind: m.control.kind,
       risk: m.control.risk,
       requiresBackup: m.control.requiresBackup,
+      ...(m.control.requiresManualApproval ? { requiresManualApproval: true as const } : {}),
       lockProfile: m.control.lockProfile,
       rollbackStrategy: m.control.rollbackStrategy,
     },

@@ -10,9 +10,9 @@ const moduleWithLoad = Module as unknown as {
   _load: (request: string, parent: unknown, isMain: boolean) => unknown;
 };
 const originalModuleLoad = moduleWithLoad._load;
-moduleWithLoad._load = function patchedLoad(request: string, ...rest: unknown[]) {
+moduleWithLoad._load = function patchedLoad(request: string, parent: unknown, isMain: boolean) {
   if (request === 'server-only') return {};
-  return originalModuleLoad.call(moduleWithLoad, request, ...rest);
+  return originalModuleLoad.call(moduleWithLoad, request, parent, isMain);
 };
 
 function argValue(name: string): string | undefined {
@@ -73,12 +73,18 @@ async function main() {
       appliedRows,
     });
 
+    const accountingPending=plan.pending.some(m=>m.migrationKey==='casher-accounting-additive-v1');
+    if(mode==='plan'&&accountingPending)throw Error('Accounting PLAN requires the dedicated metadata-only infrastructure operator; privileged app route disallowed');
+    const {loadAccountingBundle,planAccountingBundle}=await import('./casher-accounting-bundle-core');
+    const bundle=accountingPending?loadAccountingBundle(path.resolve(__dirname,'../..'),approvedSha):null;
+    const accountingPlan=bundle?await planAccountingBundle(pool,bundle,'production'):null;
     if (mode === 'plan') {
       console.log(JSON.stringify({
         mode,
         approvedSha,
         database,
         plan,
+        accountingPlan,
         // Help operators reconcile unknownApplied / checksum mismatches.
         applied: appliedRows.map((row) => ({
           migrationId: row.MigrationId,
@@ -109,11 +115,27 @@ async function main() {
       backupReference,
     });
 
+    let accountingBundleApproval:import('./casher-accounting-bundle-core').BundleApproval|undefined;
+    if(accountingPending){
+      if(plan.pending.length!==1||!accountingPlan||!bundle)throw Error('Accounting approval requires this one pending migration only; resolve other pending migrations separately');
+      accountingBundleApproval={
+        approvedSha,approvedManifestDigest:argValue('accounting-manifest-digest')??'',
+        approvedPlanDigest:argValue('accounting-plan-digest')??'',approvalRef,
+        backupRef:backupReference??'',restoreVerifiedRef:argValue('restore-verified-reference')??'',
+      };
+      const {validateBundleApproval}=await import('./casher-accounting-bundle-core');
+      validateBundleApproval(bundle,accountingBundleApproval);
+      const {requireTrustedAccountingRecovery}=await import('./accounting-recovery-receipt');
+      requireTrustedAccountingRecovery(accountingBundleApproval);
+      if(accountingPlan.status==='blocked'||(accountingPlan.status==='ready-to-apply'&&accountingPlan.planDigest!==accountingBundleApproval.approvedPlanDigest))
+        throw Error('Exact accounting PLAN changed or blocked');
+    }
     const runReport = await runDrvoMigrations(pool, {
       allowProduction: true,
       appCommitSha: approvedSha,
       approvalRef,
       backupRef: backupReference,
+      accountingBundleApproval,
     });
 
     const afterRows = await listAppliedDrvoMigrations(pool);
