@@ -99,7 +99,9 @@ async function main(){
    });
    const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
    await page.goto(origin);
-   await page.getByRole('button',{name:'إحالات ومكافآت CUT CLUB'}).click();
+   // A click before hydration does nothing in dev mode; click until the panel is open.
+   const panel=page.getByRole('button',{name:'إحالات ومكافآت CUT CLUB'});
+   await expect(async()=>{if(await panel.getAttribute('aria-expanded')!=='true')await panel.click();await expect(panel).toHaveAttribute('aria-expanded','true',{timeout:1000});}).toPass({timeout:20000});
    await expect(page.getByTestId('pos-own-referral-code-value')).toHaveText('CUT-0123456789ABCDEF01234567');
    await expect(page.getByTestId('pos-cut-club-gems-count')).toHaveText('4');
    await expect(page.getByTestId('pos-cut-club-gems-tier')).toHaveText('Silver');
