@@ -1,0 +1,20 @@
+name: Product target contract
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  contract:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/product-target-accounting-contract'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npx vitest run src/lib/reports/__tests__/productTargetContract.test.ts src/lib/reports/__tests__/productTargetDashboardContract.test.ts
