@@ -1,6 +1,8 @@
 import 'server-only';
 import type { Transaction } from 'mssql';
 import { sql } from '@/lib/db';
+import { PRODUCT_TARGET_CAPTURE_AVAILABLE } from './productTargetReleasePolicy';
+export { PRODUCT_TARGET_CAPTURE_AVAILABLE } from './productTargetReleasePolicy';
 
 export const productTargetCaptureSql = `
 IF @@TRANCOUNT = 0 THROW 51331, 'Product target requires checkout transaction', 1;
@@ -83,7 +85,6 @@ export async function captureProductTargetEarning(tx: Transaction, value: Produc
     .query(productTargetCaptureSql);
 }
 
-export const PRODUCT_TARGET_CAPTURE_AVAILABLE: boolean = false;
 export type PendingProductTarget = { sellerEmpId: number };
 
 /** A classified sale must never bypass the explicit seller choice when enabled.

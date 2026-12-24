@@ -8,6 +8,10 @@ on:
       - 'src/lib/__tests__/productTargetCapture*'
       - 'src/lib/__tests__/productTargetSaleRoute.test.ts'
       - 'src/lib/sales/productTargetCapture.ts'
+      - 'src/lib/sales/productTargetReleasePolicy.ts'
+      - 'src/components/pos/ProductSellerSelect.tsx'
+      - 'src/components/pos/__tests__/ProductSellerSelect.test.tsx'
+      - 'src/app/income/pos/page.tsx'
       - 'src/app/api/sales/route.ts'
       - 'src/apps/pos/application/createSale.ts'
       - 'src/lib/sales/legacyRouteSaleCreate.ts'
@@ -56,4 +60,4 @@ jobs:
           cmd -d master -Q 'CREATE DATABASE CasherProductCaptureSmoke'
           cmd -d CasherProductCaptureSmoke -Q 'CREATE TABLE dbo.CaptureFixtureMarker(ID int primary key); INSERT dbo.CaptureFixtureMarker VALUES(921);'
           env -i PATH="$PATH" HOME="$HOME" CI=true PRODUCT_CAPTURE_FIXTURE=1 PRODUCT_CAPTURE_PORT="$port" PRODUCT_CAPTURE_PASSWORD="$MSSQL_SA_PASSWORD" \
-            node node_modules/vitest/vitest.mjs run src/lib/__tests__/productTargetCaptureRealSql.test.ts src/lib/__tests__/productTargetSaleRoute.test.ts
+            node node_modules/vitest/vitest.mjs run src/lib/__tests__/productTargetCaptureRealSql.test.ts src/lib/__tests__/productTargetSaleRoute.test.ts src/components/pos/__tests__/ProductSellerSelect.test.tsx

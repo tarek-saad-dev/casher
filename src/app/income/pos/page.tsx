@@ -30,6 +30,8 @@ import BarberCarousel from '@/components/pos/luxury/BarberCarousel';
 import ServiceCatalog from '@/components/pos/luxury/ServiceCatalog';
 import PackagesSection from '@/components/pos/luxury/PackagesSection';
 import ProductCatalog, { type CatalogProduct } from '@/components/pos/luxury/ProductCatalog';
+import ProductSellerSelect,{isKnownRetailOnly,productSellerOptions} from '@/components/pos/ProductSellerSelect';
+import {PRODUCT_TARGET_CAPTURE_AVAILABLE} from '@/lib/sales/productTargetReleasePolicy';
 import { cn } from '@/lib/utils';
 import { fetchWithTimeout } from '@/lib/fetchWithTimeout';
 import { useHistoryEntryState } from '@/lib/useHistoryEntryState';
@@ -629,6 +631,7 @@ export default function PosPage() {
   useEffect(() => {
     if (sessionLoading || viewBranch?.branchId == null) return;
     reset();
+    setProductSeller(null);
     setCutClubVoucherCode('');
     setEditingSaleId(null);
     setSplitPaymentActive(false);
@@ -674,6 +677,17 @@ export default function PosPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [totals.grandTotal, state.paymentMethodId, cutClubApplied]);
 
+  // Independent retail seller: never infer from the cashier or service barber.
+  const [productSeller,setProductSeller]=useState<{branchId:number;employeeId:number}|null>(null);
+  const productOnly=isKnownRetailOnly(state.items,retailProducts.map(p=>p.ProID));
+  const productSellerRequired=PRODUCT_TARGET_CAPTURE_AVAILABLE&&productOnly&&editingSaleId===null;
+  const sellerOptions=productSellerOptions([...barbers,...otherEmployees]);
+  const productSellerEmpId=productSeller?.branchId===viewBranch?.branchId&&sellerOptions.some(option=>option.EmpID===productSeller?.employeeId)
+    ?productSeller?.employeeId??null:null;
+  useEffect(()=>{
+    setProductSeller(null);
+  },[viewBranch?.branchId,editingSaleId,productOnly]);
+
   // ───────────────── Save sale ─────────────────
   const handleSave = useCallback(async (forcePrint = false, source = 'unknown') => {
     if (saveLockRef.current) {
@@ -696,6 +710,10 @@ export default function PosPage() {
     console.log('[POS SAVE] START', { requestId, source });
 
     if (state.items.length === 0) { setSaveError('يجب إضافة خدمة واحدة على الأقل'); saveLockRef.current = false; setSaving(false); return; }
+    if(productSellerRequired&&(!POS_SALE_IDEMPOTENCY_UI_ENABLED||productSellerEmpId===null)){
+      setSaveError('اختار بائع المنتجات في الفرع قبل الحفظ؛ لو فيه طلب سابق غير مؤكد راجع سجل الفواتير.');
+      saveLockRef.current=false;setSaving(false);return;
+    }
     if(permanentReferral&&(referralStale||!POS_REFERRALS_UI_ENABLED||editingSaleId!==null)){
       setSaveError('اتغيرت الفاتورة. ألغِ خصم الإحالة وأعد فحصه قبل الحفظ.');saveLockRef.current=false;setSaving(false);return;
     }
@@ -761,6 +779,7 @@ export default function PosPage() {
         : 'مبيعات';
       const payload = {
         clientId: state.customer?.ClientID || null,
+        ...(productSellerRequired&&productSellerEmpId!==null?{productSellerEmpId}:{}),
         items: state.items.map(i => ({
           proId: i.ProID,
           empId: i.EmpID,
@@ -821,6 +840,7 @@ export default function PosPage() {
 
       // Reset everything (customer, barber, items, discount, payment, edit mode)
       reset();
+      setProductSeller(null);
       setCutClubVoucherCode('');
       setPermanentReferral(null);
       setDecemberQuote(null);
@@ -942,7 +962,7 @@ export default function PosPage() {
       setSaving(false);
       console.log('[POS SAVE] END', { requestId });
     }
-  }, [state, totals, reset, addToast, paymentMethods, editingSaleId, saveLockRef, ensureShiftWrite, loadRetailProducts, decemberQuote, decemberProposal, decemberKey, decemberBusy, decemberMember, permanentReferral, referralStale, activeHandoffId, cutClubStagingEnabled, cutClubVoucherCode, cutClubApplied, cutClubBusy]);
+  }, [state, totals, reset, addToast, paymentMethods, editingSaleId, saveLockRef, ensureShiftWrite, loadRetailProducts, decemberQuote, decemberProposal, decemberKey, decemberBusy, decemberMember, permanentReferral, referralStale, activeHandoffId, cutClubStagingEnabled, cutClubVoucherCode, cutClubApplied, cutClubBusy,productSellerRequired,productSellerEmpId]);
 
   // ───────────────── Keyboard shortcuts ─────────────────
   useEffect(() => {
@@ -1256,6 +1276,11 @@ export default function PosPage() {
 
   const catalogArea = (
     <>
+      <ProductSellerSelect available={PRODUCT_TARGET_CAPTURE_AVAILABLE&&editingSaleId===null}
+        productOnly={productOnly} loading={catalogLoading||otherEmployeesLoading}
+        disabled={saving||!POS_SALE_IDEMPOTENCY_UI_ENABLED||Boolean(saleRequestIdRef.current)||hasUnresolvedSaleRequest()}
+        employees={sellerOptions} value={productSellerEmpId}
+        onChange={employeeId=>setProductSeller(employeeId!==null&&viewBranch?.branchId?{branchId:viewBranch.branchId,employeeId}:null)}/>
       <div className="flex items-center gap-1 rounded-lg border border-border bg-muted p-1" dir="rtl" role="tablist" aria-label="الكتالوج" data-drvo-tour="pos-catalog">
         {([
           { key: 'services', label: 'الخدمات' },
