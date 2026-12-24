@@ -56,6 +56,7 @@ export async function getPartnerProductAllocationEvidence(tenantId:string,branch
  const db=await getPool(),tx=new sql.Transaction(db);
  await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
  try{
+   if(!configured&&!await productTargetHistoryPresent(new sql.Request(tx),{tenantId,branchId})){await tx.commit();return;}
    const result=await readPartnerProductAllocationEvidenceInTransaction(tx,{tenantId,branchId,actorUserId:session.UserID},month);
    await tx.commit();return result;
  }catch(error){try{await tx.rollback();}catch{/* already rolled back */}throw error;}
