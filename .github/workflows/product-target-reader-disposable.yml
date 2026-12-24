@@ -1,0 +1,47 @@
+name: Product target reader — disposable SQL
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/product-target-reader-disposable.yml'
+      - 'src/lib/hr/productTargetLedgerRead.ts'
+      - 'src/lib/hr/__tests__/productTargetLedgerReadRealSql.test.ts'
+      - 'src/app/api/treasury/daily-summary/route.ts'
+permissions:
+  contents: read
+jobs:
+  disposable:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dot/employee-product-target-reader'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - name: Execute production reader against disposable synthetic SQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          image='mcr.microsoft.com/mssql/server@sha256:45a1a9d13ca5574cf8e0fe4ae73ab77248b66d9c3132ac9658fb6c16dd72a8af'
+          name="employee-funding-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+          export MSSQL_SA_PASSWORD="QaA!$(openssl rand -hex 24)"
+          echo "::add-mask::$MSSQL_SA_PASSWORD"
+          docker pull "$image"
+          docker pull node:22-bookworm
+          docker run -d --name "$name" --network none -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD "$image" >/dev/null
+          sql() { docker exec -i "$name" /opt/mssql-tools18/bin/sqlcmd -S 127.0.0.1 -U sa -P "$MSSQL_SA_PASSWORD" -C -b "$@"; }
+          ready=0
+          for attempt in $(seq 1 45); do
+            if sql -l 2 -Q 'SELECT 1' >/dev/null 2>&1; then ready=1; break; fi
+            sleep 2
+          done
+          test "$ready" -eq 1
+          sql -d master -Q 'CREATE DATABASE CasherProductTargetReadSmoke'
+          export PRODUCT_READER_DISPOSABLE_PASSWORD="$MSSQL_SA_PASSWORD"
+          docker run --rm --network "container:$name" -v "$GITHUB_WORKSPACE:/work" -w /work -e PRODUCT_READER_DISPOSABLE_PASSWORD node:22-bookworm node node_modules/vitest/vitest.mjs run src/lib/hr/__tests__/productTargetLedgerReadRealSql.test.ts

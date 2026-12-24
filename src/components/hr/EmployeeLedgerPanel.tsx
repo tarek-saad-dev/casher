@@ -1,4 +1,6 @@
 'use client';
+import { employeeBalanceWithProductTarget } from '@/lib/hr/productTargetLedgerRead';
+
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import {
@@ -700,6 +702,12 @@ export default function EmployeeLedgerPanel() {
         </div>
       )}
 
+      {summary?.productTarget && <p className="text-sm text-muted-foreground">
+        {summary.productTarget.available
+          ? 'تارجت المنتجات الموثّق منفصل عن الراتب والتارجت العادي. الرصيد بعده للعرض فقط، مش حد الصرف ولا من مصروفات الشركاء.'
+          : 'تارجت المنتجات غير متاح أو لم يكتمل توثيقه؛ مش معروض كصفر.'}
+      </p>}
+
       {/* Per-employee summary — one row per tenant branch (summary.tableBranches) */}
       <div className="rounded-xl border border-border overflow-hidden">
         <div className="px-4 py-3 border-b border-border bg-card flex items-center gap-2">
@@ -714,6 +722,7 @@ export default function EmployeeLedgerPanel() {
                 <th className="px-4 py-3 text-right font-medium">الفرع</th>
                 <th className="px-4 py-3 text-right font-medium">راتب</th>
                 <th className="px-4 py-3 text-right font-medium">تارجت</th>
+                {summary?.productTarget?.available && <th className="px-4 py-3 text-right font-medium">تارجت منتجات</th>}
                 <th className="px-4 py-3 text-right font-medium">تمويل للمحل</th>
                 <th className="px-4 py-3 text-right font-medium" title="صرف مستحقات فعلي من زر صرف مستحقات فقط">صرف</th>
                 <th className="px-4 py-3 text-right font-medium" title="أول ما يُسحب يُخصم من إيراد/تمويل الموظف للمحل">سحب الإيراد</th>
@@ -728,7 +737,7 @@ export default function EmployeeLedgerPanel() {
             <tbody>
               {summaryRows.length === 0 && !loadingSummary && (
                 <tr>
-                  <td colSpan={13} className="px-4 py-8 text-center text-muted-foreground text-sm">
+                  <td colSpan={summary?.productTarget?.available ? 14 : 13} className="px-4 py-8 text-center text-muted-foreground text-sm">
                     لا توجد قيود في هذا الشهر — الدفتر جاهز لاستقبال البيانات في المراحل القادمة
                   </td>
                 </tr>
@@ -736,6 +745,11 @@ export default function EmployeeLedgerPanel() {
               {summaryRows.map((row) => {
                 const selected = empId === String(row.empId);
                 const overall = row.overallBalance ?? row.balance;
+                const projection=summary?.productTarget;
+                const finalBalance=projection?.available && tableBranches.length>0 &&
+                  tableBranches.every(b=>projection.authorizedBranchIds.includes(b.branchId))
+                  ? employeeBalanceWithProductTarget(overall,tableBranches.reduce((amount,b)=>amount+(projection.netMinorByEmployeeBranch[row.empId+':'+b.branchId]??0),0))
+                  : undefined;
                 const rowSpan = Math.max(tableBranches.length, 1);
                 return tableBranches.map((tb, idx) => {
                   const code = tb.branchCode;
@@ -786,6 +800,10 @@ export default function EmployeeLedgerPanel() {
                       </td>
                       <td className="px-4 py-2.5 font-mono text-success">{fmt(br.salary)}</td>
                       <td className="px-4 py-2.5 font-mono text-success">{fmt(br.target)}</td>
+                      {summary?.productTarget?.available && <td className="px-4 py-2.5 font-mono">
+                        {summary.productTarget.authorizedBranchIds.includes(br.branchId)
+                          ? fmt((summary.productTarget.netMinorByEmployeeBranch[row.empId+':'+br.branchId] ?? 0)/100) : '—'}
+                      </td>}
                       <td className="px-4 py-2.5 font-mono text-info">{fmt(br.funding)}</td>
                       <td className="px-4 py-2.5 font-mono text-destructive">{fmt(br.payout)}</td>
                       <td className="px-4 py-2.5 font-mono text-warning">{fmt(br.revenueWithdrawal)}</td>
@@ -794,6 +812,10 @@ export default function EmployeeLedgerPanel() {
                       <td className={cn("px-4 py-2.5 font-mono",balanceTone(br.settlementNet))}>{fmt(br.settlementNet)}</td>
                       <td className={cn('px-4 py-2.5 font-mono font-bold', balanceTone(br.balance))}>
                         {fmt(br.balance)}
+                        {summary?.productTarget?.available && summary.productTarget.authorizedBranchIds.includes(br.branchId) && (() => {
+                          const amount=employeeBalanceWithProductTarget(br.balance,summary.productTarget.netMinorByEmployeeBranch[row.empId+':'+br.branchId] ?? 0);
+                          return amount!==undefined ? <div className="text-xs font-normal">بعد تارجت المنتجات: {fmt(amount)}</div> : null;
+                        })()}
                       </td>
                       {idx === 0 && (
                         <td
@@ -804,6 +826,7 @@ export default function EmployeeLedgerPanel() {
                           )}
                         >
                           {fmt(overall)}
+                          {finalBalance!==undefined && <div className="text-xs font-normal">بعد تارجت المنتجات: {fmt(finalBalance)}</div>}
                         </td>
                       )}
                       <td className="px-4 py-3 align-middle">

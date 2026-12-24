@@ -1,3 +1,5 @@
+import { getPool, sql } from '@/lib/db';
+import { productTargetLedgerReaderCapabilitySql, productTargetLedgerReadSql, parseProductTargetLedgerRows } from '@/lib/hr/productTargetLedgerRead';
 import { NextRequest, NextResponse } from 'next/server';
 import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
 import { requireBranchOperationAccess, isActiveBranchContext } from '@/lib/branch/context';
@@ -81,9 +83,31 @@ export async function GET(request: NextRequest) {
       tenantId: auth.tenantId,
       accessibleBranchIds: accessible,
     });
+    let productTarget: { available: false } | { available: true; authorizedBranchIds: number[]; netMinorByEmployeeBranch: Record<string,number> } | undefined;
+    if (process.env.CASHER_PRODUCT_TARGET_LEDGER_READ === '1' && auth.activeBranchId === branch.branchId &&
+        (auth.isSuperAdmin || auth.roles.some(role=>role==='manager'||role==='admin'||role==='owner'))) {
+      productTarget={available:false};
+      try {
+        const grants=await listUserValidBranchAccess(auth.userId);
+        const branchIds=[...new Set(grants.filter(g=>g.canViewReports && result.tableBranches.some(b=>b.branchId===g.branchId)
+          && (filterBranchId===null || filterBranchId===g.branchId)).map(g=>g.branchId))];
+        if (branchIds.length>0 && branchIds.length<=100) {
+          const pool=await getPool();
+          const schema=await pool.request().query(productTargetLedgerReaderCapabilitySql);
+          if (schema.recordset[0]?.available===1) {
+            const query=pool.request().input('tenantId',sql.UniqueIdentifier,auth.tenantId).input('month',sql.NVarChar(7),month);
+            branchIds.forEach((id,index)=>query.input('productBranch'+index,sql.Int,id));
+            const ledger=await query.query(productTargetLedgerReadSql(branchIds));
+            const proven=parseProductTargetLedgerRows(ledger.recordset,branchIds);
+            if(proven) productTarget={available:true,authorizedBranchIds:branchIds,netMinorByEmployeeBranch:Object.fromEntries(proven)};
+          }
+        }
+      } catch { /* Missing/partial proof cannot become zero and doesn't alter ordinary ledger. */ }
+    }
     const legacyConfig = getLegacyPostToCashConfig();
     return NextResponse.json({
       ...result,
+      ...(productTarget ? {productTarget} : {}),
       operatingBranch: {
         branchId: branch.branchId,
         branchCode: branch.branchCode,
@@ -101,7 +125,7 @@ export async function GET(request: NextRequest) {
       legacyPostToCashDisabled: legacyConfig.legacyPostToCashDisabled,
       legacyPostToCashWarning: legacyConfig.legacyPostToCashWarning,
       redirectTab: legacyConfig.redirectTab,
-    });
+    }, productTarget ? {headers:{'Cache-Control':'private, no-store',Vary:'Cookie'}} : undefined);
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Unknown error';
     if (isMissingLedgerTableError(message)) {
