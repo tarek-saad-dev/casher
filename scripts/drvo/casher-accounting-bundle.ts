@@ -29,7 +29,7 @@ async function main(){
  // or automatic registry sync. Target must be local deployment DB last132.
  dotenv.config({path:path.join(root,'.env')});dotenv.config({path:path.join(root,'.env.local'),override:true});
  const moduleWithLoad=Module as unknown as {_load:(request:string,parent:unknown,isMain:boolean)=>unknown},previous=moduleWithLoad._load;
- moduleWithLoad._load=function patched(request:string,...rest:unknown[]){if(request==='server-only')return {};return previous.call(moduleWithLoad,request,...rest);};
+ moduleWithLoad._load=function patched(request:string,parent:unknown,isMain:boolean){if(request==='server-only')return {};return previous.call(moduleWithLoad,request,parent,isMain);};
  const {getCurrentDbTarget,getLocalPool,closePool}=await import('../../src/lib/db');
  const {assertProductionMigrationLocalTarget}=await import('./migration-control');
  assertProductionMigrationLocalTarget(getCurrentDbTarget());

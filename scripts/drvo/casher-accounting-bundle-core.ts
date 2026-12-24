@@ -54,7 +54,7 @@ export function splitAccountingSqlBatches(code:string):string[]{
  if(code.split(/\r?\n/).some(line=>/^\s*(?::[a-z]|!!|GO\s+\d+)/i.test(line)))return die('SQLCMD metacommands/repeated GO are not supported');
  return code.split(/^\s*GO\s*(?:--[^\r\n]*)?$/gmi).map(s=>s.trim()).filter(Boolean);
 }
-function request(scope:SqlScope){return new sql.Request(scope);}
+function request(scope:SqlScope){return scope instanceof sql.Transaction?new sql.Request(scope):new sql.Request(scope);}
 const disposableDb='CasherAccountingBundleSmoke',productionDb='last132';
 async function assertTarget(scope:SqlScope,target:BundleTarget){
  const expected=target==='production'?productionDb:disposableDb;
