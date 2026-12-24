@@ -110,7 +110,7 @@ describe.runIf(process.env.PRODUCT_CAPTURE_FIXTURE==='1')('product earning captu
       await migrate('db/migrations/proposed-invoice-correction-replacement.sql');
       await migrate('db/migrations/proposed-product-target-claim-rollover.sql');
       const readiness=await pool.request().batch(readFileSync('db/migrations/check-product-target-readiness.sql','utf8'));
-      expect((readiness.recordsets as unknown as {status:string}[][])[0].every(row=>row.status==='PASS')).toBe(true);
+      expect(readiness.recordset).toEqual([{status:'READINESS_PASS'}]);
       const {recordInvoiceCorrectionEvent}=await import('@/lib/sales/invoiceCorrectionEvent');
       const {accountProductTargetCorrection,assertProductMutationCoordinated,registerProductCorrectionMutation,assertNoUncoordinatedProductMutation}=await import('@/lib/services/productTargetCorrectionService');
       const correctionScope={tenantId:tenant,branchId:7,actorUserId:1};

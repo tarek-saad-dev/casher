@@ -1240,6 +1240,13 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
       'PRODUCT_TARGET_CLAIM_DASHBOARD_READ_ENABLED','PRODUCT_TARGET_PARTNER_EXCLUSION_ENABLED'])vi.stubEnv(flag,'true');
     expect(await (await probe(1)).json()).toMatchObject({branchId:1,state:'ready',available:true});
     expect((await probe(2)).status).toBe(403);
+    await pool.request().query('DISABLE TRIGGER dbo.TR_ProductClaim_Immutable ON dbo.ProductTargetClaimRollover');
+    try{expect(await (await probe(1)).json()).toMatchObject({state:'blocked',available:false});}
+    finally{await pool.request().query('ENABLE TRIGGER dbo.TR_ProductClaim_Immutable ON dbo.ProductTargetClaimRollover');}
+    await pool.request().query('DROP INDEX UX_ProductClaim_Reverse ON dbo.ProductTargetClaimRollover');
+    try{expect(await (await probe(1)).json()).toMatchObject({state:'blocked',available:false});}
+    finally{await pool.request().query('CREATE UNIQUE INDEX UX_ProductClaim_Reverse ON dbo.ProductTargetClaimRollover(OriginalMoveID) WHERE OriginalMoveID IS NOT NULL');}
+    expect(await (await probe(1)).json()).toMatchObject({state:'ready',available:true});
     vi.stubEnv('PRODUCT_TARGET_PARTNER_EXCLUSION_ENABLED','false');
     expect(await (await probe(1)).json()).toMatchObject({state:'blocked',available:false});
     vi.stubEnv('PRODUCT_TARGET_PARTNER_EXCLUSION_ENABLED','true');
@@ -1277,6 +1284,18 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
         expect([Number(earning.NetMinor),Number(earning.EarnedMinor),Number(earning.ProvenCogsMinor)]).toEqual([45000,9000,25000]);
         const after=await counts(),retry=await send(body);
         expect(retry.status).toBe(200);expect(await retry.json()).toMatchObject({invID:id,replayed:true});expect(await counts()).toEqual(after);
+        vi.stubEnv('PRODUCT_TARGET_RELEASE_MODE','paused');
+        expect(await (await probe(1)).json()).toMatchObject({state:'blocked'});
+        const pausedReplay=await send(body);expect(pausedReplay.status).toBe(200);expect(await pausedReplay.json()).toMatchObject({invID:id,replayed:true});
+        const pausedNew=await send({...noSeller,requestId:randomUUID()});expect(pausedNew.status).toBe(409);expect((await pausedNew.json()).code).toBe('PRODUCT_TARGET_RELEASE_BLOCKED');
+        expect(await counts()).toEqual(after);
+        vi.stubEnv('PRODUCT_TARGET_RELEASE_MODE','off');
+        vi.stubEnv('PRODUCT_TARGET_PARTNER_EXCLUSION_ENABLED','false');
+        expect(await (await probe(1)).json()).toMatchObject({state:'blocked'});
+        const {getPartnerProductAllocationEvidence}=await import('@/lib/services/partnerProductAllocationEvidence');
+        expect(await getPartnerProductAllocationEvidence(tenant,1,'2026-12')).toMatchObject({employees:[],cashSlices:[],settlements:[]});
+        vi.stubEnv('PRODUCT_TARGET_PARTNER_EXCLUSION_ENABLED','true');
+        vi.stubEnv('PRODUCT_TARGET_RELEASE_MODE','disposable');
         const conflict=await send({...body,productSellerEmpId:7});expect(conflict.status).toBe(409);expect(await counts()).toEqual(after);
         const pre=await versionPreview(new NextRequest('http://localhost/api/sales/'+id+'/versioned-reissue'),params);expect(pre.status).toBe(200);
         const preview=await pre.json();

@@ -81,6 +81,8 @@ export async function POST(req: NextRequest) {
     if (rawSeller !== undefined && (typeof rawSeller !== 'number' || !Number.isSafeInteger(rawSeller) || rawSeller < 1 || rawSeller > 2147483647))
       return NextResponse.json({error:'تسجيل بائع المنتجات غير متاح لهذا الطلب',code:'PRODUCT_TARGET_UNAVAILABLE'}, {status:409});
     const productTarget = typeof rawSeller === 'number' ? { sellerEmpId: rawSeller } : undefined;
+    if(productTarget && !body.requestId && productTargetReleaseConfig({tenantId:String(sessionUser.TenantId),branchId:sessionUser.ActiveBranchID}).state!=='ready')
+      return NextResponse.json({error:'تسجيل بائع المنتجات غير متاح لهذا الطلب',code:'PRODUCT_TARGET_UNAVAILABLE'}, {status:409});
     const idempotency = createSaleIdempotencyIntent({
       tenantId: String(sessionUser.TenantId), userId: sessionUser.UserID, branchId: sessionUser.ActiveBranchID,
       rawRequestId: body.requestId, payload: body as unknown as Record<string, unknown>,
