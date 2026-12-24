@@ -339,7 +339,7 @@ describe.runIf(process.env.PRODUCT_LEDGER_FIXTURE==='1')('product ledger and pay
       // settlement legs only. Verify actual later-month allocation and caps.
       await migrate('db/migrations/proposed-product-target-claim-rollover.sql');
       await migrate('db/migrations/proposed-product-target-claim-rollover.sql');
-      const {applyProductClaimRollover,readProductClaimBalances,assertProductCreditCanReverseAfterRollover}=await import('@/lib/services/productTargetClaimRolloverService');
+      const {applyProductClaimRollover,readProductClaimBalances,assertProductCreditCanReverseAfterRollover,readVerifiedProductClaimSettlementTotals}=await import('@/lib/services/productTargetClaimRolloverService');
       const {readProductPostingById}=await import('@/lib/services/productTargetLedgerService');
       await pool.request().batch(`
         INSERT dbo.TblinvServHead(invID,invType,BranchID,UserID,GrandTotal,invDate) VALUES(110,N'مبيعات',7,1,100,'2026-12-20');
@@ -397,11 +397,13 @@ describe.runIf(process.env.PRODUCT_LEDGER_FIXTURE==='1')('product ledger and pay
         const sets=r.recordsets as unknown as [any[],{present:number;typedCount:number}[]];
         return addProductClaimFundingOpening({status:'verified',openingEmployeeFunding:100,actualInflow:20,actualOutflow:2,availableInflow:120,availableBalance:118},{tenantId:tenant,branchId,month,rows:sets[0],typedCount:sets[1][0].typedCount,present:sets[1][0].present===1});
       };
+      expect(await inTx(tx=>readVerifiedProductClaimSettlementTotals(tx,scope,'2027-01'))).toEqual([{employeeId:3,productClaimSettlementCredits:12,productClaimSettlementDebits:6}]);
       expect(await typedOpening(7,'2027-01')).toMatchObject({openingEmployeeFunding:100,openingProductTargetFunding:6,productOpeningStatus:'verified',availableInflow:126,availableBalance:124});
       expect(await typedOpening(7,'2026-12')).toMatchObject({openingProductTargetFunding:0,productOpeningStatus:'verified'});
       expect(await typedOpening(8,'2027-01')).toMatchObject({openingProductTargetFunding:0,productOpeningStatus:'verified'});
       await pool.request().query("INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID,IsVoided) VALUES(7,3,'2027-01-01',N'credit',N'settlement',1,N'2027-01',N'ProductTargetClaimRollover:destination',999999,0)");
       expect(await typedOpening(7,'2027-01')).toMatchObject({openingEmployeeFunding:100,openingProductTargetFunding:0,productOpeningStatus:'review',availableInflow:120,availableBalance:118});
+      await expect(inTx(tx=>readVerifiedProductClaimSettlementTotals(tx,scope,'2027-01'))).rejects.toThrow('mismatch');
     }finally{vi.unstubAllEnvs();await pool.close();}
   },90000);
 });

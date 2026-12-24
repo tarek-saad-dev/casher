@@ -8,6 +8,11 @@ on:
       - 'src/lib/__tests__/productTargetLedger*'
       - 'src/lib/services/productTargetLedgerService.ts'
       - 'src/lib/services/productTargetPayoutAllocationService.ts'
+      - 'src/lib/services/productTargetClaimRolloverService.ts'
+      - 'db/migrations/proposed-product-target-claim-rollover.sql'
+      - 'src/app/api/admin/hr/employee-ledger/month-carryover/**'
+      - 'src/components/hr/EmployeeMonthCarryoverModal.tsx'
+      - 'src/components/hr/__tests__/EmployeeMonthCarryoverModal.product.test.tsx'
       - 'src/lib/types/employee-ledger.ts'
       - 'db/migrations/proposed-product-target-ledger.sql'
 permissions:
@@ -54,4 +59,4 @@ jobs:
           cmd -d master -Q 'CREATE DATABASE CasherProductLedgerSmoke'
           cmd -d CasherProductLedgerSmoke -Q 'CREATE TABLE dbo.CasherRouteFixtureMarker(ID int primary key); INSERT dbo.CasherRouteFixtureMarker VALUES(918);'
           env -i PATH="$PATH" HOME="$HOME" CI=true PRODUCT_LEDGER_FIXTURE=1 PRODUCT_LEDGER_FIXTURE_PORT="$port" PRODUCT_LEDGER_FIXTURE_PASSWORD="$MSSQL_SA_PASSWORD" \
-            node node_modules/vitest/vitest.mjs run src/lib/__tests__/productTargetLedgerRealSql.test.ts
+            node node_modules/vitest/vitest.mjs run src/lib/__tests__/productTargetLedgerRealSql.test.ts src/app/api/admin/hr/employee-ledger/month-carryover/route.test.ts src/components/hr/__tests__/EmployeeMonthCarryoverModal.product.test.tsx src/lib/hr/__tests__/employeeMonthCarryover.test.ts

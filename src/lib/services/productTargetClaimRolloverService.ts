@@ -153,3 +153,35 @@ export async function readProductClaimMovesForMonths(tx:Transaction,scope:Produc
  }
  return result;
 }
+
+/** Verified movement totals for the company report's ordinary settlement exclusion.
+ * No payout or earning is added to the result. Missing or inconsistent links
+ * fail closed, never subtract unproved arbitrary settlement entries. */
+export async function readVerifiedProductClaimSettlementTotals(tx:Transaction,scope:ProductTargetScope,month:string){
+ if(!monthValid(month)||!uuid(scope.tenantId)||!positiveId(scope.branchId))return reject('Invalid product settlement scope');
+ await req(tx,scope).input('resource',sql.NVarChar(255),'ProductTargetLedger:'+scope.tenantId.toLowerCase()+':'+scope.branchId).query(`IF @@TRANCOUNT=0 OR XACT_STATE()<>1 THROW 51473,'Product settlement proof requires transaction',1;
+ DECLARE @lock int;EXEC @lock=sys.sp_getapplock @Resource=@resource,@LockMode='Shared',@LockOwner='Transaction',@LockTimeout=10000;IF @lock<0 THROW 51474,'Product settlement proof lock unavailable',1;
+ IF (SELECT COUNT(*) FROM dbo.Location WITH(HOLDLOCK) WHERE LegacyBranchId=@branch)<>1 OR NOT EXISTS(SELECT 1 FROM dbo.Location WITH(HOLDLOCK) WHERE LegacyBranchId=@branch AND TenantId=@tenant) THROW 51475,'Invalid product settlement branch',1;`);
+ const present=await productClaimSchemaAvailable(tx);
+ const typed=await req(tx,scope).input('month',sql.NVarChar(7),month).query(`
+ SELECT l.EmpID,COUNT(*) AS Entries FROM dbo.TblEmpLedgerEntry l WITH(HOLDLOCK) JOIN dbo.TblEmp e WITH(HOLDLOCK) ON e.EmpID=l.EmpID AND e.TenantId=@tenant
+ WHERE l.BranchID=@branch AND l.PayrollMonth=@month AND l.RefType IN(N'ProductTargetClaimRollover:source',N'ProductTargetClaimRollover:destination') GROUP BY l.EmpID;`);
+ const count=new Map<number,number>(typed.recordset.map(r=>[r.EmpID,Number(r.Entries)]));
+ if(!present){if(count.size)return reject('Product settlement evidence unavailable');return [];}
+ const ids=await req(tx,scope).input('month',sql.NVarChar(7),month).query(`SELECT DISTINCT TOP(501) CreditPostingID FROM dbo.ProductTargetClaimRollover WITH(HOLDLOCK) WHERE TenantID=@tenant AND BranchID=@branch AND (SourceMonth=@month OR DestinationMonth=@month);`);
+ if(ids.recordset.length>500)return reject('Product settlement proof exceeds bound');
+ const rows=new Map<number,{employeeId:number;productClaimSettlementCredits:number;productClaimSettlementDebits:number;count:number}>();
+ for(const id of ids.recordset){
+  const credit=await readProductPostingById(tx,scope,id.CreditPostingID),claims=await readProductClaimBalances(tx,scope,credit);
+  const row=rows.get(credit.SellerEmpID)??{employeeId:credit.SellerEmpID,productClaimSettlementCredits:0,productClaimSettlementDebits:0,count:0};
+  for(const move of claims.moves){
+   if(move.SourceMonth!==month&&move.DestinationMonth!==month)continue;
+   const isCredit=(move.Kind==='move')===(move.DestinationMonth===month);
+   if(isCredit)row.productClaimSettlementCredits+=move.AmountMinor;else row.productClaimSettlementDebits+=move.AmountMinor;
+   row.count++;
+  }
+  rows.set(row.employeeId,row);
+ }
+ if([...count].some(([id,n])=>rows.get(id)?.count!==n)||[...rows].some(([id,r])=>count.get(id)!==r.count))return reject('Product settlement ledger movement mismatch');
+ return [...rows.values()].map(r=>({employeeId:r.employeeId,productClaimSettlementCredits:minorUnits(r.productClaimSettlementCredits)/100,productClaimSettlementDebits:minorUnits(r.productClaimSettlementDebits)/100}));
+}
