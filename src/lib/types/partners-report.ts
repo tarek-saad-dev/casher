@@ -1,3 +1,4 @@
+import type { PartnerEmployeeEntitlement } from '@/lib/reports/partnerEmployeeEntitlement';
 import type { FinancialReportClassificationPayload } from '@/lib/types/financial-report-classification';
 
 export interface PartnersExpenseCategoryTransaction {
@@ -81,6 +82,8 @@ export interface PartnersMonthlyReportCore {
     ledgerSalary: number;
     ledgerTarget: number;
     salaryAndTarget: number;
+    /** Separate explanatory calculation; legacy profit/distribution remain unchanged. */
+    entitlement?: PartnerEmployeeEntitlement;
     moneyTaken: number;
     /** Gross advance cash debits this month (unchanged by settlements). */
     advanceDebits: number;
@@ -96,6 +99,8 @@ export interface PartnersMonthlyReportCore {
     totalShopRevenue: number;
     totalPaidSalaryAndAdvances: number;
     totalSalaryAndTarget?: number;
+    totalEntitlementDeductions?: number | null;
+    totalNetEntitlement?: number | null;
     totalAdvanceExcess?: number;
   };
 

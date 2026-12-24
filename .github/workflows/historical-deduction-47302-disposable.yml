@@ -1,0 +1,57 @@
+name: Historical deduction 47302 — disposable correction proof
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - '.github/workflows/historical-deduction-47302-disposable.yml'
+      - 'src/lib/__tests__/historicalDeduction47302*'
+      - 'src/lib/services/historicalDeduction47302Correction.ts'
+      - 'src/app/api/admin/hr/employee-ledger/correction-47302/route.ts'
+      - 'src/lib/services/employeeLedgerSyncService.ts'
+      - 'db/migrations/proposed-historical-deduction-47302-event.sql'
+permissions:
+  contents: read
+concurrency:
+  group: historical-47302-proof-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  proof:
+    if: github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'dot/integration-accounting-invoice-history' || github.event.pull_request.head.ref == 'dot/accounting-product-lifecycle-integration')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Exercise actual HTTP mutation against isolated real SQL Server
+        shell: bash
+        run: |
+          set -euo pipefail
+          image='mcr.microsoft.com/mssql/server@sha256:45a1a9d13ca5574cf8e0fe4ae73ab77248b66d9c3132ac9658fb6c16dd72a8af'
+          name="historical-deduction-47302-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+          for f in .env .env.local .env.production .env.production.local; do test ! -f "$f"; done
+          export MSSQL_SA_PASSWORD="QaA!$(openssl rand -hex 24)"
+          echo "::add-mask::$MSSQL_SA_PASSWORD"
+          docker pull "$image"
+          docker run -d --name "$name" --publish 127.0.0.1::1433 -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD "$image" >/dev/null
+          port=$(docker port "$name" 1433/tcp | sed -n 's/^127\.0\.0\.1://p')
+          [[ "$port" =~ ^[0-9]+$ && "$port" != 14330 && "$port" != 1433 ]]
+          cmd() { docker exec -i "$name" /opt/mssql-tools18/bin/sqlcmd -S 127.0.0.1 -U sa -P "$MSSQL_SA_PASSWORD" -C -b -f 65001 "$@"; }
+          ready=0
+          for attempt in $(seq 1 45); do
+            if cmd -l 2 -Q 'SELECT 1' >/dev/null 2>&1; then ready=1; break; fi
+            sleep 2
+          done
+          test "$ready" -eq 1
+          cmd -d master -Q 'CREATE DATABASE CasherHistoricalCorrectionSmoke'
+          cmd -d CasherHistoricalCorrectionSmoke -Q 'CREATE TABLE dbo.CasherRouteFixtureMarker(ID int primary key); INSERT dbo.CasherRouteFixtureMarker VALUES(917);'
+          env -i PATH="$PATH" HOME="$HOME" CI=true HISTORICAL_CORRECTION_FIXTURE=1 HISTORICAL_FIXTURE_PORT="$port" HISTORICAL_FIXTURE_PASSWORD="$MSSQL_SA_PASSWORD" \
+            node node_modules/vitest/vitest.mjs run src/lib/__tests__/historicalDeduction47302RealSql.test.ts

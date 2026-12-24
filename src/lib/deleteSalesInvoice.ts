@@ -12,6 +12,7 @@ export interface DeleteSalesInvoiceResult {
 export async function deleteSalesInvoice(
   invoiceId: number,
   reason: string,
+  refund?: {refundConfirmed:true;refundAllocations:Array<{paymentMethodId:number;amount:number}>},
 ): Promise<DeleteSalesInvoiceResult> {
   const normalizedReason = reason.trim();
   if (!normalizedReason) {
@@ -21,7 +22,7 @@ export async function deleteSalesInvoice(
   const response = await fetch(`/api/sales/${invoiceId}`, {
     method: 'DELETE',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ reason: normalizedReason }),
+    body: JSON.stringify({ reason: normalizedReason,...refund }),
   });
 
   const data = await response.json();

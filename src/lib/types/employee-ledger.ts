@@ -10,6 +10,8 @@ export const EMP_LEDGER_ENTRY_REASONS = [
   'advance',
   'payout',
   'deduction',
+  'product_target',
+  'product_target_reversal',
   'settlement',
   'adjustment',
   'employee_funding',
@@ -87,6 +89,9 @@ export interface EmpLedgerTableBranch {
  * (= ledger credits − debits; payout/revenueWithdrawal/advance are withdrawal-bucket slices).
  */
 export interface EmpLedgerEmployeeBranchBreakdown {
+  /** Exact typed payroll components for the net month comparison; unrelated account math is unchanged. */
+  exactTargetCredits?: number;
+  actualDeductionDebits?: number;
   branchId: number;
   branchCode: EmpLedgerTableBranchCode;
   branchName: string;
@@ -204,6 +209,9 @@ export interface EmpLedgerBranchFinancialSummary {
 }
 
 export interface EmpLedgerSummaryResponse {
+  /** Staged HR-only product entitlement projection, not a payout limit. */
+  productTarget?: { available: false } | { available: true; authorizedBranchIds: number[]; netMinorByEmployeeBranch: Record<string,number> };
+
   month: string;
   /** The tenant's ledger table branches, in display order (keys of `employees[].branches`). */
   tableBranches: EmpLedgerTableBranch[];
@@ -300,6 +308,8 @@ export const EMP_LEDGER_REASON_LABELS: Record<EmpLedgerEntryReason, string> = {
   advance: 'سلفة',
   payout: 'صرف',
   deduction: 'خصم',
+  product_target: 'تارجت منتجات',
+  product_target_reversal: 'إلغاء تارجت منتجات',
   settlement: 'تسوية',
   adjustment: 'تعديل',
   employee_funding: 'تمويل للمحل',

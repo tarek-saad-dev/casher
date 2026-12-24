@@ -1,0 +1,81 @@
+name: Invoice correction integrity — disposable SQL
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - '.github/workflows/invoice-correction-integrity-disposable.yml'
+      - 'db/migrations/proposed-invoice-correction-event.sql'
+permissions:
+  contents: read
+jobs:
+  isolated-invoice-correction-integrity:
+    if: github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'dot/integration-accounting-invoice-history' || github.event.pull_request.head.ref == 'dot/accounting-product-lifecycle-integration')
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Execute exact correction-event migration and immutable rollback fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          image='mcr.microsoft.com/mssql/server@sha256:45a1a9d13ca5574cf8e0fe4ae73ab77248b66d9c3132ac9658fb6c16dd72a8af'
+          name="invoice-correction-integrity-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          scratch=$(mktemp -d)
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true; rm -rf "$scratch"' EXIT
+          export MSSQL_SA_PASSWORD="QaA!$(openssl rand -hex 24)"
+          echo "::add-mask::$MSSQL_SA_PASSWORD"
+          docker pull "$image"
+          docker run -d --name "$name" --network none -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD "$image" >/dev/null
+          sql() { docker exec -i "$name" /opt/mssql-tools18/bin/sqlcmd -S 127.0.0.1 -U sa -P "$MSSQL_SA_PASSWORD" -C -b -f 65001 "$@"; }
+          ready=0
+          for attempt in $(seq 1 45); do
+            if sql -l 2 -Q 'SELECT 1' >/dev/null 2>&1; then ready=1; break; fi
+            sleep 2
+          done
+          test "$ready" -eq 1
+          sql -d master -Q 'CREATE DATABASE CasherInvoiceCorrectionSmoke'
+          sql -d CasherInvoiceCorrectionSmoke < db/migrations/proposed-invoice-correction-event.sql
+          sql -d CasherInvoiceCorrectionSmoke < db/migrations/proposed-invoice-correction-event.sql
+          sql -d CasherInvoiceCorrectionSmoke <<'SQL'
+          DECLARE @id uniqueidentifier=NEWID(),@tenant uniqueidentifier=NEWID();
+          INSERT dbo.TblInvoiceCorrectionEvent(CorrectionEventId,TenantId,BranchId,InvoiceId,InvoiceType,OriginalBusinessDayId,OriginalShiftId,ActorUserId,ActorDisplayName,Disposition,ReasonCode,Reason,BeforeTotal,AfterTotal,OriginalCashTotal,ResultCashTotal,ReversalVerified,OldData,NewData,SourceAuditId)
+          VALUES(@id,@tenant,1,12128,N'مبيعات',7,9,3,N'audit fixture',N'edit',N'user_correction',N'synthetic',800,800,800,800,1,N'{"header":{"GrandTotal":800}}',N'{"header":{"GrandTotal":800}}',1000);
+          BEGIN TRY
+            UPDATE dbo.TblInvoiceCorrectionEvent SET BeforeTotal=1 WHERE CorrectionEventId=@id;
+            THROW 51001,'Audit update unexpectedly succeeded',1;
+          END TRY
+          BEGIN CATCH
+            IF ERROR_NUMBER()<>51000 THROW;
+          END CATCH;
+          BEGIN TRY
+            DELETE FROM dbo.TblInvoiceCorrectionEvent WHERE CorrectionEventId=@id;
+            THROW 51001,'Audit delete unexpectedly succeeded',1;
+          END TRY
+          BEGIN CATCH
+            IF ERROR_NUMBER()<>51000 THROW;
+          END CATCH;
+          IF NOT EXISTS(SELECT 1 FROM dbo.TblInvoiceCorrectionEvent WHERE CorrectionEventId=@id AND BeforeTotal=800) THROW 51002,'Evidence changed',1;
+          CREATE TABLE dbo.FixtureBusinessMutation(ID int);
+          BEGIN TRY
+            BEGIN TRAN;
+            INSERT dbo.FixtureBusinessMutation VALUES(1);
+            INSERT dbo.TblInvoiceCorrectionEvent(CorrectionEventId,TenantId,BranchId,InvoiceId,InvoiceType,OriginalBusinessDayId,OriginalShiftId,ActorUserId,Disposition,ReasonCode,Reason,BeforeTotal,OriginalCashTotal,ResultCashTotal,ReversalVerified,OldData,SourceAuditId)
+            VALUES(NEWID(),@tenant,1,12128,N'مبيعات',7,9,3,N'cancel',N'unpaid_cancel',N'synthetic',800,0,0,1,N'{}',1000);
+            COMMIT;
+            THROW 51003,'Duplicate source audit accepted',1;
+          END TRY
+          BEGIN CATCH
+            IF @@TRANCOUNT>0 ROLLBACK;
+            IF ERROR_NUMBER() NOT IN(2601,2627) THROW;
+          END CATCH;
+          IF EXISTS(SELECT 1 FROM dbo.FixtureBusinessMutation) THROW 51004,'Business mutation did not roll back',1;
+          IF (SELECT COUNT(*) FROM dbo.TblInvoiceCorrectionEvent)<>1 THROW 51004,'Evidence duplication',1;
+          PRINT 'Real disposable SQL: exact correction event migration, append-only guards, duplicate audit rejection, atomic rollback PASS';
+          SQL
