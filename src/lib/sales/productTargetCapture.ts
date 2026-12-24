@@ -37,10 +37,29 @@ IF (SELECT COUNT_BIG(*) FROM dbo.TblinvServDetail WITH (HOLDLOCK)
    OR EXISTS (SELECT 1 FROM dbo.TblinvServDetail WITH (HOLDLOCK)
     WHERE invID=@invId AND invType=@invType AND ISNULL(ProType,N'') <> N'pro')
   THROW 51337, 'Invoice details are not proven product-only', 1;
+-- Both sale writers have already stored PPrice/PValue/QTY under the existing
+-- SERIALIZABLE checkout transaction. Legacy zero-filled costs are not evidence.
+-- Prove every individual line against the unique tenant catalog cost at sale
+-- time; repeated products remain separate lines. Any missing/disputed cost
+-- makes the *whole invoice* unknown, never a partial profit or zero estimate.
+DECLARE @cogsDecimal decimal(38,0), @knownLines bigint, @cogsMinor bigint=NULL;
+SELECT @knownLines=COUNT_BIG(CASE WHEN p.matches=1 AND p.catalogCost>0
+       AND d.PPrice=p.catalogCost AND d.Qty>0 AND d.PValue=ROUND(d.PPrice*d.Qty,2)
+       AND d.PValue>=0 THEN 1 END),
+       @cogsDecimal=SUM(CONVERT(decimal(38,0),d.PValue*100))
+FROM dbo.TblinvServDetail d WITH (HOLDLOCK)
+OUTER APPLY (
+ SELECT COUNT_BIG(*) AS matches, MAX(p.PPrice) AS catalogCost
+ FROM dbo.TblPro p WITH (HOLDLOCK)
+ WHERE p.ProID=d.ProID AND p.TenantId=@tenantId
+) p
+WHERE d.invID=@invId AND d.invType=@invType;
+IF @knownLines=@lineCount AND @cogsDecimal BETWEEN 0 AND 999999999999
+  SET @cogsMinor=CONVERT(bigint,@cogsDecimal);
 INSERT dbo.ProductTargetEarning
- (TenantID,BranchID,InvType,InvID,SellerEmpID,OperatorUserID,BusinessDate,NetMinor,EarnedMinor,RequestID)
+ (TenantID,BranchID,InvType,InvID,SellerEmpID,OperatorUserID,BusinessDate,NetMinor,EarnedMinor,RequestID,ProvenCogsMinor)
 VALUES
- (@tenantId,@branchId,@invType,@invId,@sellerEmpId,@operatorUserId,@businessDate,@netMinor,(@netMinor+2)/5,@requestId);
+ (@tenantId,@branchId,@invType,@invId,@sellerEmpId,@operatorUserId,@businessDate,@netMinor,(@netMinor+2)/5,@requestId,@cogsMinor);
 `;
 
 export type ProductTargetCapture = {
