@@ -127,19 +127,6 @@ describe('GET /api/client/lookup', () => {
     });
   });
 
-  it('refuses to save a masked value back over the record', async () => {
-    const mod = await import('@/app/api/client/update/route');
-    const res = await mod.PATCH(
-      new NextRequest('http://localhost/api/client/update', {
-        method: 'PATCH',
-        body: JSON.stringify({ clientId: 123, address: '\u2022\u2022\u2022\u2022Ca\u2022\u2022' }),
-        headers: { 'content-type': 'application/json' },
-      }),
-    );
-    expect(res.status).toBe(400);
-    await expect(res.json()).resolves.toEqual({ ok: false, message: 'Masked values cannot be saved' });
-  });
-
   it('returns not-found contract', async () => {
     lookupClientByMobile.mockResolvedValueOnce(null);
     const GET = await loadLookup();
@@ -191,68 +178,25 @@ describe('PATCH /api/client/update', () => {
     resolvePublicCatalogTenantId.mockResolvedValue(TENANT_A);
   });
 
-  async function loadUpdate() {
-    const mod = await import('@/app/api/client/update/route');
-    return mod.PATCH;
-  }
-
-  it('returns 400 when clientId is missing', async () => {
-    const PATCH = await loadUpdate();
-    const res = await PATCH(
-      new NextRequest('http://localhost/api/client/update', {
-        method: 'PATCH',
-        body: JSON.stringify({ name: 'Ali' }),
-      }),
-    );
-    expect(res.status).toBe(400);
+  it('is retired: refuses with 403 and never opens the database', async () => {
+    const getPool = vi.fn();
+    vi.doMock('@/lib/db', () => ({ getPool, sql: {} }));
+    const { PATCH } = await import('@/app/api/client/update/route');
+    const res = await PATCH();
+    expect(res.status).toBe(403);
     await expect(res.json()).resolves.toEqual({
       ok: false,
-      message: 'clientId is required',
+      code: 'CUT_CLUB_VERIFIED_SESSION_REQUIRED',
     });
-  });
-
-  it('returns 400 when no update fields are provided', async () => {
-    const PATCH = await loadUpdate();
-    const res = await PATCH(
-      new NextRequest('http://localhost/api/client/update', {
-        method: 'PATCH',
-        body: JSON.stringify({ clientId: 123 }),
-      }),
-    );
-    expect(res.status).toBe(400);
-    await expect(res.json()).resolves.toEqual({
-      ok: false,
-      message: 'No fields to update',
-    });
-  });
-
-  it('returns 200 on valid update', async () => {
-    updateClientWebsiteProfile.mockResolvedValueOnce({ ok: true });
-    const PATCH = await loadUpdate();
-    const res = await PATCH(
-      new NextRequest('http://localhost/api/client/update', {
-        method: 'PATCH',
-        body: JSON.stringify({ clientId: 123, address: 'Giza' }),
-      }),
-    );
-    expect(res.status).toBe(200);
-    await expect(res.json()).resolves.toEqual({ ok: true });
-    expect(updateClientWebsiteProfile).toHaveBeenCalledWith(TENANT_A, {
-      clientId: 123,
-      address: 'Giza',
-    });
-  });
-  it('returns 404 and never updates when no tenant resolves', async () => {
-    resolvePublicCatalogTenantId.mockResolvedValueOnce(null);
-    const PATCH = await loadUpdate();
-    const res = await PATCH(
-      new NextRequest('http://localhost/api/client/update', {
-        method: 'PATCH',
-        body: JSON.stringify({ clientId: 123, address: 'Giza' }),
-      }),
-    );
-    expect(res.status).toBe(404);
+    expect(res.headers.get('cache-control')).toContain('no-store');
     expect(updateClientWebsiteProfile).not.toHaveBeenCalled();
+    expect(resolvePublicCatalogTenantId).not.toHaveBeenCalled();
+    expect(getPool).not.toHaveBeenCalled();
+  });
+
+  it('has no other write method', async () => {
+    const mod = (await import('@/app/api/client/update/route')) as Record<string, unknown>;
+    for (const m of ['POST', 'PUT', 'DELETE', 'GET']) expect(mod[m]).toBeUndefined();
   });
 });
 

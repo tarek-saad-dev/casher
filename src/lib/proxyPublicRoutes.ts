@@ -21,6 +21,8 @@ export const PUBLIC_EXACT_ROUTES = [
   '/api/services/catalog',
   // Public client website (cutsaloon.com via nginx) — narrow exact paths only.
   '/api/client/lookup',
+  // Retired: the handler returns 403 without opening the database. Kept here so the website gets
+  // that JSON answer instead of a login redirect.
   '/api/client/update',
   // Uptime/readiness probes — no session, no tenant data, no infrastructure metadata.
   '/api/health/live',
