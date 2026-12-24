@@ -1,4 +1,7 @@
 'use client';
+import TreasuryInvoiceCorrectionReport from './TreasuryInvoiceCorrectionReport';
+import { canReadInvoiceCorrectionAudit } from '@/lib/treasury/invoiceCorrectionAudit';
+
 
 /**
  * TreasuryDailyView — shared view for /treasury/daily (admin) and /cashier/treasury/daily (cashier).
@@ -430,6 +433,10 @@ function TreasuryDailyBranchView({
           <p id="treasury-day-close-scope-help" className="text-sm text-muted-foreground">
             لقفل اليوم اختار يوم عمل واحد، وشيل فلاتر الفترة والوردية والمستخدم علشان تظهر كل حركات الفرع في اليوم ده.
           </p>
+        )}
+
+        {canCloseDay && access && canReadInvoiceCorrectionAudit(access) && (
+          <TreasuryInvoiceCorrectionReport key={branchId} branchId={branchId} />
         )}
 
         {receiptAuditQuery && (
