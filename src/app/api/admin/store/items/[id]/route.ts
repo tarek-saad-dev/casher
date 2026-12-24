@@ -13,6 +13,7 @@ import {
   deleteStoreItem,
 } from "@/lib/store/store.service";
 import { rewardPricingV2Enabled, websiteRewardProblem } from "@/lib/cut-club/rewardPricingV2";
+import { mysteryBoxAdminEnabled } from "@/lib/cut-club/mysteryBox";
 
 export const runtime = "nodejs";
 
@@ -89,7 +90,7 @@ export async function PATCH(
       const problem = websiteRewardProblem({
         itemType: next.itemType, value: next.value ?? null, serviceId: next.serviceId ?? null,
         priceCoins: next.priceCoins, priceGems: next.priceGems ?? 0,
-      });
+      }, { allowPrizeOnly: mysteryBoxAdminEnabled() });
       if (problem) return NextResponse.json({ ok: false, error: problem }, { status: 400 });
     }
 

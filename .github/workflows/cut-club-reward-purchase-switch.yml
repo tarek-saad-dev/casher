@@ -11,13 +11,16 @@ name: CUT CLUB Reward Purchase Switch
 #   rewards-v2-on  : CUT_CLUB_REWARD_PRICING_V2_ENABLED=true (discount rewards on one service, rewards
 #                    priced in coins, gems or both); restart; readiness check. Needs migration 050.
 #   rewards-v2-off : CUT_CLUB_REWARD_PRICING_V2_ENABLED=false; restart. Vouchers already bought stay valid.
+#   mystery-box-on  : CUT_CLUB_MYSTERY_BOX_ENABLED=true (coins-only mystery box on the website, admin box page
+#                     can save); restart; readiness check. Needs migration 051 and rewards v2 on.
+#   mystery-box-off : CUT_CLUB_MYSTERY_BOX_ENABLED=false; restart. Prize vouchers already won stay valid.
 # Needs DRVO migration 049 (cut-club-reward-command) applied first; without it purchase stays refused.
 
 on:
   workflow_dispatch:
     inputs:
       action:
-        description: 'stock-report, retire-old-rewards, on, off, rewards-v2-on or rewards-v2-off'
+        description: 'stock-report, retire-old-rewards, on, off, rewards-v2-on, rewards-v2-off, mystery-box-on or mystery-box-off'
         required: true
         type: choice
         options:
@@ -27,6 +30,8 @@ on:
           - 'off'
           - rewards-v2-on
           - rewards-v2-off
+          - mystery-box-on
+          - mystery-box-off
 
 permissions:
   contents: read
@@ -158,8 +163,36 @@ jobs:
           echo "Value now:"; grep -E "$KEYS" "$ENV_FILE"
           REMOTE
 
+      - name: Set the mystery box switch
+        if: inputs.action == 'mystery-box-on' || inputs.action == 'mystery-box-off'
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          ACTION: ${{ inputs.action }}
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "ACTION='$ACTION' bash -s" <<'REMOTE'
+          set -euo pipefail
+          ENV_FILE=/home/casher/app/.env.local
+          KEYS="^CUT_CLUB_MYSTERY_BOX_ENABLED="
+          [[ -e "$ENV_FILE" && -w "$ENV_FILE" ]] || { echo "ERROR: $ENV_FILE missing or not writable by $(id -un)." >&2; exit 1; }
+          if [[ "$ACTION" == mystery-box-on ]]; then
+            v2="$(grep -E '^CUT_CLUB_REWARD_PRICING_V2_ENABLED=' "$ENV_FILE" | tail -1 | cut -d= -f2- | tr -d '"'"'"' \r' || true)"
+            [[ "$v2" == true ]] || { echo "ERROR: rewards v2 must be on before the mystery box." >&2; exit 1; }
+          fi
+          echo "Value before:"; grep -E "$KEYS" "$ENV_FILE" || echo "(not set)"
+          BACKUP="$ENV_FILE.bak-$(date -u +%Y%m%dT%H%M%SZ)"
+          cp -a "$ENV_FILE" "$BACKUP"; echo "Backup written: $BACKUP"
+          tmp="$(mktemp)"
+          grep -vE "$KEYS" "$ENV_FILE" > "$tmp" || true
+          if [[ "$ACTION" == mystery-box-on ]]; then echo "CUT_CLUB_MYSTERY_BOX_ENABLED=true" >> "$tmp"
+          else echo "CUT_CLUB_MYSTERY_BOX_ENABLED=false" >> "$tmp"; fi
+          install -m 600 "$tmp" "$ENV_FILE"; rm -f "$tmp"
+          echo "Value now:"; grep -E "$KEYS" "$ENV_FILE"
+          REMOTE
+
       - name: Restart through the deploy workflow
-        if: inputs.action == 'on' || inputs.action == 'off' || inputs.action == 'rewards-v2-on' || inputs.action == 'rewards-v2-off'
+        if: inputs.action == 'on' || inputs.action == 'off' || inputs.action == 'rewards-v2-on' || inputs.action == 'rewards-v2-off' || inputs.action == 'mystery-box-on' || inputs.action == 'mystery-box-off'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -180,7 +213,7 @@ jobs:
           gh run watch "$run_id" --repo "$REPO" --interval 10 --exit-status
 
       - name: Verify production readiness
-        if: inputs.action == 'on' || inputs.action == 'off' || inputs.action == 'rewards-v2-on' || inputs.action == 'rewards-v2-off'
+        if: inputs.action == 'on' || inputs.action == 'off' || inputs.action == 'rewards-v2-on' || inputs.action == 'rewards-v2-off' || inputs.action == 'mystery-box-on' || inputs.action == 'mystery-box-off'
         run: |
           set -euo pipefail
           for attempt in $(seq 1 20); do

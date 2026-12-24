@@ -42,12 +42,13 @@ export type RewardDefinition=Readonly<{
  * Used by the admin form and the API so a reward is never created that the
  * cashier could not apply.
  */
-export function websiteRewardProblem(d:RewardDefinition):string|null{
+export function websiteRewardProblem(d:RewardDefinition,opts:Readonly<{allowPrizeOnly?:boolean}>={}):string|null{
   if(!isWebsiteRewardKind(d.itemType))return null; // other kinds stay admin-only and are never sold online
   if(!Number.isSafeInteger(d.serviceId)||(d.serviceId as number)<1)return 'اختار الخدمة اللي المكافأة بتتطبق عليها';
   if(!coins(d.priceCoins))return 'سعر الكوينز لازم يكون رقم صحيح أو بكسرين عشريين';
   if(!gems(d.priceGems))return `سعر الجواهر لازم يكون رقم صحيح من 0 لـ ${MAX_PRICE_GEMS}`;
-  if((d.priceCoins as number)<=0&&(d.priceGems as number)<=0)return 'المكافأة لازم يبقى ليها سعر: كوينز أو جواهر أو الاتنين';
+  // With the mystery box on, a reward with no price is a box prize only: it is never sold on its own.
+  if((d.priceCoins as number)<=0&&(d.priceGems as number)<=0&&opts.allowPrizeOnly!==true)return 'المكافأة لازم يبقى ليها سعر: كوينز أو جواهر أو الاتنين';
   if(d.itemType==='DISCOUNT_PERCENT'&&discountPercentOf(d.value)===null)
     return `نسبة الخصم لازم تكون رقم صحيح من ${MIN_DISCOUNT_PERCENT} لـ ${MAX_DISCOUNT_PERCENT}`;
   return null;

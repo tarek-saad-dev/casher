@@ -8,8 +8,15 @@
  *
  * Production purchase must stay OFF pending real SQL acceptance and POS voucher claim.
  */
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomInt } from "node:crypto";
 import { getCutClubSession } from "./memberOtp";
+import { pickPrize, MAX_BOX_PRIZES, MAX_PRIZE_WEIGHT, type BoxPrize } from "./mysteryBox";
+
+/** Default mystery box draw: a uniform whole number in [0,total) from the OS cryptographic source. */
+export function cryptoDrawIndex(total: number): number {
+  if (!Number.isSafeInteger(total) || total < 1 || total > MAX_BOX_PRIZES * MAX_PRIZE_WEIGHT) throw Error("BOX_DRAW_TOTAL_INVALID");
+  return randomInt(0, total);
+}
 
 export type RewardOwner = Readonly<{ tenantId: string; customerId: number; branchId: number }>;
 export type RewardItemForPurchase = Readonly<{
@@ -21,6 +28,8 @@ export type RewardItemForPurchase = Readonly<{
   expiresAfterDays: number | null;
   /** Rewards v2: whole gems, 0 when the reward costs coins only. */
   priceGems?: number;
+  /** Mystery box: paid in coins only; the voucher is for a prize drawn inside the transaction. */
+  isMysteryBox?: boolean;
 }>;
 /** Rewards v2: gems earned (achievements) and gems already spent on rewards, read under the spend lock. */
 export type MemberGemsForPurchase = Readonly<{ earned: number; spent: number }>;
@@ -39,6 +48,8 @@ export type PurchaseReceipt = Readonly<{
   /** Rewards v2 only, present when the reward cost gems. */
   gemsCharged?: number;
   gemsAfter?: number;
+  /** Mystery box only: the prize the box gave. The voucher is for this reward. */
+  prize?: Readonly<{ itemId: number; nameAr: string; kind: BoxPrize["kind"]; discountPercent: number | null }>;
 }>;
 export type StoredPurchaseCommand = Readonly<{
   itemId: number;
@@ -59,6 +70,8 @@ export interface RewardPurchaseTransaction {
   lockMemberBalance(owner: RewardOwner): Promise<MemberBalanceForPurchase | null>;
   /** Rewards v2. Absent on ports that cannot spend gems: a reward priced in gems is then refused. */
   lockMemberGems?(owner: RewardOwner): Promise<MemberGemsForPurchase | null>;
+  /** Mystery box. Locks and returns the box's prizes that are in stock now. Absent: boxes are refused. */
+  lockBoxPrizes?(owner: RewardOwner, boxItemId: number): Promise<readonly BoxPrize[] | null>;
   reserveOneStock(owner: RewardOwner, itemId: number): Promise<boolean>;
   debitCoins(owner: RewardOwner, loyaltyId: number, amount: number): Promise<{ before: number; after: number } | null>;
   createLedger(owner: RewardOwner, input: Readonly<{
@@ -118,6 +131,8 @@ export async function purchaseRewardWithVerifiedSession(input: Readonly<{
   verifyOwnedCustomerAndBranch: (owner: RewardOwner) => Promise<boolean>;
   port: RewardPurchasePort;
   requirePreparedIntent?: boolean;
+  /** Mystery box draw source, for tests only. Defaults to crypto.randomInt. */
+  drawIndex?: (total: number) => number;
 }>): Promise<PurchaseOutcome> {
   const expectedGems = input.expectedGems ?? 0;
   if (input.enabled !== true || !uuid(input.trustedTenantId) ||
@@ -172,6 +187,15 @@ export async function purchaseRewardWithVerifiedSession(input: Readonly<{
           (item.priceCoins <= 0 && priceGems <= 0) ||
           !coin(member.balanceCoins) || member.balanceCoins < item.priceCoins ||
           member.tierRank < item.requiresTierRank) throw Error("CUT_NOT_ELIGIBLE");
+      // A box is paid in coins only, from counted stock, and must hold at least one prize in stock.
+      let prize: BoxPrize | null = null;
+      if (item.isMysteryBox === true) {
+        if (priceGems !== 0 || item.priceCoins <= 0 || item.unlimitedStock || !tx.lockBoxPrizes) throw Error("CUT_NOT_ELIGIBLE");
+        const prizes = await tx.lockBoxPrizes(owner, item.itemId);
+        if (!prizes || prizes.some(p => !positive(p.prizeItemId) || p.prizeItemId === item.itemId)) throw Error("CUT_BOX_UNAVAILABLE");
+        prize = pickPrize(prizes, input.drawIndex ?? cryptoDrawIndex);
+        if (!prize) throw Error("CUT_BOX_EMPTY");
+      }
       // Gems are checked under the same owner lock as coins, so two purchases can never spend the same gem.
       let gemsAfter: number | null = null;
       if (priceGems > 0) {
@@ -186,6 +210,8 @@ export async function purchaseRewardWithVerifiedSession(input: Readonly<{
       // Reserve stock before spending. A failure MUST roll back entire transaction.
       if (!item.unlimitedStock && !await tx.reserveOneStock(owner, input.itemId))
         throw Error("CUT_STOCK_UNAVAILABLE");
+      // The prize comes out of its own counted stock in the same transaction.
+      if (prize && !await tx.reserveOneStock(owner, prize.prizeItemId)) throw Error("CUT_BOX_PRIZE_STOCK");
       // A gems-only reward moves no coins: no debit and no coins ledger row.
       let balanceAfter = member.balanceCoins;
       if (item.priceCoins > 0) {
@@ -204,14 +230,15 @@ export async function purchaseRewardWithVerifiedSession(input: Readonly<{
       // Generated server-side, never a predictable clientId-based voucher.
       const voucherCode = "CUT-" + randomBytes(20).toString("hex").toUpperCase();
       const inventoryId = await tx.createOwnedVoucher(owner, {
-        itemId: item.itemId, priceCoins: item.priceCoins, voucherCode,
-        expiresAt: expiry(item.expiresAfterDays, input.nowSeconds),
+        itemId: prize ? prize.prizeItemId : item.itemId, priceCoins: item.priceCoins, voucherCode,
+        expiresAt: expiry(prize ? (prize.expiresAfterDays ?? item.expiresAfterDays) : item.expiresAfterDays, input.nowSeconds),
       });
       if (!positive(inventoryId)) throw Error("CUT_VOUCHER_FAILED");
       const receipt: PurchaseReceipt = Object.freeze({
         itemId: item.itemId, inventoryId,
         coinsCharged: item.priceCoins, balanceAfter, voucherCode,
         ...(priceGems > 0 && gemsAfter !== null ? { gemsCharged: priceGems, gemsAfter } : {}),
+        ...(prize ? { prize: Object.freeze({ itemId: prize.prizeItemId, nameAr: prize.nameAr, kind: prize.kind, discountPercent: prize.discountPercent }) } : {}),
       });
       // Record the purchasing account whenever the session carries one (production has no intent binding).
       const purchaseAccountId=binding?.accountId??(uuid(session.accountId)?session.accountId:undefined);

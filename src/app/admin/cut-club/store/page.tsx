@@ -111,6 +111,8 @@ export default function StorePage() {
   const [items, setItems] = useState<ApiStoreItem[]>([]);
   // Rewards v2 (gems price, discount on one service) is on only when the server says so.
   const [pricingV2, setPricingV2] = useState(false);
+  // While box set-up is allowed, a reward with no price is a box prize only (never sold on its own).
+  const [mysteryBox, setMysteryBox] = useState(false);
   const [categories, setCategories] = useState<StoreCategory[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -174,7 +176,7 @@ export default function StorePage() {
       ]);
       const itemsData = await itemsRes.json();
       const catsData = await catsRes.json();
-      if (itemsData.ok) { setItems(itemsData.items); setPricingV2(itemsData.pricingV2Enabled === true); }
+      if (itemsData.ok) { setItems(itemsData.items); setPricingV2(itemsData.pricingV2Enabled === true); setMysteryBox(itemsData.prizeOnlyRewardsEnabled === true); }
       if (catsData.ok) setCategories(catsData.categories);
     } catch {
       setError('فشل تحميل البيانات');
@@ -353,7 +355,7 @@ export default function StorePage() {
     setError('');
     if (pricingV2) {
       // Same rule as the server: a reward the website sells must be one the cashier can apply.
-      const problem = websiteRewardProblem(formData);
+      const problem = websiteRewardProblem(formData, { allowPrizeOnly: mysteryBox });
       if (problem) { setError(problem); return; }
     }
     // While rewards v2 is off the server refuses a gems price, so it is not sent.
@@ -599,6 +601,9 @@ export default function StorePage() {
                         {formatNumber(item.priceCoins)}
                       </p>
                       <p className="text-xs text-muted-foreground">{pricingV2 ? 'كوينز' : 'نقطة'}</p>
+                      {mysteryBox && item.priceCoins <= 0 && (item.priceGems ?? 0) <= 0 && (
+                        <p className="text-xs font-semibold text-brand mt-1" data-testid="store-item-prize-only">جايزة صندوق بس</p>
+                      )}
                       {pricingV2 && (item.priceGems ?? 0) > 0 && (
                         <p className="text-sm font-semibold text-brand mt-1" data-testid="store-item-gems">
                           + {formatNumber(item.priceGems ?? 0)} {(item.priceGems ?? 0) === 1 ? 'جوهرة' : 'جواهر'}

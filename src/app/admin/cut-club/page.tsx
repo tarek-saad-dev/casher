@@ -26,7 +26,7 @@ interface StoreStats {
 const quickLinks = [
   { label: 'إدارة المتجر', href: '/admin/cut-club/store', icon: Store, color: 'text-info' },
   { label: 'المخزون', href: '/admin/cut-club/inventory', icon: Package, color: 'text-success' },
-  { label: 'صناديق الغموض', href: '/admin/cut-club/mystery-boxes', icon: Gift, color: 'text-brand' },
+  { label: 'صندوق المفاجأة', href: '/admin/cut-club/mystery-box', icon: Gift, color: 'text-brand' },
   { label: 'الإعدادات', href: '/admin/cut-club/settings', icon: Settings, color: 'text-muted-foreground' },
 ];
 

@@ -7,6 +7,7 @@ import {isCutClubCashierBranchApproved} from './cashierProductionBranchPolicy';
 import {productionRewardPurchaseScope} from './rewardPurchaseProductionPolicy';
 import {cutClubTenant} from './memberOtp';
 import {rewardPricingV2Enabled,discountPercentOf,availableGems,type WebsiteRewardKind} from './rewardPricingV2';
+import {mysteryBoxEnabled,chancesOf,MAX_BOX_PRIZES,MAX_PRIZE_WEIGHT} from './mysteryBox';
 import type {ConnectionPool,Transaction} from 'mssql';
 
 /**
@@ -30,8 +31,19 @@ export type CutClubReward={
   /** Rewards v2 only (CUT_CLUB_REWARD_PRICING_V2_ENABLED). Absent while it is off, so the website contract is unchanged. */
   kind?:WebsiteRewardKind;discountPercent?:number|null;priceGems?:number;canAffordGems?:boolean|null;
 };
+/** Mystery box (CUT_CLUB_MYSTERY_BOX_ENABLED): paid in coins only; the prize list and each
+ * prize's chance are shown before opening. Chances count only prizes in stock now, the same
+ * set the draw uses. */
+export type CutClubBoxPrize={nameAr:string;kind:WebsiteRewardKind;discountPercent:number|null;chancePercent:number};
+export type CutClubBox={
+  id:number;nameAr:string;nameEn:string;description:string;priceCoins:number;
+  stockState:'available'|'out_of_stock';expiresAfterDays:number|null;
+  canAfford:boolean|null;purchaseAvailable:boolean;prizes:CutClubBoxPrize[];
+};
 export type CutClubCatalog={
   balance:number|null;purchaseEnabled:boolean;items:CutClubReward[];
+  /** Mystery box only; absent while the box is switched off, so the website contract is unchanged. */
+  boxes?:CutClubBox[];
   /** Rewards v2 only: gems the member can spend; null when not linked to a cashier customer. */
   gemBalance?:number|null;
 };
@@ -194,17 +206,20 @@ async function readProductionReadiness(db:ConnectionPool,tenant:string,clientId:
 
 /** Production view: only counted stock is offered and every item shows
  * whether this customer can buy it now. Settlement re-checks all of it. */
-async function productionCatalog(db:ConnectionPool,member:{tenantId:string;legacyClientId:number|null;linkStatus:string},catalog:CutClubCatalog,v2=false):Promise<CutClubCatalog>{
+async function productionCatalog(db:ConnectionPool,member:{tenantId:string;legacyClientId:number|null;linkStatus:string},catalog:CutClubCatalog,v2=false,box=false):Promise<CutClubCatalog>{
   const counted=(r:{unlimited:boolean;stock:number}|undefined)=>!!r&&!r.unlimited&&Number.isSafeInteger(r.stock)&&r.stock>0;
   const linked=member.linkStatus==='ACTIVE'&&!!member.legacyClientId;
   const ready=await readProductionReadiness(db,member.tenantId,linked?member.legacyClientId!:0,v2);
   const balance=catalog.balance;
   if(!linked||balance===null||(v2&&ready.gems===null)){
     // Not linked to a cashier customer yet: show counted stock, offer no purchase.
-    return {...catalog,items:catalog.items.map(i=>({...i,stockState:counted(ready.items.get(i.id))?'available' as const:'out_of_stock' as const}))};
+    const boxes=box?await readProductionBoxes(db,member.tenantId,balance,null,false):undefined;
+    return {...catalog,items:catalog.items.map(i=>({...i,stockState:counted(ready.items.get(i.id))?'available' as const:'out_of_stock' as const})),
+      ...(boxes?{boxes}:{})};
   }
   const gems=ready.gems??0;
-  return {balance,purchaseEnabled:true,...(v2?{gemBalance:gems}:{}),items:catalog.items.map(item=>{
+  const boxes=box?await readProductionBoxes(db,member.tenantId,balance,ready.tierRank,true):undefined;
+  return {balance,purchaseEnabled:true,...(v2?{gemBalance:gems}:{}),...(boxes?{boxes}:{}),items:catalog.items.map(item=>{
     const r=ready.items.get(item.id);
     const inStock=counted(r);
     const tierOk=ready.tierRank!==null&&!!r&&r.requiredRank!==null&&ready.tierRank>=r.requiredRank;
@@ -216,15 +231,65 @@ async function productionCatalog(db:ConnectionPool,member:{tenantId:string;legac
   })};
 }
 
+/** Mystery boxes with their in-stock prizes and chances. Read-only; the purchase re-checks everything under locks. */
+export async function readProductionBoxes(db:ConnectionPool,tenant:string,balance:number|null,tierRank:number|null,canBuy:boolean):Promise<CutClubBox[]>{
+  const boxes=await db.request().query<{ItemID:number;NameAr:string|null;NameEn:string|null;DescriptionAr:string|null;
+    PriceCoins:number;StockQuantity:number|null;ExpiresAfterDays:number|null;RequiredTierRank:number|null}>(`
+    SELECT TOP(6) s.ItemID,s.NameAr,s.NameEn,s.DescriptionAr,s.PriceCoins,s.StockQuantity,s.ExpiresAfterDays,
+      CASE WHEN s.MinTierID IS NULL THEN 1 ELSE t.SortOrder END AS RequiredTierRank
+    FROM dbo.TblLoyaltyStoreItem s
+    LEFT JOIN dbo.TblLoyaltyTier t ON t.TierID=s.MinTierID AND t.IsActive=1
+    WHERE s.SalonID IS NULL AND s.IsActive=1 AND s.ItemType='MYSTERY_BOX'
+      AND s.PriceCoins>0 AND s.PriceGems=0 AND s.UnlimitedStock=0
+    ORDER BY s.SortOrder,s.ItemID
+  `);
+  if(boxes.recordset.length===0)return [];
+  const prizes=await db.request().input('tenant',sql.UniqueIdentifier,tenant).query<{BoxItemID:number;RewardID:number;
+    ProbabilityWeight:number;NameAr:string|null;ItemType:string;Value:number|null}>(`
+    SELECT r.BoxItemID,r.RewardID,r.ProbabilityWeight,p.NameAr,p.ItemType,p.Value
+    FROM dbo.TblMysteryBoxReward r
+    JOIN dbo.TblLoyaltyStoreItem p ON p.ItemID=r.RewardItemID
+    JOIN dbo.TblPro svc ON svc.ProID=p.ServiceID AND svc.TenantId=@tenant AND svc.isDeleted=0 AND svc.ProType=N'serv'
+    WHERE r.IsActive=1 AND r.RewardType=N'STORE_ITEM' AND r.SalonID IS NULL AND p.ItemID<>r.BoxItemID
+      AND p.SalonID IS NULL AND p.IsActive=1 AND p.UnlimitedStock=0 AND p.StockQuantity>0
+      AND (p.ItemType='FREE_SERVICE' OR (p.ItemType='DISCOUNT_PERCENT' AND p.Value BETWEEN 1 AND 99 AND p.Value=FLOOR(p.Value)))
+    ORDER BY r.BoxItemID,r.RewardID
+  `);
+  return boxes.recordset.flatMap(b=>{
+    const price=safeCoins(b.PriceCoins);
+    if(price===null||price<=0)return [];
+    const own=prizes.recordset.filter(p=>p.BoxItemID===b.ItemID);
+    const valid=own.length<=MAX_BOX_PRIZES&&own.every(p=>Number.isSafeInteger(p.ProbabilityWeight)&&p.ProbabilityWeight>=1&&p.ProbabilityWeight<=MAX_PRIZE_WEIGHT);
+    const list=valid?own.map(p=>({weight:p.ProbabilityWeight,nameAr:String(p.NameAr||'جايزة CUT CLUB').slice(0,100),
+      kind:p.ItemType==='DISCOUNT_PERCENT'?'DISCOUNT_PERCENT' as const:'FREE_SERVICE' as const,
+      discountPercent:p.ItemType==='DISCOUNT_PERCENT'?discountPercentOf(Number(p.Value)):null})):[];
+    const chances=chancesOf(list);
+    const inStock=Number(b.StockQuantity)>0&&list.length>0;
+    const tierOk=tierRank!==null&&Number.isSafeInteger(Number(b.RequiredTierRank))&&tierRank>=Number(b.RequiredTierRank);
+    return [{
+      id:b.ItemID,nameAr:String(b.NameAr||'صندوق مفاجأة').slice(0,100),nameEn:String(b.NameEn||'Mystery box').slice(0,100),
+      description:(b.DescriptionAr||'').trim().slice(0,350),priceCoins:price,
+      stockState:inStock?'available' as const:'out_of_stock' as const,
+      expiresAfterDays:Number.isSafeInteger(b.ExpiresAfterDays)&&Number(b.ExpiresAfterDays)>0?Number(b.ExpiresAfterDays):null,
+      canAfford:balance===null?null:balance>=price,
+      purchaseAvailable:canBuy&&inStock&&tierOk&&balance!==null&&balance>=price,
+      prizes:list.map((p,i)=>({nameAr:p.nameAr,kind:p.kind,discountPercent:p.discountPercent,chancePercent:chances[i]})),
+    }];
+  });
+}
+
 export async function loadMemberRewardCatalog(token:unknown):Promise<CutClubCatalog|null>{
   const db=await getPool();
   const production=productionRewardCatalogEnabled();
   // Rewards v2 is decided once per request, so the catalog and its readiness agree. Without the
   // migration 050 columns the store keeps showing today's catalog instead of failing.
   let v2=production&&rewardPricingV2Enabled();
+  let box=false;
   if(v2){
     const scope=productionRewardPurchaseScope(cutClubTenant());
     v2=!!scope&&await productionRewardPoolReady(db,scope.db,true).catch(()=>false);
+    // Boxes appear only when their table is ready too (DRVO migration 051); otherwise the store is unchanged.
+    box=v2&&!!scope&&mysteryBoxEnabled()&&await productionRewardPoolReady(db,scope.db,true,true).catch(()=>false);
   }
   const snapshot=await readOnlySnapshot(db,token,production,v2);
   if(!snapshot)return null;
@@ -235,7 +300,7 @@ export async function loadMemberRewardCatalog(token:unknown):Promise<CutClubCata
     // Offer nothing unless the purchase itself would be admitted on this database.
     try{
       if(!await productionRewardPoolReady(db,scope.db,v2))return catalog;
-      return await productionCatalog(db,member,catalog,v2);
+      return await productionCatalog(db,member,catalog,v2,box);
     }catch{return catalog;}
   }
   if(!stageRewardCatalogEnabled()||member.linkStatus!=='ACTIVE'||

@@ -48,3 +48,14 @@ describe('CUT CLUB rewards v2 rules',()=>{
     expect(rewardEffectLabel('FREE_SERVICE',null)).toBe('خدمة مجانية');
   });
 });
+
+describe('prize-only rewards for the mystery box',()=>{
+  it('refuses a reward with no price unless the mystery box allows a prize-only reward',()=>{
+    const free={itemType:'DISCOUNT_PERCENT',value:20,serviceId:11,priceCoins:0,priceGems:0};
+    expect(websiteRewardProblem(free)).toMatch(/سعر/);
+    expect(websiteRewardProblem(free,{allowPrizeOnly:true})).toBeNull();
+    // Everything else is still checked.
+    expect(websiteRewardProblem({...free,serviceId:null},{allowPrizeOnly:true})).toMatch(/الخدمة/);
+    expect(websiteRewardProblem({...free,value:150},{allowPrizeOnly:true})).toMatch(/نسبة/);
+  });
+});
