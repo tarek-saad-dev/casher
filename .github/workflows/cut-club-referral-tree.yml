@@ -8,6 +8,8 @@ name: CUT CLUB Referral Tree
 #   on        : payouts, cashier panel and website tree (CUT_CLUB_REFERRAL_TREE_ENABLED=true). Refuses
 #               if migration 052 is missing. Payouts still need settings saved by the owner in admin.
 #   off       : payouts, cashier panel and website tree off. Rewards already given stay.
+#   save-approved : saves the owner-approved numbers (fixed in scripts/referrals/referral-tree-settings-admin.ts)
+#               through the admin API as the given admin user. Needs admin-on. Idempotent.
 # Each switch writes one variable in /home/casher/app/.env.local (backup first), restarts through the
 # deploy workflow and checks readiness.
 
@@ -15,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: 'report (read only), admin-on, admin-off, on or off'
+        description: 'report (read only), admin-on, admin-off, on, off or save-approved'
         required: true
         default: report
         type: choice
@@ -25,6 +27,11 @@ on:
           - admin-off
           - 'on'
           - 'off'
+          - save-approved
+      run_as_user_id:
+        description: 'Admin user id for save-approved'
+        required: false
+        default: '13'
 
 permissions:
   contents: read
@@ -89,6 +96,32 @@ jobs:
           npx tsx scripts/cut-club/referral-tree-report.ts
           REMOTE
 
+      - name: Save the approved numbers through the admin API
+        if: inputs.action == 'save-approved'
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
+          RUN_AS: ${{ inputs.run_as_user_id }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_AS" =~ ^[1-9][0-9]{0,8}$ ]] || { echo "invalid run_as_user_id" >&2; exit 1; }
+          remote_dir="/home/casher/migration-runs/referral-tree-save-$RUN_KEY"
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "rm -rf '$remote_dir' && mkdir -p '$remote_dir'"
+          rsync -az --exclude '.git' --exclude '.env' --exclude '.env.local' --exclude '.env.production' \
+            --exclude '.env.production.local' --exclude 'node_modules' --exclude '.next' \
+            -e "ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes" ./ "$VPS_USER@$VPS_HOST:$remote_dir/"
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "RUN_AS='$RUN_AS' REMOTE_DIR='$remote_dir' bash -s" <<'REMOTE'
+          set -euo pipefail
+          trap 'rm -rf "$REMOTE_DIR"' EXIT
+          cd "$REMOTE_DIR"
+          [[ -f /home/casher/app/.env ]] && { cp /home/casher/app/.env .env; chmod 600 .env; }
+          [[ -f /home/casher/app/.env.local ]] && { cp /home/casher/app/.env.local .env.local; chmod 600 .env.local; }
+          npm ci --no-audit --no-fund > .tree-npm-install.log 2>&1 || { echo "Dependency installation failed." >&2; exit 20; }
+          npx tsx scripts/referrals/referral-tree-settings-admin.ts --mode=save-approved --run-as="$RUN_AS"
+          npx tsx scripts/cut-club/referral-tree-report.ts
+          REMOTE
+
       - name: Require migration 052 before switching on
         if: inputs.action == 'on' || inputs.action == 'admin-on'
         env:
@@ -113,7 +146,7 @@ jobs:
           REMOTE
 
       - name: Set the referral tree switch
-        if: inputs.action != 'report'
+        if: inputs.action != 'report' && inputs.action != 'save-approved'
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
@@ -144,7 +177,7 @@ jobs:
           REMOTE
 
       - name: Restart through the deploy workflow
-        if: inputs.action != 'report'
+        if: inputs.action != 'report' && inputs.action != 'save-approved'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -171,7 +204,7 @@ jobs:
           echo "Deploy finished green; the app was restarted with the new environment."
 
       - name: Verify production readiness
-        if: inputs.action != 'report'
+        if: inputs.action != 'report' && inputs.action != 'save-approved'
         run: |
           set -euo pipefail
           for attempt in $(seq 1 20); do
