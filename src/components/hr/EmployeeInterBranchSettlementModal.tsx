@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useId } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Loader2, ArrowLeftRight } from 'lucide-react';
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
@@ -72,7 +72,7 @@ export default function EmployeeInterBranchSettlementModal({
   dualWriteEnabled,
   onSuccess,
 }: Props) {
-  const idemBase = useId();
+  const requestRef = useRef<{key:string; payload:string}|null>(null);
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -82,7 +82,7 @@ export default function EmployeeInterBranchSettlementModal({
   const [maxAmount, setMaxAmount] = useState(0);
   const [amount, setAmount] = useState('');
   const [settlementDate, setSettlementDate] = useState(todayDateStr());
-  const [settlementType, setSettlementType] = useState<'ledger_only' | 'cash_transfer'>('ledger_only');
+  const [cashConfirmed, setCashConfirmed] = useState(false);
   const [paymentMethodId, setPaymentMethodId] = useState('');
   const [paymentMethods, setPaymentMethods] = useState<Array<{ PaymentID: number; PaymentMethod: string }>>([]);
   const [notes, setNotes] = useState('');
@@ -100,7 +100,8 @@ export default function EmployeeInterBranchSettlementModal({
     setMaxAmount(0);
     setAmount('');
     setSettlementDate(todayDateStr());
-    setSettlementType('ledger_only');
+    setCashConfirmed(false);
+    requestRef.current = null;
     setPaymentMethodId('');
     setNotes('');
     setConfirmOpen(false);
@@ -143,7 +144,7 @@ export default function EmployeeInterBranchSettlementModal({
       }
 
       const histRes = await fetch(
-        `/api/admin/hr/employee-ledger/inter-branch-settlement?empId=${empId}&list=1`,
+        `/api/admin/hr/employee-ledger/inter-branch-settlement?empId=${empId}&list=1&month=${payrollMonth}`,
       );
       const histData = await histRes.json();
       if (histRes.ok) setHistory(Array.isArray(histData.settlements) ? histData.settlements : []);
@@ -174,9 +175,10 @@ export default function EmployeeInterBranchSettlementModal({
     void loadPreview(employee.empId, Number(sourceBranchId), Number(destBranchId));
   }, [sourceBranchId, destBranchId, payrollMonth]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(()=>setCashConfirmed(false),[amount,paymentMethodId,sourceBranchId,destBranchId,settlementDate]);
   const parsedAmount = amount.trim() === '' ? null : Number(amount);
   const amountValid =
-    parsedAmount != null && Number.isFinite(parsedAmount) && parsedAmount > 0 && parsedAmount <= maxAmount + 0.00001;
+    parsedAmount != null && Number.isFinite(parsedAmount) && parsedAmount > 0 && parsedAmount <= maxAmount + 0.00001 && Math.abs(parsedAmount * 100 - Math.round(parsedAmount * 100)) < 1e-6;
   const sourceAfter = amountValid ? sourceBal - (parsedAmount as number) : null;
   const destAfter = amountValid ? destBal + (parsedAmount as number) : null;
   const totalAfter =
@@ -190,7 +192,7 @@ export default function EmployeeInterBranchSettlementModal({
     amountValid &&
     maxAmount > 0 &&
     !!settlementDate &&
-    (settlementType === 'ledger_only' || !!paymentMethodId) &&
+    cashConfirmed && !!paymentMethodId &&
     !submitting &&
     !loading;
 
@@ -199,21 +201,24 @@ export default function EmployeeInterBranchSettlementModal({
     setSubmitting(true);
     setError('');
     try {
-      const res = await fetch('/api/admin/hr/employee-ledger/inter-branch-settlement', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      const command = {
           empId: employee.empId,
           sourceBranchId: Number(sourceBranchId),
           destBranchId: Number(destBranchId),
           amount: parsedAmount,
           date: settlementDate,
           month: payrollMonth,
-          settlementType,
-          paymentMethodId: settlementType === 'cash_transfer' ? Number(paymentMethodId) : undefined,
+          settlementType: 'cash_transfer',
+          cashConfirmed: true,
+          paymentMethodId: Number(paymentMethodId),
           notes: notes.trim() || undefined,
-          idempotencyKey: `${idemBase}:${employee.empId}:${sourceBranchId}:${destBranchId}:${parsedAmount}:${payrollMonth}:${settlementDate}:${Date.now()}`,
-        }),
+        };
+      const payload=JSON.stringify(command);
+      if(requestRef.current && requestRef.current.payload!==payload) throw new Error('تعذر تحديد نتيجة المحاولة السابقة. راجع سجل التسويات قبل بدء عملية مختلفة.');
+      requestRef.current ??= {key:crypto.randomUUID(),payload};
+      const res = await fetch('/api/admin/hr/employee-ledger/inter-branch-settlement', {
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({...command,idempotencyKey:requestRef.current.key}),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'فشل تنفيذ التسوية');
@@ -351,7 +356,7 @@ export default function EmployeeInterBranchSettlementModal({
                   <Input
                     type="date"
                     value={settlementDate}
-                    onChange={(e) => setSettlementDate(e.target.value)}
+                    readOnly
                     disabled={submitting}
                     className="bg-surface-muted border-border"
                   />
@@ -361,15 +366,13 @@ export default function EmployeeInterBranchSettlementModal({
                   <label className="flex items-center gap-2 text-sm">
                     <input
                       type="checkbox"
-                      checked={settlementType === 'cash_transfer'}
-                      onChange={(e) =>
-                        setSettlementType(e.target.checked ? 'cash_transfer' : 'ledger_only')
-                      }
+                      checked={cashConfirmed}
+                      onChange={(e)=>setCashConfirmed(e.target.checked)}
                       disabled={submitting}
                     />
                     تم نقل النقدية فعليًا بين خزنتَي الفرعين
                   </label>
-                  {settlementType === 'cash_transfer' ? (
+                  {(
                     <Select
                       value={paymentMethodId}
                       onValueChange={setPaymentMethodId}
@@ -386,11 +389,8 @@ export default function EmployeeInterBranchSettlementModal({
                         ))}
                       </SelectContent>
                     </Select>
-                  ) : (
-                    <p className="text-xs text-muted-foreground">
-                      تسوية دفترية فقط — بدون حركة خزنة وهمية.
-                    </p>
                   )}
+                  <p className="text-xs text-muted-foreground">تُسجل حركة نقدية فعلية مرة واحدة. يتحقق النظام من السيولة الفعلية المتاحة لطريقة الدفع قبل الحفظ؛ الأرصدة غير الموزعة لا تكفي لإثبات السيولة.</p>
                 </div>
 
                 <div>
