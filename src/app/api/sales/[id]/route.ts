@@ -1,3 +1,4 @@
+import { accountProductTargetCorrection } from '@/lib/services/productTargetCorrectionService';
 import { denyEditOfStagingClaimedSale, reverseStagingClaimBeforeSaleDeletion, assertNoCutClubInternalPayment, getStagingClaimAuditSnapshot } from '@/lib/cut-club/stagingInvoiceClaim';
 import { assertReferralInvoiceNotMutated } from '@/lib/referrals/referralInvoiceMutationGuard';
 import { getReferralRefundAuditSnapshot, reverseReferralInvoiceOnFullRefund } from '@/lib/referrals/referralInvoiceRefund.service';
@@ -156,6 +157,7 @@ export async function PUT(
     const userID = sessionUser.UserID;
 
     const body = await req.json();
+    if(body.productSellerEmpId!==undefined)return NextResponse.json({error:'تغيير بائع المنتجات في فاتورة موجودة يحتاج تصحيحاً مستقلاً'},{status:409});
     const correctionReason = typeof body.reason === "string" ? body.reason.trim() : "";
     if(!correctionReason || correctionReason.length>500) return NextResponse.json({error:"سبب تعديل الفاتورة مطلوب (حتى 500 حرف)"},{status:400});
     if(body.cutClubVoucherCode!=null&&body.cutClubVoucherCode!=='')
@@ -307,7 +309,8 @@ export async function PUT(
           versionResult=proveVersionedReissue({intent:versionIntent,state:versionState,before:oldData,after:newData,proof:correctionProof,
             pendingTargetScopes:targetRecalcScopes.length,willRecalculateLoyalty:!noMutation&&Boolean(body.clientId),noMutation});
         }
-        await recordInvoiceCorrectionEvent(transaction,{tenantId:String(sessionUser.TenantId),invoiceId:invID,ownership,actorUserId:userID,actorDisplayName:sessionUser.UserName,reason:correctionReason,proof:correctionProof,oldData,newData,auditId,versionEvidence:versionResult});
+        const eventId=await recordInvoiceCorrectionEvent(transaction,{tenantId:String(sessionUser.TenantId),invoiceId:invID,ownership,actorUserId:userID,actorDisplayName:sessionUser.UserName,reason:correctionReason,proof:correctionProof,oldData,newData,auditId,versionEvidence:versionResult});
+        await accountProductTargetCorrection(transaction,{tenantId:String(sessionUser.TenantId),branchId:ownership.branchId,actorUserId:userID},invID,eventId);
       },
       beforeCommit: async ({ transaction, oldData, newData }) => {
         if(versionIntent&&noMutation)return; // no invoice edit occurred; no target effect to reverse/repost
@@ -326,7 +329,7 @@ export async function PUT(
     });
 
     // CUT CLUB referral tree (off unless switched on): an edit can change whether the invoice counts.
-    queueReferralTreeSync(invID, 'sale');
+    if(!(versionIntent&&noMutation))queueReferralTreeSync(invID, 'sale');
 
     // Recalculate loyalty points after the audited transaction commits
     if (body.clientId && !(versionIntent&&noMutation)) {
@@ -464,7 +467,10 @@ export async function DELETE(
           : deleteInvoice(transaction, invID, loaded.ownership.branchId,true);
       },
       loadNewData: async () => null,
-      afterAuditInsert: async ({transaction,auditId,oldData,newData}) => recordInvoiceCorrectionEvent(transaction,{tenantId:String(session.TenantId),invoiceId:invID,ownership:loaded.ownership,actorUserId:session.UserID,actorDisplayName:session.UserName,reason,proof:correctionProof,oldData,newData,auditId,reversalCashMoveId}),
+      afterAuditInsert: async ({transaction,auditId,oldData,newData}) => {
+        const eventId=await recordInvoiceCorrectionEvent(transaction,{tenantId:String(session.TenantId),invoiceId:invID,ownership:loaded.ownership,actorUserId:session.UserID,actorDisplayName:session.UserName,reason,proof:correctionProof,oldData,newData,auditId,reversalCashMoveId});
+        await accountProductTargetCorrection(transaction,{tenantId:String(session.TenantId),branchId:loaded.ownership.branchId,actorUserId:session.UserID},invID,eventId);
+      },
       beforeCommit: async ({ transaction, oldData }) => {
         const { enqueueTargetRecalcFromInvoiceSnapshots } = await import(
           '@/lib/payroll/employee-target/employee-target-invoice-sync'

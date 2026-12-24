@@ -73,6 +73,9 @@ describe.runIf(process.env.PRODUCT_CAPTURE_FIXTURE==='1')('product earning captu
       async function migrate(path:string){
         for(const batch of readFileSync(path,'utf8').split(/^GO\s*$/im).filter(b=>b.trim()))await pool.request().batch(batch);
       }
+      await pool.request().batch(`
+        CREATE TABLE dbo.TblCashMove(ID int primary key,BranchID int,PaymentMethodID int,GrandTolal decimal(10,2),inOut nvarchar(10),IsReversed bit,ReversalOfCashMoveId int null);
+      `);
       await migrate('db/migrations/create-tbl-emp-ledger-entry.sql');
       await pool.request().query('ALTER TABLE dbo.TblEmpLedgerEntry ADD BranchID int NOT NULL DEFAULT(7)');
       await migrate('db/migrations/add-employee-ledger-advance-repayment-reason.sql');
@@ -101,6 +104,56 @@ describe.runIf(process.env.PRODUCT_CAPTURE_FIXTURE==='1')('product earning captu
       await expect(tx(t=>captureAndPostProductTarget(t,input(111)))).rejects.toThrow('fixture posting rollback');
       expect((await rows()).some(r=>r[0]===111)).toBe(false);
       expect(await ledgerRows()).toHaveLength(1);
+      await pool.request().query('DROP TRIGGER dbo.CapturePostingFailure');
+      await migrate('db/migrations/proposed-invoice-correction-event.sql');
+      await migrate('db/migrations/proposed-product-target-correction-link.sql');
+      const {recordInvoiceCorrectionEvent}=await import('@/lib/sales/invoiceCorrectionEvent');
+      const {accountProductTargetCorrection}=await import('@/lib/services/productTargetCorrectionService');
+      const correctionScope={tenantId:tenant,branchId:7,actorUserId:1};
+      const ownership={branchId:7,businessDayId:1,shiftMoveId:1};
+      const originalSnapshot=(id:number,total:number,qty:number,paid:boolean)=>({
+        header:{invID:id,invType:'مبيعات',invDate:date,BranchID:7,GrandTotal:total},
+        details:[{ProID:11,ProType:'pro',Qty:qty}],payments:paid?[{PaymentMethodID:1,PayValue:total}]:[],
+        cashMoves:paid?[{ID:510,PaymentMethodID:1,GrandTolal:total,inOut:'in'}]:[],
+      });
+      await pool.request().query("INSERT dbo.TblCashMove VALUES(510,7,1,100.03,N'in',0,NULL)");
+      let audit=1;
+      const correction=async(t:genuineSql.Transaction,id:number,oldData:ReturnType<typeof originalSnapshot>,newData:ReturnType<typeof originalSnapshot>|null,disposition:'edit'|'refund'|'cancel',reverseId?:number)=>{
+        const paid=oldData.cashMoves.length>0,total=oldData.header.GrandTotal;
+        const eid=await recordInvoiceCorrectionEvent(t,{tenantId:tenant,invoiceId:id,ownership,actorUserId:1,actorDisplayName:'fixture',reason:'fixture correction',
+          proof:{total,paymentMethodId:1,allocations:paid?[{paymentMethodId:1,amount:total}]:[],cashIds:paid?[510]:[],cashTotal:paid?total:0,disposition},
+          oldData,newData,auditId:audit++,reversalCashMoveId:reverseId});
+        await accountProductTargetCorrection(t,correctionScope,id,eid);
+      };
+      const original=originalSnapshot(110,100.03,1,true),changed=originalSnapshot(110,100.03,2,true);
+      await tx(t=>correction(t,110,original,original,'edit'));
+      await tx(async t=>{
+        await new genuineSql.Request(t).query("UPDATE dbo.TblinvServDetail SET Qty=2,PValue=198 WHERE invID=110");
+        await correction(t,110,original,changed,'edit');
+      });
+      const links=async()=> (await pool.request().query('SELECT RevisionNo,Kind,EffectiveCogsMinor FROM dbo.ProductTargetCorrectionLink WHERE InvID=110 ORDER BY RevisionNo')).recordset.map(r=>[r.RevisionNo,r.Kind,r.EffectiveCogsMinor===null?null:Number(r.EffectiveCogsMinor)]);
+      expect(await links()).toEqual([[2,'unchanged_credit',9900],[3,'unchanged_credit',null]]);
+      expect(await ledgerRows()).toHaveLength(1);
+      const refund=async(t:genuineSql.Transaction)=>{
+        await new genuineSql.Request(t).query("UPDATE dbo.TblCashMove SET IsReversed=1 WHERE ID=510; INSERT dbo.TblCashMove VALUES(511,7,1,-100.03,N'in',0,510); DELETE dbo.TblinvServDetail WHERE invID=110; DELETE dbo.TblinvServHead WHERE invID=110;");
+        await correction(t,110,changed,null,'refund',511);
+      };
+      await pool.request().query("EXEC(N'CREATE TRIGGER dbo.CorrectionPostingFailure ON dbo.ProductTargetLedgerPosting AFTER INSERT AS THROW 51999, ''fixture reversal rollback'', 1;')");
+      await expect(tx(refund)).rejects.toThrow('fixture reversal rollback');
+      expect(await links()).toHaveLength(2);expect(await ledgerRows()).toHaveLength(1);
+      expect((await pool.request().query('SELECT COUNT(*) AS count FROM dbo.TblinvServHead WHERE invID=110')).recordset[0].count).toBe(1);
+      expect((await pool.request().query('SELECT COUNT(*) AS count FROM dbo.TblCashMove WHERE ID=511')).recordset[0].count).toBe(0);
+      await pool.request().query('DROP TRIGGER dbo.CorrectionPostingFailure');
+      await tx(refund);
+      expect(await links()).toEqual([[2,'unchanged_credit',9900],[3,'unchanged_credit',null],[4,'full_refund',null]]);
+      expect(await ledgerRows()).toEqual([{EntryReason:'product_target',EntryDirection:'credit',Amount:20.01,EmpID:2,BranchID:7,CashMoveID:null},
+        {EntryReason:'product_target_reversal',EntryDirection:'debit',Amount:20.01,EmpID:2,BranchID:7,CashMoveID:null}]);
+      await tx(async t=>{
+        await new genuineSql.Request(t).query("DELETE dbo.TblinvServDetail WHERE invID=112; DELETE dbo.TblinvServHead WHERE invID=112;");
+        await correction(t,112,originalSnapshot(112,0,1,false),null,'cancel');
+      });
+      expect(await ledgerRows()).toHaveLength(2);
+      expect((await pool.request().query("SELECT Kind FROM dbo.ProductTargetCorrectionLink WHERE InvID=112")).recordset).toEqual([{Kind:'full_void'}]);
       vi.unstubAllEnvs();
     } finally {await pool.close();}
   },90000);

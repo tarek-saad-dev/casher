@@ -24,7 +24,7 @@ export function safeInvoiceCorrectionSnapshot(snapshot:Row|null):Row|null {
 export async function recordInvoiceCorrectionEvent(tx:Transaction,args:{
   tenantId:string;invoiceId:number;ownership:CorrectionOwnership;actorUserId:number;actorDisplayName:string;
   reason:string;proof:CorrectionProof;oldData:Row|null;newData:Row|null;auditId:number;reversalCashMoveId?:number;versionEvidence?:VersionEvidence;
-}):Promise<void>{
+}):Promise<string>{
   const {proof,oldData,newData,ownership}=args;
   const old=safeInvoiceCorrectionSnapshot(oldData),next=safeInvoiceCorrectionSnapshot(newData);
   if(!old||!proof.disposition)throw new Error('Invoice correction evidence incomplete');
@@ -40,8 +40,9 @@ export async function recordInvoiceCorrectionEvent(tx:Transaction,args:{
   if(disposition==='edit' && (!next || JSON.stringify(rows(old.payments).map(r=>JSON.stringify(r)).sort())!==JSON.stringify(rows(next.payments).map(r=>JSON.stringify(r)).sort()) || JSON.stringify(rows(old.cashMoves).map(r=>JSON.stringify(r)).sort())!==JSON.stringify(rows(next.cashMoves).map(r=>JSON.stringify(r)).sort())))throw new Error('Edit unexpectedly changed collection evidence');
   if(!verified)throw new Error('Refund reversal proof missing');
   if(disposition==='refund')old.reversalCashMoveId=args.reversalCashMoveId;
+  const eventId=randomUUID();
   await new sql.Request(tx)
-    .input('eventId',sql.UniqueIdentifier,randomUUID()).input('tenant',sql.UniqueIdentifier,args.tenantId)
+    .input('eventId',sql.UniqueIdentifier,eventId).input('tenant',sql.UniqueIdentifier,args.tenantId)
     .input('branch',sql.Int,ownership.branchId).input('invoice',sql.Int,args.invoiceId)
     .input('day',sql.Int,ownership.businessDayId).input('shift',sql.Int,ownership.shiftMoveId)
     .input('actor',sql.Int,args.actorUserId).input('actorName',sql.NVarChar(160),args.actorDisplayName.slice(0,160))
@@ -59,4 +60,5 @@ export async function recordInvoiceCorrectionEvent(tx:Transaction,args:{
       VALUES(@eventId,@tenant,@branch,@invoice,N'مبيعات',@day,@shift,@actor,@actorName,@disposition,@reasonCode,@reason,
         @before,@after,@oldCash,@newCash,@verified,@oldData,@newData,@auditId)
     `);
+  return eventId;
 }
