@@ -31,7 +31,7 @@ import ServiceCatalog from '@/components/pos/luxury/ServiceCatalog';
 import PackagesSection from '@/components/pos/luxury/PackagesSection';
 import ProductCatalog, { type CatalogProduct } from '@/components/pos/luxury/ProductCatalog';
 import ProductSellerSelect,{isKnownRetailOnly,productSellerOptions} from '@/components/pos/ProductSellerSelect';
-import {PRODUCT_TARGET_CAPTURE_AVAILABLE} from '@/lib/sales/productTargetReleasePolicy';
+import type {ProductTargetReleaseState} from '@/lib/sales/productTargetReleasePolicy';
 import { cn } from '@/lib/utils';
 import { fetchWithTimeout } from '@/lib/fetchWithTimeout';
 import { useHistoryEntryState } from '@/lib/useHistoryEntryState';
@@ -685,7 +685,18 @@ export default function PosPage() {
   // Independent retail seller: never infer from the cashier or service barber.
   const [productSeller,setProductSeller]=useState<{branchId:number;employeeId:number}|null>(null);
   const productOnly=isKnownRetailOnly(state.items,retailProducts.map(p=>p.ProID));
-  const productSellerRequired=PRODUCT_TARGET_CAPTURE_AVAILABLE&&productOnly&&editingSaleId===null;
+  const [productRelease,setProductRelease]=useState<{branchId:number;state:ProductTargetReleaseState}|null>(null);
+  useEffect(()=>{
+    const branchId=viewBranch?.branchId;if(sessionLoading||!branchId)return;
+    const controller=new AbortController();setProductRelease(null);
+    void fetch('/api/sales/product-target-availability?expectedBranchId='+branchId,{cache:'no-store',signal:controller.signal})
+      .then(async response=>{if(!response.ok)return;const data=await response.json();
+        if(!controller.signal.aborted&&data.branchId===branchId&&['off','ready','blocked'].includes(data.state))
+          setProductRelease({branchId,state:data.state});}).catch(()=>{});
+    return()=>controller.abort();
+  },[viewBranch?.branchId,sessionLoading,revision]);
+  const productReleaseState=productRelease?.branchId===viewBranch?.branchId?productRelease?.state??'off':'off';
+  const productSellerRequired=productReleaseState==='ready'&&productOnly&&editingSaleId===null;
   const sellerOptions=productSellerOptions([...barbers,...otherEmployees]);
   const productSellerEmpId=productSeller?.branchId===viewBranch?.branchId&&sellerOptions.some(option=>option.EmpID===productSeller?.employeeId)
     ?productSeller?.employeeId??null:null;
@@ -718,6 +729,9 @@ export default function PosPage() {
     console.log('[POS SAVE] START', { requestId, source });
 
     if (state.items.length === 0) { setSaveError('يجب إضافة خدمة واحدة على الأقل'); saveLockRef.current = false; setSaving(false); return; }
+    if(productReleaseState==='blocked'&&productOnly&&editingSaleId===null&&!saleRequestIdRef.current){
+      setSaveError('تسجيل مبيعات المنتجات متوقف للمراجعة؛ راجع الإدارة.');saveLockRef.current=false;setSaving(false);return;
+    }
     if(productSellerRequired&&(!POS_SALE_IDEMPOTENCY_UI_ENABLED||productSellerEmpId===null)){
       setSaveError('اختار بائع المنتجات في الفرع قبل الحفظ؛ لو فيه طلب سابق غير مؤكد راجع سجل الفواتير.');
       saveLockRef.current=false;setSaving(false);return;
@@ -973,7 +987,7 @@ export default function PosPage() {
       setSaving(false);
       console.log('[POS SAVE] END', { requestId });
     }
-  }, [state, totals, reset, addToast, paymentMethods, editingSaleId, replacementCorrectionEventId, versionedReissue, saveLockRef, ensureShiftWrite, loadRetailProducts, decemberQuote, decemberProposal, decemberKey, decemberBusy, decemberMember, permanentReferral, referralStale, activeHandoffId, cutClubStagingEnabled, cutClubVoucherCode, cutClubApplied, cutClubBusy,productSellerRequired,productSellerEmpId]);
+  }, [state, totals, reset, addToast, paymentMethods, editingSaleId, replacementCorrectionEventId, versionedReissue, saveLockRef, ensureShiftWrite, loadRetailProducts, decemberQuote, decemberProposal, decemberKey, decemberBusy, decemberMember, permanentReferral, referralStale, activeHandoffId, cutClubStagingEnabled, cutClubVoucherCode, cutClubApplied, cutClubBusy,productSellerRequired,productSellerEmpId,productReleaseState,productOnly]);
 
   // ───────────────── Keyboard shortcuts ─────────────────
   useEffect(() => {
@@ -1302,7 +1316,7 @@ export default function PosPage() {
 
   const catalogArea = (
     <>
-      <ProductSellerSelect available={PRODUCT_TARGET_CAPTURE_AVAILABLE&&editingSaleId===null}
+      <ProductSellerSelect available={productReleaseState==='ready'&&editingSaleId===null}
         productOnly={productOnly} loading={catalogLoading||otherEmployeesLoading}
         disabled={saving||!POS_SALE_IDEMPOTENCY_UI_ENABLED||Boolean(saleRequestIdRef.current)||hasUnresolvedSaleRequest()}
         employees={sellerOptions} value={productSellerEmpId}

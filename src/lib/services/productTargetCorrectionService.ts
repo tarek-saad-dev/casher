@@ -3,7 +3,8 @@ import {createHash} from 'node:crypto';
 import type {Transaction} from 'mssql';
 import {sql} from '@/lib/db';
 import {dateYmd,minorUnits,positiveId,uuid,lockProductTargetTransaction,readProductPostingById,postProductTargetReversal,type ProductTargetScope} from './productTargetLedgerService';
-import {PRODUCT_TARGET_CAPTURE_AVAILABLE} from '@/lib/sales/productTargetReleasePolicy';
+import {productTargetReleaseConfig} from '@/lib/sales/productTargetReleasePolicy';
+import {productTargetHistoryPresent} from '@/lib/sales/productTargetReleaseServer';
 
 type Row=Record<string,unknown>;
 const requireEvidence=(condition:unknown,message:string)=>{if(!condition)throw new Error(message);};
@@ -52,7 +53,6 @@ export function registerProductCorrectionMutation(tx:Transaction,scope:ProductTa
  * grants the exception; only the exact transaction-scoped permit can do so. */
 export async function assertProductMutationCoordinated(tx:Transaction,branchId:number,invoiceId:number){
  if(!await hasSourceTable(tx)){
-   if(PRODUCT_TARGET_CAPTURE_AVAILABLE)throw new Error('Product target source schema missing');
    return;
  }
  const r=await new sql.Request(tx).input('branch',sql.Int,branchId).input('invoice',sql.Int,invoiceId).query(`
@@ -67,7 +67,7 @@ export async function assertProductMutationCoordinated(tx:Transaction,branchId:n
  * event. A historical invoice with no product source remains untouched. */
 export async function assertNoUncoordinatedProductMutation(tx:Transaction,scope:ProductTargetScope,invoiceId:number){
  if(!await hasSourceTable(tx)){
-   if(PRODUCT_TARGET_CAPTURE_AVAILABLE)throw new Error('Product target source schema missing');
+   if(productTargetReleaseConfig(scope).configured)throw new Error('Product target source schema missing');
    return;
  }
  const r=await request(tx,scope,invoiceId).query(`SELECT TOP(1) InvID FROM dbo.ProductTargetEarning WITH(UPDLOCK,HOLDLOCK)
@@ -80,7 +80,7 @@ export async function assertNoUncoordinatedProductMutation(tx:Transaction,scope:
  * the invoice, treasury, ledger and event together. */
 export async function accountProductTargetCorrection(tx:Transaction,scope:ProductTargetScope,invoiceId:number,eventId:string){
  if(!await hasSourceTable(tx)){
-   if(PRODUCT_TARGET_CAPTURE_AVAILABLE)throw new Error('Product target source schema missing');
+   if(productTargetReleaseConfig(scope).configured)throw new Error('Product target source schema missing');
    return;
  }
  requireEvidence(uuid(scope.tenantId)&&positiveId(scope.branchId)&&positiveId(scope.actorUserId)&&positiveId(invoiceId)&&uuid(eventId),'Invalid product correction scope');
@@ -91,7 +91,7 @@ export async function accountProductTargetCorrection(tx:Transaction,scope:Produc
  if(!sourceRows.recordset.length){
    // Once released, never create a product-only entitlement by editing an
    // untracked or mixed invoice that has no seller/receipt source proof.
-   if(PRODUCT_TARGET_CAPTURE_AVAILABLE){
+   if(productTargetReleaseConfig(scope).configured||await productTargetHistoryPresent(new sql.Request(tx),scope)){
      const event=await request(tx,scope,invoiceId).input('event',sql.UniqueIdentifier,eventId).query(`
        SELECT Disposition,NewData FROM dbo.TblInvoiceCorrectionEvent WITH(HOLDLOCK)
        WHERE CorrectionEventId=@event AND TenantId=@tenant AND BranchId=@branch AND InvoiceType=N'مبيعات' AND InvoiceId=@invoice;

@@ -2,7 +2,7 @@ import 'server-only';
 import type {Transaction} from 'mssql';
 import {getPool,sql} from '@/lib/db';
 import {getSession} from '@/lib/session';
-import {PRODUCT_TARGET_CAPTURE_AVAILABLE} from '@/lib/sales/productTargetReleasePolicy';
+import {productTargetReleaseConfig} from '@/lib/sales/productTargetReleasePolicy';
 import {readVerifiedProductAllocatedWithdrawals,type VerifiedProductWithdrawalTotals} from './productTargetPayoutAllocationService';
 import {readVerifiedProductClaimSettlementTotals} from './productTargetClaimRolloverService';
 import {minorUnits,positiveId,uuid,type ProductTargetScope} from './productTargetLedgerService';
@@ -48,7 +48,7 @@ export async function readPartnerProductAllocationEvidenceInTransaction(tx:Trans
 /** Explicit report gate is kept ON if capture is paused after release so
  * already-proven product withdrawals never fall back into company costs. */
 export async function getPartnerProductAllocationEvidence(tenantId:string,branchId:number,month:string):Promise<PartnerProductEvidence|undefined>{
- if(!PRODUCT_TARGET_CAPTURE_AVAILABLE&&process.env.PRODUCT_TARGET_PARTNER_EXCLUSION_ENABLED!=='true')return;
+ if(!productTargetReleaseConfig({tenantId,branchId}).configured&&process.env.PRODUCT_TARGET_PARTNER_EXCLUSION_ENABLED!=='true')return;
  const session=await getSession();
  if(!session||!uuid(tenantId)||String(session.TenantId).toLowerCase()!==tenantId.toLowerCase()||!positiveId(session.UserID))
    return fail('جلسة تقرير الشركة غير مطابقة للمنشأة');

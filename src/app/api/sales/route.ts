@@ -1,4 +1,5 @@
-import { PRODUCT_TARGET_CAPTURE_AVAILABLE,ProductTargetCaptureError } from '@/lib/sales/productTargetCapture';
+import {productTargetReleaseConfig} from '@/lib/sales/productTargetReleasePolicy';
+import { ProductTargetCaptureError } from '@/lib/sales/productTargetCapture';
 import { NextRequest, NextResponse } from "next/server";
 import { getPool } from "@/lib/db";
 import {InvoiceAllocatorBusyError} from '@/lib/sales/sqlDeadlockRetry';
@@ -74,17 +75,18 @@ export async function POST(req: NextRequest) {
       String(body.notes2??'').includes('[groomPackage]')))
       throw new ReferralCheckoutError('REFERRAL_DISCOUNT_CONFLICT','العرض الديناميكي لا يجتمع مع خصم آخر',409);
     // Seller is an explicit employee selection, never inferred from the cashier.
-    // Until the complete accounting lifecycle is released, reject the field
-    // before any replay lookup or sale write rather than silently lose the target.
+    // A committed scoped replay remains available even after a release pause;
+    // reject new unapproved writes after the exact replay lookup.
     const rawSeller = (body as CreateSalePayload & { productSellerEmpId?: unknown }).productSellerEmpId;
-    if (rawSeller !== undefined && (!PRODUCT_TARGET_CAPTURE_AVAILABLE ||
-      typeof rawSeller !== 'number' || !Number.isSafeInteger(rawSeller) || rawSeller < 1 || rawSeller > 2147483647))
+    if (rawSeller !== undefined && (typeof rawSeller !== 'number' || !Number.isSafeInteger(rawSeller) || rawSeller < 1 || rawSeller > 2147483647))
       return NextResponse.json({error:'تسجيل بائع المنتجات غير متاح لهذا الطلب',code:'PRODUCT_TARGET_UNAVAILABLE'}, {status:409});
     const productTarget = typeof rawSeller === 'number' ? { sellerEmpId: rawSeller } : undefined;
     const idempotency = createSaleIdempotencyIntent({
       tenantId: String(sessionUser.TenantId), userId: sessionUser.UserID, branchId: sessionUser.ActiveBranchID,
       rawRequestId: body.requestId, payload: body as unknown as Record<string, unknown>,
     });
+    if (productTarget && !idempotency && productTargetReleaseConfig({tenantId:String(sessionUser.TenantId),branchId:sessionUser.ActiveBranchID}).state!=='ready')
+      return NextResponse.json({error:'تسجيل بائع المنتجات غير متاح لهذا الطلب',code:'PRODUCT_TARGET_UNAVAILABLE'}, {status:409});
     if (productTarget && !idempotency)
       throw new SaleIdempotencyError('IDEMPOTENCY_KEY_REQUIRED', 'يجب إعادة المحاولة بنفس معرّف الفاتورة', 400);
     if (idempotency) {
@@ -95,6 +97,8 @@ export async function POST(req: NextRequest) {
       const prior = await lookupCommittedSaleReplay(await getPool(), idempotency);
       if (prior) return NextResponse.json({...prior,handoffSync:body.handoffId?'needs_reconciliation':'not_applicable'}, { status: 200 });
     }
+    if(productTarget && productTargetReleaseConfig({tenantId:String(sessionUser.TenantId),branchId:sessionUser.ActiveBranchID}).state!=='ready')
+      return NextResponse.json({error:'تسجيل بائع المنتجات غير متاح لهذا الطلب',code:'PRODUCT_TARGET_UNAVAILABLE'}, {status:409});
     referralRequest = dynamic || body.referralCode != null || body.referralVoucherId != null;
     // Previously committed legacy requests may still replay, but a new first-visit
     // sale must use the admitted campaign quote when dynamic checkout is selected.
@@ -472,7 +476,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ invID: result.invID, invType: result.invType, handoffSync }, { status: 201 });
   } catch (err: unknown) {
     if(err instanceof ProductTargetCaptureError){
-      const error=err.code==='PRODUCT_SELLER_REQUIRED'?'اختار الموظف بائع المنتجات قبل الحفظ':err.code==='PRODUCT_SELLER_NOT_APPLICABLE'?'تارجت المنتجات لفاتورة المنتجات فقط':'تعذر إثبات بيانات بائع المنتجات';
+      const error=err.code==='PRODUCT_SELLER_REQUIRED'?'اختار الموظف بائع المنتجات قبل الحفظ':err.code==='PRODUCT_SELLER_NOT_APPLICABLE'?'تارجت المنتجات لفاتورة المنتجات فقط':err.code==='PRODUCT_TARGET_RELEASE_BLOCKED'?'تسجيل مبيعات المنتجات متوقف للمراجعة؛ راجع الإدارة':'تعذر إثبات بيانات بائع المنتجات';
       return NextResponse.json({error,code:err.code},{status:err.status});
     }
     if(typeof err==='object'&&err!==null&&'number' in err&&[51332,51333,51334,51335,51336,51337].includes(Number(err.number)))

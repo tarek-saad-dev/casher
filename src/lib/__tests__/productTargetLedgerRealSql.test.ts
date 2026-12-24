@@ -404,7 +404,6 @@ describe.runIf(process.env.PRODUCT_LEDGER_FIXTURE==='1')('product ledger and pay
       // Dashboard: January has no original sales, but actually paid 2 EGP
       // from December's carried 6 EGP claim, with 4 EGP still available.
       await pool.request().batch(`
-        ALTER TABLE dbo.TblEmp ADD EmpName nvarchar(255) NOT NULL DEFAULT N'Fixture';
         ALTER TABLE dbo.TblinvServDetail ADD ProID int NOT NULL DEFAULT 1;
         ALTER TABLE dbo.ProductTargetEarning ADD ProvenCogsMinor bigint null;
         CREATE TABLE dbo.TblPro(ProID int,TenantId uniqueidentifier,ProType nvarchar(20),CatID int);

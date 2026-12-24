@@ -30,9 +30,9 @@ OUTER APPLY(
  WHERE m.ExpINID=cm.ExpINID AND m.IsActive=1 AND m.TxnKind=N'advance'
 ) maps
 OUTER APPLY(
- SELECT COUNT_BIG(*) AS linkCount,SUM(CASE WHEN e.EmpID IS NOT NULL AND l.EntryDirection=N'debit' AND l.RefType=N'TblCashMove' AND l.RefID=cm.ID
+ SELECT COUNT_BIG(*) AS linkCount,SUM(CASE WHEN e.EmpID IS NOT NULL AND l.EntryDirection=N'debit' AND l.RefType=N'TblCashMove' AND l.RefID=l.CashMoveID
     AND l.EntryReason IN(N'advance',N'payout') THEN CONVERT(bigint,l.Amount*100) END) AS debitMinor,
-    MIN(CASE WHEN e.EmpID IS NOT NULL AND l.EntryDirection=N'debit' AND l.RefType=N'TblCashMove' AND l.RefID=cm.ID THEN l.EmpID END) AS linkEmployeeId
+    MIN(CASE WHEN e.EmpID IS NOT NULL AND l.EntryDirection=N'debit' AND l.RefType=N'TblCashMove' AND l.RefID=l.CashMoveID THEN l.EmpID END) AS linkEmployeeId
  FROM dbo.TblEmpLedgerEntry l
  LEFT JOIN dbo.TblEmp e ON e.EmpID=l.EmpID AND e.TenantId=@tenant
  WHERE l.CashMoveID=cm.ID AND l.BranchID=@branch AND l.IsVoided=0

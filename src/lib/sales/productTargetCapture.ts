@@ -2,7 +2,7 @@ import 'server-only';
 import type { Transaction } from 'mssql';
 import { sql } from '@/lib/db';
 import { lockProductTargetTransaction,postProductTargetCredit } from '@/lib/services/productTargetLedgerService';
-import { PRODUCT_TARGET_CAPTURE_AVAILABLE } from './productTargetReleasePolicy';
+import { readProductTargetReleaseState } from './productTargetReleaseServer';
 export { PRODUCT_TARGET_CAPTURE_AVAILABLE } from './productTargetReleasePolicy';
 
 export const productTargetCaptureSql = `
@@ -100,7 +100,7 @@ export async function captureAndPostProductTarget(tx:Transaction,value:ProductTa
 export type PendingProductTarget = { sellerEmpId: number };
 export class ProductTargetCaptureError extends Error {
   readonly status=409;
-  constructor(public readonly code:'PRODUCT_SELLER_REQUIRED'|'PRODUCT_SELLER_NOT_APPLICABLE'|'PRODUCT_TARGET_SCOPE_INVALID',message:string){super(message);}
+  constructor(public readonly code:'PRODUCT_SELLER_REQUIRED'|'PRODUCT_SELLER_NOT_APPLICABLE'|'PRODUCT_TARGET_SCOPE_INVALID'|'PRODUCT_TARGET_RELEASE_BLOCKED',message:string){super(message);}
 }
 
 /** A classified sale must never bypass the explicit seller choice when enabled.
@@ -109,7 +109,7 @@ export class ProductTargetCaptureError extends Error {
  */
 export async function assertProductSellerSelection(tx: Transaction,input:{
   tenantId:string;branchId:number;operatorUserId:number;businessDate:string|Date;invID:number;invType:string;lineCount:number;
-  sellerEmpId?:number;
+  sellerEmpId?:number;requireSeller?:boolean;
 }):Promise<boolean>{
   const r=await new sql.Request(tx)
     .input('tenantId',sql.UniqueIdentifier,input.tenantId)
@@ -132,14 +132,14 @@ export async function assertProductSellerSelection(tx: Transaction,input:{
         AND ISNULL(ProType,N'')<>N'pro') THEN 1 ELSE 0 END AS productOnly;
     `);
   const productOnly=r.recordset.length===1&&r.recordset[0]?.productOnly===1;
-  if(productOnly&&(!Number.isSafeInteger(input.sellerEmpId)||Number(input.sellerEmpId)<1||Number(input.sellerEmpId)>2147483647))
+  if(input.requireSeller!==false&&productOnly&&(!Number.isSafeInteger(input.sellerEmpId)||Number(input.sellerEmpId)<1||Number(input.sellerEmpId)>2147483647))
     throw new ProductTargetCaptureError('PRODUCT_SELLER_REQUIRED','Product-only invoice requires an explicit seller');
   if(!productOnly&&input.sellerEmpId!==undefined)
     throw new ProductTargetCaptureError('PRODUCT_SELLER_NOT_APPLICABLE','Product seller requires a proven product-only invoice');
   return productOnly;
 }
 
-/** Intentionally fixed off until corrections and ledger settlement are ready. */
+/** The server verifies exact deployment scope and schema in the sale transaction. */
 export async function completeProductTargetCapture(
   tx: Transaction,
   input: {
@@ -150,17 +150,23 @@ export async function completeProductTargetCapture(
   },
   invoice: { invID: number; invType: string },
 ) {
-  if (!PRODUCT_TARGET_CAPTURE_AVAILABLE) {
-    if (input.productTarget) throw new Error('Product target capture is not available for this checkout');
-    return;
-  }
   const key = input.idempotency;
   const tenantId=input.tenantId||key?.tenantId;
-  if (!tenantId || (key && key.tenantId.toLowerCase()!==tenantId.toLowerCase()))
-    throw new Error('Product target tenant scope is not available');
+  if (!tenantId) {
+    if(input.productTarget)throw new Error('Product target capture is not available for this checkout');
+    return;
+  }
+  if(key && key.tenantId.toLowerCase()!==tenantId.toLowerCase())throw new Error('Product target tenant scope is not available');
+  const release=await readProductTargetReleaseState(()=>new sql.Request(tx),{tenantId,branchId:input.branchId});
+  if(release.state==='off'){
+    if(input.productTarget)throw new Error('Product target capture is not available for this checkout');
+    return;
+  }
+  if(release.state==='blocked'&&input.productTarget)throw new ProductTargetCaptureError('PRODUCT_TARGET_RELEASE_BLOCKED','Product target release blocked');
   const productOnly=await assertProductSellerSelection(tx,{tenantId,branchId:input.branchId,operatorUserId:input.userID,
-    businessDate:input.invDate,invID:invoice.invID,invType:invoice.invType,lineCount:input.items.length,sellerEmpId:input.productTarget?.sellerEmpId});
+    businessDate:input.invDate,invID:invoice.invID,invType:invoice.invType,lineCount:input.items.length,sellerEmpId:input.productTarget?.sellerEmpId,requireSeller:release.state==='ready'});
   if(!productOnly)return;
+  if(release.state==='blocked')throw new ProductTargetCaptureError('PRODUCT_TARGET_RELEASE_BLOCKED','Product target release blocked');
   if (!input.productTarget || !key || key.branchId !== input.branchId || key.userId !== input.userID)
     throw new Error('Product target capture requires a scoped idempotent checkout');
   await captureAndPostProductTarget(tx, {

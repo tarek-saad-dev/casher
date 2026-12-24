@@ -5,7 +5,7 @@ import {randomUUID} from 'node:crypto';
 import {NextRequest,NextResponse} from 'next/server';
 const staff=vi.hoisted(()=>({userId:7,activeBranchId:1,tenantId:'413d433e-f36b-1410-8820-009ec495c7e1'}));
 const staffCookie=vi.hoisted(()=>({value:null as string|null}));
-const auth=vi.hoisted(()=>({allow:true,extracted:true,stockFails:false,shiftOpen:true,deleteFails:false,mutationAllowed:true,paid:false,productTarget:false}));
+const auth=vi.hoisted(()=>({allow:true,extracted:true,stockFails:false,shiftOpen:true,deleteFails:false,mutationAllowed:true,paid:false}));
 const treasuryPoster=vi.hoisted(()=>vi.fn(async()=>{throw Error('UNEXPECTED_TREASURY_POST_FOR_VOUCHER');}));
 const postCommit=vi.hoisted(()=>vi.fn());
 const treasuryRemover=vi.hoisted(()=>vi.fn(async(tx:sql.Transaction,input:{saleInvId:number;invType:'مبيعات'})=>{
@@ -13,7 +13,6 @@ const treasuryRemover=vi.hoisted(()=>vi.fn(async(tx:sql.Transaction,input:{saleI
   return removeSaleCashMove(tx,{} as import('@/platform/public').ActorContext,{tenantId:staff.tenantId,...input});
 }));
 
-vi.mock('@/lib/sales/productTargetReleasePolicy',()=>({get PRODUCT_TARGET_CAPTURE_AVAILABLE(){return auth.productTarget;}}));
 vi.mock('@/lib/db',async()=>{
   const actual=await vi.importActual<typeof import('@/lib/db')>('@/lib/db');
   return {...actual,getPool:async()=>pool};
@@ -1197,7 +1196,7 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
   });
   it('positive product checkout, exact seller, atomic target and refund through both actual signed POS routes',async()=>{
     // This is the existing disposable signed-cookie fixture, never a live DB.
-    // The private policy mock exists only within the test file; source policy stays fixed off.
+    // Actual immutable release policy requires isolated DB/login/marker and exact signed scope.
     // Use a separate disposable migration connection. DDL scripts set
     // NOCOUNT ON, and pooled checkout connections must retain normal
     // rowsAffected semantics for request reservation.
@@ -1224,8 +1223,26 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
     await migrate('db/migrations/add-emp-ledger-entry-active-ref-unique.sql');
     await migrate('db/migrations/proposed-product-target-ledger.sql');
     await migrate('db/migrations/proposed-product-target-correction-link.sql');
+    await migrate('db/migrations/proposed-product-target-claim-rollover.sql');
+    await migrationPool.request().query('CREATE TABLE dbo.ProductTargetReleaseFixtureMarker(ID int PRIMARY KEY);');
     }finally{await migrationPool.close();}
-    auth.paid=true;auth.productTarget=true;vi.stubEnv('PRODUCT_TARGET_LEDGER_ENABLED','true');
+    auth.paid=true;
+    const {GET:availability}=await import('@/app/api/sales/product-target-availability/route');
+    const probe=(id:number)=>availability(new NextRequest('http://localhost/api/sales/product-target-availability?expectedBranchId='+id));
+    expect(await (await probe(1)).json()).toMatchObject({state:'off',available:false});
+    vi.stubEnv('PRODUCT_TARGET_RELEASE_MODE','disposable');
+    vi.stubEnv('PRODUCT_TARGET_RELEASE_SCOPES_JSON',JSON.stringify([{tenantId:tenant,branchId:1}]));
+    vi.stubEnv('CI','true');
+    vi.stubEnv('EMP_LEDGER_DUAL_WRITE_ENABLED','true');
+    vi.stubEnv('CASHER_PRODUCT_TARGET_LEDGER_READ','1');
+    for(const flag of ['POS_SALE_IDEMPOTENCY_ENABLED','PRODUCT_TARGET_LEDGER_ENABLED','PRODUCT_TARGET_PAYOUT_ALLOCATION_ENABLED',
+      'PRODUCT_TARGET_CLAIM_ROLLOVER_ENABLED','PRODUCT_TARGET_DASHBOARD_READ_ENABLED','PRODUCT_TARGET_DASHBOARD_ALLOCATIONS_ENABLED',
+      'PRODUCT_TARGET_CLAIM_DASHBOARD_READ_ENABLED','PRODUCT_TARGET_PARTNER_EXCLUSION_ENABLED'])vi.stubEnv(flag,'true');
+    expect(await (await probe(1)).json()).toMatchObject({branchId:1,state:'ready',available:true});
+    expect((await probe(2)).status).toBe(403);
+    vi.stubEnv('PRODUCT_TARGET_PARTNER_EXCLUSION_ENABLED','false');
+    expect(await (await probe(1)).json()).toMatchObject({state:'blocked',available:false});
+    vi.stubEnv('PRODUCT_TARGET_PARTNER_EXCLUSION_ENABLED','true');
     const send=(body:Record<string,unknown>)=>salePost(new NextRequest('http://localhost/api/sales',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}));
     const counts=async()=>(await pool.request().query(`SELECT
       (SELECT COUNT(*) FROM dbo.TblinvServHead) AS heads,
@@ -1276,7 +1293,7 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
           OR c.ReversalOfCashMoveId IN(SELECT ID FROM dbo.TblCashMove WHERE invID=@id AND invType=N'مبيعات')`)).recordset[0].Net;
         expect(refundCash).toBe(0);
       }
-    } finally {auth.productTarget=false;auth.paid=false;vi.unstubAllEnvs();}
+    } finally {auth.paid=false;vi.unstubAllEnvs();}
   });
 
 });
