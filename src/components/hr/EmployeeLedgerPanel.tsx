@@ -1,4 +1,7 @@
 'use client';
+import { employeeBalanceWithProductTarget } from '@/lib/hr/productTargetLedgerRead';
+
+import { useSession } from '@/hooks/useSession';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import {
@@ -39,6 +42,7 @@ import Link from 'next/link';
 import { EMPLOYEE_LEDGER_REFRESH_EVENT } from '@/lib/cashMoveDeleteClient';
 import { attachRunningBalances } from '@/lib/hr/employee-ledger-running-balance';
 import { calculateBranchLedgerLiquidity } from '@/lib/hr/employee-ledger-liquidity';
+import { canOfferOrdinaryEmployeeExpense, netEmployeeMonthDues, projectRecordedEmployeeWithdrawals } from '@/lib/hr/employee-withdrawal-display';
 import {
   getCairoMonthCloseAwareMonth,
   isInMonthCloseGraceWindow,
@@ -125,11 +129,11 @@ function BranchSummaryCard({
   title: string;
   row: Pick<
     EmpLedgerBranchFinancialRow,
-    'accrued' | 'paid' | 'advances' | 'deductions' | 'transfers' | 'balance'
+    'accrued' | 'advanceDebits' | 'payoutDebits' | 'deductions' | 'transfers' | 'balance'
   >;
   highlight?: boolean;
 }) {
-  const impacting = row.advances + row.deductions + row.transfers;
+  const withdrawals = projectRecordedEmployeeWithdrawals(row);
   return (
     <div
       className={cn(
@@ -146,12 +150,16 @@ function BranchSummaryCard({
           <p className="font-mono text-success font-semibold">{fmt(row.accrued)} ج.م</p>
         </div>
         <div className="rounded-lg bg-background px-2.5 py-2">
-          <p className="text-muted-foreground mb-0.5">المصروف / المدفوع</p>
-          <p className="font-mono text-destructive font-semibold">{fmt(row.paid)} ج.م</p>
+          <p className="text-muted-foreground mb-0.5">مسحوبات الخزنة (حسب الدفتر)</p>
+          <p className="font-mono text-destructive font-semibold">{withdrawals ? `${fmt(withdrawals.total)} ج.م` : '—'}</p>
         </div>
         <div className="rounded-lg bg-background px-2.5 py-2">
-          <p className="text-muted-foreground mb-0.5">سلف / خصومات / حركات</p>
-          <p className="font-mono text-warning font-semibold">{fmt(impacting)} ج.م</p>
+          <p className="text-muted-foreground mb-0.5">خصومات / تسويات / تعديلات</p>
+          <p className="font-mono text-warning font-semibold">{fmt(row.deductions)} ج.م</p>
+        </div>
+        <div className="rounded-lg bg-background px-2.5 py-2">
+          <p className="text-muted-foreground mb-0.5">تمويل وحركات دائنة</p>
+          <p className="font-mono text-info font-semibold">{fmt(row.transfers)} ج.م</p>
         </div>
         <div className="rounded-lg bg-background px-2.5 py-2">
           <p className="text-muted-foreground mb-0.5">الرصيد الحالي</p>
@@ -163,6 +171,7 @@ function BranchSummaryCard({
 }
 
 export default function EmployeeLedgerPanel() {
+  const { access, shift } = useSession();
   const [month, setMonth] = useState(currentMonthStr);
   const [empId, setEmpId] = useState<string>('all');
   const [branchFilter, setBranchFilter] = useState<string>('all');
@@ -317,6 +326,7 @@ export default function EmployeeLedgerPanel() {
           salaryCredits: summaryRows[0].salaryCredits,
           targetCredits: summaryRows[0].targetCredits,
           fundingCredits: summaryRows[0].fundingCredits,
+          repaymentCredits: summaryRows[0].repaymentCredits,
           advanceDebits: summaryRows[0].advanceDebits,
           payoutDebits: summaryRows[0].payoutDebits,
           deductionDebits: summaryRows[0].deductionDebits,
@@ -327,6 +337,7 @@ export default function EmployeeLedgerPanel() {
           advanceExcess: summaryRows[0].advanceExcess,
         }
       : null;
+  const displayWithdrawals = displayTotals ? projectRecordedEmployeeWithdrawals(displayTotals) : null;
 
   // Cash forecast is for every employee, even if an employee is selected in the ledger table.
   // Never offset one employee's negative account against another's positive dues.
@@ -375,6 +386,13 @@ export default function EmployeeLedgerPanel() {
     operatingBranch != null
     && branchFilter !== 'all'
     && Number(branchFilter) === operatingBranch.branchId;
+  const offerOrdinaryExpense = canOfferOrdinaryEmployeeExpense({
+    expensePageAllowed: Boolean(access && (access.isSuperAdmin || access.allowedPagePaths.includes('/expenses'))),
+    ledgerLinked: dualWriteEnabled,
+    hasOpenShift: Boolean(shift?.ID),
+    selectedBranchId: branchFilter === 'all' ? null : Number(branchFilter),
+    operatingBranchId: operatingBranch?.branchId ?? null,
+  });
 
   const openPayout = (
     row: EmpLedgerEmployeeSummaryRow,
@@ -480,7 +498,7 @@ export default function EmployeeLedgerPanel() {
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <BookOpen className="w-4 h-4 text-primary" />
-          <span>دفتر حساب الموظفين — استحقاقات · سلف · صرف</span>
+          <span>دفتر حساب الموظفين — استحقاقات · مسحوبات · رصيد</span>
         </div>
         <div className="flex flex-wrap items-center gap-2 mr-auto">
           <Input
@@ -600,16 +618,15 @@ export default function EmployeeLedgerPanel() {
 
       <div className="rounded-lg border border-info/20 bg-info-soft p-4 text-sm text-info space-y-1">
         <p>
-          مسحوبات الموظف تُصنَّف حسب نوع القيد: أولاً{' '}
-          <span className="text-warning">سحب الايراد</span> من تمويل/إيراد الموظف للمحل ·{' '}
-          <span className="text-destructive">سلفة</span> = سلف الخزنة المسجّلة على الموظف ·{' '}
-          <span className="text-info">صرف</span> = صرف مستحقات فعلي من زر «صرف مستحقات» فقط.
+          المسحوبات المسجّلة من الخزنة = مجموع قيود السلفة والصرف في الدفتر، من غير الخصومات والتسويات والترحيل.
+          تفصيل نوع القيد أو تغطيته من تمويل الموظف جزء من نفس الإجمالي وليس مبلغاً إضافياً.
         </p>
-        <p>الرصيد = استحقاقات + تمويل من موظف − سلف − صرف مستحقات − خصومات + صافي التسويات والترحيل</p>
+        <p>التجميع حسب الدفتر وليس مطابقة مستقلة لحركات الخزنة. قيد «سلفة» لا يعني وحده أن الموظف سحب أكثر من مستحقاته.</p>
+        <p>الرصيد = استحقاقات + إكراميات وتمويل + رد سلف − المسحوبات − خصومات + صافي التسويات والترحيل</p>
         <p>كل حركة تُنسب لفرع القيد الأصلي (BranchID) — ليس فرع التعيين الحالي للموظف.</p>
         <p>تمويل الموظف يزيد الخزنة ويُسجَّل التزاماً في الدفتر — ليس إيراد مبيعات.</p>
         <p>أي إيراد يُسجَّل على تصنيف مربوط بالموظف من «الربط المالي» يُضاف تلقائياً كتمويل في الدفتر.</p>
-        <p>الصرف الحقيقي يتم من زر &quot;صرف مستحقات&quot; — الزر اليدوي «تمويل من موظف» للحالات غير المربوطة فقط.</p>
+        <p>السحب العادي يُسجّل مرة واحدة من المصروفات، على الفئة المربوطة بالموظف. ما تسجّلش نفس السحب كتسوية رصيد شهر. لو الرصيد بقى بالسالب، الفرق مديونية على الموظف.</p>
         <Link
           href="/admin/hr?tab=employee-ledger-reconciliation"
           className="inline-flex items-center gap-1 text-xs text-info underline underline-offset-2 hover:text-foreground mt-1"
@@ -688,17 +705,24 @@ export default function EmployeeLedgerPanel() {
 
       {/* KPI cards */}
       {displayTotals && (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4 2xl:grid-cols-8">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-6">
           <KpiCard title="استحقاق راتب" value={`${fmt(displayTotals.salaryCredits)} ج.م`} icon={<TrendingUp className="w-5 h-5" />} variant="success" />
           <KpiCard title="تارجت" value={`${fmt(displayTotals.targetCredits)} ج.م`} icon={<TrendingUp className="w-5 h-5" />} variant="success" />
-          <KpiCard title="تمويل من موظف" value={`${fmt(displayTotals.fundingCredits)} ج.م`} icon={<HandCoins className="w-5 h-5" />} variant="primary" />
-          <KpiCard title="صرف مستحقات" value={`${fmt(displayTotals.payoutWithinDues)} ج.م`} icon={<TrendingDown className="w-5 h-5" />} variant="danger" />
-          <KpiCard title="سحب الايراد" value={`${fmt(displayTotals.revenueWithdrawal)} ج.م`} icon={<TrendingDown className="w-5 h-5" />} variant="warning" />
-          <KpiCard title="سلفة" value={`${fmt(displayTotals.advanceExcess)} ج.م`} icon={<TrendingDown className="w-5 h-5" />} variant="danger" />
+          <KpiCard title="إكراميات وتمويل من موظف" value={`${fmt(displayTotals.fundingCredits)} ج.م`} icon={<HandCoins className="w-5 h-5" />} variant="primary" />
+          <KpiCard title="رد سلف" value={`${fmt(displayTotals.repaymentCredits)} ج.م`} icon={<HandCoins className="w-5 h-5" />} variant="primary" />
+          <KpiCard title="مسحوبات الموظفين من الخزنة (حسب الدفتر)" value={displayWithdrawals ? `${fmt(displayWithdrawals.total)} ج.م` : '—'}
+            subtitle={displayWithdrawals ? `نوع القيد: سلفة ${fmt(displayWithdrawals.advance)} · صرف ${fmt(displayWithdrawals.payout)}` : 'قيم القيود غير صالحة'}
+            icon={<TrendingDown className="w-5 h-5" />} variant="danger" />
           <KpiCard title="خصومات" value={`${fmt(displayTotals.deductionDebits)} ج.م`} icon={<TrendingDown className="w-5 h-5" />} variant="warning" />
-          <KpiCard title="الرصيد" value={`${fmt(displayTotals.balance)} ج.م`} icon={<Scale className="w-5 h-5" />} variant="primary" />
+          <KpiCard title={empId !== 'all' && displayTotals.balance < 0 ? 'الرصيد: مديونية على الموظف' : 'الرصيد'} value={`${fmt(displayTotals.balance)} ج.م`} icon={<Scale className="w-5 h-5" />} variant="primary" />
         </div>
       )}
+
+      {summary?.productTarget && <p className="text-sm text-muted-foreground">
+        {summary.productTarget.available
+          ? 'تارجت المنتجات الموثّق منفصل عن الراتب والتارجت العادي. الرصيد بعده للعرض فقط، مش حد الصرف ولا من مصروفات الشركاء.'
+          : 'تارجت المنتجات غير متاح أو لم يكتمل توثيقه؛ مش معروض كصفر.'}
+      </p>}
 
       {/* Per-employee summary — one row per tenant branch (summary.tableBranches) */}
       <div className="rounded-xl border border-border overflow-hidden">
@@ -714,11 +738,11 @@ export default function EmployeeLedgerPanel() {
                 <th className="px-4 py-3 text-right font-medium">الفرع</th>
                 <th className="px-4 py-3 text-right font-medium">راتب</th>
                 <th className="px-4 py-3 text-right font-medium">تارجت</th>
-                <th className="px-4 py-3 text-right font-medium">تمويل للمحل</th>
-                <th className="px-4 py-3 text-right font-medium" title="صرف مستحقات فعلي من زر صرف مستحقات فقط">صرف</th>
-                <th className="px-4 py-3 text-right font-medium" title="أول ما يُسحب يُخصم من إيراد/تمويل الموظف للمحل">سحب الإيراد</th>
-                <th className="px-4 py-3 text-right font-medium" title="سلف الخزنة المسجّلة على الموظف (بعد خصم التمويل)">سلفة</th>
+                {summary?.productTarget?.available && <th className="px-4 py-3 text-right font-medium">تارجت منتجات</th>}
+                <th className="px-4 py-3 text-right font-medium">إكراميات وتمويل</th>
+                <th className="px-4 py-3 text-right font-medium" title="سلفة + صرف حسب قيود الدفتر؛ والتفصيل من نفس المجموع">مسحوبات الخزنة (حسب الدفتر)</th>
                 <th className="px-4 py-3 text-right font-medium">خصومات</th>
+                <th className="px-4 py-3 text-right font-medium" title="الراتب + التارجت المسجّل − الخصم الفعلي؛ من غير تسويات أو مسحوبات أو أرصدة مرحلة">صافي مستحق الشهر</th>
                 <th className="px-4 py-3 text-right font-medium" title="صافي التسويات والترحيل بين الشهور أو الفروع">تسويات / ترحيل</th>
                 <th className="px-4 py-3 text-right font-medium">رصيد الفرع</th>
                 <th className="px-4 py-3 text-right font-medium">الرصيد الإجمالي</th>
@@ -728,7 +752,7 @@ export default function EmployeeLedgerPanel() {
             <tbody>
               {summaryRows.length === 0 && !loadingSummary && (
                 <tr>
-                  <td colSpan={13} className="px-4 py-8 text-center text-muted-foreground text-sm">
+                  <td colSpan={summary?.productTarget?.available ? 13 : 12} className="px-4 py-8 text-center text-muted-foreground text-sm">
                     لا توجد قيود في هذا الشهر — الدفتر جاهز لاستقبال البيانات في المراحل القادمة
                   </td>
                 </tr>
@@ -736,6 +760,11 @@ export default function EmployeeLedgerPanel() {
               {summaryRows.map((row) => {
                 const selected = empId === String(row.empId);
                 const overall = row.overallBalance ?? row.balance;
+                const projection=summary?.productTarget;
+                const finalBalance=projection?.available && tableBranches.length>0 &&
+                  tableBranches.every(b=>projection.authorizedBranchIds.includes(b.branchId))
+                  ? employeeBalanceWithProductTarget(overall,tableBranches.reduce((amount,b)=>amount+(projection.netMinorByEmployeeBranch[row.empId+':'+b.branchId]??0),0))
+                  : undefined;
                 const rowSpan = Math.max(tableBranches.length, 1);
                 return tableBranches.map((tb, idx) => {
                   const code = tb.branchCode;
@@ -761,7 +790,11 @@ export default function EmployeeLedgerPanel() {
                     payoutDebits: 0,
                     deductionDebits: 0,
                     settlementDebits: 0,
+                    exactTargetCredits: undefined,
+                    actualDeductionDebits: undefined,
                   };
+                  const withdrawals = projectRecordedEmployeeWithdrawals(br);
+                  const monthDues = netEmployeeMonthDues(br.salaryCredits, br.exactTargetCredits, br.actualDeductionDebits);
                   return (
                     <tr
                       key={`${row.empId}-${code}`}
@@ -786,14 +819,26 @@ export default function EmployeeLedgerPanel() {
                       </td>
                       <td className="px-4 py-2.5 font-mono text-success">{fmt(br.salary)}</td>
                       <td className="px-4 py-2.5 font-mono text-success">{fmt(br.target)}</td>
+                      {summary?.productTarget?.available && <td className="px-4 py-2.5 font-mono">
+                        {summary.productTarget.authorizedBranchIds.includes(br.branchId)
+                          ? fmt((summary.productTarget.netMinorByEmployeeBranch[row.empId+':'+br.branchId] ?? 0)/100) : '—'}
+                      </td>}
                       <td className="px-4 py-2.5 font-mono text-info">{fmt(br.funding)}</td>
-                      <td className="px-4 py-2.5 font-mono text-destructive">{fmt(br.payout)}</td>
-                      <td className="px-4 py-2.5 font-mono text-warning">{fmt(br.revenueWithdrawal)}</td>
-                      <td className="px-4 py-2.5 font-mono text-destructive font-semibold">{fmt(br.advance)}</td>
+                      <td className="px-4 py-2.5 min-w-[210px]">
+                        <strong className="block font-mono text-destructive">{withdrawals ? fmt(withdrawals.total) : '—'}</strong>
+                        {withdrawals ? <div className="text-[10px] text-muted-foreground leading-relaxed">
+                          نوع القيد: سلفة {fmt(withdrawals.advance)} · صرف {fmt(withdrawals.payout)}
+                        </div> : <span className="text-[10px] text-warning">قيم القيود غير صالحة</span>}
+                      </td>
                       <td className="px-4 py-2.5 font-mono text-destructive">{fmt(br.deductions)}</td>
+                      <td className="px-4 py-2.5 font-mono font-semibold">{monthDues === null ? '—' : fmt(monthDues)}</td>
                       <td className={cn("px-4 py-2.5 font-mono",balanceTone(br.settlementNet))}>{fmt(br.settlementNet)}</td>
                       <td className={cn('px-4 py-2.5 font-mono font-bold', balanceTone(br.balance))}>
                         {fmt(br.balance)}
+                        {summary?.productTarget?.available && summary.productTarget.authorizedBranchIds.includes(br.branchId) && (() => {
+                          const amount=employeeBalanceWithProductTarget(br.balance,summary.productTarget.netMinorByEmployeeBranch[row.empId+':'+br.branchId] ?? 0);
+                          return amount!==undefined ? <div className="text-xs font-normal">بعد تارجت المنتجات: {fmt(amount)}</div> : null;
+                        })()}
                       </td>
                       {idx === 0 && (
                         <td
@@ -804,10 +849,17 @@ export default function EmployeeLedgerPanel() {
                           )}
                         >
                           {fmt(overall)}
+                          {finalBalance!==undefined && <div className="text-xs font-normal">بعد تارجت المنتجات: {fmt(finalBalance)}</div>}
                         </td>
                       )}
                       <td className="px-4 py-3 align-middle">
                         <div className="flex flex-wrap gap-1">
+                          {offerOrdinaryExpense && br.branchId === operatingBranch?.branchId ? (
+                            <>
+                                <Link className="inline-flex h-8 items-center rounded-md border border-border px-3 text-xs" href={`/expenses?withdrawEmployeeId=${row.empId}&expectedBranchId=${br.branchId}`} onClick={e => e.stopPropagation()}>صرف المصروف</Link>
+                              <p className="basis-full text-xs text-muted-foreground">النظام يختار فئة الموظف بعد التحقق من الربط. لو الربط مش واضح، العملية مش هتتسجل.</p>
+                              <details onClick={e => e.stopPropagation()} className="text-xs">
+                                <summary className="cursor-pointer text-muted-foreground">حالة خاصة: رصيد شهر</summary>
                           <Button
                             type="button"
                             size="sm"
@@ -840,8 +892,46 @@ export default function EmployeeLedgerPanel() {
                             }}
                           >
                             <Wallet className="w-3.5 h-3.5" />
-                            صرف مستحقات
+                            تسوية رصيد الشهر
                           </Button>
+                              </details>
+                            </>
+                          ) : (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-8 gap-1 border-border text-xs"
+                            disabled={
+                              !dualWriteEnabled
+                              || !branchViewMatchesOperating
+                              || br.branchId !== operatingBranch?.branchId
+                              || br.balance <= 0
+                            }
+                            title={
+                              !dualWriteEnabled
+                                ? 'يتطلب تفعيل EMP_LEDGER_DUAL_WRITE_ENABLED'
+                                : !operatingBranch
+                                  ? 'تعذر تحديد الفرع التشغيلي النشط'
+                                  : branchFilter === 'all'
+                                    ? `اختر الفرع التشغيلي النشط (${operatingBranchLabel}) وحدّث رصيد الشهر — لا يُستخدم الرصيد المجمّع`
+                                    : !branchViewMatchesOperating
+                                      ? `هذا الفلتر ليس الفرع التشغيلي النشط (${operatingBranchLabel}). اختره ثم حدّث رصيد الشهر قبل التأكيد`
+                                      : br.branchId !== operatingBranch.branchId
+                                        ? 'صرف هذا الصف متاح فقط لصف الفرع التشغيلي النشط'
+                                        : br.balance <= 0
+                                          ? 'لا يوجد مستحقات موجبة في هذا الفرع'
+                                          : undefined
+                            }
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openPayout(row, br);
+                            }}
+                          >
+                            <Wallet className="w-3.5 h-3.5" />
+                            تسوية رصيد الشهر
+                          </Button>
+                          )}
                           <Button
                             type="button"
                             size="sm"

@@ -24,6 +24,7 @@ interface MonthlySummaryData {
   month: string;
   monthName: string;
   employees: EmployeeMonthlySummary[];
+  noncashSummary?: { TotalDeductionCount: number; GrandTotalDeductions: number; UniqueEmployeesCount: number } | null;
   summary: {
     TotalDeductionCount: number;
     GrandTotalDeductions: number;
@@ -92,7 +93,7 @@ export default function DeductionsMonthlyReportPage() {
     if (!data) return;
     
     const csvContent = [
-      ['الموظف', 'الوظيفة', 'عدد الخصومات', 'إجمالي الخصومات', 'أول خصم', 'آخر خصم'],
+      ['الموظف', 'الوظيفة', 'عدد حركات خزنة قديمة', 'إجمالي حركات خزنة قديمة (للمراجعة)', 'أول حركة', 'آخر حركة'],
       ...filteredEmployees.map(emp => [
         emp.EmpName,
         emp.Job || '',
@@ -106,7 +107,7 @@ export default function DeductionsMonthlyReportPage() {
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
-    link.download = `deductions-report-${selectedMonth}.csv`;
+    link.download = `legacy-cash-review-${selectedMonth}.csv`;
     link.click();
   };
 
@@ -172,11 +173,18 @@ export default function DeductionsMonthlyReportPage() {
         </div>
       </div>
 
+      {data?.noncashSummary && <section className="rounded-xl bg-success-soft border border-success/40 p-4 mb-4">
+        <h2 className="text-sm font-semibold">خصومات دفترية مؤكدة (بدون حركة خزنة)</h2>
+        <p className="font-bold text-xl mt-2">{fmt(data.noncashSummary.GrandTotalDeductions)} ج.م</p>
+        <p className="text-xs mt-1">{data.noncashSummary.TotalDeductionCount} خصم · {data.noncashSummary.UniqueEmployeesCount} موظف</p>
+      </section>}
+      {data && data.noncashSummary == null && <p className="text-xs text-muted-foreground mb-4">إجمالي الخصومات الدفترية غير متاح</p>}
+      <h2 className="text-sm text-muted-foreground font-semibold mb-2">حركات خزنة قديمة — للمراجعة فقط (ليست خصومات مؤكدة)</h2>
       {/* KPI Cards */}
       {data && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
           <KpiCard
-            title="إجمالي الخصومات"
+            title="إجمالي حركات الخزنة القديمة"
             value={`${fmt(data.summary.GrandTotalDeductions)} ج.م`}
             icon={<TrendingDown className="w-5 h-5" />}
             variant="primary"
@@ -193,7 +201,7 @@ export default function DeductionsMonthlyReportPage() {
             variant="success"
           />
           <KpiCard
-            title="متوسط الخصم"
+            title="متوسط الحركة القديمة"
             value={`${fmt(data.summary.GrandTotalDeductions / Math.max(data.summary.TotalDeductionCount, 1))} ج.م`}
             icon={<TrendingDown className="w-5 h-5" />}
             variant="info"
@@ -226,7 +234,7 @@ export default function DeductionsMonthlyReportPage() {
         {!loading && (!data || data.employees.length === 0) && (
           <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
             <TrendingDown className="w-10 h-10 mb-3 opacity-40" />
-            <p className="text-sm">لا توجد خصومات في الشهر المحدد</p>
+            <p className="text-sm">لا توجد حركات خزنة قديمة في الشهر المحدد</p>
           </div>
         )}
 
@@ -246,9 +254,9 @@ export default function DeductionsMonthlyReportPage() {
                 <tr className="border-b border-border text-xs text-muted-foreground">
                   <th className="px-4 py-3 text-right font-medium">الموظف</th>
                   <th className="px-4 py-3 text-right font-medium">الوظيفة</th>
-                  <th className="px-4 py-3 text-center font-medium">عدد الخصومات</th>
-                  <th className="px-4 py-3 text-right font-medium">إجمالي الخصومات</th>
-                  <th className="px-4 py-3 text-right font-medium">فترة الخصومات</th>
+                  <th className="px-4 py-3 text-center font-medium">عدد الحركات القديمة</th>
+                  <th className="px-4 py-3 text-right font-medium">إجمالي الحركات القديمة</th>
+                  <th className="px-4 py-3 text-right font-medium">فترة الحركات القديمة</th>
                   <th className="px-4 py-3 text-center font-medium">إجراءات</th>
                 </tr>
               </thead>
@@ -294,7 +302,7 @@ export default function DeductionsMonthlyReportPage() {
                       <tr key={`details-${emp.EmpID}`}>
                         <td colSpan={6} className="px-4 py-3 bg-muted">
                           <div className="text-xs text-muted-foreground space-y-2">
-                            <div className="font-medium text-foreground">تفاصيل الخصومات:</div>
+                            <div className="font-medium text-foreground">تفاصيل الحركات القديمة:</div>
                             <div className="bg-card rounded-lg p-3 text-foreground leading-relaxed">
                               {emp.DeductionDetails}
                             </div>

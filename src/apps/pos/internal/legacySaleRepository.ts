@@ -1,3 +1,4 @@
+import { assertProductMutationCoordinated } from '@/lib/services/productTargetCorrectionService';
 import 'server-only';
 
 /**
@@ -53,6 +54,9 @@ export interface UpdateInvoiceInput {
   notes?: string;
   items: InvoiceItemInput[];
   paymentAllocations?: InvoicePaymentAllocationInput[];
+  /** Internal route proof: existing exact payment/cash rows must stay untouched. */
+  preserveCash?: boolean;
+  lineKinds?: Record<number,'serv'|'pro'>;
 }
 
 export interface InvoiceHeaderSnapshot {
@@ -148,7 +152,7 @@ export async function getInvoiceSnapshot(
   const details = await new sql.Request(transaction)
     .input('invID', sql.Int, invID)
     .query(`
-      SELECT d.ProID, d.EmpID, d.SPrice, d.SValue, d.SPriceAfterDis, d.Dis, d.DisVal, d.Qty, d.Bonus, d.Notes,
+      SELECT d.ProID, d.EmpID, d.SPrice, d.SValue, d.SPriceAfterDis, d.Dis, d.DisVal, d.Qty, d.Bonus, d.ProType, d.Notes,
              p.ProName, e.EmpName
       FROM dbo.TblinvServDetail d
       LEFT JOIN dbo.TblPro p ON d.ProID = p.ProID
@@ -167,11 +171,12 @@ export async function getInvoiceSnapshot(
     .input('invID', sql.Int, invID)
     .query(`
       SELECT ID, PaymentMethodID, GrandTolal, inOut, Notes
-      FROM dbo.TblCashMove WHERE invID = @invID
+      FROM dbo.TblCashMove WHERE invID = @invID AND invType=N'مبيعات'
+        AND BranchID=(SELECT BranchID FROM dbo.TblinvServHead WHERE invID=@invID AND invType=N'مبيعات')
     `);
   const loyalty = await new sql.Request(transaction)
     .input('invID', sql.Int, invID)
-    .query(`SELECT * FROM dbo.TblLoyaltyPointLedger WHERE SourceInvID = @invID`);
+    .query(`SELECT * FROM dbo.TblLoyaltyPointLedger WHERE SourceInvID = @invID AND (SourceInvType=N'مبيعات' OR SourceInvType IS NULL)`);
 
   return {
     header: head.recordset[0],
@@ -192,6 +197,7 @@ export async function deleteInvoice(
   invID: number,
   activeBranchId: number,
   treasuryMutation?: SaleTreasuryMutationSeams | null,
+  preserveCash = false,
 ): Promise<void> {
   const head = await new sql.Request(transaction)
     .input('invID', sql.Int, invID)
@@ -210,6 +216,8 @@ export async function deleteInvoice(
     throw new Error('الفاتورة لا تنتمي للفرع النشط — لا يمكن حذفها');
   }
 
+  await assertProductMutationCoordinated(transaction,activeBranchId,invID);
+
   const { reverseSaleStockMovements } = await import(
     '@/lib/inventory/inventoryMutation.service'
   );
@@ -219,6 +227,7 @@ export async function deleteInvoice(
     invType: 'مبيعات',
   });
 
+  if(!preserveCash){
   const treasuryRemove = treasuryMutation?.removeSaleCashMove ?? null;
   if (treasuryRemove) {
     const splitCfg = await resolveSplitPaymentConfig(transaction);
@@ -260,9 +269,10 @@ export async function deleteInvoice(
       // not themselves a reversal child) are still removed.
       await new sql.Request(transaction)
         .input('id', sql.Int, invID)
+        .input('branch', sql.Int, activeBranchId)
         .query(`
           DELETE FROM dbo.TblCashMove
-          WHERE InvID = @id
+          WHERE InvID = @id AND invType=N'مبيعات' AND BranchID=@branch
             AND ISNULL(IsReversed, 0) = 0
             AND ReversalOfCashMoveId IS NULL
         `);
@@ -270,11 +280,13 @@ export async function deleteInvoice(
   } else {
     await new sql.Request(transaction)
       .input('id', sql.Int, invID)
-      .query(`DELETE FROM dbo.TblCashMove WHERE InvID = @id`);
+        .input('branch', sql.Int, activeBranchId)
+      .query(`DELETE FROM dbo.TblCashMove WHERE InvID = @id AND invType=N'مبيعات' AND BranchID=@branch`);
+  }
   }
   await new sql.Request(transaction)
     .input('id', sql.Int, invID)
-    .query(`DELETE FROM dbo.TblLoyaltyPointLedger WHERE SourceInvID = @id AND ISNULL(IdempotencyKey, N'') NOT LIKE N'REFERRAL-ALLOC-%' AND ISNULL(IdempotencyKey, N'') NOT LIKE N'REFERRAL-REV-ALLOC-%'`);
+    .query(`DELETE FROM dbo.TblLoyaltyPointLedger WHERE SourceInvID = @id AND (SourceInvType=N'مبيعات' OR SourceInvType IS NULL) AND ISNULL(IdempotencyKey, N'') NOT LIKE N'REFERRAL-ALLOC-%' AND ISNULL(IdempotencyKey, N'') NOT LIKE N'REFERRAL-REV-ALLOC-%'`);
   await new sql.Request(transaction)
     .input('id', sql.Int, invID)
     .query(`DELETE FROM dbo.TblinvServDetail WHERE invID = @id AND invType = N'مبيعات'`);
@@ -283,7 +295,8 @@ export async function deleteInvoice(
     .query(`DELETE FROM dbo.TblinvServPayment WHERE invID = @id AND invType = N'مبيعات'`);
   await new sql.Request(transaction)
     .input('id', sql.Int, invID)
-    .query(`DELETE FROM dbo.TblinvServHead WHERE invID = @id`);
+    .input('branch', sql.Int, activeBranchId)
+    .query(`DELETE FROM dbo.TblinvServHead WHERE invID = @id AND invType=N'مبيعات' AND BranchID=@branch`);
 }
 
 export async function updateInvoice(
@@ -314,6 +327,7 @@ export async function updateInvoice(
 
   // Ownership is always read from the existing head — never accepted from the payload.
   const headBranchId: number = Number(existingHead.BranchID);
+  await assertProductMutationCoordinated(transaction,headBranchId,invID);
   const headBusinessDayId: number | null =
     existingHead.BusinessDayID == null ? null : Number(existingHead.BusinessDayID);
 
@@ -351,7 +365,7 @@ export async function updateInvoice(
   const treasuryReplace = treasuryMutation?.replaceSaleCashMove ?? null;
   const splitCfg = await resolveSplitPaymentConfig(transaction);
 
-  if (treasuryReplace) {
+  if (treasuryReplace && !input.preserveCash) {
     const oldPayments = await new sql.Request(transaction)
       .input('invID', sql.Int, invID)
       .query(`
@@ -386,12 +400,12 @@ export async function updateInvoice(
   await new sql.Request(transaction)
     .input('invID', sql.Int, invID)
     .query(`DELETE FROM dbo.TblinvServDetail WHERE invID = @invID AND invType = N'مبيعات'`);
-  await new sql.Request(transaction)
+  if(!input.preserveCash) await new sql.Request(transaction)
     .input('invID', sql.Int, invID)
     .query(`DELETE FROM dbo.TblinvServPayment WHERE invID = @invID AND invType = N'مبيعات'`);
   await new sql.Request(transaction)
     .input('invID', sql.Int, invID)
-    .query(`DELETE FROM dbo.TblLoyaltyPointLedger WHERE SourceInvID = @invID AND ISNULL(IdempotencyKey, N'') NOT LIKE N'REFERRAL-ALLOC-%' AND ISNULL(IdempotencyKey, N'') NOT LIKE N'REFERRAL-REV-ALLOC-%'`);
+    .query(`DELETE FROM dbo.TblLoyaltyPointLedger WHERE SourceInvID = @invID AND (SourceInvType=N'مبيعات' OR SourceInvType IS NULL) AND ISNULL(IdempotencyKey, N'') NOT LIKE N'REFERRAL-ALLOC-%' AND ISNULL(IdempotencyKey, N'') NOT LIKE N'REFERRAL-REV-ALLOC-%'`);
   let treasuryOwned = false;
   if (treasuryReplace) {
     const probe = treasuryMutation?.saleIsTreasuryOwned;
@@ -400,20 +414,22 @@ export async function updateInvoice(
     }
     treasuryOwned = await probe(transaction, { saleInvId: invID, invType: 'مبيعات' });
   }
-  if (!treasuryOwned) {
+  if (!input.preserveCash && !treasuryOwned) {
     if (treasuryReplace) {
       // Drop only the live legacy sale row. A prior treasury reversal stays so its
       // counter-entry is not left without the movement it reversed.
       await new sql.Request(transaction)
         .input('invID', sql.Int, invID)
+        .input('branch', sql.Int, headBranchId)
         .query(`
           DELETE FROM dbo.TblCashMove
-          WHERE invID = @invID AND invType = N'مبيعات' AND ISNULL(IsReversed, 0) = 0
+          WHERE invID = @invID AND invType = N'مبيعات' AND BranchID=@branch AND ISNULL(IsReversed, 0) = 0
         `);
     } else {
       await new sql.Request(transaction)
         .input('invID', sql.Int, invID)
-        .query(`DELETE FROM dbo.TblCashMove WHERE invID = @invID`);
+        .input('branch', sql.Int, headBranchId)
+        .query(`DELETE FROM dbo.TblCashMove WHERE invID = @invID AND invType=N'مبيعات' AND BranchID=@branch`);
     }
   }
 
@@ -426,6 +442,7 @@ export async function updateInvoice(
     .input('DisVal', sql.Decimal(10, 2), headerDisVal)
     .input('GrandTotal', sql.Decimal(10, 2), grandTotal)
     .input('TotalBonus', sql.Decimal(10, 2), totalBonus)
+    .input('preserveCash', sql.Bit, !!input.preserveCash)
     .input('PayCash', sql.Decimal(10, 2), input.payCash || 0)
     .input('PayVisa', sql.Decimal(10, 2), input.payVisa || 0)
     .input('PaymentMethodID', sql.Int, input.paymentMethodId || 1)
@@ -439,11 +456,11 @@ export async function updateInvoice(
         DisVal = @DisVal,
         GrandTotal = @GrandTotal,
         TotalBonus = @TotalBonus,
-        PayCash = @PayCash,
-        PayVisa = @PayVisa,
-        PaymentMethodID = @PaymentMethodID,
+        PayCash = CASE WHEN @preserveCash=1 THEN PayCash ELSE @PayCash END,
+        PayVisa = CASE WHEN @preserveCash=1 THEN PayVisa ELSE @PayVisa END,
+        PaymentMethodID = CASE WHEN @preserveCash=1 THEN PaymentMethodID ELSE @PaymentMethodID END,
         Notes = @Notes,
-        UserID = @UserID
+        UserID = CASE WHEN @preserveCash=1 THEN UserID ELSE @UserID END
       WHERE invID = @invID AND invType = N'مبيعات'
     `);
 
@@ -465,6 +482,7 @@ export async function updateInvoice(
       .input('PPrice', sql.Decimal(10, 2), 0)
       .input('PValue', sql.Decimal(10, 2), 0)
       .input('Qty', sql.Decimal(8, 2), item.qty > 0 ? item.qty : 1)
+      .input('ProType', sql.NVarChar(20), input.lineKinds?.[item.proId]??null)
       .input('Notes', sql.NVarChar(50), (item.notes || '').substring(0, 50))
       .input('Bonus', sql.Decimal(8, 2), item.bonus || 0)
       .query(`
@@ -475,7 +493,7 @@ export async function updateInvoice(
         ) VALUES (
           @invID, @invType, @EmpID, @ProID,
           @Dis, @DisVal, @SPrice, @SValue, @SPriceAfterDis,
-          @PPrice, @PValue, @Qty, NULL, @Notes, @Bonus, NULL
+          @PPrice, @PValue, @Qty, @ProType, @Notes, @Bonus, NULL
         )
       `);
   }
@@ -494,6 +512,9 @@ export async function updateInvoice(
     })),
   });
 
+  if(input.preserveCash) {
+    return { invID, invType:'مبيعات', updated:true, paymentMethodId:Number(input.paymentMethodId??1), isSplitPayment:false };
+  }
   const rawAllocations = input.paymentAllocations || [];
   const activeAllocations = rawAllocations.filter(
     (pa: InvoicePaymentAllocationInput) => {

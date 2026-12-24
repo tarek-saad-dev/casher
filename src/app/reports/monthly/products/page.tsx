@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import type { ProductDashboardAvailability } from '@/lib/reports/productDashboardAvailability';
 import { useSession } from '@/hooks/useSession';
 
 type ProductReport = {
@@ -11,6 +12,7 @@ type ProductReport = {
   total: number;
   page: number;
   pageSize: number;
+  dashboard?: ProductDashboardAvailability;
   invoices: Array<{ invoiceId: number; invoiceDate: string; amount: number }>;
 };
 
@@ -84,6 +86,7 @@ function BranchProductsReport({ branchId, branchName }: { branchId: number; bran
             <section className="rounded-xl border bg-card p-4"><h2>عدد الفواتير</h2><p className="text-xl font-bold">{report.invoiceCount.toLocaleString('ar-EG')}</p></section>
           </div>
           <p className="text-xs text-muted-foreground">الإجمالي قيمة الفواتير المسجلة، مش صافي الربح أو إجمالي التحصيل.</p>
+          <ProductDashboard dashboard={report.dashboard} />
           {report.invoiceCount === 0 ? <p>مفيش فواتير منتجات فقط في الفترة دي.</p> : (
             <div className="overflow-x-auto rounded-xl border">
               <table className="w-full min-w-72 text-start text-sm">
@@ -102,5 +105,58 @@ function BranchProductsReport({ branchId, branchName }: { branchId: number; bran
         </>
       )}
     </main>
+  );
+}
+
+function ProductDashboard({ dashboard }: { dashboard?: ProductDashboardAvailability }) {
+  const quantities = dashboard?.quantities;
+  const targets = dashboard?.target.status === 'verified' ? dashboard.target : undefined;
+  return (
+    <section className="space-y-4 rounded-xl border bg-card p-4" aria-label="لوحة مبيعات المنتجات">
+      <h2 className="text-lg font-bold">لوحة مبيعات المنتجات</h2>
+      {quantities?.status === 'verified' ? (
+        <>
+          <p>إجمالي الوحدات المباعة: <strong>{quantities.units.toLocaleString('ar-EG')}</strong></p>
+          {quantities.ranking.length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-start text-sm">
+                <caption className="pb-2 text-start font-medium">أعلى ٢٠ منتجًا حسب الكمية</caption>
+                <thead><tr><th scope="col" className="text-start">المنتج</th><th scope="col" className="text-start">الكمية</th></tr></thead>
+                <tbody>{quantities.ranking.map(row => (
+                  <tr className="border-t" key={row.productId}>
+                    <td className="py-2">{row.productName?.trim() || `منتج رقم ${row.productId}`}</td>
+                    <td className="py-2">{row.units.toLocaleString('ar-EG')}</td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+          )}
+        </>
+      ) : <p>الكميات والترتيب غير متاحين من تفاصيل الفواتير المتحقَّق منها.</p>}
+      {targets && (
+        <section className="space-y-2">
+          <h3 className="font-medium">البائعون والتارجت المثبت (٢٠٪)</h3>
+          <p>{targets.completeEarnedCoverage ? 'إجمالي التارجت المثبت' : 'التارجت المثبت لجزء من الفواتير فقط'}: {currency.format(targets.earnedMinor / 100)} ({targets.verifiedInvoiceCount.toLocaleString('ar-EG')} فاتورة)</p>
+          {!targets.completeEarnedCoverage && <p>إجمالي التارجت للشهر غير متاح.</p>}
+          <ul>{targets.sellers.map((seller, index) => (
+            <li className="flex justify-between gap-4 border-t py-1" key={index}>
+              <span>{seller.sellerName}</span><span>{currency.format(seller.earnedMinor / 100)}</span>
+            </li>
+          ))}</ul>
+          {targets.paid.status === 'verified' && <p>المدفوع بالتخصيص الموثَّق: {currency.format(targets.paid.paidMinor / 100)}. ده مش تأكيد إن كل الصرف متربط.</p>}
+          {targets.paid.status === 'review' && <p>تخصيصات الصرف محتاجة مراجعة؛ المدفوع والمتبقي غير متاحين.</p>}
+        </section>
+      )}
+      <dl className="grid gap-3 text-sm sm:grid-cols-2">
+        {[...(targets ? [] : ['البائع المثبت', 'تارجت البائع (٢٠٪)']),
+          ...(!targets || targets.paid.status === 'unavailable' ? ['المدفوع المثبت'] : []), 'المتبقي', 'تكلفة الشراء وقت البيع', 'صافي ربح المنتجات'].map(label => {
+          const value=label==='المتبقي'?targets?.outstandingMinor:label==='تكلفة الشراء وقت البيع'?targets?.costMinor:label==='صافي ربح المنتجات'?targets?.profitMinor:undefined;
+          return <div key={label}><dt>{label}</dt><dd className={value===undefined?'text-muted-foreground':'font-semibold'}>{value===undefined?'غير متاح':currency.format(value/100)}</dd></div>;
+        })}
+      </dl>
+      <p className="text-xs text-muted-foreground">
+        نعرض الربح بعد إثبات تكلفة الشراء وقت البيع والتارجت المستحق، والمدفوع بعد ربطه بصرف مثبت. البيانات الناقصة مش محسوبة بصفر.
+      </p>
+    </section>
   );
 }

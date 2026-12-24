@@ -1,3 +1,4 @@
+import type { Request as SqlRequest, Transaction as SqlTransaction } from 'mssql';
 import 'server-only';
 
 import { getPool, sql } from '@/lib/db';
@@ -186,7 +187,7 @@ export async function getEmployeeLedgerEntries(params: {
 
   const whereClause = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
 
-  const bindFilters = (req: sql.Request) => {
+  const bindFilters = (req: SqlRequest) => {
     req.input('tenantId', sql.UniqueIdentifier, tenantId);
     if (params.branchId != null && params.branchId > 0) {
       req.input('branchId', sql.Int, params.branchId);
@@ -341,6 +342,8 @@ const LEDGER_BUCKET_SELECT = `
      AND l.EntryDirection = N'credit'
      AND l.EntryReason IN (N'target', N'commission', N'bonus')
     THEN l.Amount ELSE 0 END), 0) AS TargetCredits,
+  ISNULL(SUM(CASE WHEN l.EntryDirection = N'credit' AND l.EntryReason = N'target' THEN l.Amount ELSE 0 END),0) AS ExactTargetCredits,
+  ISNULL(SUM(CASE WHEN l.EntryDirection = N'debit' AND l.EntryReason = N'deduction' THEN l.Amount ELSE 0 END),0) AS ActualDeductionDebits,
   ISNULL(SUM(CASE
     WHEN l.ID IS NOT NULL
      AND l.EntryDirection = N'credit'
@@ -375,7 +378,9 @@ const LEDGER_BUCKET_SELECT = `
     WHEN l.ID IS NOT NULL
      AND l.EntryDirection = N'debit'
      AND l.EntryReason = N'settlement'
-    THEN l.Amount ELSE 0 END), 0) AS SettlementDebits
+    THEN l.Amount ELSE 0 END), 0) AS SettlementDebits,
+  ISNULL(SUM(CASE WHEN l.EntryDirection=N'credit' AND l.EntryReason=N'settlement' AND l.RefType IN(N'ProductTargetClaimRollover:source',N'ProductTargetClaimRollover:destination') THEN l.Amount ELSE 0 END),0) AS ProductClaimSettlementCredits,
+  ISNULL(SUM(CASE WHEN l.EntryDirection=N'debit' AND l.EntryReason=N'settlement' AND l.RefType IN(N'ProductTargetClaimRollover:source',N'ProductTargetClaimRollover:destination') THEN l.Amount ELSE 0 END),0) AS ProductClaimSettlementDebits
 `;
 
 /**
@@ -435,7 +440,7 @@ export async function getEmployeeLedgerBranchFinancialSummary(args: {
     ORDER BY b.BranchName
   `);
 
-  const branches = result.recordset.map((row: Record<string, unknown>) =>
+  const branches: EmpLedgerBranchFinancialRow[] = result.recordset.map((row: Record<string, unknown>) =>
     mapBranchFinancialRow(row),
   );
 
@@ -549,6 +554,8 @@ function mapEmployeeBranchBreakdown(row: Record<string, unknown>): EmpLedgerEmpl
     branchId: Number(row.BranchID),
     branchCode: String(row.BranchCode ?? ''),
     branchName: String(row.BranchName ?? ''),
+    exactTargetCredits: row.ExactTargetCredits == null ? undefined : roundMoney(Number(row.ExactTargetCredits)),
+    actualDeductionDebits: row.ActualDeductionDebits == null ? undefined : roundMoney(Number(row.ActualDeductionDebits)),
     salary,
     target,
     funding,
@@ -563,6 +570,8 @@ function mapEmployeeBranchBreakdown(row: Record<string, unknown>): EmpLedgerEmpl
     fundingCredits,
     repaymentCredits,
     settlementCredits,
+    productClaimSettlementCredits: roundMoney(Number(row.ProductClaimSettlementCredits??0)),
+    productClaimSettlementDebits: roundMoney(Number(row.ProductClaimSettlementDebits??0)),
     advanceDebits,
     payoutDebits,
     deductionDebits,
@@ -583,6 +592,8 @@ function sumBranchBreakdowns(
   | 'deductionDebits'
   | 'settlementCredits'
   | 'settlementDebits'
+  | 'productClaimSettlementCredits'
+  | 'productClaimSettlementDebits'
   | 'balance'
   | 'revenue'
   | 'payoutWithinDues'
@@ -612,6 +623,8 @@ function sumBranchBreakdowns(
     deductionDebits,
     settlementCredits,
     settlementDebits,
+    productClaimSettlementCredits: roundMoney(parts.reduce((s,p)=>s+(p.productClaimSettlementCredits??0),0)),
+    productClaimSettlementDebits: roundMoney(parts.reduce((s,p)=>s+(p.productClaimSettlementDebits??0),0)),
     balance,
     revenue: roundMoney(fundingCredits + repaymentCredits),
     payoutWithinDues,
@@ -838,7 +851,7 @@ export async function getEmployeeLedgerSummary(
 
 export async function getEmployeeAllTimeBalance(
   empId: number,
-  transaction?: sql.Transaction,
+  transaction?: SqlTransaction,
 ): Promise<number> {
   const db = await getPool();
   const req = transaction ? new sql.Request(transaction) : db.request();
@@ -857,7 +870,7 @@ export async function getEmployeeAllTimeBalance(
 export async function getEmployeeBranchBalance(
   empId: number,
   branchId: number,
-  transaction?: sql.Transaction,
+  transaction?: SqlTransaction,
 ): Promise<number> {
   const db = await getPool();
   const req = transaction ? new sql.Request(transaction) : db.request();
@@ -882,7 +895,7 @@ export async function getEmployeeMonthlyBranchBalance(
   empId: number,
   branchId: number,
   month: string,
-  transaction?: sql.Transaction,
+  transaction?: SqlTransaction,
 ): Promise<number> {
   const monthError = validateLedgerMonth(month);
   if (monthError) {

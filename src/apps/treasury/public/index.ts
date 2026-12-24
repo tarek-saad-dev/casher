@@ -12,3 +12,5 @@ export { isTreasuryOwnedSaleCashMove, removeSaleCashMove } from '../internal/rem
 export type { RemoveSaleCashMoveInput, RemoveSaleCashMoveResult } from '../internal/removeSaleCashMove';
 export { transferLegacySaleCashMove } from '../internal/transferLegacySaleCashMove';
 export { defaultSaleIdempotencyKey } from '../internal/saleCommandFingerprint';
+
+export { reverseLegacySaleForCorrection } from '../internal/reverseLegacySaleForCorrection';

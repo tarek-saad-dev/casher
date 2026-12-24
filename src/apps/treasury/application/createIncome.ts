@@ -55,9 +55,9 @@ export async function createIncomeThroughTreasury(
   const catRes = await new sql.Request(tx)
     .input('expInId', sql.Int, input.categoryId)
     .input('tenantId', sql.UniqueIdentifier, ports.tenantId)
-    .query(`SELECT 1 FROM dbo.TblExpINCat WHERE ExpINID = @expInId AND TenantId = @tenantId`);
+    .query(`SELECT 1 FROM dbo.TblExpINCat WHERE ExpINID = @expInId AND TenantId = @tenantId AND ISNULL(LTRIM(RTRIM(CatName)), N'') COLLATE Latin1_General_100_BIN2 <> N'معادلة'`);
   if (catRes.recordset.length === 0) {
-    throw new Error('تصنيف الإيراد غير موجود');
+    throw new Error('تصنيف الإيراد غير موجود أو مخصص للمراجعة التاريخية');
   }
 
   const pmRes = await new sql.Request(tx)
