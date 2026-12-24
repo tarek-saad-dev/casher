@@ -22,8 +22,8 @@ describe('canonical migration reconciliation (captured staging metadata only)', 
   it('keeps every staged identity and checksum, with the referral set moved from 030-038 to 040-048', () => {
     assertDrvoMigrationManifestValid();
     // 40 from the reconciled set plus 049 cut-club-reward-command, 050 cut-club-reward-pricing-v2, 051 cut-club-mystery-box
-    // and 052 cut-club-referral-tree (not part of the captured staging ledger).
-    expect(DRVO_MIGRATIONS).toHaveLength(44);
+    // 052 cut-club-referral-tree and 053 manual-only accounting bundle (not part of captured staging ledger).
+    expect(DRVO_MIGRATIONS).toHaveLength(45);
     expect(DRVO_MIGRATIONS[40]?.migrationKey).toBe('cut-club-reward-command');
     expect(DRVO_MIGRATIONS[41]?.migrationKey).toBe('cut-club-reward-pricing-v2');
     expect(DRVO_MIGRATIONS[42]?.migrationKey).toBe('cut-club-mystery-box');
