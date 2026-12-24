@@ -13,9 +13,10 @@ const money=(v:unknown)=>{
  const n=Number(v);return v!==null&&v!==undefined&&Number.isSafeInteger(n)&&n>=0?n:null;
 };
 export const historicalProductPayoutSql=`
-SELECT cm.ID AS cashMoveId,cm.invID AS documentId,CONVERT(bigint,cm.GrandTolal*100) AS amountMinor,cm.PaymentMethodID,
+SELECT TOP(10) cm.ID AS cashMoveId,cm.invID AS documentId,CONVERT(bigint,cm.GrandTolal*100) AS amountMinor,cm.PaymentMethodID,
   CONVERT(nvarchar(10),cm.invDate,23) AS movementDate,
   emp.EmpID AS directEmployeeId,
+  CASE WHEN ISNULL(cm.EmpID,0)>0 AND emp.EmpID IS NULL THEN 1 ELSE 0 END AS directIdentityConflict,
   CASE WHEN maps.employeeCount=1 THEN maps.employeeId END AS mappedEmployeeId,
   CASE WHEN ISNULL(cm.Notes,N'') LIKE N'%محمد%شعبان%' THEN 1 ELSE 0 END AS noteCandidate,
   links.linkCount,links.debitMinor,links.linkEmployeeId
@@ -29,11 +30,11 @@ OUTER APPLY(
  WHERE m.ExpINID=cm.ExpINID AND m.IsActive=1 AND m.TxnKind=N'advance'
 ) maps
 OUTER APPLY(
- SELECT COUNT_BIG(*) AS linkCount,SUM(CASE WHEN l.EntryDirection=N'debit' AND l.RefType=N'TblCashMove' AND l.RefID=cm.ID
+ SELECT COUNT_BIG(*) AS linkCount,SUM(CASE WHEN e.EmpID IS NOT NULL AND l.EntryDirection=N'debit' AND l.RefType=N'TblCashMove' AND l.RefID=cm.ID
     AND l.EntryReason IN(N'advance',N'payout') THEN CONVERT(bigint,l.Amount*100) END) AS debitMinor,
-    MIN(CASE WHEN l.EntryDirection=N'debit' AND l.RefType=N'TblCashMove' AND l.RefID=cm.ID THEN l.EmpID END) AS linkEmployeeId
+    MIN(CASE WHEN e.EmpID IS NOT NULL AND l.EntryDirection=N'debit' AND l.RefType=N'TblCashMove' AND l.RefID=cm.ID THEN l.EmpID END) AS linkEmployeeId
  FROM dbo.TblEmpLedgerEntry l
- JOIN dbo.TblEmp e ON e.EmpID=l.EmpID AND e.TenantId=@tenant
+ LEFT JOIN dbo.TblEmp e ON e.EmpID=l.EmpID AND e.TenantId=@tenant
  WHERE l.CashMoveID=cm.ID AND l.BranchID=@branch AND l.IsVoided=0
 ) links
 WHERE cm.BranchID=@branch AND cm.invType=N'مصروفات' AND cm.inOut=N'out'
@@ -44,7 +45,8 @@ WHERE cm.BranchID=@branch AND cm.invType=N'مصروفات' AND cm.inOut=N'out'
   AND EXISTS(SELECT 1 FROM dbo.Location l JOIN dbo.Tenant t ON t.TenantId=l.TenantId
    JOIN dbo.TblBranch b ON b.BranchID=l.LegacyBranchId
    WHERE l.LegacyBranchId=@branch AND l.TenantId=@tenant AND l.BranchCode=N'GLEEM' AND l.Status=N'active'
-    AND b.BranchCode=N'GLEEM' AND b.IsActive=1 AND t.Code=N'CASHER_BOOT' AND t.Status=N'active');
+    AND b.BranchCode=N'GLEEM' AND b.IsActive=1 AND t.Code=N'CASHER_BOOT' AND t.Status=N'active')
+ORDER BY cm.invID,cm.ID;
 -- Exact-value candidate invoices are review hints only, never a seller or payout link.
 ;WITH candidates AS (
  SELECT h.invID AS invoiceId,h.invType AS invoiceType,CONVERT(nvarchar(10),h.invDate,23) AS invoiceDate,
@@ -70,7 +72,7 @@ export function projectHistoricalProductPayoutPreview(scope:Scope,sources:readon
   const row=matched.length===1?matched[0]:null;
   const exact=Boolean(row&&int(row.cashMoveId)&&int(row.PaymentMethodID)&&money(row.amountMinor)===doc.expectedMinor&&row.movementDate===date);
   const direct=row&&int(row.directEmployeeId),mapped=row&&int(row.mappedEmployeeId);
-  const identityConflict=direct!==null&&mapped!==null&&direct!==mapped;
+  const identityConflict=Number(row?.directIdentityConflict)===1||(direct!==null&&mapped!==null&&direct!==mapped);
   const recipient=exact&&!identityConflict?(direct??mapped):null;
   const ledgerCount=exact?money(row?.linkCount):null;
   return {

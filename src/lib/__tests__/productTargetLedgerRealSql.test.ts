@@ -334,6 +334,91 @@ describe.runIf(process.env.PRODUCT_LEDGER_FIXTURE==='1')('product ledger and pay
       expect(await inTx(tx=>getEmployeeMonthlyBranchBalance(3,7,'2026-12',tx))).toBe(sourceBalance);
       expect(await inTx(tx=>getEmployeeMonthlyBranchBalance(3,7,'2027-01',tx))).toBe(destBalance);
       expect(await cash()).toEqual(beforeRolloverCash);
+
+      // Product claim rollovers keep the source immutable and use two noncash
+      // settlement legs only. Verify actual later-month allocation and caps.
+      await migrate('db/migrations/proposed-product-target-claim-rollover.sql');
+      await migrate('db/migrations/proposed-product-target-claim-rollover.sql');
+      const {applyProductClaimRollover,readProductClaimBalances,assertProductCreditCanReverseAfterRollover,readVerifiedProductClaimSettlementTotals}=await import('@/lib/services/productTargetClaimRolloverService');
+      const {readProductPostingById}=await import('@/lib/services/productTargetLedgerService');
+      await pool.request().batch(`
+        INSERT dbo.TblinvServHead(invID,invType,BranchID,UserID,GrandTotal,invDate) VALUES(110,N'مبيعات',7,1,100,'2026-12-20');
+        INSERT dbo.TblinvServDetail VALUES(110,N'مبيعات',N'pro');
+        INSERT dbo.ProductTargetEarning VALUES('${tenant}',7,N'مبيعات',110,3,1,'2026-12-20',10000,2000,'${key(110)}');
+      `);
+      const rolledCredit=await inTx(tx=>postProductTargetCredit(tx,scope,source(110),3));
+      if(rolledCredit.kind!=='credit')throw Error('missing rollover source');
+      const claimId=rolledCredit.posting.PostingID;
+      const command={employeeId:3,creditPostingId:claimId,sourceMonth:'2026-12',destinationMonth:'2027-01',amountMinor:600,requestId:key(480),reason:'fixture partial product rollover'};
+      const beforeClaim=await totals(),beforeClaimCash=await cash();
+      await expect(inTx(tx=>applyProductClaimRollover(tx,scope,command))).rejects.toThrow('disabled');
+      vi.stubEnv('PRODUCT_TARGET_CLAIM_ROLLOVER_ENABLED','true');
+      await expect(inTx(tx=>applyProductClaimRollover(tx,{...scope,tenantId:other},command))).rejects.toThrow();
+      await expect(inTx(tx=>applyProductClaimRollover(tx,scope,{...command,employeeId:2}))).rejects.toThrow();
+      await expect(inTx(tx=>applyProductClaimRollover(tx,scope,{...command,amountMinor:2001}))).rejects.toThrow();
+      await pool.request().query("EXEC(N'CREATE TRIGGER dbo.FixtureClaimFailure ON dbo.ProductTargetClaimRollover AFTER INSERT AS THROW 51999, ''fixture claim rollback'', 1;')");
+      await expect(inTx(tx=>applyProductClaimRollover(tx,scope,command))).rejects.toThrow('fixture claim rollback');
+      expect(await totals()).toEqual(beforeClaim);
+      await pool.request().query('DROP TRIGGER dbo.FixtureClaimFailure;');
+      const firstMove=await inTx(tx=>applyProductClaimRollover(tx,scope,command));
+      expect((await inTx(tx=>applyProductClaimRollover(tx,scope,command))).idempotentReplay).toBe(true);
+      await expect(inTx(tx=>applyProductClaimRollover(tx,scope,{...command,amountMinor:601}))).rejects.toThrow('replay');
+      expect(await totals()).toEqual({...beforeClaim,ledgerCount:beforeClaim.ledgerCount+2});
+      expect(await cash()).toEqual(beforeClaimCash);
+      expect((await inTx(tx=>readProductWithdrawalPurpose(tx,scope,3,'2026-12'))).options.find(v=>v.postingId===claimId)?.remainingMinor).toBe(1400);
+      expect((await inTx(tx=>readProductWithdrawalPurpose(tx,scope,3,'2027-01'))).options.find(v=>v.postingId===claimId)?.remainingMinor).toBe(600);
+      await expect(inTx(tx=>assertProductCreditCanReverseAfterRollover(tx,scope,claimId))).rejects.toThrow('rollovers');
+      await expect(pool.request().query('UPDATE dbo.TblEmpLedgerEntry SET Amount=1 WHERE ID='+firstMove.sourceEntryId)).rejects.toThrow('immutable');
+      const reverse={...command,requestId:key(481),originalMoveId:firstMove.moveId,reason:'fixture undo product rollover'};
+      await inTx(tx=>applyProductClaimRollover(tx,scope,reverse));
+      expect((await inTx(tx=>applyProductClaimRollover(tx,scope,reverse))).idempotentReplay).toBe(true);
+      await inTx(tx=>assertProductCreditCanReverseAfterRollover(tx,scope,claimId));
+      expect((await inTx(tx=>readProductWithdrawalPurpose(tx,scope,3,'2027-01'))).options).toHaveLength(0);
+      const secondMove=await inTx(tx=>applyProductClaimRollover(tx,scope,{...command,requestId:key(482)}));
+      const payoutRow=await pool.request().query(`
+       INSERT dbo.TblCashMove(ID,invType,inOut,BranchID,invDate,ExpINID,PaymentMethodID,GrandTolal,IsReversed,ReversalOfCashMoveId,invID)
+       VALUES(9999,N'مصروفات',N'out',7,'2027-01-02',5,1,2,0,NULL,10000);
+       INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID,CashMoveID,IsVoided)
+       OUTPUT INSERTED.ID VALUES(7,3,'2027-01-02',N'debit',N'advance',2,N'2027-01',N'TblCashMove',9999,9999,0);`);
+      const payoutId=payoutRow.recordset[0].ID;
+      await inTx(tx=>allocateProductTargetPayout(tx,scope,allocation(claimId,payoutId,200,483)));
+      expect((await inTx(tx=>readVerifiedProductAllocatedWithdrawals(tx,scope,'2027-01',3))).rows[0].allocatedAdvanceMinor).toBe(200);
+      expect((await inTx(tx=>readProductWithdrawalPurpose(tx,scope,3,'2027-01'))).options.find(v=>v.postingId===claimId)?.remainingMinor).toBe(400);
+      await expect(inTx(tx=>applyProductClaimRollover(tx,scope,{...reverse,requestId:key(484),originalMoveId:secondMove.moveId}))).rejects.toThrow('remaining');
+      await expect(inTx(tx=>allocateProductTargetPayout(tx,scope,allocation(claimId,payoutId,1,485)))).rejects.toThrow('exceeds');
+      expect((await inTx(async tx=>readProductClaimBalances(tx,scope,await readProductPostingById(tx,scope,claimId)))).remaining.get('2026-12')).toBe(1400);
+      expect((await totals()).productBalance).toBe(beforeClaim.productBalance);
+      expect((await totals()).ordinarySalary).toBe(beforeClaim.ordinarySalary);
+
+      const {productClaimFundingOpeningSql}=await import('@/lib/treasury/employeeFundingOpeningSql');
+      const {addProductClaimFundingOpening}=await import('@/lib/hr/employeeMonthCarryover');
+      const typedOpening=async(branchId:number,month:string)=>{
+        const r=await pool.request().input('tenantId',genuineSql.UniqueIdentifier,tenant).input('branchId',genuineSql.Int,branchId).input('month',genuineSql.NVarChar(7),month).query(productClaimFundingOpeningSql);
+        const sets=r.recordsets as unknown as [any[],{present:number;typedCount:number}[]];
+        return addProductClaimFundingOpening({status:'verified',openingEmployeeFunding:100,actualInflow:20,actualOutflow:2,availableInflow:120,availableBalance:118},{tenantId:tenant,branchId,month,rows:sets[0],typedCount:sets[1][0].typedCount,present:sets[1][0].present===1});
+      };
+      expect(await inTx(tx=>readVerifiedProductClaimSettlementTotals(tx,scope,'2027-01'))).toEqual([{employeeId:3,productClaimSettlementCredits:12,productClaimSettlementDebits:6}]);
+      expect(await typedOpening(7,'2027-01')).toMatchObject({openingEmployeeFunding:100,openingProductTargetFunding:6,productOpeningStatus:'verified',availableInflow:126,availableBalance:124});
+      expect(await typedOpening(7,'2026-12')).toMatchObject({openingProductTargetFunding:0,productOpeningStatus:'verified'});
+      expect(await typedOpening(8,'2027-01')).toMatchObject({openingProductTargetFunding:0,productOpeningStatus:'verified'});
+      // Dashboard: January has no original sales, but actually paid 2 EGP
+      // from December's carried 6 EGP claim, with 4 EGP still available.
+      await pool.request().batch(`
+        ALTER TABLE dbo.TblEmp ADD EmpName nvarchar(255) NOT NULL DEFAULT N'Fixture';
+        ALTER TABLE dbo.TblinvServDetail ADD ProID int NOT NULL DEFAULT 1;
+        ALTER TABLE dbo.ProductTargetEarning ADD ProvenCogsMinor bigint null;
+        CREATE TABLE dbo.TblPro(ProID int,TenantId uniqueidentifier,ProType nvarchar(20),CatID int);
+        CREATE TABLE dbo.TblCat(CatID int,TenantId uniqueidentifier,CatType nvarchar(20));
+        CREATE TABLE dbo.ProductTargetCorrectionLink(CorrectionEventId uniqueidentifier,TenantID uniqueidentifier,BranchID int,InvType nvarchar(20),InvID int,SourceRequestID uniqueidentifier,RevisionNo int,PriorCorrectionEventId uniqueidentifier null,Kind nvarchar(30),EffectiveCogsMinor bigint null);
+        CREATE TABLE dbo.TblInvoiceCorrectionEvent(CorrectionEventId uniqueidentifier,TenantId uniqueidentifier,BranchId int,InvoiceType nvarchar(20),InvoiceId int,Disposition nvarchar(20),ReversalVerified bit,BeforeTotal decimal(19,2),AfterTotal decimal(19,2));
+      `);
+      const {readProductClaimDashboard}=await import('@/lib/reports/productClaimDashboard');
+      const january=await inTx(tx=>readProductClaimDashboard(tx,scope,'2027-01-01','2027-01-31',{invoiceCount:0,total:0}));
+      expect(january).toMatchObject({earnedMinor:0,completeEarnedCoverage:true,paid:{status:'verified',paidMinor:0},outstandingMinor:0,
+        paidInMonthMinor:200,reversedPaidInMonthMinor:0,availableClaimInMonthMinor:400});
+      await pool.request().query("INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID,IsVoided) VALUES(7,3,'2027-01-01',N'credit',N'settlement',1,N'2027-01',N'ProductTargetClaimRollover:destination',999999,0)");
+      expect(await typedOpening(7,'2027-01')).toMatchObject({openingEmployeeFunding:100,openingProductTargetFunding:0,productOpeningStatus:'review',availableInflow:120,availableBalance:118});
+      await expect(inTx(tx=>readVerifiedProductClaimSettlementTotals(tx,scope,'2027-01'))).rejects.toThrow('mismatch');
     }finally{vi.unstubAllEnvs();await pool.close();}
   },90000);
 });

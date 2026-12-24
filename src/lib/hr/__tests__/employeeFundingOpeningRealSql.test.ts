@@ -1,7 +1,7 @@
 import sql from 'mssql';
 import { expect, it } from 'vitest';
 import { projectEmployeeFundingOpening, type FundingOpeningRow } from '../employeeMonthCarryover';
-import { employeeFundingOpeningSql } from '../../treasury/employeeFundingOpeningSql';
+import { employeeFundingOpeningSql, productClaimFundingOpeningSql } from '../../treasury/employeeFundingOpeningSql';
 const password=process.env.EMP_FUNDING_DISPOSABLE_PASSWORD;
 it.skipIf(!password)('executes exact scoped monthly reader, excludes reversal and foreign tenant', async()=>{
   const pool=await new sql.ConnectionPool({server:'127.0.0.1', database:'CasherFundingOpeningSmoke',user:'sa',password,options:{encrypt:false,trustServerCertificate:true}}).connect();
@@ -22,6 +22,9 @@ it.skipIf(!password)('executes exact scoped monthly reader, excludes reversal an
         (@e,@b,@r,'2026-12','2026-12-01','credit','settlement',@a)
         ${reversed ? ",(@e,@b,@r+':reverse','2026-11','2026-11-30','credit','settlement',@a),(@e,@b,@r+':reverse','2026-12','2026-12-01','debit','settlement',@a)" : ''};`);
     }
+    const noProduct=await pool.request().input('branchId',sql.Int,1).input('tenantId',sql.UniqueIdentifier,tenant).input('month',sql.NVarChar(7),'2026-12').query(productClaimFundingOpeningSql);
+    const sets=noProduct.recordsets as unknown as [any[],{present:number;typedCount:number}[]];
+    expect(sets[0]).toHaveLength(0);expect(sets[1][0]).toMatchObject({present:0,typedCount:0});
     for(const [branchId,expected,count] of [[1,11608.71,6],[2,6342.03,2]]){
       const rows=(await pool.request().input('branchId',sql.Int,branchId).input('tenantId',sql.UniqueIdentifier,tenant)
         .input('month',sql.NVarChar(7),'2026-12').query<FundingOpeningRow>(employeeFundingOpeningSql)).recordset;

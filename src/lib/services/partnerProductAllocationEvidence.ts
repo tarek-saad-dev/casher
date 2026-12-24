@@ -4,10 +4,11 @@ import {getPool,sql} from '@/lib/db';
 import {getSession} from '@/lib/session';
 import {PRODUCT_TARGET_CAPTURE_AVAILABLE} from '@/lib/sales/productTargetReleasePolicy';
 import {readVerifiedProductAllocatedWithdrawals,type VerifiedProductWithdrawalTotals} from './productTargetPayoutAllocationService';
+import {readVerifiedProductClaimSettlementTotals} from './productTargetClaimRolloverService';
 import {minorUnits,positiveId,uuid,type ProductTargetScope} from './productTargetLedgerService';
 
 export type ProductCashSlice={cashMoveId:number;employeeId:number;categoryId:number;allocatedMinor:number;cashAmountMinor:number};
-export type PartnerProductEvidence={employees:VerifiedProductWithdrawalTotals[];cashSlices:ProductCashSlice[]};
+export type PartnerProductEvidence={employees:VerifiedProductWithdrawalTotals[];cashSlices:ProductCashSlice[];settlements?:{employeeId:number;productClaimSettlementCredits:number;productClaimSettlementDebits:number}[]};
 const fail=(error:string):never=>{throw new Error(error);};
 
 /** The reader's existing allocation proof and this exact per-cash grouping
@@ -40,7 +41,8 @@ export async function readPartnerProductAllocationEvidenceInTransaction(tx:Trans
  }
  const expected=new Map(proof.rows.map(r=>[r.employeeId,minorUnits(r.allocatedAdvanceMinor+r.allocatedPayoutMinor)]));
  if(expected.size!==matched.size||[...expected].some(([id,v])=>matched.get(id)!==v))return fail('تجميع تخصيصات المنتجات لا يطابق دليل الدفتر');
- return {employees:proof.rows,cashSlices};
+ const settlements=await readVerifiedProductClaimSettlementTotals(tx,scope,month);
+ return {employees:proof.rows,cashSlices,settlements};
 }
 
 /** Explicit report gate is kept ON if capture is paused after release so

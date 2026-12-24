@@ -85,3 +85,14 @@ it.each([[1, 11608.71], [2, 6342.03], [7, 5000]])('keeps branch %i opening %f se
   }
 
 });
+
+it('keeps ordinary and product opening resources separate and rejects malformed claim evidence',async()=>{
+ const {addProductClaimFundingOpening}=await import('../employeeMonthCarryover');
+ const base={status:'verified' as const,openingEmployeeFunding:100,actualInflow:50,actualOutflow:20,availableInflow:150,availableBalance:130},tenantId='abc00000-0000-4000-8000-000000000001';
+ const move={moveId:1,tenantId,branchId:7,empId:2,creditPostingId:3,sourceMonth:'2026-12',destinationMonth:'2027-01',amountMinor:'600',kind:'move',originalMoveId:null,proof:1};
+ const input={tenantId,branchId:7,month:'2027-01',rows:[move],typedCount:1,present:true};
+ expect(addProductClaimFundingOpening(base,input)).toMatchObject({openingEmployeeFunding:100,openingProductTargetFunding:6,productOpeningStatus:'verified',availableInflow:156,availableBalance:136});
+ expect(addProductClaimFundingOpening(base,{...input,rows:[move,{...move,moveId:2,kind:'reverse',originalMoveId:1}],typedCount:2})).toMatchObject({openingProductTargetFunding:0,productOpeningStatus:'verified',availableBalance:130});
+ for(const rows of [[{...move,proof:0}],[{...move,branchId:8}],[move,move],[{...move,sourceMonth:'2027-01'}]])expect(addProductClaimFundingOpening(base,{...input,rows,typedCount:rows.length})).toMatchObject({openingEmployeeFunding:100,openingProductTargetFunding:0,productOpeningStatus:'review',availableBalance:130});
+ expect(addProductClaimFundingOpening(base,{...input,rows:[],typedCount:0,present:false})).toMatchObject({openingProductTargetFunding:0,productOpeningStatus:'verified'});
+});

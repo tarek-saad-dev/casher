@@ -28,12 +28,13 @@ export function buildProductDashboardAvailability(
   };
 }
 
-type SellerRow = { sellerName: unknown; invoiceCount: unknown; netMinor: unknown; earnedMinor: unknown; knownCostCount?:unknown;cogsMinor?:unknown };
+export type SellerRow = { sellerName: unknown; invoiceCount: unknown; netMinor: unknown; earnedMinor: unknown; knownCostCount?:unknown;cogsMinor?:unknown };
 type AllocationRow = { underReview: unknown; paidMinor: unknown };
 export type VerifiedProductTargets = Readonly<{
   status: 'verified'; verifiedInvoiceCount: number; completeEarnedCoverage: boolean; earnedMinor: number;
   sellers: readonly { sellerName: string; earnedMinor: number }[];
   costMinor?:number;profitMinor?:number;outstandingMinor?:number;
+  paidScope?:'earning-cohort';paidInMonthMinor?:number;reversedPaidInMonthMinor?:number;availableClaimInMonthMinor?:number;
   paid: { status: 'verified'; paidMinor: number } | { status: 'unavailable' | 'review' };
 }>;
 const minor = (v: unknown) => {
@@ -46,7 +47,7 @@ export function buildVerifiedProductTargets(
   rows: readonly SellerRow[] | undefined, allocation?: AllocationRow,
 ): VerifiedProductTargets | undefined {
   const cohortNet = minor(cohort?.cohortNetMinor);
-  if (!cohort || !rows?.length || rows.length > 300 || cohortNet === null
+  if (!cohort || !rows || (!rows.length&&summary.invoiceCount>0) || rows.length > 300 || cohortNet === null
     || cohort.cohortCount !== summary.invoiceCount || cohortNet !== Math.round(summary.total * 100)) return;
   let invoiceSum = 0, earnedSum = 0, netSum = 0, costSum=0, knownCostSum=0;
   const sellers: { sellerName: string; earnedMinor: number }[] = [];

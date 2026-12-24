@@ -118,6 +118,9 @@ export interface EmpLedgerEmployeeBranchBreakdown {
   payoutDebits: number;
   deductionDebits: number;
   settlementDebits: number;
+  /** Typed product claim movement; exclude from company payout coverage. */
+  productClaimSettlementCredits?: number;
+  productClaimSettlementDebits?: number;
 }
 
 export interface EmpLedgerEmployeeSummaryRow {
@@ -134,6 +137,9 @@ export interface EmpLedgerEmployeeSummaryRow {
   settlementCredits: number;
   /** Inter-branch settlement debits (outgoing) in the scoped branch set. */
   settlementDebits: number;
+  /** Typed product claim movement; exclude from company payout coverage. */
+  productClaimSettlementCredits?: number;
+  productClaimSettlementDebits?: number;
   balance: number;
   /** Sum of per-branch balances over every tenant table branch. */
   overallBalance: number;

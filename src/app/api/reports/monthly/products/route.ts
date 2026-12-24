@@ -4,6 +4,7 @@ import { getPool, sql } from '@/lib/db';
 import { isReportBranchScope, resolveReportBranchScope } from '@/lib/branch';
 import { getMonthDateRange, parseMonthYearParams, validateMonthYear } from '@/lib/reportMonthUtils';
 import { buildProductDashboardAvailability, buildVerifiedProductTargets, type ProductQuantityRanking } from '@/lib/reports/productDashboardAvailability';
+import { readProductClaimDashboard } from '@/lib/reports/productClaimDashboard';
 import { productTargetDashboardReadSql } from '@/lib/reports/productTargetDashboardReadSql';
 import { PRODUCT_REPORT_SQL } from '@/lib/reports/productInvoiceReport';
 
@@ -71,12 +72,29 @@ async function readOptionalTargets(
   db: Awaited<ReturnType<typeof getPool>>, auth: AuthResult, branchId: number,
   startDate: string, endDate: string, summary: { invoiceCount: number; total: number },
 ) {
-  if (process.env.PRODUCT_TARGET_DASHBOARD_READ_ENABLED !== 'true' || !summary.invoiceCount
+  const claimRead=process.env.PRODUCT_TARGET_CLAIM_DASHBOARD_READ_ENABLED==='true'||process.env.PRODUCT_TARGET_CLAIM_ROLLOVER_ENABLED==='true';
+  if (process.env.PRODUCT_TARGET_DASHBOARD_READ_ENABLED !== 'true' || (!summary.invoiceCount&&!claimRead)
     || auth.activeBranchId !== branchId || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(auth.tenantId)) return;
   try {
     const hr = await requirePageAccess('/admin/hr');
     if (!isAuthResult(hr) || hr.userId !== auth.userId || hr.activeBranchId !== branchId
       || hr.tenantId.toLowerCase() !== auth.tenantId.toLowerCase()) return;
+    if(claimRead){
+      const tx=new sql.Transaction(db);
+      try{
+        await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+        const proof=await readProductClaimDashboard(tx,{tenantId:auth.tenantId,branchId,actorUserId:auth.userId},startDate,endDate,summary);
+        await tx.commit();return proof;
+      }catch{
+        try{await tx.rollback();}catch{/* already rolled back */}
+        // Never fall back to the old same-month allocation interpretation when
+        // claim semantics are present but cannot be proved.
+        const result=await db.request().input('branchId',sql.Int,branchId).input('tenantId',sql.UniqueIdentifier,auth.tenantId)
+          .input('startDate',sql.Date,startDate).input('endDate',sql.Date,endDate).query(productTargetDashboardReadSql(false));
+        const sets=result.recordsets as unknown as [{cohortCount:number;cohortNetMinor:unknown}[],{sellerName:unknown;invoiceCount:unknown;netMinor:unknown;earnedMinor:unknown;knownCostCount?:unknown;cogsMinor?:unknown}[]];
+        return buildVerifiedProductTargets(summary,sets[0]?.[0],sets[1]);
+      }
+    }
     const query = (paid: boolean) => db.request().input('branchId', sql.Int, branchId)
       .input('tenantId', sql.UniqueIdentifier, auth.tenantId)
       .input('startDate', sql.Date, startDate).input('endDate', sql.Date, endDate)

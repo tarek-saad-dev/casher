@@ -1,6 +1,6 @@
 import { separatedProductInvoiceSql } from './companyInvoiceScope';
 // Optional read-only projection of ProductTargetLedgerPosting v1. Never use current purchase prices or identify a seller from the checkout operator.
-export function productTargetDashboardReadSql(allocations = false) {
+export function productTargetDashboardReadSql(allocations = false,includePostingProofIds=false) {
   return `
 SELECT TOP (10001) h.invID, h.invType, CONVERT(date,h.invDate) AS businessDate, h.UserID AS operatorId, h.GrandTotal*100 AS invoiceNet
 INTO #targetInvoices FROM dbo.TblinvServHead h
@@ -13,7 +13,7 @@ BEGIN
   SELECT CAST(0 AS int) AS cohortCount, CAST(NULL AS decimal(19,0)) AS cohortNetMinor;
   RETURN;
 END;
-SELECT COUNT(*) AS cohortCount, CAST(SUM(invoiceNet) AS decimal(19,0)) AS cohortNetMinor
+SELECT COUNT(*) AS cohortCount, CAST(COALESCE(SUM(invoiceNet),0) AS decimal(19,0)) AS cohortNetMinor
 FROM #targetInvoices HAVING COUNT(*)=COUNT(invoiceNet);
 SELECT NULLIF(p.PostingID,0) AS PostingID,p.SellerEmpID,p.TenantID,p.BranchID,p.BusinessDate,p.PayrollMonth,p.EarnedMinor,p.NetMinor,
   CONVERT(nvarchar(255),emp.EmpName) AS sellerName,
@@ -103,6 +103,7 @@ SELECT TOP (301) MAX(sellerName) AS sellerName, COUNT(*) AS invoiceCount,
   SUM(CAST(NetMinor AS decimal(19,0))) AS netMinor, SUM(CAST(EarnedMinor AS decimal(19,0))) AS earnedMinor,
   COUNT(ProvenCogsMinor) AS knownCostCount,SUM(CAST(ProvenCogsMinor AS decimal(19,0))) AS cogsMinor
 FROM #targetCredits GROUP BY SellerEmpID ORDER BY SUM(CAST(EarnedMinor AS decimal(19,0))) DESC,SellerEmpID;
+${includePostingProofIds?"SELECT TOP(501) PostingID,EarnedMinor FROM #targetCredits WHERE PostingID IS NOT NULL ORDER BY PostingID;":''}
 ${allocations ? ALLOCATION_SQL : ''}
 DROP TABLE #targetCredits;
 DROP TABLE #targetInvoices;

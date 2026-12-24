@@ -48,6 +48,7 @@ export type FundingOpeningRow = {
 };
 export type EmployeeFundingOpening = {
   status: 'verified' | 'review'; openingEmployeeFunding: number;
+  openingProductTargetFunding?:number; productOpeningStatus?:'verified'|'review';
   actualInflow: number; actualOutflow: number; availableInflow: number; availableBalance: number;
 };
 const carryRefPattern = /^MonthCarryover:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(:reverse)?$/i;
@@ -123,4 +124,31 @@ export function employeeFundingMonthForScope(params: URLSearchParams): string | 
       from.slice(0,7) !== to.slice(0,7) || !monthPattern.test(from.slice(0,7))) return null;
   const time = Date.parse(to + 'T00:00:00Z');
   return Number.isFinite(time) && new Date(time).toISOString().slice(0,10) === to ? from.slice(0,7) : null;
+}
+
+export type ProductClaimOpeningRow={moveId:number;tenantId:string;branchId:number;empId:number;creditPostingId:number;sourceMonth:string;destinationMonth:string;amountMinor:number|string;kind:string;originalMoveId:number|null;proof:number};
+/** Opening product claim is retained employee money, not new income. */
+export function addProductClaimFundingOpening(base:EmployeeFundingOpening,input:{tenantId:string;branchId:number;month:string;rows:ProductClaimOpeningRow[];typedCount:number;present:boolean}):EmployeeFundingOpening{
+ const review=():EmployeeFundingOpening=>({...base,openingProductTargetFunding:0,productOpeningStatus:'review'});
+ if(!monthPattern.test(input.month)||!Number.isSafeInteger(input.branchId)||input.branchId<=0||!Number.isSafeInteger(input.typedCount)||input.typedCount<0||input.rows.length>2000||input.rows.length!==input.typedCount||(!input.present&&input.typedCount!==0))return review();
+ try{
+  const moves=new Map<number,ProductClaimOpeningRow>(),reverse=new Set<number>();
+  let amount=0;
+  for(const row of input.rows){
+    const n=Number(row.amountMinor);
+    if(!Number.isSafeInteger(n)||n<=0||typeof row.amountMinor==='string'&&!/^\d+$/.test(row.amountMinor)||!Number.isSafeInteger(row.moveId)||row.moveId<=0||moves.has(row.moveId)||!Number.isSafeInteger(row.empId)||row.empId<=0||!Number.isSafeInteger(row.creditPostingId)||row.creditPostingId<=0||
+      row.tenantId.toLowerCase()!==input.tenantId.toLowerCase()||row.branchId!==input.branchId||row.destinationMonth!==input.month||!monthPattern.test(row.sourceMonth)||row.sourceMonth>=row.destinationMonth||row.proof!==1)return review();
+    moves.set(row.moveId,row);
+    if(row.kind==='move'&&row.originalMoveId===null)amount+=n;
+    else if(row.kind==='reverse'&&row.originalMoveId!==null){
+      const old=moves.get(row.originalMoveId);
+      if(!old||old.kind!=='move'||reverse.has(old.moveId)||old.empId!==row.empId||old.creditPostingId!==row.creditPostingId||old.sourceMonth!==row.sourceMonth||Number(old.amountMinor)!==n)return review();
+      reverse.add(old.moveId);amount-=n;
+    }else return review();
+    if(!Number.isSafeInteger(amount)||amount<0)return review();
+  }
+  const inflow=cents(base.availableInflow)+amount,balance=cents(base.availableBalance)+amount;
+  if(!Number.isSafeInteger(inflow)||!Number.isSafeInteger(balance))return review();
+  return {...base,openingProductTargetFunding:amount/100,productOpeningStatus:'verified',availableInflow:inflow/100,availableBalance:balance/100};
+ }catch{return review();}
 }

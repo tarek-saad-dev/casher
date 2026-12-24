@@ -143,7 +143,10 @@ function ProductDashboard({ dashboard }: { dashboard?: ProductDashboardAvailabil
               <span>{seller.sellerName}</span><span>{currency.format(seller.earnedMinor / 100)}</span>
             </li>
           ))}</ul>
-          {targets.paid.status === 'verified' && <p>المدفوع بالتخصيص الموثَّق: {currency.format(targets.paid.paidMinor / 100)}. ده مش تأكيد إن كل الصرف متربط.</p>}
+          {targets.paid.status === 'verified' && <p>{targets.paidScope==='earning-cohort'?'المدفوع من استحقاقات فواتير الشهر (كل الفترات حتى الآن)':'المدفوع بالتخصيص الموثَّق'}: {currency.format(targets.paid.paidMinor / 100)}.{targets.paidScope!=='earning-cohort'?' ده مش تأكيد إن كل الصرف متربط.':''}</p>}
+          {targets.paidInMonthMinor!==undefined&&<p>الصرف الفعلي لتارجت المنتجات في الشهر: {currency.format(targets.paidInMonthMinor/100)}</p>}
+          {targets.availableClaimInMonthMinor!==undefined&&<p>المتاح في حساب تارجت منتجات الشهر (شامل المرحّل): {currency.format(targets.availableClaimInMonthMinor/100)}</p>}
+          {(targets.reversedPaidInMonthMinor??0)>0&&<p className="text-warning">صرف مثبت على استحقاق أُلغي لاحقًا: {currency.format((targets.reversedPaidInMonthMinor??0)/100)}؛ يحتاج تسوية.</p>}
           {targets.paid.status === 'review' && <p>تخصيصات الصرف محتاجة مراجعة؛ المدفوع والمتبقي غير متاحين.</p>}
         </section>
       )}

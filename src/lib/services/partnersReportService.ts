@@ -380,6 +380,7 @@ export function mapPartnersEmployeeRows(input: {
   const advancesById = new Map(advanceRows.map((row) => [row.employeeId, row]));
   const ledgerById = new Map(ledgerSummaryEmployees.map((row) => [row.empId, row]));
   const productByEmployee=new Map(productEvidence?.employees.map(row=>[row.employeeId,row])??[]);
+  const productSettlements=new Map(productEvidence?.settlements?.map(row=>[row.employeeId,row])??[]);
   const ledgerActiveEmployeeIds = ledgerSummaryEmployees
     .filter(
       (row) =>
@@ -422,8 +423,14 @@ export function mapPartnersEmployeeRows(input: {
       salaryAndTarget: liveSalaryAndTarget,
       revenue: fundingCredits,
     });
-    const ordinarySettlementCredits=roundMoney((ledger?.settlementCredits??0)-(ledger?.productClaimSettlementCredits??0));
-    const ordinarySettlementDebits=roundMoney((ledger?.settlementDebits??0)-(ledger?.productClaimSettlementDebits??0));
+    const typedSettlement=productSettlements.get(employeeId);
+    const productSettlementCredits=typedSettlement?.productClaimSettlementCredits??0;
+    const productSettlementDebits=typedSettlement?.productClaimSettlementDebits??0;
+    if(roundMoney(ledger?.productClaimSettlementCredits??0)!==productSettlementCredits||
+       roundMoney(ledger?.productClaimSettlementDebits??0)!==productSettlementDebits)
+      throw Error('Product claim settlement evidence does not match company ledger totals');
+    const ordinarySettlementCredits=roundMoney((ledger?.settlementCredits??0)-productSettlementCredits);
+    const ordinarySettlementDebits=roundMoney((ledger?.settlementDebits??0)-productSettlementDebits);
     if(ordinarySettlementCredits<0||ordinarySettlementDebits<0)throw Error('Product rollover exceeds total employee settlements');
     const liveAdvanceExcess = computePartnersAdvanceExcess({
       ...ordinary,

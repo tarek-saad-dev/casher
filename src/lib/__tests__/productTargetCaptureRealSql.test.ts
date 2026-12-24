@@ -107,6 +107,10 @@ describe.runIf(process.env.PRODUCT_CAPTURE_FIXTURE==='1')('product earning captu
       await pool.request().query('DROP TRIGGER dbo.CapturePostingFailure');
       await migrate('db/migrations/proposed-invoice-correction-event.sql');
       await migrate('db/migrations/proposed-product-target-correction-link.sql');
+      await migrate('db/migrations/proposed-invoice-correction-replacement.sql');
+      await migrate('db/migrations/proposed-product-target-claim-rollover.sql');
+      const readiness=await pool.request().batch(readFileSync('db/migrations/check-product-target-readiness.sql','utf8'));
+      expect((readiness.recordsets as unknown as {status:string}[][])[0].every(row=>row.status==='PASS')).toBe(true);
       const {recordInvoiceCorrectionEvent}=await import('@/lib/sales/invoiceCorrectionEvent');
       const {accountProductTargetCorrection,assertProductMutationCoordinated,registerProductCorrectionMutation,assertNoUncoordinatedProductMutation}=await import('@/lib/services/productTargetCorrectionService');
       const correctionScope={tenantId:tenant,branchId:7,actorUserId:1};
@@ -201,10 +205,12 @@ describe.runIf(process.env.PRODUCT_CAPTURE_FIXTURE==='1')('product earning captu
       await pool.request().batch(`
         ALTER TABLE dbo.TblCashMove ADD invID int null,EmpID int null,Notes nvarchar(100) null;
         ALTER TABLE dbo.TblBranch ADD BranchCode nvarchar(20) null;
-        UPDATE dbo.TblBranch SET BranchCode=N'GLEEM' WHERE BranchID=7;
         ALTER TABLE dbo.Location ADD BranchCode nvarchar(20) null,Status nvarchar(20) null;
-        UPDATE dbo.Location SET BranchCode=N'GLEEM',Status=N'active' WHERE LegacyBranchId=7;
         CREATE TABLE dbo.Tenant(TenantId uniqueidentifier primary key,Code nvarchar(30),Status nvarchar(20));
+      `);
+      await pool.request().batch(`
+        UPDATE dbo.TblBranch SET BranchCode=N'GLEEM' WHERE BranchID=7;
+        UPDATE dbo.Location SET BranchCode=N'GLEEM',Status=N'active' WHERE LegacyBranchId=7;
         INSERT dbo.Tenant VALUES('${tenant}',N'CASHER_BOOT',N'active');
         INSERT dbo.TblCashMove(ID,BranchID,PaymentMethodID,GrandTolal,inOut,IsReversed,ReversalOfCashMoveId,ExpINID,invDate,invType,invID,EmpID,Notes)
         VALUES(530,7,1,100,N'out',0,NULL,21,'2026-12-20',N'مصروفات',511550,2,N'محمد شعبان'),(531,7,1,150,N'out',0,NULL,21,'2026-12-20',N'مصروفات',511551,NULL,N'محمد شعبان');

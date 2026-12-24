@@ -1042,11 +1042,12 @@ export default function EmployeeLedgerPanel() {
                   entry.entryReason === 'target' &&
                   entry.refType === 'TblEmpDailyTarget' &&
                   entry.refId != null;
-                const carryover=isEmployeeMonthCarryover(entry);
+                const productCarryover=entry.refType==='ProductTargetClaimRollover:source'||entry.refType==='ProductTargetClaimRollover:destination';
+                const carryover=!productCarryover&&isEmployeeMonthCarryover(entry);
                 const isReversal=carryover && Boolean(entry.refType?.endsWith(':reverse'));
                 const alreadyReversed=carryover && reversedCarryovers.has(entry.empId+':'+entry.branchId+':'+entry.refType+':reverse');
                 const reasonLabel =
-                  carryover
+                  productCarryover ? 'ترحيل تارجت منتجات' : carryover
                     ? (isReversal?'عكس ترحيل':entry.entryDirection === 'debit' ? 'ترحيل صادر' : 'ترحيل وارد')
                     : entry.entryReason === 'target'
                     ? 'تارجت يومي'

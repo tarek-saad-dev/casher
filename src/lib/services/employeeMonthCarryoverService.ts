@@ -22,6 +22,17 @@ export async function assertProductCarryoverPurposeClear(tx:sql.Transaction,p:{t
       throw new MonthCarryoverError('شهر '+month+' يتضمن مستحق أو تسوية تارجت المنتجات لم تُقفل؛ يلزم ترحيل منتجات مستقل قبل تنفيذ الترحيل العادي.');
   }
 }
+/** With reviewed typed rollover enabled, ordinary withdrawal capacity excludes
+ * the funded product claim instead of blocking an unrelated ordinary balance. */
+export async function ordinaryMonthCarryoverCapacity(tx:sql.Transaction,p:{tenantId:string;userId:number;empId:number;branchId:number;sourceMonth:string;destinationMonth:string}){
+ if(process.env.PRODUCT_TARGET_CLAIM_ROLLOVER_ENABLED!=='true'){
+  await assertProductCarryoverPurposeClear(tx,{...p,months:[p.sourceMonth,p.destinationMonth]});
+  return null;
+ }
+ const current=await readProductWithdrawalPurpose(tx,{tenantId:p.tenantId,actorUserId:p.userId,branchId:p.branchId},p.empId,p.sourceMonth,true);
+ if(!current.available)throw new MonthCarryoverError('تعذر إثبات فصل تارجت المنتجات');
+ return current.capacity.ordinaryCapacityMinor/100;
+}
 export type MonthCarryoverCommand = {
   tenantId:string; userId:number; empId:number; branchId:number;
   sourceMonth:string; destinationMonth:string; amount:number;
@@ -64,7 +75,8 @@ export async function applyEmployeeMonthCarryover(tx:sql.Transaction,p:MonthCarr
       }
       return {success:true,reference:ref,sourceEntryId:Number(debit.ID),destinationEntryId:Number(credit.ID),amount:p.amount,idempotentReplay:true};
     }
-    await assertProductCarryoverPurposeClear(tx,{...p,months:[p.sourceMonth,p.destinationMonth]});
+    const ordinaryCapacity=await ordinaryMonthCarryoverCapacity(tx,p);
+    if(ordinaryCapacity!==null&&p.amount>ordinaryCapacity)throw new MonthCarryoverError('مبلغ الترحيل يتجاوز الرصيد العادي المتاح؛ اختر تارجت المنتجات مستقلًا.');
     // Match the existing monthly payroll lock contract when the legacy table exists.
     for(const month of [p.sourceMonth,p.destinationMonth]){
       const result=await req().input('y',sql.Int,Number(month.slice(0,4))).input('m',sql.Int,Number(month.slice(5))).query(`
@@ -166,7 +178,8 @@ export async function applyEmployeeMonthCarryoverReversal(tx:sql.Transaction,p:M
         throw new MonthCarryoverError('قيود العكس غير مكتملة');
       return {success:true,reference:reversalRef,amount,idempotentReplay:true};
     }
-    await assertProductCarryoverPurposeClear(tx,{...p,months:[source,destination]});
+    const ordinaryCapacity=await ordinaryMonthCarryoverCapacity(tx,{...p,sourceMonth:destination,destinationMonth:source});
+    if(ordinaryCapacity!==null&&amount>ordinaryCapacity)throw new MonthCarryoverError('الرصيد العادي المرحل لم يعد متاحًا بالكامل');
     for(const month of [source,destination]){
       const lock=await req().input('y',sql.Int,Number(month.slice(0,4))).input('m',sql.Int,Number(month.slice(5))).query(`
         DECLARE @locked bit=0;

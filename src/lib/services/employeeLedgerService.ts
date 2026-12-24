@@ -378,7 +378,9 @@ const LEDGER_BUCKET_SELECT = `
     WHEN l.ID IS NOT NULL
      AND l.EntryDirection = N'debit'
      AND l.EntryReason = N'settlement'
-    THEN l.Amount ELSE 0 END), 0) AS SettlementDebits
+    THEN l.Amount ELSE 0 END), 0) AS SettlementDebits,
+  ISNULL(SUM(CASE WHEN l.EntryDirection=N'credit' AND l.EntryReason=N'settlement' AND l.RefType IN(N'ProductTargetClaimRollover:source',N'ProductTargetClaimRollover:destination') THEN l.Amount ELSE 0 END),0) AS ProductClaimSettlementCredits,
+  ISNULL(SUM(CASE WHEN l.EntryDirection=N'debit' AND l.EntryReason=N'settlement' AND l.RefType IN(N'ProductTargetClaimRollover:source',N'ProductTargetClaimRollover:destination') THEN l.Amount ELSE 0 END),0) AS ProductClaimSettlementDebits
 `;
 
 /**
@@ -568,6 +570,8 @@ function mapEmployeeBranchBreakdown(row: Record<string, unknown>): EmpLedgerEmpl
     fundingCredits,
     repaymentCredits,
     settlementCredits,
+    productClaimSettlementCredits: roundMoney(Number(row.ProductClaimSettlementCredits??0)),
+    productClaimSettlementDebits: roundMoney(Number(row.ProductClaimSettlementDebits??0)),
     advanceDebits,
     payoutDebits,
     deductionDebits,
@@ -588,6 +592,8 @@ function sumBranchBreakdowns(
   | 'deductionDebits'
   | 'settlementCredits'
   | 'settlementDebits'
+  | 'productClaimSettlementCredits'
+  | 'productClaimSettlementDebits'
   | 'balance'
   | 'revenue'
   | 'payoutWithinDues'
@@ -617,6 +623,8 @@ function sumBranchBreakdowns(
     deductionDebits,
     settlementCredits,
     settlementDebits,
+    productClaimSettlementCredits: roundMoney(parts.reduce((s,p)=>s+(p.productClaimSettlementCredits??0),0)),
+    productClaimSettlementDebits: roundMoney(parts.reduce((s,p)=>s+(p.productClaimSettlementDebits??0),0)),
     balance,
     revenue: roundMoney(fundingCredits + repaymentCredits),
     payoutWithinDues,

@@ -532,10 +532,12 @@ function TreasuryDailyBranchView({
                 <h2 className="font-semibold text-info">تمويل الموظفين المرحّل</h2>
                 <dl className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2 text-sm">
                   <dt>تمويل موظفين مرحّل (رصيد أول الشهر)</dt><dd className="font-semibold tabular-nums">{fmt(opening.openingEmployeeFunding)} ج.م</dd>
+                  {opening.productOpeningStatus==='verified'&&<><dt>مستحق تارجت منتجات مرحّل</dt><dd className="font-semibold tabular-nums">{fmt(opening.openingProductTargetFunding??0)} ج.م</dd></>}
+                  {opening.productOpeningStatus==='review'&&<><dt>مستحق تارجت منتجات مرحّل</dt><dd className="text-warning">يحتاج مراجعة؛ الموارد المعروضة لا تشمل المبلغ غير المثبت</dd></>}
                   <dt>وارد حركات الفترة</dt><dd className="tabular-nums">{fmt(actualIncoming)} ج.م</dd>
-                  <dt className="font-semibold">إجمالي موارد الشهر قبل الصرف</dt><dd className="font-bold tabular-nums">{fmt((toCents(opening.openingEmployeeFunding)+toCents(actualIncoming))/100)} ج.م</dd>
+                  <dt className="font-semibold">إجمالي موارد الشهر قبل الصرف</dt><dd className="font-bold tabular-nums">{fmt((toCents(opening.openingEmployeeFunding)+toCents(opening.openingProductTargetFunding??0)+toCents(actualIncoming))/100)} ج.م</dd>
                   <dt>صادر حركات الفترة</dt><dd className="tabular-nums">{fmt(actualOutgoing)} ج.م</dd>
-                  <dt className="font-semibold">المتبقي في عرض الموارد بعد الصرف</dt><dd className="font-bold tabular-nums">{fmt((toCents(opening.openingEmployeeFunding)+toCents(actualIncoming)-toCents(actualOutgoing))/100)} ج.م</dd>
+                  <dt className="font-semibold">المتبقي في عرض الموارد بعد الصرف</dt><dd className="font-bold tabular-nums">{fmt((toCents(opening.openingEmployeeFunding)+toCents(opening.openingProductTargetFunding??0)+toCents(actualIncoming)-toCents(actualOutgoing))/100)} ج.م</dd>
                 </dl>
                 <p className="mt-2 text-xs text-muted-foreground">التمويل المرحّل من دفتر الموظفين وليس إيراد الشركة أو حركة نقدية جديدة؛ لا يُضاف إلى طرق الدفع ولا إلى قفل اليوم. <Link href="/admin/hr?tab=employee-ledger" className="underline">دفتر الموظفين</Link></p>
               </section>;
