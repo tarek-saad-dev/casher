@@ -1,10 +1,7 @@
 {
-  "action": "APPLY",
+  "action": "BACKUP",
   "requested_by": "tarek-saad-dev",
-  "pr_number": 811,
-  "target_sha": "db0f140fc0207c16af09ec2f56464b0707a9d295",
-  "manifest_digest": "c814bbe2304ac7267f6121b73aa37d8032f5dc31cbc54e3e73357958826782a8",
-  "migrations": ["cut-club-mystery-box"],
-  "backup_reference": "/var/opt/mssql/backup/last132_20261224T123420Z.bak",
-  "approval": "TAREK_APPROVED_PRODUCTION_MIGRATION"
+  "pr_number": 812,
+  "target_sha": "e13926a7ccb72008c1b624ce795841e10cfc4935",
+  "approval": "TAREK_APPROVED_PRODUCTION_BACKUP"
 }
