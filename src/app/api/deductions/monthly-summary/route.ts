@@ -101,6 +101,38 @@ export async function GET(req: NextRequest) {
           AND cm.BranchID IN (${branchPlaceholders})
       `);
 
+    // New, verified ledger-only deductions. Do not add them to historical cash
+    // amounts, which are retained unchanged for source review.
+    const noncashRequest=db.request()
+      .input('targetMonth',sql.NVarChar(7),targetMonth)
+      .input('tenantId',sql.UniqueIdentifier,auth.tenantId);
+    branchIds.forEach((id,i)=>noncashRequest.input(`branchId${i}`,sql.Int,id));
+    if(employeeId)noncashRequest.input('employeeId',sql.Int,parseInt(employeeId,10));
+    let noncashSummary: { TotalDeductionCount: number; GrandTotalDeductions: number; UniqueEmployeesCount: number } | null=null;
+    try {
+    const noncashResult=await noncashRequest.query(`
+      SELECT COUNT(*) AS TotalDeductionCount,
+        ISNULL(SUM(l.Amount),0) AS GrandTotalDeductions,
+        COUNT(DISTINCT l.EmpID) AS UniqueEmployeesCount
+      FROM dbo.TblEmpLedgerEntry l
+      JOIN dbo.TblEmp e ON e.EmpID=l.EmpID
+      WHERE l.EntryReason = N'deduction'
+        AND l.EntryDirection = N'debit'
+        AND l.IsVoided = 0
+        AND l.CashMoveID IS NULL
+        AND l.RefType LIKE N'NoncashDeduction:%'
+        AND l.PayrollMonth = @targetMonth
+        AND e.TenantId = @tenantId
+        AND l.BranchID IN (${branchPlaceholders})
+        AND EXISTS(SELECT 1 FROM dbo.Location loc WHERE loc.LegacyBranchId=l.BranchID AND loc.TenantId=@tenantId)
+        ${employeeId ? 'AND l.EmpID = @employeeId' : ''}
+    `);
+    noncashSummary=noncashResult.recordset[0];
+    }catch(error){
+      // Older installations without the ledger cannot claim zero noncash deductions.
+      const message=error instanceof Error?error.message.toLowerCase():'';
+      if(!message.includes('tblempledgerentry')||!message.includes('invalid object name'))throw error;
+    }
     const monthName = new Date(targetMonth + '-01').toLocaleDateString('ar-EG', { 
       year: 'numeric', 
       month: 'long' 
@@ -115,6 +147,7 @@ export async function GET(req: NextRequest) {
         GrandTotalDeductions: 0,
         UniqueEmployeesCount: 0
       },
+      noncashSummary,
       scope: reportScopeMetadata(scope),
     });
   } catch (err: unknown) {
