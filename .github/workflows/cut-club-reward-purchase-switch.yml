@@ -18,6 +18,9 @@ name: CUT CLUB Reward Purchase Switch
 #   mystery-box-setup : owner request 2026-12-24: creates (or updates) the five approved prize rewards and the
 #                       approved box through the admin API as the given admin user, with the given service ids.
 #                       Numbers are fixed in scripts/cut-club/mystery-box-setup-admin.ts. Idempotent.
+#   catalog-setup     : owner request 2026-12-24 15:46Z: creates (or updates) the approved reward catalog through the
+#                       admin API as the given admin user (fade_service_id is the haircut). Numbers are fixed in
+#                       scripts/cut-club/reward-catalog-setup-admin.ts. Idempotent; fails unless every reward can be sold.
 # Needs DRVO migration 049 (cut-club-reward-command) applied first; without it purchase stays refused.
 
 on:
@@ -38,12 +41,13 @@ on:
           - mystery-box-off
           - mystery-box-plan
           - mystery-box-setup
+          - catalog-setup
       run_as_user_id:
         description: 'Admin user id for mystery-box-setup'
         required: false
         default: '13'
       fade_service_id:
-        description: 'Service id of the fade (mystery-box-setup)'
+        description: 'Service id of the fade, which is the haircut (mystery-box-setup, catalog-setup)'
         required: false
       hair_beard_service_id:
         description: 'Service id of hair and beard (mystery-box-setup)'
@@ -92,7 +96,7 @@ jobs:
           chmod 600 ~/.ssh/known_hosts
 
       - name: Mystery box plan or setup
-        if: inputs.action == 'mystery-box-plan' || inputs.action == 'mystery-box-setup'
+        if: inputs.action == 'mystery-box-plan' || inputs.action == 'mystery-box-setup' || inputs.action == 'catalog-setup'
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
@@ -104,7 +108,7 @@ jobs:
           PROTEIN: ${{ inputs.protein_service_id }}
         run: |
           set -euo pipefail
-          if [[ "$ACTION" == mystery-box-setup ]]; then
+          if [[ "$ACTION" == mystery-box-setup || "$ACTION" == catalog-setup ]]; then
             for v in "$RUN_AS" "$FADE" "$HAIR_BEARD" "$PROTEIN"; do
               [[ "$v" =~ ^[1-9][0-9]{0,8}$ ]] || { echo "run_as_user_id and the three service ids must be ids" >&2; exit 1; }
             done
@@ -124,6 +128,8 @@ jobs:
           npm ci --no-audit --no-fund > .box-npm-install.log 2>&1 || { echo "Dependency installation failed." >&2; exit 20; }
           if [[ "$ACTION" == mystery-box-plan ]]; then
             npx tsx scripts/cut-club/mystery-box-setup-admin.ts --mode=plan
+          elif [[ "$ACTION" == catalog-setup ]]; then
+            npx tsx scripts/cut-club/reward-catalog-setup-admin.ts --mode=apply --run-as="$RUN_AS" --haircut="$FADE" --hair-beard="$HAIR_BEARD" --protein="$PROTEIN"
           else
             npx tsx scripts/cut-club/mystery-box-setup-admin.ts --mode=apply --run-as="$RUN_AS" --fade="$FADE" --hair-beard="$HAIR_BEARD" --protein="$PROTEIN"
           fi
