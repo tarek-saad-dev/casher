@@ -38,6 +38,31 @@ async function hasSourceTable(tx:Transaction):Promise<boolean>{
  const r=await new sql.Request(tx).query("SELECT CASE WHEN OBJECT_ID(N'dbo.ProductTargetEarning',N'U') IS NOT NULL THEN 1 ELSE 0 END AS ready");
  return r.recordset[0]?.ready===1;
 }
+const permits=new WeakMap<Transaction,Set<string>>();
+const permitKey=(branchId:number,invoiceId:number)=>branchId+':'+invoiceId;
+/** Only the audited correction route can authorize its low-level mutation,
+ * after proving the exact original signed receipt. The event and product
+ * accounting still must succeed before the same transaction commits. */
+export function registerProductCorrectionMutation(tx:Transaction,scope:ProductTargetScope,invoiceId:number){
+ requireEvidence(uuid(scope.tenantId)&&positiveId(scope.branchId)&&positiveId(scope.actorUserId)&&positiveId(invoiceId),'Invalid product correction scope');
+ let set=permits.get(tx);if(!set){set=new Set();permits.set(tx,set);}
+ set.add(permitKey(scope.branchId,invoiceId));
+}
+/** Shared legacy update/delete boundary. No caller boolean or browser field
+ * grants the exception; only the exact transaction-scoped permit can do so. */
+export async function assertProductMutationCoordinated(tx:Transaction,branchId:number,invoiceId:number){
+ if(!await hasSourceTable(tx)){
+   if(PRODUCT_TARGET_CAPTURE_AVAILABLE)throw new Error('Product target source schema missing');
+   return;
+ }
+ const r=await new sql.Request(tx).input('branch',sql.Int,branchId).input('invoice',sql.Int,invoiceId).query(`
+   SELECT TOP(1) InvID FROM dbo.ProductTargetEarning WITH(UPDLOCK,HOLDLOCK)
+   WHERE BranchID=@branch AND InvType=N'مبيعات' AND InvID=@invoice;
+ `);
+ if(r.recordset.length&&!permits.get(tx)?.has(permitKey(branchId,invoiceId)))
+   throw new Error('فاتورة المنتجات تحتاج تصحيحاً موثقاً قبل التعديل أو الحذف');
+}
+
 /** Used by mutation entry points that do NOT produce a proven, same-tx correction
  * event. A historical invoice with no product source remains untouched. */
 export async function assertNoUncoordinatedProductMutation(tx:Transaction,scope:ProductTargetScope,invoiceId:number){
@@ -63,7 +88,20 @@ export async function accountProductTargetCorrection(tx:Transaction,scope:Produc
   SELECT TOP(2) RequestID,SellerEmpID,OperatorUserID,CONVERT(nvarchar(10),BusinessDate,23) AS BusinessDate,NetMinor,EarnedMinor,ProvenCogsMinor
   FROM dbo.ProductTargetEarning WITH(UPDLOCK,HOLDLOCK) WHERE TenantID=@tenant AND BranchID=@branch AND InvType=N'مبيعات' AND InvID=@invoice;
  `);
- if(!sourceRows.recordset.length)return;
+ if(!sourceRows.recordset.length){
+   // Once released, never create a product-only entitlement by editing an
+   // untracked or mixed invoice that has no seller/receipt source proof.
+   if(PRODUCT_TARGET_CAPTURE_AVAILABLE){
+     const event=await request(tx,scope,invoiceId).input('event',sql.UniqueIdentifier,eventId).query(`
+       SELECT Disposition,NewData FROM dbo.TblInvoiceCorrectionEvent WITH(HOLDLOCK)
+       WHERE CorrectionEventId=@event AND TenantId=@tenant AND BranchId=@branch AND InvoiceType=N'مبيعات' AND InvoiceId=@invoice;
+     `);
+     requireEvidence(event.recordset.length===1,'Missing sale correction evidence');
+     if(event.recordset[0].Disposition==='edit'&&productOnly(detail(snapshot(event.recordset[0].NewData))))
+       throw new Error('إعادة تصنيف الفاتورة إلى منتجات تحتاج فاتورة بيع جديدة ببائع مثبت');
+   }
+   return;
+ }
  requireEvidence(sourceRows.recordset.length===1,'Product correction source is ambiguous');
  await lockProductTargetTransaction(tx,scope);
  const src=sourceRows.recordset[0];

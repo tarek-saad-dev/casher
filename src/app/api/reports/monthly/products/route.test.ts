@@ -121,6 +121,13 @@ describe('default-off immutable product seller and payout projection', () => {
       sellers: [{ sellerName: 'Test seller', earnedMinor: 10000 }], paid: { status: 'verified', paidMinor: 4000 },
     });
   });
+  it('reports cost, negative profit and outstanding only with complete exact source and payout coverage',async()=>{
+    mocks.query.mockResolvedValueOnce({recordsets:[exact[0],
+      [{sellerName:'Test seller',invoiceCount:2,netMinor:'100000',earnedMinor:'20000',knownCostCount:2,cogsMinor:'90000'}],
+      [{underReview:0,paidMinor:'4000'}]]});
+    const value=await (await GET(request)).json();
+    expect(value.dashboard.target).toMatchObject({completeEarnedCoverage:true,earnedMinor:20000,costMinor:90000,profitMinor:-10000,outstandingMinor:16000});
+  });
   it('falls back to earned only when optional allocation schema is absent', async () => {
     mocks.query.mockRejectedValueOnce(new Error('missing test allocation schema'));
     mocks.query.mockResolvedValueOnce({ recordsets: exact });

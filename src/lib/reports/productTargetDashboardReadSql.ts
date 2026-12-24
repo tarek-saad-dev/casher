@@ -15,8 +15,17 @@ BEGIN
 END;
 SELECT COUNT(*) AS cohortCount, CAST(SUM(invoiceNet) AS decimal(19,0)) AS cohortNetMinor
 FROM #targetInvoices HAVING COUNT(*)=COUNT(invoiceNet);
-SELECT p.PostingID,p.SellerEmpID,p.TenantID,p.BranchID,p.BusinessDate,p.PayrollMonth,p.EarnedMinor,p.NetMinor,
-  CONVERT(nvarchar(255),emp.EmpName) AS sellerName
+SELECT NULLIF(p.PostingID,0) AS PostingID,p.SellerEmpID,p.TenantID,p.BranchID,p.BusinessDate,p.PayrollMonth,p.EarnedMinor,p.NetMinor,
+  CONVERT(nvarchar(255),emp.EmpName) AS sellerName,
+  CASE WHEN rev.RevisionNo IS NULL THEN e.ProvenCogsMinor
+  WHEN rev.Kind=N'unchanged_credit' AND ce.CorrectionEventId IS NOT NULL AND
+    (SELECT COUNT_BIG(*) FROM dbo.ProductTargetCorrectionLink c WHERE c.TenantID=e.TenantID AND c.BranchID=e.BranchID AND c.InvType=e.InvType AND c.InvID=e.InvID AND c.SourceRequestID=e.RequestID)=rev.RevisionNo-1
+    AND NOT EXISTS(SELECT 1 FROM dbo.ProductTargetCorrectionLink c
+      LEFT JOIN dbo.ProductTargetCorrectionLink prev ON c.PriorCorrectionEventId=prev.CorrectionEventId
+      WHERE c.TenantID=e.TenantID AND c.BranchID=e.BranchID AND c.InvType=e.InvType AND c.InvID=e.InvID AND c.SourceRequestID=e.RequestID
+        AND ((c.RevisionNo=2 AND c.PriorCorrectionEventId IS NOT NULL)
+         OR (c.RevisionNo>2 AND (prev.CorrectionEventId IS NULL OR prev.TenantID<>c.TenantID OR prev.BranchID<>c.BranchID OR prev.InvType<>c.InvType OR prev.InvID<>c.InvID OR prev.SourceRequestID<>c.SourceRequestID OR prev.RevisionNo<>c.RevisionNo-1))))
+    THEN rev.EffectiveCogsMinor ELSE NULL END AS ProvenCogsMinor
 INTO #targetCredits
 FROM #targetInvoices i
 JOIN dbo.ProductTargetEarning e ON e.TenantID=@tenantId AND e.BranchID=@branchId AND e.InvType=i.invType
@@ -31,7 +40,18 @@ JOIN dbo.TblEmpLedgerEntry l ON l.ID=p.LedgerEntryID AND l.EmpID=p.SellerEmpID A
   AND l.EntryDate=p.PostingDate AND l.PayrollMonth=p.PayrollMonth AND l.Amount*100=p.EarnedMinor
   AND l.RefType=N'ProductTargetLedgerPosting' AND l.RefID=p.PostingID AND l.CashMoveID IS NULL AND l.IsVoided=0
   AND l.EntryReason=N'product_target' AND l.EntryDirection=N'credit'
-WHERE p.EarnedMinor>0 AND p.NetMinor BETWEEN 0 AND 999999999999 AND p.EarnedMinor=(p.NetMinor+2)/5
+
+OUTER APPLY (
+ SELECT TOP(1) c.RevisionNo,c.Kind,c.EffectiveCogsMinor,c.CorrectionEventId,c.PriorCorrectionEventId
+ FROM dbo.ProductTargetCorrectionLink c
+ WHERE c.TenantID=e.TenantID AND c.BranchID=e.BranchID AND c.InvType=e.InvType AND c.InvID=e.InvID AND c.SourceRequestID=e.RequestID
+ ORDER BY c.RevisionNo DESC
+) rev
+LEFT JOIN dbo.TblInvoiceCorrectionEvent ce ON ce.CorrectionEventId=rev.CorrectionEventId AND ce.TenantId=e.TenantID
+ AND ce.BranchId=e.BranchID AND ce.InvoiceType=e.InvType AND ce.InvoiceId=e.InvID AND ce.Disposition=N'edit'
+ AND ce.ReversalVerified=1 AND ce.BeforeTotal*100=e.NetMinor AND ce.AfterTotal*100=e.NetMinor
+
+WHERE (rev.Kind IS NULL OR rev.Kind=N'unchanged_credit') AND p.EarnedMinor>0 AND p.NetMinor BETWEEN 0 AND 999999999999 AND p.EarnedMinor=(p.NetMinor+2)/5
   AND (SELECT COUNT_BIG(*) FROM dbo.TblinvServHead h WHERE h.invID=i.invID AND h.invType=i.invType)=1
   AND (SELECT COUNT_BIG(*) FROM dbo.ProductTargetEarning src WHERE src.TenantID=p.TenantID AND src.BranchID=p.BranchID
     AND src.InvType=p.InvType AND src.InvID=p.InvID)=1
@@ -45,8 +65,43 @@ WHERE p.EarnedMinor>0 AND p.NetMinor BETWEEN 0 AND 999999999999 AND p.EarnedMino
     OR (r.TenantID=p.TenantID AND r.BranchID=p.BranchID AND r.InvType=p.InvType AND r.InvID=p.InvID AND r.Kind=N'reversal'))
   AND NOT EXISTS(SELECT 1 FROM dbo.ProductTargetEarningReversalProof r WHERE r.OriginalPostingID=p.PostingID
     OR (r.TenantID=p.TenantID AND r.BranchID=p.BranchID AND r.InvType=p.InvType AND r.InvID=p.InvID));
+-- An exact zero-earned sale still covers its invoice, but must never have a credit row.
+INSERT #targetCredits(PostingID,SellerEmpID,TenantID,BranchID,BusinessDate,PayrollMonth,EarnedMinor,NetMinor,sellerName,ProvenCogsMinor)
+SELECT NULL,e.SellerEmpID,e.TenantID,e.BranchID,e.BusinessDate,CONVERT(nvarchar(7),e.BusinessDate,126),e.EarnedMinor,e.NetMinor,
+ CONVERT(nvarchar(255),emp.EmpName),CASE WHEN rev.RevisionNo IS NULL THEN e.ProvenCogsMinor
+  WHEN rev.Kind=N'unchanged_credit' AND ce.CorrectionEventId IS NOT NULL AND
+    (SELECT COUNT_BIG(*) FROM dbo.ProductTargetCorrectionLink c WHERE c.TenantID=e.TenantID AND c.BranchID=e.BranchID AND c.InvType=e.InvType AND c.InvID=e.InvID AND c.SourceRequestID=e.RequestID)=rev.RevisionNo-1
+    AND NOT EXISTS(SELECT 1 FROM dbo.ProductTargetCorrectionLink c
+      LEFT JOIN dbo.ProductTargetCorrectionLink prev ON c.PriorCorrectionEventId=prev.CorrectionEventId
+      WHERE c.TenantID=e.TenantID AND c.BranchID=e.BranchID AND c.InvType=e.InvType AND c.InvID=e.InvID AND c.SourceRequestID=e.RequestID
+        AND ((c.RevisionNo=2 AND c.PriorCorrectionEventId IS NOT NULL)
+         OR (c.RevisionNo>2 AND (prev.CorrectionEventId IS NULL OR prev.TenantID<>c.TenantID OR prev.BranchID<>c.BranchID OR prev.InvType<>c.InvType OR prev.InvID<>c.InvID OR prev.SourceRequestID<>c.SourceRequestID OR prev.RevisionNo<>c.RevisionNo-1))))
+    THEN rev.EffectiveCogsMinor ELSE NULL END
+FROM #targetInvoices i
+JOIN dbo.ProductTargetEarning e ON e.TenantID=@tenantId AND e.BranchID=@branchId AND e.InvType=i.invType
+ AND e.InvID=i.invID AND e.BusinessDate=i.businessDate AND e.OperatorUserID=i.operatorId AND e.NetMinor=i.invoiceNet
+JOIN dbo.TblEmp emp ON emp.EmpID=e.SellerEmpID AND emp.TenantId=e.TenantID
+
+OUTER APPLY (
+ SELECT TOP(1) c.RevisionNo,c.Kind,c.EffectiveCogsMinor,c.CorrectionEventId,c.PriorCorrectionEventId
+ FROM dbo.ProductTargetCorrectionLink c
+ WHERE c.TenantID=e.TenantID AND c.BranchID=e.BranchID AND c.InvType=e.InvType AND c.InvID=e.InvID AND c.SourceRequestID=e.RequestID
+ ORDER BY c.RevisionNo DESC
+) rev
+LEFT JOIN dbo.TblInvoiceCorrectionEvent ce ON ce.CorrectionEventId=rev.CorrectionEventId AND ce.TenantId=e.TenantID
+ AND ce.BranchId=e.BranchID AND ce.InvoiceType=e.InvType AND ce.InvoiceId=e.InvID AND ce.Disposition=N'edit'
+ AND ce.ReversalVerified=1 AND ce.BeforeTotal*100=e.NetMinor AND ce.AfterTotal*100=e.NetMinor
+
+WHERE e.NetMinor BETWEEN 0 AND 2 AND e.EarnedMinor=0 AND (rev.Kind IS NULL OR rev.Kind=N'unchanged_credit')
+ AND (SELECT COUNT_BIG(*) FROM dbo.TblinvServHead h WHERE h.invID=i.invID AND h.invType=i.invType)=1
+ AND (SELECT COUNT_BIG(*) FROM dbo.ProductTargetEarning src WHERE src.TenantID=e.TenantID AND src.BranchID=e.BranchID AND src.InvType=e.InvType AND src.InvID=e.InvID)=1
+ AND (SELECT COUNT_BIG(*) FROM dbo.TblEmp other WHERE other.EmpID=e.SellerEmpID AND other.TenantId=e.TenantID)=1
+ AND NOT EXISTS(SELECT 1 FROM dbo.TblinvServDetail d WHERE d.invID=i.invID AND d.invType=i.invType AND ISNULL(d.ProType,N'')<>N'pro')
+ AND NOT EXISTS(SELECT 1 FROM dbo.ProductTargetLedgerPosting p WHERE p.TenantID=e.TenantID AND p.BranchID=e.BranchID AND p.InvType=e.InvType AND p.InvID=e.InvID)
+ AND NOT EXISTS(SELECT 1 FROM dbo.ProductTargetEarningReversalProof p WHERE p.TenantID=e.TenantID AND p.BranchID=e.BranchID AND p.InvType=e.InvType AND p.InvID=e.InvID);
 SELECT TOP (301) MAX(sellerName) AS sellerName, COUNT(*) AS invoiceCount,
-  SUM(CAST(NetMinor AS decimal(19,0))) AS netMinor, SUM(CAST(EarnedMinor AS decimal(19,0))) AS earnedMinor
+  SUM(CAST(NetMinor AS decimal(19,0))) AS netMinor, SUM(CAST(EarnedMinor AS decimal(19,0))) AS earnedMinor,
+  COUNT(ProvenCogsMinor) AS knownCostCount,SUM(CAST(ProvenCogsMinor AS decimal(19,0))) AS cogsMinor
 FROM #targetCredits GROUP BY SellerEmpID ORDER BY SUM(CAST(EarnedMinor AS decimal(19,0))) DESC,SellerEmpID;
 ${allocations ? ALLOCATION_SQL : ''}
 DROP TABLE #targetCredits;
@@ -100,5 +155,5 @@ const ALLOCATION_SQL = `
  AND r.OperationRequestID<>a.OperationRequestID)
 )
 SELECT CASE WHEN EXISTS(SELECT 1 FROM checks) THEN 1 ELSE 0 END AS underReview,
-  (SELECT SUM(CAST(AmountMinor AS decimal(19,0))) FROM proof WHERE verifiedAllocation=1) AS paidMinor;
+  COALESCE((SELECT SUM(CAST(AmountMinor AS decimal(19,0))) FROM proof WHERE verifiedAllocation=1),0) AS paidMinor;
 `;

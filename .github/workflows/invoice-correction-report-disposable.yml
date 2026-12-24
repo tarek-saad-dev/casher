@@ -11,7 +11,7 @@ permissions:
   contents: read
 jobs:
   disposable:
-    if: github.event.pull_request.head.repo.full_name == github.repository && ((github.event.pull_request.head.ref == 'dot/integration-accounting-invoice-history' || github.event.pull_request.head.ref == 'dot/accounting-product-lifecycle-integration') || (github.event.pull_request.head.ref == 'dot/same-id-versioned-reissue' || github.event.pull_request.head.ref == 'dot/accounting-product-lifecycle-integration'))
+    if: github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'dot/invoice-audit-schema-readiness' || ((github.event.pull_request.head.ref == 'dot/integration-accounting-invoice-history' || github.event.pull_request.head.ref == 'dot/accounting-product-lifecycle-integration') || (github.event.pull_request.head.ref == 'dot/same-id-versioned-reissue' || github.event.pull_request.head.ref == 'dot/accounting-product-lifecycle-integration')))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -43,5 +43,6 @@ jobs:
           done
           test "$ready" -eq 1
           sql -d master -Q 'CREATE DATABASE CasherInvoiceAuditSmoke'
+          sql -d master -Q 'CREATE DATABASE CasherInvoiceAuditDdl'
           export INVOICE_AUDIT_DISPOSABLE_PASSWORD="$MSSQL_SA_PASSWORD"
           docker run --rm --network "container:$name" -v "$GITHUB_WORKSPACE:/work" -w /work -e INVOICE_AUDIT_DISPOSABLE_PASSWORD node:22-bookworm node node_modules/vitest/vitest.mjs run src/lib/treasury/__tests__/invoiceCorrectionAuditRealSql.test.ts

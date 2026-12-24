@@ -42,7 +42,9 @@ SET NOCOUNT ON;
 UPDATE dbo.TblinvServHead SET UserID=11;
 DELETE dbo.TblinvServHead WHERE invID=101 AND BranchID=2;
 CREATE TABLE dbo.ProductTargetEarning(TenantID int,BranchID int,InvType nvarchar(20),InvID int,SellerEmpID int,
-  OperatorUserID int,BusinessDate date,NetMinor bigint,EarnedMinor bigint,RequestID uniqueidentifier);
+  OperatorUserID int,BusinessDate date,NetMinor bigint,EarnedMinor bigint,RequestID uniqueidentifier,ProvenCogsMinor bigint null);
+CREATE TABLE dbo.ProductTargetCorrectionLink(CorrectionEventId uniqueidentifier,TenantID int,BranchID int,InvType nvarchar(20),InvID int,SourceRequestID uniqueidentifier,RevisionNo int,PriorCorrectionEventId uniqueidentifier null,Kind nvarchar(30),EffectiveCogsMinor bigint null);
+CREATE TABLE dbo.TblInvoiceCorrectionEvent(CorrectionEventId uniqueidentifier,TenantId int,BranchId int,InvoiceType nvarchar(20),InvoiceId int,Disposition nvarchar(20),ReversalVerified bit,BeforeTotal decimal(19,2),AfterTotal decimal(19,2));
 CREATE TABLE dbo.ProductTargetLedgerPosting(PostingID int,TenantID int,BranchID int,InvType nvarchar(20),InvID int,
   SourceRequestID uniqueidentifier,SourceVersion int,SellerEmpID int,OperatorUserID int,ActorUserID int,
   BusinessDate date,PostingDate date,PayrollMonth nvarchar(7),NetMinor bigint,EarnedMinor bigint,
@@ -59,9 +61,12 @@ CREATE TABLE dbo.TblExpINCat (ExpINID int,TenantId int,ExpINType nvarchar(20));
 CREATE TABLE dbo.TblPaymentMethods (PaymentID int,TenantId int);
 CREATE TABLE dbo.TblExpCatEmpMap (ExpINID int,EmpID int,TxnKind nvarchar(20),IsActive bit);
 INSERT dbo.TblEmp VALUES(4,101,N'Exact seller'),(4,202,N'Foreign seller'),(8,101,N'Unposted seller');
+INSERT dbo.TblinvServHead VALUES (106,N'مبيعات',1,'20261220',0,11);
+INSERT dbo.TblinvServDetail VALUES (106,N'مبيعات',1,N'pro',1);
 INSERT dbo.ProductTargetEarning VALUES
- (101,1,N'مبيعات',101,4,11,'20261201',10025,2005,'00000000-0000-0000-0000-000000000001'),
- (101,1,N'مبيعات',102,8,11,'20261231',14975,2995,'00000000-0000-0000-0000-000000000002');
+ (101,1,N'مبيعات',101,4,11,'20261201',10025,2005,'00000000-0000-0000-0000-000000000001',4000),
+ (101,1,N'مبيعات',102,8,11,'20261231',14975,2995,'00000000-0000-0000-0000-000000000002',NULL),
+ (101,1,N'مبيعات',106,4,11,'20261220',0,0,'00000000-0000-0000-0000-000000000003',1000);
 INSERT dbo.ProductTargetLedgerPosting VALUES
  (1,101,1,N'مبيعات',101,'00000000-0000-0000-0000-000000000001',1,4,11,11,'20261201','20261201','2026-12',10025,2005,N'credit',NULL,NULL,51,'00000000-0000-0000-0000-000000000001');
 INSERT dbo.TblEmpLedgerEntry VALUES
@@ -83,6 +88,11 @@ ${productTargetDashboardReadSql(true)}
 GO
 INSERT dbo.ProductTargetPayoutAllocation VALUES
  (3,101,1,4,'2026-12',1,52,400,N'reverse',2,'00000000-0000-0000-0000-000000000006');
+${targetBind()}
+${productTargetDashboardReadSql(true)}
+GO
+INSERT dbo.TblInvoiceCorrectionEvent VALUES('00000000-0000-0000-0000-000000000007',101,1,N'مبيعات',101,N'edit',1,100.25,100.25);
+INSERT dbo.ProductTargetCorrectionLink VALUES('00000000-0000-0000-0000-000000000007',101,1,N'مبيعات',101,'00000000-0000-0000-0000-000000000001',2,NULL,N'unchanged_credit',NULL);
 ${targetBind()}
 ${productTargetDashboardReadSql(true)}
 GO

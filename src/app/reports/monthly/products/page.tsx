@@ -149,9 +149,10 @@ function ProductDashboard({ dashboard }: { dashboard?: ProductDashboardAvailabil
       )}
       <dl className="grid gap-3 text-sm sm:grid-cols-2">
         {[...(targets ? [] : ['البائع المثبت', 'تارجت البائع (٢٠٪)']),
-          ...(!targets || targets.paid.status === 'unavailable' ? ['المدفوع المثبت'] : []), 'المتبقي', 'تكلفة الشراء وقت البيع', 'صافي ربح المنتجات'].map(label => (
-          <div key={label}><dt>{label}</dt><dd className="text-muted-foreground">غير متاح</dd></div>
-        ))}
+          ...(!targets || targets.paid.status === 'unavailable' ? ['المدفوع المثبت'] : []), 'المتبقي', 'تكلفة الشراء وقت البيع', 'صافي ربح المنتجات'].map(label => {
+          const value=label==='المتبقي'?targets?.outstandingMinor:label==='تكلفة الشراء وقت البيع'?targets?.costMinor:label==='صافي ربح المنتجات'?targets?.profitMinor:undefined;
+          return <div key={label}><dt>{label}</dt><dd className={value===undefined?'text-muted-foreground':'font-semibold'}>{value===undefined?'غير متاح':currency.format(value/100)}</dd></div>;
+        })}
       </dl>
       <p className="text-xs text-muted-foreground">
         نعرض الربح بعد إثبات تكلفة الشراء وقت البيع والتارجت المستحق، والمدفوع بعد ربطه بصرف مثبت. البيانات الناقصة مش محسوبة بصفر.

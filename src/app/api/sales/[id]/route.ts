@@ -1,4 +1,4 @@
-import { accountProductTargetCorrection } from '@/lib/services/productTargetCorrectionService';
+import { accountProductTargetCorrection,registerProductCorrectionMutation } from '@/lib/services/productTargetCorrectionService';
 import { denyEditOfStagingClaimedSale, reverseStagingClaimBeforeSaleDeletion, assertNoCutClubInternalPayment, getStagingClaimAuditSnapshot } from '@/lib/cut-club/stagingInvoiceClaim';
 import { assertReferralInvoiceNotMutated } from '@/lib/referrals/referralInvoiceMutationGuard';
 import { getReferralRefundAuditSnapshot, reverseReferralInvoiceOnFullRefund } from '@/lib/referrals/referralInvoiceRefund.service';
@@ -241,6 +241,7 @@ export async function PUT(
       loadOldData: async (transaction) => {
         await denyEditOfStagingClaimedSale(transaction,invID);
         correctionProof=await proveInvoiceCorrection(transaction,{tenantId:String(sessionUser.TenantId),invoiceId:invID,ownership,action:'edit',body});
+        registerProductCorrectionMutation(transaction,{tenantId:String(sessionUser.TenantId),branchId:ownership.branchId,actorUserId:userID},invID);
         const snapshot = isPosPortEnabled()
           ? await getSaleSnapshot(transaction, invID)
           : await getInvoiceSnapshot(transaction, invID);
@@ -423,6 +424,7 @@ export async function DELETE(
       reason,
       loadOldData: async (transaction) => {
         correctionProof=await proveInvoiceCorrection(transaction,{tenantId:String(session.TenantId),invoiceId:invID,ownership:loaded.ownership,action:'cancel',body});
+        registerProductCorrectionMutation(transaction,{tenantId:String(session.TenantId),branchId:loaded.ownership.branchId,actorUserId:session.UserID},invID);
         const snapshot = isPosPortEnabled()
           ? await getSaleSnapshot(transaction, invID)
           : await getInvoiceSnapshot(transaction, invID);

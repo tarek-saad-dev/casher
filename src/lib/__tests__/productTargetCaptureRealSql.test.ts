@@ -108,9 +108,17 @@ describe.runIf(process.env.PRODUCT_CAPTURE_FIXTURE==='1')('product earning captu
       await migrate('db/migrations/proposed-invoice-correction-event.sql');
       await migrate('db/migrations/proposed-product-target-correction-link.sql');
       const {recordInvoiceCorrectionEvent}=await import('@/lib/sales/invoiceCorrectionEvent');
-      const {accountProductTargetCorrection}=await import('@/lib/services/productTargetCorrectionService');
+      const {accountProductTargetCorrection,assertProductMutationCoordinated,registerProductCorrectionMutation,assertNoUncoordinatedProductMutation}=await import('@/lib/services/productTargetCorrectionService');
       const correctionScope={tenantId:tenant,branchId:7,actorUserId:1};
       const ownership={branchId:7,businessDayId:1,shiftMoveId:1};
+      await expect(tx(t=>assertProductMutationCoordinated(t,7,110))).rejects.toThrow('تصحيحاً موثقاً');
+      await expect(tx(t=>assertNoUncoordinatedProductMutation(t,correctionScope,110))).rejects.toThrow('verified correction');
+      await tx(async t=>{
+        registerProductCorrectionMutation(t,correctionScope,110);
+        await assertProductMutationCoordinated(t,7,110);
+        await expect(assertProductMutationCoordinated(t,7,112)).rejects.toThrow('تصحيحاً موثقاً');
+      });
+      await tx(t=>assertProductMutationCoordinated(t,7,999));
       const originalSnapshot=(id:number,total:number,qty:number,paid:boolean)=>({
         header:{invID:id,invType:'مبيعات',invDate:date,BranchID:7,GrandTotal:total},
         details:[{ProID:11,ProType:'pro',Qty:qty}],payments:paid?[{PaymentMethodID:1,PayValue:total}]:[],

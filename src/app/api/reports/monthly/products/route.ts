@@ -85,7 +85,7 @@ async function readOptionalTargets(
       ? await query(true).catch(() => query(false)) : await query(false);
     const [cohort, sellers, allocation] = recordsets as unknown as [
       { cohortCount: number; cohortNetMinor: unknown }[],
-      { sellerName: unknown; invoiceCount: unknown; netMinor: unknown; earnedMinor: unknown }[],
+      { sellerName: unknown; invoiceCount: unknown; netMinor: unknown; earnedMinor: unknown; knownCostCount?:unknown;cogsMinor?:unknown }[],
       { underReview: unknown; paidMinor: unknown }[],
     ];
     return buildVerifiedProductTargets(summary, cohort?.[0], sellers, allocation?.[0]);

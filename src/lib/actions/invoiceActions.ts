@@ -1,3 +1,4 @@
+import { assertProductMutationCoordinated } from '@/lib/services/productTargetCorrectionService';
 /**
  * Invoice (sales) domain actions — single execution path.
  */
@@ -194,6 +195,8 @@ export async function deleteInvoice(
     throw new Error('الفاتورة لا تنتمي للفرع النشط — لا يمكن حذفها');
   }
 
+  await assertProductMutationCoordinated(transaction,activeBranchId,invID);
+
   const { reverseSaleStockMovements } = await import(
     '@/lib/inventory/inventoryMutation.service'
   );
@@ -250,6 +253,7 @@ export async function updateInvoice(
 
   // Ownership is always read from the existing head — never accepted from the payload.
   const headBranchId: number = Number(existingHead.BranchID);
+  await assertProductMutationCoordinated(transaction,headBranchId,invID);
   const headBusinessDayId: number | null =
     existingHead.BusinessDayID == null ? null : Number(existingHead.BusinessDayID);
 

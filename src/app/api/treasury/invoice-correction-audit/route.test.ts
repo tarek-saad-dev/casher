@@ -11,7 +11,7 @@ vi.mock('@/lib/db',()=>({sql:{Int:'int',UniqueIdentifier:'uuid',DateTime2:'date'
   const q={input:(n:string,_t:string,v:unknown)=>{f.params[n]=v;return q;},query:async(s:string)=>{
     f.reads.push(s);
     return {recordset:s.includes('OBJECT_ID') ? [{id:f.schema?1:null}] : [{
-      eventId:'test',invoiceId:19,originalBranchId:4,occurredAt:'2026-12-23T06:00:00Z',
+      eventId:'test',invoiceId:19,invoiceType:'مبيعات',recordedCount:'1',originalBranchId:4,occurredAt:'2026-12-23T06:00:00Z',
       disposition:'edit',reasonCode:'user_correction',actorDisplayName:'Synthetic Manager',
       beforeTotal:500,afterTotal:550,OldData:'PRIVATE',Reason:'PRIVATE',clientName:'PRIVATE',
     }]};
@@ -44,7 +44,8 @@ it('returns numeric summary and authorized actor with explicit redaction',async(
   const result=await GET(req());
   expect(result.headers.get('cache-control')).toBe('private, no-store');
   const json=await result.json();
-  expect(json.rows[0]).toMatchObject({invoiceId:19,actorDisplayName:'Synthetic Manager',beforeTotal:500,afterTotal:550,risk:'MEDIUM'});
+  expect(json).toMatchObject({recordedCount:1,truncated:false,coverage:{kind:'recorded-events-only',invoiceTypes:['مبيعات'],allInvoiceTypesCovered:false,historyBeforeWriterActivationCovered:false}});
+  expect(json.rows[0]).toMatchObject({invoiceId:19,invoiceType:'مبيعات',actorDisplayName:'Synthetic Manager',beforeTotal:500,afterTotal:550,risk:'MEDIUM'});
   expect(JSON.stringify(json)).not.toContain('PRIVATE');
   expect(f.params).toMatchObject({tenantId:tenant,branchId:4,fromUtc:new Date('2026-12-22T22:00:00Z')});
 });
