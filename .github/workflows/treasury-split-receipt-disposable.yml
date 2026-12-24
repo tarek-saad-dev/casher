@@ -1,0 +1,86 @@
+name: Treasury split receipt — disposable SQL
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - '.github/workflows/treasury-split-receipt-disposable.yml'
+      - 'src/lib/treasury/splitReceiptDiagnostic.ts'
+      - 'src/app/api/treasury/receipt-audit/route.ts'
+permissions:
+  contents: read
+jobs:
+  synthetic-readonly:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dot/treasury-legacy-split-diagnostic'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Execute exact candidate query on disposable SQL Server
+        shell: bash
+        run: |
+          set -euo pipefail
+          image='mcr.microsoft.com/mssql/server@sha256:45a1a9d13ca5574cf8e0fe4ae73ab77248b66d9c3132ac9658fb6c16dd72a8af'
+          name="split-preview-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          scratch=$(mktemp -d)
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true; rm -rf "$scratch"' EXIT
+          export MSSQL_SA_PASSWORD="QaA!$(openssl rand -hex 24)"
+          echo "::add-mask::$MSSQL_SA_PASSWORD"
+          docker pull "$image"
+          docker run -d --name "$name" --network none -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD "$image" >/dev/null
+          sql() { docker exec -i "$name" /opt/mssql-tools18/bin/sqlcmd -S 127.0.0.1 -U sa -P "$MSSQL_SA_PASSWORD" -C -b -f 65001 "$@"; }
+          ready=0
+          for attempt in $(seq 1 45); do
+            if sql -l 2 -Q 'SELECT 1' >/dev/null 2>&1; then ready=1; break; fi
+            sleep 2
+          done
+          test "$ready" -eq 1
+          sql -d master -Q 'CREATE DATABASE CasherSplitPreviewSmoke'
+          cat > "$scratch/schema.sql" <<'SQL'
+          CREATE TABLE dbo.TblSettingValues(Name nvarchar(60), Value nvarchar(60));
+          CREATE TABLE dbo.TblPaymentMethods(PaymentID int, TenantId uniqueidentifier);
+          CREATE TABLE dbo.TblinvServHead(invID int, invType nvarchar(30), BranchID int, PaymentMethodID int, invDate date, GrandTotal decimal(18,2));
+          CREATE TABLE dbo.TblinvServPayment(invID int, invType nvarchar(30), PaymentMethodID int, PayValue decimal(18,2));
+          CREATE TABLE dbo.TblCashMove(ID int, invID int, invType nvarchar(30), BranchID int, invDate date, invTime time(0), BusinessDayID int, ShiftMoveID int, PaymentMethodID int, GrandTolal decimal(18,2), ExpINID int, inOut nvarchar(3), Notes nvarchar(250), IsReversed bit, ReversalOfCashMoveId int NULL);
+          INSERT dbo.TblSettingValues VALUES(N'SplitClearingMethodID',N'11'),(N'SplitIncomeCatID',N'90');
+          INSERT dbo.TblPaymentMethods VALUES(11,'11111111-1111-1111-1111-111111111111'),(12,'11111111-1111-1111-1111-111111111111'),(13,'11111111-1111-1111-1111-111111111111'),(21,'22222222-2222-2222-2222-222222222222');
+          INSERT dbo.TblinvServHead VALUES(123,N'مبيعات',1,11,'2026-12-18',920);
+          INSERT dbo.TblinvServPayment VALUES(123,N'مبيعات',12,820),(123,N'مبيعات',13,100);
+          INSERT dbo.TblCashMove VALUES
+          (1,123,N'مبيعات',1,'2026-12-18','22:49',5,7,11,920,0,N'in',N'',0,NULL),
+          (2,0,N'ايرادات',1,'2026-12-18','22:49',5,7,12,820,90,N'in',N'تسوية فاتورة 123 - حساب التسوية إلى Visa',0,NULL),
+          (3,0,N'مصروفات',1,'2026-12-18','22:49',5,7,11,820,91,N'out',N'',0,NULL),
+          (4,0,N'ايرادات',1,'2026-12-18','22:49',5,7,13,100,90,N'in',N'تسوية فاتورة 123 - حساب التسوية إلى Insta',0,NULL),
+          (5,0,N'مصروفات',1,'2026-12-18','22:49',5,7,11,100,91,N'out',N'',0,NULL),
+          (6,0,N'ايرادات',2,'2026-12-18','22:49',5,7,12,820,90,N'in',N'تسوية فاتورة 123 - حساب التسوية إلى Visa',0,NULL),
+          (7,0,N'ايرادات',1,'2026-12-18','22:49',5,7,21,20,90,N'in',N'تسوية فاتورة 123 - حساب التسوية إلى X',0,NULL),
+          (8,0,N'ايرادات',1,'2026-12-18','22:49',5,7,12,1,90,N'in',N'ordinary receipt',0,NULL);
+          SQL
+          sql -d CasherSplitPreviewSmoke < "$scratch/schema.sql"
+          node --experimental-strip-types --input-type=module > "$scratch/test.sql" <<'JS'
+          import {splitReceiptDiagnosticSql} from './src/lib/treasury/splitReceiptDiagnostic.ts';
+          const stmt=splitReceiptDiagnosticSql(5).replaceAll("'", "''");
+          const select="INSERT INTO #r EXEC sp_executesql N'"+stmt+"',N'@tenantId uniqueidentifier,@branchId int,@receipt0 int,@receipt1 int,@receipt2 int,@receipt3 int,@receipt4 int',@tenantId='11111111-1111-1111-1111-111111111111',@branchId=1,@receipt0=2,@receipt1=4,@receipt2=6,@receipt3=7,@receipt4=8;";
+          console.log("CREATE TABLE #r(receiptId int,candidateInvoiceId int,invoiceType nvarchar(30),receiptDate char(10),methodId int,amount decimal(18,2),headerCount int,allocationCount int,allocationTotal decimal(18,2),saleReceiptCount int,saleReceiptId int,invoiceTotal decimal(18,2),selectedMethodCount int,selectedMethodTotal decimal(18,2),incomingCount int,outgoingCount int,oppositeCandidateId int,reversalCount int);");
+          const run=()=>console.log("TRUNCATE TABLE #r;\n"+select);
+          run();
+          console.log("IF (SELECT COUNT(*) FROM #r)<>2 THROW 51001,'Expected only the two authorized review receipts',1;");
+          console.log("IF NOT EXISTS(SELECT 1 FROM #r WHERE receiptId=2 AND candidateInvoiceId=123 AND headerCount=1 AND allocationCount=2 AND allocationTotal=920 AND invoiceTotal=920 AND saleReceiptCount=1 AND saleReceiptId=1 AND selectedMethodCount=1 AND selectedMethodTotal=820 AND incomingCount=1 AND outgoingCount=1 AND oppositeCandidateId=3 AND reversalCount=0) THROW 51002,'Expected exact first candidate',1;");
+          console.log("IF NOT EXISTS(SELECT 1 FROM #r WHERE receiptId=4 AND selectedMethodTotal=100 AND oppositeCandidateId=5 AND incomingCount=1 AND outgoingCount=1) THROW 51003,'Expected exact second candidate',1;");
+          console.log("DELETE dbo.TblinvServPayment WHERE PaymentMethodID=12;"); run();
+          console.log("IF NOT EXISTS(SELECT 1 FROM #r WHERE receiptId=2 AND allocationTotal=100 AND selectedMethodCount=0) THROW 51004,'Missing typed allocation not visible',1;");
+          console.log("INSERT dbo.TblinvServPayment VALUES(123,N'مبيعات',12,820); UPDATE dbo.TblCashMove SET IsReversed=1 WHERE ID=3;"); run();
+          console.log("IF NOT EXISTS(SELECT 1 FROM #r WHERE receiptId=2 AND outgoingCount=0 AND oppositeCandidateId IS NULL AND reversalCount=1) THROW 51005,'Reversed leg not distinguished',1;");
+          console.log("UPDATE dbo.TblCashMove SET IsReversed=0 WHERE ID=3; INSERT dbo.TblCashMove SELECT 10,invID,invType,BranchID,invDate,invTime,BusinessDayID,ShiftMoveID,PaymentMethodID,GrandTolal,ExpINID,inOut,Notes,IsReversed,ReversalOfCashMoveId FROM dbo.TblCashMove WHERE ID=3;"); run();
+          console.log("IF NOT EXISTS(SELECT 1 FROM #r WHERE receiptId=2 AND outgoingCount=2 AND oppositeCandidateId IS NULL) THROW 51006,'Duplicate clearing candidates not distinguished',1;");
+          console.log("DELETE dbo.TblCashMove WHERE ID=10; UPDATE dbo.TblCashMove SET ShiftMoveID=8 WHERE ID=3;"); run();
+          console.log("IF NOT EXISTS(SELECT 1 FROM #r WHERE receiptId=2 AND outgoingCount=0 AND oppositeCandidateId IS NULL) THROW 51007,'Out-of-shift clearing candidate leaked',1;");
+          console.log("PRINT 'Real disposable SQL: typed allocation, missing, reversed, duplicate, foreign tenant/branch and shift scope PASS';");
+          JS
+          sql -d CasherSplitPreviewSmoke < "$scratch/test.sql"

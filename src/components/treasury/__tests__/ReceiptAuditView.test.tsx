@@ -108,3 +108,31 @@ it('only an allowed audit screen shows a click-only lookup on a proved tip', asy
   expect(await screen.findByText('مستفيد تجريبي')).toBeDefined();
   expect(request.mock.calls[1][0]).toContain('receiptId=19');
 });
+
+it('shows opt-in split evidence only as a candidate for the selected receipts, clears it when scope changes', async () => {
+  const fetcher = vi.fn(async (url: string) => Response.json(url.includes('traceIds=') ? {
+    branchId: 7, provenance: [{id:19,available:true}],
+    splitDiagnostic: {status:'candidate-only', automaticExclusion:false, rows:[
+      {receiptId:19,candidateInvoiceId:123,amount:820,invoiceTotal:920,allocationTotal:920,selectedMethodTotal:820,
+       headerCount:1,allocationCount:2,selectedMethodCount:1,saleReceiptCount:1,saleReceiptId:1,incomingCount:1,outgoingCount:1,oppositeCandidateId:3,reversalCount:0},
+      {receiptId:98,candidateInvoiceId:999,amount:999},
+    ]},
+  } : {
+    branchId: 7, snapshotTime: '2026-12-22T00:00:00Z', policy: 'retrospective-v1', count: 1, totalCents: 82000,
+    classifiedProfitEnabled: false, capabilities: {hasLedger:true,hasSettlement:true},
+    totals: {verified:{cents:0,count:0},unchanged:{cents:0,count:0},review:{cents:82000,count:1}},
+    rows: [{id:19,date:'2026-12-18',categoryId:3,recordedBucket:'coded-category',treatment:'deduction-offset-review',status:'review',amountCents:82000,evidence:null}],
+  }));
+  vi.stubGlobal('fetch',fetcher);
+  render(<BranchReceiptAudit branchId={7} branchName="Gleem" query="dateFrom=2026-12-01&dateTo=2026-12-21" />);
+  fireEvent.click(await screen.findByRole('button',{name:/تتبّع كل حركات المراجعة/}));
+  expect(await screen.findByRole('heading',{name:'مراجعة توزيع دفعات الفواتير'})).toBeTruthy();
+  expect(fetcher.mock.calls[0][0]).not.toContain('splitPreview');
+  expect(fetcher.mock.calls[1][0]).toContain('splitPreview=1');
+  expect(screen.getByText(/فاتورة مرشحة #123/)).toBeTruthy();
+  expect(screen.queryByText(/فاتورة مرشحة #999/)).toBeNull();
+  expect(screen.getByText(/لا يستبعد أي حركة تلقائياً/)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('من'),{target:{value:'2026-12-02'}});
+  fireEvent.click(screen.getByRole('button',{name:'عرض الفترة'}));
+  await waitFor(()=>expect(screen.queryByRole('heading',{name:'مراجعة توزيع دفعات الفواتير'})).toBeNull());
+});
