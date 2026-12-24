@@ -1,3 +1,4 @@
+import { PRODUCT_TARGET_CAPTURE_AVAILABLE } from '@/lib/sales/productTargetCapture';
 import { NextRequest, NextResponse } from "next/server";
 import { getPool } from "@/lib/db";
 import {InvoiceAllocatorBusyError} from '@/lib/sales/sqlDeadlockRetry';
@@ -66,10 +67,20 @@ export async function POST(req: NextRequest) {
       (body as CreateSalePayload&{cutClubVoucherCode?:unknown}).cutClubVoucherCode!=null||
       String(body.notes2??'').includes('[groomPackage]')))
       throw new ReferralCheckoutError('REFERRAL_DISCOUNT_CONFLICT','العرض الديناميكي لا يجتمع مع خصم آخر',409);
+    // Seller is an explicit employee selection, never inferred from the cashier.
+    // Until the complete accounting lifecycle is released, reject the field
+    // before any replay lookup or sale write rather than silently lose the target.
+    const rawSeller = (body as CreateSalePayload & { productSellerEmpId?: unknown }).productSellerEmpId;
+    if (rawSeller !== undefined && (!PRODUCT_TARGET_CAPTURE_AVAILABLE ||
+      typeof rawSeller !== 'number' || !Number.isSafeInteger(rawSeller) || rawSeller < 1 || rawSeller > 2147483647))
+      return NextResponse.json({error:'تسجيل بائع المنتجات غير متاح لهذا الطلب',code:'PRODUCT_TARGET_UNAVAILABLE'}, {status:409});
+    const productTarget = typeof rawSeller === 'number' ? { sellerEmpId: rawSeller } : undefined;
     const idempotency = createSaleIdempotencyIntent({
       tenantId: String(sessionUser.TenantId), userId: sessionUser.UserID, branchId: sessionUser.ActiveBranchID,
       rawRequestId: body.requestId, payload: body as unknown as Record<string, unknown>,
     });
+    if (productTarget && !idempotency)
+      throw new SaleIdempotencyError('IDEMPOTENCY_KEY_REQUIRED', 'يجب إعادة المحاولة بنفس معرّف الفاتورة', 400);
     if (idempotency) {
       const auth = await requirePageAccess('/income/pos');
       if (!isAuthResult(auth)) return auth;
@@ -389,6 +400,7 @@ export async function POST(req: NextRequest) {
       tenantId:String(sessionUser.TenantId),
       cutClubVoucherCode:voucherCode,
       idempotency,
+      ...(productTarget ? { productTarget } : {}),
       referralCode,
       referralVoucherId,
       ...(dynamic?{dynamicReferralQuote:dynamicQuote}:{}),
