@@ -16,7 +16,7 @@ const origin='http://127.0.0.1:3114';
 const source=[
  'package.json','tsconfig.json','postcss.config.mjs','src/app/globals.css','src/app/legacy-dark-bridge.css',
  'src/components/pos/PermanentReferralControls.tsx','src/components/pos/PosReferralPreview.tsx',
- 'src/components/pos/PosReferralRewardWallet.tsx','src/components/pos/PosOwnReferralCode.tsx','src/components/pos/PosCutClubGems.tsx','src/components/ui/button.tsx','src/components/ui/input.tsx',
+ 'src/components/pos/PosReferralRewardWallet.tsx','src/components/pos/PosOwnReferralCode.tsx','src/components/pos/PosCutClubGems.tsx','src/components/pos/PosReferralTree.tsx','src/components/ui/button.tsx','src/components/ui/input.tsx',
  'src/lib/utils.ts','src/lib/theme.ts','src/lib/reportMonthUtils.ts','src/lib/types.ts',
  'src/lib/catalog/groomOptionalAddons.ts','src/lib/sales/service-line-totals.ts','src/hooks/useSaleState.ts',
  ...['posUnifiedWallet','posReferralDraft','dynamicPosPreviewContract','posReferralPreview','programDraftContract','programRules','programBudget'].map(x=>'src/lib/referrals/'+x+'.ts')
@@ -92,6 +92,8 @@ async function main(){
      return route.fulfill({json:deny?{ok:true,kind:'BLOCKED',checkoutAvailable:false}:{ok:true,kind:'MATCH',checkoutAvailable:true,disposableCheckout:true,
       programId:quote.programId,version:1,lifecycleRevision:2,friendDiscountBps:4000,subtotalMinor:20000,discountMinor:8000,payableMinor:12000,quote}});
     }
+    // Referral tree is off by default: the cashier panel must hide itself.
+    if(url.pathname==='/api/pos/cut-club/referral-tree')return route.fulfill({status:503,json:{ok:false,code:'TREE_NOT_READY'}});
     if(url.pathname.startsWith('/api/'))return route.abort();
     return route.continue();
    });
@@ -101,6 +103,7 @@ async function main(){
    await expect(page.getByTestId('pos-own-referral-code-value')).toHaveText('CUT-0123456789ABCDEF01234567');
    await expect(page.getByTestId('pos-cut-club-gems-count')).toHaveText('4');
    await expect(page.getByTestId('pos-cut-club-gems-tier')).toHaveText('Silver');
+   await expect(page.getByTestId('pos-referral-tree')).toHaveCount(0);
    await expect(page.getByTestId('pos-own-referral-whatsapp')).toHaveAttribute('href',/^https:\/\/wa\.me\/201001234567\?text=/);
    const wallet=page.getByTestId('unified-rewards');
    await expect(wallet).toContainText('750 CC');await expect(wallet).toContainText('50.00');
