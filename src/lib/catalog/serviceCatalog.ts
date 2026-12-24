@@ -1,3 +1,4 @@
+import { canonicalCatalogKind } from '@/lib/catalog/catalogItemKind';
 import { getPool, sql } from '@/lib/db';
 import { requireMasterDataTenantId } from '@/platform/masterData/tenantScope';
 import { ensureTblProImageUrlColumn, tblProImageUrlSelect } from '@/lib/migrations/ensureServiceImageUrl';
@@ -93,10 +94,14 @@ export function groupServicesByCategory(
     }
 
     const catType = (row.CatType ?? '').toLowerCase() || null;
+    const itemKind = canonicalCatalogKind(row.ProType);
+    const categoryKind = canonicalCatalogKind(row.CatType);
+    if (opts.type !== 'all' && itemKind && categoryKind && itemKind !== categoryKind) continue;
+    const typedKind = itemKind ?? categoryKind;
     if (opts.type === 'serv') {
-      if (catType === 'pro') continue;
+      if (typedKind === 'pro') continue;
     } else if (opts.type === 'pro') {
-      if (catType !== 'pro') continue;
+      if (typedKind !== 'pro') continue;
     }
 
     if (opts.categoryId != null) {
@@ -194,6 +199,7 @@ export async function fetchServiceCatalog(
       ISNULL(p.isDeleted, 0) AS isDeleted,
       ISNULL(pop.SalesCount, 0) AS SalesCount,
       p.CatID,
+      p.ProType,
       c.CatName,
       c.CatType,
       ${sortOrderCol}

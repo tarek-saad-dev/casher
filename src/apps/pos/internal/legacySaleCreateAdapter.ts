@@ -1,4 +1,6 @@
+import { resolveCatalogSnapshotKind } from '@/lib/catalog/catalogItemKind';
 import 'server-only';
+import { linkVerifiedInvoiceReplacement } from '@/lib/sales/invoiceCorrectionReplacement';
 import { stageVoucherOnNewSale, assertVoucherZeroCollection, assertVoucherInvoiceHasNoCollection, requireCutClubZeroPayment, assertNoCutClubInternalPayment } from '@/lib/cut-club/stagingInvoiceClaim';
 import { preparePosReferral, finalizePosReferral, type PosReferralSaleFields } from '@/lib/referrals/posReferralTransaction';
 import {hasUnsupportedDynamicQuote} from '@/lib/referrals/dynamicPosPreviewContract';
@@ -31,6 +33,7 @@ export type LegacySaleCreateItemInput = {
 
 export type LegacySaleCreateTransactionInput = PosReferralSaleFields & {
   cutClubVoucherCode?: unknown;
+  replacementCorrectionEventId?: string;
   items: LegacySaleCreateItemInput[];
   clientId: number | null;
   notes: string;
@@ -220,8 +223,17 @@ export async function executeLegacySaleCreateTransaction(
     // Snapshot catalog purchase cost into line PPrice/PValue at sale time.
     const costRes = await new sql.Request(transaction)
       .input('ProID', sql.Int, item.proId)
-      .query(`SELECT ISNULL(PPrice, 0) AS unitCost FROM dbo.TblPro WHERE ProID = @ProID`);
+      .input('branchId', sql.Int, branchId)
+      .input('tenantId', sql.UniqueIdentifier, input.tenantId || null)
+      .query(`
+        SELECT ISNULL(p.PPrice, 0) AS unitCost, p.ProType, c.CatType
+        FROM dbo.TblPro p LEFT JOIN dbo.TblCat c ON c.CatID=p.CatID AND c.TenantId=p.TenantId
+        WHERE p.ProID=@ProID AND (@tenantId IS NULL OR p.TenantId=@tenantId)
+          AND EXISTS (SELECT 1 FROM dbo.Location l WHERE l.LegacyBranchId=@branchId AND l.TenantId=p.TenantId)
+      `);
     const unitCost = Number(costRes.recordset[0]?.unitCost ?? 0);
+    const itemKind = costRes.recordset.length === 1
+      ? resolveCatalogSnapshotKind(costRes.recordset[0]?.ProType, costRes.recordset[0]?.CatType) : null;
 
     await new sql.Request(transaction)
       .input('invID', sql.Int, newInvID)
@@ -236,6 +248,7 @@ export async function executeLegacySaleCreateTransaction(
       .input('PPrice', sql.Decimal(10, 2), unitCost)
       .input('PValue', sql.Decimal(10, 2), unitCost * qty)
       .input('Qty', sql.Decimal(8, 2), qty)
+      .input('ProType', sql.NVarChar(20), itemKind)
       .input('Notes', sql.NVarChar(50), (item.notes || '').substring(0, 50))
       .input('Bonus', sql.Decimal(8, 2), decemberQuote || retailEmp ? 0 : item.bonus)
       .input('ReservDate', sql.Date, null)
@@ -248,7 +261,7 @@ export async function executeLegacySaleCreateTransaction(
         ) VALUES (
           @invID, @invType, @EmpID, @ProID,
           @Dis, @DisVal, @SPrice, @SValue, @SPriceAfterDis,
-          @PPrice, @PValue, @Qty, NULL, @Notes, @Bonus, @ReservDate
+          @PPrice, @PValue, @Qty, @ProType, @Notes, @Bonus, @ReservDate
         );
 
         IF COL_LENGTH(N'dbo.TblinvServDetail', N'UnitCostSnapshot') IS NOT NULL
@@ -411,5 +424,9 @@ export async function executeLegacySaleCreateTransaction(
     await confirmStagingDecemberReferral(transaction, { invoiceId: newInvID, clientId, branchId });
     await finalizePosReferral(transaction, referral, { invID: newInvID, invType, expectedGrandTotal: grandTotal });
   }
+  if(input.replacementCorrectionEventId)await linkVerifiedInvoiceReplacement(transaction,{
+    correctionEventId:input.replacementCorrectionEventId,tenantId:String(input.tenantId??''),branchId,
+    newInvoiceId:newInvID,newInvoiceType:invType,businessDayId,shiftMoveId:shiftMoveID,actorUserId:userID,
+  });
   return { invID: newInvID, invType, targetRecalcScopes };
 }

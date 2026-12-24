@@ -75,5 +75,6 @@ export interface ServiceCatalogRow {
   CatID: number | null;
   CatName: string | null;
   CatType: string | null;
+  ProType?: string | null;
   SortOrder: number | null;
 }

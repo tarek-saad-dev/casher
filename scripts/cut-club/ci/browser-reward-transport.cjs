@@ -27,12 +27,16 @@ function start(cwd,port,env){
   children.push(p);
   return p;
 }
-async function warm(url,status,headers={}){
+async function warm(url,status,headers={},expectedHtmlMarker){
   const deadline=Date.now()+120000;
   while(Date.now()<deadline){
     try{
       const r=await fetch(url,{headers,redirect:'error',signal:AbortSignal.timeout(45000)});
-      if(r.status===status){await r.arrayBuffer();return;}
+      if(r.status===status){
+        if(expectedHtmlMarker){const html=await r.text();if(!html.includes(expectedHtmlMarker))throw Error('LOCAL_HTML_NOT_READY');}
+        else await r.arrayBuffer();
+        return;
+      }
       await r.arrayBuffer();
     }catch{}
     await new Promise(r=>setTimeout(r,1000));
@@ -154,9 +158,23 @@ async function main(){
     assert.equal(resetCatalog.balance,500);
     assert.equal(resetCatalog.purchaseEnabled,true);
     assert.equal(resetCatalog.items.find(i=>i.id===15)?.purchaseAvailable,true);
-    let pageErrorCount=0,rewardApiStatus=null;
+    // Warm the actual authenticated server-rendered route on the isolated dev
+    // server before the cold browser navigation. This compiles the route without
+    // altering its database, browser context, or client-side purchase assertions.
+    await warm(origin+'/club/rewards',200,{'cookie':'cutclub_session='+ 'A'.repeat(43)},'كتالوج المكافآت');
+    let pageErrorCount=0,rewardApiStatus=null,localScriptResponses=0;
+    const localAssetFailures=[];
+    const localScriptPath=req=>{
+      const parsed=new URL(req.url());
+      return parsed.origin===origin&&req.resourceType()==='script'&&parsed.pathname.startsWith('/_next/')?parsed.pathname:null;
+    };
     page.on('pageerror',()=>pageErrorCount++);
-    page.on('response',r=>{if(new URL(r.url()).pathname==='/api/club/rewards')rewardApiStatus=r.status();});
+    page.on('requestfailed',req=>{const p=localScriptPath(req);if(p&&localAssetFailures.length<20)localAssetFailures.push({path:p,error:req.failure()?.errorText??'unknown'});});
+    page.on('response',r=>{
+      if(new URL(r.url()).pathname==='/api/club/rewards')rewardApiStatus=r.status();
+      const p=localScriptPath(r.request());
+      if(p){localScriptResponses++;if(!r.ok()&&localAssetFailures.length<20)localAssetFailures.push({path:p,status:r.status()});}
+    });
     const {expect}=createRequire(resolve(website,'package.json'))('@playwright/test');
     const opts={timeout:60000};
     const response=await page.goto(origin+'/club/rewards',{waitUntil:'domcontentloaded',timeout:90000});
@@ -165,6 +183,9 @@ async function main(){
     try{await expect(buy).toBeEnabled(opts);}catch(error){
       console.error('CROSS_REPO_UI_DIAGNOSTIC',JSON.stringify({pageErrorCount,rewardApiStatus,
         readyState:await page.evaluate(()=>document.readyState),
+        localScriptResponses,localAssetFailures,
+        marketplace:await page.getByRole('region',{name:'كتالوج المكافآت'}).count(),
+        loading:await page.getByText('جاري تحميل المكافآت من CUT Salon…',{exact:true}).count(),
         rewardHeading:await page.getByRole('button',{name:/شراء ماسك وجه/}).count(),
         accountStatus:await page.getByTestId('cut-club-account-status').count()}));
       throw error;

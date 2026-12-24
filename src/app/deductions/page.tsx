@@ -11,13 +11,9 @@ import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
 import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { useShiftOperationalGate } from '@/components/session/ShiftOperationalGateProvider';
-import DeductionReceiptPopup from '@/components/deductions/DeductionReceiptPopup';
-import EditDeductionModal from '@/components/deductions/EditDeductionModal';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import MonthlySummary from '@/components/deductions/MonthlySummary';
-import { useSession } from '@/hooks/useSession';
-import { cashMoveDeleteToastMessage, notifyEmployeeLedgerRefresh } from '@/lib/cashMoveDeleteClient';
+import { notifyEmployeeLedgerRefresh } from '@/lib/cashMoveDeleteClient';
 
 // ═══════════════════════════════════════════════════════════
 // DEDUCTIONS PAGE — Employee Deductions Form + History + Summary
@@ -48,16 +44,23 @@ interface DeductionRecord {
   Notes: string | null;
   ShiftMoveID: number;
   PaymentMethodID: number;
-  PaymentMethod: string;
+  PaymentMethod: string | null;
+  source: 'legacy' | 'noncash';
   UserName: string | null;
   EmpID: number;
   EmpName: string;
   EditHistory?: unknown;
 }
 
+function legacyAmountHistory(raw:unknown):Array<{old:number;new:number}>{
+  try{
+    const history=typeof raw==='string'?JSON.parse(raw):raw;
+    if(!Array.isArray(history))return [];
+    return history.map(item=>item?.changes?.grandTotal).filter(item=>typeof item?.old==='number'&&typeof item?.new==='number');
+  }catch{return [];}
+}
+
 export default function DeductionsPage() {
-  const { shift } = useSession();
-  const { ensureShiftWrite } = useShiftOperationalGate();
 
   // ──── Lookup data ────
   const [employees, setEmployees] = useState<Employee[]>([]);
@@ -66,7 +69,9 @@ export default function DeductionsPage() {
   // ──── Form state ────
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<number | null>(null);
   const [amount, setAmount] = useState('');
-  const [paymentMethodId, setPaymentMethodId] = useState<number | null>(null);
+  const [entryDate, setEntryDate] = useState(() => getLocalDateString(new Date()));
+  const requestRef = useRef<{ payload: string; key: string } | null>(null);
+  const busyRef=useRef(false);
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
@@ -101,22 +106,8 @@ export default function DeductionsPage() {
 
   // ──── Edit state ────
   const [editingDeduction, setEditingDeduction] = useState<DeductionRecord | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<{ id: number; invID: number } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<DeductionRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
-
-  // ──── Receipt state ────
-  const [receiptDeduction, setReceiptDeduction] = useState<{
-    deductionInvID: number;
-    incomeInvID: number;
-    invDate: string;
-    invTime: string;
-    employeeName: string;
-    categoryName: string;
-    amount: number;
-    PaymentMethod: string | null;
-    Notes: string | null;
-    UserName: string | null;
-  } | null>(null);
 
   // ──── Set page title ────
   useEffect(() => {
@@ -205,9 +196,9 @@ export default function DeductionsPage() {
     return deductions;
   }, [deductions, sortByAmountDesc]);
 
-  const totalDeductions = sortedDeductions.reduce((sum, d) => sum + (d.GrandTolal || 0), 0);
-  const totalCash = sortedDeductions.filter(d => d.PaymentMethod === 'كاش').reduce((sum, d) => sum + (d.GrandTolal || 0), 0);
-  const totalVisa = sortedDeductions.filter(d => d.PaymentMethod === 'فيزا').reduce((sum, d) => sum + (d.GrandTolal || 0), 0);
+  const totalDeductions = sortedDeductions.filter(d=>d.source==='noncash').reduce((sum,d)=>sum+(d.GrandTolal||0),0);
+  const totalLegacy = sortedDeductions.filter(d=>d.source==='legacy').reduce((sum,d)=>sum+(d.GrandTolal||0),0);
+  const noncashCount = sortedDeductions.filter(d=>d.source==='noncash').length;
 
   // ──── Handle custom date input ────
   const handleCustomFrom = (val: string) => {
@@ -248,111 +239,79 @@ export default function DeductionsPage() {
   // ──── Reset form ────
   const resetForm = useCallback(() => {
     setSelectedEmployeeId(null);
+    setEditingDeduction(null);
+    setEntryDate(getLocalDateString(new Date()));
     setAmount('');
     setNotes('');
     setSaveError('');
     setSaveSuccess('');
   }, []);
 
-  // ──── Save deduction ────
+  // Keep one request key across an uncertain transport response. A changed payload
+  // cannot silently start a new deduction before the previous result is resolved.
+  const submitMutation = useCallback(async (method:'POST'|'PUT'|'DELETE', fields:Record<string,unknown>)=>{
+    const payload=JSON.stringify(fields);
+    const signature=method+':'+payload;
+    if(requestRef.current && requestRef.current.payload!==signature){
+      throw Error('راجع نتيجة العملية السابقة بإعادة نفس الطلب قبل بدء عملية أخرى');
+    }
+    if(!requestRef.current)requestRef.current={payload:signature,key:crypto.randomUUID()};
+    const res=await fetch('/api/deductions',{
+      method,headers:{'Content-Type':'application/json','Idempotency-Key':requestRef.current.key},body:payload,
+    });
+    const data=await res.json();
+    if(!res.ok||!data.success){
+      if(res.status<500)requestRef.current=null;
+      throw Error(data.error||'تعذر حفظ الخصم');
+    }
+    requestRef.current=null;
+    return data;
+  },[]);
+
   const handleSave = useCallback(async () => {
+    if(busyRef.current)return;
     setSaveError('');
     setSaveSuccess('');
-
     if (!selectedEmployeeId) { setSaveError('يجب اختيار الموظف'); return; }
-    const amountNum = parseFloat(amount);
-    if (!amountNum || amountNum <= 0) { setSaveError('يجب إدخال مبلغ صحيح أكبر من صفر'); return; }
-    if (!paymentMethodId) { setSaveError('يجب اختيار طريقة الدفع'); return; }
-    if (!(await ensureShiftWrite())) return;
-
+    const amountNum = Number(amount);
+    if (!Number.isFinite(amountNum) || amountNum <= 0 || !entryDate || !notes.trim()) {
+      setSaveError('يجب اختيار التاريخ وإدخال مبلغ صحيح وسبب الخصم'); return;
+    }
+    busyRef.current=true;
     setSaving(true);
     try {
-      const res = await fetch('/api/deductions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          employeeId: selectedEmployeeId,
-          amount: amountNum,
-          paymentMethodId,
-          notes,
-        }),
-      });
-
-      if (!res.ok) {
-        const data = await res.json();
-        setSaveError(data.error || 'خطأ في حفظ الخصم');
-        return;
-      }
-
-      const result = await res.json();
-      let successMsg = `✅ تم تسجيل الخصم بنجاح — #${result.deductionInvID} (${result.employeeName}: ${result.amount} ج.م)`;
-      if (result.ledgerDualWrite) {
-        successMsg += ' — تم تسجيل السلفة في دفتر الموظف';
-      }
-      setSaveSuccess(successMsg);
-
-      // Get current date and time for receipt
-      const now = new Date();
-      const currentDate = now.toISOString().split('T')[0];
-      const currentTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-
-      // Get payment method name
-      const paymentMethod = paymentMethods.find(pm => pm.ID === paymentMethodId);
-
-      // Show receipt modal
-      setReceiptDeduction({
-        deductionInvID: result.deductionInvID,
-        incomeInvID: result.incomeInvID,
-        invDate: currentDate,
-        invTime: currentTime,
-        employeeName: result.employeeName,
-        categoryName: result.categoryName,
-        amount: result.amount,
-        PaymentMethod: paymentMethod?.Name || null,
-        Notes: notes || null,
-        UserName: null,
-      });
-
+      const fields={
+        employeeId:selectedEmployeeId,amount:amountNum,entryDate,notes:notes.trim(),
+        ...(editingDeduction?{originalId:editingDeduction.ID,expectedAmount:editingDeduction.GrandTolal}:{}),
+      };
+      const result=await submitMutation(editingDeduction?'PUT':'POST',fields);
       resetForm();
-      setPaymentMethodId(null);
+      setSaveSuccess('تم تسجيل الخصم في دفتر الموظف بدون حركة خزنة — #'+result.ledgerEntryId);
+      notifyEmployeeLedgerRefresh();
       loadDeductions();
+      setTimeout(()=>setSaveSuccess(''),5000);
+    }catch(error){setSaveError(error instanceof Error?error.message:'خطأ في الاتصال بالخادم');}
+    finally{busyRef.current=false;setSaving(false);}
+  },[selectedEmployeeId,amount,entryDate,notes,editingDeduction,submitMutation,resetForm,loadDeductions]);
 
-      // Clear success after 5s
-      setTimeout(() => setSaveSuccess(''), 5000);
-    } catch {
-      setSaveError('خطأ في الاتصال بالخادم');
-    } finally {
-      setSaving(false);
-    }
-  }, [selectedEmployeeId, amount, paymentMethodId, notes, paymentMethods, resetForm, loadDeductions, ensureShiftWrite]);
-
-  // ──── Delete deduction ────
-  const handleDelete = useCallback(async (id: number, reason: string) => {
-    setDeleting(true);
-    try {
-      const res = await fetch(`/api/expenses/${id}`, {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reason: reason.trim() }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        addToast('error', data.error || 'فشل حذف الخصم');
-      } else {
-        addToast('success', cashMoveDeleteToastMessage(data, 'تم حذف الخصم بنجاح'));
-        if (!data.settlementDeleted) {
-          addToast('info', 'لم يُعثر على إيراد معادلة مقابل — راجع الإيرادات يدوياً إن لزم');
-        }
-        if (data.ledgerDeletedCount > 0) notifyEmployeeLedgerRefresh();
-        loadDeductions();
-      }
-    } catch {
-      addToast('error', 'خطأ في الاتصال بالخادم');
-    } finally {
-      setDeleting(false);
-      setDeleteTarget(null);
-    }
-  }, [loadDeductions, addToast]);
+  const startEdit=(deduction:DeductionRecord)=>{
+    if(deduction.source!=='noncash'||busyRef.current)return;
+    if(requestRef.current){addToast('error','راجع نتيجة العملية السابقة قبل التعديل');return;}
+    setEditingDeduction(deduction);setSelectedEmployeeId(deduction.EmpID);
+    setEntryDate(deduction.invDate.slice(0,10));setAmount(String(deduction.GrandTolal));
+    setNotes('');setSaveError('');setSaveSuccess('');
+  };
+  const handleDelete=useCallback(async (deduction:DeductionRecord,reason:string)=>{
+    if(busyRef.current||deduction.source!=='noncash')return;
+    busyRef.current=true;setDeleting(true);
+    try{
+      await submitMutation('DELETE',{originalId:deduction.ID,employeeId:deduction.EmpID,
+        amount:deduction.GrandTolal,expectedAmount:deduction.GrandTolal,entryDate:deduction.invDate.slice(0,10),notes:reason.trim()});
+      addToast('success','تم إلغاء الخصم الدفتري، دون حركة خزنة');
+      notifyEmployeeLedgerRefresh();loadDeductions();setDeleteTarget(null);
+    }catch(error){addToast('error',error instanceof Error?error.message:'خطأ في الاتصال بالخادم');}
+    finally{busyRef.current=false;setDeleting(false);}
+  },[submitMutation,addToast,loadDeductions]);
 
   // ──── Payment method icons ────
   const PAYMENT_ICONS: Record<string, React.ReactNode> = {
@@ -376,29 +335,30 @@ export default function DeductionsPage() {
             <div className="rounded-lg border border-border p-2 sm:p-2.5 bg-card/80 backdrop-blur-sm">
               <div className="flex items-center gap-1 sm:gap-1.5 text-muted-foreground mb-1">
                 <TrendingDown className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-                <span className="text-[9px] sm:text-[10px] font-medium">إجمالي</span>
+                <span className="text-[9px] sm:text-[10px] font-medium">خصومات دفترية</span>
               </div>
               <p className="text-sm sm:text-lg font-black truncate">{totalDeductions.toLocaleString('ar-EG')} ج.م</p>
-              <p className="text-[9px] sm:text-[10px] text-muted-foreground">{deductions.length} عملية</p>
+              <p className="text-[9px] sm:text-[10px] text-muted-foreground">{noncashCount} عملية</p>
             </div>
             <div className="rounded-lg border border-border p-2 sm:p-2.5 bg-card/80 backdrop-blur-sm">
               <div className="flex items-center gap-1 sm:gap-1.5 text-muted-foreground mb-1">
                 <Banknote className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-                <span className="text-[9px] sm:text-[10px] font-medium">كاش</span>
+                <span className="text-[9px] sm:text-[10px] font-medium">حركات قديمة للمراجعة</span>
               </div>
-              <p className="text-sm sm:text-lg font-bold truncate">{totalCash.toLocaleString('ar-EG')} ج.م</p>
+              <p className="text-sm sm:text-lg font-bold truncate">{totalLegacy.toLocaleString('ar-EG')} ج.م</p>
             </div>
             <div className="rounded-lg border border-border p-2 sm:p-2.5 bg-card/80 backdrop-blur-sm">
               <div className="flex items-center gap-1 sm:gap-1.5 text-muted-foreground mb-1">
                 <CreditCard className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-                <span className="text-[9px] sm:text-[10px] font-medium">فيزا</span>
+                <span className="text-[9px] sm:text-[10px] font-medium">تأثير الخصومات الجديدة على الخزنة</span>
               </div>
-              <p className="text-sm sm:text-lg font-bold truncate">{totalVisa.toLocaleString('ar-EG')} ج.م</p>
+              <p className="text-sm sm:text-lg font-bold truncate">0 ج.م</p>
             </div>
           </div>
         </div>
 
         {/* Monthly Summary */}
+        <div className="text-[10px] text-muted-foreground px-3">الملخص الشهري القديم لحركات الخزنة فقط؛ اختر «الشهر» لمراجعة الخصومات الدفترية الجديدة.</div>
         <MonthlySummary 
           isVisible={showMonthlySummary} 
           onToggle={() => setShowMonthlySummary(!showMonthlySummary)} 
@@ -584,7 +544,7 @@ export default function DeductionsPage() {
 
                   return (
                     <div
-                      key={deduction.ID}
+                      key={`${deduction.source}-${deduction.ID}`}
                       className="flex items-center justify-between p-2.5 rounded-lg border border-border bg-card hover:bg-accent/30 transition-colors"
                       style={{ scrollMarginTop: '10px' }}
                     >
@@ -602,7 +562,7 @@ export default function DeductionsPage() {
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5 mb-0.5">
-                            <span className="text-sm font-bold truncate">{deduction.EmpName}</span>
+                            <span className="text-sm font-bold truncate">{deduction.EmpName || 'مستفيد غير مثبت'}</span>
                             <Badge variant="outline" className="text-[9px] h-4 px-1">
                               #{deduction.invID}
                             </Badge>
@@ -621,7 +581,7 @@ export default function DeductionsPage() {
                           <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
                             <span>{fmtDate(deduction.invDate)}</span>
                             <span>·</span>
-                            <span>{deduction.CatName}</span>
+                            <span>{deduction.source==='legacy'?'حركة خزنة قديمة — للمراجعة':deduction.CatName}</span>
                             {deduction.UserName && (
                               <>
                                 <span>·</span>
@@ -643,8 +603,9 @@ export default function DeductionsPage() {
                         </div>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0 mr-2">
-                        <button
-                          onClick={() => setEditingDeduction(deduction)}
+                        {deduction.source==='noncash' && <><button
+                          disabled={saving||deleting}
+                          onClick={() => startEdit(deduction)}
                           className="inline-flex min-h-11 min-w-11 items-center justify-center md:min-h-0 md:min-w-0 p-1.5 hover:bg-accent rounded-lg transition-colors"
                           title="تعديل"
                           aria-label="تعديل الخصم"
@@ -652,7 +613,7 @@ export default function DeductionsPage() {
                           <Edit2 className="w-3.5 h-3.5 text-muted-foreground hover:text-foreground" />
                         </button>
                         <button
-                          onClick={() => setDeleteTarget({ id: deduction.ID, invID: deduction.invID })}
+                          onClick={() => setDeleteTarget(deduction)}
                           disabled={deleting}
                           aria-label={`حذف الخصم #${deduction.invID}`}
                           className="inline-flex min-h-11 min-w-11 items-center justify-center md:min-h-0 md:min-w-0 p-1.5 hover:bg-destructive/15 rounded-lg transition-colors"
@@ -660,6 +621,8 @@ export default function DeductionsPage() {
                         >
                           <Trash2 className="w-3.5 h-3.5 text-destructive hover:text-destructive" />
                         </button>
+                        </>}
+                        {deduction.source==='legacy' && <details className="text-[10px] text-muted-foreground"><summary>سجل التعديلات</summary>{legacyAmountHistory(deduction.EditHistory).map((edit,index)=><div key={index}>{edit.old} ← {edit.new}</div>)}</details>}
                         <span className="text-sm font-black text-destructive">
                           {deduction.GrandTolal?.toLocaleString('ar-EG')} ج.م
                         </span>
@@ -678,7 +641,7 @@ export default function DeductionsPage() {
         <div className="p-3 border-b border-border bg-muted/20">
           <h2 className="text-sm font-bold flex items-center gap-2">
             <Receipt className="w-4 h-4" />
-            تسجيل خصم جديد (سلفة موظف)
+            {editingDeduction ? `تعديل خصم دفتري #${editingDeduction.ID} (كان ${editingDeduction.GrandTolal} ج.م)` : 'تسجيل خصم دفتري جديد'}
           </h2>
         </div>
 
@@ -690,6 +653,7 @@ export default function DeductionsPage() {
                 الموظف *
               </label>
               <select
+                disabled={!!editingDeduction||saving}
                 value={selectedEmployeeId || ''}
                 onChange={(e) => setSelectedEmployeeId(e.target.value ? parseInt(e.target.value) : null)}
                 className="w-full h-10 rounded-md border border-border bg-background px-3 text-sm focus:outline-none focus:ring-1 focus:ring-primary"
@@ -719,32 +683,19 @@ export default function DeductionsPage() {
               />
             </div>
 
-            {/* Payment Method */}
+            <div className="rounded-md border border-border p-2 text-xs text-muted-foreground">الخصم يُخصم من مستحقات الموظف فقط، بدون حركة خزنة أو طريقة دفع.</div>
             <div>
-              <label className="text-[11px] font-semibold text-muted-foreground mb-1.5 block">
-                طريقة الدفع *
-              </label>
-              <select
-                value={paymentMethodId || ''}
-                onChange={(e) => setPaymentMethodId(e.target.value ? parseInt(e.target.value) : null)}
-                className="w-full h-10 rounded-md border border-border bg-background px-3 text-sm focus:outline-none focus:ring-1 focus:ring-primary"
-              >
-                <option value="">— اختر طريقة الدفع —</option>
-                {paymentMethods.map((pm) => (
-                  <option key={pm.ID} value={pm.ID}>
-                    {pm.Name}
-                  </option>
-                ))}
-              </select>
+              <label className="text-[11px] font-semibold text-muted-foreground mb-1.5 block">تاريخ الاستحقاق (يحدد شهر الدفتر) *</label>
+              <Input type="date" value={entryDate} disabled={!!editingDeduction||saving} onChange={e=>setEntryDate(e.target.value)} />
             </div>
 
             {/* Notes */}
             <div>
               <label className="text-[11px] font-semibold text-muted-foreground mb-1.5 block">
-                ملاحظات
+                سبب الخصم / التعديل *
               </label>
               <Input
-                placeholder="ملاحظات الخصم..."
+                maxLength={300} placeholder="سبب الخصم..."
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
               />
@@ -769,7 +720,7 @@ export default function DeductionsPage() {
             {/* Save Button */}
             <Button
               onClick={handleSave}
-              disabled={saving || !selectedEmployeeId || !amount || !paymentMethodId}
+              disabled={saving || deleting || !selectedEmployeeId || !amount || !entryDate || !notes.trim()}
               className="w-full gap-2"
             >
               {saving ? (
@@ -780,10 +731,11 @@ export default function DeductionsPage() {
               ) : (
                 <>
                   <Save className="w-4 h-4" />
-                  حفظ الخصم
+                  {editingDeduction?'حفظ تعديل الخصم':'حفظ الخصم'}
                 </>
               )}
             </Button>
+            {editingDeduction && <Button variant="outline" disabled={saving} onClick={()=>{if(requestRef.current){setSaveError('أعد محاولة الطلب السابق أولاً');return;}resetForm();}}>إلغاء التعديل</Button>}
           </div>
         </ScrollArea>
       </aside>
@@ -808,35 +760,15 @@ export default function DeductionsPage() {
       <ConfirmDialog
         open={!!deleteTarget}
         title={deleteTarget ? `حذف الخصم #${deleteTarget.invID}؟` : ''}
-        description="سيتم حذف المصروف وإيراد المعادلة المقابل معه. هذا الإجراء لا يمكن التراجع عنه."
+        description="سيتم إلغاء قيد الخصم في دفتر الموظف مع الاحتفاظ بسجل الإلغاء، دون حركة خزنة."
         confirmLabel="حذف"
         destructive
         confirming={deleting}
         reasonLabel="سبب حذف الخصم (مطلوب)"
-        onConfirm={(reason) => deleteTarget && void handleDelete(deleteTarget.id, reason)}
-        onCancel={() => setDeleteTarget(null)}
+        onConfirm={(reason) => deleteTarget && void handleDelete(deleteTarget, reason)}
+        onCancel={() => {if(!deleting)setDeleteTarget(null);}}
       />
 
-      {editingDeduction && (
-        <EditDeductionModal
-          deduction={editingDeduction}
-          employees={employees}
-          paymentMethods={paymentMethods}
-          onClose={() => setEditingDeduction(null)}
-          onSaved={() => {
-            setEditingDeduction(null);
-            addToast('success', 'تم تحديث الخصم بنجاح');
-            loadDeductions();
-          }}
-        />
-      )}
-
-      {/* Deduction Receipt Popup */}
-      <DeductionReceiptPopup
-        open={!!receiptDeduction}
-        deduction={receiptDeduction}
-        onClose={() => setReceiptDeduction(null)}
-      />
     </div>
   );
 }
