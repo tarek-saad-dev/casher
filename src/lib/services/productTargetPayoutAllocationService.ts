@@ -44,7 +44,7 @@ async function byId(tx:Transaction,scope:ProductTargetScope,id:number){
   if(result.recordset.length!==1)return reject('Allocation not found in signed scope');
   return normalize(result.recordset[0]);
 }
-async function readPayout(tx:Transaction,scope:ProductTargetScope,ledgerId:number):Promise<Payout>{
+export async function readProductPayoutProof(tx:Transaction,scope:ProductTargetScope,ledgerId:number):Promise<Payout>{
   if(!positiveId(ledgerId))return reject('Invalid employee withdrawal ID');
   const result=await req(tx,scope).input('ledgerId',sql.Int,ledgerId).query(`
     SELECT TOP(2) l.ID,l.EmpID,l.BranchID,CONVERT(nvarchar(10),l.EntryDate,23) AS EntryDate,
@@ -69,7 +69,7 @@ async function readPayout(tx:Transaction,scope:ProductTargetScope,ledgerId:numbe
 }
 function matchCreditAndPayout(credit:ProductPosting,payout:Payout){
   if(credit.Kind!=='credit'||credit.SellerEmpID!==payout.EmpID||credit.BranchID!==payout.BranchID||
-    credit.PayrollMonth!==payout.PayrollMonth||payout.EntryDate<credit.BusinessDate)return reject('Product and withdrawal employee/branch/payroll-month do not match');
+    payout.PayrollMonth<credit.PayrollMonth||payout.EntryDate<credit.BusinessDate)return reject('Product and withdrawal employee/branch/payroll-month do not match');
 }
 async function reversalExists(tx:Transaction,scope:ProductTargetScope,creditId:number){
   const r=await req(tx,scope).input('credit',sql.Int,creditId).query(`
@@ -82,10 +82,10 @@ async function effectiveTotals(tx:Transaction,scope:ProductTargetScope,credit:Pr
   // Same globally unique posting/debit IDs must never be attributed to foreign
   // scope. Fail closed if an inconsistent allocation somehow exists.
   const r=await req(tx,scope).input('credit',sql.Int,credit.PostingID).input('payout',sql.Int,payout.ID)
-    .input('seller',sql.Int,credit.SellerEmpID).input('month',sql.NVarChar(7),credit.PayrollMonth).query(`
+    .input('seller',sql.Int,credit.SellerEmpID).input('month',sql.NVarChar(7),payout.PayrollMonth).query(`
     IF EXISTS(SELECT 1 FROM dbo.ProductTargetPayoutAllocation a WITH(UPDLOCK,HOLDLOCK)
       WHERE (a.CreditPostingID=@credit OR a.PayoutLedgerEntryID=@payout)
-        AND (a.TenantID<>@tenantId OR a.BranchID<>@branchId OR a.SellerEmpID<>@seller OR a.PayrollMonth<>@month))
+        AND (a.TenantID<>@tenantId OR a.BranchID<>@branchId OR a.SellerEmpID<>@seller OR (a.PayoutLedgerEntryID=@payout AND a.PayrollMonth<>@month)))
       THROW 51430,'Ambiguous product allocation scope',1;
     SELECT
       (SELECT ISNULL(SUM(a.AmountMinor),0) FROM dbo.ProductTargetPayoutAllocation a WITH(UPDLOCK,HOLDLOCK)
@@ -126,22 +126,24 @@ export async function allocateProductTargetPayout(tx:Transaction,scope:ProductTa
   const identity=validRequest(input.requestId,input.reason);
   const amount=minorUnits(input.amountMinor);if(amount<=0)return reject('Allocation amount must be positive');
   const credit=await readProductPostingById(tx,scope,input.creditPostingId);
-  const payout=await readPayout(tx,scope,input.payoutLedgerEntryId);
+  const payout=await readProductPayoutProof(tx,scope,input.payoutLedgerEntryId);
   matchCreditAndPayout(credit,payout);
   const prior=await byRequest(tx,scope,identity.requestId);
   if(prior){
     if(prior.Kind!=='allocate'||prior.CreditPostingID!==credit.PostingID||prior.PayoutLedgerEntryID!==payout.ID||
-      prior.AmountMinor!==amount||prior.SellerEmpID!==credit.SellerEmpID||prior.PayrollMonth!==credit.PayrollMonth||
+      prior.AmountMinor!==amount||prior.SellerEmpID!==credit.SellerEmpID||prior.PayrollMonth!==payout.PayrollMonth||
       prior.ActorUserID!==scope.actorUserId||prior.Reason!==identity.reason)return reject('Product allocation replay conflict');
     return{replayed:true,allocation:prior};
   }
   if(input.requireExistingAllocation)return reject('Product withdrawal replay has no original allocation');
   if(await reversalExists(tx,scope,credit.PostingID))return reject('Reversed product earning cannot receive new allocation');
   const totals=await effectiveTotals(tx,scope,credit,payout);
-  if(amount>payout.AmountMinor-totals.payoutAllocated||amount>credit.EarnedMinor-totals.creditAllocated)
+  const {readProductClaimBalances}=await import('./productTargetClaimRolloverService');
+  const claim=await readProductClaimBalances(tx,scope,credit);
+  if(amount>payout.AmountMinor-totals.payoutAllocated||amount>credit.EarnedMinor-totals.creditAllocated||amount>(claim.remaining.get(payout.PayrollMonth)??0))
     return reject('Product allocation exceeds unallocated withdrawal or outstanding target');
   const allocation=await insertAllocation(tx,scope,{creditId:credit.PostingID,payoutId:payout.ID,seller:credit.SellerEmpID,
-    month:credit.PayrollMonth,amount,kind:'allocate',originalId:null,...identity});
+    month:payout.PayrollMonth,amount,kind:'allocate',originalId:null,...identity});
   return{replayed:false,allocation};
 }
 
@@ -155,7 +157,7 @@ export async function reverseProductTargetPayoutAllocation(tx:Transaction,scope:
   const original=await byId(tx,scope,input.allocationId);
   if(original.Kind!=='allocate')return reject('Only an original product payout allocation can be reversed');
   const credit=await readProductPostingById(tx,scope,original.CreditPostingID);
-  if(credit.Kind!=='credit'||credit.SellerEmpID!==original.SellerEmpID||credit.PayrollMonth!==original.PayrollMonth)return reject('Allocation earning identity changed');
+  if(credit.Kind!=='credit'||credit.SellerEmpID!==original.SellerEmpID||original.PayrollMonth<credit.PayrollMonth)return reject('Allocation earning identity changed');
   // A voided payout can still require release of its allocation. Verify the
   // exact durable ledger identity, not its current active/amount state.
   const payout=await req(tx,scope).input('payout',sql.Int,original.PayoutLedgerEntryID)
@@ -253,12 +255,14 @@ export async function readVerifiedProductAllocatedWithdrawals(tx:Transaction,sco
     let credit=credits.get(a.CreditPostingID);
     if(!credit){credit=await readProductPostingById(tx,scope,a.CreditPostingID);credits.set(a.CreditPostingID,credit);}
     let payout=payouts.get(a.PayoutLedgerEntryID);
-    if(!payout){payout=await readPayout(tx,scope,a.PayoutLedgerEntryID);payouts.set(a.PayoutLedgerEntryID,payout);}
+    if(!payout){payout=await readProductPayoutProof(tx,scope,a.PayoutLedgerEntryID);payouts.set(a.PayoutLedgerEntryID,payout);}
     matchCreditAndPayout(credit,payout);
-    if(a.SellerEmpID!==credit.SellerEmpID||a.PayrollMonth!==credit.PayrollMonth)return reject('Product allocation report identity mismatch');
+    if(a.SellerEmpID!==credit.SellerEmpID||a.PayrollMonth!==payout.PayrollMonth)return reject('Product allocation report identity mismatch');
     const combination=credit.PostingID+':'+payout.ID;
     if(!checked.has(combination)){
       const totals=await effectiveTotals(tx,scope,credit,payout);
+      const {readProductClaimBalances}=await import('./productTargetClaimRolloverService');
+      await readProductClaimBalances(tx,scope,credit);
       if(totals.payoutAllocated>payout.AmountMinor||totals.creditAllocated>credit.EarnedMinor)return reject('Product allocation totals exceed exact source');
       checked.add(combination);
     }

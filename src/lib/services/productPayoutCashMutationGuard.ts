@@ -54,7 +54,9 @@ IF OBJECT_ID(N'dbo.ProductTargetLedgerPosting',N'U') IS NOT NULL
       WHERE p.TenantID=@tenant AND p.BranchID=@branch AND p.SellerEmpID=@employee AND p.PayrollMonth=@month)
       THROW 51463,''Explicit product purpose required'',1;',
     N'@tenant uniqueidentifier,@branch int,@employee int,@month nvarchar(7)',
-    @tenant=@tenantId,@branch=@branchId,@employee=@employeeId,@month=@payrollMonth;`;
+    @tenant=@tenantId,@branch=@branchId,@employee=@employeeId,@month=@payrollMonth;
+IF OBJECT_ID(N'dbo.ProductTargetClaimRollover',N'U') IS NOT NULL
+ EXEC sys.sp_executesql N'IF EXISTS(SELECT 1 FROM dbo.ProductTargetClaimRollover m WITH(UPDLOCK,HOLDLOCK) WHERE m.TenantID=@tenant AND m.BranchID=@branch AND m.SellerEmpID=@employee AND (m.SourceMonth=@month OR m.DestinationMonth=@month) AND m.Kind=N''move'' AND NOT EXISTS(SELECT 1 FROM dbo.ProductTargetClaimRollover z WITH(HOLDLOCK) WHERE z.OriginalMoveID=m.MoveID AND z.Kind=N''reverse'')) THROW 51463,''Explicit product claim purpose required'',1;',N'@tenant uniqueidentifier,@branch int,@employee int,@month nvarchar(7)',@tenant=@tenantId,@branch=@branchId,@employee=@employeeId,@month=@payrollMonth;`;
 export async function assertNoUntypedProductObligation(tx:Transaction,scope:{tenantId:string;branchId:number;employeeId:number;payrollMonth:string}){
   try {
     await new sql.Request(tx).input('tenantId',sql.UniqueIdentifier,scope.tenantId).input('branchId',sql.Int,scope.branchId)
@@ -78,7 +80,9 @@ IF OBJECT_ID(N'dbo.ProductTargetLedgerPosting',N'U') IS NOT NULL
       WHERE c.ID=@cashId AND c.invType=N''مصروفات'' AND c.inOut=N''out''
         AND EXISTS(SELECT 1 FROM dbo.Location loc WHERE loc.LegacyBranchId=c.BranchID AND loc.TenantID=@tenant))
       THROW 51463,''Explicit product withdrawal purpose required'',1;',
-      N'@cashId int,@tenant uniqueidentifier',@cashId=@cashMoveId,@tenant=@tenantId;`;
+      N'@cashId int,@tenant uniqueidentifier',@cashId=@cashMoveId,@tenant=@tenantId;
+IF OBJECT_ID(N'dbo.ProductTargetClaimRollover',N'U') IS NOT NULL
+ EXEC sys.sp_executesql N'IF EXISTS(SELECT 1 FROM dbo.TblCashMove c WITH(UPDLOCK,HOLDLOCK) JOIN dbo.TblExpCatEmpMap m ON m.ExpINID=c.ExpINID AND m.IsActive=1 AND m.TxnKind=N''advance'' JOIN dbo.ProductTargetClaimRollover r WITH(UPDLOCK,HOLDLOCK) ON r.TenantID=@tenant AND r.BranchID=c.BranchID AND r.SellerEmpID=m.EmpID AND (r.SourceMonth=CONVERT(nvarchar(7),c.invDate,120) OR r.DestinationMonth=CONVERT(nvarchar(7),c.invDate,120)) WHERE c.ID=@cashId AND c.invType=N''مصروفات'' AND c.inOut=N''out'' AND r.Kind=N''move'' AND NOT EXISTS(SELECT 1 FROM dbo.ProductTargetClaimRollover z WITH(HOLDLOCK) WHERE z.OriginalMoveID=r.MoveID AND z.Kind=N''reverse'')) THROW 51463,''Explicit product withdrawal purpose required'',1;',N'@cashId int,@tenant uniqueidentifier',@cashId=@cashMoveId,@tenant=@tenantId;`;
 export async function assertNoUntypedProductWithdrawal(tx:Transaction,tenantId:string,cashMoveId:number){
   try {
     await new sql.Request(tx).input('tenantId',sql.UniqueIdentifier,tenantId).input('cashMoveId',sql.Int,cashMoveId)

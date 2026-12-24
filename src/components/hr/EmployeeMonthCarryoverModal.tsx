@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { nextCarryoverMonth, type CarryoverPreview } from '@/lib/hr/employeeMonthCarryover';
 import { getCairoCalendarDate } from '@/lib/businessDate';
 
-type Preview={empName:string;sourceBalance:number;destinationBalance:number;projection:CarryoverPreview|null;executionEnabled:boolean};
+type Preview={empName:string;sourceBalance:number;destinationBalance:number;projection:CarryoverPreview|null;executionEnabled:boolean;options?:{postingId:number;invoiceId:number;date:string;remainingMinor:number}[];selectedRemainingMinor?:number;moves?:{moveId:number;creditPostingId:number;sourceMonth:string;destinationMonth:string;amountMinor:number;canReverse:boolean}[]};
 type Props={
   open:boolean;onClose:()=>void;onSuccess:(message:string)=>void;defaultMonth:string;defaultEmpId:number|null;defaultBranchId:number|null;
   employees:{EmpID:number;EmpName:string}[];
@@ -22,23 +22,27 @@ export default function EmployeeMonthCarryoverModal({open,onClose,onSuccess,defa
   const [destination,setDestination]=useState(nextCarryoverMonth(defaultMonth));
   const [employee,setEmployee]=useState('');
   const [branch,setBranch]=useState('');
+  const [purpose,setPurpose]=useState<'ordinary'|'product'>('ordinary');
+  const [posting,setPosting]=useState('');
   const [mode,setMode]=useState<'full'|'partial'>('full');
   const [amount,setAmount]=useState('');
   const [preview,setPreview]=useState<Preview|null>(null);
   const [loading,setLoading]=useState(false);
   const [submitting,setSubmitting]=useState(false);
   const [confirmed,setConfirmed]=useState(false);
+  const [reverseMove,setReverseMove]=useState<number|null>(null);
+  const [reverseReason,setReverseReason]=useState('');
   const requestKey=useRef<string|null>(null);
   const executing=useRef(false);
   const [error,setError]=useState('');
   const active=useRef<AbortController|null>(null);
-  function invalidate(){requestKey.current=null;setConfirmed(false);active.current?.abort();active.current=null;setLoading(false);setPreview(null);setError('');}
+  function invalidate(){setReverseMove(null);setReverseReason('');requestKey.current=null;setConfirmed(false);active.current?.abort();active.current=null;setLoading(false);setPreview(null);setError('');}
   useEffect(()=>{
     if(!open) return;
     setSource(defaultMonth);setDestination(nextCarryoverMonth(defaultMonth));
     setEmployee(defaultEmpId?String(defaultEmpId):'');
     setBranch(defaultBranchId?String(defaultBranchId):'');
-    setMode('full');setAmount('');setPreview(null);setError('');setLoading(false);
+    setPurpose('ordinary');setPosting('');setMode('full');setAmount('');setPreview(null);setError('');setLoading(false);
     return ()=>{active.current?.abort();active.current=null;};
   },[open,defaultMonth,defaultEmpId,defaultBranchId]);
   const valid=Boolean(employee&&branch&&source&&destination>source&&source<=getCairoCalendarDate().slice(0,7)&&
@@ -50,6 +54,7 @@ export default function EmployeeMonthCarryoverModal({open,onClose,onSuccess,defa
     setLoading(true);
     const q=new URLSearchParams({empId:employee,branchId:branch,sourceMonth:source,destinationMonth:destination});
     if(mode==='partial')q.set('amount',amount);
+    if(purpose==='product'){q.set('purpose','product');if(posting)q.set('creditPostingId',posting);}
     try {
       const res=await fetch('/api/admin/hr/employee-ledger/month-carryover?'+q,{signal:controller.signal,cache:'no-store'});
       const data=await res.json();
@@ -62,13 +67,19 @@ export default function EmployeeMonthCarryoverModal({open,onClose,onSuccess,defa
     if(executing.current||!confirmed||!preview?.projection||!preview.executionEnabled||!requestKey.current)return;
     executing.current=true;setSubmitting(true);setError('');
     try{
-      const res=await fetch('/api/admin/hr/employee-ledger/month-carryover',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({empId:Number(employee),branchId:Number(branch),sourceMonth:source,destinationMonth:destination,amount:preview.projection.amount,expectedSourceBalance:preview.sourceBalance,expectedDestinationBalance:preview.destinationBalance,requestKey:requestKey.current})});
+      const res=await fetch('/api/admin/hr/employee-ledger/month-carryover',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({empId:Number(employee),branchId:Number(branch),sourceMonth:source,destinationMonth:destination,amount:preview.projection.amount,expectedSourceBalance:preview.sourceBalance,expectedDestinationBalance:preview.destinationBalance,requestKey:requestKey.current,...(purpose==='product'?{purpose:'product',creditPostingId:Number(posting),expectedRemainingMinor:preview.selectedRemainingMinor,reason:'ترحيل مستحق تارجت المنتجات'}:{})})});
       const data=await res.json();
       if(!res.ok)throw new Error(data.error||'تعذر الترحيل');
       onSuccess('تم ترحيل '+fmt(data.amount)+' من '+source+' إلى '+destination+' — قيدان مرتبطان دون حركة خزنة');
       onClose();
     }catch(e){setError(e instanceof Error?e.message:'تعذر التحقق من نتيجة العملية؛ أعد التأكيد بنفس المعاينة');}
     finally{executing.current=false;setSubmitting(false);}
+  }
+  async function executeReverse(){
+    const m=preview?.moves?.find(x=>x.moveId===reverseMove);
+    if(!m||!m.canReverse||!preview?.executionEnabled||executing.current||!confirmed||reverseReason.trim().length<3||!requestKey.current)return;
+    executing.current=true;setSubmitting(true);setError('');
+    try{const res=await fetch('/api/admin/hr/employee-ledger/month-carryover',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({purpose:'product',empId:Number(employee),branchId:Number(branch),...m,originalMoveId:m.moveId,requestKey:requestKey.current,reason:reverseReason.trim()})});const data=await res.json();if(!res.ok)throw Error(data.error||'تعذر عكس الترحيل');onSuccess('تم عكس ترحيل تارجت المنتجات بقيدين مرتبطين دون خزنة');onClose();}catch(e){setError(e instanceof Error?e.message:'تعذر التحقق من العكس');}finally{executing.current=false;setSubmitting(false);}
   }
   return <Dialog open={open} onOpenChange={value=>{if(!value&&!executing.current)onClose();}}>
     <DialogContent dir="rtl" className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
@@ -100,6 +111,7 @@ export default function EmployeeMonthCarryoverModal({open,onClose,onSuccess,defa
               onChange={e=>{invalidate();setDestination(e.target.value);}}/>
           </label>
         </div>
+        <div className="grid grid-cols-2 gap-2"><Button type="button" variant={purpose==='ordinary'?'default':'outline'} onClick={()=>{invalidate();setPurpose('ordinary');setPosting('');}}>الرصيد العادي</Button><Button type="button" variant={purpose==='product'?'default':'outline'} onClick={()=>{invalidate();setPurpose('product');setPosting('');}}>تارجت منتجات</Button></div>
         <div className="space-y-2 rounded-xl border border-border p-3">
           <p className="text-sm font-semibold">المبلغ المراد ترحيله</p>
           <div className="grid grid-cols-2 gap-2">
@@ -115,6 +127,8 @@ export default function EmployeeMonthCarryoverModal({open,onClose,onSuccess,defa
         </Button>
         {preview&&<div className="space-y-3 rounded-xl border border-border p-3">
           <p className="text-sm font-bold">{preview.empName} — أثر الترحيل</p>
+          {purpose==='product'&&<div className="space-y-2"><p className="text-sm font-semibold">اختر مستحق فاتورة المنتجات الأصلية ثم أعد المعاينة.</p>{preview.options?.map(o=><Button key={o.postingId} type="button" variant={posting===String(o.postingId)?'default':'outline'} onClick={()=>{invalidate();setPosting(String(o.postingId));}}>فاتورة #{o.invoiceId} · {o.date} · {fmt(o.remainingMinor/100)}</Button>)}</div>}
+          {purpose==='product'&&!!preview.moves?.length&&<div className="space-y-2 rounded border p-2"><p className="font-semibold">ترحيلات منتجات قائمة</p>{preview.moves.map(m=><Button key={m.moveId} type="button" disabled={!m.canReverse||submitting||!preview.executionEnabled} variant={reverseMove===m.moveId?'default':'outline'} onClick={()=>{setReverseMove(m.moveId);setConfirmed(false);setReverseReason('');requestKey.current=crypto.randomUUID();}}>عكس #{m.moveId} · {fmt(m.amountMinor/100)}</Button>)}{reverseMove!==null&&<><Input value={reverseReason} onChange={e=>{setReverseReason(e.target.value);setConfirmed(false);}} placeholder="سبب العكس"/><label className="flex gap-2"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> أؤكد عكس ترحيل المنتجات دون حركة نقدية</label><Button type="button" disabled={!confirmed||reverseReason.trim().length<3||submitting} onClick={()=>void executeReverse()}>تأكيد العكس</Button></>}</div>}
           {!preview.projection?<p className="text-sm text-warning">لا يوجد رصيد موجب متاح للترحيل في الشهر والفرع المحددين.</p>:<>
             <div className="grid grid-cols-2 gap-2">
               <div className="space-y-2 rounded-lg border border-border p-3">
@@ -134,7 +148,7 @@ export default function EmployeeMonthCarryoverModal({open,onClose,onSuccess,defa
             <p className="text-xs text-muted-foreground">تسجيل مصروف دفتري في المصدر وإيراد دفتري في الوجهة فقط، دون خروج أو دخول نقدية فعلية أو تغيير إيراد المبيعات.</p>
           {preview.executionEnabled?<>
               <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} disabled={submitting} onChange={e=>setConfirmed(e.target.checked)} className="mt-1"/> أؤكد نقل الرصيد بين الشهرين بالقيمة الموضحة دون حركة خزنة.</label>
-              <Button type="button" className="w-full gap-2" disabled={!confirmed||submitting} onClick={()=>void execute()}>{submitting&&<Loader2 className="size-4 animate-spin"/>} تأكيد ترحيل المستحقات</Button>
+              <Button type="button" className="w-full gap-2" disabled={reverseMove!==null||!confirmed||submitting} onClick={()=>void execute()}>{submitting&&<Loader2 className="size-4 animate-spin"/>} تأكيد ترحيل المستحقات</Button>
             </>:<p className="text-sm text-warning">دفتر الموظفين غير مفعّل للتسجيل.</p>}
           </>}
         </div>}

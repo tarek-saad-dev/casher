@@ -35,7 +35,8 @@ export async function readProductWithdrawalPurpose(tx:Transaction,scope:ProductT
   const verified=await readVerifiedProductAllocatedWithdrawals(tx,scope,month,employeeId);
   if(!verified.available)return invalid('Product allocation proof unavailable');
   const totals=await bind().query(`SELECT COALESCE(SUM(CASE WHEN EntryDirection=N'credit' THEN Amount*100 ELSE -Amount*100 END),0) AS TotalMinor,
-    SUM(CASE WHEN EntryReason IN(N'product_target',N'product_target_reversal') THEN 1 ELSE 0 END) AS ProductCount
+    SUM(CASE WHEN EntryReason IN(N'product_target',N'product_target_reversal') THEN 1 ELSE 0 END) AS ProductCount,
+    SUM(CASE WHEN RefType IN(N'ProductTargetClaimRollover:source',N'ProductTargetClaimRollover:destination') THEN 1 ELSE 0 END) AS ProductClaimCount
     FROM dbo.TblEmpLedgerEntry WITH(UPDLOCK,HOLDLOCK) WHERE BranchID=@branch AND EmpID=@emp AND IsVoided=0
       AND (PayrollMonth=@month OR (PayrollMonth IS NULL AND EntryDate>=CONVERT(date,@month+N'-01') AND EntryDate<DATEADD(month,1,CONVERT(date,@month+N'-01'))))`);
   if(Number(totals.recordset[0]?.ProductCount??0)!==ids.recordset.length)return invalid('Product postings do not match employee ledger');
@@ -53,18 +54,26 @@ export async function readProductWithdrawalPurpose(tx:Transaction,scope:ProductT
       cancelled.add(credit.PostingID);
     }
   }
+  const {readProductClaimBalances,readProductClaimCreditIds}=await import('./productTargetClaimRolloverService');
+  const candidateCreditIds=new Set(postings.filter(p=>p.Kind==='credit').map(p=>p.PostingID));
+  for(const id of await readProductClaimCreditIds(tx,scope,employeeId,month))candidateCreditIds.add(id);
+  if(candidateCreditIds.size>500)return invalid('Product claim source proof exceeds bounded limit');
+  let claimProofCount=0;
+  const options:{postingId:number;invoiceId:number;date:string;remainingMinor:number}[]=[];
+  for(const id of candidateCreditIds){
+    const p=byId.get(id)??await readProductPostingById(tx,scope,id);
+    if(p.Kind!=='credit'||p.SellerEmpID!==employeeId)return invalid('Claim source employee mismatch');
+    const claim=await readProductClaimBalances(tx,scope,p);
+    claimProofCount+=claim.moves.filter(m=>m.SourceMonth===month||m.DestinationMonth===month).length;
+    const funded=claim.funded.get(month)??0;
+    // Original source earnings were included above only in the original period.
+    earnedMinor+=funded-(p.PayrollMonth===month?p.EarnedMinor:0);
+    if(!cancelled.has(id)&&(claim.remaining.get(month)??0)>0)options.push({postingId:id,invoiceId:p.InvID,date:p.BusinessDate,remainingMinor:claim.remaining.get(month)!});
+  }
+  if(claimProofCount!==Number(totals.recordset[0]?.ProductClaimCount??0))return invalid('Product claim ledger lacks exact rollover evidence');
   const employee=verified.rows.find(r=>r.employeeId===employeeId);
   const paid=(employee?.allocatedAdvanceMinor??0)+(employee?.allocatedPayoutMinor??0);
   const capacity=productWithdrawalCapacity(signedMinor(totals.recordset[0]?.TotalMinor),earnedMinor,paid);
-  const options:{postingId:number;invoiceId:number;date:string;remainingMinor:number}[]=[];
-  for(const p of postings){
-    if(p.Kind!=='credit'||cancelled.has(p.PostingID))continue;
-    const r=await bind().input('credit',sql.Int,p.PostingID).query(`SELECT COALESCE(SUM(a.AmountMinor),0) AS paid FROM dbo.ProductTargetPayoutAllocation a WITH(UPDLOCK,HOLDLOCK)
-      WHERE a.CreditPostingID=@credit AND a.Kind=N'allocate' AND NOT EXISTS(SELECT 1 FROM dbo.ProductTargetPayoutAllocation rev WITH(UPDLOCK,HOLDLOCK) WHERE rev.OriginalAllocationID=a.AllocationID AND rev.Kind=N'reverse')`);
-    const remaining=p.EarnedMinor-minorUnits(r.recordset[0]?.paid);
-    if(remaining<0)return invalid('Product allocation exceeds entitlement');
-    if(remaining>0)options.push({postingId:p.PostingID,invoiceId:p.InvID,date:p.BusinessDate,remainingMinor:remaining});
-  }
   return {available:true as const,options,capacity};
 }
 

@@ -211,6 +211,8 @@ export async function postProductTargetReversal(tx:Transaction,scope:ProductTarg
   if(prior){exactPosting(prior,earning);if(prior.OriginalPostingID!==original.PostingID||prior.ReversalProofID!==proof.ProofID||
     prior.OperationRequestID!==operation.requestId.toLowerCase()||prior.ActorUserID!==scope.actorUserId||prior.PostingDate!==date)return reject('Product reversal replay conflict');
     return{kind:'reversal' as const,replayed:true,posting:prior};}
+  const {assertProductCreditCanReverseAfterRollover}=await import('./productTargetClaimRolloverService');
+  await assertProductCreditCanReverseAfterRollover(tx,scope,original.PostingID);
   const created=await writePosting(tx,scope,key,earning,{kind:'reversal',postingDate:date,operationRequestId:operation.requestId,originalId:original.PostingID,proofId:proof.ProofID});
   return{kind:'reversal' as const,replayed:false,posting:created};
 }

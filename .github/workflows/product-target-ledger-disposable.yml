@@ -17,7 +17,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   proof:
-    if: github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'dot/product-target-month-rollover-guard' || github.event.pull_request.head.ref == 'dot/accounting-product-lifecycle-integration')
+    if: github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'dot/product-target-claim-rollover' || github.event.pull_request.head.ref == 'dot/product-target-month-rollover-guard' || github.event.pull_request.head.ref == 'dot/accounting-product-lifecycle-integration')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
