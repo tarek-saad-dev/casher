@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect,useState } from 'react';
 import { AlertTriangle, Loader2, Trash2 } from 'lucide-react';
 import { deleteSalesInvoice } from '@/lib/deleteSalesInvoice';
 
@@ -36,6 +36,21 @@ export default function DeleteInvoiceDialog({
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
   const [deleting, setDeleting] = useState(false);
+  const [paymentProof,setPaymentProof]=useState<Array<{paymentMethodId:number;amount:number;name:string}>|null>(null);
+  const [refundConfirmed,setRefundConfirmed]=useState(false);
+  const invoiceId=target?.invId;
+  useEffect(()=>{
+    setPaymentProof(null);setRefundConfirmed(false);
+    if(invoiceId==null)return;
+    const controller=new AbortController();
+    fetch(`/api/sales/${invoiceId}`,{signal:controller.signal}).then(async res=>{
+      if(!res.ok)throw new Error('تعذر قراءة تحصيل الفاتورة');
+      const row=await res.json();
+      if(!Array.isArray(row.paymentAllocations))throw new Error('تحصيل الفاتورة غير مثبت');
+      setPaymentProof(row.paymentAllocations.map((p:any)=>({paymentMethodId:Number(p.PaymentMethodID),amount:Number(p.PayValue),name:String(p.PaymentMethodName??p.PaymentMethodID)})));
+    }).catch(err=>{if(!controller.signal.aborted)setError(err.message)});
+    return ()=>controller.abort();
+  },[invoiceId]);
 
   if (!target) return null;
 
@@ -55,10 +70,11 @@ export default function DeleteInvoiceDialog({
       return;
     }
 
+    if(paymentProof===null || (paymentProof.length>0 && !refundConfirmed)){setError('راجع التحصيل وأكد رد المبلغ فعليًا');return;}
     setDeleting(true);
     setError('');
     try {
-      await deleteSalesInvoice(target.invId, normalizedReason);
+      await deleteSalesInvoice(target.invId, normalizedReason,paymentProof.length ? {refundConfirmed:true,refundAllocations:paymentProof.map(({paymentMethodId,amount})=>({paymentMethodId,amount}))}:undefined);
       setReason('');
       setError('');
       onSuccess(target.invId);
@@ -84,18 +100,25 @@ export default function DeleteInvoiceDialog({
           <div className="p-3 bg-destructive/20 rounded-full">
             <AlertTriangle className="h-6 w-6 text-destructive" />
           </div>
-          <h3 className="text-lg font-bold text-foreground">تأكيد المسح</h3>
+          <h3 className="text-lg font-bold text-foreground">تأكيد إلغاء الفاتورة</h3>
         </div>
 
         {/* Invoice info */}
         <p className="text-muted-foreground mb-1">
-          هل أنت متأكد من مسح الفاتورة{' '}
+          هل تريد إلغاء الفاتورة{' '}
           <span className="text-foreground font-bold">#{displayNo}</span>؟
         </p>
         <p className="text-destructive text-sm mb-5">
-          هذا الإجراء لا يمكن التراجع عنه.
+          سيتم حفظ أصل الفاتورة وسبب الإلغاء في سجل التصحيحات. لا تؤكد الرد قبل إرجاع المبلغ فعليًا.
         </p>
 
+        {paymentProof===null ? <p className="mb-3 text-sm">جاري التحقق من التحصيل...</p> : paymentProof.length>0 ? (
+          <div className="mb-3 rounded border p-3 text-sm">
+            <p className="font-semibold">المبلغ المطلوب رده:</p>
+            {paymentProof.map(p=><p key={p.paymentMethodId}>{p.name}: {p.amount.toFixed(2)}</p>)}
+            <label className="flex gap-2 mt-2"><input type="checkbox" checked={refundConfirmed} onChange={e=>setRefundConfirmed(e.target.checked)} /> أؤكد أن المبلغ أعيد فعليًا بنفس طرق الدفع</label>
+          </div>
+        ) : <p className="mb-3 text-sm">لا توجد دفعات مسجلة؛ سيتم التحقق من الخزنة قبل الإلغاء.</p>}
         {/* Reason field */}
         <div className="mb-5">
           <label className="block text-sm font-medium text-foreground/80 mb-1.5">
@@ -130,7 +153,7 @@ export default function DeleteInvoiceDialog({
           <button
             type="button"
             onClick={handleConfirm}
-            disabled={deleting || !reason.trim()}
+            disabled={deleting || !reason.trim() || paymentProof===null || (paymentProof.length>0 && !refundConfirmed)}
             className="flex-1 px-4 py-2 bg-destructive/20 hover:bg-destructive/30 text-destructive border border-destructive/30 rounded-xl transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
           >
             {deleting ? (

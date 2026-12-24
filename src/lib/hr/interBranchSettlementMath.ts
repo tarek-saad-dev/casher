@@ -91,3 +91,16 @@ export function assertValidSettlementAmount(args: {
     throw new Error(`مبلغ التسوية أكبر من المتاح (${max})`);
   }
 }
+
+/** Strict positive cents; never accept fractional-cent or unsafe amounts. */
+export function settlementCents(value: number): number {
+  if (!Number.isFinite(value)) throw new Error('مبلغ التسوية غير صالح');
+  const cents = Math.round(value * 100);
+  if (!Number.isSafeInteger(cents) || Math.abs(value * 100 - cents) > 1e-6) throw new Error('مبلغ التسوية يجب أن يكون بالجنيه والقرش');
+  return cents;
+}
+export function assertCashSettlementCapacity(amount: number, source: number, dest: number, methodLiquidity: number): void {
+  const n = settlementCents(amount);
+  const max = Math.min(settlementCents(source), -settlementCents(dest), settlementCents(methodLiquidity));
+  if (n <= 0 || n > max) throw new Error('مبلغ التسوية أكبر من المتاح من المستحقات والسيولة الفعلية');
+}

@@ -1,3 +1,4 @@
+import { serializePartnerReport } from '@/lib/reports/partnerReportAudience';
 import { NextRequest, NextResponse } from 'next/server';
 import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
 import { parseMonthYearParams, validateMonthYear } from '@/lib/reportMonthUtils';
@@ -91,7 +92,7 @@ export async function GET(req: NextRequest) {
       const report = await buildPartnersMonthlyReport(year, month, scope.branchId, {
         numbersMode: 'live',
       });
-      return NextResponse.json({ ...report, scope: reportScopeMetadata(scope) });
+      return NextResponse.json({ ...serializePartnerReport(report, 'live', auth), scope: reportScopeMetadata(scope) }, { headers: { 'Cache-Control': 'private, no-store' } });
     }
 
     const perBranch = await Promise.all(
@@ -110,10 +111,10 @@ export async function GET(req: NextRequest) {
         branchCode: b.branch.branchCode,
         branchName: b.branch.branchName,
         shortName: b.branch.shortName,
-        report: b.report,
+        report: serializePartnerReport(b.report, 'live', auth),
       })),
       consolidated: consolidatePartnerEntitlements(perBranch),
-    });
+    }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Unknown error';
     console.error('[api/admin/reports/partners-real] GET error:', message);

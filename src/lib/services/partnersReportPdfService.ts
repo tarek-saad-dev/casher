@@ -34,6 +34,21 @@ function formatCurrency(amount: number): string {
   );
 }
 
+/** The employee PDF shows the same net-only section as screen and print. */
+export function renderPartnerEmployeeNetPdfTable(
+  rows: ReadonlyArray<Pick<PartnersMonthlyReportResponse['employeeSummary'][number], 'employeeName' | 'entitlement'>>,
+  showTotals: boolean,
+  total: number | null | undefined,
+): string {
+  const net = (amount: number | null | undefined) => amount == null ? 'يحتاج مراجعة' : formatCurrency(amount);
+  const body = rows.length ? rows.map(row => `<tr><td class="name">${escapeHtml(row.employeeName)}</td>
+    <td class="num">${net(row.entitlement?.net)}</td></tr>`).join('')
+    : '<tr><td colspan="2">لا توجد بيانات موظفين</td></tr>';
+  return `<table class="data"><thead><tr><th>الموظف</th><th>صافي المستحق</th></tr></thead><tbody>${body}
+    ${showTotals ? `<tr class="total"><td>الإجمالي</td><td class="num">${net(total)}</td></tr>` : ''}
+    </tbody></table>`;
+}
+
 function escapeHtml(value: string): string {
   return value
     .replace(/&/g, '&amp;')
@@ -449,70 +464,12 @@ export async function generatePartnersReportPDF(input: PartnersReportPdfInput): 
       </div>
     `;
 
-  const employeeInners = employeeChunks.map((chunk, chunkIndex) => {
-    const rows =
-      chunk.length === 0
-        ? `<tr><td colspan="5" style="text-align:center;color:#6b7280;padding:24px;">لا توجد بيانات موظفين</td></tr>`
-        : chunk
-            .map(
-              (row) => `
-            <tr>
-              <td class="name">${escapeHtml(row.employeeName)}${
-                row.hasSpecialAccounting ? '<span class="badge">معدل</span>' : ''
-              }</td>
-              <td class="num emerald">${
-                row.shopRevenue == null ? '—' : formatCurrency(row.shopRevenue)
-              }</td>
-              <td class="num">${formatCurrency(row.salaryAndTarget)}</td>
-              <td class="num">${formatCurrency(row.advanceExcess)}</td>
-              <td class="num amber">${formatCurrency(row.paidSalaryAndAdvances)}</td>
-            </tr>`
-            )
-            .join('');
-
-    const showTotals = chunkIndex === employeeChunks.length - 1;
-    const totalsRow = showTotals
-      ? `<tr class="total">
-          <td>الإجمالي</td>
-          <td class="num emerald">${formatCurrency(shopRevenue)}</td>
-          <td class="num">${formatCurrency(report.employeeSummaryTotals.totalSalaryAndTarget ?? 0)}</td>
-          <td class="num">${formatCurrency(report.employeeSummaryTotals.totalAdvanceExcess ?? 0)}</td>
-          <td class="num amber">${formatCurrency(paidEmployees)}</td>
-        </tr>`
-      : '';
-
-    const partLabel =
-      employeeChunks.length > 1
-        ? `تفاصيل الموظفين (${chunkIndex + 1}/${employeeChunks.length})`
-        : 'تفاصيل الموظفين';
-
-    return `
-        ${headerHtml(brandName, title, periodLabel)}
-        <h2 class="section-title">${partLabel}</h2>
-        <p class="section-note">استلم راتب = راتب + تارجت. سلف = السحب الزائد بعد الاستحقاق والتمويل.</p>
-        <table class="data">
-          <colgroup>
-            <col style="width:28%" />
-            <col style="width:18%" />
-            <col style="width:18%" />
-            <col style="width:18%" />
-            <col style="width:18%" />
-          </colgroup>
-          <thead>
-            <tr>
-              <th>الموظف</th>
-              <th>دخل للمحل</th>
-              <th>استلم راتب</th>
-              <th>سلف</th>
-              <th>إجمالي المدفوع</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${rows}
-            ${totalsRow}
-          </tbody>
-        </table>
-      `;
+  const employeeInners = employeeChunks.map((chunk, index) => {
+    const partLabel = employeeChunks.length > 1 ? `تفاصيل الموظفين (${index + 1}/${employeeChunks.length})` : 'تفاصيل الموظفين';
+    return `${headerHtml(brandName, title, periodLabel)}
+      <h2 class="section-title">${partLabel}</h2>
+      <p class="section-note">صافي المستحق حسب أرقام هذا التقرير، وليس مبلغًا مدفوعًا. لا يغيّر هذا العرض حساب توزيع الأرباح.</p>
+      ${renderPartnerEmployeeNetPdfTable(chunk, index === employeeChunks.length - 1, report.employeeSummaryTotals.totalNetEntitlement)}`;
   });
 
   const expensesInner = `

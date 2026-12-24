@@ -33,6 +33,9 @@ import {
 import { createSaleLegacyFromRoute } from '@/lib/sales/legacyRouteSaleCreate';
 import { findForeignServiceIds } from '@/lib/catalog/tenantCatalogGuards';
 
+import { validateReplacementEventId } from '@/lib/sales/invoiceCorrectionReplacement';
+import { InvoiceCorrectionError } from '@/lib/sales/invoiceCorrectionGuard';
+
 export const runtime = "nodejs";
 
 // POST /api/sales — Create a new sale (head + details + payment + cash move)
@@ -40,7 +43,10 @@ export async function POST(req: NextRequest) {
   let referralRequest = false;
   let rewardVoucherRequest = false;
   try {
-    const body: CreateSalePayload = await req.json();
+    const body: CreateSalePayload & {replacementCorrectionEventId?:unknown} = await req.json();
+    const replacementCorrectionEventId=validateReplacementEventId(body.replacementCorrectionEventId);
+    if(replacementCorrectionEventId && (body.referralCode!=null||body.referralVoucherId!=null||hasUnsupportedDynamicQuote(body)||body.handoffId!=null||(body as unknown as Record<string,unknown>).cutClubVoucherCode!=null||(body as unknown as Record<string,unknown>).decemberExam!=null||String(body.notes2??'').includes('[groomPackage]')))
+      throw new InvoiceCorrectionError('إعادة التسجيل المطابقة لا تجمع مع حجز أو عرض أو إحالة جديدة');
 
     // Validation
     if (!body.items || body.items.length === 0) {
@@ -386,6 +392,7 @@ export async function POST(req: NextRequest) {
         : '';
 
     const saleInput = {
+      replacementCorrectionEventId,
       tenantId:String(sessionUser.TenantId),
       cutClubVoucherCode:voucherCode,
       idempotency,
@@ -452,6 +459,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ invID: result.invID, invType: result.invType, handoffSync }, { status: 201 });
   } catch (err: unknown) {
+    if(err instanceof InvoiceCorrectionError)return NextResponse.json({error:err.message},{status:409});
     if(err instanceof InvoiceAllocatorBusyError){
       return NextResponse.json({error:'الخزينة مشغولة مؤقتًا. أعد المحاولة بنفس طلب الفاتورة.',code:err.code},
         {status:503,headers:{'Retry-After':'1'}});

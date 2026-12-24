@@ -1,0 +1,116 @@
+name: Historical Highlights type correction — disposable SQL
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - '.github/workflows/historical-highlights-type-correction-disposable.yml'
+      - 'src/lib/sales/historicalHighlightsTypeCorrection.ts'
+permissions:
+  contents: read
+jobs:
+  isolated-historical-highlights-type-correction:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dot/integration-accounting-invoice-history'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify exact historical classification proof and update on isolated SQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          image='mcr.microsoft.com/mssql/server@sha256:45a1a9d13ca5574cf8e0fe4ae73ab77248b66d9c3132ac9658fb6c16dd72a8af'
+          name="historical-highlights-type-correction-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          scratch=$(mktemp -d)
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true; rm -rf "$scratch"' EXIT
+          export MSSQL_SA_PASSWORD="QaA!$(openssl rand -hex 24)"
+          echo "::add-mask::$MSSQL_SA_PASSWORD"
+          docker pull "$image"
+          docker run -d --name "$name" --network none -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD "$image" >/dev/null
+          sql() { docker exec -i "$name" /opt/mssql-tools18/bin/sqlcmd -S 127.0.0.1 -U sa -P "$MSSQL_SA_PASSWORD" -C -b -f 65001 "$@"; }
+          ready=0
+          for attempt in $(seq 1 45); do
+            if sql -l 2 -Q 'SELECT 1' >/dev/null 2>&1; then ready=1; break; fi
+            sleep 2
+          done
+          test "$ready" -eq 1
+          sql -d master -Q 'CREATE DATABASE CasherHistoricalHighlightsSmoke'
+          sql -d CasherHistoricalHighlightsSmoke < db/migrations/proposed-historical-invoice-type-correction.sql
+          node --input-type=module > "$scratch/test.sql" <<'JS'
+          import fs from 'node:fs';
+          const source=fs.readFileSync('src/lib/sales/historicalHighlightsTypeCorrection.ts','utf8');
+          const queries=[...source.matchAll(/\.query\(`([\s\S]*?)`\)/g)].map(m=>m[1].replaceAll('${hints}','WITH (UPDLOCK,HOLDLOCK)'));
+          if(queries.length!==3)throw Error('Exact source SQL boundaries changed');
+          const [discovery,snapshot,update]=queries;
+          console.log(`
+          CREATE TABLE dbo.Tenant(TenantId uniqueidentifier,Code nvarchar(64),Status nvarchar(20));
+          CREATE TABLE dbo.Location(LegacyBranchId int,TenantId uniqueidentifier,BranchCode nvarchar(64),Status nvarchar(20));
+          CREATE TABLE dbo.TblBranch(BranchID int,BranchCode nvarchar(64),IsActive bit);
+          CREATE TABLE dbo.TblinvServHead(invID int,invType nvarchar(20),BranchID int,BusinessDayID int,ShiftMoveID int,invDate date,GrandTotal decimal(18,2),SubTotal decimal(18,2),Dis decimal(18,2),DisVal decimal(18,2),TotalBonus decimal(18,2));
+          CREATE TABLE dbo.TblinvServDetail(ID int,invID int,invType nvarchar(20),ProID int,EmpID int,ProType nvarchar(50),SPrice decimal(18,2),SValue decimal(18,2),SPriceAfterDis decimal(18,2),Qty decimal(18,2),Dis decimal(18,2),DisVal decimal(18,2),Bonus decimal(18,2));
+          CREATE TABLE dbo.TblPro(ProID int,TenantId uniqueidentifier,ProName nvarchar(100),ProType nvarchar(50),CatID int);
+          CREATE TABLE dbo.TblCat(CatID int,TenantId uniqueidentifier,CatType nvarchar(50));
+          CREATE TABLE dbo.TblinvServPayment(ID int,invID int,invType nvarchar(20),PaymentMethodID int,PayValue decimal(18,2),ShiftMoveID int,PayDate date);
+          CREATE TABLE dbo.TblCashMove(ID int,invID int,invType nvarchar(20),PaymentMethodID int,GrandTolal decimal(18,2),inOut nvarchar(10),BranchID int,BusinessDayID int,ShiftMoveID int,invDate date,IsReversed bit,ReversalOfCashMoveId int);
+          DECLARE @tenant uniqueidentifier='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',@branch int=77,@branchCode nvarchar(64)=N'CAMP_CAESAR',@tenantCode nvarchar(64)=N'CASHER_BOOT';
+          DECLARE @invoice int=12128,@detail int=39331,@product int=1057,@type nvarchar(20)=N'مبيعات بالكارت',@prior nvarchar(50)=NULL;
+          INSERT dbo.Tenant VALUES(@tenant,N'CASHER_BOOT',N'active');
+          INSERT dbo.Location VALUES(77,@tenant,N'CAMP_CAESAR',N'active'),(88,@tenant,N'GLEEM',N'active');
+          INSERT dbo.TblBranch VALUES(77,N'CAMP_CAESAR',1),(88,N'GLEEM',1);
+          INSERT dbo.TblinvServHead VALUES(12128,@type,77,9,10,'20261223',900,900,0,0,0);
+          INSERT dbo.TblPro VALUES(1057,@tenant,N'Full Highlights',NULL,1),(9999,@tenant,N'Retail',N'pro',2);
+          INSERT dbo.TblCat VALUES(1,@tenant,NULL),(2,@tenant,N'pro');
+          INSERT dbo.TblinvServDetail VALUES(39331,12128,@type,1057,7,NULL,800,800,800,1,0,0,0),(39332,12128,@type,9999,NULL,N'pro',100,100,100,1,0,0,0);
+          INSERT dbo.TblinvServPayment VALUES(25,12128,@type,2,900,10,'20261223');
+          INSERT dbo.TblCashMove VALUES(50,12128,@type,2,900,N'in',77,9,10,'20261223',0,NULL);
+          ${discovery}
+          ${snapshot}
+          UPDATE dbo.TblPro SET ProType=N'pro' WHERE ProID=1057;
+          ${update}
+          IF @@ROWCOUNT<>0 THROW 51001,'Explicit product overwritten',1;
+          UPDATE dbo.TblPro SET ProType=NULL WHERE ProID=1057;
+          UPDATE dbo.TblCat SET CatType=N'pro' WHERE CatID=1;
+          ${update}
+          IF @@ROWCOUNT<>0 THROW 51001,'Explicit product category overwritten',1;
+          UPDATE dbo.TblCat SET CatType=NULL WHERE CatID=1;
+          SET @branch=88;
+          ${update}
+          IF @@ROWCOUNT<>0 THROW 51001,'Foreign branch changed',1;
+          SET @branch=77;
+          INSERT dbo.TblinvServHead VALUES(12128,N'مبيعات',88,9,10,'20261223',900,900,0,0,0);
+          ${update}
+          IF @@ROWCOUNT<>0 THROW 51001,'Ambiguous invoice type changed',1;
+          DELETE dbo.TblinvServHead WHERE invType=N'مبيعات';
+          BEGIN TRAN;
+          ${update}
+          IF @@ROWCOUNT<>1 THROW 51001,'Exact row not updated',1;
+          ROLLBACK;
+          IF EXISTS(SELECT 1 FROM dbo.TblinvServDetail WHERE ID=39331 AND ProType IS NOT NULL) THROW 51001,'Rollback failed',1;
+          BEGIN TRAN;
+          ${update}
+          IF @@ROWCOUNT<>1 THROW 51001,'Exact row not updated',1;
+          INSERT dbo.TblHistoricalInvoiceTypeCorrection(RequestId,TenantId,BranchId,InvoiceType,InvoiceId,DetailId,ProductId,PriorType,CorrectedType,BeforeFingerprint,AfterFingerprint,Authority,ActorUserId)
+          VALUES(NEWID(),@tenant,77,@type,12128,39331,1057,NULL,N'serv',REPLICATE('a',64),REPLICATE('b',64),N'fixture',7);
+          COMMIT;
+          IF NOT EXISTS(SELECT 1 FROM dbo.TblinvServDetail WHERE ID=39331 AND ProType=N'serv' AND EmpID=7 AND SValue=800)
+            OR NOT EXISTS(SELECT 1 FROM dbo.TblinvServDetail WHERE ID=39332 AND ProType=N'pro' AND SValue=100)
+            OR NOT EXISTS(SELECT 1 FROM dbo.TblinvServHead WHERE invID=12128 AND GrandTotal=900)
+            OR NOT EXISTS(SELECT 1 FROM dbo.TblinvServPayment WHERE ID=25 AND PayValue=900)
+            OR NOT EXISTS(SELECT 1 FROM dbo.TblCashMove WHERE ID=50 AND GrandTolal=900) THROW 51001,'Non-type value changed',1;
+          ${update}
+          IF @@ROWCOUNT<>0 THROW 51001,'Correction replay modified a row',1;
+          BEGIN TRY
+            UPDATE dbo.TblHistoricalInvoiceTypeCorrection SET CorrectedType=N'pro';
+            THROW 51002,'Audit mutation accepted',1;
+          END TRY BEGIN CATCH IF ERROR_NUMBER()<>51000 THROW; END CATCH;
+          IF (SELECT COUNT(*) FROM dbo.TblHistoricalInvoiceTypeCorrection)<>1 THROW 51002,'Audit evidence duplicate',1;
+          PRINT 'Real disposable SQL: exact 12128/39331/1057/800 type-only correction for proved card-sale type; product/category/branch/collision rejection, unchanged totals/cash/employee, replay and rollback PASS';
+          `);
+          JS
+          sql -d CasherHistoricalHighlightsSmoke < "$scratch/test.sql"
