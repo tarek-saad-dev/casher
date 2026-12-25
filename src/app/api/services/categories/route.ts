@@ -4,6 +4,10 @@ import {
   ensureTblCatSortOrderColumn,
   tblCatSortOrderSelect,
 } from '@/lib/migrations/ensureCategorySortOrder';
+import {
+  ensureTblCatIsActiveColumn,
+  tblCatIsActiveSelect,
+} from '@/lib/migrations/ensureCategoryIsActive';
 import { authenticate, isAuthResult } from '@/lib/api-auth';
 
 export const runtime = 'nodejs';
@@ -16,7 +20,9 @@ export async function GET() {
   try {
     const db = await getPool();
     const hasSortOrder = await ensureTblCatSortOrderColumn(db);
+    const hasIsActive = await ensureTblCatIsActiveColumn(db);
     const sortOrderCol = tblCatSortOrderSelect(hasSortOrder);
+    const isActiveCol = tblCatIsActiveSelect(hasIsActive);
     const orderBy = hasSortOrder
       ? 'ISNULL(c.SortOrder, 999999), c.CatName'
       : 'c.CatName';
@@ -26,6 +32,7 @@ export async function GET() {
         c.CatID,
         c.CatName,
         ${sortOrderCol},
+        ${isActiveCol},
         ISNULL(p.ServiceCount, 0) AS ServiceCount
       FROM [dbo].[TblCat] c
       LEFT JOIN (
@@ -43,6 +50,7 @@ export async function GET() {
         CatID: r.CatID,
         CatName: r.CatName,
         SortOrder: Number(r.SortOrder) || 0,
+        IsActive: Number(r.IsActive) !== 0,
         ServiceCount: Number(r.ServiceCount) || 0,
       })),
     );
