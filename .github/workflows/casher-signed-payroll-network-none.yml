@@ -1,12 +1,12 @@
 name: Signed Casher payroll accounting acceptance (network-none)
 on:
   push:
-    branches: ['dot/payroll-saas-identity-guards']
+    branches: ['qa/payroll-catalog-width-red']
 permissions:
   contents: read
 jobs:
   signed-http:
-    if: github.repository == 'tarek-saad-dev/casher' && github.ref == 'refs/heads/dot/payroll-saas-identity-guards'
+    if: github.repository == 'tarek-saad-dev/casher' && github.ref == 'refs/heads/qa/payroll-catalog-width-red'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:

@@ -102,7 +102,7 @@ async function seed(){
 
 async function prepareIdentity(){
  await batch("DROP TABLE dbo.TblEmp; CREATE TABLE dbo.TblEmp(EmpID INT IDENTITY(1,1) PRIMARY KEY,EmpName NVARCHAR(200),TenantId UNIQUEIDENTIFIER NOT NULL,EmploymentType nvarchar(20),PayrollMethod nvarchar(20),DayOffPolicy nvarchar(20),TargetCommissionPercent decimal(10,2),TargetMinSales decimal(10,2),IsPayrollEnabled bit,IsAttendanceExempt bit,DefaultCheckInTime time,DefaultCheckOutTime time,HireDate date,ManualHourlyRate decimal(10,4),DailyRate decimal(10,2),BaseSalary decimal(10,2),Salary decimal(10,2),SalaryType nvarchar(20)); SET IDENTITY_INSERT dbo.TblEmp ON; INSERT dbo.TblEmp(EmpID,EmpName,TenantId) VALUES(7,N'QA fixture employee','"+tenant+"'); SET IDENTITY_INSERT dbo.TblEmp OFF;");
- await batch("DROP TABLE dbo.TblExpINCat; CREATE TABLE dbo.TblExpINCat(ExpINID INT IDENTITY(1,1) PRIMARY KEY,TenantId uniqueidentifier NOT NULL,ExpINType nvarchar(30),CatName nvarchar(200)); ALTER TABLE dbo.TblExpCatEmpMap ADD Notes nvarchar(500),CreatedDate datetime,ModifiedDate datetime;");
+ await batch("DROP TABLE dbo.TblExpINCat; CREATE TABLE dbo.TblExpINCat(ExpINID INT IDENTITY(1,1) PRIMARY KEY,TenantId uniqueidentifier NOT NULL,ExpINType nvarchar(30),CatName nvarchar(40)); ALTER TABLE dbo.TblExpCatEmpMap ADD Notes nvarchar(500),CreatedDate datetime,ModifiedDate datetime;");
 }
 async function read(sqlString){return (await pool.request().query(sqlString)).recordset;}
 async function state(emp){
