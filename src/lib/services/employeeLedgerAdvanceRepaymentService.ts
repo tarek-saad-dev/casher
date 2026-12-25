@@ -170,14 +170,17 @@ export async function executeAdvanceRepayment(params: {
     );
   }
 
-  if (!params.empId || params.empId <= 0) {
+  if (!Number.isSafeInteger(params.empId) || params.empId <= 0 || params.empId > 2147483647) {
     throw new EmployeeLedgerAdvanceRepaymentError('يجب اختيار الموظف');
   }
   if (!Number.isFinite(params.amount) || params.amount <= 0 || params.amount > 99999999.99 || Math.abs(params.amount*100-Math.round(params.amount*100)) > 1e-6) {
     throw new EmployeeLedgerAdvanceRepaymentError('يجب إدخال مبلغ صحيح أكبر من صفر');
   }
-  if (!params.paymentMethodId || params.paymentMethodId <= 0) {
+  if (!Number.isSafeInteger(params.paymentMethodId) || params.paymentMethodId <= 0 || params.paymentMethodId > 2147483647) {
     throw new EmployeeLedgerAdvanceRepaymentError('يجب اختيار طريقة الدفع');
+  }
+  if (!Number.isSafeInteger(params.branchId) || params.branchId<=0 || params.branchId>2147483647 || !params.businessDayId || !Number.isSafeInteger(params.businessDayId) || params.businessDayId<=0 || params.businessDayId>2147483647) {
+    throw new EmployeeLedgerAdvanceRepaymentError('يجب تحديد يوم عمل صالح قبل تسجيل رد السلفة');
   }
   if (!DATE_RE.test(params.date)) {
     throw new EmployeeLedgerAdvanceRepaymentError('date يجب أن يكون بصيغة YYYY-MM-DD');
@@ -209,19 +212,6 @@ export async function executeAdvanceRepayment(params: {
   }
   const employeeName = String(empResult.recordset[0].EmpName);
 
-  const pmResult = await db
-    .request()
-    .input('paymentMethodId', sql.Int, params.paymentMethodId)
-    .input('tenantId', sql.UniqueIdentifier, tenantId)
-    .query(`
-      SELECT PaymentID
-      FROM dbo.TblPaymentMethods
-      WHERE PaymentID = @paymentMethodId AND TenantId = @tenantId
-    `);
-  if (pmResult.recordset.length === 0) {
-    throw new EmployeeLedgerAdvanceRepaymentError('طريقة الدفع غير موجودة');
-  }
-
   const invTime = getCairoInvTimeDotStr();
   const cashNotes = buildCashMoveNotes(employeeName, params.notes, params.idempotencyKey);
 
@@ -229,6 +219,20 @@ export async function executeAdvanceRepayment(params: {
   await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
 
   try {
+    // Ordinary repayment is a real cash receipt, not a historical edit.
+    // Serialize with business-day close; an old closed-day correction needs a distinct audited command.
+    const { lockOpenBusinessDay } = await import('@/modules/operations/infra/businessDayLock');
+    const day=await lockOpenBusinessDay(transaction,{branchId:params.branchId,businessDayId:params.businessDayId});
+    if(day.newDay!==params.date)throw new EmployeeLedgerAdvanceRepaymentError('تاريخ السداد لا يطابق يوم العمل المفتوح');
+    const pmResult=await new sql.Request(transaction)
+      .input('paymentMethodId',sql.Int,params.paymentMethodId)
+      .input('tenantId',sql.UniqueIdentifier,tenantId).query(`
+       SELECT PaymentID FROM dbo.TblPaymentMethods WITH(UPDLOCK,HOLDLOCK)
+       WHERE PaymentID=@paymentMethodId AND TenantId=@tenantId
+        AND NOT EXISTS(SELECT 1 FROM dbo.TblSettingValues WITH(UPDLOCK,HOLDLOCK)
+          WHERE Name=N'SplitClearingMethodID' AND (TRY_CONVERT(int,Value)=@paymentMethodId OR TRY_CONVERT(int,Value) IS NULL))
+      `);
+    if(pmResult.recordset.length!==1)throw new EmployeeLedgerAdvanceRepaymentError('طريقة الدفع غير موجودة أو ليست طريقة تحصيل حقيقية');
     const idemKey = params.idempotencyKey?.trim() || null;
     if (idemKey) {
       const existing = await findExistingByIdempotencyKey(transaction, {
@@ -382,7 +386,7 @@ export async function voidAdvanceRepayment(params: {
   }
   const reason = params.reason.trim();
   if (!reason) throw new EmployeeLedgerAdvanceRepaymentError('سبب الإلغاء مطلوب');
-  if (!params.businessDayId || !DATE_RE.test(params.date)) throw new EmployeeLedgerAdvanceRepaymentError('يوم إلغاء رد السلفة غير صالح');
+  if (!Number.isSafeInteger(params.ledgerEntryId) || params.ledgerEntryId<=0 || params.ledgerEntryId>2147483647 || !params.businessDayId || !Number.isSafeInteger(params.businessDayId) || !DATE_RE.test(params.date)) throw new EmployeeLedgerAdvanceRepaymentError('يوم إلغاء رد السلفة غير صالح');
   const db = await getPool();
   const tenantId = await resolveLegacyBranchTenantId(params.branchId);
   const transaction = new sql.Transaction(db);
@@ -407,6 +411,7 @@ export async function voidAdvanceRepayment(params: {
         JOIN dbo.TblEmp e ON e.EmpID=l.EmpID AND e.TenantId=@tenant
         JOIN dbo.TblExpINCat cat ON cat.ExpINID=c.ExpINID AND cat.TenantId=@tenant
         JOIN dbo.TblPaymentMethods pm ON pm.PaymentID=c.PaymentMethodID AND pm.TenantId=@tenant
+          AND NOT EXISTS(SELECT 1 FROM dbo.TblSettingValues WITH(UPDLOCK,HOLDLOCK) WHERE Name=N'SplitClearingMethodID' AND (TRY_CONVERT(int,Value)=c.PaymentMethodID OR TRY_CONVERT(int,Value) IS NULL))
         WHERE l.ID=@id AND l.BranchID=@branch AND l.EntryReason=N'advance_repayment'
         AND l.EntryDirection=N'credit' AND l.IsVoided=0 AND l.RefType=N'TblCashMove'
         AND l.RefID=c.ID AND l.EntryDate=@date AND c.BranchID=@branch AND c.EmpID=l.EmpID

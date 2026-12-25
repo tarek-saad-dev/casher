@@ -17,14 +17,14 @@ export function scopedRecordedSettlementSql(where: string): string {
     INNER JOIN dbo.TblEmpBranchSettlement s ON s.DestCashMoveID = cm.ID AND s.SettlementID = @settlementId
       AND s.DestBranchID = @branchId AND s.SourceBranchID = @sourceBranchId AND s.EmpID = cm.EmpID
     INNER JOIN dbo.TblEmp emp ON emp.EmpID = s.EmpID AND emp.TenantId = @tenantId
-    INNER JOIN dbo.TblEmpLedgerEntry incoming ON incoming.RefType = N'EmpBranchSettlement'
+    INNER JOIN dbo.TblEmpLedgerEntry incoming ON incoming.RefType IN(N'EmpBranchSettlement',N'EmpBranchSettlement:dest')
       AND incoming.RefID = s.SettlementID AND incoming.EntryReason = N'settlement'
       AND incoming.IsVoided = 0 AND incoming.EntryDirection = N'credit'
       AND incoming.BranchID = s.DestBranchID AND incoming.EmpID = s.EmpID
       AND incoming.EntryDate = s.SettlementDate AND incoming.Amount = s.Amount
       AND (s.DestLedgerEntryID IS NULL OR incoming.ID = s.DestLedgerEntryID)
       AND (incoming.CashMoveID IS NULL OR incoming.CashMoveID = cm.ID)
-    INNER JOIN dbo.TblEmpLedgerEntry outgoing ON outgoing.RefType = N'EmpBranchSettlement'
+    INNER JOIN dbo.TblEmpLedgerEntry outgoing ON outgoing.RefType IN(N'EmpBranchSettlement',N'EmpBranchSettlement:source')
       AND outgoing.RefID = s.SettlementID AND outgoing.EntryReason = N'settlement'
       AND outgoing.IsVoided = 0 AND outgoing.EntryDirection = N'debit'
       AND outgoing.BranchID = s.SourceBranchID AND outgoing.EmpID = s.EmpID
@@ -38,11 +38,22 @@ export function scopedRecordedSettlementSql(where: string): string {
       AND s.Amount = cm.GrandTolal AND s.SettlementDate = CONVERT(date, cm.invDate)
       AND s.SettlementType = N'cash_transfer' AND s.IsVoided = 0 AND s.ReversalOfSettlementID IS NULL
       AND s.SourceBranchID <> s.DestBranchID AND outgoing.ID <> incoming.ID
+      AND ((incoming.RefType=N'EmpBranchSettlement' AND outgoing.RefType=N'EmpBranchSettlement')
+        OR (incoming.RefType=N'EmpBranchSettlement:dest' AND outgoing.RefType=N'EmpBranchSettlement:source'
+          AND incoming.ID=s.DestLedgerEntryID AND outgoing.ID=s.SourceLedgerEntryID
+          AND incoming.CashMoveID=s.DestCashMoveID AND outgoing.CashMoveID=s.SourceCashMoveID
+          AND 1=(SELECT COUNT(*) FROM dbo.TblEmpLedgerEntry sourceLink WHERE sourceLink.CashMoveID=s.SourceCashMoveID AND ISNULL(sourceLink.IsVoided,0)=0)
+          AND 1=(SELECT COUNT(*) FROM dbo.TblEmpLedgerEntry destLink WHERE destLink.CashMoveID=s.DestCashMoveID AND ISNULL(destLink.IsVoided,0)=0)
+          AND EXISTS(SELECT 1 FROM dbo.TblExpINCat incomingCat WHERE incomingCat.ExpINID=cm.ExpINID AND incomingCat.TenantId=@tenantId AND incomingCat.ExpINType=N'ايرادات')
+          AND EXISTS(SELECT 1 FROM dbo.TblCashMove typedSource JOIN dbo.TblExpINCat sourceCat ON sourceCat.ExpINID=typedSource.ExpINID
+             AND sourceCat.TenantId=@tenantId AND sourceCat.ExpINType=N'مصروفات'
+             JOIN dbo.TblPaymentMethods method ON method.PaymentID=typedSource.PaymentMethodID AND method.TenantId=@tenantId
+             WHERE typedSource.ID=s.SourceCashMoveID AND typedSource.PaymentMethodID=cm.PaymentMethodID)))
       AND EXISTS (SELECT 1 FROM dbo.Location loc WHERE loc.LegacyBranchId = cm.BranchID AND loc.TenantId = @tenantId)
       AND EXISTS (SELECT 1 FROM dbo.Location loc WHERE loc.LegacyBranchId = s.SourceBranchID AND loc.TenantId = @tenantId)
       AND NOT EXISTS (SELECT 1 FROM dbo.TblEmpBranchSettlement r WHERE r.ReversalOfSettlementID = s.SettlementID AND r.IsVoided = 0)
       AND 1 = (SELECT COUNT(*) FROM dbo.TblEmpBranchSettlement h WHERE h.DestCashMoveID = cm.ID)
-      AND 2 = (SELECT COUNT(*) FROM dbo.TblEmpLedgerEntry e WHERE e.RefType = N'EmpBranchSettlement'
+      AND 2 = (SELECT COUNT(*) FROM dbo.TblEmpLedgerEntry e WHERE e.RefType IN(N'EmpBranchSettlement',N'EmpBranchSettlement:source',N'EmpBranchSettlement:dest')
         AND e.RefID = s.SettlementID AND e.EntryReason = N'settlement' AND e.IsVoided = 0)
       AND (COALESCE(s.SourceCashMoveID, outgoing.CashMoveID) IS NULL OR EXISTS (
         SELECT 1 FROM dbo.TblCashMove src WHERE src.ID = COALESCE(s.SourceCashMoveID, outgoing.CashMoveID)
