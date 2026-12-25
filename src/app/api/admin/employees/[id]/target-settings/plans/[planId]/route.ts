@@ -3,7 +3,7 @@ import {
   EmployeeTargetConflictError,
   deleteEmployeeTargetPlan,
 } from '@/lib/payroll/employee-target';
-import { requireTenantSession } from '@/lib/api-auth';
+import { requirePageAccess, isAuthResult } from '@/lib/api-auth';
 
 // DELETE /api/admin/employees/:id/target-settings/plans/:planId
 export async function DELETE(
@@ -11,8 +11,8 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string; planId: string }> },
 ) {
   try {
-    const session = await requireTenantSession();
-    if (session instanceof NextResponse) return session;
+    const session = await requirePageAccess('/admin/hr');
+    if (!isAuthResult(session)) return session;
 
     const { id, planId: planIdRaw } = await params;
     const empId = parseInt(id, 10);
@@ -21,7 +21,7 @@ export async function DELETE(
       return NextResponse.json({ error: 'معرف غير صالح' }, { status: 400 });
     }
 
-    const result = await deleteEmployeeTargetPlan(empId, planId, session.UserID ?? null, session.TenantId);
+    const result = await deleteEmployeeTargetPlan(empId, planId, session.userId ?? null, session.tenantId);
     return NextResponse.json({ success: true, ...result });
   } catch (err: unknown) {
     if (err instanceof EmployeeTargetConflictError) {

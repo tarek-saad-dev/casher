@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getPool, sql } from '@/lib/db';
-import { requireTenantSession } from '@/lib/api-auth';
+import { requirePageAccess, isAuthResult } from '@/lib/api-auth';
 import { requireMasterDataTenantId } from '@/platform/masterData/tenantScope';
 
 type Ctx = { params: Promise<{ empId: string }> };
@@ -44,8 +44,8 @@ export async function PUT(req: NextRequest, { params }: Ctx) {
   let wage  = 0;
 
   try {
-    const session = await requireTenantSession();
-    if (session instanceof NextResponse) return session;
+    const session = await requirePageAccess('/admin/hr');
+    if (!isAuthResult(session)) return session;
 
     const { empId } = await params;
     empID = parseInt(empId);
@@ -77,7 +77,7 @@ export async function PUT(req: NextRequest, { params }: Ctx) {
 
     console.log(`[salary-settings] empID=${empID} wage=${wage} payrollEnabled=${isPayrollEnabled} checkIn=${checkIn} checkOut=${checkOut}`);
 
-    const tenantId = requireMasterDataTenantId(session.TenantId, 'PUT /api/payroll/employees/[empId]/salary-settings');
+    const tenantId = requireMasterDataTenantId(session.tenantId, 'PUT /api/payroll/employees/[empId]/salary-settings');
     const db = await getPool();
 
     // ── Pre-check: employee exists (outside transaction) ──────────────────────
