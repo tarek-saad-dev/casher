@@ -84,7 +84,7 @@ describe.skipIf(!enabled)('income POST, actual treasury registry and isolated SQ
       INSERT dbo.Location VALUES('${scope.tenantId}',${scope.branchId});
     `);
   });
-  beforeEach(async()=>{scope.notifications=0;vi.stubEnv('EMP_LEDGER_DUAL_WRITE_ENABLED','true');await pool.request().batch('DELETE dbo.TblEmpLedgerEntry; DELETE dbo.PlatformOutbox; DELETE dbo.TreasuryMovementRegistry; DELETE dbo.TblCashMove; UPDATE dbo.TblExpCatEmpMap SET EmpID=1 WHERE ExpINID=2; DELETE dbo.TblExpCatEmpMap WHERE ExpINID=1; UPDATE dbo.TblExpINCat SET IsActive=1;');});
+  beforeEach(async()=>{scope.notifications=0;vi.stubEnv('EMP_LEDGER_DUAL_WRITE_ENABLED','true');await pool.request().batch('DELETE dbo.TblEmpLedgerEntry; DELETE dbo.PlatformOutbox; DELETE dbo.TreasuryMovementRegistry; DELETE dbo.TblCashMove; UPDATE dbo.TblExpCatEmpMap SET EmpID=1 WHERE ExpINID=2; DELETE dbo.TblExpCatEmpMap WHERE ExpINID=1; UPDATE dbo.TblExpINCat SET IsActive=1; DELETE dbo.TblSettingValues; INSERT dbo.TblSettingValues VALUES (N\'SplitClearingMethodID\',2),(N\'SplitExpenseCatID\',3),(N\'SplitIncomeCatID\',4);');});
   afterAll(async()=>{vi.unstubAllEnvs();scope.pool=null;await pool?.close();});
 
   async function post(key?:string,extra:Record<string,unknown>={}){
@@ -147,6 +147,19 @@ describe.skipIf(!enabled)('income POST, actual treasury registry and isolated SQ
     ['foreign payment method',{paymentMethodId:3}],
   ])('rejects %s without recording cash or registry', async(_label,extra)=>{
     expect((await post('fixture-invalid',extra)).status).toBe(400);
+    expect(await totals()).toEqual({rows:0,live:0,signed:0,registry:0,outbox:0});
+  });
+
+  it.each([
+    ['missing clearing setting',"DELETE dbo.TblSettingValues WHERE Name=N'SplitClearingMethodID'"],
+    ['ambiguous clearing setting',"INSERT dbo.TblSettingValues VALUES (N'SplitClearingMethodID',1)"],
+    ['noninteger clearing setting',"UPDATE dbo.TblSettingValues SET Value=2.5 WHERE Name=N'SplitClearingMethodID'"],
+    ['incomplete shared split config',"DELETE dbo.TblSettingValues WHERE Name=N'SplitIncomeCatID'"],
+  ])('fails closed on %s with actionable configuration error and no mutation',async(_label,change)=>{
+    await pool.request().query(change);
+    const res=await post('fixture-config-invalid');
+    expect(res.status).toBe(409);
+    expect(res.body.error).toContain('الإعدادات');
     expect(await totals()).toEqual({rows:0,live:0,signed:0,registry:0,outbox:0});
   });
 
