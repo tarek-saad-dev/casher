@@ -20,7 +20,7 @@ jobs:
           candidate=465a707be9ab3c3400e2d26b3a660c785d955000
           git merge-base --is-ancestor "$candidate" HEAD
           git diff --name-only "$candidate" HEAD | while read -r f; do
-            case "$f" in .github/workflows/casher-signed-accounting-network-none.yml|scripts/test-fixtures/casher-signed-accounting-http.cjs|src/apps/pos/internal/legacySaleCreateAdapter.ts|src/lib/sales/legacyRouteSaleCreate.ts) ;; *) echo "Unexpected QA change"; exit 1;; esac
+            case "$f" in .github/workflows/casher-signed-accounting-network-none.yml|scripts/test-fixtures/casher-signed-accounting-http.cjs|src/apps/pos/internal/legacySaleCreateAdapter.ts|src/lib/sales/legacyRouteSaleCreate.ts|src/lib/payroll/employee-target/employee-target-sales-service.ts) ;; *) echo "Unexpected QA change"; exit 1;; esac
           done
           for f in .env .env.local .env.development .env.development.local .env.production .env.production.local; do test ! -e "$f"; done
           node --check scripts/test-fixtures/casher-signed-accounting-http.cjs

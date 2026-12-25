@@ -255,7 +255,7 @@ async function proveServiceWidth(u,b,wantedType,mode){
  assert.deepEqual(detail,[{ProType:wantedType,EmpID:b===1?7:8,ProID:39}]);
  const cash=(await pool.request().input('id',sql.Int,id).query("SELECT GrandTolal FROM dbo.TblCashMove WHERE invID=@id AND invType=N'مبيعات'")).recordset;
  assert.deepEqual(cash,[{GrandTolal:200}]);
- log('service sale width '+mode+' typed '+wantedType+' exact 200 cash, replay once, no product target/inventory');
+ log('service sale width '+mode+' typed '+wantedType+' exact 200 cash, replay once, no product target/inventory');return {id,payload};
 }
 async function assertProTypeWidth(n){const r=await pool.request().query("SELECT COL_LENGTH(N'dbo.TblinvServDetail',N'ProType') AS bytes"); assert.equal(r.recordset[0].bytes,n*2);}
 
@@ -308,5 +308,30 @@ async function waitForBranchQueue(b,version){
  for(let i=0;i<30;i++){const q=(await pool.request().input('b',sql.Int,b).query("SELECT Status,RequestedVersion,ProcessedVersion,LastError FROM dbo.TblEmpTargetRecalcRequest WHERE BranchID=@b")).recordset;if(q.length===1&&q[0].RequestedVersion===version&&['completed','failed'].includes(q[0].Status)){assert.equal(q[0].Status,'completed',JSON.stringify(q));assert.equal(q[0].ProcessedVersion,version);return;}await new Promise(x=>setTimeout(x,1000));}throw Error('ordinary target queue failed to finish expected version '+version+' branch '+b);
 }
 
-async function main(){try{pool=await new sql.ConnectionPool({server:'127.0.0.1',port:1433,database:'last132_agent',user:'drvo_agent',password,options:{encrypt:false,trustServerCertificate:true},requestTimeout:60000}).connect();await seed();await seedOrdinaryTarget();for(const [mode,u,b] of [['legacy',7,1],['extracted',8,2]]){await boot(mode,'off');await proveServiceWidth(u,b,'serv',mode+' target');for(let i=0;i<30;i++){const q=(await pool.request().input('b',sql.Int,b).query("SELECT Status FROM dbo.TblEmpTargetRecalcRequest WHERE BranchID=@b")).recordset;if(q.length&&q.every(x=>['completed','failed'].includes(x.Status)))break;await new Promise(x=>setTimeout(x,1000));}await stop();}await proveNormalTargetQueue();await proveNormalTargetLedger();for(const [mode,u,b] of [['legacy',7,1],['extracted',8,2]]){await boot(mode,'off');await proveTaggedProductInvoice(u,b,false);await waitForBranchQueue(b,2);await stop();}await proveNormalTargetLedger(200,20);for(const [mode,u,b] of [['legacy',7,1],['extracted',8,2]]){await boot(mode,'off');await proveTaggedProductInvoice(u,b,true);await waitForBranchQueue(b,3);await stop();}await proveNormalTargetLedger(900,90);}finally{await stop();if(pool)await pool.close();}}
+
+async function proveNormalReissueAndRefund(u,b,source){
+ const who=cookie(u,b),endpoint='/api/sales/'+source.id,before=await snapshot(b);
+ const original=(await pool.request().input('id',sql.Int,source.id).query("SELECT ID,GrandTolal FROM dbo.TblCashMove WHERE invID=@id AND invType=N'مبيعات'")).recordset;
+ assert.equal(original.length,1);assert.equal(original[0].GrandTolal,200);
+ const preview=await call(endpoint+'/versioned-reissue',who);status(preview,200,'normal service reissue preview');
+ const same={...source.payload,correctionMode:'same_money_reissue',versionRequestId:randomUUID(),expectedRevisionToken:preview.json.revisionToken,reason:'QA normal target unchanged reissue'};
+ const exact=await call(endpoint,who,'PUT',same);status(exact,200,'normal service exact reissue');assert.equal(exact.json.invID,source.id);assert.equal(exact.json.ledgerStable,true);
+ const replay=await call(endpoint,who,'PUT',same);status(replay,200,'normal exact reissue replay');assert.equal(replay.json.replayed,true);
+ await waitForBranchQueue(b,3);assert.deepEqual(await snapshot(b),before);
+ const second=await call(endpoint+'/versioned-reissue',who);status(second,200,'normal service change preview');
+ const changed={...same,items:[{...source.payload.items[0],proId:22}],versionRequestId:randomUUID(),expectedRevisionToken:second.json.revisionToken,reason:'QA changed service same money'};
+ const edit=await call(endpoint,who,'PUT',changed);status(edit,200,'normal changed service same money');assert.equal(edit.json.invID,source.id);
+ await waitForBranchQueue(b,4);
+ const receipt=(await pool.request().input('id',sql.Int,source.id).query("SELECT ID,GrandTolal FROM dbo.TblCashMove WHERE invID=@id AND invType=N'مبيعات'")).recordset;
+ assert.deepEqual(receipt,original);assert.deepEqual(await snapshot(b),before);
+ const details=(await pool.request().input('id',sql.Int,source.id).query("SELECT ProID,EmpID,ProType FROM dbo.TblinvServDetail WHERE invID=@id AND invType=N'مبيعات'")).recordset;
+ assert.deepEqual(details,[{ProID:22,EmpID:b===1?7:8,ProType:'serv'}]);log('normal same-ID reissue and change preserves one receipt, no duplicate target queue on exact retry branch '+b);
+ const full=await call(endpoint,who,'DELETE',{reason:'QA ordinary service exact refund',refundConfirmed:true,refundAllocations:[{paymentMethodId:1,amount:200}]});
+ status(full,200,'ordinary service refund');await waitForBranchQueue(b,5);
+ const cash=(await pool.request().input('id',sql.Int,source.id).query("SELECT o.GrandTolal AS Original,r.GrandTolal AS Reverse,o.IsReversed FROM dbo.TblCashMove o JOIN dbo.TblCashMove r ON r.ReversalOfCashMoveId=o.ID WHERE o.invID=@id AND o.invType=N'مبيعات'")).recordset;
+ assert.deepEqual(cash,[{Original:200,Reverse:-200,IsReversed:true}]);const after=await snapshot(b);assert.equal(after.invoices,before.invoices-1);assert.equal(after.stock,before.stock);
+ const audit=await call('/api/treasury/invoice-correction-audit?day='+today+'&expectedBranchId='+b,who);status(audit,200,'normal refund audit');assert.ok(audit.json.rows.some(r=>r.invoiceId===source.id&&r.disposition==='refund'));log('normal refund reverses exact 200 receipt and recalculates target branch '+b);
+}
+
+async function main(){try{pool=await new sql.ConnectionPool({server:'127.0.0.1',port:1433,database:'last132_agent',user:'drvo_agent',password,options:{encrypt:false,trustServerCertificate:true},requestTimeout:60000}).connect();await seed();await seedOrdinaryTarget();const firstService=new Map();for(const [mode,u,b] of [['legacy',7,1],['extracted',8,2]]){await boot(mode,'off');firstService.set(b,await proveServiceWidth(u,b,'serv',mode+' target'));for(let i=0;i<30;i++){const q=(await pool.request().input('b',sql.Int,b).query("SELECT Status FROM dbo.TblEmpTargetRecalcRequest WHERE BranchID=@b")).recordset;if(q.length&&q.every(x=>['completed','failed'].includes(x.Status)))break;await new Promise(x=>setTimeout(x,1000));}await stop();}await proveNormalTargetQueue();await proveNormalTargetLedger();for(const [mode,u,b] of [['legacy',7,1],['extracted',8,2]]){await boot(mode,'off');await proveTaggedProductInvoice(u,b,false);await waitForBranchQueue(b,2);await stop();}await proveNormalTargetLedger(200,20);for(const [mode,u,b] of [['legacy',7,1],['extracted',8,2]]){await boot(mode,'off');await proveTaggedProductInvoice(u,b,true);await waitForBranchQueue(b,3);await stop();}await proveNormalTargetLedger(900,90);for(const [mode,u,b] of [['legacy',7,1],['extracted',8,2]]){await boot(mode,'off');await proveNormalReissueAndRefund(u,b,firstService.get(b));await stop();}await proveNormalTargetLedger(700,70);}finally{await stop();if(pool)await pool.close();}}
 main().catch(e=>{console.error('SIGNED_ACCOUNTING_FAILED',e);process.exitCode=1;});
