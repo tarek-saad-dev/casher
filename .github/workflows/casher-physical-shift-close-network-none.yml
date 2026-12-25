@@ -20,7 +20,7 @@ jobs:
           candidate=3390856e691b16b0f52f1d82126724f433a13e67
           git merge-base --is-ancestor "$candidate" HEAD
           git diff --name-only "$candidate" HEAD | while read -r f; do
-            case "$f" in .github/workflows/casher-physical-shift-close-network-none.yml|scripts/test-fixtures/casher-physical-shift-close-http.cjs|src/lib/treasury/verifyCloseReconciliation.ts|src/app/api/treasury/reconciliation-preview/route.ts|src/components/treasury/TreasuryClosePanel.tsx|src/components/treasury/ShiftCloseReconPanel.tsx|src/components/treasury/__tests__/TreasuryCloseDetails.test.tsx) ;; *) echo "Unexpected QA change"; exit 1;; esac
+            case "$f" in .github/workflows/casher-physical-shift-close-network-none.yml|scripts/test-fixtures/casher-physical-shift-close-http.cjs|src/lib/treasury/verifyCloseReconciliation.ts|src/app/api/treasury/reconciliation-preview/route.ts|src/components/treasury/TreasuryClosePanel.tsx|src/components/treasury/ShiftCloseReconPanel.tsx|src/components/treasury/__tests__/TreasuryCloseDetails.test.tsx|src/lib/actions/treasuryActions.ts|src/app/api/treasury/shift-reconciliation/route.ts) ;; *) echo "Unexpected QA change"; exit 1;; esac
           done
           for f in .env .env.local .env.development .env.development.local .env.production .env.production.local; do test ! -e "$f"; done
           node --check scripts/test-fixtures/casher-physical-shift-close-http.cjs

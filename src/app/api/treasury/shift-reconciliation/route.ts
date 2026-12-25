@@ -100,6 +100,7 @@ export async function POST(request: NextRequest) {
       execute: async (transaction) =>
         closeTreasuryShift(transaction, {
           shiftMoveId,
+          businessDayId: Number(shiftRow.BusinessDayID),
           branchId: branch.branchId,
           closedByUserId: session.UserID,
           reconciliations: reconciliations.map((r) => ({

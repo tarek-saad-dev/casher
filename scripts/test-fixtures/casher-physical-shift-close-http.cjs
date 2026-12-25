@@ -246,6 +246,31 @@ async function proveOff(){
  }
 }
 
+
+async function proveInvalidPhysicalRows(u,b){
+ const who=cookie(u,b),dayId=b*10+2,shiftId=b*10+3;
+ const preview=(q)=>call('/api/treasury/reconciliation-preview?'+q+'&expectedBranchId='+b,who);
+ const day=(items)=>call('/api/treasury/reconciliation?expectedBranchId='+b,who,'POST',{newDay:today,reconciliations:items,reason:'QA invalid synthetic row'});
+ const shift=(items)=>call('/api/treasury/shift-reconciliation?expectedBranchId='+b,who,'POST',{shiftMoveId:shiftId,reconciliations:items,reason:'QA invalid synthetic row'});
+ const item=(paymentMethodId,systemAmount,countedAmount)=>({paymentMethodId,systemAmount,countedAmount});
+ const noClose=async()=>{const r=(await pool.request().input('b',sql.Int,b).input('d',sql.Int,dayId).input('s',sql.Int,shiftId).query("SELECT (SELECT COUNT(*) FROM dbo.TblTreasuryCloseRecon WHERE BranchID=@b) AS rows,(SELECT Status FROM dbo.TblNewDay WHERE ID=@d) AS dayOpen,(SELECT Status FROM dbo.TblShiftMove WHERE ID=@s) AS shiftOpen")).recordset[0];assert.deepEqual(r,{rows:0,dayOpen:true,shiftOpen:true});};
+ const insert=(name,method,amount,dir,dayIdOverride,shiftIdOverride)=>batch("INSERT dbo.TblCashMove(invID,invType,PaymentMethodID,GrandTolal,inOut,Notes,BranchID,BusinessDayID,ShiftMoveID,invDate) VALUES(990000,N'QA_PHYSICAL_GUARD',"+method+","+amount+",N'"+dir+"',N'"+name+"',"+b+","+dayIdOverride+","+shiftIdOverride+",'"+today+"')");
+ const clear=()=>batch("DELETE dbo.TblCashMove WHERE BranchID="+b+" AND invType=N'QA_PHYSICAL_GUARD'");
+ await insert('unresolved virtual clearing',799,50,'in',dayId,shiftId);
+ status(await preview('newDay='+today),409,'day unresolved clearing preview');status(await preview('shiftMoveId='+shiftId),409,'shift unresolved clearing preview');
+ status(await day([item(799,50,50)]),409,'day unresolved clearing close');status(await shift([item(799,50,50)]),409,'shift unresolved clearing close');await noClose();
+ await insert('balancing virtual clearing',799,50,'out',dayId,shiftId);
+ const pd=await preview('newDay='+today),ps=await preview('shiftMoveId='+shiftId);status(pd,200,'balanced virtual day');status(ps,200,'balanced virtual shift');assert.deepEqual(pd.json.paymentMethods,[]);assert.deepEqual(ps.json.paymentMethods,[]);
+ status(await day([item(799,0,0)]),400,'day cannot count virtual zero bucket');status(await shift([item(799,0,0)]),400,'shift cannot count virtual zero bucket');await noClose();await clear();
+ await insert('exact day foreign shift linkage',1,50,'in',dayId,33);
+ status(await preview('newDay='+today),409,'foreign shift linkage in branch-owned exact day preview');
+ const badDay=await day([item(1,50,50)]);status(badDay,409,'foreign shift linkage prevents day close');assert.doesNotMatch(String(badDay.json.error),/QA foreign|33/);await noClose();await clear();
+ await insert('exact shift foreign day linkage',1,50,'in',32,shiftId);
+ status(await preview('shiftMoveId='+shiftId),409,'wrong day linkage in own shift preview');
+ const badShift=await shift([item(1,50,50)]);status(badShift,409,'wrong day linkage prevents shift close');assert.doesNotMatch(String(badShift.json.error),/QA foreign|32/);await noClose();await clear();
+ console.log('PHYSICAL_GUARD_PASS',JSON.stringify({branch:b,unresolvedClearingBlocked:true,zeroClearingExcluded:true,virtualCannotCount:true,foreignShiftBlocked:true,mismatchedDayBlocked:true,closeRows:0}));
+}
+
 async function verifyPhysicalRefund(u,b,mode){
  const who=cookie(u,b),oldShift=b*10+3,newShift=b*10+4,dayId=b*10+2;
  const before=await snapshot(b),payload=saleBody(b===1?7:8);
@@ -282,7 +307,7 @@ async function verifyPhysicalRefund(u,b,mode){
 async function main(){try{
  pool=await new sql.ConnectionPool({server:'127.0.0.1',port:1433,database:'last132_agent',user:'drvo_agent',password,options:{encrypt:false,trustServerCertificate:true},requestTimeout:60000}).connect();
  await seed();
- await batch("UPDATE dbo.TblUser SET UserLevel=N'admin' WHERE UserID IN (7,8); CREATE TABLE dbo.TblTreasuryCloseRecon(ID int IDENTITY PRIMARY KEY,NewDay int,ShiftMoveID int NULL,PaymentMethodID int NULL,SystemAmount decimal(18,2),CountedAmount decimal(18,2),Notes nvarchar(400),ClosedByUserID int,BranchID int,IsActive bit default 1,ClosedAt datetime2 default SYSUTCDATETIME(),VarianceAmount AS CountedAmount-SystemAmount)");
- for(const [mode,u,b] of [['legacy',7,1],['extracted',8,2]]){await boot(mode);await verifyPhysicalRefund(u,b,mode);await stop();}
+ await batch("UPDATE dbo.TblUser SET UserLevel=N'admin' WHERE UserID IN (7,8); INSERT dbo.TblPaymentMethods VALUES(799,'"+tenant+"',N'QA virtual clearing'); CREATE TABLE dbo.TblTreasuryCloseRecon(ID int IDENTITY PRIMARY KEY,NewDay int,ShiftMoveID int NULL,PaymentMethodID int NULL,SystemAmount decimal(18,2),CountedAmount decimal(18,2),Notes nvarchar(400),ClosedByUserID int,BranchID int,IsActive bit default 1,ClosedAt datetime2 default SYSUTCDATETIME(),VarianceAmount AS CountedAmount-SystemAmount)");
+ for(const [mode,u,b] of [['legacy',7,1],['extracted',8,2]]){await boot(mode);await proveInvalidPhysicalRows(u,b);await verifyPhysicalRefund(u,b,mode);await stop();}
  }finally{await stop();if(pool)await pool.close();}}
 main().catch(e=>{console.error('PHYSICAL_ACCOUNTING_FAILED',e);process.exitCode=1});

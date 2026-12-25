@@ -1,6 +1,7 @@
 import 'server-only';
 import { sql } from '@/lib/db';
 import type { ConnectionPool, Transaction } from 'mssql';
+import { CLEARING_METHOD_NAME } from '@/lib/clearingMethod';
 import type { PaymentMethodBreakdown } from '@/lib/types/treasury';
 
 export type CloseReconSubmission = { paymentMethodId: number | null; systemAmount: number; countedAmount: number; notes?: string };
@@ -29,36 +30,51 @@ async function readCloseReconciliationSnapshot(
   locked: boolean,
 ): Promise<{permitted: Map<number,string>; actual: Map<number,number>; paymentMethods: CloseReconciliationMethod[]}> {
   const hint = locked ? 'WITH (HOLDLOCK)' : '';
-  const branch = await new sql.Request(connection)
+  const branch = await connection.request()
     .input('branchId', sql.Int, scope.branchId)
     .query(`SELECT TenantId FROM dbo.Location ${hint} WHERE LegacyBranchId=@branchId`);
   if (branch.recordset.length !== 1 || !branch.recordset[0].TenantId) fail('تعذر تحديد منشأة الفرع للتسوية', 409);
-  const paymentMethods = await new sql.Request(connection)
+  const paymentMethods = await connection.request()
     .input('tenantId', sql.UniqueIdentifier, branch.recordset[0].TenantId)
     .query(`SELECT PaymentID,PaymentMethod FROM dbo.TblPaymentMethods ${hint} WHERE TenantId=@tenantId`);
+  // Virtual split clearing is not money counted by a cashier. Preserve its
+  // zero net allocation pairs, but stop reconciliation if any residual remains.
+  const clearing=await connection.request().query(`SELECT Value FROM dbo.TblSettingValues ${hint} WHERE Name=N'SplitClearingMethodID'`);
+  const virtual=new Set<number>();
+  for(const row of clearing.recordset){
+    const n=Number(row.Value);
+    if(row.Value==null||!Number.isSafeInteger(n)||n<1||n>2147483647)fail('تعذر إثبات حساب تسوية الدفع المختلط',409);
+    virtual.add(n);
+  }
   const permitted = new Map<number,string>();
+  const seenMethods=new Set<number>();
   for (const p of paymentMethods.recordset) {
     const id=Number(p.PaymentID);
-    if (!Number.isSafeInteger(id) || id<=0 || permitted.has(id)) fail('تعذر إثبات طرق الدفع للفرع',409);
-    permitted.set(id,String(p.PaymentMethod??'').trim()||'طريقة دفع غير محددة');
+    if (!Number.isSafeInteger(id) || id<=0 || seenMethods.has(id)) fail('تعذر إثبات طرق الدفع للفرع',409);
+    seenMethods.add(id);
+    const name=String(p.PaymentMethod??'').trim();
+    if(name===CLEARING_METHOD_NAME)virtual.add(id);
+    if(!virtual.has(id))permitted.set(id,name||'طريقة دفع غير محددة');
   }
-  const request = new sql.Request(connection).input('branchId', sql.Int, scope.branchId)
+  const request = connection.request().input('branchId', sql.Int, scope.branchId)
     .input('dayId', sql.Int, scope.dayId).input('dayDate', sql.Date, scope.dayDate);
   if (scope.shiftMoveId !== undefined) request.input('shiftMoveId', sql.Int, scope.shiftMoveId);
   const population = scope.shiftMoveId === undefined
     ? `(cm.BusinessDayID=@dayId OR (cm.BusinessDayID IS NULL AND sm.NewDay=@dayDate AND sm.BranchID=@branchId))`
-    : `sm.ID=@shiftMoveId`;
+    : `cm.ShiftMoveID=@shiftMoveId`;
   const rows = await request.query(`
     SELECT cm.PaymentMethodID AS PaymentID,
       SUM(CASE WHEN cm.inOut=N'in' THEN cm.GrandTolal ELSE 0 END) AS Inflow,
       SUM(CASE WHEN cm.inOut=N'out' THEN cm.GrandTolal ELSE 0 END) AS Outflow,
       COUNT(*) AS TransactionCount,
       SUM(CASE WHEN ISNULL(cm.inOut,N'') NOT IN(N'in',N'out') OR cm.GrandTolal IS NULL
-            OR (cm.BusinessDayID IS NOT NULL AND cm.BusinessDayID<>@dayId) THEN 1 ELSE 0 END) AS InvalidCount,
+            OR (cm.BusinessDayID IS NOT NULL AND cm.BusinessDayID<>@dayId)
+            OR (cm.ShiftMoveID IS NOT NULL AND (sm.ID IS NULL OR sm.BranchID IS NULL OR sm.BranchID<>@branchId
+                OR (sm.BusinessDayID IS NOT NULL AND sm.BusinessDayID<>@dayId))) THEN 1 ELSE 0 END) AS InvalidCount,
       SUM(CASE WHEN ISNULL(cm.GrandTolal,0)<>0 THEN 1 ELSE 0 END) AS NonzeroCount
     FROM dbo.TblCashMove cm ${hint}
     LEFT JOIN dbo.TblShiftMove sm ON sm.ID=cm.ShiftMoveID
-    WHERE cm.BranchID=@branchId AND (sm.ID IS NULL OR sm.BranchID=@branchId)
+    WHERE cm.BranchID=@branchId
       AND ${population}
     GROUP BY cm.PaymentMethodID
     ORDER BY cm.PaymentMethodID
@@ -70,6 +86,10 @@ async function readCloseReconciliationSnapshot(
     const inflow=cents(Number(row.Inflow??0)),outflow=cents(Number(row.Outflow??0));
     if (inflow===null||outflow===null||!Number.isSafeInteger(inflow-outflow)) fail('تعذر إثبات قيمة طريقة الدفع',409);
     const amount=inflow-outflow, id=row.PaymentID==null?null:Number(row.PaymentID);
+    if(id!==null&&virtual.has(id)){
+      if(amount!==0)fail('حساب تسوية الدفع المختلط غير متوازن — راجع تسوياته قبل التقفيل',409);
+      continue;
+    }
     if (id===null||!permitted.has(id)) {
       if (Number(row.NonzeroCount)>0) fail('توجد حركة غير منسوبة لطريقة دفع صحيحة — راجع الخزنة قبل التقفيل',409);
       continue;
