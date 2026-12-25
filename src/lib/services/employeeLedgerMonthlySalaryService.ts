@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { getPool, sql } from '@/lib/db';
+import type { Transaction } from 'mssql';
 import { isEmployeeLedgerDualWriteEnabled } from '@/lib/employeeLedgerConfig';
 import { getMonthDateRange, roundMoney } from '@/lib/reportMonthUtils';
 import { getCairoCalendarDate } from '@/lib/businessDate';
@@ -261,7 +262,7 @@ async function upsertMonthlySalaryLedgerEntry(
 
 
 /** Use the existing month-close registry, wherever installed, in the same transaction as posting. */
-async function assertSalaryMonthOpen(transaction: sql.Transaction, branchId: number, month: string) {
+async function assertSalaryMonthOpen(transaction: Transaction, branchId: number, month: string) {
   const status=await new sql.Request(transaction)
     .input('yy',sql.Int,Number(month.slice(0,4))).input('mm',sql.Int,Number(month.slice(5)))
     .input('scopeBranch',sql.Int,branchId).query(`

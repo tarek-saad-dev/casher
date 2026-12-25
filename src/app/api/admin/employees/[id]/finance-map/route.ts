@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPool, sql } from "@/lib/db";
+import type { Transaction } from "mssql";
 import { requirePageAccess, isAuthResult } from '@/lib/api-auth';
 import { requireMasterDataTenantId } from '@/platform/masterData/tenantScope';
 
 
-async function validateMappingCategory(tx: sql.Transaction, tenantId: string, empId: number, categoryId: unknown, kind: 'advance' | 'revenue') {
+async function validateMappingCategory(tx: Transaction, tenantId: string, empId: number, categoryId: unknown, kind: 'advance' | 'revenue') {
   const parsed=typeof categoryId==='number'?categoryId:typeof categoryId==='string'&&/^[1-9][0-9]{0,9}$/.test(categoryId)?Number(categoryId):NaN;
   if (!Number.isSafeInteger(parsed) || parsed <= 0 || parsed > 2147483647) {
     return { status:400, error: 'معرف التصنيف غير صالح' };

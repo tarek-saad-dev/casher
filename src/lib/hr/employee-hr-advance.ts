@@ -1,4 +1,5 @@
 import { sql } from '@/lib/db';
+import type { Transaction } from 'mssql';
 
 export interface AdvanceMappingResult {
   expINID: number;
@@ -10,7 +11,7 @@ export interface AdvanceMappingResult {
  * Historical shared/duplicate mappings are never automatically reassigned.
  */
 export async function ensureEmployeeAdvanceMapping(
-  transaction: sql.Transaction,
+  transaction: Transaction,
   tenantId: string,
   empId: number,
   empName: string,
