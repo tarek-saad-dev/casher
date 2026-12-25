@@ -19,7 +19,7 @@ let pool,child;
 async function batch(s){await pool.request().batch(s);}
 async function migrate(file){for(const b of fs.readFileSync(file,'utf8').split(/^GO\s*$/im))if(b.trim())await batch(b);}
 function cookie(userId,branch,tenantId=tenant){
- const payload=Buffer.from(JSON.stringify({UserID:userId,UserName:'QA signed '+userId,UserLevel:[7,8].includes(userId)?'admin':'user',ActiveBranchID:branch,ActiveBranchCode:'QA'+branch,BranchSessionVersion:1,TenantId:tenantId,MembershipId:members[userId],iat:Math.floor((process.argv.includes('retry')?Date.now():Date.parse(today+'T12:00:00Z'))/1000)})).toString('base64url');
+ const payload=Buffer.from(JSON.stringify({UserID:userId,UserName:'QA signed '+userId,UserLevel:[7,8].includes(userId)?'admin':'user',ActiveBranchID:branch,ActiveBranchCode:'QA'+branch,BranchSessionVersion:1,TenantId:tenantId,MembershipId:members[userId],iat:Math.floor((process.argv.some(x=>x==='retry'||x==='recon')?Date.now():Date.parse(today+'T12:00:00Z'))/1000)})).toString('base64url');
  return 'pos_session='+payload+'.'+createHmac('sha256',secret).update(payload).digest('base64url');
 }
 async function call(endpoint,who,method='GET',body,moreHeaders={}){
@@ -31,7 +31,7 @@ function status(r,n,label){if(r.status!==n)throw Error(label+' HTTP '+r.status+'
 function denied(r,label){assert.ok([401,403,404].includes(r.status),label+' expected denial; got '+r.status);}
 function log(label){console.log('SIGNED_HTTP_PASS '+label);}
 async function boot(mode,release='approved'){
- const env={PATH:process.env.PATH,HOME:process.env.HOME,CI:'true',NODE_ENV:'development',NEXT_TELEMETRY_DISABLED:'1',CASHER_SIGNED_NETWORK_NONE:'1',CASHER_QA_CLOCK_FILE:clockFile,...(process.argv.includes('retry')?{}:{NODE_OPTIONS:'--require='+path.resolve('scripts/test-fixtures/casher-month-qa-clock.cjs')}),SESSION_COOKIE_SECURE:'false',SESSION_SECRET:secret,
+ const env={PATH:process.env.PATH,HOME:process.env.HOME,CI:'true',NODE_ENV:'development',NEXT_TELEMETRY_DISABLED:'1',CASHER_SIGNED_NETWORK_NONE:'1',CASHER_QA_CLOCK_FILE:clockFile,...(process.argv.some(x=>x==='retry'||x==='recon')?{}:{NODE_OPTIONS:'--require='+path.resolve('scripts/test-fixtures/casher-month-qa-clock.cjs')}),SESSION_COOKIE_SECURE:'false',SESSION_SECRET:secret,
   DB_SERVER:'127.0.0.1',DB_PORT:'1433',DB_DATABASE:'last132_agent',DB_USER:'drvo_agent',DB_PASSWORD:password,DB_ENCRYPT:'false',DB_TRUST_SERVER_CERTIFICATE:'true',
   CLOUD_DB_SERVER:'127.0.0.1',CLOUD_DB_PORT:'1433',CLOUD_DB_NAME:'last132_agent',CLOUD_DB_USER:'drvo_agent',CLOUD_DB_PASSWORD:password,CLOUD_DB_ENCRYPT:'false',CLOUD_DB_TRUST_CERT:'true',
   HAWAI_DB_CLASS:'isolated',DRVO_FORCE_POS_PATH:mode,DRVO_FORCE_POS_SALE_TREASURY_PATH:'legacy',
@@ -306,4 +306,42 @@ async function mainRetry(){
   assert.deepEqual(defects,[],'same-request cash + ledger exactly once');
  }finally{await stop();if(pool)await pool.close();fs.rmSync(clockDir,{recursive:true,force:true});}
 }
-(process.argv.includes('retry')?mainRetry():mainMonth()).catch(e=>{console.error('MONTH_ACCOUNTING_FAILED',e);process.exitCode=1});
+
+async function mainRecon(){
+ setClock(new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()));
+ try{
+  pool=await new sql.ConnectionPool({server:'127.0.0.1',port:1433,database:'last132_agent',user:'drvo_agent',password,options:{encrypt:false,trustServerCertificate:true},requestTimeout:60000}).connect();
+  await seed();await monthSeed();
+  await batch("CREATE TABLE dbo.TblTreasuryCloseRecon(ID int IDENTITY PRIMARY KEY,NewDay int,ShiftMoveID int NULL,PaymentMethodID int NULL,SystemAmount decimal(18,2),CountedAmount decimal(18,2),Notes nvarchar(400),ClosedByUserID int,BranchID int,IsActive bit default 1,ClosedAt datetime2 default SYSUTCDATETIME(),VarianceAmount AS CountedAmount-SystemAmount)");
+  await batch("INSERT dbo.TblPaymentMethods VALUES(2,'"+tenant+"',N'QA Card'),(3,'"+tenant+"',N'QA Other zero')");
+  await boot('legacy');
+  const defects=[];
+  for(const [b,u,emp] of [[1,7,7],[2,8,8],[4,12,10]]){
+   await sale(cookie(u,b),serviceBody(emp,100),'recon known cash');
+   if(b===4){const p=serviceBody(emp,50);p.payCash=0;p.payVisa=50;p.paymentAllocations=[{paymentMethodId:2,amount:50}];p.paymentMethodId=2;await sale(cookie(u,b),p,'recon known card');}
+  }
+  const read=async(b,shift)=>await query("SELECT NewDay,ShiftMoveID,PaymentMethodID,SystemAmount,CountedAmount,VarianceAmount FROM dbo.TblTreasuryCloseRecon WHERE BranchID="+b+" AND ShiftMoveID "+(shift===null?"IS NULL":"="+shift)+" ORDER BY ID");
+  const day=(u,b,items)=>call('/api/treasury/reconciliation?expectedBranchId='+b,cookie(u,b),'POST',{newDay:today,reconciliations:items,reason:'QA signed fixture reconciliation'});
+  const shift=(u,b,sm,items)=>call('/api/treasury/shift-reconciliation?expectedBranchId='+b,cookie(u,b),'POST',{shiftMoveId:sm,reconciliations:items,reason:'QA signed fixture reconciliation'});
+  const item=(paymentMethodId,systemAmount,countedAmount)=>({paymentMethodId,systemAmount,countedAmount});
+  let first=await day(7,1,[item(1,999,999)]),e=await read(1,null);
+  console.log('RECON_PROBE day_spoof',JSON.stringify({actualCashMinor:await sqlCash(1,today,today),status:first.status,rows:e,error:first.json.error}));
+  if(first.status===200&&e.some(x=>minor(x.SystemAmount)===99900))defects.push('day trusted spoofed systemAmount 999 although cash=100');
+  first=await shift(8,2,23,[item(1,999,999)]);e=await read(2,23);
+  console.log('RECON_PROBE shift_spoof',JSON.stringify({actualCashMinor:await sqlCash(2,today,today),status:first.status,rows:e,error:first.json.error}));
+  if(first.status===200&&e.some(x=>minor(x.SystemAmount)===99900))defects.push('shift trusted spoofed systemAmount 999 although cash=100');
+  const dup=await day(8,2,[item(1,100,100),item(1,100,100)]);e=await read(2,null);
+  console.log('RECON_PROBE day_duplicate_method',JSON.stringify({status:dup.status,rows:e,error:dup.json.error}));
+  if(dup.status===200&&e.filter(x=>x.PaymentMethodID===1).length>1)defects.push('day accepted duplicate payment method');
+  const zero=await shift(12,4,43,[item(1,100,100),item(2,50,50),item(3,0,500)]);e=await read(4,43);
+  const variance=zero.json?.variances?.find(x=>x.paymentMethodId===3);
+  console.log('RECON_PROBE zero_system_positive_variance',JSON.stringify({status:zero.status,variance,rows:e,error:zero.json.error}));
+  if(zero.status===200&&variance&&variance.status!=='critical')defects.push('zero balance plus 500 counted classified non-critical');
+  const omit=await day(12,4,[item(1,100,100)]);e=await read(4,null);
+  console.log('RECON_PROBE day_omits_nonzero_card',JSON.stringify({actualDrawerMinor:await sqlCash(4,today,today),status:omit.status,rows:e,error:omit.json.error}));
+  if(omit.status===200&&!e.some(x=>x.PaymentMethodID===2))defects.push('day closed despite omitted Card 50');
+  for(const [label,response] of [['day_spoof',first],['duplicate',dup],['zero',zero],['omit',omit]])if(response.status>=500)console.log('RECON_FIXTURE_OR_SERVER_ERROR',label,response.status,response.json.error);
+  console.log('RECON_DEFECTS',JSON.stringify(defects));assert.deepEqual(defects,[],'reconciliation authoritative amount and complete unique methods');
+ }finally{await stop();if(pool)await pool.close();fs.rmSync(clockDir,{recursive:true,force:true});}
+}
+(process.argv.includes('recon')?mainRecon():process.argv.includes('retry')?mainRetry():mainMonth()).catch(e=>{console.error('MONTH_ACCOUNTING_FAILED',e);process.exitCode=1});
