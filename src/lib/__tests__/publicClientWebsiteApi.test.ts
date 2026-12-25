@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
 import {
@@ -32,8 +34,19 @@ vi.mock('@/lib/client/publicClientWebsiteRateLimit', () => ({
   isPublicClientWebsiteUpdateRateLimited: vi.fn(() => false),
 }));
 
+const repoRoot = process.cwd();
+const readSource = (file: string) => fs.readFileSync(path.join(repoRoot, file), 'utf8');
+
+function walkSources(dir: string): string[] {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) return entry.name === 'node_modules' ? [] : walkSources(full);
+    return /\.(ts|tsx)$/.test(entry.name) ? [full] : [];
+  });
+}
+
 describe('public client website proxy allowlist', () => {
-  it('allows lookup and update without staff session', () => {
+  it('keeps the retired client website routes reachable so they answer 403 instead of a login redirect', () => {
     expect(isAnonymousPublicPath('/api/client/lookup')).toBe(true);
     expect(isAnonymousPublicPath('/api/client/update')).toBe(true);
     expect(classifyProxyAuth('/api/client/lookup').kind).toBe('anonymous_public');
@@ -83,91 +96,75 @@ describe('GET /api/client/lookup', () => {
     resolvePublicCatalogTenantId.mockResolvedValue(TENANT_A);
   });
 
-  async function loadLookup() {
-    const mod = await import('@/app/api/client/lookup/route');
-    return mod.GET;
-  }
-
-  it('returns 400 when mobile is missing', async () => {
-    const GET = await loadLookup();
-    const res = await GET(new NextRequest('http://localhost/api/client/lookup'));
-    expect(res.status).toBe(400);
+  it('is retired: refuses any caller with 403 and never opens the database', async () => {
+    const getPool = vi.fn();
+    vi.doMock('@/lib/db', () => ({ getPool, sql: {} }));
+    const { GET } = await import('@/app/api/client/lookup/route');
+    const res = await GET();
+    expect(res.status).toBe(403);
     await expect(res.json()).resolves.toEqual({
       ok: false,
-      message: 'mobile parameter is required',
+      code: 'CUT_CLUB_VERIFIED_SESSION_REQUIRED',
     });
+    expect(res.headers.get('cache-control')).toContain('no-store');
+    expect(res.headers.get('x-robots-tag')).toBe('noindex');
+    expect(lookupClientByMobile).not.toHaveBeenCalled();
+    expect(resolvePublicCatalogTenantId).not.toHaveBeenCalled();
+    expect(getPool).not.toHaveBeenCalled();
   });
 
-  it('returns found contract', async () => {
-    lookupClientByMobile.mockResolvedValueOnce({
-      id: 123,
-      name: 'Test User',
-      mobile: '01012345678',
-      phone: '0221234567',
-      address: 'Cairo',
-      email: 'test@example.com',
-    });
-    const GET = await loadLookup();
-    const res = await GET(
+  it('answers the same 403 when a mobile number is supplied', async () => {
+    const { GET } = await import('@/app/api/client/lookup/route');
+    const call = GET as unknown as (req: NextRequest) => Promise<Response>;
+    const res = await call(
       new NextRequest('http://localhost/api/client/lookup?mobile=01012345678'),
     );
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(403);
     await expect(res.json()).resolves.toEqual({
-      ok: true,
-      found: true,
-      // The route passes the service profile through; masking happens where the row is read.
-      client: {
-        id: 123,
-        name: 'Test User',
-        mobile: '01012345678',
-        phone: '0221234567',
-        address: 'Cairo',
-        email: 'test@example.com',
-      },
+      ok: false,
+      code: 'CUT_CLUB_VERIFIED_SESSION_REQUIRED',
     });
-  });
-
-  it('returns not-found contract', async () => {
-    lookupClientByMobile.mockResolvedValueOnce(null);
-    const GET = await loadLookup();
-    const res = await GET(
-      new NextRequest('http://localhost/api/client/lookup?mobile=01099999999'),
-    );
-    expect(res.status).toBe(200);
-    await expect(res.json()).resolves.toEqual({
-      ok: true,
-      found: false,
-      client: null,
-    });
-  });
-
-  it('scopes the lookup to the public branch tenant', async () => {
-    lookupClientByMobile.mockResolvedValueOnce(null);
-    const GET = await loadLookup();
-    await GET(new NextRequest('http://localhost/api/client/lookup?mobile=01012345678&branchCode=B1'));
-    expect(lookupClientByMobile).toHaveBeenCalledWith(TENANT_A, '01012345678');
-  });
-
-  it('answers not-found without querying when no tenant resolves', async () => {
-    resolvePublicCatalogTenantId.mockResolvedValueOnce(null);
-    const GET = await loadLookup();
-    const res = await GET(new NextRequest('http://localhost/api/client/lookup?mobile=01012345678'));
-    expect(res.status).toBe(200);
-    await expect(res.json()).resolves.toEqual({ ok: true, found: false, client: null });
     expect(lookupClientByMobile).not.toHaveBeenCalled();
   });
 
-  it('returns 500 on database error', async () => {
-    lookupClientByMobile.mockRejectedValueOnce(new Error('db down'));
-    const GET = await loadLookup();
-    const res = await GET(
-      new NextRequest('http://localhost/api/client/lookup?mobile=01012345678'),
-    );
-    expect(res.status).toBe(500);
-    await expect(res.json()).resolves.toEqual({
-      ok: false,
-      message: 'Database error',
-    });
+  it('has no other method', async () => {
+    const mod = (await import('@/app/api/client/lookup/route')) as Record<string, unknown>;
+    for (const m of ['POST', 'PUT', 'PATCH', 'DELETE']) expect(mod[m]).toBeUndefined();
+  });
+});
+
+describe('no app flow depends on the retired public lookup', () => {
+  it('nothing under src/app or src/components calls it', () => {
+    const routeFile = path.join(repoRoot, 'src/app/api/client/lookup/route.ts');
+    const callers = [
+      ...walkSources(path.join(repoRoot, 'src/app')),
+      ...walkSources(path.join(repoRoot, 'src/components')),
+    ]
+      .filter((file) => file !== routeFile)
+      .filter((file) => fs.readFileSync(file, 'utf8').includes('/api/client/lookup'));
+    expect(callers).toEqual([]);
+  });
+
+  it('the booking flow and the cashier look customers up through the authenticated route', () => {
+    for (const file of [
+      'src/components/operations/booking-workspace/useBookingWorkspace.ts',
+      'src/components/operations/booking-workspace/BookingPhoneStatus.tsx',
+    ]) {
+      const source = readSource(file);
+      expect(source).toContain('/api/customers/lookup-phone?phone=');
+      expect(source).not.toContain('/api/client/lookup');
+    }
+
+    const route = readSource('src/app/api/customers/lookup-phone/route.ts');
+    expect(route).toContain('authenticate()');
+    expect(route).toContain('TenantId = @tenantId AND Mobile = @phone');
+  });
+
+  it('a customer reads their own record from the verified CUT CLUB session', () => {
+    const wallet = readSource('src/app/api/public/cut-club/wallet/route.ts');
+    expect(wallet).toContain("req.headers.get('x-cut-club-session')");
+    expect(wallet).toContain('UNAUTHORIZED');
+    expect(wallet).not.toContain('searchParams');
   });
 });
 
