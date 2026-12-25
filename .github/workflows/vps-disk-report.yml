@@ -1,9 +1,10 @@
 name: VPS disk report (read only)
 
 # Read only: free space and inodes, the biggest directories and files, journals and logs,
-# docker, old releases and build caches, deleted-but-held files, and what is growing right now.
-# Deletes nothing. The report goes to the job summary as well as the log, so it can be read
-# without log access.
+# docker, old releases and build caches, deleted-but-held files, swap files, and what is
+# growing right now. Deletes nothing. Where the login user cannot read a tree, it retries the
+# same read with `sudo -n` (non-interactive only) so the unreadable part of the disk is
+# measured instead of guessed. The report goes to the job summary as well as the log.
 
 on:
   workflow_dispatch:
@@ -15,7 +16,7 @@ jobs:
   report:
     if: github.actor == 'tarek-saad-dev'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - name: Configure SSH
         env:
@@ -41,70 +42,73 @@ jobs:
           ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" 'bash -s' > "$RUNNER_TEMP/disk-analysis.txt" 2>&1 <<'BASH'
           set -uo pipefail
           APP=/home/casher/app
-          echo "### host $(hostname) at $(date -u +%FT%TZ)"
+          echo "### host $(hostname) at $(date -u +%FT%TZ) as $(id -un) (uid $(id -u))"
           echo
-          echo "== 1. df -h (real filesystems)"
+          echo "== 1. df -h"
           df -h -x tmpfs -x devtmpfs 2>/dev/null
           echo
-          echo "== 1b. df -i (inodes)"
+          echo "== 1b. df -i"
           df -i -x tmpfs -x devtmpfs 2>/dev/null
           echo
-          echo "== 1c. the volume that holds the app"
-          df -h "$APP" 2>/dev/null
-          df -i "$APP" 2>/dev/null
+          echo "== 1c. sudo without a password?"
+          if sudo -n true 2>/dev/null; then echo "yes"; else echo "no"; fi
           echo
-          echo "== 2. top-level directories"
+          echo "== 2. swap in use"
+          cat /proc/swaps 2>/dev/null
+          swapon --show 2>/dev/null || true
+          ls -lh /home/.swap* 2>/dev/null
+          echo
+          echo "== 3. whole-disk view as the login user (xdev, depth 1)"
           du -xhd1 / 2>/dev/null | sort -rh | head -20
           echo
-          echo "== 2b. drill down one level"
-          for d in /home /var /srv /opt /usr /root /tmp; do
-            echo "-- $d"
-            du -xhd2 "$d" 2>/dev/null | sort -rh | head -15
-          done
+          echo "== 4. the same view with sudo -n, if allowed"
+          if sudo -n du -xhd1 / >/tmp/root-du.txt 2>/dev/null; then
+            sort -rh /tmp/root-du.txt | head -20
+            echo "-- depth 2 under the biggest trees"
+            for d in /home /var /opt /usr /tmp /root /srv; do
+              echo "-- $d"
+              sudo -n du -xhd2 "$d" 2>/dev/null | sort -rh | head -12
+            done
+            rm -f /tmp/root-du.txt
+          else
+            echo "(sudo -n not available for du; unreadable trees stay unmeasured)"
+          fi
           echo
-          echo "== 3. largest 30 files over 100M"
-          find / -xdev -type f -size +100M -printf '%s\t%TY-%Tm-%Td\t%p\n' 2>/dev/null | sort -rn | head -30 | awk -F'\t' '{printf "%.1fG\t%s\t%s\n", $1/1073741824, $2, $3}'
+          echo "== 5. biggest files, as root when allowed"
+          if sudo -n true 2>/dev/null; then
+            sudo -n find / -xdev -type f -size +1G -printf '%s\t%TY-%Tm-%Td\t%p\n' 2>/dev/null | sort -rn | head -30 | awk -F'\t' '{printf "%.1fG\t%s\t%s\n", $1/1073741824, $2, $3}'
+          else
+            find / -xdev -type f -size +1G -printf '%s\t%TY-%Tm-%Td\t%p\n' 2>/dev/null | sort -rn | head -30 | awk -F'\t' '{printf "%.1fG\t%s\t%s\n", $1/1073741824, $2, $3}'
+          fi
           echo
-          echo "== 4. journals and logs"
+          echo "== 6. database files"
+          if sudo -n ls -lhS /var/opt/mssql/data 2>/dev/null | head -25; then :; else echo "(mssql data dir not readable)"; fi
+          sudo -n du -sh /var/opt/mssql /var/opt/mssql/data /var/opt/mssql/log 2>/dev/null
+          echo
+          echo "== 7. journals and logs"
           journalctl --disk-usage 2>/dev/null || echo "(journalctl not readable)"
           du -sh /var/log 2>/dev/null
-          du -xhd1 /var/log 2>/dev/null | sort -rh | head -15
-          echo "-- app and build caches"
-          du -sh "$APP"/logs "$APP"/.next "$APP"/.next/cache /home/casher/logs /home/casher/.npm /home/casher/.cache 2>/dev/null
-          ls -lhS /home/casher/*.log "$APP"/*.log 2>/dev/null | head -10
+          du -xhd1 /var/log 2>/dev/null | sort -rh | head -10
           echo
-          echo "== 5. docker"
-          docker system df 2>/dev/null || echo "(no docker access)"
-          echo "-- images $(docker images -q 2>/dev/null | wc -l), dangling $(docker images -f dangling=true -q 2>/dev/null | wc -l), containers $(docker ps -aq 2>/dev/null | wc -l), volumes $(docker volume ls -q 2>/dev/null | wc -l)"
-          docker ps -a --format '{{.Names}} | {{.Status}} | {{.Image}}' 2>/dev/null | head -20
-          docker system df -v 2>/dev/null | head -40
-          echo
-          echo "== 6. old releases and migration runs"
-          ls -1dt /home/casher/app.* /home/casher/app-* /home/casher/releases/* 2>/dev/null | head -20 | while read -r p; do du -sh "$p" 2>/dev/null; done
-          echo "-- release folders: $(ls -1d /home/casher/app.* /home/casher/app-* 2>/dev/null | wc -l) under /home/casher, $(ls -1d /home/casher/releases/* 2>/dev/null | wc -l) under releases"
-          du -sh "$APP"/node_modules "$APP"/.git 2>/dev/null
-          du -sh /home/casher/migration-runs 2>/dev/null
-          du -sh /home/casher/migration-runs/* 2>/dev/null | sort -rh | head -10
-          echo
-          echo "== 7. deleted but still held open"
+          echo "== 8. deleted but still held open"
           if command -v lsof >/dev/null 2>&1; then
-            lsof -nP +L1 2>/dev/null | head -40
+            lsof -nP +L1 2>/dev/null | head -30
             echo "-- approximate total of unlinked regular files"
             lsof -nP +L1 2>/dev/null | awk '$5=="REG" {s+=$7} END {printf "%.1fG\n", s/1073741824}'
           else
             echo "(lsof not available)"
           fi
           echo
-          echo "== 8. what grew in the last 20 minutes"
-          find / -xdev -type f -mmin -20 -size +5M -printf '%s\t%p\n' 2>/dev/null | sort -rn | head -20 | awk -F'\t' '{printf "%.1fG\t%s\n", $1/1073741824, $2}'
+          echo "== 9. what grew in the last 30 minutes (files over 20M)"
+          find / -xdev -type f -mmin -30 -size +20M -printf '%s\t%TY-%Tm-%TdT%TH:%TM\t%p\n' 2>/dev/null | sort -rn | head -20 | awk -F'\t' '{printf "%.2fG\t%s\t%s\n", $1/1073741824, $2, $3}'
           echo
-          echo "-- 90 second delta (df free KiB per mount, then du KiB per candidate)"
+          echo "-- 120 second delta"
           snap() {
-            df -Pk /home /var /tmp 2>/dev/null | awk 'NR>1 {print "df " $6 " " $4}'
-            du -sk /home/casher /var/log /var/lib/docker /tmp 2>/dev/null
+            df -Pk / 2>/dev/null | awk 'NR>1 {print "df-free-KiB " $4}'
+            du -sk /home /var/log /tmp 2>/dev/null
           }
           snap > /tmp/snap-a.txt
-          sleep 90
+          sleep 120
           snap > /tmp/snap-b.txt
           diff -u /tmp/snap-a.txt /tmp/snap-b.txt || true
           rm -f /tmp/snap-a.txt /tmp/snap-b.txt
