@@ -71,5 +71,7 @@ describe('drvowa CRM sync validate + manifest', () => {
     const catalog = tools.find((t) => t.name === 'catalog.list_services');
     expect(catalog?.description).toMatch(/identitySweep/i);
     expect(catalog?.inputSchema?.properties).toHaveProperty('identitySweepSinceProId');
+
+    expect(tools.every((t) => t.audience === 'CRM_SYNC')).toBe(true);
   });
 });
