@@ -1,0 +1,93 @@
+name: Physical cross-shift close signed acceptance (network-none)
+on:
+  push:
+    branches: ['dot/physical-shift-close-preview']
+permissions:
+  contents: read
+jobs:
+  signed-http:
+    if: github.repository == 'tarek-saad-dev/casher' && github.ref == 'refs/heads/dot/physical-shift-close-preview'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Require exact dependent base and scoped physical close files
+        run: |
+          set -euo pipefail
+          candidate=3390856e691b16b0f52f1d82126724f433a13e67
+          git merge-base --is-ancestor "$candidate" HEAD
+          git diff --name-only "$candidate" HEAD | while read -r f; do
+            case "$f" in .github/workflows/casher-physical-shift-close-network-none.yml|scripts/test-fixtures/casher-physical-shift-close-http.cjs|src/lib/treasury/verifyCloseReconciliation.ts|src/app/api/treasury/reconciliation-preview/route.ts|src/components/treasury/TreasuryClosePanel.tsx|src/components/treasury/ShiftCloseReconPanel.tsx|src/components/treasury/__tests__/TreasuryCloseDetails.test.tsx|src/lib/actions/treasuryActions.ts|src/app/api/treasury/shift-reconciliation/route.ts) ;; *) echo "Unexpected QA change"; exit 1;; esac
+          done
+          for f in .env .env.local .env.development .env.development.local .env.production .env.production.local; do test ! -e "$f"; done
+          node --check scripts/test-fixtures/casher-physical-shift-close-http.cjs
+          git grep -nE 'process\.env\.(PRODUCT_TARGET_|CASHER_PRODUCT_TARGET_LEDGER_READ)' -- src | grep -vE '(^|/)(__tests__|[^:]*\.test\.[^:]*:)'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npx vitest run src/components/treasury/__tests__/TreasuryCloseDetails.test.tsx
+
+      - name: Changed-file TypeScript gate against exact dependent base
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=3390856e691b16b0f52f1d82126724f433a13e67
+          git diff --name-only --diff-filter=ACMR "$base" HEAD -- '*.ts' '*.tsx' | sort -u > /tmp/physical-changed.txt
+          node scripts/ci/changed-files-tsconfig.mjs /tmp/physical-changed.txt tsconfig.changed.json "$PWD"
+          npx tsc -p tsconfig.changed.json --pretty false > /tmp/physical-head.txt 2>&1 || true
+          git worktree add --detach /tmp/physical-base "$base"
+          ln -s "$PWD/node_modules" /tmp/physical-base/node_modules
+          node scripts/ci/changed-files-tsconfig.mjs /tmp/physical-changed.txt /tmp/physical-base/tsconfig.changed.json /tmp/physical-base
+          (cd /tmp/physical-base && npx tsc -p tsconfig.changed.json --pretty false > /tmp/physical-base.txt 2>&1 || true)
+          collect() {
+            local source="$1" target="$2"
+            : > "$target"
+            while IFS= read -r file; do
+              [ -n "$file" ] || continue
+              grep -F "$file(" "$source" | sed -E 's/^(.+)\([0-9]+,[0-9]+\): /\1 :: /' >> "$target" || true
+            done < /tmp/physical-changed.txt
+            sort -u -o "$target" "$target"
+          }
+          collect /tmp/physical-head.txt /tmp/physical-head-errors.txt
+          collect /tmp/physical-base.txt /tmp/physical-base-errors.txt
+          NEW="$(comm -13 /tmp/physical-base-errors.txt /tmp/physical-head-errors.txt || true)"
+          if [ -n "$NEW" ]; then printf '%s\n' "$NEW"; exit 1; fi
+          echo "No new type errors in changed files."
+      - name: Real Next HTTP and real SQL confined to synthetic loopback namespace
+        shell: bash
+        run: |
+          set -euo pipefail
+          image='mcr.microsoft.com/mssql/server@sha256:45a1a9d13ca5574cf8e0fe4ae73ab77248b66d9c3132ac9658fb6c16dd72a8af'
+          name="casher-signed-qa-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          export MSSQL_SA_PASSWORD="QaA!$(openssl rand -hex 25)"
+          agent="QaAgent!$(openssl rand -hex 24)"
+          echo "::add-mask::$MSSQL_SA_PASSWORD"
+          echo "::add-mask::$agent"
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+          docker pull "$image"
+          docker run -d --name "$name" --network none -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD "$image" >/dev/null
+          test "$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$name")" = none
+          pid="$(docker inspect -f '{{.State.Pid}}' "$name")"
+          [[ "$pid" =~ ^[1-9][0-9]*$ ]]
+          test "$(sudo nsenter -t "$pid" -n ip -o link show | awk -F ': ' '{print $2}')" = lo
+          ready=0
+          for attempt in $(seq 1 45); do
+            if docker exec "$name" /opt/mssql-tools18/bin/sqlcmd -S 127.0.0.1 -U sa -P "$MSSQL_SA_PASSWORD" -C -b -l 2 -Q 'SELECT 1' >/dev/null 2>&1; then ready=1; break; fi
+            sleep 2
+          done
+          test "$ready" = 1
+          run_qa() {
+            sudo nsenter -t "$pid" -n -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --init-groups env -i \
+              PATH="$PATH" HOME="$HOME" CI=true CASHER_SIGNED_NETWORK_NONE=1 \
+              CUT_CLUB_CLAIM_EPHEMERAL_SQL=1 CUT_CLUB_CLAIM_EPHEMERAL_HOST=127.0.0.1 \
+              CUT_CLUB_CLAIM_EPHEMERAL_SA_PASSWORD="$MSSQL_SA_PASSWORD" CUT_CLUB_CLAIM_EPHEMERAL_AGENT_PASSWORD="$agent" "$@"
+          }
+          run_qa node scripts/cut-club/ci/seed-claim-financial-ephemeral.cjs
+          run_qa node scripts/test-fixtures/casher-physical-shift-close-http.cjs
+          docker rm -f "$name" >/dev/null
+          trap - EXIT

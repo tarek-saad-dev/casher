@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { Lock, X, AlertTriangle, CheckCircle, Loader2 } from 'lucide-react';
 import { TREASURY_BRANCH_MISMATCH } from '@/lib/treasury/expectedBranch';
 import TreasuryDailyIncomeSources from '@/components/treasury/TreasuryDailyIncomeSources';
+import type { CloseReconciliationMethod } from '@/lib/treasury/verifyCloseReconciliation';
 import type {
   DailyTreasuryData,
   PaymentMethodBreakdown,
@@ -23,10 +24,10 @@ export interface ShiftCloseReconPanelProps {
 }
 
 const VARIANCE_THRESHOLD = 50;
-const EMPTY_METHODS: PaymentMethodBreakdown[] = [];
+const EMPTY_METHODS: CloseReconciliationMethod[] = [];
 
 export default function ShiftCloseReconPanel({
-  paymentMethods: initialMethods,
+  paymentMethods: _reportedMethods,
   shiftMoveId,
   expectedBranchId,
   onBranchMismatch,
@@ -34,13 +35,11 @@ export default function ShiftCloseReconPanel({
   onClose,
   onClosed,
 }: ShiftCloseReconPanelProps) {
-  const [loadedMethods, setPaymentMethods] = useState<PaymentMethodBreakdown[]>(
-    initialMethods?.filter((pm) => pm.paymentMethodId != null) ?? [],
-  );
+  const [loadedMethods, setPaymentMethods] = useState<CloseReconciliationMethod[]>([]);
   const [loadingSummary, setLoadingSummary] = useState(true);
   const [scopeReady, setScopeReady] = useState<string | null>(null);
   const scope = `${expectedBranchId ?? ''}:${shiftMoveId}`;
-  const paymentMethods = expectedBranchId == null || scopeReady === scope ? loadedMethods : undefined;
+  const paymentMethods = scopeReady === scope ? loadedMethods : undefined;
   const visibleMethods = paymentMethods ?? EMPTY_METHODS;
   const [income, setIncome] = useState<{ sources: DailyTreasuryData['incomeSources']; total: number } | null>(null);
   const [countedAmounts, setCountedAmounts] = useState<Record<string, string>>({});
@@ -69,7 +68,15 @@ export default function ShiftCloseReconPanel({
         }
         const data: DailyTreasuryData = await res.json();
         if (cancelled) return;
-        const methods = (data.paymentMethods || []).filter((pm) => pm.paymentMethodId != null);
+        const physical=await fetch('/api/treasury/reconciliation-preview?shiftMoveId='+encodeURIComponent(String(shiftMoveId))+(expectedBranchId==null?'':'&expectedBranchId='+expectedBranchId),{cache:'no-store'});
+        if(cancelled)return;
+        const proof=await physical.json();
+        if(!physical.ok){
+          if(physical.status===409&&proof.code===TREASURY_BRANCH_MISMATCH)onBranchMismatch?.();
+          throw new Error(proof.error||'فشل تحميل الحركات الفعلية للوردية');
+        }
+        if(proof.basis!=='physical_signed_movements'||proof.shiftMoveId!==shiftMoveId||(expectedBranchId!=null&&proof.branchId!==expectedBranchId)||!Array.isArray(proof.paymentMethods))throw new Error('تعذر إثبات الحركات الفعلية للوردية');
+        const methods:CloseReconciliationMethod[]=proof.paymentMethods;
         setPaymentMethods(methods);
         setIncome({ sources: data.incomeSources, total: data.summary.totalInflow });
         const initial: Record<string, string> = {};
@@ -142,7 +149,7 @@ export default function ShiftCloseReconPanel({
   };
 
   async function submitClose() {
-    if (expectedBranchId != null && scopeReady !== scope) return;
+    if (scopeReady !== scope) return;
     setSaving(true);
     setError(null);
     try {
@@ -180,7 +187,7 @@ export default function ShiftCloseReconPanel({
     0,
   );
   const totalVariance = totalCountedAmount - totalSystemAmount;
-  const busy = saving || loadingSummary || (expectedBranchId != null && scopeReady !== scope);
+  const busy = saving || loadingSummary || scopeReady !== scope;
 
   return (
     <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
@@ -243,7 +250,7 @@ export default function ShiftCloseReconPanel({
                     <div className="grid grid-cols-1 sm:grid-cols-1 gap-3 min-[480px]:grid-cols-3 sm:gap-4 mb-4">
                       <div>
                         <label className="block text-xs text-muted-foreground font-medium mb-2">
-                          المبلغ المتوقع (النظام)
+                          صافي الحركة الفعلية (النظام)
                         </label>
                         <div className="bg-muted border border-border rounded-lg px-3 py-2">
                           <span className="text-sm font-bold text-foreground">{formatCurrency(pm.net)}</span>
@@ -318,7 +325,7 @@ export default function ShiftCloseReconPanel({
             <div className="mt-6 bg-muted border border-border rounded-xl p-4">
               <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-3 sm:gap-4">
                 <div>
-                  <span className="text-xs text-muted-foreground block mb-1">إجمالي النظام</span>
+                  <span className="text-xs text-muted-foreground block mb-1">إجمالي صافي الحركة الفعلية</span>
                   <span className="text-lg font-bold text-foreground">
                     {formatCurrency(totalSystemAmount)}
                   </span>
@@ -347,7 +354,7 @@ export default function ShiftCloseReconPanel({
           )}
 
           <p className="mt-4 text-xs text-muted-foreground">
-            يمكنك تقفيل الوردية حتى لو كان هناك فرق — الملاحظة اختيارية.
+            يمكنك تقفيل الوردية حتى لو كان هناك فرق — الملاحظة اختيارية. السالب يعني أن الصادر أكبر من الوارد.
           </p>
         </div>
 

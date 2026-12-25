@@ -87,6 +87,8 @@ export interface CloseDayResult {
 
 export interface CloseShiftInput {
   shiftMoveId: number;
+  /** Pre-resolved by the signed route; ownership and exact day are rechecked under locks. */
+  businessDayId?: number;
   branchId: number;
   closedByUserId: number;
   reconciliations: Array<{
@@ -456,43 +458,25 @@ export async function closeTreasuryShift(
 ): Promise<CloseShiftResult> {
   const { shiftMoveId, branchId, closedByUserId, reconciliations } = input;
 
-  const shiftRes = await new sql.Request(connection)
-    .input('shiftMoveId', sql.Int, shiftMoveId)
-    .query(`
-      SELECT TOP 1
-        sm.ID,
-        sm.UserID,
-        sm.BranchID,
-        sm.BusinessDayID,
-        sm.Status
-      FROM dbo.TblShiftMove sm
-      INNER JOIN dbo.TblNewDay d ON d.ID = sm.BusinessDayID
-      WHERE sm.ID = @shiftMoveId
-    `);
-
-  const shift = shiftRes.recordset[0] as
-    | {
-        ID: number;
-        UserID: number;
-        BranchID: number;
-        BusinessDayID: number;
-        Status: boolean | number;
-      }
-    | undefined;
-
-  if (!shift) {
-    throw shiftCloseError('الوردية غير موجودة', 404);
+  // The signed route pre-resolves the candidate day before opening the audit
+  // transaction. Legacy internal callers can still resolve it with a short
+  // READCOMMITTEDLOCK read; never retain an opposite-order shift S lock.
+  let dayId = input.businessDayId;
+  if (!Number.isSafeInteger(dayId) || dayId! <= 0) {
+    const candidate = await new sql.Request(connection)
+      .input('shiftMoveId', sql.Int, shiftMoveId)
+      .query(`SELECT ID,UserID,BranchID,BusinessDayID FROM dbo.TblShiftMove WITH (READCOMMITTEDLOCK) WHERE ID=@shiftMoveId`);
+    const shift=candidate.recordset[0];
+    if(!shift)throw shiftCloseError('الوردية غير موجودة',404);
+    if(Number(shift.BranchID)!==branchId)throw shiftCloseError('الوردية لا تنتمي للفرع النشط',403);
+    if(Number(shift.UserID)!==closedByUserId)throw shiftCloseError('غير مصرح — يمكن تقفيل ورديتك فقط',403);
+    dayId=Number(shift.BusinessDayID);
   }
-  if (Number(shift.BranchID) !== branchId) {
-    throw shiftCloseError('الوردية لا تنتمي للفرع النشط', 403);
-  }
-  if (Number(shift.UserID) !== closedByUserId) {
-    throw shiftCloseError('غير مصرح — يمكن تقفيل ورديتك فقط', 403);
-  }
-  // Acquire operational locks in the same day→shift order as financial writes.
-  // A previously closed day can still have an outstanding shift reconciliation.
-  const dayId = Number(shift.BusinessDayID);
-  const closeDay = await new sql.Request(connection).input('dayId', sql.Int, dayId).input('branchId', sql.Int, branchId).query(`
+  if (!Number.isSafeInteger(dayId) || dayId! <= 0) throw shiftCloseError('يوم الوردية غير صالح',409);
+  // Acquire day→shift locks, as financial writes do. The day may already be
+  // closed under the established historical reconciliation policy.
+  const exactDayId=Number(dayId);
+  const closeDay = await new sql.Request(connection).input('dayId', sql.Int, exactDayId).input('branchId', sql.Int, branchId).query(`
     SELECT ID, NewDay FROM dbo.TblNewDay WITH (UPDLOCK, HOLDLOCK, ROWLOCK)
     WHERE ID=@dayId AND BranchID=@branchId
   `);
@@ -501,9 +485,9 @@ export async function closeTreasuryShift(
     SELECT UserID, BranchID, BusinessDayID, Status FROM dbo.TblShiftMove WITH (UPDLOCK,HOLDLOCK,ROWLOCK) WHERE ID=@shiftId
   `);
   const current = lockedShift.recordset[0];
-  if (!current || Number(current.UserID)!==closedByUserId || Number(current.BranchID)!==branchId || Number(current.BusinessDayID)!==dayId) {
-    throw shiftCloseError('تغيرت ملكية الوردية — حدّث الملخص', 409);
-  }
+  if (!current) throw shiftCloseError('الوردية غير موجودة',404);
+  if(Number(current.UserID)!==closedByUserId||Number(current.BranchID)!==branchId)throw shiftCloseError('غير مصرح — يمكن تقفيل ورديتك في الفرع النشط فقط',403);
+  if(Number(current.BusinessDayID)!==exactDayId)throw shiftCloseError('تغيرت ملكية الوردية — حدّث الملخص',409);
   const shiftOpen = current.Status === true || current.Status === 1;
   if (!shiftOpen) {
     throw shiftCloseError('هذه الوردية مغلقة بالفعل', 409);
@@ -519,7 +503,7 @@ export async function closeTreasuryShift(
     throw shiftCloseError('تم تقفيل هذه الوردية مسبقاً — لا يمكن إنشاء تسويات جديدة', 409);
   }
 
-  const verified = await verifyCloseReconciliations(connection, {branchId,dayId,dayDate:closeDay.recordset[0].NewDay,shiftMoveId}, reconciliations);
+  const verified = await verifyCloseReconciliations(connection, {branchId,dayId:exactDayId,dayDate:closeDay.recordset[0].NewDay,shiftMoveId}, reconciliations);
   const reconciliationIds: number[] = [];
   const variances: CloseDayReconRow[] = [];
 
@@ -531,7 +515,7 @@ export async function closeTreasuryShift(
     const status = getVarianceStatus(variance, recon.systemAmount);
 
     const insertResult = await new sql.Request(connection)
-      .input('dayId', sql.Int, dayId)
+      .input('dayId', sql.Int, exactDayId)
       .input('shiftMoveId', sql.Int, shiftMoveId)
       .input('paymentMethodId', sql.Int, recon.paymentMethodId)
       .input('systemAmount', sql.Decimal(18, 2), recon.systemAmount)
@@ -594,7 +578,7 @@ export async function closeTreasuryShift(
 
   return {
     shiftMoveId,
-    businessDayId: dayId,
+    businessDayId: exactDayId,
     reconciliationIds,
     variances,
     closedByUserId,
