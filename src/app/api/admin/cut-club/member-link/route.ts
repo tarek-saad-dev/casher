@@ -2,13 +2,19 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin, isAuthResult } from '@/lib/api-auth';
 import { getPool, sql } from '@/lib/db';
 import { cutClubTenant, normalizeCutClubPhone } from '@/lib/cut-club/memberOtp';
+import { CLIENT_PHONE_SQL, EARNED_IN_WINDOW_SQL, POINTS_EXPIRY_DAYS, splitPointsByAge } from '@/lib/cut-club/memberReviewPoints';
 
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 const h={ 'Cache-Control':'private, no-store','X-Robots-Tag':'noindex' };
 const reply=(value:unknown,status=200)=>NextResponse.json(value,{status,headers:h});
 
-/** Admin review queue: do not return legacy financial data. */
+/**
+ * Admin review queue. `?summary=1` returns only the counts (CUT CLUB hub badge).
+ * For accounts still waiting on review, each row also carries a read-only preview of
+ * the old records that share its phone (name, visits, points and the expiry-window split), so
+ * staff can see who is waiting and what comes with them before opening the account.
+ */
 export async function GET(req:NextRequest){
   const staff=await requireAdmin();
   if(!isAuthResult(staff)) return staff;
@@ -39,12 +45,53 @@ export async function GET(req:NextRequest){
         ORDER BY a.CreatedAtUtc DESC
       `);
     const total=totals.recordset[0];
-    return reply({ok:true,stats:{
+    const stats={
+      all:total?.Total??0,active:total?.Active??0,review:total?.Pending??0,suspended:total?.Suspended??0,
+    };
+    if(req.nextUrl.searchParams.get('summary')==='1')return reply({ok:true,stats});
+    const pendingRows=await db.request().input('tenant',sql.UniqueIdentifier,tenant)
+      .input('phone',sql.NVarChar(20),phone)
+      .query<{AccountID:string;Mobile:string|null;PhoneNormalized:string;Name:string|null;TotalVisits:number|null;
+        PointsBalance:number|null;EarnedInWindow:number|null;LastVisitDate:Date|null;HasLoyalty:number}>(`
+        WITH listed AS (
+          SELECT TOP(200) a.AccountID,a.PhoneNormalized,a.LinkStatus,a.AccessStatus
+          FROM dbo.CutClubMemberAccount a
+          WHERE a.TenantId=@tenant AND (@phone IS NULL OR a.PhoneNormalized=@phone)
+          ORDER BY a.CreatedAtUtc DESC
+        ), pending AS (
+          SELECT AccountID,PhoneNormalized FROM listed
+          WHERE AccessStatus='ENABLED' AND LinkStatus<>'ACTIVE'
+        )
+        SELECT p.AccountID,p.PhoneNormalized,c.Mobile,c.Name,cl.TotalVisits,cl.PointsBalance,cl.LastVisitDate,
+          pts.EarnedInWindow,CASE WHEN cl.ClientLoyaltyID IS NULL THEN 0 ELSE 1 END AS HasLoyalty
+        FROM dbo.TblClient AS c
+        ${CLIENT_PHONE_SQL}
+        INNER JOIN pending p ON p.PhoneNormalized=normalized.Phone
+        LEFT JOIN dbo.TblClientLoyalty cl ON cl.ClientID=c.ClientID AND cl.IsActive=1
+        ${EARNED_IN_WINDOW_SQL}
+        WHERE c.TenantId=@tenant
+      `);
+    type Preview={records:number;name:string|null;visits:number;points:number;valid:number;expiring:number;lastVisit:Date|null};
+    const previews=new Map<string,Preview>();
+    for(const r of pendingRows.recordset){
+      if(normalizeCutClubPhone(r.Mobile)!==r.PhoneNormalized)continue;
+      const key=String(r.AccountID).toLowerCase();
+      const p=previews.get(key)||{records:0,name:null,visits:0,points:0,valid:0,expiring:0,lastVisit:null};
+      const split=r.HasLoyalty===1?splitPointsByAge(r.PointsBalance,r.EarnedInWindow):{balance:0,valid:0,expiring:0};
+      p.records+=1;
+      p.name=p.name||r.Name?.trim()||null;
+      p.visits+=r.TotalVisits??0;
+      p.points+=split.balance;p.valid+=split.valid;p.expiring+=split.expiring;
+      if(r.LastVisitDate&&(!p.lastVisit||new Date(r.LastVisitDate)>new Date(p.lastVisit)))p.lastVisit=r.LastVisitDate;
+      previews.set(key,p);
+    }
+    return reply({ok:true,expiryDays:POINTS_EXPIRY_DAYS,stats:{
       all:total?.Total??0,active:total?.Active??0,review:total?.Pending??0,suspended:total?.Suspended??0,
     },items:accounts.recordset.map(x=>({
       accountId:x.AccountID,phoneMasked:x.PhoneNormalized.slice(0,4)+'****'+x.PhoneNormalized.slice(-3),
       linkStatus:x.LinkStatus,accessStatus:x.AccessStatus,
       clientName:x.ClientName?.trim()||null,createdAt:x.CreatedAtUtc,
+      legacyPreview:previews.get(String(x.AccountID).toLowerCase())??null,
     }))});
   }catch{return reply({ok:false,code:'CUT_CLUB_UNAVAILABLE'},503);}
 }

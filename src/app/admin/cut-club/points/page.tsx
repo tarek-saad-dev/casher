@@ -467,8 +467,8 @@ export default function LoyaltyPage() {
                   <Crown className="w-5 h-5 text-warning" />
                 </div>
                 <div>
-                  <h1 className="text-xl font-bold text-foreground">CUT CLUB</h1>
-                  <p className="text-sm text-muted-foreground">إدارة نقاط العملاء والمستويات وحركات الولاء</p>
+                  <h1 className="text-xl font-bold text-foreground">نقاط العملاء والمستويات</h1>
+                  <p className="text-sm text-muted-foreground">رصيد كوينز كل عميل، مستواه، وكل حركة نقاط اتعملت</p>
                 </div>
               </div>
             </div>
