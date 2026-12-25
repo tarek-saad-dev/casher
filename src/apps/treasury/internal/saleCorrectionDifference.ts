@@ -29,7 +29,7 @@ export async function postSaleCorrectionDifference(tx: Transaction, args: {
            PayVisa=CASE WHEN ISNULL(PayCash,0)=0 AND ISNULL(PayVisa,0)<>0 THEN @newTotal ELSE PayVisa END
      WHERE invID=@invoice AND invType=N'مبيعات' AND BranchID=@branch;
     SELECT COUNT(*) AS n FROM dbo.TreasuryMovementRegistry WITH (UPDLOCK,HOLDLOCK) WHERE TenantId=@tenant AND SourceRef=@ref;
-    SELECT CONVERT(char(10),d.NewDay,23) AS NewDay FROM dbo.TblNewDay d WHERE d.ID=${Number(args.businessDayId)};
+    SELECT CONVERT(char(10),invDate,23) AS NewDay FROM dbo.TblinvServHead WHERE invID=@invoice AND invType=N'مبيعات' AND BranchID=@branch;
   `);
   if (pay.rowsAffected[0] !== 1) throw new Error('تعذر تحديث سطر الدفع للفاتورة');
   const sets = pay.recordsets as unknown as any[][];
@@ -60,7 +60,7 @@ export async function reverseSaleCorrectionDifferences(tx: Transaction, args: {
     const r = await new sql.Request(tx).input('id', sql.Int, id).input('branch', sql.Int, args.branchId)
       .input('day', sql.Int, args.businessDayId).input('tenant', sql.UniqueIdentifier, args.tenantId)
       .input('ref', sql.NVarChar(256), diffRef(args.invoiceId)).query(`
-        SELECT c.ID,c.GrandTolal,c.PaymentMethodID FROM dbo.TblCashMove c WITH (UPDLOCK,HOLDLOCK)
+        SELECT c.ID,c.GrandTolal,c.PaymentMethodID,CONVERT(char(10),c.invDate,23) AS invDate FROM dbo.TblCashMove c WITH (UPDLOCK,HOLDLOCK)
          WHERE c.ID=@id AND c.BranchID=@branch AND c.BusinessDayID=@day AND ISNULL(c.IsReversed,0)=0
            AND EXISTS(SELECT 1 FROM dbo.TreasuryMovementRegistry r WHERE r.CashMoveId=c.ID AND r.TenantId=@tenant AND r.SourceRef=@ref)`);
     const row = r.recordset[0];
@@ -69,7 +69,7 @@ export async function reverseSaleCorrectionDifferences(tx: Transaction, args: {
     const key = `${diffRef(args.invoiceId)}:reverse:${id}`;
     const reversalId = await insertCashMoveRow(tx, {
       tenantId: args.tenantId, locationId: args.branchId, businessDayId: args.businessDayId, shiftInstanceId: args.shiftMoveId,
-      amount: Math.abs(stored), direction: 'in', reason: 'sale_correction_difference_reversal', sourceRef: diffRef(args.invoiceId),
+      businessDate: row.invDate ? String(row.invDate).slice(0, 10) : undefined, amount: Math.abs(stored), direction: 'in', reason: 'sale_correction_difference_reversal', sourceRef: diffRef(args.invoiceId),
       paymentMethodId: Number(row.PaymentMethodID), idempotencyKey: key, invType: 'income',
       notes: `عكس فرق تعديل فاتورة مبيعات #${args.invoiceId}`, reversalOfCashMoveId: id, negateAmount: stored > 0,
     });
