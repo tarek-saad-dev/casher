@@ -22,7 +22,7 @@ import {
 
 interface Category   { ExpINID: number; CatName: string; ExpINType: string }
 interface PayMethod  { PaymentID: number; PaymentMethod: string }
-interface OpenShift  { ShiftMoveID: number; ShiftName: string; UserName: string; NewDay: string }
+interface OpenShift  { ShiftMoveID: number; BranchID: number; ShiftName: string; UserName: string; NewDay: string }
 type EntryMode = 'regular' | 'store';
 
 interface IncomeItem {
@@ -105,7 +105,11 @@ export default function NewRevenuePage() {
   const [entryMode,    setEntryMode]    = useState<EntryMode>('regular');
   const [storeIncomeKind, setStoreIncomeKind] = useState<StoreIncomeKind>('other_business_income');
   const [saving,       setSaving]       = useState(false);
+  const savingRef = useRef(false);
+  const createAttempt = useRef<string | null>(null);
   const [formError,    setFormError]    = useState('');
+  const openBusinessDate = String(openShift?.NewDay ?? '').slice(0, 10);
+  const postingDate = editingId ? formDate : (/^\d{4}-\d{2}-\d{2}$/.test(openBusinessDate) ? openBusinessDate : '');
 
   // Delete
   const [deleteTarget, setDeleteTarget] = useState<IncomeItem | null>(null);
@@ -161,6 +165,7 @@ export default function NewRevenuePage() {
 
   // Reset form
   const resetForm = () => {
+    createAttempt.current = null;
     setEditingId(null);
     setFormDate(today());
     setFormAmount('');
@@ -188,36 +193,48 @@ export default function NewRevenuePage() {
 
   // Save (add or edit)
   const handleSave = async () => {
+    if (savingRef.current) return;
     setFormError('');
-    if (!formDate)              return setFormError('التاريخ مطلوب');
+    if (!postingDate)           return setFormError(editingId ? 'التاريخ مطلوب' : 'تعذر تحديد يوم الوردية المفتوحة، حدّث الصفحة أولاً');
     if (!formAmount || Number(formAmount) <= 0) return setFormError('القيمة يجب أن تكون أكبر من صفر');
     if (entryMode === 'regular' && !formCat) return setFormError('يجب اختيار التصنيف');
     if (!formPm)                return setFormError('يجب اختيار طريقة الدفع');
+    if (!editingId && (!openShift || !Number.isSafeInteger(openShift.BranchID) || !Number.isSafeInteger(openShift.ShiftMoveID))) {
+      return setFormError('تعذر تحديد الفرع والوردية، حدّث الصفحة أولاً');
+    }
 
+    savingRef.current = true;
     setSaving(true);
     try {
       const isStoreCreate = !editingId && entryMode === 'store';
       const payload = isStoreCreate
         ? {
-            invDate: formDate,
+            invDate: postingDate,
             amount: Number(formAmount),
             paymentMethodId: Number(formPm),
             notes: formNotes.trim() || STORE_INCOME_KIND_LABELS[storeIncomeKind],
             storeIncomeKind,
-            shiftMoveId: openShift?.ShiftMoveID ?? null,
           }
         : {
-            invDate: formDate,
+            invDate: postingDate,
             amount: Number(formAmount),
             expInId: Number(formCat),
             paymentMethodId: Number(formPm),
             notes: formNotes.trim() || null,
-            shiftMoveId: openShift?.ShiftMoveID ?? null,
           };
 
       const url    = editingId ? `/api/incomes/${editingId}` : '/api/incomes';
       const method = editingId ? 'PATCH' : 'POST';
-      const res    = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      // An ambiguous save keeps its original request identity even if the
+      // operator edits the inputs. Only a successful reset or an explicit
+      // new receipt after review starts another identity.
+      let requestPayload: Record<string, unknown> = payload;
+      if (!editingId) {
+        if (!createAttempt.current) createAttempt.current = crypto.randomUUID();
+        requestPayload = { ...payload, idempotencyKey:createAttempt.current,
+          expectedBranchId:openShift?.BranchID, expectedShiftMoveId:openShift?.ShiftMoveID };
+      }
+      const res    = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(requestPayload) });
       const data   = await res.json();
       if (!res.ok) {
         setFormError(data.error || 'خطأ في الحفظ');
@@ -238,6 +255,7 @@ export default function NewRevenuePage() {
     } catch (e) {
       setFormError(e instanceof Error ? e.message : 'خطأ في الحفظ');
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -408,9 +426,10 @@ export default function NewRevenuePage() {
           {/* Date */}
           <div className="space-y-1.5">
             <Label htmlFor="form-date" className="text-xs text-muted-foreground">التاريخ *</Label>
-            <Input id="form-date" type="date" value={formDate}
-              onChange={e => setFormDate(e.target.value)}
+            <Input id="form-date" type="date" value={postingDate} readOnly={!editingId}
+              onChange={e => { if (editingId) setFormDate(e.target.value); }}
               className="bg-card border-border text-foreground" dir="ltr" />
+            {!editingId && <p className="text-xs text-muted-foreground">يتم تسجيل الإيراد بتاريخ يوم الوردية المفتوحة تلقائيًا.</p>}
           </div>
 
           {/* Amount */}
@@ -475,6 +494,11 @@ export default function NewRevenuePage() {
         )}
 
         <div className="flex items-center gap-3 mt-5 pt-4 border-t border-border" dir="ltr">
+          {!editingId && !saving && formError && createAttempt.current && (
+            <Button variant="outline" onClick={resetForm} className="border-border text-muted-foreground">
+              بدء تسجيل جديد بعد مراجعة السجل
+            </Button>
+          )}
           {editingId && (
             <Button variant="outline" onClick={resetForm} className="border-border text-muted-foreground">
               <X className="w-4 h-4 ml-1" /> إلغاء التعديل
