@@ -66,13 +66,13 @@ export const employeeCashSettlement = `
     INNER JOIN dbo.TblCashMove outCash ON outCash.ID = s.SourceCashMoveID AND outCash.BranchID = s.SourceBranchID
     INNER JOIN dbo.TblEmpLedgerEntry incomingLedger ON s.DestLedgerEntryID = incomingLedger.ID
       AND incomingLedger.CashMoveID = cm.ID AND incomingLedger.RefID = s.SettlementID
-      AND incomingLedger.RefType = N'EmpBranchSettlement' AND incomingLedger.EntryReason = N'settlement'
+      AND incomingLedger.RefType IN(N'EmpBranchSettlement',N'EmpBranchSettlement:dest') AND incomingLedger.EntryReason = N'settlement'
       AND incomingLedger.BranchID = cm.BranchID AND incomingLedger.EmpID = s.EmpID
       AND incomingLedger.EntryDirection = N'credit' AND incomingLedger.Amount = s.Amount
       AND incomingLedger.IsVoided = 0 AND incomingLedger.EntryDate = s.SettlementDate
     INNER JOIN dbo.TblEmpLedgerEntry outgoingLedger ON s.SourceLedgerEntryID = outgoingLedger.ID
       AND outgoingLedger.CashMoveID = outCash.ID AND outgoingLedger.RefID = s.SettlementID
-      AND outgoingLedger.RefType = N'EmpBranchSettlement' AND outgoingLedger.EntryReason = N'settlement'
+      AND outgoingLedger.RefType IN(N'EmpBranchSettlement',N'EmpBranchSettlement:source') AND outgoingLedger.EntryReason = N'settlement'
       AND outgoingLedger.BranchID = s.SourceBranchID AND outgoingLedger.EmpID = s.EmpID
       AND outgoingLedger.EntryDirection = N'debit' AND outgoingLedger.Amount = s.Amount
       AND outgoingLedger.IsVoided = 0 AND outgoingLedger.EntryDate = s.SettlementDate
@@ -84,6 +84,11 @@ export const employeeCashSettlement = `
       AND outCash.EmpID = s.EmpID AND outCash.GrandTolal = s.Amount
       AND CONVERT(date, outCash.invDate) = s.SettlementDate
       AND outCash.PaymentMethodID = cm.PaymentMethodID AND ${liveCashMovePredicate('outCash')}
+      AND ((incomingLedger.RefType=N'EmpBranchSettlement' AND outgoingLedger.RefType=N'EmpBranchSettlement')
+        OR (incomingLedger.RefType=N'EmpBranchSettlement:dest' AND outgoingLedger.RefType=N'EmpBranchSettlement:source'))
+      AND 2 = (SELECT COUNT(*) FROM dbo.TblEmpLedgerEntry refPair WHERE refPair.RefID=s.SettlementID
+        AND refPair.EntryReason=N'settlement' AND refPair.IsVoided=0
+        AND refPair.RefType IN(N'EmpBranchSettlement',N'EmpBranchSettlement:source',N'EmpBranchSettlement:dest'))
       AND 1 = (SELECT COUNT(*) FROM dbo.TblEmpLedgerEntry sourcePair
         WHERE sourcePair.CashMoveID = outCash.ID AND sourcePair.EntryReason = N'settlement' AND sourcePair.IsVoided = 0)
       AND 1 = (SELECT COUNT(*) FROM dbo.TblEmpLedgerEntry destPair
