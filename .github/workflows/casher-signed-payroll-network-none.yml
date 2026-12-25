@@ -19,7 +19,7 @@ jobs:
           set -euo pipefail
           candidate=465a707be9ab3c3400e2d26b3a660c785d955000
           git merge-base --is-ancestor "$candidate" HEAD
-          git diff --name-only "$candidate" HEAD | while read -r file; do case "$file" in .github/workflows/casher-signed-payroll-network-none.yml|scripts/test-fixtures/casher-signed-payroll-http.cjs|src/app/api/employees/*|src/app/api/admin/employees/*|src/app/api/payroll/employees/*|src/app/api/admin/hr/employee-ledger/monthly-salary/post/route.ts|src/lib/hr/employee-hr-advance.ts|src/lib/services/employeeLedgerMonthlySalaryService.ts|src/lib/payroll/employee-target/employee-target-plan.service.ts) ;; *) echo "Unexpected path: $file"; exit 1;; esac; done
+          git diff --name-only "$candidate" HEAD | while read -r file; do case "$file" in .github/workflows/casher-signed-payroll-network-none.yml|scripts/test-fixtures/casher-signed-payroll-http.cjs|src/app/api/employees/*|src/app/api/admin/employees/*|src/app/api/payroll/employees/*|src/app/api/admin/hr/employee-ledger/monthly-salary/post/route.ts|src/lib/hr/employee-hr-advance.ts|src/lib/services/employeeLedgerMonthlySalaryService.ts|src/lib/payroll/employee-target/employee-target-plan.service.ts|src/lib/__tests__/employeeLedgerMonthlySalary.test.ts) ;; *) echo "Unexpected path: $file"; exit 1;; esac; done
           for f in .env .env.local .env.development .env.development.local .env.production .env.production.local; do test ! -e "$f"; done
           node --check scripts/test-fixtures/casher-signed-payroll-http.cjs
           git grep -nE 'process\.env\.(PRODUCT_TARGET_|CASHER_PRODUCT_TARGET_LEDGER_READ)' -- src | grep -vE '(^|/)(__tests__|[^:]*\.test\.[^:]*:)'
@@ -28,6 +28,8 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci --no-audit --no-fund
+      - name: Run existing salary service and route unit regressions
+        run: node node_modules/vitest/vitest.mjs run src/lib/__tests__/employeeLedgerMonthlySalary.test.ts
       - name: Real Next HTTP and real SQL confined to synthetic loopback namespace
         shell: bash
         run: |
