@@ -383,7 +383,7 @@ export async function executeInRouteSaleCreateTransaction(
       transaction,
       beforeSnapshot: null,
       afterSnapshot: {
-        header: { invDate: workDateStr },
+        header: { invDate: workDateStr, BranchID: branchId },
         details: items.map((it) => ({ empId: it.empId })),
       },
       reason: 'invoice_create',
