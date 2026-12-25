@@ -29,7 +29,7 @@ export function cleanReferralInput(raw: string): string {
   return /^[0-9A-F]{24}$/.test(body) ? `CUT-${body}` : raw.trim().toUpperCase();
 }
 
-const money = (minor: number) => new Intl.NumberFormat('ar-EG', { maximumFractionDigits: 2 }).format(minor / 100);
+const money = (minor: number) => new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(minor / 100);
 function awardText(q: DynamicReferralFinancialQuote) {
   if (q.unit === 'COINS') return `${q.awardUnits} كوين`;
   if (q.unit === 'CREDIT_MINOR') return `${money(q.awardUnits)} ج.م رصيد`;
