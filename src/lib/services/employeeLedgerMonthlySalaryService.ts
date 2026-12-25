@@ -50,7 +50,10 @@ export interface MonthlySalaryPostResult {
   dryRun: boolean;
   month: string;
   postingDate: string;
+  /** Preview/candidate value retained for legacy clients. */
   totalAmount: number;
+  /** Actual committed new salary credits (zero for previews and replays). */
+  postedAmount: number;
   counts: MonthlySalaryPostCounts;
   rows: MonthlySalaryPreviewRow[];
 }
@@ -326,6 +329,7 @@ export async function postMonthlySalaryEntitlements(params: {
   };
 
   let totalAmount = 0;
+  let postedAmount = 0;
 
   for (const emp of employees) {
     counts.eligible++;
@@ -366,6 +370,7 @@ export async function postMonthlySalaryEntitlements(params: {
       month: params.month,
       postingDate,
       totalAmount: roundMoney(totalAmount),
+      postedAmount: 0,
       counts,
       rows,
     };
@@ -411,6 +416,7 @@ export async function postMonthlySalaryEntitlements(params: {
           if (outcome === 'inserted') {
             row.status = 'new';
             counts.inserted++;
+            postedAmount += emp.baseSalary;
           } else if (outcome === 'updated') {
             row.status = 'willUpdate';
             counts.updated++;
@@ -441,6 +447,7 @@ export async function postMonthlySalaryEntitlements(params: {
     month: params.month,
     postingDate,
     totalAmount: roundMoney(totalAmount),
+    postedAmount: roundMoney(postedAmount),
     counts,
     rows,
   };

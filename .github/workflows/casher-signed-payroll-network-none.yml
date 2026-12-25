@@ -28,6 +28,8 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci --no-audit --no-fund
+      - name: Render partial salary UI against mocked response
+        run: node node_modules/vitest/vitest.mjs run src/components/hr/__tests__/MonthlySalaryPostModal.test.tsx
       - name: Real Next HTTP and real SQL confined to synthetic loopback namespace
         shell: bash
         run: |

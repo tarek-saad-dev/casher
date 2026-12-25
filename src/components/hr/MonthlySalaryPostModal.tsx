@@ -39,6 +39,8 @@ interface PostResponse {
   month: string;
   postingDate: string;
   totalAmount: number;
+  /** Actual newly committed salary credits; proposal stays in totalAmount. */
+  postedAmount?: number;
   counts: {
     eligible: number;
     inserted: number;
@@ -169,6 +171,11 @@ export default function MonthlySalaryPostModal({
     try {
       const data = await callPost(false);
       setPreview(data);
+      if (data.counts.errors > 0) {
+        const committed = typeof data.postedAmount === 'number' ? ` (${fmt(data.postedAmount)} ج.م)` : '';
+        setError(`تم ترحيل ${data.counts.inserted} قيد جديد${committed}، وتعذر ترحيل ${data.counts.errors} موظف. راجع تفاصيل الأخطاء وأعد المعاينة قبل المحاولة.`);
+        return;
+      }
       const parts: string[] = [];
       if (data.counts.inserted > 0) parts.push(`إضافة ${data.counts.inserted}`);
       if (data.counts.updated > 0) parts.push(`تحديث ${data.counts.updated}`);
@@ -267,7 +274,9 @@ export default function MonthlySalaryPostModal({
         {preview && (
           <div className="space-y-2">
             <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-              <span>إجمالي: {fmt(preview.totalAmount)} ج.م</span>
+              <span>إجمالي مقترح: {fmt(preview.totalAmount)} ج.م</span>
+              {!preview.dryRun && typeof preview.postedAmount === 'number' && <span>· تم ترحيل: {fmt(preview.postedAmount)} ج.م</span>}
+              {preview.counts.errors > 0 && <span className="text-destructive">· أخطاء: {preview.counts.errors}</span>}
               <span>· جديد: {preview.counts.inserted}</span>
               <span>· تحديث: {preview.counts.updated}</span>
               <span>· موجود: {preview.counts.alreadyPosted}</span>
@@ -286,7 +295,7 @@ export default function MonthlySalaryPostModal({
                     <tr key={row.empId} className="border-t border-border">
                       <td className="px-3 py-2 text-foreground">{row.empName}</td>
                       <td className="px-3 py-2 text-left text-success">{fmt(row.amount)}</td>
-                      <td className="px-3 py-2 text-center text-muted-foreground">{statusLabel(row.status)}</td>
+                      <td className="px-3 py-2 text-center text-muted-foreground">{statusLabel(row.status)}{row.error && <div className="text-destructive mt-1" role="status">{row.error}</div>}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -309,7 +318,7 @@ export default function MonthlySalaryPostModal({
           </Button>
           <Button
             onClick={handleApply}
-            disabled={!dualWriteEnabled || !preview || applying || loadingPreview}
+            disabled={!dualWriteEnabled || !preview || !preview.dryRun || applying || loadingPreview}
             className="bg-info hover:bg-info/90"
           >
             {applying ? <Loader2 className="w-4 h-4 animate-spin" /> : 'تنفيذ الترحيل'}
