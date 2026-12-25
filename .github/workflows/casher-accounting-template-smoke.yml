@@ -1,0 +1,43 @@
+name: QA template-only accounting harness smoke
+on:
+  push:
+    branches: [qa/accounting-acceptance-template]
+permissions:
+  contents: read
+jobs:
+  syntax:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Syntax-check durable workflow and all signed fixture scripts
+        run: |
+          set -euo pipefail
+          bash -n scripts/test-fixtures/run-accounting-acceptance.sh
+          ruby -r yaml -e "w=YAML.safe_load_file('.github/workflows/casher-accounting-acceptance.yml'); abort 'matrix missing' unless w.dig('jobs','accounting','strategy','matrix','scenario').size == 17"
+          for f in scripts/test-fixtures/casher-signed-payroll-http.cjs scripts/test-fixtures/treasury-accounting-signed-repayment.cjs scripts/test-fixtures/casher-signed-accounting-http.cjs scripts/test-fixtures/casher-product-scope-lifecycle-http.cjs scripts/test-fixtures/employee-cash-signed-retry.cjs scripts/test-fixtures/casher-close-recon-http.cjs scripts/test-fixtures/casher-signed-report-reconciliation.cjs scripts/test-fixtures/casher-full-month-http.cjs scripts/test-fixtures/casher-month-qa-clock.cjs; do node --check "$f"; done
+  runtime:
+    if: github.repository == 'tarek-saad-dev/casher'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [signed-payroll, sql-product-ledger, sql-settlement]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Exercise exact durable runner
+        env:
+          ACCOUNTING_SCENARIO: ${{ matrix.scenario }}
+        run: bash scripts/test-fixtures/run-accounting-acceptance.sh "$ACCOUNTING_SCENARIO"
