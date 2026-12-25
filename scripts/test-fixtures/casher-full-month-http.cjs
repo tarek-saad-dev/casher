@@ -19,7 +19,7 @@ let pool,child;
 async function batch(s){await pool.request().batch(s);}
 async function migrate(file){for(const b of fs.readFileSync(file,'utf8').split(/^GO\s*$/im))if(b.trim())await batch(b);}
 function cookie(userId,branch,tenantId=tenant){
- const payload=Buffer.from(JSON.stringify({UserID:userId,UserName:'QA signed '+userId,UserLevel:'user',ActiveBranchID:branch,ActiveBranchCode:'QA'+branch,BranchSessionVersion:1,TenantId:tenantId,MembershipId:members[userId],iat:Math.floor(Date.parse(today+'T12:00:00Z')/1000)})).toString('base64url');
+ const payload=Buffer.from(JSON.stringify({UserID:userId,UserName:'QA signed '+userId,UserLevel:[7,8].includes(userId)?'admin':'user',ActiveBranchID:branch,ActiveBranchCode:'QA'+branch,BranchSessionVersion:1,TenantId:tenantId,MembershipId:members[userId],iat:Math.floor((process.argv.includes('retry')?Date.now():Date.parse(today+'T12:00:00Z'))/1000)})).toString('base64url');
  return 'pos_session='+payload+'.'+createHmac('sha256',secret).update(payload).digest('base64url');
 }
 async function call(endpoint,who,method='GET',body,moreHeaders={}){
@@ -31,7 +31,7 @@ function status(r,n,label){if(r.status!==n)throw Error(label+' HTTP '+r.status+'
 function denied(r,label){assert.ok([401,403,404].includes(r.status),label+' expected denial; got '+r.status);}
 function log(label){console.log('SIGNED_HTTP_PASS '+label);}
 async function boot(mode,release='approved'){
- const env={PATH:process.env.PATH,HOME:process.env.HOME,CI:'true',NODE_ENV:'development',NEXT_TELEMETRY_DISABLED:'1',CASHER_SIGNED_NETWORK_NONE:'1',CASHER_QA_CLOCK_FILE:clockFile,NODE_OPTIONS:'--require='+path.resolve('scripts/test-fixtures/casher-month-qa-clock.cjs'),SESSION_COOKIE_SECURE:'false',SESSION_SECRET:secret,
+ const env={PATH:process.env.PATH,HOME:process.env.HOME,CI:'true',NODE_ENV:'development',NEXT_TELEMETRY_DISABLED:'1',CASHER_SIGNED_NETWORK_NONE:'1',CASHER_QA_CLOCK_FILE:clockFile,...(process.argv.includes('retry')?{}:{NODE_OPTIONS:'--require='+path.resolve('scripts/test-fixtures/casher-month-qa-clock.cjs')}),SESSION_COOKIE_SECURE:'false',SESSION_SECRET:secret,
   DB_SERVER:'127.0.0.1',DB_PORT:'1433',DB_DATABASE:'last132_agent',DB_USER:'drvo_agent',DB_PASSWORD:password,DB_ENCRYPT:'false',DB_TRUST_SERVER_CERTIFICATE:'true',
   CLOUD_DB_SERVER:'127.0.0.1',CLOUD_DB_PORT:'1433',CLOUD_DB_NAME:'last132_agent',CLOUD_DB_USER:'drvo_agent',CLOUD_DB_PASSWORD:password,CLOUD_DB_ENCRYPT:'false',CLOUD_DB_TRUST_CERT:'true',
   HAWAI_DB_CLASS:'isolated',DRVO_FORCE_POS_PATH:mode,DRVO_FORCE_POS_SALE_TREASURY_PATH:'legacy',
@@ -58,7 +58,8 @@ async function seed(){
  INSERT dbo.Tenant(TenantId,Code,Status,Name) VALUES('${other}',N'QA_FOREIGN',N'active',N'Synthetic foreign');
  INSERT dbo.Location(LegacyBranchId,TenantId,Status,BranchCode) VALUES(3,'${other}',N'active',N'QA3'),(4,'${tenant}',N'active',N'QA4');
  ALTER TABLE dbo.TblUser ADD ShiftID int NOT NULL DEFAULT 1;
- INSERT dbo.TblUser(UserID,UserName,UserLevel) VALUES(8,N'QA staff 2',N'user'),(9,N'QA partner',N'user'),(10,N'QA foreign',N'user'),(11,N'QA cashier',N'user'),(12,N'QA other branch',N'user');
+ UPDATE dbo.TblUser SET UserLevel=N'admin' WHERE UserID=7;
+ INSERT dbo.TblUser(UserID,UserName,UserLevel) VALUES(8,N'QA staff 2',N'admin'),(9,N'QA partner',N'user'),(10,N'QA foreign',N'user'),(11,N'QA cashier',N'user'),(12,N'QA other branch',N'user');
  INSERT dbo.TenantMembership VALUES('${members[8]}','${tenant}',8),('${members[9]}','${tenant}',9),('${members[10]}','${other}',10),('${members[11]}','${tenant}',11),('${members[12]}','${tenant}',12);
  CREATE TABLE dbo.TblShift(ShiftID int PRIMARY KEY,ShiftName nvarchar(50)); INSERT dbo.TblShift VALUES(1,N'QA shift');
  CREATE TABLE dbo.TblUserBranchAccess(ID int IDENTITY PRIMARY KEY,UserID int,BranchID int,IsDefault bit,CanOperate bit,CanViewReports bit,CanSwitch bit,IsActive bit,ValidFrom datetime2,ValidTo datetime2 NULL);
@@ -75,9 +76,9 @@ async function seed(){
  INSERT dbo.TenantSubscription(TenantId,PlanCode,Status,Origin,Revision) VALUES('${tenant}',N'qa',N'active',N'onboarding',1),('${other}',N'qa',N'active',N'onboarding',1);
  CREATE TABLE dbo.TenantAppEntitlement(TenantId uniqueidentifier,AppCode nvarchar(64),Status nvarchar(20),Source nvarchar(20),InstalledAt datetime2,DisabledAt datetime2);
  INSERT dbo.TenantAppEntitlement(TenantId,AppCode,Status,Source,InstalledAt) SELECT t.TenantId,v.AppCode,N'installed',N'bootstrap',SYSUTCDATETIME() FROM dbo.Tenant t CROSS JOIN(VALUES(N'pos'),(N'treasury'),(N'payroll'),(N'reports'),(N'inventory')) v(AppCode);
- CREATE TABLE dbo.TblNewDay(ID int PRIMARY KEY,NewDay date,Status bit,BranchID int); INSERT dbo.TblNewDay VALUES(12,'${today}',1,1),(22,'${today}',1,2),(32,'${today}',1,3),(42,'${today}',1,4);
- CREATE TABLE dbo.TblShiftMove(ID int PRIMARY KEY,NewDay date,UserID int,ShiftID int,StartDate date,StartTime nvarchar(10),EndDate date NULL,EndTime nvarchar(50) NULL,Status bit,BranchID int,BusinessDayID int);
- INSERT dbo.TblShiftMove VALUES(13,'${today}',7,1,'${today}','00:00',NULL,NULL,1,1,12),(23,'${today}',8,1,'${today}','00:00',NULL,NULL,1,2,22),(33,'${today}',10,1,'${today}','00:00',NULL,NULL,1,3,32),(43,'${today}',12,1,'${today}','00:00',NULL,NULL,1,4,42);
+ CREATE TABLE dbo.TblNewDay(ID int IDENTITY PRIMARY KEY,NewDay date,Status bit,BranchID int); SET IDENTITY_INSERT dbo.TblNewDay ON; INSERT dbo.TblNewDay(ID,NewDay,Status,BranchID) VALUES(12,'${today}',1,1),(22,'${today}',1,2),(32,'${today}',1,3),(42,'${today}',1,4);SET IDENTITY_INSERT dbo.TblNewDay OFF;
+ CREATE TABLE dbo.TblShiftMove(ID int IDENTITY PRIMARY KEY,NewDay date,UserID int,ShiftID int,StartDate date,StartTime nvarchar(10),EndDate date NULL,EndTime nvarchar(50) NULL,Status bit,BranchID int,BusinessDayID int);
+ SET IDENTITY_INSERT dbo.TblShiftMove ON; INSERT dbo.TblShiftMove(ID,NewDay,UserID,ShiftID,StartDate,StartTime,EndDate,EndTime,Status,BranchID,BusinessDayID) VALUES(13,'${today}',7,1,'${today}','00:00',NULL,NULL,1,1,12),(23,'${today}',8,1,'${today}','00:00',NULL,NULL,1,2,22),(33,'${today}',10,1,'${today}','00:00',NULL,NULL,1,3,32),(43,'${today}',12,1,'${today}','00:00',NULL,NULL,1,4,42);SET IDENTITY_INSERT dbo.TblShiftMove OFF;
  ALTER TABLE dbo.TblEmp ADD isActive bit NOT NULL DEFAULT 1,Job nvarchar(50) NULL;
  INSERT dbo.TblEmp(EmpID,EmpName,TenantId,isActive,Job) VALUES(8,N'QA employee 2','${tenant}',1,N'barber'),(9,N'QA foreign seller','${other}',1,N'barber'),(10,N'QA other branch seller','${tenant}',1,N'barber');
  CREATE TABLE dbo.TblEmpBranchAssignment(ID int IDENTITY PRIMARY KEY,EmpID int,BranchID int,IsHomeBranch bit,CanReceiveBookings bit,IsActive bit,EffectiveFrom date,EffectiveTo date NULL);
@@ -115,16 +116,31 @@ async function monthSeed(){
  await batch("IF OBJECT_ID(N'dbo.TblEmpBranchWorkDayClose',N'U') IS NULL CREATE TABLE dbo.TblEmpBranchWorkDayClose(BranchID int,WorkDate date,State nvarchar(20),PRIMARY KEY(BranchID,WorkDate))");
  await batch("INSERT dbo.TblExpINCat(ExpINID,TenantId,ExpINType,CatName) VALUES(201,'"+tenant+"',N'ايرادات',N'تمويل من موظف'),(202,'"+tenant+"',N'ايرادات',N'تبس')");
  await batch("INSERT dbo.TblEmpBranchAssignment(EmpID,BranchID,IsHomeBranch,CanReceiveBookings,IsActive,EffectiveFrom) VALUES(7,2,0,1,1,'2020-01-01')");
+ await batch("INSERT dbo.TblEmp(EmpID,EmpName,TenantId,isActive,Job) VALUES(15,N'QA shared settlement employee','"+tenant+"',1,N'barber')");
+ await batch("INSERT dbo.TblEmpBranchAssignment(EmpID,BranchID,IsHomeBranch,CanReceiveBookings,IsActive,EffectiveFrom) VALUES(15,1,1,1,1,'2020-01-01'),(15,2,0,1,1,'2020-01-01')");
+ await batch("INSERT dbo.TblExpINCat(ExpINID,TenantId,ExpINType,CatName) VALUES(150,'"+tenant+"',N'مصروفات',N'QA settlement employee'),(203,'"+tenant+"',N'مصروفات',N'تحويل تسوية مستحقات موظف'),(204,'"+tenant+"',N'ايرادات',N'تحويل تسوية مستحقات موظف');INSERT dbo.TblExpCatEmpMap(ExpINID,EmpID,TxnKind,IsActive) VALUES(150,15,N'advance',1)");
+ await batch("CREATE TABLE dbo.TblEmpBranchSettlement(SettlementID bigint IDENTITY PRIMARY KEY,EmpID int,SourceBranchID int,DestBranchID int,Amount decimal(12,2),SettlementType nvarchar(40),SettlementDate date,Notes nvarchar(500),SourceBusinessDayID int,DestBusinessDayID int,IdempotencyKey nvarchar(80) UNIQUE,CreatedByUserID int,SourceCashMoveID int NULL,DestCashMoveID int NULL,SourceLedgerEntryID int NULL,DestLedgerEntryID int NULL,IsVoided bit DEFAULT 0,VoidReason nvarchar(500) NULL,VoidedAt datetime2 NULL,VoidedByUserID int NULL,ReversalOfSettlementID bigint NULL)");
+ await batch("INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID,Notes,IsVoided,CreatedByUserID) VALUES(1,15,'"+today+"',N'credit',N'monthly_salary',3000,'"+sourceMonth+"',N'FixtureOpeningSalary',103,N'synthetic settlement source entitlement',0,7)");
  await batch("INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID,Notes,IsVoided,CreatedByUserID) VALUES(1,7,'"+today+"',N'credit',N'monthly_salary',1000,'"+sourceMonth+"',N'FixtureOpeningSalary',101,N'synthetic opening entitlement',0,7),(2,8,'"+today+"',N'credit',N'monthly_salary',500,'"+sourceMonth+"',N'FixtureOpeningSalary',102,N'synthetic opening entitlement',0,8)");
  // Schema and preexisting entitlements are test fixture inputs, not a payroll writer proof.
- console.log('MONTH_FIXTURE_OPENING_INPUTS 1000,500; actual app payroll workflow validated separately');
+ console.log('MONTH_FIXTURE_OPENING_INPUTS 1000,500; not evidence of real salary booking');
 }
+
 async function setupDay(dayIndex){
  const stamp=new Date(first.getTime()+dayIndex*86400000).toISOString().slice(0,10);
  setClock(stamp);
  if(dayIndex===0)return;
- const d=500+dayIndex*10,s=d+5;
- await batch("UPDATE dbo.TblShiftMove SET Status=0,EndDate=NewDay,EndTime='23:59' WHERE Status=1 AND BranchID IN (1,2); UPDATE dbo.TblNewDay SET Status=0 WHERE Status=1 AND BranchID IN (1,2); INSERT dbo.TblNewDay VALUES("+d+",'"+stamp+"',1,1),("+(d+1)+",'"+stamp+"',1,2); INSERT dbo.TblShiftMove VALUES("+s+",'"+stamp+"',7,1,'"+stamp+"','00:00',NULL,NULL,1,1,"+d+"),("+(s+1)+",'"+stamp+"',8,1,'"+stamp+"','00:00',NULL,NULL,1,2,"+(d+1)+")");
+ for(const [b,u] of [[1,7],[2,8]]){
+  const who=cookie(u,b);
+  const d=await call('/api/day/open',who,'POST');status(d,201,'next business day open '+stamp);assert.equal(d.json.day.BranchID,b);assert.equal(d.json.day.NewDay,stamp);
+  const sh=await call('/api/shift/open',who,'POST',{shiftID:1});status(sh,201,'new shift open '+stamp);assert.equal(sh.json.shift.BusinessDayID,d.json.day.ID);
+ }
+}
+async function closeDay(who,b){
+ const r=await call('/api/day/close',who,'POST',{forceCloseShifts:true});status(r,200,'actual day close '+b+' '+today);assert.equal(r.json.BranchID,b);assert.equal(r.json.closedShifts,1);
+ const left=await query("SELECT COUNT(*) n FROM dbo.TblNewDay WHERE BranchID="+b+" AND NewDay='"+today+"' AND Status=1");
+ const shifts=await query("SELECT COUNT(*) n FROM dbo.TblShiftMove WHERE BranchID="+b+" AND NewDay='"+today+"' AND Status=1");
+ assert.deepEqual([left[0].n,shifts[0].n],[0,0]);
 }
 const productBody=emp=>({requestId:randomUUID(),clientId:7,items:[{proId:100,empId:0,sPrice:500,qty:1,dis:0,disVal:0,bonus:0,notes:'QA'}],dis:10,grandTotal:450,payCash:450,payVisa:0,paymentAllocations:[{paymentMethodId:1,amount:450}],paymentMethodId:1,notes:'full month product',productSellerEmpId:emp});
 const serviceBody=(emp,price)=>({requestId:randomUUID(),clientId:7,items:[{proId:39,empId:emp,sPrice:price,qty:1,dis:0,disVal:0,bonus:0,notes:'QA'}],dis:0,grandTotal:price,payCash:price,payVisa:0,paymentAllocations:[{paymentMethodId:1,amount:price}],paymentMethodId:1,notes:'full month service'});
@@ -150,11 +166,41 @@ async function productDashboard(who,b){
  console.log('MONTH_PRODUCT_REPORT',b,JSON.stringify(t));
 }
 async function ordinaryWithdrawal(who,b,emp,amount){
- const payload={expINID:emp===7?110:120,paymentMethodId:1,amount,idempotencyKey:randomUUID(),employeeWithdrawal:{employeeId:emp,expectedBranchId:b,purpose:'ordinary'}};
+ const payload={expINID:emp===7?110:emp===8?120:150,paymentMethodId:1,amount,idempotencyKey:randomUUID(),employeeWithdrawal:{employeeId:emp,expectedBranchId:b,purpose:'ordinary'}};
  const r=await call('/api/expenses',who,'POST',payload);status(r,201,'ordinary withdrawal');assert.equal(r.json.ledgerDualWrite,true);
  const again=await call('/api/expenses',who,'POST',payload);status(again,200,'ordinary withdrawal replay');assert.equal(again.json.cashMoveId,r.json.cashMoveId);
  const v=await query("SELECT COUNT(*) n FROM dbo.TblEmpLedgerEntry WHERE EmpID="+emp+" AND BranchID="+b+" AND CashMoveID="+r.json.cashMoveId+" AND EntryDirection=N'debit' AND Amount="+amount+" AND IsVoided=0");
  assert.equal(v[0].n,1);
+}
+
+async function funding(who,b,emp,amount){
+ const r=await call('/api/admin/hr/employee-ledger/employee-funding',who,'POST',{empId:emp,amount,paymentMethodId:1,date:today,notes:'full month employee funding'});status(r,201,'employee funding');
+ const e=await query("SELECT COUNT(*) n FROM dbo.TblEmpLedgerEntry l JOIN dbo.TblCashMove c ON c.ID=l.CashMoveID WHERE l.EmpID="+emp+" AND l.BranchID="+b+" AND l.EntryReason=N'employee_funding' AND l.EntryDirection=N'credit' AND l.Amount="+amount+" AND c.BranchID="+b+" AND c.GrandTolal="+amount+" AND c.inOut=N'in' AND l.EntryDate='"+today+"'");
+ assert.equal(e[0].n,1);
+}
+async function tip(who,b,emp,invoiceTotal,amount){
+ const r=await call('/api/pos/tips',who,'POST',{empId:emp,invoiceTotal,amountPaid:invoiceTotal+amount,paymentMethodId:1});status(r,201,'employee tip');
+ const e=await query("SELECT COUNT(*) n FROM dbo.TblEmpLedgerEntry l JOIN dbo.TblCashMove c ON c.ID=l.CashMoveID WHERE l.EmpID="+emp+" AND l.BranchID="+b+" AND l.EntryReason=N'tip' AND l.EntryDirection=N'credit' AND l.Amount="+amount+" AND c.BranchID="+b+" AND c.GrandTolal="+amount+" AND c.inOut=N'in' AND l.EntryDate='"+today+"'");
+ assert.equal(e[0].n,1);
+}
+async function settle(){
+ await ordinaryWithdrawal(cookie(8,2),2,15,800);
+ await ledger(cookie(7,1),1,15,sourceMonth,300000);await ledger(cookie(8,2),2,15,sourceMonth,-80000);
+ const p={empId:15,sourceBranchId:1,destBranchId:2,amount:800,date:today,month:sourceMonth,settlementType:'cash_transfer',paymentMethodId:1,cashConfirmed:true,idempotencyKey:randomUUID(),notes:'QA'};
+ const route='/api/admin/hr/employee-ledger/inter-branch-settlement';
+ const r=await call(route,cookie(7,1),'POST',p);status(r,201,'actual interbranch settlement');
+ const retry=await call(route,cookie(7,1),'POST',p);status(retry,200,'settlement replay');assert.equal(retry.json.settlementId,r.json.settlementId);
+ await ledger(cookie(7,1),1,15,sourceMonth,220000);await ledger(cookie(8,2),2,15,sourceMonth,0);
+ const q=await query("SELECT c.BranchID,c.inOut,c.GrandTolal,l.EntryDirection,l.Amount,l.EmpID FROM dbo.TblEmpBranchSettlement s CROSS APPLY(VALUES(s.SourceCashMoveID,s.SourceLedgerEntryID),(s.DestCashMoveID,s.DestLedgerEntryID)) p(cash,ledger) JOIN dbo.TblCashMove c ON c.ID=p.cash JOIN dbo.TblEmpLedgerEntry l ON l.ID=p.ledger WHERE s.SettlementID="+r.json.settlementId+" ORDER BY c.BranchID");
+ assert.deepEqual(q.map(x=>[x.BranchID,x.inOut,minor(x.GrandTolal),x.EntryDirection,minor(x.Amount),x.EmpID]),[[1,'out',80000,'debit',80000,15],[2,'in',80000,'credit',80000,15]]);
+ console.log('MONTH_INTERBRANCH_SETTLEMENT_PASS 3000,-800 -> 2200,0; exact four legs');
+}
+async function productPayout(who,b,emp,amount){
+ const a=await query("SELECT TOP 1 PostingID FROM dbo.ProductTargetLedgerPosting WHERE BranchID="+b+" AND SellerEmpID="+emp+" AND Kind=N'credit' ORDER BY PostingID");
+ const postingId=Number(a[0].PostingID);
+ const p={expINID:b===1?110:120,paymentMethodId:1,amount,idempotencyKey:randomUUID(),employeeWithdrawal:{employeeId:emp,expectedBranchId:b,purpose:'product',creditPostingId:postingId}};
+ const r=await call('/api/expenses',who,'POST',p);status(r,201,'product target payout');assert.equal(r.json.productTargetAllocatedMinor,minor(amount));
+ const retry=await call('/api/expenses',who,'POST',p);status(retry,200,'product payout replay');assert.equal(retry.json.cashMoveId,r.json.cashMoveId);
 }
 async function deduct(who,b,emp,amount) {
  const before=await sqlCash(b,today,today);const p={employeeId:emp,entryDate:today,amount,notes:'synthetic noncash payroll correction'};
@@ -181,6 +227,8 @@ async function mainMonth(){
   await seed();await monthSeed();await boot('legacy');
   for(let i=0;i<numberDays;i++){
    await setupDay(i);
+   if(i===Math.floor(numberDays/2)){await stop();await boot('extracted');}
+   const dailyByBranch={};
    for(const [b,u,emp] of [[1,7,7],[2,8,8]]){
     const who=cookie(u,b),t=totals[b],price=200+(i%7)*3+b;let daily=minor(price);
     const body=serviceBody(emp,price);const id=await sale(who,body,'service '+b+' '+today);
@@ -191,6 +239,9 @@ async function mainMonth(){
       const e=await query("SELECT NetMinor,EarnedMinor,ProvenCogsMinor FROM dbo.ProductTargetEarning WHERE InvID="+pi+" AND BranchID="+b);
       assert.deepEqual(e.map(x=>[Number(x.NetMinor),Number(x.EarnedMinor),Number(x.ProvenCogsMinor)]),[[45000,9000,25000]]);
     }
+    if(i===4){await funding(who,b,emp,75);daily+=7500;t.cash+=7500;t.ordinary+=7500;}
+    if(i===6){await tip(who,b,emp,price,15);daily+=1500;t.cash+=1500;t.ordinary+=1500;}
+    if(i===11){await productPayout(who,b,emp,30);daily-=3000;t.cash-=3000;t.productPaid+=3000;}
     if(i===9){await ordinaryWithdrawal(who,b,emp,40);daily-=4000;t.cash-=4000;t.ordinary-=4000;}
     if(i===14){await deduct(who,b,emp,15);t.ordinary-=1500;}
     if(i===20){
@@ -199,14 +250,18 @@ async function mainMonth(){
       const r=await query("SELECT p.Kind,l.Amount,l.EntryDirection FROM dbo.ProductTargetLedgerPosting p JOIN dbo.TblEmpLedgerEntry l ON l.ID=p.LedgerEntryID WHERE p.InvID="+id+" AND p.BranchID="+b+" ORDER BY p.PostingID");
       assert.deepEqual(r.map(x=>[x.Kind,minor(x.Amount),x.EntryDirection]),[['credit',9000,'credit'],['reversal',9000,'debit']]);
     }
-    await treasury(who,b,today,today,daily);rows.push({date:today,branch:b,expectedCashMinor:daily});
+    dailyByBranch[b]=daily;
    }
+   if(i===12){await settle();dailyByBranch[1]-=80000;totals[1].cash-=80000;}
+   for(const [b,u] of [[1,7],[2,8]]){const who=cookie(u,b),daily=dailyByBranch[b];await treasury(who,b,today,today,daily);await closeDay(who,b);rows.push({date:today,branch:b,expectedCashMinor:daily});}
    console.log('MONTH_DAY_PASS',today,JSON.stringify(rows.slice(-2)));
   }
   const start=sourceMonth+'-01',finish=end.toISOString().slice(0,10);
   for(const [b,u,emp] of [[1,7,7],[2,8,8]]){
    const t=totals[b],who=cookie(u,b);
    await treasury(who,b,start,finish,t.cash);
+   const i=await query("SELECT COALESCE(SUM(CASE WHEN z.isProduct=1 THEN z.amount ELSE 0 END),0) product,COALESCE(SUM(CASE WHEN z.isProduct=0 THEN z.amount ELSE 0 END),0) service FROM (SELECT h.GrandTotal amount,d.isProduct FROM dbo.TblinvServHead h CROSS APPLY (SELECT MAX(CASE WHEN ProType=N'pro' THEN 1 ELSE 0 END) isProduct FROM dbo.TblinvServDetail WHERE invID=h.invID AND invType=h.invType) d WHERE h.BranchID="+b+" AND h.invDate BETWEEN '"+start+"' AND '"+finish+"') z");
+   assert.deepEqual([minor(i[0].service),minor(i[0].product)],[t.services,t.products]);
    await ledger(who,b,emp,sourceMonth,t.ordinary+t.earned-t.productPaid);
    await productDashboard(who,b);
    await rolloverOrdinary(who,b,emp,t.ordinary/100);
@@ -214,15 +269,18 @@ async function mainMonth(){
   setClock(destinationMonth+'-01');
   for(const [b,u,emp] of [[1,7,7],[2,8,8]]){
    const r=await call('/api/treasury/daily-summary?dateFrom='+destinationMonth+'-01&dateTo='+destinationMonth+'-01&expectedBranchId='+b+'&includeEmployeeFundingOpening=1',cookie(u,b));status(r,200,'next month treasury');
-   assert.equal(minor(r.json.summary.grandNet),0);await ledger(cookie(u,b),b,emp,destinationMonth,totals[b].ordinary);
+   assert.equal(minor(r.json.summary.grandNet),0);
+   assert.equal(r.json.monthlyEmployeeFundingOpening?.status,'verified');assert.equal(minor(r.json.monthlyEmployeeFundingOpening.openingEmployeeFunding),totals[b].ordinary);
+   await ledger(cookie(u,b),b,emp,destinationMonth,totals[b].ordinary);
    console.log('MONTH_NEXT_PERIOD_PASS',b,JSON.stringify(r.json.monthlyEmployeeFundingOpening??null));
   }
-  // Daily status is synthetic fixture setup, not proof of actual close/open endpoints.
-  console.log('MONTH_FULL_ACCOUNTING_PASS',JSON.stringify({sourceMonth,days:numberDays,branches:2,dayBranchAssertions:rows.length,totals,scope:'actual signed HTTP and SQL; fixture-controlled calendar/shift and opening salary inputs'}));
+  // Initial day/shift is fixture setup; each remaining day and shift is opened/closed via signed HTTP.
+  console.log('MONTH_FULL_ACCOUNTING_PASS',JSON.stringify({sourceMonth,days:numberDays,branches:2,dayBranchAssertions:rows.length,totals,scope:'actual signed HTTP and SQL, signed daily/shift open-close, both sale writers; fixture-controlled clock and opening salary inputs'}));
  }finally{await stop();if(pool)await pool.close();fs.rmSync(clockDir,{recursive:true,force:true});}
 }
 
 async function mainRetry(){
+ setClock(new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()));
  try{
   pool=await new sql.ConnectionPool({server:'127.0.0.1',port:1433,database:'last132_agent',user:'drvo_agent',password,options:{encrypt:false,trustServerCertificate:true},requestTimeout:60000}).connect();
   await seed();await monthSeed();await boot('legacy');
