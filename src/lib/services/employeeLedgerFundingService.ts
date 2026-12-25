@@ -15,7 +15,7 @@ import type { EmpLedgerFundingResponse } from '@/lib/types/employee-ledger';
 import { getCairoInvTimeDotStr } from '@/lib/businessDate';
 import { ensureTenantFinanceCategory } from '@/platform/masterData/financeCategories';
 import { resolveLegacyBranchTenantId } from '@/platform/masterData/tenantScope';
-import { EmployeeCashCommandInputError, EmployeeCashCommandConflict, createEmployeeCashIntent, findEmployeeCashReplay, registerEmployeeCashReceipt } from '@/apps/treasury/public/employeeCashReceiptIdempotency';
+import { EmployeeCashCommandInputError, EmployeeCashCommandConflict, createEmployeeCashIntent, assertRealEmployeeCashMethod, findEmployeeCashReplay, registerEmployeeCashReceipt } from '@/apps/treasury/public/employeeCashReceiptIdempotency';
 
 export const EMPLOYEE_FUNDING_CATEGORY_NAME = 'تمويل من موظف';
 export { EMP_LEDGER_REASON_EMPLOYEE_FUNDING };
@@ -153,18 +153,6 @@ export async function executeEmployeeFunding(params: {
   const employee = empResult.recordset[0];
   const employeeName = String(employee.EmpName);
 
-  const pmResult = await db.request()
-    .input('paymentMethodId', sql.Int, params.paymentMethodId)
-    .input('tenantId', sql.UniqueIdentifier, tenantId)
-    .query(`
-      SELECT PaymentID
-      FROM dbo.TblPaymentMethods
-      WHERE PaymentID = @paymentMethodId AND TenantId = @tenantId
-    `);
-  if (pmResult.recordset.length === 0) {
-    throw new EmployeeLedgerFundingError('طريقة الدفع غير موجودة');
-  }
-
   const invTime = getCairoInvTimeDotStr();
   const cashNotes = buildCashMoveNotes(employeeName, params.notes);
 
@@ -172,6 +160,7 @@ export async function executeEmployeeFunding(params: {
   await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
 
   try {
+    await assertRealEmployeeCashMethod(transaction,intent);
     const replay=await findEmployeeCashReplay(transaction,intent);
     if(replay){
       await transaction.commit();

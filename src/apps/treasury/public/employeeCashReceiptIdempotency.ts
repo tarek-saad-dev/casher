@@ -41,6 +41,16 @@ function previousFromRef(intent:Intent, ref:string|null):number {
  if(!/^-?\d+$/.test(text)||!Number.isSafeInteger(Number(text)))throw new EmployeeCashCommandConflict('تعذر التحقق من الرصيد المسجل للطلب السابق');
  return Number(text)/100;
 }
+/** Real-money receipts cannot use a virtual split/clearing payment method. Lock master data in the cash transaction. */
+export async function assertRealEmployeeCashMethod(tx:Transaction,intent:Intent) {
+ const result=await new sql.Request(tx).input('method',sql.Int,intent.methodId).input('tenant',sql.UniqueIdentifier,intent.tenantId).query(`
+ SELECT PaymentID FROM dbo.TblPaymentMethods WITH(UPDLOCK,HOLDLOCK)
+ WHERE PaymentID=@method AND TenantId=@tenant
+ AND NOT EXISTS(SELECT 1 FROM dbo.TblSettingValues WITH(UPDLOCK,HOLDLOCK)
+   WHERE Name=N'SplitClearingMethodID' AND (TRY_CONVERT(int,Value)=@method OR TRY_CONVERT(int,Value) IS NULL))
+ `);
+ if(result.recordset.length!==1)throw new EmployeeCashCommandInputError('طريقة الدفع غير موجودة أو ليست طريقة تحصيل حقيقية');
+}
 /** Key-range locks on the existing tenant/command unique index; prove a live exact cash/ledger pair. */
 export async function findEmployeeCashReplay(tx:Transaction,intent:Intent) {
  const row=await findRegistryByKey(tx,intent.tenantId,intent.key);

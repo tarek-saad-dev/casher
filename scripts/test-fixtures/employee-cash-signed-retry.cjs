@@ -104,6 +104,7 @@ async function retryScenario(){
  await batch("CREATE VIEW dbo.vw_EmpLedgerGlobalBalance AS SELECT EmpID,SUM(CASE WHEN IsVoided=0 AND EntryDirection=N'credit' THEN Amount WHEN IsVoided=0 AND EntryDirection=N'debit' THEN -Amount ELSE 0 END) Balance FROM dbo.TblEmpLedgerEntry GROUP BY EmpID");
  await batch("IF COL_LENGTH('dbo.TblClient','Phone') IS NULL ALTER TABLE dbo.TblClient ADD Phone nvarchar(30) NULL;IF COL_LENGTH('dbo.TblEmp','Mobile') IS NULL ALTER TABLE dbo.TblEmp ADD Mobile nvarchar(30) NULL;IF COL_LENGTH('dbo.TblCashMove','EmpID') IS NULL ALTER TABLE dbo.TblCashMove ADD EmpID int NULL;ALTER TABLE dbo.TblCashMove ALTER COLUMN Notes nvarchar(500) NULL");
  await batch("INSERT dbo.TblExpINCat(ExpINID,TenantId,ExpINType,CatName) VALUES(201,'"+tenant+"',N'ايرادات',N'تمويل من موظف'),(202,'"+tenant+"',N'ايرادات',N'تبس')");
+ await batch("IF NOT EXISTS(SELECT 1 FROM dbo.TblPaymentMethods WHERE PaymentID=799) INSERT dbo.TblPaymentMethods(PaymentID,TenantId,PaymentMethod) VALUES(799,'"+tenant+"',N'QA Clearing pseudo');");
  const who=cookie(12,4);
  // This fixture helper tests the actual HTTP header and body; both are sent independently.
  async function request(endpoint,who,body,key,header=key){
@@ -125,6 +126,7 @@ async function retryScenario(){
    assert.deepEqual(await count(),{n:0,amount:0,distinctCash:0,registry:0,rawLedger:0,rawCash:0});
    status(await request(endpoint,who,body,undefined,undefined),400,'missing request key');assert.deepEqual(await count(),{n:0,amount:0,distinctCash:0,registry:0,rawLedger:0,rawCash:0});
    status(await request(endpoint,who,body,key,randomUUID()),400,'header and body key conflict');
+   for(const method of [799,1.5]){status(await request(endpoint,who,{...body,paymentMethodId:method},randomUUID()),400,'virtual clearing or fractional method');assert.deepEqual(await count(),{n:0,amount:0,distinctCash:0,registry:0,rawLedger:0,rawCash:0});}
    const first=await request(endpoint,who,body,key);status(first,201,kind+' first post');
    const exact={n:1,amount,distinctCash:1,registry:1,rawLedger:1,rawCash:1};assert.deepEqual(await count(),exact);
    const same=await request(endpoint,who,body,key);status(same,200,kind+' replay');

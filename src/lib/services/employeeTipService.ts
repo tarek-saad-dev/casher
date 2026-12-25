@@ -15,7 +15,7 @@ import { calculateTipAmount } from '@/lib/pos/tipMath';
 import { getCairoInvTimeDotStr } from '@/lib/businessDate';
 import { ensureTenantFinanceCategory } from '@/platform/masterData/financeCategories';
 import { resolveLegacyBranchTenantId } from '@/platform/masterData/tenantScope';
-import { EmployeeCashCommandInputError, EmployeeCashCommandConflict, createEmployeeCashIntent, findEmployeeCashReplay, registerEmployeeCashReceipt } from '@/apps/treasury/public/employeeCashReceiptIdempotency';
+import { EmployeeCashCommandInputError, EmployeeCashCommandConflict, createEmployeeCashIntent, assertRealEmployeeCashMethod, findEmployeeCashReplay, registerEmployeeCashReceipt } from '@/apps/treasury/public/employeeCashReceiptIdempotency';
 
 export { calculateTipAmount } from '@/lib/pos/tipMath';
 export const EMP_LEDGER_REASON_TIP = 'tip';
@@ -165,18 +165,6 @@ export async function executeEmployeeTip(params: {
   }
   const employeeName = String(empResult.recordset[0].EmpName);
 
-  const pmResult = await db.request()
-    .input('paymentMethodId', sql.Int, params.paymentMethodId)
-    .input('tenantId', sql.UniqueIdentifier, tenantId)
-    .query(`
-      SELECT PaymentID
-      FROM dbo.TblPaymentMethods
-      WHERE PaymentID = @paymentMethodId AND TenantId = @tenantId
-    `);
-  if (pmResult.recordset.length === 0) {
-    throw new EmployeeTipError('طريقة الدفع غير موجودة');
-  }
-
   const invTime = getCairoInvTimeDotStr();
   const cashNotes = buildCashMoveNotes(employeeName, tipAmount, invoiceTotal, amountPaid);
 
@@ -188,6 +176,7 @@ export async function executeEmployeeTip(params: {
     const {lockOperationalWrite}=await import('@/modules/operations/infra/businessDayLock');
     const locked=await lockOperationalWrite(transaction,{branchId:params.branchId,businessDayId:params.businessDayId,shiftSessionId:params.shiftMoveId,requireShift:true});
     if(locked.day.newDay!==params.date)throw new EmployeeTipError('تاريخ التبس لا يطابق يوم العمل');
+    await assertRealEmployeeCashMethod(transaction,intent);
     const replay=await findEmployeeCashReplay(transaction,intent);
     if(replay){
       await transaction.commit();
