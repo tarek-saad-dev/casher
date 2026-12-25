@@ -148,6 +148,7 @@ jobs:
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
           ACCOUNTING_MANIFEST_DIGEST: ${{ needs.authorize.outputs.accounting_manifest_digest }}
+          TARGET_SHA: ${{ needs.authorize.outputs.target_sha }}
         run: |
           set -euo pipefail
           mkdir -p ~/.ssh
@@ -155,12 +156,39 @@ jobs:
           printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
           if [[ -n "$ACCOUNTING_MANIFEST_DIGEST" ]]; then
-            : "${VPS_KNOWN_HOSTS:?Accounting requires approved pinned SSH host key}"
-            printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+            if [[ -n "$VPS_KNOWN_HOSTS" ]]; then
+              printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+            elif [[ "$TARGET_SHA" == '7e9cafc9a722f110390d77b521200c85b7e80e95' && "$ACCOUNTING_MANIFEST_DIGEST" == '518425a64bee20e3286b3d8d405678250c19ac8b9b74c27faffbfec79b0d0831' ]]; then
+              # Native PUBLIC key independently attested against established strict pinned SSH.
+              # drvo-infrastructure run 51723064405/job 159894103433; no live key discovery.
+              [[ "$VPS_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]]
+              printf '%s %s\n' "$VPS_HOST" 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILhvhK9BTnO2fzLWhpPtRgW1AAfgbUzN2ANjGYN7l2Oc' > ~/.ssh/known_hosts
+              ssh-keygen -lf ~/.ssh/known_hosts >/dev/null
+            else
+              echo "Accounting requires approved pinned SSH host key" >&2
+              exit 1
+            fi
           else
             ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts
           fi
           chmod 600 ~/.ssh/known_hosts
+
+      - name: Verify accounting recovery receipt access before source staging
+        if: needs.authorize.outputs.action == 'APPLY' && needs.authorize.outputs.accounting_manifest_digest != ''
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          BACKUP_REFERENCE: ${{ needs.authorize.outputs.backup_reference }}
+          RESTORE_VERIFIED_REFERENCE: ${{ needs.authorize.outputs.restore_verified_reference }}
+        run: |
+          set -euo pipefail
+          [[ "$BACKUP_REFERENCE" =~ ^(casher-accounting-[a-f0-9]{32})\.bak:sha256:[a-f0-9]{64}$ ]] || exit 1
+          receipt="/var/lib/drvo-casher-recovery/${BASH_REMATCH[1]}.receipt.json"
+          [[ "$RESTORE_VERIFIED_REFERENCE" =~ ^sha256:([a-f0-9]{64})$ ]] || exit 1
+          digest="${BASH_REMATCH[1]}"
+          command="test \$(id -u) -eq 0 && test -r '$receipt' && printf '%s  %s\\n' '$digest' '$receipt' | sha256sum -c - >/dev/null"
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 "$VPS_USER@$VPS_HOST" "$command"
+          echo CASHER_ACCOUNTING_PROTECTED_RECEIPT_ACCESS_VERIFIED
 
       - name: Stage exact approved source on VPS
         env:
