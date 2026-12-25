@@ -423,7 +423,7 @@ export async function DELETE(
       endpointPath: `/api/sales/${invID}`,
       reason,
       loadOldData: async (transaction) => {
-        correctionProof=await proveInvoiceCorrection(transaction,{tenantId:String(session.TenantId),invoiceId:invID,ownership:loaded.ownership,action:'cancel',body});
+        correctionProof=await proveInvoiceCorrection(transaction,{tenantId:String(session.TenantId),invoiceId:invID,ownership:loaded.ownership,action:'cancel',body,actorUserId:session.UserID});
         registerProductCorrectionMutation(transaction,{tenantId:String(session.TenantId),branchId:loaded.ownership.branchId,actorUserId:session.UserID},invID);
         const snapshot = isPosPortEnabled()
           ? await getSaleSnapshot(transaction, invID)
@@ -449,12 +449,14 @@ export async function DELETE(
           if(String(ports.tenantId).toLowerCase()!==String(session.TenantId).toLowerCase()) throw new Error('تعذر إثبات منشأة رد الدفع');
           let reversalId:number;
           if(correctionProof.registryCashId){
-            const reversal=await removeSaleCashMove(transaction,ports.actor,{tenantId:String(session.TenantId),saleInvId:invID,invType:'مبيعات'});
+            const reversal=await removeSaleCashMove(transaction,ports.actor,{tenantId:String(session.TenantId),saleInvId:invID,invType:'مبيعات',
+              ...(correctionProof.refundShiftMoveId?{reversalShiftInstanceId:correctionProof.refundShiftMoveId}:{})});
             if(!reversal.treasuryOwned || !reversal.reversedCashMoveId) throw new Error('رد الخزنة غير مثبت');
             reversalId=reversal.reversedCashMoveId;
           }else{
             reversalId=await reverseLegacySaleForCorrection(transaction,{tenantId:String(session.TenantId),branchId:loaded.ownership.branchId,
-              businessDayId:loaded.ownership.businessDayId!,shiftMoveId:loaded.ownership.shiftMoveId!,invoiceId:invID,cashMoveId:correctionProof.legacyCashId!});
+              businessDayId:loaded.ownership.businessDayId!,shiftMoveId:loaded.ownership.shiftMoveId!,invoiceId:invID,cashMoveId:correctionProof.legacyCashId!,
+              ...(correctionProof.refundShiftMoveId?{reversalShiftMoveId:correctionProof.refundShiftMoveId}:{})});
           }
           const check=await new sql.Request(transaction).input('original',sql.Int,correctionProof.cashIds[0]).input('reverse',sql.Int,reversalId).query(`
             SELECT r.ID FROM dbo.TblCashMove r JOIN dbo.TblCashMove o ON o.ID=r.ReversalOfCashMoveId
