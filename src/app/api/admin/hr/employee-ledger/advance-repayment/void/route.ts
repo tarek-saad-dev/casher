@@ -23,7 +23,7 @@ export async function POST(request: NextRequest) {
     const reason = String(body.reason ?? '').trim();
     const date = String(body.date ?? getCairoMonthCloseAwareDate()).trim();
 
-    if (!ledgerEntryId || Number.isNaN(ledgerEntryId) || ledgerEntryId <= 0) {
+    if (!Number.isSafeInteger(ledgerEntryId) || ledgerEntryId <= 0 || ledgerEntryId > 2147483647) {
       return NextResponse.json({ error: 'ledgerEntryId غير صالح' }, { status: 400 });
     }
     if (!reason) {
@@ -43,6 +43,7 @@ export async function POST(request: NextRequest) {
       createdByUserId: auth.userId,
       branchId: historical.ownership.branchId,
       businessDayId: historical.ownership.businessDayId,
+      date: historical.ownership.businessDate,
     });
 
     return NextResponse.json(result);

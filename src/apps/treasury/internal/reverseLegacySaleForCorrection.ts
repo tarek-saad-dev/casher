@@ -12,6 +12,8 @@ import { insertRegistryRow } from './idempotencyStore';
  */
 export async function reverseLegacySaleForCorrection(tx:Transaction,args:{
   tenantId:string;branchId:number;businessDayId:number;shiftMoveId:number;invoiceId:number;cashMoveId:number;
+  /** Same-day open shift that records the refund when the sale's own shift is closed. */
+  reversalShiftMoveId?:number;
 }):Promise<number>{
   await assertSingleMovementCanChange(tx,args.cashMoveId);
   const req=()=>new sql.Request(tx).input('tenant',sql.UniqueIdentifier,args.tenantId)
@@ -32,7 +34,7 @@ export async function reverseLegacySaleForCorrection(tx:Transaction,args:{
   const key=sourceRef+':'+args.cashMoveId;
   const amount=Number(original.GrandTolal);
   const reversalId=await insertCashMoveRow(tx,{
-    tenantId:args.tenantId,locationId:args.branchId,businessDayId:args.businessDayId,shiftInstanceId:args.shiftMoveId,
+    tenantId:args.tenantId,locationId:args.branchId,businessDayId:args.businessDayId,shiftInstanceId:args.reversalShiftMoveId??args.shiftMoveId,
     businessDate:original.invDate,amount,direction:'in',reason:'sale_correction_refund',
     sourceRef,paymentMethodId:Number(original.PaymentMethodID),idempotencyKey:key,
     notes:'عكس تحصيل فاتورة مبيعات',invType:'income',reversalOfCashMoveId:args.cashMoveId,negateAmount:true,

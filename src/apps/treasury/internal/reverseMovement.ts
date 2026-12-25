@@ -104,7 +104,7 @@ export async function reverseMoneyMovement(
     tenantId: command.tenantId,
     locationId: Number(movement.BranchID),
     businessDayId: Number(movement.BusinessDayID),
-    shiftInstanceId: movement.ShiftMoveID != null ? Number(movement.ShiftMoveID) : null,
+    shiftInstanceId: command.reversalShiftInstanceId ?? (movement.ShiftMoveID != null ? Number(movement.ShiftMoveID) : null),
     amount: Math.abs(posting.storedAmount),
     direction: posting.direction,
     reason: command.reason || 'reversal',

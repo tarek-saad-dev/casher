@@ -16,10 +16,10 @@ import { roundMoney } from '@/lib/reportMonthUtils';
 
 function parsePositiveInt(raw: unknown, label: string): number {
   const n = Number(raw);
-  if (!Number.isFinite(n) || n <= 0) {
+  if (!Number.isSafeInteger(n) || n <= 0 || n > 2147483647) {
     throw new EmployeeLedgerAdvanceRepaymentError(`${label} غير صالح`);
   }
-  return Math.trunc(n);
+  return n;
 }
 
 async function resolveTargetBranchId(params: {
@@ -126,10 +126,12 @@ export async function POST(request: NextRequest) {
 
     const dayResolution = await resolveBranchDayForDate(targetBranchId, date);
     if (!dayResolution.ok) return dayResolution.response;
+    // branchId is an explicitly authorized target, never a client-owned ledger stamp.
+    const { branchId: _authorizedSelector, ...ownershipBody } = body;
     const historical = finalizeHistoricalFinancialWrite(
       targetBranchId,
       dayResolution.day,
-      body,
+      ownershipBody,
     );
     if (!historical.ok) return historical.response;
 
