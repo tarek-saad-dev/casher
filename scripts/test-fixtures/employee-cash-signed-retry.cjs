@@ -111,6 +111,26 @@ async function retryScenario(){
    const r=await fetch('http://127.0.0.1:5599'+endpoint,{method:'POST',headers:{'content-type':'application/json',cookie:who,...(header?{'Idempotency-Key':header}:{})},body:JSON.stringify({...body,...(key?{idempotencyKey:key}:{})}),signal:AbortSignal.timeout(120000)});
    return {status:r.status,json:await r.json()};
  }
+ // A real dual-member with signed tenant A / branch4 cookie must not write to their open foreign shift.
+ await batch("INSERT dbo.TenantMembership VALUES('13131313-1313-4313-8313-131313131313','"+other+"',12); INSERT dbo.TblUserBranchAccess(UserID,BranchID,IsDefault,CanOperate,CanViewReports,CanSwitch,IsActive,ValidFrom) VALUES(12,3,0,1,1,1,1,'2020-01-01'),(12,1,0,1,1,1,1,'2020-01-01'); INSERT dbo.TblPaymentMethods(PaymentID,TenantId,PaymentMethod) VALUES(798,'"+other+"',N'QA Foreign Cash'); UPDATE dbo.TblShiftMove SET Status=0 WHERE ID=33; UPDATE dbo.TblShiftMove SET BranchID=3,BusinessDayID=32 WHERE ID=43;");
+ const snapshot=async()=> (await pool.request().query("SELECT (SELECT COUNT(*) FROM dbo.TblCashMove) cash,(SELECT COUNT(*) FROM dbo.TblEmpLedgerEntry) ledger,(SELECT COUNT(*) FROM dbo.TreasuryMovementRegistry) registry,(SELECT COUNT(*) FROM dbo.TblNewDay WHERE BranchID=3) foreignDays,(SELECT CHECKSUM_AGG(BINARY_CHECKSUM(ID,Status,NewDay)) FROM dbo.TblNewDay WHERE BranchID=3) foreignDayState")).recordset[0];
+ const beforeScope=await snapshot();
+ const wrongTenant=await request('/api/pos/tips',who,{empId:9,invoiceTotal:200,amountPaid:215,paymentMethodId:798},randomUUID());
+ status(wrongTenant,400,'signed tenant A with open shift B must deny');assert.equal(wrongTenant.json.code,'SHIFT_BRANCH_MISMATCH');
+ assert.deepEqual(await snapshot(),beforeScope);
+ // Also deny while the foreign day is stale: catch-up would otherwise inspect/mutate it.
+ await batch("UPDATE dbo.TblNewDay SET NewDay=DATEADD(day,-1,NewDay) WHERE ID=32; UPDATE dbo.TblShiftMove SET NewDay=DATEADD(day,-1,NewDay),StartDate=DATEADD(day,-1,StartDate) WHERE ID=43;");
+ const staleForeignBefore=await snapshot();
+ const staleForeign=await request('/api/pos/tips',who,{empId:9,invoiceTotal:200,amountPaid:215,paymentMethodId:798},randomUUID());
+ status(staleForeign,400,'foreign stale day must deny before catch-up');assert.equal(staleForeign.json.code,'SHIFT_BRANCH_MISMATCH');
+ assert.deepEqual(await snapshot(),staleForeignBefore);
+ await batch("UPDATE dbo.TblNewDay SET NewDay=DATEADD(day,1,NewDay) WHERE ID=32; UPDATE dbo.TblShiftMove SET NewDay=DATEADD(day,1,NewDay),StartDate=DATEADD(day,1,StartDate) WHERE ID=43;");
+ assert.deepEqual(await snapshot(),beforeScope);
+ await batch("UPDATE dbo.TblShiftMove SET BranchID=4,BusinessDayID=42 WHERE ID=43; UPDATE dbo.TblShiftMove SET Status=1 WHERE ID=33;");
+ const wrongBranch=await request('/api/pos/tips',cookie(12,1),{empId:10,invoiceTotal:200,amountPaid:215,paymentMethodId:1},randomUUID());
+ status(wrongBranch,400,'signed same-tenant branch mismatch must deny');assert.equal(wrongBranch.json.code,'SHIFT_BRANCH_MISMATCH');
+ assert.deepEqual(await snapshot(),beforeScope);
+ console.log('SIGNED_TIP_SCOPE_DENIAL_PASS',JSON.stringify({foreign:wrongTenant.status,staleForeign:staleForeign.status,peer:wrongBranch.status,unchanged:beforeScope}));
  for(const entry of [
    {kind:'employee_funding',reason:'employee_funding',endpoint:'/api/admin/hr/employee-ledger/employee-funding',amount:75,body:{empId:10,amount:75,date:today,paymentMethodId:1,notes:'one retry probe'},changed:{amount:76}},
    {kind:'employee_tip',reason:'tip',endpoint:'/api/pos/tips',amount:15,body:{empId:10,invoiceTotal:200,amountPaid:215,paymentMethodId:1},changed:{amountPaid:216}},

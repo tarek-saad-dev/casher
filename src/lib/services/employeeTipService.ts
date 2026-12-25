@@ -91,6 +91,8 @@ async function insertTipLedgerEntry(
 }
 
 export async function executeEmployeeTip(params: {
+  /** Signed API tenant, when supplied; never infer permission from a global open shift. */
+  expectedTenantId?: string;
   empId: number;
   invoiceTotal: number;
   amountPaid: number;
@@ -150,6 +152,7 @@ export async function executeEmployeeTip(params: {
 
   const db = await getPool();
   const tenantId = await resolveLegacyBranchTenantId(params.branchId);
+  if(params.expectedTenantId && tenantId!==params.expectedTenantId.toLowerCase()) throw new EmployeeTipError('غير موجود');
   const intent=createEmployeeCashIntent({kind:'employee_tip',tenantId,branchId:params.branchId,businessDayId:params.businessDayId,shiftMoveId:params.shiftMoveId??null,date:params.date,empId:params.empId,methodId:params.paymentMethodId,userId:params.createdByUserId??null,amount:tipAmount,extras:[Math.round(invoiceTotal*100),Math.round(amountPaid*100)],idempotencyKey:params.idempotencyKey});
 
   const empResult = await db.request()
@@ -175,6 +178,7 @@ export async function executeEmployeeTip(params: {
     if(!params.businessDayId||!params.shiftMoveId)throw new EmployeeTipError('يجب إثبات يوم العمل والوردية المفتوحة');
     const {lockOperationalWrite}=await import('@/modules/operations/infra/businessDayLock');
     const locked=await lockOperationalWrite(transaction,{branchId:params.branchId,businessDayId:params.businessDayId,shiftSessionId:params.shiftMoveId,requireShift:true});
+    if(params.expectedTenantId && (await resolveLegacyBranchTenantId(params.branchId,transaction)!==params.expectedTenantId.toLowerCase() || locked.shift?.userId!==params.createdByUserId)) throw new EmployeeTipError('غير موجود');
     if(locked.day.newDay!==params.date)throw new EmployeeTipError('تاريخ التبس لا يطابق يوم العمل');
     await assertRealEmployeeCashMethod(transaction,intent);
     const replay=await findEmployeeCashReplay(transaction,intent);

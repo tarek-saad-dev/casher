@@ -226,7 +226,7 @@ async function rolloverOrdinary(who,b,emp,amount){
 async function mainMonth(){
  try{
   pool=await new sql.ConnectionPool({server:'127.0.0.1',port:1433,database:'last132_agent',user:'drvo_agent',password,options:{encrypt:false,trustServerCertificate:true},requestTimeout:60000}).connect();
-  await seed();await monthSeed();await boot('legacy');
+  await seed();await require('./seed-normal-target-queue-schema.cjs')({batch,migrate});await monthSeed();await boot('legacy');
   for(let i=0;i<numberDays;i++){
    await setupDay(i);
    if(i===Math.floor(numberDays/2)){await stop();await boot('extracted');}
@@ -285,7 +285,7 @@ async function mainRetry(){
  setClock(new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()));
  try{
   pool=await new sql.ConnectionPool({server:'127.0.0.1',port:1433,database:'last132_agent',user:'drvo_agent',password,options:{encrypt:false,trustServerCertificate:true},requestTimeout:60000}).connect();
-  await seed();await monthSeed();await boot('legacy');
+  await seed();await require('./seed-normal-target-queue-schema.cjs')({batch,migrate});await monthSeed();await boot('legacy');
   const who=cookie(12,4),defects=[];
   for(const entry of [
    {kind:'funding',reason:'employee_funding',endpoint:'/api/admin/hr/employee-ledger/employee-funding',amount:75,body:{empId:10,amount:75,date:today,paymentMethodId:1,notes:'one retry probe'}},
@@ -312,7 +312,7 @@ async function mainRecon(){
  setClock(new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()));
  try{
   pool=await new sql.ConnectionPool({server:'127.0.0.1',port:1433,database:'last132_agent',user:'drvo_agent',password,options:{encrypt:false,trustServerCertificate:true},requestTimeout:60000}).connect();
-  await seed();await monthSeed();
+  await seed();await require('./seed-normal-target-queue-schema.cjs')({batch,migrate});await monthSeed();
   await batch("CREATE TABLE dbo.TblTreasuryCloseRecon(ID int IDENTITY PRIMARY KEY,NewDay int,ShiftMoveID int NULL,PaymentMethodID int NULL,SystemAmount decimal(18,2),CountedAmount decimal(18,2),Notes nvarchar(400),ClosedByUserID int,BranchID int,IsActive bit default 1,ClosedAt datetime2 default SYSUTCDATETIME(),VarianceAmount AS CountedAmount-SystemAmount)");
   await batch("INSERT dbo.TblPaymentMethods VALUES(2,'"+tenant+"',N'QA Card'),(3,'"+tenant+"',N'QA Other zero'),(4,'"+other+"',N'QA Foreign')");
   await boot('legacy');

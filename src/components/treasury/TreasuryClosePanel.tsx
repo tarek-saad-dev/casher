@@ -56,7 +56,7 @@ export default function TreasuryClosePanel({
           if(response.status===409&&result.code===TREASURY_BRANCH_MISMATCH)onBranchMismatch?.();
           throw new Error(result.error||'فشل تحميل الحركات الفعلية');
         }
-        if(result.basis!=='physical_signed_movements'||!Array.isArray(result.paymentMethods))throw new Error('تعذر إثبات الحركات الفعلية للتقفيل');
+        if(result.basis!=='physical_signed_movements'||result.shiftMoveId!==null||(expectedBranchId!=null&&result.branchId!==expectedBranchId)||!Array.isArray(result.paymentMethods))throw new Error('تعذر إثبات الحركات الفعلية للتقفيل');
         setPhysicalMethods(result.paymentMethods);
         setPreviewScope(scope);
       }catch(err){if(!cancelled)setError(err instanceof Error?err.message:'فشل تحميل الحركات الفعلية');}
@@ -204,7 +204,7 @@ export default function TreasuryClosePanel({
             </div>
             <div>
               <h2 className="text-xl font-bold text-foreground">قفل اليوم</h2>
-              <p className="text-sm text-muted-foreground">أدخل المبالغ الفعلية المعدودة</p>
+              <p className="text-sm text-muted-foreground">أدخل صافي الحركات الفعلية المعدودة (الوارد ناقص الصادر). السالب يعني أن الصادر أكبر.</p>
             </div>
           </div>
           <button
