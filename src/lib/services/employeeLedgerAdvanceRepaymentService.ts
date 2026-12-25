@@ -14,7 +14,6 @@ import type { EmpLedgerAdvanceRepaymentResponse } from '@/lib/types/employee-led
 import { getCairoInvTimeDotStr } from '@/lib/businessDate';
 import { ensureTenantFinanceCategory } from '@/platform/masterData/financeCategories';
 import { resolveLegacyBranchTenantId } from '@/platform/masterData/tenantScope';
-import { lockOpenBusinessDay } from '@/modules/operations/infra/businessDayLock';
 
 /** Income category — treasury recovery, not sales (audit maps «رد سلف» → non_revenue_cash_in). */
 export const ADVANCE_REPAYMENT_CATEGORY_NAME = 'رد سلفة';
@@ -391,6 +390,7 @@ export async function voidAdvanceRepayment(params: {
   try {
     // Same OPEN business day only. A later real return requires a separate
     // dated compensating command, never rewriting a closed day by accident.
+    const { lockOpenBusinessDay } = await import('@/modules/operations/infra/businessDayLock');
     const day = await lockOpenBusinessDay(transaction, {branchId:params.branchId,businessDayId:params.businessDayId});
     if (day.newDay !== params.date) throw new EmployeeLedgerAdvanceRepaymentError('تاريخ الإلغاء لا يطابق يوم العمل');
     const led = await new sql.Request(transaction)

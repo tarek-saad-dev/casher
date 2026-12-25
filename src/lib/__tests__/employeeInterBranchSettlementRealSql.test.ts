@@ -86,4 +86,34 @@ it('combined guard differentiates ordinary, canonical deduction and employee set
  expect(await counts()).toEqual({headers:1,cash:4,ledger:4});
 });
 it('rolls back all legs on a forced second ledger failure',async()=>{await c.pool!.request().query("ALTER TABLE dbo.TblEmpLedgerEntry ADD CONSTRAINT FixtureFailDest CHECK (EntryReason<>N'settlement' OR BranchID<>2)");try{await expect(executeInterBranchSettlement(fixture())).rejects.toThrow();expect(await counts()).toEqual({headers:0,cash:1,ledger:2});}finally{await c.pool!.request().query('ALTER TABLE dbo.TblEmpLedgerEntry DROP CONSTRAINT FixtureFailDest');}});
+
+it('repayment receipt and linked canonical reverse cannot be individually edited or hard deleted; ordinary income remains mutable',async()=>{
+ const r=await c.pool!.request().query(`
+ INSERT dbo.TblExpINCat(TenantId,CatName,ExpINType) VALUES('${tenant}',N'رد سلفة',N'ايرادات');
+ DECLARE @category int=SCOPE_IDENTITY();
+ INSERT dbo.TblCashMove(invID,invType,invDate,GrandTolal,inOut,PaymentMethodID,BranchID,BusinessDayID,ExpINID,EmpID)
+ VALUES(81,N'ايرادات','2026-10-15',40,N'in',5,1,101,@category,10);
+ DECLARE @original int=SCOPE_IDENTITY();
+ INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID,CashMoveID,IsVoided)
+ VALUES(1,10,'2026-10-15',N'credit',N'advance_repayment',40,'2026-10',N'TblCashMove',@original,@original,0);
+ SELECT @original AS original;
+ `);
+ const original=Number(r.recordset[0].original);
+ const ordinary=Number((await c.pool!.request().query('SELECT ID FROM dbo.TblCashMove WHERE invID=1')).recordset[0].ID);
+ const tx=new mssql.Transaction(c.pool!);await tx.begin();
+ try{await expect(assertSingleMovementCanChange(tx,ordinary)).resolves.toBeUndefined();
+ await expect(assertSingleMovementCanChange(tx,original)).rejects.toMatchObject({statusCode:409});}
+ finally{await tx.rollback();}
+ const hard=new mssql.Transaction(c.pool!);await hard.begin();try{await expect(deleteCashMoveWithLinkedLedgerEntries(hard,original)).rejects.toThrow();}finally{await hard.rollback();}
+ const reverse=await c.pool!.request().input('original',mssql.Int,original).query(`
+ UPDATE dbo.TblCashMove SET IsReversed=1 WHERE ID=@original;
+ UPDATE dbo.TblEmpLedgerEntry SET IsVoided=1 WHERE CashMoveID=@original;
+ INSERT dbo.TblCashMove(invID,invType,invDate,GrandTolal,inOut,PaymentMethodID,BranchID,BusinessDayID,EmpID,ReversalOfCashMoveId)
+ OUTPUT INSERTED.ID VALUES(82,N'ايرادات','2026-10-15',-40,N'in',5,1,101,10,@original);`);
+ for(const id of [original,Number(reverse.recordset[0].ID)]){
+ const guard=new mssql.Transaction(c.pool!);await guard.begin();try{await expect(assertSingleMovementCanChange(guard,id)).rejects.toMatchObject({statusCode:409});}finally{await guard.rollback();}
+ const lower=new mssql.Transaction(c.pool!);await lower.begin();try{await expect(deleteCashMoveWithLinkedLedgerEntries(lower,id)).rejects.toThrow();}finally{await lower.rollback();}
+ }
+ expect(await counts()).toEqual({headers:0,cash:3,ledger:3});
+});
 });
