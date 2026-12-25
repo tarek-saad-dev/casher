@@ -38,6 +38,7 @@ vi.mock('@/platform/tenant/tenantContext', () => ({
     if ((tenantId === A && id === 20) || (tenantId === B && id !== 20)) throw Object.assign(new Error('Wrong tenant'), { name: 'TenantContextError', code: 'BRANCH_OUTSIDE_TENANT' });
   }),
   isTenantContextError: (e: any) => e?.name === 'TenantContextError',
+  listTenantLegacyBranchIds: vi.fn(async (id: string) => new Set(id === A ? [10,11] : [20])),
 }));
 import { resolveReportBranchScope } from '@/lib/branch/reportScope';
 import { resolvePartnersReportBranchScope } from '@/lib/branch/partnersReportScope';
@@ -68,5 +69,17 @@ describe('SaaS current signed-tenant report scope (synthetic grants)', () => {
     const result = await resolvePartnersReportBranchScope(['partner'], { requestedBranchId: 20 });
     expect(result).toBeInstanceOf(NextResponse);
     expect((result as NextResponse).status).toBeGreaterThanOrEqual(400);
+  });
+  it('does not treat an incomplete current-tenant grant as all-branch access', async ()=>{
+    grants.list = [makeGrant(10),makeGrant(20)];
+    const result = await resolveReportBranchScope({ requestedAllBranches:true, allowAllBranchesIfPermitted:true });
+    expect(result).toBeInstanceOf(NextResponse);
+    expect((result as NextResponse).status).toBe(403);
+  });
+  it('keeps linked same-tenant partner access and partner all-branch restriction',async()=>{
+    expect(await resolvePartnersReportBranchScope(['partner'], { requestedBranchId:11 })).toMatchObject({ mode:'single',branchId:11 });
+    const result=await resolvePartnersReportBranchScope(['partner'], { requestedAllBranches:true,allowAllBranchesIfPermitted:true });
+    expect(result).toBeInstanceOf(NextResponse);
+    expect((result as NextResponse).status).toBe(403);
   });
 });

@@ -8,8 +8,11 @@ import {
 import { branchNow, getBranchById } from './repository';
 import { validateUserBranchAccess } from './access';
 import { BranchDomainError } from './types';
+import { assertLegacyBranchInTenant, isTenantContextError } from '@/platform/tenant/tenantContext';
 import {
   resolveReportBranchScope,
+  missingReportTenantResponse,
+  foreignReportBranchResponse,
   type ReportBranchScope,
   type ReportScopeRequest,
 } from './reportScope';
@@ -57,6 +60,8 @@ export async function resolvePartnersReportBranchScope(
   }
 
   try {
+    if (!ctx.tenantId) return missingReportTenantResponse();
+    await assertLegacyBranchInTenant(ctx.tenantId, Number(requested));
     const branch = await getBranchById(Number(requested));
     if (!branch || !branch.isActive) {
       throw new BranchDomainError('BRANCH_INACTIVE', 'الفرع غير نشط أو غير موجود', 404);
@@ -71,6 +76,7 @@ export async function resolvePartnersReportBranchScope(
       shortName: branch.shortName,
     };
   } catch (err) {
+    if (isTenantContextError(err)) return foreignReportBranchResponse();
     if (err instanceof BranchDomainError) {
       return NextResponse.json(
         { error: err.message, code: err.code },
