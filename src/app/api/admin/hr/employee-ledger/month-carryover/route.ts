@@ -1,3 +1,4 @@
+import { productTargetFeatureScope } from '@/lib/sales/productTargetReleasePolicy';
 import { withUnitOfWork } from '@/platform/public';
 import { NextRequest, NextResponse } from 'next/server';
 import { isAuthResult, requireAdmin, requirePageAccess } from '@/lib/api-auth';
@@ -57,6 +58,7 @@ export async function GET(request: NextRequest) {
       .query('SELECT EmpID,EmpName FROM dbo.TblEmp WHERE EmpID=@emp AND TenantId=@tenant');
     if(!employee.recordset[0]) return NextResponse.json({error:'الموظف غير موجود'}, {status:404});
     if(q.get('purpose')==='product'){
+      if(!productTargetFeatureScope({tenantId:auth.tenantId,branchId}))return NextResponse.json({error:'تارجت المنتجات غير متاح لهذا الفرع'},{status:409,headers:{'Cache-Control':'private, no-store'}});
       const preview=await withUnitOfWork(async({transaction})=>{
         const scope={tenantId:auth.tenantId,actorUserId:auth.userId,branchId};
         const purpose=await readProductWithdrawalPurpose(transaction,scope,empId,sourceMonth,true);
@@ -65,7 +67,7 @@ export async function GET(request: NextRequest) {
         const selected=options.find(x=>x.postingId===Number(q.get('creditPostingId')));
         const raw=q.get('amount');const amount=selected?(raw===null?Math.min(selected.remainingMinor/100,Math.max(0,sourceBalance)):Number(raw)):0;
         const projection=amount>0&&selected&&amount*100<=selected.remainingMinor+0.000001?planEmployeeMonthCarryover({sourceMonth,destinationMonth,sourceBalance,destinationBalance,amount}):null;
-        const executionEnabled=isEmployeeLedgerDualWriteEnabled()&&process.env.PRODUCT_TARGET_LEDGER_ENABLED==='true'&&process.env.PRODUCT_TARGET_PAYOUT_ALLOCATION_ENABLED==='true'&&process.env.PRODUCT_TARGET_CLAIM_ROLLOVER_ENABLED==='true'&&await productClaimSchemaAvailable(transaction);
+        const executionEnabled=isEmployeeLedgerDualWriteEnabled()&&process.env.PRODUCT_TARGET_LEDGER_ENABLED==='true'&&process.env.PRODUCT_TARGET_PAYOUT_ALLOCATION_ENABLED==='true'&&process.env.PRODUCT_TARGET_CLAIM_ROLLOVER_ENABLED==='true'&&await productClaimSchemaAvailable(transaction,scope);
         const moves=await readProductClaimMovesForMonths(transaction,scope,empId,sourceMonth,destinationMonth);
         return{empId,empName:employee.recordset[0].EmpName,branchId,sourceMonth,destinationMonth,sourceBalance,destinationBalance,projection,options,moves,selectedRemainingMinor:selected?.remainingMinor,executionEnabled};
       });
@@ -115,6 +117,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({error:e instanceof Error?e.message:'بيانات الترحيل غير صالحة'}, {status:400});
     }
     if(body.purpose==='product'){
+      if(!productTargetFeatureScope({tenantId:context.auth.tenantId,branchId:body.branchId}))return NextResponse.json({error:'تارجت المنتجات غير متاح لهذا الفرع'},{status:409});
       if(!Number.isSafeInteger(body.creditPostingId)||body.creditPostingId<=0||!Number.isSafeInteger(body.expectedRemainingMinor)||body.expectedRemainingMinor<=0||typeof body.reason!=='string')return NextResponse.json({error:'اختر مستحق منتجات موثق'}, {status:400});
       const result=await executeProductClaimRollover({tenantId:context.auth.tenantId,actorUserId:context.auth.userId,branchId:body.branchId},{employeeId:body.empId,creditPostingId:body.creditPostingId,sourceMonth:body.sourceMonth,destinationMonth:body.destinationMonth,amountMinor:Math.round(body.amount*100),requestId:body.requestKey,reason:body.reason,expectedRemainingMinor:body.expectedRemainingMinor,expectedSourceBalance:body.expectedSourceBalance,expectedDestinationBalance:body.expectedDestinationBalance});
       return NextResponse.json(result,{status:result.idempotentReplay?200:201,headers:{'Cache-Control':'private, no-store'}});
@@ -143,6 +146,7 @@ export async function PATCH(request: NextRequest) {
     if(b?.purpose==='product'){
       if(!Number.isSafeInteger(b.empId)||b.empId<=0||!Number.isSafeInteger(b.branchId)||b.branchId<=0||!Number.isSafeInteger(b.creditPostingId)||b.creditPostingId<=0||!Number.isSafeInteger(b.originalMoveId)||b.originalMoveId<=0||!Number.isSafeInteger(b.amountMinor)||b.amountMinor<=0||typeof b.reason!=='string'||typeof b.sourceMonth!=='string'||typeof b.destinationMonth!=='string'||typeof b.requestKey!=='string')return NextResponse.json({error:'بيانات عكس ترحيل المنتجات غير صالحة'},{status:400});
       const denied=await checkBranch(context,b.branchId);if(denied)return denied;
+      if(!productTargetFeatureScope({tenantId:context.auth.tenantId,branchId:b.branchId}))return NextResponse.json({error:'تارجت المنتجات غير متاح لهذا الفرع'},{status:409});
       const result=await executeProductClaimRollover({tenantId:context.auth.tenantId,actorUserId:context.auth.userId,branchId:b.branchId},{employeeId:b.empId,creditPostingId:b.creditPostingId,sourceMonth:b.sourceMonth,destinationMonth:b.destinationMonth,amountMinor:b.amountMinor,requestId:b.requestKey,reason:b.reason,originalMoveId:b.originalMoveId});
       return NextResponse.json(result,{headers:{'Cache-Control':'private, no-store'}});
     }

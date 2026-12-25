@@ -16,11 +16,16 @@ it('requires explicit source invoice and confirmation; retry preserves command k
    if(init?.method==='POST'){requests.push(JSON.parse(String(init.body)));return ++posts===1?Response.json({error:'retry'},{status:500}):Response.json({amount:6})}
    const selected=url.includes('creditPostingId=51');return Response.json({empName:'Fixture',sourceBalance:20,destinationBalance:0,projection:selected?projection:null,executionEnabled:true,options:[{postingId:51,invoiceId:100,date:'2026-12-20',remainingMinor:600}],selectedRemainingMinor:selected?600:undefined});
  }));
- const success=vi.fn();render(<EmployeeMonthCarryoverModal open onClose={vi.fn()} onSuccess={success} defaultMonth="2026-12" defaultEmpId={3} defaultBranchId={7} employees={[{EmpID:3,EmpName:'Fixture'}]} branches={[{branchId:7,branchName:'Fixture'}]}/>);
+ const success=vi.fn();render(<EmployeeMonthCarryoverModal open onClose={vi.fn()} onSuccess={success} defaultMonth="2026-12" defaultEmpId={3} defaultBranchId={7} productEligibleBranchIds={[7]} employees={[{EmpID:3,EmpName:'Fixture'}]} branches={[{branchId:7,branchName:'Fixture'}]}/>);
  fireEvent.click(screen.getByRole('button',{name:'تارجت منتجات'}));fireEvent.click(screen.getByRole('button',{name:'معاينة الترحيل'}));
  fireEvent.click(await screen.findByRole('button',{name:/فاتورة #100/}));fireEvent.click(screen.getByRole('button',{name:'معاينة الترحيل'}));
  const confirm=await screen.findByRole('button',{name:'تأكيد ترحيل المستحقات'});expect((confirm as HTMLButtonElement).disabled).toBe(true);
  fireEvent.click(screen.getByRole('checkbox'));fireEvent.click(confirm);await screen.findByText('retry');
  expect(requests[0]).toMatchObject({purpose:'product',creditPostingId:51,expectedRemainingMinor:600,amount:6,sourceMonth:'2026-12',destinationMonth:'2027-01'});
  fireEvent.click(confirm);await waitFor(()=>expect(success).toHaveBeenCalled());expect(requests[1]).toEqual(requests[0]);
+});
+
+it('hides product rollover for a branch outside the signed permission set',()=>{
+ render(<EmployeeMonthCarryoverModal open onClose={vi.fn()} onSuccess={vi.fn()} defaultMonth="2026-12" defaultEmpId={3} defaultBranchId={7} productEligibleBranchIds={[8]} employees={[{EmpID:3,EmpName:'Fixture'}]} branches={[{branchId:7,branchName:'Fixture'}]}/>);
+ expect(screen.queryByRole('button',{name:'تارجت منتجات'})).toBeNull();
 });

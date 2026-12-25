@@ -216,7 +216,7 @@ export interface EmpLedgerBranchFinancialSummary {
 
 export interface EmpLedgerSummaryResponse {
   /** Staged HR-only product entitlement projection, not a payout limit. */
-  productTarget?: { available: false } | { available: true; authorizedBranchIds: number[]; netMinorByEmployeeBranch: Record<string,number> };
+  productTarget?: { available: false } | { available: true; authorizedBranchIds: number[]; operationBranchIds?: number[]; netMinorByEmployeeBranch: Record<string,number> };
 
   month: string;
   /** The tenant's ledger table branches, in display order (keys of `employees[].branches`). */

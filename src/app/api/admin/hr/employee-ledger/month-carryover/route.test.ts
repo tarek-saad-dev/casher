@@ -17,7 +17,7 @@ import {GET,POST,PATCH} from './route';
 const query='empId=3&branchId=7&sourceMonth=2026-12&destinationMonth=2027-01&purpose=product';
 const req=(method:string,body:any)=>new NextRequest('http://local/api/admin/hr/employee-ledger/month-carryover',{method,body:JSON.stringify(body)});
 const body={empId:3,branchId:7,sourceMonth:'2026-12',destinationMonth:'2027-01',amount:4,expectedSourceBalance:20,expectedDestinationBalance:0,requestKey:'da1bbe10-94ab-42b3-88bf-76dd0905b301',purpose:'product',creditPostingId:51,expectedRemainingMinor:600,reason:'fixture'};
-beforeEach(()=>{h.deny=false;h.calls=[];h.ordinary=0;vi.stubEnv('PRODUCT_TARGET_LEDGER_ENABLED','true');vi.stubEnv('PRODUCT_TARGET_PAYOUT_ALLOCATION_ENABLED','true');vi.stubEnv('PRODUCT_TARGET_CLAIM_ROLLOVER_ENABLED','true')});
+beforeEach(()=>{vi.stubEnv('PRODUCT_TARGET_RELEASE_MODE','approved');vi.stubEnv('PRODUCT_TARGET_RELEASE_SCOPES_JSON',JSON.stringify([{tenantId:h.tenant,branchId:7}]));h.deny=false;h.calls=[];h.ordinary=0;vi.stubEnv('PRODUCT_TARGET_LEDGER_ENABLED','true');vi.stubEnv('PRODUCT_TARGET_PAYOUT_ALLOCATION_ENABLED','true');vi.stubEnv('PRODUCT_TARGET_CLAIM_ROLLOVER_ENABLED','true')});
 afterEach(()=>vi.unstubAllEnvs());
 it('signed preview lists exact original claims and selected partial amount; no execute',async()=>{
  const first=await GET(new NextRequest('http://local/?'+query));expect((await first.json()).projection).toBeNull();
@@ -36,4 +36,17 @@ it('only explicitly selected product purpose invokes typed command; ordinary rem
 it('explicit reversal carries original move identity and amount, never generic cash',async()=>{
  expect((await PATCH(req('PATCH',{...body,originalMoveId:77,amountMinor:400}))).status).toBe(200);
  expect(h.calls[0].command).toMatchObject({originalMoveId:77,creditPostingId:51,amountMinor:400});
+});
+
+it('global flags do not open a different signed scope; paused exact scope retains preview/reversal',async()=>{
+ vi.stubEnv('PRODUCT_TARGET_RELEASE_SCOPES_JSON',JSON.stringify([{tenantId:h.tenant,branchId:8}]));
+ expect((await GET(new NextRequest('http://local/?'+query))).status).toBe(409);
+ expect((await POST(req('POST',body))).status).toBe(409);
+ expect((await PATCH(req('PATCH',{...body,originalMoveId:77,amountMinor:400}))).status).toBe(409);
+ expect(h.calls).toHaveLength(0);
+ expect((await POST(req('POST',{...body,purpose:'ordinary'}))).status).toBe(201);
+ vi.stubEnv('PRODUCT_TARGET_RELEASE_SCOPES_JSON',JSON.stringify([{tenantId:h.tenant,branchId:7}]));
+ vi.stubEnv('PRODUCT_TARGET_RELEASE_MODE','paused');
+ expect((await GET(new NextRequest('http://local/?'+query))).status).toBe(200);
+ expect((await PATCH(req('PATCH',{...body,originalMoveId:77,amountMinor:400}))).status).toBe(200);
 });

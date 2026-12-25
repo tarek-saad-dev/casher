@@ -1,4 +1,5 @@
 import 'server-only';
+import { productTargetFeatureScope } from '@/lib/sales/productTargetReleasePolicy';
 import { readProductWithdrawalPurpose } from '@/lib/services/productTargetWithdrawalPurpose';
 import { getPool, sql } from '@/lib/db';
 import { isEmployeeLedgerDualWriteEnabled } from '@/lib/employeeLedgerConfig';
@@ -25,7 +26,7 @@ export async function assertProductCarryoverPurposeClear(tx:sql.Transaction,p:{t
 /** With reviewed typed rollover enabled, ordinary withdrawal capacity excludes
  * the funded product claim instead of blocking an unrelated ordinary balance. */
 export async function ordinaryMonthCarryoverCapacity(tx:sql.Transaction,p:{tenantId:string;userId:number;empId:number;branchId:number;sourceMonth:string;destinationMonth:string}){
- if(process.env.PRODUCT_TARGET_CLAIM_ROLLOVER_ENABLED!=='true'){
+ if(!productTargetFeatureScope({tenantId:p.tenantId,branchId:p.branchId})||process.env.PRODUCT_TARGET_CLAIM_ROLLOVER_ENABLED!=='true'){
   await assertProductCarryoverPurposeClear(tx,{...p,months:[p.sourceMonth,p.destinationMonth]});
   return null;
  }

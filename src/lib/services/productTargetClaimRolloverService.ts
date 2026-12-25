@@ -1,4 +1,6 @@
 import 'server-only';
+import {productTargetReaderScope} from '@/lib/sales/productTargetReleasePolicy';
+import {productTargetHistoryPresent} from '@/lib/sales/productTargetReleaseServer';
 import type {Transaction} from 'mssql';
 import {getPool,sql} from '@/lib/db';
 import {lockProductTargetTransaction,readProductPostingById,minorUnits,positiveId,uuid,ProductTargetLedgerError,type ProductPosting,type ProductTargetScope} from './productTargetLedgerService';
@@ -9,16 +11,16 @@ import {planEmployeeMonthCarryover} from '@/lib/hr/employeeMonthCarryover';
 const reject=(message:string):never=>{throw new ProductTargetLedgerError(message);};
 export const PRODUCT_CLAIM_REF='ProductTargetClaimRollover';
 const req=(tx:Transaction,scope:ProductTargetScope)=>new sql.Request(tx).input('tenant',sql.UniqueIdentifier,scope.tenantId).input('branch',sql.Int,scope.branchId);
-export async function productClaimSchemaAvailable(tx:Transaction){
+export async function productClaimSchemaAvailable(tx:Transaction,scope?:ProductTargetScope){
  const r=await new sql.Request(tx).query("SELECT CASE WHEN OBJECT_ID(N'dbo.ProductTargetClaimRollover',N'U') IS NOT NULL THEN 1 ELSE 0 END AS present");
  const present=Number(r.recordset[0]?.present)===1;
- if(!present&&process.env.PRODUCT_TARGET_CLAIM_ROLLOVER_ENABLED==='true')return reject('Product claim rollover schema unavailable');
+ if(!present&&process.env.PRODUCT_TARGET_CLAIM_ROLLOVER_ENABLED==='true'&&(!scope||productTargetReaderScope(scope)||await productTargetHistoryPresent(new sql.Request(tx),scope)))return reject('Product claim rollover schema unavailable');
  return present;
 }
 type Move={MoveID:number;TenantID:string;BranchID:number;SellerEmpID:number;CreditPostingID:number;SourceMonth:string;DestinationMonth:string;AmountMinor:number;Kind:'move'|'reverse';OriginalMoveID:number|null;RequestID:string;ActorUserID:number;Reason:string;SourceEntryID:number;DestinationEntryID:number;Proof:number};
 const monthValid=(m:unknown):m is string=>typeof m==='string'&&/^20[2-9]\d-(0[1-9]|1[0-2])$/.test(m);
 async function readMoves(tx:Transaction,scope:ProductTargetScope,credit:ProductPosting):Promise<Move[]>{
- if(!await productClaimSchemaAvailable(tx))return [];
+ if(!await productClaimSchemaAvailable(tx,scope))return [];
  const r=await req(tx,scope).input('credit',sql.Int,credit.PostingID).query(`
  SELECT TOP(501) m.*,CASE WHEN s.ID IS NOT NULL AND d.ID IS NOT NULL
   AND (SELECT COUNT(*) FROM dbo.TblEmpLedgerEntry z WITH(HOLDLOCK) WHERE z.RefType IN(N'ProductTargetClaimRollover:source',N'ProductTargetClaimRollover:destination') AND z.RefID=m.MoveID)=2 THEN 1 ELSE 0 END AS Proof
@@ -74,7 +76,7 @@ export async function readProductClaimBalances(tx:Transaction,scope:ProductTarge
  return{moves,funded,paid,remaining,activeMoves:moves.filter(m=>m.Kind==='move'&&!reversed.has(m.MoveID))};
 }
 export async function assertProductCreditCanReverseAfterRollover(tx:Transaction,scope:ProductTargetScope,creditPostingId:number){
- if(!await productClaimSchemaAvailable(tx))return;
+ if(!await productClaimSchemaAvailable(tx,scope))return;
  const credit=await readProductPostingById(tx,scope,creditPostingId);
  if((await readMoves(tx,scope,credit)).some(m=>m.Kind==='move')){
   const claims=await readProductClaimBalances(tx,scope,credit);
@@ -82,7 +84,7 @@ export async function assertProductCreditCanReverseAfterRollover(tx:Transaction,
  }
 }
 export async function readProductClaimCreditIds(tx:Transaction,scope:ProductTargetScope,employeeId:number,month:string){
- if(!await productClaimSchemaAvailable(tx))return [];
+ if(!await productClaimSchemaAvailable(tx,scope))return [];
  const r=await req(tx,scope).input('emp',sql.Int,employeeId).input('month',sql.NVarChar(7),month).query(`
  SELECT DISTINCT TOP(501) CreditPostingID FROM dbo.ProductTargetClaimRollover WITH(HOLDLOCK)
  WHERE TenantID=@tenant AND BranchID=@branch AND SellerEmpID=@emp AND (SourceMonth=@month OR DestinationMonth=@month);`);
@@ -100,7 +102,7 @@ async function checkMonths(tx:Transaction,months:string[]){
 }
 export async function applyProductClaimRollover(tx:Transaction,scope:ProductTargetScope,input:ProductClaimCommand){
  await lockProductTargetTransaction(tx,scope,true);
- if(process.env.PRODUCT_TARGET_CLAIM_ROLLOVER_ENABLED!=='true'||!isEmployeeLedgerDualWriteEnabled()||!await productClaimSchemaAvailable(tx))return reject('Product claim rollover disabled');
+ if(process.env.PRODUCT_TARGET_CLAIM_ROLLOVER_ENABLED!=='true'||!isEmployeeLedgerDualWriteEnabled()||!await productClaimSchemaAvailable(tx,scope))return reject('Product claim rollover disabled');
  if(!positiveId(input.employeeId)||!positiveId(input.creditPostingId)||!monthValid(input.sourceMonth)||!monthValid(input.destinationMonth)||input.sourceMonth>=input.destinationMonth||input.sourceMonth>getCairoCalendarDate().slice(0,7)||!uuid(input.requestId)||typeof input.reason!=='string'||input.reason.trim().length<3||input.reason.trim().length>200)return reject('Invalid product claim rollover');
  const amount=minorUnits(input.amountMinor);if(!amount)return reject('Positive product claim required');
  const credit=await readProductPostingById(tx,scope,input.creditPostingId);
@@ -162,7 +164,7 @@ export async function readVerifiedProductClaimSettlementTotals(tx:Transaction,sc
  await req(tx,scope).input('resource',sql.NVarChar(255),'ProductTargetLedger:'+scope.tenantId.toLowerCase()+':'+scope.branchId).query(`IF @@TRANCOUNT=0 OR XACT_STATE()<>1 THROW 51473,'Product settlement proof requires transaction',1;
  DECLARE @lock int;EXEC @lock=sys.sp_getapplock @Resource=@resource,@LockMode='Shared',@LockOwner='Transaction',@LockTimeout=10000;IF @lock<0 THROW 51474,'Product settlement proof lock unavailable',1;
  IF (SELECT COUNT(*) FROM dbo.Location WITH(HOLDLOCK) WHERE LegacyBranchId=@branch)<>1 OR NOT EXISTS(SELECT 1 FROM dbo.Location WITH(HOLDLOCK) WHERE LegacyBranchId=@branch AND TenantId=@tenant) THROW 51475,'Invalid product settlement branch',1;`);
- const present=await productClaimSchemaAvailable(tx);
+ const present=await productClaimSchemaAvailable(tx,scope);
  const typed=await req(tx,scope).input('month',sql.NVarChar(7),month).query(`
  SELECT l.EmpID,COUNT(*) AS Entries FROM dbo.TblEmpLedgerEntry l WITH(HOLDLOCK) JOIN dbo.TblEmp e WITH(HOLDLOCK) ON e.EmpID=l.EmpID AND e.TenantId=@tenant
  WHERE l.BranchID=@branch AND l.PayrollMonth=@month AND l.RefType IN(N'ProductTargetClaimRollover:source',N'ProductTargetClaimRollover:destination') GROUP BY l.EmpID;`);

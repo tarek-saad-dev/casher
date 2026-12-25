@@ -1,3 +1,4 @@
+import { productTargetReaderScope } from '@/lib/sales/productTargetReleasePolicy';
 import { NextRequest, NextResponse } from 'next/server';
 import { isAuthResult, requirePageAccess, type AuthResult } from '@/lib/api-auth';
 import { getPool, sql } from '@/lib/db';
@@ -73,7 +74,7 @@ async function readOptionalTargets(
   startDate: string, endDate: string, summary: { invoiceCount: number; total: number },
 ) {
   const claimRead=process.env.PRODUCT_TARGET_CLAIM_DASHBOARD_READ_ENABLED==='true'||process.env.PRODUCT_TARGET_CLAIM_ROLLOVER_ENABLED==='true';
-  if (process.env.PRODUCT_TARGET_DASHBOARD_READ_ENABLED !== 'true' || (!summary.invoiceCount&&!claimRead)
+  if (!productTargetReaderScope({tenantId:auth.tenantId,branchId}) || process.env.PRODUCT_TARGET_DASHBOARD_READ_ENABLED !== 'true' || (!summary.invoiceCount&&!claimRead)
     || auth.activeBranchId !== branchId || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(auth.tenantId)) return;
   try {
     const hr = await requirePageAccess('/admin/hr');

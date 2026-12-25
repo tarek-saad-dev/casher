@@ -1,4 +1,6 @@
 import 'server-only';
+import {productTargetReaderScope} from '@/lib/sales/productTargetReleasePolicy';
+import {productTargetHistoryPresent} from '@/lib/sales/productTargetReleaseServer';
 import type { Transaction } from 'mssql';
 import { sql } from '@/lib/db';
 import {
@@ -196,7 +198,7 @@ export async function assertProductPayoutAllocationCanMutate(tx:Transaction,scop
   // Before schema migration, no allocation exists; an enabled-but-missing schema is unsafe.
   const capability=await new sql.Request(tx).query("SELECT CASE WHEN OBJECT_ID(N'dbo.ProductTargetPayoutAllocation',N'U') IS NULL THEN 0 ELSE 1 END AS present");
   if(Number(capability.recordset[0]?.present)!==1){
-    if(process.env.PRODUCT_TARGET_LEDGER_ENABLED==='true'||process.env.PRODUCT_TARGET_PAYOUT_ALLOCATION_ENABLED==='true')return reject('Product allocation schema missing');
+    if((productTargetReaderScope(scope)&&(process.env.PRODUCT_TARGET_LEDGER_ENABLED==='true'||process.env.PRODUCT_TARGET_PAYOUT_ALLOCATION_ENABLED==='true'))||await productTargetHistoryPresent(new sql.Request(tx),scope))return reject('Product allocation schema missing');
     return;
   }
   await req(tx,scope).input('resource',sql.NVarChar(255),'ProductTargetLedger:'+scope.tenantId.toLowerCase()+':'+scope.branchId).query(`

@@ -34,3 +34,20 @@ export function productTargetReleaseConfig(scope:ProductTargetReleaseScope,env:R
  const ready=required.every(flag=>env[flag]==='true')&&yes(env.EMP_LEDGER_DUAL_WRITE_ENABLED)&&env.CASHER_PRODUCT_TARGET_LEDGER_READ==='1';
  return {state:ready?'ready':'blocked',configured:true,mode};
 }
+
+/** Product flags are process-wide kill switches only. An approved/paused exact
+ * tenant+branch allowlist remains the entitlement to these features. Pausing
+ * capture must not turn off existing readers, allocation or compensation.
+ * Disposable mode is never a production scope bypass. */
+export function productTargetFeatureScope(scope:ProductTargetReleaseScope,env:Record<string,string|undefined>=process.env):boolean{
+ const result=productTargetReleaseConfig(scope,env);
+ return result.configured&&(result.mode==='approved'||result.mode==='paused'||result.mode==='disposable'&&result.state==='ready');
+}
+
+/** A deliberately retained exact allowlist may keep historical read projections
+ * available while capture/operations are off; never use this for writes. */
+export function productTargetReaderScope(scope:ProductTargetReleaseScope,env:Record<string,string|undefined>=process.env):boolean{
+ if(productTargetFeatureScope(scope,env))return true;
+ if(env.PRODUCT_TARGET_RELEASE_MODE!==undefined&&env.PRODUCT_TARGET_RELEASE_MODE!=='off')return false;
+ return productTargetReleaseConfig(scope,{...env,PRODUCT_TARGET_RELEASE_MODE:'paused'}).configured;
+}

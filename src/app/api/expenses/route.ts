@@ -1,3 +1,4 @@
+import { productTargetFeatureScope } from '@/lib/sales/productTargetReleasePolicy';
 import { allocateExistingProductWithdrawal } from '@/lib/services/productTargetWithdrawalPurpose';
 import { assertProductPayoutCashCanMutate } from '@/lib/services/productPayoutCashMutationGuard';
 import { ProductTargetLedgerError } from '@/lib/services/productTargetLedgerService';
@@ -206,6 +207,9 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'صلاحية الموظف أو الفرع غير متاحة.' }, { status: 403 });
       }
       employeeTenant = await tenantIdForBranchContext(gated.branch, db);
+      if (productIntent && !productTargetFeatureScope({tenantId:employeeTenant,branchId:gated.branch.branchId})) {
+        return NextResponse.json({ error: 'تارجت المنتجات غير متاح لهذا الفرع.' }, { status: 409 });
+      }
       if (!isEmployeeLedgerDualWriteEnabled() || employeeTenant !== expenses.tenantId) {
         return NextResponse.json({ error: 'ربط دفتر الموظف غير متاح. لم يتم تسجيل أي مصروف.' }, { status: 409 });
       }

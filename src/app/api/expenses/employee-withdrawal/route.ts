@@ -1,3 +1,4 @@
+import { productTargetFeatureScope } from '@/lib/sales/productTargetReleasePolicy';
 import { withUnitOfWork } from '@/platform/public';
 import { getCairoBusinessDate } from '@/lib/businessDate';
 import { readProductWithdrawalPurpose } from '@/lib/services/productTargetWithdrawalPurpose';
@@ -26,7 +27,7 @@ export async function GET(request: NextRequest) {
     if (tenantId !== expense.tenantId) return reply({},403);
     const mapping = await resolveExactEmployeeWithdrawal(db.request(), tenantId, employeeId);
     if(!mapping)return reply({},409);
-    if(process.env.PRODUCT_TARGET_LEDGER_ENABLED!=='true'||process.env.PRODUCT_TARGET_PAYOUT_ALLOCATION_ENABLED!=='true')return reply({...mapping,employeeId,branchId});
+    if(!productTargetFeatureScope({tenantId,branchId})||process.env.PRODUCT_TARGET_LEDGER_ENABLED!=='true'||process.env.PRODUCT_TARGET_PAYOUT_ALLOCATION_ENABLED!=='true')return reply({...mapping,employeeId,branchId});
     const productMonth=getCairoBusinessDate().slice(0,7);
     const purpose=await withUnitOfWork(({transaction})=>readProductWithdrawalPurpose(transaction,{tenantId,branchId,actorUserId:expense.userId},employeeId,productMonth));
     if(!purpose.available)return reply({},409);
