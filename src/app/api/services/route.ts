@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getPool, sql } from '@/lib/db';
 import { ensureTblProImageUrlColumn, tblProImageUrlSelect } from '@/lib/migrations/ensureServiceImageUrl';
+import {
+  ensureTblProSortOrderColumn,
+  tblProSortOrderSelect,
+} from '@/lib/migrations/ensureServiceSortOrder';
 import { invalidatePublicBookingServicesCache } from '@/lib/booking/publicBookingServices';
 import { authenticate, isAuthResult } from '@/lib/api-auth';
 import { isTenantCategory } from '@/lib/catalog/tenantCatalogGuards';
@@ -65,6 +69,7 @@ type ServiceRow = {
   CatType?: string | null;
   ProType?: string | null;
   SalesCount?: number;
+  ProSortOrder?: number;
   isDeleted: number | boolean | null;
   DurationMinutes: number | null;
   ImageUrl?: string | null;
@@ -107,7 +112,9 @@ export async function GET(req: NextRequest) {
 
     const db = await getPool();
     const hasImageUrl = await ensureTblProImageUrlColumn(db);
+    const hasProSortOrder = await ensureTblProSortOrderColumn(db);
     const imageUrlCol = tblProImageUrlSelect(hasImageUrl);
+    const proSortOrderCol = tblProSortOrderSelect(hasProSortOrder);
     const result = await db.request().input('tenantId', sql.UniqueIdentifier, auth.tenantId).query(`
       SELECT
         p.ProID, p.ProName, p.ProNameAr, p.SPrice1, p.Bonus,
@@ -116,6 +123,7 @@ export async function GET(req: NextRequest) {
         ISNULL(pop.SalesCount, 0) AS SalesCount,
         p.isDeleted,
         p.DurationMinutes,
+        ${proSortOrderCol},
         ${imageUrlCol}
       FROM [dbo].[TblPro] p
       LEFT JOIN [dbo].[TblCat] c ON p.CatID = c.CatID AND c.TenantId = p.TenantId
@@ -125,7 +133,9 @@ export async function GET(req: NextRequest) {
         GROUP BY ProID
       ) pop ON p.ProID = pop.ProID
       WHERE p.TenantId = @tenantId
-      ORDER BY p.CatID, ISNULL(pop.SalesCount, 0) DESC, p.ProName
+      ORDER BY p.CatID,
+        ${hasProSortOrder ? 'CASE WHEN p.SortOrder > 0 THEN 0 ELSE 1 END, p.SortOrder,' : ''}
+        ISNULL(pop.SalesCount, 0) DESC, p.ProName, p.ProID
     `);
 
     let rows = result.recordset as ServiceRow[];

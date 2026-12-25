@@ -45,6 +45,7 @@ import { cutClubMemberModerationMigration } from './042-cut-club-member-moderati
 import { posSaleInvoiceHistoryMigration } from './041-pos-sale-invoice-history';
 import { casherAccountingAdditiveMigration } from './053-casher-accounting-additive';
 import { bookingOffersMigration } from './054-booking-offers';
+import { serviceCatalogControlsMigration } from './055-service-catalog-controls';
 import { drvoModuleRequiredMigrationsFromManifest } from '../../../src/platform/drvo/moduleManifest';
 
 /** Ordered DRVO migration manifest — single source of truth for migration order. */
@@ -95,6 +96,7 @@ export const DRVO_MIGRATIONS: DrvoMigrationDefinition[] = [
   cutClubReferralTreeMigration,
   casherAccountingAdditiveMigration,
   bookingOffersMigration,
+  serviceCatalogControlsMigration,
 ];
 
 export function assertDrvoMigrationManifestValid(): void {
