@@ -7,6 +7,7 @@ import {
 } from '@/lib/services/employeeTipService';
 import { resolveBranchDayAndShiftForWrite } from '@/lib/branch/operationalGates';
 import { finalizeCurrentFinancialWrite } from '@/lib/branch/financialOwnershipPolicy';
+import { resolveEmployeeCashRequestKey, EmployeeCashCommandInputError, EmployeeCashCommandConflict } from '@/apps/treasury/public/employeeCashReceiptIdempotency';
 
 /**
  * POST /api/pos/tips
@@ -23,6 +24,7 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json();
+    const idempotencyKey=resolveEmployeeCashRequestKey(request.headers.get('idempotency-key'),body.idempotencyKey);
     const empId = Number(body.empId);
     const invoiceTotal = Number(body.invoiceTotal);
     const amountPaid = Number(body.amountPaid);
@@ -50,9 +52,10 @@ export async function POST(request: NextRequest) {
       branchId: owned.ownership.branchId,
       businessDayId: owned.ownership.businessDayId,
       shiftMoveId: owned.ownership.shiftMoveId,
+      idempotencyKey,
     });
 
-    scheduleEmployeeTipWhatsApp({
+    if(!result.idempotentReplay) scheduleEmployeeTipWhatsApp({
       empId,
       employeeName: result.employeeName,
       invID: result.invID,
@@ -64,8 +67,9 @@ export async function POST(request: NextRequest) {
       branchId: owned.ownership.branchId,
     });
 
-    return NextResponse.json({ ...result, tipWhatsApp: true }, { status: 201 });
+    return NextResponse.json({ ...result, tipWhatsApp: !result.idempotentReplay }, { status: result.idempotentReplay ? 200 : 201 });
   } catch (error: unknown) {
+    if(error instanceof EmployeeCashCommandConflict || error instanceof EmployeeCashCommandInputError) return NextResponse.json({error:error.message},{status:error instanceof EmployeeCashCommandConflict?409:400});
     if (error instanceof EmployeeTipError) {
       const status = error.message.includes('EMP_LEDGER_DUAL_WRITE_ENABLED')
         ? 503

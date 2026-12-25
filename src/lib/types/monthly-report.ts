@@ -45,5 +45,6 @@ export const PARTNERS: Partner[] = [
 export interface MonthlyReportMetrics {
   legacyBasis: 'cash-derived';
   cashMovement: { incoming: number; outgoing: number; net: number };
+  /** Operating estimate only. Never the contractual partner-distribution basis. */
   classifiedProfit: { revenue: number; expenses: number; net: number } | null;
 }

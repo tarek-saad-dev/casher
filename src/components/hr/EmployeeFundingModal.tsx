@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Loader2, HandCoins } from 'lucide-react';
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
@@ -11,6 +11,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select';
 import { getCairoMonthCloseAwareDate } from '@/lib/businessDate';
+import { createEmployeeCashRequestKey } from '@/lib/employeeCashRequestKey';
 
 const fmt = (n: number) =>
   new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
@@ -57,6 +58,8 @@ export default function EmployeeFundingModal({
   const [loadingMethods, setLoadingMethods] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const requestKey=useRef<string|null>(null);
+  useEffect(()=>{if(!open)requestKey.current=null;},[open]);
 
   const resetForm = useCallback(() => {
     setEmpId('');
@@ -129,10 +132,12 @@ export default function EmployeeFundingModal({
     setError('');
 
     try {
+      requestKey.current??=createEmployeeCashRequestKey();
       const res = await fetch('/api/admin/hr/employee-ledger/employee-funding', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': requestKey.current },
         body: JSON.stringify({
+          idempotencyKey:requestKey.current,
           empId: Number(empId),
           amount: parsedAmount,
           paymentMethodId: Number(paymentMethodId),

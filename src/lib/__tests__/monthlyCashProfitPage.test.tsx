@@ -22,10 +22,12 @@ describe('monthly screen cash vs profit',()=>{
     expect(screen.getByRole('status').textContent).toContain('لا يجوز توزيع رصيد الخزنة كأرباح');
     expect(screen.queryByTestId('distribution-base')).toBeNull();
   });
-  it('distributes actual classified zero, not the legacy cash 100',async()=>{
+  it('shows classified zero as estimate but directs to dedicated report, never computes partner payout',async()=>{
     response.reportMetrics.classifiedProfit={revenue:0,expenses:0,net:0};
     render(<MonthlyBusinessReportPage/>);
-    await waitFor(()=>expect(screen.getByTestId('distribution-base').textContent).toBe('0'));
+    await waitFor(()=>expect(screen.getByText('صافي الربح التشغيلي التقديري')).toBeTruthy());
+    expect(screen.getByRole('status').textContent).toContain('تقرير الشركاء المخصص');
+    expect(screen.queryByTestId('distribution-base')).toBeNull();
   });
   it('old API without explicit metrics is unavailable rather than silently falling back',async()=>{
     response=legacy;

@@ -18,10 +18,10 @@ describe('monthly PDF accounting basis',()=>{
   expect(state.html).toContain('لا يجوز توزيع رصيد الخزنة كأرباح');
   expect(state.html).not.toContain('QA Owner');
  });
- it('uses the classified amount, not cash, for partner distribution',async()=>{
+ it('shows classified estimate but never calculates partner distribution',async()=>{
   await generateMonthlyReportPDF({year:2026,month:12,report:{...legacy,reportMetrics:{legacyBasis:'cash-derived',cashMovement,classifiedProfit:{revenue:0,expenses:0,net:0}}}});
-  expect(state.html).toContain('صافي الربح المصنف:');
-  expect(state.html).toContain('QA Owner');
-  expect(state.html).not.toContain('لا يجوز توزيع رصيد الخزنة كأرباح');
+  expect(state.html).toContain('صافي الربح التشغيلي التقديري');
+  expect(state.html).not.toContain('QA Owner');
+  expect(state.html).toContain('تقرير الشركاء المخصص');
  });
 });

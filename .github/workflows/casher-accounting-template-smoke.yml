@@ -22,15 +22,15 @@ jobs:
           set -euo pipefail
           bash -n scripts/test-fixtures/run-accounting-acceptance.sh
           ruby -r yaml -e "w=YAML.safe_load_file('.github/workflows/casher-accounting-acceptance.yml'); abort 'matrix missing' unless w.dig('jobs','accounting','strategy','matrix','scenario').size == 19"
-          for f in scripts/test-fixtures/casher-signed-payroll-http.cjs scripts/test-fixtures/treasury-accounting-signed-repayment.cjs scripts/test-fixtures/casher-signed-accounting-http.cjs scripts/test-fixtures/casher-product-scope-lifecycle-http.cjs scripts/test-fixtures/employee-cash-signed-retry.cjs scripts/test-fixtures/casher-close-recon-http.cjs scripts/test-fixtures/casher-physical-shift-close-http.cjs scripts/test-fixtures/casher-signed-invoice-allocation-cents.cjs scripts/test-fixtures/casher-signed-report-reconciliation.cjs scripts/test-fixtures/casher-full-month-http.cjs scripts/test-fixtures/casher-month-qa-clock.cjs; do node --check "$f"; done
+          for f in scripts/test-fixtures/casher-signed-payroll-http.cjs scripts/test-fixtures/treasury-accounting-signed-repayment.cjs scripts/test-fixtures/casher-signed-accounting-http.cjs scripts/test-fixtures/casher-product-scope-lifecycle-http.cjs scripts/test-fixtures/employee-cash-signed-retry.cjs scripts/test-fixtures/casher-close-recon-http.cjs scripts/test-fixtures/casher-physical-shift-close-http.cjs scripts/test-fixtures/casher-signed-invoice-allocation-cents.cjs scripts/test-fixtures/casher-signed-report-reconciliation.cjs scripts/test-fixtures/casher-full-month-http.cjs scripts/test-fixtures/casher-month-qa-clock.cjs scripts/test-fixtures/seed-normal-target-queue-schema.cjs; do node --check "$f"; done
   runtime:
     if: github.repository == 'tarek-saad-dev/casher'
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        scenario: [signed-payroll, sql-product-ledger, sql-settlement]
+        scenario: [signed-product-lifecycle, signed-close, signed-month]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:

@@ -39,6 +39,25 @@ export async function ensureStoreIncomeCategory(
   if (findResult.recordset.length > 0) {
     const row = findResult.recordset[0] as { ExpINID: number; IsActive: boolean | number };
     const expInId = Number(row.ExpINID);
+    // An active legacy map is safe to clear only when both the category
+    // and mapped employee belong to this tenant. Corrupt or orphaned links
+    // require review rather than an implicit cross-tenant edit.
+    const proof = await new sql.Request(transaction)
+      .input('expInId', sql.Int, expInId)
+      .input('tenantId', sql.UniqueIdentifier, tenantId)
+      .query(`
+        SELECT CASE WHEN EXISTS (
+          SELECT 1 FROM dbo.TblExpCatEmpMap m WITH (UPDLOCK,HOLDLOCK)
+          WHERE m.ExpINID=@expInId AND ISNULL(m.IsActive,1)=1
+            AND NOT EXISTS(
+              SELECT 1 FROM dbo.TblEmp e WITH (HOLDLOCK)
+              WHERE e.EmpID=m.EmpID AND e.TenantId=@tenantId
+            )
+        ) THEN 1 ELSE 0 END AS ambiguousMapping
+      `);
+    if (proof.recordset[0]?.ambiguousMapping !== 0) {
+      throw new Error('تصنيف الإيراد يتضمن ارتباط موظف غير مثبت داخل المنشأة؛ المراجعة مطلوبة');
+    }
     if (!row.IsActive) {
       await new sql.Request(transaction)
         .input('expInId', sql.Int, expInId)
@@ -54,6 +73,7 @@ export async function ensureStoreIncomeCategory(
         SET IsActive = 0
         FROM dbo.TblExpCatEmpMap m
         INNER JOIN dbo.TblExpINCat c ON c.ExpINID = m.ExpINID AND c.TenantId = @tenantId
+        INNER JOIN dbo.TblEmp e ON e.EmpID = m.EmpID AND e.TenantId = @tenantId
         WHERE m.ExpINID = @expInId AND ISNULL(m.IsActive, 1) = 1
       `);
     return { expInId, categoryName };

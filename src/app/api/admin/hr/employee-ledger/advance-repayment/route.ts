@@ -126,6 +126,7 @@ export async function POST(request: NextRequest) {
 
     const dayResolution = await resolveBranchDayForDate(targetBranchId, date);
     if (!dayResolution.ok) return dayResolution.response;
+    if (!dayResolution.day.status) return NextResponse.json({error:'يوم العمل مقفول؛ سجّل رد السلفة في يوم مفتوح أو استخدم تصحيحاً معتمداً',code:'BUSINESS_DAY_CLOSED'},{status:409});
     // branchId is an explicitly authorized target, never a client-owned ledger stamp.
     const { branchId: _authorizedSelector, ...ownershipBody } = body;
     const historical = finalizeHistoricalFinancialWrite(

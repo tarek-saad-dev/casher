@@ -5,6 +5,7 @@ import { withUnitOfWork } from '@/platform/public';
 import { buildStaffActorContext } from '@/lib/bookingSchedulingComposition';
 import { buildTreasuryWritePorts } from '@/lib/treasuryComposition';
 import { createIncomeThroughTreasury } from '@/apps/treasury/application/createIncome';
+import { findRegistryByKey, TreasuryIdempotencyConflictError } from '@/apps/treasury/internal/idempotencyStore';
 import { randomUUID } from 'crypto';
 import { isActiveBranchContext, requireActiveBranchContext } from '@/lib/branch';
 import { branchErrorResponse } from '@/lib/branch/operationalGates';
@@ -301,12 +302,14 @@ export async function POST(req: NextRequest) {
     const treasuryPorts = await buildTreasuryWritePorts(actor);
     const amountNum = Number(amount);
     const notesText = typeof notes === 'string' ? notes.trim() : '';
-    const idempotencyKey =
-      typeof body.idempotencyKey === 'string' && body.idempotencyKey.trim()
-        ? body.idempotencyKey.trim()
-        : storeIncomeKind
-          ? `store-income:${branchId}:${invDate}:${storeIncomeKind}:${amountNum}:${paymentMethodId}`
-          : `income:${branchId}:${randomUUID()}`;
+    const explicitRequestKey = typeof body.idempotencyKey === 'string' ? body.idempotencyKey.trim() : '';
+    if (explicitRequestKey.length > 256 || (body.idempotencyKey != null && typeof body.idempotencyKey !== 'string')) {
+      return NextResponse.json({ error: 'معرّف طلب الإيراد غير صالح' }, { status: 400 });
+    }
+    const idempotencyKey = explicitRequestKey || (storeIncomeKind
+      ? `store-income:${branchId}:${invDate}:${storeIncomeKind}:${amountNum}:${paymentMethodId}`
+      : `income:${branchId}:${randomUUID()}`);
+    const ambiguousReceipt = 'يوجد إيراد بنفس البيانات بدون معرّف طلب مستقل. راجع سجل الإيرادات قبل إعادة التسجيل.';
 
     const created = await withUnitOfWork(async ({ transaction }) => {
       let storeCategoryName: string | null = null;
@@ -319,26 +322,45 @@ export async function POST(req: NextRequest) {
         expInId = ensured.expInId;
         storeCategoryName = ensured.categoryName;
 
-        const dup = await findDuplicateStoreIncome(transaction, {
-          branchId,
-          invDate,
-          expInId: Number(expInId),
-          amount: amountNum,
-          paymentMethodId: Number(paymentMethodId),
-        });
-        if (dup) {
-          return {
-            inserted: {
-              ID: dup.ID,
-              invID: dup.invID,
-              ExpINID: expInId,
-              Amount: amountNum,
-            },
-            fundingSync: { ledgerDualWrite: false, outcome: 'skipped_store_income' as const },
-            idempotentReplay: true,
-            duplicate: true,
-            resolvedExpInId: Number(expInId),
-          };
+        // Equal amount/date/method is not reliable identity. Only retain the
+        // conservative legacy ambiguity guard when the caller has no request ID.
+        if (!explicitRequestKey) {
+          const dup = await findDuplicateStoreIncome(transaction, {
+            branchId, invDate, expInId: Number(expInId),
+            amount: amountNum, paymentMethodId: Number(paymentMethodId),
+          });
+          if (dup) throw new TreasuryIdempotencyConflictError(ambiguousReceipt);
+        }
+      }
+
+      const effectiveNotes = notesText || (storeIncomeKind ? (storeCategoryName ?? 'إيراد للمحل') : null);
+      if (explicitRequestKey) {
+        // Existing treasury fingerprints prove monetary command identity but
+        // not notes. Reject stale/changed/reversed receipts instead of calling
+        // them successful retries, without changing historical fingerprints.
+        const prior = await findRegistryByKey(transaction, treasuryPorts.tenantId, idempotencyKey);
+        if (prior) {
+          const current = await new sql.Request(transaction)
+            .input('id', sql.Int, prior.CashMoveId)
+            .input('branchId', sql.Int, branchId)
+            .input('businessDayId', sql.Int, owned.ownership.businessDayId)
+            .input('shiftMoveId', sql.Int, owned.ownership.shiftMoveId)
+            .input('date', sql.Date, invDate)
+            .input('categoryId', sql.Int, Number(expInId))
+            .input('amount', sql.Decimal(10,2), amountNum)
+            .input('paymentMethodId', sql.Int, Number(paymentMethodId))
+            .query(`
+              SELECT Notes FROM dbo.TblCashMove WITH (UPDLOCK,HOLDLOCK)
+              WHERE ID=@id AND BranchID=@branchId AND BusinessDayID=@businessDayId
+                AND ShiftMoveID=@shiftMoveId AND invDate=@date
+                AND invType=N'ايرادات' AND inOut=N'in'
+                AND ExpINID=@categoryId AND GrandTolal=@amount AND PaymentMethodID=@paymentMethodId
+                AND ISNULL(IsReversed,0)=0 AND ReversalOfCashMoveId IS NULL
+            `);
+          if(prior.Kind!=='post' || current.recordset.length!==1 ||
+              String(current.recordset[0].Notes??'').trim()!==String(effectiveNotes??'').trim()) {
+            throw new TreasuryIdempotencyConflictError('معرّف الطلب مرتبط بإيراد مختلف أو تم عكسه؛ استخدم معرّفًا جديدًا فقط لإيراد جديد.');
+          }
         }
       }
 
@@ -347,9 +369,13 @@ export async function POST(req: NextRequest) {
         amount: amountNum,
         categoryId: Number(expInId),
         paymentMethodId: Number(paymentMethodId),
-        notes: notesText || (storeIncomeKind ? (storeCategoryName ?? 'إيراد للمحل') : null),
+        notes: effectiveNotes,
         idempotencyKey,
       });
+
+      if (storeIncomeKind && !explicitRequestKey && result.idempotentReplay) {
+        throw new TreasuryIdempotencyConflictError(ambiguousReceipt);
+      }
 
       let fundingSync: { ledgerDualWrite: boolean; outcome: string } = {
         ledgerDualWrite: false,
@@ -399,6 +425,9 @@ export async function POST(req: NextRequest) {
       idempotentReplay: created.idempotentReplay,
     }, { status: created.idempotentReplay || created.duplicate ? 200 : 201 });
   } catch (err: unknown) {
+    if (err instanceof TreasuryIdempotencyConflictError) {
+      return NextResponse.json({ error: err.message, code: 'INCOME_REQUEST_CONFLICT' }, { status: 409 });
+    }
     if (err instanceof EmployeeLedgerDualWriteError) {
       return NextResponse.json({ error: err.message }, { status: 400 });
     }
