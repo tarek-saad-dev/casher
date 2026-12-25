@@ -364,7 +364,7 @@ export async function updateInvoice(
         ) VALUES (
           @invID, @invType, @EmpID, @ProID,
           @Dis, @DisVal, @SPrice, @SValue, @SPriceAfterDis,
-          @PPrice, @PValue, @Qty, @ProType, @Notes, @Bonus, NULL
+          @PPrice, @PValue, @Qty, CASE WHEN @ProType IS NOT NULL AND (COL_LENGTH(N'dbo.TblinvServDetail', N'ProType') = -1 OR LEN(@ProType) * 2 <= COL_LENGTH(N'dbo.TblinvServDetail', N'ProType')) THEN @ProType ELSE NULL END, @Notes, @Bonus, NULL
         )
       `);
   }
