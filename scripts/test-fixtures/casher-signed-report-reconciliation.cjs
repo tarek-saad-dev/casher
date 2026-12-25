@@ -167,6 +167,30 @@ async function verifyClassification(){
  assert.deepEqual(r.json.reportMetrics,{legacyBasis:'cash-derived',cashMovement:{incoming:100,outgoing:0,net:100},classifiedProfit:{revenue:0,expenses:0,net:0}});
  console.log('ACTUAL_CLASSIFIED_METRICS_PASS: funding-only cash +100; classified profit 0 and legacy compatibility +100');
  await batch(`
+ INSERT dbo.TblinvServHead(invID,invType,ClientID,BranchID,GrandTotal,Payment,PayCash,PaymentMethodID,invDate,invTime,SubTotal,Dis,DisVal,UserID,BusinessDayID,ShiftMoveID)
+ VALUES(10020,N'مبيعات',7,1,90,90,90,1,'${today}',N'12:00',100,10,10,7,12,13);
+ INSERT dbo.TblinvServDetail(invID,invType,ProID,EmpID,SPrice,SPriceAfterDis,Qty,SValue,DisVal,ProType)
+ VALUES(10020,N'مبيعات',100,7,100,100,1,100,0,N'service');
+ `);
+ r=await call(endpoint,who);status(r,200,'header-discounted service invoice');
+ assert.equal(r.json.totalRevenue,100);
+ assert.equal(r.json.reportMetrics.cashMovement.incoming,190);
+ assert.equal(r.json.reportMetrics.classifiedProfit.net,100);
+ log('BASELINE BUG: persisted header GrandTotal 90, line 100, signed report falsely certifies 100 profit');
+ await batch(`
+ DELETE dbo.TblCashMove WHERE invID=10020;
+ DELETE dbo.TblinvServDetail WHERE invID=10020;
+ DELETE dbo.TblinvServHead WHERE invID=10020;
+ INSERT dbo.TblCashMove(invID,invType,BranchID,BusinessDayID,ShiftMoveID,invDate,invTime,PaymentMethodID,GrandTolal,inOut,IsReversed)
+ VALUES(10004,N'QA_UNKNOWN',1,12,13,'${today}',N'12:00',1,100,N'in',0),
+       (10005,N'QA_UNKNOWN',1,12,13,'${today}',N'12:00',1,-100,N'in',0),
+       (10006,N'QA_UNKNOWN',1,12,13,'${today}',N'12:00',1,0,N'in',0);
+ `);
+ r=await call(endpoint,who);status(r,200,'canceling unknowns report');assert.equal(r.json.classifiedTotals.uncategorizedCashIn,0);
+ assert.equal(r.json.classificationBreakdown.find(x=>x.bucket==='uncategorizedCashIn').transactionCount,3);
+ assert.equal(r.json.reportMetrics.classifiedProfit.net,0);
+ log('BASELINE BUG: three uncategorized cash rows, net zero, falsely certify profit');
+ await batch(`
  INSERT dbo.TblCashMove(invID,invType,BranchID,BusinessDayID,ShiftMoveID,invDate,invTime,PaymentMethodID,GrandTolal,inOut,IsReversed)
  VALUES(10003,N'QA_UNKNOWN',1,12,13,'${today}',N'12:00',1,1,N'in',0);
  `);
