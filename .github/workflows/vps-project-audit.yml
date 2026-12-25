@@ -1,0 +1,121 @@
+name: VPS project audit (read only)
+
+# Read only: lists every project, service and big folder on the VPS with size,
+# whether it runs, and what the deploy user cannot read. Deletes and changes nothing.
+# The repo is public, so the report is encrypted before it reaches the log; only ciphertext is printed.
+
+on:
+  push:
+    branches: [vps-audit-readonly]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    if: github.actor == 'tarek-saad-dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Configure SSH
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
+          for attempt in 1 2 3 4 5 6; do
+            ssh-keyscan -T 15 -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+            [[ -s ~/.ssh/known_hosts ]] && break
+            sleep 10
+          done
+          [[ -s ~/.ssh/known_hosts ]] || exit 1
+      - name: Audit
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" 'bash -s' > "$RUNNER_TEMP/report.txt" 2>&1 <<'BASH'
+          red() { sed -E 's/[^ ]*=[^ ]*/<hidden>/g; s/(-P|-p|--password|--token) [^ ]+/\1 <hidden>/g;s#(https?://)[^@/ ]*@#\1<hidden>@#g' | cut -c1-170; }
+          echo "== who"; id; echo "sudo rules:"; sudo -n -l 2>&1 | tail -8
+          echo "== uptime"; uptime
+          echo "== mounts"; df -hT -x tmpfs -x devtmpfs -x squashfs -x overlay 2>/dev/null
+          echo "== df / in KiB"; df -Pk /
+          echo "== block devices"; lsblk -o NAME,SIZE,TYPE,MOUNTPOINT 2>/dev/null
+          echo "== swap"; swapon --show 2>/dev/null; free -h
+          echo "== top-level sizes (readable part only)"; du -xsh /* 2>/dev/null | sort -rh | head -25
+          echo "== readable total on /"; du -xsk / 2>/dev/null | tail -1
+          echo "== folders this user cannot read (depth 4, with owner)"
+          find / -xdev -maxdepth 4 -type d ! -readable -printf '%u:%g %TY-%Tm-%Td %p\n' 2>/dev/null | grep -v '^root:root .* /proc' | head -60
+          echo "== size of /var subfolders"; du -xsh /var/* /var/lib/* /var/opt/* 2>/dev/null | sort -rh | head -25
+          echo "== /var/opt/mssql listing"; ls -la /var/opt/mssql 2>&1 | head; ls -la /var/opt/mssql/data 2>&1 | head -40; ls -la /var/opt/mssql/backup 2>&1 | head -60; ls -la /var/opt/mssql/log 2>&1 | tail -5
+          echo "== docker"; command -v docker && { docker ps -a --format '{{.Names}} {{.Image}} {{.Status}} {{.Size}}' 2>&1 | head -30; docker system df 2>&1; docker volume ls 2>&1 | head; } || echo "no docker binary"
+          ls -ld /var/lib/docker /var/lib/containerd 2>&1
+          echo "== snap"; du -sh /var/lib/snapd /snap 2>/dev/null; snap list 2>/dev/null | head -20
+          echo "== journal"; journalctl --disk-usage 2>&1 | tail -1; du -sh /var/log 2>/dev/null; du -xsh /var/log/* 2>/dev/null | sort -rh | head -10
+          echo "== home dirs: size, owner, last change of any file"
+          for d in /home/* /root /srv/* /opt/* /var/www/*; do [ -e "$d" ] || continue
+            sz=$(du -xsh "$d" 2>/dev/null | cut -f1)
+            last=$(find "$d" -xdev -type f -not -path '*/node_modules/*' -not -path '*/.git/*' -printf '%TY-%Tm-%Td\n' 2>/dev/null | sort | tail -1)
+            echo "$(stat -c '%U %a' "$d") size=${sz:-?} last_file_change=${last:-unreadable} $d"
+          done | sed 's/size=/size:/; s/last_file_change=/last:/'
+          echo "== depth-2 sizes under each home / srv / opt / var/www"
+          for d in /home/* /srv /opt /var/www; do du -xh --max-depth=2 "$d" 2>/dev/null | sort -rh | head -15; echo "--"; done
+          echo "== git repos (path, size, last commit, remote)"
+          find / -xdev -maxdepth 6 -type d -name .git -not -path '*/node_modules/*' 2>/dev/null | while read g; do r=${g%/.git}
+            echo "$(du -xsh "$r" 2>/dev/null | cut -f1) $(git -C "$r" log -1 --format=%cs 2>/dev/null || echo ?) $r $(git -C "$r" remote get-url origin 2>/dev/null | red)"; done | sort -rh | head -40
+          echo "== node_modules and .next folders over 200M"
+          find / -xdev -maxdepth 6 -type d \( -name node_modules -o -name .next -o -name .cache -o -name .npm \) -prune -print 2>/dev/null | while read d; do s=$(du -xsm "$d" 2>/dev/null | cut -f1); [ "${s:-0}" -gt 200 ] && echo "${s}M $d"; done | sort -rn | head -40
+          echo "== files over 1G (readable)"; find / -xdev -type f -size +1G -printf '%s %TY-%Tm-%Td %u %p\n' 2>/dev/null | sort -rn | awk '{printf "%.1fG %s %s %s\n",$1/1073741824,$2,$3,$4}' | head -30
+          echo "== archives and dumps over 200M"; find / -xdev -type f -size +200M \( -name '*.bak' -o -name '*.tar*' -o -name '*.zip' -o -name '*.gz' -o -name '*.sql' -o -name '*.dump' -o -name '*.mdf' -o -name '*.ldf' -o -name '*.log' \) -printf '%s %TY-%Tm-%Td %u %p\n' 2>/dev/null | sort -rn | awk '{printf "%.1fG %s %s %s\n",$1/1073741824,$2,$3,$4}' | head -30
+          echo "== running services"; systemctl list-units --type=service --state=running --no-pager --no-legend 2>/dev/null | awk '{print $1}'
+          echo "== enabled but not running"; comm -23 <(systemctl list-unit-files --type=service --state=enabled --no-legend 2>/dev/null | awk '{print $1}' | sort) <(systemctl list-units --type=service --state=running --no-legend 2>/dev/null | awk '{print $1}' | sort)
+          echo "== failed units"; systemctl --failed --no-pager --no-legend 2>/dev/null
+          echo "== custom services: user, dir, start, since"
+          for u in $(systemctl list-unit-files --type=service --no-legend 2>/dev/null | awk '{print $1}'); do
+            f=$(systemctl show -p FragmentPath --value "$u" 2>/dev/null); case "$f" in /etc/systemd/system/*) ;; *) continue;; esac
+            echo "$u | $(systemctl is-active "$u") | user=$(systemctl show -p User --value "$u") | dir=$(systemctl show -p WorkingDirectory --value "$u") | since=$(systemctl show -p ActiveEnterTimestamp --value "$u") | mem=$(systemctl show -p MemoryCurrent --value "$u")"
+            systemctl show -p ExecStart --value "$u" 2>/dev/null | grep -o 'argv\[\]=[^;]*' | sed 's/argv\[\]=//' | red | sed 's/^/     start: /'
+          done 2>/dev/null | sed 's/user=/user:/; s/dir=/dir:/; s/since=/since:/; s/mem=/mem:/'
+          echo "== processes by memory"; ps -eo user:14,pid,etime,rss,args --sort=-rss 2>/dev/null | head -40 | red
+          echo "== listening ports"; ss -ltnH 2>/dev/null | awk '{print $4}' | sort -u
+          ss -ltnpH 2>/dev/null | grep -o 'users:(("[^"]*"' | sort | uniq -c
+          echo "== pm2"; for h in /home/*; do [ -r "$h/.pm2/dump.pm2" ] && { echo "$h:"; grep -o '"name":"[^"]*"\|"pm_cwd":"[^"]*"' "$h/.pm2/dump.pm2" | paste - - ; }; done; command -v pm2 >/dev/null && pm2 jlist 2>/dev/null | grep -o '"name":"[^"]*"\|"status":"[^"]*"' | paste - - | head -20
+          echo "== cron"; crontab -l 2>&1 | red | head -20; ls -la /etc/cron.d 2>/dev/null; for f in /etc/cron.d/*; do echo "-- $f"; grep -v '^#' "$f" 2>/dev/null | red | head -8; done
+          echo "== nginx sites"; ls -la /etc/nginx/sites-enabled 2>&1
+          for f in /etc/nginx/sites-enabled/* /etc/nginx/conf.d/*.conf; do [ -r "$f" ] || continue; echo "-- $f"; grep -hE '^\s*(server_name|root|proxy_pass|listen)\b' "$f" | sort -u | head -15; done
+          echo "== caddy/apache"; ls /etc/caddy /etc/apache2/sites-enabled 2>/dev/null
+          echo "== nginx access logs (size, last write, lines in last log)"; ls -la --time-style=+%F_%H:%M /var/log/nginx 2>&1 | head -40
+          for f in /var/log/nginx/*access*.log; do [ -r "$f" ] || continue; echo "$f lines=$(wc -l < "$f") hosts:"; awk '{print $NF}' "$f" | sort | uniq -c | sort -rn | head -3; done 2>/dev/null
+          echo "== recent nginx traffic by host (if host is logged)"; for f in /var/log/nginx/*access*.log; do [ -r "$f" ] && tail -3 "$f" | cut -c1-160 | sed -E 's/[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/<ip>/g'; done 2>/dev/null
+          echo "== /tmp"; du -xh --max-depth=1 /tmp 2>/dev/null | sort -rh | head -15; ls -la --time-style=+%F /tmp 2>/dev/null | head -40
+          echo "== done"
+          BASH
+      - name: Encrypt report (public repo, so the log shows only ciphertext)
+        if: always()
+        env:
+          AUDIT_PUBKEY: |
+            -----BEGIN PUBLIC KEY-----
+            MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAvTow84JqKNJ8RoqJWJJp
+            7ov7aswej+dJ0GBR7mBp+SiKw9F9qDH6idvVhVBnqnvzFqcsN6pGtIJ29/VQ7bX+
+            yhWwoaW1kkIp7qnoGP3TmLeq8Ltr190RqPOaxTPiPFw7p7AzsYto6FWiD2Z9cdDU
+            fZgfHx54LrtX7tve69cS3m38G6LnAqdEYLa4wd/JDmbG7sz+3lSFFo2Z3F7/stc4
+            98pxLxhGqrJmqwIXvPcFsfOfby49VEIzC46oT4cfLJnHHNOR+aNq+NkkDK/w1w81
+            dK+wn+nnBDtLbA4+0RHffYXMBtF5ILGg6l2JXKVxzt2cyZAo+0rRGd5LG9whGrHS
+            BW4QuspBD3fneTH0YiKXHiDrG9jiqGjBwrLm80Eph40WBbh/tgIYF4CKZh3+EZbi
+            64SthVYF3Y0+DfI2rZNpAejblkBtndw+sl8POoWvuSVVltaWPffbxKnHETTesoPi
+            NeKG3yW8FAi4L/y4JMYjWx+4/9dIQXhRJCI2Rb5uXudjAgMBAAE=
+            -----END PUBLIC KEY-----
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          printf '%s' "$AUDIT_PUBKEY" > pub.pem
+          wc -c report.txt | awk '{print "report bytes: "$1}'
+          openssl rand -out k.bin 32
+          gzip -9 -c report.txt | openssl enc -aes-256-cbc -pbkdf2 -salt -pass file:k.bin -out r.enc
+          openssl pkeyutl -encrypt -pubin -inkey pub.pem -pkeyopt rsa_padding_mode:oaep -in k.bin -out k.enc
+          rm -f report.txt k.bin
+          echo "KEY-BEGIN"; base64 -w0 k.enc; echo; echo "KEY-END"
+          echo "DATA-BEGIN"; base64 -w0 r.enc; echo; echo "DATA-END"
