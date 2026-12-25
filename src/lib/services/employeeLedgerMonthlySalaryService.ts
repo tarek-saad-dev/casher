@@ -1,8 +1,10 @@
 import 'server-only';
 
 import { getPool, sql } from '@/lib/db';
+import type { Transaction } from 'mssql';
 import { isEmployeeLedgerDualWriteEnabled } from '@/lib/employeeLedgerConfig';
 import { getMonthDateRange, roundMoney } from '@/lib/reportMonthUtils';
+import { getCairoCalendarDate } from '@/lib/businessDate';
 import { validateLedgerMonth } from '@/lib/services/employeeLedgerService';
 
 export const EMP_LEDGER_REASON_MONTHLY_SALARY = 'monthly_salary';
@@ -49,7 +51,10 @@ export interface MonthlySalaryPostResult {
   dryRun: boolean;
   month: string;
   postingDate: string;
+  /** Preview/candidate value retained for legacy clients. */
   totalAmount: number;
+  /** Actual committed new salary credits (zero for previews and replays). */
+  postedAmount: number;
   counts: MonthlySalaryPostCounts;
   rows: MonthlySalaryPreviewRow[];
 }
@@ -72,7 +77,10 @@ export function buildMonthlySalaryNote(month: string): string {
 }
 
 export function resolveMonthlySalaryPostingDate(month: string, postingDate?: string | null): string {
-  if (postingDate && DATE_RE.test(postingDate)) {
+  if (postingDate != null) {
+    if (!DATE_RE.test(postingDate) || !Number.isFinite(Date.parse(postingDate)) || new Date(postingDate).toISOString().slice(0,10)!==postingDate) {
+      throw new EmployeeLedgerMonthlySalaryError('تاريخ ترحيل الراتب غير صالح');
+    }
     if (!postingDate.startsWith(month)) {
       throw new EmployeeLedgerMonthlySalaryError('postingDate يجب أن يكون داخل شهر month');
     }
@@ -255,6 +263,31 @@ async function upsertMonthlySalaryLedgerEntry(
   return 'inserted';
 }
 
+
+/** Use the existing month-close registry, wherever installed, in the same transaction as posting. */
+async function assertSalaryMonthOpen(transaction: Transaction, branchId: number, month: string) {
+  const status=await new sql.Request(transaction)
+    .input('yy',sql.Int,Number(month.slice(0,4))).input('mm',sql.Int,Number(month.slice(5)))
+    .input('scopeBranch',sql.Int,branchId).query(`
+      DECLARE @locked bit=0;
+      IF OBJECT_ID(N'dbo.TblPayrollMonth',N'U') IS NOT NULL
+      BEGIN
+        DECLARE @statement nvarchar(max)=N'SELECT @locked=CASE WHEN EXISTS(
+          SELECT 1 FROM dbo.TblPayrollMonth WITH (UPDLOCK,HOLDLOCK)
+          WHERE [Year]=@yy AND [Month]=@mm AND ISNULL([Status],N'''')<>N''open''';
+        IF COL_LENGTH(N'dbo.TblPayrollMonth',N'BranchID') IS NOT NULL
+          SET @statement+=N' AND BranchID=@scopeBranch';
+        IF COL_LENGTH(N'dbo.TblPayrollMonth',N'TenantId') IS NOT NULL
+          SET @statement+=N' AND TenantId IN(SELECT TenantId FROM dbo.Location WHERE LegacyBranchId=@scopeBranch)';
+        SET @statement+=N') THEN 1 ELSE 0 END';
+        EXEC sys.sp_executesql @statement,N'@yy int,@mm int,@scopeBranch int,@locked bit OUTPUT',
+          @yy,@mm,@scopeBranch,@locked OUTPUT;
+      END;
+      SELECT @locked AS Locked;
+    `);
+  if (status.recordset[0]?.Locked) throw new EmployeeLedgerMonthlySalaryError('شهر المرتبات مقفول؛ لا يمكن تسجيل استحقاق جديد');
+}
+
 export async function postMonthlySalaryEntitlements(params: {
   month: string;
   branchId: number;
@@ -276,6 +309,12 @@ export async function postMonthlySalaryEntitlements(params: {
 
   const postingDate = resolveMonthlySalaryPostingDate(params.month, params.postingDate);
   const dryRun = params.dryRun !== false;
+  if (params.empId != null && (!Number.isSafeInteger(params.empId) || params.empId <= 0 || params.empId > 2147483647)) {
+    throw new EmployeeLedgerMonthlySalaryError('معرف الموظف غير صالح');
+  }
+  if (!dryRun && params.month > getCairoCalendarDate().slice(0,7)) {
+    throw new EmployeeLedgerMonthlySalaryError('لا يمكن ترحيل راتب شهر مستقبلي');
+  }
   const pool = await getPool();
   const branchId = params.branchId;
 
@@ -291,6 +330,7 @@ export async function postMonthlySalaryEntitlements(params: {
   };
 
   let totalAmount = 0;
+  let postedAmount = 0;
 
   for (const emp of employees) {
     counts.eligible++;
@@ -331,15 +371,17 @@ export async function postMonthlySalaryEntitlements(params: {
       month: params.month,
       postingDate,
       totalAmount: roundMoney(totalAmount),
+      postedAmount: 0,
       counts,
       rows,
     };
   }
 
   const transaction = new sql.Transaction(pool);
-  await transaction.begin();
+  await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
 
   try {
+    await assertSalaryMonthOpen(transaction,branchId,params.month);
     for (const emp of [...employees].sort((a,b)=>a.empId-b.empId)) {
       const notes = buildMonthlySalaryNote(params.month);
       try {
@@ -375,6 +417,7 @@ export async function postMonthlySalaryEntitlements(params: {
           if (outcome === 'inserted') {
             row.status = 'new';
             counts.inserted++;
+            postedAmount += emp.baseSalary;
           } else if (outcome === 'updated') {
             row.status = 'willUpdate';
             counts.updated++;
@@ -405,6 +448,7 @@ export async function postMonthlySalaryEntitlements(params: {
     month: params.month,
     postingDate,
     totalAmount: roundMoney(totalAmount),
+    postedAmount: roundMoney(postedAmount),
     counts,
     rows,
   };
