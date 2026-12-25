@@ -5,11 +5,12 @@ import { requireMasterDataTenantId } from '@/platform/masterData/tenantScope';
 
 
 async function validateMappingCategory(tx: sql.Transaction, tenantId: string, empId: number, categoryId: unknown, kind: 'advance' | 'revenue') {
-  if (typeof categoryId !== 'number' || !Number.isSafeInteger(categoryId) || categoryId <= 0 || categoryId > 2147483647) {
+  const parsed=typeof categoryId==='number'?categoryId:typeof categoryId==='string'&&/^[1-9][0-9]{0,9}$/.test(categoryId)?Number(categoryId):NaN;
+  if (!Number.isSafeInteger(parsed) || parsed <= 0 || parsed > 2147483647) {
     return { status:400, error: 'معرف التصنيف غير صالح' };
   }
   const req=new sql.Request(tx).input('tenantId',sql.UniqueIdentifier,tenantId)
-    .input('empId',sql.Int,empId).input('categoryId',sql.Int,categoryId)
+    .input('empId',sql.Int,empId).input('categoryId',sql.Int,parsed)
     .input('kind',sql.NVarChar(20),kind).input('catType',sql.NVarChar(30),kind==='advance'?'مصروفات':'ايرادات');
   const check=await req.query(`
     SELECT

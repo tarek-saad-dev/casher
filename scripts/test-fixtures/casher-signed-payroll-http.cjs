@@ -59,11 +59,11 @@ async function seed(){
  CREATE TABLE dbo.TblUserBranchAccess(ID int IDENTITY PRIMARY KEY,UserID int,BranchID int,IsDefault bit,CanOperate bit,CanViewReports bit,CanSwitch bit,IsActive bit,ValidFrom datetime2,ValidTo datetime2 NULL);
  INSERT dbo.TblUserBranchAccess(UserID,BranchID,IsDefault,CanOperate,CanViewReports,CanSwitch,IsActive,ValidFrom) VALUES
  (7,1,1,1,1,1,1,'2020-01-01'),(7,2,0,1,1,1,1,'2020-01-01'),(8,2,1,1,1,1,1,'2020-01-01'),(9,1,1,0,1,0,1,'2020-01-01'),(10,3,1,1,1,1,1,'2020-01-01'),(11,1,1,1,0,0,1,'2020-01-01'),(12,4,1,1,1,1,1,'2020-01-01'),(7,4,0,1,1,1,1,'2020-01-01');
- CREATE TABLE dbo.TblRoles(RoleID int PRIMARY KEY,RoleKey nvarchar(50),IsActive bit); INSERT dbo.TblRoles VALUES(1,N'super_admin',1),(2,N'partner',1),(3,N'cashier',1);
- CREATE TABLE dbo.TblUserRoles(UserID int,RoleID int); INSERT dbo.TblUserRoles VALUES(7,1),(8,1),(9,2),(10,1),(11,3),(12,1);
+ CREATE TABLE dbo.TblRoles(RoleID int PRIMARY KEY,RoleKey nvarchar(50),IsActive bit); INSERT dbo.TblRoles VALUES(1,N'super_admin',1),(2,N'partner',1),(3,N'cashier',1),(4,N'manager',1);
+ CREATE TABLE dbo.TblUserRoles(UserID int,RoleID int); INSERT dbo.TblUserRoles VALUES(7,1),(8,1),(9,2),(10,1),(11,3),(12,4);
  CREATE TABLE dbo.TblSystemPages(PageID int PRIMARY KEY,PageKey nvarchar(100),PagePath nvarchar(255),AccessMode nvarchar(30),IsActive bit);
  INSERT dbo.TblSystemPages VALUES(1,N'income.pos',N'/income/pos',N'roles',1),(2,N'treasury.daily',N'/treasury/daily',N'roles',1),(3,N'reports.partners',N'/admin/reports/partners',N'roles',1),(4,N'admin.hr',N'/admin/hr',N'roles',1),(5,N'expenses.main',N'/expenses',N'roles',1),(6,N'deductions.main',N'/deductions',N'roles',1);
- CREATE TABLE dbo.TblPageRoleAccess(PageID int,RoleID int,CanView bit); INSERT dbo.TblPageRoleAccess VALUES(3,2,1),(1,3,1),(2,3,1);
+ CREATE TABLE dbo.TblPageRoleAccess(PageID int,RoleID int,CanView bit); INSERT dbo.TblPageRoleAccess VALUES(3,2,1),(1,3,1),(2,3,1),(4,4,1);
  CREATE TABLE dbo.SaaSPlan(PlanCode nvarchar(32) PRIMARY KEY,DisplayName nvarchar(128),IsPublic bit,IsActive bit,SortOrder int,MaxBranches int NULL,MaxUsers int NULL,TrialDays int,PastDueGraceDays int);
  INSERT dbo.SaaSPlan VALUES(N'qa',N'QA',0,1,1,NULL,NULL,0,0);
  CREATE TABLE dbo.TenantSubscription(TenantId uniqueidentifier PRIMARY KEY,PlanCode nvarchar(32),Status nvarchar(20),Origin nvarchar(32),TrialStartedAt datetime2,TrialEndsAt datetime2,CurrentPeriodEndsAt datetime2,PastDueSince datetime2,SuspendedAt datetime2,CancelledAt datetime2,Revision int);
@@ -101,7 +101,7 @@ async function seed(){
 }
 
 async function prepareIdentity(){
- await batch("DROP TABLE dbo.TblEmp; CREATE TABLE dbo.TblEmp(EmpID INT IDENTITY(1,1) PRIMARY KEY,EmpName NVARCHAR(200),TenantId UNIQUEIDENTIFIER NOT NULL,EmploymentType nvarchar(20),PayrollMethod nvarchar(20),DayOffPolicy nvarchar(20),IsPayrollEnabled bit,IsAttendanceExempt bit,DefaultCheckInTime time,DefaultCheckOutTime time,HireDate date,ManualHourlyRate decimal(10,4),DailyRate decimal(10,2),BaseSalary decimal(10,2),Salary decimal(10,2),SalaryType nvarchar(20)); SET IDENTITY_INSERT dbo.TblEmp ON; INSERT dbo.TblEmp(EmpID,EmpName,TenantId) VALUES(7,N'QA fixture employee','"+tenant+"'); SET IDENTITY_INSERT dbo.TblEmp OFF;");
+ await batch("DROP TABLE dbo.TblEmp; CREATE TABLE dbo.TblEmp(EmpID INT IDENTITY(1,1) PRIMARY KEY,EmpName NVARCHAR(200),TenantId UNIQUEIDENTIFIER NOT NULL,EmploymentType nvarchar(20),PayrollMethod nvarchar(20),DayOffPolicy nvarchar(20),TargetCommissionPercent decimal(10,2),TargetMinSales decimal(10,2),IsPayrollEnabled bit,IsAttendanceExempt bit,DefaultCheckInTime time,DefaultCheckOutTime time,HireDate date,ManualHourlyRate decimal(10,4),DailyRate decimal(10,2),BaseSalary decimal(10,2),Salary decimal(10,2),SalaryType nvarchar(20)); SET IDENTITY_INSERT dbo.TblEmp ON; INSERT dbo.TblEmp(EmpID,EmpName,TenantId) VALUES(7,N'QA fixture employee','"+tenant+"'); SET IDENTITY_INSERT dbo.TblEmp OFF;");
  await batch("DROP TABLE dbo.TblExpINCat; CREATE TABLE dbo.TblExpINCat(ExpINID INT IDENTITY(1,1) PRIMARY KEY,TenantId uniqueidentifier NOT NULL,ExpINType nvarchar(30),CatName nvarchar(200)); ALTER TABLE dbo.TblExpCatEmpMap ADD Notes nvarchar(500),CreatedDate datetime,ModifiedDate datetime;");
 }
 async function read(sqlString){return (await pool.request().query(sqlString)).recordset;}
@@ -121,6 +121,8 @@ async function provePayroll(){
  // Record defects but continue independent scenarios. Do not claim these are allowed operations.
  const limited=await call('/api/employees',cookie(11,1),'POST',{...payload,empName:'QA unauthorized '+randomUUID()});
  denied(limited,'cashier cannot create employee or set salary');
+ denied(await call('/api/employees',cookie(9,1),'POST',{...payload,empName:'QA partner denied'}),'partner cannot create employee');
+ const managerCreate=await call('/api/employees',cookie(12,4),'POST',{...payload,empName:'QA authorized manager '+randomUUID()});status(managerCreate,201,'HR-page-authorized manager create preserved');
  const duplicate=await call('/api/employees',who,'POST',payload);
  status(duplicate,201,'same name employee can be created');assert.notEqual(duplicate.json.AdvanceExpINID,cat);log('same-name employees have separate advance categories by immutable employee identity');
  // Isolated synthetic branch assignment for real posting route.
@@ -130,6 +132,7 @@ async function provePayroll(){
  // finance-map edit must not allow foreign-tenant or another employee's category, even for a signed manager/admin.
  const fm='/api/admin/employees/'+emp+'/finance-map';
  assert.equal((await call(fm,cookie(11,1),'PATCH',{advanceExpINID:cat})).status,403);
+ status(await call(fm,who,'PATCH',{advanceExpINID:String(cat)}),200,'existing exact own mapping via UI numeric string');
  status(await call(fm,who,'PATCH',{advanceExpINID:130}),400,'foreign tenant category denied');
  status(await call(fm,who,'PATCH',{advanceExpINID:duplicateCat}),409,'another employee advance category denied');
  assert.deepEqual(await read("SELECT ExpINID FROM dbo.TblExpCatEmpMap WHERE EmpID="+emp+" AND IsActive=1"),[{ExpINID:cat}]);
@@ -161,7 +164,7 @@ async function provePayroll(){
  const salaryCommand={month,empId:emp,postingDate:today,dryRun:true};
  const noAgreement=await call(salaryEndpoint,who,'POST',salaryCommand);status(noAgreement,200,'no branch payroll plan preview');assert.equal(noAgreement.json.counts.eligible,0);console.log('HR_SETUP_NOTE saved 7000 base salary requires separately effective branch agreement; salary preview sees no eligible row without it');
  await batch("INSERT dbo.TblEmpBranchPayrollPlan(EmpID,BranchID,PayType,MonthlySalary,EffectiveFrom,IsActive) VALUES("+emp+",1,N'monthly',7000,'"+month+"-01',1)");
- const salaryPreview=await call(salaryEndpoint,who,'POST',salaryCommand);status(salaryPreview,200,'actual salary preview');assert.equal(salaryPreview.json.totalAmount,7000);assert.equal(salaryPreview.json.counts.eligible,1);assert.deepEqual(await state(emp),{balance:0,rows:0,cash:0});
+ const salaryPreview=await call(salaryEndpoint,who,'POST',{...salaryCommand,empId:String(emp)});status(salaryPreview,200,'actual salary preview');assert.equal(salaryPreview.json.totalAmount,7000);assert.equal(salaryPreview.json.counts.eligible,1);assert.deepEqual(await state(emp),{balance:0,rows:0,cash:0});
  denied(await call(salaryEndpoint,cookie(11,1),'POST',{...salaryCommand,dryRun:false}),'cashier salary post');
  const posted=await call(salaryEndpoint,who,'POST',{...salaryCommand,dryRun:false});status(posted,200,'actual monthly salary credit');assert.equal(posted.json.counts.inserted,1);assert.equal(posted.json.counts.errors,0);assert.deepEqual(await state(emp),{balance:7000,rows:1,cash:0});
  const salaryRetry=await call(salaryEndpoint,who,'POST',{...salaryCommand,dryRun:false});status(salaryRetry,200,'salary posting replay');assert.equal(salaryRetry.json.counts.alreadyPosted,1);assert.deepEqual(await state(emp),{balance:7000,rows:1,cash:0});
