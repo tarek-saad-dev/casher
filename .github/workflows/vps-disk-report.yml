@@ -1,10 +1,8 @@
 name: VPS disk report (read only)
 
-# Read only: free space and inodes, the biggest directories and files, journals and logs,
-# docker, old releases and build caches, deleted-but-held files, swap files, and what is
-# growing right now. Deletes nothing. Where the login user cannot read a tree, it retries the
-# same read with `sudo -n` (non-interactive only) so the unreadable part of the disk is
-# measured instead of guessed. The report goes to the job summary as well as the log.
+# Read only: narrows down where the unreadable part of the disk sits without root, checks
+# whether the swap files are configured and needed, and lists what the owner could remove.
+# Deletes nothing.
 
 on:
   workflow_dispatch:
@@ -16,7 +14,7 @@ jobs:
   report:
     if: github.actor == 'tarek-saad-dev'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - name: Configure SSH
         env:
@@ -33,92 +31,69 @@ jobs:
           done
           [[ -s ~/.ssh/known_hosts ]] || exit 1
 
-      - name: Disk analysis (read only)
+      - name: Disk ownership map (read only)
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
         run: |
           set -euo pipefail
-          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" 'bash -s' > "$RUNNER_TEMP/disk-analysis.txt" 2>&1 <<'BASH'
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" 'bash -s' > "$RUNNER_TEMP/disk-map.txt" 2>&1 <<'BASH'
           set -uo pipefail
-          APP=/home/casher/app
           echo "### host $(hostname) at $(date -u +%FT%TZ) as $(id -un) (uid $(id -u))"
           echo
-          echo "== 1. df -h"
-          df -h -x tmpfs -x devtmpfs 2>/dev/null
+          echo "== what this user may sudo"
+          sudo -n -l 2>&1 | head -20
           echo
-          echo "== 1b. df -i"
-          df -i -x tmpfs -x devtmpfs 2>/dev/null
+          echo "== memory and swap"
+          free -h 2>/dev/null
           echo
-          echo "== 1c. sudo without a password?"
-          if sudo -n true 2>/dev/null; then echo "yes"; else echo "no"; fi
+          echo "== swap configuration"
+          grep -n swap /etc/fstab 2>/dev/null || echo "(no swap entries in fstab)"
+          systemctl list-units --type=swap --no-pager 2>/dev/null | head -10
           echo
-          echo "== 2. swap in use"
-          cat /proc/swaps 2>/dev/null
-          swapon --show 2>/dev/null || true
-          ls -lh /home/.swap* 2>/dev/null
+          echo "== mounts"
+          findmnt -no SOURCE,SIZE,USED,AVAIL,TARGET / /home /var /tmp /opt 2>/dev/null
           echo
-          echo "== 3. whole-disk view as the login user (xdev, depth 1)"
-          du -xhd1 / 2>/dev/null | sort -rh | head -20
+          echo "== home directories (owner, mode, size or UNREADABLE)"
+          for d in /home/*; do
+            [ -d "$d" ] || continue
+            owner=$(stat -c '%U:%G %a' "$d" 2>/dev/null)
+            size=$(du -sh "$d" 2>/dev/null | awk '{print $1}')
+            printf '%-34s %-22s %s\n' "$d" "$owner" "${size:-UNREADABLE}"
+          done
           echo
-          echo "== 4. the same view with sudo -n, if allowed"
-          if sudo -n du -xhd1 / >/tmp/root-du.txt 2>/dev/null; then
-            sort -rh /tmp/root-du.txt | head -20
-            echo "-- depth 2 under the biggest trees"
-            for d in /home /var /opt /usr /tmp /root /srv; do
-              echo "-- $d"
-              sudo -n du -xhd2 "$d" 2>/dev/null | sort -rh | head -12
-            done
-            rm -f /tmp/root-du.txt
-          else
-            echo "(sudo -n not available for du; unreadable trees stay unmeasured)"
-          fi
+          echo "== /var/opt and /var/lib (the database and service state)"
+          ls -ld /var/opt /var/opt/* /var/lib/mssql* /root 2>/dev/null
+          for d in /var/opt/* /root; do
+            [ -e "$d" ] || continue
+            owner=$(stat -c '%U:%G %a' "$d" 2>/dev/null)
+            size=$(du -sh "$d" 2>/dev/null | awk '{print $1}')
+            printf '%-34s %-22s %s\n' "$d" "$owner" "${size:-UNREADABLE}"
+          done
           echo
-          echo "== 5. biggest files, as root when allowed"
-          if sudo -n true 2>/dev/null; then
-            sudo -n find / -xdev -type f -size +1G -printf '%s\t%TY-%Tm-%Td\t%p\n' 2>/dev/null | sort -rn | head -30 | awk -F'\t' '{printf "%.1fG\t%s\t%s\n", $1/1073741824, $2, $3}'
-          else
-            find / -xdev -type f -size +1G -printf '%s\t%TY-%Tm-%Td\t%p\n' 2>/dev/null | sort -rn | head -30 | awk -F'\t' '{printf "%.1fG\t%s\t%s\n", $1/1073741824, $2, $3}'
-          fi
+          echo "== sql server service and data path"
+          systemctl is-active mssql-server 2>/dev/null || true
+          grep -iE '^(directory|dump dir|errorlog)' /var/opt/mssql/mssql.conf 2>/dev/null || echo "(mssql.conf not readable)"
+          ls -ld /var/opt/mssql/data 2>/dev/null
           echo
-          echo "== 6. database files"
-          if sudo -n ls -lhS /var/opt/mssql/data 2>/dev/null | head -25; then :; else echo "(mssql data dir not readable)"; fi
-          sudo -n du -sh /var/opt/mssql /var/opt/mssql/data /var/opt/mssql/log 2>/dev/null
+          echo "== biggest readable directories, depth 2, whole disk"
+          du -xhd2 / 2>/dev/null | sort -rh | head -25
           echo
-          echo "== 7. journals and logs"
-          journalctl --disk-usage 2>/dev/null || echo "(journalctl not readable)"
-          du -sh /var/log 2>/dev/null
-          du -xhd1 /var/log 2>/dev/null | sort -rh | head -10
+          echo "== /tmp contents"
+          du -xhd1 /tmp 2>/dev/null | sort -rh | head -12
           echo
-          echo "== 8. deleted but still held open"
-          if command -v lsof >/dev/null 2>&1; then
-            lsof -nP +L1 2>/dev/null | head -30
-            echo "-- approximate total of unlinked regular files"
-            lsof -nP +L1 2>/dev/null | awk '$5=="REG" {s+=$7} END {printf "%.1fG\n", s/1073741824}'
-          else
-            echo "(lsof not available)"
-          fi
+          echo "== node/npm caches and other build leftovers"
+          du -sh /home/*/.npm /home/*/.cache /home/*/.codex /tmp/cut-npm-cache /tmp/tsx-* 2>/dev/null | sort -rh | head -15
           echo
-          echo "== 9. what grew in the last 30 minutes (files over 20M)"
-          find / -xdev -type f -mmin -30 -size +20M -printf '%s\t%TY-%Tm-%TdT%TH:%TM\t%p\n' 2>/dev/null | sort -rn | head -20 | awk -F'\t' '{printf "%.2fG\t%s\t%s\n", $1/1073741824, $2, $3}'
-          echo
-          echo "-- 120 second delta"
-          snap() {
-            df -Pk / 2>/dev/null | awk 'NR>1 {print "df-free-KiB " $4}'
-            du -sk /home /var/log /tmp 2>/dev/null
-          }
-          snap > /tmp/snap-a.txt
-          sleep 120
-          snap > /tmp/snap-b.txt
-          diff -u /tmp/snap-a.txt /tmp/snap-b.txt || true
-          rm -f /tmp/snap-a.txt /tmp/snap-b.txt
+          echo "== journal"
+          journalctl --disk-usage 2>/dev/null
           echo
           echo "### done"
           BASH
           {
-            echo '## VPS disk analysis (read only)'
+            echo '## VPS disk ownership map (read only)'
             echo '```'
-            cat "$RUNNER_TEMP/disk-analysis.txt"
+            cat "$RUNNER_TEMP/disk-map.txt"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          cat "$RUNNER_TEMP/disk-analysis.txt"
+          cat "$RUNNER_TEMP/disk-map.txt"
