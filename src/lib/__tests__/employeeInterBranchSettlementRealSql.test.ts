@@ -1,6 +1,7 @@
 import {afterAll,beforeAll,beforeEach,describe,expect,it,vi} from 'vitest';
 import mssql from 'mssql';
 import {randomUUID} from 'node:crypto';
+import {readFileSync} from 'node:fs';
 const c=vi.hoisted(()=>({pool:null as import('mssql').ConnectionPool|null,id:1000}));
 vi.mock('server-only',()=>({}));
 vi.mock('@/lib/employeeLedgerConfig',()=>({isEmployeeLedgerDualWriteEnabled:()=>true}));
@@ -42,6 +43,9 @@ INSERT dbo.TblSettingValues VALUES(N'SplitClearingMethodID',N'7');
 INSERT dbo.TblEmp VALUES(10,'${tenant}',1); INSERT dbo.TblPaymentMethods VALUES(5,'${tenant}'),(6,'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'),(7,'${tenant}');
 INSERT dbo.TblNewDay VALUES(101,1,'2026-10-15',1),(202,2,'2026-10-15',1);
 `);
+for(const block of readFileSync('db/migrations/add-emp-ledger-entry-active-ref-unique.sql','utf8').split(/^GO\s*$/im))if(block.trim())await c.pool.request().batch(block);
+const index=await c.pool.request().query("SELECT name,is_unique FROM sys.indexes WHERE object_id=OBJECT_ID(N'dbo.TblEmpLedgerEntry') AND name=N'UX_TblEmpLedgerEntry_ActiveRefReason'");
+expect(index.recordset).toEqual([{name:'UX_TblEmpLedgerEntry_ActiveRefReason',is_unique:true}]);
 },60000);
 afterAll(async()=>{await c.pool?.close();});
 beforeEach(async()=>{
