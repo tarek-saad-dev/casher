@@ -105,7 +105,11 @@ export default function NewRevenuePage() {
   const [entryMode,    setEntryMode]    = useState<EntryMode>('regular');
   const [storeIncomeKind, setStoreIncomeKind] = useState<StoreIncomeKind>('other_business_income');
   const [saving,       setSaving]       = useState(false);
+  const savingRef = useRef(false);
+  const createAttempt = useRef<{ signature: string; key: string } | null>(null);
   const [formError,    setFormError]    = useState('');
+  const openBusinessDate = String(openShift?.NewDay ?? '').slice(0, 10);
+  const postingDate = editingId ? formDate : (/^\d{4}-\d{2}-\d{2}$/.test(openBusinessDate) ? openBusinessDate : '');
 
   // Delete
   const [deleteTarget, setDeleteTarget] = useState<IncomeItem | null>(null);
@@ -161,6 +165,7 @@ export default function NewRevenuePage() {
 
   // Reset form
   const resetForm = () => {
+    createAttempt.current = null;
     setEditingId(null);
     setFormDate(today());
     setFormAmount('');
@@ -188,36 +193,46 @@ export default function NewRevenuePage() {
 
   // Save (add or edit)
   const handleSave = async () => {
+    if (savingRef.current) return;
     setFormError('');
-    if (!formDate)              return setFormError('التاريخ مطلوب');
+    if (!postingDate)           return setFormError(editingId ? 'التاريخ مطلوب' : 'تعذر تحديد يوم الوردية المفتوحة، حدّث الصفحة أولاً');
     if (!formAmount || Number(formAmount) <= 0) return setFormError('القيمة يجب أن تكون أكبر من صفر');
     if (entryMode === 'regular' && !formCat) return setFormError('يجب اختيار التصنيف');
     if (!formPm)                return setFormError('يجب اختيار طريقة الدفع');
 
+    savingRef.current = true;
     setSaving(true);
     try {
       const isStoreCreate = !editingId && entryMode === 'store';
       const payload = isStoreCreate
         ? {
-            invDate: formDate,
+            invDate: postingDate,
             amount: Number(formAmount),
             paymentMethodId: Number(formPm),
             notes: formNotes.trim() || STORE_INCOME_KIND_LABELS[storeIncomeKind],
             storeIncomeKind,
-            shiftMoveId: openShift?.ShiftMoveID ?? null,
           }
         : {
-            invDate: formDate,
+            invDate: postingDate,
             amount: Number(formAmount),
             expInId: Number(formCat),
             paymentMethodId: Number(formPm),
             notes: formNotes.trim() || null,
-            shiftMoveId: openShift?.ShiftMoveID ?? null,
           };
 
       const url    = editingId ? `/api/incomes/${editingId}` : '/api/incomes';
       const method = editingId ? 'PATCH' : 'POST';
-      const res    = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      // The session/open shift owns the posting. It is part of the local
+      // attempt identity but must never be sent as client authority.
+      let requestPayload: Record<string, unknown> = payload;
+      if (!editingId) {
+        const signature = JSON.stringify([openShift?.ShiftMoveID ?? null, payload]);
+        if (createAttempt.current?.signature !== signature) {
+          createAttempt.current = { signature, key: crypto.randomUUID() };
+        }
+        requestPayload = { ...payload, idempotencyKey: createAttempt.current.key };
+      }
+      const res    = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(requestPayload) });
       const data   = await res.json();
       if (!res.ok) {
         setFormError(data.error || 'خطأ في الحفظ');
@@ -238,6 +253,7 @@ export default function NewRevenuePage() {
     } catch (e) {
       setFormError(e instanceof Error ? e.message : 'خطأ في الحفظ');
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -408,9 +424,10 @@ export default function NewRevenuePage() {
           {/* Date */}
           <div className="space-y-1.5">
             <Label htmlFor="form-date" className="text-xs text-muted-foreground">التاريخ *</Label>
-            <Input id="form-date" type="date" value={formDate}
-              onChange={e => setFormDate(e.target.value)}
+            <Input id="form-date" type="date" value={postingDate} readOnly={!editingId}
+              onChange={e => { if (editingId) setFormDate(e.target.value); }}
               className="bg-card border-border text-foreground" dir="ltr" />
+            {!editingId && <p className="text-xs text-muted-foreground">يتم تسجيل الإيراد بتاريخ يوم الوردية المفتوحة تلقائيًا.</p>}
           </div>
 
           {/* Amount */}
