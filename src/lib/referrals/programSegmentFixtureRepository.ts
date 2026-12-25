@@ -10,15 +10,16 @@ const validId=(x:number)=>Number.isSafeInteger(x)&&x>0&&x<=2147483647;
  * No financial authorization; real POS/refund semantics still need proof.
  * Counts paid invoices (not necessarily distinct physical visits).
  */
-type SegmentInput={tenantId:string;clientId:number;keys:readonly string[];excludeInvoiceId?:number};
+type SegmentInput={tenantId:string;clientId:number;keys:readonly string[];excludeInvoiceId?:number;recentSince?:Date};
 export async function readCustomerSegmentSnapshot(tx:Transaction,input:SegmentInput){
  const tenantId=parseProgramId(input.tenantId);
  if(!validId(input.clientId)||(input.excludeInvoiceId!==undefined&&!validId(input.excludeInvoiceId)))throw new DraftError('INVALID_SEGMENT_OWNER',400);
  // Parse before querying. Unknown keys never silently qualify.
  matchCustomerSegments(input.keys,{paidInvoiceCount:0,paidSpendMinor:0,loyaltyActive:false,cutClubLinked:false});
  const result=await new sql.Request(tx).input('tenant',sql.UniqueIdentifier,tenantId)
-  .input('client',sql.Int,input.clientId).input('exclude',sql.Int,input.excludeInvoiceId??null).query(`
- SELECT c.ClientID,visits.PaidCount,visits.PaidMinor,loyalty.ActiveCount,
+  .input('client',sql.Int,input.clientId).input('exclude',sql.Int,input.excludeInvoiceId??null)
+  .input('since',sql.DateTime,input.recentSince??null).query(`
+ SELECT c.ClientID,visits.PaidCount,visits.PaidMinor,visits.RecentPaidCount,loyalty.ActiveCount,
   CASE WHEN EXISTS(
    SELECT 1 FROM dbo.CutClubMemberAccount a WITH(HOLDLOCK)
    WHERE a.TenantId=c.TenantId AND a.LegacyClientID=c.ClientID AND a.LinkStatus='ACTIVE'
@@ -33,7 +34,8 @@ export async function readCustomerSegmentSnapshot(tx:Transaction,input:SegmentIn
   LTRIM(RTRIM(c.Mobile)), ' ', ''), '-', ''), '+', ''), '(', ''), ')', '') AS MobileClean) cleaned
  CROSS APPLY(
   SELECT COUNT_BIG(*) AS PaidCount,
-   COALESCE(SUM(CONVERT(DECIMAL(38,0),ROUND(h.GrandTotal*100,0))),0) AS PaidMinor
+   COALESCE(SUM(CONVERT(DECIMAL(38,0),ROUND(h.GrandTotal*100,0))),0) AS PaidMinor,
+   COALESCE(SUM(CASE WHEN @since IS NOT NULL AND h.invDate>=@since THEN 1 ELSE 0 END),0) AS RecentPaidCount
   FROM dbo.TblinvServHead h WITH(HOLDLOCK)
   WHERE h.ClientID=c.ClientID AND h.invType=N'مبيعات' AND h.GrandTotal>0
    AND h.Payment>=h.GrandTotal AND ISNULL(h.PayDue,0)<=0 AND ISNULL(h.isActive,N'no')=N'no'
@@ -51,7 +53,8 @@ export async function readCustomerSegmentSnapshot(tx:Transaction,input:SegmentIn
  const r=result.recordset[0],active=Number(r.ActiveCount);
  if(!Number.isSafeInteger(active)||active<0||active>1||![0,1].includes(Number(r.ClubLinked)))throw new DraftError('AMBIGUOUS_SEGMENT_FACTS',409);
  const facts:CustomerSegmentFacts={paidInvoiceCount:Number(r.PaidCount),paidSpendMinor:Number(r.PaidMinor),loyaltyActive:active===1,cutClubLinked:Number(r.ClubLinked)===1};
- return {facts,segments:matchCustomerSegments(input.keys,facts)};
+ const recentPaidCount=Number(r.RecentPaidCount??0);
+ return {facts,segments:matchCustomerSegments(input.keys,facts),recentPaidCount:Number.isSafeInteger(recentPaidCount)&&recentPaidCount>=0?recentPaidCount:facts.paidInvoiceCount};
 }
 
 /** Retain the original isolated test entrypoint. */

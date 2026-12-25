@@ -4,6 +4,7 @@ import {sql} from '@/lib/db';
 import {assertDisposableReferralTransaction} from './programAllocationFixtureGuard';
 import {parseProgramId} from './programLifecycle';
 import {DraftError,parseDraftSave} from './programDraftContract';
+import {countsAsNewInvitee,lapsedCutoff} from './referralLapsed';
 import {parseReferralCheckoutRequest,priceReferralAtBasisPoints} from './referralCheckoutPolicy';
 import {assertReferralCheckoutCatalogPrices} from './referralCatalogPriceGuard';
 import {readCustomerSegmentSnapshot} from './programSegmentFixtureRepository';
@@ -69,8 +70,9 @@ export async function readReferralProgramSelection(tx:Transaction,input:Referral
   programs.push({...draft.rules,tenantId,programId,version,enabled:true});
  }
  const owner=await readCustomerSegmentSnapshot(tx,{tenantId,clientId:referrerId,keys:[]});
- const invitee=await readCustomerSegmentSnapshot(tx,{tenantId,clientId,keys:[]});
- if(owner.facts.paidInvoiceCount===0||invitee.facts.paidInvoiceCount!==0)fail('SELECTION_NOT_ELIGIBLE');
+ const invitee=await readCustomerSegmentSnapshot(tx,{tenantId,clientId,keys:[],recentSince:lapsedCutoff(now)});
+ // A customer away for 5 months counts as new (owner rule 2026-12-25).
+ if(owner.facts.paidInvoiceCount===0||!countsAsNewInvitee(invitee.facts.paidInvoiceCount,invitee.recentPaidCount))fail('SELECTION_NOT_ELIGIBLE');
  // Compute each requested key from the same two snapshots. Deduplicate and
  // enforce the existing facts contract instead of silently dropping keys.
  const matched=(keys:readonly string[],facts:typeof owner.facts)=>{
