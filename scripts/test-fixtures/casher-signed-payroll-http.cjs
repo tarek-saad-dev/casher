@@ -102,7 +102,7 @@ async function seed(){
 
 async function prepareIdentity(){
  await batch("DROP TABLE dbo.TblEmp; CREATE TABLE dbo.TblEmp(EmpID INT IDENTITY(1,1) PRIMARY KEY,EmpName NVARCHAR(200),TenantId UNIQUEIDENTIFIER NOT NULL,EmploymentType nvarchar(20),PayrollMethod nvarchar(20),DayOffPolicy nvarchar(20),TargetCommissionPercent decimal(10,2),TargetMinSales decimal(10,2),IsPayrollEnabled bit,IsAttendanceExempt bit,DefaultCheckInTime time,DefaultCheckOutTime time,HireDate date,ManualHourlyRate decimal(10,4),DailyRate decimal(10,2),BaseSalary decimal(10,2),Salary decimal(10,2),SalaryType nvarchar(20)); SET IDENTITY_INSERT dbo.TblEmp ON; INSERT dbo.TblEmp(EmpID,EmpName,TenantId) VALUES(7,N'QA fixture employee','"+tenant+"'); SET IDENTITY_INSERT dbo.TblEmp OFF;");
- await batch("DROP TABLE dbo.TblExpINCat; CREATE TABLE dbo.TblExpINCat(ExpINID INT IDENTITY(1,1) PRIMARY KEY,TenantId uniqueidentifier NOT NULL,ExpINType nvarchar(30),CatName nvarchar(200)); ALTER TABLE dbo.TblExpCatEmpMap ADD Notes nvarchar(500),CreatedDate datetime,ModifiedDate datetime;");
+ await batch("DROP TABLE dbo.TblExpINCat; CREATE TABLE dbo.TblExpINCat(ExpINID INT IDENTITY(1,1) PRIMARY KEY,TenantId uniqueidentifier NOT NULL,ExpINType nvarchar(30),CatName nvarchar(40)); ALTER TABLE dbo.TblExpCatEmpMap ADD Notes nvarchar(500),CreatedDate datetime,ModifiedDate datetime;");
 }
 async function read(sqlString){return (await pool.request().query(sqlString)).recordset;}
 async function state(emp){
@@ -114,7 +114,7 @@ async function provePayroll(){
  const payload={empName:name,employmentType:'full_time',payrollMethod:'monthly',monthlySalary:7000,isPayrollEnabled:true,dayOffPolicy:'none'};
  const invalid=await call('/api/employees',who,'POST',{...payload,monthlySalary:0});status(invalid,400,'zero salary rejected');
  denied(await call('/api/employees',null,'POST',payload),'unauthenticated creation');
- const created=await call('/api/employees',who,'POST',payload);status(created,201,'actual create employee and assign monthly salary');const emp=created.json.EmpID,cat=created.json.AdvanceExpINID;assert.ok(emp>10&&cat>140);
+ const created=await call('/api/employees',who,'POST',payload);status(created,201,'actual create employee and assign monthly salary');const emp=created.json.EmpID,cat=created.json.AdvanceExpINID;assert.ok(emp>10&&cat>140);assert.ok(created.json.AdvanceCatName.endsWith('[#'+emp+']'));assert.ok(created.json.AdvanceCatName.length<=40);
  assert.deepEqual(await read("SELECT BaseSalary,PayrollMethod,IsPayrollEnabled FROM dbo.TblEmp WHERE EmpID="+emp),[{BaseSalary:7000,PayrollMethod:'monthly',IsPayrollEnabled:true}]);
  assert.deepEqual(await read("SELECT ExpINID,EmpID,TxnKind,IsActive FROM dbo.TblExpCatEmpMap WHERE EmpID="+emp),[{ExpINID:cat,EmpID:emp,TxnKind:'advance',IsActive:true}]);
  assert.deepEqual(await state(emp),{balance:0,rows:0,cash:0});log('actual signed HR employee create salary 7000, mapped expense category, no premature cash/ledger credit');
