@@ -27,6 +27,7 @@ import {
   describePlatformBootstrapFailure,
   isPlatformBootstrapFailure,
 } from '@/lib/booking/platformBootstrapErrors';
+import { parseBookingUtm } from '@/lib/migrations/ensureBookingUtmColumns';
 
 export const runtime = 'nodejs';
 
@@ -117,6 +118,7 @@ export async function POST(req: NextRequest) {
       holdKey: typeof body.holdKey === 'string' ? body.holdKey : null,
       customer,
       notes: typeof body.notes === 'string' ? body.notes : null,
+      utm: parseBookingUtm(body.utm),
       clientRequestId:
         typeof body.clientRequestId === 'string'
           ? body.clientRequestId
