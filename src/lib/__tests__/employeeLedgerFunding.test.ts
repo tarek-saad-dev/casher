@@ -127,6 +127,7 @@ describe('employeeLedgerFundingService', () => {
       { recordset: [{ PaymentID: 2 }] },
     ]));
     txQueryResults = [
+      { recordset: [] },
       { recordset: [{ Balance: 200 }] },
       { recordset: [{ ExpINID: 55 }] },
       { recordset: [{ ID: 501 }] },
@@ -136,6 +137,7 @@ describe('employeeLedgerFundingService', () => {
     const { executeEmployeeFunding } = await import('@/lib/services/employeeLedgerFundingService');
     const result = await executeEmployeeFunding({
       empId: 3,
+      idempotencyKey: 'funding-unit-key',
       amount: 300,
       paymentMethodId: 2,
       date: '2026-07-10',
@@ -175,7 +177,7 @@ describe('employeeLedgerFundingService', () => {
       }
       async query() {
         queryCount++;
-        if (queryCount === 4) {
+        if (queryCount === 5) {
           throw new Error('ledger insert failed');
         }
         const res = txQueryResults[txQueryIdx] ?? { recordset: [], rowsAffected: [0] };
@@ -185,6 +187,7 @@ describe('employeeLedgerFundingService', () => {
     };
 
     txQueryResults = [
+      { recordset: [] },
       { recordset: [{ Balance: 0 }] },
       { recordset: [{ ExpINID: 55 }] },
       { recordset: [{ ID: 501 }] },
@@ -195,6 +198,7 @@ describe('employeeLedgerFundingService', () => {
 
     await expect(executeEmployeeFunding({
       empId: 3,
+      idempotencyKey: 'funding-unit-key',
       amount: 100,
       paymentMethodId: 2,
       date: '2026-07-10',
@@ -212,6 +216,7 @@ describe('employeeLedgerFundingService', () => {
 
     await expect(executeEmployeeFunding({
       empId: 3,
+      idempotencyKey: 'funding-unit-key',
       amount: 100,
       paymentMethodId: 2,
       date: '2026-07-10',
@@ -223,6 +228,7 @@ describe('employeeLedgerFundingService', () => {
   it('funding increases balance available for payout', async () => {
     process.env.EMP_LEDGER_DUAL_WRITE_ENABLED = 'true';
     txQueryResults = [
+      { recordset: [] },
       { recordset: [{ Balance: 0 }] },
       { recordset: [{ ExpINID: 55 }] },
       { recordset: [{ ID: 501 }] },
@@ -237,6 +243,7 @@ describe('employeeLedgerFundingService', () => {
     const { executeEmployeeFunding } = await import('@/lib/services/employeeLedgerFundingService');
     const funding = await executeEmployeeFunding({
       empId: 3,
+      idempotencyKey: 'funding-unit-key',
       amount: 500,
       paymentMethodId: 2,
       date: '2026-07-10',
@@ -261,6 +268,7 @@ describe('employeeLedgerFundingService', () => {
     const { executeEmployeePayout } = await import('@/lib/services/employeeLedgerPayoutService');
     const payout = await executeEmployeePayout({
       empId: 3,
+      idempotencyKey: 'funding-unit-key',
       amount: 200,
       paymentMethodId: 2,
       payoutDate: '2026-07-11',

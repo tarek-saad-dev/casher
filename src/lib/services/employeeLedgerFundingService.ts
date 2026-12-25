@@ -15,6 +15,7 @@ import type { EmpLedgerFundingResponse } from '@/lib/types/employee-ledger';
 import { getCairoInvTimeDotStr } from '@/lib/businessDate';
 import { ensureTenantFinanceCategory } from '@/platform/masterData/financeCategories';
 import { resolveLegacyBranchTenantId } from '@/platform/masterData/tenantScope';
+import { EmployeeCashCommandInputError, EmployeeCashCommandConflict, createEmployeeCashIntent, findEmployeeCashReplay, registerEmployeeCashReceipt } from '@/apps/treasury/public/employeeCashReceiptIdempotency';
 
 export const EMPLOYEE_FUNDING_CATEGORY_NAME = 'تمويل من موظف';
 export { EMP_LEDGER_REASON_EMPLOYEE_FUNDING };
@@ -101,6 +102,7 @@ export async function executeEmployeeFunding(params: {
   branchId: number;
   /** Nullable only for legacy records predating the business-day migration. */
   businessDayId: number | null;
+  idempotencyKey?: string;
 }): Promise<EmpLedgerFundingResponse> {
   if (!isEmployeeLedgerDualWriteEnabled()) {
     throw new EmployeeLedgerFundingError(
@@ -108,13 +110,13 @@ export async function executeEmployeeFunding(params: {
     );
   }
 
-  if (!params.empId || params.empId <= 0) {
+  if (!Number.isSafeInteger(params.empId) || params.empId <= 0 || params.empId>2147483647) {
     throw new EmployeeLedgerFundingError('يجب اختيار الموظف');
   }
-  if (!params.amount || params.amount <= 0) {
+  if (!Number.isFinite(params.amount) || params.amount <= 0 || params.amount > 99999999.99 || Math.abs(params.amount*100-Math.round(params.amount*100)) > 1e-6) {
     throw new EmployeeLedgerFundingError('يجب إدخال مبلغ صحيح أكبر من صفر');
   }
-  if (!params.paymentMethodId || params.paymentMethodId <= 0) {
+  if (!Number.isSafeInteger(params.paymentMethodId) || params.paymentMethodId <= 0 || params.paymentMethodId>2147483647) {
     throw new EmployeeLedgerFundingError('يجب اختيار طريقة الدفع');
   }
   if (!DATE_RE.test(params.date)) {
@@ -135,6 +137,7 @@ export async function executeEmployeeFunding(params: {
   const amount = roundMoney(params.amount);
   const db = await getPool();
   const tenantId = await resolveLegacyBranchTenantId(params.branchId);
+  const intent=createEmployeeCashIntent({kind:'employee_funding',tenantId,branchId:params.branchId,businessDayId:params.businessDayId,shiftMoveId:null,date:params.date,empId:params.empId,methodId:params.paymentMethodId,userId:params.createdByUserId??null,amount,extras:[params.notes?.trim()??null],idempotencyKey:params.idempotencyKey});
 
   const empResult = await db.request()
     .input('empId', sql.Int, params.empId)
@@ -169,6 +172,12 @@ export async function executeEmployeeFunding(params: {
   await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
 
   try {
+    const replay=await findEmployeeCashReplay(transaction,intent);
+    if(replay){
+      await transaction.commit();
+      return {success:true,cashMoveId:replay.cashMoveId,ledgerEntryId:replay.ledgerEntryId,employeeName,amount,
+        previousBalance:replay.previousBalance,newBalance:replay.newBalance,ledgerDualWrite:true,idempotentReplay:true};
+    }
     const previousBalance = await getEmployeeAllTimeBalance(params.empId, transaction);
     const fundingExpINID = await ensureEmployeeFundingIncomeCategory(transaction, tenantId);
     const newInvID = await allocateInvID(transaction, 'TblCashMove', 'ايرادات', 5000);
@@ -216,7 +225,7 @@ export async function executeEmployeeFunding(params: {
     });
 
     const newBalance = roundMoney(previousBalance + amount);
-
+    await registerEmployeeCashReceipt(transaction,intent,cashMoveId,previousBalance);
     await transaction.commit();
 
     return {
@@ -236,7 +245,7 @@ export async function executeEmployeeFunding(params: {
       /* already rolled back */
     }
 
-    if (err instanceof EmployeeLedgerFundingError || err instanceof EmployeeLedgerDualWriteError) {
+    if (err instanceof EmployeeLedgerFundingError || err instanceof EmployeeLedgerDualWriteError || err instanceof EmployeeCashCommandInputError || err instanceof EmployeeCashCommandConflict) {
       throw err;
     }
 
