@@ -12,6 +12,7 @@ import { GET as inventoryItem } from '@/app/api/public/client/inventory/[invento
 import { GET as storeItem } from '@/app/api/public/client/store/items/[itemId]/route';
 import { POST as mystery } from '@/app/api/public/client/store/open-box/route';
 import { PATCH as clientUpdate } from '@/app/api/client/update/route';
+import { GET as clientLookup } from '@/app/api/client/lookup/route';
 
 describe('CUT CLUB old public clientId routes fail closed once member wallets are enabled',()=>{
   it('never issues a synthetic referral code even when member wallets are disabled',async()=>{
@@ -25,7 +26,7 @@ describe('CUT CLUB old public clientId routes fail closed once member wallets ar
   it.each([
     ['balance',balance],['activity',activity],['rewards',rewards],
     ['inventory',inventory],['store',store],['referral',referral],
-    ['phone-profile',profile],['coins-buy',buy],['open-box',mystery],['legacy-redeem',redeem],['client-update',clientUpdate],
+    ['phone-profile',profile],['coins-buy',buy],['open-box',mystery],['legacy-redeem',redeem],['client-update',clientUpdate],['client-lookup',clientLookup],
   ])('%s cannot read/mutate by guessing a customer id or phone',async(_name,handler)=>{
     // There must be no database connection, auth bypass or runtime side effect.
     // The retired route ignores all untrusted input and returns 403 immediately.
