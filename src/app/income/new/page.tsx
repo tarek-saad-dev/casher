@@ -108,6 +108,8 @@ export default function NewRevenuePage() {
   const savingRef = useRef(false);
   const createAttempt = useRef<{ signature: string; key: string } | null>(null);
   const [formError,    setFormError]    = useState('');
+  const openBusinessDate = String(openShift?.NewDay ?? '').slice(0, 10);
+  const postingDate = editingId ? formDate : (/^\d{4}-\d{2}-\d{2}$/.test(openBusinessDate) ? openBusinessDate : '');
 
   // Delete
   const [deleteTarget, setDeleteTarget] = useState<IncomeItem | null>(null);
@@ -193,7 +195,7 @@ export default function NewRevenuePage() {
   const handleSave = async () => {
     if (savingRef.current) return;
     setFormError('');
-    if (!formDate)              return setFormError('التاريخ مطلوب');
+    if (!postingDate)           return setFormError(editingId ? 'التاريخ مطلوب' : 'تعذر تحديد يوم الوردية المفتوحة، حدّث الصفحة أولاً');
     if (!formAmount || Number(formAmount) <= 0) return setFormError('القيمة يجب أن تكون أكبر من صفر');
     if (entryMode === 'regular' && !formCat) return setFormError('يجب اختيار التصنيف');
     if (!formPm)                return setFormError('يجب اختيار طريقة الدفع');
@@ -204,14 +206,14 @@ export default function NewRevenuePage() {
       const isStoreCreate = !editingId && entryMode === 'store';
       const payload = isStoreCreate
         ? {
-            invDate: formDate,
+            invDate: postingDate,
             amount: Number(formAmount),
             paymentMethodId: Number(formPm),
             notes: formNotes.trim() || STORE_INCOME_KIND_LABELS[storeIncomeKind],
             storeIncomeKind,
           }
         : {
-            invDate: formDate,
+            invDate: postingDate,
             amount: Number(formAmount),
             expInId: Number(formCat),
             paymentMethodId: Number(formPm),
@@ -422,9 +424,10 @@ export default function NewRevenuePage() {
           {/* Date */}
           <div className="space-y-1.5">
             <Label htmlFor="form-date" className="text-xs text-muted-foreground">التاريخ *</Label>
-            <Input id="form-date" type="date" value={formDate}
-              onChange={e => setFormDate(e.target.value)}
+            <Input id="form-date" type="date" value={postingDate} readOnly={!editingId}
+              onChange={e => { if (editingId) setFormDate(e.target.value); }}
               className="bg-card border-border text-foreground" dir="ltr" />
+            {!editingId && <p className="text-xs text-muted-foreground">يتم تسجيل الإيراد بتاريخ يوم الوردية المفتوحة تلقائيًا.</p>}
           </div>
 
           {/* Amount */}
