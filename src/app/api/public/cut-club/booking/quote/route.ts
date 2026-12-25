@@ -23,9 +23,9 @@ export async function POST(req: NextRequest) {
   if (!bookingPricingEngineEnabled()) return respond({ ok: false, code: "PRICING_DISABLED" }, 404);
   try {
     const body = parseBookingQuoteRequest(await req.json().catch(() => null));
-    const cart = await quoteMemberBooking(req.headers.get("x-cut-club-session"), body);
-    if (!cart) return respond({ ok: false, code: "SESSION_REQUIRED" }, 401);
-    return respond(toBookingQuoteResponse(cart));
+    const quoted = await quoteMemberBooking(req.headers.get("x-cut-club-session"), body);
+    if (!quoted) return respond({ ok: false, code: "SESSION_REQUIRED" }, 401);
+    return respond(toBookingQuoteResponse(quoted.cart, quoted.perks));
   } catch (err) {
     if (err instanceof BookingQuoteError) return respond({ ok: false, code: err.code }, err.status);
     if (err instanceof ClubAuthError) return respond({ ok: false, code: err.code }, err.status);

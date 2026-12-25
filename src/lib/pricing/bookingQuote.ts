@@ -3,8 +3,8 @@ import { getCutClubSession } from "@/lib/cut-club/memberOtp";
 import { resolvePublicBookingBranchContext } from "@/lib/booking/publicBookingBranchContext";
 import { resolveSelectedBookingServices } from "@/lib/booking/bookingServiceDuration";
 import { quoteCart } from "./quote";
-import { cutClubVoucherSource, sqlVoucherReader } from "./sources/cutClubVoucher";
-import type { DiscountSource, PricedCart, PricingLine } from "./types";
+import { cutClubVoucherSource, sqlVoucherReader, voucherRowToCandidate } from "./sources/cutClubVoucher";
+import type { BenefitCandidate, DiscountSource, PricedCart, PricingLine } from "./types";
 import type { BookingQuoteRequest } from "./bookingQuoteRequest";
 export { BookingQuoteError, parseBookingQuoteRequest, type BookingQuoteRequest } from "./bookingQuoteRequest";
 
@@ -26,7 +26,10 @@ export function bookingDiscountSources(): DiscountSource[] {
  * always re-read on the server; the browser never sends a price.
  * Returns null when the session is missing or not linked to a customer.
  */
-export async function quoteMemberBooking(sessionToken: unknown, req: BookingQuoteRequest): Promise<PricedCart | null> {
+export async function quoteMemberBooking(
+  sessionToken: unknown,
+  req: BookingQuoteRequest,
+): Promise<{ cart: PricedCart; perks: BenefitCandidate[] } | null> {
   const member = await getCutClubSession(sessionToken);
   if (!member) return null;
   const clientId = member.linkStatus === "ACTIVE" ? member.legacyClientId : null;
@@ -35,6 +38,16 @@ export async function quoteMemberBooking(sessionToken: unknown, req: BookingQuot
     purpose: "public_booking",
     expectedTenantId: member.tenantId,
   });
+  const at = req.at ? new Date(req.at) : new Date();
+  // Perks: every service-bound voucher the member can use, so the booking screens
+  // can mark any service card before it is picked. One small indexed read.
+  const perks: BenefitCandidate[] = clientId
+    ? (await sqlVoucherReader({ tenantId: member.tenantId, clientId, proIds: [], bookingId: null }))
+        .map((r) => voucherRowToCandidate(r, at)).filter((c): c is BenefitCandidate => c !== null)
+    : [];
+  if (req.serviceIds.length === 0) {
+    return { cart: { lines: [], subtotal: 0, discount: 0, total: 0, cartBenefit: null, reservations: [], engine: "booking-pricing@1" }, perks };
+  }
   const resolved = await resolveSelectedBookingServices({ branchContext: branch, serviceIds: [...req.serviceIds] });
   const lines: PricingLine[] = resolved.services.map((s, i) => ({
     lineId: String(i),
@@ -43,23 +56,28 @@ export async function quoteMemberBooking(sessionToken: unknown, req: BookingQuot
     listPrice: s.price,
     nameAr: s.nameAr,
   }));
-  return quoteCart(
+  const cart = await quoteCart(
     {
       tenantId: member.tenantId,
       branchId: branch.branchId,
-      at: req.at ? new Date(req.at) : new Date(),
+      at,
       clientId,
       lines,
       excludedRefs: req.excludedRefs,
     },
     bookingDiscountSources(),
   );
+  return { cart, perks };
 }
 
 /** Wire shape for the website: no inventory ids beyond the ref the owner already sees. */
-export function toBookingQuoteResponse(cart: PricedCart) {
+export function toBookingQuoteResponse(cart: PricedCart, perks: readonly BenefitCandidate[] = []) {
   return {
     ok: true as const,
+    perks: perks.slice(0, 50).map((p) => ({
+      ref: p.ref, source: p.sourceId, serviceId: p.targetProId ?? null, percent: p.percent ?? null,
+      labelAr: p.labelAr, labelEn: p.labelEn ?? null, expiresAt: p.expiresAt ?? null,
+    })),
     engine: cart.engine,
     subtotal: cart.subtotal,
     discount: cart.discount,

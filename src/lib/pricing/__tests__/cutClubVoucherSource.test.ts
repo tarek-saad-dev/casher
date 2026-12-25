@@ -54,7 +54,8 @@ describe("parseBookingQuoteRequest", () => {
   });
   it("rejects bad input", () => {
     expect(() => parseBookingQuoteRequest({ branchCode: "x y", serviceIds: [1] })).toThrow();
-    expect(() => parseBookingQuoteRequest({ branchCode: "GLEEM", serviceIds: [] })).toThrow();
+    expect(parseBookingQuoteRequest({ branchCode: "GLEEM", serviceIds: [] }).serviceIds).toEqual([]);
+    expect(() => parseBookingQuoteRequest({ branchCode: "GLEEM", serviceIds: Array(13).fill(1) })).toThrow();
     expect(() => parseBookingQuoteRequest({ branchCode: "GLEEM", serviceIds: [1.5] })).toThrow();
   });
 });

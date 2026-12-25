@@ -96,7 +96,7 @@ export const sqlVoucherReader: VoucherReader = async ({ tenantId, clientId, proI
       AND (i.UsedBookingID IS NULL OR i.UsedBookingID = @bookingId OR NOT ${LIVE_HOLD_SQL})
       AND (i.ExpiresAt IS NULL OR i.ExpiresAt > GETDATE())
       AND s.ItemType IN ('FREE_SERVICE','DISCOUNT_PERCENT')
-      AND s.ServiceID IN (${ids.map((_, i) => "@p" + i).join(",")})
+      ${ids.length ? `AND s.ServiceID IN (${ids.map((_, i) => "@p" + i).join(",")})` : "AND s.ServiceID IS NOT NULL"}
     ORDER BY i.ExpiresAt ASC, i.InventoryID ASC
   `);
   return result.recordset;
