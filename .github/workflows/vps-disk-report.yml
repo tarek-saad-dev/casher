@@ -37,6 +37,10 @@ jobs:
         run: |
           ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" 'bash -s' <<'BASH'
           echo "== free space"; df -h / /home /tmp /var/opt/mssql 2>/dev/null | sort -u
+          echo "== biggest top-level folders (what this user can read)"; du -xh --max-depth=2 / 2>/dev/null | sort -rh | head -30
+          echo "== biggest files over 2G (readable)"; find / -xdev -type f -size +2G -printf '%s %TY-%Tm-%Td %p\n' 2>/dev/null | sort -rn | head -20 | awk '{printf "%.1fG %s %s\n",$1/1073741824,$2,$3}'
+          echo "== docker"; docker system df 2>/dev/null || echo "(no docker access)"
+          echo "== journal"; journalctl --disk-usage 2>/dev/null || true
           echo "== biggest folders under /home (depth 3)"; du -xh --max-depth=3 /home 2>/dev/null | sort -rh | head -25
           echo "== migration run folders"; du -sh /home/casher/migration-runs/* 2>/dev/null | sort -rh | head -15
           echo "== casher releases / backups"; ls -1d /home/casher/app.* /home/casher/releases/* 2>/dev/null | head -20; du -sh /home/casher/releases 2>/dev/null
