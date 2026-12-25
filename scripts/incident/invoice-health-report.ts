@@ -21,6 +21,14 @@ async function main() {
   const { getPool, closePool } = await import('../../src/lib/db');
   try {
     const pool = await getPool();
+    const cols = await pool.request().query<{ T: string; C: string; Ty: string; L: number | null; N: string }>(`
+      SELECT TABLE_NAME AS T, COLUMN_NAME AS C, DATA_TYPE AS Ty, CHARACTER_MAXIMUM_LENGTH AS L, IS_NULLABLE AS N
+      FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA='dbo' AND TABLE_NAME IN ('TblinvServDetail','TblinvServHead','TblCashMove','TblinvServPayment')
+        AND DATA_TYPE IN ('nvarchar','varchar','nchar','char') ORDER BY TABLE_NAME, ORDINAL_POSITION`);
+    for (const r of cols.recordset) console.log(`col ${r.T}.${r.C} ${r.Ty}(${r.L}) null=${r.N}`);
+    const trg = await pool.request().query<{ T: string; N: string; D: number }>(`
+      SELECT OBJECT_NAME(parent_id) AS T, name AS N, is_disabled AS D FROM sys.triggers WHERE parent_id IN (OBJECT_ID('dbo.TblinvServDetail'),OBJECT_ID('dbo.TblinvServHead'),OBJECT_ID('dbo.TblCashMove'))`);
+    for (const r of trg.recordset) console.log(`trigger ${r.T}.${r.N} disabled=${r.D}`);
     console.log('Release mode: ' + (process.env.PRODUCT_TARGET_RELEASE_MODE ?? '(not set)'));
     const hours = await pool.request().query<{ BranchID: number; Hr: number; N: number }>(`
       SELECT h.BranchID, DATEPART(hour, DATEADD(hour,-2,CAST(h.invDate AS datetime)+CAST(h.invTime AS datetime))) AS Hr, COUNT_BIG(*) AS N
