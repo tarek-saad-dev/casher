@@ -19,10 +19,10 @@ export const PUBLIC_EXACT_ROUTES = [
   '/api/permissions/my-access',
   // Public bilingual services catalog (CORS-enabled; used by external price pages).
   '/api/services/catalog',
-  // Public client website (cutsaloon.com via nginx) — narrow exact paths only.
+  // Retired public client website routes (cutsaloon.com via nginx) — narrow exact paths only.
+  // Both handlers return 403 without opening the database; kept here so the website gets that
+  // JSON answer instead of a login redirect.
   '/api/client/lookup',
-  // Retired: the handler returns 403 without opening the database. Kept here so the website gets
-  // that JSON answer instead of a login redirect.
   '/api/client/update',
   // Uptime/readiness probes — no session, no tenant data, no infrastructure metadata.
   '/api/health/live',
