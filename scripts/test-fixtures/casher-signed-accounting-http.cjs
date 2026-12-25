@@ -278,7 +278,7 @@ async function proveNormalTargetQueue(){
  assert.deepEqual(q,[{EmpID:7,BranchID:1,RequestedVersion:1,LastReason:'invoice_create',SourceType:'TblinvServHead'},{EmpID:8,BranchID:2,RequestedVersion:1,LastReason:'invoice_create',SourceType:'TblinvServHead'}]);
  log('two service sales in two branches enqueue exactly one durable recalculation each despite retry');
 }
-async function proveNormalTargetLedger(){
+async function proveNormalTargetLedger(expectedSales=200,expectedTarget=20){
  for(let i=0;i<60;i++){
   const r=(await pool.request().query("SELECT COUNT(*) AS n FROM dbo.TblEmpTargetRecalcRequest WHERE Status=N'completed' AND RequestedVersion=ProcessedVersion")).recordset[0];
   if(r.n===2)break;const failed=(await pool.request().query("SELECT COUNT(*) AS n FROM dbo.TblEmpTargetRecalcRequest WHERE Status=N'failed'")).recordset[0]; if(failed.n>0)break;await new Promise(x=>setTimeout(x,1000));
@@ -287,8 +287,26 @@ async function proveNormalTargetLedger(){
  console.log('ORDINARY_TARGET_QUEUE_FINAL',JSON.stringify(q));
  const ledger=(await pool.request().query("SELECT d.EmpID,d.BranchID,d.NetSalesAfterDiscount,d.TargetAmount,l.EntryReason,l.EntryDirection,l.Amount,l.CashMoveID FROM dbo.TblEmpDailyTarget d JOIN dbo.TblEmpLedgerEntry l ON l.RefID=d.ID AND l.RefType=N'TblEmpDailyTarget' ORDER BY d.BranchID")).recordset;
  console.log('ORDINARY_TARGET_LEDGER_ACTUAL',JSON.stringify(ledger));
- assert.deepEqual(ledger,[{EmpID:7,BranchID:1,NetSalesAfterDiscount:200,TargetAmount:20,EntryReason:'target',EntryDirection:'credit',Amount:20,CashMoveID:null},{EmpID:8,BranchID:2,NetSalesAfterDiscount:200,TargetAmount:20,EntryReason:'target',EntryDirection:'credit',Amount:20,CashMoveID:null}]);
- log('10 percent normal target creates one 20 EGP noncash ledger credit per 200 EGP service sale');
+ assert.deepEqual(ledger,[{EmpID:7,BranchID:1,NetSalesAfterDiscount:expectedSales,TargetAmount:expectedTarget,EntryReason:'target',EntryDirection:'credit',Amount:expectedTarget,CashMoveID:null},{EmpID:8,BranchID:2,NetSalesAfterDiscount:expectedSales,TargetAmount:expectedTarget,EntryReason:'target',EntryDirection:'credit',Amount:expectedTarget,CashMoveID:null}]);
+ log('10 percent normal target per branch net='+expectedSales+' credit='+expectedTarget+' cash unaffected');
 }
-async function main(){try{pool=await new sql.ConnectionPool({server:'127.0.0.1',port:1433,database:'last132_agent',user:'drvo_agent',password,options:{encrypt:false,trustServerCertificate:true},requestTimeout:60000}).connect();await seed();await seedOrdinaryTarget();for(const [mode,u,b] of [['legacy',7,1],['extracted',8,2]]){await boot(mode,'off');await proveServiceWidth(u,b,'serv',mode+' target');for(let i=0;i<30;i++){const q=(await pool.request().input('b',sql.Int,b).query("SELECT Status FROM dbo.TblEmpTargetRecalcRequest WHERE BranchID=@b")).recordset;if(q.length&&q.every(x=>['completed','failed'].includes(x.Status)))break;await new Promise(x=>setTimeout(x,1000));}await stop();}await proveNormalTargetQueue();await proveNormalTargetLedger();}finally{await stop();if(pool)await pool.close();}}
+
+async function proveTaggedProductInvoice(u,b,mixed){
+ const who=cookie(u,b),before=await snapshot(b),emp=b===1?7:8;
+ const product={proId:100,empId:emp,sPrice:500,qty:1,dis:0,disVal:0,bonus:0,notes:'QA legacy attributed product'};
+ const service={proId:39,empId:emp,sPrice:200,qty:1,dis:0,disVal:0,bonus:0,notes:'QA mixed service'};
+ const total=mixed?700:500;
+ const payload={...saleBody(null),items:mixed?[product,service]:[product],dis:0,grandTotal:total,payCash:total,payVisa:0,paymentAllocations:[{paymentMethodId:1,amount:total}],notes:mixed?'QA legacy mixed':'QA legacy all-product'};
+ const r=await call('/api/sales',who,'POST',payload);status(r,201,'legacy tagged product checkout');const id=r.json.invID;
+ const replay=await call('/api/sales',who,'POST',payload);status(replay,200,'tagged product replay');assert.equal(replay.json.invID,id);assert.equal(replay.json.replayed,true);
+ assert.deepEqual(await snapshot(b),{...before,invoices:before.invoices+1,cash:before.cash+1,stock:before.stock-1});
+ const lines=(await pool.request().input('id',sql.Int,id).query("SELECT ProType,EmpID,ProID FROM dbo.TblinvServDetail WHERE invID=@id AND invType=N'مبيعات' ORDER BY ProID")).recordset;
+ assert.deepEqual(lines,mixed?[{ProType:'serv',EmpID:emp,ProID:39},{ProType:'pro',EmpID:emp,ProID:100}]:[{ProType:'pro',EmpID:emp,ProID:100}]);
+ log('legacy '+(mixed?'mixed':'all-product')+' employee-attributed invoice '+total+', one receipt and stock decrement branch '+b);
+}
+async function waitForBranchQueue(b,version){
+ for(let i=0;i<30;i++){const q=(await pool.request().input('b',sql.Int,b).query("SELECT Status,RequestedVersion,ProcessedVersion,LastError FROM dbo.TblEmpTargetRecalcRequest WHERE BranchID=@b")).recordset;if(q.length===1&&q[0].RequestedVersion===version&&['completed','failed'].includes(q[0].Status)){assert.equal(q[0].Status,'completed',JSON.stringify(q));assert.equal(q[0].ProcessedVersion,version);return;}await new Promise(x=>setTimeout(x,1000));}throw Error('ordinary target queue failed to finish expected version '+version+' branch '+b);
+}
+
+async function main(){try{pool=await new sql.ConnectionPool({server:'127.0.0.1',port:1433,database:'last132_agent',user:'drvo_agent',password,options:{encrypt:false,trustServerCertificate:true},requestTimeout:60000}).connect();await seed();await seedOrdinaryTarget();for(const [mode,u,b] of [['legacy',7,1],['extracted',8,2]]){await boot(mode,'off');await proveServiceWidth(u,b,'serv',mode+' target');for(let i=0;i<30;i++){const q=(await pool.request().input('b',sql.Int,b).query("SELECT Status FROM dbo.TblEmpTargetRecalcRequest WHERE BranchID=@b")).recordset;if(q.length&&q.every(x=>['completed','failed'].includes(x.Status)))break;await new Promise(x=>setTimeout(x,1000));}await stop();}await proveNormalTargetQueue();await proveNormalTargetLedger();for(const [mode,u,b] of [['legacy',7,1],['extracted',8,2]]){await boot(mode,'off');await proveTaggedProductInvoice(u,b,false);await waitForBranchQueue(b,2);await stop();}await proveNormalTargetLedger(200,20);for(const [mode,u,b] of [['legacy',7,1],['extracted',8,2]]){await boot(mode,'off');await proveTaggedProductInvoice(u,b,true);await waitForBranchQueue(b,3);await stop();}await proveNormalTargetLedger(900,90);}finally{await stop();if(pool)await pool.close();}}
 main().catch(e=>{console.error('SIGNED_ACCOUNTING_FAILED',e);process.exitCode=1;});
