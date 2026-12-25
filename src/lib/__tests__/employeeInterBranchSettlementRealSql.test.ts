@@ -138,4 +138,34 @@ it('replays and reverses a proven historical same-ref pair on the branch-scoped 
  }
 },30000);
 
+const undoCommand=(posted:{settlementId:number})=>({settlementId:posted.settlementId,tenantId:tenant,authorizedBranchIds:[1,2],cashConfirmed:true,settlementDate:'2026-10-15',voidReason:'QA malformed evidence',voidedByUserId:12,sourceBusinessDayId:101,destBusinessDayId:202});
+it('does not replay or reverse a cash leg with a false invoice type',async()=>{
+ const p=fixture(),posted=await executeInterBranchSettlement(p);
+ await c.pool!.request().input('cash',mssql.Int,posted.sourceCashMoveId).query("UPDATE dbo.TblCashMove SET invType=N'ايرادات' WHERE ID=@cash");
+ await expect(executeInterBranchSettlement(p)).rejects.toThrow();
+ await expect(voidInterBranchSettlement(undoCommand(posted))).rejects.toThrow();
+ expect(await counts()).toEqual({headers:1,cash:3,ledger:4});
+});
+it('does not replay or reverse a cash category belonging to a different tenant',async()=>{
+ const p=fixture(),posted=await executeInterBranchSettlement(p);
+ await c.pool!.request().input('cash',mssql.Int,posted.sourceCashMoveId).query("UPDATE dbo.TblExpINCat SET TenantId='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' WHERE ExpINID=(SELECT ExpINID FROM dbo.TblCashMove WHERE ID=@cash)");
+ await expect(executeInterBranchSettlement(p)).rejects.toThrow();
+ await expect(voidInterBranchSettlement(undoCommand(posted))).rejects.toThrow();
+ expect(await counts()).toEqual({headers:1,cash:3,ledger:4});
+});
+it('does not replay altered cash methods belonging to a different tenant',async()=>{
+ const p=fixture(),posted=await executeInterBranchSettlement(p);
+ await c.pool!.request().input('src',mssql.Int,posted.sourceCashMoveId).input('dst',mssql.Int,posted.destCashMoveId).query("UPDATE dbo.TblCashMove SET PaymentMethodID=6 WHERE ID IN(@src,@dst)");
+ await expect(executeInterBranchSettlement({...p,paymentMethodId:6})).rejects.toThrow();
+ await expect(voidInterBranchSettlement(undoCommand(posted))).rejects.toThrow();
+ expect(await counts()).toEqual({headers:1,cash:3,ledger:4});
+});
+it('does not replay or reverse an otherwise valid pair with an unrelated extra live cash-linked ledger entry',async()=>{
+ const p=fixture(),posted=await executeInterBranchSettlement(p);
+ await c.pool!.request().input('cash',mssql.Int,posted.sourceCashMoveId).query("INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID,CashMoveID,IsVoided) VALUES(1,10,'2026-10-15',N'debit',N'adjustment',1,'2026-10',N'FixtureExtraUnrelated',999,@cash,0)");
+ await expect(executeInterBranchSettlement(p)).rejects.toThrow();
+ await expect(voidInterBranchSettlement(undoCommand(posted))).rejects.toThrow();
+ expect(await counts()).toEqual({headers:1,cash:3,ledger:5});
+});
+
 });
