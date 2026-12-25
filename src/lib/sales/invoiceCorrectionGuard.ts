@@ -203,14 +203,14 @@ export async function proveInvoiceCorrection(tx:Transaction,args:{
 
 /** Lock the invoice's still-open business day and pick the open shift that records a refund for a sale whose
  * own shift is closed: the actor's open shift on that branch/day, else the latest open shift there. */
-async function lockSameDayRefundShift(tx:Transaction,ownership:CorrectionOwnership,actorUserId?:number,preferShiftId?:number):Promise<number>{
+async function lockSameDayRefundShift(tx:Transaction,ownership:CorrectionOwnership,actorUserId?:number):Promise<number>{
   try { await lockOpenBusinessDay(tx,{branchId:ownership.branchId,businessDayId:ownership.businessDayId!}); }
   catch { fail('لا يمكن تعديل أو مسح فاتورة يوم مغلق؛ يلزم إجراء تصحيح مستقل'); }
   const r=await new sql.Request(tx).input('branch',sql.Int,ownership.branchId).input('day',sql.Int,ownership.businessDayId)
-    .input('actor',sql.Int,actorUserId??null).input('prefer',sql.Int,preferShiftId??null).query<{ID:number}>(`
+    .input('actor',sql.Int,actorUserId??null).query<{ID:number}>(`
       SELECT TOP 1 sm.ID FROM dbo.TblShiftMove sm WITH (UPDLOCK,HOLDLOCK)
       WHERE sm.BranchID=@branch AND sm.BusinessDayID=@day AND sm.Status=1
-      ORDER BY CASE WHEN sm.UserID=@actor THEN 0 WHEN sm.ID=@prefer THEN 1 ELSE 2 END, sm.ID DESC`);
+      ORDER BY CASE WHEN sm.UserID=@actor THEN 0 ELSE 1 END, sm.ID DESC`);
   const id=Number(r.recordset[0]?.ID);
   if(!Number.isSafeInteger(id)||id<=0) fail('وردية الفاتورة مقفولة ومفيش وردية مفتوحة في نفس الفرع واليوم تسجل عليها المرتجع؛ افتح وردية وحاول تاني');
   try { await lockShiftSessionForWrite(tx,{shiftSessionId:id,branchId:ownership.branchId,businessDayId:ownership.businessDayId!}); }
@@ -219,8 +219,9 @@ async function lockSameDayRefundShift(tx:Transaction,ownership:CorrectionOwnersh
 }
 
 /** Owner rule (2026-12-25): editing a paid single-method invoice may change its total. The cashier confirms
- * the refund / extra collection once; the difference is then posted as its own cash move on an open shift
- * (the actor's, else the invoice's own, else the latest open one), and the original collection stays. */
+ * the refund / extra collection once; the difference is then posted as its own cash move on the invoice's own
+ * shift while it is open, else on the same-day open shift (the actor's, else the latest), and the original
+ * collection stays. */
 async function provePaymentDifference(tx:Transaction,args:{ownership:CorrectionOwnership;allocations:Allocation[];body:Record<string,any>;
   newTotal:number;total:number;refundShiftMoveId?:number;actorUserId?:number}):Promise<PaymentDifference>{
   const {allocations,body}=args;
@@ -240,6 +241,7 @@ async function provePaymentDifference(tx:Transaction,args:{ownership:CorrectionO
     const confirmText=direction==='refund'?`رجّع للعميل ${shown} جنيه ${methodName}`.trim():`حصّل من العميل ${shown} جنيه زيادة ${methodName}`.trim();
     throw new InvoiceCorrectionError(confirmText,{code:'PAYMENT_DIFFERENCE_CONFIRM',confirmText,paymentDifference:{direction,amount,methodName}});
   }
-  const shiftMoveId=args.refundShiftMoveId ?? await lockSameDayRefundShift(tx,args.ownership,args.actorUserId,args.ownership.shiftMoveId??undefined);
+  // Same as a cancel's refund: the invoice's own shift (already locked open above), else the same-day open shift.
+  const shiftMoveId=args.refundShiftMoveId ?? args.ownership.shiftMoveId!;
   return {direction,amount,newTotal:newCents/100,paymentMethodId:method,shiftMoveId};
 }
