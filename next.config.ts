@@ -17,6 +17,13 @@ const nextConfig: NextConfig = {
     config.context = __dirname;
     return config;
   },
+  // CUT CLUB admin lives under /admin/cut-club. Old addresses keep working.
+  async redirects() {
+    return [
+      { source: '/admin/loyalty', destination: '/admin/cut-club/points', permanent: false },
+      { source: '/admin/offers/booking', destination: '/admin/cut-club/offers', permanent: false },
+    ];
+  },
   async headers() {
     return [
       {
