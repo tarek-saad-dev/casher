@@ -767,7 +767,7 @@ export default function PosPage() {
     }
 
     if(replacementCorrectionEventId && !window.confirm('هل تم تحصيل المبلغ الجديد فعليًا مرة أخرى بنفس طريقة الدفع؟'))return;
-    const correctionReason=editingSaleId!==null ? window.prompt(versionedReissue?'سبب تصحيح وإعادة إصدار نسخة بنفس الرقم والتحصيل (بدون رد أو تحصيل جديد)':'سبب تعديل الفاتورة (لا يغيّر مبلغ التحصيل أو طريقة الدفع)')?.trim() : undefined;
+    const correctionReason=editingSaleId!==null ? window.prompt(versionedReissue?'سبب تصحيح وإعادة إصدار نسخة بنفس الرقم والتحصيل (بدون رد أو تحصيل جديد)':'سبب تعديل الفاتورة')?.trim() : undefined;
     if(editingSaleId!==null && !correctionReason){setSaveError('سبب تعديل الفاتورة مطلوب');return;}
     saveLockRef.current = true;
     setSaving(true);
@@ -896,11 +896,26 @@ export default function PosPage() {
       const url = isEditing ? `/api/sales/${editingSaleId}` : '/api/sales';
       const method = isEditing ? 'PUT' : 'POST';
 
-      const res = await fetch(url, {
+      let res = await fetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
+
+      // Paid invoice whose total changed: the server asks the cashier to confirm the refund / extra
+      // collection once, then records the difference itself on the open shift.
+      if (isEditing && res.status === 409) {
+        const data = await res.clone().json().catch(() => null);
+        const diff = data?.code === 'PAYMENT_DIFFERENCE_CONFIRM' ? data.paymentDifference : null;
+        if (diff && (diff.direction === 'refund' || diff.direction === 'collect') && Number(diff.amount) > 0) {
+          if (!window.confirm(String(data.confirmText || ''))) { setSaveError('لم يتم حفظ التعديل'); return; }
+          res = await fetch(url, {
+            method,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...payload, paymentDifferenceConfirmed: { direction: diff.direction, amount: Number(diff.amount) } }),
+          });
+        }
+      }
 
       if (!res.ok) {
         const data = await res.json();
