@@ -1,4 +1,5 @@
 import 'server-only';
+import {countsAsNewInvitee,lapsedCutoff} from './referralLapsed';
 import type {Transaction} from 'mssql';
 import {sql} from '@/lib/db';
 import {parseDraftSave,DraftError} from './programDraftContract';
@@ -128,8 +129,9 @@ async function recordAllocation(tx:Transaction,input:AllocationInput,rollbackWri
  if(input.binding){
   if(input.binding.branchId!==branchId||input.binding.invoiceId!==invoiceId||input.binding.inviteeId!==inviteeId)fail('ALLOCATION_SELECTION_CHANGED');
   const owner=await readCustomerSegmentSnapshot(tx,{tenantId,clientId:referrerId,keys:program.referrerSegments});
-  const invitee=await readCustomerSegmentSnapshot(tx,{tenantId,clientId:inviteeId,keys:program.inviteeSegments,excludeInvoiceId:invoiceId});
-  if(owner.facts.paidInvoiceCount===0||invitee.facts.paidInvoiceCount!==0)fail('ALLOCATION_SELECTION_CHANGED');
+  const invitee=await readCustomerSegmentSnapshot(tx,{tenantId,clientId:inviteeId,keys:program.inviteeSegments,excludeInvoiceId:invoiceId,recentSince:lapsedCutoff(new Date(c.AppliedAtUtc))});
+  // A customer away for 5 months before this invoice counts as new (owner rule 2026-12-25).
+  if(owner.facts.paidInvoiceCount===0||!countsAsNewInvitee(invitee.facts.paidInvoiceCount,invitee.recentPaidCount??invitee.facts.paidInvoiceCount))fail('ALLOCATION_SELECTION_CHANGED');
   referrerSegments=owner.segments;inviteeSegments=invitee.segments;
  }
  const facts:ReferralEvaluationFacts={tenantId,occurredAtUtc,referrerId,inviteeId,

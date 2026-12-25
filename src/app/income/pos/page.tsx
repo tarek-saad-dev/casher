@@ -241,6 +241,15 @@ export default function PosPage() {
   },[viewBranch?.branchId,revision]);
   useEffect(()=>{setCutClubVoucherCode('');cancelCutClubPreview();},[state.customer?.ClientID,editingSaleId,cancelCutClubPreview]);
   const referralCanApply=POS_REFERRALS_UI_ENABLED&&!cutClubVoucherCode&&!permanentReferral&&!decemberQuote&&!decemberProposal&&!decemberBusy&&!decemberMember&&!saving&&editingSaleId===null&&!!state.customer&&state.items.length>0&&state.discountPercent===0&&state.discountValue===0&&state.items.every(i=>!i.packageMeta&&i.SPrice>0&&i.Qty>0&&i.Dis===0&&i.DisVal===0);
+  const referralBlockReason:string|null=!state.customer?'اختار العميل الأول.'
+    :editingSaleId!==null?'الإحالة مش متاحة وانت بتعدّل فاتورة قديمة.'
+    :state.items.length===0?'ضيف الخدمة اللي العميل هيعملها الأول.'
+    :state.items.some(i=>i.packageMeta)?'الإحالة مش بتتطبق على الباكدجات.'
+    :(state.discountPercent!==0||state.discountValue!==0||state.items.some(i=>i.Dis!==0||i.DisVal!==0))?'شيل أي خصم يدوي من الفاتورة الأول.'
+    :cutClubVoucherCode?'فيه قسيمة CUT CLUB على الفاتورة، والإحالة مش بتتجمع معاها.'
+    :(decemberQuote||decemberProposal||decemberMember)?'فيه عرض ديسمبر على الفاتورة، والإحالة مش بتتجمع معاه.'
+    :state.items.some(i=>!(i.SPrice>0&&i.Qty>0))?'فيه سطر سعره أو كميته صفر، شيله الأول.'
+    :null;
   const referralStale=referralDraftStale(permanentReferral,decemberKey,state.discountPercent,totals,!!decemberQuote||!!decemberProposal);
   const clearPermanentReferral=()=>{if(saveLockRef.current)return;setPermanentReferral(null);setDiscountPercent(0);setSaveError('');};
   const decemberKeyRef=useRef(decemberKey);
@@ -933,6 +942,7 @@ export default function PosPage() {
         addToast('error', 'الفاتورة اتحفظت فعلًا، لكن ربط الحجز محتاج مراجعة — ما تحفظش فاتورة تانية');
       }
 
+      const savedReferral=!isEditing&&permanentReferral&&'code' in permanentReferral?permanentReferral:null;
       // Reset everything (customer, barber, items, discount, payment, edit mode)
       reset();
       setProductSeller(null);
@@ -950,7 +960,9 @@ export default function PosPage() {
       setSaveError('');
 
       // Show success toast
-      addToast('success', isEditing ? 'تم تحديث الفاتورة بنجاح' : 'تم حفظ الفاتورة بنجاح');
+      addToast('success', isEditing ? 'تم تحديث الفاتورة بنجاح' : savedReferral
+        ? `تم حفظ الفاتورة وكود الإحالة اتسجل: العميل أخد خصم ${savedReferral.percent}%${savedReferral.dynamicQuote?.unit==='COINS'?`، وصاحب الكود هياخد ${savedReferral.dynamicQuote.awardUnits} كوين وشجرته كبرت`:'، وصاحب الكود هياخد مكافأته'}`
+        : 'تم حفظ الفاتورة بنجاح');
       invalidateRecentInvoicesCache();
       void loadRetailProducts(); // stock changed after sale
 
@@ -1331,7 +1343,7 @@ export default function PosPage() {
       },
     }:undefined,
     permanentReferral: (POS_REFERRALS_UI_ENABLED||DYNAMIC_REFERRAL_READ_UI_ENABLED||STAGING_VOUCHER_PILOT_UI_ENABLED) ? {
-      active:!!permanentReferral,stale:referralStale,canApply:!DYNAMIC_REFERRAL_READ_UI_ENABLED&&referralCanApply,
+      active:!!permanentReferral,stale:referralStale,canApply:!DYNAMIC_REFERRAL_READ_UI_ENABLED&&referralCanApply,blockReason:referralBlockReason,
       code:permanentReferral&&'code' in permanentReferral?permanentReferral.code:null,
       voucherId:permanentReferral&&'voucherId' in permanentReferral?permanentReferral.voucherId:null,
       percent:permanentReferral?.percent,
@@ -1357,7 +1369,7 @@ export default function PosPage() {
         stagingPilot:STAGING_VOUCHER_PILOT_UI_ENABLED,
         key:decemberKey,items:state.items.map(i=>({proId:i.ProID,sPrice:i.SPrice,qty:i.Qty,bonus:i.Bonus})),
         onApply:(code:string,clientId:number,quote:DynamicReferralFinancialQuote)=>{
-          if((!DYNAMIC_REFERRAL_UI_ENABLED&&!STAGING_VOUCHER_PILOT_UI_ENABLED)||!referralCanApply||saveLockRef.current||clientId!==state.customer?.ClientID||decemberKeyRef.current!==decemberKey||(STAGING_VOUCHER_PILOT_UI_ENABLED&&quote.unit!=='VOUCHER_BPS'))return;
+          if((!DYNAMIC_REFERRAL_UI_ENABLED&&!STAGING_VOUCHER_PILOT_UI_ENABLED)||!referralCanApply||saveLockRef.current||clientId!==state.customer?.ClientID||decemberKeyRef.current!==decemberKey||(STAGING_VOUCHER_PILOT_UI_ENABLED&&!['VOUCHER_BPS','CREDIT_MINOR','COINS'].includes(quote.unit)))return;
           const draft=createCampaignDraft(decemberKey,totals.subTotal,code,quote);if(!draft)return;
           setPermanentReferral(draft);setDiscountPercent(draft.percent);setVouchersOpen(false);
         },

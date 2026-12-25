@@ -19,7 +19,7 @@ const source=[
  'src/components/pos/PosReferralRewardWallet.tsx','src/components/pos/PosOwnReferralCode.tsx','src/components/pos/PosCutClubGems.tsx','src/components/pos/PosReferralTree.tsx','src/components/ui/button.tsx','src/components/ui/input.tsx',
  'src/lib/utils.ts','src/lib/theme.ts','src/lib/reportMonthUtils.ts','src/lib/types.ts',
  'src/lib/catalog/groomOptionalAddons.ts','src/lib/sales/service-line-totals.ts','src/hooks/useSaleState.ts',
- ...['posUnifiedWallet','posReferralDraft','dynamicPosPreviewContract','posReferralPreview','programDraftContract','programRules','programBudget'].map(x=>'src/lib/referrals/'+x+'.ts')
+ ...['posUnifiedWallet','posReferralDraft','dynamicPosPreviewContract','posReferralPreview','programDraftContract','programRules','programBudget','referralLapsed'].map(x=>'src/lib/referrals/'+x+'.ts')
 ];
 const layout="import './globals.css';import {getThemeTokens,themeTokensToCss} from '@/lib/theme';export default function Layout({children}:{children:React.ReactNode}){return <html lang='ar' dir='rtl'><head><style>{':root{'+themeTokensToCss(getThemeTokens('light'))+'}'}</style></head><body>{children}</body></html>}";
 const fixture=[
@@ -126,12 +126,12 @@ async function main(){
    await page.getByRole('button',{name:'إلغاء خصم الإحالة'}).click();
    await expect(wallet).toContainText('0.00');await expect(wallet).not.toContainText('750 CC');await expect(wallet.getByRole('button',{name:'تطبيق',exact:true})).toHaveCount(0);
    await page.getByTestId('referral-code-input').fill('CUT-1123456789ABCDEF01234567');
-   await page.getByTestId('referral-check-button').click();await expect(page.getByTestId('dynamic-referral-result')).toContainText('250 CC');
+   await page.getByTestId('referral-check-button').click();await expect(page.getByTestId('dynamic-referral-result')).toContainText('250 كوين');
    await page.getByTestId('dynamic-referral-apply').click();await expect(page.getByTestId('total')).toHaveText('120.00');
    assert.deepEqual(JSON.parse(await page.getByTestId('payload').innerText()),{referralCode:'CUT-1123456789ABCDEF01234567',dynamicReferralQuote:quote});
    await page.getByRole('button',{name:'إلغاء خصم الإحالة'}).click();
    deny=true;await page.getByTestId('referral-code-input').fill('CUT-1123456789ABCDEF01234567');
-   await page.getByTestId('referral-check-button').click();await expect(page.getByTestId('pos-referral-preview').getByRole('alert')).toContainText('لا يتم تطبيق خصم بديل');
+   await page.getByTestId('referral-check-button').click();await expect(page.getByTestId('pos-referral-preview').getByRole('alert')).toContainText('وصل للحد المسموح');
    await expect(page.getByTestId('dynamic-referral-apply')).toHaveCount(0);
    await expect(page.getByTestId('referral-apply-button')).toHaveCount(0);
    await expect(page.getByTestId('total')).toHaveText('200.00');

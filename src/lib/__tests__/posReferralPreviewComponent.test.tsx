@@ -8,7 +8,7 @@ vi.mock('@/lib/referrals/posReferralPreview', async (loadActual) => {
   return { ...actual, fetchPosReferralPreview: vi.fn() };
 });
 
-import PosReferralPreview from '@/components/pos/PosReferralPreview';
+import PosReferralPreview, { cleanReferralInput } from '@/components/pos/PosReferralPreview';
 import { fetchPosReferralPreview } from '@/lib/referrals/posReferralPreview';
 
 const CODE = 'CUT-ABCDEF0123456789ABCDEF01';
@@ -29,7 +29,7 @@ describe('POS customer referral preview UI', () => {
   it('keeps every preview explicitly non-financial', () => {
     mockedFetch.mockResolvedValue({ state: 'eligible', reason: null, discountPercent: 50 });
     render(<PosReferralPreview clientId={23} />);
-    expect(screen.getByTestId('referral-preview-disclaimer')).toHaveTextContent('لن يُطبّق أي خصم');
+    expect(screen.getByTestId('referral-preview-disclaimer')).toHaveTextContent('التأكد من الكود مش بيطبّق خصم');
     expect(screen.queryByTestId('referral-preview-result')).not.toBeInTheDocument();
   });
 
@@ -45,8 +45,7 @@ describe('POS customer referral preview UI', () => {
     mockedFetch.mockResolvedValue({ state: 'eligible', reason: null, discountPercent: 50 });
     render(<PosReferralPreview clientId={45} />);
     typeCode(CODE.toLowerCase());
-    check();
-    await waitFor(() => expect(screen.getByTestId('referral-preview-result')).toHaveTextContent('صالح مبدئيًا'));
+    await waitFor(() => expect(screen.getByTestId('referral-preview-result')).toHaveTextContent('الكود صالح'));
     expect(screen.getByTestId('referral-preview-result')).toHaveTextContent('مش مطبّق');
     expect(mockedFetch).toHaveBeenCalledTimes(1);
     expect(mockedFetch.mock.calls[0]?.[0]).toBe(45);
@@ -57,7 +56,6 @@ describe('POS customer referral preview UI', () => {
     mockedFetch.mockResolvedValue({ state: 'eligible', reason: null, discountPercent: 50 });
     render(<PosReferralPreview clientId={45} />);
     typeCode(CODE);
-    check();
     await waitFor(() => expect(screen.getByTestId('referral-preview-result')).toBeInTheDocument());
     typeCode('CUT-123');
     expect(screen.queryByTestId('referral-preview-result')).not.toBeInTheDocument();
@@ -68,7 +66,6 @@ describe('POS customer referral preview UI', () => {
     mockedFetch.mockImplementation(() => new Promise((done) => { resolve = done; }));
     render(<PosReferralPreview clientId={45} />);
     typeCode(CODE);
-    check();
     expect(mockedFetch).toHaveBeenCalledTimes(1);
     const signal = mockedFetch.mock.calls[0]![2];
     typeCode('CUT-123');
@@ -81,7 +78,6 @@ describe('POS customer referral preview UI', () => {
     mockedFetch.mockResolvedValue({ state: 'eligible', reason: null, discountPercent: 50 });
     const { rerender } = render(<PosReferralPreview key="45" clientId={45} />);
     typeCode(CODE);
-    check();
     await waitFor(() => expect(screen.getByTestId('referral-preview-result')).toBeInTheDocument());
     rerender(<PosReferralPreview key="46" clientId={46} />);
     expect(screen.getByTestId('referral-code-input')).toHaveValue('');
@@ -90,20 +86,44 @@ describe('POS customer referral preview UI', () => {
 
   it('shows service unavailability, duplicate claim, and generic failures', async () => {
     const scenarios = [
-      [{ state: 'not_ready' } as const, 'غير متاح'],
-      [{ state: 'ineligible', reason: 'ALREADY_CLAIMED', discountPercent: 0 } as const, 'استخدم إحالة قبل كده'],
-      [{ state: 'not_found' } as const, 'غير موجود'],
-      [{ state: 'unauthorized' } as const, 'سجّل الدخول'],
-      [{ state: 'error' } as const, 'تعذر فحص الكود'],
+      [{ state: 'not_ready' } as const, 'مقدرناش نتأكد'],
+      [{ state: 'ineligible', reason: 'ALREADY_CLAIMED', discountPercent: 0 } as const, 'استخدم كود إحالة قبل كده'],
+      [{ state: 'not_found' } as const, 'الكود مش موجود'],
+      [{ state: 'unauthorized' } as const, 'سجّل دخول'],
+      [{ state: 'error' } as const, 'مقدرناش نتأكد'],
     ] as const;
     const { unmount } = render(<PosReferralPreview clientId={23} />);
     for (const [outcome, message] of scenarios) {
       mockedFetch.mockResolvedValueOnce(outcome);
       typeCode(CODE);
-      check();
       await waitFor(() => expect(screen.getByTestId('referral-preview-result')).toHaveTextContent(message));
       typeCode('');
     }
     unmount();
+  });
+
+  it('accepts a code shown without CUT-, in small letters or with spaces', () => {
+    expect(cleanReferralInput('abcdef0123456789abcdef01')).toBe(CODE);
+    expect(cleanReferralInput(' cut abcd ef01 2345 6789 abcd ef01 ')).toBe(CODE);
+    expect(cleanReferralInput('CUT-123')).toBe('CUT-123');
+  });
+
+  it('checks a full code by itself once, and the button checks again', async () => {
+    mockedFetch.mockResolvedValue({ state: 'eligible', reason: null, discountPercent: 50 });
+    render(<PosReferralPreview clientId={45} />);
+    typeCode('abcdef0123456789abcdef01');
+    await waitFor(() => expect(screen.getByTestId('referral-preview-result')).toBeInTheDocument());
+    expect(mockedFetch).toHaveBeenCalledTimes(1);
+    expect(mockedFetch.mock.calls[0]?.[1]).toBe(CODE);
+    check();
+    await waitFor(() => expect(mockedFetch).toHaveBeenCalledTimes(2));
+  });
+
+  it('explains why the apply button is blocked', async () => {
+    mockedFetch.mockResolvedValue({ state: 'eligible', reason: null, discountPercent: 50 });
+    render(<PosReferralPreview clientId={45} onApply={() => {}} canApply={false} blockReason="شيل الخصم اليدوي الأول" />);
+    typeCode(CODE);
+    await waitFor(() => expect(screen.getByTestId('referral-apply-button')).toBeDisabled());
+    expect(screen.getAllByText('شيل الخصم اليدوي الأول').length).toBeGreaterThan(0);
   });
 });
