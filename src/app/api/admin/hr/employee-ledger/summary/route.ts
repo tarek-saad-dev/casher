@@ -1,4 +1,4 @@
-import { productTargetFeatureScope } from '@/lib/sales/productTargetReleasePolicy';
+import { productTargetFeatureScope, productTargetReaderScope } from '@/lib/sales/productTargetReleasePolicy';
 import { getPool, sql } from '@/lib/db';
 import { productTargetLedgerReaderCapabilitySql, productTargetLedgerReadSql, parseProductTargetLedgerRows } from '@/lib/hr/productTargetLedgerRead';
 import { NextRequest, NextResponse } from 'next/server';
@@ -84,15 +84,15 @@ export async function GET(request: NextRequest) {
       tenantId: auth.tenantId,
       accessibleBranchIds: accessible,
     });
-    let productTarget: { available: false } | { available: true; authorizedBranchIds: number[]; netMinorByEmployeeBranch: Record<string,number> } | undefined;
+    let productTarget: { available: false } | { available: true; authorizedBranchIds: number[]; operationBranchIds: number[]; netMinorByEmployeeBranch: Record<string,number> } | undefined;
     if (process.env.CASHER_PRODUCT_TARGET_LEDGER_READ === '1' && auth.activeBranchId === branch.branchId &&
-        productTargetFeatureScope({tenantId:auth.tenantId,branchId:branch.branchId}) &&
+        productTargetReaderScope({tenantId:auth.tenantId,branchId:branch.branchId}) &&
         (auth.isSuperAdmin || auth.roles.some(role=>role==='manager'||role==='admin'||role==='owner'))) {
       productTarget={available:false};
       try {
         const grants=await listUserValidBranchAccess(auth.userId);
         const branchIds=[...new Set(grants.filter(g=>g.canViewReports && result.tableBranches.some(b=>b.branchId===g.branchId)
-          && productTargetFeatureScope({tenantId:auth.tenantId,branchId:g.branchId})
+          && productTargetReaderScope({tenantId:auth.tenantId,branchId:g.branchId})
           && (filterBranchId===null || filterBranchId===g.branchId)).map(g=>g.branchId))];
         if (branchIds.length>0 && branchIds.length<=100) {
           const pool=await getPool();
@@ -102,7 +102,7 @@ export async function GET(request: NextRequest) {
             branchIds.forEach((id,index)=>query.input('productBranch'+index,sql.Int,id));
             const ledger=await query.query(productTargetLedgerReadSql(branchIds));
             const proven=parseProductTargetLedgerRows(ledger.recordset,branchIds);
-            if(proven) productTarget={available:true,authorizedBranchIds:branchIds,netMinorByEmployeeBranch:Object.fromEntries(proven)};
+            if(proven) productTarget={available:true,authorizedBranchIds:branchIds,operationBranchIds:branchIds.filter(branchId=>productTargetFeatureScope({tenantId:auth.tenantId,branchId})),netMinorByEmployeeBranch:Object.fromEntries(proven)};
           }
         }
       } catch { /* Missing/partial proof cannot become zero and doesn't alter ordinary ledger. */ }

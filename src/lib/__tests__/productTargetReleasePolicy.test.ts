@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {productTargetReleaseConfig,productTargetFeatureScope} from '@/lib/sales/productTargetReleasePolicy';
+import {productTargetReleaseConfig,productTargetFeatureScope,productTargetReaderScope} from '@/lib/sales/productTargetReleasePolicy';
 const tenantId='413d433e-f36b-1410-8820-009ec495c7e1',scope={tenantId,branchId:1};
 const flags=Object.fromEntries(['POS_SALE_IDEMPOTENCY_ENABLED','PRODUCT_TARGET_LEDGER_ENABLED','PRODUCT_TARGET_PAYOUT_ALLOCATION_ENABLED',
 'PRODUCT_TARGET_CLAIM_ROLLOVER_ENABLED','PRODUCT_TARGET_DASHBOARD_READ_ENABLED','PRODUCT_TARGET_DASHBOARD_ALLOCATIONS_ENABLED',
@@ -19,4 +19,13 @@ it('global switches alone never expose product capabilities and paused retains o
  expect(productTargetFeatureScope({...scope,tenantId:'da1bbe10-94ab-42b3-88bf-76dd0905b201'},ready)).toBe(false);
  expect(productTargetFeatureScope(scope,{...ready,PRODUCT_TARGET_RELEASE_MODE:'disposable'})).toBe(false);
  expect(productTargetFeatureScope({...scope,branchId:3},{...ready,PRODUCT_TARGET_RELEASE_SCOPES_JSON:JSON.stringify([scope,{...scope,branchId:3}])})).toBe(true);
+});
+
+it('off with retained exact allowlist preserves read-only history, but not unrelated scopes or writes',()=>{
+ const off={...ready,PRODUCT_TARGET_RELEASE_MODE:'off'};
+ expect(productTargetReaderScope(scope,off)).toBe(true);
+ expect(productTargetFeatureScope(scope,off)).toBe(false);
+ expect(productTargetReaderScope({...scope,branchId:2},off)).toBe(false);
+ expect(productTargetReaderScope(scope,{...off,PRODUCT_TARGET_RELEASE_SCOPES_JSON:'[]'})).toBe(false);
+ expect(productTargetReaderScope(scope,{...off,PRODUCT_TARGET_RELEASE_MODE:'disposable'})).toBe(false);
 });

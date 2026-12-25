@@ -43,3 +43,11 @@ export function productTargetFeatureScope(scope:ProductTargetReleaseScope,env:Re
  const result=productTargetReleaseConfig(scope,env);
  return result.configured&&(result.mode==='approved'||result.mode==='paused'||result.mode==='disposable'&&result.state==='ready');
 }
+
+/** A deliberately retained exact allowlist may keep historical read projections
+ * available while capture/operations are off; never use this for writes. */
+export function productTargetReaderScope(scope:ProductTargetReleaseScope,env:Record<string,string|undefined>=process.env):boolean{
+ if(productTargetFeatureScope(scope,env))return true;
+ if(env.PRODUCT_TARGET_RELEASE_MODE!==undefined&&env.PRODUCT_TARGET_RELEASE_MODE!=='off')return false;
+ return productTargetReleaseConfig(scope,{...env,PRODUCT_TARGET_RELEASE_MODE:'paused'}).configured;
+}

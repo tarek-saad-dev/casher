@@ -67,7 +67,7 @@ export async function GET(request: NextRequest) {
         const selected=options.find(x=>x.postingId===Number(q.get('creditPostingId')));
         const raw=q.get('amount');const amount=selected?(raw===null?Math.min(selected.remainingMinor/100,Math.max(0,sourceBalance)):Number(raw)):0;
         const projection=amount>0&&selected&&amount*100<=selected.remainingMinor+0.000001?planEmployeeMonthCarryover({sourceMonth,destinationMonth,sourceBalance,destinationBalance,amount}):null;
-        const executionEnabled=isEmployeeLedgerDualWriteEnabled()&&process.env.PRODUCT_TARGET_LEDGER_ENABLED==='true'&&process.env.PRODUCT_TARGET_PAYOUT_ALLOCATION_ENABLED==='true'&&process.env.PRODUCT_TARGET_CLAIM_ROLLOVER_ENABLED==='true'&&await productClaimSchemaAvailable(transaction);
+        const executionEnabled=isEmployeeLedgerDualWriteEnabled()&&process.env.PRODUCT_TARGET_LEDGER_ENABLED==='true'&&process.env.PRODUCT_TARGET_PAYOUT_ALLOCATION_ENABLED==='true'&&process.env.PRODUCT_TARGET_CLAIM_ROLLOVER_ENABLED==='true'&&await productClaimSchemaAvailable(transaction,scope);
         const moves=await readProductClaimMovesForMonths(transaction,scope,empId,sourceMonth,destinationMonth);
         return{empId,empName:employee.recordset[0].EmpName,branchId,sourceMonth,destinationMonth,sourceBalance,destinationBalance,projection,options,moves,selectedRemainingMinor:selected?.remainingMinor,executionEnabled};
       });

@@ -1167,7 +1167,7 @@ export default function EmployeeLedgerPanel() {
 
       {carryoverOpen && <EmployeeMonthCarryoverModal open={carryoverOpen} onClose={() => setCarryoverOpen(false)} onSuccess={handleMonthlySalarySuccess}
         defaultMonth={month} defaultEmpId={additionalTargetDefaultEmpId} defaultBranchId={additionalTargetDefaultBranchId ?? operatingBranch?.branchId ?? null}
-        employees={employees} branches={accessibleBranches} productEligibleBranchIds={summary?.productTarget?.available?summary.productTarget.authorizedBranchIds:[]} />}
+        employees={employees} branches={accessibleBranches} productEligibleBranchIds={summary?.productTarget?.available?summary.productTarget.operationBranchIds??[]:[]} />}
 
       <Dialog open={Boolean(reverseTarget)} onOpenChange={open=>{if(!open&&!reverseBusy)setReverseTarget(null);}}>
         <DialogContent dir="rtl">

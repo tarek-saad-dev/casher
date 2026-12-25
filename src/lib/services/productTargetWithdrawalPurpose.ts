@@ -1,4 +1,6 @@
 import 'server-only';
+import {productTargetReaderScope} from '@/lib/sales/productTargetReleasePolicy';
+import {productTargetHistoryPresent} from '@/lib/sales/productTargetReleaseServer';
 import type {Transaction} from 'mssql';
 import {sql} from '@/lib/db';
 import {positiveId,uuid,minorUnits,readProductPostingById,type ProductTargetScope} from './productTargetLedgerService';
@@ -18,7 +20,7 @@ export async function readProductWithdrawalPurpose(tx:Transaction,scope:ProductT
   const capability=await new sql.Request(tx).query(`SELECT CASE WHEN OBJECT_ID(N'dbo.ProductTargetLedgerPosting',N'U') IS NULL THEN 0 WHEN OBJECT_ID(N'dbo.ProductTargetPayoutAllocation',N'U') IS NULL OR OBJECT_ID(N'dbo.ProductTargetEarning',N'U') IS NULL OR OBJECT_ID(N'dbo.ProductTargetEarningReversalProof',N'U') IS NULL THEN -1 ELSE 1 END AS state`);
   const state=Number(capability.recordset[0]?.state);
   if(state===0){
-    if(process.env.PRODUCT_TARGET_LEDGER_ENABLED==='true'||process.env.PRODUCT_TARGET_PAYOUT_ALLOCATION_ENABLED==='true')return invalid('Product withdrawal schema unavailable');
+    if((productTargetReaderScope(scope)&&(process.env.PRODUCT_TARGET_LEDGER_ENABLED==='true'||process.env.PRODUCT_TARGET_PAYOUT_ALLOCATION_ENABLED==='true'))||await productTargetHistoryPresent(new sql.Request(tx),scope))return invalid('Product withdrawal schema unavailable');
     return {available:false as const,options:[],capacity:null};
   }
   if(state!==1)return invalid('Incomplete product withdrawal schema');
