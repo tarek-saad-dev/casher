@@ -1,10 +1,15 @@
 {
   "action": "APPLY",
   "requested_by": "tarek-saad-dev",
-  "pr_number": 812,
-  "target_sha": "e13926a7ccb72008c1b624ce795841e10cfc4935",
-  "manifest_digest": "537f8141a4fe0687c83446e6f640a20715b2a28c0d264dedf01ac47b5ce2d97c",
-  "migrations": ["cut-club-referral-tree"],
-  "backup_reference": "/var/opt/mssql/backup/last132_20261224T125247Z.bak",
-  "approval": "TAREK_APPROVED_PRODUCTION_MIGRATION"
+  "pr_number": 816,
+  "target_sha": "7e9cafc9a722f110390d77b521200c85b7e80e95",
+  "manifest_digest": "039bd9b23e6f9a4d6f666400a1c80a432f7c004d30300087ed51387b410bcbaf",
+  "migrations": [
+    "casher-accounting-additive-v1"
+  ],
+  "backup_reference": "casher-accounting-7b9953a44b284e28a55fe89ab80a49f3.bak:sha256:66303b48f447626966b785bd9e0f02a6472ceefd4f816cfcb32744c5f893d486",
+  "approval": "TAREK_APPROVED_PRODUCTION_MIGRATION",
+  "accounting_manifest_digest": "518425a64bee20e3286b3d8d405678250c19ac8b9b74c27faffbfec79b0d0831",
+  "accounting_plan_digest": "53750fee69935ae5de8ab442cb6ae79bde81fd990566367b0c7e97d1d23b7f3b",
+  "restore_verified_reference": "sha256:1e8eb1763ffaa8d54b645447027d6e2a1089cb6f797c51c99d2658a47e4ceedf"
 }
