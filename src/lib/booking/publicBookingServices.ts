@@ -258,20 +258,52 @@ async function loadRawServiceRows(tenantId: string): Promise<PublicBookingServic
       c.CatName,
       c.CatType,
       ${sortOrderCol},
-      ${imageUrlCol},
-      ISNULL(pop.SalesCount, 0) AS SalesCount
+      ${imageUrlCol}
     FROM dbo.TblPro p
     LEFT JOIN dbo.TblCat c ON c.CatID = p.CatID AND c.TenantId = p.TenantId
-    LEFT JOIN (
-      SELECT ProID, COUNT(*) AS SalesCount
-      FROM dbo.TblinvServDetail
-      GROUP BY ProID
-    ) pop ON pop.ProID = p.ProID
     WHERE p.TenantId = @tenantId
     ORDER BY ISNULL(SortOrder, 999999), ISNULL(c.CatName, N''), p.ProID
   `);
 
-  return result.recordset as PublicBookingServiceRow[];
+  // "Most popular" counts change slowly; read them on their own, tenant-bound,
+  // and keep them for hours instead of counting every invoice line on each miss.
+  const popularity = await loadServicePopularityCached(db, tenantId);
+  return (result.recordset as Omit<PublicBookingServiceRow, 'SalesCount'>[]).map((r) => ({
+    ...r,
+    SalesCount: popularity.get(Number(r.ProID)) ?? 0,
+  })) as PublicBookingServiceRow[];
+}
+
+const POPULARITY_TTL_MS = 6 * 60 * 60 * 1000;
+const popularityCache = new Map<string, { expiresAt: number; value: Map<number, number>; pending?: Promise<Map<number, number>> }>();
+
+/** Sales count per service for one tenant. Stale value is served while a refresh runs. */
+async function loadServicePopularityCached(db: sql.ConnectionPool, tenantId: string): Promise<Map<number, number>> {
+  const hit = popularityCache.get(tenantId);
+  const now = Date.now();
+  if (hit && hit.expiresAt > now) return hit.value;
+  if (hit?.pending) return hit.value;
+  const pending = db.request().input('tenantId', sql.UniqueIdentifier, tenantId).query<{ ProID: number; SalesCount: number }>(`
+      SELECT d.ProID, COUNT(*) AS SalesCount
+      FROM dbo.TblinvServDetail d
+      INNER JOIN dbo.TblPro p ON p.ProID = d.ProID AND p.TenantId = @tenantId
+      GROUP BY d.ProID
+    `).then((r) => {
+      const m = new Map<number, number>();
+      for (const row of r.recordset) m.set(Number(row.ProID), Number(row.SalesCount) || 0);
+      popularityCache.set(tenantId, { expiresAt: Date.now() + POPULARITY_TTL_MS, value: m });
+      return m;
+    }).catch(() => {
+      // Popularity is decoration: on failure keep the old counts (or none) and retry in 5 minutes.
+      const old = popularityCache.get(tenantId)?.value ?? new Map<number, number>();
+      popularityCache.set(tenantId, { expiresAt: Date.now() + 5 * 60 * 1000, value: old });
+      return old;
+    });
+  if (hit) {
+    popularityCache.set(tenantId, { ...hit, pending });
+    return hit.value;
+  }
+  return pending;
 }
 
 function toWireService(
