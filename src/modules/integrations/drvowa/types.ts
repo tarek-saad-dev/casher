@@ -1,11 +1,13 @@
 export type DrvowaToolMode = 'READ' | 'WRITE';
 export type DrvowaToolApproval = 'AUTO' | 'CUSTOMER_CONFIRM' | 'HUMAN_APPROVAL';
+export type DrvowaToolAudience = 'CUSTOMER_BOT' | 'CRM_SYNC' | 'INTERNAL';
 
 export type DrvowaToolDefinition = {
   name: string;
   description: string;
   mode: DrvowaToolMode;
   approval: DrvowaToolApproval;
+  audience?: DrvowaToolAudience;
   inputSchema?: Record<string, unknown>;
 };
 

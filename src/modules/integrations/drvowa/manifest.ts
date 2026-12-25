@@ -11,6 +11,7 @@ export function getDrvowaCrmSyncToolDefinitions(): DrvowaToolDefinition[] {
         'List customers after an append-only sinceClientId cursor. Pass identitySweep=true with identitySweepSinceClientId to rotate through historical ClientIDs so name/phone/email/state updates are not permanently missed.',
       mode: 'READ',
       approval: 'AUTO',
+      audience: 'CRM_SYNC',
       inputSchema: {
         type: 'object',
         properties: {
@@ -35,6 +36,7 @@ export function getDrvowaCrmSyncToolDefinitions(): DrvowaToolDefinition[] {
         'List sales invoices (invType=مبيعات). Default mode uses append-only sinceInvId. Pass includeInactive=true so newly inserted cancelled rows (legacy isActive=yes) are returned. Pass statusSweep=true with statusSweepSinceInvId to rotate through historical headers so late cancellations of already-synced IDs are not permanently missed. Composite key is invType+invID.',
       mode: 'READ',
       approval: 'AUTO',
+      audience: 'CRM_SYNC',
       inputSchema: {
         type: 'object',
         properties: {
@@ -68,6 +70,7 @@ export function getDrvowaCrmSyncToolDefinitions(): DrvowaToolDefinition[] {
         'List catalog services after an append-only sinceProId cursor. Pass identitySweep=true with identitySweepSinceProId to rotate through historical ProIDs so renames, category moves, and isDeleted flips are not permanently missed.',
       mode: 'READ',
       approval: 'AUTO',
+      audience: 'CRM_SYNC',
       inputSchema: {
         type: 'object',
         properties: {
