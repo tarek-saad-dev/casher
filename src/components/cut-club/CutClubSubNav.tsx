@@ -43,7 +43,7 @@ export default function CutClubSubNav() {
   const pending = usePendingReviews();
   return (
     <nav aria-label="أقسام CUT CLUB" dir="rtl"
-      className="mb-3 -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none]">
+      className="mb-3 -mx-1 flex shrink-0 gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none]">
       {CUT_CLUB_AREAS.map((area) => {
         const active = isAreaActive(pathname, area);
         const Icon = area.icon;

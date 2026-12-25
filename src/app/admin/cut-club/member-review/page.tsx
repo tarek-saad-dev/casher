@@ -26,7 +26,7 @@ const displayName=(m:Member)=>m.clientName||m.legacyPreview?.name||null;
 function PointsSplit({p,days,compact=false}:{p:Split;days:number;compact?:boolean}){
   if(compact)return <span className="text-xs tabular-nums">
     <span className="text-foreground">{num(p.valid)} صالحة</span>
-    {p.expiring>0&&<span className="text-muted-foreground/70 line-through decoration-muted-foreground/50"> · {num(p.expiring)} هتنتهي</span>}
+    {p.expiring>0&&<span className="text-muted-foreground"> · {num(p.expiring)} هتنتهي</span>}
   </span>;
   return <div className="mt-3 grid grid-cols-3 gap-2 text-center" aria-label="تفاصيل النقاط القديمة">
     <div className="rounded-lg border border-border bg-muted/40 p-2"><p className="text-[11px] text-muted-foreground">الرصيد القديم</p><p className="mt-1 text-lg font-black tabular-nums">{num(p.balance)}</p></div>
