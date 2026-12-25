@@ -1,8 +1,9 @@
 name: VPS disk report (read only)
 
-# Read only: shows free space and the biggest folders and backup files on the VPS,
-# so the owner can decide what to remove when deploys stop on the disk budget.
-# Deletes nothing.
+# Read only: free space and inodes, the biggest directories and files, journals and logs,
+# docker, old releases and build caches, deleted-but-held files, and what is growing right now.
+# Deletes nothing. The report goes to the job summary as well as the log, so it can be read
+# without log access.
 
 on:
   workflow_dispatch:
@@ -14,7 +15,7 @@ jobs:
   report:
     if: github.actor == 'tarek-saad-dev'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - name: Configure SSH
         env:
@@ -30,22 +31,90 @@ jobs:
             sleep 10
           done
           [[ -s ~/.ssh/known_hosts ]] || exit 1
-      - name: Disk report
+
+      - name: Disk analysis (read only)
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
         run: |
-          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" 'bash -s' <<'BASH'
-          echo "== free space"; df -h / /home /tmp /var/opt/mssql 2>/dev/null | sort -u
-          echo "== biggest top-level folders (what this user can read)"; du -xh --max-depth=2 / 2>/dev/null | sort -rh | head -30
-          echo "== biggest files over 2G (readable)"; find / -xdev -type f -size +2G -printf '%s %TY-%Tm-%Td %p\n' 2>/dev/null | sort -rn | head -20 | awk '{printf "%.1fG %s %s\n",$1/1073741824,$2,$3}'
-          echo "== docker"; docker system df 2>/dev/null || echo "(no docker access)"
-          echo "== journal"; journalctl --disk-usage 2>/dev/null || true
-          echo "== biggest folders under /home (depth 3)"; du -xh --max-depth=3 /home 2>/dev/null | sort -rh | head -25
-          echo "== migration run folders"; du -sh /home/casher/migration-runs/* 2>/dev/null | sort -rh | head -15
-          echo "== casher releases / backups"; ls -1d /home/casher/app.* /home/casher/releases/* 2>/dev/null | head -20; du -sh /home/casher/releases 2>/dev/null
-          echo "== database backup files"; ls -lh --time-style=+%F_%H:%M /var/opt/mssql/backup 2>/dev/null | tail -40
-          echo "== /tmp biggest"; du -xh --max-depth=1 /tmp 2>/dev/null | sort -rh | head -10
-          echo "== website releases"; du -sh /srv/cut-client/releases/* 2>/dev/null | sort -rh | head -10
-          echo "== npm/next caches"; du -sh /home/casher/.npm /home/casher/.cache 2>/dev/null
+          set -euo pipefail
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" 'bash -s' > "$RUNNER_TEMP/disk-analysis.txt" 2>&1 <<'BASH'
+          set -uo pipefail
+          APP=/home/casher/app
+          echo "### host $(hostname) at $(date -u +%FT%TZ)"
+          echo
+          echo "== 1. df -h (real filesystems)"
+          df -h -x tmpfs -x devtmpfs 2>/dev/null
+          echo
+          echo "== 1b. df -i (inodes)"
+          df -i -x tmpfs -x devtmpfs 2>/dev/null
+          echo
+          echo "== 1c. the volume that holds the app"
+          df -h "$APP" 2>/dev/null
+          df -i "$APP" 2>/dev/null
+          echo
+          echo "== 2. top-level directories"
+          du -xhd1 / 2>/dev/null | sort -rh | head -20
+          echo
+          echo "== 2b. drill down one level"
+          for d in /home /var /srv /opt /usr /root /tmp; do
+            echo "-- $d"
+            du -xhd2 "$d" 2>/dev/null | sort -rh | head -15
+          done
+          echo
+          echo "== 3. largest 30 files over 100M"
+          find / -xdev -type f -size +100M -printf '%s\t%TY-%Tm-%Td\t%p\n' 2>/dev/null | sort -rn | head -30 | awk -F'\t' '{printf "%.1fG\t%s\t%s\n", $1/1073741824, $2, $3}'
+          echo
+          echo "== 4. journals and logs"
+          journalctl --disk-usage 2>/dev/null || echo "(journalctl not readable)"
+          du -sh /var/log 2>/dev/null
+          du -xhd1 /var/log 2>/dev/null | sort -rh | head -15
+          echo "-- app and build caches"
+          du -sh "$APP"/logs "$APP"/.next "$APP"/.next/cache /home/casher/logs /home/casher/.npm /home/casher/.cache 2>/dev/null
+          ls -lhS /home/casher/*.log "$APP"/*.log 2>/dev/null | head -10
+          echo
+          echo "== 5. docker"
+          docker system df 2>/dev/null || echo "(no docker access)"
+          echo "-- images $(docker images -q 2>/dev/null | wc -l), dangling $(docker images -f dangling=true -q 2>/dev/null | wc -l), containers $(docker ps -aq 2>/dev/null | wc -l), volumes $(docker volume ls -q 2>/dev/null | wc -l)"
+          docker ps -a --format '{{.Names}} | {{.Status}} | {{.Image}}' 2>/dev/null | head -20
+          docker system df -v 2>/dev/null | head -40
+          echo
+          echo "== 6. old releases and migration runs"
+          ls -1dt /home/casher/app.* /home/casher/app-* /home/casher/releases/* 2>/dev/null | head -20 | while read -r p; do du -sh "$p" 2>/dev/null; done
+          echo "-- release folders: $(ls -1d /home/casher/app.* /home/casher/app-* 2>/dev/null | wc -l) under /home/casher, $(ls -1d /home/casher/releases/* 2>/dev/null | wc -l) under releases"
+          du -sh "$APP"/node_modules "$APP"/.git 2>/dev/null
+          du -sh /home/casher/migration-runs 2>/dev/null
+          du -sh /home/casher/migration-runs/* 2>/dev/null | sort -rh | head -10
+          echo
+          echo "== 7. deleted but still held open"
+          if command -v lsof >/dev/null 2>&1; then
+            lsof -nP +L1 2>/dev/null | head -40
+            echo "-- approximate total of unlinked regular files"
+            lsof -nP +L1 2>/dev/null | awk '$5=="REG" {s+=$7} END {printf "%.1fG\n", s/1073741824}'
+          else
+            echo "(lsof not available)"
+          fi
+          echo
+          echo "== 8. what grew in the last 20 minutes"
+          find / -xdev -type f -mmin -20 -size +5M -printf '%s\t%p\n' 2>/dev/null | sort -rn | head -20 | awk -F'\t' '{printf "%.1fG\t%s\n", $1/1073741824, $2}'
+          echo
+          echo "-- 90 second delta (df free KiB per mount, then du KiB per candidate)"
+          snap() {
+            df -Pk /home /var /tmp 2>/dev/null | awk 'NR>1 {print "df " $6 " " $4}'
+            du -sk /home/casher /var/log /var/lib/docker /tmp 2>/dev/null
+          }
+          snap > /tmp/snap-a.txt
+          sleep 90
+          snap > /tmp/snap-b.txt
+          diff -u /tmp/snap-a.txt /tmp/snap-b.txt || true
+          rm -f /tmp/snap-a.txt /tmp/snap-b.txt
+          echo
+          echo "### done"
           BASH
+          {
+            echo '## VPS disk analysis (read only)'
+            echo '```'
+            cat "$RUNNER_TEMP/disk-analysis.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/disk-analysis.txt"
