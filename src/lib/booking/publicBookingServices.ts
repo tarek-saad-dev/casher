@@ -278,7 +278,7 @@ const POPULARITY_TTL_MS = 6 * 60 * 60 * 1000;
 const popularityCache = new Map<string, { expiresAt: number; value: Map<number, number>; pending?: Promise<Map<number, number>> }>();
 
 /** Sales count per service for one tenant. Stale value is served while a refresh runs. */
-async function loadServicePopularityCached(db: sql.ConnectionPool, tenantId: string): Promise<Map<number, number>> {
+async function loadServicePopularityCached(db: Awaited<ReturnType<typeof getPool>>, tenantId: string): Promise<Map<number, number>> {
   const hit = popularityCache.get(tenantId);
   const now = Date.now();
   if (hit && hit.expiresAt > now) return hit.value;
@@ -288,7 +288,7 @@ async function loadServicePopularityCached(db: sql.ConnectionPool, tenantId: str
       FROM dbo.TblinvServDetail d
       INNER JOIN dbo.TblPro p ON p.ProID = d.ProID AND p.TenantId = @tenantId
       GROUP BY d.ProID
-    `).then((r) => {
+    `).then((r: { recordset: { ProID: number; SalesCount: number }[] }) => {
       const m = new Map<number, number>();
       for (const row of r.recordset) m.set(Number(row.ProID), Number(row.SalesCount) || 0);
       popularityCache.set(tenantId, { expiresAt: Date.now() + POPULARITY_TTL_MS, value: m });
