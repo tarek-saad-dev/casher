@@ -52,7 +52,7 @@ describe('SaaS current signed-tenant report scope (synthetic grants)', () => {
   it('keeps ordinary same-tenant selected branch working', async () => {
     expect(await resolveReportBranchScope({ requestedBranchId: 11 })).toMatchObject({ mode: 'single', branchId: 11 });
   });
-  it('must not export another tenant's report under the active tenant session (even if the user belongs to both)', async () => {
+  it('must not export another tenant report under the active tenant session (even if the user belongs to both)', async () => {
     grants.list.push(makeGrant(20));
     const result = await resolveReportBranchScope({ requestedBranchId: 20 });
     expect(result).toBeInstanceOf(NextResponse);
