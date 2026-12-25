@@ -41,7 +41,14 @@ export function scopedRecordedSettlementSql(where: string): string {
       AND ((incoming.RefType=N'EmpBranchSettlement' AND outgoing.RefType=N'EmpBranchSettlement')
         OR (incoming.RefType=N'EmpBranchSettlement:dest' AND outgoing.RefType=N'EmpBranchSettlement:source'
           AND incoming.ID=s.DestLedgerEntryID AND outgoing.ID=s.SourceLedgerEntryID
-          AND incoming.CashMoveID=s.DestCashMoveID AND outgoing.CashMoveID=s.SourceCashMoveID))
+          AND incoming.CashMoveID=s.DestCashMoveID AND outgoing.CashMoveID=s.SourceCashMoveID
+          AND 1=(SELECT COUNT(*) FROM dbo.TblEmpLedgerEntry sourceLink WHERE sourceLink.CashMoveID=s.SourceCashMoveID AND ISNULL(sourceLink.IsVoided,0)=0)
+          AND 1=(SELECT COUNT(*) FROM dbo.TblEmpLedgerEntry destLink WHERE destLink.CashMoveID=s.DestCashMoveID AND ISNULL(destLink.IsVoided,0)=0)
+          AND EXISTS(SELECT 1 FROM dbo.TblExpINCat incomingCat WHERE incomingCat.ExpINID=cm.ExpINID AND incomingCat.TenantId=@tenantId AND incomingCat.ExpINType=N'ايرادات')
+          AND EXISTS(SELECT 1 FROM dbo.TblCashMove typedSource JOIN dbo.TblExpINCat sourceCat ON sourceCat.ExpINID=typedSource.ExpINID
+             AND sourceCat.TenantId=@tenantId AND sourceCat.ExpINType=N'مصروفات'
+             JOIN dbo.TblPaymentMethods method ON method.PaymentID=typedSource.PaymentMethodID AND method.TenantId=@tenantId
+             WHERE typedSource.ID=s.SourceCashMoveID AND typedSource.PaymentMethodID=cm.PaymentMethodID)))
       AND EXISTS (SELECT 1 FROM dbo.Location loc WHERE loc.LegacyBranchId = cm.BranchID AND loc.TenantId = @tenantId)
       AND EXISTS (SELECT 1 FROM dbo.Location loc WHERE loc.LegacyBranchId = s.SourceBranchID AND loc.TenantId = @tenantId)
       AND NOT EXISTS (SELECT 1 FROM dbo.TblEmpBranchSettlement r WHERE r.ReversalOfSettlementID = s.SettlementID AND r.IsVoided = 0)

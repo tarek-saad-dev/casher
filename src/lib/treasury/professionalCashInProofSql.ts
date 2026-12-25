@@ -86,13 +86,17 @@ export const employeeCashSettlement = `
       AND outCash.PaymentMethodID = cm.PaymentMethodID AND ${liveCashMovePredicate('outCash')}
       AND ((incomingLedger.RefType=N'EmpBranchSettlement' AND outgoingLedger.RefType=N'EmpBranchSettlement')
         OR (incomingLedger.RefType=N'EmpBranchSettlement:dest' AND outgoingLedger.RefType=N'EmpBranchSettlement:source'))
+      AND (incomingLedger.RefType=N'EmpBranchSettlement' OR (
+        EXISTS(SELECT 1 FROM dbo.TblExpINCat incomingCat WHERE incomingCat.ExpINID=cm.ExpINID AND incomingCat.TenantId=@tenantId AND incomingCat.ExpINType=N'ايرادات')
+        AND EXISTS(SELECT 1 FROM dbo.TblExpINCat outgoingCat WHERE outgoingCat.ExpINID=outCash.ExpINID AND outgoingCat.TenantId=@tenantId AND outgoingCat.ExpINType=N'مصروفات')
+        AND EXISTS(SELECT 1 FROM dbo.TblPaymentMethods method WHERE method.PaymentID=cm.PaymentMethodID AND method.TenantId=@tenantId)))
       AND 2 = (SELECT COUNT(*) FROM dbo.TblEmpLedgerEntry refPair WHERE refPair.RefID=s.SettlementID
         AND refPair.EntryReason=N'settlement' AND refPair.IsVoided=0
         AND refPair.RefType IN(N'EmpBranchSettlement',N'EmpBranchSettlement:source',N'EmpBranchSettlement:dest'))
       AND 1 = (SELECT COUNT(*) FROM dbo.TblEmpLedgerEntry sourcePair
-        WHERE sourcePair.CashMoveID = outCash.ID AND sourcePair.EntryReason = N'settlement' AND sourcePair.IsVoided = 0)
+        WHERE sourcePair.CashMoveID = outCash.ID AND ISNULL(sourcePair.IsVoided,0) = 0)
       AND 1 = (SELECT COUNT(*) FROM dbo.TblEmpLedgerEntry destPair
-        WHERE destPair.CashMoveID = cm.ID AND destPair.EntryReason = N'settlement' AND destPair.IsVoided = 0)
+        WHERE destPair.CashMoveID = cm.ID AND ISNULL(destPair.IsVoided,0) = 0)
   )
   AND 1 = (SELECT COUNT(*) FROM dbo.TblEmpBranchSettlement exactSettlement
     WHERE exactSettlement.DestCashMoveID = cm.ID)`;
