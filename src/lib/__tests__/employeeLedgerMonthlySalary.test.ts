@@ -127,6 +127,7 @@ describe('postMonthlySalaryEntitlements', () => {
     const result = await postMonthlySalaryEntitlements({ branchId: 1, month: '2026-07', dryRun: true });
 
     expect(result.dryRun).toBe(true);
+    expect(result.postedAmount).toBe(0);
     expect(result.rows).toHaveLength(1);
     expect(result.rows[0]?.status).toBe('new');
     expect(result.counts.inserted).toBe(1);
@@ -160,6 +161,7 @@ describe('postMonthlySalaryEntitlements', () => {
     });
 
     expect(result.dryRun).toBe(false);
+    expect(result.postedAmount).toBe(2000);
     expect(result.counts.inserted).toBe(1);
     expect(fakeCommit).toHaveBeenCalled();
     expect(txQueryResults.length).toBeGreaterThan(0);
@@ -266,6 +268,7 @@ describe('postMonthlySalaryEntitlements', () => {
     const result = await postMonthlySalaryEntitlements({ branchId: 1, month: '2026-07', dryRun: false });
 
     expect(result.counts.alreadyPosted).toBe(1);
+    expect(result.postedAmount).toBe(0);
   });
 
 
