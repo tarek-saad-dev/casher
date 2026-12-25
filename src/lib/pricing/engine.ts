@@ -27,9 +27,10 @@ export function lineBenefitAmount(line: PricingLine, c: BenefitCandidate): numbe
   if (unit <= 0 || qty === 0) return 0;
   if (c.kind === "LINE_PERCENT") {
     if (!validPercent(c.percent)) return 0;
-    // A single-use voucher covers one unit; an open offer covers the whole line.
-    const units = c.reservable ? 1 : qty;
-    return Math.min(unit * qty, money((unit * units * c.percent) / 100));
+    // A single-use voucher acts on a single-unit line only, the same rule the
+    // cashier applies (serviceRewardLine.ts); an open offer covers the whole line.
+    if (c.reservable && qty !== 1) return 0;
+    return Math.min(unit * qty, money((unit * qty * c.percent) / 100));
   }
   if (c.kind === "LINE_FIXED_PRICE") {
     const fixed = c.fixedUnitPrice;

@@ -4,8 +4,9 @@ import type { BenefitCandidate, DiscountSource, PricingContext } from "../types"
  * CUT CLUB vouchers the customer owns (reward store and mystery box prizes).
  * Only service-bound vouchers price a booking line: FREE_SERVICE (100%) and
  * DISCOUNT_PERCENT (1..99%) with a ServiceID, the same rules the cashier uses
- * (src/lib/cut-club/serviceRewardLine.ts). A voucher already held by another
- * booking (UsedBookingID set) is not offered again.
+ * (src/lib/cut-club/serviceRewardLine.ts). A voucher held by another live
+ * booking is not offered again. Expiry is checked against the visit time, so a
+ * voucher that would expire before the visit is never shown.
  */
 export const CUT_CLUB_VOUCHER_SOURCE_ID = "cut-club-voucher";
 
@@ -46,7 +47,7 @@ export function voucherRowToCandidate(row: VoucherRow, now: Date): BenefitCandid
   };
 }
 
-export type VoucherReader = (input: { tenantId: string; clientId: number; proIds: readonly number[] }) => Promise<readonly VoucherRow[]>;
+export type VoucherReader = (input: { tenantId: string; clientId: number; proIds: readonly number[]; bookingId: number | null }) => Promise<readonly VoucherRow[]>;
 
 export function cutClubVoucherSource(read: VoucherReader): DiscountSource {
   return {
@@ -55,7 +56,8 @@ export function cutClubVoucherSource(read: VoucherReader): DiscountSource {
       if (!positiveInt(ctx.clientId)) return [];
       const proIds = [...new Set(ctx.lines.map((l) => l.proId).filter(positiveInt))];
       if (proIds.length === 0) return [];
-      const rows = await read({ tenantId: ctx.tenantId, clientId: ctx.clientId, proIds });
+      const bookingId = positiveInt(ctx.bookingId) ? ctx.bookingId : null;
+      const rows = await read({ tenantId: ctx.tenantId, clientId: ctx.clientId, proIds, bookingId });
       return rows.map((r) => voucherRowToCandidate(r, ctx.at)).filter((c): c is BenefitCandidate => c !== null);
     },
   };
@@ -65,10 +67,24 @@ export function cutClubVoucherSource(read: VoucherReader): DiscountSource {
  * SQL reader: one indexed read on (ClientID, Status), tenant-bound through TblClient.
  * Kept here (not in the pure mapper) so tests never touch a database.
  */
-export const sqlVoucherReader: VoucherReader = async ({ tenantId, clientId, proIds }) => {
+/**
+ * A voucher is "held" only while the booking holding it is still live: not
+ * cancelled, no-show, rescheduled or completed, not turned into an invoice, and
+ * not more than 12 hours past its end. So a cancelled or missed booking frees
+ * its voucher without touching any cancel path.
+ */
+export const LIVE_HOLD_SQL = `EXISTS (
+      SELECT 1 FROM dbo.Bookings hb
+      WHERE hb.BookingID = i.UsedBookingID
+        AND hb.Status NOT IN ('cancelled','no_show','rescheduled','completed')
+        AND hb.ConvertedInvID IS NULL
+        AND (hb.AbsoluteEndUtc IS NULL OR hb.AbsoluteEndUtc > DATEADD(HOUR, -12, SYSUTCDATETIME())))`;
+
+export const sqlVoucherReader: VoucherReader = async ({ tenantId, clientId, proIds, bookingId }) => {
   const { getPool, sql } = await import("@/lib/db");
   const db = await getPool();
-  const req = db.request().input("tenant", sql.UniqueIdentifier, tenantId).input("clientId", sql.Int, clientId);
+  const req = db.request().input("tenant", sql.UniqueIdentifier, tenantId).input("clientId", sql.Int, clientId)
+    .input("bookingId", sql.Int, bookingId);
   const ids = proIds.slice(0, 30);
   ids.forEach((id, i) => req.input("p" + i, sql.Int, id));
   const result = await req.query<VoucherRow>(`
@@ -76,7 +92,8 @@ export const sqlVoucherReader: VoucherReader = async ({ tenantId, clientId, proI
     FROM dbo.TblClientInventory i
     INNER JOIN dbo.TblClient c ON c.ClientID = i.ClientID AND c.TenantId = @tenant
     INNER JOIN dbo.TblLoyaltyStoreItem s ON s.ItemID = i.ItemID
-    WHERE i.ClientID = @clientId AND i.Status = 'ACTIVE' AND i.UsedBookingID IS NULL
+    WHERE i.ClientID = @clientId AND i.Status = 'ACTIVE'
+      AND (i.UsedBookingID IS NULL OR i.UsedBookingID = @bookingId OR NOT ${LIVE_HOLD_SQL})
       AND (i.ExpiresAt IS NULL OR i.ExpiresAt > GETDATE())
       AND s.ItemType IN ('FREE_SERVICE','DISCOUNT_PERCENT')
       AND s.ServiceID IN (${ids.map((_, i) => "@p" + i).join(",")})

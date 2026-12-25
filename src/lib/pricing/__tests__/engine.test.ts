@@ -44,9 +44,9 @@ describe("priceCart", () => {
     expect(r.reservations).toHaveLength(1);
   });
 
-  it("voucher covers one unit of a qty-2 line", () => {
+  it("a voucher acts on single-unit lines only, like the cashier", () => {
     const r = priceCart(ctx([{ ...haircut, qty: 2 }]), [voucher(1, 10, 50)], DEFAULT_STACKING_POLICY);
-    expect(r.lines[0]).toMatchObject({ listTotal: 400, finalTotal: 300 });
+    expect(r.lines[0]).toMatchObject({ listTotal: 400, finalTotal: 400 });
   });
 
   it("free service voucher (100%)", () => {

@@ -3,6 +3,8 @@ import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
 import { getSession } from '@/lib/session';
 import { resolveBranchDayAndShiftForWrite, branchErrorResponse } from '@/lib/branch/operationalGates';
 import { claimHandoffForPos } from '@/lib/booking/cashierHandoff';
+import { bookingPricingEngineEnabled } from '@/lib/pricing/bookingQuote';
+import { readHeldBookingVouchers, type HeldBookingVoucher } from '@/lib/pricing/bookingReservation';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -51,7 +53,22 @@ export async function POST(_req: Request, { params }: Ctx) {
       return NextResponse.json({ error: 'الطلب غير موجود' }, { status: 404 });
     }
 
-    return NextResponse.json(result);
+    // Vouchers the customer chose while booking (CUT CLUB). Read-only here; the
+    // POS marks each one used and applies the exact discount the customer saw.
+    let bookingVouchers: HeldBookingVoucher[] = [];
+    if (bookingPricingEngineEnabled() && result.client?.ClientID && result.bookingId) {
+      try {
+        bookingVouchers = await readHeldBookingVouchers({
+          bookingId: Number(result.bookingId),
+          clientId: Number(result.client.ClientID),
+          tenantId: String(session.TenantId),
+        });
+      } catch (e) {
+        console.error('[api/pos/barber-handoffs/claim] held vouchers', e instanceof Error ? e.message : 'error');
+      }
+    }
+
+    return NextResponse.json({ ...result, bookingVouchers });
   } catch (err) {
     const mapped = branchErrorResponse(err);
     if (mapped) return mapped;

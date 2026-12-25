@@ -41,6 +41,7 @@ import MobileInvoiceBar from '@/components/pos/mobile/MobileInvoiceBar';
 import MobileInvoiceSheet from '@/components/pos/mobile/MobileInvoiceSheet';
 import PrintInvoiceModal from '@/components/pos/PrintInvoiceModal';
 import ClientVouchersModal from '@/components/pos/ClientVouchersModal';
+import { applyHeldVouchersToLines, type UsedHeldVoucher } from '@/lib/pricing/posHandoffVouchers';
 import DayRolloverModal from '@/components/session/DayRolloverModal';
 import CloseDayModal from '@/components/session/CloseDayModal';
 import { useShiftOperationalGate } from '@/components/session/ShiftOperationalGateProvider';
@@ -369,7 +370,31 @@ export default function PosPage() {
             };
           },
         );
-        if (cartItems.length) addItems(cartItems, { homeVisitProIds });
+        // Vouchers the customer chose while booking: mark each used (same call as the
+        // vouchers modal), then apply the exact amount the customer saw when booking.
+        let finalItems = cartItems;
+        const heldVouchers: UsedHeldVoucher[] = Array.isArray(data.bookingVouchers) ? data.bookingVouchers : [];
+        if (heldVouchers.length && data.client?.ClientID && cartItems.length) {
+          const used: UsedHeldVoucher[] = [];
+          for (const v of heldVouchers) {
+            try {
+              const r = await fetch('/api/pos/client-inventory/use', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ inventoryId: v.inventoryId, bookingId: Number(data.bookingId) || undefined, notes: 'From booking' }),
+              });
+              const j = await r.json().catch(() => null);
+              if (r.ok && j?.ok) used.push(v);
+            } catch { /* voucher stays with the customer */ }
+          }
+          if (used.length) {
+            const res = applyHeldVouchersToLines(cartItems, used);
+            finalItems = res.lines;
+            if (res.applied.length) addToast('success', `قسيمة الحجز اتطبقت: ${res.applied.map((v) => v.nameAr).join('، ')}`);
+            if (res.skipped.length) addToast('error', `اتسجل استخدام ${res.skipped.map((v) => v.nameAr).join('، ')} بس مفيش سطر مناسب. طبّق الخصم يدوي`);
+          }
+        }
+        if (finalItems.length) addItems(finalItems, { homeVisitProIds });
         setActiveHandoffId(Number(data.handoffId) || handoffId);
         setHandoffBanner(
           `من حجز الحلاق · ${empName}${data.startTime ? ` · ${data.startTime}` : ''}`,

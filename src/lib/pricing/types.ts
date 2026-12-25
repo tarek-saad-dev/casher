@@ -29,6 +29,8 @@ export type PricingContext = Readonly<{
   /** Verified customer (CUT CLUB session or POS-selected client). Null = anonymous. */
   clientId: number | null;
   lines: readonly PricingLine[];
+  /** Booking being priced: vouchers this booking already holds count as available. */
+  bookingId?: number | null;
   /** Benefit refs the customer chose to switch off (e.g. keep a voucher for later). */
   excludedRefs?: readonly string[];
 }>;
