@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { parseMonthYearParams, validateMonthYear, roundMoney } from '@/lib/reportMonthUtils';
 import { classifiedMonthlyProfit } from '@/lib/reports/monthlyReportMetrics';
 import { getMonthlyFinancialSummary } from '@/lib/services/TreasurySummaryService';
-import { getAllEmployeesRevenueTotal } from '@/lib/reports/employeeServicesRevenue';
+import { getAllEmployeesRevenueTotal, getCompanyInvoiceHeaderNet } from '@/lib/reports/employeeServicesRevenue';
 import { isFinancialReportClassificationEnabled } from '@/lib/accounting/financialReportFlags';
 import { maybeBuildClassificationPayload } from '@/lib/accounting/financialReportClassificationService';
 import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
@@ -116,6 +116,9 @@ export async function GET(req: NextRequest) {
         return NextResponse.json({ ...report, scope: reportScopeMetadata(scope) });
       }
 
+      const fromDate = `${year}-${String(month).padStart(2,'0')}-01`;
+      const endDateExclusive = `${month === 12 ? year+1 : year}-${String(month === 12 ? 1 : month+1).padStart(2,'0')}-01`;
+      const headerNet = await getCompanyInvoiceHeaderNet(fromDate,endDateExclusive,scope.branchId);
       const classification = await maybeBuildClassificationPayload({
         year,
         month,
@@ -132,7 +135,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({
         ...report,
         ...classification,
-        reportMetrics: { ...report.reportMetrics, classifiedProfit: classifiedMonthlyProfit(classification) },
+        reportMetrics: { ...report.reportMetrics, classifiedProfit: classifiedMonthlyProfit(classification, headerNet) },
         scope: reportScopeMetadata(scope),
       });
     }

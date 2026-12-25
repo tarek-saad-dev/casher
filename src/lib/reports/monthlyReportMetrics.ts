@@ -3,12 +3,19 @@ import type { MonthlyReportMetrics, MonthlyBusinessReport } from '@/lib/types/mo
 import { roundMoney } from '@/lib/reportMonthUtils';
 
 /** Use the existing accounting classifier only, not treasury cash net.
- * Missing or unclassified movements cannot certify a distributable amount.
+ * Missing, unreconciled or unclassified movements cannot support an estimate.
  * This does not change the established partner-accounting policies.
  */
-export function classifiedMonthlyProfit(payload: Partial<FinancialReportClassificationPayload>): MonthlyReportMetrics['classifiedProfit'] {
+export function classifiedMonthlyProfit(payload: Partial<FinancialReportClassificationPayload>, headerNet: number | null): MonthlyReportMetrics['classifiedProfit'] {
   const t = payload.classifiedTotals;
-  if (!payload.classificationEnabled || !t) return null;
+  if (!payload.classificationEnabled || !t || !Array.isArray(payload.classificationBreakdown) ||
+      headerNet == null || !Number.isFinite(headerNet) || roundMoney(headerNet) !== t.salesRevenue) return null;
+  // Signed or zero-valued unknown transactions remain unknown even if their amount nets to zero.
+  if (payload.classificationBreakdown.some(item =>
+    !Number.isSafeInteger(item.transactionCount) || item.transactionCount < 0 ||
+    !Number.isFinite(item.amount) ||
+    ((item.bucket === 'uncategorizedCashIn' || item.bucket === 'uncategorizedCashOut') &&
+      (item.transactionCount > 0 || item.amount !== 0)))) return null;
   const values = [t.salesRevenue,t.otherBusinessIncome,t.operatingExpense,t.payrollExpenseFromLedger,t.cleanNetProfit,t.uncategorizedCashIn,t.uncategorizedCashOut];
   if (values.some(v => !Number.isFinite(v) || !Number.isSafeInteger(Math.round(v*100))) ||
       t.uncategorizedCashIn !== 0 || t.uncategorizedCashOut !== 0) return null;
