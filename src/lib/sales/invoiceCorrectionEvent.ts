@@ -34,10 +34,18 @@ export async function recordInvoiceCorrectionEvent(tx:Transaction,args:{
     next.version=args.versionEvidence;
   }
   if(Math.round(Number((old.header as Row).GrandTotal)*100)!==Math.round(proof.total*100)) throw new Error('Before total mismatch');
-  if(disposition==='edit' && (!next || Math.round(Number((next.header as Row).GrandTotal)*100)!==Math.round(proof.total*100))) throw new Error('After total mismatch');
-  const resultCashTotal=disposition==='edit'?proof.cashTotal:0;
+  // An edit with a confirmed refund / extra collection moves the total and the payment row to the new total;
+  // the original sale cash move stays as it was.
+  const diff=disposition==='edit'?proof.paymentDifference:undefined;
+  const afterTotal=diff?diff.newTotal:proof.total;
+  if(disposition==='edit' && (!next || Math.round(Number((next.header as Row).GrandTotal)*100)!==Math.round(afterTotal*100))) throw new Error('After total mismatch');
+  const resultCashTotal=disposition==='edit'?(diff?diff.newTotal:proof.cashTotal):0;
   const verified=disposition==='edit'||disposition==='cancel'||Number.isSafeInteger(args.reversalCashMoveId);
-  if(disposition==='edit' && (!next || JSON.stringify(rows(old.payments).map(r=>JSON.stringify(r)).sort())!==JSON.stringify(rows(next.payments).map(r=>JSON.stringify(r)).sort()) || JSON.stringify(rows(old.cashMoves).map(r=>JSON.stringify(r)).sort())!==JSON.stringify(rows(next.cashMoves).map(r=>JSON.stringify(r)).sort())))throw new Error('Edit unexpectedly changed collection evidence');
+  const sameRows=(a:unknown,b:unknown)=>JSON.stringify(rows(a).map(r=>JSON.stringify(r)).sort())===JSON.stringify(rows(b).map(r=>JSON.stringify(r)).sort());
+  const paidSum=(v:unknown)=>rows(v).reduce((n,r)=>n+Math.round(Number((r as Row).PayValue)*100),0);
+  if(disposition==='edit' && (!next || !sameRows(old.cashMoves,next.cashMoves)
+    || (diff ? paidSum(next.payments)!==Math.round(diff.newTotal*100) : !sameRows(old.payments,next.payments))))throw new Error('Edit unexpectedly changed collection evidence');
+  if(diff) next!.paymentDifference={direction:diff.direction,amount:diff.amount,shiftMoveId:diff.shiftMoveId};
   if(!verified)throw new Error('Refund reversal proof missing');
   if(disposition==='refund')old.reversalCashMoveId=args.reversalCashMoveId;
   const eventId=randomUUID();
@@ -49,7 +57,7 @@ export async function recordInvoiceCorrectionEvent(tx:Transaction,args:{
     .input('disposition',sql.NVarChar(20),disposition)
     .input('reasonCode',sql.NVarChar(40),args.versionEvidence?'same_money_reissue':disposition==='edit'?'user_correction':disposition==='refund'?'refund_confirmed':'unpaid_cancel')
     .input('reason',sql.NVarChar(500),args.reason.slice(0,500))
-    .input('before',sql.Decimal(18,2),proof.total).input('after',sql.Decimal(18,2),disposition==='edit'?proof.total:null)
+    .input('before',sql.Decimal(18,2),proof.total).input('after',sql.Decimal(18,2),disposition==='edit'?afterTotal:null)
     .input('oldCash',sql.Decimal(18,2),proof.cashTotal).input('newCash',sql.Decimal(18,2),resultCashTotal)
     .input('verified',sql.Bit,verified).input('oldData',sql.NVarChar(sql.MAX),JSON.stringify(old))
     .input('newData',sql.NVarChar(sql.MAX),next?JSON.stringify(next):null).input('auditId',sql.BigInt,args.auditId)
