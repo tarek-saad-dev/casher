@@ -105,6 +105,8 @@ export default function NewRevenuePage() {
   const [entryMode,    setEntryMode]    = useState<EntryMode>('regular');
   const [storeIncomeKind, setStoreIncomeKind] = useState<StoreIncomeKind>('other_business_income');
   const [saving,       setSaving]       = useState(false);
+  const savingRef = useRef(false);
+  const createAttempt = useRef<{ signature: string; key: string } | null>(null);
   const [formError,    setFormError]    = useState('');
 
   // Delete
@@ -161,6 +163,7 @@ export default function NewRevenuePage() {
 
   // Reset form
   const resetForm = () => {
+    createAttempt.current = null;
     setEditingId(null);
     setFormDate(today());
     setFormAmount('');
@@ -188,12 +191,14 @@ export default function NewRevenuePage() {
 
   // Save (add or edit)
   const handleSave = async () => {
+    if (savingRef.current) return;
     setFormError('');
     if (!formDate)              return setFormError('التاريخ مطلوب');
     if (!formAmount || Number(formAmount) <= 0) return setFormError('القيمة يجب أن تكون أكبر من صفر');
     if (entryMode === 'regular' && !formCat) return setFormError('يجب اختيار التصنيف');
     if (!formPm)                return setFormError('يجب اختيار طريقة الدفع');
 
+    savingRef.current = true;
     setSaving(true);
     try {
       const isStoreCreate = !editingId && entryMode === 'store';
@@ -204,7 +209,6 @@ export default function NewRevenuePage() {
             paymentMethodId: Number(formPm),
             notes: formNotes.trim() || STORE_INCOME_KIND_LABELS[storeIncomeKind],
             storeIncomeKind,
-            shiftMoveId: openShift?.ShiftMoveID ?? null,
           }
         : {
             invDate: formDate,
@@ -212,12 +216,21 @@ export default function NewRevenuePage() {
             expInId: Number(formCat),
             paymentMethodId: Number(formPm),
             notes: formNotes.trim() || null,
-            shiftMoveId: openShift?.ShiftMoveID ?? null,
           };
 
       const url    = editingId ? `/api/incomes/${editingId}` : '/api/incomes';
       const method = editingId ? 'PATCH' : 'POST';
-      const res    = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      // The session/open shift owns the posting. It is part of the local
+      // attempt identity but must never be sent as client authority.
+      let requestPayload: Record<string, unknown> = payload;
+      if (!editingId) {
+        const signature = JSON.stringify([openShift?.ShiftMoveID ?? null, payload]);
+        if (createAttempt.current?.signature !== signature) {
+          createAttempt.current = { signature, key: crypto.randomUUID() };
+        }
+        requestPayload = { ...payload, idempotencyKey: createAttempt.current.key };
+      }
+      const res    = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(requestPayload) });
       const data   = await res.json();
       if (!res.ok) {
         setFormError(data.error || 'خطأ في الحفظ');
@@ -238,6 +251,7 @@ export default function NewRevenuePage() {
     } catch (e) {
       setFormError(e instanceof Error ? e.message : 'خطأ في الحفظ');
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
