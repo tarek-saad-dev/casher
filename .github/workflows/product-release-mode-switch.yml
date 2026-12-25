@@ -5,20 +5,21 @@ name: Product Target Release Mode Switch
 #   off    : sales checkout skips product target capture entirely (state before the 04:48Z activation).
 #            Scopes, component flags and readers stay as they are, so booked history stays readable.
 #   paused : the reviewed pause mode (product-only checkout is refused, readers retained).
-# Re-activation goes back through the reviewed owner operator (ACTIVATE CUT PRODUCTS), not this switch.
+#   approved : restores the value the owner operator staged at 04:48Z (owner asked to turn it back on, 2026-12-25 11:54Z).
 # Rebuilds and restarts through the deploy workflow, then checks readiness.
 
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'off or paused'
+        description: 'off, paused or approved'
         required: true
         default: 'off'
         type: choice
         options:
           - 'off'
           - 'paused'
+          - 'approved'
 
 permissions:
   contents: read
@@ -61,7 +62,7 @@ jobs:
           MODE: ${{ inputs.mode }}
         run: |
           set -euo pipefail
-          case "$MODE" in off|paused) value="$MODE" ;; *) echo "invalid mode" >&2; exit 1;; esac
+          case "$MODE" in off|paused|approved) value="$MODE" ;; *) echo "invalid mode" >&2; exit 1;; esac
           name=PRODUCT_TARGET_RELEASE_MODE
           ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "VALUE='$value' NAME='$name' bash -s" <<'REMOTE'
           set -euo pipefail
