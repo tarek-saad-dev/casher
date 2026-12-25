@@ -27,6 +27,7 @@ const quickLinks = [
   { label: 'إدارة المتجر', href: '/admin/cut-club/store', icon: Store, color: 'text-info' },
   { label: 'المخزون', href: '/admin/cut-club/inventory', icon: Package, color: 'text-success' },
   { label: 'صندوق المفاجأة', href: '/admin/cut-club/mystery-box', icon: Gift, color: 'text-brand' },
+  { label: 'عروض الحجز والهدايا', href: '/admin/offers/booking', icon: Tag, color: 'text-warning' },
   { label: 'الإعدادات', href: '/admin/cut-club/settings', icon: Settings, color: 'text-muted-foreground' },
 ];
 

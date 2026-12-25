@@ -42,6 +42,7 @@ import MobileInvoiceSheet from '@/components/pos/mobile/MobileInvoiceSheet';
 import PrintInvoiceModal from '@/components/pos/PrintInvoiceModal';
 import ClientVouchersModal from '@/components/pos/ClientVouchersModal';
 import { applyHeldVouchersToLines, type UsedHeldVoucher } from '@/lib/pricing/posHandoffVouchers';
+import { applyBookingOffersToLines, giftLineTotals, type PosBookingOffer } from '@/lib/pricing/posBookingOffers';
 import DayRolloverModal from '@/components/session/DayRolloverModal';
 import CloseDayModal from '@/components/session/CloseDayModal';
 import { useShiftOperationalGate } from '@/components/session/ShiftOperationalGateProvider';
@@ -395,6 +396,33 @@ export default function PosPage() {
             if (res.applied.length) addToast('success', `قسيمة الحجز اتطبقت: ${res.applied.map((v) => v.nameAr).join('، ')}`);
             if (res.skipped.length) addToast('error', `اتسجل استخدام ${res.skipped.map((v) => v.nameAr).join('، ')} بس مفيش سطر مناسب. طبّق الخصم يدوي`);
           }
+        }
+        // Monthly offers and gifts the booking earns: discount its line, add the gift at 100% off.
+        const offers: PosBookingOffer[] = Array.isArray(data.bookingOffers) ? data.bookingOffers : [];
+        if (offers.length && finalItems.length) {
+          const res = applyBookingOffersToLines(finalItems, offers);
+          finalItems = res.lines;
+          for (const g of res.gifts) {
+            const t = giftLineTotals(g.amount);
+            finalItems = [
+              ...finalItems,
+              {
+                id: `handoff-${handoffId}-gift-${g.offerId}`,
+                ProID: g.proId,
+                ProName: g.nameAr,
+                EmpID: empId,
+                EmpName: empName,
+                SPrice: g.amount,
+                Bonus: 0,
+                Qty: 1,
+                Dis: t.discountPercent,
+                DisVal: t.discountValue,
+                SPriceAfterDis: t.netAmount,
+              },
+            ];
+          }
+          const names = [...res.applied, ...res.gifts].map((o) => o.nameAr);
+          if (names.length) addToast('success', `عرض الحجز اتطبق: ${names.join('، ')}`);
         }
         if (finalItems.length) addItems(finalItems, { homeVisitProIds });
         setActiveHandoffId(Number(data.handoffId) || handoffId);

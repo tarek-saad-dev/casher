@@ -5,6 +5,8 @@ name: Booking pricing engine switch
 #   verify : read only. Prices real vouchers through the engine and the cashier helper; amounts only.
 #   on/off : writes only BOOKING_PRICING_ENGINE_ENABLED to /home/casher/app/.env.local (backup first),
 #            restarts through the deploy workflow, checks readiness. off = catalog prices, nothing held.
+#   offers-on/offers-off : same, for BOOKING_OFFERS_ENABLED (monthly offers and gifts from the
+#            cashier's booking offers page). off = nobody sees or gets an offer.
 
 on:
   workflow_dispatch:
@@ -18,6 +20,8 @@ on:
           - verify
           - 'on'
           - 'off'
+          - offers-on
+          - offers-off
 
 permissions:
   contents: read
@@ -90,8 +94,14 @@ jobs:
           ACTION: ${{ inputs.action }}
         run: |
           set -euo pipefail
-          case "$ACTION" in on) value=true ;; off) value=false ;; *) echo "invalid action" >&2; exit 1;; esac
           name=BOOKING_PRICING_ENGINE_ENABLED
+          case "$ACTION" in
+            on) value=true ;;
+            off) value=false ;;
+            offers-on) value=true; name=BOOKING_OFFERS_ENABLED ;;
+            offers-off) value=false; name=BOOKING_OFFERS_ENABLED ;;
+            *) echo "invalid action" >&2; exit 1;;
+          esac
           ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "VALUE='$value' NAME='$name' bash -s" <<'REMOTE'
           set -euo pipefail
           ENV_FILE=/home/casher/app/.env.local

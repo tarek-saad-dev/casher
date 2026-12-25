@@ -4,6 +4,7 @@ import { resolvePublicBookingBranchContext } from "@/lib/booking/publicBookingBr
 import { resolveSelectedBookingServices } from "@/lib/booking/bookingServiceDuration";
 import { quoteCart } from "./quote";
 import { cutClubVoucherSource, sqlVoucherReader, voucherRowToCandidate } from "./sources/cutClubVoucher";
+import { bookingOfferDiscountSource, bookingOffersEnabled } from "./bookingOffers";
 import type { BenefitCandidate, DiscountSource, PricedCart, PricingLine } from "./types";
 import type { BookingQuoteRequest } from "./bookingQuoteRequest";
 export { BookingQuoteError, parseBookingQuoteRequest, type BookingQuoteRequest } from "./bookingQuoteRequest";
@@ -18,7 +19,9 @@ export function bookingPricingEngineEnabled(env: NodeJS.ProcessEnv = process.env
 
 /** Sources in priority order. A new discount kind is added here, nowhere else. */
 export function bookingDiscountSources(): DiscountSource[] {
-  return [cutClubVoucherSource(sqlVoucherReader)];
+  const sources: DiscountSource[] = [cutClubVoucherSource(sqlVoucherReader)];
+  if (bookingOffersEnabled()) sources.push(bookingOfferDiscountSource());
+  return sources;
 }
 
 /**
