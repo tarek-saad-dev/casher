@@ -53,7 +53,7 @@ export async function POST(
   try {
     // Parse body
     const body = await req.json();
-    const { inventoryId, invId, notes } = body;
+    const { inventoryId, invId, notes, bookingId } = body;
 
     if (!inventoryId || typeof inventoryId !== "number") {
       return NextResponse.json(
@@ -94,11 +94,16 @@ export async function POST(
       }
     }
 
+    // A voucher the customer held while booking keeps the link to that booking.
+    const heldForBooking: number | null =
+      typeof bookingId === "number" && Number.isSafeInteger(bookingId) && bookingId > 0 &&
+      inventoryItem.usedBookingId === bookingId ? bookingId : null;
+
     // Mark item as used
     const useResult = await useInventoryItem(
       inventoryId,
       resolvedInvId,
-      null,
+      heldForBooking,
       notes || (resolvedInvId ? `Used in invoice #${resolvedInvId}` : "Applied at POS"),
     );
 

@@ -1,0 +1,151 @@
+name: Booking pricing engine switch
+
+# Booking pricing engine (owner request 2026-12-25): CUT CLUB members see their own price while
+# booking, the booking holds their voucher, and the cashier opens the invoice with that discount.
+#   verify : read only. Prices real vouchers through the engine and the cashier helper; amounts only.
+#   on/off : writes only BOOKING_PRICING_ENGINE_ENABLED to /home/casher/app/.env.local (backup first),
+#            restarts through the deploy workflow, checks readiness. off = catalog prices, nothing held.
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'verify (read only), on or off'
+        required: true
+        default: verify
+        type: choice
+        options:
+          - verify
+          - 'on'
+          - 'off'
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: booking-pricing-switch
+  cancel-in-progress: false
+
+jobs:
+  run:
+    name: Booking pricing ${{ inputs.action }}
+    if: github.actor == 'tarek-saad-dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout trusted main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Configure SSH
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          # ssh-keyscan can exit non-zero on a slow or busy host; retry and accept once a key is recorded.
+          for attempt in 1 2 3 4 5 6; do
+            ssh-keyscan -T 15 -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+            [[ -s ~/.ssh/known_hosts ]] && break
+            sleep 10
+          done
+          [[ -s ~/.ssh/known_hosts ]] || { echo "Could not read the VPS host key." >&2; exit 1; }
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Verify (read only)
+        if: inputs.action == 'verify'
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          remote_dir="/home/casher/migration-runs/booking-pricing-$RUN_KEY"
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "rm -rf '$remote_dir' && mkdir -p '$remote_dir'"
+          rsync -az --exclude '.git' --exclude '.env' --exclude '.env.local' --exclude '.env.production' \
+            --exclude '.env.production.local' --exclude 'node_modules' --exclude '.next' \
+            -e "ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes" ./ "$VPS_USER@$VPS_HOST:$remote_dir/"
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "REMOTE_DIR='$remote_dir' bash -s" <<'REMOTE'
+          set -euo pipefail
+          trap 'rm -rf "$REMOTE_DIR"' EXIT
+          cd "$REMOTE_DIR"
+          [[ -f /home/casher/app/.env ]] && { cp /home/casher/app/.env .env; chmod 600 .env; }
+          [[ -f /home/casher/app/.env.local ]] && { cp /home/casher/app/.env.local .env.local; chmod 600 .env.local; }
+          npm ci --no-audit --no-fund > .pricing-npm-install.log 2>&1 || { echo "Dependency installation failed." >&2; exit 20; }
+          npx tsx scripts/booking-pricing/verify-readonly.ts
+          REMOTE
+
+      - name: Set BOOKING_PRICING_ENGINE_ENABLED
+        if: inputs.action != 'verify'
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          ACTION: ${{ inputs.action }}
+        run: |
+          set -euo pipefail
+          case "$ACTION" in on) value=true ;; off) value=false ;; *) echo "invalid action" >&2; exit 1;; esac
+          name=BOOKING_PRICING_ENGINE_ENABLED
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "VALUE='$value' NAME='$name' bash -s" <<'REMOTE'
+          set -euo pipefail
+          ENV_FILE=/home/casher/app/.env.local
+          [[ -e "$ENV_FILE" && -w "$ENV_FILE" ]] || { echo "ERROR: $ENV_FILE missing or not writable by $(id -un)." >&2; exit 1; }
+          echo "Value before:"; grep -E "^$NAME=" "$ENV_FILE" || echo "(not set)"
+          BACKUP="$ENV_FILE.bak-$(date -u +%Y%m%dT%H%M%SZ)"
+          cp -a "$ENV_FILE" "$BACKUP"
+          echo "Backup written: $BACKUP"
+          tmp="$(mktemp)"
+          grep -vE "^$NAME=" "$ENV_FILE" > "$tmp" || true
+          echo "$NAME=$VALUE" >> "$tmp"
+          install -m 600 "$tmp" "$ENV_FILE"
+          rm -f "$tmp"
+          echo "Value now:"; grep -E "^$NAME=" "$ENV_FILE"
+          REMOTE
+
+      - name: Restart through the deploy workflow
+        if: inputs.action != 'verify'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          echo "Triggering the deploy workflow, which owns the restart of casher."
+          since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          gh workflow run deploy-vps.yml --repo "$REPO" --ref main
+          # Only a run created after this dispatch counts; an older dispatch run must never be watched instead.
+          run_id=""
+          for attempt in $(seq 1 30); do
+            run_id="$(gh run list --repo "$REPO" --workflow deploy-vps.yml --event workflow_dispatch \
+              --limit 5 --json databaseId,createdAt \
+              --jq "[.[] | select(.createdAt >= \"$since\")] | sort_by(.createdAt) | .[0].databaseId // empty" 2>/dev/null || true)"
+            if [[ -n "$run_id" ]]; then break; fi
+            sleep 6
+          done
+          if [[ -z "$run_id" ]]; then
+            echo "ERROR: the deploy run was not found after triggering it." >&2
+            exit 1
+          fi
+          echo "Deploy run: https://github.com/$REPO/actions/runs/$run_id"
+          gh run watch "$run_id" --repo "$REPO" --interval 10 --exit-status
+          echo "Deploy finished green; the app was restarted with the new environment."
+
+      - name: Verify production readiness
+        if: inputs.action != 'verify'
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 20); do
+            code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 https://ops.cutsaloon.com/api/health/ready || true)"
+            if [[ "$code" == "200" ]]; then break; fi
+            sleep 4
+          done
+          if [[ "${code:-}" != "200" ]]; then
+            echo "ERROR: production readiness never returned 200 (last: ${code:-none})" >&2
+            exit 1
+          fi
+          echo "Production health: OK (HTTP 200)"
