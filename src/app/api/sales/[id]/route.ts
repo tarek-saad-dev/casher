@@ -147,6 +147,7 @@ export async function PUT(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  let confirmDetails:Record<string,unknown>|undefined;
   try {
     const { id } = await params;
     const invID = parseInt(id);
@@ -240,7 +241,8 @@ export async function PUT(
       reason: correctionReason,
       loadOldData: async (transaction) => {
         await denyEditOfStagingClaimedSale(transaction,invID);
-        correctionProof=await proveInvoiceCorrection(transaction,{tenantId:String(sessionUser.TenantId),invoiceId:invID,ownership,action:'edit',body,actorUserId:userID});
+        try{correctionProof=await proveInvoiceCorrection(transaction,{tenantId:String(sessionUser.TenantId),invoiceId:invID,ownership,action:'edit',body,actorUserId:userID});}
+        catch(e){if(e instanceof InvoiceCorrectionError&&e.details)confirmDetails=e.details;throw e;}
         registerProductCorrectionMutation(transaction,{tenantId:String(sessionUser.TenantId),branchId:ownership.branchId,actorUserId:userID},invID);
         const snapshot = isPosPortEnabled()
           ? await getSaleSnapshot(transaction, invID)
@@ -379,7 +381,7 @@ export async function PUT(
   } catch (err: unknown) {
     if(err instanceof InvoiceCorrectionError)return NextResponse.json({error:err.message,...(err.details??{})},{status:err.statusCode});
     if (isAuditedActionError(err)) {
-      return NextResponse.json({ error: err.message, auditId: err.failedAuditId }, { status: err.statusCode || 500 });
+      return NextResponse.json({ error: err.message, auditId: err.failedAuditId, ...(confirmDetails??{}) }, { status: err.statusCode || 500 });
     }
     const message = err instanceof Error ? err.message : 'Unknown error';
     console.error('[api/sales/id] PUT error:', message);
