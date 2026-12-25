@@ -34,6 +34,7 @@ export const ROUTE_APP_RULES: readonly RouteAppRule[] = [
   { prefix: '/admin/ai-concierge', anyOf: ['ai-receptionist'] },
   { prefix: '/reports', anyOf: ['reports'] },
   { prefix: '/admin/reports/full-day', anyOf: ['reports'] },
+  { prefix: '/admin/growth', anyOf: ['reports'] },
 ];
 
 function matches(target: string, prefix: string): boolean {
