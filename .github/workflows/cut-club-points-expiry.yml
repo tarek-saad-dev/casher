@@ -4,19 +4,30 @@ name: CUT CLUB Points Expiry
 # visible, greyed out, as expired).
 #   report : DRY RUN, read only. Counts from production: customers with points, how many would lose
 #            points, total expiring, buckets and the top drops. No names, phones or ids. No writes.
-# Applying the expiry to real balances is NOT part of this workflow yet; it waits for the owner's yes
-# on the dry-run numbers.
+#   apply  : owner approved 2026-12-25 21:45Z after the dry run. Takes a verified COPY_ONLY backup of the
+#            production DB first (RESTORE VERIFYONLY must pass), then expires the old points: one ledger row
+#            per wallet, balance down by the same amount, nothing deleted. Then reruns the dry run, which
+#            should show almost nothing left to expire. Needs confirm=EXPIRE and a run_key (YYYYMMDD).
 
 on:
   workflow_dispatch:
     inputs:
       action:
-        description: 'report (dry run, read only)'
+        description: 'report (dry run, read only) or apply'
         required: true
         default: report
         type: choice
         options:
           - report
+          - apply
+      confirm:
+        description: 'Type EXPIRE to apply'
+        required: false
+        default: ''
+      run_key:
+        description: 'Run key for apply (YYYYMMDD)'
+        required: false
+        default: ''
       days:
         description: 'Points older than this many days expire'
         required: true
@@ -62,6 +73,7 @@ jobs:
           chmod 600 ~/.ssh/known_hosts
 
       - name: Dry run (read only)
+        if: inputs.action == 'report'
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
@@ -82,5 +94,40 @@ jobs:
           [[ -f /home/casher/app/.env ]] && { cp /home/casher/app/.env .env; chmod 600 .env; }
           [[ -f /home/casher/app/.env.local ]] && { cp /home/casher/app/.env.local .env.local; chmod 600 .env.local; }
           npm ci --no-audit --no-fund > .points-expiry-npm-install.log 2>&1 || { echo "Dependency installation failed." >&2; exit 20; }
+          EXPIRY_DAYS="$EXPIRY_DAYS" npx tsx scripts/cut-club/points-expiry-report.ts
+          REMOTE
+
+      - name: Backup, then apply expiry
+        if: inputs.action == 'apply'
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
+          DAYS: ${{ inputs.days }}
+          CONFIRM: ${{ inputs.confirm }}
+          EXPIRY_RUN_KEY: ${{ inputs.run_key }}
+        run: |
+          set -euo pipefail
+          [[ "$DAYS" =~ ^[0-9]{2,4}$ ]] || { echo "days must be a whole number" >&2; exit 1; }
+          [[ "$CONFIRM" == "EXPIRE" ]] || { echo "confirm must be EXPIRE" >&2; exit 1; }
+          [[ "$EXPIRY_RUN_KEY" =~ ^[0-9]{8}$ ]] || { echo "run_key must be YYYYMMDD" >&2; exit 1; }
+          remote_dir="/home/casher/migration-runs/points-expiry-apply-$RUN_KEY"
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "rm -rf '$remote_dir' && mkdir -p '$remote_dir'"
+          rsync -az --exclude '.git' --exclude '.env' --exclude '.env.local' --exclude '.env.production' \
+            --exclude '.env.production.local' --exclude 'node_modules' --exclude '.next' \
+            -e "ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes" ./ "$VPS_USER@$VPS_HOST:$remote_dir/"
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "REMOTE_DIR='$remote_dir' EXPIRY_DAYS='$DAYS' EXPIRY_RUN_KEY='$EXPIRY_RUN_KEY' bash -s" <<'REMOTE'
+          set -euo pipefail
+          trap 'rm -rf "$REMOTE_DIR"' EXIT
+          cd "$REMOTE_DIR"
+          [[ -f /home/casher/app/.env ]] && { cp /home/casher/app/.env .env; chmod 600 .env; }
+          [[ -f /home/casher/app/.env.local ]] && { cp /home/casher/app/.env.local .env.local; chmod 600 .env.local; }
+          npm ci --no-audit --no-fund > .points-expiry-npm-install.log 2>&1 || { echo "Dependency installation failed." >&2; exit 20; }
+          echo "=== Backup ==="
+          npx tsx scripts/drvo/db-backup.ts --backup-dir=/var/opt/mssql/backup --execute --allow-production --require-disk-check | tee .backup.log
+          grep -q '^PASS: .* written and verified\.' .backup.log || { echo "Backup not verified; nothing was changed." >&2; exit 30; }
+          echo "=== Apply ==="
+          EXPIRY_DAYS="$EXPIRY_DAYS" EXPIRY_RUN_KEY="$EXPIRY_RUN_KEY" npx tsx scripts/cut-club/points-expiry-apply.ts
+          echo "=== Dry run after apply ==="
           EXPIRY_DAYS="$EXPIRY_DAYS" npx tsx scripts/cut-club/points-expiry-report.ts
           REMOTE
