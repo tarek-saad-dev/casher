@@ -54,14 +54,14 @@ async function main() {
       SELECT name AS N, definition AS D FROM sys.check_constraints WHERE parent_object_id=OBJECT_ID(N'dbo.TblLoyaltyPointLedger')`)).recordset;
     const required = (await pool.request().query<{ C: string }>(`
       SELECT c.name AS C FROM sys.columns c
-      WHERE c.object_id=OBJECT_ID(N'dbo.TblLoyaltyPointLedger') AND c.is_nullable=0 AND c.is_identity=0 AND c.default_object_id=0`)).recordset.map((r) => r.C);
-    console.log(`Triggers on wallet/ledger: ${triggers.length ? triggers.map((t) => `${t.Tbl}.${t.T}`).join(', ') : 'none'}`);
-    console.log(`Ledger check constraints: ${checks.length ? checks.map((c) => `${c.N} ${c.D}`).join(' | ') : 'none'}`);
+      WHERE c.object_id=OBJECT_ID(N'dbo.TblLoyaltyPointLedger') AND c.is_nullable=0 AND c.is_identity=0 AND c.default_object_id=0`)).recordset.map((r: { C: string }) => r.C);
+    console.log(`Triggers on wallet/ledger: ${triggers.length ? triggers.map((t: { T: string; Tbl: string }) => `${t.Tbl}.${t.T}`).join(', ') : 'none'}`);
+    console.log(`Ledger check constraints: ${checks.length ? checks.map((c: { N: string; D: string }) => `${c.N} ${c.D}`).join(' | ') : 'none'}`);
     console.log(`Ledger required columns: ${required.join(', ')}`);
     const known = new Set(['ClientID', 'ClientLoyaltyID', 'MovementType', 'PointsDelta', 'PointsBefore', 'PointsAfter', 'IdempotencyKey', 'CreatedAt']);
     if (triggers.length) throw new Error('Stopped: triggers exist on the wallet or ledger table');
-    if (required.some((c) => !known.has(c))) throw new Error('Stopped: ledger has required columns this script does not fill');
-    if (checks.some((c) => /MovementType/i.test(c.D) && !c.D.includes(EXPIRY_MOVEMENT))) throw new Error('Stopped: a check constraint limits MovementType');
+    if (required.some((c: string) => !known.has(c))) throw new Error('Stopped: ledger has required columns this script does not fill');
+    if (checks.some((c: { N: string; D: string }) => /MovementType/i.test(c.D) && !c.D.includes(EXPIRY_MOVEMENT))) throw new Error('Stopped: a check constraint limits MovementType');
 
     const candidates = (await pool.request().input('tenant', sql.UniqueIdentifier, tenant).query<{ ClientLoyaltyID: number }>(`
       SELECT cl.ClientLoyaltyID
