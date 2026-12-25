@@ -1,83 +1,90 @@
-import { legacyCutClubPublicDenied } from '@/lib/cut-club/legacyPublicQuarantine';
 /**
- * POST /api/public/client/profile
- * Returns client profile from TblClient by phone number.
+ * POST /api/public/client/profile — the member's own record, and nothing else.
+ *
+ * It used to answer a bare phone number with the customer's name, mobile and registration date
+ * for any caller on the internet. A phone number is not proof of identity, so typing numbers
+ * returned other people's records.
+ *
+ * Now the caller's identity comes from the verified CUT CLUB session, the same gate as
+ * /api/public/cut-club/wallet: the website BFF key plus an opaque session token. The request body
+ * is ignored, so no phone or client id from the caller can choose whose record comes back, and the
+ * record is read inside the session's own tenant.
  */
+import { NextRequest, NextResponse } from 'next/server';
+import { getPool, sql } from '@/lib/db';
+import { legacyCutClubPublicDenied } from '@/lib/cut-club/legacyPublicQuarantine';
+import {
+  ClubAuthError,
+  getCutClubSession,
+  secureBffKey,
+  type VerifiedMemberIdentity,
+} from '@/lib/cut-club/memberOtp';
 
-import { NextRequest, NextResponse } from "next/server";
-import { getPool } from "@/lib/db";
-import { PUBLIC_CORS_HEADERS } from "@/lib/publicBookingHelpers";
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
 
-function normalizePhone(phone: string): string {
-  return phone.trim().replace(/\s+/g, "").replace(/^\+20/, "0");
-}
+const headers = {
+  'Cache-Control': 'private, no-store, max-age=0',
+  'X-Robots-Tag': 'noindex',
+  'X-Content-Type-Options': 'nosniff',
+};
+
+/** The same 403 the other retired public client routes answer, for any caller we cannot verify. */
+const denied = () => legacyCutClubPublicDenied();
 
 export async function OPTIONS() {
-  return new NextResponse(null, { status: 204, headers: PUBLIC_CORS_HEADERS });
+  return new NextResponse(null, { status: 204, headers });
 }
 
 export async function POST(req: NextRequest) {
-  if(process.env.CUT_CLUB_MEMBER_WALLET_ENABLED === 'true') return legacyCutClubPublicDenied() as any;
+  if (!secureBffKey(req.headers.get('authorization'))) return denied();
+
+  let session: VerifiedMemberIdentity | null;
   try {
-    const body = await req.json();
-    const phone = body.phone;
-
-    if (!phone || typeof phone !== "string") {
-      return NextResponse.json(
-        { ok: false, error: "Phone number is required" },
-        { status: 400, headers: PUBLIC_CORS_HEADERS }
-      );
+    session = await getCutClubSession(req.headers.get('x-cut-club-session'));
+  } catch (err: unknown) {
+    if (err instanceof ClubAuthError) {
+      return NextResponse.json({ ok: false, code: err.code }, { status: err.status, headers });
     }
+    console.error(
+      '[public/client/profile] session error:',
+      err instanceof Error ? err.message : err,
+    );
+    return NextResponse.json({ ok: false, code: 'CUT_CLUB_UNAVAILABLE' }, { status: 503, headers });
+  }
 
-    const normalizedPhone = normalizePhone(phone);
-    if (normalizedPhone.length < 10) {
-      return NextResponse.json(
-        { ok: false, error: "Invalid phone number" },
-        { status: 400, headers: PUBLIC_CORS_HEADERS }
-      );
-    }
+  // No session, a suspended account, or a record still waiting for staff approval: nothing to read.
+  if (!session || session.linkStatus !== 'ACTIVE' || !session.legacyClientId) return denied();
 
+  try {
     const db = await getPool();
-
     const result = await db
       .request()
-      .input("mobile", normalizedPhone)
+      .input('tenant', sql.UniqueIdentifier, session.tenantId)
+      .input('clientId', sql.Int, session.legacyClientId)
       .query(`
-        SELECT
+        SELECT TOP (1)
           c.ClientID   AS id,
           c.Name       AS name,
           c.Mobile     AS phone,
           CONVERT(VARCHAR(10), c.RegisterDate, 120) AS registeredAt
         FROM dbo.TblClient c
-        WHERE c.Mobile = @mobile
+        WHERE c.TenantId = @tenant AND c.ClientID = @clientId
       `);
 
-    if (result.recordset.length === 0) {
-      return NextResponse.json(
-        { ok: false, error: "Client not found" },
-        { status: 404, headers: PUBLIC_CORS_HEADERS }
-      );
-    }
+    const row = result.recordset[0] as
+      | { id: number; name: string | null; phone: string | null; registeredAt: string | null }
+      | undefined;
 
-    const client = result.recordset[0];
+    // The session points at a record that no longer exists: say nothing about it.
+    if (!row) return denied();
 
-    return NextResponse.json(
-      {
-        ok: true,
-        client: {
-          id: client.id,
-          name: client.name,
-          phone: client.phone,
-          registeredAt: client.registeredAt,
-        },
-      },
-      { headers: PUBLIC_CORS_HEADERS }
-    );
+    return NextResponse.json({ ok: true, client: row }, { headers });
   } catch (err: unknown) {
-    console.error("[public/client/profile] error:", err);
+    console.error('[public/client/profile] error:', err instanceof Error ? err.message : err);
     return NextResponse.json(
-      { ok: false, error: "Failed to fetch client profile" },
-      { status: 500, headers: PUBLIC_CORS_HEADERS }
+      { ok: false, error: 'Failed to fetch client profile' },
+      { status: 500, headers },
     );
   }
 }
