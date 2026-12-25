@@ -26,7 +26,9 @@ describe.skipIf(!enabled)('tenant-local store-income category on disposable SQL'
         CatName nvarchar(200) NOT NULL, ExpINType nvarchar(50) NOT NULL,
         IsActive bit NOT NULL DEFAULT 1
       );
-      CREATE TABLE dbo.TblExpCatEmpMap(MapID int IDENTITY PRIMARY KEY, ExpINID int NOT NULL REFERENCES dbo.TblExpINCat(ExpINID), IsActive bit NULL);
+      CREATE TABLE dbo.TblEmp(EmpID int PRIMARY KEY,TenantId uniqueidentifier NOT NULL);
+      CREATE TABLE dbo.TblExpCatEmpMap(MapID int IDENTITY PRIMARY KEY, ExpINID int NOT NULL REFERENCES dbo.TblExpINCat(ExpINID), EmpID int NULL, IsActive bit NULL);
+      INSERT dbo.TblEmp VALUES(1,'${tenantA}'),(2,'${tenantB}');
     `);
   });
   beforeEach(async () => {
@@ -34,14 +36,14 @@ describe.skipIf(!enabled)('tenant-local store-income category on disposable SQL'
   });
   afterAll(async () => { await pool?.close(); });
 
-  async function addCategory(tenantId: string | null, categoryName: string, active: boolean) {
+  async function addCategory(tenantId: string | null, categoryName: string, active: boolean, mappedEmpId = tenantId===tenantA ? 1 : 2) {
     const result = await pool.request()
       .input('tenantId',mssql.UniqueIdentifier,tenantId).input('name',mssql.NVarChar(200),categoryName)
       .input('active',mssql.Bit,active)
       .query(`INSERT dbo.TblExpINCat(TenantId,CatName,ExpINType,IsActive)
           OUTPUT inserted.ExpINID AS id VALUES(@tenantId,@name,N'ايرادات',@active);`);
     const id = Number(result.recordset[0].id);
-    await pool.request().input('id',mssql.Int,id).query('INSERT dbo.TblExpCatEmpMap(ExpINID,IsActive) VALUES(@id,1)');
+    await pool.request().input('id',mssql.Int,id).input('empId',mssql.Int,mappedEmpId).query('INSERT dbo.TblExpCatEmpMap(ExpINID,EmpID,IsActive) VALUES(@id,@empId,1)');
     return id;
   }
 
@@ -88,6 +90,18 @@ describe.skipIf(!enabled)('tenant-local store-income category on disposable SQL'
     const foreign = await addCategory(tenantB,'إيراد آخر للمحل',false);
     await expect(ensure()).rejects.toThrow();
     expect(await state(foreign)).toEqual({tenantId:tenantB,active:false,activeMappings:1});
+  });
+
+  it('refuses to mutate a local category mapped to a foreign employee', async () => {
+    const local = await addCategory(tenantA,'إيراد آخر للمحل',false,2);
+    await expect(ensure(tenantA)).rejects.toThrow();
+    expect(await state(local)).toEqual({tenantId:tenantA,active:false,activeMappings:1});
+  });
+
+  it('refuses to mutate a local category with missing employee evidence', async () => {
+    const local = await addCategory(tenantA,'إيراد آخر للمحل',false,999);
+    await expect(ensure(tenantA)).rejects.toThrow();
+    expect(await state(local)).toEqual({tenantId:tenantA,active:false,activeMappings:1});
   });
 
   it('reactivates the actual local category and only clears its employee mappings', async () => {
