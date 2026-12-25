@@ -3,9 +3,7 @@
 import { useState, useEffect } from 'react';
 import { TrendingUp, TrendingDown, Wallet, Calendar, ChevronDown, Loader2, FileDown, BarChart3 } from 'lucide-react';
 import type { MonthlyBusinessReport } from '@/lib/types/monthly-report';
-import { calculateMonthlyFinancialEquations } from '@/lib/reports/monthlyFinancialEquations';
 import { monthlyReportViewMetrics } from '@/lib/reports/monthlyReportMetrics';
-import MonthlyFinancialEquations from '@/components/reports/MonthlyFinancialEquations';
 import FinancialClassificationPanel from '@/components/reports/FinancialClassificationPanel';
 import { generateMonthlyReportPDF, downloadPDF } from '@/lib/services/MonthlyReportPDFService';
 import { useOperationalToast } from '@/components/session/OperationalToast';
@@ -100,18 +98,8 @@ export default function MonthlyBusinessReportPage() {
 
   const isCurrentMonth = year === now.getFullYear() && month === now.getMonth() + 1;
 
-  const partners = report?.partners ?? [];
   const { cashMovement, classifiedProfit } = monthlyReportViewMetrics(report);
   const showCashAmount = (amount: number | undefined) => amount === undefined ? 'غير متاح' : formatCurrency(amount);
-  const partnerEquations = report && classifiedProfit && partners.length > 0
-    ? calculateMonthlyFinancialEquations({
-        year,
-        month,
-        baseAmount: classifiedProfit.net,
-        mode: 'monthly',
-        partners,
-      })
-    : null;
 
   return (
     <div className="min-h-full bg-background p-3 sm:p-6">
@@ -226,10 +214,10 @@ export default function MonthlyBusinessReportPage() {
         {report && (
           <div className="space-y-6">
             <FinancialClassificationPanel
-              payload={report}
+              payload={classifiedProfit ? report : null}
               loading={loading}
               variant="profit"
-              showCleanNetProfit={classifiedProfit !== null}
+              showCleanNetProfit={false}
             />
 
             {/* 3 Simple Cards: Revenue, Expenses, Net Profit */}
@@ -277,18 +265,17 @@ export default function MonthlyBusinessReportPage() {
               </div>
             </div>
 
-            {!classifiedProfit && <div role="status" className="bg-warning-soft border border-warning/40 rounded-lg p-4 text-sm text-warning">لا يتوفر صافي ربح مصنف قابل للتوزيع لهذا التقرير. لا يجوز توزيع رصيد الخزنة كأرباح.</div>}
-
-            {partnerEquations && (
-              <MonthlyFinancialEquations
-                result={partnerEquations}
-                title="توزيع أرباح الشركاء"
-                baseAmountLabel="صافي الربح"
-                distributableLabel="المبلغ النهائي القابل للتوزيع"
-                lossDistributableLabel="خسارة قابلة للتوزيع"
-                variant="monthly"
-              />
+            {classifiedProfit && (
+              <div className="bg-card border border-border rounded-lg p-4">
+                <div className="text-sm text-muted-foreground">صافي الربح التشغيلي التقديري</div>
+                <div className="text-2xl font-bold">{formatCurrency(classifiedProfit.net)}</div>
+                <p className="text-xs text-muted-foreground">تقدير تصنيفي وليس أساس توزيع أرباح الشركاء.</p>
+              </div>
             )}
+            <div role="status" className="bg-warning-soft border border-warning/40 rounded-lg p-4 text-sm text-warning">
+              {!classifiedProfit && 'لا يتوفر تقدير ربح تشغيلي موثوق لهذا التقرير. '}
+              لا يجوز توزيع رصيد الخزنة كأرباح. راجع تقرير الشركاء المخصص لتوزيع الأرباح حسب الاتفاقات والإعدادات.
+            </div>
 
             {/* Data Source Info */}
             <div className="bg-muted/30 border border-border/50 rounded-lg p-4">
