@@ -23,6 +23,8 @@ export type MemberWalletPayload = {
   linkStatus: 'ACTIVE'|'UNLINKED'|'REVIEW_REQUIRED'|'SUSPENDED';
   /** Only present while CUT_CLUB_GEMS_ENABLED is on, so the website contract is unchanged when off. */
   gems?: MemberGems;
+  /** Points that expired (older than 90 days). Only present while CUT_CLUB_WALLET_EXPIRED_POINTS_ENABLED is on. */
+  expiredCoins?: number;
 };
 export type MemberGems = {
   balance: number;
@@ -47,7 +49,29 @@ const movementLabels: Record<string,string> = {
   REDEEM:'استبدال مكافأة', STORE_PURCHASE:'شراء مكافأة',
   REFERRAL_BONUS:'مكافأة إحالة',
   REFERRAL_TREE_BONUS:'مكافأة شجرة الإحالة', REFERRAL_TREE_REVERSAL:'سحب مكافأة شجرة',
+  POINTS_EXPIRED:'نقاط انتهت صلاحيتها',
 };
+
+export function websiteExpiredPointsEnabled():boolean{
+  return process.env.CUT_CLUB_WALLET_EXPIRED_POINTS_ENABLED==='true';
+}
+/** Total points that expired for this wallet (a positive number). Null when off or unreadable. */
+export async function loadExpiredCoins(tenantId:string,clientId:number,loyaltyId:number|null):Promise<number|null>{
+  if(!websiteExpiredPointsEnabled()||!loyaltyId)return null;
+  try{
+    const r=await (await getPool()).request()
+      .input('tenant',sql.UniqueIdentifier,tenantId).input('clientId',sql.Int,clientId).input('loyaltyId',sql.Int,loyaltyId)
+      .query<{Expired:number|null}>(`
+        SELECT -SUM(l.PointsDelta) AS Expired
+        FROM dbo.TblLoyaltyPointLedger l
+        INNER JOIN dbo.TblClient c ON c.ClientID=l.ClientID AND c.TenantId=@tenant
+        WHERE l.ClientID=@clientId AND l.ClientLoyaltyID=@loyaltyId
+          AND l.MovementType='POINTS_EXPIRED' AND l.PointsDelta<0
+      `);
+    const n=Number(r.recordset[0]?.Expired??0);
+    return Number.isSafeInteger(n)&&n>=0?n:null;
+  }catch{return null;}
+}
 
 export async function loadCutClubWallet(sessionToken: unknown): Promise<MemberWalletPayload | null> {
   const verified=await getCutClubSession(sessionToken);
@@ -110,6 +134,7 @@ export async function loadCutClubWallet(sessionToken: unknown): Promise<MemberWa
   }));
   if(m.some(i=>!Number.isFinite(i.coinsDelta) || Math.abs(i.coinsDelta)>Number.MAX_SAFE_INTEGER || Math.round(i.coinsDelta*100)/100 !== i.coinsDelta)) return null;
   const gems=await loadMemberGems(verified.tenantId,verified.legacyClientId);
+  const expiredCoins=await loadExpiredCoins(verified.tenantId,verified.legacyClientId,row.ClientLoyaltyID);
   return {
     displayName:String(row.ClientName||'عضو CUT CLUB').slice(0,100),
     memberCode:row.ClientLoyaltyID?'CC-'+String(row.ClientLoyaltyID).padStart(6,'0'):'عضو CUT CLUB',
@@ -121,6 +146,7 @@ export async function loadCutClubWallet(sessionToken: unknown): Promise<MemberWa
     completedVisits:nonnegative(row.TotalVisits),
     linkStatus:'ACTIVE',
     ...(gems?{gems:gems.payload}:{}),
+    ...(expiredCoins!==null?{expiredCoins}:{}),
   };
 }
 

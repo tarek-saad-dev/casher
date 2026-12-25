@@ -130,6 +130,7 @@ const movementTypeLabels: Record<string, { label: string; color: string }> = {
   'ADJUST_SUBTRACT': { label: 'خصم يدوي', color: 'text-destructive' },
   'REVERSAL': { label: 'عكس نقاط', color: 'text-warning' },
   'REDEEM': { label: 'استبدال', color: 'text-info' },
+  'POINTS_EXPIRED': { label: 'انتهت صلاحيتها (أقدم من 90 يوم)', color: 'text-muted-foreground' },
 };
 
 export default function LoyaltyPage() {
