@@ -133,7 +133,7 @@ async function retryScenario(){
    if(reason==='tip')assert.equal(same.json.tipWhatsApp,false);
    assert.deepEqual(await count(),exact);
    status(await request(endpoint,who,{...body,...changed},key),409,'same key changed financial payload');assert.deepEqual(await count(),exact);
-   const distinct=await request(endpoint,who,body,randomUUID());status(distinct,201,'distinct intentional receipt');assert.notEqual(distinct.json.cashMoveId,first.json.cashMoveId);
+   const distinct=await request(endpoint,who,body,randomUUID(),null);status(distinct,201,'distinct intentional receipt');assert.notEqual(distinct.json.cashMoveId,first.json.cashMoveId);
    const two={n:2,amount:2*amount,distinctCash:2,registry:2,rawLedger:2,rawCash:2};assert.deepEqual(await count(),two);
    const later=await request(endpoint,who,body,key);status(later,200,'immutable replay after subsequent receipt');assert.equal(later.json.newBalance,first.json.newBalance);
    const concurrent=randomUUID(),results=await Promise.all([request(endpoint,who,body,concurrent),request(endpoint,who,body,concurrent)]);
@@ -141,7 +141,7 @@ async function retryScenario(){
    const confirm=await request(endpoint,who,body,concurrent);status(confirm,200,'concurrent identity stable retry');
    assert.deepEqual(await count(),three);
    // Same raw key is independent in another authorized branch, not silently replayed across branch boundaries.
-   const peer=await request(endpoint,cookie(7,1),{...body,empId:7},key);status(peer,201,'other branch independent receipt');
+   const peer=await request(endpoint,cookie(7,1),{...body,empId:7},undefined,key);status(peer,201,'other branch independent receipt');
    assert.notEqual(peer.json.cashMoveId,first.json.cashMoveId);assert.deepEqual(await count(),three);
    console.log('EMPLOYEE_CASH_IDEMPOTENCY_PASS',kind,JSON.stringify({one:exact,distinct:two,concurrent:three,firstStatus:first.status,replayStatus:same.status,concurrentStatuses:results.map(x=>x.status)}));
  }

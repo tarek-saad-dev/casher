@@ -27,7 +27,7 @@ type Intent=Input & {key:string;fingerprint:string;amountMinor:number};
 const minor=(n:number)=>Math.round(n*100);
 export function createEmployeeCashIntent(input:Input):Intent {
  const request=normalizedKey(input.idempotencyKey);
- if(!request)throw new EmployeeCashCommandInputError('مفتاح منع التكرار مطلوب لتسجيل حركة الموظف المالية');
+ if(!request)throw new EmployeeCashCommandInputError('حدّث صفحة النظام ثم أعد تسجيل العملية؛ مفتاح منع التكرار مطلوب ولم تُسجّل الحركة');
  const key=`employee-cash:${input.kind}:${input.branchId}:${request}`;
  const amountMinor=minor(input.amount);
  const fingerprint=createHash('sha256').update(JSON.stringify([input.kind,input.tenantId.toLowerCase(),input.branchId,input.businessDayId,
