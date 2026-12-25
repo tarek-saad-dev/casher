@@ -8,6 +8,7 @@ on:
       - 'src/app/api/incomes/route.ts'
       - 'src/app/income/new/page.tsx'
       - 'src/lib/__tests__/incomeReceiptRealSql.test.ts'
+      - 'src/lib/__tests__/incomeReceiptForm.test.tsx'
 permissions:
   contents: read
 concurrency:
@@ -28,6 +29,9 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Mounted income form
+        run: npx vitest run src/lib/__tests__/incomeReceiptForm.test.tsx
+        continue-on-error: true
       - name: Execute actual income route against synthetic receipts on network-isolated SQL Server
         shell: bash
         run: |
