@@ -1,5 +1,6 @@
 import 'server-only';
 import { sql } from '@/lib/db';
+import type { Transaction } from 'mssql';
 import { liveCashMovePredicate } from '@/lib/treasury/liveCashMoveSql';
 
 export type CloseReconSubmission = { paymentMethodId: number | null; systemAmount: number; countedAmount: number; notes?: string };
@@ -20,7 +21,7 @@ function cents(value: unknown): number | null {
  * before reading this authoritative snapshot. HOLDLOCK also protects against
  * late matching legacy cash rows that do not acquire the operational lock. */
 export async function verifyCloseReconciliations(
-  tx: sql.Transaction,
+  tx: Transaction,
   scope: { branchId: number; dayId: number; dayDate: string | Date; shiftMoveId?: number },
   submitted: readonly CloseReconSubmission[],
 ): Promise<VerifiedCloseRecon[]> {
