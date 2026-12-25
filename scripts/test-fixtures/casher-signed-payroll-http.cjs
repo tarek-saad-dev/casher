@@ -123,13 +123,24 @@ async function provePayroll(){
  if(limited.status===201) console.log('ACCOUNTING_DEFECT cashier created employee and salary via employee route');else console.log('ROLE_PROBE cashier create '+limited.status);
  const duplicate=await call('/api/employees',who,'POST',payload);
  if(duplicate.status===201&&duplicate.json.AdvanceExpINID===cat)console.log('ACCOUNTING_DEFECT duplicate employee name shared advance expense category; exact employee withdrawal mapping is ambiguous');
- // Isolated SQL source setup only (not a tested upstream accrual writer). Exercise downstream operations from an expected pre-existing salary.
+ // Isolated synthetic branch assignment for real posting route.
  await batch("INSERT dbo.TblEmpBranchAssignment(EmpID,BranchID,IsHomeBranch,CanReceiveBookings,IsActive,EffectiveFrom) VALUES("+emp+",1,1,1,1,'2020-01-01');");
  // Duplicate category is intentionally kept as evidence, then deactivate ONLY fixture-only second mapping to test ordinary withdrawal.
  if(duplicate.status===201){const duplicateID=Number(duplicate.json.EmpID);assert.ok(duplicateID!==emp);await batch("UPDATE dbo.TblExpCatEmpMap SET IsActive=0 WHERE EmpID="+duplicateID);}
  await batch("CREATE TABLE dbo.TblEmpBranchWorkDayClose(ID int IDENTITY PRIMARY KEY,BranchID int,WorkDate date,State nvarchar(20),ClosedAt datetime2,ClosedByUserID int,ReopenedAt datetime2,ReopenedByUserID int,ReopenReason nvarchar(200),CreatedAt datetime2,UpdatedAt datetime2,CreatedByUserID int,UpdatedByUserID int); CREATE TABLE dbo.TblPayrollMonth([Year] int,[Month] int,[Status] nvarchar(20));");
  const month=today.slice(0,7),next=new Date(today+'T00:00:00Z');next.setUTCMonth(next.getUTCMonth()+1,1);const dest=next.toISOString().slice(0,7);
- await batch("INSERT dbo.TblEmpLedgerEntry(EmpID,BranchID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID,IsVoided) VALUES("+emp+",1,'"+today+"',N'credit',N'monthly_salary',7000,'"+month+"',N'QASeededSalarySource',500,0)");
+
+ // Assign the fixture branch plan as a synthetic setup, then execute the actual salary posting route.
+ await batch("CREATE TABLE dbo.TblEmpBranchPayrollPlan(PlanID int IDENTITY PRIMARY KEY,EmpID int,BranchID int,PayType nvarchar(20),MonthlySalary decimal(12,2),HourlyRate decimal(12,4),DailyRate decimal(12,2),EffectiveFrom date,EffectiveTo date,IsActive bit);");
+ const salaryEndpoint='/api/admin/hr/employee-ledger/monthly-salary/post';
+ const salaryCommand={month,empId:emp,postingDate:today,dryRun:true};
+ const noAgreement=await call(salaryEndpoint,who,'POST',salaryCommand);status(noAgreement,200,'no branch payroll plan preview');assert.equal(noAgreement.json.counts.eligible,0);console.log('HR_SETUP_NOTE saved 7000 base salary requires separately effective branch agreement; salary preview sees no eligible row without it');
+ await batch("INSERT dbo.TblEmpBranchPayrollPlan(EmpID,BranchID,PayType,MonthlySalary,EffectiveFrom,IsActive) VALUES("+emp+",1,N'monthly',7000,'"+month+"-01',1)");
+ const salaryPreview=await call(salaryEndpoint,who,'POST',salaryCommand);status(salaryPreview,200,'actual salary preview');assert.equal(salaryPreview.json.totalAmount,7000);assert.equal(salaryPreview.json.counts.eligible,1);assert.deepEqual(await state(emp),{balance:0,rows:0,cash:0});
+ denied(await call(salaryEndpoint,cookie(11,1),'POST',{...salaryCommand,dryRun:false}),'cashier salary post');
+ const posted=await call(salaryEndpoint,who,'POST',{...salaryCommand,dryRun:false});status(posted,200,'actual monthly salary credit');assert.equal(posted.json.counts.inserted,1);assert.equal(posted.json.counts.errors,0);assert.deepEqual(await state(emp),{balance:7000,rows:1,cash:0});
+ const salaryRetry=await call(salaryEndpoint,who,'POST',{...salaryCommand,dryRun:false});status(salaryRetry,200,'salary posting replay');assert.equal(salaryRetry.json.counts.alreadyPosted,1);assert.deepEqual(await state(emp),{balance:7000,rows:1,cash:0});
+ assert.deepEqual(await read("SELECT Amount,EntryReason,EntryDirection,CashMoveID FROM dbo.TblEmpLedgerEntry WHERE EmpID="+emp),[{Amount:7000,EntryReason:'monthly_salary',EntryDirection:'credit',CashMoveID:null}]);log('actual signed monthly salary preview/post/retry: exactly one 7000 credit, cash unchanged');
  const before=await state(emp);assert.deepEqual(before,{balance:7000,rows:1,cash:0});
  const debit={employeeId:emp,entryDate:today,amount:2000,notes:'QA synthetic payroll deduction'};
  const key=randomUUID(),ded=await call('/api/deductions',who,'POST',debit,key);status(ded,201,'deduction');assert.equal(ded.json.cashMoveId,null);assert.deepEqual(await state(emp),{balance:5000,rows:2,cash:0});
