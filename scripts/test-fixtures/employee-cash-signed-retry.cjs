@@ -116,11 +116,11 @@ async function retryScenario(){
  const snapshot=async()=> (await pool.request().query("SELECT (SELECT COUNT(*) FROM dbo.TblCashMove) cash,(SELECT COUNT(*) FROM dbo.TblEmpLedgerEntry) ledger,(SELECT COUNT(*) FROM dbo.TreasuryMovementRegistry) registry,(SELECT COUNT(*) FROM dbo.TblNewDay WHERE BranchID=3) foreignDays,(SELECT CHECKSUM_AGG(BINARY_CHECKSUM(ID,Status,NewDay)) FROM dbo.TblNewDay WHERE BranchID=3) foreignDayState")).recordset[0];
  const beforeScope=await snapshot();
  const wrongTenant=await request('/api/pos/tips',who,{empId:9,invoiceTotal:200,amountPaid:215,paymentMethodId:798},randomUUID());
- assert.ok([400,403,404].includes(wrongTenant.status),'signed tenant A with open shift B must deny, got '+wrongTenant.status+' '+JSON.stringify(wrongTenant.json));
+ status(wrongTenant,400,'signed tenant A with open shift B must deny');assert.equal(wrongTenant.json.code,'SHIFT_BRANCH_MISMATCH');
  assert.deepEqual(await snapshot(),beforeScope);
  await batch("UPDATE dbo.TblShiftMove SET BranchID=4,BusinessDayID=42 WHERE ID=43; UPDATE dbo.TblShiftMove SET Status=1 WHERE ID=33;");
  const wrongBranch=await request('/api/pos/tips',cookie(12,1),{empId:10,invoiceTotal:200,amountPaid:215,paymentMethodId:1},randomUUID());
- assert.ok([400,403,404].includes(wrongBranch.status),'signed same-tenant branch mismatch must deny, got '+wrongBranch.status+' '+JSON.stringify(wrongBranch.json));
+ status(wrongBranch,400,'signed same-tenant branch mismatch must deny');assert.equal(wrongBranch.json.code,'SHIFT_BRANCH_MISMATCH');
  assert.deepEqual(await snapshot(),beforeScope);
  console.log('SIGNED_TIP_SCOPE_DENIAL_PASS',JSON.stringify({foreign:wrongTenant.status,peer:wrongBranch.status,unchanged:beforeScope}));
  for(const entry of [

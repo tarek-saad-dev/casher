@@ -5,7 +5,9 @@ import {
   EmployeeTipError,
   executeEmployeeTip,
 } from '@/lib/services/employeeTipService';
-import { resolveBranchDayAndShiftForWrite } from '@/lib/branch/operationalGates';
+import { branchErrorResponse } from '@/lib/branch/operationalGates';
+import { requireOperationalSnapshot } from '@/modules/operations/application/OperationalContextService';
+import { assertLegacyBranchInTenant, isTenantContextError } from '@/platform/tenant/tenantContext';
 import { finalizeCurrentFinancialWrite } from '@/lib/branch/financialOwnershipPolicy';
 import { resolveEmployeeCashRequestKey, EmployeeCashCommandInputError, EmployeeCashCommandConflict } from '@/apps/treasury/public/employeeCashReceiptIdempotency';
 
@@ -30,9 +32,19 @@ export async function POST(request: NextRequest) {
     const amountPaid = Number(body.amountPaid);
     const paymentMethodId = Number(body.paymentMethodId);
 
-    // Ownership comes from OPEN ShiftSession (operational branch), not ViewBranch.
-    const gated = await resolveBranchDayAndShiftForWrite(auth.userId);
-    if (!gated.ok) return gated.response;
+    // Bind to the signed tenant before SHIFT resolution can catch up a business day.
+    // The explicit branch argument rejects a global open shift elsewhere before that side effect.
+    await assertLegacyBranchInTenant(auth.tenantId, auth.activeBranchId);
+    const snapshot = await requireOperationalSnapshot({
+      userId: auth.userId, branchId: auth.activeBranchId, scope: 'SHIFT',
+    });
+    // SHIFT resolution re-reads after catch-up. A concurrent handoff cannot change ownership.
+    if (!snapshot.day || !snapshot.shift || snapshot.context.branchId !== auth.activeBranchId ||
+        snapshot.shift.branchId !== auth.activeBranchId || snapshot.shift.userId !== auth.userId) {
+      return NextResponse.json({ error: 'الوردية لا تنتمي للفرع النشط', code: 'SHIFT_BRANCH_MISMATCH' }, { status: 400 });
+    }
+    await assertLegacyBranchInTenant(auth.tenantId, snapshot.context.branchId);
+    const gated = { branch: { branchId: snapshot.context.branchId }, day: snapshot.day, shift: snapshot.shift };
     const owned = finalizeCurrentFinancialWrite('pos.tip', gated, body);
     if (!owned.ok) return owned.response;
     if (!gated.shift || owned.ownership.shiftMoveId == null) {
@@ -43,6 +55,7 @@ export async function POST(request: NextRequest) {
     }
 
     const result = await executeEmployeeTip({
+      expectedTenantId: auth.tenantId,
       empId,
       invoiceTotal,
       amountPaid,
@@ -69,6 +82,9 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ ...result, tipWhatsApp: !result.idempotentReplay }, { status: result.idempotentReplay ? 200 : 201 });
   } catch (error: unknown) {
+    if (isTenantContextError(error)) return NextResponse.json({error:error.publicMessage,code:error.publicCode},{status:error.status});
+    const branchError=branchErrorResponse(error);
+    if (branchError) return branchError;
     if(error instanceof EmployeeCashCommandConflict || error instanceof EmployeeCashCommandInputError) return NextResponse.json({error:error.message},{status:error instanceof EmployeeCashCommandConflict?409:400});
     if (error instanceof EmployeeTipError) {
       const status = error.message.includes('EMP_LEDGER_DUAL_WRITE_ENABLED')
