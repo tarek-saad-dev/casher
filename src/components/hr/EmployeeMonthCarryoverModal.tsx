@@ -14,10 +14,11 @@ type Props={
   open:boolean;onClose:()=>void;onSuccess:(message:string)=>void;defaultMonth:string;defaultEmpId:number|null;defaultBranchId:number|null;
   employees:{EmpID:number;EmpName:string}[];
   branches:{branchId:number;branchName:string}[];
+  productEligibleBranchIds?:number[];
 };
 const fmt=(n:number)=>new Intl.NumberFormat('ar-EG',{minimumFractionDigits:2,maximumFractionDigits:2}).format(n)+' ج.م';
 
-export default function EmployeeMonthCarryoverModal({open,onClose,onSuccess,defaultMonth,defaultEmpId,defaultBranchId,employees,branches}:Props) {
+export default function EmployeeMonthCarryoverModal({open,onClose,onSuccess,defaultMonth,defaultEmpId,defaultBranchId,employees,branches,productEligibleBranchIds=[]}:Props) {
   const [source,setSource]=useState(defaultMonth);
   const [destination,setDestination]=useState(nextCarryoverMonth(defaultMonth));
   const [employee,setEmployee]=useState('');
@@ -45,7 +46,8 @@ export default function EmployeeMonthCarryoverModal({open,onClose,onSuccess,defa
     setPurpose('ordinary');setPosting('');setMode('full');setAmount('');setPreview(null);setError('');setLoading(false);
     return ()=>{active.current?.abort();active.current=null;};
   },[open,defaultMonth,defaultEmpId,defaultBranchId]);
-  const valid=Boolean(employee&&branch&&source&&destination>source&&source<=getCairoCalendarDate().slice(0,7)&&
+  const productEligible=productEligibleBranchIds.includes(Number(branch));
+  const valid=Boolean((purpose!=='product'||productEligible)&&employee&&branch&&source&&destination>source&&source<=getCairoCalendarDate().slice(0,7)&&
     (mode==='full'||(Number.isFinite(Number(amount))&&Number(amount)>0)));
   async function loadPreview(){
     if(!valid)return;
@@ -101,7 +103,7 @@ export default function EmployeeMonthCarryoverModal({open,onClose,onSuccess,defa
             </Select>
           </div>
           <div className="space-y-1 text-sm"><label className="font-semibold">3. فرع الرصيد</label>
-            <Select disabled={submitting} value={branch} onValueChange={v=>{invalidate();setPosting('');setBranch(v);}}>
+            <Select disabled={submitting} value={branch} onValueChange={v=>{invalidate();setPosting('');setPurpose('ordinary');setBranch(v);}}>
               <SelectTrigger aria-label="اختيار الفرع"><SelectValue placeholder="اختر الفرع"/></SelectTrigger>
               <SelectContent>{branches.map(b=><SelectItem key={b.branchId} value={String(b.branchId)}>{b.branchName}</SelectItem>)}</SelectContent>
             </Select>
@@ -111,7 +113,7 @@ export default function EmployeeMonthCarryoverModal({open,onClose,onSuccess,defa
               onChange={e=>{invalidate();setPosting('');setDestination(e.target.value);}}/>
           </label>
         </div>
-        <div className="grid grid-cols-2 gap-2"><Button type="button" variant={purpose==='ordinary'?'default':'outline'} onClick={()=>{invalidate();setPurpose('ordinary');setPosting('');}}>الرصيد العادي</Button><Button type="button" variant={purpose==='product'?'default':'outline'} onClick={()=>{invalidate();setPurpose('product');setPosting('');}}>تارجت منتجات</Button></div>
+        {productEligible&&<div className="grid grid-cols-2 gap-2"><Button type="button" variant={purpose==='ordinary'?'default':'outline'} onClick={()=>{invalidate();setPurpose('ordinary');setPosting('');}}>الرصيد العادي</Button><Button type="button" variant={purpose==='product'?'default':'outline'} onClick={()=>{invalidate();setPurpose('product');setPosting('');}}>تارجت منتجات</Button></div>}
         <div className="space-y-2 rounded-xl border border-border p-3">
           <p className="text-sm font-semibold">المبلغ المراد ترحيله</p>
           <div className="grid grid-cols-2 gap-2">

@@ -19,6 +19,7 @@ describe.runIf(process.env.PRODUCT_LEDGER_FIXTURE==='1')('product ledger and pay
       if(marker.recordset[0]?.ok!==1)throw Error('Missing disposable fixture marker');
       const tenant='da1bbe10-94ab-42b3-88bf-76dd0905b201',other='da1bbe10-94ab-42b3-88bf-76dd0905b999';
       const scope={tenantId:tenant,branchId:7,actorUserId:1};
+      vi.stubEnv('PRODUCT_TARGET_RELEASE_MODE','approved');vi.stubEnv('PRODUCT_TARGET_RELEASE_SCOPES_JSON',JSON.stringify([{tenantId:tenant,branchId:7}]));
       const key=(n:number)=>'da1bbe10-94ab-42b3-88bf-76dd0905b'+String(n).padStart(3,'0');
       const source=(invId:number)=>({invType:'مبيعات' as const,invId,sourceRequestId:key(invId),sourceVersion:1 as const});
       await pool.request().batch(`

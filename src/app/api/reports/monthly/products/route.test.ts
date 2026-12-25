@@ -99,12 +99,19 @@ describe('default-off immutable product seller and payout projection', () => {
     [{ sellerName: 'Test seller', invoiceCount: 1, netMinor: '50000', earnedMinor: '10000', hidden: 'never expose' }]];
   beforeEach(() => {
     mocks.authorize.mockResolvedValue(actor);
+    vi.stubEnv('PRODUCT_TARGET_RELEASE_MODE','approved');
+    vi.stubEnv('PRODUCT_TARGET_RELEASE_SCOPES_JSON',JSON.stringify([{tenantId:actor.tenantId,branchId:4}]));
     vi.stubEnv('PRODUCT_TARGET_DASHBOARD_READ_ENABLED', 'true');
     vi.stubEnv('PRODUCT_TARGET_DASHBOARD_ALLOCATIONS_ENABLED', 'true');
     mocks.query.mockResolvedValueOnce(base);
   });
   afterEach(() => vi.unstubAllEnvs());
 
+  it('does not activate the private product target dashboard for a different scope', async()=>{
+    vi.stubEnv('PRODUCT_TARGET_RELEASE_SCOPES_JSON',JSON.stringify([{tenantId:actor.tenantId,branchId:9}]));
+    const value=await (await GET(request)).json();expect(value.dashboard.target.status).toBe('unavailable');
+    expect(mocks.query).toHaveBeenCalledTimes(1);expect(mocks.authorize).not.toHaveBeenCalledWith('/admin/hr');
+  });
   it('does not read names without the matching HR and current branch grants', async () => {
     mocks.authorize.mockResolvedValueOnce(actor).mockResolvedValueOnce({ ...actor, activeBranchId: 9 });
     const value = await (await GET(request)).json();

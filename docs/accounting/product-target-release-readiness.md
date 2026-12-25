@@ -20,3 +20,6 @@ The original seller credit remains immutable. Product-only new sales earn **20% 
 - `CASHER_PRODUCT_TARGET_LEDGER_READ=1`, `PRODUCT_TARGET_DASHBOARD_READ_ENABLED`, `PRODUCT_TARGET_DASHBOARD_ALLOCATIONS_ENABLED`, `PRODUCT_TARGET_CLAIM_DASHBOARD_READ_ENABLED`
 - `PRODUCT_TARGET_PARTNER_EXCLUSION_ENABLED` (retain verified read/exclusion on capture pause)
 - `HISTORICAL_PRODUCT_PAYOUT_PREVIEW_ENABLED` is read-only and separate
+
+## Scope hardening after core release
+Product component flags are deployment kill switches, not permission. Private target readers and explicit product payout/claim controls additionally require an exact approved or paused signed tenant/branch scope. Ordinary operations outside that scope preserve their default-off path; any existing typed evidence still triggers fail-closed accounting/partner proof so removing an allowlist entry cannot silently reclassify historical claims. An unrelated scope must never receive the product-specific HR column, seller report or rollover/withdrawal controls merely through a global environment flag. Keep the existing signed role and branch checks; pause capture by mode only and retain scoped readers/correction paths.

@@ -8,7 +8,7 @@ vi.mock('@/lib/services/productTargetWithdrawalPurpose',()=>({allocateExistingPr
 vi.mock('@/lib/services/productPayoutCashMutationGuard',()=>({assertProductPayoutCashCanMutate:m.historyGuard}));
 vi.mock('@/lib/api-auth', () => ({ requirePageAccess: m.page, isAuthResult: (v: { ok?: boolean }) => v.ok === true }));
 vi.mock('@/lib/employeeLedgerConfig', () => ({ isEmployeeLedgerDualWriteEnabled: m.enabled }));
-vi.mock('@/platform/masterData/tenantScope', () => ({ tenantIdForBranchContext: async () => 't' }));
+vi.mock('@/platform/masterData/tenantScope', () => ({ tenantIdForBranchContext: async () => 'da1bbe10-94ab-42b3-88bf-76dd0905b201' }));
 vi.mock('@/lib/hr/exactEmployeeWithdrawal', () => ({ resolveExactEmployeeWithdrawal: m.map, isExactEmployeeWithdrawalPosted: m.verified }));
 vi.mock('@/lib/db', () => {
   class Request {
@@ -26,7 +26,7 @@ vi.mock('@/platform/public', () => ({
 vi.mock('@/lib/bookingSchedulingComposition', () => ({ buildStaffActorContext: async () => ({}) }));
 vi.mock('@/lib/treasuryComposition', () => ({ buildTreasuryWritePorts: async () => ({}) }));
 vi.mock('@/apps/treasury/application/createExpense', () => ({ createExpenseThroughTreasury: m.post }));
-vi.mock('@/lib/session', () => ({ getSession: async () => ({ UserID:1, TenantId:'t' }) }));
+vi.mock('@/lib/session', () => ({ getSession: async () => ({ UserID:1, TenantId:'da1bbe10-94ab-42b3-88bf-76dd0905b201' }) }));
 vi.mock('@/lib/services/employeeLedgerDualWrite', () => ({
   EmployeeLedgerDualWriteError: Error, formatLedgerEntryDate: (s: string) => s, maybeSyncAdvanceLedgerForExpenseCashMove: m.debit,
 }));
@@ -45,7 +45,7 @@ const post = (change: object = {}) => POST(new NextRequest('http://localhost/api
 }));
 beforeEach(() => {
   vi.clearAllMocks();
-  m.page.mockResolvedValue({ ok:true,userId:1,tenantId:'t' });
+  m.page.mockResolvedValue({ ok:true,userId:1,tenantId:'da1bbe10-94ab-42b3-88bf-76dd0905b201' });
   m.enabled.mockReturnValue(true);
   m.map.mockResolvedValue({categoryId:35});
   m.verified.mockResolvedValue(true);
@@ -53,6 +53,7 @@ beforeEach(() => {
   m.debit.mockResolvedValue({ ledgerDualWrite:true,outcome:'inserted' });
   m.notify.mockResolvedValue({ scheduled:false });
   m.allocate.mockResolvedValue({allocation:{AmountMinor:10050}}); m.historyGuard.mockResolvedValue(undefined);
+  vi.stubEnv('PRODUCT_TARGET_RELEASE_MODE','approved');vi.stubEnv('PRODUCT_TARGET_RELEASE_SCOPES_JSON',JSON.stringify([{tenantId:'da1bbe10-94ab-42b3-88bf-76dd0905b201',branchId:7}]));
   vi.stubEnv('PRODUCT_TARGET_LEDGER_ENABLED','false');vi.stubEnv('PRODUCT_TARGET_PAYOUT_ALLOCATION_ENABLED','false');
 });
 afterEach(()=>vi.unstubAllEnvs());
@@ -94,7 +95,7 @@ it('rejects product purpose while disabled, and then records one existing debit 
   const response=await post(product);
   expect(response.status).toBe(201);expect((await response.json()).productTargetAllocatedMinor).toBe(10050);
   expect(m.post).toHaveBeenCalledTimes(1);expect(m.debit).toHaveBeenCalledTimes(1);expect(m.allocate).toHaveBeenCalledTimes(1);
-  expect(m.allocate).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({tenantId:'t',branchId:7,actorUserId:1}),expect.objectContaining({creditPostingId:801,cashMoveId:70,amountMinor:10050,employeeId:12,payrollMonth:'2026-12',idempotentReplay:false}));
+  expect(m.allocate).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({tenantId:'da1bbe10-94ab-42b3-88bf-76dd0905b201',branchId:7,actorUserId:1}),expect.objectContaining({creditPostingId:801,cashMoveId:70,amountMinor:10050,employeeId:12,payrollMonth:'2026-12',idempotentReplay:false}));
   expect(m.commit).toHaveBeenCalledTimes(1);expect(m.notify).not.toHaveBeenCalled();
 });
 it('rolls back cash and linked debit if product attribution cannot be proved',async()=>{
@@ -109,4 +110,12 @@ it('requires the original exact allocation on a replay and never repeats debit',
   expect(m.allocate).toHaveBeenCalledWith(expect.anything(),expect.anything(),expect.objectContaining({idempotentReplay:true}));
   m.historyGuard.mockRejectedValue(Object.assign(new Error('existing product history'),{statusCode:409}));
   expect((await post()).status).toBe(409);expect(m.rollback).toHaveBeenCalled();
+});
+
+it('refuses product allocation for an unapproved scope even with global flags on',async()=>{
+ vi.stubEnv('PRODUCT_TARGET_LEDGER_ENABLED','true');vi.stubEnv('PRODUCT_TARGET_PAYOUT_ALLOCATION_ENABLED','true');
+ vi.stubEnv('PRODUCT_TARGET_RELEASE_SCOPES_JSON',JSON.stringify([{tenantId:'da1bbe10-94ab-42b3-88bf-76dd0905b201',branchId:8}]));
+ expect((await post({employeeWithdrawal:{employeeId:12,expectedBranchId:7,purpose:'product',creditPostingId:2}})).status).toBe(409);
+ expect(m.post).not.toHaveBeenCalled();expect(m.allocate).not.toHaveBeenCalled();
+ expect((await post()).status).toBe(201);
 });

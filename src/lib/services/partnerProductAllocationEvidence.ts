@@ -2,7 +2,7 @@ import 'server-only';
 import type {Transaction} from 'mssql';
 import {getPool,sql} from '@/lib/db';
 import {getSession} from '@/lib/session';
-import {productTargetReleaseConfig} from '@/lib/sales/productTargetReleasePolicy';
+import {productTargetFeatureScope} from '@/lib/sales/productTargetReleasePolicy';
 import {productTargetHistoryPresent} from '@/lib/sales/productTargetReleaseServer';
 import {readVerifiedProductAllocatedWithdrawals,type VerifiedProductWithdrawalTotals} from './productTargetPayoutAllocationService';
 import {readVerifiedProductClaimSettlementTotals} from './productTargetClaimRolloverService';
@@ -49,7 +49,8 @@ export async function readPartnerProductAllocationEvidenceInTransaction(tx:Trans
 /** Explicit report gate is kept ON if capture is paused after release so
  * already-proven product withdrawals never fall back into company costs. */
 export async function getPartnerProductAllocationEvidence(tenantId:string,branchId:number,month:string):Promise<PartnerProductEvidence|undefined>{
- const configured=productTargetReleaseConfig({tenantId,branchId}).configured||process.env.PRODUCT_TARGET_PARTNER_EXCLUSION_ENABLED==='true';
+ const configured=productTargetFeatureScope({tenantId,branchId});
+ // A removed scope cannot hide existing typed history: the scope-local proof below remains mandatory.
  const session=await getSession();
  if(!session||!uuid(tenantId)||String(session.TenantId).toLowerCase()!==tenantId.toLowerCase()||!positiveId(session.UserID))
    return fail('جلسة تقرير الشركة غير مطابقة للمنشأة');

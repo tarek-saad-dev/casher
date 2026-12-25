@@ -1,3 +1,4 @@
+import { productTargetFeatureScope } from '@/lib/sales/productTargetReleasePolicy';
 import { getPool, sql } from '@/lib/db';
 import { productTargetLedgerReaderCapabilitySql, productTargetLedgerReadSql, parseProductTargetLedgerRows } from '@/lib/hr/productTargetLedgerRead';
 import { NextRequest, NextResponse } from 'next/server';
@@ -85,11 +86,13 @@ export async function GET(request: NextRequest) {
     });
     let productTarget: { available: false } | { available: true; authorizedBranchIds: number[]; netMinorByEmployeeBranch: Record<string,number> } | undefined;
     if (process.env.CASHER_PRODUCT_TARGET_LEDGER_READ === '1' && auth.activeBranchId === branch.branchId &&
+        productTargetFeatureScope({tenantId:auth.tenantId,branchId:branch.branchId}) &&
         (auth.isSuperAdmin || auth.roles.some(role=>role==='manager'||role==='admin'||role==='owner'))) {
       productTarget={available:false};
       try {
         const grants=await listUserValidBranchAccess(auth.userId);
         const branchIds=[...new Set(grants.filter(g=>g.canViewReports && result.tableBranches.some(b=>b.branchId===g.branchId)
+          && productTargetFeatureScope({tenantId:auth.tenantId,branchId:g.branchId})
           && (filterBranchId===null || filterBranchId===g.branchId)).map(g=>g.branchId))];
         if (branchIds.length>0 && branchIds.length<=100) {
           const pool=await getPool();
