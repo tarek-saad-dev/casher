@@ -1,0 +1,115 @@
+name: Accounting acceptance (isolated synthetic SQL)
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - '.github/workflows/casher-accounting-acceptance.yml'
+      - 'scripts/test-fixtures/**'
+      - 'scripts/cut-club/ci/seed-claim-financial-ephemeral.cjs'
+      - 'db/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'src/app/api/admin/hr/**'
+      - 'src/app/api/admin/employees/**'
+      - 'src/app/api/employees/**'
+      - 'src/app/api/payroll/**'
+      - 'src/app/api/sales/**'
+      - 'src/app/api/services/**'
+      - 'src/app/api/expenses/**'
+      - 'src/app/api/incomes/**'
+      - 'src/app/api/treasury/**'
+      - 'src/app/api/reports/**'
+      - 'src/app/api/admin/reports/**'
+      - 'src/app/api/pos/**'
+      - 'src/app/reports/**'
+      - 'src/app/admin/reports/**'
+      - 'src/app/admin/hr/**'
+      - 'src/app/expenses/**'
+      - 'src/app/income/**'
+      - 'src/components/hr/**'
+      - 'src/components/pos/**'
+      - 'src/components/reports/**'
+      - 'src/components/treasury/**'
+      - 'src/lib/accounting/**'
+      - 'src/lib/branch/**'
+      - 'src/lib/catalog/**'
+      - 'src/lib/hr/**'
+      - 'src/lib/payroll/**'
+      - 'src/lib/reports/**'
+      - 'src/lib/sales/**'
+      - 'src/lib/services/**'
+      - 'src/lib/treasury/**'
+      - 'src/lib/types/**'
+      - 'src/lib/__tests__/**'
+      - 'src/lib/api-auth.ts'
+      - 'src/lib/db.ts'
+      - 'src/lib/businessDate.ts'
+      - 'src/apps/pos/**'
+      - 'src/apps/treasury/**'
+      - 'src/platform/tenant/**'
+      - 'src/platform/masterData/**'
+      - 'src/modules/agent-tools/**'
+      - 'src/lib/session*'
+      - 'src/proxy.ts'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: accounting-acceptance-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  accounting:
+    # No pull_request_target and no execution of fork PR code. Use the PR's
+    # actual merge-result SHA to test interactions against the current base.
+    if: github.repository == 'tarek-saad-dev/casher' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        scenario:
+          - signed-payroll
+          - signed-repayment
+          - signed-invoice-targets
+          - signed-product-lifecycle
+          - signed-funding-tip
+          - signed-close
+          - signed-physical-shift-close
+          - signed-invoice-cents
+          - signed-report
+          - signed-month
+          - sql-settlement
+          - sql-store-income
+          - sql-income-receipt
+          - sql-funding-opening
+          - sql-product-reader
+          - sql-product-ledger
+          - sql-noncash-deduction
+          - sql-accounting-bundle
+          - unit-report-ui
+    name: Accounting / ${{ matrix.scenario }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify checkout and runner script
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          bash -n scripts/test-fixtures/run-accounting-acceptance.sh
+          for f in .env .env.local .env.development .env.development.local .env.production .env.production.local .env.test .env.test.local; do test ! -e "$f" && test ! -L "$f"; done
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      # Github token is read-only, checkout credentials are removed, no secrets
+      # passed and npm lifecycle scripts never run before network isolation.
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Execute independently seeded network-none fixture
+        shell: bash
+        env:
+          ACCOUNTING_SCENARIO: ${{ matrix.scenario }}
+        run: bash scripts/test-fixtures/run-accounting-acceptance.sh "$ACCOUNTING_SCENARIO"
