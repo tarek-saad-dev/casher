@@ -142,6 +142,16 @@ async function provePayroll(){
   denied(await call(route,cookie(11,1),method,body),'payroll mutation '+route);
  }
  log('signed cashier blocked on HR profile, salary, target, patch and deletion writers');
+ // Explicit branch-local target plan: a signed admin whose active/authorized branch is 2
+ // must not delete branch 1's plan for the same tenant-wide employee.
+ await batch("CREATE TABLE dbo.TblEmpTargetPlan(ID int IDENTITY PRIMARY KEY,EmpID int,BranchID int,IsEnabled bit,InputBasis nvarchar(10),ConversionDays int,EffectiveFrom date,EffectiveTo date,Notes nvarchar(500),CreatedByUserID int,UpdatedByUserID int,CreatedAt datetime2,UpdatedAt datetime2); CREATE TABLE dbo.TblEmpTargetTier(ID int IDENTITY PRIMARY KEY,TargetPlanID int,InputStartAmount decimal(18,6),DailyStartAmount decimal(18,6),RatePercent decimal(9,6),SortOrder int); CREATE TABLE dbo.TblEmpDailyTarget(ID int IDENTITY PRIMARY KEY,TargetPlanID int); INSERT dbo.TblEmpTargetPlan(EmpID,BranchID,IsEnabled,InputBasis,ConversionDays,EffectiveFrom) VALUES("+emp+",1,1,N'monthly',26,'"+today.slice(0,7)+"-01')");
+ let planId=(await read("SELECT ID FROM dbo.TblEmpTargetPlan WHERE EmpID="+emp))[0].ID;
+ const planURL='/api/admin/employees/'+emp+'/target-settings/plans/'+planId;
+ denied(await call(planURL,cookie(8,2),'DELETE'),'same tenant wrong branch target deletion');
+ assert.equal((await read("SELECT ID FROM dbo.TblEmpTargetPlan WHERE ID="+planId)).length,1);
+ status(await call(planURL,who,'DELETE'),200,'authorized branch target plan deletion');
+ assert.equal((await read("SELECT ID FROM dbo.TblEmpTargetPlan WHERE ID="+planId)).length,0);log('target plan delete is confined to signed active branch');
+
  await batch("CREATE TABLE dbo.TblEmpBranchWorkDayClose(ID int IDENTITY PRIMARY KEY,BranchID int,WorkDate date,State nvarchar(20),ClosedAt datetime2,ClosedByUserID int,ReopenedAt datetime2,ReopenedByUserID int,ReopenReason nvarchar(200),CreatedAt datetime2,UpdatedAt datetime2,CreatedByUserID int,UpdatedByUserID int); CREATE TABLE dbo.TblPayrollMonth([Year] int,[Month] int,[Status] nvarchar(20));");
  const month=today.slice(0,7),next=new Date(today+'T00:00:00Z');next.setUTCMonth(next.getUTCMonth()+1,1);const dest=next.toISOString().slice(0,7);
 
