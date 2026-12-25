@@ -75,7 +75,7 @@ export default function ShiftCloseReconPanel({
           if(physical.status===409&&proof.code===TREASURY_BRANCH_MISMATCH)onBranchMismatch?.();
           throw new Error(proof.error||'فشل تحميل الحركات الفعلية للوردية');
         }
-        if(proof.basis!=='physical_signed_movements'||!Array.isArray(proof.paymentMethods))throw new Error('تعذر إثبات الحركات الفعلية للوردية');
+        if(proof.basis!=='physical_signed_movements'||proof.shiftMoveId!==shiftMoveId||(expectedBranchId!=null&&proof.branchId!==expectedBranchId)||!Array.isArray(proof.paymentMethods))throw new Error('تعذر إثبات الحركات الفعلية للوردية');
         const methods:CloseReconciliationMethod[]=proof.paymentMethods;
         setPaymentMethods(methods);
         setIncome({ sources: data.incomeSources, total: data.summary.totalInflow });
@@ -354,7 +354,7 @@ export default function ShiftCloseReconPanel({
           )}
 
           <p className="mt-4 text-xs text-muted-foreground">
-            يمكنك تقفيل الوردية حتى لو كان هناك فرق — الملاحظة اختيارية.
+            يمكنك تقفيل الوردية حتى لو كان هناك فرق — الملاحظة اختيارية. السالب يعني أن الصادر أكبر من الوارد.
           </p>
         </div>
 

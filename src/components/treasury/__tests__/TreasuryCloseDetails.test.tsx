@@ -15,9 +15,9 @@ const sources = [{ key: 'services', label: 'خدمات الصنايعية', amou
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 const physical={...method,inflow:0,outflow:450,net:-450};
-const preview={basis:'physical_signed_movements',paymentMethods:[physical]};
+const preview={basis:'physical_signed_movements',branchId:4,shiftMoveId:9,paymentMethods:[physical]};
 it('day-close obtains signed physical preview; report detail is not counted cash', async () => {
-  const fetch = vi.fn(async (url:string,options?:RequestInit) => ({ok:true,json:async()=>url.includes('reconciliation-preview')?preview:{success:true}}));
+  const fetch = vi.fn(async (url:string,options?:RequestInit) => ({ok:true,json:async()=>url.includes('reconciliation-preview')?{...preview,shiftMoveId:null}:{success:true}}));
   vi.stubGlobal('fetch',fetch);
   const saved=vi.fn();
   render(<TreasuryClosePanel newDay="2026-12-21" paymentMethods={[method]} incomeSources={sources}
@@ -43,7 +43,7 @@ it('shift-close retains live income detail but submits signed negative physical 
   expect(screen.getByText('خدمات الصنايعية')).toBeDefined();
   expect(await screen.findByDisplayValue('-450.00')).toBeDefined();
   expect(screen.queryByDisplayValue('95.00')).toBeNull();
-  fireEvent.click(screen.getByRole('button',{name:'قفل الوردية',exact:true}));
+  fireEvent.click(screen.getByRole('button',{name:/^قفل الوردية$/}));
   await waitFor(()=>expect(closed).toHaveBeenCalledOnce());
   expect(fetch.mock.calls.map(([url])=>url)).toEqual([
     '/api/treasury/daily-summary?shiftMoveId=9&includeIncomeSources=1',
