@@ -1,0 +1,49 @@
+name: Scope-hardening product ledger real SQL fixture
+on:
+  push:
+    branches: ['qa/casher-product-scope-ledger-contract']
+permissions:
+  contents: read
+jobs:
+  fixture:
+    if: github.repository == 'tarek-saad-dev/casher' && github.ref == 'refs/heads/qa/casher-product-scope-ledger-contract'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Exact runtime and QA-only file
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor ebfdc4e3d61cddfba51ccbc877c2278a648fc754 HEAD
+          test "$(git diff --name-only ebfdc4e3d61cddfba51ccbc877c2278a648fc754 HEAD)" = '.github/workflows/casher-product-scope-ledger-contract.yml'
+          for f in .env .env.local .env.production .env.production.local; do test ! -e "$f"; done
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Full ledger fixture against network-none SQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          image='mcr.microsoft.com/mssql/server@sha256:45a1a9d13ca5574cf8e0fe4ae73ab77248b66d9c3132ac9658fb6c16dd72a8af'
+          name="scope-ledger-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+          export MSSQL_SA_PASSWORD="QaA!$(openssl rand -hex 24)"
+          echo "::add-mask::$MSSQL_SA_PASSWORD"
+          docker pull "$image"
+          docker run --network none -d --name "$name" -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD -e MSSQL_TCP_PORT=15432 "$image" >/dev/null
+          test "$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$name")" = none
+          cmd() { docker exec -i "$name" /opt/mssql-tools18/bin/sqlcmd -S 127.0.0.1,15432 -U sa -P "$MSSQL_SA_PASSWORD" -C -b -f 65001 "$@"; }
+          ready=0
+          for attempt in $(seq 1 45); do if cmd -l 2 -Q 'SELECT 1' >/dev/null 2>&1; then ready=1; break; fi; sleep 2; done
+          test "$ready" = 1
+          cmd -d master -Q 'CREATE DATABASE CasherProductLedgerSmoke'
+          cmd -d CasherProductLedgerSmoke -Q 'CREATE TABLE dbo.CasherRouteFixtureMarker(ID int primary key); INSERT dbo.CasherRouteFixtureMarker VALUES(918);'
+          pid="$(docker inspect -f '{{.State.Pid}}' "$name")"
+          test "$(sudo nsenter -t "$pid" -n ip -o link show | awk -F ': ' '{print $2}')" = lo
+          sudo nsenter -t "$pid" -n -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --init-groups env -i PATH="$PATH" HOME="$HOME" CI=true PRODUCT_LEDGER_FIXTURE=1 PRODUCT_LEDGER_FIXTURE_PORT=15432 PRODUCT_LEDGER_FIXTURE_PASSWORD="$MSSQL_SA_PASSWORD" \
+            node node_modules/vitest/vitest.mjs run src/lib/__tests__/productTargetLedgerRealSql.test.ts src/app/api/admin/hr/employee-ledger/month-carryover/route.test.ts src/components/hr/__tests__/EmployeeMonthCarryoverModal.product.test.tsx src/lib/hr/__tests__/employeeMonthCarryover.test.ts
