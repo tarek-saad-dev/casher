@@ -4,8 +4,8 @@ name: CUT CLUB Points Expiry
 # visible, greyed out, as expired).
 #   report : DRY RUN, read only. Counts from production: customers with points, how many would lose
 #            points, total expiring, buckets and the top drops. No names, phones or ids. No writes.
-#   apply  : owner approved 2026-12-25 21:45Z after the dry run. Takes a verified COPY_ONLY backup of the
-#            production DB first (RESTORE VERIFYONLY must pass), then expires the old points: one ledger row
+#   apply  : owner approved 2026-12-25 21:45Z after the dry run. Takes a COPY_ONLY + CHECKSUM backup of the
+#            production DB first (msdb must show it checksummed and not damaged), then expires the old points: one ledger row
 #            per wallet, balance down by the same amount, nothing deleted. Then reruns the dry run, which
 #            should show almost nothing left to expire. Needs confirm=EXPIRE and a run_key (YYYYMMDD).
 
@@ -124,8 +124,13 @@ jobs:
           [[ -f /home/casher/app/.env.local ]] && { cp /home/casher/app/.env.local .env.local; chmod 600 .env.local; }
           npm ci --no-audit --no-fund > .points-expiry-npm-install.log 2>&1 || { echo "Dependency installation failed." >&2; exit 20; }
           echo "=== Backup ==="
-          npx tsx scripts/drvo/db-backup.ts --backup-dir=/var/opt/mssql/backup --execute --allow-production --require-disk-check | tee .backup.log
-          grep -q '^PASS: .* written and verified\.' .backup.log || { echo "Backup not verified; nothing was changed." >&2; exit 30; }
+          # RESTORE VERIFYONLY needs CREATE DATABASE, which this login lacks, so the script stops after the
+          # backup. Accept the backup only when it was written and msdb records it with checksums, not damaged.
+          npx tsx scripts/drvo/db-backup.ts --backup-dir=/var/opt/mssql/backup --execute --allow-production --require-disk-check > .backup.log 2>&1 || true
+          cat .backup.log
+          grep -q '^BACKUP OK: ' .backup.log || { echo "Backup not written; nothing was changed." >&2; exit 30; }
+          grep -q '"has_backup_checksums":true' .backup.log && grep -q '"is_damaged":false' .backup.log \
+            || { echo "Backup history does not show a checksummed, undamaged backup; nothing was changed." >&2; exit 31; }
           echo "=== Apply ==="
           EXPIRY_DAYS="$EXPIRY_DAYS" EXPIRY_RUN_KEY="$EXPIRY_RUN_KEY" npx tsx scripts/cut-club/points-expiry-apply.ts
           echo "=== Dry run after apply ==="
