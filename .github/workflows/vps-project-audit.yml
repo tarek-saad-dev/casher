@@ -50,8 +50,11 @@ jobs:
           echo "== public sites from the server"
           for u in https://cutsaloon.com/ https://cutsaloon.com/booking https://ops.cutsaloon.com/ https://opalpoolside.com/ https://agents.drvotech.com/ https://coach.drvotech.com/ https://staging-erp.drvotech.com/ https://freestyledevelopmentllc.com/; do
             printf '%s -> ' "$u"; curl -s -o /dev/null -m 20 -w '%{http_code} %{time_total}s\n' "$u"; done
-          echo "== recent errors in website and cashier logs (count only)"
-          journalctl -u cut-client.service --since "-30 min" --no-pager 2>/dev/null | grep -ci "error" ; journalctl -u casher.service --since "-30 min" --no-pager 2>/dev/null | grep -ci "error"
+          echo "== cashier error lines, last 60 min: per 10 min, and kinds"
+          journalctl -u casher.service --since "-60 min" --no-pager -o short-iso 2>/dev/null | grep -i error | cut -c12-15 | sort | uniq -c
+          journalctl -u casher.service --since "-60 min" --no-pager -o cat 2>/dev/null | grep -i error | sed -E 's/[0-9]{3,}/N/g; s/"[^"]{20,}"/"..."/g' | cut -c1-140 | sort | uniq -c | sort -rn | head -8
+          echo "== deleted-path errors in any service, last 30 min"
+          journalctl --since "-30 min" --no-pager -o cat 2>/dev/null | grep -E "ENOENT|cut-club-review|issue98|log-recovery|/srv/cut-client/releases/[0-9a-f]" | cut -c1-140 | sort | uniq -c | head
           echo "== done"
           BASH
       - name: Encrypt report (public repo, so the log shows only ciphertext)
