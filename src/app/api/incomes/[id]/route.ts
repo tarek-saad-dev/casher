@@ -206,6 +206,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
       );
     }
     const message = err instanceof Error ? err.message : "Unknown error";
+    if (Number((err as {statusCode?: number})?.statusCode) === 409) return NextResponse.json({error:message},{status:409});
     console.error("[api/incomes/[id]] PATCH error:", message);
     return NextResponse.json({ error: message }, { status: 500 });
   }

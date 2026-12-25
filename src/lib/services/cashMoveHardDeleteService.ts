@@ -13,7 +13,7 @@ import 'server-only';
 
 import { sql } from '@/lib/db';
 import { assertProductPayoutCashCanMutate } from '@/lib/services/productPayoutCashMutationGuard';
-import { EMPLOYEE_SETTLEMENT_SINGLE_LEG_GUARD_SQL } from '@/apps/treasury/internal/assertSingleMovementCanChange';
+import { EMPLOYEE_SETTLEMENT_SINGLE_LEG_GUARD_SQL, EMPLOYEE_REPAYMENT_SINGLE_LEG_GUARD_SQL } from '@/apps/treasury/internal/assertSingleMovementCanChange';
 
 export interface CashMoveForDelete {
   ID: number;
@@ -76,6 +76,7 @@ export async function deleteLedgerEntriesLinkedToCashMove(
       .input('cashMoveId', sql.Int, cashMoveId)
       .query(`
         ${EMPLOYEE_SETTLEMENT_SINGLE_LEG_GUARD_SQL}
+        ${EMPLOYEE_REPAYMENT_SINGLE_LEG_GUARD_SQL}
         DELETE FROM dbo.TblEmpLedgerEntry
         WHERE CashMoveID = @cashMoveId
       `);
@@ -101,6 +102,7 @@ export async function deleteCashMoveHard(
       .input('cashMoveId', sql.Int, cashMoveId)
       .query(`
         ${EMPLOYEE_SETTLEMENT_SINGLE_LEG_GUARD_SQL}
+        ${EMPLOYEE_REPAYMENT_SINGLE_LEG_GUARD_SQL}
         DELETE FROM dbo.TblCashMove
         WHERE ID = @cashMoveId
       `);
