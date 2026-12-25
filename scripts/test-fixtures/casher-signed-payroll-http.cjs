@@ -148,7 +148,7 @@ async function provePayroll(){
  status(await call('/api/deductions',who,'POST',{...debit,amount:2001},key),409,'changed replay conflict');
  status(await call('/api/deductions',cookie(8,2),'POST',debit,randomUUID()),403,'foreign branch deduction');
  status(await call('/api/deductions',who,'POST',{...debit,paymentMethodId:1},randomUUID()),400,'cash field rejected');
- log('deduct 2000 from seeded 7000 => 5000; no cash movement; exact replay and branch/field rejection');
+ log('deduct 2000 from posted 7000 => 5000; no cash movement; exact replay and branch/field rejection');
  const edit={...debit,amount:1500,originalId:ded.json.ledgerEntryId,expectedAmount:2000};let updated=await call('/api/deductions',who,'PUT',edit,randomUUID());status(updated,201,'deduction edit');assert.deepEqual(await state(emp),{balance:5500,rows:2,cash:0});
  const cancel={...debit,amount:1500,originalId:updated.json.ledgerEntryId,expectedAmount:1500};let cancelled=await call('/api/deductions',who,'DELETE',cancel,randomUUID());status(cancelled,200,'deduction void');assert.deepEqual(await state(emp),{balance:7000,rows:1,cash:0});log('edit 2000 -> 1500 increases payable to 5500; void restores 7000, no cash movement');
  status(await call('/api/deductions',who,'POST',debit,randomUUID()),201,'final deduction');
@@ -168,6 +168,22 @@ async function provePayroll(){
  await batch("INSERT dbo.TblPayrollMonth VALUES("+Number(month.slice(0,4))+","+Number(month.slice(5))+",N'closed')");
  status(await call(endpoint,who,'POST',{...move,requestKey:randomUUID()}),409,'closed month carryover rejected');
  assert.deepEqual(await state(emp),{balance:2000,rows:7,cash:1});log('compensating rollover reversal plus closed month guard; cash unchanged');
+ // Deliberately probe unsafe requests in the same isolated DB with a separate, not-yet-posted employee.
+ const second=await call('/api/employees',who,'POST',{...payload,empName:'QA guards '+randomUUID()});status(second,201,'guard employee');const probe=Number(second.json.EmpID);
+ await batch("INSERT dbo.TblEmpBranchAssignment(EmpID,BranchID,IsHomeBranch,CanReceiveBookings,IsActive,EffectiveFrom) VALUES("+probe+",1,1,1,1,'2020-01-01'); INSERT dbo.TblEmpBranchPayrollPlan(EmpID,BranchID,PayType,MonthlySalary,EffectiveFrom,IsActive) VALUES("+probe+",1,N'monthly',1000,'"+month+"-01',1)");
+ let pre=await state(probe);
+ const closedSalary=await call(salaryEndpoint,who,'POST',{month,empId:probe,postingDate:today,dryRun:false});
+ let post=await state(probe);if(closedSalary.status===200&&post.balance!==pre.balance)console.log('ACCOUNTING_DEFECT monthly salary write accepted closed month; '+pre.balance+' -> '+post.balance);
+ await batch("UPDATE dbo.TblPayrollMonth SET [Status]=N'open'");
+ pre=await state(probe);
+ const future=await call(salaryEndpoint,who,'POST',{month:dest,empId:probe,dryRun:false});
+ post=await state(probe);if(future.status===200&&post.balance!==pre.balance)console.log('ACCOUNTING_DEFECT monthly salary accepted future month; '+pre.balance+' -> '+post.balance);
+ const third=await call('/api/employees',who,'POST',{...payload,empName:'QA invalid id guard '+randomUUID()});status(third,201,'guard employee 2');const probe2=Number(third.json.EmpID);
+ await batch("INSERT dbo.TblEmpBranchPayrollPlan(EmpID,BranchID,PayType,MonthlySalary,EffectiveFrom,IsActive) VALUES("+probe2+",1,N'monthly',1000,'"+month+"-01',1)");
+ pre=await state(probe2);
+ const invalidScope=await call(salaryEndpoint,who,'POST',{month,postingDate:today,empId:'not-an-id',dryRun:false});
+ post=await state(probe2);if(invalidScope.status===200&&post.balance!==pre.balance)console.log('ACCOUNTING_DEFECT invalid employee selector became bulk salary posting; '+pre.balance+' -> '+post.balance);
+
 }
 async function main(){try{pool=await new sql.ConnectionPool({server:'127.0.0.1',port:1433,database:'last132_agent',user:'drvo_agent',password,options:{encrypt:false,trustServerCertificate:true},requestTimeout:60000}).connect();await prepareIdentity();await seed();await boot('legacy');await provePayroll();console.log('PAYROLL_SIGNED_ACCEPTANCE_FINISHED');}finally{await stop();if(pool)await pool.close();}}
 main().catch(e=>{console.error('PAYROLL_SIGNED_FAILED',e);process.exitCode=1;});
