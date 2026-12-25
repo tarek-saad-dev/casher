@@ -131,7 +131,7 @@ async function recordAllocation(tx:Transaction,input:AllocationInput,rollbackWri
   const owner=await readCustomerSegmentSnapshot(tx,{tenantId,clientId:referrerId,keys:program.referrerSegments});
   const invitee=await readCustomerSegmentSnapshot(tx,{tenantId,clientId:inviteeId,keys:program.inviteeSegments,excludeInvoiceId:invoiceId,recentSince:lapsedCutoff(new Date(c.AppliedAtUtc))});
   // A customer away for 5 months before this invoice counts as new (owner rule 2026-12-25).
-  if(owner.facts.paidInvoiceCount===0||!countsAsNewInvitee(invitee.facts.paidInvoiceCount,invitee.recentPaidCount))fail('ALLOCATION_SELECTION_CHANGED');
+  if(owner.facts.paidInvoiceCount===0||!countsAsNewInvitee(invitee.facts.paidInvoiceCount,invitee.recentPaidCount??invitee.facts.paidInvoiceCount))fail('ALLOCATION_SELECTION_CHANGED');
   referrerSegments=owner.segments;inviteeSegments=invitee.segments;
  }
  const facts:ReferralEvaluationFacts={tenantId,occurredAtUtc,referrerId,inviteeId,

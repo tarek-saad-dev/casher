@@ -72,7 +72,7 @@ export async function readReferralProgramSelection(tx:Transaction,input:Referral
  const owner=await readCustomerSegmentSnapshot(tx,{tenantId,clientId:referrerId,keys:[]});
  const invitee=await readCustomerSegmentSnapshot(tx,{tenantId,clientId,keys:[],recentSince:lapsedCutoff(now)});
  // A customer away for 5 months counts as new (owner rule 2026-12-25).
- if(owner.facts.paidInvoiceCount===0||!countsAsNewInvitee(invitee.facts.paidInvoiceCount,invitee.recentPaidCount))fail('SELECTION_NOT_ELIGIBLE');
+ if(owner.facts.paidInvoiceCount===0||!countsAsNewInvitee(invitee.facts.paidInvoiceCount,invitee.recentPaidCount??invitee.facts.paidInvoiceCount))fail('SELECTION_NOT_ELIGIBLE');
  // Compute each requested key from the same two snapshots. Deduplicate and
  // enforce the existing facts contract instead of silently dropping keys.
  const matched=(keys:readonly string[],facts:typeof owner.facts)=>{

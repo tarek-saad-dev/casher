@@ -54,7 +54,11 @@ export async function readCustomerSegmentSnapshot(tx:Transaction,input:SegmentIn
  if(!Number.isSafeInteger(active)||active<0||active>1||![0,1].includes(Number(r.ClubLinked)))throw new DraftError('AMBIGUOUS_SEGMENT_FACTS',409);
  const facts:CustomerSegmentFacts={paidInvoiceCount:Number(r.PaidCount),paidSpendMinor:Number(r.PaidMinor),loyaltyActive:active===1,cutClubLinked:Number(r.ClubLinked)===1};
  const recentPaidCount=Number(r.RecentPaidCount??0);
- return {facts,segments:matchCustomerSegments(input.keys,facts),recentPaidCount:Number.isSafeInteger(recentPaidCount)&&recentPaidCount>=0?recentPaidCount:facts.paidInvoiceCount};
+ const segments=matchCustomerSegments(input.keys,facts);
+ // Only reported when asked; without a cut-off every paid visit counts as recent.
+ type Snapshot={facts:typeof facts;segments:typeof segments;recentPaidCount?:number};
+ if(!input.recentSince)return {facts,segments} as Snapshot;
+ return {facts,segments,recentPaidCount:Number.isSafeInteger(recentPaidCount)&&recentPaidCount>=0?recentPaidCount:facts.paidInvoiceCount} as Snapshot;
 }
 
 /** Retain the original isolated test entrypoint. */
