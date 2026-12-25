@@ -19,7 +19,7 @@ jobs:
           set -euo pipefail
           candidate=465a707be9ab3c3400e2d26b3a660c785d955000
           git merge-base --is-ancestor "$candidate" HEAD
-          test "$(git diff --name-only "$candidate" HEAD | sort)" = "$(printf '%s\n' .github/workflows/treasury-accounting-fresh-qa.yml scripts/test-fixtures/treasury-accounting-signed-repayment.cjs src/app/api/admin/hr/employee-ledger/advance-repayment/route.ts src/app/api/admin/hr/employee-ledger/advance-repayment/void/route.ts src/lib/services/employeeLedgerAdvanceRepaymentService.ts src/lib/__tests__/employeeInterBranchSettlementRealSql.test.ts src/apps/treasury/internal/assertSingleMovementCanChange.ts src/lib/services/cashMoveHardDeleteService.ts 'src/app/api/incomes/[id]/route.ts' | sort)"
+          test "$(git diff --name-only "$candidate" HEAD | sort)" = "$(printf '%s\n' .github/workflows/treasury-accounting-fresh-qa.yml scripts/test-fixtures/treasury-accounting-signed-repayment.cjs src/app/api/admin/hr/employee-ledger/advance-repayment/route.ts src/app/api/admin/hr/employee-ledger/advance-repayment/void/route.ts src/lib/services/employeeLedgerAdvanceRepaymentService.ts src/lib/__tests__/employeeInterBranchSettlementRealSql.test.ts src/apps/treasury/internal/assertSingleMovementCanChange.ts src/lib/services/cashMoveHardDeleteService.ts 'src/app/api/incomes/[id]/route.ts' src/lib/__tests__/employeeLedgerAdvanceRepayment.test.ts | sort)"
           for f in .env .env.local .env.development .env.development.local .env.production .env.production.local; do test ! -e "$f"; done
           node --check scripts/test-fixtures/treasury-accounting-signed-repayment.cjs
 

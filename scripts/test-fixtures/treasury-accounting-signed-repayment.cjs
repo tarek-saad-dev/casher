@@ -109,7 +109,7 @@ async function snapshot(){return (await pool.request().query(`
 async function scenario(){
  await batch("IF COL_LENGTH('dbo.TblCashMove','EmpID') IS NULL ALTER TABLE dbo.TblCashMove ADD EmpID int NULL; ALTER TABLE dbo.TblCashMove ALTER COLUMN Notes nvarchar(500) NULL; IF COL_LENGTH('dbo.TblCashMove','IsPayrollDeduction') IS NULL ALTER TABLE dbo.TblCashMove ADD IsPayrollDeduction bit NULL; IF COL_LENGTH('dbo.TblCashMove','IsEmployeePayrollIncome') IS NULL ALTER TABLE dbo.TblCashMove ADD IsEmployeePayrollIncome bit NULL;");
  await batch("INSERT dbo.TblExpINCat(ExpINID,TenantId,ExpINType,CatName) VALUES(150,'"+tenant+"',N'ايرادات',N'رد سلفة');");
- await batch("INSERT dbo.TblPaymentMethods(PaymentID,TenantId,PaymentMethod) VALUES(2,'"+tenant+"',N'QA Visa');");
+ await batch("INSERT dbo.TblPaymentMethods(PaymentID,TenantId,PaymentMethod) VALUES(2,'"+tenant+"',N'QA Visa');IF NOT EXISTS(SELECT 1 FROM dbo.TblPaymentMethods WHERE PaymentID=799) INSERT dbo.TblPaymentMethods(PaymentID,TenantId,PaymentMethod) VALUES(799,'"+tenant+"',N'QA Clearing pseudo');");
  const who=cookie(7,1),repay='/api/admin/hr/employee-ledger/advance-repayment';
  const report=async (net,inflow,outflow)=>{const inc=await call('/api/incomes?fromDate='+today+'&toDate='+today,who);status(inc,200,'income summary');assert.equal(inc.json.summary.TotalIncome,inflow);const t=await call('/api/treasury/daily-summary?dateFrom='+today+'&dateTo='+today+'&expectedBranchId=1',who);status(t,200,'treasury summary');assert.deepEqual([t.json.summary.grandNet,t.json.summary.totalInflow,t.json.summary.totalOutflow],[net,inflow,outflow]);assert.equal(t.json.paymentMethods.find(x=>x.paymentMethodId===1)?.net,net);return inc.json;};
  const failures=[];
@@ -117,6 +117,8 @@ async function scenario(){
  status(withdraw,201,'ordinary prior withdrawal');const before=await snapshot();assert.equal(before.balance,-100);assert.equal(before.drawerBalance,-100);log('ordinary withdrawal 100 -> debt 100 and cash -100, linked ledger');await report(-100,0,100);
  const preview=await call(repay+'?empId=7&branchId=1',who);status(preview,200,'repayment preview');assert.equal(preview.json.outstandingDebt,100);
  const payload={empId:7,amount:40,paymentMethodId:1,date:today,idempotencyKey:randomUUID(),notes:'QA receipt'};
+ for(const invalid of [{paymentMethodId:1.5},{paymentMethodId:799},{empId:7.4},{branchId:1.4}]){const bad=await call(repay,who,'POST',{...payload,...invalid,idempotencyKey:randomUUID()});status(bad,400,'strict repayment identity and real method');assert.deepEqual(await snapshot(),before);}
+ log('repayment fractional employee/branch/method and configured clearing pseudo-method rejected');
  const forbidden=await call(repay,who,'POST',{...payload,branchId:3});assert.ok([400,401,403,404].includes(forbidden.status));assert.deepEqual(await snapshot(),before);
  const spoof=await call(repay,who,'POST',{...payload,branchId:1,BusinessDayID:32});assert.equal(spoof.status,400);assert.deepEqual(await snapshot(),before);
  const scoped=await call(repay,who,'POST',{...payload,branchId:1});
@@ -128,8 +130,9 @@ async function scenario(){
  const changed=await call(repay,who,'POST',{...payload,amount:41});
  if(![400,409].includes(changed.status)){failures.push('changed payload with same key accepted HTTP '+changed.status);console.error('ACCOUNTING_DEFECT_CHANGED_REPLAY',changed.status);}assert.deepEqual(await snapshot(),after);
  const crossDay=new Date(today+'T00:00:00Z');crossDay.setUTCDate(crossDay.getUTCDate()-1);const yesterday=crossDay.toISOString().slice(0,10);await batch("INSERT dbo.TblNewDay(ID,NewDay,Status,BranchID) VALUES(912,'"+yesterday+"',0,1)");
+ const pastCreate=await call(repay,who,'POST',{...payload,amount:1,date:yesterday,idempotencyKey:randomUUID()});assert.ok([400,409].includes(pastCreate.status));assert.deepEqual(await snapshot(),after);
  const offDay=await call(repay+'/void',who,'POST',{ledgerEntryId:actual.json.ledgerEntryId,date:yesterday,reason:'QA wrong day'});assert.ok([400,409].includes(offDay.status));assert.deepEqual(await snapshot(),after);
- await batch('UPDATE dbo.TblNewDay SET Status=0 WHERE ID=12');const closed=await call(repay+'/void',who,'POST',{ledgerEntryId:actual.json.ledgerEntryId,date:today,reason:'QA closed day'});assert.ok([400,409].includes(closed.status));assert.deepEqual(await snapshot(),after);await batch('UPDATE dbo.TblNewDay SET Status=1 WHERE ID=12');
+ await batch('UPDATE dbo.TblNewDay SET Status=0 WHERE ID=12');const todayClosed=await call(repay,who,'POST',{...payload,amount:1,idempotencyKey:randomUUID()});assert.ok([400,409].includes(todayClosed.status));assert.deepEqual(await snapshot(),after);const closed=await call(repay+'/void',who,'POST',{ledgerEntryId:actual.json.ledgerEntryId,date:today,reason:'QA closed day'});assert.ok([400,409].includes(closed.status));assert.deepEqual(await snapshot(),after);await batch('UPDATE dbo.TblNewDay SET Status=1 WHERE ID=12');
  const cancel=await call(repay+'/void',who,'POST',{ledgerEntryId:actual.json.ledgerEntryId,date:today,reason:'QA return same 40'});status(cancel,200,'repayment void');
  const cash=(await pool.request().input('o',sql.Int,actual.json.cashMoveId).input('r',sql.Int,cancel.json.reverseCashMoveId).query("SELECT ID,GrandTolal,inOut,PaymentMethodID,invDate,BusinessDayID,ReversalOfCashMoveId FROM dbo.TblCashMove WHERE ID IN (@o,@r) ORDER BY ID")).recordset;
  assert.equal(cash.length,2);assert.equal(cash[0].PaymentMethodID,1);const final=await snapshot();assert.equal(final.balance,-100);
@@ -138,7 +141,7 @@ async function scenario(){
  else log('void restored same-method drawer and employee balance');
  const voidedReplay=await call(repay,who,'POST',payload);assert.ok([400,409].includes(voidedReplay.status));assert.deepEqual(await snapshot(),final);
  const again=await call(repay+'/void',who,'POST',{ledgerEntryId:actual.json.ledgerEntryId,date:today,reason:'QA repeated void'});assert.ok([400,409].includes(again.status));assert.deepEqual(await snapshot(),final);
- await report(-100,0,100);log('signed income and daily treasury summaries, exact linked reversal, closed and different day rejected, cross-tenant/ownership rejected, duplicate void rejected');
+ await report(-100,0,100);log('signed income and daily treasury summaries, exact linked reversal, closed and different day create/void rejected, cross-tenant/ownership rejected, duplicate void rejected');
  const implicit=await call(repay,who,'POST',{...payload,amount:100,idempotencyKey:randomUUID()});status(implicit,201,'implicit signed branch repayment');const paid=await snapshot();assert.equal(paid.balance,0);assert.equal(paid.drawerBalance,0);await report(0,100,100);log('implicit signed branch full repayment zeroes ledger and method balance');
  const edit=await call('/api/incomes/'+implicit.json.cashMoveId,who,'PATCH',{dryRun:true,invDate:today,amount:101,expInId:150,paymentMethodId:1,notes:'QA illegal single-leg edit'});status(edit,409,'generic repayment edit denied');assert.deepEqual(await snapshot(),paid);
  const deleted=await call('/api/incomes/'+implicit.json.cashMoveId,who,'DELETE',{reason:'QA illegal single-leg delete'});status(deleted,409,'generic repayment delete denied');assert.deepEqual(await snapshot(),paid);log('signed generic income edit/delete refused without ledger or drawer changes');
