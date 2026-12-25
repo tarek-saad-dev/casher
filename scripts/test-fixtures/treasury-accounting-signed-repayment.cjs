@@ -140,7 +140,30 @@ async function scenario(){
  const again=await call(repay+'/void',who,'POST',{ledgerEntryId:actual.json.ledgerEntryId,date:today,reason:'QA repeated void'});assert.ok([400,409].includes(again.status));assert.deepEqual(await snapshot(),final);
  await report(-100,0,100);log('signed income and daily treasury summaries, exact linked reversal, closed and different day rejected, cross-tenant/ownership rejected, duplicate void rejected');
  const implicit=await call(repay,who,'POST',{...payload,amount:100,idempotencyKey:randomUUID()});status(implicit,201,'implicit signed branch repayment');const paid=await snapshot();assert.equal(paid.balance,0);assert.equal(paid.drawerBalance,0);await report(0,100,100);log('implicit signed branch full repayment zeroes ledger and method balance');
+ const edit=await call('/api/incomes/'+implicit.json.cashMoveId,who,'PATCH',{dryRun:true,invDate:today,amount:101,expInId:150,paymentMethodId:1,notes:'QA illegal single-leg edit'});status(edit,409,'generic repayment edit denied');assert.deepEqual(await snapshot(),paid);
+ const deleted=await call('/api/incomes/'+implicit.json.cashMoveId,who,'DELETE',{reason:'QA illegal single-leg delete'});status(deleted,409,'generic repayment delete denied');assert.deepEqual(await snapshot(),paid);log('signed generic income edit/delete refused without ledger or drawer changes');
  if(failures.length)throw Error('ACCOUNTING_DEFECTS: '+failures.join('; '));
 }
-async function main(){try{pool=await new sql.ConnectionPool({server:'127.0.0.1',port:1433,database:'last132_agent',user:'drvo_agent',password,options:{encrypt:false,trustServerCertificate:true},requestTimeout:60000}).connect();await seed();await boot('legacy','off');await scenario();console.log('SIGNED_TREASURY_REPAYMENT_PASS');}finally{await stop();if(pool)await pool.close();}}
+
+async function proveTransfer(){
+ const who=cookie(7,1);
+ await batch("INSERT dbo.TblExpINCat(ExpINID,TenantId,ExpINType,CatName) VALUES(151,'"+tenant+"',N'ايرادات',N'تحويل بين طرق الدفع'),(152,'"+tenant+"',N'مصروفات',N'تحويل بين طرق الدفع'),(153,'"+tenant+"',N'ايرادات',N'QA ordinary income');");
+ const base=await snapshot();
+ const income=await call('/api/incomes',who,'POST',{expInId:153,amount:200,paymentMethodId:1,notes:'QA shop receipt',idempotencyKey:randomUUID()});status(income,201,'ordinary income before transfer');
+ const before=await snapshot();assert.equal(before.drawerBalance,base.drawerBalance+200);assert.equal(before.ledgerCount,base.ledgerCount);assert.equal(before.balance,base.balance);
+ const payload={amount:50,fromPaymentMethodId:1,toPaymentMethodId:2,notes:'QA physical payment transfer',idempotencyKey:randomUUID()};
+ const tr=await call('/api/treasury/transfer',who,'POST',payload);status(tr,200,'payment method transfer');
+ assert.ok(tr.json.expenseId>0&&tr.json.incomeId>0);
+ const after=await snapshot();assert.equal(after.drawerBalance,before.drawerBalance-50);assert.equal(after.cashCount,before.cashCount+2);assert.equal(after.ledgerCount,before.ledgerCount);
+ const pair=(await pool.request().input('o',sql.Int,tr.json.expenseId).input('i',sql.Int,tr.json.incomeId).query("SELECT c.ID,c.inOut,c.GrandTolal,c.PaymentMethodID,c.BranchID,r.TransferGroupKey FROM dbo.TblCashMove c JOIN dbo.TreasuryMovementRegistry r ON r.CashMoveId=c.ID WHERE c.ID IN(@o,@i) ORDER BY c.ID")).recordset;
+ assert.equal(pair.length,2);assert.ok(pair[0].TransferGroupKey&&pair[0].TransferGroupKey===pair[1].TransferGroupKey);assert.deepEqual(pair.map(x=>[x.inOut,x.GrandTolal,x.PaymentMethodID,x.BranchID]).sort(),[['in',50,2,1],['out',50,1,1]]);
+ const retry=await call('/api/treasury/transfer',who,'POST',payload);status(retry,200,'transfer replay');assert.equal(retry.json.expenseId,tr.json.expenseId);assert.equal(retry.json.incomeId,tr.json.incomeId);assert.deepEqual(await snapshot(),after);
+ const changed=await call('/api/treasury/transfer',who,'POST',{...payload,amount:51});assert.ok([400,409].includes(changed.status));assert.deepEqual(await snapshot(),after);
+ const over=await call('/api/treasury/transfer',who,'POST',{...payload,amount:151,idempotencyKey:randomUUID()});assert.ok([400,409].includes(over.status));assert.deepEqual(await snapshot(),after);
+ const report=await call('/api/treasury/daily-summary?dateFrom='+today+'&dateTo='+today+'&expectedBranchId=1&includeMovementTotals=1',who);status(report,200,'payment-method report');
+ assert.equal(report.json.summary.grandNet,200);assert.equal(report.json.paymentMethods.find(x=>x.paymentMethodId===1).net,150);assert.equal(report.json.paymentMethods.find(x=>x.paymentMethodId===2).net,50);
+ assert.deepEqual(report.json.movementTotals,{totalInflow:300,totalOutflow:100,internalTransferAmount:50});
+ log('signed cash to Visa transfer: 200 total unchanged; cash 150/Visa 50, internal legs excluded from visible incoming/outgoing, replay/conflict/insufficient funds verified');
+}
+async function main(){try{pool=await new sql.ConnectionPool({server:'127.0.0.1',port:1433,database:'last132_agent',user:'drvo_agent',password,options:{encrypt:false,trustServerCertificate:true},requestTimeout:60000}).connect();await seed();await boot('legacy','off');await scenario();await proveTransfer();console.log('SIGNED_TREASURY_REPAYMENT_PASS');}finally{await stop();if(pool)await pool.close();}}
 main().catch(e=>{console.error('SIGNED_TREASURY_FAILED',e);process.exitCode=1;});

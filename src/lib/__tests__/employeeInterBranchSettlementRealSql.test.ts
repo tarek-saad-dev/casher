@@ -12,7 +12,7 @@ const request=tx?new sql.Request(tx):c.pool!.request();const result=await reques
 return Number(result.recordset[0].balance);
 }};});
 import {assertSingleMovementCanChange} from '@/apps/treasury/internal/assertSingleMovementCanChange';
-import {deleteCashMoveWithLinkedLedgerEntries} from '@/lib/services/cashMoveHardDeleteService';
+import {deleteCashMoveWithLinkedLedgerEntries,deleteCashMoveHard} from '@/lib/services/cashMoveHardDeleteService';
 import {executeInterBranchSettlement,voidInterBranchSettlement} from '@/lib/services/employeeLedgerInterBranchSettlementService';
 const tenant='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const fixture=()=>({empId:10,tenantId:tenant,sourceBranchId:1,destBranchId:2,amount:800,settlementDate:'2026-10-15',payrollMonth:'2026-10',settlementType:'cash_transfer' as const,cashConfirmed:true,paymentMethodId:5,sourceBusinessDayId:101,destBusinessDayId:202,createdByUserId:12,idempotencyKey:randomUUID()});
@@ -113,6 +113,7 @@ it('repayment receipt and linked canonical reverse cannot be individually edited
  for(const id of [original,Number(reverse.recordset[0].ID)]){
  const guard=new mssql.Transaction(c.pool!);await guard.begin();try{await expect(assertSingleMovementCanChange(guard,id)).rejects.toMatchObject({statusCode:409});}finally{await guard.rollback();}
  const lower=new mssql.Transaction(c.pool!);await lower.begin();try{await expect(deleteCashMoveWithLinkedLedgerEntries(lower,id)).rejects.toThrow();}finally{await lower.rollback();}
+ const direct=new mssql.Transaction(c.pool!);await direct.begin();try{await expect(deleteCashMoveHard(direct,id)).rejects.toThrow();}finally{await direct.rollback();}
  }
  expect(await counts()).toEqual({headers:0,cash:3,ledger:3});
 });
