@@ -17,6 +17,8 @@ export type RemoveSaleCashMoveInput = {
   tenantId: string;
   saleInvId: number;
   invType: SaleInvType;
+  /** Same-day open shift that records the refund when the sale's own shift is closed. */
+  reversalShiftInstanceId?: number;
 };
 
 export type RemoveSaleCashMoveResult = {
@@ -58,6 +60,7 @@ export async function removeSaleCashMove(
     originalIdempotencyKey: idempotencyKey,
     idempotencyKey: saleDeleteReverseIdempotencyKey(input.saleInvId, input.invType),
     reason: 'sale_delete',
+    ...(input.reversalShiftInstanceId ? { reversalShiftInstanceId: input.reversalShiftInstanceId } : {}),
   });
 
   await deleteRegistryByKey(tx, input.tenantId, idempotencyKey);

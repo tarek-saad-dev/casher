@@ -32,6 +32,8 @@ export interface ReverseCommand {
   originalIdempotencyKey: string;
   idempotencyKey: string;
   reason: string;
+  /** Post the reversal on this open shift of the same branch/day instead of the original (closed) shift. */
+  reversalShiftInstanceId?: number;
 }
 
 export interface MoneyMovementPort {
