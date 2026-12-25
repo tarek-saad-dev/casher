@@ -14,3 +14,4 @@ export { transferLegacySaleCashMove } from '../internal/transferLegacySaleCashMo
 export { defaultSaleIdempotencyKey } from '../internal/saleCommandFingerprint';
 
 export { reverseLegacySaleForCorrection } from '../internal/reverseLegacySaleForCorrection';
+export { postSaleCorrectionDifference, reverseSaleCorrectionDifferences } from '../internal/saleCorrectionDifference';

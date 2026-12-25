@@ -9,7 +9,11 @@ import { resolveSplitPaymentConfig } from '@/lib/clearingMethod';
 
 export class InvoiceCorrectionError extends Error {
   readonly statusCode = 409;
+  constructor(message:string, readonly details?:Record<string,unknown>){ super(message); }
 }
+/** Registry SourceRef that ties an edit's refund / extra-collection cash move to its invoice. */
+export const saleDifferenceSourceRef=(invoiceId:number)=>'pos-correction-diff:'+invoiceId;
+export type PaymentDifference = { direction:'refund'|'collect'; amount:number; newTotal:number; paymentMethodId:number; shiftMoveId:number };
 type Allocation = { paymentMethodId: number; amount: number };
 export type CorrectionOwnership = { branchId: number; businessDayId: number | null; shiftMoveId: number | null };
 export type CorrectionProof = {
@@ -17,6 +21,10 @@ export type CorrectionProof = {
   cashTotal: number; disposition?: 'edit' | 'cancel' | 'refund';
   /** Set when the invoice's own shift is closed but its day is open: the open shift that records the refund. */
   refundShiftMoveId?: number;
+  /** Edit of a paid invoice whose total changed: the confirmed refund / extra collection to post. */
+  paymentDifference?: PaymentDifference;
+  /** Live difference cash moves from earlier edits; a cancel reverses them with the sale. */
+  differenceCashIds?: number[];
 };
 const cents = (n: unknown) => Number.isFinite(Number(n)) ? Math.round(Number(n)*100) : NaN;
 const kind=(v:unknown):'serv'|'pro'|null=>{
@@ -55,10 +63,9 @@ export async function proveInvoiceCorrection(tx:Transaction,args:{
   let refundShiftMoveId:number|undefined;
   try { await lockOperationalWrite(tx,{branchId:ownership.branchId,businessDayId:ownership.businessDayId!,shiftSessionId:ownership.shiftMoveId!,requireShift:true}); }
   catch {
-    // Owner rule (2026-12-25): a sale whose shift was closed may still be cancelled while its business day
-    // is open; the refund is recorded on an open shift of the same branch and day (the actor's own, else the
-    // latest open one). Edits and closed days keep the original rule.
-    if (action!=='cancel') fail('لا يمكن تعديل فاتورة يوم أو وردية مغلقة؛ يلزم إجراء تصحيح مستقل');
+    // Owner rules (2026-12-25): a sale whose shift was closed may still be cancelled or edited while its
+    // business day is open; any refund / extra collection is recorded on an open shift of the same branch and
+    // day (the actor's own, else the latest open one). Closed days keep the original rule.
     refundShiftMoveId=await lockSameDayRefundShift(tx,ownership,args.actorUserId);
   }
   await assertInvoiceOwnershipUnchanged(tx,invoiceId,ownership);
@@ -108,19 +115,28 @@ export async function proveInvoiceCorrection(tx:Transaction,args:{
   const childSets=children.recordsets as unknown as any[][];
   if(Number(childSets[2]?.[0]?.blocked)!==0) fail('الفاتورة مرتبطة بحركة موظف أو يوم مرتبات مغلق؛ تحتاج مراجعة');
   const payments=childSets[0]??[], cash=childSets[1]??[];
+  const diffRows=(await req().input('diffRef',sql.NVarChar(256),saleDifferenceSourceRef(invoiceId)).query(`
+    SELECT c.ID,c.PaymentMethodID,c.GrandTolal,c.BranchID,c.BusinessDayID
+    FROM dbo.TreasuryMovementRegistry r JOIN dbo.TblCashMove c WITH (UPDLOCK,HOLDLOCK) ON c.ID=r.CashMoveId
+    WHERE r.TenantId=@tenant AND r.SourceRef=@diffRef AND ISNULL(c.IsReversed,0)=0`)).recordset as any[];
+  if(diffRows.some((d:any)=>Number(d.BranchID)!==ownership.branchId||Number(d.BusinessDayID)!==ownership.businessDayId))
+    fail('حركة فرق تعديل سابقة خارج يوم الفاتورة؛ تحتاج مراجعة');
+  const diffTotal=diffRows.reduce((n:number,d:any)=>n+cents(d.GrandTolal),0);
   if(payments.some((p:any)=>Number(p.ShiftMoveID)!==ownership.shiftMoveId || Number(p.PayValue)<0)
     ||cash.some((c:any)=>Number(c.BranchID)!==ownership.branchId || Number(c.BusinessDayID)!==ownership.businessDayId || Number(c.ShiftMoveID)!==ownership.shiftMoveId || c.inOut!=='in'||Number(c.GrandTolal)<=0))
       fail('ملكية أو مبلغ حركة الفاتورة غير متطابق؛ تحتاج مراجعة');
   const allocations:Allocation[]=payments.filter((p:any)=>Number(p.PayValue)>0).map((p:any)=>({paymentMethodId:Number(p.PaymentMethodID),amount:Number(p.PayValue)}));
   const a=exactAllocationMap(allocations);
-  const cashTotal=cash.reduce((n:number,c:any)=>n+cents(c.GrandTolal),0);
+  // Net collected = the original sale move plus any confirmed refund / extra-collection moves from earlier edits.
+  const cashTotal=cash.reduce((n:number,c:any)=>n+cents(c.GrandTolal),0)+diffTotal;
   const paid=[...a.values()].reduce((n,x)=>n+x,0);
   if(cashTotal!==paid) fail('الفاتورة والتحصيل غير متطابقين؛ تحتاج مراجعة');
   if(paid!==0 && (paid!==cents(total)||cash.length!==1))
     fail('الفاتورة جزئية أو لها أكثر من حركة خزنة؛ تحتاج إجراء تصحيح متخصص');
   const split=await resolveSplitPaymentConfig(tx);
   if(a.size>1 || a.has(split.clearingMethodId)) fail('الدفع المختلط يحتاج رابط تسوية مؤكد قبل التصحيح');
-  if(a.size===1 && (Number(h.PaymentMethodID)!==allocations[0]!.paymentMethodId || Number(cash[0]?.PaymentMethodID)!==allocations[0]!.paymentMethodId))
+  if(a.size===1 && (Number(h.PaymentMethodID)!==allocations[0]!.paymentMethodId || Number(cash[0]?.PaymentMethodID)!==allocations[0]!.paymentMethodId
+    || diffRows.some((d:any)=>Number(d.PaymentMethodID)!==allocations[0]!.paymentMethodId)))
     fail('طريقة الدفع في الفاتورة والخزنة غير متطابقة');
   const methodIds=[...a.keys()];
   for (const id of methodIds) {
@@ -128,11 +144,15 @@ export async function proveInvoiceCorrection(tx:Transaction,args:{
     if(m.recordset.length!==1) fail('طريقة دفع خارج المنشأة');
   }
   const lineKinds:Record<number,'serv'|'pro'>={};
+  let paymentDifference:PaymentDifference|undefined;
   if(action==='edit'){
     const computed=computeInvoiceItemsTotals((body.items??[]).map((item:any)=>({
       sPrice:item.sPrice,qty:item.qty,discountPercent:item.dis??item.discount,discountValue:item.disVal,bonus:item.bonus,
     })),{discountPercent:body.dis,discountValue:body.disVal});
-    assertUnchangedPayment(allocations,body.paymentAllocations,computed.grandTotal,total);
+    if(paid>0 && a.size===1 && cents(computed.grandTotal)!==cents(total)){
+      paymentDifference=await provePaymentDifference(tx,{ownership,allocations,body,newTotal:computed.grandTotal,total,
+        refundShiftMoveId,actorUserId:args.actorUserId});
+    } else assertUnchangedPayment(allocations,body.paymentAllocations,computed.grandTotal,total);
     const client=body.clientId;
     if(client!=null && Number(client)>0){
       const c=await req().input('client',sql.Int,Number(client)).query('SELECT ClientID FROM dbo.TblClient WHERE ClientID=@client AND TenantId=@tenant');
@@ -174,24 +194,52 @@ export async function proveInvoiceCorrection(tx:Transaction,args:{
       fail('سجل التحصيل متعارض؛ يحتاج مراجعة بدون تغيير');
     return {total,paymentMethodId:Number(h.PaymentMethodID),allocations,cashIds:[Number(cash[0].ID)],
       ...(registry.recordset.length ? {registryCashId:Number(cash[0].ID)}:{legacyCashId:Number(cash[0].ID)}),
-      cashTotal:cashTotal/100,disposition:'refund',...(refundShiftMoveId?{refundShiftMoveId}:{})};
+      cashTotal:cashTotal/100,disposition:'refund',...(refundShiftMoveId?{refundShiftMoveId}:{}),
+      ...(diffRows.length?{differenceCashIds:diffRows.map((d:any)=>Number(d.ID))}:{})};
   } else if (cash.length || allocations.length) fail('لا يمكن إلغاء فاتورة لها حركة تحصيل غير مثبتة');
-  return {total,paymentMethodId:Number(h.PaymentMethodID),allocations,cashIds:cash.map((c:any)=>Number(c.ID)),cashTotal:cashTotal/100,lineKinds,disposition:action==='edit'?'edit':'cancel'};
+  return {total,paymentMethodId:Number(h.PaymentMethodID),allocations,cashIds:cash.map((c:any)=>Number(c.ID)),cashTotal:cashTotal/100,lineKinds,disposition:action==='edit'?'edit':'cancel',
+    ...(paymentDifference?{paymentDifference}:{})};
 }
 
 /** Lock the invoice's still-open business day and pick the open shift that records a refund for a sale whose
  * own shift is closed: the actor's open shift on that branch/day, else the latest open shift there. */
-async function lockSameDayRefundShift(tx:Transaction,ownership:CorrectionOwnership,actorUserId?:number):Promise<number>{
+async function lockSameDayRefundShift(tx:Transaction,ownership:CorrectionOwnership,actorUserId?:number,preferShiftId?:number):Promise<number>{
   try { await lockOpenBusinessDay(tx,{branchId:ownership.branchId,businessDayId:ownership.businessDayId!}); }
-  catch { fail('لا يمكن مسح فاتورة يوم مغلق؛ يلزم إجراء تصحيح مستقل'); }
+  catch { fail('لا يمكن تعديل أو مسح فاتورة يوم مغلق؛ يلزم إجراء تصحيح مستقل'); }
   const r=await new sql.Request(tx).input('branch',sql.Int,ownership.branchId).input('day',sql.Int,ownership.businessDayId)
-    .input('actor',sql.Int,actorUserId??null).query<{ID:number}>(`
+    .input('actor',sql.Int,actorUserId??null).input('prefer',sql.Int,preferShiftId??null).query<{ID:number}>(`
       SELECT TOP 1 sm.ID FROM dbo.TblShiftMove sm WITH (UPDLOCK,HOLDLOCK)
       WHERE sm.BranchID=@branch AND sm.BusinessDayID=@day AND sm.Status=1
-      ORDER BY CASE WHEN sm.UserID=@actor THEN 0 ELSE 1 END, sm.ID DESC`);
+      ORDER BY CASE WHEN sm.UserID=@actor THEN 0 WHEN sm.ID=@prefer THEN 1 ELSE 2 END, sm.ID DESC`);
   const id=Number(r.recordset[0]?.ID);
   if(!Number.isSafeInteger(id)||id<=0) fail('وردية الفاتورة مقفولة ومفيش وردية مفتوحة في نفس الفرع واليوم تسجل عليها المرتجع؛ افتح وردية وحاول تاني');
   try { await lockShiftSessionForWrite(tx,{shiftSessionId:id,branchId:ownership.branchId,businessDayId:ownership.businessDayId!}); }
   catch { fail('تعذر حجز الوردية المفتوحة لتسجيل المرتجع؛ حاول تاني'); }
   return id;
+}
+
+/** Owner rule (2026-12-25): editing a paid single-method invoice may change its total. The cashier confirms
+ * the refund / extra collection once; the difference is then posted as its own cash move on an open shift
+ * (the actor's, else the invoice's own, else the latest open one), and the original collection stays. */
+async function provePaymentDifference(tx:Transaction,args:{ownership:CorrectionOwnership;allocations:Allocation[];body:Record<string,any>;
+  newTotal:number;total:number;refundShiftMoveId?:number;actorUserId?:number}):Promise<PaymentDifference>{
+  const {allocations,body}=args;
+  const method=allocations[0]!.paymentMethodId;
+  const newCents=cents(args.newTotal), oldCents=cents(args.total);
+  if(!Number.isSafeInteger(newCents)||newCents<=0) fail('إجمالي الفاتورة الجديد لازم يكون أكبر من صفر؛ لإلغاء الفاتورة كلها استخدم المسح');
+  const next=exactAllocationMap(body.paymentAllocations ?? []);
+  if(next.size!==1||!next.has(method)||next.get(method)!==newCents)
+    fail('تغيير طريقة الدفع في فاتورة محصلة يحتاج حركة دفع مستقلة، ولم يتم تعديلها');
+  const direction:'refund'|'collect'=newCents<oldCents?'refund':'collect';
+  const amount=Math.abs(newCents-oldCents)/100;
+  const confirmed=body.paymentDifferenceConfirmed;
+  if(!confirmed||confirmed.direction!==direction||cents(confirmed.amount)!==Math.abs(newCents-oldCents)){
+    const m=await new sql.Request(tx).input('method',sql.Int,method).query(`SELECT PaymentMethod FROM dbo.TblPaymentMethods WHERE PaymentID=@method`);
+    const methodName=String(m.recordset[0]?.PaymentMethod??'').trim();
+    const shown=Number.isInteger(amount)?String(amount):amount.toFixed(2);
+    const confirmText=direction==='refund'?`رجّع للعميل ${shown} جنيه ${methodName}`.trim():`حصّل من العميل ${shown} جنيه زيادة ${methodName}`.trim();
+    throw new InvoiceCorrectionError(confirmText,{code:'PAYMENT_DIFFERENCE_CONFIRM',confirmText,paymentDifference:{direction,amount,methodName}});
+  }
+  const shiftMoveId=args.refundShiftMoveId ?? await lockSameDayRefundShift(tx,args.ownership,args.actorUserId,args.ownership.shiftMoveId??undefined);
+  return {direction,amount,newTotal:newCents/100,paymentMethodId:method,shiftMoveId};
 }

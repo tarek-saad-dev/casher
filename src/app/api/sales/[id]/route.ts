@@ -35,7 +35,7 @@ import { createVersionIntent,findVersionReplay,readInvoiceVersion,versionToken,i
 import { proveInvoiceCorrection, InvoiceCorrectionError,type CorrectionProof } from '@/lib/sales/invoiceCorrectionGuard';
 import { recordInvoiceCorrectionEvent } from '@/lib/sales/invoiceCorrectionEvent';
 import { buildPosPortsForStaffUser } from '@/lib/posComposition';
-import { removeSaleCashMove, reverseLegacySaleForCorrection } from '@/apps/treasury/public';
+import { removeSaleCashMove, reverseLegacySaleForCorrection, postSaleCorrectionDifference, reverseSaleCorrectionDifferences } from '@/apps/treasury/public';
 
 // GET /api/sales/[id] — Get sale by invID for printing
 export async function GET(
@@ -240,7 +240,7 @@ export async function PUT(
       reason: correctionReason,
       loadOldData: async (transaction) => {
         await denyEditOfStagingClaimedSale(transaction,invID);
-        correctionProof=await proveInvoiceCorrection(transaction,{tenantId:String(sessionUser.TenantId),invoiceId:invID,ownership,action:'edit',body});
+        correctionProof=await proveInvoiceCorrection(transaction,{tenantId:String(sessionUser.TenantId),invoiceId:invID,ownership,action:'edit',body,actorUserId:userID});
         registerProductCorrectionMutation(transaction,{tenantId:String(sessionUser.TenantId),branchId:ownership.branchId,actorUserId:userID},invID);
         const snapshot = isPosPortEnabled()
           ? await getSaleSnapshot(transaction, invID)
@@ -293,10 +293,18 @@ export async function PUT(
         })),
         paymentAllocations: body.paymentAllocations,
         };
-        if (isPosPortEnabled()) {
-          return updateSale(transaction, invID, updateInput, userID);
+        const updated = isPosPortEnabled()
+          ? await updateSale(transaction, invID, updateInput, userID)
+          : await updateInvoice(transaction, invID, updateInput, userID);
+        const diff = correctionProof.paymentDifference;
+        if (diff) {
+          await postSaleCorrectionDifference(transaction, {
+            tenantId: String(sessionUser.TenantId), branchId: ownership.branchId, businessDayId: ownership.businessDayId!,
+            invoiceId: invID, direction: diff.direction, amount: diff.amount, newTotal: diff.newTotal,
+            paymentMethodId: diff.paymentMethodId, shiftMoveId: diff.shiftMoveId,
+          });
         }
-        return updateInvoice(transaction, invID, updateInput, userID);
+        return updated;
       },
       loadNewData: async (transaction) => {
         const snapshot = isPosPortEnabled()
@@ -369,7 +377,7 @@ export async function PUT(
       ...(versionResult?{versionedReissue:true,revision:versionResult.revisionAfter,ledgerStable:versionResult.ledgerStable}:{}),
     });
   } catch (err: unknown) {
-    if(err instanceof InvoiceCorrectionError)return NextResponse.json({error:err.message},{status:err.statusCode});
+    if(err instanceof InvoiceCorrectionError)return NextResponse.json({error:err.message,...(err.details??{})},{status:err.statusCode});
     if (isAuditedActionError(err)) {
       return NextResponse.json({ error: err.message, auditId: err.failedAuditId }, { status: err.statusCode || 500 });
     }
@@ -464,6 +472,12 @@ export async function DELETE(
               AND r.BranchID=o.BranchID AND r.BusinessDayID=o.BusinessDayID
               AND r.PaymentMethodID=o.PaymentMethodID AND r.GrandTolal=-o.GrandTolal AND r.inOut=o.inOut`);
           if(check.recordset.length!==1)throw new Error('طرفا الرد المالي غير متطابقين');
+          if(correctionProof.differenceCashIds?.length){
+            // Earlier edits posted refund / extra-collection moves; reverse them too so the net collection goes back.
+            await reverseSaleCorrectionDifferences(transaction,{tenantId:String(session.TenantId),branchId:loaded.ownership.branchId,
+              businessDayId:loaded.ownership.businessDayId!,invoiceId:invID,cashMoveIds:correctionProof.differenceCashIds,
+              shiftMoveId:correctionProof.refundShiftMoveId??loaded.ownership.shiftMoveId!});
+          }
           reversalCashMoveId=reversalId;
         }
         return isPosPortEnabled()
