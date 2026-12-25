@@ -114,9 +114,11 @@ async function scenario(){
  const withdraw=await call('/api/expenses',who,'POST',{expINID:110,paymentMethodId:1,amount:100,idempotencyKey:randomUUID(),employeeWithdrawal:{employeeId:7,expectedBranchId:1,purpose:'ordinary'}});
  status(withdraw,201,'ordinary prior withdrawal');const before=await snapshot();assert.equal(before.balance,-100);assert.equal(before.drawerBalance,-100);log('ordinary withdrawal 100 -> debt 100 and cash -100, linked ledger');
  const preview=await call(repay+'?empId=7&branchId=1',who);status(preview,200,'repayment preview');assert.equal(preview.json.outstandingDebt,100);
- const payload={empId:7,branchId:1,amount:40,paymentMethodId:1,date:today,idempotencyKey:randomUUID(),notes:'QA receipt'};
- const tooMuch=await call(repay,who,'POST',{...payload,amount:101,idempotencyKey:randomUUID()});assert.equal(tooMuch.status,400);assert.deepEqual(await snapshot(),before);
- const actual=await call(repay,who,'POST',payload);status(actual,201,'partial repayment');const after=await snapshot();assert.deepEqual(after,{cashCount:before.cashCount+1,ledgerCount:before.ledgerCount+1,balance:-60,drawerBalance:-60});log('partial repayment 40 links cash-in and credit, debt 60; overpayment blocked');
+ const payload={empId:7,amount:40,paymentMethodId:1,date:today,idempotencyKey:randomUUID(),notes:'QA receipt'};
+ const scoped=await call(repay,who,'POST',{...payload,branchId:1});
+ if(scoped.status!==201){failures.push('documented branchId rejected: HTTP '+scoped.status+' '+JSON.stringify(scoped.json));console.error('ACCOUNTING_DEFECT_BRANCH_SELECTOR',scoped.status,JSON.stringify(scoped.json));}else { assert.equal(scoped.json.amount,40); }
+ const prior=await snapshot();const tooMuch=await call(repay,who,'POST',{...payload,amount:101,idempotencyKey:randomUUID()});assert.equal(tooMuch.status,400);assert.deepEqual(await snapshot(),prior);
+ const actual=scoped.status===201?scoped:await call(repay,who,'POST',payload);status(actual,201,'partial repayment');const after=await snapshot();assert.deepEqual(after,{cashCount:before.cashCount+1,ledgerCount:before.ledgerCount+1,balance:-60,drawerBalance:-60});log('partial repayment 40 links cash-in and credit, debt 60; overpayment blocked');
  const replay=await call(repay,who,'POST',payload);status(replay,200,'exact replay');assert.equal(replay.json.cashMoveId,actual.json.cashMoveId);assert.deepEqual(await snapshot(),after);log('exact replay no duplicate rows');
  const changed=await call(repay,who,'POST',{...payload,amount:41});
  if(![400,409].includes(changed.status)){failures.push('changed payload with same key accepted HTTP '+changed.status);console.error('ACCOUNTING_DEFECT_CHANGED_REPLAY',changed.status);}assert.deepEqual(await snapshot(),after);
