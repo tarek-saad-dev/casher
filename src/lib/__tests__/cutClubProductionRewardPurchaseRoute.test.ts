@@ -2,10 +2,11 @@ import {beforeEach,describe,expect,it,vi} from 'vitest';
 import {NextRequest} from 'next/server';
 vi.mock('server-only',()=>({}));
 const tenant='413d433e-f36b-1410-8820-009ec495c7e1';
-const fake=vi.hoisted(()=>({purchase:vi.fn(),pool:vi.fn(),prodReady:vi.fn(),prodOwner:vi.fn(),stageReady:vi.fn(),prodPort:vi.fn(()=>({kind:'production'}))}));
+const fake=vi.hoisted(()=>({maySpend:vi.fn(async()=>true),purchase:vi.fn(),pool:vi.fn(),prodReady:vi.fn(),prodOwner:vi.fn(),stageReady:vi.fn(),prodPort:vi.fn(()=>({kind:'production'}))}));
 vi.mock('@/lib/cut-club/memberOtp',()=>({
   secureBffKey:(auth:string|null)=>auth==='Bearer trusted-test-key',
   cutClubTenant:()=>tenant,
+  cutClubSessionMaySpend:fake.maySpend,
   ClubAuthError:class ClubAuthError extends Error{constructor(public code:string,public status:number){super(code);}},
 }));
 vi.mock('@/lib/db',()=>({getPool:fake.pool,sql:{UniqueIdentifier:'uuid',Int:'int'}}));
@@ -33,6 +34,7 @@ describe('CUT CLUB production website reward purchase',()=>{
     for(const k of [...Object.keys(production),'CUT_CLUB_STAGING_REWARD_PURCHASE_ENABLED','CUT_CLUB_STAGING_REWARD_INTENT_ENABLED','CUT_CLUB_REWARD_PRICING_V2_ENABLED','CUT_CLUB_MYSTERY_BOX_ENABLED'])delete process.env[k];
     for(const f of Object.values(fake))f.mockClear();
     fake.purchase.mockReset();
+    fake.maySpend.mockReset();fake.maySpend.mockResolvedValue(true);
   });
   it('stays switched off without the production switch',async()=>{
     const r=await submit(valid);
@@ -121,6 +123,14 @@ describe('CUT CLUB production website reward purchase',()=>{
       {...valid,expectedGems:1001},{...valid,expectedGems:'1'},{...valid,expectedCoins:-5,expectedGems:1}]){
       expect((await submit(body)).status).toBe(400);
     }
+    expect(fake.purchase).not.toHaveBeenCalled();
+  });
+  it('asks for a fresh WhatsApp code when the last one is older than 30 days, and spends nothing',async()=>{
+    Object.assign(process.env,production);
+    fake.maySpend.mockResolvedValue(false);
+    const r=await submit(valid);
+    expect(r.status).toBe(403);
+    expect(await r.json()).toEqual({ok:false,code:'RECENT_OTP_REQUIRED'});
     expect(fake.purchase).not.toHaveBeenCalled();
   });
 });

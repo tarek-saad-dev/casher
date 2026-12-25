@@ -5,7 +5,15 @@ import { getPool, sql } from '@/lib/db';
 import { sendDrvowaCutClubOtp, verifyDrvowaCutClubOtp, type CutClubOtpPurpose } from '@/lib/integrations/drvowaClient';
 
 /** The POS staff session is NEVER accepted as a customer identity. */
-export const CLUB_SESSION_SECONDS = 2 * 60 * 60;
+/**
+ * A member stays signed in on a device for 180 days, renewed on every visit
+ * (Tarek 2026-12-25). Spending coins or gems needs a WhatsApp code entered in
+ * the last 30 days (see CLUB_SPEND_OTP_MAX_AGE_SECONDS).
+ */
+export const CLUB_SESSION_SECONDS = 180 * 24 * 60 * 60;
+export const CLUB_SPEND_OTP_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
+/** Renew at most once a day so a busy page does not write on every request. */
+const CLUB_SESSION_RENEW_SLACK_SECONDS = 24 * 60 * 60;
 const tenantUuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const tokenRe = /^[a-zA-Z0-9_-]{43}$/;
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
@@ -266,8 +274,9 @@ export async function verifyCutClubOtp(pendingToken: unknown, code: unknown) {
   await db.request().input('digest',sql.Char(64),digestToken(sessionToken))
     .input('tenant',sql.UniqueIdentifier,tenantId)
     .input('account',sql.UniqueIdentifier,identity.accountId)
+    .input('seconds',sql.Int,CLUB_SESSION_SECONDS)
     .query(`INSERT dbo.CutClubCustomerSession(TokenDigest,TenantId,AccountID,ExpiresAtUtc)
-      VALUES(@digest,@tenant,@account,DATEADD(SECOND,7200,SYSUTCDATETIME()))`);
+      VALUES(@digest,@tenant,@account,DATEADD(SECOND,@seconds,SYSUTCDATETIME()))`);
   return { sessionToken, status: identity.linkStatus, expiresInSec: CLUB_SESSION_SECONDS };
 }
 
@@ -304,6 +313,7 @@ export async function getCutClubSession(token: unknown, transaction?:Transaction
     `);
   const a=result.recordset[0];
   if(!a)return null;
+  if(!transaction)await renewCutClubSession(token,tenantId);
   if(a.AccessStatus==='SUSPENDED')return {accountId:a.AccountID,tenantId:a.TenantId,legacyClientId:null,linkStatus:'SUSPENDED'};
   // Re-validated on EVERY request: if the linked Casher record was deleted or its
   // mobile changed after approval, an already-open session loses the wallet at
@@ -312,6 +322,54 @@ export async function getCutClubSession(token: unknown, transaction?:Transaction
     return {accountId:a.AccountID,tenantId:a.TenantId,legacyClientId:null,linkStatus:'REVIEW_REQUIRED'};
   return {accountId:a.AccountID,tenantId:a.TenantId,legacyClientId:a.LinkStatus==='ACTIVE'?a.LegacyClientID:null,linkStatus:a.LinkStatus};
 }
+/** Slide a live session's end to 180 days from now; best effort, at most once a day. */
+async function renewCutClubSession(token:string,tenantId:string):Promise<void>{
+  try{
+    await (await getPool()).request().input('digest',sql.Char(64),digestToken(token))
+      .input('tenant',sql.UniqueIdentifier,tenantId)
+      .input('seconds',sql.Int,CLUB_SESSION_SECONDS)
+      .input('slack',sql.Int,CLUB_SESSION_SECONDS-CLUB_SESSION_RENEW_SLACK_SECONDS)
+      .query(`UPDATE dbo.CutClubCustomerSession
+        SET ExpiresAtUtc=DATEADD(SECOND,@seconds,SYSUTCDATETIME())
+        WHERE TokenDigest=@digest AND TenantId=@tenant AND RevokedAtUtc IS NULL
+          AND ExpiresAtUtc>SYSUTCDATETIME()
+          AND ExpiresAtUtc<DATEADD(SECOND,@slack,SYSUTCDATETIME())`);
+  }catch{/* renewal is a convenience; the session stays valid until its current end */}
+}
+
+/** The live session's account phone and when its WhatsApp code was entered. */
+export async function readCutClubSessionDevice(token:unknown):Promise<{
+  accountId:string;phoneNormalized:string;otpAgeSeconds:number;
+}|null>{
+  if(!goodToken(token))return null;
+  const tenantId=cutClubTenant();
+  const r=await (await getPool()).request().input('digest',sql.Char(64),digestToken(token))
+    .input('tenant',sql.UniqueIdentifier,tenantId)
+    .query<{AccountID:string;PhoneNormalized:string;OtpAgeSeconds:number}>(`
+      SELECT a.AccountID,a.PhoneNormalized,
+        DATEDIFF(SECOND,s.CreatedAtUtc,SYSUTCDATETIME()) AS OtpAgeSeconds
+      FROM dbo.CutClubCustomerSession s
+      JOIN dbo.CutClubMemberAccount a ON a.AccountID=s.AccountID AND a.TenantId=s.TenantId
+      WHERE s.TokenDigest=@digest AND s.TenantId=@tenant
+        AND s.RevokedAtUtc IS NULL AND s.ExpiresAtUtc>SYSUTCDATETIME()
+        AND a.AccessStatus<>'SUSPENDED'`);
+  const row=r.recordset[0];
+  return row?{accountId:row.AccountID,phoneNormalized:row.PhoneNormalized,otpAgeSeconds:Number(row.OtpAgeSeconds)}:null;
+}
+
+/** True when the session's WhatsApp code is recent enough to spend coins or gems. */
+export async function cutClubSessionMaySpend(token:unknown):Promise<boolean>{
+  const device=await readCutClubSessionDevice(token);
+  return !!device&&device.otpAgeSeconds<=CLUB_SPEND_OTP_MAX_AGE_SECONDS;
+}
+
+/** Send a fresh WhatsApp code to the signed-in member's own phone (before a spend). */
+export async function startCutClubReauth(token:unknown){
+  const device=await readCutClubSessionDevice(token);
+  if(!device)throw new ClubAuthError('SESSION_REQUIRED',401);
+  return startCutClubOtp('0'+device.phoneNormalized.slice(2),'LOGIN');
+}
+
 /** Revoke every live session of one member account (unlink, phone change, support). */
 export async function revokeCutClubAccountSessions(tx: unknown, tenantId: string, accountId: string): Promise<number> {
   const r = await request(tx).input('tenant',sql.UniqueIdentifier,tenantId)
