@@ -166,6 +166,27 @@ async function verifyClassification(){
  assert.equal(r.json.classificationEnabled,true);
  assert.deepEqual(r.json.reportMetrics,{legacyBasis:'cash-derived',cashMovement:{incoming:100,outgoing:0,net:100},classifiedProfit:{revenue:0,expenses:0,net:0}});
  console.log('ACTUAL_CLASSIFIED_METRICS_PASS: funding-only cash +100; classified profit 0 and legacy compatibility +100');
+
+ await batch(`
+ INSERT dbo.TblCashMove(invID,invType,BranchID,BusinessDayID,ShiftMoveID,invDate,invTime,PaymentMethodID,GrandTolal,inOut,IsReversed)
+ VALUES(10006,N'QA_UNKNOWN',1,12,13,'${today}',N'12:00',1,0,N'in',0);
+ `);
+ r=await call(endpoint,who);status(r,200,'one zero unknown');
+ assert.equal(r.json.classifiedTotals.uncategorizedCashIn,0);
+ assert.equal(r.json.classificationBreakdown.find(x=>x.bucket==='uncategorizedCashIn').transactionCount,1);
+ assert.equal(r.json.reportMetrics.classifiedProfit,null);
+ log('zero-value unknown transaction withholds estimate');
+ await batch(`
+ INSERT dbo.TblCashMove(invID,invType,BranchID,BusinessDayID,ShiftMoveID,invDate,invTime,PaymentMethodID,GrandTolal,inOut,IsReversed)
+ VALUES(10004,N'QA_UNKNOWN',1,12,13,'${today}',N'12:00',1,100,N'in',0),
+       (10005,N'QA_UNKNOWN',1,12,13,'${today}',N'12:00',1,-100,N'in',0);
+ `);
+ r=await call(endpoint,who);status(r,200,'canceling unknowns');
+ assert.equal(r.json.classifiedTotals.uncategorizedCashIn,0);
+ assert.equal(r.json.classificationBreakdown.find(x=>x.bucket==='uncategorizedCashIn').transactionCount,3);
+ assert.equal(r.json.reportMetrics.cashMovement.incoming,100);
+ assert.equal(r.json.reportMetrics.classifiedProfit,null);
+ log('unknown +100/-100 and zero net to 0 but 3 actual rows withhold estimate');
  await batch(`
  INSERT dbo.TblCashMove(invID,invType,BranchID,BusinessDayID,ShiftMoveID,invDate,invTime,PaymentMethodID,GrandTolal,inOut,IsReversed)
  VALUES(10003,N'QA_UNKNOWN',1,12,13,'${today}',N'12:00',1,1,N'in',0);
@@ -174,6 +195,23 @@ async function verifyClassification(){
  assert.deepEqual(r.json.reportMetrics.cashMovement,{incoming:101,outgoing:0,net:101});
  assert.equal(r.json.reportMetrics.classifiedProfit,null);
  log('unclassified movement withholds P&L/distribution while retaining real cash');
+ await batch(`
+ DELETE dbo.TblCashMove WHERE invID IN(10003,10004,10005,10006);
+ INSERT dbo.TblinvServHead(invID,invType,ClientID,BranchID,GrandTotal,Payment,PayCash,PaymentMethodID,invDate,invTime,SubTotal,Dis,DisVal,UserID,BusinessDayID,ShiftMoveID)
+ VALUES(10020,N'مبيعات',7,1,90,90,90,1,'${today}',N'12:00',100,10,10,7,12,13);
+ INSERT dbo.TblinvServDetail(invID,invType,ProID,EmpID,SPrice,SPriceAfterDis,Qty,SValue,DisVal,ProType)
+ VALUES(10020,N'مبيعات',100,7,100,100,1,100,0,N'service');
+ `);
+ r=await call(endpoint,who);status(r,200,'header-discounted service invoice');
+ assert.equal(r.json.totalRevenue,100);
+ assert.equal(r.json.classifiedTotals.salesRevenue,100); // compatibility-only classifier estimate
+ assert.equal(r.json.classifiedTotals.uncategorizedCashIn,0);
+ assert.equal(r.json.reportMetrics.cashMovement.incoming,190);
+ assert.equal(r.json.reportMetrics.classifiedProfit,null);
+ const proof=(await pool.request().query('SELECT GrandTotal,DisVal FROM dbo.TblinvServHead WHERE invID=10020')).recordset[0];
+ assert.deepEqual(proof,{GrandTotal:90,DisVal:10});
+ log('actual header net 90, legacy employee-line 100, signed monthly report withholds estimate and preserves cash/legacy fields');
+
 }
 
 async function main(){try{pool=await new sql.ConnectionPool({server:'127.0.0.1',port:1433,database:'last132_agent',user:'drvo_agent',password,options:{encrypt:false,trustServerCertificate:true},requestTimeout:60000}).connect();await seed();await reportSeed();await boot('legacy');await verifyReports();await stop();await boot('legacy','approved',true);await verifyClassification();console.log('SIGNED_ACCOUNTING_REPORT_SCOPE_AND_CASH_PROFIT_PASS');}finally{await stop();if(pool)await pool.close();}}
