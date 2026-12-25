@@ -62,6 +62,10 @@ import { scheduleBookingTeamGroupNotify } from '@/lib/bookingGroupWhatsAppNotify
 import { scheduleStaffBookingPush } from '@/lib/employee-portal/staffBookingPush';
 import { invalidatePublicBookingAvailabilityCache } from '@/lib/booking/publicBookingAvailability';
 import { ensureBookingPublicWorkDateColumns } from '@/lib/booking/ensureBookingPublicWorkDateColumns';
+import {
+  ensureBookingUtmColumns,
+  type BookingUtmValues,
+} from '@/lib/migrations/ensureBookingUtmColumns';
 import type { SchedulingPortHooks } from '@/apps/booking/internal/schedulingPortAdapter';
 import {
   bridgeAcquireAnyBarberLock,
@@ -166,6 +170,11 @@ export type PublicBookingCreateInput = {
   purpose?: 'public_booking' | 'internal_preview';
   /** Persisted Bookings.Source — public stays online; ops/admin set by authenticated route. */
   bookingSource?: 'online' | 'operations' | 'admin';
+  /**
+   * Booking source from the landing link (utm_*), captured by the website and kept
+   * for 30 days. Stored on the booking; null when the visitor had no utm parameters.
+   */
+  utm?: BookingUtmValues | null;
   /**
    * Internal staff lead channel (admin bookings/new).
    * Only honored when purpose=internal_preview and bookingSource is admin|operations.
@@ -862,6 +871,14 @@ export async function createPublicBooking(
   }
 
   const db = await getPool();
+  const hasUtmColumns = await ensureBookingUtmColumns(db);
+  const utm = input.utm ?? null;
+  const utmColumns = hasUtmColumns
+    ? ', UtmSource, UtmMedium, UtmCampaign, UtmContent'
+    : '';
+  const utmValues = hasUtmColumns
+    ? ', @utmSource, @utmMedium, @utmCampaign, @utmContent'
+    : '';
   const transaction = new sql.Transaction(db);
   await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
 
@@ -1090,7 +1107,7 @@ export async function createPublicBooking(
       (input.planToken ? String(input.planToken).slice(0, 128) : null);
     for (let attempt = 0; attempt < CODE_ATTEMPTS; attempt++) {
       try {
-        const ins = await new sql.Request(transaction)
+        let insReq = new sql.Request(transaction)
           .input('clientId', sql.Int, clientId)
           .input('empId', sql.Int, selectedEmpId)
           .input('bDate', sql.Date, calendarDate)
@@ -1106,19 +1123,27 @@ export async function createPublicBooking(
           .input('absEnd', sql.DateTime2, new Date(endMs))
           .input('planFp', sql.NVarChar(128), planFp)
           .input('idemReqId', sql.BigInt, idempotencyRequestId)
-          .input('createdBy', sql.Int, input.auth?.userId ?? 0)
+          .input('createdBy', sql.Int, input.auth?.userId ?? 0);
+          if (hasUtmColumns) {
+            insReq = insReq
+              .input('utmSource', sql.NVarChar(120), utm?.source ?? null)
+              .input('utmMedium', sql.NVarChar(120), utm?.medium ?? null)
+              .input('utmCampaign', sql.NVarChar(120), utm?.campaign ?? null)
+              .input('utmContent', sql.NVarChar(120), utm?.content ?? null);
+          }
+          const ins = await insReq
           .query(`
             INSERT INTO [dbo].[Bookings]
               (ClientID, AssignedEmpID, BookingDate, StartTime, EndTime,
                Status, Source, Notes, BookingCode, CreatedByUserID, BranchID,
                PublicWorkDate, PublicDayOffset, AbsoluteStartUtc, AbsoluteEndUtc,
-               PlanFingerprint, IdempotencyRequestID)
+               PlanFingerprint, IdempotencyRequestID${utmColumns})
             OUTPUT INSERTED.BookingID
             VALUES
               (@clientId, @empId, @bDate, @sTime, @eTime,
                'confirmed', @source, @notes, @code, @createdBy, @branchId,
                @workDate, @dayOffset, @absStart, @absEnd,
-               @planFp, @idemReqId)
+               @planFp, @idemReqId${utmValues})
           `);
         bookingId = Number(ins.recordset[0].BookingID);
         await runPostBookingHeadInsertHook({
