@@ -18,7 +18,7 @@ describe('DRVO migration manifest', () => {
   it('has valid ordering, unique ids/keys, and resolvable dependencies', () => {
     expect(() => assertDrvoMigrationManifestValid()).not.toThrow();
     expect(DRVO_MIGRATIONS.map((m) => m.migrationId)).toEqual([
-      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54,
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54,
     ]);
     expect(DRVO_MIGRATIONS.map((m) => m.migrationKey)).toContain('tenant-brand-profile');
     expect(DRVO_MIGRATIONS.map((m) => m.migrationKey)).toContain('employee-late-deduction');
@@ -141,6 +141,10 @@ describe('DRVO migration manifest', () => {
     expect(bookingOffers.dependencies).toEqual(['booking-prerequisites']);
     expect(bookingOffers.control).toMatchObject({kind:'schema',risk:'LOW',requiresBackup:true,lockProfile:'short'});
     expect(bookingOffers.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/054-booking-offers/schema.sql')));
+    const attribution = DRVO_MIGRATIONS.find((m) => m.migrationKey === 'booking-marketing-attribution')!;
+    expect(attribution.migrationId).toBe(39);
+    expect(attribution.checksum).toBe('10703f45494db19ce2913b8833157a26139acf1ccb457765099c50300dc26947');
+    expect(attribution.control.requiresBackup).toBe(true);
     const memberWallet=DRVO_MIGRATIONS.find((m)=>m.migrationKey==='cut-club-member-wallet-auth')!;
     expect(memberWallet.checksum).toBe(
       checksumFile(path.join(process.cwd(),'db/drvo-migrations/026-cut-club-member-wallet/schema.sql')),

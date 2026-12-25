@@ -34,6 +34,7 @@ const PAGES = [
   { key: 'reports.emp_services',   name: 'خدمات الصنايعية',        path: '/admin/reports/employee-services', section: 'تقارير موظف',      access: 'roles', sort: 25 },
   { key: 'reports.emp_monthly_work_revenue', name: 'مواعيد وإيرادات الموظفين', path: '/admin/reports/employee-monthly-work-revenue', section: 'تقارير موظف', access: 'roles', sort: 26 },
   { key: 'reports.full_day',       name: 'تقرير اليوم كامل',       path: '/admin/reports/full-day',          section: 'تقارير مدير',      access: 'roles', sort: 27 },
+  { key: 'reports.growth',         name: 'مؤشرات النمو والحجوزات', path: '/admin/growth',                    section: 'تقارير مدير',      access: 'roles', sort: 1010 },
   { key: 'reports.monthly',        name: 'التقرير الشهري',         path: '/reports/monthly',                 section: 'تقارير مدير',      access: 'roles', sort: 28 },
   { key: 'reports.partners',       name: 'تقرير الشركاء',          path: '/admin/reports/partners',          section: 'تقارير شريك',      access: 'roles', sort: 29 },
   { key: 'reports.partners_real',  name: 'تقرير الشهر الحقيقي',    path: '/admin/reports/partners-real',     section: 'تقارير شريك',      access: 'roles', sort: 30 },

@@ -23,12 +23,12 @@ describe('canonical migration reconciliation (captured staging metadata only)', 
     assertDrvoMigrationManifestValid();
     // 40 from the reconciled set plus 049 cut-club-reward-command, 050 cut-club-reward-pricing-v2, 051 cut-club-mystery-box
     // 052 cut-club-referral-tree, 053 manual-only accounting bundle and 054 booking-offers (not part of captured staging ledger).
-    expect(DRVO_MIGRATIONS).toHaveLength(46);
-    expect(DRVO_MIGRATIONS[45]?.migrationKey).toBe('booking-offers');
-    expect(DRVO_MIGRATIONS[40]?.migrationKey).toBe('cut-club-reward-command');
-    expect(DRVO_MIGRATIONS[41]?.migrationKey).toBe('cut-club-reward-pricing-v2');
-    expect(DRVO_MIGRATIONS[42]?.migrationKey).toBe('cut-club-mystery-box');
-    expect(DRVO_MIGRATIONS[43]?.migrationKey).toBe('cut-club-referral-tree');
+    expect(DRVO_MIGRATIONS).toHaveLength(47);
+    expect(DRVO_MIGRATIONS[46]?.migrationKey).toBe('booking-offers');
+    expect(DRVO_MIGRATIONS[41]?.migrationKey).toBe('cut-club-reward-command');
+    expect(DRVO_MIGRATIONS[42]?.migrationKey).toBe('cut-club-reward-pricing-v2');
+    expect(DRVO_MIGRATIONS[43]?.migrationKey).toBe('cut-club-mystery-box');
+    expect(DRVO_MIGRATIONS[44]?.migrationKey).toBe('cut-club-referral-tree');
     expect(STAGING_LEDGER_001_038).toHaveLength(38);
     for (const row of STAGING_LEDGER_001_038) {
       const definition = DRVO_MIGRATIONS.find((m) => m.migrationKey === row.key);
@@ -39,7 +39,8 @@ describe('canonical migration reconciliation (captured staging metadata only)', 
     expect([...MOVED_BY_TEN].every((key) => STAGING_LEDGER_001_038.some((row) => row.key === key))).toBe(true);
     expect(DRVO_MIGRATIONS.find((m) => m.migrationId === 30)?.migrationKey).toBe('agent-tool-storage');
     expect(DRVO_MIGRATIONS.find((m) => m.migrationId === 31)?.migrationKey).toBe('agent-tool-actor');
-    for (const reserved of [32, 33, 34, 35, 36, 37, 38, 39]) {
+    expect(DRVO_MIGRATIONS.find((m) => m.migrationId === 39)?.migrationKey).toBe('booking-marketing-attribution');
+    for (const reserved of [32, 33, 34, 35, 36, 37, 38]) {
       expect(DRVO_MIGRATIONS.some((m) => m.migrationId === reserved)).toBe(false);
     }
   });
