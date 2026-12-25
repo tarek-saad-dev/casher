@@ -377,6 +377,8 @@ export default function PosPage() {
         if (heldVouchers.length && data.client?.ClientID && cartItems.length) {
           const used: UsedHeldVoucher[] = [];
           for (const v of heldVouchers) {
+            // Marked used by an earlier load of this same booking whose sale wasn't saved.
+            if ((v as { alreadyUsed?: boolean }).alreadyUsed === true) { used.push(v); continue; }
             try {
               const r = await fetch('/api/pos/client-inventory/use', {
                 method: 'POST',

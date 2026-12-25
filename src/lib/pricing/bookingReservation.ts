@@ -109,6 +109,8 @@ export async function reserveMemberBookingVouchers(sessionToken: unknown, req: R
 
 export type HeldBookingVoucher = Readonly<{
   inventoryId: number; itemType: "FREE_SERVICE" | "DISCOUNT_PERCENT"; value: number | null; serviceId: number; nameAr: string;
+  /** Already marked used for this booking by an earlier load of the same booking at the POS (no invoice yet). */
+  alreadyUsed: boolean;
 }>;
 
 /** Vouchers held for a booking, for the cashier to apply when the booking reaches the POS. */
@@ -117,16 +119,18 @@ export async function readHeldBookingVouchers(input: { bookingId: number; client
   const res = await db.request()
     .input("bookingId", sql.Int, input.bookingId).input("clientId", sql.Int, input.clientId)
     .input("tenant", sql.UniqueIdentifier, input.tenantId)
-    .query<{ InventoryID: number; ItemType: string; Value: number | null; ServiceID: number | null; NameAr: string | null }>(`
-      SELECT TOP (10) i.InventoryID, s.ItemType, s.Value, s.ServiceID, s.NameAr
+    .query<{ InventoryID: number; ItemType: string; Value: number | null; ServiceID: number | null; NameAr: string | null; Status: string }>(`
+      SELECT TOP (10) i.InventoryID, s.ItemType, s.Value, s.ServiceID, s.NameAr, i.Status
       FROM dbo.TblClientInventory i
       INNER JOIN dbo.TblClient c ON c.ClientID = i.ClientID AND c.TenantId = @tenant
       INNER JOIN dbo.TblLoyaltyStoreItem s ON s.ItemID = i.ItemID
-      WHERE i.UsedBookingID = @bookingId AND i.ClientID = @clientId AND i.Status = 'ACTIVE'
-        AND (i.ExpiresAt IS NULL OR i.ExpiresAt > GETDATE())
+      WHERE i.UsedBookingID = @bookingId AND i.ClientID = @clientId
+        AND ((i.Status = 'ACTIVE' AND (i.ExpiresAt IS NULL OR i.ExpiresAt > GETDATE()))
+          -- Loaded once at the POS but the sale was not saved: the cashier opened the booking again.
+          OR (i.Status = 'USED' AND i.UsedInvID IS NULL AND i.UsedAt > DATEADD(DAY, -1, GETDATE())))
         AND s.ItemType IN ('FREE_SERVICE','DISCOUNT_PERCENT') AND s.ServiceID IS NOT NULL
       ORDER BY i.InventoryID`);
-  type HeldRow = { InventoryID: number; ItemType: string; Value: number | null; ServiceID: number | null; NameAr: string | null };
+  type HeldRow = { InventoryID: number; ItemType: string; Value: number | null; ServiceID: number | null; NameAr: string | null; Status: string };
   return (res.recordset as HeldRow[])
     .map((r: HeldRow): HeldBookingVoucher => ({
       inventoryId: Number(r.InventoryID),
@@ -134,6 +138,7 @@ export async function readHeldBookingVouchers(input: { bookingId: number; client
       value: r.Value === null ? null : Number(r.Value),
       serviceId: Number(r.ServiceID),
       nameAr: String(r.NameAr || "قسيمة CUT CLUB").slice(0, 100),
+      alreadyUsed: r.Status === "USED",
     }))
     .filter((v: HeldBookingVoucher) => v.itemType === "FREE_SERVICE" || (Number.isSafeInteger(v.value) && (v.value as number) >= 1 && (v.value as number) <= 99));
 }
