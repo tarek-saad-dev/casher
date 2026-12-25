@@ -68,7 +68,7 @@ export default function TreasuryClosePanel({
     const percentage = systemAmount !== 0 ? (absVariance / Math.abs(systemAmount)) * 100 : 0;
     
     if (absVariance <= 50) return 'acceptable';
-    if (percentage <= 5) return 'warning';
+    if (systemAmount !== 0 && percentage <= 5) return 'warning';
     return 'critical';
   };
 
