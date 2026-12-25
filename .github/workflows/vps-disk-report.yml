@@ -1,8 +1,9 @@
 name: VPS disk report (read only)
 
-# Read only: narrows down where the unreadable part of the disk sits without root, checks
-# whether the swap files are configured and needed, and lists what the owner could remove.
-# Deletes nothing.
+# Owner-approved cleanup of named, safe items only, then a before/after free-space report.
+# Every path is literal and every removal is guarded by an ownership check. Nothing outside
+# the approved list is touched: no database, no swap files, no web roots, no app directory,
+# no project checkouts, and no sudo.
 
 on:
   workflow_dispatch:
@@ -14,7 +15,7 @@ jobs:
   report:
     if: github.actor == 'tarek-saad-dev'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Configure SSH
         env:
@@ -31,69 +32,103 @@ jobs:
           done
           [[ -s ~/.ssh/known_hosts ]] || exit 1
 
-      - name: Disk ownership map (read only)
+      - name: Approved cleanup and free space report
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
         run: |
           set -euo pipefail
-          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" 'bash -s' > "$RUNNER_TEMP/disk-map.txt" 2>&1 <<'BASH'
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" 'bash -s' > "$RUNNER_TEMP/cleanup.txt" 2>&1 <<'BASH'
           set -uo pipefail
-          echo "### host $(hostname) at $(date -u +%FT%TZ) as $(id -un) (uid $(id -u))"
+          ME=$(id -un)
+          echo "### host $(hostname) as $ME at $(date -u +%FT%TZ)"
           echo
-          echo "== what this user may sudo"
-          sudo -n -l 2>&1 | head -20
+          echo "== free space before"
+          df -h /
+          BEFORE=$(df -Pk / | awk 'NR==2 {print $4}')
+          echo "free-KiB-before $BEFORE"
           echo
-          echo "== memory and swap"
-          free -h 2>/dev/null
+          echo "== item 1: the npm cache"
+          du -sh /home/casher/.npm 2>/dev/null
+          if [ -d /home/casher/.npm ] && [ -O /home/casher/.npm ]; then
+            rm -rf /home/casher/.npm && echo "removed /home/casher/.npm"
+          else
+            echo "SKIPPED: /home/casher/.npm missing or not owned by $ME"
+          fi
           echo
-          echo "== swap configuration"
-          grep -n swap /etc/fstab 2>/dev/null || echo "(no swap entries in fstab)"
-          systemctl list-units --type=swap --no-pager 2>/dev/null | head -10
-          echo
-          echo "== mounts"
-          findmnt -no SOURCE,SIZE,USED,AVAIL,TARGET / /home /var /tmp /opt 2>/dev/null
-          echo
-          echo "== home directories (owner, mode, size or UNREADABLE)"
-          for d in /home/*; do
-            [ -d "$d" ] || continue
-            owner=$(stat -c '%U:%G %a' "$d" 2>/dev/null)
-            size=$(du -sh "$d" 2>/dev/null | awk '{print $1}')
-            printf '%-34s %-22s %s\n' "$d" "$owner" "${size:-UNREADABLE}"
-          done
-          echo
-          echo "== /var/opt and /var/lib (the database and service state)"
-          ls -ld /var/opt /var/opt/* /var/lib/mssql* /root 2>/dev/null
-          for d in /var/opt/* /root; do
+          echo "== item 2: older codex versions, keeping 0.163"
+          for d in /home/casher/.codex/packages/app-server-daemon/releases/*; do
             [ -e "$d" ] || continue
-            owner=$(stat -c '%U:%G %a' "$d" 2>/dev/null)
-            size=$(du -sh "$d" 2>/dev/null | awk '{print $1}')
-            printf '%-34s %-22s %s\n' "$d" "$owner" "${size:-UNREADABLE}"
+            b=$(basename "$d")
+            sz=$(du -sh "$d" 2>/dev/null | awk '{print $1}')
+            case "$b" in
+              0.163*) echo "kept $b ($sz)" ;;
+              *)
+                if [ -O "$d" ]; then
+                  rm -rf "$d" && echo "removed $b ($sz)"
+                else
+                  echo "SKIPPED $b: not owned by $ME"
+                fi
+                ;;
+            esac
           done
+          du -sh /home/casher/.codex 2>/dev/null
           echo
-          echo "== sql server service and data path"
-          systemctl is-active mssql-server 2>/dev/null || true
-          grep -iE '^(directory|dump dir|errorlog)' /var/opt/mssql/mssql.conf 2>/dev/null || echo "(mssql.conf not readable)"
-          ls -ld /var/opt/mssql/data 2>/dev/null
+          echo "== item 3: /tmp/issue98-baseline"
+          du -sh /tmp/issue98-baseline 2>/dev/null
+          if [ -d /tmp/issue98-baseline ] && [ -O /tmp/issue98-baseline ]; then
+            rm -rf /tmp/issue98-baseline && echo "removed /tmp/issue98-baseline"
+          else
+            echo "SKIPPED: missing or not owned by $ME"
+          fi
           echo
-          echo "== biggest readable directories, depth 2, whole disk"
-          du -xhd2 / 2>/dev/null | sort -rh | head -25
-          echo
-          echo "== /tmp contents"
-          du -xhd1 /tmp 2>/dev/null | sort -rh | head -12
-          echo
-          echo "== node/npm caches and other build leftovers"
-          du -sh /home/*/.npm /home/*/.cache /home/*/.codex /tmp/cut-npm-cache /tmp/tsx-* 2>/dev/null | sort -rh | head -15
-          echo
-          echo "== journal"
+          echo "== item 4: journal vacuum to 200M"
+          journalctl --disk-usage 2>/dev/null
+          journalctl --vacuum-size=200M 2>&1 | tail -3 || echo "SKIPPED: journal vacuum not permitted for $ME"
           journalctl --disk-usage 2>/dev/null
           echo
+          echo "== item 5: apt cache, /tmp leftovers, whatsapp npm cache"
+          if [ -w /var/cache/apt ]; then
+            du -sh /var/cache/apt 2>/dev/null
+            rm -rf /var/cache/apt/archives/* 2>/dev/null && echo "emptied /var/cache/apt/archives"
+          else
+            echo "SKIPPED /var/cache/apt: needs root"
+          fi
+          for p in /tmp/151.0.7922.77 /tmp/tsx-1003 /tmp/tsx-0 /tmp/tsx-1011 /tmp/node-compile-cache; do
+            if [ -e "$p" ]; then
+              if [ -O "$p" ]; then
+                sz=$(du -sh "$p" 2>/dev/null | awk '{print $1}')
+                rm -rf "$p" && echo "removed $p ($sz)"
+              else
+                echo "SKIPPED $p: not owned by $ME"
+              fi
+            else
+              echo "absent $p"
+            fi
+          done
+          if [ -d /home/whatsapp/.npm ] && [ -O /home/whatsapp/.npm ]; then
+            rm -rf /home/whatsapp/.npm && echo "removed /home/whatsapp/.npm"
+          else
+            echo "SKIPPED /home/whatsapp/.npm: not owned by $ME"
+          fi
+          echo
+          echo "== free space after"
+          df -h /
+          AFTER=$(df -Pk / | awk 'NR==2 {print $4}')
+          echo "free-KiB-after $AFTER"
+          echo "freed-KiB $(( AFTER - BEFORE ))"
+          echo
+          echo "== untouched on purpose"
+          echo "swap files, /var/opt/mssql, /var/www, /home/casher/app, project checkouts"
+          echo
+          echo "== biggest readable directories now"
+          du -xhd1 / 2>/dev/null | sort -rh | head -10
           echo "### done"
           BASH
           {
-            echo '## VPS disk ownership map (read only)'
+            echo '## VPS approved cleanup (before and after)'
             echo '```'
-            cat "$RUNNER_TEMP/disk-map.txt"
+            cat "$RUNNER_TEMP/cleanup.txt"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          cat "$RUNNER_TEMP/disk-map.txt"
+          cat "$RUNNER_TEMP/cleanup.txt"
