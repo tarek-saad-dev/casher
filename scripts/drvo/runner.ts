@@ -24,6 +24,7 @@ export type RunDrvoMigrationsOptions = {
   appCommitSha?: string | null;
   approvalRef?: string | null;
   backupRef?: string | null;
+  accountingBundleApproval?: import('./casher-accounting-bundle-core').BundleApproval;
 };
 
 export type DrvoRegistryPort = {
@@ -86,14 +87,16 @@ export async function runDrvoMigrationsCore(args: {
 }): Promise<DrvoMigrationRunReport> {
   const { pool, migrations, registry, opts } = args;
   const database = args.databaseName ?? (await assertDatabaseAllowed(pool, opts));
-  await registry.ensure();
-
   const appliedRows = await registry.list();
   const appliedByKey = new Map(appliedRows.map((r) => [r.MigrationKey, r]));
   // The same identity checks run in read-only PLAN and before candidate DDL.
   const identityConflicts = getDrvoMigrationIdentityConflicts(migrations, appliedRows);
   if (identityConflicts.length) throw new Error(identityConflicts.join('; '));
 
+  const pendingManual=migrations.find(m=>m.control.requiresManualApproval&&!appliedByKey.has(m.migrationKey));
+  if(pendingManual&&(!opts.accountingBundleApproval||!opts.approvalRef||!opts.backupRef))
+    throw Error('Pending manual migration requires approved production migration control: '+pendingManual.migrationKey);
+  await registry.ensure();
   const report: DrvoMigrationRunReport = {
     database,
     applied: [],
@@ -107,6 +110,7 @@ export async function runDrvoMigrationsCore(args: {
     pool,
     database,
     appCommitSha: opts.appCommitSha ?? null,
+    accountingBundleApproval: opts.accountingBundleApproval,
   };
 
   for (const migration of migrations) {
@@ -119,10 +123,16 @@ export async function runDrvoMigrationsCore(args: {
             `Released migrations are immutable.`,
         );
       }
+      if(migration.control.requiresManualApproval){
+        const proof=await migration.verify(ctx);
+        if(!proof.ok)throw Error('Registered manual migration readiness failed: '+proof.failures.join('; '));
+      }
       report.skipped.push(migration.migrationKey);
       continue;
     }
 
+    if(migration.control.requiresManualApproval && (!opts.accountingBundleApproval || !opts.approvalRef || !opts.backupRef))
+      throw Error('Pending manual migration requires approved production migration control: '+migration.migrationKey);
     for (const dep of migration.dependencies) {
       if (!appliedByKey.has(dep)) {
         throw new Error(

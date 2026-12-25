@@ -17,6 +17,7 @@ import EditExpenseModal from '@/components/expenses/EditExpenseModal';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import ExpenseReceiptPopup from '@/components/expenses/ExpenseReceiptPopup';
 import { useSession } from '@/hooks/useSession';
+import { getExpenseSubmissionAttempt, type ExpenseSubmissionAttempt } from '@/lib/hr/employee-withdrawal-display';
 import type { ExpenseCategory, ExpenseRecord, PaymentMethod } from '@/lib/types';
 import { cashMoveDeleteToastMessage, notifyEmployeeLedgerRefresh } from '@/lib/cashMoveDeleteClient';
 
@@ -88,7 +89,15 @@ function getCatGroupKey(catName: string): string {
 }
 
 export default function ExpensesPage() {
-  const { shift } = useSession();
+  const { shift, activeBranch } = useSession();
+  const expenseAttempt = useRef<ExpenseSubmissionAttempt | null>(null);
+  const expenseSubmissionBusy = useRef(false);
+  const [withdrawalMode, setWithdrawalMode] = useState<'loading' | 'ordinary' | 'blocked' | 'verified'>('loading');
+  const [withdrawal, setWithdrawal] = useState<{ employeeId: number; branchId: number; categoryId: number; employeeName: string;
+    productMonth?:string;productOptions?:{postingId:number;invoiceId:number;date:string;remainingMinor:number}[];
+    productCapacity?:{ordinaryCapacityMinor:number;outstandingMinor:number} } | null>(null);
+  const [productPostingId,setProductPostingId]=useState<number|null>(null);
+  const [withdrawalRefresh,setWithdrawalRefresh]=useState(0);
   const { ensureShiftWrite } = useShiftOperationalGate();
 
   // ──── Lookup data ────
@@ -278,28 +287,67 @@ export default function ExpensesPage() {
     setSaveSuccess('');
   }, []);
 
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    if (!q.has('withdrawEmployeeId')) { setWithdrawalMode('ordinary'); return; }
+    const controller = new AbortController();
+    setWithdrawal(null);
+    setProductPostingId(null);
+    setWithdrawalMode('loading');
+    const employeeId = q.get('withdrawEmployeeId'), expectedBranchId = q.get('expectedBranchId');
+    if (!employeeId || !expectedBranchId || q.getAll('withdrawEmployeeId').length !== 1
+      || q.getAll('expectedBranchId').length !== 1) {
+      setWithdrawalMode('blocked'); return;
+    }
+    const query = new URLSearchParams({ employeeId, expectedBranchId });
+    fetch('/api/expenses/employee-withdrawal?' + query, { cache:'no-store', signal:controller.signal })
+      .then(res => res.ok ? res.json() : null).then(data => {
+        if (controller.signal.aborted) return;
+        if (data?.employeeId !== Number(employeeId) || data?.branchId !== Number(expectedBranchId)
+          || !Number.isSafeInteger(data?.categoryId) || data.categoryId <= 0) {
+          setWithdrawalMode('blocked'); return;
+        }
+        setSelectedCatId(data.categoryId);
+        setWithdrawal(data);
+        setWithdrawalMode('verified');
+      }).catch(() => { if (!controller.signal.aborted) setWithdrawalMode('blocked'); });
+    return () => controller.abort();
+  }, [activeBranch?.branchId,withdrawalRefresh]);
+
   // ──── Save expense ────
   const handleSave = useCallback(async () => {
+    if (expenseSubmissionBusy.current) return;
+    if (withdrawalMode === 'loading' || withdrawalMode === 'blocked'
+      || (withdrawal && (withdrawal.categoryId !== selectedCatId || withdrawal.branchId !== activeBranch?.branchId))) {
+      setSaveError('تعذر تحديد فئة الموظف والفرع. لم يتم تسجيل مصروف.'); return;
+    }
     setSaveError('');
     setSaveSuccess('');
 
     if (!selectedCatId) { setSaveError('يجب اختيار فئة المصروف'); return; }
     const amountNum = parseFloat(amount);
     if (!amountNum || amountNum <= 0) { setSaveError('يجب إدخال مبلغ صحيح أكبر من صفر'); return; }
+    if(productPostingId!==null){
+      const selected=withdrawal?.productOptions?.find(p=>p.postingId===productPostingId);
+      if(!selected||Math.round(amountNum*100)>Math.min(selected.remainingMinor,withdrawal?.productCapacity?.outstandingMinor??0)){
+        setSaveError('المبلغ أكبر من تارجت المنتجات المتاح لهذه الفاتورة.');return;
+      }
+    }else if(withdrawal?.productCapacity&&withdrawal.productCapacity.outstandingMinor>0&&Math.round(amountNum*100)>withdrawal.productCapacity.ordinaryCapacityMinor){
+      setSaveError('المبلغ أكبر من الرصيد العادي المتاح. اختار تارجت المنتجات لو ده الغرض.');return;
+    }
     if (!paymentMethodId) { setSaveError('يجب اختيار طريقة الدفع'); return; }
-    if (!(await ensureShiftWrite())) return;
-
+    expenseSubmissionBusy.current = true;
     setSaving(true);
     try {
+      if (!(await ensureShiftWrite())) return;
+      const payload = { expINID: selectedCatId, amount: amountNum, paymentMethodId, notes,
+        ...(withdrawal ? { employeeWithdrawal: { employeeId: withdrawal.employeeId, expectedBranchId: withdrawal.branchId, ...(productPostingId!==null?{purpose:'product',creditPostingId:productPostingId}:{}) } } : {}) };
+      const attempt = getExpenseSubmissionAttempt(expenseAttempt.current, [activeBranch?.branchId, shift?.ID, payload], () => crypto.randomUUID());
+      expenseAttempt.current = attempt;
       const res = await fetch('/api/expenses', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          expINID: selectedCatId,
-          amount: amountNum,
-          paymentMethodId,
-          notes,
-        }),
+        body: JSON.stringify({ ...payload, idempotencyKey: attempt.key }),
       });
 
       if (!res.ok) {
@@ -309,9 +357,11 @@ export default function ExpensesPage() {
       }
 
       const result = await res.json();
+      expenseAttempt.current = null;
       let successMsg = `✅ تم تسجيل المصروف بنجاح — #${result.invID} (${result.catName}: ${result.amount} ج.م)`;
-      if (result.ledgerDualWrite) {
-        successMsg += ' — تم تسجيل السلفة في دفتر الموظف';
+      if(result.productTargetAllocatedMinor>0)successMsg+=' — اتسجل صرف تارجت المنتجات بدون قيد أو مصروف إضافي';
+      else if (result.ledgerDualWrite) {
+        successMsg += ' — اتسجل المسحوب في دفتر الموظف';
       }
       setSaveSuccess(successMsg);
 
@@ -336,6 +386,7 @@ export default function ExpensesPage() {
       });
 
       resetForm();
+      if (withdrawal) { setSelectedCatId(withdrawal.categoryId);setWithdrawalRefresh(v=>v+1); }
       setPaymentMethodId(null);
       loadExpenses();
 
@@ -344,9 +395,10 @@ export default function ExpensesPage() {
     } catch {
       setSaveError('خطأ في الاتصال بالخادم');
     } finally {
+      expenseSubmissionBusy.current = false;
       setSaving(false);
     }
-  }, [selectedCatId, amount, paymentMethodId, notes, paymentMethods, resetForm, loadExpenses, ensureShiftWrite]);
+  }, [selectedCatId, amount, paymentMethodId, notes, paymentMethods, resetForm, loadExpenses, ensureShiftWrite, activeBranch?.branchId, shift?.ID, withdrawal, withdrawalMode, productPostingId]);
 
   // ──── Delete expense ────
   const handleDelete = useCallback(async (id: number, reason: string) => {
@@ -375,6 +427,7 @@ export default function ExpensesPage() {
 
   // ──── Filtered categories by group + search ────
   const filteredCategories = useMemo(() => {
+    if (withdrawal) return categories.filter(c => c.ExpINID === withdrawal.categoryId);
     let filtered = categories;
 
     if (activeGroup !== 'all') {
@@ -387,14 +440,15 @@ export default function ExpensesPage() {
     }
 
     return filtered;
-  }, [categories, activeGroup, catSearch]);
+  }, [categories, activeGroup, catSearch, withdrawal]);
 
   // ──── Quick pick categories (resolved from loaded data) ────
   const quickPicks = useMemo(() => {
+    if (withdrawal) return [];
     return QUICK_PICK_NAMES
       .map(name => categories.find(c => c.CatName.trim() === name))
       .filter((c): c is ExpenseCategory => !!c);
-  }, [categories]);
+  }, [categories, withdrawal]);
 
   // ──── Payment method icons ────
   const PAYMENT_ICONS: Record<string, React.ReactNode> = {
@@ -409,6 +463,17 @@ export default function ExpensesPage() {
 
   return (
     <div className="min-h-full min-w-0 bg-background p-3 sm:p-5" dir="rtl">
+      {withdrawalMode === 'blocked' && <p role="alert" className="mb-3 text-sm text-destructive">مش قادرين نثبت فئة الموظف في الفرع الحالي. تسجيل المصروف متوقف.</p>}
+      {withdrawal && <p className="mb-3 text-sm">صرف مصروف على الموظف: <bdi>{withdrawal.employeeName}</bdi>. فئته محددة من الربط المالي.</p>}
+      {withdrawal?.productOptions?.length ? <div className="mb-4 rounded-md border p-3 text-sm">
+        <label htmlFor="employee-withdrawal-purpose" className="block font-medium mb-2">الغرض من السحب</label>
+        <select id="employee-withdrawal-purpose" className="w-full rounded-md border bg-background p-2" disabled={saving}
+          value={productPostingId??''} onChange={e=>setProductPostingId(e.target.value?Number(e.target.value):null)}>
+          <option value="">مصروف / سحب عادي للموظف</option>
+          {withdrawal.productOptions.map(p=><option key={p.postingId} value={p.postingId}>تارجت منتجات، فاتورة #{p.invoiceId} ({p.date})، متاح {(p.remainingMinor/100).toFixed(2)} ج.م</option>)}
+        </select>
+        <p className="mt-2 text-muted-foreground">اختيار تارجت المنتجات يربط نفس المصروف بمستحقاته، من غير مصروف أو خصم إضافي. الشهر: {withdrawal.productMonth}.</p>
+      </div>:null}
       <PageHeader title="المصروفات" description="تسجيل مصروف جديد ومراجعة الحركات المسجلة" icon={<Receipt />} eyebrow="التشغيل اليومي" />
       <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(340px,400px)] xl:items-start">
 
@@ -907,7 +972,7 @@ export default function ExpensesPage() {
               size="lg"
               className="w-full text-base font-bold min-h-12"
               onClick={handleSave}
-              disabled={saving}
+              disabled={saving || withdrawalMode === 'loading' || withdrawalMode === 'blocked'}
             >
               {saving ? (
                 <>

@@ -1,0 +1,42 @@
+name: Employee withdrawal — stacked verification
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - '.github/workflows/employee-withdrawal-stack-verification.yml'
+      - 'src/components/hr/EmployeeLedgerPanel.tsx'
+      - 'src/lib/hr/employee-withdrawal-display.ts'
+      - 'src/lib/services/employeeLedgerService.ts'
+permissions:
+  contents: read
+jobs:
+  stack-tests:
+    if: github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'dot/integration-accounting-invoice-history' || github.event.pull_request.head.ref == 'dot/accounting-product-lifecycle-integration')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Check exact withdrawal and month balance UI
+        run: npx vitest run src/lib/__tests__/employeeWithdrawalDisplay.test.ts src/components/hr/__tests__/EmployeeLedgerPanel.settlementBranch.test.tsx
+      - name: Typecheck changed employee withdrawal modules
+        run: |
+          set -euo pipefail
+          git ls-files 'src/lib/hr/exactEmployeeWithdrawal*.ts' 'src/lib/hr/employee-withdrawal-display.ts' \
+            'src/lib/services/employeeLedgerService.ts' 'src/lib/types/employee-ledger.ts' \
+            'src/components/hr/EmployeeLedgerPanel.tsx' 'src/app/expenses/page.tsx' \
+            'src/app/api/expenses/route.ts' 'src/app/api/expenses/employee-withdrawal/route.ts' \
+            'src/components/hr/__tests__/EmployeeLedgerPanel.settlementBranch.test.tsx' \
+            'src/lib/__tests__/employeeWithdrawalDisplay.test.ts' > /tmp/employee-files
+          test -s /tmp/employee-files
+          node scripts/ci/changed-files-tsconfig.mjs /tmp/employee-files tsconfig.employee-stack.json "$PWD"
+          npx tsc -p tsconfig.employee-stack.json --pretty false > /tmp/employee-tsc 2>&1 || true
+          awk -F '(' 'NR==FNR { keep[$0]=1; next } keep[$1] { print; bad=1 } END { exit bad }' /tmp/employee-files /tmp/employee-tsc

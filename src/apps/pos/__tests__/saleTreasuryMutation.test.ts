@@ -33,7 +33,7 @@ describe('DRVO-010 POS sale Treasury mutation wiring', () => {
     expect(repo).toContain('treasuryReplace');
     expect(repo).toContain('saleIsTreasuryOwned');
     expect(repo).toContain('reverseSplitPaymentTransfers');
-    expect(repo).toContain('if (!treasuryOwned)');
+    expect(repo).toContain('if (!input.preserveCash && !treasuryOwned)');
     expect(repo).toContain('DELETE FROM dbo.TblCashMove WHERE invID = @invID');
     expect(repo).toContain('ISNULL(IsReversed, 0) = 0');
   });

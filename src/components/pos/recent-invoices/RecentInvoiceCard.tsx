@@ -37,6 +37,7 @@ interface SaleDetail {
 interface RecentInvoiceCardProps {
   sale: RecentInvoiceItem;
   onEditSale?: (saleId: number) => void;
+  onReissueSale?: (saleId: number) => void;
   onDeleteSale?: (saleId: number, invNo: number) => void;
   onTransferSale?: (saleId: number) => void;
   muted?: boolean;
@@ -49,6 +50,7 @@ function formatCurrency(amount: number) {
 export default function RecentInvoiceCard({
   sale,
   onEditSale,
+  onReissueSale,
   onDeleteSale,
   onTransferSale,
   muted = false,
@@ -119,6 +121,10 @@ export default function RecentInvoiceCard({
                 <Edit2 className="ml-2 h-4 w-4" />
                 تعديل
               </DropdownMenuItem>
+              {onReissueSale && <DropdownMenuItem onClick={() => onReissueSale(sale.InvID)} className="text-foreground hover:bg-accent">
+                <Edit2 className="ml-2 h-4 w-4" />
+                تصحيح وإعادة إصدار نسخة (نفس الرقم)
+              </DropdownMenuItem>}
               {onTransferSale && <DropdownMenuItem onClick={() => onTransferSale(sale.InvID)} className="text-foreground hover:bg-accent">
                 <ArrowLeftRight className="ml-2 h-4 w-4" />
                 نقل إلى فرع آخر

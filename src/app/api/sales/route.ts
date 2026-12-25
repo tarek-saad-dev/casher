@@ -1,3 +1,5 @@
+import {productTargetReleaseConfig} from '@/lib/sales/productTargetReleasePolicy';
+import { ProductTargetCaptureError } from '@/lib/sales/productTargetCapture';
 import { NextRequest, NextResponse } from "next/server";
 import { getPool } from "@/lib/db";
 import {InvoiceAllocatorBusyError} from '@/lib/sales/sqlDeadlockRetry';
@@ -33,6 +35,9 @@ import {
 import { createSaleLegacyFromRoute } from '@/lib/sales/legacyRouteSaleCreate';
 import { findForeignServiceIds } from '@/lib/catalog/tenantCatalogGuards';
 
+import { validateReplacementEventId } from '@/lib/sales/invoiceCorrectionReplacement';
+import { InvoiceCorrectionError } from '@/lib/sales/invoiceCorrectionGuard';
+
 export const runtime = "nodejs";
 
 // POST /api/sales — Create a new sale (head + details + payment + cash move)
@@ -40,7 +45,10 @@ export async function POST(req: NextRequest) {
   let referralRequest = false;
   let rewardVoucherRequest = false;
   try {
-    const body: CreateSalePayload = await req.json();
+    const body: CreateSalePayload & {replacementCorrectionEventId?:unknown} = await req.json();
+    const replacementCorrectionEventId=validateReplacementEventId(body.replacementCorrectionEventId);
+    if(replacementCorrectionEventId && (body.referralCode!=null||body.referralVoucherId!=null||hasUnsupportedDynamicQuote(body)||body.handoffId!=null||(body as unknown as Record<string,unknown>).cutClubVoucherCode!=null||(body as unknown as Record<string,unknown>).decemberExam!=null||String(body.notes2??'').includes('[groomPackage]')))
+      throw new InvoiceCorrectionError('إعادة التسجيل المطابقة لا تجمع مع حجز أو عرض أو إحالة جديدة');
 
     // Validation
     if (!body.items || body.items.length === 0) {
@@ -66,10 +74,23 @@ export async function POST(req: NextRequest) {
       (body as CreateSalePayload&{cutClubVoucherCode?:unknown}).cutClubVoucherCode!=null||
       String(body.notes2??'').includes('[groomPackage]')))
       throw new ReferralCheckoutError('REFERRAL_DISCOUNT_CONFLICT','العرض الديناميكي لا يجتمع مع خصم آخر',409);
+    // Seller is an explicit employee selection, never inferred from the cashier.
+    // A committed scoped replay remains available even after a release pause;
+    // reject new unapproved writes after the exact replay lookup.
+    const rawSeller = (body as CreateSalePayload & { productSellerEmpId?: unknown }).productSellerEmpId;
+    if (rawSeller !== undefined && (typeof rawSeller !== 'number' || !Number.isSafeInteger(rawSeller) || rawSeller < 1 || rawSeller > 2147483647))
+      return NextResponse.json({error:'تسجيل بائع المنتجات غير متاح لهذا الطلب',code:'PRODUCT_TARGET_UNAVAILABLE'}, {status:409});
+    const productTarget = typeof rawSeller === 'number' ? { sellerEmpId: rawSeller } : undefined;
+    if(productTarget && !body.requestId && productTargetReleaseConfig({tenantId:String(sessionUser.TenantId),branchId:sessionUser.ActiveBranchID}).state!=='ready')
+      return NextResponse.json({error:'تسجيل بائع المنتجات غير متاح لهذا الطلب',code:'PRODUCT_TARGET_UNAVAILABLE'}, {status:409});
     const idempotency = createSaleIdempotencyIntent({
       tenantId: String(sessionUser.TenantId), userId: sessionUser.UserID, branchId: sessionUser.ActiveBranchID,
       rawRequestId: body.requestId, payload: body as unknown as Record<string, unknown>,
     });
+    if (productTarget && !idempotency && productTargetReleaseConfig({tenantId:String(sessionUser.TenantId),branchId:sessionUser.ActiveBranchID}).state!=='ready')
+      return NextResponse.json({error:'تسجيل بائع المنتجات غير متاح لهذا الطلب',code:'PRODUCT_TARGET_UNAVAILABLE'}, {status:409});
+    if (productTarget && !idempotency)
+      throw new SaleIdempotencyError('IDEMPOTENCY_KEY_REQUIRED', 'يجب إعادة المحاولة بنفس معرّف الفاتورة', 400);
     if (idempotency) {
       const auth = await requirePageAccess('/income/pos');
       if (!isAuthResult(auth)) return auth;
@@ -78,6 +99,8 @@ export async function POST(req: NextRequest) {
       const prior = await lookupCommittedSaleReplay(await getPool(), idempotency);
       if (prior) return NextResponse.json({...prior,handoffSync:body.handoffId?'needs_reconciliation':'not_applicable'}, { status: 200 });
     }
+    if(productTarget && productTargetReleaseConfig({tenantId:String(sessionUser.TenantId),branchId:sessionUser.ActiveBranchID}).state!=='ready')
+      return NextResponse.json({error:'تسجيل بائع المنتجات غير متاح لهذا الطلب',code:'PRODUCT_TARGET_UNAVAILABLE'}, {status:409});
     referralRequest = dynamic || body.referralCode != null || body.referralVoucherId != null;
     // Previously committed legacy requests may still replay, but a new first-visit
     // sale must use the admitted campaign quote when dynamic checkout is selected.
@@ -386,9 +409,11 @@ export async function POST(req: NextRequest) {
         : '';
 
     const saleInput = {
+      replacementCorrectionEventId,
       tenantId:String(sessionUser.TenantId),
       cutClubVoucherCode:voucherCode,
       idempotency,
+      ...(productTarget ? { productTarget } : {}),
       referralCode,
       referralVoucherId,
       ...(dynamic?{dynamicReferralQuote:dynamicQuote}:{}),
@@ -452,6 +477,13 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ invID: result.invID, invType: result.invType, handoffSync }, { status: 201 });
   } catch (err: unknown) {
+    if(err instanceof ProductTargetCaptureError){
+      const error=err.code==='PRODUCT_SELLER_REQUIRED'?'اختار الموظف بائع المنتجات قبل الحفظ':err.code==='PRODUCT_SELLER_NOT_APPLICABLE'?'تارجت المنتجات لفاتورة المنتجات فقط':err.code==='PRODUCT_TARGET_RELEASE_BLOCKED'?'تسجيل مبيعات المنتجات متوقف للمراجعة؛ راجع الإدارة':'تعذر إثبات بيانات بائع المنتجات';
+      return NextResponse.json({error,code:err.code},{status:err.status});
+    }
+    if(typeof err==='object'&&err!==null&&'number' in err&&[51332,51333,51334,51335,51336,51337].includes(Number(err.number)))
+      return NextResponse.json({error:'تعذر إثبات البائع أو الفرع أو تفاصيل فاتورة المنتجات',code:'PRODUCT_TARGET_SCOPE_INVALID'},{status:409});
+    if(err instanceof InvoiceCorrectionError)return NextResponse.json({error:err.message},{status:409});
     if(err instanceof InvoiceAllocatorBusyError){
       return NextResponse.json({error:'الخزينة مشغولة مؤقتًا. أعد المحاولة بنفس طلب الفاتورة.',code:err.code},
         {status:503,headers:{'Retry-After':'1'}});
