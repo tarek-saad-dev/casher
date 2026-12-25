@@ -111,7 +111,7 @@ export default function ShiftCloseReconPanel({
     const absVariance = Math.abs(variance);
     const percentage = systemAmount !== 0 ? (absVariance / Math.abs(systemAmount)) * 100 : 0;
     if (absVariance <= VARIANCE_THRESHOLD) return 'acceptable';
-    if (percentage <= 5) return 'warning';
+    if (systemAmount !== 0 && percentage <= 5) return 'warning';
     return 'critical';
   };
 
