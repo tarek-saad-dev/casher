@@ -60,4 +60,13 @@ describe.each([['controlled', controlled],['real', live]] as const)('consolidate
     expect(x.entitlements).toEqual(expect.arrayContaining([{partnerCode:'A',name:'A',total:0.24},{partnerCode:'B',name:'B',total:0.76}]));
     expect(x.entitlements.reduce((s:number,p:{total:number})=>s+Math.round(p.total*100),0)).toBe(100);
   });
+  it('flags invalid percentage sets instead of inventing a balanced payout',async()=>{
+    setReport(1,1,{A:80}); setReport(2,0,{A:50,B:50});
+    const x=await request();
+    expect(x.operatingNet).toBe(1);
+    expect(x.entitlements).toEqual(expect.arrayContaining([{partnerCode:'A',name:'A',total:0.8},{partnerCode:'B',name:'B',total:0}]));
+    expect(x.roundingReviewRequired).toBe(true);
+    expect(x.reviewBranchIds).toEqual([1]);
+    expect(x.roundingDifference).toBe(0.2);
+  });
 });
