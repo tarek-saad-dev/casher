@@ -6,7 +6,7 @@ umask 077
 [[ "${CI:-}" == true ]] || { echo "This acceptance runner is for disposable CI only"; exit 2; }
 scenario="${1:-}"
 case "$scenario" in
-  signed-payroll|signed-repayment|signed-invoice-targets|signed-product-lifecycle|signed-funding-tip|signed-close|signed-report|signed-month|sql-settlement|sql-store-income|sql-income-receipt|sql-funding-opening|sql-product-reader|sql-product-ledger|sql-noncash-deduction|sql-accounting-bundle|unit-report-ui) ;;
+  signed-payroll|signed-repayment|signed-invoice-targets|signed-product-lifecycle|signed-funding-tip|signed-close|signed-physical-shift-close|signed-invoice-cents|signed-report|signed-month|sql-settlement|sql-store-income|sql-income-receipt|sql-funding-opening|sql-product-reader|sql-product-ledger|sql-noncash-deduction|sql-accounting-bundle|unit-report-ui) ;;
   *) echo "Unknown accounting fixture"; exit 2 ;;
 esac
 for f in .env .env.local .env.development .env.development.local .env.production .env.production.local .env.test .env.test.local; do
@@ -78,6 +78,8 @@ case "$scenario" in
       signed-product-lifecycle) script=scripts/test-fixtures/casher-product-scope-lifecycle-http.cjs; args=();;
       signed-funding-tip) script=scripts/test-fixtures/employee-cash-signed-retry.cjs; args=();;
       signed-close) script=scripts/test-fixtures/casher-close-recon-http.cjs; args=(recon);;
+      signed-physical-shift-close) script=scripts/test-fixtures/casher-physical-shift-close-http.cjs; args=();;
+      signed-invoice-cents) script=scripts/test-fixtures/casher-signed-invoice-allocation-cents.cjs; args=();;
       signed-report) script=scripts/test-fixtures/casher-signed-report-reconciliation.cjs; args=();;
       signed-month) script=scripts/test-fixtures/casher-full-month-http.cjs; args=(month);
         require_files scripts/test-fixtures/casher-month-qa-clock.cjs
@@ -162,6 +164,7 @@ case "$scenario" in
       src/components/hr/__tests__/employeeCashIdempotency.test.tsx
       src/modules/agent-tools/__tests__/agentAssistantWrites.test.ts
       src/lib/__tests__/incomeReceiptForm.test.tsx
+      src/components/treasury/__tests__/TreasuryCloseDetails.test.tsx
     )
     require_files "${tests[@]}"
     run_isolated node node_modules/vitest/vitest.mjs run "${tests[@]}"

@@ -4,6 +4,9 @@ on:
     branches: [qa/accounting-acceptance-template]
 permissions:
   contents: read
+concurrency:
+  group: accounting-template-smoke
+  cancel-in-progress: true
 jobs:
   syntax:
     runs-on: ubuntu-24.04
@@ -18,8 +21,8 @@ jobs:
         run: |
           set -euo pipefail
           bash -n scripts/test-fixtures/run-accounting-acceptance.sh
-          ruby -r yaml -e "w=YAML.safe_load_file('.github/workflows/casher-accounting-acceptance.yml'); abort 'matrix missing' unless w.dig('jobs','accounting','strategy','matrix','scenario').size == 17"
-          for f in scripts/test-fixtures/casher-signed-payroll-http.cjs scripts/test-fixtures/treasury-accounting-signed-repayment.cjs scripts/test-fixtures/casher-signed-accounting-http.cjs scripts/test-fixtures/casher-product-scope-lifecycle-http.cjs scripts/test-fixtures/employee-cash-signed-retry.cjs scripts/test-fixtures/casher-close-recon-http.cjs scripts/test-fixtures/casher-signed-report-reconciliation.cjs scripts/test-fixtures/casher-full-month-http.cjs scripts/test-fixtures/casher-month-qa-clock.cjs; do node --check "$f"; done
+          ruby -r yaml -e "w=YAML.safe_load_file('.github/workflows/casher-accounting-acceptance.yml'); abort 'matrix missing' unless w.dig('jobs','accounting','strategy','matrix','scenario').size == 19"
+          for f in scripts/test-fixtures/casher-signed-payroll-http.cjs scripts/test-fixtures/treasury-accounting-signed-repayment.cjs scripts/test-fixtures/casher-signed-accounting-http.cjs scripts/test-fixtures/casher-product-scope-lifecycle-http.cjs scripts/test-fixtures/employee-cash-signed-retry.cjs scripts/test-fixtures/casher-close-recon-http.cjs scripts/test-fixtures/casher-physical-shift-close-http.cjs scripts/test-fixtures/casher-signed-invoice-allocation-cents.cjs scripts/test-fixtures/casher-signed-report-reconciliation.cjs scripts/test-fixtures/casher-full-month-http.cjs scripts/test-fixtures/casher-month-qa-clock.cjs; do node --check "$f"; done
   runtime:
     if: github.repository == 'tarek-saad-dev/casher'
     runs-on: ubuntu-24.04
