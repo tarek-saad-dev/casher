@@ -22,7 +22,7 @@ import {
 
 interface Category   { ExpINID: number; CatName: string; ExpINType: string }
 interface PayMethod  { PaymentID: number; PaymentMethod: string }
-interface OpenShift  { ShiftMoveID: number; ShiftName: string; UserName: string; NewDay: string }
+interface OpenShift  { ShiftMoveID: number; BranchID: number; ShiftName: string; UserName: string; NewDay: string }
 type EntryMode = 'regular' | 'store';
 
 interface IncomeItem {
@@ -106,7 +106,7 @@ export default function NewRevenuePage() {
   const [storeIncomeKind, setStoreIncomeKind] = useState<StoreIncomeKind>('other_business_income');
   const [saving,       setSaving]       = useState(false);
   const savingRef = useRef(false);
-  const createAttempt = useRef<{ signature: string; key: string } | null>(null);
+  const createAttempt = useRef<string | null>(null);
   const [formError,    setFormError]    = useState('');
   const openBusinessDate = String(openShift?.NewDay ?? '').slice(0, 10);
   const postingDate = editingId ? formDate : (/^\d{4}-\d{2}-\d{2}$/.test(openBusinessDate) ? openBusinessDate : '');
@@ -199,6 +199,9 @@ export default function NewRevenuePage() {
     if (!formAmount || Number(formAmount) <= 0) return setFormError('القيمة يجب أن تكون أكبر من صفر');
     if (entryMode === 'regular' && !formCat) return setFormError('يجب اختيار التصنيف');
     if (!formPm)                return setFormError('يجب اختيار طريقة الدفع');
+    if (!editingId && (!openShift || !Number.isSafeInteger(openShift.BranchID) || !Number.isSafeInteger(openShift.ShiftMoveID))) {
+      return setFormError('تعذر تحديد الفرع والوردية، حدّث الصفحة أولاً');
+    }
 
     savingRef.current = true;
     setSaving(true);
@@ -222,15 +225,14 @@ export default function NewRevenuePage() {
 
       const url    = editingId ? `/api/incomes/${editingId}` : '/api/incomes';
       const method = editingId ? 'PATCH' : 'POST';
-      // The session/open shift owns the posting. It is part of the local
-      // attempt identity but must never be sent as client authority.
+      // An ambiguous save keeps its original request identity even if the
+      // operator edits the inputs. Only a successful reset or an explicit
+      // new receipt after review starts another identity.
       let requestPayload: Record<string, unknown> = payload;
       if (!editingId) {
-        const signature = JSON.stringify([openShift?.ShiftMoveID ?? null, payload]);
-        if (createAttempt.current?.signature !== signature) {
-          createAttempt.current = { signature, key: crypto.randomUUID() };
-        }
-        requestPayload = { ...payload, idempotencyKey: createAttempt.current.key };
+        if (!createAttempt.current) createAttempt.current = crypto.randomUUID();
+        requestPayload = { ...payload, idempotencyKey:createAttempt.current,
+          expectedBranchId:openShift?.BranchID, expectedShiftMoveId:openShift?.ShiftMoveID };
       }
       const res    = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(requestPayload) });
       const data   = await res.json();
@@ -492,6 +494,11 @@ export default function NewRevenuePage() {
         )}
 
         <div className="flex items-center gap-3 mt-5 pt-4 border-t border-border" dir="ltr">
+          {!editingId && !saving && formError && createAttempt.current && (
+            <Button variant="outline" onClick={resetForm} className="border-border text-muted-foreground">
+              بدء تسجيل جديد بعد مراجعة السجل
+            </Button>
+          )}
           {editingId && (
             <Button variant="outline" onClick={resetForm} className="border-border text-muted-foreground">
               <X className="w-4 h-4 ml-1" /> إلغاء التعديل

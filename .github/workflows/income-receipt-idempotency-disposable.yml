@@ -32,7 +32,6 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Mounted income form
         run: npx vitest run src/lib/__tests__/incomeReceiptForm.test.tsx
-        continue-on-error: true
       - name: Execute actual income route against synthetic receipts on network-isolated SQL Server
         shell: bash
         run: |
