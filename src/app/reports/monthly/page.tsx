@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { TrendingUp, TrendingDown, Wallet, Calendar, ChevronDown, Loader2, FileDown, BarChart3 } from 'lucide-react';
 import type { MonthlyBusinessReport } from '@/lib/types/monthly-report';
 import { calculateMonthlyFinancialEquations } from '@/lib/reports/monthlyFinancialEquations';
+import { monthlyReportViewMetrics } from '@/lib/reports/monthlyReportMetrics';
 import MonthlyFinancialEquations from '@/components/reports/MonthlyFinancialEquations';
 import FinancialClassificationPanel from '@/components/reports/FinancialClassificationPanel';
 import { generateMonthlyReportPDF, downloadPDF } from '@/lib/services/MonthlyReportPDFService';
@@ -37,7 +38,7 @@ export default function MonthlyBusinessReportPage() {
 
   // Set page title
   useEffect(() => {
-    document.title = 'تقرير الأرباح الشهرية | نظام نقاط البيع';
+    document.title = 'التقرير المالي الشهري | نظام نقاط البيع';
   }, []);
 
   const fetchReport = async () => {
@@ -100,11 +101,13 @@ export default function MonthlyBusinessReportPage() {
   const isCurrentMonth = year === now.getFullYear() && month === now.getMonth() + 1;
 
   const partners = report?.partners ?? [];
-  const partnerEquations = report && partners.length > 0
+  const { cashMovement, classifiedProfit } = monthlyReportViewMetrics(report);
+  const showCashAmount = (amount: number | undefined) => amount === undefined ? 'غير متاح' : formatCurrency(amount);
+  const partnerEquations = report && classifiedProfit && partners.length > 0
     ? calculateMonthlyFinancialEquations({
         year,
         month,
-        baseAmount: report.classifiedTotals?.cleanNetProfit ?? report.netProfit,
+        baseAmount: classifiedProfit.net,
         mode: 'monthly',
         partners,
       })
@@ -120,7 +123,7 @@ export default function MonthlyBusinessReportPage() {
               <Wallet className="h-6 w-6 text-primary" />
             </div>
             <div>
-              <h1 className="text-2xl font-bold">تقرير الأرباح الشهرية</h1>
+              <h1 className="text-2xl font-bold">التقرير المالي الشهري</h1>
               <p className="text-sm text-muted-foreground">
                 {ARABIC_MONTHS[month - 1]} {year}
                 {isCurrentMonth && ' (الشهر الحالي)'}
@@ -226,7 +229,7 @@ export default function MonthlyBusinessReportPage() {
               payload={report}
               loading={loading}
               variant="profit"
-              legacyNetProfit={report.netProfit}
+              showCleanNetProfit={classifiedProfit !== null}
             />
 
             {/* 3 Simple Cards: Revenue, Expenses, Net Profit */}
@@ -237,12 +240,12 @@ export default function MonthlyBusinessReportPage() {
                   <div className="p-2 bg-success-soft rounded-lg">
                     <TrendingUp className="h-6 w-6 text-success" />
                   </div>
-                  <span className="text-sm text-muted-foreground">إجمالي الوارد</span>
+                  <span className="text-sm text-muted-foreground">الوارد النقدي في نطاق التقرير</span>
                 </div>
                 <div className="text-2xl font-bold text-success">
-                  {formatCurrency(report.totalRevenue)}
+                  {showCashAmount(cashMovement?.incoming)}
                 </div>
-                <div className="text-xs text-muted-foreground mt-1">Revenue</div>
+                <div className="text-xs text-muted-foreground mt-1">Cash Inflow</div>
               </div>
 
               {/* Expenses Card */}
@@ -251,12 +254,12 @@ export default function MonthlyBusinessReportPage() {
                   <div className="p-2 bg-destructive-soft rounded-lg">
                     <TrendingDown className="h-6 w-6 text-destructive" />
                   </div>
-                  <span className="text-sm text-muted-foreground">إجمالي المصروف</span>
+                  <span className="text-sm text-muted-foreground">الصادر النقدي في نطاق التقرير</span>
                 </div>
                 <div className="text-2xl font-bold text-destructive">
-                  {formatCurrency(report.totalExpenses)}
+                  {showCashAmount(cashMovement?.outgoing)}
                 </div>
-                <div className="text-xs text-muted-foreground mt-1">Expenses</div>
+                <div className="text-xs text-muted-foreground mt-1">Cash Outflow</div>
               </div>
 
               {/* Net Profit Card */}
@@ -265,14 +268,16 @@ export default function MonthlyBusinessReportPage() {
                   <div className="p-2 bg-info-soft rounded-lg">
                     <Wallet className="h-6 w-6 text-info" />
                   </div>
-                  <span className="text-sm text-muted-foreground">صافي الربح</span>
+                  <span className="text-sm text-muted-foreground">صافي حركة الخزنة (ليس ربحًا)</span>
                 </div>
-                <div className={`text-2xl font-bold ${report.netProfit >= 0 ? 'text-info' : 'text-warning'}`}>
-                  {formatCurrency(report.netProfit)}
+                <div className={`text-2xl font-bold ${(cashMovement?.net ?? 0) >= 0 ? 'text-info' : 'text-warning'}`}>
+                  {showCashAmount(cashMovement?.net)}
                 </div>
-                <div className="text-xs text-muted-foreground mt-1">Net Profit</div>
+                <div className="text-xs text-muted-foreground mt-1">Net Cash Movement</div>
               </div>
             </div>
+
+            {!classifiedProfit && <div role="status" className="bg-warning-soft border border-warning/40 rounded-lg p-4 text-sm text-warning">لا يتوفر صافي ربح مصنف قابل للتوزيع لهذا التقرير. لا يجوز توزيع رصيد الخزنة كأرباح.</div>}
 
             {partnerEquations && (
               <MonthlyFinancialEquations
@@ -288,7 +293,7 @@ export default function MonthlyBusinessReportPage() {
             {/* Data Source Info */}
             <div className="bg-muted/30 border border-border/50 rounded-lg p-4">
               <p className="text-xs text-muted-foreground text-center">
-                مصدر الوارد: تقرير خدمات الموظفين | صافي الربح: الخزنة | المصروفات: محسوبة (الوارد - الصافي)
+                حركة الخزنة تشمل مبالغ ليست إيرادًا للمحل (مثل تمويل الموظفين). الربح المصنف منفصل عن حركة الخزنة؛ لا يتم توزيع النقدية كأرباح.
               </p>
             </div>
           </div>
