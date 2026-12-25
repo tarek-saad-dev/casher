@@ -120,13 +120,28 @@ async function provePayroll(){
  assert.deepEqual(await state(emp),{balance:0,rows:0,cash:0});log('actual signed HR employee create salary 7000, mapped expense category, no premature cash/ledger credit');
  // Record defects but continue independent scenarios. Do not claim these are allowed operations.
  const limited=await call('/api/employees',cookie(11,1),'POST',{...payload,empName:'QA unauthorized '+randomUUID()});
- if(limited.status===201) console.log('ACCOUNTING_DEFECT cashier created employee and salary via employee route');else console.log('ROLE_PROBE cashier create '+limited.status);
+ denied(limited,'cashier cannot create employee or set salary');
  const duplicate=await call('/api/employees',who,'POST',payload);
- if(duplicate.status===201&&duplicate.json.AdvanceExpINID===cat)console.log('ACCOUNTING_DEFECT duplicate employee name shared advance expense category; exact employee withdrawal mapping is ambiguous');
+ status(duplicate,201,'same name employee can be created');assert.notEqual(duplicate.json.AdvanceExpINID,cat);log('same-name employees have separate advance categories by immutable employee identity');
  // Isolated synthetic branch assignment for real posting route.
  await batch("INSERT dbo.TblEmpBranchAssignment(EmpID,BranchID,IsHomeBranch,CanReceiveBookings,IsActive,EffectiveFrom) VALUES("+emp+",1,1,1,1,'2020-01-01');");
- // Duplicate category is intentionally kept as evidence, then deactivate ONLY fixture-only second mapping to test ordinary withdrawal.
- if(duplicate.status===201){const duplicateID=Number(duplicate.json.EmpID);assert.ok(duplicateID!==emp);await batch("UPDATE dbo.TblExpCatEmpMap SET IsActive=0 WHERE EmpID="+duplicateID);}
+
+ const duplicateID=Number(duplicate.json.EmpID);assert.ok(duplicateID!==emp);const duplicateCat=Number(duplicate.json.AdvanceExpINID);
+ // finance-map edit must not allow foreign-tenant or another employee's category, even for a signed manager/admin.
+ const fm='/api/admin/employees/'+emp+'/finance-map';
+ assert.equal((await call(fm,cookie(11,1),'PATCH',{advanceExpINID:cat})).status,403);
+ status(await call(fm,who,'PATCH',{advanceExpINID:130}),400,'foreign tenant category denied');
+ status(await call(fm,who,'PATCH',{advanceExpINID:duplicateCat}),409,'another employee advance category denied');
+ assert.deepEqual(await read("SELECT ExpINID FROM dbo.TblExpCatEmpMap WHERE EmpID="+emp+" AND IsActive=1"),[{ExpINID:cat}]);
+ // Simulate only historical ambiguous fixture data. Existing exact withdrawal must fail closed, not silently choose either owner.
+ await batch("INSERT dbo.TblExpCatEmpMap(ExpINID,EmpID,TxnKind,IsActive) VALUES("+cat+","+duplicateID+",N'advance',1)");
+ status(await call('/api/expenses/employee-withdrawal?employeeId='+emp+'&expectedBranchId=1',who),409,'legacy ambiguous category fails closed');
+ await batch("UPDATE dbo.TblExpCatEmpMap SET IsActive=0 WHERE EmpID="+duplicateID+" AND ExpINID="+cat);
+ log('foreign and duplicate finance mapping denied; legacy ambiguity blocked without altering original employee mapping');
+ for(const [route,method,body] of [['/api/employees/'+emp,'PATCH',{empName:'QA denied'}],['/api/employees/'+emp,'DELETE',undefined],['/api/payroll/employees/'+emp+'/salary-settings','PUT',{dailyWage:1,isPayrollEnabled:true}],['/api/admin/employees/'+emp+'/profile','PATCH',{baseSalary:1}],['/api/admin/employees/'+emp+'/target-settings','PUT',{isEnabled:false,effectiveFrom:today}],['/api/admin/employees/'+emp+'/target-settings/plans/1','DELETE',undefined]]){
+  denied(await call(route,cookie(11,1),method,body),'payroll mutation '+route);
+ }
+ log('signed cashier blocked on HR profile, salary, target, patch and deletion writers');
  await batch("CREATE TABLE dbo.TblEmpBranchWorkDayClose(ID int IDENTITY PRIMARY KEY,BranchID int,WorkDate date,State nvarchar(20),ClosedAt datetime2,ClosedByUserID int,ReopenedAt datetime2,ReopenedByUserID int,ReopenReason nvarchar(200),CreatedAt datetime2,UpdatedAt datetime2,CreatedByUserID int,UpdatedByUserID int); CREATE TABLE dbo.TblPayrollMonth([Year] int,[Month] int,[Status] nvarchar(20));");
  const month=today.slice(0,7),next=new Date(today+'T00:00:00Z');next.setUTCMonth(next.getUTCMonth()+1,1);const dest=next.toISOString().slice(0,7);
 
@@ -148,7 +163,7 @@ async function provePayroll(){
  status(await call('/api/deductions',who,'POST',{...debit,amount:2001},key),409,'changed replay conflict');
  status(await call('/api/deductions',cookie(8,2),'POST',debit,randomUUID()),403,'foreign branch deduction');
  status(await call('/api/deductions',who,'POST',{...debit,paymentMethodId:1},randomUUID()),400,'cash field rejected');
- log('deduct 2000 from seeded 7000 => 5000; no cash movement; exact replay and branch/field rejection');
+ log('deduct 2000 from posted 7000 => 5000; no cash movement; exact replay and branch/field rejection');
  const edit={...debit,amount:1500,originalId:ded.json.ledgerEntryId,expectedAmount:2000};let updated=await call('/api/deductions',who,'PUT',edit,randomUUID());status(updated,201,'deduction edit');assert.deepEqual(await state(emp),{balance:5500,rows:2,cash:0});
  const cancel={...debit,amount:1500,originalId:updated.json.ledgerEntryId,expectedAmount:1500};let cancelled=await call('/api/deductions',who,'DELETE',cancel,randomUUID());status(cancelled,200,'deduction void');assert.deepEqual(await state(emp),{balance:7000,rows:1,cash:0});log('edit 2000 -> 1500 increases payable to 5500; void restores 7000, no cash movement');
  status(await call('/api/deductions',who,'POST',debit,randomUUID()),201,'final deduction');
@@ -168,6 +183,22 @@ async function provePayroll(){
  await batch("INSERT dbo.TblPayrollMonth VALUES("+Number(month.slice(0,4))+","+Number(month.slice(5))+",N'closed')");
  status(await call(endpoint,who,'POST',{...move,requestKey:randomUUID()}),409,'closed month carryover rejected');
  assert.deepEqual(await state(emp),{balance:2000,rows:7,cash:1});log('compensating rollover reversal plus closed month guard; cash unchanged');
+ // Deliberately probe unsafe requests in the same isolated DB with a separate, not-yet-posted employee.
+ const second=await call('/api/employees',who,'POST',{...payload,empName:'QA guards '+randomUUID()});status(second,201,'guard employee');const probe=Number(second.json.EmpID);
+ await batch("INSERT dbo.TblEmpBranchAssignment(EmpID,BranchID,IsHomeBranch,CanReceiveBookings,IsActive,EffectiveFrom) VALUES("+probe+",1,1,1,1,'2020-01-01'); INSERT dbo.TblEmpBranchPayrollPlan(EmpID,BranchID,PayType,MonthlySalary,EffectiveFrom,IsActive) VALUES("+probe+",1,N'monthly',1000,'"+month+"-01',1)");
+ let pre=await state(probe);
+ const closedSalary=await call(salaryEndpoint,who,'POST',{month,empId:probe,postingDate:today,dryRun:false});
+ let post=await state(probe);status(closedSalary,400,'closed month salary blocked');assert.deepEqual(pre,post);
+ await batch("UPDATE dbo.TblPayrollMonth SET [Status]=N'open'");
+ pre=await state(probe);
+ const future=await call(salaryEndpoint,who,'POST',{month:dest,empId:probe,dryRun:false});
+ post=await state(probe);status(future,400,'future month salary blocked');assert.deepEqual(pre,post);
+ const third=await call('/api/employees',who,'POST',{...payload,empName:'QA invalid id guard '+randomUUID()});status(third,201,'guard employee 2');const probe2=Number(third.json.EmpID);
+ await batch("INSERT dbo.TblEmpBranchPayrollPlan(EmpID,BranchID,PayType,MonthlySalary,EffectiveFrom,IsActive) VALUES("+probe2+",1,N'monthly',1000,'"+month+"-01',1)");
+ pre=await state(probe2);
+ const invalidScope=await call(salaryEndpoint,who,'POST',{month,postingDate:today,empId:'not-an-id',dryRun:false});
+ post=await state(probe2);status(invalidScope,400,'invalid employee input does not become bulk');assert.deepEqual(pre,post);log('closed/future monthly salary and invalid selector fail without writes');
+
 }
 async function main(){try{pool=await new sql.ConnectionPool({server:'127.0.0.1',port:1433,database:'last132_agent',user:'drvo_agent',password,options:{encrypt:false,trustServerCertificate:true},requestTimeout:60000}).connect();await prepareIdentity();await seed();await boot('legacy');await provePayroll();console.log('PAYROLL_SIGNED_ACCEPTANCE_FINISHED');}finally{await stop();if(pool)await pool.close();}}
 main().catch(e=>{console.error('PAYROLL_SIGNED_FAILED',e);process.exitCode=1;});
