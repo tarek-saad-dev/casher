@@ -2,6 +2,7 @@ import 'server-only';
 import type { Transaction } from 'mssql';
 import { sql } from '@/lib/db';
 import { lockOperationalWrite } from '@/lib/branch/operationalGates';
+import { lockOpenBusinessDay, lockShiftSessionForWrite } from '@/modules/operations/infra/businessDayLock';
 import { assertInvoiceOwnershipUnchanged } from '@/lib/sales/transferInvoiceBranch';
 import { computeInvoiceItemsTotals } from '@/lib/sales/service-line-totals';
 import { resolveSplitPaymentConfig } from '@/lib/clearingMethod';
@@ -14,6 +15,8 @@ export type CorrectionOwnership = { branchId: number; businessDayId: number | nu
 export type CorrectionProof = {
   total: number; paymentMethodId: number; allocations: Allocation[]; cashIds: number[]; registryCashId?: number; legacyCashId?: number; lineKinds?: Record<number,'serv'|'pro'>;
   cashTotal: number; disposition?: 'edit' | 'cancel' | 'refund';
+  /** Set when the invoice's own shift is closed but its day is open: the open shift that records the refund. */
+  refundShiftMoveId?: number;
 };
 const cents = (n: unknown) => Number.isFinite(Number(n)) ? Math.round(Number(n)*100) : NaN;
 const kind=(v:unknown):'serv'|'pro'|null=>{
@@ -44,12 +47,20 @@ export function assertUnchangedPayment(old: Allocation[], next: unknown, total: 
 /** Lock the exact original open day/shift and prove signed tenant/branch/type before touching anything. */
 export async function proveInvoiceCorrection(tx:Transaction,args:{
   tenantId:string; invoiceId:number; ownership:CorrectionOwnership; action:'edit'|'cancel'; body:Record<string, any>;
+  actorUserId?:number;
 }):Promise<CorrectionProof> {
   const {tenantId,invoiceId,ownership,action,body}=args;
   if (!ownership.businessDayId || !ownership.shiftMoveId)
     fail('الفاتورة غير مرتبطة بيوم ووردية مثبتين؛ تحتاج مراجعة');
+  let refundShiftMoveId:number|undefined;
   try { await lockOperationalWrite(tx,{branchId:ownership.branchId,businessDayId:ownership.businessDayId!,shiftSessionId:ownership.shiftMoveId!,requireShift:true}); }
-  catch { fail('لا يمكن تعديل فاتورة يوم أو وردية مغلقة؛ يلزم إجراء تصحيح مستقل'); }
+  catch {
+    // Owner rule (2026-12-25): a sale whose shift was closed may still be cancelled while its business day
+    // is open; the refund is recorded on an open shift of the same branch and day (the actor's own, else the
+    // latest open one). Edits and closed days keep the original rule.
+    if (action!=='cancel') fail('لا يمكن تعديل فاتورة يوم أو وردية مغلقة؛ يلزم إجراء تصحيح مستقل');
+    refundShiftMoveId=await lockSameDayRefundShift(tx,ownership,args.actorUserId);
+  }
   await assertInvoiceOwnershipUnchanged(tx,invoiceId,ownership);
   const req=()=>new sql.Request(tx).input('tenant',sql.UniqueIdentifier,tenantId)
     .input('invoice',sql.Int,invoiceId).input('branch',sql.Int,ownership.branchId)
@@ -163,7 +174,24 @@ export async function proveInvoiceCorrection(tx:Transaction,args:{
       fail('سجل التحصيل متعارض؛ يحتاج مراجعة بدون تغيير');
     return {total,paymentMethodId:Number(h.PaymentMethodID),allocations,cashIds:[Number(cash[0].ID)],
       ...(registry.recordset.length ? {registryCashId:Number(cash[0].ID)}:{legacyCashId:Number(cash[0].ID)}),
-      cashTotal:cashTotal/100,disposition:'refund'};
+      cashTotal:cashTotal/100,disposition:'refund',...(refundShiftMoveId?{refundShiftMoveId}:{})};
   } else if (cash.length || allocations.length) fail('لا يمكن إلغاء فاتورة لها حركة تحصيل غير مثبتة');
   return {total,paymentMethodId:Number(h.PaymentMethodID),allocations,cashIds:cash.map((c:any)=>Number(c.ID)),cashTotal:cashTotal/100,lineKinds,disposition:action==='edit'?'edit':'cancel'};
+}
+
+/** Lock the invoice's still-open business day and pick the open shift that records a refund for a sale whose
+ * own shift is closed: the actor's open shift on that branch/day, else the latest open shift there. */
+async function lockSameDayRefundShift(tx:Transaction,ownership:CorrectionOwnership,actorUserId?:number):Promise<number>{
+  try { await lockOpenBusinessDay(tx,{branchId:ownership.branchId,businessDayId:ownership.businessDayId!}); }
+  catch { fail('لا يمكن مسح فاتورة يوم مغلق؛ يلزم إجراء تصحيح مستقل'); }
+  const r=await new sql.Request(tx).input('branch',sql.Int,ownership.branchId).input('day',sql.Int,ownership.businessDayId)
+    .input('actor',sql.Int,actorUserId??null).query<{ID:number}>(`
+      SELECT TOP 1 sm.ID FROM dbo.TblShiftMove sm WITH (UPDLOCK,HOLDLOCK)
+      WHERE sm.BranchID=@branch AND sm.BusinessDayID=@day AND sm.Status=1
+      ORDER BY CASE WHEN sm.UserID=@actor THEN 0 ELSE 1 END, sm.ID DESC`);
+  const id=Number(r.recordset[0]?.ID);
+  if(!Number.isSafeInteger(id)||id<=0) fail('وردية الفاتورة مقفولة ومفيش وردية مفتوحة في نفس الفرع واليوم تسجل عليها المرتجع؛ افتح وردية وحاول تاني');
+  try { await lockShiftSessionForWrite(tx,{shiftSessionId:id,branchId:ownership.branchId,businessDayId:ownership.businessDayId!}); }
+  catch { fail('تعذر حجز الوردية المفتوحة لتسجيل المرتجع؛ حاول تاني'); }
+  return id;
 }

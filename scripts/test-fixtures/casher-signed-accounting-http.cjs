@@ -261,6 +261,7 @@ async function assertProTypeWidth(n){const r=await pool.request().query("SELECT 
 
 
 async function seedOrdinaryTarget(){
+ await batch('ALTER TABLE dbo.TblinvServDetail ADD ID int IDENTITY(1,1) NOT NULL UNIQUE');
  await migrate('db/migrations/create-employee-target-recalc-requests.sql');
  await migrate('db/migrations/create-employee-daily-target-system.sql');
  await migrate('db/migrations/create-tbl-emp-branch-workday-close.sql');
@@ -280,7 +281,7 @@ async function proveNormalTargetQueue(){
 async function proveNormalTargetLedger(){
  for(let i=0;i<60;i++){
   const r=(await pool.request().query("SELECT COUNT(*) AS n FROM dbo.TblEmpTargetRecalcRequest WHERE Status=N'completed' AND RequestedVersion=ProcessedVersion")).recordset[0];
-  if(r.n===2)break;await new Promise(x=>setTimeout(x,1000));
+  if(r.n===2)break;const failed=(await pool.request().query("SELECT COUNT(*) AS n FROM dbo.TblEmpTargetRecalcRequest WHERE Status=N'failed'")).recordset[0]; if(failed.n>0)break;await new Promise(x=>setTimeout(x,1000));
  }
  const q=(await pool.request().query("SELECT EmpID,BranchID,Status,RequestedVersion,ProcessedVersion,LastError FROM dbo.TblEmpTargetRecalcRequest ORDER BY BranchID")).recordset;
  console.log('ORDINARY_TARGET_QUEUE_FINAL',JSON.stringify(q));

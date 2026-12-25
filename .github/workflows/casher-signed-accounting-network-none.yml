@@ -14,10 +14,10 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Require exact runtime source and only two QA files
+      - name: Require exact current runtime base and only scoped target files
         run: |
           set -euo pipefail
-          candidate=25ef51cdfe2a6f33e8e65f3c2dbc80c779f068cf
+          candidate=465a707be9ab3c3400e2d26b3a660c785d955000
           git merge-base --is-ancestor "$candidate" HEAD
           git diff --name-only "$candidate" HEAD | while read -r f; do
             case "$f" in .github/workflows/casher-signed-accounting-network-none.yml|scripts/test-fixtures/casher-signed-accounting-http.cjs|src/apps/pos/internal/legacySaleCreateAdapter.ts|src/lib/sales/legacyRouteSaleCreate.ts) ;; *) echo "Unexpected QA change"; exit 1;; esac

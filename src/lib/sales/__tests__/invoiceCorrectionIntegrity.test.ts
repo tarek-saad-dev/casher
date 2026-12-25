@@ -31,6 +31,18 @@ describe('invoice correction integrity',()=>{
    expect(helper).toContain('refundConfirmed!==true');
    expect(helper).toContain("Kind!=='sale'");
  });
+ it('cancel of a closed-shift sale on an open day records the refund on an open same-day shift; edit stays blocked',()=>{
+   const helper=read('src/lib/sales/invoiceCorrectionGuard.ts');
+   expect(helper).toContain("if (action!=='cancel') fail('لا يمكن تعديل فاتورة يوم أو وردية مغلقة");
+   expect(helper).toContain('lockOpenBusinessDay(tx');
+   expect(helper).toContain('sm.BranchID=@branch AND sm.BusinessDayID=@day AND sm.Status=1');
+   expect(helper).toContain('lockShiftSessionForWrite(tx');
+   const route=read('src/app/api/sales/[id]/route.ts');
+   expect(route).toContain('reversalShiftInstanceId:correctionProof.refundShiftMoveId');
+   expect(route).toContain('reversalShiftMoveId:correctionProof.refundShiftMoveId');
+   expect(read('src/apps/treasury/internal/reverseMovement.ts')).toContain('command.reversalShiftInstanceId ??');
+   expect(read('src/apps/treasury/internal/reverseLegacySaleForCorrection.ts')).toContain('args.reversalShiftMoveId??args.shiftMoveId');
+ });
  it('both legacy/extracted paths preserve cash and type, and exact branch/type deletes only',()=>{
    for(const path of ['src/lib/actions/invoiceActions.ts','src/apps/pos/internal/legacySaleRepository.ts']){
      const source=read(path);
