@@ -12,7 +12,7 @@ async function main() {
   const { getPool, closePool } = await import('../../src/lib/db');
   try {
     const pool = await getPool();
-    const p = (q: string) => pool.request().query(q).then(r => r.recordset as Record<string, unknown>[]);
+    const p = (q: string) => pool.request().query(q).then((r: { recordset: unknown }) => r.recordset as Record<string, unknown>[]);
     const show = (t: string, rows: Record<string, unknown>[]) => { console.log('== ' + t); for (const r of rows) console.log('  ' + JSON.stringify(r)); };
     show('invoices >= 12286', await p(`SELECT invID, invType, BranchID, CONVERT(varchar(10),invDate,23) AS invDate, invTime, BusinessDayID, ShiftMoveID, UserID FROM dbo.TblinvServHead WHERE invID>=12286 ORDER BY invID`));
     show('days referenced', await p(`SELECT d.ID, d.BranchID, CONVERT(varchar(10),d.NewDay,23) AS NewDay, d.Status FROM dbo.TblNewDay d WHERE d.ID IN (SELECT BusinessDayID FROM dbo.TblinvServHead WHERE invID>=12286) OR (d.BranchID IN (1,3) AND d.Status=1) OR d.ID IN (SELECT TOP 4 ID FROM dbo.TblNewDay WHERE BranchID IN (1,3) ORDER BY ID DESC)`));
