@@ -1,7 +1,7 @@
 import {NextRequest,NextResponse} from 'next/server';
 import {getPool} from '@/lib/db';
 import {readRewardRequestJson} from '@/lib/cut-club/rewardRequestJson';
-import {secureBffKey,ClubAuthError,cutClubTenant} from '@/lib/cut-club/memberOtp';
+import {secureBffKey,ClubAuthError,cutClubTenant,cutClubSessionMaySpend} from '@/lib/cut-club/memberOtp';
 import {purchaseRewardWithVerifiedSession} from '@/lib/cut-club/stagingRewardSettlement';
 import {
   stageRewardPoolReady,createStageSqlRewardPurchasePort,
@@ -60,6 +60,9 @@ export async function POST(req:NextRequest){
     const body=await readPurchaseBody(req,true,v2);
     if(!body)return reply({ok:false,code:'INVALID_REQUEST'},400);
     try{
+      // A device can stay signed in for months: spending needs a WhatsApp code from the last 30 days.
+      if(!(await cutClubSessionMaySpend(req.headers.get('x-cut-club-session'))))
+        return reply({ok:false,code:'RECENT_OTP_REQUIRED'},403);
       const pool=await getPool();
       const result=await purchaseRewardWithVerifiedSession({
         enabled:true,requirePreparedIntent:false,
