@@ -112,6 +112,8 @@ const rows=[];
 const minor=n=>Math.round(Number(n)*100);
 async function query(q){return (await pool.request().query(q)).recordset;}
 async function monthSeed(){
+ await batch("CREATE VIEW dbo.vw_EmpLedgerGlobalBalance AS SELECT EmpID,SUM(CASE WHEN IsVoided=0 AND EntryDirection=N'credit' THEN Amount WHEN IsVoided=0 AND EntryDirection=N'debit' THEN -Amount ELSE 0 END) Balance FROM dbo.TblEmpLedgerEntry GROUP BY EmpID");
+ await batch("IF COL_LENGTH('dbo.TblClient','Phone') IS NULL ALTER TABLE dbo.TblClient ADD Phone nvarchar(30) NULL;IF COL_LENGTH('dbo.TblEmp','Mobile') IS NULL ALTER TABLE dbo.TblEmp ADD Mobile nvarchar(30) NULL");
  await batch("IF COL_LENGTH('dbo.TblCashMove','EmpID') IS NULL ALTER TABLE dbo.TblCashMove ADD EmpID int NULL");
  await batch("IF OBJECT_ID(N'dbo.TblEmpBranchWorkDayClose',N'U') IS NULL CREATE TABLE dbo.TblEmpBranchWorkDayClose(BranchID int,WorkDate date,State nvarchar(20),PRIMARY KEY(BranchID,WorkDate))");
  await batch("INSERT dbo.TblExpINCat(ExpINID,TenantId,ExpINType,CatName) VALUES(201,'"+tenant+"',N'ايرادات',N'تمويل من موظف'),(202,'"+tenant+"',N'ايرادات',N'تبس')");
@@ -294,7 +296,7 @@ async function mainRetry(){
    assert.deepEqual(await count(),{n:0,amountMinor:0,distinctCash:0});
    const first=await call(endpoint,who,'POST',payload,{'idempotency-key':key});
    const firstEvidence=await count();
-   console.log('RETRY_PROBE_FIRST',kind,JSON.stringify({status:first.status,evidence:firstEvidence}));
+   console.log('RETRY_PROBE_FIRST',kind,JSON.stringify({status:first.status,reason:first.json?.error,evidence:firstEvidence}));
    if(first.status!==201||firstEvidence.n!==1||firstEvidence.amountMinor!==minor(amount)||firstEvidence.distinctCash!==1){defects.push(kind+' first post could not be proved');continue;}
    const second=await call(endpoint,who,'POST',payload,{'idempotency-key':key}),after=await count();
    const passed=after.n===1&&after.amountMinor===minor(amount)&&after.distinctCash===1;
