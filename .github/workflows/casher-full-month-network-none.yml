@@ -8,6 +8,10 @@ jobs:
   signed-http:
     if: github.repository == 'tarek-saad-dev/casher' && github.ref == 'refs/heads/qa/accounting-full-month-network-none'
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [month, retry]
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -58,6 +62,6 @@ jobs:
               CUT_CLUB_CLAIM_EPHEMERAL_SA_PASSWORD="$MSSQL_SA_PASSWORD" CUT_CLUB_CLAIM_EPHEMERAL_AGENT_PASSWORD="$agent" "$@"
           }
           run_qa node scripts/cut-club/ci/seed-claim-financial-ephemeral.cjs
-          run_qa node scripts/test-fixtures/casher-full-month-http.cjs
+          run_qa node scripts/test-fixtures/casher-full-month-http.cjs '${{ matrix.scenario }}'
           docker rm -f "$name" >/dev/null
           trap - EXIT

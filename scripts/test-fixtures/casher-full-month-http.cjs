@@ -13,7 +13,7 @@ const wall=new Date(),first=new Date(Date.UTC(wall.getUTCFullYear(),wall.getUTCM
 const sourceMonth=first.toISOString().slice(0,7),destinationMonth=new Date(Date.UTC(wall.getUTCFullYear(),wall.getUTCMonth(),1,12)).toISOString().slice(0,7);
 const numberDays=end.getUTCDate();
 let today=first.toISOString().slice(0,10);
-const setClock=d=>{today=d;fs.writeFileSync(clockFile,d+'T12:00:00Z');};
+const setClock=d=>{today=d;fs.writeFileSync(clockFile+'.tmp',JSON.stringify({date:d+'T12:00:00Z',anchor:Date.now()}));fs.renameSync(clockFile+'.tmp',clockFile);};
 setClock(today);
 let pool,child;
 async function batch(s){await pool.request().batch(s);}
@@ -113,6 +113,7 @@ async function query(q){return (await pool.request().query(q)).recordset;}
 async function monthSeed(){
  await batch("IF COL_LENGTH('dbo.TblCashMove','EmpID') IS NULL ALTER TABLE dbo.TblCashMove ADD EmpID int NULL");
  await batch("IF OBJECT_ID(N'dbo.TblEmpBranchWorkDayClose',N'U') IS NULL CREATE TABLE dbo.TblEmpBranchWorkDayClose(BranchID int,WorkDate date,State nvarchar(20),PRIMARY KEY(BranchID,WorkDate))");
+ await batch("INSERT dbo.TblExpINCat(ExpINID,TenantId,ExpINType,CatName) VALUES(201,'"+tenant+"',N'ايرادات',N'تمويل من موظف'),(202,'"+tenant+"',N'ايرادات',N'تبس')");
  await batch("INSERT dbo.TblEmpBranchAssignment(EmpID,BranchID,IsHomeBranch,CanReceiveBookings,IsActive,EffectiveFrom) VALUES(7,2,0,1,1,'2020-01-01')");
  await batch("INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID,Notes,IsVoided,CreatedByUserID) VALUES(1,7,'"+today+"',N'credit',N'monthly_salary',1000,'"+sourceMonth+"',N'FixtureOpeningSalary',101,N'synthetic opening entitlement',0,7),(2,8,'"+today+"',N'credit',N'monthly_salary',500,'"+sourceMonth+"',N'FixtureOpeningSalary',102,N'synthetic opening entitlement',0,8)");
  // Schema and preexisting entitlements are test fixture inputs, not a payroll writer proof.
@@ -220,4 +221,29 @@ async function mainMonth(){
   console.log('MONTH_FULL_ACCOUNTING_PASS',JSON.stringify({sourceMonth,days:numberDays,branches:2,dayBranchAssertions:rows.length,totals,scope:'actual signed HTTP and SQL; fixture-controlled calendar/shift and opening salary inputs'}));
  }finally{await stop();if(pool)await pool.close();fs.rmSync(clockDir,{recursive:true,force:true});}
 }
-mainMonth().catch(e=>{console.error('MONTH_ACCOUNTING_FAILED',e);process.exitCode=1});
+
+async function mainRetry(){
+ try{
+  pool=await new sql.ConnectionPool({server:'127.0.0.1',port:1433,database:'last132_agent',user:'drvo_agent',password,options:{encrypt:false,trustServerCertificate:true},requestTimeout:60000}).connect();
+  await seed();await monthSeed();await boot('legacy');
+  const who=cookie(12,4),defects=[];
+  for(const entry of [
+   {kind:'funding',reason:'employee_funding',endpoint:'/api/admin/hr/employee-ledger/employee-funding',amount:75,body:{empId:10,amount:75,date:today,paymentMethodId:1,notes:'one retry probe'}},
+   {kind:'tip',reason:'tip',endpoint:'/api/pos/tips',amount:15,body:{empId:10,invoiceTotal:200,amountPaid:215,paymentMethodId:1}}
+  ]){
+   const {kind,reason,endpoint,amount,body}=entry,key=randomUUID(),payload={...body,idempotencyKey:key};
+   const count=async()=>{const r=await query("SELECT COUNT(*) n,COALESCE(SUM(l.Amount),0) amount,COUNT(DISTINCT l.CashMoveID) distinctCash FROM dbo.TblEmpLedgerEntry l JOIN dbo.TblCashMove c ON c.ID=l.CashMoveID WHERE l.EmpID=10 AND l.BranchID=4 AND l.EntryReason=N'"+reason+"' AND l.IsVoided=0 AND c.BranchID=4 AND c.inOut=N'in'");return {n:r[0].n,amountMinor:minor(r[0].amount),distinctCash:r[0].distinctCash};};
+   assert.deepEqual(await count(),{n:0,amountMinor:0,distinctCash:0});
+   const first=await call(endpoint,who,'POST',payload,{'idempotency-key':key});
+   const firstEvidence=await count();
+   console.log('RETRY_PROBE_FIRST',kind,JSON.stringify({status:first.status,evidence:firstEvidence}));
+   if(first.status!==201||firstEvidence.n!==1||firstEvidence.amountMinor!==minor(amount)||firstEvidence.distinctCash!==1){defects.push(kind+' first post could not be proved');continue;}
+   const second=await call(endpoint,who,'POST',payload,{'idempotency-key':key}),after=await count();
+   const passed=after.n===1&&after.amountMinor===minor(amount)&&after.distinctCash===1;
+   console.log('RETRY_PROBE_RESULT',kind,JSON.stringify({first: first.status, second:second.status, expectedMinor:minor(amount),actual:after,passed}));
+   if(!passed)defects.push(kind+' duplicate or inconsistent retry');
+  }
+  assert.deepEqual(defects,[],'same-request cash + ledger exactly once');
+ }finally{await stop();if(pool)await pool.close();fs.rmSync(clockDir,{recursive:true,force:true});}
+}
+(process.argv.includes('retry')?mainRetry():mainMonth()).catch(e=>{console.error('MONTH_ACCOUNTING_FAILED',e);process.exitCode=1});
