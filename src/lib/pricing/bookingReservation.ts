@@ -54,7 +54,8 @@ export async function reserveMemberBookingVouchers(sessionToken: unknown, req: R
     BookingServiceID: number; ProID: number; Qty: number; Price: number;
   }>(`SELECT BookingServiceID, ProID, ISNULL(Qty,1) AS Qty, ISNULL(Price,0) AS Price
       FROM dbo.BookingServices WHERE BookingID = @bookingId ORDER BY BookingServiceID`);
-  const lines: PricingLine[] = linesRes.recordset.map((r) => ({
+  type LineRow = { BookingServiceID: number; ProID: number; Qty: number; Price: number };
+  const lines: PricingLine[] = (linesRes.recordset as LineRow[]).map((r: LineRow) => ({
     lineId: String(r.BookingServiceID), proId: Number(r.ProID), qty: Math.max(1, Number(r.Qty) || 1),
     // BookingServices.Price is the catalog line total the booking was made at.
     listPrice: Math.round(Number(r.Price) / Math.max(1, Number(r.Qty) || 1)),
@@ -125,13 +126,14 @@ export async function readHeldBookingVouchers(input: { bookingId: number; client
         AND (i.ExpiresAt IS NULL OR i.ExpiresAt > GETDATE())
         AND s.ItemType IN ('FREE_SERVICE','DISCOUNT_PERCENT') AND s.ServiceID IS NOT NULL
       ORDER BY i.InventoryID`);
-  return res.recordset
-    .map((r) => ({
+  type HeldRow = { InventoryID: number; ItemType: string; Value: number | null; ServiceID: number | null; NameAr: string | null };
+  return (res.recordset as HeldRow[])
+    .map((r: HeldRow): HeldBookingVoucher => ({
       inventoryId: Number(r.InventoryID),
       itemType: r.ItemType as HeldBookingVoucher["itemType"],
       value: r.Value === null ? null : Number(r.Value),
       serviceId: Number(r.ServiceID),
       nameAr: String(r.NameAr || "قسيمة CUT CLUB").slice(0, 100),
     }))
-    .filter((v) => v.itemType === "FREE_SERVICE" || (Number.isSafeInteger(v.value) && (v.value as number) >= 1 && (v.value as number) <= 99));
+    .filter((v: HeldBookingVoucher) => v.itemType === "FREE_SERVICE" || (Number.isSafeInteger(v.value) && (v.value as number) >= 1 && (v.value as number) <= 99));
 }
