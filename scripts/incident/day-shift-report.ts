@@ -1,5 +1,5 @@
 #!/usr/bin/env npx tsx
-/** Read only, ids and statuses only (no customer data). Invoice 12288 day/shift ownership and open days/shifts. */
+/** Read only, ids and statuses only (no customer data). Rerun after product target re-enable. Invoice 12288 day/shift ownership and open days/shifts. */
 import path from 'path';
 import Module from 'module';
 import dotenv from 'dotenv';
