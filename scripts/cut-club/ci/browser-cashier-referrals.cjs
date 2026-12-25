@@ -19,7 +19,7 @@ const source=[
  'src/components/pos/PosReferralRewardWallet.tsx','src/components/pos/PosOwnReferralCode.tsx','src/components/pos/PosCutClubGems.tsx','src/components/pos/PosReferralTree.tsx','src/components/ui/button.tsx','src/components/ui/input.tsx',
  'src/lib/utils.ts','src/lib/theme.ts','src/lib/reportMonthUtils.ts','src/lib/types.ts',
  'src/lib/catalog/groomOptionalAddons.ts','src/lib/sales/service-line-totals.ts','src/hooks/useSaleState.ts',
- ...['posUnifiedWallet','posReferralDraft','dynamicPosPreviewContract','posReferralPreview','programDraftContract','programRules','programBudget'].map(x=>'src/lib/referrals/'+x+'.ts')
+ ...['posUnifiedWallet','posReferralDraft','dynamicPosPreviewContract','posReferralPreview','programDraftContract','programRules','programBudget','referralLapsed'].map(x=>'src/lib/referrals/'+x+'.ts')
 ];
 const layout="import './globals.css';import {getThemeTokens,themeTokensToCss} from '@/lib/theme';export default function Layout({children}:{children:React.ReactNode}){return <html lang='ar' dir='rtl'><head><style>{':root{'+themeTokensToCss(getThemeTokens('light'))+'}'}</style></head><body>{children}</body></html>}";
 const fixture=[
