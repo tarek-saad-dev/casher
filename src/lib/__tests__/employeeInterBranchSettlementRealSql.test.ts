@@ -16,7 +16,7 @@ import {employeeCashSettlement} from '@/lib/treasury/professionalCashInProofSql'
 import {scopedRecordedSettlementSql} from '@/lib/treasury/scopedRecordedSettlementSql';
 import {setCashMoveReversalColumnsCacheForTests} from '@/lib/treasury/liveCashMoveSql';
 import {assertSingleMovementCanChange} from '@/apps/treasury/internal/assertSingleMovementCanChange';
-import {deleteCashMoveWithLinkedLedgerEntries} from '@/lib/services/cashMoveHardDeleteService';
+import {deleteCashMoveWithLinkedLedgerEntries,deleteCashMoveHard} from '@/lib/services/cashMoveHardDeleteService';
 import {executeInterBranchSettlement,voidInterBranchSettlement} from '@/lib/services/employeeLedgerInterBranchSettlementService';
 const tenant='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const fixture=()=>({empId:10,tenantId:tenant,sourceBranchId:1,destBranchId:2,amount:800,settlementDate:'2026-10-15',payrollMonth:'2026-10',settlementType:'cash_transfer' as const,cashConfirmed:true,paymentMethodId:5,sourceBusinessDayId:101,destBusinessDayId:202,createdByUserId:12,idempotencyKey:randomUUID()});
@@ -138,4 +138,34 @@ it('replays and reverses a proven historical same-ref pair on the branch-scoped 
  }
 },30000);
 
+it('repayment receipt and linked canonical reverse cannot be individually edited or hard deleted; ordinary income remains mutable',async()=>{
+ const r=await c.pool!.request().query(`
+ INSERT dbo.TblExpINCat(TenantId,CatName,ExpINType) VALUES('${tenant}',N'رد سلفة',N'ايرادات');
+ DECLARE @category int=SCOPE_IDENTITY();
+ INSERT dbo.TblCashMove(invID,invType,invDate,GrandTolal,inOut,PaymentMethodID,BranchID,BusinessDayID,ExpINID,EmpID)
+ VALUES(81,N'ايرادات','2026-10-15',40,N'in',5,1,101,@category,10);
+ DECLARE @original int=SCOPE_IDENTITY();
+ INSERT dbo.TblEmpLedgerEntry(BranchID,EmpID,EntryDate,EntryDirection,EntryReason,Amount,PayrollMonth,RefType,RefID,CashMoveID,IsVoided)
+ VALUES(1,10,'2026-10-15',N'credit',N'advance_repayment',40,'2026-10',N'TblCashMove',@original,@original,0);
+ SELECT @original AS original;
+ `);
+ const original=Number(r.recordset[0].original);
+ const ordinary=Number((await c.pool!.request().query('SELECT ID FROM dbo.TblCashMove WHERE invID=1')).recordset[0].ID);
+ const tx=new mssql.Transaction(c.pool!);await tx.begin();
+ try{await expect(assertSingleMovementCanChange(tx,ordinary)).resolves.toBeUndefined();
+ await expect(assertSingleMovementCanChange(tx,original)).rejects.toMatchObject({statusCode:409});}
+ finally{await tx.rollback();}
+ const hard=new mssql.Transaction(c.pool!);await hard.begin();try{await expect(deleteCashMoveWithLinkedLedgerEntries(hard,original)).rejects.toThrow();}finally{await hard.rollback();}
+ const reverse=await c.pool!.request().input('original',mssql.Int,original).query(`
+ UPDATE dbo.TblCashMove SET IsReversed=1 WHERE ID=@original;
+ UPDATE dbo.TblEmpLedgerEntry SET IsVoided=1 WHERE CashMoveID=@original;
+ INSERT dbo.TblCashMove(invID,invType,invDate,GrandTolal,inOut,PaymentMethodID,BranchID,BusinessDayID,EmpID,ReversalOfCashMoveId)
+ OUTPUT INSERTED.ID VALUES(82,N'ايرادات','2026-10-15',-40,N'in',5,1,101,10,@original);`);
+ for(const id of [original,Number(reverse.recordset[0].ID)]){
+ const guard=new mssql.Transaction(c.pool!);await guard.begin();try{await expect(assertSingleMovementCanChange(guard,id)).rejects.toMatchObject({statusCode:409});}finally{await guard.rollback();}
+ const lower=new mssql.Transaction(c.pool!);await lower.begin();try{await expect(deleteCashMoveWithLinkedLedgerEntries(lower,id)).rejects.toThrow();}finally{await lower.rollback();}
+ const direct=new mssql.Transaction(c.pool!);await direct.begin();try{await expect(deleteCashMoveHard(direct,id)).rejects.toThrow();}finally{await direct.rollback();}
+ }
+ expect(await counts()).toEqual({headers:0,cash:3,ledger:3});
+});
 });
