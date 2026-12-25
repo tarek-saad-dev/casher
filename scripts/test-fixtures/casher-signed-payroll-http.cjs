@@ -212,6 +212,22 @@ async function provePayroll(){
  const invalidScope=await call(salaryEndpoint,who,'POST',{month,postingDate:today,empId:'not-an-id',dryRun:false});
  post=await state(probe2);status(invalidScope,400,'invalid employee input does not become bulk');assert.deepEqual(pre,post);log('closed/future monthly salary and invalid selector fail without writes');
 
+ // Separate branch cohort: force a deterministic second-row conflict after
+ // first credit. The production bulk writer intentionally commits valid rows
+ // and returns per-row errors; ensure real posted amount is not the proposal.
+ const otherWho=cookie(8,2);
+ const one=await call('/api/employees',otherWho,'POST',{...payload,empName:'QA partial first '+randomUUID()});status(one,201,'partial employee 1');
+ const two=await call('/api/employees',otherWho,'POST',{...payload,empName:'QA partial second '+randomUUID()});status(two,201,'partial employee 2');
+ const e1=Number(one.json.EmpID),e2=Number(two.json.EmpID);assert.ok(e2>e1);
+ await batch("INSERT dbo.TblEmpBranchAssignment(EmpID,BranchID,IsHomeBranch,CanReceiveBookings,IsActive,EffectiveFrom) VALUES("+e1+",2,1,1,1,'2020-01-01'),("+e2+",2,1,1,1,'2020-01-01'); INSERT dbo.TblEmpBranchPayrollPlan(EmpID,BranchID,PayType,MonthlySalary,EffectiveFrom,IsActive) VALUES("+e1+",2,N'monthly',1000,'"+month+"-01',1),("+e2+",2,N'monthly',2000,'"+month+"-01',1)");
+ await batch("CREATE TRIGGER dbo.QA_PartialPayrollConflict ON dbo.TblEmpLedgerEntry AFTER INSERT AS BEGIN SET NOCOUNT ON; IF EXISTS(SELECT 1 FROM inserted WHERE EmpID="+e1+" AND EntryReason=N'monthly_salary') UPDATE dbo.TblEmpBranchPayrollPlan SET MonthlySalary=2500 WHERE EmpID="+e2+" AND BranchID=2; END");
+ const partial=await call(salaryEndpoint,otherWho,'POST',{month,postingDate:today,dryRun:false});status(partial,200,'partial bulk salary');
+ assert.equal(partial.json.totalAmount,3000);assert.equal(partial.json.counts.inserted,1);assert.equal(partial.json.counts.errors,1);
+ assert.equal((await state(e1)).balance,1000);assert.equal((await state(e2)).balance,0);
+ assert.ok(partial.json.rows.some(r=>r.empId===e2&&r.status==='error'&&r.error));
+ assert.equal(partial.json.postedAmount,1000,'actual posted amount must reflect committed entries, not the candidate sum');
+ log('partial bulk salary 3000 proposed, 1000 posted, 1 failed row explicit with no second credit');
+
 }
 async function main(){try{pool=await new sql.ConnectionPool({server:'127.0.0.1',port:1433,database:'last132_agent',user:'drvo_agent',password,options:{encrypt:false,trustServerCertificate:true},requestTimeout:60000}).connect();await prepareIdentity();await seed();await boot('legacy');await provePayroll();console.log('PAYROLL_SIGNED_ACCEPTANCE_FINISHED');}finally{await stop();if(pool)await pool.close();}}
 main().catch(e=>{console.error('PAYROLL_SIGNED_FAILED',e);process.exitCode=1;});
