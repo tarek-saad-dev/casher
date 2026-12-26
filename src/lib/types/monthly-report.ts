@@ -16,6 +16,8 @@ export type MonthlyBusinessReport = {
   dailyData?: DailyRevenueExpensesData[]; // Optional for simplified report
   /** Phase 1E: effective branch partner shares resolved server-side. */
   partners?: Partner[];
+  /** Explicit cash and classified P&L. Older legacy fields remain compatibility-only. */
+  reportMetrics?: MonthlyReportMetrics;
 } & Partial<FinancialReportClassificationPayload>;
 
 export interface Partner {
@@ -39,3 +41,10 @@ export const PARTNERS: Partner[] = [
   { name: 'محمد حمدي', percentage: 31.66666666666667 },
   { name: 'علي الزيني', percentage: 31.66666666666667 },
 ];
+
+export interface MonthlyReportMetrics {
+  legacyBasis: 'cash-derived';
+  cashMovement: { incoming: number; outgoing: number; net: number };
+  /** Operating estimate only. Never the contractual partner-distribution basis. */
+  classifiedProfit: { revenue: number; expenses: number; net: number } | null;
+}

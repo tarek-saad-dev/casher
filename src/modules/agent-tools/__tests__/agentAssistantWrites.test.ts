@@ -340,3 +340,14 @@ describe('the route body a write sends', () => {
     }
   });
 });
+
+describe('exactly-once tip bridge identity',()=>{
+ it('requires an explicit stable caller operation key and preserves it through route mapping',()=>{
+  const tool=findAnyAgentTool('tip_create')!;
+  expect(tool.body?.find(field=>field.name==='idempotencyKey')?.required).toBe(true);
+  const input={empId:'7',invoiceTotal:'200',amountPaid:'215',paymentMethodId:'1',idempotencyKey:'tip-request-123'};
+  expect(buildAgentToolBody(tool,input)).toEqual({empId:7,invoiceTotal:200,amountPaid:215,paymentMethodId:1,idempotencyKey:'tip-request-123'});
+  expect(buildAgentToolBody(tool,input)).toEqual(buildAgentToolBody(tool,{...input}));
+  expect(()=>buildAgentToolBody(tool,{...input,idempotencyKey:''})).toThrow(/Stable tip operation key/);
+ });
+});

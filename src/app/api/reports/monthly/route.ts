@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { parseMonthYearParams, validateMonthYear } from '@/lib/reportMonthUtils';
+import { parseMonthYearParams, validateMonthYear, roundMoney } from '@/lib/reportMonthUtils';
+import { classifiedMonthlyProfit } from '@/lib/reports/monthlyReportMetrics';
 import { getMonthlyFinancialSummary } from '@/lib/services/TreasurySummaryService';
-import { getAllEmployeesRevenueTotal } from '@/lib/reports/employeeServicesRevenue';
+import { getAllEmployeesRevenueTotal, getCompanyInvoiceHeaderNet } from '@/lib/reports/employeeServicesRevenue';
 import { isFinancialReportClassificationEnabled } from '@/lib/accounting/financialReportFlags';
 import { maybeBuildClassificationPayload } from '@/lib/accounting/financialReportClassificationService';
 import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
@@ -69,6 +70,12 @@ async function buildSingleBranchReport(year: number, month: number, branchId: nu
     netProfit,
     totalInvoices: treasuryData.transactionsCount,
     partners,
+    // Legacy fields above are retained for old API consumers; do not use them as P&L.
+    reportMetrics: {
+      legacyBasis: 'cash-derived' as const,
+      cashMovement: { incoming: roundMoney(treasuryData.totalIncoming), outgoing: roundMoney(treasuryData.totalOutgoing), net: roundMoney(treasuryData.netAmount) },
+      classifiedProfit: null,
+    },
     _meta: {
       revenueSource: 'EmployeeServices (TblinvServDetail)',
       netProfitSource: 'Treasury (TblCashMove)',
@@ -109,6 +116,9 @@ export async function GET(req: NextRequest) {
         return NextResponse.json({ ...report, scope: reportScopeMetadata(scope) });
       }
 
+      const fromDate = `${year}-${String(month).padStart(2,'0')}-01`;
+      const endDateExclusive = `${month === 12 ? year+1 : year}-${String(month === 12 ? 1 : month+1).padStart(2,'0')}-01`;
+      const headerNet = await getCompanyInvoiceHeaderNet(fromDate,endDateExclusive,scope.branchId);
       const classification = await maybeBuildClassificationPayload({
         year,
         month,
@@ -125,6 +135,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({
         ...report,
         ...classification,
+        reportMetrics: { ...report.reportMetrics, classifiedProfit: classifiedMonthlyProfit(classification, headerNet) },
         scope: reportScopeMetadata(scope),
       });
     }
@@ -142,6 +153,16 @@ export async function GET(req: NextRequest) {
       totalExpenses: perBranch.reduce((s, b) => s + b.report.totalExpenses, 0),
       netProfit: perBranch.reduce((s, b) => s + b.report.netProfit, 0),
       totalInvoices: perBranch.reduce((s, b) => s + b.report.totalInvoices, 0),
+      reportMetrics: {
+        legacyBasis: 'cash-derived' as const,
+        cashMovement: {
+          incoming: roundMoney(perBranch.reduce((s,b) => s + b.report.reportMetrics.cashMovement.incoming,0)),
+          outgoing: roundMoney(perBranch.reduce((s,b) => s + b.report.reportMetrics.cashMovement.outgoing,0)),
+          net: roundMoney(perBranch.reduce((s,b) => s + b.report.reportMetrics.cashMovement.net,0)),
+        },
+        // This existing consolidated path does not classify per branch; do not invent a P&L.
+        classifiedProfit: null,
+      },
     };
 
     return NextResponse.json({

@@ -8,7 +8,7 @@ import type { TreasuryIncomeGroup } from '@/lib/treasury/incomeBreakdown';
 import { professionalCashInProofSql } from '@/lib/treasury/professionalCashInProofSql';
 
 const fixtureTables: Record<string, string> = {
-  TblCashMove: 'FixtureCash', TblShiftMove: 'FixtureShift', TblExpINCat: 'FixtureCategory',
+  TblPaymentMethods: 'FixturePayment', TblCashMove: 'FixtureCash', TblShiftMove: 'FixtureShift', TblExpINCat: 'FixtureCategory',
   TblSettingValues: 'FixtureSetting', TblExpCatEmpMap: 'FixtureMap', TblEmp: 'FixtureEmployee', Location: 'FixtureLocation',
   TreasuryMovementRegistry: 'FixtureRegistry', TblEmpLedgerEntry: 'FixtureLedger', TblEmpBranchSettlement: 'FixtureSettlement',
 };
@@ -16,6 +16,7 @@ const baseFixtures = `
   RunCases AS (SELECT id FROM (VALUES (1),(2),(3),(4),(5),(6),(7),(8),(9),(10),(11),(12),(13),(14),(15),(16),(17)) sample(id)),
   FixtureLocation AS (SELECT v.LegacyBranchId, @tenantId AS TenantId FROM (VALUES (4),(5)) v(LegacyBranchId)),
   FixtureEmployee AS (SELECT 1 AS EmpID, @tenantId AS TenantId),
+  FixturePayment AS (SELECT 2 AS PaymentID, @tenantId AS TenantId),
   FixtureCash AS (
     SELECT id + 100 AS ID, CASE WHEN id = 17 THEN 99 ELSE 4 END AS BranchID, id AS ExpINID, id AS invID,
       N'ايرادات' AS invType, N'in' AS inOut, DATEFROMPARTS(2026,12,21) AS invDate, 0 AS IsReversed,

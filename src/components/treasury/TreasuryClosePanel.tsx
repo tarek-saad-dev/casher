@@ -4,8 +4,10 @@ import { useState, useEffect } from 'react';
 import { Lock, Save, X, AlertTriangle, CheckCircle } from 'lucide-react';
 import { TREASURY_BRANCH_MISMATCH } from '@/lib/treasury/expectedBranch';
 import TreasuryDailyIncomeSources from '@/components/treasury/TreasuryDailyIncomeSources';
+import type { CloseReconciliationMethod } from '@/lib/treasury/verifyCloseReconciliation';
 import type { DailyTreasuryData, PaymentMethodBreakdown, ReconciliationInput, VarianceStatus } from '@/lib/types/treasury';
 
+const EMPTY_CLOSE_METHODS: CloseReconciliationMethod[] = [];
 interface TreasuryClosePanelProps {
   paymentMethods: PaymentMethodBreakdown[];
   incomeSources: DailyTreasuryData['incomeSources'];
@@ -19,7 +21,7 @@ interface TreasuryClosePanelProps {
 }
 
 export default function TreasuryClosePanel({ 
-  paymentMethods, 
+  paymentMethods: _reportedMethods, 
   incomeSources,
   totalInflow,
   newDay,
@@ -29,6 +31,10 @@ export default function TreasuryClosePanel({
   onClose,
   onSaved
 }: TreasuryClosePanelProps) {
+  const [physicalMethods, setPhysicalMethods] = useState<CloseReconciliationMethod[]>([]);
+  const [previewScope, setPreviewScope] = useState<string|null>(null);
+  const scope = `${expectedBranchId??''}:${newDay}`;
+  const paymentMethods = previewScope===scope ? physicalMethods : EMPTY_CLOSE_METHODS;
   const [countedAmounts, setCountedAmounts] = useState<{ [key: string]: string }>({});
   const [notes, setNotes] = useState<{ [key: string]: string }>({});
   const [reason, setReason] = useState<string>('');
@@ -37,7 +43,29 @@ export default function TreasuryClosePanel({
   const [variances, setVariances] = useState<{ [key: string]: number }>({});
 
   useEffect(() => {
-    // Initialize with system amounts
+    let cancelled=false;
+    setPreviewScope(null);
+    setError(null);
+    (async()=>{
+      try{
+        const endpoint='/api/treasury/reconciliation-preview?newDay='+encodeURIComponent(newDay)+(expectedBranchId==null?'':'&expectedBranchId='+expectedBranchId);
+        const response=await fetch(endpoint,{cache:'no-store'});
+        const result=await response.json();
+        if(cancelled)return;
+        if(!response.ok){
+          if(response.status===409&&result.code===TREASURY_BRANCH_MISMATCH)onBranchMismatch?.();
+          throw new Error(result.error||'فشل تحميل الحركات الفعلية');
+        }
+        if(result.basis!=='physical_signed_movements'||result.shiftMoveId!==null||(expectedBranchId!=null&&result.branchId!==expectedBranchId)||!Array.isArray(result.paymentMethods))throw new Error('تعذر إثبات الحركات الفعلية للتقفيل');
+        setPhysicalMethods(result.paymentMethods);
+        setPreviewScope(scope);
+      }catch(err){if(!cancelled)setError(err instanceof Error?err.message:'فشل تحميل الحركات الفعلية');}
+    })();
+    return()=>{cancelled=true;};
+  }, [newDay,expectedBranchId,onBranchMismatch,scope]);
+
+  useEffect(() => {
+    // Initialize with authoritative signed physical amounts
     const initial: { [key: string]: string } = {};
     paymentMethods.forEach(pm => {
       initial[pm.paymentMethodKey] = pm.net.toFixed(2);
@@ -68,7 +96,7 @@ export default function TreasuryClosePanel({
     const percentage = systemAmount !== 0 ? (absVariance / Math.abs(systemAmount)) * 100 : 0;
     
     if (absVariance <= 50) return 'acceptable';
-    if (percentage <= 5) return 'warning';
+    if (systemAmount !== 0 && percentage <= 5) return 'warning';
     return 'critical';
   };
 
@@ -114,6 +142,7 @@ export default function TreasuryClosePanel({
   };
 
   const handleSave = async () => {
+    if(previewScope!==scope)return;
     if (!reason.trim()) {
       setError('يجب إدخال سبب لتقفيل اليوم');
       return;
@@ -175,7 +204,7 @@ export default function TreasuryClosePanel({
             </div>
             <div>
               <h2 className="text-xl font-bold text-foreground">قفل اليوم</h2>
-              <p className="text-sm text-muted-foreground">أدخل المبالغ الفعلية المعدودة</p>
+              <p className="text-sm text-muted-foreground">أدخل صافي الحركات الفعلية المعدودة (الوارد ناقص الصادر). السالب يعني أن الصادر أكبر.</p>
             </div>
           </div>
           <button
@@ -197,6 +226,7 @@ export default function TreasuryClosePanel({
           <div className="mb-4"><TreasuryDailyIncomeSources sources={incomeSources} total={totalInflow} /></div>
 
           <div className="space-y-4">
+            {previewScope!==scope&&!error&&<p className="text-sm text-muted-foreground">جاري تحميل الحركات الفعلية للتقفيل…</p>}
             {paymentMethods.map((pm) => {
               const variance = variances[pm.paymentMethodKey] || 0;
 
@@ -216,7 +246,7 @@ export default function TreasuryClosePanel({
                     {/* System Amount */}
                     <div>
                       <label className="block text-xs text-muted-foreground font-medium mb-2">
-                        المبلغ المتوقع (النظام)
+                        صافي الحركة الفعلية (النظام)
                       </label>
                       <div className="bg-muted border border-border rounded-lg px-3 py-2">
                         <span className="text-sm font-bold text-foreground">
@@ -295,7 +325,7 @@ export default function TreasuryClosePanel({
           <div className="mt-6 bg-muted border border-border rounded-xl p-4">
             <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-3 sm:gap-4">
               <div>
-                <span className="text-xs text-muted-foreground block mb-1">إجمالي النظام</span>
+                <span className="text-xs text-muted-foreground block mb-1">إجمالي صافي الحركة الفعلية</span>
                 <span className="text-lg font-bold text-foreground">{formatCurrency(totalSystemAmount)}</span>
               </div>
               <div>
@@ -325,7 +355,7 @@ export default function TreasuryClosePanel({
           </button>
           <button
             onClick={handleSave}
-            disabled={saving}
+            disabled={saving||previewScope!==scope}
             className="flex items-center gap-2 px-4 py-2 bg-warning-soft text-warning border border-warning/30 rounded-xl text-sm font-medium hover:bg-warning/10 transition-colors disabled:opacity-50"
           >
             {saving ? (

@@ -5,6 +5,7 @@ import {
   useEffect,
   useMemo,
   useState,
+  useRef,
   type FormEvent,
 } from 'react';
 import { HandCoins, Loader2, X } from 'lucide-react';
@@ -12,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import ExpensePaymentMethodPicker from '@/components/expenses/ExpensePaymentMethodPicker';
 import { cn } from '@/lib/utils';
 import { calculateTipAmount, resolveTipBarberCandidates } from '@/lib/pos/tipMath';
+import { createEmployeeCashRequestKey } from '@/lib/employeeCashRequestKey';
 import type { CartItem, PaymentMethod } from '@/lib/types';
 
 export interface TipsCompleteInfo {
@@ -71,6 +73,8 @@ export default function TipsModal({
   const [paymentMethodId, setPaymentMethodId] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const requestKey=useRef<string|null>(null);
+  useEffect(()=>{if(!open)requestKey.current=null;},[open]);
 
   const barbers = useMemo(() => resolveTipBarberCandidates(items), [items]);
   const amountPaid = parseAmount(amountPaidInput);
@@ -118,10 +122,12 @@ export default function TipsModal({
       setError(null);
 
       try {
+        requestKey.current??=createEmployeeCashRequestKey();
         const response = await fetch('/api/pos/tips', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'Idempotency-Key': requestKey.current },
           body: JSON.stringify({
+            idempotencyKey:requestKey.current,
             empId,
             invoiceTotal,
             amountPaid,

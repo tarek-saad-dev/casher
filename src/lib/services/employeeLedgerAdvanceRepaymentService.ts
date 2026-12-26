@@ -66,7 +66,7 @@ export async function ensureAdvanceRepaymentIncomeCategory(
 async function findExistingByIdempotencyKey(
   transaction: sql.Transaction,
   params: { empId: number; branchId: number; idempotencyKey: string },
-): Promise<{ cashMoveId: number; ledgerEntryId: number; amount: number } | null> {
+): Promise<{ cashMoveId: number; ledgerEntryId: number; amount: number; date: string; methodId: number; businessDayId: number | null } | null> {
   const marker = `${ADVANCE_REPAYMENT_IDEMPOTENCY_PREFIX}${params.idempotencyKey}]`;
   const result = await new sql.Request(transaction)
     .input('empId', sql.Int, params.empId)
@@ -74,29 +74,35 @@ async function findExistingByIdempotencyKey(
     .input('marker', sql.NVarChar(200), marker)
     .input('entryReason', sql.NVarChar(40), EMP_LEDGER_REASON_ADVANCE_REPAYMENT)
     .query(`
-      SELECT TOP 1
-        l.ID AS LedgerEntryID,
-        c.ID AS CashMoveID,
-        CAST(l.Amount AS decimal(12,2)) AS Amount
-      FROM dbo.TblCashMove c
-      INNER JOIN dbo.TblEmpLedgerEntry l
+      SELECT TOP (2)
+        l.ID AS LedgerEntryID, c.ID AS CashMoveID, CAST(l.Amount AS decimal(12,2)) AS Amount,
+        CONVERT(char(10), c.invDate, 23) AS DateText, c.PaymentMethodID, c.BusinessDayID,
+        l.IsVoided, c.IsReversed, c.ReversalOfCashMoveId,
+        CASE WHEN l.EntryDirection=N'credit' AND l.RefType=N'TblCashMove' AND l.RefID=c.ID
+          AND c.inOut=N'in' AND c.invType=N'ايرادات' AND c.GrandTolal=l.Amount AND CONVERT(date,c.invDate)=l.EntryDate
+          THEN 1 ELSE 0 END AS ExactLink
+      FROM dbo.TblCashMove c WITH (UPDLOCK,HOLDLOCK)
+      INNER JOIN dbo.TblEmpLedgerEntry l WITH (UPDLOCK,HOLDLOCK)
         ON l.CashMoveID = c.ID
        AND l.EmpID = c.EmpID
        AND l.BranchID = c.BranchID
       WHERE c.EmpID = @empId
         AND c.BranchID = @branchId
         AND l.EntryReason = @entryReason
-        AND l.IsVoided = 0
         AND CHARINDEX(@marker, c.Notes) > 0
       ORDER BY l.ID DESC
     `);
 
   if (result.recordset.length === 0) return null;
   const row = result.recordset[0];
+  if (result.recordset.length !== 1 || row.IsVoided || row.IsReversed || row.ReversalOfCashMoveId != null || Number(row.ExactLink) !== 1) {
+    throw new EmployeeLedgerAdvanceRepaymentError('مفتاح السداد السابق ملغى أو غير قابل للتحقق');
+  }
   return {
     cashMoveId: Number(row.CashMoveID),
     ledgerEntryId: Number(row.LedgerEntryID),
-    amount: roundMoney(Number(row.Amount)),
+    amount: roundMoney(Number(row.Amount)), date: String(row.DateText),
+    methodId: Number(row.PaymentMethodID), businessDayId: row.BusinessDayID == null ? null : Number(row.BusinessDayID),
   };
 }
 
@@ -164,14 +170,17 @@ export async function executeAdvanceRepayment(params: {
     );
   }
 
-  if (!params.empId || params.empId <= 0) {
+  if (!Number.isSafeInteger(params.empId) || params.empId <= 0 || params.empId > 2147483647) {
     throw new EmployeeLedgerAdvanceRepaymentError('يجب اختيار الموظف');
   }
-  if (!params.amount || params.amount <= 0) {
+  if (!Number.isFinite(params.amount) || params.amount <= 0 || params.amount > 99999999.99 || Math.abs(params.amount*100-Math.round(params.amount*100)) > 1e-6) {
     throw new EmployeeLedgerAdvanceRepaymentError('يجب إدخال مبلغ صحيح أكبر من صفر');
   }
-  if (!params.paymentMethodId || params.paymentMethodId <= 0) {
+  if (!Number.isSafeInteger(params.paymentMethodId) || params.paymentMethodId <= 0 || params.paymentMethodId > 2147483647) {
     throw new EmployeeLedgerAdvanceRepaymentError('يجب اختيار طريقة الدفع');
+  }
+  if (!Number.isSafeInteger(params.branchId) || params.branchId<=0 || params.branchId>2147483647 || !params.businessDayId || !Number.isSafeInteger(params.businessDayId) || params.businessDayId<=0 || params.businessDayId>2147483647) {
+    throw new EmployeeLedgerAdvanceRepaymentError('يجب تحديد يوم عمل صالح قبل تسجيل رد السلفة');
   }
   if (!DATE_RE.test(params.date)) {
     throw new EmployeeLedgerAdvanceRepaymentError('date يجب أن يكون بصيغة YYYY-MM-DD');
@@ -184,6 +193,7 @@ export async function executeAdvanceRepayment(params: {
     throw new EmployeeLedgerAdvanceRepaymentError('مفتاح منع التكرار غير صالح');
   }
 
+  if (params.notes?.toLowerCase().includes(ADVANCE_REPAYMENT_IDEMPOTENCY_PREFIX)) throw new EmployeeLedgerAdvanceRepaymentError('الملاحظات تحتوي على علامة محجوزة للسداد');
   const amount = roundMoney(params.amount);
   const db = await getPool();
   const tenantId = await resolveLegacyBranchTenantId(params.branchId);
@@ -202,19 +212,6 @@ export async function executeAdvanceRepayment(params: {
   }
   const employeeName = String(empResult.recordset[0].EmpName);
 
-  const pmResult = await db
-    .request()
-    .input('paymentMethodId', sql.Int, params.paymentMethodId)
-    .input('tenantId', sql.UniqueIdentifier, tenantId)
-    .query(`
-      SELECT PaymentID
-      FROM dbo.TblPaymentMethods
-      WHERE PaymentID = @paymentMethodId AND TenantId = @tenantId
-    `);
-  if (pmResult.recordset.length === 0) {
-    throw new EmployeeLedgerAdvanceRepaymentError('طريقة الدفع غير موجودة');
-  }
-
   const invTime = getCairoInvTimeDotStr();
   const cashNotes = buildCashMoveNotes(employeeName, params.notes, params.idempotencyKey);
 
@@ -222,6 +219,20 @@ export async function executeAdvanceRepayment(params: {
   await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
 
   try {
+    // Ordinary repayment is a real cash receipt, not a historical edit.
+    // Serialize with business-day close; an old closed-day correction needs a distinct audited command.
+    const { lockOpenBusinessDay } = await import('@/modules/operations/infra/businessDayLock');
+    const day=await lockOpenBusinessDay(transaction,{branchId:params.branchId,businessDayId:params.businessDayId});
+    if(day.newDay!==params.date)throw new EmployeeLedgerAdvanceRepaymentError('تاريخ السداد لا يطابق يوم العمل المفتوح');
+    const pmResult=await new sql.Request(transaction)
+      .input('paymentMethodId',sql.Int,params.paymentMethodId)
+      .input('tenantId',sql.UniqueIdentifier,tenantId).query(`
+       SELECT PaymentID FROM dbo.TblPaymentMethods WITH(UPDLOCK,HOLDLOCK)
+       WHERE PaymentID=@paymentMethodId AND TenantId=@tenantId
+        AND NOT EXISTS(SELECT 1 FROM dbo.TblSettingValues WITH(UPDLOCK,HOLDLOCK)
+          WHERE Name=N'SplitClearingMethodID' AND (TRY_CONVERT(int,Value)=@paymentMethodId OR TRY_CONVERT(int,Value) IS NULL))
+      `);
+    if(pmResult.recordset.length!==1)throw new EmployeeLedgerAdvanceRepaymentError('طريقة الدفع غير موجودة أو ليست طريقة تحصيل حقيقية');
     const idemKey = params.idempotencyKey?.trim() || null;
     if (idemKey) {
       const existing = await findExistingByIdempotencyKey(transaction, {
@@ -230,6 +241,9 @@ export async function executeAdvanceRepayment(params: {
         idempotencyKey: idemKey,
       });
       if (existing) {
+        if (existing.amount !== amount || existing.date !== params.date || existing.methodId !== params.paymentMethodId || existing.businessDayId !== params.businessDayId) {
+          throw new EmployeeLedgerAdvanceRepaymentError('مفتاح السداد مستخدم بطلب مختلف');
+        }
         const bal = await getEmployeeBranchBalance(
           params.empId,
           params.branchId,
@@ -365,118 +379,85 @@ export async function voidAdvanceRepayment(params: {
   createdByUserId?: number | null;
   businessDayId: number | null;
   branchId: number;
+  date: string;
 }): Promise<{ success: true; reverseCashMoveId: number }> {
   if (!isEmployeeLedgerDualWriteEnabled()) {
-    throw new EmployeeLedgerAdvanceRepaymentError(
-      'ميزة رد السلفة تتطلب تفعيل EMP_LEDGER_DUAL_WRITE_ENABLED=true',
-    );
+    throw new EmployeeLedgerAdvanceRepaymentError('ميزة رد السلفة تتطلب تفعيل EMP_LEDGER_DUAL_WRITE_ENABLED=true');
   }
   const reason = params.reason.trim();
-  if (!reason) {
-    throw new EmployeeLedgerAdvanceRepaymentError('سبب الإلغاء مطلوب');
-  }
-
+  if (!reason) throw new EmployeeLedgerAdvanceRepaymentError('سبب الإلغاء مطلوب');
+  if (!Number.isSafeInteger(params.ledgerEntryId) || params.ledgerEntryId<=0 || params.ledgerEntryId>2147483647 || !params.businessDayId || !Number.isSafeInteger(params.businessDayId) || !DATE_RE.test(params.date)) throw new EmployeeLedgerAdvanceRepaymentError('يوم إلغاء رد السلفة غير صالح');
   const db = await getPool();
   const tenantId = await resolveLegacyBranchTenantId(params.branchId);
   const transaction = new sql.Transaction(db);
   await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
-
   try {
+    // Same OPEN business day only. A later real return requires a separate
+    // dated compensating command, never rewriting a closed day by accident.
+    const { lockOpenBusinessDay } = await import('@/modules/operations/infra/businessDayLock');
+    const day = await lockOpenBusinessDay(transaction, {branchId:params.branchId,businessDayId:params.businessDayId});
+    if (day.newDay !== params.date) throw new EmployeeLedgerAdvanceRepaymentError('تاريخ الإلغاء لا يطابق يوم العمل');
     const led = await new sql.Request(transaction)
-      .input('id', sql.Int, params.ledgerEntryId)
-      .input('reason', sql.NVarChar(40), EMP_LEDGER_REASON_ADVANCE_REPAYMENT)
+      .input('id',sql.Int,params.ledgerEntryId)
+      .input('branch',sql.Int,params.branchId)
+      .input('tenant',sql.UniqueIdentifier,tenantId)
+      .input('day',sql.Int,params.businessDayId)
+      .input('date',sql.Date,params.date)
       .query(`
-        SELECT ID, EmpID, BranchID, CashMoveID, CAST(Amount AS decimal(12,2)) AS Amount,
-               IsVoided, EntryDate
-        FROM dbo.TblEmpLedgerEntry WITH (UPDLOCK, HOLDLOCK)
-        WHERE ID = @id AND EntryReason = @reason
+        SELECT TOP(2) l.ID,l.EmpID,l.CashMoveID,CAST(l.Amount AS decimal(12,2)) Amount,
+          c.PaymentMethodID,c.ExpINID,c.invID,c.ShiftMoveID
+        FROM dbo.TblEmpLedgerEntry l WITH (UPDLOCK,HOLDLOCK)
+        JOIN dbo.TblCashMove c WITH (UPDLOCK,HOLDLOCK) ON c.ID=l.CashMoveID
+        JOIN dbo.TblEmp e ON e.EmpID=l.EmpID AND e.TenantId=@tenant
+        JOIN dbo.TblExpINCat cat ON cat.ExpINID=c.ExpINID AND cat.TenantId=@tenant
+        JOIN dbo.TblPaymentMethods pm ON pm.PaymentID=c.PaymentMethodID AND pm.TenantId=@tenant
+          AND NOT EXISTS(SELECT 1 FROM dbo.TblSettingValues WITH(UPDLOCK,HOLDLOCK) WHERE Name=N'SplitClearingMethodID' AND (TRY_CONVERT(int,Value)=c.PaymentMethodID OR TRY_CONVERT(int,Value) IS NULL))
+        WHERE l.ID=@id AND l.BranchID=@branch AND l.EntryReason=N'advance_repayment'
+        AND l.EntryDirection=N'credit' AND l.IsVoided=0 AND l.RefType=N'TblCashMove'
+        AND l.RefID=c.ID AND l.EntryDate=@date AND c.BranchID=@branch AND c.EmpID=l.EmpID
+        AND c.invDate=@date AND c.BusinessDayID=@day AND c.ShiftMoveID IS NULL
+        AND c.inOut=N'in' AND c.invType=N'ايرادات' AND c.GrandTolal=l.Amount AND l.Amount>0
+        AND ISNULL(c.IsReversed,0)=0 AND c.ReversalOfCashMoveId IS NULL
+        AND cat.ExpINType=N'ايرادات' AND cat.CatName=N'رد سلفة'
+        AND NOT EXISTS(SELECT 1 FROM dbo.TblCashMove peer WITH(UPDLOCK,HOLDLOCK) WHERE peer.ReversalOfCashMoveId=c.ID)
+        AND (SELECT COUNT(*) FROM dbo.TblEmpLedgerEntry peer WITH(UPDLOCK,HOLDLOCK)
+          WHERE peer.CashMoveID=c.ID AND peer.IsVoided=0)=1
       `);
-    const row = led.recordset[0] as
-      | {
-          ID: number;
-          EmpID: number;
-          BranchID: number;
-          CashMoveID: number | null;
-          Amount: number;
-          IsVoided: boolean;
-          EntryDate: Date;
-        }
-      | undefined;
-    if (!row) {
-      throw new EmployeeLedgerAdvanceRepaymentError('قيد رد السلفة غير موجود');
-    }
-    if (Number(row.BranchID) !== params.branchId) {
-      throw new EmployeeLedgerAdvanceRepaymentError('الفرع لا يطابق قيد رد السلفة');
-    }
-    if (row.IsVoided) {
-      throw new EmployeeLedgerAdvanceRepaymentError('القيد ملغى مسبقًا');
-    }
-
-    const amount = roundMoney(Number(row.Amount));
-    const empId = Number(row.EmpID);
-    const cashMoveId = row.CashMoveID != null ? Number(row.CashMoveID) : null;
-
-    await new sql.Request(transaction)
-      .input('id', sql.Int, params.ledgerEntryId)
-      .input('voidReason', sql.NVarChar(400), reason)
-      .query(`
-        UPDATE dbo.TblEmpLedgerEntry
-        SET IsVoided = 1, VoidReason = @voidReason, UpdatedAt = SYSDATETIME()
-        WHERE ID = @id AND IsVoided = 0
+    if (led.recordset.length !== 1) throw new EmployeeLedgerAdvanceRepaymentError('لا يمكن إثبات قيد السداد وحركة الخزنة في نفس اليوم المفتوح');
+    const row=led.recordset[0];
+    const amount=roundMoney(Number(row.Amount)), empId=Number(row.EmpID), cashMoveId=Number(row.CashMoveID);
+    const ledgerUpdate=await new sql.Request(transaction).input('id',sql.Int,params.ledgerEntryId)
+      .input('reason',sql.NVarChar(400),reason).query(`
+        UPDATE dbo.TblEmpLedgerEntry SET IsVoided=1,VoidReason=@reason,UpdatedAt=SYSDATETIME()
+        WHERE ID=@id AND IsVoided=0
       `);
-
-    const expInId = await ensureAdvanceRepaymentIncomeCategory(transaction, tenantId);
-    // Reverse treasury: same category, cash-out (not sales / not operating expense).
-    const newInvID = await allocateInvID(transaction, 'TblCashMove', 'ايرادات', 5000);
-    const invTime = getCairoInvTimeDotStr();
-    const entryDate =
-      row.EntryDate instanceof Date
-        ? row.EntryDate.toISOString().slice(0, 10)
-        : String(row.EntryDate).slice(0, 10);
-
-    const reverseNotes = `عكس رد سلفة — إلغاء قيد #${params.ledgerEntryId}${
-      cashMoveId ? ` / CashMove#${cashMoveId}` : ''
-    }: ${reason}`;
-
-    const cashInsert = await new sql.Request(transaction)
-      .input('invID', sql.Int, newInvID)
-      .input('invType', sql.NVarChar(20), 'ايرادات')
-      .input('invDate', sql.Date, entryDate)
-      .input('invTime', sql.NVarChar(50), invTime)
-      .input('ClientID', sql.Int, null)
-      .input('ExpINID', sql.Int, expInId)
-      .input('GrandTolal', sql.Decimal(10, 2), amount)
-      .input('inOut', sql.NVarChar(5), 'out')
-      .input('Notes', sql.NVarChar(sql.MAX), reverseNotes)
-      .input('ShiftMoveID', sql.Int, null)
-      .input('PaymentMethodID', sql.Int, null)
-      .input('EmpID', sql.Int, empId)
-      .input('BranchID', sql.Int, params.branchId)
-      .input('BusinessDayID', sql.Int, params.businessDayId)
+    if(ledgerUpdate.rowsAffected[0]!==1) throw new EmployeeLedgerAdvanceRepaymentError('تعذر إلغاء قيد السداد');
+    const cashUpdate=await new sql.Request(transaction).input('id',sql.Int,cashMoveId)
+      .query('UPDATE dbo.TblCashMove SET IsReversed=1 WHERE ID=@id AND ISNULL(IsReversed,0)=0 AND ReversalOfCashMoveId IS NULL');
+    if(cashUpdate.rowsAffected[0]!==1) throw new EmployeeLedgerAdvanceRepaymentError('تعذر إلغاء حركة السداد');
+    const newInvID=await allocateInvID(transaction,'TblCashMove','ايرادات',5000);
+    // Canonical treasury reversal: retain both receipt identities, same method
+    // and direction, negative amount. Signed drawer nets; live reports ignore both.
+    const reversal=await new sql.Request(transaction)
+      .input('invID',sql.Int,newInvID).input('date',sql.Date,params.date)
+      .input('time',sql.NVarChar(50),getCairoInvTimeDotStr())
+      .input('cat',sql.Int,Number(row.ExpINID)).input('amount',sql.Decimal(10,2),-amount)
+      .input('notes',sql.NVarChar(sql.MAX),`عكس رد سلفة — إلغاء قيد #${params.ledgerEntryId} / CashMove#${cashMoveId}: ${reason}`)
+      .input('method',sql.Int,Number(row.PaymentMethodID)).input('emp',sql.Int,empId)
+      .input('branch',sql.Int,params.branchId).input('day',sql.Int,params.businessDayId)
+      .input('original',sql.Int,cashMoveId)
       .query(`
-        INSERT INTO [dbo].[TblCashMove] (
-          invID, invType, invDate, invTime, ClientID,
-          ExpINID, GrandTolal, inOut, Notes, ShiftMoveID, PaymentMethodID, EmpID,
-          BranchID, BusinessDayID
-        )
+        INSERT dbo.TblCashMove(invID,invType,invDate,invTime,ClientID,ExpINID,GrandTolal,inOut,Notes,ShiftMoveID,
+           PaymentMethodID,EmpID,BranchID,BusinessDayID,IsReversed,ReversalOfCashMoveId)
         OUTPUT INSERTED.ID
-        VALUES (
-          @invID, @invType, @invDate, @invTime, @ClientID,
-          @ExpINID, @GrandTolal, @inOut, @Notes, @ShiftMoveID, @PaymentMethodID, @EmpID,
-          @BranchID, @BusinessDayID
-        )
+        VALUES(@invID,N'ايرادات',@date,@time,NULL,@cat,@amount,N'in',@notes,NULL,@method,@emp,@branch,@day,0,@original)
       `);
-
     await transaction.commit();
-    return { success: true, reverseCashMoveId: Number(cashInsert.recordset[0].ID) };
-  } catch (err) {
-    try {
-      await transaction.rollback();
-    } catch {
-      /* ignore */
-    }
+    return {success:true,reverseCashMoveId:Number(reversal.recordset[0].ID)};
+  } catch(err) {
+    try {await transaction.rollback();} catch {/* already rolled back */}
     if (err instanceof EmployeeLedgerAdvanceRepaymentError) throw err;
-    const message = err instanceof Error ? err.message : String(err);
+    const message=err instanceof Error?err.message:String(err);
     throw new EmployeeLedgerAdvanceRepaymentError(`فشل إلغاء رد السلفة: ${message}`);
   }
 }

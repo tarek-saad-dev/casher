@@ -77,8 +77,11 @@ function lineGrossAmount(line: DetailLineForAllocation): number {
 }
 
 /**
- * Distribute `targetTotal` across weights proportionally with deterministic
- * piaster remainder applied to the largest weight (ties → highest detailId).
+ * Apportion a currency total in integer cents, preserving signed return-line weights.
+ * Floor each exact quota, then assign remainder cents individually to the largest
+ * fractional remainder (ties → larger weight, then highest stable detailId).
+ * Unlike independent rounding + one residual adjustment, a nonnegative weight
+ * can never receive a negative amount.
  */
 export function distributeProportionally(
   items: { detailId: number; weight: number }[],
@@ -87,55 +90,49 @@ export function distributeProportionally(
   const result = new Map<number, number>();
   if (items.length === 0) return result;
 
-  const safeTarget = roundMoney(safeMoney(targetTotal));
-  if (safeTarget <= 0) {
+  const zero = BigInt(0), one = BigInt(1);
+  const targetMinor = Math.round(roundMoney(safeMoney(targetTotal)) * 100);
+  if (targetMinor <= 0) {
+    // Preserve historical zero/refund-total contract.
     for (const item of items) result.set(item.detailId, 0);
     return result;
   }
-
-  const totalWeight = items.reduce((sum, item) => sum + safeMoney(item.weight), 0);
-  if (totalWeight === 0) {
+  if (!Number.isSafeInteger(targetMinor)) throw new Error('invoice allocation exceeds safe currency precision');
+  if (new Set(items.map(item => item.detailId)).size !== items.length) throw new Error('duplicate invoice detail identity');
+  const weighted = items.map(item => {
+    // Actual caller weights are rounded service-line currency amounts.
+    const weightMinor = Math.round(safeMoney(item.weight) * 100);
+    if (!Number.isSafeInteger(weightMinor)) throw new Error('invoice line exceeds safe currency precision');
+    return { detailId: item.detailId, weight: BigInt(weightMinor) };
+  });
+  const signedDenominator = weighted.reduce((sum,row) => sum + row.weight, zero);
+  if (signedDenominator === zero) {
+    // Equal positive and negative service lines have no allocation denominator.
     for (const item of items) result.set(item.detailId, 0);
     return result;
   }
-
-  const raw = items.map((item) => ({
-    detailId: item.detailId,
-    weight: safeMoney(item.weight),
-    amount: (safeTarget * safeMoney(item.weight)) / totalWeight,
-  }));
-
-  const rounded = raw.map((row) => ({
-    detailId: row.detailId,
-    weight: row.weight,
-    amount: roundMoney(row.amount),
-  }));
-
-  let remainder = roundMoney(
-    safeTarget - rounded.reduce((sum, row) => sum + row.amount, 0)
-  );
-
-  if (remainder !== 0) {
-    const remainderTarget = [...rounded].sort((a, b) => {
-      if (b.weight !== a.weight) return b.weight - a.weight;
-      return b.detailId - a.detailId;
-    })[0];
-    if (remainderTarget) {
-      const idx = rounded.findIndex((row) => row.detailId === remainderTarget.detailId);
-      if (idx >= 0) {
-        rounded[idx] = {
-          ...rounded[idx],
-          amount: roundMoney(rounded[idx].amount + remainder),
-        };
-        remainder = roundMoney(
-          safeTarget - rounded.reduce((sum, row) => sum + row.amount, 0)
-        );
-      }
-    }
-  }
-
-  for (const row of rounded) {
-    result.set(row.detailId, row.amount);
+  // Keep the established proportional sign behavior for historical return lines.
+  const denominator = signedDenominator < zero ? -signedDenominator : signedDenominator;
+  const target = BigInt(targetMinor);
+  const rows = weighted.map(row => {
+    const numerator = target * (signedDenominator < zero ? -row.weight : row.weight);
+    let cents = numerator / denominator;
+    // BigInt division truncates toward zero; signed quotas need a mathematical floor.
+    if (numerator < zero && numerator % denominator !== zero) cents -= one;
+    return { ...row, cents, remainder: numerator - cents * denominator };
+  });
+  const leftover = Number(target - rows.reduce((sum,row) => sum + row.cents,zero));
+  if (!Number.isInteger(leftover) || leftover < 0 || leftover >= rows.length) throw new Error('invoice allocation remainder invalid');
+  const ranked = [...rows].sort((a,b) => {
+    if (a.remainder !== b.remainder) return a.remainder > b.remainder ? -1 : 1;
+    if (a.weight !== b.weight) return a.weight > b.weight ? -1 : 1;
+    return b.detailId - a.detailId;
+  });
+  for (let index=0;index<leftover;index++) ranked[index].cents += one;
+  for (const row of rows) {
+    const cents = Number(row.cents);
+    if (!Number.isSafeInteger(cents) || Math.round((cents/100)*100) !== cents) throw new Error('allocated invoice line exceeds safe currency precision');
+    result.set(row.detailId, cents/100);
   }
   return result;
 }
