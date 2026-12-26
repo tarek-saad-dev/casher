@@ -95,6 +95,26 @@ describe('sendSaleCustomerReceipt', () => {
     expect(Object.keys(body).sort()).toEqual(['message', 'metadata', 'phone']);
   });
 
+  it('adds the CUT CLUB coins line under the saved template text', async () => {
+    lookupActiveMessageTemplate.mockResolvedValue({ content: 'أستاذ {{customerName}}\nشكرًا ليك\n', source: 'global_db' } as never);
+    await sendSaleCustomerReceipt({
+      phone: '01557994946',
+      customerName: 'طارق',
+      invoiceId: 10026,
+      total: 250,
+      branchId: 3,
+      cutClubText: '🎁 هديتك من CUT CLUB: كسبت 27 كوين من الزيارة دي',
+    });
+    const body = sendWhatsAppMessage.mock.calls[0][0] as { message: string };
+    expect(body.message).toBe('أستاذ طارق\nشكرًا ليك\n\n🎁 هديتك من CUT CLUB: كسبت 27 كوين من الزيارة دي');
+  });
+
+  it('sends the receipt unchanged without a coins line', async () => {
+    await sendSaleCustomerReceipt({ phone: '01557994946', customerName: 'طارق', invoiceId: 10027, total: 250, branchId: 3 });
+    const body = sendWhatsAppMessage.mock.calls[0][0] as { message: string };
+    expect(body.message).toBe('أستاذ طارق\nنورت Cut Salon ودايمًا منورنا 🙏✨');
+  });
+
   it('does not treat disabled/failure as success', async () => {
     getWhatsAppConfig.mockReturnValue(config({ enabled: false }));
     const disabled = await sendSaleCustomerReceipt({

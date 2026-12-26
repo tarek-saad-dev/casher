@@ -38,6 +38,11 @@ export type SendTemplateMessageInput = {
   variables: Record<string, unknown>;
   metadata?: Record<string, unknown>;
   context?: SendTemplateMessageContext;
+  /**
+   * Text added under the rendered template, after an empty line (CUT CLUB coins line on the sale receipt).
+   * Added after rendering, so it shows whatever template the admin saved.
+   */
+  appendText?: string;
 };
 
 export type SendTemplateMessageDeps = {
@@ -172,6 +177,8 @@ async function composeAndSend(
       },
     });
     text = composed.text;
+    const extra = typeof input.appendText === 'string' ? input.appendText.trim() : '';
+    if (extra) text = `${text.trimEnd()}\n\n${extra}`;
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.log(`[whatsapp] Template ${templateKey} skipped: validation — ${message}`);

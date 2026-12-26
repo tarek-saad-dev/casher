@@ -16,6 +16,7 @@ import {
 import type { TargetRecalcScope } from '@/lib/payroll/employee-target/employee-target-recalc-scope';
 import type { InvoicePaymentAllocationInput } from './legacySaleRepository';
 import { queueReferralTreeSync } from '@/lib/referrals/tree/treeEngine';
+import { saleReceiptCoinsLine } from '@/lib/cut-club/saleReceiptCoins';
 
 export type SalePostCommitEffectsInput = {
   invID: number;
@@ -162,6 +163,10 @@ export function runSalePostCommitEffects(input: SalePostCommitEffectsInput): voi
               `);
             const isFirstTime = (priorInvResult.recordset[0]?.cnt as number) === 0;
 
+            // Read after the earn procedure above has written its ledger rows, so the number is the real one.
+            const cutClubText = input.cutClubVoucherRedeemed
+              ? undefined
+              : await saleReceiptCoinsLine(invID, invType, clientId);
             await sendSaleCustomerReceipt({
               phone,
               customerName,
@@ -172,6 +177,7 @@ export function runSalePostCommitEffects(input: SalePostCommitEffectsInput): voi
               employeeNames,
               branchName,
               branchId,
+              cutClubText,
             });
 
             if (isFirstTime) {
