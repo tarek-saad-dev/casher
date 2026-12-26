@@ -24,7 +24,7 @@ import { canAssignDayAttendance, canGenerateDayPayroll } from '@/lib/hr/employee
 import { cn } from '@/lib/utils';
 
 const fmt = (n: number) =>
-  new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
+  new Intl.NumberFormat('ar-EG-u-nu-latn', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
 
 const AR_MONTHS = [
   'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',

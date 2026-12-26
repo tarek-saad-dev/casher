@@ -31,7 +31,7 @@ interface PastDateTransferModalProps {
 function formatAmount(value: string): string {
   const n = parseFloat(value);
   if (!value || Number.isNaN(n)) return '—';
-  return new Intl.NumberFormat('ar-EG', {
+  return new Intl.NumberFormat('ar-EG-u-nu-latn', {
     minimumFractionDigits: 0,
     maximumFractionDigits: 2,
   }).format(n);

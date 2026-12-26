@@ -26,7 +26,7 @@ const EMPLOYEES_PER_PAGE = 16;
 function formatCurrency(amount: number): string {
   const safe = Number.isFinite(amount) ? amount : 0;
   return (
-    new Intl.NumberFormat('ar-EG', {
+    new Intl.NumberFormat('ar-EG-u-nu-latn', {
       style: 'decimal',
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
@@ -58,7 +58,7 @@ function escapeHtml(value: string): string {
 }
 
 function formatGeneratedAt(date: Date): string {
-  return date.toLocaleString('ar-EG', {
+  return date.toLocaleString('ar-EG-u-nu-latn', {
     year: 'numeric',
     month: 'long',
     day: 'numeric',

@@ -44,7 +44,7 @@ interface RecentInvoiceCardProps {
 }
 
 function formatCurrency(amount: number) {
-  return `${amount.toLocaleString('ar-EG')} جنيه`;
+  return `${amount.toLocaleString('ar-EG-u-nu-latn')} جنيه`;
 }
 
 export default function RecentInvoiceCard({

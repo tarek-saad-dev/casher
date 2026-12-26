@@ -170,7 +170,7 @@ export function QueueTicketPrint({ data, preview = false }: Props) {
   } = data;
 
   const dateLabel = queueDate
-    ? new Date(queueDate).toLocaleDateString('ar-EG', {
+    ? new Date(queueDate).toLocaleDateString('ar-EG-u-nu-latn', {
         weekday: 'long',
         year: 'numeric',
         month: 'long',

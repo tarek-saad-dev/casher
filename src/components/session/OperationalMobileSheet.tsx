@@ -58,7 +58,7 @@ export default function OperationalMobileSheet({ open, onClose }: OperationalMob
   const startedAt = formatShiftStartTime(shift?.StartDate, shift?.StartTime);
   const elapsed = formatShiftElapsed(shift?.StartDate, shift?.StartTime, now);
   const dayLabel = day?.NewDay
-    ? new Date(day.NewDay).toLocaleDateString('ar-EG', {
+    ? new Date(day.NewDay).toLocaleDateString('ar-EG-u-nu-latn', {
         weekday: 'long',
         day: 'numeric',
         month: 'long',

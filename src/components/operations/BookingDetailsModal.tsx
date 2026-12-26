@@ -255,7 +255,7 @@ export function BookingDetailsModal({ item, onClose, onDelete, onEdit, onCancel,
   const formatDate = (dateStr: string) => {
     if (!dateStr) return '—';
     const date = new Date(dateStr);
-    return date.toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric' });
+    return date.toLocaleDateString('ar-EG-u-nu-latn', { year: 'numeric', month: 'long', day: 'numeric' });
   };
 
   // Use normalized display fields if available, otherwise fall back to parsing ISO strings
@@ -278,7 +278,7 @@ export function BookingDetailsModal({ item, onClose, onDelete, onEdit, onCancel,
       }
       return timeStr;
     }
-    return date.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+    return date.toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' });
   };
 
   // Calculate duration

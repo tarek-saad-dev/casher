@@ -8,7 +8,7 @@ import { groupTreasuryCashInSources } from '@/lib/treasury/professionalCashInGro
 import type { TreasuryIncomeItem } from '@/lib/treasury/incomeBreakdown';
 import type { DailyTreasuryData } from '@/lib/types/treasury';
 
-const money = new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const money = new Intl.NumberFormat('ar-EG-u-nu-latn', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const cents = (n: number) => Math.round(n * 100);
 
 const sectionTone = {

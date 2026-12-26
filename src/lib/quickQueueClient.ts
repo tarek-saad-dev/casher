@@ -25,7 +25,7 @@ export function createQueueResponseToPrintData(
 }
 
 export function formatQuickQueueSuccessToast(ticket: CreateQueueResponse): string {
-  const time = new Date(ticket.estimatedStartTime).toLocaleTimeString('ar-EG', {
+  const time = new Date(ticket.estimatedStartTime).toLocaleTimeString('ar-EG-u-nu-latn', {
     hour: '2-digit',
     minute: '2-digit',
     hour12: true,

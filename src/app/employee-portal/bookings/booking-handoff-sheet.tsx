@@ -244,7 +244,7 @@ export default function BookingHandoffSheet({ booking, open, onClose, onSent }: 
 
   function formatCandidateTime(iso: string) {
     const date = new Date(iso);
-    return new Intl.DateTimeFormat('ar-EG', {
+    return new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
       timeZone: 'Africa/Cairo', hour: 'numeric', minute: '2-digit',
     }).format(date);
   }

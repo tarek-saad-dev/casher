@@ -41,7 +41,7 @@ function upcomingDates(timeZone: string): string[] {
 
 function formatDateAr(ymd: string): string {
   try {
-    return new Intl.DateTimeFormat('ar-EG', { weekday: 'long', day: 'numeric', month: 'long' }).format(
+    return new Intl.DateTimeFormat('ar-EG-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long' }).format(
       new Date(`${ymd}T12:00:00Z`),
     );
   } catch {

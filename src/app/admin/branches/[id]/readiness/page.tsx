@@ -182,7 +182,7 @@ export default function BranchReadinessPage() {
               <span className="text-sm font-semibold">{readiness.branchCode}</span>
               <span className="text-sm text-muted-foreground">Score {readiness.score}%</span>
               <span className="text-xs text-muted-foreground">
-                آخر تقييم: {new Date(readiness.evaluatedAt).toLocaleString('ar-EG')}
+                آخر تقييم: {new Date(readiness.evaluatedAt).toLocaleString('ar-EG-u-nu-latn')}
               </span>
             </div>
             <ul className="mt-3 grid gap-2 text-sm sm:grid-cols-3">

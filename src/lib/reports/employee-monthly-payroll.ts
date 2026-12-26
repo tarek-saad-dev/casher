@@ -214,7 +214,7 @@ function formatHoursAr(hours: number): string {
 }
 
 function formatMoneyPlain(value: number): string {
-  return new Intl.NumberFormat('ar-EG', {
+  return new Intl.NumberFormat('ar-EG-u-nu-latn', {
     maximumFractionDigits: 2,
     minimumFractionDigits: 0,
   }).format(value);

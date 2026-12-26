@@ -10,7 +10,7 @@ interface Props {
 }
 
 const fmt = (n: number) =>
-  new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 0 }).format(n);
+  new Intl.NumberFormat('ar-EG-u-nu-latn', { minimumFractionDigits: 0 }).format(n);
 
 const METHOD_ICONS: Record<string, React.ReactNode> = {
   كاش: <Coins className="w-4 h-4 text-success" />,

@@ -458,7 +458,7 @@ export default function ExpensesPage() {
 
   // ──── Format date ────
   const fmtDate = (d: string) => {
-    try { return new Date(d).toLocaleDateString('ar-EG'); } catch { return d; }
+    try { return new Date(d).toLocaleDateString('ar-EG-u-nu-latn'); } catch { return d; }
   };
 
   return (
@@ -487,7 +487,7 @@ export default function ExpensesPage() {
                 <TrendingDown className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                 <span className="text-[9px] sm:text-[10px] font-medium">إجمالي</span>
               </div>
-              <p className="text-sm sm:text-lg font-black truncate">{totalExpenses.toLocaleString('ar-EG')} ج.م</p>
+              <p className="text-sm sm:text-lg font-black truncate">{totalExpenses.toLocaleString('ar-EG-u-nu-latn')} ج.م</p>
               <p className="text-[9px] sm:text-[10px] text-muted-foreground">{expenses.length} عملية</p>
             </div>
             <div className="rounded-lg border border-border p-2 sm:p-2.5 bg-background">
@@ -495,14 +495,14 @@ export default function ExpensesPage() {
                 <Banknote className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                 <span className="text-[9px] sm:text-[10px] font-medium">كاش</span>
               </div>
-              <p className="text-sm sm:text-lg font-bold truncate">{totalCash.toLocaleString('ar-EG')} ج.م</p>
+              <p className="text-sm sm:text-lg font-bold truncate">{totalCash.toLocaleString('ar-EG-u-nu-latn')} ج.م</p>
             </div>
             <div className="rounded-lg border border-border p-2 sm:p-2.5 bg-background">
               <div className="flex items-center gap-1 sm:gap-1.5 text-muted-foreground mb-1">
                 <CreditCard className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                 <span className="text-[9px] sm:text-[10px] font-medium">فيزا</span>
               </div>
-              <p className="text-sm sm:text-lg font-bold truncate">{totalVisa.toLocaleString('ar-EG')} ج.م</p>
+              <p className="text-sm sm:text-lg font-bold truncate">{totalVisa.toLocaleString('ar-EG-u-nu-latn')} ج.م</p>
             </div>
           </div>
         </div>
@@ -733,7 +733,7 @@ export default function ExpensesPage() {
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0 mr-2">
                         <span className="text-sm font-black text-destructive">
-                          {exp.GrandTolal?.toLocaleString('ar-EG')} ج.م
+                          {exp.GrandTolal?.toLocaleString('ar-EG-u-nu-latn')} ج.م
                         </span>
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>

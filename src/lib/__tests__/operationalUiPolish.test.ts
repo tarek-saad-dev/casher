@@ -28,8 +28,8 @@ describe('operational UX helpers', () => {
 
   it('formats start clock time', () => {
     const clock = formatShiftStartTime('2026-08-25', '11:04 AM') || '';
-    // ar-EG may emit Latin or Eastern Arabic digits
-    expect(clock.replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d).toString())).toMatch(
+    expect(clock).not.toMatch(/[\u0660-\u0669\u06f0-\u06f9]/);
+    expect(clock).toMatch(
       /11:04/,
     );
   });

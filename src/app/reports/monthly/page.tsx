@@ -18,7 +18,7 @@ const YEARS = Array.from({ length: 7 }, (_, i) => new Date().getFullYear() - 3 +
 
 // Currency formatter
 const formatCurrency = (amount: number): string => {
-  return new Intl.NumberFormat('ar-EG', {
+  return new Intl.NumberFormat('ar-EG-u-nu-latn', {
     style: 'decimal',
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,

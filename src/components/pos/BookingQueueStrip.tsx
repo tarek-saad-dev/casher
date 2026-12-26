@@ -41,7 +41,7 @@ export function queueTimeLabel(minutesFromNow: number): string {
 }
 
 function money(n: number): string {
-  return `${new Intl.NumberFormat('ar-EG', { maximumFractionDigits: 2 }).format(n)} ج`;
+  return `${new Intl.NumberFormat('ar-EG-u-nu-latn', { maximumFractionDigits: 2 }).format(n)} ج`;
 }
 
 /** Bookings around now, ready to charge in one tap. Hidden when switched off or empty. */

@@ -957,7 +957,7 @@ export function ScheduleControlModal({ open, onClose, initialDate, onApplied }: 
                                   </div>
                                   <div>
                                     <span style={{ color: 'var(--muted-foreground)' }}>
-                                      {new Date(qt.estimatedStartTime).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Africa/Cairo' })}
+                                      {new Date(qt.estimatedStartTime).toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Africa/Cairo' })}
                                     </span>
                                   </div>
                                 </div>

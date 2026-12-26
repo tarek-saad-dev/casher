@@ -16,7 +16,7 @@ type ProductReport = {
   invoices: Array<{ invoiceId: number; invoiceDate: string; amount: number }>;
 };
 
-const currency = new Intl.NumberFormat('ar-EG', { style: 'currency', currency: 'EGP' });
+const currency = new Intl.NumberFormat('ar-EG-u-nu-latn', { style: 'currency', currency: 'EGP' });
 const cairoMonth = () => new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit',
 }).formatToParts(new Date()).filter(part => part.type === 'year' || part.type === 'month')
@@ -68,7 +68,7 @@ function BranchProductsReport({ branchId, branchName }: { branchId: number; bran
         <Link href="/reports/monthly" className="text-sm text-primary underline">التقرير الشهري</Link>
         <h1 className="text-2xl font-bold">تقارير المنتجات</h1>
         <p className="text-sm text-muted-foreground">
-          فواتير المنتجات فقط في فرع {branchName}، من ١ ديسمبر ٢٠٢٦. فواتير الخدمات والمختلطة مش داخلة هنا.
+          فواتير المنتجات فقط في فرع {branchName}، من 1 ديسمبر 2026. فواتير الخدمات والمختلطة مش داخلة هنا.
         </p>
       </header>
       <label className="flex flex-wrap items-center gap-3">
@@ -83,7 +83,7 @@ function BranchProductsReport({ branchId, branchName }: { branchId: number; bran
         <>
           <div className="grid gap-3 sm:grid-cols-2">
             <section className="rounded-xl border bg-card p-4"><h2>إجمالي قيمة الفواتير بعد الخصم</h2><p className="text-xl font-bold">{currency.format(report.total)}</p></section>
-            <section className="rounded-xl border bg-card p-4"><h2>عدد الفواتير</h2><p className="text-xl font-bold">{report.invoiceCount.toLocaleString('ar-EG')}</p></section>
+            <section className="rounded-xl border bg-card p-4"><h2>عدد الفواتير</h2><p className="text-xl font-bold">{report.invoiceCount.toLocaleString('ar-EG-u-nu-latn')}</p></section>
           </div>
           <p className="text-xs text-muted-foreground">الإجمالي قيمة الفواتير المسجلة، مش صافي الربح أو إجمالي التحصيل.</p>
           <ProductDashboard dashboard={report.dashboard} />
@@ -97,7 +97,7 @@ function BranchProductsReport({ branchId, branchName }: { branchId: number; bran
               </table>
               <div className="flex items-center justify-between gap-3 border-t p-3">
                 <button type="button" disabled={page <= 1} className="disabled:opacity-40" onClick={() => navigate(month, page - 1)}>السابق</button>
-                <span>صفحة {page.toLocaleString('ar-EG')}</span>
+                <span>صفحة {page.toLocaleString('ar-EG-u-nu-latn')}</span>
                 <button type="button" disabled={page * report.pageSize >= report.invoiceCount} className="disabled:opacity-40" onClick={() => navigate(month, page + 1)}>التالي</button>
               </div>
             </div>
@@ -116,16 +116,16 @@ function ProductDashboard({ dashboard }: { dashboard?: ProductDashboardAvailabil
       <h2 className="text-lg font-bold">لوحة مبيعات المنتجات</h2>
       {quantities?.status === 'verified' ? (
         <>
-          <p>إجمالي الوحدات المباعة: <strong>{quantities.units.toLocaleString('ar-EG')}</strong></p>
+          <p>إجمالي الوحدات المباعة: <strong>{quantities.units.toLocaleString('ar-EG-u-nu-latn')}</strong></p>
           {quantities.ranking.length > 0 && (
             <div className="overflow-x-auto">
               <table className="w-full text-start text-sm">
-                <caption className="pb-2 text-start font-medium">أعلى ٢٠ منتجًا حسب الكمية</caption>
+                <caption className="pb-2 text-start font-medium">أعلى 20 منتجًا حسب الكمية</caption>
                 <thead><tr><th scope="col" className="text-start">المنتج</th><th scope="col" className="text-start">الكمية</th></tr></thead>
                 <tbody>{quantities.ranking.map(row => (
                   <tr className="border-t" key={row.productId}>
                     <td className="py-2">{row.productName?.trim() || `منتج رقم ${row.productId}`}</td>
-                    <td className="py-2">{row.units.toLocaleString('ar-EG')}</td>
+                    <td className="py-2">{row.units.toLocaleString('ar-EG-u-nu-latn')}</td>
                   </tr>
                 ))}</tbody>
               </table>
@@ -135,8 +135,8 @@ function ProductDashboard({ dashboard }: { dashboard?: ProductDashboardAvailabil
       ) : <p>الكميات والترتيب غير متاحين من تفاصيل الفواتير المتحقَّق منها.</p>}
       {targets && (
         <section className="space-y-2">
-          <h3 className="font-medium">البائعون والتارجت المثبت (٢٠٪)</h3>
-          <p>{targets.completeEarnedCoverage ? 'إجمالي التارجت المثبت' : 'التارجت المثبت لجزء من الفواتير فقط'}: {currency.format(targets.earnedMinor / 100)} ({targets.verifiedInvoiceCount.toLocaleString('ar-EG')} فاتورة)</p>
+          <h3 className="font-medium">البائعون والتارجت المثبت (20%)</h3>
+          <p>{targets.completeEarnedCoverage ? 'إجمالي التارجت المثبت' : 'التارجت المثبت لجزء من الفواتير فقط'}: {currency.format(targets.earnedMinor / 100)} ({targets.verifiedInvoiceCount.toLocaleString('ar-EG-u-nu-latn')} فاتورة)</p>
           {!targets.completeEarnedCoverage && <p>إجمالي التارجت للشهر غير متاح.</p>}
           <ul>{targets.sellers.map((seller, index) => (
             <li className="flex justify-between gap-4 border-t py-1" key={index}>
@@ -151,7 +151,7 @@ function ProductDashboard({ dashboard }: { dashboard?: ProductDashboardAvailabil
         </section>
       )}
       <dl className="grid gap-3 text-sm sm:grid-cols-2">
-        {[...(targets ? [] : ['البائع المثبت', 'تارجت البائع (٢٠٪)']),
+        {[...(targets ? [] : ['البائع المثبت', 'تارجت البائع (20%)']),
           ...(!targets || targets.paid.status === 'unavailable' ? ['المدفوع المثبت'] : []), 'المتبقي', 'تكلفة الشراء وقت البيع', 'صافي ربح المنتجات'].map(label => {
           const value=label==='المتبقي'?targets?.outstandingMinor:label==='تكلفة الشراء وقت البيع'?targets?.costMinor:label==='صافي ربح المنتجات'?targets?.profitMinor:undefined;
           return <div key={label}><dt>{label}</dt><dd className={value===undefined?'text-muted-foreground':'font-semibold'}>{value===undefined?'غير متاح':currency.format(value/100)}</dd></div>;

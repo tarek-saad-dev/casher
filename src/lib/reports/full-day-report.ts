@@ -61,7 +61,7 @@ async function queryOrEmpty<T>(label: string, fn: () => Promise<{ recordset: T[]
 function formatWorkDateLabelAr(workDate: string): string {
   const dayName = getArabicDayName(workDate);
   const d = new Date(`${workDate}T12:00:00`);
-  const pretty = d.toLocaleDateString('ar-EG', {
+  const pretty = d.toLocaleDateString('ar-EG-u-nu-latn', {
     day: 'numeric',
     month: 'long',
     year: 'numeric',

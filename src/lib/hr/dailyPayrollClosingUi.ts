@@ -105,7 +105,7 @@ export function formatWorkDateAr(workDate: string): string {
   if (!y || !m || !d) return workDate;
   const dt = new Date(Date.UTC(y, m - 1, d));
   try {
-    return new Intl.DateTimeFormat('ar-EG', {
+    return new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
       day: 'numeric',
       month: 'long',
       timeZone: 'UTC',

@@ -126,7 +126,7 @@ export default function EditDeductionModal({
 
   const formatDate = (dateStr: string) => {
     try {
-      return new Date(dateStr).toLocaleString('ar-EG', {
+      return new Date(dateStr).toLocaleString('ar-EG-u-nu-latn', {
         year: 'numeric',
         month: 'short',
         day: 'numeric',

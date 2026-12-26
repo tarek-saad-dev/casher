@@ -12,7 +12,7 @@ import { getPortalAttendance } from '@/lib/employee-portal/attendance';
 import EnablePushNotifications from '@/components/employee-portal/EnablePushNotifications';
 
 export const dynamic = 'force-dynamic';
-const money = (value: number) => new Intl.NumberFormat('ar-EG', { maximumFractionDigits: 2 }).format(value) + ' ج.م';
+const money = (value: number) => new Intl.NumberFormat('ar-EG-u-nu-latn', { maximumFractionDigits: 2 }).format(value) + ' ج.م';
 
 export default async function EmployeePortalPage({
   searchParams,

@@ -22,10 +22,10 @@ type ModalState = 'none' | 'open-confirm' | 'close-wizard';
 type CloseStep = 1 | 2 | 3;
 
 const fmt = (n: number) =>
-  new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 0 }).format(n);
+  new Intl.NumberFormat('ar-EG-u-nu-latn', { minimumFractionDigits: 0 }).format(n);
 
 const fmtDate = (d: string) =>
-  new Date(d).toLocaleDateString('ar-EG', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+  new Date(d).toLocaleDateString('ar-EG-u-nu-latn', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
 
 export default function DayControlCard({ day, daySummary, allOpenShifts, canOpen, canClose, onRefresh }: Props) {
   const [modal, setModal] = useState<ModalState>('none');
@@ -200,7 +200,7 @@ export default function DayControlCard({ day, daySummary, allOpenShifts, canOpen
               <div className="flex items-center justify-between text-sm">
                 <span className="text-muted-foreground">التاريخ</span>
                 <span className="text-foreground font-semibold">
-                  {new Date().toLocaleDateString('ar-EG', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+                  {new Date().toLocaleDateString('ar-EG-u-nu-latn', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
                 </span>
               </div>
             </div>

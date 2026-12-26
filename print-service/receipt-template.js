@@ -339,7 +339,7 @@ const THERMAL_CSS = `
 function buildReceiptHTML(data) {
   const fmtDate = (d) => {
     try {
-      return new Date(d).toLocaleDateString('ar-EG', {
+      return new Date(d).toLocaleDateString('ar-EG-u-nu-latn', {
         day: '2-digit',
         month: '2-digit',
         year: 'numeric',

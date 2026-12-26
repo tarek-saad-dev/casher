@@ -112,12 +112,12 @@ function stockUnitLabel(unit: string | null): string | null {
 }
 
 const money = (n: number | null | undefined) =>
-  `${Number(n ?? 0).toLocaleString('ar-EG', { maximumFractionDigits: 2 })} ج.م`;
+  `${Number(n ?? 0).toLocaleString('ar-EG-u-nu-latn', { maximumFractionDigits: 2 })} ج.م`;
 
 function formatDate(iso: string | null | undefined): string {
   if (!iso) return '—';
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString('ar-EG', { year: 'numeric', month: '2-digit', day: '2-digit' });
+  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString('ar-EG-u-nu-latn', { year: 'numeric', month: '2-digit', day: '2-digit' });
 }
 
 async function readJson(res: Response) {
@@ -204,8 +204,8 @@ export default function AdminInventoryPage() {
         <KpiCard title="المنتجات المتتبَّعة" value={kpis?.activeProducts ?? '—'} icon={<Boxes className="w-4 h-4" />} />
         <KpiCard
           title="الوحدات المتاحة (الفرع)"
-          value={kpis ? kpis.unitsAvailable.toLocaleString('ar-EG') : '—'}
-          subtitle={kpis ? `إجمالي الشركة: ${kpis.unitsAvailableCompany.toLocaleString('ar-EG')}` : undefined}
+          value={kpis ? kpis.unitsAvailable.toLocaleString('ar-EG-u-nu-latn') : '—'}
+          subtitle={kpis ? `إجمالي الشركة: ${kpis.unitsAvailableCompany.toLocaleString('ar-EG-u-nu-latn')}` : undefined}
           variant="info"
         />
         <KpiCard

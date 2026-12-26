@@ -54,7 +54,7 @@ interface Props {
 
 function formatDateAr(dateStr: string): string {
   try {
-    return new Date(dateStr + 'T12:00:00').toLocaleDateString('ar-EG', {
+    return new Date(dateStr + 'T12:00:00').toLocaleDateString('ar-EG-u-nu-latn', {
       weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
     });
   } catch { return dateStr; }

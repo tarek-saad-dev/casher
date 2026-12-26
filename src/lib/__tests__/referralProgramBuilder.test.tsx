@@ -110,7 +110,7 @@ describe('reward budget controls',()=>{
 
 describe('program analytics panel (isolated DOM)',()=>{
  const id='12345678-1234-1234-1234-123456789abc';
- const fmt=new Intl.NumberFormat('ar-EG');
+ const fmt=new Intl.NumberFormat('ar-EG-u-nu-latn');
  const group={version:1,unit:'CREDIT_MINOR',grossClaims:3,distinctReferrers:1,appliedClaims:2,reversedClaims:1,positiveAwards:3,grossRewardMinor:7500,grossCoins:null,voucherAllocations:null};
  const report={programId:id,monthKey:'2026-12',grossClaims:3,appliedClaims:2,reversedClaims:1,reversalRateBps:3333,financiallyEnabled:false,groups:[group]};
  const response=(r:unknown)=>({ok:true,json:async()=>({ok:true,report:r})});

@@ -82,7 +82,7 @@ export default function OperatorModularInquiryQueue(){
             <h3 className="font-semibold">{r.tenantCode} · {r.industry==='salon'?'صالون':r.industry==='supermarket'?'سوبر ماركت':r.industry}</h3>
             <p className="text-xs text-muted-foreground">
               {r.billingCycle==='annual'?'سنوي':'شهري'} · {r.branches} فرع · مسودة #{r.draftRevision}
-              {' · '}{new Date(r.createdAt).toLocaleString('ar-EG')}
+              {' · '}{new Date(r.createdAt).toLocaleString('ar-EG-u-nu-latn')}
             </p>
           </div>
           <span className="rounded-full border border-border px-3 py-1 text-xs text-muted-foreground">
@@ -94,7 +94,7 @@ export default function OperatorModularInquiryQueue(){
         {r.status==='closed'?<div className="space-y-1 text-sm text-muted-foreground">
           <p>{r.reviewOutcome?OUTCOMES[r.reviewOutcome]:'مغلق'}</p>
           {r.reviewNote&&<p>الملاحظة: {r.reviewNote}</p>}
-          {r.reviewedAt&&<p className="text-xs">تاريخ المراجعة: {new Date(r.reviewedAt).toLocaleString('ar-EG')}</p>}
+          {r.reviewedAt&&<p className="text-xs">تاريخ المراجعة: {new Date(r.reviewedAt).toLocaleString('ar-EG-u-nu-latn')}</p>}
         </div>:<>
           <label className="block space-y-1 text-sm">
             <span>نتيجة المتابعة</span>

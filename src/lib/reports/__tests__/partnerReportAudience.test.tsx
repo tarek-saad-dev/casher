@@ -91,11 +91,11 @@ it('screen and printable employee table show the same net only, even from detail
   const pdf = renderPartnerEmployeeNetPdfTable(report.employeeSummary, true, 5000.25);
   for(const html of [ui,pdf]) {
     expect(html).toContain('صافي المستحق');
-    expect(html).toContain('٥٬٠٠٠٫٢٥');
+    expect(html).toContain('5,000.25');
     expect(html).toContain('&lt;emp&gt;');
     expect(html).not.toContain('سلف');
-    expect(html).not.toContain('٨٦٬٩٤٠');
-    expect(html).not.toContain('٩٨٬٧٦٥');
+    expect(html).not.toContain('86,940');
+    expect(html).not.toContain('98,765');
   }
   expect(renderPartnerEmployeeNetPdfTable(report.employeeSummary.map(r => ({...r, entitlement:undefined})), true, null))
     .toContain('يحتاج مراجعة');

@@ -133,7 +133,7 @@ export async function GET(req: NextRequest) {
       const message=error instanceof Error?error.message.toLowerCase():'';
       if(!message.includes('tblempledgerentry')||!message.includes('invalid object name'))throw error;
     }
-    const monthName = new Date(targetMonth + '-01').toLocaleDateString('ar-EG', { 
+    const monthName = new Date(targetMonth + '-01').toLocaleDateString('ar-EG-u-nu-latn', { 
       year: 'numeric', 
       month: 'long' 
     });

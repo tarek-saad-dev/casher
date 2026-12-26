@@ -40,7 +40,7 @@ interface ShiftClosePrintData {
 }
 
 const fmt = (n: number) =>
-  new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 0 }).format(n);
+  new Intl.NumberFormat('ar-EG-u-nu-latn', { minimumFractionDigits: 0 }).format(n);
 
 function useElapsedTimer(startTime: string | null | undefined): string {
   const [elapsed, setElapsed] = useState('');
@@ -322,13 +322,13 @@ export default function ShiftControlCard({
                 <div className="flex items-center justify-between text-sm">
                   <span className="text-muted-foreground">اليوم</span>
                   <span className="text-foreground font-medium">
-                    {day ? new Date(day.NewDay).toLocaleDateString('ar-EG') : '—'}
+                    {day ? new Date(day.NewDay).toLocaleDateString('ar-EG-u-nu-latn') : '—'}
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-sm">
                   <span className="text-muted-foreground">وقت البداية</span>
                   <span className="text-foreground font-medium" dir="ltr">
-                    {new Date().toLocaleTimeString('ar-EG')}
+                    {new Date().toLocaleTimeString('ar-EG-u-nu-latn')}
                   </span>
                 </div>
               </div>

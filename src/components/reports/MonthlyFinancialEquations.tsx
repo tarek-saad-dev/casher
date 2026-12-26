@@ -16,7 +16,7 @@ export interface MonthlyFinancialEquationsProps {
 }
 
 function formatCurrency(amount: number, variant: 'monthly' | 'partners'): string {
-  const formatted = new Intl.NumberFormat('ar-EG', {
+  const formatted = new Intl.NumberFormat('ar-EG-u-nu-latn', {
     style: 'decimal',
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,

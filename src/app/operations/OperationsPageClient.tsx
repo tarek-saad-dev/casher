@@ -759,7 +759,7 @@ export default function OperationsPage() {
         const barberTime = new Date(barber.nextAvailableAt).getTime();
         const now = Date.now();
         if (barberTime >= now || barberTime - now < 60 * 60 * 1000) {
-          const timeStr = new Date(barber.nextAvailableAt).toLocaleTimeString('ar-EG', {
+          const timeStr = new Date(barber.nextAvailableAt).toLocaleTimeString('ar-EG-u-nu-latn', {
             hour: 'numeric',
             minute: '2-digit',
             hour12: true,

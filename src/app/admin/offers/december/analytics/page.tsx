@@ -1,7 +1,7 @@
 'use client';
 import {useCallback,useEffect,useState} from 'react';
 type Data={status:string;participants:{registered:number;verified:number;students:number;verifiedStudents:number};referrals:{status:string;count:number}[];sales:{redeemed:number;freeInvoices:number;grossMinor:number;discountMinor:number;netMinor:number};education:{educationType:string;institution:string;faculty:string|null;count:number}[];branches:{branchId:number;redeemed:number;netMinor:number}[]};
-const money=(n:number)=>(Number(n)/100).toLocaleString('ar-EG',{style:'currency',currency:'EGP'});
+const money=(n:number)=>(Number(n)/100).toLocaleString('ar-EG-u-nu-latn',{style:'currency',currency:'EGP'});
 export default function DecemberAnalytics(){
  const [data,setData]=useState<Data|null>(null),[busy,setBusy]=useState(true),[error,setError]=useState('');
  const load=useCallback(async()=>{setBusy(true);setError('');try{const r=await fetch('/api/admin/offers/december/analytics',{cache:'no-store'});const d=await r.json();if(!r.ok||d.ok!==true)throw Error();setData(d);}catch{setData(null);setError('تعذر تحميل تقارير الحملة.');}finally{setBusy(false);}},[]);

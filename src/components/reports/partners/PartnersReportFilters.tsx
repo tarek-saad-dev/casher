@@ -148,7 +148,7 @@ export default function PartnersReportFilters({
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         {lastRefresh && (
           <span className="text-xs text-muted-foreground text-center sm:text-right">
-            آخر تحديث: {lastRefresh.toLocaleTimeString('ar-EG')}
+            آخر تحديث: {lastRefresh.toLocaleTimeString('ar-EG-u-nu-latn')}
           </span>
         )}
         <div

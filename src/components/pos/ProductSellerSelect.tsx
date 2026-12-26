@@ -30,7 +30,7 @@ export default function ProductSellerSelect({available,productOnly,loading,disab
       <option value="">اختار الموظف البائع</option>
       {options.map(option=><option key={option.EmpID} value={option.EmpID}>{option.EmpName}</option>)}
     </select>
-    <p className="mt-1 text-xs text-muted-foreground">تارجت المنتجات ٢٠٪ من صافي الفاتورة بعد الخصومات.</p>
+    <p className="mt-1 text-xs text-muted-foreground">تارجت المنتجات 20% من صافي الفاتورة بعد الخصومات.</p>
     {!loading&&!options.length&&<p role="status" className="text-xs text-destructive">لا يوجد موظف متاح في الفرع.</p>}
   </div>;
 }

@@ -98,8 +98,8 @@ function formatTargetBadge(emp: Employee): { label: string; tone: 'muted' | 'war
   const rate = emp.targetFirstRatePercent;
   const tierCount = emp.targetTierCount ?? 0;
   if (start != null && rate != null) {
-    const startTxt = new Intl.NumberFormat('ar-EG', { maximumFractionDigits: 2 }).format(start);
-    const rateTxt = new Intl.NumberFormat('ar-EG', { maximumFractionDigits: 2 }).format(rate);
+    const startTxt = new Intl.NumberFormat('ar-EG-u-nu-latn', { maximumFractionDigits: 2 }).format(start);
+    const rateTxt = new Intl.NumberFormat('ar-EG-u-nu-latn', { maximumFractionDigits: 2 }).format(rate);
     if (tierCount > 1) {
       return {
         label: `يبدأ من ${startTxt} شهريًا • ${rateTxt}% · ${tierCount} شرائح`,

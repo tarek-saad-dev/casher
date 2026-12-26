@@ -10,7 +10,7 @@ import type { TenantBrandProfile } from '@/platform/branding/brandProfile';
 import { APP_REGISTRY_CODES } from '@/platform/registry/constants';
 
 function fmt(d: string | null): string {
-  return d ? new Date(d).toLocaleDateString('ar-EG') : '—';
+  return d ? new Date(d).toLocaleDateString('ar-EG-u-nu-latn') : '—';
 }
 
 /** Tenant settings: brand profile (editable by tenant admins) + installed apps and plan (read-only). */

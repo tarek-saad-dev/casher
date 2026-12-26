@@ -6,10 +6,10 @@ import {
 import type { TargetLikeRow } from '@/lib/payroll/employee-target/merge-daily-payroll-target-rows';
 
 const fmt2 = (n: number | string) =>
-  new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(n));
+  new Intl.NumberFormat('ar-EG-u-nu-latn', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(n));
 
 const fmt6 = (n: number | string) =>
-  new Intl.NumberFormat('ar-EG', { maximumFractionDigits: 6 }).format(Number(n));
+  new Intl.NumberFormat('ar-EG-u-nu-latn', { maximumFractionDigits: 6 }).format(Number(n));
 
 interface Props {
   open: boolean;

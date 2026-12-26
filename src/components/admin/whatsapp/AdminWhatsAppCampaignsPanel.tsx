@@ -571,7 +571,7 @@ export default function AdminWhatsAppCampaignsPanel({ branchId, onToast }: Props
               <h2 className="text-lg font-semibold">{c.name}</h2>
               <Badge variant={STATUS_VARIANT[c.status]}>{STATUS_LABELS[c.status]}</Badge>
             </div>
-            <p className="text-sm text-muted-foreground">أُنشئت: {new Date(c.createdAt).toLocaleString('ar-EG')}</p>
+            <p className="text-sm text-muted-foreground">أُنشئت: {new Date(c.createdAt).toLocaleString('ar-EG-u-nu-latn')}</p>
 
             <div className="space-y-2">
               <div className="flex justify-between text-sm">
@@ -651,7 +651,7 @@ export default function AdminWhatsAppCampaignsPanel({ branchId, onToast }: Props
                   </div>
                   <div className="flex items-center gap-2">
                     <Badge variant={STATUS_VARIANT[c.status]}>{STATUS_LABELS[c.status]}</Badge>
-                    <span className="text-xs text-muted-foreground">{new Date(c.createdAt).toLocaleDateString('ar-EG')}</span>
+                    <span className="text-xs text-muted-foreground">{new Date(c.createdAt).toLocaleDateString('ar-EG-u-nu-latn')}</span>
                   </div>
                 </div>
               </button>

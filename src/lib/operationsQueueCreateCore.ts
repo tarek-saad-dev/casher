@@ -605,7 +605,7 @@ export async function resolveQuickQueueService(db: Awaited<ReturnType<typeof get
 
 function formatCairoTimeLabel(iso: string): string {
   const d = new Date(iso);
-  return d.toLocaleTimeString('ar-EG', {
+  return d.toLocaleTimeString('ar-EG-u-nu-latn', {
     hour: '2-digit',
     minute: '2-digit',
     hour12: true,

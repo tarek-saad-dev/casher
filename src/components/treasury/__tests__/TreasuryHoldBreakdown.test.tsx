@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import TreasuryHoldBreakdown from '../TreasuryHoldBreakdown';
 
 const filters = { newDay: '2026-12-21', dateFrom: '2026-12-01', dateTo: '2026-12-21', shiftMoveId: 9, userId: 8 };
-const amount = (n: number) => new Intl.NumberFormat('ar-EG', {
+const amount = (n: number) => new Intl.NumberFormat('ar-EG-u-nu-latn', {
   minimumFractionDigits: 2, maximumFractionDigits: 2,
 }).format(n);
 const respond = (employeeEntitlements: number) => ({

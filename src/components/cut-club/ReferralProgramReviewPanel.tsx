@@ -3,7 +3,7 @@ import {useEffect,useRef,useState} from 'react';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {parseReviewThresholds,parseReferralReviewResponse,type ReferralReviewReport} from '@/lib/referrals/programReviewContract';
-const fmt=new Intl.NumberFormat('ar-EG');
+const fmt=new Intl.NumberFormat('ar-EG-u-nu-latn');
 // Operators enter a percentage, while the API retains exact basis points.
 function percentToBasisPoints(value:string):string{
  const match=/^(\d{1,3})(?:\.(\d{1,2}))?$/.exec(value);

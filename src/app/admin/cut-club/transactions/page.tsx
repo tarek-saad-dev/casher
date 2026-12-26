@@ -160,11 +160,11 @@ export default function TransactionsPage() {
   });
 
   const formatNumber = (num: number) => {
-    return new Intl.NumberFormat('ar-EG').format(num);
+    return new Intl.NumberFormat('ar-EG-u-nu-latn').format(num);
   };
 
   const formatDateTime = (dateString: string) => {
-    return new Date(dateString).toLocaleString('ar-EG', {
+    return new Date(dateString).toLocaleString('ar-EG-u-nu-latn', {
       year: 'numeric',
       month: 'short',
       day: 'numeric',

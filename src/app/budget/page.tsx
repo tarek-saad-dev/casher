@@ -109,14 +109,14 @@ export default function BudgetListPage() {
               <Target className="w-4 h-4" />
               <span className="text-xs font-medium">هدف صافي الربح</span>
             </div>
-            <p className="text-xl font-bold">{totalTargetNP.toLocaleString('ar-EG')} ج.م</p>
+            <p className="text-xl font-bold">{totalTargetNP.toLocaleString('ar-EG-u-nu-latn')} ج.م</p>
           </div>
           <div className="hidden rounded-lg border border-border p-3 bg-card lg:block">
             <div className="flex items-center gap-2 text-muted-foreground mb-1">
               <DollarSign className="w-4 h-4" />
               <span className="text-xs font-medium">صافي الربح التقريبي</span>
             </div>
-            <p className="text-xl font-bold">{totalApproxNet.toLocaleString('ar-EG')} ج.م</p>
+            <p className="text-xl font-bold">{totalApproxNet.toLocaleString('ar-EG-u-nu-latn')} ج.م</p>
           </div>
           <div className="rounded-lg border border-border p-3 bg-card">
             <div className="flex items-center gap-2 text-muted-foreground mb-1">
@@ -257,9 +257,9 @@ export default function BudgetListPage() {
                       )}
                     </div>
                     <div className="flex items-center gap-4 text-xs text-muted-foreground">
-                      <span>هدف: {targetNP.toLocaleString('ar-EG')} ج.م</span>
+                      <span>هدف: {targetNP.toLocaleString('ar-EG-u-nu-latn')} ج.م</span>
                       {derivedRev > 0 && (
-                        <span>إيراد مطلوب: {derivedRev.toLocaleString('ar-EG')} ج.م</span>
+                        <span>إيراد مطلوب: {derivedRev.toLocaleString('ar-EG-u-nu-latn')} ج.م</span>
                       )}
                     </div>
                   </div>
@@ -269,11 +269,11 @@ export default function BudgetListPage() {
                 <div className="flex flex-wrap items-center gap-3 sm:gap-6">
                   <div className="text-left">
                     <p className="text-[10px] text-muted-foreground mb-0.5">صافي الربح</p>
-                    <p className="text-sm font-bold">{approxNet.toLocaleString('ar-EG')}</p>
+                    <p className="text-sm font-bold">{approxNet.toLocaleString('ar-EG-u-nu-latn')}</p>
                   </div>
                   <div className="hidden text-left sm:block">
                     <p className="text-[10px] text-muted-foreground mb-0.5">الإيراد</p>
-                    <p className="text-sm font-bold">{actualRev.toLocaleString('ar-EG')}</p>
+                    <p className="text-sm font-bold">{actualRev.toLocaleString('ar-EG-u-nu-latn')}</p>
                   </div>
                   <div className="text-left min-w-[70px]">
                     <p className="text-[10px] text-muted-foreground mb-0.5">نسبة الإنجاز</p>

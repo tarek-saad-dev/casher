@@ -78,7 +78,7 @@ export function formatCalendarDateAr(dateString: string): string {
   if (!match) return String(dateString);
   const [, y, m, d] = match;
   const date = new Date(Number(y), Number(m) - 1, Number(d));
-  return date.toLocaleDateString('ar-EG', {
+  return date.toLocaleDateString('ar-EG-u-nu-latn', {
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',

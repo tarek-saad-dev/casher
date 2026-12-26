@@ -24,7 +24,7 @@ type Form = {
   startsOn: string; endsOn: string; status: Status;
 };
 
-const fmt = (n: number) => new Intl.NumberFormat('ar-EG').format(n);
+const fmt = (n: number) => new Intl.NumberFormat('ar-EG-u-nu-latn').format(n);
 const statusAr: Record<Status, string> = { DRAFT: 'مسودة', ACTIVE: 'شغال', PAUSED: 'متوقف', ENDED: 'خلص' };
 const kindAr: Record<Kind, string> = { PERCENT: 'خصم نسبة', FIXED_PRICE: 'سعر خاص', GIFT: 'خدمة هدية' };
 

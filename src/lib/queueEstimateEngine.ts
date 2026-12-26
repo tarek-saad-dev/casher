@@ -1067,7 +1067,7 @@ export async function checkBarberAvailableForBooking(
         ? new Date(Math.max(...qIntervals.map((iv) => iv.end.getTime())))
         : null;
     const queueEndStr = queueEndTime
-      ? queueEndTime.toLocaleTimeString("ar-EG", {
+      ? queueEndTime.toLocaleTimeString("ar-EG-u-nu-latn", {
           hour: "2-digit",
           minute: "2-digit",
           hour12: true,

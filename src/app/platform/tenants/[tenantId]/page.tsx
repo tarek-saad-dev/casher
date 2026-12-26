@@ -57,7 +57,7 @@ const ACTIONS: Array<{ action: SubscriptionAction; label: string; tone: string }
 ];
 
 function fmt(d: string | null | undefined): string {
-  return d ? new Date(d).toLocaleString('ar-EG') : '—';
+  return d ? new Date(d).toLocaleString('ar-EG-u-nu-latn') : '—';
 }
 
 function Card({ title, children }: { title: string; children: React.ReactNode }) {

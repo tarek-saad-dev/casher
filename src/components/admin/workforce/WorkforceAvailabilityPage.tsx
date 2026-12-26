@@ -212,7 +212,7 @@ export function WorkforceAvailabilityPage() {
       setBranchName(payload.branch?.name ?? '');
       setEmployees(payload.employees ?? []);
       setLastRefreshAt(
-        new Intl.DateTimeFormat('ar-EG', {
+        new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
           timeZone: payload.timezone || 'Africa/Cairo',
           hour: '2-digit',
           minute: '2-digit',

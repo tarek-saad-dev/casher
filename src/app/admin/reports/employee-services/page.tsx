@@ -124,7 +124,7 @@ function getTodayStr(): string {
 
 function formatCurrency(val: number | null | undefined): string {
   const amount = Number(val);
-  return new Intl.NumberFormat('ar-EG', {
+  return new Intl.NumberFormat('ar-EG-u-nu-latn', {
     style: 'currency',
     currency: 'EGP',
     minimumFractionDigits: 2,
@@ -136,7 +136,7 @@ function formatDate(dateStr: string): string {
   if (!dateStr) return '—';
   try {
     const d = new Date(dateStr + 'T00:00:00');
-    return d.toLocaleDateString('ar-EG', { year: 'numeric', month: 'short', day: 'numeric' });
+    return d.toLocaleDateString('ar-EG-u-nu-latn', { year: 'numeric', month: 'short', day: 'numeric' });
   } catch {
     return dateStr;
   }
@@ -601,19 +601,19 @@ export default function EmployeeServicesReportPage() {
             {/* قيمة الخدمات قبل الخصم is already the first card of the revenue row above. */}
             <KpiCard
               title="عدد الخدمات"
-              value={data.summary.totalServices.toLocaleString('ar-EG')}
+              value={data.summary.totalServices.toLocaleString('ar-EG-u-nu-latn')}
               icon={<Scissors className="w-5 h-5" />}
               variant="success"
             />
             <KpiCard
               title="عدد الفواتير"
-              value={data.summary.totalInvoices.toLocaleString('ar-EG')}
+              value={data.summary.totalInvoices.toLocaleString('ar-EG-u-nu-latn')}
               icon={<Receipt className="w-5 h-5" />}
               variant="default"
             />
             <KpiCard
               title="عدد الموظفين"
-              value={data.summary.activeEmployees.toLocaleString('ar-EG')}
+              value={data.summary.activeEmployees.toLocaleString('ar-EG-u-nu-latn')}
               icon={<Users className="w-5 h-5" />}
               variant="default"
             />
@@ -766,12 +766,12 @@ export default function EmployeeServicesReportPage() {
 
                             {/* Services Count */}
                             <td className="text-center p-3">
-                              <span className="text-foreground font-bold">{emp.servicesCount.toLocaleString('ar-EG')}</span>
+                              <span className="text-foreground font-bold">{emp.servicesCount.toLocaleString('ar-EG-u-nu-latn')}</span>
                             </td>
 
                             {/* Invoices Count */}
                             <td className="text-center p-3">
-                              <span className="text-foreground">{emp.invoicesCount.toLocaleString('ar-EG')}</span>
+                              <span className="text-foreground">{emp.invoicesCount.toLocaleString('ar-EG-u-nu-latn')}</span>
                             </td>
 
                             {/* Gross before invoice discount */}
@@ -939,10 +939,10 @@ export default function EmployeeServicesReportPage() {
                     <tr className="bg-card border-t-2 border-border">
                       <td className="px-3 py-3 font-bold text-foreground text-sm">الإجمالي الكلي</td>
                       <td className="text-center px-3 py-3 font-bold text-foreground">
-                        {data.summary.totalServices.toLocaleString('ar-EG')}
+                        {data.summary.totalServices.toLocaleString('ar-EG-u-nu-latn')}
                       </td>
                       <td className="text-center px-3 py-3 font-bold text-foreground">
-                        {data.summary.totalInvoices.toLocaleString('ar-EG')}
+                        {data.summary.totalInvoices.toLocaleString('ar-EG-u-nu-latn')}
                       </td>
                       <td className="text-center px-3 py-3 font-bold text-foreground whitespace-nowrap">
                         {formatCurrency(data.employees.reduce((sum, e) => sum + (e.grossServiceRevenue ?? e.totalAmount), 0))}

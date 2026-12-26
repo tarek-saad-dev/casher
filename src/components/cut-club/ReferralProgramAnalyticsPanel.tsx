@@ -4,7 +4,7 @@ import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import ReferralProgramReviewPanel from './ReferralProgramReviewPanel';
 import {parseProgramAnalyticsResponse,type ProgramAnalyticsReport} from '@/lib/referrals/programAnalyticsContract';
-const fmt=new Intl.NumberFormat('ar-EG');
+const fmt=new Intl.NumberFormat('ar-EG-u-nu-latn');
 export default function ReferralProgramAnalyticsPanel({programId}:{programId:string}){
  const [month,setMonth]=useState('');
  const [report,setReport]=useState<ProgramAnalyticsReport|null>(null);

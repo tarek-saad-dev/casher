@@ -222,7 +222,7 @@ export async function GET(
         type: 'expense_over_plan',
         severity: 'high',
         message: `المصروفات تجاوزت الخطة بنسبة ${overPct}%`,
-        detail: `فعلي ${actualExpenses.toLocaleString()} مقابل مخطط ${totalPlannedExpenses.toLocaleString()}`,
+        detail: `فعلي ${actualExpenses.toLocaleString('ar-EG-u-nu-latn')} مقابل مخطط ${totalPlannedExpenses.toLocaleString('ar-EG-u-nu-latn')}`,
       });
     }
 
@@ -231,7 +231,7 @@ export async function GET(
         type: 'sales_pace_low',
         severity: 'high',
         message: 'وتيرة المبيعات أقل من المطلوب',
-        detail: `الحالي ${currentDailyPace.toLocaleString()}/يوم — المطلوب ${requiredDailyRevenue.toLocaleString()}/يوم`,
+        detail: `الحالي ${currentDailyPace.toLocaleString('ar-EG-u-nu-latn')}/يوم — المطلوب ${requiredDailyRevenue.toLocaleString('ar-EG-u-nu-latn')}/يوم`,
       });
     }
 
@@ -253,7 +253,7 @@ export async function GET(
         type: 'avg_invoice_low',
         severity: 'medium',
         message: 'متوسط الفاتورة أقل من المعتاد',
-        detail: `الحالي ${avgInvoiceValue.toLocaleString()} — المعدل ${Math.round(histAvgInvValue).toLocaleString()}`,
+        detail: `الحالي ${avgInvoiceValue.toLocaleString('ar-EG-u-nu-latn')} — المعدل ${Math.round(histAvgInvValue).toLocaleString('ar-EG-u-nu-latn')}`,
       });
     }
 
@@ -263,7 +263,7 @@ export async function GET(
         type: 'advances_high',
         severity: 'medium',
         message: 'السلف تستهلك سيولة أكبر من المخطط',
-        detail: `فعلي ${advancesGroup.actual.toLocaleString()} مقابل مخطط ${advancesGroup.planned.toLocaleString()}`,
+        detail: `فعلي ${advancesGroup.actual.toLocaleString('ar-EG-u-nu-latn')} مقابل مخطط ${advancesGroup.planned.toLocaleString('ar-EG-u-nu-latn')}`,
       });
     }
 
@@ -272,7 +272,7 @@ export async function GET(
         type: 'category_over_budget',
         severity: 'low',
         message: `${overBudgetCount} بنود تجاوزت الميزانية`,
-        detail: `أكبر تجاوز: ${topOverBudgetLine} (+${topOverAmount.toLocaleString()})`,
+        detail: `أكبر تجاوز: ${topOverBudgetLine} (+${topOverAmount.toLocaleString('ar-EG-u-nu-latn')})`,
       });
     }
 

@@ -35,7 +35,7 @@ interface MonthlySummaryData {
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 const fmt = (n: number) =>
-  new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
+  new Intl.NumberFormat('ar-EG-u-nu-latn', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
 
 const currentMonth = () => new Date().toISOString().slice(0, 7);
 
@@ -276,8 +276,8 @@ export default function DeductionsMonthlyReportPage() {
                       {fmt(emp.TotalDeductions)} <span className="text-[11px] font-normal text-muted-foreground">ج.م</span>
                     </td>
                     <td className="px-4 py-3 text-muted-foreground text-xs">
-                      <div>من: {new Date(emp.FirstDeductionDate).toLocaleDateString('ar-EG')}</div>
-                      <div>إلى: {new Date(emp.LastDeductionDate).toLocaleDateString('ar-EG')}</div>
+                      <div>من: {new Date(emp.FirstDeductionDate).toLocaleDateString('ar-EG-u-nu-latn')}</div>
+                      <div>إلى: {new Date(emp.LastDeductionDate).toLocaleDateString('ar-EG-u-nu-latn')}</div>
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-center gap-1.5">

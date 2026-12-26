@@ -376,10 +376,10 @@ export default function BookingOperationsDashboard() {
       {health && (
         <section className="rounded-2xl border border-border bg-card/60 p-3 md:p-5 space-y-4">
           <div className="flex flex-wrap justify-between gap-2">
-            <h2 className="text-lg font-semibold text-foreground">آخر ٢٤ ساعة</h2>
+            <h2 className="text-lg font-semibold text-foreground">آخر 24 ساعة</h2>
             <span className="text-xs text-muted-foreground">
               {health.generatedAt
-                ? new Date(health.generatedAt).toLocaleString('ar-EG')
+                ? new Date(health.generatedAt).toLocaleString('ar-EG-u-nu-latn')
                 : ''}
             </span>
           </div>
@@ -492,7 +492,7 @@ export default function BookingOperationsDashboard() {
                   <tr key={`${s.createdAtUtc}-${i}`} className="border-b border-border">
                     <td className="py-1.5 whitespace-nowrap">
                       {s.createdAtUtc
-                        ? new Date(s.createdAtUtc).toLocaleString('ar-EG')
+                        ? new Date(s.createdAtUtc).toLocaleString('ar-EG-u-nu-latn')
                         : '—'}
                     </td>
                     <td className="py-1.5">{s.routeFamily}</td>

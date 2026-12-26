@@ -651,7 +651,7 @@ export function OperationsMusicPlayerEnhanced({ isExpanded = false, onToggleExpa
                       <div className="flex-1 min-w-0">
                         <p className="text-xs font-medium text-foreground truncate">{item.title}</p>
                         <p className="text-[10px] text-muted-foreground">
-                          {new Date(item.playedAt).toLocaleDateString('ar-EG')}
+                          {new Date(item.playedAt).toLocaleDateString('ar-EG-u-nu-latn')}
                         </p>
                       </div>
 

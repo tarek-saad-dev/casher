@@ -83,7 +83,7 @@ const PAGE_SIZE = 20;
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function fmtDate(d: string) {
-  try { return new Date(d).toLocaleString('ar-EG'); } catch { return d; }
+  try { return new Date(d).toLocaleString('ar-EG-u-nu-latn'); } catch { return d; }
 }
 
 function safeJson(value: string | null): unknown {

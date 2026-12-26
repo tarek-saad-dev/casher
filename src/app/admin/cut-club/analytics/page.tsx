@@ -84,11 +84,11 @@ export default function AnalyticsPage() {
   }, []);
 
   const formatNumber = (num: number) => {
-    return new Intl.NumberFormat('ar-EG').format(num);
+    return new Intl.NumberFormat('ar-EG-u-nu-latn').format(num);
   };
 
   const formatCurrency = (num: number) => {
-    return new Intl.NumberFormat('ar-EG', {
+    return new Intl.NumberFormat('ar-EG-u-nu-latn', {
       style: 'currency',
       currency: 'EGP',
       minimumFractionDigits: 0,

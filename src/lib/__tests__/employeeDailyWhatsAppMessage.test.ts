@@ -111,7 +111,8 @@ describe('composeEmployeeDailyWhatsAppMessage', () => {
     expect(msg).toContain('خدمات أخرى: 3');
     expect(msg).not.toContain('مبيعات:');
     expect(msg).toContain('رصيد حسابك حتى الآن');
-    expect(msg).toMatch(/1[,.]850|١[,.\u066C]?٨٥٠/);
+    expect(msg).toMatch(/1[,.]850/);
+    expect(msg).not.toMatch(/[\u0660-\u0669\u06f0-\u06f9]/);
   });
 
   it('skips empty day off', () => {

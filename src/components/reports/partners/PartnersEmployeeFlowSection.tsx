@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ChevronDown, Loader2 } from 'lucide-react';
 import type { PartnersExpenseCategoryTransaction } from '@/lib/types/partners-report';
 import type { PartnersMonthlyReportResponse } from '@/lib/types/partners-report';
-import { formatArabicDate, toArabicDigits } from '@/lib/formatArabicNumbers';
+import { formatArabicDate, toWesternDigits } from '@/lib/formatArabicNumbers';
 import { formatPartnersCurrency, partnersEmployeePaidTotal } from './partnersReportUtils';
 
 interface PartnersEmployeeFlowSectionProps {
@@ -54,7 +54,7 @@ function formatTxnDate(dateStr: string): string {
 
 function formatTxnTime(time: string | null): string {
   if (!time) return '—';
-  return toArabicDigits(time);
+  return toWesternDigits(time);
 }
 
 export default function PartnersEmployeeFlowSection({

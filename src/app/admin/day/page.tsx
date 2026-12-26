@@ -116,7 +116,7 @@ export default function DayControlPage() {
               </h2>
               {hasActiveDay && day && (
                 <p className="text-sm text-muted-foreground">
-                  {new Date(day.NewDay).toLocaleDateString('ar-EG', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+                  {new Date(day.NewDay).toLocaleDateString('ar-EG-u-nu-latn', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
                   <span className="sr-only">رقم اليوم {day.ID}</span>
                 </p>
               )}
@@ -158,7 +158,7 @@ export default function DayControlPage() {
               <p className="text-xs text-muted-foreground">عدد الفواتير</p>
             </div>
             <div className="rounded-lg bg-muted/40 p-3">
-              <p className="text-2xl font-bold">{summary.totalRevenue.toLocaleString('ar-EG')}</p>
+              <p className="text-2xl font-bold">{summary.totalRevenue.toLocaleString('ar-EG-u-nu-latn')}</p>
               <p className="text-xs text-muted-foreground">إجمالي الإيرادات</p>
             </div>
             <div className="rounded-lg bg-muted/40 p-3">
@@ -179,7 +179,7 @@ export default function DayControlPage() {
                 {summary.paymentBreakdown.map((p, i) => (
                   <div key={i} className="flex justify-between text-sm bg-muted/30 rounded px-3 py-1.5">
                     <span>{p.method}</span>
-                    <span className="font-medium">{p.total.toLocaleString('ar-EG')} ({p.cnt})</span>
+                    <span className="font-medium">{p.total.toLocaleString('ar-EG-u-nu-latn')} ({p.cnt})</span>
                   </div>
                 ))}
               </div>
@@ -195,7 +195,7 @@ export default function DayControlPage() {
                   <div key={s.ID} className="flex justify-between text-sm bg-muted/30 rounded px-3 py-1.5">
                     <span>{s.UserName} — {s.ShiftName}</span>
                     <span className="font-medium">
-                      {s.totalRevenue.toLocaleString('ar-EG')} ({s.salesCount} فاتورة)
+                      {s.totalRevenue.toLocaleString('ar-EG-u-nu-latn')} ({s.salesCount} فاتورة)
                     </span>
                   </div>
                 ))}
@@ -237,7 +237,7 @@ export default function DayControlPage() {
                 {history.map((d) => (
                   <tr key={d.ID} title={`رقم اليوم ${d.ID}`} className="border-t border-border hover:bg-muted/20">
                     <td className="p-3">
-                      {new Date(d.NewDay).toLocaleDateString('ar-EG', { weekday: 'short', month: 'short', day: 'numeric' })}
+                      {new Date(d.NewDay).toLocaleDateString('ar-EG-u-nu-latn', { weekday: 'short', month: 'short', day: 'numeric' })}
                     </td>
                     <td className="p-3 text-center">
                       {d.Status ? (
@@ -252,7 +252,7 @@ export default function DayControlPage() {
                     </td>
                     <td className="p-3 text-center">{d.shiftsCount}</td>
                     <td className="p-3 text-center">{d.salesCount}</td>
-                    <td className="p-3 text-left font-medium">{d.totalRevenue.toLocaleString('ar-EG')}</td>
+                    <td className="p-3 text-left font-medium">{d.totalRevenue.toLocaleString('ar-EG-u-nu-latn')}</td>
                   </tr>
                 ))}
               </tbody>

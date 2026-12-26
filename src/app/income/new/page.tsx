@@ -43,7 +43,7 @@ interface Toast { id: number; type: 'success' | 'error' | 'info'; message: strin
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 const fmt = (n: number) =>
-  new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
+  new Intl.NumberFormat('ar-EG-u-nu-latn', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
 
 const today = () => new Date().toISOString().split('T')[0];
 
@@ -337,7 +337,7 @@ export default function NewRevenuePage() {
         />
         <KpiCard
           title="آخر تحديث"
-          value={new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}
+          value={new Date().toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' })}
           icon={<RefreshCw className="w-5 h-5" />}
         />
       </div>

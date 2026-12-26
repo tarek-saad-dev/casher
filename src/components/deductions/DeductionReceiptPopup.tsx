@@ -201,7 +201,7 @@ export default function DeductionReceiptPopup({ open, deduction, onClose }: Dedu
     
     const fmtDate = (d: string) => {
       try { 
-        return new Date(d).toLocaleDateString('ar-EG', { day: '2-digit', month: '2-digit', year: '2-digit' }); 
+        return new Date(d).toLocaleDateString('ar-EG-u-nu-latn', { day: '2-digit', month: '2-digit', year: '2-digit' }); 
       } catch { 
         return d; 
       }
@@ -258,7 +258,7 @@ export default function DeductionReceiptPopup({ open, deduction, onClose }: Dedu
   
   <div class="amount-box">
     <div class="amount-label">مبلغ الخصم</div>
-    <div class="amount-value">${deduction.amount.toLocaleString('ar-EG')} ج.م</div>
+    <div class="amount-value">${deduction.amount.toLocaleString('ar-EG-u-nu-latn')} ج.م</div>
   </div>
   
   ${reasonSection}
@@ -403,11 +403,11 @@ export default function DeductionReceiptPopup({ open, deduction, onClose }: Dedu
           <div className="text-[9px] space-y-0.5 mb-1">
             <div className="flex justify-between">
               <span className="font-bold">المبلغ:</span>
-              <span className="font-black font-mono text-red-600">{deduction.amount.toLocaleString('ar-EG')} ج.م</span>
+              <span className="font-black font-mono text-red-600">{deduction.amount.toLocaleString('ar-EG-u-nu-latn')} ج.م</span>
             </div>
             <div className="flex justify-between">
               <span className="font-bold">التاريخ:</span>
-              <span>{new Date(deduction.invDate).toLocaleDateString('ar-EG')}</span>
+              <span>{new Date(deduction.invDate).toLocaleDateString('ar-EG-u-nu-latn')}</span>
             </div>
             <div className="flex justify-between">
               <span className="font-bold">الدفع:</span>

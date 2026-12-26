@@ -188,7 +188,7 @@ export default function PrintInvoiceModal({ open, invID, onClose }: PrintInvoice
     if (!data) return '';
     const brand = getPrintBrandHtml();
     const fmtDate = (d: string) => {
-      try { return new Date(d).toLocaleDateString('ar-EG', { day: '2-digit', month: '2-digit', year: 'numeric' }); } catch { return d; }
+      try { return new Date(d).toLocaleDateString('ar-EG-u-nu-latn', { day: '2-digit', month: '2-digit', year: 'numeric' }); } catch { return d; }
     };
 
     const money = (n: number) => (Math.round(n * 100) / 100).toFixed(2);
@@ -484,7 +484,7 @@ export default function PrintInvoiceModal({ open, invID, onClose }: PrintInvoice
   }, []);
 
   const fmtDate = (d: string) => {
-    try { return new Date(d).toLocaleDateString('ar-EG'); } catch { return d; }
+    try { return new Date(d).toLocaleDateString('ar-EG-u-nu-latn'); } catch { return d; }
   };
 
   return (

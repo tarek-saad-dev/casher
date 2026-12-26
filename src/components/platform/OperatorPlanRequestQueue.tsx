@@ -46,9 +46,9 @@ export default function OperatorPlanRequestQueue() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="font-semibold">{r.requestedPlanCode.toUpperCase()} · {r.billingCycle === 'annual' ? 'سنوي' : 'شهري'}</h3>
-              <p className="mt-1 text-xs text-muted-foreground">Tenant: {r.tenantId} · قبل الطلب: {r.fromPlanCode} · {new Date(r.createdAt).toLocaleString('ar-EG')}</p>
+              <p className="mt-1 text-xs text-muted-foreground">Tenant: {r.tenantId} · قبل الطلب: {r.fromPlanCode} · {new Date(r.createdAt).toLocaleString('ar-EG-u-nu-latn')}</p>
             </div>
-            <b>{new Intl.NumberFormat('ar-EG').format(r.quotedAmountEgp)} ج.م</b>
+            <b>{new Intl.NumberFormat('ar-EG-u-nu-latn').format(r.quotedAmountEgp)} ج.م</b>
           </div>
           <label htmlFor={'note-'+r.requestId} className="block text-xs text-muted-foreground">ملاحظة المراجعة (إجباري)</label>
           <textarea id={'note-'+r.requestId} value={notes[r.requestId] ?? ''} maxLength={500} rows={2}

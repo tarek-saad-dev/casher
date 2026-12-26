@@ -54,10 +54,10 @@ interface PreviewBreakdownRow {
 }
 
 const fmtMoney = (n: number) =>
-  new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
+  new Intl.NumberFormat('ar-EG-u-nu-latn', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
 
 const fmtAmount = (n: number) =>
-  new Intl.NumberFormat('ar-EG', { maximumFractionDigits: 6 }).format(n);
+  new Intl.NumberFormat('ar-EG-u-nu-latn', { maximumFractionDigits: 6 }).format(n);
 
 /** Cairo calendar today YYYY-MM-DD */
 export function cairoTodayIso(): string {
@@ -732,7 +732,7 @@ export default function EmployeeTargetSettingsModal({
                 <div className="text-sm border border-dashed border-border rounded-xl p-5 space-y-2 text-center">
                   <p className="text-muted-foreground">لا توجد شرائح — اضغط «إضافة شريحة»</p>
                   <p className="text-[11px] text-muted-foreground leading-relaxed">
-                    مثال: من ١٠٬٠٠٠ بنسبة ١٠٪ · من ٣٠٬٠٠٠ بنسبة ٢٠٪ · من ٤٠٬٠٠٠ بنسبة ٣٠٪
+                    مثال: من 10,000 بنسبة 10% · من 30,000 بنسبة 20% · من 40,000 بنسبة 30%
                   </p>
                 </div>
               ) : (
@@ -806,7 +806,7 @@ export default function EmployeeTargetSettingsModal({
 
                             <div className="space-y-1.5">
                               <label className="text-[11px] font-medium text-foreground">
-                                النسبة ٪
+                                النسبة %
                               </label>
                               <Input
                                 type="number" inputMode="decimal"
@@ -902,8 +902,8 @@ export default function EmployeeTargetSettingsModal({
                         <span className="font-semibold text-primary">{fmtMoney(previewTotal)}</span>
                       </p>
                       <p className="text-[11px] text-muted-foreground leading-relaxed">
-                        الناتج = الجزء اللي دخل كل شريحة × نسبتها. مثال: ٤٥٬٠٠٠ جوه ٤٠→٥٠ = ٥٬٠٠٠ × ٣٠٪ = ١٬٥٠٠
-                        (٣٬٠٠٠ لو وصل ٥٠٬٠٠٠ كامل).
+                        الناتج = الجزء اللي دخل كل شريحة × نسبتها. مثال: 45,000 جوه 40→50 = 5,000 × 30% = 1,500
+                        (3,000 لو وصل 50,000 كامل).
                       </p>
                       <div className="rounded-lg border border-border overflow-x-auto overscroll-x-contain">
                         <table className="w-full text-[11px]">
@@ -911,7 +911,7 @@ export default function EmployeeTargetSettingsModal({
                             <tr>
                               <th className="text-right font-medium px-2 py-1.5">الشريحة</th>
                               <th className="text-right font-medium px-2 py-1.5">داخل الشريحة</th>
-                              <th className="text-right font-medium px-2 py-1.5">٪</th>
+                              <th className="text-right font-medium px-2 py-1.5">%</th>
                               <th className="text-right font-medium px-2 py-1.5">الناتج</th>
                             </tr>
                           </thead>

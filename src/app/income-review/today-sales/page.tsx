@@ -31,7 +31,7 @@ import type { TodaySalesData, TodaySaleTransaction } from '@/lib/types/today-sal
  */
 
 const money = (value: number) =>
-  `${new Intl.NumberFormat('ar-EG', { maximumFractionDigits: 2 }).format(value)} ج.م`;
+  `${new Intl.NumberFormat('ar-EG-u-nu-latn', { maximumFractionDigits: 2 }).format(value)} ج.م`;
 
 const serviceCount = (txn: TodaySaleTransaction) =>
   txn.services ? txn.services.split(',').filter((s) => s.trim()).length : 0;
@@ -146,7 +146,7 @@ export default function TodaySalesPage() {
         <Calendar className="h-4 w-4" aria-hidden />
         <span className="text-sm">
           {data
-            ? new Date(data.date).toLocaleDateString('ar-EG', {
+            ? new Date(data.date).toLocaleDateString('ar-EG-u-nu-latn', {
                 weekday: 'long',
                 year: 'numeric',
                 month: 'long',

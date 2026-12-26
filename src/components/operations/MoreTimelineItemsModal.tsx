@@ -124,7 +124,7 @@ export function MoreTimelineItemsModal({ open, onClose, items, barberName, hourL
           name: s.ProName || '',
           price: s.Price,
         })).filter(s => s.name),
-        bookingDate: new Date().toLocaleDateString('ar-EG'),
+        bookingDate: new Date().toLocaleDateString('ar-EG-u-nu-latn'),
         startTime: booking.StartTime,
         status: booking.Status,
       };
@@ -143,13 +143,13 @@ export function MoreTimelineItemsModal({ open, onClose, items, barberName, hourL
   };
 
   const formatTimeRange = (start: string, end?: string) => {
-    const startTime = new Date(start).toLocaleTimeString('ar-EG', {
+    const startTime = new Date(start).toLocaleTimeString('ar-EG-u-nu-latn', {
       hour: '2-digit',
       minute: '2-digit',
       hour12: true,
     });
     if (!end) return startTime;
-    const endTime = new Date(end).toLocaleTimeString('ar-EG', {
+    const endTime = new Date(end).toLocaleTimeString('ar-EG-u-nu-latn', {
       hour: '2-digit',
       minute: '2-digit',
       hour12: true,

@@ -1,6 +1,6 @@
 export function formatPartnersCurrency(amount: number): string {
   const safe = Number.isFinite(amount) ? amount : 0;
-  return new Intl.NumberFormat('ar-EG', {
+  return new Intl.NumberFormat('ar-EG-u-nu-latn', {
     style: 'decimal',
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,

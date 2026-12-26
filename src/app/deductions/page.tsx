@@ -321,7 +321,7 @@ export default function DeductionsPage() {
 
   // ──── Format date ────
   const fmtDate = (d: string) => {
-    try { return new Date(d).toLocaleDateString('ar-EG'); } catch { return d; }
+    try { return new Date(d).toLocaleDateString('ar-EG-u-nu-latn'); } catch { return d; }
   };
 
   return (
@@ -337,7 +337,7 @@ export default function DeductionsPage() {
                 <TrendingDown className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                 <span className="text-[9px] sm:text-[10px] font-medium">خصومات دفترية</span>
               </div>
-              <p className="text-sm sm:text-lg font-black truncate">{totalDeductions.toLocaleString('ar-EG')} ج.م</p>
+              <p className="text-sm sm:text-lg font-black truncate">{totalDeductions.toLocaleString('ar-EG-u-nu-latn')} ج.م</p>
               <p className="text-[9px] sm:text-[10px] text-muted-foreground">{noncashCount} عملية</p>
             </div>
             <div className="rounded-lg border border-border p-2 sm:p-2.5 bg-card/80 backdrop-blur-sm">
@@ -345,7 +345,7 @@ export default function DeductionsPage() {
                 <Banknote className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                 <span className="text-[9px] sm:text-[10px] font-medium">حركات قديمة للمراجعة</span>
               </div>
-              <p className="text-sm sm:text-lg font-bold truncate">{totalLegacy.toLocaleString('ar-EG')} ج.م</p>
+              <p className="text-sm sm:text-lg font-bold truncate">{totalLegacy.toLocaleString('ar-EG-u-nu-latn')} ج.م</p>
             </div>
             <div className="rounded-lg border border-border p-2 sm:p-2.5 bg-card/80 backdrop-blur-sm">
               <div className="flex items-center gap-1 sm:gap-1.5 text-muted-foreground mb-1">
@@ -624,7 +624,7 @@ export default function DeductionsPage() {
                         </>}
                         {deduction.source==='legacy' && <details className="text-[10px] text-muted-foreground"><summary>سجل التعديلات</summary>{legacyAmountHistory(deduction.EditHistory).map((edit,index)=><div key={index}>{edit.old} ← {edit.new}</div>)}</details>}
                         <span className="text-sm font-black text-destructive">
-                          {deduction.GrandTolal?.toLocaleString('ar-EG')} ج.م
+                          {deduction.GrandTolal?.toLocaleString('ar-EG-u-nu-latn')} ج.م
                         </span>
                       </div>
                     </div>

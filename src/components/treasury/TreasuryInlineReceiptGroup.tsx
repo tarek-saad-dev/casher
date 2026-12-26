@@ -5,7 +5,7 @@ import { INLINE_RECEIPT_PAGE_SIZE, type InlineReceiptGroup, type InlineReceiptRo
 import { AUDIT_TREATMENT_LABELS } from '@/lib/treasury/retrospectiveReceiptAudit';
 import TreasuryReceiptPartyButton from './TreasuryReceiptPartyButton';
 
-const currency = new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const currency = new Intl.NumberFormat('ar-EG-u-nu-latn', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export default function TreasuryInlineReceiptGroup({ group, scope, branchId, allowParty, reviewGroupId, excludeInternalPairs }: {
   group: InlineReceiptGroup; scope: string; branchId: number; allowParty: boolean; reviewGroupId?: string; excludeInternalPairs?: boolean;

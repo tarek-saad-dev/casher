@@ -4,7 +4,7 @@ import { EMP_LEDGER_TARGET_CREDIT_REASONS, type EmpLedgerEntryRow } from '@/lib/
 import { isEmployeeMonthCarryover } from '@/lib/hr/employeeMonthCarryover';
 import type {PortalAttendance} from '@/lib/employee-portal/attendance';
 
-const money=(n:number)=>new Intl.NumberFormat('ar-EG',{maximumFractionDigits:2}).format(n)+' ج.م';
+const money=(n:number)=>new Intl.NumberFormat('ar-EG-u-nu-latn',{maximumFractionDigits:2}).format(n)+' ج.م';
 type Props={month:string;today:string;entries:EmpLedgerEntryRow[];attendance:PortalAttendance[]};
 type Group={label:string;amount:number;reasons:readonly string[];carryover?:boolean};
 
@@ -15,7 +15,7 @@ export default function DailyEfficiency({month,today,entries,attendance}:Props){
  const index=days.indexOf(selectedDay);
  const daily=entries.filter(e=>e.entryDate===selectedDay);
  const attendanceToday=attendance.filter(a=>a.day===selectedDay);
- const dateLabel=new Intl.DateTimeFormat('ar-EG',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'}).format(new Date(selectedDay+'T12:00:00Z'));
+ const dateLabel=new Intl.DateTimeFormat('ar-EG-u-nu-latn',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'}).format(new Date(selectedDay+'T12:00:00Z'));
  const total=(reasons:readonly string[],dir:'credit'|'debit')=>daily.filter(e=>e.entryDirection===dir&&reasons.includes(e.entryReason)).reduce((s,e)=>s+e.amount,0);
  const salary=total(['hourly_wage','monthly_salary'],'credit');
  const target=total(EMP_LEDGER_TARGET_CREDIT_REASONS,'credit');
@@ -59,7 +59,7 @@ export default function DailyEfficiency({month,today,entries,attendance}:Props){
      <span className="sr-only">اختيار يوم من الشهر</span>
      <span className="pointer-events-none truncate text-center text-sm font-semibold text-foreground">{dateLabel} <span className="text-warning">⌄</span></span>
      <select value={selectedDay} onChange={e=>setSelected(e.target.value)} aria-label="اختيار يوم من الشهر" className="absolute inset-0 h-full w-full cursor-pointer opacity-0">
-      {days.map(day=><option key={day} value={day}>{new Intl.DateTimeFormat('ar-EG',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'}).format(new Date(day+'T12:00:00Z'))}</option>)}
+      {days.map(day=><option key={day} value={day}>{new Intl.DateTimeFormat('ar-EG-u-nu-latn',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'}).format(new Date(day+'T12:00:00Z'))}</option>)}
      </select>
     </label>
     <button type="button" onClick={()=>setSelected(days[index+1])} disabled={index===days.length-1} aria-label="اليوم التالي" title="اليوم التالي" className="flex h-11 w-11 items-center justify-center rounded-xl border border-border bg-background text-2xl font-bold text-foreground disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-ring">›</button>

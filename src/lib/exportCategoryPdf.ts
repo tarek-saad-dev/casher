@@ -20,7 +20,7 @@ interface CategoryPdfData {
 }
 
 const formatCurrency = (amount: number) => {
-  return new Intl.NumberFormat('ar-EG', {
+  return new Intl.NumberFormat('ar-EG-u-nu-latn', {
     style: 'decimal',
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
@@ -28,7 +28,7 @@ const formatCurrency = (amount: number) => {
 };
 
 const formatDate = (dateStr: string) => {
-  return new Date(dateStr).toLocaleDateString('ar-EG', {
+  return new Date(dateStr).toLocaleDateString('ar-EG-u-nu-latn', {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
@@ -71,7 +71,7 @@ export async function exportCategoryToPdf(data: CategoryPdfData) {
         </div>
         <div style="text-align: left;">
           <p style="font-size: 12px; color: #aaa; margin: 0;">${brand.name}</p>
-          <p style="font-size: 11px; color: #ccc; margin: 0;">${new Date().toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric' })}</p>
+          <p style="font-size: 11px; color: #ccc; margin: 0;">${new Date().toLocaleDateString('ar-EG-u-nu-latn', { year: 'numeric', month: 'long', day: 'numeric' })}</p>
         </div>
       </div>
     </div>

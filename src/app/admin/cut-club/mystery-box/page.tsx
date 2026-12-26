@@ -27,7 +27,7 @@ type Form = { id?: number; nameAr: string; nameEn: string; descriptionAr: string
 const emptyForm = (): Form => ({ nameAr: 'صندوق المفاجأة', nameEn: 'Mystery box', descriptionAr: 'افتح الصندوق بالكوينز وكل مرة بتكسب حاجة',
   priceCoins: 60, stockQuantity: 50, expiresAfterDays: 30, isActive: false, prizes: [] });
 const statusAr: Record<string, string> = { ACTIVE: 'لسه ما اتستخدمش', USED: 'اتستخدم', EXPIRED: 'انتهى', CANCELLED: 'اتلغى' };
-const fmt = (n: number) => new Intl.NumberFormat('ar-EG').format(n);
+const fmt = (n: number) => new Intl.NumberFormat('ar-EG-u-nu-latn').format(n);
 
 export default function MysteryBoxAdminPage() {
   const [view, setView] = useState<View | null>(null);
@@ -172,7 +172,7 @@ export default function MysteryBoxAdminPage() {
             <tbody>
               {view.openings.map((o, i) => (
                 <tr key={i}>
-                  <td>{new Date(o.openedAtUtc).toLocaleString('ar-EG', { timeZone: 'Africa/Cairo' })}</td>
+                  <td>{new Date(o.openedAtUtc).toLocaleString('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo' })}</td>
                   <td>{o.boxNameAr}</td><td>{o.prizeNameAr}</td><td className="text-center">{fmt(o.coinsCharged)}</td>
                   <td className="text-center">{statusAr[o.voucherStatus] ?? o.voucherStatus}</td>
                 </tr>

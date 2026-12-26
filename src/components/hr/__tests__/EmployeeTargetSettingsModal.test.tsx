@@ -54,7 +54,7 @@ describe('EmployeeTargetSettingsModal helpers', () => {
     );
     expect(lines[0]).toMatch(/بدون تارجت/);
     expect(lines[1]).toMatch(/كامل/);
-    expect(lines[1]).toMatch(/١٬٠٠٠|1000/);
+    expect(lines[1]).toMatch(/1,000/);
     expect(lines[lines.length - 1]).toMatch(/فأعلى/);
   });
 });

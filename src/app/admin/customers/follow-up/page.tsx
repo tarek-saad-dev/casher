@@ -88,14 +88,14 @@ interface ApiResponse {
 function formatDate(val: string | null | undefined): string {
   if (!val) return '—';
   try {
-    return new Date(val).toLocaleDateString('ar-EG', {
+    return new Date(val).toLocaleDateString('ar-EG-u-nu-latn', {
       year: 'numeric', month: 'short', day: 'numeric',
     });
   } catch { return val; }
 }
 
 function formatCurrency(n: number): string {
-  return new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 0 }).format(n) + ' ج.م';
+  return new Intl.NumberFormat('ar-EG-u-nu-latn', { minimumFractionDigits: 0 }).format(n) + ' ج.م';
 }
 
 function normalizePhone(raw: string | null | undefined): string {
@@ -435,7 +435,7 @@ function InactiveTable({
                         </span>
                         <span className="text-[10px] text-muted-foreground">
                           {c.followUp?.contactedAt
-                            ? new Date(c.followUp.contactedAt).toLocaleString('ar-EG', {
+                            ? new Date(c.followUp.contactedAt).toLocaleString('ar-EG-u-nu-latn', {
                                 month: 'short', day: 'numeric',
                                 hour: '2-digit', minute: '2-digit',
                               })

@@ -63,7 +63,7 @@ function formatListTime(iso: string): string {
       d.getMonth() === now.getMonth() &&
       d.getDate() === now.getDate();
     if (sameDay) {
-      return d.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+      return d.toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' });
     }
     const yesterday = new Date(now);
     yesterday.setDate(now.getDate() - 1);
@@ -74,7 +74,7 @@ function formatListTime(iso: string): string {
     ) {
       return 'أمس';
     }
-    return d.toLocaleDateString('ar-EG', { day: 'numeric', month: 'short' });
+    return d.toLocaleDateString('ar-EG-u-nu-latn', { day: 'numeric', month: 'short' });
   } catch {
     return iso;
   }
@@ -82,7 +82,7 @@ function formatListTime(iso: string): string {
 
 function formatBubbleTime(iso: string): string {
   try {
-    return new Date(iso).toLocaleTimeString('ar-EG', {
+    return new Date(iso).toLocaleTimeString('ar-EG-u-nu-latn', {
       hour: '2-digit',
       minute: '2-digit',
     });
@@ -112,7 +112,7 @@ function dayLabel(iso: string): string {
     const yesterday = new Date(now);
     yesterday.setDate(now.getDate() - 1);
     if (d.toDateString() === yesterday.toDateString()) return 'أمس';
-    return d.toLocaleDateString('ar-EG', {
+    return d.toLocaleDateString('ar-EG-u-nu-latn', {
       weekday: 'short',
       day: 'numeric',
       month: 'short',

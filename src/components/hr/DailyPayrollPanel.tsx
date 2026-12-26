@@ -164,7 +164,7 @@ function branchBadge(
 }
 
 const fmt = (n: number) =>
-  new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
+  new Intl.NumberFormat('ar-EG-u-nu-latn', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
 
 // Uses getBusinessDateStr from timeUtils — day ends at 5 AM
 
@@ -1996,7 +1996,7 @@ export default function DailyPayrollPanel() {
             <p className="text-xs opacity-90">
               أُقفل بواسطة المستخدم #{readiness?.closeAudit?.closedByUserId ?? '—'}
               {readiness?.closeAudit?.closedAt
-                ? ` · ${new Date(readiness.closeAudit.closedAt).toLocaleString('ar-EG')}`
+                ? ` · ${new Date(readiness.closeAudit.closedAt).toLocaleString('ar-EG-u-nu-latn')}`
                 : ''}
             </p>
           </div>
@@ -2014,7 +2014,7 @@ export default function DailyPayrollPanel() {
             <p className="text-[11px] opacity-80">
               أُعيد فتحه بواسطة المستخدم #{readiness?.closeAudit?.reopenedByUserId ?? '—'}
               {readiness?.closeAudit?.reopenedAt
-                ? ` · ${new Date(readiness.closeAudit.reopenedAt).toLocaleString('ar-EG')}`
+                ? ` · ${new Date(readiness.closeAudit.reopenedAt).toLocaleString('ar-EG-u-nu-latn')}`
                 : ''}
             </p>
           </div>
@@ -2325,7 +2325,7 @@ export default function DailyPayrollPanel() {
               <p className="font-semibold">تم توليد اليوميات تلقائيًا ولم يتم ترحيلها للخزنة بعد</p>
               <p className="text-xs text-info mt-0.5">
                 {autoGenLog.employeesCount} موظف · {Number(autoGenLog.totalHours ?? 0).toFixed(1)} ساعة · {fmt(autoGenLog.totalWages ?? 0)} ج.م
-                {autoGenLog.createdAt ? ` · ${new Date(autoGenLog.createdAt).toLocaleTimeString('ar-EG')}` : ''}
+                {autoGenLog.createdAt ? ` · ${new Date(autoGenLog.createdAt).toLocaleTimeString('ar-EG-u-nu-latn')}` : ''}
               </p>
             </div>
             <button onClick={() => setAutoGenLog(null)}><X className="w-4 h-4 opacity-50 hover:opacity-100" /></button>

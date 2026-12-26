@@ -115,7 +115,7 @@ export default function MonthlySummary({ isVisible, onToggle }: MonthlySummaryPr
         <div className="space-y-3">
           {data.noncashSummary && <div className="rounded-lg border border-success/40 bg-success-soft p-3">
             <p className="text-xs font-semibold">خصومات دفترية مؤكدة (بدون حركة خزنة)</p>
-            <p className="text-lg font-bold">{data.noncashSummary.GrandTotalDeductions.toLocaleString('ar-EG')} ج.م</p>
+            <p className="text-lg font-bold">{data.noncashSummary.GrandTotalDeductions.toLocaleString('ar-EG-u-nu-latn')} ج.م</p>
             <p className="text-[10px]">{data.noncashSummary.TotalDeductionCount} خصم · {data.noncashSummary.UniqueEmployeesCount} موظف</p>
           </div>}
           {data.noncashSummary == null && <p className="text-xs text-muted-foreground">إجمالي الخصومات الدفترية غير متاح</p>}
@@ -142,7 +142,7 @@ export default function MonthlySummary({ isVisible, onToggle }: MonthlySummaryPr
                 <span className="text-[9px]">الإجمالي</span>
               </div>
               <p className="text-sm font-bold text-destructive">
-                {data.summary.GrandTotalDeductions?.toLocaleString('ar-EG')} ج.م
+                {data.summary.GrandTotalDeductions?.toLocaleString('ar-EG-u-nu-latn')} ج.م
               </p>
             </div>
           </div>
@@ -180,7 +180,7 @@ export default function MonthlySummary({ isVisible, onToggle }: MonthlySummaryPr
                       <div className="flex items-center gap-3 text-[10px] text-muted-foreground">
                         <span>{emp.DeductionCount} عملية</span>
                         <span className="text-destructive font-bold">
-                          {emp.TotalDeductions?.toLocaleString('ar-EG')} ج.م
+                          {emp.TotalDeductions?.toLocaleString('ar-EG-u-nu-latn')} ج.م
                         </span>
                       </div>
                     </div>
@@ -204,11 +204,11 @@ export default function MonthlySummary({ isVisible, onToggle }: MonthlySummaryPr
                       <div className="text-[10px] text-muted-foreground space-y-1">
                         <div className="flex justify-between">
                           <span>أول خصم:</span>
-                          <span>{new Date(emp.FirstDeductionDate).toLocaleDateString('ar-EG')}</span>
+                          <span>{new Date(emp.FirstDeductionDate).toLocaleDateString('ar-EG-u-nu-latn')}</span>
                         </div>
                         <div className="flex justify-between">
                           <span>آخر خصم:</span>
-                          <span>{new Date(emp.LastDeductionDate).toLocaleDateString('ar-EG')}</span>
+                          <span>{new Date(emp.LastDeductionDate).toLocaleDateString('ar-EG-u-nu-latn')}</span>
                         </div>
                         <div className="mt-2">
                           <div className="font-medium text-foreground mb-1">تفاصيل الحركات القديمة:</div>

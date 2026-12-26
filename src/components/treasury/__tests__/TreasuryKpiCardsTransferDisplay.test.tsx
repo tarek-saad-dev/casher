@@ -10,8 +10,8 @@ it('shows the proven transfer amount once outside both visible totals', () => {
   const html = renderToStaticMarkup(<TreasuryKpiCards summary={summary} internalTransferAmount={42.15} />);
   expect(html).toContain('تحويلات بين طرق الدفع (خارج الوارد والصادر)');
   expect(html).toContain('مبلغ التحويلات معروض مرة واحدة');
-  expect(html.match(/٤٢٫١٥/g)).toHaveLength(1);
+  expect(html.match(/42.15/g)).toHaveLength(1);
   expect(raw).not.toContain('تحويلات بين طرق الدفع');
-  expect(html).toContain('٢٨٫٠٠');
-  expect(html).toContain('٣٫٠٠');
+  expect(html).toContain('28.00');
+  expect(html).toContain('3.00');
 });

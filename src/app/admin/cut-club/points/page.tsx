@@ -152,14 +152,14 @@ export default function LoyaltyPage() {
   const formatDate = (dateString: string | null) => {
     if (!dateString) return '-';
     if (mounted) {
-      return new Date(dateString).toLocaleDateString('ar-EG');
+      return new Date(dateString).toLocaleDateString('ar-EG-u-nu-latn');
     }
     return new Date(dateString).toISOString().split('T')[0];
   };
 
   const formatDateTime = (dateString: string) => {
     if (mounted) {
-      return new Date(dateString).toLocaleString('ar-EG');
+      return new Date(dateString).toLocaleString('ar-EG-u-nu-latn');
     }
     return new Date(dateString).toISOString();
   };
@@ -429,11 +429,11 @@ export default function LoyaltyPage() {
   };
 
   const formatPoints = (points: number) => {
-    return new Intl.NumberFormat('ar-EG').format(points);
+    return new Intl.NumberFormat('ar-EG-u-nu-latn').format(points);
   };
 
   const formatCurrency = (amount: number) => {
-    return new Intl.NumberFormat('ar-EG', { style: 'currency', currency: 'EGP' }).format(amount);
+    return new Intl.NumberFormat('ar-EG-u-nu-latn', { style: 'currency', currency: 'EGP' }).format(amount);
   };
 
   const getTierBadge = (tierCode: string | null) => {
