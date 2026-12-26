@@ -38,7 +38,7 @@ async function main() {
         AND b.BookingDate >= DATEADD(DAY, -30, CAST(GETDATE() AS DATE)))
       ORDER BY l.LegacyBranchId`);
     const methods = await pool.request().query<{ PaymentID: number; PaymentMethod: string }>('SELECT PaymentID, PaymentMethod FROM dbo.TblPaymentMethods');
-    const methodName = new Map(methods.recordset.map((m) => [Number(m.PaymentID), String(m.PaymentMethod)]));
+    const methodName = new Map<number, string>(methods.recordset.map((m: { PaymentID: number; PaymentMethod: string }) => [Number(m.PaymentID), String(m.PaymentMethod)]));
     for (const br of branches.recordset) {
       const items = await listBookingQueueForBranch({ branchId: br.BranchID, tenantId: br.TenantId, viewerUserId: 0 });
       const ready = items.filter((i) => i.timing === 'ready').length;
@@ -48,11 +48,11 @@ async function main() {
       for (const item of items.filter((i) => !i.blockedReason).slice(0, 5)) {
         n++;
         const reserved = await pool.request().input('b', sql.Int, item.bookingId)
-          .query<{ ProID: number | null; Qty: number | null; EmpID: number | null }>('SELECT ProID, Qty, EmpID FROM dbo.BookingServices WHERE BookingID=@b');
+          .query<{ ProID: number | null; Qty: number | null }>('SELECT ProID, Qty, EmpID FROM dbo.BookingServices WHERE BookingID=@b');
         const services = handoffServicesFromBooking(reserved.recordset) ?? [];
         const prices = await pool.request().input('b', sql.Int, item.bookingId).query<{ ProID: number; SPrice1: number }>(`
           SELECT DISTINCT p.ProID, ISNULL(p.SPrice1,0) AS SPrice1 FROM dbo.BookingServices bs JOIN dbo.TblPro p ON p.ProID = bs.ProID WHERE bs.BookingID=@b`);
-        const price = new Map(prices.recordset.map((p) => [Number(p.ProID), Number(p.SPrice1)]));
+        const price = new Map<number, number>(prices.recordset.map((p: { ProID: number; SPrice1: number }) => [Number(p.ProID), Number(p.SPrice1)]));
         const lines = services.map((s, i) => {
           const sp = price.get(s.proId) ?? 0;
           return { id: String(i), ProID: s.proId, Qty: s.qty, SPrice: sp, Dis: 0, DisVal: 0, SPriceAfterDis: sp * s.qty };
