@@ -1344,6 +1344,7 @@ export default function PosPage() {
     }:undefined,
     permanentReferral: (POS_REFERRALS_UI_ENABLED||DYNAMIC_REFERRAL_READ_UI_ENABLED||STAGING_VOUCHER_PILOT_UI_ENABLED) ? {
       active:!!permanentReferral,stale:referralStale,canApply:!DYNAMIC_REFERRAL_READ_UI_ENABLED&&referralCanApply,blockReason:referralBlockReason,
+      findReferrer:true,suggestedCode:state.customer?.ReferralCode??null,
       code:permanentReferral&&'code' in permanentReferral?permanentReferral.code:null,
       voucherId:permanentReferral&&'voucherId' in permanentReferral?permanentReferral.voucherId:null,
       percent:permanentReferral?.percent,
@@ -1637,6 +1638,7 @@ export default function PosPage() {
             <PosInvoiceSaveActions
               saving={saving}
               disabled={state.items.length === 0||!!cutClubVoucherCode&&(!cutClubApplied||cutClubBusy)}
+              hint={state.items.length===0?(state.barber?'دوس على الخدمة عشان تتضاف للفاتورة':'اختار الحلاق والخدمة'):cutClubVoucherCode&&!cutClubApplied?'طبّق قسيمة CUT CLUB أو امسحها الأول':null}
               onSave={handleSave}
             />
           </div>

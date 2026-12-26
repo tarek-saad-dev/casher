@@ -15,7 +15,7 @@ const {chromium,expect}=createRequire(resolve(website,'package.json'))('@playwri
 const origin='http://127.0.0.1:3114';
 const source=[
  'package.json','tsconfig.json','postcss.config.mjs','src/app/globals.css','src/app/legacy-dark-bridge.css',
- 'src/components/pos/PermanentReferralControls.tsx','src/components/pos/PosReferralPreview.tsx',
+ 'src/components/pos/PermanentReferralControls.tsx','src/components/pos/PosReferralPreview.tsx','src/components/pos/PosReferrerFinder.tsx',
  'src/components/pos/PosReferralRewardWallet.tsx','src/components/pos/PosOwnReferralCode.tsx','src/components/pos/PosCutClubGems.tsx','src/components/pos/PosReferralTree.tsx','src/components/ui/button.tsx','src/components/ui/input.tsx',
  'src/lib/utils.ts','src/lib/theme.ts','src/lib/reportMonthUtils.ts','src/lib/types.ts',
  'src/lib/catalog/groomOptionalAddons.ts','src/lib/sales/service-line-totals.ts','src/hooks/useSaleState.ts',

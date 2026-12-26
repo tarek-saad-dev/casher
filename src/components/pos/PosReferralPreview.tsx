@@ -11,6 +11,7 @@ import {
   type ReferralPreviewReason,
 } from '@/lib/referrals/posReferralPreview';
 import { REFERRAL_NEW_AFTER_MONTHS } from '@/lib/referrals/referralLapsed';
+import PosReferrerFinder from './PosReferrerFinder';
 
 import {parseDisposableDynamicCheckoutResponse,parseStagingVoucherPilotResponse,parseStagingCreditAwardPilotResponse,parseStagingCoinAwardPilotResponse,parseDynamicReferralReadPreview,type DynamicReferralReadPreview,type DynamicReferralFinancialQuote} from '@/lib/referrals/dynamicPosPreviewContract';
 
@@ -52,9 +53,13 @@ function outcomeProblem(outcome: PosReferralPreviewOutcome): Problem | null {
  * Parent keys by selected customer to prevent stale cross-customer code state.
  */
 export default function PosReferralPreview({
-  clientId, appliedCode = null, canApply = false, blockReason = null, onApply, onRemove, dynamic,
+  clientId, appliedCode = null, canApply = false, blockReason = null, onApply, onRemove, dynamic, suggestedCode = null, findReferrer = false,
 }: {
   clientId: number;
+  /** A code already on the customer's record (registered as coming with a friend's code). Filled in and checked by itself. */
+  suggestedCode?: string | null;
+  /** Show «مين صاحبه اللي جابه؟» so the cashier can pick the friend by phone or name instead of typing a code. */
+  findReferrer?: boolean;
   appliedCode?: string | null;
   canApply?: boolean;
   blockReason?: string | null;
@@ -62,7 +67,11 @@ export default function PosReferralPreview({
   onRemove?: () => void;
   dynamic?:{readOnly?:boolean;stagingPilot?:boolean;key:string;items:{proId:number;sPrice:number;qty:number;bonus:number}[];onApply:(code:string,clientId:number,quote:DynamicReferralFinancialQuote)=>void};
 }) {
-  const [code, setCode] = useState(appliedCode ?? '');
+  const suggested = suggestedCode ? normalizePosReferralCode(cleanReferralInput(suggestedCode)) : null;
+  const [code, setCode] = useState(appliedCode ?? suggested ?? '');
+  const [referrerName, setReferrerName] = useState<string | null>(null);
+  const [fromRecord, setFromRecord] = useState(!appliedCode && !!suggested);
+  const [showCodeBox, setShowCodeBox] = useState(!findReferrer || !!appliedCode || !!suggested);
   const [checking, setChecking] = useState(false);
   const [outcome, setOutcome] = useState<PosReferralPreviewOutcome | null>(null);
   const [dynamicQuote,setDynamicQuote]=useState<DynamicReferralFinancialQuote|null>(null);
@@ -89,7 +98,14 @@ export default function PosReferralPreview({
     setChecking(false);
     if (!normalizePosReferralCode(cleanReferralInput(value))) autoCheckedRef.current = '';
     setCode(value);
+    setReferrerName(null);
+    setFromRecord(false);
     reset();
+  };
+  const pickReferrer = (picked: string, name: string) => {
+    handleCodeChange(picked);
+    setReferrerName(name);
+    setShowCodeBox(true);
   };
 
   // A full code (typed or pasted) checks itself once; the button stays for a re-check.
@@ -190,8 +206,8 @@ export default function PosReferralPreview({
       <div className="flex items-start gap-2">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-success text-success-foreground"><Gift className="h-5 w-5" aria-hidden="true" /></span>
         <div className="min-w-0">
-          <h3 className="text-base font-bold">كود إحالة</h3>
-          <p className="text-xs leading-5 text-muted-foreground">العميل جاي من طرف صاحبه؟ اكتب أو الصق كود صاحبه، وهياخد خصم الزيارة الأولى.</p>
+          <h3 className="text-base font-bold">{findReferrer ? "إحالة من صاحب" : "كود إحالة"}</h3>
+          <p className="text-xs leading-5 text-muted-foreground">{findReferrer ? 'العميل جاي من طرف صاحبه؟ دوّر على صاحبه برقمه أو اسمه واضغط عليه، والعميل ياخد خصم الزيارة الأولى.' : 'العميل جاي من طرف صاحبه؟ اكتب أو الصق كود صاحبه، وهياخد خصم الزيارة الأولى.'}</p>
         </div>
       </div>
       {blockReason && !appliedCode ? (
@@ -199,7 +215,21 @@ export default function PosReferralPreview({
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />{blockReason}
         </p>
       ) : null}
-      <form ref={formRef} onSubmit={handleCheck} className="flex gap-2">
+      {fromRecord && code ? (
+        <p data-testid="referral-from-record" className="rounded-lg border border-success/40 bg-background px-2 py-1.5 text-xs font-semibold text-success">
+          العميل متسجّل إنه جاي بكود صاحبه، فالكود اتكتب لوحده.
+        </p>
+      ) : null}
+      {findReferrer && !appliedCode && !fromRecord ? (
+        <PosReferrerFinder clientId={clientId} disabled={checking} onPick={pickReferrer} />
+      ) : null}
+      {referrerName ? <p data-testid="referral-referrer-name" className="text-xs font-semibold">صاحبه: {referrerName}</p> : null}
+      {!showCodeBox ? (
+        <button type="button" data-testid="referral-show-code" className="text-xs font-semibold text-muted-foreground underline" onClick={() => setShowCodeBox(true)}>
+          معاه الكود نفسه؟ اكتبه أو الصقه
+        </button>
+      ) : null}
+      <form ref={formRef} onSubmit={handleCheck} className={showCodeBox ? 'flex gap-2' : 'hidden'}>
         <Input
           aria-label="كود الإحالة"
           data-testid="referral-code-input"

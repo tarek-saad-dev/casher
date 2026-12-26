@@ -168,10 +168,33 @@ export default function ServiceCatalog({ services, selectedBarber, onAddItem, lo
   // Module-level counter for unique IDs
   const [itemCounter, setItemCounter] = useState(0);
 
+  // A service pressed before a barber waits here and is added as soon as the barber is chosen,
+  // so the cashier can work in either order.
+  const [pendingService, setPendingService] = useState<Service | null>(null);
+
   const handleAddService = (svc: Service) => {
-    if (!selectedBarber) return;
+    if (!selectedBarber) {
+      setPendingService(svc);
+      if (typeof document !== 'undefined') {
+        const pickers = Array.from(document.querySelectorAll<HTMLElement>('[data-drvo-tour="pos-employee"]'));
+        pickers.find(el => el.offsetParent !== null)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      return;
+    }
+    addServiceFor(svc, selectedBarber);
+  };
+
+  useEffect(() => {
+    if (!selectedBarber || !pendingService) return;
+    addServiceFor(pendingService, selectedBarber);
+    setPendingService(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedBarber, pendingService]);
+
+  function addServiceFor(svc: Service, barber: Barber) {
     const newCounter = itemCounter + 1;
     setItemCounter(newCounter);
+    const selectedBarber = barber;
 
     const item: CartItem = {
       id: `svc-${svc.ProID}-${selectedBarber.EmpID}-${newCounter}`,
@@ -188,7 +211,7 @@ export default function ServiceCatalog({ services, selectedBarber, onAddItem, lo
       SPriceAfterDis: svc.SPrice1,
     };
     onAddItem(item);
-  };
+  }
 
   return (
     <div className="w-full">
@@ -273,6 +296,13 @@ export default function ServiceCatalog({ services, selectedBarber, onAddItem, lo
         })}
       </div>
 
+      {!selectedBarber && (
+        <div role="status" data-testid="pos-need-barber" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/40 bg-warning-soft px-3 py-2 text-sm font-semibold text-warning">
+          <span>{pendingService ? `اختار الحلاق، و«${pendingService.ProNameAr || pendingService.ProName}» هتتضاف لوحدها.` : 'اختار الحلاق من فوق، وبعدها دوس على الخدمة. أو دوس على الخدمة الأول وهي تستنى.'}</span>
+          {pendingService && <button type="button" className="text-xs underline" onClick={() => setPendingService(null)}>إلغاء</button>}
+        </div>
+      )}
+
       {/* Services Grid */}
       <div className="grid min-w-0 grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-2.5 sm:gap-3">
         {filteredServices.map((svc) => {
@@ -282,13 +312,15 @@ export default function ServiceCatalog({ services, selectedBarber, onAddItem, lo
           const imageUrl = rawImage
             ? (/^(https?:)?\/\//.test(rawImage) || rawImage.startsWith('/') ? rawImage : `/${rawImage}`)
             : getServiceImage(svc.ProName, svc.CatName || '');
-          const isDisabled = !selectedBarber;
+          const isDisabled = false;
+          const isPending = pendingService?.ProID === svc.ProID;
 
           return (
             <div
               key={svc.ProID}
               className={cn(
                 'group relative overflow-hidden rounded-xl border border-border bg-surface transition-all duration-300',
+                isPending && 'border-warning ring-2 ring-warning/50',
                 !isDisabled && 'hover:border-primary/40 hover:shadow-md',
                 isDisabled && 'cursor-not-allowed'
               )}
@@ -358,7 +390,7 @@ export default function ServiceCatalog({ services, selectedBarber, onAddItem, lo
                   )}
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  إضافة
+                  {isPending ? 'مستنية الحلاق' : 'إضافة'}
                 </button>
               </div>
             </div>

@@ -2,6 +2,7 @@
 
 import { CheckCircle2 } from 'lucide-react';
 import { Input } from '@/components/ui/input';
+import PosReferrerFinder from './PosReferrerFinder';
 import {
   CUSTOMER_SOURCE_OPTIONS,
   type CustomerSource,
@@ -99,9 +100,15 @@ export default function CustomerSourceFields({
       {/* referral_code details */}
       {cameFrom === 'referral_code' && (
         <div className="space-y-1.5">
+          {!/^CUT-[0-9A-F]{24}$/.test(referralCode.trim().toUpperCase()) && (
+            <PosReferrerFinder
+              clientId={null}
+              onPick={(code) => onChange({ cameFrom, cameFromDetails: '', referralCode: code })}
+            />
+          )}
           <label className="text-sm font-medium">كود الإحالة</label>
           <Input
-            placeholder="اكتب كود الإحالة"
+            placeholder="بيتكتب لوحده لما تختار صاحبه، أو الصقه هنا"
             value={referralCode}
             onChange={(e) =>
               onChange({
