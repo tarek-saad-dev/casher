@@ -11,6 +11,8 @@ name: Booking pricing engine switch
 #            open, without creating a handoff or touching a voucher; amounts only.
 #   queue-on/queue-off : same, for POS_BOOKING_QUEUE_ENABLED (owner request 2026-12-26: the POS lists
 #            the branch's bookings and one tap opens a ready invoice). off = the POS shows no queue.
+#   hints-on/hints-off : same, for BOOKING_MEMBER_HINTS_ENABLED (default on): the booking page offers
+#            a signed-in member their last visit again and reminds them of vouchers ending soon.
 
 on:
   workflow_dispatch:
@@ -29,6 +31,8 @@ on:
           - queue-verify
           - queue-on
           - queue-off
+          - hints-on
+          - hints-off
 
 permissions:
   contents: read
@@ -110,6 +114,8 @@ jobs:
             offers-off) value=false; name=BOOKING_OFFERS_ENABLED ;;
             queue-on) value=true; name=POS_BOOKING_QUEUE_ENABLED ;;
             queue-off) value=false; name=POS_BOOKING_QUEUE_ENABLED ;;
+            hints-on) value=true; name=BOOKING_MEMBER_HINTS_ENABLED ;;
+            hints-off) value=false; name=BOOKING_MEMBER_HINTS_ENABLED ;;
             *) echo "invalid action" >&2; exit 1;;
           esac
           ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "VALUE='$value' NAME='$name' bash -s" <<'REMOTE'
