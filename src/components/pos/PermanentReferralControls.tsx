@@ -13,6 +13,10 @@ export type PermanentReferralControlProps={
   active:boolean;stale:boolean;canApply:boolean;code:string|null;voucherId:number|null;walletEnabled:boolean;
   /** Why the referral can't be applied to this invoice right now, in words for the cashier. */
   blockReason?:string|null;
+  /** Let the cashier pick the friend by phone or name (no code typing). */
+  findReferrer?:boolean;
+  /** The friend's code already saved on the customer's record, filled in by itself. */
+  suggestedCode?:string|null;
   creditMinor?:number;unified?:{readOnly?:boolean;stagingPilot?:boolean;subtotalMinor:number;onVoucher:(voucher:UnifiedPosVoucher,clientId:number)=>void;onCredit:(minor:number,clientId:number)=>void};
   percent?:number;dynamic?:{readOnly?:boolean;stagingPilot?:boolean;key:string;items:{proId:number;sPrice:number;qty:number;bonus:number}[];onApply:(code:string,clientId:number,quote:DynamicReferralFinancialQuote)=>void};
   onCode:(code:string,clientId:number)=>void;onVoucher:(voucherId:number,clientId:number)=>void;onClear:()=>void;
@@ -30,10 +34,10 @@ export default function PermanentReferralControls(p:PermanentReferralControlProp
   </section>;
   if(!p.clientId)return <section dir="rtl" data-testid="pos-referral-needs-client"
     className="flex items-center gap-2 rounded-xl border-2 border-dashed border-success/40 px-3 py-2 text-sm text-muted-foreground">
-    <Gift className="h-4 w-4 text-success" aria-hidden="true"/>معاه كود إحالة؟ اختار العميل الأول، وبعدها اكتب الكود هنا.
+    <Gift className="h-4 w-4 text-success" aria-hidden="true"/>جاي من طرف صاحب؟ اختار العميل الأول، وبعدها دوّر على صاحبه برقمه أو اسمه.
   </section>;
   return <section dir="rtl" className="space-y-2" key={p.dynamic?.key??p.clientId}>
-    <PosReferralPreview clientId={p.clientId} canApply={p.canApply&&!p.saving} blockReason={p.blockReason??null} onApply={p.dynamic?undefined:p.onCode} dynamic={p.dynamic}/>
+    <PosReferralPreview clientId={p.clientId} canApply={p.canApply&&!p.saving} blockReason={p.blockReason??null} findReferrer={!!p.findReferrer} suggestedCode={p.suggestedCode??null} onApply={p.dynamic?undefined:p.onCode} dynamic={p.dynamic}/>
     <Button type="button" variant="outline" className="w-full justify-between" disabled={p.saving} onClick={()=>setOpen(v=>!v)} aria-expanded={open}>
       إحالات ومكافآت CUT CLUB
       <ChevronDown className={`h-4 w-4 transition-transform ${open?'rotate-180':''}`} aria-hidden="true"/>
