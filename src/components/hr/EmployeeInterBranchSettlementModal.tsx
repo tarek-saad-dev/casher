@@ -12,8 +12,7 @@ import {
 } from '@/components/ui/select';
 import { getCairoMonthCloseAwareDate } from '@/lib/businessDate';
 
-const fmt = (n: number) =>
-  new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
+import { formatLedgerMoney as fmt, ledgerDisplayText } from './employee-ledger-display';
 
 type BranchSnap = {
   branchId: number;
@@ -57,7 +56,7 @@ interface Props {
 function shortCode(code: string): string {
   if (code === 'GLEEM') return 'جليم';
   if (code === 'CAMP_CAESAR') return 'كامب شيزار';
-  return code;
+  return ledgerDisplayText(code);
 }
 
 function todayDateStr(): string {
@@ -224,7 +223,7 @@ export default function EmployeeInterBranchSettlementModal({
       if (!res.ok) throw new Error(data.error || 'فشل تنفيذ التسوية');
 
       onSuccess(
-        `تمت تسوية ${fmt(data.amount)} ج.م لـ ${employee.empName} — الإجمالي ${fmt(data.totalAfter)} ج.م (بدون تغيير)`,
+        `تمت تسوية ${fmt(data.amount)} ج.م لـ ${ledgerDisplayText(employee.empName)} — الإجمالي ${fmt(data.totalAfter)} ج.م (بدون تغيير)`,
       );
       onClose();
     } catch (e: unknown) {
@@ -256,7 +255,7 @@ export default function EmployeeInterBranchSettlementModal({
         {employee ? (
           <div className="space-y-4">
             <p className="text-sm text-foreground font-medium">
-              {employee.empName}
+              {ledgerDisplayText(employee.empName)}
               <span className="text-muted-foreground font-normal"> · شهر {payrollMonth}</span>
             </p>
             <p className="text-xs text-muted-foreground">
@@ -301,7 +300,7 @@ export default function EmployeeInterBranchSettlementModal({
                   </Select>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 text-sm">
+                <div className="grid min-w-0 grid-cols-1 gap-2 text-sm min-[460px]:grid-cols-2">
                   <div className="rounded-lg border border-success/20 bg-success-soft p-3">
                     <p className="text-xs text-muted-foreground mb-1">المصدر (دائن)</p>
                     <p className="font-semibold">{shortCode(pairOptions.find((p) => String(p.source.branchId) === sourceBranchId)?.source.branchCode ?? '')}</p>
@@ -320,7 +319,7 @@ export default function EmployeeInterBranchSettlementModal({
                   </label>
                   <div className="flex gap-2">
                     <Input
-                      type="number" inputMode="decimal"
+                      type="number" lang="en" dir="ltr" inputMode="decimal"
                       min={0}
                       step="0.01"
                       value={amount}
@@ -354,7 +353,7 @@ export default function EmployeeInterBranchSettlementModal({
                 <div>
                   <label className="block text-sm font-medium mb-2">التاريخ</label>
                   <Input
-                    type="date"
+                    type="date" lang="en" dir="ltr"
                     value={settlementDate}
                     readOnly
                     disabled={submitting}
@@ -384,7 +383,7 @@ export default function EmployeeInterBranchSettlementModal({
                       <SelectContent className="bg-surface border-border">
                         {paymentMethods.map((pm) => (
                           <SelectItem key={pm.PaymentID} value={String(pm.PaymentID)}>
-                            {pm.PaymentMethod}
+                            {ledgerDisplayText(pm.PaymentMethod)}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -412,7 +411,7 @@ export default function EmployeeInterBranchSettlementModal({
                   {history.slice(0, 10).map((h) => (
                     <li key={h.settlementId} className="px-3 py-2 flex justify-between gap-2">
                       <span>
-                        #{h.settlementId} · {h.settlementDate} · {shortCode(h.sourceBranchCode)}→
+                        #{h.settlementId} · {ledgerDisplayText(h.settlementDate)} · {shortCode(h.sourceBranchCode)}→
                         {shortCode(h.destBranchCode)}
                         {h.isVoided ? ' (ملغاة)' : ''}
                       </span>
@@ -425,11 +424,11 @@ export default function EmployeeInterBranchSettlementModal({
 
             {error ? (
               <div className="p-3 rounded-lg border border-destructive/30 bg-destructive-soft text-destructive text-sm">
-                {error}
+                {ledgerDisplayText(error)}
               </div>
             ) : null}
 
-            <div className="flex justify-end gap-2">
+            <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
               <Button type="button" variant="outline" onClick={onClose} disabled={submitting}>
                 إلغاء
               </Button>

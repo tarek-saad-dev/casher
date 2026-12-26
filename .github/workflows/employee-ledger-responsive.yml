@@ -1,0 +1,72 @@
+name: Employee Ledger — Responsive QA
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/components/hr/EmployeeLedgerPanel*'
+      - 'src/components/hr/Employee*Modal.tsx'
+      - 'src/components/hr/EmployeeDailyTargetLedgerDetailsDialog.tsx'
+      - 'src/components/hr/MonthlySalaryPostModal.tsx'
+      - 'src/components/hr/employee-ledger-display.ts'
+      - 'src/components/hr/__tests__/EmployeeLedgerPanel*'
+      - 'scripts/qa-employee-ledger-responsive.cjs'
+      - '.github/workflows/employee-ledger-responsive.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  responsive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      INCLUDE_DB_INTEGRATION_TESTS: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Employee ledger and its dialog regressions
+        run: npx vitest run src/components/hr/__tests__/EmployeeLedgerPanel.*.test.tsx src/components/hr/__tests__/EmployeeInterBranchSettlementModal.test.tsx src/components/hr/__tests__/EmployeeMonthCarryoverModal.product.test.tsx
+      - name: Prepare loopback-only runner fixture (no database or real users)
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in .env .env.local .env.production .env.production.local; do
+            test ! -e "$f" || exit 1
+          done
+          for k in DB_SERVER DB_DATABASE DB_PASSWORD CLOUD_DB_SERVER CLOUD_DB_NAME CLOUD_DB_PASSWORD LOCAL_DB_SERVER LOCAL_DB_PASSWORD; do
+            test -z "${!k:-}" || exit 1
+          done
+          cat > src/app/start/page.tsx <<'TSX'
+          import EmployeeLedgerPanel from '@/components/hr/EmployeeLedgerPanel';
+          export default function Fixture(){return <main dir="rtl" className="min-h-0 flex-1 overflow-y-auto px-3 py-4"><div className="mx-auto w-full min-w-0 max-w-7xl"><EmployeeLedgerPanel/></div></main>;}
+          TSX
+      - run: npm run build
+      - name: Install isolated Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ledger-browser" --no-audit --no-fund playwright@1.58.2
+          "$RUNNER_TEMP/ledger-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Start loopback fixture
+        run: |
+          npm run start -- --hostname 127.0.0.1 --port 5500 > "$RUNNER_TEMP/ledger-next.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/ledger-next.pid"
+          for i in {1..60}; do
+            if curl --fail --silent --max-time 3 http://127.0.0.1:5500/start >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/ledger-next.log"
+          exit 1
+      - name: Verify 320, 375, 390 and desktop viewport
+        run: |
+          NODE_PATH="$RUNNER_TEMP/ledger-browser/node_modules" node scripts/qa-employee-ledger-responsive.cjs
+      - name: Stop loopback fixture
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/ledger-next.pid"; then kill "$(cat "$RUNNER_TEMP/ledger-next.pid")" || true; fi

@@ -4,7 +4,7 @@ import { join, relative } from 'node:path';
 import {
   formatNumberByScript, formatCurrencyByScript, formatPercentByScript,
   formatDateByScript, formatArabicNumber, formatArabicCurrency,
-  formatArabicPercent, formatArabicDate, toArabicDigits,
+  formatArabicPercent, formatArabicDate, toArabicDigits, toWesternDigits,
 } from '@/lib/formatArabicNumbers';
 import { formatTimeArabic, formatDateArabic } from '@/lib/bookingDateTime';
 import { formatCurrencyAr, getArabicMonthLabel } from '@/lib/reports/reportFormatters';
@@ -48,16 +48,10 @@ describe('Western numerals in Arabic system presentation', () => {
     expect(formatDateByScript(date, 'arab', { timeZone: 'UTC', numberingSystem: 'arab', year: 'numeric' })).toBe('2026');
     expect(formatArabicDate(date, { timeZone: 'UTC', numberingSystem: 'arabext', year: 'numeric' })).toBe('2026');
     expect(toArabicDigits('12:٣٤-۵۶')).toBe('12:34-56');
+    expect(toWesternDigits('12:٣٤-۵۶')).toBe('12:34-56');
   });
 
-  it('guards explicit Arabic number/date formatters and browser-default locale calls in audited production presentation sources', () => {
-    // Employee ledger and its local dialogs are independently being updated.
-    const separateLedger = new Set([
-      'EmployeeLedgerPanel.tsx', 'EmployeePayoutModal.tsx', 'EmployeeFundingModal.tsx',
-      'EmployeeAdvanceRepaymentModal.tsx', 'EmployeeAdditionalTargetModal.tsx',
-      'EmployeeInterBranchSettlementModal.tsx', 'EmployeeMonthCarryoverModal.tsx',
-      'MonthlySalaryPostModal.tsx', 'EmployeeDailyTargetLedgerDetailsDialog.tsx',
-    ]);
+  it('guards explicit Arabic number/date formatters and browser-default locale calls throughout production sources, including employee ledger', () => {
     const forbidden = /(?:Intl\.(?:NumberFormat|DateTimeFormat)|\.toLocale(?:String|DateString|TimeString))\s*\(\s*['"]ar-EG['"]|\.toLocale(?:String|DateString|TimeString)\s*\(\s*\)/;
     const offenders: string[] = [];
     const walk = (dir: string) => {
@@ -66,7 +60,7 @@ describe('Western numerals in Arabic system presentation', () => {
         if (entry.isDirectory()) {
           if (entry.name !== '__tests__' && entry.name !== 'node_modules') walk(path);
         } else if (/\.[cm]?[jt]sx?$/.test(entry.name) && !/\.(?:test|spec)\./.test(entry.name)
-            && !separateLedger.has(entry.name) && forbidden.test(readFileSync(path, 'utf8'))) {
+            && forbidden.test(readFileSync(path, 'utf8'))) {
           offenders.push(relative(process.cwd(), path));
         }
       }
@@ -74,5 +68,33 @@ describe('Western numerals in Arabic system presentation', () => {
     walk(join(process.cwd(), 'src'));
     walk(join(process.cwd(), 'print-service'));
     expect(offenders).toEqual([]);
+  });
+
+
+  it('uses Western numerals in authored labels and examples, without an Arabic-digit display toggle', () => {
+    const displayCopyPaths = [
+      'src/app/admin/booking/operations/BookingOperationsDashboard.tsx',
+      'src/app/api/treasury/daily-summary/route.ts',
+      'src/app/api/treasury/invoice-reconciliation/route.ts',
+      'src/app/api/treasury/receipt-audit/route.ts',
+      'src/app/api/treasury/deduction-offset-review/route.ts',
+      'src/app/reports/monthly/products/page.tsx',
+      'src/components/hr/EmployeeHrFormModal.tsx',
+      'src/components/hr/EmployeeTargetSettingsModal.tsx',
+      'src/components/hr/employee-hr-form-utils.ts',
+      'src/components/pos/DecemberGroupLookup.tsx',
+      'src/components/pos/DecemberReception.tsx',
+      'src/components/pos/ProductSellerSelect.tsx',
+      'src/components/treasury/ReceiptAuditView.tsx',
+      'src/components/treasury/TreasuryInvoiceCorrectionReport.tsx',
+      'src/lib/availability/buildAvailabilityDecision.ts',
+      'src/lib/booking/publicBookingOperations.ts',
+      'src/components/reports/expenses/EmployeeAdvancesSection.tsx',
+    ];
+    for (const path of displayCopyPaths) {
+      expect(readFileSync(join(process.cwd(), path), 'utf8'), path).not.toMatch(ARABIC_DIGITS);
+    }
+    const advances = readFileSync(join(process.cwd(), displayCopyPaths[displayCopyPaths.length - 1]), 'utf8');
+    expect(advances).not.toContain('setNumberScript');
   });
 });

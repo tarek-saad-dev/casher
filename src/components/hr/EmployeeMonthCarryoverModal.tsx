@@ -16,7 +16,8 @@ type Props={
   branches:{branchId:number;branchName:string}[];
   productEligibleBranchIds?:number[];
 };
-const fmt=(n:number)=>new Intl.NumberFormat('ar-EG',{minimumFractionDigits:2,maximumFractionDigits:2}).format(n)+' ج.م';
+import { formatLedgerMoney, ledgerDisplayText } from './employee-ledger-display';
+const fmt=(n:number)=>formatLedgerMoney(n)+' ج.م';
 
 export default function EmployeeMonthCarryoverModal({open,onClose,onSuccess,defaultMonth,defaultEmpId,defaultBranchId,employees,branches,productEligibleBranchIds=[]}:Props) {
   const [source,setSource]=useState(defaultMonth);
@@ -90,26 +91,26 @@ export default function EmployeeMonthCarryoverModal({open,onClose,onSuccess,defa
         <DialogDescription>حدد الفترة والموظف، وراجع أثر الترحيل على الشهرين قبل التنفيذ.</DialogDescription>
       </DialogHeader>
       <div className="space-y-4">
-        <fieldset disabled={submitting} className="space-y-4">
+        <fieldset disabled={submitting} className="min-w-0 space-y-4">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="space-y-1 text-sm"><span className="font-semibold">1. من شهر</span>
-            <Input type="month" aria-label="شهر المصدر" max={getCairoCalendarDate().slice(0,7)} value={source}
+            <Input type="month" lang="en" dir="ltr" aria-label="شهر المصدر" max={getCairoCalendarDate().slice(0,7)} value={source}
               onChange={e=>{invalidate();setPosting('');setSource(e.target.value);if(/^\d{4}-\d{2}$/.test(e.target.value))try{setDestination(nextCarryoverMonth(e.target.value));}catch{setDestination('');}}}/>
           </label>
           <div className="space-y-1 text-sm"><label className="font-semibold">2. الموظف</label>
             <Select disabled={submitting} value={employee} onValueChange={v=>{invalidate();setPosting('');setEmployee(v);}}>
               <SelectTrigger aria-label="اختيار الموظف"><SelectValue placeholder="اختر الموظف"/></SelectTrigger>
-              <SelectContent>{employees.map(e=><SelectItem key={e.EmpID} value={String(e.EmpID)}>{e.EmpName}</SelectItem>)}</SelectContent>
+              <SelectContent>{employees.map(e=><SelectItem key={e.EmpID} value={String(e.EmpID)}>{ledgerDisplayText(e.EmpName)}</SelectItem>)}</SelectContent>
             </Select>
           </div>
           <div className="space-y-1 text-sm"><label className="font-semibold">3. فرع الرصيد</label>
             <Select disabled={submitting} value={branch} onValueChange={v=>{invalidate();setPosting('');setPurpose('ordinary');setBranch(v);}}>
               <SelectTrigger aria-label="اختيار الفرع"><SelectValue placeholder="اختر الفرع"/></SelectTrigger>
-              <SelectContent>{branches.map(b=><SelectItem key={b.branchId} value={String(b.branchId)}>{b.branchName}</SelectItem>)}</SelectContent>
+              <SelectContent>{branches.map(b=><SelectItem key={b.branchId} value={String(b.branchId)}>{ledgerDisplayText(b.branchName)}</SelectItem>)}</SelectContent>
             </Select>
           </div>
           <label className="space-y-1 text-sm"><span className="font-semibold">4. إلى شهر</span>
-            <Input type="month" aria-label="شهر الوجهة" value={destination}
+            <Input type="month" lang="en" dir="ltr" aria-label="شهر الوجهة" value={destination}
               onChange={e=>{invalidate();setPosting('');setDestination(e.target.value);}}/>
           </label>
         </div>
@@ -120,17 +121,17 @@ export default function EmployeeMonthCarryoverModal({open,onClose,onSuccess,defa
             <Button type="button" variant={mode==='full'?'default':'outline'} onClick={()=>{invalidate();setMode('full');}}>كل الرصيد</Button>
             <Button type="button" variant={mode==='partial'?'default':'outline'} onClick={()=>{invalidate();setMode('partial');}}>مبلغ محدد</Button>
           </div>
-          {mode==='partial'&&<Input aria-label="مبلغ الترحيل" type="number" inputMode="decimal" min="0.01" step="0.01" value={amount} placeholder="المبلغ بالجنيه" onChange={e=>{invalidate();setAmount(e.target.value);}}/>}
+          {mode==='partial'&&<Input aria-label="مبلغ الترحيل" type="number" lang="en" dir="ltr" inputMode="decimal" min="0.01" step="0.01" value={amount} placeholder="المبلغ بالجنيه" onChange={e=>{invalidate();setAmount(e.target.value);}}/>}
         </div>
         </fieldset>
-        {error&&<p role="alert" className="rounded-lg bg-destructive-soft p-3 text-sm text-destructive">{error}</p>}
+        {error&&<p role="alert" className="rounded-lg bg-destructive-soft p-3 text-sm text-destructive">{ledgerDisplayText(error)}</p>}
         <Button type="button" disabled={!valid||loading||submitting} className="w-full gap-2" onClick={()=>void loadPreview()}>
           {loading?<Loader2 className="size-4 animate-spin"/>:<CalendarDays className="size-4"/>} معاينة الترحيل
         </Button>
         {preview&&<div className="space-y-3 rounded-xl border border-border p-3">
-          <p className="text-sm font-bold">{preview.empName} — أثر الترحيل</p>
-          {purpose==='product'&&<div className="space-y-2"><p className="text-sm font-semibold">اختر مستحق فاتورة المنتجات الأصلية ثم أعد المعاينة.</p>{preview.options?.map(o=><Button key={o.postingId} type="button" variant={posting===String(o.postingId)?'default':'outline'} onClick={()=>{invalidate();setPosting(String(o.postingId));}}>فاتورة #{o.invoiceId} · {o.date} · {fmt(o.remainingMinor/100)}</Button>)}</div>}
-          {purpose==='product'&&!!preview.moves?.length&&<div className="space-y-2 rounded border p-2"><p className="font-semibold">ترحيلات منتجات قائمة</p>{preview.moves.map(m=><Button key={m.moveId} type="button" disabled={!m.canReverse||submitting||!preview.executionEnabled} variant={reverseMove===m.moveId?'default':'outline'} onClick={()=>{setReverseMove(m.moveId);setConfirmed(false);setReverseReason('');requestKey.current=crypto.randomUUID();}}>عكس #{m.moveId} · {fmt(m.amountMinor/100)}</Button>)}{reverseMove!==null&&<><Input value={reverseReason} onChange={e=>{setReverseReason(e.target.value);setConfirmed(false);}} placeholder="سبب العكس"/><label className="flex gap-2"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> أؤكد عكس ترحيل المنتجات دون حركة نقدية</label><Button type="button" disabled={!confirmed||reverseReason.trim().length<3||submitting} onClick={()=>void executeReverse()}>تأكيد العكس</Button></>}</div>}
+          <p className="text-sm font-bold">{ledgerDisplayText(preview.empName)} — أثر الترحيل</p>
+          {purpose==='product'&&<div className="space-y-2"><p className="text-sm font-semibold">اختر مستحق فاتورة المنتجات الأصلية ثم أعد المعاينة.</p>{preview.options?.map(o=><Button key={o.postingId} type="button" className="h-auto min-h-9 w-full whitespace-normal break-words" variant={posting===String(o.postingId)?'default':'outline'} onClick={()=>{invalidate();setPosting(String(o.postingId));}}>فاتورة #{o.invoiceId} · {ledgerDisplayText(o.date)} · {fmt(o.remainingMinor/100)}</Button>)}</div>}
+          {purpose==='product'&&!!preview.moves?.length&&<div className="space-y-2 rounded border p-2"><p className="font-semibold">ترحيلات منتجات قائمة</p>{preview.moves.map(m=><Button key={m.moveId} type="button" className="h-auto min-h-9 w-full whitespace-normal break-words" disabled={!m.canReverse||submitting||!preview.executionEnabled} variant={reverseMove===m.moveId?'default':'outline'} onClick={()=>{setReverseMove(m.moveId);setConfirmed(false);setReverseReason('');requestKey.current=crypto.randomUUID();}}>عكس #{m.moveId} · {fmt(m.amountMinor/100)}</Button>)}{reverseMove!==null&&<><Input value={reverseReason} onChange={e=>{setReverseReason(e.target.value);setConfirmed(false);}} placeholder="سبب العكس"/><label className="flex gap-2"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> أؤكد عكس ترحيل المنتجات دون حركة نقدية</label><Button type="button" disabled={!confirmed||reverseReason.trim().length<3||submitting} onClick={()=>void executeReverse()}>تأكيد العكس</Button></>}</div>}
           {!preview.projection?<p className="text-sm text-warning">لا يوجد رصيد موجب متاح للترحيل في الشهر والفرع المحددين.</p>:<>
             <div className="grid grid-cols-2 gap-2">
               <div className="space-y-2 rounded-lg border border-border p-3">

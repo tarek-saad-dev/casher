@@ -1,0 +1,106 @@
+/* A single table/row/action tree at all breakpoints. Desktop retains the
+   original table; compact view exposes each cell's own label in readable cards. */
+@media (width < 64rem) {
+  .scroll {
+    overflow-x: visible;
+  }
+
+  .table {
+    display: block;
+    width: 100%;
+    min-width: 0 !important;
+  }
+
+  .table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .table tbody {
+    display: block;
+    min-width: 0;
+  }
+
+  .table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+    min-width: 0;
+    padding: 0.75rem;
+  }
+
+  .table tbody td {
+    display: block;
+    min-width: 0 !important;
+    max-width: none !important;
+    padding: 0.5rem;
+    border-inline: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    overflow: visible;
+    text-overflow: clip;
+  }
+
+  .table tbody td[data-label] {
+    background: var(--card);
+    border-radius: 0.5rem;
+  }
+
+  .table tbody td[data-label]::before {
+    display: block;
+    content: attr(data-label);
+    margin-bottom: 0.25rem;
+    color: var(--muted-foreground);
+    font-family: var(--font-sans);
+    font-size: 0.6875rem;
+    font-weight: 500;
+    line-height: 1.4;
+  }
+
+  .table tbody td[data-employee-name]::after {
+    display: block;
+    content: attr(data-employee-name);
+    margin-top: 0.25rem;
+    color: var(--foreground);
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+
+  .table tbody td[data-full],
+  .table tbody td:not([data-label]) {
+    grid-column: 1 / -1;
+  }
+
+  .table tbody td[data-full="actions"] > div {
+    gap: 0.5rem;
+  }
+
+  .table tbody td[data-full="actions"] :is(button, a) {
+    min-height: 2.5rem;
+    height: auto;
+    max-width: 100%;
+    padding-block: 0.5rem;
+    white-space: normal;
+  }
+
+  .table tbody td[data-full="actions"] details {
+    min-width: 0;
+  }
+
+  .kpiGrid :global(.num),
+  .branchSummary {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .kpiGrid :global(.num) {
+    overflow: visible;
+    text-overflow: clip;
+  }
+}

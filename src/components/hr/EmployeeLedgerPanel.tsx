@@ -49,9 +49,8 @@ import {
   MONTH_CLOSE_GRACE_CUTOFF_HOUR,
 } from '@/lib/businessDate';
 import { cn } from '@/lib/utils';
-
-const fmt = (n: number) =>
-  new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
+import { formatLedgerMoney as fmt, ledgerDisplayText } from './employee-ledger-display';
+import styles from './EmployeeLedgerPanel.module.css';
 
 function currentMonthStr(): string {
   return getCairoMonthCloseAwareMonth();
@@ -69,7 +68,7 @@ interface AccessibleBranch {
 }
 
 function shortBranchLabel(b: { branchCode: string; branchName: string }): string {
-  return hrBranchLabel(b);
+  return ledgerDisplayText(hrBranchLabel(b));
 }
 
 /** Row tint + badge per ledger table branch, by index in `tableBranches`. */
@@ -99,7 +98,7 @@ function BranchRowBadge({ branch, idx }: { branch: EmpLedgerTableBranch; idx: nu
         ledgerBranchTone(idx).badge,
       )}
     >
-      {branch.label || shortBranchLabel(branch)}
+      {ledgerDisplayText(branch.label || shortBranchLabel(branch))}
     </span>
   );
 }
@@ -137,13 +136,13 @@ function BranchSummaryCard({
   return (
     <div
       className={cn(
-        'rounded-xl border p-4 space-y-3',
+        'min-w-0 rounded-xl border p-4 space-y-3', styles.branchSummary,
         highlight
           ? 'border-primary/40 bg-primary/5'
           : 'border-border bg-card',
       )}
     >
-      <h4 className="text-sm font-bold text-foreground">{title}</h4>
+      <h4 className="text-sm font-bold text-foreground">{ledgerDisplayText(title)}</h4>
       <div className="grid grid-cols-2 gap-2 text-xs">
         <div className="rounded-lg bg-background px-2.5 py-2">
           <p className="text-muted-foreground mb-0.5">إجمالي المستحقات</p>
@@ -493,19 +492,19 @@ export default function EmployeeLedgerPanel() {
   const entryColSpan = (showRunningBalance ? 9 : 8) + (showBranchColumn ? 1 : 0);
 
   return (
-    <div className="space-y-5">
+    <div className="w-full min-w-0 space-y-5" data-testid="employee-ledger-panel" dir="rtl">
       {/* Header */}
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <BookOpen className="w-4 h-4 text-primary" />
           <span>دفتر حساب الموظفين — استحقاقات · مسحوبات · رصيد</span>
         </div>
-        <div className="flex flex-wrap items-center gap-2 mr-auto">
+        <div className="grid w-full min-w-0 grid-cols-1 items-center gap-2 min-[460px]:grid-cols-2 sm:mr-auto sm:flex sm:w-auto sm:flex-wrap">
           <Input
-            type="month"
+            type="month" lang="en" dir="ltr" aria-label="شهر الرواتب"
             value={month}
             onChange={(e) => setMonth(e.target.value)}
-            className="w-40 h-9 text-sm bg-surface border-border"
+            className="h-10 w-full min-w-0 text-sm bg-surface border-border sm:h-9 sm:w-40"
           />
           {isInMonthCloseGraceWindow() ? (
             <span className="text-[11px] text-warning max-w-[220px] leading-snug">
@@ -513,24 +512,24 @@ export default function EmployeeLedgerPanel() {
             </span>
           ) : null}
           <Select value={empId} onValueChange={setEmpId}>
-            <SelectTrigger className="w-44 h-9 text-sm bg-surface border-border text-foreground">
+            <SelectTrigger aria-label="تصفية الموظفين" className="h-10 w-full min-w-0 text-sm bg-surface border-border text-foreground sm:h-9 sm:w-44">
               <SelectValue placeholder="الموظف" />
             </SelectTrigger>
             <SelectContent className="bg-surface border-border max-h-64">
               <SelectItem value="all" className="text-foreground text-sm">كل الموظفين</SelectItem>
               {employeeOptions.map((e) => (
                 <SelectItem key={e.EmpID} value={String(e.EmpID)} className="text-foreground text-sm">
-                  {e.EmpName}
+                  {ledgerDisplayText(e.EmpName)}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="col-span-full flex min-w-0 flex-wrap gap-1.5">
             <button
               type="button"
               onClick={() => setBranchFilter('all')}
               className={cn(
-                'rounded-lg border px-2.5 py-1.5 text-xs transition-colors',
+                'rounded-lg border px-2.5 py-1.5 text-xs transition-colors max-sm:min-h-10',
                 branchFilter === 'all'
                   ? 'border-primary/50 bg-primary/15 text-primary'
                   : 'border-border bg-surface-muted text-muted-foreground hover:text-foreground',
@@ -544,7 +543,7 @@ export default function EmployeeLedgerPanel() {
                 type="button"
                 onClick={() => setBranchFilter(String(b.branchId))}
                 className={cn(
-                  'rounded-lg border px-2.5 py-1.5 text-xs transition-colors',
+                  'rounded-lg border px-2.5 py-1.5 text-xs transition-colors max-sm:min-h-10',
                   branchFilter === String(b.branchId)
                     ? 'border-primary/50 bg-primary/15 text-primary'
                     : 'border-border bg-surface-muted text-muted-foreground hover:text-foreground',
@@ -558,7 +557,7 @@ export default function EmployeeLedgerPanel() {
             onClick={refresh}
             disabled={loading}
             variant="outline"
-            className="h-9 gap-2 border-border"
+            className="h-10 min-w-0 gap-2 whitespace-normal border-border sm:h-9"
           >
             {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
             تحديث
@@ -567,20 +566,20 @@ export default function EmployeeLedgerPanel() {
             onClick={() => setMonthlySalaryOpen(true)}
             disabled={!dualWriteEnabled}
             variant="outline"
-            className="h-9 gap-2 border-border"
+            className="h-10 min-w-0 gap-2 whitespace-normal border-border sm:h-9"
             title={!dualWriteEnabled ? 'يتطلب تفعيل EMP_LEDGER_DUAL_WRITE_ENABLED' : undefined}
           >
             <CalendarDays className="w-4 h-4" />
             إثبات الرواتب الشهرية
           </Button>
-          <Button type="button" onClick={() => setCarryoverOpen(true)} variant="outline" className="h-9 gap-2 border-border">
+          <Button type="button" onClick={() => setCarryoverOpen(true)} variant="outline" className="h-10 min-w-0 gap-2 whitespace-normal border-border sm:h-9">
             <ArrowLeftRight className="w-4 h-4" /> ترحيل رصيد بين الشهور
           </Button>
           <Button
             onClick={() => setFundingOpen(true)}
             disabled={!dualWriteEnabled}
             variant="outline"
-            className="h-9 gap-2 border-border"
+            className="h-10 min-w-0 gap-2 whitespace-normal border-border sm:h-9"
             title={!dualWriteEnabled ? 'يتطلب تفعيل EMP_LEDGER_DUAL_WRITE_ENABLED' : undefined}
           >
             <HandCoins className="w-4 h-4" />
@@ -590,7 +589,7 @@ export default function EmployeeLedgerPanel() {
             onClick={() => setAdditionalTargetOpen(true)}
             disabled={!dualWriteEnabled}
             variant="outline"
-            className="h-9 gap-2 border-border"
+            className="h-10 min-w-0 gap-2 whitespace-normal border-border sm:h-9"
             title={
               !dualWriteEnabled
                 ? 'يتطلب تفعيل EMP_LEDGER_DUAL_WRITE_ENABLED'
@@ -605,14 +604,14 @@ export default function EmployeeLedgerPanel() {
 
       {successMsg && (
         <div className="flex items-center gap-2 p-3 rounded-lg border border-success/30 bg-success-soft text-success text-sm">
-          {successMsg}
+          {ledgerDisplayText(successMsg)}
         </div>
       )}
 
       {error && (
         <div className="flex items-center gap-2 p-3 rounded-lg border border-warning/30 bg-warning-soft text-warning text-sm">
           <AlertCircle className="w-4 h-4 shrink-0" />
-          {error}
+          {ledgerDisplayText(error)}
         </div>
       )}
 
@@ -652,7 +651,7 @@ export default function EmployeeLedgerPanel() {
             {branchLiquidity.map((row) => (
               <div key={row.branchId} className="rounded-lg border border-border bg-background p-4">
                 <p className="mb-3 text-sm font-semibold text-foreground">
-                  {row.label || shortBranchLabel(row)}
+                  {ledgerDisplayText(row.label || shortBranchLabel(row))}
                 </p>
                 <p className="text-xs text-muted-foreground">المطلوب سحبه من سيولة الفرع</p>
                 <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-success">
@@ -705,7 +704,7 @@ export default function EmployeeLedgerPanel() {
 
       {/* KPI cards */}
       {displayTotals && (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-6">
+        <div className={cn("grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 md:grid-cols-3 2xl:grid-cols-6", styles.kpiGrid)}>
           <KpiCard title="استحقاق راتب" value={`${fmt(displayTotals.salaryCredits)} ج.م`} icon={<TrendingUp className="w-5 h-5" />} variant="success" />
           <KpiCard title="تارجت" value={`${fmt(displayTotals.targetCredits)} ج.م`} icon={<TrendingUp className="w-5 h-5" />} variant="success" />
           <KpiCard title="إكراميات وتمويل من موظف" value={`${fmt(displayTotals.fundingCredits)} ج.م`} icon={<HandCoins className="w-5 h-5" />} variant="primary" />
@@ -730,29 +729,29 @@ export default function EmployeeLedgerPanel() {
           <h3 className="text-sm font-semibold text-foreground">أرصدة الموظفين حسب الفرع — {month}</h3>
           {loadingSummary && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm min-w-[1100px]">
-            <thead>
-              <tr className="border-b border-border text-muted-foreground text-xs uppercase tracking-wider">
-                <th className="px-4 py-3 text-right font-medium">الموظف</th>
-                <th className="px-4 py-3 text-right font-medium">الفرع</th>
-                <th className="px-4 py-3 text-right font-medium">راتب</th>
-                <th className="px-4 py-3 text-right font-medium">تارجت</th>
-                {summary?.productTarget?.available && <th className="px-4 py-3 text-right font-medium">تارجت منتجات</th>}
-                <th className="px-4 py-3 text-right font-medium">إكراميات وتمويل</th>
-                <th className="px-4 py-3 text-right font-medium" title="سلفة + صرف حسب قيود الدفتر؛ والتفصيل من نفس المجموع">مسحوبات الخزنة (حسب الدفتر)</th>
-                <th className="px-4 py-3 text-right font-medium">خصومات</th>
-                <th className="px-4 py-3 text-right font-medium" title="الراتب + التارجت المسجّل − الخصم الفعلي؛ من غير تسويات أو مسحوبات أو أرصدة مرحلة">صافي مستحق الشهر</th>
-                <th className="px-4 py-3 text-right font-medium" title="صافي التسويات والترحيل بين الشهور أو الفروع">تسويات / ترحيل</th>
-                <th className="px-4 py-3 text-right font-medium">رصيد الفرع</th>
-                <th className="px-4 py-3 text-right font-medium">الرصيد الإجمالي</th>
-                <th className="px-4 py-3 text-right font-medium">إجراء</th>
+        <div className={cn("overflow-x-auto overscroll-x-contain", styles.scroll)}>
+          <table role="table" data-testid="ledger-summary-table" className={cn("w-full text-sm min-w-[1100px]", styles.table)}>
+            <thead role="rowgroup">
+              <tr role="row" className="border-b border-border text-muted-foreground text-xs uppercase tracking-wider">
+                <th role="columnheader" scope="col" className="px-4 py-3 text-right font-medium">الموظف</th>
+                <th role="columnheader" scope="col" className="px-4 py-3 text-right font-medium">الفرع</th>
+                <th role="columnheader" scope="col" className="px-4 py-3 text-right font-medium">راتب</th>
+                <th role="columnheader" scope="col" className="px-4 py-3 text-right font-medium">تارجت</th>
+                {summary?.productTarget?.available && <th role="columnheader" scope="col" className="px-4 py-3 text-right font-medium">تارجت منتجات</th>}
+                <th role="columnheader" scope="col" className="px-4 py-3 text-right font-medium">إكراميات وتمويل</th>
+                <th role="columnheader" scope="col" className="px-4 py-3 text-right font-medium" title="سلفة + صرف حسب قيود الدفتر؛ والتفصيل من نفس المجموع">مسحوبات الخزنة (حسب الدفتر)</th>
+                <th role="columnheader" scope="col" className="px-4 py-3 text-right font-medium">خصومات</th>
+                <th role="columnheader" scope="col" className="px-4 py-3 text-right font-medium" title="الراتب + التارجت المسجّل − الخصم الفعلي؛ من غير تسويات أو مسحوبات أو أرصدة مرحلة">صافي مستحق الشهر</th>
+                <th role="columnheader" scope="col" className="px-4 py-3 text-right font-medium" title="صافي التسويات والترحيل بين الشهور أو الفروع">تسويات / ترحيل</th>
+                <th role="columnheader" scope="col" className="px-4 py-3 text-right font-medium">رصيد الفرع</th>
+                <th role="columnheader" scope="col" className="px-4 py-3 text-right font-medium">الرصيد الإجمالي</th>
+                <th role="columnheader" scope="col" className="px-4 py-3 text-right font-medium">إجراء</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {summaryRows.length === 0 && !loadingSummary && (
-                <tr>
-                  <td colSpan={summary?.productTarget?.available ? 13 : 12} className="px-4 py-8 text-center text-muted-foreground text-sm">
+                <tr role="row">
+                  <td role="cell" colSpan={summary?.productTarget?.available ? 13 : 12} className="px-4 py-8 text-center text-muted-foreground text-sm">
                     لا توجد قيود في هذا الشهر — الدفتر جاهز لاستقبال البيانات في المراحل القادمة
                   </td>
                 </tr>
@@ -796,7 +795,7 @@ export default function EmployeeLedgerPanel() {
                   const withdrawals = projectRecordedEmployeeWithdrawals(br);
                   const monthDues = netEmployeeMonthDues(br.salaryCredits, br.exactTargetCredits, br.actualDeductionDebits);
                   return (
-                    <tr
+                    <tr role="row"
                       key={`${row.empId}-${code}`}
                       className={cn(
                         'transition-colors cursor-pointer border-b border-border',
@@ -807,33 +806,35 @@ export default function EmployeeLedgerPanel() {
                       onClick={() => setEmpId(String(row.empId))}
                     >
                       {idx === 0 && (
-                        <td
+                        <td role="cell" data-label="الموظف" data-full="true"
                           rowSpan={rowSpan}
                           className="px-4 py-3 font-medium text-foreground align-middle border-l border-border"
                         >
-                          {row.empName}
+                          <button type="button" className="max-w-full text-start font-medium hover:underline focus-visible:outline-2 focus-visible:outline-primary" onClick={(e) => { e.stopPropagation(); setEmpId(String(row.empId)); }}>
+                            {ledgerDisplayText(row.empName)}
+                          </button>
                         </td>
                       )}
-                      <td className="px-4 py-2.5">
+                      <td role="cell" data-label="الفرع" data-full="true" data-employee-name={idx > 0 ? ledgerDisplayText(row.empName) : undefined} className="px-4 py-2.5">
                         <BranchRowBadge branch={tb} idx={idx} />
                       </td>
-                      <td className="px-4 py-2.5 font-mono text-success">{fmt(br.salary)}</td>
-                      <td className="px-4 py-2.5 font-mono text-success">{fmt(br.target)}</td>
-                      {summary?.productTarget?.available && <td className="px-4 py-2.5 font-mono">
+                      <td role="cell" data-label="راتب" className="px-4 py-2.5 font-mono text-success">{fmt(br.salary)}</td>
+                      <td role="cell" data-label="تارجت" className="px-4 py-2.5 font-mono text-success">{fmt(br.target)}</td>
+                      {summary?.productTarget?.available && <td role="cell" data-label="تارجت منتجات" className="px-4 py-2.5 font-mono">
                         {summary.productTarget.authorizedBranchIds.includes(br.branchId)
                           ? fmt((summary.productTarget.netMinorByEmployeeBranch[row.empId+':'+br.branchId] ?? 0)/100) : '—'}
                       </td>}
-                      <td className="px-4 py-2.5 font-mono text-info">{fmt(br.funding)}</td>
-                      <td className="px-4 py-2.5 min-w-[210px]">
+                      <td role="cell" data-label="إكراميات وتمويل" className="px-4 py-2.5 font-mono text-info">{fmt(br.funding)}</td>
+                      <td role="cell" data-label="مسحوبات الخزنة (حسب الدفتر)" data-full="true" className="px-4 py-2.5 min-w-[210px]">
                         <strong className="block font-mono text-destructive">{withdrawals ? fmt(withdrawals.total) : '—'}</strong>
                         {withdrawals ? <div className="text-[10px] text-muted-foreground leading-relaxed">
                           نوع القيد: سلفة {fmt(withdrawals.advance)} · صرف {fmt(withdrawals.payout)}
                         </div> : <span className="text-[10px] text-warning">قيم القيود غير صالحة</span>}
                       </td>
-                      <td className="px-4 py-2.5 font-mono text-destructive">{fmt(br.deductions)}</td>
-                      <td className="px-4 py-2.5 font-mono font-semibold">{monthDues === null ? '—' : fmt(monthDues)}</td>
-                      <td className={cn("px-4 py-2.5 font-mono",balanceTone(br.settlementNet))}>{fmt(br.settlementNet)}</td>
-                      <td className={cn('px-4 py-2.5 font-mono font-bold', balanceTone(br.balance))}>
+                      <td role="cell" data-label="خصومات" className="px-4 py-2.5 font-mono text-destructive">{fmt(br.deductions)}</td>
+                      <td role="cell" data-label="صافي مستحق الشهر" className="px-4 py-2.5 font-mono font-semibold">{monthDues === null ? '—' : fmt(monthDues)}</td>
+                      <td role="cell" data-label="تسويات / ترحيل" className={cn("px-4 py-2.5 font-mono",balanceTone(br.settlementNet))}>{fmt(br.settlementNet)}</td>
+                      <td role="cell" data-label="رصيد الفرع" className={cn('px-4 py-2.5 font-mono font-bold', balanceTone(br.balance))}>
                         {fmt(br.balance)}
                         {summary?.productTarget?.available && summary.productTarget.authorizedBranchIds.includes(br.branchId) && (() => {
                           const amount=employeeBalanceWithProductTarget(br.balance,summary.productTarget.netMinorByEmployeeBranch[row.empId+':'+br.branchId] ?? 0);
@@ -841,7 +842,7 @@ export default function EmployeeLedgerPanel() {
                         })()}
                       </td>
                       {idx === 0 && (
-                        <td
+                        <td role="cell" data-label="الرصيد الإجمالي" data-full="true"
                           rowSpan={rowSpan}
                           className={cn(
                             'px-4 py-3 font-mono font-bold align-middle border-r border-border',
@@ -852,7 +853,7 @@ export default function EmployeeLedgerPanel() {
                           {finalBalance!==undefined && <div className="text-xs font-normal">بعد تارجت المنتجات: {fmt(finalBalance)}</div>}
                         </td>
                       )}
-                      <td className="px-4 py-3 align-middle">
+                      <td role="cell" data-label="إجراء" data-full="actions" className="px-4 py-3 align-middle">
                         <div className="flex flex-wrap gap-1">
                           {offerOrdinaryExpense && br.branchId === operatingBranch?.branchId ? (
                             <>
@@ -1007,32 +1008,32 @@ export default function EmployeeLedgerPanel() {
           </h3>
           {loadingEntries && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-border text-muted-foreground text-xs uppercase tracking-wider">
-                <th className="px-4 py-3 text-right font-medium">التاريخ</th>
-                <th className="px-4 py-3 text-right font-medium">الموظف</th>
+        <div className={cn("overflow-x-auto overscroll-x-contain", styles.scroll)}>
+          <table role="table" data-testid="ledger-entries-table" className={cn("w-full text-sm", styles.table)}>
+            <thead role="rowgroup">
+              <tr role="row" className="border-b border-border text-muted-foreground text-xs uppercase tracking-wider">
+                <th role="columnheader" scope="col" className="px-4 py-3 text-right font-medium">التاريخ</th>
+                <th role="columnheader" scope="col" className="px-4 py-3 text-right font-medium">الموظف</th>
                 {showBranchColumn && (
-                  <th className="px-4 py-3 text-right font-medium">الفرع</th>
+                  <th role="columnheader" scope="col" className="px-4 py-3 text-right font-medium">الفرع</th>
                 )}
-                <th className="px-4 py-3 text-right font-medium">الاتجاه</th>
-                <th className="px-4 py-3 text-right font-medium">السبب</th>
-                <th className="px-4 py-3 text-right font-medium">المبلغ</th>
+                <th role="columnheader" scope="col" className="px-4 py-3 text-right font-medium">الاتجاه</th>
+                <th role="columnheader" scope="col" className="px-4 py-3 text-right font-medium">السبب</th>
+                <th role="columnheader" scope="col" className="px-4 py-3 text-right font-medium">المبلغ</th>
                 {showRunningBalance && (
-                  <th className="px-4 py-3 text-right font-medium" title="الرصيد بعد كل قيد حسب ترتيب التاريخ">
+                  <th role="columnheader" scope="col" className="px-4 py-3 text-right font-medium" title="الرصيد بعد كل قيد حسب ترتيب التاريخ">
                     الرصيد التراكمي
                   </th>
                 )}
-                <th className="px-4 py-3 text-right font-medium">شهر الرواتب</th>
-                <th className="px-4 py-3 text-right font-medium">مرجع</th>
-                <th className="px-4 py-3 text-right font-medium">ملاحظات</th>
+                <th role="columnheader" scope="col" className="px-4 py-3 text-right font-medium">شهر الرواتب</th>
+                <th role="columnheader" scope="col" className="px-4 py-3 text-right font-medium">مرجع</th>
+                <th role="columnheader" scope="col" className="px-4 py-3 text-right font-medium">ملاحظات</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border">
+            <tbody role="rowgroup" className="divide-y divide-border">
               {entriesWithBalance.length === 0 && !loadingEntries && (
-                <tr>
-                  <td colSpan={entryColSpan} className="px-4 py-8 text-center text-muted-foreground text-sm">
+                <tr role="row">
+                  <td role="cell" colSpan={entryColSpan} className="px-4 py-8 text-center text-muted-foreground text-sm">
                     لا توجد قيود مسجّلة بعد
                   </td>
                 </tr>
@@ -1056,7 +1057,7 @@ export default function EmployeeLedgerPanel() {
                       : EMP_LEDGER_REASON_LABELS[entry.entryReason] ?? entry.entryReason;
 
                 return (
-                  <tr
+                  <tr role="row"
                     key={entry.id}
                     className={`hover:bg-surface-muted transition-colors ${
                       isDailyTarget ? 'cursor-pointer' : ''
@@ -1065,10 +1066,10 @@ export default function EmployeeLedgerPanel() {
                       if (isDailyTarget) setTargetDetailsId(entry.refId);
                     }}
                   >
-                    <td className="px-4 py-3 font-mono text-xs text-muted-foreground">{entry.entryDate}</td>
-                    <td className="px-4 py-3 text-foreground">{entry.empName}</td>
+                    <td role="cell" data-label="التاريخ" className="px-4 py-3 font-mono text-xs text-muted-foreground">{ledgerDisplayText(entry.entryDate)}</td>
+                    <td role="cell" data-label="الموظف" data-full="true" className="px-4 py-3 text-foreground">{ledgerDisplayText(entry.empName)}</td>
                     {showBranchColumn && (
-                      <td className="px-4 py-3 text-xs text-muted-foreground">
+                      <td role="cell" data-label="الفرع" className="px-4 py-3 text-xs text-muted-foreground">
                         {entry.branchCode || entry.branchName
                           ? shortBranchLabel({
                               branchCode: entry.branchCode ?? '',
@@ -1077,9 +1078,13 @@ export default function EmployeeLedgerPanel() {
                           : '—'}
                       </td>
                     )}
-                    <td className="px-4 py-3">{directionBadge(entry.entryDirection)}</td>
-                    <td className="px-4 py-3 text-foreground">
-                      {reasonLabel}
+                    <td role="cell" data-label="الاتجاه" className="px-4 py-3">{directionBadge(entry.entryDirection)}</td>
+                    <td role="cell" data-label="السبب" data-full="true" className="px-4 py-3 text-foreground">
+                      {isDailyTarget ? (
+                        <button type="button" className="text-start font-medium hover:underline focus-visible:outline-2 focus-visible:outline-primary" onClick={(e) => { e.stopPropagation(); setTargetDetailsId(entry.refId); }}>
+                          {ledgerDisplayText(reasonLabel)}
+                        </button>
+                      ) : ledgerDisplayText(reasonLabel)}
                       {alreadyReversed&&<span className="block text-xs text-muted-foreground">تم العكس</span>}
                       {carryover&&!isReversal&&!alreadyReversed&&!entry.isVoided&&dualWriteEnabled&&entry.branchId&&entry.refType&&
                         <Button type="button" variant="outline" size="sm" className="mt-1 h-7 text-xs" onClick={e=>{
@@ -1088,24 +1093,24 @@ export default function EmployeeLedgerPanel() {
                           setReverseTarget({empId:entry.empId,empName:entry.empName,branchId:entry.branchId!,reference:entry.refType!,amount:entry.amount});
                         }}>عكس الترحيل</Button>}
                     </td>
-                    <td className={`px-4 py-3 font-mono font-medium ${
+                    <td role="cell" data-label="المبلغ" className={`px-4 py-3 font-mono font-medium ${
                       entry.entryDirection === 'credit' ? 'text-success' : 'text-destructive'
                     }`}>
                       {fmt(entry.amount)}
                     </td>
                     {showRunningBalance && entry.runningBalance != null && (
-                      <td className={`px-4 py-3 font-mono font-bold ${
+                      <td role="cell" data-label="الرصيد التراكمي" className={`px-4 py-3 font-mono font-bold ${
                         entry.runningBalance >= 0 ? 'text-warning' : 'text-destructive'
                       }`}>
                         {fmt(entry.runningBalance)}
                       </td>
                     )}
-                    <td className="px-4 py-3 font-mono text-xs text-muted-foreground">{entry.payrollMonth ?? '—'}</td>
-                    <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
-                      {entry.refType ? `${entry.refType}${entry.refId ? ` #${entry.refId}` : ''}` : '—'}
+                    <td role="cell" data-label="شهر الرواتب" className="px-4 py-3 font-mono text-xs text-muted-foreground">{ledgerDisplayText(entry.payrollMonth ?? '—')}</td>
+                    <td role="cell" data-label="مرجع" data-full="true" className="px-4 py-3 font-mono text-xs text-muted-foreground">
+                      {ledgerDisplayText(entry.refType ? `${entry.refType}${entry.refId ? ` #${entry.refId}` : ''}` : '—')}
                     </td>
-                    <td className="px-4 py-3 text-xs text-muted-foreground max-w-[200px] truncate">
-                      {entry.notes ?? '—'}
+                    <td role="cell" data-label="ملاحظات" data-full="true" className="px-4 py-3 text-xs text-muted-foreground max-w-[200px] truncate">
+                      {ledgerDisplayText(entry.notes ?? '—')}
                     </td>
                   </tr>
                 );
@@ -1172,12 +1177,12 @@ export default function EmployeeLedgerPanel() {
       <Dialog open={Boolean(reverseTarget)} onOpenChange={open=>{if(!open&&!reverseBusy)setReverseTarget(null);}}>
         <DialogContent dir="rtl">
           <DialogHeader><DialogTitle>عكس ترحيل المستحقات</DialogTitle>
-            <DialogDescription>{reverseTarget?.empName} — {fmt(reverseTarget?.amount??0)} ج.م. سيتم تسجيل قيدين مقابلين دون حذف القيود الأصلية أو حركة خزنة.</DialogDescription>
+            <DialogDescription>{ledgerDisplayText(reverseTarget?.empName)} — {fmt(reverseTarget?.amount??0)} ج.م. سيتم تسجيل قيدين مقابلين دون حذف القيود الأصلية أو حركة خزنة.</DialogDescription>
           </DialogHeader>
           <label className="space-y-2 text-sm"><span>سبب العكس</span>
             <Input value={reverseReason} maxLength={200} disabled={reverseBusy} onChange={e=>setReverseReason(e.target.value)} placeholder="اكتب سبب العكس" />
           </label>
-          {reverseError&&<p role="alert" className="text-sm text-destructive">{reverseError}</p>}
+          {reverseError&&<p role="alert" className="text-sm text-destructive">{ledgerDisplayText(reverseError)}</p>}
           <Button disabled={reverseBusy||reverseReason.trim().length<3} onClick={()=>void confirmCarryoverReversal()}>{reverseBusy?'جاري العكس...':'تأكيد عكس الترحيل'}</Button>
         </DialogContent>
       </Dialog>

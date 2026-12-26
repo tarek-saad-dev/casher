@@ -12,8 +12,7 @@ import {
 } from '@/components/ui/select';
 import { getCairoMonthCloseAwareDate } from '@/lib/businessDate';
 
-const fmt = (n: number) =>
-  new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
+import { formatLedgerMoney as fmt, ledgerDisplayText } from './employee-ledger-display';
 
 interface EmployeeOption {
   EmpID: number;
@@ -209,7 +208,7 @@ export default function EmployeeAdditionalTargetModal({
               <SelectContent className="bg-surface border-border max-h-64">
                 {employees.map((e) => (
                   <SelectItem key={e.EmpID} value={String(e.EmpID)}>
-                    {e.EmpName}
+                    {ledgerDisplayText(e.EmpName)}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -229,7 +228,7 @@ export default function EmployeeAdditionalTargetModal({
               <SelectContent className="bg-surface border-border">
                 {branches.map((b) => (
                   <SelectItem key={b.branchId} value={String(b.branchId)}>
-                    {shortBranch(b)}
+                    {ledgerDisplayText(shortBranch(b))}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -239,7 +238,7 @@ export default function EmployeeAdditionalTargetModal({
           <div>
             <label className="block text-sm font-medium mb-2">تاريخ القيد</label>
             <Input
-              type="date"
+              type="date" lang="en" dir="ltr"
               value={entryDate}
               onChange={(e) => setEntryDate(e.target.value)}
               disabled={!dualWriteEnabled || submitting}
@@ -286,7 +285,7 @@ export default function EmployeeAdditionalTargetModal({
           <div>
             <label className="block text-sm font-medium mb-2">المبلغ الإضافي</label>
             <Input
-              type="number" inputMode="decimal"
+              type="number" lang="en" dir="ltr" inputMode="decimal"
               min={0}
               step="0.01"
               value={amount}
@@ -323,7 +322,7 @@ export default function EmployeeAdditionalTargetModal({
 
           {error ? (
             <div className="p-3 rounded-lg border border-destructive/30 bg-destructive-soft text-destructive text-sm">
-              {error}
+              {ledgerDisplayText(error)}
             </div>
           ) : null}
 

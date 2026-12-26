@@ -11,8 +11,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select';
 
-const fmt = (n: number) =>
-  new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
+import { formatLedgerMoney as fmt, ledgerDisplayText } from './employee-ledger-display';
 
 interface MonthlyEmployeeOption {
   EmpID: number;
@@ -213,7 +212,7 @@ export default function MonthlySalaryPostModal({
           <div>
             <label className="text-xs text-muted-foreground mb-1 block">الشهر</label>
             <Input
-              type="month"
+              type="month" lang="en" dir="ltr"
               value={month}
               onChange={(e) => setMonth(e.target.value)}
               className="bg-muted border-border"
@@ -222,7 +221,7 @@ export default function MonthlySalaryPostModal({
           <div>
             <label className="text-xs text-muted-foreground mb-1 block">تاريخ القيد</label>
             <Input
-              type="date"
+              type="date" lang="en" dir="ltr"
               value={postingDate}
               onChange={(e) => setPostingDate(e.target.value)}
               className="bg-muted border-border"
@@ -251,7 +250,7 @@ export default function MonthlySalaryPostModal({
             <SelectContent className="bg-muted border-border max-h-56">
               {monthlyEmployees.map((e) => (
                 <SelectItem key={e.EmpID} value={String(e.EmpID)}>
-                  {e.EmpName}
+                  {ledgerDisplayText(e.EmpName)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -260,7 +259,7 @@ export default function MonthlySalaryPostModal({
 
         {error && (
           <div className="p-3 rounded-lg border border-destructive/30 bg-destructive-soft text-destructive text-sm">
-            {error}
+            {ledgerDisplayText(error)}
           </div>
         )}
 
@@ -284,7 +283,7 @@ export default function MonthlySalaryPostModal({
                 <tbody>
                   {preview.rows.map((row) => (
                     <tr key={row.empId} className="border-t border-border">
-                      <td className="px-3 py-2 text-foreground">{row.empName}</td>
+                      <td className="px-3 py-2 text-foreground">{ledgerDisplayText(row.empName)}</td>
                       <td className="px-3 py-2 text-left text-success">{fmt(row.amount)}</td>
                       <td className="px-3 py-2 text-center text-muted-foreground">{statusLabel(row.status)}</td>
                     </tr>
@@ -295,7 +294,7 @@ export default function MonthlySalaryPostModal({
           </div>
         )}
 
-        <DialogFooter className="gap-2 flex-row-reverse sm:flex-row-reverse" dir="rtl">
+        <DialogFooter className="gap-2 flex-col sm:flex-row-reverse" dir="rtl">
           <Button variant="outline" onClick={onClose} className="border-border">
             إلغاء
           </Button>
