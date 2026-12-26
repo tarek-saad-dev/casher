@@ -52,11 +52,14 @@ function ledger(month) { return { entries: [{
           return json({}, 401);
         });
         await page.goto(origin + '/start', { waitUntil: 'load' });
-        const panel = page.getByTestId('employee-ledger-panel');
+        // Next streaming can retain a hidden server-rendered copy until hydration.
+        // Test the single visible ledger and fail if two are actually displayed.
+        const panel = page.locator('[data-testid="employee-ledger-panel"]:visible');
         await panel.getByText('1,234.56', { exact: true }).first().waitFor();
+        assert.equal(await panel.count(), 1, 'one visible ledger panel');
         assert.ok(!(await panel.innerText()).match(/[\u0660-\u0669\u06f0-\u06f9]/), 'Arabic/Persian digit escaped presentation normalization');
-        const summaryTable = page.getByTestId('ledger-summary-table');
-        const entryTable = page.getByTestId('ledger-entries-table');
+        const summaryTable = panel.getByTestId('ledger-summary-table');
+        const entryTable = panel.getByTestId('ledger-entries-table');
         assert.equal(await summaryTable.locator('tbody tr').count(), 2);
         assert.equal(await entryTable.locator('tbody tr').count(), 1);
         for (const table of [summaryTable, entryTable]) {
@@ -76,7 +79,7 @@ function ledger(month) { return { entries: [{
           }
         }
         assert.ok(await panel.evaluate(e => e.scrollWidth <= e.clientWidth + 1), 'whole ledger panel must not overflow horizontally');
-        await page.getByRole('button', { name: 'جليم', exact: true }).click();
+        await panel.getByRole('button', { name: 'جليم', exact: true }).click();
         const payout = summaryTable.getByRole('button', { name: 'تسوية رصيد الشهر' }).first();
         await payout.click();
         const dialog = page.getByRole('dialog');
