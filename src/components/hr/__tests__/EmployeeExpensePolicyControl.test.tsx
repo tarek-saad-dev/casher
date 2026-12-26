@@ -7,7 +7,8 @@ describe('employee expense switch',()=>{
   it('shows the saved permission and updates it only after the server accepts',async()=>{
     const fetchMock=vi.fn().mockResolvedValueOnce({ok:true,json:async()=>({employeeId:5,allowExpenses:true})})
       .mockResolvedValueOnce({ok:true,json:async()=>({employeeId:5,allowExpenses:false})})
-      .mockResolvedValueOnce({ok:false,json:async()=>({error:'تعذر حفظ السياسة'})});
+      .mockResolvedValueOnce({ok:false,json:async()=>({error:'تعذر حفظ السياسة'})})
+      .mockResolvedValueOnce({ok:true,json:async()=>({employeeId:5,allowExpenses:true})});
     vi.stubGlobal('fetch',fetchMock);
     render(<EmployeeExpensePolicyControl employeeId={5}/>);
     fireEvent.click(await screen.findByRole('button',{name:'إيقاف المصروفات'}));
@@ -16,5 +17,7 @@ describe('employee expense switch',()=>{
     fireEvent.click(screen.getByRole('button',{name:'السماح بالمصروفات'}));
     await waitFor(()=>expect(screen.getByRole('alert').textContent).toBe('تعذر حفظ السياسة'));
     expect(screen.getByText('المصروفات موقوفة')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button',{name:'السماح بالمصروفات'}));
+    await screen.findByText('مسموح بالمصروفات');
   });
 });

@@ -28,6 +28,7 @@ export async function readEmployeeExpensePolicy(db: Requester, tenantId: string,
   }
   if(rows.length!==1) throw new EmployeeExpensePolicyError('الموظف غير موجود',404);
   const row=rows[0];
+  if(Number(row.employeeId)!==employeeId) throw unavailable();
   if(row.allowExpenses!==true&&row.allowExpenses!==false&&row.allowExpenses!==1&&row.allowExpenses!==0) throw unavailable();
   return {employeeId:Number(row.employeeId),allowExpenses:row.allowExpenses===true||row.allowExpenses===1,
     updatedAt:row.updatedAt??null,updatedByUserId:row.updatedByUserId==null?null:Number(row.updatedByUserId)};
@@ -45,7 +46,10 @@ export async function assertEmployeeExpenseCategoryAllowed(tx: sql.Transaction, 
   // Normal shop expense categories have no employee mapping. Never apply employee policy to them.
   const ids=new Set<number>(mapped.recordset.map((r:{employeeId:number})=>Number(r.employeeId)));
   if(explicitEmployeeId!=null) ids.add(explicitEmployeeId);
-  for(const id of [...ids].sort((a,b)=>a-b)) await assertEmployeeExpenseAllowed(tx,tenantId,id);
+  for(const id of [...ids].sort((a,b)=>a-b)) {
+    if(!Number.isSafeInteger(id)||id<=0) throw unavailable();
+    await assertEmployeeExpenseAllowed(tx,tenantId,id);
+  }
 }
 
 export async function saveEmployeeExpensePolicy(tenantId: string, employeeId: number, allowExpenses: boolean, actorUserId: number): Promise<EmployeeExpensePolicy> {
