@@ -1,5 +1,6 @@
 import 'server-only';
 import { getPool, sql } from '@/lib/db';
+import type { Request, Transaction } from 'mssql';
 import { employeeExpensePolicyReadSql, employeeExpensePolicyWriteSql, expensePolicyMappedEmployeesSql } from './employeeExpensePolicySql';
 
 export const EMPLOYEE_EXPENSE_BLOCKED = 'هذا الموظف غير مسموح له بالمصروفات';
@@ -10,7 +11,7 @@ export class EmployeeExpensePolicyError extends Error {
   }
 }
 export type EmployeeExpensePolicy = { employeeId: number; allowExpenses: boolean; updatedAt: Date | string | null; updatedByUserId: number | null };
-type Requester = { request: () => sql.Request };
+type Requester = { request: () => Request };
 
 function unavailable(): EmployeeExpensePolicyError {
   return new EmployeeExpensePolicyError('تعذر التحقق من سياسة مصروفات الموظف. لم يتم تسجيل مصروف جديد.',503);
@@ -34,13 +35,13 @@ export async function readEmployeeExpensePolicy(db: Requester, tenantId: string,
     updatedAt:row.updatedAt??null,updatedByUserId:row.updatedByUserId==null?null:Number(row.updatedByUserId)};
 }
 
-export async function assertEmployeeExpenseAllowed(tx: sql.Transaction, tenantId: string, employeeId: number): Promise<void> {
+export async function assertEmployeeExpenseAllowed(tx: Transaction, tenantId: string, employeeId: number): Promise<void> {
   const policy=await readEmployeeExpensePolicy({request:()=>new sql.Request(tx)},tenantId,employeeId,true);
   if(!policy.allowExpenses) throw new EmployeeExpensePolicyError(EMPLOYEE_EXPENSE_BLOCKED);
 }
 
 /** Call within the same monetary transaction, after obtaining a replay decision. */
-export async function assertEmployeeExpenseCategoryAllowed(tx: sql.Transaction, tenantId: string, categoryId: number, explicitEmployeeId?: number): Promise<void> {
+export async function assertEmployeeExpenseCategoryAllowed(tx: Transaction, tenantId: string, categoryId: number, explicitEmployeeId?: number): Promise<void> {
   const mapped=await new sql.Request(tx).input('tenantId',sql.UniqueIdentifier,tenantId).input('categoryId',sql.Int,categoryId)
     .query(expensePolicyMappedEmployeesSql);
   // Normal shop expense categories have no employee mapping. Never apply employee policy to them.
