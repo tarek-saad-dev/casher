@@ -36,7 +36,7 @@ function at(offset: number): { date: string; time: string } {
 let nextBooking = 100;
 async function booking(opts: {
   offset: number; client?: number | null; emp?: number | null; status?: string; branch?: number;
-  converted?: number | null; services?: Array<{ pro: number; emp?: number | null; qty?: number; price?: number }>;
+  converted?: number | null; notes?: string | null; services?: Array<{ pro: number; emp?: number | null; qty?: number; price?: number }>;
 }): Promise<number> {
   const id = ++nextBooking;
   const { date, time } = at(opts.offset);
@@ -45,9 +45,10 @@ async function booking(opts: {
     .input('e', mssql.Int, opts.emp === undefined ? 11 : opts.emp).input('d', mssql.Date, date)
     .input('t', mssql.VarChar(8), time + ':00').input('s', mssql.NVarChar(30), opts.status ?? 'confirmed')
     .input('b', mssql.Int, opts.branch ?? BRANCH).input('conv', mssql.Int, opts.converted ?? null)
+    .input('n', mssql.NVarChar(500), opts.notes ?? null)
     .query(`SET IDENTITY_INSERT dbo.Bookings ON;
-      INSERT dbo.Bookings(BookingID,ClientID,AssignedEmpID,BookingDate,StartTime,Status,BranchID,ConvertedInvID)
-      VALUES(@id,@c,@e,@d,CAST(@t AS TIME(0)),@s,@b,@conv);
+      INSERT dbo.Bookings(BookingID,ClientID,AssignedEmpID,BookingDate,StartTime,Status,BranchID,ConvertedInvID,Notes)
+      VALUES(@id,@c,@e,@d,CAST(@t AS TIME(0)),@s,@b,@conv,@n);
       SET IDENTITY_INSERT dbo.Bookings OFF;`);
   for (const s of opts.services ?? [{ pro: 1, price: 180 }]) {
     await pool.request().input('b', mssql.Int, id).input('p', mssql.Int, s.pro).input('e', mssql.Int, s.emp ?? null)
@@ -77,7 +78,7 @@ describe.skipIf(!enabled)('POS bookings queue in disposable SQL Server 2022', ()
         CameFrom NVARCHAR(50) NULL,CameFromDetails NVARCHAR(200) NULL,ReferralCode NVARCHAR(60) NULL);
       CREATE TABLE dbo.TblPro(ProID INT PRIMARY KEY,ProName NVARCHAR(100) NULL,SPrice1 DECIMAL(10,2) NULL,Bonus DECIMAL(10,2) NULL,TenantId UNIQUEIDENTIFIER NOT NULL);
       CREATE TABLE dbo.Bookings(BookingID INT IDENTITY(1,1) PRIMARY KEY,ClientID INT NULL,AssignedEmpID INT NULL,BookingDate DATE NOT NULL,
-        StartTime TIME(0) NOT NULL,EndTime TIME(0) NULL,Status NVARCHAR(30) NOT NULL DEFAULT 'pending',BranchID INT NOT NULL,
+        StartTime TIME(0) NOT NULL,EndTime TIME(0) NULL,Status NVARCHAR(30) NOT NULL DEFAULT 'pending',BranchID INT NOT NULL,Notes NVARCHAR(500) NULL,
         ConvertedInvID INT NULL,ConvertedInvType NVARCHAR(50) NULL);
       CREATE TABLE dbo.BookingServices(BookingServiceID INT IDENTITY(1,1) PRIMARY KEY,BookingID INT NOT NULL REFERENCES dbo.Bookings(BookingID),
         ProID INT NULL,EmpID INT NULL,Qty DECIMAL(10,2) NOT NULL DEFAULT 1,Price DECIMAL(10,2) NOT NULL DEFAULT 0);
@@ -98,6 +99,7 @@ describe.skipIf(!enabled)('POS bookings queue in disposable SQL Server 2022', ()
       INSERT dbo.TblClient(ClientID,TenantId,[Name],Mobile,CameFrom,ReferralCode) VALUES
         (501,@t,N'كريم سمير',N'01000000001',N'referral_code',N'CUT-0123456789abcdef01234567'),
         (502,@t,N'عمر',N'01000000002',NULL,NULL),
+        (503,@t,N'سامح',N'01000000003',NULL,NULL),
         (900,@o,N'عميل تينانت تاني',N'01000000009',NULL,NULL);
       INSERT dbo.TblPro(ProID,ProName,SPrice1,Bonus,TenantId) VALUES(1,N'فيد',180,10,@t),(2,N'دقن',70,5,@t),(3,N'فوطة سخنة',50,0,@t);
       -- Customer 501: last paid visit was by card (3), a later zero-total visit carries cash (1).
@@ -120,11 +122,12 @@ describe.skipIf(!enabled)('POS bookings queue in disposable SQL Server 2022', ()
     const transfer = await booking({ offset: -50 });
     await pool.request().input('b', mssql.Int, transfer).query("INSERT dbo.TblBookingAddonTransferRequest(BookingID,Status) VALUES(@b,N'pending')");
     const old = await booking({ offset: -3 * 24 * 60 });
+    const lastNight = await booking({ offset: -7 * 60 });
     const foreignBarber = await booking({ offset: -15, emp: 99 });
 
     const items = await queue();
     const ids = items.map((i) => i.bookingId);
-    for (const gone of [cancelled, converted, otherBranch, old, foreignBarber]) expect(ids).not.toContain(gone);
+    for (const gone of [cancelled, converted, otherBranch, old, lastNight, foreignBarber]) expect(ids).not.toContain(gone);
     expect(ids.slice(0, 4)).toEqual([ready, noBarber, transfer, upcoming]);
 
     const first = items.find((i) => i.bookingId === ready)!;
@@ -137,6 +140,24 @@ describe.skipIf(!enabled)('POS bookings queue in disposable SQL Server 2022', ()
     expect(items.find((i) => i.bookingId === upcoming)).toMatchObject({ timing: 'upcoming', hasReferralCode: false, heldVoucherCount: 0, heldVoucherLabel: null });
     expect(items.find((i) => i.bookingId === noBarber)?.blockedReason).toBe('no_barber');
     expect(items.find((i) => i.bookingId === transfer)?.blockedReason).toBe('pending_transfer');
+  });
+
+  it('hides a booking the cashier already charged by hand, and keeps package bookings for the packages section', async () => {
+    const id = await booking({ offset: -30, client: 503 });
+    expect((await queue()).map((i) => i.bookingId)).toContain(id);
+    const { date } = at(-30);
+    await pool.request().input('d', mssql.Date, date).query(`
+      INSERT dbo.TblinvServHead(invID,invType,ClientID,BranchID,GrandTotal,PayDue,PaymentMethodID,invDate,invTime)
+        VALUES(9050,N'مبيعات',503,1,180,0,1,@d,'12:00')`);
+    expect((await queue()).map((i) => i.bookingId)).not.toContain(id);
+    expect(await ensureCashierHandoffForBooking({ bookingId: id, branchId: BRANCH, tenantId: T }))
+      .toEqual({ ok: false, error: 'paid_already' });
+    const pkg = await booking({ offset: -12, client: 502, notes: '[groomPackage] packageId=3;packagePrice=1500;addons=-;required=1,2;total=1500' });
+    expect((await queue()).find((i) => i.bookingId === pkg)?.blockedReason).toBe('package');
+    expect(await ensureCashierHandoffForBooking({ bookingId: pkg, branchId: BRANCH, tenantId: T }))
+      .toEqual({ ok: false, error: 'package' });
+    expect(await handoffRows(id)).toHaveLength(0);
+    expect(await handoffRows(pkg)).toHaveLength(0);
   });
 
   it('opens a booking as a ready cart with every service, the real barber per line, and the last payment method', async () => {
