@@ -21,9 +21,9 @@ const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), '
 
 describe('POS bookings queue helpers', () => {
   it('is off unless the switch says true', () => {
-    expect(posBookingQueueEnabled({} as NodeJS.ProcessEnv)).toBe(false);
-    expect(posBookingQueueEnabled({ POS_BOOKING_QUEUE_ENABLED: '1' } as NodeJS.ProcessEnv)).toBe(false);
-    expect(posBookingQueueEnabled({ POS_BOOKING_QUEUE_ENABLED: 'true' } as NodeJS.ProcessEnv)).toBe(true);
+    expect(posBookingQueueEnabled({} as unknown as NodeJS.ProcessEnv)).toBe(false);
+    expect(posBookingQueueEnabled({ POS_BOOKING_QUEUE_ENABLED: '1' } as unknown as NodeJS.ProcessEnv)).toBe(false);
+    expect(posBookingQueueEnabled({ POS_BOOKING_QUEUE_ENABLED: 'true' } as unknown as NodeJS.ProcessEnv)).toBe(true);
   });
 
   it('reads the salon clock in Cairo, across midnight', () => {
