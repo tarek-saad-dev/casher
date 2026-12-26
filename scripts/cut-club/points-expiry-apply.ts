@@ -69,6 +69,33 @@ async function main() {
       WHERE cl.IsActive=1 AND cl.PointsBalance>0`)).recordset;
     console.log(`Wallets with a balance (CUT CLUB tenant): ${fmt(candidates.length)}`);
 
+    // Nightly safety brake: count what would expire first, read only, and stop before any write if it is
+    // far more than a normal night (a clock, data or code problem). Limits come from the workflow.
+    const maxWallets = Number(process.env.EXPIRY_MAX_WALLETS || 0);
+    const maxPoints = Number(process.env.EXPIRY_MAX_POINTS || 0);
+    if (maxWallets > 0 || maxPoints > 0) {
+      const plan = (await pool.request().input('tenant', sql.UniqueIdentifier, tenant).query<{ W: number; P: number }>(`
+        WITH w AS (
+          SELECT cl.PointsBalance AS B,
+            ISNULL((SELECT
+              ISNULL(SUM(CASE WHEN l.PointsDelta>0 AND l.MovementType NOT LIKE '%REVERS%' THEN l.PointsDelta ELSE 0 END),0)
+              + ISNULL(SUM(CASE WHEN l.PointsDelta<0 AND l.MovementType LIKE '%REVERS%' THEN l.PointsDelta ELSE 0 END),0)
+              FROM dbo.TblLoyaltyPointLedger l
+              WHERE l.ClientID=cl.ClientID AND l.CreatedAt>=DATEADD(DAY,-${days},GETDATE())),0) AS R
+          FROM dbo.TblClientLoyalty cl JOIN dbo.TblClient c ON c.ClientID=cl.ClientID AND c.TenantId=@tenant
+          WHERE cl.IsActive=1 AND cl.PointsBalance>0)
+        SELECT SUM(CASE WHEN B > CASE WHEN R<0 THEN 0 ELSE R END THEN 1 ELSE 0 END) AS W,
+          ISNULL(SUM(CASE WHEN B > CASE WHEN R<0 THEN 0 ELSE R END THEN B - CASE WHEN R<0 THEN 0 ELSE R END ELSE 0 END),0) AS P
+        FROM w`)).recordset[0];
+      const planWallets = Number(plan?.W ?? 0), planPoints = Number(plan?.P ?? 0);
+      console.log(`Would expire tonight: ${fmt(planWallets)} wallets, ${fmt(planPoints)} points (limits ${fmt(maxWallets)} wallets, ${fmt(maxPoints)} points)`);
+      if ((maxWallets > 0 && planWallets > maxWallets) || (maxPoints > 0 && planPoints > maxPoints)) {
+        console.error('Stopped before any change: tonight is far above a normal night. Nothing was changed.');
+        process.exitCode = 3;
+        return;
+      }
+    }
+
     let applied = 0, skippedKept = 0, skippedDone = 0, changedRetry = 0, failed = 0, expiredCents = 0, balanceBeforeCents = 0, allGone = 0;
     for (const { ClientLoyaltyID: loyaltyId } of candidates) {
       for (let attempt = 1; attempt <= 3; attempt++) {
