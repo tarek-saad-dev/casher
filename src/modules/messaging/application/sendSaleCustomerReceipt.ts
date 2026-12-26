@@ -28,6 +28,10 @@ export type SaleCustomerReceiptInput = {
 
   branchId?: number;
 
+  /** CUT CLUB coins line, added under the receipt text (only while CUT_CLUB_RECEIPT_COINS_ENABLED is on). */
+
+  cutClubText?: string;
+
 };
 
 
@@ -129,6 +133,8 @@ export async function sendSaleCustomerReceipt(
     recipient: { phone },
 
     variables: buildSaleCustomerReceiptData(input),
+
+    ...(input.cutClubText ? { appendText: input.cutClubText } : {}),
 
     metadata: {
 
