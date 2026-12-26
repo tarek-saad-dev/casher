@@ -7,6 +7,8 @@ name: Booking pricing engine switch
 #            restarts through the deploy workflow, checks readiness. off = catalog prices, nothing held.
 #   offers-on/offers-off : same, for BOOKING_OFFERS_ENABLED (monthly offers and gifts from the
 #            cashier's booking offers page). off = nobody sees or gets an offer.
+#   queue-on/queue-off : same, for POS_BOOKING_QUEUE_ENABLED (owner request 2026-12-26: the POS lists
+#            the branch's bookings and one tap opens a ready invoice). off = the POS shows no queue.
 
 on:
   workflow_dispatch:
@@ -22,6 +24,8 @@ on:
           - 'off'
           - offers-on
           - offers-off
+          - queue-on
+          - queue-off
 
 permissions:
   contents: read
@@ -100,6 +104,8 @@ jobs:
             off) value=false ;;
             offers-on) value=true; name=BOOKING_OFFERS_ENABLED ;;
             offers-off) value=false; name=BOOKING_OFFERS_ENABLED ;;
+            queue-on) value=true; name=POS_BOOKING_QUEUE_ENABLED ;;
+            queue-off) value=false; name=POS_BOOKING_QUEUE_ENABLED ;;
             *) echo "invalid action" >&2; exit 1;;
           esac
           ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "VALUE='$value' NAME='$name' bash -s" <<'REMOTE'

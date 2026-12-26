@@ -48,6 +48,7 @@ import CloseDayModal from '@/components/session/CloseDayModal';
 import { useShiftOperationalGate } from '@/components/session/ShiftOperationalGateProvider';
 import TeamAttendanceWidget from '@/components/pos/TeamAttendanceWidget';
 import BarberHandoffInbox from '@/components/pos/BarberHandoffInbox';
+import BookingQueueStrip from '@/components/pos/BookingQueueStrip';
 import AddonTransferInbox from '@/components/pos/AddonTransferInbox';
 import { useTeamAttendance } from '@/hooks/useTeamAttendance';
 import { useSaleState } from '@/hooks/useSaleState';
@@ -169,6 +170,8 @@ export default function PosPage() {
   const [handoffRepairing, setHandoffRepairing] = useState(false);
   const [handoffBanner, setHandoffBanner] = useState<string | null>(null);
   const [claimingHandoffId, setClaimingHandoffId] = useState<number | null>(null);
+  const [openingBookingId, setOpeningBookingId] = useState<number | null>(null);
+  const [bookingQueueRefresh, setBookingQueueRefresh] = useState(0);
 
   useEffect(() => {
     if (hydratePackageId) setCatalogTab('packages');
@@ -311,18 +314,25 @@ export default function PosPage() {
     setCustomer(null);
   }, [clearItems, setCustomer]);
 
-  const handleClaimHandoff = useCallback(
-    async (handoffId: number) => {
-      setClaimingHandoffId(handoffId);
+  // One loader for both doors into a booked sale: the barber inbox (claim) and the
+  // bookings queue (open). Same cart, vouchers, offers and handoff link either way.
+  const loadBookingIntoCart = useCallback(
+    async (opts: { url: string; handoffId: number | null; bookingId?: number; fromQueue: boolean }) => {
+      const failMessage = opts.fromQueue ? 'تعذر فتح الحجز' : 'تعذر تحميل طلب الحلاق';
+      if (opts.fromQueue && opts.bookingId) setOpeningBookingId(opts.bookingId);
+      else if (opts.handoffId) setClaimingHandoffId(opts.handoffId);
       try {
-        const res = await fetch(`/api/pos/barber-handoffs/${handoffId}/claim`, { method: 'POST' });
+        const res = await fetch(opts.url, { method: 'POST' });
         const data = await res.json();
         if (!res.ok) {
-          addToast('error', data.error || 'تعذر تحميل طلب الحلاق');
-          return;
+          addToast('error', data.error || failMessage);
+          return false;
         }
+        const handoffId = Number(data.handoffId) || Number(opts.handoffId) || 0;
         clearItems();
-        if (data.client?.ClientID) {
+        if (data.customer?.ClientID) {
+          setCustomer(data.customer as Customer);
+        } else if (data.client?.ClientID) {
           setCustomer({
             ClientID: Number(data.client.ClientID),
             Name: String(data.client.Name ?? 'عميل'),
@@ -434,16 +444,25 @@ export default function PosPage() {
           if (names.length) addToast('success', `عرض الحجز اتطبق: ${names.join('، ')}`);
         }
         if (finalItems.length) addItems(finalItems, { homeVisitProIds });
-        setActiveHandoffId(Number(data.handoffId) || handoffId);
+        // The customer's usual way to pay, from their last paid visit (cashier can change it).
+        const preferred = Number(data.preferredPaymentMethodId);
+        if (opts.fromQueue && Number.isSafeInteger(preferred) && preferred > 0 &&
+            paymentMethods.some((m) => m.ID === preferred)) {
+          setPaymentMethod(preferred);
+        }
+        setActiveHandoffId(handoffId || null);
         setHandoffBanner(
-          `من حجز الحلاق · ${empName}${data.startTime ? ` · ${data.startTime}` : ''}`,
+          `${opts.fromQueue ? 'من الحجز' : 'من حجز الحلاق'} · ${empName}${data.startTime ? ` · ${data.startTime}` : ''}`,
         );
         setCatalogTab('services');
-        addToast('success', 'تم تحميل طلب الحلاق في الكارت');
+        addToast('success', opts.fromQueue ? 'الفاتورة جاهزة من الحجز' : 'تم تحميل طلب الحلاق في الكارت');
+        return true;
       } catch {
-        addToast('error', 'تعذر تحميل طلب الحلاق');
+        addToast('error', failMessage);
+        return false;
       } finally {
         setClaimingHandoffId(null);
+        setOpeningBookingId(null);
       }
     },
     [
@@ -453,9 +472,30 @@ export default function PosPage() {
       clearItems,
       homeVisitProIds,
       otherEmployees,
+      paymentMethods,
       setBarber,
       setCustomer,
+      setPaymentMethod,
     ],
+  );
+
+  const handleClaimHandoff = useCallback(
+    async (handoffId: number) => {
+      await loadBookingIntoCart({ url: `/api/pos/barber-handoffs/${handoffId}/claim`, handoffId, fromQueue: false });
+    },
+    [loadBookingIntoCart],
+  );
+
+  const handleOpenBooking = useCallback(
+    async (bookingId: number) => {
+      if (editingSaleId !== null) {
+        addToast('error', 'خلّص تعديل الفاتورة المفتوحة الأول، وبعدين افتح الحجز');
+        return false;
+      }
+      if (state.items.length > 0 && !window.confirm('الكارت فيه خدمات. تفتح الحجز مكانها؟')) return false;
+      return loadBookingIntoCart({ url: `/api/pos/booking-queue/${bookingId}/open`, handoffId: null, bookingId, fromQueue: true });
+    },
+    [addToast, editingSaleId, loadBookingIntoCart, state.items.length],
   );
 
   const repairPaidHandoff = useCallback(async () => {
@@ -953,6 +993,7 @@ export default function PosPage() {
       setDecemberError(null);
       setDecemberMember(null);
       setDecemberSaleVersion(v=>v+1);
+      if (activeHandoffId) setBookingQueueRefresh(v=>v+1);
       setActiveHandoffId(null);
       setHandoffBanner(null);
       setEditingSaleId(null); setVersionedReissue(null); setReplacementCorrectionEventId(null); setReplacementOriginalInvoiceId(null);
@@ -1485,6 +1526,13 @@ export default function PosPage() {
           </button>
         </div>
       ) : null}
+
+      <BookingQueueStrip
+        enabled={Boolean(shift?.ID)}
+        onOpen={handleOpenBooking}
+        openingId={openingBookingId}
+        refreshKey={bookingQueueRefresh}
+      />
 
       {/* ═══════ MOBILE LAYOUT (< md) ═══════ */}
       <div className="pos-mobile-workspace flex min-h-0 flex-1 flex-col md:hidden">

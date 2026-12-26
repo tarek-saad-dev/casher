@@ -1,0 +1,135 @@
+import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  bookingStartMinutes,
+  cairoDateIso,
+  cairoWallClockMinutes,
+  handoffServicesFromBooking,
+  inQueueWindow,
+  isQueueOpenStatus,
+  posBookingQueueEnabled,
+  preferredPaymentMethod,
+  queueTiming,
+  sortQueue,
+  sqlDateIso,
+  sqlTimeHHMM,
+} from '@/lib/booking/posBookingQueueShared';
+import { queueTimeLabel } from '@/components/pos/BookingQueueStrip';
+
+const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8');
+
+describe('POS bookings queue helpers', () => {
+  it('is off unless the switch says true', () => {
+    expect(posBookingQueueEnabled({} as NodeJS.ProcessEnv)).toBe(false);
+    expect(posBookingQueueEnabled({ POS_BOOKING_QUEUE_ENABLED: '1' } as NodeJS.ProcessEnv)).toBe(false);
+    expect(posBookingQueueEnabled({ POS_BOOKING_QUEUE_ENABLED: 'true' } as NodeJS.ProcessEnv)).toBe(true);
+  });
+
+  it('reads the salon clock in Cairo, across midnight', () => {
+    // 2026-12-25 22:30 UTC = 2026-12-26 00:30 in Cairo (UTC+2).
+    const now = new Date('2026-12-25T22:30:00Z');
+    expect(cairoDateIso(now)).toBe('2026-12-26');
+    expect(cairoDateIso(now, -1)).toBe('2026-12-25');
+    expect(cairoWallClockMinutes(now)).toBe(bookingStartMinutes('2026-12-26', '00:30'));
+    // A 23:45 booking from the evening before started 45 minutes ago.
+    expect(bookingStartMinutes('2026-12-25', '23:45')! - cairoWallClockMinutes(now)).toBe(-45);
+  });
+
+  it('reads mssql DATE and TIME values as wall clock', () => {
+    expect(sqlDateIso(new Date('2026-12-26T00:00:00Z'))).toBe('2026-12-26');
+    expect(sqlTimeHHMM(new Date('1970-01-01T09:05:00Z'))).toBe('09:05');
+    expect(sqlTimeHHMM('7:30:00')).toBe('07:30');
+    expect(bookingStartMinutes('bad', '09:00')).toBeNull();
+  });
+
+  it('keeps only bookings that can still be charged', () => {
+    for (const s of ['pending', 'confirmed', 'arrived', 'queued', 'in_service', 'Confirmed', '', null]) {
+      expect(isQueueOpenStatus(s)).toBe(true);
+    }
+    for (const s of ['completed', 'cancelled', 'no_show', 'rescheduled']) {
+      expect(isQueueOpenStatus(s)).toBe(false);
+    }
+  });
+
+  it('splits ready and upcoming, and puts the most recent ready booking first', () => {
+    expect(queueTiming(-30)).toBe('ready');
+    expect(queueTiming(15)).toBe('ready');
+    expect(queueTiming(16)).toBe('upcoming');
+    expect(inQueueWindow(-14 * 60)).toBe(true);
+    expect(inQueueWindow(-14 * 60 - 1)).toBe(false);
+    expect(inQueueWindow(4 * 60 + 1)).toBe(false);
+    const list = [
+      { bookingId: 1, minutesFromNow: -90, timing: 'ready' as const },
+      { bookingId: 2, minutesFromNow: 60, timing: 'upcoming' as const },
+      { bookingId: 3, minutesFromNow: -10, timing: 'ready' as const },
+      { bookingId: 4, minutesFromNow: 30, timing: 'upcoming' as const },
+    ];
+    expect(sortQueue(list).map((i) => i.bookingId)).toEqual([3, 1, 4, 2]);
+  });
+
+  it('turns every booked service into handoff lines', () => {
+    expect(handoffServicesFromBooking([
+      { ProID: 10, Qty: 1 }, { ProID: 11, Qty: 1 }, { ProID: 10, Qty: 1 }, { ProID: null, Qty: 1 },
+    ])).toEqual([
+      { proId: 10, qty: 2, source: 'booked' },
+      { proId: 11, qty: 1, source: 'booked' },
+    ]);
+    expect(handoffServicesFromBooking([{ ProID: 10, Qty: 1.5 }])).toBeNull();
+    expect(handoffServicesFromBooking([])).toEqual([]);
+  });
+
+  it('takes the payment method of the last paid visit', () => {
+    expect(preferredPaymentMethod([
+      { PaymentMethodID: 1, GrandTotal: 0 },
+      { PaymentMethodID: 3, GrandTotal: 250 },
+      { PaymentMethodID: 1, GrandTotal: 180 },
+    ])).toBe(3);
+    expect(preferredPaymentMethod([{ PaymentMethodID: null, GrandTotal: 200 }])).toBeNull();
+    expect(preferredPaymentMethod([])).toBeNull();
+  });
+
+  it('labels time in plain Egyptian Arabic', () => {
+    expect(queueTimeLabel(10)).toBe('كمان 10 د');
+    expect(queueTimeLabel(0)).toBe('دلوقتي');
+    expect(queueTimeLabel(-20)).toBe('بدأ من 20 د');
+    expect(queueTimeLabel(-75)).toBe('بدأ من 1 س 15 د');
+  });
+});
+
+describe('POS bookings queue contracts', () => {
+  const lib = read('src/lib/booking/posBookingQueue.ts');
+  const list = read('src/app/api/pos/booking-queue/route.ts');
+  const open = read('src/app/api/pos/booking-queue/[bookingId]/open/route.ts');
+
+  it('is scoped to the open-shift branch and the POS page permission', () => {
+    for (const src of [list, open]) {
+      expect(src).toContain("requirePageAccess('/income/pos')");
+      expect(src).toContain('resolveBranchDayAndShiftForWrite');
+      expect(src).toContain('posBookingQueueEnabled()');
+    }
+    expect(lib).toContain('WHERE b.BookingID = @bookingId AND b.BranchID = @branchId');
+    expect(lib).toContain('WHERE b.BranchID = @branchId');
+  });
+
+  it('never writes a sale, payment or price; only a pending handoff row', () => {
+    expect(lib).not.toMatch(/INSERT INTO dbo\.TblinvServ/);
+    expect(lib).not.toMatch(/UPDATE dbo\.(Bookings|TblinvServ|TblClient)/);
+    expect(lib).toContain("INSERT INTO dbo.TblBookingCashierHandoff (BookingID, BranchID, EmpID, TenantId, Status, PayloadJson)");
+    expect(lib).toContain("N'pending', @payload");
+    expect(open).not.toContain('createSale');
+  });
+
+  it('skips charged, converted and transfer-pending bookings', () => {
+    expect(lib).toContain('b.ConvertedInvID IS NULL');
+    expect(lib).toContain("hc.Status = N'charged'");
+    expect(lib).toContain("error: 'already_charged'");
+    expect(lib).toContain("error: 'pending_transfer'");
+  });
+
+  it('opens through the same claim and discounts as the barber inbox', () => {
+    expect(open).toContain('claimHandoffForPos');
+    expect(open).toContain('bookingDiscountsForClaim');
+    expect(read('src/app/api/pos/barber-handoffs/[id]/claim/route.ts')).toContain('bookingDiscountsForClaim');
+  });
+});
