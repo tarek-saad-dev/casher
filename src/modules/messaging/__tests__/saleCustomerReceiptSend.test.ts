@@ -96,7 +96,7 @@ describe('sendSaleCustomerReceipt', () => {
   });
 
   it('adds the CUT CLUB coins line under the saved template text', async () => {
-    lookupActiveMessageTemplate.mockResolvedValue({ content: 'أستاذ {{customerName}}\nشكرًا ليك\n', source: 'global_db' });
+    lookupActiveMessageTemplate.mockResolvedValue({ content: 'أستاذ {{customerName}}\nشكرًا ليك\n', source: 'global_db' } as never);
     await sendSaleCustomerReceipt({
       phone: '01557994946',
       customerName: 'طارق',
