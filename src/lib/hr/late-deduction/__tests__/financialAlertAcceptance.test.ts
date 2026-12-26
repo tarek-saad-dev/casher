@@ -127,8 +127,12 @@ describe('late WhatsApp scan: warn from HR scheduled start, never booking start'
 
   it.each([
     ['12:00:00', 0, null],
-    ['12:01:00', 1, 1],
-    ['13:00:00', 60, 1],
+    ['12:01:00', 1, null],
+    ['12:14:00', 14, null],
+    ['12:15:00', 15, null],
+    ['12:16:00', 16, 16],
+    ['12:59:00', 59, 16],
+    ['13:00:00', 60, 16],
     ['13:01:00', 61, 61],
     ['14:01:00', 121, 121],
   ] as const)('now %s, %i minutes, threshold %s', async (now, mins, threshold) => {
@@ -137,6 +141,8 @@ describe('late WhatsApp scan: warn from HR scheduled start, never booking start'
     if (threshold === null) {
       expect(result).toMatchObject({ candidates: 0, notified: 0 });
       expect(m.queuedWhatsapp).not.toHaveBeenCalled();
+      expect(m.upsertCase).not.toHaveBeenCalled();
+      expect(m.mark).not.toHaveBeenCalled();
       return;
     }
     expect(result).toMatchObject({ candidates: 1, notified: 1, errors: 0 });
@@ -148,6 +154,7 @@ describe('late WhatsApp scan: warn from HR scheduled start, never booking start'
       scheduledStart: '12:00', scheduledEnd: '22:00', branchId: 2,
     }));
     expect(m.queuedWhatsapp).toHaveBeenCalledOnce();
+    if (threshold === 16) expect(m.queuedWhatsapp).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining('100.00 EGP') }));
     expect(m.sentWhatsapp).not.toHaveBeenCalled();
   });
 
