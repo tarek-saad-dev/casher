@@ -64,17 +64,14 @@ async function main() {
     console.log(`Referral code only on the country-code profile (move it to the kept profile): ${fmt(codeOnlyLoser)}`);
 
     // Everything that points at a customer
-    // Temp tables live per connection: a transaction pins one connection. It is rolled back; nothing is written.
-    const { sql } = await import('../../src/lib/db');
-    const tx = new sql.Transaction(pool);
-    await tx.begin();
-    try {
-      const r = () => new sql.Request(tx);
-      await r().query(`CREATE TABLE #dupmap(LoserID INT PRIMARY KEY, KeeperID INT NOT NULL)`);
-      for (let i = 0; i < losers.length; i += 800) {
-        const chunk = losers.slice(i, i + 800);
-        await r().query(`INSERT INTO #dupmap(LoserID,KeeperID) VALUES ${chunk.map((l) => `(${Number(l.id)},${Number(l.keeper)})`).join(',')}`);
-      }
+    // The map of extra profile -> kept profile is small, so it goes into every query as a VALUES list.
+    const values = losers.length
+      ? `(VALUES ${losers.map((l) => `(${Number(l.id)},${Number(l.keeper)})`).join(',')})`
+      : `(VALUES (CAST(NULL AS INT), CAST(NULL AS INT)))`;
+    const dmapAs = (alias: string) => `${values} AS ${alias}(LoserID,KeeperID)`;
+    const dmap = dmapAs('d');
+    {
+      const r = () => pool.request();
       const cols = (await r().query(`
         SELECT s.name AS Sch, t.name AS Tbl, c.name AS Col
         FROM sys.columns c JOIN sys.tables t ON t.object_id=c.object_id JOIN sys.schemas s ON s.schema_id=t.schema_id
@@ -89,7 +86,7 @@ async function main() {
         const t = `${q(c.Sch)}.${q(c.Tbl)}`;
         const res = (await r().query(`
           SELECT COUNT(*) AS Rows, COUNT(DISTINCT x.${q(c.Col)}) AS Profiles
-          FROM ${t} x JOIN #dupmap d ON d.LoserID=x.${q(c.Col)}`)).recordset[0];
+          FROM ${t} x JOIN ${dmap} ON d.LoserID=x.${q(c.Col)}`)).recordset[0];
         if (res.Rows > 0) { movedRows += res.Rows; console.log(`  ${c.Tbl}.${c.Col}: ${fmt(res.Rows)} rows on ${fmt(res.Profiles)} profiles`); }
       }
       console.log(`  Total rows that move: ${fmt(movedRows)}`);
@@ -110,7 +107,7 @@ async function main() {
         const others = u.Cols.split(',').filter((x) => x !== u.ClientCol);
         const join = others.map((o) => `AND a.${q(o)} = b.${q(o)}`).join(' ');
         const res = (await r().query(`
-          SELECT COUNT(*) AS N FROM #dupmap d
+          SELECT COUNT(*) AS N FROM ${dmap}
           JOIN dbo.${q(u.Tbl)} a ON a.${q(u.ClientCol)}=d.LoserID
           JOIN dbo.${q(u.Tbl)} b ON b.${q(u.ClientCol)}=d.KeeperID ${join}`)).recordset[0];
         console.log(`  ${u.Tbl} (${u.Cols}${u.Filtered ? ', filtered' : ''}): both profiles have a row in ${fmt(res.N)} groups`);
@@ -123,7 +120,7 @@ async function main() {
       for (const rt of refTables) {
         const res = (await r().query(`
           SELECT COUNT(*) AS N FROM dbo.${q(rt.Tbl)} x
-          LEFT JOIN #dupmap a ON a.LoserID=x.ReferrerClientID LEFT JOIN #dupmap b ON b.LoserID=x.ReferredClientID
+          LEFT JOIN ${dmapAs('a')} ON a.LoserID=x.ReferrerClientID LEFT JOIN ${dmapAs('b')} ON b.LoserID=x.ReferredClientID
           WHERE COALESCE(a.KeeperID,x.ReferrerClientID)=COALESCE(b.KeeperID,x.ReferredClientID) AND x.ReferrerClientID<>x.ReferredClientID`)).recordset[0];
         if (res.N > 0) console.log(`  ${rt.Tbl}: ${fmt(res.N)} rows where one profile referred its own duplicate`);
       }
@@ -133,22 +130,20 @@ async function main() {
         const w = (await r().query(`
           SELECT COUNT(*) AS Wallets, ISNULL(SUM(l.PointsBalance),0) AS Points,
             SUM(CASE WHEN k.ClientID IS NOT NULL THEN 1 ELSE 0 END) AS BothHaveWallet
-          FROM #dupmap d JOIN dbo.TblClientLoyalty l ON l.ClientID=d.LoserID
+          FROM ${dmap} JOIN dbo.TblClientLoyalty l ON l.ClientID=d.LoserID
           LEFT JOIN dbo.TblClientLoyalty k ON k.ClientID=d.KeeperID`)).recordset[0];
         console.log(`\nCUT CLUB wallets on the extra profiles: ${fmt(w.Wallets)} holding ${fmt(w.Points)} coins; both profiles have a wallet: ${fmt(w.BothHaveWallet)} (balances get added together)`);
       }
       if ((await r().query(`SELECT OBJECT_ID('dbo.CutClubMemberAccount') AS O`)).recordset[0].O) {
         const a = (await r().query(`
           SELECT COUNT(*) AS N, SUM(CASE WHEN a.LinkStatus='ACTIVE' THEN 1 ELSE 0 END) AS Active
-          FROM #dupmap d JOIN dbo.CutClubMemberAccount a ON a.LegacyClientID=d.LoserID`)).recordset[0];
+          FROM ${dmap} JOIN dbo.CutClubMemberAccount a ON a.LegacyClientID=d.LoserID`)).recordset[0];
         const kept = (await r().query(`
-          SELECT COUNT(DISTINCT d.KeeperID) AS N FROM #dupmap d JOIN dbo.CutClubMemberAccount a ON a.LegacyClientID=d.KeeperID`)).recordset[0];
+          SELECT COUNT(DISTINCT d.KeeperID) AS N FROM ${dmap} JOIN dbo.CutClubMemberAccount a ON a.LegacyClientID=d.KeeperID`)).recordset[0];
         console.log(`CUT CLUB sign-ins linked to an extra profile: ${fmt(a.N)} (${fmt(a.Active)} active); kept profiles that already have one: ${fmt(kept.N)}`);
         const pend = (await r().query(`SELECT LinkStatus, COUNT(*) AS N FROM dbo.CutClubMemberAccount GROUP BY LinkStatus`)).recordset;
         console.log(`CUT CLUB sign-ins by status (all): ${pend.map((p: any) => `${p.LinkStatus} ${fmt(p.N)}`).join(', ')}`);
       }
-    } finally {
-      await tx.rollback().catch(() => {});
     }
     void isLocalForm;
     console.log('\nNo writes were made.');
