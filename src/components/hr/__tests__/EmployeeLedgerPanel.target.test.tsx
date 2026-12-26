@@ -139,7 +139,7 @@ describe('EmployeeLedgerPanel target separation', () => {
                 refId: 25,
                 cashMoveId: null,
                 attendanceId: null,
-                notes: 'استحقاق تارجت يومي بتاريخ 2026-07-15',
+                notes: 'استحقاق تارجت يومي بتاريخ 2026-07-15، قيد ١٢ / ۳۴',
                 isVoided: false,
                 voidReason: null,
                 createdByUserId: 1,
@@ -186,6 +186,32 @@ describe('EmployeeLedgerPanel target separation', () => {
   });
 
   afterEach(() => { cleanup(); productEnabled=false; });
+
+  it('provides a labelled compact presentation for each branch and entry without duplicating action controls', async () => {
+    productEnabled = true;
+    render(<EmployeeLedgerPanel />);
+    await screen.findByRole('columnheader', { name: 'تارجت منتجات' });
+    const summary = screen.getByTestId('ledger-summary-table');
+    const entries = screen.getByTestId('ledger-entries-table');
+    expect(summary.querySelectorAll('tbody tr')).toHaveLength(2);
+    expect(summary.querySelectorAll('td[data-label="راتب"]')).toHaveLength(2);
+    expect(summary.querySelectorAll('td[data-label="تارجت منتجات"]')).toHaveLength(2);
+    expect(summary.querySelectorAll('td[data-label="مسحوبات الخزنة (حسب الدفتر)"]')).toHaveLength(2);
+    expect(summary.querySelectorAll('td[data-label="صافي مستحق الشهر"]')).toHaveLength(2);
+    expect(summary.querySelectorAll('td[data-label="إجراء"] button')).toHaveLength(4);
+    expect(entries.querySelectorAll('tbody tr')).toHaveLength(2);
+    expect(entries.querySelectorAll('td[data-label="المبلغ"]')).toHaveLength(2);
+    expect(entries.querySelectorAll('td[data-label="ملاحظات"]')).toHaveLength(2);
+  });
+
+  it('displays Western digits in money and stored notes while keeping the original Arabic text', async () => {
+    render(<EmployeeLedgerPanel />);
+    await screen.findByText(/استحقاق تارجت يومي بتاريخ/);
+    expect(screen.getAllByText('350.00').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('100.00').length).toBeGreaterThan(0);
+    expect(screen.getByText(/قيد 12 \/ 34/)).toBeInTheDocument();
+    expect(screen.getByTestId('employee-ledger-panel').textContent).not.toMatch(/[\u0660-\u0669\u06f0-\u06f9]/);
+  });
 
   it('shows a distinct authorized product target without changing ordinary target labels', async () => {
     productEnabled=true;
