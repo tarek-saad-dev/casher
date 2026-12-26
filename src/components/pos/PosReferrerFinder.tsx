@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Loader2, Search, UserRound } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 
-export type ReferrerMatch = { clientId: number; name: string; phoneLast4: string | null; code: string | null };
+export type ReferrerMatch = { clientId: number; name: string; phoneLast4: string | null; code: string | null; canActivate: boolean };
 
 /** Parses the referrer search answer; anything unexpected becomes an empty list. */
 export function parseReferrerMatches(value: unknown): ReferrerMatch[] | null {
@@ -17,7 +17,7 @@ export function parseReferrerMatches(value: unknown): ReferrerMatch[] | null {
     if (!Number.isSafeInteger(r.clientId) || typeof r.name !== 'string') return [];
     const code = typeof r.code === 'string' && /^CUT-[0-9A-F]{24}$/.test(r.code) ? r.code : null;
     const phoneLast4 = typeof r.phoneLast4 === 'string' && /^[0-9]{4}$/.test(r.phoneLast4) ? r.phoneLast4 : null;
-    return [{ clientId: r.clientId as number, name: r.name.slice(0, 80), phoneLast4, code }];
+    return [{ clientId: r.clientId as number, name: r.name.slice(0, 80), phoneLast4, code, canActivate: !code && r.canActivate === true }];
   }).slice(0, 6);
 }
 
@@ -43,6 +43,27 @@ export default function PosReferrerFinder({ clientId, disabled = false, onPick }
   const [loading, setLoading] = useState(false);
   const [matches, setMatches] = useState<ReferrerMatch[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const [activating, setActivating] = useState<number | null>(null);
+  const [activateError, setActivateError] = useState<string | null>(null);
+
+  /** A friend with a paid visit but no code yet gets their code issued here, then picked. */
+  async function choose(m: ReferrerMatch) {
+    setActivateError(null);
+    if (m.code) { onPick(m.code, m.name); setQuery(''); setMatches(null); return; }
+    if (!m.canActivate) return;
+    setActivating(m.clientId);
+    try {
+      const res = await fetch('/api/pos/referrals/referrer-activate', {
+        method: 'POST', credentials: 'same-origin', cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clientId: m.clientId }),
+      });
+      const data = await res.json().catch(() => null) as { ok?: unknown; code?: unknown; clientId?: unknown } | null;
+      const code = res.ok && data?.ok === true && data.clientId === m.clientId && typeof data.code === 'string' && /^CUT-[0-9A-F]{24}$/.test(data.code) ? data.code : null;
+      if (!code) { setActivateError(data?.code === 'PAID_VISIT_REQUIRED' ? 'صاحبه لسه معندوش زيارة مدفوعة، فمينفعش يبقى له كود.' : 'مقدرناش نطلّع كود صاحبه دلوقتي. جرّب تاني.'); return; }
+      onPick(code, m.name); setQuery(''); setMatches(null);
+    } catch { setActivateError('مقدرناش نطلّع كود صاحبه دلوقتي. جرّب تاني.'); }
+    finally { setActivating(null); }
+  }
   const seq = useRef(0);
 
   useEffect(() => {
@@ -87,6 +108,7 @@ export default function PosReferrerFinder({ clientId, disabled = false, onPick }
         />
         {loading && <Loader2 className="absolute end-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-muted-foreground" aria-label="بندوّر" />}
       </div>
+      {activateError && <p role="alert" className="text-xs text-destructive" data-testid="referrer-activate-error">{activateError}</p>}
       {failed && <p role="alert" className="text-xs text-destructive">مقدرناش ندوّر دلوقتي. اكتب كود صاحبه تحت بدل كده.</p>}
       {matches && matches.length === 0 && !loading && <p className="text-xs text-muted-foreground" data-testid="referrer-no-match">مفيش عميل بالرقم أو الاسم ده. جرّب رقمه كامل.</p>}
       {matches && matches.length > 0 && (
@@ -96,8 +118,8 @@ export default function PosReferrerFinder({ clientId, disabled = false, onPick }
               <button
                 type="button"
                 data-testid="referrer-result"
-                disabled={disabled || !m.code}
-                onClick={() => { if (m.code) { onPick(m.code, m.name); setQuery(''); setMatches(null); } }}
+                disabled={disabled || activating !== null || (!m.code && !m.canActivate)}
+                onClick={() => void choose(m)}
                 className="flex min-h-12 w-full items-center gap-2 rounded-lg border border-border bg-background px-3 py-2 text-start transition-colors hover:border-success/60 hover:bg-success-soft disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <UserRound className="h-4 w-4 shrink-0 text-success" aria-hidden="true" />
@@ -105,7 +127,7 @@ export default function PosReferrerFinder({ clientId, disabled = false, onPick }
                   <span className="block truncate text-sm font-bold">{m.name}</span>
                   <span className="block text-[11px] text-muted-foreground">
                     {m.phoneLast4 ? <span dir="ltr">…{m.phoneLast4}</span> : null}
-                    {m.code ? ' · اضغط عشان تختاره' : ' · لسه معندوش كود إحالة (لازم يكون عمل زيارة مدفوعة)'}
+                    {activating === m.clientId ? ' · بنطلّع كوده…' : m.code ? ' · اضغط عشان تختاره' : m.canActivate ? ' · اضغط عشان تختاره، وكوده هيطلع دلوقتي' : ' · مينفعش: لسه معندوش زيارة مدفوعة'}
                   </span>
                 </span>
               </button>

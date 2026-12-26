@@ -21,7 +21,7 @@ describe('referrer finder on the invoice',()=>{
 
   it('keeps only well formed matches',()=>{
     expect(parseReferrerMatches({ok:true,matches:[{clientId:5,name:'سيف',phoneLast4:'4567',code:CODE},{clientId:'x'},{clientId:6,name:'عمر',phoneLast4:'12',code:'bad'}]}))
-      .toEqual([{clientId:5,name:'سيف',phoneLast4:'4567',code:CODE},{clientId:6,name:'عمر',phoneLast4:null,code:null}]);
+      .toEqual([{clientId:5,name:'سيف',phoneLast4:'4567',code:CODE,canActivate:false},{clientId:6,name:'عمر',phoneLast4:null,code:null,canActivate:false}]);
     expect(parseReferrerMatches({ok:false})).toBeNull();
   });
 
@@ -35,6 +35,33 @@ describe('referrer finder on the invoice',()=>{
     expect(screen.getAllByTestId('referrer-result')[1]).toBeDisabled();
     fireEvent.click(screen.getAllByTestId('referrer-result')[0]);
     expect(onPick).toHaveBeenCalledWith(CODE,'سيف');
+  });
+
+  it('issues the code of an old customer with a paid visit, then picks them',async()=>{
+    fetchMock.mockImplementation(async(url:string,init?:RequestInit)=>String(url).includes('referrer-activate')
+      ?answer({ok:true,clientId:6,code:CODE})
+      :answer({ok:true,matches:[{clientId:6,name:'عمر',phoneLast4:'1111',code:null,canActivate:true}]}));
+    const onPick=vi.fn();
+    render(<PosReferrerFinder clientId={9} onPick={onPick}/>);
+    fireEvent.change(screen.getByTestId('referrer-search-input'),{target:{value:'عمر'}});
+    await waitFor(()=>expect(screen.getByTestId('referrer-result')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('referrer-result'));
+    await waitFor(()=>expect(onPick).toHaveBeenCalledWith(CODE,'عمر'));
+    const post=fetchMock.mock.calls.find(c=>String(c[0]).includes('referrer-activate'));
+    expect(JSON.parse(String((post![1] as RequestInit).body))).toEqual({clientId:6});
+  });
+
+  it('explains when the friend has no paid visit yet',async()=>{
+    fetchMock.mockImplementation(async(url:string)=>String(url).includes('referrer-activate')
+      ?answer({ok:false,code:'PAID_VISIT_REQUIRED'},false)
+      :answer({ok:true,matches:[{clientId:6,name:'عمر',phoneLast4:'1111',code:null,canActivate:true}]}));
+    const onPick=vi.fn();
+    render(<PosReferrerFinder clientId={9} onPick={onPick}/>);
+    fireEvent.change(screen.getByTestId('referrer-search-input'),{target:{value:'عمر'}});
+    await waitFor(()=>expect(screen.getByTestId('referrer-result')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('referrer-result'));
+    await waitFor(()=>expect(screen.getByTestId('referrer-activate-error')).toHaveTextContent('زيارة مدفوعة'));
+    expect(onPick).not.toHaveBeenCalled();
   });
 
   it('says so when nobody matches',async()=>{
