@@ -7,6 +7,10 @@ name: Booking pricing engine switch
 #            restarts through the deploy workflow, checks readiness. off = catalog prices, nothing held.
 #   offers-on/offers-off : same, for BOOKING_OFFERS_ENABLED (monthly offers and gifts from the
 #            cashier's booking offers page). off = nobody sees or gets an offer.
+#   queue-verify : read only. Lists each branch's POS bookings queue and builds the invoice a tap would
+#            open, without creating a handoff or touching a voucher; amounts only.
+#   queue-on/queue-off : same, for POS_BOOKING_QUEUE_ENABLED (owner request 2026-12-26: the POS lists
+#            the branch's bookings and one tap opens a ready invoice). off = the POS shows no queue.
 
 on:
   workflow_dispatch:
@@ -22,6 +26,9 @@ on:
           - 'off'
           - offers-on
           - offers-off
+          - queue-verify
+          - queue-on
+          - queue-off
 
 permissions:
   contents: read
@@ -64,8 +71,9 @@ jobs:
           chmod 600 ~/.ssh/known_hosts
 
       - name: Verify (read only)
-        if: inputs.action == 'verify'
+        if: inputs.action == 'verify' || inputs.action == 'queue-verify'
         env:
+          SCRIPT: ${{ inputs.action == 'queue-verify' && 'scripts/booking-pricing/verify-queue-readonly.ts' || 'scripts/booking-pricing/verify-readonly.ts' }}
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
           RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
@@ -76,18 +84,18 @@ jobs:
           rsync -az --exclude '.git' --exclude '.env' --exclude '.env.local' --exclude '.env.production' \
             --exclude '.env.production.local' --exclude 'node_modules' --exclude '.next' \
             -e "ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes" ./ "$VPS_USER@$VPS_HOST:$remote_dir/"
-          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "REMOTE_DIR='$remote_dir' bash -s" <<'REMOTE'
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "REMOTE_DIR='$remote_dir' SCRIPT='$SCRIPT' bash -s" <<'REMOTE'
           set -euo pipefail
           trap 'rm -rf "$REMOTE_DIR"' EXIT
           cd "$REMOTE_DIR"
           [[ -f /home/casher/app/.env ]] && { cp /home/casher/app/.env .env; chmod 600 .env; }
           [[ -f /home/casher/app/.env.local ]] && { cp /home/casher/app/.env.local .env.local; chmod 600 .env.local; }
           npm ci --no-audit --no-fund > .pricing-npm-install.log 2>&1 || { echo "Dependency installation failed." >&2; exit 20; }
-          npx tsx scripts/booking-pricing/verify-readonly.ts
+          npx tsx "$SCRIPT"
           REMOTE
 
       - name: Set BOOKING_PRICING_ENGINE_ENABLED
-        if: inputs.action != 'verify'
+        if: inputs.action != 'verify' && inputs.action != 'queue-verify'
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
@@ -100,6 +108,8 @@ jobs:
             off) value=false ;;
             offers-on) value=true; name=BOOKING_OFFERS_ENABLED ;;
             offers-off) value=false; name=BOOKING_OFFERS_ENABLED ;;
+            queue-on) value=true; name=POS_BOOKING_QUEUE_ENABLED ;;
+            queue-off) value=false; name=POS_BOOKING_QUEUE_ENABLED ;;
             *) echo "invalid action" >&2; exit 1;;
           esac
           ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "VALUE='$value' NAME='$name' bash -s" <<'REMOTE'
@@ -119,7 +129,7 @@ jobs:
           REMOTE
 
       - name: Restart through the deploy workflow
-        if: inputs.action != 'verify'
+        if: inputs.action != 'verify' && inputs.action != 'queue-verify'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -146,7 +156,7 @@ jobs:
           echo "Deploy finished green; the app was restarted with the new environment."
 
       - name: Verify production readiness
-        if: inputs.action != 'verify'
+        if: inputs.action != 'verify' && inputs.action != 'queue-verify'
         run: |
           set -euo pipefail
           for attempt in $(seq 1 20); do
