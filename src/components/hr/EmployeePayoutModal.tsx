@@ -12,8 +12,7 @@ import {
 } from '@/components/ui/select';
 import { getCairoMonthCloseAwareDate } from '@/lib/businessDate';
 
-const fmt = (n: number) =>
-  new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
+import { formatLedgerMoney as fmt, ledgerDisplayText } from './employee-ledger-display';
 
 interface PaymentMethodOption {
   PaymentID: number;
@@ -165,7 +164,7 @@ export default function EmployeePayoutModal({
             <div className="rounded-lg border border-border bg-surface-muted/40 p-3 space-y-2 text-sm">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-muted-foreground">الموظف</span>
-                <span className="font-semibold">{employee.empName}</span>
+                <span className="font-semibold">{ledgerDisplayText(employee.empName)}</span>
               </div>
               <div className="flex items-center justify-between gap-2">
                 <span className="text-muted-foreground">شهر الرواتب</span>
@@ -173,7 +172,7 @@ export default function EmployeePayoutModal({
               </div>
               <div className="flex items-center justify-between gap-2">
                 <span className="text-muted-foreground">الفرع التشغيلي النشط</span>
-                <span className="font-semibold">{employee.branchLabel}</span>
+                <span className="font-semibold">{ledgerDisplayText(employee.branchLabel)}</span>
               </div>
               <div className="flex items-center justify-between gap-2 pt-1 border-t border-border/60">
                 <span className="text-muted-foreground">مبلغ التسوية (رصيد الشهر)</span>
@@ -185,7 +184,7 @@ export default function EmployeePayoutModal({
 
             <div className="rounded-lg border border-info/25 bg-info-soft p-3 text-xs text-info leading-relaxed">
               سيتم تسجيل المبلغ كسلفة أخيرة للشهر {employee.payrollMonth} — صرف مستحقات
-              على الفرع التشغيلي النشط ({employee.branchLabel}) فقط،
+              على الفرع التشغيلي النشط ({ledgerDisplayText(employee.branchLabel)}) فقط،
               مع خصم واحد من الخزنة وقيد مدين واحد في دفتر الموظف (سبب: سلفة).
               لا يُنشأ قيد «صرف» منفصل. عرض كل الفروع أو فرع غير فرع الجلسة لا يفتح هذه التسوية.
             </div>
@@ -209,7 +208,7 @@ export default function EmployeePayoutModal({
                 <SelectContent className="bg-surface border-border">
                   {paymentMethods.map((pm) => (
                     <SelectItem key={pm.PaymentID} value={String(pm.PaymentID)}>
-                      {pm.PaymentMethod}
+                      {ledgerDisplayText(pm.PaymentMethod)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -219,7 +218,7 @@ export default function EmployeePayoutModal({
             <div>
               <label className="block text-sm font-medium mb-2">تاريخ الصرف</label>
               <Input
-                type="date"
+                type="date" lang="en" dir="ltr"
                 value={payoutDate}
                 onChange={(e) => setPayoutDate(e.target.value)}
                 className="bg-surface-muted border-border"
@@ -240,11 +239,11 @@ export default function EmployeePayoutModal({
 
             {error && (
               <div className="p-3 rounded-lg border border-destructive/30 bg-destructive/10 text-destructive text-sm">
-                {error}
+                {ledgerDisplayText(error)}
               </div>
             )}
 
-            <div className="flex gap-2 pt-2">
+            <div className="flex flex-col gap-2 pt-2 sm:flex-row">
               <Button
                 type="button"
                 variant="outline"

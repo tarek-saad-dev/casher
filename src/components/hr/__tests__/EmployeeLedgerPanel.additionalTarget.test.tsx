@@ -10,6 +10,7 @@ vi.mock('@/components/ui/dialog', () => ({
   DialogContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   DialogHeader: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   DialogTitle: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2>,
+  DialogDescription: ({ children }: { children: React.ReactNode }) => <p>{children}</p>,
   DialogFooter: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
 
@@ -70,7 +71,7 @@ describe('EmployeeLedgerPanel additional target', () => {
 
   it('shows تارجت إضافي action and opens modal', async () => {
     render(<EmployeeLedgerPanel />);
-    await waitFor(() => expect(screen.getByRole('button', { name: /تارجت إضافي/ })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('button', { name: /تارجت إضافي/ })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: /تارجت إضافي/ }));
     await waitFor(() => expect(screen.getByText(/تارجت إضافي \(بونص\)/)).toBeInTheDocument());
   });

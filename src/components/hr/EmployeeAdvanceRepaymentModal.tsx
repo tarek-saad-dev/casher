@@ -12,8 +12,7 @@ import {
 } from '@/components/ui/select';
 import { getCairoMonthCloseAwareDate } from '@/lib/businessDate';
 
-const fmt = (n: number) =>
-  new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
+import { formatLedgerMoney as fmt, ledgerDisplayText } from './employee-ledger-display';
 
 interface PaymentMethodOption {
   PaymentID: number;
@@ -193,11 +192,11 @@ export default function EmployeeAdvanceRepaymentModal({
             <div className="rounded-lg border border-border bg-card/50 p-3 text-sm space-y-1">
               <div className="flex justify-between gap-2">
                 <span className="text-muted-foreground">الموظف</span>
-                <span className="font-medium">{employee.empName}</span>
+                <span className="font-medium">{ledgerDisplayText(employee.empName)}</span>
               </div>
               <div className="flex justify-between gap-2">
                 <span className="text-muted-foreground">الفرع</span>
-                <span>{employee.branchLabel}</span>
+                <span>{ledgerDisplayText(employee.branchLabel)}</span>
               </div>
               <div className="flex justify-between gap-2">
                 <span className="text-muted-foreground">المديونية (شاملة المرحّل)</span>
@@ -211,13 +210,12 @@ export default function EmployeeAdvanceRepaymentModal({
               <label className="text-xs text-muted-foreground">المبلغ المستلم</label>
               <div className="flex gap-2">
                 <Input
-                  type="number" inputMode="decimal"
+                  type="number" lang="en" dir="ltr" inputMode="decimal"
                   min={0}
                   step="0.01"
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
                   className="bg-card border-border"
-                  dir="ltr"
                 />
                 <Button
                   type="button"
@@ -234,11 +232,10 @@ export default function EmployeeAdvanceRepaymentModal({
             <div className="space-y-2">
               <label className="text-xs text-muted-foreground">تاريخ الاستلام</label>
               <Input
-                type="date"
+                type="date" lang="en" dir="ltr"
                 value={repayDate}
                 onChange={(e) => setRepayDate(e.target.value)}
                 className="bg-card border-border"
-                dir="ltr"
               />
             </div>
 
@@ -251,7 +248,7 @@ export default function EmployeeAdvanceRepaymentModal({
                 <SelectContent>
                   {paymentMethods.map((pm) => (
                     <SelectItem key={pm.PaymentID} value={String(pm.PaymentID)}>
-                      {pm.PaymentMethod}
+                      {ledgerDisplayText(pm.PaymentMethod)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -269,11 +266,11 @@ export default function EmployeeAdvanceRepaymentModal({
             </div>
 
             <p className="text-[11px] text-muted-foreground leading-relaxed">
-              تأكيد الاستلام يُسجِّل Cash IN + قيد دائن «رد سلفة» في خزينة فرع {employee.branchLabel} فقط،
+              تأكيد الاستلام يُسجِّل Cash IN + قيد دائن «رد سلفة» في خزينة فرع {ledgerDisplayText(employee.branchLabel)} فقط،
               دون حذف السلف الأصلية أو تسجيل إيراد مبيعات. المبلغ لا يتجاوز المديونية الفعلية من الخادم.
             </p>
 
-            {error ? <p className="text-sm text-destructive">{error}</p> : null}
+            {error ? <p className="text-sm text-destructive">{ledgerDisplayText(error)}</p> : null}
 
             <div className="flex justify-end gap-2 pt-1">
               <Button type="button" variant="ghost" onClick={onClose} disabled={submitting}>
