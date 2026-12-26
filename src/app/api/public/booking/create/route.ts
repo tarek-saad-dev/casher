@@ -117,6 +117,7 @@ export async function POST(req: NextRequest) {
       holdKey: typeof body.holdKey === 'string' ? body.holdKey : null,
       customer,
       notes: typeof body.notes === 'string' ? body.notes : null,
+      referralCode: typeof body.referralCode === 'string' ? body.referralCode : null,
       clientRequestId:
         typeof body.clientRequestId === 'string'
           ? body.clientRequestId

@@ -140,6 +140,13 @@ export class PublicBookingCreateError extends Error {
   }
 }
 
+/** A CUT referral code from an invite link, or null. Same shape the POS accepts. */
+export function normalizeInviteReferralCode(raw: unknown): string | null {
+  if (typeof raw !== 'string' || raw.length > 40) return null;
+  const code = raw.trim().toUpperCase();
+  return /^CUT-[0-9A-F]{24}$/.test(code) ? code : null;
+}
+
 export type PlanTokenStatus = 'valid' | 'absent_legacy' | 'expired_revalidated';
 
 export type PublicBookingCreateInput = {
@@ -155,6 +162,11 @@ export type PublicBookingCreateInput = {
   planToken?: string | null;
   customer?: { name?: string; phone?: string | null } | null;
   notes?: string | null;
+  /**
+   * The friend's CUT referral code from an invite link. Saved on the customer when the
+   * customer has none yet, so the POS fills it in at payment (it still checks it there).
+   */
+  referralCode?: string | null;
   clientRequestId?: string | null;
   idempotencyKeyHeader?: string | null;
   previewQueryParam?: string | null;
@@ -1018,6 +1030,22 @@ export async function createPublicBooking(
           UPDATE dbo.TblClient
           SET [Name] = @name
           WHERE ClientID = @clientId AND TenantId = @tenantId
+        `);
+    }
+
+    const inviteCode = normalizeInviteReferralCode(input.referralCode);
+    if (inviteCode) {
+      await new sql.Request(transaction)
+        .input('tenantId', sql.UniqueIdentifier, branchNow.tenantId)
+        .input('clientId', sql.Int, clientId)
+        .input('code', sql.NVarChar(50), inviteCode)
+        .query(`
+          UPDATE dbo.TblClient
+          SET ReferralCode = @code,
+              CameFrom = CASE WHEN CameFrom IS NULL OR LTRIM(RTRIM(CameFrom)) = N''
+                              THEN N'referral_code' ELSE CameFrom END
+          WHERE ClientID = @clientId AND TenantId = @tenantId
+            AND (ReferralCode IS NULL OR LTRIM(RTRIM(ReferralCode)) = N'')
         `);
     }
 
