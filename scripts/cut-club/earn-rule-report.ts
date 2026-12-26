@@ -33,7 +33,7 @@ async function main() {
     for (const t of tiers.recordset) console.log(`tier ${t.TierID} ${t.TierCode} min=${t.MinLifetimePoints} x${t.PointsMultiplier} active=${t.IsActive}`);
     const cols = await pool.request().query<{ C: string }>(
       "SELECT c.name AS C FROM sys.columns c WHERE c.object_id=OBJECT_ID(N'dbo.TblLoyaltyPointLedger') ORDER BY c.column_id");
-    console.log('Ledger columns: ' + cols.recordset.map((r) => r.C).join(', '));
+    console.log('Ledger columns: ' + cols.recordset.map((r: { C: string }) => r.C).join(', '));
     const agg = await pool.request().query(`
       SELECT COUNT(*) AS Rows, SUM(l.PointsDelta) AS Points,
         MIN(l.PointsDelta) AS MinPts, MAX(l.PointsDelta) AS MaxPts
