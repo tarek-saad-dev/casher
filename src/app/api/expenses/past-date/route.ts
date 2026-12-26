@@ -1,3 +1,4 @@
+import { EmployeeExpensePolicyError } from '@/lib/hr/employeeExpensePolicy';
 import { NextRequest, NextResponse } from "next/server";
 import { getPool, sql } from "@/lib/db";
 import { withUnitOfWork } from '@/platform/public';
@@ -199,6 +200,7 @@ export async function POST(req: NextRequest) {
         },
       }, { status: created.idempotentReplay ? 200 : 201 });
     } catch (error) {
+      if(error instanceof EmployeeExpensePolicyError) return NextResponse.json({error:error.message},{status:error.statusCode});
       if (error instanceof EmployeeLedgerDualWriteError) {
         log('ledger-dual-write-error', { error: error.message });
         return NextResponse.json(

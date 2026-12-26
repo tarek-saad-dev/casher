@@ -1,3 +1,4 @@
+import { EmployeeExpensePolicyError } from '@/lib/hr/employeeExpensePolicy';
 import { productTargetFeatureScope } from '@/lib/sales/productTargetReleasePolicy';
 import { allocateExistingProductWithdrawal } from '@/lib/services/productTargetWithdrawalPurpose';
 import { assertProductPayoutCashCanMutate } from '@/lib/services/productPayoutCashMutationGuard';
@@ -321,6 +322,7 @@ export async function POST(req: NextRequest) {
         advanceWhatsApp: advanceWa.scheduled,
       }, { status: created.idempotentReplay ? 200 : 201 });
     } catch (err) {
+      if(err instanceof EmployeeExpensePolicyError) return NextResponse.json({error:err.message},{status:err.statusCode});
       if (err instanceof Error && err.message === 'EMPLOYEE_WITHDRAWAL_LINK_REQUIRED') {
         return NextResponse.json({ error: 'تعذر إثبات ربط المصروف بهذا الموظف. لم يتم تسجيل حركة جديدة.' }, { status: 409 });
       }

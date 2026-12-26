@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { getPool, sql, allocateInvID } from '@/lib/db';
+import { assertEmployeeExpenseAllowed, EmployeeExpensePolicyError } from '@/lib/hr/employeeExpensePolicy';
 import { isEmployeeLedgerDualWriteEnabled } from '@/lib/employeeLedgerConfig';
 import { roundMoney } from '@/lib/reportMonthUtils';
 import {
@@ -153,6 +154,7 @@ export async function executeEmployeePayout(params: {
   await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
 
   try {
+    await assertEmployeeExpenseAllowed(transaction,tenantId,params.empId);
     const previousBalance = await getEmployeeBranchBalance(
       params.empId,
       params.branchId,
@@ -229,7 +231,7 @@ export async function executeEmployeePayout(params: {
       /* already rolled back */
     }
 
-    if (err instanceof EmployeeLedgerPayoutError || err instanceof EmployeeLedgerDualWriteError) {
+    if (err instanceof EmployeeLedgerPayoutError || err instanceof EmployeeLedgerDualWriteError || err instanceof EmployeeExpensePolicyError) {
       throw err;
     }
 

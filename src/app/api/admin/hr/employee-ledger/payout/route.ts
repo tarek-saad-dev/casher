@@ -1,3 +1,4 @@
+import { EmployeeExpensePolicyError } from '@/lib/hr/employeeExpensePolicy';
 import { NextRequest, NextResponse } from 'next/server';
 import { isAuthResult, requirePageAccess } from '@/lib/api-auth';
 import {
@@ -62,6 +63,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json(result, { status: 201 });
   } catch (error: unknown) {
+    if(error instanceof EmployeeExpensePolicyError) return NextResponse.json({error:error.message},{status:error.statusCode});
     if (error instanceof EmployeeLedgerDuesSettlementError) {
       const status = error.message.includes('EMP_LEDGER_DUAL_WRITE_ENABLED') ? 503 : 400;
       return NextResponse.json({ error: error.message }, { status });

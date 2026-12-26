@@ -3,6 +3,7 @@ import type { Transaction } from 'mssql';
 import { authorizeEmployeeWithdrawalPurpose,type EmployeeWithdrawalPurpose } from '@/lib/services/productTargetWithdrawalPurpose';
 import { assertNoUntypedProductWithdrawal } from '@/lib/services/productPayoutCashMutationGuard';
 import { sql } from '@/lib/db';
+import { assertEmployeeExpenseCategoryAllowed } from '@/lib/hr/employeeExpensePolicy';
 import type { TreasuryWritePorts } from '@/lib/treasuryComposition';
 import { findRegistryByKey } from '../internal/idempotencyStore';
 
@@ -74,6 +75,8 @@ export async function createExpenseThroughTreasury(
   if (pmRes.recordset.length === 0) {
     throw new Error('طريقة الدفع غير موجودة');
   }
+
+  if(!prior) await assertEmployeeExpenseCategoryAllowed(tx,ports.tenantId,input.categoryId,input.employeePurpose?.employeeId);
 
   if(input.employeePurpose&&!prior){
     const p=input.employeePurpose;
