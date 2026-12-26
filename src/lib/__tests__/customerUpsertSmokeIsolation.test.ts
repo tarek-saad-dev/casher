@@ -9,7 +9,7 @@ describe('customer upsert smoke isolation (source contract)', () => {
   it('legacyCustomersAdapter skips placeholder match and updates name on reuse', () => {
     const src = source('src/shared/customers/internal/legacyAdapter.ts');
     expect(src).toContain('isUsableCustomerPhone');
-    expect(src).toContain('Mobile = @phone');
+    expect(src).toContain('bindMobileVariants(');
     expect(src).toContain('VALUES (@tenantId, @name, NULL, GETDATE())');
     expect(src).toContain('SET [Name] = @name');
   });

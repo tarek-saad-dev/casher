@@ -1,6 +1,7 @@
 import 'server-only';
 import { sql } from '@/lib/db';
 import {
+  bindMobileVariants,
   isUsableCustomerPhone,
   normalizePublicBookingPhone,
 } from '@/lib/publicBookingHelpers';
@@ -27,13 +28,13 @@ export function createLegacyCustomersAdapter(): CustomersPort {
         rawName.length >= 2 ? rawName : usablePhone ? 'عميل' : cleanedPhone || 'عميل';
 
       if (usablePhone) {
-        const existing = await new sql.Request(tx)
-          .input('tenantId', sql.UniqueIdentifier, tenantId)
-          .input('phone', sql.NVarChar(200), usablePhone)
-          .query(`
+        const existingReq = new sql.Request(tx).input('tenantId', sql.UniqueIdentifier, tenantId);
+        const mv = bindMobileVariants(existingReq, usablePhone);
+        const existing = await existingReq.query(`
             SELECT TOP 1 ClientID, [Name]
             FROM dbo.TblClient WITH (UPDLOCK, HOLDLOCK)
-            WHERE TenantId = @tenantId AND Mobile = @phone;
+            WHERE TenantId = @tenantId AND ${mv.where}
+            ORDER BY ${mv.orderBy};
           `);
         if (existing.recordset.length) {
           const clientId = Number(existing.recordset[0].ClientID);
@@ -113,14 +114,13 @@ export function createLegacyCustomersAdapter(): CustomersPort {
       if (!isUsableCustomerPhone(cleanedPhone)) return null;
       const { getPool } = await import('@/lib/db');
       const db = await getPool();
-      const result = await db
-        .request()
-        .input('tenantId', sql.UniqueIdentifier, tenantId)
-        .input('phone', sql.NVarChar(200), cleanedPhone)
-        .query(`
+      const findReq = db.request().input('tenantId', sql.UniqueIdentifier, tenantId);
+      const mv = bindMobileVariants(findReq, cleanedPhone);
+      const result = await findReq.query(`
           SELECT TOP 1 ClientID, [Name], Mobile
           FROM dbo.TblClient WITH (NOLOCK)
-          WHERE TenantId = @tenantId AND Mobile = @phone;
+          WHERE TenantId = @tenantId AND ${mv.where}
+          ORDER BY ${mv.orderBy};
         `);
       if (!result.recordset.length) return null;
       const row = result.recordset[0] as {

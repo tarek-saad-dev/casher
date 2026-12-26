@@ -1,4 +1,5 @@
 import { getPool, sql } from '@/lib/db';
+import { bindMobileVariants, normalizePublicBookingPhone } from '@/lib/publicBookingHelpers';
 import { simulateQueueInsertion } from '@/lib/operationsQueueTimeline';
 import {
   getDefaultDuration,
@@ -373,14 +374,18 @@ export async function createOperationsQueueTicket(
     } else if (customer?.phone) {
       try {
         const clientTenantId = await resolveLegacyBranchTenantId(branchId, transaction);
-        const findClient = await transaction
+        // One profile per number: store and match the local 01… form, and find older spellings.
+        const queuePhone = normalizePublicBookingPhone(String(customer.phone));
+        const findReq = transaction
           .request()
-          .input('phone', sql.NVarChar, customer.phone)
-          .input('tenantId', sql.UniqueIdentifier, clientTenantId)
-          .query(`
+          .input('phone', sql.NVarChar, queuePhone)
+          .input('tenantId', sql.UniqueIdentifier, clientTenantId);
+        const mv = bindMobileVariants(findReq, queuePhone);
+        const findClient = await findReq.query(`
             SELECT TOP 1 ClientID, Name, Mobile
             FROM [dbo].[TblClient]
-            WHERE TenantId = @tenantId AND (Mobile = @phone OR Mobile2 = @phone)
+            WHERE TenantId = @tenantId AND (${mv.where} OR Mobile2 = @phone)
+            ORDER BY CASE WHEN Mobile = @mobileV0 THEN 0 WHEN Mobile2 = @phone THEN 2 ELSE 1 END, ClientID
           `);
 
         if (findClient.recordset.length > 0) {
@@ -391,7 +396,7 @@ export async function createOperationsQueueTicket(
           const createClient = await transaction
             .request()
             .input('name', sql.NVarChar, customer.name)
-            .input('phone', sql.NVarChar, customer.phone)
+            .input('phone', sql.NVarChar, queuePhone)
             .input('tenantId', sql.UniqueIdentifier, clientTenantId)
             .query(`
               INSERT INTO [dbo].[TblClient] (TenantId, Name, Mobile)
