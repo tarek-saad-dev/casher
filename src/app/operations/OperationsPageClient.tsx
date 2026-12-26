@@ -974,7 +974,6 @@ export default function OperationsPage() {
           open={!!barberQueueModal}
           barber={barberQueueModal}
           operationalDate={selectedDate}
-          requestedFrom={new Date().toISOString()}
           onClose={() => setBarberQueueModal(null)}
           onCreated={() => {
             void fetchFlowBoard({ reason: 'queue-created' });
