@@ -6,11 +6,11 @@ import {
 } from '../messages';
 
 describe('late deduction WhatsApp message builders', () => {
-  it('minute-1 alert includes quarter-day warning and amount', () => {
+  it('minute-16 alert includes quarter-day warning and amount', () => {
     const msg = buildLateAlertMessage({
-      threshold: 1,
+      threshold: 16,
       scheduledStart: '12:00',
-      lateMinutes: 1,
+      lateMinutes: 16,
       quarterAmount: 75,
       halfAmount: 150,
       exempt: false,
@@ -18,6 +18,7 @@ describe('late deduction WhatsApp message builders', () => {
     expect(msg).toContain('Late Attendance Alert');
     expect(msg).toContain('quarter-day deduction bracket');
     expect(msg).toContain('75.00 EGP');
+    expect(msg).toContain('16 minutes');
   });
 
   it('minute-61 alert mentions half-day increase', () => {
@@ -48,9 +49,9 @@ describe('late deduction WhatsApp message builders', () => {
 
   it('exempt employees do not receive financial penalty warnings', () => {
     const msg = buildLateAlertMessage({
-      threshold: 1,
+      threshold: 16,
       scheduledStart: '12:00',
-      lateMinutes: 1,
+      lateMinutes: 16,
       quarterAmount: 75,
       halfAmount: 150,
       exempt: true,

@@ -251,15 +251,17 @@ export async function finalizeLateDeductionOnCheckIn(
     };
   }
 
-  const exempt = await isEmployeeLateDeductionExempt(db, input.empId);
   const bracket = resolveLateDeductionBracket(lateMinutes);
 
-  if (lateMinutes <= 0) {
+  // Preserve recorded lateness while skipping any financial action in the grace period.
+  if (bracket === 'none') {
     if (existing?.ledgerEntryId || existing?.attendanceId) {
       await voidLateDeductionLedgerEntry(db, {
         attendanceId: input.attendanceId,
         branchId: input.branchId,
-        voidReason: 'إلغاء خصم التأخير — لم يعد متأخراً بعد تصحيح الحضور',
+        voidReason: lateMinutes === 0
+          ? 'إلغاء خصم التأخير — لم يعد متأخراً بعد تصحيح الحضور'
+          : 'إلغاء خصم التأخير — الحضور ضمن فترة السماح',
       });
     }
     const row = await upsertLateDeductionCase(db, {
@@ -269,7 +271,7 @@ export async function finalizeLateDeductionOnCheckIn(
       attendanceId: input.attendanceId,
       scheduledStart,
       scheduledEnd,
-      lateMinutes: 0,
+      lateMinutes,
       deductionKind: 'none',
       status: 'skipped',
       dailyBasePay: existing?.dailyBasePay ?? null,
@@ -278,15 +280,16 @@ export async function finalizeLateDeductionOnCheckIn(
     });
     return {
       handled: true,
-      reason: 'on_time',
+      reason: lateMinutes === 0 ? 'on_time' : 'within_grace',
       caseId: row.caseId,
       status: 'skipped',
       bracket: 'none',
       amount: null,
-      lateMinutes: 0,
+      lateMinutes,
     };
   }
 
+  const exempt = await isEmployeeLateDeductionExempt(db, input.empId);
   if (exempt) {
     if (existing?.ledgerEntryId) {
       await voidLateDeductionLedgerEntry(db, {

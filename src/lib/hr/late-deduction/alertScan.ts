@@ -19,6 +19,7 @@ import {
 } from './repository';
 import {
   calculateLateDeductionAmount,
+  LATE_QUARTER_START_MINUTE,
   thresholdsDueForLateMinutes,
   type LateAlertThreshold,
 } from './rules';
@@ -84,7 +85,7 @@ function alreadyNotified(
   threshold: LateAlertThreshold,
 ): boolean {
   if (!row) return false;
-  if (threshold === 1) return !!row.notifiedAt1;
+  if (threshold === LATE_QUARTER_START_MINUTE) return !!row.notifiedAt1;
   if (threshold === 61) return !!row.notifiedAt61;
   return !!row.notifiedAt121;
 }
@@ -246,12 +247,11 @@ export async function runLateDeductionAlertScan(params?: {
         if (!(branchId > 0)) continue;
 
         const lateMinutes = calcLateMinutes(nowHhmm, schedule.scheduledStart);
-        if (lateMinutes < 1) continue;
+        const due = thresholdsDueForLateMinutes(lateMinutes).slice(-1);
+        if (!due.length) continue;
 
         candidates += 1;
         const exempt = Boolean(row.LateDeductionExempt);
-        const due = thresholdsDueForLateMinutes(lateMinutes).slice(-1);
-        if (!due.length) continue;
 
         let caseRow = await findLateDeductionCase(db, empId, branchId, workDate);
         if (!caseRow) {
@@ -306,7 +306,7 @@ export async function runLateDeductionAlertScan(params?: {
 
         const quarter =
           pay?.dailyBasePay != null
-            ? calculateLateDeductionAmount({ lateMinutes: 1, dailyBasePay: pay.dailyBasePay }).amount
+            ? calculateLateDeductionAmount({ lateMinutes: LATE_QUARTER_START_MINUTE, dailyBasePay: pay.dailyBasePay }).amount
             : null;
         const half =
           pay?.dailyBasePay != null

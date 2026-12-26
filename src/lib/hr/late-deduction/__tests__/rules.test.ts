@@ -12,8 +12,14 @@ describe('resolveLateDeductionBracket boundaries', () => {
   it('0 minutes → none', () => {
     expect(resolveLateDeductionBracket(0)).toBe('none');
   });
-  it('1 minute → quarter', () => {
-    expect(resolveLateDeductionBracket(1)).toBe('quarter');
+  it.each([1, 14, 15])('%i minutes → grace, no financial deduction', (minutes) => {
+    expect(resolveLateDeductionBracket(minutes)).toBe('none');
+    expect(calculateLateDeductionAmount({ lateMinutes: minutes, dailyBasePay: 300 }))
+      .toEqual({ bracket: 'none', amount: null, fraction: null });
+  });
+  it.each([16, 59, 60])('%i minutes → quarter after grace', (minutes) => {
+    expect(resolveLateDeductionBracket(minutes)).toBe('quarter');
+    expect(calculateLateDeductionAmount({ lateMinutes: minutes, dailyBasePay: 300 }).amount).toBe(75);
   });
   it('60 minutes → quarter', () => {
     expect(resolveLateDeductionBracket(60)).toBe('quarter');
@@ -97,17 +103,21 @@ describe('hourly scheduled daily base', () => {
 });
 
 describe('progressive alert thresholds', () => {
-  it('minute 1 due', () => {
-    expect(alertThresholdReached(1)).toBe(1);
-    expect(thresholdsDueForLateMinutes(1)).toEqual([1]);
+  it.each([1, 14, 15])('minute %i within grace has no penalty alert', (minutes) => {
+    expect(alertThresholdReached(minutes)).toBeNull();
+    expect(thresholdsDueForLateMinutes(minutes)).toEqual([]);
   });
-  it('minute 61 due includes 1 and 61', () => {
+  it('minute 16 due', () => {
+    expect(alertThresholdReached(16)).toBe(16);
+    expect(thresholdsDueForLateMinutes(16)).toEqual([16]);
+  });
+  it('minute 61 due includes 16 and 61', () => {
     expect(alertThresholdReached(61)).toBe(61);
-    expect(thresholdsDueForLateMinutes(61)).toEqual([1, 61]);
+    expect(thresholdsDueForLateMinutes(61)).toEqual([16, 61]);
   });
   it('minute 121 due includes all three', () => {
     expect(alertThresholdReached(121)).toBe(121);
-    expect(thresholdsDueForLateMinutes(121)).toEqual([1, 61, 121]);
+    expect(thresholdsDueForLateMinutes(121)).toEqual([16, 61, 121]);
   });
   it('on time → no thresholds', () => {
     expect(alertThresholdReached(0)).toBeNull();

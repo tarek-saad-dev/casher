@@ -1,5 +1,5 @@
 import { formatTime12hAr } from '@/lib/reports/reportFormatters';
-import { labelForBracket, type LateDeductionBracket } from './rules';
+import { labelForBracket, LATE_QUARTER_START_MINUTE, type LateAlertThreshold, type LateDeductionBracket } from './rules';
 
 export function buildLateDeductionLedgerNote(params: {
   workDate: string;
@@ -21,7 +21,7 @@ function timeLabel(hhmm: string): string {
 }
 
 export function buildLateAlertMessage(params: {
-  threshold: 1 | 61 | 121;
+  threshold: LateAlertThreshold;
   scheduledStart: string;
   lateMinutes: number;
   quarterAmount: number | null;
@@ -32,7 +32,7 @@ export function buildLateAlertMessage(params: {
   const delay = params.lateMinutes;
 
   if (params.exempt) {
-    if (params.threshold === 1) {
+    if (params.threshold === LATE_QUARTER_START_MINUTE) {
       return [
         '⏰ *Attendance Reminder | CUT SALON*',
         '',
@@ -62,7 +62,7 @@ export function buildLateAlertMessage(params: {
     ].join('\n');
   }
 
-  if (params.threshold === 1) {
+  if (params.threshold === LATE_QUARTER_START_MINUTE) {
     const amt = params.quarterAmount != null ? money(params.quarterAmount) : 'N/A';
     return [
       '⏰ *Late Attendance Alert | CUT SALON*',

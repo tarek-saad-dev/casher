@@ -3,7 +3,7 @@ import 'server-only';
 import { sql } from '@/lib/db';
 import type { Request as SqlRequest } from 'mssql';
 import type { LateDeductionCaseStatus } from './constants';
-import type { LateDeductionKind } from './rules';
+import { LATE_QUARTER_START_MINUTE, type LateAlertThreshold, type LateDeductionKind } from './rules';
 
 export interface LateDeductionCaseRow {
   caseId: number;
@@ -267,10 +267,11 @@ export async function upsertLateDeductionCase(
 export async function markThresholdNotified(
   db: DbLike,
   caseId: number,
-  threshold: 1 | 61 | 121,
+  threshold: LateAlertThreshold,
 ): Promise<boolean> {
+  // Keep the original first-alert storage slot so previously sent warnings remain deduplicated.
   const col =
-    threshold === 1 ? 'NotifiedAt1' : threshold === 61 ? 'NotifiedAt61' : 'NotifiedAt121';
+    threshold === LATE_QUARTER_START_MINUTE ? 'NotifiedAt1' : threshold === 61 ? 'NotifiedAt61' : 'NotifiedAt121';
   const result = await db
     .request()
     .input('caseId', sql.Int, caseId)
@@ -286,9 +287,9 @@ export async function markThresholdNotified(
 export async function releaseThresholdNotified(
   db: DbLike,
   caseId: number,
-  threshold: 1 | 61 | 121,
+  threshold: LateAlertThreshold,
 ): Promise<void> {
-  const col = threshold === 1 ? 'NotifiedAt1' : threshold === 61 ? 'NotifiedAt61' : 'NotifiedAt121';
+  const col = threshold === LATE_QUARTER_START_MINUTE ? 'NotifiedAt1' : threshold === 61 ? 'NotifiedAt61' : 'NotifiedAt121';
   await db.request().input('caseId', sql.Int, caseId).query(`
     UPDATE dbo.TblEmpLateDeductionCase
     SET ${col} = NULL, UpdatedAt = SYSUTCDATETIME()

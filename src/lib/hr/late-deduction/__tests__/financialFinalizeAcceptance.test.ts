@@ -107,7 +107,11 @@ describe('financial finalization ignores booking window and stale attendance sna
 
   it.each([
     ['12:00:00', 'skipped', 'none', 0, null],
-    ['12:01:00', 'applied', 'quarter', 1, 100],
+    ['12:01:00', 'skipped', 'none', 1, null],
+    ['12:14:00', 'skipped', 'none', 14, null],
+    ['12:15:00', 'skipped', 'none', 15, null],
+    ['12:16:00', 'applied', 'quarter', 16, 100],
+    ['12:59:00', 'applied', 'quarter', 59, 100],
     ['12:20:00', 'applied', 'quarter', 20, 100],
     ['13:00:00', 'applied', 'quarter', 60, 100],
     ['13:01:00', 'applied', 'half', 61, 200],
@@ -137,6 +141,12 @@ describe('financial finalization ignores booking window and stale attendance sna
       }));
     } else {
       expect(m.upsertLedger).not.toHaveBeenCalled();
+    }
+    if (minutes > 0 && minutes <= 15) {
+      expect(m.pay).not.toHaveBeenCalled();
+      expect(m.upsertCase).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        lateMinutes: minutes, deductionKind: 'none', status: 'skipped', amount: null,
+      }));
     }
     expect(m.sendWa).not.toHaveBeenCalled(); // no outbound WhatsApp in tests
   });
@@ -185,6 +195,20 @@ describe('financial finalization ignores booking window and stale attendance sna
     expect(result).toMatchObject({ reason: 'on_time', status: 'skipped', lateMinutes: 0 });
     expect(m.voidLedger).toHaveBeenCalledOnce();
     expect(m.upsertLedger).not.toHaveBeenCalled();
+  });
+
+  it('correction of an automatic deduction to 15 minutes voids only the linked debit', async () => {
+    m.checkIn = '12:15:00';
+    m.findCase.mockResolvedValueOnce({
+      caseId: 77, status: 'applied', ledgerEntryId: 4001, attendanceId: 44, lateMinutes: 20,
+      doNotAutoRecreate: false,
+    });
+    const result = await finalizeLateDeductionOnCheckIn(params);
+    expect(result).toMatchObject({ reason: 'within_grace', status: 'skipped', lateMinutes: 15, amount: null });
+    expect(m.voidLedger).toHaveBeenCalledOnce();
+    expect(m.voidLedger).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ attendanceId: 44, branchId: 2 }));
+    expect(m.upsertLedger).not.toHaveBeenCalled();
+    expect(m.pay).not.toHaveBeenCalled();
   });
 
   it('does not produce retroactive penalty before activation', async () => {
