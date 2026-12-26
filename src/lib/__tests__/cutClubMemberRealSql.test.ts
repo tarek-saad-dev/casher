@@ -132,7 +132,7 @@ describe.skipIf(!enabled)('CUT CLUB REAL disposable SQL acceptance (NO staging /
       await pool!.request().input('tenant',mssql.UniqueIdentifier,tenant).query(`UPDATE dbo.TblClient SET Mobile='01557994946' WHERE TenantId=@tenant AND ClientID=7`);
     }
   });
-  it('automatic unique matching is opt-in and writes explicit system proof, not forged staff approval',async()=>{
+  it('a unique phone match links automatically and writes explicit system proof, not forged staff approval',async()=>{
     process.env.CUT_CLUB_AUTO_LINK_UNIQUE_PHONE_ENABLED='true';
     await pool!.request().query(`
       INSERT dbo.TblClient(ClientID,TenantId,Mobile,Name)

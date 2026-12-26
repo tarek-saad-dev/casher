@@ -85,7 +85,7 @@ export async function POST(req:NextRequest){
           .query(`
             UPDATE dbo.CutClubMemberAccount
             SET LinkStatus='REVIEW_REQUIRED',LegacyClientID=NULL,LinkApprovedBy=NULL,
-                LinkApprovedAtUtc=NULL,LinkProofType=NULL,UpdatedAtUtc=SYSUTCDATETIME()
+                LinkApprovedAtUtc=NULL,LinkProofType='STAFF_UNLINKED',UpdatedAtUtc=SYSUTCDATETIME()
             WHERE TenantId=@tenant AND AccountID=@accountId AND LinkStatus='ACTIVE'
           `);
       }

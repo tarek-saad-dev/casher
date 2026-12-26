@@ -2,7 +2,7 @@ import { beforeEach,describe,it,expect,vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 
 type Pending={digest:string;phone:string;purpose:string;challengeId:string;status:string;lease:string|null;expires:Date};
-type Account={AccountID:string;TenantId:string;PhoneNormalized:string;LegacyClientID:number|null;LinkStatus:'ACTIVE'|'UNLINKED'|'REVIEW_REQUIRED';AccessStatus?:'ENABLED'|'SUSPENDED'};
+type Account={AccountID:string;TenantId:string;PhoneNormalized:string;LegacyClientID:number|null;LinkStatus:'ACTIVE'|'UNLINKED'|'REVIEW_REQUIRED';AccessStatus?:'ENABLED'|'SUSPENDED';LinkProofType?:string|null};
 const fake=vi.hoisted(()=>({
   providerSend:vi.fn(),providerVerify:vi.fn(),db:null as any,upcoming:vi.fn(),
 }));
@@ -284,8 +284,8 @@ describe('CUT CLUB OTP → binding → owned wallet state with isolated SQL adap
     }));
     expect(fake.db.pending?.status).toBe('CONSUMED');
   });
-  it('safely auto-links one verified phone only with operator opt-in, never shared numbers',async()=>{
-    process.env.CUT_CLUB_AUTO_LINK_UNIQUE_PHONE_ENABLED='true';
+  it('links one verified phone straight away (no review step), never a shared number',async()=>{
+    process.env.CUT_CLUB_AUTO_LINK_UNIQUE_PHONE_ENABLED='false';
     fake.db.matches=[{ClientID:7}];
     const member=await verifyCutClubOtp((await startCutClubOtp(phone,'LOGIN')).pendingToken,'123456');
     expect(member.status).toBe('ACTIVE');
@@ -298,15 +298,21 @@ describe('CUT CLUB OTP → binding → owned wallet state with isolated SQL adap
     expect(shared.status).toBe('REVIEW_REQUIRED');
     expect(fake.db.accounts[0].LegacyClientID).toBeNull();
   });
-  it('auto-link never re-attaches an account that staff unlinked or left for review',async()=>{
-    process.env.CUT_CLUB_AUTO_LINK_UNIQUE_PHONE_ENABLED='true';
+  it('an account left waiting for review links on its next verified code',async()=>{
     fake.db.matches=[{ClientID:7}];
-    // Staff UNLINK leaves the account REVIEW_REQUIRED with no legacy record.
     fake.db.accounts.push({AccountID:randomUUID(),TenantId:tenant,PhoneNormalized:phone,
       LegacyClientID:null,LinkStatus:'REVIEW_REQUIRED',AccessStatus:'ENABLED'});
     const member=await verifyCutClubOtp((await startCutClubOtp(phone,'LOGIN')).pendingToken,'123456');
-    expect(member.status).toBe('REVIEW_REQUIRED');
+    expect(member.status).toBe('ACTIVE');
     expect(fake.db.accounts).toHaveLength(1);
+    expect(fake.db.accounts[0]).toMatchObject({LinkStatus:'ACTIVE',LegacyClientID:7});
+  });
+  it('never re-attaches an account that staff deliberately unlinked',async()=>{
+    fake.db.matches=[{ClientID:7}];
+    fake.db.accounts.push({AccountID:randomUUID(),TenantId:tenant,PhoneNormalized:phone,
+      LegacyClientID:null,LinkStatus:'REVIEW_REQUIRED',AccessStatus:'ENABLED',LinkProofType:'STAFF_UNLINKED'});
+    const member=await verifyCutClubOtp((await startCutClubOtp(phone,'LOGIN')).pendingToken,'123456');
+    expect(member.status).toBe('REVIEW_REQUIRED');
     expect(fake.db.accounts[0]).toMatchObject({LinkStatus:'REVIEW_REQUIRED',LegacyClientID:null});
     expect((await getCutClubSession(member.sessionToken))?.legacyClientId).toBeNull();
   });
