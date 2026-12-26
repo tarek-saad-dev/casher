@@ -97,6 +97,11 @@ export function BarberQueueWorkspaceModal({
   const [showPrintModal, setShowPrintModal] = useState(false);
   const planDebounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const createPendingRef = useRef(false);
+  // A parent board refresh changes its clock without changing the operator's
+  // selection. Read the latest requested time only when a plan is needed;
+  // clock-only renders must not restart planning or reset the selected slot.
+  const requestedFromRef = useRef(requestedFrom);
+  useEffect(() => { requestedFromRef.current = requestedFrom; }, [requestedFrom]);
   const { dialogRef } = useOpsModalChrome({
     open,
     onClose,
@@ -160,7 +165,7 @@ export function BarberQueueWorkspaceModal({
           empId: barber.empId,
           serviceIds,
           date: operationalDate,
-          requestedFrom: requestedFrom ?? new Date().toISOString(),
+          requestedFrom: requestedFromRef.current ?? new Date().toISOString(),
           source: 'operations_barber_header',
           ...(barber.branchId != null ? { branchId: barber.branchId } : {}),
         }),
@@ -182,7 +187,7 @@ export function BarberQueueWorkspaceModal({
       setPlanLoading(false);
       onLoadingChange?.(null);
     }
-  }, [barber.empId, barber.branchId, serviceIds, operationalDate, requestedFrom, onLoadingChange]);
+  }, [barber.empId, barber.branchId, serviceIds, operationalDate, onLoadingChange]);
 
   // Prefetch plan while selecting services so Confirm feels instant.
   useEffect(() => {
