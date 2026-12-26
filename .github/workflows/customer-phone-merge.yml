@@ -1,0 +1,83 @@
+name: Customer Duplicate Phone Merge
+
+# Owner request (Tarek 2026-12-26): customers saved twice, once as 01XXXXXXXXX and once with the
+# country code (20 / +20 / 0020) because the booking page saved the number as typed. Each group is
+# merged into the profile already saved as 01..., and the country-code spelling is dropped.
+#   report : DRY RUN, read only. Counts only (no names, phones or ids: this repo's logs are public).
+#            Also prints free disk space for the backup.
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'report (dry run, read only)'
+        required: true
+        default: report
+        type: choice
+        options:
+          - report
+
+permissions:
+  contents: read
+
+concurrency:
+  group: customer-phone-merge
+  cancel-in-progress: false
+
+jobs:
+  run:
+    name: Customer duplicate phone ${{ inputs.action }}
+    if: github.actor == 'tarek-saad-dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout trusted main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Configure SSH
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          # ssh-keyscan can exit non-zero on a slow or busy host; retry and accept once a key is recorded.
+          for attempt in 1 2 3 4 5 6; do
+            ssh-keyscan -T 15 -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+            [[ -s ~/.ssh/known_hosts ]] && break
+            sleep 10
+          done
+          [[ -s ~/.ssh/known_hosts ]] || { echo "Could not read the VPS host key." >&2; exit 1; }
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Dry run (read only)
+        if: inputs.action == 'report'
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          remote_dir="/home/casher/migration-runs/phone-merge-$RUN_KEY"
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "rm -rf '$remote_dir' && mkdir -p '$remote_dir'"
+          rsync -az --exclude '.git' --exclude '.env' --exclude '.env.local' --exclude '.env.production' \
+            --exclude '.env.production.local' --exclude 'node_modules' --exclude '.next' \
+            -e "ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes" ./ "$VPS_USER@$VPS_HOST:$remote_dir/"
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "REMOTE_DIR='$remote_dir' bash -s" <<'REMOTE'
+          set -euo pipefail
+          trap 'rm -rf "$REMOTE_DIR"' EXIT
+          echo "=== Free disk ==="
+          df -h /home/casher /var/opt/mssql 2>/dev/null || df -h /home/casher
+          ls -la /var/opt/mssql/backup 2>/dev/null | tail -n 20 || echo "backup folder not readable"
+          cd "$REMOTE_DIR"
+          [[ -f /home/casher/app/.env ]] && { cp /home/casher/app/.env .env; chmod 600 .env; }
+          [[ -f /home/casher/app/.env.local ]] && { cp /home/casher/app/.env.local .env.local; chmod 600 .env.local; }
+          npm ci --no-audit --no-fund > .phone-merge-npm-install.log 2>&1 || { echo "Dependency installation failed." >&2; exit 20; }
+          npx tsx scripts/customers/duplicate-phone-report.ts
+          REMOTE

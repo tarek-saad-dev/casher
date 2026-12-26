@@ -5,7 +5,7 @@
 import {
   LayoutGrid, PlusCircle, CreditCard, ClipboardList, TrendingUp,
   History, Receipt, Wallet, Lock, ArrowLeftRight, BarChart3, Clock,
-  Calculator, Settings, Scissors, Tags, Shield, Activity, Star,
+  Calculator, Settings, Scissors, Tags, Shield, Activity,
   UsersRound, FileBarChart, Calendar, Ticket, CalendarCheck, MonitorPlay,
   AlertTriangle, Crown, KeyRound, FileKey2, Banknote, ShieldCheck, Users,
   HeartHandshake, Layers, Beaker, Settings2, Sun, Building2, Package, Boxes,
@@ -235,7 +235,6 @@ export const NAV_SECTIONS: NavSection[] = [
       { href: '/admin/inventory',                 label: 'المخزون',                icon: Boxes      },
       { href: '/admin/packages',                  label: 'الباكدجات',              icon: Package    },
       { href: '/admin/categories',                label: 'التصنيفات',              icon: Tags       },
-      { href: '/admin/loyalty',                   label: 'إدارة النقاط',          icon: Star       },
       { href: '/admin/shift',                     label: 'الورديات',               icon: Clock      },
       { href: '/admin/settings',                  label: 'الإعدادات',              icon: Settings   },
       { href: '/admin/ai-concierge',              label: 'مساعد الصالون',          icon: MessageCircle },

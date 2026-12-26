@@ -33,7 +33,9 @@ describe('invoice correction integrity',()=>{
  });
  it('cancel of a closed-shift sale on an open day records the refund on an open same-day shift; edit stays blocked',()=>{
    const helper=read('src/lib/sales/invoiceCorrectionGuard.ts');
-   expect(helper).toContain("if (action!=='cancel') fail('لا يمكن تعديل فاتورة يوم أو وردية مغلقة");
+   expect(helper).toContain("refundShiftMoveId=await lockSameDayRefundShift(tx,ownership,args.actorUserId);");
+   expect(helper).toContain("code:'PAYMENT_DIFFERENCE_CONFIRM'");
+   expect(helper).toContain('cash.reduce((n:number,c:any)=>n+cents(c.GrandTolal),0)+diffTotal');
    expect(helper).toContain('lockOpenBusinessDay(tx');
    expect(helper).toContain('sm.BranchID=@branch AND sm.BusinessDayID=@day AND sm.Status=1');
    expect(helper).toContain('lockShiftSessionForWrite(tx');

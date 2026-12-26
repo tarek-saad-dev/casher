@@ -192,11 +192,15 @@ export default function PosInvoicePanel({
 interface PosInvoiceSaveActionsProps {
   saving: boolean;
   disabled: boolean;
+  /** What is still missing before the invoice can be saved, in words for the cashier. */
+  hint?: string | null;
   onSave: (forcePrint?: boolean, source?: string) => void;
 }
 
-export function PosInvoiceSaveActions({ saving, disabled, onSave }: PosInvoiceSaveActionsProps) {
+export function PosInvoiceSaveActions({ saving, disabled, onSave, hint = null }: PosInvoiceSaveActionsProps) {
   return (
+    <div className="space-y-1.5">
+    {disabled && !saving && hint ? <p data-testid="pos-save-hint" className="text-center text-xs font-semibold text-muted-foreground">{hint}</p> : null}
     <div className="flex gap-2">
       <Button
         size="xl"
@@ -229,6 +233,7 @@ export function PosInvoiceSaveActions({ saving, disabled, onSave }: PosInvoiceSa
       >
         <span className="text-xl font-bold">+</span>
       </Button>
+    </div>
     </div>
   );
 }

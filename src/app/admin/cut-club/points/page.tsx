@@ -130,6 +130,7 @@ const movementTypeLabels: Record<string, { label: string; color: string }> = {
   'ADJUST_SUBTRACT': { label: 'خصم يدوي', color: 'text-destructive' },
   'REVERSAL': { label: 'عكس نقاط', color: 'text-warning' },
   'REDEEM': { label: 'استبدال', color: 'text-info' },
+  'POINTS_EXPIRED': { label: 'انتهت صلاحيتها (أقدم من 90 يوم)', color: 'text-muted-foreground' },
 };
 
 export default function LoyaltyPage() {
@@ -467,8 +468,8 @@ export default function LoyaltyPage() {
                   <Crown className="w-5 h-5 text-warning" />
                 </div>
                 <div>
-                  <h1 className="text-xl font-bold text-foreground">CUT CLUB</h1>
-                  <p className="text-sm text-muted-foreground">إدارة نقاط العملاء والمستويات وحركات الولاء</p>
+                  <h1 className="text-xl font-bold text-foreground">نقاط العملاء والمستويات</h1>
+                  <p className="text-sm text-muted-foreground">رصيد كوينز كل عميل، مستواه، وكل حركة نقاط اتعملت</p>
                 </div>
               </div>
             </div>

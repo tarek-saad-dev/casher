@@ -254,6 +254,46 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
     }
   });
 
+  it('editing a paid invoice total confirms once, posts the refund / extra collection, and a later cancel returns the net',async()=>{
+    auth.paid=true;
+    for(const extracted of [true,false]){
+      auth.extracted=extracted;
+      const body={requestId:randomUUID(),clientId:7,items:[{proId:39,empId:7,sPrice:200,qty:1,dis:0,disVal:0,bonus:0}],grandTotal:200,payCash:200,payVisa:0,paymentAllocations:[{paymentMethodId:1,amount:200}],paymentMethodId:1,notes:'fixture edit difference'};
+      const created=await salePost(new NextRequest('http://localhost/api/sales',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}));
+      expect(created.status).toBe(201);const id=(await created.json()).invID;
+      const params={params:Promise.resolve({id:String(id)})};
+      const put=(v:Record<string,unknown>)=>salePut(new NextRequest('http://localhost/api/sales/'+id,{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(v)}),params);
+      const state=async()=>(await pool.request().input('id',sql.Int,id).input('s',sql.NVarChar(20),String(id)).query(`SELECT
+        (SELECT GrandTotal FROM dbo.TblinvServHead WHERE invID=@id AND invType=N'مبيعات') Total,
+        (SELECT SUM(PayValue) FROM dbo.TblinvServPayment WHERE invID=@id AND invType=N'مبيعات') Paid,
+        (SELECT SUM(c.GrandTolal) FROM dbo.TblCashMove c WHERE (c.invID=@id AND c.invType=N'مبيعات')
+          OR c.ID IN(SELECT CashMoveId FROM dbo.TreasuryMovementRegistry WHERE SourceRef IN(N'pos-correction-diff:'+@s,N'pos-correction-diff:'+@s+N':reverse',N'pos-correction-refund:'+@s))) Net,
+        (SELECT SUM(GrandTolal) FROM dbo.TblCashMove WHERE invID=@id AND invType=N'مبيعات' AND ISNULL(IsReversed,0)=0) Original`)).recordset[0];
+      const edit={...body,reason:'fixture 30 percent discount',dis:30,disVal:60,subTotal:200,grandTotal:140,payCash:140,paymentAllocations:[{paymentMethodId:1,amount:140}]};
+      const ask=await put(edit);expect(ask.status).toBe(409);
+      const askBody=await ask.json();
+      expect(askBody).toMatchObject({code:'PAYMENT_DIFFERENCE_CONFIRM',paymentDifference:{direction:'refund',amount:60}});
+      expect(await state()).toMatchObject({Total:200,Paid:200,Net:200});
+      expect((await put({...edit,paymentDifferenceConfirmed:{direction:'refund',amount:50}})).status).toBe(409);
+      expect((await put({...edit,paymentAllocations:[{paymentMethodId:2,amount:140}],paymentDifferenceConfirmed:{direction:'refund',amount:60}})).status).toBe(409);
+      const done=await put({...edit,paymentDifferenceConfirmed:{direction:'refund',amount:60}});
+      expect(done.status).toBe(200);
+      expect(await state()).toMatchObject({Total:140,Paid:140,Net:140,Original:200});
+      const raise={...edit,reason:'fixture remove discount',dis:0,disVal:0,grandTotal:200,payCash:200,paymentAllocations:[{paymentMethodId:1,amount:200}]};
+      const ask2=await put(raise);expect(ask2.status).toBe(409);
+      expect(await ask2.json()).toMatchObject({paymentDifference:{direction:'collect',amount:60}});
+      expect((await put({...raise,paymentDifferenceConfirmed:{direction:'collect',amount:60}})).status).toBe(200);
+      expect(await state()).toMatchObject({Total:200,Paid:200,Net:200,Original:200});
+      // Same-money edit after a difference still passes the receipt checks.
+      expect((await put({...raise,reason:'fixture same money',items:[{...body.items[0],empId:7}]})).status).toBe(200);
+      const lower={...edit,reason:'fixture lower again'};
+      expect((await put({...lower,paymentDifferenceConfirmed:{direction:'refund',amount:60}})).status).toBe(200);
+      const cancel=await saleDelete(new NextRequest('http://localhost/api/sales/'+id,{method:'DELETE',headers:{'content-type':'application/json'},body:JSON.stringify({reason:'fixture cancel after edits',refundConfirmed:true,refundAllocations:[{paymentMethodId:1,amount:140}]})}),params);
+      expect(cancel.status).toBe(200);
+      expect((await state()).Net).toBe(0);
+    }
+  });
+
   beforeEach(async()=>{
     auth.allow=true;auth.extracted=true;auth.stockFails=false;auth.shiftOpen=true;auth.deleteFails=false;auth.mutationAllowed=true;auth.paid=false;
     staffCookie.value=fixtureStaffToken();

@@ -1,0 +1,51 @@
+name: VPS disk report (read only)
+
+# Read only: shows free space and the biggest folders and backup files on the VPS,
+# so the owner can decide what to remove when deploys stop on the disk budget.
+# Deletes nothing.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    if: github.actor == 'tarek-saad-dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Configure SSH
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
+          for attempt in 1 2 3 4 5 6; do
+            ssh-keyscan -T 15 -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+            [[ -s ~/.ssh/known_hosts ]] && break
+            sleep 10
+          done
+          [[ -s ~/.ssh/known_hosts ]] || exit 1
+      - name: Disk report
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" 'bash -s' <<'BASH'
+          echo "== free space"; df -h / /home /tmp /var/opt/mssql 2>/dev/null | sort -u
+          echo "== biggest top-level folders (what this user can read)"; du -xh --max-depth=2 / 2>/dev/null | sort -rh | head -30
+          echo "== biggest files over 2G (readable)"; find / -xdev -type f -size +2G -printf '%s %TY-%Tm-%Td %p\n' 2>/dev/null | sort -rn | head -20 | awk '{printf "%.1fG %s %s\n",$1/1073741824,$2,$3}'
+          echo "== docker"; docker system df 2>/dev/null || echo "(no docker access)"
+          echo "== journal"; journalctl --disk-usage 2>/dev/null || true
+          echo "== biggest folders under /home (depth 3)"; du -xh --max-depth=3 /home 2>/dev/null | sort -rh | head -25
+          echo "== migration run folders"; du -sh /home/casher/migration-runs/* 2>/dev/null | sort -rh | head -15
+          echo "== casher releases / backups"; ls -1d /home/casher/app.* /home/casher/releases/* 2>/dev/null | head -20; du -sh /home/casher/releases 2>/dev/null
+          echo "== database backup files"; ls -lh --time-style=+%F_%H:%M /var/opt/mssql/backup 2>/dev/null | tail -40
+          echo "== /tmp biggest"; du -xh --max-depth=1 /tmp 2>/dev/null | sort -rh | head -10
+          echo "== website releases"; du -sh /srv/cut-client/releases/* 2>/dev/null | sort -rh | head -10
+          echo "== npm/next caches"; du -sh /home/casher/.npm /home/casher/.cache 2>/dev/null
+          BASH

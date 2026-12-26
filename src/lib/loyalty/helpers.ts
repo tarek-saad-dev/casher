@@ -71,6 +71,7 @@ export function mapLoyaltyMovementTypeToArabicLabel(type: string): string {
     REVERSAL: "عكس نقاط فاتورة",
     REDEEM: "استبدال مكافأة",
     REFERRAL_BONUS: "مكافأة دعوة صديق",
+    POINTS_EXPIRED: "نقاط انتهت صلاحيتها",
   };
 
   return labels[type] || "حركة نقاط";

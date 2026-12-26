@@ -8,6 +8,8 @@ name: Referral Own Code Switch
 #   historical-activation : the CUT CLUB website's "get my code" button for members with a fully paid past
 #                    visit (CUT_CLUB_HISTORICAL_REFERRAL_ACTIVATION_ENABLED). Issues the code only; no claims,
 #                    vouchers or money.
+#   website-expired-points : the CUT CLUB website wallet shows, greyed, the points that expired after 90 days
+#                    (CUT_CLUB_WALLET_EXPIRED_POINTS_ENABLED). Read only.
 # Writes only that one key to /home/casher/app/.env.local (backup first), rebuilds and restarts through the deploy
 # workflow, checks readiness.
 
@@ -15,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       feature:
-        description: 'own-code, website-credit or historical-activation'
+        description: 'own-code, website-credit, historical-activation or website-expired-points'
         required: true
         default: own-code
         type: choice
@@ -23,6 +25,7 @@ on:
           - own-code
           - website-credit
           - historical-activation
+          - website-expired-points
       action:
         description: 'on or off'
         required: true
@@ -74,7 +77,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$ACTION" in on) value=true ;; off) value=false ;; *) echo "invalid action" >&2; exit 1;; esac
-          case "$FEATURE" in own-code) name=POS_REFERRAL_OWN_CODE_ENABLED ;; website-credit) name=CUT_CLUB_WALLET_REFERRAL_CREDIT_ENABLED ;; historical-activation) name=CUT_CLUB_HISTORICAL_REFERRAL_ACTIVATION_ENABLED ;; *) echo "invalid feature" >&2; exit 1;; esac
+          case "$FEATURE" in own-code) name=POS_REFERRAL_OWN_CODE_ENABLED ;; website-credit) name=CUT_CLUB_WALLET_REFERRAL_CREDIT_ENABLED ;; historical-activation) name=CUT_CLUB_HISTORICAL_REFERRAL_ACTIVATION_ENABLED ;; website-expired-points) name=CUT_CLUB_WALLET_EXPIRED_POINTS_ENABLED ;; *) echo "invalid feature" >&2; exit 1;; esac
           ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "VALUE='$value' NAME='$name' bash -s" <<'REMOTE'
           set -euo pipefail
           ENV_FILE=/home/casher/app/.env.local

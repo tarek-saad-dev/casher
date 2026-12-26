@@ -1,0 +1,134 @@
+name: VPS disk cleanup (owner approved items)
+
+# Tarek approved on 2026-12-25 17:25Z deleting the 8 items of the disk report.
+# mode=check only prints what each guard finds and deletes nothing.
+# mode=clean deletes an item only when its guard passes; anything in use is skipped.
+# The live cashier app, the WhatsApp bot, SQL Server, /var/www and database backups are never touched.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: check (read only) or clean
+        required: true
+        default: check
+        type: choice
+        options: [check, clean]
+
+permissions:
+  contents: read
+
+jobs:
+  cleanup:
+    if: github.actor == 'tarek-saad-dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Configure SSH
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
+          for attempt in 1 2 3 4 5 6; do
+            ssh-keyscan -T 15 -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+            [[ -s ~/.ssh/known_hosts ]] && break
+            sleep 10
+          done
+          [[ -s ~/.ssh/known_hosts ]] || exit 1
+      - name: Run
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "MODE=$MODE bash -s" <<'BASH'
+          set -uo pipefail
+          S=""; if sudo -n true 2>/dev/null; then S="sudo -n"; echo "sudo: yes"; else echo "sudo: no"; fi
+          echo "mode: $MODE"
+          free_kib() { df -Pk / | awk 'NR==2{print $4}'; }
+          BEFORE=$(free_kib); echo "== free before: $((BEFORE/1024)) MiB"
+
+          in_use() { # $1 = absolute folder; true if a process works in it or names it
+            for p in /proc/[0-9]*; do
+              c=$($S readlink "$p/cwd" 2>/dev/null || true)
+              case "$c" in "$1"|"$1"/*) echo "   in use: pid ${p#/proc/} cwd $c"; return 0;; esac
+              if $S cat "$p/cmdline" 2>/dev/null | tr '\0' ' ' | grep -qF "$1"; then echo "   in use: pid ${p#/proc/} cmd names it"; return 0; fi
+            done; return 1; }
+          do_rm() { # $1 = label, rest = command
+            local label="$1"; shift
+            if [ "$MODE" = clean ]; then "$@" && echo "   DELETED: $label" || echo "   FAILED: $label"; else echo "   would delete: $label"; fi; }
+
+          echo "== 1 cashier npm cache"; du -sh /home/casher/.npm/_cacache 2>/dev/null
+          [ -d /home/casher/.npm/_cacache ] && do_rm "cashier npm cache" rm -rf /home/casher/.npm/_cacache
+
+          echo "== 2 /tmp/issue98-baseline"; du -sh /tmp/issue98-baseline 2>/dev/null; ls -ld /tmp/issue98-baseline 2>/dev/null
+          if [ -d /tmp/issue98-baseline ]; then
+            if in_use /tmp/issue98-baseline; then echo "   SKIP: in use"; else do_rm "/tmp/issue98-baseline" $S rm -rf /tmp/issue98-baseline; fi
+          fi
+
+          echo "== 3 WhatsApp bot npm cache"; $S du -sh /home/whatsapp/.npm/_cacache 2>/dev/null
+          if [ -n "$S" ] && $S test -d /home/whatsapp/.npm/_cacache; then do_rm "WhatsApp npm cache" $S rm -rf /home/whatsapp/.npm/_cacache; else echo "   SKIP: needs sudo or missing"; fi
+
+          echo "== 4 old logs"; $S journalctl --disk-usage 2>/dev/null
+          $S find /var/log -type f \( -name '*.gz' -o -name '*.[0-9]' -o -name '*.old' \) -mtime +0 -printf '%s\n' 2>/dev/null | awk '{s+=$1} END {printf "   old rotated log files: %.0f MiB\n", s/1048576}'
+          if [ -n "$S" ]; then
+            do_rm "journal older than 1 day" $S journalctl --vacuum-time=1d
+            do_rm "rotated logs older than 1 day" $S find /var/log -type f \( -name '*.gz' -o -name '*.[0-9]' -o -name '*.old' \) -mtime +0 -delete
+          else echo "   SKIP: needs sudo"; fi
+
+          echo "== 7 cut-club-review"; du -sh /home/casher/cut-club-review 2>/dev/null
+          if [ -d /home/casher/cut-club-review ]; then
+            if in_use /home/casher/cut-club-review; then echo "   SKIP: in use"; else do_rm "cut-club-review" rm -rf /home/casher/cut-club-review; fi
+          fi
+
+          echo "== 8 .codex"; du -sh /home/casher/.codex 2>/dev/null
+          if [ -d /home/casher/.codex ]; then
+            if in_use /home/casher/.codex; then echo "   SKIP: in use"; else do_rm ".codex" rm -rf /home/casher/.codex; fi
+          fi
+
+          echo "== 6 drvo-clinics-work"; D=/home/casher/drvo-clinics-work; du -sh "$D" 2>/dev/null
+          if [ -d "$D" ]; then
+            reasons=""
+            in_use "$D" && reasons="$reasons process;"
+            if command -v pm2 >/dev/null; then pm2 jlist 2>/dev/null | grep -qF "$D" && reasons="$reasons pm2;"; fi
+            $S grep -rlsF "$D" /etc/systemd /lib/systemd/system /home/casher/.config/systemd 2>/dev/null | sed 's/^/   service file: /' | grep . && reasons="$reasons service;"
+            { crontab -l 2>/dev/null; $S cat /etc/crontab /etc/cron.d/* 2>/dev/null; $S crontab -l 2>/dev/null; } | grep -qF "$D" && reasons="$reasons cron;"
+            $S grep -rlsF "$D" /etc/nginx /etc/caddy /etc/apache2 2>/dev/null | sed 's/^/   web config: /' | grep . && reasons="$reasons web-config;"
+            if [ -d "$D/.git" ]; then
+              git -C "$D" remote -v | head -2 | sed 's/^/   remote: /'
+              git -C "$D" log -1 --format='   last commit: %cd %s' --date=short 2>/dev/null
+              dirty=$(git -C "$D" status --porcelain 2>/dev/null | wc -l); echo "   uncommitted files: $dirty"
+              unpushed=$(git -C "$D" log --branches --not --remotes --oneline 2>/dev/null | wc -l); echo "   unpushed commits: $unpushed"
+              stash=$(git -C "$D" stash list 2>/dev/null | wc -l); echo "   stashes: $stash"
+              [ "$dirty" -gt 0 ] && reasons="$reasons uncommitted;"
+              [ "$unpushed" -gt 0 ] && reasons="$reasons unpushed;"
+              [ "$stash" -gt 0 ] && reasons="$reasons stash;"
+            else reasons="$reasons not-a-git-copy;"; fi
+            if [ -n "$reasons" ]; then echo "   SKIP drvo-clinics-work:$reasons"; else do_rm "drvo-clinics-work" rm -rf /home/casher/drvo-clinics-work; fi
+          fi
+
+          echo "== 5 extra swap file"; SW=/home/.swap-extra-drvo
+          free -m; $S swapon --show 2>/dev/null; uptime
+          mt=$(awk '/^MemTotal/{print $2}' /proc/meminfo); ma=$(awk '/^MemAvailable/{print $2}' /proc/meminfo)
+          st=$(awk '/^SwapTotal/{print $2}' /proc/meminfo); sf=$(awk '/^SwapFree/{print $2}' /proc/meminfo); su=$((st-sf))
+          need=$(( mt/4 > 2097152 ? mt/4 : 2097152 ))
+          echo "   RAM total $((mt/1024)) MiB, available $((ma/1024)) MiB, swap in use $((su/1024)) MiB, margin needed $((need/1024)) MiB"
+          if ! $S test -f "$SW"; then echo "   swap file missing"
+          elif [ -z "$S" ]; then echo "   SKIP swap: needs sudo"
+          elif [ $((ma - su)) -lt "$need" ]; then echo "   SKIP swap: RAM can't clearly carry the load without it"
+          else
+            if [ "$MODE" = clean ]; then
+              $S cp /etc/fstab "/etc/fstab.bak-$(date +%Y%m%d%H%M)" &&
+              { ! $S swapon --show=NAME --noheadings | grep -qx "$SW" || $S swapoff "$SW"; } &&
+              $S sed -i '\#^/home/\.swap-extra-drvo[[:space:]]#d' /etc/fstab &&
+              $S rm -f /home/.swap-extra-drvo && echo "   DELETED: extra swap file (fstab backed up)" || echo "   FAILED: swap"
+              free -m
+            else echo "   would delete: extra swap file"; fi
+          fi
+
+          AFTER=$(free_kib); echo "== free after: $((AFTER/1024)) MiB (gained $(((AFTER-BEFORE)/1024)) MiB)"
+          df -h /
+          BASH

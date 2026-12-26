@@ -41,6 +41,8 @@ import MobileInvoiceBar from '@/components/pos/mobile/MobileInvoiceBar';
 import MobileInvoiceSheet from '@/components/pos/mobile/MobileInvoiceSheet';
 import PrintInvoiceModal from '@/components/pos/PrintInvoiceModal';
 import ClientVouchersModal from '@/components/pos/ClientVouchersModal';
+import { applyHeldVouchersToLines, type UsedHeldVoucher } from '@/lib/pricing/posHandoffVouchers';
+import { applyBookingOffersToLines, giftLineTotals, type PosBookingOffer } from '@/lib/pricing/posBookingOffers';
 import DayRolloverModal from '@/components/session/DayRolloverModal';
 import CloseDayModal from '@/components/session/CloseDayModal';
 import { useShiftOperationalGate } from '@/components/session/ShiftOperationalGateProvider';
@@ -239,6 +241,15 @@ export default function PosPage() {
   },[viewBranch?.branchId,revision]);
   useEffect(()=>{setCutClubVoucherCode('');cancelCutClubPreview();},[state.customer?.ClientID,editingSaleId,cancelCutClubPreview]);
   const referralCanApply=POS_REFERRALS_UI_ENABLED&&!cutClubVoucherCode&&!permanentReferral&&!decemberQuote&&!decemberProposal&&!decemberBusy&&!decemberMember&&!saving&&editingSaleId===null&&!!state.customer&&state.items.length>0&&state.discountPercent===0&&state.discountValue===0&&state.items.every(i=>!i.packageMeta&&i.SPrice>0&&i.Qty>0&&i.Dis===0&&i.DisVal===0);
+  const referralBlockReason:string|null=!state.customer?'اختار العميل الأول.'
+    :editingSaleId!==null?'الإحالة مش متاحة وانت بتعدّل فاتورة قديمة.'
+    :state.items.length===0?'ضيف الخدمة اللي العميل هيعملها الأول.'
+    :state.items.some(i=>i.packageMeta)?'الإحالة مش بتتطبق على الباكدجات.'
+    :(state.discountPercent!==0||state.discountValue!==0||state.items.some(i=>i.Dis!==0||i.DisVal!==0))?'شيل أي خصم يدوي من الفاتورة الأول.'
+    :cutClubVoucherCode?'فيه قسيمة CUT CLUB على الفاتورة، والإحالة مش بتتجمع معاها.'
+    :(decemberQuote||decemberProposal||decemberMember)?'فيه عرض ديسمبر على الفاتورة، والإحالة مش بتتجمع معاه.'
+    :state.items.some(i=>!(i.SPrice>0&&i.Qty>0))?'فيه سطر سعره أو كميته صفر، شيله الأول.'
+    :null;
   const referralStale=referralDraftStale(permanentReferral,decemberKey,state.discountPercent,totals,!!decemberQuote||!!decemberProposal);
   const clearPermanentReferral=()=>{if(saveLockRef.current)return;setPermanentReferral(null);setDiscountPercent(0);setSaveError('');};
   const decemberKeyRef=useRef(decemberKey);
@@ -369,7 +380,60 @@ export default function PosPage() {
             };
           },
         );
-        if (cartItems.length) addItems(cartItems, { homeVisitProIds });
+        // Vouchers the customer chose while booking: mark each used (same call as the
+        // vouchers modal), then apply the exact amount the customer saw when booking.
+        let finalItems = cartItems;
+        const heldVouchers: UsedHeldVoucher[] = Array.isArray(data.bookingVouchers) ? data.bookingVouchers : [];
+        if (heldVouchers.length && data.client?.ClientID && cartItems.length) {
+          const used: UsedHeldVoucher[] = [];
+          for (const v of heldVouchers) {
+            // Marked used by an earlier load of this same booking whose sale wasn't saved.
+            if ((v as { alreadyUsed?: boolean }).alreadyUsed === true) { used.push(v); continue; }
+            try {
+              const r = await fetch('/api/pos/client-inventory/use', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ inventoryId: v.inventoryId, bookingId: Number(data.bookingId) || undefined, notes: 'From booking' }),
+              });
+              const j = await r.json().catch(() => null);
+              if (r.ok && j?.ok) used.push(v);
+            } catch { /* voucher stays with the customer */ }
+          }
+          if (used.length) {
+            const res = applyHeldVouchersToLines(cartItems, used);
+            finalItems = res.lines;
+            if (res.applied.length) addToast('success', `قسيمة الحجز اتطبقت: ${res.applied.map((v) => v.nameAr).join('، ')}`);
+            if (res.skipped.length) addToast('error', `اتسجل استخدام ${res.skipped.map((v) => v.nameAr).join('، ')} بس مفيش سطر مناسب. طبّق الخصم يدوي`);
+          }
+        }
+        // Monthly offers and gifts the booking earns: discount its line, add the gift at 100% off.
+        const offers: PosBookingOffer[] = Array.isArray(data.bookingOffers) ? data.bookingOffers : [];
+        if (offers.length && finalItems.length) {
+          const res = applyBookingOffersToLines(finalItems, offers);
+          finalItems = res.lines;
+          for (const g of res.gifts) {
+            const t = giftLineTotals(g.amount);
+            finalItems = [
+              ...finalItems,
+              {
+                id: `handoff-${handoffId}-gift-${g.offerId}`,
+                ProID: g.proId,
+                ProName: g.nameAr,
+                EmpID: empId,
+                EmpName: empName,
+                SPrice: g.amount,
+                Bonus: 0,
+                Qty: 1,
+                Dis: t.discountPercent,
+                DisVal: t.discountValue,
+                SPriceAfterDis: t.netAmount,
+              },
+            ];
+          }
+          const names = [...res.applied, ...res.gifts].map((o) => o.nameAr);
+          if (names.length) addToast('success', `عرض الحجز اتطبق: ${names.join('، ')}`);
+        }
+        if (finalItems.length) addItems(finalItems, { homeVisitProIds });
         setActiveHandoffId(Number(data.handoffId) || handoffId);
         setHandoffBanner(
           `من حجز الحلاق · ${empName}${data.startTime ? ` · ${data.startTime}` : ''}`,
@@ -712,7 +776,7 @@ export default function PosPage() {
     }
 
     if(replacementCorrectionEventId && !window.confirm('هل تم تحصيل المبلغ الجديد فعليًا مرة أخرى بنفس طريقة الدفع؟'))return;
-    const correctionReason=editingSaleId!==null ? window.prompt(versionedReissue?'سبب تصحيح وإعادة إصدار نسخة بنفس الرقم والتحصيل (بدون رد أو تحصيل جديد)':'سبب تعديل الفاتورة (لا يغيّر مبلغ التحصيل أو طريقة الدفع)')?.trim() : undefined;
+    const correctionReason=editingSaleId!==null ? window.prompt(versionedReissue?'سبب تصحيح وإعادة إصدار نسخة بنفس الرقم والتحصيل (بدون رد أو تحصيل جديد)':'سبب تعديل الفاتورة')?.trim() : undefined;
     if(editingSaleId!==null && !correctionReason){setSaveError('سبب تعديل الفاتورة مطلوب');return;}
     saveLockRef.current = true;
     setSaving(true);
@@ -841,11 +905,26 @@ export default function PosPage() {
       const url = isEditing ? `/api/sales/${editingSaleId}` : '/api/sales';
       const method = isEditing ? 'PUT' : 'POST';
 
-      const res = await fetch(url, {
+      let res = await fetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
+
+      // Paid invoice whose total changed: the server asks the cashier to confirm the refund / extra
+      // collection once, then records the difference itself on the open shift.
+      if (isEditing && res.status === 409) {
+        const data = await res.clone().json().catch(() => null);
+        const diff = data?.code === 'PAYMENT_DIFFERENCE_CONFIRM' ? data.paymentDifference : null;
+        if (diff && (diff.direction === 'refund' || diff.direction === 'collect') && Number(diff.amount) > 0) {
+          if (!window.confirm(String(data.confirmText || ''))) { setSaveError('لم يتم حفظ التعديل'); return; }
+          res = await fetch(url, {
+            method,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...payload, paymentDifferenceConfirmed: { direction: diff.direction, amount: Number(diff.amount) } }),
+          });
+        }
+      }
 
       if (!res.ok) {
         const data = await res.json();
@@ -863,6 +942,7 @@ export default function PosPage() {
         addToast('error', 'الفاتورة اتحفظت فعلًا، لكن ربط الحجز محتاج مراجعة — ما تحفظش فاتورة تانية');
       }
 
+      const savedReferral=!isEditing&&permanentReferral&&'code' in permanentReferral?permanentReferral:null;
       // Reset everything (customer, barber, items, discount, payment, edit mode)
       reset();
       setProductSeller(null);
@@ -880,7 +960,9 @@ export default function PosPage() {
       setSaveError('');
 
       // Show success toast
-      addToast('success', isEditing ? 'تم تحديث الفاتورة بنجاح' : 'تم حفظ الفاتورة بنجاح');
+      addToast('success', isEditing ? 'تم تحديث الفاتورة بنجاح' : savedReferral
+        ? `تم حفظ الفاتورة وكود الإحالة اتسجل: العميل أخد خصم ${savedReferral.percent}%${savedReferral.dynamicQuote?.unit==='COINS'?`، وصاحب الكود هياخد ${savedReferral.dynamicQuote.awardUnits} كوين وشجرته كبرت`:'، وصاحب الكود هياخد مكافأته'}`
+        : 'تم حفظ الفاتورة بنجاح');
       invalidateRecentInvoicesCache();
       void loadRetailProducts(); // stock changed after sale
 
@@ -1261,7 +1343,8 @@ export default function PosPage() {
       },
     }:undefined,
     permanentReferral: (POS_REFERRALS_UI_ENABLED||DYNAMIC_REFERRAL_READ_UI_ENABLED||STAGING_VOUCHER_PILOT_UI_ENABLED) ? {
-      active:!!permanentReferral,stale:referralStale,canApply:!DYNAMIC_REFERRAL_READ_UI_ENABLED&&referralCanApply,
+      active:!!permanentReferral,stale:referralStale,canApply:!DYNAMIC_REFERRAL_READ_UI_ENABLED&&referralCanApply,blockReason:referralBlockReason,
+      findReferrer:true,suggestedCode:state.customer?.ReferralCode??null,
       code:permanentReferral&&'code' in permanentReferral?permanentReferral.code:null,
       voucherId:permanentReferral&&'voucherId' in permanentReferral?permanentReferral.voucherId:null,
       percent:permanentReferral?.percent,
@@ -1287,7 +1370,7 @@ export default function PosPage() {
         stagingPilot:STAGING_VOUCHER_PILOT_UI_ENABLED,
         key:decemberKey,items:state.items.map(i=>({proId:i.ProID,sPrice:i.SPrice,qty:i.Qty,bonus:i.Bonus})),
         onApply:(code:string,clientId:number,quote:DynamicReferralFinancialQuote)=>{
-          if((!DYNAMIC_REFERRAL_UI_ENABLED&&!STAGING_VOUCHER_PILOT_UI_ENABLED)||!referralCanApply||saveLockRef.current||clientId!==state.customer?.ClientID||decemberKeyRef.current!==decemberKey||(STAGING_VOUCHER_PILOT_UI_ENABLED&&quote.unit!=='VOUCHER_BPS'))return;
+          if((!DYNAMIC_REFERRAL_UI_ENABLED&&!STAGING_VOUCHER_PILOT_UI_ENABLED)||!referralCanApply||saveLockRef.current||clientId!==state.customer?.ClientID||decemberKeyRef.current!==decemberKey||(STAGING_VOUCHER_PILOT_UI_ENABLED&&!['VOUCHER_BPS','CREDIT_MINOR','COINS'].includes(quote.unit)))return;
           const draft=createCampaignDraft(decemberKey,totals.subTotal,code,quote);if(!draft)return;
           setPermanentReferral(draft);setDiscountPercent(draft.percent);setVouchersOpen(false);
         },
@@ -1555,6 +1638,7 @@ export default function PosPage() {
             <PosInvoiceSaveActions
               saving={saving}
               disabled={state.items.length === 0||!!cutClubVoucherCode&&(!cutClubApplied||cutClubBusy)}
+              hint={state.items.length===0?(state.barber?'دوس على الخدمة عشان تتضاف للفاتورة':'اختار الحلاق والخدمة'):cutClubVoucherCode&&!cutClubApplied?'طبّق قسيمة CUT CLUB أو امسحها الأول':null}
               onSave={handleSave}
             />
           </div>

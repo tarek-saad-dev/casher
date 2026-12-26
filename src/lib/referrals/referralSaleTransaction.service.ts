@@ -1,4 +1,5 @@
 import 'server-only';
+import { lapsedCutoff } from './referralLapsed';
 
 import { randomBytes } from 'node:crypto';
 import type { Transaction } from 'mssql';
@@ -162,12 +163,14 @@ export async function prepareReferralSaleTransaction(
   // the invoice: no client price overrides or adjusted line bonuses.
   await assertReferralCheckoutCatalogPrices(tx, tenantId, input.items ?? []);
 
+  // ReferredPaid looks back 5 months only: a customer away longer counts as new (owner rule 2026-12-25).
   // One query obtains all eligibility facts from the DB under the same
   // transaction; no browser-stated eligibility or client-provided referrer.
   const facts = await new sql.Request(tx)
     .input('tenantId', sql.UniqueIdentifier, tenantId)
     .input('referrerId', sql.Int, code.ReferrerClientID)
     .input('referredId', sql.Int, clientId)
+    .input('newSince', sql.DateTime, lapsedCutoff(new Date()))
     .query(`
       SELECT
         CASE WHEN EXISTS (
@@ -180,7 +183,7 @@ export async function prepareReferralSaleTransaction(
           SELECT 1 FROM dbo.TblinvServHead h
           INNER JOIN dbo.Location l
             ON l.LegacyBranchId = h.BranchID AND l.TenantId = @tenantId
-          WHERE h.ClientID = @referredId AND ${FULLY_PAID}
+          WHERE h.ClientID = @referredId AND ${FULLY_PAID} AND h.invDate >= @newSince
         ) THEN 1 ELSE 0 END AS ReferredPaid,
         CASE WHEN EXISTS (
           SELECT 1 FROM dbo.TblReferralVisitClaim WITH (UPDLOCK, HOLDLOCK)

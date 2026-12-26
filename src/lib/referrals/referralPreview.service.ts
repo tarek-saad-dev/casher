@@ -1,4 +1,5 @@
 import 'server-only';
+import { lapsedCutoff } from './referralLapsed';
 import { getPool, sql } from '@/lib/db';
 import {
   decideReferralPreview,
@@ -80,6 +81,7 @@ export async function getTenantReferralPreview(input: {
     .input('tenantId', sql.UniqueIdentifier, input.tenantId)
     .input('referrerId', sql.Int, owner.ReferrerClientID)
     .input('referredId', sql.Int, input.referredClientId)
+    .input('newSince', sql.DateTime, lapsedCutoff(new Date()))
     .query(`
       SELECT
         CASE WHEN EXISTS (
@@ -97,6 +99,7 @@ export async function getTenantReferralPreview(input: {
           WHERE h.ClientID = @referredId AND h.invType = N'مبيعات'
             AND h.GrandTotal > 0 AND h.Payment >= h.GrandTotal
             AND ISNULL(h.PayDue, 0) <= 0 AND ISNULL(h.isActive, N'no') = N'no'
+            AND h.invDate >= @newSince
         ) THEN 1 ELSE 0 END AS ReferredPaid,
         CASE WHEN EXISTS (
           SELECT 1 FROM dbo.TblReferralVisitClaim
