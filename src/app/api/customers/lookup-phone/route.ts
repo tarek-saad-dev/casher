@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authenticate, isAuthResult } from '@/lib/api-auth';
 import { getPool, sql } from '@/lib/db';
 import {
+  bindMobileVariants,
   isUsableCustomerPhone,
   normalizePublicBookingPhone,
 } from '@/lib/publicBookingHelpers';
@@ -21,14 +22,13 @@ export async function GET(req: NextRequest) {
 
   try {
     const db = await getPool();
-    const found = await db.request()
-      .input('tenantId', sql.UniqueIdentifier, auth.tenantId)
-      .input('phone', sql.NVarChar(30), phone)
-      .query(`
+    const findReq = db.request().input('tenantId', sql.UniqueIdentifier, auth.tenantId);
+    const mv = bindMobileVariants(findReq, phone);
+    const found = await findReq.query(`
         SELECT TOP (1) ClientID, [Name], Mobile
         FROM dbo.TblClient
-        WHERE TenantId = @tenantId AND Mobile = @phone
-        ORDER BY ClientID ASC
+        WHERE TenantId = @tenantId AND ${mv.where}
+        ORDER BY ${mv.orderBy}
       `);
     const row = found.recordset[0] as
       | { ClientID: number; Name: string; Mobile: string | null }

@@ -62,7 +62,7 @@ describe('DRVO-015 scoped repositories keep their tenant predicate', () => {
     'src/lib/catalog/tenantCatalogGuards.ts': [/CatID = @catId AND TenantId = @tenantId/, /TenantId = @tenantId AND ProID IN/],
     'src/lib/client/publicClientWebsite.service.ts': [/WHERE TenantId = @tenantId AND/, /ClientID = @clientID AND TenantId = @tenantId/],
     'src/lib/client/clientPhoneLookup.ts': [/WHERE TenantId = @tenantId AND/],
-    'src/lib/publicBookingHelpers.ts': [/TenantId = @tenantId AND Mobile = @mobile/],
+    'src/lib/publicBookingHelpers.ts': [/TenantId = @tenantId AND \$\{mv\.where\}/],
     'src/app/api/customers/route.ts': [/WHERE TenantId = @tenantId AND/],
     'src/app/api/customers/[id]/route.ts': [/ClientID = @clientID AND TenantId = @tenantId/],
     'src/app/api/services/route.ts': [/p\.TenantId = @tenantId/],
