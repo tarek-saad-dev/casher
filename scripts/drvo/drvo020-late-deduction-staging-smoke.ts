@@ -192,6 +192,10 @@ async function runSmoke() {
     // 1) 0 minutes → no deduction (rule + no ledger row for unused ref)
     const zero = calculateLateDeductionAmount({ lateMinutes: 0, dailyBasePay: 300 });
     assert(zero.amount == null || zero.amount === 0, '0 minutes: no deduction amount');
+    assert(calculateLateDeductionAmount({ lateMinutes: 15, dailyBasePay: 300 }).amount == null,
+      '15 minutes: no deduction amount');
+    assert(calculateLateDeductionAmount({ lateMinutes: 16, dailyBasePay: 300 }).amount === 75,
+      '16 minutes: quarter deduction amount');
     assert(
       (await countActiveDebits(db, sql, onTimeAttendanceId, target.BranchID)) === 0,
       '0 minutes: no automatic ledger debit',
@@ -203,7 +207,7 @@ async function runSmoke() {
       workDate: date,
       attendanceId: quarterAttendanceId,
       amount: 75,
-      lateMinutes: 1,
+      lateMinutes: 16,
       kind: 'quarter' as const,
       createdByUserId: null as number | null,
     };
@@ -216,7 +220,7 @@ async function runSmoke() {
         const scoped = { request: () => new sql.Request(tx) };
 
         const first = await upsertLateDeductionLedgerEntry(scoped, baseInput);
-        assert(first.outcome === 'inserted', '1 minute late → quarter-day debit');
+        assert(first.outcome === 'inserted', '16 minutes late → quarter-day debit');
 
         const sixty = await upsertLateDeductionLedgerEntry(scoped, {
           ...baseInput,
@@ -300,7 +304,7 @@ async function runSmoke() {
         workDate: date,
         attendanceId: concurrentAttendanceId,
         amount: 80,
-        lateMinutes: 10,
+        lateMinutes: 16,
         kind: 'quarter' as const,
         createdByUserId: null as number | null,
       };
