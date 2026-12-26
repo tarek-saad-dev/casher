@@ -38,6 +38,8 @@ export type PosBookingQueueItem = {
   /** Booked list price total (before any discount), EGP. */
   bookedTotal: number;
   heldVoucherCount: number;
+  /** Name of the CUT CLUB voucher the booking holds, when it holds one. */
+  heldVoucherLabel: string | null;
   /** Booking came from an invite link and the customer record carries a referral code. */
   hasReferralCode: boolean;
   handoffId: number | null;

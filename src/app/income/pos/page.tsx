@@ -172,6 +172,7 @@ export default function PosPage() {
   const [claimingHandoffId, setClaimingHandoffId] = useState<number | null>(null);
   const [openingBookingId, setOpeningBookingId] = useState<number | null>(null);
   const [bookingQueueRefresh, setBookingQueueRefresh] = useState(0);
+  const [queueBookingId, setQueueBookingId] = useState<number | null>(null);
 
   useEffect(() => {
     if (hydratePackageId) setCatalogTab('packages');
@@ -451,6 +452,7 @@ export default function PosPage() {
           setPaymentMethod(preferred);
         }
         setActiveHandoffId(handoffId || null);
+        setQueueBookingId(Number(data.bookingId) || opts.bookingId || null);
         setHandoffBanner(
           `${opts.fromQueue ? 'من الحجز' : 'من حجز الحلاق'} · ${empName}${data.startTime ? ` · ${data.startTime}` : ''}`,
         );
@@ -1532,6 +1534,7 @@ export default function PosPage() {
         onOpen={handleOpenBooking}
         openingId={openingBookingId}
         refreshKey={bookingQueueRefresh}
+        activeBookingId={activeHandoffId ? queueBookingId : null}
       />
 
       {/* ═══════ MOBILE LAYOUT (< md) ═══════ */}

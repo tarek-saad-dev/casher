@@ -83,6 +83,7 @@ describe.skipIf(!enabled)('POS bookings queue in disposable SQL Server 2022', ()
         ProID INT NULL,EmpID INT NULL,Qty DECIMAL(10,2) NOT NULL DEFAULT 1,Price DECIMAL(10,2) NOT NULL DEFAULT 0);
       CREATE TABLE dbo.TblClientInventory(InventoryID INT IDENTITY(1,1) PRIMARY KEY,ClientID INT NOT NULL,ItemID INT NULL,Status NVARCHAR(20) NOT NULL,
         UsedBookingID INT NULL,UsedInvID INT NULL,UsedAt DATETIME NULL,ExpiresAt DATETIME NULL);
+      CREATE TABLE dbo.TblLoyaltyStoreItem(ItemID INT PRIMARY KEY,NameAr NVARCHAR(100) NULL);
       CREATE TABLE dbo.TblBookingAddonTransferRequest(RequestID INT IDENTITY(1,1) PRIMARY KEY,BookingID INT NOT NULL,Status NVARCHAR(20) NOT NULL);
       CREATE TABLE dbo.TblinvServHead(invID INT NOT NULL,invType NVARCHAR(50) NOT NULL,ClientID INT NULL,BranchID INT NOT NULL,
         GrandTotal DECIMAL(10,2) NOT NULL,PayDue DECIMAL(10,2) NULL,Notes2 NVARCHAR(4000) NULL,PaymentMethodID INT NULL,
@@ -92,6 +93,7 @@ describe.skipIf(!enabled)('POS bookings queue in disposable SQL Server 2022', ()
     `);
     await pool.request().input('t', mssql.UniqueIdentifier, T).input('o', mssql.UniqueIdentifier, OTHER_T).query(`
       INSERT dbo.Location(TenantId,LegacyBranchId) VALUES(@t,1),(@t,2);
+      INSERT dbo.TblLoyaltyStoreItem(ItemID,NameAr) VALUES(1,N'خصم 20% على الفيد');
       INSERT dbo.TblEmp(EmpID,EmpName,TenantId) VALUES(11,N'محمد',@t),(12,N'أحمد',@t),(99,N'غريب',@o);
       INSERT dbo.TblClient(ClientID,TenantId,[Name],Mobile,CameFrom,ReferralCode) VALUES
         (501,@t,N'كريم سمير',N'01000000001',N'referral_code',N'CUT-0123456789abcdef01234567'),
@@ -128,11 +130,11 @@ describe.skipIf(!enabled)('POS bookings queue in disposable SQL Server 2022', ()
     const first = items.find((i) => i.bookingId === ready)!;
     expect(first).toMatchObject({
       timing: 'ready', clientName: 'كريم سمير', empName: 'محمد', services: ['فيد', 'دقن'], serviceCount: 2,
-      bookedTotal: 250, heldVoucherCount: 1, hasReferralCode: true, blockedReason: null, handoffId: null,
+      bookedTotal: 250, heldVoucherCount: 1, heldVoucherLabel: 'خصم 20% على الفيد', hasReferralCode: true, blockedReason: null, handoffId: null,
     });
     expect(first.minutesFromNow).toBeGreaterThanOrEqual(-21);
     expect(first.minutesFromNow).toBeLessThanOrEqual(-19);
-    expect(items.find((i) => i.bookingId === upcoming)).toMatchObject({ timing: 'upcoming', hasReferralCode: false });
+    expect(items.find((i) => i.bookingId === upcoming)).toMatchObject({ timing: 'upcoming', hasReferralCode: false, heldVoucherCount: 0, heldVoucherLabel: null });
     expect(items.find((i) => i.bookingId === noBarber)?.blockedReason).toBe('no_barber');
     expect(items.find((i) => i.bookingId === transfer)?.blockedReason).toBe('pending_transfer');
   });

@@ -63,9 +63,7 @@ export async function listBookingQueueForBranch(input: {
         CASE WHEN NULLIF(LTRIM(RTRIM(c.ReferralCode)), N'') IS NULL THEN 0 ELSE 1 END AS HasReferralCode,
         e.EmpName,
         svc.ServiceNames, svc.ServiceCount, svc.BookedTotal,
-        (SELECT COUNT(*) FROM dbo.TblClientInventory i
-          WHERE i.UsedBookingID = b.BookingID AND i.ClientID = b.ClientID
-            AND i.Status = 'ACTIVE' AND i.UsedInvID IS NULL) AS HeldVoucherCount,
+        hv.HeldVoucherCount, hv.HeldVoucherLabel,
         hx.HandoffID, hx.LockedByUserID, hx.LockedAt
       FROM dbo.Bookings b
       LEFT JOIN dbo.TblEmp e ON e.EmpID = b.AssignedEmpID AND e.TenantId = @tenantId
@@ -79,6 +77,13 @@ export async function listBookingQueueForBranch(input: {
         LEFT JOIN dbo.TblPro p ON p.ProID = bs.ProID
         WHERE bs.BookingID = b.BookingID
       ) svc
+      OUTER APPLY (
+        SELECT COUNT(*) AS HeldVoucherCount, MIN(s.NameAr) AS HeldVoucherLabel
+        FROM dbo.TblClientInventory i
+        LEFT JOIN dbo.TblLoyaltyStoreItem s ON s.ItemID = i.ItemID
+        WHERE i.UsedBookingID = b.BookingID AND i.ClientID = b.ClientID
+          AND i.Status = 'ACTIVE' AND i.UsedInvID IS NULL
+      ) hv
       OUTER APPLY (
         SELECT TOP 1 h.HandoffID, h.LockedByUserID, h.LockedAt
         FROM dbo.TblBookingCashierHandoff h
@@ -100,7 +105,7 @@ export async function listBookingQueueForBranch(input: {
     BookingID: number; BookingDate: unknown; StartTime: unknown; EndTime: unknown; Status: string | null;
     ClientID: number | null; AssignedEmpID: number | null; ClientName: string | null; HasReferralCode: number;
     EmpName: string | null; ServiceNames: string | null; ServiceCount: number | null; BookedTotal: number | null;
-    HeldVoucherCount: number | null; HandoffID: number | null; LockedByUserID: number | null; LockedAt: Date | null;
+    HeldVoucherCount: number | null; HeldVoucherLabel: string | null; HandoffID: number | null; LockedByUserID: number | null; LockedAt: Date | null;
   };
   const rows = (res.recordset ?? []) as Row[];
   const transfers = await pendingTransferBookingIds(rows.map((r) => Number(r.BookingID)));
@@ -139,6 +144,7 @@ export async function listBookingQueueForBranch(input: {
       serviceCount: Math.round(Number(row.ServiceCount) || 0),
       bookedTotal: Math.round((Number(row.BookedTotal) || 0) * 100) / 100,
       heldVoucherCount: Number(row.HeldVoucherCount) || 0,
+      heldVoucherLabel: row.HeldVoucherLabel ? String(row.HeldVoucherLabel).trim().slice(0, 60) || null : null,
       hasReferralCode: Number(row.HasReferralCode) === 1,
       handoffId: row.HandoffID != null ? Number(row.HandoffID) : null,
       lockedByOther,

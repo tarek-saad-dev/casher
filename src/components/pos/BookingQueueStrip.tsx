@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { CalendarClock, History, Link2, Loader2, RefreshCw, Ticket } from 'lucide-react';
+import { CalendarClock, CheckCircle2, ChevronLeft, History, Link2, Loader2, RefreshCw, Scissors, Ticket } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { PosBookingQueueItem } from '@/lib/booking/posBookingQueueShared';
 
@@ -13,6 +13,8 @@ type Props = {
   openingId: number | null;
   /** Bump after a sale is saved so the charged booking leaves at once. */
   refreshKey?: number;
+  /** The booking now loaded in the invoice, if any. */
+  activeBookingId?: number | null;
 };
 
 const BLOCKED: Record<NonNullable<PosBookingQueueItem['blockedReason']>, string> = {
@@ -42,7 +44,7 @@ function money(n: number): string {
 }
 
 /** Bookings around now, ready to charge in one tap. Hidden when switched off or empty. */
-export default function BookingQueueStrip({ enabled, onOpen, openingId, refreshKey = 0 }: Props) {
+export default function BookingQueueStrip({ enabled, onOpen, openingId, refreshKey = 0, activeBookingId = null }: Props) {
   const [items, setItems] = useState<PosBookingQueueItem[]>([]);
   const [featureOn, setFeatureOn] = useState(false);
   const [showUpcoming, setShowUpcoming] = useState(false);
@@ -86,6 +88,7 @@ export default function BookingQueueStrip({ enabled, onOpen, openingId, refreshK
       onRefresh={() => void refresh()}
       onOpen={onOpen}
       openingId={openingId}
+      activeBookingId={activeBookingId}
     />
   );
 }
@@ -99,106 +102,160 @@ type ViewProps = {
   onRefresh: () => void;
   onOpen: Props['onOpen'];
   openingId: number | null;
+  /** The booking now loaded in the invoice, if any. */
+  activeBookingId?: number | null;
 };
 
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  return (parts[0]?.[0] ?? '؟') + (parts[1]?.[0] ?? '');
+}
+
+function timeTone(item: PosBookingQueueItem): string {
+  if (item.timing === 'upcoming') return 'bg-muted text-muted-foreground';
+  if (item.minutesFromNow < -45) return 'bg-warning-soft text-warning';
+  return 'bg-primary-soft text-primary';
+}
+
 /** The queue as drawn; no fetching, so it can be previewed and tested. */
-export function BookingQueueView({ items, showUpcoming, onShowUpcoming: setShowUpcoming, loading, error, onRefresh, onOpen, openingId }: ViewProps) {
+export function BookingQueueView({ items, showUpcoming, onShowUpcoming: setShowUpcoming, loading, error, onRefresh, onOpen, openingId, activeBookingId = null }: ViewProps) {
   const ready = items.filter((i) => i.timing === 'ready');
   const upcoming = items.filter((i) => i.timing === 'upcoming');
   if (ready.length === 0 && upcoming.length === 0) return null;
   const shown = showUpcoming ? upcoming : ready;
+  const tab = (active: boolean) => cn(
+    'inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-bold transition-colors',
+    active ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+  );
 
   return (
-    <section aria-label="حجوزات للحساب" dir="rtl" className="shrink-0 border-b border-border bg-card px-3 py-2 md:px-4">
+    <section aria-label="حجوزات للحساب" dir="rtl" className="shrink-0 border-b border-border bg-surface/80 px-3 py-2.5 backdrop-blur-sm md:px-4">
       <div className="mb-2 flex items-center gap-2">
-        <CalendarClock className="h-4 w-4 shrink-0 text-primary" />
-        <div className="flex gap-1 rounded-lg bg-muted p-0.5 text-xs font-semibold">
-          <button
-            type="button"
-            onClick={() => setShowUpcoming(false)}
-            className={cn('rounded-md px-2.5 py-1 transition', !showUpcoming ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground')}
-          >
-            جاهزة للحساب ({ready.length})
+        <span className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
+          <CalendarClock className="h-4 w-4" />
+          {ready.length > 0 ? (
+            <span className="absolute -top-0.5 -end-0.5 flex h-2.5 w-2.5">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary/60 motion-reduce:animate-none" />
+              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-primary" />
+            </span>
+          ) : null}
+        </span>
+        <span className="hidden text-sm font-bold sm:inline">حجوزات للحساب</span>
+        <div role="tablist" className="flex gap-1 rounded-xl bg-muted p-1">
+          <button type="button" role="tab" aria-selected={!showUpcoming} onClick={() => setShowUpcoming(false)} className={tab(!showUpcoming)}>
+            جاهزة
+            <span className={cn('rounded-full px-1.5 text-[11px] tabular-nums', !showUpcoming ? 'bg-primary text-primary-foreground' : 'bg-background')}>{ready.length}</span>
           </button>
-          <button
-            type="button"
-            onClick={() => setShowUpcoming(true)}
-            className={cn('rounded-md px-2.5 py-1 transition', showUpcoming ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground')}
-          >
-            جاية ({upcoming.length})
+          <button type="button" role="tab" aria-selected={showUpcoming} onClick={() => setShowUpcoming(true)} className={tab(showUpcoming)}>
+            جاية
+            <span className="rounded-full bg-background px-1.5 text-[11px] tabular-nums">{upcoming.length}</span>
           </button>
         </div>
         <button
           type="button"
           aria-label="تحديث الحجوزات"
           onClick={onRefresh}
-          className="ms-auto rounded-lg p-1.5 text-muted-foreground hover:bg-muted"
+          className="ms-auto flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
         >
-          <RefreshCw className={cn('h-4 w-4', loading && 'animate-spin')} />
+          <RefreshCw className={cn('h-4 w-4', loading && 'animate-spin motion-reduce:animate-none')} />
         </button>
       </div>
       {error ? <p className="mb-1 text-xs text-destructive">{error}</p> : null}
       {shown.length === 0 ? (
-        <p className="py-2 text-xs text-muted-foreground">
-          {showUpcoming ? 'مفيش حجوزات جاية في الأربع ساعات الجاية' : 'مفيش حجوزات جاهزة دلوقتي'}
+        <p className="rounded-xl border border-dashed border-border px-3 py-3 text-center text-xs text-muted-foreground">
+          {showUpcoming ? 'مفيش حجوزات في الأربع ساعات الجاية' : 'مفيش حجز ميعاده جه دلوقتي، شوف «جاية»'}
         </p>
       ) : (
-        <ul className="flex gap-2 overflow-x-auto pb-1 scrollbar-luxury">
-          {shown.map((item) => {
+        <ul className="-mx-1 flex snap-x snap-mandatory gap-2.5 overflow-x-auto px-1 pb-1.5 scrollbar-luxury">
+          {shown.map((item, index) => {
             const busy = openingId === item.bookingId;
+            const active = activeBookingId === item.bookingId;
             const blocked = item.blockedReason != null;
             const disabled = busy || blocked || item.lockedByOther || (openingId != null && !busy);
-            const late = item.minutesFromNow < -45;
+            const extra = item.services.length - 2;
             return (
-              <li key={item.bookingId} className="shrink-0">
+              <li
+                key={item.bookingId}
+                className="shrink-0 snap-start animate-in fade-in slide-in-from-bottom-1 fill-mode-both motion-reduce:animate-none"
+                style={{ animationDelay: `${Math.min(index, 6) * 40}ms` }}
+              >
                 <button
                   type="button"
                   disabled={disabled}
+                  aria-busy={busy}
                   onClick={() => void onOpen(item.bookingId)}
                   title={blocked ? BLOCKED[item.blockedReason!] : 'افتح الفاتورة جاهزة'}
                   className={cn(
-                    'flex w-56 flex-col gap-1 rounded-xl border bg-background px-3 py-2 text-right transition',
-                    'hover:border-primary/50 hover:shadow-sm disabled:cursor-not-allowed disabled:opacity-60',
-                    item.timing === 'ready' && !blocked ? 'border-primary/30' : 'border-border',
+                    'group relative flex w-60 flex-col gap-2 overflow-hidden rounded-2xl border bg-card p-3 text-right shadow-sm',
+                    'transition-[transform,box-shadow,border-color] duration-150 ease-out',
+                    'hover:-translate-y-0.5 hover:shadow-md active:translate-y-0 active:scale-[0.98]',
+                    'focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/40',
+                    'disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:hover:shadow-sm motion-reduce:transition-none',
+                    active ? 'border-primary ring-2 ring-primary/25'
+                      : blocked || item.lockedByOther ? 'border-border opacity-70'
+                        : item.timing === 'ready' ? 'border-primary/25 hover:border-primary/60' : 'border-border hover:border-primary/40',
                   )}
                 >
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="text-lg font-bold tabular-nums" dir="ltr">{item.startTime}</span>
-                    <span className={cn('text-[11px] font-semibold', late ? 'text-warning' : 'text-muted-foreground')}>
+                  <span aria-hidden className={cn('absolute inset-y-0 start-0 w-1', item.timing === 'ready' && !blocked ? 'bg-primary' : 'bg-border')} />
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xl font-bold leading-none tabular-nums" dir="ltr">{item.startTime}</span>
+                    <span className={cn('rounded-full px-2 py-0.5 text-[11px] font-bold', timeTone(item))}>
                       {queueTimeLabel(item.minutesFromNow)}
                     </span>
                   </div>
-                  <span className="truncate text-sm font-bold">{item.clientName}</span>
-                  <span className="truncate text-xs text-muted-foreground">
-                    {item.empName} · {item.services.slice(0, 2).join('، ')}{item.services.length > 2 ? ` +${item.services.length - 2}` : ''}
-                  </span>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold tabular-nums">{money(item.bookedTotal)}</span>
-                    <span className="flex items-center gap-1">
+                  <div className="flex items-center gap-2">
+                    <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-soft text-xs font-bold text-brand">
+                      {initials(item.clientName)}
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-bold">{item.clientName}</span>
+                      <span className="flex items-center gap-1 truncate text-xs text-muted-foreground">
+                        <Scissors className="h-3 w-3 shrink-0" /> {item.empName}
+                      </span>
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {item.services.slice(0, 2).map((name, i) => (
+                      <span key={i} className="max-w-[9rem] truncate rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-semibold">{name}</span>
+                    ))}
+                    {extra > 0 ? <span className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-semibold text-muted-foreground">+{extra}</span> : null}
+                  </div>
+                  {item.heldVoucherCount > 0 || item.hasReferralCode ? (
+                    <div className="flex flex-wrap gap-1">
                       {item.heldVoucherCount > 0 ? (
-                        <span className="inline-flex items-center gap-0.5 rounded-md bg-success-soft px-1.5 py-0.5 text-[10px] font-bold text-success">
-                          <Ticket className="h-3 w-3" /> قسيمة
+                        <span className="inline-flex max-w-full items-center gap-1 truncate rounded-md bg-success-soft px-1.5 py-0.5 text-[11px] font-bold text-success">
+                          <Ticket className="h-3 w-3 shrink-0" /> {item.heldVoucherLabel ?? 'قسيمة CUT CLUB'}
                         </span>
                       ) : null}
                       {item.hasReferralCode ? (
-                        <span className="inline-flex items-center gap-0.5 rounded-md bg-info-soft px-1.5 py-0.5 text-[10px] font-bold text-info">
+                        <span className="inline-flex items-center gap-1 rounded-md bg-info-soft px-1.5 py-0.5 text-[11px] font-bold text-info">
                           <Link2 className="h-3 w-3" /> كود دعوة
                         </span>
                       ) : null}
-                      {item.handoffId ? (
-                        <span className="inline-flex items-center gap-0.5 rounded-md bg-warning-soft px-1.5 py-0.5 text-[10px] font-bold text-warning">
-                          <History className="h-3 w-3" /> اتفتح قبل كده
-                        </span>
-                      ) : null}
-                    </span>
-                  </div>
-                  {blocked ? <span className="text-[11px] text-warning">{BLOCKED[item.blockedReason!]} · حاسبه يدوي</span> : null}
-                  {item.lockedByOther ? <span className="text-[11px] text-warning">مفتوح على جهاز تاني</span> : null}
-                  {busy ? (
-                    <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
-                      <Loader2 className="h-3 w-3 animate-spin" /> بجهز الفاتورة…
-                    </span>
+                    </div>
                   ) : null}
+                  <div className="mt-auto flex items-center justify-between gap-2 border-t border-border/70 pt-2">
+                    <span className="text-sm font-bold tabular-nums">{money(item.bookedTotal)}</span>
+                    {busy ? (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" /> بجهز الفاتورة
+                      </span>
+                    ) : active ? (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-primary">
+                        <CheckCircle2 className="h-3.5 w-3.5" /> في الفاتورة دلوقتي
+                      </span>
+                    ) : blocked ? (
+                      <span className="text-[11px] font-semibold text-warning">{BLOCKED[item.blockedReason!]} · يدوي</span>
+                    ) : item.lockedByOther ? (
+                      <span className="text-[11px] font-semibold text-warning">مفتوح على جهاز تاني</span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-primary opacity-80 transition-opacity group-hover:opacity-100">
+                        {item.handoffId ? <History className="h-3.5 w-3.5" /> : null}
+                        {item.handoffId ? 'كمّل الفاتورة' : 'افتح الفاتورة'}
+                        <ChevronLeft className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5" />
+                      </span>
+                    )}
+                  </div>
                 </button>
               </li>
             );
