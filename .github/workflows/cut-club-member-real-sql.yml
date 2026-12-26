@@ -6,6 +6,7 @@ on:
     paths:
       - 'src/lib/cut-club/memberOtp.ts'
       - 'src/lib/cut-club/memberWalletRead.ts'
+      - 'src/lib/cut-club/memberAutoLink.ts'
       - 'src/lib/__tests__/cutClubMemberRealSql.test.ts'
       - 'scripts/cut-club/ci/seed-member-ephemeral-sql.cjs'
       - 'scripts/cut-club/sql/member-wallet-staging-schema.sql'
