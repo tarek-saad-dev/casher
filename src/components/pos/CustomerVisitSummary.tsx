@@ -62,7 +62,7 @@ export default function CustomerVisitSummary({ summary }: CustomerVisitSummaryPr
       {summary.avgSpend > 0 && (
         <div className="flex items-center gap-2 text-xs">
           <DollarSign className="w-3.5 h-3.5 text-muted-foreground" />
-          <span>متوسط صرفه <span className="font-bold">{summary.avgSpend.toLocaleString('ar-EG')}</span> جنيه</span>
+          <span>متوسط صرفه <span className="font-bold">{summary.avgSpend.toLocaleString('ar-EG-u-nu-latn')}</span> جنيه</span>
         </div>
       )}
 

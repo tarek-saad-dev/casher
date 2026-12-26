@@ -13,7 +13,7 @@ const NAMES: Record<string, string> = {
   booking: 'الحجوزات', queue: 'الدور', pos: 'الكاشير',
   attendance: 'الحضور', payroll: 'الرواتب', treasury: 'تقارير الخزنة المتقدمة', reports: 'التقارير المتقدمة',
 };
-const money = (v: number) => new Intl.NumberFormat('ar-EG').format(v) + ' ج.م';
+const money = (v: number) => new Intl.NumberFormat('ar-EG-u-nu-latn').format(v) + ' ج.م';
 
 export default function ModularResearchClient() {
   const [selected, setSelected] = useState<string[]>(['booking', 'pos', 'queue']);

@@ -80,7 +80,7 @@ function CustomerFlow({customer,items,checkout,onGroup,saving,registrationCode}:
    <button type="button" className="underline text-xs" disabled={loading||busy||locked} onClick={refresh}>تحديث الحالة</button>
   </div>
   <div role="status" className="rounded-lg border p-2 text-sm font-medium">
-   {loading?'جاري التحقق…':!preview?'تعذر فحص الحالة — اضغط تحديث الحالة':!preview.active?'الحملة غير مفعلة':preview.alreadyRedeemed?'العرض مستخدم من قبل':preview.identityReview?'الهوية تحتاج مراجعة':ready?'✓ التسجيل معتمد — جهّز الخدمات':'١. ابحث عن التسجيل واعتمده'}
+   {loading?'جاري التحقق…':!preview?'تعذر فحص الحالة — اضغط تحديث الحالة':!preview.active?'الحملة غير مفعلة':preview.alreadyRedeemed?'العرض مستخدم من قبل':preview.identityReview?'الهوية تحتاج مراجعة':ready?'✓ التسجيل معتمد — جهّز الخدمات':'1. ابحث عن التسجيل واعتمده'}
   </div>
   {preview?.active&&!preview.alreadyRedeemed&&!checkout?.active&&<div className="space-y-2">
    <form onSubmit={e=>{e.preventDefault();void find(search);}} className="flex gap-2">
@@ -101,7 +101,7 @@ function CustomerFlow({customer,items,checkout,onGroup,saving,registrationCode}:
   </div>}
   {message&&<p role="status" className="text-sm">{message}</p>}
   {ready&&preview&&<div className="rounded-lg border p-3 space-y-1 text-xs">
-   <p className="font-semibold text-sm">٢. شروط الخصم</p>
+   <p className="font-semibold text-sm">2. شروط الخصم</p>
    <p>أول زيارة: {preview.firstVisit?'✓ مؤهل':'غير مؤهل'} · الطالب: {preview.studentVerified?'✓ معتمد':'غير معتمد'}</p>
    <p>CUT CLUB: {preview.clubLinked?'✓ مؤهل':'غير مؤهل'}</p>
    <p>الصحاب: {preview.confirmed} مؤكدة · {preview.pending} معلقة</p>
@@ -111,7 +111,7 @@ function CustomerFlow({customer,items,checkout,onGroup,saving,registrationCode}:
    {checkout.error&&<p role="alert" className="rounded border border-destructive p-2 text-destructive text-xs">{checkout.error}</p>}
    {checkout.stale&&<p role="alert" className="rounded border border-destructive p-2 text-destructive text-xs">اتغيرت الفاتورة. ألغِ الخصم وأعد حسابه قبل الحفظ.</p>}
    {checkout.offer&&!checkout.stale&&<div className="rounded-lg border p-3 space-y-1">
-    <p className="font-bold">{checkout.active?'✓ الخصم مطبق على الفاتورة':'٣. راجع الخصم قبل التطبيق'}</p>
+    <p className="font-bold">{checkout.active?'✓ الخصم مطبق على الفاتورة':'3. راجع الخصم قبل التطبيق'}</p>
     {checkout.offer.rules.map(rule=><div className="flex justify-between text-xs" key={rule.code}><span>{decemberRuleLabels[rule.code]??rule.code}</span><span>{rule.percent}%</span></div>)}
     <div className="flex justify-between font-bold"><span>الخصم {checkout.offer.percent}%</span><span>{money(checkout.offer.discountMinor)}</span></div>
     <div className="flex justify-between font-bold"><span>المطلوب تحصيله</span><span>{money(checkout.offer.payableMinor)}</span></div>

@@ -11,8 +11,8 @@ type AuditRow = {
 type Result = {status:string; rows?:AuditRow[]; truncated?:boolean; recordedCount?:number; coverage?:{kind:string;invoiceTypes:string[];allInvoiceTypesCovered:boolean;historyBeforeWriterActivationCovered:boolean}; replacementLinksAvailable?:boolean};
 const actions: Record<string,string>={edit:'تعديل',cancel:'إلغاء',refund:'رد مبلغ',reissue:'إعادة إصدار نسخة من نفس'};
 const reasons: Record<string,string>={user_correction:'تصحيح فاتورة',unpaid_cancel:'إلغاء فاتورة غير مدفوعة',refund_confirmed:'رد مبلغ مؤكد',same_money_reissue:'تصحيح وإعادة إصدار بنفس التحصيل'};
-const currency=new Intl.NumberFormat('ar-EG',{minimumFractionDigits:2,maximumFractionDigits:2});
-const dates=new Intl.DateTimeFormat('ar-EG',{timeZone:'Africa/Cairo',dateStyle:'short',timeStyle:'short'});
+const currency=new Intl.NumberFormat('ar-EG-u-nu-latn',{minimumFractionDigits:2,maximumFractionDigits:2});
+const dates=new Intl.DateTimeFormat('ar-EG-u-nu-latn',{timeZone:'Africa/Cairo',dateStyle:'short',timeStyle:'short'});
 export default function TreasuryInvoiceCorrectionReport({branchId}:{branchId:number}) {
   const [day,setDay]=useState(()=>{
     const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
@@ -44,7 +44,7 @@ export default function TreasuryInvoiceCorrectionReport({branchId}:{branchId:num
     {result?.status==='available' && <div role="status" className="mt-3">
       <p className="text-xs">التقرير بيعرض فقط الإجراءات الموثّقة بعد تشغيل سجل المراجعة على فواتير نوع «مبيعات» (بغض النظر عن طريقة الدفع). الأنواع الأخرى والتعديلات القديمة غير مشمولة.</p>
       {!result.replacementLinksAvailable && <p>ربط الفواتير البديلة مش متاح في النسخة الحالية.</p>}
-      {result.truncated && <p>معروض أحدث ٢٠٠ حركة من {result.recordedCount} إجراء موثّق في اليوم؛ توزيع المخاطر أدناه للمعروض فقط.</p>}
+      {result.truncated && <p>معروض أحدث 200 حركة من {result.recordedCount} إجراء موثّق في اليوم؛ توزيع المخاطر أدناه للمعروض فقط.</p>}
       {!!result.rows?.length && <p>المعروض: {result.rows.length} · مؤكد {result.rows.filter(r=>r.risk==='SAFE').length} · للمراجعة {result.rows.filter(r=>r.risk==='MEDIUM').length} · يحتاج تدخل {result.rows.filter(r=>r.risk==='DANGER').length}</p>}
       {!result.rows?.length && <p>لا توجد إجراءات مسجّلة في النطاق المدعوم لليوم ده؛ ده مش تأكيد إن كل أنواع الفواتير خالية من التعديلات.</p>}
       <ul className="divide-y">{result.rows?.map(row=><li className="py-2" key={row.eventId}>

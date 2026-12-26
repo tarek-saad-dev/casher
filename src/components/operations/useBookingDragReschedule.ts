@@ -612,7 +612,7 @@ function snapDeltaMinutes(raw: number): number {
 }
 
 function formatArabicTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString('ar-EG', {
+  return new Date(iso).toLocaleTimeString('ar-EG-u-nu-latn', {
     hour: 'numeric',
     minute: '2-digit',
     hour12: true,

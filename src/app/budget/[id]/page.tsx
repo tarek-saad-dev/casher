@@ -302,18 +302,18 @@ export default function BudgetDetailPage() {
           <div className="p-3 border-b border-border grid grid-cols-2 gap-2">
             <div className="rounded-lg border p-2 bg-card">
               <p className="text-[10px] text-muted-foreground">مخطط</p>
-              <p className="text-sm font-bold">{summary.totalPlanned.toLocaleString('ar-EG')} ج.م</p>
+              <p className="text-sm font-bold">{summary.totalPlanned.toLocaleString('ar-EG-u-nu-latn')} ج.م</p>
             </div>
             <div className="rounded-lg border p-2 bg-card">
               <p className="text-[10px] text-muted-foreground">فعلي</p>
               <p className={`text-sm font-bold ${summary.totalActual > summary.totalPlanned ? 'text-destructive' : 'text-success'}`}>
-                {summary.totalActual.toLocaleString('ar-EG')} ج.م
+                {summary.totalActual.toLocaleString('ar-EG-u-nu-latn')} ج.م
               </p>
             </div>
             <div className="rounded-lg border p-2 bg-card">
               <p className="text-[10px] text-muted-foreground">متبقي</p>
               <p className={`text-sm font-bold ${summary.totalRemaining < 0 ? 'text-destructive' : ''}`}>
-                {summary.totalRemaining.toLocaleString('ar-EG')} ج.م
+                {summary.totalRemaining.toLocaleString('ar-EG-u-nu-latn')} ج.م
               </p>
             </div>
             <div className="rounded-lg border p-2 bg-card">
@@ -327,13 +327,13 @@ export default function BudgetDetailPage() {
             {data.TargetRevenue != null && data.TargetRevenue > 0 && (
               <div className="rounded-lg border p-2 bg-card col-span-1">
                 <p className="text-[10px] text-muted-foreground">إيراد مستهدف</p>
-                <p className="text-sm font-bold text-primary">{data.TargetRevenue.toLocaleString('ar-EG')} ج.م</p>
+                <p className="text-sm font-bold text-primary">{data.TargetRevenue.toLocaleString('ar-EG-u-nu-latn')} ج.م</p>
               </div>
             )}
             {data.TargetNetProfit != null && data.TargetNetProfit > 0 && (
               <div className="rounded-lg border p-2 bg-card col-span-1">
                 <p className="text-[10px] text-muted-foreground">ربح مستهدف</p>
-                <p className="text-sm font-bold text-success">{data.TargetNetProfit.toLocaleString('ar-EG')} ج.م</p>
+                <p className="text-sm font-bold text-success">{data.TargetNetProfit.toLocaleString('ar-EG-u-nu-latn')} ج.م</p>
               </div>
             )}
           </div>
@@ -620,18 +620,18 @@ export default function BudgetDetailPage() {
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-2">
                     <div>
                       <p className="text-[10px] text-muted-foreground">مخطط</p>
-                      <p className="text-sm font-bold">{planned.toLocaleString('ar-EG')}</p>
+                      <p className="text-sm font-bold">{planned.toLocaleString('ar-EG-u-nu-latn')}</p>
                     </div>
                     <div>
                       <p className="text-[10px] text-muted-foreground">فعلي</p>
                       <p className={`text-sm font-bold ${ws === 'over' ? 'text-destructive' : ''}`}>
-                        {actual.toLocaleString('ar-EG')}
+                        {actual.toLocaleString('ar-EG-u-nu-latn')}
                       </p>
                     </div>
                     <div>
                       <p className="text-[10px] text-muted-foreground">متبقي</p>
                       <p className={`text-sm font-bold ${remaining < 0 ? 'text-destructive' : 'text-success'}`}>
-                        {remaining.toLocaleString('ar-EG')}
+                        {remaining.toLocaleString('ar-EG-u-nu-latn')}
                       </p>
                     </div>
                     <div>

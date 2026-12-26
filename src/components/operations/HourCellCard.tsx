@@ -48,7 +48,7 @@ function getCardHeight(durationMinutes: number): number {
 
 // Format time label (short)
 function formatTimeLabel(start: string, end: string): string {
-  const startTime = new Date(start).toLocaleTimeString('ar-EG', { hour: 'numeric', minute: '2-digit', hour12: true });
+  const startTime = new Date(start).toLocaleTimeString('ar-EG-u-nu-latn', { hour: 'numeric', minute: '2-digit', hour12: true });
   return startTime;
 }
 

@@ -18,7 +18,7 @@ import type { GroupDailyTreasuryResult } from '@/lib/types/treasury-group-daily'
 
 function formatMoney(amount: number): string {
   return (
-    new Intl.NumberFormat('ar-EG', {
+    new Intl.NumberFormat('ar-EG-u-nu-latn', {
       style: 'decimal',
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,

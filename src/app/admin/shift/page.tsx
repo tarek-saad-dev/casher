@@ -232,15 +232,15 @@ export default function ShiftControlPage() {
               <p className="text-xs text-muted-foreground">فواتير</p>
             </div>
             <div className="rounded-lg bg-muted/40 p-3">
-              <p className="text-2xl font-bold">{summary.totalRevenue.toLocaleString('ar-EG')}</p>
+              <p className="text-2xl font-bold">{summary.totalRevenue.toLocaleString('ar-EG-u-nu-latn')}</p>
               <p className="text-xs text-muted-foreground">إيرادات</p>
             </div>
             <div className="rounded-lg bg-muted/40 p-3">
-              <p className="text-2xl font-bold text-success">{summary.cashIn.toLocaleString('ar-EG')}</p>
+              <p className="text-2xl font-bold text-success">{summary.cashIn.toLocaleString('ar-EG-u-nu-latn')}</p>
               <p className="text-xs text-muted-foreground">وارد</p>
             </div>
             <div className="rounded-lg bg-muted/40 p-3">
-              <p className="text-2xl font-bold text-destructive">{summary.cashOut.toLocaleString('ar-EG')}</p>
+              <p className="text-2xl font-bold text-destructive">{summary.cashOut.toLocaleString('ar-EG-u-nu-latn')}</p>
               <p className="text-xs text-muted-foreground">صادر</p>
             </div>
           </div>
@@ -252,7 +252,7 @@ export default function ShiftControlPage() {
                 {summary.paymentBreakdown.map((p, i) => (
                   <div key={i} className="flex justify-between text-sm bg-muted/30 rounded px-3 py-1.5">
                     <span>{p.method}</span>
-                    <span className="font-medium">{p.total.toLocaleString('ar-EG')} ({p.cnt})</span>
+                    <span className="font-medium">{p.total.toLocaleString('ar-EG-u-nu-latn')} ({p.cnt})</span>
                   </div>
                 ))}
               </div>
@@ -292,7 +292,7 @@ export default function ShiftControlPage() {
               <tbody>
                 {history.map((s) => (
                   <tr key={s.ID} title={`رقم الوردية ${s.ID}`} className="border-t border-border hover:bg-surface-muted/20">
-                    <td className="p-3 text-xs">{new Date(s.NewDay).toLocaleDateString('ar-EG', { month: 'short', day: 'numeric' })}</td>
+                    <td className="p-3 text-xs">{new Date(s.NewDay).toLocaleDateString('ar-EG-u-nu-latn', { month: 'short', day: 'numeric' })}</td>
                     <td className="p-3">{s.UserName}</td>
                     <td className="p-3">{s.ShiftName}</td>
                     <td className="p-3 text-xs font-mono" dir="ltr">{s.StartTime?.trim()}</td>
@@ -309,7 +309,7 @@ export default function ShiftControlPage() {
                       )}
                     </td>
                     <td className="p-3 text-center">{s.salesCount}</td>
-                    <td className="p-3 text-left font-medium">{s.totalRevenue.toLocaleString('ar-EG')}</td>
+                    <td className="p-3 text-left font-medium">{s.totalRevenue.toLocaleString('ar-EG-u-nu-latn')}</td>
                   </tr>
                 ))}
               </tbody>

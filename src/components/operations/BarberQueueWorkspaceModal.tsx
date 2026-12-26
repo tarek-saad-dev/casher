@@ -54,7 +54,7 @@ const STEPS: Array<{ id: Step; label: string }> = [
 ];
 
 function formatTimeIso(iso: string): string {
-  return new Date(iso).toLocaleTimeString('ar-EG', {
+  return new Date(iso).toLocaleTimeString('ar-EG-u-nu-latn', {
     hour: 'numeric',
     minute: '2-digit',
     hour12: true,

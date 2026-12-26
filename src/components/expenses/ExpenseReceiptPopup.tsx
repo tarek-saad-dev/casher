@@ -182,7 +182,7 @@ export default function ExpenseReceiptPopup({ open, expense, onClose }: ExpenseR
     
     const fmtDate = (d: string) => {
       try { 
-        return new Date(d).toLocaleDateString('ar-EG', { day: '2-digit', month: '2-digit', year: '2-digit' }); 
+        return new Date(d).toLocaleDateString('ar-EG-u-nu-latn', { day: '2-digit', month: '2-digit', year: '2-digit' }); 
       } catch { 
         return d; 
       }
@@ -238,7 +238,7 @@ export default function ExpenseReceiptPopup({ open, expense, onClose }: ExpenseR
   
   <div class="amount-box">
     <div class="amount-label">المبلغ</div>
-    <div class="amount-value">${expense.GrandTolal.toLocaleString('ar-EG')} ج.م</div>
+    <div class="amount-value">${expense.GrandTolal.toLocaleString('ar-EG-u-nu-latn')} ج.م</div>
   </div>
   
   ${notesSection}
@@ -414,7 +414,7 @@ export default function ExpenseReceiptPopup({ open, expense, onClose }: ExpenseR
             </div>
             <div className="flex justify-between">
               <span className="font-bold">المبلغ:</span>
-              <span className="font-black font-mono">{expense.GrandTolal.toLocaleString('ar-EG')} ج.م</span>
+              <span className="font-black font-mono">{expense.GrandTolal.toLocaleString('ar-EG-u-nu-latn')} ج.م</span>
             </div>
             <div className="flex justify-between">
               <span className="font-bold">الدفع:</span>

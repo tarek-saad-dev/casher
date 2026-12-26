@@ -105,7 +105,7 @@ export default function CloseDayModal({ open, onClose, onClosed }: Props) {
 
   if (!open) return null;
 
-  const dayDate = day ? new Date(day.NewDay).toLocaleDateString('ar-EG', {
+  const dayDate = day ? new Date(day.NewDay).toLocaleDateString('ar-EG-u-nu-latn', {
     weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
   }) : '';
 
@@ -140,7 +140,7 @@ export default function CloseDayModal({ open, onClose, onClosed }: Props) {
                   <p className="text-xs text-muted-foreground">عدد الفواتير</p>
                 </div>
                 <div className="rounded-lg bg-muted/40 p-3">
-                  <p className="text-2xl font-bold">{summary.totalRevenue.toLocaleString('ar-EG')}</p>
+                  <p className="text-2xl font-bold">{summary.totalRevenue.toLocaleString('ar-EG-u-nu-latn')}</p>
                   <p className="text-xs text-muted-foreground">إجمالي الإيرادات</p>
                 </div>
                 <div className="rounded-lg bg-muted/40 p-3">
@@ -157,7 +157,7 @@ export default function CloseDayModal({ open, onClose, onClosed }: Props) {
                     {summary.paymentBreakdown.map((p, i) => (
                       <div key={i} className="flex justify-between text-sm bg-muted/30 rounded px-3 py-1.5">
                         <span>{p.method}</span>
-                        <span className="font-medium">{p.total.toLocaleString('ar-EG')} ({p.cnt})</span>
+                        <span className="font-medium">{p.total.toLocaleString('ar-EG-u-nu-latn')} ({p.cnt})</span>
                       </div>
                     ))}
                   </div>
@@ -180,7 +180,7 @@ export default function CloseDayModal({ open, onClose, onClosed }: Props) {
                           <span>{s.UserName} — {s.ShiftName}</span>
                         </div>
                         <span className="font-medium">
-                          {s.totalRevenue.toLocaleString('ar-EG')} ({s.salesCount})
+                          {s.totalRevenue.toLocaleString('ar-EG-u-nu-latn')} ({s.salesCount})
                         </span>
                       </div>
                     ))}

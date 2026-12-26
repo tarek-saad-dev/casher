@@ -6,7 +6,7 @@ import { useSession } from '@/hooks/useSession';
 
 type Report = { branchId: number; reviewCount: number; reviewAmount: number;
   uniqueCandidateCount: number; ambiguousCount: number; withoutCandidateCount: number };
-const currency = new Intl.NumberFormat('ar-EG', { style: 'currency', currency: 'EGP' });
+const currency = new Intl.NumberFormat('ar-EG-u-nu-latn', { style: 'currency', currency: 'EGP' });
 
 export default function DeductionOffsetReviewView() {
   const query = useSearchParams().toString();

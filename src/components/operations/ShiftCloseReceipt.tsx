@@ -378,14 +378,14 @@ export default function ShiftCloseReceipt({ open, data, onClose }: ShiftCloseRec
     const brand = getPrintBrandHtml();
 
     const fmtDate = () => {
-      try { return new Date().toLocaleDateString('ar-EG', { day: '2-digit', month: '2-digit', year: 'numeric' }); }
+      try { return new Date().toLocaleDateString('ar-EG-u-nu-latn', { day: '2-digit', month: '2-digit', year: 'numeric' }); }
       catch { return ''; }
     };
     const fmtTime = () => {
-      try { return new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }); }
+      try { return new Date().toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' }); }
       catch { return ''; }
     };
-    const fmt = (n: number) => n.toLocaleString('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const fmt = (n: number) => n.toLocaleString('ar-EG-u-nu-latn', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
     const paymentRows = (data.paymentBreakdown || []).map((p, i) => `
       <tr>
@@ -609,7 +609,7 @@ export default function ShiftCloseReceipt({ open, data, onClose }: ShiftCloseRec
     };
   }, []);
 
-  const fmt = (n: number) => n?.toLocaleString('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) || '0.00';
+  const fmt = (n: number) => n?.toLocaleString('ar-EG-u-nu-latn', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) || '0.00';
   const cashNet = data ? data.cashIn - data.cashOut : 0;
 
   return (

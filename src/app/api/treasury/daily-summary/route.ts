@@ -105,7 +105,7 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ error: 'الفرع اتغير. حدّث التقرير الأول.' }, { status: 409, headers: privateHeaders });
       }
       if (!validEvidenceScope(searchParams)) {
-        return NextResponse.json({ error: 'اختار يوم عمل أو وردية صالحة، أو فترة لا تزيد عن ٦٢ يوم.' }, { status: 400, headers: privateHeaders });
+        return NextResponse.json({ error: 'اختار يوم عمل أو وردية صالحة، أو فترة لا تزيد عن 62 يوم.' }, { status: 400, headers: privateHeaders });
       }
     }
 

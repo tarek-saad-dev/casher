@@ -125,7 +125,7 @@ export default function TiersPage() {
   }, []);
 
   const formatNumber = (num: number) => {
-    return new Intl.NumberFormat('ar-EG').format(num);
+    return new Intl.NumberFormat('ar-EG-u-nu-latn').format(num);
   };
 
   return (

@@ -9,7 +9,7 @@ interface ByBarberViewProps {
 
 export default function ByBarberView({ barbers }: ByBarberViewProps) {
   const formatCurrency = (amount: number) => {
-    return new Intl.NumberFormat('ar-EG', {
+    return new Intl.NumberFormat('ar-EG-u-nu-latn', {
       style: 'decimal',
       minimumFractionDigits: 2,
       maximumFractionDigits: 2

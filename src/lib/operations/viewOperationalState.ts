@@ -41,7 +41,7 @@ export function formatShiftStartTime(
     const trimmed = startTime?.trim();
     return trimmed || null;
   }
-  return started.toLocaleTimeString('ar-EG', {
+  return started.toLocaleTimeString('ar-EG-u-nu-latn', {
     hour: '2-digit',
     minute: '2-digit',
     hour12: false,

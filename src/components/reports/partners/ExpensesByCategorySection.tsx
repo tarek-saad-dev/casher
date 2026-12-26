@@ -5,7 +5,7 @@ import { AlertCircle, ChevronDown, ChevronLeft, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { PartnersMonthlyReportResponse } from '@/lib/types/partners-report';
 import type { PartnersExpenseCategoryTransaction } from '@/lib/types/partners-report';
-import { formatArabicDate, toArabicDigits } from '@/lib/formatArabicNumbers';
+import { formatArabicDate, toWesternDigits } from '@/lib/formatArabicNumbers';
 import { formatPartnersCurrency, formatPartnersPercent } from './partnersReportUtils';
 
 interface ExpensesByCategorySectionProps {
@@ -43,7 +43,7 @@ function formatExpenseDate(dateStr: string): string {
 
 function formatExpenseTime(time: string | null): string {
   if (!time) return '—';
-  return toArabicDigits(time);
+  return toWesternDigits(time);
 }
 
 function TableSkeleton() {

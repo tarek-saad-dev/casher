@@ -69,7 +69,7 @@ const UNFINISHED: HubLink[] = [
   { label: 'محرر الصناديق القديم', href: '/admin/cut-club/mystery-boxes', icon: Boxes, hint: 'استخدم صندوق المفاجأة بداله' },
 ];
 
-const fmt = (n: number | null | undefined) => new Intl.NumberFormat('ar-EG', { maximumFractionDigits: 0 }).format(Number(n) || 0);
+const fmt = (n: number | null | undefined) => new Intl.NumberFormat('ar-EG-u-nu-latn', { maximumFractionDigits: 0 }).format(Number(n) || 0);
 
 async function readJson<T>(url: string): Promise<T | null> {
   try {

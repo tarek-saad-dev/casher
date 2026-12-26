@@ -18,7 +18,7 @@ import { formatShiftElapsed } from '@/lib/operations/viewOperationalState';
 import { branchDisplayName } from '@/lib/operations/viewOperationalState';
 
 const fmt = (n: number) =>
-  new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 0 }).format(n);
+  new Intl.NumberFormat('ar-EG-u-nu-latn', { minimumFractionDigits: 0 }).format(n);
 
 export default function OperationsCenterPage() {
   const {
@@ -171,8 +171,8 @@ export default function OperationsCenterPage() {
           <QuickStat
             icon={<CalendarDays className="w-4 h-4 text-muted-foreground" />}
             label="تاريخ اليوم"
-            value={status.day ? new Date(status.day.NewDay).toLocaleDateString('ar-EG', { day: '2-digit', month: '2-digit' }) : '—'}
-            sub={status.day ? new Date(status.day.NewDay).toLocaleDateString('ar-EG', { weekday: 'long' }) : 'لا يوجد'}
+            value={status.day ? new Date(status.day.NewDay).toLocaleDateString('ar-EG-u-nu-latn', { day: '2-digit', month: '2-digit' }) : '—'}
+            sub={status.day ? new Date(status.day.NewDay).toLocaleDateString('ar-EG-u-nu-latn', { weekday: 'long' }) : 'لا يوجد'}
           />
         </div>
       )}
@@ -203,7 +203,7 @@ export default function OperationsCenterPage() {
               {expectedBusinessDate ? (
                 <p>
                   المتوقع:{' '}
-                  {new Date(expectedBusinessDate).toLocaleDateString('ar-EG', {
+                  {new Date(expectedBusinessDate).toLocaleDateString('ar-EG-u-nu-latn', {
                     day: 'numeric',
                     month: 'long',
                   })}
@@ -287,7 +287,7 @@ export default function OperationsCenterPage() {
       {/* Last refresh indicator */}
       {lastRefresh && (
         <p className="text-xs text-muted-foreground text-center">
-          آخر تحديث: {lastRefresh.toLocaleTimeString('ar-EG')}
+          آخر تحديث: {lastRefresh.toLocaleTimeString('ar-EG-u-nu-latn')}
         </p>
       )}
     </div>
@@ -399,7 +399,7 @@ function RecentShiftHistory() {
                   <td className="px-4 py-3 font-medium text-foreground">{row.UserName}</td>
                   <td className="px-4 py-3 text-muted-foreground">{row.ShiftName}</td>
                   <td className="px-4 py-3 text-muted-foreground text-xs">
-                    {new Date(row.NewDay).toLocaleDateString('ar-EG')}
+                    {new Date(row.NewDay).toLocaleDateString('ar-EG-u-nu-latn')}
                   </td>
                   <td className="px-4 py-3 text-muted-foreground text-xs font-mono hidden sm:table-cell" dir="ltr">
                     {row.StartTime?.trim() || '—'}

@@ -26,7 +26,7 @@ function egpToMinor(raw:string):number {
   return n;
 }
 function formatMinor(value:number):string {
-  return new Intl.NumberFormat('ar-EG',{minimumFractionDigits:2,maximumFractionDigits:2}).format(value/100)+' ج.م (افتراضي)';
+  return new Intl.NumberFormat('ar-EG-u-nu-latn',{minimumFractionDigits:2,maximumFractionDigits:2}).format(value/100)+' ج.م (افتراضي)';
 }
 export default function TariffResearchClient({actorUserId}:{actorUserId:number}){
   const [queue,setQueue]=useState<Queue|null>(null);
@@ -184,7 +184,7 @@ export default function TariffResearchClient({actorUserId}:{actorUserId:number})
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <h3 className="font-semibold">إصدار بحثي #{p.version} · {p.pricingModel==='per_app'?'لكل تطبيق':'رسوم أساسية وتطبيقات'}</h3>
-                <p className="text-xs text-muted-foreground">المنشئ: #{p.createdByUserId} · {new Date(p.createdAt).toLocaleString('ar-EG')}</p>
+                <p className="text-xs text-muted-foreground">المنشئ: #{p.createdByUserId} · {new Date(p.createdAt).toLocaleString('ar-EG-u-nu-latn')}</p>
               </div>
               <span className="rounded-lg border border-border px-3 py-1 text-xs text-muted-foreground">{STATUSES[p.status]}</span>
             </div>

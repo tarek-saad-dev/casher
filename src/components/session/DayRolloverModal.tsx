@@ -43,12 +43,12 @@ export default function DayRolloverModal({
   if (!open) return null;
 
   const formattedOldDate = openDayDate
-    ? new Date(openDayDate + 'T00:00:00').toLocaleDateString('ar-EG', {
+    ? new Date(openDayDate + 'T00:00:00').toLocaleDateString('ar-EG-u-nu-latn', {
         weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
       })
     : '';
   const formattedToday = todayDate
-    ? new Date(todayDate + 'T00:00:00').toLocaleDateString('ar-EG', {
+    ? new Date(todayDate + 'T00:00:00').toLocaleDateString('ar-EG-u-nu-latn', {
         weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
       })
     : '';

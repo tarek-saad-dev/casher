@@ -690,7 +690,7 @@ export async function simulateQueueInsertion({
 
   if (isAfterBooking) {
     decision = "after_booking";
-    const bookingTime = nextBooking.start.toLocaleTimeString("ar-EG", {
+    const bookingTime = nextBooking.start.toLocaleTimeString("ar-EG-u-nu-latn", {
       hour: "2-digit",
       minute: "2-digit",
       hour12: true,

@@ -81,7 +81,7 @@ export default function CutClubMemberSupportPage(){
         <dt className="text-muted-foreground">الرقم</dt><dd dir="ltr" className="text-right">{account.phoneMasked}</dd>
         <dt className="text-muted-foreground">الحالة</dt><dd className="font-bold">{statusLabel[account.linkStatus]||account.linkStatus}</dd>
         <dt className="text-muted-foreground">سجل Casher</dt><dd>{account.legacyClientId?`${account.clientName||'بدون اسم'} #${account.legacyClientId}`:'—'}</dd>
-        <dt className="text-muted-foreground">اعتماد الربط</dt><dd>{account.linkApprovedAt?`${new Date(account.linkApprovedAt).toLocaleString('ar-EG')} — موظف #${account.linkApprovedBy}`:'—'}</dd>
+        <dt className="text-muted-foreground">اعتماد الربط</dt><dd>{account.linkApprovedAt?`${new Date(account.linkApprovedAt).toLocaleString('ar-EG-u-nu-latn')} — موظف #${account.linkApprovedBy}`:'—'}</dd>
         <dt className="text-muted-foreground">جلسات مفتوحة</dt><dd>{account.liveSessions}</dd>
       </dl>
       <label className="block font-semibold">سبب الإجراء (إلزامي)

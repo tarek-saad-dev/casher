@@ -182,7 +182,7 @@ export async function setPublicBookingOpsEnabled(args: {
   if (reason.length < 3) {
     throw new PublicBookingOpsError(
       'REASON_REQUIRED',
-      'سبب الإجراء مطلوب (٣ أحرف على الأقل)',
+      'سبب الإجراء مطلوب (3 أحرف على الأقل)',
       400,
     );
   }

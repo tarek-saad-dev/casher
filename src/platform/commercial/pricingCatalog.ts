@@ -100,7 +100,7 @@ export function annualSavings(plan: PlanPricing): number {
 }
 
 export function formatEgp(amount: number): string {
-  return new Intl.NumberFormat('ar-EG', {
+  return new Intl.NumberFormat('ar-EG-u-nu-latn', {
     style: 'currency',
     currency: DRVO_PRICING_CURRENCY,
     maximumFractionDigits: 0,

@@ -101,7 +101,7 @@ function generateBookingTicketHTML(data: BookingTicketData): string {
   } else {
     // Fallback: format from ISO string - but don't use new Date() on raw SQL dates
     const dateObj = new Date(data.bookingDate);
-    dateStr = dateObj.toLocaleDateString('ar-EG', {
+    dateStr = dateObj.toLocaleDateString('ar-EG-u-nu-latn', {
       weekday: 'long',
       day: 'numeric',
       month: 'long',
@@ -166,7 +166,7 @@ function generateBookingTicketHTML(data: BookingTicketData): string {
   // Helper: Format time from Date using Cairo timezone (fallback only)
   function formatTimeArabic(date: Date): string {
     try {
-      const parts = new Intl.DateTimeFormat('ar-EG', {
+      const parts = new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
         timeZone: 'Africa/Cairo',
         hour: '2-digit',
         minute: '2-digit',

@@ -31,7 +31,7 @@ export default function CustomerRecentSales({ sales }: CustomerRecentSalesProps)
 
   const formatDate = (dateStr: string) => {
     const date = new Date(dateStr);
-    return date.toLocaleDateString('ar-EG', { day: 'numeric', month: 'short' });
+    return date.toLocaleDateString('ar-EG-u-nu-latn', { day: 'numeric', month: 'short' });
   };
 
   const formatTime = (timeStr: string) => {
@@ -87,7 +87,7 @@ export default function CustomerRecentSales({ sales }: CustomerRecentSalesProps)
               )}
             </div>
             <div className="flex items-center gap-1 font-bold text-sm">
-              <span>{sale.grandTotal.toLocaleString('ar-EG')}</span>
+              <span>{sale.grandTotal.toLocaleString('ar-EG-u-nu-latn')}</span>
               <span className="text-xs text-muted-foreground">ج.م</span>
             </div>
           </div>

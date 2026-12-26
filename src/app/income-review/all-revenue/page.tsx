@@ -78,10 +78,10 @@ interface PaymentMethod {
 
 /* ────────── helpers ────────── */
 const fmt = (n: number) =>
-  new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n) + ' ج.م';
+  new Intl.NumberFormat('ar-EG-u-nu-latn', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n) + ' ج.م';
 
 const fmtDate = (d: string) =>
-  new Date(d).toLocaleDateString('ar-EG', { year: 'numeric', month: 'short', day: 'numeric' });
+  new Date(d).toLocaleDateString('ar-EG-u-nu-latn', { year: 'numeric', month: 'short', day: 'numeric' });
 
 const toLocalISO = (d: Date) => {
   const y = d.getFullYear();

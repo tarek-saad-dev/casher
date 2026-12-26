@@ -61,7 +61,7 @@ function getDayLabel(dateStr: string): string {
   if (dateStr === tomorrowStr)  return 'غدًا';
 
   const d = new Date(dateStr + 'T00:00:00');
-  return d.toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long' });
+  return d.toLocaleDateString('ar-EG-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long' });
 }
 
 function formatTime(value: unknown): string {
@@ -548,7 +548,7 @@ export default function BookingsPage() {
                   <CalendarDays size={14} className="text-warning" />
                   <span className="text-sm font-bold text-foreground">{getDayLabel(dateKey)}</span>
                   <span className="text-xs text-muted-foreground">
-                    {new Date(dateKey + 'T00:00:00').toLocaleDateString('ar-EG', { day: 'numeric', month: 'long' })}
+                    {new Date(dateKey + 'T00:00:00').toLocaleDateString('ar-EG-u-nu-latn', { day: 'numeric', month: 'long' })}
                   </span>
                 </div>
                 <div className="flex-1 h-px bg-muted" />

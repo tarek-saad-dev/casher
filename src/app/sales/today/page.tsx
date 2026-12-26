@@ -150,7 +150,7 @@ function TodaySalesPageInner() {
               <p className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Calendar className="size-4" aria-hidden />
                 البيانات لتاريخ:{' '}
-                {new Date(data.date).toLocaleDateString('ar-EG', {
+                {new Date(data.date).toLocaleDateString('ar-EG-u-nu-latn', {
                   weekday: 'long',
                   year: 'numeric',
                   month: 'long',

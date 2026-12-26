@@ -19,8 +19,8 @@ type Tab='all'|'review'|'active'|'suspended';
 const panel='rounded-xl border border-border bg-card';
 const field='w-full min-h-11 rounded-lg border border-border bg-background px-4 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:border-warning/60';
 const button='inline-flex min-h-10 items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold transition disabled:cursor-not-allowed disabled:opacity-40';
-const num=(n:number|null|undefined)=>new Intl.NumberFormat('ar-EG',{maximumFractionDigits:2}).format(Number(n)||0);
-const dateLabel=(raw:string|null|undefined)=>{if(!raw)return '';const d=new Date(raw);return Number.isFinite(d.getTime())?d.toLocaleDateString('ar-EG'):'';};
+const num=(n:number|null|undefined)=>new Intl.NumberFormat('ar-EG-u-nu-latn',{maximumFractionDigits:2}).format(Number(n)||0);
+const dateLabel=(raw:string|null|undefined)=>{if(!raw)return '';const d=new Date(raw);return Number.isFinite(d.getTime())?d.toLocaleDateString('ar-EG-u-nu-latn'):'';};
 const isPending=(m:Member)=>m.accessStatus==='ENABLED'&&m.linkStatus!=='ACTIVE';
 const displayName=(m:Member)=>m.clientName||m.legacyPreview?.name||null;
 function PointsSplit({p,days,compact=false}:{p:Split;days:number;compact?:boolean}){

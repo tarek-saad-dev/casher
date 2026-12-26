@@ -351,7 +351,7 @@ function TreasuryDailyBranchView({
   const adjustedPresentation = resolveAdjustedTreasuryPresentation(treasuryData?.movementTotals,
     treasuryData?.incomeSources, canShowProfessionalGroups ? treasuryData?.professionalIncomeSources : undefined);
   const fmt = (n: number) =>
-    new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
+    new Intl.NumberFormat('ar-EG-u-nu-latn', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
 
   // ── Render ──────────────────────────────────────────────────────────────────
 

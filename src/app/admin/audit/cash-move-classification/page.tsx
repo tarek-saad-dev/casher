@@ -94,7 +94,7 @@ const CSV_HEADERS = [
 ];
 
 function formatMoney(value: number): string {
-  return value.toLocaleString('ar-EG', { maximumFractionDigits: 2 });
+  return value.toLocaleString('ar-EG-u-nu-latn', { maximumFractionDigits: 2 });
 }
 
 function bucketCount(summary: ClassificationAuditSummary, group: keyof ClassificationAuditSummary, key: string): number {
@@ -420,7 +420,7 @@ export default function CashMoveClassificationAuditPage() {
 
       if (data.meta.needsReviewRowsCapped) {
         setError(
-          `تم تصدير أول ${data.meta.needsReviewRowsReturned?.toLocaleString('ar-EG')} صف فقط (الحد الأقصى). ضيّق نطاق التاريخ إن لزم.`,
+          `تم تصدير أول ${data.meta.needsReviewRowsReturned?.toLocaleString('ar-EG-u-nu-latn')} صف فقط (الحد الأقصى). ضيّق نطاق التاريخ إن لزم.`,
         );
       }
     } catch (err: unknown) {
@@ -549,7 +549,7 @@ export default function CashMoveClassificationAuditPage() {
         </div>
         {audit && (
           <p className="mt-3 text-xs text-muted-foreground">
-            {audit.meta.totalMatchingRows.toLocaleString('ar-EG')} حركة مطابقة
+            {audit.meta.totalMatchingRows.toLocaleString('ar-EG-u-nu-latn')} حركة مطابقة
             {audit.meta.hasTblEmpPayrollTxn ? ' · TblEmpPayrollTxn متاح' : ' · TblEmpPayrollTxn غير موجود'}
           </p>
         )}
@@ -571,20 +571,20 @@ export default function CashMoveClassificationAuditPage() {
             <KpiCard
               title="إجمالي المبلغ"
               value={`${formatMoney(globalStats.totalAmount)} ج.م`}
-              subtitle={`ملخص لكل ${globalStats.totalRows.toLocaleString('ar-EG')} صف مطابق`}
+              subtitle={`ملخص لكل ${globalStats.totalRows.toLocaleString('ar-EG-u-nu-latn')} صف مطابق`}
               icon={<BarChart3 className="h-5 w-5" />}
               variant="primary"
             />
             <KpiCard
               title="إجمالي الصفوف"
-              value={globalStats.totalRows.toLocaleString('ar-EG')}
+              value={globalStats.totalRows.toLocaleString('ar-EG-u-nu-latn')}
               subtitle="كل الصفوف المطابقة في النطاق"
               icon={<Layers className="h-5 w-5" />}
               variant="info"
             />
             <KpiCard
               title="يحتاج مراجعة"
-              value={globalStats.needsReviewCount.toLocaleString('ar-EG')}
+              value={globalStats.needsReviewCount.toLocaleString('ar-EG-u-nu-latn')}
               subtitle={`${globalStats.needsReviewPct.toFixed(1)}% من كل الصفوف المطابقة`}
               icon={<AlertTriangle className="h-5 w-5" />}
               variant="warning"

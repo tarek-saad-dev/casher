@@ -78,7 +78,7 @@ export function QueueTicketCreatedModal({
   };
 
   const dateLabel = data.queueDate
-    ? new Date(data.queueDate).toLocaleDateString('ar-EG', {
+    ? new Date(data.queueDate).toLocaleDateString('ar-EG-u-nu-latn', {
         weekday: 'long',
         year: 'numeric',
         month: 'long',

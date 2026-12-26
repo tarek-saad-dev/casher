@@ -313,7 +313,7 @@ export default function PrinterControlPage() {
           </div>
           <div className="rounded-xl border border-border bg-muted/20 p-3">
             <div className="flex items-center gap-2 text-xs text-muted-foreground"><Wifi className="h-4 w-4" /> آخر مهمة قبلها Windows</div>
-            <p className="mt-2 font-semibold text-foreground">{settings?.lastAcceptedAt ? new Date(settings.lastAcceptedAt).toLocaleString('ar-EG') : 'غير متوفر'}</p>
+            <p className="mt-2 font-semibold text-foreground">{settings?.lastAcceptedAt ? new Date(settings.lastAcceptedAt).toLocaleString('ar-EG-u-nu-latn') : 'غير متوفر'}</p>
           </div>
         </div>
         {diagnostics && (

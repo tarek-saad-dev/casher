@@ -317,10 +317,10 @@ export default function UnspecifiedPaymentMethodsPage() {
 
       {summary && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-          <KpiCard title="المعاملات غير المحددة" value={summary.totalCount.toLocaleString()} subtitle={`${summary.percentageOfAllTransactions.toFixed(2)}% من الإجمالي`} icon={<AlertTriangle className="w-5 h-5" />} variant="warning" />
-          <KpiCard title="إيرادات غير محددة" value={summary.totalRevenueCount.toLocaleString()} subtitle={`${summary.totalRevenueAmount.toLocaleString()} ج.م`} icon={<Wallet className="w-5 h-5" />} variant="danger" />
-          <KpiCard title="مصروفات غير محددة" value={summary.totalExpenseCount.toLocaleString()} subtitle={`${summary.totalExpenseAmount.toLocaleString()} ج.م`} icon={<CreditCard className="w-5 h-5" />} variant="danger" />
-          <KpiCard title="إجمالي المتأثر" value={`${summary.totalAmount.toLocaleString()} ج.م`} subtitle="يحتاج تصحيح" icon={<TrendingUp className="w-5 h-5" />} variant="primary" />
+          <KpiCard title="المعاملات غير المحددة" value={summary.totalCount.toLocaleString('ar-EG-u-nu-latn')} subtitle={`${summary.percentageOfAllTransactions.toFixed(2)}% من الإجمالي`} icon={<AlertTriangle className="w-5 h-5" />} variant="warning" />
+          <KpiCard title="إيرادات غير محددة" value={summary.totalRevenueCount.toLocaleString('ar-EG-u-nu-latn')} subtitle={`${summary.totalRevenueAmount.toLocaleString('ar-EG-u-nu-latn')} ج.م`} icon={<Wallet className="w-5 h-5" />} variant="danger" />
+          <KpiCard title="مصروفات غير محددة" value={summary.totalExpenseCount.toLocaleString('ar-EG-u-nu-latn')} subtitle={`${summary.totalExpenseAmount.toLocaleString('ar-EG-u-nu-latn')} ج.م`} icon={<CreditCard className="w-5 h-5" />} variant="danger" />
+          <KpiCard title="إجمالي المتأثر" value={`${summary.totalAmount.toLocaleString('ar-EG-u-nu-latn')} ج.م`} subtitle="يحتاج تصحيح" icon={<TrendingUp className="w-5 h-5" />} variant="primary" />
         </div>
       )}
 
@@ -399,7 +399,7 @@ export default function UnspecifiedPaymentMethodsPage() {
                     <TableCell className="py-4"><Checkbox checked={selectedIds.has(t.ID)} onCheckedChange={() => toggleSelect(t.ID)} className="border-border" /></TableCell>
                     <TableCell className="text-foreground"><div className="flex flex-col"><span>{t.invDate}</span><span className="text-xs text-muted-foreground">{t.invTime}</span></div></TableCell>
                     <TableCell><TypeBadge type={t.invType} /></TableCell>
-                    <TableCell className="font-medium text-foreground">{t.GrandTolal.toLocaleString()} ج.م</TableCell>
+                    <TableCell className="font-medium text-foreground">{t.GrandTolal.toLocaleString('ar-EG-u-nu-latn')} ج.م</TableCell>
                     <TableCell className="text-foreground">{t.CategoryName}</TableCell>
                     <TableCell className="text-muted-foreground max-w-xs truncate">{t.Notes || '-'}</TableCell>
                     <TableCell className="text-foreground">{t.UserName || 'غير معروف'}</TableCell>
@@ -448,8 +448,8 @@ export default function UnspecifiedPaymentMethodsPage() {
             <div className="space-y-6">
               {/* Summary */}
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                <div className="p-4 rounded-lg bg-muted/50"><p className="text-xs text-muted-foreground">المعاملات المفحوصة</p><p className="text-xl font-bold text-foreground">{diagnosticData.summary.totalTransactionsScanned.toLocaleString()}</p></div>
-                <div className="p-4 rounded-lg bg-destructive-soft border border-destructive/20"><p className="text-xs text-destructive">غير محددة</p><p className="text-xl font-bold text-destructive">{diagnosticData.summary.unspecifiedCount.toLocaleString()}</p></div>
+                <div className="p-4 rounded-lg bg-muted/50"><p className="text-xs text-muted-foreground">المعاملات المفحوصة</p><p className="text-xl font-bold text-foreground">{diagnosticData.summary.totalTransactionsScanned.toLocaleString('ar-EG-u-nu-latn')}</p></div>
+                <div className="p-4 rounded-lg bg-destructive-soft border border-destructive/20"><p className="text-xs text-destructive">غير محددة</p><p className="text-xl font-bold text-destructive">{diagnosticData.summary.unspecifiedCount.toLocaleString('ar-EG-u-nu-latn')}</p></div>
                 <div className="p-4 rounded-lg bg-muted/50"><p className="text-xs text-muted-foreground">النسبة</p><p className="text-xl font-bold text-foreground">{diagnosticData.summary.unspecifiedPercentage.toFixed(2)}%</p></div>
                 <div className="p-4 rounded-lg bg-muted/50"><p className="text-xs text-muted-foreground">أقدم تاريخ</p><p className="text-sm font-bold text-foreground">{diagnosticData.summary.earliestUnspecifiedDate || 'N/A'}</p></div>
               </div>

@@ -95,7 +95,7 @@ export default function InventoryPage() {
   });
 
   const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleDateString('ar-EG', {
+    return new Date(dateString).toLocaleDateString('ar-EG-u-nu-latn', {
       year: 'numeric',
       month: 'short',
       day: 'numeric',
@@ -103,7 +103,7 @@ export default function InventoryPage() {
   };
 
   const formatNumber = (num: number) => {
-    return new Intl.NumberFormat('ar-EG').format(num);
+    return new Intl.NumberFormat('ar-EG-u-nu-latn').format(num);
   };
 
   return (

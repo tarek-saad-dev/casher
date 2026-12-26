@@ -1,4 +1,4 @@
-const money = new Intl.NumberFormat('ar-EG', {
+const money = new Intl.NumberFormat('ar-EG-u-nu-latn', {
   minimumFractionDigits: 2, maximumFractionDigits: 2,
 });
 

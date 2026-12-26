@@ -19,7 +19,7 @@ type Report = Parameters<typeof receiptAuditCsv>[0] & {
 const labels = { verified: 'موثّق بالمصدر', review: 'يحتاج مراجعة', unchanged: 'بلا تغيير مقترح' } as const;
 const recorded = { invoice: 'تحصيل فاتورة', 'employee-mirror': 'قيد موظف', 'coded-category': 'تصنيف مسجل', unclassified: 'غير مصنف' } as const;
 const evidence = { 'cash-peer': 'حركة الصادر المقابلة', 'ledger-credit': 'قيد دفتر الموظفين', settlement: 'معرف التسوية' } as const;
-const format = new Intl.NumberFormat('ar-EG', { style: 'currency', currency: 'EGP' });
+const format = new Intl.NumberFormat('ar-EG-u-nu-latn', { style: 'currency', currency: 'EGP' });
 const money = (cents: number) => format.format(cents / 100);
 
 export default function ReceiptAuditView() {
@@ -140,11 +140,11 @@ export function BranchReceiptAudit({ branchId, branchName, query, showTipDetail 
         const inScope = new Set(result.rows.filter(row => row.status === 'review').map(row => row.id));
         if (tokens.some(token => !/^[1-9]\d{0,9}$/.test(token)) || ids.length > 20
           || new Set(ids).size !== ids.length || ids.some(id => !inScope.has(id))) {
-          setTraceError('ادخل من ١ إلى ٢٠ رقم حركة مختلفة من حركات المراجعة في النطاق الحالي.'); return;
+          setTraceError('ادخل من 1 إلى 20 رقم حركة مختلفة من حركات المراجعة في النطاق الحالي.'); return;
         }
         setTrace(null); setTraceError(''); setTraceIds(ids);
       }}>
-        <label>أرقام حركات المراجعة (حتى ٢٠، مفصولة بفاصلة)
+        <label>أرقام حركات المراجعة (حتى 20، مفصولة بفاصلة)
           <input className="m-2 rounded border p-2" value={traceSelection} onChange={event => setTraceSelection(event.target.value)} />
         </label><button type="submit" className="rounded border px-3 py-2">تتبّع الحركات المحددة</button>
       </form>}

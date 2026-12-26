@@ -101,7 +101,7 @@ export default function ShiftCloseReconPanel({
   }, [countedAmounts, visibleMethods]);
 
   const formatCurrency = (amount: number) =>
-    new Intl.NumberFormat('ar-EG', {
+    new Intl.NumberFormat('ar-EG-u-nu-latn', {
       style: 'decimal',
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,

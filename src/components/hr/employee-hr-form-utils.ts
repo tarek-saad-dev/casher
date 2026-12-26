@@ -399,10 +399,10 @@ export function schedulePreviewText(form: EmployeeHrFormState): string | null {
   if (form.employmentType === 'full_time') {
     if (form.dayOffPolicy === 'fixed_weekly') {
       const day = WEEKDAY_LABELS[parseInt(form.weeklyDayOff, 10)];
-      return `سيتم إنشاء جدول من ٦ أيام عمل ويوم إجازة${day ? ` (${day})` : ''}`;
+      return `سيتم إنشاء جدول من 6 أيام عمل ويوم إجازة${day ? ` (${day})` : ''}`;
     }
     if (form.dayOffPolicy === 'flexible_weekly') {
-      return 'سيتم إنشاء جدول ٧ أيام عمل، ويمكن ترحيل الإجازة أو تسجيلها يدويًا لاحقًا';
+      return 'سيتم إنشاء جدول 7 أيام عمل، ويمكن ترحيل الإجازة أو تسجيلها يدويًا لاحقًا';
     }
   }
   if (form.employmentType === 'part_time' && form.workingDays.length) {

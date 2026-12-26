@@ -212,7 +212,7 @@ async function loadUpcomingBooking(tenantId:string,accountId:string):Promise<Mem
     const service=(b.servicesSummary??b.services.map(x=>x.nameAr).filter(Boolean).join('، '))||'حجز CUT Salon';
     const start=b.startDateTime?new Date(b.startDateTime):null;
     const date=start&&Number.isFinite(start.getTime())
-      ?new Intl.DateTimeFormat('ar-EG',{timeZone:'Africa/Cairo',weekday:'long',day:'numeric',month:'long',hour:'numeric',minute:'2-digit'}).format(start)
+      ?new Intl.DateTimeFormat('ar-EG-u-nu-latn',{timeZone:'Africa/Cairo',weekday:'long',day:'numeric',month:'long',hour:'numeric',minute:'2-digit'}).format(start)
       :[b.workDate,b.time].filter(Boolean).join(' ')||'موعد قادم';
     return {service:service.slice(0,150),date:date.slice(0,80),branch:(b.branch?.branchName||'CUT Salon').slice(0,80)};
   }catch{return null;}

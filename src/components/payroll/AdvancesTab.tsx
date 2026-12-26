@@ -21,7 +21,7 @@ interface DeductionRow {
 }
 
 function fmt(n: number) {
-  return n.toLocaleString('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ج.م';
+  return n.toLocaleString('ar-EG-u-nu-latn', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ج.م';
 }
 function today()      { return new Date().toISOString().slice(0, 10); }
 function firstOfMonth() {

@@ -14,7 +14,7 @@ function entry(id:number, entryReason:EmpLedgerEntryRow['entryReason'], amount:n
  attendanceId:null,notes:entryReason==='bonus'?'تارجت إضافي بتاريخ '+entryDate:null,isVoided:false,
  voidReason:null,createdByUserId:null,createdAt:entryDate,updatedAt:null,branchId:1,branchCode:'GLEEM',branchName:'جليم'};
 }
-const money=(n:number)=>new Intl.NumberFormat('ar-EG',{maximumFractionDigits:2}).format(n)+' ج.م';
+const money=(n:number)=>new Intl.NumberFormat('ar-EG-u-nu-latn',{maximumFractionDigits:2}).format(n)+' ج.م';
 function targetDetails(){
  const target=screen.getByText('التارجت').closest('details');
  if(!target) throw Error('target details missing');

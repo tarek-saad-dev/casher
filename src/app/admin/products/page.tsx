@@ -113,7 +113,7 @@ function MobileField({ label, children, className = '' }: { label: string; child
 }
 
 const money = (n: number | null | undefined) =>
-  n == null ? '—' : `${Number(n).toLocaleString('ar-EG', { maximumFractionDigits: 2 })} ج.م`;
+  n == null ? '—' : `${Number(n).toLocaleString('ar-EG-u-nu-latn', { maximumFractionDigits: 2 })} ج.م`;
 
 const numOrNull = (v: string): number | null => {
   const t = v.trim();
@@ -125,7 +125,7 @@ const numOrNull = (v: string): number | null => {
 function formatDate(iso: string | null | undefined): string {
   if (!iso) return '—';
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short' });
+  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('ar-EG-u-nu-latn', { dateStyle: 'short', timeStyle: 'short' });
 }
 
 function csvCell(v: unknown): string {

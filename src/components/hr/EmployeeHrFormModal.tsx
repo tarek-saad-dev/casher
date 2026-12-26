@@ -534,7 +534,7 @@ export default function EmployeeHrFormModal({
           {/* SECTION 1 */}
           <section className="space-y-4">
             <h3 className="text-sm font-semibold text-foreground border-b border-border pb-2">
-              ١ — البيانات الأساسية
+              1 — البيانات الأساسية
             </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -917,7 +917,7 @@ export default function EmployeeHrFormModal({
           <section className="space-y-4">
             <h3 className="text-sm font-semibold text-foreground border-b border-border pb-2 flex items-center gap-2">
               <Clock className="w-4 h-4 text-primary" />
-              ٢ — مواعيد وأيام العمل
+              2 — مواعيد وأيام العمل
             </h3>
 
             {form.employmentType === 'freelance' && (
@@ -1051,7 +1051,7 @@ export default function EmployeeHrFormModal({
             >
               <span className="flex items-center gap-2">
                 <Briefcase className="w-4 h-4 text-primary" />
-                ٣ — بيانات إضافية اختيارية
+                3 — بيانات إضافية اختيارية
               </span>
               {optionalOpen ? (
                 <ChevronUp className="w-4 h-4" />

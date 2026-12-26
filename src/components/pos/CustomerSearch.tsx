@@ -82,7 +82,7 @@ export default function CustomerSearch({
 
   const formatBirthDate = (dateStr: string | null) => {
     if (!dateStr) return null;
-    return new Date(dateStr).toLocaleDateString('ar-EG', { day: 'numeric', month: 'long', year: 'numeric' });
+    return new Date(dateStr).toLocaleDateString('ar-EG-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' });
   };
 
   const effectiveSelected = useMemo(() => {

@@ -163,7 +163,7 @@ export function SuccessView({
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
           {businessName} · {core.tenantCode} · {SUBSCRIPTION_STATUS_LABELS[core.subscriptionStatus] ?? core.subscriptionStatus}
-          {core.trialEndsAt ? ` حتى ${new Date(core.trialEndsAt).toLocaleDateString('ar-EG')}` : ''}
+          {core.trialEndsAt ? ` حتى ${new Date(core.trialEndsAt).toLocaleDateString('ar-EG-u-nu-latn')}` : ''}
         </p>
       </section>
 

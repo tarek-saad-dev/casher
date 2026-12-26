@@ -1,8 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Users, Loader2, AlertCircle, TrendingUp, TrendingDown, ShieldAlert, Languages } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { Users, Loader2, AlertCircle, TrendingUp, TrendingDown, ShieldAlert } from 'lucide-react';
 import EmployeeAdvanceCard from './EmployeeAdvanceCard';
 import type { EmployeeAdvanceData } from '@/lib/types';
 import {
@@ -20,7 +19,7 @@ export default function EmployeeAdvancesSection({ year, month }: EmployeeAdvance
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [visibleCards, setVisibleCards] = useState<Set<number>>(new Set());
-  const [numberScript, setNumberScript] = useState<NumberScript>('arab');
+  const numberScript: NumberScript = 'latin';
 
   useEffect(() => {
     fetchEmployeeAdvances();
@@ -119,17 +118,6 @@ export default function EmployeeAdvancesSection({ year, month }: EmployeeAdvance
             </div>
             <h3 className="text-2xl font-bold text-foreground tracking-tight">سلف الموظفين</h3>
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setNumberScript((s) => (s === 'arab' ? 'latin' : 'arab'))}
-            className="gap-2 border-border bg-muted text-foreground hover:bg-surface-muted hover:text-foreground shrink-0"
-            title={numberScript === 'arab' ? 'التبديل إلى أرقام إنجليزية (0-9)' : 'التبديل إلى أرقام عربية (٠-٩)'}
-          >
-            <Languages className="h-4 w-4" />
-            {numberScript === 'arab' ? '0-9' : '٠-٩'}
-          </Button>
         </div>
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">

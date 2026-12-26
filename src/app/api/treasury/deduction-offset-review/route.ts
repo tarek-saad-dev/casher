@@ -34,7 +34,7 @@ export async function GET(request: NextRequest) {
     const businessDayOnly = from === null && to === null && date(businessDay);
     const validRange = date(from) && date(to) && from <= to && (Date.parse(to) - Date.parse(from)) / 86400000 < 62;
     if ((!validRange && !businessDayOnly) || (businessDay !== null && !date(businessDay)) || Number.isNaN(shiftMoveId) || Number.isNaN(userId)) {
-      return json({ error: 'اختار فترة صحيحة لا تزيد عن ٦٢ يوم.' }, 400);
+      return json({ error: 'اختار فترة صحيحة لا تزيد عن 62 يوم.' }, 400);
     }
     const db = await getPool();
     const tenantId = await tenantIdForBranchContext(branch, db);

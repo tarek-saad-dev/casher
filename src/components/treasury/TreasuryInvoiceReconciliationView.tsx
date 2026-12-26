@@ -11,7 +11,7 @@ type Report = NonNullable<ReturnType<typeof buildTreasuryInvoiceReconciliation>>
   branchName: string;
   treasuryFilters: { newDay: string | null; shiftMoveId: number | null; userId: number | null; businessDayCashOnly: boolean };
 };
-const money = new Intl.NumberFormat('ar-EG', { style: 'currency', currency: 'EGP' });
+const money = new Intl.NumberFormat('ar-EG-u-nu-latn', { style: 'currency', currency: 'EGP' });
 const formatted = (amount: number | null) => amount === null ? '—' : money.format(amount);
 const labels: Record<ReconciliationBasis, string> = {
   both: 'فاتورة وتحصيل في النطاقين',
@@ -145,7 +145,7 @@ function BranchReport({ branchId, branchName, initialQuery }: {
         {report.rows.length === 0 && <p className="p-3">لا توجد فواتير في النطاق.</p>}
         <div className="flex justify-between border-t p-3 text-sm">
           <button type="button" className="disabled:opacity-40" disabled={offset === 0} onClick={() => setOffset(offset - 50)}>السابق</button>
-          <span>{report.rows.length.toLocaleString('ar-EG')} فاتورة</span>
+          <span>{report.rows.length.toLocaleString('ar-EG-u-nu-latn')} فاتورة</span>
           <button type="button" className="disabled:opacity-40" disabled={offset + 50 >= report.rows.length} onClick={() => setOffset(offset + 50)}>التالي</button>
         </div>
       </div>

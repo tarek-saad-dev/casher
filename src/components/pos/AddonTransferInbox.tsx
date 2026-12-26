@@ -15,7 +15,7 @@ type Preview = {
 };
 
 function cairoTime(iso: string) {
-  return new Intl.DateTimeFormat('ar-EG', {
+  return new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
     timeZone: 'Africa/Cairo',
     hour: 'numeric', minute: '2-digit', hour12: true,
   }).format(new Date(iso));

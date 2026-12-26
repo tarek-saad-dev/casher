@@ -98,7 +98,7 @@ const PNL_LABELS: Record<PnlImpact | 'mixed', string> = {
 };
 
 function formatMoney(n: number) {
-  return n.toLocaleString('ar-EG', { maximumFractionDigits: 2 });
+  return n.toLocaleString('ar-EG-u-nu-latn', { maximumFractionDigits: 2 });
 }
 
 function FlowBadge({ value, variant = 'group' }: { value: string; variant?: 'group' | 'kind' | 'pnl' }) {
@@ -501,8 +501,8 @@ export default function ClassificationLabPage() {
         </div>
         {meta && (
           <p className="mt-2 text-xs text-muted-foreground">
-            {meta.totalMatchingRows.toLocaleString('ar-EG')} حركة مطابقة
-            {rowsPartial && ` · تحليل الصفوف على ${analysisRows.length.toLocaleString('ar-EG')} صف (عينة)`}
+            {meta.totalMatchingRows.toLocaleString('ar-EG-u-nu-latn')} حركة مطابقة
+            {rowsPartial && ` · تحليل الصفوف على ${analysisRows.length.toLocaleString('ar-EG-u-nu-latn')} صف (عينة)`}
           </p>
         )}
       </div>
@@ -536,7 +536,7 @@ export default function ClassificationLabPage() {
 
           {/* KPIs */}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-5">
-            <KpiCard title="إجمالي الصفوف" value={kpis.totalRows.toLocaleString('ar-EG')} variant="info" icon={<BarChart3 className="h-5 w-5" />} />
+            <KpiCard title="إجمالي الصفوف" value={kpis.totalRows.toLocaleString('ar-EG-u-nu-latn')} variant="info" icon={<BarChart3 className="h-5 w-5" />} />
             <KpiCard title="إجمالي المبلغ" value={`${formatMoney(kpis.totalAmount)} ج.م`} variant="primary" />
             <KpiCard title="يحتاج مراجعة" value={kpis.needsReviewCount} subtitle={`${kpis.needsReviewPct.toFixed(1)}%`} variant="warning" icon={<AlertTriangle className="h-5 w-5" />} />
             <KpiCard title="ثقة منخفضة" value={kpis.lowConfidenceCount} variant="danger" />

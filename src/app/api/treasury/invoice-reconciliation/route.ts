@@ -51,7 +51,7 @@ export async function GET(request: NextRequest) {
       || (Date.parse(toDate) - Date.parse(fromDate)) / 86400000 >= 62
       || (newDay !== null && !validDate(newDay)) || (businessDayCashOnly && newDay === null)
       || Number.isNaN(shiftMoveId) || Number.isNaN(userId)) {
-      return json({ error: 'اختار فترة صحيحة لا تزيد عن ٦٢ يوم وفلاتر خزنة صالحة.' }, 400);
+      return json({ error: 'اختار فترة صحيحة لا تزيد عن 62 يوم وفلاتر خزنة صالحة.' }, 400);
     }
     const db = await getPool();
     const tenantId = await tenantIdForBranchContext(branch, db);

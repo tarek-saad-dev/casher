@@ -53,8 +53,8 @@ describe('monthly product report page', () => {
     })));
     render(<ProductsReportPage />);
     await screen.findByText('شامبو');
-    expect(screen.getByText(/إجمالي الوحدات المباعة/).textContent).toContain((2.5).toLocaleString('ar-EG'));
-    for (const label of ['البائع المثبت', 'تارجت البائع (٢٠٪)', 'المدفوع المثبت', 'المتبقي',
+    expect(screen.getByText(/إجمالي الوحدات المباعة/).textContent).toContain((2.5).toLocaleString('ar-EG-u-nu-latn'));
+    for (const label of ['البائع المثبت', 'تارجت البائع (20%)', 'المدفوع المثبت', 'المتبقي',
       'تكلفة الشراء وقت البيع', 'صافي ربح المنتجات']) {
       expect(screen.getByText(label).nextElementSibling?.textContent).toBe('غير متاح');
     }

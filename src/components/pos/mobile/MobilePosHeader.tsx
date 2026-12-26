@@ -52,7 +52,7 @@ export default function MobilePosHeader({
   useEffect(() => {
     const update = () => {
       setTime(
-        new Date().toLocaleTimeString('ar-EG', {
+        new Date().toLocaleTimeString('ar-EG-u-nu-latn', {
           hour: '2-digit',
           minute: '2-digit',
         }),

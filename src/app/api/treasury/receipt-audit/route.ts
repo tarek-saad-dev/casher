@@ -68,7 +68,7 @@ export async function GET(request: NextRequest) {
       return json({ error: 'صفحة تفاصيل الوارد مش متاحة.' }, 400);
     }
     const trace = parseTraceIds(query.get('traceIds'));
-    if (trace === false) return json({ error: 'اختار من حركة واحدة إلى ٢٠ حركة مختلفة.' }, 400);
+    if (trace === false) return json({ error: 'اختار من حركة واحدة إلى 20 حركة مختلفة.' }, 400);
     const dateFrom = query.get('dateFrom'), dateTo = query.get('dateTo'), newDay = query.get('newDay');
     const shiftMoveId = id(query.get('shiftMoveId')), userId = id(query.get('userId'));
     const rawMethod = query.get('paymentMethodKey') ?? query.get('paymentMethodId');
@@ -76,7 +76,7 @@ export async function GET(request: NextRequest) {
     const validRange = date(dateFrom) && date(dateTo) && dateFrom <= dateTo && (Date.parse(dateTo) - Date.parse(dateFrom)) / 86400000 < 62;
     if ((!validRange && !(dateFrom === null && dateTo === null && date(newDay)))
       || (newDay !== null && !date(newDay)) || Number.isNaN(shiftMoveId) || Number.isNaN(userId) || Number.isNaN(method)) {
-      return json({ error: 'اختار يوم عمل أو فترة كاملة لا تزيد عن ٦٢ يوم.' }, 400);
+      return json({ error: 'اختار يوم عمل أو فترة كاملة لا تزيد عن 62 يوم.' }, 400);
     }
 
     const pool = await getPool();

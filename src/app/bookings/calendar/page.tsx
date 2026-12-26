@@ -274,7 +274,7 @@ export default function BookingsCalendarPage() {
     ? bookings
     : bookings.filter(b => b.AssignedEmpID === parseInt(filterEmpId));
 
-  const dateLabel = new Date(viewDate).toLocaleDateString('ar-EG', {
+  const dateLabel = new Date(viewDate).toLocaleDateString('ar-EG-u-nu-latn', {
     weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
   });
 

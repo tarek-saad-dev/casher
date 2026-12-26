@@ -25,7 +25,7 @@ import type {
 
 function fmt(n: number): string {
   const v = isNaN(n) || !isFinite(n) ? 0 : n;
-  return new Intl.NumberFormat('ar-EG', {
+  return new Intl.NumberFormat('ar-EG-u-nu-latn', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(v) + ' ج.م';
@@ -33,7 +33,7 @@ function fmt(n: number): string {
 
 function fmtDate(iso: string): string {
   try {
-    return new Date(iso + 'T00:00:00').toLocaleDateString('ar-EG', {
+    return new Date(iso + 'T00:00:00').toLocaleDateString('ar-EG-u-nu-latn', {
       year: 'numeric', month: 'short', day: 'numeric', weekday: 'short',
     });
   } catch {

@@ -6,7 +6,7 @@ const http = require('http');
 const testData = {
   invID: 999,
   invDate: new Date().toISOString().split('T')[0],
-  invTime: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
+  invTime: new Date().toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' }),
   customerName: 'عميل تجريبي',
   customerPhone: '01234567890',
   SubTotal: 200,

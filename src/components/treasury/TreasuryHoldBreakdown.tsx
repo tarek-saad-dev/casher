@@ -9,7 +9,7 @@ type LedgerAmounts = {
 };
 type LedgerResult = { key: string; amounts: LedgerAmounts | null };
 
-const money = new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const money = new Intl.NumberFormat('ar-EG-u-nu-latn', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export interface TreasuryHoldBreakdownFilters {
   newDay: string | null;

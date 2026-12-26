@@ -223,7 +223,7 @@ export default function BookingDetailPage({ params }: { params: Promise<{ id: st
           </button>
           <div>
             <h1 className="text-base font-black text-foreground">تفاصيل الحجز #{booking.BookingID}</h1>
-            <p className="text-xs text-muted-foreground">{new Date(booking.BookingDate).toLocaleDateString('ar-EG', { weekday:'long', year:'numeric', month:'long', day:'numeric' })}</p>
+            <p className="text-xs text-muted-foreground">{new Date(booking.BookingDate).toLocaleDateString('ar-EG-u-nu-latn', { weekday:'long', year:'numeric', month:'long', day:'numeric' })}</p>
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -292,7 +292,7 @@ export default function BookingDetailPage({ params }: { params: Promise<{ id: st
               <InfoRow icon={<User size={14} className="text-muted-foreground"/>} label="العميل" value={booking.ClientName || '—'} />
               <InfoRow icon={<Phone size={14} className="text-muted-foreground"/>} label="الجوال" value={booking.ClientMobile || '—'} />
               <InfoRow icon={<Scissors size={14} className="text-muted-foreground"/>} label="الحلاق" value={booking.EmpName || 'غير محدد'} />
-              <InfoRow icon={<Calendar size={14} className="text-muted-foreground"/>} label="التاريخ" value={new Date(booking.BookingDate).toLocaleDateString('ar-EG')} />
+              <InfoRow icon={<Calendar size={14} className="text-muted-foreground"/>} label="التاريخ" value={new Date(booking.BookingDate).toLocaleDateString('ar-EG-u-nu-latn')} />
               <InfoRow icon={<Clock size={14} className="text-muted-foreground"/>} label="الوقت" value={`${String(booking.StartTime).slice(0,5)}${booking.EndTime ? ' — ' + String(booking.EndTime).slice(0,5) : ''}`} />
               <InfoRow icon={<Edit2 size={14} className="text-muted-foreground"/>} label="المصدر" value={SOURCE_LABELS[booking.Source] ?? booking.Source} />
             </div>

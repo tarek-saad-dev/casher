@@ -92,7 +92,7 @@ const statusOptions: Record<View, Array<{ value: Status; label: string }>> = {
   ],
 };
 
-const countFormat = new Intl.NumberFormat('ar-EG');
+const countFormat = new Intl.NumberFormat('ar-EG-u-nu-latn');
 function isCount(v: unknown): v is number {
   return typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
 }
@@ -151,7 +151,7 @@ function dateLabel(value: string | null): string {
   if (!value) return '—';
   const d = new Date(value);
   return Number.isFinite(d.getTime())
-    ? d.toLocaleDateString('ar-EG', { year: 'numeric', month: 'short', day: 'numeric' })
+    ? d.toLocaleDateString('ar-EG-u-nu-latn', { year: 'numeric', month: 'short', day: 'numeric' })
     : '—';
 }
 function numberLabel(n: number) {

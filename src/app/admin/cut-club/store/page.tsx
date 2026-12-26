@@ -427,7 +427,7 @@ export default function StorePage() {
     }
   };
 
-  const formatNumber = (num: number) => new Intl.NumberFormat('ar-EG').format(num);
+  const formatNumber = (num: number) => new Intl.NumberFormat('ar-EG-u-nu-latn').format(num);
 
   return (
     <div className="min-h-full bg-background text-foreground">

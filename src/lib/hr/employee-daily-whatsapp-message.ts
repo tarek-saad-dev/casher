@@ -56,7 +56,7 @@ function money(value: number | null | undefined): string {
 /** Short day header like: الأحد · 6 يوليو 2026 */
 export function formatWorkDateHeadingAr(workDate: string, dayNameAr: string): string {
   const d = new Date(`${workDate}T12:00:00`);
-  const dayNum = d.toLocaleDateString('ar-EG', {
+  const dayNum = d.toLocaleDateString('ar-EG-u-nu-latn', {
     day: 'numeric',
     month: 'long',
     year: 'numeric',

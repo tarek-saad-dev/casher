@@ -29,7 +29,7 @@ export function PrintQueueTicketModal({
   // Format time for display (12-hour format with AM/PM in Arabic)
   const formatTime = (dateStr: string) => {
     const date = new Date(dateStr);
-    return date.toLocaleTimeString('ar-EG', {
+    return date.toLocaleTimeString('ar-EG-u-nu-latn', {
       hour: '2-digit',
       minute: '2-digit',
       hour12: true,
@@ -45,7 +45,7 @@ export function PrintQueueTicketModal({
       month: 'long',
       day: 'numeric',
     };
-    return date.toLocaleDateString('ar-EG', options);
+    return date.toLocaleDateString('ar-EG-u-nu-latn', options);
   };
 
   // Get customer display name

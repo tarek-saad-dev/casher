@@ -27,11 +27,11 @@ type BillingPayload = {
 };
 
 function money(value: number): string {
-  return new Intl.NumberFormat('ar-EG', { maximumFractionDigits: 2 }).format(value) + ' ج.م';
+  return new Intl.NumberFormat('ar-EG-u-nu-latn', { maximumFractionDigits: 2 }).format(value) + ' ج.م';
 }
 function date(value: string | null): string {
   if (!value || !Number.isFinite(Date.parse(value))) return 'غير محدد';
-  return new Date(value).toLocaleDateString('ar-EG', {timeZone:'Africa/Cairo', day:'numeric',month:'long',year:'numeric'});
+  return new Date(value).toLocaleDateString('ar-EG-u-nu-latn', {timeZone:'Africa/Cairo', day:'numeric',month:'long',year:'numeric'});
 }
 const STATUS: Record<string, string> = {
   pending: 'بانتظار مراجعة الفريق', contacted: 'تم التواصل', rejected: 'مرفوض',

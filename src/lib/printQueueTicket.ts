@@ -138,7 +138,7 @@ function buildReceiptHtml(data: QueueTicketPrintData): string {
   } = data;
 
   const dateLabel = queueDate
-    ? new Date(queueDate).toLocaleDateString('ar-EG', {
+    ? new Date(queueDate).toLocaleDateString('ar-EG-u-nu-latn', {
         weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
       })
     : null;

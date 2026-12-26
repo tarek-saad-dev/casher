@@ -44,7 +44,7 @@ interface Props {
 function formatDate(val: string | null | undefined): string {
   if (!val) return '—';
   try {
-    return new Date(val).toLocaleDateString('ar-EG', {
+    return new Date(val).toLocaleDateString('ar-EG-u-nu-latn', {
       year: 'numeric', month: 'short', day: 'numeric',
     });
   } catch { return val; }
@@ -53,7 +53,7 @@ function formatDate(val: string | null | undefined): string {
 function formatDateTime(val: string | null | undefined): string {
   if (!val) return '—';
   try {
-    return new Date(val).toLocaleString('ar-EG', {
+    return new Date(val).toLocaleString('ar-EG-u-nu-latn', {
       year: 'numeric', month: 'short', day: 'numeric',
       hour: '2-digit', minute: '2-digit',
     });
@@ -452,7 +452,7 @@ export function FollowUpDetailPopover({ fu }: { fu: FollowUpData }) {
             بواسطة: {fu.contactedByUserName || '—'}
           </p>
           <p className="text-muted-foreground">
-            {fu.contactedAt ? new Date(fu.contactedAt).toLocaleString('ar-EG', {
+            {fu.contactedAt ? new Date(fu.contactedAt).toLocaleString('ar-EG-u-nu-latn', {
               year: 'numeric', month: 'short', day: 'numeric',
               hour: '2-digit', minute: '2-digit',
             }) : '—'}

@@ -61,7 +61,7 @@ export default function WhatsAppDiagnosticsPage() {
       const res = await fetch('/api/admin/whatsapp/status');
       const data = await res.json() as StatusData;
       setStatusData(data);
-      setLastCheck(new Date().toLocaleTimeString('ar-EG'));
+      setLastCheck(new Date().toLocaleTimeString('ar-EG-u-nu-latn'));
     } catch {
       setStatusData(null);
     } finally {

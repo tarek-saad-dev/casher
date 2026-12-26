@@ -10,14 +10,14 @@ it('shows the cash-in source amounts without calling them partner profit or addi
   ]} />);
   expect(html).toContain('تفصيل إجمالي الوارد');
   expect(html).toContain('مبيعات المنتجات');
-  expect(html).toContain('٣٠٫٠٠');
+  expect(html).toContain('30.00');
   expect(html).toContain('ترحيل المرتبات الدفتري بلا حركة خزنة مش داخل في الإجمالي');
 });
 
 it('does not surface irreconcilable figures as zero or substitute categories', () => {
   const html = renderToStaticMarkup(<TreasuryDailyIncomeSources total={100} sources={null} />);
   expect(html).toContain('تعذر مطابقة تفاصيل الوارد');
-  expect(html).not.toContain('١٠٠٫٠٠');
+  expect(html).not.toContain('100.00');
 });
 
 const periodSummary = {
@@ -40,23 +40,23 @@ it('shows current net in a green comparison above the separate receipt sources w
   expect(html).toContain('text-success');
   expect(html).toContain('تحصيل خدمات فواتير الفترة');
   expect(html).toContain('تحصيل فواتير خدمات من فترات سابقة');
-  expect(html).toContain('٣٬١٣٠٫٠٠');
+  expect(html).toContain('3,130.00');
   expect(html).toContain('مبيعات المنتجات');
-  expect(html).toContain('١٢٢٬٣٠٧٫٣٨');
+  expect(html).toContain('122,307.38');
   expect(html).toContain('تحويلات داخلية بين طرق الدفع');
-  expect(html.match(/١٬٩٤٠٫٠٠/g)).toHaveLength(1);
+  expect(html.match(/1,940.00/g)).toHaveLength(1);
 });
 
 it('does not replace cash figures with invoice net, or turn mismatched snapshots into matches', () => {
   const html = renderToStaticMarkup(<TreasuryDailyIncomeSources
     total={122307.38} sources={liveSources} periodSummary={{ ...periodSummary, employeeInvoiceNet: 120000 }} />);
-  expect(html).toContain('١٢٠٬٠٠٠٫٠٠');
-  expect(html).toContain('١٠٧٬٥٩٨٫٦٢');
+  expect(html).toContain('120,000.00');
+  expect(html).toContain('107,598.62');
 
   const stale = renderToStaticMarkup(<TreasuryDailyIncomeSources
     total={122307.38} sources={liveSources} periodSummary={{ ...periodSummary, totalCash: 120000 }} />);
   expect(stale).not.toContain('صافي خدمات فواتير الفترة');
-  expect(stale).toContain('١١٠٬٧٢٨٫٦٢');
+  expect(stale).toContain('110,728.62');
 });
 
 it('organizes proved gross cash exactly once and puts unproved معادلة in review', () => {
@@ -75,8 +75,8 @@ it('organizes proved gross cash exactly once and puts unproved معادلة in r
   expect(html).toContain('حركات تحتاج مراجعة');
   expect(html.indexOf('معادلة')).toBeGreaterThan(html.indexOf('حركات تحتاج مراجعة'));
   expect(html.match(/معادلة/g)).toHaveLength(1);
-  expect(html.match(/١٬٩٤٠٫٠٠/g)).toHaveLength(2);
-  expect(html.match(/١٢٢٬٣٠٧٫٣٨/g)).toHaveLength(1);
+  expect(html.match(/1,940.00/g)).toHaveLength(2);
+  expect(html.match(/122,307.38/g)).toHaveLength(1);
   expect(html).toContain('تحصيل فواتير خدمات من فترات سابقة');
 });
 
@@ -95,11 +95,11 @@ it('renders RTL subtotals above same-color child categories and keeps scoped aud
   expect(manager).toMatch(/data-cash-in-section="cash"[^>]*text-primary/);
   expect(manager).toMatch(/data-cash-in-section="employee"[^>]*text-info/);
   expect(manager).toMatch(/data-cash-in-section="review"[^>]*text-foreground/);
-  expect(manager.indexOf('٢٬١٤٧٫٠٠')).toBeLessThan(manager.indexOf('تمويل من موظف'));
+  expect(manager.indexOf('2,147.00')).toBeLessThan(manager.indexOf('تمويل من موظف'));
   expect(manager).toContain('إجمالي الوارد المسجل للمطابقة');
   expect(manager).toContain('مبالغ تخص الموظفين، مش ربح للمحل.');
   expect(manager).toContain('حركات للمطابقة، مش إيراد للمحل.');
-  expect(manager.match(/٤٬٨٣٢٫٠٠/g)).toHaveLength(1);
+  expect(manager.match(/4,832.00/g)).toHaveLength(1);
   expect(manager).toContain('dateFrom=2026-12-01&amp;dateTo=2026-12-21');
   expect(ordinary).not.toContain('receipt-audit');
   expect(ordinary).not.toContain('data-cash-in-section');
@@ -110,6 +110,6 @@ it('keeps raw period invoice reconciliation while showing only adjusted treasury
     rawTotalForPeriod={122307.38} sources={liveSources.filter(row => row.key !== 'internal-payment-transfers')}
     periodSummary={periodSummary} />);
   expect(html).toContain('صافي خدمات فواتير الفترة');
-  expect(html).toContain('١٢٠٬٣٦٧٫٣٨');
+  expect(html).toContain('120,367.38');
   expect(html).not.toContain('تحويلات داخلية بين طرق الدفع');
 });

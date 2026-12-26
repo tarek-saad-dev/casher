@@ -24,7 +24,7 @@ const PDF_CONFIG = {
 };
 
 const formatCurrency = (amount: number): string => {
-  return new Intl.NumberFormat('ar-EG', {
+  return new Intl.NumberFormat('ar-EG-u-nu-latn', {
     style: 'decimal',
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
@@ -32,7 +32,7 @@ const formatCurrency = (amount: number): string => {
 };
 
 const formatDate = (date: Date): string => {
-  return date.toLocaleDateString('ar-EG', {
+  return date.toLocaleDateString('ar-EG-u-nu-latn', {
     year: 'numeric',
     month: 'long',
     day: 'numeric',
@@ -48,7 +48,7 @@ interface PDFReportData {
 
 export async function generateMonthlyReportPDF(data: PDFReportData): Promise<Blob> {
   const { month, year, report, generatedBy = 'Hawai POS System' } = data;
-  const monthName = new Date(year, month - 1).toLocaleDateString('ar-EG', { month: 'long' });
+  const monthName = new Date(year, month - 1).toLocaleDateString('ar-EG-u-nu-latn', { month: 'long' });
   const monthNameEn = new Date(year, month - 1).toLocaleDateString('en-US', { month: 'long' });
 
   // Phase 1E: partner shares must come from the API response (branch-scoped),

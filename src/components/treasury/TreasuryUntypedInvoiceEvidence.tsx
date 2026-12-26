@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { UntypedTreasuryInvoiceBreakdown } from '@/lib/treasury/incomeBreakdown';
 
-const money = new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const money = new Intl.NumberFormat('ar-EG-u-nu-latn', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export default function TreasuryUntypedInvoiceEvidence({ query, branchId, amount }: {
   query: string;

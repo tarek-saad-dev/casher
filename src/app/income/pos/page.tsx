@@ -1017,7 +1017,7 @@ export default function PosPage() {
         const printData: PrintReceiptData = {
           invID: savedInvID,
           invDate: result.invDate || new Date().toISOString(),
-          invTime: result.invTime || new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
+          invTime: result.invTime || new Date().toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' }),
           customerName: state.customer?.Name,
           customerPhone: state.customer?.Mobile ?? undefined,
           SubTotal: totals.subTotal,

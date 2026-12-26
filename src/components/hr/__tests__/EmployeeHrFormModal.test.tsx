@@ -29,10 +29,10 @@ describe('EmployeeHrFormModal', () => {
     );
 
     expect(screen.getByText('إضافة موظف جديد')).toBeInTheDocument();
-    expect(screen.getByText('١ — البيانات الأساسية')).toBeInTheDocument();
+    expect(screen.getByText('1 — البيانات الأساسية')).toBeInTheDocument();
     expect(screen.getByText('دور الموظف')).toBeInTheDocument();
     expect(screen.getByText(/صورة الموظف/)).toBeInTheDocument();
-    expect(screen.getByText('٢ — مواعيد وأيام العمل')).toBeInTheDocument();
+    expect(screen.getByText('2 — مواعيد وأيام العمل')).toBeInTheDocument();
     expect(screen.getByText('دوام كامل')).toBeInTheDocument();
     expect(screen.getByText('فري لانس')).toBeInTheDocument();
   });
@@ -84,7 +84,7 @@ describe('EmployeeHrFormModal', () => {
 
     fireEvent.click(screen.getAllByText('إجازة أسبوعية مرنة')[0]!);
     expect(
-      screen.getAllByText(/سيتم إنشاء جدول ٧ أيام عمل/).length,
+      screen.getAllByText(/سيتم إنشاء جدول 7 أيام عمل/).length,
     ).toBeGreaterThan(0);
   });
 });

@@ -737,7 +737,7 @@ export default function QuickExpenseModal({
                 className="rounded-xl border border-border bg-surface-muted/40 px-4 py-3"
               >
                 <p className="text-sm font-semibold text-foreground">
-                  سيتم تسجيل {parsedAmount?.toLocaleString('ar-EG')} جنيه
+                  سيتم تسجيل {parsedAmount?.toLocaleString('ar-EG-u-nu-latn')} جنيه
                 </p>
                 <p className="mt-1 text-sm text-muted-foreground">{selectedCategory?.CatName}</p>
                 <p className="mt-0.5 text-sm text-muted-foreground">

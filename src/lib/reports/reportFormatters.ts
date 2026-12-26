@@ -59,7 +59,7 @@ export function formatDurationAr(totalMinutes: number | null | undefined): strin
 }
 
 export function formatCurrencyAr(value: number): string {
-  return new Intl.NumberFormat('ar-EG', {
+  return new Intl.NumberFormat('ar-EG-u-nu-latn', {
     style: 'currency',
     currency: 'EGP',
     minimumFractionDigits: 2,
@@ -84,7 +84,7 @@ export function getArabicDayName(dateStr: string): string {
 
 export function getArabicMonthLabel(year: number, month: number): string {
   const d = new Date(Date.UTC(year, month - 1, 1, 12, 0, 0));
-  return d.toLocaleDateString('ar-EG', {
+  return d.toLocaleDateString('ar-EG-u-nu-latn', {
     month: 'long',
     year: 'numeric',
     timeZone: 'Africa/Cairo',
@@ -100,7 +100,7 @@ export function sanitizeFilenamePart(value: string): string {
 }
 
 export function getCairoGeneratedAtLabel(): string {
-  return new Date().toLocaleString('ar-EG', {
+  return new Date().toLocaleString('ar-EG-u-nu-latn', {
     timeZone: 'Africa/Cairo',
     year: 'numeric',
     month: 'long',

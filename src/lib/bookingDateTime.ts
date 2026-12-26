@@ -18,7 +18,7 @@ export interface NormalizedBookingTimes {
   // Display strings (Arabic format)
   startTimeDisplay: string;   // "10:30 م" or "10:30 PM"
   endTimeDisplay: string;     // "11:00 م" or "11:00 PM"
-  dateDisplay: string;        // "2026-06-12" or "١٢/٠٦/٢٠٢٦"
+  dateDisplay: string;        // "2026-06-12" or "12/06/2026"
 
   // Duration
   durationMinutes: number;
@@ -115,7 +115,7 @@ export function calculateEndTime(
  */
 export function formatTimeArabic(date: Date): string {
   try {
-    const parts = new Intl.DateTimeFormat("ar-EG", {
+    const parts = new Intl.DateTimeFormat("ar-EG-u-nu-latn", {
       timeZone: SALON_TZ,
       hour: "2-digit",
       minute: "2-digit",
@@ -141,7 +141,7 @@ export function formatTimeArabic(date: Date): string {
  */
 export function formatDateArabic(date: Date): string {
   try {
-    return new Intl.DateTimeFormat("ar-EG", {
+    return new Intl.DateTimeFormat("ar-EG-u-nu-latn", {
       timeZone: SALON_TZ,
       year: "numeric",
       month: "2-digit",
@@ -149,7 +149,7 @@ export function formatDateArabic(date: Date): string {
     }).format(date);
   } catch {
     // Fallback
-    return date.toLocaleDateString("ar-EG");
+    return date.toLocaleDateString("ar-EG-u-nu-latn");
   }
 }
 
@@ -198,7 +198,7 @@ export function normalizeBookingTimes(
   if (isDebugBooking) {
     console.log(`[BK-${bookingId}] START DATETIME:`, {
       iso: startDateTimeCairo.toISOString(),
-      localString: startDateTimeCairo.toLocaleString("ar-EG", { timeZone: SALON_TZ }),
+      localString: startDateTimeCairo.toLocaleString("ar-EG-u-nu-latn", { timeZone: SALON_TZ }),
       utcHours: startDateTimeCairo.getUTCHours(),
       utcMinutes: startDateTimeCairo.getUTCMinutes(),
     });
@@ -251,7 +251,7 @@ export function normalizeBookingTimes(
   if (isDebugBooking) {
     console.log(`[BK-${bookingId}] END DATETIME:`, {
       iso: endDateTimeCairo.toISOString(),
-      localString: endDateTimeCairo.toLocaleString("ar-EG", { timeZone: SALON_TZ }),
+      localString: endDateTimeCairo.toLocaleString("ar-EG-u-nu-latn", { timeZone: SALON_TZ }),
       actualDurationMinutes,
     });
   }
