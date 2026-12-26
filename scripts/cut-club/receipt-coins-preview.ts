@@ -19,6 +19,9 @@ moduleWithLoad._load = function patchedLoad(request: string, parent: unknown, is
   return originalModuleLoad.call(moduleWithLoad, request, parent, isMain);
 };
 
+type TplRow = { TenantId: string; BranchID: number | null; IsActive: boolean; Version: number; Content: string };
+type DetailRow = { ServiceName: string | null; EmpName: string | null };
+
 async function main() {
   const { getPool, closePool, sql } = await import('../../src/lib/db');
   const { renderTemplate } = await import('../../src/modules/messaging/templates/renderTemplate');
@@ -48,16 +51,18 @@ async function main() {
 
     const r = earn.recordset[0];
     if (!r) { console.log('No coin-earning invoice found.'); return; }
-    const pick = (rows: typeof tpl.recordset) =>
-      rows.find((t) => t.IsActive && t.TenantId === r.TenantId && t.BranchID === r.BranchID && t.Content?.trim())
-      ?? rows.find((t) => t.IsActive && t.TenantId === r.TenantId && t.BranchID == null && t.Content?.trim());
-    const chosen = pick(tpl.recordset);
+    const rows: TplRow[] = tpl.recordset as TplRow[];
+    const pick = () =>
+      rows.find((t: TplRow) => t.IsActive && t.TenantId === r.TenantId && t.BranchID === r.BranchID && t.Content?.trim())
+      ?? rows.find((t: TplRow) => t.IsActive && t.TenantId === r.TenantId && t.BranchID == null && t.Content?.trim());
+    const chosen = pick();
     const detail = await pool.request().input('inv', sql.Int, r.invID).input('t', sql.NVarChar(20), r.invType).query<{ ServiceName: string | null; EmpName: string | null }>(`
       SELECT p.ProName AS ServiceName, e.EmpName FROM dbo.TblinvServDetail d
       LEFT JOIN dbo.TblPro p ON p.ProID = d.ProID LEFT JOIN dbo.TblEmp e ON e.EmpID = d.EmpID
       WHERE d.invID = @inv AND d.invType = @t`);
-    const services = detail.recordset.map((d) => d.ServiceName).filter((x): x is string => !!x);
-    const employees = [...new Set(detail.recordset.map((d) => d.EmpName).filter((x): x is string => !!x))];
+    const details: DetailRow[] = detail.recordset as DetailRow[];
+    const services = details.map((d: DetailRow) => d.ServiceName).filter((x: string | null): x is string => !!x);
+    const employees = [...new Set(details.map((d: DetailRow) => d.EmpName).filter((x: string | null): x is string => !!x))];
     const vars = {
       customerName: 'أحمد', invoiceNumber: `INV-${r.invID}`, total: r.GrandTotal,
       employeeName: employees.join(' / ') || 'أحمد', services: services.length ? services : undefined,
