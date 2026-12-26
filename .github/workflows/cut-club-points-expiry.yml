@@ -8,18 +8,26 @@ name: CUT CLUB Points Expiry
 #            production DB first (msdb must show it checksummed and not damaged), then expires the old points: one ledger row
 #            per wallet, balance down by the same amount, nothing deleted. Then reruns the dry run, which
 #            should show almost nothing left to expire. Needs confirm=EXPIRE and a run_key (YYYYMMDD).
+#   nightly: owner approved 2026-12-26 02:06Z ("اه شغله لواحده"). Every night at 00:30 Cairo the same apply runs
+#            with today's date as run key (one ledger row per wallet per night, nothing deleted). No full backup
+#            each night: every change is a ledger row with the balance before and after, so it can be undone,
+#            and the first big run on 2026-12-25 had its backup. A safety brake counts first and stops before
+#            any write if a night is far above normal (more than 400 wallets or 20,000 points).
 
 on:
+  schedule:
+    - cron: '30 22 * * *'
   workflow_dispatch:
     inputs:
       action:
-        description: 'report (dry run, read only) or apply'
+        description: 'report (dry run, read only), apply (with backup) or nightly (the scheduled run, now)'
         required: true
         default: report
         type: choice
         options:
           - report
           - apply
+          - nightly
       confirm:
         description: 'Type EXPIRE to apply'
         required: false
@@ -42,8 +50,8 @@ concurrency:
 
 jobs:
   run:
-    name: CUT CLUB points expiry ${{ inputs.action }}
-    if: github.actor == 'tarek-saad-dev'
+    name: CUT CLUB points expiry ${{ inputs.action || 'nightly' }}
+    if: github.event_name == 'schedule' || github.actor == 'tarek-saad-dev'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -135,4 +143,29 @@ jobs:
           EXPIRY_DAYS="$EXPIRY_DAYS" EXPIRY_RUN_KEY="$EXPIRY_RUN_KEY" npx tsx scripts/cut-club/points-expiry-apply.ts
           echo "=== Dry run after apply ==="
           EXPIRY_DAYS="$EXPIRY_DAYS" npx tsx scripts/cut-club/points-expiry-report.ts
+          REMOTE
+
+      - name: Nightly expiry (no full backup, safety brake)
+        if: github.event_name == 'schedule' || inputs.action == 'nightly'
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          expiry_run_key="$(TZ=Africa/Cairo date +%Y%m%d)"
+          remote_dir="/home/casher/migration-runs/points-expiry-nightly-$RUN_KEY"
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "rm -rf '$remote_dir' && mkdir -p '$remote_dir'"
+          rsync -az --exclude '.git' --exclude '.env' --exclude '.env.local' --exclude '.env.production' \
+            --exclude '.env.production.local' --exclude 'node_modules' --exclude '.next' \
+            -e "ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes" ./ "$VPS_USER@$VPS_HOST:$remote_dir/"
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "REMOTE_DIR='$remote_dir' EXPIRY_RUN_KEY='$expiry_run_key' bash -s" <<'REMOTE'
+          set -euo pipefail
+          trap 'rm -rf "$REMOTE_DIR"' EXIT
+          cd "$REMOTE_DIR"
+          [[ -f /home/casher/app/.env ]] && { cp /home/casher/app/.env .env; chmod 600 .env; }
+          [[ -f /home/casher/app/.env.local ]] && { cp /home/casher/app/.env.local .env.local; chmod 600 .env.local; }
+          npm ci --no-audit --no-fund > .points-expiry-npm-install.log 2>&1 || { echo "Dependency installation failed." >&2; exit 20; }
+          echo "=== Nightly apply (run key $EXPIRY_RUN_KEY) ==="
+          EXPIRY_DAYS=90 EXPIRY_RUN_KEY="$EXPIRY_RUN_KEY" EXPIRY_MAX_WALLETS=400 EXPIRY_MAX_POINTS=20000 npx tsx scripts/cut-club/points-expiry-apply.ts
           REMOTE
