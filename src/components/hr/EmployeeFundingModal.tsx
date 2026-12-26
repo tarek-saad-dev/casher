@@ -12,8 +12,7 @@ import {
 } from '@/components/ui/select';
 import { getCairoMonthCloseAwareDate } from '@/lib/businessDate';
 
-const fmt = (n: number) =>
-  new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
+import { formatLedgerMoney as fmt, ledgerDisplayText } from './employee-ledger-display';
 
 interface PaymentMethodOption {
   PaymentID: number;
@@ -190,7 +189,7 @@ export default function EmployeeFundingModal({
               <SelectContent className="bg-surface border-border max-h-64">
                 {employees.map((e) => (
                   <SelectItem key={e.EmpID} value={String(e.EmpID)}>
-                    {e.EmpName}
+                    {ledgerDisplayText(e.EmpName)}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -213,7 +212,7 @@ export default function EmployeeFundingModal({
           <div>
             <label className="block text-sm font-medium mb-2">المبلغ</label>
             <Input
-              type="number" inputMode="decimal"
+              type="number" lang="en" dir="ltr" inputMode="decimal"
               min="0.01"
               step="0.01"
               value={amount}
@@ -237,7 +236,7 @@ export default function EmployeeFundingModal({
               <SelectContent className="bg-surface border-border">
                 {paymentMethods.map((pm) => (
                   <SelectItem key={pm.PaymentID} value={String(pm.PaymentID)}>
-                    {pm.PaymentMethod}
+                    {ledgerDisplayText(pm.PaymentMethod)}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -247,7 +246,7 @@ export default function EmployeeFundingModal({
           <div>
             <label className="block text-sm font-medium mb-2">التاريخ</label>
             <Input
-              type="date"
+              type="date" lang="en" dir="ltr"
               value={fundingDate}
               onChange={(e) => setFundingDate(e.target.value)}
               className="bg-surface-muted border-border"
@@ -268,11 +267,11 @@ export default function EmployeeFundingModal({
 
           {error && (
             <div className="p-3 rounded-lg border border-destructive/30 bg-destructive/10 text-destructive text-sm">
-              {error}
+              {ledgerDisplayText(error)}
             </div>
           )}
 
-          <div className="flex gap-2 pt-2">
+          <div className="flex flex-col gap-2 pt-2 sm:flex-row">
             <Button
               type="button"
               variant="outline"

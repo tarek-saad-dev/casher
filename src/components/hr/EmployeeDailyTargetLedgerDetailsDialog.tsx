@@ -6,11 +6,7 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
 
-const fmt2 = (n: number) =>
-  new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
-
-const fmt6 = (n: number) =>
-  new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 0, maximumFractionDigits: 6 }).format(n);
+import { formatLedgerMoney as fmt2, formatLedgerDecimal as fmt6, ledgerDisplayText } from './employee-ledger-display';
 
 interface DetailsPayload {
   dailyTarget: {
@@ -100,14 +96,14 @@ export default function EmployeeDailyTargetLedgerDetailsDialog({
         )}
         {error && (
           <div className="p-3 rounded-lg border border-destructive/30 bg-destructive/5 text-sm text-destructive">
-            {error}
+            {ledgerDisplayText(error)}
           </div>
         )}
         {data && !loading && (
           <div className="space-y-3 text-sm">
-            <div className="grid grid-cols-2 gap-2">
-              <p><span className="text-muted-foreground">الموظف:</span> {data.dailyTarget.empName}</p>
-              <p><span className="text-muted-foreground">التاريخ:</span> {data.dailyTarget.workDate}</p>
+            <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
+              <p><span className="text-muted-foreground">الموظف:</span> {ledgerDisplayText(data.dailyTarget.empName)}</p>
+              <p><span className="text-muted-foreground">التاريخ:</span> {ledgerDisplayText(data.dailyTarget.workDate)}</p>
               <p><span className="text-muted-foreground">TargetPlanID:</span> {data.dailyTarget.targetPlanId}</p>
               <p>
                 <span className="text-muted-foreground">صافي المبيعات:</span>{' '}
@@ -119,14 +115,14 @@ export default function EmployeeDailyTargetLedgerDetailsDialog({
               </p>
               <p>
                 <span className="text-muted-foreground">أساس الإدخال:</span>{' '}
-                {data.dailyTarget.inputBasis ?? '—'}
+                {ledgerDisplayText(data.dailyTarget.inputBasis ?? '—')}
                 {data.dailyTarget.conversionDays != null
                   ? ` · ${data.dailyTarget.conversionDays} يوم`
                   : ''}
               </p>
-              <p className="col-span-2 text-xs text-muted-foreground">
-                GeneratedAt: {data.dailyTarget.generatedAt}
-                {data.dailyTarget.updatedAt ? ` · UpdatedAt: ${data.dailyTarget.updatedAt}` : ''}
+              <p className="break-words text-xs text-muted-foreground sm:col-span-2">
+                GeneratedAt: {ledgerDisplayText(data.dailyTarget.generatedAt)}
+                {data.dailyTarget.updatedAt ? ` · UpdatedAt: ${ledgerDisplayText(data.dailyTarget.updatedAt)}` : ''}
               </p>
             </div>
 
@@ -145,8 +141,8 @@ export default function EmployeeDailyTargetLedgerDetailsDialog({
             {data.dailyTarget.calculationBreakdownJson && (
               <div>
                 <h4 className="text-xs font-semibold mb-1">CalculationBreakdownJson (Snapshot)</h4>
-                <pre className="text-[10px] leading-relaxed bg-surface-muted/30 border border-border rounded-lg p-2 overflow-x-auto max-h-40">
-                  {data.dailyTarget.calculationBreakdownJson}
+                <pre className="text-[10px] leading-relaxed bg-surface-muted/30 border border-border rounded-lg p-2 whitespace-pre-wrap break-all overflow-y-auto max-h-40">
+                  {ledgerDisplayText(data.dailyTarget.calculationBreakdownJson)}
                 </pre>
               </div>
             )}
@@ -167,16 +163,16 @@ export default function EmployeeDailyTargetLedgerDetailsDialog({
                 حالة التطابق:{' '}
                 <span className="font-medium">{data.match.status}</span>
                 {' — '}
-                {data.match.message}
+                {ledgerDisplayText(data.match.message)}
               </p>
               {data.sourceSync && (
                 <p className="text-xs mt-1">
                   مزامنة المصدر:{' '}
                   <span className="font-medium">{data.sourceSync.status}</span>
                   {' — '}
-                  {data.sourceSync.message}
+                  {ledgerDisplayText(data.sourceSync.message)}
                   {data.sourceSync.lastErrorSafe
-                    ? ` (${data.sourceSync.lastErrorSafe})`
+                    ? ` (${ledgerDisplayText(data.sourceSync.lastErrorSafe)})`
                     : ''}
                 </p>
               )}

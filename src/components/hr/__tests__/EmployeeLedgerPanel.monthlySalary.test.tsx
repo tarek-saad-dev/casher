@@ -66,14 +66,14 @@ describe('EmployeeLedgerPanel monthly salary posting', () => {
   it('renders monthly salary post button', async () => {
     render(<EmployeeLedgerPanel />);
     await waitFor(() => {
-      expect(screen.getByText('ترحيل الرواتب الشهرية للدفتر')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'إثبات الرواتب الشهرية' })).toBeInTheDocument();
     });
   });
 
   it('opens modal with no-cash warning and preview', async () => {
     render(<EmployeeLedgerPanel />);
-    await waitFor(() => expect(screen.getByText('ترحيل الرواتب الشهرية للدفتر')).toBeInTheDocument());
-    fireEvent.click(screen.getByText('ترحيل الرواتب الشهرية للدفتر'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'إثبات الرواتب الشهرية' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'إثبات الرواتب الشهرية' }));
     await waitFor(() => {
       expect(screen.getByText(/لا ينشئ حركة خزنة/)).toBeInTheDocument();
     });
