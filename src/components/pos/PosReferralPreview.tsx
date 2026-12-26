@@ -70,6 +70,8 @@ export default function PosReferralPreview({
   const suggested = suggestedCode ? normalizePosReferralCode(cleanReferralInput(suggestedCode)) : null;
   const [code, setCode] = useState(appliedCode ?? suggested ?? '');
   const [referrerName, setReferrerName] = useState<string | null>(null);
+  // Set when the cashier picks the friend from the search: that tap is the apply, so nothing more to press.
+  const [applyOnPick, setApplyOnPick] = useState<string | null>(null);
   const [fromRecord, setFromRecord] = useState(!appliedCode && !!suggested);
   const [showCodeBox, setShowCodeBox] = useState(!findReferrer || !!appliedCode || !!suggested);
   const [checking, setChecking] = useState(false);
@@ -100,11 +102,13 @@ export default function PosReferralPreview({
     setCode(value);
     setReferrerName(null);
     setFromRecord(false);
+    setApplyOnPick(null);
     reset();
   };
   const pickReferrer = (picked: string, name: string) => {
     handleCodeChange(picked);
     setReferrerName(name);
+    setApplyOnPick(picked);
     setShowCodeBox(true);
   };
 
@@ -195,6 +199,13 @@ export default function PosReferralPreview({
     if (dynamic && dynamicQuote) dynamic.onApply(normalized, clientId, dynamicQuote);
     else if (onApply) onApply(normalized, clientId);
   };
+  useEffect(() => {
+    if (!applyOnPick || !canShowApply || !canApply || checking) return;
+    if (normalizePosReferralCode(cleanReferralInput(code)) !== applyOnPick) return;
+    setApplyOnPick(null);
+    applyNow();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [applyOnPick, canShowApply, canApply, checking, code]);
 
   return (
     <section
@@ -305,7 +316,9 @@ export default function PosReferralPreview({
         </div>
       ) : null}
       <p className="text-[11px] text-muted-foreground" data-testid="referral-preview-disclaimer">
-        التأكد من الكود مش بيطبّق خصم. الخصم بيتطبّق لما تدوس «طبّق»، ومكافأة صاحب الكود بتنزل بعد الدفع.
+        {findReferrer
+          ? 'التأكد من الكود مش بيطبّق خصم لوحده. لو اخترت صاحبه من البحث والكود صالح، الخصم بيتطبّق على طول؛ لو كتبت الكود، دوس «طبّق». مكافأة صاحبه بتنزل بعد الدفع.'
+          : 'التأكد من الكود مش بيطبّق خصم. الخصم بيتطبّق لما تدوس «طبّق»، ومكافأة صاحب الكود بتنزل بعد الدفع.'}
       </p>
     </section>
   );

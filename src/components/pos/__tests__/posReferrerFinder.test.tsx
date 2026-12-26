@@ -50,8 +50,9 @@ describe('referral card uses the friend search and the code on record',()=>{
   it('picking the friend fills the code and checks it, with no typing',async()=>{
     fetchMock.mockImplementation(async(url:string)=>String(url).includes('referrer-search')
       ?answer({ok:true,matches:[{clientId:5,name:'سيف',phoneLast4:'4567',code:CODE}]})
-      :answer({ok:true,state:'eligible',reason:null,discountPercent:50}));
-    render(<PosReferralPreview clientId={9} findReferrer onApply={()=>{}} canApply/>);
+      :answer({ok:true,previewOnly:true,eligible:true,reason:null,discountPercent:50}));
+    const onApply=vi.fn();
+    render(<PosReferralPreview clientId={9} findReferrer onApply={onApply} canApply/>);
     expect(screen.getByTestId('referral-show-code')).toBeInTheDocument();
     fireEvent.change(screen.getByTestId('referrer-search-input'),{target:{value:'01001234567'}});
     await waitFor(()=>expect(screen.getByTestId('referrer-result')).toBeInTheDocument());
@@ -59,10 +60,35 @@ describe('referral card uses the friend search and the code on record',()=>{
     expect(screen.getByTestId('referral-code-input')).toHaveValue(CODE);
     expect(screen.getByTestId('referral-referrer-name')).toHaveTextContent('سيف');
     await waitFor(()=>expect(fetchMock.mock.calls.some(c=>String(c[0]).includes('/api/pos/referrals/preview'))).toBe(true));
+    // Picking the friend is the apply: no second press once the check says yes.
+    await waitFor(()=>expect(onApply).toHaveBeenCalledWith(CODE,9));
+    expect(onApply).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not apply by itself when the invoice blocks it, and says why',async()=>{
+    fetchMock.mockImplementation(async(url:string)=>String(url).includes('referrer-search')
+      ?answer({ok:true,matches:[{clientId:5,name:'سيف',phoneLast4:'4567',code:CODE}]})
+      :answer({ok:true,previewOnly:true,eligible:true,reason:null,discountPercent:50}));
+    const onApply=vi.fn();
+    render(<PosReferralPreview clientId={9} findReferrer onApply={onApply} canApply={false} blockReason="شيل الخصم اليدوي الأول"/>);
+    fireEvent.change(screen.getByTestId('referrer-search-input'),{target:{value:'01001234567'}});
+    await waitFor(()=>expect(screen.getByTestId('referrer-result')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('referrer-result'));
+    await waitFor(()=>expect(screen.getByTestId('referral-apply-button')).toBeDisabled());
+    expect(onApply).not.toHaveBeenCalled();
+  });
+
+  it('a typed code still waits for the apply press',async()=>{
+    fetchMock.mockResolvedValue(answer({ok:true,previewOnly:true,eligible:true,reason:null,discountPercent:50}));
+    const onApply=vi.fn();
+    render(<PosReferralPreview clientId={9} onApply={onApply} canApply/>);
+    fireEvent.change(screen.getByTestId('referral-code-input'),{target:{value:CODE}});
+    await waitFor(()=>expect(screen.getByTestId('referral-apply-button')).toBeEnabled());
+    expect(onApply).not.toHaveBeenCalled();
   });
 
   it('fills in the friend code already saved on the customer record',()=>{
-    fetchMock.mockResolvedValue(answer({ok:true,state:'eligible',reason:null,discountPercent:50}));
+    fetchMock.mockResolvedValue(answer({ok:true,previewOnly:true,eligible:true,reason:null,discountPercent:50}));
     render(<PosReferralPreview clientId={9} findReferrer suggestedCode={CODE.toLowerCase()}/>);
     expect(screen.getByTestId('referral-code-input')).toHaveValue(CODE);
     expect(screen.getByTestId('referral-from-record')).toBeInTheDocument();
