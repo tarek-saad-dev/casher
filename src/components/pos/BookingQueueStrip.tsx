@@ -22,6 +22,7 @@ const BLOCKED: Record<NonNullable<PosBookingQueueItem['blockedReason']>, string>
   no_barber: 'من غير حلاق',
   no_services: 'من غير خدمات',
   pending_transfer: 'مستني قرار نقل خدمة',
+  package: 'باكيدج، من الباكيدجات',
 };
 
 export function queueTimeLabel(minutesFromNow: number): string {
@@ -163,7 +164,7 @@ export function BookingQueueView({ items, showUpcoming, onShowUpcoming: setShowU
       {error ? <p className="mb-1 text-xs text-destructive">{error}</p> : null}
       {shown.length === 0 ? (
         <p className="rounded-xl border border-dashed border-border px-3 py-3 text-center text-xs text-muted-foreground">
-          {showUpcoming ? 'مفيش حجوزات في الأربع ساعات الجاية' : 'مفيش حجز ميعاده جه دلوقتي، شوف «جاية»'}
+          {showUpcoming ? 'مفيش حجوزات في الأربع ساعات الجاية' : 'مفيش حجز ميعاده جه في آخر 6 ساعات، شوف «جاية»'}
         </p>
       ) : (
         <ul className="-mx-1 flex snap-x snap-mandatory gap-2.5 overflow-x-auto px-1 pb-1.5 scrollbar-luxury">

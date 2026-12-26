@@ -16,6 +16,8 @@ const ERRORS: Record<string, { status: number; message: string }> = {
   not_found: { status: 404, message: 'الحجز مش موجود في الفرع ده' },
   not_open: { status: 409, message: 'الحجز ده اتلغى أو اتقفل' },
   already_charged: { status: 409, message: 'الحجز ده اتحاسب قبل كده' },
+  paid_already: { status: 409, message: 'العميل ده اتعمله فاتورة في نفس اليوم، راجعها قبل ما تحاسب' },
+  package: { status: 422, message: 'ده حجز باكيدج، حاسبه من الباكيدجات' },
   no_client: { status: 422, message: 'الحجز من غير عميل، حاسبه يدوي' },
   no_barber: { status: 422, message: 'الحجز من غير حلاق، اختار الحلاق وحاسب يدوي' },
   no_services: { status: 422, message: 'الحجز من غير خدمات، حاسبه يدوي' },

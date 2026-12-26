@@ -7,6 +7,7 @@ import {
   cairoWallClockMinutes,
   handoffServicesFromBooking,
   inQueueWindow,
+  isPackageBookingNote,
   isQueueOpenStatus,
   posBookingQueueEnabled,
   preferredPaymentMethod,
@@ -56,8 +57,8 @@ describe('POS bookings queue helpers', () => {
     expect(queueTiming(-30)).toBe('ready');
     expect(queueTiming(15)).toBe('ready');
     expect(queueTiming(16)).toBe('upcoming');
-    expect(inQueueWindow(-14 * 60)).toBe(true);
-    expect(inQueueWindow(-14 * 60 - 1)).toBe(false);
+    expect(inQueueWindow(-6 * 60)).toBe(true);
+    expect(inQueueWindow(-6 * 60 - 1)).toBe(false);
     expect(inQueueWindow(4 * 60 + 1)).toBe(false);
     const list = [
       { bookingId: 1, minutesFromNow: -90, timing: 'ready' as const },
@@ -66,6 +67,13 @@ describe('POS bookings queue helpers', () => {
       { bookingId: 4, minutesFromNow: 30, timing: 'upcoming' as const },
     ];
     expect(sortQueue(list).map((i) => i.bookingId)).toEqual([3, 1, 4, 2]);
+  });
+
+  it('spots package bookings by their notes', () => {
+    expect(isPackageBookingNote('[groomPackage] packageId=3;packagePrice=1500;addons=-;required=1,2;total=1500')).toBe(true);
+    expect(isPackageBookingNote('[package] packageId=12;')).toBe(true);
+    expect(isPackageBookingNote('عايز فيد قصير')).toBe(false);
+    expect(isPackageBookingNote(null)).toBe(false);
   });
 
   it('turns every booked service into handoff lines', () => {
@@ -123,6 +131,9 @@ describe('POS bookings queue contracts', () => {
   it('skips charged, converted and transfer-pending bookings', () => {
     expect(lib).toContain('b.ConvertedInvID IS NULL');
     expect(lib).toContain("hc.Status = N'charged'");
+    expect(lib).toContain('ih.invDate >= b.BookingDate AND ih.invDate <= DATEADD(DAY, 1, b.BookingDate)');
+    expect(lib).toContain("error: 'paid_already'");
+    expect(lib).toContain("error: 'package'");
     expect(lib).toContain("error: 'already_charged'");
     expect(lib).toContain("error: 'pending_transfer'");
   });

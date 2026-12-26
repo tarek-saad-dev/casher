@@ -8,7 +8,7 @@ import { normalizeHandoffServices, type HandoffServiceLine } from '@/lib/booking
 export const QUEUE_OPEN_STATUSES = ['pending', 'confirmed', 'arrived', 'queued', 'in_service'] as const;
 
 /** How far back and ahead of now the queue looks, in minutes. */
-export const QUEUE_LOOKBACK_MINUTES = 14 * 60;
+export const QUEUE_LOOKBACK_MINUTES = 6 * 60;
 export const QUEUE_LOOKAHEAD_MINUTES = 4 * 60;
 /** A booking is "ready to charge" from this many minutes before its start. */
 export const QUEUE_READY_LEAD_MINUTES = 15;
@@ -45,7 +45,7 @@ export type PosBookingQueueItem = {
   handoffId: number | null;
   lockedByOther: boolean;
   /** Why it can't open in one tap (null = it can). */
-  blockedReason: 'no_client' | 'no_barber' | 'no_services' | 'pending_transfer' | null;
+  blockedReason: 'no_client' | 'no_barber' | 'no_services' | 'pending_transfer' | 'package' | null;
 };
 
 /** Salon wall clock (Africa/Cairo) as minutes since the Unix epoch, treating local time as UTC. */
@@ -87,6 +87,12 @@ export function bookingStartMinutes(dateIso: string, hhmm: string): number | nul
   const t = hhmm.match(/^(\d{2}):(\d{2})$/);
   if (!d || !t) return null;
   return Math.floor(Date.UTC(Number(d[1]), Number(d[2]) - 1, Number(d[3]), Number(t[1]), Number(t[2])) / 60_000);
+}
+
+/** Booking notes that mark a package booking; the POS charges those from its packages section. */
+export function isPackageBookingNote(notes: string | null | undefined): boolean {
+  const n = String(notes ?? '');
+  return n.includes('[groomPackage]') || /(^|[;\s\[])packageId=\d+/.test(n);
 }
 
 export function isQueueOpenStatus(status: string | null | undefined): boolean {

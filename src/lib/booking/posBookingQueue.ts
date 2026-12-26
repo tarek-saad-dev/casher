@@ -8,6 +8,7 @@ import {
   cairoWallClockMinutes,
   handoffServicesFromBooking,
   inQueueWindow,
+  isPackageBookingNote,
   isQueueOpenStatus,
   preferredPaymentMethod,
   queueTiming,
@@ -57,7 +58,7 @@ export async function listBookingQueueForBranch(input: {
     .input('d2', sql.Date, cairoDateIso(now, 1))
     .query(`
       SELECT
-        b.BookingID, b.BookingDate, b.StartTime, b.EndTime, b.Status,
+        b.BookingID, b.BookingDate, b.StartTime, b.EndTime, b.Status, b.Notes,
         b.ClientID, b.AssignedEmpID,
         c.[Name] AS ClientName,
         CASE WHEN NULLIF(LTRIM(RTRIM(c.ReferralCode)), N'') IS NULL THEN 0 ELSE 1 END AS HasReferralCode,
@@ -99,10 +100,16 @@ export async function listBookingQueueForBranch(input: {
           SELECT 1 FROM dbo.TblBookingCashierHandoff hc
           WHERE hc.BookingID = b.BookingID AND hc.Status = N'charged'
         )
+        AND NOT EXISTS (
+          -- Charged by hand at the POS without the booking link: never offer it again.
+          SELECT 1 FROM dbo.TblinvServHead ih
+          WHERE b.ClientID IS NOT NULL AND ih.ClientID = b.ClientID AND ih.invType = N'مبيعات'
+            AND ih.invDate >= b.BookingDate AND ih.invDate <= DATEADD(DAY, 1, b.BookingDate)
+        )
     `);
 
   type Row = {
-    BookingID: number; BookingDate: unknown; StartTime: unknown; EndTime: unknown; Status: string | null;
+    BookingID: number; BookingDate: unknown; StartTime: unknown; EndTime: unknown; Status: string | null; Notes: string | null;
     ClientID: number | null; AssignedEmpID: number | null; ClientName: string | null; HasReferralCode: number;
     EmpName: string | null; ServiceNames: string | null; ServiceCount: number | null; BookedTotal: number | null;
     HeldVoucherCount: number | null; HeldVoucherLabel: string | null; HandoffID: number | null; LockedByUserID: number | null; LockedAt: Date | null;
@@ -127,7 +134,8 @@ export async function listBookingQueueForBranch(input: {
         : row.AssignedEmpID == null ? 'no_barber'
           : services.length === 0 ? 'no_services'
             : transfers.has(Number(row.BookingID)) ? 'pending_transfer'
-              : null;
+              : isPackageBookingNote(row.Notes) ? 'package'
+                : null;
     items.push({
       bookingId: Number(row.BookingID),
       date,
@@ -156,7 +164,7 @@ export async function listBookingQueueForBranch(input: {
 
 export type OpenBookingResult =
   | { ok: true; handoffId: number; created: boolean }
-  | { ok: false; error: 'not_found' | 'not_open' | 'already_charged' | 'no_client' | 'no_barber' | 'no_services' | 'pending_transfer' };
+  | { ok: false; error: 'not_found' | 'not_open' | 'already_charged' | 'paid_already' | 'package' | 'no_client' | 'no_barber' | 'no_services' | 'pending_transfer' };
 
 /**
  * Get the booking's cashier handoff, making one with every booked service when
@@ -176,8 +184,13 @@ export async function ensureCashierHandoffForBooking(input: {
     .input('branchId', sql.Int, input.branchId)
     .input('tenantId', sql.NVarChar(100), input.tenantId)
     .query(`
-      SELECT b.BookingID, b.BranchID, b.ClientID, b.AssignedEmpID, b.Status, b.ConvertedInvID,
-             e.EmpID AS TenantEmpID, c.ClientID AS TenantClientID
+      SELECT b.BookingID, b.BranchID, b.ClientID, b.AssignedEmpID, b.Status, b.ConvertedInvID, b.Notes,
+             e.EmpID AS TenantEmpID, c.ClientID AS TenantClientID,
+             CASE WHEN EXISTS (
+               SELECT 1 FROM dbo.TblinvServHead ih
+               WHERE b.ClientID IS NOT NULL AND ih.ClientID = b.ClientID AND ih.invType = N'مبيعات'
+                 AND ih.invDate >= b.BookingDate AND ih.invDate <= DATEADD(DAY, 1, b.BookingDate)
+             ) THEN 1 ELSE 0 END AS PaidSameDay
       FROM dbo.Bookings b
       LEFT JOIN dbo.TblEmp e ON e.EmpID = b.AssignedEmpID AND e.TenantId = @tenantId
       LEFT JOIN dbo.TblClient c ON c.ClientID = b.ClientID
@@ -186,13 +199,15 @@ export async function ensureCashierHandoffForBooking(input: {
     `);
   const booking = bookingRes.recordset[0] as
     | { BookingID: number; BranchID: number; ClientID: number | null; AssignedEmpID: number | null;
-        Status: string | null; ConvertedInvID: number | null; TenantEmpID: number | null; TenantClientID: number | null }
+        Status: string | null; ConvertedInvID: number | null; Notes: string | null;
+        TenantEmpID: number | null; TenantClientID: number | null; PaidSameDay: number }
     | undefined;
   if (!booking) return { ok: false, error: 'not_found' };
   if (booking.ConvertedInvID != null) return { ok: false, error: 'already_charged' };
   if (!isQueueOpenStatus(booking.Status)) return { ok: false, error: 'not_open' };
   if (booking.ClientID == null || booking.TenantClientID == null) return { ok: false, error: 'no_client' };
   if (booking.AssignedEmpID == null || booking.TenantEmpID == null) return { ok: false, error: 'no_barber' };
+  if (isPackageBookingNote(booking.Notes)) return { ok: false, error: 'package' };
 
   const handoffs = await pool
     .request()
@@ -204,6 +219,7 @@ export async function ensureCashierHandoffForBooking(input: {
     `);
   const existing = handoffs.recordset as Array<{ HandoffID: number; Status: string }>;
   if (existing.some((h) => h.Status === 'charged')) return { ok: false, error: 'already_charged' };
+  if (Number(booking.PaidSameDay) === 1) return { ok: false, error: 'paid_already' };
 
   const transfers = await pendingTransferBookingIds([input.bookingId]);
   if (transfers.has(input.bookingId)) return { ok: false, error: 'pending_transfer' };
