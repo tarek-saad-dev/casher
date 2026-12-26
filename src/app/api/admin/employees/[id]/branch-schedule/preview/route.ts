@@ -1,9 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin, isAuthResult } from '@/lib/api-auth';
-import {
-  previewEmployeeGlobalWeeklySchedule,
-  saveEmployeeGlobalWeeklySchedule,
-} from '@/lib/hr/employeeGlobalWeeklyScheduleSave';
+import { previewEmployeeGlobalWeeklySchedulePatch } from '@/lib/hr/weeklyBaselineEditorService';
+import { requireMasterDataTenantId } from '@/platform/masterData/tenantScope';
 import { SchedulePolicyError } from '@/lib/hr/employeeBranchScheduleSave';
 
 export const runtime = 'nodejs';
@@ -25,8 +23,11 @@ export async function POST(
     if (!Number.isFinite(empId)) {
       return NextResponse.json({ ok: false, error: 'empId غير صالح' }, { status: 400 });
     }
-    const preview = await previewEmployeeGlobalWeeklySchedule({
-      empId,
+    const tenantId = requireMasterDataTenantId(auth.tenantId, 'POST /api/admin/employees/[id]/branch-schedule/preview');
+    const preview = await previewEmployeeGlobalWeeklySchedulePatch({
+      empId,tenantId,
+      weeklyRevision:body.weeklyRevision,
+      changedDayOfWeeks:body.changedDayOfWeeks,
       effectiveFrom: String(body.effectiveFrom || ''),
       days: Array.isArray(body.days) ? body.days : [],
     });

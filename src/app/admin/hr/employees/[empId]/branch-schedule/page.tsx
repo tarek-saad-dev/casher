@@ -70,6 +70,9 @@ export default function EmployeeBranchSchedulePage() {
   const [effectiveFrom, setEffectiveFrom] = useState('');
   const [reason, setReason] = useState('تحديث توزيع الفروع الأسبوعي');
   const [days, setDays] = useState<DayDraft[]>([]);
+  const [initialDays, setInitialDays] = useState<DayDraft[]>([]);
+  const [weeklyRevision, setWeeklyRevision] = useState('');
+  const changedDayOfWeeks = days.filter((d) => JSON.stringify(d) !== JSON.stringify(initialDays.find((p) => p.dayOfWeek === d.dayOfWeek))).map((d) => d.dayOfWeek);
   const [dirty, setDirty] = useState(false);
   const [actionHint, setActionHint] = useState<string | null>(null);
   const [preview, setPreview] = useState<{
@@ -79,12 +82,13 @@ export default function EmployeeBranchSchedulePage() {
     affectedBookings: Array<{ bookingId: number; bookingCode: string | null; bookingDate: string }>;
   } | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (date?: string) => {
     if (!empId) return;
     setLoading(true);
     setError(null);
+    setWeeklyRevision('');
     try {
-      const res = await fetch(`/api/admin/employees/${empId}/branch-schedule`, {
+      const res = await fetch(`/api/admin/employees/${empId}/branch-schedule${date ? `?from=${encodeURIComponent(date)}` : ''}`, {
         cache: 'no-store',
       });
       const data = await res.json();
@@ -98,12 +102,17 @@ export default function EmployeeBranchSchedulePage() {
         defaultCheckInTime: data.employee?.defaultCheckInTime?.slice?.(0, 5) ?? null,
         defaultCheckOutTime: data.employee?.defaultCheckOutTime?.slice?.(0, 5) ?? null,
       });
+      if (!Array.isArray(data.weeklyDays) || data.weeklyDays.length !== 7 || !data.weeklyRevision || !data.weeklyEffectiveFrom) {
+        setError('تعذر تحميل الجدول الدائم. حدّث الصفحة قبل الحفظ.');
+        return;
+      }
+      setWeeklyRevision(data.weeklyRevision);
       setBranches(data.assignedBranches || []);
       setHasActiveAssignment(data.hasActiveAssignment !== false);
-      const from = data.weekStart || new Date().toISOString().slice(0, 10);
+      const from = data.weeklyEffectiveFrom;
       setEffectiveFrom(from);
       setActionHint(null);
-      const drafts: DayDraft[] = (data.days || []).map(
+      const drafts: DayDraft[] = data.weeklyDays.map(
         (d: {
           dayOfWeek: number;
           dayNameAr: string;
@@ -111,33 +120,27 @@ export default function EmployeeBranchSchedulePage() {
             branchId: number;
             startTime?: string | null;
             endTime?: string | null;
+            canReceiveBookings?: boolean;
           } | null;
           isGlobalDayOff: boolean;
           conflict: { code: string } | null;
         }) => {
           const g = d.globalResult;
-          const br = g
-            ? (data.assignedBranches as BranchOpt[]).find((b) => b.branchId === g.branchId)
-            : null;
-          const useBranch =
-            !g?.startTime ||
-            !br ||
-            (br.defaultOpenTime === g.startTime?.slice(0, 5) &&
-              br.defaultCloseTime === g.endTime?.slice(0, 5));
           return {
             dayOfWeek: d.dayOfWeek,
             dayNameAr: d.dayNameAr,
             status: g && !d.isGlobalDayOff ? ('working' as const) : ('off' as const),
             branchId: g?.branchId ?? null,
-            useBranchHours: useBranch,
+            useBranchHours: false,
             startTime: g?.startTime?.slice(0, 5) ?? '',
             endTime: g?.endTime?.slice(0, 5) ?? '',
-            canReceiveBookings: true,
+            canReceiveBookings: g?.canReceiveBookings === true,
             conflict: d.conflict?.code ?? null,
           };
         },
       );
       setDays(drafts);
+      setInitialDays(drafts);
       setDirty(false);
       setPreview(null);
     } catch {
@@ -268,7 +271,7 @@ export default function EmployeeBranchSchedulePage() {
       const res = await fetch(`/api/admin/employees/${empId}/branch-schedule/preview`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ effectiveFrom, days: payloadDays(), reason }),
+        body: JSON.stringify({ effectiveFrom, weeklyRevision, changedDayOfWeeks, days: payloadDays(), reason }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -292,6 +295,8 @@ export default function EmployeeBranchSchedulePage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           effectiveFrom,
+          weeklyRevision,
+          changedDayOfWeeks,
           days: payloadDays(),
           reason,
           allowAffectingBookings,
@@ -312,7 +317,7 @@ export default function EmployeeBranchSchedulePage() {
       }
       setDirty(false);
       setPreview(data.preview ?? null);
-      await load();
+      await load(effectiveFrom);
     } catch {
       setError('فشل الحفظ');
     } finally {
@@ -350,8 +355,7 @@ export default function EmployeeBranchSchedulePage() {
 
       {!hasActiveAssignment && (
         <div className="mb-4 rounded-lg border border-warning/40 bg-warning-soft px-3 py-2 text-sm text-warning">
-          الموظف ده لسه متعيّنش على أي فرع. تقدر تختار الفرع من القائمة تحت وتحفظ الجدول —
-          هيتعمل له تعيين تلقائي مع خطة الراتب من بيانات الموظف إن وجدت.
+          الموظف ده لسه متعيّنش على أي فرع. لازم يكون فيه تعيين مسبق للفرع قبل تعديل الجدول الدائم. محرر الجدول لا ينشئ خطة راتب.
         </div>
       )}
 
@@ -379,9 +383,9 @@ export default function EmployeeBranchSchedulePage() {
           <Input
             type="date"
             value={effectiveFrom}
+            disabled={dirty || saving}
             onChange={(e) => {
-              setEffectiveFrom(e.target.value);
-              setDirty(true);
+              if (e.target.value) void load(e.target.value);
             }}
           />
         </div>
@@ -510,6 +514,7 @@ export default function EmployeeBranchSchedulePage() {
                           status: 'working',
                           branchId: Number(v),
                           useBranchHours: true,
+                        canReceiveBookings: day.status === 'off' ? true : day.canReceiveBookings,
                         });
                       }
                     }}
@@ -645,12 +650,12 @@ export default function EmployeeBranchSchedulePage() {
       )}
 
       <div className="mt-6 flex flex-wrap gap-2">
-        <Button type="button" variant="outline" disabled={saving} onClick={() => void runPreview()}>
+        <Button type="button" variant="outline" disabled={saving || !weeklyRevision || changedDayOfWeeks.length===0} onClick={() => void runPreview()}>
           معاينة
         </Button>
         <Button
           type="button"
-          disabled={saving || !dirty}
+          disabled={saving || !dirty || !weeklyRevision || changedDayOfWeeks.length === 0}
           onClick={() => void runSave(false)}
         >
           {saving ? <Loader2 className="ml-1.5 h-4 w-4 animate-spin" /> : <Save className="ml-1.5 h-4 w-4" />}
