@@ -14,7 +14,7 @@ vi.mock('@/lib/db', () => ({
 vi.mock('@/lib/booking/publicBookingBranchContext', () => ({ listPublicDiscoverableBranches: fake.branches }));
 vi.mock('@/lib/pricing/sources/cutClubVoucher', () => ({ LIVE_HOLD_SQL: 'HOLD' }));
 vi.mock('@/lib/reports/companyInvoiceScope', () => ({ companyInvoicePredicate: () => '1=1' }));
-import { daysLeft, lastVisitFromLines } from '@/lib/booking/memberBookingHints';
+import { coinMultiplierFrom, daysLeft, lastVisitFromLines } from '@/lib/booking/memberBookingHints';
 import { GET } from '@/app/api/public/cut-club/booking/hints/route';
 
 const ask = (auth = 'Bearer trusted-test-key') => GET(new NextRequest('https://ops.cutsaloon.com/api/public/cut-club/booking/hints', {
@@ -34,6 +34,15 @@ describe('lastVisitFromLines', () => {
   });
   it('gives nothing when the visit has no service', () => {
     expect(lastVisitFromLines(head, [{ ProID: null, EmpID: 3, EmpOk: 1 }], new Map())).toBeNull();
+  });
+});
+
+describe('coinMultiplierFrom', () => {
+  it('reads the tier multiplier and falls back to 1', () => {
+    expect(coinMultiplierFrom('1.30')).toBe(1.3);
+    expect(coinMultiplierFrom(null)).toBe(1);
+    expect(coinMultiplierFrom(0.5)).toBe(1);
+    expect(coinMultiplierFrom(9)).toBe(3);
   });
 });
 
@@ -73,11 +82,13 @@ describe('GET /api/public/cut-club/booking/hints', () => {
       if (q.includes('FROM dbo.TblinvServHead')) return { recordset: [{ invID: 50, invType: 'مبيعات', invDate: new Date('2026-12-20T00:00:00Z'), BranchID: 3 }] };
       if (q.includes('FROM dbo.TblClientInventory')) return { recordset: [{ InventoryID: 11, NameAr: 'خصم 20% قص', ServiceID: 5, ExpiresAt: soon }] };
       if (q.includes('FROM dbo.TblinvServDetail')) return { recordset: [{ ProID: 5, EmpID: 9, EmpOk: 1 }] };
+      if (q.includes('FROM dbo.TblClientLoyalty')) return { recordset: [{ PointsMultiplier: '1.10' }] };
       throw new Error('unexpected query');
     });
     const body = await (await ask()).json();
     expect(body.lastVisit).toEqual({ visitDate: '2026-12-20', branchCode: 'CAMP', empId: 9, serviceIds: [5] });
     expect(body.expiringVouchers).toEqual([{ id: '11', title: 'خصم 20% قص', serviceId: 5, expiresAt: soon.toISOString(), daysLeft: 2 }]);
+    expect(body.coinMultiplier).toBe(1.1);
     for (const [q] of fake.query.mock.calls) expect(q).toContain('@tenant');
   });
 });

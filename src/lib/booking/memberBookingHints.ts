@@ -33,6 +33,8 @@ export type MemberExpiringVoucher = Readonly<{
 export type MemberBookingHints = Readonly<{
   lastVisit: MemberLastVisit | null;
   expiringVouchers: readonly MemberExpiringVoucher[];
+  /** Coin tier multiplier the cashier applies on a paid visit (sp_Loyalty_EarnPointsFromSale). */
+  coinMultiplier?: number;
 }>;
 
 type LineRow = { ProID: number | null; EmpID: number | null; EmpOk: number };
@@ -64,6 +66,13 @@ export function lastVisitFromLines(
   };
 }
 
+/** Pure: the tier multiplier as the cashier uses it (missing = 1), kept within 1..3. */
+export function coinMultiplierFrom(raw: unknown): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 1) return 1;
+  return Math.min(3, Math.round(n * 100) / 100);
+}
+
 /** Pure: whole days left, rounded up, so "today" is 0 and tomorrow is 1. */
 export function daysLeft(expiresAt: Date, now: Date): number {
   return Math.max(0, Math.ceil((expiresAt.getTime() - now.getTime()) / 86_400_000));
@@ -77,7 +86,7 @@ export async function loadMemberBookingHints(sessionToken: unknown, now = new Da
   const tenant = session.tenantId;
   const client = session.legacyClientId;
 
-  const [head, vouchers] = await Promise.all([
+  const [head, vouchers, tier] = await Promise.all([
     db.request()
       .input('tenant', sql.UniqueIdentifier, tenant)
       .input('client', sql.Int, client)
@@ -107,6 +116,16 @@ export async function loadMemberBookingHints(sessionToken: unknown, now = new Da
           AND (i.UsedBookingID IS NULL OR NOT ${LIVE_HOLD_SQL})
           AND s.ItemType IN ('FREE_SERVICE','DISCOUNT_PERCENT') AND s.ServiceID IS NOT NULL
         ORDER BY i.ExpiresAt ASC, i.InventoryID ASC
+      `),
+    db.request()
+      .input('tenant', sql.UniqueIdentifier, tenant)
+      .input('client', sql.Int, client)
+      .query<{ PointsMultiplier: number | string | null }>(`
+        SELECT TOP (1) t.PointsMultiplier
+        FROM dbo.TblClientLoyalty cl
+        INNER JOIN dbo.TblClient c ON c.ClientID = cl.ClientID AND c.TenantId = @tenant
+        LEFT JOIN dbo.TblLoyaltyTier t ON t.TierID = cl.TierID
+        WHERE cl.ClientID = @client
       `),
   ]);
 
@@ -143,5 +162,5 @@ export async function loadMemberBookingHints(sessionToken: unknown, now = new Da
       daysLeft: daysLeft(exp, now),
     }];
   });
-  return { lastVisit, expiringVouchers };
+  return { lastVisit, expiringVouchers, coinMultiplier: coinMultiplierFrom(tier.recordset[0]?.PointsMultiplier) };
 }
