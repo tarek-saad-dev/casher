@@ -23,8 +23,9 @@ describe('canonical migration reconciliation (captured staging metadata only)', 
     assertDrvoMigrationManifestValid();
     // 40 from the reconciled set plus 049 cut-club-reward-command, 050 cut-club-reward-pricing-v2, 051 cut-club-mystery-box
     // 052 cut-club-referral-tree, 053 manual-only accounting bundle and 054 booking-offers (not part of captured staging ledger).
-    expect(DRVO_MIGRATIONS).toHaveLength(46);
+    expect(DRVO_MIGRATIONS).toHaveLength(47);
     expect(DRVO_MIGRATIONS[45]?.migrationKey).toBe('booking-offers');
+    expect(DRVO_MIGRATIONS[46]?.migrationKey).toBe('service-catalog-controls');
     expect(DRVO_MIGRATIONS[40]?.migrationKey).toBe('cut-club-reward-command');
     expect(DRVO_MIGRATIONS[41]?.migrationKey).toBe('cut-club-reward-pricing-v2');
     expect(DRVO_MIGRATIONS[42]?.migrationKey).toBe('cut-club-mystery-box');

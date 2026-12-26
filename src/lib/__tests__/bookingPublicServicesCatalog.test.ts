@@ -114,6 +114,17 @@ describe('bookingPublicServicesCatalog', () => {
     expect(catalog.meta.preferredShape).toBe('categories');
   });
 
+  it('uses the custom service order and keeps unranked services after ranked ones', () => {
+    const base = { ProName: 'Hair Cut', SPrice1: 200, DurationMinutes: 30, isDeleted: 0, ProType: 'serv', CatID: 19, CatName: 'قص الشعر', CatType: 'serv', SortOrder: 10 };
+    const catalog = buildPublicServicesCatalog([
+      { ...base, ProID: 1, ProNameAr: 'أ', ProSortOrder: 20 },
+      { ...base, ProID: 2, ProNameAr: 'ب', ProSortOrder: 10 },
+      { ...base, ProID: 3, ProNameAr: 'ج' },
+    ], { branchCode: 'GLEEM', branchName: 'جليم' }, 'test');
+    expect(catalog.categories[0]?.services.map(row => row.serviceId)).toEqual([2, 1, 3]);
+    expect(catalog.services.map(row => row.serviceId)).toEqual([2, 1, 3]);
+  });
+
   it('orders categories by admin SortOrder with services nested under each', () => {
     const catalog = buildPublicServicesCatalog(
       [

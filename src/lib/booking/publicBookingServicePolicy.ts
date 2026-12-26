@@ -65,6 +65,7 @@ export type PublicBookingServiceRow = {
   CatName?: string | null;
   CatType?: string | null;
   SortOrder?: number | null;
+  ProSortOrder?: number | null;
   ImageUrl?: string | null;
   /** No persisted description column today — kept for future mapping. */
   DescriptionAr?: string | null;

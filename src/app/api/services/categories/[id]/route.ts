@@ -1,6 +1,7 @@
 import { NextResponse, NextRequest } from 'next/server';
 import { getPool, sql } from '@/lib/db';
 import { ensureTblCatSortOrderColumn } from '@/lib/migrations/ensureCategorySortOrder';
+import { ensureTblCatIsActiveColumn } from '@/lib/migrations/ensureCategoryIsActive';
 import { authenticate, isAuthResult, requirePageAccess } from '@/lib/api-auth';
 import { findCategoryReferences, categoryInUseMessage } from '@/lib/categories/categoryDeleteGuard';
 
@@ -23,14 +24,28 @@ export async function PUT(
     }
 
     const body = await req.json();
-    const { CatName, SortOrder } = body;
+    const { CatName, SortOrder, IsActive } = body;
 
     if (CatName !== undefined && (!CatName || !String(CatName).trim())) {
       return NextResponse.json({ error: 'اسم الفئة مطلوب' }, { status: 400 });
     }
 
+    if (IsActive !== undefined && typeof IsActive !== 'boolean') {
+      return NextResponse.json({ error: 'IsActive يجب أن يكون true أو false' }, { status: 400 });
+    }
+
+    if (IsActive !== undefined) {
+      const catalogAccess = await requirePageAccess('/admin/services');
+      if (!isAuthResult(catalogAccess)) return catalogAccess;
+    }
+
     const db = await getPool();
     const hasSortOrder = await ensureTblCatSortOrderColumn(db);
+    const hasIsActive = await ensureTblCatIsActiveColumn(db);
+
+    if (IsActive !== undefined && !hasIsActive) {
+      return NextResponse.json({ error: 'عمود IsActive غير متوفر' }, { status: 503 });
+    }
 
     const sets: string[] = [];
     const request = db.request()
@@ -50,13 +65,21 @@ export async function PUT(
       request.input('SortOrder', Math.trunc(SortOrder));
     }
 
+    if (IsActive !== undefined && hasIsActive) {
+      sets.push('IsActive = @IsActive');
+      request.input('IsActive', sql.Bit, IsActive ? 1 : 0);
+    }
+
     if (sets.length === 0) {
       return NextResponse.json({ error: 'لا توجد حقول للتحديث' }, { status: 400 });
     }
 
-    const outputCols = hasSortOrder
-      ? 'INSERTED.CatID, INSERTED.CatName, INSERTED.SortOrder'
-      : 'INSERTED.CatID, INSERTED.CatName';
+    const outputCols = [
+      'INSERTED.CatID',
+      'INSERTED.CatName',
+      ...(hasSortOrder ? ['INSERTED.SortOrder'] : []),
+      ...(hasIsActive ? ['INSERTED.IsActive'] : []),
+    ].join(', ');
 
     const result = await request.query(`
       UPDATE [dbo].[TblCat]
@@ -85,6 +108,7 @@ export async function PUT(
       CatID: updatedCategory.CatID,
       CatName: updatedCategory.CatName,
       SortOrder: hasSortOrder ? Number(updatedCategory.SortOrder) || 0 : 0,
+      IsActive: hasIsActive ? Number(updatedCategory.IsActive) !== 0 : true,
       ServiceCount: serviceCountResult.recordset[0].ServiceCount,
     });
   } catch (err: unknown) {
