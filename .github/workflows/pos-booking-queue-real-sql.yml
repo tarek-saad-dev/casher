@@ -1,0 +1,58 @@
+name: POS Bookings Queue Real SQL — Disposable
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/lib/booking/posBookingQueue.ts'
+      - 'src/lib/booking/posBookingQueueShared.ts'
+      - 'src/lib/booking/cashierHandoff.ts'
+      - 'src/lib/__tests__/posBookingQueueRealSql.test.ts'
+      - '.github/workflows/pos-booking-queue-real-sql.yml'
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  pos-booking-queue-sql:
+    name: Disposable SQL Server 2022 / bookings queue to ready invoice
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        ports:
+          - 1433:1433
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: "Disposable-SQL-Queue-2026-Only!"
+    env:
+      CI: "true"
+      POS_QUEUE_EPHEMERAL_SQL: "1"
+      POS_QUEUE_EPHEMERAL_HOST: "127.0.0.1"
+      POS_QUEUE_EPHEMERAL_SA_PASSWORD: "Disposable-SQL-Queue-2026-Only!"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Require ephemeral localhost and no production DB credentials
+        run: |
+          test "$CI" = "true"
+          test "$POS_QUEUE_EPHEMERAL_HOST" = "127.0.0.1"
+          test -z "${CLOUD_DB_SERVER:-}"
+          test -z "${DB_SERVER:-}"
+      - name: Wait for SQL Server
+        run: |
+          for i in $(seq 1 60); do
+            node -e "require('mssql').connect({server:'127.0.0.1',port:1433,user:'sa',password:process.env.POS_QUEUE_EPHEMERAL_SA_PASSWORD,options:{encrypt:false,trustServerCertificate:true}}).then(p=>p.close()).then(()=>process.exit(0),()=>process.exit(1))" && exit 0
+            sleep 2
+          done
+          exit 1
+      - name: Queue, one-tap open, races, refusals and the charged loop
+        run: npx vitest run src/lib/__tests__/posBookingQueueRealSql.test.ts
+      - name: Queue rules
+        run: npx vitest run src/lib/__tests__/posBookingQueue.test.ts

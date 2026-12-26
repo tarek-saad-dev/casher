@@ -136,8 +136,8 @@ async function bindVerifiedPhone(tenantId: string, phone: string): Promise<Verif
     const knownAccount = await new sql.Request(tx)
       .input('tenant', sql.UniqueIdentifier, tenantId)
       .input('phone', sql.NVarChar(20), phone)
-      .query<{ AccountID: string; LegacyClientID: number | null; LinkStatus: VerifiedMemberIdentity['linkStatus']; AccessStatus: string }>(`
-        SELECT AccountID,LegacyClientID,LinkStatus,AccessStatus
+      .query<{ AccountID: string; LegacyClientID: number | null; LinkStatus: VerifiedMemberIdentity['linkStatus']; AccessStatus: string; LinkProofType?: string | null }>(`
+        SELECT AccountID,LegacyClientID,LinkStatus,AccessStatus,LinkProofType
         FROM dbo.CutClubMemberAccount WITH (UPDLOCK,HOLDLOCK)
         WHERE TenantId=@tenant AND PhoneNormalized=@phone
       `);
@@ -163,15 +163,12 @@ async function bindVerifiedPhone(tenantId: string, phone: string): Promise<Verif
       await tx.commit();
       return { accountId: current.AccountID, tenantId, legacyClientId: current.LegacyClientID, linkStatus: 'ACTIVE' };
     }
-    // OTP always activates a newly verified CUT CLUB identity. Automatic access
-    // to historical balances is a SEPARATE opt-in and only for one unique
-    // same-tenant matching Casher customer. Shared/recycled numbers remain
-    // reviewable; the flag defaults OFF until production acceptance.
-    // Only a brand-new account may auto-link. An existing UNLINKED or
-    // REVIEW_REQUIRED account may be one that staff unlinked (for example a
-    // recycled phone number), so it waits for staff review instead.
-    const maybeClientId=process.env.CUT_CLUB_AUTO_LINK_UNIQUE_PHONE_ENABLED==='true' && !current && rows.length===1
-      ? rows[0].ClientID : null;
+    // Owner rule (Tarek 2026-12-26): duplicates were merged, so one number = one customer profile.
+    // A verified WhatsApp code links the member to that profile straight away, new account or one
+    // that was waiting for review; staff review is no longer a step. Only a number that still matches
+    // several profiles stays REVIEW_REQUIRED, because the wallet owner can't be told apart, and so
+    // does an account that staff deliberately unlinked (for example a recycled number).
+    const maybeClientId=rows.length===1 && current?.LinkProofType!=='STAFF_UNLINKED' ? rows[0].ClientID : null;
     let autoClientId:number|null=null;
     if (maybeClientId) {
       const linked=await new sql.Request(tx)
@@ -196,7 +193,7 @@ async function bindVerifiedPhone(tenantId: string, phone: string): Promise<Verif
           SET LinkStatus=@desired,LegacyClientID=@clientId,
               LinkApprovedBy=NULL,
               LinkApprovedAtUtc=CASE WHEN @clientId IS NULL THEN NULL ELSE SYSUTCDATETIME() END,
-              LinkProofType=CASE WHEN @clientId IS NULL THEN NULL ELSE 'VERIFIED_PHONE_UNIQUE' END,
+              LinkProofType=CASE WHEN @clientId IS NULL THEN LinkProofType ELSE 'VERIFIED_PHONE_UNIQUE' END,
               UpdatedAtUtc=SYSUTCDATETIME()
           OUTPUT INSERTED.AccountID
           WHERE TenantId=@tenant AND PhoneNormalized=@phone

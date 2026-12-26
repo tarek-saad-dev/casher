@@ -21,7 +21,7 @@ describe('legacy adapter columns match live tables', () => {
   it('customers read and write TblClient.Name and Mobile', () => {
     const src = source('src/shared/customers/internal/legacyAdapter.ts');
     expect(src).toContain('INSERT INTO dbo.TblClient (TenantId, [Name], Mobile, RegisterDate)');
-    expect(src).toContain('WHERE TenantId = @tenantId AND Mobile = @phone');
+    expect(src).toContain('WHERE TenantId = @tenantId AND ${mv.where}');
     expect(src).toContain('SELECT ClientID, [Name], Mobile');
     expect(src).toContain('isUsableCustomerPhone');
     expect(src).toContain('normalizePublicBookingPhone');

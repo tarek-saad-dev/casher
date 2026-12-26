@@ -17,6 +17,7 @@ on:
         type: choice
         options:
           - report
+          - earn-report
           - 'on'
           - 'off'
 
@@ -61,11 +62,12 @@ jobs:
           chmod 600 ~/.ssh/known_hosts
 
       - name: Report (read only)
-        if: inputs.action == 'report'
+        if: inputs.action == 'report' || inputs.action == 'earn-report'
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
           RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
+          ACTION: ${{ inputs.action }}
         run: |
           set -euo pipefail
           remote_dir="/home/casher/migration-runs/gems-$RUN_KEY"
@@ -73,18 +75,18 @@ jobs:
           rsync -az --exclude '.git' --exclude '.env' --exclude '.env.local' --exclude '.env.production' \
             --exclude '.env.production.local' --exclude 'node_modules' --exclude '.next' \
             -e "ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes" ./ "$VPS_USER@$VPS_HOST:$remote_dir/"
-          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "REMOTE_DIR='$remote_dir' bash -s" <<'REMOTE'
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "REMOTE_DIR='$remote_dir' ACTION='$ACTION' bash -s" <<'REMOTE'
           set -euo pipefail
           trap 'rm -rf "$REMOTE_DIR"' EXIT
           cd "$REMOTE_DIR"
           [[ -f /home/casher/app/.env ]] && { cp /home/casher/app/.env .env; chmod 600 .env; }
           [[ -f /home/casher/app/.env.local ]] && { cp /home/casher/app/.env.local .env.local; chmod 600 .env.local; }
           npm ci --no-audit --no-fund > .gems-npm-install.log 2>&1 || { echo "Dependency installation failed." >&2; exit 20; }
-          npx tsx scripts/cut-club/gems-tier-report.ts
+          if [[ "$ACTION" == "earn-report" ]]; then npx tsx scripts/cut-club/earn-rule-report.ts; else npx tsx scripts/cut-club/gems-tier-report.ts; fi
           REMOTE
 
       - name: Set CUT_CLUB_GEMS_ENABLED
-        if: inputs.action != 'report'
+        if: inputs.action != 'report' && inputs.action != 'earn-report'
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
@@ -110,7 +112,7 @@ jobs:
           REMOTE
 
       - name: Restart through the deploy workflow
-        if: inputs.action != 'report'
+        if: inputs.action != 'report' && inputs.action != 'earn-report'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -137,7 +139,7 @@ jobs:
           echo "Deploy finished green; the app was restarted with the new environment."
 
       - name: Verify production readiness
-        if: inputs.action != 'report'
+        if: inputs.action != 'report' && inputs.action != 'earn-report'
         run: |
           set -euo pipefail
           for attempt in $(seq 1 20); do

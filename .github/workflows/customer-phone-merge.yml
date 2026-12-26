@@ -5,17 +5,41 @@ name: Customer Duplicate Phone Merge
 # merged into the profile already saved as 01..., and the country-code spelling is dropped.
 #   report : DRY RUN, read only. Counts only (no names, phones or ids: this repo's logs are public).
 #            Also prints free disk space for the backup.
+#   apply  : owner approval needed on the dry-run numbers. Takes a COPY_ONLY + CHECKSUM backup first, then
+#            merges (one transaction per customer; a failing customer is rolled back and left as it was),
+#            rewrites country-code-only numbers to 01..., and reruns the dry run. Needs confirm=MERGE and
+#            the expected counts from the approved dry run; if the plan changed, nothing is touched.
+#            Audit file (full deleted rows, keys of every moved row) stays on the VPS.
+#   drop-backup : deletes the backup file named in backup_file once the merge is verified (owner asked).
 
 on:
   workflow_dispatch:
     inputs:
       action:
-        description: 'report (dry run, read only)'
+        description: 'report (dry run, read only), apply, or drop-backup'
         required: true
         default: report
         type: choice
         options:
           - report
+          - apply
+          - drop-backup
+      confirm:
+        description: 'Type MERGE to apply, DROP to delete the backup'
+        required: false
+        default: ''
+      expect_groups:
+        description: 'Customers to merge, from the approved dry run'
+        required: false
+        default: ''
+      expect_renames:
+        description: 'Country-code-only numbers to rewrite, from the approved dry run'
+        required: false
+        default: ''
+      backup_file:
+        description: 'drop-backup only: backup file name (last132_YYYYMMDDTHHMMSSZ.bak)'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -80,4 +104,70 @@ jobs:
           [[ -f /home/casher/app/.env.local ]] && { cp /home/casher/app/.env.local .env.local; chmod 600 .env.local; }
           npm ci --no-audit --no-fund > .phone-merge-npm-install.log 2>&1 || { echo "Dependency installation failed." >&2; exit 20; }
           npx tsx scripts/customers/duplicate-phone-report.ts
+          REMOTE
+
+      - name: Backup, then merge
+        if: inputs.action == 'apply'
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
+          CONFIRM: ${{ inputs.confirm }}
+          EXPECT_GROUPS: ${{ inputs.expect_groups }}
+          EXPECT_RENAMES: ${{ inputs.expect_renames }}
+        run: |
+          set -euo pipefail
+          [[ "$CONFIRM" == "MERGE" ]] || { echo "confirm must be MERGE" >&2; exit 1; }
+          [[ "$EXPECT_GROUPS" =~ ^[0-9]{1,4}$ && "$EXPECT_RENAMES" =~ ^[0-9]{1,4}$ ]] || { echo "expected counts are required" >&2; exit 1; }
+          remote_dir="/home/casher/migration-runs/phone-merge-apply-$RUN_KEY"
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "rm -rf '$remote_dir' && mkdir -p '$remote_dir'"
+          rsync -az --exclude '.git' --exclude '.env' --exclude '.env.local' --exclude '.env.production' \
+            --exclude '.env.production.local' --exclude 'node_modules' --exclude '.next' \
+            -e "ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes" ./ "$VPS_USER@$VPS_HOST:$remote_dir/"
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "REMOTE_DIR='$remote_dir' EXPECT_GROUPS='$EXPECT_GROUPS' EXPECT_RENAMES='$EXPECT_RENAMES' bash -s" <<'REMOTE'
+          set -euo pipefail
+          trap 'rm -rf "$REMOTE_DIR"' EXIT
+          cd "$REMOTE_DIR"
+          [[ -f /home/casher/app/.env ]] && { cp /home/casher/app/.env .env; chmod 600 .env; }
+          [[ -f /home/casher/app/.env.local ]] && { cp /home/casher/app/.env.local .env.local; chmod 600 .env.local; }
+          npm ci --no-audit --no-fund > .phone-merge-npm-install.log 2>&1 || { echo "Dependency installation failed." >&2; exit 20; }
+          echo "=== Backup ==="
+          npx tsx scripts/drvo/db-backup.ts --backup-dir=/var/opt/mssql/backup --execute --allow-production --require-disk-check > .backup.log 2>&1 || true
+          cat .backup.log
+          grep -q '^BACKUP OK: ' .backup.log || { echo "Backup not written; nothing was changed." >&2; exit 30; }
+          grep -q '"has_backup_checksums":true' .backup.log && grep -q '"is_damaged":false' .backup.log \
+            || { echo "Backup history does not show a checksummed, undamaged backup; nothing was changed." >&2; exit 31; }
+          echo "=== Merge ==="
+          EXPECT_GROUPS="$EXPECT_GROUPS" EXPECT_RENAMES="$EXPECT_RENAMES" AUDIT_DIR=/home/casher/customer-merge-audit \
+            npx tsx scripts/customers/duplicate-phone-apply.ts
+          echo "=== Dry run after merge ==="
+          npx tsx scripts/customers/duplicate-phone-report.ts
+          REMOTE
+
+      - name: Delete the merge backup
+        if: inputs.action == 'drop-backup'
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
+          CONFIRM: ${{ inputs.confirm }}
+          BACKUP_FILE: ${{ inputs.backup_file }}
+        run: |
+          set -euo pipefail
+          [[ "$CONFIRM" == "DROP" ]] || { echo "confirm must be DROP" >&2; exit 1; }
+          [[ "$BACKUP_FILE" =~ ^last132_[0-9]{8}T[0-9]{6}Z\.bak$ ]] || { echo "backup_file must look like last132_YYYYMMDDTHHMMSSZ.bak" >&2; exit 1; }
+          remote_dir="/home/casher/migration-runs/phone-merge-drop-$RUN_KEY"
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "rm -rf '$remote_dir' && mkdir -p '$remote_dir'"
+          rsync -az --exclude '.git' --exclude '.env' --exclude '.env.local' --exclude '.env.production' \
+            --exclude '.env.production.local' --exclude 'node_modules' --exclude '.next' \
+            -e "ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes" ./ "$VPS_USER@$VPS_HOST:$remote_dir/"
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "REMOTE_DIR='$remote_dir' BACKUP_FILE='$BACKUP_FILE' bash -s" <<'REMOTE'
+          set -euo pipefail
+          trap 'rm -rf "$REMOTE_DIR"' EXIT
+          cd "$REMOTE_DIR"
+          [[ -f /home/casher/app/.env ]] && { cp /home/casher/app/.env .env; chmod 600 .env; }
+          [[ -f /home/casher/app/.env.local ]] && { cp /home/casher/app/.env.local .env.local; chmod 600 .env.local; }
+          npm ci --no-audit --no-fund > .phone-merge-npm-install.log 2>&1 || { echo "Dependency installation failed." >&2; exit 20; }
+          BACKUP_FILE="$BACKUP_FILE" npx tsx scripts/customers/drop-merge-backup.ts
+          df -h /home/casher
           REMOTE

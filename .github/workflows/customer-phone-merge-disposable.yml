@@ -1,0 +1,44 @@
+name: Customer Phone Merge — Disposable SQL
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/customers/**'
+      - 'src/lib/phone/**'
+      - '.github/workflows/customer-phone-merge-disposable.yml'
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  merge-sql:
+    name: Disposable SQL Server 2022 / duplicate phone merge
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        ports:
+          - 1433:1433
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: "Disposable-SQL-Merge-2026-Only!"
+    env:
+      CI: "true"
+      CUSTOMER_MERGE_EPHEMERAL_SQL: "1"
+      CUSTOMER_MERGE_EPHEMERAL_SA_PASSWORD: "Disposable-SQL-Merge-2026-Only!"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Require no production DB credentials
+        run: |
+          test -z "${CLOUD_DB_SERVER:-}"
+          test -z "${DB_SERVER:-}"
+      - name: Merge pairs, triples, wallets, rename; roll back a failing group; rerun
+        run: npx tsx scripts/customers/ci/merge-disposable.ts

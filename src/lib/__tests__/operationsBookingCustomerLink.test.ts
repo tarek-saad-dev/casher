@@ -40,7 +40,7 @@ describe('operations booking customer registration safeguards', () => {
   it('uses the same tenant-bound customer lookup for operations preview', () => {
     const route = read('src/app/api/customers/lookup-phone/route.ts');
     expect(route).toContain('authenticate()');
-    expect(route).toContain('TenantId = @tenantId AND Mobile = @phone');
+    expect(route).toContain('TenantId = @tenantId AND ${mv.where}');
     expect(route).toContain("status: 'new'");
     expect(route).toContain("status: 'existing'");
     const bookingUi = read('src/components/operations/booking-workspace/BookingStepCustomer.tsx');

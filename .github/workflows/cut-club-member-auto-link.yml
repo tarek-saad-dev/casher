@@ -1,0 +1,86 @@
+name: CUT CLUB Member Auto Link
+
+# Owner rule (Tarek 2026-12-26): after the duplicate-phone merge, the member review step goes. Sign-in
+# links a verified number to its one profile; this links the accounts already waiting for review.
+#   report : read only, counts.   apply : links accounts with exactly one free profile (confirm=LINK).
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'report (read only) or apply'
+        required: true
+        default: report
+        type: choice
+        options:
+          - report
+          - apply
+      confirm:
+        description: 'Type LINK to apply'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cut-club-member-auto-link
+  cancel-in-progress: false
+
+jobs:
+  run:
+    name: CUT CLUB member auto link ${{ inputs.action }}
+    if: github.actor == 'tarek-saad-dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout trusted main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Configure SSH
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          # ssh-keyscan can exit non-zero on a slow or busy host; retry and accept once a key is recorded.
+          for attempt in 1 2 3 4 5 6; do
+            ssh-keyscan -T 15 -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+            [[ -s ~/.ssh/known_hosts ]] && break
+            sleep 10
+          done
+          [[ -s ~/.ssh/known_hosts ]] || { echo "Could not read the VPS host key." >&2; exit 1; }
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Run
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
+          ACTION: ${{ inputs.action }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          set -euo pipefail
+          mode=report
+          if [[ "$ACTION" == "apply" ]]; then [[ "$CONFIRM" == "LINK" ]] || { echo "confirm must be LINK" >&2; exit 1; }; mode=apply; fi
+          remote_dir="/home/casher/migration-runs/member-auto-link-$RUN_KEY"
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "rm -rf '$remote_dir' && mkdir -p '$remote_dir'"
+          rsync -az --exclude '.git' --exclude '.env' --exclude '.env.local' --exclude '.env.production' \
+            --exclude '.env.production.local' --exclude 'node_modules' --exclude '.next' \
+            -e "ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes" ./ "$VPS_USER@$VPS_HOST:$remote_dir/"
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "REMOTE_DIR='$remote_dir' MODE='$mode' bash -s" <<'REMOTE'
+          set -euo pipefail
+          trap 'rm -rf "$REMOTE_DIR"' EXIT
+          cd "$REMOTE_DIR"
+          [[ -f /home/casher/app/.env ]] && { cp /home/casher/app/.env .env; chmod 600 .env; }
+          [[ -f /home/casher/app/.env.local ]] && { cp /home/casher/app/.env.local .env.local; chmod 600 .env.local; }
+          npm ci --no-audit --no-fund > .auto-link-npm-install.log 2>&1 || { echo "Dependency installation failed." >&2; exit 20; }
+          MODE="$MODE" npx tsx scripts/cut-club/member-auto-link.ts
+          REMOTE

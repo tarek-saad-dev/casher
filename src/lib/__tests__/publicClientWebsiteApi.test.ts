@@ -157,7 +157,7 @@ describe('no app flow depends on the retired public lookup', () => {
 
     const route = readSource('src/app/api/customers/lookup-phone/route.ts');
     expect(route).toContain('authenticate()');
-    expect(route).toContain('TenantId = @tenantId AND Mobile = @phone');
+    expect(route).toContain('TenantId = @tenantId AND ${mv.where}');
   });
 
   it('a customer reads their own record from the verified CUT CLUB session', () => {

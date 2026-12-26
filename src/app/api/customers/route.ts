@@ -6,6 +6,8 @@ import {normalizeEgyptianMobile} from '@/lib/campaigns/december-exam/registratio
 import {decemberPhoneSql,decemberCanonicalPhoneSql} from '@/lib/campaigns/december-exam/phoneSql';
 import {DECEMBER_CAMPAIGN_CODE} from '@/lib/campaigns/december-exam/registrationRepository';
 import { authenticate, isAuthResult } from '@/lib/api-auth';
+import { bindMobileVariants, isUsableCustomerPhone } from '@/lib/publicBookingHelpers';
+import { toLocalEgyptMobile } from '@/lib/phone/egyptMobile';
 
 // GET /api/customers?q=search_term
 export async function GET(req: NextRequest) {
@@ -114,11 +116,29 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({error:'يوجد عميل بهذا الرقم بالفعل. اقفل النافذة وافتح العميل من الشلة مرة أخرى.'},{status:409});
       }
     }
+    // One profile per number (Tarek 2026-12-26): save the local 01… form, and if this number
+    // already has a profile (in any older spelling) hand that profile back instead of a second one.
+    const rawMobile = typeof mobile === 'string' ? mobile.trim() : '';
+    const storedMobile = rawMobile ? (toLocalEgyptMobile(rawMobile) ?? rawMobile) : null;
+    if (!decemberTx && storedMobile && toLocalEgyptMobile(storedMobile) && isUsableCustomerPhone(storedMobile)) {
+      const findReq = db.request().input('tenantId', sql.UniqueIdentifier, auth.tenantId);
+      const mv = bindMobileVariants(findReq, storedMobile);
+      const existing = await findReq.query(`
+        SELECT TOP (1) ClientID, [Name], Mobile, BirthDate, Address, Notes, RegisterDate,
+          CameFrom, CameFromDetails, ReferralCode
+        FROM dbo.TblClient
+        WHERE TenantId = @tenantId AND ${mv.where}
+        ORDER BY ${mv.orderBy}
+      `);
+      if (existing.recordset.length) {
+        return NextResponse.json({ ...existing.recordset[0], alreadyExisted: true }, { status: 200 });
+      }
+    }
     const result = await (decemberTx?new sql.Request(decemberTx):db.request())
       .input('consentPhone', sql.NVarChar(30), marketingConsent ? consentPhone : null)
       .input('tenantId', sql.UniqueIdentifier, auth.tenantId)
       .input('name', sql.NVarChar(100), name.trim())
-      .input('mobile', sql.NVarChar(30), mobile?.trim() || null)
+      .input('mobile', sql.NVarChar(30), storedMobile)
       .input('birthDate', sql.Date, birthDate || null)
       .input('address', sql.NVarChar(200), address?.trim() || null)
       .input('notes', sql.NVarChar(500), notes?.trim() || null)

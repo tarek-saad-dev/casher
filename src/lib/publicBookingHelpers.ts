@@ -9,6 +9,7 @@
  *   - Public settings loader
  */
 
+import { toLocalEgyptMobile, storedEgyptMobileVariants } from '@/lib/phone/egyptMobile';
 import { getPool, sql } from "@/lib/db";
 import { NextRequest } from "next/server";
 import type { Transaction } from "mssql";
@@ -92,7 +93,27 @@ export function normalizePublicBookingPhone(phone: string): string {
     .replace(/[\s\u200e\u200f\u061c-]/g, '');
   if (p.startsWith('+20')) p = `0${p.slice(3)}`;
   else if (p.startsWith('0020')) p = `0${p.slice(4)}`;
-  return p;
+  // One profile per number (Tarek 2026-12-26): every Egyptian mobile spelling, including the
+  // bare country-code form 20XXXXXXXXXX, is stored and matched as 01XXXXXXXXX.
+  return toLocalEgyptMobile(p) ?? p;
+}
+
+/**
+ * SQL to find a customer by mobile, matching the spellings older code stored for the same number,
+ * and preferring the profile already saved in the local 01… form. Binds @mobileV0..@mobileVn.
+ */
+export function bindMobileVariants(
+  request: import('mssql').Request,
+  localPhone: string,
+  column = 'Mobile',
+): { where: string; orderBy: string } {
+  const variants = storedEgyptMobileVariants(localPhone);
+  variants.forEach((v, i) => request.input(`mobileV${i}`, sql.NVarChar(30), v));
+  const list = variants.map((_, i) => `@mobileV${i}`).join(', ');
+  return {
+    where: `${column} IN (${list})`,
+    orderBy: `CASE WHEN ${column} = @mobileV0 THEN 0 ELSE 1 END, ClientID`,
+  };
 }
 
 /**
@@ -424,11 +445,11 @@ export async function upsertCustomer(
   const trimmedName = name.trim();
 
   if (usablePhone) {
-    const existing = await req()
-      .input('mobile', sql.NVarChar, usablePhone)
-      .query(
-        `SELECT TOP 1 ClientID, [Name] FROM [dbo].[TblClient] WHERE TenantId = @tenantId AND Mobile = @mobile`,
-      );
+    const existingReq = req();
+    const mv = bindMobileVariants(existingReq, usablePhone);
+    const existing = await existingReq.query(
+      `SELECT TOP 1 ClientID, [Name] FROM [dbo].[TblClient] WHERE TenantId = @tenantId AND ${mv.where} ORDER BY ${mv.orderBy}`,
+    );
 
     if (existing.recordset.length > 0) {
       const clientId = existing.recordset[0].ClientID as number;
@@ -461,11 +482,11 @@ export async function upsertCustomer(
   } catch (err: unknown) {
     // Concurrent insert race — re-select by phone and apply submitted name
     if (usablePhone) {
-      const again = await req()
-        .input('mobile', sql.NVarChar, usablePhone)
-        .query(
-          `SELECT TOP 1 ClientID, [Name] FROM [dbo].[TblClient] WHERE TenantId = @tenantId AND Mobile = @mobile`,
-        );
+      const againReq = req();
+      const mv2 = bindMobileVariants(againReq, usablePhone);
+      const again = await againReq.query(
+        `SELECT TOP 1 ClientID, [Name] FROM [dbo].[TblClient] WHERE TenantId = @tenantId AND ${mv2.where} ORDER BY ${mv2.orderBy}`,
+      );
       const row = again.recordset[0] as { ClientID?: number; Name?: string | null } | undefined;
       if (row?.ClientID) {
         const clientId = row.ClientID as number;
