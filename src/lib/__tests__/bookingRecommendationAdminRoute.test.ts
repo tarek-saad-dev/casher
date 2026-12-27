@@ -18,7 +18,7 @@ vi.mock('@/lib/db',()=>{
     async query(q:string){
       state.queries.push(q);
       if(q.includes('sys.columns'))return {recordset:[{Ready:Number(state.ready)}]};
-      if(q.includes('UPDATE dbo.TblPro'))return {rowsAffected:[1],recordset:[{BookingRecommendationRank:state.params.findLast(([k])=>k==='rank')?.[1]}]};
+      if(q.includes('UPDATE dbo.TblPro'))return {rowsAffected:[1],recordset:[{BookingRecommendationRank:[...state.params].reverse().find(([k])=>k==='rank')?.[1]}]};
       return {recordset:state.row?[state.row]:[]};
     }
   });
