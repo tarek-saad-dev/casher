@@ -1,3 +1,4 @@
+import { readEmployeeExpensePolicy, EMPLOYEE_EXPENSE_BLOCKED } from '@/lib/hr/employeeExpensePolicy';
 import { productTargetFeatureScope } from '@/lib/sales/productTargetReleasePolicy';
 import { withUnitOfWork } from '@/platform/public';
 import { getCairoBusinessDate } from '@/lib/businessDate';
@@ -27,6 +28,7 @@ export async function GET(request: NextRequest) {
     if (tenantId !== expense.tenantId) return reply({},403);
     const mapping = await resolveExactEmployeeWithdrawal(db.request(), tenantId, employeeId);
     if(!mapping)return reply({},409);
+    if(!(await readEmployeeExpensePolicy(db, tenantId, employeeId)).allowExpenses) return reply({error:EMPLOYEE_EXPENSE_BLOCKED,code:'EMPLOYEE_EXPENSE_BLOCKED'},409);
     if(!productTargetFeatureScope({tenantId,branchId})||process.env.PRODUCT_TARGET_LEDGER_ENABLED!=='true'||process.env.PRODUCT_TARGET_PAYOUT_ALLOCATION_ENABLED!=='true')return reply({...mapping,employeeId,branchId});
     const productMonth=getCairoBusinessDate().slice(0,7);
     const purpose=await withUnitOfWork(({transaction})=>readProductWithdrawalPurpose(transaction,{tenantId,branchId,actorUserId:expense.userId},employeeId,productMonth));

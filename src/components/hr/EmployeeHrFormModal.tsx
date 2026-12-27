@@ -1,4 +1,5 @@
 'use client';
+import { EmployeeExpensePolicyControl } from './EmployeeExpensePolicyControl';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -531,6 +532,7 @@ export default function EmployeeHrFormModal({
         )}
 
         <div className="space-y-6 pt-2">
+          {mode==='edit'&&employee?.EmpID&&open ? <EmployeeExpensePolicyControl key={employee.EmpID} employeeId={employee.EmpID}/> : null}
           {/* SECTION 1 */}
           <section className="space-y-4">
             <h3 className="text-sm font-semibold text-foreground border-b border-border pb-2">

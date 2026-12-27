@@ -2,6 +2,7 @@
  * Expense domain actions — single execution path.
  */
 
+import { assertEmployeeExpenseCategoryAllowed } from '@/lib/hr/employeeExpensePolicy';
 import { assertSingleMovementCanChange } from '@/apps/treasury/internal/assertSingleMovementCanChange';
 import { sql } from '@/lib/db';
 import {
@@ -72,6 +73,12 @@ export async function updateExpense(
     throw new Error('غير موجود');
   }
   await assertSingleMovementCanChange(transaction, id);
+
+  // Prevent a category reassignment or increase from introducing a new blocked employee expense.
+  if(Number(current.ExpINID)!==input.expINID || input.grandTotal>Number(current.GrandTolal)) {
+    const tenantId=await resolveLegacyBranchTenantId(Number(current.BranchID),transaction);
+    await assertEmployeeExpenseCategoryAllowed(transaction,tenantId,input.expINID);
+  }
 
   const editEntry = {
     editedAt: new Date().toISOString(),
@@ -162,6 +169,8 @@ export async function updateExpenseCategory(
   if (catRes.recordset.length === 0) {
     throw new Error('الفئة المحددة غير موجودة أو ليست فئة مصروفات');
   }
+
+  if(Number(current.ExpINID)!==expINID) await assertEmployeeExpenseCategoryAllowed(transaction,rowTenantId,expINID);
 
   await new sql.Request(transaction)
     .input('id', sql.Int, id)

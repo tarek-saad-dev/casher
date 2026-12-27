@@ -9,6 +9,7 @@ let fakeCommit = vi.fn();
 let fakeRollback = vi.fn();
 let txQueryResults: Array<{ recordset?: unknown[]; rowsAffected?: number[] }> = [];
 let txQueryIdx = 0;
+let policyBlocked=false;
 let fakeAllocateInvID = vi.fn();
 
 function makeFakeDb(results: { recordset: unknown[] }[]) {
@@ -44,7 +45,8 @@ vi.mock('@/lib/db', () => ({
       input() {
         return this;
       }
-      async query() {
+      async query(queryText:string) {
+        if(queryText.includes('TblEmpExpensePolicy')) return {recordset:[{employeeId:3,allowExpenses:!policyBlocked}]};
         const res = txQueryResults[txQueryIdx] ?? { recordset: [], rowsAffected: [0] };
         txQueryIdx++;
         return res;
@@ -103,6 +105,7 @@ function resetMocks() {
   fakeAllocateInvID = vi.fn(async () => 9001);
   txQueryResults = [];
   txQueryIdx = 0;
+  policyBlocked=false;
 }
 
 afterEach(() => {
@@ -187,6 +190,16 @@ describe('executeEmployeePayout', () => {
     })).rejects.toBeInstanceOf(EmployeeLedgerPayoutError);
   });
 
+  it('blocks all new employee cash expenses even when the employee has positive dues', async () => {
+    process.env.EMP_LEDGER_DUAL_WRITE_ENABLED='true';
+    policyBlocked=true;
+    const {executeEmployeePayout}=await import('@/lib/services/employeeLedgerPayoutService');
+    await expect(executeEmployeePayout({ empId:3, amount:50, paymentMethodId:2, payoutDate:'2026-04-15', branchId:1, businessDayId:1 })).rejects.toThrow('هذا الموظف غير مسموح له بالمصروفات');
+    expect(fakeAllocateInvID).not.toHaveBeenCalled();
+    expect(fakeCommit).not.toHaveBeenCalled();
+    expect(fakeRollback).toHaveBeenCalled();
+  });
+
   it('rejects overpay by default', async () => {
     process.env.EMP_LEDGER_DUAL_WRITE_ENABLED = 'true';
     txQueryResults = [
@@ -263,11 +276,12 @@ describe('executeEmployeePayout', () => {
     const { sql } = await import('@/lib/db');
     let queryCount = 0;
 
-    (sql as unknown as { Request: new () => { input: () => unknown; query: () => Promise<unknown> } }).Request = class {
+    (sql as unknown as { Request: new () => { input: () => unknown; query: (queryText:string) => Promise<unknown> } }).Request = class {
       input() {
         return this;
       }
-      async query() {
+      async query(queryText:string) {
+        if(queryText.includes('TblEmpExpensePolicy')) return {recordset:[{employeeId:3,allowExpenses:!policyBlocked}]};
         queryCount++;
         if (queryCount === 4) {
           throw new Error('ledger insert failed');

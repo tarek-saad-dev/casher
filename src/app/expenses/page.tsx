@@ -92,6 +92,7 @@ export default function ExpensesPage() {
   const { shift, activeBranch } = useSession();
   const expenseAttempt = useRef<ExpenseSubmissionAttempt | null>(null);
   const expenseSubmissionBusy = useRef(false);
+  const [withdrawalError,setWithdrawalError]=useState('');
   const [withdrawalMode, setWithdrawalMode] = useState<'loading' | 'ordinary' | 'blocked' | 'verified'>('loading');
   const [withdrawal, setWithdrawal] = useState<{ employeeId: number; branchId: number; categoryId: number; employeeName: string;
     productMonth?:string;productOptions?:{postingId:number;invoiceId:number;date:string;remainingMinor:number}[];
@@ -292,6 +293,7 @@ export default function ExpensesPage() {
     if (!q.has('withdrawEmployeeId')) { setWithdrawalMode('ordinary'); return; }
     const controller = new AbortController();
     setWithdrawal(null);
+    setWithdrawalError('');
     setProductPostingId(null);
     setWithdrawalMode('loading');
     const employeeId = q.get('withdrawEmployeeId'), expectedBranchId = q.get('expectedBranchId');
@@ -301,8 +303,9 @@ export default function ExpensesPage() {
     }
     const query = new URLSearchParams({ employeeId, expectedBranchId });
     fetch('/api/expenses/employee-withdrawal?' + query, { cache:'no-store', signal:controller.signal })
-      .then(res => res.ok ? res.json() : null).then(data => {
+      .then(async res => ({ok:res.ok,data:await res.json()})).then(({ok,data}) => {
         if (controller.signal.aborted) return;
+        if(!ok){if(data?.code==='EMPLOYEE_EXPENSE_BLOCKED')setWithdrawalError('هذا الموظف غير مسموح له بالمصروفات');setWithdrawalMode('blocked');return;}
         if (data?.employeeId !== Number(employeeId) || data?.branchId !== Number(expectedBranchId)
           || !Number.isSafeInteger(data?.categoryId) || data.categoryId <= 0) {
           setWithdrawalMode('blocked'); return;
@@ -463,7 +466,7 @@ export default function ExpensesPage() {
 
   return (
     <div className="min-h-full min-w-0 bg-background p-3 sm:p-5" dir="rtl">
-      {withdrawalMode === 'blocked' && <p role="alert" className="mb-3 text-sm text-destructive">مش قادرين نثبت فئة الموظف في الفرع الحالي. تسجيل المصروف متوقف.</p>}
+      {withdrawalMode === 'blocked' && <p role="alert" className="mb-3 text-sm text-destructive">{withdrawalError || 'مش قادرين نثبت فئة الموظف في الفرع الحالي. تسجيل المصروف متوقف.'}</p>}
       {withdrawal && <p className="mb-3 text-sm">صرف مصروف على الموظف: <bdi>{withdrawal.employeeName}</bdi>. فئته محددة من الربط المالي.</p>}
       {withdrawal?.productOptions?.length ? <div className="mb-4 rounded-md border p-3 text-sm">
         <label htmlFor="employee-withdrawal-purpose" className="block font-medium mb-2">الغرض من السحب</label>
