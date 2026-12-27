@@ -41,7 +41,7 @@ export async function readPermanentWeeklyBaseline(scope:Scope, executor?:TenantS
       CONVERT(bit,CASE WHEN EXISTS(SELECT 1 FROM dbo.TblEmpBranchAssignment a WHERE a.EmpID=@emp AND a.BranchID=b.BranchID AND a.IsActive=1 AND a.EffectiveFrom<=@from AND (a.EffectiveTo IS NULL OR a.EffectiveTo>=@from)) THEN 1 ELSE 0 END) AS IsAssigned
     FROM dbo.TblBranch b WHERE EXISTS(SELECT 1 FROM dbo.Location l WHERE l.LegacyBranchId=b.BranchID AND l.TenantId=@tenant)
     ORDER BY b.BranchID`);
-  const branches:Branch[]=bs.recordset.map((r)=>({branchId:Number(r.BranchID),branchCode:String(r.BranchCode),branchName:String(r.BranchName),isAssigned:Boolean(r.IsAssigned),isActive:Boolean(r.IsActive),defaultOpenTime:hm(r.DefaultOpenTime),defaultCloseTime:hm(r.DefaultCloseTime)}));
+  const branches:Branch[]=(bs.recordset as Array<Record<string,unknown>>).map((r)=>({branchId:Number(r.BranchID),branchCode:String(r.BranchCode),branchName:String(r.BranchName),isAssigned:Boolean(r.IsAssigned),isActive:Boolean(r.IsActive),defaultOpenTime:hm(r.DefaultOpenTime),defaultCloseTime:hm(r.DefaultCloseTime)}));
   // Keep future appointments' schedule versions in the revision as well. The visible snapshot
   // selects only exactly the requested effective date and never a different date per weekday.
   const result=await req().query(`
@@ -50,7 +50,7 @@ export async function readPermanentWeeklyBaseline(scope:Scope, executor?:TenantS
     WHERE s.EmpID=@emp AND s.IsActive=1 AND (s.EffectiveTo IS NULL OR s.EffectiveTo>=@from)
       AND EXISTS(SELECT 1 FROM dbo.Location l WHERE l.LegacyBranchId=s.BranchID AND l.TenantId=@tenant)
     ORDER BY s.DayOfWeek,s.BranchID,s.EffectiveFrom DESC,s.ScheduleID DESC`);
-  const rows:Row[]=result.recordset.map(r=>({scheduleId:String(r.ScheduleID),branchId:Number(r.BranchID),dayOfWeek:Number(r.DayOfWeek),isWorking:Boolean(r.IsWorking),startTime:hm(r.StartTime),endTime:hm(r.EndTime),canReceiveBookings:Boolean(r.CanReceiveBookings),effectiveFrom:date(r.EffectiveFrom),effectiveTo:r.EffectiveTo==null?null:date(r.EffectiveTo)}));
+  const rows:Row[]=(result.recordset as Array<Record<string,unknown>>).map(r=>({scheduleId:String(r.ScheduleID),branchId:Number(r.BranchID),dayOfWeek:Number(r.DayOfWeek),isWorking:Boolean(r.IsWorking),startTime:hm(r.StartTime),endTime:hm(r.EndTime),canReceiveBookings:Boolean(r.CanReceiveBookings),effectiveFrom:date(r.EffectiveFrom),effectiveTo:r.EffectiveTo==null?null:date(r.EffectiveTo)}));
   const seen=new Set<string>();
   const current=rows.filter(r=>r.effectiveFrom<=scope.effectiveFrom && (!r.effectiveTo||r.effectiveTo>=scope.effectiveFrom)).filter(r=>{const k=r.dayOfWeek+':'+r.branchId;if(seen.has(k))return false;seen.add(k);return true;});
   // Only legacy primary branch may fall back, and use the raw weekly data, not a booking resolver
@@ -62,7 +62,7 @@ export async function readPermanentWeeklyBaseline(scope:Scope, executor?:TenantS
       SELECT w.DayOfWeek,w.IsWorkingDay,w.StartTime,w.EndTime
       FROM dbo.TblEmpWorkSchedule w
       INNER JOIN dbo.TblEmp e ON e.EmpID=w.EmpID AND e.TenantId=@tenant WHERE w.EmpID=@emp ORDER BY w.DayOfWeek`);
-    for(const r of old.recordset) legacy.push({scheduleId:'legacy:'+String(r.DayOfWeek),branchId:primary.branchId,dayOfWeek:Number(r.DayOfWeek),isWorking:Boolean(r.IsWorkingDay),startTime:hm(r.StartTime),endTime:hm(r.EndTime),canReceiveBookings:true,effectiveFrom:'1900-01-01',effectiveTo:null});
+    for(const r of old.recordset as Array<Record<string,unknown>>) legacy.push({scheduleId:'legacy:'+String(r.DayOfWeek),branchId:primary.branchId,dayOfWeek:Number(r.DayOfWeek),isWorking:Boolean(r.IsWorkingDay),startTime:hm(r.StartTime),endTime:hm(r.EndTime),canReceiveBookings:true,effectiveFrom:'1900-01-01',effectiveTo:null});
   }
   const weeklyDays:BaselineDay[]=DAYS.map((dayNameAr,dayOfWeek)=>{
     const all=current.filter(r=>r.dayOfWeek===dayOfWeek);
@@ -112,7 +112,7 @@ async function preparePatch(input:Patch, db:TenantSqlExecutor) {
     WHERE b.AssignedEmpID=@emp AND COALESCE(b.PublicWorkDate,b.BookingDate)>=@from
       AND b.Status NOT IN(N'cancelled',N'completed',N'converted',N'no_show')
       AND EXISTS(SELECT 1 FROM dbo.Location l WHERE l.LegacyBranchId=b.BranchID AND l.TenantId=@tenant)`);
-  const affectedBookings=bookings.recordset.filter(r=>{
+  const affectedBookings=(bookings.recordset as Array<Record<string,unknown>>).filter(r=>{
     const dow=new Date(date(r.WorkDate)+'T12:00:00Z').getUTCDay();
     const plan=planned.find(p=>p.dayOfWeek===dow);if(!plan)return false;
     if(plan.status==='off'||!plan.canReceiveBookings||plan.branchId!==Number(r.BranchID)||!plan.startTime||!plan.endTime)return true;
