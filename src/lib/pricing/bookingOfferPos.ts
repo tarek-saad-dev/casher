@@ -60,7 +60,13 @@ export async function bookingOffersForHandoff(input: {
     }
   }
   if (out.length) {
+    // An all-services event discounts several lines: record one row per offer with the summed amount.
+    const perOffer = new Map<number, PosBookingOffer>();
     for (const o of out) {
+      const prev = perOffer.get(o.offerId);
+      perOffer.set(o.offerId, prev ? { ...prev, amount: prev.amount + o.amount } : o);
+    }
+    for (const o of perOffer.values()) {
       try {
         await db
           .request()
