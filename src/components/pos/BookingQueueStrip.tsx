@@ -1,9 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { CalendarClock, CheckCircle2, ChevronLeft, History, Link2, Loader2, RefreshCw, Scissors, Ticket } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Bell, BellOff, CalendarClock, CheckCircle2, ChevronLeft, History, Link2, Loader2, RefreshCw, Scissors, Ticket } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import type { PosBookingQueueItem } from '@/lib/booking/posBookingQueueShared';
+import { newBookingIds, type PosBookingQueueItem } from '@/lib/booking/posBookingQueueShared';
+import { armPosBell, posBellOn, ringPosBell, setPosBellOn } from '@/lib/sound/posBookingBell';
 
 type Props = {
   /** Only while a shift is open. */
@@ -51,6 +52,12 @@ export default function BookingQueueStrip({ enabled, onOpen, openingId, refreshK
   const [showUpcoming, setShowUpcoming] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  // Door bell for a booking that arrives after the POS opened (never on the first load).
+  const [alertSound, setAlertSound] = useState(false);
+  const [bellOn, setBellOn] = useState(true);
+  const seenMax = useRef<number | null>(null);
+  useEffect(() => { setBellOn(posBellOn()); armPosBell(); }, []);
+  const toggleBell = () => { const next = !bellOn; setPosBellOn(next); setBellOn(next); if (next) ringPosBell(); };
 
   const refresh = useCallback(async () => {
     if (!enabled) { setItems([]); return; }
@@ -58,9 +65,14 @@ export default function BookingQueueStrip({ enabled, onOpen, openingId, refreshK
     try {
       const res = await fetch('/api/pos/booking-queue', { cache: 'no-store' });
       if (!res.ok) throw new Error('failed');
-      const data = (await res.json()) as { enabled?: boolean; items?: PosBookingQueueItem[] };
+      const data = (await res.json()) as { enabled?: boolean; items?: PosBookingQueueItem[]; alertSound?: boolean };
       setFeatureOn(data.enabled === true);
-      setItems(Array.isArray(data.items) ? data.items : []);
+      const list = Array.isArray(data.items) ? data.items : [];
+      setItems(list);
+      setAlertSound(data.alertSound === true);
+      const { fresh, nextMax } = newBookingIds(list, seenMax.current);
+      seenMax.current = nextMax ?? seenMax.current ?? 0;
+      if (fresh.length > 0 && data.alertSound === true) ringPosBell();
       setError('');
     } catch {
       setError('تعذر تحديث الحجوزات');
@@ -90,6 +102,7 @@ export default function BookingQueueStrip({ enabled, onOpen, openingId, refreshK
       onOpen={onOpen}
       openingId={openingId}
       activeBookingId={activeBookingId}
+      bell={alertSound ? { on: bellOn, toggle: toggleBell } : null}
     />
   );
 }
@@ -105,6 +118,8 @@ type ViewProps = {
   openingId: number | null;
   /** The booking now loaded in the invoice, if any. */
   activeBookingId?: number | null;
+  /** The new-booking bell's mute button, when the bell is switched on. */
+  bell?: { on: boolean; toggle: () => void } | null;
 };
 
 function initials(name: string): string {
@@ -119,7 +134,7 @@ function timeTone(item: PosBookingQueueItem): string {
 }
 
 /** The queue as drawn; no fetching, so it can be previewed and tested. */
-export function BookingQueueView({ items, showUpcoming, onShowUpcoming: setShowUpcoming, loading, error, onRefresh, onOpen, openingId, activeBookingId = null }: ViewProps) {
+export function BookingQueueView({ items, showUpcoming, onShowUpcoming: setShowUpcoming, loading, error, onRefresh, onOpen, openingId, activeBookingId = null, bell = null }: ViewProps) {
   const ready = items.filter((i) => i.timing === 'ready');
   const upcoming = items.filter((i) => i.timing === 'upcoming');
   if (ready.length === 0 && upcoming.length === 0) return null;
@@ -152,11 +167,24 @@ export function BookingQueueView({ items, showUpcoming, onShowUpcoming: setShowU
             <span className="rounded-full bg-background px-1.5 text-[11px] tabular-nums">{upcoming.length}</span>
           </button>
         </div>
+        {bell ? (
+          <button
+            type="button"
+            aria-pressed={bell.on}
+            aria-label={bell.on ? 'اقفل جرس الحجز الجديد' : 'شغّل جرس الحجز الجديد'}
+            title={bell.on ? 'جرس الحجز الجديد شغال' : 'جرس الحجز الجديد مقفول'}
+            onClick={bell.toggle}
+            data-testid="pos-booking-bell"
+            className="ms-auto flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          >
+            {bell.on ? <Bell className="h-4 w-4" /> : <BellOff className="h-4 w-4" />}
+          </button>
+        ) : null}
         <button
           type="button"
           aria-label="تحديث الحجوزات"
           onClick={onRefresh}
-          className="ms-auto flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          className={cn(bell ? '' : 'ms-auto', 'flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground')}
         >
           <RefreshCw className={cn('h-4 w-4', loading && 'animate-spin motion-reduce:animate-none')} />
         </button>

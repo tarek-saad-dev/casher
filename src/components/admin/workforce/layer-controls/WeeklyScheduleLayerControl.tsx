@@ -42,17 +42,21 @@ export function WeeklyScheduleLayerControl({
   const [effectiveFrom, setEffectiveFrom] = useState('');
   const [reason, setReason] = useState('تحديث من لوحة التوافر');
   const [days, setDays] = useState<DayDraft[]>([]);
+  const [initialDays, setInitialDays] = useState<DayDraft[]>([]);
+  const [weeklyRevision, setWeeklyRevision] = useState('');
+  const changedDayOfWeeks = days.filter((d) => JSON.stringify(d) !== JSON.stringify(initialDays.find((p) => p.dayOfWeek === d.dayOfWeek))).map((d) => d.dayOfWeek);
   const [savedHours, setSavedHours] = useState<{
     startTime: string;
     endTime: string;
   } | null>(null);
   const [dirty, setDirty] = useState(false);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (date?: string) => {
     setLoading(true);
     setError(null);
+    setWeeklyRevision('');
     try {
-      const res = await fetch(`/api/admin/employees/${empId}/branch-schedule`, {
+      const res = await fetch(`/api/admin/employees/${empId}/branch-schedule${date ? `?from=${encodeURIComponent(date)}` : ''}`, {
         cache: 'no-store',
       });
       const data = await res.json();
@@ -60,13 +64,17 @@ export function WeeklyScheduleLayerControl({
         setError(data.error || 'فشل التحميل');
         return;
       }
+      if (!Array.isArray(data.weeklyDays) || data.weeklyDays.length !== 7 || !data.weeklyRevision || !data.weeklyEffectiveFrom) {
+        setError('تعذر تحميل الجدول الدائم. حدّث الصفحة قبل الحفظ.');
+        return;
+      }
+      setWeeklyRevision(data.weeklyRevision);
       setBranches(data.assignedBranches || []);
-      setEffectiveFrom(data.weekStart || new Date().toISOString().slice(0, 10));
+      setEffectiveFrom(data.weeklyEffectiveFrom);
       const ci = data.employee?.defaultCheckInTime?.slice?.(0, 5);
       const co = data.employee?.defaultCheckOutTime?.slice?.(0, 5);
       setSavedHours(ci && co ? { startTime: ci, endTime: co } : null);
-      setDays(
-        (data.days || []).map(
+      const drafts: DayDraft[] = data.weeklyDays.map(
           (d: {
             dayOfWeek: number;
             dayNameAr: string;
@@ -74,31 +82,25 @@ export function WeeklyScheduleLayerControl({
               branchId: number;
               startTime?: string | null;
               endTime?: string | null;
+              canReceiveBookings?: boolean;
             } | null;
             isGlobalDayOff: boolean;
           }) => {
             const g = d.globalResult;
-            const br = g
-              ? (data.assignedBranches as BranchOpt[]).find((b) => b.branchId === g.branchId)
-              : null;
-            const useBranch =
-              !g?.startTime ||
-              !br ||
-              (br.defaultOpenTime === g.startTime?.slice(0, 5) &&
-                br.defaultCloseTime === g.endTime?.slice(0, 5));
-            return {
+              return {
               dayOfWeek: d.dayOfWeek,
               dayNameAr: d.dayNameAr,
               status: g && !d.isGlobalDayOff ? ('working' as const) : ('off' as const),
               branchId: g?.branchId ?? null,
-              useBranchHours: useBranch,
+              useBranchHours: false,
               startTime: g?.startTime?.slice(0, 5) ?? '',
               endTime: g?.endTime?.slice(0, 5) ?? '',
-              canReceiveBookings: true,
+              canReceiveBookings: g?.canReceiveBookings === true,
             };
           },
-        ),
-      );
+        );
+      setDays(drafts);
+      setInitialDays(drafts);
       setDirty(false);
       setHint(null);
     } catch {
@@ -178,9 +180,11 @@ export function WeeklyScheduleLayerControl({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           effectiveFrom,
+          weeklyRevision,
+          changedDayOfWeeks,
           days: payloadDays,
           reason,
-          allowAffectingBookings: true,
+          allowAffectingBookings: false,
         }),
       });
       const data = await res.json();
@@ -191,7 +195,7 @@ export function WeeklyScheduleLayerControl({
       setDirty(false);
       setHint('تم حفظ الجدول الأسبوعي');
       onSaved();
-      await load();
+      await load(effectiveFrom);
     } catch {
       setError('فشل الحفظ');
     } finally {
@@ -221,9 +225,9 @@ export function WeeklyScheduleLayerControl({
           <Input
             type="date"
             value={effectiveFrom}
+            disabled={dirty || saving}
             onChange={(e) => {
-              setEffectiveFrom(e.target.value);
-              setDirty(true);
+              if (e.target.value) void load(e.target.value);
             }}
           />
         </label>
@@ -287,6 +291,7 @@ export function WeeklyScheduleLayerControl({
                         status: 'working',
                         branchId: Number(v),
                         useBranchHours: true,
+                        canReceiveBookings: day.status === 'off' ? true : day.canReceiveBookings,
                       });
                     }
                   }}
@@ -325,6 +330,12 @@ export function WeeklyScheduleLayerControl({
                   <option value="custom">وقت مخصص</option>
                 </select>
               </label>
+              <label className="text-[11px] space-y-1">
+                <span className="text-muted-foreground">الحجز</span>
+                <select className="w-full rounded-md border border-border bg-card px-2 py-1.5 text-xs" disabled={day.status !== 'working'} value={day.canReceiveBookings ? 'book' : 'internal'} onChange={e=>updateDay(day.dayOfWeek,{canReceiveBookings:e.target.value==='book'})}>
+                  <option value="book">متاح للحجز</option><option value="internal">غير متاح للحجز</option>
+                </select>
+              </label>
               {!day.useBranchHours && day.status === 'working' && (
                 <>
                   <label className="text-[11px] space-y-1">
@@ -355,7 +366,7 @@ export function WeeklyScheduleLayerControl({
       </div>
 
       <div className="flex flex-wrap gap-2 pt-1 sticky bottom-0 bg-background/95 py-2">
-        <Button type="button" disabled={saving || !dirty} onClick={() => void save()}>
+        <Button type="button" disabled={saving || !dirty || !weeklyRevision || changedDayOfWeeks.length === 0} onClick={() => void save()}>
           {saving ? (
             <Loader2 className="ml-1.5 h-4 w-4 animate-spin" />
           ) : (

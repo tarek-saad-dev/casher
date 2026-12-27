@@ -91,7 +91,16 @@ export type EffectiveDayLayerInputs = {
   assignmentDayRule?: {
     kind: 'not_assigned' | 'transferred_away' | 'transferred_in';
     windows?: EffectiveDayClockWindow[];
+    /** Split-day planning: add the transfer hours to the weekly hours here instead of replacing them. */
+    mergeWithBaseline?: boolean;
   } | null;
+  /**
+   * Split-day planning: timed trips to another branch. Removed from this branch
+   * after every other layer, with the travel buffer on both sides. A missing
+   * end means "until the end of the operating day".
+   */
+  transferAwayRanges?: Array<{ startHhmm: string; endHhmm: string | null }>;
+  transferAwayBufferMinutes?: number;
 };
 
 export type EffectiveDayBuildResult = {
@@ -189,6 +198,7 @@ export function hasDateSpecificLayers(layers: EffectiveDayLayerInputs): boolean 
   if (layers.branchException) return true;
   if (layers.dailyAdjustments?.length) return true;
   if (layers.assignmentDayRule) return true;
+  if (layers.transferAwayRanges?.length) return true;
   return false;
 }
 
@@ -204,6 +214,12 @@ export function effectiveDayLayersFingerprint(layers: EffectiveDayLayerInputs): 
     branchException: layers.branchException ?? null,
     dailyAdjustments: layers.dailyAdjustments ?? [],
     assignmentDayRule: layers.assignmentDayRule ?? null,
+    ...(layers.transferAwayRanges?.length
+      ? {
+          transferAwayRanges: layers.transferAwayRanges,
+          transferAwayBufferMinutes: layers.transferAwayBufferMinutes ?? 0,
+        }
+      : {}),
   });
   return fnv1a(raw);
 }
@@ -253,7 +269,8 @@ export function applyEffectiveDayLayers(args: {
     if (kind === 'not_assigned' || kind === 'transferred_away') {
       bm = AvailabilityBitmap.empty();
     } else if (kind === 'transferred_in' && layers.assignmentDayRule.windows?.length) {
-      bm = paintWindows(layers.assignmentDayRule.windows.map(expandWin));
+      const transferBm = paintWindows(layers.assignmentDayRule.windows.map(expandWin));
+      bm = layers.assignmentDayRule.mergeWithBaseline ? bm.or(transferBm) : transferBm;
     }
   }
 
@@ -368,6 +385,26 @@ export function applyEffectiveDayLayers(args: {
         const exp = expandWin(w);
         bm = bm.clone().clearRange(exp.startMin, exp.endMin);
       }
+    }
+  }
+
+  // 9. Split-day planning: time spent at another branch, plus travel buffer.
+  if (layers.transferAwayRanges?.length) {
+    change.add('assignment_day_rule');
+    const buf = Math.max(0, layers.transferAwayBufferMinutes ?? 0);
+    const dayEnd = 48 * 60;
+    for (const r of layers.transferAwayRanges) {
+      const startMin = expandWeeklyClockWindow({
+        startHhmm: r.startHhmm,
+        endHhmm: '23:59',
+        endDayOffset: 0,
+      }).startMin;
+      const endMin = r.endHhmm
+        ? expandWin({ startHhmm: r.startHhmm, endHhmm: r.endHhmm }).endMin
+        : dayEnd;
+      bm = bm
+        .clone()
+        .clearRange(Math.max(0, startMin - buf), Math.min(dayEnd, endMin + buf));
     }
   }
 

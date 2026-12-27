@@ -25,6 +25,8 @@ export const AVAILABILITY_REASON_CODES = [
   'QUEUE_CONFLICT',
   'HOLD_CONFLICT',
   'TRAVEL_BUFFER',
+  /** Split-day planning: every remaining hour here is spent at another branch. */
+  'TRANSFERRED_TO_OTHER_BRANCH',
   'NO_CONTIGUOUS_WINDOW',
   'NO_EMPLOYEE_AVAILABLE',
   'MIN_NOTICE_NOT_MET',
