@@ -1,12 +1,6 @@
 {
-  "action": "APPLY",
+  "action": "PLAN",
   "requested_by": "tarek-saad-dev",
-  "pr_number": 894,
-  "target_sha": "e66c154669957869dc5720e7fdcd488c49de18e7",
-  "manifest_digest": "02cae736e352037f2a1c1b294742af02fc1b283c6d45f4924b93b709670b2ac0",
-  "migrations": [
-    "employee-expense-policy"
-  ],
-  "backup_reference": "",
-  "approval": "TAREK_APPROVED_PRODUCTION_MIGRATION"
+  "pr_number": 903,
+  "target_sha": "2c83ae7ea2444308fbaeaa3c62a19dee7b44b914"
 }
