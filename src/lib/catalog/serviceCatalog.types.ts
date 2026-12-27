@@ -35,6 +35,8 @@ export interface ServiceCatalogItem {
 export interface ServiceCatalogCategory {
   id: number | null;
   name: string;
+  nameAr?: string;
+  nameEn?: string;
   type: string | null;
   /** Lower = first. Controlled from /admin/services */
   sortOrder: number;
@@ -74,6 +76,8 @@ export interface ServiceCatalogRow {
   SalesCount: number;
   CatID: number | null;
   CatName: string | null;
+  CatNameAr?: string | null;
+  CatNameEn?: string | null;
   CatType: string | null;
   ProType?: string | null;
   SortOrder: number | null;
