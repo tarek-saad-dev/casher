@@ -86,7 +86,10 @@ describe.skipIf(!enabled)('CUT CLUB referral tree in disposable SQL Server 2022'
  });
  it('pays the second visit to both, once, only on a later day',async()=>{
   expect(await sync(105)).toMatchObject({granted:0,skipped:'TOO_SOON'});
-  expect(await sync(106)).toMatchObject({granted:2});
+  const back=await sync(106);
+  expect(back).toMatchObject({granted:2});
+  // The WhatsApp moment reads what this run paid: the friend's and the referrer's return coins.
+  expect(back.awards?.map(a=>[a.kind,a.beneficiary,a.coins]).sort()).toEqual([['SECOND_VISIT_FRIEND',2,15],['SECOND_VISIT_REFERRER',1,15]]);
   expect(await award('SVF-1')).toMatchObject({B:2,Coins:15,Status:'ACTIVE'});
   expect(await award('SVR-1')).toMatchObject({B:1,Coins:15,Status:'ACTIVE'});
   expect(await sync(109)).toMatchObject({granted:0});

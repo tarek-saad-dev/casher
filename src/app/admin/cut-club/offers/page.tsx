@@ -10,19 +10,41 @@ import { Label } from '@/components/ui/label';
 type Kind = 'PERCENT' | 'FIXED_PRICE' | 'GIFT';
 type Status = 'DRAFT' | 'ACTIVE' | 'PAUSED' | 'ENDED';
 type Offer = {
-  id: number; titleAr: string; titleEn: string | null; kind: Kind; targetProId: number; targetNameAr: string | null;
+  id: number; titleAr: string; titleEn: string | null; kind: Kind; targetProId: number | null; targetNameAr: string | null;
   targetPrice: number | null; percentOff: number | null; fixedPrice: number | null; giftProId: number | null;
   giftNameAr: string | null; audience: 'ALL' | 'CUT_CLUB'; branchId: number | null; startsOn: string; endsOn: string;
   status: Status; uses: number; givenAmount: number;
+  daysMask?: number | null; startMinute?: number | null; endMinute?: number | null;
 };
 type Service = { id: number; nameAr: string; price: number | null };
 type Branch = { id: number; name: string };
-type View = { ok: boolean; enabled: boolean; offers: Offer[]; services: Service[]; branches: Branch[]; error?: string };
+type View = { ok: boolean; enabled: boolean; eventsEnabled?: boolean; offers: Offer[]; services: Service[]; branches: Branch[]; error?: string };
 type Form = {
   id?: number; titleAr: string; titleEn: string; kind: Kind; targetProId: number | ''; percentOff: number | '';
   fixedPrice: number | ''; giftProId: number | ''; audience: 'ALL' | 'CUT_CLUB'; branchId: number | '';
   startsOn: string; endsOn: string; status: Status;
+  allServices: boolean; days: number[]; startTime: string; endTime: string;
 };
+
+const DAY_AR = ['الأحد', 'الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة', 'السبت'];
+const DAY_ORDER = [6, 0, 1, 2, 3, 4, 5];
+const pad2 = (n: number) => String(n).padStart(2, '0');
+const toClock = (m: number | null | undefined) => (m == null ? '' : m >= 1440 ? '24:00' : `${pad2(Math.floor(m / 60))}:${pad2(m % 60)}`);
+function clockAr(m: number): string {
+  if (m >= 1440 || m === 0) return '12 بالليل';
+  const h = Math.floor(m / 60), mm = m % 60;
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  const part = h < 12 ? 'الصبح' : h < 17 ? 'الضهر' : 'بالليل';
+  return `${h12}${mm ? ':' + pad2(mm) : ''} ${part}`;
+}
+const maskToDays = (mask: number | null | undefined) => (mask == null ? [] : [0, 1, 2, 3, 4, 5, 6].filter((d) => (mask & (1 << d)) !== 0));
+/** "التلات والخميس من 12 الضهر لـ 4 الضهر", or '' for an all-day, every-day offer. */
+function eventWhenAr(o: { daysMask?: number | null; startMinute?: number | null; endMinute?: number | null }): string {
+  const days = maskToDays(o.daysMask);
+  const dayText = days.length ? DAY_ORDER.filter((d) => days.includes(d)).map((d) => DAY_AR[d]).join(' و') : '';
+  const timeText = o.startMinute != null && o.endMinute != null ? `من ${clockAr(o.startMinute)} لـ ${clockAr(o.endMinute)}` : '';
+  return [dayText, timeText].filter(Boolean).join(' ');
+}
 
 const fmt = (n: number) => new Intl.NumberFormat('ar-EG-u-nu-latn').format(n);
 const statusAr: Record<Status, string> = { DRAFT: 'مسودة', ACTIVE: 'شغال', PAUSED: 'متوقف', ENDED: 'خلص' };
@@ -40,10 +62,11 @@ function monthRange(): { startsOn: string; endsOn: string } {
 const emptyForm = (): Form => ({
   titleAr: 'عرض الشهر', titleEn: '', kind: 'PERCENT', targetProId: '', percentOff: 20, fixedPrice: '', giftProId: '',
   audience: 'ALL', branchId: '', ...monthRange(), status: 'DRAFT',
+  allServices: false, days: [], startTime: '', endTime: '',
 });
 
 function describe(o: Offer): string {
-  const target = o.targetNameAr ?? `خدمة ${o.targetProId}`;
+  const target = o.targetProId == null ? 'كل الخدمات' : o.targetNameAr ?? `خدمة ${o.targetProId}`;
   if (o.kind === 'PERCENT') return `${fmt(o.percentOff ?? 0)}% على ${target}`;
   if (o.kind === 'FIXED_PRICE') return `${target} بـ ${fmt(o.fixedPrice ?? 0)} جنيه بدل ${fmt(o.targetPrice ?? 0)}`;
   return `${o.giftNameAr ?? 'خدمة'} هدية مع ${target}`;
@@ -70,7 +93,10 @@ export default function BookingOffersAdminPage() {
   const branchName = (id: number | null) => (id == null ? 'كل الفروع' : view?.branches.find((b) => b.id === id)?.name ?? `فرع ${id}`);
 
   const toBody = (f: Form) => ({
-    titleAr: f.titleAr, titleEn: f.titleEn || null, kind: f.kind, targetProId: Number(f.targetProId),
+    titleAr: f.titleAr, titleEn: f.titleEn || null, kind: f.kind,
+    targetProId: f.allServices && f.kind === 'PERCENT' ? null : Number(f.targetProId),
+    allServices: f.allServices && f.kind === 'PERCENT',
+    days: f.days, startTime: f.startTime || null, endTime: f.endTime || null,
     percentOff: f.kind === 'PERCENT' ? Number(f.percentOff) : null,
     fixedPrice: f.kind === 'FIXED_PRICE' ? Number(f.fixedPrice) : null,
     giftProId: f.kind === 'GIFT' ? Number(f.giftProId) : null,
@@ -92,19 +118,30 @@ export default function BookingOffersAdminPage() {
   };
 
   const edit = (o: Offer) => setForm({
-    id: o.id, titleAr: o.titleAr, titleEn: o.titleEn ?? '', kind: o.kind, targetProId: o.targetProId,
+    id: o.id, titleAr: o.titleAr, titleEn: o.titleEn ?? '', kind: o.kind, targetProId: o.targetProId ?? '',
     percentOff: o.percentOff ?? '', fixedPrice: o.fixedPrice ?? '', giftProId: o.giftProId ?? '', audience: o.audience,
     branchId: o.branchId ?? '', startsOn: o.startsOn, endsOn: o.endsOn, status: o.status,
+    allServices: o.targetProId == null, days: maskToDays(o.daysMask),
+    startTime: toClock(o.startMinute), endTime: toClock(o.endMinute),
   });
 
   const setStatus = (o: Offer, status: Status) => send({
-    titleAr: o.titleAr, titleEn: o.titleEn, kind: o.kind, targetProId: o.targetProId, percentOff: o.percentOff,
+    titleAr: o.titleAr, titleEn: o.titleEn, kind: o.kind, targetProId: o.targetProId, allServices: o.targetProId == null,
+    days: maskToDays(o.daysMask), startTime: toClock(o.startMinute) || null, endTime: toClock(o.endMinute) || null,
+    percentOff: o.percentOff,
     fixedPrice: o.fixedPrice, giftProId: o.giftProId, audience: o.audience, branchId: o.branchId,
     startsOn: o.startsOn, endsOn: o.endsOn, status,
   }, o.id);
 
   const target = form && form.targetProId !== '' ? serviceById.get(Number(form.targetProId)) : undefined;
-  const preview = form && target ? (
+  const when = form ? eventWhenAr({
+    daysMask: form.days.length && form.days.length < 7 ? form.days.reduce((m, d) => m | (1 << d), 0) : null,
+    startMinute: form.startTime && form.endTime ? Number(form.startTime.slice(0, 2)) * 60 + Number(form.startTime.slice(3, 5)) : null,
+    endMinute: form.startTime && form.endTime ? Number(form.endTime.slice(0, 2)) * 60 + Number(form.endTime.slice(3, 5)) : null,
+  }) : '';
+  const preview = form && form.allServices && form.kind === 'PERCENT' && form.percentOff !== '' ? (
+    `كل الخدمات عليها ${fmt(Number(form.percentOff))}% خصم${when ? ' ' + when : ''}، والمواعيد دي هتبان عليها علامة الخصم في الحجز`
+  ) : form && target ? (
     form.kind === 'PERCENT' && form.percentOff !== ''
       ? `العميل هيشوف ${fmt(target.price ?? 0)} مشطوبة وجنبها ${fmt(Math.round((target.price ?? 0) * (1 - Number(form.percentOff) / 100)))} جنيه`
       : form.kind === 'FIXED_PRICE' && form.fixedPrice !== ''
@@ -141,9 +178,13 @@ export default function BookingOffersAdminPage() {
               </select>
             </div>
             <div><Label>{form.kind === 'GIFT' ? 'لما العميل يحجز' : 'الخدمة'}</Label>
-              <select className="w-full rounded-md border border-border bg-transparent p-2" value={form.targetProId}
-                onChange={(e) => setForm({ ...form, targetProId: e.target.value === '' ? '' : Number(e.target.value) })}>
+              <select className="w-full rounded-md border border-border bg-transparent p-2"
+                value={form.allServices && form.kind === 'PERCENT' ? 'all' : form.targetProId}
+                onChange={(e) => e.target.value === 'all'
+                  ? setForm({ ...form, allServices: true, targetProId: '' })
+                  : setForm({ ...form, allServices: false, targetProId: e.target.value === '' ? '' : Number(e.target.value) })}>
                 <option value="">اختار خدمة</option>
+                {view.eventsEnabled && form.kind === 'PERCENT' && <option value="all">كل الخدمات</option>}
                 {view.services.map((s) => <option key={s.id} value={s.id}>{s.nameAr} ({fmt(s.price ?? 0)} جنيه)</option>)}
               </select>
             </div>
@@ -190,6 +231,30 @@ export default function BookingOffersAdminPage() {
               </select>
             </div>
           </div>
+          {view.eventsEnabled && (
+            <div className="space-y-2 rounded-lg border border-dashed border-border p-3" data-testid="offer-event">
+              <p className="text-sm font-bold">إيفنت (اختياري): أيام وساعات معينة بس</p>
+              <div className="flex flex-wrap gap-2">
+                {DAY_ORDER.map((d) => {
+                  const on = form.days.includes(d);
+                  return (
+                    <button key={d} type="button" aria-pressed={on} data-testid={`offer-day-${d}`}
+                      onClick={() => setForm({ ...form, days: on ? form.days.filter((x) => x !== d) : [...form.days, d] })}
+                      className={`rounded-full border px-3 py-1 text-sm ${on ? 'border-primary bg-primary text-primary-foreground' : 'border-border'}`}>
+                      {DAY_AR[d]}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div><Label>من الساعة</Label><Input type="time" value={form.startTime} onChange={(e) => setForm({ ...form, startTime: e.target.value })} /></div>
+                <div><Label>لحد الساعة</Label><Input type="time" value={form.endTime} onChange={(e) => setForm({ ...form, endTime: e.target.value })} /></div>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {when ? `العرض شغال ${when} بس، حسب ميعاد الحجز.` : 'من غير أيام ولا ساعات، العرض شغال طول اليوم كل يوم بين التاريخين.'}
+              </p>
+            </div>
+          )}
           {preview && <p className="text-sm text-success" data-testid="offer-preview">{preview}</p>}
           <p className="text-xs text-muted-foreground">لو العميل عنده قسيمة CUT CLUB على نفس الخدمة، بياخد الأحسن ليه منهم، مش الاتنين.</p>
           <div className="flex gap-2">
@@ -210,7 +275,7 @@ export default function BookingOffersAdminPage() {
               <p className="font-bold">{o.titleAr} <span className="text-xs text-muted-foreground">({statusAr[o.status]} · {kindAr[o.kind]})</span></p>
               <p className="text-sm">{describe(o)}</p>
               <p className="text-xs text-muted-foreground">
-                من {o.startsOn} لحد {o.endsOn} · {o.audience === 'CUT_CLUB' ? 'أعضاء CUT CLUB' : 'كل العملاء'} · {branchName(o.branchId)}
+                من {o.startsOn} لحد {o.endsOn}{eventWhenAr(o) ? ` · ${eventWhenAr(o)}` : ''} · {o.audience === 'CUT_CLUB' ? 'أعضاء CUT CLUB' : 'كل العملاء'} · {branchName(o.branchId)}
               </p>
               <p className="text-xs text-muted-foreground">اتستخدم {fmt(Number(o.uses))} مرة · خصومات وهدايا بقيمة {fmt(Math.round(Number(o.givenAmount)))} جنيه</p>
             </div>

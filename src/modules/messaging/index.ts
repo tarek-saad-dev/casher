@@ -56,6 +56,7 @@ export {
   EMPLOYEE_DAILY_REPORT_TEMPLATE_KEY,
   OWNER_DAILY_REPORT_TEMPLATE_KEY,
   EMPLOYEE_TIP_TEMPLATE_KEY,
+  CUT_CLUB_MOMENT_TEMPLATE_KEY,
   WHATSAPP_TEMPLATE_KEYS,
 } from './templates/catalog';
 export type { SaleCustomerReceiptInput } from './application/sendSaleCustomerReceipt';
