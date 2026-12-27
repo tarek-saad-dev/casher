@@ -49,6 +49,14 @@ describe('employee expense permission from expense entry',()=>{
     expect(screen.getByRole('button',{name:'حفظ المصروف'})).toBeTruthy();
     expect(calls.mock.calls.some(([url,init])=>url==='/api/expenses'&&init?.method==='POST')).toBe(false);
   });
+  it('preselects the uniquely mapped employee from an existing expense category',async()=>{
+    render(<ExpensesPage/>);
+    fireEvent.click(await screen.findByRole('button',{name:'مصروف أحمد'}));
+    fireEvent.click(await screen.findByRole('button',{name:'التحكم في مصروفات الموظفين'}));
+    await screen.findByRole('button',{name:'إيقاف المصروفات'});
+    expect((screen.getByLabelText('الموظف لتعديل سياسة المصروفات') as HTMLSelectElement).value).toBe('12');
+    expect(calls.mock.calls.some(([url])=>url==='/api/admin/employees/12/expense-policy')).toBe(true);
+  });
   it('does not present or fetch manager controls for a cashier',async()=>{
     session.manager=false;
     render(<ExpensesPage/>);

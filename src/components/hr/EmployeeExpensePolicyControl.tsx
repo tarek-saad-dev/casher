@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 
 type Policy={employeeId:number;allowExpenses:boolean};
-export function EmployeeExpensePolicyControl({employeeId}:{employeeId:number}){
+export function EmployeeExpensePolicyControl({employeeId,onPolicyChanged}:{employeeId:number;onPolicyChanged?:(employeeId:number)=>void}){
   const [policy,setPolicy]=useState<Policy|null>(null),[loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[error,setError]=useState('');
   const endpoint=`/api/admin/employees/${employeeId}/expense-policy`;
   useEffect(()=>{
@@ -25,6 +25,7 @@ export function EmployeeExpensePolicyControl({employeeId}:{employeeId:number}){
       const data=await res.json();
       if(!res.ok||data.employeeId!==employeeId||typeof data.allowExpenses!=='boolean')throw new Error(data.error||'تعذر حفظ السياسة');
       setPolicy(data);
+      onPolicyChanged?.(employeeId);
     }catch(e){setError(e instanceof Error?e.message:'تعذر حفظ السياسة');}
     finally{setSaving(false);}
   }
