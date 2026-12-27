@@ -1,0 +1,15 @@
+-- Synthetic disposable records only; no live data or credentials.
+CREATE TABLE dbo.TblCat (
+  CatID INT NOT NULL PRIMARY KEY,
+  TenantId UNIQUEIDENTIFIER NOT NULL,
+  CatName NVARCHAR(200) NOT NULL,
+  SortOrder INT NOT NULL
+);
+CREATE TABLE dbo.TblPro (
+  ProID INT NOT NULL PRIMARY KEY,
+  CatID INT NOT NULL REFERENCES dbo.TblCat(CatID)
+);
+INSERT dbo.TblCat(CatID,TenantId,CatName,SortOrder) VALUES
+ (10,'11111111-1111-4111-8111-111111111111',N'Hair',40),
+ (11,'22222222-2222-4222-8222-222222222222',N'Hair',70);
+INSERT dbo.TblPro(ProID,CatID) VALUES (100,10);

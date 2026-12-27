@@ -3,6 +3,7 @@
  */
 import 'server-only';
 import { getPool, sql } from '@/lib/db';
+import { categoryDisplayColumns, categoryDisplaySelect } from '@/lib/catalog/categoryDisplayColumns';
 import { requireMasterDataTenantId } from '@/platform/masterData/tenantScope';
 import { ensureTblProImageUrlColumn, tblProImageUrlSelect } from '@/lib/migrations/ensureServiceImageUrl';
 import {
@@ -59,6 +60,8 @@ export type PublicBookingServiceWire = {
   /** Alias of imageUrl for clients that mirror the barbers wire. */
   photoUrl: string | null;
   categoryId: string;
+  /** Existing administrator order, distinct from service rank. */
+  categorySortOrder?: number;
   /** @deprecated Prefer categoryNameAr — kept for older clients */
   categoryName: string;
   categoryNameAr: string;
@@ -244,6 +247,7 @@ async function loadRawServiceRows(tenantId: string): Promise<PublicBookingServic
   const hasSortOrder = await ensureTblCatSortOrderColumn(db);
   const imageUrlCol = tblProImageUrlSelect(hasImageUrl);
   const sortOrderCol = tblCatSortOrderSelect(hasSortOrder);
+  const displayColumns = categoryDisplaySelect((await categoryDisplayColumns(db)).names);
 
   const result = await db.request().input('tenantId', sql.UniqueIdentifier, tenantId).query(`
     SELECT
@@ -256,6 +260,7 @@ async function loadRawServiceRows(tenantId: string): Promise<PublicBookingServic
       ISNULL(p.ProType, N'') AS ProType,
       p.CatID,
       c.CatName,
+      ${displayColumns},
       c.CatType,
       ${sortOrderCol},
       ${imageUrlCol}
@@ -314,6 +319,7 @@ function toWireService(
   categoryNameAr: string,
   categoryNameEn: string,
   sortOrder: number,
+  categorySortOrder: number,
 ): PublicBookingServiceWire {
   const { nameAr, nameEn } = resolveServiceDisplayNames(row.ProName, row.ProNameAr);
   const imageUrl = resolvePublicServiceImageUrl({
@@ -338,6 +344,7 @@ function toWireService(
     imageUrl,
     photoUrl: imageUrl,
     categoryId: catId,
+    categorySortOrder,
     categoryName: categoryNameAr,
     categoryNameAr,
     categoryNameEn,
@@ -379,7 +386,7 @@ export function buildPublicServicesCatalog(
     const isUncategorized = catId === UNCATEGORIZED_CATEGORY_ID;
     const names = isUncategorized
       ? { nameAr: UNCATEGORIZED_CATEGORY_NAME_AR, nameEn: UNCATEGORIZED_CATEGORY_NAME_EN }
-      : resolveCategoryNames(row.CatName);
+      : resolveCategoryNames(row.CatName, row.CatNameAr, row.CatNameEn);
     const catSort = isUncategorized
       ? 999999
       : Number.isFinite(Number(row.SortOrder))
@@ -405,6 +412,7 @@ export function buildPublicServicesCatalog(
       names.nameAr,
       names.nameEn,
       serviceSort,
+      catSort,
     );
     catMap.get(catId)!.services.push(wire);
 

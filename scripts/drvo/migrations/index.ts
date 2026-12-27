@@ -46,6 +46,9 @@ import { posSaleInvoiceHistoryMigration } from './041-pos-sale-invoice-history';
 import { casherAccountingAdditiveMigration } from './053-casher-accounting-additive';
 import { bookingOffersMigration } from './054-booking-offers';
 import { employeeExpensePolicyMigration } from './055-employee-expense-policy';
+import { categoryBilingualNamesMigration } from './056-category-bilingual-names';
+import { branchDayHoursMigration } from './057-branch-day-hours';
+import { appointmentChangeLogMigration } from './058-appointment-change-log';
 import { drvoModuleRequiredMigrationsFromManifest } from '../../../src/platform/drvo/moduleManifest';
 
 /** Ordered DRVO migration manifest — single source of truth for migration order. */
@@ -97,6 +100,9 @@ export const DRVO_MIGRATIONS: DrvoMigrationDefinition[] = [
   casherAccountingAdditiveMigration,
   bookingOffersMigration,
   employeeExpensePolicyMigration,
+  categoryBilingualNamesMigration,
+  branchDayHoursMigration,
+  appointmentChangeLogMigration,
 ];
 
 export function assertDrvoMigrationManifestValid(): void {
