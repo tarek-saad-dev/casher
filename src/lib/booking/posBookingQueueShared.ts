@@ -17,6 +17,22 @@ export function posBookingQueueEnabled(env: NodeJS.ProcessEnv = process.env): bo
   return env.POS_BOOKING_QUEUE_ENABLED === 'true';
 }
 
+/** Door-bell sound at the POS when a new booking reaches the queue. On unless set to "false". */
+export function posBookingAlertSoundEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.POS_BOOKING_ALERT_SOUND_ENABLED !== 'false';
+}
+
+/**
+ * Which bookings in this refresh are new since the POS opened: a higher BookingID than any seen
+ * before (IDs only grow). The first load only sets the mark, so opening the POS never rings.
+ */
+export function newBookingIds(items: readonly { bookingId: number }[], seenMax: number | null): { fresh: number[]; nextMax: number | null } {
+  const max = items.reduce<number | null>((m, i) => (m === null || i.bookingId > m ? i.bookingId : m), null);
+  if (seenMax === null) return { fresh: [], nextMax: max };
+  const fresh = items.filter((i) => i.bookingId > seenMax).map((i) => i.bookingId);
+  return { fresh, nextMax: max === null ? seenMax : Math.max(seenMax, max) };
+}
+
 export type QueueTiming = 'ready' | 'upcoming';
 
 export type PosBookingQueueItem = {

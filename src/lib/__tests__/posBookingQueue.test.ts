@@ -144,3 +144,26 @@ describe('POS bookings queue contracts', () => {
     expect(read('src/app/api/pos/barber-handoffs/[id]/claim/route.ts')).toContain('bookingDiscountsForClaim');
   });
 });
+
+describe('POS new-booking bell', () => {
+  it('rings only for bookings newer than any seen, never on the first load', async () => {
+    const { newBookingIds, posBookingAlertSoundEnabled } = await import('@/lib/booking/posBookingQueueShared');
+    const first = newBookingIds([{ bookingId: 10 }, { bookingId: 12 }], null);
+    expect(first).toEqual({ fresh: [], nextMax: 12 });
+    const later = newBookingIds([{ bookingId: 10 }, { bookingId: 12 }, { bookingId: 15 }], first.nextMax);
+    expect(later).toEqual({ fresh: [15], nextMax: 15 });
+    // A booking charged and gone, or an older one entering the window, rings nothing.
+    expect(newBookingIds([{ bookingId: 11 }], 15)).toEqual({ fresh: [], nextMax: 15 });
+    expect(newBookingIds([], 15)).toEqual({ fresh: [], nextMax: 15 });
+    expect(newBookingIds([], null)).toEqual({ fresh: [], nextMax: null });
+    expect(posBookingAlertSoundEnabled({} as NodeJS.ProcessEnv)).toBe(true);
+    expect(posBookingAlertSoundEnabled({ POS_BOOKING_ALERT_SOUND_ENABLED: 'false' } as unknown as NodeJS.ProcessEnv)).toBe(false);
+  });
+  it('the queue answer says whether the bell is on, and the strip has a mute button', () => {
+    const route = fs.readFileSync(path.join(process.cwd(), 'src/app/api/pos/booking-queue/route.ts'), 'utf8');
+    expect(route).toContain('alertSound: posBookingAlertSoundEnabled()');
+    const strip = fs.readFileSync(path.join(process.cwd(), 'src/components/pos/BookingQueueStrip.tsx'), 'utf8');
+    expect(strip).toContain('data-testid="pos-booking-bell"');
+    expect(strip).toContain('ringPosBell()');
+  });
+});
