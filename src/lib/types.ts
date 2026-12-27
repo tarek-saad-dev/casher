@@ -29,6 +29,9 @@ export interface Service {
   Bonus: number;
   CatID: number | null;
   CatName: string | null;
+  CatNameAr?: string | null;
+  CatNameEn?: string | null;
+  CategorySortOrder?: number | null;
   SalesCount: number;
   ImageUrl: string | null;
 }

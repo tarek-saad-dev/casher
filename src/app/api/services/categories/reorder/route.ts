@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getPool, sql } from '@/lib/db';
-import { ensureTblCatSortOrderColumn } from '@/lib/migrations/ensureCategorySortOrder';
+import { categoryDisplayColumns, categoryDisplaySelect } from '@/lib/catalog/categoryDisplayColumns';
+import { categoryDisplayWire } from '@/lib/catalog/categoryDisplayNames';
 import { invalidatePublicBookingServicesCache } from '@/lib/booking/publicBookingServices';
-import { authenticate, isAuthResult } from '@/lib/api-auth';
+import { requirePageAccess, isAuthResult } from '@/lib/api-auth';
 
 export const runtime = 'nodejs';
 
@@ -12,7 +13,7 @@ export const runtime = 'nodejs';
  * Assigns SortOrder = 10, 20, 30, ...
  */
 export async function PUT(req: NextRequest) {
-  const auth = await authenticate();
+  const auth = await requirePageAccess('/admin/services');
   if (!isAuthResult(auth)) return auth;
 
   try {
@@ -46,7 +47,8 @@ export async function PUT(req: NextRequest) {
     }
 
     const db = await getPool();
-    const hasSortOrder = await ensureTblCatSortOrderColumn(db);
+    const columns=await categoryDisplayColumns(db);
+    const hasSortOrder=columns.sortOrder;
     if (!hasSortOrder) {
       return NextResponse.json(
         { ok: false, error: 'عمود SortOrder غير متوفر' },
@@ -86,6 +88,7 @@ export async function PUT(req: NextRequest) {
           `);
       }
       await transaction.commit();
+      invalidatePublicBookingServicesCache();
     } catch (err) {
       await transaction.rollback();
       throw err;
@@ -95,6 +98,7 @@ export async function PUT(req: NextRequest) {
       SELECT
         c.CatID,
         c.CatName,
+        ${categoryDisplaySelect(columns.names)},
         c.SortOrder,
         ISNULL(p.ServiceCount, 0) AS ServiceCount
       FROM [dbo].[TblCat] c
@@ -108,12 +112,12 @@ export async function PUT(req: NextRequest) {
       ORDER BY c.SortOrder, c.CatName
     `);
 
-    invalidatePublicBookingServicesCache();
     return NextResponse.json({
       ok: true,
       categories: result.recordset.map((r: Record<string, unknown>) => ({
         CatID: r.CatID,
         CatName: r.CatName,
+        ...categoryDisplayWire(r),
         SortOrder: Number(r.SortOrder) || 0,
         ServiceCount: Number(r.ServiceCount) || 0,
       })),

@@ -63,6 +63,8 @@ export type PublicBookingServiceRow = {
   ProType?: string | null;
   CatID?: number | null;
   CatName?: string | null;
+  CatNameAr?: string | null;
+  CatNameEn?: string | null;
   CatType?: string | null;
   SortOrder?: number | null;
   ImageUrl?: string | null;
@@ -71,6 +73,8 @@ export type PublicBookingServiceRow = {
   DescriptionEn?: string | null;
   /** Optional future flag; absent ⇒ not hidden. */
   HideFromPublicBooking?: boolean | number | null;
+  /** Optional tenant catalog recommendation rank, independent of invoice sales. */
+  BookingRecommendationRank?: number | null;
   /** Invoice line count — used for public most-popular ranking (not exposed raw). */
   SalesCount?: number | null;
 };
@@ -322,13 +326,14 @@ export const TEMPORARY_CATEGORY_LABELS: Record<
   { nameAr: string; nameEn: string }
 > = {
   'hair cut': { nameAr: 'قص الشعر', nameEn: 'Hair Cut' },
-  'beard cut': { nameAr: 'خدمات اللحية', nameEn: 'Beard Cut' },
+  'beard cut': { nameAr: 'خدمات اللحية', nameEn: 'Beard Grooming' },
+  'beard grooming': { nameAr: 'خدمات اللحية', nameEn: 'Beard Grooming' },
   'hair styling & finishing': {
-    nameAr: 'تصفيف وتشطيب',
+    nameAr: 'تصفيف الشعر',
     nameEn: 'Hair Styling & Finishing',
   },
   'hair treatments & care': {
-    nameAr: 'معالجات وعناية',
+    nameAr: 'علاج وعناية بالشعر',
     nameEn: 'Hair Treatments & Care',
   },
   'hair color & highlights': {
@@ -336,16 +341,33 @@ export const TEMPORARY_CATEGORY_LABELS: Record<
     nameEn: 'Hair Color & Highlights',
   },
   skincare: { nameAr: 'العناية بالبشرة', nameEn: 'Skincare' },
+  'hair protein': { nameAr: 'بروتين الشعر', nameEn: 'Hair Protein' },
+  'waxing & threading': { nameAr: 'إزالة الشعر بالشمع والفتلة', nameEn: 'Waxing & Threading' },
+  'waxing and threading': { nameAr: 'إزالة الشعر بالشمع والفتلة', nameEn: 'Waxing & Threading' },
+  relaxation: { nameAr: 'استرخاء ومساج', nameEn: 'Relaxation' },
+  'groom add-ons': { nameAr: 'إضافات العريس', nameEn: 'Groom Add-ons' },
+  'groom home visit': { nameAr: 'زيارات العريس المنزلية', nameEn: 'Groom Home Visit' },
+  'additional hair services': { nameAr: 'خدمات إضافية للشعر', nameEn: 'Additional Hair Services' },
 };
 
 /** Arabic category name → English (admin stores CatName in Arabic). */
 export const CATEGORY_NAME_EN_BY_AR: Record<string, string> = {
   'قص الشعر': 'Hair Cut',
-  'خدمات اللحية': 'Beard Cut',
+  'خدمات اللحية': 'Beard Grooming',
   'تصفيف وتشطيب': 'Hair Styling & Finishing',
+  'تصفيف الشعر': 'Hair Styling & Finishing',
   'معالجات وعناية': 'Hair Treatments & Care',
+  'علاج وعناية بالشعر': 'Hair Treatments & Care',
   'صبغات وهايلايت': 'Hair Color & Highlights',
   'العناية بالبشرة': 'Skincare',
+  'بروتين الشعر': 'Hair Protein',
+  'إزالة الشعر بالشمع والفتلة': 'Waxing & Threading',
+  'شمع وفتلة': 'Waxing & Threading',
+  'استرخاء ومساج': 'Relaxation',
+  'إضافات العريس': 'Groom Add-ons',
+  'زيارات العريس المنزلية': 'Groom Home Visit',
+  'خدمات إضافية للشعر': 'Additional Hair Services',
+  'خدمات اضافيه للشعر': 'Additional Hair Services',
   أخرى: UNCATEGORIZED_CATEGORY_NAME_EN,
 };
 
@@ -399,7 +421,7 @@ export function resolveServiceDisplayNames(
   return { nameAr, nameEn };
 }
 
-export function resolveCategoryNames(catName: string | null | undefined): {
+function legacyCategoryNames(catName: string | null | undefined): {
   nameAr: string;
   nameEn: string;
 } {
@@ -411,11 +433,21 @@ export function resolveCategoryNames(catName: string | null | undefined): {
   if (mapped) return mapped;
   if (hasArabicChars(raw)) {
     return {
-      nameAr: raw,
+      nameAr: raw==='تصفيف وتشطيب'?'تصفيف الشعر':raw==='معالجات وعناية'?'علاج وعناية بالشعر':raw,
       nameEn: CATEGORY_NAME_EN_BY_AR[raw] ?? raw,
     };
   }
   return { nameAr: raw, nameEn: raw };
+}
+
+/** CatName remains the canonical legacy name for eligibility and internal classification.
+ * Explicit display labels take precedence, without changing the category identity. */
+export function resolveCategoryNames(catName: string | null | undefined, categoryNameAr?: string | null, categoryNameEn?: string | null): {
+  nameAr: string;
+  nameEn: string;
+} {
+  const fallback = legacyCategoryNames(catName);
+  return { nameAr: categoryNameAr?.trim() || fallback.nameAr, nameEn: categoryNameEn?.trim() || fallback.nameEn };
 }
 
 export function compareCategories(
