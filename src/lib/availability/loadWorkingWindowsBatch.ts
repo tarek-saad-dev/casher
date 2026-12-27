@@ -23,6 +23,16 @@ export type WorkingWindowRow = {
   endTime: string | null;
   isWorkingDay: boolean;
   source?: 'BRANCH_WEEKLY' | 'LEGACY_WEEKLY' | 'TEMPORARY_TRANSFER';
+  /**
+   * Split-day planning only (SPLIT_DAY_TRANSFER_PLANNING_ENABLED): timed transfers
+   * into this branch that add hours on top of a weekly window here.
+   */
+  transferInWindows?: Array<{ start: string | null; end: string | null }>;
+  /**
+   * Split-day planning only: timed transfers away from this branch. The day plan
+   * removes these hours (plus travel buffer) from the weekly window.
+   */
+  transferOutRanges?: Array<{ start: string | null; end: string | null }>;
 };
 
 export type WorkingElsewhereRow = {
@@ -129,6 +139,10 @@ export async function loadWorkingWindowsBatch(
           source: 'BRANCH_WEEKLY',
         });
       }
+      const { splitDayTransferPlanningEnabled } = await import(
+        '@/lib/availability/splitDayTransferPlanning'
+      );
+      const planning = splitDayTransferPlanningEnabled();
       const xfer = await db
         .request()
         .input('branchId', sql.Int, opts.branchId)
@@ -142,6 +156,31 @@ export async function loadWorkingWindowsBatch(
       for (const row of xfer.recordset) {
         const start = fmtScheduleTime(row.StartTime);
         const end = fmtScheduleTime(row.EndTime);
+        if (planning) {
+          // Planned from the transfer's own hours, not the clock.
+          const existing = map.get(row.EmpID as number);
+          if (
+            existing?.isWorkingDay &&
+            existing.startTime &&
+            existing.endTime &&
+            existing.source === 'BRANCH_WEEKLY' &&
+            start &&
+            end
+          ) {
+            existing.transferInWindows = [
+              ...(existing.transferInWindows ?? []),
+              { start, end },
+            ];
+          } else {
+            map.set(row.EmpID as number, {
+              isWorkingDay: true,
+              startTime: start,
+              endTime: end,
+              source: 'TEMPORARY_TRANSFER',
+            });
+          }
+          continue;
+        }
         const { isTransferDestinationActive } = await import(
           '@/lib/hr/temporaryTransferWindow'
         );
@@ -171,6 +210,27 @@ export async function loadWorkingWindowsBatch(
             AND EmpID IN (${empIds.join(',')})
         `);
       for (const row of away.recordset) {
+        if (planning) {
+          const start = fmtScheduleTime(row.StartTime);
+          const end = fmtScheduleTime(row.EndTime);
+          const existing = map.get(row.EmpID as number);
+          if (start && existing?.isWorkingDay) {
+            // Timed transfer: keep the weekly hours here, the day plan carves out the trip.
+            existing.transferOutRanges = [
+              ...(existing.transferOutRanges ?? []),
+              { start, end },
+            ];
+            continue;
+          }
+          if (start) continue; // nothing scheduled here to carve
+          map.set(row.EmpID as number, {
+            isWorkingDay: false,
+            startTime: null,
+            endTime: null,
+            source: 'TEMPORARY_TRANSFER',
+          });
+          continue;
+        }
         const { isTransferSourceInactive } = await import(
           '@/lib/hr/temporaryTransferWindow'
         );

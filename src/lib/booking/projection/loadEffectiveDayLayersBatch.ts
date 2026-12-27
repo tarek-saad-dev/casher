@@ -4,6 +4,7 @@
  */
 
 import 'server-only';
+import { applyTransferRowToDayLayers } from '@/lib/booking/projection/transferDayLayer';
 import { getPool, sql } from '@/lib/db';
 import { loadDailyAdjustmentsBatch } from '@/lib/availability/loadDailyAdjustmentsBatch';
 import type { EffectiveDayLayerInputs } from '@/lib/booking/domain/EffectiveDay';
@@ -87,17 +88,12 @@ export async function loadEffectiveDayLayerInputsBatch(args: {
     for (const row of res.recordset as Array<Record<string, unknown>>) {
       const empId = Number(row.EmpID);
       const layers = byEmpId.get(empId)!;
-      if (Number(row.FromBranchID) === args.branchId) {
-        layers.assignmentDayRule = { kind: 'transferred_away' };
-      }
-      if (Number(row.ToBranchID) === args.branchId) {
-        const start = fmtTime(row.StartTime);
-        const end = fmtTime(row.EndTime);
-        layers.assignmentDayRule = {
-          kind: 'transferred_in',
-          windows: start && end ? [{ startHhmm: start, endHhmm: end }] : [],
-        };
-      }
+      applyTransferRowToDayLayers(layers, {
+        isFromBranch: Number(row.FromBranchID) === args.branchId,
+        isToBranch: Number(row.ToBranchID) === args.branchId,
+        start: fmtTime(row.StartTime),
+        end: fmtTime(row.EndTime),
+      });
     }
   } catch {
     /* optional */
@@ -270,17 +266,12 @@ export async function loadEffectiveDayLayerInputsRangeBatch(args: {
     for (const row of res.recordset as Array<Record<string, unknown>>) {
       const date = ymdFromSqlDate(row.WorkDate);
       const layers = ensure(Number(row.EmpID), date);
-      if (Number(row.FromBranchID) === args.branchId) {
-        layers.assignmentDayRule = { kind: 'transferred_away' };
-      }
-      if (Number(row.ToBranchID) === args.branchId) {
-        const start = fmtTime(row.StartTime);
-        const end = fmtTime(row.EndTime);
-        layers.assignmentDayRule = {
-          kind: 'transferred_in',
-          windows: start && end ? [{ startHhmm: start, endHhmm: end }] : [],
-        };
-      }
+      applyTransferRowToDayLayers(layers, {
+        isFromBranch: Number(row.FromBranchID) === args.branchId,
+        isToBranch: Number(row.ToBranchID) === args.branchId,
+        start: fmtTime(row.StartTime),
+        end: fmtTime(row.EndTime),
+      });
     }
   } catch {
     /* optional */

@@ -453,11 +453,16 @@ async function hasActiveTemporaryTransferIn(args: {
   const { isTransferDestinationActive } = await import(
     '@/lib/hr/temporaryTransferWindow'
   );
-  return isTransferDestinationActive({
-    workDate: args.operationalDate,
-    startTime: row.startTime,
-    endTime: row.endTime,
-    now: args.now,
+  const { isTransferInBookableForPlanning } = await import(
+    '@/lib/availability/splitDayTransferPlanning'
+  );
+  return isTransferInBookableForPlanning({
+    clockDestinationActive: isTransferDestinationActive({
+      workDate: args.operationalDate,
+      startTime: row.startTime,
+      endTime: row.endTime,
+      now: args.now,
+    }),
   });
 }
 
@@ -487,17 +492,25 @@ async function loadTransferredAwayEmpIds(
     const { isTransferSourceInactive } = await import(
       '@/lib/hr/temporaryTransferWindow'
     );
+    const { isTransferOutRemovingSourceForPlanning } = await import(
+      '@/lib/availability/splitDayTransferPlanning'
+    );
     for (const row of result.recordset as Array<{
       EmpID: number;
       StartTime: unknown;
       EndTime: unknown;
     }>) {
+      const startTime = fmtTransferTime(row.StartTime);
+      const endTime = fmtTransferTime(row.EndTime);
       if (
-        isTransferSourceInactive({
-          workDate: operationalDate,
-          startTime: fmtTransferTime(row.StartTime),
-          endTime: fmtTransferTime(row.EndTime),
-          now,
+        isTransferOutRemovingSourceForPlanning({
+          range: { start: startTime, end: endTime },
+          clockSourceInactive: isTransferSourceInactive({
+            workDate: operationalDate,
+            startTime,
+            endTime,
+            now,
+          }),
         })
       ) {
         away.add(Number(row.EmpID));
@@ -552,17 +565,22 @@ async function loadTransferInRosterEffects(
     const { isTransferDestinationActive } = await import(
       '@/lib/hr/temporaryTransferWindow'
     );
+    const { isTransferInBookableForPlanning } = await import(
+      '@/lib/availability/splitDayTransferPlanning'
+    );
     for (const row of transferred.recordset as Array<{
       EmpID: number;
       StartTime: unknown;
       EndTime: unknown;
     }>) {
       const empId = Number(row.EmpID);
-      const active = isTransferDestinationActive({
-        workDate: operationalDate,
-        startTime: fmtTransferTime(row.StartTime),
-        endTime: fmtTransferTime(row.EndTime),
-        now: opts?.now,
+      const active = isTransferInBookableForPlanning({
+        clockDestinationActive: isTransferDestinationActive({
+          workDate: operationalDate,
+          startTime: fmtTransferTime(row.StartTime),
+          endTime: fmtTransferTime(row.EndTime),
+          now: opts?.now,
+        }),
       });
       if (active) activeIn.push(empId);
       else pendingIn.push(empId);
@@ -703,11 +721,16 @@ export async function isEmployeeBookableAtBranch(
     const { isTransferDestinationActive } = await import(
       '@/lib/hr/temporaryTransferWindow'
     );
-    const destActive = isTransferDestinationActive({
-      workDate: operationalDate,
-      startTime: transferIn.startTime,
-      endTime: transferIn.endTime,
-      now: opts?.now,
+    const { isTransferInBookableForPlanning } = await import(
+      '@/lib/availability/splitDayTransferPlanning'
+    );
+    const destActive = isTransferInBookableForPlanning({
+      clockDestinationActive: isTransferDestinationActive({
+        workDate: operationalDate,
+        startTime: transferIn.startTime,
+        endTime: transferIn.endTime,
+        now: opts?.now,
+      }),
     });
     // Transfer row is authoritative for this WorkDate at destination:
     // before window → not bookable here (even if provision created an assignment).

@@ -4,6 +4,7 @@
  */
 
 import 'server-only';
+import { applyTransferRowToDayLayers } from '@/lib/booking/projection/transferDayLayer';
 import { getPool, sql } from '@/lib/db';
 import type { EffectiveDayLayerInputs } from '@/lib/booking/domain/EffectiveDay';
 import { parseBusinessDate } from '@/lib/booking/domain/BusinessDate';
@@ -57,12 +58,17 @@ export async function loadEffectiveDayLayerInputs(args: {
       .input('branchId', sql.Int, args.branchId)
       .input('day', sql.Date, businessDate)
       .query(`
-        SELECT TOP 1 1 AS X
+        SELECT StartTime, EndTime
         FROM dbo.TblEmpTemporaryBranchTransfer
         WHERE EmpID = @empId AND FromBranchID = @branchId AND WorkDate = @day AND IsActive = 1
       `);
-    if (away.recordset[0]) {
-      layers.assignmentDayRule = { kind: 'transferred_away' };
+    for (const row of away.recordset as Array<{ StartTime: unknown; EndTime: unknown }>) {
+      applyTransferRowToDayLayers(layers, {
+        isFromBranch: true,
+        isToBranch: false,
+        start: fmtTime(row.StartTime),
+        end: fmtTime(row.EndTime),
+      });
     }
     const into = await db
       .request()
@@ -78,12 +84,12 @@ export async function loadEffectiveDayLayerInputs(args: {
       | { StartTime: unknown; EndTime: unknown }
       | undefined;
     if (tin) {
-      const start = fmtTime(tin.StartTime);
-      const end = fmtTime(tin.EndTime);
-      layers.assignmentDayRule = {
-        kind: 'transferred_in',
-        windows: start && end ? [{ startHhmm: start, endHhmm: end }] : [],
-      };
+      applyTransferRowToDayLayers(layers, {
+        isFromBranch: false,
+        isToBranch: true,
+        start: fmtTime(tin.StartTime),
+        end: fmtTime(tin.EndTime),
+      });
     }
   } catch {
     /* optional */
