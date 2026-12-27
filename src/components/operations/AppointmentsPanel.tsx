@@ -15,6 +15,7 @@ import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 import { reasonCodeLabelAr } from '@/lib/availability/workforceUiLabels';
+import { parseAppointmentSentence } from '@/lib/appointments/appointmentsSentence';
 import type { AppointmentCommand } from '@/lib/appointments/appointmentCommands';
 import {
   EMPTY_FORM,
@@ -105,6 +106,7 @@ export function AppointmentsPanel({ open, onClose, date, dateLabel, onTransfer, 
   const [step, setStep] = useState<Step>({ name: 'team' });
   const [form, setForm] = useState<PanelForm>(EMPTY_FORM);
   const [branchForm, setBranchForm] = useState<BranchForm>({ closed: false, open: '', close: '', note: '' });
+  const [sentence, setSentence] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -232,6 +234,45 @@ export function AppointmentsPanel({ open, onClose, date, dateLabel, onTransfer, 
 
         {step.name === 'team' && (
           <div className="flex flex-col gap-2">
+            <form
+              className="flex gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const r = parseAppointmentSentence(sentence, team);
+                if (!r.ok) {
+                  setError(r.errorAr);
+                  return;
+                }
+                setSentence('');
+                if (r.kind === 'branch') {
+                  setBranchForm({ closed: r.closed, open: r.open, close: r.close, note: '' });
+                  goTo({ name: 'branch' });
+                  return;
+                }
+                const member = team.find((m) => m.empId === r.empId)!;
+                if (r.action === 'transfer') {
+                  onTransfer(member.empId);
+                  return;
+                }
+                if (r.action === 'last_day' && !day?.canManage) {
+                  setError('آخر يوم للحلاق للمدير بس');
+                  return;
+                }
+                setForm(r.form);
+                goTo({ name: 'form', member, action: r.action });
+              }}
+            >
+              <Input
+                value={sentence}
+                onChange={(e) => setSentence(e.target.value)}
+                placeholder="اكتب اللي حصل: كريم هيتأخر لحد 2"
+                aria-label="اكتب اللي حصل"
+                className="h-12 flex-1 text-base text-foreground placeholder:text-muted-foreground"
+              />
+              <Button type="submit" className="h-12 px-4 text-base font-bold" disabled={!sentence.trim()}>
+                كمّل
+              </Button>
+            </form>
             {loading && !day && (
               <div className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
                 <Loader2 className="size-4 animate-spin" /> بجيب مواعيد اليوم
