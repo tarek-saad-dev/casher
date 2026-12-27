@@ -9,6 +9,8 @@ import {
 } from '@/lib/services/employeeInvoiceAllocation';
 import { aggregateEmployeeServiceBreakdown } from '@/lib/services/employeeServiceBreakdown';
 import { resolveTenantServiceCatalog } from '@/lib/services/tenantServiceCatalog.server';
+import { applyCutPassTargetValues } from '@/lib/cut-pass/targetValues';
+import { readCutPassTargetRows } from '@/lib/cut-pass/sql';
 import {
   excludePackageRevenueFromTargetAllocation,
   type TargetInvoiceHeader,
@@ -163,7 +165,10 @@ export async function getEmployeesNetServiceSalesByDateRange(
     lineTotal: row.lineTotal != null ? Number(row.lineTotal) : null,
   }));
 
-  const filtered = excludePackageRevenueFromTargetAllocation(headers, detailLines);
+  const filtered = applyCutPassTargetValues(
+    excludePackageRevenueFromTargetAllocation(headers, detailLines),
+    await readCutPassTargetRows(db, { fromDate, toDate, branchId }),
+  );
   const allocation = allocateEmployeeInvoiceRevenue(filtered.headers, filtered.detailLines);
 
   let rows = allocation.employeeTotals.map((emp) => ({
@@ -313,7 +318,10 @@ export async function getEmployeeDailyNetServiceSalesMap(
     lineTotal: row.lineTotal != null ? Number(row.lineTotal) : null,
   }));
 
-  const filtered = excludePackageRevenueFromTargetAllocation(headers, detailLines);
+  const filtered = applyCutPassTargetValues(
+    excludePackageRevenueFromTargetAllocation(headers, detailLines),
+    await readCutPassTargetRows(db, { fromDate, toDate, branchId }),
+  );
   const allocation = allocateEmployeeInvoiceRevenue(filtered.headers, filtered.detailLines);
   for (const line of allocation.allocatedLines) {
     if (line.empId !== empId) continue;

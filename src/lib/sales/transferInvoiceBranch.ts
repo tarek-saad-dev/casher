@@ -119,6 +119,8 @@ export async function transferInvoiceBranch(tx: Transaction, args: {
   });
 
   await guardDecemberInvoiceMutation(tx, args.invoiceId);
+  { const { assertCutPassInvoiceNotEdited } = await import('@/lib/cut-pass/saleTransaction');
+    await assertCutPassInvoiceNotEdited(tx, args.tenantId, args.invoiceId); }
   const request = () => new sql.Request(tx)
     .input('invoice', sql.Int, args.invoiceId)
     .input('source', sql.Int, args.sourceBranchId).input('target', sql.Int, args.targetBranchId)

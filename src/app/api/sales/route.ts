@@ -37,6 +37,7 @@ import { findForeignServiceIds } from '@/lib/catalog/tenantCatalogGuards';
 
 import { validateReplacementEventId } from '@/lib/sales/invoiceCorrectionReplacement';
 import { InvoiceCorrectionError } from '@/lib/sales/invoiceCorrectionGuard';
+import { CutPassError, parseCutPassUnitIds } from '@/lib/cut-pass/model';
 
 export const runtime = "nodejs";
 
@@ -49,6 +50,9 @@ export async function POST(req: NextRequest) {
     const replacementCorrectionEventId=validateReplacementEventId(body.replacementCorrectionEventId);
     if(replacementCorrectionEventId && (body.referralCode!=null||body.referralVoucherId!=null||hasUnsupportedDynamicQuote(body)||body.handoffId!=null||(body as unknown as Record<string,unknown>).cutClubVoucherCode!=null||(body as unknown as Record<string,unknown>).decemberExam!=null||String(body.notes2??'').includes('[groomPackage]')))
       throw new InvoiceCorrectionError('إعادة التسجيل المطابقة لا تجمع مع حجز أو عرض أو إحالة جديدة');
+    const cutPassUnitIds=parseCutPassUnitIds((body as unknown as Record<string,unknown>).cutPassUnitIds);
+    if(replacementCorrectionEventId&&cutPassUnitIds.length)
+      throw new InvoiceCorrectionError('إعادة التسجيل المطابقة لا تجمع مع زيارات CUT PASS');
 
     // Validation
     if (!body.items || body.items.length === 0) {
@@ -412,6 +416,7 @@ export async function POST(req: NextRequest) {
       replacementCorrectionEventId,
       tenantId:String(sessionUser.TenantId),
       cutClubVoucherCode:voucherCode,
+      cutPassUnitIds,
       idempotency,
       ...(productTarget ? { productTarget } : {}),
       referralCode,
@@ -493,6 +498,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({error:err.message,code:err.code},{status:err.status});
     if (err instanceof SaleIdempotencyError)
       return NextResponse.json({error:err.message,code:err.code},{status:err.status});
+    if (err instanceof CutPassError)
+      return NextResponse.json({error:err.messageAr,code:err.code},{status:err.status});
     if (err instanceof DecemberCheckoutError)
       return NextResponse.json({error:'تعذر اعتماد خصم ديسمبر. راجع الاستحقاق وأعد حساب الفاتورة.',code:err.code},{status:err.status});
     const { InventoryDomainError } = await import(
