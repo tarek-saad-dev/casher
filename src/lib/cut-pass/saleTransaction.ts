@@ -129,10 +129,12 @@ export async function applyCutPassOnNewSale(tx: Transaction, input: CutPassSaleI
       const upd = await req(tx)
         .input('unitId', sql.BigInt, u.UnitID).input('invId', sql.Int, input.invId).input('invType', sql.NVarChar(20), input.invType)
         .input('detailId', sql.Int, line.ID).input('empId', sql.Int, line.EmpID ?? null).input('branchId', sql.Int, input.branchId)
-        .query(`UPDATE dbo.TblClientPassUnit SET Status = N'USED', UsedInvID = @invId, UsedInvType = @invType, UsedDetailID = @detailId,
+        .query<{ UnitID: number }>(`UPDATE dbo.TblClientPassUnit SET Status = N'USED', UsedInvID = @invId, UsedInvType = @invType, UsedDetailID = @detailId,
                   UsedEmpID = @empId, UsedBranchID = @branchId, UsedAtUtc = SYSUTCDATETIME()
+                OUTPUT INSERTED.UnitID
                 WHERE UnitID = @unitId AND Status = N'ACTIVE'`);
-      if (upd.rowsAffected[0] !== 1) throw new CutPassError('CUT_PASS_UNIT_UNAVAILABLE', 'زيارة من الكارت اتستخدمت في نفس اللحظة. حدّث الصفحة');
+      // Counted from OUTPUT, not rowsAffected: a pooled session with NOCOUNT ON reports 0 rows.
+      if (upd.recordset.length !== 1) throw new CutPassError('CUT_PASS_UNIT_UNAVAILABLE', 'زيارة من الكارت اتستخدمت في نفس اللحظة. حدّث الصفحة');
       touched.add(Number(u.ClientPassID));
       used++;
     }

@@ -154,8 +154,9 @@ export async function setPassProductStatus(tenantId: string, id: number, status:
   if (!(await cutPassSchemaReady(db))) throw new CutPassError('CUT_PASS_NOT_READY', 'جداول CUT PASS لسه ما اتعملتش', 409);
   const r = await req(db).input('tenantId', sql.UniqueIdentifier, tenantId).input('id', sql.Int, id).input('status', sql.NVarChar(10), status).input('userId', sql.Int, userId)
     .query(`UPDATE dbo.TblPassProduct SET Status = @status, UpdatedByUserID = @userId, UpdatedAtUtc = SYSUTCDATETIME()
+            OUTPUT INSERTED.PassProductID
             WHERE TenantId = @tenantId AND PassProductID = @id AND Status <> N'ARCHIVED'`);
-  if (!r.rowsAffected[0]) throw new CutPassError('CUT_PASS_NOT_FOUND', 'الكارت مش موجود', 404);
+  if (!r.recordset.length) throw new CutPassError('CUT_PASS_NOT_FOUND', 'الكارت مش موجود', 404);
 }
 
 export type CutPassLiability = {
