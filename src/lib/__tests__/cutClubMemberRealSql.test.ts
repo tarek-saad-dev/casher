@@ -1,5 +1,6 @@
 import { beforeAll,afterAll,beforeEach,describe,it,expect,vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
+import {readFile} from 'node:fs/promises';
 import mssql from 'mssql';
 
 // This suite NEVER runs during ordinary tests, only on disposable localhost
@@ -7,9 +8,9 @@ import mssql from 'mssql';
 const enabled=process.env.CUT_CLUB_EPHEMERAL_SQL==='1' &&
   process.env.CUT_CLUB_EPHEMERAL_HOST==='127.0.0.1' &&
   process.env.CI==='true';
-const provider=vi.hoisted(()=>({send:vi.fn(),verify:vi.fn()}));
+const provider=vi.hoisted(()=>({send:vi.fn(),verify:vi.fn(),startMessage:vi.fn(),consumeMessage:vi.fn()}));
 vi.mock('@/lib/integrations/drvowaClient',()=>({
-  sendDrvowaCutClubOtp:provider.send,verifyDrvowaCutClubOtp:provider.verify,
+  sendDrvowaCutClubOtp:provider.send,verifyDrvowaCutClubOtp:provider.verify,startDrvowaCutClubMessage:provider.startMessage,consumeDrvowaCutClubMessage:provider.consumeMessage,
 }));
 let pool:mssql.ConnectionPool|null=null;
 vi.mock('@/lib/booking/publicBookingReader',()=>({
@@ -22,7 +23,7 @@ vi.mock('@/lib/db',async()=>({
     return pool;
   },
 }));
-import { startCutClubOtp,verifyCutClubOtp,getCutClubSession,logoutCutClubSession,digestToken } from '../cut-club/memberOtp';
+import { startCutClubOtp,verifyCutClubOtp,getCutClubSession,logoutCutClubSession,digestToken,startCutClubMessageConfirmation,pollCutClubMessageConfirmation,cancelCutClubMessageConfirmation,cutClubSessionMaySpend } from '../cut-club/memberOtp';
 import { loadCutClubWallet } from '../cut-club/memberWalletRead';
 import { verifyCutClubMemberWalletSchema } from '../../../scripts/drvo/migrations/026-cut-club-member-wallet';
 
@@ -258,4 +259,49 @@ describe.skipIf(!enabled)('CUT CLUB REAL disposable SQL acceptance (NO staging /
     rows=await pool!.request().query<{C:number}>(`SELECT COUNT(*) AS C FROM dbo.CutClubCustomerSession WHERE RevokedAtUtc IS NOT NULL`);
     expect(rows.recordset[0].C).toBe(1);
   });
+  it('message proof alone never grants spend age; exact browser lease, cancellation and replay are atomic',async()=>{
+    // This file is explicitly restricted to a disposable localhost SQL fixture.
+    const draft=await readFile('docs/cut-club-message-confirmation-draft/apply-schema.sql','utf8');
+    await pool!.request().query(draft);await pool!.request().query(draft);
+    vi.stubEnv('CUT_CLUB_MESSAGE_CONFIRMATION_ENABLED','true');
+    vi.stubEnv('CUT_CLUB_MESSAGE_CONFIRMATION_DESTINATION_PHONE','201012345678');
+    const provision=()=>({challengeId:randomUUID(),expiresAtUtc:new Date(Date.now()+110000).toISOString(),
+      destinationPhone:'201012345678',message:'CUT CLUB: أؤكد تسجيل الدخول. طلب: '+'A'.repeat(32)});
+    provider.startMessage.mockImplementation(async()=>provision());
+    try{
+      const first=await startCutClubMessageConfirmation(inactiveClient,'LOGIN');
+      provider.consumeMessage.mockResolvedValue({status:'PENDING',verified:false});
+      expect(await pollCutClubMessageConfirmation(first.pendingToken)).toEqual({status:'PENDING'});
+      expect((await pool!.request().query<{C:number}>('SELECT COUNT(*) AS C FROM dbo.CutClubCustomerSession')).recordset[0].C).toBe(0);
+      provider.consumeMessage.mockImplementation(async({phone,purpose}:{phone:string;purpose:string})=>({status:'VERIFIED',verified:true,phoneNormalized:phone,purpose}));
+      const outcomes=await Promise.allSettled([pollCutClubMessageConfirmation(first.pendingToken),pollCutClubMessageConfirmation(first.pendingToken)]);
+      const accepted=outcomes.filter(x=>x.status==='fulfilled'&&'sessionToken' in x.value);
+      expect(accepted).toHaveLength(1);
+      const answer=(accepted[0] as PromiseFulfilledResult<{sessionToken:string}>).value;
+      expect(await getCutClubSession(answer.sessionToken)).not.toBeNull();
+      expect(await cutClubSessionMaySpend(answer.sessionToken)).toBe(false);
+      expect((await pool!.request().query<{AuthMethod:string}>('SELECT AuthMethod FROM dbo.CutClubCustomerSession')).recordset[0].AuthMethod).toBe('WHATSAPP_MESSAGE');
+      await expect(pollCutClubMessageConfirmation(first.pendingToken)).rejects.toThrow('MESSAGE_CONFIRMATION_EXPIRED_OR_USED');
+      const otp=await verifyCutClubOtp((await startCutClubOtp(inactiveClient,'LOGIN')).pendingToken,'123456');
+      expect(await cutClubSessionMaySpend(otp.sessionToken)).toBe(true);
+
+      const cancelled=await startCutClubMessageConfirmation(inactiveClient,'LOGIN');
+      let finish!: (value:unknown)=>void;
+      let entered!:()=>void;
+      const enteredProvider=new Promise<void>(resolve=>{entered=resolve;});
+      provider.consumeMessage.mockImplementationOnce(async({phone,purpose}:{phone:string;purpose:string})=>{
+        const delayed=new Promise(resolve=>{finish=resolve;});entered();await delayed;
+        return {status:'VERIFIED',verified:true,phoneNormalized:phone,purpose};
+      });
+      const waiting=pollCutClubMessageConfirmation(cancelled.pendingToken);
+      const observed=waiting.catch(e=>e);
+      await enteredProvider;
+      await cancelCutClubMessageConfirmation(cancelled.pendingToken);
+      finish(true);
+      expect((await observed).message).toBe('MESSAGE_CONFIRMATION_EXPIRED_OR_USED');
+      expect((await pool!.request().query<{C:number}>('SELECT COUNT(*) AS C FROM dbo.CutClubCustomerSession')).recordset[0].C).toBe(2);
+      await expect(pollCutClubMessageConfirmation(cancelled.pendingToken)).rejects.toThrow('MESSAGE_CONFIRMATION_EXPIRED_OR_USED');
+    }finally{vi.unstubAllEnvs();}
+  });
+
 });
