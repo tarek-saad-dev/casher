@@ -24,6 +24,10 @@ import { getGlobalTimingDefaults } from '@/lib/publicBookingHelpers';
 import { SALON_TZ } from '@/lib/businessDate';
 import { loadDailyAdjustmentsBatch } from '@/lib/availability/loadDailyAdjustmentsBatch';
 import type { EmployeeDailyAdjustment } from '@/lib/availability/dailyAdjustments';
+import {
+  branchDayHoursEnabled,
+  type BranchDayHours,
+} from '@/lib/availability/branchDayHours';
 
 export type DayPlanAttendanceState = {
   status: string | null;
@@ -41,6 +45,11 @@ export type EmployeeDayPlanBatchInputs = {
   timezone: string;
   /** Phase 3A — active daily adjustments by empId. */
   dailyAdjustmentsMap: Map<number, EmployeeDailyAdjustment[]>;
+  /**
+   * Branch hours for this one date (TblBranchExceptionalHours), when
+   * BRANCH_DAY_HOURS_ENABLED=true and a branch is given. null = normal day.
+   */
+  branchDayHours?: BranchDayHours | null;
 };
 
 function normalizeEmpIds(empIds: number[]): number[] {
@@ -125,6 +134,45 @@ async function loadDayOffEmpIdsBatch(
   return dayOffEmpIds;
 }
 
+/**
+ * Read one date's branch hours without creating the table: production only has
+ * it once its migration is applied. Missing table or row = normal day.
+ */
+async function loadBranchDayHours(
+  db: Awaited<ReturnType<typeof getPool>>,
+  branchId: number | null,
+  businessDate: string,
+): Promise<BranchDayHours | null> {
+  if (branchId == null || !branchDayHoursEnabled()) return null;
+  try {
+    const res = await db
+      .request()
+      .input('branchId', sql.Int, branchId)
+      .input('day', sql.Date, businessDate)
+      .query(`
+        IF OBJECT_ID(N'dbo.TblBranchExceptionalHours', N'U') IS NOT NULL
+          SELECT TOP 1 IsClosed,
+            LEFT(CONVERT(VARCHAR(8), OpenTime, 108), 5) AS OpenTime,
+            LEFT(CONVERT(VARCHAR(8), CloseTime, 108), 5) AS CloseTime,
+            EndDayOffset
+          FROM dbo.TblBranchExceptionalHours
+          WHERE BranchID = @branchId AND BusinessDate = @day
+            AND IsActive = 1 AND CancelledAt IS NULL
+          ORDER BY ExceptionID DESC
+      `);
+    const row = res.recordset?.[0];
+    if (!row) return null;
+    return {
+      isClosed: Boolean(row.IsClosed),
+      openTime: row.OpenTime ?? null,
+      closeTime: row.CloseTime ?? null,
+      endDayOffset: Number(row.EndDayOffset) === 1 ? 1 : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function loadEmployeeDayPlanInputsBatch(args: {
   branchId?: number | null;
   empIds: number[];
@@ -177,6 +225,7 @@ export async function loadEmployeeDayPlanInputsBatch(args: {
       absentEmpIds: attendanceBundle.absentEmpIds,
       timezone,
       dailyAdjustmentsMap,
+      branchDayHours: await loadBranchDayHours(db, branchId, businessDate),
     };
   }
 
@@ -204,12 +253,15 @@ export async function loadEmployeeDayPlanInputsBatch(args: {
   ]);
 
   const timezone = settings.timezone || SALON_TZ;
-  const dailyAdjustmentsMap = await loadDailyAdjustmentsBatch({
-    branchId,
-    empIds,
-    businessDate,
-    timezone,
-  });
+  const [dailyAdjustmentsMap, branchDayHours] = await Promise.all([
+    loadDailyAdjustmentsBatch({
+      branchId,
+      empIds,
+      businessDate,
+      timezone,
+    }),
+    loadBranchDayHours(db, branchId, businessDate),
+  ]);
 
   return {
     windowsMap,
@@ -220,5 +272,6 @@ export async function loadEmployeeDayPlanInputsBatch(args: {
     absentEmpIds: attendanceBundle.absentEmpIds,
     timezone,
     dailyAdjustmentsMap: dailyAdjustmentsMap.size ? dailyAdjustmentsMap : emptyAdj,
+    branchDayHours,
   };
 }
