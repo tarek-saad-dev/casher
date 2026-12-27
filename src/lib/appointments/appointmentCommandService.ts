@@ -587,6 +587,20 @@ export async function undoAppointmentChange(args: {
   return { ok: true };
 }
 
+const OUT_REASON_AR: Record<string, string> = { absence: 'غياب', sick: 'تعبان', leave: 'إجازة' };
+
+/** «مش جاي: تعبان», so the team list shows why without opening anything. */
+function changeLabelAr(kind: string, commandJson: unknown): string {
+  const base = COMMAND_LABEL_AR[kind as AppointmentCommand['kind']] ?? kind;
+  if (kind !== 'mark_out' || typeof commandJson !== 'string') return base;
+  try {
+    const reason = (JSON.parse(commandJson) as { reason?: unknown }).reason;
+    return typeof reason === 'string' && OUT_REASON_AR[reason] ? `${base}: ${OUT_REASON_AR[reason]}` : base;
+  } catch {
+    return base;
+  }
+}
+
 /** The day as the screen shows it: every barber at the branch with plan and changes. */
 export async function readAppointmentsDay(args: { branchId: number; date: string }) {
   const db = await getPool();
@@ -625,7 +639,7 @@ export async function readAppointmentsDay(args: { branchId: number; date: string
           .map((c) => ({
             changeId: Number(c.ChangeID),
             kind: String(c.CommandKind),
-            labelAr: COMMAND_LABEL_AR[String(c.CommandKind) as AppointmentCommand['kind']] ?? String(c.CommandKind),
+            labelAr: changeLabelAr(String(c.CommandKind), c.CommandJson),
             affectedCount: Number(c.AffectedCount) || 0,
             createdAt: c.CreatedAt ? String(c.CreatedAt) : null,
             undoneAt: c.UndoneAt ? String(c.UndoneAt) : null,
