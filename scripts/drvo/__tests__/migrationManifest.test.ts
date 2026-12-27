@@ -18,7 +18,7 @@ describe('DRVO migration manifest', () => {
   it('has valid ordering, unique ids/keys, and resolvable dependencies', () => {
     expect(() => assertDrvoMigrationManifestValid()).not.toThrow();
     expect(DRVO_MIGRATIONS.map((m) => m.migrationId)).toEqual([
-      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56,
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
     ]);
     expect(DRVO_MIGRATIONS.map((m) => m.migrationKey)).toContain('tenant-brand-profile');
     expect(DRVO_MIGRATIONS.map((m) => m.migrationKey)).toContain('employee-late-deduction');
@@ -146,6 +146,15 @@ describe('DRVO migration manifest', () => {
     const bilingual=DRVO_MIGRATIONS.find(m=>m.migrationKey==='category-bilingual-names')!;
     expect(bilingual.migrationId).toBe(56);
     expect(bilingual.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/056-category-bilingual-names/schema.sql')));
+    const branchDayHours=DRVO_MIGRATIONS.find(m=>m.migrationKey==='branch-day-hours')!;
+    expect(branchDayHours.migrationId).toBe(57);
+    expect(branchDayHours.dependencies).toEqual(['booking-prerequisites']);
+    expect(branchDayHours.control).toMatchObject({kind:'schema',risk:'LOW',requiresBackup:false,lockProfile:'short'});
+    expect(branchDayHours.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/057-branch-day-hours/schema.sql')));
+    const changeLog=DRVO_MIGRATIONS.find(m=>m.migrationKey==='appointment-change-log')!;
+    expect(changeLog.migrationId).toBe(58);
+    expect(changeLog.control).toMatchObject({kind:'schema',risk:'LOW',requiresBackup:false,lockProfile:'short'});
+    expect(changeLog.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/058-appointment-change-log/schema.sql')));
     expect(employeeExpensePolicy.dependencies).toContain('master-data-tenancy');
     expect(employeeExpensePolicy.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/055-employee-expense-policy/schema.sql')));
     const memberWallet=DRVO_MIGRATIONS.find((m)=>m.migrationKey==='cut-club-member-wallet-auth')!;
