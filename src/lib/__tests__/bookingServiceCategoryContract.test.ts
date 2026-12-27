@@ -156,4 +156,34 @@ describe('bookingServiceCategoryContract', () => {
     expect(new Set(ids).size).toBe(ids.length);
     expect(ids).toEqual([10]);
   });
+
+  it('uses persisted Arabic and English category labels while preserving category identity and service facts', () => {
+    const rows = [{
+      ProID: 12, ProName: 'Hair Protein', ProNameAr: 'بروتين',
+      SPrice1: 700, DurationMinutes: 60, isDeleted: 0, ProType: 'serv',
+      CatID: 31, CatName: 'Hair Protein', CatType: 'serv', SortOrder: 20,
+      CatNameAr: 'بروتين وعناية بالشعر', CatNameEn: 'Protein & Hair Care',
+    }, {
+      ProID: 13, ProName: 'Retail item', ProNameAr: 'منتج',
+      SPrice1: 100, DurationMinutes: 10, isDeleted: 0, ProType: 'pro',
+      CatID: 99, CatName: 'Products', CatType: 'pro', SortOrder: 1,
+      CatNameAr: 'منتجات', CatNameEn: 'Retail',
+    }];
+    const catalog=buildPublicServicesCatalog(rows,{branchCode:'GLEEM',branchName:'جليم'},'v');
+    expect(catalog.categories).toHaveLength(1);
+    expect(catalog.categories[0]).toMatchObject({categoryId:'31',nameAr:'بروتين وعناية بالشعر',nameEn:'Protein & Hair Care'});
+    expect(catalog.services[0]).toMatchObject({serviceId:12,categoryId:'31',categoryNameAr:'بروتين وعناية بالشعر',categoryNameEn:'Protein & Hair Care',price:700,durationMinutes:60});
+  });
+
+  it.each([
+    ['Hair Protein','بروتين الشعر','Hair Protein'],
+    ['Waxing & Threading','إزالة الشعر بالشمع والفتلة','Waxing & Threading'],
+    ['Relaxation','استرخاء ومساج','Relaxation'],
+    ['Groom Add-ons','إضافات العريس','Groom Add-ons'],
+    ['Groom Home Visit','زيارات العريس المنزلية','Groom Home Visit'],
+    ['خدمات إضافية للشعر','خدمات إضافية للشعر','Additional Hair Services'],
+  ])('has bilingual legacy fallback for %s', (name, ar, en) => {
+    expect(resolveCategoryNames(name)).toEqual({nameAr:ar,nameEn:en});
+  });
+
 });
