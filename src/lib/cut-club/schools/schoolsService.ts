@@ -135,7 +135,8 @@ export type MemberStanding = Readonly<{
   /** First names of active members, for the seats (no surnames, no phones). */
   seats: readonly string[];
   board: readonly { id: number; name: string; activeMembers: number; percent: number; mine: boolean }[];
-  services: readonly { proId: number; name: string; floorPrice: number }[];
+  /** Services the discount goes on (names only: floor prices stay inside the salon). */
+  services: readonly { proId: number; name: string }[];
   capEgp: number | null;
 }>;
 
@@ -152,7 +153,7 @@ export async function readMemberStanding(tenantId: string, clientId: number, now
       FROM dbo.CutClubSchoolMember m JOIN dbo.CutClubSchool s ON s.SchoolID=m.SchoolID AND s.TenantId=m.TenantId
       WHERE m.TenantId=@t AND m.ClientID=@c AND m.Status IN(N'PENDING',N'VERIFIED')
       ORDER BY m.MemberID DESC`);
-  const services = config.services.map((s) => ({ proId: s.proId, name: serviceNames.get(s.proId) ?? '', floorPrice: s.floorPrice }));
+  const services = config.services.map((s) => ({ proId: s.proId, name: serviceNames.get(s.proId) ?? '' }));
   const row = m.recordset[0];
   if (!row) return { status: 'NONE', school: null, expiresOn: null, seats: [], board: [], services, capEgp: null };
   const counts = await readActiveCounts(tenantId, config.activeDays, now);
