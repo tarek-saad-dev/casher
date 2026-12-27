@@ -1,6 +1,6 @@
 /**
  * CUT PASS on a real SQL Server (disposable container, CI only; cut-pass-real-sql.yml).
- * Applies migration 058 twice on a minimal synthetic schema, then runs the real sale-transaction,
+ * Applies migration 059 twice on a minimal synthetic schema, then runs the real sale-transaction,
  * delete and target code against it. Never runs against any configured database.
  */
 import path from 'path';
@@ -18,7 +18,7 @@ import { CutPassError } from '../model';
 const enabled = process.env.CI === 'true' && process.env.CUT_PASS_EPHEMERAL_SQL === '1' && process.env.CUT_PASS_EPHEMERAL_HOST === '127.0.0.1'
   && !process.env.DB_SERVER && !process.env.CLOUD_DB_SERVER;
 const T = '413d433e-f36b-1410-8820-009ec495c7e1';
-const SCHEMA = path.join(process.cwd(), 'db/drvo-migrations/058-cut-pass/schema.sql');
+const SCHEMA = path.join(process.cwd(), 'db/drvo-migrations/059-cut-pass/schema.sql');
 
 async function atomic<R>(fn: (tx: mssql.Transaction) => Promise<R>): Promise<R> {
   const tx = new mssql.Transaction(pool!);

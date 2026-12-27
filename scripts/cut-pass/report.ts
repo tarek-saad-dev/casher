@@ -23,7 +23,7 @@ async function main() {
     const pool = await getPool();
     console.log(`CUT_PASS_ENABLED=${process.env.CUT_PASS_ENABLED ?? '(not set, off)'}`);
     const ready = await pool.request().query(`SELECT CASE WHEN OBJECT_ID(N'dbo.TblClientPassUnit',N'U') IS NOT NULL THEN 1 ELSE 0 END AS Ready`);
-    if (Number(ready.recordset[0]?.Ready) !== 1) { console.log('CUT PASS tables: missing (migration 058 not applied)'); return; }
+    if (Number(ready.recordset[0]?.Ready) !== 1) { console.log('CUT PASS tables: missing (migration 059 not applied)'); return; }
     console.log('CUT PASS tables: present');
     const prods = await pool.request().query(`
       SELECT pp.PassProductID, pp.NameAr, pp.Status, pp.ValidityDays, pp.BranchID, ISNULL(p.SPrice1, 0) AS Price,

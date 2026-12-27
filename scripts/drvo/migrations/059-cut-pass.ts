@@ -2,9 +2,9 @@ import path from 'path';
 import {checksumFile} from '../checksum';
 import {executeSqlFile} from '../sqlBatch';
 import type {DrvoMigrationDefinition} from '../types';
-const SCHEMA=path.join(__dirname,'..','..','..','db','drvo-migrations','058-cut-pass','schema.sql');
+const SCHEMA=path.join(__dirname,'..','..','..','db','drvo-migrations','059-cut-pass','schema.sql');
 export const cutPassMigration:DrvoMigrationDefinition={
- migrationId:58,migrationKey:'cut-pass',name:'CUT PASS prepaid visit cards, the cards customers bought and each visit on them',
+ migrationId:59,migrationKey:'cut-pass',name:'CUT PASS prepaid visit cards, the cards customers bought and each visit on them',
  dependencies:['booking-prerequisites'],checksum:checksumFile(SCHEMA),
  control:{kind:'schema',risk:'LOW',requiresBackup:true,lockProfile:'short',
   rollbackStrategy:'Switch CUT_PASS_ENABLED off; the four new tables stay unread. Keep every card and visit row: they are money customers paid.'},

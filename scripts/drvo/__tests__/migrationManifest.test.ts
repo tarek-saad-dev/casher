@@ -18,7 +18,7 @@ describe('DRVO migration manifest', () => {
   it('has valid ordering, unique ids/keys, and resolvable dependencies', () => {
     expect(() => assertDrvoMigrationManifestValid()).not.toThrow();
     expect(DRVO_MIGRATIONS.map((m) => m.migrationId)).toEqual([
-      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
     ]);
     expect(DRVO_MIGRATIONS.map((m) => m.migrationKey)).toContain('tenant-brand-profile');
     expect(DRVO_MIGRATIONS.map((m) => m.migrationKey)).toContain('employee-late-deduction');
@@ -154,11 +154,16 @@ describe('DRVO migration manifest', () => {
     expect(changeLog.migrationId).toBe(57);
     expect(changeLog.control).toMatchObject({kind:'schema',risk:'LOW',requiresBackup:false,lockProfile:'short'});
     expect(changeLog.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/057-appointment-change-log/schema.sql')));
+    const offerEvents=DRVO_MIGRATIONS.find(m=>m.migrationKey==='booking-offer-events')!;
+    expect(offerEvents.migrationId).toBe(58);
+    expect(offerEvents.dependencies).toEqual(['booking-offers']);
+    expect(offerEvents.control).toMatchObject({kind:'schema',risk:'LOW',requiresBackup:true,lockProfile:'short'});
+    expect(offerEvents.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/058-booking-offer-events/schema.sql')));
     const cutPass=DRVO_MIGRATIONS.find(m=>m.migrationKey==='cut-pass')!;
-    expect(cutPass.migrationId).toBe(58);
+    expect(cutPass.migrationId).toBe(59);
     expect(cutPass.dependencies).toEqual(['booking-prerequisites']);
     expect(cutPass.control).toMatchObject({kind:'schema',risk:'LOW',requiresBackup:true,lockProfile:'short'});
-    expect(cutPass.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/058-cut-pass/schema.sql')));
+    expect(cutPass.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/059-cut-pass/schema.sql')));
     const memberWallet=DRVO_MIGRATIONS.find((m)=>m.migrationKey==='cut-club-member-wallet-auth')!;
     expect(memberWallet.checksum).toBe(
       checksumFile(path.join(process.cwd(),'db/drvo-migrations/026-cut-club-member-wallet/schema.sql')),

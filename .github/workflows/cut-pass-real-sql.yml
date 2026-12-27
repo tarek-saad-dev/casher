@@ -4,7 +4,7 @@ on:
     branches: [main]
     paths:
       - 'src/lib/cut-pass/**'
-      - 'db/drvo-migrations/058-cut-pass/**'
+      - 'db/drvo-migrations/059-cut-pass/**'
       - '.github/workflows/cut-pass-real-sql.yml'
 permissions:
   contents: read
