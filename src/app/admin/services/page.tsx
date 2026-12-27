@@ -1,4 +1,5 @@
 'use client';
+import BookingRecommendationEditor from '@/components/catalog/BookingRecommendationEditor';
 
 import { canonicalCatalogKind, type CatalogItemKind } from '@/lib/catalog/catalogItemKind';
 
@@ -1621,6 +1622,9 @@ export default function ServicesManagementPage() {
                 </div>
               )}
             </div>
+            {editingService && (canonicalCatalogKind(editingService.ProType) ?? canonicalCatalogKind(editingService.CatType)) === 'serv' && (
+              <BookingRecommendationEditor key={editingService.ProID} serviceId={editingService.ProID}/>
+            )}
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <Label htmlFor="imageUrl" className="flex items-center gap-2">
