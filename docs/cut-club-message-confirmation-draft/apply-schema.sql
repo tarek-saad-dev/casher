@@ -27,7 +27,8 @@ BEGIN
     CONSTRAINT CK_CutClubMessagePending_Purpose CHECK(Purpose IN ('LOGIN','CUT_CLUB_SIGNUP')),
     CONSTRAINT CK_CutClubMessagePending_Status CHECK((Status='READY' AND VerifyLease IS NULL AND ConsumedAtUtc IS NULL)
       OR (Status='VERIFYING' AND VerifyLease IS NOT NULL AND ConsumedAtUtc IS NULL)
-      OR (Status='CONSUMED' AND VerifyLease IS NULL AND ConsumedAtUtc IS NOT NULL))
+      OR (Status='CONSUMED' AND VerifyLease IS NULL AND ConsumedAtUtc IS NOT NULL)
+      OR (Status='CANCELLED' AND VerifyLease IS NULL AND ConsumedAtUtc IS NULL))
   );
 END;
 COMMIT TRANSACTION;
