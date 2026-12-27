@@ -59,4 +59,6 @@ jobs:
             cmd -d CasherLegacyBranchHoursSmoke < scripts/test-fixtures/branch-hours-legacy.sql
             cmd -d CasherLegacyBranchHoursSmoke < db/drvo-migrations/057-branch-day-hours/schema.sql
             cmd -d CasherLegacyBranchHoursSmoke < scripts/test-fixtures/branch-hours-legacy-verify.sql
+            cmd -d CasherLegacyBranchHoursSmoke < db/drvo-migrations/057-branch-day-hours/schema.sql
+            cmd -d CasherLegacyBranchHoursSmoke -Q "IF (SELECT COUNT(*) FROM dbo.TblBranchExceptionalHours)<>4 THROW 51009, 'Reapplication lost history', 1; SELECT 'PASS: repaired legacy schema reapplication preserved four rows' AS result;"
           fi
