@@ -5,6 +5,8 @@ import { resolveSelectedBookingServices } from "@/lib/booking/bookingServiceDura
 import { quoteCart } from "./quote";
 import { cutClubVoucherSource, sqlVoucherReader, voucherRowToCandidate } from "./sources/cutClubVoucher";
 import { bookingOfferDiscountSource, bookingOffersEnabled } from "./bookingOffers";
+import { cutClubSchoolSource } from "./sources/cutClubSchool";
+import { memberSchoolDiscount, schoolsEnabled } from "@/lib/cut-club/schools/schoolsService";
 import type { BenefitCandidate, DiscountSource, PricedCart, PricingLine } from "./types";
 import type { BookingQuoteRequest } from "./bookingQuoteRequest";
 export { BookingQuoteError, parseBookingQuoteRequest, type BookingQuoteRequest } from "./bookingQuoteRequest";
@@ -21,6 +23,7 @@ export function bookingPricingEngineEnabled(env: NodeJS.ProcessEnv = process.env
 export function bookingDiscountSources(): DiscountSource[] {
   const sources: DiscountSource[] = [cutClubVoucherSource(sqlVoucherReader)];
   if (bookingOffersEnabled()) sources.push(bookingOfferDiscountSource());
+  if (schoolsEnabled()) sources.push(cutClubSchoolSource(({ tenantId, clientId }) => memberSchoolDiscount(tenantId, clientId)));
   return sources;
 }
 

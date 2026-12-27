@@ -41,6 +41,8 @@ import MobileInvoiceBar from '@/components/pos/mobile/MobileInvoiceBar';
 import MobileInvoiceSheet from '@/components/pos/mobile/MobileInvoiceSheet';
 import PrintInvoiceModal from '@/components/pos/PrintInvoiceModal';
 import ClientVouchersModal from '@/components/pos/ClientVouchersModal';
+import type { PosSchoolApplied } from '@/components/pos/PosSchoolDiscount';
+import { computeServiceLineTotals } from '@/lib/sales/service-line-totals';
 import { applyHeldVouchersToLines, type UsedHeldVoucher } from '@/lib/pricing/posHandoffVouchers';
 import { applyBookingOffersToLines, giftLineTotals, type PosBookingOffer } from '@/lib/pricing/posBookingOffers';
 import DayRolloverModal from '@/components/session/DayRolloverModal';
@@ -210,6 +212,20 @@ export default function PosPage() {
   const [decemberError,setDecemberError]=useState<{key:string;message:string}|null>(null);
   const decemberKey = JSON.stringify([baseState.customer?.ClientID,viewBranch,revision,editingSaleId,baseState.items.map(i=>[i.ProID,i.EmpID,i.SPrice,i.Qty,i.Dis,i.DisVal,i.Bonus,!!i.packageMeta])]);
   const [permanentReferral,setPermanentReferral]=useState<PosReferralDraft|null>(null);
+  // CUT CLUB school or university discount: one service line, held on the server for today.
+  const [schoolApplied,setSchoolApplied]=useState<PosSchoolApplied&{clientId:number}|null>(null);
+  const releaseSchoolHold=useCallback((a:{useId:number;clientId:number})=>{
+    void fetch('/api/pos/cut-club/school/release',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',
+      body:JSON.stringify({clientId:a.clientId,useId:a.useId})}).catch(()=>undefined);
+  },[]);
+  // The hold follows the line it discounted: another customer, a removed line or a changed price or discount drops it.
+  useEffect(()=>{
+    if(!schoolApplied)return;
+    const line=baseState.items.find(i=>i.id===schoolApplied.lineId);
+    if(baseState.customer?.ClientID!==schoolApplied.clientId||!line||line.SPrice!==schoolApplied.listPrice||line.Qty!==1||Math.round(line.DisVal)!==schoolApplied.amount){
+      releaseSchoolHold(schoolApplied);setSchoolApplied(null);
+    }
+  },[baseState.items,baseState.customer?.ClientID,schoolApplied,releaseSchoolHold]);
   const [cutClubStagingEnabled,setCutClubStagingEnabled]=useState(false);
   const [cutClubVoucherCode,setCutClubVoucherCode]=useState('');
   const cutClubKey=JSON.stringify([decemberKey,cutClubVoucherCode,baseState.discountPercent,baseState.discountValue,baseState.items.map(i=>i.id),baseState.shiftMoveId]);
@@ -217,7 +233,7 @@ export default function PosPage() {
   const cutClubCanPreview=cutClubStagingEnabled&&editingSaleId===null&&!!baseState.customer&&
     /^[A-Z0-9-]{6,100}$/.test(cutClubVoucherCode)&&baseState.items.length===1&&
     !!baseLine&&!baseLine.packageMeta&&baseLine.Qty===1&&baseLine.SPrice>0&&baseLine.Dis===0&&baseLine.DisVal===0&&
-    baseState.discountPercent===0&&baseState.discountValue===0&&!permanentReferral&&!decemberQuote&&!decemberProposal&&!decemberMember&&!decemberBusy;
+    baseState.discountPercent===0&&baseState.discountValue===0&&!permanentReferral&&!schoolApplied&&!decemberQuote&&!decemberProposal&&!decemberMember&&!decemberBusy;
   const {quote:cutClubQuote,busy:cutClubBusy,error:cutClubError,preview:requestCutClubPreview,cancel:cancelCutClubPreview}=useCutClubVoucherPreview({
     key:cutClubKey,eligible:cutClubCanPreview,clientId:baseState.customer?.ClientID,
     code:cutClubVoucherCode,serviceId:baseLine?.ProID,originalPrice:baseLine?.SPrice,
@@ -985,6 +1001,12 @@ export default function PosPage() {
       }
 
       const savedReferral=!isEditing&&permanentReferral&&'code' in permanentReferral?permanentReferral:null;
+      if(!isEditing&&schoolApplied){
+        const a=schoolApplied;
+        void fetch('/api/pos/cut-club/school/link',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',
+          body:JSON.stringify({clientId:a.clientId,useId:a.useId,invId:savedInvID})}).catch(()=>undefined);
+      }
+      setSchoolApplied(null);
       // Reset everything (customer, barber, items, discount, payment, edit mode)
       reset();
       setProductSeller(null);
@@ -1112,7 +1134,7 @@ export default function PosPage() {
       setSaving(false);
       console.log('[POS SAVE] END', { requestId });
     }
-  }, [state, totals, reset, addToast, paymentMethods, editingSaleId, replacementCorrectionEventId, versionedReissue, saveLockRef, ensureShiftWrite, loadRetailProducts, decemberQuote, decemberProposal, decemberKey, decemberBusy, decemberMember, permanentReferral, referralStale, activeHandoffId, cutClubStagingEnabled, cutClubVoucherCode, cutClubApplied, cutClubBusy,productSellerRequired,productSellerEmpId,productReleaseState,productOnly]);
+  }, [state, totals, reset, addToast, paymentMethods, editingSaleId, replacementCorrectionEventId, versionedReissue, saveLockRef, ensureShiftWrite, loadRetailProducts, decemberQuote, decemberProposal, decemberKey, decemberBusy, decemberMember, permanentReferral, referralStale, activeHandoffId, cutClubStagingEnabled, cutClubVoucherCode, cutClubApplied, cutClubBusy, schoolApplied,productSellerRequired,productSellerEmpId,productReleaseState,productOnly]);
 
   // ───────────────── Keyboard shortcuts ─────────────────
   useEffect(() => {
@@ -1147,6 +1169,8 @@ export default function PosPage() {
     }
     // Reset everything including barber selection and edit mode
     reset();
+    if(schoolApplied)releaseSchoolHold(schoolApplied);
+    setSchoolApplied(null);
     setCutClubVoucherCode('');
     setPermanentReferral(null);setDecemberQuote(null);setDecemberProposal(null);setDecemberError(null);setDecemberMember(null);
     setActiveHandoffId(null);
@@ -1154,7 +1178,7 @@ export default function PosPage() {
     setEditingSaleId(null); setVersionedReissue(null); setReplacementCorrectionEventId(null); setReplacementOriginalInvoiceId(null);
     setSplitPaymentActive(false);
     setSaveError('');
-  }, [reset, setSplitPaymentActive]);
+  }, [reset, setSplitPaymentActive, schoolApplied, releaseSchoolHold]);
 
   const findStaffById = useCallback((empId: number) => {
     return barbers.find(b => b.EmpID === empId)
@@ -1357,6 +1381,28 @@ export default function PosPage() {
       setQuickAddPrefill(target.prefill.phone);setQuickAddOpen(true);
     }else addToast('error','تعذر تحديد العميل. راجع الإدارة.');
   };
+  const clearSchool=(keepLine=false)=>{
+    if(!schoolApplied)return;
+    const a=schoolApplied;
+    setSchoolApplied(null);
+    releaseSchoolHold(a);
+    const line=baseState.items.find(i=>i.id===a.lineId);
+    if(!keepLine&&line&&Math.round(line.DisVal)===a.amount){
+      const t=computeServiceLineTotals({sPrice:line.SPrice,qty:line.Qty,discountValue:0,discountPercent:0});
+      updateItem(line.id,{Dis:t.discountPercent,DisVal:t.discountValue,SPriceAfterDis:t.netAmount});
+    }
+  };
+  const applySchool=(a:PosSchoolApplied)=>{
+    const clientId=baseState.customer?.ClientID;
+    const line=baseState.items.find(i=>i.id===a.lineId);
+    if(!clientId||!line||saveLockRef.current||line.Dis!==0||line.DisVal!==0||line.SPrice!==a.listPrice||line.Qty!==1){
+      if(clientId)releaseSchoolHold({useId:a.useId,clientId});
+      return;
+    }
+    const t=computeServiceLineTotals({sPrice:line.SPrice,qty:line.Qty,discountValue:a.amount,discountPercent:a.percent});
+    updateItem(line.id,{Dis:t.discountPercent,DisVal:t.discountValue,SPriceAfterDis:t.netAmount});
+    setSchoolApplied({...a,clientId});
+  };
   const invoicePanelProps = {
     state,
     totals,
@@ -1385,6 +1431,18 @@ export default function PosPage() {
         cancelCutClubPreview();setCutClubVoucherCode(value.toUpperCase().trim());setSaveError('');
       },
     }:undefined,
+    school: editingSaleId===null&&!versionedReissue ? {
+      clientId:state.customer?.ClientID??null,
+      items:baseState.items,
+      applied:schoolApplied&&schoolApplied.clientId===state.customer?.ClientID?schoolApplied:null,
+      blockReason:permanentReferral?'فيه خصم إحالة على الفاتورة، وخصم المدرسة مش بيتجمع معاه.'
+        :cutClubVoucherCode?'فيه قسيمة CUT CLUB على الفاتورة.'
+        :(decemberQuote||decemberProposal||decemberMember)?'فيه عرض ديسمبر على الفاتورة.'
+        :(state.discountPercent!==0||state.discountValue!==0)?'شيل خصم الفاتورة الأول.'
+        :null,
+      onApplied:applySchool,
+      onClear:()=>clearSchool(false),
+    } : undefined,
     permanentReferral: (POS_REFERRALS_UI_ENABLED||DYNAMIC_REFERRAL_READ_UI_ENABLED||STAGING_VOUCHER_PILOT_UI_ENABLED) ? {
       active:!!permanentReferral,stale:referralStale,canApply:!DYNAMIC_REFERRAL_READ_UI_ENABLED&&referralCanApply,blockReason:referralBlockReason,
       findReferrer:true,suggestedCode:state.customer?.ReferralCode??null,
@@ -1426,7 +1484,7 @@ export default function PosPage() {
     decemberSaleVersion,
     decemberGroup:{selection:decemberGroup,onSelection:setDecemberGroup,switchBlock:groupSwitchBlock,onTarget:openDecemberMember,onSkipMember:()=>{if(!saving&&!decemberBusy&&!decemberQuote&&!saveLockRef.current){setDecemberMember(null);setDecemberProposal(null);setDecemberError(null);setSaveError('');}},registrationCode:decemberMember?.clientId===state.customer?.ClientID?decemberMember?.code:undefined},
     decemberCheckout: (process.env.NEXT_PUBLIC_DECEMBER_EXAM_STAGING_CHECKOUT_ENABLED==='true'||process.env.NEXT_PUBLIC_DECEMBER_EXAM_PRODUCTION_CHECKOUT_ENABLED==='true') && (editingSaleId===null||decemberQuote) ? {
-      active: !!decemberQuote, busy: decemberBusy, canApply: !cutClubVoucherCode && !permanentReferral && !!state.customer && state.items.length>0 && !state.items.some(i=>i.packageMeta) && state.discountPercent===0 && state.discountValue===0 && !saving,
+      active: !!decemberQuote, busy: decemberBusy, canApply: !cutClubVoucherCode && !permanentReferral && !schoolApplied && !!state.customer && state.items.length>0 && !state.items.some(i=>i.packageMeta) && state.discountPercent===0 && state.discountValue===0 && !saving,
       stale:!!decemberQuote&&(decemberQuote.key!==decemberKey||state.discountPercent!==decemberQuote.percent||Math.round(totals.headerDiscountValue*100)!==decemberQuote.discountMinor),
       error:decemberError?.key===decemberKey?decemberError.message:undefined,
       offer: decemberQuote??(decemberProposal?.key===decemberKey?decemberProposal:undefined),

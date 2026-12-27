@@ -48,6 +48,7 @@ import { bookingOffersMigration } from './054-booking-offers';
 import { employeeExpensePolicyMigration } from './055-employee-expense-policy';
 import { branchDayHoursMigration } from './056-branch-day-hours';
 import { appointmentChangeLogMigration } from './057-appointment-change-log';
+import { cutClubSchoolsMigration } from './058-cut-club-schools';
 import { drvoModuleRequiredMigrationsFromManifest } from '../../../src/platform/drvo/moduleManifest';
 
 /** Ordered DRVO migration manifest — single source of truth for migration order. */
@@ -101,6 +102,7 @@ export const DRVO_MIGRATIONS: DrvoMigrationDefinition[] = [
   employeeExpensePolicyMigration,
   branchDayHoursMigration,
   appointmentChangeLogMigration,
+  cutClubSchoolsMigration,
 ];
 
 export function assertDrvoMigrationManifestValid(): void {
