@@ -2,9 +2,9 @@ import path from 'path';
 import {checksumFile} from '../checksum';
 import {executeSqlFile} from '../sqlBatch';
 import type {DrvoMigrationDefinition} from '../types';
-const SCHEMA=path.join(__dirname,'..','..','..','db','drvo-migrations','058-cut-club-schools','schema.sql');
+const SCHEMA=path.join(__dirname,'..','..','..','db','drvo-migrations','059-cut-club-schools','schema.sql');
 export const cutClubSchoolsMigration:DrvoMigrationDefinition={
- migrationId:58,migrationKey:'cut-club-schools',name:'CUT CLUB schools and universities with cashier card checks and school discounts',
+ migrationId:59,migrationKey:'cut-club-schools',name:'CUT CLUB schools and universities with cashier card checks and school discounts',
  dependencies:['cut-club-member-wallet-auth'],checksum:checksumFile(SCHEMA),
  control:{kind:'schema',risk:'LOW',requiresBackup:false,lockProfile:'short',
   rollbackStrategy:'Switch CUT_CLUB_SCHOOLS_ENABLED off; the six new tables stay unread. Keep every school, member and discount row: they are the record of what was given.'},

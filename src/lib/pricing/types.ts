@@ -55,6 +55,8 @@ export type BenefitCandidate = Readonly<{
   labelEn?: string;
   /** Lines it may apply to (by service). LINE_* only. */
   targetProId?: number;
+  /** LINE_PERCENT on every line of the cart (an all-services event); targetProId is then unset. */
+  anyLine?: boolean;
   /** Percent 1..100 for LINE_PERCENT / CART_PERCENT. */
   percent?: number;
   /** Unit price for LINE_FIXED_PRICE. */

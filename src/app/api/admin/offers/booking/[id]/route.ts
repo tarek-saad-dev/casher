@@ -2,6 +2,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isAuthResult, requireAdmin } from '@/lib/api-auth';
 import { parseBookingOfferInput } from '@/lib/pricing/bookingOfferAdmin';
+import { bookingOfferEventsEnabled } from '@/lib/pricing/sources/bookingOfferSql';
 import { saveBookingOffer } from '@/lib/pricing/bookingOfferAdminSql';
 
 export const runtime = 'nodejs';
@@ -14,7 +15,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const { id } = await params;
   const offerId = /^\d{1,10}$/.test(id) ? Number(id) : NaN;
   if (!Number.isSafeInteger(offerId) || offerId < 1 || offerId > 2147483647) return json({ ok: false, error: 'رقم العرض غلط' }, 400);
-  const parsed = parseBookingOfferInput(await req.json().catch(() => null));
+  const parsed = parseBookingOfferInput(await req.json().catch(() => null), { events: bookingOfferEventsEnabled() });
   if (!parsed.ok) return json({ ok: false, error: parsed.error }, 400);
   try {
     const r = await saveBookingOffer(auth.tenantId, auth.userId, parsed.value, offerId);

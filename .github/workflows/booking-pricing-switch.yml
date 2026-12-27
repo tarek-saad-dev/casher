@@ -11,6 +11,8 @@ name: Booking pricing engine switch
 #            open, without creating a handoff or touching a voucher; amounts only.
 #   queue-on/queue-off : same, for POS_BOOKING_QUEUE_ENABLED (owner request 2026-12-26: the POS lists
 #            the branch's bookings and one tap opens a ready invoice). off = the POS shows no queue.
+#   events-on/events-off : same, for BOOKING_OFFER_EVENTS_ENABLED (owner request 2026-12-27: offers on
+#            chosen weekdays / times of day, and on every service). Needs migration 058 applied first.
 #   hints-on/hints-off : same, for BOOKING_MEMBER_HINTS_ENABLED (default on): the booking page offers
 #            a signed-in member their last visit again and reminds them of vouchers ending soon.
 #   alert-sound-on/alert-sound-off : same, for POS_BOOKING_ALERT_SOUND_ENABLED (default on, owner
@@ -35,6 +37,8 @@ on:
           - queue-off
           - hints-on
           - hints-off
+          - events-on
+          - events-off
           - alert-sound-on
           - alert-sound-off
 
@@ -120,6 +124,8 @@ jobs:
             queue-off) value=false; name=POS_BOOKING_QUEUE_ENABLED ;;
             hints-on) value=true; name=BOOKING_MEMBER_HINTS_ENABLED ;;
             hints-off) value=false; name=BOOKING_MEMBER_HINTS_ENABLED ;;
+            events-on) value=true; name=BOOKING_OFFER_EVENTS_ENABLED ;;
+            events-off) value=false; name=BOOKING_OFFER_EVENTS_ENABLED ;;
             alert-sound-on) value=true; name=POS_BOOKING_ALERT_SOUND_ENABLED ;;
             alert-sound-off) value=false; name=POS_BOOKING_ALERT_SOUND_ENABLED ;;
             *) echo "invalid action" >&2; exit 1;;

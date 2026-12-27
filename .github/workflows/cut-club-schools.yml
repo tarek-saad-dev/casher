@@ -1,5 +1,5 @@
 name: CUT CLUB Schools
-# CUT CLUB schools and universities (owner design, 2026-12-26/27; migration 058):
+# CUT CLUB schools and universities (owner design, 2026-12-26/27; migration 059):
 #   preview : read only. Prints the school settings with the services and floor prices they resolve to,
 #             the number of schools, members and card checks, and what was given. No names, phones or ids of customers.
 #   on/off  : writes only CUT_CLUB_SCHOOLS_ENABLED to /home/casher/app/.env.local (backup first), restarts through the

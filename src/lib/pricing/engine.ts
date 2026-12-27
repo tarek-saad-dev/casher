@@ -21,7 +21,7 @@ type Pair = { line: PricingLine; c: BenefitCandidate; amount: number };
 
 /** EGP a line benefit takes off this line, ignoring other benefits. 0 = does not apply. */
 export function lineBenefitAmount(line: PricingLine, c: BenefitCandidate): number {
-  if (c.targetProId === undefined || c.targetProId !== line.proId) return 0;
+  if (c.targetProId === undefined ? !(c.anyLine && c.kind === "LINE_PERCENT") : c.targetProId !== line.proId) return 0;
   const unit = money(line.listPrice);
   const qty = Number.isSafeInteger(line.qty) && line.qty > 0 ? line.qty : 0;
   if (unit <= 0 || qty === 0) return 0;
