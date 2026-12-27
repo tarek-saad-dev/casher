@@ -46,7 +46,7 @@ describe('bookingServiceCategoryContract', () => {
       {...row,ProID:5,ProName:'Retail',ProType:'pro',BookingRecommendationRank:1,SalesCount:100},
       {...row,ProID:6,ProName:'Deleted Cut',isDeleted:1,BookingRecommendationRank:1},
     ];
-    const catalog=buildPublicServicesCatalog(rows,{branchCode:'GLEEM',branchName:'جليم'},'v');
+    const catalog=buildPublicServicesCatalog(rows as unknown as Parameters<typeof buildPublicServicesCatalog>[0],{branchCode:'GLEEM',branchName:'جليم'},'v');
     expect(catalog.services.map(s=>s.serviceId).sort()).toEqual([1,2,3,4]);
     expect(catalog.services.find(s=>s.serviceId===1)).toMatchObject({bookingRecommendationRank:2,price:200,durationMinutes:30});
     expect(catalog.services.find(s=>s.serviceId===2)).toMatchObject({bookingRecommendationRank:1});
