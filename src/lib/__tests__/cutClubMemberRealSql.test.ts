@@ -153,6 +153,39 @@ describe.skipIf(!enabled)('CUT CLUB REAL disposable SQL acceptance (NO staging /
       process.env.CUT_CLUB_AUTO_LINK_UNIQUE_PHONE_ENABLED='false';
     }
   });
+  it('a member who signed up before the salon had a profile is linked once that one profile exists (no review step)',async()=>{
+    const issued=await startCutClubOtp('01099887766','CUT_CLUB_SIGNUP');
+    const auth=await verifyCutClubOtp(issued.pendingToken,'123456');
+    expect(auth.status).toBe('UNLINKED');
+    await pool!.request().query(`
+      INSERT dbo.TblClient(ClientID,TenantId,Mobile,Name)
+      VALUES(11,'413d433e-f36b-1410-8820-009ec495c7e1','01099887766',N'زيارة أولى')
+    `);
+    try{
+      const member=await getCutClubSession(auth.sessionToken);
+      expect(member).toMatchObject({linkStatus:'ACTIVE',legacyClientId:11});
+      const row=await pool!.request().query<{LegacyClientID:number;LinkStatus:string;LinkProofType:string;LinkApprovedBy:number|null}>(`
+        SELECT LegacyClientID,LinkStatus,LinkProofType,LinkApprovedBy FROM dbo.CutClubMemberAccount
+      `);
+      expect(row.recordset[0]).toEqual({LegacyClientID:11,LinkStatus:'ACTIVE',LinkProofType:'VERIFIED_PHONE_UNIQUE',LinkApprovedBy:null});
+    }finally{
+      await pool!.request().query(`DELETE FROM dbo.TblClient WHERE ClientID=11`);
+    }
+  });
+  it('a staff-unlinked account is never re-linked on session read',async()=>{
+    const issued=await startCutClubOtp('01099887755','CUT_CLUB_SIGNUP');
+    const auth=await verifyCutClubOtp(issued.pendingToken,'123456');
+    await pool!.request().query(`UPDATE dbo.CutClubMemberAccount SET LinkProofType='STAFF_UNLINKED'`);
+    await pool!.request().query(`
+      INSERT dbo.TblClient(ClientID,TenantId,Mobile,Name)
+      VALUES(12,'413d433e-f36b-1410-8820-009ec495c7e1','01099887755',N'رقم اتفك')
+    `);
+    try{
+      expect(await getCutClubSession(auth.sessionToken)).toMatchObject({linkStatus:'UNLINKED',legacyClientId:null});
+    }finally{
+      await pool!.request().query(`DELETE FROM dbo.TblClient WHERE ClientID=12`);
+    }
+  });
   it('suspension immediately hides wallet on same session; reason is audit-only and legacy ledger untouched',async()=>{
     const issued=await startCutClubOtp('01557994946','LOGIN');
     const auth=await verifyCutClubOtp(issued.pendingToken,'123456');

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin, isAuthResult } from '@/lib/api-auth';
 import { getPool, sql } from '@/lib/db';
 import { cutClubTenant, normalizeCutClubPhone } from '@/lib/cut-club/memberOtp';
+import { autoLinkWaitingMembers, readWaitingMemberMatches } from '@/lib/cut-club/memberAutoLink';
 import { CLIENT_PHONE_SQL, EARNED_IN_WINDOW_SQL, POINTS_EXPIRY_DAYS, splitPointsByAge } from '@/lib/cut-club/memberReviewPoints';
 
 export const runtime='nodejs';
@@ -25,15 +26,26 @@ export async function GET(req:NextRequest){
     const phone=rawPhone?normalizeCutClubPhone(rawPhone):null;
     if(rawPhone&&!phone)return reply({ok:false,code:'INVALID_PHONE'},400);
     const db=await getPool();
-    const totals=await db.request().input('tenant',sql.UniqueIdentifier,tenant).query<{
-      Total:number;Active:number;Pending:number;Suspended:number;
-    }>(`
-      SELECT COUNT(*) AS Total,
-        COALESCE(SUM(CASE WHEN AccessStatus='ENABLED' AND LinkStatus='ACTIVE' THEN 1 ELSE 0 END),0) AS Active,
-        COALESCE(SUM(CASE WHEN AccessStatus='ENABLED' AND LinkStatus<>'ACTIVE' THEN 1 ELSE 0 END),0) AS Pending,
-        COALESCE(SUM(CASE WHEN AccessStatus='SUSPENDED' THEN 1 ELSE 0 END),0) AS Suspended
-      FROM dbo.CutClubMemberAccount WHERE TenantId=@tenant
-    `);
+    // No review step (Tarek 2026-12-26): link every waiting member whose number now has exactly one
+    // profile, then count a member with no cashier profile yet as an accepted new member. Only a number
+    // that still matches several profiles, or an account staff deliberately unlinked, is left waiting.
+    await autoLinkWaitingMembers(db,tenant).catch(()=>null);
+    const noProfile=new Set((await readWaitingMemberMatches(db,tenant))
+      .filter(r=>r.Matches===0).map(r=>String(r.AccountID).toLowerCase()));
+    type Acc={AccountID:string;LinkStatus:string;AccessStatus:string};
+    const everyone=await db.request().input('tenant',sql.UniqueIdentifier,tenant)
+      .query<Acc>(`SELECT AccountID,LinkStatus,AccessStatus FROM dbo.CutClubMemberAccount WHERE TenantId=@tenant`);
+    const all:Acc[]=everyone.recordset;
+    const isNew=(x:Acc)=>
+      x.AccessStatus==='ENABLED'&&x.LinkStatus!=='ACTIVE'&&noProfile.has(String(x.AccountID).toLowerCase());
+    const isWaiting=(x:Acc)=>
+      x.AccessStatus==='ENABLED'&&x.LinkStatus!=='ACTIVE'&&!isNew(x);
+    const total={
+      Total:all.length,
+      Active:all.filter((x:Acc)=>x.AccessStatus==='ENABLED'&&(x.LinkStatus==='ACTIVE'||isNew(x))).length,
+      Pending:all.filter(isWaiting).length,
+      Suspended:all.filter((x:Acc)=>x.AccessStatus==='SUSPENDED').length,
+    };
     const accounts=await db.request().input('tenant',sql.UniqueIdentifier,tenant)
       .input('phone',sql.NVarChar(20),phone)
       .query<{AccountID:string;PhoneNormalized:string;LinkStatus:string;AccessStatus:string;CreatedAtUtc:Date;ClientName:string|null}>(`
@@ -44,7 +56,6 @@ export async function GET(req:NextRequest){
         WHERE a.TenantId=@tenant AND (@phone IS NULL OR a.PhoneNormalized=@phone)
         ORDER BY a.CreatedAtUtc DESC
       `);
-    const total=totals.recordset[0];
     const stats={
       all:total?.Total??0,active:total?.Active??0,review:total?.Pending??0,suspended:total?.Suspended??0,
     };
@@ -90,6 +101,8 @@ export async function GET(req:NextRequest){
     },items:accounts.recordset.map(x=>({
       accountId:x.AccountID,phoneMasked:x.PhoneNormalized.slice(0,4)+'****'+x.PhoneNormalized.slice(-3),
       linkStatus:x.LinkStatus,accessStatus:x.AccessStatus,
+      waiting:isWaiting({AccountID:x.AccountID,LinkStatus:x.LinkStatus,AccessStatus:x.AccessStatus}),
+      newMember:isNew({AccountID:x.AccountID,LinkStatus:x.LinkStatus,AccessStatus:x.AccessStatus}),
       clientName:x.ClientName?.trim()||null,createdAt:x.CreatedAtUtc,
       legacyPreview:previews.get(String(x.AccountID).toLowerCase())??null,
     }))});
