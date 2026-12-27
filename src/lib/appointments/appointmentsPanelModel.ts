@@ -20,7 +20,8 @@ export type PanelAction =
   | 'block_time'
   | 'extra_work'
   | 'set_day_hours'
-  | 'transfer';
+  | 'transfer'
+  | 'last_day';
 
 export const PANEL_ACTIONS: Array<{ id: PanelAction; labelAr: string; hintAr: string }> = [
   { id: 'mark_out', labelAr: 'مش جاي', hintAr: 'اليوم كله، من غير خصم' },
@@ -30,6 +31,7 @@ export const PANEL_ACTIONS: Array<{ id: PanelAction; labelAr: string; hintAr: st
   { id: 'transfer', labelAr: 'فرع تاني', hintAr: 'اليوم كله أو جزء منه' },
   { id: 'extra_work', labelAr: 'جاي زيادة', hintAr: 'يوم إجازته أو ساعات زيادة' },
   { id: 'set_day_hours', labelAr: 'ساعات مختلفة', hintAr: 'ساعات اليوم من الأول' },
+  { id: 'last_day', labelAr: 'آخر يوم ليه', hintAr: 'ساب الشغل، للمدير بس' },
 ];
 
 export const OUT_REASONS: Array<{ id: OutReason; labelAr: string }> = [
@@ -44,10 +46,12 @@ export type PanelForm = {
   end: string;
   /** extra_work only: use the barber's usual hours instead of start/end. */
   useOwnHours: boolean;
+  /** last_day only: the last working date, YYYY-MM-DD. Empty means the open date. */
+  day: string;
   note: string;
 };
 
-export const EMPTY_FORM: PanelForm = { reason: 'absence', start: '', end: '', useOwnHours: true, note: '' };
+export const EMPTY_FORM: PanelForm = { reason: 'absence', start: '', end: '', useOwnHours: true, day: '', note: '' };
 
 const HHMM = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
@@ -80,6 +84,11 @@ export function buildEmployeeCommand(
   if (needStart && needEnd && form.start === form.end) return { ok: false, errorAr: 'البداية والنهاية نفس الوقت' };
 
   switch (action) {
+    case 'last_day': {
+      const day = form.day || date;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return { ok: false, errorAr: 'اختار آخر يوم' };
+      return { ok: true, command: { kind: 'last_day', empId, date: day, note } };
+    }
     case 'mark_out':
       return { ok: true, command: { kind: 'mark_out', empId, date, reason: form.reason, note } };
     case 'late_start':
@@ -138,6 +147,7 @@ const OWN_REASON_AR: Record<string, string> = {
   OUT_ABSENCE: 'غياب',
   OUT_SICK: 'تعبان',
   OUT_LEAVE: 'إجازة',
+  LAST_DAY_PASSED: 'بعد آخر يوم ليه',
 };
 
 export function planLineAr(plan: PanelPlan | null, reasonAr: (code: string | null) => string | null): string {
@@ -178,4 +188,18 @@ export function toRequestCommand(cmd: AppointmentCommand): Record<string, unknow
     return rest;
   }
   return { ...cmd };
+}
+
+/** Cairo calendar date of an ISO time, YYYY-MM-DD. */
+export function isoCairoDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(d);
+}
+
+/** «الخميس 1/1» for a booking on another day than the one open. */
+export function isoDayAr(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', weekday: 'long', day: 'numeric', month: 'numeric' }).format(d);
 }

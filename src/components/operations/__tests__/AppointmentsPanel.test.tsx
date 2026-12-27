@@ -7,6 +7,7 @@ const DATE = '2026-12-28';
 const day = {
   ok: true,
   canManage: true,
+  branchId: 3,
   date: DATE,
   team: [
     { empId: 5, empName: 'أحمد', plan: { isWorking: true, windows: [{ start: '12:00', end: '22:00', endDayOffset: 0 }], reasonCode: null }, changes: [] },
@@ -89,5 +90,24 @@ describe('AppointmentsPanel', () => {
     fireEvent.click(screen.getByText('شوف هيغيّر إيه'));
     expect(await screen.findByText('اختار وقت البداية')).toBeTruthy();
     expect(calls.some((c) => c.body?.action === 'preview')).toBe(false);
+  });
+
+  it('manager sees last day and the new barber link; cashier does not', async () => {
+    mockFetch();
+    render(<AppointmentsPanel open date={DATE} dateLabel="الاتنين" onClose={() => {}} onTransfer={() => {}} onOpenAffected={() => {}} onChanged={() => {}} />);
+    const link = (await screen.findByText('حلاق جديد في الفرع')).closest('a');
+    expect(link?.getAttribute('href')).toBe('/admin/branches/3/setup/employees');
+    fireEvent.click(screen.getByText('أحمد'));
+    expect(screen.getByText('آخر يوم ليه')).toBeTruthy();
+  });
+
+  it('cashier: no last day, no new barber link', async () => {
+    (day as { canManage: boolean }).canManage = false;
+    mockFetch();
+    render(<AppointmentsPanel open date={DATE} dateLabel="الاتنين" onClose={() => {}} onTransfer={() => {}} onOpenAffected={() => {}} onChanged={() => {}} />);
+    fireEvent.click(await screen.findByText('أحمد'));
+    expect(screen.queryByText('آخر يوم ليه')).toBeNull();
+    expect(screen.queryByText('حلاق جديد في الفرع')).toBeNull();
+    (day as { canManage: boolean }).canManage = true;
   });
 });

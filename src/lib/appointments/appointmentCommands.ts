@@ -39,6 +39,8 @@ export type AppointmentCommand =
   | { kind: 'early_leave'; empId: number; date: string; end: string; endDayOffset?: 0 | 1; note?: string }
   /** «بريك / اقفل فترة»: one or more closed periods inside the day. */
   | { kind: 'block_time'; empId: number; date: string; windows: DailyAdjustmentWindowInput[]; note?: string }
+  /** «آخر يوم ليه»: the barber leaves; no bookings after this date at any branch. */
+  | { kind: 'last_day'; empId: number; date: string; note?: string }
   /** «الفرع»: closed for the date, or different hours for the date. */
   | {
       kind: 'branch_day';
@@ -50,7 +52,7 @@ export type AppointmentCommand =
       note?: string;
     };
 
-export type EmployeeCommand = Exclude<AppointmentCommand, { kind: 'branch_day' }>;
+export type EmployeeCommand = Exclude<AppointmentCommand, { kind: 'branch_day' } | { kind: 'last_day' }>;
 
 export const OUT_REASON_CODE: Record<OutReason, string> = {
   absence: 'OUT_ABSENCE',
@@ -66,6 +68,7 @@ export const COMMAND_LABEL_AR: Record<AppointmentCommand['kind'], string> = {
   early_leave: 'هيمشي بدري',
   block_time: 'بريك / فترة مقفولة',
   branch_day: 'ساعات الفرع',
+  last_day: 'آخر يوم ليه',
 };
 
 export class AppointmentCommandError extends Error {
@@ -151,6 +154,8 @@ export function parseAppointmentCommand(raw: unknown): AppointmentCommand {
   }
 
   switch (r.kind) {
+    case 'last_day':
+      return { kind: 'last_day', empId, date, note: note(r.note) };
     case 'mark_out': {
       const reason = r.reason;
       if (reason !== 'absence' && reason !== 'sick' && reason !== 'leave') {
@@ -398,6 +403,6 @@ export function canRunAppointmentCommand(
   today: string,
 ): boolean {
   if (manager) return true;
-  if (cmd.kind === 'branch_day') return false;
+  if (cmd.kind === 'branch_day' || cmd.kind === 'last_day') return false;
   return cmd.date === today;
 }

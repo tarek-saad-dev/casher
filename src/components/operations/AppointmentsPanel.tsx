@@ -9,7 +9,7 @@
  * customer message or writes attendance.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ArrowRight, CalendarClock, CheckCircle2, Loader2, Store, Undo2 } from 'lucide-react';
+import { AlertTriangle, ArrowRight, CalendarClock, CheckCircle2, Loader2, Store, Undo2, UserPlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -24,6 +24,8 @@ import {
   buildBranchCommand,
   buildEmployeeCommand,
   formatWindowsAr,
+  isoCairoDate,
+  isoDayAr,
   isoTimeAr,
   planLineAr,
   toRequestCommand,
@@ -43,6 +45,7 @@ type TeamMember = {
 type DayResponse = {
   ok: true;
   canManage: boolean;
+  branchId: number;
   date: string;
   team: TeamMember[];
   branchChanges: Array<{ changeId: number; kind: string; undoneAt: string | null }>;
@@ -287,10 +290,18 @@ export function AppointmentsPanel({ open, onClose, date, dateLabel, onTransfer, 
             {day && !team.length && (
               <p className="py-6 text-center text-sm text-muted-foreground">مفيش حلاقين في الفرع ده في اليوم ده</p>
             )}
+            {day?.canManage && day.branchId ? (
+              <a
+                href={`/admin/branches/${day.branchId}/setup/employees`}
+                className="mt-1 flex h-12 items-center gap-2 rounded-lg border border-border bg-card px-3 text-base font-medium text-foreground hover:bg-muted/40"
+              >
+                <UserPlus className="size-4" /> حلاق جديد في الفرع
+              </a>
+            ) : null}
             <Button
               type="button"
               variant="outline"
-              className="mt-1 h-12 justify-start gap-2 text-base"
+              className="h-12 justify-start gap-2 text-base"
               onClick={() => goTo({ name: 'branch' })}
             >
               <Store className="size-4" /> الفرع في اليوم ده: مقفول أو ساعات مختلفة
@@ -304,7 +315,7 @@ export function AppointmentsPanel({ open, onClose, date, dateLabel, onTransfer, 
               النهارده: {planLineAr(step.member.plan, reasonAr)}
             </p>
             <div className="grid grid-cols-2 gap-2">
-              {PANEL_ACTIONS.map((a) => (
+              {PANEL_ACTIONS.filter((a) => a.id !== 'last_day' || day?.canManage).map((a) => (
                 <button
                   key={a.id}
                   type="button"
@@ -329,6 +340,7 @@ export function AppointmentsPanel({ open, onClose, date, dateLabel, onTransfer, 
         {step.name === 'form' && (
           <ActionForm
             action={step.action}
+            date={date}
             form={form}
             setForm={setForm}
             busy={busy}
@@ -422,6 +434,7 @@ export function AppointmentsPanel({ open, onClose, date, dateLabel, onTransfer, 
                 <ul className="mt-1 flex flex-col gap-0.5 text-sm text-foreground">
                   {step.preview.affected.slice(0, 6).map((a) => (
                     <li key={`${a.kind}-${a.id}`}>
+                      {isoCairoDate(a.startIso) !== date ? `${isoDayAr(a.startIso)} ` : ''}
                       {isoTimeAr(a.startIso)} · {a.customerName ?? affectedKindAr(a.kind)}
                       {a.empName ? ` · مع ${a.empName}` : ''}
                       {a.inService ? ' · في الكرسي دلوقتي' : ''}
@@ -498,12 +511,14 @@ function NoteField({ value, onChange }: { value: string; onChange: (v: string) =
 
 function ActionForm({
   action,
+  date,
   form,
   setForm,
   busy,
   onSubmit,
 }: {
   action: Exclude<PanelAction, 'transfer'>;
+  date: string;
   form: PanelForm;
   setForm: (f: (prev: PanelForm) => PanelForm) => void;
   busy: boolean;
@@ -531,6 +546,24 @@ function ActionForm({
               </button>
             ))}
           </div>
+        </>
+      )}
+
+      {action === 'last_day' && (
+        <>
+          <label className="flex flex-col gap-1">
+            <span className="text-sm font-medium text-foreground">آخر يوم شغل</span>
+            <Input
+              type="date"
+              value={form.day || date}
+              onChange={(e) => set({ day: e.target.value })}
+              className={timeInput}
+              dir="ltr"
+            />
+          </label>
+          <p className="text-sm text-foreground">
+            بعد اليوم ده مش هيظهر في الحجز في أي فرع، وأي حجز ليه بعده هيتعرض عليك قبل التأكيد. بيانات الموظف ومرتبه بتفضل زي ما هي عند الـ HR.
+          </p>
         </>
       )}
 

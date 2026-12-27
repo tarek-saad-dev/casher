@@ -78,3 +78,23 @@ describe('appointments panel wording', () => {
     expect(planLineAr(null, () => null)).toBe('مش متاح');
   });
 });
+
+describe('last day', () => {
+  it('defaults to the open date and parses', () => {
+    const c = roundTrip(buildEmployeeCommand('last_day', 7, D, EMPTY_FORM));
+    expect(c).toMatchObject({ kind: 'last_day', empId: 7, date: D });
+    const d = roundTrip(buildEmployeeCommand('last_day', 7, D, { ...EMPTY_FORM, day: '2027-01-05' }));
+    expect(d).toMatchObject({ date: '2027-01-05' });
+  });
+
+  it('only a manager can end a barber', async () => {
+    const { canRunAppointmentCommand } = await import('@/lib/appointments/appointmentCommands');
+    const cmd = { kind: 'last_day' as const, empId: 7, date: D };
+    expect(canRunAppointmentCommand(cmd, false, D)).toBe(false);
+    expect(canRunAppointmentCommand(cmd, true, D)).toBe(true);
+  });
+
+  it('the after line says the last day passed', () => {
+    expect(planLineAr({ isWorking: false, windows: [], reasonCode: 'LAST_DAY_PASSED' }, () => null)).toBe('مش شغال: بعد آخر يوم ليه');
+  });
+});
