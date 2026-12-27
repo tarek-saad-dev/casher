@@ -8,9 +8,7 @@ import {
   saveEmployeeBranchWeeklySchedule,
   SchedulePolicyError,
 } from '@/lib/hr/employeeBranchScheduleSave';
-import {
-  saveEmployeeGlobalWeeklySchedule,
-} from '@/lib/hr/employeeGlobalWeeklyScheduleSave';
+import { readPermanentWeeklyBaseline, saveEmployeeGlobalWeeklySchedulePatch } from '@/lib/hr/weeklyBaselineEditorService';
 import { ensureEmpBranchWorkScheduleTable } from '@/lib/hr/empBranchWorkSchedule';
 import { getCairoBusinessDate } from '@/lib/businessDate';
 import { requireMasterDataTenantId } from '@/platform/masterData/tenantScope';
@@ -39,6 +37,7 @@ export async function GET(
 
     const from =
       new URL(req.url).searchParams.get('from') || getCairoBusinessDate();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || Number.isNaN(Date.parse(from+'T12:00:00Z')) || new Date(from+'T12:00:00Z').toISOString().slice(0,10)!==from) return NextResponse.json({error:'تاريخ غير صالح'},{status:400});
     const start = new Date(`${from}T12:00:00Z`);
     start.setUTCDate(start.getUTCDate() - start.getUTCDay());
 
@@ -80,6 +79,7 @@ export async function GET(
         ORDER BY b.BranchID
       `);
 
+    const weekly = await readPermanentWeeklyBaseline({empId,tenantId,effectiveFrom:from},db);
     const days = [];
     for (let i = 0; i < 7; i++) {
       const d = new Date(start);
@@ -125,7 +125,7 @@ export async function GET(
     }
 
     const fmtTime = (v: unknown) =>
-      v == null ? null : typeof v === 'string' ? v.slice(0, 5) : String(v).slice(0, 5);
+      v == null ? null : typeof v === 'string' ? v.slice(0, 5) : v instanceof Date ? v.toISOString().slice(11,16) : null;
 
     const empRow = empRes.recordset[0];
 
@@ -140,6 +140,9 @@ export async function GET(
         defaultCheckOutTime: fmtTime(empRow.DefaultCheckOutTime),
       },
       weekStart: start.toISOString().slice(0, 10),
+      weeklyEffectiveFrom:weekly.weeklyEffectiveFrom,
+      weeklyDays:weekly.weeklyDays,
+      weeklyRevision:weekly.weeklyRevision,
       assignedBranches: branches.recordset.map((b) => ({
         branchId: Number(b.BranchID),
         branchCode: String(b.BranchCode),
@@ -179,13 +182,15 @@ export async function PUT(
     }
 
     if (Array.isArray(body.days)) {
-      const result = await saveEmployeeGlobalWeeklySchedule({
-        empId,
+      const tenantId = requireMasterDataTenantId(auth.tenantId, 'PUT /api/admin/employees/[id]/branch-schedule');
+      const result = await saveEmployeeGlobalWeeklySchedulePatch({
+        empId,tenantId,
+        weeklyRevision:body.weeklyRevision,
+        changedDayOfWeeks:body.changedDayOfWeeks,
         effectiveFrom: String(body.effectiveFrom || ''),
         days: body.days,
         reason: body.reason,
         actorUserId: auth.userId,
-        allowAffectingBookings: body.allowAffectingBookings === true,
       });
       return NextResponse.json({ ok: true, ...result });
     }
