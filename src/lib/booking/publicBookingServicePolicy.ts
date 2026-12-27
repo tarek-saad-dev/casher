@@ -73,6 +73,8 @@ export type PublicBookingServiceRow = {
   DescriptionEn?: string | null;
   /** Optional future flag; absent ⇒ not hidden. */
   HideFromPublicBooking?: boolean | number | null;
+  /** Optional tenant catalog recommendation rank, independent of invoice sales. */
+  BookingRecommendationRank?: number | null;
   /** Invoice line count — used for public most-popular ranking (not exposed raw). */
   SalesCount?: number | null;
 };

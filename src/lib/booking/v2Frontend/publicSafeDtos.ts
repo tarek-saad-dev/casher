@@ -28,6 +28,7 @@ export type V2PublicServiceDto = {
   photoUrl: string | null;
   categoryId: string;
   categorySortOrder?: number;
+  bookingRecommendationRank?: number;
   categoryNameAr: string;
   categoryNameEn: string;
   sortOrder: number;

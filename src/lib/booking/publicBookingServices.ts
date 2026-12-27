@@ -2,6 +2,7 @@
  * Booking Phase 2 — public services catalog loader + bounded cache.
  */
 import 'server-only';
+import { bookingRecommendationRankSelect, hasBookingRecommendationRankColumn, normalizeBookingRecommendationRank } from '@/lib/catalog/bookingRecommendationRank';
 import { getPool, sql } from '@/lib/db';
 import { categoryDisplayColumns, categoryDisplaySelect } from '@/lib/catalog/categoryDisplayColumns';
 import { requireMasterDataTenantId } from '@/platform/masterData/tenantScope';
@@ -62,6 +63,8 @@ export type PublicBookingServiceWire = {
   categoryId: string;
   /** Existing administrator order, distinct from service rank. */
   categorySortOrder?: number;
+  /** Explicit recommendation, not sales popularity. */
+  bookingRecommendationRank?: number;
   /** @deprecated Prefer categoryNameAr — kept for older clients */
   categoryName: string;
   categoryNameAr: string;
@@ -248,6 +251,7 @@ async function loadRawServiceRows(tenantId: string): Promise<PublicBookingServic
   const imageUrlCol = tblProImageUrlSelect(hasImageUrl);
   const sortOrderCol = tblCatSortOrderSelect(hasSortOrder);
   const displayColumns = categoryDisplaySelect((await categoryDisplayColumns(db)).names);
+  const recommendationRank = bookingRecommendationRankSelect(await hasBookingRecommendationRankColumn(db));
 
   const result = await db.request().input('tenantId', sql.UniqueIdentifier, tenantId).query(`
     SELECT
@@ -261,6 +265,7 @@ async function loadRawServiceRows(tenantId: string): Promise<PublicBookingServic
       p.CatID,
       c.CatName,
       ${displayColumns},
+      ${recommendationRank},
       c.CatType,
       ${sortOrderCol},
       ${imageUrlCol}
@@ -322,6 +327,7 @@ function toWireService(
   categorySortOrder: number,
 ): PublicBookingServiceWire {
   const { nameAr, nameEn } = resolveServiceDisplayNames(row.ProName, row.ProNameAr);
+  const bookingRecommendationRank = normalizeBookingRecommendationRank(row.BookingRecommendationRank);
   const imageUrl = resolvePublicServiceImageUrl({
     imageUrl: row.ImageUrl,
     proName: row.ProName,
@@ -345,6 +351,7 @@ function toWireService(
     photoUrl: imageUrl,
     categoryId: catId,
     categorySortOrder,
+    ...(bookingRecommendationRank !== undefined ? { bookingRecommendationRank } : {}),
     categoryName: categoryNameAr,
     categoryNameAr,
     categoryNameEn,

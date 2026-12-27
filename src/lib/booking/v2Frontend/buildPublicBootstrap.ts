@@ -71,6 +71,7 @@ function toServiceDto(s: {
   photoUrl: string | null;
   categoryId: string;
   categorySortOrder?: number;
+  bookingRecommendationRank?: number;
   categoryNameAr: string;
   categoryNameEn: string;
   sortOrder: number;
@@ -86,6 +87,7 @@ function toServiceDto(s: {
     photoUrl: s.photoUrl,
     categoryId: s.categoryId,
     categorySortOrder: s.categorySortOrder,
+    ...(s.bookingRecommendationRank !== undefined ? { bookingRecommendationRank: s.bookingRecommendationRank } : {}),
     categoryNameAr: s.categoryNameAr,
     categoryNameEn: s.categoryNameEn,
     sortOrder: s.sortOrder,
@@ -181,6 +183,8 @@ async function rebuildBootstrap(opts: {
 
     // Category name/rank changes must change the ETag even when the sum of ranks is unchanged.
     revisionParts.push(fingerprint((catalog.categories ?? []).map(c=>JSON.stringify([c.categoryId,c.nameAr,c.nameEn,c.sortOrder]))));
+    // Include service identities with rank; swapping equal-sum ranks must change the revision.
+    revisionParts.push(fingerprint(catalog.services.map(s=>JSON.stringify([s.serviceId,s.bookingRecommendationRank??null]))));
     servicesByBranch[b.branchCode] = catalog.services.map(toServiceDto);
     for (const s of catalog.services) {
       if (s.imageUrl) {
