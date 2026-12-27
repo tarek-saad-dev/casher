@@ -22,13 +22,12 @@ describe('canonical migration reconciliation (captured staging metadata only)', 
   it('keeps every staged identity and checksum, with the referral set moved from 030-038 to 040-048', () => {
     assertDrvoMigrationManifestValid();
     // 40 from the reconciled set plus 049 cut-club-reward-command, 050 cut-club-reward-pricing-v2, 051 cut-club-mystery-box
-    // 052 cut-club-referral-tree, 053 manual-only accounting bundle 054 booking-offers, 055 employee-expense-policy, 056 branch-day-hours, 057 appointment-change-log and 058 booking-offer-events (not part of captured staging ledger).
-    expect(DRVO_MIGRATIONS).toHaveLength(50);
+    // 052 cut-club-referral-tree, 053 manual-only accounting bundle 054 booking-offers, 055 employee-expense-policy, 056 branch-day-hours and 057 appointment-change-log (not part of captured staging ledger).
+    expect(DRVO_MIGRATIONS).toHaveLength(49);
     expect(DRVO_MIGRATIONS[45]?.migrationKey).toBe('booking-offers');
     expect(DRVO_MIGRATIONS[46]?.migrationKey).toBe('employee-expense-policy');
     expect(DRVO_MIGRATIONS[47]?.migrationKey).toBe('branch-day-hours');
     expect(DRVO_MIGRATIONS[48]?.migrationKey).toBe('appointment-change-log');
-    expect(DRVO_MIGRATIONS[49]?.migrationKey).toBe('booking-offer-events');
     expect(DRVO_MIGRATIONS[40]?.migrationKey).toBe('cut-club-reward-command');
     expect(DRVO_MIGRATIONS[41]?.migrationKey).toBe('cut-club-reward-pricing-v2');
     expect(DRVO_MIGRATIONS[42]?.migrationKey).toBe('cut-club-mystery-box');
