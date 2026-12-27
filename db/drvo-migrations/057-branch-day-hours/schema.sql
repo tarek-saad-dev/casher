@@ -1,5 +1,13 @@
 -- Branch hours for one date (closed day, late open, early close). Additive only.
 -- One active row per branch and date; cancelled rows are kept for the record.
+-- Filtered indexes require deterministic SET settings, including in sqlcmd and migration runners.
+SET ANSI_NULLS ON;
+SET ANSI_PADDING ON;
+SET ANSI_WARNINGS ON;
+SET ARITHABORT ON;
+SET CONCAT_NULL_YIELDS_NULL ON;
+SET QUOTED_IDENTIFIER ON;
+SET NUMERIC_ROUNDABORT OFF;
 IF OBJECT_ID(N'dbo.TblBranchExceptionalHours', N'U') IS NULL
 BEGIN
   CREATE TABLE dbo.TblBranchExceptionalHours (
