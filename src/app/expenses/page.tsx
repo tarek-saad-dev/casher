@@ -17,6 +17,7 @@ import EditExpenseModal from '@/components/expenses/EditExpenseModal';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import ExpenseReceiptPopup from '@/components/expenses/ExpenseReceiptPopup';
 import { useSession } from '@/hooks/useSession';
+import EmployeeExpensePolicyPanel from '@/components/expenses/EmployeeExpensePolicyPanel';
 import { getExpenseSubmissionAttempt, type ExpenseSubmissionAttempt } from '@/lib/hr/employee-withdrawal-display';
 import type { ExpenseCategory, ExpenseRecord, PaymentMethod } from '@/lib/types';
 import { cashMoveDeleteToastMessage, notifyEmployeeLedgerRefresh } from '@/lib/cashMoveDeleteClient';
@@ -89,7 +90,10 @@ function getCatGroupKey(catName: string): string {
 }
 
 export default function ExpensesPage() {
-  const { shift, activeBranch } = useSession();
+  const { shift, activeBranch, access } = useSession();
+  const canManageEmployeeExpenses = !!access && (access.isSuperAdmin ||
+    (access.allowedPagePaths.includes('/admin/hr') &&
+      (access.userLevel === 'admin' || access.roles.some(role=>['admin','super_admin','manager'].includes(role)))));
   const expenseAttempt = useRef<ExpenseSubmissionAttempt | null>(null);
   const expenseSubmissionBusy = useRef(false);
   const [withdrawalError,setWithdrawalError]=useState('');
@@ -785,6 +789,11 @@ export default function ExpensesPage() {
 
         <div>
           <div className="p-3 space-y-3">
+            {canManageEmployeeExpenses && <EmployeeExpensePolicyPanel selectedCategoryId={selectedCatId}
+              verifiedEmployeeId={withdrawal?.employeeId??null}
+              onPolicyChanged={employeeId=>{
+                if(new URLSearchParams(window.location.search).get('withdrawEmployeeId')===String(employeeId))setWithdrawalRefresh(v=>v+1);
+              }}/>} 
             {/* ──── Quick Picks ──── */}
             {quickPicks.length > 0 && (
               <div>
