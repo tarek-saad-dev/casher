@@ -1,0 +1,20 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NextRequest, NextResponse } from 'next/server';
+const mocks=vi.hoisted(()=>({requireAdmin:vi.fn(),list:vi.fn(),update:vi.fn(),insert:vi.fn(),upload:vi.fn()}));
+vi.mock('@/lib/api-auth',()=>({requireAdmin:mocks.requireAdmin,isAuthResult:(v:unknown)=>Boolean(v&&typeof v==='object'&&'ok' in v&&v.ok===true&&'tenantId' in v)}));
+vi.mock('@/lib/cloudinary',()=>({getCloudinary: mocks.upload}));
+vi.mock('@/lib/lookbook/repository',()=>({listLookbook:mocks.list,updateLookbook:mocks.update,insertLookbook:mocks.insert,LookbookConflict:class extends Error{}}));
+import { GET, POST, PUT } from './route';
+const copy={titleAr:'????',titleEn:'Style',descriptionAr:'',descriptionEn:'',styleTag:'fade',lengthTag:'short',sortOrder:0,state:'published'};
+const id='07ad84bd-0807-4b15-85e5-b86c90259450';
+const req=(value:unknown,extra:Record<string,string>={})=>{const body=JSON.stringify(value);return new NextRequest('https://casher.example.invalid/api/admin/lookbook',{method:'PUT',body,headers:{'content-type':'application/json','content-length':String(Buffer.byteLength(body)),...extra}});};
+beforeEach(()=>{vi.resetAllMocks();vi.stubEnv('CUT_LOOKBOOK_ENABLED','1');mocks.requireAdmin.mockResolvedValue({ok:true,tenantId:'session-tenant',userId:7});mocks.list.mockResolvedValue([]);});
+afterEach(()=>vi.unstubAllEnvs());
+describe('admin Lookbook',()=>{
+ it('rejects denied sessions before data access',async()=>{mocks.requireAdmin.mockResolvedValue(NextResponse.json({}, {status:403}));expect((await GET()).status).toBe(403);expect(mocks.list).not.toHaveBeenCalled();});
+ it('returns empty collection scoped to authenticated tenant',async()=>{const res=await GET();expect(res.status).toBe(200);expect(await res.json()).toEqual({entries:[]});expect(mocks.list).toHaveBeenCalledWith('session-tenant');});
+ it('fails closed before database access when disabled',async()=>{vi.stubEnv('CUT_LOOKBOOK_ENABLED','0');expect((await GET()).status).toBe(503);expect(mocks.list).not.toHaveBeenCalled();});
+ it('rejects client-supplied tenant and cross-site mutations',async()=>{expect((await PUT(req({id,copy,expectedRevision:1,tenantId:'other'}))).status).toBe(400);expect((await PUT(req({id,copy,expectedRevision:1},{'sec-fetch-site':'cross-site'}))).status).toBe(415);expect(mocks.update).not.toHaveBeenCalled();});
+ it('updates using authenticated tenant and optimistic revision',async()=>{mocks.update.mockResolvedValue({id,...copy,revision:2,imageUrl:'https://example.invalid/photo'});expect((await PUT(req({id,copy,expectedRevision:1}))).status).toBe(200);expect(mocks.update).toHaveBeenCalledWith('session-tenant',7,id,1,copy);});
+ it('rejects unapproved uploads before calling cloud storage',async()=>{const form=new FormData();form.set('approved','false');const request=new NextRequest('https://casher.example.invalid/api/admin/lookbook',{method:'POST',body:form,headers:{'content-length':'100'}});expect((await POST(request)).status).toBe(400);expect(mocks.upload).not.toHaveBeenCalled();});
+});

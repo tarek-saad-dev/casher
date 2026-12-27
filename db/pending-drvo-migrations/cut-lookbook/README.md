@@ -1,0 +1,6 @@
+# CUT Lookbook candidate (#907)
+This additive schema is deliberately **not registered**: main ends at 057 and open #908/#909/#912/#913 claim overlapping later identities. Coordinate a final unique ID, immutable checksum, manifest/test registration and guarded staging verification before any migration or release.
+- Risk LOW, schema/additive, short lock, rollback by disabling the feature and retaining content; do not drop images or rows.
+- Owner only, tenant from Casher session. No customer data, no actual booking or loyalty mutation.
+- Existing Cloudinary integration will supply tenant-specific IDs. Only explicitly approved images may be uploaded, even for a draft. Draft/archived metadata must not appear in public projection. Public route requires existing authoritative public tenant resolution/CORS coordination; no changes to booking APIs.
+- Admin editor and admin-only API candidate use CUT_LOOKBOOK_ENABLED=1 (default off), bounded image upload, approved real assets, optimistic edit and archive state. No navigation link or public endpoint yet. Service/artist IDs, replacing images, orphan cleanup after uncertain uploads, browser smoke, full staging tests, public tenant/CORS contract and registry coordination remain. Disposable SQL CI uses synthetic tenants only and removes its container. This pending candidate is not deployable.
