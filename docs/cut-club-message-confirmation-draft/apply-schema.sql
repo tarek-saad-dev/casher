@@ -7,7 +7,7 @@ IF OBJECT_ID(N'dbo.CutClubCustomerSession',N'U') IS NULL OR OBJECT_ID(N'dbo.CutC
 IF COL_LENGTH(N'dbo.CutClubCustomerSession',N'AuthMethod') IS NULL
   ALTER TABLE dbo.CutClubCustomerSession ADD AuthMethod VARCHAR(24) NOT NULL CONSTRAINT DF_CutClubCustomerSession_AuthMethod DEFAULT('OTP');
 IF NOT EXISTS(SELECT 1 FROM sys.check_constraints WHERE name=N'CK_CutClubCustomerSession_AuthMethod' AND parent_object_id=OBJECT_ID(N'dbo.CutClubCustomerSession'))
-  ALTER TABLE dbo.CutClubCustomerSession ADD CONSTRAINT CK_CutClubCustomerSession_AuthMethod CHECK(AuthMethod IN ('OTP','WHATSAPP_MESSAGE'));
+  EXEC(N'ALTER TABLE dbo.CutClubCustomerSession ADD CONSTRAINT CK_CutClubCustomerSession_AuthMethod CHECK(AuthMethod IN (''OTP'',''WHATSAPP_MESSAGE''))');
 IF OBJECT_ID(N'dbo.CutClubMessagePending',N'U') IS NULL
 BEGIN
   CREATE TABLE dbo.CutClubMessagePending(
