@@ -70,6 +70,7 @@ function toServiceDto(s: {
   imageUrl: string | null;
   photoUrl: string | null;
   categoryId: string;
+  categorySortOrder?: number;
   categoryNameAr: string;
   categoryNameEn: string;
   sortOrder: number;
@@ -84,6 +85,7 @@ function toServiceDto(s: {
     imageUrl: s.imageUrl,
     photoUrl: s.photoUrl,
     categoryId: s.categoryId,
+    categorySortOrder: s.categorySortOrder,
     categoryNameAr: s.categoryNameAr,
     categoryNameEn: s.categoryNameEn,
     sortOrder: s.sortOrder,
@@ -177,6 +179,8 @@ async function rebuildBootstrap(opts: {
       `${b.branchCode}:${catalog.meta.catalogVersion ?? catalog.meta.generatedAt}:${settings.minNoticeMinutes}:${settings.maxBookingDaysAhead}:${barbersAtBranch.length}`,
     );
 
+    // Category name/rank changes must change the ETag even when the sum of ranks is unchanged.
+    revisionParts.push(fingerprint((catalog.categories ?? []).map(c=>JSON.stringify([c.categoryId,c.nameAr,c.nameEn,c.sortOrder]))));
     servicesByBranch[b.branchCode] = catalog.services.map(toServiceDto);
     for (const s of catalog.services) {
       if (s.imageUrl) {
