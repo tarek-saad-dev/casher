@@ -324,13 +324,14 @@ export const TEMPORARY_CATEGORY_LABELS: Record<
   { nameAr: string; nameEn: string }
 > = {
   'hair cut': { nameAr: 'قص الشعر', nameEn: 'Hair Cut' },
-  'beard cut': { nameAr: 'خدمات اللحية', nameEn: 'Beard Cut' },
+  'beard cut': { nameAr: 'خدمات اللحية', nameEn: 'Beard Grooming' },
+  'beard grooming': { nameAr: 'خدمات اللحية', nameEn: 'Beard Grooming' },
   'hair styling & finishing': {
-    nameAr: 'تصفيف وتشطيب',
+    nameAr: 'تصفيف الشعر',
     nameEn: 'Hair Styling & Finishing',
   },
   'hair treatments & care': {
-    nameAr: 'معالجات وعناية',
+    nameAr: 'علاج وعناية بالشعر',
     nameEn: 'Hair Treatments & Care',
   },
   'hair color & highlights': {
@@ -350,9 +351,11 @@ export const TEMPORARY_CATEGORY_LABELS: Record<
 /** Arabic category name → English (admin stores CatName in Arabic). */
 export const CATEGORY_NAME_EN_BY_AR: Record<string, string> = {
   'قص الشعر': 'Hair Cut',
-  'خدمات اللحية': 'Beard Cut',
+  'خدمات اللحية': 'Beard Grooming',
   'تصفيف وتشطيب': 'Hair Styling & Finishing',
+  'تصفيف الشعر': 'Hair Styling & Finishing',
   'معالجات وعناية': 'Hair Treatments & Care',
+  'علاج وعناية بالشعر': 'Hair Treatments & Care',
   'صبغات وهايلايت': 'Hair Color & Highlights',
   'العناية بالبشرة': 'Skincare',
   'بروتين الشعر': 'Hair Protein',
@@ -428,7 +431,7 @@ function legacyCategoryNames(catName: string | null | undefined): {
   if (mapped) return mapped;
   if (hasArabicChars(raw)) {
     return {
-      nameAr: raw,
+      nameAr: raw==='تصفيف وتشطيب'?'تصفيف الشعر':raw==='معالجات وعناية'?'علاج وعناية بالشعر':raw,
       nameEn: CATEGORY_NAME_EN_BY_AR[raw] ?? raw,
     };
   }

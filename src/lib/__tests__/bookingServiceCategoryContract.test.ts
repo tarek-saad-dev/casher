@@ -176,6 +176,9 @@ describe('bookingServiceCategoryContract', () => {
   });
 
   it.each([
+    ['Beard Cut','خدمات اللحية','Beard Grooming'],
+    ['Hair Styling & Finishing','تصفيف الشعر','Hair Styling & Finishing'],
+    ['Hair Treatments & Care','علاج وعناية بالشعر','Hair Treatments & Care'],
     ['Hair Protein','بروتين الشعر','Hair Protein'],
     ['Waxing & Threading','إزالة الشعر بالشمع والفتلة','Waxing & Threading'],
     ['Relaxation','استرخاء ومساج','Relaxation'],
