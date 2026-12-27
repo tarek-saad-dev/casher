@@ -2,6 +2,7 @@ import 'server-only';
 import type {Transaction,Request} from 'mssql';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { getPool, sql } from '@/lib/db';
+import { autoLinkWaitingMembers } from '@/lib/cut-club/memberAutoLink';
 import { sendDrvowaCutClubOtp, verifyDrvowaCutClubOtp, type CutClubOtpPurpose } from '@/lib/integrations/drvowaClient';
 
 /** The POS staff session is NEVER accepted as a customer identity. */
@@ -317,6 +318,15 @@ export async function getCutClubSession(token: unknown, transaction?:Transaction
   // once (fail closed to review) instead of waiting for the next OTP login.
   if(a.LinkStatus==='ACTIVE'&&(a.ClientPhoneMatches!==1||!a.LegacyClientID))
     return {accountId:a.AccountID,tenantId:a.TenantId,legacyClientId:null,linkStatus:'REVIEW_REQUIRED'};
+  // No review step (Tarek 2026-12-26): a member who signed up before the salon had a profile for their
+  // number is linked as soon as that one profile exists (usually created at their first visit).
+  if(!transaction&&db&&(a.LinkStatus==='UNLINKED'||a.LinkStatus==='REVIEW_REQUIRED')){
+    try{
+      const {linked}=await autoLinkWaitingMembers(db,a.TenantId,a.AccountID);
+      const clientId=linked.get(String(a.AccountID).toLowerCase());
+      if(clientId)return {accountId:a.AccountID,tenantId:a.TenantId,legacyClientId:clientId,linkStatus:'ACTIVE'};
+    }catch{/* best effort: the account stays as it was */}
+  }
   return {accountId:a.AccountID,tenantId:a.TenantId,legacyClientId:a.LinkStatus==='ACTIVE'?a.LegacyClientID:null,linkStatus:a.LinkStatus};
 }
 /** Slide a live session's end to 180 days from now; best effort, at most once a day. */

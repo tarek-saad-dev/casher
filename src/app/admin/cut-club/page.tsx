@@ -23,8 +23,8 @@ const SECTIONS: HubSection[] = [
   {
     title: 'العضويات', icon: UserCheck, tone: 'text-warning bg-warning-soft border-warning/30',
     links: [
-      { label: 'مراجعة العضويات', href: '/admin/cut-club/member-review', icon: UserCheck, badge: 'review',
-        hint: 'اعتمد العميل الراجع ونقاطه القديمة بعد التأكد من هويته' },
+      { label: 'أعضاء CUT CLUB', href: '/admin/cut-club/member-review', icon: UserCheck, badge: 'review',
+        hint: 'كل عضو بيتقبل على طول؛ هنا بيظهر بس الرقم اللي عليه أكتر من ملف' },
       { label: 'دعم الأعضاء', href: '/admin/cut-club/member-support', icon: LifeBuoy,
         hint: 'ابحث برقم الموبايل وشوف حالة عضوية العميل' },
     ],
@@ -122,7 +122,7 @@ export default function CutClubHubPage() {
             className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/40 bg-warning-soft px-4 py-3 text-warning transition-colors hover:bg-warning/20">
             <span className="flex items-center gap-2 text-sm font-bold">
               <AlertTriangle className="h-5 w-5" aria-hidden="true" />
-              {fmt(pending)} {pending === 1 ? 'عميل مستني' : 'عملاء مستنيين'} مراجعة عضويتهم ونقاطهم القديمة
+              {fmt(pending)} {pending === 1 ? 'عميل مستني' : 'عملاء مستنيين'} رقمهم عليه أكتر من ملف ومحتاج تختار الملف الصح
             </span>
             <span className="inline-flex items-center gap-1 text-sm font-bold">راجعهم دلوقتي <ArrowLeft className="h-4 w-4" /></span>
           </Link>

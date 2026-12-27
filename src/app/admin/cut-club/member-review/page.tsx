@@ -10,6 +10,10 @@ type Member={
   accountId:string;phoneMasked:string;clientName:string|null;
   linkStatus:'ACTIVE'|'UNLINKED'|'REVIEW_REQUIRED';
   accessStatus:'ENABLED'|'SUSPENDED';createdAt:string;
+  /** Server: still waiting on staff (several profiles on the number, or staff unlinked it). */
+  waiting?:boolean;
+  /** Server: accepted new member whose number has no cashier profile yet. */
+  newMember?:boolean;
   legacyPreview?:{records:number;name:string|null;visits:number;points:number;valid:number;expiring:number;lastVisit:string|null}|null;
 };
 type Split={balance:number;valid:number;expiring:number};
@@ -21,7 +25,8 @@ const field='w-full min-h-11 rounded-lg border border-border bg-background px-4 
 const button='inline-flex min-h-10 items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold transition disabled:cursor-not-allowed disabled:opacity-40';
 const num=(n:number|null|undefined)=>new Intl.NumberFormat('ar-EG-u-nu-latn',{maximumFractionDigits:2}).format(Number(n)||0);
 const dateLabel=(raw:string|null|undefined)=>{if(!raw)return '';const d=new Date(raw);return Number.isFinite(d.getTime())?d.toLocaleDateString('ar-EG-u-nu-latn'):'';};
-const isPending=(m:Member)=>m.accessStatus==='ENABLED'&&m.linkStatus!=='ACTIVE';
+const isPending=(m:Member)=>m.waiting??(m.accessStatus==='ENABLED'&&m.linkStatus!=='ACTIVE');
+const isActive=(m:Member)=>m.accessStatus==='ENABLED'&&(m.linkStatus==='ACTIVE'||Boolean(m.newMember));
 const displayName=(m:Member)=>m.clientName||m.legacyPreview?.name||null;
 function PointsSplit({p,days,compact=false}:{p:Split;days:number;compact?:boolean}){
   if(compact)return <span className="text-xs tabular-nums">
@@ -37,6 +42,7 @@ function PointsSplit({p,days,compact=false}:{p:Split;days:number;compact?:boolea
 function StateTag({m}:{m:Member}){
   if(m.accessStatus==='SUSPENDED')return <span className="rounded-full border border-destructive/30 bg-destructive-soft px-3 py-1 text-xs font-bold text-destructive">موقوف</span>;
   if(m.linkStatus==='ACTIVE')return <span className="rounded-full border border-success/30 bg-success-soft px-3 py-1 text-xs font-bold text-success">نشط</span>;
+  if(m.newMember)return <span className="rounded-full border border-info/30 bg-info-soft px-3 py-1 text-xs font-bold text-info">عضو جديد</span>;
   if(m.linkStatus==='REVIEW_REQUIRED')return <span className="rounded-full border border-warning/30 bg-warning-soft px-3 py-1 text-xs font-bold text-warning">تحت المراجعة</span>;
   return <span className="rounded-full border border-info/30 bg-info-soft px-3 py-1 text-xs font-bold text-info">عضو جديد</span>;
 }
@@ -82,13 +88,13 @@ export default function CutClubMemberReviewPage(){
   const current=items.find(a=>a.accountId===selected)||null;
   const counts=useMemo(()=>stats||({
     all:items.length,
-    active:items.filter(a=>a.accessStatus==='ENABLED'&&a.linkStatus==='ACTIVE').length,
-    review:items.filter(a=>a.accessStatus==='ENABLED'&&a.linkStatus!=='ACTIVE').length,
+    active:items.filter(isActive).length,
+    review:items.filter(isPending).length,
     suspended:items.filter(a=>a.accessStatus==='SUSPENDED').length,
   }),[items,stats]);
   const filtered=useMemo(()=>items.filter(a=>{
-    if(tab==='active'&&(a.accessStatus!=='ENABLED'||a.linkStatus!=='ACTIVE'))return false;
-    if(tab==='review'&&(a.accessStatus!=='ENABLED'||a.linkStatus==='ACTIVE'))return false;
+    if(tab==='active'&&!isActive(a))return false;
+    if(tab==='review'&&!isPending(a))return false;
     if(tab==='suspended'&&a.accessStatus!=='SUSPENDED')return false;
     const q=search.trim().toLowerCase();
     return !q||(serverPhone===search.trim())||a.phoneMasked.includes(q)||Boolean(displayName(a)?.toLowerCase().includes(q));
@@ -97,7 +103,7 @@ export default function CutClubMemberReviewPage(){
   const choose=async(a:Member)=>{
     setSelected(a.accountId);setError('');setNotice('');setProof(false);setReason('');
     setClientId('');setCandidates(null);setManual(false);
-    if(a.linkStatus==='ACTIVE'||a.accessStatus==='SUSPENDED')return;
+    if(a.linkStatus==='ACTIVE'||a.accessStatus==='SUSPENDED'||a.newMember)return;
     setCandidateLoading(true);
     try{
       const r=await fetch('/api/admin/cut-club/member-link/candidates?accountId='+encodeURIComponent(a.accountId),{
@@ -241,9 +247,9 @@ export default function CutClubMemberReviewPage(){
                   ?'العضو مرتبط بسجل عميل معتمد، ويقدر يشوف محفظته.'
                   :current.linkStatus==='REVIEW_REQUIRED'
                     ?'رقم واتساب متحقق منه، لكن بيانات العميل القديمة تحتاج مراجعة هوية قبل إظهار المحفظة.'
-                    :'حساب واتساب متحقق منه ومفعّل؛ مفيش سجل قديم مرتبط حاليًا.'}
+                    :'عضو جديد مقبول ومفعّل. رقمه لسه ملوش ملف في الكاشير، وأول ما الملف يتعمل في زيارته الأولى بيترَبط لوحده.'}
             </div>
-            {current.accessStatus==='ENABLED'&&current.linkStatus!=='ACTIVE'&&<form onSubmit={approve} className="mt-6 space-y-4">
+            {current.accessStatus==='ENABLED'&&current.linkStatus!=='ACTIVE'&&!current.newMember&&<form onSubmit={approve} className="mt-6 space-y-4">
               <h3 className="flex items-center gap-2 font-bold"><Link2 size={18} className="text-warning"/> ربط سجل عميل قديم</h3>
               {candidateLoading?<p className="text-sm text-muted-foreground">جاري جلب السجلات المطابقة…</p>:
                 candidates?.length ?<div className="space-y-2">
