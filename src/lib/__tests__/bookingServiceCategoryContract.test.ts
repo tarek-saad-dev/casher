@@ -36,6 +36,25 @@ import {
 } from '@/lib/booking/publicBookingServicePolicy';
 
 describe('bookingServiceCategoryContract', () => {
+  it('exposes configured recommendation rank independently from measured popularity and eligibility', () => {
+    const row={ProName:'Cut',ProNameAr:'قص',SPrice1:200,DurationMinutes:30,isDeleted:0,ProType:'serv',CatID:1,CatName:'Hair Cut',CatType:'serv',SortOrder:10};
+    const rows=[
+      {...row,ProID:1,BookingRecommendationRank:2,SalesCount:1},
+      {...row,ProID:2,ProName:'Other Cut',BookingRecommendationRank:1,SalesCount:0},
+      {...row,ProID:3,ProName:'Popular Cut',BookingRecommendationRank:0,SalesCount:99},
+      {...row,ProID:4,ProName:'Invalid rank',BookingRecommendationRank:'3',SalesCount:0},
+      {...row,ProID:5,ProName:'Retail',ProType:'pro',BookingRecommendationRank:1,SalesCount:100},
+      {...row,ProID:6,ProName:'Deleted Cut',isDeleted:1,BookingRecommendationRank:1},
+    ];
+    const catalog=buildPublicServicesCatalog(rows,{branchCode:'GLEEM',branchName:'جليم'},'v');
+    expect(catalog.services.map(s=>s.serviceId).sort()).toEqual([1,2,3,4]);
+    expect(catalog.services.find(s=>s.serviceId===1)).toMatchObject({bookingRecommendationRank:2,price:200,durationMinutes:30});
+    expect(catalog.services.find(s=>s.serviceId===2)).toMatchObject({bookingRecommendationRank:1});
+    expect(catalog.services.find(s=>s.serviceId===3)).not.toHaveProperty('bookingRecommendationRank');
+    expect(catalog.services.find(s=>s.serviceId===4)).not.toHaveProperty('bookingRecommendationRank');
+    expect(catalog.mostPopular.services[0]).toMatchObject({serviceId:3,popularityRank:1});
+  });
+
   it('orders categories by sortOrder then Arabic name', () => {
     const a = { sortOrder: 20, nameAr: 'ب', categoryId: '2' };
     const b = { sortOrder: 10, nameAr: 'أ', categoryId: '1' };
