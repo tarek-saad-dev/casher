@@ -1,0 +1,52 @@
+name: CUT PASS Disposable SQL
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/lib/cut-pass/**'
+      - 'db/drvo-migrations/058-cut-pass/**'
+      - '.github/workflows/cut-pass-real-sql.yml'
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  sql:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        ports:
+          - 1433:1433
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: "Isolated-SQL-SA-2026-Only!"
+    env:
+      CI: "true"
+      CUT_PASS_EPHEMERAL_SQL: "1"
+      CUT_PASS_EPHEMERAL_HOST: "127.0.0.1"
+      CUT_PASS_EPHEMERAL_SA_PASSWORD: "Isolated-SQL-SA-2026-Only!"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Refuse external database configuration
+        run: |
+          test -z "${DB_SERVER:-}"
+          test -z "${CLOUD_DB_SERVER:-}"
+          test "$CUT_PASS_EPHEMERAL_HOST" = "127.0.0.1"
+      - name: Wait for the disposable SQL Server
+        run: |
+          for i in $(seq 1 60); do
+            node -e "require('mssql').connect({server:'127.0.0.1',port:1433,user:'sa',password:process.env.CUT_PASS_EPHEMERAL_SA_PASSWORD,database:'master',options:{encrypt:false,trustServerCertificate:true}}).then(p=>p.close()).then(()=>process.exit(0)).catch(()=>process.exit(1))" && exit 0
+            sleep 2
+          done
+          exit 1
+      - run: npx vitest run src/lib/cut-pass
