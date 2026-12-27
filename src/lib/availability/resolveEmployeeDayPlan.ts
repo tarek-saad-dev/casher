@@ -41,6 +41,12 @@ import {
   type AppliedBlockedInterval,
 } from '@/lib/availability/applyDailyAdjustments';
 import { selectPrimaryEffectiveWindow } from '@/lib/availability/effectiveWindows';
+import {
+  carveTransferAwayRanges,
+  splitDayTravelBufferMinutes,
+  transferInWindowsToDayPlan,
+} from '@/lib/availability/splitDayTransferPlanning';
+import { mergeWorkingWindows } from '@/lib/availability/applyDailyAdjustments';
 
 export type { DayPlanAttendanceState, EmployeeDayPlanBatchInputs };
 
@@ -256,6 +262,19 @@ export function buildEmployeeDayPlanFromInputs(args: {
     }));
   }
 
+  // Split-day planning: timed transfers into this branch add hours to the base.
+  if (weekly?.transferInWindows?.length && !tableDayOff) {
+    const extra = transferInWindowsToDayPlan({
+      businessDate,
+      ranges: weekly.transferInWindows,
+      timezone,
+    });
+    if (extra.length) {
+      baseWindows = mergeWorkingWindows([...baseWindows, ...extra], businessDate, timezone);
+      warnings.push('SPLIT_DAY_TRANSFER_IN');
+    }
+  }
+
   const applied = applyDailyAdjustments({
     employeeId: empId,
     businessDate,
@@ -266,12 +285,33 @@ export function buildEmployeeDayPlanFromInputs(args: {
   });
   warnings.push(...applied.warnings);
 
+  // Split-day planning: hours spent at another branch (plus travel buffer) leave
+  // this branch's windows. Applied after daily adjustments so a REPLACE here can
+  // never reopen time the barber is booked to spend elsewhere.
+  let transferredAwayAllDay = false;
+  if (weekly?.transferOutRanges?.length && applied.effectiveWindows.length) {
+    const carved = carveTransferAwayRanges({
+      windows: applied.effectiveWindows,
+      ranges: weekly.transferOutRanges,
+      businessDate,
+      timezone,
+      bufferMinutes: splitDayTravelBufferMinutes(),
+    });
+    if (carved.carved) {
+      applied.effectiveWindows = carved.windows;
+      warnings.push('SPLIT_DAY_TRANSFER_OUT');
+      transferredAwayAllDay = carved.windows.length === 0;
+    }
+  }
+
   const adjState = inferDailyAdjustmentState(adjustments);
   const hasAdj = adjustments.length > 0;
 
   if (!applied.effectiveWindows.length) {
     let denyReasonCode: AvailabilityReasonCode | null = null;
-    if (applied.closedByAdjustment) {
+    if (transferredAwayAllDay) {
+      denyReasonCode = 'TRANSFERRED_TO_OTHER_BRANCH';
+    } else if (applied.closedByAdjustment) {
       denyReasonCode = 'DAY_CLOSED_BY_ADJUSTMENT';
     } else if (
       applied.blockedByAdjustment &&

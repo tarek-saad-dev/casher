@@ -95,6 +95,7 @@ export const AVAILABILITY_REASON_AR: Partial<Record<AvailabilityReasonCode, stri
   NO_EMPLOYEE_AVAILABLE: 'لا يوجد موظف متاح',
   HOLD_CONFLICT: 'الفترة محجوزة مؤقتًا لعميل آخر',
   TRAVEL_BUFFER: 'فترة انتقال بين الفروع',
+  TRANSFERRED_TO_OTHER_BRANCH: 'يعمل في فرع آخر في هذا الوقت',
   BOOKING_CONFLICT: 'تعارض مع حجز قائم',
   QUEUE_CONFLICT: 'تعارض مع تذكرة طابور',
   NO_CONTIGUOUS_WINDOW: 'لا توجد فترة متصلة كافية',

@@ -62,7 +62,7 @@ function msToHhmm(ms: number, timezone: string): string {
   return `${h}:${m}`;
 }
 
-function windowFromMs(
+export function windowFromMs(
   businessDate: string,
   startMs: number,
   endMs: number,
