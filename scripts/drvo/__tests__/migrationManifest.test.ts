@@ -149,7 +149,8 @@ describe('DRVO migration manifest', () => {
     const branchDayHours=DRVO_MIGRATIONS.find(m=>m.migrationKey==='branch-day-hours')!;
     expect(branchDayHours.migrationId).toBe(57);
     expect(branchDayHours.dependencies).toEqual(['booking-prerequisites']);
-    expect(branchDayHours.control).toMatchObject({kind:'schema',risk:'LOW',requiresBackup:false,lockProfile:'short'});
+    // The legacy compatibility repair replaces an obsolete uniqueness constraint, so recovery is mandatory.
+    expect(branchDayHours.control).toMatchObject({kind:'schema',risk:'MEDIUM',requiresBackup:true,requiresManualApproval:true,lockProfile:'potentially-blocking'});
     expect(branchDayHours.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/057-branch-day-hours/schema.sql')));
     const changeLog=DRVO_MIGRATIONS.find(m=>m.migrationKey==='appointment-change-log')!;
     expect(changeLog.migrationId).toBe(58);
