@@ -41,6 +41,7 @@ import {
   type AppliedBlockedInterval,
 } from '@/lib/availability/applyDailyAdjustments';
 import { selectPrimaryEffectiveWindow } from '@/lib/availability/effectiveWindows';
+import { applyBranchDayHours } from '@/lib/availability/branchDayHours';
 import {
   carveTransferAwayRanges,
   splitDayTravelBufferMinutes,
@@ -304,12 +305,35 @@ export function buildEmployeeDayPlanFromInputs(args: {
     }
   }
 
+  // Branch hours for this date (closed day / late open / early close) win over
+  // every barber-level layer.
+  let branchClosedToday = false;
+  let branchHoursEmptied = false;
+  if (inputs.branchDayHours) {
+    const clipped = applyBranchDayHours({
+      windows: applied.effectiveWindows,
+      hours: inputs.branchDayHours,
+      businessDate,
+      timezone,
+    });
+    if (clipped.closed || clipped.clipped) {
+      applied.effectiveWindows = clipped.windows;
+      warnings.push(clipped.closed ? 'BRANCH_CLOSED_FOR_DATE' : 'BRANCH_HOURS_FOR_DATE');
+    }
+    branchClosedToday = clipped.closed;
+    branchHoursEmptied = !clipped.closed && clipped.clipped && clipped.windows.length === 0;
+  }
+
   const adjState = inferDailyAdjustmentState(adjustments);
   const hasAdj = adjustments.length > 0;
 
   if (!applied.effectiveWindows.length) {
     let denyReasonCode: AvailabilityReasonCode | null = null;
-    if (transferredAwayAllDay) {
+    if (branchClosedToday) {
+      denyReasonCode = 'BRANCH_CLOSED';
+    } else if (branchHoursEmptied) {
+      denyReasonCode = 'OUTSIDE_BRANCH_HOURS';
+    } else if (transferredAwayAllDay) {
       denyReasonCode = 'TRANSFERRED_TO_OTHER_BRANCH';
     } else if (applied.closedByAdjustment) {
       denyReasonCode = 'DAY_CLOSED_BY_ADJUSTMENT';

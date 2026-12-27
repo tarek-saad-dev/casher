@@ -35,10 +35,11 @@ export async function ensureBranchExceptionalHoursTable(): Promise<void> {
         CreatedByUserID INT NULL,
         CreatedAt DATETIME2 NOT NULL CONSTRAINT DF_TblBranchExHours_Created DEFAULT (SYSUTCDATETIME()),
         CancelledAt DATETIME2 NULL,
-        CancelledByUserID INT NULL,
-        CONSTRAINT UQ_TblBranchExHours UNIQUE (BranchID, BusinessDate, IsActive)
+        CancelledByUserID INT NULL
       );
-      CREATE INDEX IX_TblBranchExHours_BranchDate
+      -- Same shape as migration 056: one active row per branch and date,
+      -- cancelled rows kept.
+      CREATE UNIQUE INDEX UX_TblBranchExHours_ActiveDay
         ON dbo.TblBranchExceptionalHours (BranchID, BusinessDate)
         WHERE IsActive = 1;
     END
