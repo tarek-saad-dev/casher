@@ -24,7 +24,8 @@ export async function readCutPassTargetRows(
   db: ConnectionPool,
   input: { fromDate: string; toDate: string; branchId: number },
 ): Promise<CutPassTargetRows> {
-  if (!cutPassEnabled() || !(await cutPassSchemaReady(db))) return { saleLines: [], usedLines: [] };
+  // Read whenever the tables exist, switch on or off: cards already sold must keep counting the same way.
+  if (!(await cutPassSchemaReady(db))) return { saleLines: [], usedLines: [] };
   const sales = await req(db)
     .input('fromDate', sql.Date, input.fromDate).input('toDate', sql.Date, input.toDate).input('branchId', sql.Int, input.branchId)
     .query<{ invID: number; invType: string; SaleProID: number }>(`
