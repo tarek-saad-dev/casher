@@ -15,6 +15,7 @@ import {
   EMPLOYEE_DAILY_REPORT_TEMPLATE_KEY,
   EMPLOYEE_FUNDING_TEMPLATE_KEY,
   EMPLOYEE_TIP_TEMPLATE_KEY,
+  CUT_CLUB_MOMENT_TEMPLATE_KEY,
   OWNER_DAILY_REPORT_TEMPLATE_KEY,
   SALE_CUSTOMER_RECEIPT_TEMPLATE_KEY,
   SALE_EMPLOYEE_NOTIFICATION_TEMPLATE_KEY,
@@ -123,6 +124,11 @@ const OWNER_DAILY_REPORT_VARIABLES: MessageTemplateVariableDefinition[] = [
   v('branchName', 'اسم الفرع', 'جليم'),
 ];
 
+const CUT_CLUB_MOMENT_VARIABLES: MessageTemplateVariableDefinition[] = [
+  v('customerName', 'اسم العميل', 'أحمد'),
+  v('message', 'نص اللحظة (كوينز وجواهر ومستوى)', '🔥 صاحبك جه CUT بكودك! نزلك 25 كوين و💎 جوهرة'),
+];
+
 const EMPLOYEE_TIP_VARIABLES: MessageTemplateVariableDefinition[] = [
   v('customerName', 'اسم الموظف', 'محمد'),
   v('tipAmount', 'قيمة التبس', '50.00'),
@@ -228,6 +234,14 @@ export const WHATSAPP_TEMPLATE_DEFINITIONS: readonly WhatsAppTemplateDefinition[
     label: 'إشعار تبس للموظف',
     description: 'تُرسل للموظف عند تسجيل تبس على الفاتورة',
     availableVariables: EMPLOYEE_TIP_VARIABLES,
+  },
+  {
+    templateKey: CUT_CLUB_MOMENT_TEMPLATE_KEY,
+    channel: 'whatsapp',
+    language: 'ar',
+    label: 'لحظات CUT CLUB',
+    description: 'تُرسل للعميل لما صاحبه ييجي بكوده أو يرجع تاني، أو يوصل مستوى أو إنجاز جديد',
+    availableVariables: CUT_CLUB_MOMENT_VARIABLES,
   },
 ];
 

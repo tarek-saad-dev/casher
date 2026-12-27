@@ -17,6 +17,12 @@ import type { TargetRecalcScope } from '@/lib/payroll/employee-target/employee-t
 import type { InvoicePaymentAllocationInput } from './legacySaleRepository';
 import { queueReferralTreeSync } from '@/lib/referrals/tree/treeEngine';
 import { saleReceiptCoinsLine } from '@/lib/cut-club/saleReceiptCoins';
+import {
+  cutClubMomentsEnabled,
+  readShownTierName,
+  receiptTierUpLine,
+  sendSaleReferrerMoments,
+} from '@/lib/cut-club/moments/saleMoments';
 
 export type SalePostCommitEffectsInput = {
   invID: number;
@@ -50,7 +56,9 @@ export function runSalePostCommitEffects(input: SalePostCommitEffectsInput): voi
   } = input;
 
   // CUT CLUB referral tree (off unless CUT_CLUB_REFERRAL_TREE_ENABLED): own transaction, never undoes the sale.
-  if (clientId && !input.cutClubVoucherRedeemed) queueReferralTreeSync(invID, 'sale');
+  const tree = clientId && !input.cutClubVoucherRedeemed ? queueReferralTreeSync(invID, 'sale') : null;
+  // CUT CLUB WhatsApp moments for the people who brought this customer (off unless CUT_CLUB_MOMENTS_WHATSAPP_ENABLED).
+  if (clientId && !input.cutClubVoucherRedeemed) void sendSaleReferrerMoments({ invID, branchId, tree });
 
   if (targetRecalcScopes.length > 0) {
     void import('@/lib/payroll/employee-target/employee-target-invoice-sync').then(
@@ -64,7 +72,10 @@ export function runSalePostCommitEffects(input: SalePostCommitEffectsInput): voi
 
   void (async () => {
     // Loyalty tables are global CASHER_BOOT data (DRVO-013 V1): earn only for tenants with Loyalty.
+    // Tier the customer sees before this visit's coins, so the receipt can say when it went up.
+    let tierBefore: string | null = null;
     if (!input.cutClubVoucherRedeemed && clientId && (await isAppInstalledForBranchTenant(branchId, 'loyalty'))) {
+      if (cutClubMomentsEnabled()) tierBefore = await readShownTierName(clientId).catch(() => null);
       try {
         const loyaltyDb = await getPool();
         await loyaltyDb.request()
@@ -164,9 +175,13 @@ export function runSalePostCommitEffects(input: SalePostCommitEffectsInput): voi
             const isFirstTime = (priorInvResult.recordset[0]?.cnt as number) === 0;
 
             // Read after the earn procedure above has written its ledger rows, so the number is the real one.
-            const cutClubText = input.cutClubVoucherRedeemed
+            let cutClubText = input.cutClubVoucherRedeemed
               ? undefined
               : await saleReceiptCoinsLine(invID, invType, clientId);
+            if (cutClubText && tierBefore) {
+              const tierLine = receiptTierUpLine(tierBefore, await readShownTierName(clientId).catch(() => null));
+              if (tierLine) cutClubText = `${cutClubText}\n${tierLine}`;
+            }
             await sendSaleCustomerReceipt({
               phone,
               customerName,
