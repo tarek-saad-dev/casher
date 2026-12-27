@@ -92,52 +92,34 @@ export default function ServiceCatalog({ services, selectedBarber, onAddItem, lo
     }
   }, [selectedBarber, services]);
 
-  // Extract unique categories from services
-  const categories = useMemo(() => {
-    const catMap = new Map<number | null, { id: number | null; name: string; count: number }>();
-
-    // Add 'Hot' category (most popular)
-    const hotServices = services.filter(s => s.SalesCount > 0).sort((a, b) => b.SalesCount - a.SalesCount).slice(0, 10);
-    catMap.set(null, { id: null, name: 'الأكثر طلباً', count: hotServices.length });
-
-    // Add 'All' category
-    catMap.set(-1, { id: -1, name: 'الكل', count: services.length });
-
-    // Count services per category
-    for (const svc of services) {
-      const catId = svc.CatID ?? null;
-      const catName = svc.CatName || 'أخرى';
-
-      if (!catMap.has(catId)) {
-        catMap.set(catId, { id: catId, name: catName, count: 0 });
-      }
-      catMap.get(catId)!.count += 1;
-    }
-
-    return Array.from(catMap.values());
-  }, [services]);
-
-  // Create tabs from categories
+  // Real categories stay independent of the virtual Hot and All shortcuts.
   const categoryTabs: CategoryTab[] = useMemo(() => {
-    return categories.map(cat => {
-      let id: string;
-      let icon: React.ReactNode;
-
-      if (cat.id === null) {
-        id = 'hot';
-        icon = <Flame className="w-4 h-4" />;
-      } else if (cat.id === -1) {
-        id = 'all';
-        icon = <LayoutGrid className="w-4 h-4" />;
-      } else {
-        id = String(cat.id);
-        const t = getCategoryTheme(cat.name, cat.id);
-        icon = <span style={{ fontSize: '14px', lineHeight: 1 }}>{t.emoji}</span>;
+    const groups = new Map<number | null, { id: number | null; name: string; canonicalName: string; count: number; rank: number | null; position: number }>();
+    for (const svc of services) {
+      const catId=svc.CatID??null;
+      let category=groups.get(catId);
+      if(!category){
+        const rank=typeof svc.CategorySortOrder==='number' && Number.isFinite(svc.CategorySortOrder) ? svc.CategorySortOrder : null;
+        category={id:catId,name:svc.CatNameAr?.trim()||svc.CatName||'أخرى',canonicalName:svc.CatName||'أخرى',count:0,rank,position:groups.size};
+        groups.set(catId,category);
       }
-
-      return { id, name: cat.name, icon, count: cat.count };
+      category.count++;
+    }
+    const ordered=[...groups.values()].sort((a,b)=>{
+      if(a.id===null&&b.id!==null)return 1;
+      if(b.id===null&&a.id!==null)return -1;
+      if(a.rank!==null&&b.rank!==null)return a.rank-b.rank || (a.id??0)-(b.id??0);
+      if(a.rank!==null)return -1;
+      if(b.rank!==null)return 1;
+      return a.position-b.position;
     });
-  }, [categories]);
+    return [
+      {id:'hot',name:'الأكثر طلباً',icon:<Flame className="w-4 h-4"/>,count:Math.min(10,services.filter(s=>s.SalesCount>0).length)},
+      {id:'all',name:'الكل',icon:<LayoutGrid className="w-4 h-4"/>,count:services.length},
+      ...ordered.map(cat=>({id:cat.id===null?'uncategorized':String(cat.id),name:cat.name,
+        icon:<span style={{fontSize:'14px',lineHeight:1}}>{getCategoryTheme(cat.canonicalName,cat.id).emoji}</span>,count:cat.count})),
+    ];
+  }, [services]);
 
   // Filter services by active category
   const categoryServices = useMemo(() => {
@@ -149,6 +131,7 @@ export default function ServiceCatalog({ services, selectedBarber, onAddItem, lo
         .slice(0, 10);
     }
     if (activeTab === 'all') return services;
+    if (activeTab === 'uncategorized') return services.filter(s=>s.CatID==null);
     const activeCatId = parseInt(activeTab);
     return services.filter(s => s.CatID === activeCatId);
   }, [services, activeTab]);

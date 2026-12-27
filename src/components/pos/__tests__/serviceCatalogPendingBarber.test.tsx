@@ -33,4 +33,14 @@ describe('a service can be pressed before the barber',()=>{
     rerender(<ServiceCatalog services={services} selectedBarber={barber} onAddItem={onAddItem}/>);
     expect(onAddItem).not.toHaveBeenCalled();
   });
+  it('keeps shortcuts first and orders categories by the admin rank with Arabic labels',()=>{
+    const ranked=[{...services[0],ProID:8,CatID:2,CatName:'Hair Protein',CatNameAr:'بروتين الشعر',CategorySortOrder:60},
+      {...services[0],ProID:9,CatID:99,CatName:'Hair Cut',CatNameAr:'قص الشعر',CategorySortOrder:10},
+      {...services[0],ProID:10,CatID:3,CatName:'Skincare',CatNameAr:'العناية بالبشرة',CategorySortOrder:80}];
+    render(<ServiceCatalog services={ranked} selectedBarber={barber} onAddItem={vi.fn()}/>);
+    const tabs=screen.getAllByRole('button').map(b=>b.textContent??'');
+    const positions=['الأكثر طلباً','الكل','قص الشعر','بروتين الشعر','العناية بالبشرة'].map(label=>tabs.findIndex(x=>x.includes(label)));
+    expect(positions.every(i=>i>=0)).toBe(true);
+    expect(positions).toEqual([...positions].sort((a,b)=>a-b));
+  });
 });

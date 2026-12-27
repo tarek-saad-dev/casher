@@ -1,5 +1,7 @@
 import { canonicalCatalogKind } from '@/lib/catalog/catalogItemKind';
 import { getPool, sql } from '@/lib/db';
+import { categoryDisplayColumns, categoryDisplaySelect } from '@/lib/catalog/categoryDisplayColumns';
+import { resolveCategoryNames } from '@/lib/booking/publicBookingServicePolicy';
 import { requireMasterDataTenantId } from '@/platform/masterData/tenantScope';
 import { ensureTblProImageUrlColumn, tblProImageUrlSelect } from '@/lib/migrations/ensureServiceImageUrl';
 import {
@@ -119,6 +121,7 @@ export function groupServicesByCategory(
       map.set(key, {
         id: catId,
         name: row.CatName?.trim() || UNCATEGORIZED_NAME,
+        ...resolveCategoryNames(row.CatName, row.CatNameAr, row.CatNameEn),
         type: catType,
         sortOrder: catId == null ? UNCATEGORIZED_SORT : Number(row.SortOrder) || 0,
         serviceCount: 0,
@@ -182,6 +185,7 @@ export async function fetchServiceCatalog(
   const hasSortOrder = await ensureTblCatSortOrderColumn(db);
   const imageUrlCol = tblProImageUrlSelect(hasImageUrl);
   const sortOrderCol = tblCatSortOrderSelect(hasSortOrder);
+  const displayColumns = categoryDisplaySelect((await categoryDisplayColumns(db)).names);
 
   const orderBySort = hasSortOrder
     ? 'ISNULL(c.SortOrder, 999999)'
@@ -201,6 +205,7 @@ export async function fetchServiceCatalog(
       p.CatID,
       p.ProType,
       c.CatName,
+      ${displayColumns},
       c.CatType,
       ${sortOrderCol}
     FROM [dbo].[TblPro] p
