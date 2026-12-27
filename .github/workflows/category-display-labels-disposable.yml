@@ -9,6 +9,7 @@ on:
       - 'db/drvo-migrations/057-branch-day-hours/schema.sql'
       - 'db/drvo-migrations/058-appointment-change-log/schema.sql'
       - 'scripts/test-fixtures/category-display-labels.sql'
+      - 'scripts/test-fixtures/branch-hours-legacy*.sql'
 permissions:
   contents: read
 jobs:
@@ -54,4 +55,8 @@ jobs:
             cmd -d CasherCategoryLabelsSmoke < db/drvo-migrations/057-branch-day-hours/schema.sql
             cmd -d CasherCategoryLabelsSmoke < db/drvo-migrations/058-appointment-change-log/schema.sql
             cmd -d CasherCategoryLabelsSmoke -Q "IF (SELECT COUNT(*) FROM dbo.TblBranchExceptionalHours WHERE BranchID=1 AND IsClosed=1)<>1 OR (SELECT COUNT(*) FROM dbo.TblAppointmentChangeLog WHERE BranchID=1 AND RefID=1 AND CommandKind='branch_day')<>1 OR NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID(N'dbo.TblBranchExceptionalHours') AND name=N'UX_TblBranchExHours_ActiveDay' AND is_unique=1 AND has_filter=1) OR NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID(N'dbo.TblAppointmentChangeLog') AND name=N'IX_TblApptChangeLog_BranchDate') THROW 51003, 'Appointment migration did not preserve rows or indexes', 1; SELECT 'PASS: 056, 057, 058 coexist; all schemas reapplied and fixture history preserved' AS result;"
+            cmd -d master -Q 'CREATE DATABASE CasherLegacyBranchHoursSmoke'
+            cmd -d CasherLegacyBranchHoursSmoke < scripts/test-fixtures/branch-hours-legacy.sql
+            cmd -d CasherLegacyBranchHoursSmoke < db/drvo-migrations/057-branch-day-hours/schema.sql
+            cmd -d CasherLegacyBranchHoursSmoke < scripts/test-fixtures/branch-hours-legacy-verify.sql
           fi
