@@ -249,6 +249,7 @@ async function rebuildBootstrap(opts: {
     BOOKING_V2_FRONTEND_CONTRACT,
     ...revisionParts,
     `emp:${employees.length}`,
+    fingerprint(employees.map(e=>JSON.stringify([e.employeeId,e.nameAr,e.nameEn]))),
     `map:${mappings.length}`,
   ]);
   const revisionMs = performance.now() - tRev0;

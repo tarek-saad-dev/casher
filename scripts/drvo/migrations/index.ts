@@ -50,6 +50,7 @@ import { branchDayHoursMigration } from './056-branch-day-hours';
 import { appointmentChangeLogMigration } from './057-appointment-change-log';
 import { categoryBilingualNamesMigration } from './058-category-bilingual-names';
 import { bookingRecommendationRankMigration } from './059-booking-recommendation-rank';
+import { bookingBarberDisplayNamesMigration } from './060-booking-barber-display-names';
 import { drvoModuleRequiredMigrationsFromManifest } from '../../../src/platform/drvo/moduleManifest';
 
 /** Ordered DRVO migration manifest — single source of truth for migration order. */
@@ -105,6 +106,7 @@ export const DRVO_MIGRATIONS: DrvoMigrationDefinition[] = [
   appointmentChangeLogMigration,
   categoryBilingualNamesMigration,
   bookingRecommendationRankMigration,
+  bookingBarberDisplayNamesMigration,
 ];
 
 export function assertDrvoMigrationManifestValid(): void {

@@ -11,7 +11,7 @@ permissions:
   contents: read
 jobs:
   booking-recommendation:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dot/catalog-aligned-migrations-058-059'
+    if: github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'dot/catalog-aligned-migrations-058-059' || github.event.pull_request.head.ref == 'dot/booking-bilingual-barber-display-names')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
