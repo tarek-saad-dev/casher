@@ -354,6 +354,16 @@ export async function pollCutClubMessageConfirmation(pendingToken:unknown){
   return {status:identity.linkStatus,sessionToken,expiresInSec:CLUB_SESSION_SECONDS};
 }
 
+/** Invalidate this exact pending browser proof before switching methods or phones. */
+export async function cancelCutClubMessageConfirmation(pendingToken:unknown){
+  if(!goodToken(pendingToken))return;
+  const tenantId=cutClubTenant();
+  const db=await getPool();
+  await db.request().input('digest',sql.Char(64),digestToken(pendingToken)).input('tenant',sql.UniqueIdentifier,tenantId)
+    .query(`UPDATE dbo.CutClubMessagePending SET Status='CANCELLED',VerifyLease=NULL
+      WHERE TokenDigest=@digest AND TenantId=@tenant AND Status IN ('READY','VERIFYING') AND ConsumedAtUtc IS NULL`);
+}
+
 export async function getCutClubSession(token: unknown, transaction?:Transaction): Promise<VerifiedMemberIdentity | null> {
   if (!goodToken(token)) return null;
   const tenantId = cutClubTenant();
