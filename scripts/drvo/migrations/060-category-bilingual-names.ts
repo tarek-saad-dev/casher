@@ -2,9 +2,9 @@ import path from 'path';
 import { checksumFile } from '../checksum';
 import { executeSqlFile } from '../sqlBatch';
 import type { DrvoMigrationDefinition } from '../types';
-const SCHEMA=path.join(__dirname,'..','..','..','db','drvo-migrations','059-category-bilingual-names','schema.sql');
+const SCHEMA=path.join(__dirname,'..','..','..','db','drvo-migrations','060-category-bilingual-names','schema.sql');
 export const categoryBilingualNamesMigration:DrvoMigrationDefinition={
-  migrationId:59,migrationKey:'category-bilingual-names',name:'Bilingual category display names',
+  migrationId:60,migrationKey:'category-bilingual-names',name:'Bilingual category display names',
   dependencies:['master-data-tenancy'],checksum:checksumFile(SCHEMA),
   control:{kind:'schema',risk:'LOW',requiresBackup:false,lockProfile:'short',
     rollbackStrategy:'Additive nullable fields only. Preserve labels and canonical category identity; never drop columns or migrate records backwards.'},

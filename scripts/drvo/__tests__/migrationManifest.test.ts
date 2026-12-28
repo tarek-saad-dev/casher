@@ -18,7 +18,7 @@ describe('DRVO migration manifest', () => {
   it('has valid ordering, unique ids/keys, and resolvable dependencies', () => {
     expect(() => assertDrvoMigrationManifestValid()).not.toThrow();
     expect(DRVO_MIGRATIONS.map((m) => m.migrationId)).toEqual([
-      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61,
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62,
     ]);
     expect(DRVO_MIGRATIONS.map((m) => m.migrationKey)).toContain('tenant-brand-profile');
     expect(DRVO_MIGRATIONS.map((m) => m.migrationKey)).toContain('employee-late-deduction');
@@ -159,18 +159,23 @@ describe('DRVO migration manifest', () => {
     expect(offerEvents.dependencies).toEqual(['booking-offers']);
     expect(offerEvents.control).toMatchObject({kind:'schema',risk:'LOW',requiresBackup:true,lockProfile:'short'});
     expect(offerEvents.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/058-booking-offer-events/schema.sql')));
+    const cutPass=DRVO_MIGRATIONS.find(m=>m.migrationKey==='cut-pass')!;
+    expect(cutPass.migrationId).toBe(59);
+    expect(cutPass.dependencies).toEqual(['booking-prerequisites']);
+    expect(cutPass.control).toMatchObject({kind:'schema',risk:'LOW',requiresBackup:true,lockProfile:'short'});
+    expect(cutPass.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/059-cut-pass/schema.sql')));
     const bilingual=DRVO_MIGRATIONS.find(m=>m.migrationKey==='category-bilingual-names')!;
-    expect(bilingual.migrationId).toBe(59);
+    expect(bilingual.migrationId).toBe(60);
     expect(bilingual.dependencies).toContain('master-data-tenancy');
-    expect(bilingual.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/059-category-bilingual-names/schema.sql')));
+    expect(bilingual.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/060-category-bilingual-names/schema.sql')));
     const recommendation=DRVO_MIGRATIONS.find(m=>m.migrationKey==='booking-recommendation-rank')!;
-    expect(recommendation.migrationId).toBe(60);
+    expect(recommendation.migrationId).toBe(61);
     expect(recommendation.dependencies).toContain('category-bilingual-names');
-    expect(recommendation.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/060-booking-recommendation-rank/schema.sql')));
+    expect(recommendation.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/061-booking-recommendation-rank/schema.sql')));
     const publicNames=DRVO_MIGRATIONS.find(m=>m.migrationKey==='booking-barber-display-names')!;
-    expect(publicNames.migrationId).toBe(61);
+    expect(publicNames.migrationId).toBe(62);
     expect(publicNames.dependencies).toContain('master-data-tenancy');
-    expect(publicNames.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/061-booking-barber-display-names/schema.sql')));
+    expect(publicNames.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/062-booking-barber-display-names/schema.sql')));
     const memberWallet=DRVO_MIGRATIONS.find((m)=>m.migrationKey==='cut-club-member-wallet-auth')!;
     expect(memberWallet.checksum).toBe(
       checksumFile(path.join(process.cwd(),'db/drvo-migrations/026-cut-club-member-wallet/schema.sql')),
