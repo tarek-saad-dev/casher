@@ -435,6 +435,7 @@ export async function resolveEmployeeDayPlan(args: {
   businessDate: string;
   source?: 'public' | 'operations' | 'admin';
   transaction?: Transaction;
+  installedSchemaOnly?: boolean;
 }): Promise<EmployeeDayPlan> {
   void args.source;
   const inputs = await loadEmployeeDayPlanInputsBatch({
@@ -442,6 +443,7 @@ export async function resolveEmployeeDayPlan(args: {
     empIds: [args.empId],
     businessDate: args.businessDate,
     transaction: args.transaction,
+    installedSchemaOnly:args.installedSchemaOnly,
   });
   return buildEmployeeDayPlanFromInputs({
     empId: args.empId,
@@ -457,6 +459,7 @@ export async function resolveEmployeeDayPlansBatch(args: {
   businessDate: string;
   source?: 'public' | 'operations' | 'admin';
   transaction?: Transaction;
+  installedSchemaOnly?: boolean;
 }): Promise<Map<number, EmployeeDayPlan>> {
   void args.source;
   const out = new Map<number, EmployeeDayPlan>();
@@ -467,6 +470,7 @@ export async function resolveEmployeeDayPlansBatch(args: {
     empIds: args.empIds,
     businessDate: args.businessDate,
     transaction: args.transaction,
+    installedSchemaOnly:args.installedSchemaOnly,
   });
 
   const seen = new Set<number>();

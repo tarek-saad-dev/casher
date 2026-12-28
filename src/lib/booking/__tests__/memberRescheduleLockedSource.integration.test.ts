@@ -1,0 +1,472 @@
+import { beforeAll, afterAll, describe, expect, it, vi } from 'vitest';
+import mssql from 'mssql';
+import {NextRequest} from 'next/server';
+import {randomUUID} from 'node:crypto';
+
+const enabled = process.env.CI === 'true' && process.env.CUT_CLUB_EPHEMERAL_SQL === '1' &&
+  process.env.CUT_CLUB_EPHEMERAL_HOST === '127.0.0.1';
+let pool: mssql.ConnectionPool | null = null;
+let competing: mssql.ConnectionPool | null = null;
+let allowFixturePool=false;
+vi.mock('server-only', () => ({}));
+vi.mock('@/lib/db', async () => ({
+  sql: (await import('mssql')).default,
+  getPool: async () => { if(allowFixturePool&&pool)return pool;throw Error('Locked source must not open a pool-side request'); },
+}));
+vi.mock('@/lib/integrations/drvowaClient', () => ({
+  sendDrvowaCutClubOtp: vi.fn(), verifyDrvowaCutClubOtp: vi.fn(),
+}));
+import { digestToken } from '@/lib/cut-club/memberOtp';
+import { readMemberRescheduleLockedSource } from '../memberRescheduleLockedSource';
+import { claimMemberRescheduleReceipt } from '../memberRescheduleReceipt';
+import { admitMemberRescheduleSource } from '../memberRescheduleAdmission';
+import { moveRegularMemberBookingInTx,readRegularMemberRescheduleCapabilityInTx } from '@/lib/bookingRescheduleCore';
+import { createLegacyWorkforceOccupancyAdapter } from '@/shared/workforce/internal/legacyAdapter';
+import { createSchedulingPortHooks } from '@/apps/booking/internal/schedulingPortAdapter';
+import type { BookingSchedulingPorts } from '@/apps/booking/public/ports';
+import { publishPlatformOutboxEvent } from '@/platform/outbox/publisher';
+import { businessDateTimeToEpochMs, shiftBusinessDate } from '@/lib/booking/domain/BusinessDate';
+import { getCairoBusinessDate } from '@/lib/businessDate';
+import { absoluteSlotStartsForInterval } from '../claims/slotClaimMath';
+import { loadWorkingWindowsBatch } from '@/lib/availability/loadWorkingWindowsBatch';
+import { POST as rescheduleRoute } from '@/app/api/public/cut-club/booking/reschedule/route';
+
+const tenant = '413d433e-f36b-1410-8820-009ec495c7e1';
+const foreign = '513d433e-f36b-1410-8820-009ec495c7e2';
+const account = '613d433e-f36b-1410-8820-009ec495c7e3';
+const liveToken = 'A'.repeat(43);
+const revokedToken = 'B'.repeat(43);
+const expiredToken = 'C'.repeat(43);
+const code = 'BK-AAAABB';
+const receiptCode = 'BK-FFFFFF';
+const originalStart = Date.parse('2026-12-28T16:00:00Z');
+const offer = { offerFingerprint: 'c'.repeat(64), branchCode: 'GLEEM', barberId: 9, workDate: '2026-12-28', dayOffset: 0 as const,
+  startMs: Date.parse('2026-12-28T17:00:00Z'), endMs: Date.parse('2026-12-28T17:30:00Z') };
+const key = 'receipt-request-000001';
+
+async function inTransaction<T>(fn: (tx: mssql.Transaction) => Promise<T>, isolation = mssql.ISOLATION_LEVEL.SERIALIZABLE) {
+  const tx = new mssql.Transaction(pool!);
+  await tx.begin(isolation);
+  try { return await fn(tx); } finally { await tx.rollback(); }
+}
+
+describe.skipIf(!enabled)('member move source evidence, disposable SQL only', () => {
+  beforeAll(async () => {
+    const password = process.env.CUT_CLUB_EPHEMERAL_AGENT_PASSWORD;
+    if (!password || process.env.DB_SERVER || process.env.CLOUD_DB_SERVER) throw Error('UNSAFE_SQL_FIXTURE_ENV');
+    const config: mssql.config = {
+      server: '127.0.0.1', port: 1433, database: 'last132_agent', user: 'drvo_agent', password,
+      options: { encrypt: false, trustServerCertificate: true },
+      pool: { max: 2, min: 0, idleTimeoutMillis: 2000 },
+    };
+    pool = await new mssql.ConnectionPool(config).connect();
+    competing = await new mssql.ConnectionPool(config).connect();
+    for (const p of [pool, competing]) {
+      const id = await p.request().query('SELECT DB_NAME() AS DbName, SUSER_SNAME() AS LoginName');
+      expect(id.recordset[0]).toMatchObject({ DbName: 'last132_agent', LoginName: 'drvo_agent' });
+    }
+    await pool.request().query(`
+      CREATE TABLE dbo.TblBranch(BranchID INT PRIMARY KEY, BranchCode NVARCHAR(32) NOT NULL);
+      CREATE TABLE dbo.Location(LocationID UNIQUEIDENTIFIER NOT NULL DEFAULT NEWID() PRIMARY KEY,
+        TenantId UNIQUEIDENTIFIER NOT NULL, LegacyBranchId INT NOT NULL, Status NVARCHAR(16) NOT NULL);
+      CREATE TABLE dbo.Bookings(BookingID INT PRIMARY KEY, BookingCode NVARCHAR(32) NOT NULL,
+        ClientID INT NOT NULL, BranchID INT NOT NULL, AssignedEmpID INT NOT NULL, Status NVARCHAR(30) NOT NULL,
+        AbsoluteStartUtc DATETIME2(3) NULL, AbsoluteEndUtc DATETIME2(3) NULL,
+        PublicWorkDate DATE NULL, PublicDayOffset TINYINT NULL, ConvertedInvID INT NULL,
+        ConvertedInvType NVARCHAR(50) NULL, QueueTicketID INT NULL);
+      CREATE TABLE dbo.BookingServices(BookingServiceID INT PRIMARY KEY, BookingID INT NOT NULL,
+        ProID INT NOT NULL, EmpID INT NULL, Qty DECIMAL(10,2) NOT NULL, Price DECIMAL(10,2) NOT NULL,
+        DurationMinutes INT NULL);
+      CREATE INDEX IX_MemberMoveFixture_BookingServices ON dbo.BookingServices(BookingID);
+      ALTER TABLE dbo.Bookings ADD BookingDate DATE NULL, StartTime TIME NULL, EndTime TIME NULL,
+        Source NVARCHAR(30) NULL, Notes NVARCHAR(500) NULL, PublicCancelledAtUtc DATETIME2 NULL;
+      CREATE TABLE dbo.TblinvServHead(BranchID INT,ClientID INT,invDate DATE,invType NVARCHAR(20));
+      CREATE TABLE dbo.TblBookingCashierHandoff(BookingID INT);
+      CREATE TABLE dbo.BookingOfferRedemption(BookingID INT);
+      CREATE TABLE dbo.TblBookingAddonTransferRequest(BookingID INT,RequestID INT,StartAtUtc DATETIME2,EndAtUtc DATETIME2,AssignedEmpID INT,Status NVARCHAR(20));
+      ALTER TABLE dbo.Bookings ADD UpdatedAt DATETIME2 NULL;
+      ALTER TABLE dbo.TblBranch ADD IsActive BIT,PublicBookingEnabled BIT,LifecycleStatus NVARCHAR(30);
+      CREATE TABLE dbo.QueueBookingSettings(BranchID INT,SalonName NVARCHAR(50),Timezone NVARCHAR(50),Currency NVARCHAR(10),BookingEnabled BIT,AllowSpecificBarber BIT,AllowNearestBarber BIT,DefaultMode NVARCHAR(30),SlotIntervalMinutes INT,MaxBookingDaysAhead INT,MinNoticeMinutes INT,DefaultServiceDurationMinutes INT,DefaultServiceMinutes INT);
+      INSERT dbo.QueueBookingSettings VALUES(1,N'CUT Fixture',N'Africa/Cairo',N'EGP',1,1,1,N'specific',15,14,30,30,30),(0,N'Other fixture',N'Asia/Tokyo',N'JPY',0,0,0,N'nearest',30,1,120,90,90);
+      CREATE TABLE dbo.TblEmp(EmpID INT PRIMARY KEY,TenantId UNIQUEIDENTIFIER,EmpName NVARCHAR(80),Job NVARCHAR(50),isActive BIT,EmploymentType NVARCHAR(40),IsAttendanceExempt BIT,DefaultCheckInTime TIME,DefaultCheckOutTime TIME);
+      INSERT dbo.TblEmp VALUES(9,'413d433e-f36b-1410-8820-009ec495c7e1',N'Kareem',N'Barber',1,N'full_time',0,'09:00','23:00');
+      CREATE TABLE dbo.TblEmpBranchAssignment(EmpID INT,BranchID INT,IsActive BIT,CanReceiveBookings BIT,EffectiveFrom DATE,EffectiveTo DATE NULL);
+      INSERT dbo.TblEmpBranchAssignment VALUES(9,1,1,1,'2020-01-01',NULL);
+      CREATE TABLE dbo.TblPro(ProID INT PRIMARY KEY,TenantId UNIQUEIDENTIFIER,ProName NVARCHAR(80),ProNameAr NVARCHAR(80),SPrice1 DECIMAL(12,2),DurationMinutes INT,isDeleted BIT,ProType NVARCHAR(20),CatID INT);
+      CREATE TABLE dbo.TblCat(CatID INT,TenantId UNIQUEIDENTIFIER,CatName NVARCHAR(80),CatType NVARCHAR(20));
+      INSERT dbo.TblCat VALUES(1,'413d433e-f36b-1410-8820-009ec495c7e1',N'Hair Cut',N'service');
+      INSERT dbo.TblPro VALUES(77,'413d433e-f36b-1410-8820-009ec495c7e1',N'Hair Cut',N'حلاقة الشعر',200,30,0,N'service',1);
+      CREATE TABLE dbo.TblEmpBranchWorkSchedule(ScheduleID INT IDENTITY PRIMARY KEY,EmpID INT,BranchID INT,DayOfWeek TINYINT,IsWorking BIT,StartTime TIME,EndTime TIME,IsActive BIT,EffectiveFrom DATE,EffectiveTo DATE NULL);
+      INSERT dbo.TblEmpBranchWorkSchedule(EmpID,BranchID,DayOfWeek,IsWorking,StartTime,EndTime,IsActive,EffectiveFrom)
+        SELECT 9,1,d,1,'09:00','23:00',1,'2020-01-01' FROM(VALUES(0),(1),(2),(3),(4),(5),(6))v(d);
+      CREATE TABLE dbo.TblEmpTemporaryBranchTransfer(EmpID INT,FromBranchID INT,ToBranchID INT,WorkDate DATE,IsActive BIT,StartTime TIME,EndTime TIME);
+      CREATE TABLE dbo.TblEmpWorkSchedule(EmpID INT,DayOfWeek TINYINT,IsWorkingDay BIT,StartTime TIME,EndTime TIME);
+      CREATE TABLE dbo.TblEmpScheduleOverrides(OverrideID INT,EmpID INT,OverrideDate DATE,Type NVARCHAR(30),StartTime TIME,EndTime TIME,Reason NVARCHAR(100),IsActive BIT,CreatedAt DATETIME2,CreatedBy NVARCHAR(50));
+      CREATE TABLE dbo.TblEmpAttendance(EmpID INT,WorkDate DATE,Status NVARCHAR(20),CheckInTime TIME,CheckOutTime TIME,ScheduledStartTime TIME,ScheduledEndTime TIME);
+      CREATE TABLE dbo.TblEmpDayOff(EmpID INT,OffDate DATE,IsDeleted BIT);
+      CREATE TABLE dbo.TblEmpDailyAdjustment(AdjustmentID INT,BranchID INT,EmpID INT,BusinessDate DATE,AdjustmentType NVARCHAR(40),ReasonCode NVARCHAR(40),ReasonText NVARCHAR(100),Source NVARCHAR(40),CreatedBy INT,CreatedAt DATETIME2,Version INT,IsActive BIT,CancelledAt DATETIME2);
+      CREATE TABLE dbo.TblEmpDailyAdjustmentWindow(AdjustmentWindowID INT,AdjustmentID INT,StartTime TIME,EndTime TIME,EndDayOffset INT,SortOrder INT);
+      CREATE TABLE dbo.TblBranchExceptionalHours(ExceptionID INT,BranchID INT,BusinessDate DATE,IsClosed BIT,OpenTime TIME,CloseTime TIME,EndDayOffset INT,IsActive BIT,CancelledAt DATETIME2);
+      CREATE TABLE dbo.QueueTickets(QueueTicketID INT,TicketCode NVARCHAR(32),TicketNumber INT,Status NVARCHAR(20),EmpID INT,ServiceStartedAt DATETIME2,EstimatedStartTime DATETIME2,QueueDate DATE,CreatedTime DATETIME2);
+      CREATE TABLE dbo.QueueTicketServices(QueueTicketID INT,DurationMinutes INT);
+      CREATE TABLE dbo.TblBookingHold(HoldID INT,BranchID INT,EmpID INT,StartAt DATETIME2,EndAt DATETIME2,Status NVARCHAR(20),ExpiresAt DATETIME2,HoldKey NVARCHAR(200));
+      CREATE TABLE dbo.TblBookingSlotClaim(ClaimID BIGINT IDENTITY PRIMARY KEY,EmpID INT,BranchID INT,AbsoluteSlotStartUtc DATETIME2,ClaimType NVARCHAR(16),HoldToken NVARCHAR(80),BookingID INT,OwnerKey NVARCHAR(120),ExpiresAtUtc DATETIME2,CreatedAtUtc DATETIME2 DEFAULT SYSUTCDATETIME(),UNIQUE(EmpID,AbsoluteSlotStartUtc));
+      IF OBJECT_ID(N'dbo.TenantAppEntitlement',N'U') IS NULL CREATE TABLE dbo.TenantAppEntitlement(TenantId UNIQUEIDENTIFIER,AppCode NVARCHAR(64),Status NVARCHAR(20),Source NVARCHAR(20),InstalledAt DATETIME2,DisabledAt DATETIME2);
+      IF NOT EXISTS(SELECT 1 FROM dbo.TenantAppEntitlement WHERE AppCode=N'booking' AND TenantId='413d433e-f36b-1410-8820-009ec495c7e1') INSERT dbo.TenantAppEntitlement(TenantId,AppCode,Status,Source,InstalledAt) VALUES('413d433e-f36b-1410-8820-009ec495c7e1',N'booking',N'installed',N'fixture',SYSUTCDATETIME());
+      UPDATE dbo.TenantAppEntitlement SET Status=N'installed' WHERE AppCode=N'booking' AND TenantId='413d433e-f36b-1410-8820-009ec495c7e1';
+      IF OBJECT_ID(N'dbo.PlatformOutbox',N'U') IS NULL CREATE TABLE dbo.PlatformOutbox(Id BIGINT IDENTITY PRIMARY KEY,TenantId UNIQUEIDENTIFIER,AggregateType NVARCHAR(64),AggregateId NVARCHAR(128),EventType NVARCHAR(128),Payload NVARCHAR(MAX),IdempotencyKey NVARCHAR(256),CorrelationId NVARCHAR(128),OccurredAt DATETIME2,Status NVARCHAR(32),Attempts INT);
+      IF COL_LENGTH(N'dbo.TblClientInventory',N'UsedBookingID') IS NULL ALTER TABLE dbo.TblClientInventory ADD UsedBookingID INT NULL;
+      CREATE TABLE dbo.TblPublicBookingRescheduleRequest(
+        RescheduleRequestID BIGINT IDENTITY(1,1) PRIMARY KEY,
+        IdempotencyKey NVARCHAR(128) NOT NULL UNIQUE, RequestFingerprint CHAR(64) NOT NULL,
+        BookingCode NVARCHAR(32) NOT NULL, Status NVARCHAR(24) NOT NULL,
+        ResponseJson NVARCHAR(MAX) NULL, LastErrorCode NVARCHAR(64) NULL,
+        NotificationSent BIT NOT NULL DEFAULT(0), CreatedAt DATETIME2(0) NOT NULL DEFAULT SYSUTCDATETIME(),
+        CompletedAt DATETIME2(0) NULL);
+      INSERT dbo.TblBranch(BranchID,BranchCode,IsActive,PublicBookingEnabled,LifecycleStatus) VALUES (1,N'GLEEM',1,1,N'PUBLIC_LIVE'),(2,N'FOREIGN',1,1,N'PUBLIC_LIVE'),(3,N'INACTIVE',0,0,N'SETUP');
+      INSERT dbo.Location(TenantId,LegacyBranchId,Status) VALUES
+        ('${tenant}',1,N'active'),('${foreign}',2,N'active'),('${tenant}',3,N'inactive');
+      INSERT dbo.Bookings(BookingID,BookingCode,ClientID,BranchID,AssignedEmpID,Status,AbsoluteStartUtc,AbsoluteEndUtc,PublicWorkDate,PublicDayOffset,ConvertedInvID,ConvertedInvType,QueueTicketID) VALUES
+        (100,N'${code}',7,1,9,N'confirmed','2026-12-28T16:00:00','2026-12-28T16:30:00','2026-12-28',0,NULL,NULL,NULL),
+        (101,N'BK-BBBBBB',8,1,9,N'confirmed','2026-12-28T16:00:00','2026-12-28T16:30:00','2026-12-28',0,NULL,NULL,NULL),
+        (102,N'BK-CCCCCC',7,2,9,N'confirmed','2026-12-28T16:00:00','2026-12-28T16:30:00','2026-12-28',0,NULL,NULL,NULL),
+        (103,N'BK-DDDDDD',7,3,9,N'confirmed','2026-12-28T16:00:00','2026-12-28T16:30:00','2026-12-28',0,NULL,NULL,NULL),
+        (104,N'BK-EEEEEE',7,1,9,N'confirmed','2026-12-28T16:00:00','2026-12-28T16:30:00','2026-12-28',0,NULL,NULL,NULL),
+        (105,N'BK-EEEEEE',7,1,9,N'confirmed','2026-12-28T16:00:00','2026-12-28T16:30:00','2026-12-28',0,NULL,NULL,NULL),
+        (106,N'BK-FFFFFF',7,1,9,N'confirmed','2026-12-28T16:00:00','2026-12-28T16:30:00','2026-12-28',0,NULL,NULL,NULL);
+      INSERT dbo.BookingServices VALUES (1000,100,77,9,1,200,30),(1006,106,77,9,1,200,30);
+      INSERT dbo.CutClubMemberAccount(AccountID,TenantId,PhoneNormalized,LegacyClientID,LinkStatus,
+        LinkApprovedBy,LinkApprovedAtUtc,LinkProofType)
+        VALUES ('${account}','${tenant}',N'201557994946',7,N'ACTIVE',1,SYSUTCDATETIME(),N'IN_PERSON_ID');
+    `);
+    await pool.request().input('live', mssql.Char(64), digestToken(liveToken))
+      .input('revoked', mssql.Char(64), digestToken(revokedToken))
+      .input('expired', mssql.Char(64), digestToken(expiredToken)).query(`
+        INSERT dbo.CutClubCustomerSession(TokenDigest,TenantId,AccountID,ExpiresAtUtc,RevokedAtUtc) VALUES
+          (@live,'${tenant}','${account}',DATEADD(HOUR,1,SYSUTCDATETIME()),NULL),
+          (@revoked,'${tenant}','${account}',DATEADD(HOUR,1,SYSUTCDATETIME()),SYSUTCDATETIME()),
+          (@expired,'${tenant}','${account}',DATEADD(HOUR,-1,SYSUTCDATETIME()),NULL);
+      `);
+  });
+
+  afterAll(async () => { await competing?.close(); await pool?.close(); });
+
+  it('binds verified owner and exact source + service rows on the caller transaction, without asserting write eligibility', async () => {
+    const result = await inTransaction(tx => readMemberRescheduleLockedSource(tx, liveToken, code));
+    expect(result).toMatchObject({
+      owner: { tenantId: tenant, accountId: account, clientId: 7, active: true },
+      booking: { bookingId: 100, branchId: 1, branchCode: 'GLEEM', status: 'confirmed' },
+      serviceRows: [{ lineId: 1000, serviceId: 77, employeeId: 9, quantity: 1, price: 200, durationMinutes: 30 }],
+      financialEligibility: 'unknown', linkedReservations: 'unknown',
+    });
+  });
+
+  const binding={ sessionToken:liveToken,tenantId:tenant,accountId:account,clientId:7,phone:'01557994946' };
+  async function coherentSource(tx:mssql.Transaction) {
+    const start=new Date(Date.now()+86400000); start.setUTCSeconds(0,0);
+    const end=new Date(start.getTime()+1800000);
+    const cairo=(d:Date)=>{ const p=new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(d);
+      const v=(k:string)=>p.find(x=>x.type===k)!.value; return {date:v('year')+'-'+v('month')+'-'+v('day'),time:v('hour')+':'+v('minute')}; };
+    const a=cairo(start), b=cairo(end);
+    await tx.request().input('start',mssql.DateTime2,start).input('end',mssql.DateTime2,end)
+      .input('date',mssql.Date,a.date).input('s',mssql.NVarChar(5),a.time).input('e',mssql.NVarChar(5),b.time)
+      .query("UPDATE dbo.Bookings SET AbsoluteStartUtc=@start,AbsoluteEndUtc=@end,BookingDate=@date,PublicWorkDate=@date,PublicDayOffset=0,StartTime=CONVERT(time,@s),EndTime=CONVERT(time,@e),Source=N'website' WHERE BookingID=100");
+  }
+  it('composes reviewed lifecycle admission and exact retained terms for a coherent regular source',async()=>{
+    await inTransaction(async tx=>{
+      await coherentSource(tx);
+      const proved=await admitMemberRescheduleSource(tx,binding,code);
+      expect(proved).toMatchObject({financialEligibility:'clear',linkedReservations:'clear',writeEligibility:'SCHEDULING_UNPROVEN',revision:{durationMinutes:30}});
+    });
+  });
+  it('refuses linked offers, legacy rescheduled status and queued sources through shared admission',async()=>{
+    for(const mutation of [
+      'INSERT dbo.BookingOfferRedemption VALUES(100)',
+      "UPDATE dbo.Bookings SET Status=N'rescheduled' WHERE BookingID=100",
+      'UPDATE dbo.Bookings SET QueueTicketID=12 WHERE BookingID=100',
+    ]) await inTransaction(async tx=>{
+      await coherentSource(tx);
+      await tx.request().query(mutation);
+      await expect(admitMemberRescheduleSource(tx,binding,code)).rejects.toThrow();
+    });
+  });
+  it.each(['BK-BBBBBB', 'BK-CCCCCC', 'BK-DDDDDD', 'BK-EEEEEE'])('rejects non-owned or unproven case %s', async other =>
+    expect(await inTransaction(tx => readMemberRescheduleLockedSource(tx, liveToken, other))).toBeNull());
+
+  it.each([revokedToken, expiredToken, null])('rejects inactive session', async token =>
+    expect(await inTransaction(tx => readMemberRescheduleLockedSource(tx, token, code))).toBeNull());
+
+  it('refuses a transaction without serializable isolation', async () =>
+    expect(await inTransaction(tx => readMemberRescheduleLockedSource(tx, liveToken, code), mssql.ISOLATION_LEVEL.READ_COMMITTED)).toBeNull());
+
+  it('holds a booking row update lock until caller rollback', async () => {
+    await inTransaction(async tx => {
+      expect(await readMemberRescheduleLockedSource(tx, liveToken, code)).not.toBeNull();
+      const outsider = new mssql.Transaction(competing!);
+      await outsider.begin();
+      try {
+        await expect(outsider.request().query(
+          "SET LOCK_TIMEOUT 300; UPDATE dbo.Bookings SET Status=N'cancelled' WHERE BookingID=100;"
+        )).rejects.toMatchObject({ number: 1222 });
+      } finally { await outsider.rollback(); }
+    });
+    const actual = await pool!.request().query('SELECT Status FROM dbo.Bookings WHERE BookingID=100');
+    expect(actual.recordset[0]?.Status).toBe('confirmed');
+  });
+
+  it('holds selected service rows against concurrent changes until rollback', async () => {
+    await inTransaction(async tx => {
+      expect(await readMemberRescheduleLockedSource(tx, liveToken, code)).not.toBeNull();
+      const outsider = new mssql.Transaction(competing!);
+      await outsider.begin();
+      try {
+        await expect(outsider.request().query(
+          'SET LOCK_TIMEOUT 300; UPDATE dbo.BookingServices SET Price=1 WHERE BookingServiceID=1000;'
+        )).rejects.toMatchObject({ number: 1222 });
+      } finally { await outsider.rollback(); }
+    });
+    const actual = await pool!.request().query('SELECT Price FROM dbo.BookingServices WHERE BookingServiceID=1000');
+    expect(Number(actual.recordset[0]?.Price)).toBe(200);
+  });
+  // Only this disposable fixture simulates a successful appointment mutation.
+  // Production scheduling is NOT implemented by the receipt helper.
+  async function syntheticMove(tx: mssql.Transaction) {
+    await tx.request().input('start', mssql.DateTime2, new Date(offer.startMs))
+      .input('end', mssql.DateTime2, new Date(offer.endMs))
+      .query('UPDATE dbo.Bookings SET AbsoluteStartUtc=@start,AbsoluteEndUtc=@end WHERE BookingID=106');
+  }
+  async function receiptRows() {
+    return (await pool!.request().query('SELECT Status,ResponseJson FROM dbo.TblPublicBookingRescheduleRequest')).recordset;
+  }
+  async function actualStart() {
+    return new Date((await pool!.request().query('SELECT AbsoluteStartUtc AS Start FROM dbo.Bookings WHERE BookingID=106')).recordset[0].Start).getTime();
+  }
+
+  it('does not certify a receipt when the source has not changed to the exact approved target', async () => {
+    await inTransaction(async tx => {
+      const claim = await claimMemberRescheduleReceipt(tx, liveToken, receiptCode, key, offer);
+      if (claim.kind !== 'claimed') throw Error('expected fresh receipt');
+      await expect(claim.complete()).rejects.toThrow('MOVE_RESULT_NOT_PROVEN');
+    });
+    expect(await receiptRows()).toHaveLength(0);
+    expect(await actualStart()).toBe(originalStart);
+  });
+
+  it('rolls back booking and completed receipt together and allows exact retry', async () => {
+    await inTransaction(async tx => {
+      const claim = await claimMemberRescheduleReceipt(tx, liveToken, receiptCode, key, offer);
+      if (claim.kind !== 'claimed') throw Error('expected fresh receipt');
+      await syntheticMove(tx);
+      expect(await claim.complete()).toMatchObject({ bookingCode: receiptCode, ...{
+        branchCode: offer.branchCode, barberId: offer.barberId, startMs: offer.startMs, endMs: offer.endMs,
+      } });
+    });
+    expect(await receiptRows()).toHaveLength(0);
+    expect(await actualStart()).toBe(originalStart);
+    expect((await inTransaction(tx => claimMemberRescheduleReceipt(tx, liveToken, receiptCode, key, offer))).kind)
+      .toBe('claimed');
+    expect(await receiptRows()).toHaveLength(0);
+  });
+
+  it('commits one receipt with the actual synthetic move and replays only the exact request', async () => {
+    const tx = new mssql.Transaction(pool!);
+    await tx.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);
+    try {
+      const claim = await claimMemberRescheduleReceipt(tx, liveToken, receiptCode, key, offer);
+      if (claim.kind !== 'claimed') throw Error('expected fresh receipt');
+      await syntheticMove(tx);
+      await claim.complete();
+      await tx.commit();
+    } catch (error) {
+      try { await tx.rollback(); } catch { /* already closed */ }
+      throw error;
+    }
+    expect(await actualStart()).toBe(offer.startMs);
+    expect(await receiptRows()).toHaveLength(1);
+    expect((await receiptRows())[0].Status).toBe('COMPLETED');
+    const replay = await inTransaction(tx => claimMemberRescheduleReceipt(tx, liveToken, receiptCode, key, offer));
+    expect(replay).toMatchObject({ kind: 'replay', receipt: { bookingCode: receiptCode, startMs: offer.startMs } });
+    await expect(inTransaction(tx => claimMemberRescheduleReceipt(tx, liveToken, receiptCode, key, { ...offer, offerFingerprint: 'd'.repeat(64) })))
+      .rejects.toThrow('IDEMPOTENCY_CONFLICT');
+    await expect(inTransaction(tx => claimMemberRescheduleReceipt(tx, liveToken, code, key, offer)))
+      .rejects.toThrow('IDEMPOTENCY_CONFLICT');
+    await expect(inTransaction(tx => claimMemberRescheduleReceipt(tx, revokedToken, receiptCode, key, offer)))
+      .rejects.toThrow('NOT_AUTHORIZED');
+    expect(await receiptRows()).toHaveLength(1);
+    for(const mutation of ["UPDATE dbo.Bookings SET Status=N'cancelled' WHERE BookingID=106","UPDATE dbo.BookingServices SET Price=199 WHERE BookingID=106"]){
+      await inTransaction(async tx=>{
+        await tx.request().query(mutation);
+        await expect(claimMemberRescheduleReceipt(tx,liveToken,receiptCode,key,offer)).rejects.toThrow('REPLAY_STALE');
+      });
+    }
+  });
+
+  it('fails closed if the receipt table was not provisioned; no runtime DDL', async () => {
+    await inTransaction(async tx => {
+      await tx.request().query('DROP TABLE dbo.TblPublicBookingRescheduleRequest');
+      await expect(claimMemberRescheduleReceipt(tx, liveToken, receiptCode, 'other-request-000002', offer))
+        .rejects.toThrow('RECEIPT_SCHEMA_REQUIRED');
+      const found = await tx.request().query("SELECT OBJECT_ID(N'dbo.TblPublicBookingRescheduleRequest',N'U') AS Existing");
+      expect(found.recordset[0].Existing).toBeNull();
+    });
+    expect(await receiptRows()).toHaveLength(1);
+  });
+
+  const hooks=createSchedulingPortHooks({
+    tenantId:tenant,actor:{actorType:'customer',actorId:account,tenantId:tenant,membershipId:null,viewLocationId:null},
+    occupancy:createLegacyWorkforceOccupancyAdapter(tenant),
+    publishOutbox:(tx,event)=>publishPlatformOutboxEvent(tx,{tenantId:tenant,...event}),
+  } as BookingSchedulingPorts);
+  async function prepareCanonicalMove(tx:mssql.Transaction) {
+    const day=shiftBusinessDate(getCairoBusinessDate(),1);
+    const startMs=businessDateTimeToEpochMs({businessDate:day,clockTimeHhmm:'14:00',calendarDayOffset:0});
+    await tx.request().input('day',mssql.Date,day).input('start',mssql.DateTime2,new Date(startMs)).input('end',mssql.DateTime2,new Date(startMs+1800000))
+      .query("UPDATE dbo.Bookings SET BookingDate=@day,PublicWorkDate=@day,PublicDayOffset=0,StartTime='14:00',EndTime='14:30',AbsoluteStartUtc=@start,AbsoluteEndUtc=@end,Source=N'website' WHERE BookingID=100;DELETE FROM dbo.TblBookingSlotClaim WHERE BookingID=100");
+    for(const ms of absoluteSlotStartsForInterval({startAt:new Date(startMs),endAt:new Date(startMs+1800000)})){
+      await tx.request().input('slot',mssql.DateTime2,new Date(ms)).query("INSERT dbo.TblBookingSlotClaim(EmpID,BranchID,AbsoluteSlotStartUtc,ClaimType,BookingID) VALUES(9,1,@slot,N'BOOKING',100)");
+    }
+    const admitted=await admitMemberRescheduleSource(tx,binding,code);
+    const targetStart=businessDateTimeToEpochMs({businessDate:day,clockTimeHhmm:'15:00',calendarDayOffset:0});
+    const approvedOffer={tenantId:tenant,accountId:account,clientId:7,bookingCode:code,sourceRevision:admitted.revision.sourceRevision,serviceTermsFingerprint:admitted.revision.serviceTermsFingerprint,branchCode:'GLEEM',barberId:9,workDate:day,time:'15:00',dayOffset:0 as const,startMs:targetStart,endMs:targetStart+1800000,expiresAtMs:Date.now()+240000};
+    return {member:binding,bookingCode:code,requestKey:'canonical-move-000001',offerFingerprint:'e'.repeat(64),approvedOffer,schedulingPortHooks:hooks};
+  }
+  it('cold strict weekly read fails on missing canonical table without DDL or legacy fallback',async()=>{
+    await inTransaction(async tx=>{
+      await tx.request().query("DROP TABLE dbo.TblEmpBranchWorkSchedule; INSERT dbo.TblEmpWorkSchedule VALUES(9,0,1,'09:00','23:00')");
+      await expect(loadWorkingWindowsBatch(tx as unknown as mssql.ConnectionPool,[9],0,{branchId:1,workDate:'2026-12-28',installedSchemaOnly:true})).rejects.toThrow();
+      const schema=await tx.request().query("SELECT OBJECT_ID(N'dbo.TblEmpBranchWorkSchedule',N'U') AS id");
+      expect(schema.recordset[0].id).toBeNull();
+    });
+  });
+  it('runs actual canonical scheduler, claims, row writer and outbox in one transaction and rolls the entire move back',async()=>{
+    process.env.BOOKING_V2_SLOT_CLAIMS_MODE='enforce';
+    await inTransaction(async tx=>{
+      const input=await prepareCanonicalMove(tx);
+      const result=await moveRegularMemberBookingInTx(tx,input);
+      expect(result).toMatchObject({replay:false,receipt:{bookingCode:code,startMs:input.approvedOffer.startMs}});
+      const proof=await tx.request().query("SELECT Status,BookingID,AbsoluteStartUtc FROM dbo.Bookings WHERE BookingID=100; SELECT COUNT(*) n FROM dbo.PlatformOutbox WHERE AggregateId='100' AND EventType='booking.rescheduled';SELECT COUNT(*) n FROM dbo.TblPublicBookingRescheduleRequest WHERE BookingCode='"+code+"' AND Status='COMPLETED';");
+      const sets=proof.recordsets as Array<Array<Record<string,unknown>>>;
+      expect(sets[0][0]).toMatchObject({Status:'confirmed',BookingID:100});
+      expect(sets[1][0].n).toBe(1);expect(sets[2][0].n).toBe(1);
+    });
+    const after=await pool!.request().query("SELECT COUNT(*) n FROM dbo.PlatformOutbox WHERE AggregateId='100';SELECT COUNT(*) n FROM dbo.TblBookingSlotClaim WHERE BookingID=100;");
+    const sets=after.recordsets as Array<Array<Record<string,unknown>>>;
+    expect(sets[0][0].n).toBe(0);expect(sets[1][0].n).toBe(0);
+  });
+
+  it('denies active hold at target and missing strict override schema without completing receipt',async()=>{
+    for(const obstruction of ['hold','schema']){
+      await inTransaction(async tx=>{
+        const input=await prepareCanonicalMove(tx);
+        if(obstruction==='schema')await tx.request().query('DROP TABLE dbo.TblEmpScheduleOverrides');
+        else await tx.request().input('start',mssql.DateTime2,new Date(input.approvedOffer.startMs)).input('end',mssql.DateTime2,new Date(input.approvedOffer.endMs))
+          .query("INSERT dbo.TblBookingHold VALUES(1,1,9,@start,@end,N'active',DATEADD(MINUTE,10,SYSUTCDATETIME()),N'fixture-other-hold')");
+        await expect(moveRegularMemberBookingInTx(tx,input)).rejects.toThrow();
+        const pending=await tx.request().query("SELECT COUNT(*) n FROM dbo.TblPublicBookingRescheduleRequest WHERE BookingCode='BK-AAAABB' AND Status='COMPLETED'");
+        expect(pending.recordset[0].n).toBe(0);
+        if(obstruction==='schema')expect((await tx.request().query("SELECT OBJECT_ID(N'dbo.TblEmpScheduleOverrides',N'U') id")).recordset[0].id).toBeNull();
+      });
+    }
+  });
+  it('commits exactly one canonical move under concurrent exact requests and durable replay',async()=>{
+    const seed=new mssql.Transaction(pool!);await seed.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);
+    let input:Awaited<ReturnType<typeof prepareCanonicalMove>>;
+    try{input=await prepareCanonicalMove(seed);await seed.commit();}catch(err){await seed.rollback();throw err;}
+    const run=async(p:mssql.ConnectionPool,request=input)=>{
+      const tx=new mssql.Transaction(p);await tx.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);
+      try{const result=await moveRegularMemberBookingInTx(tx,request);await tx.commit();return result;}
+      catch(err){try{await tx.rollback();}catch{}throw err;}
+    };
+    await expect(run(pool!,{...input,member:{...binding,accountId:'113d433e-f36b-1410-8820-009ec495c7e3'}})).rejects.toThrow('NOT_AUTHORIZED');
+    const settled=await Promise.allSettled([run(pool!),run(competing!)]);
+    expect(settled.some(r=>r.status==='fulfilled'&&!r.value.replay)).toBe(true);
+    const replay=await run(pool!);expect(replay).toMatchObject({replay:true,receipt:{bookingCode:code,startMs:input.approvedOffer.startMs}});
+    await expect(run(pool!,{...input,offerFingerprint:'f'.repeat(64)})).rejects.toThrow('IDEMPOTENCY_CONFLICT');
+    const proof=await pool!.request().query("SELECT BookingID,Status,AbsoluteStartUtc FROM dbo.Bookings WHERE BookingID=100;SELECT COUNT(*) n FROM dbo.PlatformOutbox WHERE AggregateId='100' AND EventType='booking.rescheduled';SELECT COUNT(*) n FROM dbo.TblPublicBookingRescheduleRequest WHERE BookingCode='BK-AAAABB' AND Status='COMPLETED';SELECT AbsoluteSlotStartUtc FROM dbo.TblBookingSlotClaim WHERE BookingID=100 ORDER BY AbsoluteSlotStartUtc");
+    const sets=proof.recordsets as Array<Array<Record<string,unknown>>>;
+    expect(sets[0][0]).toMatchObject({BookingID:100,Status:'confirmed',AbsoluteStartUtc:new Date(input.approvedOffer.startMs)});
+    expect(sets[1][0].n).toBe(1);expect(sets[2][0].n).toBe(1);
+    expect(sets[3].map(r=>new Date(String(r.AbsoluteSlotStartUtc)).getTime())).toEqual(absoluteSlotStartsForInterval({startAt:new Date(input.approvedOffer.startMs),endAt:new Date(input.approvedOffer.endMs)}));
+  },30000);
+
+  it('signed route preview is read-only and confirmation uses exact real canonical transaction and replay',async()=>{
+    const seed=new mssql.Transaction(pool!);await seed.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);
+    let input:Awaited<ReturnType<typeof prepareCanonicalMove>>;
+    try{input=await prepareCanonicalMove(seed);await seed.commit();}catch(err){await seed.rollback();throw err;}
+    const bff='fixture-only-member-booking-bff-key-123456789012345';
+    const before=Number((await pool!.request().query("SELECT COUNT(*) n FROM dbo.PlatformOutbox WHERE AggregateId='100' AND EventType='booking.rescheduled'")).recordset[0].n);
+    const request=(body:unknown,auth=bff,session=liveToken)=>rescheduleRoute(new NextRequest('https://fixture.example/api/public/cut-club/booking/reschedule',{method:'POST',headers:{authorization:'Bearer '+auth,'x-cut-club-session':session,'content-type':'application/json'},body:JSON.stringify(body)}));
+    const preview={action:'preview',code,workDate:input.approvedOffer.workDate,time:'15:00',dayOffset:0};
+    process.env.CUT_CLUB_BFF_SHARED_KEY=bff;
+    process.env.SESSION_SECRET='fixture-only-explicit-signing-secret-00000';
+    process.env.CUT_CLUB_MEMBER_RESCHEDULE_ENABLED='false';
+    allowFixturePool=true;
+    try{
+      expect((await request(preview)).status).toBe(503);
+      process.env.CUT_CLUB_MEMBER_RESCHEDULE_ENABLED='true';
+      expect((await request(preview,'wrong-key')).status).toBe(401);
+      expect((await request({...preview,tenantId:foreign})).status).toBe(400);
+      expect((await request(preview,bff,revokedToken)).status).toBe(404);
+      const p=await request(preview);expect(p.status).toBe(200);
+      const body=await p.json();expect(body).toMatchObject({ok:true,preview:{code,time:'15:00',durationMinutes:30}});
+      expect(JSON.stringify(body)).not.toContain(account);
+      expect((await pool!.request().query("SELECT COUNT(*) n FROM dbo.PlatformOutbox WHERE AggregateId='100' AND EventType='booking.rescheduled'")).recordset[0].n).toBe(before);
+      const confirm={action:'confirm',code,offerToken:body.preview.offerToken,requestId:randomUUID()};
+      const result=await request(confirm);expect(result.status).toBe(200);expect(await result.json()).toMatchObject({ok:true,reschedule:{code,status:'confirmed',time:'15:00',idempotentReplay:false}});
+      const replay=await request(confirm);expect(replay.status).toBe(200);expect(await replay.json()).toMatchObject({reschedule:{idempotentReplay:true}});
+      const proof=await pool!.request().query("SELECT COUNT(*) n FROM dbo.PlatformOutbox WHERE AggregateId='100' AND EventType='booking.rescheduled'");
+      expect(proof.recordset[0].n).toBe(before+1);
+      const secondPreview=await request({...preview,time:'16:00'});expect(secondPreview.status).toBe(200);
+      const secondBody=await secondPreview.json(),secondConfirm={...confirm,requestId:randomUUID(),offerToken:secondBody.preview.offerToken};
+      expect((await request(secondConfirm)).status).toBe(200);
+      const stale=await request(confirm);expect(stale.status).toBe(409);expect(await stale.json()).toMatchObject({code:'RESCHEDULE_REFRESH_REQUIRED'});
+      const newer=await pool!.request().query("SELECT CONVERT(varchar(5),StartTime,108) AS t FROM dbo.Bookings WHERE BookingID=100;SELECT COUNT(*) n FROM dbo.PlatformOutbox WHERE AggregateId='100' AND EventType='booking.rescheduled'");
+      const sets=newer.recordsets as Array<Array<Record<string,unknown>>>;
+      expect(sets[0][0].t).toBe('16:00');expect(sets[1][0].n).toBe(before+2);
+
+    }finally{allowFixturePool=false;process.env.CUT_CLUB_MEMBER_RESCHEDULE_ENABLED='false';}
+  },30000);
+
+  it('bounded source capability is false unless signed scope, installed feature, lifecycle and current claims are proved',async()=>{
+    process.env.CUT_CLUB_MEMBER_RESCHEDULE_ENABLED='false';
+    try{
+      await inTransaction(async tx=>{
+        await prepareCanonicalMove(tx);
+        expect(await readRegularMemberRescheduleCapabilityInTx(tx,binding,code)).toBe(false);
+        process.env.CUT_CLUB_MEMBER_RESCHEDULE_ENABLED='true';
+        expect(await readRegularMemberRescheduleCapabilityInTx(tx,binding,code)).toBe(true);
+        expect(await readRegularMemberRescheduleCapabilityInTx(tx,{...binding,sessionToken:revokedToken},code)).toBe(false);
+        await tx.request().query("DELETE FROM dbo.TblBookingSlotClaim WHERE BookingID=100");
+        expect(await readRegularMemberRescheduleCapabilityInTx(tx,binding,code)).toBe(false);
+      });
+      await inTransaction(async tx=>{
+        await prepareCanonicalMove(tx);
+        await tx.request().query('INSERT dbo.BookingOfferRedemption VALUES(100)');
+        expect(await readRegularMemberRescheduleCapabilityInTx(tx,binding,code)).toBe(false);
+      });
+    }finally{process.env.CUT_CLUB_MEMBER_RESCHEDULE_ENABLED='false';}
+  });
+
+  it('capability lock contention fails closed promptly and restores SQL lock timeout',async()=>{
+    console.info('fixture contention: seed begin');
+    const seed=new mssql.Transaction(pool!);await seed.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);
+    try{await prepareCanonicalMove(seed);await seed.commit();}catch(err){await seed.rollback();throw err;}
+    console.info('fixture contention: seed committed');
+    const outsider=new mssql.Transaction(competing!);await outsider.begin();
+    try{
+      await outsider.request().query("SET LOCK_TIMEOUT 2000; UPDATE dbo.Bookings SET Status=N'confirmed' WHERE BookingID=100");
+      console.info('fixture contention: competing row locked');
+      process.env.CUT_CLUB_MEMBER_RESCHEDULE_ENABLED='true';
+      await inTransaction(async tx=>{
+        console.info('fixture contention: capability begin');
+        const start=Date.now();
+        expect(await readRegularMemberRescheduleCapabilityInTx(tx,binding,code)).toBe(false);
+        console.info('fixture contention: capability returned');
+        expect(Date.now()-start).toBeLessThan(3000);
+        const setting=await tx.request().query('SELECT @@LOCK_TIMEOUT AS LockTimeout');
+        expect(setting.recordset[0].LockTimeout).toBe(-1);
+      });
+    }finally{process.env.CUT_CLUB_MEMBER_RESCHEDULE_ENABLED='false';try{await outsider.request().query('SET LOCK_TIMEOUT -1');}finally{await outsider.rollback();}console.info('fixture contention: competitor released');}
+  },15000);
+
+});
