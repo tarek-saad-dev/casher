@@ -4,18 +4,28 @@ name: CUT STORE
 #   catalog-report : read only. What the cashier holds today for retail products: catalog, per-branch
 #                    stock, stock movements, product sales at the POS for 90 days, purchases, transfers.
 #                    Product names and totals only; no customer names, phones or ids. No writes.
+#   drafts-plan    : read only. The DRAFT store pages drafts-apply would add (one per active retail
+#                    product with a price and no store page yet), and the tenant's admin users.
+#   drafts-apply   : owner's yes 2026-12-28 ("جهّزها"). Adds those pages as DRAFT through the admin API
+#                    as run_as_user_id (an admin). Never publishes and never changes an existing page.
 # Nothing here switches the store on. Switch actions are added later, after the owner's yes.
 
 on:
   workflow_dispatch:
     inputs:
       action:
-        description: 'catalog-report (read only)'
+        description: 'catalog-report / drafts-plan (read only), drafts-apply (adds DRAFT pages)'
         required: true
         default: catalog-report
         type: choice
         options:
           - catalog-report
+          - drafts-plan
+          - drafts-apply
+      run_as_user_id:
+        description: 'drafts-apply only: admin UserID the drafts are saved as'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -80,3 +90,37 @@ jobs:
           npx tsx scripts/commerce/catalog-report.ts
           REMOTE
 
+
+      - name: Store drafts
+        if: inputs.action == 'drafts-plan' || inputs.action == 'drafts-apply'
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
+          ACTION: ${{ inputs.action }}
+          RUN_AS: ${{ inputs.run_as_user_id }}
+        run: |
+          set -euo pipefail
+          if [[ "$ACTION" == "drafts-apply" ]]; then
+            [[ "$RUN_AS" =~ ^[1-9][0-9]{0,8}$ ]] || { echo "invalid run_as_user_id" >&2; exit 1; }
+          else
+            RUN_AS=""
+          fi
+          remote_dir="/home/casher/migration-runs/cut-store-$RUN_KEY"
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "rm -rf '$remote_dir' && mkdir -p '$remote_dir'"
+          rsync -az --exclude '.git' --exclude '.env' --exclude '.env.local' --exclude '.env.production' \
+            --exclude '.env.production.local' --exclude 'node_modules' --exclude '.next' \
+            -e "ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes" ./ "$VPS_USER@$VPS_HOST:$remote_dir/"
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "REMOTE_DIR='$remote_dir' ACTION='$ACTION' RUN_AS='$RUN_AS' bash -s" <<'REMOTE'
+          set -euo pipefail
+          trap 'rm -rf "$REMOTE_DIR"' EXIT
+          cd "$REMOTE_DIR"
+          [[ -f /home/casher/app/.env ]] && { cp /home/casher/app/.env .env; chmod 600 .env; }
+          [[ -f /home/casher/app/.env.local ]] && { cp /home/casher/app/.env.local .env.local; chmod 600 .env.local; }
+          npm ci --no-audit --no-fund > .cut-store-npm-install.log 2>&1 || { echo "Dependency installation failed." >&2; exit 20; }
+          if [[ "$ACTION" == "drafts-apply" ]]; then
+            npx tsx scripts/commerce/draft-listings-admin.ts --mode=apply --run-as="$RUN_AS"
+          else
+            npx tsx scripts/commerce/draft-listings-admin.ts --mode=plan
+          fi
+          REMOTE
