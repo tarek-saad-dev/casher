@@ -39,6 +39,8 @@ describe('internal member cancellation admission, no endpoint (mock transaction 
    expect(fake.member).toHaveBeenLastCalledWith('opaque',tx);
    expect(fake.inputs).toMatchObject({tenantId:member.tenantId,clientId:7,bookingId:19,code:'ABC'});
    expect(fake.query.mock.calls[0][0]).toContain('UPDLOCK,HOLDLOCK');
+   expect(fake.query.mock.calls[0][0]).toContain("br.BranchID=1 AND UPPER(br.BranchCode)=N'GLEEM'");
+   expect(fake.query.mock.calls[0][0]).toContain("br.BranchID=3 AND UPPER(br.BranchCode)=N'CAMP_CAESAR'");
    expect(fake.query.mock.calls[0][0]).toContain('c.TenantId=@tenantId');
    expect(fake.query.mock.calls[0][0]).toContain('b.ClientID=@clientId');
    fake.member.mockResolvedValue({...member,legacyClientId:8});

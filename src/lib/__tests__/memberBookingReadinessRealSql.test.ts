@@ -69,7 +69,7 @@ describe.skipIf(!enabled)('signed in-process readiness, genuine disposable SQL m
  it('proves configured mapping, entitlement and installed schema while flag off; returns no raw values or writes',async()=>{
    const before=poolCalls;const b=await read();expect(poolCalls-before).toBe(1);
    expect(b).toMatchObject({ok:true,version:1,localTarget:true,localSqlServer:true,databaseIdentityMatches:true,principalIdentityMatches:true,metadataVisible:true,
-     cutAuthConfigured:true,memberSessionSchemaReady:true,cutTenantMapped:true,cutCanonicalBranches:true,bookingEntitled:true,cancellationEnabled:false,cancellationSchemaReady:true,cancellationActivationReady:true,cancellationActiveReady:false,
+     cutAuthConfigured:true,memberSessionSchemaReady:true,cutTenantMapped:true,cutCanonicalBranches:true,cutGleemMapped:true,cutCampMapped:true,cutCanonicalMappingsUnique:true,cutNoUnexpectedActiveMappings:true,cutCanonicalPairVerified:true,bookingEntitled:true,cancellationEnabled:false,cancellationSchemaReady:true,cancellationActivationReady:true,cancellationActiveReady:false,
      rescheduleEnabled:false,slotClaimsEnforced:true,rescheduleSchemaReady:false,rescheduleActivationReady:false,rescheduleActiveReady:false});
    expect(Object.entries(b).every(([k,v])=>k==='version'?v===1:typeof v==='boolean')).toBe(true);
    for(const sensitive of [tenant,key,'last132_agent','drvo_agent','CUT_SALON_TEST'])expect(JSON.stringify(b)).not.toContain(sensitive);
@@ -91,11 +91,22 @@ describe.skipIf(!enabled)('signed in-process readiness, genuine disposable SQL m
  });
  it('rejects wrong tenant, foreign duplicate and extra active branch in CUT-only proof',async()=>{
    process.env.CUT_CLUB_AUTH_TENANT_ID='513d433e-f36b-1410-8820-009ec495c7e2';
-   try{expect(await read()).toMatchObject({cutTenantMapped:false,cutCanonicalBranches:false,cancellationActivationReady:false});}finally{process.env.CUT_CLUB_AUTH_TENANT_ID=tenant;}
+   try{expect(await read()).toMatchObject({cutTenantMapped:false,cutCanonicalBranches:false,cutCanonicalPairVerified:false,cancellationActivationReady:false});}finally{process.env.CUT_CLUB_AUTH_TENANT_ID=tenant;}
    await pool!.request().query("INSERT dbo.Location(TenantId,LegacyBranchId,Status) VALUES('513d433e-f36b-1410-8820-009ec495c7e2',1,N'active')");
    try{expect(await read()).toMatchObject({cutTenantMapped:false,cutCanonicalBranches:false,cancellationActivationReady:false});}finally{await pool!.request().query("DELETE dbo.Location WHERE TenantId='513d433e-f36b-1410-8820-009ec495c7e2' AND LegacyBranchId=1");}
    await pool!.request().query("INSERT dbo.Location(TenantId,LegacyBranchId,Status) VALUES('413d433e-f36b-1410-8820-009ec495c7e1',4,N'active')");
-   try{expect(await read()).toMatchObject({cutTenantMapped:true,cutCanonicalBranches:false,cancellationActivationReady:false});}finally{await pool!.request().query("DELETE dbo.Location WHERE LegacyBranchId=4");}
+   try{expect(await read()).toMatchObject({cutTenantMapped:true,cutCanonicalBranches:false,cutGleemMapped:true,cutCampMapped:true,cutCanonicalMappingsUnique:true,cutNoUnexpectedActiveMappings:false,cutCanonicalPairVerified:true,cancellationActivationReady:true});}finally{await pool!.request().query("DELETE dbo.Location WHERE LegacyBranchId=4");}
+ });
+ it('diagnoses exact branch code, missing mapping and null extra independently',async()=>{
+   await pool!.request().query("UPDATE dbo.TblBranch SET BranchCode=N'WRONG' WHERE BranchID=3");
+   try{expect(await read()).toMatchObject({cutGleemMapped:true,cutCampMapped:false,cutCanonicalMappingsUnique:true,cutCanonicalPairVerified:false,cancellationActivationReady:false});}
+   finally{await pool!.request().query("UPDATE dbo.TblBranch SET BranchCode=N'CAMP_CAESAR' WHERE BranchID=3");}
+   await pool!.request().query("DELETE dbo.Location WHERE LegacyBranchId=3");
+   try{expect(await read()).toMatchObject({cutGleemMapped:true,cutCampMapped:false,cutCanonicalMappingsUnique:false,cutCanonicalPairVerified:false,cancellationActivationReady:false});}
+   finally{await pool!.request().query("INSERT dbo.Location(TenantId,LegacyBranchId,Status) VALUES('413d433e-f36b-1410-8820-009ec495c7e1',3,'active')");}
+   await pool!.request().query("INSERT dbo.Location(TenantId,LegacyBranchId,Status) VALUES('413d433e-f36b-1410-8820-009ec495c7e1',NULL,'active')");
+   try{expect(await read()).toMatchObject({cutCanonicalBranches:false,cutNoUnexpectedActiveMappings:false,cutCanonicalPairVerified:true,cancellationActivationReady:true});}
+   finally{await pool!.request().query("DELETE dbo.Location WHERE LegacyBranchId IS NULL");}
  });
  it('rejects mapping, entitlement and installed metadata drift without repairing it',async()=>{
    process.env.CUT_CLUB_AUTH_TENANT_CODE='WRONG_FIXTURE';

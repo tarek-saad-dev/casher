@@ -2,6 +2,7 @@
  * Booking Phase 7B — canonical public booking cancellation.
  */
 import 'server-only';
+import {CUT_CANONICAL_BRANCH_SCOPE_SQL} from '@/lib/booking/memberCutBranchScope';
 import { getPool, sql } from '@/lib/db';
 import {
   normalizePublicBookingPhone,
@@ -148,6 +149,7 @@ type BookingCancelRow = {
   PublicCancelledAtUtc: Date | string | null;
   PublicCancellationReasonCode: string | null;
   InvoiceID: number | null;
+  MemberScopeAllowed?: number;
 };
 
 function ymd(v: unknown): string | null {
@@ -284,6 +286,7 @@ async function loadBookingByCode(
       b.PublicCancelledAtUtc,
       b.PublicCancellationReasonCode,
       ${memberClientId == null ? 'CAST(NULL AS INT)' : 'b.ConvertedInvID'} AS InvoiceID
+      ${memberClientId == null ? '' : `, CASE WHEN ${CUT_CANONICAL_BRANCH_SCOPE_SQL} THEN 1 ELSE 0 END AS MemberScopeAllowed`}
     FROM dbo.Bookings b
     LEFT JOIN dbo.TblBranch br ON br.BranchID = b.BranchID
     LEFT JOIN dbo.TblClient c ON c.ClientID = b.ClientID
@@ -294,7 +297,7 @@ async function loadBookingByCode(
       AND (@tenantId IS NULL OR ${tenantLocationBranchSql('b.BranchID')})
       ${memberClientId == null ? '' : 'AND b.ClientID=@memberClientId AND c.ClientID=@memberClientId'}
   `);
-  if (memberClientId != null && r.recordset.length !== 1) return null;
+  if (memberClientId != null && (r.recordset.length !== 1 || r.recordset[0].MemberScopeAllowed !== 1)) return null;
   return (r.recordset[0] as BookingCancelRow | undefined) ?? null;
 }
 
