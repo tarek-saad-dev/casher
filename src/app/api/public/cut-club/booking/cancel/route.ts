@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createHash } from 'node:crypto';
 import { secureBffKey } from '@/lib/cut-club/memberOtp';
-import { bindMemberCancellation, MemberCancellationAdmissionError } from '@/lib/booking/memberBookingCancellationGuard';
+import { bindMemberCancellation, MemberCancellationAdmissionError, memberCancellationCapabilityEnabled } from '@/lib/booking/memberBookingCancellationGuard';
 import { cancelPublicBooking, PublicBookingCancelError } from '@/lib/booking/publicBookingCancellation';
 
 export const runtime='nodejs';
@@ -10,6 +10,7 @@ const headers={'Cache-Control':'private, no-store, max-age=0','X-Robots-Tag':'no
 const reply=(body:unknown,status:number)=>NextResponse.json(body,{status,headers});
 export async function POST(req:NextRequest) {
  if (!secureBffKey(req.headers.get('authorization'))) return reply({ok:false,code:'UNAUTHORIZED'},401);
+ if (!memberCancellationCapabilityEnabled()) return reply({ok:false,code:'CANCELLATION_UNAVAILABLE'},503);
  if (new URL(req.url).search) return reply({ok:false,code:'INVALID_REQUEST'},400);
  try {
   const token=req.headers.get('x-cut-club-session');

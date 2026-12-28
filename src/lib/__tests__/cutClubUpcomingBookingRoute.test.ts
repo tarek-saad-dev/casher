@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-const fake = vi.hoisted(() => ({ session: vi.fn(), device: vi.fn(), list: vi.fn() }));
+const fake = vi.hoisted(() => ({ session: vi.fn(), device: vi.fn(), list: vi.fn(), enabled: vi.fn(), capabilities: vi.fn() }));
 vi.mock('@/lib/cut-club/memberOtp', () => ({
   secureBffKey: (auth: string | null) => auth === 'Bearer fixture-key',
   getCutClubSession: fake.session,
@@ -15,6 +15,7 @@ vi.mock('@/lib/booking/publicBookingReader', () => ({
     constructor(public code: string) { super(code); }
   },
 }));
+vi.mock('@/lib/booking/memberBookingCancellationGuard',()=>({memberCancellationCapabilityEnabled:fake.enabled,readMemberCancellationCapabilities:fake.capabilities}));
 import { GET } from '@/app/api/public/cut-club/booking/upcoming/route';
 import { PublicBookingReadError } from '@/lib/booking/publicBookingReader';
 const token = 'fixture-session';
@@ -38,8 +39,20 @@ describe('signed member upcoming appointments (fixture only)', () => {
   beforeEach(() => {
     for (const f of Object.values(fake)) f.mockReset();
     fake.session.mockResolvedValue(active);
+    fake.enabled.mockReturnValue(false);
+    fake.capabilities.mockResolvedValue(new Set());
     fake.device.mockResolvedValue(device);
     fake.list.mockResolvedValue({ bookings: [], meta: { count: 0, hasMore: false } });
+  });
+  it('advertises only the exact eligible row when cancellation feature is enabled',async()=>{
+    fake.enabled.mockReturnValue(true);
+    fake.capabilities.mockResolvedValue(new Set([999]));
+    fake.list.mockResolvedValue({bookings:[booking('BK-TEST','GLEEM'),{...booking('BK-OTHER','CAMP'),bookingId:998},{...booking('BK-STALE','GLEEM'),bookingId:997,dateSource:'ambiguous'}],meta:{count:3,hasMore:false}});
+    const res=await ask();expect(res.status).toBe(200);const body=await res.json();
+    expect(fake.capabilities).toHaveBeenCalledWith(expect.objectContaining({accountId:active.accountId,tenantId:active.tenantId,clientId:7,phone:'01001234567'}),[{bookingId:999,code:'BK-TEST'},{bookingId:998,code:'BK-OTHER'}]);
+    expect(body.bookings[0]).toMatchObject({canCancel:true,canReschedule:false,actionAvailability:{cancel:'AVAILABLE',reschedule:'CONTACT_RECEPTION'}});
+    expect(body.bookings.slice(1).every((b:{canCancel:boolean})=>!b.canCancel)).toBe(true);
+    expect(body.bookings[0]).not.toHaveProperty('bookingId');
   });
   it('refuses callers without the BFF credential before any session/reader access', async () => {
     const res = await ask('Bearer wrong');

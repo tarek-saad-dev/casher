@@ -3,7 +3,7 @@
  * No mutations or DDL in this module. The canonical writer calls it within its transaction.
  */
 import 'server-only';
-import type { Transaction } from 'mssql';
+import type { Transaction, Request as SqlRequest } from 'mssql';
 import { getPool, sql } from '@/lib/db';
 import { getCutClubSession, readCutClubSessionDevice } from '@/lib/cut-club/memberOtp';
 import { bindMobileVariants, normalizePublicBookingPhone } from '@/lib/publicBookingHelpers';
@@ -118,6 +118,7 @@ export async function assertInstalledMemberCancellationSchema(): Promise<void> {
 
 type AdmissionRow = {
   BookingID: number;
+  BookingCode?: string | null;
   ConvertedInvID: number | null;
   ConvertedInvType: string | null;
   Source: string | null;
@@ -133,6 +134,7 @@ type AdmissionRow = {
   PublicCancelledAtUtc: Date | string | null;
   HasSameDaySale:number;
   BranchMappings: number;
+  OwnerCodeCount:number;
   HasHandoff: number;
   HasVoucher: number;
   HasOffer: number;
@@ -169,51 +171,46 @@ export function coherentMemberCancellationInterval(row:Pick<AdmissionRow,'Status
 }
 
 /**
- * Execute ONLY inside the canonical cancellation SERIALIZABLE TX.
- * Protect the owner and reserved/financial state with held read/update locks;
- * financial or unsupported state deliberately needs reception.
+ * Same policy SQL for mutation and projection. Mutation locks the exact row;
+ * projection is strictly read-only, with a bounded exact set of selectors.
  */
-export async function assertMemberCancellationAdmission(
-  tx: Transaction, binding: MemberCancellationBinding, bookingId: number, code: string,
-): Promise<void> {
-  if (!Number.isSafeInteger(bookingId) || bookingId <= 0) throw ownerDenied();
-  await assertMemberCancellationSession(binding, tx);
-  const req = new sql.Request(tx)
-    .input('tenantId', sql.UniqueIdentifier, binding.tenantId)
-    .input('clientId', sql.Int, binding.clientId)
-    .input('bookingId', sql.Int, bookingId)
-    .input('code', sql.NVarChar(32), code);
-  const mobile = bindMobileVariants(req, binding.phone, 'c.Mobile');
+async function loadMemberCancellationRows(req:SqlRequest,binding:MemberCancellationBinding,selectorSql:string,locked:boolean):Promise<AdmissionRow[]>{
+  req.input('tenantId',sql.UniqueIdentifier,binding.tenantId).input('clientId',sql.Int,binding.clientId);
+  const mobile=bindMobileVariants(req,binding.phone,'c.Mobile');
   const r = await req.query<AdmissionRow>(`
-    SELECT TOP (2)
-      b.BookingID,b.ConvertedInvID,b.ConvertedInvType,b.Source,b.Notes,b.Status,
+    SELECT ${locked ? 'TOP (2)' : ''}
+      b.BookingID,b.BookingCode,b.ConvertedInvID,b.ConvertedInvType,b.Source,b.Notes,b.Status,
       b.PublicWorkDate,b.PublicDayOffset,b.AbsoluteStartUtc,b.AbsoluteEndUtc,b.BookingDate,b.StartTime,b.EndTime,b.PublicCancelledAtUtc,
-      CASE WHEN EXISTS(SELECT 1 FROM dbo.TblinvServHead ih WITH (UPDLOCK,HOLDLOCK) WHERE ih.ClientID=b.ClientID AND ih.BranchID=b.BranchID AND ih.invType=N'مبيعات' AND ih.invDate>=b.BookingDate AND ih.invDate<DATEADD(DAY,1,b.BookingDate)) THEN 1 ELSE 0 END AS HasSameDaySale,
-      (SELECT COUNT(*) FROM dbo.Location l WITH (HOLDLOCK)
+      CASE WHEN EXISTS(SELECT 1 FROM dbo.Bookings dup ${locked ? 'WITH (UPDLOCK,HOLDLOCK)' : ''}
+        WHERE dup.BookingCode=b.BookingCode AND dup.ClientID=b.ClientID AND dup.BookingID<>b.BookingID AND ${tenantLocationBranchSql('dup.BranchID')}) THEN 2 ELSE 1 END AS OwnerCodeCount,
+      CASE WHEN EXISTS(SELECT 1 FROM dbo.TblinvServHead ih ${locked ? 'WITH (UPDLOCK,HOLDLOCK)' : ''} WHERE ih.ClientID=b.ClientID AND ih.BranchID=b.BranchID AND ih.invType=N'مبيعات' AND ih.invDate>=b.BookingDate AND ih.invDate<DATEADD(DAY,1,b.BookingDate)) THEN 1 ELSE 0 END AS HasSameDaySale,
+      (SELECT COUNT(*) FROM dbo.Location l ${locked ? 'WITH (HOLDLOCK)' : ''}
         WHERE l.LegacyBranchId=b.BranchID AND l.Status=N'active') AS BranchMappings,
-      CASE WHEN EXISTS (SELECT 1 FROM dbo.TblBookingCashierHandoff h WITH (UPDLOCK,HOLDLOCK)
+      CASE WHEN EXISTS (SELECT 1 FROM dbo.TblBookingCashierHandoff h ${locked ? 'WITH (UPDLOCK,HOLDLOCK)' : ''}
         WHERE h.BookingID=b.BookingID) THEN 1 ELSE 0 END AS HasHandoff,
-      CASE WHEN EXISTS (SELECT 1 FROM dbo.TblClientInventory v WITH (UPDLOCK,HOLDLOCK)
+      CASE WHEN EXISTS (SELECT 1 FROM dbo.TblClientInventory v ${locked ? 'WITH (UPDLOCK,HOLDLOCK)' : ''}
         WHERE v.UsedBookingID=b.BookingID) THEN 1 ELSE 0 END AS HasVoucher,
-      CASE WHEN EXISTS (SELECT 1 FROM dbo.BookingOfferRedemption r WITH (UPDLOCK,HOLDLOCK)
+      CASE WHEN EXISTS (SELECT 1 FROM dbo.BookingOfferRedemption r ${locked ? 'WITH (UPDLOCK,HOLDLOCK)' : ''}
         WHERE r.BookingID=b.BookingID) THEN 1 ELSE 0 END AS HasOffer,
-      CASE WHEN EXISTS (SELECT 1 FROM dbo.TblBookingAddonTransferRequest a WITH (UPDLOCK,HOLDLOCK)
+      CASE WHEN EXISTS (SELECT 1 FROM dbo.TblBookingAddonTransferRequest a ${locked ? 'WITH (UPDLOCK,HOLDLOCK)' : ''}
         WHERE a.BookingID=b.BookingID) THEN 1 ELSE 0 END AS HasAddonTransfer,
-      CASE WHEN NOT EXISTS (SELECT 1 FROM dbo.BookingServices s WITH (HOLDLOCK) WHERE s.BookingID=b.BookingID)
-        OR EXISTS (SELECT 1 FROM dbo.BookingServices s WITH (HOLDLOCK)
+      CASE WHEN NOT EXISTS (SELECT 1 FROM dbo.BookingServices s ${locked ? 'WITH (HOLDLOCK)' : ''} WHERE s.BookingID=b.BookingID)
+        OR EXISTS (SELECT 1 FROM dbo.BookingServices s ${locked ? 'WITH (HOLDLOCK)' : ''}
           WHERE s.BookingID=b.BookingID AND (s.Price IS NULL OR s.Price<=0 OR s.Qty IS NULL OR s.Qty<=0))
         THEN 1 ELSE 0 END AS UnsupportedLines
-    FROM dbo.Bookings b WITH (UPDLOCK,HOLDLOCK)
-    INNER JOIN dbo.TblClient c WITH (HOLDLOCK) ON c.ClientID=b.ClientID AND c.TenantId=@tenantId
-    WHERE b.BookingID=@bookingId AND b.BookingCode=@code AND b.ClientID=@clientId
+    FROM dbo.Bookings b ${locked ? 'WITH (UPDLOCK,HOLDLOCK)' : ''}
+    INNER JOIN dbo.TblClient c ${locked ? 'WITH (HOLDLOCK)' : ''} ON c.ClientID=b.ClientID AND c.TenantId=@tenantId
+    WHERE (${selectorSql}) AND b.ClientID=@clientId
       AND ${mobile.where} AND ${tenantLocationBranchSql('b.BranchID')}
   `);
-  if (r.recordset.length !== 1 || r.recordset[0].BookingID !== bookingId || r.recordset[0].BranchMappings !== 1) throw ownerDenied();
-  const row = r.recordset[0];
+  return r.recordset;
+}
+function assertCancellationRow(row:AdmissionRow){
+  if(row.BranchMappings!==1||row.OwnerCodeCount!==1)throw ownerDenied();
   if (row.ConvertedInvID !== null || row.ConvertedInvType !== null || row.HasSameDaySale !== 0) throw new MemberCancellationAdmissionError('BOOKING_HAS_PAYMENT');
   if ([row.HasHandoff,row.HasVoucher,row.HasOffer,row.HasAddonTransfer,row.UnsupportedLines].some(flag => flag !== 0) ||
       !['online','website','phone','whatsapp'].includes(String(row.Source ?? '').trim().toLowerCase()) ||
-      String(row.Notes ?? '').toLowerCase().includes('[groompackage]')) throw staffRequired();
+      (String(row.Notes ?? '').toLowerCase().includes('[groompackage]') || /\[SMOKE/i.test(String(row.Notes??'')))) throw staffRequired();
   if(row.PublicCancelledAtUtc!=null || !coherentMemberCancellationInterval(row)) throw staffRequired();
   const canonical = true;
   const cutoff = resolvePublicCancellationCutoff({
@@ -223,4 +220,46 @@ export async function assertMemberCancellationAdmission(
     if (cutoff.reason === 'window_closed') throw new MemberCancellationAdmissionError('BOOKING_CANCELLATION_WINDOW_CLOSED');
     throw staffRequired();
   }
+}
+export function memberCancellationCapabilityEnabled(env:Record<string,string|undefined>=process.env):boolean{
+  return env.CUT_CLUB_MEMBER_CANCELLATION_ENABLED==='true';
+}
+
+/** Read-only advertisement. A positive result is a hint, never mutation authority. */
+export async function readMemberCancellationCapabilities(binding:MemberCancellationBinding,selectors:readonly {bookingId:number;code:string}[],env:Record<string,string|undefined>=process.env):Promise<Set<number>>{
+  const available=new Set<number>();
+  if(!memberCancellationCapabilityEnabled(env)||!selectors.length||selectors.length>25)return available;
+  // Internal IDs only, derived from exact signed listing; duplicate/invalid rows fail closed.
+  const candidates=selectors.filter(s=>Number.isSafeInteger(s.bookingId)&&s.bookingId>0&&/^BK-[A-HJ-NP-Z2-9]{4,12}$/i.test(s.code)&&
+    selectors.filter(other=>other.bookingId===s.bookingId).length===1 &&
+    selectors.filter(other=>other.code.toUpperCase()===s.code.toUpperCase()).length===1);
+  if(!candidates.length)return available;
+  try{
+    await assertMemberCancellationSession(binding);
+    await assertInstalledMemberCancellationSchema();
+    const req=(await getPool()).request();
+    const where=candidates.map((s,i)=>{
+      req.input('bookingId'+i,sql.Int,s.bookingId).input('code'+i,sql.NVarChar(32),s.code);
+      return '(b.BookingID=@bookingId'+i+' AND b.BookingCode=@code'+i+')';
+    }).join(' OR ');
+    const rows=await loadMemberCancellationRows(req,binding,where,false);
+    await assertMemberCancellationSession(binding);
+    for(const s of candidates){
+      const matched=rows.filter(row=>row.BookingID===s.bookingId && row.BookingCode===s.code);
+      if(matched.length!==1 || rows.filter(row=>row.BookingID===s.bookingId).length!==1)continue;
+      try{assertCancellationRow(matched[0]);available.add(s.bookingId);}catch{/* unavailable */}
+    }
+    return available;
+  }catch{/* uninstalled schema, unavailable SQL or detached link never advertises actions */}
+  return new Set<number>();
+}
+
+/** Execute ONLY inside the canonical cancellation SERIALIZABLE TX. */
+export async function assertMemberCancellationAdmission(tx:Transaction,binding:MemberCancellationBinding,bookingId:number,code:string):Promise<void>{
+  if(!Number.isSafeInteger(bookingId)||bookingId<=0)throw ownerDenied();
+  await assertMemberCancellationSession(binding,tx);
+  const req=new sql.Request(tx).input('bookingId',sql.Int,bookingId).input('code',sql.NVarChar(32),code);
+  const rows=await loadMemberCancellationRows(req,binding,'b.BookingID=@bookingId AND b.BookingCode=@code',true);
+  if(rows.length!==1||rows[0].BookingID!==bookingId)throw ownerDenied();
+  assertCancellationRow(rows[0]);
 }
