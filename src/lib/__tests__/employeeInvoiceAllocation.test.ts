@@ -246,3 +246,42 @@ describe('distributeProportionally', () => {
     expect(sum).toBe(100);
   });
 });
+
+describe('exact proportional employee service line allocations',()=>{
+  const toCents=(n:number)=>Math.round(n*100);
+  it('never pays negative service revenue for all positive lines, even with a three-cent invoice',()=>{
+    const items=[1,2,3,4,5,6].map(detailId=>({detailId,weight:1}));
+    const result=distributeProportionally(items,0.03);
+    expect([...result.values()].every(n=>n>=0)).toBe(true);
+    expect([...result.values()].map(toCents)).toEqual([0,0,0,1,1,1]);
+    expect([...result.values()].reduce((s,n)=>s+toCents(n),0)).toBe(3);
+  });
+  it('order-independent ties go to the higher stable detail ID',()=>{
+    const input=[{detailId:7,weight:1},{detailId:9,weight:1},{detailId:8,weight:1}];
+    const actual=distributeProportionally(input,0.01);
+    expect(actual.get(9)).toBe(0.01);
+    expect(actual.get(7)).toBe(0);
+    expect(actual.get(8)).toBe(0);
+    expect(distributeProportionally([...input].reverse(),0.01)).toEqual(actual);
+  });
+  it('actual employee and treasury comparable invoice totals reconcile exactly without a negative employee',()=>{
+    const result=allocateEmployeeInvoiceRevenue(
+      [header({subTotal:6,grandTotal:0.03,disVal:5.97})],
+      [1,2,3,4,5,6].map(id=>line({detailId:id,empId:id,lineTotal:1}))
+    );
+    expect(result.employeeTotals.every(x=>x.actualInvoiceRevenue>=0)).toBe(true);
+    expect(result.employeeTotals.reduce((s,x)=>s+toCents(x.actualInvoiceRevenue),0)).toBe(3);
+    expect(result.reportTotals.totalActualInvoiceRevenue).toBe(0.03);
+    expect(result.reportTotals.unattributedInvoiceRevenue).toBe(0);
+  });
+  it('preserves signed return-line allocation and reconciles to the header',()=>{
+    const result=distributeProportionally([{detailId:1,weight:-20},{detailId:2,weight:120}],80);
+    expect(result.get(1)).toBe(-16);
+    expect(result.get(2)).toBe(96);
+    expect([...result.values()].reduce((s,n)=>s+toCents(n),0)).toBe(8000);
+  });
+  it('zero or negative target and zero-total weights retain the zero allocation contract',()=>{
+    for(const target of [0,-5]) expect([...distributeProportionally([{detailId:1,weight:3}],target).values()]).toEqual([0]);
+    expect([...distributeProportionally([{detailId:1,weight:2},{detailId:2,weight:-2}],5).values()]).toEqual([0,0]);
+  });
+});
