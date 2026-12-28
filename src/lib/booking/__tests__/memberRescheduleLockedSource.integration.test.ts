@@ -433,4 +433,21 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
     }finally{process.env.CUT_CLUB_MEMBER_RESCHEDULE_ENABLED='false';}
   });
 
+  it('capability lock contention fails closed promptly and restores SQL lock timeout',async()=>{
+    const seed=new mssql.Transaction(pool!);await seed.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);
+    try{await prepareCanonicalMove(seed);await seed.commit();}catch(err){await seed.rollback();throw err;}
+    const outsider=new mssql.Transaction(competing!);await outsider.begin();
+    try{
+      await outsider.request().query("UPDATE dbo.Bookings SET Status=N'confirmed' WHERE BookingID=100");
+      process.env.CUT_CLUB_MEMBER_RESCHEDULE_ENABLED='true';
+      await inTransaction(async tx=>{
+        const start=Date.now();
+        expect(await readRegularMemberRescheduleCapabilityInTx(tx,binding,code)).toBe(false);
+        expect(Date.now()-start).toBeLessThan(3000);
+        const setting=await tx.request().query('SELECT @@LOCK_TIMEOUT AS LockTimeout');
+        expect(setting.recordset[0].LockTimeout).toBe(-1);
+      });
+    }finally{process.env.CUT_CLUB_MEMBER_RESCHEDULE_ENABLED='false';await outsider.rollback();}
+  },15000);
+
 });
