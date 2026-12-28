@@ -172,6 +172,7 @@ describe('employeeLedgerFundingService', () => {
     ]));
 
     let queryCount = 0;
+    const originalRequest = sql.Request;
     (sql as unknown as { Request: new () => { input: () => unknown; query: () => Promise<unknown> } }).Request = class {
       input() {
         return this;
@@ -198,17 +199,23 @@ describe('employeeLedgerFundingService', () => {
     const { executeEmployeeFunding, EmployeeLedgerFundingError } =
       await import('@/lib/services/employeeLedgerFundingService');
 
-    await expect(executeEmployeeFunding({
-      empId: 3,
-      idempotencyKey: 'funding-unit-key',
-      amount: 100,
-      paymentMethodId: 2,
-      date: '2026-07-10',
-      branchId: 1,
-      businessDayId: 1,
-    })).rejects.toBeInstanceOf(EmployeeLedgerFundingError);
-    expect(fakeRollback).toHaveBeenCalled();
-    expect(fakeCommit).not.toHaveBeenCalled();
+    try {
+      await expect(executeEmployeeFunding({
+        empId: 3,
+        idempotencyKey: 'funding-unit-key',
+        amount: 100,
+        paymentMethodId: 2,
+        date: '2026-07-10',
+        branchId: 1,
+        businessDayId: 1,
+      })).rejects.toBeInstanceOf(EmployeeLedgerFundingError);
+      expect(fakeRollback).toHaveBeenCalled();
+      expect(fakeCommit).not.toHaveBeenCalled();
+    } finally {
+      // The module mock object survives vi.resetModules(); do not leak the
+      // failure-injection Request into later positive policy/accounting tests.
+      sql.Request = originalRequest;
+    }
   });
 
   it('rejects when feature flag is disabled', async () => {
