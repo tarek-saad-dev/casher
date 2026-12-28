@@ -92,7 +92,7 @@ fixture_gate="${gate//\/run\/drvo-casher-config/$dir}"
 fixture_gate="${fixture_gate//'g=$(getent group casher | cut -d: -f3)'/'g=$(id -g)'}"
 fixture_gate="${fixture_gate//'flock -x -w 180 9'/'flock -x -w 1 9'}"
 sh -c "$fixture_gate echo remote-lock-ok"
-coproc REMOTE_HOLDER { exec sh -c "$fixture_gate echo LOCKED; read -r _"; }
+coproc REMOTE_HOLDER { exec sh -c "$fixture_gate exec sh -c 'echo LOCKED; read -r _'"; }
 remote_pid="$REMOTE_HOLDER_PID"
 read -r ready <&"${REMOTE_HOLDER[0]}"
 [[ "$ready" == LOCKED ]]
