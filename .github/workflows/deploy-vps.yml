@@ -167,6 +167,14 @@ jobs:
             "$VPS_USER@$VPS_HOST" \
             "$CASHER_REMOTE_LOCK exec 9<&-; sudo /usr/local/sbin/deploy-casher"
 
+      - name: Prove installed lock under existing deploy identity after canonical deploy
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "$CASHER_REMOTE_LOCK echo 'Casher canonical lock verified by deploy identity.'"
+
       - name: Restart messaging workers
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}

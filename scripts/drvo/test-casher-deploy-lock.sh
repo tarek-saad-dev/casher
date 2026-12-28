@@ -82,6 +82,7 @@ assert s.count('--rsync-path="$CASHER_REMOTE_LOCK exec rsync"') == 2
 for op in ['mkdir -p /home/casher/app/.deploy','rm -f /home/casher/app/.deploy/ci-sync-sha','if [ -d /home/casher/app/.git ]; then','exec 9<&-; sudo /usr/local/sbin/deploy-casher','sudo systemctl restart messaging-worker.service']:
     assert '$CASHER_REMOTE_LOCK '+op in s, op
 assert s.index('Verify installed lock under existing deploy identity') < s.index('Sync application to VPS')
+assert s.index('Deploy to VPS') < s.index('Prove installed lock under existing deploy identity after canonical deploy') < s.index('Restart messaging workers')
 for exclusion in ["--exclude '.env'", "--exclude '.env.local'", "--exclude '.env.production'", "--exclude '.env.production.local'", "--exclude '/data/partners-employee-overrides.json'"]:
     assert exclusion in s
 assert '--delete' not in s and 'scp ' not in s
