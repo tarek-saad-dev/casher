@@ -30,6 +30,7 @@ export async function GET(request: Request) {
           description: 'Get upcoming bookings for a customer phone number.',
           mode: 'READ',
           approval: 'AUTO',
+          audience: 'CUSTOMER_BOT',
           inputSchema: {
             phone: 'string',
             fromDate: 'YYYY-MM-DD optional',
@@ -41,6 +42,7 @@ export async function GET(request: Request) {
           description: 'Get one booking by booking code and customer phone.',
           mode: 'READ',
           approval: 'AUTO',
+          audience: 'CUSTOMER_BOT',
           inputSchema: {
             code: 'string',
             phone: 'string',
@@ -51,6 +53,7 @@ export async function GET(request: Request) {
           description: 'Get booking availability matrix for branch/date/services.',
           mode: 'READ',
           approval: 'AUTO',
+          audience: 'CUSTOMER_BOT',
           inputSchema: {
             branchCode: 'string',
             fromBusinessDate: 'YYYY-MM-DD',
@@ -64,6 +67,7 @@ export async function GET(request: Request) {
           description: 'Validate a requested booking slot and return canonical plan token.',
           mode: 'READ',
           approval: 'AUTO',
+          audience: 'CUSTOMER_BOT',
           inputSchema: {
             branchCode: 'string',
             date: 'YYYY-MM-DD',
@@ -79,6 +83,7 @@ export async function GET(request: Request) {
           description: 'Create a customer booking using a valid plan token.',
           mode: 'WRITE',
           approval: 'CUSTOMER_CONFIRM',
+          audience: 'CUSTOMER_BOT',
           inputSchema: {
             branchCode: 'string',
             date: 'YYYY-MM-DD',
@@ -97,6 +102,7 @@ export async function GET(request: Request) {
           description: 'Cancel an owned booking.',
           mode: 'WRITE',
           approval: 'CUSTOMER_CONFIRM',
+          audience: 'CUSTOMER_BOT',
           inputSchema: {
             code: 'string',
             phone: 'string',
@@ -110,6 +116,7 @@ export async function GET(request: Request) {
           description: 'Move an owned booking to a new validated slot.',
           mode: 'WRITE',
           approval: 'CUSTOMER_CONFIRM',
+          audience: 'CUSTOMER_BOT',
           inputSchema: {
             code: 'string',
             phone: 'string',
