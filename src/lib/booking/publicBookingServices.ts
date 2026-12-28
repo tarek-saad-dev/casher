@@ -9,6 +9,14 @@ import {
   ensureTblCatSortOrderColumn,
   tblCatSortOrderSelect,
 } from '@/lib/migrations/ensureCategorySortOrder';
+import {
+  ensureTblCatIsActiveColumn,
+  tblCatActiveWhere,
+} from '@/lib/migrations/ensureCategoryIsActive';
+import {
+  ensureTblProSortOrderColumn,
+  tblProSortOrderSelect,
+} from '@/lib/migrations/ensureServiceSortOrder';
 import type { PublicBookingBranchContext } from '@/lib/booking/publicBookingBranchContext';
 import {
   PUBLIC_BOOKING_CURRENCY,
@@ -243,7 +251,11 @@ async function loadRawServiceRows(tenantId: string): Promise<PublicBookingServic
   const hasImageUrl = await ensureTblProImageUrlColumn(db);
   const hasSortOrder = await ensureTblCatSortOrderColumn(db);
   const imageUrlCol = tblProImageUrlSelect(hasImageUrl);
+  const hasIsActive = await ensureTblCatIsActiveColumn(db);
+  const hasProSortOrder = await ensureTblProSortOrderColumn(db);
   const sortOrderCol = tblCatSortOrderSelect(hasSortOrder);
+  const activeWhere = tblCatActiveWhere(hasIsActive);
+  const proSortOrderCol = tblProSortOrderSelect(hasProSortOrder);
 
   const result = await db.request().input('tenantId', sql.UniqueIdentifier, tenantId).query(`
     SELECT
@@ -258,11 +270,13 @@ async function loadRawServiceRows(tenantId: string): Promise<PublicBookingServic
       c.CatName,
       c.CatType,
       ${sortOrderCol},
+      ${proSortOrderCol},
       ${imageUrlCol}
     FROM dbo.TblPro p
     LEFT JOIN dbo.TblCat c ON c.CatID = p.CatID AND c.TenantId = p.TenantId
     WHERE p.TenantId = @tenantId
-    ORDER BY ISNULL(SortOrder, 999999), ISNULL(c.CatName, N''), p.ProID
+      ${activeWhere}
+    ORDER BY ISNULL(c.SortOrder, 999999), ISNULL(c.CatName, N''), ISNULL(p.SortOrder, 0), p.ProID
   `);
 
   // "Most popular" counts change slowly; read them on their own, tenant-bound,
