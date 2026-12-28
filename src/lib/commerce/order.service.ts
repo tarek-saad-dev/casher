@@ -19,7 +19,7 @@ export type CreateOrderInput = {
   customerPhone: string;
   fulfillmentType: FulfillmentType;
   branchId: number | null;
-  bookingId: number | null;
+  bookingCode: string | null;
   paymentMethod: PaymentMethod;
   address: { city?: string; area?: string; line?: string; notes?: string } | null;
   note: string | null;
@@ -42,9 +42,10 @@ export function parseCreateOrderInput(body: unknown): CreateOrderInput {
   if (ft === 'DELIVERY' && pm !== 'CASH_ON_DELIVERY') throw new CommerceRuleError('PAYMENT_MISMATCH', 'التوصيل بالدفع عند الاستلام بس دلوقتي');
   if (ft !== 'DELIVERY' && pm !== 'PAY_AT_BRANCH') throw new CommerceRuleError('PAYMENT_MISMATCH', 'الاستلام من الفرع والدفع هناك');
   const branchId = b.branchId == null ? null : Number(b.branchId);
-  const bookingId = b.bookingId == null ? null : Number(b.bookingId);
+  const bookingCode = typeof b.bookingCode === 'string' ? b.bookingCode.trim().toUpperCase() : null;
   if (ft !== 'DELIVERY' && !Number.isInteger(branchId)) throw new CommerceRuleError('BRANCH_REQUIRED', 'اختار الفرع');
-  if (ft === 'PICKUP_WITH_BOOKING' && !Number.isInteger(bookingId)) throw new CommerceRuleError('BOOKING_REQUIRED', 'اختار الحجز');
+  if (ft === 'PICKUP_WITH_BOOKING' && !(bookingCode && /^BK-[A-HJ-NP-Z2-9]{4,12}$/.test(bookingCode)))
+    throw new CommerceRuleError('BOOKING_REQUIRED', 'اختار الحجز');
   const a = (b.address && typeof b.address === 'object' ? b.address : null) as Record<string, unknown> | null;
   const address = ft === 'DELIVERY'
     ? { city: text(a?.city, 80), area: text(a?.area, 120), line: text(a?.line, 400), notes: text(a?.notes, 400) }
@@ -59,7 +60,7 @@ export function parseCreateOrderInput(body: unknown): CreateOrderInput {
     throw new CommerceRuleError('LINE_INVALID', 'منتج مش معروف في السلة');
   return {
     idempotencyKey: idem, customerName: name, customerPhone: phone, fulfillmentType: ft,
-    branchId: ft === 'DELIVERY' ? null : branchId, bookingId: ft === 'PICKUP_WITH_BOOKING' ? bookingId : null,
+    branchId: ft === 'DELIVERY' ? null : branchId, bookingCode: ft === 'PICKUP_WITH_BOOKING' ? bookingCode : null,
     paymentMethod: pm, address, note: text(b.note, 500) || null, lines,
   };
 }
@@ -70,17 +71,22 @@ async function existingOrderByKey(tx: Tx, tenantId: string, key: string) {
   return r.recordset[0] as Row | undefined;
 }
 
-/** A booking can carry the order only if it is upcoming, live, at that branch and for the same phone. */
-async function assertBookingFits(tx: Tx, bookingId: number, branchId: number, phone: string) {
-  const r = await new sql.Request(tx).input('id', sql.Int, bookingId).query(`
-    SELECT b.BranchID, b.Status, CONVERT(varchar(10), b.BookingDate, 23) AS BookingDate, c.Mobile
-    FROM dbo.Bookings b LEFT JOIN dbo.TblClient c ON c.ClientID=b.ClientID WHERE b.BookingID=@id`);
+/**
+ * A booking can carry the order only if it is upcoming, live, at that branch and for the same phone.
+ * Looked up by its public code (BK-…), never by a guessable id. Returns the BookingID.
+ */
+async function assertBookingFits(tx: Tx, bookingCode: string, branchId: number, phone: string): Promise<number> {
+  const r = await new sql.Request(tx).input('code', sql.NVarChar(20), bookingCode).query(`
+    SELECT TOP 2 b.BookingID, b.BranchID, b.Status, CONVERT(varchar(10), b.BookingDate, 23) AS BookingDate, c.Mobile
+    FROM dbo.Bookings b LEFT JOIN dbo.TblClient c ON c.ClientID=b.ClientID WHERE b.BookingCode=@code`);
+  if (r.recordset.length !== 1) throw new CommerceRuleError('BOOKING_NOT_USABLE', 'الحجز ده مينفعش نستلم معاه', 409);
   const row = r.recordset[0] as Row | undefined;
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date());
   const live = row && !['cancelled', 'completed', 'converted', 'no_show'].includes(String(row.Status ?? '').toLowerCase());
   if (!row || !live || Number(row.BranchID) !== branchId || String(row.BookingDate) < today
     || toLocalEgyptMobile(row.Mobile) !== phone)
     throw new CommerceRuleError('BOOKING_NOT_USABLE', 'الحجز ده مينفعش نستلم معاه', 409);
+  return Number(row.BookingID);
 }
 
 export type CreatedOrder = { orderId: number; orderNumber: string; token: string; status: string; grandTotal: number; branchId: number | null; replay: boolean };
@@ -141,7 +147,8 @@ export async function createOrder(tenantId: string, allowedBranchIds: number[], 
       needs, available: (b, p) => avail.get(`${b}:${p}`) ?? 0,
     });
     if (branchId == null) throw new CommerceRuleError('OUT_OF_STOCK', 'الكمية المطلوبة مش متاحة دلوقتي', 409);
-    if (input.fulfillmentType === 'PICKUP_WITH_BOOKING') await assertBookingFits(tx, input.bookingId!, branchId, input.customerPhone);
+    const bookingId = input.fulfillmentType === 'PICKUP_WITH_BOOKING'
+      ? await assertBookingFits(tx, input.bookingCode!, branchId, input.customerPhone) : null;
 
     const token = randomBytes(32).toString('base64url');
     const holdMin = reservationMinutes(input.paymentMethod);
@@ -151,7 +158,7 @@ export async function createOrder(tenantId: string, allowedBranchIds: number[], 
       .input('token', sql.Char(43), token).input('status', sql.NVarChar(30), status)
       .input('name', sql.NVarChar(120), input.customerName).input('phone', sql.NVarChar(20), input.customerPhone)
       .input('ft', sql.NVarChar(30), input.fulfillmentType).input('branch', sql.Int, branchId)
-      .input('booking', sql.Int, input.bookingId)
+      .input('booking', sql.Int, bookingId)
       .input('city', sql.NVarChar(80), input.address?.city || null).input('area', sql.NVarChar(120), input.address?.area || null)
       .input('line', sql.NVarChar(400), input.address?.line || null).input('anotes', sql.NVarChar(400), input.address?.notes || null)
       .input('pm', sql.NVarChar(30), input.paymentMethod)
