@@ -65,7 +65,7 @@ describe.skipIf(!enabled)('CUT STORE in disposable SQL Server 2022', () => {
         BusinessDayID INT NULL, ShiftMoveID INT NULL, UserID INT NULL, Reason NVARCHAR(400) NULL, IdempotencyKey NVARCHAR(120) NOT NULL UNIQUE,
         ReversalOfMovementID BIGINT NULL, CreatedAt DATETIME2(0) NOT NULL DEFAULT SYSUTCDATETIME());
       CREATE TABLE dbo.TblClient(ClientID INT PRIMARY KEY, Mobile NVARCHAR(32) NULL);
-      CREATE TABLE dbo.Bookings(BookingID INT PRIMARY KEY, ClientID INT NULL, BranchID INT NOT NULL, BookingDate DATE NOT NULL, Status NVARCHAR(30) NOT NULL);
+      CREATE TABLE dbo.Bookings(BookingID INT PRIMARY KEY, BookingCode NVARCHAR(20) NULL, ClientID INT NULL, BranchID INT NOT NULL, BookingDate DATE NOT NULL, Status NVARCHAR(30) NOT NULL);
     `);
     const sqlFile = readFileSync(path.join(process.cwd(), 'db/drvo-migrations/061-cut-store-commerce/schema.sql'), 'utf8');
     for (const batch of sqlFile.split(/^\s*GO\s*$/m).map((s) => s.trim()).filter(Boolean)) await pool.request().batch(batch);
@@ -80,10 +80,10 @@ describe.skipIf(!enabled)('CUT STORE in disposable SQL Server 2022', () => {
         (200,20,N'serv',N'Fade',N'فيد',0,180,0,@t),(300,11,N'pro',N'Other',N'تاني',1,10,0,@o);
       INSERT dbo.TblBranchInventory(BranchID,ProID,QtyOnHand) VALUES (1,100,1),(3,100,3),(1,101,5),(1,102,4),(3,102,-2);
       INSERT dbo.TblClient VALUES (501, N'01000000001'), (502, N'01000000002');
-      INSERT dbo.Bookings VALUES (9001, 501, 1, DATEADD(DAY, 2, CAST(GETDATE() AS date)), N'confirmed'),
-        (9002, 502, 1, DATEADD(DAY, 2, CAST(GETDATE() AS date)), N'confirmed'),
-        (9003, 501, 1, DATEADD(DAY, -2, CAST(GETDATE() AS date)), N'confirmed'),
-        (9004, 501, 1, DATEADD(DAY, 2, CAST(GETDATE() AS date)), N'cancelled');
+      INSERT dbo.Bookings VALUES (9001, N'BK-AAAA3', 501, 1, DATEADD(DAY, 2, CAST(GETDATE() AS date)), N'confirmed'),
+        (9002, N'BK-AAAA4', 502, 1, DATEADD(DAY, 2, CAST(GETDATE() AS date)), N'confirmed'),
+        (9003, N'BK-AAAA5', 501, 1, DATEADD(DAY, -2, CAST(GETDATE() AS date)), N'confirmed'),
+        (9004, N'BK-AAAA6', 501, 1, DATEADD(DAY, 2, CAST(GETDATE() AS date)), N'cancelled');
     `);
     await saveListing(T, 7, null, parseListingInput({ slug: 'matte-clay', titleAr: 'ماط كلاي', categoryKey: 'styling', holdLevel: 4, shineLevel: 1,
       status: 'PUBLISHED', variants: [{ proId: 100, sizeLabelAr: '100 مل', sizeMl: 100, isDefault: true }, { proId: 101, sizeLabelAr: '150 مل', sizeMl: 150 }],
@@ -187,12 +187,15 @@ describe.skipIf(!enabled)('CUT STORE in disposable SQL Server 2022', () => {
   });
 
   it('pickup with a booking only for an upcoming live booking of the same phone at that branch', async () => {
-    const withBooking = (bookingId: number, phone = '01000000001') =>
-      code(createOrder(T, BRANCHES, order({ fulfillmentType: 'PICKUP_WITH_BOOKING', bookingId, customerPhone: phone, lines: [{ variantId: 3, qty: 1 }] })));
+    const withBooking = (n: number, phone = '01000000001') =>
+      code(createOrder(T, BRANCHES, order({ fulfillmentType: 'PICKUP_WITH_BOOKING', bookingCode: `bk-aaaa${n - 8998}`, customerPhone: phone, lines: [{ variantId: 3, qty: 1 }] })));
     expect(await withBooking(9002)).toBe('BOOKING_NOT_USABLE');
     expect(await withBooking(9003)).toBe('BOOKING_NOT_USABLE');
     expect(await withBooking(9004)).toBe('BOOKING_NOT_USABLE');
     expect(await withBooking(9001)).toBe('OK');
+    const linked = await pool.request().query(`SELECT TOP 1 BookingID FROM dbo.TblCommerceOrder WHERE FulfillmentType=N'PICKUP_WITH_BOOKING' ORDER BY CommerceOrderID DESC`);
+    expect(linked.recordset[0].BookingID).toBe(9001);
+    expect(() => order({ fulfillmentType: 'PICKUP_WITH_BOOKING', bookingCode: '9001', lines: [{ variantId: 3, qty: 1 }] })).toThrow(CommerceRuleError);
   });
 
   it('keeps delivery closed and card payment out until they are chosen', async () => {
