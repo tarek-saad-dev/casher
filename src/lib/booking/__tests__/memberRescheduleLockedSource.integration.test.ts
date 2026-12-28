@@ -472,9 +472,9 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
   async function omitLegacyStorage(tx:mssql.Transaction){
     await tx.request().query('DROP TABLE dbo.QueueTicketServices; DROP TABLE dbo.TblEmpDayOff');
   }
-  async function queueSnapshot(tx:mssql.Transaction,input:Awaited<ReturnType<typeof prepareCanonicalMove>>,dur:number|null,startMs:number){
-    await tx.request().input('day',mssql.Date,input.approvedOffer.workDate).input('est',mssql.DateTime2,new Date(startMs)).input('dur',mssql.Int,dur)
-      .query("INSERT dbo.QueueTickets(QueueTicketID,TicketCode,TicketNumber,Status,EmpID,EstimatedStartTime,QueueDate,CreatedTime,DurationMinutes) VALUES(700,N'FIX-Q',1,N'waiting',9,@est,@day,SYSUTCDATETIME(),@dur)");
+  async function queueSnapshot(tx:mssql.Transaction,input:Awaited<ReturnType<typeof prepareCanonicalMove>>,dur:number|null,startMs:number,status='waiting'){
+    await tx.request().input('day',mssql.Date,input.approvedOffer.workDate).input('est',mssql.DateTime2,new Date(startMs)).input('dur',mssql.Int,dur).input('status',mssql.NVarChar(20),status)
+      .query("INSERT dbo.QueueTickets(QueueTicketID,TicketCode,TicketNumber,Status,EmpID,EstimatedStartTime,QueueDate,CreatedTime,DurationMinutes) VALUES(700,N'FIX-Q',1,@status,9,@est,@day,SYSUTCDATETIME(),@dur)");
   }
   it('strict actual move accepts proved absent legacy objects and valid authoritative ticket head duration without creating tables',async()=>{
     process.env.BOOKING_V2_SLOT_CLAIMS_MODE='enforce';
@@ -526,6 +526,21 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       const input=await prepareCanonicalMove(tx);
       await tx.request().query(change);
       await expect(moveRegularMemberBookingInTx(tx,{...input,requestKey:randomUUID()})).rejects.toThrow('SCHEDULE_SCHEMA_UNPROVEN');
+    });
+  });
+
+  it('strict member scheduling includes arrived tickets and denies unresolved stale active timing',async()=>{
+    await inTransaction(async tx=>{
+      await omitLegacyStorage(tx);
+      const input=await prepareCanonicalMove(tx);
+      await queueSnapshot(tx,input,90,input.approvedOffer.startMs-60*60000,'arrived');
+      await expect(moveRegularMemberBookingInTx(tx,{...input,requestKey:randomUUID()})).rejects.toMatchObject({name:'ScheduleConflictError'});
+    });
+    await inTransaction(async tx=>{
+      await omitLegacyStorage(tx);
+      const input=await prepareCanonicalMove(tx);
+      await queueSnapshot(tx,input,30,Date.now()-180*60000,'waiting');
+      await expect(moveRegularMemberBookingInTx(tx,{...input,requestKey:randomUUID()})).rejects.toThrow('QUEUE_DURATION_UNPROVEN');
     });
   });
 

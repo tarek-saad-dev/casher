@@ -467,6 +467,7 @@ export async function buildQueueIntervalsForEmps(
     ${durationSql} AS DurationMinutes
   `;
   const idList = empIds.join(",");
+  const activeStatuses=options?.installedSchemaOnly?"'waiting','called','arrived','in_service'":"'waiting','called','in_service'";
 
   const res = await db
     .request()
@@ -484,7 +485,7 @@ export async function buildQueueIntervalsForEmps(
       FROM [dbo].[QueueTickets] qt
       WHERE qt.QueueDate = @qdate
         AND qt.EmpID IN (${idList})
-        AND LOWER(qt.Status) IN ('waiting','called','in_service')
+        AND LOWER(qt.Status) IN (${activeStatuses})
       ORDER BY
         qt.EmpID ASC,
         CASE LOWER(qt.Status) WHEN 'in_service' THEN 0 WHEN 'called' THEN 1 ELSE 2 END ASC,
@@ -505,7 +506,7 @@ export async function buildQueueIntervalsForEmps(
   if(options?.installedSchemaOnly && res.recordset.some((row:QueueTicketRow)=>{
     const timing=String(row.Status).toLowerCase()==='in_service'?row.ServiceStartedAt:row.EstimatedStartTime;
     return typeof row.DurationMinutes!=='number'||!Number.isSafeInteger(row.DurationMinutes)||row.DurationMinutes<=0||
-      timing==null||!Number.isFinite(new Date(timing).getTime());
+      timing==null||!Number.isFinite(new Date(timing).getTime())||isQueueTicketStale(row,now,graceMinutes);
   }))throw Error('QUEUE_DURATION_UNPROVEN');
   const byEmp = new Map<number, QueueTicketRow[]>();
   for (const row of res.recordset as QueueTicketRow[]) {
