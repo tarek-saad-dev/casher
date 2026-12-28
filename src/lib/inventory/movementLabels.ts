@@ -11,6 +11,8 @@ export const MOVEMENT_TYPE_LABEL: Record<string, string> = {
   TRANSFER_IN: 'تحويل وارد',
   STOCK_COUNT_ADJUSTMENT: 'تسوية جرد',
   LEGACY_IMPORT: 'استيراد قديم',
+  ONLINE_SALE: 'بيع أونلاين (CUT STORE)',
+  ONLINE_RETURN: 'مرتجع أونلاين (تحت الفحص)',
 };
 
 export function movementTypeLabel(type: string | null | undefined): string {
