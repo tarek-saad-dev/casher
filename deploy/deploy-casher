@@ -192,14 +192,15 @@ casher_open_config_lock() {
 
 casher_acquire_config_deploy_lock() {
   local group_id
-  # /run is the fixed protected parent on the sanctioned service host.
+  # /var/lib is the persistent protected parent on the sanctioned service host.
   # No path or group override is taken from environment or command arguments.
-  [[ "$EUID" == 0 && -d /run && ! -L /run ]] || return 1
-  [[ "$(stat -c '%u:%g:%a' -- /run)" == "0:0:755" ]] || return 1
+  [[ "$EUID" == 0 && -d /var && ! -L /var && -d /var/lib && ! -L /var/lib ]] || return 1
+  [[ "$(stat -c '%u:%g:%a' -- /var)" == "0:0:755" ]] || return 1
+  [[ "$(stat -c '%u:%g:%a' -- /var/lib)" == "0:0:755" ]] || return 1
   group_id="$(getent group casher | cut -d: -f3)" || return 1
   [[ "$group_id" =~ ^[0-9]+$ ]] || return 1
-  casher_prepare_config_lock /run/drvo-casher-config "$group_id" || return 1
-  casher_open_config_lock /run/drvo-casher-config "$group_id" 180 || return 1
+  casher_prepare_config_lock /var/lib/drvo-casher-config "$group_id" || return 1
+  casher_open_config_lock /var/lib/drvo-casher-config "$group_id" 180 || return 1
   # The open read-only descriptor lives until the deploy shell and inherited
   # children exit. No unlink, replacement, force-unlock, or stale stealing.
   echo "Canonical Casher deploy lock acquired."
