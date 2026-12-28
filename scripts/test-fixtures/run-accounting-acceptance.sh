@@ -128,7 +128,8 @@ case "$scenario" in
   sql-product-ledger)
     db_create CasherProductLedgerSmoke
     marker CasherProductLedgerSmoke CasherRouteFixtureMarker 918
-    require_files src/lib/__tests__/productTargetLedgerRealSql.test.ts
+    require_files src/lib/__tests__/productTargetLedgerRealSql.test.ts db/drvo-migrations/055-employee-expense-policy/schema.sql
+    sqlcmd -d CasherProductLedgerSmoke < db/drvo-migrations/055-employee-expense-policy/schema.sql
     run_isolated PRODUCT_LEDGER_FIXTURE=1 PRODUCT_LEDGER_FIXTURE_PORT="$port" PRODUCT_LEDGER_FIXTURE_PASSWORD="$sa" \
       node node_modules/vitest/vitest.mjs run src/lib/__tests__/productTargetLedgerRealSql.test.ts
     ;;
