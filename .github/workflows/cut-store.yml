@@ -1,0 +1,82 @@
+name: CUT STORE
+
+# CUT STORE (online shop for hair and beard products, owner plan 2026-12-28).
+#   catalog-report : read only. What the cashier holds today for retail products: catalog, per-branch
+#                    stock, stock movements, product sales at the POS for 90 days, purchases, transfers.
+#                    Product names and totals only; no customer names, phones or ids. No writes.
+# Nothing here switches the store on. Switch actions are added later, after the owner's yes.
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'catalog-report (read only)'
+        required: true
+        default: catalog-report
+        type: choice
+        options:
+          - catalog-report
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cut-store
+  cancel-in-progress: false
+
+jobs:
+  run:
+    name: CUT STORE ${{ inputs.action }}
+    if: github.actor == 'tarek-saad-dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout trusted main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Configure SSH
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          # ssh-keyscan can exit non-zero on a slow or busy host; retry and accept once a key is recorded.
+          for attempt in 1 2 3 4 5 6; do
+            ssh-keyscan -T 15 -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+            [[ -s ~/.ssh/known_hosts ]] && break
+            sleep 10
+          done
+          [[ -s ~/.ssh/known_hosts ]] || { echo "Could not read the VPS host key." >&2; exit 1; }
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Report (read only)
+        if: inputs.action == 'catalog-report'
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
+          ACTION: ${{ inputs.action }}
+        run: |
+          set -euo pipefail
+          remote_dir="/home/casher/migration-runs/cut-store-$RUN_KEY"
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "rm -rf '$remote_dir' && mkdir -p '$remote_dir'"
+          rsync -az --exclude '.git' --exclude '.env' --exclude '.env.local' --exclude '.env.production' \
+            --exclude '.env.production.local' --exclude 'node_modules' --exclude '.next' \
+            -e "ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes" ./ "$VPS_USER@$VPS_HOST:$remote_dir/"
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "REMOTE_DIR='$remote_dir' ACTION='$ACTION' bash -s" <<'REMOTE'
+          set -euo pipefail
+          trap 'rm -rf "$REMOTE_DIR"' EXIT
+          cd "$REMOTE_DIR"
+          [[ -f /home/casher/app/.env ]] && { cp /home/casher/app/.env .env; chmod 600 .env; }
+          [[ -f /home/casher/app/.env.local ]] && { cp /home/casher/app/.env.local .env.local; chmod 600 .env.local; }
+          npm ci --no-audit --no-fund > .cut-store-npm-install.log 2>&1 || { echo "Dependency installation failed." >&2; exit 20; }
+          npx tsx scripts/commerce/catalog-report.ts
+          REMOTE
+
