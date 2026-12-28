@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'src/lib/booking/memberRescheduleLockedSource.ts'
+      - 'src/lib/booking/memberRescheduleReceipt.ts'
       - 'src/lib/booking/__tests__/memberRescheduleLockedSource.integration.test.ts'
       - 'src/lib/cut-club/memberOtp.ts'
       - '.github/workflows/member-reschedule-locked-source.yml'
