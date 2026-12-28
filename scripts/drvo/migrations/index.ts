@@ -51,6 +51,7 @@ import { appointmentChangeLogMigration } from './057-appointment-change-log';
 import { bookingOfferEventsMigration } from './058-booking-offer-events';
 import { cutPassMigration } from './059-cut-pass';
 import { cutClubSchoolsMigration } from './060-cut-club-schools';
+import { cutStoreCommerceMigration } from './061-cut-store-commerce';
 import { drvoModuleRequiredMigrationsFromManifest } from '../../../src/platform/drvo/moduleManifest';
 
 /** Ordered DRVO migration manifest — single source of truth for migration order. */
@@ -107,6 +108,7 @@ export const DRVO_MIGRATIONS: DrvoMigrationDefinition[] = [
   bookingOfferEventsMigration,
   cutPassMigration,
   cutClubSchoolsMigration,
+  cutStoreCommerceMigration,
 ];
 
 export function assertDrvoMigrationManifestValid(): void {
