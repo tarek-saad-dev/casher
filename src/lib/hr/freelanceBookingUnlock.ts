@@ -125,6 +125,7 @@ export async function loadFreelanceBookingUnlocks(
   options?: {
     excludeEmpIds?: Set<number>;
     transaction?: Transaction;
+    installedSchemaOnly?: boolean;
     /** Caller-supplied ids are already tenant-scoped; when given, rows of other tenants are dropped too. */
     tenantId?: string;
   },
@@ -141,6 +142,7 @@ export async function loadFreelanceBookingUnlocks(
   const transaction = options?.transaction;
   const db = (transaction ?? (await getPool())) as Awaited<ReturnType<typeof getPool>>;
   const onTx = !!transaction;
+  if(options?.installedSchemaOnly&&!onTx)throw Error('SCHEDULE_SCHEMA_UNPROVEN');
   const idList = ids.join(',');
   const tenantId = options?.tenantId ? requireHrTenantId(options.tenantId, 'loadFreelanceBookingUnlocks') : null;
   const empTenantSql = tenantId ? 'AND TenantId = @tenantId' : '';
@@ -235,7 +237,8 @@ export async function loadFreelanceBookingUnlocks(
         checkOutTime: att?.CheckOutTime ?? null,
       });
     }
-  } catch {
+  } catch(err) {
+    if(options?.installedSchemaOnly)throw err;
     /* optional columns / tables — non-fatal */
   }
 
