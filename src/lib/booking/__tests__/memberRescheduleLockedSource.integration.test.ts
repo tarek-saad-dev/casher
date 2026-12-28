@@ -437,6 +437,8 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
         expect(await readRegularMemberRescheduleCapabilityInTx(tx,binding,code)).toBe(false);
         process.env.CUT_CLUB_MEMBER_RESCHEDULE_ENABLED='true';
         expect(await readRegularMemberRescheduleCapabilityInTx(tx,binding,code)).toBe(true);
+        expect(await readRegularMemberRescheduleCapabilityInTx(tx,binding,code,100)).toBe(true);
+        expect(await readRegularMemberRescheduleCapabilityInTx(tx,binding,code,101)).toBe(false);
         expect(await readRegularMemberRescheduleCapabilityInTx(tx,{...binding,sessionToken:revokedToken},code)).toBe(false);
         await tx.request().query("DELETE FROM dbo.TblBookingSlotClaim WHERE BookingID=100");
         expect(await readRegularMemberRescheduleCapabilityInTx(tx,binding,code)).toBe(false);
