@@ -25,6 +25,7 @@ import { compareAndSetStaffBookingStatus } from '@/lib/booking/staffBookingStatu
 import { recordCurrentBookingOfferRedemptions } from '@/lib/pricing/bookingOfferPos';
 import { insertCurrentBookingHandoff } from '@/lib/booking/cashierHandoff';
 import { POST } from '@/app/api/public/cut-club/booking/cancel/route';
+import { GET } from '@/app/api/public/cut-club/booking/upcoming/route';
 const notification=vi.hoisted(()=>vi.fn());
 vi.mock('@/lib/booking/bookingEventWhatsApp',()=>({scheduleCancelWhatsAppAfterCommit:notification}));
 
@@ -48,6 +49,7 @@ describe.skipIf(!enabled)('signed member cancellation actual disposable SQL acce
     if (proof.recordset[0]?.db !== 'last132_agent' || proof.recordset[0]?.login !== 'drvo_agent') throw Error('UNSAFE_DB_IDENTITY');
     approved = true;
     process.env.CUT_CLUB_MEMBER_WALLET_ENABLED = 'true';
+    process.env.CUT_CLUB_MEMBER_CANCELLATION_ENABLED = 'true';
     process.env.CUT_CLUB_AUTH_TENANT_ID = tenant;
     process.env.CUT_CLUB_AUTH_TENANT_CODE = 'CUT_SALON_TEST';
     process.env.CUT_CLUB_BFF_SHARED_KEY = bff;
@@ -146,6 +148,21 @@ describe.skipIf(!enabled)('signed member cancellation actual disposable SQL acce
     }
   });
 
+ it('GET capability hints and signed POST share the default-off gate and exact eligibility policy',async()=>{
+   const get=()=>GET(new NextRequest('https://fixture.example/api/public/cut-club/booking/upcoming',{headers:{authorization:'Bearer '+bff,'x-cut-club-session':sessionToken}}));
+   process.env.CUT_CLUB_MEMBER_CANCELLATION_ENABLED='false';
+   try{
+      const off=await get();expect(off.status).toBe(200);const offBody=await off.json();expect(offBody.bookings.length).toBeGreaterThan(0);
+      expect(offBody.bookings.every((b:{canCancel:boolean})=>!b.canCancel)).toBe(true);
+      expect((await request(sessionToken,'BK-AAAA')).status).toBe(503);
+   }finally{process.env.CUT_CLUB_MEMBER_CANCELLATION_ENABLED='true';}
+   const on=await get();expect(on.status).toBe(200);const body=await on.json();
+   const byCode=new Map<string,{canCancel:boolean;canReschedule:boolean;actionAvailability:{cancel:string;reschedule:string}}>(body.bookings.map((b:{code:string})=>[b.code,b]));
+   expect(byCode.get('BK-AAAA')).toMatchObject({canCancel:true,canReschedule:false,actionAvailability:{cancel:'AVAILABLE',reschedule:'CONTACT_RECEPTION'}});
+   for(const code of ['BK-BBBB','BK-PAAD','BK-BENEFAT','BK-LATE','BK-SALE','BK-STALE'])expect(byCode.get(code)).toMatchObject({canCancel:false,actionAvailability:{cancel:'CONTACT_RECEPTION'}});
+   expect(body.bookings.every((b:Record<string,unknown>)=>!('bookingId'in b)&&!('notes'in b))).toBe(true);
+   expect((await pool!.request().query('SELECT COUNT(*) AS n FROM dbo.TblPublicBookingCancelRequest')).recordset[0].n).toBe(0);
+ });
  it('fails closed on installed schema width mismatch without runtime DDL',async()=>{
    await pool!.request().query('ALTER TABLE dbo.TblPublicBookingCancelRequest ALTER COLUMN Status NVARCHAR(20) NOT NULL');
    try {const r=await request(sessionToken,'BK-AAAA');expect(r.status).toBe(409);expect(await r.json()).toMatchObject({code:'BOOKING_CANCELLATION_REQUIRES_STAFF'});}
