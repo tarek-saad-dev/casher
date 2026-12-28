@@ -81,8 +81,8 @@ async function assertReceiptSchema(tx: Transaction) {
  * callback is bound to that very transaction and re-reads the actual locked
  * booking before completing the receipt. Dispose/rollback on any error.
  *
- * A replay is historical evidence of this request, not a current booking view;
- * the caller must refresh the appointment list after successful commit.
+ * A replay is returned only while the exact resulting booking remains current.
+ * The canonical caller additionally revalidates current lifecycle and claims.
  */
 export async function claimMemberRescheduleReceipt(
   tx: Transaction, sessionToken: unknown, bookingCode: unknown,
@@ -138,6 +138,13 @@ export async function claimMemberRescheduleReceipt(
     let stored: unknown;
     try { stored = JSON.parse(row.ResponseJson); } catch { throw Error('RECEIPT_UNPROVEN'); }
     if (!exactReceipt(stored, expected)) throw Error('RECEIPT_UNPROVEN');
+    const current=source.booking;
+    const storedTerms=(stored as Record<string,unknown>).retainedTermsFingerprint;
+    if(typeof storedTerms!=='string'||storedTerms!==terms(source)||
+       current.status!=='confirmed'||current.branchCode!==expected.branchCode||
+       current.employeeId!==expected.barberId||current.workDate!==expected.workDate||
+       current.dayOffset!==expected.dayOffset||current.startMs!==expected.startMs||current.endMs!==expected.endMs||
+       source.serviceRows.some(row=>row.employeeId!==expected.barberId))throw Error('REPLAY_STALE');
     return { kind: 'replay', receipt: expected };
   }
 
@@ -176,7 +183,7 @@ export async function claimMemberRescheduleReceipt(
       .input('key', sql.NVarChar(128), key)
       .input('fingerprint', sql.Char(64), fingerprint)
       .input('code', sql.NVarChar(32), expected.bookingCode)
-      .input('response', sql.NVarChar(sql.MAX), JSON.stringify(expected))
+      .input('response', sql.NVarChar(sql.MAX), JSON.stringify({...expected,retainedTermsFingerprint:originalTerms}))
       .query(`
         UPDATE dbo.TblPublicBookingRescheduleRequest
         SET Status=N'COMPLETED',ResponseJson=@response,CompletedAt=SYSUTCDATETIME(),LastErrorCode=NULL

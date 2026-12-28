@@ -1211,7 +1211,18 @@ export async function moveRegularMemberBookingInTx(
     offerFingerprint,branchCode:offer.branchCode,barberId:offer.barberId,workDate:offer.workDate,
     dayOffset:offer.dayOffset,startMs:offer.startMs,endMs:offer.endMs,
   });
-  if(claim.kind==='replay')return {receipt:claim.receipt,replay:true as const};
+  if(claim.kind==='replay'){
+    try{
+      const current=await admitMemberRescheduleSource(transaction,member,bookingCode);
+      const book=current.booking;
+      if(book.status!=='confirmed'||book.branchCode!==offer.branchCode||book.employeeId!==offer.barberId||
+         book.workDate!==offer.workDate||book.dayOffset!==offer.dayOffset||book.startMs!==offer.startMs||
+         book.endMs!==offer.endMs||current.revision.serviceTermsFingerprint!==offer.serviceTermsFingerprint)throw Error('REPLAY_STALE');
+      const {claimTxFromBookingTransaction}=await import('@/lib/booking/claims/slotClaimIntegration');
+      await assertExactMemberBookingClaims(claimTxFromBookingTransaction(transaction),book,offer.startMs,offer.endMs);
+    }catch{throw Error('REPLAY_STALE');}
+    return {receipt:claim.receipt,replay:true as const};
+  }
   const source=await admitMemberRescheduleSource(transaction,member,bookingCode);
   const {booking,revision,claimTx,assertExactClaims,ownerKey}=await proveNarrowMemberTargetInTx(transaction,source,offer,schedulingPortHooks);
   await enforceAtomicRescheduleInTx(claimTx,{

@@ -293,6 +293,12 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
     await expect(inTransaction(tx => claimMemberRescheduleReceipt(tx, revokedToken, receiptCode, key, offer)))
       .rejects.toThrow('NOT_AUTHORIZED');
     expect(await receiptRows()).toHaveLength(1);
+    for(const mutation of ["UPDATE dbo.Bookings SET Status=N'cancelled' WHERE BookingID=106","UPDATE dbo.BookingServices SET Price=199 WHERE BookingID=106"]){
+      await inTransaction(async tx=>{
+        await tx.request().query(mutation);
+        await expect(claimMemberRescheduleReceipt(tx,liveToken,receiptCode,key,offer)).rejects.toThrow('REPLAY_STALE');
+      });
+    }
   });
 
   it('fails closed if the receipt table was not provisioned; no runtime DDL', async () => {
@@ -410,6 +416,14 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       const replay=await request(confirm);expect(replay.status).toBe(200);expect(await replay.json()).toMatchObject({reschedule:{idempotentReplay:true}});
       const proof=await pool!.request().query("SELECT COUNT(*) n FROM dbo.PlatformOutbox WHERE AggregateId='100' AND EventType='booking.rescheduled'");
       expect(proof.recordset[0].n).toBe(before+1);
+      const secondPreview=await request({...preview,time:'16:00'});expect(secondPreview.status).toBe(200);
+      const secondBody=await secondPreview.json(),secondConfirm={...confirm,requestId:randomUUID(),offerToken:secondBody.preview.offerToken};
+      expect((await request(secondConfirm)).status).toBe(200);
+      const stale=await request(confirm);expect(stale.status).toBe(409);expect(await stale.json()).toMatchObject({code:'RESCHEDULE_REFRESH_REQUIRED'});
+      const newer=await pool!.request().query("SELECT CONVERT(varchar(5),StartTime,108) AS t FROM dbo.Bookings WHERE BookingID=100;SELECT COUNT(*) n FROM dbo.PlatformOutbox WHERE AggregateId='100' AND EventType='booking.rescheduled'");
+      const sets=newer.recordsets as Array<Array<Record<string,unknown>>>;
+      expect(sets[0][0].t).toBe('16:00');expect(sets[1][0].n).toBe(before+2);
+
     }finally{allowFixturePool=false;process.env.CUT_CLUB_MEMBER_RESCHEDULE_ENABLED='false';}
   },30000);
 
@@ -434,20 +448,25 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
   });
 
   it('capability lock contention fails closed promptly and restores SQL lock timeout',async()=>{
+    console.info('fixture contention: seed begin');
     const seed=new mssql.Transaction(pool!);await seed.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);
     try{await prepareCanonicalMove(seed);await seed.commit();}catch(err){await seed.rollback();throw err;}
+    console.info('fixture contention: seed committed');
     const outsider=new mssql.Transaction(competing!);await outsider.begin();
     try{
-      await outsider.request().query("UPDATE dbo.Bookings SET Status=N'confirmed' WHERE BookingID=100");
+      await outsider.request().query("SET LOCK_TIMEOUT 2000; UPDATE dbo.Bookings SET Status=N'confirmed' WHERE BookingID=100");
+      console.info('fixture contention: competing row locked');
       process.env.CUT_CLUB_MEMBER_RESCHEDULE_ENABLED='true';
       await inTransaction(async tx=>{
+        console.info('fixture contention: capability begin');
         const start=Date.now();
         expect(await readRegularMemberRescheduleCapabilityInTx(tx,binding,code)).toBe(false);
+        console.info('fixture contention: capability returned');
         expect(Date.now()-start).toBeLessThan(3000);
         const setting=await tx.request().query('SELECT @@LOCK_TIMEOUT AS LockTimeout');
         expect(setting.recordset[0].LockTimeout).toBe(-1);
       });
-    }finally{process.env.CUT_CLUB_MEMBER_RESCHEDULE_ENABLED='false';await outsider.rollback();}
+    }finally{process.env.CUT_CLUB_MEMBER_RESCHEDULE_ENABLED='false';try{await outsider.request().query('SET LOCK_TIMEOUT -1');}finally{await outsider.rollback();}console.info('fixture contention: competitor released');}
   },15000);
 
 });

@@ -69,6 +69,7 @@ export async function POST(req:NextRequest){
     if(err instanceof ScheduleConflictError||isSlotClaimConflictError(err))return reply({ok:false,code:'SLOT_UNAVAILABLE'},409);
     const code=err instanceof Error?err.message:'';
     if(code==='NOT_AUTHORIZED')return reply({ok:false,code:'BOOKING_NOT_FOUND_OR_UNAUTHORIZED'},404);
+    if(code==='REPLAY_STALE')return reply({ok:false,code:'RESCHEDULE_REFRESH_REQUIRED'},409);
     if(['OFFER_INVALID','OFFER_CHANGED','INVALID_SLOT','WINDOW_CLOSED','NOT_EDITABLE','REVIEW_REQUIRED','TARGET_POLICY_UNPROVEN','CLAIMS_UNPROVEN','IDEMPOTENCY_CONFLICT'].includes(code))
       return reply({ok:false,code:'RESCHEDULE_REQUIRES_REVIEW'},409);
     return reply({ok:false,code:'RESCHEDULE_UNAVAILABLE'},503);
