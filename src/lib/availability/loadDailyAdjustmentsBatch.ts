@@ -55,6 +55,7 @@ export async function loadDailyAdjustmentsBatch(args: {
   businessDate: string;
   transaction?: Transaction;
   timezone?: string;
+  installedSchemaOnly?: boolean;
 }): Promise<Map<number, EmployeeDailyAdjustment[]>> {
   const out = new Map<number, EmployeeDailyAdjustment[]>();
   const empIds = normalizeEmpIds(args.empIds);
@@ -64,6 +65,7 @@ export async function loadDailyAdjustmentsBatch(args: {
 
   const timezone = args.timezone || SALON_TZ;
   const onTx = !!args.transaction;
+  if (args.installedSchemaOnly && !onTx) throw Error('SCHEDULE_SCHEMA_UNPROVEN');
 
   // DDL ensure never on TX — skip if TX supplied; caller should ensure outside write TX.
   if (!onTx) {
@@ -73,6 +75,10 @@ export async function loadDailyAdjustmentsBatch(args: {
 
   const db = asDb(args.transaction ?? (await getPool()));
   const idList = empIds.join(',');
+  if (args.installedSchemaOnly) {
+    const ready=await db.request().query("SELECT CASE WHEN OBJECT_ID(N'dbo.TblEmpDailyAdjustment',N'U') IS NOT NULL AND OBJECT_ID(N'dbo.TblEmpDailyAdjustmentWindow',N'U') IS NOT NULL THEN 1 ELSE 0 END AS Ready");
+    if(ready.recordset[0]?.Ready!==1)throw Error('SCHEDULE_SCHEMA_UNPROVEN');
+  }
 
   try {
     const headerSql = `
@@ -122,14 +128,14 @@ export async function loadDailyAdjustmentsBatch(args: {
       const adjId = Number(row.AdjustmentID);
       const start = sqlTimeToHhmm(row.StartTime);
       const end = sqlTimeToHhmm(row.EndTime);
-      if (!start || !end) continue;
+      if (!start || !end) {if(args.installedSchemaOnly)throw Error('SCHEDULE_SCHEMA_UNPROVEN');continue;}
       const endDayOffset = Number(row.EndDayOffset) === 1 ? 1 : 0;
       const mat = materializeAdjustmentWindow(
         args.businessDate,
         { start, end, endDayOffset: endDayOffset as 0 | 1 },
         timezone,
       );
-      if (!mat) continue;
+      if (!mat) {if(args.installedSchemaOnly)throw Error('SCHEDULE_SCHEMA_UNPROVEN');continue;}
       const list = windowsByAdj.get(adjId) ?? [];
       list.push(mat);
       windowsByAdj.set(adjId, list);
@@ -156,7 +162,8 @@ export async function loadDailyAdjustmentsBatch(args: {
       list.push(adj);
       out.set(empId, list);
     }
-  } catch {
+  } catch (err) {
+    if(args.installedSchemaOnly)throw err;
     /* optional tables during rollout */
   }
 

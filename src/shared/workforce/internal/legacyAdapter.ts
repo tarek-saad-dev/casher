@@ -81,7 +81,7 @@ export function createLegacyWorkforceOccupancyAdapter(
         excludeBookingId: excludeBookingIdFromRefs(input.excludeRefs),
         excludeQueueTicketId: excludeQueueTicketIdFromRefs(input.excludeRefs),
         excludeHoldKey: input.excludeHoldKey ?? null,
-        transaction: tx,
+        transaction: tx,...(input.installedSchemaOnly?{installedSchemaOnly:true}:{}),
       });
     },
 

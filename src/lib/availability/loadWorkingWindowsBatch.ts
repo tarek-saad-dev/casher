@@ -103,7 +103,7 @@ export async function loadWorkingWindowsBatch(
   db: Awaited<ReturnType<typeof getPool>>,
   empIds: number[],
   dayOfWeek: number,
-  opts?: { branchId?: number; workDate?: string },
+  opts?: { branchId?: number; workDate?: string; installedSchemaOnly?: boolean },
 ): Promise<Map<number, WorkingWindowRow>> {
   const map = new Map<number, WorkingWindowRow>();
   if (!empIds.length) return map;
@@ -113,7 +113,7 @@ export async function loadWorkingWindowsBatch(
   if (opts?.branchId != null && workDate) {
     try {
       const { ensureEmpBranchWorkScheduleTable } = await import('@/lib/hr/empBranchWorkSchedule');
-      await ensureEmpBranchWorkScheduleTable();
+      if (!opts?.installedSchemaOnly) await ensureEmpBranchWorkScheduleTable();
       const res = await db
         .request()
         .input('dow', sql.TinyInt, dayOfWeek)
@@ -250,14 +250,15 @@ export async function loadWorkingWindowsBatch(
           source: 'TEMPORARY_TRANSFER',
         });
       }
-    } catch {
+    } catch (err) {
+      if (opts?.installedSchemaOnly) throw err;
       /* fall through */
     }
   } else if (workDate) {
     // No explicit branch — resolve via active assignment (parity with getBarberWorkingWindow).
     try {
       const { ensureEmpBranchWorkScheduleTable } = await import('@/lib/hr/empBranchWorkSchedule');
-      await ensureEmpBranchWorkScheduleTable();
+      if (!opts?.installedSchemaOnly) await ensureEmpBranchWorkScheduleTable();
       const res = await db
         .request()
         .input('dow', sql.TinyInt, dayOfWeek)
@@ -287,11 +288,13 @@ export async function loadWorkingWindowsBatch(
           source: 'BRANCH_WEEKLY',
         });
       }
-    } catch {
+    } catch (err) {
+      if (opts?.installedSchemaOnly) throw err;
       /* fall through to legacy */
     }
   }
 
+  if (opts?.installedSchemaOnly) return map;
   const missing = empIds.filter((id) => !map.has(id));
   if (missing.length) {
     try {
@@ -311,7 +314,8 @@ export async function loadWorkingWindowsBatch(
           source: 'LEGACY_WEEKLY',
         });
       }
-    } catch {
+    } catch (err) {
+      if (opts?.installedSchemaOnly) throw err;
       /* empty */
     }
   }
