@@ -23,6 +23,7 @@ import {
 import { getGlobalTimingDefaults } from '@/lib/publicBookingHelpers';
 import { SALON_TZ } from '@/lib/businessDate';
 import { loadDailyAdjustmentsBatch } from '@/lib/availability/loadDailyAdjustmentsBatch';
+import {readInstalledLegacyDayOffSchema} from '@/lib/availability/installedLegacyDayOffSchema';
 import type { EmployeeDailyAdjustment } from '@/lib/availability/dailyAdjustments';
 import {
   branchDayHoursEnabled,
@@ -96,6 +97,7 @@ async function loadAttendanceAndAbsentBatch(
       `);
     for (const row of res.recordset) {
       const empId = Number(row.EmpID);
+      if(installedSchemaOnly && (attendanceMap.has(empId)||!['present','late','earlyleave','absent','dayoff','excused'].includes(String(row.Status??'').trim().toLowerCase())))throw Error('SCHEDULE_SCHEMA_UNPROVEN');
       attendanceMap.set(empId, {
         status: row.Status ?? null,
         checkInTime: row.CheckInTime ?? null,
@@ -120,6 +122,7 @@ async function loadDayOffEmpIdsBatch(
 ): Promise<Set<number>> {
   const dayOffEmpIds = new Set<number>();
   if (!empIds.length) return dayOffEmpIds;
+  if(installedSchemaOnly && await readInstalledLegacyDayOffSchema(db)==='absent')return dayOffEmpIds;
   try {
     const res = await db
       .request()

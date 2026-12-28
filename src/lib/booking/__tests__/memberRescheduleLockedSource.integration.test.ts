@@ -107,7 +107,7 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       CREATE TABLE dbo.TblEmpDailyAdjustment(AdjustmentID INT,BranchID INT,EmpID INT,BusinessDate DATE,AdjustmentType NVARCHAR(40),ReasonCode NVARCHAR(40),ReasonText NVARCHAR(100),Source NVARCHAR(40),CreatedBy INT,CreatedAt DATETIME2,Version INT,IsActive BIT,CancelledAt DATETIME2);
       CREATE TABLE dbo.TblEmpDailyAdjustmentWindow(AdjustmentWindowID INT,AdjustmentID INT,StartTime TIME,EndTime TIME,EndDayOffset INT,SortOrder INT);
       CREATE TABLE dbo.TblBranchExceptionalHours(ExceptionID INT,BranchID INT,BusinessDate DATE,IsClosed BIT,OpenTime TIME,CloseTime TIME,EndDayOffset INT,IsActive BIT,CancelledAt DATETIME2);
-      CREATE TABLE dbo.QueueTickets(QueueTicketID INT,TicketCode NVARCHAR(32),TicketNumber INT,Status NVARCHAR(20),EmpID INT,ServiceStartedAt DATETIME2,EstimatedStartTime DATETIME2,QueueDate DATE,CreatedTime DATETIME2);
+      CREATE TABLE dbo.QueueTickets(QueueTicketID INT,TicketCode NVARCHAR(32),TicketNumber INT,Status NVARCHAR(20),EmpID INT,ServiceStartedAt DATETIME2,EstimatedStartTime DATETIME2,QueueDate DATE,CreatedTime DATETIME2,DurationMinutes INT);
       CREATE TABLE dbo.QueueTicketServices(QueueTicketID INT,DurationMinutes INT);
       CREATE TABLE dbo.TblBookingHold(HoldID INT,BranchID INT,EmpID INT,StartAt DATETIME2,EndAt DATETIME2,Status NVARCHAR(20),ExpiresAt DATETIME2,HoldKey NVARCHAR(200));
       CREATE TABLE dbo.TblBookingSlotClaim(ClaimID BIGINT IDENTITY PRIMARY KEY,EmpID INT,BranchID INT,AbsoluteSlotStartUtc DATETIME2,ClaimType NVARCHAR(16),HoldToken NVARCHAR(80),BookingID INT,OwnerKey NVARCHAR(120),ExpiresAtUtc DATETIME2,CreatedAtUtc DATETIME2 DEFAULT SYSUTCDATETIME(),UNIQUE(EmpID,AbsoluteSlotStartUtc));
@@ -468,5 +468,65 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       });
     }finally{process.env.CUT_CLUB_MEMBER_RESCHEDULE_ENABLED='false';try{await outsider.request().query('SET LOCK_TIMEOUT -1');}finally{await outsider.rollback();}console.info('fixture contention: competitor released');}
   },15000);
+
+  async function omitLegacyStorage(tx:mssql.Transaction){
+    await tx.request().query('DROP TABLE dbo.QueueTicketServices; DROP TABLE dbo.TblEmpDayOff');
+  }
+  async function queueSnapshot(tx:mssql.Transaction,input:Awaited<ReturnType<typeof prepareCanonicalMove>>,dur:number|null,startMs:number){
+    await tx.request().input('day',mssql.Date,input.approvedOffer.workDate).input('est',mssql.DateTime2,new Date(startMs)).input('dur',mssql.Int,dur)
+      .query("INSERT dbo.QueueTickets(QueueTicketID,TicketCode,TicketNumber,Status,EmpID,EstimatedStartTime,QueueDate,CreatedTime,DurationMinutes) VALUES(700,N'FIX-Q',1,N'waiting',9,@est,@day,SYSUTCDATETIME(),@dur)");
+  }
+  it('strict actual move accepts proved absent legacy objects and valid authoritative ticket head duration without creating tables',async()=>{
+    process.env.BOOKING_V2_SLOT_CLAIMS_MODE='enforce';
+    await inTransaction(async tx=>{
+      await omitLegacyStorage(tx);
+      const input=await prepareCanonicalMove(tx);
+      await queueSnapshot(tx,input,30,input.approvedOffer.startMs-180*60000);
+      expect(await moveRegularMemberBookingInTx(tx,{...input,requestKey:randomUUID()})).toMatchObject({replay:false,receipt:{startMs:input.approvedOffer.startMs}});
+      const absent=await tx.request().query("SELECT OBJECT_ID(N'dbo.QueueTicketServices') q,OBJECT_ID(N'dbo.TblEmpDayOff') d");
+      expect(absent.recordset[0]).toMatchObject({q:null,d:null});
+    });
+  });
+  it('strict actual move blocks the full stored queue duration even without optional detail, never substitutes default duration',async()=>{
+    await inTransaction(async tx=>{
+      await omitLegacyStorage(tx);
+      const input=await prepareCanonicalMove(tx);
+      await queueSnapshot(tx,input,90,input.approvedOffer.startMs-60*60000);
+      await expect(moveRegularMemberBookingInTx(tx,{...input,requestKey:randomUUID()})).rejects.toThrow();
+      const completed=await tx.request().query("SELECT COUNT(*) n FROM dbo.TblPublicBookingRescheduleRequest WHERE IdempotencyKey LIKE N'member-reschedule-v1:%' AND BookingCode='BK-AAAABB' AND Status='PENDING'");
+      // The fixture may have a same-key historical completed receipt. Use a fresh
+      // request in these tests so the actual proposed move reaches canonical scheduling.
+      expect(completed.recordset[0].n).toBe(1);
+      const absent=await tx.request().query("SELECT OBJECT_ID(N'dbo.QueueTicketServices') q,OBJECT_ID(N'dbo.TblEmpDayOff') d");
+      expect(absent.recordset[0]).toMatchObject({q:null,d:null});
+    });
+  });
+  it.each([null,0])('strict actual move refuses active ticket with unproven duration %s',async dur=>{
+    await inTransaction(async tx=>{
+      await omitLegacyStorage(tx);
+      const input=await prepareCanonicalMove(tx);
+      await queueSnapshot(tx,input,dur,input.approvedOffer.startMs);
+      await expect(moveRegularMemberBookingInTx(tx,{...input,requestKey:randomUUID()})).rejects.toThrow('QUEUE_DURATION_UNPROVEN');
+    });
+  });
+  it.each(['DayOff','Excused','unknown'])('strict actual move refuses explicit or ambiguous attendance %s when optional day-off table absent',async status=>{
+    await inTransaction(async tx=>{
+      await omitLegacyStorage(tx);
+      const input=await prepareCanonicalMove(tx);
+      await tx.request().input('day',mssql.Date,input.approvedOffer.workDate).input('status',mssql.NVarChar(20),status)
+        .query('INSERT dbo.TblEmpAttendance(EmpID,WorkDate,Status) VALUES(9,@day,@status)');
+      await expect(moveRegularMemberBookingInTx(tx,{...input,requestKey:randomUUID()})).rejects.toThrow();
+    });
+  });
+  it('strict source rejects partially installed legacy day-off object and missing authoritative queue duration without repair',async()=>{
+    for(const change of [
+      'DROP TABLE dbo.TblEmpDayOff; CREATE TABLE dbo.TblEmpDayOff(EmpID INT)',
+      'ALTER TABLE dbo.QueueTickets DROP COLUMN DurationMinutes',
+    ])await inTransaction(async tx=>{
+      const input=await prepareCanonicalMove(tx);
+      await tx.request().query(change);
+      await expect(moveRegularMemberBookingInTx(tx,{...input,requestKey:randomUUID()})).rejects.toThrow('SCHEDULE_SCHEMA_UNPROVEN');
+    });
+  });
 
 });

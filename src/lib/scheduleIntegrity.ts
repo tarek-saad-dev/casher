@@ -109,7 +109,8 @@ export async function getEmployeeEffectiveWindows(args: {
     reason: b.reason,
   }));
   return {
-    isWorking: Boolean(plan.isWorking && plan.effSched?.isWorking && windows.length),
+    isWorking: Boolean(plan.isWorking && plan.effSched?.isWorking && windows.length &&
+      !(args.installedSchemaOnly && ['dayoff','excused','absent'].includes(String(plan.attendanceState?.status??'').trim().toLowerCase()))),
     windows,
     blockedIntervals,
     effSched: plan.effSched,

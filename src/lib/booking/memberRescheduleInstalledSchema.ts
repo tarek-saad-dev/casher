@@ -4,6 +4,7 @@
  */
 import 'server-only';
 import type { Transaction } from 'mssql';
+import {readInstalledLegacyDayOffSchema} from '@/lib/availability/installedLegacyDayOffSchema';
 const REQUIRED_COLUMNS: Readonly<Record<string,readonly string[]>>={
   'dbo.Bookings':['BookingID','BookingCode','BranchID','ClientID','AssignedEmpID','Status','BookingDate','StartTime','EndTime','PublicWorkDate','PublicDayOffset','AbsoluteStartUtc','AbsoluteEndUtc','Notes','Source','UpdatedAt','QueueTicketID','ConvertedInvID','ConvertedInvType','PublicCancelledAtUtc'],
   'dbo.BookingServices':['BookingServiceID','BookingID','ProID','EmpID','Qty','Price','DurationMinutes'],
@@ -18,12 +19,10 @@ const REQUIRED_COLUMNS: Readonly<Record<string,readonly string[]>>={
   'dbo.TblEmpTemporaryBranchTransfer':['EmpID','FromBranchID','ToBranchID','WorkDate','IsActive','StartTime','EndTime'],
   'dbo.TblEmpScheduleOverrides':['OverrideID','EmpID','OverrideDate','Type','StartTime','EndTime','Reason','IsActive','CreatedAt','CreatedBy'],
   'dbo.TblEmpAttendance':['EmpID','WorkDate','Status','CheckInTime','CheckOutTime','ScheduledStartTime','ScheduledEndTime'],
-  'dbo.TblEmpDayOff':['EmpID','OffDate','IsDeleted'],
   'dbo.TblEmpDailyAdjustment':['AdjustmentID','BranchID','EmpID','BusinessDate','AdjustmentType','ReasonCode','ReasonText','Source','CreatedBy','CreatedAt','Version','IsActive','CancelledAt'],
   'dbo.TblEmpDailyAdjustmentWindow':['AdjustmentWindowID','AdjustmentID','StartTime','EndTime','EndDayOffset','SortOrder'],
   'dbo.QueueBookingSettings':['BranchID','SalonName','Timezone','Currency','BookingEnabled','AllowSpecificBarber','AllowNearestBarber','DefaultMode','SlotIntervalMinutes','MaxBookingDaysAhead','MinNoticeMinutes','DefaultServiceDurationMinutes','DefaultServiceMinutes'],
-  'dbo.QueueTickets':['QueueTicketID','TicketCode','TicketNumber','Status','EmpID','ServiceStartedAt','EstimatedStartTime','QueueDate','CreatedTime'],
-  'dbo.QueueTicketServices':['QueueTicketID','DurationMinutes'],
+  'dbo.QueueTickets':['QueueTicketID','TicketCode','TicketNumber','Status','EmpID','ServiceStartedAt','EstimatedStartTime','QueueDate','CreatedTime','DurationMinutes'],
   'dbo.TblBookingHold':['HoldID','BranchID','EmpID','StartAt','EndAt','Status','ExpiresAt','HoldKey'],
   'dbo.TblBookingAddonTransferRequest':['BookingID','RequestID','StartAtUtc','EndAtUtc','AssignedEmpID','Status'],
   'dbo.TblBookingCashierHandoff':['BookingID'],
@@ -36,6 +35,7 @@ const REQUIRED_COLUMNS: Readonly<Record<string,readonly string[]>>={
   'dbo.TenantAppEntitlement':['TenantId','AppCode','Status','Source','InstalledAt','DisabledAt'],
 };
 const CRITICAL_TYPES: readonly (readonly [string,string,string,number|null])[]=[
+  ['dbo.QueueTickets','DurationMinutes','int',4],
   ['dbo.TblBookingSlotClaim','ClaimID','bigint',8],
   ['dbo.TblBookingSlotClaim','EmpID','int',4],['dbo.TblBookingSlotClaim','BranchID','int',4],
   ['dbo.TblBookingSlotClaim','BookingID','int',4],['dbo.TblBookingSlotClaim','AbsoluteSlotStartUtc','datetime2',null],
@@ -80,4 +80,5 @@ export async function assertMemberMoveInstalledSchema(tx:Transaction){
     ) THEN 1 ELSE 0 END AS Ready
   `);
   if(proof.recordset.length!==1||proof.recordset[0].Ready!==1)throw Error('SCHEDULE_SCHEMA_UNPROVEN');
+  await readInstalledLegacyDayOffSchema(tx);
 }

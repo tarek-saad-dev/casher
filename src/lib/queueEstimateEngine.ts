@@ -445,8 +445,15 @@ export async function buildQueueIntervalsForEmps(
     debugContext = "",
     failHard = false,
   } = options || {};
-  const svcTableExists = options?.installedSchemaOnly ? true : await queueTicketServicesExists(db);
-  const durationSql = svcTableExists
+  // Both canonical ticket writers commit DurationMinutes on the head. Optional
+  // detail can be incomplete or absent, so strict member scheduling does not
+  // infer timing from detail or default duration.
+  if(options?.installedSchemaOnly){
+    const proof=await db.request().query("SELECT CASE WHEN EXISTS(SELECT 1 FROM sys.columns c JOIN sys.types t ON t.user_type_id=c.user_type_id WHERE c.object_id=OBJECT_ID(N'dbo.QueueTickets',N'U') AND c.name=N'DurationMinutes' AND t.name=N'int' AND c.max_length=4) THEN 1 ELSE 0 END AS Ready");
+    if(proof.recordset[0]?.Ready!==1)throw Error('QUEUE_DURATION_UNPROVEN');
+  }
+  const svcTableExists = options?.installedSchemaOnly ? false : await queueTicketServicesExists(db);
+  const durationSql = options?.installedSchemaOnly ? 'qt.DurationMinutes' : svcTableExists
     ? `ISNULL(
         (SELECT SUM(ISNULL(qts.DurationMinutes, ${defaultDuration}))
          FROM [dbo].[QueueTicketServices] qts
@@ -495,6 +502,11 @@ export async function buildQueueIntervalsForEmps(
       return { recordset: [] as any[] };
     });
 
+  if(options?.installedSchemaOnly && res.recordset.some((row:QueueTicketRow)=>{
+    const timing=String(row.Status).toLowerCase()==='in_service'?row.ServiceStartedAt:row.EstimatedStartTime;
+    return typeof row.DurationMinutes!=='number'||!Number.isSafeInteger(row.DurationMinutes)||row.DurationMinutes<=0||
+      timing==null||!Number.isFinite(new Date(timing).getTime());
+  }))throw Error('QUEUE_DURATION_UNPROVEN');
   const byEmp = new Map<number, QueueTicketRow[]>();
   for (const row of res.recordset as QueueTicketRow[]) {
     const empId = Number(row.EmpID);
