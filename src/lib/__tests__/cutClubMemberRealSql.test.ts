@@ -259,6 +259,20 @@ describe.skipIf(!enabled)('CUT CLUB REAL disposable SQL acceptance (NO staging /
     rows=await pool!.request().query<{C:number}>(`SELECT COUNT(*) AS C FROM dbo.CutClubCustomerSession WHERE RevokedAtUtc IS NOT NULL`);
     expect(rows.recordset[0].C).toBe(1);
   });
+  it('default OFF retains ordinary OTP spend freshness before optional message schema exists',async()=>{
+    vi.stubEnv('CUT_CLUB_MESSAGE_CONFIRMATION_ENABLED','false');
+    try{
+      const shape=await pool!.request().query<{HasMethod:number;HasPending:number}>(`
+        SELECT CASE WHEN COL_LENGTH(N'dbo.CutClubCustomerSession',N'AuthMethod') IS NOT NULL THEN 1 ELSE 0 END AS HasMethod,
+               CASE WHEN OBJECT_ID(N'dbo.CutClubMessagePending',N'U') IS NOT NULL THEN 1 ELSE 0 END AS HasPending`);
+      expect(shape.recordset[0]).toEqual({HasMethod:0,HasPending:0});
+      const otp=await verifyCutClubOtp((await startCutClubOtp(inactiveClient,'LOGIN')).pendingToken,'123456');
+      expect(await cutClubSessionMaySpend(otp.sessionToken)).toBe(true);
+      await pool!.request().input('digest',mssql.Char(64),digestToken(otp.sessionToken)).query(`
+        UPDATE dbo.CutClubCustomerSession SET CreatedAtUtc=DATEADD(DAY,-1,SYSUTCDATETIME()) WHERE TokenDigest=@digest`);
+      expect(await cutClubSessionMaySpend(otp.sessionToken)).toBe(false);
+    }finally{vi.unstubAllEnvs();}
+  });
   it('message proof alone never grants spend age; exact browser lease, cancellation and replay are atomic',async()=>{
     // This file is explicitly restricted to a disposable localhost SQL fixture.
     const draft=await readFile('docs/cut-club-message-confirmation-draft/apply-schema.sql','utf8');
@@ -280,6 +294,9 @@ describe.skipIf(!enabled)('CUT CLUB REAL disposable SQL acceptance (NO staging /
       const answer=(accepted[0] as PromiseFulfilledResult<{sessionToken:string}>).value;
       expect(await getCutClubSession(answer.sessionToken)).not.toBeNull();
       expect(await cutClubSessionMaySpend(answer.sessionToken)).toBe(false);
+      vi.stubEnv('CUT_CLUB_MESSAGE_CONFIRMATION_ENABLED','false');
+      expect(await cutClubSessionMaySpend(answer.sessionToken)).toBe(false);
+      vi.stubEnv('CUT_CLUB_MESSAGE_CONFIRMATION_ENABLED','true');
       expect((await pool!.request().query<{AuthMethod:string}>('SELECT AuthMethod FROM dbo.CutClubCustomerSession')).recordset[0].AuthMethod).toBe('WHATSAPP_MESSAGE');
       await expect(pollCutClubMessageConfirmation(first.pendingToken)).rejects.toThrow('MESSAGE_CONFIRMATION_EXPIRED_OR_USED');
       const otp=await verifyCutClubOtp((await startCutClubOtp(inactiveClient,'LOGIN')).pendingToken,'123456');

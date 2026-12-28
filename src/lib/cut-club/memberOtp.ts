@@ -357,6 +357,7 @@ export async function pollCutClubMessageConfirmation(pendingToken:unknown){
 /** Invalidate this exact pending browser proof before switching methods or phones. */
 export async function cancelCutClubMessageConfirmation(pendingToken:unknown){
   if(!goodToken(pendingToken))return;
+  messageConfirmationDestination();
   const tenantId=cutClubTenant();
   const db=await getPool();
   await db.request().input('digest',sql.Char(64),digestToken(pendingToken)).input('tenant',sql.UniqueIdentifier,tenantId)

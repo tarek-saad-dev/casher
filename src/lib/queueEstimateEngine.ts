@@ -284,6 +284,7 @@ type QueueIntervalOptions = {
   debugContext?: string;
   /** When true, query failures throw (required under Transaction — never fake empty busy). */
   failHard?: boolean;
+  installedSchemaOnly?: boolean;
 };
 
 function queueTicketsToIntervals(
@@ -444,8 +445,15 @@ export async function buildQueueIntervalsForEmps(
     debugContext = "",
     failHard = false,
   } = options || {};
-  const svcTableExists = await queueTicketServicesExists(db);
-  const durationSql = svcTableExists
+  // Both canonical ticket writers commit DurationMinutes on the head. Optional
+  // detail can be incomplete or absent, so strict member scheduling does not
+  // infer timing from detail or default duration.
+  if(options?.installedSchemaOnly){
+    const proof=await db.request().query("SELECT CASE WHEN EXISTS(SELECT 1 FROM sys.columns c JOIN sys.types t ON t.user_type_id=c.user_type_id WHERE c.object_id=OBJECT_ID(N'dbo.QueueTickets',N'U') AND c.name=N'DurationMinutes' AND t.name=N'int' AND c.max_length=4) THEN 1 ELSE 0 END AS Ready");
+    if(proof.recordset[0]?.Ready!==1)throw Error('QUEUE_DURATION_UNPROVEN');
+  }
+  const svcTableExists = options?.installedSchemaOnly ? false : await queueTicketServicesExists(db);
+  const durationSql = options?.installedSchemaOnly ? 'qt.DurationMinutes' : svcTableExists
     ? `ISNULL(
         (SELECT SUM(ISNULL(qts.DurationMinutes, ${defaultDuration}))
          FROM [dbo].[QueueTicketServices] qts
@@ -459,6 +467,7 @@ export async function buildQueueIntervalsForEmps(
     ${durationSql} AS DurationMinutes
   `;
   const idList = empIds.join(",");
+  const activeStatuses=options?.installedSchemaOnly?"'waiting','called','arrived','in_service'":"'waiting','called','in_service'";
 
   const res = await db
     .request()
@@ -476,7 +485,7 @@ export async function buildQueueIntervalsForEmps(
       FROM [dbo].[QueueTickets] qt
       WHERE qt.QueueDate = @qdate
         AND qt.EmpID IN (${idList})
-        AND LOWER(qt.Status) IN ('waiting','called','in_service')
+        AND LOWER(qt.Status) IN (${activeStatuses})
       ORDER BY
         qt.EmpID ASC,
         CASE LOWER(qt.Status) WHEN 'in_service' THEN 0 WHEN 'called' THEN 1 ELSE 2 END ASC,
@@ -494,6 +503,16 @@ export async function buildQueueIntervalsForEmps(
       return { recordset: [] as any[] };
     });
 
+  if(options?.installedSchemaOnly && res.recordset.some((row:QueueTicketRow)=>{
+    const inService=String(row.Status).toLowerCase()==='in_service';
+    const timing=inService?row.ServiceStartedAt:row.EstimatedStartTime;
+    const startMs=timing==null?NaN:new Date(timing).getTime();
+    if(typeof row.DurationMinutes!=='number'||!Number.isSafeInteger(row.DurationMinutes)||row.DurationMinutes<=0||!Number.isFinite(startMs))return true;
+    // An active service with an elapsed planned end has no proven actual end.
+    // Unlike legacy stale classification, never silently drop it or pretend free.
+    if(inService&&(startMs>now.getTime()||startMs+row.DurationMinutes*60000<=now.getTime()))return true;
+    return isQueueTicketStale(row,now,graceMinutes);
+  }))throw Error('QUEUE_DURATION_UNPROVEN');
   const byEmp = new Map<number, QueueTicketRow[]>();
   for (const row of res.recordset as QueueTicketRow[]) {
     const empId = Number(row.EmpID);

@@ -2,7 +2,7 @@ import { beforeEach,afterEach,describe,expect,it,vi } from "vitest";
 const mocks=vi.hoisted(()=>({getPool:vi.fn(),send:vi.fn(),verify:vi.fn(),startMessage:vi.fn(),consumeMessage:vi.fn()}));
 vi.mock("@/lib/db",()=>({getPool:mocks.getPool,sql:{Char:vi.fn((x)=>"Char"+x),NVarChar:vi.fn((x)=>"NVarChar"+x),VarChar:vi.fn((x)=>"VarChar"+x),UniqueIdentifier:"uuid",DateTime2:"dt2",Int:"int"}}));
 vi.mock("@/lib/integrations/drvowaClient",()=>({sendDrvowaCutClubOtp:mocks.send,verifyDrvowaCutClubOtp:mocks.verify,startDrvowaCutClubMessage:mocks.startMessage,consumeDrvowaCutClubMessage:mocks.consumeMessage}));
-import {startCutClubMessageConfirmation,pollCutClubMessageConfirmation,digestToken,newOpaque} from "../cut-club/memberOtp";
+import {startCutClubMessageConfirmation,pollCutClubMessageConfirmation,cancelCutClubMessageConfirmation,digestToken,newOpaque} from "../cut-club/memberOtp";
 const tenant="413d433e-f36b-1410-8820-009ec495c7e1",challenge="c2fcb8a7-2539-42e9-8d2a-c4b6cdf32791",phone="201001234567";
 const fake=(verifyRow?:Record<string,unknown>)=>{
   const inputs:unknown[][]=[];
@@ -25,6 +25,8 @@ describe("CUT CLUB message login browser pending capability",()=>{
  it("defaults off before provider or DB access",async()=>{
    vi.stubEnv("CUT_CLUB_MESSAGE_CONFIRMATION_ENABLED","false");
    await expect(startCutClubMessageConfirmation("01001234567","LOGIN")).rejects.toThrow();
+   await expect(pollCutClubMessageConfirmation(newOpaque())).rejects.toThrow();
+   await expect(cancelCutClubMessageConfirmation(newOpaque())).rejects.toThrow();
    expect(mocks.getPool).not.toHaveBeenCalled();expect(mocks.startMessage).not.toHaveBeenCalled();
  });
  it("stores only originating browser capability digest and exact provider challenge; no OTP sent",async()=>{
