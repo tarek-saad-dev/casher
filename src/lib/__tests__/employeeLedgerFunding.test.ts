@@ -258,6 +258,8 @@ describe('employeeLedgerFundingService', () => {
 
     txQueryIdx = 0;
     txQueryResults = [
+      // The synthetic employee has no explicit blocking policy (migration 055).
+      { recordset: [{ employeeId: 3, allowExpenses: true, updatedAt: null, updatedByUserId: null }] },
       { recordset: [{ Balance: 500 }] },
       { recordset: [{ ExpINID: 77 }] },
       { recordset: [{ ID: 601 }] },
@@ -278,6 +280,7 @@ describe('employeeLedgerFundingService', () => {
       businessDayId: 1,
     });
 
+    expect(executedSql.some((sql) => sql.includes('TblEmpExpensePolicy'))).toBe(true);
     expect(payout.previousBalance).toBe(500);
     expect(payout.newBalance).toBe(300);
   });
