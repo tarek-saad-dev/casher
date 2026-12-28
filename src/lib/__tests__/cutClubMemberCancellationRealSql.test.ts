@@ -21,6 +21,8 @@ vi.mock('@/lib/db', async () => ({
   },
 }));
 import { startCutClubOtp, verifyCutClubOtp, logoutCutClubSession } from '@/lib/cut-club/memberOtp';
+import { recordCurrentBookingOfferRedemptions } from '@/lib/pricing/bookingOfferPos';
+import { insertCurrentBookingHandoff } from '@/lib/booking/cashierHandoff';
 import { POST } from '@/app/api/public/cut-club/booking/cancel/route';
 vi.mock('@/lib/booking/bookingEventWhatsApp',()=>({scheduleCancelWhatsAppAfterCommit:vi.fn()}));
 
@@ -57,7 +59,7 @@ describe.skipIf(!enabled)('signed member cancellation actual disposable SQL acce
     await pool.request().query(`
       CREATE TABLE dbo.TblBranch(BranchID INT PRIMARY KEY, BranchCode NVARCHAR(30), BranchName NVARCHAR(80), Address NVARCHAR(100), Phone NVARCHAR(30));
       CREATE TABLE dbo.Location(LocationId UNIQUEIDENTIFIER PRIMARY KEY DEFAULT NEWID(), TenantId UNIQUEIDENTIFIER, LegacyBranchId INT, Status NVARCHAR(16));
-      CREATE TABLE dbo.TblEmp(EmpID INT PRIMARY KEY, TenantId UNIQUEIDENTIFIER, EmpName NVARCHAR(80));
+      CREATE TABLE dbo.TblEmp(EmpID INT PRIMARY KEY, TenantId UNIQUEIDENTIFIER, EmpName NVARCHAR(80),isActive BIT NOT NULL DEFAULT 1);
       CREATE TABLE dbo.TblPro(ProID INT PRIMARY KEY, TenantId UNIQUEIDENTIFIER, ProName NVARCHAR(80), ProNameAr NVARCHAR(80));
       CREATE TABLE dbo.Bookings(BookingID INT PRIMARY KEY, BookingCode NVARCHAR(32), BranchID INT, ClientID INT, AssignedEmpID INT,
         BookingDate DATE, StartTime TIME, EndTime TIME, Status NVARCHAR(24), Notes NVARCHAR(500), Source NVARCHAR(30), 
@@ -70,7 +72,7 @@ describe.skipIf(!enabled)('signed member cancellation actual disposable SQL acce
       INSERT dbo.TblBranch VALUES (901,'GLEEM','Gleem',NULL,NULL),(902,'CAMP_CAESAR','Camp Caesar',NULL,NULL),(903,'FOREIGN','Foreign',NULL,NULL);
       INSERT dbo.Location(TenantId,LegacyBranchId,Status) VALUES
         ('${tenant}',901,'active'),('${tenant}',902,'active'),('${foreignTenant}',903,'active');
-      INSERT dbo.TblEmp VALUES (901,'${tenant}',N'حلاق اختبار'),(903,'${foreignTenant}',N'حلاق آخر');
+      INSERT dbo.TblEmp(EmpID,TenantId,EmpName) VALUES (901,'${tenant}',N'حلاق اختبار'),(903,'${foreignTenant}',N'حلاق آخر');
       INSERT dbo.TblPro VALUES (901,'${tenant}','Hair Cut',N'حلاقة شعر'),(902,'${tenant}','Service 2',N'خدمة 2'),
         (903,'${tenant}','Service 3',N'خدمة 3'),(904,'${tenant}','Service 4',N'خدمة 4');
       DECLARE @day DATE = CAST(DATEADD(DAY,1,SYSUTCDATETIME()) AS date);
@@ -88,8 +90,8 @@ describe.skipIf(!enabled)('signed member cancellation actual disposable SQL acce
       ALTER TABLE dbo.Bookings ADD ConvertedInvID INT NULL, ConvertedInvType NVARCHAR(20) NULL, PublicCancelledAtUtc DATETIME2 NULL, PublicCancellationReasonCode NVARCHAR(64) NULL, PublicCancellationReasonText NVARCHAR(250) NULL, PublicCancellationSource NVARCHAR(40) NULL, PublicCancellationRequestID BIGINT NULL, UpdatedAt DATETIME2 NULL, CancelReason NVARCHAR(500) NULL;
       CREATE TABLE dbo.TblPublicBookingCancelRequest(CancelRequestID BIGINT IDENTITY PRIMARY KEY,IdempotencyKey NVARCHAR(128) NOT NULL UNIQUE,RequestFingerprint CHAR(64) NOT NULL,BookingCode NVARCHAR(32) NOT NULL,Status NVARCHAR(24) NOT NULL,ResponseJson NVARCHAR(MAX),LastErrorCode NVARCHAR(64),NotificationSent BIT NOT NULL DEFAULT 0,CreatedAt DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),CompletedAt DATETIME2);
       CREATE TABLE dbo.TblBookingSlotClaim(ClaimID BIGINT IDENTITY PRIMARY KEY,BookingID INT,EmpID INT,BranchID INT,AbsoluteSlotStartUtc DATETIME2,ClaimType NVARCHAR(16),HoldToken NVARCHAR(100),ExpiresAtUtc DATETIME2,OwnerKey NVARCHAR(120));
-      CREATE TABLE dbo.BookingOfferRedemption(BookingID INT);
-      CREATE TABLE dbo.TblBookingCashierHandoff(BookingID INT);
+      CREATE TABLE dbo.BookingOfferRedemption(BookingID INT,TenantId UNIQUEIDENTIFIER,OfferID INT,ClientID INT,DiscountAmount DECIMAL(10,2),GiftProID INT,CreatedByUserID INT);
+      CREATE TABLE dbo.TblBookingCashierHandoff(HandoffID INT IDENTITY PRIMARY KEY,BookingID INT,BranchID INT,EmpID INT,TenantId NVARCHAR(100),Status NVARCHAR(20),PayloadJson NVARCHAR(MAX));
       CREATE TABLE dbo.TblBookingAddonTransferRequest(BookingID INT);
       IF OBJECT_ID(N'dbo.TblClientInventory',N'U') IS NULL CREATE TABLE dbo.TblClientInventory(UsedBookingID INT);
       IF COL_LENGTH(N'dbo.TblClientInventory',N'UsedBookingID') IS NULL ALTER TABLE dbo.TblClientInventory ADD UsedBookingID INT NULL;
@@ -101,9 +103,13 @@ describe.skipIf(!enabled)('signed member cancellation actual disposable SQL acce
       (908,'BK-BENEFAT',901,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL),
       (909,'BK-LATE',901,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,DATEADD(MINUTE,15,SYSUTCDATETIME()),DATEADD(MINUTE,45,SYSUTCDATETIME()),NULL,NULL),
       (910,'BK-REVERT',901,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL),
-      (911,'BK-RACE',901,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL);
+      (911,'BK-RACE',901,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL),
+      (912,'BK-HAND',901,901,901,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL),
+      (913,'BK-SEND',901,901,901,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL),
+      (914,'BK-GAFT',901,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL),
+      (915,'BK-BEST',901,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL);
       INSERT dbo.BookingServices(BookingID,ProID,Price,DurationMinutes,Qty) VALUES (907,901,200,30,1),(908,901,200,30,1),(909,901,200,30,1),(910,901,200,30,1),(911,901,200,30,1);
-      INSERT dbo.BookingOfferRedemption VALUES(908);
+      INSERT dbo.BookingOfferRedemption(BookingID) VALUES(908);
       INSERT dbo.TblBookingSlotClaim(BookingID,EmpID,BranchID,AbsoluteSlotStartUtc,ClaimType) VALUES(910,901,901,@start,'BOOKING'),(911,901,901,@start,'BOOKING');
     `);
     const pending = await startCutClubOtp(phone, 'LOGIN');
@@ -159,6 +165,29 @@ describe.skipIf(!enabled)('signed member cancellation actual disposable SQL acce
    expect((await request(sessionToken,'BK-RACE',id)).status).toBe(200);
    const r=await pool!.request().query("SELECT Status,PublicCancellationRequestID FROM dbo.Bookings WHERE BookingID=911;SELECT COUNT(*) AS n FROM dbo.TblBookingSlotClaim WHERE BookingID=911;SELECT COUNT(*) AS n FROM dbo.TblPublicBookingCancelRequest WHERE BookingCode='BK-RACE' AND Status='COMPLETED'");
    const sets=r.recordsets as Array<Array<Record<string,unknown>>>;expect(sets[0][0].Status).toBe('cancelled');expect(sets[1][0].n).toBe(0);expect(sets[2][0].n).toBe(1);
+ });
+ it('final cashier handoff insert cannot cross a concurrent terminal transition',async()=>{
+   const tx=new mssql.Transaction(pool!);await tx.begin();
+   await new mssql.Request(tx).query("UPDATE dbo.Bookings SET Status='cancelled' WHERE BookingID=912");
+   const pending=insertCurrentBookingHandoff({bookingId:912,branchId:901,empId:901,tenantId:tenant,payloadJson:'{}'});
+   await new Promise(resolve=>setTimeout(resolve,50));
+   await tx.commit();
+   expect(await pending).toBeNull();
+   expect(await insertCurrentBookingHandoff({bookingId:913,branchId:901,empId:901,tenantId:tenant,payloadJson:'{}'})).toBeGreaterThan(0);
+   const r=await pool!.request().query("SELECT BookingID FROM dbo.TblBookingCashierHandoff WHERE BookingID IN (912,913)");
+   expect(r.recordset.map(x=>x.BookingID)).toEqual([913]);
+ });
+ it('POS benefit ledger cannot attach to a booking after a concurrent terminal transition',async()=>{
+   const tx=new mssql.Transaction(pool!);await tx.begin();
+   await new mssql.Request(tx).query("UPDATE dbo.Bookings SET Status='cancelled' WHERE BookingID=914");
+   const offer={kind:'DISCOUNT' as const,offerId:100,proId:901,nameAr:'fixture',amount:10,percent:10};
+   const pending=recordCurrentBookingOfferRedemptions({bookingId:914,tenantId:tenant,clientId:901},[offer]);
+   await new Promise(resolve=>setTimeout(resolve,50));await tx.commit();
+   expect(await pending).toBe(false);
+   expect(await recordCurrentBookingOfferRedemptions({bookingId:915,tenantId:tenant,clientId:901},[offer])).toBe(true);
+   expect(await recordCurrentBookingOfferRedemptions({bookingId:915,tenantId:tenant,clientId:901},[offer])).toBe(true);
+   const r=await pool!.request().query("SELECT BookingID FROM dbo.BookingOfferRedemption WHERE BookingID IN (914,915)");
+   expect(r.recordset.map(x=>x.BookingID)).toEqual([915]);
  });
  it('revoked session cannot cancel',async()=>{await logoutCutClubSession(sessionToken);expect((await request(sessionToken,'BK-BBBB')).status).toBe(404);});
 });

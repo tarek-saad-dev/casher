@@ -189,22 +189,30 @@ export async function upsertEmployeeHandoff(input: {
     return { ok: true, handoffId: row.HandoffID, updated: true };
   }
 
-  const inserted = await pool
-    .request()
-    .input('bookingId', sql.Int, input.bookingId)
-    .input('branchId', sql.Int, booking.BranchID)
-    .input('empId', sql.Int, input.empId)
-    .input('tenantId', sql.NVarChar(100), input.tenantId)
-    .input('payload', sql.NVarChar(sql.MAX), payloadJson)
-    .query(`
-      INSERT INTO dbo.TblBookingCashierHandoff
-        (BookingID, BranchID, EmpID, TenantId, Status, PayloadJson)
-      OUTPUT INSERTED.HandoffID
-      VALUES (@bookingId, @branchId, @empId, @tenantId, N'pending', @payload)
-    `);
+  const handoffId = await insertCurrentBookingHandoff({bookingId:input.bookingId,branchId:booking.BranchID,empId:input.empId,tenantId:input.tenantId,payloadJson});
+  return handoffId==null ? {ok:false,error:'not_sendable'} : {ok:true,handoffId,updated:false};
+}
 
-  const handoffId = Number(inserted.recordset[0]?.HandoffID);
-  return { ok: true, handoffId, updated: false };
+/** Final lifecycle gate: the INSERT and booking status/employee check are one statement. */
+export async function insertCurrentBookingHandoff(input:{bookingId:number;branchId:number;empId:number;tenantId:string;payloadJson:string}):Promise<number|null>{
+  const pool=await getPool();
+  const inserted=await pool.request()
+    .input('bookingId',sql.Int,input.bookingId)
+    .input('branchId',sql.Int,input.branchId)
+    .input('empId',sql.Int,input.empId)
+    .input('tenantId',sql.NVarChar(100),input.tenantId)
+    .input('payload',sql.NVarChar(sql.MAX),input.payloadJson)
+    .query(`
+      INSERT dbo.TblBookingCashierHandoff(BookingID,BranchID,EmpID,TenantId,Status,PayloadJson)
+      OUTPUT INSERTED.HandoffID
+      SELECT b.BookingID,b.BranchID,b.AssignedEmpID,@tenantId,N'pending',@payload
+      FROM dbo.Bookings b WITH (UPDLOCK,HOLDLOCK)
+      JOIN dbo.TblEmp e WITH (HOLDLOCK) ON e.EmpID=b.AssignedEmpID AND e.TenantId=@tenantId AND e.isActive=1
+      WHERE b.BookingID=@bookingId AND b.BranchID=@branchId AND b.AssignedEmpID=@empId
+        AND b.Status NOT IN(N'cancelled',N'no_show') AND b.ConvertedInvID IS NULL
+    `);
+  const id=Number(inserted.recordset[0]?.HandoffID);
+  return Number.isSafeInteger(id)&&id>0?id:null;
 }
 
 export type BarberHandoffInboxItem = {
