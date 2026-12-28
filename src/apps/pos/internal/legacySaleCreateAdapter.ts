@@ -36,6 +36,8 @@ export type LegacySaleCreateTransactionInput = PosReferralSaleFields & {
   /** CUT STORE order this invoice hands over (pay at branch). */
   commerceOrderId?: number | null;
   replacementCorrectionEventId?: string;
+  /** CUT PASS visits to use on this invoice (already parsed). */
+  cutPassUnitIds?: number[];
   items: LegacySaleCreateItemInput[];
   clientId: number | null;
   notes: string;
@@ -419,6 +421,23 @@ export async function executeLegacySaleCreateTransaction(
       enqueueErr instanceof Error ? enqueueErr.message : enqueueErr,
     );
     throw enqueueErr;
+  }
+
+  {
+    // CUT PASS: create cards sold on this invoice and use the chosen visits, or roll the sale back.
+    const { applyCutPassOnNewSale } = await import('@/lib/cut-pass/saleTransaction');
+    await applyCutPassOnNewSale(transaction, {
+      tenantId: String(input.tenantId ?? ''),
+      branchId,
+      clientId: clientId || null,
+      invId: newInvID,
+      invType,
+      items: items.map((it) => ({ proId: it.proId, qty: it.qty > 0 ? it.qty : 1 })),
+      lineNets: computed.lines.map((l) => l.netAmount),
+      headerDiscountValue: computed.headerDiscountValue,
+      headerDiscountPercent: computed.headerDiscountPercent,
+      unitIds: input.cutPassUnitIds ?? [],
+    });
   }
 
   if (decemberZero) await assertNoZeroInvoiceCash(transaction, newInvID);
