@@ -3,7 +3,7 @@
  * No mutations or DDL in this module. The canonical writer calls it within its transaction.
  */
 import 'server-only';
-import type { Transaction } from 'mssql';
+import type { Transaction, Request as SqlRequest } from 'mssql';
 import { getPool, sql } from '@/lib/db';
 import { getCutClubSession, readCutClubSessionDevice } from '@/lib/cut-club/memberOtp';
 import { bindMobileVariants, normalizePublicBookingPhone } from '@/lib/publicBookingHelpers';
@@ -173,7 +173,7 @@ export function coherentMemberCancellationInterval(row:Pick<AdmissionRow,'Status
  * Same policy SQL for mutation and projection. Mutation locks the exact row;
  * projection is strictly read-only, with a bounded exact set of selectors.
  */
-async function loadMemberCancellationRows(req:sql.Request,binding:MemberCancellationBinding,selectorSql:string,locked:boolean):Promise<AdmissionRow[]>{
+async function loadMemberCancellationRows(req:SqlRequest,binding:MemberCancellationBinding,selectorSql:string,locked:boolean):Promise<AdmissionRow[]>{
   req.input('tenantId',sql.UniqueIdentifier,binding.tenantId).input('clientId',sql.Int,binding.clientId);
   const mobile=bindMobileVariants(req,binding.phone,'c.Mobile');
   const r = await req.query<AdmissionRow>(`
@@ -227,19 +227,21 @@ export async function readMemberCancellationCapabilities(binding:MemberCancellat
   const available=new Set<number>();
   if(!memberCancellationCapabilityEnabled(env)||!selectors.length||selectors.length>25)return available;
   // Internal IDs only, derived from exact signed listing; duplicate/invalid rows fail closed.
-  if(selectors.some(s=>!Number.isSafeInteger(s.bookingId)||s.bookingId<=0||!/^BK-[A-HJ-NP-Z2-9]{4,12}$/i.test(s.code)) ||
-     new Set(selectors.map(s=>s.bookingId)).size!==selectors.length || new Set(selectors.map(s=>s.code.toUpperCase())).size!==selectors.length)return available;
+  const candidates=selectors.filter(s=>Number.isSafeInteger(s.bookingId)&&s.bookingId>0&&/^BK-[A-HJ-NP-Z2-9]{4,12}$/i.test(s.code)&&
+    selectors.filter(other=>other.bookingId===s.bookingId).length===1 &&
+    selectors.filter(other=>other.code.toUpperCase()===s.code.toUpperCase()).length===1);
+  if(!candidates.length)return available;
   try{
     await assertMemberCancellationSession(binding);
     await assertInstalledMemberCancellationSchema();
     const req=(await getPool()).request();
-    const where=selectors.map((s,i)=>{
+    const where=candidates.map((s,i)=>{
       req.input('bookingId'+i,sql.Int,s.bookingId).input('code'+i,sql.NVarChar(32),s.code);
       return '(b.BookingID=@bookingId'+i+' AND b.BookingCode=@code'+i+')';
     }).join(' OR ');
     const rows=await loadMemberCancellationRows(req,binding,where,false);
     await assertMemberCancellationSession(binding);
-    for(const s of selectors){
+    for(const s of candidates){
       const matched=rows.filter(row=>row.BookingID===s.bookingId && row.BookingCode===s.code);
       if(matched.length!==1 || rows.filter(row=>row.BookingID===s.bookingId).length!==1)continue;
       try{assertCancellationRow(matched[0]);available.add(s.bookingId);}catch{/* unavailable */}

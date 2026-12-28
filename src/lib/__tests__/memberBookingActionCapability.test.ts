@@ -26,6 +26,11 @@ describe('customer action capability projection (read-only boundary)',()=>{
    expect(fake.inputs).toMatchObject({tenantId:binding.tenantId,clientId:1});
    const q=String(fake.query.mock.calls[1][0]);expect(q).not.toMatch(/\b(UPDLOCK|HOLDLOCK|INSERT|UPDATE|DELETE|ALTER|CREATE)\b/i);
  });
+ it('an invalid/ambiguous selector does not hide another exact eligible row',async()=>{
+   fake.query.mockResolvedValueOnce({recordset:[{Ready:1}]}).mockResolvedValueOnce({recordset:[valid]});
+   const caps=await readMemberCancellationCapabilities(binding,[selector,{bookingId:20,code:'BK-0000'},{bookingId:21,code:'BK-AAAA'},{bookingId:21,code:'BK-BBBB'}],{CUT_CLUB_MEMBER_CANCELLATION_ENABLED:'true'});
+   expect(caps).toEqual(new Set([19]));expect(fake.inputs).toMatchObject({bookingId0:19,code0:'BK-TEST'});expect(fake.inputs).not.toHaveProperty('bookingId1');
+ });
  it('does not advertise mismatched, ambiguous, paid, stale, incomplete or benefit-bound rows',async()=>{
    for(const rows of [[],[valid,valid],[{...valid,BookingCode:'BK-OTHER'}],[{...valid,HasSameDaySale:1}],[{...valid,HasVoucher:1}],[{...valid,HasOffer:1}],[{...valid,StartTime:'15:00'}],[{...valid,PublicCancelledAtUtc:'2030-01-01T12:00:00Z'}],[{...valid,UnsupportedLines:1}]]){
      fake.query.mockReset().mockResolvedValueOnce({recordset:[{Ready:1}]}).mockResolvedValueOnce({recordset:rows});
