@@ -24,7 +24,11 @@ export async function POST(request: NextRequest) {
     const month = String(body.month ?? '').trim();
     const postingDate = body.postingDate != null ? String(body.postingDate).trim() : undefined;
     const empIdRaw = body.empId;
-    const empId = empIdRaw != null && empIdRaw !== '' ? Number(empIdRaw) : undefined;
+    const parsedEmpId=typeof empIdRaw==='number'?empIdRaw:typeof empIdRaw==='string'&&/^[1-9][0-9]{0,9}$/.test(empIdRaw)?Number(empIdRaw):NaN;
+    if (Object.hasOwn(body,'empId') && (!Number.isSafeInteger(parsedEmpId) || parsedEmpId <= 0 || parsedEmpId > 2147483647)) {
+      return NextResponse.json({ error: 'معرف الموظف غير صالح؛ لا يجوز تحويله إلى ترحيل جماعي' }, { status: 400 });
+    }
+    const empId = Object.hasOwn(body,'empId') ? parsedEmpId : undefined;
     const dryRun = body.dryRun !== false;
 
     if (!month) {

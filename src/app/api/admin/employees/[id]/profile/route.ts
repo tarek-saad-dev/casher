@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPool, sql } from "@/lib/db";
-import { requireTenantSession } from '@/lib/api-auth';
+import { requireTenantSession, requirePageAccess, isAuthResult } from '@/lib/api-auth';
 import { requireMasterDataTenantId } from '@/platform/masterData/tenantScope';
 import { isLateDeductionSchemaReady } from '@/lib/hr/late-deduction/schema';
 
@@ -213,8 +213,8 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await requireTenantSession();
-    if (session instanceof NextResponse) return session;
+    const session = await requirePageAccess('/admin/hr');
+    if (!isAuthResult(session)) return session;
 
     const { id } = await params;
     const empId = parseInt(id);
@@ -249,7 +249,7 @@ export async function PATCH(
       return NextResponse.json({ error: "اسم الموظف مطلوب" }, { status: 400 });
     }
 
-    const tenantId = requireMasterDataTenantId(session.TenantId, 'PATCH /api/admin/employees/[id]/profile');
+    const tenantId = requireMasterDataTenantId(session.tenantId, 'PATCH /api/admin/employees/[id]/profile');
     const db = await getPool();
     if (LateDeductionExempt !== undefined && !(await isLateDeductionSchemaReady(db))) {
       return NextResponse.json(

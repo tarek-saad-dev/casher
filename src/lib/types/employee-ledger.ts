@@ -275,6 +275,7 @@ export interface EmpLedgerFundingResponse {
   previousBalance: number;
   newBalance: number;
   ledgerDualWrite: true;
+  idempotentReplay?: boolean;
 }
 
 export interface EmpLedgerAdvanceRepaymentResponse {
@@ -336,4 +337,5 @@ export interface EmpLedgerTipResponse {
   newBalance: number;
   ledgerDualWrite: true;
   tipWhatsApp?: boolean;
+  idempotentReplay?: boolean;
 }
