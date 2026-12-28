@@ -4,15 +4,15 @@ vi.mock('@/lib/db',()=>({getPool:fake.pool,sql:{Transaction:class{begin=fake.beg
 vi.mock('@/lib/bookingRescheduleCore',()=>({readRegularMemberRescheduleCapabilityInTx:fake.proof}));
 import {memberRescheduleCapabilityEnabled,readMemberRescheduleCapabilities} from '@/lib/booking/memberBookingRescheduleCapability';
 const binding={sessionToken:'opaque',accountId:'a',tenantId:'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',clientId:1,phone:'01012345678'};
-const env={CUT_CLUB_MEMBER_RESCHEDULE_ENABLED:'true',BOOKING_V2_SLOT_CLAIMS_MODE:'enforce'};
+const env={CUT_CLUB_MEMBER_RESCHEDULE_ENABLED:'true',BOOKING_V2_SLOT_CLAIMS_MODE:'enforce'} as unknown as NodeJS.ProcessEnv;
 const rows=[{bookingId:1,code:'BK-AAAA'},{bookingId:2,code:'BK-BBBB'},{bookingId:3,code:'BK-CCCC'},{bookingId:4,code:'BK-DDDD'},{bookingId:5,code:'BK-EEEE'}];
 describe('reschedule capability bounded read-only wrapper',()=>{
  beforeEach(()=>{fake.pool.mockReset().mockResolvedValue({});fake.begin.mockReset().mockResolvedValue(undefined);fake.rollback.mockReset().mockResolvedValue(undefined);fake.proof.mockReset().mockResolvedValue(true);});
  it('requires both explicit capability and enforced claims, no SQL access while off',async()=>{
-   expect(memberRescheduleCapabilityEnabled({})).toBe(false);
-   expect(memberRescheduleCapabilityEnabled({CUT_CLUB_MEMBER_RESCHEDULE_ENABLED:'true',BOOKING_V2_SLOT_CLAIMS_MODE:'shadow'})).toBe(false);
+   expect(memberRescheduleCapabilityEnabled({} as unknown as NodeJS.ProcessEnv)).toBe(false);
+   expect(memberRescheduleCapabilityEnabled({CUT_CLUB_MEMBER_RESCHEDULE_ENABLED:'true',BOOKING_V2_SLOT_CLAIMS_MODE:'shadow'} as unknown as NodeJS.ProcessEnv)).toBe(false);
    expect(memberRescheduleCapabilityEnabled(env)).toBe(true);
-   expect(await readMemberRescheduleCapabilities(binding,rows,{})).toEqual(new Set());
+   expect(await readMemberRescheduleCapabilities(binding,rows,{} as unknown as NodeJS.ProcessEnv)).toEqual(new Set());
    expect(fake.pool).not.toHaveBeenCalled();
  });
  it('caps scoped candidates to three and always rolls back the dedicated transaction',async()=>{
