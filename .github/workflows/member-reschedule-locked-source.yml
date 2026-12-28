@@ -57,4 +57,4 @@ jobs:
       - name: Seed isolated member fixtures
         run: node scripts/cut-club/ci/seed-member-ephemeral-sql.cjs
       - name: Prove transaction-bound source evidence against disposable SQL
-        run: npx vitest run src/lib/booking/__tests__/memberRescheduleLockedSource.integration.test.ts
+        run: INCLUDE_DB_INTEGRATION_TESTS=1 npx vitest run src/lib/booking/__tests__/memberRescheduleLockedSource.integration.test.ts
