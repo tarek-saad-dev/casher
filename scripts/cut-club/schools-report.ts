@@ -27,7 +27,7 @@ async function main() {
     const pool = await getPool();
     console.log(`CUT_CLUB_SCHOOLS_ENABLED=${process.env.CUT_CLUB_SCHOOLS_ENABLED ?? '(not set, off)'}`);
     const ready = await pool.request().query<{ Ready: number }>(`SELECT CASE WHEN OBJECT_ID(N'dbo.CutClubSchool',N'U') IS NOT NULL THEN 1 ELSE 0 END AS Ready`);
-    if (Number(ready.recordset[0]?.Ready) !== 1) { console.log('Schools tables are not installed (migration 059 not applied).'); return; }
+    if (Number(ready.recordset[0]?.Ready) !== 1) { console.log('Schools tables are not installed (migration 060 not applied).'); return; }
     const tenant = cutClubTenant();
     const { config, serviceNames } = await readSchoolConfig(tenant, pool);
     console.log('Settings in use:');

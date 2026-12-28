@@ -160,9 +160,9 @@ describe('DRVO migration manifest', () => {
     expect(offerEvents.control).toMatchObject({kind:'schema',risk:'LOW',requiresBackup:true,lockProfile:'short'});
     expect(offerEvents.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/058-booking-offer-events/schema.sql')));
     const schools=DRVO_MIGRATIONS.find(m=>m.migrationKey==='cut-club-schools')!;
-    expect(schools.migrationId).toBe(59);
+    expect(schools.migrationId).toBe(60);
     expect(schools.control).toMatchObject({kind:'schema',risk:'LOW',requiresBackup:false,lockProfile:'short'});
-    expect(schools.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/059-cut-club-schools/schema.sql')));
+    expect(schools.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/060-cut-club-schools/schema.sql')));
     const memberWallet=DRVO_MIGRATIONS.find((m)=>m.migrationKey==='cut-club-member-wallet-auth')!;
     expect(memberWallet.checksum).toBe(
       checksumFile(path.join(process.cwd(),'db/drvo-migrations/026-cut-club-member-wallet/schema.sql')),
