@@ -7,6 +7,7 @@ import {
   isValidDate,
   isValidPhone,
   normalizePublicBookingPhone,
+  bindMobileVariants,
 } from '@/lib/publicBookingHelpers';
 import { isTestOrSmokeEmployeeName } from '@/lib/hr/testEmployeePolicy';
 import {
@@ -605,8 +606,14 @@ export async function listPublicUpcomingBookings(args: {
   phone: unknown;
   fromDate?: unknown;
   limit?: unknown;
+  /** Internal-only: exact ACTIVE verified member link; never populated from a public request. */
+  memberClientId?: number;
 }): Promise<{ bookings: PublicBookingDto[]; meta: { count: number; hasMore: boolean } }> {
   const tenantId = requireMasterDataTenantId(args.tenantId, 'public upcoming bookings');
+  const memberClientId = args.memberClientId;
+  if (memberClientId !== undefined && (!Number.isSafeInteger(memberClientId) || memberClientId <= 0)) {
+    throw new PublicBookingReadError('BOOKING_NOT_FOUND_OR_UNAUTHORIZED');
+  }
   const normalizedPhone = normalizePublicBookingPhone(String(args.phone ?? ''));
   if (!normalizedPhone || !isValidPhone(normalizedPhone)) {
     throw new PublicBookingReadError('INVALID_CUSTOMER_PHONE');
@@ -630,6 +637,9 @@ export async function listPublicUpcomingBookings(args: {
   try {
     // No customer of this tenant has the phone → nothing to list (never another tenant's rows).
     const owner = await lookupClientIdByPhone(tenantId, normalizedPhone);
+    if (memberClientId !== undefined && (owner.matchCount !== 1 || owner.clientId !== memberClientId || owner.ambiguous)) {
+      throw new PublicBookingReadError('BOOKING_NOT_FOUND_OR_UNAUTHORIZED');
+    }
     if (owner.matchCount === 0) {
       return { bookings: [], meta: { count: 0, hasMore: false } };
     }
@@ -641,6 +651,13 @@ export async function listPublicUpcomingBookings(args: {
       .input('now', sql.DateTime2, now)
       .input('take', sql.Int, limit + 1);
     if (fromDate) req.input('fromDate', sql.Date, fromDate);
+    // Match only the session's exact current linked tenant customer. Legacy spellings are
+    // supported by the existing canonical mobile variants, never by client-supplied identity.
+    const ownerWhere = memberClientId === undefined ? 'c.Mobile = @phone' : (() => {
+      req.input('memberClientId', sql.Int, memberClientId);
+      const { where } = bindMobileVariants(req, normalizedPhone, 'c.Mobile');
+      return `c.ClientID = @memberClientId AND ${where}`;
+    })();
 
     const r = await req.query(`
       SELECT TOP (@take) ${HEAD_SELECT}
@@ -648,7 +665,7 @@ export async function listPublicUpcomingBookings(args: {
       INNER JOIN dbo.TblClient c ON c.ClientID = b.ClientID
       LEFT JOIN dbo.TblBranch br ON br.BranchID = b.BranchID
       LEFT JOIN dbo.TblEmp e ON e.EmpID = b.AssignedEmpID AND e.TenantId = @tenantId
-      WHERE c.Mobile = @phone
+      WHERE ${ownerWhere}
         AND c.TenantId = @tenantId
         AND ${tenantLocationBranchSql('b.BranchID')}
         AND b.CancelledAt IS NULL
@@ -682,10 +699,10 @@ export async function listPublicUpcomingBookings(args: {
       tenantId,
     );
     const out: PublicBookingDto[] = eligibleRows.map((row) =>
-      mapRowToDto(row, serviceMap.get(Number(row.BookingID)) ?? [], 'summary'),
+      mapRowToDto(row, serviceMap.get(Number(row.BookingID)) ?? [], memberClientId === undefined ? 'summary' : 'full'),
     );
 
-    const hasMore = rows.length > limit && out.length >= limit;
+    const hasMore = rows.length > limit && (memberClientId !== undefined || out.length >= limit);
     return { bookings: out, meta: { count: out.length, hasMore } };
   } catch (err) {
     if (err instanceof PublicBookingReadError) throw err;
