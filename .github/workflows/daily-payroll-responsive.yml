@@ -1,0 +1,60 @@
+name: Daily Payroll — Responsive QA
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/components/hr/DailyPayrollPanel.tsx'
+      - 'src/components/hr/__tests__/DailyPayrollPanel.test.tsx'
+      - 'scripts/qa-daily-payroll-responsive.cjs'
+      - '.github/workflows/daily-payroll-responsive.yml'
+permissions:
+  contents: read
+jobs:
+  responsive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      INCLUDE_DB_INTEGRATION_TESTS: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npx vitest run src/components/hr/__tests__/DailyPayrollPanel.test.tsx
+      - name: Prepare runner-only synthetic fixture (no database or real users)
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in .env .env.local .env.production .env.production.local; do test ! -e "$f"; done
+          for k in DB_SERVER DB_DATABASE DB_PASSWORD CLOUD_DB_SERVER CLOUD_DB_NAME CLOUD_DB_PASSWORD LOCAL_DB_SERVER LOCAL_DB_PASSWORD; do test -z "${!k:-}"; done
+          cat > src/app/start/page.tsx <<'TSX'
+          import { Suspense } from 'react';
+          import DailyPayrollPanel from '@/components/hr/DailyPayrollPanel';
+          export default function Fixture(){return <main dir="rtl" className="min-h-0 flex-1 overflow-y-auto px-3 py-4"><div className="mx-auto w-full min-w-0 max-w-7xl"><Suspense><DailyPayrollPanel/></Suspense></div></main>;}
+          TSX
+      - run: npm run build
+      - name: Install isolated Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/daily-browser" --no-audit --no-fund playwright@1.58.2
+          "$RUNNER_TEMP/daily-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Start loopback fixture
+        run: |
+          npm run start -- --hostname 127.0.0.1 --port 5500 > "$RUNNER_TEMP/daily-next.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/daily-next.pid"
+          for i in {1..60}; do
+            if curl --fail --silent --max-time 3 http://127.0.0.1:5500/start >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/daily-next.log"
+          exit 1
+      - name: Verify mobile and desktop viewport
+        run: NODE_PATH="$RUNNER_TEMP/daily-browser/node_modules" node scripts/qa-daily-payroll-responsive.cjs
+      - name: Stop loopback fixture
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/daily-next.pid"; then kill "$(cat "$RUNNER_TEMP/daily-next.pid")" || true; fi
