@@ -21,7 +21,7 @@ describe('reschedule capability bounded read-only wrapper',()=>{
    expect(fake.begin).toHaveBeenCalledTimes(3);expect(fake.rollback).toHaveBeenCalledTimes(3);expect(fake.proof).toHaveBeenCalledTimes(3);
    expect(fake.proof.mock.calls.map(x=>x[2])).toEqual(['BK-AAAA','BK-BBBB','BK-CCCC']);
    expect(fake.begin).toHaveBeenCalledWith('SERIALIZABLE');
-   expect(fake.proof.mock.calls[0][1]).toBe(binding);
+   expect(fake.proof.mock.calls[0][1]).toBe(binding);expect(fake.proof.mock.calls.map(x=>x[3])).toEqual([1,2,3]);
  });
  it('fails closed on rollback uncertainty and starts no new check',async()=>{
    fake.rollback.mockRejectedValueOnce(Error('fixture cleanup failed'));

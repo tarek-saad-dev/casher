@@ -1104,6 +1104,7 @@ export async function readRegularMemberRescheduleCapabilityInTx(
   transaction:import('mssql').Transaction,
   member:import('@/lib/booking/memberBookingCancellationGuard').MemberCancellationBinding,
   bookingCode:string,
+  expectedBookingId?:number,
 ):Promise<boolean>{
   if(process.env.CUT_CLUB_MEMBER_RESCHEDULE_ENABLED!=='true')return false;
   let bounded=false,eligible=false;
@@ -1120,6 +1121,7 @@ export async function readRegularMemberRescheduleCapabilityInTx(
     const {claimTxFromBookingTransaction}=await import('@/lib/booking/claims/slotClaimIntegration');
     await assertMemberSchedulingSchemaAndEntitlement(transaction,member);
     const source=await admitMemberRescheduleSource(transaction,member,bookingCode),booking=source.booking;
+    if(expectedBookingId!=null && booking.bookingId!==expectedBookingId)return false;
     if(booking.startMs==null||booking.endMs==null||!booking.workDate||source.serviceRows.length>20)return false;
     const time=new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Cairo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(booking.startMs));
     await proveMemberRescheduleTargetPolicy(transaction,source,booking.workDate,time,Date.now());

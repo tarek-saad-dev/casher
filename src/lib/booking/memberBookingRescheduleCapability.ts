@@ -31,7 +31,7 @@ export async function readMemberRescheduleCapabilities(binding:MemberCancellatio
       let begun=false,eligible=false,rolledBack=false;
       try{
         await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);begun=true;
-        eligible=await readRegularMemberRescheduleCapabilityInTx(tx,binding,s.code);
+        eligible=await readRegularMemberRescheduleCapabilityInTx(tx,binding,s.code,s.bookingId);
       }catch{/* no positive on query/connection failure */}
       finally{
         if(begun){try{await tx.rollback();rolledBack=true;}catch{/* fail closed; do not continue on uncertain cleanup */}}

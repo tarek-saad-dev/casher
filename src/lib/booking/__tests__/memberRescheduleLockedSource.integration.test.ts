@@ -484,6 +484,9 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       expect(await readMemberRescheduleCapabilities(binding,selectors)).toEqual(new Set());
       process.env.CUT_CLUB_MEMBER_RESCHEDULE_ENABLED='true';
       expect(await readMemberRescheduleCapabilities(binding,selectors)).toEqual(new Set([100]));
+      expect(await readMemberRescheduleCapabilities(binding,[{bookingId:999,code}])).toEqual(new Set());
+      await pool!.request().query("INSERT dbo.Bookings(BookingID,BookingCode,ClientID,BranchID,AssignedEmpID,Status,AbsoluteStartUtc,AbsoluteEndUtc,PublicWorkDate,PublicDayOffset) SELECT 951,BookingCode,ClientID,BranchID,AssignedEmpID,'cancelled',AbsoluteStartUtc,AbsoluteEndUtc,PublicWorkDate,PublicDayOffset FROM dbo.Bookings WHERE BookingID=100");
+      try{expect(await readMemberRescheduleCapabilities(binding,selectors)).toEqual(new Set());}finally{await pool!.request().query('DELETE dbo.Bookings WHERE BookingID=951');}
       expect(await readMemberRescheduleCapabilities({...binding,sessionToken:revokedToken},selectors)).toEqual(new Set());
       expect(await snapshot()).toEqual(before);
     }finally{allowFixturePool=false;process.env.CUT_CLUB_MEMBER_RESCHEDULE_ENABLED=previous??'false';}
