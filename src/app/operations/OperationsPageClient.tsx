@@ -39,6 +39,7 @@ import {
 } from '@/lib/operations/flowBoardDayCache';
 import type { BookingCreateSuccess } from '@/lib/operations/bookingWorkspaceSubmit';
 import { useSession } from '@/hooks/useSession';
+import { useAppointmentsPanelAvailable } from '@/components/operations/useAppointmentsPanelAvailable';
 import {
   openBookingV2Flow,
   prefetchBookingV2Bootstrap,
@@ -71,6 +72,10 @@ const BarberQueueWorkspaceModal = dynamic(
 );
 const FindNearestQueueDrawer = dynamic(
   () => import('@/components/operations/FindNearestQueueDrawer').then((m) => ({ default: m.FindNearestQueueDrawer })),
+  { ssr: false },
+);
+const AppointmentsPanel = dynamic(
+  () => import('@/components/operations/AppointmentsPanel').then((m) => ({ default: m.AppointmentsPanel })),
   { ssr: false },
 );
 const ScheduleControlModal = dynamic(
@@ -212,6 +217,9 @@ export default function OperationsPage() {
   const [settleConfirmOpen, setSettleConfirmOpen] = useState(false);
   const [showScheduleModal, setShowScheduleModal] = useState(false);
   const [showTemporaryTransferModal, setShowTemporaryTransferModal] = useState(false);
+  const [transferEmpId, setTransferEmpId] = useState<number | null>(null);
+  const [showAppointments, setShowAppointments] = useState(false);
+  const appointmentsPanelAvailable = useAppointmentsPanelAvailable();
   const [showAffectedBookings, setShowAffectedBookings] = useState(false);
   const [affectedBookingsCount, setAffectedBookingsCount] = useState(0);
   const [bookingInitialData, setBookingInitialData] = useState<{
@@ -844,7 +852,11 @@ export default function OperationsPage() {
           onFindNearestQueue={() => setShowFindNearestDrawer(true)}
           onCreateBooking={() => openCreateBooking({ date: selectedDate })}
           onScheduleControl={() => setShowScheduleModal(true)}
-          onTemporaryTransfer={() => setShowTemporaryTransferModal(true)}
+          onAppointments={appointmentsPanelAvailable ? () => setShowAppointments(true) : undefined}
+          onTemporaryTransfer={() => {
+            setTransferEmpId(null);
+            setShowTemporaryTransferModal(true);
+          }}
           onAffectedBookings={() => setShowAffectedBookings(true)}
           affectedBookingsCount={affectedBookingsCount}
           onSettleExpired={() => setSettleConfirmOpen(true)}
@@ -1064,10 +1076,29 @@ export default function OperationsPage() {
         />
       )}
 
+      {showAppointments && (
+        <AppointmentsPanel
+          open={showAppointments}
+          onClose={() => setShowAppointments(false)}
+          date={selectedDate}
+          dateLabel={formatDateLabel(selectedDate)}
+          onTransfer={(empId) => {
+            setShowAppointments(false);
+            setTransferEmpId(empId);
+            setShowTemporaryTransferModal(true);
+          }}
+          onOpenAffected={() => setShowAffectedBookings(true)}
+          onChanged={() => {
+            void fetchFlowBoard({ reason: 'appointments-panel' });
+          }}
+        />
+      )}
+
       <TemporaryBranchTransferModal
         open={showTemporaryTransferModal}
         onClose={() => setShowTemporaryTransferModal(false)}
         workDate={selectedDate}
+        initialEmpId={transferEmpId}
         onTransferred={() => {
           void fetchFlowBoard({ reason: 'temporary-transfer' });
           showToast('تم نقل الموظف لفرع آخر لهذا اليوم');
