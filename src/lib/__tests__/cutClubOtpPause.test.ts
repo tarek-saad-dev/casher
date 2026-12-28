@@ -20,10 +20,10 @@ describe('CUT CLUB WhatsApp code pause (CUT_CLUB_OTP_DISABLED)',()=>{
   });
   afterEach(()=>{delete process.env.CUT_CLUB_OTP_DISABLED;});
   it('is on only for the exact value true',()=>{
-    expect(cutClubOtpDisabled({} as NodeJS.ProcessEnv)).toBe(false);
-    expect(cutClubOtpDisabled({CUT_CLUB_OTP_DISABLED:'false'} as NodeJS.ProcessEnv)).toBe(false);
-    expect(cutClubOtpDisabled({CUT_CLUB_OTP_DISABLED:'1'} as NodeJS.ProcessEnv)).toBe(false);
-    expect(cutClubOtpDisabled({CUT_CLUB_OTP_DISABLED:'true'} as NodeJS.ProcessEnv)).toBe(true);
+    expect(cutClubOtpDisabled({} as unknown as NodeJS.ProcessEnv)).toBe(false);
+    expect(cutClubOtpDisabled({CUT_CLUB_OTP_DISABLED:'false'} as unknown as NodeJS.ProcessEnv)).toBe(false);
+    expect(cutClubOtpDisabled({CUT_CLUB_OTP_DISABLED:'1'} as unknown as NodeJS.ProcessEnv)).toBe(false);
+    expect(cutClubOtpDisabled({CUT_CLUB_OTP_DISABLED:'true'} as unknown as NodeJS.ProcessEnv)).toBe(true);
   });
   it('never sends a WhatsApp code while paused',async()=>{
     process.env.CUT_CLUB_OTP_DISABLED='true';
