@@ -10,42 +10,10 @@ import {
   parseReportScopeQuery,
   reportScopeMetadata,
   resolvePartnersReportBranchScope,
-  type ReportBranchRef,
 } from '@/lib/branch';
-import type { PartnersMonthlyReportResponse } from '@/lib/types/partners-report';
-import { roundMoney } from '@/lib/reportMonthUtils';
+import { consolidatePartnerEntitlements } from '@/lib/reports/consolidatedPartnerEntitlement';
 
 const PARTNERS_REPORT_PATH = '/admin/reports/partners';
-
-/**
- * Consolidate per-branch partner entitlements. Each branch's net is multiplied
- * by that branch's OWN effective shares before summing across branches — never
- * mix a partner % from one branch onto another branch's net.
- */
-function consolidatePartnerEntitlements(
-  perBranch: Array<{ branch: ReportBranchRef; report: PartnersMonthlyReportResponse }>,
-) {
-  const net = perBranch.reduce((s, b) => s + b.report.summary.operatingNet, 0);
-  const entitlementByCode = new Map<string, { partnerCode: string; name: string; total: number }>();
-
-  for (const { report } of perBranch) {
-    const branchNet = report.summary.operatingNet;
-    for (const partner of report.partners) {
-      const existing = entitlementByCode.get(partner.partnerCode) ?? {
-        partnerCode: partner.partnerCode,
-        name: partner.name,
-        total: 0,
-      };
-      existing.total = roundMoney(existing.total + branchNet * (partner.percentage / 100));
-      entitlementByCode.set(partner.partnerCode, existing);
-    }
-  }
-
-  return {
-    operatingNet: roundMoney(net),
-    entitlements: [...entitlementByCode.values()],
-  };
-}
 
 /**
  * GET /api/admin/reports/partners?year=2026&month=6&branchId=&scope=all

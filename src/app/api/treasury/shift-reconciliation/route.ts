@@ -35,12 +35,12 @@ export async function POST(request: NextRequest) {
     const body: ShiftReconciliationRequest = await request.json();
     const { shiftMoveId, reconciliations, reason } = body;
 
-    if (!shiftMoveId || !Array.isArray(reconciliations)) {
+    if (!Number.isSafeInteger(shiftMoveId) || shiftMoveId <= 0 || !Array.isArray(reconciliations)) {
       return NextResponse.json({ error: 'البيانات المطلوبة غير مكتملة' }, { status: 400 });
     }
 
     for (const r of reconciliations) {
-      if (r.paymentMethodId == null || typeof r.systemAmount !== 'number' || typeof r.countedAmount !== 'number') {
+      if (!r || r.paymentMethodId == null || typeof r.systemAmount !== 'number' || typeof r.countedAmount !== 'number') {
         return NextResponse.json({ error: 'بيانات التسوية غير مكتملة' }, { status: 400 });
       }
     }
@@ -56,6 +56,10 @@ export async function POST(request: NextRequest) {
     const shiftRow = shiftLookup.recordset[0];
     if (!shiftRow) {
       return NextResponse.json({ error: 'الوردية غير موجودة' }, { status: 404 });
+    }
+
+    if (Number(shiftRow.BranchID) !== branch.branchId || Number(shiftRow.UserID) !== session.UserID) {
+      return NextResponse.json({ error: 'غير مصرح — يمكن تقفيل ورديتك في الفرع النشط فقط' }, { status: 403 });
     }
 
     const alreadyClosedResponse = (row: { UserID: number; BusinessDayID: number }) =>
@@ -96,6 +100,7 @@ export async function POST(request: NextRequest) {
       execute: async (transaction) =>
         closeTreasuryShift(transaction, {
           shiftMoveId,
+          businessDayId: Number(shiftRow.BusinessDayID),
           branchId: branch.branchId,
           closedByUserId: session.UserID,
           reconciliations: reconciliations.map((r) => ({
