@@ -4,11 +4,16 @@ import { CUT_CLUB_MOMENT_TEMPLATE_KEY, sendTemplateMessage } from '@/modules/mes
 import type { GrantedTreeAward, TreeSyncResult } from '@/lib/referrals/tree/treeEngine';
 import { cutClubGemsEnabled, readClientGems, resolveTiers, type LoyaltyTierRow } from '../gems';
 import { buildMomentMessage, tierUpLine, type MomentMilestone } from './momentText';
+import { readEffectiveWhatsAppControls } from '../whatsappControls';
+import type { WhatsAppControls } from '../whatsappControlsModel';
 
-/** Off unless CUT_CLUB_MOMENTS_WHATSAPP_ENABLED=true (switch: cut-club-moments-whatsapp.yml). */
+/** Server flag (emergency stop): CUT_CLUB_MOMENTS_WHATSAPP_ENABLED=true (cut-club-moments-whatsapp.yml). Each moment also has its admin switch in /admin/cut-club/whatsapp. */
 export function cutClubMomentsEnabled(): boolean {
   return process.env.CUT_CLUB_MOMENTS_WHATSAPP_ENABLED === 'true';
 }
+
+type MomentKinds = Pick<WhatsAppControls, 'friendFirstVisit' | 'friendCameBack' | 'milestone' | 'tierUp'>;
+const ALL_KINDS: MomentKinds = { friendFirstVisit: true, friendCameBack: true, milestone: true, tierUp: true };
 
 type Db = { request(): InstanceType<typeof sql.Request> };
 const validId = (x: unknown): x is number => Number.isSafeInteger(x) && (x as number) > 0;
@@ -46,7 +51,7 @@ type Bucket = { friendFirstVisit?: { coins: number; gems: number }; friendCameBa
  * the friend's first paid visit (coins program reward + 1 gem) and the tree rewards this sync paid
  * (friend came back, network milestones). Level-2 and the friend's own return coins are not told here.
  */
-export async function planReferrerMoments(invID: number, treeAwards: GrantedTreeAward[], db?: Db): Promise<PlannedMoment[]> {
+export async function planReferrerMoments(invID: number, treeAwards: GrantedTreeAward[], db?: Db, kinds: MomentKinds = ALL_KINDS): Promise<PlannedMoment[]> {
   const pool = db ?? (await getPool());
   const gemsOn = cutClubGemsEnabled();
   const buckets = new Map<number, Bucket>();
@@ -69,19 +74,21 @@ export async function planReferrerMoments(invID: number, treeAwards: GrantedTree
     const coins = Math.max(0, Math.trunc(Number(row.Coins ?? 0)));
     const gems = gemsOn ? 1 : 0;
     if (coins || gems) {
+      // Gems are counted even when this moment's switch is off, so a tier it raised is still seen.
       const b = bucket(id);
-      b.friendFirstVisit = { coins: (b.friendFirstVisit?.coins ?? 0) + coins, gems: (b.friendFirstVisit?.gems ?? 0) + gems };
+      if (kinds.friendFirstVisit) b.friendFirstVisit = { coins: (b.friendFirstVisit?.coins ?? 0) + coins, gems: (b.friendFirstVisit?.gems ?? 0) + gems };
       b.gemsNow += gems;
     }
   }
   for (const a of treeAwards) {
     if (!validId(a.beneficiary)) continue;
     if (a.kind === 'SECOND_VISIT_REFERRER' && a.coins > 0) {
+      if (!kinds.friendCameBack) continue;
       const b = bucket(a.beneficiary);
       b.friendCameBack = { coins: (b.friendCameBack?.coins ?? 0) + a.coins };
     } else if (a.kind === 'MILESTONE' && a.milestoneSize) {
       const b = bucket(a.beneficiary);
-      b.milestones.push({ size: a.milestoneSize, coins: a.coins, gems: a.gems, titleAr: a.titleAr });
+      if (kinds.milestone) b.milestones.push({ size: a.milestoneSize, coins: a.coins, gems: a.gems, titleAr: a.titleAr });
       b.gemsNow += gemsOn ? a.gems : 0;
     }
   }
@@ -103,7 +110,7 @@ export async function planReferrerMoments(invID: number, treeAwards: GrantedTree
     const tenantId = String(c.TenantId);
     let gems: number | null = null;
     let newTierName: string | null = null;
-    if (gemsOn) {
+    if (gemsOn && kinds.tierUp) {
       const g = await readClientGems({ tenantId, clientId, db: pool });
       if (g) {
         gems = g.gemsAvailable ?? g.gems;
@@ -132,10 +139,11 @@ export async function planReferrerMoments(invID: number, treeAwards: GrantedTree
  * Never throws; a failure only skips the message.
  */
 export async function sendSaleReferrerMoments(input: { invID: number; branchId: number; tree: Promise<TreeSyncResult | null> | null }): Promise<void> {
-  if (!cutClubMomentsEnabled()) return;
   try {
+    const c = await readEffectiveWhatsAppControls();
+    if (!c.friendFirstVisit && !c.friendCameBack && !c.milestone && !c.tierUp) return;
     const tree = input.tree ? await input.tree : null;
-    const plans = await planReferrerMoments(input.invID, tree?.awards ?? []);
+    const plans = await planReferrerMoments(input.invID, tree?.awards ?? [], undefined, c);
     for (const p of plans) {
       const result = await sendTemplateMessage({
         templateKey: CUT_CLUB_MOMENT_TEMPLATE_KEY,
