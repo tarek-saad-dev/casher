@@ -1059,3 +1059,106 @@ export async function rescheduleBookingMove(args: {
     throw err;
   }
 }
+
+/**
+ * Narrow member-only canonical move in a caller-owned SERIALIZABLE transaction.
+ * Internal draft; caller must authenticate offer server-side and commit/rollback
+ * the same transaction. No route invokes this until real acceptance passes.
+ */
+export async function moveRegularMemberBookingInTx(
+  transaction: import('mssql').Transaction,
+  input: {
+    member: import('@/lib/booking/memberBookingCancellationGuard').MemberCancellationBinding;
+    bookingCode: string; requestKey: string;
+    approvedOffer: import('@/lib/booking/memberRescheduleGuard').MemberMoveEvidence['approvedOffer'];
+    offerFingerprint: string;
+    schedulingPortHooks: SchedulingPortHooks;
+  },
+) {
+  const { member, bookingCode, approvedOffer: offer, requestKey, offerFingerprint, schedulingPortHooks }=input;
+  const { claimMemberRescheduleReceipt }=await import('@/lib/booking/memberRescheduleReceipt');
+  const { admitMemberRescheduleSource }=await import('@/lib/booking/memberRescheduleAdmission');
+  const { proveMemberRescheduleTargetPolicy }=await import('@/lib/booking/memberRescheduleTargetPolicy');
+  const { evaluateMemberRescheduleGuard }=await import('@/lib/booking/memberRescheduleGuard');
+  const { shiftBusinessDate }=await import('@/lib/booking/domain/BusinessDate');
+  const { isBookingSlotClaimsEnforced }=await import('@/lib/booking/claims/BookingSlotClaimFlags');
+  const { claimTxFromBookingTransaction,enforceAtomicRescheduleInTx }=await import('@/lib/booking/claims/slotClaimIntegration');
+  const { absoluteSlotStartsForInterval }=await import('@/lib/booking/claims/slotClaimMath');
+  if(!schedulingPortHooks||!isBookingSlotClaimsEnforced())throw Error('SCHEDULING_UNPROVEN');
+  if(offer.bookingCode!==bookingCode||offer.tenantId.toLowerCase()!==member.tenantId.toLowerCase()||
+     offer.accountId.toLowerCase()!==member.accountId.toLowerCase()||offer.clientId!==member.clientId)throw Error('NOT_AUTHORIZED');
+  const claim=await claimMemberRescheduleReceipt(transaction,member.sessionToken,bookingCode,requestKey,{
+    offerFingerprint,branchCode:offer.branchCode,barberId:offer.barberId,workDate:offer.workDate,
+    dayOffset:offer.dayOffset,startMs:offer.startMs,endMs:offer.endMs,
+  });
+  if(claim.kind==='replay')return {receipt:claim.receipt,replay:true as const};
+  const source=await admitMemberRescheduleSource(transaction,member,bookingCode);
+  const {booking,revision}=source;
+  if(booking.startMs==null||booking.endMs==null||!booking.workDate||
+     offer.barberId!==booking.employeeId||offer.branchCode!==booking.branchCode)throw Error('REVIEW_REQUIRED');
+  const claimTx=claimTxFromBookingTransaction(transaction);
+  const assertExactClaims=async(startMs:number,endMs:number)=>{
+    const expected=absoluteSlotStartsForInterval({startAt:new Date(startMs),endAt:new Date(endMs)});
+    const actual=await claimTx.listByBookingId(booking.bookingId);
+    if(!expected.length||actual.length!==expected.length||
+       new Set(actual.map(x=>x.absoluteSlotStartUtcMs)).size!==expected.length||
+       actual.some(x=>x.bookingId!==booking.bookingId||x.empId!==booking.employeeId||
+          x.branchId!==booking.branchId||x.claimType!=='BOOKING'||x.holdToken!==null||
+          x.expiresAtUtcMs!==null||!expected.includes(x.absoluteSlotStartUtcMs)))throw Error('CLAIMS_UNPROVEN');
+  };
+  // Same canonical interval and operations locks for old and new times, in stable order.
+  for(const interval of [{start:booking.startMs,end:booking.endMs},{start:offer.startMs,end:offer.endMs}]
+      .sort((a,b)=>a.start-b.start||a.end-b.end)){
+    await bridgeAcquireEmpIntervalLock({schedulingPortHooks},transaction,booking.employeeId,interval.start,interval.end);
+  }
+  for(const day of [...new Set([booking.workDate,offer.workDate])].sort()){
+    await acquireScheduleLocksSorted(transaction,[booking.employeeId],day);
+  }
+  const policy=await proveMemberRescheduleTargetPolicy(transaction,source,offer.workDate,offer.time,Date.now());
+  await assertExactClaims(booking.startMs,booking.endMs);
+  await bridgeAssertEmployeeFree({schedulingPortHooks},transaction,{
+    employeeId:booking.employeeId,startMs:offer.startMs,endMs:offer.endMs,operationalDate:offer.workDate,
+    branchId:booking.branchId,excludeBookingId:booking.bookingId,
+  });
+  const decision=evaluateMemberRescheduleGuard({
+    nowMs:Date.now(),minimumNoticeMinutes:policy.minimumNoticeMinutes,owner:source.owner,
+    source:{tenantId:source.owner.tenantId,clientId:source.owner.clientId,bookingCode:booking.bookingCode,
+      branchCode:booking.branchCode,status:booking.status,dateSource:'canonical',startMs:booking.startMs,endMs:booking.endMs,
+      durationMinutes:revision.durationMinutes,sourceRevision:revision.sourceRevision,
+      serviceTermsFingerprint:revision.serviceTermsFingerprint,financialEligibility:source.financialEligibility,
+      linkedReservations:source.linkedReservations},
+    target:{tenantId:source.owner.tenantId,branchCode:booking.branchCode,barberId:booking.employeeId,
+      workDate:offer.workDate,time:offer.time,dayOffset:offer.dayOffset,startMs:offer.startMs,endMs:offer.endMs,
+      eligibility:'confirmed',serviceTermsFingerprint:revision.serviceTermsFingerprint},
+    approvedOffer:offer,
+  });
+  if(!decision.ok)throw Error(decision.reason);
+  await enforceAtomicRescheduleInTx(claimTx,{
+    bookingId:booking.bookingId,empId:booking.employeeId,branchId:booking.branchId,
+    newStartAt:new Date(offer.startMs),newEndAt:new Date(offer.endMs),
+  });
+  await assertExactClaims(offer.startMs,offer.endMs);
+  const notes=await transaction.request().input('id',sql.Int,booking.bookingId)
+    .query<{Notes:string|null}>('SELECT Notes FROM dbo.Bookings WITH(UPDLOCK,HOLDLOCK) WHERE BookingID=@id');
+  if(notes.recordset.length!==1)throw Error('REVIEW_REQUIRED');
+  const hhmm=(d:Date)=>new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Cairo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(d);
+  await writeCanonicalBookingMoveInTx(transaction,{
+    bookingId:booking.bookingId,effectiveEmpId:booking.employeeId,effectiveBranchId:booking.branchId,
+    bookingDateForRow:shiftBusinessDate(offer.workDate,offer.dayOffset),startTimeStr:offer.time+':00',
+    endTimeStr:hhmm(new Date(offer.endMs))+':00',
+    mergedNotes:mergeBookingNotes(notes.recordset[0].Notes,'تعديل موعد العميل عبر حجوزاتي'),
+    proposedStart:new Date(offer.startMs),proposedEnd:new Date(offer.endMs),
+    operationalDate:offer.workDate,publicDayOffset:offer.dayOffset,isCrossBarber:false,
+  });
+  // Reprove the resulting canonical interval and retained financial state, not
+  // just the requested target, before completing the same transaction receipt.
+  const result=await admitMemberRescheduleSource(transaction,member,bookingCode);
+  if(result.revision.serviceTermsFingerprint!==revision.serviceTermsFingerprint)throw Error('MOVE_RESULT_NOT_PROVEN');
+  const receipt=await claim.complete();
+  await bridgePublishRescheduledEvent({schedulingPortHooks},transaction,{
+    bookingId:booking.bookingId,bookingCode:booking.bookingCode,
+    idempotencyKey:'member-booking.rescheduled:'+offerFingerprint,
+  });
+  return {receipt,replay:false as const};
+}
+
