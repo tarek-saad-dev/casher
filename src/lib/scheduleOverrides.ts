@@ -140,7 +140,7 @@ export async function loadOverridesForDate(
         ORDER BY EmpID, OverrideID
       `,
       )
-      .catch(err => {if(installedSchemaOnly)throw err;return {recordset:[] as ScheduleOverride[]};});
+      .catch((err:unknown) => {if(installedSchemaOnly)throw err;return {recordset:[] as ScheduleOverride[]};});
 
     for (const row of res.recordset) {
       const list = map.get(row.EmpID) ?? [];

@@ -368,7 +368,7 @@ async function loadGlobalTimingDefaultsFromDb(
       ORDER BY BranchID
     `,
       )
-      .catch(err => {if(installedSchemaOnly)throw err;return {recordset:[] as any[]};});
+      .catch((err:unknown) => {if(installedSchemaOnly)throw err;return {recordset:[] as any[]};});
 
     if(installedSchemaOnly&&!res.recordset[0])throw Error('SCHEDULE_SCHEMA_UNPROVEN');
     return mapSettingsRow(res.recordset[0]);

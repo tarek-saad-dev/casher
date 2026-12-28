@@ -341,4 +341,39 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
     expect(sets[0][0].n).toBe(0);expect(sets[1][0].n).toBe(0);
   });
 
+  it('denies active hold at target and missing strict override schema without completing receipt',async()=>{
+    for(const obstruction of ['hold','schema']){
+      await inTransaction(async tx=>{
+        const input=await prepareCanonicalMove(tx);
+        if(obstruction==='schema')await tx.request().query('DROP TABLE dbo.TblEmpScheduleOverrides');
+        else await tx.request().input('start',mssql.DateTime2,new Date(input.approvedOffer.startMs)).input('end',mssql.DateTime2,new Date(input.approvedOffer.endMs))
+          .query("INSERT dbo.TblBookingHold VALUES(1,1,9,@start,@end,N'active',DATEADD(MINUTE,10,SYSUTCDATETIME()),N'fixture-other-hold')");
+        await expect(moveRegularMemberBookingInTx(tx,input)).rejects.toThrow();
+        const pending=await tx.request().query("SELECT COUNT(*) n FROM dbo.TblPublicBookingRescheduleRequest WHERE BookingCode='BK-AAAABB' AND Status='COMPLETED'");
+        expect(pending.recordset[0].n).toBe(0);
+        if(obstruction==='schema')expect((await tx.request().query("SELECT OBJECT_ID(N'dbo.TblEmpScheduleOverrides',N'U') id")).recordset[0].id).toBeNull();
+      });
+    }
+  });
+  it('commits exactly one canonical move under concurrent exact requests and durable replay',async()=>{
+    const seed=new mssql.Transaction(pool!);await seed.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);
+    let input:Awaited<ReturnType<typeof prepareCanonicalMove>>;
+    try{input=await prepareCanonicalMove(seed);await seed.commit();}catch(err){await seed.rollback();throw err;}
+    const run=async(p:mssql.ConnectionPool,request=input)=>{
+      const tx=new mssql.Transaction(p);await tx.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);
+      try{const result=await moveRegularMemberBookingInTx(tx,request);await tx.commit();return result;}
+      catch(err){try{await tx.rollback();}catch{}throw err;}
+    };
+    await expect(run(pool!,{...input,member:{...binding,accountId:'113d433e-f36b-1410-8820-009ec495c7e3'}})).rejects.toThrow('NOT_AUTHORIZED');
+    const settled=await Promise.allSettled([run(pool!),run(competing!)]);
+    expect(settled.some(r=>r.status==='fulfilled'&&!r.value.replay)).toBe(true);
+    const replay=await run(pool!);expect(replay).toMatchObject({replay:true,receipt:{bookingCode:code,startMs:input.approvedOffer.startMs}});
+    await expect(run(pool!,{...input,offerFingerprint:'f'.repeat(64)})).rejects.toThrow('IDEMPOTENCY_CONFLICT');
+    const proof=await pool!.request().query("SELECT BookingID,Status,AbsoluteStartUtc FROM dbo.Bookings WHERE BookingID=100;SELECT COUNT(*) n FROM dbo.PlatformOutbox WHERE AggregateId='100' AND EventType='booking.rescheduled';SELECT COUNT(*) n FROM dbo.TblPublicBookingRescheduleRequest WHERE BookingCode='BK-AAAABB' AND Status='COMPLETED';SELECT AbsoluteSlotStartUtc FROM dbo.TblBookingSlotClaim WHERE BookingID=100 ORDER BY AbsoluteSlotStartUtc");
+    const sets=proof.recordsets as Array<Array<Record<string,unknown>>>;
+    expect(sets[0][0]).toMatchObject({BookingID:100,Status:'confirmed',AbsoluteStartUtc:new Date(input.approvedOffer.startMs)});
+    expect(sets[1][0].n).toBe(1);expect(sets[2][0].n).toBe(1);
+    expect(sets[3].map(r=>new Date(String(r.AbsoluteSlotStartUtc)).getTime())).toEqual(absoluteSlotStartsForInterval({startAt:new Date(input.approvedOffer.startMs),endAt:new Date(input.approvedOffer.endMs)}));
+  },30000);
+
 });
