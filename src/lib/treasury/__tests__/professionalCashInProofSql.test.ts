@@ -42,3 +42,10 @@ it('separates identified tips, cash-backed employee branch settlements and unkno
   expect(sql).toContain("ELSE NULL END");
   expect(sql).not.toContain('معادلة');
 });
+
+it('classifies only complete same-style settlement reference pairs, never mixed or extra roles',()=>{
+  const sql=professionalCashInProofSql({hasLedger:true,hasSettlement:true});
+  expect(sql).toContain("incomingLedger.RefType=N'EmpBranchSettlement:dest' AND outgoingLedger.RefType=N'EmpBranchSettlement:source'");
+  expect(sql).toContain("incomingLedger.RefType=N'EmpBranchSettlement' AND outgoingLedger.RefType=N'EmpBranchSettlement'");
+  expect(sql).toContain("refPair.RefType IN(N'EmpBranchSettlement',N'EmpBranchSettlement:source',N'EmpBranchSettlement:dest')");
+});

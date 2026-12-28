@@ -15,6 +15,7 @@ import {
 import { getUserOpenShift, type ShiftMoveRecord } from './shiftSession';
 import { getBranchById } from './repository';
 import { validateUserBranchAccess } from './access';
+import { assertLegacyBranchInTenant, isTenantContextError } from '@/platform/tenant/tenantContext';
 import { requireOperationalSnapshot } from '@/modules/operations/application/OperationalContextService';
 import { ensureBusinessDayCurrent } from '@/modules/operations/application/reconcileBusinessDay';
 import { withOperationalRequestScope } from '@/modules/operations/requestScope';
@@ -71,13 +72,36 @@ export async function requireBranchOperatorContext(): Promise<
   return requireBranchOperationAccess();
 }
 
+async function requireSignedOperationBranch(
+  userId: number,
+  tenantId: string,
+  branchId: number,
+): Promise<ActiveBranchContext> {
+  try {
+    await assertLegacyBranchInTenant(tenantId, branchId);
+  } catch (err) {
+    if (isTenantContextError(err)) {
+      throw new BranchDomainError('OPERATION_NOT_ALLOWED', 'غير مصرح بتسجيل الحركة في هذا الفرع', 403);
+    }
+    throw err;
+  }
+  const branch = await toOperationalBranchContext(userId, branchId);
+  if (!branch.canOperate) {
+    throw new BranchDomainError('OPERATION_NOT_ALLOWED', 'غير مصرح بتسجيل الحركة في هذا الفرع', 403);
+  }
+  return { ...branch, tenantId };
+}
+
 /**
  * Resolve open business day + optional user open shift for financial writes.
  * SHIFT-scope when the user has an OPEN ShiftSession: ownership is always the
  * operational branch, never the ViewBranch cookie.
  * DAY-scope fallback (view cookie) only when there is no OPEN shift.
  */
-export async function resolveBranchDayAndShiftForWrite(userId: number): Promise<
+export async function resolveBranchDayAndShiftForWrite(
+  userId: number,
+  options?: { requireSignedTenantAdmission?: boolean },
+): Promise<
   | {
       ok: true;
       branch: ActiveBranchContext;
@@ -88,6 +112,35 @@ export async function resolveBranchDayAndShiftForWrite(userId: number): Promise<
 > {
   return withOperationalRequestScope(async () => {
     try {
+      // Income is strictly shift-owned. Check signed tenant membership and the
+      // server-resolved operational branch before an operation that can maintain
+      // its business day. The selected report/view branch is not the owner.
+      if (options?.requireSignedTenantAdmission) {
+        const signed = await requireActiveBranchContext();
+        if (!isActiveBranchContext(signed)) return { ok: false, response: signed };
+        if (signed.userId !== userId || !signed.tenantId) {
+          throw new BranchDomainError('BRANCH_ACCESS_MISMATCH', 'يلزم إعادة تسجيل الدخول', 401);
+        }
+        const preview = await getUserOpenShift(userId);
+        if (!preview?.status) {
+          throw new BranchDomainError('NO_OPEN_SHIFT', 'لا توجد وردية مفتوحة لهذا المستخدم', 400);
+        }
+        await requireSignedOperationBranch(userId, signed.tenantId, preview.branchId);
+        const snapshot = await requireOperationalSnapshot({
+          userId,
+          branchId: preview.branchId,
+          scope: 'SHIFT',
+        });
+        if (!snapshot.shift || !snapshot.day ||
+            snapshot.context.branchId !== preview.branchId ||
+            snapshot.shift.branchId !== preview.branchId ||
+            snapshot.day.branchId !== preview.branchId) {
+          throw new BranchDomainError('SHIFT_BRANCH_MISMATCH', 'تغيّر فرع الوردية، حدّث الصفحة أولاً', 409);
+        }
+        const branch = await requireSignedOperationBranch(userId, signed.tenantId, preview.branchId);
+        return { ok: true, branch, day: snapshot.day, shift: snapshot.shift };
+      }
+
       const openShift = await getUserOpenShift(userId);
       if (openShift?.status) {
         const snapshot = await requireOperationalSnapshot({

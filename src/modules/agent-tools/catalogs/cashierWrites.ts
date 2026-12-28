@@ -402,7 +402,7 @@ export const CASHIER_WRITE_TOOL_CATALOG: readonly AgentToolDefinition[] = [
   {
     name: 'tip_create',
     title: 'تسجيل بقشيش',
-    description: 'Record a tip for an employee against an invoice total and the amount paid.',
+    description: 'Record a tip for an employee against an invoice total and the amount paid. Reuse the same operation key on an uncertain retry; never generate a fresh key for the same intended cash receipt.',
     method: 'POST',
     routePath: '/api/pos/tips',
     routeModule: '@/app/api/pos/tips/route',
@@ -413,13 +413,12 @@ export const CASHIER_WRITE_TOOL_CATALOG: readonly AgentToolDefinition[] = [
       { name: 'invoiceTotal', type: 'string', required: true, maxLength: 12, description: 'Invoice total in pounds' },
       { name: 'amountPaid', type: 'string', required: true, maxLength: 12, description: 'Amount the client paid in pounds' },
       { name: 'paymentMethodId', type: 'integer', required: true, minimum: 1, description: 'Payment method id' },
+      { name: 'idempotencyKey', type: 'string', required: true, maxLength: 80, description: 'Stable caller-chosen unique receipt key (8-80 letters, digits, hyphen or underscore); reuse exactly on retry' },
     ],
-    bodyMap: (values) => ({
-      empId: Number(values.empId),
-      invoiceTotal: Number(values.invoiceTotal),
-      amountPaid: Number(values.amountPaid),
-      paymentMethodId: Number(values.paymentMethodId),
-    }),
+    bodyMap: (values) => {
+      if (!/^[A-Za-z0-9_-]{8,80}$/.test(values.idempotencyKey ?? '')) throw new Error('Stable tip operation key required');
+      return {empId:Number(values.empId),invoiceTotal:Number(values.invoiceTotal),amountPaid:Number(values.amountPaid),paymentMethodId:Number(values.paymentMethodId),idempotencyKey:values.idempotencyKey};
+    },
     checks: [{ kind: 'branch_operation' }],
     scope: 'branch',
     risk: 'write',
