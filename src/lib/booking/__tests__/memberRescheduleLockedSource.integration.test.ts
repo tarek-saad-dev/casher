@@ -492,7 +492,7 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       await omitLegacyStorage(tx);
       const input=await prepareCanonicalMove(tx);
       await queueSnapshot(tx,input,90,input.approvedOffer.startMs-60*60000);
-      await expect(moveRegularMemberBookingInTx(tx,{...input,requestKey:randomUUID()})).rejects.toThrow();
+      await expect(moveRegularMemberBookingInTx(tx,{...input,requestKey:randomUUID()})).rejects.toMatchObject({code:'SCHEDULE_CONFLICT',conflict:{type:'queue'}});
       const completed=await tx.request().query("SELECT COUNT(*) n FROM dbo.TblPublicBookingRescheduleRequest WHERE IdempotencyKey LIKE N'member-reschedule-v1:%' AND BookingCode='BK-AAAABB' AND Status='PENDING'");
       // The fixture may have a same-key historical completed receipt. Use a fresh
       // request in these tests so the actual proposed move reaches canonical scheduling.
@@ -534,13 +534,23 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       await omitLegacyStorage(tx);
       const input=await prepareCanonicalMove(tx);
       await queueSnapshot(tx,input,90,input.approvedOffer.startMs-60*60000,'arrived');
-      await expect(moveRegularMemberBookingInTx(tx,{...input,requestKey:randomUUID()})).rejects.toMatchObject({name:'ScheduleConflictError'});
+      await expect(moveRegularMemberBookingInTx(tx,{...input,requestKey:randomUUID()})).rejects.toMatchObject({code:'SCHEDULE_CONFLICT',conflict:{type:'queue'}});
     });
     await inTransaction(async tx=>{
       await omitLegacyStorage(tx);
       const input=await prepareCanonicalMove(tx);
       await queueSnapshot(tx,input,30,Date.now()-180*60000,'waiting');
       await expect(moveRegularMemberBookingInTx(tx,{...input,requestKey:randomUUID()})).rejects.toThrow('QUEUE_DURATION_UNPROVEN');
+    });
+  });
+
+  it('strict member scheduling denies duplicate attendance ambiguity without legacy day-off storage',async()=>{
+    await inTransaction(async tx=>{
+      await omitLegacyStorage(tx);
+      const input=await prepareCanonicalMove(tx);
+      await tx.request().input('day',mssql.Date,input.approvedOffer.workDate)
+        .query("INSERT dbo.TblEmpAttendance(EmpID,WorkDate,Status) VALUES(9,@day,N'Present'),(9,@day,N'DayOff')");
+      await expect(moveRegularMemberBookingInTx(tx,{...input,requestKey:randomUUID()})).rejects.toThrow('SCHEDULE_SCHEMA_UNPROVEN');
     });
   });
 
