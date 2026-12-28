@@ -9,25 +9,9 @@ import {
   type StoreIncomeKind,
 } from '@/lib/accounting/storeIncome';
 
-async function resolveIncomeCategoryTenantId(
-  transaction: sql.Transaction,
-  preferredTenantId?: string | null,
-): Promise<string> {
-  const preferred = String(preferredTenantId ?? '').trim();
-  if (preferred) return preferred;
-
-  const result = await new sql.Request(transaction).query(`
-    SELECT TOP 1 CAST(TenantId AS nvarchar(36)) AS TenantId
-    FROM dbo.TblExpINCat
-    WHERE ExpINType = N'ايرادات'
-      AND TenantId IS NOT NULL
-    GROUP BY TenantId
-    ORDER BY COUNT(*) DESC
-  `);
-  const tenantId = String(result.recordset[0]?.TenantId ?? '').trim();
-  if (!tenantId) {
-    throw new Error('تعذر تحديد TenantId لتصنيفات الإيراد');
-  }
+function requireStoreIncomeTenantId(preferredTenantId?: string | null): string {
+  const tenantId = String(preferredTenantId ?? '').trim();
+  if (!tenantId) throw new Error('تعذر تحديد TenantId لتصنيفات الإيراد');
   return tenantId;
 }
 
@@ -37,7 +21,7 @@ export async function ensureStoreIncomeCategory(
   preferredTenantId?: string | null,
 ): Promise<{ expInId: number; categoryName: string }> {
   const categoryName = storeIncomeCategoryName(kind);
-  const tenantId = await resolveIncomeCategoryTenantId(transaction, preferredTenantId);
+  const tenantId = requireStoreIncomeTenantId(preferredTenantId);
 
   const findResult = await new sql.Request(transaction)
     .input('catName', sql.NVarChar(200), categoryName)
@@ -45,7 +29,7 @@ export async function ensureStoreIncomeCategory(
     .input('tenantId', sql.UniqueIdentifier, tenantId)
     .query(`
       SELECT TOP 1 ExpINID, ISNULL(IsActive, 1) AS IsActive
-      FROM dbo.TblExpINCat
+      FROM dbo.TblExpINCat WITH (UPDLOCK, HOLDLOCK)
       WHERE CatName = @catName
         AND ExpINType = @expType
         AND TenantId = @tenantId
@@ -55,58 +39,55 @@ export async function ensureStoreIncomeCategory(
   if (findResult.recordset.length > 0) {
     const row = findResult.recordset[0] as { ExpINID: number; IsActive: boolean | number };
     const expInId = Number(row.ExpINID);
+    // An active legacy map is safe to clear only when both the category
+    // and mapped employee belong to this tenant. Corrupt or orphaned links
+    // require review rather than an implicit cross-tenant edit.
+    const proof = await new sql.Request(transaction)
+      .input('expInId', sql.Int, expInId)
+      .input('tenantId', sql.UniqueIdentifier, tenantId)
+      .query(`
+        SELECT CASE WHEN EXISTS (
+          SELECT 1 FROM dbo.TblExpCatEmpMap m WITH (UPDLOCK,HOLDLOCK)
+          WHERE m.ExpINID=@expInId AND ISNULL(m.IsActive,1)=1
+            AND NOT EXISTS(
+              SELECT 1 FROM dbo.TblEmp e WITH (HOLDLOCK)
+              WHERE e.EmpID=m.EmpID AND e.TenantId=@tenantId
+            )
+        ) THEN 1 ELSE 0 END AS ambiguousMapping
+      `);
+    if (proof.recordset[0]?.ambiguousMapping !== 0) {
+      throw new Error('تصنيف الإيراد يتضمن ارتباط موظف غير مثبت داخل المنشأة؛ المراجعة مطلوبة');
+    }
     if (!row.IsActive) {
       await new sql.Request(transaction)
         .input('expInId', sql.Int, expInId)
-        .query(`UPDATE dbo.TblExpINCat SET IsActive = 1 WHERE ExpINID = @expInId`);
+        .input('tenantId', sql.UniqueIdentifier, tenantId)
+        .query(`UPDATE dbo.TblExpINCat SET IsActive = 1 WHERE ExpINID = @expInId AND TenantId = @tenantId`);
     }
     // Store income must never be employee-mapped.
     await new sql.Request(transaction)
       .input('expInId', sql.Int, expInId)
+      .input('tenantId', sql.UniqueIdentifier, tenantId)
       .query(`
-        UPDATE dbo.TblExpCatEmpMap
+        UPDATE m
         SET IsActive = 0
-        WHERE ExpINID = @expInId AND ISNULL(IsActive, 1) = 1
+        FROM dbo.TblExpCatEmpMap m
+        INNER JOIN dbo.TblExpINCat c ON c.ExpINID = m.ExpINID AND c.TenantId = @tenantId
+        INNER JOIN dbo.TblEmp e ON e.EmpID = m.EmpID AND e.TenantId = @tenantId
+        WHERE m.ExpINID = @expInId AND ISNULL(m.IsActive, 1) = 1
       `);
     return { expInId, categoryName };
   }
 
-  // Fallback: same name on any tenant (legacy single-tenant rows)
-  const legacy = await new sql.Request(transaction)
-    .input('catName', sql.NVarChar(200), categoryName)
-    .input('expType', sql.NVarChar(50), 'ايرادات')
-    .query(`
-      SELECT TOP 1 ExpINID, ISNULL(IsActive, 1) AS IsActive
-      FROM dbo.TblExpINCat
-      WHERE CatName = @catName AND ExpINType = @expType
-      ORDER BY ExpINID ASC
-    `);
-  if (legacy.recordset.length > 0) {
-    const row = legacy.recordset[0] as { ExpINID: number; IsActive: boolean | number };
-    const expInId = Number(row.ExpINID);
-    if (!row.IsActive) {
-      await new sql.Request(transaction)
-        .input('expInId', sql.Int, expInId)
-        .query(`UPDATE dbo.TblExpINCat SET IsActive = 1 WHERE ExpINID = @expInId`);
-    }
-    await new sql.Request(transaction)
-      .input('expInId', sql.Int, expInId)
-      .query(`
-        UPDATE dbo.TblExpCatEmpMap
-        SET IsActive = 0
-        WHERE ExpINID = @expInId AND ISNULL(IsActive, 1) = 1
-      `);
-    return { expInId, categoryName };
-  }
-
+  // A same-name foreign or tenant-less legacy row is not this tenant's category.
   const insertResult = await new sql.Request(transaction)
     .input('catName', sql.NVarChar(200), categoryName)
     .input('expType', sql.NVarChar(50), 'ايرادات')
     .input('tenantId', sql.UniqueIdentifier, tenantId)
     .query(`
-      INSERT INTO dbo.TblExpINCat (TenantId, CatName, ExpINType)
+      INSERT INTO dbo.TblExpINCat (TenantId, CatName, ExpINType, IsActive)
       OUTPUT INSERTED.ExpINID
-      VALUES (@tenantId, @catName, @expType)
+      VALUES (@tenantId, @catName, @expType, 1)
     `);
 
   return {
