@@ -379,6 +379,7 @@ export async function deleteEmployeeTargetPlan(
   planId: number,
   userId: number | null,
   tenantId: string,
+  expectedBranchId?: number,
 ): Promise<{ deletedPlanId: number }> {
   const employee = await getEmployeeBasic(empId, tenantId);
   if (!employee) {
@@ -388,7 +389,7 @@ export async function deleteEmployeeTargetPlan(
   }
 
   const plan = await getPlanWithTiers(planId);
-  if (!plan || plan.empId !== empId) {
+  if (!plan || plan.empId !== empId || (expectedBranchId !== undefined && plan.branchId !== expectedBranchId)) {
     const err = new Error('الخطة غير موجودة');
     (err as Error & { status?: number }).status = 404;
     throw err;
