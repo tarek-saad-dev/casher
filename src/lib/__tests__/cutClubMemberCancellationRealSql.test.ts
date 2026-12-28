@@ -96,6 +96,15 @@ describe.skipIf(!enabled)('signed member cancellation actual disposable SQL acce
       UPDATE dbo.Bookings SET AssignedEmpID=NULL WHERE BookingID IN(901,902,906);
       INSERT dbo.TblBookingSlotClaim(BookingID,EmpID,BranchID,AbsoluteSlotStartUtc,ClaimType) VALUES (901,901,901,@start,'BOOKING');
       INSERT dbo.BookingServices(BookingID,ProID,Price,DurationMinutes,Qty) VALUES (906,901,200,30,1);
+      INSERT dbo.Bookings(BookingID,BookingCode,BranchID,ClientID,AssignedEmpID,BookingDate,StartTime,EndTime,Status,Source,PublicWorkDate,PublicDayOffset,AbsoluteStartUtc,AbsoluteEndUtc,ConvertedInvID,ConvertedInvType) VALUES
+      (907,'BK-PAID',901,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,500,'service'),
+      (908,'BK-OFFER',901,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL),
+      (909,'BK-CUTOFF',901,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,DATEADD(MINUTE,15,SYSUTCDATETIME()),DATEADD(MINUTE,45,SYSUTCDATETIME()),NULL,NULL),
+      (910,'BK-ROLLBACK',901,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL),
+      (911,'BK-RACE',901,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL);
+      INSERT dbo.BookingServices(BookingID,ProID,Price,DurationMinutes,Qty) VALUES (907,901,200,30,1),(908,901,200,30,1),(909,901,200,30,1),(910,901,200,30,1),(911,901,200,30,1);
+      INSERT dbo.BookingOfferRedemption VALUES(908);
+      INSERT dbo.TblBookingSlotClaim(BookingID,EmpID,BranchID,AbsoluteSlotStartUtc,ClaimType) VALUES(910,901,901,@start,'BOOKING'),(911,901,901,@start,'BOOKING');
     `);
     const pending = await startCutClubOtp(phone, 'LOGIN');
     const auth = await verifyCutClubOtp(pending.pendingToken,'123456');
@@ -120,6 +129,7 @@ describe.skipIf(!enabled)('signed member cancellation actual disposable SQL acce
    for(const code of ['BK-CCCC','BK-DDDD','BK-EEEE']) expect((await request(sessionToken,code)).status).toBe(404);
    expect((await request(sessionToken,'BK-BBBB')).status).toBe(409);
    expect((await request(sessionToken,'BK-FFFF')).status).toBe(409);
+   for(const [code,error] of [['BK-PAID','BOOKING_HAS_PAYMENT'],['BK-OFFER','BOOKING_CANCELLATION_REQUIRES_STAFF'],['BK-CUTOFF','BOOKING_CANCELLATION_WINDOW_CLOSED']]){const res=await request(sessionToken,code);expect(res.status).toBe(409);expect(await res.json()).toMatchObject({code:error});}
    const rows=await pool!.request().query("SELECT COUNT(*) AS n FROM dbo.Bookings WHERE Status='cancelled'");
    expect(rows.recordset[0].n).toBe(0);
  });
@@ -129,6 +139,20 @@ describe.skipIf(!enabled)('signed member cancellation actual disposable SQL acce
    const again=await request(sessionToken,'BK-AAAA',id);expect(again.status).toBe(200);expect(await again.json()).toMatchObject({cancellation:{idempotentReplay:true}});
    const result=await pool!.request().query("SELECT Status,PublicCancellationReasonCode,PublicCancellationRequestID FROM dbo.Bookings WHERE BookingID=901;SELECT COUNT(*) AS n FROM dbo.TblBookingSlotClaim WHERE BookingID=901;SELECT COUNT(*) AS n FROM dbo.TblPublicBookingCancelRequest WHERE BookingCode='BK-AAAA' AND Status='COMPLETED'");
    const sets=result.recordsets as Array<Array<Record<string,unknown>>>;expect(sets[0][0]).toMatchObject({Status:'cancelled',PublicCancellationReasonCode:'customer_changed_plans'});expect(sets[0][0].PublicCancellationRequestID).toBeTruthy();expect(sets[1][0].n).toBe(0);expect(sets[2][0].n).toBe(1);
+ });
+ it('rolls back booking, audit and slot release together on a synthetic SQL failure',async()=>{
+   await pool!.request().query("CREATE TRIGGER dbo.FixtureCancelFailure ON dbo.TblBookingSlotClaim AFTER DELETE AS BEGIN IF EXISTS(SELECT 1 FROM deleted WHERE BookingID=910) THROW 51001,'fixture rollback',1; END");
+   try {const response=await request(sessionToken,'BK-ROLLBACK');expect(response.status).toBe(503);}
+   finally{await pool!.request().query("DROP TRIGGER dbo.FixtureCancelFailure");}
+   const r=await pool!.request().query("SELECT Status,PublicCancellationRequestID FROM dbo.Bookings WHERE BookingID=910;SELECT COUNT(*) AS n FROM dbo.TblBookingSlotClaim WHERE BookingID=910;SELECT COUNT(*) AS n FROM dbo.TblPublicBookingCancelRequest WHERE BookingCode='BK-ROLLBACK' AND Status='COMPLETED'");
+   const sets=r.recordsets as Array<Array<Record<string,unknown>>>;expect(sets[0][0]).toMatchObject({Status:'confirmed',PublicCancellationRequestID:null});expect(sets[1][0].n).toBe(1);expect(sets[2][0].n).toBe(0);
+ });
+ it('concurrent signed requests cannot produce multiple cancellation effects',async()=>{
+   const id=randomUUID();const responses=await Promise.all([request(sessionToken,'BK-RACE',id),request(sessionToken,'BK-RACE',id)]);
+   expect(responses.some(r=>r.status===200)).toBe(true);
+   expect((await request(sessionToken,'BK-RACE',id)).status).toBe(200);
+   const r=await pool!.request().query("SELECT Status,PublicCancellationRequestID FROM dbo.Bookings WHERE BookingID=911;SELECT COUNT(*) AS n FROM dbo.TblBookingSlotClaim WHERE BookingID=911;SELECT COUNT(*) AS n FROM dbo.TblPublicBookingCancelRequest WHERE BookingCode='BK-RACE' AND Status='COMPLETED'");
+   const sets=r.recordsets as Array<Array<Record<string,unknown>>>;expect(sets[0][0].Status).toBe('cancelled');expect(sets[1][0].n).toBe(0);expect(sets[2][0].n).toBe(1);
  });
  it('revoked session cannot cancel',async()=>{await logoutCutClubSession(sessionToken);expect((await request(sessionToken,'BK-BBBB')).status).toBe(404);});
 });
