@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/session';
+import { requirePageAccess, isAuthResult } from '@/lib/api-auth';
 import { requireBranchOperationAccess } from '@/lib/branch/context';
 import {
   EmployeeTargetConflictError,
@@ -73,10 +74,8 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
-    const session = await getSession();
-    if (!session) {
-      return NextResponse.json({ error: 'غير مصرح' }, { status: 401 });
-    }
+    const session = await requirePageAccess('/admin/hr');
+    if (!isAuthResult(session)) return session;
 
     const body = await req.json();
     if (body.branchId != null || body.BranchID != null) {
@@ -108,7 +107,7 @@ export async function PUT(
     const saved = await saveEmployeeTargetPlan(
       empId,
       parsed,
-      session.UserID ?? null,
+      session.userId ?? null,
       branch.branchId,
       await hrTenantIdForBranch(branch),
     );

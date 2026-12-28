@@ -3,6 +3,7 @@ import 'server-only';
 import { getPool, sql } from '@/lib/db';
 import { requireHrTenantId } from '@/lib/hr/hrTenantScope';
 import { roundMoney } from '@/lib/reportMonthUtils';
+import { companyInvoicePredicate } from '@/lib/reports/companyInvoiceScope';
 import {
   allocateEmployeeInvoiceRevenue,
   type DetailLineForAllocation,
@@ -99,6 +100,7 @@ export async function getEmployeesNetServiceSalesByDateRange(
       WHERE CAST(h.invDate AS date) >= @fromDate
         AND CAST(h.invDate AS date) <= @toDate
         AND h.invType = N'مبيعات'
+        AND ${companyInvoicePredicate('h')}
         AND h.BranchID = @branchId
         ${excludeDecember}
     `);
@@ -143,6 +145,7 @@ export async function getEmployeesNetServiceSalesByDateRange(
       WHERE CAST(h.invDate AS date) >= @fromDate
         AND CAST(h.invDate AS date) <= @toDate
         AND h.invType = N'مبيعات'
+        AND ${companyInvoicePredicate('h')}
         AND h.BranchID = @branchId
         ${excludeDecember}
         AND d.EmpID IS NOT NULL
@@ -244,6 +247,7 @@ export async function getEmployeeDailyNetServiceSalesMap(
       WHERE CAST(h.invDate AS date) >= @fromDate
         AND CAST(h.invDate AS date) <= @toDate
         AND h.invType = N'مبيعات'
+        AND ${companyInvoicePredicate('h')}
         AND h.BranchID = @branchId
         ${excludeDecember}
     `);
@@ -293,6 +297,7 @@ export async function getEmployeeDailyNetServiceSalesMap(
       WHERE CAST(h.invDate AS date) >= @fromDate
         AND CAST(h.invDate AS date) <= @toDate
         AND h.invType = N'مبيعات'
+        AND ${companyInvoicePredicate('h')}
         AND h.BranchID = @branchId
         ${excludeDecember}
         AND d.EmpID IS NOT NULL
@@ -405,6 +410,7 @@ export async function getEmployeesServiceCountsByDate(
       WHERE CAST(h.invDate AS date) >= @fromDate
         AND CAST(h.invDate AS date) <= @toDate
         AND h.invType = N'مبيعات'
+        AND ${companyInvoicePredicate('h')}
         AND d.EmpID IS NOT NULL
         AND d.ProID IS NOT NULL
     `);

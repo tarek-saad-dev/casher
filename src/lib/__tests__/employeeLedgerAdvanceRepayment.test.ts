@@ -74,6 +74,8 @@ vi.mock('@/lib/services/employeeLedgerService', () => ({
   getEmployeeBranchBalance: vi.fn(),
 }));
 
+vi.mock('@/modules/operations/infra/businessDayLock',()=>({lockOpenBusinessDay:vi.fn(async()=>({newDay:'2026-10-31',status:true}))}));
+
 vi.mock('@/lib/businessDate', () => ({
   getCairoInvTimeDotStr: () => '12.00.00',
 }));
@@ -110,6 +112,7 @@ describe('executeAdvanceRepayment', () => {
       ]) as never,
     );
     vi.mocked(getEmployeeBranchBalance).mockResolvedValue(-500);
+    txQueryResults=[{recordset:[{PaymentID:1}]}];
 
     await expect(
       executeAdvanceRepayment({
@@ -136,6 +139,7 @@ describe('executeAdvanceRepayment', () => {
     vi.mocked(getEmployeeBranchBalance).mockResolvedValue(-1000);
     // idempotency miss, cash insert, ledger insert
     txQueryResults = [
+      { recordset: [{PaymentID:1}] },
       { recordset: [] },
       { recordset: [{ ID: 7001 }] },
       { recordset: [{ ID: 8001 }] },
@@ -170,6 +174,7 @@ describe('executeAdvanceRepayment', () => {
     );
     vi.mocked(getEmployeeBranchBalance).mockResolvedValue(-250);
     txQueryResults = [
+      { recordset: [{PaymentID:1}] },
       { recordset: [] },
       { recordset: [{ ID: 7010 }] },
       { recordset: [{ ID: 8010 }] },
