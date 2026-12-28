@@ -81,6 +81,10 @@ export async function reserveMemberBookingVouchers(sessionToken: unknown, req: R
   const tx = new sql.Transaction(db);
   await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
   try {
+    // Recheck the same signed session and lock booking lifecycle before voucher mutation.
+    const currentMember=await getCutClubSession(sessionToken,tx);
+    const locked=await new sql.Request(tx).input('bookingId',sql.Int,booking.BookingID).input('clientId',sql.Int,clientId).input('tenant',sql.UniqueIdentifier,member.tenantId).query(`SELECT b.BookingID FROM dbo.Bookings b WITH (UPDLOCK,HOLDLOCK) JOIN dbo.TblClient c WITH (HOLDLOCK) ON c.ClientID=b.ClientID AND c.TenantId=@tenant WHERE b.BookingID=@bookingId AND b.ClientID=@clientId AND b.Status NOT IN ('cancelled','no_show','rescheduled','completed') AND b.ConvertedInvID IS NULL AND b.ConvertedInvType IS NULL`);
+    if(!currentMember || currentMember.linkStatus!=='ACTIVE' || currentMember.accountId!==member.accountId || currentMember.tenantId!==member.tenantId || currentMember.legacyClientId!==clientId || locked.recordset.length!==1){await tx.rollback();throw new BookingQuoteError('INVALID_BOOKING',409);}
     // Release what this booking held before (customer may have switched a voucher off).
     await new sql.Request(tx)
       .input("bookingId", sql.Int, booking.BookingID).input("clientId", sql.Int, clientId)

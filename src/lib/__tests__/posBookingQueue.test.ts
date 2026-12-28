@@ -123,8 +123,14 @@ describe('POS bookings queue contracts', () => {
   it('never writes a sale, payment or price; only a pending handoff row', () => {
     expect(lib).not.toMatch(/INSERT INTO dbo\.TblinvServ/);
     expect(lib).not.toMatch(/UPDATE dbo\.(Bookings|TblinvServ|TblClient)/);
-    expect(lib).toContain("INSERT INTO dbo.TblBookingCashierHandoff (BookingID, BranchID, EmpID, TenantId, Status, PayloadJson)");
-    expect(lib).toContain("N'pending', @payload");
+    expect(lib).toContain('insertCurrentBookingHandoff({');
+    expect(lib).toContain('queueClientId:booking.ClientID');
+    const writer=read('src/lib/booking/cashierHandoff.ts').split('export async function insertCurrentBookingHandoff')[1].split('export type BarberHandoffInboxItem')[0];
+    expect(writer).toContain('INSERT dbo.TblBookingCashierHandoff(BookingID,BranchID,EmpID,TenantId,Status,PayloadJson)');
+    expect(writer).toContain("N'pending',@payload");
+    expect(writer).toContain('WITH (UPDLOCK,HOLDLOCK)');
+    expect(writer).toContain("b.Status NOT IN(N'cancelled',N'no_show')");
+    expect(writer).not.toMatch(/INSERT(?: INTO)? dbo\.TblinvServ|UPDATE dbo\.(Bookings|TblinvServ|TblClient)/);
     expect(open).not.toContain('createSale');
   });
 

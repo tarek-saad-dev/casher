@@ -32,6 +32,7 @@ import { listBookableEmployeeIdsForBranch } from '@/lib/branch/bookingQueueOwner
 import { getCairoBusinessDate, SALON_TZ } from '@/lib/businessDate';
 import { salonDateTimeToMs } from '@/lib/publicBookingHelpers';
 import type { BranchDayHours } from '@/lib/availability/branchDayHours';
+import { applyLastDay, prepareLastDay, undoLastDay } from '@/lib/appointments/lastDayCommand';
 import {
   AppointmentCommandError,
   COMMAND_LABEL_AR,
@@ -354,6 +355,7 @@ export async function previewAppointmentCommand(args: {
   command: AppointmentCommand;
   branchId: number;
 }): Promise<AppointmentPreview> {
+  if (args.command.kind === 'last_day') return (await prepareLastDay(args.command, args.branchId)).preview;
   return (await prepare(args.command, args.branchId)).preview;
 }
 
@@ -456,6 +458,10 @@ export async function applyAppointmentCommand(args: {
   actorUserId: number;
   previewToken: string;
 }): Promise<AppointmentApplyResult> {
+  if (args.command.kind === 'last_day') {
+    const r = await applyLastDay({ cmd: args.command, branchId: args.branchId, actorUserId: args.actorUserId, previewToken: args.previewToken });
+    return { ok: true, preview: r.preview, adjustmentId: null, branchDayHoursId: null, changeId: r.changeId, markedBookings: r.markedBookings };
+  }
   const prepared = await prepare(args.command, args.branchId);
   if (prepared.preview.previewToken !== args.previewToken) {
     throw new AppointmentCommandError(
@@ -552,7 +558,7 @@ export async function undoAppointmentChange(args: {
     .input('id', sql.BigInt, args.changeId)
     .input('b', sql.Int, args.branchId)
     .query(`
-      SELECT ChangeID, RefTable, RefID, BusinessDate, UndoneAt
+      SELECT ChangeID, EmpID, CommandKind, BeforeJson, RefTable, RefID, BusinessDate, UndoneAt
       FROM dbo.TblAppointmentChangeLog WHERE ChangeID = @id AND BranchID = @b
     `);
   const row = r.recordset[0] as Record<string, unknown> | undefined;
@@ -562,7 +568,9 @@ export async function undoAppointmentChange(args: {
   if (businessDate < getCairoBusinessDate()) {
     throw new AppointmentCommandError('PAST_DATE', 'مينفعش تتراجع عن يوم فات');
   }
-  if (row.RefTable === 'TblEmpDailyAdjustment') {
+  if (row.CommandKind === 'last_day') {
+    await undoLastDay(db, { empId: Number(row.EmpID), lastDate: businessDate, beforeJson: String(row.BeforeJson ?? '{}') });
+  } else if (row.RefTable === 'TblEmpDailyAdjustment') {
     await cancelDailyAdjustment({ branchId: args.branchId, adjustmentId: Number(row.RefID), cancelledBy: args.actorUserId });
   } else if (row.RefTable === 'TblBranchExceptionalHours') {
     await db
@@ -585,6 +593,20 @@ export async function undoAppointmentChange(args: {
     .input('actor', sql.Int, args.actorUserId)
     .query(`UPDATE dbo.TblAppointmentChangeLog SET UndoneAt = SYSUTCDATETIME(), UndoneByUserID = @actor WHERE ChangeID = @id AND UndoneAt IS NULL`);
   return { ok: true };
+}
+
+const OUT_REASON_AR: Record<string, string> = { absence: 'غياب', sick: 'تعبان', leave: 'إجازة' };
+
+/** «مش جاي: تعبان», so the team list shows why without opening anything. */
+function changeLabelAr(kind: string, commandJson: unknown): string {
+  const base = COMMAND_LABEL_AR[kind as AppointmentCommand['kind']] ?? kind;
+  if (kind !== 'mark_out' || typeof commandJson !== 'string') return base;
+  try {
+    const reason = (JSON.parse(commandJson) as { reason?: unknown }).reason;
+    return typeof reason === 'string' && OUT_REASON_AR[reason] ? `${base}: ${OUT_REASON_AR[reason]}` : base;
+  } catch {
+    return base;
+  }
 }
 
 /** The day as the screen shows it: every barber at the branch with plan and changes. */
@@ -625,7 +647,7 @@ export async function readAppointmentsDay(args: { branchId: number; date: string
           .map((c) => ({
             changeId: Number(c.ChangeID),
             kind: String(c.CommandKind),
-            labelAr: COMMAND_LABEL_AR[String(c.CommandKind) as AppointmentCommand['kind']] ?? String(c.CommandKind),
+            labelAr: changeLabelAr(String(c.CommandKind), c.CommandJson),
             affectedCount: Number(c.AffectedCount) || 0,
             createdAt: c.CreatedAt ? String(c.CreatedAt) : null,
             undoneAt: c.UndoneAt ? String(c.UndoneAt) : null,

@@ -8,6 +8,9 @@ on:
       - 'src/lib/cut-club/memberWalletRead.ts'
       - 'src/lib/cut-club/memberAutoLink.ts'
       - 'src/lib/__tests__/cutClubMemberRealSql.test.ts'
+      - 'src/lib/__tests__/cutClubMemberUpcomingRealSql.test.ts'
+      - 'src/app/api/public/cut-club/booking/upcoming/route.ts'
+      - 'src/lib/booking/publicBookingReader.ts'
       - 'scripts/cut-club/ci/seed-member-ephemeral-sql.cjs'
       - 'scripts/cut-club/sql/member-wallet-staging-schema.sql'
       - 'db/drvo-migrations/026-cut-club-member-wallet/schema.sql'
@@ -63,4 +66,4 @@ jobs:
       - name: Create isolated tenant/client/loyalty fixtures and apply staging-guarded member migration
         run: node scripts/cut-club/ci/seed-member-ephemeral-sql.cjs
       - name: Exercise DRVO OTP verification workflow over real SQL (provider mocked ONLY)
-        run: npx vitest run src/lib/__tests__/cutClubMemberRealSql.test.ts
+        run: npx vitest run src/lib/__tests__/cutClubMemberRealSql.test.ts src/lib/__tests__/cutClubMemberUpcomingRealSql.test.ts

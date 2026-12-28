@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { compareAndSetStaffBookingStatus } from '@/lib/booking/staffBookingStatusCas';
 import { getPool, sql } from "@/lib/db";
 import { getSession } from "@/lib/session";
 import { checkBarberAvailableForBooking, buildBookingIntervals, buildQueueIntervals } from "@/lib/queueEstimateEngine";
@@ -7,6 +8,8 @@ import { requireActiveBranchContext, isActiveBranchContext } from "@/lib/branch/
 import { bookingQueueNotFoundResponse } from "@/lib/branch/bookingQueueOwnership";
 import { userCanManageOpsBranchRecord } from "@/lib/branch/opsWriteBranch";
 import { resolveBookingOriginLabel } from "@/lib/booking/bookingOriginDisplay";
+
+const staleBookingStatus=()=>NextResponse.json({error:'حالة الحجز اتغيرت، رجاء تحديث الصفحة'}, {status:409});
 
 export const runtime = "nodejs";
 
@@ -175,44 +178,36 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
 
     switch (action) {
       case "confirm":
-        await db.request()
-          .input("id", sql.Int, bookingId)
-          .query(`UPDATE [dbo].[Bookings] SET Status='confirmed', UpdatedAt=GETDATE() WHERE BookingID=@id`);
+        if (!(await compareAndSetStaffBookingStatus({bookingId,branchId:Number(cur.recordset[0].BranchID),expectedStatus:String(currentStatus),nextStatus:'confirmed'}))) return staleBookingStatus();
         break;
 
       case "arrive":
-        await db.request()
-          .input("id", sql.Int, bookingId)
-          .query(`UPDATE [dbo].[Bookings] SET Status='arrived', UpdatedAt=GETDATE() WHERE BookingID=@id`);
+        if (!(await compareAndSetStaffBookingStatus({bookingId,branchId:Number(cur.recordset[0].BranchID),expectedStatus:String(currentStatus),nextStatus:'arrived'}))) return staleBookingStatus();
         break;
 
       case "queue":
-        await db.request()
-          .input("id", sql.Int, bookingId)
-          .query(`UPDATE [dbo].[Bookings] SET Status='queued', UpdatedAt=GETDATE() WHERE BookingID=@id`);
+        if (!(await compareAndSetStaffBookingStatus({bookingId,branchId:Number(cur.recordset[0].BranchID),expectedStatus:String(currentStatus),nextStatus:'queued'}))) return staleBookingStatus();
         break;
 
       case "start_service":
-        await db.request()
-          .input("id", sql.Int, bookingId)
-          .query(`UPDATE [dbo].[Bookings] SET Status='in_service', UpdatedAt=GETDATE() WHERE BookingID=@id`);
+        if (!(await compareAndSetStaffBookingStatus({bookingId,branchId:Number(cur.recordset[0].BranchID),expectedStatus:String(currentStatus),nextStatus:'in_service'}))) return staleBookingStatus();
         break;
 
       case "complete":
-        await db.request()
-          .input("id", sql.Int, bookingId)
-          .query(`UPDATE [dbo].[Bookings] SET Status='completed', UpdatedAt=GETDATE() WHERE BookingID=@id`);
+        if (!(await compareAndSetStaffBookingStatus({bookingId,branchId:Number(cur.recordset[0].BranchID),expectedStatus:String(currentStatus),nextStatus:'completed'}))) return staleBookingStatus();
         break;
 
-      case "cancel":
-        await db.request()
+      case "cancel": {
+        const updated=await db.request()
           .input("id",     sql.Int,      bookingId)
+          .input("expected",sql.NVarChar(24),String(currentStatus)).input("expectedBranch",sql.Int,Number(cur.recordset[0].BranchID))
           .input("reason", sql.NVarChar, cancelReason || null)
           .query(`
             UPDATE [dbo].[Bookings]
             SET Status='cancelled', CancelReason=@reason, CancelledAt=GETDATE(), UpdatedAt=GETDATE()
-            WHERE BookingID=@id
+            WHERE BookingID=@id AND BranchID=@expectedBranch AND Status=@expected AND LOWER(Status) NOT IN(N'cancelled',N'canceled')
           `);
+        if ((updated.rowsAffected[0]??0)!==1) return staleBookingStatus();
         // A cancelled booking must not leave a live ticket behind. Cancel the queue ticket this
         // booking created, but only while it is still waiting/called/arrived: a ticket already in
         // service or done belongs to the barber's own flow and is left alone.
@@ -245,18 +240,18 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
           /* best-effort; cancel already committed */
         }
         break;
+      }
 
       case "no_show":
-        await db.request()
-          .input("id", sql.Int, bookingId)
-          .query(`UPDATE [dbo].[Bookings] SET Status='no_show', UpdatedAt=GETDATE() WHERE BookingID=@id`);
+        if (!(await compareAndSetStaffBookingStatus({bookingId,branchId:Number(cur.recordset[0].BranchID),expectedStatus:String(currentStatus),nextStatus:'no_show'}))) return staleBookingStatus();
         break;
 
-      case "reschedule":
+      case "reschedule": {
         if (!rescheduleDate || !rescheduleTime)
           return NextResponse.json({ error: "يجب تحديد التاريخ والوقت الجديد" }, { status: 400 });
-        await db.request()
+        const updated=await db.request()
           .input("id",     sql.Int,     bookingId)
+          .input("expected",sql.NVarChar(24),String(currentStatus)).input("expectedBranch",sql.Int,Number(cur.recordset[0].BranchID))
           .input("bDate",  sql.Date,    rescheduleDate)
           .input("sTime",  sql.VarChar, rescheduleTime)
           .input("empId",  sql.Int,     empId || null)
@@ -264,9 +259,11 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
             UPDATE [dbo].[Bookings]
             SET Status='rescheduled', BookingDate=@bDate, StartTime=@sTime,
                 AssignedEmpID=ISNULL(@empId, AssignedEmpID), UpdatedAt=GETDATE()
-            WHERE BookingID=@id
+            WHERE BookingID=@id AND BranchID=@expectedBranch AND Status=@expected AND LOWER(Status) NOT IN(N'cancelled',N'canceled')
           `);
+        if ((updated.rowsAffected[0]??0)!==1) return staleBookingStatus();
         break;
+      }
 
       case "restore": {
         try {
