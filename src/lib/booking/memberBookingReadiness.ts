@@ -1,4 +1,5 @@
 import 'server-only';
+import {CUT_GLEEM_BRANCH_SQL,CUT_CAMP_BRANCH_SQL} from '@/lib/booking/memberCutBranchScope';
 import type {ConnectionPool} from 'mssql';
 import {getCurrentDbTarget,getDbConnectionInfo,getPool,sql} from '@/lib/db';
 import {cutClubTenant} from '@/lib/cut-club/memberOtp';
@@ -10,7 +11,7 @@ import {installedAppCodes,listTenantApps} from '@/platform/apps/tenantApps';
 
 type ReadinessFlags={
   localTarget:boolean;localSqlServer:boolean;databaseIdentityMatches:boolean;principalIdentityMatches:boolean;metadataVisible:boolean;
-  cutAuthConfigured:boolean;memberSessionSchemaReady:boolean;cutTenantMapped:boolean;cutCanonicalBranches:boolean;bookingEntitled:boolean;
+  cutAuthConfigured:boolean;memberSessionSchemaReady:boolean;cutTenantMapped:boolean;cutCanonicalBranches:boolean;cutGleemMapped:boolean;cutCampMapped:boolean;cutCanonicalMappingsUnique:boolean;cutNoUnexpectedActiveMappings:boolean;cutCanonicalPairVerified:boolean;bookingEntitled:boolean;
   cancellationEnabled:boolean;rescheduleEnabled:boolean;slotClaimsEnforced:boolean;
   cancellationSchemaReady:boolean;rescheduleSchemaReady:boolean;
   cancellationActivationReady:boolean;rescheduleActivationReady:boolean;
@@ -24,7 +25,7 @@ const explicitLocalLogin=()=>process.env.LOCAL_DB_USER||process.env.DB_USER||'';
 
 function resetDatabaseReadiness(r:ReadinessFlags){
   r.localSqlServer=false;r.databaseIdentityMatches=false;r.principalIdentityMatches=false;r.metadataVisible=false;
-  r.memberSessionSchemaReady=false;r.cutTenantMapped=false;r.cutCanonicalBranches=false;r.bookingEntitled=false;r.cancellationSchemaReady=false;r.rescheduleSchemaReady=false;
+  r.memberSessionSchemaReady=false;r.cutTenantMapped=false;r.cutCanonicalBranches=false;r.cutGleemMapped=false;r.cutCampMapped=false;r.cutCanonicalMappingsUnique=false;r.cutNoUnexpectedActiveMappings=false;r.cutCanonicalPairVerified=false;r.bookingEntitled=false;r.cancellationSchemaReady=false;r.rescheduleSchemaReady=false;
 }
 
 /** Exact signed session/device fields from reviewed member wallet and moderation schema.
@@ -84,7 +85,7 @@ async function installedMemberSessionSchema(db:ConnectionPool):Promise<boolean>{
 export async function readMemberBookingReadiness():Promise<MemberBookingReadiness>{
   const r:ReadinessFlags={
     localTarget:false,localSqlServer:false,databaseIdentityMatches:false,principalIdentityMatches:false,metadataVisible:false,
-    cutAuthConfigured:false,memberSessionSchemaReady:false,cutTenantMapped:false,cutCanonicalBranches:false,bookingEntitled:false,
+    cutAuthConfigured:false,memberSessionSchemaReady:false,cutTenantMapped:false,cutCanonicalBranches:false,cutGleemMapped:false,cutCampMapped:false,cutCanonicalMappingsUnique:false,cutNoUnexpectedActiveMappings:false,cutCanonicalPairVerified:false,bookingEntitled:false,
     cancellationEnabled:memberCancellationCapabilityEnabled(),
     rescheduleEnabled:process.env.CUT_CLUB_MEMBER_RESCHEDULE_ENABLED==='true',
     slotClaimsEnforced:resolveBookingSlotClaimsMode()==='enforce',
@@ -130,7 +131,7 @@ export async function readMemberBookingReadiness():Promise<MemberBookingReadines
             if(tenantId && process.env.CUT_CLUB_AUTH_TENANT_CODE){
               try{
                 const mapped=await db.request().input('tenantId',sql.UniqueIdentifier,tenantId)
-                  .input('tenantCode',sql.NVarChar(64),process.env.CUT_CLUB_AUTH_TENANT_CODE.trim()).query<{CutTenantMapped:number|boolean;CutCanonicalBranches:number|boolean}>(`
+                  .input('tenantCode',sql.NVarChar(64),process.env.CUT_CLUB_AUTH_TENANT_CODE.trim()).query<{CutTenantMapped:number|boolean;CutGleemMapped:number|boolean;CutCampMapped:number|boolean;CutCanonicalMappingsUnique:number|boolean;CutNoUnexpectedActiveMappings:number|boolean}>(`
                   SELECT CASE WHEN EXISTS(SELECT 1 FROM dbo.Tenant t WHERE t.TenantId=@tenantId AND t.Code=@tenantCode AND t.Status=N'active')
                     AND (SELECT COUNT(*) FROM dbo.Tenant WHERE Code=@tenantCode AND Status=N'active')=1
                     AND EXISTS(SELECT 1 FROM dbo.Location l JOIN dbo.TblBranch b ON b.BranchID=l.LegacyBranchId
@@ -138,18 +139,25 @@ export async function readMemberBookingReadiness():Promise<MemberBookingReadines
                     AND NOT EXISTS(SELECT 1 FROM dbo.Location l WHERE l.TenantId=@tenantId AND l.Status=N'active' AND l.LegacyBranchId IS NOT NULL
                       AND (SELECT COUNT(*) FROM dbo.Location dup WHERE dup.LegacyBranchId=l.LegacyBranchId AND dup.Status=N'active')<>1)
                     THEN 1 ELSE 0 END AS CutTenantMapped,
-                    CASE WHEN (SELECT COUNT(*) FROM dbo.Location WHERE TenantId=@tenantId AND Status=N'active')=2
-                      AND (SELECT COUNT(*) FROM dbo.Location l JOIN dbo.TblBranch b ON b.BranchID=l.LegacyBranchId
-                        WHERE l.TenantId=@tenantId AND l.Status=N'active' AND b.IsActive=1 AND
-                         ((b.BranchID=1 AND UPPER(b.BranchCode)=N'GLEEM') OR (b.BranchID=3 AND UPPER(b.BranchCode)=N'CAMP_CAESAR')))=2
-                      AND EXISTS(SELECT 1 FROM dbo.Location l WHERE l.TenantId=@tenantId AND l.Status=N'active' AND l.LegacyBranchId=1)
-                      AND EXISTS(SELECT 1 FROM dbo.Location l WHERE l.TenantId=@tenantId AND l.Status=N'active' AND l.LegacyBranchId=3)
-                      AND (SELECT COUNT(*) FROM dbo.Location WHERE LegacyBranchId=1 AND Status=N'active')=1
+                    CASE WHEN (SELECT COUNT(*) FROM dbo.Location l JOIN dbo.TblBranch br ON br.BranchID=l.LegacyBranchId
+                      WHERE l.TenantId=@tenantId AND l.Status=N'active' AND ${CUT_GLEEM_BRANCH_SQL})=1 THEN 1 ELSE 0 END AS CutGleemMapped,
+                    CASE WHEN (SELECT COUNT(*) FROM dbo.Location l JOIN dbo.TblBranch br ON br.BranchID=l.LegacyBranchId
+                      WHERE l.TenantId=@tenantId AND l.Status=N'active' AND ${CUT_CAMP_BRANCH_SQL})=1 THEN 1 ELSE 0 END AS CutCampMapped,
+                    CASE WHEN (SELECT COUNT(*) FROM dbo.Location WHERE LegacyBranchId=1 AND Status=N'active')=1
                       AND (SELECT COUNT(*) FROM dbo.Location WHERE LegacyBranchId=3 AND Status=N'active')=1
-                    THEN 1 ELSE 0 END AS CutCanonicalBranches
+                      THEN 1 ELSE 0 END AS CutCanonicalMappingsUnique,
+                    CASE WHEN NOT EXISTS(SELECT 1 FROM dbo.Location l WHERE l.TenantId=@tenantId AND l.Status=N'active'
+                      AND (l.LegacyBranchId IS NULL OR l.LegacyBranchId NOT IN(1,3))) THEN 1 ELSE 0 END AS CutNoUnexpectedActiveMappings
                   `);
                 r.cutTenantMapped=mapped.recordset.length===1&&trueBit(mapped.recordset[0].CutTenantMapped);
-                r.cutCanonicalBranches=r.cutTenantMapped&&trueBit(mapped.recordset[0].CutCanonicalBranches);
+                if(mapped.recordset.length===1){const row=mapped.recordset[0];
+                  r.cutGleemMapped=trueBit(row.CutGleemMapped);r.cutCampMapped=trueBit(row.CutCampMapped);
+                  r.cutCanonicalMappingsUnique=trueBit(row.CutCanonicalMappingsUnique);r.cutNoUnexpectedActiveMappings=trueBit(row.CutNoUnexpectedActiveMappings);
+                }
+                r.cutCanonicalPairVerified=r.cutTenantMapped&&r.cutGleemMapped&&r.cutCampMapped&&r.cutCanonicalMappingsUnique;
+                // Retain the strict historical aggregate for diagnostics. Extra active mappings
+                // are safe only because signed cancellation itself is hard-scoped to the proved pair.
+                r.cutCanonicalBranches=r.cutCanonicalPairVerified&&r.cutNoUnexpectedActiveMappings;
                 if(r.cutTenantMapped){
                   // Canonical pure commercial evaluator over fresh rows, bypassing the gate memo.
                   const subscription=await getTenantSubscription(db,tenantId),plan=subscription?await getPlan(db,subscription.planCode):null;
@@ -167,7 +175,7 @@ export async function readMemberBookingReadiness():Promise<MemberBookingReadines
     }
   }catch{/* never return raw errors, values or credentials */}
   r.cancellationActivationReady=r.localTarget&&r.localSqlServer&&r.databaseIdentityMatches&&r.principalIdentityMatches&&r.metadataVisible&&
-    r.cutAuthConfigured&&r.memberSessionSchemaReady&&r.cutTenantMapped&&r.cutCanonicalBranches&&r.bookingEntitled&&r.cancellationSchemaReady;
+    r.cutAuthConfigured&&r.memberSessionSchemaReady&&r.cutTenantMapped&&r.cutCanonicalPairVerified&&r.bookingEntitled&&r.cancellationSchemaReady;
   r.cancellationActiveReady=r.cancellationActivationReady&&r.cancellationEnabled;
   // Reschedule source/metadata variant is not yet accepted. Explicitly false, even with flags configured.
   return {ok:true,version:1,...r};

@@ -24,7 +24,7 @@ describe('customer action capability projection (read-only boundary)',()=>{
    fake.query.mockResolvedValueOnce({recordset:[{Ready:1}]}).mockResolvedValueOnce({recordset:[valid]});
    expect(await readMemberCancellationCapabilities(binding,[selector],{CUT_CLUB_MEMBER_CANCELLATION_ENABLED:'true'})).toEqual(new Set([19]));
    expect(fake.inputs).toMatchObject({tenantId:binding.tenantId,clientId:1});
-   const q=String(fake.query.mock.calls[1][0]);expect(q).not.toMatch(/\b(UPDLOCK|HOLDLOCK|INSERT|UPDATE|DELETE|ALTER|CREATE)\b/i);
+   const q=String(fake.query.mock.calls[1][0]);expect(q).toContain("br.BranchID=1 AND UPPER(br.BranchCode)=N'GLEEM'");expect(q).toContain("br.BranchID=3 AND UPPER(br.BranchCode)=N'CAMP_CAESAR'");expect(q).not.toMatch(/\b(UPDLOCK|HOLDLOCK|INSERT|UPDATE|DELETE|ALTER|CREATE)\b/i);
  });
  it('an invalid/ambiguous selector does not hide another exact eligible row',async()=>{
    fake.query.mockResolvedValueOnce({recordset:[{Ready:1}]}).mockResolvedValueOnce({recordset:[valid]});

@@ -3,6 +3,7 @@
  * No mutations or DDL in this module. The canonical writer calls it within its transaction.
  */
 import 'server-only';
+import {CUT_CANONICAL_BRANCH_SCOPE_SQL} from '@/lib/booking/memberCutBranchScope';
 import type { ConnectionPool, Transaction, Request as SqlRequest } from 'mssql';
 import { getPool, sql } from '@/lib/db';
 import { getCutClubSession, readCutClubSessionDevice } from '@/lib/cut-club/memberOtp';
@@ -58,6 +59,7 @@ const requiredColumns: Record<string, readonly string[]> = {
     'PublicCancellationReasonText','PublicCancellationSource','PublicCancellationRequestID','UpdatedAt','CancelReason',
   ],
   'dbo.TblinvServHead': ['BranchID','ClientID','invDate','invType'],
+  'dbo.TblBranch': ['BranchID','BranchCode','IsActive'],
   'dbo.TblClient': ['ClientID','TenantId','Mobile'],
   'dbo.Location': ['LegacyBranchId','TenantId','Status'],
   'dbo.BookingServices': ['BookingID','Price','Qty'],
@@ -199,9 +201,10 @@ async function loadMemberCancellationRows(req:SqlRequest,binding:MemberCancellat
           WHERE s.BookingID=b.BookingID AND (s.Price IS NULL OR s.Price<=0 OR s.Qty IS NULL OR s.Qty<=0))
         THEN 1 ELSE 0 END AS UnsupportedLines
     FROM dbo.Bookings b ${locked ? 'WITH (UPDLOCK,HOLDLOCK)' : ''}
+    INNER JOIN dbo.TblBranch br ${locked ? 'WITH (HOLDLOCK)' : ''} ON br.BranchID=b.BranchID
     INNER JOIN dbo.TblClient c ${locked ? 'WITH (HOLDLOCK)' : ''} ON c.ClientID=b.ClientID AND c.TenantId=@tenantId
     WHERE (${selectorSql}) AND b.ClientID=@clientId
-      AND ${mobile.where} AND ${tenantLocationBranchSql('b.BranchID')}
+      AND ${mobile.where} AND ${tenantLocationBranchSql('b.BranchID')} AND ${CUT_CANONICAL_BRANCH_SCOPE_SQL}
   `);
   return r.recordset;
 }

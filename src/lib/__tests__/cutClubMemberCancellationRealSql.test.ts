@@ -62,7 +62,7 @@ describe.skipIf(!enabled)('signed member cancellation actual disposable SQL acce
     }));
     await pool.request().query(`
       CREATE TABLE dbo.TblinvServHead(BranchID INT,ClientID INT,invDate DATE,invType NVARCHAR(20));
-      CREATE TABLE dbo.TblBranch(BranchID INT PRIMARY KEY, BranchCode NVARCHAR(30), BranchName NVARCHAR(80), Address NVARCHAR(100), Phone NVARCHAR(30));
+      CREATE TABLE dbo.TblBranch(BranchID INT PRIMARY KEY, BranchCode NVARCHAR(30), BranchName NVARCHAR(80), Address NVARCHAR(100), Phone NVARCHAR(30), IsActive BIT NOT NULL DEFAULT 1);
       CREATE TABLE dbo.Location(LocationId UNIQUEIDENTIFIER PRIMARY KEY DEFAULT NEWID(), TenantId UNIQUEIDENTIFIER, LegacyBranchId INT, Status NVARCHAR(16));
       CREATE TABLE dbo.TblEmp(EmpID INT PRIMARY KEY, TenantId UNIQUEIDENTIFIER, EmpName NVARCHAR(80),isActive BIT NOT NULL DEFAULT 1);
       CREATE TABLE dbo.TblPro(ProID INT PRIMARY KEY, TenantId UNIQUEIDENTIFIER, ProName NVARCHAR(80), ProNameAr NVARCHAR(80));
@@ -74,9 +74,9 @@ describe.skipIf(!enabled)('signed member cancellation actual disposable SQL acce
         (901,'${tenant}','${phone}',N'عميل اختبار الحجز'),
         (902,'${tenant}','01022223333',N'عميل محلي آخر'),
         (903,'${foreignTenant}','${phone}',N'عميل منشأة أخرى');
-      INSERT dbo.TblBranch VALUES (901,'GLEEM','Gleem',NULL,NULL),(902,'CAMP_CAESAR','Camp Caesar',NULL,NULL),(903,'FOREIGN','Foreign',NULL,NULL);
+      INSERT dbo.TblBranch(BranchID,BranchCode,BranchName,Address,Phone) VALUES (1,'GLEEM','Gleem',NULL,NULL),(3,'CAMP_CAESAR','Camp Caesar',NULL,NULL),(903,'FOREIGN','Foreign',NULL,NULL),(4,'EXTRA','Extra',NULL,NULL);
       INSERT dbo.Location(TenantId,LegacyBranchId,Status) VALUES
-        ('${tenant}',901,'active'),('${tenant}',902,'active'),('${foreignTenant}',903,'active');
+        ('${tenant}',1,'active'),('${tenant}',3,'active'),('${foreignTenant}',903,'active'),('${tenant}',4,'active');
       INSERT dbo.TblEmp(EmpID,TenantId,EmpName) VALUES (901,'${tenant}',N'حلاق اختبار'),(903,'${foreignTenant}',N'حلاق آخر');
       INSERT dbo.TblPro VALUES (901,'${tenant}','Hair Cut',N'حلاقة شعر'),(902,'${tenant}','Service 2',N'خدمة 2'),
         (903,'${tenant}','Service 3',N'خدمة 3'),(904,'${tenant}','Service 4',N'خدمة 4');
@@ -84,12 +84,12 @@ describe.skipIf(!enabled)('signed member cancellation actual disposable SQL acce
       DECLARE @start DATETIME2 = DATEADD(DAY,1,SYSUTCDATETIME());
       DECLARE @end DATETIME2 = DATEADD(MINUTE,30,@start);
       INSERT dbo.Bookings VALUES
-        (901,'BK-AAAA',901,901,901,@day,'10:00','10:30','confirmed',N'fixture private note','website',@day,0,@start,@end,NULL),
-        (902,'BK-BBBB',902,901,901,@day,'11:00','11:30','pending',NULL,'website',@day,0,DATEADD(HOUR,1,@start),DATEADD(HOUR,1,@end),NULL),
+        (901,'BK-AAAA',1,901,901,@day,'10:00','10:30','confirmed',N'fixture private note','website',@day,0,@start,@end,NULL),
+        (902,'BK-BBBB',3,901,901,@day,'11:00','11:30','pending',NULL,'website',@day,0,DATEADD(HOUR,1,@start),DATEADD(HOUR,1,@end),NULL),
         (903,'BK-CCCC',903,903,903,@day,'12:00','12:30','confirmed',NULL,'website',@day,0,@start,@end,NULL),
-        (904,'BK-DDDD',901,902,901,@day,'12:00','12:30','confirmed',NULL,'website',@day,0,@start,@end,NULL),
+        (904,'BK-DDDD',1,902,901,@day,'12:00','12:30','confirmed',NULL,'website',@day,0,@start,@end,NULL),
         (905,'BK-EEEE',903,901,903,@day,'12:00','12:30','confirmed',NULL,'website',@day,0,@start,@end,NULL),
-        (906,'BK-FFFF',901,901,901,@day,'13:00','13:30','completed',NULL,'website',@day,0,@start,@end,NULL);
+        (906,'BK-FFFF',1,901,901,@day,'13:00','13:30','completed',NULL,'website',@day,0,@start,@end,NULL);
       INSERT dbo.BookingServices VALUES (901,901,200,30),(901,902,25,10),(901,903,25,10),(901,904,50,10),(902,901,200,30),(902,902,NULL,NULL);
       ALTER TABLE dbo.BookingServices ADD Qty INT NOT NULL DEFAULT 1;
       ALTER TABLE dbo.Bookings ADD ConvertedInvID INT NULL, ConvertedInvType NVARCHAR(20) NULL, PublicCancelledAtUtc DATETIME2 NULL, PublicCancellationReasonCode NVARCHAR(64) NULL, PublicCancellationReasonText NVARCHAR(250) NULL, PublicCancellationSource NVARCHAR(40) NULL, PublicCancellationRequestID BIGINT NULL, UpdatedAt DATETIME2 NULL, CancelReason NVARCHAR(500) NULL;
@@ -101,30 +101,32 @@ describe.skipIf(!enabled)('signed member cancellation actual disposable SQL acce
       IF OBJECT_ID(N'dbo.TblClientInventory',N'U') IS NULL CREATE TABLE dbo.TblClientInventory(UsedBookingID INT);
       IF COL_LENGTH(N'dbo.TblClientInventory',N'UsedBookingID') IS NULL ALTER TABLE dbo.TblClientInventory ADD UsedBookingID INT NULL;
       UPDATE dbo.Bookings SET AssignedEmpID=NULL WHERE BookingID IN(901,902,906);
-      INSERT dbo.TblBookingSlotClaim(BookingID,EmpID,BranchID,AbsoluteSlotStartUtc,ClaimType) VALUES (901,901,901,@start,'BOOKING');
+      INSERT dbo.TblBookingSlotClaim(BookingID,EmpID,BranchID,AbsoluteSlotStartUtc,ClaimType) VALUES (901,901,1,@start,'BOOKING');
       INSERT dbo.BookingServices(BookingID,ProID,Price,DurationMinutes,Qty) VALUES (906,901,200,30,1);
       INSERT dbo.Bookings(BookingID,BookingCode,BranchID,ClientID,AssignedEmpID,BookingDate,StartTime,EndTime,Status,Source,PublicWorkDate,PublicDayOffset,AbsoluteStartUtc,AbsoluteEndUtc,ConvertedInvID,ConvertedInvType) VALUES
-      (907,'BK-PAAD',901,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,500,'service'),
-      (908,'BK-BENEFAT',901,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL),
-      (909,'BK-LATE',901,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,DATEADD(MINUTE,15,SYSUTCDATETIME()),DATEADD(MINUTE,45,SYSUTCDATETIME()),NULL,NULL),
-      (910,'BK-REVERT',901,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL),
-      (911,'BK-RACE',901,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL),
-      (912,'BK-HAND',901,901,901,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL),
-      (913,'BK-SEND',901,901,901,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL),
-      (914,'BK-GAFT',901,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL),
-      (915,'BK-BEST',901,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL),
-      (916,'BK-SALE',902,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL),
-      (917,'BK-STALE',901,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL),
-      (918,'BK-DUAL',901,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL);
+      (907,'BK-PAAD',1,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,500,'service'),
+      (908,'BK-BENEFAT',1,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL),
+      (909,'BK-LATE',1,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,DATEADD(MINUTE,15,SYSUTCDATETIME()),DATEADD(MINUTE,45,SYSUTCDATETIME()),NULL,NULL),
+      (910,'BK-REVERT',1,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL),
+      (911,'BK-RACE',1,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL),
+      (912,'BK-HAND',1,901,901,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL),
+      (913,'BK-SEND',1,901,901,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL),
+      (914,'BK-GAFT',1,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL),
+      (915,'BK-BEST',1,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL),
+      (916,'BK-SALE',3,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL),
+      (917,'BK-STALE',1,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL),
+      (918,'BK-DUAL',1,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL),
+      (919,'BK-EXTRA',4,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL),
+      (920,'BK-CAMP',3,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL);
       INSERT dbo.BookingServices(BookingID,ProID,Price,DurationMinutes,Qty) VALUES (907,901,200,30,1),(908,901,200,30,1),(909,901,200,30,1),(910,901,200,30,1),(911,901,200,30,1);
       INSERT dbo.BookingOfferRedemption(BookingID) VALUES(908);
-      INSERT dbo.BookingServices(BookingID,ProID,Price,DurationMinutes,Qty) VALUES (916,901,200,30,1),(917,901,200,30,1),(918,901,200,30,1);
-      INSERT dbo.TblBookingSlotClaim(BookingID,EmpID,BranchID,AbsoluteSlotStartUtc,ClaimType) VALUES(910,901,901,@start,'BOOKING'),(911,901,901,@start,'BOOKING'),(918,901,901,@start,'BOOKING');
+      INSERT dbo.BookingServices(BookingID,ProID,Price,DurationMinutes,Qty) VALUES (916,901,200,30,1),(917,901,200,30,1),(918,901,200,30,1),(919,901,200,30,1),(920,901,200,30,1);
+      INSERT dbo.TblBookingSlotClaim(BookingID,EmpID,BranchID,AbsoluteSlotStartUtc,ClaimType) VALUES(910,901,1,@start,'BOOKING'),(911,901,1,@start,'BOOKING'),(918,901,1,@start,'BOOKING');
     `);
     // Match the actual Cairo clock to stored local fields. Explicit stale fixture below remains incoherent.
     const cairo=(d:Date)=>{const p=new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(d);const v=(k:string)=>p.find(x=>x.type===k)!.value;return {date:v('year')+'-'+v('month')+'-'+v('day'),time:v('hour')+':'+v('minute')};};
-    for(const n of [901,902,903,904,905,906,907,908,909,910,911,912,913,914,915,916,917,918]){
-      const start=new Date(Date.now()+(n===909?15*60000:86400000));start.setUTCSeconds(0,0);
+    for(const n of [901,902,903,904,905,906,907,908,909,910,911,912,913,914,915,916,917,918,919,920]){
+      const start=new Date(Date.now()+(n===909?15*60000:n===920?2*86400000:86400000));start.setUTCSeconds(0,0);
       const end=new Date(start.getTime()+30*60000),a=cairo(start),b=cairo(end);
       await pool.request().input('id',mssql.Int,n).input('date',mssql.Date,a.date).input('start',mssql.NVarChar(5),a.time).input('end',mssql.NVarChar(5),b.time).input('absStart',mssql.DateTime2,start).input('absEnd',mssql.DateTime2,end).query('UPDATE dbo.Bookings SET BookingDate=@date,PublicWorkDate=@date,PublicDayOffset=0,StartTime=CONVERT(time,@start),EndTime=CONVERT(time,@end),AbsoluteStartUtc=@absStart,AbsoluteEndUtc=@absEnd WHERE BookingID=@id');
     }
@@ -159,6 +161,9 @@ describe.skipIf(!enabled)('signed member cancellation actual disposable SQL acce
    const on=await get();expect(on.status).toBe(200);const body=await on.json();
    const byCode=new Map<string,{canCancel:boolean;canReschedule:boolean;actionAvailability:{cancel:string;reschedule:string}}>(body.bookings.map((b:{code:string})=>[b.code,b]));
    expect(byCode.get('BK-AAAA')).toMatchObject({canCancel:true,canReschedule:false,actionAvailability:{cancel:'AVAILABLE',reschedule:'CONTACT_RECEPTION'}});
+   expect(byCode.get('BK-CAMP')).toMatchObject({canCancel:true,actionAvailability:{cancel:'AVAILABLE'}});
+   expect(byCode.get('BK-EXTRA')).toMatchObject({canCancel:false,actionAvailability:{cancel:'CONTACT_RECEPTION'}});
+   expect((await request(sessionToken,'BK-EXTRA')).status).toBe(404);
    for(const code of ['BK-BBBB','BK-PAAD','BK-BENEFAT','BK-LATE','BK-SALE','BK-STALE'])expect(byCode.get(code)).toMatchObject({canCancel:false,actionAvailability:{cancel:'CONTACT_RECEPTION'}});
    expect(body.bookings.every((b:Record<string,unknown>)=>!('bookingId'in b)&&!('notes'in b))).toBe(true);
    // A cancelled duplicate is not in upcoming results but canonical POST rejects code ambiguity.
@@ -173,6 +178,20 @@ describe.skipIf(!enabled)('signed member cancellation actual disposable SQL acce
    }finally{await pool!.request().query('DELETE dbo.Bookings WHERE BookingID=950');}
 
    expect((await pool!.request().query('SELECT COUNT(*) AS n FROM dbo.TblPublicBookingCancelRequest')).recordset[0].n).toBe(0);
+ });
+ it('canonical branch code, missing mapping or foreign duplicate cannot advertise or cancel',async()=>{
+   const get=()=>GET(new NextRequest('https://fixture.example/api/public/cut-club/booking/upcoming',{headers:{authorization:'Bearer '+bff,'x-cut-club-session':sessionToken}}));
+   const result=async(code:string)=>{const r=await get();expect(r.status).toBe(200);return (await r.json()).bookings.find((b:{code:string})=>b.code===code);};
+   await pool!.request().query("UPDATE dbo.TblBranch SET BranchCode=N'WRONG' WHERE BranchID=1");
+   try{expect(await result('BK-AAAA')).toMatchObject({canCancel:false});expect((await request(sessionToken,'BK-AAAA')).status).toBe(404);expect(await result('BK-CAMP')).toMatchObject({canCancel:true});}
+   finally{await pool!.request().query("UPDATE dbo.TblBranch SET BranchCode=N'GLEEM' WHERE BranchID=1");}
+   await pool!.request().query("INSERT dbo.Location(TenantId,LegacyBranchId,Status) VALUES('513d433e-f36b-1410-8820-009ec495c7e2',1,'active')");
+   try{expect(await result('BK-AAAA')).toMatchObject({canCancel:false});expect((await request(sessionToken,'BK-AAAA')).status).toBe(404);}
+   finally{await pool!.request().query("DELETE dbo.Location WHERE TenantId='513d433e-f36b-1410-8820-009ec495c7e2' AND LegacyBranchId=1");}
+   await pool!.request().query("DELETE dbo.Location WHERE LegacyBranchId=3");
+   try{expect(await result('BK-CAMP')).toBeUndefined();expect((await request(sessionToken,'BK-CAMP')).status).toBe(404);}
+   finally{await pool!.request().query("INSERT dbo.Location(TenantId,LegacyBranchId,Status) VALUES('413d433e-f36b-1410-8820-009ec495c7e1',3,'active')");}
+   expect((await pool!.request().query("SELECT COUNT(*) n FROM dbo.TblPublicBookingCancelRequest")).recordset[0].n).toBe(0);
  });
  it('fails closed on installed schema width mismatch without runtime DDL',async()=>{
    await pool!.request().query('ALTER TABLE dbo.TblPublicBookingCancelRequest ALTER COLUMN Status NVARCHAR(20) NOT NULL');
@@ -194,6 +213,8 @@ describe.skipIf(!enabled)('signed member cancellation actual disposable SQL acce
    const again=await request(sessionToken,'BK-AAAA',id);expect(again.status).toBe(200);expect(await again.json()).toMatchObject({cancellation:{idempotentReplay:true}});
    const result=await pool!.request().query("SELECT Status,PublicCancellationReasonCode,PublicCancellationRequestID FROM dbo.Bookings WHERE BookingID=901;SELECT COUNT(*) AS n FROM dbo.TblBookingSlotClaim WHERE BookingID=901;SELECT COUNT(*) AS n FROM dbo.TblPublicBookingCancelRequest WHERE BookingCode='BK-AAAA' AND Status='COMPLETED'");
    const sets=result.recordsets as Array<Array<Record<string,unknown>>>;expect(sets[0][0]).toMatchObject({Status:'cancelled',PublicCancellationReasonCode:'customer_changed_plans'});expect(sets[0][0].PublicCancellationRequestID).toBeTruthy();expect(sets[1][0].n).toBe(0);expect(sets[2][0].n).toBe(1);expect(notification).not.toHaveBeenCalled();
+   expect((await request(sessionToken,'BK-CAMP')).status).toBe(200);
+   expect((await pool!.request().query("SELECT Status FROM dbo.Bookings WHERE BookingID=920")).recordset[0].Status).toBe('cancelled');
  });
  it('rejects stale idempotency replay after explicit staff restore without recancelling',async()=>{
    const id=randomUUID();const first=await request(sessionToken,'BK-RACE',id);expect(first.status).toBe(200);
@@ -219,11 +240,11 @@ describe.skipIf(!enabled)('signed member cancellation actual disposable SQL acce
  it('final cashier handoff insert cannot cross a concurrent terminal transition',async()=>{
    const tx=new mssql.Transaction(pool!);await tx.begin();
    await new mssql.Request(tx).query("UPDATE dbo.Bookings SET Status='cancelled' WHERE BookingID=912");
-   const pending=insertCurrentBookingHandoff({bookingId:912,branchId:901,empId:901,tenantId:tenant,queueClientId:901,payloadJson:'{}'});
+   const pending=insertCurrentBookingHandoff({bookingId:912,branchId:1,empId:901,tenantId:tenant,queueClientId:901,payloadJson:'{}'});
    await new Promise(resolve=>setTimeout(resolve,50));
    await tx.commit();
    expect(await pending).toBeNull();
-   expect(await insertCurrentBookingHandoff({bookingId:913,branchId:901,empId:901,tenantId:tenant,queueClientId:901,payloadJson:'{}'})).toBeGreaterThan(0);
+   expect(await insertCurrentBookingHandoff({bookingId:913,branchId:1,empId:901,tenantId:tenant,queueClientId:901,payloadJson:'{}'})).toBeGreaterThan(0);
    const r=await pool!.request().query("SELECT BookingID FROM dbo.TblBookingCashierHandoff WHERE BookingID IN (912,913)");
    expect(r.recordset.map(x=>x.BookingID)).toEqual([913]);
  });
@@ -240,9 +261,9 @@ describe.skipIf(!enabled)('signed member cancellation actual disposable SQL acce
    expect(r.recordset.map(x=>x.BookingID)).toEqual([915]);
  });
  it('stale ordinary staff transition cannot resurrect a customer cancellation',async()=>{
-   expect(await compareAndSetStaffBookingStatus({bookingId:901,branchId:901,expectedStatus:'confirmed',nextStatus:'in_service'})).toBe(false);
-   expect(await compareAndSetStaffBookingStatus({bookingId:901,branchId:901,expectedStatus:'cancelled',nextStatus:'in_service'})).toBe(false);
-   expect(await compareAndSetStaffBookingStatus({bookingId:913,branchId:901,expectedStatus:'confirmed',nextStatus:'arrived'})).toBe(true);
+   expect(await compareAndSetStaffBookingStatus({bookingId:901,branchId:1,expectedStatus:'confirmed',nextStatus:'in_service'})).toBe(false);
+   expect(await compareAndSetStaffBookingStatus({bookingId:901,branchId:1,expectedStatus:'cancelled',nextStatus:'in_service'})).toBe(false);
+   expect(await compareAndSetStaffBookingStatus({bookingId:913,branchId:1,expectedStatus:'confirmed',nextStatus:'arrived'})).toBe(true);
    const r=await pool!.request().query('SELECT Status,PublicCancellationRequestID FROM dbo.Bookings WHERE BookingID IN (901,913) ORDER BY BookingID');
    expect(r.recordset[0].Status).toBe('cancelled');expect(r.recordset[0].PublicCancellationRequestID).toBeTruthy();expect(r.recordset[1].Status).toBe('arrived');
  });
