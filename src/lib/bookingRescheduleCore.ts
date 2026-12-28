@@ -651,6 +651,64 @@ export async function validateBookingMove(args: {
   };
 }
 
+/**
+ * Shared row mutation stage of canonical rescheduling. Every caller must first
+ * hold the booking and canonical scheduling locks, prove eligibility and
+ * atomically secure the resulting slot claims. Does not start or commit a tx.
+ */
+async function writeCanonicalBookingMoveInTx(
+  transaction: import('mssql').Transaction,
+  input: {
+    bookingId: number; effectiveEmpId: number; bookingDateForRow: string;
+    startTimeStr: string; endTimeStr: string; mergedNotes: string;
+    proposedStart: Date; proposedEnd: Date; operationalDate: string;
+    publicDayOffset: 0 | 1; effectiveBranchId: number | null; isCrossBarber: boolean;
+  },
+) {
+  const { bookingId, effectiveEmpId, bookingDateForRow, startTimeStr, endTimeStr, mergedNotes,
+    proposedStart, proposedEnd, operationalDate, publicDayOffset, effectiveBranchId, isCrossBarber } = input;
+  await transaction.request()
+    .input('id', sql.Int, bookingId)
+    .input('empId', sql.Int, effectiveEmpId)
+    .input('bDate', sql.Date, bookingDateForRow)
+    .input('sTime', sql.VarChar, startTimeStr)
+    .input('eTime', sql.VarChar, endTimeStr)
+    .input('notes', sql.NVarChar, mergedNotes)
+    .input('absStart', sql.DateTime2, proposedStart)
+    .input('absEnd', sql.DateTime2, proposedEnd)
+    .input('workDate', sql.Date, operationalDate)
+    .input('dayOffset', sql.TinyInt, publicDayOffset)
+    .input('branchId', sql.Int, effectiveBranchId)
+    .query(`
+      UPDATE [dbo].[Bookings]
+      SET AssignedEmpID = @empId,
+          BookingDate = @bDate,
+          StartTime = @sTime,
+          EndTime = @eTime,
+          Notes = @notes,
+          AbsoluteStartUtc = @absStart,
+          AbsoluteEndUtc = @absEnd,
+          PublicWorkDate = @workDate,
+          PublicDayOffset = @dayOffset,
+          BranchID = COALESCE(@branchId, BranchID),
+          UpdatedAt = GETDATE()
+      WHERE BookingID = @id
+    `);
+
+  if (isCrossBarber) {
+    await transaction.request()
+      .input('id', sql.Int, bookingId)
+      .input('empId', sql.Int, effectiveEmpId)
+      .query(`
+        UPDATE [dbo].[BookingServices]
+        SET EmpID = @empId
+        WHERE BookingID = @id
+      `);
+  }
+
+
+}
+
 export async function rescheduleBookingMove(args: {
   bookingId: number;
   newStartAt: string;
@@ -897,44 +955,10 @@ export async function rescheduleBookingMove(args: {
           : `تعديل وقت بالسحب: ${oldStartDisplay}→${newStartDisplay} (م${userId})`;
     const mergedNotes = mergeBookingNotes(booking.notes, auditNote);
 
-    await transaction.request()
-      .input('id', sql.Int, bookingId)
-      .input('empId', sql.Int, effectiveEmpId)
-      .input('bDate', sql.Date, bookingDateForRow)
-      .input('sTime', sql.VarChar, startTimeStr)
-      .input('eTime', sql.VarChar, endTimeStr)
-      .input('notes', sql.NVarChar, mergedNotes)
-      .input('absStart', sql.DateTime2, proposedStart)
-      .input('absEnd', sql.DateTime2, proposedEnd)
-      .input('workDate', sql.Date, operationalDate)
-      .input('dayOffset', sql.TinyInt, publicDayOffset)
-      .input('branchId', sql.Int, effectiveBranchId)
-      .query(`
-        UPDATE [dbo].[Bookings]
-        SET AssignedEmpID = @empId,
-            BookingDate = @bDate,
-            StartTime = @sTime,
-            EndTime = @eTime,
-            Notes = @notes,
-            AbsoluteStartUtc = @absStart,
-            AbsoluteEndUtc = @absEnd,
-            PublicWorkDate = @workDate,
-            PublicDayOffset = @dayOffset,
-            BranchID = COALESCE(@branchId, BranchID),
-            UpdatedAt = GETDATE()
-        WHERE BookingID = @id
-      `);
-
-    if (isCrossBarber) {
-      await transaction.request()
-        .input('id', sql.Int, bookingId)
-        .input('empId', sql.Int, effectiveEmpId)
-        .query(`
-          UPDATE [dbo].[BookingServices]
-          SET EmpID = @empId
-          WHERE BookingID = @id
-        `);
-    }
+    await writeCanonicalBookingMoveInTx(transaction, {
+      bookingId, effectiveEmpId, bookingDateForRow, startTimeStr, endTimeStr, mergedNotes,
+      proposedStart, proposedEnd, operationalDate, publicDayOffset, effectiveBranchId, isCrossBarber,
+    });
 
     if (useExtractedEventDelivery) {
       await bridgePublishRescheduledEvent(
