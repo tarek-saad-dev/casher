@@ -156,7 +156,7 @@ jobs:
             install -m 600 "$tmp" "$ENV_FILE"
             rm -f "$tmp"
             echo "Value now:"; grep -E "^$n=" "$ENV_FILE"
-          done"
+          done
           REMOTE
 
       - name: Restart through the deploy workflow
