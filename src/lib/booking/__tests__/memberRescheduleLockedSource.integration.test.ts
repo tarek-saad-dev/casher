@@ -16,6 +16,7 @@ vi.mock('@/lib/integrations/drvowaClient', () => ({
 import { digestToken } from '@/lib/cut-club/memberOtp';
 import { readMemberRescheduleLockedSource } from '../memberRescheduleLockedSource';
 import { claimMemberRescheduleReceipt } from '../memberRescheduleReceipt';
+import { admitMemberRescheduleSource } from '../memberRescheduleAdmission';
 
 const tenant = '413d433e-f36b-1410-8820-009ec495c7e1';
 const foreign = '513d433e-f36b-1410-8820-009ec495c7e2';
@@ -64,6 +65,13 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
         ProID INT NOT NULL, EmpID INT NULL, Qty DECIMAL(10,2) NOT NULL, Price DECIMAL(10,2) NOT NULL,
         DurationMinutes INT NULL);
       CREATE INDEX IX_MemberMoveFixture_BookingServices ON dbo.BookingServices(BookingID);
+      ALTER TABLE dbo.Bookings ADD BookingDate DATE NULL, StartTime TIME NULL, EndTime TIME NULL,
+        Source NVARCHAR(30) NULL, Notes NVARCHAR(500) NULL, PublicCancelledAtUtc DATETIME2 NULL;
+      CREATE TABLE dbo.TblinvServHead(BranchID INT,ClientID INT,invDate DATE,invType NVARCHAR(20));
+      CREATE TABLE dbo.TblBookingCashierHandoff(BookingID INT);
+      CREATE TABLE dbo.BookingOfferRedemption(BookingID INT);
+      CREATE TABLE dbo.TblBookingAddonTransferRequest(BookingID INT);
+      IF COL_LENGTH(N'dbo.TblClientInventory',N'UsedBookingID') IS NULL ALTER TABLE dbo.TblClientInventory ADD UsedBookingID INT NULL;
       CREATE TABLE dbo.TblPublicBookingRescheduleRequest(
         RescheduleRequestID BIGINT IDENTITY(1,1) PRIMARY KEY,
         IdempotencyKey NVARCHAR(128) NOT NULL UNIQUE, RequestFingerprint CHAR(64) NOT NULL,
@@ -109,6 +117,35 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
     });
   });
 
+  const binding={ sessionToken:liveToken,tenantId:tenant,accountId:account,clientId:7,phone:'01557994946' };
+  async function coherentSource(tx:mssql.Transaction) {
+    const start=new Date(Date.now()+86400000); start.setUTCSeconds(0,0);
+    const end=new Date(start.getTime()+1800000);
+    const cairo=(d:Date)=>{ const p=new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(d);
+      const v=(k:string)=>p.find(x=>x.type===k)!.value; return {date:v('year')+'-'+v('month')+'-'+v('day'),time:v('hour')+':'+v('minute')}; };
+    const a=cairo(start), b=cairo(end);
+    await tx.request().input('start',mssql.DateTime2,start).input('end',mssql.DateTime2,end)
+      .input('date',mssql.Date,a.date).input('s',mssql.NVarChar(5),a.time).input('e',mssql.NVarChar(5),b.time)
+      .query("UPDATE dbo.Bookings SET AbsoluteStartUtc=@start,AbsoluteEndUtc=@end,BookingDate=@date,PublicWorkDate=@date,PublicDayOffset=0,StartTime=CONVERT(time,@s),EndTime=CONVERT(time,@e),Source=N'website' WHERE BookingID=100");
+  }
+  it('composes reviewed lifecycle admission and exact retained terms for a coherent regular source',async()=>{
+    await inTransaction(async tx=>{
+      await coherentSource(tx);
+      const proved=await admitMemberRescheduleSource(tx,binding,code);
+      expect(proved).toMatchObject({financialEligibility:'clear',linkedReservations:'clear',writeEligibility:'SCHEDULING_UNPROVEN',revision:{durationMinutes:30}});
+    });
+  });
+  it('refuses linked offers, legacy rescheduled status and queued sources through shared admission',async()=>{
+    for(const mutation of [
+      'INSERT dbo.BookingOfferRedemption VALUES(100)',
+      "UPDATE dbo.Bookings SET Status=N'rescheduled' WHERE BookingID=100",
+      'UPDATE dbo.Bookings SET QueueTicketID=12 WHERE BookingID=100',
+    ]) await inTransaction(async tx=>{
+      await coherentSource(tx);
+      await tx.request().query(mutation);
+      await expect(admitMemberRescheduleSource(tx,binding,code)).rejects.toThrow();
+    });
+  });
   it.each(['BK-BBBBBB', 'BK-CCCCCC', 'BK-DDDDDD', 'BK-EEEEEE'])('rejects non-owned or unproven case %s', async other =>
     expect(await inTransaction(tx => readMemberRescheduleLockedSource(tx, liveToken, other))).toBeNull());
 
