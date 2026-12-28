@@ -44,7 +44,7 @@ export async function readMemberBookingReadiness():Promise<MemberBookingReadines
       // Never open a cloud pool: getPool chooses its target synchronously before
       // its first await. Keep all subsequent reads on that exact returned pool.
       const config=getDbConnectionInfo(),expectedDb=explicitLocalDb(),expectedLogin=explicitLocalLogin();
-      if(config.target==='local'&&expectedDb&&expectedLogin&&same(config.local.database,expectedDb)&&getCurrentDbTarget()==='local'){
+      if(config.target==='local'&&expectedDb&&expectedLogin&&typeof config.local.database==='string'&&same(config.local.database,expectedDb)&&getCurrentDbTarget()==='local'){
         const db=await getPool();
         if(getCurrentDbTarget()==='local'){
           const id=await db.request().input('expectedDb',sql.NVarChar(128),expectedDb)
