@@ -4,7 +4,7 @@ import { NextRequest } from 'next/server';
 
 const scope = vi.hoisted(() => ({
   tenantId:'20000000-0000-4000-8000-000000000001', branchId:7, dayId:70,
-  shiftId:700, userId:1, date:'2026-12-25', notifications:0, pool:null as import('mssql').ConnectionPool|null,
+  shiftId:700, userId:1, date:'2026-12-25', notifications:0, gateArgs:[] as unknown[], pool:null as import('mssql').ConnectionPool|null,
 }));
 
 vi.mock('@/lib/db', async (importOriginal) => {
@@ -24,10 +24,13 @@ vi.mock('@/lib/bookingSchedulingComposition',async (importOriginal)=>({
 }));
 vi.mock('@/lib/branch/operationalGates',async (importOriginal)=>({
   ...await importOriginal<typeof import('@/lib/branch/operationalGates')>(),
-  resolveBranchDayAndShiftForWrite:async()=>({
-    ok:true,branch:{branchId:scope.branchId},day:{id:scope.dayId,branchId:scope.branchId,newDay:scope.date},
-    shift:{id:scope.shiftId,branchId:scope.branchId,businessDayId:scope.dayId},
-  }),
+  resolveBranchDayAndShiftForWrite:async(...args:unknown[])=>{
+    scope.gateArgs=args;
+    return {
+      ok:true,branch:{branchId:scope.branchId,tenantId:scope.tenantId},day:{id:scope.dayId,branchId:scope.branchId,newDay:scope.date},
+      shift:{id:scope.shiftId,branchId:scope.branchId,businessDayId:scope.dayId},
+    };
+  },
 }));
 // External delivery is mocked/recorded, never sent from the SQL fixture.
 vi.mock('@/lib/services/employeeAdvanceWhatsAppNotify',()=>({
@@ -106,6 +109,7 @@ describe.skipIf(!enabled)('income POST, actual treasury registry and isolated SQ
 
   it('posts two genuine equal receipts independently; replays a single explicit request exactly',async()=>{
     const first=await post('fixture-income-1'); expect(first.status).toBe(201);
+    expect(scope.gateArgs).toEqual([scope.userId,{requireSignedTenantAdmission:true}]);
     const second=await post('fixture-income-2'); expect(second.status).toBe(201);
     expect(second.body.ID).not.toBe(first.body.ID);
     const repeat=await post('fixture-income-1');expect(repeat.status).toBe(200);
