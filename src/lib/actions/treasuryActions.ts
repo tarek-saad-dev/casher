@@ -14,6 +14,7 @@ import type { TreasuryWritePorts } from '@/lib/treasuryComposition';
 import { now as businessClockNow } from '@/modules/operations/clock/BusinessClock';
 import { formatLegacyEndTime } from '@/modules/operations/infra/shiftMoveRecord';
 import { requireMasterDataTenantId } from '@/platform/masterData/tenantScope';
+import { verifyCloseReconciliations } from '@/lib/treasury/verifyCloseReconciliation';
 
 export interface TreasuryTransferInput {
   amount: number;
@@ -110,7 +111,7 @@ function getVarianceStatus(variance: number, systemAmount: number): CloseDayReco
   const absVariance = Math.abs(variance);
   const percentage = systemAmount !== 0 ? (absVariance / Math.abs(systemAmount)) * 100 : 0;
   if (absVariance <= VARIANCE_THRESHOLD) return 'acceptable';
-  if (percentage <= 5) return 'warning';
+  if (systemAmount !== 0 && percentage <= 5) return 'warning';
   return 'critical';
 }
 
@@ -349,12 +350,13 @@ export async function closeTreasuryDay(
     .input('newDay', sql.Date, newDay)
     .input('branchId', sql.Int, branchId)
     .query(`
-      SELECT TOP 1 ID FROM dbo.TblNewDay
+      SELECT TOP 2 ID FROM dbo.TblNewDay WITH (UPDLOCK, HOLDLOCK, ROWLOCK)
       WHERE NewDay = @newDay AND BranchID = @branchId
     `);
+  if (dayLookup.recordset.length > 1) throwWithStatus('تعارض تعريف يوم العمل — راجع الخزنة', 409);
   const dayId = dayLookup.recordset[0]?.ID;
   if (!dayId) {
-    throw new Error('لا يوجد يوم عمل مطابق للتاريخ المحدد في الفرع النشط');
+    throwWithStatus('لا يوجد يوم عمل مطابق للتاريخ المحدد في الفرع النشط',404);
   }
 
   // Idempotency guard: day-level recon only (ShiftMoveID IS NULL).
@@ -367,8 +369,11 @@ export async function closeTreasuryDay(
       WHERE NewDay = @dayId AND ShiftMoveID IS NULL
     `);
   if (existingRecon.recordset.length > 0) {
-    throw new Error('تم تقفيل هذا اليوم مسبقاً — لا يمكن إنشاء تسويات جديدة');
+    throwWithStatus('تم تقفيل هذا اليوم مسبقاً — لا يمكن إنشاء تسويات جديدة', 409);
   }
+
+  // Lock held on exact day before amounts are recomputed; reject stale/partial inputs.
+  const verified = await verifyCloseReconciliations(connection, { branchId, dayId, dayDate: newDay }, reconciliations);
 
   // Update TblNewDay status for this branch day only
   await new sql.Request(connection)
@@ -383,8 +388,8 @@ export async function closeTreasuryDay(
   const reconciliationIds: number[] = [];
   const variances: CloseDayReconRow[] = [];
 
-  for (const recon of reconciliations) {
-    const variance = recon.countedAmount - recon.systemAmount;
+  for (const recon of verified) {
+    const variance = (Math.round(recon.countedAmount * 100) - Math.round(recon.systemAmount * 100)) / 100;
     const status = getVarianceStatus(variance, recon.systemAmount);
 
     const insertResult = await new sql.Request(connection)
@@ -460,7 +465,7 @@ export async function closeTreasuryShift(
         sm.BranchID,
         sm.BusinessDayID,
         sm.Status
-      FROM dbo.TblShiftMove sm WITH (UPDLOCK, HOLDLOCK, ROWLOCK)
+      FROM dbo.TblShiftMove sm
       INNER JOIN dbo.TblNewDay d ON d.ID = sm.BusinessDayID
       WHERE sm.ID = @shiftMoveId
     `);
@@ -484,7 +489,22 @@ export async function closeTreasuryShift(
   if (Number(shift.UserID) !== closedByUserId) {
     throw shiftCloseError('غير مصرح — يمكن تقفيل ورديتك فقط', 403);
   }
-  const shiftOpen = shift.Status === true || shift.Status === 1;
+  // Acquire operational locks in the same day→shift order as financial writes.
+  // A previously closed day can still have an outstanding shift reconciliation.
+  const dayId = Number(shift.BusinessDayID);
+  const closeDay = await new sql.Request(connection).input('dayId', sql.Int, dayId).input('branchId', sql.Int, branchId).query(`
+    SELECT ID, NewDay FROM dbo.TblNewDay WITH (UPDLOCK, HOLDLOCK, ROWLOCK)
+    WHERE ID=@dayId AND BranchID=@branchId
+  `);
+  if (closeDay.recordset.length !== 1) throw shiftCloseError('يوم الوردية غير صالح', 409);
+  const lockedShift = await new sql.Request(connection).input('shiftId', sql.Int, shiftMoveId).query(`
+    SELECT UserID, BranchID, BusinessDayID, Status FROM dbo.TblShiftMove WITH (UPDLOCK,HOLDLOCK,ROWLOCK) WHERE ID=@shiftId
+  `);
+  const current = lockedShift.recordset[0];
+  if (!current || Number(current.UserID)!==closedByUserId || Number(current.BranchID)!==branchId || Number(current.BusinessDayID)!==dayId) {
+    throw shiftCloseError('تغيرت ملكية الوردية — حدّث الملخص', 409);
+  }
+  const shiftOpen = current.Status === true || current.Status === 1;
   if (!shiftOpen) {
     throw shiftCloseError('هذه الوردية مغلقة بالفعل', 409);
   }
@@ -499,15 +519,15 @@ export async function closeTreasuryShift(
     throw shiftCloseError('تم تقفيل هذه الوردية مسبقاً — لا يمكن إنشاء تسويات جديدة', 409);
   }
 
-  const dayId = Number(shift.BusinessDayID);
+  const verified = await verifyCloseReconciliations(connection, {branchId,dayId,dayDate:closeDay.recordset[0].NewDay,shiftMoveId}, reconciliations);
   const reconciliationIds: number[] = [];
   const variances: CloseDayReconRow[] = [];
 
-  for (const recon of reconciliations) {
+  for (const recon of verified) {
     if (recon.paymentMethodId == null) {
       throw new Error('طريقة الدفع مطلوبة لكل تسوية');
     }
-    const variance = recon.countedAmount - recon.systemAmount;
+    const variance = (Math.round(recon.countedAmount * 100) - Math.round(recon.systemAmount * 100)) / 100;
     const status = getVarianceStatus(variance, recon.systemAmount);
 
     const insertResult = await new sql.Request(connection)
