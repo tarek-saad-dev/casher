@@ -1,0 +1,65 @@
+name: Signed Casher payroll accounting acceptance (network-none)
+on:
+  push:
+    branches: ['dot/payroll-saas-identity-guards']
+permissions:
+  contents: read
+jobs:
+  signed-http:
+    if: github.repository == 'tarek-saad-dev/casher' && github.ref == 'refs/heads/dot/payroll-saas-identity-guards'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Require exact base and allowlisted QA/HR files
+        run: |
+          set -euo pipefail
+          candidate=465a707be9ab3c3400e2d26b3a660c785d955000
+          git merge-base --is-ancestor "$candidate" HEAD
+          git diff --name-only "$candidate" HEAD | while read -r file; do case "$file" in .github/workflows/casher-signed-payroll-network-none.yml|scripts/test-fixtures/casher-signed-payroll-http.cjs|src/app/api/employees/*|src/app/api/admin/employees/*|src/app/api/payroll/employees/*|src/app/api/admin/hr/employee-ledger/monthly-salary/post/route.ts|src/lib/hr/employee-hr-advance.ts|src/lib/services/employeeLedgerMonthlySalaryService.ts|src/lib/payroll/employee-target/employee-target-plan.service.ts|src/lib/__tests__/employeeLedgerMonthlySalary.test.ts) ;; *) echo "Unexpected path: $file"; exit 1;; esac; done
+          for f in .env .env.local .env.development .env.development.local .env.production .env.production.local; do test ! -e "$f"; done
+          node --check scripts/test-fixtures/casher-signed-payroll-http.cjs
+          git grep -nE 'process\.env\.(PRODUCT_TARGET_|CASHER_PRODUCT_TARGET_LEDGER_READ)' -- src | grep -vE '(^|/)(__tests__|[^:]*\.test\.[^:]*:)'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Run existing salary service and route unit regressions
+        run: node node_modules/vitest/vitest.mjs run src/lib/__tests__/employeeLedgerMonthlySalary.test.ts
+      - name: Real Next HTTP and real SQL confined to synthetic loopback namespace
+        shell: bash
+        run: |
+          set -euo pipefail
+          image='mcr.microsoft.com/mssql/server@sha256:45a1a9d13ca5574cf8e0fe4ae73ab77248b66d9c3132ac9658fb6c16dd72a8af'
+          name="casher-signed-qa-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          export MSSQL_SA_PASSWORD="QaA!$(openssl rand -hex 25)"
+          agent="QaAgent!$(openssl rand -hex 24)"
+          echo "::add-mask::$MSSQL_SA_PASSWORD"
+          echo "::add-mask::$agent"
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+          docker pull "$image"
+          docker run -d --name "$name" --network none -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD "$image" >/dev/null
+          test "$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$name")" = none
+          pid="$(docker inspect -f '{{.State.Pid}}' "$name")"
+          [[ "$pid" =~ ^[1-9][0-9]*$ ]]
+          test "$(sudo nsenter -t "$pid" -n ip -o link show | awk -F ': ' '{print $2}')" = lo
+          ready=0
+          for attempt in $(seq 1 45); do
+            if docker exec "$name" /opt/mssql-tools18/bin/sqlcmd -S 127.0.0.1 -U sa -P "$MSSQL_SA_PASSWORD" -C -b -l 2 -Q 'SELECT 1' >/dev/null 2>&1; then ready=1; break; fi
+            sleep 2
+          done
+          test "$ready" = 1
+          run_qa() {
+            sudo nsenter -t "$pid" -n -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --init-groups env -i \
+              PATH="$PATH" HOME="$HOME" CI=true CASHER_PAYROLL_NETWORK_NONE=1 \
+              CUT_CLUB_CLAIM_EPHEMERAL_SQL=1 CUT_CLUB_CLAIM_EPHEMERAL_HOST=127.0.0.1 \
+              CUT_CLUB_CLAIM_EPHEMERAL_SA_PASSWORD="$MSSQL_SA_PASSWORD" CUT_CLUB_CLAIM_EPHEMERAL_AGENT_PASSWORD="$agent" "$@"
+          }
+          run_qa node scripts/cut-club/ci/seed-claim-financial-ephemeral.cjs
+          run_qa node scripts/test-fixtures/casher-signed-payroll-http.cjs
+          docker rm -f "$name" >/dev/null
+          trap - EXIT
