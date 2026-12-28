@@ -1,7 +1,6 @@
 /**
  * Internal candidate admission guard for customer-owned cancellation.
- * No HTTP route, no mutations or DDL in this module. Keep exposure disabled
- * until isolated transaction and related writer lifecycle acceptance pass.
+ * No mutations or DDL in this module. The canonical writer calls it within its transaction.
  */
 import 'server-only';
 import type { Transaction } from 'mssql';

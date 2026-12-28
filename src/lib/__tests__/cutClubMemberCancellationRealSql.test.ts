@@ -1,0 +1,134 @@
+import { beforeAll, afterAll, describe, it, expect, vi } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { NextRequest } from 'next/server';
+import mssql from 'mssql';
+
+// Disposable GitHub Actions SQL Server only. Never staging or production.
+const enabled = process.env.CUT_CLUB_EPHEMERAL_SQL === '1'
+  && process.env.CUT_CLUB_EPHEMERAL_HOST === '127.0.0.1'
+  && process.env.CI === 'true';
+const provider = vi.hoisted(() => ({ send: vi.fn(), verify: vi.fn() }));
+vi.mock('@/lib/integrations/drvowaClient', () => ({
+  sendDrvowaCutClubOtp: provider.send,
+  verifyDrvowaCutClubOtp: provider.verify,
+}));
+let pool: mssql.ConnectionPool | null = null;
+vi.mock('@/lib/db', async () => ({
+  sql: (await import('mssql')).default,
+  getPool: async () => {
+    if (!pool) throw Error('ISOLATED_POOL_REQUIRED');
+    return pool;
+  },
+}));
+import { startCutClubOtp, verifyCutClubOtp, logoutCutClubSession } from '@/lib/cut-club/memberOtp';
+import { POST } from '@/app/api/public/cut-club/booking/cancel/route';
+vi.mock('@/lib/booking/bookingEventWhatsApp',()=>({scheduleCancelWhatsAppAfterCommit:vi.fn()}));
+
+const tenant = '413d433e-f36b-1410-8820-009ec495c7e1';
+const foreignTenant = '513d433e-f36b-1410-8820-009ec495c7e2';
+const phone = '01011112222';
+const bff = 'fixture-only-member-booking-bff-key-123456789012345';
+let sessionToken = '';
+let approved = false;
+const request=(token:string,code:string,requestId=randomUUID())=>POST(new NextRequest('https://fixture.example/api/public/cut-club/booking/cancel',{method:'POST',headers:{authorization:'Bearer '+bff,'x-cut-club-session':token,'content-type':'application/json'},body:JSON.stringify({code,requestId})}));
+
+describe.skipIf(!enabled)('signed member cancellation actual disposable SQL acceptance', () => {
+  beforeAll(async () => {
+    const password = process.env.CUT_CLUB_EPHEMERAL_AGENT_PASSWORD;
+    if (!password) throw Error('ISOLATED_PASSWORD_REQUIRED');
+    pool = await new mssql.ConnectionPool({
+      server: '127.0.0.1', port: 1433, database: 'last132_agent',
+      user: 'drvo_agent', password, options: { encrypt: false, trustServerCertificate: true },
+    }).connect();
+    const proof = await pool.request().query<{ db: string; login: string }>('SELECT DB_NAME() AS db, SUSER_SNAME() AS login');
+    if (proof.recordset[0]?.db !== 'last132_agent' || proof.recordset[0]?.login !== 'drvo_agent') throw Error('UNSAFE_DB_IDENTITY');
+    approved = true;
+    process.env.CUT_CLUB_MEMBER_WALLET_ENABLED = 'true';
+    process.env.CUT_CLUB_AUTH_TENANT_ID = tenant;
+    process.env.CUT_CLUB_AUTH_TENANT_CODE = 'CUT_SALON_TEST';
+    process.env.CUT_CLUB_BFF_SHARED_KEY = bff;
+    process.env.CUT_CLUB_AUTO_LINK_UNIQUE_PHONE_ENABLED = 'true';
+    provider.send.mockImplementation(async () => ({
+      challengeId: randomUUID(), status: 'SENT', expiresAtUtc: new Date(Date.now() + 240000).toISOString(), resendAfterSec: 60, idempotentReplay: false,
+    }));
+    provider.verify.mockImplementation(async (p: { phone: string; purpose: string }) => ({
+      verified: true, phoneNormalized: p.phone, purpose: p.purpose,
+    }));
+    await pool.request().query(`
+      CREATE TABLE dbo.TblBranch(BranchID INT PRIMARY KEY, BranchCode NVARCHAR(30), BranchName NVARCHAR(80), Address NVARCHAR(100), Phone NVARCHAR(30));
+      CREATE TABLE dbo.Location(LocationId UNIQUEIDENTIFIER PRIMARY KEY DEFAULT NEWID(), TenantId UNIQUEIDENTIFIER, LegacyBranchId INT, Status NVARCHAR(16));
+      CREATE TABLE dbo.TblEmp(EmpID INT PRIMARY KEY, TenantId UNIQUEIDENTIFIER, EmpName NVARCHAR(80));
+      CREATE TABLE dbo.TblPro(ProID INT PRIMARY KEY, TenantId UNIQUEIDENTIFIER, ProName NVARCHAR(80), ProNameAr NVARCHAR(80));
+      CREATE TABLE dbo.Bookings(BookingID INT PRIMARY KEY, BookingCode NVARCHAR(32), BranchID INT, ClientID INT, AssignedEmpID INT,
+        BookingDate DATE, StartTime TIME, EndTime TIME, Status NVARCHAR(24), Notes NVARCHAR(500), Source NVARCHAR(30), 
+        PublicWorkDate DATE, PublicDayOffset TINYINT, AbsoluteStartUtc DATETIME2, AbsoluteEndUtc DATETIME2, CancelledAt DATETIME2 NULL);
+      CREATE TABLE dbo.BookingServices(BookingID INT, ProID INT, Price DECIMAL(12,2), DurationMinutes INT);
+      INSERT dbo.TblClient(ClientID,TenantId,Mobile,Name) VALUES
+        (901,'${tenant}','${phone}',N'عميل اختبار الحجز'),
+        (902,'${tenant}','01022223333',N'عميل محلي آخر'),
+        (903,'${foreignTenant}','${phone}',N'عميل منشأة أخرى');
+      INSERT dbo.TblBranch VALUES (901,'GLEEM','Gleem',NULL,NULL),(902,'CAMP_CAESAR','Camp Caesar',NULL,NULL),(903,'FOREIGN','Foreign',NULL,NULL);
+      INSERT dbo.Location(TenantId,LegacyBranchId,Status) VALUES
+        ('${tenant}',901,'active'),('${tenant}',902,'active'),('${foreignTenant}',903,'active');
+      INSERT dbo.TblEmp VALUES (901,'${tenant}',N'حلاق اختبار'),(903,'${foreignTenant}',N'حلاق آخر');
+      INSERT dbo.TblPro VALUES (901,'${tenant}','Hair Cut',N'حلاقة شعر'),(902,'${tenant}','Service 2',N'خدمة 2'),
+        (903,'${tenant}','Service 3',N'خدمة 3'),(904,'${tenant}','Service 4',N'خدمة 4');
+      DECLARE @day DATE = CAST(DATEADD(DAY,1,SYSUTCDATETIME()) AS date);
+      DECLARE @start DATETIME2 = DATEADD(DAY,1,SYSUTCDATETIME());
+      DECLARE @end DATETIME2 = DATEADD(MINUTE,30,@start);
+      INSERT dbo.Bookings VALUES
+        (901,'BK-AAAA',901,901,901,@day,'10:00','10:30','confirmed',N'fixture private note','website',@day,0,@start,@end,NULL),
+        (902,'BK-BBBB',902,901,901,@day,'11:00','11:30','pending',NULL,'website',@day,0,DATEADD(HOUR,1,@start),DATEADD(HOUR,1,@end),NULL),
+        (903,'BK-CCCC',903,903,903,@day,'12:00','12:30','confirmed',NULL,'website',@day,0,@start,@end,NULL),
+        (904,'BK-DDDD',901,902,901,@day,'12:00','12:30','confirmed',NULL,'website',@day,0,@start,@end,NULL),
+        (905,'BK-EEEE',903,901,903,@day,'12:00','12:30','confirmed',NULL,'website',@day,0,@start,@end,NULL),
+        (906,'BK-FFFF',901,901,901,@day,'13:00','13:30','completed',NULL,'website',@day,0,@start,@end,NULL);
+      INSERT dbo.BookingServices VALUES (901,901,200,30),(901,902,25,10),(901,903,25,10),(901,904,50,10),(902,901,200,30),(902,902,NULL,NULL);
+      ALTER TABLE dbo.BookingServices ADD Qty INT NOT NULL DEFAULT 1;
+      ALTER TABLE dbo.Bookings ADD ConvertedInvID INT NULL, ConvertedInvType NVARCHAR(20) NULL, PublicCancelledAtUtc DATETIME2 NULL, PublicCancellationReasonCode NVARCHAR(64) NULL, PublicCancellationReasonText NVARCHAR(250) NULL, PublicCancellationSource NVARCHAR(40) NULL, PublicCancellationRequestID BIGINT NULL, UpdatedAt DATETIME2 NULL, CancelReason NVARCHAR(500) NULL;
+      CREATE TABLE dbo.TblPublicBookingCancelRequest(CancelRequestID BIGINT IDENTITY PRIMARY KEY,IdempotencyKey NVARCHAR(128) NOT NULL UNIQUE,RequestFingerprint CHAR(64) NOT NULL,BookingCode NVARCHAR(32) NOT NULL,Status NVARCHAR(24) NOT NULL,ResponseJson NVARCHAR(MAX),LastErrorCode NVARCHAR(64),NotificationSent BIT NOT NULL DEFAULT 0,CreatedAt DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),CompletedAt DATETIME2);
+      CREATE TABLE dbo.TblBookingSlotClaim(ClaimID BIGINT IDENTITY PRIMARY KEY,BookingID INT,EmpID INT,BranchID INT,AbsoluteSlotStartUtc DATETIME2,ClaimType NVARCHAR(16),HoldToken NVARCHAR(100),ExpiresAtUtc DATETIME2,OwnerKey NVARCHAR(120));
+      CREATE TABLE dbo.BookingOfferRedemption(BookingID INT);
+      CREATE TABLE dbo.TblBookingCashierHandoff(BookingID INT);
+      CREATE TABLE dbo.TblBookingAddonTransferRequest(BookingID INT);
+      IF OBJECT_ID(N'dbo.TblClientInventory',N'U') IS NULL CREATE TABLE dbo.TblClientInventory(UsedBookingID INT);
+      IF COL_LENGTH(N'dbo.TblClientInventory',N'UsedBookingID') IS NULL ALTER TABLE dbo.TblClientInventory ADD UsedBookingID INT NULL;
+      UPDATE dbo.Bookings SET AssignedEmpID=NULL WHERE BookingID IN(901,902,906);
+      INSERT dbo.TblBookingSlotClaim(BookingID,EmpID,BranchID,AbsoluteSlotStartUtc,ClaimType) VALUES (901,901,901,@start,'BOOKING');
+      INSERT dbo.BookingServices(BookingID,ProID,Price,DurationMinutes,Qty) VALUES (906,901,200,30,1);
+    `);
+    const pending = await startCutClubOtp(phone, 'LOGIN');
+    const auth = await verifyCutClubOtp(pending.pendingToken,'123456');
+    expect(auth.status).toBe('ACTIVE');
+    sessionToken = auth.sessionToken;
+  });
+  afterAll(async () => {
+    if (pool) {
+      // The runner's synthetic fixture tables are destroyed with its Docker SQL container.
+      if (approved) await pool.request().query(`
+        DELETE FROM dbo.CutClubCustomerSession WHERE AccountID IN (SELECT AccountID FROM dbo.CutClubMemberAccount WHERE LegacyClientID=901);
+        DELETE FROM dbo.CutClubMemberAccessAudit WHERE AccountID IN (SELECT AccountID FROM dbo.CutClubMemberAccount WHERE LegacyClientID=901);
+        DELETE FROM dbo.CutClubMemberAccount WHERE LegacyClientID=901;
+        DELETE FROM dbo.TblClient WHERE ClientID IN(901,902,903,904);
+      `);
+      await pool.close();
+      pool = null;
+    }
+  });
+
+ it('rejects other member/tenant and guarded incomplete/terminal bookings without mutation',async()=>{
+   for(const code of ['BK-CCCC','BK-DDDD','BK-EEEE']) expect((await request(sessionToken,code)).status).toBe(404);
+   expect((await request(sessionToken,'BK-BBBB')).status).toBe(409);
+   expect((await request(sessionToken,'BK-FFFF')).status).toBe(409);
+   const rows=await pool!.request().query("SELECT COUNT(*) AS n FROM dbo.Bookings WHERE Status='cancelled'");
+   expect(rows.recordset[0].n).toBe(0);
+ });
+ it('commits one signed cancellation, real claim release and durable audit; repeated requests do not duplicate',async()=>{
+   const id=randomUUID();
+   const res=await request(sessionToken,'BK-AAAA',id); expect(res.status).toBe(200); expect(await res.json()).toMatchObject({ok:true,cancellation:{code:'BK-AAAA',status:'cancelled'}});
+   const again=await request(sessionToken,'BK-AAAA',id);expect(again.status).toBe(200);expect(await again.json()).toMatchObject({cancellation:{idempotentReplay:true}});
+   const result=await pool!.request().query("SELECT Status,PublicCancellationReasonCode,PublicCancellationRequestID FROM dbo.Bookings WHERE BookingID=901;SELECT COUNT(*) AS n FROM dbo.TblBookingSlotClaim WHERE BookingID=901;SELECT COUNT(*) AS n FROM dbo.TblPublicBookingCancelRequest WHERE BookingCode='BK-AAAA' AND Status='COMPLETED'");
+   const sets=result.recordsets as Array<Array<Record<string,unknown>>>;expect(sets[0][0]).toMatchObject({Status:'cancelled',PublicCancellationReasonCode:'customer_changed_plans'});expect(sets[0][0].PublicCancellationRequestID).toBeTruthy();expect(sets[1][0].n).toBe(0);expect(sets[2][0].n).toBe(1);
+ });
+ it('revoked session cannot cancel',async()=>{await logoutCutClubSession(sessionToken);expect((await request(sessionToken,'BK-BBBB')).status).toBe(404);});
+});
