@@ -49,7 +49,7 @@ sudo mv "$dir/original" "$dir/operation.lock"
 python3 - <<'PY'
 from pathlib import Path
 s=Path('deploy/deploy-casher').read_text()
-p=s.index('casher_acquire_config_deploy_lock\n')
+p=s.index('if ! casher_acquire_config_deploy_lock; then')
 assert s.index('exec bash "$REPO_DEPLOY_SCRIPT" "$@"') < p
 for op in ['cd "$APP_DIR"\ncheck_deploy_disk_budget', 'ensure_casher_git_write_access\n', 'install -m 755 "$REPO_DEPLOY_SCRIPT"', 'git reset --hard', 'npm run build', 'node scripts/ensure-phase1b-secrets.cjs', 'systemctl restart casher', 'Local health: OK']:
     assert s.index(op,p) > p, op
