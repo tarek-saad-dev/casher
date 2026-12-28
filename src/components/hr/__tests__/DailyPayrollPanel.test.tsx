@@ -346,6 +346,35 @@ describe('DailyPayrollPanel HR labels', () => {
     expect(screen.getByRole('button', { name: 'فتح اليوم' })).toBeInTheDocument();
   });
 
+  it('keeps a long open-day queue compact while preserving access to every day', async () => {
+    const normal = makeFetchMock();
+    const items = Array.from({ length: 12 }, (_, i) => ({
+      branchId: 1, branchCode: 'GLEEM', branchName: 'جليم',
+      workDate: `2026-07-${String(i + 1).padStart(2, '0')}`,
+      persistedState: 'OPEN', recommendedState: 'NEEDS_REVIEW',
+      readyToClose: false, blockerCount: 1, readyEmployeeCount: 0,
+      employeeCount: 1, shortBlockerSummary: 'ناقص انصراف×1',
+    }));
+    global.fetch = vi.fn((url: string, init?: RequestInit) => {
+      if (String(url).includes('/api/admin/hr/daily-payroll/open-days')) {
+        return Promise.resolve({ ok: true, json: async () => ({ items }) } as Response);
+      }
+      return normal(url);
+    }) as unknown as typeof fetch;
+    render(<DailyPayrollPanel />);
+    const more = await screen.findByRole('button', { name: 'عرض باقي الأيام (8)' });
+    expect(screen.getAllByRole('button', { name: 'فتح اليوم' })).toHaveLength(4);
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(more);
+    expect(screen.getAllByRole('button', { name: 'فتح اليوم' })).toHaveLength(12);
+    fireEvent.click(screen.getByRole('button', { name: 'عرض أقل' }));
+    expect(screen.getAllByRole('button', { name: 'فتح اليوم' })).toHaveLength(4);
+    fireEvent.click(screen.getByRole('button', { name: 'عرض باقي الأيام (8)' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'فتح اليوم' })[11]);
+    await waitFor(() => expect(screen.getAllByDisplayValue('2026-07-12').length).toBeGreaterThan(0));
+    expect(global.fetch).not.toHaveBeenCalledWith(expect.stringMatching(/daily-payroll\/(close|generate|post)/), expect.objectContaining({ method: 'POST' }));
+  });
+
   it('opens bulk-range confirm dialog before posting', async () => {
     render(<DailyPayrollPanel />);
     await waitFor(() =>

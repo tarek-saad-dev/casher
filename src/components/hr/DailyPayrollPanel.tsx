@@ -288,6 +288,7 @@ export default function DailyPayrollPanel() {
   const [openDaysItems, setOpenDaysItems] = useState<DailyPayrollOpenDayItem[]>([]);
   const [openDaysLoading, setOpenDaysLoading] = useState(false);
   const [openDaysError, setOpenDaysError] = useState('');
+  const [showAllOpenDays, setShowAllOpenDays] = useState(false);
 
   /* Date-hub: readiness cards for all branches on workspaceDate */
   const [dateBranchCards, setDateBranchCards] = useState<DailyPayrollDateBranchSummary[]>([]);
@@ -1643,11 +1644,11 @@ export default function DailyPayrollPanel() {
     <div className="space-y-5" dir="rtl">
 
       {/* ── Date hub: all branches for one work date ───────────────────────── */}
-      <div className="rounded-xl border border-border bg-background p-4 space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-1">
+      <div data-testid="daily-payroll-date-hub" className="rounded-xl border border-border bg-card p-3 space-y-3 md:p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="space-y-0.5 min-w-0">
             <p className="text-xs text-muted-foreground">مركز تقفيل اليوميات · كل الفروع</p>
-            <h2 className="text-lg font-bold text-foreground">{formatWorkDateAr(workspaceDate)}</h2>
+            <h2 className="text-base font-bold text-foreground">{formatWorkDateAr(workspaceDate)}</h2>
             <p className="text-[11px] text-muted-foreground">
               {dateHubSummary.total} فروع
               {dateHubSummary.readyCount > 0 ? ` · ${dateHubSummary.readyCount} جاهز` : ''}
@@ -1655,7 +1656,7 @@ export default function DailyPayrollPanel() {
               {dateHubSummary.closedCount > 0 ? ` · ${dateHubSummary.closedCount} مقفل` : ''}
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-1.5 w-full sm:w-auto">
             <Button
               type="button"
               variant="outline"
@@ -1668,9 +1669,10 @@ export default function DailyPayrollPanel() {
             </Button>
             <Input
               type="date"
+              aria-label="تاريخ اليوميات"
               value={workspaceDate}
               onChange={(e) => handleDateChange(e.target.value)}
-              className="bg-background border-border text-foreground w-36 h-11 text-base md:w-40 md:h-9 md:text-sm"
+              className="bg-background border-border text-foreground min-w-0 w-full h-11 text-base md:w-40 md:h-9 md:text-sm"
             />
             <Button
               type="button"
@@ -1708,50 +1710,33 @@ export default function DailyPayrollPanel() {
         ) : dateBranchCards.length === 0 ? (
           <p className="text-sm text-muted-foreground">لا توجد فروع متاحة لهذا اليوم</p>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="divide-y divide-border rounded-lg border border-border bg-background">
             {dateBranchCards.map((card) => {
               const selected = card.branchId === workspaceBranchId;
+              const state = card.persistedState === 'CLOSED' ? 'CLOSED' : card.recommendedState;
               return (
-                <div
-                  key={card.branchId}
-                  className={cn(
-                    'rounded-lg border p-3 space-y-2 text-right',
-                    selected
-                      ? 'border-info/50 bg-info-soft ring-1 ring-info/30'
-                      : recommendedStateTone(card.recommendedState),
-                  )}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="font-semibold text-foreground">{shortBranchName(card)}</p>
-                      <p className="text-[11px] opacity-80 mt-0.5">
-                        {recommendedStateLabelAr(
-                          card.persistedState === 'CLOSED'
-                            ? 'CLOSED'
-                            : card.recommendedState,
-                        )}
-                        {card.blockerCount > 0 ? ` · ${card.blockerCount} مشاكل` : ''}
-                      </p>
+                <div key={card.branchId} className={cn('px-3 py-2.5', selected && 'bg-info-soft/40')}>
+                  <div className="flex items-center gap-2">
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center flex-wrap gap-1.5">
+                        <p className="font-semibold text-sm text-foreground">{shortBranchName(card)}</p>
+                        <span className={cn('rounded-md border px-1.5 py-0.5 text-[10px] font-medium', state === 'CLOSED' ? 'border-border bg-muted text-muted-foreground' : recommendedStateTone(state))}>
+                          {recommendedStateLabelAr(state)}{card.blockerCount > 0 ? ` · ${card.blockerCount} مشاكل` : ''}
+                        </span>
+                      </div>
+                      {card.shortBlockerSummary && (state !== 'CLOSED' || card.blockerCount > 0) && (
+                        <p className="text-[11px] text-muted-foreground mt-1 break-words">{card.shortBlockerSummary}</p>
+                      )}
                     </div>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant={selected ? 'default' : 'outline'}
-                      className="min-h-11 md:min-h-0 md:h-8 text-[11px]"
-                      disabled={workspaceBusy}
-                      onClick={() => void handleWorkspaceBranchChange(card.branchId)}
-                    >
+                    <Button type="button" size="sm" variant={selected ? 'default' : 'outline'}
+                      className="h-11 shrink-0 px-2.5 md:h-8 text-[11px]" disabled={workspaceBusy}
+                      aria-pressed={selected} onClick={() => void handleWorkspaceBranchChange(card.branchId)}>
                       {selected ? 'الفرع الحالي' : 'إدارة'}
                     </Button>
                   </div>
-                  {card.shortBlockerSummary ? (
-                    <p className="text-[10px] opacity-80">{card.shortBlockerSummary}</p>
-                  ) : null}
-                  <div className="flex flex-wrap gap-3 text-[11px] tabular-nums opacity-90">
-                    <span>{card.employeeCount} موظف</span>
-                    <span>{fmt(card.totalWage)} ج.م</span>
-                    <span>{Number(card.totalHours).toFixed(1)} س</span>
-                    <span>{card.payrollRowCount} يومية</span>
+                  <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-1.5 text-[11px] tabular-nums text-muted-foreground">
+                    <span>{card.employeeCount} موظف</span><span>{fmt(card.totalWage)} ج.م</span>
+                    <span>{Number(card.totalHours).toFixed(1)} س</span><span>{card.payrollRowCount} يومية</span>
                   </div>
                 </div>
               );
@@ -1759,26 +1744,28 @@ export default function DailyPayrollPanel() {
           </div>
         )}
 
-        <div className="flex flex-wrap gap-2 pt-1 border-t border-border">
+        <div className="grid grid-cols-2 gap-2 pt-2 border-t border-border sm:flex sm:flex-wrap">
           <Button
             type="button"
             variant="outline"
             onClick={() => void handleBulkValidateAllBranches()}
             disabled={busy || bulkRunning || validating}
-            className="border-info/40 text-info hover:bg-info/20 gap-2 min-h-11 md:min-h-0 md:h-10"
+            aria-label="فحص الحضور لكل الفروع"
+            className="min-w-0 whitespace-normal border-info/40 text-info hover:bg-info/20 gap-2 min-h-11 md:min-h-0 md:h-10"
           >
             {bulkRunning || validating ? (
               <Loader2 className="w-4 h-4 animate-spin" />
             ) : (
               <ClipboardList className="w-4 h-4" />
             )}
-            فحص الحضور لكل الفروع
+            <span className="sm:hidden">فحص الحضور</span>
+            <span className="hidden sm:inline">فحص الحضور لكل الفروع</span>
           </Button>
           <Button
             type="button"
             onClick={() => void handleBulkGenerateAllBranches()}
             disabled={busy || bulkRunning || generating}
-            className="bg-warning hover:bg-warning/85 text-warning-foreground gap-2 min-h-11 md:min-h-0 md:h-10"
+            className="col-span-2 row-start-2 sm:row-auto min-w-0 whitespace-normal bg-warning hover:bg-warning/85 text-warning-foreground gap-2 min-h-11 md:min-h-0 md:h-10"
           >
             {bulkRunning || generating ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -1791,7 +1778,7 @@ export default function DailyPayrollPanel() {
             type="button"
             onClick={handleBulkCloseReadyBranches}
             disabled={busy || bulkRunning || dateHubSummary.readyCount === 0}
-            className="bg-success hover:bg-success/85 text-success-foreground gap-2 min-h-11 md:min-h-0 md:h-10"
+            className="min-w-0 whitespace-normal bg-success hover:bg-success/85 text-success-foreground gap-2 min-h-11 md:min-h-0 md:h-10"
           >
             {bulkRunning ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -1804,98 +1791,63 @@ export default function DailyPayrollPanel() {
         </div>
       </div>
 
-      {/* ── Open days monitor (quick jump) ─────────────────────────────────── */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="rounded-xl border border-border bg-card px-4 py-3">
-          <p className="text-[11px] text-muted-foreground mb-1">الأيام المفتوحة</p>
-          <p className="text-2xl font-bold text-foreground tabular-nums">
-            {openDaysLoading && openDaysItems.length === 0 ? '…' : openDaysSummary.openCount}
-          </p>
-        </div>
-        <div className="rounded-xl border border-success/30 bg-success-soft px-4 py-3">
-          <p className="text-[11px] text-success mb-1">جاهزة للإقفال</p>
-          <p className="text-2xl font-bold text-success tabular-nums">
-            {openDaysLoading && openDaysItems.length === 0 ? '…' : openDaysSummary.readyCount}
-          </p>
-        </div>
-        <div className="rounded-xl border border-warning/30 bg-warning-soft px-4 py-3">
-          <p className="text-[11px] text-warning mb-1">تحتاج مراجعة</p>
-          <p className="text-2xl font-bold text-warning tabular-nums">
-            {openDaysLoading && openDaysItems.length === 0 ? '…' : openDaysSummary.reviewCount}
-          </p>
-        </div>
-        <div className="rounded-xl border border-border bg-card px-4 py-3">
-          <p className="text-[11px] text-muted-foreground mb-1">أقدم يوم مفتوح</p>
-          <p className="text-sm font-semibold text-foreground leading-snug">
-            {openDaysSummary.oldest
-              ? `${formatWorkDateAr(openDaysSummary.oldest.workDate)} · ${shortBranchName(openDaysSummary.oldest)}`
-              : openDaysLoading
-                ? '…'
-                : '—'}
-          </p>
-        </div>
-      </div>
-
-      <div className="rounded-xl border border-border bg-background p-4 space-y-3">
+      {/* ── Open days monitor: keep the queue compact, never hide totals. ── */}
+      <section className="rounded-xl border border-border bg-card p-3 space-y-2 md:p-4" aria-label="أيام تحتاج إقفال">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-baseline gap-2">
+          <div className="min-w-0">
             <h3 className="text-sm font-bold text-foreground">أيام تحتاج إقفال</h3>
-            <span className="text-[11px] text-muted-foreground">دخول سريع · الشهر الحالي</span>
+            <p className="text-[11px] text-muted-foreground">الشهر الحالي · دخول سريع</p>
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="min-h-11 md:min-h-0 md:h-8 border-border text-foreground"
-            disabled={openDaysLoading}
-            onClick={() => void loadOpenDays()}
-          >
-            {openDaysLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
-            تحديث المراقبة
+          <Button type="button" variant="outline" size="sm"
+            className="h-11 md:h-8 border-border text-foreground shrink-0" disabled={openDaysLoading}
+            aria-label="تحديث المراقبة" onClick={() => void loadOpenDays()}>
+            {openDaysLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+            <span className="hidden sm:inline">تحديث المراقبة</span>
           </Button>
         </div>
-        {openDaysError && (
-          <p className="text-sm text-destructive">{openDaysError}</p>
-        )}
+        <div className="grid grid-cols-3 divide-x divide-x-reverse divide-border rounded-lg border border-border bg-background text-center">
+          {[
+            { label: 'الأيام المفتوحة', value: openDaysSummary.openCount, tone: 'text-foreground' },
+            { label: 'جاهزة للإقفال', value: openDaysSummary.readyCount, tone: 'text-success' },
+            { label: 'تحتاج مراجعة', value: openDaysSummary.reviewCount, tone: 'text-warning' },
+          ].map(({ label, value, tone }) => (
+            <div key={label} className="min-w-0 px-1 py-1.5">
+              <p className={cn('text-lg font-bold tabular-nums leading-tight', tone)}>{openDaysLoading && openDaysItems.length === 0 ? '…' : value}</p>
+              <p className="text-[10px] text-muted-foreground leading-snug">{label}</p>
+            </div>
+          ))}
+        </div>
+        <p className="text-[11px] text-muted-foreground">
+          أقدم يوم مفتوح: <span className="font-medium text-foreground">{openDaysSummary.oldest
+            ? `${formatWorkDateAr(openDaysSummary.oldest.workDate)} · ${shortBranchName(openDaysSummary.oldest)}`
+            : openDaysLoading ? '…' : '—'}</span>
+        </p>
+        {openDaysError && <p className="text-sm text-destructive">{openDaysError}</p>}
         {openDaysLoading && openDaysItems.length === 0 ? (
-          <div className="flex items-center gap-2 text-sm text-muted-foreground py-2">
-            <Loader2 className="w-4 h-4 animate-spin" />
-            جاري تحميل الأيام المفتوحة…
-          </div>
+          <div className="flex items-center gap-2 text-sm text-muted-foreground py-2"><Loader2 className="w-4 h-4 animate-spin" />جاري تحميل الأيام المفتوحة…</div>
         ) : openDaysItems.length === 0 ? (
           <p className="text-sm text-muted-foreground">لا توجد أيام غير محلولة في الشهر الحالي</p>
         ) : (
-          <div className="flex flex-wrap gap-2">
-            {openDaysItems.map((item) => {
-              const key = selectionKey(item.branchId, item.workDate);
-              return (
-                <div
-                  key={key}
-                  className={cn(
-                    'rounded-lg border px-3 py-2 text-xs font-medium text-right space-y-1.5 min-w-[10rem]',
-                    openDayChipTone(item),
-                  )}
-                >
-                  <div>{openDayChipLabel(item)}</div>
-                  {item.shortBlockerSummary ? (
-                    <div className="text-[10px] opacity-80 font-normal">{item.shortBlockerSummary}</div>
-                  ) : null}
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="min-h-11 w-full md:min-h-0 md:h-7 text-[11px] border-border bg-background"
-                    disabled={workspaceBusy}
-                    onClick={() => void openDayIntoWorkspace(item.branchId, item.workDate)}
-                  >
-                    فتح اليوم
-                  </Button>
+          <div id="daily-payroll-open-days-list" className="divide-y divide-border rounded-lg border border-border bg-background">
+            {(showAllOpenDays ? openDaysItems : openDaysItems.slice(0, 4)).map((item) => (
+              <div key={selectionKey(item.branchId, item.workDate)} className="flex items-center gap-2 px-2.5 py-1.5">
+                <div className="min-w-0 flex-1">
+                  <span className={cn('inline-block max-w-full rounded-md border px-1.5 py-0.5 text-[11px] font-medium break-words', openDayChipTone(item))}>{openDayChipLabel(item)}</span>
+                  {item.shortBlockerSummary && <p className="mt-0.5 text-[11px] text-muted-foreground break-words">{item.shortBlockerSummary}</p>}
                 </div>
-              );
-            })}
+                <Button type="button" size="sm" variant="outline" className="h-11 shrink-0 px-2 md:h-8 text-[11px] border-border bg-background" disabled={workspaceBusy}
+                  onClick={() => void openDayIntoWorkspace(item.branchId, item.workDate)}>فتح اليوم</Button>
+              </div>
+            ))}
           </div>
         )}
-      </div>
+        {openDaysItems.length > 4 && (
+          <Button type="button" variant="ghost" size="sm" className="w-full h-11 md:h-9 text-sm"
+            aria-expanded={showAllOpenDays} aria-controls="daily-payroll-open-days-list" onClick={() => setShowAllOpenDays((value) => !value)}>
+            {showAllOpenDays ? 'عرض أقل' : `عرض باقي الأيام (${openDaysItems.length - 4})`}
+          </Button>
+        )}
+      </section>
 
       {/* ── [B] Focused branch workspace ───────────────────────────────────── */}
       <div
