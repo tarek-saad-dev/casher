@@ -9,3 +9,5 @@ The category and employee changes preserve canonical IDs, existing labels and un
 ## Latest evidence
 
 #914 has merged at main 34cfb7fa6a3a958a764ad54abd2673765fc4e841, and its exact official APPLY receipt for fe5ca927 shows pending=[]: https://github.com/tarek-saad-dev/casher/pull/914#issuecomment-8160423893. The separate backup receipt reported VERIFYONLY failure and is not represented here as verified. Do not create a new backup. Await successful official production deployment and verify current 058 registration before the next exact plan. This draft still refuses publication until independent review and approved official PLAN/APPLY of 059–061, each retaining requiresBackup:false.
+
+Prior 058 post-apply deployment 52360116131/job161952612779 succeeded including Verify Production. Subsequent main be3eef84 changes seven unrelated OTP paths only; no catalog/barber files overlap. Repinning for exact CI / official PLAN.
