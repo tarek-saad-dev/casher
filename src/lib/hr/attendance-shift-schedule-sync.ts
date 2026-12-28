@@ -246,8 +246,9 @@ export async function loadAttendanceExpandOverrides(
   db: DbLike,
   empIds: number[],
   dateStr: string,
+  installedSchemaOnly=false,
 ): Promise<Map<number, ScheduleOverride[]>> {
-  const range = await loadAttendanceExpandOverridesRange(db, empIds, dateStr, dateStr);
+  const range = await loadAttendanceExpandOverridesRange(db, empIds, dateStr, dateStr, installedSchemaOnly);
   return range.get(dateStr) ?? new Map();
 }
 
@@ -260,6 +261,7 @@ export async function loadAttendanceExpandOverridesRange(
   empIds: number[],
   startDate: string,
   endDate: string,
+  installedSchemaOnly=false,
 ): Promise<Map<string, Map<number, ScheduleOverride[]>>> {
   const byDate = new Map<string, Map<number, ScheduleOverride[]>>();
   if (!empIds.length) return byDate;
@@ -319,7 +321,8 @@ export async function loadAttendanceExpandOverridesRange(
       }
       empMap.set(empId, list);
     }
-  } catch {
+  } catch(err) {
+    if(installedSchemaOnly)throw err;
     /* attendance table may be unavailable */
   }
 
@@ -431,14 +434,15 @@ export async function loadBookingOverridesForDate(
   db: DbLike,
   empIds: number[],
   dateStr: string,
+  installedSchemaOnly=false,
 ): Promise<Map<number, ScheduleOverride[]>> {
   // Sequential: db may be a Transaction (one request per connection).
   const raw = await loadOverridesForDate(
     db as Parameters<typeof loadOverridesForDate>[0],
     empIds,
-    dateStr,
+    dateStr, installedSchemaOnly,
   );
-  const expands = await loadAttendanceExpandOverrides(db, empIds, dateStr);
+  const expands = await loadAttendanceExpandOverrides(db, empIds, dateStr, installedSchemaOnly);
   return mergeAttendanceExpandOverrides(raw, expands);
 }
 

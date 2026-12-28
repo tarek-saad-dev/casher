@@ -28,6 +28,7 @@ export function createSchedulingPortHooks(deps: BookingSchedulingPorts) {
         branchId?: number;
         excludeRefs?: string[];
         excludeHoldKey?: string | null;
+        installedSchemaOnly?: boolean;
       },
     ): Promise<void> {
       await deps.occupancy.lock(tx, deps.actor, {
@@ -40,7 +41,7 @@ export function createSchedulingPortHooks(deps: BookingSchedulingPorts) {
         excludeRefs: input.excludeRefs,
         operationalDate: input.operationalDate,
         branchId: input.branchId,
-        excludeHoldKey: input.excludeHoldKey ?? null,
+        excludeHoldKey: input.excludeHoldKey ?? null,...(input.installedSchemaOnly?{installedSchemaOnly:true}:{}),
       });
     },
 

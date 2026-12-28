@@ -1,0 +1,61 @@
+name: Member Reschedule Locked Source — Disposable SQL
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/lib/booking/memberRescheduleLockedSource.ts'
+      - 'src/lib/booking/memberRescheduleReceipt.ts'
+      - 'src/lib/booking/__tests__/memberRescheduleLockedSource.integration.test.ts'
+      - 'src/lib/cut-club/memberOtp.ts'
+      - '.github/workflows/member-reschedule-locked-source.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  source-evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        ports:
+          - 1433:1433
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: "Isolated-SQL-SA-2026-Only!"
+    env:
+      CI: "true"
+      CUT_CLUB_EPHEMERAL_SQL: "1"
+      CUT_CLUB_EPHEMERAL_HOST: "127.0.0.1"
+      CUT_CLUB_EPHEMERAL_SA_PASSWORD: "Isolated-SQL-SA-2026-Only!"
+      CUT_CLUB_EPHEMERAL_AGENT_PASSWORD: "Isolated-Drvo-Agent-2026!"
+      CUT_CLUB_MEMBER_WALLET_ENABLED: "true"
+      CUT_CLUB_AUTH_TENANT_ID: "413d433e-f36b-1410-8820-009ec495c7e1"
+      CUT_CLUB_AUTH_TENANT_CODE: "CUT_SALON_TEST"
+      CUT_CLUB_AUTO_LINK_UNIQUE_PHONE_ENABLED: "false"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Verify localhost fixture only
+        run: |
+          test "$CUT_CLUB_EPHEMERAL_HOST" = "127.0.0.1"
+          test "$CUT_CLUB_EPHEMERAL_SQL" = "1"
+          test "$CI" = "true"
+          test -z "${CLOUD_DB_SERVER:-}"
+          test -z "${DB_SERVER:-}"
+      - name: Seed isolated member fixtures
+        run: node scripts/cut-club/ci/seed-member-ephemeral-sql.cjs
+      - name: Prove transaction-bound source evidence against disposable SQL
+        run: INCLUDE_DB_INTEGRATION_TESTS=1 npx vitest run src/lib/booking/__tests__/memberRescheduleLockedSource.integration.test.ts
