@@ -14,7 +14,8 @@ type Binding=Pick<MemberCancellationBinding,'tenantId'|'accountId'|'clientId'>;
 const ttlMs=120000;
 const digest=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{64}$/.test(v);
 const positive=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>0;
-function key(env:NodeJS.ProcessEnv) { const k=env.SESSION_SECRET?.trim();if(!k||k.length<32)throw Error('OFFER_CONFIG_REQUIRED');return k; }
+type OfferEnvironment={SESSION_SECRET?:string};
+function key(env:OfferEnvironment) { const k=env.SESSION_SECRET?.trim();if(!k||k.length<32)throw Error('OFFER_CONFIG_REQUIRED');return k; }
 const mac=(k:string,domain:string,value:string)=>createHmac('sha256',k).update(domain+'\0'+value).digest('base64url');
 function same(a:string,b:string){const x=Buffer.from(a),y=Buffer.from(b);return x.length===y.length&&timingSafeEqual(x,y);}
 function ownerTag(k:string,b:Binding){return mac(k,'member-reschedule-owner-v1',JSON.stringify([b.tenantId.toLowerCase(),b.accountId.toLowerCase(),b.clientId]));}
@@ -23,7 +24,7 @@ function validTarget(v:Target){return typeof v.bookingCode==='string'&&/^BK-[A-Z
   digest(v.sourceRevision)&&digest(v.serviceTermsFingerprint)&&isBusinessDateString(v.workDate)&&isHhmm(v.time)&&
   (v.dayOffset===0||v.dayOffset===1)&&positive(v.startMs)&&positive(v.endMs)&&v.endMs>v.startMs&&v.endMs<=8640000000000000;
 }
-export function mintMemberRescheduleOffer(binding:Binding,target:Target,env=process.env,nowMs=Date.now()){
+export function mintMemberRescheduleOffer(binding:Binding,target:Target,env:OfferEnvironment=process.env,nowMs=Date.now()){
   if(!validTarget(target)||!positive(nowMs))throw Error('OFFER_INVALID');
   const k=key(env);
   const body={v:1,owner:ownerTag(k,binding),bookingCode:target.bookingCode,sourceRevision:target.sourceRevision,
@@ -32,7 +33,7 @@ export function mintMemberRescheduleOffer(binding:Binding,target:Target,env=proc
   const encoded=Buffer.from(JSON.stringify(body)).toString('base64url');
   return {token:encoded+'.'+mac(k,'member-reschedule-offer-v1',encoded),expiresAtMs:body.expiresAtMs};
 }
-export function verifyMemberRescheduleOffer(binding:Binding,token:unknown,env=process.env,nowMs=Date.now()):{approvedOffer:Offer;offerFingerprint:string}{
+export function verifyMemberRescheduleOffer(binding:Binding,token:unknown,env:OfferEnvironment=process.env,nowMs=Date.now()):{approvedOffer:Offer;offerFingerprint:string}{
   const reject=()=>Error('OFFER_INVALID');
   if(typeof token!=='string'||token.length>2048||!positive(nowMs)||!/^[-_A-Za-z0-9]+\.[-_A-Za-z0-9]{43}$/.test(token))throw reject();
   const k=key(env),[encoded,sig]=token.split('.');
