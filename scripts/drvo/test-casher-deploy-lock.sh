@@ -66,3 +66,41 @@ assert 'exec {CASHER_CONFIG_LOCK_FD}<' in s
 assert 'flock -x -w "$wait_seconds" "$CASHER_CONFIG_LOCK_FD"' in s
 PY
 echo "Canonical deployment lock fixture passed"
+
+# Exercise the literal post-deploy SSH verification gate in an ordinary POSIX shell,
+# using only disposable fixture paths and the runner's existing group.
+gate="$(python3 - <<'PY'
+from pathlib import Path
+s=Path('.github/workflows/deploy-vps.yml').read_text()
+lines=s.split('CASHER_REMOTE_LOCK: >-\n',1)[1].split('\n\n',1)[0].splitlines()
+assert all(x.startswith('        ') for x in lines)
+gate=' '.join(x.strip() for x in lines)
+assert 'exec 9<"$f";' in gate
+assert 'flock -x -w 180 9;' in gate
+assert 'sudo' not in gate and 'chmod' not in gate and 'rm ' not in gate
+assert s.count('CASHER_REMOTE_LOCK echo') == 1
+assert s.index('Deploy to VPS') < s.index('Prove installed lock under existing deploy identity after canonical deploy') < s.index('Restart messaging workers')
+assert '--rsync-path="$CASHER_REMOTE_LOCK' not in s
+assert 'sudo /usr/local/sbin/deploy-casher' in s
+for exclusion in ["--exclude '.env'", "--exclude '.env.local'", "--exclude '.env.production'", "--exclude '.env.production.local'", "--exclude '/data/partners-employee-overrides.json'"]:
+    assert exclusion in s
+assert '--delete' not in s and 'scp ' in s
+print(gate)
+PY
+)"
+fixture_gate="${gate//\/var\/lib\/drvo-casher-config/$dir}"
+fixture_gate="${fixture_gate//'g=$(getent group casher | cut -d: -f3)'/'g=$(id -g)'}"
+fixture_gate="${fixture_gate//'flock -x -w 180 9'/'flock -x -w 1 9'}"
+sh -c "$fixture_gate echo remote-lock-ok"
+coproc REMOTE_HOLDER { exec sh -c "$fixture_gate exec sh -c 'echo LOCKED; read -r _'"; }
+remote_pid="$REMOTE_HOLDER_PID"
+read -r ready <&"${REMOTE_HOLDER[0]}"
+[[ "$ready" == LOCKED ]]
+if sudo bash -euo pipefail -c 'source "$1"; casher_open_config_lock "$2" "$3" 1' _ "$fixture/functions" "$dir" "$gid"; then exit 1; fi
+echo release >&"${REMOTE_HOLDER[1]}"
+wait "$remote_pid"
+# Missing lock cannot reach a mutation, including a fallback command.
+missing_gate="${fixture_gate//$dir/$fixture/missing}"
+if sh -c "$missing_gate touch '$fixture/MUST_NOT_EXIST'"; then exit 1; fi
+[[ ! -e "$fixture/MUST_NOT_EXIST" ]]
+echo "Post-deploy remote lock verification fixture passed"
