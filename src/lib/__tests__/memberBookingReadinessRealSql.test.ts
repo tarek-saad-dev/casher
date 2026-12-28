@@ -69,7 +69,7 @@ describe.skipIf(!enabled)('signed in-process readiness, genuine disposable SQL m
  it('proves configured mapping, entitlement and installed schema while flag off; returns no raw values or writes',async()=>{
    const before=poolCalls;const b=await read();expect(poolCalls-before).toBe(1);
    expect(b).toMatchObject({ok:true,version:1,localTarget:true,localSqlServer:true,databaseIdentityMatches:true,principalIdentityMatches:true,metadataVisible:true,
-     cutAuthConfigured:true,cutTenantMapped:true,cutCanonicalBranches:true,bookingEntitled:true,cancellationEnabled:false,cancellationSchemaReady:true,cancellationActivationReady:true,cancellationActiveReady:false,
+     cutAuthConfigured:true,memberSessionSchemaReady:true,cutTenantMapped:true,cutCanonicalBranches:true,bookingEntitled:true,cancellationEnabled:false,cancellationSchemaReady:true,cancellationActivationReady:true,cancellationActiveReady:false,
      rescheduleEnabled:false,slotClaimsEnforced:true,rescheduleSchemaReady:false,rescheduleActivationReady:false,rescheduleActiveReady:false});
    expect(Object.entries(b).every(([k,v])=>k==='version'?v===1:typeof v==='boolean')).toBe(true);
    for(const sensitive of [tenant,key,'last132_agent','drvo_agent','CUT_SALON_TEST'])expect(JSON.stringify(b)).not.toContain(sensitive);
@@ -79,6 +79,15 @@ describe.skipIf(!enabled)('signed in-process readiness, genuine disposable SQL m
    for(const table of ['Bookings','TblPublicBookingCancelRequest','TblBookingSlotClaim']){
      const rows=await pool!.request().query('SELECT COUNT(*) AS n FROM dbo.'+table);expect(rows.recordset[0].n).toBe(0);
    }
+ });
+ it('signed member schema missing table or required field makes activation unavailable without repair',async()=>{
+   await pool!.request().query("EXEC sp_rename N'dbo.CutClubCustomerSession',N'CutClubCustomerSessionFixture'");
+   try{expect(await read()).toMatchObject({cutAuthConfigured:true,memberSessionSchemaReady:false,cancellationActivationReady:false});expect((await pool!.request().query("SELECT OBJECT_ID(N'dbo.CutClubCustomerSession',N'U') id")).recordset[0].id).toBeNull();}
+   finally{await pool!.request().query("EXEC sp_rename N'dbo.CutClubCustomerSessionFixture',N'CutClubCustomerSession'");}
+   await pool!.request().query("EXEC sp_rename N'dbo.CutClubCustomerSession.CreatedAtUtc',N'CreatedAtFixture',N'COLUMN'");
+   try{expect(await read()).toMatchObject({memberSessionSchemaReady:false,cancellationActivationReady:false});expect((await pool!.request().query("SELECT COL_LENGTH(N'dbo.CutClubCustomerSession',N'CreatedAtUtc') n")).recordset[0].n).toBeNull();}
+   finally{await pool!.request().query("EXEC sp_rename N'dbo.CutClubCustomerSession.CreatedAtFixture',N'CreatedAtUtc',N'COLUMN'");}
+   expect(await read()).toMatchObject({memberSessionSchemaReady:true,cancellationActivationReady:true});
  });
  it('rejects wrong tenant, foreign duplicate and extra active branch in CUT-only proof',async()=>{
    process.env.CUT_CLUB_AUTH_TENANT_ID='513d433e-f36b-1410-8820-009ec495c7e2';

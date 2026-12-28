@@ -1,4 +1,5 @@
 import 'server-only';
+import type {ConnectionPool} from 'mssql';
 import {getCurrentDbTarget,getDbConnectionInfo,getPool,sql} from '@/lib/db';
 import {cutClubTenant} from '@/lib/cut-club/memberOtp';
 import {assertInstalledMemberCancellationSchema,memberCancellationCapabilityEnabled} from '@/lib/booking/memberBookingCancellationGuard';
@@ -9,7 +10,7 @@ import {installedAppCodes,listTenantApps} from '@/platform/apps/tenantApps';
 
 type ReadinessFlags={
   localTarget:boolean;localSqlServer:boolean;databaseIdentityMatches:boolean;principalIdentityMatches:boolean;metadataVisible:boolean;
-  cutAuthConfigured:boolean;cutTenantMapped:boolean;cutCanonicalBranches:boolean;bookingEntitled:boolean;
+  cutAuthConfigured:boolean;memberSessionSchemaReady:boolean;cutTenantMapped:boolean;cutCanonicalBranches:boolean;bookingEntitled:boolean;
   cancellationEnabled:boolean;rescheduleEnabled:boolean;slotClaimsEnforced:boolean;
   cancellationSchemaReady:boolean;rescheduleSchemaReady:boolean;
   cancellationActivationReady:boolean;rescheduleActivationReady:boolean;
@@ -23,13 +24,67 @@ const explicitLocalLogin=()=>process.env.LOCAL_DB_USER||process.env.DB_USER||'';
 
 function resetDatabaseReadiness(r:ReadinessFlags){
   r.localSqlServer=false;r.databaseIdentityMatches=false;r.principalIdentityMatches=false;r.metadataVisible=false;
-  r.cutTenantMapped=false;r.cutCanonicalBranches=false;r.bookingEntitled=false;r.cancellationSchemaReady=false;r.rescheduleSchemaReady=false;
+  r.memberSessionSchemaReady=false;r.cutTenantMapped=false;r.cutCanonicalBranches=false;r.bookingEntitled=false;r.cancellationSchemaReady=false;r.rescheduleSchemaReady=false;
+}
+
+/** Exact signed session/device fields from reviewed member wallet and moderation schema.
+ * Metadata only. No token/account/customer rows, renewal, DDL or grants.
+ */
+async function installedMemberSessionSchema(db:ConnectionPool):Promise<boolean>{
+  const sqlResult=await db.request().query<{MemberSessionSchemaReady:number|boolean}>(`
+    SELECT CASE WHEN NOT EXISTS(
+      SELECT 1 FROM (VALUES
+        (N'dbo.CutClubCustomerSession',N'TokenDigest',N'char',64,NULL,0),
+        (N'dbo.CutClubCustomerSession',N'TenantId',N'uniqueidentifier',16,NULL,0),
+        (N'dbo.CutClubCustomerSession',N'AccountID',N'uniqueidentifier',16,NULL,0),
+        (N'dbo.CutClubCustomerSession',N'CreatedAtUtc',N'datetime2',NULL,3,0),
+        (N'dbo.CutClubCustomerSession',N'ExpiresAtUtc',N'datetime2',NULL,3,0),
+        (N'dbo.CutClubCustomerSession',N'RevokedAtUtc',N'datetime2',NULL,3,1),
+        (N'dbo.CutClubMemberAccount',N'AccountID',N'uniqueidentifier',16,NULL,0),
+        (N'dbo.CutClubMemberAccount',N'TenantId',N'uniqueidentifier',16,NULL,0),
+        (N'dbo.CutClubMemberAccount',N'PhoneNormalized',N'nvarchar',40,NULL,0),
+        (N'dbo.CutClubMemberAccount',N'LegacyClientID',N'int',4,NULL,1),
+        (N'dbo.CutClubMemberAccount',N'LinkStatus',N'varchar',24,NULL,0),
+        (N'dbo.CutClubMemberAccount',N'AccessStatus',N'varchar',16,NULL,0)
+      ) expected(TableName,ColumnName,TypeName,MaxLength,Scale,Nullable)
+      WHERE NOT EXISTS(
+        SELECT 1 FROM sys.columns c JOIN sys.types t ON t.user_type_id=c.user_type_id
+        WHERE c.object_id=OBJECT_ID(expected.TableName,N'U') AND c.name=expected.ColumnName AND t.name=expected.TypeName
+          AND (expected.MaxLength IS NULL OR c.max_length=expected.MaxLength)
+          AND (expected.Scale IS NULL OR c.scale=expected.Scale) AND c.is_nullable=expected.Nullable
+      )
+    ) AND EXISTS(SELECT 1 FROM sys.columns c JOIN sys.types t ON t.user_type_id=c.user_type_id WHERE c.object_id=OBJECT_ID(N'dbo.TblClient',N'U') AND c.name=N'ClientID' AND t.name=N'int')
+      AND EXISTS(SELECT 1 FROM sys.columns c JOIN sys.types t ON t.user_type_id=c.user_type_id WHERE c.object_id=OBJECT_ID(N'dbo.TblClient',N'U') AND c.name=N'TenantId' AND t.name=N'uniqueidentifier')
+      AND EXISTS(SELECT 1 FROM sys.columns c JOIN sys.types t ON t.user_type_id=c.user_type_id WHERE c.object_id=OBJECT_ID(N'dbo.TblClient',N'U') AND c.name=N'Mobile'
+        AND ((t.name IN(N'nvarchar',N'nchar') AND (c.max_length=-1 OR c.max_length>=24)) OR (t.name IN(N'varchar',N'char') AND (c.max_length=-1 OR c.max_length>=12))))
+      AND COL_LENGTH(N'dbo.Tenant',N'TenantId') IS NOT NULL AND COL_LENGTH(N'dbo.Tenant',N'Code') IS NOT NULL AND COL_LENGTH(N'dbo.Tenant',N'Status') IS NOT NULL
+      AND NOT EXISTS(
+        SELECT 1 FROM (VALUES (N'dbo.CutClubCustomerSession',N'TokenDigest'),(N'dbo.CutClubMemberAccount',N'AccountID')) expected(TableName,ColumnName)
+        WHERE NOT EXISTS(
+          SELECT 1 FROM sys.indexes i JOIN sys.index_columns ic ON ic.object_id=i.object_id AND ic.index_id=i.index_id
+          JOIN sys.columns c ON c.object_id=ic.object_id AND c.column_id=ic.column_id
+          WHERE i.object_id=OBJECT_ID(expected.TableName,N'U') AND i.is_unique=1 AND i.is_disabled=0 AND i.has_filter=0
+            AND ic.key_ordinal=1 AND c.name=expected.ColumnName
+            AND NOT EXISTS(SELECT 1 FROM sys.index_columns other WHERE other.object_id=i.object_id AND other.index_id=i.index_id AND other.key_ordinal>1)
+        )
+      ) AND EXISTS(
+        SELECT 1 FROM sys.indexes i
+        JOIN sys.index_columns ic1 ON ic1.object_id=i.object_id AND ic1.index_id=i.index_id AND ic1.key_ordinal=1
+        JOIN sys.columns c1 ON c1.object_id=ic1.object_id AND c1.column_id=ic1.column_id
+        JOIN sys.index_columns ic2 ON ic2.object_id=i.object_id AND ic2.index_id=i.index_id AND ic2.key_ordinal=2
+        JOIN sys.columns c2 ON c2.object_id=ic2.object_id AND c2.column_id=ic2.column_id
+        WHERE i.object_id=OBJECT_ID(N'dbo.CutClubMemberAccount',N'U') AND i.is_unique=1 AND i.is_disabled=0 AND i.has_filter=0
+          AND c1.name=N'TenantId' AND c2.name=N'PhoneNormalized'
+          AND NOT EXISTS(SELECT 1 FROM sys.index_columns other WHERE other.object_id=i.object_id AND other.index_id=i.index_id AND other.key_ordinal>2)
+      ) THEN 1 ELSE 0 END AS MemberSessionSchemaReady
+  `);
+  return sqlResult.recordset.length===1&&trueBit(sqlResult.recordset[0].MemberSessionSchemaReady);
 }
 
 export async function readMemberBookingReadiness():Promise<MemberBookingReadiness>{
   const r:ReadinessFlags={
     localTarget:false,localSqlServer:false,databaseIdentityMatches:false,principalIdentityMatches:false,metadataVisible:false,
-    cutAuthConfigured:false,cutTenantMapped:false,cutCanonicalBranches:false,bookingEntitled:false,
+    cutAuthConfigured:false,memberSessionSchemaReady:false,cutTenantMapped:false,cutCanonicalBranches:false,bookingEntitled:false,
     cancellationEnabled:memberCancellationCapabilityEnabled(),
     rescheduleEnabled:process.env.CUT_CLUB_MEMBER_RESCHEDULE_ENABLED==='true',
     slotClaimsEnforced:resolveBookingSlotClaimsMode()==='enforce',
@@ -70,6 +125,7 @@ export async function readMemberBookingReadiness():Promise<MemberBookingReadines
           }
           if(r.localSqlServer&&r.databaseIdentityMatches&&r.principalIdentityMatches&&r.metadataVisible&&getCurrentDbTarget()==='local'){
             // Same pool, no second getPool call or cached schema shortcut.
+            try{r.memberSessionSchemaReady=await installedMemberSessionSchema(db);}catch{/* inaccessible member metadata */}
             try{await assertInstalledMemberCancellationSchema(db);r.cancellationSchemaReady=true;}catch{/* missing/hidden metadata */}
             if(tenantId && process.env.CUT_CLUB_AUTH_TENANT_CODE){
               try{
@@ -111,7 +167,7 @@ export async function readMemberBookingReadiness():Promise<MemberBookingReadines
     }
   }catch{/* never return raw errors, values or credentials */}
   r.cancellationActivationReady=r.localTarget&&r.localSqlServer&&r.databaseIdentityMatches&&r.principalIdentityMatches&&r.metadataVisible&&
-    r.cutAuthConfigured&&r.cutTenantMapped&&r.cutCanonicalBranches&&r.bookingEntitled&&r.cancellationSchemaReady;
+    r.cutAuthConfigured&&r.memberSessionSchemaReady&&r.cutTenantMapped&&r.cutCanonicalBranches&&r.bookingEntitled&&r.cancellationSchemaReady;
   r.cancellationActiveReady=r.cancellationActivationReady&&r.cancellationEnabled;
   // Reschedule source/metadata variant is not yet accepted. Explicitly false, even with flags configured.
   return {ok:true,version:1,...r};
