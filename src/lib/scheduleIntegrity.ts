@@ -191,7 +191,7 @@ export async function getEmployeeBusyIntervals(args: {
   timer.mark('poolMs');
 
   const settings = args.settings ?? (await getGlobalTimingDefaults({
-    transaction: args.transaction,...(args.installedSchemaOnly?{installedSchemaOnly:true}:{}),
+    transaction: args.transaction,...(args.installedSchemaOnly?{installedSchemaOnly:true,strictBranchId:args.branchId??undefined}:{}),
   }));
   timer.mark('settingsMs');
   const defaultDur =
@@ -499,7 +499,7 @@ export async function assertEmployeeIntervalAvailable(args: {
   const now = args.now ?? new Date();
   const operationalDate = args.operationalDate ?? getCairoBusinessDate(now);
   const settings = await getGlobalTimingDefaults({
-    transaction: args.transaction,...(args.installedSchemaOnly?{installedSchemaOnly:true}:{}),
+    transaction: args.transaction,...(args.installedSchemaOnly?{installedSchemaOnly:true,strictBranchId:args.branchId??undefined}:{}),
   });
   timer.mark('settingsMs');
 

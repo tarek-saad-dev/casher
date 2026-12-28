@@ -216,7 +216,7 @@ export async function loadEmployeeDayPlanInputsBatch(args: {
     });
     const attendanceBundle = await loadAttendanceAndAbsentBatch(db, empIds, businessDate,strict);
     const dayOffEmpIds = await loadDayOffEmpIdsBatch(db, empIds, businessDate,strict);
-    const settings = await getGlobalTimingDefaults({ transaction,installedSchemaOnly:strict });
+    const settings = await getGlobalTimingDefaults({ transaction,installedSchemaOnly:strict,strictBranchId:branchId??undefined });
     const timezone = settings.timezone || SALON_TZ;
     const dailyAdjustmentsMap = await loadDailyAdjustmentsBatch({
       branchId,

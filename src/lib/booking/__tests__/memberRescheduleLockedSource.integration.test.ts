@@ -87,7 +87,7 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       ALTER TABLE dbo.Bookings ADD UpdatedAt DATETIME2 NULL;
       ALTER TABLE dbo.TblBranch ADD IsActive BIT,PublicBookingEnabled BIT,LifecycleStatus NVARCHAR(30);
       CREATE TABLE dbo.QueueBookingSettings(BranchID INT,SalonName NVARCHAR(50),Timezone NVARCHAR(50),Currency NVARCHAR(10),BookingEnabled BIT,AllowSpecificBarber BIT,AllowNearestBarber BIT,DefaultMode NVARCHAR(30),SlotIntervalMinutes INT,MaxBookingDaysAhead INT,MinNoticeMinutes INT,DefaultServiceDurationMinutes INT,DefaultServiceMinutes INT);
-      INSERT dbo.QueueBookingSettings VALUES(1,N'CUT Fixture',N'Africa/Cairo',N'EGP',1,1,1,N'specific',15,14,30,30,30);
+      INSERT dbo.QueueBookingSettings VALUES(1,N'CUT Fixture',N'Africa/Cairo',N'EGP',1,1,1,N'specific',15,14,30,30,30),(0,N'Other fixture',N'Asia/Tokyo',N'JPY',0,0,0,N'nearest',30,1,120,90,90);
       CREATE TABLE dbo.TblEmp(EmpID INT PRIMARY KEY,TenantId UNIQUEIDENTIFIER,EmpName NVARCHAR(80),Job NVARCHAR(50),isActive BIT,EmploymentType NVARCHAR(40),IsAttendanceExempt BIT,DefaultCheckInTime TIME,DefaultCheckOutTime TIME);
       INSERT dbo.TblEmp VALUES(9,'413d433e-f36b-1410-8820-009ec495c7e1',N'Kareem',N'Barber',1,N'full_time',0,'09:00','23:00');
       CREATE TABLE dbo.TblEmpBranchAssignment(EmpID INT,BranchID INT,IsActive BIT,CanReceiveBookings BIT,EffectiveFrom DATE,EffectiveTo DATE NULL);

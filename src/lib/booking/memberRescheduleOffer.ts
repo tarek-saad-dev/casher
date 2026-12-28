@@ -24,7 +24,7 @@ function validTarget(v:Target){return typeof v.bookingCode==='string'&&/^BK-[A-Z
   digest(v.sourceRevision)&&digest(v.serviceTermsFingerprint)&&isBusinessDateString(v.workDate)&&isHhmm(v.time)&&
   (v.dayOffset===0||v.dayOffset===1)&&positive(v.startMs)&&positive(v.endMs)&&v.endMs>v.startMs&&v.endMs<=8640000000000000;
 }
-export function mintMemberRescheduleOffer(binding:Binding,target:Target,env:OfferEnvironment=process.env,nowMs=Date.now()){
+export function mintMemberRescheduleOffer(binding:Binding,target:Target,env:OfferEnvironment={SESSION_SECRET:process.env.SESSION_SECRET},nowMs=Date.now()){
   if(!validTarget(target)||!positive(nowMs))throw Error('OFFER_INVALID');
   const k=key(env);
   const body={v:1,owner:ownerTag(k,binding),bookingCode:target.bookingCode,sourceRevision:target.sourceRevision,
@@ -33,7 +33,7 @@ export function mintMemberRescheduleOffer(binding:Binding,target:Target,env:Offe
   const encoded=Buffer.from(JSON.stringify(body)).toString('base64url');
   return {token:encoded+'.'+mac(k,'member-reschedule-offer-v1',encoded),expiresAtMs:body.expiresAtMs};
 }
-export function verifyMemberRescheduleOffer(binding:Binding,token:unknown,env:OfferEnvironment=process.env,nowMs=Date.now()):{approvedOffer:Offer;offerFingerprint:string}{
+export function verifyMemberRescheduleOffer(binding:Binding,token:unknown,env:OfferEnvironment={SESSION_SECRET:process.env.SESSION_SECRET},nowMs=Date.now()):{approvedOffer:Offer;offerFingerprint:string}{
   const reject=()=>Error('OFFER_INVALID');
   if(typeof token!=='string'||token.length>2048||!positive(nowMs)||!/^[-_A-Za-z0-9]+\.[-_A-Za-z0-9]{43}$/.test(token))throw reject();
   const k=key(env),[encoded,sig]=token.split('.');

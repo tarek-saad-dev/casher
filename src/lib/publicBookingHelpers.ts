@@ -345,12 +345,13 @@ let globalTimingCacheState: PublicSettingsCacheState = {
 async function loadGlobalTimingDefaultsFromDb(
   db?: Awaited<ReturnType<typeof getPool>> | Transaction,
   installedSchemaOnly=false,
+  strictBranchId?:number,
 ): Promise<PublicSettings> {
   try {
     const conn = (db ?? (await getPool())) as Awaited<ReturnType<typeof getPool>>;
-    const res = await conn
-      .request()
-      .query(
+    const req=conn.request();
+    if(installedSchemaOnly){if(!Number.isSafeInteger(strictBranchId)||!strictBranchId||strictBranchId<=0)throw Error('SCHEDULE_SCHEMA_UNPROVEN');req.input('strictBranchId',sql.Int,strictBranchId);}
+    const res=await req.query(
         `
       SELECT TOP 1
         ISNULL(SalonName, N'Cut Salon') AS SalonName,
@@ -365,6 +366,7 @@ async function loadGlobalTimingDefaultsFromDb(
         ISNULL(MinNoticeMinutes, 30) AS MinNoticeMinutes,
         ISNULL(DefaultServiceDurationMinutes, ISNULL(DefaultServiceMinutes, 30)) AS DefaultServiceDurationMinutes
       FROM [dbo].[QueueBookingSettings]
+      ${installedSchemaOnly?'WHERE BranchID=@strictBranchId':''}
       ORDER BY BranchID
     `,
       )
@@ -392,10 +394,11 @@ async function loadGlobalTimingDefaultsFromDb(
 export async function getGlobalTimingDefaults(opts?: {
   transaction?: Transaction;
   installedSchemaOnly?: boolean;
+  strictBranchId?:number;
 }): Promise<PublicSettings> {
   if(opts?.installedSchemaOnly&&!opts.transaction)throw Error('SCHEDULE_SCHEMA_UNPROVEN');
   if (opts?.transaction) {
-    return loadGlobalTimingDefaultsFromDb(opts.transaction,opts.installedSchemaOnly);
+    return loadGlobalTimingDefaultsFromDb(opts.transaction,opts.installedSchemaOnly,opts.strictBranchId);
   }
 
   const state = globalTimingCacheState;
