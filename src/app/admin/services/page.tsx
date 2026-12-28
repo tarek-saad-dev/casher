@@ -1,4 +1,5 @@
 'use client';
+import BookingRecommendationEditor from '@/components/catalog/BookingRecommendationEditor';
 
 import { canonicalCatalogKind, type CatalogItemKind } from '@/lib/catalog/catalogItemKind';
 
@@ -117,6 +118,9 @@ interface BarberDurationItem {
 interface Category {
   CatID: number;
   CatName: string;
+  CatNameAr?: string;
+  CatNameEn?: string;
+  hasExplicitDisplayNames?: boolean;
   ServiceCount: number;
   SortOrder: number;
 }
@@ -154,6 +158,8 @@ function emptyExecutionStep(): ExecutionStepDraft {
 
 interface CategoryFormData {
   CatName: string;
+  CatNameAr: string;
+  CatNameEn: string;
   Description?: string;
   isActive: boolean;
 }
@@ -305,6 +311,8 @@ export default function ServicesManagementPage() {
   const [positionDrafts, setPositionDrafts] = useState<Record<number, string>>({});
   const [categoryFormData, setCategoryFormData] = useState<CategoryFormData>({
     CatName: '',
+    CatNameAr: '',
+    CatNameEn: '',
     Description: '',
     isActive: true,
   });
@@ -599,6 +607,8 @@ export default function ServicesManagementPage() {
       setEditingCategory(category);
       setCategoryFormData({
         CatName: category.CatName,
+        CatNameAr: category.CatNameAr ?? category.CatName,
+        CatNameEn: category.CatNameEn ?? category.CatName,
         Description: '',
         isActive: true,
       });
@@ -606,6 +616,8 @@ export default function ServicesManagementPage() {
       setEditingCategory(null);
       setCategoryFormData({
         CatName: '',
+        CatNameAr: '',
+        CatNameEn: '',
         Description: '',
         isActive: true,
       });
@@ -619,6 +631,10 @@ export default function ServicesManagementPage() {
       return;
     }
 
+    if(!categoryFormData.CatNameAr.trim()||!categoryFormData.CatNameEn.trim()) {
+      setError('اكتب اسم العرض العربي والإنجليزي للفئة');
+      return;
+    }
     setCategorySaving(true);
     try {
       const url = editingCategory 
@@ -630,7 +646,7 @@ export default function ServicesManagementPage() {
       const response = await fetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(categoryFormData),
+        body: JSON.stringify(editingCategory ? {CatNameAr:categoryFormData.CatNameAr,CatNameEn:categoryFormData.CatNameEn} : categoryFormData),
       });
 
       const data = await response.json();
@@ -1475,7 +1491,9 @@ export default function ServicesManagementPage() {
                         {theme.emoji}
                       </div>
                       <div className="min-w-0">
-                        <h4 style={{ fontWeight: 700, fontSize: 14, color: theme.color }}>{category.CatName}</h4>
+                        <h4 style={{ fontWeight: 700, fontSize: 14, color: theme.color }}>{category.CatNameAr || category.CatName}</h4>
+                        {!!category.CatNameEn && <p className="text-xs text-muted-foreground" dir="ltr">{category.CatNameEn}</p>}
+                        {!category.hasExplicitDisplayNames && <p className="text-[10px] text-muted-foreground">أسماء عرض افتراضية؛ يمكن تعديلها</p>}
                         <p className="text-xs text-muted-foreground mt-0.5">
                           <span style={{ fontWeight: 600, color: theme.color }}>{category.ServiceCount}</span>
                           {' '}خدمة
@@ -1604,6 +1622,9 @@ export default function ServicesManagementPage() {
                 </div>
               )}
             </div>
+            {editingService && (canonicalCatalogKind(editingService.ProType) ?? canonicalCatalogKind(editingService.CatType)) === 'serv' && (
+              <BookingRecommendationEditor key={editingService.ProID} serviceId={editingService.ProID}/>
+            )}
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <Label htmlFor="imageUrl" className="flex items-center gap-2">
@@ -1996,14 +2017,24 @@ export default function ServicesManagementPage() {
           </DialogHeader>
           <div className="space-y-4">
             <div>
-              <Label htmlFor="categoryName">اسم الفئة *</Label>
+              <Label htmlFor="categoryName">اسم التصنيف الداخلي *</Label>
               <Input
                 id="categoryName"
                 value={categoryFormData.CatName}
+                readOnly={!!editingCategory}
                 onChange={(e) => setCategoryFormData({...categoryFormData, CatName: e.target.value})}
                 className="bg-muted border-border text-foreground"
                 placeholder="أدخل اسم الفئة"
               />
+              <p className="text-xs text-muted-foreground mt-1">الاسم الداخلي يبقى ثابتًا عند تعديل أسماء العرض.</p>
+            </div>
+            <div>
+              <Label htmlFor="categoryNameAr">اسم العرض بالعربي *</Label>
+              <Input id="categoryNameAr" dir="rtl" maxLength={200} value={categoryFormData.CatNameAr} onChange={e=>setCategoryFormData({...categoryFormData,CatNameAr:e.target.value})} placeholder="بروتين الشعر" className="bg-muted border-border text-foreground"/>
+            </div>
+            <div>
+              <Label htmlFor="categoryNameEn">اسم العرض بالإنجليزي *</Label>
+              <Input id="categoryNameEn" dir="ltr" maxLength={200} value={categoryFormData.CatNameEn} onChange={e=>setCategoryFormData({...categoryFormData,CatNameEn:e.target.value})} placeholder="Hair Protein" className="bg-muted border-border text-foreground"/>
             </div>
             <div>
               <Label htmlFor="categoryDescription">الوصف</Label>

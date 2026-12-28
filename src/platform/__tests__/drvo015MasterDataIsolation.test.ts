@@ -248,6 +248,13 @@ describe('DRVO-015 two-tenant master-data isolation', () => {
     await seedTwoTenants();
     const touching = fake().statements.filter((s) => /\b(TblClient|TblPro|TblCat|TblServicePackage\w*)\b/.test(s));
     expect(touching.length).toBeGreaterThan(0);
-    for (const s of touching) expect(s, s).toMatch(/TenantId/);
+    // This exact schema-only SELECT describes shared column availability, not tenant rows.
+    // All other statements touching master-data tables still require tenant scoping.
+    const metadataOnly = "SELECT CASE WHEN COL_LENGTH(N'TblCat', N'CatNameAr') IS NOT NULL AND COL_LENGTH(N'TblCat', N'CatNameEn') IS NOT NULL THEN 1 ELSE 0 END AS names, CASE WHEN COL_LENGTH(N'TblCat', N'SortOrder') IS NOT NULL THEN 1 ELSE 0 END AS sortOrder";
+    const metadata = touching.filter((s) => s === metadataOnly);
+    expect(metadata.length).toBeGreaterThan(0);
+    const businessStatements = touching.filter((s) => s !== metadataOnly);
+    expect(businessStatements.length).toBeGreaterThan(0);
+    for (const s of businessStatements) expect(s, s).toMatch(/TenantId/);
   });
 });

@@ -1,6 +1,8 @@
 import { NextResponse, NextRequest } from 'next/server';
 import { getPool, sql } from '@/lib/db';
-import { ensureTblCatSortOrderColumn } from '@/lib/migrations/ensureCategorySortOrder';
+import { categoryDisplayColumns } from '@/lib/catalog/categoryDisplayColumns';
+import { categoryDisplayWire, parseCategoryDisplayWrite } from '@/lib/catalog/categoryDisplayNames';
+import { invalidatePublicBookingServicesCache } from '@/lib/booking/publicBookingServices';
 import { authenticate, isAuthResult, requirePageAccess } from '@/lib/api-auth';
 import { findCategoryReferences, categoryInUseMessage } from '@/lib/categories/categoryDeleteGuard';
 
@@ -23,14 +25,24 @@ export async function PUT(
     }
 
     const body = await req.json();
+    if(!body||typeof body!=='object'||Array.isArray(body))return NextResponse.json({error:'بيانات الفئة غير صالحة'},{status:400});
     const { CatName, SortOrder } = body;
+    const labels=parseCategoryDisplayWrite(body);
+    if(labels===null)return NextResponse.json({error:'أدخل اسم العرض العربي والإنجليزي معًا (200 حرف كحد أقصى)'},{status:400});
+    if(labels){
+      const manager=await requirePageAccess('/admin/services');
+      if(!isAuthResult(manager))return manager;
+      if(manager.tenantId!==auth.tenantId)return NextResponse.json({error:'غير مصرح'},{status:403});
+    }
 
     if (CatName !== undefined && (!CatName || !String(CatName).trim())) {
       return NextResponse.json({ error: 'اسم الفئة مطلوب' }, { status: 400 });
     }
 
     const db = await getPool();
-    const hasSortOrder = await ensureTblCatSortOrderColumn(db);
+    const columns=await categoryDisplayColumns(db);
+    const hasSortOrder=columns.sortOrder;
+    if(labels&&!columns.names)return NextResponse.json({error:'تحديث أسماء الفئات غير متاح بعد'},{status:503});
 
     const sets: string[] = [];
     const request = db.request()
@@ -50,13 +62,16 @@ export async function PUT(
       request.input('SortOrder', Math.trunc(SortOrder));
     }
 
+    if(labels){
+      sets.push('CatNameAr = @CatNameAr','CatNameEn = @CatNameEn');
+      request.input('CatNameAr',sql.NVarChar(200),labels.ar).input('CatNameEn',sql.NVarChar(200),labels.en);
+    }
+
     if (sets.length === 0) {
       return NextResponse.json({ error: 'لا توجد حقول للتحديث' }, { status: 400 });
     }
 
-    const outputCols = hasSortOrder
-      ? 'INSERTED.CatID, INSERTED.CatName, INSERTED.SortOrder'
-      : 'INSERTED.CatID, INSERTED.CatName';
+    const outputCols = 'INSERTED.CatID, INSERTED.CatName'+(hasSortOrder?', INSERTED.SortOrder':'')+(columns.names?', INSERTED.CatNameAr, INSERTED.CatNameEn':'');
 
     const result = await request.query(`
       UPDATE [dbo].[TblCat]
@@ -70,6 +85,7 @@ export async function PUT(
     }
 
     const updatedCategory = result.recordset[0];
+    invalidatePublicBookingServicesCache();
 
     const serviceCountResult = await db
       .request()
@@ -84,6 +100,7 @@ export async function PUT(
     return NextResponse.json({
       CatID: updatedCategory.CatID,
       CatName: updatedCategory.CatName,
+      ...categoryDisplayWire(updatedCategory),
       SortOrder: hasSortOrder ? Number(updatedCategory.SortOrder) || 0 : 0,
       ServiceCount: serviceCountResult.recordset[0].ServiceCount,
     });

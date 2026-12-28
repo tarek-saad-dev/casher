@@ -52,6 +52,9 @@ import { bookingOfferEventsMigration } from './058-booking-offer-events';
 import { cutPassMigration } from './059-cut-pass';
 import { cutClubSchoolsMigration } from './060-cut-club-schools';
 import { cutStoreCommerceMigration } from './061-cut-store-commerce';
+import { categoryBilingualNamesMigration } from './062-category-bilingual-names';
+import { bookingRecommendationRankMigration } from './063-booking-recommendation-rank';
+import { bookingBarberDisplayNamesMigration } from './064-booking-barber-display-names';
 import { drvoModuleRequiredMigrationsFromManifest } from '../../../src/platform/drvo/moduleManifest';
 
 /** Ordered DRVO migration manifest — single source of truth for migration order. */
@@ -109,6 +112,9 @@ export const DRVO_MIGRATIONS: DrvoMigrationDefinition[] = [
   cutPassMigration,
   cutClubSchoolsMigration,
   cutStoreCommerceMigration,
+  categoryBilingualNamesMigration,
+  bookingRecommendationRankMigration,
+  bookingBarberDisplayNamesMigration,
 ];
 
 export function assertDrvoMigrationManifestValid(): void {

@@ -1,5 +1,6 @@
 'use client';
 import { EmployeeExpensePolicyControl } from './EmployeeExpensePolicyControl';
+import EmployeeBookingDisplayNameEditor from './EmployeeBookingDisplayNameEditor';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -441,6 +442,8 @@ export default function EmployeeHrFormModal({
       }
 
       if (!employee) throw new Error('الموظف غير محدد');
+      // The booking-only editor owns public labels; a normal HR save cannot restore a stale name.
+      delete hrPayload.empNameEn;
 
       const res = await fetch(`/api/employees/${employee.EmpID}`, {
         method: 'PATCH',
@@ -548,7 +551,7 @@ export default function EmployeeHrFormModal({
                   placeholder="مثال: محمد"
                 />
               </div>
-              <div className="space-y-1.5">
+              {mode==='create'&&<div className="space-y-1.5">
                 <Label>اسم الموظف (إنجليزي)</Label>
                 <Input
                   value={form.empNameEn}
@@ -559,7 +562,8 @@ export default function EmployeeHrFormModal({
                 <p className="text-[11px] text-muted-foreground">
                   يظهر في موقع الحجز بالإنجليزية (`nameEn` في الـ API)
                 </p>
-              </div>
+              </div>}
+              {mode==='edit'&&employee?.EmpID&&open?<div className="sm:col-span-2"><EmployeeBookingDisplayNameEditor key={employee.EmpID} employeeId={employee.EmpID}/></div>:null}
 
               <div className="space-y-1.5">
                 <Label>ترتيب الظهور في موقع الحجز</Label>

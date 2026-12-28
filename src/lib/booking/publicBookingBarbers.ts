@@ -53,6 +53,7 @@ import {
   tblEmpDisplaySortOrderSelect,
 } from '@/lib/migrations/ensureEmployeeDisplaySortOrder';
 import { getBarberNameEnByArabicName } from '@/lib/barberImages';
+import { bookingDisplayNameColumns, bookingDisplayNameArSelect, resolveBookingDisplayNameAr } from '@/lib/hr/bookingDisplayNames';
 
 export {
   isEmployeeEligibleForPublicBooking,
@@ -190,7 +191,7 @@ export type PublicBarberCalendarResponse = {
 
 export type PublicBarberLocationResponse = {
   ok: true;
-  barber: { empId: number; nameAr: string; name: string };
+  barber: { empId: number; nameAr: string; nameEn?:string|null; name: string };
   date: string;
   isWorking: boolean;
   status: PublicBarberCalendarStatus;
@@ -212,6 +213,7 @@ type CandidateRow = {
   EmpID: number;
   EmpName: string;
   EmpNameEn: string | null;
+  BookingDisplayNameAr?: string | null;
   Job: string | null;
   ImageUrl: string | null;
   DisplaySortOrder: number;
@@ -301,6 +303,7 @@ async function loadAssignmentCandidates(day: string, tenantId: string): Promise<
   const hasSort = await ensureTblEmpDisplaySortOrderColumn(db);
   const imageUrlCol = tblEmpImageUrlSelect(hasImageUrl);
   const nameEnCol = tblEmpNameEnSelect(hasNameEn);
+  const nameArCol=bookingDisplayNameArSelect((await bookingDisplayNameColumns(db)).ar,'e');
   const sortCol = tblEmpDisplaySortOrderSelect(hasSort);
   const orderBySort = hasSort
     ? 'ISNULL(e.DisplaySortOrder, 999),'
@@ -314,6 +317,7 @@ async function loadAssignmentCandidates(day: string, tenantId: string): Promise<
       e.EmpID, e.EmpName, e.Job,
       ${imageUrlCol},
       ${nameEnCol},
+      ${nameArCol},
       ${sortCol},
       b.BranchID, b.BranchCode, b.BranchName,
       a.CanReceiveBookings,
@@ -338,6 +342,7 @@ async function loadAssignmentCandidates(day: string, tenantId: string): Promise<
 async function loadPublicEmployeeOrThrow(empId: number, tenantId: string): Promise<{
   empId: number;
   name: string;
+  nameAr: string;
   nameEn: string | null;
   imageUrl: string | null;
 }> {
@@ -353,12 +358,13 @@ async function loadPublicEmployeeOrThrow(empId: number, tenantId: string): Promi
   const nameEnSelect = hasNameEn
     ? 'EmpNameEn'
     : 'CAST(NULL AS NVARCHAR(200)) AS EmpNameEn';
+  const nameArSelect=bookingDisplayNameArSelect((await bookingDisplayNameColumns(db)).ar);
   const res = await db
     .request()
     .input('empId', sql.Int, empId)
     .input('tenantId', sql.UniqueIdentifier, tenantId)
     .query(`
-      SELECT EmpID, EmpName, ISNULL(isActive, 1) AS isActive, Job, ${imageSelect}, ${nameEnSelect}
+      SELECT EmpID, EmpName, ISNULL(isActive, 1) AS isActive, Job, ${imageSelect}, ${nameEnSelect}, ${nameArSelect}
       FROM dbo.TblEmp WHERE EmpID = @empId AND TenantId = @tenantId
     `);
   const row = res.recordset[0];
@@ -387,6 +393,7 @@ async function loadPublicEmployeeOrThrow(empId: number, tenantId: string): Promi
   return {
     empId,
     name,
+    nameAr:resolveBookingDisplayNameAr(row.BookingDisplayNameAr,name),
     nameEn: resolvePublicBarberNameEn(row.EmpNameEn, name),
     imageUrl: resolveBarberPublicImageUrl(row.ImageUrl, name),
   };
@@ -395,15 +402,16 @@ async function loadPublicEmployeeOrThrow(empId: number, tenantId: string): Promi
 function toWireBarber(args: {
   empId: number;
   name: string;
+  nameAr?: string | null;
   nameEn?: string | null;
   serviceIds: number[];
   branches: PublicBarberBranchWire[];
   imageUrl?: string | null;
   displaySortOrder?: number | null;
 }): PublicBarberWire {
-  const nameAr = args.name;
-  const nameEn = resolvePublicBarberNameEn(args.nameEn, nameAr);
-  const imageUrl = resolveBarberPublicImageUrl(args.imageUrl, nameAr);
+  const nameAr = resolveBookingDisplayNameAr(args.nameAr,args.name);
+  const nameEn = resolvePublicBarberNameEn(args.nameEn, args.name);
+  const imageUrl = resolveBarberPublicImageUrl(args.imageUrl, args.name);
   const displaySortOrder = coerceDisplaySortOrder(args.displaySortOrder);
   return {
     empId: args.empId,
@@ -491,6 +499,7 @@ export async function listPublicBookingBarbers(args: {
     {
       empId: number;
       name: string;
+      nameAr:string;
       nameEn: string | null;
       imageUrl: string | null;
       displaySortOrder: number;
@@ -533,6 +542,7 @@ export async function listPublicBookingBarbers(args: {
       entry = {
         empId,
         name: String(row.EmpName),
+        nameAr:resolveBookingDisplayNameAr(row.BookingDisplayNameAr,String(row.EmpName)),
         nameEn: row.EmpNameEn ?? null,
         imageUrl: row.ImageUrl ?? null,
         displaySortOrder: coerceDisplaySortOrder(row.DisplaySortOrder),
@@ -580,6 +590,7 @@ export async function listPublicBookingBarbers(args: {
     const wire = toWireBarber({
       empId: entry.empId,
       name: entry.name,
+      nameAr:entry.nameAr,
       nameEn: entry.nameEn,
       imageUrl: entry.imageUrl,
       displaySortOrder: entry.displaySortOrder,
@@ -841,9 +852,9 @@ export async function getPublicBarberCalendar(args: {
     ok: true,
     barber: {
       empId: emp.empId,
-      nameAr: emp.name,
+      nameAr: emp.nameAr,
       nameEn: emp.nameEn,
-      name: emp.name,
+      name: emp.nameAr,
       imageUrl: emp.imageUrl,
     },
     from: args.from,
@@ -895,7 +906,7 @@ export async function getPublicBarberLocation(args: {
   if (!day.isWorking || !day.branches[0]) {
     const off: PublicBarberLocationResponse = {
       ok: true,
-      barber: { empId: emp.empId, nameAr: emp.name, name: emp.name },
+      barber: { empId: emp.empId, nameAr: emp.nameAr, nameEn:emp.nameEn, name: emp.nameAr },
       date: args.date,
       isWorking: false,
       status: day.status,
@@ -918,7 +929,7 @@ export async function getPublicBarberLocation(args: {
 
   const value: PublicBarberLocationResponse = {
     ok: true,
-    barber: { empId: emp.empId, nameAr: emp.name, name: emp.name },
+    barber: { empId: emp.empId, nameAr: emp.nameAr, nameEn:emp.nameEn, name: emp.nameAr },
     date: args.date,
     isWorking: true,
     status: 'presence_only',
@@ -995,6 +1006,7 @@ export async function getPublicBarberProfileById(args: {
   const barber = toWireBarber({
     empId: emp.empId,
     name: emp.name,
+    nameAr:emp.nameAr,
     nameEn,
     imageUrl,
     displaySortOrder: sortFromAssignment?.DisplaySortOrder,
@@ -1019,6 +1031,7 @@ export function assemblePublicBarbersFromCandidates(
   rows: Array<{
     empId: number;
     name: string;
+    nameAr?:string|null;
     nameEn?: string | null;
     branchCode: string;
     branchName: string;
@@ -1034,6 +1047,7 @@ export function assemblePublicBarbersFromCandidates(
       entry = toWireBarber({
         empId: row.empId,
         name: row.name,
+        nameAr:row.nameAr,
         nameEn: row.nameEn,
         imageUrl: row.imageUrl,
         displaySortOrder: row.displaySortOrder,

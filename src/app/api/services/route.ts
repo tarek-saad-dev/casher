@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getPool, sql } from '@/lib/db';
+import { categoryDisplayColumns, categoryDisplaySelect } from '@/lib/catalog/categoryDisplayColumns';
+import { categoryDisplayWire } from '@/lib/catalog/categoryDisplayNames';
 import { ensureTblProImageUrlColumn, tblProImageUrlSelect } from '@/lib/migrations/ensureServiceImageUrl';
 import { invalidatePublicBookingServicesCache } from '@/lib/booking/publicBookingServices';
 import { authenticate, isAuthResult } from '@/lib/api-auth';
@@ -62,6 +64,9 @@ type ServiceRow = {
   Bonus?: number | null;
   CatID: number | null;
   CatName: string | null;
+  CatNameAr?:string|null;
+  CatNameEn?:string|null;
+  CategorySortOrder?:number|null;
   CatType?: string | null;
   ProType?: string | null;
   SalesCount?: number;
@@ -90,6 +95,8 @@ function toOpsService(row: ServiceRow) {
     isDeleted: row.isDeleted,
     CatID: row.CatID,
     CatName: row.CatName ?? null,
+    ...categoryDisplayWire(row),
+    CategorySortOrder:row.CategorySortOrder??null,
     CatType: row.CatType ?? null,
   };
 }
@@ -108,10 +115,14 @@ export async function GET(req: NextRequest) {
     const db = await getPool();
     const hasImageUrl = await ensureTblProImageUrlColumn(db);
     const imageUrlCol = tblProImageUrlSelect(hasImageUrl);
+    const columns=await categoryDisplayColumns(db);
+    const categoryRank=columns.sortOrder?'c.SortOrder AS CategorySortOrder':'CAST(NULL AS INT) AS CategorySortOrder';
+    const categoryOrder=columns.sortOrder?'CASE WHEN p.CatID IS NULL THEN 1 ELSE 0 END, ISNULL(c.SortOrder,999999), p.CatID':'p.CatID';
     const result = await db.request().input('tenantId', sql.UniqueIdentifier, auth.tenantId).query(`
       SELECT
         p.ProID, p.ProName, p.ProNameAr, p.SPrice1, p.Bonus,
         p.CatID, c.CatName, c.CatType,
+        ${categoryDisplaySelect(columns.names)}, ${categoryRank},
         ISNULL(p.ProType, '') AS ProType,
         ISNULL(pop.SalesCount, 0) AS SalesCount,
         p.isDeleted,
@@ -125,7 +136,7 @@ export async function GET(req: NextRequest) {
         GROUP BY ProID
       ) pop ON p.ProID = pop.ProID
       WHERE p.TenantId = @tenantId
-      ORDER BY p.CatID, ISNULL(pop.SalesCount, 0) DESC, p.ProName
+      ORDER BY ${categoryOrder}, ISNULL(pop.SalesCount, 0) DESC, p.ProName
     `);
 
     let rows = result.recordset as ServiceRow[];
@@ -150,7 +161,7 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    return NextResponse.json(rows);
+    return NextResponse.json(rows.map(row=>({...row,...categoryDisplayWire(row)})));
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Unknown error';
     console.error('[api/services] GET error:', message);
