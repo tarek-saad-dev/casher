@@ -1,6 +1,7 @@
 {
-  "action": "PLAN",
+  "action": "BACKUP",
   "requested_by": "tarek-saad-dev",
   "pr_number": 913,
-  "target_sha": "db8913ce1beebb6d34e8796bf99eb92f13d61ea6"
+  "target_sha": "db8913ce1beebb6d34e8796bf99eb92f13d61ea6",
+  "approval": "TAREK_APPROVED_PRODUCTION_BACKUP"
 }
