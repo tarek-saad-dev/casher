@@ -106,8 +106,7 @@ export async function validateEmployeeSupportsServices(args: {
     return result;
   }
 
-  const db = args.pool ?? (await getPool());
-  const request = transaction ? new sql.Request(transaction) : db.request();
+  const request = transaction ? new sql.Request(transaction) : (args.pool ?? await getPool()).request();
   normalized.forEach((id, i) => request.input(`svc${i}`, sql.Int, id));
   const placeholders = normalized.map((_, i) => `@svc${i}`).join(',');
 

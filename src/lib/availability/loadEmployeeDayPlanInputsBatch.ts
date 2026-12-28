@@ -23,6 +23,7 @@ import {
 import { getGlobalTimingDefaults } from '@/lib/publicBookingHelpers';
 import { SALON_TZ } from '@/lib/businessDate';
 import { loadDailyAdjustmentsBatch } from '@/lib/availability/loadDailyAdjustmentsBatch';
+import {readInstalledLegacyDayOffSchema} from '@/lib/availability/installedLegacyDayOffSchema';
 import type { EmployeeDailyAdjustment } from '@/lib/availability/dailyAdjustments';
 import {
   branchDayHoursEnabled,
@@ -74,6 +75,7 @@ async function loadAttendanceAndAbsentBatch(
   db: Awaited<ReturnType<typeof getPool>>,
   empIds: number[],
   businessDate: string,
+  installedSchemaOnly=false,
 ): Promise<{
   attendanceMap: Map<number, DayPlanAttendanceState>;
   absentEmpIds: Set<number>;
@@ -95,6 +97,7 @@ async function loadAttendanceAndAbsentBatch(
       `);
     for (const row of res.recordset) {
       const empId = Number(row.EmpID);
+      if(installedSchemaOnly && (attendanceMap.has(empId)||!['present','late','earlyleave','absent','dayoff','excused'].includes(String(row.Status??'').trim().toLowerCase())))throw Error('SCHEDULE_SCHEMA_UNPROVEN');
       attendanceMap.set(empId, {
         status: row.Status ?? null,
         checkInTime: row.CheckInTime ?? null,
@@ -104,7 +107,8 @@ async function loadAttendanceAndAbsentBatch(
         absentEmpIds.add(empId);
       }
     }
-  } catch {
+  } catch(err) {
+    if(installedSchemaOnly)throw err;
     /* optional table */
   }
   return { attendanceMap, absentEmpIds };
@@ -114,9 +118,11 @@ async function loadDayOffEmpIdsBatch(
   db: Awaited<ReturnType<typeof getPool>>,
   empIds: number[],
   businessDate: string,
+  installedSchemaOnly=false,
 ): Promise<Set<number>> {
   const dayOffEmpIds = new Set<number>();
   if (!empIds.length) return dayOffEmpIds;
+  if(installedSchemaOnly && await readInstalledLegacyDayOffSchema(db)==='absent')return dayOffEmpIds;
   try {
     const res = await db
       .request()
@@ -128,7 +134,8 @@ async function loadDayOffEmpIdsBatch(
     for (const row of res.recordset) {
       dayOffEmpIds.add(Number(row.EmpID));
     }
-  } catch {
+  } catch(err) {
+    if(installedSchemaOnly)throw err;
     /* optional table */
   }
   return dayOffEmpIds;
@@ -142,9 +149,11 @@ async function loadBranchDayHours(
   db: Awaited<ReturnType<typeof getPool>>,
   branchId: number | null,
   businessDate: string,
+  installedSchemaOnly=false,
 ): Promise<BranchDayHours | null> {
   if (branchId == null || !branchDayHoursEnabled()) return null;
   try {
+    if(installedSchemaOnly){const r=await db.request().query("SELECT OBJECT_ID(N'dbo.TblBranchExceptionalHours',N'U') AS ObjectId");if(!r.recordset[0]?.ObjectId)throw Error('SCHEDULE_SCHEMA_UNPROVEN');}
     const res = await db
       .request()
       .input('branchId', sql.Int, branchId)
@@ -168,7 +177,8 @@ async function loadBranchDayHours(
       closeTime: row.CloseTime ?? null,
       endDayOffset: Number(row.EndDayOffset) === 1 ? 1 : 0,
     };
-  } catch {
+  } catch(err) {
+    if(installedSchemaOnly)throw err;
     return null;
   }
 }
@@ -178,6 +188,7 @@ export async function loadEmployeeDayPlanInputsBatch(args: {
   empIds: number[];
   businessDate: string;
   transaction?: Transaction;
+  installedSchemaOnly?: boolean;
 }): Promise<EmployeeDayPlanBatchInputs> {
   const empIds = normalizeEmpIds(args.empIds);
   const branchId = args.branchId ?? null;
@@ -185,6 +196,8 @@ export async function loadEmployeeDayPlanInputsBatch(args: {
   const dayOfWeek = new Date(`${businessDate}T12:00:00Z`).getDay();
   const transaction = args.transaction;
   const onTx = !!transaction;
+  const strict=!!args.installedSchemaOnly;
+  if(strict&&!onTx)throw Error('SCHEDULE_SCHEMA_UNPROVEN');
   const db = asDb(transaction ?? (await getPool()));
 
   const emptyWindows = new Map<number, WorkingWindowRow>();
@@ -195,25 +208,25 @@ export async function loadEmployeeDayPlanInputsBatch(args: {
     const windowsMap = empIds.length
       ? await loadWorkingWindowsBatch(db, empIds, dayOfWeek, {
           branchId: branchId ?? undefined,
-          workDate: businessDate,
+          workDate: businessDate,installedSchemaOnly:strict,
         })
       : emptyWindows;
     const overridesMap = empIds.length
-      ? await loadBookingOverridesForDate(db, empIds, businessDate)
+      ? await loadBookingOverridesForDate(db, empIds, businessDate,strict)
       : emptyOverrides;
     const freelanceUnlocks = await loadFreelanceBookingUnlocks(empIds, businessDate, {
-      transaction,
+      transaction,installedSchemaOnly:strict,
     });
-    const attendanceBundle = await loadAttendanceAndAbsentBatch(db, empIds, businessDate);
-    const dayOffEmpIds = await loadDayOffEmpIdsBatch(db, empIds, businessDate);
-    const settings = await getGlobalTimingDefaults({ transaction });
+    const attendanceBundle = await loadAttendanceAndAbsentBatch(db, empIds, businessDate,strict);
+    const dayOffEmpIds = await loadDayOffEmpIdsBatch(db, empIds, businessDate,strict);
+    const settings = await getGlobalTimingDefaults({ transaction,installedSchemaOnly:strict,strictBranchId:branchId??undefined });
     const timezone = settings.timezone || SALON_TZ;
     const dailyAdjustmentsMap = await loadDailyAdjustmentsBatch({
       branchId,
       empIds,
       businessDate,
       transaction,
-      timezone,
+      timezone,installedSchemaOnly:strict,
     });
 
     return {
@@ -225,7 +238,7 @@ export async function loadEmployeeDayPlanInputsBatch(args: {
       absentEmpIds: attendanceBundle.absentEmpIds,
       timezone,
       dailyAdjustmentsMap,
-      branchDayHours: await loadBranchDayHours(db, branchId, businessDate),
+      branchDayHours: await loadBranchDayHours(db, branchId, businessDate,strict),
     };
   }
 

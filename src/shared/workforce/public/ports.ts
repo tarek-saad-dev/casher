@@ -27,6 +27,7 @@ export interface OccupancyPort {
       branchId?: number | null;
       /** Customer's own hold must not block create. */
       excludeHoldKey?: string | null;
+      installedSchemaOnly?: boolean;
     },
   ): Promise<void>;
   /**

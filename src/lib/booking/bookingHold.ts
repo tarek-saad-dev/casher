@@ -573,6 +573,8 @@ export async function listActiveBookingHoldsForEmployees(args: {
   rangeStart: Date;
   rangeEnd: Date;
   excludeHoldKey?: string | null;
+  transaction?: import('mssql').Transaction;
+  installedSchemaOnly?: boolean;
 }): Promise<ActiveBookingHoldInterval[]> {
   const empIds = [
     ...new Set(
@@ -582,8 +584,9 @@ export async function listActiveBookingHoldsForEmployees(args: {
   if (!empIds.length) return [];
   if (!(args.rangeEnd.getTime() > args.rangeStart.getTime())) return [];
 
-  await ensureBookingHoldTable();
-  const db = await getPool();
+  if(args.installedSchemaOnly&&!args.transaction)throw Error('SCHEDULE_SCHEMA_UNPROVEN');
+  if(!args.installedSchemaOnly)await ensureBookingHoldTable();
+  const db = args.transaction ?? await getPool();
   const req = db
     .request()
     .input('rangeStart', sql.DateTime2, args.rangeStart)
@@ -615,12 +618,15 @@ export async function listActiveBookingHoldsForEmployee(args: {
   rangeStart: Date;
   rangeEnd: Date;
   excludeHoldKey?: string | null;
+  transaction?: import('mssql').Transaction;
+  installedSchemaOnly?: boolean;
 }): Promise<Array<{ startAt: Date; endAt: Date; holdId: number; branchId: number }>> {
   const rows = await listActiveBookingHoldsForEmployees({
     empIds: [args.empId],
     rangeStart: args.rangeStart,
     rangeEnd: args.rangeEnd,
     excludeHoldKey: args.excludeHoldKey,
+    transaction:args.transaction,installedSchemaOnly:args.installedSchemaOnly,
   });
   return rows.map(({ startAt, endAt, holdId, branchId }) => ({
     startAt,
@@ -635,6 +641,8 @@ export async function assertNoHoldConflict(args: {
   startAt: Date;
   endAt: Date;
   excludeHoldKey?: string | null;
+  transaction?: import('mssql').Transaction;
+  installedSchemaOnly?: boolean;
 }): Promise<void> {
   const holds = await listActiveBookingHoldsForEmployee({
     empId: args.empId,

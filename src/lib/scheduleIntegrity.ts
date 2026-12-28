@@ -90,6 +90,7 @@ export async function getEmployeeEffectiveWindows(args: {
   operationalDate: string;
   branchId?: number | null;
   transaction?: Transaction;
+  installedSchemaOnly?: boolean;
   settings?: Awaited<ReturnType<typeof getGlobalTimingDefaults>>;
 }): Promise<EmployeeEffectiveWindowsResult> {
   const plan = await resolveEmployeeDayPlan({
@@ -97,6 +98,7 @@ export async function getEmployeeEffectiveWindows(args: {
     businessDate: args.operationalDate,
     branchId: args.branchId ?? null,
     transaction: args.transaction,
+    ...(args.installedSchemaOnly?{installedSchemaOnly:true}:{}),
     source: 'operations',
   });
   const windows = normalizeEffectiveWindows(plan.effectiveWindows);
@@ -107,7 +109,8 @@ export async function getEmployeeEffectiveWindows(args: {
     reason: b.reason,
   }));
   return {
-    isWorking: Boolean(plan.isWorking && plan.effSched?.isWorking && windows.length),
+    isWorking: Boolean(plan.isWorking && plan.effSched?.isWorking && windows.length &&
+      !(args.installedSchemaOnly && ['dayoff','excused','absent'].includes(String(plan.attendanceState?.status??'').trim().toLowerCase()))),
     windows,
     blockedIntervals,
     effSched: plan.effSched,
@@ -128,6 +131,7 @@ export async function getEmployeeEffectiveSchedule(args: {
   operationalDate: string;
   branchId?: number | null;
   transaction?: Transaction;
+  installedSchemaOnly?: boolean;
   settings?: Awaited<ReturnType<typeof getGlobalTimingDefaults>>;
 }): Promise<EmployeeShiftBounds | null> {
   const multi = await getEmployeeEffectiveWindows(args);
@@ -173,6 +177,7 @@ export async function getEmployeeBusyIntervals(args: {
   /** Ignore this hold during occupancy (create after own hold). */
   excludeHoldKey?: string | null;
   transaction?: Transaction;
+  installedSchemaOnly?: boolean;
   branchId?: number | null;
   /** Absolute end of the candidate interval — when past operationalDate midnight, next-day busy is loaded. */
   rangeEndMs?: number;
@@ -181,12 +186,13 @@ export async function getEmployeeBusyIntervals(args: {
   settings?: Awaited<ReturnType<typeof getGlobalTimingDefaults>>;
   defaultDuration?: number;
 }): Promise<ScheduleInterval[]> {
+  if(args.installedSchemaOnly&&!args.transaction)throw Error('SCHEDULE_SCHEMA_UNPROVEN');
   const timer = createStageTimer();
   const db = (args.transaction ?? (await getPool())) as Awaited<ReturnType<typeof getPool>>;
   timer.mark('poolMs');
 
   const settings = args.settings ?? (await getGlobalTimingDefaults({
-    transaction: args.transaction,
+    transaction: args.transaction,...(args.installedSchemaOnly?{installedSchemaOnly:true,strictBranchId:args.branchId??undefined}:{}),
   }));
   timer.mark('settingsMs');
   const defaultDur =
@@ -203,6 +209,7 @@ export async function getEmployeeBusyIntervals(args: {
           operationalDate: args.operationalDate,
           branchId: args.branchId,
           transaction: args.transaction,
+          ...(args.installedSchemaOnly?{installedSchemaOnly:true}:{}),
           settings,
         });
   timer.mark('scheduleMs');
@@ -223,7 +230,7 @@ export async function getEmployeeBusyIntervals(args: {
         filterStale: true,
         graceMinutes: 30,
         debugContext: 'schedule-integrity',
-        failHard: true,
+        failHard: true,...(args.installedSchemaOnly?{installedSchemaOnly:true}:{}),
       },
     );
     bIvs = await buildBookingIntervals(db, args.empId, args.operationalDate, defaultDur, {
@@ -243,7 +250,7 @@ export async function getEmployeeBusyIntervals(args: {
           filterStale: true,
           graceMinutes: 30,
           debugContext: 'schedule-integrity',
-          failHard: true,
+          failHard: true,...(args.installedSchemaOnly?{installedSchemaOnly:true}:{}),
         },
       ),
       buildBookingIntervals(db, args.empId, args.operationalDate, defaultDur, {
@@ -280,7 +287,7 @@ export async function getEmployeeBusyIntervals(args: {
           filterStale: true,
           graceMinutes: 30,
           debugContext: 'schedule-integrity-next-day',
-          failHard: true,
+          failHard: true,...(args.installedSchemaOnly?{installedSchemaOnly:true}:{}),
         },
       );
       bIvsNext = await buildBookingIntervals(db, args.empId, nextDayStr, defaultDur, {
@@ -292,7 +299,7 @@ export async function getEmployeeBusyIntervals(args: {
           filterStale: true,
           graceMinutes: 30,
           debugContext: 'schedule-integrity-next-day',
-          failHard: true,
+          failHard: true,...(args.installedSchemaOnly?{installedSchemaOnly:true}:{}),
         }),
         buildBookingIntervals(db, args.empId, nextDayStr, defaultDur, {
           failHard: true,
@@ -376,6 +383,7 @@ export async function getEmployeeBusyIntervals(args: {
       rangeStart,
       rangeEnd,
       excludeHoldKey: args.excludeHoldKey ?? null,
+      transaction:args.installedSchemaOnly?args.transaction:undefined,...(args.installedSchemaOnly?{installedSchemaOnly:true}:{}),
     });
     holdIvs = holds.map((h, idx) => ({
       id: -(10_000 + idx),
@@ -384,7 +392,8 @@ export async function getEmployeeBusyIntervals(args: {
       end: h.endAt,
       label: 'HOLD_CONFLICT',
     }));
-  } catch {
+  } catch(err) {
+    if(args.installedSchemaOnly)throw err;
     /* hold table optional until ensured */
   }
 
@@ -484,12 +493,14 @@ export async function assertEmployeeIntervalAvailable(args: {
   excludeBookingId?: number;
   excludeHoldKey?: string | null;
   transaction?: Transaction;
+  installedSchemaOnly?: boolean;
 }): Promise<void> {
   const timer = createStageTimer();
+  if(args.installedSchemaOnly&&!args.transaction)throw Error('SCHEDULE_SCHEMA_UNPROVEN');
   const now = args.now ?? new Date();
   const operationalDate = args.operationalDate ?? getCairoBusinessDate(now);
   const settings = await getGlobalTimingDefaults({
-    transaction: args.transaction,
+    transaction: args.transaction,...(args.installedSchemaOnly?{installedSchemaOnly:true,strictBranchId:args.branchId??undefined}:{}),
   });
   timer.mark('settingsMs');
 
@@ -503,6 +514,7 @@ export async function assertEmployeeIntervalAvailable(args: {
     operationalDate,
     branchId: args.branchId,
     transaction: args.transaction,
+    ...(args.installedSchemaOnly?{installedSchemaOnly:true}:{}),
     settings,
   });
   timer.mark('scheduleMs');
@@ -559,6 +571,7 @@ export async function assertEmployeeIntervalAvailable(args: {
     excludeBookingId: args.excludeBookingId,
     excludeHoldKey: args.excludeHoldKey,
     transaction: args.transaction,
+    ...(args.installedSchemaOnly?{installedSchemaOnly:true}:{}),
     rangeEndMs: endMs,
     schedule,
     settings,
