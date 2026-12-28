@@ -66,6 +66,8 @@ interface Props {
   onFindNearestQueue?: () => void;
   onCreateBooking: () => void;
   onScheduleControl?: () => void;
+  /** «المواعيد»: shown only when the appointments screen is on. */
+  onAppointments?: () => void;
   onTemporaryTransfer?: () => void;
   onAffectedBookings?: () => void;
   affectedBookingsCount?: number;
@@ -113,6 +115,7 @@ export function OperationsControlPanel({
   onFindNearestQueue,
   onCreateBooking,
   onScheduleControl,
+  onAppointments,
   onTemporaryTransfer,
   onAffectedBookings,
   affectedBookingsCount,
@@ -278,6 +281,21 @@ export function OperationsControlPanel({
             <CalendarPlus className="shrink-0" />
             إنشاء حجز
           </Button>
+
+          {onAppointments && (
+            <Button
+              type="button"
+              onClick={onAppointments}
+              className={cn(
+                toolbarBtn,
+                'border border-primary/50 bg-primary/10 font-semibold text-foreground hover:bg-primary/15',
+              )}
+              title="مين شغال امتى: غياب، تأخير، بريك، فرع تاني، ساعات الفرع"
+            >
+              <CalendarClock className="shrink-0" />
+              المواعيد
+            </Button>
+          )}
 
           {/* Declutter (Worker E): day-admin actions (public-booking toggle,
               schedule control, transfer, affected bookings, settle-expired)

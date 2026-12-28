@@ -46,6 +46,8 @@ export async function convertBooking(
       };
     }
 
+    // The repository has already locked the booking row; terminal bookings cannot convert.
+    if (['cancelled','no_show','completed'].includes(booking.status.toLowerCase()) || booking.convertedInvType != null) return {ok:false as const,status:409,error:'الحجز غير قابل للتحويل إلى فاتورة'};
     if (!services.length) {
       return { ok: false as const, status: 400, error: 'لا توجد خدمات لتحويلها' };
     }

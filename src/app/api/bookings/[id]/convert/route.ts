@@ -121,6 +121,13 @@ export async function POST(req: NextRequest, context: RouteContext) {
         shiftSessionId: shiftMoveID,
         requireShift: true,
       });
+      // Serialize conversion against cancellation before creating any invoice rows.
+      const bookingNow = await transaction.request().input('bookingId',sql.Int,bookingId).input('branch',sql.Int,branchId).query(`SELECT Status,ConvertedInvID,ConvertedInvType FROM dbo.Bookings WITH (UPDLOCK,HOLDLOCK) WHERE BookingID=@bookingId AND BranchID=@branch`);
+      const current=bookingNow.recordset[0];
+      if(bookingNow.recordset.length!==1 || !current || ['cancelled','no_show','completed'].includes(String(current.Status).toLowerCase()) || current.ConvertedInvID!=null || current.ConvertedInvType!=null){
+        await transaction.rollback();
+        return NextResponse.json({error:'الحجز غير قابل للتحويل إلى فاتورة'}, {status:409});
+      }
       const tr = transaction.request();
 
       const invTime = getCairoInvTimeDotStr();

@@ -1,0 +1,18 @@
+name: Casher deployment lock fixture
+on:
+  pull_request:
+    paths:
+      - 'deploy/deploy-casher'
+      - '.github/workflows/deploy-vps.yml'
+      - '.github/workflows/casher-deploy-lock-fixture.yml'
+      - 'scripts/drvo/test-casher-deploy-lock.sh'
+permissions:
+  contents: read
+jobs:
+  fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify disposable Linux lock contention and source boundary
+        run: bash scripts/drvo/test-casher-deploy-lock.sh

@@ -22,6 +22,7 @@ export const ATTENDANCE_CHECK_OUT_TEMPLATE_KEY = 'attendance.check_out' as const
 export const EMPLOYEE_DAILY_REPORT_TEMPLATE_KEY = 'employee.daily_report' as const;
 export const OWNER_DAILY_REPORT_TEMPLATE_KEY = 'owner.daily_report' as const;
 export const EMPLOYEE_TIP_TEMPLATE_KEY = 'employee.tip' as const;
+export const CUT_CLUB_MOMENT_TEMPLATE_KEY = 'cut_club.moment' as const;
 
 /** Copied from whatsapp-bot DEFAULT_TEMPLATES.first_time — do not restyle. */
 export const CUSTOMER_FIRST_TIME_DEFAULT_TEMPLATE = `أهلاً وسهلاً {{customerName}}! 🎉
@@ -118,6 +119,13 @@ export const EMPLOYEE_TIP_DEFAULT_TEMPLATE = `مرحباً {{customerName}}
 رصيدك الحالي في الحساب: {{newBalance}} ج.م.
 طريقة الدفع: {{paymentMethod}}`;
 
+/**
+ * CUT CLUB moments (friend used your code, friend came back, new tier, network milestone).
+ * {{message}} is composed in src/lib/cut-club/moments from the rewards actually written.
+ */
+export const CUT_CLUB_MOMENT_DEFAULT_TEMPLATE = `أستاذ {{customerName}} 👋
+{{message}}`;
+
 export const WHATSAPP_TEMPLATE_KEYS = [
   SALE_CUSTOMER_RECEIPT_TEMPLATE_KEY,
   CUSTOMER_FIRST_TIME_TEMPLATE_KEY,
@@ -131,6 +139,7 @@ export const WHATSAPP_TEMPLATE_KEYS = [
   EMPLOYEE_DAILY_REPORT_TEMPLATE_KEY,
   OWNER_DAILY_REPORT_TEMPLATE_KEY,
   EMPLOYEE_TIP_TEMPLATE_KEY,
+  CUT_CLUB_MOMENT_TEMPLATE_KEY,
 ] as const;
 
 export type WhatsAppTemplateKey = (typeof WHATSAPP_TEMPLATE_KEYS)[number];
@@ -148,4 +157,5 @@ export const CODE_DEFAULT_TEMPLATES: Record<string, string> = {
   [EMPLOYEE_DAILY_REPORT_TEMPLATE_KEY]: EMPLOYEE_DAILY_REPORT_DEFAULT_TEMPLATE,
   [OWNER_DAILY_REPORT_TEMPLATE_KEY]: OWNER_DAILY_REPORT_DEFAULT_TEMPLATE,
   [EMPLOYEE_TIP_TEMPLATE_KEY]: EMPLOYEE_TIP_DEFAULT_TEMPLATE,
+  [CUT_CLUB_MOMENT_TEMPLATE_KEY]: CUT_CLUB_MOMENT_DEFAULT_TEMPLATE,
 };
