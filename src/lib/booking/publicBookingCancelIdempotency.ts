@@ -155,8 +155,9 @@ export async function claimCancelIdempotencyAutonomous(args: {
   idempotencyKey: string;
   requestFingerprint: string;
   bookingCode: string;
+  installedSchemaOnly?: boolean;
 }): Promise<ClaimResult> {
-  await ensurePublicBookingCancelIdempotencyTable();
+  if (!args.installedSchemaOnly) await ensurePublicBookingCancelIdempotencyTable();
   const db = await getPool();
   const tx = new sql.Transaction(db);
   await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);

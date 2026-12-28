@@ -1,6 +1,6 @@
 import 'server-only';
 import { getPool, sql } from '@/lib/db';
-import { ensureBookingCashierHandoffTable, serializeHandoffPayload } from '@/lib/booking/cashierHandoff';
+import { ensureBookingCashierHandoffTable, serializeHandoffPayload, insertCurrentBookingHandoff } from '@/lib/booking/cashierHandoff';
 import {
   QUEUE_OPEN_STATUSES,
   bookingStartMinutes,
@@ -236,19 +236,8 @@ export async function ensureCashierHandoffForBooking(input: {
   if (!services || services.length === 0) return { ok: false, error: 'no_services' };
 
   try {
-    const inserted = await pool
-      .request()
-      .input('bookingId', sql.Int, input.bookingId)
-      .input('branchId', sql.Int, booking.BranchID)
-      .input('empId', sql.Int, booking.AssignedEmpID)
-      .input('tenantId', sql.NVarChar(100), input.tenantId)
-      .input('payload', sql.NVarChar(sql.MAX), serializeHandoffPayload({ services }))
-      .query(`
-        INSERT INTO dbo.TblBookingCashierHandoff (BookingID, BranchID, EmpID, TenantId, Status, PayloadJson)
-        OUTPUT INSERTED.HandoffID
-        VALUES (@bookingId, @branchId, @empId, @tenantId, N'pending', @payload)
-      `);
-    return { ok: true, handoffId: Number(inserted.recordset[0]?.HandoffID), created: true };
+    const handoffId=await insertCurrentBookingHandoff({bookingId:input.bookingId,branchId:booking.BranchID,empId:booking.AssignedEmpID,tenantId:input.tenantId,queueClientId:booking.ClientID,payloadJson:serializeHandoffPayload({services})});
+    return handoffId==null ? {ok:false,error:'not_open'} : {ok:true,handoffId,created:true};
   } catch (err) {
     // Two cashiers tapped the same booking: the unique active-booking index keeps one row.
     const num = (err as { number?: number; originalError?: { info?: { number?: number } } })?.number ??
