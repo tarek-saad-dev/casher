@@ -103,6 +103,7 @@ interface Service {
   isDeleted?: boolean;
   DurationMinutes: number | null;
   ImageUrl: string | null;
+  ProSortOrder?: number;
 }
 
 interface BarberDurationItem {
@@ -119,6 +120,7 @@ interface Category {
   CatName: string;
   ServiceCount: number;
   SortOrder: number;
+  IsActive?: boolean;
 }
 
 interface ServiceFormData {
@@ -674,6 +676,30 @@ export default function ServicesManagementPage() {
     });
   };
 
+  /** Switch a category off/on. Off = hidden from the public catalogue and booking,
+   *  nothing is deleted — this is the safe alternative to deleting a category. */
+  const toggleCategoryActive = async (category: Category) => {
+    const nextActive = category.IsActive === false;
+    setCategorySaving(true);
+    try {
+      const response = await fetch(`/api/services/categories/${category.CatID}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ IsActive: nextActive }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'فشل تغيير حالة الفئة');
+      setCategories((prev) =>
+        prev.map((c) => (c.CatID === category.CatID ? { ...c, IsActive: nextActive } : c)),
+      );
+    } catch (e: any) {
+      setError(e.message);
+      await loadData();
+    } finally {
+      setCategorySaving(false);
+    }
+  };
+
   /** Persist full category display order (first id = shown first). */
   const persistCategoryOrder = async (ordered: Category[]) => {
     const optimistic = ordered.map((c, i) => ({ ...c, SortOrder: (i + 1) * 10 }));
@@ -696,6 +722,39 @@ export default function ServicesManagementPage() {
       await loadData();
     } finally {
       setReorderSaving(false);
+    }
+  };
+
+  /** Move a service up/down inside its own category and persist the order. */
+  const moveService = async (service: Service, direction: 'up' | 'down') => {
+    if (!service.CatID) return;
+    const inCategory = services
+      .filter((s) => s.CatID === service.CatID && !isServiceSoftDeleted(s))
+      .sort(
+        (a, b) =>
+          (a.ProSortOrder ?? 0) - (b.ProSortOrder ?? 0) || a.ProID - b.ProID,
+      );
+    const index = inCategory.findIndex((s) => s.ProID === service.ProID);
+    const swapWith = direction === 'up' ? index - 1 : index + 1;
+    if (index < 0 || swapWith < 0 || swapWith >= inCategory.length) return;
+
+    const next = [...inCategory];
+    [next[index], next[swapWith]] = [next[swapWith], next[index]];
+
+    try {
+      const res = await fetch('/api/services/reorder', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          categoryId: service.CatID,
+          serviceIds: next.map((s) => s.ProID),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'فشل حفظ ترتيب الخدمات');
+      await loadData();
+    } catch (e: any) {
+      setError(e.message);
     }
   };
 
@@ -1333,6 +1392,20 @@ export default function ServicesManagementPage() {
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end" className="bg-muted border-border">
                         <DropdownMenuItem
+                          onClick={() => moveService(service, 'up')}
+                          className="text-foreground hover:bg-surface-muted"
+                        >
+                          <ChevronUp className="w-4 h-4 ml-2" />
+                          تحريك لأعلى
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onClick={() => moveService(service, 'down')}
+                          className="text-foreground hover:bg-surface-muted"
+                        >
+                          <ChevronDown className="w-4 h-4 ml-2" />
+                          تحريك لأسفل
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
                           onClick={() => openServiceModal(service)}
                           className="text-foreground hover:bg-surface-muted"
                         >
@@ -1476,6 +1549,11 @@ export default function ServicesManagementPage() {
                       </div>
                       <div className="min-w-0">
                         <h4 style={{ fontWeight: 700, fontSize: 14, color: theme.color }}>{category.CatName}</h4>
+                        {category.IsActive === false && (
+                          <Badge variant="outline" className="mt-1 text-[10px] border-warning/30 text-warning">
+                            موقوف — مش ظاهر في الحجز
+                          </Badge>
+                        )}
                         <p className="text-xs text-muted-foreground mt-0.5">
                           <span style={{ fontWeight: 600, color: theme.color }}>{category.ServiceCount}</span>
                           {' '}خدمة
@@ -1497,6 +1575,14 @@ export default function ServicesManagementPage() {
                         >
                           <Edit2 className="w-4 h-4 ml-2" />
                           تعديل
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onClick={() => toggleCategoryActive(category)}
+                          disabled={categorySaving}
+                          className="text-foreground hover:bg-surface-muted"
+                        >
+                          {category.IsActive === false ? <Eye className="w-4 h-4 ml-2" /> : <EyeOff className="w-4 h-4 ml-2" />}
+                          {category.IsActive === false ? 'تشغيل التصنيف' : 'إيقاف التصنيف'}
                         </DropdownMenuItem>
                         <DropdownMenuItem
                           onClick={() => deleteCategory(category.CatID)}
