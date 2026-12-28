@@ -14,7 +14,7 @@ vi.mock('@/lib/db', async () => ({ sql: (await import('mssql')).default, getPool
 
 import { getStoreProduct, listStoreProducts } from '../catalog.service';
 import { createOrder, expireStaleOrders, getOrderByToken, parseCreateOrderInput, transitionOrder } from '../order.service';
-import { parseListingInput, saveListing, setStockHold } from '../admin.service';
+import { listOrders, parseListingInput, readCommerceAdmin, readOrderDetail, readStoreBranches, saveListing, setStockHold } from '../admin.service';
 import { CommerceRuleError } from '../model';
 
 const enabled = process.env.CI === 'true' && process.env.CUT_STORE_EPHEMERAL_SQL === '1' &&
@@ -65,6 +65,7 @@ describe.skipIf(!enabled)('CUT STORE in disposable SQL Server 2022', () => {
         BusinessDayID INT NULL, ShiftMoveID INT NULL, UserID INT NULL, Reason NVARCHAR(400) NULL, IdempotencyKey NVARCHAR(120) NOT NULL UNIQUE,
         ReversalOfMovementID BIGINT NULL, CreatedAt DATETIME2(0) NOT NULL DEFAULT SYSUTCDATETIME());
       CREATE TABLE dbo.TblClient(ClientID INT PRIMARY KEY, Mobile NVARCHAR(32) NULL);
+      CREATE TABLE dbo.Location(LocationID INT IDENTITY PRIMARY KEY, LegacyBranchId INT NOT NULL, TenantId UNIQUEIDENTIFIER NOT NULL, Status NVARCHAR(20) NOT NULL);
       CREATE TABLE dbo.Bookings(BookingID INT PRIMARY KEY, BookingCode NVARCHAR(20) NULL, ClientID INT NULL, BranchID INT NOT NULL, BookingDate DATE NOT NULL, Status NVARCHAR(30) NOT NULL);
     `);
     const sqlFile = readFileSync(path.join(process.cwd(), 'db/drvo-migrations/061-cut-store-commerce/schema.sql'), 'utf8');
@@ -80,6 +81,7 @@ describe.skipIf(!enabled)('CUT STORE in disposable SQL Server 2022', () => {
         (200,20,N'serv',N'Fade',N'فيد',0,180,0,@t),(300,11,N'pro',N'Other',N'تاني',1,10,0,@o);
       INSERT dbo.TblBranchInventory(BranchID,ProID,QtyOnHand) VALUES (1,100,1),(3,100,3),(1,101,5),(1,102,4),(3,102,-2);
       INSERT dbo.TblClient VALUES (501, N'01000000001'), (502, N'01000000002');
+      INSERT dbo.Location(LegacyBranchId,TenantId,Status) VALUES (1,@t,N'active'),(3,@t,N'active');
       INSERT dbo.Bookings VALUES (9001, N'BK-AAAA3', 501, 1, DATEADD(DAY, 2, CAST(GETDATE() AS date)), N'confirmed'),
         (9002, N'BK-AAAA4', 502, 1, DATEADD(DAY, 2, CAST(GETDATE() AS date)), N'confirmed'),
         (9003, N'BK-AAAA5', 501, 1, DATEADD(DAY, -2, CAST(GETDATE() AS date)), N'confirmed'),
@@ -196,6 +198,22 @@ describe.skipIf(!enabled)('CUT STORE in disposable SQL Server 2022', () => {
     const linked = await pool.request().query(`SELECT TOP 1 BookingID FROM dbo.TblCommerceOrder WHERE FulfillmentType=N'PICKUP_WITH_BOOKING' ORDER BY CommerceOrderID DESC`);
     expect(linked.recordset[0].BookingID).toBe(9001);
     expect(() => order({ fulfillmentType: 'PICKUP_WITH_BOOKING', bookingCode: '9001', lines: [{ variantId: 3, qty: 1 }] })).toThrow(CommerceRuleError);
+  });
+
+  it('gives staff the branch names, retail stock, and an order with its lines, booking and history', async () => {
+    expect(await readStoreBranches(T, BRANCHES)).toEqual([{ id: 1, name: 'جليم' }, { id: 3, name: 'كامب شيزار' }]);
+    expect(await readStoreBranches(OTHER_T, BRANCHES)).toEqual([]);
+    const view = await readCommerceAdmin(T, BRANCHES);
+    expect(view.retailProducts.map((p) => p.proId)).not.toContain(200);
+    expect(view.retailProducts.map((p) => p.proId)).not.toContain(300);
+    const o = await createOrder(T, BRANCHES, order({ fulfillmentType: 'PICKUP_WITH_BOOKING', bookingCode: 'BK-AAAA3', lines: [{ variantId: 3, qty: 1 }] }));
+    await transitionOrder({ tenantId: T, orderId: o.orderId, to: 'CONFIRMED', actor: 'STAFF', userId: 7, note: 'اتصلنا بيه' });
+    const d = await readOrderDetail(T, o.orderId);
+    expect(d!.order.BookingCode).toBe('BK-AAAA3');
+    expect(d!.lines.map((l) => [l.NameAr, l.Qty, l.StockState])).toEqual([[expect.any(String), 1, 'ACTIVE']]);
+    expect(d!.events.map((e) => e.ToStatus)).toEqual(['PLACED', 'CONFIRMED']);
+    expect(await readOrderDetail(OTHER_T, o.orderId)).toBeNull();
+    expect((await listOrders(T, 'CONFIRMED')).some((r) => r.CommerceOrderID === o.orderId)).toBe(true);
   });
 
   it('keeps delivery closed and card payment out until they are chosen', async () => {

@@ -234,3 +234,38 @@ export async function listOrders(tenantId: string, status: string | null, limit 
     FROM dbo.TblCommerceOrder o WHERE o.TenantId=@t AND (@s IS NULL OR o.Status=@s) ORDER BY o.CreatedAt DESC`);
   return r.recordset;
 }
+
+/** Branch names for the store's branches, tenant-scoped through Location. */
+export async function readStoreBranches(tenantId: string, branchIds: number[]) {
+  if (!branchIds.length) return [];
+  const r = await (await getPool()).request().input('t', sql.UniqueIdentifier, tenantId).input('ids', sql.NVarChar(400), branchIds.join(','))
+    .query(`SELECT b.BranchID, b.BranchName FROM dbo.TblBranch b
+      JOIN dbo.Location l ON l.LegacyBranchId=b.BranchID AND l.TenantId=@t
+      WHERE b.BranchID IN (SELECT CAST(value AS int) FROM STRING_SPLIT(@ids, ','))`);
+  const names = new Map((r.recordset as Row[]).map((x) => [Number(x.BranchID), String(x.BranchName)]));
+  return branchIds.filter((id) => names.has(id)).map((id) => ({ id, name: names.get(id) as string }));
+}
+
+/** One order for staff: lines, history and where its stock stands. */
+export async function readOrderDetail(tenantId: string, id: number) {
+  const db = await getPool();
+  const o = await db.request().input('t', sql.UniqueIdentifier, tenantId).input('id', sql.Int, id).query(`
+    SELECT o.CommerceOrderID, o.OrderNumber, o.Status, o.CustomerName, o.CustomerPhone, o.FulfillmentType, o.FulfillmentBranchID,
+      o.BookingID, bk.BookingCode, CONVERT(char(10), bk.BookingDate, 23) AS BookingDate, o.AddressCity, o.AddressArea, o.AddressLine,
+      o.AddressNotes, o.PaymentMethod, o.PaymentStatus, o.Subtotal, o.DiscountTotal, o.ShippingFee, o.GrandTotal, o.CustomerNote,
+      o.ReservedUntil, o.SaleInvID, o.CreatedAt, o.UpdatedAt
+    FROM dbo.TblCommerceOrder o LEFT JOIN dbo.Bookings bk ON bk.BookingID=o.BookingID
+    WHERE o.CommerceOrderID=@id AND o.TenantId=@t`);
+  const order = o.recordset[0] as Row | undefined;
+  if (!order) return null;
+  const [lines, events] = await Promise.all([
+    db.request().input('id', sql.Int, id).query(`
+      SELECT l.CommerceOrderLineID, l.ProID, l.NameAr, l.Qty, l.UnitPrice, l.DiscountValue, l.LineTotal, v.SizeLabelAr,
+        (SELECT TOP 1 r.Status FROM dbo.TblCommerceReservation r WHERE r.CommerceOrderLineID=l.CommerceOrderLineID ORDER BY r.ReservationID DESC) AS StockState
+      FROM dbo.TblCommerceOrderLine l JOIN dbo.TblCommerceVariant v ON v.CommerceVariantID=l.CommerceVariantID
+      WHERE l.CommerceOrderID=@id ORDER BY l.CommerceOrderLineID`),
+    db.request().input('id', sql.Int, id).query(`
+      SELECT FromStatus, ToStatus, ActorType, Note, CreatedAt FROM dbo.TblCommerceOrderEvent WHERE CommerceOrderID=@id ORDER BY OrderEventID`),
+  ]);
+  return { order, lines: lines.recordset, events: events.recordset };
+}

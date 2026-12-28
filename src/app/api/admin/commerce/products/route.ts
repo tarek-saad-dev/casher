@@ -4,7 +4,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isAuthResult, requireAdmin } from '@/lib/api-auth';
 import { cutStoreBranchIds, cutStoreEnabled } from '@/lib/commerce/config';
-import { parseListingInput, readCommerceAdmin, saveListing } from '@/lib/commerce/admin.service';
+import { parseListingInput, readCommerceAdmin, readStoreBranches, saveListing } from '@/lib/commerce/admin.service';
 import { CommerceRuleError } from '@/lib/commerce/model';
 
 export const runtime = 'nodejs';
@@ -19,7 +19,11 @@ const fail = (e: unknown, where: string) => {
 export async function GET() {
   const auth = await requireAdmin();
   if (!isAuthResult(auth)) return auth;
-  try { return json({ ok: true, enabled: cutStoreEnabled(), ...(await readCommerceAdmin(auth.tenantId, cutStoreBranchIds())) }); }
+  try {
+    const ids = cutStoreBranchIds();
+    const [view, branches] = await Promise.all([readCommerceAdmin(auth.tenantId, ids), readStoreBranches(auth.tenantId, ids)]);
+    return json({ ok: true, enabled: cutStoreEnabled(), branches, ...view });
+  }
   catch (e) { return fail(e, 'products GET'); }
 }
 

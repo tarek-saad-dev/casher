@@ -11,6 +11,7 @@ import {
   HeartHandshake, Layers, Beaker, Settings2, Sun, Building2, Package, Boxes,
   MessageCircle,
   Inbox,
+  ShoppingBag,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
@@ -233,6 +234,7 @@ export const NAV_SECTIONS: NavSection[] = [
       { href: '/admin/services',                  label: 'الخدمات',                icon: Scissors   },
       { href: '/admin/products',                  label: 'المنتجات',               icon: Package    },
       { href: '/admin/inventory',                 label: 'المخزون',                icon: Boxes      },
+      { href: '/admin/store',                     label: 'CUT STORE',              icon: ShoppingBag },
       { href: '/admin/packages',                  label: 'الباكدجات',              icon: Package    },
       { href: '/admin/categories',                label: 'التصنيفات',              icon: Tags       },
       { href: '/admin/shift',                     label: 'الورديات',               icon: Clock      },
