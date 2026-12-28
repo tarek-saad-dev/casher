@@ -1,14 +1,17 @@
 import { beforeAll, afterAll, describe, expect, it, vi } from 'vitest';
 import mssql from 'mssql';
+import {NextRequest} from 'next/server';
+import {randomUUID} from 'node:crypto';
 
 const enabled = process.env.CI === 'true' && process.env.CUT_CLUB_EPHEMERAL_SQL === '1' &&
   process.env.CUT_CLUB_EPHEMERAL_HOST === '127.0.0.1';
 let pool: mssql.ConnectionPool | null = null;
 let competing: mssql.ConnectionPool | null = null;
+let allowFixturePool=false;
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/db', async () => ({
   sql: (await import('mssql')).default,
-  getPool: async () => { throw Error('Locked source must not open a pool-side request'); },
+  getPool: async () => { if(allowFixturePool&&pool)return pool;throw Error('Locked source must not open a pool-side request'); },
 }));
 vi.mock('@/lib/integrations/drvowaClient', () => ({
   sendDrvowaCutClubOtp: vi.fn(), verifyDrvowaCutClubOtp: vi.fn(),
@@ -26,6 +29,7 @@ import { businessDateTimeToEpochMs, shiftBusinessDate } from '@/lib/booking/doma
 import { getCairoBusinessDate } from '@/lib/businessDate';
 import { absoluteSlotStartsForInterval } from '../claims/slotClaimMath';
 import { loadWorkingWindowsBatch } from '@/lib/availability/loadWorkingWindowsBatch';
+import { POST as rescheduleRoute } from '@/app/api/public/cut-club/booking/reschedule/route';
 
 const tenant = '413d433e-f36b-1410-8820-009ec495c7e1';
 const foreign = '513d433e-f36b-1410-8820-009ec495c7e2';
@@ -377,6 +381,36 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
     expect(sets[0][0]).toMatchObject({BookingID:100,Status:'confirmed',AbsoluteStartUtc:new Date(input.approvedOffer.startMs)});
     expect(sets[1][0].n).toBe(1);expect(sets[2][0].n).toBe(1);
     expect(sets[3].map(r=>new Date(String(r.AbsoluteSlotStartUtc)).getTime())).toEqual(absoluteSlotStartsForInterval({startAt:new Date(input.approvedOffer.startMs),endAt:new Date(input.approvedOffer.endMs)}));
+  },30000);
+
+  it('signed route preview is read-only and confirmation uses exact real canonical transaction and replay',async()=>{
+    const seed=new mssql.Transaction(pool!);await seed.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);
+    let input:Awaited<ReturnType<typeof prepareCanonicalMove>>;
+    try{input=await prepareCanonicalMove(seed);await seed.commit();}catch(err){await seed.rollback();throw err;}
+    const bff='fixture-only-member-booking-bff-key-123456789012345';
+    const before=Number((await pool!.request().query("SELECT COUNT(*) n FROM dbo.PlatformOutbox WHERE AggregateId='100' AND EventType='booking.rescheduled'")).recordset[0].n);
+    const request=(body:unknown,auth=bff,session=liveToken)=>rescheduleRoute(new NextRequest('https://fixture.example/api/public/cut-club/booking/reschedule',{method:'POST',headers:{authorization:'Bearer '+auth,'x-cut-club-session':session,'content-type':'application/json'},body:JSON.stringify(body)}));
+    const preview={action:'preview',code,workDate:input.approvedOffer.workDate,time:'15:00',dayOffset:0};
+    process.env.CUT_CLUB_BFF_SHARED_KEY=bff;
+    process.env.SESSION_SECRET='fixture-only-explicit-signing-secret-00000';
+    process.env.CUT_CLUB_MEMBER_RESCHEDULE_ENABLED='false';
+    allowFixturePool=true;
+    try{
+      expect((await request(preview)).status).toBe(503);
+      process.env.CUT_CLUB_MEMBER_RESCHEDULE_ENABLED='true';
+      expect((await request(preview,'wrong-key')).status).toBe(401);
+      expect((await request({...preview,tenantId:foreign})).status).toBe(400);
+      expect((await request(preview,bff,revokedToken)).status).toBe(404);
+      const p=await request(preview);expect(p.status).toBe(200);
+      const body=await p.json();expect(body).toMatchObject({ok:true,preview:{code,time:'15:00',durationMinutes:30}});
+      expect(JSON.stringify(body)).not.toContain(account);
+      expect((await pool!.request().query("SELECT COUNT(*) n FROM dbo.PlatformOutbox WHERE AggregateId='100' AND EventType='booking.rescheduled'")).recordset[0].n).toBe(before);
+      const confirm={action:'confirm',code,offerToken:body.preview.offerToken,requestId:randomUUID()};
+      const result=await request(confirm);expect(result.status).toBe(200);expect(await result.json()).toMatchObject({ok:true,reschedule:{code,status:'confirmed',time:'15:00',idempotentReplay:false}});
+      const replay=await request(confirm);expect(replay.status).toBe(200);expect(await replay.json()).toMatchObject({reschedule:{idempotentReplay:true}});
+      const proof=await pool!.request().query("SELECT COUNT(*) n FROM dbo.PlatformOutbox WHERE AggregateId='100' AND EventType='booking.rescheduled'");
+      expect(proof.recordset[0].n).toBe(before+1);
+    }finally{allowFixturePool=false;process.env.CUT_CLUB_MEMBER_RESCHEDULE_ENABLED='false';}
   },30000);
 
 });
