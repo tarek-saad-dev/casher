@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle, ArrowLeft, BarChart3, Boxes, Coins, Crown, Gift, Layers, LifeBuoy, ListOrdered,
-  Megaphone, Package, RefreshCw, Settings, Share2, Star, Store, UserCheck, Users, Wrench,
+  Megaphone, MessageCircle, Package, RefreshCw, Settings, Share2, Star, Store, UserCheck, Users, Wrench,
   type LucideIcon,
 } from 'lucide-react';
 import PageHeader from '@/components/cut-club/PageHeader';
@@ -56,6 +56,13 @@ const SECTIONS: HubSection[] = [
     links: [
       { label: 'عروض الحجز والهدايا', href: '/admin/cut-club/offers', icon: Megaphone,
         hint: 'عروض بتظهر في الحجز أونلاين بسعر مشطوب والكاشير بيطبقها' },
+    ],
+  },
+  {
+    title: 'رسايل الواتساب', icon: MessageCircle, tone: 'text-success bg-success-soft border-success/30',
+    links: [
+      { label: 'رسايل الواتساب', href: '/admin/cut-club/whatsapp', icon: MessageCircle,
+        hint: 'افتح أو اقفل كل رسالة: الكوينز بعد الخدمة، صاحبك جه بكودك، رجع تاني، الإنجازات والمستوى' },
     ],
   },
 ];

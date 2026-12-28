@@ -11,10 +11,17 @@ name: Booking pricing engine switch
 #            open, without creating a handoff or touching a voucher; amounts only.
 #   queue-on/queue-off : same, for POS_BOOKING_QUEUE_ENABLED (owner request 2026-12-26: the POS lists
 #            the branch's bookings and one tap opens a ready invoice). off = the POS shows no queue.
+#   events-on/events-off : same, for BOOKING_OFFER_EVENTS_ENABLED (owner request 2026-12-27: offers on
+#            chosen weekdays / times of day, and on every service). Needs migration 058 applied first.
 #   hints-on/hints-off : same, for BOOKING_MEMBER_HINTS_ENABLED (default on): the booking page offers
 #            a signed-in member their last visit again and reminds them of vouchers ending soon.
 #   alert-sound-on/alert-sound-off : same, for POS_BOOKING_ALERT_SOUND_ENABLED (default on, owner
 #            approval 2026-12-27): a door-bell sound at the POS when a new booking reaches the queue.
+#   appointments-on/appointments-off : same, for the appointments screen in Operations (owner request
+#            2026-12-27) together with what it relies on: APPOINTMENTS_PANEL_ENABLED,
+#            SPLIT_DAY_TRANSFER_PLANNING_ENABLED (booking follows part-day transfers by their hours) and
+#            BRANCH_DAY_HOURS_ENABLED (a branch closed or with other hours on one date). One restart.
+#            off = all three off: the button hides, booking goes back to the old transfer rules.
 
 on:
   workflow_dispatch:
@@ -35,8 +42,12 @@ on:
           - queue-off
           - hints-on
           - hints-off
+          - events-on
+          - events-off
           - alert-sound-on
           - alert-sound-off
+          - appointments-on
+          - appointments-off
 
 permissions:
   contents: read
@@ -120,24 +131,32 @@ jobs:
             queue-off) value=false; name=POS_BOOKING_QUEUE_ENABLED ;;
             hints-on) value=true; name=BOOKING_MEMBER_HINTS_ENABLED ;;
             hints-off) value=false; name=BOOKING_MEMBER_HINTS_ENABLED ;;
+            events-on) value=true; name=BOOKING_OFFER_EVENTS_ENABLED ;;
+            events-off) value=false; name=BOOKING_OFFER_EVENTS_ENABLED ;;
             alert-sound-on) value=true; name=POS_BOOKING_ALERT_SOUND_ENABLED ;;
             alert-sound-off) value=false; name=POS_BOOKING_ALERT_SOUND_ENABLED ;;
+            appointments-on) value=true; name="APPOINTMENTS_PANEL_ENABLED SPLIT_DAY_TRANSFER_PLANNING_ENABLED BRANCH_DAY_HOURS_ENABLED" ;;
+            appointments-off) value=false; name="APPOINTMENTS_PANEL_ENABLED SPLIT_DAY_TRANSFER_PLANNING_ENABLED BRANCH_DAY_HOURS_ENABLED" ;;
             *) echo "invalid action" >&2; exit 1;;
           esac
           ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "VALUE='$value' NAME='$name' bash -s" <<'REMOTE'
           set -euo pipefail
           ENV_FILE=/home/casher/app/.env.local
           [[ -e "$ENV_FILE" && -w "$ENV_FILE" ]] || { echo "ERROR: $ENV_FILE missing or not writable by $(id -un)." >&2; exit 1; }
-          echo "Value before:"; grep -E "^$NAME=" "$ENV_FILE" || echo "(not set)"
           BACKUP="$ENV_FILE.bak-$(date -u +%Y%m%dT%H%M%SZ)"
           cp -a "$ENV_FILE" "$BACKUP"
           echo "Backup written: $BACKUP"
-          tmp="$(mktemp)"
-          grep -vE "^$NAME=" "$ENV_FILE" > "$tmp" || true
-          echo "$NAME=$VALUE" >> "$tmp"
-          install -m 600 "$tmp" "$ENV_FILE"
-          rm -f "$tmp"
-          echo "Value now:"; grep -E "^$NAME=" "$ENV_FILE"
+          # NAME may hold several variable names; each is set to VALUE.
+          for n in $NAME; do
+            [[ "$n" =~ ^[A-Z0-9_]+$ ]] || { echo "invalid name" >&2; exit 1; }
+            echo "Value before:"; grep -E "^$n=" "$ENV_FILE" || echo "$n (not set)"
+            tmp="$(mktemp)"
+            grep -vE "^$n=" "$ENV_FILE" > "$tmp" || true
+            echo "$n=$VALUE" >> "$tmp"
+            install -m 600 "$tmp" "$ENV_FILE"
+            rm -f "$tmp"
+            echo "Value now:"; grep -E "^$n=" "$ENV_FILE"
+          done
           REMOTE
 
       - name: Restart through the deploy workflow

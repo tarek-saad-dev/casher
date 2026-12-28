@@ -60,27 +60,48 @@ export async function bookingOffersForHandoff(input: {
     }
   }
   if (out.length) {
+    // An all-services event discounts several lines: record one row per offer with the summed amount.
+    const perOffer = new Map<number, PosBookingOffer>();
     for (const o of out) {
-      try {
-        await db
-          .request()
-          .input("tenantId", sql.UniqueIdentifier, input.tenantId)
-          .input("offerId", sql.Int, o.offerId)
-          .input("bookingId", sql.Int, input.bookingId)
-          .input("clientId", sql.Int, input.clientId)
-          .input("amount", sql.Decimal(10, 2), o.amount)
-          .input("giftProId", sql.Int, o.kind === "GIFT" ? o.proId : null)
-          .input("userId", sql.Int, input.userId ?? null)
-          .query(`
-            IF NOT EXISTS (SELECT 1 FROM dbo.BookingOfferRedemption
-                           WHERE TenantId = @tenantId AND OfferID = @offerId AND BookingID = @bookingId)
-              INSERT dbo.BookingOfferRedemption (TenantId, OfferID, BookingID, ClientID, DiscountAmount, GiftProID, CreatedByUserID)
-              VALUES (@tenantId, @offerId, @bookingId, @clientId, @amount, @giftProId, @userId)`);
-      } catch (e) {
-        // The unique index catches a parallel load; the offer still applies.
-        console.error("[booking-offers] redemption", e instanceof Error ? e.message : "error");
-      }
+      const prev = perOffer.get(o.offerId);
+      perOffer.set(o.offerId, prev ? { ...prev, amount: prev.amount + o.amount } : o);
     }
+    if (!(await recordCurrentBookingOfferRedemptions(input,[...perOffer.values()]))) return [];
   }
   return out;
+}
+
+/** Lock the booking before recording any benefit, in the same order as cancellation. */
+export async function recordCurrentBookingOfferRedemptions(input:{tenantId:string;bookingId:number;clientId:number|null;userId?:number|null},offers:readonly PosBookingOffer[]):Promise<boolean>{
+  if(!offers.length)return true;
+  const db=await getPool();const tx=new sql.Transaction(db);await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+  try{
+    const locked=await new sql.Request(tx).input('bookingId',sql.Int,input.bookingId).input('tenantId',sql.UniqueIdentifier,input.tenantId).input('clientId',sql.Int,input.clientId).query(`
+      SELECT b.BookingID FROM dbo.Bookings b WITH (UPDLOCK,HOLDLOCK)
+      WHERE b.BookingID=@bookingId
+        AND (b.ClientID=@clientId OR (b.ClientID IS NULL AND @clientId IS NULL))
+        AND b.Status NOT IN(N'cancelled',N'no_show',N'completed')
+        AND b.ConvertedInvID IS NULL AND b.ConvertedInvType IS NULL
+        AND EXISTS(SELECT 1 FROM dbo.Location l WITH (HOLDLOCK) WHERE l.LegacyBranchId=b.BranchID AND l.TenantId=@tenantId AND l.Status=N'active')
+    `);
+    if(locked.recordset.length!==1){await tx.rollback();return false;}
+    for(const o of offers){
+      await new sql.Request(tx)
+        .input("tenantId",sql.UniqueIdentifier,input.tenantId).input("offerId",sql.Int,o.offerId)
+        .input("bookingId",sql.Int,input.bookingId).input("clientId",sql.Int,input.clientId)
+        .input("amount",sql.Decimal(10,2),o.amount).input("giftProId",sql.Int,o.kind==="GIFT"?o.proId:null)
+        .input("userId",sql.Int,input.userId??null)
+        .query(`
+          IF NOT EXISTS(SELECT 1 FROM dbo.BookingOfferRedemption WITH (UPDLOCK,HOLDLOCK)
+                        WHERE TenantId=@tenantId AND OfferID=@offerId AND BookingID=@bookingId)
+            INSERT dbo.BookingOfferRedemption(TenantId,OfferID,BookingID,ClientID,DiscountAmount,GiftProID,CreatedByUserID)
+            VALUES(@tenantId,@offerId,@bookingId,@clientId,@amount,@giftProId,@userId);
+        `);
+    }
+    await tx.commit();return true;
+  }catch(err){
+    try{await tx.rollback();}catch{/* already rolled back */}
+    console.error("[booking-offers] redemption",err instanceof Error?err.message:"error");
+    return false;
+  }
 }

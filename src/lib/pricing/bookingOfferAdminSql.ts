@@ -1,10 +1,11 @@
 import "server-only";
 import { getPool, sql } from "@/lib/db";
 import type { BookingOfferInput } from "./bookingOfferAdmin";
-import { invalidateBookingOfferCache } from "./sources/bookingOfferSql";
+import { bookingOfferEventsEnabled, invalidateBookingOfferCache } from "./sources/bookingOfferSql";
 
 export async function readBookingOffersAdmin(tenantId: string) {
   const db = await getPool();
+  const events = bookingOfferEventsEnabled();
   const [offers, services, branches] = await Promise.all([
     db.request().input("t", sql.UniqueIdentifier, tenantId).query(`
       SELECT o.OfferID AS id, o.TitleAr AS titleAr, o.TitleEn AS titleEn, o.Kind AS kind, o.TargetProID AS targetProId,
@@ -15,6 +16,7 @@ export async function readBookingOffersAdmin(tenantId: string) {
              CONVERT(char(10), o.StartsOn, 23) AS startsOn, CONVERT(char(10), o.EndsOn, 23) AS endsOn, o.Status AS status,
              (SELECT COUNT(*) FROM dbo.BookingOfferRedemption r WHERE r.OfferID = o.OfferID AND r.Status = N'APPLIED') AS uses,
              (SELECT ISNULL(SUM(r.DiscountAmount), 0) FROM dbo.BookingOfferRedemption r WHERE r.OfferID = o.OfferID AND r.Status = N'APPLIED') AS givenAmount
+             ${events ? ", o.DaysMask AS daysMask, o.StartMinute AS startMinute, o.EndMinute AS endMinute" : ""}
       FROM dbo.BookingOffer o
       LEFT JOIN dbo.TblPro p ON p.ProID = o.TargetProID AND p.TenantId = o.TenantId
       LEFT JOIN dbo.TblPro g ON g.ProID = o.GiftProID AND g.TenantId = o.TenantId
@@ -29,7 +31,7 @@ export async function readBookingOffersAdmin(tenantId: string) {
       JOIN dbo.Location l ON l.LegacyBranchId = b.BranchID AND l.TenantId = @t AND l.Status = N'active'
       WHERE b.IsActive = 1 ORDER BY b.BranchID`).catch(() => ({ recordset: [] })),
   ]);
-  return { offers: offers.recordset, services: services.recordset, branches: branches.recordset };
+  return { offers: offers.recordset, services: services.recordset, branches: branches.recordset, eventsEnabled: events };
 }
 
 async function serviceBelongs(tenantId: string, proId: number): Promise<boolean> {
@@ -40,7 +42,10 @@ async function serviceBelongs(tenantId: string, proId: number): Promise<boolean>
 }
 
 export async function saveBookingOffer(tenantId: string, userId: number, v: BookingOfferInput, offerId?: number) {
-  if (!(await serviceBelongs(tenantId, v.targetProId))) return { ok: false as const, status: 400, error: "الخدمة مش موجودة" };
+  const events = bookingOfferEventsEnabled();
+  const isEvent = v.targetProId == null || v.daysMask != null || v.startMinute != null || v.endMinute != null;
+  if (isEvent && !events) return { ok: false as const, status: 400, error: "إيفنتات الخصم لسه مش متشغّلة" };
+  if (v.targetProId != null && !(await serviceBelongs(tenantId, v.targetProId))) return { ok: false as const, status: 400, error: "الخدمة مش موجودة" };
   if (v.giftProId && !(await serviceBelongs(tenantId, v.giftProId))) return { ok: false as const, status: 400, error: "خدمة الهدية مش موجودة" };
   const db = await getPool();
   const req = db.request()
@@ -57,12 +62,16 @@ export async function saveBookingOffer(tenantId: string, userId: number, v: Book
     .input("starts", sql.Date, v.startsOn)
     .input("ends", sql.Date, v.endsOn)
     .input("status", sql.NVarChar(10), v.status)
-    .input("user", sql.Int, userId);
+    .input("user", sql.Int, userId)
+    .input("days", sql.TinyInt, v.daysMask)
+    .input("smin", sql.SmallInt, v.startMinute)
+    .input("emin", sql.SmallInt, v.endMinute);
   let id = offerId ?? 0;
   if (offerId) {
     const r = await req.input("id", sql.Int, offerId).query(`
       UPDATE dbo.BookingOffer SET TitleAr=@titleAr, TitleEn=@titleEn, Kind=@kind, TargetProID=@target, PercentOff=@pct,
         FixedPrice=@fixed, GiftProID=@gift, Audience=@aud, BranchID=@branch, StartsOn=@starts, EndsOn=@ends, Status=@status,
+        ${events ? "DaysMask=@days, StartMinute=@smin, EndMinute=@emin," : ""}
         UpdatedByUserID=@user, UpdatedAtUtc=SYSUTCDATETIME()
       WHERE OfferID=@id AND TenantId=@t;
       SELECT @@ROWCOUNT AS n;`);
@@ -70,9 +79,9 @@ export async function saveBookingOffer(tenantId: string, userId: number, v: Book
   } else {
     const r = await req.query(`
       INSERT dbo.BookingOffer (TenantId, TitleAr, TitleEn, Kind, TargetProID, PercentOff, FixedPrice, GiftProID, Audience, BranchID,
-        StartsOn, EndsOn, Status, CreatedByUserID, UpdatedByUserID)
+        StartsOn, EndsOn, Status, CreatedByUserID, UpdatedByUserID${events ? ", DaysMask, StartMinute, EndMinute" : ""})
       OUTPUT INSERTED.OfferID AS id
-      VALUES (@t, @titleAr, @titleEn, @kind, @target, @pct, @fixed, @gift, @aud, @branch, @starts, @ends, @status, @user, @user);`);
+      VALUES (@t, @titleAr, @titleEn, @kind, @target, @pct, @fixed, @gift, @aud, @branch, @starts, @ends, @status, @user, @user${events ? ", @days, @smin, @emin" : ""});`);
     id = Number(r.recordset[0]?.id);
   }
   invalidateBookingOfferCache();

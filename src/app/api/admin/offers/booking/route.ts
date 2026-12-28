@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { isAuthResult, requireAdmin } from '@/lib/api-auth';
 import { bookingOffersEnabled } from '@/lib/pricing/bookingOffers';
 import { parseBookingOfferInput } from '@/lib/pricing/bookingOfferAdmin';
+import { bookingOfferEventsEnabled } from '@/lib/pricing/sources/bookingOfferSql';
 import { readBookingOffersAdmin, saveBookingOffer } from '@/lib/pricing/bookingOfferAdminSql';
 
 export const runtime = 'nodejs';
@@ -25,7 +26,7 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   const auth = await requireAdmin();
   if (!isAuthResult(auth)) return auth;
-  const parsed = parseBookingOfferInput(await req.json().catch(() => null));
+  const parsed = parseBookingOfferInput(await req.json().catch(() => null), { events: bookingOfferEventsEnabled() });
   if (!parsed.ok) return json({ ok: false, error: parsed.error }, 400);
   try {
     const r = await saveBookingOffer(auth.tenantId, auth.userId, parsed.value);

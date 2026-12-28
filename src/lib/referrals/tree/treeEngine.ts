@@ -18,7 +18,10 @@ import {cairoMonthStartUtc,fitsMonthlyCap,milestoneChanges,samePhone,secondVisit
  */
 
 type Db={request():InstanceType<typeof sql.Request>};
-export type TreeSyncResult={granted:number;withheld:number;reversed:number;skipped?:string};
+/** A reward this run actually paid (not withheld, not already there). Used for the customer's WhatsApp moment. */
+export type GrantedTreeAward={kind:'LEVEL2'|'SECOND_VISIT_FRIEND'|'SECOND_VISIT_REFERRER'|'MILESTONE';beneficiary:number;
+ coins:number;gems:number;titleAr:string|null;milestoneSize:number|null};
+export type TreeSyncResult={granted:number;withheld:number;reversed:number;skipped?:string;awards?:GrantedTreeAward[]};
 const none=(skipped?:string):TreeSyncResult=>({granted:0,withheld:0,reversed:0,...(skipped?{skipped}:{})});
 const validId=(x:unknown):x is number=>Number.isSafeInteger(x)&&(x as number)>0;
 class TreeWalletChanged extends Error{constructor(){super('TREE_WALLET_CHANGED');}}
@@ -79,7 +82,7 @@ async function postTreeCoins(tx:Transaction,tenant:string,client:number,coins:nu
  return id;
 }
 
-async function grant(tx:Transaction,tenant:string,settings:ReferralTreeSettings,revision:number,a:AwardDraft):Promise<'granted'|'withheld'|'exists'>{
+async function grant(tx:Transaction,tenant:string,settings:ReferralTreeSettings,revision:number,a:AwardDraft,out?:TreeSyncResult):Promise<'granted'|'withheld'|'exists'>{
  const q=()=>new sql.Request(tx).input('tenant',sql.UniqueIdentifier,tenant);
  const exists=await q().input('key',sql.NVarChar(64),a.key).query(`
   SELECT AwardID FROM dbo.CutClubReferralTreeAward WITH(UPDLOCK,HOLDLOCK) WHERE TenantId=@tenant AND AwardKey=@key;`);
@@ -110,6 +113,7 @@ async function grant(tx:Transaction,tenant:string,settings:ReferralTreeSettings,
   INSERT dbo.CutClubReferralTreeAward(TenantId,AwardKey,Kind,BeneficiaryClientID,SourceClientID,SourceClaimID,SourceInvID,MilestoneSize,
    Coins,Gems,TitleAr,Status,HoldReason,CoinLedgerID,SettingsRevision)
   VALUES(@tenant,@key,@kind,@b,@sc,@claim,@inv,@size,@coins,@gems,@title,@status,@hold,@ledger,@rev);`);
+ if(!hold&&out)(out.awards??=[]).push({kind:a.kind,beneficiary:a.beneficiary,coins:a.coins,gems:a.gems,titleAr:a.titleAr,milestoneSize:a.milestoneSize});
  return hold?'withheld':'granted';
 }
 
@@ -184,7 +188,7 @@ async function checkMilestones(tx:Transaction,tenant:string,settings:ReferralTre
  for(const step of due){
   const generation=(rows.recordset as Array<{MilestoneSize:number}>).filter(r=>Number(r.MilestoneSize)===step.size).length+1;
   const res=await grant(tx,tenant,settings,revision,{kind:'MILESTONE',key:`MS-${root}-${step.size}-${generation}`,beneficiary:root,
-   sourceClient:null,claimId:null,invoiceId:null,milestoneSize:step.size,coins:step.coins,gems:step.gems,titleAr:step.titleAr});
+   sourceClient:null,claimId:null,invoiceId:null,milestoneSize:step.size,coins:step.coins,gems:step.gems,titleAr:step.titleAr},out);
   if(res==='granted')out.granted++;else if(res==='withheld')out.withheld++;
  }
 }
@@ -276,7 +280,7 @@ async function syncOnce(pool:ConnectionPool,invoiceId:number):Promise<TreeSyncRe
    const g=await referrerOf(tx,tenant,claim.referrer,true);
    if(g&&g.referrer!==client&&settings.level2.enabled&&settings.level2.coins>0)
     tally(await grant(tx,tenant,settings,revision,{kind:'LEVEL2',key:`L2-${claim.claimId}`,beneficiary:g.referrer,sourceClient:client,
-     claimId:claim.claimId,invoiceId,milestoneSize:null,coins:settings.level2.coins,gems:0,titleAr:null}));
+     claimId:claim.claimId,invoiceId,milestoneSize:null,coins:settings.level2.coins,gems:0,titleAr:null},out));
    await recheckAncestors(tx,tenant,settings,revision,client,out);
   }else{
    const first=await new sql.Request(tx).input('inv',sql.Int,claim.firstInv).query(`
@@ -289,10 +293,10 @@ async function syncOnce(pool:ConnectionPool,invoiceId:number):Promise<TreeSyncRe
    const common={sourceClient:client,claimId:claim.claimId,invoiceId,milestoneSize:null,gems:0,titleAr:null};
    if(settings.secondVisit.friendCoins>0)
     tally(await grant(tx,tenant,settings,revision,{...common,kind:'SECOND_VISIT_FRIEND',key:`SVF-${claim.claimId}`,beneficiary:client,
-     sourceClient:claim.referrer,coins:settings.secondVisit.friendCoins}));
+     sourceClient:claim.referrer,coins:settings.secondVisit.friendCoins},out));
    if(settings.secondVisit.referrerCoins>0)
     tally(await grant(tx,tenant,settings,revision,{...common,kind:'SECOND_VISIT_REFERRER',key:`SVR-${claim.claimId}`,beneficiary:claim.referrer,
-     coins:settings.secondVisit.referrerCoins}));
+     coins:settings.secondVisit.referrerCoins},out));
   }
   await tx.commit();
   return out;
@@ -315,12 +319,14 @@ export async function syncReferralTreeForInvoice(input:{invoiceId:number;pool?:C
  }
 }
 
-/** Post-commit hook for both sale writers and the invoice delete. Never throws, never blocks the caller. */
-export function queueReferralTreeSync(invoiceId:number,why:'sale'|'refund'){
- if(!referralTreeEnabled()||!validId(invoiceId))return;
- void syncReferralTreeForInvoice({invoiceId}).then(r=>{
+/** Post-commit hook for both sale writers and the invoice delete. Never throws, never blocks the caller.
+ * The promise (null when off or failed) lets the sale's WhatsApp moment wait for the tree's rewards. */
+export function queueReferralTreeSync(invoiceId:number,why:'sale'|'refund'):Promise<TreeSyncResult|null>|null{
+ if(!referralTreeEnabled()||!validId(invoiceId))return null;
+ return syncReferralTreeForInvoice({invoiceId}).then(r=>{
   if(r.granted||r.withheld||r.reversed)console.log(`[referral-tree] ${why} invoice=${invoiceId} granted=${r.granted} withheld=${r.withheld} reversed=${r.reversed}`);
- }).catch(e=>console.error(`[referral-tree] ${why} invoice=${invoiceId} failed (non-critical; reconcile retries):`,e instanceof Error?e.message:'unknown'));
+  return r;
+ }).catch(e=>{console.error(`[referral-tree] ${why} invoice=${invoiceId} failed (non-critical; reconcile retries):`,e instanceof Error?e.message:'unknown');return null;});
 }
 
 export async function recheckMilestonesFor(pool:ConnectionPool,tenantId:string,clientId:number):Promise<TreeSyncResult>{
