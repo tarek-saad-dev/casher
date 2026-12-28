@@ -43,7 +43,7 @@ const spans = (p: ReturnType<typeof simulateDayPlan>) =>
 
 function run(raw: Record<string, unknown>, base = inputs()) {
   const cmd = parseAppointmentCommand({ empId: EMP, date: DATE, ...raw });
-  if (cmd.kind === 'branch_day') throw new Error('employee command expected');
+  if (cmd.kind === 'branch_day' || cmd.kind === 'last_day') throw new Error('employee day-adjustment command expected');
   const before = simulateDayPlan({ inputs: base, empId: EMP, branchId: 1, businessDate: DATE });
   const adjustment = planAdjustmentForCommand(cmd, before, TZ);
   const after = simulateDayPlan({ inputs: base, empId: EMP, branchId: 1, businessDate: DATE, adjustment });
