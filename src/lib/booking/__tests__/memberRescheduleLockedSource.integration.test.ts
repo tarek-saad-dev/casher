@@ -29,6 +29,7 @@ import { businessDateTimeToEpochMs, shiftBusinessDate } from '@/lib/booking/doma
 import { getCairoBusinessDate } from '@/lib/businessDate';
 import { absoluteSlotStartsForInterval } from '../claims/slotClaimMath';
 import { loadWorkingWindowsBatch } from '@/lib/availability/loadWorkingWindowsBatch';
+import {readMemberRescheduleCapabilities} from '@/lib/booking/memberBookingRescheduleCapability';
 import { POST as rescheduleRoute } from '@/app/api/public/cut-club/booking/reschedule/route';
 
 const tenant = '413d433e-f36b-1410-8820-009ec495c7e1';
@@ -467,6 +468,25 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
         expect(setting.recordset[0].LockTimeout).toBe(-1);
       });
     }finally{process.env.CUT_CLUB_MEMBER_RESCHEDULE_ENABLED='false';try{await outsider.request().query('SET LOCK_TIMEOUT -1');}finally{await outsider.rollback();}console.info('fixture contention: competitor released');}
+  },15000);
+
+  it('actual GET reschedule capability projection is read-only and explicitly gated',async()=>{
+    const seed=new mssql.Transaction(pool!);await seed.begin(mssql.ISOLATION_LEVEL.SERIALIZABLE);
+    try{await prepareCanonicalMove(seed);await seed.commit();}catch(err){await seed.rollback();throw err;}
+    const previous=process.env.CUT_CLUB_MEMBER_RESCHEDULE_ENABLED;
+    const selectors=[{bookingId:100,code},{bookingId:999,code:'BK-ZZZZZZ'}];
+    const snapshot=async()=>{const r=await pool!.request().query("SELECT Status,AbsoluteStartUtc FROM dbo.Bookings WHERE BookingID=100;SELECT COUNT(*) n FROM dbo.TblBookingSlotClaim WHERE BookingID=100;SELECT COUNT(*) n FROM dbo.TblPublicBookingRescheduleRequest;SELECT COUNT(*) n FROM dbo.PlatformOutbox");return r.recordsets;};
+    const before=await snapshot();
+    allowFixturePool=true;
+    process.env.BOOKING_V2_SLOT_CLAIMS_MODE='enforce';
+    try{
+      process.env.CUT_CLUB_MEMBER_RESCHEDULE_ENABLED='false';
+      expect(await readMemberRescheduleCapabilities(binding,selectors)).toEqual(new Set());
+      process.env.CUT_CLUB_MEMBER_RESCHEDULE_ENABLED='true';
+      expect(await readMemberRescheduleCapabilities(binding,selectors)).toEqual(new Set([100]));
+      expect(await readMemberRescheduleCapabilities({...binding,sessionToken:revokedToken},selectors)).toEqual(new Set());
+      expect(await snapshot()).toEqual(before);
+    }finally{allowFixturePool=false;process.env.CUT_CLUB_MEMBER_RESCHEDULE_ENABLED=previous??'false';}
   },15000);
 
 });
