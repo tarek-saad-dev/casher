@@ -1067,36 +1067,68 @@ export async function rescheduleBookingMove(args: {
  */
 type MemberMoveOffer=import('@/lib/booking/memberRescheduleGuard').MemberMoveEvidence['approvedOffer'];
 type AdmittedMemberMoveSource=Awaited<ReturnType<typeof import('@/lib/booking/memberRescheduleAdmission').admitMemberRescheduleSource>>;
-async function assertMemberSchedulingReady(transaction:import('mssql').Transaction,member:import('@/lib/booking/memberBookingCancellationGuard').MemberCancellationBinding,hooks:SchedulingPortHooks){
+async function assertMemberSchedulingSchemaAndEntitlement(transaction:import('mssql').Transaction,member:import('@/lib/booking/memberBookingCancellationGuard').MemberCancellationBinding){
   const {isBookingSlotClaimsEnforced}=await import('@/lib/booking/claims/BookingSlotClaimFlags');
   const {assertMemberMoveInstalledSchema}=await import('@/lib/booking/memberRescheduleInstalledSchema');
   const {listTenantApps,installedAppCodes}=await import('@/platform/apps/tenantApps');
-  if(!hooks||hooks.tenantId.toLowerCase()!==member.tenantId.toLowerCase()||!isBookingSlotClaimsEnforced())throw Error('SCHEDULING_UNPROVEN');
+  if(!isBookingSlotClaimsEnforced())throw Error('SCHEDULING_UNPROVEN');
   await assertMemberMoveInstalledSchema(transaction);
   if(!installedAppCodes(await listTenantApps(member.tenantId,{executor:transaction,forUpdate:true})).includes('booking'))throw Error('SCHEDULING_UNPROVEN');
+}
+async function assertMemberSchedulingReady(transaction:import('mssql').Transaction,member:import('@/lib/booking/memberBookingCancellationGuard').MemberCancellationBinding,hooks:SchedulingPortHooks){
+  if(!hooks||hooks.tenantId.toLowerCase()!==member.tenantId.toLowerCase())throw Error('SCHEDULING_UNPROVEN');
+  await assertMemberSchedulingSchemaAndEntitlement(transaction,member);
+}
+async function assertExactMemberBookingClaims(
+  claimTx:import('@/lib/booking/claims/BookingSlotClaimStore').SlotClaimStoreTx,
+  booking:AdmittedMemberMoveSource['booking'],startMs:number,endMs:number,
+){
+  const {absoluteSlotStartsForInterval}=await import('@/lib/booking/claims/slotClaimMath');
+  const expected=absoluteSlotStartsForInterval({startAt:new Date(startMs),endAt:new Date(endMs)});
+  const actual=await claimTx.listByBookingId(booking.bookingId);
+  if(!expected.length||actual.length!==expected.length||
+     new Set(actual.map(x=>x.absoluteSlotStartUtcMs)).size!==expected.length||
+     actual.some(x=>x.bookingId!==booking.bookingId||x.empId!==booking.employeeId||
+        x.branchId!==booking.branchId||x.claimType!=='BOOKING'||x.holdToken!==null||
+        x.expiresAtUtcMs!==null||!expected.includes(x.absoluteSlotStartUtcMs)))throw Error('CLAIMS_UNPROVEN');
+  const ownerKey=actual[0].ownerKey;
+  if(actual.some(x=>x.ownerKey!==ownerKey))throw Error('CLAIMS_UNPROVEN');
+  return ownerKey;
+}
+/**
+ * One bounded read-only member booking capability proof. This is NOT a free
+ * slot promise. Caller must use a dedicated SERIALIZABLE transaction and
+ * rollback it (including on query error); never use to authorize a mutation.
+ */
+export async function readRegularMemberRescheduleCapabilityInTx(
+  transaction:import('mssql').Transaction,
+  member:import('@/lib/booking/memberBookingCancellationGuard').MemberCancellationBinding,
+  bookingCode:string,
+):Promise<boolean>{
+  if(process.env.CUT_CLUB_MEMBER_RESCHEDULE_ENABLED!=='true')return false;
+  try{
+    const {admitMemberRescheduleSource}=await import('@/lib/booking/memberRescheduleAdmission');
+    const {proveMemberRescheduleTargetPolicy}=await import('@/lib/booking/memberRescheduleTargetPolicy');
+    const {claimTxFromBookingTransaction}=await import('@/lib/booking/claims/slotClaimIntegration');
+    await assertMemberSchedulingSchemaAndEntitlement(transaction,member);
+    const source=await admitMemberRescheduleSource(transaction,member,bookingCode),booking=source.booking;
+    if(booking.startMs==null||booking.endMs==null||!booking.workDate||source.serviceRows.length>20)return false;
+    const time=new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Cairo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(booking.startMs));
+    await proveMemberRescheduleTargetPolicy(transaction,source,booking.workDate,time,Date.now());
+    await assertExactMemberBookingClaims(claimTxFromBookingTransaction(transaction),booking,booking.startMs,booking.endMs);
+    return true;
+  }catch{return false;}
 }
 async function proveNarrowMemberTargetInTx(transaction:import('mssql').Transaction,source:AdmittedMemberMoveSource,offer:MemberMoveOffer,schedulingPortHooks:SchedulingPortHooks){
   const {proveMemberRescheduleTargetPolicy}=await import('@/lib/booking/memberRescheduleTargetPolicy');
   const {evaluateMemberRescheduleGuard}=await import('@/lib/booking/memberRescheduleGuard');
   const {claimTxFromBookingTransaction}=await import('@/lib/booking/claims/slotClaimIntegration');
-  const {absoluteSlotStartsForInterval}=await import('@/lib/booking/claims/slotClaimMath');
   const {booking,revision}=source;
   if(booking.startMs==null||booking.endMs==null||!booking.workDate||
      offer.barberId!==booking.employeeId||offer.branchCode!==booking.branchCode)throw Error('REVIEW_REQUIRED');
   if(offer.startMs===booking.startMs)throw Error('INVALID_SLOT');
   const claimTx=claimTxFromBookingTransaction(transaction);
-  const assertExactClaims=async(startMs:number,endMs:number)=>{
-    const expected=absoluteSlotStartsForInterval({startAt:new Date(startMs),endAt:new Date(endMs)});
-    const actual=await claimTx.listByBookingId(booking.bookingId);
-    if(!expected.length||actual.length!==expected.length||
-       new Set(actual.map(x=>x.absoluteSlotStartUtcMs)).size!==expected.length||
-       actual.some(x=>x.bookingId!==booking.bookingId||x.empId!==booking.employeeId||
-          x.branchId!==booking.branchId||x.claimType!=='BOOKING'||x.holdToken!==null||
-          x.expiresAtUtcMs!==null||!expected.includes(x.absoluteSlotStartUtcMs)))throw Error('CLAIMS_UNPROVEN');
-    const ownerKey=actual[0].ownerKey;
-    if(actual.some(x=>x.ownerKey!==ownerKey))throw Error('CLAIMS_UNPROVEN');
-    return ownerKey;
-  };
+  const assertExactClaims=(startMs:number,endMs:number)=>assertExactMemberBookingClaims(claimTx,booking,startMs,endMs);
   // Same canonical interval and operations locks for old and new times, in stable order.
   for(const interval of [{start:booking.startMs,end:booking.endMs},{start:offer.startMs,end:offer.endMs}]
       .sort((a,b)=>a.start-b.start||a.end-b.end)){
