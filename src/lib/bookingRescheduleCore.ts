@@ -1112,7 +1112,9 @@ export async function readRegularMemberRescheduleCapabilityInTx(
     // Restore before release; a contended row returns unknown/false, not a slow GET.
     const setting=await transaction.request().query<{LockTimeout:number}>('SELECT @@LOCK_TIMEOUT AS LockTimeout');
     if(setting.recordset.length!==1||setting.recordset[0].LockTimeout!==-1)return false;
-    await transaction.request().query('SET LOCK_TIMEOUT 250');bounded=true;
+    await transaction.request().batch('SET LOCK_TIMEOUT 250');bounded=true;
+    const boundedSetting=await transaction.request().query<{LockTimeout:number}>('SELECT @@LOCK_TIMEOUT AS LockTimeout');
+    if(boundedSetting.recordset[0]?.LockTimeout!==250)return false;
     const {admitMemberRescheduleSource}=await import('@/lib/booking/memberRescheduleAdmission');
     const {proveMemberRescheduleTargetPolicy}=await import('@/lib/booking/memberRescheduleTargetPolicy');
     const {claimTxFromBookingTransaction}=await import('@/lib/booking/claims/slotClaimIntegration');
@@ -1124,7 +1126,11 @@ export async function readRegularMemberRescheduleCapabilityInTx(
     await assertExactMemberBookingClaims(claimTxFromBookingTransaction(transaction),booking,booking.startMs,booking.endMs);
     eligible=true;
   }catch{eligible=false;}
-  finally{if(bounded){try{await transaction.request().query('SET LOCK_TIMEOUT -1');}catch{eligible=false;}}}
+  finally{if(bounded){try{
+    await transaction.request().batch('SET LOCK_TIMEOUT -1');
+    const restored=await transaction.request().query<{LockTimeout:number}>('SELECT @@LOCK_TIMEOUT AS LockTimeout');
+    if(restored.recordset[0]?.LockTimeout!==-1)eligible=false;
+  }catch{eligible=false;}}}
   return eligible;
 }
 async function proveNarrowMemberTargetInTx(transaction:import('mssql').Transaction,source:AdmittedMemberMoveSource,offer:MemberMoveOffer,schedulingPortHooks:SchedulingPortHooks){
