@@ -64,12 +64,12 @@ describe('CUT STORE order lifecycle', () => {
 
 describe('CUT STORE switches', () => {
   it('stays off unless switched on, and delivery has its own switch', () => {
-    expect(cutStoreEnabled({} as NodeJS.ProcessEnv)).toBe(false);
-    expect(cutStoreEnabled({ CUT_STORE_ENABLED: 'true' } as NodeJS.ProcessEnv)).toBe(true);
-    expect(deliveryEnabled({ CUT_STORE_ENABLED: 'true' } as NodeJS.ProcessEnv)).toBe(false);
-    expect(cutStoreBranchIds({} as NodeJS.ProcessEnv)).toEqual([1, 3]);
-    expect(cutStoreBranchIds({ CUT_STORE_BRANCH_IDS: '3, x, 3' } as NodeJS.ProcessEnv)).toEqual([3]);
-    expect(reservationMinutes('PAY_AT_BRANCH', {} as NodeJS.ProcessEnv)).toBe(4320);
-    expect(reservationMinutes('CARD', {} as NodeJS.ProcessEnv)).toBe(30);
+    expect(cutStoreEnabled({} as unknown as NodeJS.ProcessEnv)).toBe(false);
+    expect(cutStoreEnabled({ CUT_STORE_ENABLED: 'true' } as unknown as NodeJS.ProcessEnv)).toBe(true);
+    expect(deliveryEnabled({ CUT_STORE_ENABLED: 'true' } as unknown as NodeJS.ProcessEnv)).toBe(false);
+    expect(cutStoreBranchIds({} as unknown as NodeJS.ProcessEnv)).toEqual([1, 3]);
+    expect(cutStoreBranchIds({ CUT_STORE_BRANCH_IDS: '3, x, 3' } as unknown as NodeJS.ProcessEnv)).toEqual([3]);
+    expect(reservationMinutes('PAY_AT_BRANCH', {} as unknown as NodeJS.ProcessEnv)).toBe(4320);
+    expect(reservationMinutes('CARD', {} as unknown as NodeJS.ProcessEnv)).toBe(30);
   });
 });
