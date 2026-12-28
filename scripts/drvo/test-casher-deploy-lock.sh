@@ -67,7 +67,7 @@ assert 'flock -x -w "$wait_seconds" "$CASHER_CONFIG_LOCK_FD"' in s
 PY
 echo "Canonical deployment lock fixture passed"
 
-# Exercise the literal post-deploy SSH verification gate in an ordinary POSIX shell,
+# Exercise the literal steady-state SSH gate in an ordinary POSIX shell,
 # using only disposable fixture paths and the runner's existing group.
 gate="$(python3 - <<'PY'
 from pathlib import Path
@@ -78,13 +78,14 @@ gate=' '.join(x.strip() for x in lines)
 assert 'exec 9<"$f";' in gate
 assert 'flock -x -w 180 9;' in gate
 assert 'sudo' not in gate and 'chmod' not in gate and 'rm ' not in gate
-assert s.count('CASHER_REMOTE_LOCK echo') == 1
+assert s.count('--rsync-path="$CASHER_REMOTE_LOCK exec rsync"') == 2
+for op in ['mkdir -p /home/casher/app/.deploy','rm -f /home/casher/app/.deploy/ci-sync-sha','if [ -d /home/casher/app/.git ]; then','exec 9<&-; sudo /usr/local/sbin/deploy-casher','sudo systemctl restart messaging-worker.service']:
+    assert '$CASHER_REMOTE_LOCK '+op in s, op
+assert s.index('Verify installed lock under existing deploy identity') < s.index('Sync application to VPS')
 assert s.index('Deploy to VPS') < s.index('Prove installed lock under existing deploy identity after canonical deploy') < s.index('Restart messaging workers')
-assert '--rsync-path="$CASHER_REMOTE_LOCK' not in s
-assert 'sudo /usr/local/sbin/deploy-casher' in s
 for exclusion in ["--exclude '.env'", "--exclude '.env.local'", "--exclude '.env.production'", "--exclude '.env.production.local'", "--exclude '/data/partners-employee-overrides.json'"]:
     assert exclusion in s
-assert '--delete' not in s and 'scp ' in s
+assert '--delete' not in s and 'scp ' not in s
 print(gate)
 PY
 )"
@@ -103,4 +104,4 @@ wait "$remote_pid"
 missing_gate="${fixture_gate//$dir/$fixture/missing}"
 if sh -c "$missing_gate touch '$fixture/MUST_NOT_EXIST'"; then exit 1; fi
 [[ ! -e "$fixture/MUST_NOT_EXIST" ]]
-echo "Post-deploy remote lock verification fixture passed"
+echo "Steady-state remote lock fixture passed"

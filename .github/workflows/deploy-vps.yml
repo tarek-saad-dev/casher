@@ -51,7 +51,6 @@ jobs:
         test "$(stat -c '%u:%g:%a:%h' "$f")" = "0:$g:640:1";
         test "$(stat -c '%d:%i' "$f")" = "$inode";
 
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -90,6 +89,14 @@ jobs:
           done
           BASH
 
+      - name: Verify installed lock under existing deploy identity
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" "$CASHER_REMOTE_LOCK echo 'Casher deployment lock verified.'"
+
       - name: Sync application to VPS
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -102,6 +109,7 @@ jobs:
           printf '%s' "$GITHUB_DEPLOY_TOKEN" > .deploy/github-token
 
           if rsync -az \
+            --rsync-path="$CASHER_REMOTE_LOCK exec rsync" \
             --exclude '.env' \
             --exclude '.env.local' \
             --exclude '.env.production' \
@@ -118,21 +126,21 @@ jobs:
               -i ~/.ssh/id_ed25519 \
               -o BatchMode=yes \
               "$VPS_USER@$VPS_HOST" \
-              "mkdir -p /home/casher/app/.deploy && printf '%s' '${{ github.sha }}' > /home/casher/app/.deploy/ci-sync-sha"
+              "$CASHER_REMOTE_LOCK mkdir -p /home/casher/app/.deploy && printf '%s' '${{ github.sha }}' > /home/casher/app/.deploy/ci-sync-sha"
           else
             echo "WARNING: rsync failed — deploy will fall back to git fetch on VPS"
             ssh \
               -i ~/.ssh/id_ed25519 \
               -o BatchMode=yes \
               "$VPS_USER@$VPS_HOST" \
-              "rm -f /home/casher/app/.deploy/ci-sync-sha" || true
+              "$CASHER_REMOTE_LOCK rm -f /home/casher/app/.deploy/ci-sync-sha || true"
           fi
 
           ssh \
             -i ~/.ssh/id_ed25519 \
             -o BatchMode=yes \
             "$VPS_USER@$VPS_HOST" \
-            "if [ -d /home/casher/app/.git ]; then
+            "$CASHER_REMOTE_LOCK if [ -d /home/casher/app/.git ]; then
                git -C /home/casher/app remote set-url origin \
                  'https://x-access-token:${GITHUB_DEPLOY_TOKEN}@github.com/tarek-saad-dev/casher.git' || true
              fi"
@@ -142,9 +150,9 @@ jobs:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
         run: |
-          scp \
-            -i ~/.ssh/id_ed25519 \
-            -o BatchMode=yes \
+          rsync -az \
+            --rsync-path="$CASHER_REMOTE_LOCK exec rsync" \
+            -e "ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes" \
             deploy/deploy-casher \
             "$VPS_USER@$VPS_HOST:/home/casher/app/deploy/deploy-casher"
 
@@ -157,7 +165,7 @@ jobs:
             -i ~/.ssh/id_ed25519 \
             -o BatchMode=yes \
             "$VPS_USER@$VPS_HOST" \
-            "sudo /usr/local/sbin/deploy-casher"
+            "$CASHER_REMOTE_LOCK exec 9<&-; sudo /usr/local/sbin/deploy-casher"
 
       - name: Prove installed lock under existing deploy identity after canonical deploy
         env:
@@ -176,8 +184,8 @@ jobs:
             -i ~/.ssh/id_ed25519 \
             -o BatchMode=yes \
             "$VPS_USER@$VPS_HOST" \
-            'sudo systemctl restart messaging-worker.service || true
-             sudo systemctl restart messaging-inbox-worker.service || true'
+            "$CASHER_REMOTE_LOCK sudo systemctl restart messaging-worker.service || true;
+             sudo systemctl restart messaging-inbox-worker.service || true"
 
       - name: Verify Production
         run: |
