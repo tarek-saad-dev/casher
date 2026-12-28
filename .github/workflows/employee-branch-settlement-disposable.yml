@@ -11,7 +11,7 @@ permissions:
   contents: read
 jobs:
   disposable:
-    if: github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'dot/integration-accounting-invoice-history' || github.event.pull_request.head.ref == 'dot/accounting-product-lifecycle-integration')
+    if: github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'dot/integration-accounting-invoice-history' || github.event.pull_request.head.ref == 'dot/accounting-product-lifecycle-integration' || github.event.pull_request.head.ref == 'fix/settlement-active-ref-schema-parity' || github.event.pull_request.head.ref == 'qa/accounting-settlement-repayment-combined')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -23,6 +23,8 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci
+      - name: Inspect all settlement reference consumers
+        run: git grep -n 'EmpBranchSettlement' -- src db || true
       - name: Test actual service against isolated disposable SQL
         shell: bash
         run: |
