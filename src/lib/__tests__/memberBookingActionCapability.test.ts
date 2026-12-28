@@ -5,7 +5,7 @@ vi.mock('@/lib/db',()=>{class Request{input(k:string,_t:unknown,v:unknown){fake.
 import { memberCancellationCapabilityEnabled, readMemberCancellationCapabilities } from '@/lib/booking/memberBookingCancellationGuard';
 const binding={sessionToken:'opaque',accountId:'a',tenantId:'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',clientId:1,phone:'01012345678'};
 const selector={bookingId:19,code:'BK-TEST'};
-const valid={BookingID:19,BookingCode:'BK-TEST',ConvertedInvID:null,ConvertedInvType:null,Source:'online',Notes:null,Status:'confirmed',PublicWorkDate:'2035-01-01',PublicDayOffset:0,AbsoluteStartUtc:'2035-01-01T12:00:00Z',AbsoluteEndUtc:'2035-01-01T12:30:00Z',BookingDate:'2035-01-01',StartTime:'14:00',EndTime:'14:30',PublicCancelledAtUtc:null,BranchMappings:1,HasSameDaySale:0,HasHandoff:0,HasVoucher:0,HasOffer:0,HasAddonTransfer:0,UnsupportedLines:0};
+const valid={BookingID:19,BookingCode:'BK-TEST',ConvertedInvID:null,ConvertedInvType:null,Source:'online',Notes:null,Status:'confirmed',PublicWorkDate:'2035-01-01',PublicDayOffset:0,AbsoluteStartUtc:'2035-01-01T12:00:00Z',AbsoluteEndUtc:'2035-01-01T12:30:00Z',BookingDate:'2035-01-01',StartTime:'14:00',EndTime:'14:30',PublicCancelledAtUtc:null,BranchMappings:1,OwnerCodeCount:1,HasSameDaySale:0,HasHandoff:0,HasVoucher:0,HasOffer:0,HasAddonTransfer:0,UnsupportedLines:0};
 describe('customer action capability projection (read-only boundary)',()=>{
  beforeEach(()=>{fake.query.mockReset();fake.session.mockReset().mockResolvedValue({...binding,legacyClientId:binding.clientId,linkStatus:'ACTIVE'});fake.inputs={};});
  it('is opt-in only, not enabled by absent or non-true config',()=>{
@@ -32,7 +32,7 @@ describe('customer action capability projection (read-only boundary)',()=>{
    expect(caps).toEqual(new Set([19]));expect(fake.inputs).toMatchObject({bookingId0:19,code0:'BK-TEST'});expect(fake.inputs).not.toHaveProperty('bookingId1');
  });
  it('does not advertise mismatched, ambiguous, paid, stale, incomplete or benefit-bound rows',async()=>{
-   for(const rows of [[],[valid,valid],[{...valid,BookingCode:'BK-OTHER'}],[{...valid,HasSameDaySale:1}],[{...valid,HasVoucher:1}],[{...valid,HasOffer:1}],[{...valid,StartTime:'15:00'}],[{...valid,PublicCancelledAtUtc:'2030-01-01T12:00:00Z'}],[{...valid,UnsupportedLines:1}]]){
+   for(const rows of [[],[valid,valid],[{...valid,BookingCode:'BK-OTHER'}],[{...valid,OwnerCodeCount:2}],[{...valid,HasSameDaySale:1}],[{...valid,HasVoucher:1}],[{...valid,HasOffer:1}],[{...valid,StartTime:'15:00'}],[{...valid,PublicCancelledAtUtc:'2030-01-01T12:00:00Z'}],[{...valid,UnsupportedLines:1}]]){
      fake.query.mockReset().mockResolvedValueOnce({recordset:[{Ready:1}]}).mockResolvedValueOnce({recordset:rows});
      expect(await readMemberCancellationCapabilities(binding,[selector],{CUT_CLUB_MEMBER_CANCELLATION_ENABLED:'true'})).toEqual(new Set());
    }

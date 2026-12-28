@@ -134,6 +134,7 @@ type AdmissionRow = {
   PublicCancelledAtUtc: Date | string | null;
   HasSameDaySale:number;
   BranchMappings: number;
+  OwnerCodeCount:number;
   HasHandoff: number;
   HasVoucher: number;
   HasOffer: number;
@@ -180,6 +181,8 @@ async function loadMemberCancellationRows(req:SqlRequest,binding:MemberCancellat
     SELECT ${locked ? 'TOP (2)' : ''}
       b.BookingID,b.BookingCode,b.ConvertedInvID,b.ConvertedInvType,b.Source,b.Notes,b.Status,
       b.PublicWorkDate,b.PublicDayOffset,b.AbsoluteStartUtc,b.AbsoluteEndUtc,b.BookingDate,b.StartTime,b.EndTime,b.PublicCancelledAtUtc,
+      CASE WHEN EXISTS(SELECT 1 FROM dbo.Bookings dup ${locked ? 'WITH (UPDLOCK,HOLDLOCK)' : ''}
+        WHERE dup.BookingCode=b.BookingCode AND dup.ClientID=b.ClientID AND dup.BookingID<>b.BookingID AND ${tenantLocationBranchSql('dup.BranchID')}) THEN 2 ELSE 1 END AS OwnerCodeCount,
       CASE WHEN EXISTS(SELECT 1 FROM dbo.TblinvServHead ih ${locked ? 'WITH (UPDLOCK,HOLDLOCK)' : ''} WHERE ih.ClientID=b.ClientID AND ih.BranchID=b.BranchID AND ih.invType=N'مبيعات' AND ih.invDate>=b.BookingDate AND ih.invDate<DATEADD(DAY,1,b.BookingDate)) THEN 1 ELSE 0 END AS HasSameDaySale,
       (SELECT COUNT(*) FROM dbo.Location l ${locked ? 'WITH (HOLDLOCK)' : ''}
         WHERE l.LegacyBranchId=b.BranchID AND l.Status=N'active') AS BranchMappings,
@@ -203,7 +206,7 @@ async function loadMemberCancellationRows(req:SqlRequest,binding:MemberCancellat
   return r.recordset;
 }
 function assertCancellationRow(row:AdmissionRow){
-  if(row.BranchMappings!==1)throw ownerDenied();
+  if(row.BranchMappings!==1||row.OwnerCodeCount!==1)throw ownerDenied();
   if (row.ConvertedInvID !== null || row.ConvertedInvType !== null || row.HasSameDaySale !== 0) throw new MemberCancellationAdmissionError('BOOKING_HAS_PAYMENT');
   if ([row.HasHandoff,row.HasVoucher,row.HasOffer,row.HasAddonTransfer,row.UnsupportedLines].some(flag => flag !== 0) ||
       !['online','website','phone','whatsapp'].includes(String(row.Source ?? '').trim().toLowerCase()) ||

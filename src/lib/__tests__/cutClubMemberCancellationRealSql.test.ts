@@ -161,6 +161,17 @@ describe.skipIf(!enabled)('signed member cancellation actual disposable SQL acce
    expect(byCode.get('BK-AAAA')).toMatchObject({canCancel:true,canReschedule:false,actionAvailability:{cancel:'AVAILABLE',reschedule:'CONTACT_RECEPTION'}});
    for(const code of ['BK-BBBB','BK-PAAD','BK-BENEFAT','BK-LATE','BK-SALE','BK-STALE'])expect(byCode.get(code)).toMatchObject({canCancel:false,actionAvailability:{cancel:'CONTACT_RECEPTION'}});
    expect(body.bookings.every((b:Record<string,unknown>)=>!('bookingId'in b)&&!('notes'in b))).toBe(true);
+   // A cancelled duplicate is not in upcoming results but canonical POST rejects code ambiguity.
+   await pool!.request().query("INSERT dbo.Bookings(BookingID,BookingCode,BranchID,ClientID,AssignedEmpID,BookingDate,StartTime,EndTime,Status,Source,PublicWorkDate,PublicDayOffset,AbsoluteStartUtc,AbsoluteEndUtc) SELECT 950,BookingCode,BranchID,ClientID,AssignedEmpID,BookingDate,StartTime,EndTime,'cancelled',Source,PublicWorkDate,PublicDayOffset,AbsoluteStartUtc,AbsoluteEndUtc FROM dbo.Bookings WHERE BookingID=901");
+   try{
+     const r=await get();expect(r.status).toBe(200);const duplicateBody=await r.json();
+     const rows=duplicateBody.bookings as Array<{code:string;canCancel:boolean;actionAvailability:{cancel:string}}>;
+     expect(rows.filter(b=>b.code==='BK-AAAA')).toHaveLength(1);
+     expect(rows.find(b=>b.code==='BK-AAAA')).toMatchObject({canCancel:false,actionAvailability:{cancel:'CONTACT_RECEPTION'}});
+     expect(rows.find(b=>b.code==='BK-DUAL')).toMatchObject({canCancel:true,actionAvailability:{cancel:'AVAILABLE'}});
+     expect((await request(sessionToken,'BK-AAAA')).status).toBe(404);
+   }finally{await pool!.request().query('DELETE dbo.Bookings WHERE BookingID=950');}
+
    expect((await pool!.request().query('SELECT COUNT(*) AS n FROM dbo.TblPublicBookingCancelRequest')).recordset[0].n).toBe(0);
  });
  it('fails closed on installed schema width mismatch without runtime DDL',async()=>{
