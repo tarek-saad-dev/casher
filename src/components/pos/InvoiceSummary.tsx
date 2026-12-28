@@ -9,7 +9,7 @@ import type { SaleTotals } from '@/lib/types';
 interface InvoiceSummaryProps {
   totals: SaleTotals;
   discountLocked?: boolean;
-  discountLockKind?: 'december'|'referral'|'cutClub';
+  discountLockKind?: 'december'|'referral'|'cutClub'|'school';
   discountPercent: number;
   discountValue: number;
   onDiscountPercentChange: (v: number) => void;
@@ -58,7 +58,7 @@ export default function InvoiceSummary({
         )}
 
         {/* Header / invoice discount controls */}
-        {discountLocked&&<p className="text-xs font-medium">{discountLockKind==='cutClub'?'ألغِ قسيمة CUT CLUB لتعديل خصم الفاتورة.':discountLockKind==='referral'?'ألغِ خصم الإحالة لتعديل خصم الفاتورة.':'خصم ديسمبر معتمد من السيرفر — ألغِه من العرض لتعديله.'}</p>}
+        {discountLocked&&<p className="text-xs font-medium">{discountLockKind==='school'?'شيل خصم المدرسة الأول لتعديل خصم الفاتورة.':discountLockKind==='cutClub'?'ألغِ قسيمة CUT CLUB لتعديل خصم الفاتورة.':discountLockKind==='referral'?'ألغِ خصم الإحالة لتعديل خصم الفاتورة.':'خصم ديسمبر معتمد من السيرفر — ألغِه من العرض لتعديله.'}</p>}
         {!showDiscountInputs && (
           <button
             type="button"

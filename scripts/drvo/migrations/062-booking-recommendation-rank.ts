@@ -2,9 +2,9 @@ import path from 'path';
 import { checksumFile } from '../checksum';
 import { executeSqlFile } from '../sqlBatch';
 import type { DrvoMigrationDefinition } from '../types';
-const SCHEMA=path.join(__dirname,'..','..','..','db','drvo-migrations','061-booking-recommendation-rank','schema.sql');
+const SCHEMA=path.join(__dirname,'..','..','..','db','drvo-migrations','062-booking-recommendation-rank','schema.sql');
 export const bookingRecommendationRankMigration:DrvoMigrationDefinition={
-  migrationId:61,migrationKey:'booking-recommendation-rank',name:'Optional booking recommendation rank',
+  migrationId:62,migrationKey:'booking-recommendation-rank',name:'Optional booking recommendation rank',
   dependencies:['master-data-tenancy','category-bilingual-names'],checksum:checksumFile(SCHEMA),
   control:{kind:'schema',risk:'LOW',requiresBackup:false,lockProfile:'short',
     rollbackStrategy:'Leave nullable ranks intact; reverting application code stops reading them. No dropping columns, historical writes or inferred ranks.'},

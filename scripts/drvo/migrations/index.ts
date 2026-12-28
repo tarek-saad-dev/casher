@@ -50,9 +50,10 @@ import { branchDayHoursMigration } from './056-branch-day-hours';
 import { appointmentChangeLogMigration } from './057-appointment-change-log';
 import { bookingOfferEventsMigration } from './058-booking-offer-events';
 import { cutPassMigration } from './059-cut-pass';
-import { categoryBilingualNamesMigration } from './060-category-bilingual-names';
-import { bookingRecommendationRankMigration } from './061-booking-recommendation-rank';
-import { bookingBarberDisplayNamesMigration } from './062-booking-barber-display-names';
+import { cutClubSchoolsMigration } from './060-cut-club-schools';
+import { categoryBilingualNamesMigration } from './061-category-bilingual-names';
+import { bookingRecommendationRankMigration } from './062-booking-recommendation-rank';
+import { bookingBarberDisplayNamesMigration } from './063-booking-barber-display-names';
 import { drvoModuleRequiredMigrationsFromManifest } from '../../../src/platform/drvo/moduleManifest';
 
 /** Ordered DRVO migration manifest — single source of truth for migration order. */
@@ -108,6 +109,7 @@ export const DRVO_MIGRATIONS: DrvoMigrationDefinition[] = [
   appointmentChangeLogMigration,
   bookingOfferEventsMigration,
   cutPassMigration,
+  cutClubSchoolsMigration,
   categoryBilingualNamesMigration,
   bookingRecommendationRankMigration,
   bookingBarberDisplayNamesMigration,
