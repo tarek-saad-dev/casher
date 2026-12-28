@@ -1084,7 +1084,7 @@ export async function moveRegularMemberBookingInTx(
   const { isBookingSlotClaimsEnforced }=await import('@/lib/booking/claims/BookingSlotClaimFlags');
   const { claimTxFromBookingTransaction,enforceAtomicRescheduleInTx }=await import('@/lib/booking/claims/slotClaimIntegration');
   const { absoluteSlotStartsForInterval }=await import('@/lib/booking/claims/slotClaimMath');
-  if(!schedulingPortHooks||!isBookingSlotClaimsEnforced())throw Error('SCHEDULING_UNPROVEN');
+  if(!schedulingPortHooks||schedulingPortHooks.tenantId.toLowerCase()!==member.tenantId.toLowerCase()||!isBookingSlotClaimsEnforced())throw Error('SCHEDULING_UNPROVEN');
   if(offer.bookingCode!==bookingCode||offer.tenantId.toLowerCase()!==member.tenantId.toLowerCase()||
      offer.accountId.toLowerCase()!==member.accountId.toLowerCase()||offer.clientId!==member.clientId)throw Error('NOT_AUTHORIZED');
   const claim=await claimMemberRescheduleReceipt(transaction,member.sessionToken,bookingCode,requestKey,{
