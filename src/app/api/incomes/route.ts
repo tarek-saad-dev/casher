@@ -312,8 +312,12 @@ export async function POST(req: NextRequest) {
 
     const { resolveBranchDayAndShiftForWrite } = await import('@/lib/branch/operationalGates');
     const { finalizeCurrentFinancialWrite } = await import('@/lib/branch/financialOwnershipPolicy');
-    const gated = await resolveBranchDayAndShiftForWrite(session.UserID);
+    const gated = await resolveBranchDayAndShiftForWrite(session.UserID, { requireSignedTenantAdmission: true });
     if (!gated.ok) return gated.response;
+    const admittedTenant = gated.branch.tenantId;
+    if (!admittedTenant || admittedTenant.toLowerCase() !== session.TenantId?.toLowerCase()) {
+      return NextResponse.json({ error: 'يلزم إعادة تسجيل الدخول', code: 'INCOME_SCOPE_CHANGED' }, { status: 403 });
+    }
     const owned = finalizeCurrentFinancialWrite('income.create', gated, body);
     if (!owned.ok) return owned.response;
     const branchId = owned.ownership.branchId;
@@ -326,6 +330,9 @@ export async function POST(req: NextRequest) {
 
     const actor = await buildStaffActorContext(session.UserID, session.TenantId);
     const treasuryPorts = await buildTreasuryWritePorts(actor);
+    if (treasuryPorts.tenantId.toLowerCase() !== admittedTenant.toLowerCase()) {
+      return NextResponse.json({ error: 'يلزم إعادة تسجيل الدخول', code: 'INCOME_SCOPE_CHANGED' }, { status: 403 });
+    }
     const notesText = typeof notes === 'string' ? notes.trim() : '';
     const explicitRequestKey = typeof body.idempotencyKey === 'string' ? body.idempotencyKey.trim() : '';
     if (explicitRequestKey.length > 256 || (body.idempotencyKey != null && typeof body.idempotencyKey !== 'string')) {
