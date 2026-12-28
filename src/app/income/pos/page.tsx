@@ -42,6 +42,8 @@ import MobileInvoiceSheet from '@/components/pos/mobile/MobileInvoiceSheet';
 import PrintInvoiceModal from '@/components/pos/PrintInvoiceModal';
 import ClientVouchersModal from '@/components/pos/ClientVouchersModal';
 import type { PosSchoolApplied } from '@/components/pos/PosSchoolDiscount';
+import CutPassPanel from '@/components/pos/CutPassPanel';
+import { findLineForPassUnit, keepValidChosen, type ChosenPassUnit } from '@/lib/cut-pass/posLines';
 import { computeServiceLineTotals } from '@/lib/sales/service-line-totals';
 import { applyHeldVouchersToLines, type UsedHeldVoucher } from '@/lib/pricing/posHandoffVouchers';
 import { applyBookingOffersToLines, giftLineTotals, type PosBookingOffer } from '@/lib/pricing/posBookingOffers';
@@ -299,6 +301,36 @@ export default function PosPage() {
     }catch{if(decemberKeyRef.current===key)setDecemberError({key,message:'تعذر الاتصال بخدمة عرض ديسمبر. حاول مرة أخرى.'});}finally{setDecemberBusy(false);}
   };
   const [vouchersOpen, setVouchersOpen] = useState(false);
+  // CUT PASS: visits chosen from the customer's prepaid cards, each on its own 100%-off line.
+  const [cutPassChosen,setCutPassChosen]=useState<ChosenPassUnit[]>([]);
+  const [cutPassRefresh,setCutPassRefresh]=useState(0);
+  // A visit stays chosen only while its line is still on the invoice at 100% off.
+  useEffect(()=>{setCutPassChosen(prev=>{const kept=keepValidChosen(state.items,prev);return kept.length===prev.length?prev:kept;});},[state.items]);
+  const cutPassChosenRef=useRef(cutPassChosen);cutPassChosenRef.current=cutPassChosen;
+  const cutPassItemsRef=useRef(state.items);cutPassItemsRef.current=state.items;
+  const undoCutPassUnit=useCallback((unitId:number)=>{
+    const c=cutPassChosenRef.current.find(x=>x.unitId===unitId);if(!c)return;
+    const line=cutPassItemsRef.current.find(l=>l.id===c.lineId);
+    if(line){const t=computeServiceLineTotals({sPrice:line.SPrice,qty:line.Qty,discountPercent:0});updateItem(line.id,{Dis:t.discountPercent,DisVal:t.discountValue,SPriceAfterDis:t.netAmount});}
+    setCutPassChosen(prev=>prev.filter(x=>x.unitId!==unitId));
+  },[updateItem]);
+  const applyCutPassUnit=useCallback((u:{unitId:number;proId:number;name:string;passName:string})=>{
+    if(editingSaleId!==null){addToast('error','زيارات CUT PASS بتتستخدم في فاتورة جديدة بس');return;}
+    if(state.discountPercent!==0||state.discountValue!==0){addToast('error','شيل الخصم العام الأول، زيارة الكارت مبتتجمعش معاه');return;}
+    const line=findLineForPassUnit(state.items,u.proId,cutPassChosenRef.current);
+    if(!line){addToast('error',`ضيف ${u.name} للفاتورة الأول من غير خصم، وبعدين استخدمها من الكارت`);return;}
+    const t=computeServiceLineTotals({sPrice:line.SPrice,qty:line.Qty,discountPercent:100});
+    updateItem(line.id,{Dis:t.discountPercent,DisVal:t.discountValue,SPriceAfterDis:t.netAmount});
+    setCutPassChosen(prev=>[...prev,{unitId:u.unitId,proId:u.proId,lineId:line.id,name:u.name,passName:u.passName}]);
+    addToast('success',`${u.name} اتحسبت من ${u.passName}`);
+  },[editingSaleId,state.discountPercent,state.discountValue,state.items,updateItem,addToast]);
+  // Another customer: the visits chosen from the last one's card go back and their lines lose the 100%.
+  const cutPassClientRef=useRef<number|null>(null);
+  useEffect(()=>{
+    const id=state.customer?.ClientID??null;
+    if(cutPassClientRef.current!==null&&cutPassClientRef.current!==id)for(const c of cutPassChosenRef.current)undoCutPassUnit(c.unitId);
+    cutPassClientRef.current=id;
+  },[state.customer?.ClientID,undoCutPassUnit]);
   const [invoiceSheetOpen, setInvoiceSheetOpen] = useState(false);
   const [isPaymentTransferOpen, setIsPaymentTransferOpen] = useState(false);
   const [isQuickExpenseOpen, setIsQuickExpenseOpen] = useState(false);
@@ -955,6 +987,7 @@ export default function PosPage() {
         notes2: packageNotes,
         handoffId: activeHandoffId,
         cutClubVoucherCode:cutClubStagingEnabled&&editingSaleId===null?cutClubVoucherCode.trim().toUpperCase()||undefined:undefined,
+        ...(editingSaleId===null&&cutPassChosen.length?{cutPassUnitIds:cutPassChosen.map(c=>c.unitId)}:{}),
         ...(POS_SALE_IDEMPOTENCY_UI_ENABLED&&editingSaleId===null?{requestId:saleRequestIdRef.current??(saleRequestIdRef.current=acquirePendingSaleRequestId(null))}:{}),
       };
 
@@ -1010,6 +1043,8 @@ export default function PosPage() {
       // Reset everything (customer, barber, items, discount, payment, edit mode)
       reset();
       setProductSeller(null);
+      setCutPassChosen([]);
+      setCutPassRefresh(x=>x+1);
       setCutClubVoucherCode('');
       setPermanentReferral(null);
       setDecemberQuote(null);
@@ -1134,7 +1169,7 @@ export default function PosPage() {
       setSaving(false);
       console.log('[POS SAVE] END', { requestId });
     }
-  }, [state, totals, reset, addToast, paymentMethods, editingSaleId, replacementCorrectionEventId, versionedReissue, saveLockRef, ensureShiftWrite, loadRetailProducts, decemberQuote, decemberProposal, decemberKey, decemberBusy, decemberMember, permanentReferral, referralStale, activeHandoffId, cutClubStagingEnabled, cutClubVoucherCode, cutClubApplied, cutClubBusy, schoolApplied,productSellerRequired,productSellerEmpId,productReleaseState,productOnly]);
+  }, [state, totals, reset, addToast, paymentMethods, editingSaleId, replacementCorrectionEventId, versionedReissue, saveLockRef, ensureShiftWrite, loadRetailProducts, decemberQuote, decemberProposal, decemberKey, decemberBusy, decemberMember, permanentReferral, referralStale, activeHandoffId, cutClubStagingEnabled, cutClubVoucherCode, cutClubApplied, cutClubBusy,schoolApplied,cutPassChosen,productSellerRequired,productSellerEmpId,productReleaseState,productOnly]);
 
   // ───────────────── Keyboard shortcuts ─────────────────
   useEffect(() => {
@@ -1640,6 +1675,9 @@ export default function PosPage() {
               <span className="rounded-md bg-warning/20 px-1.5 py-0.5 text-xs">عرض</span>
             </button>
           )}
+          {state.customer && editingSaleId === null && (
+            <CutPassPanel clientId={state.customer.ClientID} chosen={cutPassChosen} onUse={applyCutPassUnit} onUndo={undoCutPassUnit} refreshKey={cutPassRefresh} />
+          )}
         </div>
 
         <div data-scroll-restore="pos-main" className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-3 pb-4 pt-3 scrollbar-luxury-v">
@@ -1708,6 +1746,9 @@ export default function PosPage() {
               <span>مكافآت النقاط</span>
               <span className="text-xs bg-warning/20 px-1.5 py-0.5 rounded-md">عرض</span>
             </button>
+          )}
+          {state.customer && editingSaleId === null && (
+            <CutPassPanel clientId={state.customer.ClientID} chosen={cutPassChosen} onUse={applyCutPassUnit} onUndo={undoCutPassUnit} refreshKey={cutPassRefresh} />
           )}
 
           {/* Customer History Panel - Auto-loads when customer selected */}

@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { Crown, Gift, GraduationCap, Megaphone, Share2, Star, Store, UserCheck } from 'lucide-react';
+import { Crown, Gift, GraduationCap, Megaphone, MessageCircle, Share2, Star, Store, Ticket, UserCheck } from 'lucide-react';
 
 /** Every CUT CLUB admin area, in the order staff use them. Shared by the hub and the sub-nav. */
 export const CUT_CLUB_AREAS = [
@@ -14,6 +14,8 @@ export const CUT_CLUB_AREAS = [
   { href: '/admin/cut-club/mystery-box', label: 'صندوق المفاجأة', icon: Gift },
   { href: '/admin/cut-club/referrals', label: 'الإحالات', icon: Share2 },
   { href: '/admin/cut-club/offers', label: 'العروض', icon: Megaphone },
+  { href: '/admin/cut-club/passes', label: 'CUT PASS', icon: Ticket },
+  { href: '/admin/cut-club/whatsapp', label: 'رسايل الواتساب', icon: MessageCircle },
   { href: '/admin/cut-club/schools', label: 'المدارس والجامعات', icon: GraduationCap },
 ] as const;
 

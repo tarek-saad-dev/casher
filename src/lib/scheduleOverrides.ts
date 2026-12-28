@@ -108,12 +108,13 @@ export async function loadOverridesForDate(
   db: Awaited<ReturnType<typeof getPool>>,
   barberIds: number[],
   dateStr: string, // "YYYY-MM-DD"
+  installedSchemaOnly = false,
 ): Promise<Map<number, ScheduleOverride[]>> {
   const map = new Map<number, ScheduleOverride[]>();
   if (!barberIds.length) return map;
 
   try {
-    await ensureOverridesTable(db);
+    if(!installedSchemaOnly)await ensureOverridesTable(db);
 
     const res = await db
       .request()
@@ -139,14 +140,15 @@ export async function loadOverridesForDate(
         ORDER BY EmpID, OverrideID
       `,
       )
-      .catch(() => ({ recordset: [] as ScheduleOverride[] }));
+      .catch((err:unknown) => {if(installedSchemaOnly)throw err;return {recordset:[] as ScheduleOverride[]};});
 
     for (const row of res.recordset) {
       const list = map.get(row.EmpID) ?? [];
       list.push(row);
       map.set(row.EmpID, list);
     }
-  } catch {
+  } catch(err) {
+    if(installedSchemaOnly)throw err;
     /* table may not exist yet — return empty map */
   }
 

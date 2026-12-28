@@ -17,8 +17,8 @@ import type { TargetRecalcScope } from '@/lib/payroll/employee-target/employee-t
 import type { InvoicePaymentAllocationInput } from './legacySaleRepository';
 import { queueReferralTreeSync } from '@/lib/referrals/tree/treeEngine';
 import { saleReceiptCoinsLine } from '@/lib/cut-club/saleReceiptCoins';
+import { readEffectiveWhatsAppControls } from '@/lib/cut-club/whatsappControls';
 import {
-  cutClubMomentsEnabled,
   readShownTierName,
   receiptTierUpLine,
   sendSaleReferrerMoments,
@@ -75,7 +75,7 @@ export function runSalePostCommitEffects(input: SalePostCommitEffectsInput): voi
     // Tier the customer sees before this visit's coins, so the receipt can say when it went up.
     let tierBefore: string | null = null;
     if (!input.cutClubVoucherRedeemed && clientId && (await isAppInstalledForBranchTenant(branchId, 'loyalty'))) {
-      if (cutClubMomentsEnabled()) tierBefore = await readShownTierName(clientId).catch(() => null);
+      if ((await readEffectiveWhatsAppControls()).tierUp) tierBefore = await readShownTierName(clientId).catch(() => null);
       try {
         const loyaltyDb = await getPool();
         await loyaltyDb.request()

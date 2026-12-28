@@ -1,8 +1,9 @@
 import 'server-only';
 import { getPool, sql } from '@/lib/db';
 import { buildSaleReceiptCoinsText, type SaleCoinsSummary } from './saleReceiptCoinsText';
+import { readEffectiveWhatsAppControls } from './whatsappControls';
 
-/** Off unless CUT_CLUB_RECEIPT_COINS_ENABLED=true (switch: cut-club-receipt-coins.yml). */
+/** Server flag (emergency stop): CUT_CLUB_RECEIPT_COINS_ENABLED=true (cut-club-receipt-coins.yml). The admin switch is in /admin/cut-club/whatsapp. */
 export function cutClubReceiptCoinsEnabled(): boolean {
   return process.env.CUT_CLUB_RECEIPT_COINS_ENABLED === 'true';
 }
@@ -43,7 +44,7 @@ export async function readSaleCoinsSummary(
 
 /** The coins line for the receipt, or undefined when off, nothing earned, or unreadable. Never throws. */
 export async function saleReceiptCoinsLine(invID: number, invType: string, clientId: number): Promise<string | undefined> {
-  if (!cutClubReceiptCoinsEnabled()) return undefined;
+  if (!(await readEffectiveWhatsAppControls()).receiptCoins) return undefined;
   try {
     return buildSaleReceiptCoinsText(await readSaleCoinsSummary(invID, invType, clientId)) ?? undefined;
   } catch (err) {
