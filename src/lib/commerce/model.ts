@@ -117,3 +117,18 @@ export function orderNumberFor(id: number, at: Date): string {
   const y = String(at.getUTCFullYear()).slice(2);
   return `CS${y}-${String(id).padStart(5, '0')}`;
 }
+
+/**
+ * A list of whole ids written into SQL as `1,2,3`. The production database runs at an older
+ * compatibility level without STRING_SPLIT, so id lists are inlined; every value must be a
+ * positive safe integer or the call throws, so nothing else can reach the query text.
+ */
+export function sqlIntList(ids: readonly number[]): string {
+  if (!ids.length) throw new CommerceRuleError('EMPTY_ID_LIST', 'قائمة فاضية');
+  if (ids.length > 2000) throw new CommerceRuleError('ID_LIST_TOO_LONG', 'قائمة طويلة');
+  for (const n of ids) if (!Number.isSafeInteger(n) || n <= 0) throw new CommerceRuleError('ID_INVALID', 'رقم غلط');
+  return [...new Set(ids)].join(',');
+}
+/** The same ids as a one-column table: `(VALUES (1),(3)) AS name(col)`. */
+export const sqlIntValues = (ids: readonly number[], name: string, col: string) =>
+  `(VALUES ${sqlIntList(ids).split(',').map((n) => `(${n})`).join(',')}) AS ${name}(${col})`;

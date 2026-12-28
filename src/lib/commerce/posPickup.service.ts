@@ -1,7 +1,7 @@
 import 'server-only';
 import type { ConnectionPool, Transaction } from 'mssql';
 import { getPool, sql } from '@/lib/db';
-import { CommerceRuleError, RESERVING_STATUSES } from './model';
+import { CommerceRuleError, RESERVING_STATUSES, sqlIntList } from './model';
 
 /**
  * CUT STORE pickups paid at the branch are closed by a normal POS invoice, so the money goes
@@ -42,10 +42,10 @@ export async function listPickupOrdersForPos(tenantId: string, branchId: number,
     ORDER BY CASE o.Status WHEN N'READY_FOR_PICKUP' THEN 0 ELSE 1 END, o.CreatedAt DESC`);
   const orders = r.recordset as Row[];
   if (!orders.length) return [];
-  const lines = await db.request().input('ids', sql.NVarChar(400), orders.map((o) => Number(o.CommerceOrderID)).join(',')).query(`
+  const lines = await db.request().query(`
     SELECT l.CommerceOrderID, l.ProID, l.NameAr, l.Qty, l.UnitPrice, l.LineTotal, v.SizeLabelAr
     FROM dbo.TblCommerceOrderLine l JOIN dbo.TblCommerceVariant v ON v.CommerceVariantID=l.CommerceVariantID
-    WHERE l.CommerceOrderID IN (SELECT CAST(value AS int) FROM STRING_SPLIT(@ids, ',')) ORDER BY l.CommerceOrderLineID`);
+    WHERE l.CommerceOrderID IN (${sqlIntList(orders.map((o) => Number(o.CommerceOrderID)))}) ORDER BY l.CommerceOrderLineID`);
   const byOrder = new Map<number, Row[]>();
   for (const l of lines.recordset as Row[]) byOrder.set(Number(l.CommerceOrderID), [...(byOrder.get(Number(l.CommerceOrderID)) ?? []), l]);
   return orders.map((o) => ({

@@ -6,7 +6,7 @@ import { toLocalEgyptMobile } from '@/lib/phone/egyptMobile';
 import { deliveryEnabled, flatDeliveryFee, reservationMinutes } from './config';
 import {
   availableQty, canTransition, chooseFulfillmentBranch, CommerceRuleError, FULFILLMENT_TYPES, HANDED_OVER_STATUSES,
-  ORDER_STATUSES, orderNumberFor, PAYMENT_METHODS_LIVE, priceOrder, RESERVING_STATUSES,
+  ORDER_STATUSES, orderNumberFor, sqlIntList, PAYMENT_METHODS_LIVE, priceOrder, RESERVING_STATUSES,
   type FulfillmentType, type OrderStatus, type PaymentMethod,
 } from './model';
 
@@ -104,14 +104,14 @@ export async function createOrder(tenantId: string, allowedBranchIds: number[], 
       return { orderId: Number(prior.CommerceOrderID), orderNumber: String(prior.OrderNumber), token: String(prior.PublicToken),
         status: String(prior.Status), grandTotal: Number(prior.GrandTotal), branchId: null, replay: true };
     }
-    const ids = input.lines.map((l) => l.variantId).join(',');
-    const vr = await new sql.Request(tx).input('t', sql.UniqueIdentifier, tenantId).input('ids', sql.NVarChar(400), ids).query(`
+    const ids = sqlIntList(input.lines.map((l) => l.variantId));
+    const vr = await new sql.Request(tx).input('t', sql.UniqueIdentifier, tenantId).query(`
       SELECT v.CommerceVariantID, v.ProID, v.MaxPerOrder, p.SPrice1, p.PPrice,
         ISNULL(NULLIF(LTRIM(RTRIM(p.ProNameAr)),N''),p.ProName) + ISNULL(N' ' + v.SizeLabelAr, N'') AS NameAr
       FROM dbo.TblCommerceVariant v
       JOIN dbo.TblCommerceProduct cp ON cp.CommerceProductID=v.CommerceProductID AND cp.TenantId=@t AND cp.Status=N'PUBLISHED'
       JOIN dbo.TblPro p ON p.ProID=v.ProID AND p.TenantId=@t AND ISNULL(p.isDeleted,0)=0
-      WHERE v.IsSellableOnline=1 AND v.CommerceVariantID IN (SELECT CAST(value AS int) FROM STRING_SPLIT(@ids, ','))`);
+      WHERE v.IsSellableOnline=1 AND v.CommerceVariantID IN (${ids})`);
     const variants = new Map((vr.recordset as Row[]).map((r) => [Number(r.CommerceVariantID), r]));
     for (const l of input.lines) if (!variants.has(l.variantId))
       throw new CommerceRuleError('PRODUCT_UNAVAILABLE', 'منتج في السلة مبقاش متاح', 409);
