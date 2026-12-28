@@ -1,10 +1,10 @@
 {
-  "action": "APPLY",
+  "action": "PLAN",
   "requested_by": "tarek-saad-dev",
-  "pr_number": 913,
-  "target_sha": "db8913ce1beebb6d34e8796bf99eb92f13d61ea6",
-  "manifest_digest": "3ed12982454b02d46432ac576df46cdcaf8e976c908285214f8bfb1018a363b1",
-  "migrations": ["cut-club-schools"],
-  "backup_reference": "/var/opt/mssql/backup/last132_20261228T190305Z.bak",
-  "approval": "TAREK_APPROVED_PRODUCTION_MIGRATION"
+  "pr_number": 909,
+  "target_sha": "4937e52cea09ff01269963e2ce08b9e4f4205efe",
+  "manifest_digest": "",
+  "migrations": [],
+  "backup_reference": "",
+  "approval": ""
 }
