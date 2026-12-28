@@ -260,6 +260,8 @@ export async function PUT(
       execute: async (transaction) => {
         await guardDecemberInvoiceMutation(transaction, invID);
         await assertReferralInvoiceNotMutated(transaction, String(sessionUser.TenantId), invID);
+        { const { assertCutPassInvoiceNotEdited } = await import('@/lib/cut-pass/saleTransaction');
+          await assertCutPassInvoiceNotEdited(transaction, String(sessionUser.TenantId), invID); }
         await denyEditOfStagingClaimedSale(transaction, invID);
         // Exact same-data reissue is a new audit revision, not a financial mutation.
         // Ordinary or modified reissue always follows the existing update/target pipeline.
@@ -448,6 +450,8 @@ export async function DELETE(
       },
       execute: async (transaction) => {
         await guardDecemberInvoiceMutation(transaction, invID, 'delete');
+        { const { reverseCutPassBeforeSaleDeletion } = await import('@/lib/cut-pass/saleTransaction');
+          await reverseCutPassBeforeSaleDeletion(transaction, String(session.TenantId), invID); }
         await reverseReferralInvoiceOnFullRefund(transaction, { tenantId: String(session.TenantId), invoiceId: invID, actorUserId: session.UserID, branchId:loaded.ownership.branchId });
         await reverseStagingClaimBeforeSaleDeletion(transaction, {
           trustedTenantId:session.TenantId,
