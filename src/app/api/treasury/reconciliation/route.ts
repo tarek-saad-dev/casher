@@ -5,6 +5,7 @@ import sql from 'mssql';
 import { executeAuditedAction, isAuditedActionError } from '@/lib/sensitiveActionAudit';
 import { closeTreasuryDay } from '@/lib/actions/treasuryActions';
 import { getSession } from '@/lib/session';
+import { hasPermission } from '@/lib/permissions';
 import { isActiveBranchContext, requireActiveBranchContext } from '@/lib/branch';
 import type { 
   ReconciliationRequest, 
@@ -29,7 +30,7 @@ function getVarianceStatus(variance: number, systemAmount: number): VarianceStat
   
   if (absVariance <= VARIANCE_THRESHOLD) {
     return 'acceptable';
-  } else if (percentage <= 5) {
+  } else if (systemAmount !== 0 && percentage <= 5) {
     return 'warning';
   } else {
     return 'critical';
@@ -46,6 +47,7 @@ export async function POST(request: NextRequest) {
   try {
     const session = await getSession();
     if (!session) return NextResponse.json({ error: 'غير مصرح' }, { status: 401 });
+    if (!hasPermission(session.UserLevel, 'day.close')) return NextResponse.json({ error: 'غير مصرح — لا تملك صلاحية إغلاق يوم العمل' }, { status: 403 });
 
     const { requireBranchOperatorContext } = await import('@/lib/branch/operationalGates');
     const { isActiveBranchContext } = await import('@/lib/branch/context');
@@ -58,7 +60,7 @@ export async function POST(request: NextRequest) {
     const body: ReconciliationRequest & { reason?: string } = await request.json();
     const { newDay, shiftMoveId, reconciliations, reason } = body;
 
-    if (!newDay || !reconciliations || reconciliations.length === 0) {
+    if (typeof newDay !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(newDay) || !Array.isArray(reconciliations) || reconciliations.length === 0) {
       return NextResponse.json({ error: 'البيانات المطلوبة غير مكتملة' }, { status: 400 });
     }
 
@@ -138,7 +140,7 @@ export async function POST(request: NextRequest) {
     if (isAuditedActionError(error)) {
       return NextResponse.json(
         { error: error.message, auditId: error.failedAuditId },
-        { status: 500 },
+        { status: error.statusCode >= 400 && error.statusCode < 600 ? error.statusCode : 500 },
       );
     }
     console.error('[api/treasury/reconciliation] POST error:', error);

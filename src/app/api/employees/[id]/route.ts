@@ -33,7 +33,7 @@ import {
   syncHrRatesToActiveBranchPlans,
   type BranchPayrollPayType,
 } from '@/lib/payroll/branchPayrollPlan';
-import { requireTenantSession } from '@/lib/api-auth';
+import { requirePageAccess, isAuthResult } from '@/lib/api-auth';
 import { requireMasterDataTenantId } from '@/platform/masterData/tenantScope';
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -71,8 +71,8 @@ function patchTouchesHrModel(body: EmployeeHrPayload): boolean {
 // PATCH /api/employees/:id
 export async function PATCH(req: NextRequest, { params }: Ctx) {
   try {
-    const session = await requireTenantSession();
-    if (session instanceof NextResponse) return session;
+    const session = await requirePageAccess('/admin/hr');
+    if (!isAuthResult(session)) return session;
 
     const { id } = await params;
     const empID = parseInt(id);
@@ -102,7 +102,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
     } = body;
 
     const pool = await getPool();
-    const tenantId = requireMasterDataTenantId(session.TenantId, 'PATCH /api/employees/:id');
+    const tenantId = requireMasterDataTenantId(session.tenantId, 'PATCH /api/employees/:id');
 
     const currentRes = await pool
       .request()
@@ -480,8 +480,8 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
 // the FK constraint blocks the delete and we return a safe conflict response.
 export async function DELETE(_req: NextRequest, { params }: Ctx) {
   try {
-    const session = await requireTenantSession();
-    if (session instanceof NextResponse) return session;
+    const session = await requirePageAccess('/admin/hr');
+    if (!isAuthResult(session)) return session;
 
     const { id } = await params;
     const empID = parseInt(id);
@@ -495,7 +495,7 @@ export async function DELETE(_req: NextRequest, { params }: Ctx) {
       return NextResponse.json({ error: 'تعذر تجهيز أرشفة الموظفين' }, { status: 500 });
     }
 
-    const tenantId = requireMasterDataTenantId(session.TenantId, 'DELETE /api/employees/:id');
+    const tenantId = requireMasterDataTenantId(session.tenantId, 'DELETE /api/employees/:id');
     const current = await pool
       .request()
       .input('empID', sql.Int, empID)
