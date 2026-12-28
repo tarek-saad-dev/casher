@@ -8,6 +8,7 @@ import { requireActiveBranchContext, isActiveBranchContext } from "@/lib/branch/
 import { bookingQueueNotFoundResponse } from "@/lib/branch/bookingQueueOwnership";
 import { userCanManageOpsBranchRecord } from "@/lib/branch/opsWriteBranch";
 import { resolveBookingOriginLabel } from "@/lib/booking/bookingOriginDisplay";
+import { restoreDurationSql } from '@/lib/booking/restoreDurationSql';
 
 const staleBookingStatus=()=>NextResponse.json({error:'حالة الحجز اتغيرت، رجاء تحديث الصفحة'}, {status:409});
 
@@ -335,14 +336,10 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
               ]);
               
               // Calculate booking end time (need service duration)
-              const servicesRes = await db.request()
-                .input("ids", sql.VarChar, serviceIds.join(','))
-                .query(`
-                  SELECT COALESCE(SUM(DurationMinutes), 30) as totalDuration 
-                  FROM [dbo].[TblServices] 
-                  WHERE ProID IN (SELECT CAST(value AS INT) FROM STRING_SPLIT(@ids, ','))
-                `);
-              const durationMinutes = servicesRes.recordset[0]?.totalDuration || 30;
+              const durationSql = restoreDurationSql(serviceIds);
+              const durationMinutes = durationSql
+                ? (await db.request().query(durationSql)).recordset[0]?.totalDuration || 30
+                : 30;
               const bookingEnd = new Date(bookingStart.getTime() + durationMinutes * 60000);
               
               console.log("[restore] Checking conflicts for:", bookingStart.toISOString(), "to", bookingEnd.toISOString());
