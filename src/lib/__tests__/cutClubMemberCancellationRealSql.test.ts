@@ -21,6 +21,7 @@ vi.mock('@/lib/db', async () => ({
   },
 }));
 import { startCutClubOtp, verifyCutClubOtp, logoutCutClubSession } from '@/lib/cut-club/memberOtp';
+import { compareAndSetStaffBookingStatus } from '@/lib/booking/staffBookingStatusCas';
 import { recordCurrentBookingOfferRedemptions } from '@/lib/pricing/bookingOfferPos';
 import { insertCurrentBookingHandoff } from '@/lib/booking/cashierHandoff';
 import { POST } from '@/app/api/public/cut-club/booking/cancel/route';
@@ -188,6 +189,13 @@ describe.skipIf(!enabled)('signed member cancellation actual disposable SQL acce
    expect(await recordCurrentBookingOfferRedemptions({bookingId:915,tenantId:tenant,clientId:901},[offer])).toBe(true);
    const r=await pool!.request().query("SELECT BookingID FROM dbo.BookingOfferRedemption WHERE BookingID IN (914,915)");
    expect(r.recordset.map(x=>x.BookingID)).toEqual([915]);
+ });
+ it('stale ordinary staff transition cannot resurrect a customer cancellation',async()=>{
+   expect(await compareAndSetStaffBookingStatus({bookingId:901,branchId:901,expectedStatus:'confirmed',nextStatus:'in_service'})).toBe(false);
+   expect(await compareAndSetStaffBookingStatus({bookingId:901,branchId:901,expectedStatus:'cancelled',nextStatus:'in_service'})).toBe(false);
+   expect(await compareAndSetStaffBookingStatus({bookingId:913,branchId:901,expectedStatus:'confirmed',nextStatus:'arrived'})).toBe(true);
+   const r=await pool!.request().query('SELECT Status,PublicCancellationRequestID FROM dbo.Bookings WHERE BookingID IN (901,913) ORDER BY BookingID');
+   expect(r.recordset[0].Status).toBe('cancelled');expect(r.recordset[0].PublicCancellationRequestID).toBeTruthy();expect(r.recordset[1].Status).toBe('arrived');
  });
  it('revoked session cannot cancel',async()=>{await logoutCutClubSession(sessionToken);expect((await request(sessionToken,'BK-BBBB')).status).toBe(404);});
 });
