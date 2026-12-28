@@ -8,7 +8,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getPool, sql } from '@/lib/db';
 import {
-  ClubAuthError, CLUB_SPEND_OTP_MAX_AGE_SECONDS, getCutClubSession, readCutClubSessionDevice, secureBffKey,
+  ClubAuthError, CLUB_SPEND_OTP_MAX_AGE_SECONDS, cutClubOtpDisabled, getCutClubSession, readCutClubSessionDevice, secureBffKey,
 } from '@/lib/cut-club/memberOtp';
 
 export const runtime='nodejs';
@@ -38,7 +38,7 @@ export async function GET(req:NextRequest){
       phone:'0'+device.phoneNormalized.slice(2),
       name,
       linkStatus:session.linkStatus,
-      maySpend:device.otpAgeSeconds<=CLUB_SPEND_OTP_MAX_AGE_SECONDS,
+      maySpend:cutClubOtpDisabled()||device.otpAgeSeconds<=CLUB_SPEND_OTP_MAX_AGE_SECONDS,
     });
   }catch(err){
     if(err instanceof ClubAuthError)return reply({ok:false,code:err.code},err.status);

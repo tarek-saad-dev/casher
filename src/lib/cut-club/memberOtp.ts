@@ -19,6 +19,16 @@ const tenantUuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-
 const tokenRe = /^[a-zA-Z0-9_-]{43}$/;
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 
+/**
+ * Emergency pause of the WhatsApp code (Tarek 2026-12-28: the WhatsApp number has a problem and work must
+ * not stop). With CUT_CLUB_OTP_DISABLED=true a phone number signs in to CUT CLUB straight away (no code is
+ * sent or asked), and spending needs no fresh code. Missing or any other value = the code is required as
+ * usual. Switched by .github/workflows/cut-club-otp-switch.yml (otp-off / otp-on).
+ */
+export function cutClubOtpDisabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.CUT_CLUB_OTP_DISABLED === 'true';
+}
+
 export class ClubAuthError extends Error {
   constructor(public readonly code: string, public readonly status: number) {
     super(code);
@@ -78,6 +88,8 @@ export async function startCutClubOtp(raw: unknown, purpose: unknown) {
       THEN 1 ELSE 0 END AS Ready
   `);
   if(ready.recordset[0]?.Ready!==1)throw new ClubAuthError('CUT_CLUB_SCHEMA_NOT_READY',503);
+  // Never send a code while the code is paused: the caller must use signInCutClubWithoutOtp.
+  if (cutClubOtpDisabled()) throw new ClubAuthError('WHATSAPP_NOT_READY', 409);
   // DRVO is authoritative for 60s cooldown, per-phone/hour/day and business quota.
   // It issues and stores the OTP; we only persist a browser-bound pending capability.
   const sent = await sendDrvowaCutClubOtp({ phone, purpose, requestId: randomUUID() });
@@ -99,6 +111,21 @@ export async function startCutClubOtp(raw: unknown, purpose: unknown) {
       (TokenDigest,TenantId,PhoneNormalized,Purpose,RequestID,ChallengeID,Status,ExpiresAtUtc)
       VALUES (@digest,@tenant,@phone,@purpose,@requestId,@challenge,'READY',@expires)`);
   return { pendingToken, resendAfterSec: sent.resendAfterSec, expiresAtUtc: sent.expiresAtUtc };
+}
+
+/**
+ * Sign-in while the WhatsApp code is paused (cutClubOtpDisabled): the typed number is signed in at once,
+ * with no message sent and no code asked. Refuses when the code is not paused.
+ */
+export async function signInCutClubWithoutOtp(raw: unknown, purpose: unknown) {
+  if (!cutClubOtpDisabled()) throw new ClubAuthError('OTP_REQUIRED', 409);
+  const tenantId = cutClubTenant();
+  const phone = normalizeCutClubPhone(raw);
+  if (!phone || !validPurpose(purpose)) throw new ClubAuthError('INVALID_REQUEST', 400);
+  const identity = await bindVerifiedPhone(tenantId, phone);
+  const sessionToken = await createCutClubSession(tenantId, identity.accountId);
+  return { otpSkipped: true as const, sessionToken, status: identity.linkStatus,
+    expiresInSec: CLUB_SESSION_SECONDS };
 }
 
 export type VerifiedMemberIdentity = {
@@ -268,14 +295,19 @@ export async function verifyCutClubOtp(pendingToken: unknown, code: unknown) {
         AND ExpiresAtUtc>SYSUTCDATETIME()`);
   if (consumed.rowsAffected[0] !== 1) throw new ClubAuthError('OTP_EXPIRED_OR_USED',410);
   const identity=await bindVerifiedPhone(tenantId,pending.PhoneNormalized);
+  const sessionToken=await createCutClubSession(tenantId,identity.accountId);
+  return { sessionToken, status: identity.linkStatus, expiresInSec: CLUB_SESSION_SECONDS };
+}
+
+async function createCutClubSession(tenantId:string,accountId:string):Promise<string>{
   const sessionToken=newOpaque();
-  await db.request().input('digest',sql.Char(64),digestToken(sessionToken))
+  await (await getPool()).request().input('digest',sql.Char(64),digestToken(sessionToken))
     .input('tenant',sql.UniqueIdentifier,tenantId)
-    .input('account',sql.UniqueIdentifier,identity.accountId)
+    .input('account',sql.UniqueIdentifier,accountId)
     .input('seconds',sql.Int,CLUB_SESSION_SECONDS)
     .query(`INSERT dbo.CutClubCustomerSession(TokenDigest,TenantId,AccountID,ExpiresAtUtc)
       VALUES(@digest,@tenant,@account,DATEADD(SECOND,@seconds,SYSUTCDATETIME()))`);
-  return { sessionToken, status: identity.linkStatus, expiresInSec: CLUB_SESSION_SECONDS };
+  return sessionToken;
 }
 
 export async function getCutClubSession(token: unknown, transaction?:Transaction): Promise<VerifiedMemberIdentity | null> {
@@ -367,13 +399,15 @@ export async function readCutClubSessionDevice(token:unknown):Promise<{
 /** True when the session's WhatsApp code is recent enough to spend coins or gems. */
 export async function cutClubSessionMaySpend(token:unknown):Promise<boolean>{
   const device=await readCutClubSessionDevice(token);
-  return !!device&&device.otpAgeSeconds<=CLUB_SPEND_OTP_MAX_AGE_SECONDS;
+  return !!device&&(cutClubOtpDisabled()||device.otpAgeSeconds<=CLUB_SPEND_OTP_MAX_AGE_SECONDS);
 }
 
 /** Send a fresh WhatsApp code to the signed-in member's own phone (before a spend). */
 export async function startCutClubReauth(token:unknown){
   const device=await readCutClubSessionDevice(token);
   if(!device)throw new ClubAuthError('SESSION_REQUIRED',401);
+  // While the code is paused no fresh code is needed to spend, so none is sent.
+  if(cutClubOtpDisabled())throw new ClubAuthError('WHATSAPP_NOT_READY',409);
   return startCutClubOtp('0'+device.phoneNormalized.slice(2),'LOGIN');
 }
 
