@@ -12,7 +12,7 @@ vi.mock('@/lib/db', () => {
 import {bindMemberCancellation,assertInstalledMemberCancellationSchema,assertMemberCancellationAdmission} from '@/lib/booking/memberBookingCancellationGuard';
 const member={accountId:'account-1',tenantId:'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',legacyClientId:7,linkStatus:'ACTIVE'};
 const device={accountId:'account-1',phoneNormalized:'201001234567'};
-const valid=()=>({BookingID:19,ConvertedInvID:null,ConvertedInvType:null,Source:'online',Notes:null,Status:'confirmed',PublicWorkDate:'2035-01-01',PublicDayOffset:0,AbsoluteStartUtc:'2035-01-01T12:00:00Z',AbsoluteEndUtc:'2035-01-01T12:30:00Z',BookingDate:'2035-01-01',StartTime:'14:00',EndTime:'14:30',PublicCancelledAtUtc:null,HasSameDaySale:0,BranchMappings:1,HasHandoff:0,HasVoucher:0,HasOffer:0,HasAddonTransfer:0,UnsupportedLines:0});
+const valid=()=>({BookingID:19,ConvertedInvID:null,ConvertedInvType:null,Source:'online',Notes:null,Status:'confirmed',PublicWorkDate:'2035-01-01',PublicDayOffset:0,AbsoluteStartUtc:'2035-01-01T12:00:00Z',AbsoluteEndUtc:'2035-01-01T12:30:00Z',BookingDate:'2035-01-01',StartTime:'14:00',EndTime:'14:30',PublicCancelledAtUtc:null,HasSameDaySale:0,BranchMappings:1,OwnerCodeCount:1,HasHandoff:0,HasVoucher:0,HasOffer:0,HasAddonTransfer:0,UnsupportedLines:0});
 describe('internal member cancellation admission, no endpoint (mock transaction boundary)',()=>{
  beforeEach(()=>{fake.inputs={};fake.query.mockReset();fake.member.mockReset().mockResolvedValue(member);fake.device.mockReset().mockResolvedValue(device);});
  it('binds the active session and verified device without caller identity selectors',async()=>{
@@ -64,7 +64,7 @@ describe('internal member cancellation admission, no endpoint (mock transaction 
  });
  it('rejects absent or ambiguous owner/scope results',async()=>{
    const binding=await bindMemberCancellation('opaque');const tx={} as Transaction;
-   for(const rows of [[],[valid(),valid()],[{...valid(),BookingID:20}],[{...valid(),BranchMappings:2}]]){
+   for(const rows of [[],[valid(),valid()],[{...valid(),BookingID:20}],[{...valid(),BranchMappings:2}],[{...valid(),OwnerCodeCount:2}]]){
      fake.query.mockResolvedValue({recordset:rows});
      await expect(assertMemberCancellationAdmission(tx,binding,19,'ABC')).rejects.toMatchObject({code:'BOOKING_NOT_FOUND_OR_UNAUTHORIZED'});
    }
