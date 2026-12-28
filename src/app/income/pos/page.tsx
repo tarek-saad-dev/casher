@@ -43,6 +43,7 @@ import PrintInvoiceModal from '@/components/pos/PrintInvoiceModal';
 import ClientVouchersModal from '@/components/pos/ClientVouchersModal';
 import type { PosSchoolApplied } from '@/components/pos/PosSchoolDiscount';
 import CutPassPanel from '@/components/pos/CutPassPanel';
+import StoreOrdersPanel, { type PosStoreOrder } from '@/components/pos/StoreOrdersPanel';
 import { findLineForPassUnit, keepValidChosen, type ChosenPassUnit } from '@/lib/cut-pass/posLines';
 import { computeServiceLineTotals } from '@/lib/sales/service-line-totals';
 import { applyHeldVouchersToLines, type UsedHeldVoucher } from '@/lib/pricing/posHandoffVouchers';
@@ -331,6 +332,23 @@ export default function PosPage() {
     if(cutPassClientRef.current!==null&&cutPassClientRef.current!==id)for(const c of cutPassChosenRef.current)undoCutPassUnit(c.unitId);
     cutPassClientRef.current=id;
   },[state.customer?.ClientID,undoCutPassUnit]);
+  // CUT STORE: an online order paid here. Its products go on the invoice at the order's prices; saving closes the order.
+  const [storeOrder,setStoreOrder]=useState<{orderId:number;lineIds:string[]}|null>(null);
+  const [storeOrderRefresh,setStoreOrderRefresh]=useState(0);
+  useEffect(()=>{setStoreOrder(prev=>prev&&!state.items.some(i=>prev.lineIds.includes(i.id))?null:prev);},[state.items]);
+  const loadStoreOrder=useCallback((o:PosStoreOrder)=>{
+    if(editingSaleId!==null){addToast('error','طلب المتجر بيتقفل في فاتورة جديدة بس');return;}
+    const stamp=Date.now();
+    const lines=o.lines.map((l,i)=>({id:`store-${o.orderId}-${l.proId}-${stamp}-${i}`,ProID:l.proId,ProName:l.sizeLabel?`${l.name} ${l.sizeLabel}`:l.name,
+      EmpID:0,EmpName:'بيع تجزئة',SPrice:l.unitPrice,Bonus:0,Qty:l.qty,Dis:0,DisVal:0,SPriceAfterDis:l.unitPrice}));
+    addItems(lines);
+    setStoreOrder({orderId:o.orderId,lineIds:lines.map(l=>l.id)});
+    addToast('success',`طلب ${o.orderNumber} في الفاتورة`);
+  },[editingSaleId,addItems,addToast]);
+  const clearStoreOrder=useCallback(()=>{
+    if(storeOrder)removeItems(state.items.filter(i=>storeOrder.lineIds.includes(i.id)).map(i=>i.id));
+    setStoreOrder(null);
+  },[storeOrder,state.items,removeItems]);
   const [invoiceSheetOpen, setInvoiceSheetOpen] = useState(false);
   const [isPaymentTransferOpen, setIsPaymentTransferOpen] = useState(false);
   const [isQuickExpenseOpen, setIsQuickExpenseOpen] = useState(false);
@@ -708,7 +726,7 @@ export default function PosPage() {
         sellingPrice?: number | string | null;
         imageUrl?: string | null;
         stockStatus?: string;
-        inventory?: { qtyOnHand?: number | string | null };
+        inventory?: { qtyOnHand?: number | string | null; reservedOnline?: number | string | null };
       };
       const mapped: CatalogProduct[] = (data.items as BranchStockApiItem[]).map((it) => ({
         ProID: Number(it.productId),
@@ -719,6 +737,7 @@ export default function PosPage() {
         SPrice1: Number(it.sellingPrice ?? 0),
         ImageUrl: it.imageUrl ?? null,
         qtyOnHand: Number(it.inventory?.qtyOnHand ?? 0),
+        reservedOnline: Number(it.inventory?.reservedOnline ?? 0) || 0,
         stockStatus: it.stockStatus === 'out' || it.stockStatus === 'low' ? it.stockStatus : 'ok',
       }));
       setRetailProducts(mapped);
@@ -739,6 +758,12 @@ export default function PosPage() {
           .reduce((sum, i) => sum + (Number(i.Qty) || 0), 0);
         if (inCart + (Number(item.Qty) || 1) > product.qtyOnHand) {
           addToast('error', `الكمية المتاحة من "${item.ProName}" في الفرع هي ${product.qtyOnHand} فقط`);
+          return;
+        }
+        // Units held for CUT STORE orders waiting here stay for those customers; their order loads on its own.
+        const held = product.reservedOnline ?? 0;
+        if (held > 0 && inCart + (Number(item.Qty) || 1) > product.qtyOnHand - held) {
+          addToast('error', `فيه ${held} من "${item.ProName}" محجوزين لطلبات المتجر، المتاح للبيع هنا ${Math.max(0, product.qtyOnHand - held)}`);
           return;
         }
       }
@@ -988,6 +1013,7 @@ export default function PosPage() {
         handoffId: activeHandoffId,
         cutClubVoucherCode:cutClubStagingEnabled&&editingSaleId===null?cutClubVoucherCode.trim().toUpperCase()||undefined:undefined,
         ...(editingSaleId===null&&cutPassChosen.length?{cutPassUnitIds:cutPassChosen.map(c=>c.unitId)}:{}),
+        ...(editingSaleId===null&&storeOrder?{commerceOrderId:storeOrder.orderId}:{}),
         ...(POS_SALE_IDEMPOTENCY_UI_ENABLED&&editingSaleId===null?{requestId:saleRequestIdRef.current??(saleRequestIdRef.current=acquirePendingSaleRequestId(null))}:{}),
       };
 
@@ -1045,6 +1071,8 @@ export default function PosPage() {
       setProductSeller(null);
       setCutPassChosen([]);
       setCutPassRefresh(x=>x+1);
+      setStoreOrder(null);
+      setStoreOrderRefresh(x=>x+1);
       setCutClubVoucherCode('');
       setPermanentReferral(null);
       setDecemberQuote(null);
@@ -1169,7 +1197,7 @@ export default function PosPage() {
       setSaving(false);
       console.log('[POS SAVE] END', { requestId });
     }
-  }, [state, totals, reset, addToast, paymentMethods, editingSaleId, replacementCorrectionEventId, versionedReissue, saveLockRef, ensureShiftWrite, loadRetailProducts, decemberQuote, decemberProposal, decemberKey, decemberBusy, decemberMember, permanentReferral, referralStale, activeHandoffId, cutClubStagingEnabled, cutClubVoucherCode, cutClubApplied, cutClubBusy,schoolApplied,cutPassChosen,productSellerRequired,productSellerEmpId,productReleaseState,productOnly]);
+  }, [state, totals, reset, addToast, paymentMethods, editingSaleId, replacementCorrectionEventId, versionedReissue, saveLockRef, ensureShiftWrite, loadRetailProducts, decemberQuote, decemberProposal, decemberKey, decemberBusy, decemberMember, permanentReferral, referralStale, activeHandoffId, cutClubStagingEnabled, cutClubVoucherCode, cutClubApplied, cutClubBusy,schoolApplied,cutPassChosen,storeOrder,productSellerRequired,productSellerEmpId,productReleaseState,productOnly]);
 
   // ───────────────── Keyboard shortcuts ─────────────────
   useEffect(() => {
@@ -1678,6 +1706,9 @@ export default function PosPage() {
           {state.customer && editingSaleId === null && (
             <CutPassPanel clientId={state.customer.ClientID} chosen={cutPassChosen} onUse={applyCutPassUnit} onUndo={undoCutPassUnit} refreshKey={cutPassRefresh} />
           )}
+          {editingSaleId === null && (
+            <StoreOrdersPanel loadedOrderId={storeOrder?.orderId ?? null} onLoad={loadStoreOrder} onClear={clearStoreOrder} refreshKey={storeOrderRefresh} />
+          )}
         </div>
 
         <div data-scroll-restore="pos-main" className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-3 pb-4 pt-3 scrollbar-luxury-v">
@@ -1749,6 +1780,9 @@ export default function PosPage() {
           )}
           {state.customer && editingSaleId === null && (
             <CutPassPanel clientId={state.customer.ClientID} chosen={cutPassChosen} onUse={applyCutPassUnit} onUndo={undoCutPassUnit} refreshKey={cutPassRefresh} />
+          )}
+          {editingSaleId === null && (
+            <StoreOrdersPanel loadedOrderId={storeOrder?.orderId ?? null} onLoad={loadStoreOrder} onClear={clearStoreOrder} refreshKey={storeOrderRefresh} />
           )}
 
           {/* Customer History Panel - Auto-loads when customer selected */}

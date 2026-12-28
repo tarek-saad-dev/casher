@@ -59,6 +59,13 @@ export async function GET() {
         ORDER BY ISNULL(p.ProNameAr, p.ProName)
       `);
 
+    // CUT STORE: units held for online orders waiting at this branch (none while the store is closed).
+    const reserved = new Map<number, number>();
+    const held = await db.request().input('branchId', sql.Int, branch.branchId).query(`
+      IF OBJECT_ID(N'dbo.TblCommerceReservation', N'U') IS NOT NULL
+        SELECT ProID, SUM(Qty) AS Qty FROM dbo.TblCommerceReservation WHERE BranchID=@branchId AND Status=N'ACTIVE' GROUP BY ProID`);
+    for (const r of (held.recordset ?? []) as Array<{ ProID: number; Qty: number }>) reserved.set(Number(r.ProID), Number(r.Qty));
+
     const items = result.recordset.map((r: Record<string, unknown>) => {
       const qtyOnHand = Number(r.qtyOnHand);
       const reorderLevel = r.reorderLevel == null ? null : Number(r.reorderLevel);
@@ -84,6 +91,7 @@ export async function GET() {
           reorderLevel,
           lastMovementAt: r.lastMovementAt,
           inventoryValueAtCost: qtyOnHand * Number(r.basePrice ?? 0),
+          reservedOnline: reserved.get(Number(r.productId)) ?? 0,
         },
       };
     });

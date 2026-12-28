@@ -33,6 +33,8 @@ export type LegacySaleCreateItemInput = {
 
 export type LegacySaleCreateTransactionInput = PosReferralSaleFields & {
   cutClubVoucherCode?: unknown;
+  /** CUT STORE order this invoice hands over (pay at branch). */
+  commerceOrderId?: number | null;
   replacementCorrectionEventId?: string;
   items: LegacySaleCreateItemInput[];
   clientId: number | null;
@@ -302,6 +304,16 @@ export async function executeLegacySaleCreateTransaction(
       }
       throw stockErr;
     }
+  }
+
+  {
+    // CUT STORE: a pay-at-branch pickup closes on this invoice; the stock above already left the shelf.
+    const { applyCommerceOrderOnNewSale } = await import('@/lib/commerce/posPickup.service');
+    await applyCommerceOrderOnNewSale(transaction, {
+      tenantId: String(input.tenantId ?? ''), branchId, invId: newInvID, invType, userId: userID ?? null,
+      orderId: input.commerceOrderId ?? null,
+      items: items.map((item) => ({ proId: item.proId, qty: item.qty > 0 ? item.qty : 1 })),
+    });
   }
 
   const existingPayRows = await new sql.Request(transaction)
