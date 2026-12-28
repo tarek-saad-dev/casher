@@ -85,9 +85,12 @@ case "$scenario" in
         require_files scripts/test-fixtures/casher-month-qa-clock.cjs
         node --check scripts/test-fixtures/casher-month-qa-clock.cjs;;
     esac
-    require_files "$script" scripts/cut-club/ci/seed-claim-financial-ephemeral.cjs
+    require_files "$script" scripts/cut-club/ci/seed-claim-financial-ephemeral.cjs db/drvo-migrations/055-employee-expense-policy/schema.sql
     node --check "$script"
     run_signed node scripts/cut-club/ci/seed-claim-financial-ephemeral.cjs
+    # Production now requires the employee expense policy schema. Reuse its exact
+    # committed additive DDL in this disposable, network-none fixture only.
+    sqlcmd -d last132_agent < db/drvo-migrations/055-employee-expense-policy/schema.sql
     run_signed node "$script" "${args[@]}"
     ;;
   sql-settlement)
