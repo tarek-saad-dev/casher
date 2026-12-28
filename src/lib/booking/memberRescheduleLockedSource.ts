@@ -25,6 +25,7 @@ type BookingRow = {
   ConvertedInvID: number | null;
   ConvertedInvType: string | null;
   QueueTicketID: number | null;
+  UpdatedAt: Date | null;
 };
 type ServiceRow = {
   BookingServiceID: number;
@@ -74,7 +75,7 @@ export async function readMemberRescheduleLockedSource(
       SELECT TOP (2)
         b.BookingID,b.BookingCode,b.ClientID,b.BranchID,br.BranchCode,b.AssignedEmpID,
         b.Status,b.AbsoluteStartUtc,b.AbsoluteEndUtc,b.PublicWorkDate,b.PublicDayOffset,
-        b.ConvertedInvID,b.ConvertedInvType,b.QueueTicketID
+        b.ConvertedInvID,b.ConvertedInvType,b.QueueTicketID,b.UpdatedAt
       FROM dbo.Bookings AS b WITH (UPDLOCK,HOLDLOCK)
       INNER JOIN dbo.TblClient AS c WITH (HOLDLOCK)
         ON c.ClientID=b.ClientID AND c.TenantId=@tenantId
@@ -119,7 +120,7 @@ export async function readMemberRescheduleLockedSource(
       bookingId: b.BookingID, bookingCode: code, branchId: b.BranchID, branchCode: b.BranchCode,
       employeeId: b.AssignedEmpID, status: b.Status, startMs, endMs,
       workDate: dateMs == null ? null : new Date(dateMs).toISOString().slice(0, 10),
-      dayOffset: b.PublicDayOffset,
+      dayOffset: b.PublicDayOffset,updatedAtMs:epoch(b.UpdatedAt),
     },
     serviceRows: services.recordset.map(r => ({
       lineId: r.BookingServiceID, serviceId: r.ProID, employeeId: r.EmpID,

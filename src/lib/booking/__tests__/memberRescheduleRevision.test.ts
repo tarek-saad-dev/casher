@@ -3,7 +3,7 @@ import { deriveMemberMoveRevision } from '../memberRescheduleRevision';
 
 const evidence = {
   owner: { tenantId: '11111111-1111-1111-1111-111111111111', accountId: '22222222-2222-2222-2222-222222222222', clientId: 1 },
-  booking: { bookingId: 3, bookingCode: 'ABC123', branchId: 7, branchCode: 'GLEEM', employeeId: 5, status: 'confirmed', startMs: 1800000000000, endMs: 1800003600000, workDate: '2027-01-15', dayOffset: 0 },
+  booking: { bookingId: 3, bookingCode: 'ABC123', branchId: 7, branchCode: 'GLEEM', employeeId: 5, status: 'confirmed', startMs: 1800000000000, endMs: 1800003600000, workDate: '2027-01-15', dayOffset: 0,updatedAtMs:null },
   serviceRows: [{ lineId: 8, serviceId: 10, employeeId: 5, quantity: 1, price: 12.34, durationMinutes: 60 }],
 };
 describe('member move revision', () => {

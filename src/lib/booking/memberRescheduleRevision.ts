@@ -38,6 +38,6 @@ export function deriveMemberMoveRevision(input: Evidence) {
   ])]);
   const sourceRevision = sha(['member-reschedule-source-v1',owner.tenantId.toLowerCase(),owner.accountId.toLowerCase(),
     owner.clientId,booking.bookingId,booking.bookingCode,booking.branchId,booking.branchCode,booking.employeeId,
-    booking.status,booking.startMs,booking.endMs,booking.workDate,booking.dayOffset,serviceTermsFingerprint]);
+    booking.status,booking.startMs,booking.endMs,booking.workDate,booking.dayOffset,booking.updatedAtMs,serviceTermsFingerprint]);
   return { sourceRevision, serviceTermsFingerprint, durationMinutes };
 }

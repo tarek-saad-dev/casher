@@ -107,6 +107,9 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       CREATE TABLE dbo.QueueTicketServices(QueueTicketID INT,DurationMinutes INT);
       CREATE TABLE dbo.TblBookingHold(HoldID INT,BranchID INT,EmpID INT,StartAt DATETIME2,EndAt DATETIME2,Status NVARCHAR(20),ExpiresAt DATETIME2,HoldKey NVARCHAR(200));
       CREATE TABLE dbo.TblBookingSlotClaim(ClaimID BIGINT IDENTITY PRIMARY KEY,EmpID INT,BranchID INT,AbsoluteSlotStartUtc DATETIME2,ClaimType NVARCHAR(16),HoldToken NVARCHAR(80),BookingID INT,OwnerKey NVARCHAR(120),ExpiresAtUtc DATETIME2,CreatedAtUtc DATETIME2 DEFAULT SYSUTCDATETIME(),UNIQUE(EmpID,AbsoluteSlotStartUtc));
+      IF OBJECT_ID(N'dbo.TenantAppEntitlement',N'U') IS NULL CREATE TABLE dbo.TenantAppEntitlement(TenantId UNIQUEIDENTIFIER,AppCode NVARCHAR(64),Status NVARCHAR(20),Source NVARCHAR(20),InstalledAt DATETIME2,DisabledAt DATETIME2);
+      IF NOT EXISTS(SELECT 1 FROM dbo.TenantAppEntitlement WHERE AppCode=N'booking' AND TenantId='413d433e-f36b-1410-8820-009ec495c7e1') INSERT dbo.TenantAppEntitlement(TenantId,AppCode,Status,Source,InstalledAt) VALUES('413d433e-f36b-1410-8820-009ec495c7e1',N'booking',N'installed',N'fixture',SYSUTCDATETIME());
+      UPDATE dbo.TenantAppEntitlement SET Status=N'installed' WHERE AppCode=N'booking' AND TenantId='413d433e-f36b-1410-8820-009ec495c7e1';
       IF OBJECT_ID(N'dbo.PlatformOutbox',N'U') IS NULL CREATE TABLE dbo.PlatformOutbox(Id BIGINT IDENTITY PRIMARY KEY,TenantId UNIQUEIDENTIFIER,AggregateType NVARCHAR(64),AggregateId NVARCHAR(128),EventType NVARCHAR(128),Payload NVARCHAR(MAX),IdempotencyKey NVARCHAR(256),CorrelationId NVARCHAR(128),OccurredAt DATETIME2,Status NVARCHAR(32),Attempts INT);
       IF COL_LENGTH(N'dbo.TblClientInventory',N'UsedBookingID') IS NULL ALTER TABLE dbo.TblClientInventory ADD UsedBookingID INT NULL;
       CREATE TABLE dbo.TblPublicBookingRescheduleRequest(
