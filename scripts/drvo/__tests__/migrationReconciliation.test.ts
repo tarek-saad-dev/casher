@@ -22,8 +22,8 @@ describe('canonical migration reconciliation (captured staging metadata only)', 
   it('keeps every staged identity and checksum, with the referral set moved from 030-038 to 040-048', () => {
     assertDrvoMigrationManifestValid();
     // 40 from the reconciled set plus 049 cut-club-reward-command, 050 cut-club-reward-pricing-v2, 051 cut-club-mystery-box
-    // 052 cut-club-referral-tree, 053 manual-only accounting bundle 054 booking-offers, 055 employee-expense-policy, 056 branch-day-hours, 057 appointment-change-log, 058 booking-offer-events, 059 cut-pass, 060 cut-club-schools, 061 category-bilingual-names, 062 booking-recommendation-rank and 063 booking-barber-display-names (not part of captured staging ledger).
-    expect(DRVO_MIGRATIONS).toHaveLength(55);
+    // 052 cut-club-referral-tree, 053 manual-only accounting bundle 054 booking-offers, 055 employee-expense-policy, 056 branch-day-hours, 057 appointment-change-log, 058 booking-offer-events, 059 cut-pass, 060 cut-club-schools, 061 cut-store-commerce, 062 category-bilingual-names, 063 booking-recommendation-rank and 064 booking-barber-display-names (not part of captured staging ledger).
+    expect(DRVO_MIGRATIONS).toHaveLength(56);
     expect(DRVO_MIGRATIONS[45]?.migrationKey).toBe('booking-offers');
     expect(DRVO_MIGRATIONS[46]?.migrationKey).toBe('employee-expense-policy');
     expect(DRVO_MIGRATIONS[47]?.migrationKey).toBe('branch-day-hours');
@@ -31,9 +31,10 @@ describe('canonical migration reconciliation (captured staging metadata only)', 
     expect(DRVO_MIGRATIONS[49]?.migrationKey).toBe('booking-offer-events');
     expect(DRVO_MIGRATIONS[50]?.migrationKey).toBe('cut-pass');
     expect(DRVO_MIGRATIONS[51]?.migrationKey).toBe('cut-club-schools');
-    expect(DRVO_MIGRATIONS[52]?.migrationKey).toBe('category-bilingual-names');
-    expect(DRVO_MIGRATIONS[53]?.migrationKey).toBe('booking-recommendation-rank');
-    expect(DRVO_MIGRATIONS[54]?.migrationKey).toBe('booking-barber-display-names');
+    expect(DRVO_MIGRATIONS[52]?.migrationKey).toBe('cut-store-commerce');
+    expect(DRVO_MIGRATIONS[53]?.migrationKey).toBe('category-bilingual-names');
+    expect(DRVO_MIGRATIONS[54]?.migrationKey).toBe('booking-recommendation-rank');
+    expect(DRVO_MIGRATIONS[55]?.migrationKey).toBe('booking-barber-display-names');
     expect(DRVO_MIGRATIONS[40]?.migrationKey).toBe('cut-club-reward-command');
     expect(DRVO_MIGRATIONS[41]?.migrationKey).toBe('cut-club-reward-pricing-v2');
     expect(DRVO_MIGRATIONS[42]?.migrationKey).toBe('cut-club-mystery-box');

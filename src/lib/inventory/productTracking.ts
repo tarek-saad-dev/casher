@@ -40,6 +40,9 @@ export const INVENTORY_MOVEMENT_TYPES = [
   'TRANSFER_IN',
   'STOCK_COUNT_ADJUSTMENT',
   'LEGACY_IMPORT',
+  // CUT STORE online orders (handed over / returned). Reference type COMMERCE_ORDER.
+  'ONLINE_SALE',
+  'ONLINE_RETURN',
 ] as const;
 
 export type InventoryMovementType = (typeof INVENTORY_MOVEMENT_TYPES)[number];
