@@ -1,6 +1,6 @@
 import 'server-only';
 import { getPool, sql } from '@/lib/db';
-import { availableQty, round2 } from './model';
+import { availableQty, round2, sqlIntValues } from './model';
 
 export type StoreVariant = {
   variantId: number; proId: number; sizeLabelAr: string | null; sizeLabelEn: string | null; sizeMl: number | null;
@@ -27,16 +27,14 @@ export async function readAvailability(proIds: number[], branchIds: number[]): P
   if (!proIds.length || !branchIds.length) return out;
   const db = await getPool();
   const r = await db.request()
-    .input('pros', sql.NVarChar(sql.MAX), proIds.join(','))
-    .input('branches', sql.NVarChar(400), branchIds.join(','))
     .query(`
-      SELECT b.value AS BranchID, p.value AS ProID,
+      SELECT b.BranchID, p.ProID,
         ISNULL(bi.QtyOnHand,0) AS OnHand,
-        ISNULL((SELECT SUM(h.Qty) FROM dbo.TblCommerceStockHold h WHERE h.BranchID=CAST(b.value AS int) AND h.ProID=CAST(p.value AS int)),0) AS Held,
-        ISNULL((SELECT SUM(r.Qty) FROM dbo.TblCommerceReservation r WHERE r.BranchID=CAST(b.value AS int) AND r.ProID=CAST(p.value AS int)
+        ISNULL((SELECT SUM(h.Qty) FROM dbo.TblCommerceStockHold h WHERE h.BranchID=b.BranchID AND h.ProID=p.ProID),0) AS Held,
+        ISNULL((SELECT SUM(r.Qty) FROM dbo.TblCommerceReservation r WHERE r.BranchID=b.BranchID AND r.ProID=p.ProID
           AND r.Status=N'ACTIVE' AND (r.ExpiresAt IS NULL OR r.ExpiresAt>SYSUTCDATETIME())),0) AS Reserved
-      FROM STRING_SPLIT(@branches, ',') b CROSS JOIN STRING_SPLIT(@pros, ',') p
-      LEFT JOIN dbo.TblBranchInventory bi ON bi.BranchID=CAST(b.value AS int) AND bi.ProID=CAST(p.value AS int)`);
+      FROM ${sqlIntValues(branchIds, 'b', 'BranchID')} CROSS JOIN ${sqlIntValues(proIds, 'p', 'ProID')}
+      LEFT JOIN dbo.TblBranchInventory bi ON bi.BranchID=b.BranchID AND bi.ProID=p.ProID`);
   for (const row of r.recordset as Row[]) {
     out.set(`${Number(row.BranchID)}:${Number(row.ProID)}`,
       availableQty({ onHand: Number(row.OnHand), held: Number(row.Held), reserved: Number(row.Reserved) }));

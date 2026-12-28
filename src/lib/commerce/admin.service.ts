@@ -2,7 +2,7 @@ import 'server-only';
 import { getPool, sql } from '@/lib/db';
 import { isStockTrackedProduct } from '@/lib/inventory/productTracking';
 import { readAvailability } from './catalog.service';
-import { CATEGORY_KEYS, CommerceRuleError, isValidSlug, ORDER_STATUSES, STOCK_HOLD_BUCKETS, type StockHoldBucket } from './model';
+import { CATEGORY_KEYS, CommerceRuleError, isValidSlug, ORDER_STATUSES, sqlIntList, STOCK_HOLD_BUCKETS, type StockHoldBucket } from './model';
 
 type Row = Record<string, unknown>;
 const t = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
@@ -73,11 +73,11 @@ export async function saveListing(tenantId: string, userId: number | null, id: n
   await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
   try {
     const pros = await new sql.Request(tx).input('t', sql.UniqueIdentifier, tenantId)
-      .input('ids', sql.NVarChar(400), input.variants.map((v) => v.proId).join(',')).query(`
+      .query(`
       SELECT p.ProID, p.ProType, c.CatType, ISNULL(p.isDeleted,0) AS Deleted, p.SPrice1,
         (SELECT TOP 1 v.CommerceProductID FROM dbo.TblCommerceVariant v WHERE v.ProID=p.ProID) AS ListedIn
       FROM dbo.TblPro p LEFT JOIN dbo.TblCat c ON c.CatID=p.CatID
-      WHERE p.TenantId=@t AND p.ProID IN (SELECT CAST(value AS int) FROM STRING_SPLIT(@ids, ','))`);
+      WHERE p.TenantId=@t AND p.ProID IN (${sqlIntList(input.variants.map((v) => v.proId))})`);
     const byPro = new Map((pros.recordset as Row[]).map((r) => [Number(r.ProID), r]));
     for (const v of input.variants) {
       const r = byPro.get(v.proId);
@@ -167,8 +167,8 @@ export async function readCommerceAdmin(tenantId: string, branchIds: number[]) {
   ]);
   const proRows = pros.recordset as Row[];
   const avail = await readAvailability(proRows.map((r) => Number(r.ProID)), branchIds);
-  const onHand = await db.request().input('ids', sql.NVarChar(400), branchIds.join(','))
-    .query(`SELECT BranchID, ProID, QtyOnHand FROM dbo.TblBranchInventory WHERE BranchID IN (SELECT CAST(value AS int) FROM STRING_SPLIT(@ids, ','))`);
+  const onHand = await db.request()
+    .query(`SELECT BranchID, ProID, QtyOnHand FROM dbo.TblBranchInventory WHERE BranchID IN (${sqlIntList(branchIds)})`);
   const shelf = new Map((onHand.recordset as Row[]).map((r) => [`${r.BranchID}:${r.ProID}`, Number(r.QtyOnHand)]));
   const held = new Map<string, Record<string, number>>();
   for (const h of holds.recordset as Row[]) {
@@ -238,10 +238,10 @@ export async function listOrders(tenantId: string, status: string | null, limit 
 /** Branch names for the store's branches, tenant-scoped through Location. */
 export async function readStoreBranches(tenantId: string, branchIds: number[]) {
   if (!branchIds.length) return [];
-  const r = await (await getPool()).request().input('t', sql.UniqueIdentifier, tenantId).input('ids', sql.NVarChar(400), branchIds.join(','))
+  const r = await (await getPool()).request().input('t', sql.UniqueIdentifier, tenantId)
     .query(`SELECT b.BranchID, b.BranchName FROM dbo.TblBranch b
       JOIN dbo.Location l ON l.LegacyBranchId=b.BranchID AND l.TenantId=@t
-      WHERE b.BranchID IN (SELECT CAST(value AS int) FROM STRING_SPLIT(@ids, ','))`);
+      WHERE b.BranchID IN (${sqlIntList(branchIds)})`);
   const names = new Map((r.recordset as Row[]).map((x) => [Number(x.BranchID), String(x.BranchName)]));
   return branchIds.filter((id) => names.has(id)).map((id) => ({ id, name: names.get(id) as string }));
 }

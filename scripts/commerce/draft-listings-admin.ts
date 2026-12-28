@@ -37,8 +37,8 @@ async function main() {
   const { buildDraftListing } = await import('../../src/lib/commerce/draftListings');
   try {
     const pool = await getPool();
-    const t = await pool.request().input('ids', sql.NVarChar(50), STORE_BRANCHES.join(',')).query(`
-      SELECT DISTINCT TenantId FROM dbo.Location WHERE Status=N'active' AND LegacyBranchId IN (SELECT CAST(value AS int) FROM STRING_SPLIT(@ids, ','))`);
+    const t = await pool.request().query(`
+      SELECT DISTINCT TenantId FROM dbo.Location WHERE Status=N'active' AND LegacyBranchId IN (${STORE_BRANCHES.join(',')})`);
     if (t.recordset.length !== 1) fail(`expected one tenant for the store branches, found ${t.recordset.length}`);
     const tenantId = String(t.recordset[0].TenantId);
     const ready = await pool.request().query(`SELECT CASE WHEN OBJECT_ID(N'dbo.TblCommerceProduct', N'U') IS NULL THEN 0 ELSE 1 END AS Ready`);

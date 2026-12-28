@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { availableQty, canTransition, chooseFulfillmentBranch, CommerceRuleError, isValidSlug, orderNumberFor, priceOrder } from '../model';
+import { availableQty, canTransition, chooseFulfillmentBranch, CommerceRuleError, isValidSlug, orderNumberFor, priceOrder, sqlIntList, sqlIntValues } from '../model';
 import { cutStoreBranchIds, cutStoreEnabled, deliveryEnabled, reservationMinutes } from '../config';
 
 describe('CUT STORE availability', () => {
@@ -71,5 +71,13 @@ describe('CUT STORE switches', () => {
     expect(cutStoreBranchIds({ CUT_STORE_BRANCH_IDS: '3, x, 3' } as unknown as NodeJS.ProcessEnv)).toEqual([3]);
     expect(reservationMinutes('PAY_AT_BRANCH', {} as unknown as NodeJS.ProcessEnv)).toBe(4320);
     expect(reservationMinutes('CARD', {} as unknown as NodeJS.ProcessEnv)).toBe(30);
+  });
+});
+
+describe('id lists written into SQL', () => {
+  it('lets only positive whole ids through, without duplicates', () => {
+    expect(sqlIntList([3, 1, 3])).toBe('3,1');
+    expect(sqlIntValues([1, 3], 'b', 'BranchID')).toBe('(VALUES (1),(3)) AS b(BranchID)');
+    for (const bad of [[], [0], [-1], [1.5], [Number.NaN], ['1;DROP' as unknown as number]]) expect(() => sqlIntList(bad)).toThrow(CommerceRuleError);
   });
 });

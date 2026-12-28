@@ -49,6 +49,8 @@ describe.skipIf(!enabled)('CUT STORE in disposable SQL Server 2022', () => {
     const root = await new mssql.ConnectionPool(cfg('master')).connect();
     try {
       await root.request().query(`IF DB_ID(N'${DB}') IS NOT NULL THROW 51962,'CUT_STORE_EPHEMERAL_DB_COLLISION',1; CREATE DATABASE ${DB};`);
+      // Production runs below compatibility level 130 (no STRING_SPLIT); test at that level.
+      await root.request().query(`ALTER DATABASE ${DB} SET COMPATIBILITY_LEVEL = 110;`);
     } finally { await root.close(); }
     pool = await new mssql.ConnectionPool(cfg(DB)).connect();
     pools.pool = pool;
