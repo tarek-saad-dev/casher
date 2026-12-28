@@ -53,6 +53,7 @@ import {
   bridgePublishCancelledEvent,
 } from '@/lib/booking/schedulingPortLegacyBridge';
 
+import { assertInstalledMemberCancellationSchema, assertMemberCancellationAdmission, assertMemberCancellationSession, MemberCancellationAdmissionError, type MemberCancellationBinding } from '@/lib/booking/memberBookingCancellationGuard';
 const MAX_REASON_TEXT = 250;
 const INTERNAL_SOURCES = new Set([
   'smoke_seed',
@@ -89,6 +90,7 @@ export type CancelPublicBookingInput = {
   suppressNotification?: boolean;
   /** DRVO-019: booking must belong to one of this tenant's branches. */
   tenantId?: string | null;
+  memberBinding?: MemberCancellationBinding;
 };
 
 export type CancelPublicBookingResult = {
@@ -252,12 +254,14 @@ async function loadBookingByCode(
   makeRequest: () => sql.Request,
   code: string,
   tenantId: string | null,
+  memberClientId?: number,
 ): Promise<BookingCancelRow | null> {
-  const r = await makeRequest()
+  const req = makeRequest()
     .input('code', sql.NVarChar(32), code)
-    .input('tenantId', sql.UniqueIdentifier, tenantId)
-    .query(`
-    SELECT TOP 1
+    .input('tenantId', sql.UniqueIdentifier, tenantId);
+  if (memberClientId != null) req.input('memberClientId', sql.Int, memberClientId);
+  const r = await req.query(`
+    SELECT TOP ${memberClientId == null ? '1' : '2'}
       b.BookingID,
       b.BookingCode,
       b.BranchID,
@@ -279,7 +283,7 @@ async function loadBookingByCode(
       b.CancelledAt,
       b.PublicCancelledAtUtc,
       b.PublicCancellationReasonCode,
-      CAST(NULL AS INT) AS InvoiceID
+      ${memberClientId == null ? 'CAST(NULL AS INT)' : 'b.ConvertedInvID'} AS InvoiceID
     FROM dbo.Bookings b
     LEFT JOIN dbo.TblBranch br ON br.BranchID = b.BranchID
     LEFT JOIN dbo.TblClient c ON c.ClientID = b.ClientID
@@ -288,7 +292,9 @@ async function loadBookingByCode(
       AND (@tenantId IS NULL OR e.TenantId = @tenantId)
     WHERE b.BookingCode = @code
       AND (@tenantId IS NULL OR ${tenantLocationBranchSql('b.BranchID')})
+      ${memberClientId == null ? '' : 'AND b.ClientID=@memberClientId AND c.ClientID=@memberClientId'}
   `);
+  if (memberClientId != null && r.recordset.length !== 1) return null;
   return (r.recordset[0] as BookingCancelRow | undefined) ?? null;
 }
 
@@ -502,8 +508,15 @@ function buildSuccessBody(args: {
 export async function cancelPublicBooking(
   input: CancelPublicBookingInput,
 ): Promise<CancelPublicBookingResult> {
-  await ensurePublicBookingCancelIdempotencyTable();
-  await ensurePublicBookingCancelColumns();
+  const member = input.memberBinding;
+  if (member) {
+    if (input.tenantId !== member.tenantId || normalizePublicBookingPhone(input.phone ?? '') !== member.phone || !input.idempotencyKey) throw new PublicBookingCancelError('BOOKING_NOT_FOUND_OR_UNAUTHORIZED');
+    await assertMemberCancellationSession(member);
+    await assertInstalledMemberCancellationSchema();
+  } else {
+    await ensurePublicBookingCancelIdempotencyTable();
+    await ensurePublicBookingCancelColumns();
+  }
 
   let code: string;
   try {
@@ -554,7 +567,7 @@ export async function cancelPublicBooking(
 
   // Preload for fingerprint ownership digest (best-effort; TX revalidates).
   const db = await getPool();
-  const pre = await loadBookingByCode(() => db.request(), code, input.tenantId ?? null);
+  const pre = await loadBookingByCode(() => db.request(), code, input.tenantId ?? null, member?.clientId);
   if (!pre || !isPublicOriginBooking(pre)) {
     throw new PublicBookingCancelError('BOOKING_NOT_FOUND_OR_UNAUTHORIZED');
   }
@@ -571,6 +584,7 @@ export async function cancelPublicBooking(
   // Already cancelled → idempotent business result (no mutation).
   const preMapped = mapPublicBookingStatus(pre.Status);
   if (preMapped.status === 'cancelled') {
+    if (member) await assertMemberCancellationSession(member);
     const dates = deriveDateSource(pre);
     const cancelledAt =
       pre.PublicCancelledAtUtc != null
@@ -622,8 +636,11 @@ export async function cancelPublicBooking(
           reasonText,
         }),
         bookingCode: code,
+        ...(member ? { installedSchemaOnly: true } : {}),
       });
       if (claim.kind === 'replay') {
+        // A restored booking is active again; do not report a prior cancellation or cancel again on stale replay.
+        if (member) throw new PublicBookingCancelError('BOOKING_CANCELLATION_REQUIRES_STAFF');
         const parsed = JSON.parse(claim.row.ResponseJson!) as CancelPublicBookingResult['body'];
         return { httpStatus: 200, body: { ...parsed, cancellation: { ...parsed.cancellation, idempotentReplay: true } } };
       }
@@ -648,6 +665,7 @@ export async function cancelPublicBooking(
       () => new sql.Request(transaction),
       code,
       input.tenantId ?? null,
+      member?.clientId,
     );
     if (!row || !isPublicOriginBooking(row)) {
       throw new PublicBookingCancelError('BOOKING_NOT_FOUND_OR_UNAUTHORIZED');
@@ -662,6 +680,7 @@ export async function cancelPublicBooking(
       throw new PublicBookingCancelError(ownership.code);
     }
 
+    if (member) await assertMemberCancellationSession(member, transaction);
     const dates = deriveDateSource(row);
     const mapped = mapPublicBookingStatus(row.Status);
 
@@ -701,6 +720,8 @@ export async function cancelPublicBooking(
       await transaction.commit();
       return { httpStatus: 200, body };
     }
+
+    if (member) await assertMemberCancellationAdmission(transaction, member, row.BookingID, code);
 
     // Payment / deposit — no public payment columns in create path; InvoiceID stubbed null.
     if (row.InvoiceID != null) {
@@ -776,6 +797,7 @@ export async function cancelPublicBooking(
       ));
     }
 
+    if (member) await assertMemberCancellationAdmission(transaction, member, row.BookingID, code);
     const cancelReason =
       reasonCode
         ? `public:${reasonCode}${reasonText ? ` — ${reasonText}` : ''}`
@@ -800,6 +822,7 @@ export async function cancelPublicBooking(
           PublicCancellationRequestID = @reqId,
           UpdatedAt = SYSUTCDATETIME()
         WHERE BookingID = @id
+          ${member ? 'AND ConvertedInvID IS NULL AND ConvertedInvType IS NULL' : ''}
           AND LOWER(Status) IN (N'confirmed', N'pending', N'rescheduled')
       `);
 
@@ -856,10 +879,12 @@ export async function cancelPublicBooking(
         claimTxFromBookingTransaction,
         enforceReleaseBookingInTx,
       } = await import('@/lib/booking/claims/slotClaimIntegration');
-      await enforceReleaseBookingInTx(
-        claimTxFromBookingTransaction(transaction),
-        row.BookingID,
-      );
+      if (member) {
+        const { txReleaseBookingClaims } = await import('@/lib/booking/claims/slotClaimOps');
+        await txReleaseBookingClaims(claimTxFromBookingTransaction(transaction), row.BookingID);
+      } else {
+        await enforceReleaseBookingInTx(claimTxFromBookingTransaction(transaction), row.BookingID);
+      }
     }
 
     if (input.useExtractedEventDelivery) {
@@ -876,7 +901,7 @@ export async function cancelPublicBooking(
       const { shadowReleaseBooking } = await import(
         '@/lib/booking/claims/slotClaimIntegration'
       );
-      await shadowReleaseBooking(row.BookingID);
+      if (!member) await shadowReleaseBooking(row.BookingID);
     } catch {
       /* shadow-safe */
     }
@@ -901,7 +926,7 @@ export async function cancelPublicBooking(
     }
 
     // Post-commit WhatsApp cancel (idempotent; never blocks cancel success).
-    if (!input.useExtractedEventDelivery && !input.suppressNotification) {
+    if (!member && !input.useExtractedEventDelivery && !input.suppressNotification) {
       try {
         const { scheduleCancelWhatsAppAfterCommit } = await import(
           '@/lib/booking/bookingEventWhatsApp'
@@ -972,6 +997,10 @@ export async function cancelPublicBooking(
       /* ignore */
     }
     if (err instanceof BookingCreateLockError) {
+      await markCancelIdempotencyFailed(cancelRequestId, err.code);
+      throw new PublicBookingCancelError(err.code);
+    }
+    if (err instanceof MemberCancellationAdmissionError) {
       await markCancelIdempotencyFailed(cancelRequestId, err.code);
       throw new PublicBookingCancelError(err.code);
     }
