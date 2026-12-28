@@ -38,6 +38,8 @@ import { findForeignServiceIds } from '@/lib/catalog/tenantCatalogGuards';
 import { validateReplacementEventId } from '@/lib/sales/invoiceCorrectionReplacement';
 import { InvoiceCorrectionError } from '@/lib/sales/invoiceCorrectionGuard';
 import { CutPassError, parseCutPassUnitIds } from '@/lib/cut-pass/model';
+import { CommerceRuleError } from '@/lib/commerce/model';
+import { parseCommerceOrderId } from '@/lib/commerce/posPickup.service';
 
 export const runtime = "nodejs";
 
@@ -53,6 +55,9 @@ export async function POST(req: NextRequest) {
     const cutPassUnitIds=parseCutPassUnitIds((body as unknown as Record<string,unknown>).cutPassUnitIds);
     if(replacementCorrectionEventId&&cutPassUnitIds.length)
       throw new InvoiceCorrectionError('إعادة التسجيل المطابقة لا تجمع مع زيارات CUT PASS');
+    const commerceOrderId=parseCommerceOrderId((body as unknown as Record<string,unknown>).commerceOrderId);
+    if(replacementCorrectionEventId&&commerceOrderId!=null)
+      throw new InvoiceCorrectionError('إعادة التسجيل المطابقة لا تجمع مع طلب المتجر');
 
     // Validation
     if (!body.items || body.items.length === 0) {
@@ -417,6 +422,7 @@ export async function POST(req: NextRequest) {
       tenantId:String(sessionUser.TenantId),
       cutClubVoucherCode:voucherCode,
       cutPassUnitIds,
+      commerceOrderId,
       idempotency,
       ...(productTarget ? { productTarget } : {}),
       referralCode,
@@ -498,6 +504,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({error:err.message,code:err.code},{status:err.status});
     if (err instanceof SaleIdempotencyError)
       return NextResponse.json({error:err.message,code:err.code},{status:err.status});
+    if (err instanceof CommerceRuleError)
+      return NextResponse.json({ error: err.message, code: err.code }, { status: err.status });
     if (err instanceof CutPassError)
       return NextResponse.json({error:err.messageAr,code:err.code},{status:err.status});
     if (err instanceof DecemberCheckoutError)

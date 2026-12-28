@@ -232,12 +232,17 @@ export async function transitionOrder(args: {
   await tx.begin(sql.ISOLATION_LEVEL.READ_COMMITTED);
   try {
     const r = await new sql.Request(tx).input('t', sql.UniqueIdentifier, args.tenantId).input('id', sql.Int, args.orderId)
-      .query(`SELECT Status, FulfillmentType, OrderNumber FROM dbo.TblCommerceOrder WITH (UPDLOCK, ROWLOCK) WHERE CommerceOrderID=@id AND TenantId=@t`);
+      .query(`SELECT Status, FulfillmentType, OrderNumber, PaymentMethod, SaleInvID FROM dbo.TblCommerceOrder WITH (UPDLOCK, ROWLOCK) WHERE CommerceOrderID=@id AND TenantId=@t`);
     const o = r.recordset[0] as Row | undefined;
     if (!o) throw new CommerceRuleError('ORDER_NOT_FOUND', 'الطلب مش موجود', 404);
     const from = String(o.Status) as OrderStatus;
     if (!canTransition(from, args.to, String(o.FulfillmentType) as FulfillmentType))
       throw new CommerceRuleError('TRANSITION_NOT_ALLOWED', 'مينفعش الطلب ينتقل للحالة دي', 409);
+    // A pay-at-branch pickup is handed over by its POS invoice, so the money goes through the shift,
+    // and that invoice is also where a refund happens.
+    if (o.SaleInvID != null) throw new CommerceRuleError('ORDER_CLOSED_BY_INVOICE', 'الطلب ده اتقفل بفاتورة في الكاشير، المرتجع بيتعمل من الفاتورة', 409);
+    if (args.to === 'PICKED_UP' && String(o.PaymentMethod) === 'PAY_AT_BRANCH')
+      throw new CommerceRuleError('PICKUP_NEEDS_INVOICE', 'الطلب ده بيتدفع في الفرع، اقفله بفاتورة من شاشة البيع', 409);
     if (args.actor === 'CUSTOMER' && !(args.to === 'CANCELLED' && (from === 'PLACED' || from === 'PENDING_PAYMENT')))
       throw new CommerceRuleError('TRANSITION_NOT_ALLOWED', 'الطلب اتأكد، كلمنا عشان نلغيه', 409);
 
