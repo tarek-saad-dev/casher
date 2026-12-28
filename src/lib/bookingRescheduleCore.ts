@@ -1118,7 +1118,7 @@ export async function moveRegularMemberBookingInTx(
   await assertExactClaims(booking.startMs,booking.endMs);
   await bridgeAssertEmployeeFree({schedulingPortHooks},transaction,{
     employeeId:booking.employeeId,startMs:offer.startMs,endMs:offer.endMs,operationalDate:offer.workDate,
-    branchId:booking.branchId,excludeBookingId:booking.bookingId,
+    branchId:booking.branchId,excludeBookingId:booking.bookingId,installedSchemaOnly:true,
   });
   const decision=evaluateMemberRescheduleGuard({
     nowMs:Date.now(),minimumNoticeMinutes:policy.minimumNoticeMinutes,owner:source.owner,

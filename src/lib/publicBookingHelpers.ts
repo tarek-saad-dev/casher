@@ -344,6 +344,7 @@ let globalTimingCacheState: PublicSettingsCacheState = {
 
 async function loadGlobalTimingDefaultsFromDb(
   db?: Awaited<ReturnType<typeof getPool>> | Transaction,
+  installedSchemaOnly=false,
 ): Promise<PublicSettings> {
   try {
     const conn = (db ?? (await getPool())) as Awaited<ReturnType<typeof getPool>>;
@@ -367,10 +368,12 @@ async function loadGlobalTimingDefaultsFromDb(
       ORDER BY BranchID
     `,
       )
-      .catch(() => ({ recordset: [] as any[] }));
+      .catch(err => {if(installedSchemaOnly)throw err;return {recordset:[] as any[]};});
 
+    if(installedSchemaOnly&&!res.recordset[0])throw Error('SCHEDULE_SCHEMA_UNPROVEN');
     return mapSettingsRow(res.recordset[0]);
   } catch (err) {
+    if(installedSchemaOnly)throw err;
     console.error("[getGlobalTimingDefaults] DB error, using fallbacks:", err);
     return mapSettingsRow(undefined);
   }
@@ -388,9 +391,11 @@ async function loadGlobalTimingDefaultsFromDb(
  */
 export async function getGlobalTimingDefaults(opts?: {
   transaction?: Transaction;
+  installedSchemaOnly?: boolean;
 }): Promise<PublicSettings> {
+  if(opts?.installedSchemaOnly&&!opts.transaction)throw Error('SCHEDULE_SCHEMA_UNPROVEN');
   if (opts?.transaction) {
-    return loadGlobalTimingDefaultsFromDb(opts.transaction);
+    return loadGlobalTimingDefaultsFromDb(opts.transaction,opts.installedSchemaOnly);
   }
 
   const state = globalTimingCacheState;

@@ -93,6 +93,7 @@ export async function bridgeAssertEmployeeFree(
     branchId?: number;
     excludeBookingId?: number;
     excludeHoldKey?: string | null;
+    installedSchemaOnly?: boolean;
   },
 ): Promise<void> {
   if (ctx.schedulingPortHooks) {
@@ -108,7 +109,7 @@ export async function bridgeAssertEmployeeFree(
         operationalDate: input.operationalDate,
         branchId: input.branchId,
         excludeRefs,
-        excludeHoldKey: input.excludeHoldKey ?? null,
+        excludeHoldKey: input.excludeHoldKey ?? null,...(input.installedSchemaOnly?{installedSchemaOnly:true}:{}),
       });
     } catch (err) {
       rethrowWorkforceLockTimeout(err);
@@ -123,7 +124,7 @@ export async function bridgeAssertEmployeeFree(
     operationalDate: input.operationalDate,
     branchId: input.branchId,
     excludeBookingId: input.excludeBookingId,
-    excludeHoldKey: input.excludeHoldKey ?? null,
+    excludeHoldKey: input.excludeHoldKey ?? null,...(input.installedSchemaOnly?{installedSchemaOnly:true}:{}),
     transaction: tx,
   });
 }
