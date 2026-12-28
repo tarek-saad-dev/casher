@@ -78,6 +78,27 @@ export async function assertInstalledMemberCancellationSchema(): Promise<void> {
     SELECT CASE WHEN NOT EXISTS (
       SELECT 1 FROM (VALUES ${pairs}) required(TableName, ColumnName)
       WHERE COL_LENGTH(required.TableName, required.ColumnName) IS NULL
+    ) AND NOT EXISTS (
+      SELECT 1 FROM (VALUES
+        (N'CancelRequestID',N'bigint',8,0),
+        (N'IdempotencyKey',N'nvarchar',256,0),
+        (N'RequestFingerprint',N'char',64,0),
+        (N'BookingCode',N'nvarchar',64,0),
+        (N'Status',N'nvarchar',48,0),
+        (N'ResponseJson',N'nvarchar',-1,1),
+        (N'LastErrorCode',N'nvarchar',128,1),
+        (N'NotificationSent',N'bit',1,0),
+        (N'CreatedAt',N'datetime2',NULL,0),
+        (N'CompletedAt',N'datetime2',NULL,1)
+      ) expected(ColumnName,TypeName,MaxLength,Nullable)
+      WHERE NOT EXISTS (
+        SELECT 1 FROM sys.columns c JOIN sys.types t ON t.user_type_id=c.user_type_id
+        WHERE c.object_id=OBJECT_ID(N'dbo.TblPublicBookingCancelRequest',N'U')
+          AND c.name=expected.ColumnName AND t.name=expected.TypeName
+          AND (expected.MaxLength IS NULL OR c.max_length=expected.MaxLength)
+          AND c.is_nullable=expected.Nullable
+          AND (c.name<>N'CancelRequestID' OR c.is_identity=1)
+      )
     ) AND EXISTS (
       SELECT 1
       FROM sys.indexes i

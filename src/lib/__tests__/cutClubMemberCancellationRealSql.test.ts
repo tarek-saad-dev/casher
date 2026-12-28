@@ -97,10 +97,10 @@ describe.skipIf(!enabled)('signed member cancellation actual disposable SQL acce
       INSERT dbo.TblBookingSlotClaim(BookingID,EmpID,BranchID,AbsoluteSlotStartUtc,ClaimType) VALUES (901,901,901,@start,'BOOKING');
       INSERT dbo.BookingServices(BookingID,ProID,Price,DurationMinutes,Qty) VALUES (906,901,200,30,1);
       INSERT dbo.Bookings(BookingID,BookingCode,BranchID,ClientID,AssignedEmpID,BookingDate,StartTime,EndTime,Status,Source,PublicWorkDate,PublicDayOffset,AbsoluteStartUtc,AbsoluteEndUtc,ConvertedInvID,ConvertedInvType) VALUES
-      (907,'BK-PAID',901,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,500,'service'),
-      (908,'BK-OFFER',901,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL),
-      (909,'BK-CUTOFF',901,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,DATEADD(MINUTE,15,SYSUTCDATETIME()),DATEADD(MINUTE,45,SYSUTCDATETIME()),NULL,NULL),
-      (910,'BK-ROLLBACK',901,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL),
+      (907,'BK-PAAD',901,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,500,'service'),
+      (908,'BK-BENEFAT',901,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL),
+      (909,'BK-LATE',901,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,DATEADD(MINUTE,15,SYSUTCDATETIME()),DATEADD(MINUTE,45,SYSUTCDATETIME()),NULL,NULL),
+      (910,'BK-REVERT',901,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL),
       (911,'BK-RACE',901,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL);
       INSERT dbo.BookingServices(BookingID,ProID,Price,DurationMinutes,Qty) VALUES (907,901,200,30,1),(908,901,200,30,1),(909,901,200,30,1),(910,901,200,30,1),(911,901,200,30,1);
       INSERT dbo.BookingOfferRedemption VALUES(908);
@@ -125,11 +125,17 @@ describe.skipIf(!enabled)('signed member cancellation actual disposable SQL acce
     }
   });
 
+ it('fails closed on installed schema width mismatch without runtime DDL',async()=>{
+   await pool!.request().query('ALTER TABLE dbo.TblPublicBookingCancelRequest ALTER COLUMN Status NVARCHAR(20) NOT NULL');
+   try {const r=await request(sessionToken,'BK-AAAA');expect(r.status).toBe(409);expect(await r.json()).toMatchObject({code:'BOOKING_CANCELLATION_REQUIRES_STAFF'});}
+   finally {await pool!.request().query('ALTER TABLE dbo.TblPublicBookingCancelRequest ALTER COLUMN Status NVARCHAR(24) NOT NULL');}
+   expect((await pool!.request().query('SELECT COUNT(*) AS n FROM dbo.TblPublicBookingCancelRequest')).recordset[0].n).toBe(0);
+ });
  it('rejects other member/tenant and guarded incomplete/terminal bookings without mutation',async()=>{
    for(const code of ['BK-CCCC','BK-DDDD','BK-EEEE']) expect((await request(sessionToken,code)).status).toBe(404);
    expect((await request(sessionToken,'BK-BBBB')).status).toBe(409);
    expect((await request(sessionToken,'BK-FFFF')).status).toBe(409);
-   for(const [code,error] of [['BK-PAID','BOOKING_HAS_PAYMENT'],['BK-OFFER','BOOKING_CANCELLATION_REQUIRES_STAFF'],['BK-CUTOFF','BOOKING_CANCELLATION_WINDOW_CLOSED']]){const res=await request(sessionToken,code);expect(res.status).toBe(409);expect(await res.json()).toMatchObject({code:error});}
+   for(const [code,error] of [['BK-PAAD','BOOKING_HAS_PAYMENT'],['BK-BENEFAT','BOOKING_CANCELLATION_REQUIRES_STAFF'],['BK-LATE','BOOKING_CANCELLATION_WINDOW_CLOSED']]){const res=await request(sessionToken,code);expect(res.status,code).toBe(409);expect(await res.json(),code).toMatchObject({code:error});}
    const rows=await pool!.request().query("SELECT COUNT(*) AS n FROM dbo.Bookings WHERE Status='cancelled'");
    expect(rows.recordset[0].n).toBe(0);
  });
@@ -142,10 +148,10 @@ describe.skipIf(!enabled)('signed member cancellation actual disposable SQL acce
  });
  it('rolls back booking, audit and slot release together on a synthetic SQL failure',async()=>{
    await pool!.request().query("CREATE TRIGGER dbo.FixtureCancelFailure ON dbo.TblBookingSlotClaim AFTER DELETE AS BEGIN IF EXISTS(SELECT 1 FROM deleted WHERE BookingID=910) THROW 51001,'fixture rollback',1; END");
-   try {const response=await request(sessionToken,'BK-ROLLBACK');expect(response.status).toBe(503);}
+   try {const response=await request(sessionToken,'BK-REVERT');expect(response.status).toBe(503);}
    finally{await pool!.request().query("DROP TRIGGER dbo.FixtureCancelFailure");}
-   const r=await pool!.request().query("SELECT Status,PublicCancellationRequestID FROM dbo.Bookings WHERE BookingID=910;SELECT COUNT(*) AS n FROM dbo.TblBookingSlotClaim WHERE BookingID=910;SELECT COUNT(*) AS n FROM dbo.TblPublicBookingCancelRequest WHERE BookingCode='BK-ROLLBACK' AND Status='COMPLETED'");
-   const sets=r.recordsets as Array<Array<Record<string,unknown>>>;expect(sets[0][0]).toMatchObject({Status:'confirmed',PublicCancellationRequestID:null});expect(sets[1][0].n).toBe(1);expect(sets[2][0].n).toBe(0);
+   const r=await pool!.request().query("SELECT Status,PublicCancellationRequestID FROM dbo.Bookings WHERE BookingID=910;SELECT COUNT(*) AS n FROM dbo.TblBookingSlotClaim WHERE BookingID=910;SELECT COUNT(*) AS n FROM dbo.TblPublicBookingCancelRequest WHERE BookingCode='BK-REVERT' AND Status='COMPLETED';SELECT COUNT(*) AS n FROM dbo.TblPublicBookingCancelRequest WHERE BookingCode='BK-REVERT' AND Status='FAILED'");
+   const sets=r.recordsets as Array<Array<Record<string,unknown>>>;expect(sets[0][0]).toMatchObject({Status:'confirmed',PublicCancellationRequestID:null});expect(sets[1][0].n).toBe(1);expect(sets[2][0].n).toBe(0);expect(sets[3][0].n).toBe(1);
  });
  it('concurrent signed requests cannot produce multiple cancellation effects',async()=>{
    const id=randomUUID();const responses=await Promise.all([request(sessionToken,'BK-RACE',id),request(sessionToken,'BK-RACE',id)]);
