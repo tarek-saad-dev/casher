@@ -15,13 +15,15 @@ function failure(err:unknown) {
   return reply({ok:false,code:'CUT_CLUB_UNAVAILABLE'},503);
 }
 function trusted(req:NextRequest) {return secureBffKey(req.headers.get('authorization'));}
-import { startCutClubOtp } from '@/lib/cut-club/memberOtp';
+import { cutClubOtpDisabled, signInCutClubWithoutOtp, startCutClubOtp } from '@/lib/cut-club/memberOtp';
 
 export async function POST(req:NextRequest) {
  if(!trusted(req))return reply({ok:false,code:'UNAUTHORIZED'},401);
  try {
    const data=await req.json();
    if(!data || typeof data!=='object')return reply({ok:false,code:'INVALID_REQUEST'},400);
+   // While the WhatsApp code is paused the number is signed in at once (sessionToken, otpSkipped).
+   if(cutClubOtpDisabled())return reply({ok:true,...await signInCutClubWithoutOtp(data.phone,data.purpose)});
    const otp=await startCutClubOtp(data.phone,data.purpose);
    return reply({ok:true,...otp});
  } catch(err) {return failure(err);}

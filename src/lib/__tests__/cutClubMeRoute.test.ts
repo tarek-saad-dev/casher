@@ -7,6 +7,7 @@ vi.mock('@/lib/cut-club/memberOtp',()=>({
   getCutClubSession:fake.session,
   readCutClubSessionDevice:fake.device,
   CLUB_SPEND_OTP_MAX_AGE_SECONDS:30*86400,
+  cutClubOtpDisabled:()=>process.env.CUT_CLUB_OTP_DISABLED==='true',
   ClubAuthError:class ClubAuthError extends Error{constructor(public code:string,public status:number){super(code);}},
 }));
 vi.mock('@/lib/db',()=>({
