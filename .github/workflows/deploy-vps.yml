@@ -31,12 +31,14 @@ jobs:
     env:
       CASHER_REMOTE_LOCK: >-
         set -eu;
-        d=/run/drvo-casher-config;
-        f=/run/drvo-casher-config/operation.lock;
+        d=/var/lib/drvo-casher-config;
+        f=/var/lib/drvo-casher-config/operation.lock;
         g=$(getent group casher | cut -d: -f3);
         test -n "$g";
-        test -d /run; test ! -L /run;
-        test "$(stat -c '%u:%g:%a' /run)" = 0:0:755;
+        test -d /var; test ! -L /var;
+        test -d /var/lib; test ! -L /var/lib;
+        test "$(stat -c '%u:%g:%a' /var)" = 0:0:755;
+        test "$(stat -c '%u:%g:%a' /var/lib)" = 0:0:755;
         test -d "$d"; test ! -L "$d";
         test "$(stat -c '%u:%g:%a' "$d")" = "0:$g:750";
         test -f "$f"; test ! -L "$f";

@@ -88,7 +88,7 @@ assert '--delete' not in s and 'scp ' not in s
 print(gate)
 PY
 )"
-fixture_gate="${gate//\/run\/drvo-casher-config/$dir}"
+fixture_gate="${gate//\/var\/lib\/drvo-casher-config/$dir}"
 fixture_gate="${fixture_gate//'g=$(getent group casher | cut -d: -f3)'/'g=$(id -g)'}"
 fixture_gate="${fixture_gate//'flock -x -w 180 9'/'flock -x -w 1 9'}"
 sh -c "$fixture_gate echo remote-lock-ok"
