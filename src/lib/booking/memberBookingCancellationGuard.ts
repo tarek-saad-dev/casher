@@ -3,7 +3,7 @@
  * No mutations or DDL in this module. The canonical writer calls it within its transaction.
  */
 import 'server-only';
-import type { Transaction, Request as SqlRequest } from 'mssql';
+import type { ConnectionPool, Transaction, Request as SqlRequest } from 'mssql';
 import { getPool, sql } from '@/lib/db';
 import { getCutClubSession, readCutClubSessionDevice } from '@/lib/cut-club/memberOtp';
 import { bindMobileVariants, normalizePublicBookingPhone } from '@/lib/publicBookingHelpers';
@@ -71,10 +71,10 @@ const requiredColumns: Record<string, readonly string[]> = {
     'NotificationSent','CreatedAt','CompletedAt',
   ],
 };
-export async function assertInstalledMemberCancellationSchema(): Promise<void> {
+export async function assertInstalledMemberCancellationSchema(validatedPool?: ConnectionPool): Promise<void> {
   const pairs = Object.entries(requiredColumns).flatMap(([table, columns]) =>
     columns.map(column => "(N'" + table + "', N'" + column + "')")).join(',\n');
-  const db = await getPool();
+  const db = validatedPool ?? await getPool();
   const r = await db.request().query<{ Ready: number }>(`
     SELECT CASE WHEN NOT EXISTS (
       SELECT 1 FROM (VALUES ${pairs}) required(TableName, ColumnName)

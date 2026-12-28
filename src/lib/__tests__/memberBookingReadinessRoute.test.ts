@@ -8,6 +8,7 @@ vi.mock('@/platform/commercial/planRepository',()=>({getTenantSubscription:fake.
 vi.mock('@/platform/commercial/subscriptionLifecycle',()=>({evaluateSubscription:fake.evaluation}));
 vi.mock('@/platform/apps/tenantApps',()=>({listTenantApps:fake.apps,installedAppCodes:()=>['booking']}));
 import {GET} from '@/app/api/internal/member-booking/readiness/route';
+import {classifyProxyAuth} from '@/lib/proxyPublicRoutes';
 const req=(auth='Bearer fixture',query='')=>new NextRequest('https://fixture.example/api/internal/member-booking/readiness'+query,{headers:{authorization:auth}});
 describe('internal member booking readiness boundary',()=>{
  beforeEach(()=>{
@@ -16,6 +17,11 @@ describe('internal member booking readiness boundary',()=>{
    fake.schema.mockReset().mockResolvedValue(undefined);fake.subscription.mockReset().mockResolvedValue({planCode:'fixture'});
    fake.plan.mockReset().mockResolvedValue({});fake.apps.mockReset().mockResolvedValue([]);fake.evaluation.mockReset().mockReturnValue({allowed:true});
    process.env.LOCAL_DB_NAME='synthetic-db';process.env.LOCAL_DB_USER='fixture-user';process.env.CUT_CLUB_AUTH_TENANT_CODE='CUT_FIXTURE';
+ });
+ it('only the exact internal readiness path has a bearer-shape proxy pre-gate, not anonymous or sibling routes',()=>{
+   expect(classifyProxyAuth('/api/internal/member-booking/readiness').kind).toBe('service_token');
+   expect(classifyProxyAuth('/api/internal/member-booking/readiness/anything').kind).not.toBe('service_token');
+   expect(classifyProxyAuth('/api/internal/member-booking/readinessx').kind).not.toBe('service_token');
  });
  it('denies unauthorized and selector requests before any pool access',async()=>{
    expect((await GET(req('Bearer wrong'))).status).toBe(401);
@@ -33,9 +39,9 @@ describe('internal member booking readiness boundary',()=>{
    expect(fake.schema).not.toHaveBeenCalled();expect(fake.apps).not.toHaveBeenCalled();
  });
  it('uses same validated pool and reports readiness with feature still off; never exposes raw values',async()=>{
-   fake.query.mockResolvedValueOnce({recordset:[{LocalSqlServer:1,DatabaseIdentityMatches:1,PrincipalIdentityMatches:1,MetadataVisible:1}]}).mockResolvedValueOnce({recordset:[{CutTenantMapped:1}]});
+   fake.query.mockResolvedValueOnce({recordset:[{LocalSqlServer:1,DatabaseIdentityMatches:1,PrincipalIdentityMatches:1,MetadataVisible:1}]}).mockResolvedValueOnce({recordset:[{CutTenantMapped:1,CutCanonicalBranches:1}]});
    const r=await GET(req());expect(r.status).toBe(200);expect(r.headers.get('Cache-Control')).toContain('no-store');const b=await r.json();
-   expect(b).toMatchObject({localTarget:true,localSqlServer:true,databaseIdentityMatches:true,principalIdentityMatches:true,metadataVisible:true,cutAuthConfigured:true,cutTenantMapped:true,bookingEntitled:true,cancellationEnabled:false,cancellationSchemaReady:true,cancellationActivationReady:true,cancellationActiveReady:false,rescheduleSchemaReady:false,rescheduleActivationReady:false,rescheduleActiveReady:false});
+   expect(b).toMatchObject({localTarget:true,localSqlServer:true,databaseIdentityMatches:true,principalIdentityMatches:true,metadataVisible:true,cutAuthConfigured:true,cutTenantMapped:true,cutCanonicalBranches:true,bookingEntitled:true,cancellationEnabled:false,cancellationSchemaReady:true,cancellationActivationReady:true,cancellationActiveReady:false,rescheduleSchemaReady:false,rescheduleActivationReady:false,rescheduleActiveReady:false});
    expect(fake.pool).toHaveBeenCalledTimes(1);expect(fake.schema).toHaveBeenCalledWith(await fake.pool.mock.results[0].value);
    expect(JSON.stringify(b)).not.toContain('fixture-user');expect(JSON.stringify(b)).not.toContain('synthetic-db');expect(Object.entries(b).every(([k,v])=>k==='version'?v===1:typeof v==='boolean')).toBe(true);
  });

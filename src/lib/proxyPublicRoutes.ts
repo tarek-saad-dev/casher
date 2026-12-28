@@ -65,6 +65,8 @@ export const CRON_BEARER_PREFIX_ROUTES = [
  * when a Bearer token is present. The route handler is authoritative: it verifies the scoped
  * service token and refuses anything else, so the edge gate here is only a shape check.
  */
+/** Fixed member readiness uses the existing BFF Bearer at the node handler, no session bypass for sibling paths. */
+export const SERVICE_TOKEN_EXACT_ROUTES = ['/api/internal/member-booking/readiness'] as const;
 export const SERVICE_TOKEN_PREFIX_ROUTES = [
   '/api/agent/service/',
 ] as const;
@@ -119,7 +121,7 @@ export function isCronBearerPath(pathname: string): boolean {
 }
 
 export function isServiceTokenPath(pathname: string): boolean {
-  return (SERVICE_TOKEN_PREFIX_ROUTES as readonly string[]).some((p) =>
+  return (SERVICE_TOKEN_EXACT_ROUTES as readonly string[]).includes(pathname) || (SERVICE_TOKEN_PREFIX_ROUTES as readonly string[]).some((p) =>
     matchesRoutePrefix(pathname, p),
   );
 }
