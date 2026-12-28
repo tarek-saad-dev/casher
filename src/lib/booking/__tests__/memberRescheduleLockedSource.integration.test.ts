@@ -29,6 +29,8 @@ import { businessDateTimeToEpochMs, shiftBusinessDate } from '@/lib/booking/doma
 import { getCairoBusinessDate } from '@/lib/businessDate';
 import { absoluteSlotStartsForInterval } from '../claims/slotClaimMath';
 import { loadWorkingWindowsBatch } from '@/lib/availability/loadWorkingWindowsBatch';
+import {readInstalledLegacyDayOffSchema} from '@/lib/availability/installedLegacyDayOffSchema';
+import {buildQueueIntervalsForEmps} from '@/lib/queueEstimateEngine';
 import { POST as rescheduleRoute } from '@/app/api/public/cut-club/booking/reschedule/route';
 
 const tenant = '413d433e-f36b-1410-8820-009ec495c7e1';
@@ -551,6 +553,40 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       await tx.request().input('day',mssql.Date,input.approvedOffer.workDate)
         .query("INSERT dbo.TblEmpAttendance(EmpID,WorkDate,Status) VALUES(9,@day,N'Present'),(9,@day,N'DayOff')");
       await expect(moveRegularMemberBookingInTx(tx,{...input,requestKey:randomUUID()})).rejects.toThrow('SCHEDULE_SCHEMA_UNPROVEN');
+    });
+  });
+
+  it('strict queue read refuses unresolved overdue in_service rather than dropping its elapsed stored interval',async()=>{
+    await inTransaction(async tx=>{
+      await omitLegacyStorage(tx);
+      const input=await prepareCanonicalMove(tx);
+      const startMs=input.approvedOffer.startMs-60*60000;
+      await queueSnapshot(tx,input,30,startMs,'in_service');
+      await tx.request().input('start',mssql.DateTime2,new Date(startMs)).query('UPDATE dbo.QueueTickets SET ServiceStartedAt=@start WHERE QueueTicketID=700');
+      await expect(buildQueueIntervalsForEmps(tx as unknown as mssql.ConnectionPool,[9],input.approvedOffer.workDate,new Date(input.approvedOffer.startMs),30,{failHard:true,installedSchemaOnly:true}))
+        .rejects.toThrow('QUEUE_DURATION_UNPROVEN');
+    });
+  });
+  it('a low-privilege object-specific metadata DENY cannot be mistaken for absent legacy table',async()=>{
+    await inTransaction(async tx=>{
+      // Synthetic disposable SQL principals only, rolled back with this transaction.
+      await tx.request().batch("CREATE USER [fixture_hidden_dayoff] WITHOUT LOGIN; GRANT VIEW DEFINITION TO [fixture_hidden_dayoff]; DENY VIEW DEFINITION ON OBJECT::dbo.TblEmpDayOff TO [fixture_hidden_dayoff]; EXECUTE AS USER=N'fixture_hidden_dayoff'");
+      try{
+        const p=await tx.request().query("SELECT USER_NAME() AS principal,OBJECT_ID(N'dbo.TblEmpDayOff') AS objectId");
+        expect(p.recordset[0]).toMatchObject({principal:'fixture_hidden_dayoff',objectId:null});
+        await expect(readInstalledLegacyDayOffSchema(tx)).rejects.toThrow('SCHEDULE_SCHEMA_UNPROVEN');
+      }finally{await tx.request().batch('REVERT');}
+    });
+  });
+  it('metadata-aware principal with role-level object DENY never produces absent proof',async()=>{
+    await inTransaction(async tx=>{
+      await tx.request().batch("CREATE USER [fixture_hidden_role_member] WITHOUT LOGIN; CREATE ROLE [fixture_hidden_role]; ALTER ROLE [fixture_hidden_role] ADD MEMBER [fixture_hidden_role_member]; GRANT VIEW DEFINITION TO [fixture_hidden_role_member]; GRANT VIEW SECURITY DEFINITION TO [fixture_hidden_role_member]; DENY VIEW DEFINITION ON OBJECT::dbo.TblEmpDayOff TO [fixture_hidden_role]; EXECUTE AS USER=N'fixture_hidden_role_member'");
+      try{
+        const p=await tx.request().query("SELECT USER_NAME() AS principal,OBJECT_ID(N'dbo.TblEmpDayOff') AS objectId");
+        expect(p.recordset[0].principal).toBe('fixture_hidden_role_member');
+        if(p.recordset[0].objectId==null)await expect(readInstalledLegacyDayOffSchema(tx)).rejects.toThrow('SCHEDULE_SCHEMA_UNPROVEN');
+        else {const state=await readInstalledLegacyDayOffSchema(tx).catch(()=>null);expect(state).not.toBe('absent');}
+      }finally{await tx.request().batch('REVERT');}
     });
   });
 

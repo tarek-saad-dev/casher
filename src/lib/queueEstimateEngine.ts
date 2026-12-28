@@ -504,9 +504,14 @@ export async function buildQueueIntervalsForEmps(
     });
 
   if(options?.installedSchemaOnly && res.recordset.some((row:QueueTicketRow)=>{
-    const timing=String(row.Status).toLowerCase()==='in_service'?row.ServiceStartedAt:row.EstimatedStartTime;
-    return typeof row.DurationMinutes!=='number'||!Number.isSafeInteger(row.DurationMinutes)||row.DurationMinutes<=0||
-      timing==null||!Number.isFinite(new Date(timing).getTime())||isQueueTicketStale(row,now,graceMinutes);
+    const inService=String(row.Status).toLowerCase()==='in_service';
+    const timing=inService?row.ServiceStartedAt:row.EstimatedStartTime;
+    const startMs=timing==null?NaN:new Date(timing).getTime();
+    if(typeof row.DurationMinutes!=='number'||!Number.isSafeInteger(row.DurationMinutes)||row.DurationMinutes<=0||!Number.isFinite(startMs))return true;
+    // An active service with an elapsed planned end has no proven actual end.
+    // Unlike legacy stale classification, never silently drop it or pretend free.
+    if(inService&&(startMs>now.getTime()||startMs+row.DurationMinutes*60000<=now.getTime()))return true;
+    return isQueueTicketStale(row,now,graceMinutes);
   }))throw Error('QUEUE_DURATION_UNPROVEN');
   const byEmp = new Map<number, QueueTicketRow[]>();
   for (const row of res.recordset as QueueTicketRow[]) {
