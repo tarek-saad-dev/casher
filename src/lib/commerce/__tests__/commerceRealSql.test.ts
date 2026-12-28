@@ -80,10 +80,10 @@ describe.skipIf(!enabled)('CUT STORE in disposable SQL Server 2022', () => {
         (200,20,N'serv',N'Fade',N'فيد',0,180,0,@t),(300,11,N'pro',N'Other',N'تاني',1,10,0,@o);
       INSERT dbo.TblBranchInventory(BranchID,ProID,QtyOnHand) VALUES (1,100,1),(3,100,3),(1,101,5),(1,102,4),(3,102,-2);
       INSERT dbo.TblClient VALUES (501, N'01000000001'), (502, N'01000000002');
-      INSERT dbo.Bookings VALUES (9001, N'BK-AAAA01', 501, 1, DATEADD(DAY, 2, CAST(GETDATE() AS date)), N'confirmed'),
-        (9002, N'BK-AAAA02', 502, 1, DATEADD(DAY, 2, CAST(GETDATE() AS date)), N'confirmed'),
-        (9003, N'BK-AAAA03', 501, 1, DATEADD(DAY, -2, CAST(GETDATE() AS date)), N'confirmed'),
-        (9004, N'BK-AAAA04', 501, 1, DATEADD(DAY, 2, CAST(GETDATE() AS date)), N'cancelled');
+      INSERT dbo.Bookings VALUES (9001, N'BK-AAAA3', 501, 1, DATEADD(DAY, 2, CAST(GETDATE() AS date)), N'confirmed'),
+        (9002, N'BK-AAAA4', 502, 1, DATEADD(DAY, 2, CAST(GETDATE() AS date)), N'confirmed'),
+        (9003, N'BK-AAAA5', 501, 1, DATEADD(DAY, -2, CAST(GETDATE() AS date)), N'confirmed'),
+        (9004, N'BK-AAAA6', 501, 1, DATEADD(DAY, 2, CAST(GETDATE() AS date)), N'cancelled');
     `);
     await saveListing(T, 7, null, parseListingInput({ slug: 'matte-clay', titleAr: 'ماط كلاي', categoryKey: 'styling', holdLevel: 4, shineLevel: 1,
       status: 'PUBLISHED', variants: [{ proId: 100, sizeLabelAr: '100 مل', sizeMl: 100, isDefault: true }, { proId: 101, sizeLabelAr: '150 مل', sizeMl: 150 }],
@@ -188,7 +188,7 @@ describe.skipIf(!enabled)('CUT STORE in disposable SQL Server 2022', () => {
 
   it('pickup with a booking only for an upcoming live booking of the same phone at that branch', async () => {
     const withBooking = (n: number, phone = '01000000001') =>
-      code(createOrder(T, BRANCHES, order({ fulfillmentType: 'PICKUP_WITH_BOOKING', bookingCode: `bk-aaaa0${n - 9000}`, customerPhone: phone, lines: [{ variantId: 3, qty: 1 }] })));
+      code(createOrder(T, BRANCHES, order({ fulfillmentType: 'PICKUP_WITH_BOOKING', bookingCode: `bk-aaaa${n - 8998}`, customerPhone: phone, lines: [{ variantId: 3, qty: 1 }] })));
     expect(await withBooking(9002)).toBe('BOOKING_NOT_USABLE');
     expect(await withBooking(9003)).toBe('BOOKING_NOT_USABLE');
     expect(await withBooking(9004)).toBe('BOOKING_NOT_USABLE');
