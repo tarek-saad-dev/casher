@@ -30,6 +30,15 @@ sudo bash -euo pipefail -c 'source "$1"; casher_prepare_config_lock "$2" "$3"; c
 # Non-zero exit closes its descriptor; later acquisition succeeds.
 if bash -euo pipefail -c 'source "$1"; casher_open_config_lock "$2" "$3" 2; exit 7' _ "$fixture/functions" "$dir" "$gid"; then exit 1; fi
 bash -euo pipefail -c 'source "$1"; casher_open_config_lock "$2" "$3" 2' _ "$fixture/functions" "$dir" "$gid"
+coproc TERM_HOLDER { exec bash -euo pipefail -c 'source "$1"; casher_open_config_lock "$2" "$3" 2; echo LOCKED; read -r _' _ "$fixture/functions" "$dir" "$gid"; }
+term_pid="$TERM_HOLDER_PID"
+read -r ready <&"${TERM_HOLDER[0]}"
+[[ "$ready" == LOCKED ]]
+kill -TERM "$term_pid"
+term_status=0
+wait "$term_pid" || term_status=$?
+[[ "$term_status" == 143 ]]
+bash -euo pipefail -c 'source "$1"; casher_open_config_lock "$2" "$3" 2' _ "$fixture/functions" "$dir" "$gid"
 # Wrong inode shape, hardlinks, symlinks, wrong mode and missing paths fail closed.
 reject() { if bash -euo pipefail -c 'source "$1"; casher_open_config_lock "$2" "$3" 1' _ "$fixture/functions" "$1" "$gid"; then echo "invalid lock accepted" >&2; exit 1; fi; }
 reject "$fixture/missing"
