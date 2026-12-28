@@ -116,7 +116,7 @@ async function monthSeed(){
  await batch("IF COL_LENGTH('dbo.TblClient','Phone') IS NULL ALTER TABLE dbo.TblClient ADD Phone nvarchar(30) NULL;IF COL_LENGTH('dbo.TblEmp','Mobile') IS NULL ALTER TABLE dbo.TblEmp ADD Mobile nvarchar(30) NULL");
  await batch("IF COL_LENGTH('dbo.TblCashMove','EmpID') IS NULL ALTER TABLE dbo.TblCashMove ADD EmpID int NULL; ALTER TABLE dbo.TblCashMove ALTER COLUMN Notes nvarchar(500) NULL; IF COL_LENGTH('dbo.TblCashMove','IsPayrollDeduction') IS NULL ALTER TABLE dbo.TblCashMove ADD IsPayrollDeduction bit NULL; IF COL_LENGTH('dbo.TblCashMove','IsEmployeePayrollIncome') IS NULL ALTER TABLE dbo.TblCashMove ADD IsEmployeePayrollIncome bit NULL");
  await batch("IF OBJECT_ID(N'dbo.TblEmpBranchWorkDayClose',N'U') IS NULL CREATE TABLE dbo.TblEmpBranchWorkDayClose(BranchID int,WorkDate date,State nvarchar(20),PRIMARY KEY(BranchID,WorkDate))");
- await batch("INSERT dbo.TblExpINCat(ExpINID,TenantId,ExpINType,CatName) VALUES(201,'"+tenant+"',N'ايرادات',N'تمويل من موظف'),(202,'"+tenant+"',N'ايرادات',N'تبس')");
+ await batch("INSERT dbo.TblExpINCat(ExpINID,TenantId,ExpINType,CatName) VALUES(201,'"+tenant+"',N'ايرادات',N'تمويل من موظف'),(202,'"+tenant+"',N'ايرادات',N'تبس'),(208,'"+tenant+"',N'ايرادات',N'QA ordinary receipt')");
  await batch("INSERT dbo.TblEmpBranchAssignment(EmpID,BranchID,IsHomeBranch,CanReceiveBookings,IsActive,EffectiveFrom) VALUES(7,2,0,1,1,'2020-01-01')");
  await batch("INSERT dbo.TblEmp(EmpID,EmpName,TenantId,isActive,Job) VALUES(15,N'QA shared settlement employee','"+tenant+"',1,N'barber')");
  await batch("INSERT dbo.TblEmpBranchAssignment(EmpID,BranchID,IsHomeBranch,CanReceiveBookings,IsActive,EffectiveFrom) VALUES(15,1,1,1,1,'2020-01-01'),(15,2,0,1,1,'2020-01-01')");
@@ -301,6 +301,17 @@ async function mainMonth(){
       daily+=45000;shiftNet+=45000;t.cash+=45000;t.products+=45000;t.productCount++;t.earned+=9000;t.cogs+=25000;
       const e=await query("SELECT NetMinor,EarnedMinor,ProvenCogsMinor FROM dbo.ProductTargetEarning WHERE InvID="+pi+" AND BranchID="+b);
       assert.deepEqual(e.map(x=>[Number(x.NetMinor),Number(x.EarnedMinor),Number(x.ProvenCogsMinor)]),[[45000,9000,25000]]);
+    }
+    if(i===3){
+      const p={amount:25.25,paymentMethodId:1,expInId:208,expectedBranchId:b,idempotencyKey:randomUUID(),notes:'QA authorized normal incoming receipt'};
+      // The administrator also has an authorized view on branch 2; their open operational shift remains in branch 1.
+      const receiptWho=b===1?cookie(7,2):who;
+      const receipt=await call('/api/incomes',receiptWho,'POST',p);status(receipt,201,'authorized income follows open shift');
+      const receiptId=Number(receipt.json.ID);assert.ok(Number.isSafeInteger(receiptId)&&receiptId>0);
+      const posted=await query('SELECT c.BranchID,c.BusinessDayID,c.ShiftMoveID,c.GrandTolal,s.BranchID AS ShiftBranch,s.BusinessDayID AS ShiftDay FROM dbo.TblCashMove c JOIN dbo.TblShiftMove s ON s.ID=c.ShiftMoveID WHERE c.ID='+receiptId);
+      assert.equal(posted.length,1);assert.equal(posted[0].BranchID,b);assert.equal(posted[0].ShiftBranch,b);assert.equal(posted[0].BusinessDayID,posted[0].ShiftDay);assert.equal(minor(posted[0].GrandTolal),2525);
+      daily+=2525;shiftNet+=2525;t.cash+=2525;
+      console.log('SIGNED_INCOME_AUTHORIZED_PASS',b);
     }
     if(i===4){await funding(who,b,emp,75);daily+=7500;t.cash+=7500;t.ordinary+=7500;}
     if(i===6){await tip(who,b,emp,price,15);daily+=1500;shiftNet+=1500;t.cash+=1500;t.ordinary+=1500;}
