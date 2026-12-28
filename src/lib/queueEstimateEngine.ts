@@ -284,6 +284,7 @@ type QueueIntervalOptions = {
   debugContext?: string;
   /** When true, query failures throw (required under Transaction — never fake empty busy). */
   failHard?: boolean;
+  installedSchemaOnly?: boolean;
 };
 
 function queueTicketsToIntervals(
@@ -444,7 +445,7 @@ export async function buildQueueIntervalsForEmps(
     debugContext = "",
     failHard = false,
   } = options || {};
-  const svcTableExists = await queueTicketServicesExists(db);
+  const svcTableExists = options?.installedSchemaOnly ? true : await queueTicketServicesExists(db);
   const durationSql = svcTableExists
     ? `ISNULL(
         (SELECT SUM(ISNULL(qts.DurationMinutes, ${defaultDuration}))

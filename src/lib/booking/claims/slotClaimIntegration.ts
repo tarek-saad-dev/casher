@@ -209,6 +209,7 @@ export async function enforceAtomicRescheduleInTx(
     branchId: number;
     newStartAt: Date;
     newEndAt: Date;
+    ownerKey?: string | null;
   },
 ): Promise<void> {
   if (!isBookingSlotClaimsEnforced()) return;
