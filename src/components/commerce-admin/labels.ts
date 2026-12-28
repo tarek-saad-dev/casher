@@ -45,7 +45,8 @@ export const BUCKET_AR: Record<StockHoldBucket, string> = {
 export const STOCK_STATE_AR: Record<string, string> = { ACTIVE: 'محجوز', CONSUMED: 'خرج من الرف', RELEASED: 'رجع للبيع', EXPIRED: 'رجع للبيع' };
 
 /** Next steps staff can take; a pay-at-branch pickup is finished from the POS invoice, not here. */
-export function nextActions(o: { Status: OrderStatus; FulfillmentType: FulfillmentType; PaymentMethod: string }): OrderStatus[] {
+export function nextActions(o: { Status: OrderStatus; FulfillmentType: FulfillmentType; PaymentMethod: string; SaleInvID?: number | null }): OrderStatus[] {
+  if (o.SaleInvID != null) return []; // closed by a POS invoice; a refund happens on that invoice
   return ORDER_STATUSES.filter((to) => canTransition(o.Status, to, o.FulfillmentType))
     .filter((to) => !(to === 'PICKED_UP' && o.PaymentMethod === 'PAY_AT_BRANCH'));
 }

@@ -232,7 +232,7 @@ export async function listOrders(tenantId: string, status: string | null, limit 
       o.BookingID, o.PaymentMethod, o.PaymentStatus, o.GrandTotal, o.ReservedUntil, o.CreatedAt,
       (SELECT SUM(l.Qty) FROM dbo.TblCommerceOrderLine l WHERE l.CommerceOrderID=o.CommerceOrderID) AS Units
     FROM dbo.TblCommerceOrder o WHERE o.TenantId=@t AND (@s IS NULL OR o.Status=@s) ORDER BY o.CreatedAt DESC`);
-  return r.recordset;
+  return r.recordset as Row[];
 }
 
 /** Branch names for the store's branches, tenant-scoped through Location. */
@@ -267,5 +267,5 @@ export async function readOrderDetail(tenantId: string, id: number) {
     db.request().input('id', sql.Int, id).query(`
       SELECT FromStatus, ToStatus, ActorType, Note, CreatedAt FROM dbo.TblCommerceOrderEvent WHERE CommerceOrderID=@id ORDER BY OrderEventID`),
   ]);
-  return { order, lines: lines.recordset, events: events.recordset };
+  return { order, lines: lines.recordset as Row[], events: events.recordset as Row[] };
 }

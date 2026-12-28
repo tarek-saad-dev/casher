@@ -16,7 +16,7 @@ type OrderRow = {
 };
 type Detail = {
   order: OrderRow & { BookingCode: string | null; BookingDate: string | null; Subtotal: number; DiscountTotal: number; ShippingFee: number;
-    CustomerNote: string | null; AddressCity: string | null; AddressArea: string | null; AddressLine: string | null; PaymentStatus: string };
+    CustomerNote: string | null; AddressCity: string | null; AddressArea: string | null; AddressLine: string | null; PaymentStatus: string; SaleInvID: number | null };
   lines: Array<{ CommerceOrderLineID: number; NameAr: string; SizeLabelAr: string | null; Qty: number; UnitPrice: number; LineTotal: number; StockState: string | null }>;
   events: Array<{ FromStatus: string | null; ToStatus: OrderStatus; ActorType: string; Note: string | null; CreatedAt: string }>;
 };
@@ -160,9 +160,13 @@ function OrderDrawer({ id, branchName, onClose, onChanged }: { id: number; branc
               ))}
               <div className="flex justify-between bg-muted/60 p-3 font-bold"><span>الإجمالي</span><span className="tabular-nums">{fmtEgp(o.GrandTotal)}</span></div>
             </div>
-            {o.PaymentMethod === 'PAY_AT_BRANCH' && o.Status === 'READY_FOR_PICKUP' && (
+            {o.SaleInvID != null ? (
+              <p className="rounded-lg border border-success/40 bg-success/10 p-3 text-sm">
+                اتقفل بفاتورة رقم <span className="tabular-nums">{o.SaleInvID}</span> في شاشة البيع. لو العميل رجّعه، المرتجع بيتعمل من الفاتورة دي.
+              </p>
+            ) : o.PaymentMethod === 'PAY_AT_BRANCH' && (
               <p className="rounded-lg border border-warning/50 bg-warning/15 p-3 text-sm">
-                الطلب ده بيتدفع في الفرع، فبيتقفل من فاتورة في شاشة البيع عشان الفلوس تدخل الوردية، مش من هنا.
+                لما العميل ييجي، افتح شاشة البيع في فرعه، هتلاقي «طلبات المتجر مستنية هنا». اضغط «حمّله في الفاتورة» واحفظ الفاتورة، والطلب يتقفل والفلوس تدخل الوردية.
               </p>
             )}
             {actions.length > 0 && (

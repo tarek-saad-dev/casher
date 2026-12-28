@@ -17,6 +17,8 @@ export interface CatalogProduct {
   SPrice1: number;
   ImageUrl?: string | null;
   qtyOnHand: number;
+  /** Units held at this branch for CUT STORE orders waiting to be picked up. */
+  reservedOnline?: number;
   stockStatus: ProductStockStatus;
 }
 
@@ -192,6 +194,7 @@ export default function ProductCatalog({ products, onAddItem, onToast, loading }
                     </span>
                     <span className="text-[11px] text-muted-foreground">
                       المتاح: <span className="font-semibold text-foreground">{formatQty(p.qtyOnHand)}</span>
+                      {(p.reservedOnline ?? 0) > 0 && <span className="ms-1 font-semibold text-foreground">· {formatQty(p.reservedOnline ?? 0)} محجوز أونلاين</span>}
                     </span>
                   </div>
 

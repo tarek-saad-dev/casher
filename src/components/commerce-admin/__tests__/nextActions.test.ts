@@ -14,5 +14,6 @@ describe('CUT STORE admin next steps', () => {
     expect(nextActions({ Status: 'PREPARING', FulfillmentType: 'DELIVERY', PaymentMethod: 'CASH_ON_DELIVERY' })).toEqual(['SHIPPED', 'CANCELLED']);
     expect(nextActions({ Status: 'PICKED_UP', FulfillmentType: 'PICKUP_BRANCH', PaymentMethod: 'PAY_AT_BRANCH' })).toEqual(['RETURNED']);
     expect(nextActions({ Status: 'CANCELLED', FulfillmentType: 'PICKUP_BRANCH', PaymentMethod: 'PAY_AT_BRANCH' })).toEqual([]);
+    expect(nextActions({ Status: 'PICKED_UP', FulfillmentType: 'PICKUP_BRANCH', PaymentMethod: 'PAY_AT_BRANCH', SaleInvID: 12 })).toEqual([]);
   });
 });
