@@ -359,7 +359,7 @@ async function loadServiceLinesBatch(
     const bookingId = Number(row.BookingID);
     const price = Number(row.Price);
     const durationMinutes = Number(row.DurationMinutes);
-    const hasSnapshot = Number.isFinite(price) && Number.isFinite(durationMinutes);
+    const hasSnapshot = row.Price != null && row.DurationMinutes != null && Number.isFinite(price) && Number.isFinite(durationMinutes);
     const nameAr =
       String(row.ProNameAr ?? '').trim() ||
       String(row.ProName ?? '').trim() ||
