@@ -1,6 +1,10 @@
 {
-  "action": "PLAN",
+  "action": "APPLY",
   "requested_by": "tarek-saad-dev",
   "pr_number": 912,
-  "target_sha": "dacfc1c52c1f26b062d479861070d7d408a6e9b7"
+  "target_sha": "dacfc1c52c1f26b062d479861070d7d408a6e9b7",
+  "manifest_digest": "c54ba2d35b7c42f2db959f1cedf94e208147c59f8b17ed9105b35b22dea41575",
+  "migrations": ["cut-pass"],
+  "backup_reference": "/var/opt/mssql/backup/last132_20261228T184057Z.bak",
+  "approval": "TAREK_APPROVED_PRODUCTION_MIGRATION"
 }
