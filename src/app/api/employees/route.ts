@@ -37,7 +37,7 @@ import {
   syncHrRatesToActiveBranchPlans,
   type BranchPayrollPayType,
 } from '@/lib/payroll/branchPayrollPlan';
-import { requireTenantSession } from '@/lib/api-auth';
+import { requireTenantSession, requirePageAccess, isAuthResult } from '@/lib/api-auth';
 
 // GET /api/employees — list employees with finance mapping
 // Query params: ?inactive=true to get inactive employees
@@ -119,8 +119,8 @@ export async function GET(req: NextRequest) {
 // HR model: optional full payload with employmentType, payrollMethod, scheduleConfig, etc.
 export async function POST(req: NextRequest) {
   try {
-    const session = await requireTenantSession();
-    if (session instanceof NextResponse) return session;
+    const session = await requirePageAccess('/admin/hr');
+    if (!isAuthResult(session)) return session;
 
     const body = (await req.json()) as EmployeeHrPayload & {
       imageUrl?: string | null;
@@ -163,7 +163,7 @@ export async function POST(req: NextRequest) {
 
     const name = String(body.empName).trim();
     const isActive = body.isActive !== false;
-    const tenantId = requireMasterDataTenantId(session.TenantId, 'POST /api/employees');
+    const tenantId = requireMasterDataTenantId(session.tenantId, 'POST /api/employees');
 
     const db = await getPool();
     const transaction = new sql.Transaction(db);
