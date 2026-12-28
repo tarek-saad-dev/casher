@@ -25,7 +25,8 @@ import { compareAndSetStaffBookingStatus } from '@/lib/booking/staffBookingStatu
 import { recordCurrentBookingOfferRedemptions } from '@/lib/pricing/bookingOfferPos';
 import { insertCurrentBookingHandoff } from '@/lib/booking/cashierHandoff';
 import { POST } from '@/app/api/public/cut-club/booking/cancel/route';
-vi.mock('@/lib/booking/bookingEventWhatsApp',()=>({scheduleCancelWhatsAppAfterCommit:vi.fn()}));
+const notification=vi.hoisted(()=>vi.fn());
+vi.mock('@/lib/booking/bookingEventWhatsApp',()=>({scheduleCancelWhatsAppAfterCommit:notification}));
 
 const tenant = '413d433e-f36b-1410-8820-009ec495c7e1';
 const foreignTenant = '513d433e-f36b-1410-8820-009ec495c7e2';
@@ -58,6 +59,7 @@ describe.skipIf(!enabled)('signed member cancellation actual disposable SQL acce
       verified: true, phoneNormalized: p.phone, purpose: p.purpose,
     }));
     await pool.request().query(`
+      CREATE TABLE dbo.TblinvServHead(BranchID INT,ClientID INT,invDate DATE,invType NVARCHAR(20));
       CREATE TABLE dbo.TblBranch(BranchID INT PRIMARY KEY, BranchCode NVARCHAR(30), BranchName NVARCHAR(80), Address NVARCHAR(100), Phone NVARCHAR(30));
       CREATE TABLE dbo.Location(LocationId UNIQUEIDENTIFIER PRIMARY KEY DEFAULT NEWID(), TenantId UNIQUEIDENTIFIER, LegacyBranchId INT, Status NVARCHAR(16));
       CREATE TABLE dbo.TblEmp(EmpID INT PRIMARY KEY, TenantId UNIQUEIDENTIFIER, EmpName NVARCHAR(80),isActive BIT NOT NULL DEFAULT 1);
@@ -108,11 +110,23 @@ describe.skipIf(!enabled)('signed member cancellation actual disposable SQL acce
       (912,'BK-HAND',901,901,901,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL),
       (913,'BK-SEND',901,901,901,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL),
       (914,'BK-GAFT',901,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL),
-      (915,'BK-BEST',901,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL);
+      (915,'BK-BEST',901,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL),
+      (916,'BK-SALE',902,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL),
+      (917,'BK-STALE',901,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL),
+      (918,'BK-DUAL',901,901,NULL,@day,'13:00','13:30','confirmed','website',@day,0,@start,@end,NULL,NULL);
       INSERT dbo.BookingServices(BookingID,ProID,Price,DurationMinutes,Qty) VALUES (907,901,200,30,1),(908,901,200,30,1),(909,901,200,30,1),(910,901,200,30,1),(911,901,200,30,1);
       INSERT dbo.BookingOfferRedemption(BookingID) VALUES(908);
-      INSERT dbo.TblBookingSlotClaim(BookingID,EmpID,BranchID,AbsoluteSlotStartUtc,ClaimType) VALUES(910,901,901,@start,'BOOKING'),(911,901,901,@start,'BOOKING');
+      INSERT dbo.BookingServices(BookingID,ProID,Price,DurationMinutes,Qty) VALUES (916,901,200,30,1),(917,901,200,30,1),(918,901,200,30,1);
+      INSERT dbo.TblBookingSlotClaim(BookingID,EmpID,BranchID,AbsoluteSlotStartUtc,ClaimType) VALUES(910,901,901,@start,'BOOKING'),(911,901,901,@start,'BOOKING'),(918,901,901,@start,'BOOKING');
     `);
+    // Match the actual Cairo clock to stored local fields. Explicit stale fixture below remains incoherent.
+    const cairo=(d:Date)=>{const p=new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(d);const v=(k:string)=>p.find(x=>x.type===k)!.value;return {date:v('year')+'-'+v('month')+'-'+v('day'),time:v('hour')+':'+v('minute')};};
+    for(const n of [901,902,903,904,905,906,907,908,909,910,911,912,913,914,915,916,917,918]){
+      const start=new Date(Date.now()+(n===909?15*60000:86400000));start.setUTCSeconds(0,0);
+      const end=new Date(start.getTime()+30*60000),a=cairo(start),b=cairo(end);
+      await pool.request().input('id',mssql.Int,n).input('date',mssql.Date,a.date).input('start',mssql.NVarChar(5),a.time).input('end',mssql.NVarChar(5),b.time).input('absStart',mssql.DateTime2,start).input('absEnd',mssql.DateTime2,end).query('UPDATE dbo.Bookings SET BookingDate=@date,PublicWorkDate=@date,PublicDayOffset=0,StartTime=CONVERT(time,@start),EndTime=CONVERT(time,@end),AbsoluteStartUtc=@absStart,AbsoluteEndUtc=@absEnd WHERE BookingID=@id');
+    }
+    await pool.request().query("UPDATE dbo.Bookings SET StartTime=DATEADD(MINUTE,60,StartTime) WHERE BookingID=917;INSERT dbo.TblinvServHead(BranchID,ClientID,invDate,invType) SELECT BranchID,ClientID,BookingDate,N'مبيعات' FROM dbo.Bookings WHERE BookingID=916;");
     const pending = await startCutClubOtp(phone, 'LOGIN');
     const auth = await verifyCutClubOtp(pending.pendingToken,'123456');
     expect(auth.status).toBe('ACTIVE');
@@ -142,7 +156,7 @@ describe.skipIf(!enabled)('signed member cancellation actual disposable SQL acce
    for(const code of ['BK-CCCC','BK-DDDD','BK-EEEE']) expect((await request(sessionToken,code)).status).toBe(404);
    expect((await request(sessionToken,'BK-BBBB')).status).toBe(409);
    expect((await request(sessionToken,'BK-FFFF')).status).toBe(409);
-   for(const [code,error] of [['BK-PAAD','BOOKING_HAS_PAYMENT'],['BK-BENEFAT','BOOKING_CANCELLATION_REQUIRES_STAFF'],['BK-LATE','BOOKING_CANCELLATION_WINDOW_CLOSED']]){const res=await request(sessionToken,code);expect(res.status,code).toBe(409);expect(await res.json(),code).toMatchObject({code:error});}
+   for(const [code,error] of [['BK-PAAD','BOOKING_HAS_PAYMENT'],['BK-BENEFAT','BOOKING_CANCELLATION_REQUIRES_STAFF'],['BK-LATE','BOOKING_CANCELLATION_WINDOW_CLOSED'],['BK-SALE','BOOKING_HAS_PAYMENT'],['BK-STALE','BOOKING_CANCELLATION_REQUIRES_STAFF']]){const res=await request(sessionToken,code);expect(res.status,code).toBe(409);expect(await res.json(),code).toMatchObject({code:error});}
    const rows=await pool!.request().query("SELECT COUNT(*) AS n FROM dbo.Bookings WHERE Status='cancelled'");
    expect(rows.recordset[0].n).toBe(0);
  });
@@ -151,7 +165,14 @@ describe.skipIf(!enabled)('signed member cancellation actual disposable SQL acce
    const res=await request(sessionToken,'BK-AAAA',id); expect(res.status).toBe(200); expect(await res.json()).toMatchObject({ok:true,cancellation:{code:'BK-AAAA',status:'cancelled'}});
    const again=await request(sessionToken,'BK-AAAA',id);expect(again.status).toBe(200);expect(await again.json()).toMatchObject({cancellation:{idempotentReplay:true}});
    const result=await pool!.request().query("SELECT Status,PublicCancellationReasonCode,PublicCancellationRequestID FROM dbo.Bookings WHERE BookingID=901;SELECT COUNT(*) AS n FROM dbo.TblBookingSlotClaim WHERE BookingID=901;SELECT COUNT(*) AS n FROM dbo.TblPublicBookingCancelRequest WHERE BookingCode='BK-AAAA' AND Status='COMPLETED'");
-   const sets=result.recordsets as Array<Array<Record<string,unknown>>>;expect(sets[0][0]).toMatchObject({Status:'cancelled',PublicCancellationReasonCode:'customer_changed_plans'});expect(sets[0][0].PublicCancellationRequestID).toBeTruthy();expect(sets[1][0].n).toBe(0);expect(sets[2][0].n).toBe(1);
+   const sets=result.recordsets as Array<Array<Record<string,unknown>>>;expect(sets[0][0]).toMatchObject({Status:'cancelled',PublicCancellationReasonCode:'customer_changed_plans'});expect(sets[0][0].PublicCancellationRequestID).toBeTruthy();expect(sets[1][0].n).toBe(0);expect(sets[2][0].n).toBe(1);expect(notification).not.toHaveBeenCalled();
+ });
+ it('rejects stale idempotency replay after explicit staff restore without recancelling',async()=>{
+   const id=randomUUID();const first=await request(sessionToken,'BK-RACE',id);expect(first.status).toBe(200);
+   await pool!.request().query("UPDATE dbo.Bookings SET Status='confirmed',CancelledAt=NULL WHERE BookingID=911");
+   const again=await request(sessionToken,'BK-RACE',id);expect(again.status).toBe(409);expect(await again.json()).toMatchObject({code:'BOOKING_CANCELLATION_REQUIRES_STAFF'});
+   const replacement=await request(sessionToken,'BK-RACE');expect(replacement.status).toBe(409);
+   expect((await pool!.request().query('SELECT Status FROM dbo.Bookings WHERE BookingID=911')).recordset[0].Status).toBe('confirmed');
  });
  it('rolls back booking, audit and slot release together on a synthetic SQL failure',async()=>{
    await pool!.request().query("CREATE TRIGGER dbo.FixtureCancelFailure ON dbo.TblBookingSlotClaim AFTER DELETE AS BEGIN IF EXISTS(SELECT 1 FROM deleted WHERE BookingID=910) THROW 51001,'fixture rollback',1; END");
@@ -161,20 +182,20 @@ describe.skipIf(!enabled)('signed member cancellation actual disposable SQL acce
    const sets=r.recordsets as Array<Array<Record<string,unknown>>>;expect(sets[0][0]).toMatchObject({Status:'confirmed',PublicCancellationRequestID:null});expect(sets[1][0].n).toBe(1);expect(sets[2][0].n).toBe(0);expect(sets[3][0].n).toBe(1);
  });
  it('concurrent signed requests cannot produce multiple cancellation effects',async()=>{
-   const id=randomUUID();const responses=await Promise.all([request(sessionToken,'BK-RACE',id),request(sessionToken,'BK-RACE',id)]);
+   const id=randomUUID();const responses=await Promise.all([request(sessionToken,'BK-DUAL',id),request(sessionToken,'BK-DUAL',id)]);
    expect(responses.some(r=>r.status===200)).toBe(true);
-   expect((await request(sessionToken,'BK-RACE',id)).status).toBe(200);
-   const r=await pool!.request().query("SELECT Status,PublicCancellationRequestID FROM dbo.Bookings WHERE BookingID=911;SELECT COUNT(*) AS n FROM dbo.TblBookingSlotClaim WHERE BookingID=911;SELECT COUNT(*) AS n FROM dbo.TblPublicBookingCancelRequest WHERE BookingCode='BK-RACE' AND Status='COMPLETED'");
+   expect((await request(sessionToken,'BK-DUAL',id)).status).toBe(200);
+   const r=await pool!.request().query("SELECT Status,PublicCancellationRequestID FROM dbo.Bookings WHERE BookingID=918;SELECT COUNT(*) AS n FROM dbo.TblBookingSlotClaim WHERE BookingID=918;SELECT COUNT(*) AS n FROM dbo.TblPublicBookingCancelRequest WHERE BookingCode='BK-DUAL' AND Status='COMPLETED'");
    const sets=r.recordsets as Array<Array<Record<string,unknown>>>;expect(sets[0][0].Status).toBe('cancelled');expect(sets[1][0].n).toBe(0);expect(sets[2][0].n).toBe(1);
  });
  it('final cashier handoff insert cannot cross a concurrent terminal transition',async()=>{
    const tx=new mssql.Transaction(pool!);await tx.begin();
    await new mssql.Request(tx).query("UPDATE dbo.Bookings SET Status='cancelled' WHERE BookingID=912");
-   const pending=insertCurrentBookingHandoff({bookingId:912,branchId:901,empId:901,tenantId:tenant,payloadJson:'{}'});
+   const pending=insertCurrentBookingHandoff({bookingId:912,branchId:901,empId:901,tenantId:tenant,queueClientId:901,payloadJson:'{}'});
    await new Promise(resolve=>setTimeout(resolve,50));
    await tx.commit();
    expect(await pending).toBeNull();
-   expect(await insertCurrentBookingHandoff({bookingId:913,branchId:901,empId:901,tenantId:tenant,payloadJson:'{}'})).toBeGreaterThan(0);
+   expect(await insertCurrentBookingHandoff({bookingId:913,branchId:901,empId:901,tenantId:tenant,queueClientId:901,payloadJson:'{}'})).toBeGreaterThan(0);
    const r=await pool!.request().query("SELECT BookingID FROM dbo.TblBookingCashierHandoff WHERE BookingID IN (912,913)");
    expect(r.recordset.map(x=>x.BookingID)).toEqual([913]);
  });

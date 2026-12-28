@@ -12,7 +12,7 @@ vi.mock('@/lib/db', () => {
 import {bindMemberCancellation,assertInstalledMemberCancellationSchema,assertMemberCancellationAdmission} from '@/lib/booking/memberBookingCancellationGuard';
 const member={accountId:'account-1',tenantId:'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',legacyClientId:7,linkStatus:'ACTIVE'};
 const device={accountId:'account-1',phoneNormalized:'201001234567'};
-const valid=()=>({BookingID:19,ConvertedInvID:null,ConvertedInvType:null,Source:'online',Notes:null,Status:'confirmed',PublicWorkDate:'2035-01-01',PublicDayOffset:0,AbsoluteStartUtc:'2035-01-01T12:00:00Z',BranchMappings:1,HasHandoff:0,HasVoucher:0,HasOffer:0,HasAddonTransfer:0,UnsupportedLines:0});
+const valid=()=>({BookingID:19,ConvertedInvID:null,ConvertedInvType:null,Source:'online',Notes:null,Status:'confirmed',PublicWorkDate:'2035-01-01',PublicDayOffset:0,AbsoluteStartUtc:'2035-01-01T12:00:00Z',AbsoluteEndUtc:'2035-01-01T12:30:00Z',BookingDate:'2035-01-01',StartTime:'14:00',EndTime:'14:30',PublicCancelledAtUtc:null,HasSameDaySale:0,BranchMappings:1,HasHandoff:0,HasVoucher:0,HasOffer:0,HasAddonTransfer:0,UnsupportedLines:0});
 describe('internal member cancellation admission, no endpoint (mock transaction boundary)',()=>{
  beforeEach(()=>{fake.inputs={};fake.query.mockReset();fake.member.mockReset().mockResolvedValue(member);fake.device.mockReset().mockResolvedValue(device);});
  it('binds the active session and verified device without caller identity selectors',async()=>{
@@ -50,16 +50,16 @@ describe('internal member cancellation admission, no endpoint (mock transaction 
    for(const row of [
      {...valid(),HasHandoff:1},{...valid(),HasVoucher:1},{...valid(),HasOffer:1},
      {...valid(),HasAddonTransfer:1},{...valid(),UnsupportedLines:1},{...valid(),Source:'internal'},
-     {...valid(),Notes:'[groomPackage]'},{...valid(),PublicWorkDate:null},
+     {...valid(),Notes:'[groomPackage]'},{...valid(),PublicWorkDate:null},{...valid(),StartTime:'15:00'},{...valid(),EndTime:'15:00'},{...valid(),Status:'rescheduled'},{...valid(),PublicCancelledAtUtc:'2030-01-01T12:00:00Z'},
    ]){
      fake.query.mockResolvedValue({recordset:[row]});
      await expect(assertMemberCancellationAdmission(tx,binding,19,'ABC')).rejects.toMatchObject({code:'BOOKING_CANCELLATION_REQUIRES_STAFF'});
    }
-   for(const row of [{...valid(),ConvertedInvID:123},{...valid(),ConvertedInvType:'sale'}]){
+   for(const row of [{...valid(),ConvertedInvID:123},{...valid(),ConvertedInvType:'sale'},{...valid(),HasSameDaySale:1}]){
      fake.query.mockResolvedValue({recordset:[row]});
      await expect(assertMemberCancellationAdmission(tx,binding,19,'ABC')).rejects.toMatchObject({code:'BOOKING_HAS_PAYMENT'});
    }
-   fake.query.mockResolvedValue({recordset:[{...valid(),AbsoluteStartUtc:'2020-01-01T12:00:00Z'}]});
+   fake.query.mockResolvedValue({recordset:[{...valid(),AbsoluteStartUtc:'2020-01-01T12:00:00Z',AbsoluteEndUtc:'2020-01-01T12:30:00Z',PublicWorkDate:'2020-01-01',BookingDate:'2020-01-01'}]});
    await expect(assertMemberCancellationAdmission(tx,binding,19,'ABC')).rejects.toMatchObject({code:'BOOKING_CANCELLATION_WINDOW_CLOSED'});
  });
  it('rejects absent or ambiguous owner/scope results',async()=>{

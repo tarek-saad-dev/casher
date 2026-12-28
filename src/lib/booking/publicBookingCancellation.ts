@@ -639,7 +639,8 @@ export async function cancelPublicBooking(
         ...(member ? { installedSchemaOnly: true } : {}),
       });
       if (claim.kind === 'replay') {
-        if (member) await assertMemberCancellationSession(member);
+        // A restored booking is active again; do not report a prior cancellation or cancel again on stale replay.
+        if (member) throw new PublicBookingCancelError('BOOKING_CANCELLATION_REQUIRES_STAFF');
         const parsed = JSON.parse(claim.row.ResponseJson!) as CancelPublicBookingResult['body'];
         return { httpStatus: 200, body: { ...parsed, cancellation: { ...parsed.cancellation, idempotentReplay: true } } };
       }
@@ -925,7 +926,7 @@ export async function cancelPublicBooking(
     }
 
     // Post-commit WhatsApp cancel (idempotent; never blocks cancel success).
-    if (!input.useExtractedEventDelivery && !input.suppressNotification) {
+    if (!member && !input.useExtractedEventDelivery && !input.suppressNotification) {
       try {
         const { scheduleCancelWhatsAppAfterCommit } = await import(
           '@/lib/booking/bookingEventWhatsApp'

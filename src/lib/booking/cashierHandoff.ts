@@ -194,7 +194,7 @@ export async function upsertEmployeeHandoff(input: {
 }
 
 /** Final lifecycle gate: the INSERT and booking status/employee check are one statement. */
-export async function insertCurrentBookingHandoff(input:{bookingId:number;branchId:number;empId:number;tenantId:string;payloadJson:string}):Promise<number|null>{
+export async function insertCurrentBookingHandoff(input:{bookingId:number;branchId:number;empId:number;tenantId:string;payloadJson:string;queueClientId?:number}):Promise<number|null>{
   const pool=await getPool();
   const inserted=await pool.request()
     .input('bookingId',sql.Int,input.bookingId)
@@ -202,6 +202,7 @@ export async function insertCurrentBookingHandoff(input:{bookingId:number;branch
     .input('empId',sql.Int,input.empId)
     .input('tenantId',sql.NVarChar(100),input.tenantId)
     .input('payload',sql.NVarChar(sql.MAX),input.payloadJson)
+    .input('queueClient',sql.Int,input.queueClientId??null)
     .query(`
       INSERT dbo.TblBookingCashierHandoff(BookingID,BranchID,EmpID,TenantId,Status,PayloadJson)
       OUTPUT INSERTED.HandoffID
@@ -209,7 +210,9 @@ export async function insertCurrentBookingHandoff(input:{bookingId:number;branch
       FROM dbo.Bookings b WITH (UPDLOCK,HOLDLOCK)
       JOIN dbo.TblEmp e WITH (HOLDLOCK) ON e.EmpID=b.AssignedEmpID AND e.TenantId=@tenantId AND e.isActive=1
       WHERE b.BookingID=@bookingId AND b.BranchID=@branchId AND b.AssignedEmpID=@empId
-        AND b.Status NOT IN(N'cancelled',N'no_show') AND b.ConvertedInvID IS NULL
+        AND b.Status NOT IN(N'cancelled',N'no_show') AND b.ConvertedInvID IS NULL AND b.ConvertedInvType IS NULL
+        AND EXISTS(SELECT 1 FROM dbo.Location l WITH (HOLDLOCK) WHERE l.LegacyBranchId=b.BranchID AND l.TenantId=@tenantId)
+        AND (@queueClient IS NULL OR (b.ClientID=@queueClient AND LOWER(b.Status) IN(N'pending',N'confirmed',N'arrived',N'queued',N'in_service') AND EXISTS(SELECT 1 FROM dbo.TblClient c WITH (HOLDLOCK) WHERE c.ClientID=b.ClientID AND c.TenantId=TRY_CONVERT(UNIQUEIDENTIFIER,@tenantId))))
     `);
   const id=Number(inserted.recordset[0]?.HandoffID);
   return Number.isSafeInteger(id)&&id>0?id:null;

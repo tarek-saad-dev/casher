@@ -52,11 +52,12 @@ export async function assertMemberCancellationSession(binding: MemberCancellatio
 // Fixed internal metadata only. No CREATE / ALTER / runtime migration.
 const requiredColumns: Record<string, readonly string[]> = {
   'dbo.Bookings': [
-    'BookingID','BookingCode','ClientID','BranchID','AssignedEmpID','Status','Source','Notes','BookingDate','StartTime',
+    'BookingID','BookingCode','ClientID','BranchID','AssignedEmpID','Status','Source','Notes','BookingDate','StartTime','EndTime',
     'PublicWorkDate','PublicDayOffset','AbsoluteStartUtc','AbsoluteEndUtc','CancelledAt',
     'ConvertedInvID','ConvertedInvType','PublicCancelledAtUtc','PublicCancellationReasonCode',
     'PublicCancellationReasonText','PublicCancellationSource','PublicCancellationRequestID','UpdatedAt','CancelReason',
   ],
+  'dbo.TblinvServHead': ['BranchID','ClientID','invDate','invType'],
   'dbo.TblClient': ['ClientID','TenantId','Mobile'],
   'dbo.Location': ['LegacyBranchId','TenantId','Status'],
   'dbo.BookingServices': ['BookingID','Price','Qty'],
@@ -125,6 +126,12 @@ type AdmissionRow = {
   PublicWorkDate: Date | string | null;
   PublicDayOffset: number | null;
   AbsoluteStartUtc: Date | string | null;
+  AbsoluteEndUtc: Date | string | null;
+  BookingDate: Date | string | null;
+  StartTime: Date | string | null;
+  EndTime: Date | string | null;
+  PublicCancelledAtUtc: Date | string | null;
+  HasSameDaySale:number;
   BranchMappings: number;
   HasHandoff: number;
   HasVoucher: number;
@@ -132,6 +139,34 @@ type AdmissionRow = {
   HasAddonTransfer: number;
   UnsupportedLines: number;
 };
+
+function toYmd(raw:Date|string|null):string|null {
+  if(raw instanceof Date)return Number.isFinite(raw.getTime())?raw.toISOString().slice(0,10):null;
+  const date=String(raw??'').slice(0,10);return /^\d{4}-\d{2}-\d{2}$/.test(date)?date:null;
+}
+function toTime(raw:Date|string|null):string|null{
+  if(raw instanceof Date)return Number.isFinite(raw.getTime())?raw.toISOString().slice(11,16):null;
+  const time=String(raw??'').slice(0,5);return /^\d{2}:\d{2}$/.test(time)?time:null;
+}
+function localCairo(date:Date):{date:string;time:string}|null{
+  if(!Number.isFinite(date.getTime()))return null;
+  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(date);
+  const p=(k:string)=>parts.find(x=>x.type===k)?.value??'';
+  return {date:p('year')+'-'+p('month')+'-'+p('day'),time:p('hour')+':'+p('minute')};
+}
+export function coherentMemberCancellationInterval(row:Pick<AdmissionRow,'Status'|'PublicWorkDate'|'PublicDayOffset'|'AbsoluteStartUtc'|'AbsoluteEndUtc'|'BookingDate'|'StartTime'|'EndTime'>):boolean{
+  // Legacy reschedules may have retained absolute timestamps; require coherent current wall-clock evidence.
+  if(row.Status.toLowerCase()==='rescheduled')return false;
+  if(row.PublicDayOffset!==0 && row.PublicDayOffset!==1)return false;
+  const work=toYmd(row.PublicWorkDate),book=toYmd(row.BookingDate);
+  if(!work||!book||!row.AbsoluteStartUtc||!row.AbsoluteEndUtc)return false;
+  const start=new Date(row.AbsoluteStartUtc),end=new Date(row.AbsoluteEndUtc);
+  const nominal=new Date(work+'T00:00:00Z');if(!Number.isFinite(nominal.getTime()))return false;
+  nominal.setUTCDate(nominal.getUTCDate()+row.PublicDayOffset);
+  const calendar=nominal.toISOString().slice(0,10),s=localCairo(start),e=localCairo(end);
+  if(!s||!e||end.getTime()<=start.getTime()||end.getTime()-start.getTime()>86400000)return false;
+  return book===calendar && s.date===calendar && s.time===toTime(row.StartTime) && e.time===toTime(row.EndTime);
+}
 
 /**
  * Execute ONLY inside the canonical cancellation SERIALIZABLE TX.
@@ -152,7 +187,8 @@ export async function assertMemberCancellationAdmission(
   const r = await req.query<AdmissionRow>(`
     SELECT TOP (2)
       b.BookingID,b.ConvertedInvID,b.ConvertedInvType,b.Source,b.Notes,b.Status,
-      b.PublicWorkDate,b.PublicDayOffset,b.AbsoluteStartUtc,
+      b.PublicWorkDate,b.PublicDayOffset,b.AbsoluteStartUtc,b.AbsoluteEndUtc,b.BookingDate,b.StartTime,b.EndTime,b.PublicCancelledAtUtc,
+      CASE WHEN EXISTS(SELECT 1 FROM dbo.TblinvServHead ih WITH (UPDLOCK,HOLDLOCK) WHERE ih.ClientID=b.ClientID AND ih.BranchID=b.BranchID AND ih.invType=N'مبيعات' AND ih.invDate>=b.BookingDate AND ih.invDate<DATEADD(DAY,1,b.BookingDate)) THEN 1 ELSE 0 END AS HasSameDaySale,
       (SELECT COUNT(*) FROM dbo.Location l WITH (HOLDLOCK)
         WHERE l.LegacyBranchId=b.BranchID AND l.Status=N'active') AS BranchMappings,
       CASE WHEN EXISTS (SELECT 1 FROM dbo.TblBookingCashierHandoff h WITH (UPDLOCK,HOLDLOCK)
@@ -174,11 +210,12 @@ export async function assertMemberCancellationAdmission(
   `);
   if (r.recordset.length !== 1 || r.recordset[0].BookingID !== bookingId || r.recordset[0].BranchMappings !== 1) throw ownerDenied();
   const row = r.recordset[0];
-  if (row.ConvertedInvID !== null || row.ConvertedInvType !== null) throw new MemberCancellationAdmissionError('BOOKING_HAS_PAYMENT');
+  if (row.ConvertedInvID !== null || row.ConvertedInvType !== null || row.HasSameDaySale !== 0) throw new MemberCancellationAdmissionError('BOOKING_HAS_PAYMENT');
   if ([row.HasHandoff,row.HasVoucher,row.HasOffer,row.HasAddonTransfer,row.UnsupportedLines].some(flag => flag !== 0) ||
       !['online','website','phone','whatsapp'].includes(String(row.Source ?? '').trim().toLowerCase()) ||
       String(row.Notes ?? '').toLowerCase().includes('[groompackage]')) throw staffRequired();
-  const canonical = row.PublicWorkDate != null && (row.PublicDayOffset === 0 || row.PublicDayOffset === 1);
+  if(row.PublicCancelledAtUtc!=null || !coherentMemberCancellationInterval(row)) throw staffRequired();
+  const canonical = true;
   const cutoff = resolvePublicCancellationCutoff({
     statusRaw: row.Status, absoluteStartUtc: row.AbsoluteStartUtc, dateSource: canonical ? 'canonical' : 'ambiguous',
   });
