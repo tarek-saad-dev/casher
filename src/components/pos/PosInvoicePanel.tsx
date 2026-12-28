@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import DecemberReception, {type DecemberCheckoutControls,type DecemberGroupControls} from '@/components/pos/DecemberReception';
 import PermanentReferralControls, {type PermanentReferralControlProps} from '@/components/pos/PermanentReferralControls';
+import PosSchoolDiscount, {type PosSchoolControlProps} from '@/components/pos/PosSchoolDiscount';
 import CartPanel from '@/components/pos/CartPanel';
 import InvoiceSummary from '@/components/pos/InvoiceSummary';
 import PaymentMethodSelect from '@/components/pos/PaymentMethodSelect';
@@ -32,6 +33,7 @@ interface PosInvoicePanelProps {
   onPaymentAllocationsChange: (allocations: SaleState['paymentAllocations']) => void;
   onSave: (forcePrint?: boolean, source?: string) => void;
   permanentReferral?: PermanentReferralControlProps;
+  school?: PosSchoolControlProps;
   stagingRewardVoucher?: StagingRewardVoucherControl;
   decemberCheckout?: DecemberCheckoutControls;
   decemberSaleVersion?: number;
@@ -57,6 +59,7 @@ export default function PosInvoicePanel({
   onPaymentAllocationsChange,
   onSave: _onSave,
   permanentReferral,
+  school,
   stagingRewardVoucher,
   decemberCheckout,
   decemberSaleVersion,
@@ -72,6 +75,7 @@ export default function PosInvoicePanel({
     <div className="flex flex-col gap-3 lg:gap-4">
       {(process.env.NEXT_PUBLIC_DECEMBER_EXAM_POS_PREVIEW_ENABLED === 'true'||decemberCheckout) && <DecemberReception customer={state.customer} items={state.items} checkout={decemberCheckout} saving={_saving} saleVersion={decemberSaleVersion} groupControls={decemberGroup}/>}
       {permanentReferral && <PermanentReferralControls {...permanentReferral} clientId={state.customer?.ClientID??null} saving={_saving}/>}
+      {school && <PosSchoolDiscount {...school} saving={_saving}/>}
       {stagingRewardVoucher&&state.customer&&(
         <div className="rounded-xl border border-dashed border-amber-500/50 bg-amber-500/5 p-3 space-y-2">
           <label htmlFor={voucherInputId} className="block text-sm font-semibold">كود قسيمة CUT CLUB للتجربة</label>
@@ -106,8 +110,8 @@ export default function PosInvoicePanel({
         discountValue={state.discountValue}
         onDiscountPercentChange={onDiscountPercentChange}
         onDiscountValueChange={onDiscountValueChange}
-        discountLocked={!!decemberCheckout?.active||!!permanentReferral?.active||!!stagingRewardVoucher?.value}
-        discountLockKind={stagingRewardVoucher?.value?'cutClub':permanentReferral?.active?'referral':'december'}
+        discountLocked={!!decemberCheckout?.active||!!permanentReferral?.active||!!stagingRewardVoucher?.value||!!school?.applied}
+        discountLockKind={school?.applied?'school':stagingRewardVoucher?.value?'cutClub':permanentReferral?.active?'referral':'december'}
       />
       <Separator />
       {decemberCheckout?.active&&totals.grandTotal===0&&<p className="rounded-lg border p-3 text-sm font-bold">عرض ديسمبر — لا يوجد مبلغ للتحصيل</p>}

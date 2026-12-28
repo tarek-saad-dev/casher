@@ -80,7 +80,7 @@ export function priceCart(
   const usedReservable = new Set<string>();
   const capFor = (line: PricingLine) => money(line.listPrice) * line.qty;
   for (const p of pairs) {
-    if (p.c.reservable && usedReservable.has(p.c.ref)) continue;
+    if ((p.c.reservable || p.c.singleLine) && usedReservable.has(p.c.ref)) continue;
     const list = chosen.get(p.line.lineId) ?? [];
     if (policy.perLine === "BEST_ONE" && list.length > 0) continue;
     if (policy.perLine === "STACK") {
@@ -92,7 +92,7 @@ export function priceCart(
     }
     list.push(p);
     chosen.set(p.line.lineId, list);
-    if (p.c.reservable) usedReservable.add(p.c.ref);
+    if (p.c.reservable || p.c.singleLine) usedReservable.add(p.c.ref);
   }
 
   const subtotal = ctx.lines.reduce((s, l) => s + money(l.listPrice) * (l.qty > 0 ? l.qty : 0), 0);

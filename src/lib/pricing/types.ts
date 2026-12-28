@@ -70,6 +70,8 @@ export type BenefitCandidate = Readonly<{
    * invoice (CUT CLUB voucher). Each reservable ref may apply to one line only.
    */
   reservable?: Readonly<{ kind: "CUT_CLUB_INVENTORY"; inventoryId: number }>;
+  /** Applies to one line of the cart at most, like a reservable item, without holding anything (school discount: one service a visit). */
+  singleLine?: boolean;
   /** Expiry shown to the customer (ISO), when the benefit has one. */
   expiresAt?: string | null;
 }>;

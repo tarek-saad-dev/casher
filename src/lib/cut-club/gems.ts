@@ -2,6 +2,7 @@ import 'server-only';
 import {getPool,sql} from '@/lib/db';
 import {availableGems,rewardPricingV2Enabled} from './rewardPricingV2';
 import {referralTreeEnabled} from '@/lib/referrals/tree/treeSettings';
+import {schoolsEnabled} from '@/lib/cut-club/schools/schoolsFlag';
 
 /**
  * CUT CLUB Gems (جواهر): the rare currency, earned only by achievements (owner design, 2026-12-23).
@@ -103,11 +104,13 @@ export function resolveTiers(rows:LoyaltyTierRow[],currentTierId:number|null,gem
  };
 }
 
-export async function readClientGems(input:{tenantId:string;clientId:number;db?:Queryable;pricingV2?:boolean;tree?:boolean}):Promise<ClientGems|null>{
+export async function readClientGems(input:{tenantId:string;clientId:number;db?:Queryable;pricingV2?:boolean;tree?:boolean;schools?:boolean}):Promise<ClientGems|null>{
  const db=input.db??await getPool();
  const v2=input.pricingV2??rewardPricingV2Enabled();
  // Referral tree milestones can award gems too (CUT_CLUB_REFERRAL_TREE_ENABLED, migration 052).
  const tree=input.tree??referralTreeEnabled();
+ // A school reaching a new level gives its active members gems (CUT_CLUB_SCHOOLS_ENABLED, migration 058).
+ const schools=input.schools??schoolsEnabled();
  const r=await db.request()
   .input('tenant',sql.UniqueIdentifier,input.tenantId).input('client',sql.Int,input.clientId)
   .input('take',sql.Int,GEM_HISTORY_MAX)
@@ -116,7 +119,9 @@ export async function readClientGems(input:{tenantId:string;clientId:number;db?:
     (SELECT COUNT_BIG(*) FROM dbo.TblReferralVisitClaim x
       WHERE x.TenantId=c.TenantId AND x.ReferrerClientID=c.ClientID AND x.Status=N'APPLIED')${tree?`
     +(SELECT ISNULL(SUM(CAST(t.Gems AS BIGINT)),0) FROM dbo.CutClubReferralTreeAward t
-      WHERE t.TenantId=c.TenantId AND t.BeneficiaryClientID=c.ClientID AND t.Status=N'ACTIVE')`:''} AS Gems
+      WHERE t.TenantId=c.TenantId AND t.BeneficiaryClientID=c.ClientID AND t.Status=N'ACTIVE')`:''}${schools?`
+    +(SELECT ISNULL(SUM(CAST(a.Gems AS BIGINT)),0) FROM dbo.CutClubSchoolGemAward a
+      WHERE a.TenantId=c.TenantId AND a.ClientID=c.ClientID AND a.Status=N'ACTIVE')`:''} AS Gems
    FROM dbo.TblClient c
    LEFT JOIN dbo.TblClientLoyalty cl ON cl.ClientID=c.ClientID AND cl.IsActive=1
    WHERE c.TenantId=@tenant AND c.ClientID=@client;
@@ -137,9 +142,15 @@ export async function readClientGems(input:{tenantId:string;clientId:number;db?:
    JOIN dbo.TblClientInventory i ON i.InventoryID=c.InventoryId
    LEFT JOIN dbo.TblLoyaltyStoreItem s ON s.ItemID=c.ItemId
    WHERE c.TenantId=@tenant AND c.CustomerId=@client AND c.GemsCharged>0 AND i.Status<>N'CANCELLED'
-   ORDER BY c.CreatedAtUtc DESC,c.InventoryId DESC;`:''}`);
+   ORDER BY c.CreatedAtUtc DESC,c.InventoryId DESC;`:''}${schools?`
+   SELECT TOP(@take) a.AwardID,a.Gems,a.CreatedAtUtc,a.LevelReached,s.NameAr FROM dbo.CutClubSchoolGemAward a
+   LEFT JOIN dbo.CutClubSchool s ON s.SchoolID=a.SchoolID
+   WHERE a.TenantId=@tenant AND a.ClientID=@client AND a.Status=N'ACTIVE'
+   ORDER BY a.CreatedAtUtc DESC,a.AwardID DESC;`:''}`);
  const all=r.recordsets as unknown as unknown[][];
  // With the tree on, its gem history is the 4th result; rewards v2 results follow it.
+ // With schools on, their gem history is always the last result.
+ const schoolSet=(schools?all[all.length-1]??[]:[]) as Array<{AwardID:number|string;Gems:number;CreatedAtUtc:Date;LevelReached:number;NameAr:string|null}>;
  const treeSet=(tree?all[3]:[]) as Array<{AwardID:number|string;Gems:number;CreatedAtUtc:Date;MilestoneSize:number|null}>;
  const sets=(tree?[all[0],all[1],all[2],all[4],all[5]]:all) as unknown as [Array<{ClientID:number;TierID:number|null;Gems:number|string}>,LoyaltyTierRow[],Array<{ClaimID:number|string;OccurredAt:Date}>,
   Array<{Spent:number|string}>?,Array<{GemsCharged:number;CreatedAtUtc:Date;NameAr:string|null}>?];
@@ -157,6 +168,10 @@ export async function readClientGems(input:{tenantId:string;clientId:number;db?:
  }),...treeSet.map(h=>{
   const at=new Date(h.CreatedAtUtc);
   return {id:'TREE-'+String(h.AwardID),title:('شجرتك وصلت '+String(h.MilestoneSize??'')+' شخص').trim(),
+   occurredAt:Number.isFinite(at.getTime())?at.toISOString():'',gemsDelta:Number(h.Gems)};
+ }),...schoolSet.map(h=>{
+  const at=new Date(h.CreatedAtUtc);
+  return {id:'SCHOOL-'+String(h.AwardID),title:(String(h.NameAr||'مدرستك')+' طلعت المستوى '+String(h.LevelReached)).slice(0,200),
    occurredAt:Number.isFinite(at.getTime())?at.toISOString():'',gemsDelta:Number(h.Gems)};
  })].sort((a,b)=>(b.occurredAt||'').localeCompare(a.occurredAt||'')).slice(0,GEM_HISTORY_MAX);
  if(!v2)return {gems,...tiers,history:earnedHistory};
