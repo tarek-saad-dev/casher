@@ -74,7 +74,7 @@ const QUERIES: Array<[string, string]> = [
       FROM dbo.TblinvServHead h
       JOIN dbo.TblinvServDetail d ON d.invID=h.invID AND d.invType=h.invType
       JOIN dbo.TblPro p ON p.ProID=d.ProID LEFT JOIN dbo.TblCat c ON c.CatID=p.CatID
-      WHERE h.invType=N'مبيعات' AND ISNULL(h.isActive,1)=1 AND h.invDate>=DATEADD(DAY,-90,CAST(GETDATE() AS date))
+      WHERE h.invType=N'مبيعات' AND ISNULL(h.isActive,N'no')=N'no' AND h.invDate>=DATEADD(DAY,-90,CAST(GETDATE() AS date))
       GROUP BY h.invID, h.invType, h.BranchID)
     SELECT BranchID, COUNT(*) AS Invoices, SUM(HasProduct) AS WithProduct, SUM(OnlyProducts) AS ProductsOnly
     FROM inv GROUP BY BranchID ORDER BY BranchID`],
@@ -85,7 +85,7 @@ const QUERIES: Array<[string, string]> = [
     FROM dbo.TblinvServHead h
     JOIN dbo.TblinvServDetail d ON d.invID=h.invID AND d.invType=h.invType
     JOIN dbo.TblPro p ON p.ProID=d.ProID LEFT JOIN dbo.TblCat c ON c.CatID=p.CatID
-    WHERE h.invType=N'مبيعات' AND ISNULL(h.isActive,1)=1 AND ${PRODUCT}
+    WHERE h.invType=N'مبيعات' AND ISNULL(h.isActive,N'no')=N'no' AND ${PRODUCT}
       AND h.invDate>=DATEADD(DAY,-90,CAST(GETDATE() AS date))
     GROUP BY h.BranchID ORDER BY h.BranchID`],
   ['Top products 90 days', `
@@ -94,7 +94,7 @@ const QUERIES: Array<[string, string]> = [
     FROM dbo.TblinvServHead h
     JOIN dbo.TblinvServDetail d ON d.invID=h.invID AND d.invType=h.invType
     JOIN dbo.TblPro p ON p.ProID=d.ProID LEFT JOIN dbo.TblCat c ON c.CatID=p.CatID
-    WHERE h.invType=N'مبيعات' AND ISNULL(h.isActive,1)=1 AND ${PRODUCT}
+    WHERE h.invType=N'مبيعات' AND ISNULL(h.isActive,N'no')=N'no' AND ${PRODUCT}
       AND h.invDate>=DATEADD(DAY,-90,CAST(GETDATE() AS date))
     GROUP BY p.ProID, ISNULL(NULLIF(LTRIM(RTRIM(p.ProNameAr)),N''),p.ProName) ORDER BY Qty DESC`],
   ['Product sales by month (12 months)', `
@@ -102,7 +102,7 @@ const QUERIES: Array<[string, string]> = [
     FROM dbo.TblinvServHead h
     JOIN dbo.TblinvServDetail d ON d.invID=h.invID AND d.invType=h.invType
     JOIN dbo.TblPro p ON p.ProID=d.ProID LEFT JOIN dbo.TblCat c ON c.CatID=p.CatID
-    WHERE h.invType=N'مبيعات' AND ISNULL(h.isActive,1)=1 AND ${PRODUCT}
+    WHERE h.invType=N'مبيعات' AND ISNULL(h.isActive,N'no')=N'no' AND ${PRODUCT}
       AND h.invDate>=DATEADD(MONTH,-12,CAST(GETDATE() AS date))
     GROUP BY FORMAT(h.invDate,'yyyy-MM') ORDER BY Month`],
   ['Detail ProType values on product lines (90 days)', `
