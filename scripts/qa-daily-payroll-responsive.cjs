@@ -52,8 +52,10 @@ async function fixtureApi(route, onWrite) {
         await page.route('**/*', route => fixtureApi(route, () => { writes++; }));
         await page.goto(origin + '/start?managerClosing=1&date=2026-12-27', { waitUntil: 'load' });
         const monitor = page.getByRole('region', { name: 'أيام تحتاج إقفال' });
-        const hub = page.getByTestId('daily-payroll-date-hub');
+        // Next streaming may retain a hidden pre-hydration copy. Verify the single visible hub.
+        const hub = page.locator('[data-testid="daily-payroll-date-hub"]:visible');
         await monitor.getByRole('button', { name: 'عرض باقي الأيام (24)' }).waitFor();
+        assert.equal(await hub.count(), 1, 'one visible date hub');
         assert.equal(await monitor.getByRole('button', { name: 'فتح اليوم', exact: true }).count(), 4);
         for (const panel of [hub, monitor]) {
           assert.ok(await panel.evaluate(e => e.scrollWidth <= e.clientWidth + 1), 'panel must not overflow horizontally');
