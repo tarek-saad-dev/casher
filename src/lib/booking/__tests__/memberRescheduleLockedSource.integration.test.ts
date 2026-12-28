@@ -20,7 +20,7 @@ import { digestToken } from '@/lib/cut-club/memberOtp';
 import { readMemberRescheduleLockedSource } from '../memberRescheduleLockedSource';
 import { claimMemberRescheduleReceipt } from '../memberRescheduleReceipt';
 import { admitMemberRescheduleSource } from '../memberRescheduleAdmission';
-import { moveRegularMemberBookingInTx } from '@/lib/bookingRescheduleCore';
+import { moveRegularMemberBookingInTx,readRegularMemberRescheduleCapabilityInTx } from '@/lib/bookingRescheduleCore';
 import { createLegacyWorkforceOccupancyAdapter } from '@/shared/workforce/internal/legacyAdapter';
 import { createSchedulingPortHooks } from '@/apps/booking/internal/schedulingPortAdapter';
 import type { BookingSchedulingPorts } from '@/apps/booking/public/ports';
@@ -412,5 +412,25 @@ describe.skipIf(!enabled)('member move source evidence, disposable SQL only', ()
       expect(proof.recordset[0].n).toBe(before+1);
     }finally{allowFixturePool=false;process.env.CUT_CLUB_MEMBER_RESCHEDULE_ENABLED='false';}
   },30000);
+
+  it('bounded source capability is false unless signed scope, installed feature, lifecycle and current claims are proved',async()=>{
+    process.env.CUT_CLUB_MEMBER_RESCHEDULE_ENABLED='false';
+    try{
+      await inTransaction(async tx=>{
+        await prepareCanonicalMove(tx);
+        expect(await readRegularMemberRescheduleCapabilityInTx(tx,binding,code)).toBe(false);
+        process.env.CUT_CLUB_MEMBER_RESCHEDULE_ENABLED='true';
+        expect(await readRegularMemberRescheduleCapabilityInTx(tx,binding,code)).toBe(true);
+        expect(await readRegularMemberRescheduleCapabilityInTx(tx,{...binding,sessionToken:revokedToken},code)).toBe(false);
+        await tx.request().query("DELETE FROM dbo.TblBookingSlotClaim WHERE BookingID=100");
+        expect(await readRegularMemberRescheduleCapabilityInTx(tx,binding,code)).toBe(false);
+      });
+      await inTransaction(async tx=>{
+        await prepareCanonicalMove(tx);
+        await tx.request().query('INSERT dbo.BookingOfferRedemption VALUES(100)');
+        expect(await readRegularMemberRescheduleCapabilityInTx(tx,binding,code)).toBe(false);
+      });
+    }finally{process.env.CUT_CLUB_MEMBER_RESCHEDULE_ENABLED='false';}
+  });
 
 });
