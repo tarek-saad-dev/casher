@@ -10,28 +10,28 @@ grep -q '^casher_open_config_lock()' "$fixture/functions"
 bash -n "$script"
 gid="$(id -g)"
 dir="$fixture/lock"
-sudo bash -c 'source "$1"; casher_prepare_config_lock "$2" "$3"' _ "$fixture/functions" "$dir" "$gid"
+sudo bash -euo pipefail -c 'source "$1"; casher_prepare_config_lock "$2" "$3"' _ "$fixture/functions" "$dir" "$gid"
 [[ "$(stat -c "%u:%g:%a:%h" "$dir/operation.lock")" == "0:$gid:640:1" ]]
 [[ "$(stat -c "%u:%g:%a" "$dir")" == "0:$gid:750" ]]
 [[ ! -w "$dir" && ! -w "$dir/operation.lock" ]]
 inode="$(stat -c '%d:%i' "$dir/operation.lock")"
 # Same actual inode for root and an existing unprivileged group reader.
-coproc LOCK_HOLDER { bash -c 'source "$1"; casher_open_config_lock "$2" "$3" 2; echo LOCKED; read -r _' _ "$fixture/functions" "$dir" "$gid"; }
+coproc LOCK_HOLDER { bash -euo pipefail -c 'source "$1"; casher_open_config_lock "$2" "$3" 2; echo LOCKED; read -r _' _ "$fixture/functions" "$dir" "$gid"; }
 holder_pid="$LOCK_HOLDER_PID"
 read -r ready <&"${LOCK_HOLDER[0]}"
 [[ "$ready" == LOCKED ]]
-if sudo bash -c 'source "$1"; casher_open_config_lock "$2" "$3" 1' _ "$fixture/functions" "$dir" "$gid"; then
+if sudo bash -euo pipefail -c 'source "$1"; casher_open_config_lock "$2" "$3" 1' _ "$fixture/functions" "$dir" "$gid"; then
   echo "ERROR: concurrent lock unexpectedly succeeded" >&2; exit 1
 fi
 echo release >&"${LOCK_HOLDER[1]}"
 wait "$holder_pid"
-sudo bash -c 'source "$1"; casher_prepare_config_lock "$2" "$3"; casher_open_config_lock "$2" "$3" 2' _ "$fixture/functions" "$dir" "$gid"
+sudo bash -euo pipefail -c 'source "$1"; casher_prepare_config_lock "$2" "$3"; casher_open_config_lock "$2" "$3" 2' _ "$fixture/functions" "$dir" "$gid"
 [[ "$(stat -c '%d:%i' "$dir/operation.lock")" == "$inode" ]]
 # Non-zero exit closes its descriptor; later acquisition succeeds.
-if bash -c 'source "$1"; casher_open_config_lock "$2" "$3" 2; exit 7' _ "$fixture/functions" "$dir" "$gid"; then exit 1; fi
-bash -c 'source "$1"; casher_open_config_lock "$2" "$3" 2' _ "$fixture/functions" "$dir" "$gid"
+if bash -euo pipefail -c 'source "$1"; casher_open_config_lock "$2" "$3" 2; exit 7' _ "$fixture/functions" "$dir" "$gid"; then exit 1; fi
+bash -euo pipefail -c 'source "$1"; casher_open_config_lock "$2" "$3" 2' _ "$fixture/functions" "$dir" "$gid"
 # Wrong inode shape, hardlinks, symlinks, wrong mode and missing paths fail closed.
-reject() { if bash -c 'source "$1"; casher_open_config_lock "$2" "$3" 1' _ "$fixture/functions" "$1" "$gid"; then echo "invalid lock accepted" >&2; exit 1; fi; }
+reject() { if bash -euo pipefail -c 'source "$1"; casher_open_config_lock "$2" "$3" 1' _ "$fixture/functions" "$1" "$gid"; then echo "invalid lock accepted" >&2; exit 1; fi; }
 reject "$fixture/missing"
 sudo ln "$dir/operation.lock" "$dir/alias"
 reject "$dir"

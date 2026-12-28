@@ -183,7 +183,7 @@ casher_open_config_lock() {
   exec {CASHER_CONFIG_LOCK_FD}<"$file" || return 1
   local expected opened
   expected="$(stat -c '%d:%i' -- "$file")" || return 1
-  opened="$(stat -Lc '%d:%i' -- "/proc/$/fd/$CASHER_CONFIG_LOCK_FD")" || return 1
+  opened="$(stat -Lc '%d:%i' -- "/proc/$$/fd/$CASHER_CONFIG_LOCK_FD")" || return 1
   [[ "$opened" == "$expected" ]] || return 1
   flock -x -w "$wait_seconds" "$CASHER_CONFIG_LOCK_FD" || return 1
   casher_validate_config_lock_file "$dir" "$group_id" || return 1
