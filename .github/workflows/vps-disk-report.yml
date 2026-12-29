@@ -38,6 +38,9 @@ jobs:
           ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" 'bash -s' <<'BASH'
           echo "== uptime / memory"; uptime; free -m
           echo "== mssql service"; systemctl status mssql-server --no-pager 2>&1 | head -25 || true
+          echo "== sudo rules for this user (list only)"; sudo -n -l 2>&1 | tail -20 || true
+          echo "== app services"; systemctl list-units --type=service --all --no-pager 2>/dev/null | grep -iE "casher|cut|drvo|messaging|mssql|nginx|pm2" || true
+          echo "== failed units"; systemctl --failed --no-pager 2>/dev/null | head -20 || true
           echo "== mssql recent journal"; journalctl -u mssql-server --no-pager -n 40 2>&1 | tail -40 || true
           echo "== listening 1433"; ss -lnt 2>/dev/null | grep -E ':1433' || echo "(nothing listening on 1433)"
           echo "== sqlservr processes"; ps -eo pid,user,etime,rss,cmd 2>/dev/null | grep -i [s]qlservr || echo "(no sqlservr process)"
