@@ -1,7 +1,10 @@
 {
-  "action": "BACKUP",
+  "action": "APPLY",
   "requested_by": "tarek-saad-dev",
   "pr_number": 959,
   "target_sha": "a003ba8229fd7308fd9538b55a0d84c0f3a10cc7",
-  "approval": "TAREK_APPROVED_PRODUCTION_BACKUP"
+  "manifest_digest": "3757245f262b78f497b381317238b4d8dd52bb0fc75d68571bdb74eaf8db5e88",
+  "migrations": ["cut-pass-requests"],
+  "backup_reference": "/var/opt/mssql/backup/last132_20261229T194109Z.bak",
+  "approval": "TAREK_APPROVED_PRODUCTION_MIGRATION"
 }
