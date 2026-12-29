@@ -169,4 +169,32 @@ describe('AppointmentsPanel', () => {
     expect(calls.find((c) => c.body?.action === 'preview')?.body).toMatchObject({ branchId: 1, command: { kind: 'branch_day', closed: true } });
     day.branches = [branch3];
   });
+
+  it('«يومه بين الفرعين»: hours here and hours at the other branch, sent to this branch', async () => {
+    day.branches = [branch3, branch1];
+    const calls = mockFetch();
+    render(<AppointmentsPanel open date={DATE} dateLabel="الاتنين" onClose={() => {}} onTransfer={() => {}} onOpenAffected={() => {}} onChanged={() => {}} />);
+    fireEvent.click(await screen.findByText('كريم'));
+    fireEvent.click(screen.getByText('يومه بين الفرعين'));
+    expect(screen.getByText('يومه في جليم')).toBeTruthy();
+    const times = document.querySelectorAll('input[type="time"]') as NodeListOf<HTMLInputElement>;
+    expect(times[0].value).toBe('16:00');
+    expect(times[1].value).toBe('02:00');
+    fireEvent.change(times[2], { target: { value: '18:00' } });
+    fireEvent.change(times[3], { target: { value: '23:00' } });
+    fireEvent.click(screen.getByText('شوف هيغيّر إيه'));
+    await screen.findByText('أكّد');
+    expect(calls.find((c) => c.body?.action === 'preview')?.body).toMatchObject({
+      branchId: 1,
+      command: { kind: 'split_day', empId: 8, toBranchId: 3, home: { start: '16:00', end: '02:00' }, away: { start: '18:00', end: '23:00' } },
+    });
+    day.branches = [branch3];
+  });
+
+  it('one branch only: no «يومه بين الفرعين»', async () => {
+    mockFetch();
+    render(<AppointmentsPanel open date={DATE} dateLabel="الاتنين" onClose={() => {}} onTransfer={() => {}} onOpenAffected={() => {}} onChanged={() => {}} />);
+    fireEvent.click(await screen.findByText('أحمد'));
+    expect(screen.queryByText('يومه بين الفرعين')).toBeNull();
+  });
 });
