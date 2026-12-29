@@ -190,7 +190,7 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
     process.env.CUT_CLUB_STAGING_ZERO_TRIGGER_SHA256=h.recordset[0].Hash;
   });
   afterAll(async()=>{await pool?.close();});
-  it.each([[true,true],[true,false],[false,true],[false,false]])('saves a 100%%-off invoice at 0 with no payment rows and no Treasury post (extracted=%s, trigger cash=%s)',async(extracted,paid)=>{
+  it.each([[true,true],[true,false],[false,true],[false,false]])('saves a fully discounted invoice at 0 with no payment rows and no Treasury post (extracted=%s, treasury off=%s)',async(extracted,paid)=>{
     auth.extracted=extracted;auth.paid=paid;treasuryPoster.mockClear();
     const send=(p:Record<string,unknown>)=>salePost(new NextRequest('http://localhost/api/sales',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(p)}));
     const body={requestId:randomUUID(),clientId:7,items:[{proId:39,empId:7,sPrice:200,qty:1,dis:100,disVal:200,bonus:30}],
