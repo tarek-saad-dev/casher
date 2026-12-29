@@ -62,13 +62,55 @@ function nextDate(d: string): string {
 export type PlanSummary = {
   isWorking: boolean;
   windows: Array<{ start: string; end: string; endDayOffset: 0 | 1 }>;
+  /** Closed periods inside the working windows (a «بريك»), in salon time. */
+  breaks?: Array<{ start: string; end: string; endDayOffset: 0 | 1 }>;
   reasonCode: string | null;
 };
 
+const salonClock = new Intl.DateTimeFormat('en-GB', {
+  timeZone: SALON_TZ,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
+
+function salonHhmm(ms: number): { date: string; hhmm: string } {
+  const parts = salonClock.formatToParts(new Date(ms));
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '00';
+  const hh = get('hour') === '24' ? '00' : get('hour');
+  return { date: `${get('year')}-${get('month')}-${get('day')}`, hhmm: `${hh}:${get('minute')}` };
+}
+
+/** The blocked intervals that fall inside a working window, as salon-time windows. */
+export function breaksForPlan(plan: Pick<EmployeeDayPlan, 'businessDate' | 'effectiveWindows' | 'effSched'>): NonNullable<PlanSummary['breaks']> {
+  const blocks = plan.effSched?.blockedIntervals ?? [];
+  if (!blocks.length || !plan.effectiveWindows.length) return [];
+  const out: NonNullable<PlanSummary['breaks']> = [];
+  for (const b of [...blocks].sort((x, y) => x.startMs - y.startMs)) {
+    for (const w of plan.effectiveWindows) {
+      const startMs = Math.max(b.startMs, w.startMs);
+      const endMs = Math.min(b.endMs, w.endMs);
+      if (endMs <= startMs) continue;
+      const end = salonHhmm(endMs);
+      out.push({
+        start: salonHhmm(startMs).hhmm,
+        end: end.hhmm,
+        endDayOffset: end.date > plan.businessDate ? 1 : 0,
+      });
+    }
+  }
+  return out;
+}
+
 function summarize(plan: EmployeeDayPlan): PlanSummary {
+  const breaks = plan.isWorking ? breaksForPlan(plan) : [];
   return {
     isWorking: plan.isWorking,
     windows: plan.effectiveWindows.map((w) => ({ start: w.start, end: w.end, endDayOffset: w.endDayOffset })),
+    ...(breaks.length ? { breaks } : {}),
     reasonCode: plan.denyReasonCode,
   };
 }

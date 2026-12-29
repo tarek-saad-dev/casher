@@ -10,6 +10,8 @@ export type PanelWindow = { start: string; end: string; endDayOffset: 0 | 1 };
 export type PanelPlan = {
   isWorking: boolean;
   windows: PanelWindow[];
+  /** Closed periods inside the day («بريك»). */
+  breaks?: PanelWindow[];
   reasonCode: string | null;
 };
 
@@ -152,7 +154,10 @@ const OWN_REASON_AR: Record<string, string> = {
 
 export function planLineAr(plan: PanelPlan | null, reasonAr: (code: string | null) => string | null): string {
   if (!plan) return 'مش متاح';
-  if (plan.isWorking && plan.windows.length) return formatWindowsAr(plan.windows);
+  if (plan.isWorking && plan.windows.length) {
+    const line = formatWindowsAr(plan.windows);
+    return plan.breaks?.length ? `${line} · بريك ${formatWindowsAr(plan.breaks)}` : line;
+  }
   const code = plan.reasonCode;
   const label = (code && OWN_REASON_AR[code]) || reasonAr(code);
   return label ? `مش شغال: ${label}` : 'مش شغال';
