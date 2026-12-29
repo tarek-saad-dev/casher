@@ -55,6 +55,7 @@ import { cutStoreCommerceMigration } from './061-cut-store-commerce';
 import { categoryBilingualNamesMigration } from './062-category-bilingual-names';
 import { bookingRecommendationRankMigration } from './063-booking-recommendation-rank';
 import { bookingBarberDisplayNamesMigration } from './064-booking-barber-display-names';
+import { cutStoreSalonLinkMigration } from './065-cut-store-salon-link';
 import { drvoModuleRequiredMigrationsFromManifest } from '../../../src/platform/drvo/moduleManifest';
 
 /** Ordered DRVO migration manifest — single source of truth for migration order. */
@@ -115,6 +116,7 @@ export const DRVO_MIGRATIONS: DrvoMigrationDefinition[] = [
   categoryBilingualNamesMigration,
   bookingRecommendationRankMigration,
   bookingBarberDisplayNamesMigration,
+  cutStoreSalonLinkMigration,
 ];
 
 export function assertDrvoMigrationManifestValid(): void {
