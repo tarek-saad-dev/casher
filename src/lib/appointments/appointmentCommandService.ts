@@ -684,6 +684,8 @@ export async function readAppointmentsDay(args: { branchId: number; date: string
         empId,
         empName: names.get(empId) ?? null,
         plan: plan ? summarize(plan) : null,
+        /** TEMPORARY_TRANSFER when the barber works here today on a transfer. */
+        scheduleSource: plan?.baseScheduleSource ?? null,
         changes: changes
           .filter((c) => Number(c.EmpID) === empId)
           .map((c) => ({

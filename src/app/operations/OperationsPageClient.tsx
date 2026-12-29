@@ -40,6 +40,7 @@ import {
 import type { BookingCreateSuccess } from '@/lib/operations/bookingWorkspaceSubmit';
 import { useSession } from '@/hooks/useSession';
 import { useAppointmentsPanelAvailable } from '@/components/operations/useAppointmentsPanelAvailable';
+import type { AppointmentsTransferTarget } from '@/components/operations/AppointmentsPanel';
 import {
   openBookingV2Flow,
   prefetchBookingV2Bootstrap,
@@ -218,6 +219,9 @@ export default function OperationsPage() {
   const [showScheduleModal, setShowScheduleModal] = useState(false);
   const [showTemporaryTransferModal, setShowTemporaryTransferModal] = useState(false);
   const [transferEmpId, setTransferEmpId] = useState<number | null>(null);
+  /** Set when the transfer dialog was opened from «المواعيد»: it reopens there when done. */
+  const [transferFromAppointments, setTransferFromAppointments] = useState<AppointmentsTransferTarget | 'none' | null>(null);
+  const [affectedBranchId, setAffectedBranchId] = useState<number | null>(null);
   const [showAppointments, setShowAppointments] = useState(false);
   const appointmentsPanelAvailable = useAppointmentsPanelAvailable();
   const [showAffectedBookings, setShowAffectedBookings] = useState(false);
@@ -855,9 +859,13 @@ export default function OperationsPage() {
           onAppointments={appointmentsPanelAvailable ? () => setShowAppointments(true) : undefined}
           onTemporaryTransfer={() => {
             setTransferEmpId(null);
+            setTransferFromAppointments(null);
             setShowTemporaryTransferModal(true);
           }}
-          onAffectedBookings={() => setShowAffectedBookings(true)}
+          onAffectedBookings={() => {
+            setAffectedBranchId(null);
+            setShowAffectedBookings(true);
+          }}
           affectedBookingsCount={affectedBookingsCount}
           onSettleExpired={() => setSettleConfirmOpen(true)}
           onEnableVoice={handleEnableVoice}
@@ -1082,12 +1090,16 @@ export default function OperationsPage() {
           onClose={() => setShowAppointments(false)}
           date={selectedDate}
           dateLabel={formatDateLabel(selectedDate)}
-          onTransfer={(empId) => {
+          onTransfer={(target) => {
             setShowAppointments(false);
-            setTransferEmpId(empId);
+            setTransferEmpId(target?.empId ?? null);
+            setTransferFromAppointments(target ?? 'none');
             setShowTemporaryTransferModal(true);
           }}
-          onOpenAffected={() => setShowAffectedBookings(true)}
+          onOpenAffected={(branchId) => {
+            setAffectedBranchId(branchId);
+            setShowAffectedBookings(true);
+          }}
           onChanged={() => {
             void fetchFlowBoard({ reason: 'appointments-panel' });
           }}
@@ -1096,9 +1108,27 @@ export default function OperationsPage() {
 
       <TemporaryBranchTransferModal
         open={showTemporaryTransferModal}
-        onClose={() => setShowTemporaryTransferModal(false)}
+        onClose={() => {
+          setShowTemporaryTransferModal(false);
+          if (transferFromAppointments) {
+            setTransferFromAppointments(null);
+            setShowAppointments(true);
+          }
+        }}
         workDate={selectedDate}
         initialEmpId={transferEmpId}
+        assignmentContext={
+          transferFromAppointments && transferFromAppointments !== 'none'
+            ? {
+                employeeName: transferFromAppointments.empName,
+                assignedLayerTitleAr: 'مواعيد اليوم',
+                assignedBranchName: transferFromAppointments.fromBranchName,
+                fromBranchName: transferFromAppointments.fromBranchName,
+                fromBranchId: transferFromAppointments.fromBranchId,
+                assignedHoursLabel: transferFromAppointments.hoursLabel,
+              }
+            : null
+        }
         onTransferred={() => {
           void fetchFlowBoard({ reason: 'temporary-transfer' });
           showToast('تم نقل الموظف لفرع آخر لهذا اليوم');
@@ -1107,6 +1137,7 @@ export default function OperationsPage() {
 
       <AffectedBookingsDrawer
         isOpen={showAffectedBookings}
+        branchId={affectedBranchId}
         onClose={() => setShowAffectedBookings(false)}
         businessDate={selectedDate}
         onMoved={() => {

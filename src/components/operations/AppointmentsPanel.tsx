@@ -1,7 +1,8 @@
 'use client';
 
 /**
- * «المواعيد»: one place in Operations for every change to who works when.
+ * «المواعيد»: one place in Operations for every change to who works when,
+ * at every branch the user runs (Gleem and Camp Caesar on one screen).
  * The cashier picks a barber, picks one action, fills one or two times,
  * sees what changes and which bookings it touches, then confirms.
  * Every write goes through /api/operations/appointments (preview → apply),
@@ -9,7 +10,7 @@
  * customer message or writes attendance.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ArrowRight, CalendarClock, CheckCircle2, Loader2, Store, Undo2, UserPlus } from 'lucide-react';
+import { AlertTriangle, ArrowLeftRight, ArrowRight, CalendarClock, CheckCircle2, Loader2, Store, Undo2, UserPlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -36,20 +37,38 @@ import {
   type PanelPlan,
 } from '@/lib/appointments/appointmentsPanelModel';
 
-type TeamMember = {
+type ApiMember = {
   empId: number;
   empName: string | null;
   plan: PanelPlan | null;
+  scheduleSource?: string | null;
   changes: Array<{ changeId: number; kind: string; labelAr: string; affectedCount: number; createdAt: string | null; undoneAt: string | null }>;
+};
+
+type TeamMember = ApiMember & { branchId: number; branchName: string };
+
+type BranchDay = {
+  branchId: number;
+  branchName: string;
+  active: boolean;
+  team: ApiMember[];
+  branchChanges: Array<{ changeId: number; kind: string; undoneAt: string | null }>;
 };
 
 type DayResponse = {
   ok: true;
   canManage: boolean;
-  branchId: number;
+  activeBranchId: number;
   date: string;
-  team: TeamMember[];
-  branchChanges: Array<{ changeId: number; kind: string; undoneAt: string | null }>;
+  branches: BranchDay[];
+};
+
+export type AppointmentsTransferTarget = {
+  empId: number;
+  empName: string | null;
+  fromBranchId: number;
+  fromBranchName: string;
+  hoursLabel: string;
 };
 
 type Preview = {
@@ -63,9 +82,9 @@ type Step =
   | { name: 'team' }
   | { name: 'actions'; member: TeamMember }
   | { name: 'form'; member: TeamMember; action: Exclude<PanelAction, 'transfer'> }
-  | { name: 'branch' }
-  | { name: 'review'; back: Step; command: AppointmentCommand; preview: Preview }
-  | { name: 'done'; markedBookings: number; labelAr: string };
+  | { name: 'branch'; branchId: number; branchName: string }
+  | { name: 'review'; back: Step; branchId: number; command: AppointmentCommand; preview: Preview }
+  | { name: 'done'; markedBookings: number; labelAr: string; branchId: number };
 
 async function post<T>(body: Record<string, unknown>): Promise<T> {
   const r = await fetch('/api/operations/appointments', {
@@ -90,10 +109,10 @@ interface Props {
   onClose: () => void;
   date: string;
   dateLabel: string;
-  /** Opens the existing transfer dialog for this barber. */
-  onTransfer: (empId: number) => void;
-  /** Opens the bookings that need a decision. */
-  onOpenAffected: () => void;
+  /** Opens the transfer dialog for this barber (or with no barber picked). */
+  onTransfer: (target: AppointmentsTransferTarget | null) => void;
+  /** Opens the bookings that need a decision, at that branch. */
+  onOpenAffected: (branchId: number) => void;
   /** Called after every confirmed change, so the board reloads. */
   onChanged: () => void;
 }
@@ -112,7 +131,7 @@ export function AppointmentsPanel({ open, onClose, date, dateLabel, onTransfer, 
     setLoading(true);
     setError(null);
     try {
-      const r = await fetch(`/api/operations/appointments?date=${encodeURIComponent(date)}`, { cache: 'no-store' });
+      const r = await fetch(`/api/operations/appointments?date=${encodeURIComponent(date)}&scope=all`, { cache: 'no-store' });
       const data = (await r.json().catch(() => ({}))) as DayResponse & { error?: string };
       if (!r.ok || !data.ok) throw new Error(data.error || 'مش قادر أجيب مواعيد اليوم');
       setDay(data);
@@ -134,12 +153,12 @@ export function AppointmentsPanel({ open, onClose, date, dateLabel, onTransfer, 
     setStep(s);
   };
 
-  const review = async (command: AppointmentCommand, back: Step) => {
+  const review = async (command: AppointmentCommand, back: Step, branchId: number) => {
     setBusy(true);
     setError(null);
     try {
-      const res = await post<{ preview: Preview }>({ action: 'preview', command: toRequestCommand(command) });
-      setStep({ name: 'review', back, command, preview: res.preview });
+      const res = await post<{ preview: Preview }>({ action: 'preview', branchId, command: toRequestCommand(command) });
+      setStep({ name: 'review', back, branchId, command, preview: res.preview });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'حصلت مشكلة');
     } finally {
@@ -147,16 +166,17 @@ export function AppointmentsPanel({ open, onClose, date, dateLabel, onTransfer, 
     }
   };
 
-  const confirm = async (command: AppointmentCommand, preview: Preview) => {
+  const confirm = async (command: AppointmentCommand, preview: Preview, branchId: number) => {
     setBusy(true);
     setError(null);
     try {
       const res = await post<{ markedBookings: number }>({
         action: 'apply',
+        branchId,
         command: toRequestCommand(command),
         previewToken: preview.previewToken,
       });
-      setStep({ name: 'done', markedBookings: res.markedBookings ?? 0, labelAr: preview.labelAr });
+      setStep({ name: 'done', markedBookings: res.markedBookings ?? 0, labelAr: preview.labelAr, branchId });
       onChanged();
       void load();
     } catch (e) {
@@ -166,11 +186,11 @@ export function AppointmentsPanel({ open, onClose, date, dateLabel, onTransfer, 
     }
   };
 
-  const undo = async (changeId: number) => {
+  const undo = async (changeId: number, branchId: number) => {
     setBusy(true);
     setError(null);
     try {
-      await post({ action: 'undo', changeId });
+      await post({ action: 'undo', changeId, branchId });
       onChanged();
       await load();
     } catch (e) {
@@ -180,17 +200,44 @@ export function AppointmentsPanel({ open, onClose, date, dateLabel, onTransfer, 
     }
   };
 
-  const team = useMemo(
+  const branches = useMemo(
     () =>
-      [...(day?.team ?? [])].sort((a, b) => Number(b.plan?.isWorking ?? false) - Number(a.plan?.isWorking ?? false)),
+      (day?.branches ?? []).map((b) => ({
+        ...b,
+        team: [...b.team]
+          .map((m): TeamMember => ({ ...m, branchId: b.branchId, branchName: b.branchName }))
+          .sort((x, y) => Number(y.plan?.isWorking ?? false) - Number(x.plan?.isWorking ?? false)),
+      })),
     [day],
   );
+  const team = useMemo(() => branches.flatMap((b) => b.team), [branches]);
+  const activeBranch = branches.find((b) => b.active) ?? branches[0] ?? null;
+  const multiBranch = branches.length > 1;
+  /** Barbers who work at two branches on this date (a split day). */
+  const inBoth = useMemo(() => {
+    const seen = new Map<number, number>();
+    for (const m of team) if (m.plan?.isWorking) seen.set(m.empId, (seen.get(m.empId) ?? 0) + 1);
+    return new Set([...seen].filter(([, n]) => n > 1).map(([id]) => id));
+  }, [team]);
+  const otherBranchName = (branchId: number) => branches.find((b) => b.branchId !== branchId)?.branchName ?? 'فرع تاني';
+  const transferTarget = (m: TeamMember): AppointmentsTransferTarget => ({
+    empId: m.empId,
+    empName: m.empName,
+    fromBranchId: m.branchId,
+    fromBranchName: m.branchName,
+    hoursLabel: planLineAr(m.plan, reasonAr),
+  });
+  const memberTag = (m: TeamMember): string | null => {
+    if (inBoth.has(m.empId)) return 'في الفرعين النهارده';
+    if (m.scheduleSource === 'TEMPORARY_TRANSFER') return 'منقول هنا النهارده';
+    return null;
+  };
 
   const title =
     step.name === 'actions' || step.name === 'form'
       ? step.member.empName ?? 'الحلاق'
       : step.name === 'branch'
-        ? 'الفرع في اليوم ده'
+        ? `${step.branchName} في اليوم ده`
         : step.name === 'review'
           ? 'راجع قبل التأكيد'
           : 'المواعيد';
@@ -206,7 +253,13 @@ export function AppointmentsPanel({ open, onClose, date, dateLabel, onTransfer, 
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-xl gap-3 p-4 sm:p-5" dir="rtl">
+      <DialogContent
+        className={cn(
+          'gap-3 p-4 sm:p-5 max-h-[92dvh] overflow-y-auto',
+          step.name === 'team' && multiBranch ? 'sm:max-w-5xl' : 'sm:max-w-xl',
+        )}
+        dir="rtl"
+      >
         <DialogHeader className="text-start">
           <div className="flex items-center gap-2">
             {backTarget && (
@@ -245,13 +298,14 @@ export function AppointmentsPanel({ open, onClose, date, dateLabel, onTransfer, 
                 }
                 setSentence('');
                 if (r.kind === 'branch') {
+                  if (!activeBranch) return;
                   setBranchForm({ closed: r.closed, open: r.open, close: r.close, note: '' });
-                  goTo({ name: 'branch' });
+                  goTo({ name: 'branch', branchId: activeBranch.branchId, branchName: activeBranch.branchName });
                   return;
                 }
                 const member = team.find((m) => m.empId === r.empId)!;
                 if (r.action === 'transfer') {
-                  onTransfer(member.empId);
+                  onTransfer(transferTarget(member));
                   return;
                 }
                 if (r.action === 'last_day' && !day?.canManage) {
@@ -278,82 +332,121 @@ export function AppointmentsPanel({ open, onClose, date, dateLabel, onTransfer, 
                 <Loader2 className="size-4 animate-spin" /> بجيب مواعيد اليوم
               </div>
             )}
-            {team.map((m) => {
-              const working = Boolean(m.plan?.isWorking && m.plan.windows.length);
-              const live = m.changes.filter((c) => !c.undoneAt);
-              return (
-                <div key={m.empId} className="rounded-xl border border-border bg-card">
-                  <button
-                    type="button"
-                    onClick={() => goTo({ name: 'actions', member: m })}
-                    className="flex min-h-14 w-full items-center gap-3 px-3 py-2 text-start hover:bg-muted/40"
-                  >
-                    <span
-                      className={cn('size-2.5 shrink-0 rounded-full', working ? 'bg-emerald-500' : 'bg-muted-foreground/50')}
-                      aria-hidden
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-base font-semibold text-foreground">{m.empName ?? `#${m.empId}`}</span>
-                      <span className={cn('block text-sm', working ? 'text-foreground/80' : 'text-muted-foreground')}>
-                        {!working && live.find((c) => c.kind === 'mark_out')
-                          ? live.find((c) => c.kind === 'mark_out')!.labelAr
-                          : planLineAr(m.plan, reasonAr)}
+            {multiBranch && (
+              <Button
+                type="button"
+                variant="outline"
+                className="h-12 justify-start gap-2 text-base font-semibold"
+                onClick={() => onTransfer(null)}
+              >
+                <ArrowLeftRight className="size-4" /> انقل حلاق من فرع لفرع
+              </Button>
+            )}
+            <div className={cn('grid gap-4', multiBranch && 'lg:grid-cols-2')}>
+              {branches.map((b) => (
+                <section key={b.branchId} aria-label={b.branchName} className="flex flex-col gap-2">
+                  {multiBranch && (
+                    <h3 className="flex items-center gap-2 pt-1 text-base font-bold text-foreground">
+                      <Store className="size-4" /> {b.branchName}
+                      <span className="text-sm font-medium text-muted-foreground">
+                        {b.team.filter((m) => m.plan?.isWorking && m.plan.windows.length).length} شغالين
                       </span>
-                    </span>
-                    <span className="shrink-0 text-sm font-medium text-primary">غيّر</span>
-                  </button>
-                  {live.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 border-t border-border/60 px-3 py-2">
-                      {live.map((c) => (
-                        <span
-                          key={c.changeId}
-                          className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-foreground"
-                        >
-                          {c.labelAr}
-                          {day?.canManage && (
+                    </h3>
+                  )}
+                  {b.team.map((m) => {
+                    const working = Boolean(m.plan?.isWorking && m.plan.windows.length);
+                    const live = m.changes.filter((c) => !c.undoneAt);
+                    const tag = memberTag(m);
+                    return (
+                      <div key={`${b.branchId}-${m.empId}`} className="rounded-xl border border-border bg-card">
+                        <div className="flex min-h-14 w-full items-center gap-2 px-3 py-2">
+                          <button
+                            type="button"
+                            onClick={() => goTo({ name: 'actions', member: m })}
+                            className="flex min-w-0 flex-1 items-center gap-3 text-start"
+                          >
+                            <span
+                              className={cn('size-2.5 shrink-0 rounded-full', working ? 'bg-emerald-500' : 'bg-muted-foreground/50')}
+                              aria-hidden
+                            />
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-base font-semibold text-foreground">{m.empName ?? `#${m.empId}`}</span>
+                              <span className={cn('block text-sm', working ? 'text-foreground/80' : 'text-muted-foreground')}>
+                                {!working && live.find((c) => c.kind === 'mark_out')
+                                  ? live.find((c) => c.kind === 'mark_out')!.labelAr
+                                  : planLineAr(m.plan, reasonAr)}
+                              </span>
+                              {tag && <span className="mt-0.5 block text-xs font-semibold text-primary">{tag}</span>}
+                            </span>
+                            <span className="shrink-0 text-sm font-medium text-primary">غيّر</span>
+                          </button>
+                          {multiBranch && (
                             <button
                               type="button"
-                              className="ms-1 inline-flex items-center gap-0.5 text-xs font-semibold text-primary"
-                              onClick={() => void undo(c.changeId)}
-                              disabled={busy}
-                              aria-label={`تراجع عن ${c.labelAr}`}
+                              onClick={() => onTransfer(transferTarget(m))}
+                              className="inline-flex h-10 shrink-0 items-center gap-1 rounded-lg border border-border px-2.5 text-sm font-semibold text-foreground hover:bg-muted/40"
+                              aria-label={`انقل ${m.empName ?? ''} لـ ${otherBranchName(b.branchId)}`}
                             >
-                              <Undo2 className="size-3" /> تراجع
+                              <ArrowLeftRight className="size-3.5" /> انقل
                             </button>
                           )}
-                        </span>
-                      ))}
-                    </div>
+                        </div>
+                        {live.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5 border-t border-border/60 px-3 py-2">
+                            {live.map((c) => (
+                              <span
+                                key={c.changeId}
+                                className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-foreground"
+                              >
+                                {c.labelAr}
+                                {day?.canManage && (
+                                  <button
+                                    type="button"
+                                    className="ms-1 inline-flex items-center gap-0.5 text-xs font-semibold text-primary"
+                                    onClick={() => void undo(c.changeId, b.branchId)}
+                                    disabled={busy}
+                                    aria-label={`تراجع عن ${c.labelAr}`}
+                                  >
+                                    <Undo2 className="size-3" /> تراجع
+                                  </button>
+                                )}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                  {!b.team.length && (
+                    <p className="py-4 text-center text-sm text-muted-foreground">مفيش حلاقين في {multiBranch ? b.branchName : 'الفرع ده'} في اليوم ده</p>
                   )}
-                </div>
-              );
-            })}
-            {day && !team.length && (
-              <p className="py-6 text-center text-sm text-muted-foreground">مفيش حلاقين في الفرع ده في اليوم ده</p>
-            )}
-            {day?.canManage && day.branchId ? (
-              <a
-                href={`/admin/branches/${day.branchId}/setup/employees`}
-                className="mt-1 flex h-12 items-center gap-2 rounded-lg border border-border bg-card px-3 text-base font-medium text-foreground hover:bg-muted/40"
-              >
-                <UserPlus className="size-4" /> حلاق جديد في الفرع
-              </a>
-            ) : null}
-            <Button
-              type="button"
-              variant="outline"
-              className="h-12 justify-start gap-2 text-base"
-              onClick={() => goTo({ name: 'branch' })}
-            >
-              <Store className="size-4" /> الفرع في اليوم ده: مقفول أو ساعات مختلفة
-            </Button>
+                  {day?.canManage ? (
+                    <a
+                      href={`/admin/branches/${b.branchId}/setup/employees`}
+                      className="flex h-12 items-center gap-2 rounded-lg border border-border bg-card px-3 text-base font-medium text-foreground hover:bg-muted/40"
+                    >
+                      <UserPlus className="size-4" /> حلاق جديد في {multiBranch ? b.branchName : 'الفرع'}
+                    </a>
+                  ) : null}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="h-12 justify-start gap-2 text-base"
+                    onClick={() => goTo({ name: 'branch', branchId: b.branchId, branchName: b.branchName })}
+                  >
+                    <Store className="size-4" /> {multiBranch ? b.branchName : 'الفرع'} في اليوم ده: مقفول أو ساعات مختلفة
+                  </Button>
+                </section>
+              ))}
+            </div>
           </div>
         )}
 
         {step.name === 'actions' && (
           <div className="flex flex-col gap-3">
             <p className="rounded-lg bg-muted/50 px-3 py-2 text-sm text-foreground">
-              النهارده: {planLineAr(step.member.plan, reasonAr)}
+              {multiBranch ? `في ${step.member.branchName}: ` : 'النهارده: '}
+              {planLineAr(step.member.plan, reasonAr)}
             </p>
             <div className="grid grid-cols-2 gap-2">
               {PANEL_ACTIONS.filter((a) => a.id !== 'last_day' || day?.canManage).map((a) => (
@@ -363,7 +456,7 @@ export function AppointmentsPanel({ open, onClose, date, dateLabel, onTransfer, 
                   className="flex min-h-16 flex-col items-start justify-center rounded-xl border border-border bg-card px-3 py-2 text-start hover:border-primary/50 hover:bg-primary/5"
                   onClick={() => {
                     if (a.id === 'transfer') {
-                      onTransfer(step.member.empId);
+                      onTransfer(transferTarget(step.member));
                       return;
                     }
                     setForm(EMPTY_FORM);
@@ -391,7 +484,7 @@ export function AppointmentsPanel({ open, onClose, date, dateLabel, onTransfer, 
                 setError(built.errorAr);
                 return;
               }
-              void review(built.command, step);
+              void review(built.command, step, step.member.branchId);
             }}
           />
         )}
@@ -436,7 +529,7 @@ export function AppointmentsPanel({ open, onClose, date, dateLabel, onTransfer, 
                   setError(built.errorAr);
                   return;
                 }
-                void review(built.command, { name: 'branch' });
+                void review(built.command, step, step.branchId);
               }}
             >
               {busy ? <Loader2 className="size-4 animate-spin" /> : null} شوف هيغيّر إيه
@@ -497,7 +590,7 @@ export function AppointmentsPanel({ open, onClose, date, dateLabel, onTransfer, 
               type="button"
               className="h-12 text-base font-bold"
               disabled={busy}
-              onClick={() => void confirm(step.command, step.preview)}
+              onClick={() => void confirm(step.command, step.preview, step.branchId)}
             >
               {busy ? <Loader2 className="size-4 animate-spin" /> : null} أكّد
             </Button>
@@ -515,7 +608,7 @@ export function AppointmentsPanel({ open, onClose, date, dateLabel, onTransfer, 
                 className="h-11 gap-2 border-amber-500/60 text-foreground"
                 onClick={() => {
                   onClose();
-                  onOpenAffected();
+                  onOpenAffected(step.branchId);
                 }}
               >
                 <AlertTriangle className="size-4 text-amber-600" />

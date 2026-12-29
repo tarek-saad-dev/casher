@@ -30,7 +30,7 @@ export const PANEL_ACTIONS: Array<{ id: PanelAction; labelAr: string; hintAr: st
   { id: 'late_start', labelAr: 'هيتأخر', hintAr: 'يبدأ متأخر' },
   { id: 'early_leave', labelAr: 'هيمشي بدري', hintAr: 'يخلص بدري' },
   { id: 'block_time', labelAr: 'بريك', hintAr: 'يقفل فترة جوه اليوم' },
-  { id: 'transfer', labelAr: 'فرع تاني', hintAr: 'اليوم كله أو جزء منه' },
+  { id: 'transfer', labelAr: 'انقل لفرع تاني', hintAr: 'اليوم كله أو جزء منه' },
   { id: 'extra_work', labelAr: 'جاي زيادة', hintAr: 'يوم إجازته أو ساعات زيادة' },
   { id: 'set_day_hours', labelAr: 'ساعات مختلفة', hintAr: 'ساعات اليوم من الأول' },
   { id: 'last_day', labelAr: 'آخر يوم ليه', hintAr: 'ساب الشغل، للمدير بس' },

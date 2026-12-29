@@ -72,6 +72,8 @@ type Props = {
   isOpen: boolean;
   onClose: () => void;
   businessDate: string;
+  /** Another branch's list (the appointments screen covers every branch); default the active one. */
+  branchId?: number | null;
   onMoved?: () => void;
 };
 
@@ -110,6 +112,7 @@ export function AffectedBookingsDrawer({
   isOpen,
   onClose,
   businessDate,
+  branchId = null,
   onMoved,
 }: Props) {
   const [loading, setLoading] = useState(false);
@@ -144,6 +147,7 @@ export function AffectedBookingsDrawer({
     setError(null);
     try {
       const sp = new URLSearchParams();
+      if (branchId) sp.set('branchId', String(branchId));
       if (future) sp.set('future', '1');
       else sp.set('date', businessDate);
       if (unresolvedOnly) sp.set('unresolved', '1');
@@ -176,6 +180,7 @@ export function AffectedBookingsDrawer({
     }
   }, [
     businessDate,
+    branchId,
     future,
     unresolvedOnly,
     whatsappFailed,

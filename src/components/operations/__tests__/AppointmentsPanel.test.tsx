@@ -4,15 +4,31 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { AppointmentsPanel } from '@/components/operations/AppointmentsPanel';
 
 const DATE = '2026-12-28';
-const day = {
-  ok: true,
-  canManage: true,
+const branch3 = {
   branchId: 3,
-  date: DATE,
+  branchName: 'كامب سيزر',
+  active: true,
   team: [
     { empId: 5, empName: 'أحمد', plan: { isWorking: true, windows: [{ start: '12:00', end: '22:00', endDayOffset: 0 }], reasonCode: null }, changes: [] },
     { empId: 6, empName: 'محمود', plan: { isWorking: false, windows: [], reasonCode: 'DAY_CLOSED_BY_ADJUSTMENT' },
       changes: [{ changeId: 9, kind: 'mark_out', labelAr: 'مش جاي: تعبان', affectedCount: 0, createdAt: null, undoneAt: null }] },
+  ],
+  branchChanges: [],
+};
+const day: { ok: true; canManage: boolean; activeBranchId: number; date: string; branches: Array<typeof branch3> } = {
+  ok: true,
+  canManage: true,
+  activeBranchId: 3,
+  date: DATE,
+  branches: [branch3],
+};
+const branch1 = {
+  branchId: 1,
+  branchName: 'جليم',
+  active: false,
+  team: [
+    { empId: 8, empName: 'كريم', plan: { isWorking: true, windows: [{ start: '16:00', end: '02:00', endDayOffset: 1 }], reasonCode: null }, changes: [] },
+    { empId: 5, empName: 'أحمد', plan: { isWorking: true, windows: [{ start: '23:00', end: '02:00', endDayOffset: 1 }], reasonCode: null }, changes: [] },
   ],
   branchChanges: [],
 };
@@ -78,8 +94,8 @@ describe('AppointmentsPanel', () => {
     const onTransfer = vi.fn();
     render(<AppointmentsPanel open date={DATE} dateLabel="الاتنين" onClose={() => {}} onTransfer={onTransfer} onOpenAffected={() => {}} onChanged={() => {}} />);
     fireEvent.click(await screen.findByText('أحمد'));
-    fireEvent.click(screen.getByText('فرع تاني'));
-    expect(onTransfer).toHaveBeenCalledWith(5);
+    fireEvent.click(screen.getByText('انقل لفرع تاني'));
+    expect(onTransfer).toHaveBeenCalledWith(expect.objectContaining({ empId: 5, fromBranchId: 3, fromBranchName: 'كامب سيزر' }));
   });
 
   it('a missing time is caught before asking the server', async () => {
@@ -109,5 +125,48 @@ describe('AppointmentsPanel', () => {
     expect(screen.queryByText('آخر يوم ليه')).toBeNull();
     expect(screen.queryByText('حلاق جديد في الفرع')).toBeNull();
     (day as { canManage: boolean }).canManage = true;
+  });
+
+  it('shows both branches on one screen, and changes the other branch without switching', async () => {
+    day.branches = [branch3, branch1];
+    const calls = mockFetch();
+    const onTransfer = vi.fn();
+    const onOpenAffected = vi.fn();
+    render(<AppointmentsPanel open date={DATE} dateLabel="الاتنين" onClose={() => {}} onTransfer={onTransfer} onOpenAffected={onOpenAffected} onChanged={() => {}} />);
+    expect(await screen.findByText('كريم')).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'جليم' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'كامب سيزر' })).toBeTruthy();
+    expect(calls[0].url).toContain('scope=all');
+    // أحمد works at both branches today.
+    expect(screen.getAllByText('في الفرعين النهارده').length).toBe(2);
+    // One tap moves a barber to the other branch.
+    fireEvent.click(screen.getByLabelText('انقل كريم لـ كامب سيزر'));
+    expect(onTransfer).toHaveBeenCalledWith(expect.objectContaining({ empId: 8, fromBranchId: 1, fromBranchName: 'جليم' }));
+    fireEvent.click(screen.getByText('انقل حلاق من فرع لفرع'));
+    expect(onTransfer).toHaveBeenLastCalledWith(null);
+    // A change at Gleem goes to Gleem.
+    fireEvent.click(screen.getByText('كريم'));
+    fireEvent.click(screen.getByText('هيتأخر'));
+    fireEvent.change(document.querySelector('input[type="time"]') as HTMLInputElement, { target: { value: '17:00' } });
+    fireEvent.click(screen.getByText('شوف هيغيّر إيه'));
+    await screen.findByText('أكّد');
+    expect(calls.find((c) => c.body?.action === 'preview')?.body).toMatchObject({ branchId: 1, command: { kind: 'late_start', empId: 8 } });
+    fireEvent.click(screen.getByText('أكّد'));
+    await waitFor(() => expect(calls.find((c) => c.body?.action === 'apply')?.body?.branchId).toBe(1));
+    fireEvent.click(await screen.findByText('افتح الحجز اللي محتاج إجراء'));
+    expect(onOpenAffected).toHaveBeenCalledWith(1);
+    day.branches = [branch3];
+  });
+
+  it('the branch row of each branch changes that branch', async () => {
+    day.branches = [branch3, branch1];
+    const calls = mockFetch();
+    render(<AppointmentsPanel open date={DATE} dateLabel="الاتنين" onClose={() => {}} onTransfer={() => {}} onOpenAffected={() => {}} onChanged={() => {}} />);
+    fireEvent.click(await screen.findByText('جليم في اليوم ده: مقفول أو ساعات مختلفة'));
+    fireEvent.click(screen.getByText('مقفول اليوم كله'));
+    fireEvent.click(screen.getByText('شوف هيغيّر إيه'));
+    await screen.findByText('أكّد');
+    expect(calls.find((c) => c.body?.action === 'preview')?.body).toMatchObject({ branchId: 1, command: { kind: 'branch_day', closed: true } });
+    day.branches = [branch3];
   });
 });
