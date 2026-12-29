@@ -18,6 +18,7 @@ import { listPublicBarberPicks, listTrialsForClient, loadMemberLastVisit, markTr
 import { parseListingInput, saveListing } from '../admin.service';
 import { CommerceRuleError } from '../model';
 import { clientsForPhones } from '../posPickup.service';
+import { parseReportDays, storeReport } from '../report.service';
 
 const enabled = process.env.CI === 'true' && process.env.CUT_STORE_EPHEMERAL_SQL === '1' &&
   process.env.CUT_STORE_EPHEMERAL_HOST === '127.0.0.1' && !!process.env.CUT_STORE_EPHEMERAL_SA_PASSWORD &&
@@ -161,5 +162,15 @@ describe.skipIf(!enabled)('CUT STORE salon link in disposable SQL Server 2022', 
       .query(`INSERT dbo.TblClient VALUES (9, N'+201000000009', @t), (10, N'01000000010', @t), (11, N'201000000010', @t), (12, N'01000000012', @o)`);
     const m = await clientsForPhones(pool, T, ['01000000007', '+20 100 000 0009', '01000000010', '01000000012', 'not a phone']);
     expect([...m.entries()].sort()).toEqual([['01000000007', 7], ['01000000009', 9]]);
+  });
+  it('the report counts products used on a visit and tried products the customer bought later', async () => {
+    await pool.request().query(`INSERT dbo.TblinvServHead VALUES (5003, N'مبيعات', CAST(GETDATE() AS date), 7, 3);
+      INSERT dbo.TblinvServDetail(invID,invType,ProID,EmpID,ProType) VALUES (5003,N'مبيعات',101,NULL,N'pro');`);
+    expect(parseReportDays('7')).toBe(7);
+    expect(parseReportDays('365')).toBe(30);
+    const r = await storeReport(T, 30);
+    expect(r.orders).toEqual({ total: 0, done: 0, open: 0, lost: 0, revenue: 0, withCustomer: 0 });
+    expect(r.salon).toEqual({ visits: 1, visitProducts: 3, boughtAfterVisit: 1, trialsRequested: 2, trialsTried: 1, boughtAfterTry: 1 });
+    expect((await storeReport(OTHER_T, 30)).salon).toEqual({ visits: 0, visitProducts: 0, boughtAfterVisit: 0, trialsRequested: 0, trialsTried: 0, boughtAfterTry: 0 });
   });
 });
