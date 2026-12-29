@@ -125,7 +125,7 @@ async function main() {
           console.log(`  preview ${c.label}: ok, ${p.employees.length} barber(s), ${changed} changed, ${p.affected.length} affected (${Date.now() - t0} ms)`);
         } catch (err) {
           const e = err as { code?: string; message?: string };
-          if (e?.code) console.log(`  preview ${c.label}: refused ${e.code}`);
+          if (e?.code) console.log(`  preview ${c.label}: refused ${e.code}${c.cmd.kind === 'split_day' ? ` (${e.message})` : ''}`);
           else { failures++; console.log(`  preview ${c.label}: FAILED ${e?.message?.slice(0, 200)}`); }
         }
       }
