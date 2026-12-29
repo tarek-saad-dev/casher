@@ -680,6 +680,9 @@ const SPLIT_ALLOWED_TRANSFER_BLOCKERS = new Set([
   'TEMPORARY_TRANSFER_HAS_SOURCE_BOOKINGS',
   // The transfer adds the destination assignment itself.
   'EMPLOYEE_NOT_ASSIGNED_TO_BRANCH',
+  // A setup note only: every active barber can do every active service
+  // (employeeServiceEligibility), so the other branch still books him.
+  'EMPLOYEE_BOOKING_SERVICES_REQUIRED',
 ]);
 
 type SplitPrepared = {
@@ -741,14 +744,6 @@ async function prepareSplitDay(cmd: SplitDayCommand, homeBranchId: number): Prom
     );
   }
   const hard = transfer.blockers.filter((b) => !SPLIT_ALLOWED_TRANSFER_BLOCKERS.has(b.code));
-  if (hard.some((b) => b.code === 'EMPLOYEE_BOOKING_SERVICES_REQUIRED')) {
-    // His services are not saved at either branch, so the other branch could not book him.
-    throw new AppointmentCommandError(
-      'TRANSFER_BLOCKED',
-      `خدماته مش متسجلة في ${dest.shortName || dest.branchName}. سجّلها مرة واحدة من «حلاق جديد في ${dest.shortName || dest.branchName}» وبعدين قسّم اليوم.`,
-      409,
-    );
-  }
   if (hard.length) throw new AppointmentCommandError('TRANSFER_BLOCKED', hard[0].message, 409);
   if (transfer.activeTransfer) {
     throw new AppointmentCommandError(
