@@ -2,9 +2,11 @@
  * Appointments screen API (Operations).
  *
  * GET  ?date=YYYY-MM-DD           → the team's day at the active branch
- * POST { action: 'preview', command }                 → before/after + affected
- * POST { action: 'apply', command, previewToken }     → write, flag affected bookings, log
- * POST { action: 'undo', changeId }                   → cancel a logged change
+ * GET  ?date=YYYY-MM-DD&scope=all → the same for every branch this user may operate
+ * POST { action: 'preview', command, branchId? }                 → before/after + affected
+ * POST { action: 'apply', command, previewToken, branchId? }     → write, flag affected bookings, log
+ * POST { action: 'undo', changeId, branchId? }                   → cancel a logged change
+ * branchId defaults to the active branch; another branch must be one the screen lists.
  *
  * Off unless APPOINTMENTS_PANEL_ENABLED=true. No customer message is sent here.
  */
@@ -24,6 +26,7 @@ import {
   readAppointmentsDay,
   undoAppointmentChange,
 } from '@/lib/appointments/appointmentCommandService';
+import { listAppointmentsBranches, resolveAppointmentsBranch } from '@/lib/appointments/appointmentsBranchScope';
 
 export const runtime = 'nodejs';
 
@@ -52,8 +55,20 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ ok: false, code: 'INVALID_DATE', error: 'التاريخ غير صالح' }, { status: 400 });
   }
   try {
+    const canManage = isManager(auth.roles, auth.isSuperAdmin);
+    if (new URL(req.url).searchParams.get('scope') === 'all') {
+      const list = await listAppointmentsBranches(branch, auth.isSuperAdmin === true);
+      const days = await Promise.all(list.map((b) => readAppointmentsDay({ branchId: b.branchId, date })));
+      return NextResponse.json({
+        ok: true,
+        canManage,
+        activeBranchId: branch.branchId,
+        date,
+        branches: list.map((b, i) => ({ ...days[i], branchName: b.branchName, active: b.active })),
+      });
+    }
     const day = await readAppointmentsDay({ branchId: branch.branchId, date });
-    return NextResponse.json({ ok: true, canManage: isManager(auth.roles, auth.isSuperAdmin), ...day });
+    return NextResponse.json({ ok: true, canManage, ...day });
   } catch (err) {
     return fail(err);
   }
@@ -75,6 +90,10 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    const branchId = await resolveAppointmentsBranch(branch, auth.isSuperAdmin === true, body.branchId);
+    if (branchId == null) {
+      return NextResponse.json({ ok: false, code: 'FORBIDDEN', error: 'مش مسموحلك تغيّر في الفرع ده' }, { status: 403 });
+    }
     if (body.action === 'undo') {
       const changeId = Number(body.changeId);
       if (!Number.isInteger(changeId) || changeId <= 0) {
@@ -83,10 +102,13 @@ export async function POST(req: NextRequest) {
       if (!manager) {
         return NextResponse.json({ ok: false, code: 'FORBIDDEN', error: 'التراجع للمدير' }, { status: 403 });
       }
-      return NextResponse.json(await undoAppointmentChange({ changeId, branchId: branch.branchId, actorUserId: auth.userId }));
+      return NextResponse.json(await undoAppointmentChange({ changeId, branchId, actorUserId: auth.userId }));
     }
 
     const command = parseAppointmentCommand(body.command);
+    if (command.kind === 'split_day' && (await resolveAppointmentsBranch(branch, auth.isSuperAdmin === true, command.toBranchId)) == null) {
+      return NextResponse.json({ ok: false, code: 'FORBIDDEN', error: 'مش مسموحلك تنقل للفرع ده' }, { status: 403 });
+    }
     if (!canRunAppointmentCommand(command, manager, getCairoBusinessDate())) {
       return NextResponse.json(
         { ok: false, code: 'FORBIDDEN', error: 'الكاشير يغيّر النهارده بس، والباقي للمدير' },
@@ -95,7 +117,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (body.action === 'preview') {
-      return NextResponse.json({ ok: true, preview: await previewAppointmentCommand({ command, branchId: branch.branchId }) });
+      return NextResponse.json({ ok: true, preview: await previewAppointmentCommand({ command, branchId }) });
     }
     if (body.action === 'apply') {
       if (typeof body.previewToken !== 'string' || !body.previewToken) {
@@ -104,7 +126,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         await applyAppointmentCommand({
           command,
-          branchId: branch.branchId,
+          branchId,
           actorUserId: auth.userId,
           previewToken: body.previewToken,
         }),

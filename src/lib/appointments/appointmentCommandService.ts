@@ -33,13 +33,23 @@ import { getCairoBusinessDate, SALON_TZ } from '@/lib/businessDate';
 import { salonDateTimeToMs } from '@/lib/publicBookingHelpers';
 import type { BranchDayHours } from '@/lib/availability/branchDayHours';
 import { applyLastDay, prepareLastDay, undoLastDay } from '@/lib/appointments/lastDayCommand';
+import { getBranchById } from '@/lib/branch/repository';
+import { loadEmployeeDayPlanInputsBatch as loadInputsForBranch } from '@/lib/availability/loadEmployeeDayPlanInputsBatch';
+import { splitDayTransferPlanningEnabled, splitDayTravelBufferMinutes } from '@/lib/availability/splitDayTransferPlanning';
+import {
+  cancelTemporaryBranchTransfer,
+  createTemporaryBranchTransfer,
+  previewTemporaryBranchTransfer,
+} from '@/lib/hr/temporaryBranchTransfer';
 import {
   AppointmentCommandError,
   COMMAND_LABEL_AR,
   findAffectedOccupancy,
   planAdjustmentForCommand,
   simulateDayPlan,
+  splitDayPlan,
   type AppointmentCommand,
+  type SplitDayCommand,
   type EmployeeCommand,
   type OccupiedInterval,
   type PlannedAdjustment,
@@ -84,12 +94,16 @@ function salonHhmm(ms: number): { date: string; hhmm: string } {
   return { date: `${get('year')}-${get('month')}-${get('day')}`, hhmm: `${hh}:${get('minute')}` };
 }
 
+/** Reason code of the time a split day spends at the other branch (not a break). */
+export const SPLIT_DAY_AWAY = 'SPLIT_DAY_AWAY';
+
 /** The blocked intervals that fall inside a working window, as salon-time windows. */
 export function breaksForPlan(plan: Pick<EmployeeDayPlan, 'businessDate' | 'effectiveWindows' | 'effSched'>): NonNullable<PlanSummary['breaks']> {
   const blocks = plan.effSched?.blockedIntervals ?? [];
   if (!blocks.length || !plan.effectiveWindows.length) return [];
   const out: NonNullable<PlanSummary['breaks']> = [];
   for (const b of [...blocks].sort((x, y) => x.startMs - y.startMs)) {
+    if (String(b.reason ?? '').includes(SPLIT_DAY_AWAY)) continue;
     for (const w of plan.effectiveWindows) {
       const startMs = Math.max(b.startMs, w.startMs);
       const endMs = Math.min(b.endMs, w.endMs);
@@ -398,6 +412,7 @@ export async function previewAppointmentCommand(args: {
   branchId: number;
 }): Promise<AppointmentPreview> {
   if (args.command.kind === 'last_day') return (await prepareLastDay(args.command, args.branchId)).preview;
+  if (args.command.kind === 'split_day') return (await prepareSplitDay(args.command, args.branchId)).preview;
   return (await prepare(args.command, args.branchId)).preview;
 }
 
@@ -466,9 +481,11 @@ async function changeLogTableExists(db: Db): Promise<boolean> {
 
 async function writeChangeLog(db: Db, args: {
   preview: AppointmentPreview;
-  refTable: 'TblEmpDailyAdjustment' | 'TblBranchExceptionalHours';
+  refTable: 'TblEmpDailyAdjustment' | 'TblBranchExceptionalHours' | 'TblEmpTemporaryBranchTransfer';
   refId: number;
   actorUserId: number;
+  /** Replaces the after snapshot (split day keeps the ids it wrote here). */
+  after?: unknown;
 }): Promise<number | null> {
   if (!(await changeLogTableExists(db))) return null;
   const cmd = args.preview.command;
@@ -480,7 +497,7 @@ async function writeChangeLog(db: Db, args: {
     .input('kind', sql.VarChar(32), cmd.kind)
     .input('command', sql.NVarChar(sql.MAX), JSON.stringify(cmd))
     .input('before', sql.NVarChar(sql.MAX), JSON.stringify(args.preview.employees.map((e) => ({ empId: e.empId, ...e.before }))))
-    .input('after', sql.NVarChar(sql.MAX), JSON.stringify(args.preview.employees.map((e) => ({ empId: e.empId, ...e.after }))))
+    .input('after', sql.NVarChar(sql.MAX), JSON.stringify(args.after ?? args.preview.employees.map((e) => ({ empId: e.empId, ...e.after }))))
     .input('affected', sql.Int, args.preview.affected.length)
     .input('refTable', sql.VarChar(64), args.refTable)
     .input('refId', sql.BigInt, args.refId)
@@ -503,6 +520,9 @@ export async function applyAppointmentCommand(args: {
   if (args.command.kind === 'last_day') {
     const r = await applyLastDay({ cmd: args.command, branchId: args.branchId, actorUserId: args.actorUserId, previewToken: args.previewToken });
     return { ok: true, preview: r.preview, adjustmentId: null, branchDayHoursId: null, changeId: r.changeId, markedBookings: r.markedBookings };
+  }
+  if (args.command.kind === 'split_day') {
+    return applySplitDay({ cmd: args.command, branchId: args.branchId, actorUserId: args.actorUserId, previewToken: args.previewToken });
   }
   const prepared = await prepare(args.command, args.branchId);
   if (prepared.preview.previewToken !== args.previewToken) {
@@ -600,7 +620,7 @@ export async function undoAppointmentChange(args: {
     .input('id', sql.BigInt, args.changeId)
     .input('b', sql.Int, args.branchId)
     .query(`
-      SELECT ChangeID, EmpID, CommandKind, BeforeJson, RefTable, RefID, BusinessDate, UndoneAt
+      SELECT ChangeID, EmpID, CommandKind, BeforeJson, AfterJson, RefTable, RefID, BusinessDate, UndoneAt
       FROM dbo.TblAppointmentChangeLog WHERE ChangeID = @id AND BranchID = @b
     `);
   const row = r.recordset[0] as Record<string, unknown> | undefined;
@@ -612,6 +632,15 @@ export async function undoAppointmentChange(args: {
   }
   if (row.CommandKind === 'last_day') {
     await undoLastDay(db, { empId: Number(row.EmpID), lastDate: businessDate, beforeJson: String(row.BeforeJson ?? '{}') });
+  } else if (row.CommandKind === 'split_day') {
+    await undoSplitDay(db, {
+      branchId: args.branchId,
+      empId: Number(row.EmpID),
+      businessDate,
+      transferId: Number(row.RefID),
+      afterJson: String(row.AfterJson ?? '{}'),
+      actorUserId: args.actorUserId,
+    });
   } else if (row.RefTable === 'TblEmpDailyAdjustment') {
     await cancelDailyAdjustment({ branchId: args.branchId, adjustmentId: Number(row.RefID), cancelledBy: args.actorUserId });
   } else if (row.RefTable === 'TblBranchExceptionalHours') {
@@ -635,6 +664,300 @@ export async function undoAppointmentChange(args: {
     .input('actor', sql.Int, args.actorUserId)
     .query(`UPDATE dbo.TblAppointmentChangeLog SET UndoneAt = SYSUTCDATETIME(), UndoneByUserID = @actor WHERE ChangeID = @id AND UndoneAt IS NULL`);
   return { ok: true };
+}
+
+// ── «يومه بين الفرعين» ───────────────────────────────────────────────────────
+/**
+ * One trip in a day: he works at the home branch, goes to another branch for
+ * a few hours, and may come back. Written as two daily adjustments at home
+ * (the day's span, and the trip closed) plus one timed transfer, the same
+ * transfer the transfer dialog saves, so attendance, payroll and booking all
+ * follow it. One active transfer per barber per day: a second trip in the same
+ * day is refused.
+ */
+const SPLIT_ALLOWED_TRANSFER_BLOCKERS = new Set([
+  // Bookings at home are checked here, hour by hour, and listed in the review.
+  'TEMPORARY_TRANSFER_HAS_SOURCE_BOOKINGS',
+  // The transfer adds the destination assignment itself.
+  'EMPLOYEE_NOT_ASSIGNED_TO_BRANCH',
+  // A setup note only: every active barber can do every active service
+  // (employeeServiceEligibility), so the other branch still books him.
+  'EMPLOYEE_BOOKING_SERVICES_REQUIRED',
+]);
+
+type SplitPrepared = {
+  preview: AppointmentPreview;
+  span: PlannedAdjustment;
+  trip: PlannedAdjustment;
+  affectedRaw: OccupiedInterval[];
+  forceSoftBlockers: boolean;
+};
+
+async function prepareSplitDay(cmd: SplitDayCommand, homeBranchId: number): Promise<SplitPrepared> {
+  if (cmd.date < getCairoBusinessDate()) {
+    throw new AppointmentCommandError('PAST_DATE', 'مينفعش تغيّر يوم فات');
+  }
+  if (cmd.toBranchId === homeBranchId) {
+    throw new AppointmentCommandError('INVALID_COMMAND', 'اختار الفرع التاني');
+  }
+  if (!splitDayTransferPlanningEnabled()) {
+    throw new AppointmentCommandError('TRANSFER_BLOCKED', 'تقسيم اليوم بين الفرعين محتاج تشغيل حجز النقل بالساعات الأول', 409);
+  }
+  const db = await getPool();
+  const [home, dest, names, destRoster, homeInputs, destInputs] = await Promise.all([
+    getBranchById(homeBranchId),
+    getBranchById(cmd.toBranchId),
+    loadEmpNames(db, [cmd.empId]),
+    listBookableEmployeeIdsForBranch(cmd.toBranchId, cmd.date),
+    loadInputsForBranch({ branchId: homeBranchId, empIds: [cmd.empId], businessDate: cmd.date }),
+    loadInputsForBranch({ branchId: cmd.toBranchId, empIds: [cmd.empId], businessDate: cmd.date }),
+  ]);
+  if (!dest || !dest.isActive) throw new AppointmentCommandError('INVALID_COMMAND', 'الفرع التاني مش متاح');
+  const tz = homeInputs.timezone;
+  const plan = splitDayPlan({
+    businessDate: cmd.date,
+    home: cmd.home,
+    away: cmd.away,
+    bufferMinutes: splitDayTravelBufferMinutes(),
+    timezone: tz,
+  });
+  const reasonText = cmd.note ?? null;
+  const span: PlannedAdjustment = { adjustmentType: 'REPLACE_WINDOWS', windows: [plan.span], reasonCode: 'SPLIT_DAY_HOURS', reasonText };
+  // No note on the trip, so the day line can tell it from a break.
+  const trip: PlannedAdjustment = { adjustmentType: 'BLOCK_WINDOW', windows: [plan.trip], reasonCode: SPLIT_DAY_AWAY, reasonText: null };
+
+  // The transfer service decides the source branch and what blocks the move.
+  const transfer = await previewTemporaryBranchTransfer({
+    empId: cmd.empId,
+    workDate: cmd.date,
+    toBranchId: cmd.toBranchId,
+    startTime: cmd.away.start,
+    endTime: cmd.away.end,
+    hintFromBranchId: homeBranchId,
+    callerHasSourceAccess: true,
+    callerHasDestinationAccess: true,
+  });
+  if (transfer.sourceBranch && transfer.sourceBranch.branchId !== homeBranchId) {
+    throw new AppointmentCommandError(
+      'TRANSFER_BLOCKED',
+      `جدوله الأساسي النهارده في ${transfer.sourceBranch.branchName}، اعمل التقسيم من هناك`,
+      409,
+    );
+  }
+  const hard = transfer.blockers.filter((b) => !SPLIT_ALLOWED_TRANSFER_BLOCKERS.has(b.code));
+  if (hard.length) throw new AppointmentCommandError('TRANSFER_BLOCKED', hard[0].message, 409);
+  if (transfer.activeTransfer) {
+    throw new AppointmentCommandError(
+      'TRANSFER_BLOCKED',
+      'عنده نقل تاني متسجل في اليوم ده. ألغيه الأول من «انقل» وبعدين قسّم اليوم.',
+      409,
+    );
+  }
+
+  const homeBefore = simulateDayPlan({ inputs: homeInputs, empId: cmd.empId, branchId: homeBranchId, businessDate: cmd.date });
+  const homeAfter = simulateDayPlan({
+    inputs: homeInputs,
+    empId: cmd.empId,
+    branchId: homeBranchId,
+    businessDate: cmd.date,
+    moreAdjustments: [span, trip],
+    // Same as the schedule loader with split-day planning: a timed transfer away
+    // is carved from a worked day here.
+    patchWindowsRow: (row) =>
+      row?.isWorkingDay
+        ? { ...row, transferOutRanges: [...(row.transferOutRanges ?? []), { start: cmd.away.start, end: cmd.away.end }] }
+        : row,
+  });
+  // Not on the other branch's team that day: nothing there before the trip,
+  // whatever an older weekly row says.
+  const onDestTeam = destRoster.includes(cmd.empId);
+  const destBefore = onDestTeam
+    ? simulateDayPlan({ inputs: destInputs, empId: cmd.empId, branchId: cmd.toBranchId, businessDate: cmd.date })
+    : null;
+  const destAfter = simulateDayPlan({
+    inputs: destInputs,
+    empId: cmd.empId,
+    branchId: cmd.toBranchId,
+    businessDate: cmd.date,
+    // Same as the schedule loader: a transfer in adds its hours to a weekly day
+    // here, or is the whole day here.
+    patchWindowsRow: (row) =>
+      row?.isWorkingDay && row.startTime && row.endTime && row.source === 'BRANCH_WEEKLY'
+        ? { ...row, transferInWindows: [...(row.transferInWindows ?? []), { start: cmd.away.start, end: cmd.away.end }] }
+        : { isWorkingDay: true, startTime: cmd.away.start, endTime: cmd.away.end, source: 'TEMPORARY_TRANSFER' as const },
+  });
+
+  // Sanity: the destination must open exactly the hours away.
+  const destMinutes = destAfter.effectiveWindows.reduce((n, w) => n + (w.endMs - w.startMs), 0)
+    - (destBefore?.isWorking ? destBefore.effectiveWindows.reduce((n, w) => n + (w.endMs - w.startMs), 0) : 0);
+  const awayMinutes = plan.awayMs.endMs - plan.awayMs.startMs;
+  if (!destAfter.isWorking || destMinutes <= 0 || destMinutes > awayMinutes) {
+    throw new AppointmentCommandError('TRANSFER_BLOCKED', `مش قادر أفتح ساعاته في ${dest.shortName || dest.branchName} بالأوقات دي`, 409);
+  }
+
+  const occupied = await loadOccupancy(db, { branchId: homeBranchId, empIds: [cmd.empId], date: cmd.date });
+  const affectedRaw = findAffectedOccupancy(homeAfter, occupied);
+  const name = names.get(cmd.empId) ?? null;
+  const homeName = home?.shortName || home?.branchName || 'الفرع';
+  const destName = dest.shortName || dest.branchName;
+  const affected: AffectedItem[] = affectedRaw.map((o) => ({
+    kind: o.kind,
+    id: o.id,
+    code: o.code,
+    empId: o.empId,
+    empName: name,
+    startIso: new Date(o.startMs).toISOString(),
+    endIso: new Date(o.endMs).toISOString(),
+    customerName: o.customerName,
+    inService: !!o.inService,
+  }));
+  const base = {
+    command: cmd,
+    labelAr: `${COMMAND_LABEL_AR.split_day}: ${destName}`,
+    branchId: homeBranchId,
+    date: cmd.date,
+    employees: [
+      { empId: cmd.empId, empName: `${name ?? `#${cmd.empId}`} في ${homeName}`, before: summarize(homeBefore), after: summarize(homeAfter) },
+      {
+        empId: cmd.empId,
+        empName: `${name ?? `#${cmd.empId}`} في ${destName}`,
+        before: destBefore ? summarize(destBefore) : { isWorking: false, windows: [], reasonCode: 'NOT_ON_BRANCH_TEAM' },
+        after: summarize(destAfter),
+      },
+    ],
+    affected,
+  };
+  return {
+    preview: { ...base, previewToken: tokenFor(base) },
+    span,
+    trip,
+    affectedRaw,
+    forceSoftBlockers: transfer.blockers.length > 0,
+  };
+}
+
+async function applySplitDay(args: {
+  cmd: SplitDayCommand;
+  branchId: number;
+  actorUserId: number;
+  previewToken: string;
+}): Promise<AppointmentApplyResult> {
+  const prepared = await prepareSplitDay(args.cmd, args.branchId);
+  if (prepared.preview.previewToken !== args.previewToken) {
+    throw new AppointmentCommandError('CHANGED_SINCE_PREVIEW', 'فيه حاجة اتغيرت من ساعة ما فتحت المراجعة. راجع تاني قبل التأكيد.', 409);
+  }
+  const db = await getPool();
+  const cmd = args.cmd;
+  const written: number[] = [];
+  const undoWritten = async () => {
+    for (const id of written.reverse()) {
+      await cancelDailyAdjustment({ branchId: args.branchId, adjustmentId: id, cancelledBy: args.actorUserId }).catch(() => undefined);
+    }
+  };
+  let transferId: number;
+  try {
+    for (const adj of [prepared.span, prepared.trip]) {
+      const created = await createDailyAdjustment({
+        branchId: args.branchId,
+        empId: cmd.empId,
+        businessDate: cmd.date,
+        adjustmentType: adj.adjustmentType,
+        reasonCode: adj.reasonCode,
+        reasonText: adj.reasonText,
+        source: 'operations',
+        windows: adj.windows,
+        createdBy: args.actorUserId,
+      });
+      written.push(created.adjustmentId);
+    }
+    const t = await createTemporaryBranchTransfer({
+      empId: cmd.empId,
+      fromBranchId: args.branchId,
+      toBranchId: cmd.toBranchId,
+      workDate: cmd.date,
+      startTime: cmd.away.start,
+      endTime: cmd.away.end,
+      reason: cmd.note?.trim() || 'يومه بين الفرعين (من شاشة المواعيد)',
+      createdByUserId: args.actorUserId,
+      callerHasSourceAccess: true,
+      callerHasDestinationAccess: true,
+      forceDespiteBlockers: prepared.forceSoftBlockers,
+    });
+    transferId = t.transferId;
+  } catch (err) {
+    await undoWritten();
+    if (err instanceof DailyAdjustmentServiceError && err.code === 'EMPLOYEE_NOT_ASSIGNED') {
+      throw new AppointmentCommandError('EMPLOYEE_NOT_ASSIGNED', err.message, 400);
+    }
+    const e = err as { code?: string; message?: string };
+    if (e?.code && typeof e.message === 'string') throw new AppointmentCommandError('TRANSFER_BLOCKED', e.message, 409);
+    throw err;
+  }
+
+  let markedBookings = 0;
+  const bookingIds = prepared.affectedRaw.filter((a) => a.kind === 'booking').map((a) => a.id);
+  if (bookingIds.length) {
+    markedBookings = await markBookingsActionRequired({
+      bookingIds,
+      reasonCode: 'SCHEDULE_CHANGED',
+      sourceEvent: 'appointments:split_day',
+      branchId: args.branchId,
+      empId: cmd.empId,
+      businessDate: cmd.date,
+    });
+  }
+  const changeId = await writeChangeLog(db, {
+    preview: prepared.preview,
+    refTable: 'TblEmpTemporaryBranchTransfer',
+    refId: transferId,
+    actorUserId: args.actorUserId,
+    after: {
+      adjustmentIds: written,
+      transferId,
+      employees: prepared.preview.employees.map((e) => ({ empId: e.empId, ...e.after })),
+    },
+  });
+  return { ok: true, preview: prepared.preview, adjustmentId: written[0] ?? null, branchDayHoursId: null, changeId, markedBookings };
+}
+
+async function undoSplitDay(db: Db, args: {
+  branchId: number;
+  empId: number;
+  businessDate: string;
+  transferId: number;
+  afterJson: string;
+  actorUserId: number;
+}): Promise<void> {
+  let adjustmentIds: number[] = [];
+  try {
+    const parsed = JSON.parse(args.afterJson) as { adjustmentIds?: unknown };
+    if (Array.isArray(parsed.adjustmentIds)) adjustmentIds = parsed.adjustmentIds.map(Number).filter((n) => Number.isInteger(n) && n > 0);
+  } catch {
+    /* keep empty */
+  }
+  // Cancel the transfer only while it is still the day's active one.
+  const active = await db
+    .request()
+    .input('empId', sql.Int, args.empId)
+    .input('d', sql.Date, args.businessDate)
+    .query(`SELECT TOP 1 TransferID FROM dbo.TblEmpTemporaryBranchTransfer
+            WHERE EmpID = @empId AND WorkDate = @d AND IsActive = 1 ORDER BY TransferID DESC`);
+  if (Number(active.recordset[0]?.TransferID) === args.transferId) {
+    try {
+      await cancelTemporaryBranchTransfer({
+        empId: args.empId,
+        workDate: args.businessDate,
+        reason: 'تراجع عن «يومه بين الفرعين»',
+        actorUserId: args.actorUserId,
+      });
+    } catch (err) {
+      const e = err as { message?: string };
+      throw new AppointmentCommandError('TRANSFER_BLOCKED', e?.message || 'مش قادر ألغي النقل', 409);
+    }
+  }
+  for (const id of adjustmentIds) {
+    await cancelDailyAdjustment({ branchId: args.branchId, adjustmentId: id, cancelledBy: args.actorUserId });
+  }
 }
 
 const OUT_REASON_AR: Record<string, string> = { absence: 'غياب', sick: 'تعبان', leave: 'إجازة' };
@@ -684,6 +1007,8 @@ export async function readAppointmentsDay(args: { branchId: number; date: string
         empId,
         empName: names.get(empId) ?? null,
         plan: plan ? summarize(plan) : null,
+        /** TEMPORARY_TRANSFER when the barber works here today on a transfer. */
+        scheduleSource: plan?.baseScheduleSource ?? null,
         changes: changes
           .filter((c) => Number(c.EmpID) === empId)
           .map((c) => ({
