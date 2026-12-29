@@ -6,7 +6,8 @@ import type { ChosenPassUnit } from '@/lib/cut-pass/posLines';
 
 type Unit = { unitId: number; proId: number; name: string; isBonus: boolean };
 type Pass = { clientPassId: number; nameAr: string; expiresAt: string; units: Unit[]; usedCount: number; totalCount: number };
-type State = { ok: boolean; enabled: boolean; saleProIds: number[]; passes: Pass[]; forClient?: number };
+type Req = { requestId: number; passProductId: number; nameAr: string; saleProId: number; price: number };
+type State = { ok: boolean; enabled: boolean; saleProIds: number[]; passes: Pass[]; requests?: Req[]; forClient?: number };
 
 const fmtDate = (iso: string) => new Date(iso).toLocaleDateString('ar-EG-u-nu-latn', { day: 'numeric', month: 'long', timeZone: 'Africa/Cairo' });
 
@@ -20,10 +21,12 @@ export default function CutPassPanel(props: {
   chosen: readonly ChosenPassUnit[];
   onUse: (unit: Unit & { passName: string }) => void;
   onUndo: (unitId: number) => void;
+  /** A card the customer asked for in CUT CLUB: put its service on the invoice. */
+  onAddCard?: (card: { saleProId: number; nameAr: string }) => void;
   /** Bumped after each saved invoice so the visits left reload. */
   refreshKey?: number;
 }) {
-  const { clientId, chosen, onUse, onUndo, refreshKey } = props;
+  const { clientId, chosen, onUse, onUndo, onAddCard, refreshKey } = props;
   const [state, setState] = useState<State | null>(null);
 
   useEffect(() => {
@@ -36,11 +39,23 @@ export default function CutPassPanel(props: {
   }, [clientId, refreshKey]);
 
   // A reply for the previous customer is never shown for this one.
-  if (!state?.enabled || state.forClient !== clientId || state.passes.length === 0) return null;
+  const requests = state?.requests ?? [];
+  if (!state?.enabled || state.forClient !== clientId || (state.passes.length === 0 && requests.length === 0)) return null;
   const chosenIds = new Set(chosen.map((c) => c.unitId));
 
   return (
     <div className="mt-2 space-y-2 rounded-lg border border-primary/30 bg-primary/10 p-3" data-testid="cut-pass-panel">
+      {requests.map((r) => (
+        <div key={r.requestId} className="flex flex-wrap items-center justify-between gap-2 text-sm text-foreground" data-testid="cut-pass-request">
+          <span className="flex items-center gap-1 font-bold"><Ticket className="h-4 w-4" aria-hidden />طالب {r.nameAr} من CUT CLUB · {r.price} جنيه</span>
+          {onAddCard && (
+            <button type="button" onClick={() => onAddCard({ saleProId: r.saleProId, nameAr: r.nameAr })}
+              className="min-h-11 rounded-md border border-primary/40 bg-background px-3 py-2 text-sm font-medium text-foreground hover:bg-primary/15">
+              ضيف الكارت للفاتورة
+            </button>
+          )}
+        </div>
+      ))}
       {state.passes.map((p) => {
         const left = p.units.filter((u) => !u.isBonus && !chosenIds.has(u.unitId)).length;
         // One button per service kind: the first visit of that service not chosen yet.
