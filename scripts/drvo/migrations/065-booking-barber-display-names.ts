@@ -2,9 +2,9 @@ import path from 'path';
 import { checksumFile } from '../checksum';
 import { executeSqlFile } from '../sqlBatch';
 import type { DrvoMigrationDefinition } from '../types';
-const SCHEMA=path.join(__dirname,'..','..','..','db','drvo-migrations','064-booking-barber-display-names','schema.sql');
+const SCHEMA=path.join(__dirname,'..','..','..','db','drvo-migrations','065-booking-barber-display-names','schema.sql');
 export const bookingBarberDisplayNamesMigration:DrvoMigrationDefinition={
- migrationId:64,migrationKey:'booking-barber-display-names',name:'Optional bilingual public booking employee display names',
+ migrationId:65,migrationKey:'booking-barber-display-names',name:'Optional bilingual public booking employee display names',
  dependencies:['master-data-tenancy'],checksum:checksumFile(SCHEMA),
  control:{kind:'schema',risk:'LOW',requiresBackup:false,lockProfile:'short',
   rollbackStrategy:'Preserve optional labels and existing EmpNameEn; reverting application code returns to previous canonical Arabic fallback. No historical rewrite or drop.'},

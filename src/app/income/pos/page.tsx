@@ -40,6 +40,7 @@ import MobilePosHeader from '@/components/pos/mobile/MobilePosHeader';
 import MobileInvoiceBar from '@/components/pos/mobile/MobileInvoiceBar';
 import MobileInvoiceSheet from '@/components/pos/mobile/MobileInvoiceSheet';
 import PrintInvoiceModal from '@/components/pos/PrintInvoiceModal';
+import VisitProductsPanel from '@/components/pos/VisitProductsPanel';
 import ClientVouchersModal from '@/components/pos/ClientVouchersModal';
 import type { PosSchoolApplied } from '@/components/pos/PosSchoolDiscount';
 import CutPassPanel from '@/components/pos/CutPassPanel';
@@ -335,6 +336,8 @@ export default function PosPage() {
   // CUT STORE: an online order paid here. Its products go on the invoice at the order's prices; saving closes the order.
   const [storeOrder,setStoreOrder]=useState<{orderId:number;lineIds:string[]}|null>(null);
   const [storeOrderRefresh,setStoreOrderRefresh]=useState(0);
+  // CUT STORE «آخر زيارة»: products the barber used and a tip, saved after the invoice (never stock).
+  const [visitProducts,setVisitProducts]=useState<{clientId:number|null;proIds:number[];tip:string}>({clientId:null,proIds:[],tip:''});
   useEffect(()=>{setStoreOrder(prev=>prev&&!state.items.some(i=>prev.lineIds.includes(i.id))?null:prev);},[state.items]);
   const loadStoreOrder=useCallback((o:PosStoreOrder)=>{
     if(editingSaleId!==null){addToast('error','طلب المتجر بيتقفل في فاتورة جديدة بس');return;}
@@ -1066,6 +1069,12 @@ export default function PosPage() {
           body:JSON.stringify({clientId:a.clientId,useId:a.useId,invId:savedInvID})}).catch(()=>undefined);
       }
       setSchoolApplied(null);
+      const vp=visitProducts;
+      if(!isEditing&&state.customer&&vp.clientId===state.customer.ClientID&&(vp.proIds.length||vp.tip.trim())){
+        void fetch('/api/pos/visit-products',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',
+          body:JSON.stringify({invId:savedInvID,proIds:vp.proIds,tipAr:vp.tip})}).catch(()=>undefined);
+      }
+      setVisitProducts({clientId:null,proIds:[],tip:''});
       // Reset everything (customer, barber, items, discount, payment, edit mode)
       reset();
       setProductSeller(null);
@@ -1197,7 +1206,7 @@ export default function PosPage() {
       setSaving(false);
       console.log('[POS SAVE] END', { requestId });
     }
-  }, [state, totals, reset, addToast, paymentMethods, editingSaleId, replacementCorrectionEventId, versionedReissue, saveLockRef, ensureShiftWrite, loadRetailProducts, decemberQuote, decemberProposal, decemberKey, decemberBusy, decemberMember, permanentReferral, referralStale, activeHandoffId, cutClubStagingEnabled, cutClubVoucherCode, cutClubApplied, cutClubBusy,schoolApplied,cutPassChosen,storeOrder,productSellerRequired,productSellerEmpId,productReleaseState,productOnly]);
+  }, [state, totals, reset, addToast, paymentMethods, editingSaleId, replacementCorrectionEventId, versionedReissue, saveLockRef, ensureShiftWrite, loadRetailProducts, decemberQuote, decemberProposal, decemberKey, decemberBusy, decemberMember, permanentReferral, referralStale, activeHandoffId, cutClubStagingEnabled, cutClubVoucherCode, cutClubApplied, cutClubBusy,schoolApplied,cutPassChosen,storeOrder,visitProducts,productSellerRequired,productSellerEmpId,productReleaseState,productOnly]);
 
   // ───────────────── Keyboard shortcuts ─────────────────
   useEffect(() => {
@@ -1709,6 +1718,13 @@ export default function PosPage() {
           {editingSaleId === null && (
             <StoreOrdersPanel loadedOrderId={storeOrder?.orderId ?? null} onLoad={loadStoreOrder} onClear={clearStoreOrder} refreshKey={storeOrderRefresh} />
           )}
+          {state.customer && editingSaleId === null && (
+            <VisitProductsPanel clientId={state.customer.ClientID} products={retailProducts}
+              chosen={visitProducts.clientId === state.customer.ClientID ? visitProducts.proIds : []}
+              tip={visitProducts.clientId === state.customer.ClientID ? visitProducts.tip : ''}
+              onChange={(proIds, tip) => setVisitProducts({ clientId: state.customer?.ClientID ?? null, proIds, tip })}
+              refreshKey={storeOrderRefresh} />
+          )}
         </div>
 
         <div data-scroll-restore="pos-main" className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-3 pb-4 pt-3 scrollbar-luxury-v">
@@ -1783,6 +1799,13 @@ export default function PosPage() {
           )}
           {editingSaleId === null && (
             <StoreOrdersPanel loadedOrderId={storeOrder?.orderId ?? null} onLoad={loadStoreOrder} onClear={clearStoreOrder} refreshKey={storeOrderRefresh} />
+          )}
+          {state.customer && editingSaleId === null && (
+            <VisitProductsPanel clientId={state.customer.ClientID} products={retailProducts}
+              chosen={visitProducts.clientId === state.customer.ClientID ? visitProducts.proIds : []}
+              tip={visitProducts.clientId === state.customer.ClientID ? visitProducts.tip : ''}
+              onChange={(proIds, tip) => setVisitProducts({ clientId: state.customer?.ClientID ?? null, proIds, tip })}
+              refreshKey={storeOrderRefresh} />
           )}
 
           {/* Customer History Panel - Auto-loads when customer selected */}

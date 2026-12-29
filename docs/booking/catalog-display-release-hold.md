@@ -5,3 +5,6 @@ Registered identities 058 booking-offer-events, 059 cut-pass, 060 cut-club-schoo
 Proposed additive identities after 061: 062 category-bilingual-names, 063 booking-recommendation-rank (depends on 062), 064 booking-barber-display-names. All SQL bodies remain byte-identical to prior reviewed candidates; all retain LOW / requiresBackup:false. Preserve canonical IDs and existing employee/category labels; no invented data or history edits. CI exercises disposable SQL; green does not establish live readiness.
 
 Prior PLAN for head 4937e52c and digest 594f77af is superseded and MUST NOT be reused. Hold for exact latest main/registry independent review and new official PLAN showing only these three pending while 058–061 are accepted, then approved exact APPLY with pending=[] before merge. No new backup, grants or arbitrary production records. If concurrent workstream reserves 062, wait for authoritative result before renumbering only unapplied candidates and rerunning tests. Keep stale #908 from merging independently.
+
+
+2026-12-29: CUT STORE salon link reserved 062 (owner's word to build the store ideas). The three unapplied catalog candidates moved to 063 category-bilingual-names, 064 booking-recommendation-rank and 065 booking-barber-display-names with byte-identical SQL; any earlier PLAN for them is superseded.

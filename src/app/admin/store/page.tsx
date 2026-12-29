@@ -7,6 +7,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import OrdersTab from '@/components/commerce-admin/OrdersTab';
 import ProductsTab from '@/components/commerce-admin/ProductsTab';
 import StockTab from '@/components/commerce-admin/StockTab';
+import PicksTab from '@/components/commerce-admin/PicksTab';
 import type { AdminView } from '@/components/commerce-admin/types';
 
 export default function CutStoreAdminPage() {
@@ -45,10 +46,12 @@ export default function CutStoreAdminPage() {
               <TabsTrigger value="orders">الطلبات</TabsTrigger>
               <TabsTrigger value="products">المنتجات</TabsTrigger>
               <TabsTrigger value="stock">المحجوز من المخزون</TabsTrigger>
+              <TabsTrigger value="picks">ترشيحات الحلاقين</TabsTrigger>
             </TabsList>
             <TabsContent value="orders" className="pt-4"><OrdersTab branchName={branchName} /></TabsContent>
             <TabsContent value="products" className="pt-4"><ProductsTab view={view} onChanged={load} /></TabsContent>
             <TabsContent value="stock" className="pt-4"><StockTab view={view} onChanged={load} /></TabsContent>
+            <TabsContent value="picks" className="pt-4"><PicksTab view={view} /></TabsContent>
           </Tabs>
         )}
       </div>

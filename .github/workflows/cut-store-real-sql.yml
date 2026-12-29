@@ -10,6 +10,10 @@ on:
       - 'src/app/api/public/store/**'
       - 'src/app/api/admin/commerce/**'
       - 'db/drvo-migrations/061-cut-store-commerce/**'
+      - 'db/drvo-migrations/062-cut-store-salon-link/**'
+      - 'src/app/api/pos/visit-products/**'
+      - 'src/app/api/pos/trial-requests/**'
+      - 'src/app/api/public/cut-club/store/**'
       - 'src/lib/inventory/inventoryMutation.service.ts'
       - '.github/workflows/cut-store-real-sql.yml'
 permissions:
@@ -57,7 +61,9 @@ jobs:
           exit 1
       - name: Store against the real 061 migration
         run: npx vitest run src/lib/commerce/__tests__/commerceRealSql.test.ts
+      - name: Salon link against the real 061 and 062 migrations
+        run: npx vitest run src/lib/commerce/__tests__/salonRealSql.test.ts
       - name: Restored booking duration at production compatibility level
         run: npx vitest run src/lib/booking/__tests__/restoreDurationRealSql.test.ts
       - name: Store rules
-        run: npx vitest run src/lib/commerce/__tests__/model.test.ts
+        run: npx vitest run src/lib/commerce/__tests__/model.test.ts src/lib/commerce/__tests__/salonModel.test.ts
