@@ -22,6 +22,7 @@ moduleWithLoad._load = function patchedLoad(request: string, parent: unknown, is
 };
 
 const LIVE_SINCE = '2026-12-28T17:00:00';
+const DEPLOYED_AT = '2026-12-29T19:45:00';
 
 function addMinutes(hhmm: string, minutes: number): string {
   const [h, m] = hhmm.split(':').map(Number);

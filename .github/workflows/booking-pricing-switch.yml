@@ -131,6 +131,7 @@ jobs:
           fi
           echo "Lines since $since: $(journalctl -u casher --since "$since" --no-pager 2>/dev/null | wc -l)"
           echo "operations/appointments errors: $(journalctl -u casher --since "$since" --no-pager 2>/dev/null | grep -c '\[operations/appointments\]')"
+          echo "operations/appointments errors since 19:45 UTC today: $(journalctl -u casher --since '2026-12-29 19:45:00 UTC' --no-pager 2>/dev/null | grep -c '\[operations/appointments\]')"
           echo "affected-bookings errors: $(journalctl -u casher --since "$since" --no-pager 2>/dev/null | grep -ci 'affected-bookings')"
           echo "== error kinds (first 160 chars, names and numbers masked)"
           journalctl -u casher --since "$since" --no-pager -o cat 2>/dev/null \
