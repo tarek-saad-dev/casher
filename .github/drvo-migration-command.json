@@ -1,7 +1,10 @@
 {
-  "action": "BACKUP",
+  "action": "APPLY",
   "requested_by": "tarek-saad-dev",
   "pr_number": 953,
   "target_sha": "5dbeaaf96281228ac8b3f6d87888cd4a4594e7d4",
-  "approval": "TAREK_APPROVED_PRODUCTION_BACKUP"
+  "manifest_digest": "9c41b7ff077321a00dc9fed83310c1106459f8afef5130a36a71a4fc005233f7",
+  "migrations": ["cut-store-salon-link"],
+  "backup_reference": "/var/opt/mssql/backup/last132_20261229T030949Z.bak",
+  "approval": "TAREK_APPROVED_PRODUCTION_MIGRATION"
 }
