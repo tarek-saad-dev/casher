@@ -18,7 +18,7 @@ import {
 } from '@/lib/booking/posBookingQueueShared';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { BookingQueueButton, queueTimeLabel } from '@/components/pos/BookingQueueInbox';
+import { BookingQueueIsland, nextBooking, newlyReadyIds, popupLeft, queueTimeLabel, type BookingQueueState } from '@/components/pos/BookingQueueInbox';
 import type { PosBookingQueueItem } from '@/lib/booking/posBookingQueueShared';
 
 const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8');
@@ -177,30 +177,51 @@ describe('POS new-booking bell', () => {
   });
 });
 
-describe('POS bookings queue placement (owner request 2026-12-29: out of the top of the page)', () => {
-  const item = (bookingId: number, timing: 'ready' | 'upcoming') => ({ bookingId, timing } as PosBookingQueueItem);
-  const button = (queue: { visible: boolean; items: PosBookingQueueItem[]; hasNew: boolean }) =>
-    renderToStaticMarkup(createElement(BookingQueueButton, { queue, onClick: () => {} }));
+describe('POS bookings queue island (owner request 2026-12-29: out of the top of the page, a glass pop-up)', () => {
+  const item = (bookingId: number, timing: 'ready' | 'upcoming', extra: Partial<PosBookingQueueItem> = {}) =>
+    ({ bookingId, timing, clientName: 'كريم عادل', empName: 'إسلام', startTime: '13:15', services: [], blockedReason: null, lockedByOther: false, ...extra } as PosBookingQueueItem);
+  const noop = () => {};
+  const queue = (visible: boolean, items: PosBookingQueueItem[], peek: PosBookingQueueItem | null = null): BookingQueueState =>
+    ({ visible, items, loading: false, error: '', refresh: noop, peek, clearPeek: noop, bell: null });
+  const island = (q: BookingQueueState) => renderToStaticMarkup(createElement(BookingQueueIsland, { queue: q, onOpen: noop, openingId: null }));
 
-  it('the button is hidden when the switch is off or nothing is around now', () => {
-    expect(button({ visible: false, items: [item(1, 'ready')], hasNew: false })).toBe('');
-    expect(button({ visible: true, items: [], hasNew: false })).toBe('');
+  it('the island is hidden when the switch is off or nothing is around now', () => {
+    expect(island(queue(false, [item(1, 'ready')]))).toBe('');
+    expect(island(queue(true, []))).toBe('');
   });
 
-  it('the button shows the ready count, or the coming count when nothing is ready', () => {
-    const ready = button({ visible: true, items: [item(1, 'ready'), item(2, 'ready'), item(3, 'upcoming')], hasNew: true });
-    expect(ready).toContain('حجوزات جاهزة للحساب: 2');
-    expect(ready).toContain('animate-ping');
-    const coming = button({ visible: true, items: [item(3, 'upcoming')], hasNew: false });
-    expect(coming).toContain('1 جاية');
-    expect(coming).not.toContain('animate-ping');
+  it('the island says how many are ready, or coming when none is ready, and announces a new one', () => {
+    expect(island(queue(true, [item(1, 'ready'), item(2, 'ready'), item(3, 'upcoming')]))).toContain('2 حجوزات جاهزة');
+    expect(island(queue(true, [item(3, 'upcoming')]))).toContain('1 حجز جاي');
+    const peeked = island(queue(true, [item(1, 'ready')], item(1, 'ready')));
+    expect(peeked).toContain('وصل حجز: كريم عادل');
   });
 
-  it('the POS page has no bookings band on top: one queue, a button in each layout, one side panel', () => {
+  it('puts first the ready booking that opens in one tap', () => {
+    const blocked = item(1, 'ready', { blockedReason: 'package' });
+    const open = item(2, 'ready');
+    expect(nextBooking([blocked, open, item(3, 'upcoming')])?.bookingId).toBe(2);
+    expect(nextBooking([blocked])?.bookingId).toBe(1);
+    expect(nextBooking([item(3, 'upcoming')])?.bookingId).toBe(3);
+    expect(nextBooking([])).toBeNull();
+  });
+
+  it('announces a booking when it becomes ready, never on the first load', () => {
+    expect(newlyReadyIds([item(1, 'ready')], null)).toEqual([]);
+    expect(newlyReadyIds([item(1, 'ready'), item(2, 'ready'), item(3, 'upcoming')], new Set([1]))).toEqual([2]);
+  });
+
+  it('keeps the pop-up on screen', () => {
+    expect(popupLeft(640, 1280)).toBe(640);
+    expect(popupLeft(100, 1280)).toBe(12 + 208);
+    expect(popupLeft(200, 390)).toBe(195);
+  });
+
+  it('the POS page has no bookings band on top: one queue, the island in the attendance bar', () => {
     const page = read('src/app/income/pos/page.tsx');
     expect(page).not.toContain('BookingQueueStrip');
     expect(page.match(/useBookingQueue\(/g)?.length).toBe(1);
-    expect(page.match(/<BookingQueueButton /g)?.length).toBe(2);
-    expect(page.match(/<BookingQueueSheet/g)?.length).toBe(1);
+    expect(page.match(/<BookingQueueIsland/g)?.length).toBe(1);
+    expect(page).toContain('center={(');
   });
 });
