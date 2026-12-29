@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { CalendarCheck, ChevronLeft, RefreshCw, Users } from 'lucide-react';
 import type { TeamAttendanceMember } from '@/lib/teamAttendance';
 import AttendancePanelModal from '@/components/pos/AttendancePanelModal';
@@ -12,6 +12,8 @@ interface TeamAttendanceWidgetProps {
   loading: boolean;
   error: string;
   onRefresh: () => void;
+  /** Shown in the middle of the bar (the POS bookings island). */
+  center?: ReactNode;
 }
 
 export default function TeamAttendanceWidget({
@@ -20,6 +22,7 @@ export default function TeamAttendanceWidget({
   loading,
   error,
   onRefresh,
+  center,
 }: TeamAttendanceWidgetProps) {
   const [attendanceModalOpen, setAttendanceModalOpen] = useState(false);
 
@@ -29,7 +32,7 @@ export default function TeamAttendanceWidget({
   return (
     <>
       <div
-        className="shrink-0 border-b border-border bg-surface/80 px-3 py-2 backdrop-blur-sm md:px-4"
+        className="relative shrink-0 border-b border-border bg-surface/80 px-3 py-2 backdrop-blur-sm md:px-4"
         dir="rtl"
       >
         <div className="flex items-center gap-2">
@@ -58,6 +61,11 @@ export default function TeamAttendanceWidget({
             )}
           </div>
 
+          {center ? (
+            <div className="flex shrink-0 justify-center lg:pointer-events-none lg:absolute lg:inset-x-0 lg:top-1/2 lg:-translate-y-1/2">
+              {center}
+            </div>
+          ) : null}
           <div className="flex shrink-0 items-center gap-1">
             <button
               type="button"

@@ -54,7 +54,7 @@ import CloseDayModal from '@/components/session/CloseDayModal';
 import { useShiftOperationalGate } from '@/components/session/ShiftOperationalGateProvider';
 import TeamAttendanceWidget from '@/components/pos/TeamAttendanceWidget';
 import BarberHandoffInbox from '@/components/pos/BarberHandoffInbox';
-import BookingQueueStrip from '@/components/pos/BookingQueueStrip';
+import { BookingQueueIsland, useBookingQueue } from '@/components/pos/BookingQueueInbox';
 import AddonTransferInbox from '@/components/pos/AddonTransferInbox';
 import { useTeamAttendance } from '@/hooks/useTeamAttendance';
 import { useSaleState } from '@/hooks/useSaleState';
@@ -583,6 +583,9 @@ export default function PosPage() {
     },
     [addToast, editingSaleId, loadBookingIntoCart, state.items.length],
   );
+
+  // One queue for the page, shown as a pill in the middle of the attendance bar.
+  const bookingQueue = useBookingQueue(Boolean(shift?.ID), bookingQueueRefresh);
 
   const repairPaidHandoff = useCallback(async () => {
     if (!handoffRepair || handoffRepairing) return;
@@ -1660,6 +1663,14 @@ export default function PosPage() {
         loading={attendanceLoading}
         error={attendanceError}
         onRefresh={refreshAttendance}
+        center={(
+          <BookingQueueIsland
+            queue={bookingQueue}
+            onOpen={handleOpenBooking}
+            openingId={openingBookingId}
+            activeBookingId={activeHandoffId ? queueBookingId : null}
+          />
+        )}
       />
 
       {handoffRepair ? (
@@ -1679,13 +1690,6 @@ export default function PosPage() {
         </div>
       ) : null}
 
-      <BookingQueueStrip
-        enabled={Boolean(shift?.ID)}
-        onOpen={handleOpenBooking}
-        openingId={openingBookingId}
-        refreshKey={bookingQueueRefresh}
-        activeBookingId={activeHandoffId ? queueBookingId : null}
-      />
 
       {/* ═══════ MOBILE LAYOUT (< md) ═══════ */}
       <div className="pos-mobile-workspace flex min-h-0 flex-1 flex-col md:hidden">

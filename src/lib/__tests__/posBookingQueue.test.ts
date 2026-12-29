@@ -16,7 +16,10 @@ import {
   sqlDateIso,
   sqlTimeHHMM,
 } from '@/lib/booking/posBookingQueueShared';
-import { queueTimeLabel } from '@/components/pos/BookingQueueStrip';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { BookingQueueIsland, nextBooking, newlyReadyIds, popupLeft, queueTimeLabel, type BookingQueueState } from '@/components/pos/BookingQueueInbox';
+import type { PosBookingQueueItem } from '@/lib/booking/posBookingQueueShared';
 
 const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8');
 
@@ -168,8 +171,57 @@ describe('POS new-booking bell', () => {
   it('the queue answer says whether the bell is on, and the strip has a mute button', () => {
     const route = fs.readFileSync(path.join(process.cwd(), 'src/app/api/pos/booking-queue/route.ts'), 'utf8');
     expect(route).toContain('alertSound: posBookingAlertSoundEnabled()');
-    const strip = fs.readFileSync(path.join(process.cwd(), 'src/components/pos/BookingQueueStrip.tsx'), 'utf8');
+    const strip = fs.readFileSync(path.join(process.cwd(), 'src/components/pos/BookingQueueInbox.tsx'), 'utf8');
     expect(strip).toContain('data-testid="pos-booking-bell"');
     expect(strip).toContain('ringPosBell()');
+  });
+});
+
+describe('POS bookings queue island (owner request 2026-12-29: out of the top of the page, a glass pop-up)', () => {
+  const item = (bookingId: number, timing: 'ready' | 'upcoming', extra: Partial<PosBookingQueueItem> = {}) =>
+    ({ bookingId, timing, clientName: 'كريم عادل', empName: 'إسلام', startTime: '13:15', services: [], blockedReason: null, lockedByOther: false, ...extra } as PosBookingQueueItem);
+  const noop = () => {};
+  const queue = (visible: boolean, items: PosBookingQueueItem[], peek: PosBookingQueueItem | null = null): BookingQueueState =>
+    ({ visible, items, loading: false, error: '', refresh: noop, peek, clearPeek: noop, bell: null });
+  const island = (q: BookingQueueState) => renderToStaticMarkup(createElement(BookingQueueIsland, { queue: q, onOpen: noop, openingId: null }));
+
+  it('the island is hidden when the switch is off or nothing is around now', () => {
+    expect(island(queue(false, [item(1, 'ready')]))).toBe('');
+    expect(island(queue(true, []))).toBe('');
+  });
+
+  it('the island says how many are ready, or coming when none is ready, and announces a new one', () => {
+    expect(island(queue(true, [item(1, 'ready'), item(2, 'ready'), item(3, 'upcoming')]))).toContain('2 حجوزات جاهزة');
+    expect(island(queue(true, [item(3, 'upcoming')]))).toContain('1 حجز جاي');
+    const peeked = island(queue(true, [item(1, 'ready')], item(1, 'ready')));
+    expect(peeked).toContain('وصل حجز: كريم عادل');
+  });
+
+  it('puts first the ready booking that opens in one tap', () => {
+    const blocked = item(1, 'ready', { blockedReason: 'package' });
+    const open = item(2, 'ready');
+    expect(nextBooking([blocked, open, item(3, 'upcoming')])?.bookingId).toBe(2);
+    expect(nextBooking([blocked])?.bookingId).toBe(1);
+    expect(nextBooking([item(3, 'upcoming')])?.bookingId).toBe(3);
+    expect(nextBooking([])).toBeNull();
+  });
+
+  it('announces a booking when it becomes ready, never on the first load', () => {
+    expect(newlyReadyIds([item(1, 'ready')], null)).toEqual([]);
+    expect(newlyReadyIds([item(1, 'ready'), item(2, 'ready'), item(3, 'upcoming')], new Set([1]))).toEqual([2]);
+  });
+
+  it('keeps the pop-up on screen', () => {
+    expect(popupLeft(640, 1280)).toBe(640);
+    expect(popupLeft(100, 1280)).toBe(12 + 208);
+    expect(popupLeft(200, 390)).toBe(195);
+  });
+
+  it('the POS page has no bookings band on top: one queue, the island in the attendance bar', () => {
+    const page = read('src/app/income/pos/page.tsx');
+    expect(page).not.toContain('BookingQueueStrip');
+    expect(page.match(/useBookingQueue\(/g)?.length).toBe(1);
+    expect(page.match(/<BookingQueueIsland/g)?.length).toBe(1);
+    expect(page).toContain('center={(');
   });
 });
