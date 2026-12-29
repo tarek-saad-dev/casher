@@ -47,6 +47,20 @@ export type SchoolConfig = Readonly<{
   academicYearEnds: string;
   /** Gems each active member gets when the school reaches a new level (0 = off). */
   levelUpGems: number;
+  /** Universities are crews: one student founds a group and invites friends. */
+  crew: CrewConfig;
+}>;
+
+/**
+ * A university crew: every member the cashier checked adds percentPerMember to the whole
+ * crew, up to maxMembers seats. Milestones are the crew's levels (level-up gems).
+ */
+export type CrewConfig = Readonly<{
+  maxMembers: number;
+  percentPerMember: number;
+  /** Members (founder included) before the discount starts. */
+  minMembersToOpen: number;
+  milestones: readonly number[];
 }>;
 
 /** Names the cashier catalog uses for the two services the owner named (resolved to ids at read time). */
@@ -62,8 +76,9 @@ export const DEFAULT_SCHOOL_CONFIG: SchoolConfig = Object.freeze({
       capEgp: 75,
     }),
     UNIVERSITY: Object.freeze({
+      /** Not used for the percent (crews grow 1% a member); kept so old settings still parse. */
       levels: Object.freeze([[5, 3], [10, 5], [20, 8], [30, 10], [45, 12], [60, 15]] as SchoolLevelStep[]),
-      capEgp: 40,
+      capEgp: 50,
     }),
   }),
   services: Object.freeze([]) as readonly SchoolServiceRule[],
@@ -72,10 +87,12 @@ export const DEFAULT_SCHOOL_CONFIG: SchoolConfig = Object.freeze({
   verificationsPerUserPerDay: 15,
   academicYearEnds: '08-31',
   levelUpGems: 1,
+  crew: Object.freeze({ maxMembers: 20, percentPerMember: 1, minMembersToOpen: 2, milestones: Object.freeze([5, 10, 15, 20]) }),
 });
 
-/** Hard ceilings an admin setting can never pass (owner: schools 40%, universities 15%). */
-export const MAX_PERCENT: Readonly<Record<SchoolKind, number>> = { SCHOOL: 40, UNIVERSITY: 15 };
+/** Hard ceilings an admin setting can never pass (owner: schools 40%; university crews 1% a member, 20 members). */
+export const MAX_PERCENT: Readonly<Record<SchoolKind, number>> = { SCHOOL: 40, UNIVERSITY: 20 };
+export const MAX_CREW_MEMBERS = 30;
 export const MAX_CAP_EGP = 200;
 
 const int = (v: unknown, min: number, max: number): number | null => {
@@ -132,7 +149,42 @@ export function parseSchoolConfig(raw: unknown): SchoolConfig {
     verificationsPerUserPerDay: int(v.verificationsPerUserPerDay, 1, 200) ?? d.verificationsPerUserPerDay,
     academicYearEnds: ends,
     levelUpGems: int(v.levelUpGems, 0, 5) ?? d.levelUpGems,
+    crew: parseCrew(v.crew),
   };
+}
+
+function parseCrew(raw: unknown): CrewConfig {
+  const d = DEFAULT_SCHOOL_CONFIG.crew;
+  const r = (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
+  const percentPerMember = int(r.percentPerMember, 1, 5) ?? d.percentPerMember;
+  const maxMembers = Math.min(int(r.maxMembers, 2, MAX_CREW_MEMBERS) ?? d.maxMembers, Math.floor(MAX_PERCENT.UNIVERSITY / percentPerMember));
+  const minMembersToOpen = Math.min(maxMembers, int(r.minMembersToOpen, 1, MAX_CREW_MEMBERS) ?? d.minMembersToOpen);
+  let milestones: number[] = [];
+  if (Array.isArray(r.milestones)) {
+    for (const m of r.milestones.slice(0, 10)) {
+      const n = int(m, 2, maxMembers);
+      if (n === null || (milestones.length && n <= milestones[milestones.length - 1]!)) { milestones = []; break; }
+      milestones.push(n);
+    }
+  }
+  if (milestones.length === 0) milestones = d.milestones.filter((m) => m <= maxMembers);
+  return { maxMembers, percentPerMember, minMembersToOpen, milestones };
+}
+
+/** Where a university crew stands: percent grows one step per counted member, levels are milestones. */
+export function crewLevelFor(activeMembers: number, crew: CrewConfig): SchoolLevel {
+  const raw = Number.isSafeInteger(activeMembers) && activeMembers > 0 ? activeMembers : 0;
+  const n = Math.min(raw, crew.maxMembers);
+  const open = n >= crew.minMembersToOpen;
+  const percent = open ? n * crew.percentPerMember : 0;
+  const levelAt = (members: number) => crew.milestones.filter((m) => m <= members).length;
+  const level = open ? levelAt(n) : 0;
+  let next: SchoolLevel['next'] = null;
+  if (n < crew.maxMembers) {
+    const members = Math.max(n + 1, crew.minMembersToOpen);
+    next = { level: levelAt(members), members, percent: members * crew.percentPerMember, membersNeeded: members - n };
+  }
+  return { level, percent, activeMembers: raw, open, next, maxPercent: crew.maxMembers * crew.percentPerMember };
 }
 
 export type SchoolLevel = Readonly<{
@@ -147,6 +199,7 @@ export type SchoolLevel = Readonly<{
 
 /** Where a school stands with this many active members. */
 export function schoolLevelFor(kind: SchoolKind, activeMembers: number, config: SchoolConfig): SchoolLevel {
+  if (kind === 'UNIVERSITY') return crewLevelFor(activeMembers, config.crew);
   const levels = config.kinds[kind].levels;
   const n = Number.isSafeInteger(activeMembers) && activeMembers > 0 ? activeMembers : 0;
   const open = n >= config.minMembersToOpen;
@@ -244,4 +297,32 @@ export function newLevelsReached(previousMax: number, now: SchoolLevel): number[
   return out;
 }
 
-export const kindLabelAr = (k: SchoolKind) => (k === 'UNIVERSITY' ? 'جامعة' : 'مدرسة');
+export const kindLabelAr = (k: SchoolKind) => (k === 'UNIVERSITY' ? 'جروب جامعة' : 'مدرسة');
+
+/** Members before a school or crew's discount starts. */
+export const minMembersFor = (k: SchoolKind, config: SchoolConfig) => (k === 'UNIVERSITY' ? config.crew.minMembersToOpen : config.minMembersToOpen);
+
+/** Crew names live as «crew · university» in NameAr, and the invite code as NameKey «crew:CODE». */
+export const CREW_KEY_PREFIX = 'crew:';
+const CREW_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+export function newCrewCode(random: (n: number) => Uint8Array): string {
+  const bytes = random(6);
+  return Array.from(bytes, (b) => CREW_ALPHABET[b % CREW_ALPHABET.length]).join('');
+}
+export function normalizeCrewCode(raw: unknown): string | null {
+  const s = String(raw ?? '').normalize('NFKC').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return /^[A-Z2-9]{6}$/.test(s) && [...s].every((ch) => CREW_ALPHABET.includes(ch)) ? s : null;
+}
+export function crewDisplayName(crewName: string, university: string): string {
+  return `${crewName} · ${university}`.slice(0, 120);
+}
+export function splitCrewName(nameAr: string): { crew: string; university: string } {
+  const i = nameAr.indexOf(' · ');
+  return i < 0 ? { crew: nameAr, university: '' } : { crew: nameAr.slice(0, i), university: nameAr.slice(i + 3) };
+}
+/** Crew name: 2..40 characters, letters required, no links. */
+export function cleanCrewName(name: unknown): string | null {
+  const s = String(name ?? '').normalize('NFKC').replace(/·/g, ' ').replace(/\s+/g, ' ').trim();
+  if (s.length < 2 || s.length > 40 || !/\p{L}/u.test(s) || /https?:|www\.|[<>{}]/i.test(s)) return null;
+  return s;
+}

@@ -27,6 +27,7 @@ import {
   retryBookingEventWhatsApp,
   getLatestBookingNotifyStatus,
 } from '@/lib/booking/bookingEventWhatsApp';
+import { resolveAppointmentsBranch } from '@/lib/appointments/appointmentsBranchScope';
 
 export const runtime = 'nodejs';
 
@@ -54,8 +55,18 @@ export async function GET(req: NextRequest) {
   const future = sp.get('future') === '1';
   const includePhone = canViewPhone(auth.roles, auth.isSuperAdmin);
 
+  // A numeric branchId is another branch the appointments screen lists for this user.
+  const requestedBranch = sp.get('branchId');
+  let branchId: number | null = branch.branchId;
+  if (requestedBranch === 'all') branchId = null;
+  else if (requestedBranch) {
+    branchId = await resolveAppointmentsBranch(branch, auth.isSuperAdmin === true, requestedBranch);
+    if (branchId == null) {
+      return NextResponse.json({ ok: false, code: 'FORBIDDEN', error: 'مش مسموحلك تشوف الفرع ده' }, { status: 403 });
+    }
+  }
   const rows = await listAffectedBookings({
-    branchId: sp.get('branchId') === 'all' ? null : branch.branchId,
+    branchId,
     businessDate: future ? null : date || getCairoBusinessDate(),
     dateFrom: future ? getCairoBusinessDate() : null,
     empId: sp.get('empId') ? Number(sp.get('empId')) : null,

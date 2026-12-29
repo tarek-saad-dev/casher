@@ -327,6 +327,17 @@ export default function PosPage() {
     setCutPassChosen(prev=>[...prev,{unitId:u.unitId,proId:u.proId,lineId:line.id,name:u.name,passName:u.passName}]);
     addToast('success',`${u.name} اتحسبت من ${u.passName}`);
   },[editingSaleId,state.discountPercent,state.discountValue,state.items,updateItem,addToast]);
+  // CUT PASS asked for in CUT CLUB: the card's own service goes on the invoice with the chosen barber; saving it issues the card.
+  const addCutPassCard=useCallback((card:{saleProId:number;nameAr:string})=>{
+    if(editingSaleId!==null){addToast('error','الكارت بيتباع في فاتورة جديدة بس');return;}
+    if(state.items.some(i=>i.ProID===card.saleProId)){addToast('info',`${card.nameAr} على الفاتورة خلاص`);return;}
+    const svc=services.find(s=>s.ProID===card.saleProId);
+    if(!svc){addToast('error',`خدمة ${card.nameAr} مش ظاهرة في الكاشير`);return;}
+    if(!state.barber){addToast('error','اختار الحلاق الأول، وبعدين ضيف الكارت');return;}
+    addItemWithHomeVisitExclusivity({id:`svc-${svc.ProID}-${state.barber.EmpID}-pass-${Date.now()}`,ProID:svc.ProID,ProName:svc.ProName,
+      EmpID:state.barber.EmpID,EmpName:state.barber.EmpName,SPrice:svc.SPrice1,Bonus:svc.Bonus??0,Qty:1,Dis:0,DisVal:0,SPriceAfterDis:svc.SPrice1});
+    addToast('success',`${card.nameAr} اتضاف للفاتورة`);
+  },[editingSaleId,state.items,state.barber,services,addItemWithHomeVisitExclusivity,addToast]);
   // Another customer: the visits chosen from the last one's card go back and their lines lose the 100%.
   const cutPassClientRef=useRef<number|null>(null);
   useEffect(()=>{
@@ -943,6 +954,9 @@ export default function PosPage() {
     }
     const decemberZero = !!decemberQuote && totals.grandTotal === 0 && decemberQuote.percent===100;
     const zeroCollection=decemberZero||cutClubApplied;
+    // A 100% discount (CUT PASS visit, full discount) leaves nothing to collect: the invoice
+    // saves at 0 with the chosen payment method on its header and no payment amounts.
+    const plainZeroTotal=!zeroCollection&&Math.round(totals.grandTotal*100)===0;
     if (state.paymentMethodId === null && !zeroCollection) { setSaveError('اختر طريقة الدفع'); saveLockRef.current = false; setSaving(false); return; }
 
     if(decemberProposal?.key===decemberKey){setSaveError('راجع خصم ديسمبر وطبّقه أو ألغِ المعاينة قبل الحفظ.');saveLockRef.current=false;setSaving(false);return;}
@@ -962,8 +976,10 @@ export default function PosPage() {
 
     // Determine main payment method (largest amount)
     const sortedAllocations = [...state.paymentAllocations].sort((a, b) => b.amount - a.amount);
-    const mainPayment = sortedAllocations[0] ?? (zeroCollection?{paymentMethodId:0,amount:0}:undefined);
-    if (!mainPayment || (!zeroCollection && mainPayment.amount <= 0)) {
+    const mainPayment = plainZeroTotal&&state.paymentMethodId!==null
+      ? {paymentMethodId:state.paymentMethodId,amount:0}
+      : sortedAllocations[0] ?? (zeroCollection?{paymentMethodId:0,amount:0}:undefined);
+    if (!mainPayment || (!zeroCollection && !plainZeroTotal && mainPayment.amount <= 0)) {
       setSaveError('يجب إدخال مبلغ لطريقة دفع واحدة على الأقل');
       saveLockRef.current = false; setSaving(false);
       return;
@@ -1725,7 +1741,7 @@ export default function PosPage() {
             </button>
           )}
           {state.customer && editingSaleId === null && (
-            <CutPassPanel clientId={state.customer.ClientID} chosen={cutPassChosen} onUse={applyCutPassUnit} onUndo={undoCutPassUnit} refreshKey={cutPassRefresh} />
+            <CutPassPanel clientId={state.customer.ClientID} chosen={cutPassChosen} onUse={applyCutPassUnit} onUndo={undoCutPassUnit} onAddCard={addCutPassCard} refreshKey={cutPassRefresh} />
           )}
           {editingSaleId === null && (
             <StoreOrdersPanel loadedOrderId={storeOrder?.orderId ?? null} onLoad={loadStoreOrder} onClear={clearStoreOrder} refreshKey={storeOrderRefresh} />
@@ -1808,7 +1824,7 @@ export default function PosPage() {
             </button>
           )}
           {state.customer && editingSaleId === null && (
-            <CutPassPanel clientId={state.customer.ClientID} chosen={cutPassChosen} onUse={applyCutPassUnit} onUndo={undoCutPassUnit} refreshKey={cutPassRefresh} />
+            <CutPassPanel clientId={state.customer.ClientID} chosen={cutPassChosen} onUse={applyCutPassUnit} onUndo={undoCutPassUnit} onAddCard={addCutPassCard} refreshKey={cutPassRefresh} />
           )}
           {editingSaleId === null && (
             <StoreOrdersPanel loadedOrderId={storeOrder?.orderId ?? null} onLoad={loadStoreOrder} onClear={clearStoreOrder} refreshKey={storeOrderRefresh} />

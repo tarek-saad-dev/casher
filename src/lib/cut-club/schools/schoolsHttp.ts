@@ -24,6 +24,13 @@ export const SCHOOL_ERROR_AR: Record<string, string> = {
   NOT_OPEN: 'المدرسة لسه ما وصلتش للعدد اللي يفتح الخصم.',
   NO_ELIGIBLE_SERVICE: 'خصم المدرسة على الحلاقة أو الشعر والدقن بس.',
   SCHOOLS_DISABLED: 'المدارس والجامعات مش شغالة دلوقتي.',
+  USE_CREW: 'الجامعات بقت جروبات: أسس جروب أو ادخل بكود صاحبك.',
+  CREW_NAME_INVALID: 'اكتب اسم الجروب (من 2 لـ40 حرف) واسم الجامعة.',
+  TOO_MANY_CREWS: 'أسست جروبين الشهر ده. ادخل جروب صاحبك بالكود.',
+  CREW_CODE_INVALID: 'الكود 6 حروف وأرقام، زي ما هو في اللينك.',
+  CREW_NOT_FOUND: 'مفيش جروب بالكود ده.',
+  CREW_FULL: 'الجروب ده كامل. أسس جروب جديد لصحابك.',
+  BAD_REQUEST: 'الطلب ناقص.',
 };
 
 export function schoolFailure(err: unknown, tag: string) {
