@@ -106,6 +106,9 @@ export async function POST(req: NextRequest) {
     }
 
     const command = parseAppointmentCommand(body.command);
+    if (command.kind === 'split_day' && (await resolveAppointmentsBranch(branch, auth.isSuperAdmin === true, command.toBranchId)) == null) {
+      return NextResponse.json({ ok: false, code: 'FORBIDDEN', error: 'مش مسموحلك تنقل للفرع ده' }, { status: 403 });
+    }
     if (!canRunAppointmentCommand(command, manager, getCairoBusinessDate())) {
       return NextResponse.json(
         { ok: false, code: 'FORBIDDEN', error: 'الكاشير يغيّر النهارده بس، والباقي للمدير' },

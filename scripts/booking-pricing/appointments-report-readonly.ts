@@ -98,6 +98,15 @@ async function main() {
         cmds.push({ label: 'set_day_hours', cmd: { kind: 'set_day_hours', empId: on.empId, date, windows: [{ start: addMinutes(w.start, 30), end: addMinutes(w.start, 300) }] } });
         cmds.push({ label: 'last_day', cmd: { kind: 'last_day', empId: on.empId, date } });
       }
+      if (on?.plan) {
+        const w = on.plan.windows[0];
+        const last = on.plan.windows[on.plan.windows.length - 1];
+        const other = branches.recordset.map((x) => x.BranchID).find((id) => id !== br.BranchID && [1, 3].includes(id));
+        if (other) {
+          cmds.push({ label: `split_day to ${other} (own span, away start+3h..end-2h)`, cmd: { kind: 'split_day', empId: on.empId, date, toBranchId: other, home: { start: w.start, end: last.end }, away: { start: addMinutes(w.start, 180), end: addMinutes(last.end, -120) } } });
+          cmds.push({ label: `split_day to ${other} (13:00-02:00, away 16:00-00:00)`, cmd: { kind: 'split_day', empId: on.empId, date, toBranchId: other, home: { start: '13:00', end: '02:00' }, away: { start: '16:00', end: '00:00' } } });
+        }
+      }
       if (off) cmds.push({ label: 'extra_work own hours', cmd: { kind: 'extra_work', empId: off.empId, date, windows: [], useOwnHours: true } });
       cmds.push({ label: 'branch_day closed', cmd: { kind: 'branch_day', date, closed: true } });
       cmds.push({ label: 'branch_day other hours', cmd: { kind: 'branch_day', date, closed: false, open: '14:00', close: '23:00' } });
@@ -106,6 +115,13 @@ async function main() {
         try {
           const p = await svc.previewAppointmentCommand({ command: c.cmd, branchId: br.BranchID });
           const changed = p.employees.filter((e) => JSON.stringify(e.before) !== JSON.stringify(e.after)).length;
+          if (c.cmd.kind === 'split_day') {
+            for (const [i, e] of p.employees.entries()) {
+              const fmt = (x: { isWorking: boolean; windows: Array<{ start: string; end: string }>; reasonCode: string | null }) =>
+                x.isWorking ? x.windows.map((ww) => `${ww.start}-${ww.end}`).join(' + ') : `off(${x.reasonCode})`;
+              console.log(`    ${i === 0 ? 'home' : 'away'}: ${fmt(e.before)}  ->  ${fmt(e.after)}`);
+            }
+          }
           console.log(`  preview ${c.label}: ok, ${p.employees.length} barber(s), ${changed} changed, ${p.affected.length} affected (${Date.now() - t0} ms)`);
         } catch (err) {
           const e = err as { code?: string; message?: string };

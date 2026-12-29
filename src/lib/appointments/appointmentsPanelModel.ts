@@ -23,6 +23,7 @@ export type PanelAction =
   | 'extra_work'
   | 'set_day_hours'
   | 'transfer'
+  | 'split_day'
   | 'last_day';
 
 export const PANEL_ACTIONS: Array<{ id: PanelAction; labelAr: string; hintAr: string }> = [
@@ -31,6 +32,7 @@ export const PANEL_ACTIONS: Array<{ id: PanelAction; labelAr: string; hintAr: st
   { id: 'early_leave', labelAr: 'هيمشي بدري', hintAr: 'يخلص بدري' },
   { id: 'block_time', labelAr: 'بريك', hintAr: 'يقفل فترة جوه اليوم' },
   { id: 'transfer', labelAr: 'انقل لفرع تاني', hintAr: 'اليوم كله أو جزء منه' },
+  { id: 'split_day', labelAr: 'يومه بين الفرعين', hintAr: 'ساعات هنا وساعات هناك ويرجع' },
   { id: 'extra_work', labelAr: 'جاي زيادة', hintAr: 'يوم إجازته أو ساعات زيادة' },
   { id: 'set_day_hours', labelAr: 'ساعات مختلفة', hintAr: 'ساعات اليوم من الأول' },
   { id: 'last_day', labelAr: 'آخر يوم ليه', hintAr: 'ساب الشغل، للمدير بس' },
@@ -50,10 +52,38 @@ export type PanelForm = {
   useOwnHours: boolean;
   /** last_day only: the last working date, YYYY-MM-DD. Empty means the open date. */
   day: string;
+  /** split_day only: the other branch and the hours there (start/end are the day at home). */
+  toBranchId: number;
+  awayStart: string;
+  awayEnd: string;
   note: string;
 };
 
-export const EMPTY_FORM: PanelForm = { reason: 'absence', start: '', end: '', useOwnHours: true, day: '', note: '' };
+export const EMPTY_FORM: PanelForm = {
+  reason: 'absence',
+  start: '',
+  end: '',
+  useOwnHours: true,
+  day: '',
+  toBranchId: 0,
+  awayStart: '',
+  awayEnd: '',
+  note: '',
+};
+
+/**
+ * «يومه بين الفرعين» opens with the barber's day as it is: from his first start
+ * to his last end at this branch.
+ */
+export function splitDayFormFor(plan: PanelPlan | null, toBranchId: number): PanelForm {
+  const ws = plan?.isWorking ? plan.windows : [];
+  return {
+    ...EMPTY_FORM,
+    toBranchId,
+    start: ws[0]?.start ?? '',
+    end: ws[ws.length - 1]?.end ?? '',
+  };
+}
 
 const HHMM = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
@@ -79,11 +109,30 @@ export function buildEmployeeCommand(
   form: PanelForm,
 ): BuildResult {
   const note = form.note.trim() || undefined;
-  const needStart = action === 'late_start' || action === 'block_time' || action === 'set_day_hours' || (action === 'extra_work' && !form.useOwnHours);
-  const needEnd = action === 'early_leave' || action === 'block_time' || action === 'set_day_hours' || (action === 'extra_work' && !form.useOwnHours);
+  const needStart = action === 'late_start' || action === 'block_time' || action === 'set_day_hours' || action === 'split_day' || (action === 'extra_work' && !form.useOwnHours);
+  const needEnd = action === 'early_leave' || action === 'block_time' || action === 'set_day_hours' || action === 'split_day' || (action === 'extra_work' && !form.useOwnHours);
   if (needStart && !HHMM.test(form.start)) return { ok: false, errorAr: 'اختار وقت البداية' };
   if (needEnd && !HHMM.test(form.end)) return { ok: false, errorAr: 'اختار وقت النهاية' };
   if (needStart && needEnd && form.start === form.end) return { ok: false, errorAr: 'البداية والنهاية نفس الوقت' };
+
+  if (action === 'split_day') {
+    if (!form.toBranchId) return { ok: false, errorAr: 'اختار الفرع التاني' };
+    if (!HHMM.test(form.awayStart)) return { ok: false, errorAr: 'اختار هيبدأ امتى في الفرع التاني' };
+    if (!HHMM.test(form.awayEnd)) return { ok: false, errorAr: 'اختار هيخلص امتى في الفرع التاني' };
+    if (form.awayStart === form.awayEnd) return { ok: false, errorAr: 'البداية والنهاية نفس الوقت' };
+    return {
+      ok: true,
+      command: {
+        kind: 'split_day',
+        empId,
+        date,
+        toBranchId: form.toBranchId,
+        home: { start: form.start, end: form.end },
+        away: { start: form.awayStart, end: form.awayEnd },
+        note,
+      },
+    };
+  }
 
   switch (action) {
     case 'last_day': {
