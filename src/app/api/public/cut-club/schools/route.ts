@@ -13,7 +13,7 @@ export async function GET(req: NextRequest) {
   try {
     const q = String(req.nextUrl.searchParams.get('q') ?? '').slice(0, 80);
     const k = req.nextUrl.searchParams.get('kind');
-    const kind = k === 'SCHOOL' || k === 'UNIVERSITY' ? k : null;
+    const kind = k === 'UNIVERSITY' ? 'UNIVERSITY' : 'SCHOOL';
     const schools = await searchSchools(cutClubTenant(), q, kind, 10);
     return reply({ ok: true, schools: schools.map((s) => ({ id: s.id, kind: s.kind, name: s.name, activeMembers: s.level.activeMembers, percent: s.level.percent, open: s.level.open })) });
   } catch (err) { return schoolFailure(err, 'public schools GET'); }

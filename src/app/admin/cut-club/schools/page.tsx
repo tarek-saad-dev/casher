@@ -13,6 +13,7 @@ type Config = {
   kinds: Record<Kind, { levels: Step[]; capEgp: number }>;
   services: { proId: number; floorPrice: number }[];
   activeDays: number; minMembersToOpen: number; verificationsPerUserPerDay: number; academicYearEnds: string; levelUpGems: number;
+  crew: { maxMembers: number; percentPerMember: number; minMembersToOpen: number; milestones: number[] };
 };
 type School = {
   id: number; kind: Kind; name: string; aliases: string; status: string; mergedIntoId: number | null;
@@ -25,7 +26,7 @@ type View = {
 };
 
 const fmt = (n: number) => new Intl.NumberFormat('ar-EG-u-nu-latn').format(n);
-const kindAr: Record<Kind, string> = { SCHOOL: 'مدرسة', UNIVERSITY: 'جامعة' };
+const kindAr: Record<Kind, string> = { SCHOOL: 'مدرسة', UNIVERSITY: 'جروب جامعة' };
 const statusAr: Record<string, string> = { PENDING: 'جديدة', ACTIVE: 'متراجعة', DISABLED: 'مقفولة', MERGED: 'اتدمجت' };
 const stepsText = (s: Step[]) => s.map(([m, p]) => `${m}:${p}`).join(' ، ');
 function parseSteps(text: string): Step[] | null {
@@ -157,9 +158,21 @@ export default function CutClubSchoolsAdminPage() {
               <div className="grid gap-3 sm:grid-cols-2">
                 {(['SCHOOL', 'UNIVERSITY'] as Kind[]).map((k) => (
                   <div key={k} className="space-y-2 rounded-lg border border-border p-3">
-                    <p className="font-semibold">{k === 'SCHOOL' ? 'المدارس (لحد 40%)' : 'الجامعات (لحد 15%)'}</p>
-                    <div><Label>المستويات (عدد الأعضاء:النسبة)</Label>
-                      <Input value={levelsText[k]} onChange={(e) => setLevelsText({ ...levelsText, [k]: e.target.value })} /></div>
+                    <p className="font-semibold">{k === 'SCHOOL' ? 'المدارس (لحد 40%)' : 'جروبات الجامعات (لحد 20%)'}</p>
+                    {k === 'SCHOOL' ? (
+                      <div><Label>المستويات (عدد الأعضاء:النسبة)</Label>
+                        <Input value={levelsText[k]} onChange={(e) => setLevelsText({ ...levelsText, [k]: e.target.value })} /></div>
+                    ) : (
+                      <div className="grid grid-cols-3 gap-2" data-testid="schools-crew-settings">
+                        <div><Label>أقصى عدد في الجروب</Label><Input type="number" min={2} max={20} value={cfg.crew.maxMembers}
+                          onChange={(e) => setCfg({ ...cfg, crew: { ...cfg.crew, maxMembers: Number(e.target.value) } })} /></div>
+                        <div><Label>خصم كل عضو %</Label><Input type="number" min={1} max={5} value={cfg.crew.percentPerMember}
+                          onChange={(e) => setCfg({ ...cfg, crew: { ...cfg.crew, percentPerMember: Number(e.target.value) } })} /></div>
+                        <div><Label>الخصم يبدأ من كام عضو</Label><Input type="number" min={1} value={cfg.crew.minMembersToOpen}
+                          onChange={(e) => setCfg({ ...cfg, crew: { ...cfg.crew, minMembersToOpen: Number(e.target.value) } })} /></div>
+                        <p className="col-span-3 text-xs text-muted-foreground">أقصى خصم للجروب = العدد × خصم العضو، ومش بيعدّي 20%.</p>
+                      </div>
+                    )}
                     <div><Label>أقصى خصم في الزيارة (جنيه)</Label>
                       <Input type="number" min={1} value={cfg.kinds[k].capEgp}
                         onChange={(e) => setCfg({ ...cfg, kinds: { ...cfg.kinds, [k]: { ...cfg.kinds[k], capEgp: Number(e.target.value) } } })} /></div>
@@ -184,7 +197,7 @@ export default function CutClubSchoolsAdminPage() {
               </div>
               <div className="grid gap-3 sm:grid-cols-3">
                 <div><Label>العضو يفضل نشط كام يوم بعد آخر زيارة</Label><Input type="number" min={7} value={cfg.activeDays} onChange={(e) => setCfg({ ...cfg, activeDays: Number(e.target.value) })} /></div>
-                <div><Label>أقل عدد أعضاء يفتح الخصم</Label><Input type="number" min={1} value={cfg.minMembersToOpen} onChange={(e) => setCfg({ ...cfg, minMembersToOpen: Number(e.target.value) })} /></div>
+                <div><Label>أقل عدد أعضاء يفتح خصم المدرسة</Label><Input type="number" min={1} value={cfg.minMembersToOpen} onChange={(e) => setCfg({ ...cfg, minMembersToOpen: Number(e.target.value) })} /></div>
                 <div><Label>أقصى تأكيدات لكل كاشير في اليوم</Label><Input type="number" min={1} value={cfg.verificationsPerUserPerDay} onChange={(e) => setCfg({ ...cfg, verificationsPerUserPerDay: Number(e.target.value) })} /></div>
                 <div><Label>آخر السنة الدراسية (شهر-يوم)</Label><Input value={cfg.academicYearEnds} onChange={(e) => setCfg({ ...cfg, academicYearEnds: e.target.value })} /></div>
                 <div><Label>جواهر لكل عضو لما المدرسة تطلع مستوى</Label><Input type="number" min={0} max={5} value={cfg.levelUpGems} onChange={(e) => setCfg({ ...cfg, levelUpGems: Number(e.target.value) })} /></div>
