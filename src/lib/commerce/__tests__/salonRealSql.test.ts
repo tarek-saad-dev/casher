@@ -17,6 +17,7 @@ vi.mock('@/lib/cut-club/memberOtp', () => ({ getCutClubSession: async (t: unknow
 import { listPublicBarberPicks, listTrialsForClient, loadMemberLastVisit, markTrialTried, readBarberPicksAdmin, requestTrial, saveBarberPicks, saveVisitProducts } from '../salon.service';
 import { parseListingInput, saveListing } from '../admin.service';
 import { CommerceRuleError } from '../model';
+import { clientsForPhones } from '../posPickup.service';
 
 const enabled = process.env.CI === 'true' && process.env.CUT_STORE_EPHEMERAL_SQL === '1' &&
   process.env.CUT_STORE_EPHEMERAL_HOST === '127.0.0.1' && !!process.env.CUT_STORE_EPHEMERAL_SA_PASSWORD &&
@@ -154,5 +155,11 @@ describe.skipIf(!enabled)('CUT STORE salon link in disposable SQL Server 2022', 
     const again = await requestTrial('good-token', 'matte-clay');
     if (again === 'SESSION_REQUIRED') throw new Error('session');
     expect(again.created).toBe(true);
+  });
+  it('a store order finds its customer by phone only when one profile has it', async () => {
+    await pool.request().input('t', mssql.UniqueIdentifier, T).input('o', mssql.UniqueIdentifier, OTHER_T)
+      .query(`INSERT dbo.TblClient VALUES (9, N'+201000000009', @t), (10, N'01000000010', @t), (11, N'201000000010', @t), (12, N'01000000012', @o)`);
+    const m = await clientsForPhones(pool, T, ['01000000007', '+20 100 000 0009', '01000000010', '01000000012', 'not a phone']);
+    expect([...m.entries()].sort()).toEqual([['01000000007', 7], ['01000000009', 9]]);
   });
 });

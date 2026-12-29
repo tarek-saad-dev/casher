@@ -2,6 +2,7 @@ import 'server-only';
 import type { ConnectionPool, Transaction } from 'mssql';
 import { getPool, sql } from '@/lib/db';
 import { CommerceRuleError, RESERVING_STATUSES, sqlIntList } from './model';
+import { storedEgyptMobileVariants, toLocalEgyptMobile } from '@/lib/phone/egyptMobile';
 
 /**
  * CUT STORE pickups paid at the branch are closed by a normal POS invoice, so the money goes
@@ -46,17 +47,44 @@ export async function listPickupOrdersForPos(tenantId: string, branchId: number,
     SELECT l.CommerceOrderID, l.ProID, l.NameAr, l.Qty, l.UnitPrice, l.LineTotal, v.SizeLabelAr
     FROM dbo.TblCommerceOrderLine l JOIN dbo.TblCommerceVariant v ON v.CommerceVariantID=l.CommerceVariantID
     WHERE l.CommerceOrderID IN (${sqlIntList(orders.map((o) => Number(o.CommerceOrderID)))}) ORDER BY l.CommerceOrderLineID`);
+  const owners = await clientsForPhones(db, tenantId, orders.filter((o) => o.ClientID == null).map((o) => String(o.CustomerPhone)));
   const byOrder = new Map<number, Row[]>();
   for (const l of lines.recordset as Row[]) byOrder.set(Number(l.CommerceOrderID), [...(byOrder.get(Number(l.CommerceOrderID)) ?? []), l]);
   return orders.map((o) => ({
     orderId: Number(o.CommerceOrderID), orderNumber: String(o.OrderNumber), status: String(o.Status), customerName: String(o.CustomerName),
-    customerPhone: String(o.CustomerPhone), clientId: o.ClientID == null ? null : Number(o.ClientID), fulfillmentType: String(o.FulfillmentType),
+    customerPhone: String(o.CustomerPhone), clientId: o.ClientID == null ? owners.get(toLocalEgyptMobile(o.CustomerPhone) ?? '') ?? null : Number(o.ClientID), fulfillmentType: String(o.FulfillmentType),
     grandTotal: Number(o.GrandTotal), bookingCode: (o.BookingCode as string | null) ?? null, bookingDate: (o.BookingDate as string | null) ?? null,
     lines: (byOrder.get(Number(o.CommerceOrderID)) ?? []).map((l) => ({
       proId: Number(l.ProID), name: String(l.NameAr), sizeLabel: (l.SizeLabelAr as string | null) ?? null, qty: Number(l.Qty),
       unitPrice: Number(l.UnitPrice), lineTotal: Number(l.LineTotal),
     })),
   }));
+}
+
+/**
+ * The customer profile behind an order's phone, so the POS can put the order on that customer's
+ * invoice and CUT CLUB coins are earned by the usual sale rule. Only a phone on exactly one
+ * profile counts; anything else stays a walk-in and the cashier can still pick the customer.
+ */
+export async function clientsForPhones(db: ConnectionPool, tenantId: string, phones: string[]): Promise<Map<string, number>> {
+  const locals = [...new Set(phones.map((p) => toLocalEgyptMobile(p)).filter((p): p is string => !!p))].slice(0, 20);
+  const out = new Map<string, number>();
+  if (!locals.length) return out;
+  const r = db.request().input('t', sql.UniqueIdentifier, tenantId);
+  const names: string[] = [];
+  const spellingOf: string[] = [];
+  locals.forEach((local) => storedEgyptMobileVariants(local).forEach((v) => {
+    const k = `m${names.length}`; r.input(k, sql.NVarChar(30), v); names.push(`@${k}`); spellingOf.push(local);
+  }));
+  const rows = (await r.query(`SELECT ClientID, Mobile FROM dbo.TblClient WHERE TenantId=@t AND Mobile IN (${names.join(',')})`)).recordset as Row[];
+  const found = new Map<string, Set<number>>();
+  for (const row of rows) {
+    const local = toLocalEgyptMobile(row.Mobile);
+    if (!local) continue;
+    found.set(local, (found.get(local) ?? new Set()).add(Number(row.ClientID)));
+  }
+  for (const [local, ids] of found) if (ids.size === 1) out.set(local, [...ids][0]);
+  return out;
 }
 
 export type CommerceSaleInput = Readonly<{

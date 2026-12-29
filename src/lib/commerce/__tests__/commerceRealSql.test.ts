@@ -68,7 +68,7 @@ describe.skipIf(!enabled)('CUT STORE in disposable SQL Server 2022', () => {
         MovementType NVARCHAR(40) NOT NULL, ReferenceType NVARCHAR(40) NOT NULL, ReferenceID NVARCHAR(64) NOT NULL, ReferenceLineID NVARCHAR(64) NULL,
         BusinessDayID INT NULL, ShiftMoveID INT NULL, UserID INT NULL, Reason NVARCHAR(400) NULL, IdempotencyKey NVARCHAR(120) NOT NULL UNIQUE,
         ReversalOfMovementID BIGINT NULL, CreatedAt DATETIME2(0) NOT NULL DEFAULT SYSUTCDATETIME());
-      CREATE TABLE dbo.TblClient(ClientID INT PRIMARY KEY, Mobile NVARCHAR(32) NULL);
+      CREATE TABLE dbo.TblClient(ClientID INT PRIMARY KEY, Mobile NVARCHAR(32) NULL, TenantId UNIQUEIDENTIFIER NULL);
       CREATE TABLE dbo.Location(LocationID INT IDENTITY PRIMARY KEY, LegacyBranchId INT NOT NULL, TenantId UNIQUEIDENTIFIER NOT NULL, Status NVARCHAR(20) NOT NULL);
       CREATE TABLE dbo.Bookings(BookingID INT PRIMARY KEY, BookingCode NVARCHAR(20) NULL, ClientID INT NULL, BranchID INT NOT NULL, BookingDate DATE NOT NULL, Status NVARCHAR(30) NOT NULL);
     `);
@@ -84,7 +84,7 @@ describe.skipIf(!enabled)('CUT STORE in disposable SQL Server 2022', () => {
         (102,11,N'pro',N'Oil',N'زيت دقن',100,250,0,@t),(103,11,N'pro',N'Off',N'موقوف',10,20,1,@t),
         (200,20,N'serv',N'Fade',N'فيد',0,180,0,@t),(300,11,N'pro',N'Other',N'تاني',1,10,0,@o);
       INSERT dbo.TblBranchInventory(BranchID,ProID,QtyOnHand) VALUES (1,100,1),(3,100,3),(1,101,5),(1,102,4),(3,102,-2);
-      INSERT dbo.TblClient VALUES (501, N'01000000001'), (502, N'01000000002');
+      INSERT dbo.TblClient(ClientID, Mobile) VALUES (501, N'01000000001'), (502, N'01000000002');
       INSERT dbo.Location(LegacyBranchId,TenantId,Status) VALUES (1,@t,N'active'),(3,@t,N'active');
       INSERT dbo.Bookings VALUES (9001, N'BK-AAAA3', 501, 1, DATEADD(DAY, 2, CAST(GETDATE() AS date)), N'confirmed'),
         (9002, N'BK-AAAA4', 502, 1, DATEADD(DAY, 2, CAST(GETDATE() AS date)), N'confirmed'),
