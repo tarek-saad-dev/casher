@@ -54,7 +54,7 @@ import CloseDayModal from '@/components/session/CloseDayModal';
 import { useShiftOperationalGate } from '@/components/session/ShiftOperationalGateProvider';
 import TeamAttendanceWidget from '@/components/pos/TeamAttendanceWidget';
 import BarberHandoffInbox from '@/components/pos/BarberHandoffInbox';
-import BookingQueueStrip from '@/components/pos/BookingQueueStrip';
+import { BookingQueueButton, BookingQueueSheet, useBookingQueue } from '@/components/pos/BookingQueueInbox';
 import AddonTransferInbox from '@/components/pos/AddonTransferInbox';
 import { useTeamAttendance } from '@/hooks/useTeamAttendance';
 import { useSaleState } from '@/hooks/useSaleState';
@@ -179,6 +179,7 @@ export default function PosPage() {
   const [openingBookingId, setOpeningBookingId] = useState<number | null>(null);
   const [bookingQueueRefresh, setBookingQueueRefresh] = useState(0);
   const [queueBookingId, setQueueBookingId] = useState<number | null>(null);
+  const [bookingSheetOpen, setBookingSheetOpen] = useState(false);
 
   useEffect(() => {
     if (hydratePackageId) setCatalogTab('packages');
@@ -572,6 +573,11 @@ export default function PosPage() {
     },
     [addToast, editingSaleId, loadBookingIntoCart, state.items.length],
   );
+
+  // One queue for the page: the button shows in both layouts, the list opens in a side panel.
+  const bookingQueue = useBookingQueue(Boolean(shift?.ID), bookingQueueRefresh);
+  const markBookingsSeen = bookingQueue.markSeen;
+  const openBookingSheet = useCallback(() => { markBookingsSeen(); setBookingSheetOpen(true); }, [markBookingsSeen]);
 
   const repairPaidHandoff = useCallback(async () => {
     if (!handoffRepair || handoffRepairing) return;
@@ -1663,11 +1669,12 @@ export default function PosPage() {
         </div>
       ) : null}
 
-      <BookingQueueStrip
-        enabled={Boolean(shift?.ID)}
+      <BookingQueueSheet
+        open={bookingSheetOpen}
+        onOpenChange={setBookingSheetOpen}
+        queue={bookingQueue}
         onOpen={handleOpenBooking}
         openingId={openingBookingId}
-        refreshKey={bookingQueueRefresh}
         activeBookingId={activeHandoffId ? queueBookingId : null}
       />
 
@@ -1683,6 +1690,7 @@ export default function PosPage() {
 
         <div className="sticky top-0 z-30 shrink-0 border-b border-border bg-card px-3 py-2">
           <div className="mb-2 flex flex-wrap justify-end gap-2">
+            <BookingQueueButton queue={bookingQueue} onClick={openBookingSheet} />
             <AddonTransferInbox enabled={Boolean(shift?.ID)} />
             <BarberHandoffInbox
               enabled={Boolean(shift?.ID)}
@@ -1764,6 +1772,7 @@ export default function PosPage() {
         {/* ═══════ RIGHT PANEL: Customer + History ═══════ */}
         <aside aria-label="العميل" className="order-1 flex w-full shrink-0 flex-col gap-3 border-b border-border bg-card p-3 scrollbar-luxury-v xl:w-64 xl:overflow-y-auto xl:border-b-0 xl:border-e 2xl:w-80">
           <div className="flex flex-wrap justify-end gap-2">
+            <BookingQueueButton queue={bookingQueue} onClick={openBookingSheet} />
             <AddonTransferInbox enabled={Boolean(shift?.ID)} />
             <BarberHandoffInbox
               enabled={Boolean(shift?.ID)}

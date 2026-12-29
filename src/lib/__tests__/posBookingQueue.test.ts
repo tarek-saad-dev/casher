@@ -16,7 +16,10 @@ import {
   sqlDateIso,
   sqlTimeHHMM,
 } from '@/lib/booking/posBookingQueueShared';
-import { queueTimeLabel } from '@/components/pos/BookingQueueStrip';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { BookingQueueButton, queueTimeLabel } from '@/components/pos/BookingQueueInbox';
+import type { PosBookingQueueItem } from '@/lib/booking/posBookingQueueShared';
 
 const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8');
 
@@ -168,8 +171,36 @@ describe('POS new-booking bell', () => {
   it('the queue answer says whether the bell is on, and the strip has a mute button', () => {
     const route = fs.readFileSync(path.join(process.cwd(), 'src/app/api/pos/booking-queue/route.ts'), 'utf8');
     expect(route).toContain('alertSound: posBookingAlertSoundEnabled()');
-    const strip = fs.readFileSync(path.join(process.cwd(), 'src/components/pos/BookingQueueStrip.tsx'), 'utf8');
+    const strip = fs.readFileSync(path.join(process.cwd(), 'src/components/pos/BookingQueueInbox.tsx'), 'utf8');
     expect(strip).toContain('data-testid="pos-booking-bell"');
     expect(strip).toContain('ringPosBell()');
+  });
+});
+
+describe('POS bookings queue placement (owner request 2026-12-29: out of the top of the page)', () => {
+  const item = (bookingId: number, timing: 'ready' | 'upcoming') => ({ bookingId, timing } as PosBookingQueueItem);
+  const button = (queue: { visible: boolean; items: PosBookingQueueItem[]; hasNew: boolean }) =>
+    renderToStaticMarkup(createElement(BookingQueueButton, { queue, onClick: () => {} }));
+
+  it('the button is hidden when the switch is off or nothing is around now', () => {
+    expect(button({ visible: false, items: [item(1, 'ready')], hasNew: false })).toBe('');
+    expect(button({ visible: true, items: [], hasNew: false })).toBe('');
+  });
+
+  it('the button shows the ready count, or the coming count when nothing is ready', () => {
+    const ready = button({ visible: true, items: [item(1, 'ready'), item(2, 'ready'), item(3, 'upcoming')], hasNew: true });
+    expect(ready).toContain('حجوزات جاهزة للحساب: 2');
+    expect(ready).toContain('animate-ping');
+    const coming = button({ visible: true, items: [item(3, 'upcoming')], hasNew: false });
+    expect(coming).toContain('1 جاية');
+    expect(coming).not.toContain('animate-ping');
+  });
+
+  it('the POS page has no bookings band on top: one queue, a button in each layout, one side panel', () => {
+    const page = read('src/app/income/pos/page.tsx');
+    expect(page).not.toContain('BookingQueueStrip');
+    expect(page.match(/useBookingQueue\(/g)?.length).toBe(1);
+    expect(page.match(/<BookingQueueButton /g)?.length).toBe(2);
+    expect(page.match(/<BookingQueueSheet/g)?.length).toBe(1);
   });
 });
