@@ -36,6 +36,13 @@ jobs:
           VPS_USER: ${{ secrets.VPS_USER }}
         run: |
           ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" 'bash -s' <<'BASH'
+          echo "== uptime / memory"; uptime; free -m
+          echo "== mssql service"; systemctl status mssql-server --no-pager 2>&1 | head -25 || true
+          echo "== mssql recent journal"; journalctl -u mssql-server --no-pager -n 40 2>&1 | tail -40 || true
+          echo "== listening 1433"; ss -lnt 2>/dev/null | grep -E ':1433' || echo "(nothing listening on 1433)"
+          echo "== sqlservr processes"; ps -eo pid,user,etime,rss,cmd 2>/dev/null | grep -i [s]qlservr || echo "(no sqlservr process)"
+          echo "== kernel OOM (if readable)"; journalctl -k --no-pager --since "-3 hours" 2>/dev/null | grep -iE "oom|killed process" | tail -10 || true
+          echo "== mssql errorlog tail (if readable)"; tail -40 /var/opt/mssql/log/errorlog 2>/dev/null || echo "(errorlog not readable)"
           echo "== free space"; df -h / /home /tmp /var/opt/mssql 2>/dev/null | sort -u
           echo "== biggest top-level folders (what this user can read)"; du -xh --max-depth=2 / 2>/dev/null | sort -rh | head -30
           echo "== biggest files over 2G (readable)"; find / -xdev -type f -size +2G -printf '%s %TY-%Tm-%Td %p\n' 2>/dev/null | sort -rn | head -20 | awk '{printf "%.1fG %s %s\n",$1/1073741824,$2,$3}'
