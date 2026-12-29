@@ -157,6 +157,27 @@ async function main() {
       console.log(`Branch scope FAILED ${(err as Error)?.message?.slice(0, 200)}`);
     }
 
+    console.log('\n== 1c. Services saved for booking (assignment notes), barbers of branches 1 and 3');
+    try {
+      const r = await pool.request().query(`
+        SELECT a.BranchID, COUNT(DISTINCT a.EmpID) AS Barbers,
+          COUNT(DISTINCT CASE WHEN a.Notes LIKE N'%services:[0-9]%' THEN a.EmpID END) AS WithServices
+        FROM dbo.TblEmpBranchAssignment a
+        WHERE a.IsActive = 1 AND a.BranchID IN (1, 3)
+          AND a.EffectiveFrom <= CAST(GETDATE() AS DATE) AND (a.EffectiveTo IS NULL OR a.EffectiveTo >= CAST(GETDATE() AS DATE))
+        GROUP BY a.BranchID`);
+      for (const row of r.recordset) console.log(`  ${JSON.stringify(row)}`);
+      const both = await pool.request().query(`
+        SELECT COUNT(*) AS N FROM (
+          SELECT a.EmpID FROM dbo.TblEmpBranchAssignment a
+          WHERE a.IsActive = 1 AND a.BranchID IN (1, 3) AND a.Notes LIKE N'%services:[0-9]%'
+            AND a.EffectiveFrom <= CAST(GETDATE() AS DATE) AND (a.EffectiveTo IS NULL OR a.EffectiveTo >= CAST(GETDATE() AS DATE))
+          GROUP BY a.EmpID) x`);
+      console.log(`  barbers with services saved at 1 or 3: ${both.recordset[0]?.N}`);
+    } catch (err) {
+      console.log(`  services query failed ${(err as Error)?.message?.slice(0, 160)}`);
+    }
+
     console.log(`\n== 2. Writes since ${LIVE_SINCE} UTC`);
     const q = async (label: string, text: string) => {
       try {
