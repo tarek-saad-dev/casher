@@ -20,7 +20,7 @@ export async function GET(req: NextRequest) {
     const p = req.nextUrl.searchParams;
     if (p.has('q')) {
       const k = p.get('kind');
-      const list = await searchSchools(auth.tenantId, String(p.get('q') ?? '').slice(0, 80), k === 'SCHOOL' || k === 'UNIVERSITY' ? k : null, 8);
+      const list = await searchSchools(auth.tenantId, String(p.get('q') ?? '').slice(0, 80), k === 'SCHOOL' || k === 'UNIVERSITY' ? k : null, 8, true);
       return reply({ ok: true, schools: list.map((s) => ({ id: s.id, kind: s.kind, name: s.name, status: s.status, activeMembers: s.level.activeMembers, percent: s.level.percent })) });
     }
     const clientId = parseSqlClientId(p.get('clientId'));
