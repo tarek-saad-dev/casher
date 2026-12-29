@@ -57,9 +57,10 @@ async function main() {
     const services = (svcRows.recordset as Svc[]).filter((s) => !['pro', 'product'].includes(String(s.Kind)));
     const existing = await pool.request().input('t', sql.UniqueIdentifier, tenantId).query(`
       SELECT PassProductID, NameAr, Status, SaleProID FROM dbo.TblPassProduct WHERE TenantId=@t ORDER BY PassProductID`);
+    const existingCards = existing.recordset as Array<{ PassProductID: number; NameAr: string; Status: string; SaleProID: number }>;
     console.log(`Tenant ${tenantId}. CUT_PASS_ENABLED=${process.env.CUT_PASS_ENABLED ?? '(not set, off)'}`);
-    console.log(`Cards defined: ${existing.recordset.length}`);
-    for (const c of existing.recordset) console.log(`  card #${c.PassProductID} | ${c.NameAr} | ${c.Status} | sale service ${c.SaleProID}`);
+    console.log(`Cards defined: ${existingCards.length}`);
+    for (const c of existingCards) console.log(`  card #${c.PassProductID} | ${c.NameAr} | ${c.Status} | sale service ${c.SaleProID}`);
 
     if (mode === 'plan') {
       const cats = await pool.request().input('t', sql.UniqueIdentifier, tenantId).query(`
@@ -67,7 +68,7 @@ async function main() {
           (SELECT COUNT(*) FROM dbo.TblPro p WHERE p.CatID=c.CatID AND p.TenantId=c.TenantId AND ISNULL(p.isDeleted,0)=0) AS Items
         FROM dbo.TblCat c WHERE c.TenantId=@t ORDER BY c.CatID`);
       console.log(`Categories (${cats.recordset.length}):`);
-      for (const c of cats.recordset) console.log(`  cat ${c.CatID} | ${c.CatName} | type ${c.CatType || '-'} | ${c.Items} items`);
+      for (const c of cats.recordset as Array<{ CatID: number; CatName: string; CatType: string; Items: number }>) console.log(`  cat ${c.CatID} | ${c.CatName} | type ${c.CatType || '-'} | ${c.Items} items`);
       console.log(`Active services (${services.length}):`);
       for (const s of services) console.log(`  ${s.ProID} | ${s.Name} | ${Number(s.Price)} EGP | cat ${s.CatID ?? '-'} ${s.CatName ?? ''} | kind ${s.Kind || '-'} | ${s.Duration ?? '-'} min`);
       const admins = await pool.request().query(`
@@ -118,7 +119,7 @@ async function main() {
     };
 
     for (const c of cards) {
-      if (existing.recordset.some((e) => e.NameAr === c.nameAr && e.Status !== 'ARCHIVED')) { console.log(`skip ${c.nameAr}: already defined`); continue; }
+      if (existingCards.some((e) => e.NameAr === c.nameAr && e.Status !== 'ARCHIVED')) { console.log(`skip ${c.nameAr}: already defined`); continue; }
       const sale = services.find((s) => s.Name === c.nameAr);
       let saleProId: number;
       if (sale) {
@@ -146,7 +147,7 @@ async function main() {
       FROM dbo.TblPassProduct pp LEFT JOIN dbo.TblPro p ON p.ProID=pp.SaleProID AND p.TenantId=pp.TenantId
       WHERE pp.TenantId=@t ORDER BY pp.PassProductID`);
     console.log('Cards now:');
-    for (const r of after.recordset) console.log(`  #${r.PassProductID} ${r.NameAr} | ${r.Status} | ${r.Price} EGP | ${r.Lines} lines`);
+    for (const r of after.recordset as Array<{ PassProductID: number; NameAr: string; Status: string; Price: number; Lines: number }>) console.log(`  #${r.PassProductID} ${r.NameAr} | ${r.Status} | ${r.Price} EGP | ${r.Lines} lines`);
   } finally {
     await closePool().catch(() => undefined);
   }
