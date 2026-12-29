@@ -5,6 +5,7 @@ on:
     paths:
       - 'src/lib/cut-pass/**'
       - 'db/drvo-migrations/059-cut-pass/**'
+      - 'db/drvo-migrations/066-cut-pass-requests/**'
       - '.github/workflows/cut-pass-real-sql.yml'
 permissions:
   contents: read

@@ -221,17 +221,19 @@ export type PosCutPassState = {
   /** Catalog services that sell a card at this branch (the POS asks for a customer before saving). */
   saleProIds: number[];
   passes: PosClientPass[];
+  /** Cards the customer asked for in CUT CLUB and pays for here: add the card's service to the invoice. */
+  requests: { requestId: number; passProductId: number; nameAr: string; saleProId: number; price: number }[];
 };
 
 export async function readPosCutPassState(tenantId: string, branchId: number, clientId: number | null): Promise<PosCutPassState> {
-  if (!cutPassEnabled()) return { enabled: false, saleProIds: [], passes: [] };
+  if (!cutPassEnabled()) return { enabled: false, saleProIds: [], passes: [], requests: [] };
   const db = await getPool();
-  if (!(await cutPassSchemaReady(db))) return { enabled: false, saleProIds: [], passes: [] };
+  if (!(await cutPassSchemaReady(db))) return { enabled: false, saleProIds: [], passes: [], requests: [] };
   const prods = await req(db).input('tenantId', sql.UniqueIdentifier, tenantId).input('branchId', sql.Int, branchId).query<{ SaleProID: number }>(`
     SELECT SaleProID FROM dbo.TblPassProduct
     WHERE TenantId = @tenantId AND Status = N'ACTIVE' AND (BranchID IS NULL OR BranchID = @branchId)`);
   const saleProIds = prods.recordset.map((r) => Number(r.SaleProID));
-  if (!clientId) return { enabled: true, saleProIds, passes: [] };
+  if (!clientId) return { enabled: true, saleProIds, passes: [], requests: [] };
   const rows = await req(db).input('tenantId', sql.UniqueIdentifier, tenantId).input('clientId', sql.Int, clientId).input('branchId', sql.Int, branchId).query(`
     SELECT p.ClientPassID, p.NameAr, p.ExpiresAtUtc, u.UnitID, u.ProID, u.IsBonus, u.Status,
       ISNULL(NULLIF(pr.ProNameAr, N''), pr.ProName) AS ProName
@@ -252,7 +254,20 @@ export async function readPosCutPassState(tenantId: string, branchId: number, cl
     if (String(r.Status) === 'ACTIVE') p.units.push({ unitId: Number(r.UnitID), proId: Number(r.ProID), name: String(r.ProName ?? ''), isBonus });
     else if (!isBonus && String(r.Status) === 'USED') p.usedCount++;
   }
-  return { enabled: true, saleProIds, passes: [...map.values()].filter((p) => p.units.length > 0) };
+  const reqRows = await req(db).input('tenantId', sql.UniqueIdentifier, tenantId).input('clientId', sql.Int, clientId).input('branchId', sql.Int, branchId).query(`
+    IF OBJECT_ID(N'dbo.TblClientPassRequest',N'U') IS NOT NULL
+      SELECT r.PassRequestID, pp.PassProductID, pp.NameAr, pp.SaleProID, ISNULL(sp.SPrice1, 0) AS Price
+      FROM dbo.TblClientPassRequest r
+      INNER JOIN dbo.TblPassProduct pp ON pp.PassProductID = r.PassProductID AND pp.TenantId = r.TenantId AND pp.Status = N'ACTIVE'
+      INNER JOIN dbo.TblPro sp ON sp.ProID = pp.SaleProID AND sp.TenantId = pp.TenantId AND ISNULL(sp.isDeleted, 0) = 0
+      WHERE r.TenantId = @tenantId AND r.ClientID = @clientId AND r.Status = N'REQUESTED'
+        AND (pp.BranchID IS NULL OR pp.BranchID = @branchId)
+      ORDER BY r.PassRequestID
+    ELSE SELECT TOP 0 CAST(0 AS INT) AS PassRequestID, 0 AS PassProductID, N'' AS NameAr, 0 AS SaleProID, 0 AS Price`);
+  const requests = (reqRows.recordset ?? []).map((r: Record<string, unknown>) => ({
+    requestId: Number(r.PassRequestID), passProductId: Number(r.PassProductID), nameAr: String(r.NameAr), saleProId: Number(r.SaleProID), price: Number(r.Price) || 0,
+  }));
+  return { enabled: true, saleProIds, passes: [...map.values()].filter((p) => p.units.length > 0), requests };
 }
 
 /** Services and branches for the admin form. */

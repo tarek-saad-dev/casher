@@ -19,6 +19,7 @@ const enabled = process.env.CI === 'true' && process.env.CUT_PASS_EPHEMERAL_SQL 
   && !process.env.DB_SERVER && !process.env.CLOUD_DB_SERVER;
 const T = '413d433e-f36b-1410-8820-009ec495c7e1';
 const SCHEMA = path.join(process.cwd(), 'db/drvo-migrations/059-cut-pass/schema.sql');
+const REQUESTS = path.join(process.cwd(), 'db/drvo-migrations/066-cut-pass-requests/schema.sql');
 
 async function atomic<R>(fn: (tx: mssql.Transaction) => Promise<R>): Promise<R> {
   const tx = new mssql.Transaction(pool!);
@@ -46,6 +47,8 @@ describe.skipIf(!enabled)('CUT PASS on real SQL', () => {
       CREATE TABLE dbo.TblinvServDetail(ID INT IDENTITY(1,1) PRIMARY KEY, invID INT, invType NVARCHAR(20), ProID INT, EmpID INT NULL, Qty DECIMAL(8,2), SPrice DECIMAL(10,2), SPriceAfterDis DECIMAL(10,2));`);
     await executeSqlFile(pool, SCHEMA);
     await executeSqlFile(pool, SCHEMA); // re-runnable
+    await executeSqlFile(pool, REQUESTS);
+    await executeSqlFile(pool, REQUESTS); // re-runnable
     await pool.request().input('t', mssql.UniqueIdentifier, T).query(`
       INSERT dbo.TblPro VALUES(10,@t,N'Hair & Beard',N'شعر ودقن',250,0),(30,@t,N'Hot towel',N'فوطة سخنة',50,0),(900,@t,N'CUT PASS',N'PASS شعر ودقن ×4',1000,0);
       INSERT dbo.TblPassProduct(TenantId,NameAr,SaleProID,ValidityDays,Status) VALUES(@t,N'PASS شعر ودقن ×4',900,120,N'ACTIVE');
@@ -55,7 +58,7 @@ describe.skipIf(!enabled)('CUT PASS on real SQL', () => {
   });
   afterAll(async () => { await pool?.close(); pool = null; });
   beforeEach(async () => {
-    await pool!.request().query(`DELETE dbo.TblClientPassUnit; DELETE dbo.TblClientPass; DELETE dbo.TblinvServDetail; DELETE dbo.TblinvServHead;`);
+    await pool!.request().query(`DELETE dbo.TblClientPassRequest; DELETE dbo.TblClientPassUnit; DELETE dbo.TblClientPass; DELETE dbo.TblinvServDetail; DELETE dbo.TblinvServHead;`);
   });
 
   async function sell(invId = 1, clientId = 501) {
@@ -155,5 +158,29 @@ describe.skipIf(!enabled)('CUT PASS on real SQL', () => {
     });
     const p = await pool!.request().query(`SELECT Status FROM dbo.TblClientPass`);
     expect(p.recordset).toEqual([{ Status: 'USED_UP' }]);
+  });
+
+  it('a card asked for in CUT CLUB shows at the POS, closes on the sale, and opens again if that sale is deleted', async () => {
+    await pool!.request().input('t', mssql.UniqueIdentifier, T).query(`
+      INSERT dbo.TblClientPassRequest(TenantId,ClientID,PassProductID) SELECT @t,501,PassProductID FROM dbo.TblPassProduct`);
+    const before = await readPosCutPassState(T, 1, 501);
+    expect(before.requests).toEqual([expect.objectContaining({ nameAr: 'PASS شعر ودقن ×4', saleProId: 900, price: 1000 })]);
+    expect((await readPosCutPassState(T, 1, 502)).requests).toEqual([]);
+    await sell(1, 501);
+    const r = await pool!.request().query(`SELECT Status, SaleInvID, ClientPassID FROM dbo.TblClientPassRequest`);
+    expect(r.recordset).toEqual([expect.objectContaining({ Status: 'FULFILLED', SaleInvID: 1 })]);
+    expect(r.recordset[0].ClientPassID).not.toBeNull();
+    expect((await readPosCutPassState(T, 1, 501)).requests).toEqual([]);
+    await atomic((tx) => reverseCutPassBeforeSaleDeletion(tx, T, 1));
+    const back = await pool!.request().query(`SELECT Status, SaleInvID FROM dbo.TblClientPassRequest`);
+    expect(back.recordset).toEqual([{ Status: 'REQUESTED', SaleInvID: null }]);
+  });
+
+  it('another customer buying the same card leaves the request open', async () => {
+    await pool!.request().input('t', mssql.UniqueIdentifier, T).query(`
+      INSERT dbo.TblClientPassRequest(TenantId,ClientID,PassProductID) SELECT @t,501,PassProductID FROM dbo.TblPassProduct`);
+    await sell(1, 777);
+    const r = await pool!.request().query(`SELECT Status FROM dbo.TblClientPassRequest`);
+    expect(r.recordset).toEqual([{ Status: 'REQUESTED' }]);
   });
 });

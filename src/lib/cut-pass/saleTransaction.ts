@@ -93,6 +93,17 @@ export async function applyCutPassOnNewSale(tx: Transaction, input: CutPassSaleI
             .input('proId', sql.Int, u.proId).input('isBonus', sql.Bit, u.isBonus).input('value', sql.Decimal(10, 2), u.unitValue)
             .query(`INSERT dbo.TblClientPassUnit (TenantId, ClientPassID, ProID, IsBonus, UnitValue) VALUES (@tenantId, @passId, @proId, @isBonus, @value)`);
         }
+        // A member who asked for this card in CUT CLUB: the oldest open request closes on this sale.
+        await req(tx).input('tenantId', sql.UniqueIdentifier, input.tenantId).input('clientId', sql.Int, input.clientId)
+          .input('productId', sql.Int, prod.PassProductID).input('passId', sql.Int, passId).input('invId', sql.Int, input.invId).input('branchId', sql.Int, input.branchId)
+          .query(`IF OBJECT_ID(N'dbo.TblClientPassRequest',N'U') IS NOT NULL
+            BEGIN
+              ;WITH r AS (SELECT TOP (1) Status, ClientPassID, SaleInvID, SaleBranchID, UpdatedAt
+                FROM dbo.TblClientPassRequest WITH (UPDLOCK, HOLDLOCK)
+                WHERE TenantId = @tenantId AND ClientID = @clientId AND PassProductID = @productId AND Status = N'REQUESTED'
+                ORDER BY PassRequestID)
+              UPDATE r SET Status = N'FULFILLED', ClientPassID = @passId, SaleInvID = @invId, SaleBranchID = @branchId, UpdatedAt = SYSUTCDATETIME();
+            END`);
         issued++;
       }
     }
@@ -184,5 +195,12 @@ export async function reverseCutPassBeforeSaleDeletion(tx: Transaction, tenantId
     FROM dbo.TblClientPassUnit u INNER JOIN dbo.TblClientPass p ON p.ClientPassID = u.ClientPassID
     WHERE p.TenantId = @tenantId AND p.SaleInvID = @invId AND p.SaleInvType = N'مبيعات' AND u.Status = N'ACTIVE';
     UPDATE dbo.TblClientPass SET Status = N'CANCELLED', CancelledAtUtc = SYSUTCDATETIME(), CancelReason = N'الفاتورة اتمسحت'
-    WHERE TenantId = @tenantId AND SaleInvID = @invId AND SaleInvType = N'مبيعات' AND Status <> N'CANCELLED';`);
+    WHERE TenantId = @tenantId AND SaleInvID = @invId AND SaleInvType = N'مبيعات' AND Status <> N'CANCELLED';
+    -- A CUT CLUB request this invoice closed opens again, unless the member asked for the same card since.
+    IF OBJECT_ID(N'dbo.TblClientPassRequest',N'U') IS NOT NULL
+      UPDATE r SET Status = N'REQUESTED', ClientPassID = NULL, SaleInvID = NULL, SaleBranchID = NULL, UpdatedAt = SYSUTCDATETIME()
+      FROM dbo.TblClientPassRequest r
+      WHERE r.TenantId = @tenantId AND r.SaleInvID = @invId AND r.Status = N'FULFILLED'
+        AND NOT EXISTS (SELECT 1 FROM dbo.TblClientPassRequest o WHERE o.TenantId = r.TenantId AND o.ClientID = r.ClientID
+          AND o.PassProductID = r.PassProductID AND o.Status = N'REQUESTED');`);
 }
