@@ -22,6 +22,9 @@ name: Booking pricing engine switch
 #            SPLIT_DAY_TRANSFER_PLANNING_ENABLED (booking follows part-day transfers by their hours) and
 #            BRANCH_DAY_HOURS_ENABLED (a branch closed or with other hours on one date). One restart.
 #            off = all three off: the button hides, booking goes back to the old transfer rules.
+#   appointments-report : read only. Reads the appointments screen's day for each branch, previews every
+#            command without applying it, counts what the screen wrote since it went live, and greps the
+#            app journal for appointments errors. Counts and codes only, no names or phones.
 
 on:
   workflow_dispatch:
@@ -48,6 +51,7 @@ on:
           - alert-sound-off
           - appointments-on
           - appointments-off
+          - appointments-report
 
 permissions:
   contents: read
@@ -67,7 +71,7 @@ jobs:
       - name: Checkout trusted main
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ inputs.action == 'appointments-report' && github.ref_name || 'main' }}
           persist-credentials: false
 
       - name: Configure SSH
@@ -90,9 +94,9 @@ jobs:
           chmod 600 ~/.ssh/known_hosts
 
       - name: Verify (read only)
-        if: inputs.action == 'verify' || inputs.action == 'queue-verify'
+        if: inputs.action == 'verify' || inputs.action == 'queue-verify' || inputs.action == 'appointments-report'
         env:
-          SCRIPT: ${{ inputs.action == 'queue-verify' && 'scripts/booking-pricing/verify-queue-readonly.ts' || 'scripts/booking-pricing/verify-readonly.ts' }}
+          SCRIPT: ${{ inputs.action == 'appointments-report' && 'scripts/booking-pricing/appointments-report-readonly.ts' || (inputs.action == 'queue-verify' && 'scripts/booking-pricing/verify-queue-readonly.ts' || 'scripts/booking-pricing/verify-readonly.ts') }}
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
           RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
@@ -113,8 +117,30 @@ jobs:
           npx tsx "$SCRIPT"
           REMOTE
 
+      - name: Appointments errors in the app journal (read only)
+        if: inputs.action == 'appointments-report'
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          set -uo pipefail
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes "$VPS_USER@$VPS_HOST" 'bash -s' <<'REMOTE'
+          since="2026-12-28 17:00:00 UTC"
+          if ! journalctl -u casher --since "$since" -n 1 --no-pager >/dev/null 2>&1; then
+            echo "journal not readable by $(id -un)"; exit 0
+          fi
+          echo "Lines since $since: $(journalctl -u casher --since "$since" --no-pager 2>/dev/null | wc -l)"
+          echo "operations/appointments errors: $(journalctl -u casher --since "$since" --no-pager 2>/dev/null | grep -c '\[operations/appointments\]')"
+          echo "affected-bookings errors: $(journalctl -u casher --since "$since" --no-pager 2>/dev/null | grep -ci 'affected-bookings')"
+          echo "== error kinds (first 160 chars, names and numbers masked)"
+          journalctl -u casher --since "$since" --no-pager -o cat 2>/dev/null \
+            | grep -iE 'operations/appointments|appointment|dayplan|day-plan|branchDayHours|split.?day' \
+            | grep -iE 'error|fail|exception' \
+            | sed -E 's/[0-9]{3,}/N/g' | cut -c1-160 | sort | uniq -c | sort -rn | head -20
+          REMOTE
+
       - name: Set BOOKING_PRICING_ENGINE_ENABLED
-        if: inputs.action != 'verify' && inputs.action != 'queue-verify'
+        if: inputs.action != 'verify' && inputs.action != 'queue-verify' && inputs.action != 'appointments-report'
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
@@ -160,7 +186,7 @@ jobs:
           REMOTE
 
       - name: Restart through the deploy workflow
-        if: inputs.action != 'verify' && inputs.action != 'queue-verify'
+        if: inputs.action != 'verify' && inputs.action != 'queue-verify' && inputs.action != 'appointments-report'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -187,7 +213,7 @@ jobs:
           echo "Deploy finished green; the app was restarted with the new environment."
 
       - name: Verify production readiness
-        if: inputs.action != 'verify' && inputs.action != 'queue-verify'
+        if: inputs.action != 'verify' && inputs.action != 'queue-verify' && inputs.action != 'appointments-report'
         run: |
           set -euo pipefail
           for attempt in $(seq 1 20); do
