@@ -190,6 +190,25 @@ describe.skipIf(!enabled)('CUT CLUB staged voucher + invoice real SQL 2022 atomi
     process.env.CUT_CLUB_STAGING_ZERO_TRIGGER_SHA256=h.recordset[0].Hash;
   });
   afterAll(async()=>{await pool?.close();});
+  it.each([[true,true],[true,false],[false,true],[false,false]])('saves a 100%%-off invoice at 0 with no payment rows and no Treasury post (extracted=%s, trigger cash=%s)',async(extracted,paid)=>{
+    auth.extracted=extracted;auth.paid=paid;treasuryPoster.mockClear();
+    const send=(p:Record<string,unknown>)=>salePost(new NextRequest('http://localhost/api/sales',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(p)}));
+    const body={requestId:randomUUID(),clientId:7,items:[{proId:39,empId:7,sPrice:200,qty:1,dis:100,disVal:200,bonus:30}],
+      grandTotal:0,payCash:0,payVisa:0,paymentAllocations:[],paymentMethodId:1,notes:'fixture zero total'};
+    // The reserved no-collection methods, a missing method and money on a zero invoice are refused.
+    for(const bad of [{paymentMethodId:701},{paymentMethodId:702},{paymentMethodId:null},{paymentMethodId:999},{paymentAllocations:[{paymentMethodId:1,amount:10}]}]){
+      const r=await send({...body,requestId:randomUUID(),...bad});expect(r.status).toBe(400);
+    }
+    const created=await send(body);
+    expect(created.status).toBe(201);const id=(await created.json()).invID;
+    const row=(await pool.request().input('id',sql.Int,id).query(`SELECT
+      (SELECT GrandTotal FROM dbo.TblinvServHead WHERE invID=@id AND invType=N'مبيعات') GrandTotal,
+      (SELECT PaymentMethodID FROM dbo.TblinvServHead WHERE invID=@id AND invType=N'مبيعات') Method,
+      (SELECT COUNT(*) FROM dbo.TblinvServPayment WHERE invID=@id AND invType=N'مبيعات') PayRows,
+      (SELECT ISNULL(SUM(GrandTolal),0) FROM dbo.TblCashMove WHERE invID=@id AND invType=N'مبيعات') Cash`)).recordset[0];
+    expect(Number(row.GrandTotal)).toBe(0);expect(row.Method).toBe(1);expect(row.PayRows).toBe(0);expect(Number(row.Cash)).toBe(0);
+    expect(treasuryPoster).not.toHaveBeenCalled();
+  });
   it('actual same-ID versioned reissue preserves receipt and ledger, replay is idempotent in both paths',async()=>{
     auth.paid=true;
     for(const extracted of [true,false]){
