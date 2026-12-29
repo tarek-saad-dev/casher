@@ -2,10 +2,10 @@ import path from 'path';
 import {checksumFile} from '../checksum';
 import {executeSqlFile} from '../sqlBatch';
 import type {DrvoMigrationDefinition} from '../types';
-const SCHEMA=path.join(__dirname,'..','..','..','db','drvo-migrations','062-cut-store-salon-link','schema.sql');
+const SCHEMA=path.join(__dirname,'..','..','..','db','drvo-migrations','065-cut-store-salon-link','schema.sql');
 const TABLES=['TblCommerceVisitProduct','TblCommerceVisitTip','TblCommerceBarberPick','TblCommerceTrialRequest'];
 export const cutStoreSalonLinkMigration:DrvoMigrationDefinition={
- migrationId:62,migrationKey:'cut-store-salon-link',name:'CUT STORE: products used on a visit, barber tips, barber picks and try-at-next-visit requests',
+ migrationId:65,migrationKey:'cut-store-salon-link',name:'CUT STORE: products used on a visit, barber tips, barber picks and try-at-next-visit requests',
  dependencies:['cut-store-commerce'],checksum:checksumFile(SCHEMA),
  control:{kind:'schema',risk:'LOW',requiresBackup:true,lockProfile:'short',
   rollbackStrategy:'Leave the four new tables unread: the POS, stock, sales and the store work as before without them. Keep every row: they are customer visit records.'},

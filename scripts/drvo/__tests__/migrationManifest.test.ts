@@ -173,23 +173,23 @@ describe('DRVO migration manifest', () => {
     expect(cutStore.dependencies).toEqual(['master-data-tenancy']);
     expect(cutStore.control).toMatchObject({kind:'schema',risk:'LOW',requiresBackup:true,lockProfile:'short'});
     expect(cutStore.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/061-cut-store-commerce/schema.sql')));
+    const bilingual=DRVO_MIGRATIONS.find(m=>m.migrationKey==='category-bilingual-names')!;
+    expect(bilingual.migrationId).toBe(62);
+    expect(bilingual.dependencies).toContain('master-data-tenancy');
+    expect(bilingual.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/062-category-bilingual-names/schema.sql')));
+    const recommendation=DRVO_MIGRATIONS.find(m=>m.migrationKey==='booking-recommendation-rank')!;
+    expect(recommendation.migrationId).toBe(63);
+    expect(recommendation.dependencies).toContain('category-bilingual-names');
+    expect(recommendation.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/063-booking-recommendation-rank/schema.sql')));
+    const publicNames=DRVO_MIGRATIONS.find(m=>m.migrationKey==='booking-barber-display-names')!;
+    expect(publicNames.migrationId).toBe(64);
+    expect(publicNames.dependencies).toContain('master-data-tenancy');
+    expect(publicNames.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/064-booking-barber-display-names/schema.sql')));
     const salonLink=DRVO_MIGRATIONS.find(m=>m.migrationKey==='cut-store-salon-link')!;
-    expect(salonLink.migrationId).toBe(62);
+    expect(salonLink.migrationId).toBe(65);
     expect(salonLink.dependencies).toEqual(['cut-store-commerce']);
     expect(salonLink.control).toMatchObject({kind:'schema',risk:'LOW',requiresBackup:true,lockProfile:'short'});
-    expect(salonLink.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/062-cut-store-salon-link/schema.sql')));
-    const bilingual=DRVO_MIGRATIONS.find(m=>m.migrationKey==='category-bilingual-names')!;
-    expect(bilingual.migrationId).toBe(63);
-    expect(bilingual.dependencies).toContain('master-data-tenancy');
-    expect(bilingual.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/063-category-bilingual-names/schema.sql')));
-    const recommendation=DRVO_MIGRATIONS.find(m=>m.migrationKey==='booking-recommendation-rank')!;
-    expect(recommendation.migrationId).toBe(64);
-    expect(recommendation.dependencies).toContain('category-bilingual-names');
-    expect(recommendation.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/064-booking-recommendation-rank/schema.sql')));
-    const publicNames=DRVO_MIGRATIONS.find(m=>m.migrationKey==='booking-barber-display-names')!;
-    expect(publicNames.migrationId).toBe(65);
-    expect(publicNames.dependencies).toContain('master-data-tenancy');
-    expect(publicNames.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/065-booking-barber-display-names/schema.sql')));
+    expect(salonLink.checksum).toBe(checksumFile(path.join(process.cwd(),'db/drvo-migrations/065-cut-store-salon-link/schema.sql')));
     const memberWallet=DRVO_MIGRATIONS.find((m)=>m.migrationKey==='cut-club-member-wallet-auth')!;
     expect(memberWallet.checksum).toBe(
       checksumFile(path.join(process.cwd(),'db/drvo-migrations/026-cut-club-member-wallet/schema.sql')),

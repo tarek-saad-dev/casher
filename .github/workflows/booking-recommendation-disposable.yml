@@ -5,7 +5,7 @@ on:
     types: [opened, synchronize, reopened]
     paths:
       - '.github/workflows/booking-recommendation-disposable.yml'
-      - 'db/drvo-migrations/064-booking-recommendation-rank/schema.sql'
+      - 'db/drvo-migrations/063-booking-recommendation-rank/schema.sql'
       - 'scripts/test-fixtures/booking-recommendation*.sql'
 permissions:
   contents: read
@@ -39,7 +39,7 @@ jobs:
           test "$ready" -eq 1
           cmd -d master -Q 'CREATE DATABASE RecommendationSmoke'
           cmd -d RecommendationSmoke < scripts/test-fixtures/booking-recommendation.sql
-          cmd -d RecommendationSmoke < db/drvo-migrations/064-booking-recommendation-rank/schema.sql
+          cmd -d RecommendationSmoke < db/drvo-migrations/063-booking-recommendation-rank/schema.sql
           cmd -d RecommendationSmoke -Q "IF EXISTS (SELECT 1 FROM dbo.TblPro WHERE BookingRecommendationRank IS NOT NULL) THROW 51047,'Historical rows altered',1; UPDATE dbo.TblPro SET BookingRecommendationRank=1 WHERE ProID=1;"
-          cmd -d RecommendationSmoke < db/drvo-migrations/064-booking-recommendation-rank/schema.sql
+          cmd -d RecommendationSmoke < db/drvo-migrations/063-booking-recommendation-rank/schema.sql
           cmd -d RecommendationSmoke < scripts/test-fixtures/booking-recommendation-verify.sql

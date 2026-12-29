@@ -16,7 +16,7 @@ import { mainBarber } from './salon.model';
  *  - barbers' picks («ترشيحات الحلاقين») on the store;
  *  - a member asks to try a product at the next visit, and the POS marks it tried.
  * Nothing here moves stock or money: a product used in a service is not a sale.
- * Every read answers empty until migration 062 cut-store-salon-link is applied.
+ * Every read answers empty until migration 065 cut-store-salon-link is applied.
  */
 type Row = Record<string, unknown>;
 const BARBER_JOBS = `(N'حلاق', N'مساعد', N'Barber', N'barber')`;

@@ -1,6 +1,6 @@
 /**
  * CUT STORE salon link against a disposable SQL Server 2022 container on GitHub Actions only (never
- * staging, never production), at production's compatibility level (110). Applies the real 061 and 062
+ * staging, never production), at production's compatibility level (110). Applies the real 061 and 065
  * migration files, then proves: products used on a visit and the tip are saved per invoice of this
  * branch only, replace on save and never move stock; the member sees the last visit with buyable
  * products; barber picks; one open try request per product and the POS marks it tried once.
@@ -60,8 +60,8 @@ describe.skipIf(!enabled)('CUT STORE salon link in disposable SQL Server 2022', 
       CREATE TABLE dbo.TblinvServDetail(LineID INT IDENTITY PRIMARY KEY, invID INT NOT NULL, invType NVARCHAR(20) NOT NULL, ProID INT NULL, EmpID INT NULL, ProType NVARCHAR(20) NULL);
     `);
     await runFile('db/drvo-migrations/061-cut-store-commerce/schema.sql');
-    await runFile('db/drvo-migrations/062-cut-store-salon-link/schema.sql');
-    await runFile('db/drvo-migrations/062-cut-store-salon-link/schema.sql'); // re-runnable
+    await runFile('db/drvo-migrations/065-cut-store-salon-link/schema.sql');
+    await runFile('db/drvo-migrations/065-cut-store-salon-link/schema.sql'); // re-runnable
     await pool.request().input('t', mssql.UniqueIdentifier, T).input('o', mssql.UniqueIdentifier, OTHER_T).query(`
       INSERT dbo.TblBranch VALUES (1, N'جليم'), (3, N'كامب شيزار');
       INSERT dbo.Location(LegacyBranchId,TenantId,Status) VALUES (1,@t,N'active'),(3,@t,N'active');
